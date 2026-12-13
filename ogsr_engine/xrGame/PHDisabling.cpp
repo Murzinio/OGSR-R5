@@ -47,7 +47,9 @@ SDisableUpdateState& SDisableUpdateState::operator&=(SDisableUpdateState& lstate
     return *this;
 }
 
-CBaseDisableData::CBaseDisableData()
+// OGSR never sets m_disabled before its first use, so the first wake or sleep
+// decision after a load could differ between runs. Replays need it fixed.
+CBaseDisableData::CBaseDisableData() : m_disabled(false)
 {
     m_frames = worldDisablingParams.objects_params.L2frames;
     Reinit();
