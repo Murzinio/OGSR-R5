@@ -21,7 +21,6 @@
 
 //#define LOG_SECOND_THREAD_STATS
 
-
 ENGINE_API CRenderDevice Device;
 ENGINE_API CLoadScreenRenderer load_screen_renderer;
 
@@ -441,8 +440,6 @@ void CRenderDevice::message_loop()
     while (msg.message != WM_QUIT)
     {
         r5_timing::Span messages("messages", nullptr, r5_timing::Kind::Phase);
-        // Just-in-time frame pacing & GPU queue cap BEFORE sampling Windows/DirectInput mouse events
-
         // Разбираем всю очередь сообщений за кадр, а не по одному - иначе ввод (WM_MOUSEMOVE и т.п.) отстаёт на N кадров
         while (PeekMessage(&msg, nullptr, 0U, 0U, PM_REMOVE))
         {

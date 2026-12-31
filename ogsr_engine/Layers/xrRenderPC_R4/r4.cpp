@@ -86,9 +86,7 @@ class cl_custom_export final : public R_constant_setup
     shared_str key;
 
 public:
-    cl_custom_export(const shared_str& v)
-        : key(v)
-    {}
+    cl_custom_export(const shared_str& v) : key(v) {}
 };
 
 

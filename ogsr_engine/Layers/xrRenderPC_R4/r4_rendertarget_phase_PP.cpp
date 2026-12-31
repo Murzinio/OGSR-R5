@@ -155,6 +155,7 @@ void CRenderTarget::phase_pp(CBackend& cmd_list)
     VERIFY(texture, "Texture #3 in noise shader should be set up");
     const auto [n0x, n0y, n1x, n1y] = advancePostPpNoise(texture->get_Width(), texture->get_Height());
 
+    // Draw full-screen quad textured with our scene image
     u32 Offset;
     const float _w = float(Device.dwWidth);
     const float _h = float(Device.dwHeight);
