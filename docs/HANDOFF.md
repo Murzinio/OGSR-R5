@@ -8,7 +8,7 @@ Use the Vulkan N8 roadmap checks for the next authorized scope. N7 evidence is C
 
 Follow the [matched Cordon test policy](https://github.com/Murzinio/OGSR-R5/blob/main/docs/TEST.md#cordon-matched-checks) and queue authorized device work through AgentMutex until child exit and cleanup. The frozen DX12 references are candidate controls. Reproduce independently before granting Vulkan evidence credit. Preserve raw evidence outside Git and cite the source pin, qualified configuration and failed controls in any result.
 
-Shared host storage. Use D: or E: under `BzExcluded/R5` for builds, active installs and hot output. Put each run in `R5-Scratch/RENDERER/unique-run` beneath that root, with `RENDERER` set to DX12 or Vulkan. Set `TMP` and `TEMP` to that run’s scratch and clean only your own disposable output after the run. Keep C: free of R5 staging and avoid new drive-root paths or aliases. Store retained evidence on V: under `BzExcluded/R5-Archive/RENDERER`. Verify SHA-256 hashes and replay paths before retiring staged copies. Preserve shared and active evidence, saves and live dependencies, and keep source, saves and records backed up outside excluded storage.
+See [historical reference controls](renderer/vulkan/N7.md#historical-reference-controls) for the dated DX12 and R4 comparisons, negative controls and board evidence retained with the Vulkan record.
 
 Original handoffs by GPT-6.3 Astra (Codex, including medium and high reasoning editions). N7 plan update by Claude Opus 5.6 (Claude Code).
 
