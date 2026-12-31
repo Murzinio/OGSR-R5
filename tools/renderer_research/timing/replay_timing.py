@@ -17,6 +17,8 @@ TIMING_SUFFIX = ".timing.csv"
 REPLAY_SUFFIX = ".csv"
 ROUTE_SUFFIX = ".route.csv"
 LEGACY_SUFFIX = ".bench.csv"
+PACING_FIELDS = ("present_samples", "max_fps_lock", "vsync_frames", "vulkan_frames")
+UNCAPPED_VULKAN_MODES = {"VK_PRESENT_MODE_MAILBOX_KHR", "VK_PRESENT_MODE_IMMEDIATE_KHR"}
 TIMING_COLUMNS = (
     "engine_frame", "replay_frame", "play_frame", "frame_ms", "seg_name",
     "marker", "flash", "zoomed", "last_sample",
@@ -153,7 +155,53 @@ def _one(lines, token, pattern, source):
     return index, match
 
 
-def parse_log_lines(lines, source="<log>"):
+def _validate_pacing(lines, start_index, timing_index, frames, source, allow_historical):
+    token = "immersion_timing_pacing:"
+    if not any(token in line for line in lines):
+        require(allow_historical, f"{source}: missing frame pacing evidence")
+        return None
+
+    index, evidence = _one(
+        lines, token,
+        r"immersion_timing_pacing: present_samples=(?P<present_samples>[0-9]+)"
+        r" max_fps_lock=(?P<max_fps_lock>[0-9]+)"
+        r" vsync_frames=(?P<vsync_frames>[0-9]+)"
+        r" vulkan_frames=(?P<vulkan_frames>[0-9]+)$", source)
+    require(start_index < index < timing_index,
+            f"{source}: frame pacing evidence outside the completed capture")
+    pacing = {name: int(evidence.group(name)) for name in PACING_FIELDS}
+    require(pacing["present_samples"] == frames > 0,
+            f"{source}: frame pacing sample count does not match timing frames")
+    require(pacing["max_fps_lock"] == 0,
+            f"{source}: FPS lock active (max {pacing['max_fps_lock']} FPS)")
+    require(pacing["vsync_frames"] == 0,
+            f"{source}: DXGI VSync active on {pacing['vsync_frames']} frames")
+    require(pacing["vulkan_frames"] in (0, frames),
+            f"{source}: mixed or invalid present backend counts")
+    if pacing["vulkan_frames"]:
+        # The last creation before recording sets the initial mode. Include every
+        # recreation during recording because each can fall back to FIFO.
+        initial = None
+        changes = []
+        for index, line in enumerate(lines[:timing_index]):
+            if "R5VK game vkwsi: swapchain " not in line:
+                continue
+            match = re.search(
+                r"R5VK game vkwsi: swapchain [0-9]+x[0-9]+ \S+ (\S+) "
+                r"images=[0-9]+ retired=[0-9]+$", line)
+            mode = match.group(1) if match else None
+            if index < start_index:
+                initial = mode
+            else:
+                changes.append(mode)
+        require(initial is not None, f"{source}: missing initial Vulkan present mode evidence")
+        require(all(mode in UNCAPPED_VULKAN_MODES for mode in [initial, *changes]),
+                f"{source}: Vulkan present mode is capped or unknown")
+        pacing["vulkan_modes"] = [initial, *changes]
+    return pacing
+
+
+def parse_log_lines(lines, source="<log>", *, allow_historical=False):
     """Parse and strictly bound one replay lifecycle in *lines*."""
     lines = list(lines)
     require(not any("[pip_bench]" in line for line in lines),
@@ -178,6 +226,9 @@ def parse_log_lines(lines, source="<log>"):
             f"{source}: replay/timing completion lines are out of order")
     require(not any("immersion_replay: error" in line for line in lines),
             f"{source}: replay reported an error")
+
+    frames = int(timing.group(1))
+    pacing = _validate_pacing(lines, start_index, timing_index, frames, source, allow_historical)
 
     markers = []
     flashes = []
@@ -208,19 +259,20 @@ def parse_log_lines(lines, source="<log>"):
         "done_csv": done.group(2).strip(),
         "timing_csv": timing.group(2).strip(),
         "done_frames": int(done.group(1)),
-        "timing_frames": int(timing.group(1)),
+        "timing_frames": frames,
+        "pacing": pacing,
         "markers": markers,
         "flashes": flashes,
         "reference_dev_frame": reference_dev_frame,
     }
 
 
-def read_log(path):
+def read_log(path, *, allow_historical=False):
     path = Path(path)
     require(path.is_file(), f"{path}: missing log")
     require(path.stat().st_size > 0, f"{path}: empty log")
     text = path.read_bytes().decode("utf-8-sig")
-    return parse_log_lines(text.splitlines(), str(path))
+    return parse_log_lines(text.splitlines(), str(path), allow_historical=allow_historical)
 
 
 def _norm_path(value):
@@ -280,12 +332,14 @@ def _check_columns(rows, columns, path, allow_extra=False):
 
 def validate_records(lines, timing_rows, replay_rows, timing_path,
                      replay_path=None, source="<log>", path_prefix="",
-                     expected_fixed_dt=None):
+                     expected_fixed_dt=None, *, allow_historical=False):
     """Validate already-read rows against one strict replay lifecycle.
 
     ``timing_path`` and ``replay_path`` are the archived paths used for binding
     the log's original paths.  ``path_prefix`` permits names such as
-    ``1a-sample.timing.csv`` in flat series archives.
+    ``1a-sample.timing.csv`` in flat series archives. Explicitly set
+    ``allow_historical=True`` to validate older recordings for structural
+    integrity. Those without pacing evidence return ``log["pacing"] = None``.
     """
     timing_path = Path(timing_path)
     require(is_timing_path(timing_path), f"{timing_path}: expected .timing.csv")
@@ -293,7 +347,7 @@ def validate_records(lines, timing_rows, replay_rows, timing_path,
     require(is_replay_path(replay_path), f"{replay_path}: expected normal replay .csv")
     _check_columns(timing_rows, TIMING_COLUMNS, timing_path)
     _check_columns(replay_rows, REPLAY_COLUMNS, replay_path, allow_extra=True)
-    log = parse_log_lines(lines, source)
+    log = parse_log_lines(lines, source, allow_historical=allow_historical)
     require(all(log[name] for name in ("start_csv", "done_csv", "timing_csv")),
             f"{source}: empty replay or timing CSV path")
     require(log["done_frames"] == log["timing_frames"] == len(timing_rows) == len(replay_rows),
@@ -419,7 +473,7 @@ def validate_records(lines, timing_rows, replay_rows, timing_path,
 
 
 def load_run(log_path, timing_path, replay_path=None, path_prefix="",
-             expected_fixed_dt=None):
+             expected_fixed_dt=None, *, allow_historical=False):
     """Read and validate a complete log/normal-CSV/timing-CSV triple."""
     log_path = Path(log_path)
     timing_path = Path(timing_path)
@@ -431,7 +485,7 @@ def load_run(log_path, timing_path, replay_path=None, path_prefix="",
     replay_rows = read_replay_csv(replay_path)
     return validate_records(lines, timing_rows, replay_rows, timing_path,
                             replay_path, str(log_path), path_prefix,
-                            expected_fixed_dt)
+                            expected_fixed_dt, allow_historical=allow_historical)
 
 
 def segment_rows(run, expected_markers, rows_per_segment):
