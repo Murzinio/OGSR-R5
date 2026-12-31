@@ -569,39 +569,18 @@ inline bool collectShadowGraph(R_dsgraph_structure& graph, uint32_t contextId, c
                 }
                 image = idOut;
                 alphaRef = level_gloss::alphaRef(ps_r_alphatest_threshold);
-                // The selected branch pass must carry the wind waves
-                // at the actual vertex stage (CTexture::rstVertex,
-                // never a guessed pixel slot), and it must be the
-                // loaded wind image the stream already carries.
-                const STextureList* textures = grp.pass->T._get();
-                if (textures == nullptr)
-                {
-                    reject(vsn, psn, treeBinding.visual, "branch_wind_missing");
-                    return false;
-                }
-                uint32_t vertexHits = 0;
-                for (const auto& entry : *textures)
-                {
-                    if (entry.first < static_cast<uint32_t>(CTexture::rstVertex) ||
-                        entry.first >= static_cast<uint32_t>(CTexture::rstGeometry))
-                        continue;
-                    ++vertexHits;
-                    if (vertexHits > 1 ||
-                        entry.first != static_cast<uint32_t>(CTexture::rstVertex) ||
-                        entry.second._get() == nullptr)
-                    {
-                        reject(vsn, psn, treeBinding.visual, "branch_wind_missing");
-                        return false;
-                    }
-                }
-                if (vertexHits != 1)
+                // Resolve the waves and the exact bend-map bindings reflected by this shadow VS.
+                const CTexture* waves = nullptr;
+                uint32_t waveStage = UINT32_MAX;
+                size_t vertexCount = 0;
+                if (!level_gloss_loader::detail::windTextures(grp.pass, waveStage, waves, vertexCount))
                 {
                     reject(vsn, psn, treeBinding.visual, "branch_wind_missing");
                     return false;
                 }
                 uint32_t windId = level_gloss::unused;
                 if (!level_gloss_loader::detail::appendStageImage(
-                        grp.pass, static_cast<uint32_t>(CTexture::rstVertex), false, failStage, windId) ||
+                        grp.pass, waveStage, false, failStage, windId) ||
                     windId != windImage)
                 {
                     reject(vsn, psn, treeBinding.visual, "branch_wind_mismatch");

@@ -60,6 +60,7 @@
 
 #include <cmath>
 #include <cstdint>
+#include <iterator>
 #include <string>
 #include <unordered_map>
 
@@ -128,7 +129,7 @@ namespace detail {
 
 enum class StageError { None, Missing, Duplicate, Null, BadName };
 
-// Exactly one non-null texture must sit at the pixel stage: anything else is
+// Exactly one non-null texture must sit at the requested stage: anything else is
 // ambiguous input and fails closed. A null T list reads as missing.
 inline StageError findStage(const SPass* pass, uint32_t stage, const CTexture*& out) {
     out = nullptr;
@@ -147,6 +148,60 @@ inline StageError findStage(const SPass* pass, uint32_t stage, const CTexture*& 
         out = tex;
     }
     return hits == 1 ? StageError::None : StageError::Missing;
+}
+
+// Shader reflection is authoritative for resource registers. Slots can move
+// when a permutation compiles resources out or changes declaration order.
+inline uint32_t reflectedTextureStage(const R_constant_table& constants, const char* resource,
+    uint32_t first, uint32_t end)
+{
+    const auto constant = constants.get(resource);
+    if (!constant._get())
+        return UINT32_MAX;
+    if (constant->destination != RC_dest_sampler || constant->type != RC_dx10texture ||
+        constant->samp.index < first || constant->samp.index >= end)
+        return UINT32_MAX - 1;
+    return constant->samp.index;
+}
+
+inline bool windTextures(const SPass* pass, uint32_t& waveStage, const CTexture*& wave, size_t& vertexCount)
+{
+    using namespace level_wind_scan;
+    constexpr uint32_t first = CTexture::rstVertex;
+    constexpr uint32_t end = CTexture::rstGeometry;
+    if (!pass || !pass->vs._get() || !pass->T._get())
+        return false;
+
+    const auto& constants = pass->vs->constants;
+    waveStage = reflectedTextureStage(constants, "s_waves", first, end);
+    if (waveStage >= end || findStage(pass, waveStage, wave) != StageError::None ||
+        !wave->cName.c_str() || !*wave->cName.c_str())
+        return false;
+
+    std::array<TextureBinding, 1 + std::size(kBendMaps)> expected{}, actual{};
+    size_t expectedCount = 0;
+    expected[expectedCount++] = {waveStage, wave->cName.c_str()};
+    for (const auto& bend : kBendMaps)
+    {
+        const auto stage = reflectedTextureStage(constants, bend.resource, first, end);
+        if (stage == UINT32_MAX)
+            continue;
+        if (stage >= end)
+            return false;
+        expected[expectedCount++] = {stage, bend.texture};
+    }
+
+    vertexCount = 0;
+    for (const auto& entry : *pass->T)
+    {
+        if (entry.first < first || entry.first >= end)
+            continue;
+        const auto* texture = entry.second._get();
+        if (vertexCount == actual.size() || !texture || !texture->cName.c_str())
+            return false;
+        actual[vertexCount++] = {entry.first, texture->cName.c_str()};
+    }
+    return matchesBindings({expected.data(), expectedCount}, {actual.data(), vertexCount});
 }
 
 enum class ResolveError { None, Stage, Base, Scale, Binding };
@@ -472,9 +527,8 @@ inline bool load(const xr_vector<ref_shader>& shaders) {
     // N7 M2 sun wind fourth scan (D): only on the exact -level_sun mode, so
     // every other profile appends nothing here. Same inventory, same order:
     // for branch-case shadow passes only (E[SE_R2_SHADOW] pass 0 whose VS is
-    // the branch wind VS), require exactly one live waves texture at the
-    // vertex stage (the SH_Texture vertex range at the CTexture::rstVertex
-    // slot, never a guessed pixel slot) and collect its normalized name.
+    // the branch wind VS), validate the reflected vertex bindings and
+    // collect the one waves texture's normalized name.
     // Exactly one unique name across the whole scan is required and it must
     // be new to the catalog: it is appended once through the shared dedup
     // helper, so a sun profile grows by exactly one image at the end with no
@@ -503,37 +557,12 @@ inline bool load(const xr_vector<ref_shader>& shaders) {
                 continue;
             if (std::strcmp(pass->vs->cName.c_str(), kSunWindBranchVs) != 0)
                 continue;
-            const STextureList* list = pass->T._get();
-            if (list == nullptr) {
-                s = State{};
-                Msg("LEVELTEX error gloss_bad_wind_stage shader=%u stage=%u", shaderId,
-                    static_cast<uint32_t>(CTexture::rstVertex));
-                return false;
-            }
             const CTexture* wave = nullptr;
-            uint32_t vertexHits = 0;
-            for (const auto& entry : *list) {
-                if (entry.first < static_cast<uint32_t>(CTexture::rstVertex) ||
-                    entry.first >= static_cast<uint32_t>(CTexture::rstGeometry))
-                    continue;
-                ++vertexHits;
-                if (vertexHits > 1 || entry.first != static_cast<uint32_t>(CTexture::rstVertex)) {
-                    s = State{};
-                    Msg("LEVELTEX error gloss_bad_wind_stage shader=%u stage=%u", shaderId, entry.first);
-                    return false;
-                }
-                const CTexture* tex = entry.second._get();
-                if (tex == nullptr) {
-                    s = State{};
-                    Msg("LEVELTEX error gloss_bad_wind_stage shader=%u stage=%u", shaderId, entry.first);
-                    return false;
-                }
-                wave = tex;
-            }
-            if (wave == nullptr) {
+            uint32_t waveStage = UINT32_MAX;
+            size_t vertexCount = 0;
+            if (!detail::windTextures(pass, waveStage, wave, vertexCount)) {
                 s = State{};
-                Msg("LEVELTEX error gloss_bad_wind_stage shader=%u stage=%u", shaderId,
-                    static_cast<uint32_t>(CTexture::rstVertex));
+                Msg("LEVELTEX error gloss_bad_wind_stage shader=%u stage=%u", shaderId, waveStage);
                 return false;
             }
             const char* raw = wave->cName.c_str();

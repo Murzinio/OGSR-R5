@@ -3,7 +3,11 @@
 // std only. A level load starts a new Scan: none of the previous level's
 // names or state reach it. Claude Sonnet 5.6 (W1).
 
+#include <array>
+#include <cstdint>
+#include <span>
 #include <string>
+#include <string_view>
 
 namespace level_wind_scan
 {
@@ -12,6 +16,54 @@ namespace level_wind_scan
 // (details_blend.s). Those shaders load after the texture catalog, so a level
 // with grass and no branch wind shader names it here.
 inline constexpr char kGrassWaves[] = "fx\\wind_wave";
+
+// Shared by grass and branch shadow shaders. Only reflected entries are
+// expected: shadow branches use the current pair, and disabled bending uses none.
+struct BendMap {
+    const char* resource;
+    const char* texture;
+};
+inline constexpr BendMap kBendMaps[] = {
+    {"s_benders", "$user$benders"},
+    {"s_benders_aux", "$user$benders_aux"},
+    {"s_benders_old", "$user$benders_old"},
+    {"s_benders_aux_old", "$user$benders_aux_old"},
+};
+
+struct TextureBinding {
+    std::uint32_t stage;
+    std::string_view name;
+};
+
+// Verify the entire set, including permutations, without accepting duplicate stages.
+inline bool matchesBindings(std::span<const TextureBinding> expected, std::span<const TextureBinding> actual)
+{
+    if (expected.size() != actual.size())
+        return false;
+    for (const auto& wanted : expected)
+    {
+        unsigned hits = 0;
+        for (const auto& bound : actual)
+        {
+            if (bound.stage != wanted.stage)
+                continue;
+            if (bound.name != wanted.name)
+                return false;
+            ++hits;
+        }
+        if (hits != 1)
+            return false;
+    }
+    for (const auto& bound : actual)
+    {
+        unsigned hits = 0;
+        for (const auto& wanted : expected)
+            hits += wanted.stage == bound.stage;
+        if (hits != 1)
+            return false;
+    }
+    return true;
+}
 
 struct Scan
 {

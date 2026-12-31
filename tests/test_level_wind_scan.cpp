@@ -60,3 +60,45 @@ TEST(LevelWindScan, BranchImageWinsOverGrass)
     scan.addGrass(true);
     CHECK(scan.name == "wind\\other");
 }
+
+TEST(LevelWindScan, ReflectedBendMapsRequireExactTextureBindings)
+{
+    using namespace level_wind_scan;
+    // Both details_blend variants declare these VS resources. The reflection
+    // slots are deliberately permuted so the matcher cannot assume Lua order.
+    const std::array expected{
+        TextureBinding{257, kGrassWaves},
+        TextureBinding{261, kBendMaps[0].texture},
+        TextureBinding{258, kBendMaps[1].texture},
+        TextureBinding{260, kBendMaps[2].texture},
+        TextureBinding{259, kBendMaps[3].texture},
+    };
+    const std::array stock{
+        TextureBinding{258, "$user$benders_aux"},
+        TextureBinding{259, "$user$benders_aux_old"},
+        TextureBinding{260, "$user$benders_old"},
+        TextureBinding{261, "$user$benders"},
+        TextureBinding{257, "fx\\wind_wave"},
+    };
+    CHECK(matchesBindings(expected, stock));
+
+    auto wrongRole = stock;
+    wrongRole[0].name = "$user$benders";
+    CHECK(!matchesBindings(expected, wrongRole));
+    auto duplicate = stock;
+    duplicate[1] = duplicate[0];
+    CHECK(!matchesBindings(expected, duplicate));
+    auto unrelated = stock;
+    unrelated[0].stage = 262;
+    unrelated[0].name = "$user$unrelated";
+    CHECK(!matchesBindings(expected, unrelated));
+    CHECK(!matchesBindings(expected, std::span(stock).first(4)));
+
+    // A branch shadow uses the current pair only. A no-bend permutation
+    // has just the wave; a map not reflected by either must be rejected.
+    const std::array shadow{stock[4], stock[3], stock[0]};
+    const std::array shadowExpected{expected[0], expected[1], expected[2]};
+    CHECK(matchesBindings(shadowExpected, shadow));
+    CHECK(!matchesBindings(shadowExpected, stock));
+    CHECK(matchesBindings(std::span(expected).first(1), std::span(shadow).first(1)));
+}

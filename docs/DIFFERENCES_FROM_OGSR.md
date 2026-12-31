@@ -25,6 +25,7 @@ The three common fixes were carried onto the current upstream base by gpt-6.2-so
 | Native local shadow-array sizing | `ogsr_engine/Include/level_local.h`, `ogsr_engine/Layers/xrRender/light.cpp` and the local shadow bridge | Use the upstream projected allocator and the same configured min/max for validation. The native array still uses 1536- or 2048-pixel slices and rejects tiles outside the effective configured interval. The temporary legacy `ssfx_shadows` command was removed. | Step 5 DX12 compatibility |
 | D3D11 UI tiles and HOM overlay in DX12 native-only mode | `ogsr_engine/Layers/xrRenderPC_R4/r4_ui_models.cpp`, `ogsr_engine/Layers/xrRender/HOM.cpp` | Keep the UI fallback and CPU culling without trying to allocate D3D11-only tiles or draw the D3D11 debug overlay. | Step 5 DX12 compatibility |
 | Native rain splash visibility | `ogsr_engine/Layers/xrRenderPC_R4/level_storm_bridge.h` | Apply the same cabin bounds as R4 after upstream removes the camera-radius settings. | Step 5 DX12 compatibility |
+| Native vegetation bindings with R4 bend maps | `ogsr_engine/Layers/xrRenderPC_R4/level_grass_bridge.h`, `level_gloss_loader.h` and `level_shadow_bridge.h` | Validate the actual reflected bend-map names and slots for grass and branch shadows. Accept the bumped grass variant’s declared material pair while native meadow retains its base-only shading and 16-pair benders. | Step 5 DX12 compatibility |
 
 ## R5 diagnostics
 
