@@ -43,6 +43,15 @@ The live pass order is in [game/display_chain.cpp](../../tools/renderer_research
 The frozen wiring record [N7_V5_WIRING.md](https://github.com/Murzinio/OGSR-R5/blob/r5-vulkan-n7-freeze-20261231/docs/renderer/vulkan/N7_V5_WIRING.md) documents the display and exposure invariants: output BGRA8_UNORM, never sRGB, captures written as RGBA; exposure history survives a new `sceneGeneration` **and a level load** (settled by the lead: loading a game does not reset R4's device) and resets only on resize or device/module recreation; render size equals display size — TAA and upscaling are off. Its caveat at writing time was that the offscreen implementation was not yet wired into the module; at this revision the module sources above are in-tree and are the live reference. Where plan and live code differ in mechanism (the exposure first-clear), [FORMATS.md](FORMATS.md) records the live code.
 
 **Sun dispatch.** R4 owns the `r_mt_sun` and `r_mt_sun_draw` switches and the inline or detached per-cascade scheduling in [render_phase_sun.cpp](../../ogsr_engine/Layers/xrRenderPC_R4/render_phase_sun.cpp). The native module records each collected cascade in [sun_shadow.cpp](../../tools/renderer_research/nativevk/game/sun_shadow.cpp). The frozen R4 experiment's 212 matching PiP/main draws out of 213 eligible draws establish coverage only for the selected stationary opaque family. [Frozen dispatch decision](https://github.com/Murzinio/OGSR-R5/blob/r5-vulkan-n7-freeze-20261231/docs/renderer/decisions/0009-sun-dispatch.md)
+**What would change the decision.** Decision [0009](https://github.com/Murzinio/OGSR-R5/blob/r5-vulkan-n7-freeze-20261231/docs/renderer/decisions/0009-sun-dispatch.md) (GPT-6.3 Astra (Codex), 12 December 2026) is provisional R4: its evidence is the frozen PiP experiment, not live R4 or native dispatch.
+
+- Re-run the paired control on the visually accepted PiP revision. Keep output hashes and verify the actual scheduling mode. A reproducible whole-frame improvement beyond A/A variation, with matching outputs, would justify re-evaluating dispatch. Scheduling evidence: [sun recording and playback](../renderer/phases/PHASE_1A.md#sun-recording-and-playback); paired intervention: [draw dispatch and presentation](../renderer/phases/PHASE_1A.md#draw-dispatch-and-presentation).
+
+- If calibrated, process-specific queue evidence shows repeated starvation before the sun lists, test earlier dispatch or a different join order against the original. The present system-wide scheduler evidence leaves that attribution open.
+
+- If the selected family rarely casts into the measured cascades, retain the opaque comparison and choose a separate high-coverage caster family. Never infer caster overlap from the opaque ledger alone.
+
+- Recheck lights on the slowest frames. This stationary workload does not settle outdoor traversal, other adapters or frame generation.
 
 ## Presentation and failure behaviour
 
