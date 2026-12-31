@@ -1,6 +1,6 @@
 #pragma once
 
-// Skinned-model sun-shadow depth HLSL: position-only vertex pass, optional aref cutout.
+// Rigid and skinned sun-shadow depth HLSL: position-only vertex pass, optional aref cutout.
 //
 // Standalone: C++ standard headers only, no engine or graphics includes,
 // no level_shadow_model.h dependency. The text below is the single source
