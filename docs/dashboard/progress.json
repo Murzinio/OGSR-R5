@@ -1,0 +1,228 @@
+{
+  "byline": "Written by gpt-6.2-sol",
+  "repository": "https://github.com/Murzinio/OGSR-R5",
+  "archive": "https://maartenvaanthomm.github.io/OGSR-Engine-Dlssg-Pip-scopes/",
+  "migration": "https://github.com/Murzinio/OGSR-R5/blob/f621ff1c62941638bb402f153f13edbac52519b4/docs/R5_MIGRATION_PLAN.md",
+  "intro": "R5 adds two native graphics renderers to OGSR for S.T.A.L.K.E.R.: Shadow of Chernobyl: Direct3D 12 and Vulkan. OGSR’s Direct3D 11 renderer, R4, is the default and the reference for comparisons.",
+  "next": "Both renderers now run on current OGSR in this repository and passed a short Cordon check there. The code and its documentation are being finished here. After that, the two renderers will share common parts and get faster. The order of those two steps is still open.",
+  "shared": {
+    "text": "Cordon is the only level covered by these results. Neither renderer draws OGSR’s own 3D scopes natively. DX12’s earlier Gunslinger scope results apply to the old fork.",
+    "sources": [
+      "https://github.com/Murzinio/OGSR-R5/blob/f621ff1c62941638bb402f153f13edbac52519b4/docs/R5_MIGRATION_PLAN.md#second-camera",
+      "https://github.com/Murzinio/OGSR-R5/blob/a91eec107ab42059fe6d53d2e6174f0c42716cbf/docs/renderer/N8_M4.md",
+      "https://github.com/Murzinio/OGSR-R5/blob/eafde91ab5203ac7701c91260e4db28fda1c8e5f/docs/renderer/vulkan/N7_CLOSED.md"
+    ]
+  },
+  "renderers": [
+    {
+      "name": "R5 DX12",
+      "done": 36,
+      "total": 36,
+      "source": "https://github.com/Murzinio/OGSR-R5/blob/a91eec107ab42059fe6d53d2e6174f0c42716cbf/docs/DX12_NATIVE_PROGRESS.md",
+      "record": "https://github.com/Murzinio/OGSR-R5/blob/a91eec107ab42059fe6d53d2e6174f0c42716cbf/docs/renderer/N8_M4.md",
+      "release": "https://github.com/MaartenVaanThomm/OGSR-Engine-Dlssg-Pip-scopes/releases/tag/n8-vanilla-20261230",
+      "works": "Plain OGSR Cordon runs on Direct3D 12 from launch to exit. The tested route includes combat, inventory, saves and reloads. High and Extreme draw sun rays, haze and lamp and torch cones.",
+      "limits": [
+        {
+          "label": "Performance and memory",
+          "description": "DX12 was slower than R4 at all five sampled locations in an early N8 build. An earlier five-minute fight measured 63 ms per frame versus 6.2 ms on R4, and a 25-minute staged fight reached about 175 ms. Both renderers showed a recurring 35–45 ms stutter on the test PC. Memory reached 6.1 GB after loading and grew by 0.28 GB during the longer fight. High or Extreme can retain about 1.28 GB of graphics memory until restart.",
+          "source": "https://github.com/Murzinio/OGSR-R5/blob/a91eec107ab42059fe6d53d2e6174f0c42716cbf/docs/renderer/N8_M4.md"
+        },
+        {
+          "label": "Settings and input",
+          "description": "Changing graphics options can pause play for about 1.6 seconds. Isolated hitches up to about 0.3 seconds remain. A mouse asleep at startup stays unavailable on both DX12 and R4.",
+          "source": "https://github.com/Murzinio/OGSR-R5/blob/a91eec107ab42059fe6d53d2e6174f0c42716cbf/docs/renderer/N8_M4.md"
+        },
+        {
+          "label": "Missing effects and display features",
+          "description": "No fog volumes, ambient occlusion, SMAA, motion blur, night vision, tessellation, helmet mask, visor reflection, screen rain drops, indirect light, screen-space shadows or weapon depth of field. No vendor upscalers or frame generation. Output is SDR. The HDR readiness check passed in mixed D3D11/D3D12 diagnostic mode and has no native-only verdict.",
+          "source": "https://github.com/Murzinio/OGSR-R5/blob/a91eec107ab42059fe6d53d2e6174f0c42716cbf/docs/renderer/N8_M4.md"
+        },
+        {
+          "label": "Gunslinger Addon in the old fork",
+          "description": "At the tested spot the old build ran at about 40 fps from the hip and below 30 while aiming, versus 145–200 fps on R4. Scope aiming was up to about 3% brighter. Lamp cones inside the scope view were not compared, and the fixed-lamp scope comparison would only detect large errors.",
+          "source": "https://github.com/Murzinio/OGSR-R5/blob/a91eec107ab42059fe6d53d2e6174f0c42716cbf/docs/renderer/N8_M4.md"
+        }
+      ],
+      "test_gaps": [
+        {
+          "label": "Picture and display checks",
+          "description": "Night torch comparisons used a two-frame offset (8/8 passed with it, 6/8 without). One sun-ray threshold was tightened after measurement. Lamp haze was measured but not judged during play. V-sync was timed without checking tearing. High with a lightning flash was not run. R4 wind and sun colour were not logged, and a small change from the previous build at defaults remains unexplained.",
+          "source": "https://github.com/Murzinio/OGSR-R5/blob/a91eec107ab42059fe6d53d2e6174f0c42716cbf/docs/renderer/N8_M4.md"
+        },
+        {
+          "label": "Stability checks",
+          "description": "One scripted load exceeded its 500 ms limit by 4 ms at load start. Two earlier quickload rows, an options row and a long-run row were ruled on separately. Shift+F10 and the real F12 key were only checked in code and unit tests. A failed save was checked in code. The long menu break used scripted minimization, and the final service audit was not repeated, though logs show no D3D11 or D3D11On12 device. The final debug run was clean with RivaTuner hooks off. With them on, three diagnostic runs reported 11 warnings and 39 live objects at exit. Several results carried over from earlier builds. The public ZIP setup was checked without launching that ZIP.",
+          "source": "https://github.com/Murzinio/OGSR-R5/blob/a91eec107ab42059fe6d53d2e6174f0c42716cbf/docs/renderer/N8_M4.md"
+        }
+      ],
+      "related": [
+        {
+          "label": "Earlier settings and content limits, with N8 updates in the acceptance record",
+          "url": "https://github.com/Murzinio/OGSR-R5/blob/a91eec107ab42059fe6d53d2e6174f0c42716cbf/docs/renderer/N8_M3.md#limits-by-setting-and-content"
+        }
+      ],
+      "phases": [
+        {
+          "id": "N0",
+          "name": "R4 reference",
+          "state": "done",
+          "description": "Recorded a repeatable Cordon route and measured how much R4 varies between runs."
+        },
+        {
+          "id": "N1",
+          "name": "Native resources",
+          "state": "done",
+          "description": "Validated native startup, GPU memory, shader bindings and cleanup."
+        },
+        {
+          "id": "N2",
+          "name": "Level geometry",
+          "state": "done",
+          "description": "Drew the first solid Cordon geometry directly in Direct3D 12."
+        },
+        {
+          "id": "N3",
+          "name": "Live camera",
+          "state": "done",
+          "description": "Connected native drawing to normal movement, the player camera and level visibility."
+        },
+        {
+          "id": "N4",
+          "name": "Materials and sky",
+          "state": "done",
+          "description": "Added textured terrain, buildings, foliage, sky and fog."
+        },
+        {
+          "id": "N5",
+          "name": "Walkable preview",
+          "state": "done",
+          "description": "Checked movement, collision, reloads and window changes."
+        },
+        {
+          "id": "N6",
+          "name": "Actors and HUD",
+          "state": "done",
+          "description": "Added moving props, animated characters, first-person equipment and menus."
+        },
+        {
+          "id": "N7",
+          "name": "Lighting and effects",
+          "state": "done",
+          "description": "Checked lighting, shadows, first-person weapons, particles and transparencies."
+        },
+        {
+          "id": "N8",
+          "name": "First native level",
+          "state": "done",
+          "description": "Accepted the agreed Cordon profile from startup through exit, with gaps documented below."
+        }
+      ]
+    },
+    {
+      "name": "R5 Vulkan",
+      "done": 32,
+      "total": 36,
+      "source": "https://github.com/Murzinio/OGSR-R5/blob/eafde91ab5203ac7701c91260e4db28fda1c8e5f/docs/VULKAN_NATIVE_PROGRESS.md",
+      "record": "https://github.com/Murzinio/OGSR-R5/blob/eafde91ab5203ac7701c91260e4db28fda1c8e5f/docs/renderer/vulkan/N7_CLOSED.md",
+      "release": "https://github.com/MaartenVaanThomm/OGSR-Engine-Dlssg-Pip-scopes/releases/tag/vulkan-n7-vanilla-20261231",
+      "works": "Dry vanilla Cordon runs on Vulkan. Fresh installs reached the trader, opened Options and exited cleanly. The owner played for about nine minutes and wrote a quicksave.",
+      "limits": [
+        {
+          "label": "Performance and hardware",
+          "description": "Earlier Cordon tests measured about 30–37 fps versus 250–270 fps on R4. Only an RTX 3090 was tested. First visits can hitch while assets load, including an observed gap of about 370 ms near the bunker. A tutorial video during level unload can leave a still picture until its audio ends.",
+          "source": "https://github.com/MaartenVaanThomm/OGSR-Engine-Dlssg-Pip-scopes/releases/tag/vulkan-n7-vanilla-20261231"
+        },
+        {
+          "label": "Weather and world",
+          "description": "No rain, lightning bolts, wet surfaces, raindrops on the screen or weapon, near-terrain parallax, grass in sun shadows, volumetric lights or smoke, volumetric or ManOWaR sun shafts, lamp flares or old-style lens flare. Some artefact distortion is missing. Distant openings can lack their flat cover when viewed from indoors. The logged cover count can carry over into an outdoor view. No scored view contained water.",
+          "source": "https://github.com/MaartenVaanThomm/OGSR-Engine-Dlssg-Pip-scopes/releases/tag/vulkan-n7-vanilla-20261231"
+        },
+        {
+          "label": "Scopes and post-processing",
+          "description": "No scope lenses or scope picture-in-picture, 3D PDA or held-item 3D display. Use the 2D PDA. Depth of field, motion blur, night and thermal vision, colour map and LUT, visor and gas mask effects, anti-aliasing, ambient occlusion, extra SSFX shadows and SSS, sky debanding and indirect light are missing. Leave height fog on, terrain parallax off and frame generation off.",
+          "source": "https://github.com/MaartenVaanThomm/OGSR-Engine-Dlssg-Pip-scopes/releases/tag/vulkan-n7-vanilla-20261231"
+        },
+        {
+          "label": "Saves, screenshots and options",
+          "description": "Saves have no thumbnails. F12 creates no screenshot, and the two window-rectangle debug commands draw no outlines. Some settings have no visible effect. Full screen uses desktop size. Changing settings can briefly interrupt play. Vulkan needs a level at startup.",
+          "source": "https://github.com/MaartenVaanThomm/OGSR-Engine-Dlssg-Pip-scopes/releases/tag/vulkan-n7-vanilla-20261231"
+        }
+      ],
+      "test_gaps": [
+        {
+          "label": "Comparison gaps",
+          "description": "Two firing frames failed on the weapon against shipped R4. Only those weapon pixels used a corrected R4 reference. The first two comparison cycles remain failed. Only two scored rows were repeated after each interactive repair.",
+          "source": "https://github.com/Murzinio/OGSR-R5/blob/eafde91ab5203ac7701c91260e4db28fda1c8e5f/docs/renderer/vulkan/N7_CLOSED.md"
+        },
+        {
+          "label": "Playtest coverage",
+          "description": "The owner’s short session had no per-action scorecard or 500 ms timing check. It did not establish the full route, individual combat, input and menu actions, F12, evening lighting, quicksave reload, the precise quit sequence, a separate R4 start or a player-initiated display change. Separate checks exercised Options and window placement, with window focus unobserved. The session logged one geometry unregister warning and two long helicopter updates.",
+          "source": "https://github.com/Murzinio/OGSR-R5/blob/eafde91ab5203ac7701c91260e4db28fda1c8e5f/docs/renderer/vulkan/N7_CLOSED.md"
+        }
+      ],
+      "related": [
+        {
+          "label": "Detailed rendering omissions and test gaps",
+          "url": "https://github.com/Murzinio/OGSR-R5/blob/eafde91ab5203ac7701c91260e4db28fda1c8e5f/docs/renderer/vulkan/N7_V6_OMISSIONS.md"
+        }
+      ],
+      "phases": [
+        {
+          "id": "N0",
+          "name": "R4 reference",
+          "state": "done",
+          "description": "Recorded a repeatable Cordon route and measured how much R4 varies between runs."
+        },
+        {
+          "id": "N1",
+          "name": "Level data",
+          "state": "done",
+          "description": "Read and checked Cordon geometry and materials before creating a graphics device."
+        },
+        {
+          "id": "N2",
+          "name": "Native startup",
+          "state": "done",
+          "description": "Started the game on Vulkan and displayed the loading screen through it."
+        },
+        {
+          "id": "N3",
+          "name": "Live geometry",
+          "state": "done",
+          "description": "Drew live level geometry and checked visibility while the player moved."
+        },
+        {
+          "id": "N4",
+          "name": "Materials and sky",
+          "state": "done",
+          "description": "Added textured terrain, buildings, foliage, sky and fog."
+        },
+        {
+          "id": "N5",
+          "name": "Walkable preview",
+          "state": "done",
+          "description": "Checked movement, collision, reloads and window changes."
+        },
+        {
+          "id": "N6",
+          "name": "Actors and HUD",
+          "state": "done",
+          "description": "Added moving props, animated characters, first-person equipment and menus."
+        },
+        {
+          "id": "N7",
+          "name": "Lighting and effects",
+          "state": "done",
+          "description": "Accepted the dry Cordon preview after scripted comparisons and a short player session."
+        },
+        {
+          "id": "N8",
+          "name": "First native level",
+          "state": "open",
+          "description": "The full Cordon profile still needs checks for second views, presentation, play and recovery."
+        }
+      ]
+    }
+  ]
+}

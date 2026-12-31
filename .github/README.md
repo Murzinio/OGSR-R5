@@ -1,3 +1,41 @@
+# OGSR R5
+
+Written by gpt-6.2-sol.
+
+R5 is an unofficial OGSR Engine fork for S.T.A.L.K.E.R.: Shadow of Chernobyl. It adds native Direct3D 12 and Vulkan renderers. OGSR’s Direct3D 11 renderer, R4, is the default and the reference for comparisons.
+
+[Progress and playable builds](https://murzinio.github.io/OGSR-R5/)
+
+| Branch | What it contains |
+| --- | --- |
+| [dx12-n7-interactive](https://github.com/Murzinio/OGSR-R5/tree/dx12-n7-interactive) | R5 DX12 |
+| [vulkan-native](https://github.com/Murzinio/OGSR-R5/tree/vulkan-native) | R5 Vulkan |
+| [r5-strip](https://github.com/Murzinio/OGSR-R5/tree/r5-strip) | Cleaned OGSR base shared by the renderer branches |
+| [main](https://github.com/Murzinio/OGSR-R5/tree/main) | Project landing branch with R4 and links to both renderers |
+
+## Select a renderer
+
+- **R4 (Direct3D 11).** Start without the R5 switches. The Vulkan kit includes `Start-R4.cmd`.
+- **R5 DX12.** Use `Start-OGSR-PiP.cmd` from the DX12 release. It selects `-r5_native_only -r5_native` with the [native play options](https://github.com/Murzinio/OGSR-R5/blob/a91eec107ab42059fe6d53d2e6174f0c42716cbf/docs/renderer/N8_M4.md#final-build).
+- **R5 Vulkan.** Use `Start-Vulkan.cmd` from the Vulkan release. It selects `-renderer_r5_vk -vk_live -vk_world -vk_collect` and starts a level. Both R5 launchers supply `-n7_interactive` and the required level options.
+
+Only Cordon is tested. Both renderers are slower than R4 and neither draws OGSR’s own 3D scopes natively.
+DX12 is SDR with no vendor upscaling or frame generation. Vulkan’s dry preview also lacks rain, F12 screenshots and save thumbnails.
+
+## Build from source
+
+Follow the OGSR build instructions below. On `vulkan-native`, also install Python 3.10 or newer, CMake and the Vulkan SDK 1.4.363.0, and set `VULKAN_SDK` to its install directory. Build the matching module beside the x64 Release engine:
+
+```powershell
+cmake -S tools/renderer_research -B build-vk -A x64 -DRESEARCH_VULKAN=ON
+cmake --build build-vk --config Release --target renderer_r5_vk
+Copy-Item build-vk/nativevk/yard/Release/renderer_r5_vk.dll bin_x64
+```
+
+The [old progress page](https://maartenvaanthomm.github.io/OGSR-Engine-Dlssg-Pip-scopes/) and the [DX12 build](https://github.com/MaartenVaanThomm/OGSR-Engine-Dlssg-Pip-scopes/releases/tag/n8-vanilla-20261230) and [Vulkan build](https://github.com/MaartenVaanThomm/OGSR-Engine-Dlssg-Pip-scopes/releases/tag/vulkan-n7-vanilla-20261231) remain in the previous project. Report issues that reproduce in OGSR without R5 to [upstream OGSR](https://github.com/OGSR/OGSR-Engine/issues).
+
+---
+
 
 ![logo](https://github.com/OGSR/OGSR-Engine/assets/16670637/980c7b2c-03cb-4c89-b132-424254faa398)
 
