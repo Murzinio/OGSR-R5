@@ -4,6 +4,8 @@
 // engine's normal foreground/input behavior. Exact, case-sensitive tokens:
 // -bg_window and optional -window_pos <x> <y>. The launcher can instead set
 // R5_WINDOW_POS=x,y. Position is ignored unless background mode is enabled.
+// Why: automated tests and benches must run on a shared PC without stealing
+// focus or input from the desktop.
 // Author — Mistral 5 Flash (OpenCode), 23 December 2026.
 
 #include <windows.h>
