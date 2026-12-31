@@ -12,11 +12,13 @@ module = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(module)
 
 
+# Raises AssertionError with the message when the condition does not hold.
 def check(condition, message):
     if not condition:
         raise AssertionError(message)
 
 
+# Runs the queries_warp executable in a temp dir and checks its sample.json export.
 def main():
     executable = Path(sys.argv[1])
     with tempfile.TemporaryDirectory(prefix="queries-warp-") as directory:

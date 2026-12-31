@@ -11,6 +11,7 @@ ROOT = Path(__file__).resolve().parents[3]
 FIXTURE = ROOT / 'tools/renderer_research/fixture/example.fixture'
 
 
+# SHA-256 hex of a file, read in 1 MiB blocks; hashes artifacts, never this source file.
 def sha256(path):
     h = hashlib.sha256()
     with path.open('rb') as f:
@@ -19,6 +20,7 @@ def sha256(path):
     return h.hexdigest()
 
 
+# Validates one backend transcript (adapter, debug flag, skip lines, order); returns adapter, debug, errors.
 def validate(backend, mode, repeat, stdout, stderr, exit_code):
     errors = []
     adapter = None
@@ -58,6 +60,7 @@ def validate(backend, mode, repeat, stdout, stderr, exit_code):
     return adapter, debug, errors
 
 
+# Runs the backends serially into a fresh output dir and writes its run manifest.
 def run(build, output, repeat, hardware=False, timeout=300):
     # Refuse reuse, including an empty pre-existing directory.
     output.mkdir(parents=True, exist_ok=False)
@@ -65,6 +68,7 @@ def run(build, output, repeat, hardware=False, timeout=300):
                 'dirty': None, 'fixture': {'path': str(FIXTURE), 'sha256': None},
                 'runs': [], 'errors': []}
     try:
+        # Runs a git command in the repo root; returns its stdout decoded with replacement characters.
         def git(*args):
             return subprocess.run(['git', '-C', str(ROOT), *args], check=True,
                                   stdout=subprocess.PIPE, stderr=subprocess.PIPE).stdout.decode('utf-8', 'replace').strip()
@@ -114,6 +118,7 @@ def run(build, output, repeat, hardware=False, timeout=300):
     return manifest
 
 
+# Entry point: runs the build backends into --output and writes the manifest.
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--build', type=Path, required=True)

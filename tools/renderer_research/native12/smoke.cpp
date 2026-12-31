@@ -1,3 +1,4 @@
+// Standalone D3D12 smoke test: enables the debug layer, creates a device (WARP or the first hardware adapter), clears a 64x64 RGBA8 target repeatedly and verifies every readback pixel. Its Adapter/PASS output lines are the native12 transcript that runs/run.py validates.
 #include "fence_wait.h"
 #include <windows.h>
 #include <d3d12.h>
@@ -20,6 +21,7 @@ using Microsoft::WRL::ComPtr;
 
 namespace {
 constexpr UINT width = 64, height = 64;
+// Throws a runtime_error naming the operation when an HRESULT has failed.
 void check(HRESULT hr, const char* operation) {
     if (FAILED(hr)) {
         char message[160];
@@ -27,6 +29,7 @@ void check(HRESULT hr, const char* operation) {
         throw std::runtime_error(message);
     }
 }
+// Owning Win32 HANDLE wrapper: closes on destruction, non-copyable.
 struct Handle {
     HANDLE value = nullptr;
     ~Handle() { if (value) CloseHandle(value); }
@@ -34,6 +37,7 @@ struct Handle {
     Handle& operator=(const Handle&) = delete;
     Handle() = default;
 };
+// Drains stored D3D12 validation messages; warnings print, corruption/error throws after clearing.
 void validation( ID3D12InfoQueue* queue) {
     bool failed = false;
     const auto count = queue->GetNumStoredMessagesAllowedByRetrievalFilter();
@@ -53,6 +57,7 @@ void validation( ID3D12InfoQueue* queue) {
     queue->ClearStoredMessages();
     if (failed) throw std::runtime_error("D3D12 validation reported errors");
 }
+// Creates the device, queue and reused 64x64 target, then clears and verifies it repeat times.
 void run(bool warp, unsigned repeat) {
     ComPtr<ID3D12Debug> debug;
     check(D3D12GetDebugInterface(IID_PPV_ARGS(&debug)), "D3D12 debug layer (install Windows Graphics Tools)");
@@ -183,6 +188,7 @@ void run(bool warp, unsigned repeat) {
     std::printf("PASS: %u clears and full 64x64 RGBA8 readbacks, reused target\n", repeat);
 }
 }
+// Parses [--warp] [repeat] and runs the smoke test; failures print FAIL and exit 1.
 int main(int argc, char** argv) {
     try {
         bool warp = true, adapter_set = false;
