@@ -15,11 +15,13 @@ BASE = ROOT / 'tools/renderer_research'
 EVIDENCE = ROOT / 'docs/renderer/vulkan'
 
 
+# Returns the single file matching pattern in directory; a missing or repeated match raises, so ambiguous inputs fail.
 def unique(directory, pattern):
     (path,) = directory.glob(pattern)
     return path
 
 
+# SHA-256 of the canonical JSON form of data (sorted keys, compact separators).
 def digest(data):
     canonical = json.dumps(data, sort_keys=True, separators=(',', ':'))
     return hashlib.sha256(canonical.encode()).hexdigest()
@@ -54,6 +56,7 @@ def restrict_exceptions(logs, dynamic, contract):
                 raise ValueError(f'non-exempt transform or LOD changed at {key}')
 
 
+# Runs the paired validators into a fresh output directory; the two launches must be independent files, and a failed tool raises.
 def validate(left, right, preview, output):
     output.mkdir(parents=True, exist_ok=False)
     flags = ['--main-only'] if preview else []
@@ -63,6 +66,7 @@ def validate(left, right, preview, output):
     if left.samefile(right) or logs[0].samefile(logs[1]) or routes[0].samefile(routes[1]):
         raise ValueError('two independent launches required')
 
+    # Runs one validator tool, captures its JSON report and returns it; a non-zero exit raises.
     def check(name, tool, *args):
         path = output / (name + '.json')
         with path.open('wb') as stream:

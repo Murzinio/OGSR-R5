@@ -17,11 +17,13 @@ import level_catalog
 from check_r4_selection import source_shaders
 
 
+# Raises ValueError with reason unless condition holds.
 def require(condition, reason):
     if not condition:
         raise ValueError(reason)
 
 
+# SHA-256 hex digest of the file at path.
 def sha(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
@@ -69,6 +71,7 @@ def expected(raw):
     return rows, families, meta
 
 
+# Checks the ordered lifecycle markers in the log against meta (source, selection, staged and recorded counts).
 def check_log(text, meta, width, height, *, recorded=None):
     if recorded is None:
         recorded = meta
@@ -116,6 +119,7 @@ def check_log(text, meta, width, height, *, recorded=None):
     return dict(serial=serial, presented=int(status["presented"]), validation_errors=0, validation_warnings=0)
 
 
+# Verifies one run capture against the independently decoded rows: issued order, material coverage and a completed, restored run.
 def verify(run, rows, families, meta, width, height):
     result = validate_capture(run / "world", width, height, "main")
     require(not result.errors, str(result.errors[:4]))
@@ -136,6 +140,7 @@ def verify(run, rows, families, meta, width, height):
     return dict(tag=run.name, log_sha256=sha(log), lifecycle=lifecycle, pixels=pixels, capture=report)
 
 
+# CLI entry: prints source meta and per-run reports as JSON for the raw level and each run folder.
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("raw", type=Path, help="N1 Escape raw directory")

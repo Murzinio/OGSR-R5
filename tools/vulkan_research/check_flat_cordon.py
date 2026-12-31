@@ -113,18 +113,22 @@ def fnv1a64(data: bytes) -> int:
     return h
 
 
+# Formats value as 16 lowercase hex digits, masked to 64 bits.
 def hex16(value: int) -> str:
     return f"{value & MASK64:016x}"
 
 
+# SHA-256 hex digest of data.
 def sha256_hex(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
+# Short receipt digest of data: the FNV-1a 64-bit hash as hex16.
 def receipt_digest(data: bytes) -> str:
     return hex16(fnv1a64(data))
 
 
+# Summarises problems for a report line, truncating after five; returns good when there are none.
 def _detail(problems: list[str], good: str) -> str:
     if not problems:
         return good
@@ -295,6 +299,7 @@ def flat_content_problems(draws: list[dict], width: int, height: int, frame_mode
     return problems
 
 
+# Reads path, refusing a missing file or one over cap bytes; the cap keeps a stray large file out of the report.
 def _read_bounded(path: Path, cap: int, label: str | None = None) -> bytes:
     name = label or path.name
     if not path.is_file():
@@ -305,6 +310,7 @@ def _read_bounded(path: Path, cap: int, label: str | None = None) -> bytes:
     return path.read_bytes()
 
 
+# Validates one run.json (exit, expected, restored, no window error); returns ok, detail and the file hash.
 def _check_run_json(run_dir: Path, side: str, route_mode: str) -> tuple[bool, str, str]:
     try:
         raw = _read_bounded(run_dir / "run.json", MAX_RUN_JSON_BYTES, f"{side}.run.json")
@@ -436,6 +442,7 @@ def parse_run_log(text: str, side: str):
     return rows, problems, error_rows
 
 
+# Parses the single counter line starting with prefix into a name-to-int dict; a missing or repeated line raises.
 def _parse_counters(text: str, prefix: str) -> dict[str, int]:
     matches = re.findall(re.escape(prefix) + r"([^\r\n]+)", text)
     if len(matches) != 1:
@@ -724,6 +731,7 @@ def _pixel_diff(a_bytes: bytes, b_bytes: bytes, width: int, height: int) -> tupl
     return diff_px, int(delta.max())
 
 
+# Deep-copies a report value with local paths and forbidden tokens redacted, so reports stay pathless.
 def _sanitize_value(val, forbidden_tokens: tuple[str, ...]):
     if isinstance(val, dict):
         return {k: _sanitize_value(v, forbidden_tokens) for k, v in val.items()}
@@ -744,6 +752,7 @@ def _sanitize_value(val, forbidden_tokens: tuple[str, ...]):
 def verify(r4_dir: Path, vk_dir: Path, width: int, height: int, route_mode: str) -> dict:
     checks = []
 
+    # Appends one named check result (id, ok, detail) to the report list.
     def add(cid: str, ok: bool, detail: str):
         checks.append({"id": cid, "ok": bool(ok), "detail": detail})
 
@@ -799,6 +808,7 @@ def verify(r4_dir: Path, vk_dir: Path, width: int, height: int, route_mode: str)
     vk_uis = [r for r in vk_rows if r["kind"] == "ui"]
     vk_logos = [r for r in vk_rows if r["kind"] == "logo"]
 
+    # Checks the single LEVELUILOGO marker of one side: positive choices, an in-range index and a position before the first UI marker.
     def _check_side_logo(logos: list[dict], ui_rows_side: list[dict], side: str):
         probs = []
         if len(logos) == 0:
@@ -1211,6 +1221,7 @@ def verify(r4_dir: Path, vk_dir: Path, width: int, height: int, route_mode: str)
     )
 
 
+# Assembles the flat-cordon report from the checks, runs and samples; ok only when every check passed.
 def _report(
     checks: list[dict],
     runs_info: dict,
@@ -1243,6 +1254,7 @@ def _report(
     return _sanitize_value(raw, forbidden)
 
 
+# CLI entry: prints the report as JSON and returns 0 only when it is ok.
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description="Verify paired R4 vs Vulkan N6.3 flat UI Cordon runs.")
     parser.add_argument("r4_run", type=Path, help="R4 run directory")

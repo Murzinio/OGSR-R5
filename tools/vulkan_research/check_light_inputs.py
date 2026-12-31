@@ -173,17 +173,17 @@ EVIDENCE_LIMITS = (
 )
 
 
-def _u32(text, what):
+def _u32(text, what):  # Parses an unsigned int and rejects values above uint32.
     value = int(text)
     require(value <= U32_MAX, f"{what} exceeds uint32")
     return value
 
 
-def _words(text):
+def _words(text):  # Splits text into whitespace words.
     return tuple(text.split())
 
 
-def _lines(text):
+def _lines(text):  # Splits text on any line ending (CRLF, CR or LF).
     return re.split(r"\r\n|\r|\n", text)
 
 
@@ -273,12 +273,12 @@ def _blocks(events, label):
     return blocks
 
 
-def _view_tuple(row):
+def _view_tuple(row):  # The comparison key of one view row (dev, play, sector, generation, size, draws, digest, vp).
     return (row["dev"], row["play"], row["sector"], row["generation"], row["width"],
             row["height"], row["draws"], row["digest"], row["vp"])
 
 
-def _vp_floats(words):
+def _vp_floats(words):  # Decodes hex words to float32 view-projection values.
     return [light.u32_to_f32(int(word, 16)) for word in words]
 
 
@@ -411,7 +411,7 @@ def check_pair(run_r4, run_vk):
         require(words == run_vk["receipts"][play], f"play {play}: sampled receipts differ across the pair")
 
 
-def _is_renderer_token(token):
+def _is_renderer_token(token):  # True for renderer selector tokens (-r4_*, -vk_* or -renderer_r5_vk).
     return token.startswith(("-r4_", "-vk_")) or token == "-renderer_r5_vk"
 
 
@@ -436,14 +436,14 @@ NO_DUPLICATE = ("-vk_foliage", "-r4_foliage", "-vk_atmosphere", "-r4_atmosphere"
 POSE_CAMERAS = ("-world_doorway", "-world_indoor")
 
 
-def command_tokens(scan, label):
+def command_tokens(scan, label):  # Extracts the tokens of the single CommandLine row; a missing, repeated or unparsable row raises.
     require(len(scan["commands"]) == 1, f"{label}: {len(scan['commands'])} CommandLine rows, expected one")
     match = COMMAND_RE.fullmatch(scan["commands"][0])
     require(match, f"{label}: unparsable CommandLine row")
     return match.group(1).split()
 
 
-def check_commands(tokens_r4, tokens_vk):
+def check_commands(tokens_r4, tokens_vk):  # Checks both command lines: exactly-once flags, the replay fixture, one camera and the per-backend dependencies.
     for label, tokens in (("r4", tokens_r4), ("vk", tokens_vk)):
         for flag in EXACTLY_ONCE:
             require(tokens.count(flag) == 1, f"{label}: {flag} is not present exactly once")
@@ -577,7 +577,7 @@ def verify(raw, r4, vk, hands_verify=None, plays=PLAYS, samples=SAMPLES, sector_
     )
 
 
-def main(argv=None, hands_verify=None):
+def main(argv=None, hands_verify=None):  # CLI entry: prints the lighting verdict as JSON; any failure is scrubbed of paths and reported with exit 1.
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("raw", type=Path,
                         help="raw level dir (level, level.geom, level.geomx, pinned shaders.ltx)")

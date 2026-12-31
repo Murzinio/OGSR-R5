@@ -208,6 +208,7 @@ def verify(raw, r4, vk):
     )
 
 
+# CLI entry: prints the pair verdict as JSON for raw, R4 and Vulkan folders.
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("raw", type=Path, help="raw level dir (level, level.geom, level.geomx, pinned shaders.ltx)")

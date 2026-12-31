@@ -336,6 +336,7 @@ def color_delta(a, b):
                 mean_channel_delta=float(diff.mean()) if diff.size else 0.0)
 
 
+# Checks the sampled captures: issued rows per stream and id/depth/colour equality across the pair.
 def check_samples(raw, folders, streams, kind_of_shader, atmosphere=False):
     valid, progressive = surface_ranges(raw)
     for folder in folders:
@@ -373,6 +374,7 @@ def check_samples(raw, folders, streams, kind_of_shader, atmosphere=False):
     return samples
 
 
+# Verifies the pair: route parity, stream agreement and LEVELMAT binds equal on both sides.
 def verify(raw, r4, vk):
     require(len({p.resolve() for p in (r4, vk)}) == 2, "two distinct run folders required")
     (reference, report_r4, rows_r4, summary_r4) = read_run(r4, "r4")
@@ -394,6 +396,7 @@ def verify(raw, r4, vk):
                 samples=check_samples(raw, [r4, vk], [reference, stream], kind_of_shader))
 
 
+# CLI entry: prints the pair verdict as JSON for raw, R4 and Vulkan folders.
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("raw", type=Path, help="raw level dir (level, level.geom, level.geomx, pinned shaders.ltx)")

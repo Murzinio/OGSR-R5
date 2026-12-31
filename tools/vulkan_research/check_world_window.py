@@ -63,6 +63,7 @@ def require(condition, reason):
         raise ValueError(reason)
 
 
+# Reads a JSON object from path; a missing file, bad JSON or a non-object raises.
 def _read_json(path, label):
     require(path.is_file(), f"missing {label}")
     try:
@@ -73,18 +74,21 @@ def _read_json(path, label):
     return data
 
 
+# Parses the timestamp of a log line; a line without one raises.
 def _parse_ts(line, label):
     m = RE_TS.match(line)
     require(m is not None, f"missing timestamp on {label}")
     return datetime.strptime(m.group(1), "%d.%m.%y %H:%M:%S.%f")
 
 
+# Parses the single counter line for prefix into a name-to-int dict; a missing or repeated line raises.
 def _parse_counters(text, prefix):
     matches = re.findall(re.escape(prefix) + r"([^\r\n]+)", text)
     require(len(matches) == 1, f"expected single {prefix.strip()} line, found {len(matches)}")
     return {k: int(v) for k, v in re.findall(r"(\w+)=(\d+)\b", matches[0])}
 
 
+# Validates run.json: exit 0, expected 0, restored, no window error and all required flags present.
 def _check_run_json(run):
     require(run.get("exit") == 0, "run.json exit is not 0")
     require(run.get("expected", 0) == 0, "run.json expected is not 0")
@@ -98,6 +102,7 @@ def _check_run_json(run):
     return len(tokens)
 
 
+# Validates window.json against the log: schema, the same non-zero hwnd, and readiness play of at least 100.
 def _check_window_json(win, ready_hwnd_hex):
     require(win.get("schema") == "vk_world_window_v1", "window.json unexpected schema")
     hwnd_str = win.get("hwnd")
@@ -169,6 +174,7 @@ def _check_window_json(win, ready_hwnd_hex):
             "resizeTo1440 invalid serial range")
 
 
+# Checks one serial range: both bounds present, no gaps, a minimum count and the expected extent on every entry.
 def _check_serial_range(by_serial, first_s, last_s, expected_extent, min_count, label):
     require(first_s in by_serial and last_s in by_serial, f"{label} serial bounds missing in game.log")
     matched = [by_serial[s] for s in range(first_s, last_s + 1) if s in by_serial]
@@ -416,6 +422,7 @@ def check(run_dir):
     }
 
 
+# CLI entry: prints the window verdict as JSON, or an ok:false report with exit 1 on a failed check.
 def main(argv=None):
     parser = argparse.ArgumentParser(description="Verify Vulkan world window run")
     parser.add_argument("run_dir", type=Path, help="Run directory containing run.json, window.json, and game.log")

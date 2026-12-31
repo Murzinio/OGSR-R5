@@ -59,6 +59,7 @@ FG_COLOR_MASK = 0xFF000000
 DEPTH_CLEAR = np.float32(1.0)
 
 
+# Parsed state of one capture directory: plane size, errors, issued rows, metas and raw plane bytes.
 @dataclass
 class ParsedCapture:
     label: str
@@ -92,6 +93,7 @@ def lstat_regular_file(path: Path) -> tuple[os.stat_result | None, str | None]:
     return st, None
 
 
+# Validates issued rows in place: contiguous ordinals, unique visuals and the material/stride bounds, recording errors on run.
 def validate_issued_rows(rows: list[tuple[int, ...]], run: ParsedCapture) -> None:
     # provenance: level_draw.py@ad9dcf4b0 material/visual/stride row rules
     seen_visuals: set[int] = set()
@@ -213,6 +215,7 @@ def scan_capture_dir(dir_path: Path, run: ParsedCapture) -> set[str] | None:
     return found_names
 
 
+# Validates one capture directory into a ParsedCapture: issued rows and the id/color/depth plane sizes and stats.
 def validate_capture(dir_path: Path, width: int, height: int, label: str) -> ParsedCapture:
     run = ParsedCapture(label=label, dir_path=str(dir_path), width=width, height=height)
     found = scan_capture_dir(dir_path, run)
@@ -344,6 +347,7 @@ def validate_capture(dir_path: Path, width: int, height: int, label: str) -> Par
     return run
 
 
+# Serialises a parsed capture for the report (issued rows, outputs, foreground/background and depth range).
 def serialize_capture(run: ParsedCapture) -> dict[str, Any]:
     outputs = run.output_meta
     id_meta = outputs.get("id", {})
@@ -404,6 +408,7 @@ def compare_reference(primary: ParsedCapture, reference: ParsedCapture) -> dict[
     }
 
 
+# CLI entry: validates one capture (and a reference capture when given); a non-positive or oversized plane returns 2.
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Validate world-render plane capture directories.")
     parser.add_argument("capture", type=Path, help="Capture directory with main.issued and main.{id,color,depth}.raw")

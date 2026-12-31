@@ -79,10 +79,12 @@ def srgb_decode(c):
     return c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4
 
 
+# Encodes one linear channel to sRGB (linear segment below 0.0031308).
 def srgb_encode(c):
     return 12.92 * c if c <= 0.0031308 else 1.055 * c ** (1.0 / 2.4) - 0.055
 
 
+# Width in texels of mip level lod.
 def mip_width(lod):
     return BASE_WIDTH >> lod
 
@@ -127,10 +129,12 @@ def _alt_transfer_rgba(fmt, lod, tap):
     return lin
 
 
+# True when a and b differ by at most tol.
 def _close(a, b, tol):
     return abs(a - b) <= tol
 
 
+# True when every observed RGB channel is within tol of the expected value.
 def _rgb_matches(obs_rgb, exp_rgb, tol):
     return all(_close(o, e, tol) for o, e in zip(obs_rgb, exp_rgb))
 
@@ -170,6 +174,7 @@ def classify_alpha(fmt, lod, tap, obs):
     return "alpha", "alpha out of tolerance (expected linear byte/255)"
 
 
+# Builds one error entry (kind, line, detail, and row/key when given).
 def _err(kind, detail, line=0, row=None, key=None):
     entry = {"kind": kind, "line": line, "detail": detail}
     if row is not None:
@@ -267,6 +272,7 @@ def parse_rows(text):
     return rows, errors
 
 
+# Classifies every sample row: an alpha or RGB rule violation becomes an error entry.
 def check_values(rows):
     errors = []
     for r in rows:
@@ -321,6 +327,7 @@ def check(path):
     return result
 
 
+# CLI entry: takes exactly one engine log, prints the result as JSON and returns its exit code (2 on usage).
 def main(argv):
     if len(argv) != 2:
         print("usage: python -B check_texture_samples.py <engine.log>", file=sys.stderr)

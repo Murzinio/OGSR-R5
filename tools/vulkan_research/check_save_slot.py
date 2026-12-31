@@ -189,19 +189,23 @@ def fnv1a64(data: bytes) -> int:
     return h
 
 
+# Formats value as 16 lowercase hex digits, masked to 64 bits.
 def hex16(value: int) -> str:
     return f"{value & MASK64:016x}"
 
 
+# SHA-256 hex digest of data.
 def sha256_hex(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
+# Validates a SHA-256 string and returns it lowercased; a malformed value raises.
 def _valid_sha256(value: object, label: str) -> str:
     require(isinstance(value, str) and SHA256_RE.fullmatch(value) is not None, f"{label}: invalid SHA256")
     return value.lower()
 
 
+# Reads path, refusing a missing file or one over cap bytes; the cap keeps a stray large file out of the report.
 def _read_bounded(path: Path, cap: int, label: str) -> bytes:
     if not path.is_file():
         raise ValueError(f"{label}: missing file")
@@ -211,6 +215,7 @@ def _read_bounded(path: Path, cap: int, label: str) -> bytes:
     return path.read_bytes()
 
 
+# Deep-copies a report value with local paths and forbidden tokens redacted, so reports stay pathless.
 def _sanitize_value(val, forbidden_tokens: tuple[str, ...]):
     if isinstance(val, dict):
         return {k: _sanitize_value(v, forbidden_tokens) for k, v in val.items()}
@@ -227,12 +232,14 @@ def _sanitize_value(val, forbidden_tokens: tuple[str, ...]):
     return val
 
 
+# Parses the single counter line starting with prefix into a name-to-int dict; a missing or repeated line raises.
 def _parse_counters(text: str, prefix: str) -> dict[str, int]:
     matches = re.findall(re.escape(prefix) + r"([^\r\n]+)", text)
     require(len(matches) == 1, f"expected single {prefix.strip()} line, found {len(matches)}")
     return {k: int(v) for k, v in re.findall(r"(\w+)=(\d+)\b", matches[0])}
 
 
+# Euclidean distance between two 3-vectors.
 def _dist3(a: tuple[float, float, float], b: tuple[float, float, float]) -> float:
     return math.sqrt((b[0] - a[0]) ** 2 + (b[1] - a[1]) ** 2 + (b[2] - a[2]) ** 2)
 
@@ -350,6 +357,7 @@ def decode_bc3_blocks(payload: bytes, width: int = THUMB_SIZE, height: int = THU
     c0 = raw[:, :, 8].astype(np.uint16) | (raw[:, :, 9].astype(np.uint16) << 8)
     c1 = raw[:, :, 10].astype(np.uint16) | (raw[:, :, 11].astype(np.uint16) << 8)
 
+    # Expands RGB565 words to 8-bit RGB channels.
     def _rgb565(c: np.ndarray) -> np.ndarray:
         r = ((c >> 11) & 0x1F).astype(np.int32)
         g = ((c >> 5) & 0x3F).astype(np.int32)
@@ -384,6 +392,7 @@ def decode_bc3_blocks(payload: bytes, width: int = THUMB_SIZE, height: int = THU
     return rgba_tiles.reshape(height, width, 4)
 
 
+# Requires a non-flat, non-empty RGB image (positive max, minimum std and range) and returns its stats.
 def _check_nonempty_nonflat(arr: np.ndarray, label: str) -> dict:
     rgb = arr[:, :, :3]
     std = float(np.std(rgb))
@@ -395,6 +404,7 @@ def _check_nonempty_nonflat(arr: np.ndarray, label: str) -> dict:
     return {"std": round(std, 4), "min": vmin, "max": vmax, "range": vrange}
 
 
+# Compares the source RGBA with the decoded BC3 thumbnail: opaque alpha on both, and the resized source within the measured error.
 def _compare_thumbnail(src_rgba: bytes, dds_rgba: np.ndarray) -> dict:
     require(len(src_rgba) == SRC_RGBA_BYTES, f"source rgba size {len(src_rgba)} != {SRC_RGBA_BYTES}")
     src_arr = np.frombuffer(src_rgba, dtype=np.uint8).reshape(SRC_HEIGHT, SRC_WIDTH, 4)
@@ -496,6 +506,7 @@ def _check_run_json(run_dir: Path) -> tuple[dict, str]:
     }, sha256_hex(raw)
 
 
+# Loads the single route file matching pattern and validates its columns and rows; a missing or repeated file raises.
 def _load_route(run_dir: Path, pattern: str, label: str) -> dict:
     matches = sorted(run_dir.glob(pattern))
     require(len(matches) == 1, f"{label}: expected 1 {pattern} file, found {len(matches)}")
@@ -593,6 +604,7 @@ def _load_route(run_dir: Path, pattern: str, label: str) -> dict:
     }
 
 
+# Checks both route files of a run (primary and repeat) and returns their parsed rows.
 def _check_routes(run_dir: Path) -> dict:
     save_route = _load_route(run_dir, "n64-save*.route.csv", "save_route")
     reload_route = _load_route(run_dir, "n64-reloaded*.route.csv", "reloaded_route")
@@ -650,6 +662,7 @@ def _find_line_marker(stripped_lines: list[str], marker: str, start_idx: int) ->
     return -1
 
 
+# Checks the log lifecycle: no forbidden markers, only allowed loader warnings, and the ordered startup markers.
 def _check_log_lifecycle_and_runtime(text: str) -> dict:
     require(not FORBIDDEN_LOG_RE.search(text), "forbidden/fatal/error marker in game.log")
     notices = re.findall(r"R5VK game validation warning: (.*)", text)
@@ -1079,6 +1092,7 @@ def _check_log_lifecycle_and_runtime(text: str) -> dict:
     }
 
 
+# Checks LEVELTORCH rows per generation against the routes: actor/torch ids and the presented-frame stream.
 def _check_leveltorch(log_info: dict, routes_info: dict) -> dict:
     leveltorch_rows = log_info["leveltorch_rows"]
     g1_lo, g1_hi = log_info["gen_line_ranges"][1]
@@ -1157,6 +1171,7 @@ def _check_leveltorch(log_info: dict, routes_info: dict) -> dict:
     }
 
 
+# Checks the saved .sav and thumbnail: slot hashes in run.json, exactly one VKSAVE request and thumbnail, and a new save hash.
 def _check_vksave_and_thumbnail(run_dir: Path, run_meta: dict, log_info: dict, routes_info: dict) -> dict:
     sav_bytes = _read_bounded(run_dir / SAVE_FILE_NAME, MAX_SAV_BYTES, SAVE_FILE_NAME)
     sav_info = parse_alife_save(sav_bytes)
@@ -1228,6 +1243,7 @@ def _check_vksave_and_thumbnail(run_dir: Path, run_meta: dict, log_info: dict, r
     }
 
 
+# Checks VKUIDIAG rows: an in-range count, increasing dev order, logged not over draws, and DIAG/DRAW ordering.
 def _check_vkuidiag(log_info: dict) -> dict:
     diags = log_info["vkuidiag_rows"]
     draws = log_info["vkuidraw_rows"]
@@ -1301,6 +1317,7 @@ def _check_vkuidiag(log_info: dict) -> dict:
     }
 
 
+# Verifies one run end to end (run.json, routes, log, torch, save/thumbnail and UI diagnostics) and returns its summary.
 def _verify_single_run(run_dir: Path, label: str) -> dict:
     run_meta, run_sha = _check_run_json(run_dir)
     routes_info = _check_routes(run_dir)
@@ -1340,9 +1357,11 @@ def _verify_single_run(run_dir: Path, label: str) -> dict:
     }
 
 
+# Verifies the primary run and, when given, a distinct repeat run; ok only when every recorded check passed.
 def verify(run_dir: Path, repeat_dir: Path | None = None) -> dict:
     checks = []
 
+    # Appends one named check result (id, ok, detail) to the report list.
     def add(cid: str, ok: bool, detail: str):
         checks.append({"id": cid, "ok": bool(ok), "detail": detail})
 
@@ -1418,6 +1437,7 @@ def verify(run_dir: Path, repeat_dir: Path | None = None) -> dict:
 
     passed = sum(1 for c in checks if c["ok"])
 
+    # Compacts one run summary for the report, replacing rows and stream with their SHA-256 digests.
     def _compact_run(info: dict | None) -> dict | None:
         if info is None:
             return None
@@ -1453,6 +1473,7 @@ def verify(run_dir: Path, repeat_dir: Path | None = None) -> dict:
     return _sanitize_value(raw, tuple(forbidden))
 
 
+# CLI entry: prints the report as JSON and returns 0 only when it is ok.
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description="Verify N6.4 Vulkan save slot, BC3 thumbnail, and reload.")
     parser.add_argument("run_dir", type=Path, help="Primary run directory")

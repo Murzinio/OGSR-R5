@@ -26,11 +26,13 @@ MIN_SEGMENT_MOVE_M = 0.05
 MIN_TURN_RAD = 0.0087  # ~0.5 degrees
 
 
+# Raises ValueError with reason unless condition holds.
 def require(condition, reason):
     if not condition:
         raise ValueError(reason)
 
 
+# Parses a vec3 (or "none"); a wrong component count or a non-finite value raises.
 def parse_vec3(raw):
     if raw == "none":
         return None
@@ -43,10 +45,12 @@ def parse_vec3(raw):
     return vals
 
 
+# Euclidean distance between two 3-vectors.
 def vec3_dist(a, b):
     return math.sqrt(sum((x - y) ** 2 for x, y in zip(a, b)))
 
 
+# Angle in radians between two 3-vectors; a near-zero vector gives 0.
 def vec3_angle(a, b):
     na = math.sqrt(sum(x * x for x in a))
     nb = math.sqrt(sum(x * x for x in b))
@@ -57,6 +61,7 @@ def vec3_angle(a, b):
     return math.acos(dot)
 
 
+# Parses VKWALK sample lines, requiring monotonic dev order; a malformed line raises.
 def parse_vkwalk_samples(text):
     samples = []
     prev_dev = None
@@ -102,20 +107,24 @@ def parse_vkwalk_samples(text):
     return samples
 
 
+# Selects the samples with dev between start_dev and end_dev.
 def segment_samples(samples, start_dev, end_dev):
     return [s for s in samples if start_dev <= s["dev"] <= end_dev]
 
 
+# Largest displacement of field from the first sample of the segment.
 def max_displacement(segs, field):
     origin = segs[0][field]
     return max(vec3_dist(origin, s[field]) for s in segs[1:])
 
 
+# Largest turn angle of the direction from the first sample of the segment.
 def max_turn_angle(segs):
     origin = segs[0]["dir"]
     return max(vec3_angle(origin, s["dir"]) for s in segs[1:])
 
 
+# Checks one walk run: exit/restoration, the required Vulkan flags, no replay flags, and the window record.
 def check(folder):
     folder = Path(folder)
     run_data = json.loads((folder / "run.json").read_bytes())

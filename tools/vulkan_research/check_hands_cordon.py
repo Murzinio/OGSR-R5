@@ -905,6 +905,7 @@ def verify(raw, r4, vk):
     )
 
 
+# CLI entry: prints the hands verdict as JSON; a ValueError or OSError is scrubbed of paths and reported as FAIL with exit 1.
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("raw", type=Path,
