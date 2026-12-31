@@ -4,7 +4,7 @@
   "archive": "https://maartenvaanthomm.github.io/OGSR-Engine-Dlssg-Pip-scopes/",
   "migration": "https://github.com/Murzinio/OGSR-R5/blob/a91eec107ab42059fe6d53d2e6174f0c42716cbf/docs/R5_MIGRATION_PLAN.md",
   "intro": "R5 adds two native graphics renderers to OGSR for S.T.A.L.K.E.R.: Shadow of Chernobyl: Direct3D 12 and Vulkan. OGSR’s Direct3D 11 renderer, R4, is the default and the reference for comparisons.",
-  "next": "Work has moved to the new fork. The migration includes testing both renderers again on plain OGSR. After that, the team will combine their shared code and work on performance. The order is still open.",
+  "next": "Both renderers now run on current OGSR in this repository. The code and its documentation are being finished here. After that, the two renderers will share common parts and get faster. The order of those two steps is still open.",
   "shared": {
     "text": "Cordon is the only level covered by these results. Neither renderer draws OGSR’s own 3D scopes natively. DX12’s earlier Gunslinger scope results apply to the old fork.",
     "sources": [
@@ -42,7 +42,9 @@
           "label": "Gunslinger Addon in the old fork",
           "description": "At the tested spot the old build ran at about 40 fps from the hip and below 30 while aiming, versus 145–200 fps on R4. Scope aiming was up to about 3% brighter. Lamp cones inside the scope view were not compared, and the fixed-lamp scope comparison would only detect large errors.",
           "source": "https://github.com/Murzinio/OGSR-R5/blob/a91eec107ab42059fe6d53d2e6174f0c42716cbf/docs/renderer/N8_M4.md"
-        },
+        }
+      ],
+      "test_gaps": [
         {
           "label": "Picture and display checks",
           "description": "Night torch comparisons used a two-frame offset (8/8 passed with it, 6/8 without). One sun-ray threshold was tightened after measurement. Lamp haze was measured but not judged during play. V-sync was timed without checking tearing. High with a lightning flash was not run. R4 wind and sun colour were not logged, and a small change from the previous build at defaults remains unexplained.",
@@ -145,7 +147,9 @@
           "label": "Saves, screenshots and options",
           "description": "Saves have no thumbnails. F12 creates no screenshot, and the two window-rectangle debug commands draw no outlines. Some settings have no visible effect. Full screen uses desktop size. Changing settings can briefly interrupt play. Vulkan needs a level at startup.",
           "source": "https://github.com/MaartenVaanThomm/OGSR-Engine-Dlssg-Pip-scopes/releases/tag/vulkan-n7-vanilla-20261231"
-        },
+        }
+      ],
+      "test_gaps": [
         {
           "label": "Comparison gaps",
           "description": "Two firing frames failed on the weapon against shipped R4. Only those weapon pixels used a corrected R4 reference. The first two comparison cycles remain failed. Only two scored rows were repeated after each interactive repair.",

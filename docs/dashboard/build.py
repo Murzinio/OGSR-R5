@@ -51,7 +51,8 @@ def validate(data):
         for key in ("source", "record", "release"):
             check_url(field(renderer, key, str, name), f"{name}.{key}")
         field(renderer, "works", str, name)
-        for key, label, url_key in (("limits", "label", "source"), ("related", "label", "url")):
+        for key, label, url_key in (("limits", "label", "source"),
+                                    ("test_gaps", "label", "source"), ("related", "label", "url")):
             entries = field(renderer, key, list, name)
             if not entries:
                 raise ValueError(f"{name}.{key} must contain at least one entry")
@@ -59,7 +60,7 @@ def validate(data):
                 path = f"{name}.{key}[{index}]"
                 field(entry, label, str, path)
                 check_url(field(entry, url_key, str, path), path)
-                if key == "limits":
+                if key != "related":
                     field(entry, "description", str, path)
 
         phases = field(renderer, "phases", list, name)
@@ -116,6 +117,8 @@ progress::-moz-progress-bar { background: var(--accent); border-radius: 1rem; }
 .done { color: var(--accent); }
 .limits { padding-inline-start: 1.2rem; }
 .limits li { margin-bottom: .65rem; }
+summary { cursor: pointer; font-weight: 700; margin-bottom: .65rem; }
+summary:focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }
 .evidence, footer { color: var(--muted); font-size: .9rem; }
 footer { margin-top: 1rem; }
 @media (max-width: 48rem) { .columns { grid-template-columns: 1fr; } }
@@ -145,6 +148,7 @@ def renderer_card(renderer):
     done, total = renderer["done"], renderer["total"]
     phases = "\n".join(map(phase_row, renderer["phases"]))
     limits = "\n".join(map(limit_row, renderer["limits"]))
+    gaps = "\n".join(map(limit_row, renderer["test_gaps"]))
     related = [link(item["url"], item["label"]) for item in renderer["related"]]
     records = " · ".join([
         link(renderer["source"], "Phase checklist"),
@@ -166,6 +170,12 @@ def renderer_card(renderer):
 <ul class="limits">
 {limits}
 </ul>
+<details>
+<summary>What the tests did not cover</summary>
+<ul class="limits">
+{gaps}
+</ul>
+</details>
 <p class="evidence">{records}</p>
 </article>"""
 
