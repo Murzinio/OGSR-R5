@@ -1,8 +1,7 @@
 #pragma once
 // Portable grading, display mapping, encoding and UI order contract
 // (N8 M1 1I). Self-contained (C++ standard library only). Models the end
-// of the measured R4 combine order: the combined scene (with the lens
-// already composited by level_lens.h in linear space) is graded, display-
+// of the measured R4 combine order: the combined scene is graded, display-
 // mapped once and encoded for presentation; HUD/UI is drawn after that,
 // in display space, and is never display-mapped
 // (ogsr_engine/Layers/xrRenderPC_R4/r4_rendertarget_phase_combine.cpp:

@@ -72,7 +72,6 @@ cbuffer MapConstants : register(b0)
 Texture2D<float4> postLensScene : register(t0);
 #ifdef R5_SHAFTS_TERM
 Texture2D<float4> shaftsTerm : register(t1);
-Texture2D<float4> lensBack : register(t2);
 #endif
 
 )",
@@ -85,9 +84,7 @@ float4 PSMain(float4 position : SV_Position) : SV_Target0
         gradeColor, gradeExposure, gradeSaturation);
 #ifdef R5_SHAFTS_TERM
     // R4 builds bloom from the image PhaseSSSS has already composited.
-    // As in grade, pure glass gets none: R4 draws the lens after the shafts.
-    if (lensBack.Load(int3(int2(position.xy), 0)).a != 1.0f)
-        display = saturate(display + shaftsTerm.Load(int3(int2(position.xy), 0)).rgb * (1.0f - display));
+    display = saturate(display + shaftsTerm.Load(int3(int2(position.xy), 0)).rgb * (1.0f - display));
 #endif
     return float4(display, 1.0f);
 }

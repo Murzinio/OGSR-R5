@@ -3347,12 +3347,9 @@ inline void commit(
         s.hasPrevViewProjection[vi] = true;
     }
 
-    // Rest-of-M1: PiP producers. The sampling bounds are the PiP
-    // render's own scissor rect (computed in RenderPipScopePass before
-    // this commit); the lens circle comes from the previous frame's
-    // projected lens discs (the same source R4's tight bounds use),
-    // with the scissor rect as the formula fallback. Main views and
-    // unzoomed frames keep both packets inactive, exactly as before.
+    // Rest-of-M1: second-view sampling producer. The sampling bounds are
+    // the second view render's own scissor rect. Main views keep the
+    // packet inactive, exactly as before.
     if (pip) {
         const Irect& rect = renderer.m_PipScissorRect;
         if (rect.x2 > rect.x1 && rect.y2 > rect.y1 &&
@@ -3365,45 +3362,11 @@ inline void commit(
             view.pipSampling.bounds.width = rect.x2 - rect.x1;
             view.pipSampling.bounds.height = rect.y2 - rect.y1;
         }
-        view.lens.eyecupShade = 1.f; // no R4 surround-shade scalar exists
-        bool haveCircle = false;
-        if (!haveCircle && view.pipSampling.active) {
-            const float w = static_cast<float>(view.width);
-            const float h = static_cast<float>(view.height);
-            view.lens.circle.centerX =
-                (static_cast<float>(rect.x1) + static_cast<float>(rect.x2)) * 0.5f / w;
-            view.lens.circle.centerY =
-                (static_cast<float>(rect.y1) + static_cast<float>(rect.y2)) * 0.5f / h;
-            view.lens.circle.radius =
-                static_cast<float>(rect.y2 - rect.y1) * 0.5f / h;
-            haveCircle = view.lens.circle.radius > 0.f;
-        }
-        view.lens.active = haveCircle && level_lens::validPacket(view.lens);
-        // Deliberate-failure control: -lwm shifts
-        // the circle centre a quarter frame, so the sampled lens
-        // composite lands in the wrong place and the GA verifier
-        // must reject it (mirroring would be invisible: the real
-        // centre sits within 0.002 of the frame centre).
-        if (view.lens.active &&
-            std::strstr(GetCommandLineA(), "-lwm")) {
-            view.lens.circle.centerX += 0.25f;
-            view.lens.circle.centerY += 0.25f;
-        }
-        // N8 M1 scope audit: the native scissor/bounds and lens state
-        // for this PiP view, logged every PiP frame so cadence (one
-        // line per committed PiP frame) and bounds can be checked
-        // against R4's R4LENS rect offline.
         if (vk_frame_log::on())
-            Msg("LEVELPIP frame=%u play=%u active=%d rect=%d,%d %dx%d "
-                "lens=%d circle=%.6f,%.6f r=%.6f shade=%.6f",
+            Msg("LEVELPIP frame=%u play=%u active=%d rect=%d,%d %dx%d",
                 view.frame, view.play, view.pipSampling.active ? 1 : 0,
                 view.pipSampling.bounds.x, view.pipSampling.bounds.y,
-                view.pipSampling.bounds.width, view.pipSampling.bounds.height,
-                view.lens.active ? 1 : 0,
-                static_cast<double>(view.lens.circle.centerX),
-                static_cast<double>(view.lens.circle.centerY),
-                static_cast<double>(view.lens.circle.radius),
-                static_cast<double>(view.lens.eyecupShade));
+                view.pipSampling.bounds.width, view.pipSampling.bounds.height);
     }
 
     // Live per-view 3DSS reticle draw export (main view only, inactive in legacy/unzoomed).
