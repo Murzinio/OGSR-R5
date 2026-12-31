@@ -3,8 +3,9 @@
 #include "../ogsr_engine/Include/pip_dlssg_math.h"
 
 // A save before the first present after vid_restart keeps going without a
-// thumbnail. Claude Sonnet 5.6 (Claude Code).
+// thumbnail.
 
+// Save capture can omit a missing image while ordinary screenshots and unrelated failures keep their error handling.
 TEST(SaveThumbnail, OnlyAMissingImageDuringASaveIsSkipped) {
     const long noImage = static_cast<long>(0x8000FFFFu); // E_UNEXPECTED
     CHECK(pipdlssg::SkipSaveThumbnail(true, noImage));
@@ -17,6 +18,7 @@ TEST(SaveThumbnail, OnlyAMissingImageDuringASaveIsSkipped) {
     CHECK(!pipdlssg::SkipSaveThumbnail(true, static_cast<long>(0x887A0005u), false));
 }
 
+// Only a missing image on the first present allows the armed F12 path to skip capture.
 TEST(SaveThumbnail, F12SkipsOnlyTheMissingFirstPresent) {
     constexpr long noImage = static_cast<long>(0x8000FFFFu);
     CHECK(pipdlssg::SkipNormalScreenshot(true, noImage, true));
@@ -26,7 +28,7 @@ TEST(SaveThumbnail, F12SkipsOnlyTheMissingFirstPresent) {
     CHECK(!pipdlssg::SkipNormalScreenshot(true, static_cast<long>(0x887A0005u), true));
 }
 
-// Lead 45E: a fold from before the reset does not count.
+// A reset discards the previous exposure token until a new exposure is recorded.
 TEST(SaveThumbnail, OldExposureDoesNotCountAfterReset) {
     CHECK(!pipdlssg::ExposureAfterReset(true, 395u, 398u));
     CHECK(!pipdlssg::ExposureAfterReset(false, 398u, 398u));

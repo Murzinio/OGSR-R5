@@ -5,9 +5,9 @@
 #include <chrono>
 #include <stdexcept>
 
-// N8 M2 2B early cancel: the wait used by CDB::MODEL::~MODEL.
-// Claude Sonnet 5.6 (Claude Code).
+// Teardown waits only for a launched or running collision build.
 
+// Teardown returns for both an idle model and a ready model.
 TEST(CdbBuildWait, UnstartedAndFinishedModelsReturn) {
     // Without the guard an idle model spins here forever.
     const std::atomic<std::uint32_t> idle{CDB::kModelIdle};
@@ -17,6 +17,7 @@ TEST(CdbBuildWait, UnstartedAndFinishedModelsReturn) {
     CHECK(idle.load() == CDB::kModelIdle);
 }
 
+// A model already building keeps teardown blocked until its ready state is published.
 TEST(CdbBuildWait, PendingBuildIsWaitedFor) {
     std::atomic<std::uint32_t> status{CDB::kModelBuilding};
     std::atomic<bool> built{false};
@@ -30,6 +31,7 @@ TEST(CdbBuildWait, PendingBuildIsWaitedFor) {
     builder.join();
 }
 
+// A thrown launch restores idle and allows a synchronous fallback to take ownership.
 TEST(CdbBuildWait, FailedLaunchLeavesNothingToWaitFor) {
     std::atomic<std::uint32_t> status{CDB::kModelIdle};
     CHECK(!CDB::launchPendingBuild(status, [] { throw std::runtime_error("no thread"); }));
@@ -38,6 +40,7 @@ TEST(CdbBuildWait, FailedLaunchLeavesNothingToWaitFor) {
     CHECK(CDB::claimBuild(status)); // the synchronous fallback may still build
 }
 
+// A published request keeps teardown waiting until the delayed worker finishes.
 TEST(CdbBuildWait, LaunchedBuildIsWaitedForBeforeItStarts) {
     std::atomic<std::uint32_t> status{CDB::kModelIdle};
     std::atomic<bool> built{false};
@@ -55,6 +58,7 @@ TEST(CdbBuildWait, LaunchedBuildIsWaitedForBeforeItStarts) {
     builder.join();
 }
 
+// An existing builder prevents a second claim on the same status.
 TEST(CdbBuildWait, SecondBuildIsRejected) {
     std::atomic<std::uint32_t> status{CDB::kModelIdle};
     CHECK(CDB::claimBuild(status));

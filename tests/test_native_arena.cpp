@@ -8,7 +8,8 @@
 #pragma comment(lib, "dxgi.lib")
 
 // A frame larger than the first page grows instead of failing (the GA rain
-// route died at 16 MiB). Uses the WARP device. Claude Sonnet 5.6.
+// route died at 16 MiB). Uses the WARP device.
+// Allocations beyond the first WARP upload page grow the arena, and retired pages are reused.
 TEST(NativeArena, OverflowGrowsInsteadOfFailing)
 {
     using Microsoft::WRL::ComPtr;

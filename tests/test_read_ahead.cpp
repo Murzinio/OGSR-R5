@@ -1,5 +1,5 @@
-// Leads 507 and 519: the queue of the background reading.
-// Author: Claude Opus 5.6 (claude-opus-5-6).
+// Exercise the read-ahead queue with controlled readers and worker shutdown.
+
 #include "mini_test.h"
 
 #include "../ogsr_engine/Include/read_ahead.h"
@@ -12,6 +12,7 @@ namespace
 {
 using namespace std::chrono_literals;
 
+// Represent a queued path and its declared read size in bytes.
 struct File
 {
     std::string name;
@@ -27,6 +28,7 @@ struct Disk
     std::atomic<int> readers{}, inside{};
     std::atomic<std::uint64_t> part{}; // read of a file before the stop
 
+    // Create a simulated reader that can block, fail or account for a partial read at stop.
     read_ahead::Queue<File>::Open opener()
     {
         return [this] {
@@ -52,6 +54,7 @@ struct Disk
             };
         };
     }
+    // Read the completed-file count under the same lock used by the simulated readers.
     std::size_t count()
     {
         std::scoped_lock guard(lock);
@@ -59,6 +62,7 @@ struct Disk
     }
 };
 
+// Poll the worker predicate with a bounded wait so a stalled queue fails the check.
 template <class Done>
 bool within(Done&& done)
 {
@@ -69,6 +73,7 @@ bool within(Done&& done)
 }
 } // namespace
 
+// Duplicate requests read once, and idle workers still take new files.
 TEST(ReadAhead, EachFileOnceAndLaterOnesToo)
 {
     Disk disk;
@@ -84,6 +89,7 @@ TEST(ReadAhead, EachFileOnceAndLaterOnesToo)
     CHECK(disk.count() == 2u && within([&] { return disk.readers == 2; }));
 }
 
+// Excluded paths do not become known or contribute read work.
 TEST(ReadAhead, ExcludedFilesAreNotRead)
 {
     Disk disk;
@@ -95,6 +101,7 @@ TEST(ReadAhead, ExcludedFilesAreNotRead)
     CHECK(!queue.totals().running && queue.totals().left == 0u && queue.totals().skipped == 1u);
 }
 
+// The cap reports the limit once and the next level starts with a renewed budget.
 TEST(ReadAhead, LimitIsReportedOnceAndRenewed)
 {
     Disk disk;
@@ -110,6 +117,7 @@ TEST(ReadAhead, LimitIsReportedOnceAndRenewed)
     CHECK(queue.add("e", {"e", 60}) == read_ahead::Added::LimitReached);
 }
 
+// A new level can enqueue and read a path already seen by the previous level.
 TEST(ReadAhead, ANewLevelReadsTheFilesAgain)
 {
     Disk disk;
@@ -128,7 +136,8 @@ TEST(ReadAhead, ANewLevelReadsTheFilesAgain)
     CHECK(queue.totals().files == 2u && queue.totals().bytes == 11u && disk.count() == 3u);
 }
 
-// Astra's case for 3f6: an unload while files wait, then a level that names only those and files its loader read.
+// Reload control: an unload while files wait, then a level that names only those and files its loader read.
+// Pending work from a stopped level can be requested again by the next level.
 TEST(ReadAhead, FilesLeftAtAnUnloadAreReadForTheNextLevel)
 {
     Disk disk;
@@ -148,6 +157,7 @@ TEST(ReadAhead, FilesLeftAtAnUnloadAreReadForTheNextLevel)
     CHECK(queue.totals().files == 3u && queue.totals().skipped == 1u);
 }
 
+// Bytes read before interruption still count against the budget.
 TEST(ReadAhead, InterruptedReadsCountForTheLimit)
 {
     Disk disk;
@@ -169,7 +179,8 @@ TEST(ReadAhead, InterruptedReadsCountForTheLimit)
     CHECK(queue.add("c", {"c", 16}) == read_ahead::Added::LimitReached);
 }
 
-// Astra's two cases for 3f7.
+
+// A stop requested before reading prevents the file from being opened.
 TEST(ReadAhead, AStopBeforeTheFirstReadOpensNothing)
 {
     std::atomic<int> waiting{}, opened{}, steps{};
@@ -188,6 +199,7 @@ TEST(ReadAhead, AStopBeforeTheFirstReadOpensNothing)
     CHECK(opened == 0 && steps == 0 && queue.totals().left == 1u && queue.totals().bytes == 0u);
 }
 
+// A short read counts actual bytes but fails the file.
 TEST(ReadAhead, AShortStepCountsAndFailsTheFile)
 {
     constexpr std::uint64_t MB = read_ahead::Step;
@@ -214,6 +226,7 @@ TEST(ReadAhead, AShortStepCountsAndFailsTheFile)
     CHECK(queue.add("fits", {"fits", MB / 4 * 3}) == read_ahead::Added::Yes);
 }
 
+// One successful launch can drain the work; zero successful launches close the queue.
 TEST(ReadAhead, OneThreadIsEnoughAndNoneClosesTheQueue)
 {
     using Queue = read_ahead::Queue<File>;
@@ -244,6 +257,7 @@ TEST(ReadAhead, OneThreadIsEnoughAndNoneClosesTheQueue)
     CHECK(later.totals().left == 0u && later.totals().failed == 1u);
 }
 
+// Stopping waits for an in-flight read and retains the remaining work in the counters.
 TEST(ReadAhead, StopWaitsAndKeepsWhatIsLeft)
 {
     Disk disk;
@@ -262,6 +276,7 @@ TEST(ReadAhead, StopWaitsAndKeepsWhatIsLeft)
     CHECK(queue.totals().files == 4u && queue.totals().leftBytes == 0u && disk.count() == 4u);
 }
 
+// A failed file is accounted for while later files still complete.
 TEST(ReadAhead, FailuresDoNotStopTheRest)
 {
     Disk disk;
@@ -272,6 +287,7 @@ TEST(ReadAhead, FailuresDoNotStopTheRest)
     CHECK(queue.totals().failed == 2u && queue.totals().files == 1u);
 }
 
+// A worker whose reader factory throws accounts for the file as failed and removes it from pending work.
 TEST(ReadAhead, AReaderThatCannotStartFailsItsFiles)
 {
     read_ahead::Queue<File> queue(2, 1000, []() -> read_ahead::Queue<File>::Reader { throw std::bad_alloc(); });
@@ -280,6 +296,7 @@ TEST(ReadAhead, AReaderThatCannotStartFailsItsFiles)
     CHECK(queue.totals().failed == 1u);
 }
 
+// Closing the queue prevents it from accepting later work.
 TEST(ReadAhead, ClosedForGood)
 {
     Disk disk;
@@ -298,6 +315,7 @@ TEST(ReadAhead, ClosedForGood)
     CHECK(disk.inside == 0);
 }
 
+// Concurrent producers submit work without losing or double-counting files.
 TEST(ReadAhead, ManyThreadsHandIn)
 {
     Disk disk;
