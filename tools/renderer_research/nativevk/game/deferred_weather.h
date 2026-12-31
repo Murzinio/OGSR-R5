@@ -94,6 +94,7 @@ struct SunDisc
     uint32_t blend = 0; // level_display::SourceBlend: 0 effects\sun, 1 effects\moon
 };
 
+// Owns the sky, cloud and sun-disc pipelines and the slot-tracked weather image cache.
 class DeferredWeather
 {
 public:
@@ -110,7 +111,9 @@ public:
     // levelSampler is the level textures' sampler (R4's smp_base); the clouds use it.
     DeferredWeather(VkPhysicalDevice physical, VkDevice device, const VkSamplerCreateInfo& levelSampler,
         vk_game::Log log);
+    // Releases the owned resources after the caller has retired their GPU use.
     ~DeferredWeather();
+    // Keep a single owner for this object's Vulkan resources.
     DeferredWeather(const DeferredWeather&) = delete;
     DeferredWeather& operator=(const DeferredWeather&) = delete;
 

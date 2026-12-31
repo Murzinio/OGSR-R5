@@ -17,6 +17,7 @@ namespace gamevk
 class Target
 {
 public:
+    // Allocates and binds a device-local image with views for attachment and sampled use.
     Target(VkPhysicalDevice physical, VkDevice device, VkFormat format, uint32_t width, uint32_t height);
     // A view of an image someone else owns: nothing is created or destroyed,
     // and transition() must not be used. For passes recorded into the module's
@@ -25,15 +26,19 @@ public:
         : device_(VK_NULL_HANDLE), format_(format), extent_(extent), view_(view), sampled_(view)
     {
     }
+    // Releases the owned resources after the caller has retired their GPU use.
     ~Target();
+    // Keep a single owner for this object's Vulkan resources.
     Target(const Target&) = delete;
     Target& operator=(const Target&) = delete;
 
+    // Exposes the image handle, views and dimensions. Borrowed targets have views only.
     VkImage image() const { return image_; }
     VkImageView view() const { return view_; }             // attachment view, all aspects
     VkImageView sampledView() const { return sampled_; }   // depth aspect only for depth formats
     VkFormat format() const { return format_; }
     VkExtent2D extent() const { return extent_; }
+    // Identifies depth formats and returns their image aspect mask.
     bool depth() const;
     VkImageAspectFlags aspect() const;
 
@@ -42,6 +47,7 @@ public:
     void transition(VkCommandBuffer command, VkImageLayout from, VkImageLayout to) const;
 
 private:
+    // Frees resources owned by the target. A borrowed view has no allocation to release.
     void release() noexcept;
 
     VkDevice device_;
@@ -52,6 +58,7 @@ private:
     VkImageView view_{}, sampled_{};
 };
 
+// Borrows the SPIR-V words and entry point used during pipeline creation.
 struct Shader
 {
     std::span<const uint32_t> code;
@@ -78,6 +85,7 @@ struct PipelineDesc
     VkCullModeFlags cull = VK_CULL_MODE_NONE;
     VkPrimitiveTopology topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
 };
+// Creates a dynamic-rendering graphics pipeline owned by the caller.
 VkPipeline graphicsPipeline(VkDevice device, const PipelineDesc& desc);
 
 // Negative height: clip space as in D3D, so the SPIR-V needs no y inversion.

@@ -43,6 +43,7 @@ constexpr uint32_t kMaxLights = 1024;
 constexpr VkDeviceSize kLightBytes = kMaxLights * sizeof(level_lighting::Light);
 constexpr VkDeviceSize kWordBytes = 16 + level_local::kMaxVolumes * 144;
 
+// Stores the per-light shader constants written to the upload buffer.
 struct Constants
 {
     float view[16], projection[16], ambient[4], environment[4], sunColor[4], sunDirection[4], fog[4];
@@ -53,6 +54,7 @@ struct Constants
     float pad, response[4], unscaledSun[4];
 };
 static_assert(sizeof(Constants) == 288);
+// Stores the receiver-side shadow parameters consumed by the local-light shaders.
 struct Receiver
 {
     float volume[3][16], shadow[3][16];
@@ -61,6 +63,7 @@ struct Receiver
 static_assert(sizeof(Receiver) == 400);
 constexpr VkDeviceSize kReceiverBytes = sizeof(Receiver);
 
+// Writes the matrix in the layout expected by the shader constants.
 void transpose(uint8_t* out, const float (&in)[16])
 {
     float columns[16];
@@ -71,6 +74,7 @@ void transpose(uint8_t* out, const float (&in)[16])
 }
 }
 
+// Owns local-light pipelines, bindings and fallback image resources.
 struct LocalLightPass::State
 {
     bool additive = false;
@@ -91,9 +95,11 @@ struct LocalLightPass::State
     VkImageView dummyViews[3]{};
     bool dummiesReady = false;
 
+    // Captures the devices used to allocate and record the pass.
     State(VkPhysicalDevice physicalDevice, VkDevice dev)
         : physical(physicalDevice), device(dev), constants(dev), receiver(dev), lights(dev), words(dev) {}
 
+    // Destroys the pass resources after the caller retires their use.
     ~State()
     {
         if (pipeline) vkDestroyPipeline(device, pipeline, nullptr);
@@ -110,6 +116,7 @@ struct LocalLightPass::State
         }
     }
 
+    // Creates an image binding for an optional shader input that is absent.
     void createDummy(int index, VkFormat format, VkImageViewType type, VkImageAspectFlags aspect)
     {
         VkImageCreateInfo info{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
@@ -137,6 +144,7 @@ struct LocalLightPass::State
         require(vkCreateImageView(device, &view, nullptr, &dummyViews[index]), "create placeholder view");
     }
 
+    // Builds the pipelines, sampler and bindings for local-light accumulation.
     void create()
     {
         vkGetPhysicalDeviceMemoryProperties(physical, &memory);
@@ -209,6 +217,7 @@ struct LocalLightPass::State
         createDummy(2, VK_FORMAT_R8G8B8A8_UNORM, VK_IMAGE_VIEW_TYPE_2D, VK_IMAGE_ASPECT_COLOR_BIT);
     }
 
+    // Clears the fallback resources before the fragment shaders can sample them.
     void clearDummies(VkCommandBuffer command)
     {
         for (int i = 0; i < 3; ++i)
@@ -337,6 +346,7 @@ struct LocalLightPass::State
         return cookies;
     }
 
+    // Records local-light accumulation using the supplied G-buffer and shadow inputs.
     void record(VkCommandBuffer command, const LocalLightInputs& in, const Target& out)
     {
         if (out.format() != kColor || !in.objectId || !in.albedoGloss || !in.position)

@@ -78,6 +78,7 @@ constexpr uint32_t kMaxMipLevels = 15;
     throw std::runtime_error(message);
 }
 
+// Throws if the model asset admission check fails.
 void check(bool ok, const char* message)
 {
     if (!ok)
@@ -100,6 +101,7 @@ struct FormatInfo
     bool bc;
 };
 
+// Maps the packet's texture format to the Vulkan upload format and layout information.
 FormatInfo modelFormat(level_texture::Format format)
 {
     switch (format)
@@ -209,6 +211,7 @@ bool imageShapeValid(const vk_game::DeferredModelImage& image)
     return true;
 }
 
+// Copies the packet image name into an owned lookup key.
 std::string imageName(const vk_game::DeferredModelImage& image)
 {
     return std::string(image.name, static_cast<std::size_t>(image.nameBytes));
@@ -220,8 +223,10 @@ namespace
 std::atomic<uint64_t> residentImages{0}; // all instances
 }
 
+// Reports the texture bytes counted as resident by the asset store.
 uint64_t DeferredModelAssets::residentImageBytes() { return residentImages; }
 
+// Owns resident model images and geometry arenas plus each frame slot's prepared lookup tables.
 struct DeferredModelAssets::State
 {
     bool equipmentHands = false;
@@ -267,6 +272,7 @@ struct DeferredModelAssets::State
     // in-flight submission.
     struct Slot
     {
+        // Creates the staging buffer owner for a frame slot.
         explicit Slot(VkDevice owner)
             : staging(owner)
         {
@@ -287,11 +293,13 @@ struct DeferredModelAssets::State
     static constexpr size_t kImageMapSlots = 2048;    // >= 4 * maxImages (512)
     static constexpr size_t kGeometryMapSlots = 16384; // >= 4 * maxGeometries (4096)
 
+    // Hashes image names for the resident-name index. Lookups still compare the name.
     static uint64_t hashName(std::string_view name) noexcept
     {
         return level_model_surface::hashBytes(name.data(), name.size());
     }
 
+    // Mixes a geometry key for the resident geometry hash table.
     static uint64_t mixHash64(uint64_t x) noexcept
     {
         x ^= x >> 30;
@@ -302,6 +310,7 @@ struct DeferredModelAssets::State
         return x;
     }
 
+    // Finds the resident image index for an exact name.
     uint32_t findImageId(std::string_view name) const noexcept
     {
         size_t pos = static_cast<size_t>(hashName(name)) & (kImageMapSlots - 1u);
@@ -317,6 +326,7 @@ struct DeferredModelAssets::State
         return kInvalidIndex;
     }
 
+    // Adds an image name and its resident index to the lookup table.
     void insertImageId(std::string_view name, uint32_t entryIndex) noexcept
     {
         size_t pos = static_cast<size_t>(hashName(name)) & (kImageMapSlots - 1u);
@@ -332,6 +342,7 @@ struct DeferredModelAssets::State
         }
     }
 
+    // Finds the resident geometry index for the packet hash.
     uint32_t findGeometryId(uint64_t hash) const noexcept
     {
         size_t pos = static_cast<size_t>(mixHash64(hash)) & (kGeometryMapSlots - 1u);
@@ -347,6 +358,7 @@ struct DeferredModelAssets::State
         return kInvalidIndex;
     }
 
+    // Adds the geometry hash and resident index to the lookup table.
     void insertGeometryId(uint64_t hash, uint32_t entryIndex) noexcept
     {
         size_t pos = static_cast<size_t>(mixHash64(hash)) & (kGeometryMapSlots - 1u);
@@ -362,11 +374,13 @@ struct DeferredModelAssets::State
         }
     }
 
+    // Initializes staging state for all frame slots.
     static std::array<Slot, Ui::slotCount> makeSlots(VkDevice device)
     {
         return std::array<Slot, Ui::slotCount>{Slot{device}, Slot{device}};
     }
 
+    // Initializes the asset store and its shared upload resources.
     State(VkPhysicalDevice phys, VkDevice dev, vk_game::Log callback)
         : physical(phys)
         , device(dev)
@@ -415,6 +429,7 @@ struct DeferredModelAssets::State
         geometryIdSlots.assign(kGeometryMapSlots, kInvalidIndex);
     }
 
+    // Destroys resident resources after the caller retires work using them.
     ~State()
     {
         // Caller contract: the device is idle for this instance when the
@@ -423,6 +438,7 @@ struct DeferredModelAssets::State
         destroyAll();
     }
 
+    // Releases the image, buffer and transfer resources held by the store.
     void destroyAll() noexcept
     {
         for (ImageEntry& entry : images)
@@ -461,6 +477,7 @@ struct DeferredModelAssets::State
         uint64_t stagingOffset = 0;
     };
 
+    // Tracks the reserved arena ranges for one new geometry upload.
     struct NewGeometry
     {
         uint64_t hash = 0;
@@ -472,6 +489,7 @@ struct DeferredModelAssets::State
         uint64_t stagingOffset = 0;
     };
 
+    // Checks packet sizes, references and upload eligibility before committing resources.
     void validate(const vk_game::FlatScene& scene, const vk_game::DeferredPacket& packet) const
     {
         check(scene.generation != 0, "Vulkan DeferredModelAssets zero scene generation");
@@ -726,6 +744,7 @@ struct DeferredModelAssets::State
         collect(packet.hands, packet.handCount);
     }
 
+    // Releases the buffer and memory owned by one geometry arena.
     static void destroyArena(VkDevice dev, Arena& arena) noexcept
     {
         if (arena.buffer != VK_NULL_HANDLE)
@@ -735,6 +754,7 @@ struct DeferredModelAssets::State
         arena = Arena{};
     }
 
+    // Allocates one device-local geometry arena for subsequent uploads.
     Arena createArena(VkDeviceSize bytes)
     {
         check(bytes > 0, "Vulkan DeferredModelAssets empty arena");
@@ -861,6 +881,7 @@ struct DeferredModelAssets::State
         }
     }
 
+    // Releases one resident image and its Vulkan view and allocation.
     static void destroyImage(VkDevice device, ImageEntry& entry) noexcept
     {
         if (entry.view)
@@ -872,6 +893,7 @@ struct DeferredModelAssets::State
         entry = ImageEntry{};
     }
 
+    // Releases every geometry arena in the supplied list.
     static void destroyArenas(VkDevice device, std::vector<Arena>& list) noexcept
     {
         for (Arena& arena : list)
@@ -884,6 +906,7 @@ struct DeferredModelAssets::State
         list.clear();
     }
 
+    // Plans and uploads missing assets before preparing the frame slot's ordinal mappings.
     void prepare(const vkwsi::Frame& frame, const vk_game::FlatScene& scene,
         const vk_game::DeferredPacket& packet)
     {
@@ -1303,6 +1326,7 @@ struct DeferredModelAssets::State
         }
     }
 
+    // Resolves packet ordinals against resident assets and the assets planned by this upload.
     void resolveOrdinals(Slot& slot, const vk_game::DeferredPacket& packet,
         const std::unordered_map<std::string_view, uint32_t>* plannedImages,
         const std::unordered_map<uint64_t, uint32_t>* plannedGeometries) const
@@ -1344,6 +1368,7 @@ struct DeferredModelAssets::State
         }
     }
 
+    // Records the slot and serial that own the prepared mappings.
     void markPrepared(Slot& slot, const vkwsi::Frame& frame) noexcept
     {
         slot.preparedSerial = frame.serial;

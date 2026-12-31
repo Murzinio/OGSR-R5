@@ -16,8 +16,10 @@
 
 namespace gamevk
 {
+// Owns the model assets and model passes used to render the equipment streams.
 struct EquipmentPass::State
 {
+    // Builds the asset and draw passes against the borrowed sampler and equipment style.
     State(VkPhysicalDevice physical, VkDevice device, VkSampler sampler, const EquipmentStyle& style)
         : style(style), assets(physical, device, nullptr, true),
           models(physical, device, nullptr, sampler,

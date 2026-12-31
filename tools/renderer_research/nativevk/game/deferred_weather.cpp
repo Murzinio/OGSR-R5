@@ -75,6 +75,7 @@ constexpr uint64_t kMaxIndexBytes =
     throw std::runtime_error(message);
 }
 
+// Throws before weather recording when a checked requirement fails.
 void check(bool ok, const char* message)
 {
     if (!ok)
@@ -96,6 +97,7 @@ VkFormat weatherFormat(uint32_t word)
     }
 }
 
+// Identifies weather formats whose uploads use compressed blocks.
 bool compressedFormat(uint32_t word)
 {
     const level_weather::Format format = static_cast<level_weather::Format>(word);
@@ -103,6 +105,7 @@ bool compressedFormat(uint32_t word)
         format == level_weather::Format::BC3;
 }
 
+// Returns the copy offset alignment required by the weather format.
 uint64_t blockAlignment(uint32_t word)
 {
     switch (static_cast<level_weather::Format>(word))
@@ -154,8 +157,10 @@ struct ImageKey
     }
 };
 
+// Hashes the fields of the weather image cache key.
 struct ImageKeyHash
 {
+    // Combines the image identity fields for a cache lookup.
     size_t operator()(const ImageKey& key) const
     {
         size_t seed = std::hash<std::string>{}(key.name);
@@ -168,6 +173,7 @@ struct ImageKeyHash
 };
 } // namespace
 
+// Owns weather GPU state, including the sampled image cache and resources scoped to a frame slot.
 struct DeferredWeather::State
 {
     // One independently retired frame slot of mutable state. Buffers are
@@ -175,6 +181,7 @@ struct DeferredWeather::State
     // descriptors are only ever written while this exact slot is retired.
     struct Slot
     {
+        // Initializes the weather buffers and device reference for one slot.
         explicit Slot(VkDevice dev)
             : device(dev), constants(dev), vertex(dev), index(dev), staging(dev)
         {
@@ -183,6 +190,7 @@ struct DeferredWeather::State
         Slot(const Slot&) = delete;
         Slot& operator=(const Slot&) = delete;
 
+        // Releases the slot's Vulkan resources after its last use has retired.
         void destroy() noexcept
         {
             if (pool != VK_NULL_HANDLE)
@@ -216,12 +224,14 @@ struct DeferredWeather::State
     // image plus one view of all its levels. pendingUse[s] holds the serial of
     // the last frame on slot s that referenced the texture, or nullopt
     // once that slot's caller-side fence wait retired the reference.
+    // Owns a cached image and tracks the submitted slot serials that still reference it.
     struct Entry
     {
         Entry() = default;
         ~Entry() = default;
         Entry(const Entry&) = delete;
         Entry& operator=(const Entry&) = delete;
+        // Transfers the cache entry and clears the moved-from Vulkan handles.
         Entry(Entry&& other) noexcept
             : image(other.image), memory(other.memory), view(other.view), bytes(other.bytes),
               lastSerial(other.lastSerial), lastUseOrder(other.lastUseOrder),
@@ -259,6 +269,7 @@ struct DeferredWeather::State
         uint64_t lastUseOrder = 0;
         std::array<std::optional<uint64_t>, DeferredWeather::slotCount> pendingUse{};
 
+        // Checks whether any frame slot still holds the cached image.
         bool retired() const noexcept
         {
             for (const std::optional<uint64_t>& serial : pendingUse)
@@ -269,6 +280,7 @@ struct DeferredWeather::State
             return true;
         }
 
+        // Checks whether a slot other than the one being prepared still uses this image.
         bool inUseByOtherSlot(uint32_t slot) const noexcept
         {
             for (uint32_t s = 0; s < DeferredWeather::slotCount; ++s)
@@ -279,6 +291,7 @@ struct DeferredWeather::State
             return false;
         }
 
+        // Releases the image's view, storage and allocation on the owning device.
         void destroy(VkDevice owner) noexcept
         {
             if (owner != VK_NULL_HANDLE)
@@ -297,6 +310,7 @@ struct DeferredWeather::State
         }
     };
 
+    // Pairs the shader code with its stage and entry point for module creation.
     struct ModuleSpec
     {
         const std::uint32_t* words;
@@ -335,6 +349,7 @@ struct DeferredWeather::State
             log("R5VK weather constructed");
     }
 
+    // Releases weather GPU objects after the caller has retired frame use.
     ~State()
     {
         // Caller contract: the device is idle for this instance before the
@@ -342,6 +357,7 @@ struct DeferredWeather::State
         destroySession();
     }
 
+    // Discards the Vulkan resources owned by the weather session.
     void destroySession() noexcept
     {
         for (auto& pair : cache)
@@ -396,6 +412,7 @@ struct DeferredWeather::State
         modules.fill(VK_NULL_HANDLE);
     }
 
+    // Checks device and format support before building weather pipelines and images.
     void checkFeatures() const
     {
         VkPhysicalDeviceFeatures features{};
@@ -487,6 +504,7 @@ struct DeferredWeather::State
         require(vkCreateSampler(device, &cloudInfo, nullptr, &cloudSampler), "create weather cloud sampler");
     }
 
+    // Creates the Vulkan shader modules used by the weather passes.
     void createModules()
     {
         const ModuleSpec specs[6] = {
@@ -639,6 +657,7 @@ struct DeferredWeather::State
         renderingInfo.colorAttachmentCount = 1;
         renderingInfo.pColorAttachmentFormats = &colorFormat;
 
+        // Describes the shader pair and render state for a weather pipeline variant.
         struct PipelineSpec
         {
             size_t vsModule;
@@ -722,6 +741,7 @@ struct DeferredWeather::State
     VkPipeline discPipeline = VK_NULL_HANDLE, moonPipeline = VK_NULL_HANDLE;
     VkDescriptorPool discPool = VK_NULL_HANDLE;
 
+    // Creates the sun-disc pipeline and the resources its draw binds.
     void createDisc()
     {
         const VkDescriptorSetLayoutBinding bindings[3] = {
@@ -767,6 +787,7 @@ struct DeferredWeather::State
         }
     }
 
+    // Records the sun disc against the supplied target using the slot's state.
     void drawSunDisc(VkCommandBuffer cmd, uint32_t slot, VkImageView target, VkExtent2D extent,
         const SunDisc& disc)
     {
@@ -798,6 +819,7 @@ struct DeferredWeather::State
         vkCmdEndRendering(cmd);
     }
 
+    // Allocates the per-slot weather buffers and descriptor resources.
     void createSlots()
     {
         // Indirect storage: Slot owns device handles and is non-movable,
@@ -842,6 +864,7 @@ struct DeferredWeather::State
         return true;
     }
 
+    // Checks the packet index before returning the requested 2D image or cube.
     static const vk_game::DeferredWeatherImage& imageRef(
         const vk_game::DeferredPacket& weatherPacket, uint32_t index, bool cube)
     {
@@ -883,6 +906,7 @@ struct DeferredWeather::State
             "Vulkan DeferredWeather weather image mip chain does not match its level count");
     }
 
+    // Validates weather geometry and image ranges before recording or uploading.
     static void validatePacket(const vk_game::DeferredPacket& weatherPacket)
     {
         check(weatherPacket.weatherActive, "Vulkan DeferredWeather packet weather is inactive");
@@ -1085,6 +1109,7 @@ struct DeferredWeather::State
             pair.second.pendingUse[slot].reset();
     }
 
+    // Evicts retired entries to make room for an incoming image batch within the cache budgets.
     void evictToBoundsForIncoming(size_t incomingCount, uint64_t incomingBytes)
     {
         while (cache.size() + incomingCount > kMaxImages ||
@@ -1290,6 +1315,7 @@ struct DeferredWeather::State
         slotState.constants.flush();
     }
 
+    // Copies the current weather geometry into the frame slot's mapped uploads.
     void fillGeometry(const vk_game::DeferredPacket& weatherPacket, uint32_t slot)
     {
         Slot& slotState = *slots[slot];
@@ -1333,6 +1359,7 @@ struct DeferredWeather::State
         slotState.index.flush();
     }
 
+    // Builds a descriptor update pointing to the supplied image or buffer information.
     static VkWriteDescriptorSet writeSet(VkDescriptorSet set, uint32_t binding,
         VkDescriptorType type, const VkDescriptorImageInfo* image,
         const VkDescriptorBufferInfo* buffer)
@@ -1347,6 +1374,7 @@ struct DeferredWeather::State
         return write;
     }
 
+    // Describes an image view for sampling in the shader-read layout.
     static VkDescriptorImageInfo sampledImage(VkImageView view)
     {
         VkDescriptorImageInfo info{};
@@ -1424,6 +1452,7 @@ struct DeferredWeather::State
         vkCmdBeginRendering(cmd, &info);
     }
 
+    // Records the sky and optional clouds into the light targets for this frame.
     void render(const vkwsi::Frame& frame, uint32_t slot, LightTargets& targets, bool clouds,
         uint32_t domeIndices, const SunDisc* disc)
     {
@@ -1681,16 +1710,19 @@ struct DeferredWeather::State
             static_cast<VkDeviceSize>(skyIndexBytes + domeIndexBytes),
             VK_BUFFER_USAGE_INDEX_BUFFER_BIT);
 
+        // Holds an image prepared for a cache miss before it is committed to the cache.
         struct PendingMiss
         {
             size_t uniqueIndex = 0;
             ImageKey key;
             Entry entry;
         };
+        // Rolls back uncommitted weather image allocations when preparation exits early.
         struct PendingMissGuard
         {
             VkDevice owner = VK_NULL_HANDLE;
             std::vector<PendingMiss>& items;
+            // Destroys image allocations still owned by the pending miss list.
             ~PendingMissGuard() noexcept
             {
                 for (PendingMiss& item : items)

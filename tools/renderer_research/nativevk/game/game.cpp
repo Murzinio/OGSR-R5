@@ -90,6 +90,7 @@ static_assert(offsetof(vk_game::Api, uploadLevel) + sizeof(void*) == offsetof(vk
 static_assert(offsetof(vk_game::Api, submitFrame) + sizeof(void*) == sizeof(vk_game::Api),
     "submitFrame must be the final appended ABI member");
 
+// Owns the active Vulkan renderer, swapchain and resident world resources behind the module callbacks.
 struct Renderer
 {
     vk_game::Log log;
@@ -119,6 +120,7 @@ struct Renderer
     float displayBias = 0.f;
     VkExtent2D displayExtent{};
     std::unique_ptr<gamevk::DisplayStage> displayStages[gamevk::Ui::slotCount];
+    // Owns the cube image resources published to the current world generation.
     struct CubeImages
     {
         std::vector<uint64_t> hashes;
@@ -162,12 +164,14 @@ struct Renderer
     // first of a run is written, then the length of the run when it ends.
     uint64_t dropRun = 0;
 
+    // Records that a world frame was dropped for the supplied generation and serial.
     void worldDropped(uint32_t generation, unsigned long long serial)
     {
         if (!dropRun++ && log)
             log("R5VK world dropped generation=%u serial=%llu", generation, serial);
     }
 
+    // Ends the current run of dropped world frames and reports its diagnostics.
     void endDropRun()
     {
         if (dropRun > 1 && log)
@@ -201,6 +205,7 @@ struct Renderer
     std::vector<uint64_t> resizes; // grow the window to 800x450 after the size check
     uint64_t submitRecordings = 0;
 
+    // Tests whether a callback's generation identifies the current resident world.
     bool validWorld(uint32_t generation) const
     {
         return world && world->generation() == generation;
@@ -212,6 +217,7 @@ struct Renderer
         return validWorld(generation) || (level && level->generation() == generation);
     }
 
+    // Clears level textures and caster image caches after the caller has retired their use.
     void retireTextures()
     {
         textures.reset();
@@ -395,6 +401,7 @@ struct Renderer
         return views;
     }
 
+    // Opens the texture upload batch for the current level generation.
     bool textureBegin(uint32_t generation, uint32_t count, uint32_t anisotropy, float mipBias)
     {
         if (failed || open)
@@ -438,6 +445,7 @@ struct Renderer
         return true;
     }
 
+    // Uploads the named texture slot and optionally reports the verified byte hash.
     bool textureUpload(uint32_t generation, uint32_t id, uint32_t width, uint32_t height,
         uint32_t format, const level_texture::Mip* mips, uint32_t mipCount, uint64_t* verifiedHash)
     {
@@ -470,6 +478,7 @@ struct Renderer
         return true;
     }
 
+    // Closes texture upload for the current generation before its views are used.
     bool textureEnd(uint32_t generation)
     {
         if (failed || open)
@@ -491,6 +500,7 @@ struct Renderer
         return true;
     }
 
+    // Registers the current generation's surface bindings and vertex-buffer UV offsets.
     bool surfaceBegin(uint32_t generation, const level_surface::Binding* bindings,
         uint32_t count, const uint32_t* uvOffsets, uint32_t vbCount)
     {
@@ -895,6 +905,7 @@ struct Renderer
         return nullptr;
     }
 
+    // Records the flat scene route and reports its frame outcome through the result parameter.
     bool flatFrame(const vk_game::FlatScene* scene, const vk_game::FlatFrame* flatInput,
         vk_game::FlatResult* flatOutput)
     {
@@ -1355,6 +1366,7 @@ struct Renderer
         return true;
     }
 
+    // Creates the device, presenter and UI for the requested module mode.
     bool create(HWND window, bool validation, bool withFlat = false, bool deferred = false)
     {
         if (!IsWindow(window))
@@ -1464,6 +1476,7 @@ struct Renderer
         return true;
     }
 
+    // Logs the failure and marks the renderer as failed for subsequent callbacks.
     bool fail(const char* reason)
     {
         failed = true;
@@ -1471,6 +1484,7 @@ struct Renderer
         return false;
     }
 
+    // Acquires a frame for UI recording and reports its render extent.
     bool begin(uint32_t* width, uint32_t* height)
     {
         if (width) *width = 0;
@@ -1497,6 +1511,7 @@ struct Renderer
         return true;
     }
 
+    // Finishes recording and presents the open UI frame.
     bool end()
     {
         if (failed) return false;
@@ -1516,6 +1531,7 @@ struct Renderer
         return true;
     }
 
+    // Waits for the device and tears down the renderer's GPU state.
     bool destroy()
     {
         const VkResult idle = vkDeviceWaitIdle(context.device);
@@ -1557,6 +1573,7 @@ struct Renderer
 
 std::unique_ptr<Renderer> renderer;
 
+// Creates and publishes the singleton only after initialization succeeds.
 bool __cdecl createImpl(void* window, vk_game::Log log, bool validation, bool withFlat, bool deferred) noexcept
 {
     if (renderer)
@@ -1587,11 +1604,13 @@ bool __cdecl createImpl(void* window, vk_game::Log log, bool validation, bool wi
     }
 }
 
+// Creates the module for the UI route without arming a world rendering mode.
 bool __cdecl create(void* window, vk_game::Log log, bool validation) noexcept
 {
     return createImpl(window, log, validation, false, false);
 }
 
+// Creates the module with the flat-scene route enabled.
 bool __cdecl createFlat(void* window, vk_game::Log log, bool validation) noexcept
 {
     return createImpl(window, log, validation, true, false);
@@ -1604,6 +1623,7 @@ bool __cdecl createDeferred(void* window, vk_game::Log log, bool validation) noe
     return createImpl(window, log, validation, false, true);
 }
 
+// Runs a callback on the active renderer, translating exceptions into failure at the ABI boundary.
 template<class Result, class Operation>
 Result call(Operation operation) noexcept
 {
@@ -1623,21 +1643,25 @@ Result call(Operation operation) noexcept
     return Result{};
 }
 
+// Requests swapchain recreation through the presenter.
 void __cdecl resize() noexcept
 {
     if (renderer) renderer->presenter.requestRecreate();
 }
 
+// Opens the renderer's UI frame through the module callback boundary.
 bool __cdecl begin(uint32_t* width, uint32_t* height) noexcept
 {
     return call<bool>([&](Renderer& state) { return state.begin(width, height); });
 }
 
+// Registers a UI texture, returning zero if the renderer cannot accept it.
 vk_game::Texture __cdecl texture(const uint8_t* pixels, uint32_t width, uint32_t height) noexcept
 {
     return call<vk_game::Texture>([&](Renderer& state) { return state.failed ? 0 : state.ui->texture(pixels, width, height); });
 }
 
+// Releases the UI texture handle through the active renderer.
 void __cdecl release(vk_game::Texture handle) noexcept
 {
     call<bool>([&](Renderer& state) {
@@ -1646,16 +1670,19 @@ void __cdecl release(vk_game::Texture handle) noexcept
     });
 }
 
+// Queues UI vertices and optional clipping for the active frame.
 bool __cdecl draw(vk_game::Texture handle, const vk_game::Vertex* stream, uint32_t count, const vk_game::Rect* clip) noexcept
 {
     return call<bool>([&](Renderer& state) { return !state.failed && state.ui->draw(handle, stream, count, clip); });
 }
 
+// Closes the UI frame through the active renderer.
 bool __cdecl end() noexcept
 {
     return call<bool>([](Renderer& state) { return state.end(); });
 }
 
+// Shuts down the active renderer and clears the singleton even on failure.
 bool __cdecl destroy() noexcept
 {
     if (!renderer) return true;
@@ -1664,6 +1691,7 @@ bool __cdecl destroy() noexcept
     return success;
 }
 
+// Runs UI controls only while the renderer is healthy and no frame is open.
 bool __cdecl controls() noexcept
 {
     return call<bool>([](Renderer& state) { return !state.failed && !state.open && state.ui->controls(); });
@@ -1689,6 +1717,7 @@ bool __cdecl uploadWorld(const vk_game::WorldBuffers* src) noexcept
     });
 }
 
+// Submits raw world draws while the resident level route is inactive.
 bool __cdecl worldFrame(uint32_t generation, const float* vp, const level_view::Draw* draws, uint32_t count, int32_t capturePlay) noexcept
 {
     return call<bool>([&](Renderer& state) {
@@ -1766,6 +1795,7 @@ bool __cdecl handsFrame(uint32_t generation, const float* vp, const level_view::
     });
 }
 
+// Forwards the flat-scene request and its result through the module boundary.
 bool __cdecl flatFrame(const vk_game::FlatScene* scene, const vk_game::FlatFrame* frame,
     vk_game::FlatResult* result) noexcept
 {
@@ -1786,8 +1816,8 @@ bool __cdecl deferredFrame(const vk_game::FlatScene* scene, const vk_game::Defer
     });
 }
 
-// N7 ABI 13. uploadLevel replaces uploadWorld on the new route: both geometry
-// sets, once per level. submitFrame checks its input and draws nothing yet.
+// Uploads both level geometry sets and publishes the new world generation.
+// This route supplies subsequent packed-frame submissions.
 bool __cdecl uploadLevel(const vk_frame::LevelBuffers* src) noexcept
 {
     return call<bool>([&](Renderer& state) {
@@ -1808,6 +1838,7 @@ bool __cdecl uploadLevel(const vk_frame::LevelBuffers* src) noexcept
     });
 }
 
+// Admits and submits the packed view frame, reporting the outcome through the caller's result.
 bool __cdecl submitFrame(const vk_frame::Frame* frame, vk_frame::Result* result) noexcept
 {
     // Nothing of the frame is read without a result to report into.
@@ -1839,6 +1870,7 @@ bool __cdecl submitFrame(const vk_frame::Frame* frame, vk_frame::Result* result)
     return false;
 }
 
+// Checks the generation and waits for device idle before retiring its world resources.
 bool __cdecl unloadWorld(uint32_t generation) noexcept
 {
     return call<bool>([&](Renderer& state) {
@@ -1869,6 +1901,7 @@ bool __cdecl textureBegin(uint32_t generation, uint32_t count, uint32_t anisotro
     });
 }
 
+// Forwards the level texture and mip data for the current generation.
 bool __cdecl textureUpload(uint32_t generation, uint32_t id, uint32_t width, uint32_t height,
     uint32_t format, const level_texture::Mip* mips, uint32_t mipCount, uint64_t* verifiedHash) noexcept
 {
@@ -1877,6 +1910,7 @@ bool __cdecl textureUpload(uint32_t generation, uint32_t id, uint32_t width, uin
     });
 }
 
+// Completes the generation's texture upload batch through the module boundary.
 bool __cdecl textureEnd(uint32_t generation) noexcept
 {
     return call<bool>([&](Renderer& state) { return state.textureEnd(generation); });
@@ -1912,6 +1946,7 @@ extern "C" __declspec(dllexport) int __cdecl r5vkPlanted() noexcept
 }
 #endif
 
+// Exposes the static module callback table for the engine to check by version and size.
 extern "C" __declspec(dllexport) const vk_game::Api* __cdecl GetVkGameApi() noexcept
 {
     return &gameApi;

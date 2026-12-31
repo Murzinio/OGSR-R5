@@ -70,6 +70,7 @@
 
 namespace gamevk
 {
+// Owns retained model geometry and images, plus the per-slot mapping from packet ordinals to those resources.
 class DeferredModelAssets
 {
 public:
@@ -85,7 +86,9 @@ public:
     // equipmentHands: stream 2 is first-person equipment, where each binding
     // is checked by its own material (Hud as hands, Classic and Flat not).
     DeferredModelAssets(VkPhysicalDevice physical, VkDevice device, vk_game::Log log, bool equipmentHands = false);
+    // Releases the owned resources after the caller has retired their GPU use.
     ~DeferredModelAssets();
+    // Keep a single owner for this object's Vulkan resources.
     DeferredModelAssets(const DeferredModelAssets&) = delete;
     DeferredModelAssets& operator=(const DeferredModelAssets&) = delete;
 

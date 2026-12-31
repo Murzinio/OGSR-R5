@@ -18,6 +18,7 @@
 
 namespace gamevk
 {
+// Describes the pipeline style used when recording the equipment passes.
 struct EquipmentStyle
 {
     VkCullModeFlags cull = VK_CULL_MODE_BACK_BIT;
@@ -27,6 +28,7 @@ struct EquipmentStyle
     bool hudFlatDefGloss = false; // planted fault, see DeferredModelStyle
 };
 
+// Borrows the equipment draw inputs consumed during one recording call.
 struct EquipmentInputs
 {
     const vk_frame::Equipment* equipment = nullptr;
@@ -37,12 +39,15 @@ struct EquipmentInputs
     uint32_t imageCount = 0;
 };
 
+// Owns the pass that records equipment geometry into the supplied G-buffer attachments.
 class EquipmentPass
 {
 public:
     // sampler: the level sampler (wrap), borrowed.
     EquipmentPass(VkPhysicalDevice physical, VkDevice device, VkSampler sampler, const EquipmentStyle& style = {});
+    // Releases the owned resources after the caller has retired their GPU use.
     ~EquipmentPass();
+    // Keep a single owner for this object's Vulkan resources.
     EquipmentPass(const EquipmentPass&) = delete;
     EquipmentPass& operator=(const EquipmentPass&) = delete;
 

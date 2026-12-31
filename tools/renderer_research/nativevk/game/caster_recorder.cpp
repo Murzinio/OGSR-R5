@@ -70,12 +70,14 @@ enum Kind : uint32_t
     KindCount = Model0 + 10
 };
 
+// Describes one shader input at a byte offset within a vertex or instance binding.
 VkVertexInputAttributeDescription attribute(uint32_t location, uint32_t binding, VkFormat format, uint32_t offset)
 {
     return {location, binding, format, offset};
 }
 }
 
+// Owns the shared depth pipelines, per-record descriptors and uploads used by the caster passes.
 struct CasterRecorder::State
 {
     VkPhysicalDevice physical;
@@ -90,15 +92,18 @@ struct CasterRecorder::State
     std::array<VkPipeline, KindCount> pipelines{};
     MappedBuffer constants, instances, geometry;
     VkDeviceSize constantsUsed = 0, instancesUsed = 0;
+    // Holds uploaded vertex and index data for one caster mesh.
     struct Mesh
     {
         VkDeviceSize vertices, indices;
     };
     std::vector<Mesh> meshes;
 
+    // Captures the physical and logical devices used for allocation and recording.
     State(VkPhysicalDevice physicalDevice, VkDevice dev)
         : physical(physicalDevice), device(dev), constants(dev), instances(dev), geometry(dev) {}
 
+    // Releases recorder resources after the caller retires the submitted work.
     ~State()
     {
         for (VkPipeline pipeline : pipelines)
@@ -109,6 +114,7 @@ struct CasterRecorder::State
         if (sampler) vkDestroySampler(device, sampler, nullptr);
     }
 
+    // Creates the sampler, bindings and pipelines shared by shadow depth draws.
     void create()
     {
         vkGetPhysicalDeviceMemoryProperties(physical, &memory);
@@ -147,6 +153,7 @@ struct CasterRecorder::State
         createPipelines();
     }
 
+    // Creates a depth pipeline for the specified vertex layout, shader pair and cull mode.
     VkPipeline pipeline(Shader vertex, Shader pixel, std::span<const VkVertexInputBindingDescription> bindings,
         std::span<const VkVertexInputAttributeDescription> attributes, VkCullModeFlags cull)
     {
@@ -162,6 +169,7 @@ struct CasterRecorder::State
         return graphicsPipeline(device, desc);
     }
 
+    // Builds the depth pipeline variants for the geometry layouts the recorder accepts.
     void createPipelines()
     {
         constexpr VkFormat float2 = VK_FORMAT_R32G32_SFLOAT, float3 = VK_FORMAT_R32G32B32_SFLOAT,
@@ -220,6 +228,7 @@ struct CasterRecorder::State
 
     VkDeviceSize aligned(VkDeviceSize value) const { return (value + alignment - 1) / alignment * alignment; }
 
+    // Copies constants to the aligned upload arena and returns their descriptor range.
     VkDescriptorBufferInfo uniform(const void* data, VkDeviceSize bytes, VkDeviceSize range)
     {
         const VkDescriptorBufferInfo info{constants.buffer, constantsUsed, range};
@@ -229,6 +238,7 @@ struct CasterRecorder::State
         return info;
     }
 
+    // Writes one caster descriptor set for the transform, optional secondary constants and sampled inputs.
     VkDescriptorSet descriptors(const float* transform, float alphaRef, const void* second, VkDeviceSize secondBytes,
         VkDeviceSize secondRange, VkImageView alpha, VkImageView waves)
     {
@@ -338,12 +348,14 @@ struct CasterRecorder::State
             require(vkResetDescriptorPool(device, pool, 0), "caster pool reset");
     }
 
+    // Binds the depth pipeline and descriptors for the selected caster kind.
     void bind(VkCommandBuffer command, Kind kind, VkDescriptorSet set)
     {
         vkCmdBindPipeline(command, VK_PIPELINE_BIND_POINT_GRAPHICS, pipelines[kind]);
         vkCmdBindDescriptorSets(command, VK_PIPELINE_BIND_POINT_GRAPHICS, layout, 0, 1, &set, 0, nullptr);
     }
 
+    // Binds the level vertex and index streams for this draw's resident set.
     void bindLevel(VkCommandBuffer command, const LevelGpu& level, const vk_frame::LevelDraw& d)
     {
         const vk_level::SetPlan& plan = level.layout(d.set);
@@ -353,6 +365,7 @@ struct CasterRecorder::State
         vkCmdBindIndexBuffer(command, buffer, plan.indices[d.ib].offset, VK_INDEX_TYPE_UINT16);
     }
 
+    // Records one level caster with the material and alpha state selected for the pass.
     void drawLevel(VkCommandBuffer command, const CasterInputs& in, const vk_frame::CasterGraph& graph,
         const vk_frame::LevelDraw& d, Kind opaque)
     {
@@ -364,6 +377,7 @@ struct CasterRecorder::State
         vkCmdDrawIndexed(command, d.indexCount, 1, d.firstIndex, static_cast<int32_t>(d.baseVertex), 0);
     }
 
+    // Records an instanced tree caster using its instance stream and wind data.
     void drawTree(VkCommandBuffer command, const CasterInputs& in, const vk_frame::CasterGraph& graph,
         const vk_frame::TreeDraw& tree)
     {
@@ -390,6 +404,7 @@ struct CasterRecorder::State
             static_cast<int32_t>(d.baseVertex), 0);
     }
 
+    // Records a model caster using its selected geometry and shader variant.
     void drawModel(VkCommandBuffer command, const CasterInputs& in, const vk_frame::ModelDraw& d)
     {
         const vk_frame::Mesh& mesh = in.meshes[d.mesh];
@@ -404,6 +419,7 @@ struct CasterRecorder::State
         vkCmdDrawIndexed(command, d.indexCount, 1, d.firstIndex, 0, 0);
     }
 
+    // Prepares the caster inputs and records the draw lists into the supplied depth targets.
     void record(VkCommandBuffer command, const CasterInputs& in, std::span<const CasterTarget> targets,
         VkCullModeFlags opaqueCull)
     {

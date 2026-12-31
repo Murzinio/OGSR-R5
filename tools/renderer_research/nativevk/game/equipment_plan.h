@@ -18,10 +18,12 @@ constexpr size_t kPaletteHalf = level_skin::detail::kMaxBones * sizeof(level_ski
 constexpr size_t kPaletteBytes = 2 * kPaletteHalf;
 static_assert(kPaletteBytes == 12288);
 
+// Stores the vertex, index and palette byte offsets for one equipment draw.
 struct Row
 {
     uint64_t vb, ib, palette;
 };
+// Holds the upload offsets in draw order and the capacity required for each buffer.
 struct Plan
 {
     std::vector<Row> rows; // one per draw, in draw order
@@ -29,6 +31,7 @@ struct Plan
 };
 
 // paletteAlignment: the device's uniform offset alignment, a power of two.
+// Computes aligned upload offsets in draw order from the validated draw counts.
 inline Plan plan(const vk_game::SkinDraw* draws, uint32_t count, uint64_t paletteAlignment)
 {
     const auto align = [](uint64_t value, uint64_t to) { return (value + to - 1) & ~(to - 1); };
@@ -45,6 +48,7 @@ inline Plan plan(const vk_game::SkinDraw* draws, uint32_t count, uint64_t palett
 }
 
 // words[12] is the bone count. Bones past it are zero.
+// Copies the current and previous palettes into the zero-padded uniform block.
 inline void fillPalette(uint8_t* out, const vk_game::SkinDraw& draw)
 {
     const size_t bytes = size_t{draw.words[12]} * sizeof(level_skin::Bone);

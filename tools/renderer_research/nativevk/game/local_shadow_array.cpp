@@ -13,6 +13,7 @@ constexpr VkFormat kDepth = VK_FORMAT_D24_UNORM_S8_UINT;
 constexpr VkImageAspectFlags kAspect = VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT;
 }
 
+// Allocates a layered depth image and views for local-light shadow targets.
 LocalShadowArray::LocalShadowArray(VkPhysicalDevice physical, VkDevice device, uint32_t edge, uint32_t layers)
     : device_(device), edge_(edge), layers_(layers)
 {
@@ -67,8 +68,10 @@ LocalShadowArray::LocalShadowArray(VkPhysicalDevice physical, VkDevice device, u
     }
 }
 
+// Releases the depth array after the owning pass has retired its use.
 LocalShadowArray::~LocalShadowArray() { release(); }
 
+// Destroys the array views, image and memory after the owner retires GPU use.
 void LocalShadowArray::release() noexcept
 {
     for (VkImageView view : layers_)
@@ -78,6 +81,7 @@ void LocalShadowArray::release() noexcept
     if (memory_) vkFreeMemory(device_, memory_, nullptr);
 }
 
+// Records the array-wide image barrier between depth and sampled use.
 void LocalShadowArray::transition(VkCommandBuffer command, VkImageLayout from, VkImageLayout to) const
 {
     VkImageMemoryBarrier2 barrier{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2};

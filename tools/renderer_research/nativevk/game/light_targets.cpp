@@ -65,12 +65,14 @@ constexpr uint32_t kPlaneRawIndex[LightTargets::planeCount] = {
     throw std::runtime_error(message);
 }
 
+// Throws on an invalid target state or input before recording the operation.
 void check(bool ok, const char* message)
 {
     if (!ok)
         fail(message);
 }
 
+// Checks a plane enum before indexing the live attachment array.
 uint32_t planeIndex(LightTargets::Plane plane)
 {
     const uint32_t index = static_cast<uint32_t>(plane);
@@ -78,6 +80,7 @@ uint32_t planeIndex(LightTargets::Plane plane)
     return index;
 }
 
+// Maps a snapshot kind to its raw readback slot.
 uint32_t snapshotRawIndex(LightTargets::Snapshot which)
 {
     check(static_cast<uint32_t>(which) < 2, "Vulkan LightTargets invalid snapshot");
@@ -87,6 +90,7 @@ uint32_t snapshotRawIndex(LightTargets::Snapshot which)
 }
 } // namespace
 
+// Owns attachments, per-epoch state and optional readbacks for a single frame slot.
 struct LightTargets::State
 {
     // Tracked layout of each plane. snapshot() and stageCopies() always
@@ -96,6 +100,7 @@ struct LightTargets::State
     // (reused planes), or ShaderRead (planes the caller left sampled).
     enum class Tracked { Uninitialized, Attachment, ShaderRead, TransferSrc, TransferDst };
 
+    // Owns one plane's attachment, allocation and tracked image state.
     struct PlaneRes
     {
         // Device every handle below belongs to. Assigned by bind() when the
@@ -108,16 +113,19 @@ struct LightTargets::State
         VkFormat format = VK_FORMAT_UNDEFINED;
         Tracked tracked = Tracked::Uninitialized;
 
+        // Records the device to use when releasing this plane's resources.
         void bind(VkDevice owner) noexcept
         {
             device = owner;
         }
 
+        // Checks whether the plane has its image, allocation and view.
         bool complete() const noexcept
         {
             return image != VK_NULL_HANDLE && memory != VK_NULL_HANDLE && view != VK_NULL_HANDLE;
         }
 
+        // Releases the image resources held by the plane.
         void destroy() noexcept
         {
             // Handles only ever exist after a successful bind, so a null
@@ -197,6 +205,7 @@ struct LightTargets::State
             tracked = Tracked::Uninitialized;
         }
 
+        // Records a barrier from the tracked access state to the next use and updates the tracked state.
         void barrier(VkCommandBuffer cmd, Tracked to,
             VkPipelineStageFlags2 srcStage, VkAccessFlags2 srcAccess,
             VkPipelineStageFlags2 dstStage, VkAccessFlags2 dstAccess)
@@ -228,8 +237,10 @@ struct LightTargets::State
     };
 
     // One growable mapped buffer per raw plane, in Raw order.
+    // Owns the persistently mapped buffers used by one slot's optional captures.
     struct Readbacks
     {
+        // Initializes the mapped buffer owners used for raw captures.
         explicit Readbacks(VkDevice device)
             : position(device), albedo(device), accum(device), scene(device), sky(device), weather(device) {}
         MappedBuffer position;
@@ -239,6 +250,7 @@ struct LightTargets::State
         MappedBuffer sky;
         MappedBuffer weather;
 
+        // Returns the mapped buffer associated with a raw capture index.
         MappedBuffer& raw(uint32_t index)
         {
             switch (index)
@@ -275,6 +287,7 @@ struct LightTargets::State
     // leaves the instance unready, never half bound.
     bool ready = false;
 
+    // Initializes plane and readback ownership for the device without preparing a frame.
     State(VkDevice dev, VkPhysicalDevice phys, vk_game::Log callback)
         : physical(phys), device(dev), log(callback), readbacks(dev)
     {
@@ -289,6 +302,7 @@ struct LightTargets::State
         behind.bind(device);
     }
 
+    // Releases the target resources after frame-slot work has retired.
     ~State()
     {
         // Caller contract: the device is idle for this instance when the last
@@ -298,6 +312,7 @@ struct LightTargets::State
         behind.destroy();
     }
 
+    // Checks that every required live plane has been created.
     bool planesComplete() const
     {
         for (const auto& plane : planes)
@@ -308,16 +323,19 @@ struct LightTargets::State
         return true;
     }
 
+    // Reports whether the current slot epoch is ready for recording.
     bool bound() const
     {
         return ready && boundSlot != LightTargets::kUnboundSlot && planesComplete();
     }
 
+    // Computes the tightly packed readback size for the selected plane and extent.
     uint64_t rawBytes(uint32_t rawIndex) const
     {
         return static_cast<uint64_t>(width) * height * kRawBytesPerPixel[rawIndex];
     }
 
+    // Releases the live planes while keeping the readback allocations available for reuse.
     void destroyPlanes() noexcept
     {
         for (auto& plane : planes)
@@ -370,6 +388,7 @@ struct LightTargets::State
         }
     }
 
+    // Grows mapped readbacks to fit the current capture extent.
     void ensureReadbacks()
     {
         for (uint32_t i = 0; i < LightTargets::rawCount; ++i)
@@ -377,6 +396,7 @@ struct LightTargets::State
                 static_cast<VkDeviceSize>(rawBytes(i)), VK_BUFFER_USAGE_TRANSFER_DST_BIT, true);
     }
 
+    // Checks that the raw capture buffer is mapped and has room for the copy.
     bool readbackReady(uint32_t rawIndex)
     {
         const MappedBuffer& readback = readbacks.raw(rawIndex);
@@ -384,6 +404,7 @@ struct LightTargets::State
             readback.capacity >= static_cast<VkDeviceSize>(rawBytes(rawIndex));
     }
 
+    // Records a tightly packed 2D image copy into the mapped readback buffer.
     static void copyToReadback(VkCommandBuffer cmd, VkImage image, VkBuffer buffer,
         uint32_t extentWidth, uint32_t extentHeight)
     {
@@ -395,6 +416,7 @@ struct LightTargets::State
         vkCmdCopyImageToBuffer(cmd, image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, buffer, 1, &copy);
     }
 
+    // Admits a new retired slot epoch, rebuilding the planes only when needed.
     void prepare(const vkwsi::Frame& frame, uint32_t newWidth, uint32_t newHeight, bool sampledEpoch)
     {
         // Fail-closed validation before any mutation: an invalid reuse never
@@ -451,6 +473,7 @@ struct LightTargets::State
                 sampledEpoch ? 1u : 0u);
     }
 
+    // Begins the prepared epoch and transitions the planes for recording.
     void beginFrame(VkCommandBuffer cmd)
     {
         check(cmd != VK_NULL_HANDLE, "Vulkan LightTargets beginFrame without a command buffer");
@@ -519,6 +542,7 @@ struct LightTargets::State
             VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, VK_ACCESS_2_SHADER_READ_BIT);
     }
 
+    // Transitions a previously sampled plane for another attachment pass.
     void toAttachment(VkCommandBuffer cmd, LightTargets::Plane plane)
     {
         check(cmd != VK_NULL_HANDLE, "Vulkan LightTargets toAttachment without a command buffer");
@@ -549,6 +573,7 @@ struct LightTargets::State
         }
     }
 
+    // Copies a compatible light image into the accumulation plane.
     void copyIntoAccum(VkCommandBuffer cmd, VkImage source)
     {
         check(cmd != VK_NULL_HANDLE && source != VK_NULL_HANDLE,
@@ -568,6 +593,7 @@ struct LightTargets::State
             VK_PIPELINE_STAGE_2_FRAGMENT_SHADER_BIT, VK_ACCESS_2_SHADER_READ_BIT);
     }
 
+    // Copies the scene into a separate sampled image for passes that read the background.
     VkImageView copySceneBehind(VkCommandBuffer cmd)
     {
         check(cmd != VK_NULL_HANDLE, "Vulkan LightTargets copySceneBehind without a command buffer");
@@ -592,6 +618,7 @@ struct LightTargets::State
         return behind.view;
     }
 
+    // Captures the selected intermediate image before later passes update it.
     void snapshot(VkCommandBuffer cmd, LightTargets::Snapshot which)
     {
         // Argument validity first: an unknown enum must never mutate state.
@@ -634,6 +661,7 @@ struct LightTargets::State
             VK_ACCESS_2_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT);
     }
 
+    // Enqueues image-to-buffer copies and marks the slot's sample as pending.
     void stageCopies(const vkwsi::Frame& frame, VkCommandBuffer cmd)
     {
         check(cmd != VK_NULL_HANDLE, "Vulkan LightTargets stage without a command buffer");
@@ -690,6 +718,7 @@ struct LightTargets::State
                 boundSlot, static_cast<unsigned long long>(epochSerial), width, height);
     }
 
+    // Drains the pending sample after queue retirement and invalidates noncoherent mappings.
     void drain(const vkwsi::Frame& frame, std::array<std::vector<uint8_t>, LightTargets::rawCount>& out)
     {
         check(bound(), "Vulkan LightTargets drain before prepare");
@@ -716,6 +745,7 @@ struct LightTargets::State
                 boundSlot, static_cast<unsigned long long>(epochSerial), width, height);
     }
 
+    // Clears the slot binding and owned resources once pending work has retired.
     void reset()
     {
         check(!pending, "Vulkan LightTargets reset while a capture is pending");

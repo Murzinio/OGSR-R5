@@ -106,6 +106,7 @@ struct DeferredModelStyle
     bool hudFlatDefGloss = false;
 };
 
+// Prepares and records model draw streams using borrowed assets and slot-local GPU state.
 class DeferredModels
 {
 public:
@@ -113,6 +114,7 @@ public:
     // paletteOffset is the b1 dynamic offset on skin/hands and unused for
     // rigid. Rows are indexed by draw ordinal, aligned to the packet and
     // scene counts.
+    // Byte offsets for a draw's vertices, indices and skin palettes in its stream.
     struct Mesh { VkDeviceSize vbOffset, ibOffset, paletteOffset; };
     struct Stream { VkBuffer vb, ib, palettes; const Mesh* rows; uint32_t count; };
 
@@ -126,7 +128,9 @@ public:
     // a failure part-way releases every handle created so far before
     // rethrowing.
     DeferredModels(VkPhysicalDevice physical, VkDevice device, vk_game::Log log, VkSampler sampler, const DeferredModelStyle& style = {});
+    // Releases the owned resources after the caller has retired their GPU use.
     ~DeferredModels();
+    // Keep a single owner for this object's Vulkan resources.
     DeferredModels(const DeferredModels&) = delete;
     DeferredModels& operator=(const DeferredModels&) = delete;
 
