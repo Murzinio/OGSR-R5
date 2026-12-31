@@ -11,7 +11,7 @@
 namespace
 {
 constexpr uint32_t kGoal[3] = {0x3f800000u, 0x40000000u, 0xc0400000u};
-// Fixed unstuck inputs isolate the seed: only the tick varies, so any seed difference proves time-dependence.
+// Hold the unstuck parameters fixed to compare offsets from frame numbers and reference ticks.
 uint32_t offset(uint32_t input) { return pipdlssg::ReferenceUnstuckOffset(input, 1234u, 2u, kGoal, 700u); }
 } // namespace
 
