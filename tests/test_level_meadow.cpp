@@ -1,6 +1,7 @@
 #include "mini_test.h"
 
 #include "../ogsr_engine/Include/level_meadow.h"
+#include "../ogsr_engine/Include/level_foliage_bindings.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -442,4 +443,34 @@ TEST(LevelMeadowStream, LodGroups) {
         lod.vertices.resize(4 * 16384u); // 5 * 16384 > 65536 total
     }
     CHECK(!level_meadow::validate(tooMuch, false));
+}
+
+TEST(LevelMeadow, FoliageTexturesRequireTheExactReflectedBindings)
+{
+    using level_foliage_bindings::Binding;
+    using level_foliage_bindings::matches;
+    const Binding waves{260, "fx\\wind_wave"};
+    const Binding current{257, "$user$benders"};
+    const Binding aux{258, "$user$benders_aux"};
+    const Binding previous{259, "$user$benders_old"};
+    const Binding auxPrevious{261, "$user$benders_aux_old"};
+
+    const Binding grass[]{waves, current, aux, previous, auxPrevious};
+    const Binding reordered[]{aux, current, waves, auxPrevious, previous};
+    const Binding wrongStage[]{aux, current, {264, waves.texture}, auxPrevious, previous};
+    const Binding wrongTexture[]{aux, current, waves, {261, "$user$other"}, previous};
+    const Binding duplicate[]{aux, current, waves, auxPrevious, auxPrevious};
+    const Binding extra[]{aux, current, waves, auxPrevious, previous, {262, "$user$other"}};
+
+    CHECK(matches(grass, reordered));
+    CHECK(!matches(grass, wrongStage));
+    CHECK(!matches(grass, wrongTexture));
+    CHECK(!matches(grass, duplicate));
+    CHECK(!matches(grass, extra));
+
+    const Binding branch[]{waves, current, aux};
+    const Binding withoutBendMap[]{waves};
+    CHECK(matches(branch, branch));
+    CHECK(matches(withoutBendMap, withoutBendMap));
+    CHECK(!matches(grass, branch));
 }

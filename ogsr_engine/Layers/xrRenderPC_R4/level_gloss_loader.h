@@ -49,8 +49,8 @@
 // N7 M2 sun wind (D): load() runs a fourth scan over the same inventory in
 // the same order, but only on the exact -level_sun mode: for branch-case
 // shadow passes only (E[SE_R2_SHADOW] pass 0 whose VS is
-// shadow_direct_tree_aref) it requires exactly one vertex-stage waves
-// texture and appends its one unique new name through the shared dedup
+// shadow_direct_tree_aref) it validates reflected vertex bindings and
+// appends only the waves image through the shared dedup
 // core, so a sun profile grows by exactly one image at the end. Non-sun
 // profiles append nothing. The harvest reads the appended id back by name
 // for its per-batch wind agreement check.
@@ -58,13 +58,17 @@
 // Muse Spark (Meta MSL, T3 Code); static parallax by Muse Spark (Meta MSL,
 // T3 Code); sun wind by Muse Spark (Meta MSL, T3 Code).
 
+#include <array>
 #include <cmath>
 #include <cstdint>
+#include <iterator>
+#include <utility>
 #include <string>
 #include <unordered_map>
 
 #include "../../Include/level_backend.h"
 #include "../../Include/level_gloss.h"
+#include "../../Include/level_foliage_bindings.h"
 #include "../../Include/level_texture.h"
 #include "../../Include/vk_refused_settings.h"
 #include "../../Include/level_shadow_pairs.h"
@@ -140,6 +144,67 @@ inline StageError findStage(const SPass* pass, uint32_t stage, const CTexture*& 
         out = tex;
     }
     return hits == 1 ? StageError::None : StageError::Missing;
+}
+
+// Match the reflected slots rather than assuming FXC puts waves first.
+inline bool textureStage(const ref_constant& resource, uint32_t first, uint32_t end, uint32_t& stage)
+{
+    if (!resource._get() || resource->destination != RC_dest_sampler ||
+        resource->type != RC_dx10texture || resource->samp.index < first || resource->samp.index >= end)
+        return false;
+    stage = resource->samp.index;
+    return true;
+}
+
+struct FoliageWind
+{
+    uint32_t wavesStage = 0;
+    size_t bindingCount = 0;
+};
+
+inline bool foliageWind(const SPass* pass, FoliageWind& wind)
+{
+    if (!pass || !pass->vs._get() || !pass->T._get())
+        return false;
+
+    // Grass and branch shaders can reflect current and/or previous bend-map
+    // resources, depending on the compiled variant. Native still samples waves.
+    constexpr std::pair<const char*, const char*> resources[] = {
+        {"s_waves", "fx\\wind_wave"},
+        {"s_benders", "$user$benders"},
+        {"s_benders_aux", "$user$benders_aux"},
+        {"s_benders_old", "$user$benders_old"},
+        {"s_benders_aux_old", "$user$benders_aux_old"},
+    };
+    constexpr uint32_t first = CTexture::rstVertex;
+    constexpr uint32_t end = CTexture::rstGeometry;
+    std::array<level_foliage_bindings::Binding, std::size(resources)> expected{}, actual{};
+    size_t count = 0;
+    for (const auto& [resourceName, textureName] : resources)
+    {
+        const auto resource = pass->vs->constants.get(resourceName);
+        if (!resource._get() && count != 0)
+            continue;
+        uint32_t stage = 0;
+        if (!textureStage(resource, first, end, stage))
+            return false;
+        expected[count++] = {stage, textureName};
+    }
+
+    size_t actualCount = 0;
+    for (const auto& entry : *pass->T)
+    {
+        if (entry.first < first || entry.first >= end)
+            continue;
+        const CTexture* texture = entry.second._get();
+        if (actualCount == actual.size() || !texture || !texture->cName.c_str())
+            return false;
+        actual[actualCount++] = {entry.first, texture->cName.c_str()};
+    }
+    if (!level_foliage_bindings::matches({expected.data(), count}, {actual.data(), actualCount}))
+        return false;
+    wind = {expected[0].stage, count};
+    return true;
 }
 
 enum class ResolveError { None, Stage, Base, Scale, Binding };
@@ -441,7 +506,7 @@ inline bool load(const xr_vector<ref_shader>& shaders) {
     // every other profile appends nothing here. Same inventory, same order:
     // for branch-case shadow passes only (E[SE_R2_SHADOW] pass 0 whose VS is
     // the branch wind VS), require exactly one live waves texture at the
-    // vertex stage (the SH_Texture vertex range at the CTexture::rstVertex
+    // vertex stage (the SH_Texture vertex range starting at CTexture::rstVertex
     // slot, never a guessed pixel slot) and collect its normalized name.
     // Exactly one unique name across the whole scan is required and it must
     // be new to the catalog: it is appended once through the shared dedup
@@ -472,37 +537,12 @@ inline bool load(const xr_vector<ref_shader>& shaders) {
                 continue;
             if (std::strcmp(pass->vs->cName.c_str(), kSunWindBranchVs) != 0)
                 continue;
-            const STextureList* list = pass->T._get();
-            if (list == nullptr) {
-                s = State{};
-                Msg("LEVELTEX error gloss_bad_wind_stage shader=%u stage=%u", shaderId,
-                    static_cast<uint32_t>(CTexture::rstVertex));
-                return false;
-            }
+            detail::FoliageWind wind;
             const CTexture* wave = nullptr;
-            uint32_t vertexHits = 0;
-            for (const auto& entry : *list) {
-                if (entry.first < static_cast<uint32_t>(CTexture::rstVertex) ||
-                    entry.first >= static_cast<uint32_t>(CTexture::rstGeometry))
-                    continue;
-                ++vertexHits;
-                if (vertexHits > 1 || entry.first != static_cast<uint32_t>(CTexture::rstVertex)) {
-                    s = State{};
-                    Msg("LEVELTEX error gloss_bad_wind_stage shader=%u stage=%u", shaderId, entry.first);
-                    return false;
-                }
-                const CTexture* tex = entry.second._get();
-                if (tex == nullptr) {
-                    s = State{};
-                    Msg("LEVELTEX error gloss_bad_wind_stage shader=%u stage=%u", shaderId, entry.first);
-                    return false;
-                }
-                wave = tex;
-            }
-            if (wave == nullptr) {
+            if (!detail::foliageWind(pass, wind) ||
+                detail::findStage(pass, wind.wavesStage, wave) != detail::StageError::None) {
                 s = State{};
-                Msg("LEVELTEX error gloss_bad_wind_stage shader=%u stage=%u", shaderId,
-                    static_cast<uint32_t>(CTexture::rstVertex));
+                Msg("LEVELTEX error gloss_bad_wind_stage shader=%u stage=%u", shaderId, wind.wavesStage);
                 return false;
             }
             const char* raw = wave->cName.c_str();

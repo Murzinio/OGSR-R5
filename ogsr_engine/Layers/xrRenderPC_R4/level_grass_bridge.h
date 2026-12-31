@@ -20,11 +20,8 @@
 // CDetail::LoadGeom calculation plus the u16 indices, are fully validated
 // once with level_meadow::validateMesh(..., true) and are cached per object
 // under the stream generation and the live source identity; clear() releases
-// them. The stage-0 base resolves through the shared level_model_images
-// cache on the actual live name. The vertex-stage waves binding resolves
-// through the gloss name map at exactly CTexture::rstVertex (257 on this
-// SDK: D3DVERTEXTEXTURESAMPLER0 is D3DDMAPSAMPLER+1) and must equal the
-// caller-supplied wind image, exactly like the shadow Branch check. Stream
+// them. The base resolves through the shared image cache. The reflected waves
+// binding must match the wind image already loaded by the shadow branch. Stream
 // scalars copy the live bindings the grass VS/PS binders read: align from
 // ps_ssfx_terrain_grass_align, grass from ps_ssfx_wind_grass, and benders from the current
 // grass_benders_gpu pos/dir (up to 16 pairs) only when SSFX_INTER_GRASS is enabled,
@@ -33,16 +30,6 @@
 // Every failure emits one bounded LEVELGRASSREJECT row; the caller poisons
 // the run on false. Nothing throws out of the harvest.
 //
-// Measured live grammar (112 object visits, 108 nonempty): VS and PS both
-// named deffer_grass, pixel stage 0 base plus vertex stage 257 waves only,
-// no hull/domain stage, align=1, setup 2 1 1 16, wind 9.5 1.4 1.5 .4. The
-// pass-0 VS/PS pair must equal deffer_grass exactly on every visit and the
-// pass must bind exactly those two stages; texture names stay live-read and
-// stage numbers symbolic (pixel 0, CTexture::rstVertex).
-//
-// Grass harvest producer by Muse Spark 1.3 (Meta, T3 Code).
-// Hull/domain empty-wrapper fix by Muse Code powered by muse-ember-1.0 (T3 Code harness).
-
 #include <array>
 #include <cmath>
 #include <cstdint>
@@ -347,19 +334,17 @@ inline bool harvest(
                 return false;
             }
 
-            // Pixel stage 0 carries the base; exactly one vertex-stage entry
-            // at CTexture::rstVertex (257 here) carries the waves image, and
-            // nothing else may be bound - the measured two-binding grammar.
-            const STextureList* textures = pass->T._get();
-            if (textures == nullptr || textures->size() != 2u)
+            using namespace level_gloss_loader::detail;
+            FoliageWind wind;
+            uint32_t baseStage = 0;
+            const CTexture* baseTex = nullptr;
+            if (!foliageWind(pass, wind))
             {
-                rejectRow("no_textures", pip, objectId);
+                rejectRow("wind_stage", pip, objectId);
                 return false;
             }
-            const CTexture* baseTex = nullptr;
-            if (level_gloss_loader::detail::findStage(pass, 0, baseTex) !=
-                    level_gloss_loader::detail::StageError::None ||
-                baseTex == nullptr)
+            if (!pass->ps._get() || !textureStage(pass->ps->constants.get("s_base"), 0, CTexture::rstVertex, baseStage) ||
+                findStage(pass, baseStage, baseTex) != StageError::None)
             {
                 rejectRow("base_stage", pip, objectId);
                 return false;
@@ -376,29 +361,39 @@ inline bool harvest(
                 rejectRow("base_unmapped", pip, objectId);
                 return false;
             }
-            std::uint32_t vertexHits = 0;
-            for (const auto& entry : *textures)
+            // Bumped grass reflects the normal map and, with parallax, its height map.
+            // Check the Lua blender's texture names before using the native base-only shader.
+            const auto bump = pass->ps->constants.get("s_bump");
+            const auto bumpX = pass->ps->constants.get("s_bumpX");
+            const bool bumped = bump._get() != nullptr;
+            const bool parallax = bumpX._get() != nullptr;
+            if (bumped || parallax)
             {
-                if (entry.first < static_cast<std::uint32_t>(CTexture::rstVertex) ||
-                    entry.first >= static_cast<std::uint32_t>(CTexture::rstGeometry))
-                    continue;
-                ++vertexHits;
-                if (vertexHits > 1 || entry.first != static_cast<std::uint32_t>(CTexture::rstVertex) ||
-                    entry.second._get() == nullptr)
+                const std::string baseName = level_gloss_loader::normalizeName(baseRaw);
+                uint32_t bumpStage = 0, bumpXStage = 0;
+                const CTexture* bumpTex = nullptr;
+                const CTexture* bumpXTex = nullptr;
+                if (!textureStage(bump, 0, CTexture::rstVertex, bumpStage) || bumpStage == baseStage ||
+                    findStage(pass, bumpStage, bumpTex) != StageError::None || !bumpTex->cName.c_str() ||
+                    level_gloss_loader::normalizeName(bumpTex->cName.c_str()) != baseName + "_bump" ||
+                    (parallax && (!textureStage(bumpX, 0, CTexture::rstVertex, bumpXStage) ||
+                        bumpXStage == baseStage || bumpXStage == bumpStage ||
+                        findStage(pass, bumpXStage, bumpXTex) != StageError::None || !bumpXTex->cName.c_str() ||
+                        level_gloss_loader::normalizeName(bumpXTex->cName.c_str()) != baseName + "_bump#")))
                 {
-                    rejectRow("wind_stage", pip, objectId);
+                    rejectRow("bump_bindings", pip, objectId);
                     return false;
                 }
             }
-            if (vertexHits != 1)
+            if (pass->T->size() != wind.bindingCount + 1u + bumped + parallax)
             {
-                rejectRow("wind_stage", pip, objectId);
+                rejectRow("unexpected_textures", pip, objectId);
                 return false;
             }
             std::uint32_t windId = level_gloss::unused;
             std::uint32_t failStage = 0;
             if (!level_gloss_loader::detail::appendStageImage(pass,
-                    static_cast<std::uint32_t>(CTexture::rstVertex), false, failStage, windId) ||
+                    wind.wavesStage, false, failStage, windId) ||
                 windId != windImage)
             {
                 rejectRow("wind_mismatch", pip, objectId);

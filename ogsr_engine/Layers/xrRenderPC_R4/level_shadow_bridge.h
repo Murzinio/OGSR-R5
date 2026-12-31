@@ -493,39 +493,15 @@ inline bool collectShadowGraph(R_dsgraph_structure& graph, uint32_t contextId, c
                 }
                 image = idOut;
                 alphaRef = ps_r_alphatest_threshold;
-                // The selected branch pass must carry the wind waves
-                // at the actual vertex stage (CTexture::rstVertex,
-                // never a guessed pixel slot), and it must be the
-                // loaded wind image the stream already carries.
-                const STextureList* textures = grp.pass->T._get();
-                if (textures == nullptr)
-                {
-                    reject(vsn, psn, treeBinding.visual, "branch_wind_missing");
-                    return false;
-                }
-                uint32_t vertexHits = 0;
-                for (const auto& entry : *textures)
-                {
-                    if (entry.first < static_cast<uint32_t>(CTexture::rstVertex) ||
-                        entry.first >= static_cast<uint32_t>(CTexture::rstGeometry))
-                        continue;
-                    ++vertexHits;
-                    if (vertexHits > 1 ||
-                        entry.first != static_cast<uint32_t>(CTexture::rstVertex) ||
-                        entry.second._get() == nullptr)
-                    {
-                        reject(vsn, psn, treeBinding.visual, "branch_wind_missing");
-                        return false;
-                    }
-                }
-                if (vertexHits != 1)
+                level_gloss_loader::detail::FoliageWind wind;
+                if (!level_gloss_loader::detail::foliageWind(grp.pass, wind))
                 {
                     reject(vsn, psn, treeBinding.visual, "branch_wind_missing");
                     return false;
                 }
                 uint32_t windId = level_gloss::unused;
                 if (!level_gloss_loader::detail::appendStageImage(
-                        grp.pass, static_cast<uint32_t>(CTexture::rstVertex), false, failStage, windId) ||
+                        grp.pass, wind.wavesStage, false, failStage, windId) ||
                     windId != windImage)
                 {
                     reject(vsn, psn, treeBinding.visual, "branch_wind_mismatch");

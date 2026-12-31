@@ -856,20 +856,14 @@ inline level_pip_wind::Binding captureTreeWind(const SPass* pass) {
         vs->constants.get("ssfx_wind_anim")._get() &&
         vs->constants.get("ssfx_wsetup_trees")._get();
     if (binding.variant == level_pip_wind::Variant::Branch) {
-        const auto waves = vs->constants.get("s_waves");
-        if (waves._get() && waves->destination == RC_dest_sampler &&
-            waves->type == RC_dx10texture &&
-            waves->samp.index >= static_cast<uint32_t>(CTexture::rstVertex) &&
-            waves->samp.index < static_cast<uint32_t>(CTexture::rstGeometry)) {
-            binding.wavesStage = waves->samp.index;
-            const CTexture* texture = nullptr;
-            using namespace level_gloss_loader::detail;
-            if (findStage(pass, binding.wavesStage, texture) == StageError::None &&
-                texture->cName.c_str()) {
-                binding.wavesName = level_gloss_loader::normalizeName(texture->cName.c_str());
-                if (!appendImageName(binding.wavesName, false, binding.wavesImage))
-                    binding.wavesImage = level_pip_wind::unused;
-            }
+        using namespace level_gloss_loader::detail;
+        FoliageWind wind;
+        const CTexture* texture = nullptr;
+        if (foliageWind(pass, wind) && findStage(pass, wind.wavesStage, texture) == StageError::None) {
+            binding.wavesStage = wind.wavesStage;
+            binding.wavesName = level_gloss_loader::normalizeName(texture->cName.c_str());
+            if (!appendImageName(binding.wavesName, false, binding.wavesImage))
+                binding.wavesImage = level_pip_wind::unused;
         }
     }
     return binding;
