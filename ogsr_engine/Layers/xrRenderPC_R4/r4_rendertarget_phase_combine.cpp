@@ -353,7 +353,7 @@ void CRenderTarget::phase_combine(CBackend& cmd_list)
     }
     if (r4dump::selected())
         // phase_pp draws into get_base_rt() (swap-chain-sized R8G8B8A8), not rt_Postprocess_0.
-        r4dump::baseRt(cmd_list.context_id, "post_pp", "base_color", get_base_rt(), false);
+        r4dump::rtv(cmd_list.context_id, "post_pp", "base_color", get_base_rt(), false);
 
     {
         //	Re-adapt luminance
