@@ -21,8 +21,8 @@ The three common fixes were carried onto the current upstream base by gpt-6.2-so
 | `-bg_window` background mode | `ogsr_engine/Include/window_mode.h` and its callers | Lets tests run without taking focus or input from the desktop. Off unless the flag is given | `0cdcf05db` |
 | Long path support when cloning the FidelityFX SDK | `Update_Components.cmd` | On long checkout paths the clone silently skipped two headers and the build failed later | `8bd37bd0` |
 | Interactive grass bender history | `ogsr_engine/Layers/xrRenderPC_R4/r2_R_calculate.cpp` | Snapshot the positions and directions at the original OGSR point after the reset guard. The shared copy also supplies the previous-frame words for native velocity | `d327235ca`, regression in this commit |
-
 | Native grass velocity after the bend-map update | `ogsr_engine/Layers/xrRenderPC_R4/r2_R_calculate.cpp` and the grass/live bridges | Save the prior packed frame before upstream writes the next one. Native shaders still consume 16 pairs. | Step 5 DX12 compatibility |
+| DX12 shadow-array sizing | `ogsr_engine/Layers/xrRender/light.cpp` and renderer console | Keep native substitute sizing and its existing config range for the fixed DX12 array tiers. R4 uses the upstream projected-size allocator. | Step 5 DX12 compatibility |
 
 ## R5 diagnostics
 

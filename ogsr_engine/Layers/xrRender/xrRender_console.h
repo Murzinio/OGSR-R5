@@ -3,6 +3,7 @@
 // Common
 extern ECORE_API u32 r2_SmapCascade0Size, /*r2_SmapCascade1Size,*/ r2_SmapCascade2Size, r2_SmapLightsSize, r2_SmapRainSize;
 extern int r_lights_smap_min, r_lights_smap_max;
+extern Fvector3 ps_ssfx_shadows;
 
 extern ECORE_API u32 ps_r_pp_aa_mode;
 extern ECORE_API u32 ps_r_dlss_preset;

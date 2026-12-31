@@ -358,6 +358,61 @@ void light::optimize_smap_size()
 {
     ZoneScoped;
 
+    // Substituted DX12 shadows still use the existing native array tiers and
+    // per-light sizing contract; R4 uses upstream's projected-size allocator.
+    if (r5_options::substitute())
+    {
+        const int _cached_size = X.S.size;
+
+        // Compute approximate screen area (treating it as an point light) - R*R/dist_sq
+        // Note: we clamp screen space area to ONE, although it is not correct at all
+        float dist = Device.vCameraPosition.distance_to(spatial.sphere.P) - spatial.sphere.R;
+        if (dist < 0)
+            dist = 0;
+        const float ssa = clampr(range * range / (1.f + dist * dist), 0.f, 1.f);
+
+        // compute intensity
+        const float intensity0 = (color.r + color.g + color.b) / 3.f;
+        const float intensity1 = (color.r * 0.2125f + color.g * 0.7154f + color.b * 0.0721f);
+        const float intensity = (intensity0 + intensity1) / 2.f; // intensity1 tends to underestimate...
+
+        // [SSS 19] Improve this code later?
+        // compute how much duelling frusta occurs	[-1..1]-> 1 + [-0.5 .. +0.5]
+        // float duel_dot = 1.f - 0.5f * Device.vCameraDirection.dotproduct(L_dir);
+
+        // compute how large the light is - give more texels to larger lights, assume 8m as being optimal radius
+        const float sizefactor = range / 8.f; // 4m = .5, 8m=1.f, 16m=2.f, 32m=4.f
+
+        // compute how wide the light frustum is - assume 90deg as being optimal
+        const float widefactor = cone / deg2rad(90.f); //
+
+        // factors
+        const float factor0 = powf(ssa, 1.f / 2.f); // ssa is quadratic
+        const float factor1 = powf(intensity, 1.f / 16.f); // less perceptually important?
+        // float factor2 = powf(duel_dot, 1.f / 4.f); // difficult to fast-change this -> visible
+        const float factor3 = powf(sizefactor, 1.f / 4.f); // this shouldn't make much difference
+        const float factor4 = powf(widefactor, 1.f / 2.f); // make it linear ???
+
+        const float factor = ps_r2_ls_squality * factor0 * factor1 * factor3 * factor4;
+
+        // final size calc
+        u32 max_size = RImplementation.o.lights_smapsize <= static_cast<u32>(ps_ssfx_shadows.y) ? RImplementation.o.lights_smapsize : static_cast<u32>(ps_ssfx_shadows.y);
+        u32 min_size = static_cast<u32>(ps_ssfx_shadows.x);
+        const auto edges = level_local::substitutedEdges(min_size, max_size);
+        min_size = edges.minimum;
+        max_size = edges.maximum;
+
+        const u32 _size = std::clamp<u32>(iFloor(factor * SMAP_adapt_optimal), min_size, max_size);
+
+        const int _epsilon = iCeil(float(_size) * 0.01f);
+        int _diff = _abs(int(_size) - int(_cached_size));
+
+        X.S.size = (_diff >= _epsilon) ? _size : _cached_size;
+        X.S.size = level_local::clampEdge(X.S.size, min_size, max_size);
+        smap_xform_calc();
+        return;
+    }
+
     // The 6 faces of a point light get one size, computed once from the whole light: different resolutions would show at the cube face seams
     light* owner = (flags.type == IRender_Light::OMNIPART && omniparent) ? omniparent : this;
     if (owner->smap_size_frame != Device.dwFrame)
