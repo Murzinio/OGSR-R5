@@ -7,12 +7,15 @@
 
 namespace gamevk
 {
+// Owns the temporary scene copy and shader resources used for colour encoding.
 struct SceneEncode::State
 {
+    // Stores the output format and devices for the encoding pass.
     State(VkPhysicalDevice physical, VkDevice device, VkFormat format)
         : physical(physical), device(device), format(format)
     {
     }
+    // Destroys encoding resources after the slot's work has retired.
     ~State()
     {
         if (pipeline) vkDestroyPipeline(device, pipeline, nullptr);

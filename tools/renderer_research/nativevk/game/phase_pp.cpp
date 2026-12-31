@@ -24,6 +24,7 @@ PhasePp::PhasePp(VkPhysicalDevice physical, VkDevice device, float mipBias, VkSa
     }
 }
 
+// Destroys the two owned samplers after the bound sets have retired.
 PhasePp::~PhasePp()
 {
     vkDestroySampler(device_, scene_, nullptr);

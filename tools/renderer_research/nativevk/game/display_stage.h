@@ -19,6 +19,7 @@ class DisplayChain;
 class LevelGpu;
 class Textures;
 
+// Borrows the validated main view, targets and resized chain for recording one slot.
 struct DisplayStageInputs
 {
     uint32_t slot = 0;
@@ -42,11 +43,15 @@ struct DisplayStageInputs
     bool capture = false;
 };
 
+// Records the scene through the display chain and stages this slot's optional captures.
 class DisplayStage
 {
 public:
+    // Creates the slot's display passes using the level's mip bias.
     DisplayStage(VkPhysicalDevice physical, VkDevice device, float mipBias); // r__tf_mipbias
+    // Releases the pass state and readback after the slot's submission retires.
     ~DisplayStage();
+    // Keep one owner for the slot's Vulkan resources.
     DisplayStage(const DisplayStage&) = delete;
     DisplayStage& operator=(const DisplayStage&) = delete;
 

@@ -16,6 +16,7 @@
 #include <fstream>
 #include <iterator>
 
+// Reports the failed DDS control and stops the standalone process.
 static void check(bool result, const char* description)
 {
     if (!result)
@@ -26,6 +27,7 @@ static void check(bool result, const char* description)
 }
 
 using namespace vk_ui;
+// Checks the supplied font DDS and runs synthetic artwork and malformed DDS controls.
 int main(int argc, char** argv)
 {
     check(argc == 2, "asset argument");

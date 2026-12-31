@@ -22,6 +22,7 @@ constexpr VkFormat kDepth = VK_FORMAT_D32_SFLOAT;
 constexpr uint32_t kTextures = 10, kSamplers = 3, kWrites = 1 + kTextures + kSamplers;
 }
 
+// Owns the forward pipeline variants, descriptors and constants for one pass instance.
 struct ForwardPass::State
 {
     VkPhysicalDevice physical;
@@ -36,7 +37,9 @@ struct ForwardPass::State
     MappedBuffer uniform;
 
     float mipBias = 0.f; // r__tf_mipbias, for smp_linear
+    // Stores the devices and initializes an empty constant buffer owner.
     State(VkPhysicalDevice physical, VkDevice device) : physical(physical), device(device), uniform(device) {}
+    // Releases the Vulkan resources after no recording or submission still references them.
     ~State()
     {
         for (const auto& kind : pipelines)
@@ -50,6 +53,7 @@ struct ForwardPass::State
         if (setLayout) vkDestroyDescriptorSetLayout(device, setLayout, nullptr);
     }
 
+    // Creates the pipeline for the material family and requested cull and depth-test state.
     VkPipeline createPipeline(uint32_t kind, VkCullModeFlags cull, VkCompareOp compare) const
     {
         const VkVertexInputBindingDescription bindings[1]{{0, 32, VK_VERTEX_INPUT_RATE_VERTEX}};
@@ -84,6 +88,7 @@ struct ForwardPass::State
         return graphicsPipeline(device, desc);
     }
 
+    // Creates the shared layout and sampler objects used by forward draws.
     void create()
     {
         vkGetPhysicalDeviceMemoryProperties(physical, &memory);
@@ -122,6 +127,7 @@ struct ForwardPass::State
                             always ? VK_COMPARE_OP_ALWAYS : VK_COMPARE_OP_LESS_OR_EQUAL);
     }
 
+    // Packs the view constants and binds each draw's material and scene inputs.
     std::vector<VkDescriptorSet> fill(const ForwardInputs& in, VkExtent2D extent)
     {
         const vk_frame::Forward& f = *in.forward;
@@ -193,6 +199,7 @@ struct ForwardPass::State
         return sets;
     }
 
+    // Records forward level draws over loaded colour and depth attachments.
     void record(VkCommandBuffer command, const ForwardInputs& in, const Attachment& color, const Attachment& depth)
     {
         if (color.format != kColor[0] || depth.format != kDepth)

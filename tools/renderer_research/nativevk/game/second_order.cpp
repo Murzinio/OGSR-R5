@@ -55,6 +55,7 @@ void barrier(VkCommandBuffer command, VkImage image = VK_NULL_HANDLE, VkImageLay
     vkCmdPipelineBarrier2(command, &dependency);
 }
 
+// Copies the full scene extent between images prepared for transfer.
 void copy(VkCommandBuffer command, VkImage from, VkImage to, VkExtent2D extent)
 {
     barrier(command, from, kColorLayout, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
@@ -66,6 +67,7 @@ void copy(VkCommandBuffer command, VkImage from, VkImage to, VkExtent2D extent)
     barrier(command, from, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, kColorLayout);
 }
 
+// Begins a rendering scope over the supplied colour and camera depth views.
 void begin(VkCommandBuffer command, VkImageView color, VkImageView depth, VkExtent2D extent,
     const VkClearValue* clear = nullptr)
 {
@@ -92,6 +94,7 @@ void begin(VkCommandBuffer command, VkImageView color, VkImageView depth, VkExte
 }
 }
 
+// Owns this slot's forward and blended passes plus scratch for distortion.
 struct SecondOrder::State
 {
     VkPhysicalDevice physical;
@@ -102,6 +105,7 @@ struct SecondOrder::State
     Distortion distortion;
     std::unique_ptr<Target> scene, mask; // scene: the water copy, then the distortion output
 
+    // Creates the pass state with the device and level sampler mip bias.
     State(VkPhysicalDevice physical, VkDevice device, float mipBias)
         : physical(physical), device(device), forward(physical, device, mipBias),
           transparent(physical, device, mipBias, kScene, kMask, kDepth),
@@ -113,6 +117,7 @@ struct SecondOrder::State
     {
     }
 
+    // Records forward, particle and transparent draws, then applies the distortion mask when present.
     void record(VkCommandBuffer command, const SecondOrderInputs& in)
     {
         if (!in.frame || in.view >= in.frame->viewCount)

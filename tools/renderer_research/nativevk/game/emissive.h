@@ -1,7 +1,7 @@
 #pragma once
 // Emissive and lamp model draws into the light accumulator with the pinned
-// emissive0/1_VSMain and emissive_PSMain modules. The bloom copy R4 makes when
-// SSFX bloom is on is not drawn (bloom is out of scope).
+// emissive0/1_VSMain and emissive_PSMain modules. The display chain uses
+// the same recorder for the separate bloom emissive target.
 // Raster state, as R4: back faces culled (CULL_CCW, r4_R_render.cpp,
 // DEFER_SELF_ILLUM), front clockwise (dx10StateUtils.cpp:120); depth
 // LESS_OR_EQUAL without write and no blend (the l_special passes, e.g.
@@ -20,6 +20,7 @@ namespace gamevk
 {
 class Textures;
 
+// Borrows emissive draw lists, projections, mesh bytes and texture bindings for one recording.
 struct EmissiveInputs
 {
     const vk_frame::Emissive* emissive = nullptr;
@@ -38,6 +39,7 @@ struct EmissiveInputs
     float hudDepth = 0.02f;
 };
 
+// Records emissive geometry for either the light accumulator or the bloom input target.
 class EmissivePass
 {
 public:
@@ -48,7 +50,9 @@ public:
         bool plantedAdd = false // blend ONE/ONE
 #endif
     );
+    // Destroys the pass and upload storage after the last submission retires.
     ~EmissivePass();
+    // Keep a single owner for the emissive pipeline resources.
     EmissivePass(const EmissivePass&) = delete;
     EmissivePass& operator=(const EmissivePass&) = delete;
 

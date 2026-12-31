@@ -21,6 +21,7 @@ VkSampler displaySampler(VkDevice device, VkSamplerAddressMode mode, float mipBi
     return sampler;
 }
 
+// Owns one display pipeline, its layouts and the constant storage backing its descriptor sets.
 struct DisplayPass::State
 {
     VkDevice device{};
@@ -33,6 +34,7 @@ struct DisplayPass::State
     VkDeviceMemory memory{};
     uint32_t images = 0, samplers = 0, bytes = 0;
 
+    // Destroys the display pass resources once no pending submission uses them.
     ~State()
     {
         if (pipeline) vkDestroyPipeline(device, pipeline, nullptr);

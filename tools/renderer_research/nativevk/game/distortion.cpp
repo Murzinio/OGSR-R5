@@ -13,9 +13,12 @@
 
 namespace gamevk
 {
+// Owns the resolve pipeline, descriptor set and uniform backing one distortion pass.
 struct Distortion::State
 {
+    // Starts with an empty uniform buffer on the supplied device.
     explicit State(VkDevice device) : device(device), uniform(device) {}
+    // Releases the pass resources after the caller has retired its use.
     ~State()
     {
         if (pipeline)

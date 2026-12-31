@@ -20,6 +20,7 @@ constexpr VkImageLayout kWrite = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
                         kRead = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
 constexpr VkFormat kHalf = VK_FORMAT_R16G16B16A16_SFLOAT, kByte = VK_FORMAT_R8G8B8A8_UNORM;
 
+// Clears the emissive target to black. The caller has already transitioned it to the attachment layout.
 void clearBlack(VkCommandBuffer command, const Target& target)
 {
     VkRenderingAttachmentInfo color{VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO};
@@ -37,6 +38,7 @@ void clearBlack(VkCommandBuffer command, const Target& target)
 }
 }
 
+// Owns the intermediate images, exposure history and passes used by the main view.
 struct DisplayChain::State
 {
     VkPhysicalDevice physical;
@@ -50,11 +52,13 @@ struct DisplayChain::State
     VkExtent2D extent{};
     uint32_t written = 1; // the scale of the last recording
 
+    // Groups the display targets that share one view extent.
     struct Images
     {
         Target emissive, toned, shaft0, shaft1, shafted, blurH, blurV, bloom, combined;
         std::array<std::unique_ptr<Target>, 6> down; // tmp2 .. tmp64
         std::array<std::unique_ptr<Target>, 5> up;   // 32, 16, 8, 4, 2
+        // Allocates the intermediate targets, including the downsampled blur and bloom levels.
         Images(VkPhysicalDevice p, VkDevice d, VkExtent2D e)
             : emissive(p, d, kByte, e.width, e.height), toned(p, d, kHalf, e.width, e.height),
               shaft0(p, d, kByte, e.width, e.height), shaft1(p, d, kByte, e.width, e.height),
@@ -70,6 +74,7 @@ struct DisplayChain::State
     };
     std::unique_ptr<Images> images;
 
+    // Creates the passes shared by both slots and prepares the samplers used by postprocessing.
     State(VkPhysicalDevice physical, VkDevice device, float mipBias)
         : physical(physical), device(device), passes(physical, device, slots),
           exposure(physical, device, {}, slots), tonemap(physical, device, slots),

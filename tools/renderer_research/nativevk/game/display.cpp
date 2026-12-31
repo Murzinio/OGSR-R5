@@ -19,11 +19,13 @@ enum class Program
 {
     ShaftMask, ShaftBlur, ShaftFinal, Blur, BloomBuild, BloomDown, BloomUp, BloomCombine, Combine, Sprite
 };
+// Pairs shader entry points with the image and sampler counts required by a pass.
 struct ProgramInfo
 {
     Shader vertex, pixel;
     uint32_t images, samplers;
 };
+// Selects the compiled shader pair and binding counts for a display operation.
 ProgramInfo info(Program p)
 {
     using namespace n7_spv;
@@ -43,27 +45,32 @@ ProgramInfo info(Program p)
     }
 }
 
+// Matches the sun-shaft shader constants, including the view vectors and sample size.
 struct ShaftConstants
 {
     float inputRes[4], eye[4], eyeDirection[4], sunDirection[4], viewProjection[16], params[4], sunColor[4];
 };
 static_assert(sizeof(ShaftConstants) == 160);
+// Holds the blur input dimensions and sampling parameters for the shader.
 struct BlurConstants
 {
     float screenRes[4], params[4];
     uint32_t conversion;
 };
 static_assert(sizeof(BlurConstants) == 36);
+// Holds the exposure and threshold inputs for the bloom seed pass.
 struct BuildConstants
 {
     float threshold, sky, skyEpsilon, response, gradeColor[3], gradeExposure, gradeSaturation, responseScale;
 };
 static_assert(sizeof(BuildConstants) == 40);
+// Holds the filter parameters used to combine the bloom pyramid.
 struct BloomCombineConstants
 {
     float screen[2], exposure, vibrance, gradedBlack[3];
 };
 static_assert(sizeof(BloomCombineConstants) == 28);
+// Holds the scene grading and view inputs for the final combine.
 struct CombineConstants
 {
     float viewProjection[16], eye[3], flareBlend, sunDirection[3], exposure, sunColor[3], gamma, grading[3],
@@ -71,6 +78,7 @@ struct CombineConstants
     uint32_t flags;
 };
 static_assert(sizeof(CombineConstants) == 140);
+// Holds the view projection, corners and colour for the sun sprite draw.
 struct SpriteConstants
 {
     float viewProjection[16], corners[4][4], color[4];
@@ -86,22 +94,26 @@ void transpose(float (&out)[16], const float (&in)[16])
 }
 }
 
+// Owns shared pipelines and separate descriptor pools and constants for in-flight slots.
 struct DisplayPasses::State
 {
     VkPhysicalDevice physical;
     VkDevice device;
     VkPhysicalDeviceMemoryProperties memory{};
     VkSampler linearClamp{}, linearWrap{}, pointClamp{};
+    // Keeps descriptor and constant storage alive until this slot's submission completes.
     struct Slot
     {
         VkDescriptorPool pool{};
         MappedBuffer constants;
         uint32_t used = 0;
+        // Starts an empty mapped constant buffer on the owning device.
         explicit Slot(VkDevice device) : constants(device) {}
     };
     std::vector<std::unique_ptr<Slot>> slots;
     Slot* slot = nullptr;
     MappedBuffer indices;
+    // Caches the pipeline and layouts for one display program and target format.
     struct Entry
     {
         Program program;
@@ -112,10 +124,12 @@ struct DisplayPasses::State
     };
     std::vector<Entry> entries;
 
+    // Stores the devices used to create display resources.
     State(VkPhysicalDevice physical, VkDevice device)
         : physical(physical), device(device), indices(device)
     {
     }
+    // Frees pools, pipelines and samplers after the caller retires the dependent submissions.
     ~State()
     {
         for (const Entry& e : entries)
@@ -132,6 +146,7 @@ struct DisplayPasses::State
                 vkDestroyDescriptorPool(device, each->pool, nullptr);
     }
 
+    // Creates a display sampler with the requested filter and address mode.
     VkSampler sampler(VkFilter filter, VkSamplerAddressMode address) const
     {
         VkSamplerCreateInfo create{VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO};
@@ -142,6 +157,7 @@ struct DisplayPasses::State
         return out;
     }
 
+    // Allocates slot storage and uploads the shared quad indices.
     void create(uint32_t count)
     {
         vkGetPhysicalDeviceMemoryProperties(physical, &memory);
@@ -167,6 +183,7 @@ struct DisplayPasses::State
         indices.flush();
     }
 
+    // Returns the pipeline for this program and target format, creating it on first use.
     const Entry& entry(Program program, VkFormat format)
     {
         for (const Entry& e : entries)
@@ -204,6 +221,7 @@ struct DisplayPasses::State
         return entries.back();
     }
 
+    // Allocates one slot-local draw's constants and descriptors. Throws if the slot has exhausted its draw budget.
     void draw(VkCommandBuffer command, Program program, const void* data, size_t bytes,
         std::initializer_list<VkImageView> images, std::initializer_list<VkSampler> samplers, const Target& out)
     {
@@ -273,6 +291,7 @@ struct DisplayPasses::State
         out.transition(command, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
     }
 
+    // Packs the eye and sun vectors, input size and blur distance for a shaft pass.
     ShaftConstants shaftConstants(const DisplaySettings& s, VkExtent2D size, float sampleSize) const
     {
         ShaftConstants c{};

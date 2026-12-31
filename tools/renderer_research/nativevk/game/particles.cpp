@@ -24,6 +24,7 @@ constexpr VkDeviceSize kHudConstants = 256;  // largest minUniformBufferOffsetAl
 constexpr uint32_t kBindingConstants = 0, kBindingSprite = 16, kBindingPosition = 17, kBindingSpriteSampler = 48,
                    kBindingDistortSampler = 49;
 
+// Creates a particle pipeline for the supplied shader, attachment formats and cull mode.
 VkPipeline pipeline(VkDevice device, VkPipelineLayout layout, const Shader& vertex, const Shader& pixel,
     VkFormat color, VkFormat depthFormat, VkBlendFactor source, VkBlendFactor destination,
     VkColorComponentFlags writes, VkCullModeFlags cull)
@@ -49,9 +50,12 @@ VkPipeline pipeline(VkDevice device, VkPipelineLayout layout, const Shader& vert
 }
 }
 
+// Owns the particle pipeline variants and the uploads and descriptors used by a frame slot.
 struct Particles::State
 {
+    // Initializes the slot's constant, vertex and index buffer owners.
     State(VkDevice device) : device(device), constants(device), vertices(device), indices(device) {}
+    // Releases particle bindings and pipelines after the dependent submission retires.
     ~State()
     {
         for (const auto& row : pipelines)

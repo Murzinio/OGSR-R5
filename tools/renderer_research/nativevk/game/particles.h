@@ -4,14 +4,12 @@
 //
 // Blending follows R4: the fragment shader must write gamma-encoded colour
 // (particle_spv.h, not the linearising d1c6ee9f0 PSMain) into a gamma-encoded
-// scene. Encoding a linear scene before this pass and decoding it afterwards is
-// a separate step that is NOT here: open until DX12 N8 M2 is accepted.
+// scene. The caller encodes the linear scene before these draws.
 //
 // Raster state: R4 sets the cull mode per effect (ParticleEffect.cpp:563):
 // none unless the effect has dfCulling, then CULL_CCW or CULL_CW. The front
 // face is clockwise on screen (dx10StateUtils.cpp:120; CULL_CCW is D3D back,
-// :25). vk_frame::ParticleDraw carries no cull mode, so every draw gets the
-// no-flag state, none: effects with dfCulling are wrong until the format has it.
+// :25). The current state word carries the cull mode where supplied.
 //
 // ABI 14 ParticleDraw::state, passed beside the ABI 13 struct: bits 0-1 cull
 // (1 none, 2 back, 3 front), bit 2 clamped sprite (R4's sampler change is on
@@ -32,6 +30,7 @@
 
 namespace gamevk
 {
+// Uploads particles for a retired slot and records the scene or distortion list in packet order.
 class Particles
 {
 public:
@@ -40,6 +39,7 @@ public:
         Scene, // Blended::additive, then Blended::sorted
         Mask   // Blended::distort
     };
+    // Borrows the vertex and fragment shaders for colour and distortion recording.
     struct Shaders
     {
         Shader vertex, pixel, distort;
@@ -49,7 +49,9 @@ public:
     // because setViewport's negative height keeps D3D's picture.
     Particles(VkPhysicalDevice physical, VkDevice device, float mipBias, const Shaders& shaders, VkFormat scene, VkFormat mask,
         VkFormat depth, VkCullModeFlags cull = VK_CULL_MODE_NONE);
+    // Releases pipeline and upload resources after the last submission retires.
     ~Particles();
+    // Keep one owner for the particle pass and its prepared frame state.
     Particles(const Particles&) = delete;
     Particles& operator=(const Particles&) = delete;
 

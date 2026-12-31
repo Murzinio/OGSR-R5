@@ -20,6 +20,7 @@ namespace gamevk
 class LevelGpu;
 class Textures;
 
+// Borrows the view, resident level geometry, textures and attachments used by one forward recording.
 struct ForwardInputs
 {
     const vk_frame::Forward* forward = nullptr;
@@ -45,6 +46,7 @@ struct ForwardInputs
 // A borrowed attachment; a Target converts to it.
 struct Attachment
 {
+    // Wraps a view and its format and extent without taking ownership.
     Attachment(VkImageView view, VkFormat format, VkExtent2D extent) : view(view), format(format), extent(extent) {}
     Attachment(const Target& target) : view(target.view()), format(target.format()), extent(target.extent()) {}
     VkImageView view;
@@ -52,11 +54,15 @@ struct Attachment
     VkExtent2D extent;
 };
 
+// Records the supported priority-one forward draws with the caller's colour and depth attachments.
 class ForwardPass
 {
 public:
+    // Builds the pass resources using the level's sampler mip bias.
     ForwardPass(VkPhysicalDevice physical, VkDevice device, float mipBias);
+    // Releases the pass resources after the caller retires their submitted use.
     ~ForwardPass();
+    // Keep one owner for the forward pass and its mutable bindings.
     ForwardPass(const ForwardPass&) = delete;
     ForwardPass& operator=(const ForwardPass&) = delete;
 

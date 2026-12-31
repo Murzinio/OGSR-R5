@@ -11,11 +11,15 @@
 
 namespace gamevk
 {
+// Copies the linear scene to scratch before drawing the encoded image back into the original target.
 class SceneEncode
 {
 public:
+    // Creates the encoder for the scene attachment format.
     SceneEncode(VkPhysicalDevice physical, VkDevice device, VkFormat scene);
+    // Releases the encoder and scratch target after recorded work has retired.
     ~SceneEncode();
+    // Keep one owner for the encoder's Vulkan resources.
     SceneEncode(const SceneEncode&) = delete;
     SceneEncode& operator=(const SceneEncode&) = delete;
 

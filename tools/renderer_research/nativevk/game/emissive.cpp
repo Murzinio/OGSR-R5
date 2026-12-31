@@ -36,6 +36,7 @@ struct Constants
 static_assert(sizeof(Constants) == 144);
 }
 
+// Owns the emissive pipeline and reusable uploads for mesh, palette and draw constants.
 struct EmissivePass::State
 {
 #ifdef R5VK_PLANTED
@@ -51,10 +52,12 @@ struct EmissivePass::State
     VkPipeline pipelines[3][3][2]{}; // [tip][influences][cull none]
     MappedBuffer constants, palettes, vertices, indices;
 
+    // Records the device and output format used to construct the pass.
     State(VkPhysicalDevice physical, VkDevice device, VkFormat color)
         : physical(physical), device(device), color(color), constants(device), palettes(device), vertices(device), indices(device)
     {
     }
+    // Releases the owned resources after the pass's GPU use has retired.
     ~State()
     {
         for (const auto& colour : pipelines)
@@ -106,6 +109,7 @@ struct EmissivePass::State
         return graphicsPipeline(device, desc);
     }
 
+    // Builds the descriptor layout and pipelines that draw the emissive meshes.
     void create()
     {
         vkGetPhysicalDeviceMemoryProperties(physical, &memory);
@@ -129,6 +133,7 @@ struct EmissivePass::State
             }
     }
 
+    // Uploads emissive mesh data and draw parameters and binds one descriptor set per draw.
     std::vector<VkDescriptorSet> fill(const EmissiveInputs& in)
     {
         const vk_frame::Emissive& e = *in.emissive;
@@ -222,6 +227,7 @@ struct EmissivePass::State
         return sets;
     }
 
+    // Records the ordered emissive draws over the loaded colour and depth targets.
     uint32_t record(VkCommandBuffer command, const EmissiveInputs& in, const Target& accum, VkImageView depth)
     {
         if (accum.format() != color)

@@ -25,6 +25,7 @@
 
 namespace gamevk
 {
+// Carries the view's exposure constants, including its frame adaptation factor.
 struct ExposureInputs
 {
     float middleGray[4]; // x, y, z and the adaptation factor of this frame
@@ -38,12 +39,15 @@ struct ExposureFaults
     bool wrongOrder = false;      // 8x8 step before the 64x64 step
 };
 
+// Records the luminance reduction and owns the scale history shared by the frame slots.
 class Exposure
 {
 public:
     // slots: frames that may be in flight, each with its own scene image.
     Exposure(VkPhysicalDevice physical, VkDevice device, const ExposureFaults& faults = {}, uint32_t slots = 1);
+    // Releases history and pass resources after dependent submissions retire.
     ~Exposure();
+    // Keep one owner for the exposure history and its Vulkan resources.
     Exposure(const Exposure&) = delete;
     Exposure& operator=(const Exposure&) = delete;
 
@@ -63,6 +67,7 @@ public:
     // Index of this frame's scale image. The images below are left in
     // SHADER_READ_ONLY_OPTIMAL.
     uint32_t current() const { return current_; }
+    // Exposes the scale, bloom and reduction images for later passes or captures.
     const Target& scale(uint32_t index) const;
     const Target& bloom() const;
     const Target& luminance64() const;
@@ -74,6 +79,7 @@ private:
     uint32_t current_ = 1;
 };
 
+// Carries the exposure, colour grading and operator selection for tone mapping.
 struct TonemapInputs
 {
     float exposure, saturation; // pp_img_corrections.x and .z
@@ -81,12 +87,16 @@ struct TonemapInputs
     uint32_t flags;             // bit 0: USE_ACES
 };
 
+// Records tone mapping with a bound HDR scene and the selected exposure scale.
 class Tonemap
 {
 public:
+    // Creates the tone-map pipeline and its per-slot scene descriptors.
     Tonemap(VkPhysicalDevice physical, VkDevice device, uint32_t slots = 1);
 
+    // Binds one HDR scene and its exposure images to every idle slot.
     void prepare(VkImageView scene, const Exposure& exposure); // every slot
+    // Updates only the specified idle slot's tone-map bindings.
     void bindScene(uint32_t slot, VkImageView scene, const Exposure& exposure);
     // Outside rendering, after Exposure::record. The output (RGBA16F) is in
     // COLOR_ATTACHMENT_OPTIMAL.

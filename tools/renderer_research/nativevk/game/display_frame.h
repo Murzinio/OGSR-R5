@@ -25,6 +25,7 @@ struct View
 };
 
 // Captures are RGBA; the chain's output is BGRA8.
+// Swap channels in place for complete BGRA8 texels before publishing an RGBA capture.
 inline void swapRedBlue(uint8_t* texels, size_t bytes)
 {
     for (size_t i = 0; i + 3 < bytes; i += 4)

@@ -26,6 +26,7 @@ namespace gamevk
 class LevelGpu;
 class Textures;
 
+// Borrows the validated view and the scene, depth and sampled inputs used by the second-order passes.
 struct SecondOrderInputs
 {
     const vk_frame::Frame* frame = nullptr; // must have passed vk_frame::validate
@@ -49,11 +50,15 @@ struct SecondOrderInputs
     bool blendedFirst = false; // test only: the planted wrong order
 };
 
+// Records the forward, blended and distortion sequence for one retired frame slot.
 class SecondOrder
 {
 public:
+    // Creates the slot's passes using the level's sampler mip bias.
     SecondOrder(VkPhysicalDevice physical, VkDevice device, float mipBias); // the requested r__tf_mipbias
+    // Releases the passes and scratch after the slot's submission retires.
     ~SecondOrder();
+    // Keep one owner for the second-order pass and its scratch images.
     SecondOrder(const SecondOrder&) = delete;
     SecondOrder& operator=(const SecondOrder&) = delete;
 

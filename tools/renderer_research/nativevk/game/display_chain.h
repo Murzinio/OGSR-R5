@@ -21,6 +21,7 @@ namespace gamevk
 {
 struct EmissiveInputs;
 
+// Borrows one view's inputs, output and optional capture callback during recording.
 struct DisplayChainFrame
 {
     uint32_t slot; // below DisplayChain::slots, its previous submission complete
@@ -43,14 +44,18 @@ struct DisplayChainFrame
     std::function<void(VkCommandBuffer, const Target&)> afterCombine;
 };
 
+// Owns the main-view postprocessing targets and exposure history on the render thread.
 class DisplayChain
 {
 public:
     static constexpr uint32_t slots = 2;
     static constexpr VkFormat outputFormat = VK_FORMAT_B8G8R8A8_UNORM;
 
+    // Initializes the display passes using the requested texture mip bias.
     DisplayChain(VkPhysicalDevice physical, VkDevice device, float mipBias); // r__tf_mipbias
+    // Releases targets and pass state after both frame slots retire.
     ~DisplayChain();
+    // The chain and its history have one owner.
     DisplayChain(const DisplayChain&) = delete;
     DisplayChain& operator=(const DisplayChain&) = delete;
 
