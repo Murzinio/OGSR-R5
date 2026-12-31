@@ -4,12 +4,12 @@
 Author: Claude Sonnet 5.6 (claude-sonnet-5-6, Claude Code)
 Seal hardening: GPT-6.3 Astra (Codex)
 
-Criteria: https://github.com/Murzinio/OGSR-R5/blob/0d2cff9f89b1e5c98ceb712d85cc23c11b48df30/docs/renderer/vulkan/N7_V5_LIMITS.md. Limits: v5_r4_limits.json, or the file given with --limits
+Criteria: docs/renderer/vulkan/N7_V5_LIMITS.md. Limits: v5_r4_limits.json, or the file given with --limits
 (V6): its viewpoint names are accepted, a viewpoint with "placed" needs the placement script, and the
 report records the file's path and SHA-256.
 Run folders hold hashes.json, game.log and dump/ (R4) or l/ and m/ (Vulkan).
 
-Limits with a "day" viewpoint are V6's and add, per https://github.com/Murzinio/OGSR-R5/blob/0d2cff9f89b1e5c98ceb712d85cc23c11b48df30/docs/renderer/vulkan/N7_V6_LIMITS.md: pinned
+Limits with a "day" viewpoint are V6's and add, per docs/renderer/vulkan/N7_V6_LIMITS.md: pinned
 binaries, inputs and scorer; the HUD weapon on every scored frame; the self_lit class; computed fault
 sizes; offset and edge tiles in the gates (V5 reports them only). --val is the PM weapon comparison.
 

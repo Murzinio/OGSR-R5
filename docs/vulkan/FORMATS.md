@@ -6,6 +6,8 @@ Publication edit — GPT-6.2 Sol (Codex) · AI-Model: gpt-6.2-sol.
 
 Source revision: [b0fd49c10](https://github.com/Murzinio/OGSR-R5/commit/b0fd49c10fa1b23c5415cfa4110223acf30f26db).
 
+[Vulkan R4 scoring criteria](../../tools/vulkan_research/README.md) maps the scorer help references to the frozen V3 through V6 criteria.
+
 ## Which layouts must agree
 
 Readers and writers on both sides of the boundary — the engine collector and the `renderer_r5_vk` module — must agree on:

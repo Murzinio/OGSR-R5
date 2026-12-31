@@ -3,7 +3,7 @@
 
 Author: Claude Sonnet 5.6 (claude-sonnet-5-6, Claude Code)
 
-Criteria revision 2 (https://github.com/Murzinio/OGSR-R5/blob/r5-vulkan-n7-freeze-20261231/docs/renderer/vulkan/N7_V3_LIMITS.md): the reference is ordinary R4 with wind (--wind and its
+Criteria revision 2 (N7_V3_LIMITS.md): the reference is ordinary R4 with wind (--wind and its
 repeat --wind-b). Revision 1 gated Vulkan against still R4, and its final score failed.
 
 Every input is a run folder written by Run-V3R4.ps1 (R4: hashes.json and dump/) or by

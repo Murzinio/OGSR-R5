@@ -5,7 +5,7 @@ Author: Claude Sonnet 5.6 (claude-sonnet-5-6, Claude Code)
 
 Every input is a run folder written by Run-V4.ps1: R4 runs hold hashes.json, game.log and dump/;
 Vulkan runs hold hashes.json, game.log, l/f<frame>/{main.vp,main.lights} and m/f<frame>/.
-Limits: v4_r4_limits.json (https://github.com/Murzinio/OGSR-R5/blob/r5-vulkan-n7-freeze-20261231/docs/renderer/vulkan/N7_V4_LIMITS.md) and, for the G-buffer, v3_r4_limits.json.
+Limits: v4_r4_limits.json (N7_V4_LIMITS.md) and, for the G-buffer, v3_r4_limits.json.
 
 The R4 repeat (r4-a against r4-b, live wind; bad ratio and bias) is gated first. If it fails, or with --r4-only, no
 Vulkan colour is read. The Vulkan run is still needed for the tree object IDs and light rows.
