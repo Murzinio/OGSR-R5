@@ -6,15 +6,22 @@
 #include <cstddef>
 #include <cstdint>
 
+// R4 sunshaft enable decision plus the OGSE blur and final CPU inputs.
+// r4Decision replays the R4 gates: heatvision, a disabled setting, or
+// a non-OGSE mode skip the stage. BlurInputs carries the view-projection
+// rows and sun vectors the radial pass integrates along.
 namespace level_post_shafts
 {
+// Target extent in pixels for one shafts draw.
 struct Extent
 {
     std::uint32_t width = 0, height = 0;
 };
 
+// R4 sunshaft mode selected for this frame; this copy also covers the mrmnwar mode.
 enum class Decision { unavailable, heatvision, disabled, otherMode, ogse, manowar };
 
+// Selects the mode from the R4 gates in priority order.
 constexpr Decision r4Decision(bool heatvision, bool enabled, bool ogseMode, bool manowarMode = false)
 {
     if (heatvision)
@@ -24,6 +31,7 @@ constexpr Decision r4Decision(bool heatvision, bool enabled, bool ogseMode, bool
     return ogseMode ? Decision::ogse : manowarMode ? Decision::manowar : Decision::otherMode;
 }
 
+// Log string for a decision.
 constexpr const char* decisionName(Decision decision)
 {
     switch (decision)
@@ -37,6 +45,7 @@ constexpr const char* decisionName(Decision decision)
     }
 }
 
+// CPU blur inputs: view-projection rows, eye and sun vectors, intensity.
 struct BlurInputs
 {
     // Shader rows of m_VP, as uploaded by R4's Fmatrix constant setter.
@@ -45,8 +54,10 @@ struct BlurInputs
     float intensity = 0.f, length = 0.f, radius = 0.f;
 };
 
+// Jitter binding state; null keeps the dust multiplier at 1.
 enum class JitterHq { unavailable, nullSrv, bound };
 
+// Log string for a jitter state.
 constexpr const char* jitterHqName(JitterHq jitter)
 {
     switch (jitter)
@@ -57,6 +68,7 @@ constexpr const char* jitterHqName(JitterHq jitter)
     }
 }
 
+// Final-combine inputs: sun color and jitter state.
 struct FinalInputs
 {
     std::array<float, 4> sunColor{};
@@ -64,6 +76,7 @@ struct FinalInputs
 };
 
 // ss_manowar (r_SunShafts_Radius and _Blend, the two sample steps, the weather's raw intensity).
+// DX-only mode state: mrmnwar and volumetric-sun inputs.
 struct ManowarInputs
 {
     float radius = 0.f, blend = 0.f, step0 = 0.f, step1 = 0.f, sunShaftsIntensity = 0.f;
@@ -81,6 +94,7 @@ struct VolumetricInputs
     float fogNear = 0.f, fogFar = 0.f;
 };
 
+// Expands an R4 SNORM jitter byte to [-1, 1].
 // A byte of a SNORM texture, as the sampler reads it (R4's jitter0).
 constexpr float snormByte(std::uint8_t byte)
 {
@@ -120,6 +134,7 @@ inline bool volumeCorners(const float (&volume)[16], float (&out)[8][4])
     return true;
 }
 
+// Per-frame shafts state: decision plus blur and final inputs.
 struct Inputs
 {
     Extent display{};
@@ -131,6 +146,7 @@ struct Inputs
     VolumetricInputs volumetric{};
 };
 
+// Width, height and inverse texel size for the sample math.
 constexpr std::array<float, 4> renderRes(Extent render)
 {
     const auto width = static_cast<float>(render.width);
@@ -152,6 +168,7 @@ constexpr std::array<std::array<int, 2>, 3> taps(
     }};
 }
 
+// One mask texel: light throughput and sky alpha.
 struct Mask
 {
     float rgb, alpha;
@@ -168,15 +185,18 @@ constexpr Mask mask(float first, float second, float third)
     return {std::clamp(1.f - alpha * 1000.f, 0.f, 1.f), alpha};
 }
 
+// Per-pass radial weights and ray length; 55 taps at full length.
 inline constexpr std::array blurSteps{1.f, 0.7f, 0.3f};
 inline constexpr float blurLength = 0.2f;
 inline constexpr int blurSamples = 11; // 55 * blurLength
 
+// Blur constants for one radial pass.
 constexpr std::array<float, 4> blurParams(const BlurInputs& inputs, std::size_t pass)
 {
     return {inputs.intensity, inputs.length, blurSteps[pass], inputs.radius};
 }
 
+// Sun screen position and facing for the radial integration.
 struct ProjectedSun
 {
     float u, v, angleCos;
@@ -228,6 +248,7 @@ constexpr std::array<float, 4> finalPixel(const std::array<float, 3>& scene,
     return result;
 }
 
+// Quantizes to 8-bit UNORM with round-half-to-even, NaN to zero.
 inline float unorm8(float value)
 {
     // D3D UNORM saturates (including NaN to zero) and rounds ties to even.

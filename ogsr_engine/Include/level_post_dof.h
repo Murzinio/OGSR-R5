@@ -11,8 +11,10 @@
 // uniforms, so a renamed uniform must update this header and the shader together.
 namespace level_post_dof
 {
+// Why the DOF stage runs or is skipped.
 enum class Reason { unavailable, pipView, heatvision, zeroParams, eligible };
 
+// R4 night-vision modes that suppress DOF.
 constexpr bool isHeatvision(int pnvMode)
 {
     return pnvMode == 2 || pnvMode == 3;
@@ -20,11 +22,13 @@ constexpr bool isHeatvision(int pnvMode)
 
 using ZeroChecks = std::array<bool, 4>; // R4 fis_zero results in x, y, z, w order.
 
+// True when every fis_zero check fails (no DOF params).
 constexpr bool allZero(const ZeroChecks& zero)
 {
     return zero[0] && zero[1] && zero[2] && zero[3];
 }
 
+// Selects the mode from the R4 gates in priority order.
 constexpr Reason r4Decision(bool pip, int pnvMode, const ZeroChecks& zero)
 {
     if (pip)
@@ -34,6 +38,7 @@ constexpr Reason r4Decision(bool pip, int pnvMode, const ZeroChecks& zero)
     return allZero(zero) ? Reason::zeroParams : Reason::eligible;
 }
 
+// Log string for a decision.
 constexpr const char* reasonName(Reason reason)
 {
     switch (reason)
@@ -46,6 +51,7 @@ constexpr const char* reasonName(Reason reason)
     }
 }
 
+// Captured DOF state: R4 uniforms, footprints and the decision.
 struct Inputs
 {
     std::array<float, 4> params{}; // ssfx_wpn_dof_1
@@ -58,9 +64,12 @@ struct Inputs
     Reason reason = Reason::unavailable;
 };
 
+// Sky depth cutoff shared with the shader.
 constexpr float skyEpsilon = 0.001f;
+// R4 HUD depth range multiplier for viewDepth.
 constexpr float hudDepthScale = 50.f;
 
+// True when extents are set, uniforms are finite and the depth projection is nonzero.
 inline bool validShaderInputs(const Inputs& inputs)
 {
     return inputs.screenWidth && inputs.screenHeight && inputs.depthWidth && inputs.depthHeight &&
@@ -75,6 +84,7 @@ constexpr float chromaticOffset(std::uint32_t screenWidth)
     return 4.f / static_cast<float>(screenWidth);
 }
 
+// Twelve floats uploaded as the pixel-shader root constants.
 struct ShaderConstants
 {
     std::array<float, 4> params;
@@ -83,6 +93,7 @@ struct ShaderConstants
 };
 static_assert(sizeof(ShaderConstants) == 12 * sizeof(float));
 
+// Packs validated inputs for one draw at the target size.
 constexpr ShaderConstants shaderConstants(const Inputs& inputs, std::uint32_t width, std::uint32_t height)
 {
     return {inputs.params, inputs.projection[2], inputs.projection[3], inputs.peripheral,
@@ -97,17 +108,20 @@ constexpr float viewDepth(float deviceDepth, const Inputs& inputs)
     return inputs.projection[2] / (std::min(1.f, deviceDepth * hudDepthScale) - inputs.projection[3]);
 }
 
+// CPU smoothstep matching the HLSL intrinsic.
 inline float smoothStep(float start, float end, float value)
 {
     const float t = std::fmin(1.f, std::fmax(0.f, (value - start) / (end - start)));
     return t * t * (3.f - 2.f * t);
 }
 
+// Near, peripheral and far blend factors for one pixel.
 struct Weights
 {
     float nearBlur, peripheralBlend, farBlend;
 };
 
+// Blend factors for a pixel at the given depth and UV.
 inline Weights weights(float depth, float u, float v, const Inputs& inputs)
 {
     const auto& p = inputs.params;
@@ -124,7 +138,9 @@ inline Weights weights(float depth, float u, float v, const Inputs& inputs)
             static_cast<float>(depth <= skyEpsilon), 0.f, 1.f) * p[2] : 0.f};
 }
 
+// Fixture depth for the HDR-impulse half.
 inline constexpr float fixtureNearDepth = 0.005f;
+// Fixture depth for the CA-blur half.
 inline constexpr float fixtureFarDepth = 1.f;
 
 constexpr Inputs fixtureInputs(std::uint32_t width, std::uint32_t height)
