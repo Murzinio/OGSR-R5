@@ -1,17 +1,15 @@
 #pragma once
 
 // Default off; -r4_draw_capture is an exact, whitespace-delimited switch and
-// conflicts with -r4_capture. One pair is captured starting at the 60th PiP
-// invocation, or with -r4_stationary at seg:still plus -r4_draw_offset N
+// conflicts with -r4_capture. Capture static then dynamic from the 60th main
+// view, or with -r4_stationary at seg:still plus -r4_draw_offset N
 // (default 64; decimal 64..319, exactly one occurrence). An invalid offset or
-// offset without both switches reports R4DRAW error draw_offset. PiP then main
-// in the same frame, static graph then dynamic graph
-// in each view. Draw and leaf hooks outside those graphs are ignored.
+// offset without both switches reports R4DRAW error draw_offset.
 // All calls except shutdown are on the immediate-context thread.
 // begin/finish bracket each view; graph/endGraph bracket each graph; leaf and
 // endLeaf bracket a visual/pass. Each actual draw calls submitted once and also
 // indexed or nonIndexed once inside its graph (either order). Draws without a
-// leaf are recorded as fallback. endFrame closes the frame and exports the pair;
+// leaf are recorded as fallback. endFrame closes the frame and exports the main view;
 // cancel, an incomplete frame, invalid nesting, count mismatch or capacity
 // overflow invalidates it. shutdown resets the one-shot capture and counter.
 // Only static normal leaves with non-instanced indexed draws and complete data
@@ -75,22 +73,13 @@ bool indexed(const void* vb, const void* ib, const void* layout, unsigned stride
     unsigned baseV, unsigned startI, unsigned indexCount, bool instanced, unsigned instances = 0);
 void attach(unsigned handle);
 bool freezeCandidate(unsigned& frame, unsigned& ordinal, bool& eligible);
-void armSource(unsigned frame);
-bool sourceCandidate(unsigned& frame, unsigned topology, unsigned count, unsigned start, unsigned base, unsigned instances);
-void disarmSource();
-void beginLens(unsigned frame);
-void endLens();
-bool lensActive();
-bool lensCandidate(unsigned& frame, unsigned& ordinal);
 void armLight(bool immediate);
 bool lightCandidate(unsigned& frame, unsigned topology, unsigned count, unsigned start, unsigned base, unsigned instances);
 void disarmLight();
 void nonIndexed();
 void finish();
 void cancel();
-bool freezePipView();
-void endFrame(unsigned frame);
-void endFrameComplete(bool castersOk);
+void endFrame();
 void shutdown();
 bool collectStaticLevelView(bool pip, level_view::View& outView, unsigned& outSourceCount,
     level_view::ExclusionCounts& outStats, std::string& outError);

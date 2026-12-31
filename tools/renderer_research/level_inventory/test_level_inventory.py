@@ -57,6 +57,22 @@ LEVELINV end cast 7 4
 
 
 class LevelInventoryTests(unittest.TestCase):
+    def test_main_view_capture(self):
+        log = ('R4DRAW begin 7 main\n' + LOG[LOG.index('R4DRAW scope main static'):])
+        log = log.replace('R4DRAW end 7 4', 'R4DRAW end 7 1')
+        log = log[:log.index('R4CAST begin')] + 'R4CAST begin 7 main\n' + log[log.index('R4CAST list main 0'):]
+        rows = [line for line in log.splitlines() if not line.startswith(('LEVELINV draw pip ', 'LEVELINV cast pip '))]
+        log = '\n'.join(rows).replace('LEVELINV end draw 7 3', 'LEVELINV end draw 7 1')
+        log = log.replace('R4CAST end 7 4', 'R4CAST end 7 1').replace('LEVELINV end cast 7 4', 'LEVELINV end cast 7 1')
+        report = level_inventory.analyze(log.splitlines())
+        self.assertEqual([view['view'] for view in report['views']], ['main'])
+        self.assertEqual([item['cascade'] for item in report['cascades']], [0, 1, 2])
+        self.assertTrue(level_inventory.compare(report, level_inventory.analyze(LOG.splitlines())))
+        for bad in (log.replace('R4CAST begin 7 main', 'R4CAST begin 7'),
+                    log.replace('R4DRAW scope main dynamic 0\n', '')):
+            with self.assertRaises(ValueError):
+                level_inventory.analyze(bad.splitlines())
+
     def test_positive_counts_hashes_and_unknown(self):
         result = level_inventory.analyze(LOG.splitlines())
         self.assertEqual(result['frame'], 7)

@@ -118,7 +118,15 @@ def analyze(lines):
         raise ValueError('incomplete snapshot at end of log')
     _, opaque = r4_draw.convert(lines)
     rows = []
-    for kind, view, family in [('opaque', v, f) for v, f in r4_draw.SCOPES] + [('shadow', v, str(c)) for v, c in casters.LISTS]:
+    if 'main' in opaque:
+        opaque_scopes = {('main', family): scope for family, scope in opaque['main'].items()}
+    else:
+        opaque_scopes = {(view, pair['pass_family']): pair[view]
+                         for view, family in r4_draw.SCOPES for pair in opaque['pairs']
+                         if pair['pass_family'] == family}
+    expected = [('opaque', view, family) for view, family in opaque_scopes]
+    expected += [('shadow', item['view'], str(item['cascade'])) for item in baseline['lists']]
+    for kind, view, family in expected:
         records = groups.get((kind, view, family), [])
         geometry = {tuple(r['snapshot'][k] for k in ('vb', 'ib', 'layout', 'stride', 'topology', 'basev', 'starti', 'count', 'vertexcount')) for r in records}
         targets = {tuple(r['snapshot'][k] for k in ('rt0', 'rt1', 'rt2', 'rt3', 'dsv')) for r in records}
@@ -131,8 +139,7 @@ def analyze(lines):
             source = next(x for x in baseline['lists'] if x['view'] == view and x['cascade'] == int(family))
             row['submitted'], row['fallbacks'] = source['submitted'], source['fallbacks']
         else:
-            pair = next(x for x in opaque['pairs'] if x['pass_family'] == family)
-            source = pair[view]
+            source = opaque_scopes[view, family]
             row['submitted'] = source['expected_submitted']
             row['fallbacks'] = dict(sorted(Counter(r['fallback_reason'] for r in source['records'] if r['fallback_reason'] is not None).items()))
         if row['snapshots'] + sum(row['fallbacks'].values()) != row['submitted']:
