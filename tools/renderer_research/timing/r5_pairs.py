@@ -69,12 +69,14 @@ DEBUG = re.compile(r'R5DEBUG enabled=0 errors=0 warnings=0(?=\s|$)')
 BAD = re.compile(r'R5ERROR|R5FALLBACK|fallback', re.IGNORECASE)
 
 
+# Validates count positive finite matched frame times; returns their statistics.
 def stats(values, count=256):
     series.require(len(values) == count and all(type(x) in (int, float) and math.isfinite(x) and x > 0 for x in values), 'invalid matched frame times')
     ordered = sorted(values)
     return {'mean_ms': statistics.mean(values), **{f'p{p}_ms': ordered[math.ceil(p * len(ordered) / 100) - 1] for p in (50, 95, 99)}}
 
 
+# Renderer/marker validation for one arm: expected renderer, no error lines, arm letter from run id.
 def markers(run_id, lines, matched_taa=False):
     arm = run_id[-1]
     renderer = (TAA_RENDERER if matched_taa else EXPECTED_RENDERER)[arm]
@@ -123,6 +125,7 @@ def markers(run_id, lines, matched_taa=False):
     return fields['vendor'].lower(), fields['device'].lower(), fields['size']
 
 
+# Per-variant shader digests collected from the run folders.
 def shader_digests(directory):
     digests = {}
     for variant in SHADER_VARIANTS:
@@ -136,6 +139,7 @@ def shader_digests(directory):
     return digests
 
 
+# Digests of the upstream-reticle reference; refuses mixed upstream/historical trees.
 def upstream_digests(directory):
     folder = directory / 'upstream-reticle'
     series.require(not any((directory / variant).exists() for variant in SHADER_VARIANTS),
@@ -152,6 +156,7 @@ def upstream_digests(directory):
     return digests
 
 
+# Analyses one matched-pair series directory (optionally upstream TAA) into the report.
 def analyze(directory, matched_taa=False, segment=None, *, allow_historical=False):
     directory = Path(directory)
     series.require(directory.is_dir(), 'series directory missing')
@@ -313,6 +318,7 @@ def analyze(directory, matched_taa=False, segment=None, *, allow_historical=Fals
     return report
 
 
+# Entry point: analyses the pair directory (--matched-taa for upstream TAA).
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('directory', type=Path)

@@ -1,7 +1,9 @@
+// Implementation of the D3D11 timestamp collector declared in timestamp_collector.h.
 #include "timestamp_collector.h"
 #include <limits>
 
 namespace timestamp11 {
+// Checks one view sample: not disjoint, known view, nondecreasing ticks, positive pass spans.
 Result validate(const Sample& sample, bool disjoint) {
     if (disjoint) return Result::Disjoint;
     if (!sample.frequency || (sample.key.view != View::Main && sample.key.view != View::Pip)) return Result::Invalid;
@@ -14,6 +16,7 @@ Result validate(const Sample& sample, bool disjoint) {
     }
     return Result::Ready;
 }
+// Checks a frame sample: 1-2 views of one frame with distinct views on a shared frequency.
 Result validate(const FrameSample& sample, bool disjoint) {
     if (disjoint) return Result::Disjoint;
     if (sample.count < 1 || sample.count > 2) return Result::Invalid;
@@ -26,6 +29,7 @@ Result validate(const FrameSample& sample, bool disjoint) {
     }
     return Result::Ready;
 }
+// Creates capacity fixed query slots on the immediate context; E_INVALIDARG on bad arguments or reuse.
 HRESULT Collector::initialize(ID3D11Device* device, ID3D11DeviceContext* context, size_t capacity) {
     if (!device || !context || !capacity || context->GetType() != D3D11_DEVICE_CONTEXT_IMMEDIATE || !slots_.empty()) return E_INVALIDARG;
     ComPtr<ID3D11Device> owner; context->GetDevice(&owner);
@@ -42,6 +46,7 @@ HRESULT Collector::initialize(ID3D11Device* device, ID3D11DeviceContext* context
     context_ = context; slots_ = std::move(slots); return S_OK;
 }
 Result Collector::begin(Key key) { return beginFrame(key, nullptr); }
+// Begins a frame with one or two views; Misuse when a frame is already active or slots are full.
 Result Collector::beginFrame(Key first, const Key* second) {
     if (!context_ || active_ != static_cast<size_t>(-1)) return Result::Misuse;
     if ((first.view != View::Main && first.view != View::Pip) ||
@@ -57,6 +62,7 @@ Result Collector::beginFrame(Key first, const Key* second) {
     }
     ++dropped_; return Result::Dropped;
 }
+// Records the next marker timestamp; Misuse outside an active frame or past the last marker.
 Result Collector::mark(Marker marker) {
     if (active_ == static_cast<size_t>(-1)) return Result::Misuse;
     auto& slot = slots_[active_];
@@ -65,12 +71,14 @@ Result Collector::mark(Marker marker) {
     if (slot.next == slot.count * 8) { context_->End(slot.disjoint.Get()); slot.state = State::Pending; active_ = static_cast<size_t>(-1); }
     return Result::Ready;
 }
+// Abandons the oldest begun frame, freeing its slot without reading queries.
 Result Collector::cancelFrame() {
     if (active_ == static_cast<size_t>(-1)) return Result::Misuse;
     auto& slot = slots_[active_];
     context_->End(slot.disjoint.Get()); slot.state = State::Cancelled; active_ = static_cast<size_t>(-1);
     return Result::Ready;
 }
+// Polls the oldest begun frame as a single-view sample.
 Result Collector::poll(Sample& sample, HRESULT& error) {
     FrameSample frame{};
     Result result = pollImpl(frame, error, true);
@@ -78,6 +86,7 @@ Result Collector::poll(Sample& sample, HRESULT& error) {
     return result;
 }
 Result Collector::pollFrame(FrameSample& sample, HRESULT& error) { return pollImpl(sample, error, false); }
+// Reads the disjoint query, then the timestamp queries in order; Pending until all resolve.
 Result Collector::pollImpl(FrameSample& sample, HRESULT& error, bool single) {
     error = S_OK;
     if (!context_) return Result::Misuse;

@@ -1,3 +1,4 @@
+# Tests for runs/run.py: synthetic backend transcripts (reference11/native12) checked by run.validate, plus manifest and timeout runs with subprocess and git stubbed.
 import json
 from pathlib import Path
 import subprocess
@@ -8,6 +9,7 @@ from unittest.mock import patch
 import run
 
 
+# Synthetic transcript for one backend: adapter header, per-pass skip lines and the pass ending.
 def output(backend, mode='WARP', repeat=2):
     if backend == 'reference11':
         header = 'Adapter: D3D11 WARP; debug layer: enabled'
@@ -22,7 +24,9 @@ def output(backend, mode='WARP', repeat=2):
     return '\n'.join([header, *skips, end]) + '\n'
 
 
+# run.validate over synthetic reference11/native12 transcripts.
 class ValidationTests(unittest.TestCase):
+    # CRLF transcripts decode and validate in strict order for both backends.
     def test_raw_crlf_transcripts_keep_strict_order(self):
         for backend in ('reference11', 'native12'):
             raw = output(backend).replace('\n', '\r\n').encode('utf-8')
@@ -34,6 +38,7 @@ class ValidationTests(unittest.TestCase):
                 self.assertIn('ordered transcript mismatch',
                               run.validate(backend, 'WARP', 2, '\r\n'.join(lines), '', 0)[2])
 
+    # Reordering transcript lines, or duplicating them, is rejected for both backends.
     def test_order_and_duplicate_transcripts(self):
         for backend in ('reference11', 'native12'):
             lines = output(backend).splitlines()
@@ -47,6 +52,7 @@ class ValidationTests(unittest.TestCase):
         lines[6], lines[7] = lines[7], lines[6]
         self.assertTrue(run.validate('reference11', 'WARP', 2, '\n'.join(lines), '', 0)[2])
 
+    # Diagnostic severities and warning counts in transcripts are enforced per backend.
     def test_debug_severities_and_warnings(self):
         for backend, diagnostic in [('native12', 'D3D12 severity 0: corruption'),
                                     ('native12', 'D3D12 severity 1: broken'),
@@ -59,6 +65,7 @@ class ValidationTests(unittest.TestCase):
                 self.assertEqual(run.validate(backend, 'WARP', 2, output(backend), warning, 0)[2], [])
                 self.assertTrue(run.validate(backend, 'WARP', 2, output(backend), warning + '\nFAIL: broken', 0)[2])
 
+    # WARP and hardware adapter modes validate for both backends.
     def test_valid_formats_and_hardware(self):
         for backend, mode in [('reference11', 'WARP'), ('native12', 'WARP'), ('native12', 'hardware')]:
             adapter, debug, errors = run.validate(backend, mode, 2, output(backend, mode), '', 0)
@@ -66,6 +73,7 @@ class ValidationTests(unittest.TestCase):
             self.assertTrue(debug)
             self.assertEqual(errors, [])
 
+    # Wrong adapter/debug text, bad skips and truncation are rejected with their needles.
     def test_rejections(self):
         good = output('native12')
         cases = [(good, '', 1), (good.replace('(WARP)', '(hardware)'), '', 0),
@@ -79,7 +87,9 @@ class ValidationTests(unittest.TestCase):
         self.assertTrue(run.validate('reference11', 'WARP', 2, output('reference11').replace('frame 0 pass 0 skip 2: unsupported_material\n', '', 1), '', 0)[2])
 
 
+# End-to-end run.py invocations with subprocess stubbed.
 class RunTests(unittest.TestCase):
+    # Both backends run serially into one manifest; a missing executable fails that backend only.
     def test_serial_manifest_and_missing_executable(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
@@ -91,6 +101,7 @@ class RunTests(unittest.TestCase):
             calls = []
             real = subprocess.run
 
+            # Subprocess stub: passes git through, runs fake backends from their file-stem name.
             def invoke(cmd, **kwargs):
                 if cmd[0] == 'git':
                     return real(cmd, **kwargs)
@@ -115,6 +126,7 @@ class RunTests(unittest.TestCase):
             self.assertEqual(failed['result'], 'failed')
             self.assertTrue(failed['runs'][1]['errors'])
 
+    # A backend timeout keeps the partial stdout/stderr logs in the manifest.
     def test_timeout_preserves_partial_logs(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
@@ -123,6 +135,7 @@ class RunTests(unittest.TestCase):
                 exe.parent.mkdir(parents=True)
                 exe.write_bytes(b'exe')
             real = subprocess.run
+            # Subprocess stub: passes git through, raises TimeoutExpired carrying partial output.
             def invoke(cmd, **kwargs):
                 if cmd[0] == 'git':
                     return real(cmd, **kwargs)

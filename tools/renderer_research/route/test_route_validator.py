@@ -33,6 +33,7 @@ PLANE = -135.99
 CAM_H = 1.5  # synthetic eye height above the actor origin; keeps the camera inside the portal y range
 
 
+# Profile JSON for tests: template with min_rows=100 and the test fixed dt, plus overrides.
 def make_profile(**over):
     p = json.loads(PROFILE_TEMPLATE.read_text())
     p.update(min_rows=100, fixed_dt_s=DT, **over)
@@ -45,6 +46,7 @@ def gen_states(*, stand=40, turn=30, pip_on=20, walk_to_z=-133.0, step=0.05, x=-
     """Physical route: stand, turn in place, back, PiP in/out standing, walk across the portal."""
     S = []
 
+    # Appends one generated state at (x, y, start_z) with the current sector/weather/level.
     def add(**kw):
         d = dict(pos=(x, y, start_z), yaw=0.0, pip=0, zoomed=0, sector=sector_from, weather=weather,
                  level=level, marker="", flash=0)
@@ -97,6 +99,7 @@ def gen_cordon(*, big_turn_deg=90.0, big_turn="after_walk", lag=0,weather="defau
     x0, y, z0 = -182.0, -19.5, -140.0
     S = []
 
+    # Appends one cordon-route state at (x0, y, z0) in sector 15.
     def add(**kw):
         d = dict(pos=(x0, y, z0), yaw=0.0, pip=0, zoomed=0, sector=15, weather=weather, level="l01_escape",
                  marker="", flash=0)
@@ -105,11 +108,13 @@ def gen_cordon(*, big_turn_deg=90.0, big_turn="after_walk", lag=0,weather="defau
         d.update(kw)
         S.append(d)
 
+    # Yaw ramp over frames: turns deg degrees evenly from the last state's yaw.
     def ramp(deg, frames):
         y0 = S[-1]["yaw"]
         for i in range(frames):
             add(yaw=y0 + math.radians(deg) * (i + 1) / frames)
 
+    # The big turn: 20 still frames, then a ramp of the big-turn angle over 70 frames.
     def turn_big():
         for _ in range(20):
             add()
@@ -154,6 +159,7 @@ def gen_cordon(*, big_turn_deg=90.0, big_turn="after_walk", lag=0,weather="defau
     return S
 
 
+# Cordon profile fitted to the generated states (exact row and play counts).
 def cordon_profile(S, **over):
     p = json.loads(CORDON_PROFILE.read_text())
     n = len(S)
@@ -162,6 +168,7 @@ def cordon_profile(S, **over):
     return p
 
 
+# Builds route rows from generated states (play frames, times and matrices).
 def build_rows(S, *, dt=DT, level_name="l01_escape"):
     rows = []
     play = 0
@@ -211,6 +218,7 @@ def build_rows(S, *, dt=DT, level_name="l01_escape"):
     return rows
 
 
+# CSV cell formatting: empty for None, repr for floats, str otherwise.
 def fmt(v):
     if v is None:
         return ""
@@ -219,6 +227,7 @@ def fmt(v):
     return str(v)
 
 
+# Route rows as CSV text with the COLUMNS header (LF endings).
 def to_text(rows, header=None):
     buf = io.StringIO(newline="")
     w = csv.writer(buf, lineterminator="\n")
@@ -228,7 +237,9 @@ def to_text(rows, header=None):
     return buf.getvalue()
 
 
+# Shared test base: temp dir, shipped profile/portal and run helpers.
 class Base(unittest.TestCase):
+    # Creates the per-test temp directory.
     def setUp(self):
         self._td = tempfile.TemporaryDirectory()
         self.td = Path(self._td.name)
@@ -236,30 +247,38 @@ class Base(unittest.TestCase):
         self.prof = make_profile()
         self.portal = rv.load_portal(PORTAL_PATH)
 
+    # Writes text into the temp dir and returns its path.
     def write(self, name, text):
         p = self.td / name
         p.write_bytes(text.encode("utf-8"))
         return p
 
+    # Validates generated states (built with dt) and returns (report, rows).
     def run_states(self, S, prof=None, name="a.csv", dt=DT):
         return self.run_rows(build_rows(S, dt=dt), prof, name)
 
+    # Validates given rows and returns (report, parsed rows).
     def run_rows(self, rows, prof=None, name="a.csv"):
         rep, parsed = rv.validate_run(self.write(name, to_text(rows)), prof or self.prof, self.portal)
         return rep, parsed
 
+    # Validates raw CSV text and returns the report.
     def run_text(self, text, prof=None):
         return rv.validate_run(self.write("t.csv", text), prof or self.prof, self.portal)[0]
 
+    # Asserts the report failed with an error of the given code.
     def assertFails(self, rep, code):
         self.assertFalse(rep.ok, "expected failure")
         self.assertIn(code, {e["code"] for e in rep.errors}, rep.errors[:5])
 
+    # The unmodified generated route rows.
     def good_rows(self):
         return build_rows(gen_states())
 
 
+# Well-formed routes that must pass.
 class Positive(Base):
+    # The generated route passes with its phase windows reported.
     def test_good_route_passes(self):
         rep, rows = self.run_states(gen_states())
         self.assertTrue(rep.ok, rep.errors[:5])
@@ -270,14 +289,17 @@ class Positive(Base):
         self.assertEqual(w["portal"]["sector_lag_frames"], 0)
         self.assertIn("frame_metrics", rep.info)
 
+    # The shipped profile, portal and tolerances files load with the frozen plane.
     def test_shipped_files_load(self):
         self.assertEqual(self.portal["plane"], PLANE)
         rv.load_profile(PROFILE_TEMPLATE)
 
+    # Sector lag exactly at the profile's sector_lag_frames limit passes.
     def test_sector_lag_within_limit(self):
         rep, _ = self.run_states(gen_states(lag=self.portal["sector_lag_frames"]))
         self.assertTrue(rep.ok, rep.errors[:5])
 
+    # A teleport on the last stretch (an allowed cut position) passes.
     def test_allowed_cut(self):
         S = gen_states()
         i = next(k for k, s in enumerate(S) if s["marker"] == "route_end") - 10
@@ -292,21 +314,26 @@ class Positive(Base):
         self.assertTrue(rep.ok, rep.errors[:5])
 
 
+# Structurally malformed CSV text that must be rejected.
 class Malformed(Base):
+    # A row with too few fields fails (row truncated to 3 columns).
     def test_wrong_field_count(self):
         text = to_text(self.good_rows()).splitlines(keepends=True)
         text[10] = text[10].rsplit(",", 3)[0] + "\n"
         self.assertFails(self.run_text("".join(text)), "malformed")
 
+    # A renamed header column (flashy) fails with header.
     def test_bad_header(self):
         hdr = list(rv.COLUMNS)
         hdr[3] = "flashy"
         self.assertFails(self.run_text(to_text(self.good_rows(), hdr)), "header")
 
+    # Empty text and a header-only CSV both fail with empty.
     def test_empty_and_header_only(self):
         self.assertFails(self.run_text(""), "empty")
         self.assertFails(self.run_text(to_text([])), "empty")
 
+    # nan, inf and -inf cell values are each rejected.
     def test_nan_inf(self):
         for bad in ("nan", "inf", "-inf"):
             rows = self.good_rows()
@@ -316,6 +343,7 @@ class Malformed(Base):
             text[20] = ",".join(parts)
             self.assertFails(self.run_text("".join(text)), "nonfinite")
 
+    # A non-numeric sector cell (abc) is rejected.
     def test_non_numeric(self):
         text = to_text(self.good_rows()).splitlines(keepends=True)
         parts = text[20].split(",")
@@ -323,6 +351,7 @@ class Malformed(Base):
         text[20] = ",".join(parts)
         self.assertFails(self.run_text("".join(text)), "malformed")
 
+    # pip=2 (outside 0/1) is rejected as out of range.
     def test_bool_out_of_range(self):
         text = to_text(self.good_rows()).splitlines(keepends=True)
         parts = text[20].split(",")
@@ -330,10 +359,12 @@ class Malformed(Base):
         text[20] = ",".join(parts)
         self.assertFails(self.run_text("".join(text)), "malformed")
 
+    # CSV cut 40 bytes into the last row fails with truncated.
     def test_truncated_mid_row(self):
         text = to_text(self.good_rows())
         self.assertFails(self.run_text(text[:-40]), "truncated")
 
+    # The last 30 rows missing fails the expected frame count.
     def test_truncated_missing_rows(self):
         S = gen_states()
         prof = make_profile(expected_play_frames=sum(1 for s in S if not s["flash"]))
@@ -341,18 +372,22 @@ class Malformed(Base):
         rep, _ = self.run_rows(rows, prof)
         self.assertFails(rep, "truncated")
 
+    # A BOM-prefixed text and an embedded NUL each fail as malformed.
     def test_bom_and_nul(self):
         text = to_text(self.good_rows())
         self.assertFails(self.run_text("﻿" + text), "malformed")
         self.assertFails(self.run_text(text[:500] + "\x00" + text[500:]), "malformed")
 
 
+# Internally inconsistent routes that must be rejected.
 class Inconsistent(Base):
+    # Deleting row 50 fails with discontinuity.
     def test_dropped_row(self):
         rows = self.good_rows()
         del rows[50]
         self.assertFails(self.run_rows(rows)[0], "discontinuity")
 
+    # A repeated dev_frame (row 60 = row 59) and a later gap fail discontinuity.
     def test_dev_frame_repeat_and_gap(self):
         rows = self.good_rows()
         rows[60]["dev_frame"] = rows[59]["dev_frame"]
@@ -362,51 +397,61 @@ class Inconsistent(Base):
             r["dev_frame"] += 5
         self.assertFails(self.run_rows(rows)[0], "discontinuity")
 
+    # dev_time going backwards by 1 s at row 70 fails.
     def test_time_backwards(self):
         rows = self.good_rows()
         rows[70]["dev_time_global_s"] -= 1.0
         rows[70]["dev_time_ms"] = int(rows[70]["dev_time_global_s"] * 1000)
         self.assertFails(self.run_rows(rows)[0], "discontinuity")
 
+    # script_t_ms off by 3 at row 50 fails with timing.
     def test_script_time_inconsistent(self):
         rows = self.good_rows()
         rows[50]["script_t_ms"] += 3.0
         self.assertFails(self.run_rows(rows)[0], "timing")
 
+    # level=l02_garbage everywhere fails with level.
     def test_wrong_level(self):
         self.assertFails(self.run_states(gen_states(level="l02_garbage"))[0], "level")
 
+    # Clearing row 0's marker fails with inconsistent (flash rows need it).
     def test_flash_inconsistent(self):
         rows = self.good_rows()
         rows[0]["marker"] = ""
         self.assertFails(self.run_rows(rows)[0], "inconsistent")
 
+    # A flash row inserted at row 40 fails (flash only at the start).
     def test_flash_after_start(self):
         rows = self.good_rows()
         rows[40].update(flash=1, marker="flash", play_frame=-1, script_t_ms=-1.0)
         self.assertFails(self.run_rows(rows)[0], "inconsistent")
 
+    # events=pip_on on row 30 without the pip columns fails with events.
     def test_events_do_not_match_columns(self):
         rows = self.good_rows()
         rows[30]["events"] = "pip_on"
         self.assertFails(self.run_rows(rows)[0], "events")
 
+    # cam_jump=0.5 on row 30 fails with events (field must match the jump).
     def test_cam_jump_field_wrong(self):
         rows = self.good_rows()
         rows[30]["cam_jump"] = 0.5
         self.assertFails(self.run_rows(rows)[0], "events")
 
+    # Weather changed to rain from state 100 on fails with weather.
     def test_weather_change(self):
         S = gen_states()
         for s in S[100:]:
             s["weather"] = "rain"
         self.assertFails(self.run_states(S)[0], "weather")
 
+    # view0 scaled by 1.5 at row 40 fails with matrix (not orthonormal).
     def test_view_not_orthonormal(self):
         rows = self.good_rows()
         rows[40]["view0"] *= 1.5
         self.assertFails(self.run_rows(rows)[0], "matrix")
 
+    # Negating view0 everywhere (mirrored view) fails with matrix.
     def test_view_mirrored(self):
         rows = self.good_rows()
         for r in rows:
@@ -415,34 +460,41 @@ class Inconsistent(Base):
             r["view8"] = -r["view8"]
         self.assertFails(self.run_rows(rows)[0], "matrix")
 
+    # view12 offset by 0.5 at row 40 fails matrix (camera disagrees with view).
     def test_camera_disagrees_with_view(self):
         rows = self.good_rows()
         rows[40]["view12"] += 0.5
         self.assertFails(self.run_rows(rows)[0], "matrix")
 
+    # proj0 zeroed at row 40 fails with matrix (degenerate projection).
     def test_degenerate_projection(self):
         rows = self.good_rows()
         rows[40]["proj0"] = 0.0
         self.assertFails(self.run_rows(rows)[0], "matrix")
 
+    # events=teleport on row 30 fails with events (unknown event).
     def test_unknown_event(self):
         rows = self.good_rows()
         rows[30]["events"] = "teleport"
         self.assertFails(self.run_rows(rows)[0], "events")
 
 
+# Route phase/window violations that must be rejected.
 class Route(Base):
+    # Teleporting state 150 by +5 m (no cut event) fails with cut.
     def test_unexpected_cut(self):
         S = gen_states()
         S[150]["pos"] = (S[150]["pos"][0] + 5.0, S[150]["pos"][1], S[150]["pos"][2])
         self.assertFails(self.run_states(S)[0], "cut")
 
+    # A recorded cut event on row 90 fails with cut (cuts are not recorded).
     def test_recorded_cut_event_not_allowed(self):
         rows = self.good_rows()
         rows[90]["events"] = "cut"
         rep, _ = self.run_rows(rows)
         self.assertFails(rep, "cut")
 
+    # Camera swayed 0-15 mm on a 4-frame cycle (never still 25 frames) fails stationary.
     def test_no_stationary_view(self):
         S = gen_states()
         rows = build_rows(S)
@@ -460,74 +512,90 @@ class Route(Base):
         self.assertFails(rep, "phase")
         self.assertTrue(any("stationary" in e["message"] for e in rep.errors))
 
+    # A 10-degree yaw turn (below the big turn) fails with a turn error.
     def test_no_turn(self):
         rep, _ = self.run_states(gen_states(yaw_turn=math.radians(10)))
         self.assertTrue(any("turn" in e["message"] for e in rep.errors))
 
+    # walk_to_z=-139 (short of the walk target) fails with walk or portal.
     def test_no_walk(self):
         rep, _ = self.run_states(gen_states(walk_to_z=-139.0))
         self.assertTrue(any("walk" in e["message"] or "portal" in e["code"] for e in rep.errors))
         self.assertFalse(rep.ok)
 
+    # No PiP entry (pip_on=0) fails with PiP entries.
     def test_no_pip_entry(self):
         rep, _ = self.run_states(gen_states(pip_on=0))
         self.assertTrue(any("PiP entries" in e["message"] for e in rep.errors))
 
+    # No PiP exit fails with PiP exits.
     def test_no_pip_exit(self):
         rep, _ = self.run_states(gen_states(pip_exit=False))
         self.assertTrue(any("PiP exits" in e["message"] for e in rep.errors))
 
+    # A 3-frame PiP flicker is not counted as an entry/exit and fails.
     def test_pip_flicker_not_counted(self):
         rep, _ = self.run_states(gen_states(pip_on=3))
         self.assertTrue(any("PiP" in e["message"] for e in rep.errors))
 
+    # Markers disabled fails with code marker.
     def test_missing_marker(self):
         rep, _ = self.run_states(gen_states(markers=False))
         self.assertTrue(any(e["code"] == "marker" for e in rep.errors))
 
+    # route_start/route_end markers swapped fails the marker order.
     def test_marker_order(self):
         rows = self.good_rows()
         idx = {r["marker"]: i for i, r in enumerate(rows) if r["marker"] in ("route_start", "route_end")}
         rows[idx["route_start"]]["marker"], rows[idx["route_end"]]["marker"] = "route_end", "route_start"
         self.assertFails(self.run_rows(rows)[0], "marker")
 
+    # walk_to_z=-137 (portal not reached) fails portal valid outside-to-inside.
     def test_portal_not_crossed(self):
         rep, _ = self.run_states(gen_states(walk_to_z=-137.0))
         self.assertTrue(any(e["code"] == "portal" and "valid outside-to-inside" in e["message"] for e in rep.errors))
 
+    # Crossing at x=-165 (outside the portal rectangle) fails outside the rectangle.
     def test_portal_crossed_outside_rectangle(self):
         rep, _ = self.run_states(gen_states(x=-165.0))
         self.assertTrue(any("outside the rectangle" in e["message"] for e in rep.errors))
         self.assertFalse(rep.ok)
 
+    # Crossing at y=-17 (above the rectangle) fails outside the rectangle.
     def test_portal_crossed_above_rectangle(self):
         rep, _ = self.run_states(gen_states(y=-17.0))
         self.assertTrue(any("outside the rectangle" in e["message"] for e in rep.errors))
 
+    # Camera above the rectangle while the actor chest is inside fails.
     def test_camera_outside_rectangle_actor_inside(self):
         # actor chest y = -18.7 is inside, camera y = -17.2 is above the rectangle
         rep, _ = self.run_states(gen_states(y=-18.7))
         self.assertTrue(any("camera crossed the portal plane outside" in e["message"] for e in rep.errors))
 
+    # Starting inside and walking out across the plane fails the direction check.
     def test_portal_wrong_direction(self):
         # start inside (z > plane) and walk backwards across the plane to the outside
         rep, _ = self.run_states(gen_states(start_z=-132.0, walk_to_z=-140.0))
         self.assertTrue(any("wrong direction" in e["message"] for e in rep.errors), rep.errors[:6])
 
+    # Sector lag of limit+1 and of 15 both fail the expected-4-frames rule.
     def test_sector_lag_too_large(self):
         for lag in (self.portal["sector_lag_frames"] + 1, 15):
             rep, _ = self.run_states(gen_states(lag=lag))
             self.assertTrue(any("expected 4" in e["message"] for e in rep.errors), lag)
 
+    # Sector changing 2 frames early (lag=-2) fails with already.
     def test_sector_early(self):
         S = gen_states(lag=-2)
         rep, _ = self.run_states(S)
         self.assertTrue(any("already" in e["message"] for e in rep.errors))
 
+    # sector_from=9 fails with expected 15.
     def test_wrong_from_sector(self):
         rep, _ = self.run_states(gen_states(sector_from=9))
         self.assertTrue(any("expected 15" in e["message"] for e in rep.errors))
 
+    # Phase order [portal, stationary] against the route fails must start.
     def test_phase_order(self):
         prof = make_profile(phase_order=["portal", "stationary"])
         rep, _ = self.run_states(gen_states(), prof)
@@ -537,11 +605,13 @@ class Route(Base):
 class Cordon(Base):
     """The shipped Cordon profile against a synthetic route with the same phase structure and 10 ms steps."""
 
+    # Runs the cordon route (dt=0.01) and returns (report, rows), states and profile.
     def run_cordon(self, S=None, **over):
         S = S or gen_cordon()
         prof = cordon_profile(S, **over)
         return self.run_states(S, prof, dt=0.01), S, prof
 
+    # The cordon route passes with its phase windows reported.
     def test_cordon_route_passes(self):
         (rep, rows), S, prof = self.run_cordon()
         self.assertTrue(rep.ok, rep.errors[:5])
@@ -550,6 +620,7 @@ class Cordon(Base):
         self.assertGreaterEqual(w["turn"][0]["start_replay_frame"], w["walk"][0]["end_replay_frame"])
         self.assertEqual(w["portal"]["sector_lag_frames"], 0)
 
+    # The single turn window equals the actual yaw-change span.
     def test_turn_window_is_the_actual_yaw_change(self):
         S = gen_cordon()
         rows = build_rows(S, dt=0.01)
@@ -561,6 +632,7 @@ class Cordon(Base):
         self.assertEqual(len(wins), 1)
         self.assertEqual(wins[0], (first_big - 1, first_big + 69))
 
+    # Still frames before PiP are not part of a turn window.
     def test_still_before_pip_not_part_of_a_turn(self):
         S = gen_cordon()
         rows = build_rows(S, dt=0.01)
@@ -568,22 +640,26 @@ class Cordon(Base):
         for a, b in rv.find_turn(rows, cordon_profile(S)):
             self.assertGreater(a, pip_on + 100)
 
+    # A 40-degree turn is not the large turn: fails phase with no actual turn.
     def test_small_turn_not_counted_as_the_large_turn(self):
         (rep, _), _, _ = self.run_cordon(gen_cordon(big_turn_deg=40.0))
         self.assertFails(rep, "phase")
         self.assertTrue(any("no actual turn" in e["message"] for e in rep.errors))
 
+    # The big turn placed before the first walk fails with after the first.
     def test_turn_before_first_walk_rejected(self):
         (rep, _), _, _ = self.run_cordon(gen_cordon(big_turn="before_walk"))
         self.assertFails(rep, "phase")
         self.assertTrue(any("after the first walk" in e["message"] for e in rep.errors), rep.errors[:4])
 
+    # 90 degrees out and 90 back (direction reversal) splits into two turns.
     def test_turn_direction_reversal_splits_turns(self):
         rows = build_rows(gen_states(turn=30, yaw_turn=math.pi / 2), dt=0.01)  # 90 deg out, 90 deg back
         prof = make_profile()
         prof["turn"].update(min_yaw_deg=45.0)
         self.assertEqual(len(rv.find_turn(rows, prof)), 2)
 
+    # dev_time_ms steps after row 300 must be exact: fails timing exact 1...
     def test_dev_time_ms_step_must_be_exact(self):
         S = gen_cordon()
         rows = build_rows(S, dt=0.01)
@@ -594,6 +670,7 @@ class Cordon(Base):
         self.assertFails(rep, "timing")
         self.assertTrue(any("exact 10" in e["message"] for e in rep.errors))
 
+    # dev_time off by 0.4 ms at row 300 (inside 1.5 ms raw tolerance) is still judged.
     def test_raw_delta_consistency(self):
         S = gen_cordon()
         rows = build_rows(S, dt=0.01)
@@ -603,11 +680,13 @@ class Cordon(Base):
         rep, _ = self.run_rows(rows, cordon_profile(S, dev_time_ms_tol_ms=1.5))
         self.assertTrue(any("raw dev_time_ms step" in e["message"] for e in rep.errors), rep.errors[:4])
 
+    # Rain weather on the cordon route fails with code weather (identity required).
     def test_weather_identity(self):
         S = gen_cordon(weather="rain")
         rep, _ = self.run_states(S, cordon_profile(S), dt=0.01)
         self.assertTrue(any(e["code"] == "weather" and "expected 'default_swtc_etalon'" in e["message"] for e in rep.errors))
 
+    # Frame counts off the generated totals fail with code rowcount.
     def test_exact_frame_counts(self):
         S = gen_cordon()
         rows = build_rows(S, dt=0.01)
@@ -616,6 +695,7 @@ class Cordon(Base):
         self.assertTrue(any(e["code"] == "rowcount" for e in rep.errors))
         self.assertTrue(any(e["code"] == "truncated" for e in rep.errors))
 
+    # Sector sentinels -1 and 4294967295 are each rejected with code sector.
     def test_invalid_sector_sentinels_rejected(self):
         for bad in (-1, 4294967295):
             S = gen_cordon()
@@ -625,6 +705,7 @@ class Cordon(Base):
             self.assertFails(rep, "sector")
             self.assertTrue(any(e["code"] == "portal" for e in rep.errors), bad)
 
+    # Sector follows the camera crossing (2 rows after the chest), not the actor.
     def test_sector_follows_camera_crossing_not_actor(self):
         # camera trails the actor by 0.11 m (two rows at 0.05 m/row): it crosses the plane two rows after the chest
         S = gen_cordon(lag=0)
@@ -647,6 +728,7 @@ class Cordon(Base):
         self.assertEqual(rep.errors, [])
         self.assertEqual(info["sector_lag_frames"], 0)
 
+    # The real invalid-sector capture still fails portal (skipped when absent).
     def test_real_invalid_sector_capture_still_fails_portal(self):
         if not NEG_CONTROL.exists():
             self.skipTest(f"{NEG_CONTROL} not present")
@@ -658,7 +740,9 @@ class Cordon(Base):
         self.assertNotIn("phase", codes, "the route itself is valid: only the sector column is")
 
 
+# Frozen shipped fixtures: hashes and profile/portal content are pinned.
 class Fixtures(unittest.TestCase):
+    # The cordon fixture's SHA-256 and line structure match the frozen values.
     def test_cordon_imr_frozen(self):
         data = CORDON_IMR.read_bytes()
         self.assertEqual(hashlib.sha256(data).hexdigest(), CORDON_IMR_SHA256)
@@ -670,6 +754,7 @@ class Fixtures(unittest.TestCase):
         for m in prof["required_markers"]:
             self.assertIn(m, markers)
 
+    # The cordon profile's phase order and limits match the shipped file.
     def test_cordon_profile_limits(self):
         p = rv.load_profile(CORDON_PROFILE)
         self.assertEqual(p["phase_order"], ["stationary", "pip", "walk", "turn", "portal"])
@@ -677,13 +762,16 @@ class Fixtures(unittest.TestCase):
         self.assertEqual((p["min_rows"], p["max_rows"], p["expected_play_frames"]), (1911, 1911, 1901))
         self.assertEqual((p["dev_time_step_ms"], p["expected_weather"]), (10, "default_swtc_etalon"))
 
+    # The portal note cites chunk 4 and not an owner-supplied source.
     def test_portal_provenance(self):
         note = json.loads(PORTAL_PATH.read_text())["_note"]
         self.assertIn("chunk 4", note)
         self.assertNotIn("Owner-supplied", note)
 
 
+# Profile/tolerances loading failures.
 class Config(unittest.TestCase):
+    # A profile missing fixed_dt_s raises ConfigError.
     def test_profile_missing_key(self):
         with tempfile.TemporaryDirectory() as td:
             p = json.loads(PROFILE_TEMPLATE.read_text())
@@ -693,6 +781,7 @@ class Config(unittest.TestCase):
             with self.assertRaises(rv.ConfigError):
                 rv.load_profile(f)
 
+    # A non-finite profile value (NaN in JSON) raises ConfigError.
     def test_profile_nonfinite_rejected(self):
         with tempfile.TemporaryDirectory() as td:
             f = Path(td) / "p.json"
@@ -700,6 +789,7 @@ class Config(unittest.TestCase):
             with self.assertRaises(rv.ConfigError):
                 rv.load_profile(f)
 
+    # A tolerances file missing any key raises ConfigError.
     def test_tolerances_all_required(self):
         with tempfile.TemporaryDirectory() as td:
             t = {k: 0.1 for k in rv.TOL_KEYS}
@@ -716,10 +806,12 @@ class Config(unittest.TestCase):
                 rv.load_tolerances(f)
 
 
+# Refuses a non-finite JSON token with ValueError.
 def _reject_nonfinite(token):
     raise ValueError(f"non-finite JSON token {token!r}")
 
 
+# Zero tolerances with the test thresholds used by the pair tests.
 def tol(**over):
     t = {k: 0.0 for k in rv.TOL_KEYS}
     t.update(cam_pos_m=0.01, actor_pos_m=0.01, actor_dir=0.01, view_abs=0.01, proj_abs=0.001, cam_jump_m=0.01,
@@ -730,7 +822,9 @@ def tol(**over):
     return t
 
 
+# Pair comparisons of two route runs.
 class Pair(Base):
+    # Validates a pair (defaults: the good rows and a copy) and compares them.
     def pair(self, rows_b=None, rows_a=None, t=None, prof=None):
         rows_a = rows_a if rows_a is not None else self.good_rows()
         rows_b = rows_b if rows_b is not None else copy.deepcopy(rows_a)
@@ -745,11 +839,13 @@ class Pair(Base):
             rep.err("pair_unusable", "unparsed")
         return rep
 
+    # Identical runs pair clean with zero camera metrics.
     def test_identical_passes(self):
         rep = self.pair()
         self.assertTrue(rep.ok, rep.errors[:5])
         self.assertEqual(rep.info["metrics"]["cam_pos_m"]["max"], 0.0)
 
+    # Small noise within tolerance passes the pair comparison.
     def test_small_noise_within_tolerance(self):
         a = self.good_rows()
         b = copy.deepcopy(a)
@@ -759,6 +855,7 @@ class Pair(Base):
             r["ray_fwd"] += 0.01
         self.assertTrue(self.pair(b, a).ok)
 
+    # Camera offset over tolerance from row 80 fails pair_cam_pos_m.
     def test_camera_offset_over_tolerance(self):
         a = self.good_rows()
         b = copy.deepcopy(a)
@@ -771,6 +868,7 @@ class Pair(Base):
         self.assertTrue(any(e["code"] == "pair_cam_pos_m" for e in rep.errors))
         self.assertIn("first over at replay_frame 80", rep.errors[0]["message"] + " ".join(e["message"] for e in rep.errors))
 
+    # Per-frame drift each within tolerance still fails pair_drift (accumulated).
     def test_accumulating_drift_each_frame_in_tolerance(self):
         a = self.good_rows()
         b = copy.deepcopy(a)
@@ -783,17 +881,20 @@ class Pair(Base):
         rep = self.pair(b, a, tol(cam_pos_m=0.1, view_abs=0.1, drift_slope_m_per_frame=0.00001, cam_jump_m=0.1))
         self.assertTrue(any(e["code"] == "pair_drift" for e in rep.errors), rep.errors)
 
+    # Run B shifted by one row (no silent realignment) fails the pair check.
     def test_no_silent_realignment(self):
         a = self.good_rows()
         b = a[1:]  # same data, shifted by one row
         rep = self.pair(b, a, tol(row_count=5))
         self.assertTrue(any(e["code"] in ("pair_alignment", "pair_unusable") for e in rep.errors), rep.errors)
 
+    # Five missing rows at the end of run A fails pair_rows.
     def test_row_count_difference(self):
         a = self.good_rows()
         rep = self.pair(a[:-5], a)
         self.assertTrue(any(e["code"] == "pair_rows" for e in rep.errors))
 
+    # Weather changed in run B fails pair_weather.
     def test_weather_differs(self):
         a = self.good_rows()
         b = copy.deepcopy(a)
@@ -801,6 +902,7 @@ class Pair(Base):
             r["weather"] = "rain"
         self.assertTrue(any(e["code"] == "pair_weather" for e in self.pair(b, a).errors))
 
+    # The portal_cross marker moved in run B fails the pair marker check.
     def test_marker_frame_moved(self):
         a = self.good_rows()
         b = copy.deepcopy(a)
@@ -809,6 +911,7 @@ class Pair(Base):
         self.assertTrue(any(e["code"] == "pair_markers" for e in self.pair(b, a).errors))
         self.assertFalse(any(e["code"] == "pair_markers" for e in self.pair(b, a, tol(marker_frame=1)).errors))
 
+    # Markers cleared in run B fails pair_markers.
     def test_marker_missing(self):
         a = self.good_rows()
         b = copy.deepcopy(a)
@@ -817,6 +920,7 @@ class Pair(Base):
                 r["marker"] = ""
         self.assertTrue(any(e["code"] == "pair_markers" for e in self.pair(b, a).errors))
 
+    # The pip_on event changed in run B fails the pair event check.
     def test_event_differs(self):
         a = self.good_rows()
         b = copy.deepcopy(a)
@@ -824,6 +928,7 @@ class Pair(Base):
         b[i]["events"] = "pip_on"
         self.assertTrue(any(e["code"] == "pair_events" for e in self.pair(b, a).errors))
 
+    # The sector event frame changed in run B fails the pair sector check.
     def test_sector_lag_pairing(self):
         a = self.good_rows()
         b = copy.deepcopy(a)
@@ -835,6 +940,7 @@ class Pair(Base):
         rep = self.pair(b, a, tol(sector_lag_frames=2))
         self.assertFalse(any(e["code"] == "pair_sector" for e in rep.errors))
 
+    # dev_time_global_s +0.01 at row 100 of run B fails pair_dev_time_step.
     def test_timing_step(self):
         a = self.good_rows()
         b = copy.deepcopy(a)
@@ -844,6 +950,7 @@ class Pair(Base):
         rep = self.pair(b, a, tol(dev_time_global_s=1.0))
         self.assertTrue(any(e["code"] == "pair_dev_time_step_s" for e in rep.errors))
 
+    # A 3.7 s absolute clock offset is reported, not judged as an error.
     def test_absolute_clock_offset_reported_not_judged(self):
         a = self.good_rows()
         b = copy.deepcopy(a)
@@ -859,6 +966,7 @@ class Pair(Base):
         self.assertEqual((off["dev_frame_first"], off["dev_frame_min"], off["dev_frame_max"]), (222, 222, 222))
         self.assertLess(rep.info["metrics"]["dev_time_global_s"]["max"], 1e-9)
 
+    # A relative clock error (drift, not offset) fails pair_dev_time_global_s.
     def test_relative_clock_error_judged(self):
         a = self.good_rows()
         b = copy.deepcopy(a)
@@ -869,6 +977,7 @@ class Pair(Base):
         self.assertTrue(any(e["code"] == "pair_dev_time_global_s" for e in rep.errors), rep.errors)
         self.assertGreater(rep.info["metrics"]["dev_clock_offset"]["dev_time_global_s_max"], 3.7)
 
+    # ray_right hit in B where A misses is counted as a hit/miss pair difference.
     def test_ray_hit_vs_miss(self):
         a = self.good_rows()
         b = copy.deepcopy(a)
@@ -881,6 +990,7 @@ class Pair(Base):
         self.assertEqual(rep.info["metrics"]["ray_hit_mismatch"]["frames"], 1)
         self.assertEqual(rep.info["metrics"]["ray_hit_mismatch"]["per_column"]["ray_right"], 1)
 
+    # ray_fwd hit/miss at row 200 gives 2 frames in the mismatch report.
     def test_ray_hit_mismatch_count_and_first_frame(self):
         a = self.good_rows()
         b = copy.deepcopy(a)
@@ -895,6 +1005,7 @@ class Pair(Base):
                                             "ray_up": 2, "ray_down": 0})
         self.assertIn("2 frame(s), first at replay_frame 71", next(e for e in rep.errors if e["code"] == "pair_ray_hit")["message"])
 
+    # ray_fwd +0.2 with both hitting (past ray_m 0.05) still fails the distance check.
     def test_ray_distance_still_compared_when_both_hit(self):
         a = self.good_rows()
         b = copy.deepcopy(a)
@@ -904,6 +1015,7 @@ class Pair(Base):
         self.assertFalse(any(e["code"] == "pair_ray_hit" for e in rep.errors))
         self.assertEqual(rep.info["metrics"]["ray_hit_mismatch"]["frames"], 0)
 
+    # The ray mismatch report serialises as strict JSON (no NaN).
     def test_ray_mismatch_report_is_strict_json(self):
         a = self.good_rows()
         b = copy.deepcopy(a)
@@ -930,10 +1042,12 @@ class Pair(Base):
         self.assertEqual(hm["first_replay_frame"], 70)
         self.assertEqual(report["pair"]["metrics"]["ray_m"]["max"], 0.0)
 
+    # json.dumps of an infinite value raises ValueError (allow_nan=False).
     def test_nonfinite_never_reaches_report(self):
         with self.assertRaises(ValueError):
             json.dumps({"x": math.inf}, allow_nan=False)
 
+    # A shifted stationary window (stand=44) fails pair_windows or pair_alignment.
     def test_window_shift(self):
         a = self.good_rows()
         S = gen_states(stand=44)
@@ -941,6 +1055,7 @@ class Pair(Base):
         rep = self.pair(b, a, tol(row_count=10, window_frame=0))
         self.assertTrue(any(e["code"] in ("pair_windows", "pair_alignment", "pair_markers", "pair_sector") for e in rep.errors))
 
+    # cam_x +1e-9 with zero tolerance fails pair_cam_pos_m (zero means exact).
     def test_zero_tolerance_means_exact(self):
         a = self.good_rows()
         b = copy.deepcopy(a)
@@ -948,7 +1063,9 @@ class Pair(Base):
         self.assertTrue(any(e["code"] == "pair_cam_pos_m" for e in self.pair(b, a, tol(cam_pos_m=0.0)).errors))
 
 
+# CLI argument assembly and exit codes.
 class Cli(Base):
+    # Builds CLI arguments (profile/portal/tolerances files) for the given CSVs.
     def args(self, *csvs, tolerances=None, portal=True):
         prof = self.td / "profile.json"
         prof.write_text(json.dumps(self.prof))
@@ -961,6 +1078,7 @@ class Cli(Base):
             a += ["--tolerances", str(f)]
         return list(map(str, csvs)) + a
 
+    # CLI exits 0 on the good route and 1 on a truncated one; JSON is written.
     def test_cli_exit_codes(self):
         good = self.write("g.csv", to_text(self.good_rows()))
         bad = self.write("b.csv", to_text(self.good_rows())[:-40])
@@ -971,6 +1089,7 @@ class Cli(Base):
         self.assertIn("deterministic draw", rep["note"])
         self.assertEqual(rv.run_cli(self.args(bad)), 1)
 
+    # CLI pair mode without --tolerances exits non-zero.
     def test_cli_pair_requires_tolerances(self):
         g = self.write("g.csv", to_text(self.good_rows()))
         h = self.write("h.csv", to_text(self.good_rows()))
@@ -980,11 +1099,13 @@ class Cli(Base):
         del broken["cam_pos_m"]
         self.assertEqual(rv.run_cli(self.args(g, h, tolerances=broken)), 2)
 
+    # CLI pair with a garbage second CSV exits non-zero.
     def test_cli_pair_fails_when_one_run_invalid(self):
         g = self.write("g.csv", to_text(self.good_rows()))
         h = self.write("h.csv", "garbage\n")
         self.assertEqual(rv.run_cli(self.args(g, h, tolerances=tol())), 1)
 
+    # CLI with a missing route file exits 1.
     def test_cli_missing_file(self):
         self.assertEqual(rv.run_cli(self.args(self.td / "nope.csv")), 1)
 

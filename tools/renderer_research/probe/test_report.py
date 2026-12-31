@@ -3,6 +3,7 @@ import unittest
 import report
 
 
+# Synthetic probe stdout fixture with overridable fail/skip/debug/override/error knobs.
 def fixture(fail=(), skip=(), debug=True, override=False, errors=0):
     lines = ["Reflected 263. Max end (exclusive) b/t/s 4/14/4. Arrays 0, other 0"]
     if override:
@@ -19,7 +20,9 @@ def fixture(fail=(), skip=(), debug=True, override=False, errors=0):
     return "\n".join(lines) + "\n"
 
 
+# Synthetic probe reports checked against report.parse/report.
 class SyntheticProbeTests(unittest.TestCase):
+    # Baseline (fails 7,8,9, 3 errors, rc 1) and a changed override run parse as expected.
     def test_baseline_and_changed(self):
         baseline = report.parse(fixture(fail=(7, 8, 9), errors=3), 1)
         changed = report.parse(fixture(override=True), 0)
@@ -27,11 +30,13 @@ class SyntheticProbeTests(unittest.TestCase):
         self.assertEqual([x[1] for x in changed[3]].count("PASS"), 11)
         self.assertIn("not diagnoses", report.report(baseline))
 
+    # A skipped case with debug off reports SKIP and 'not observed (debug off)'.
     def test_missing_and_debug_off(self):
         data = report.parse(fixture(skip=(2,), debug=False), 1)
         self.assertEqual(data[3][2][1], "SKIP")
         self.assertIn("not observed (debug off)", report.report(data))
 
+    # Truncated output, a wrong case count and a missing Debug line are each rejected.
     def test_malformed_and_unaccounted(self):
         good = fixture()
         bad = [good[:-1], good.replace("Cases 11", "Cases 10"),
