@@ -176,6 +176,7 @@ RE_WORLD_PRESENTED = re.compile(
 
 # ---------------------------------------------------------------- helpers
 
+# Raises ValueError with reason unless condition holds.
 def require(condition: bool, reason: str) -> None:
     if not condition:
         raise ValueError(reason)
@@ -436,6 +437,7 @@ def _compare_thumbnail(src_rgba: bytes, dds_rgba: np.ndarray) -> dict:
 
 # ---------------------------------------------------------------- run.json & routes
 
+# Validates run.json (exit, expected, restored, no window error, required flags and the replay fixture) and returns it with its summary.
 def _check_run_json(run_dir: Path) -> tuple[dict, str]:
     raw = _read_bounded(run_dir / "run.json", MAX_RUN_JSON_BYTES, "run.json")
     data = json.loads(raw.decode("utf-8"))
@@ -655,6 +657,7 @@ def _check_routes(run_dir: Path) -> dict:
 
 # ---------------------------------------------------------------- game.log parsing & checks
 
+# Index of the first stripped line at or after start_idx containing marker, or -1 when there is none.
 def _find_line_marker(stripped_lines: list[str], marker: str, start_idx: int) -> int:
     for idx in range(start_idx, len(stripped_lines)):
         if marker in stripped_lines[idx]:

@@ -496,7 +496,7 @@ def check_run_record(folder, label, tokens):
 # Whole check.
 # ---------------------------------------------------------------------------
 
-def _read(folder, label):
+def _read(folder, label):  # Reads game.log in folder as bytes plus its UTF-8 text (bad bytes replaced).
     data = (Path(folder) / "game.log").read_bytes()
     return data, data.decode("utf-8", errors="replace")
 

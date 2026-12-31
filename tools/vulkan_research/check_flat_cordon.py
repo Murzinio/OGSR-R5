@@ -749,6 +749,7 @@ def _sanitize_value(val, forbidden_tokens: tuple[str, ...]):
 
 # ---------------------------------------------------------------- verification
 
+# Verifies both run folders end to end (run.json, logs, samples and the logo) and returns the assembled report.
 def verify(r4_dir: Path, vk_dir: Path, width: int, height: int, route_mode: str) -> dict:
     checks = []
 
