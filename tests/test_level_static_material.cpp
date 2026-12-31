@@ -17,13 +17,14 @@ namespace
 {
 constexpr float kSentinel = 42.f;
 
-// Runs the rule with a fresh error string, returning the rule's own words.
+// Test helper: runs the rule with a fresh error string.
 bool Select(const char* name, float textureMaterial, float& out, std::string& error)
 {
     error.clear();
     return level_view::selectStaticMaterial(name, textureMaterial, out, error);
 }
 
+// Test helper: the rule refuses with the expected error.
 bool SelectRejects(const char* name, float textureMaterial, const char* expected, float& out)
 {
     std::string error;
@@ -31,6 +32,7 @@ bool SelectRejects(const char* name, float textureMaterial, const char* expected
     return !ok && error == expected;
 }
 
+// Test helper: the rule accepts and reports no error.
 bool SelectAccepts(const char* name, float textureMaterial, float& out)
 {
     std::string error;
@@ -39,6 +41,7 @@ bool SelectAccepts(const char* name, float textureMaterial, float& out)
 
 } // namespace
 
+// Each pinned terrain variant returns exactly 0.95f, ignoring the texture value.
 TEST(LevelStaticMaterial, TerrainVariantsPinExactWord)
 {
     // The pinned word ignores the sbase texture entirely, even for values
@@ -57,6 +60,7 @@ TEST(LevelStaticMaterial, TerrainVariantsPinExactWord)
     }
 }
 
+// Terrain names match exactly and case-sensitively; near misses fail.
 TEST(LevelStaticMaterial, TerrainNamesExactAndCaseSensitive)
 {
     const char* nearMisses[] = {
@@ -81,6 +85,7 @@ TEST(LevelStaticMaterial, TerrainNamesExactAndCaseSensitive)
     }
 }
 
+// The terrain index helper finds each variant by exact index.
 TEST(LevelStaticMaterial, TerrainIndexHelperExact)
 {
     for (size_t i = 0; i < level_view::kStaticMaterialTerrainCount; ++i)
@@ -91,6 +96,7 @@ TEST(LevelStaticMaterial, TerrainIndexHelperExact)
     CHECK_EQ(level_view::staticMaterialTerrainIndex("deffer_base_aref_bump-hq"), -1);
 }
 
+// deffer_base_aref_bump-hq pins the exact word 0.15f.
 TEST(LevelStaticMaterial, ArefBumpHqPinsExactWord)
 {
     for (float textureMaterial : {0.f, 3.3f, 10.f, std::numeric_limits<float>::quiet_NaN()})
@@ -103,6 +109,7 @@ TEST(LevelStaticMaterial, ArefBumpHqPinsExactWord)
     }
 }
 
+// Near-miss aref names fail; other formula aref names use the base formula.
 TEST(LevelStaticMaterial, ArefNearMissesAndFormulaArefNames)
 {
     // Aref-name lookalikes that break the deffer_base_ prefix are unknown
@@ -130,6 +137,7 @@ TEST(LevelStaticMaterial, ArefNearMissesAndFormulaArefNames)
     CHECK_EQ(out, (3.3f + 0.5f) / 4.f);
 }
 
+// The base formula matches R4 apply_lmaterial across the range.
 TEST(LevelStaticMaterial, BaseFormulaMatchesApplyLmaterial)
 {
     float out = kSentinel;
@@ -149,6 +157,7 @@ TEST(LevelStaticMaterial, BaseFormulaMatchesApplyLmaterial)
     CHECK(error.empty());
 }
 
+// The [0, 4/3] formula bounds are inclusive.
 TEST(LevelStaticMaterial, FormulaBoundsAreInclusive)
 {
     // (m + 0.5) / 4 maps m = -0.5 to exactly kStaticMaterialMin and
@@ -163,6 +172,7 @@ TEST(LevelStaticMaterial, FormulaBoundsAreInclusive)
     CHECK(error.empty());
 }
 
+// One ULP outside the bounds is rejected.
 TEST(LevelStaticMaterial, FormulaBoundsRejectOneUlpOutside)
 {
     float out = kSentinel;
@@ -173,6 +183,7 @@ TEST(LevelStaticMaterial, FormulaBoundsRejectOneUlpOutside)
     CHECK(SelectRejects("deffer_base_lmap", aboveMaxMaterial, "static_material_value_range", out));
 }
 
+// Non-finite and out-of-range words fail with named errors.
 TEST(LevelStaticMaterial, NonfiniteAndOutOfRangeWordsFail)
 {
     const float nan = std::numeric_limits<float>::quiet_NaN();
@@ -186,6 +197,7 @@ TEST(LevelStaticMaterial, NonfiniteAndOutOfRangeWordsFail)
     CHECK(SelectRejects("deffer_base_lmap", -1.f, "static_material_value_range", out));
 }
 
+// Empty and unknown families fail with no guess and no fallback.
 TEST(LevelStaticMaterial, EmptyAndUnknownFamiliesStillFail)
 {
     float out = kSentinel;

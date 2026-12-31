@@ -1,4 +1,3 @@
-// Author: Claude Sonnet 5.6 (claude-sonnet-5-6, Claude Code)
 #include "../ogsr_engine/Include/level_surface_anim.h"
 #include "../ogsr_engine/Include/vk_deferred_packet.h"
 #include "mini_test.h"
@@ -10,6 +9,7 @@
 
 namespace
 {
+// Test doubles for the animated draw selection.
 struct Row
 {
     std::array<uint32_t, 6> images;
@@ -28,6 +28,7 @@ struct Gloss
     uint32_t foliageNormal, detailImage, detailCorrection, heightImage;
 };
 
+// Three-row material fixture with one animated row over a three-frame sequence.
 struct Fixture
 {
     std::vector<Row> materials{{{0, 0, 0, 0, 0, 0}}, {{7, 7, 8, 7, 7, 7}}, {{9, 9, 9, 9, 9, 9}}};
@@ -51,6 +52,7 @@ struct Fixture
     }
 };
 
+// Test helper: one-byte named image.
 std::shared_ptr<const level_model_surface::Image> image(const char* name)
 {
     auto out = std::make_shared<level_model_surface::Image>();
@@ -60,12 +62,14 @@ std::shared_ptr<const level_model_surface::Image> image(const char* name)
 }
 } // namespace
 
+// Frame lines name textures with normalized separators.
 TEST(LevelSurfaceAnim, FrameLinesNameTextures)
 {
     CHECK_EQ(vk_ui_seq::textureName("fx\\FX_Fire1_01.tga"), std::string("fx\\fx_fire1_01"));
     CHECK_EQ(vk_ui_seq::textureName("water/water_dudv_0"), std::string("water\\water_dudv_0"));
 }
 
+// Each sequence frame adds one material row; a second add is refused.
 TEST(LevelSurfaceAnim, AddsOneRowPerFrame)
 {
     Fixture f("10\na\nb\nc\n");
@@ -77,6 +81,7 @@ TEST(LevelSurfaceAnim, AddsOneRowPerFrame)
     CHECK_EQ(f.materials.size(), size_t(6));
 }
 
+// Frame selection follows time and wraps past the end.
 TEST(LevelSurfaceAnim, SelectsByTimeAndWraps)
 {
     const Fixture f("10\na\nb\nc\n");
@@ -86,6 +91,7 @@ TEST(LevelSurfaceAnim, SelectsByTimeAndWraps)
     CHECK_EQ(f.at(300)[0], 3u);
 }
 
+// A cycled sequence runs 3, 4, 5, 5, 4, 3, 3 over 100 ms steps.
 TEST(LevelSurfaceAnim, PingPongs)
 {
     const Fixture f("cycled\n10\na\nb\nc\n");
@@ -94,6 +100,7 @@ TEST(LevelSurfaceAnim, PingPongs)
         CHECK_EQ(f.at(i * 100u)[0], expected[i]);
 }
 
+// The packet holds every frame and names the current one.
 TEST(LevelSurfaceAnim, PacketHoldsEveryFrameAndNamesTheCurrentOne)
 {
     auto animation = std::make_shared<level_model_surface::Animation>();
@@ -116,6 +123,7 @@ TEST(LevelSurfaceAnim, PacketHoldsEveryFrameAndNamesTheCurrentOne)
     }
 }
 
+// An unreferenced frame of an undrawn sequence is rejected.
 TEST(LevelSurfaceAnim, UnreferencedFrameOfAnUndrawnSequenceIsRejected)
 {
     const std::vector<std::string> names{"a@seq@s", "b@seq@s", "c@seq@t", "d@seq@t", "p"};

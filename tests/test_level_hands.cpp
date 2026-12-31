@@ -38,7 +38,7 @@
 //  - the reused receipt/digest/keyDigest grammar for main.hands rows.
 // The reference receipt words and hashes are recomputed independently of
 // the headers in this file.
-// Author: MiMo-V2.6-Pro (Xiaomi, T3 Code)
+// Hands stream tests, reusing the level_skin stream contract for main.hands rows.
 
 namespace
 {
@@ -50,7 +50,7 @@ using level_skin::Stream;
 using level_skin::Vertex;
 
 // --- builders: valid 1W geometry, palettes and hand draws ---
-
+// Valid single-influence geometry with finite positions and unit weights.
 std::shared_ptr<const Mesh> MakeMesh(float bump, uint32_t rows = 3u)
 {
     auto m = std::make_shared<Mesh>();
@@ -72,7 +72,7 @@ std::shared_ptr<const Mesh> MakeMesh(float bump, uint32_t rows = 3u)
     m->ib[2] = rows > 2u ? 2u : 0u;
     return m;
 }
-
+// Identity rotations with translation in each row's w and X offset by bone.
 std::vector<Bone> MakePalette(uint32_t size, float x)
 {
     std::vector<Bone> palette(size);
@@ -88,7 +88,7 @@ std::vector<Bone> MakePalette(uint32_t size, float x)
     }
     return palette;
 }
-
+// Identity matrix with translation x.
 void MakeMatrix(float m[16], float x)
 {
     for (uint32_t i = 0; i < 16u; ++i)
@@ -99,7 +99,7 @@ void MakeMatrix(float m[16], float x)
     m[12] = x;
     m[15] = 1.0f;
 }
-
+// Hand draw with hashed model/mesh, the given palette, and history off.
 Draw MakeHand(uint32_t slot, uint32_t lifetime, const char* name, uint32_t child,
               const std::shared_ptr<const Mesh>& mesh, uint32_t paletteSize, float x)
 {
@@ -130,7 +130,7 @@ void MakeHudProjection(float p[16])
     p[11] = 1.0f;
     p[14] = -0.005f;
 }
-
+// Identity world view-projection.
 void MakeWorldVp(float p[16])
 {
     for (uint32_t i = 0; i < 16u; ++i)
@@ -140,7 +140,7 @@ void MakeWorldVp(float p[16])
     p[10] = 1.0f;
     p[15] = 1.0f;
 }
-
+// 64x64 view with world VP and active hands at the given generation.
 level_view::View MakeView(uint32_t generation)
 {
     level_view::View v{};
@@ -158,7 +158,7 @@ level_view::View MakeView(uint32_t generation)
     MakeHudProjection(v.handsProjection);
     return v;
 }
-
+// Active stream holding the given draws at the given generation.
 Stream MakeStream(std::vector<Draw> draws, uint32_t generation)
 {
     Stream s;
@@ -169,12 +169,12 @@ Stream MakeStream(std::vector<Draw> draws, uint32_t generation)
 }
 
 // --- failure-path assertions with the exact diagnostic token ---
-
+// Bitwise matrix equality.
 bool SameMatrix(const float a[16], const float b[16])
 {
     return std::memcmp(a, b, 16 * sizeof(float)) == 0;
 }
-
+// Bitwise palette equality.
 bool SamePalette(const std::vector<Bone>& a, const std::vector<Bone>& b)
 {
     if (a.size() != b.size())
@@ -206,14 +206,14 @@ bool SamePalette(const std::vector<Bone>& a, const std::vector<Bone>& b)
 
 constexpr uint64_t kRefOffsetBasis = 14695981039346656037ULL;
 constexpr uint64_t kRefPrime = 1099511628211ULL;
-
+// Bit pattern of a float.
 uint32_t FloatBits(float v)
 {
     uint32_t bits = 0;
     std::memcpy(&bits, &v, sizeof(bits));
     return bits;
 }
-
+// Independent FNV-1a hash over explicit little-endian words.
 struct RefHash
 {
     uint64_t state = kRefOffsetBasis;
@@ -269,7 +269,7 @@ std::vector<uint32_t> ExpectedReceipt(const Stream& s)
     }
     return words;
 }
-
+// FNV digest of the expected receipt words.
 uint64_t ExpectedDigest(const Stream& s)
 {
     RefHash h;
@@ -311,7 +311,7 @@ uint64_t ExpectedKeyDigest(const Stream& s)
 
 // --- View fields ---
 
-TEST(LevelHands, ViewHandsFieldsDefault)
+TEST(LevelHands, ViewHandsFieldsDefault) // Hands fields and projection default to zero.
 {
     level_view::View v{};
     CHECK(!v.hands.active);
@@ -328,7 +328,7 @@ TEST(LevelHands, ViewHandsFieldsDefault)
 
 // --- inactive path ---
 
-TEST(LevelHands, InactiveHandsValidOnlyAsEmpty)
+TEST(LevelHands, InactiveHandsValidOnlyAsEmpty) // Inactive hands validate only when empty.
 {
     level_view::View v = MakeView(5u);
     v.hands.active = false;
@@ -341,7 +341,7 @@ TEST(LevelHands, InactiveHandsValidOnlyAsEmpty)
     CHECK_VALID(v); // nothing but stream shape is inspected on this path
 }
 
-TEST(LevelHands, InactiveRejectsGenerationOrDraws)
+TEST(LevelHands, InactiveRejectsGenerationOrDraws) // Inactive hands refuse generation or draws.
 {
     const auto mesh = MakeMesh(0.0f);
     level_view::View v = MakeView(5u);
@@ -355,7 +355,7 @@ TEST(LevelHands, InactiveRejectsGenerationOrDraws)
 
 // --- active path: main, skin pairing, generation ---
 
-TEST(LevelHands, ActiveRequiresMainSkinGeneration)
+TEST(LevelHands, ActiveRequiresMainSkinGeneration) // Active hands require the main skin generation.
 {
     level_view::View v = MakeView(5u);
     CHECK_VALID(v);
@@ -373,14 +373,14 @@ TEST(LevelHands, ActiveRequiresMainSkinGeneration)
     CHECK_VALID(v);
 }
 
-TEST(LevelHands, ActiveEmptyDrawsValid)
+TEST(LevelHands, ActiveEmptyDrawsValid) // Active hands with no draws validate.
 {
     level_view::View v = MakeView(5u); // preplay or hidden frame: zero draws
     v.hands.draws.clear();
     CHECK_VALID(v);
 }
 
-TEST(LevelHands, SharedGeometryBothSlotsValid)
+TEST(LevelHands, SharedGeometryBothSlotsValid) // Both slots may share one geometry.
 {
     const auto shared = MakeMesh(0.0f);
     level_view::View v = MakeView(5u);
@@ -394,7 +394,7 @@ TEST(LevelHands, SharedGeometryBothSlotsValid)
 
 // --- arm slot namespace ---
 
-TEST(LevelHands, ArmSlotNamespace)
+TEST(LevelHands, ArmSlotNamespace) // Arm slots live in the 1/2 namespace.
 {
     const auto mesh = MakeMesh(0.0f);
     level_view::View v = MakeView(5u);
@@ -412,7 +412,7 @@ TEST(LevelHands, ArmSlotNamespace)
 
 // --- loaded-pair lifetime regressions ---
 
-TEST(LevelHands, PairLifetimeMismatchAcrossSlots)
+TEST(LevelHands, PairLifetimeMismatchAcrossSlots) // A loaded pair with mismatched lifetimes fails.
 {
     const auto mesh = MakeMesh(0.0f);
     level_view::View v = MakeView(5u);
@@ -426,7 +426,7 @@ TEST(LevelHands, PairLifetimeMismatchAcrossSlots)
     CHECK_VALID(v);
 }
 
-TEST(LevelHands, PerSlotLifetimeMismatch)
+TEST(LevelHands, PerSlotLifetimeMismatch) // A per-slot lifetime mismatch fails.
 {
     const auto mesh = MakeMesh(0.0f);
     level_view::View v = MakeView(5u);
@@ -439,7 +439,7 @@ TEST(LevelHands, PerSlotLifetimeMismatch)
 
 // --- projection conditions (exact match of the offline validator) ---
 
-TEST(LevelHands, ProjectionZeroWordsEitherSign)
+TEST(LevelHands, ProjectionZeroWordsEitherSign) // Zero projection words accept either sign.
 {
     const auto mesh = MakeMesh(0.0f);
     level_view::View v = MakeView(5u);
@@ -463,7 +463,7 @@ TEST(LevelHands, ProjectionZeroWordsEitherSign)
     CHECK_VALID(v); // the rejected word back to either zero sign
 }
 
-TEST(LevelHands, ProjectionDepthWordBounds)
+TEST(LevelHands, ProjectionDepthWordBounds) // Depth words stay within their bounds.
 {
     level_view::View v = MakeView(5u);
     v.hands.draws.clear();
@@ -491,7 +491,7 @@ TEST(LevelHands, ProjectionDepthWordBounds)
     CHECK_INVALID(v, "hands_projection_depth_sign");
 }
 
-TEST(LevelHands, ProjectionAxisBounds)
+TEST(LevelHands, ProjectionAxisBounds) // Axis words stay within their bounds.
 {
     level_view::View v = MakeView(5u);
     v.hands.draws.clear();
@@ -519,7 +519,7 @@ TEST(LevelHands, ProjectionAxisBounds)
     CHECK_INVALID(v, "hands_projection_axis_zero");
 }
 
-TEST(LevelHands, ProjectionRejectsWorldVp)
+TEST(LevelHands, ProjectionRejectsWorldVp) // The world view-projection is rejected.
 {
     // A world VP that itself satisfies every other projection condition, so
     // the bitwise world-VP rejection is the only failing rule.
@@ -531,7 +531,7 @@ TEST(LevelHands, ProjectionRejectsWorldVp)
     CHECK_VALID(v);
 }
 
-TEST(LevelHands, ProjectionCheckedWhenActiveEmpty)
+TEST(LevelHands, ProjectionCheckedWhenActiveEmpty) // Projection checks run even with no draws.
 {
     level_view::View v = MakeView(5u);
     v.hands.draws.clear();
@@ -549,7 +549,7 @@ TEST(LevelHands, ProjectionCheckedWhenActiveEmpty)
     CHECK_VALID(v);
 }
 
-TEST(LevelHands, ProjectionNonFiniteRejected)
+TEST(LevelHands, ProjectionNonFiniteRejected) // Non-finite projection words are rejected.
 {
     level_view::View v = MakeView(5u);
     v.hands.draws.clear();
@@ -562,7 +562,7 @@ TEST(LevelHands, ProjectionNonFiniteRejected)
 
 // --- reused level_skin stream rules through this seam ---
 
-TEST(LevelHands, ReusedStreamRules)
+TEST(LevelHands, ReusedStreamRules) // Reused skin stream rules apply through this seam.
 {
     const auto mesh = MakeMesh(0.0f);
     level_view::View v = MakeView(5u);
@@ -585,7 +585,7 @@ TEST(LevelHands, ReusedStreamRules)
     CHECK_INVALID(v, "hands_stream_invalid");
 }
 
-TEST(LevelHands, ReusedDrawLimitBoundary)
+TEST(LevelHands, ReusedDrawLimitBoundary) // The frozen 4096 draw limit holds.
 {
     const auto mesh = MakeMesh(0.0f);
     level_view::View v = MakeView(5u);
@@ -602,7 +602,7 @@ TEST(LevelHands, ReusedDrawLimitBoundary)
 
 // --- reused level_skin::History hands reset contract (main only) ---
 
-TEST(LevelHands, HistoryFirstFrameThenConsecutive)
+TEST(LevelHands, HistoryFirstFrameThenConsecutive) // First frame seeds, consecutive frames reuse.
 {
     History history;
     const auto mesh = MakeMesh(0.0f);
@@ -623,7 +623,7 @@ TEST(LevelHands, HistoryFirstFrameThenConsecutive)
     CHECK(SamePalette(second.draws[0].previousPalette, priorPalette));
 }
 
-TEST(LevelHands, HistoryKeyChangesReset)
+TEST(LevelHands, HistoryKeyChangesReset) // Mesh, slot, lifetime and child changes reset.
 {
     const auto meshA = MakeMesh(0.0f);
     const auto meshB = MakeMesh(0.25f);
@@ -655,7 +655,7 @@ TEST(LevelHands, HistoryKeyChangesReset)
     }
 }
 
-TEST(LevelHands, HistoryNonAdjacentAndHiddenReset)
+TEST(LevelHands, HistoryNonAdjacentAndHiddenReset) // Non-adjacent and hidden frames reset.
 {
     History history;
     const auto mesh = MakeMesh(0.0f);
@@ -680,7 +680,7 @@ TEST(LevelHands, HistoryNonAdjacentAndHiddenReset)
     CHECK(SamePalette(f4.draws[0].previousPalette, f4.draws[0].palette));
 }
 
-TEST(LevelHands, HistoryGenerationChanges)
+TEST(LevelHands, HistoryGenerationChanges) // Generation changes reset.
 {
     History history;
     const auto mesh = MakeMesh(0.0f);
@@ -700,7 +700,7 @@ TEST(LevelHands, HistoryGenerationChanges)
     CHECK_EQ(back.draws[0].previous[12], 99.0f);
 }
 
-TEST(LevelHands, HistorySeparateFromSkinWorld)
+TEST(LevelHands, HistorySeparateFromSkinWorld) // Hands history is independent of the world skin instance.
 {
     // Hands keep their own History instance; interleaved world skin resolves
     // never disturb hand continuity or vice versa.
@@ -721,7 +721,7 @@ TEST(LevelHands, HistorySeparateFromSkinWorld)
 
 // --- reused receipt/digest/keyDigest grammar for main.hands rows ---
 
-TEST(LevelHands, ReceiptDigestReuse)
+TEST(LevelHands, ReceiptDigestReuse) // Main.hands rows reuse the receipt/digest grammar.
 {
     const auto mesh = MakeMesh(0.0f);
     // An empty active view hashes to the offset basis (zero-byte .hands).

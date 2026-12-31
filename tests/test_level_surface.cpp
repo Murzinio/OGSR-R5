@@ -10,6 +10,8 @@
 #include <vector>
 #include <string>
 
+// CPU tests for level_surface::resolve: ready catalogs, material ids, layout
+// rules and draw geometry for every surface kind, all fail-closed.
 namespace
 {
 using level_catalog::Catalog;
@@ -26,6 +28,7 @@ using level_view::Draw;
 // --- Helpers to build a minimal ready catalog for level_surface.resolve ---
 
 // Minimal texture catalog with 6 valid image ids (indices 0..5)
+// Test helper: texture catalog with six valid image ids.
 void MakeReadyTextureCatalog()
 {
     auto& tex = level_texture::instance();
@@ -35,6 +38,7 @@ void MakeReadyTextureCatalog()
 
 // Minimal level catalog with one valid visual and one normal VB/IB
 // Uses the global level_catalog::instance()
+// Test helper: ready level catalog with the given buffer ids.
 void MakeReadyLevelCatalog(uint32_t vbId = 0, uint32_t ibId = 0)
 {
     auto& cat = level_catalog::instance();
@@ -80,6 +84,7 @@ void MakeReadyLevelCatalog(uint32_t vbId = 0, uint32_t ibId = 0)
 }
 
 // Material binding with all six texture ids valid (indices 0..5)
+// Test helper: adds a valid binding of the given kind.
 void AddValidBinding(Kind kind = Kind::Base)
 {
     auto& surfCat = level_surface::instance();
@@ -121,6 +126,7 @@ Draw MakeValidDraw(uint32_t material = 1, uint32_t vb = 0, uint32_t ib = 0, uint
 }
 
 // Reset all global catalogs between tests
+// Test helper: clears the texture and level catalogs.
 void ResetCatalogs()
 {
     level_surface::instance() = level_surface::Catalog{};
@@ -130,6 +136,7 @@ void ResetCatalogs()
 
 // --- Tests ---
 
+// A binding with UVs at offset 24 resolves.
 TEST(LevelSurface, ResolveSuccessUVOffset24)
 {
     ResetCatalogs();
@@ -147,6 +154,7 @@ TEST(LevelSurface, ResolveSuccessUVOffset24)
     CHECK_EQ(static_cast<uint32_t>(out->kind), static_cast<uint32_t>(Kind::Base));
 }
 
+// A binding with UVs at offset 28 resolves.
 TEST(LevelSurface, ResolveSuccessUVOffset28)
 {
     ResetCatalogs();
@@ -204,6 +212,7 @@ TEST(LevelSurface, ResolveSuccessUVOffset28)
     CHECK_EQ(uvOffset, 28u);
 }
 
+// Every surface kind resolves.
 TEST(LevelSurface, ResolveAllKinds)
 {
     for (uint32_t k = 0; k <= static_cast<uint32_t>(Kind::Cutout); ++k)
@@ -222,6 +231,7 @@ TEST(LevelSurface, ResolveAllKinds)
     }
 }
 
+// All six texture ids resolve.
 TEST(LevelSurface, ResolveValidSixTextureIds)
 {
     ResetCatalogs();
@@ -240,6 +250,7 @@ TEST(LevelSurface, ResolveValidSixTextureIds)
         CHECK(out->images[i] < 6);
 }
 
+// A missing surface catalog fails even when ready flags disagree.
 TEST(LevelSurface, ResolveMissingSurfaceCatalogReady)
 {
     ResetCatalogs();
@@ -258,6 +269,7 @@ TEST(LevelSurface, ResolveMissingSurfaceCatalogReady)
     CHECK(out == nullptr);
 }
 
+// A missing texture catalog fails resolution.
 TEST(LevelSurface, ResolveMissingTextureCatalogReady)
 {
     ResetCatalogs();
@@ -275,6 +287,7 @@ TEST(LevelSurface, ResolveMissingTextureCatalogReady)
     CHECK(out == nullptr);
 }
 
+// A missing level catalog fails resolution.
 TEST(LevelSurface, ResolveMissingLevelCatalogReady)
 {
     ResetCatalogs();
@@ -293,6 +306,7 @@ TEST(LevelSurface, ResolveMissingLevelCatalogReady)
     CHECK(out == nullptr);
 }
 
+// Material zero resolves.
 TEST(LevelSurface, ResolveMaterialZero)
 {
     ResetCatalogs();
@@ -308,6 +322,7 @@ TEST(LevelSurface, ResolveMaterialZero)
     CHECK(out == nullptr);
 }
 
+// An out-of-bounds material id fails.
 TEST(LevelSurface, ResolveMaterialOutOfBounds)
 {
     ResetCatalogs();
@@ -323,6 +338,7 @@ TEST(LevelSurface, ResolveMaterialOutOfBounds)
     CHECK(out == nullptr);
 }
 
+// An invalid kind fails.
 TEST(LevelSurface, ResolveInvalidKind)
 {
     ResetCatalogs();
@@ -349,6 +365,7 @@ TEST(LevelSurface, ResolveInvalidKind)
     CHECK(out == nullptr);
 }
 
+// An invalid UV scale fails.
 TEST(LevelSurface, ResolveInvalidScale)
 {
     ResetCatalogs();
@@ -375,6 +392,7 @@ TEST(LevelSurface, ResolveInvalidScale)
     CHECK(out == nullptr);
 }
 
+// An invalid alpha reference fails.
 TEST(LevelSurface, ResolveInvalidAlphaRef)
 {
     ResetCatalogs();
@@ -401,6 +419,7 @@ TEST(LevelSurface, ResolveInvalidAlphaRef)
     CHECK(out == nullptr);
 }
 
+// A negative alpha reference fails.
 TEST(LevelSurface, ResolveAlphaRefNegative)
 {
     ResetCatalogs();
@@ -427,6 +446,7 @@ TEST(LevelSurface, ResolveAlphaRefNegative)
     CHECK(out == nullptr);
 }
 
+// A NaN alpha reference fails.
 TEST(LevelSurface, ResolveAlphaRefNaN)
 {
     ResetCatalogs();
@@ -453,6 +473,7 @@ TEST(LevelSurface, ResolveAlphaRefNaN)
     CHECK(out == nullptr);
 }
 
+// A NaN scale fails.
 TEST(LevelSurface, ResolveScaleNaN)
 {
     ResetCatalogs();
@@ -479,6 +500,7 @@ TEST(LevelSurface, ResolveScaleNaN)
     CHECK(out == nullptr);
 }
 
+// An infinite scale fails.
 TEST(LevelSurface, ResolveScaleInfinity)
 {
     ResetCatalogs();
@@ -505,6 +527,7 @@ TEST(LevelSurface, ResolveScaleInfinity)
     CHECK(out == nullptr);
 }
 
+// An out-of-bounds texture id fails.
 TEST(LevelSurface, ResolveTextureIdOutOfBounds)
 {
     ResetCatalogs();
@@ -530,6 +553,7 @@ TEST(LevelSurface, ResolveTextureIdOutOfBounds)
     CHECK(out == nullptr);
 }
 
+// A missing visual fails.
 TEST(LevelSurface, ResolveVisualNotFound)
 {
     ResetCatalogs();
@@ -545,6 +569,7 @@ TEST(LevelSurface, ResolveVisualNotFound)
     CHECK(out == nullptr);
 }
 
+// A shader id mismatch fails.
 TEST(LevelSurface, ResolveShaderIdMismatch)
 {
     ResetCatalogs();
@@ -560,6 +585,7 @@ TEST(LevelSurface, ResolveShaderIdMismatch)
     CHECK(out == nullptr);
 }
 
+// Bad vertex/index buffer ids fail.
 TEST(LevelSurface, ResolveBadVBIBIds)
 {
     ResetCatalogs();
@@ -575,6 +601,7 @@ TEST(LevelSurface, ResolveBadVBIBIds)
     CHECK(out == nullptr);
 }
 
+// A wrong vertex stride fails.
 TEST(LevelSurface, ResolveWrongStride)
 {
     ResetCatalogs();
@@ -590,6 +617,7 @@ TEST(LevelSurface, ResolveWrongStride)
     CHECK(out == nullptr);
 }
 
+// A non-32 vertex stride fails for tree layouts.
 TEST(LevelSurface, ResolveVBStrideNot32)
 {
     ResetCatalogs();
@@ -643,6 +671,7 @@ TEST(LevelSurface, ResolveVBStrideNot32)
     CHECK(out == nullptr);
 }
 
+// A missing position element fails.
 TEST(LevelSurface, ResolveMissingPosition)
 {
     ResetCatalogs();
@@ -698,6 +727,7 @@ TEST(LevelSurface, ResolveMissingPosition)
     CHECK(out == nullptr);
 }
 
+// A position at the wrong offset fails.
 TEST(LevelSurface, ResolvePositionWrongOffset)
 {
     ResetCatalogs();
@@ -754,6 +784,7 @@ TEST(LevelSurface, ResolvePositionWrongOffset)
     CHECK(out == nullptr);
 }
 
+// A position with the wrong type fails.
 TEST(LevelSurface, ResolvePositionWrongType)
 {
     ResetCatalogs();
@@ -810,6 +841,7 @@ TEST(LevelSurface, ResolvePositionWrongType)
     CHECK(out == nullptr);
 }
 
+// A position on the wrong stream fails.
 TEST(LevelSurface, ResolvePositionWrongStream)
 {
     ResetCatalogs();
@@ -866,6 +898,7 @@ TEST(LevelSurface, ResolvePositionWrongStream)
     CHECK(out == nullptr);
 }
 
+// A missing normal element fails.
 TEST(LevelSurface, ResolveMissingNormal)
 {
     ResetCatalogs();
@@ -920,6 +953,7 @@ TEST(LevelSurface, ResolveMissingNormal)
     CHECK(out == nullptr);
 }
 
+// A normal at the wrong offset fails.
 TEST(LevelSurface, ResolveNormalWrongOffset)
 {
     ResetCatalogs();
@@ -975,6 +1009,7 @@ TEST(LevelSurface, ResolveNormalWrongOffset)
     CHECK(out == nullptr);
 }
 
+// A normal with the wrong type fails.
 TEST(LevelSurface, ResolveNormalWrongType)
 {
     ResetCatalogs();
@@ -1030,6 +1065,7 @@ TEST(LevelSurface, ResolveNormalWrongType)
     CHECK(out == nullptr);
 }
 
+// A missing tangent element fails.
 TEST(LevelSurface, ResolveMissingTangent)
 {
     ResetCatalogs();
@@ -1084,6 +1120,7 @@ TEST(LevelSurface, ResolveMissingTangent)
     CHECK(out == nullptr);
 }
 
+// A missing binormal element fails.
 TEST(LevelSurface, ResolveMissingBinormal)
 {
     ResetCatalogs();
@@ -1138,6 +1175,7 @@ TEST(LevelSurface, ResolveMissingBinormal)
     CHECK(out == nullptr);
 }
 
+// A missing texcoord element fails.
 TEST(LevelSurface, ResolveMissingTexCoord)
 {
     ResetCatalogs();
@@ -1192,6 +1230,7 @@ TEST(LevelSurface, ResolveMissingTexCoord)
     CHECK(out == nullptr);
 }
 
+// A texcoord at the wrong offset fails.
 TEST(LevelSurface, ResolveTexCoordWrongOffset)
 {
     ResetCatalogs();
@@ -1247,6 +1286,7 @@ TEST(LevelSurface, ResolveTexCoordWrongOffset)
     CHECK(out == nullptr);
 }
 
+// A texcoord with the wrong type fails.
 TEST(LevelSurface, ResolveTexCoordWrongType)
 {
     ResetCatalogs();
@@ -1302,6 +1342,7 @@ TEST(LevelSurface, ResolveTexCoordWrongType)
     CHECK(out == nullptr);
 }
 
+// A texcoord with the wrong usage fails.
 TEST(LevelSurface, ResolveTexCoordWrongUsage)
 {
     ResetCatalogs();
@@ -1357,6 +1398,7 @@ TEST(LevelSurface, ResolveTexCoordWrongUsage)
     CHECK(out == nullptr);
 }
 
+// A texcoord with the wrong usage index fails.
 TEST(LevelSurface, ResolveTexCoordWrongUsageIndex)
 {
     ResetCatalogs();
@@ -1412,6 +1454,7 @@ TEST(LevelSurface, ResolveTexCoordWrongUsageIndex)
     CHECK(out == nullptr);
 }
 
+// A texcoord read with the wrong method fails.
 TEST(LevelSurface, ResolveTexCoordWrongMethod)
 {
     ResetCatalogs();
@@ -1467,6 +1510,7 @@ TEST(LevelSurface, ResolveTexCoordWrongMethod)
     CHECK(out == nullptr);
 }
 
+// A duplicated texcoord fails.
 TEST(LevelSurface, ResolveDuplicateTexCoord)
 {
     ResetCatalogs();
@@ -1523,6 +1567,7 @@ TEST(LevelSurface, ResolveDuplicateTexCoord)
     CHECK(out == nullptr);
 }
 
+// Invalid vertex buffer metadata fails.
 TEST(LevelSurface, ResolveInvalidVBMeta)
 {
     ResetCatalogs();
@@ -1541,6 +1586,7 @@ TEST(LevelSurface, ResolveInvalidVBMeta)
     CHECK(out == nullptr);
 }
 
+// A truncated layout fails.
 TEST(LevelSurface, ResolveTruncatedLayout)
 {
     ResetCatalogs();
@@ -1592,6 +1638,7 @@ TEST(LevelSurface, ResolveTruncatedLayout)
     CHECK(out == nullptr);
 }
 
+// An element count past the maximum fails.
 TEST(LevelSurface, ResolveElementCountExceedsMax)
 {
     ResetCatalogs();
@@ -1642,6 +1689,7 @@ TEST(LevelSurface, ResolveElementCountExceedsMax)
     CHECK(out == nullptr);
 }
 
+// Resolution fails until the catalog is ready, then succeeds.
 TEST(LevelSurface, ResolveLifecycle_CatalogNotReadyThenReady)
 {
     ResetCatalogs();

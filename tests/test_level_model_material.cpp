@@ -13,17 +13,15 @@
 #include <utility>
 #include <vector>
 
-// CPU-only tests for the portable N7 M1 animated model material lookup rules
-// (level_model_material.h) by Mistral Vibe (mistral-large-4-0), 14 December 2026.
-// Extended by Gemini 4 Hydrogen (Medium), 14 December 2026: DetailPN t0..4 order,
+// CPU-only tests for the portable animated model material lookup rules
+// (level_model_material.h): DetailPN t0..4 order,
 // OGF_TEXTURE precedence and incomplete-pair errors, B_MODEL recorder preconditions,
 // live-only cache refresh/validation, RuleFlags cache key, and shipped MODEL INI
 // grammar (class=MODEL, r_ivector3 alpha_ref, r_u32 tessellation 0..3, required
 // strict_sorting, strict bool/integer/range validation).
-// N71Armed4 (Gemini 4 Hydrogen (Medium), 15 December 2026): class-first dispatch
-// and strict MODELEbB coverage (opaque/forward, invalid/missing keys, MODEL vs
-// MODELEbB detail/tess/base_name/role/stage policy, ResolveDiag).
-// N71Armed5/N71Armed6: script verification, allowlist, CRLF/LF FNV64,
+// Also class-first dispatch and strict MODELEbB coverage (opaque/forward,
+// invalid/missing keys, MODEL vs MODELEbB detail/tess/base_name/role/stage policy,
+// ResolveDiag), plus script verification, allowlist, CRLF/LF FNV64,
 // models_selflight* deffer_base_flat override with bump, models_collimsight/
 // collimators/lightplanes forward-excluded, changed/missing/oversized negatives,
 // cache clearing, portable LEVEL_MODEL_SHADER_DIR and --root shipped .s check.
@@ -139,6 +137,7 @@ void typicalDescr(MapDescr& d) {
     d.bump["detail\\detail_stone"] = "detail\\detail_stone_bump";
 }
 
+// All nine detail modes resolve.
 TEST(ModelMaterial, AllNineModesResolve) {
     MapIni ini;
     MapDescr d;
@@ -281,6 +280,7 @@ TEST(ModelMaterial, AllNineModesResolve) {
     }
 }
 
+// HUD is always HQ; otherwise near is HQ and far is LQ, boundary included.
 TEST(ModelMaterial, HqLqSelection) {
     // rimp_select_sh_dynamic PHASE_NORMAL: hud always HQ; else sqrt(cdist)-R < range.
     Quality q;
@@ -298,6 +298,7 @@ TEST(ModelMaterial, HqLqSelection) {
     CHECK(!selectQualityChecked(-1.f, 1.f, 50.f, false, q));
 }
 
+// Missing textures, pairs and recorder violations fail closed with named errors.
 TEST(ModelMaterial, FailClosedPaths) {
     MapIni ini;
     ini.modelSection("deffer_model");
@@ -425,6 +426,7 @@ TEST(ModelMaterial, FailClosedPaths) {
     }
 }
 
+// Shader ids are stable and cached per rule flags.
 TEST(ModelMaterial, ShaderIdAndCache) {
     MapIni ini;
     ini.modelSection("deffer_model");
@@ -543,6 +545,7 @@ TEST(ModelMaterial, ShaderIdAndCache) {
     CHECK(r.cacheSize() == 0);
 }
 
+// Detail and bump flags fold into the mode selection.
 TEST(ModelMaterial, DetailBumpFlagFold) {
     // R2FLAG_DETAIL_BUMP off folds detail bump into diffuse, so the name becomes
     // deffer_base_bump_d-hq, which is not classified: fail closed instead of
@@ -566,6 +569,7 @@ TEST(ModelMaterial, DetailBumpFlagFold) {
     CHECK(out.psName == "deffer_base_bump-hq");
 }
 
+// Shipped MODEL INI sections validate field by field, strictly.
 TEST(ModelMaterial, ShippedIniGrammarValidation) {
     MapDescr d;
     typicalDescr(d);
@@ -683,6 +687,7 @@ TEST(ModelMaterial, ShippedIniGrammarValidation) {
     }
 }
 
+// MODELEbB opaque and forward paths follow the detail/tess/name/role policy.
 TEST(ModelMaterial, ModelEbBOpaqueForwardAndPolicy) {
     MapIni ini;
     ini.ebbSection("models\\weapons");
@@ -808,6 +813,7 @@ TEST(ModelMaterial, ModelEbBOpaqueForwardAndPolicy) {
     }
 }
 
+// Priorities and the classification table agree.
 TEST(ModelMaterial, PriorityAndClassificationTable) {
     std::string err;
 
@@ -1074,6 +1080,7 @@ const char* kCollimatorLf =
     "\tshader:dx10sampler\t(\"smp_base\")\n"
     "end\n";
 
+// Script priority overrides bump and excludes sorted2 models.
 TEST(LevelModelMaterial, ScriptPriorityOverridesBumpAndExcludesSorted2) {
     MapIni ini;
     // INI says models\selflight is MODEL (which with bump .thm would produce Bump/mode=4).
@@ -1154,6 +1161,7 @@ TEST(LevelModelMaterial, ScriptPriorityOverridesBumpAndExcludesSorted2) {
     CHECK(err == "model_blender_forward");
 }
 
+// Negative script cases fail closed.
 TEST(LevelModelMaterial, ScriptNegativesFailClosed) {
     MapIni ini;
     ini.modelSection("models_selflight");
@@ -1203,6 +1211,7 @@ TEST(LevelModelMaterial, ScriptNegativesFailClosed) {
     }
 }
 
+// Shipped scripts resolve through the portable root.
 TEST(LevelModelMaterial, PinnedShippedScriptsViaRoot) {
     const std::filesystem::path r3Dir =
         std::filesystem::path(g_repoRoot) / "Game" / "Resources_SoC_1.0006" / "gamedata" / "shaders" / "r3";

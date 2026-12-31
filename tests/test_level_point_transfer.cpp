@@ -14,7 +14,7 @@
 
 namespace {
 
-TEST(LevelPointTransfer, DefaultsOnForLiveGradedMainWithExactOptOut) {
+TEST(LevelPointTransfer, DefaultsOnForLiveGradedMainWithExactOptOut) { // Gated on live graded views; the L'0' token opts out.
     using namespace level_deferred;
     using level_view::mainParityRequested;
     CHECK(pointRawForView(mainParityRequested(L'\0', true), true, true));
@@ -28,7 +28,7 @@ TEST(LevelPointTransfer, DefaultsOnForLiveGradedMainWithExactOptOut) {
     CHECK_EQ(constants({}, 1920, 1080).pointRaw, 0u);
 }
 
-TEST(LevelPointTransfer, ShaderSelectsOnlyUnshadowedPointRgb) {
+TEST(LevelPointTransfer, ShaderSelectsOnlyUnshadowedPointRgb) { // Only unshadowed point RGB transfers.
     static_assert(static_cast<uint32_t>(level_lighting::Kind::Point) == 1u);
     const std::string_view shader = level_deferred::source;
     CHECK(shader.find("bool isPoint = (kind == 1u);") != std::string_view::npos);
@@ -38,7 +38,7 @@ TEST(LevelPointTransfer, ShaderSelectsOnlyUnshadowedPointRgb) {
     CHECK(shader.find("att * gate * lightRgb * shadowLin * cookieLin") != std::string_view::npos);
 }
 
-TEST(LevelPointTransfer, AccumCompilesWithFlagInExistingConstantBuffer) {
+TEST(LevelPointTransfer, AccumCompilesWithFlagInExistingConstantBuffer) { // The accum shader compiles against the deferred source.
     using Microsoft::WRL::ComPtr;
     const std::string shader = std::string(level_gbuffer::source) + "\n" + level_deferred::source;
     constexpr UINT flags = D3DCOMPILE_ENABLE_STRICTNESS | D3DCOMPILE_OPTIMIZATION_LEVEL3;
