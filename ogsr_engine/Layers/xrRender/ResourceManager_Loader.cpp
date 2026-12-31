@@ -57,6 +57,7 @@ void CResourceManager::OnDeviceCreate()
     m_textures_description.Load();
 }
 
+// Actual blender metadata for the shared texture loader.
 bool CResourceManager::DescribeBlender(LPCSTR name, CInifile& ini) const
 {
     const auto it = m_blenders.find(name);
@@ -66,6 +67,7 @@ bool CResourceManager::DescribeBlender(LPCSTR name, CInifile& ini) const
     return ini.section_exist(name);
 }
 
+// True for the terrain blender family.
 bool CResourceManager::IsTerrainBlender(LPCSTR name) const
 {
     const auto it = m_blenders.find(name);

@@ -300,7 +300,9 @@ public:
     ID3DVertexBuffer* GetFloraVbuff(u32& size);
 
 protected:
+    // wrapper_selected skips the provenance lookup when the wrapper chose already.
     ICF void set_VS(ID3DVertexShader* _vs, LPCSTR _n = nullptr, bool wrapper_selected = false);
+    // wrapper_selected skips the provenance lookup when the wrapper chose already.
     ICF void set_GS(ID3DGeometryShader* _gs, LPCSTR _n = nullptr, bool wrapper_selected = false);
     ICF void set_HS(ID3D11HullShader* _hs, LPCSTR _n = nullptr);
     ICF void set_DS(ID3D11DomainShader* _ds, LPCSTR _n = nullptr);
@@ -308,6 +310,7 @@ protected:
 
 public:
 
+    // wrapper_selected skips the provenance lookup when the wrapper chose already.
     ICF void set_PS(ID3DPixelShader* _ps, LPCSTR _n = nullptr, bool wrapper_selected = false);
 
     ICF void set_Vertices(ID3DVertexBuffer* _vb, u32 _vb_stride);
@@ -328,6 +331,7 @@ public:
 
     IC void set_Scissor(Irect* rect = nullptr);
 
+    // Last set viewport, read by the R4 shadow-state harvest.
     mutable D3D_VIEWPORT recordedViewport{};
     IC void SetViewport(const D3D_VIEWPORT& viewport) const;
 
@@ -603,12 +607,15 @@ public:
         if (!FAILED(hr))
         {
 #if defined(RENDER) && defined(R_R4) && RENDER == R_R4
+            // Seals the submitted list after a successful Finish.
             r4casters::seal(context_id, pCommandList);
 #endif
             HW.get_context(CHW::IMM_CTX_ID)->ExecuteCommandList(pCommandList, false);
+            // The immediate proof slot resets on submit.
             vkproof::invalidate();
             vkproof::invalidate(context_id); // the deferred context is reset by FinishCommandList(false)
 #if defined(RENDER) && defined(R_R4) && RENDER == R_R4
+            // Notes the executed list after ExecuteCommandList.
             r4casters::executed(context_id, pCommandList);
 #endif
         }
@@ -621,6 +628,7 @@ public:
 
         _RELEASE(pCommandList);
 #if defined(RENDER) && defined(R_R4) && RENDER == R_R4
+        // Releases the list after the command list is freed.
         r4casters::release(context_id);
 #endif
 

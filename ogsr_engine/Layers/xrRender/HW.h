@@ -57,6 +57,7 @@ public:
     ICF ID3D11DeviceContext* get_context(u32 context_id) const
     {
         ASSERT_FMT(context_id < R__NUM_CONTEXTS, "wrong context id: [%u]", context_id);
+        // vk_collect has no D3D contexts; fail loudly instead of indexing the pool.
         if (noLegacy)
             FATAL("R5VK vk_collect: D3D device use: context");
         return d3d_contexts_pool[context_id];
@@ -68,8 +69,11 @@ public:
     void WaitOnSwapChain();
     void OnPresent() { m_swapchain_waited = false; }
 
+    // Back-buffer surface for the swap-chain handoff.
     HRESULT AcquireBackBufferSurface(ID3D11Texture2D** ppSurface);
+    // Presents the swap chain with the requested sync interval and flags.
     void PresentSwapChain(u32 syncInterval, u32 flags);
+    // Resizes the swap-chain buffers to the given size.
     void ResizeSwapChainBuffers(u32 width, u32 height);
 
 private:

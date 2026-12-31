@@ -2,7 +2,6 @@
 //
 //////////////////////////////////////////////////////////////////////
 
-// N6.1 accessors/hooks by Claude Sonnet 5.5 (Anthropic, claude-sonnet-5-5), 14 December 2026, ported from DX12 N6 M1 06b78850d.
 #pragma once
 
 #include "FVisual.h"
@@ -73,7 +72,7 @@ public:
     virtual BOOL PickBone(IKinematics::pick_result& r, float dist, const Fvector& start, const Fvector& dir, u16 bone_id);
     virtual void FillVertices(const Fmatrix& view, CSkeletonWallmark& wm, const Fvector& normal, float size, u16 bone_id);
 
-    // [N6.1] -vk_rigid / -r4_rigid producer (ported from DX12 N6 M1 06b78850d):
+    // -vk_rigid / -r4_rigid producer:
     // the exact slide window Render below selects for this LOD, computed with
     // the same arithmetic (absolute num_verts bound, offset into the part index
     // replica, triangle count). False when the window table is absent or the

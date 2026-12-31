@@ -572,7 +572,7 @@ void CKinematicsAnimated::UpdateTracks()
     EmitAnimInventory();
 }
 
-// Opt-in ANIMINV telemetry for the N0 R4 A/A pose-drift comparison: one line per active cycle
+// Opt-in ANIMINV telemetry for the R4 A/A pose-drift comparison: one line per active cycle
 // blend after the tracks update, gated on -immersion_reference plus an active -r4_pass_inventory
 // frame window (a cached bool plus one relaxed atomic load when off; Msg only inside the window).
 // World-independent by construction: slot/idx motion ids with stable motion names, normalized

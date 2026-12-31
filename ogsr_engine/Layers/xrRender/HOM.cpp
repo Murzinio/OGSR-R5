@@ -36,7 +36,7 @@ static float area(const Fvector& v0, const Fvector& v1, const Fvector& v2)
 
 namespace
 {
-// -immersion_reference (docs/DX12_NATIVE_PLAN.md N0) HOM scheduling: the two ::Random delays below
+// -immersion_reference (docs/DX12_NATIVE_PLAN.md) HOM scheduling: the two ::Random delays below
 // (occluder skip windows and visible-object retest delays) depend on the shared generator's stream
 // position, so A/A captures rasterize different occluders and retest different objects per frame.
 // In reference mode each delay is instead a uniform draw over the same [min, max) range the live

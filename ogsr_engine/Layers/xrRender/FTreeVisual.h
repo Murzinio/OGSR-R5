@@ -58,6 +58,7 @@ public:
 
     void Render(CBackend& cmd_list, float lod, bool use_fast_geo) override; // LOD - Level Of Detail  [0.0f - min, 1.0f - max], Ignored
     void RenderInstanced(CBackend& cmd_list, const xr_vector<FloraVertData*>& data) override;
+    // PM reports its selected slide window.
     void treeSelection(unsigned ctx, r4level::Selection& out) const override;
     virtual void Load(const char* N, IReader* data, u32 dwFlags);
     virtual void Copy(dxRender_Visual* pFrom);
