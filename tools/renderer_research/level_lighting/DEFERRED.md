@@ -3,7 +3,7 @@
 **Muse Code (Muse Spark, T3 Code) · 14 December 2026**
 
 Offline CPU-only validator for the four extra per-view planes of the frozen
-[N7 M1 deferred-lighting first integration contract v1.1](../../../../ogsr_engine/Include/level_deferred_shader.h)
+[N7 M1 deferred-lighting first integration contract v1.1](../../../ogsr_engine/Include/level_deferred_shader.h)
 (branch `dx12-native-level` ancestor `669738fa1`; the private
 `n7-geometry-v11.txt` / `n7-deferred-v11.txt` are held outside the repository).
 Python 3.11 standard library + NumPy: no dump manifests, no logs, no D3D/DXGI/
