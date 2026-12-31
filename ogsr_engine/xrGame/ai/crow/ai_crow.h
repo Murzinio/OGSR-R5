@@ -56,25 +56,23 @@ public:
     void OnHitEndPlaying(CBlend* B);
 
 private:
-    // -immersion_reference (N0 reproducible R4 reference): every crow Random draw below (goal
-    // directions, goal/sound timers, animation and sound picks) comes from the shared generator,
-    // so run-to-run stream positions differ and the 744/156-index shadow pairs of crow.ogf come
-    // and go. In reference mode each crow instead draws from two stable per-crow streams seeded
-    // from its network ID mixed with immersion_sim::Seed, with a plain call counter:
-    //   sim stream - net_Spawn goal/idle-time setup and shedule_Update goal/timer updates;
-    //   fx stream  - animation and sound picks (reachable from the render thread).
-    // Splitting sim from fx keeps render-thread picks from shifting the simulation stream.
-    // Without the reference flag nothing here runs and every draw uses ::Random as before.
+    // Reference replay separates goal and timer draws from animation and sound draws so render order cannot shift the flight stream.
     u32 m_crow_ref_sim_seed{};
     u32 m_crow_ref_sim_calls{};
     u32 m_crow_ref_fx_seed{};
     u32 m_crow_ref_fx_calls{};
+    // Initializes both reference streams from the network ID and resets their draw counts.
     void crow_ref_seed(u16 id);
+    // Returns a stream draw and advances that stream's ordinal.
     u32 crow_ref_draw(u32& calls, u32 seed);
+    // Maps a stream draw into the half-open integer range used by the live crow behavior.
     int crow_ref_randI(u32& calls, u32 seed, int mn, int mx);
+    // Maps stream draws to a unit float or to the caller's requested float range.
     float crow_ref_randF(u32& calls, u32 seed);
     float crow_ref_randF(u32& calls, u32 seed, float mn, float mx);
+    // Selects from the available crow animations using the reference effects stream when active.
     const MotionID& crow_anim_pick(SAnim& anims);
+    // Selects from the available crow sounds using the reference effects stream when active.
     ref_sound& crow_sound_pick(SSound& sounds);
 
 protected:

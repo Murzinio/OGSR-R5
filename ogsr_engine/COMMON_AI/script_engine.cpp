@@ -148,8 +148,7 @@ void CScriptEngine::init()
 
     if (ImmersionReplay::ReferenceActive())
     {
-        // -immersion_reference: _G.script just seeded math.random from os.time(); seed it from a constant instead and let
-        // os.time() (no arguments) follow the simulated clock, so later math.randomseed(os.time()) calls stay repeatable.
+        // Replace the wall-clock seed from _G.script. Zero-argument os.time() then uses the replay clock for later seeds.
         const auto chunk = std::format("do local orig_time = os.time; local base = {}; "
                                        "os.time = function(t) if t ~= nil then return orig_time(t) end "
                                        "return base + math.floor(device():time_global() / 1000) end; "

@@ -59,16 +59,13 @@ public:
     bool m_referenceHasUpdated{false}; // sound thread only, survives deactivation
 
 public:
-    // Game-thread publisher (called from ImmersionReplay, the tiny reference-time bridge).
-    // Active publishes the fixed clock; inactive ends it. Idempotent.
+    // Publishes the replay clock in milliseconds from the game thread or ends the fixed timeline.
     void set_reference_time(bool active, u32 valueMs);
     // Any-thread snapshot of the published flag.
     bool reference_time_active() const { return m_referenceActive.load(std::memory_order_acquire); }
     // Last published fixed value in milliseconds (valid while the flag is set).
     u32 reference_time_ms() const { return m_referenceMs.load(std::memory_order_relaxed); }
-    // Timeline seconds for emitter start/stop/rewind, which run on the game thread: the mirrored
-    // fixed value while active, the wall Timer plus the frozen exit offset otherwise (which is 0
-    // until the first reference run, so default modes read the bit-exact wall clock).
+    // Returns emitter timeline seconds on the game thread. After replay, the wall timer continues via the saved exit offset.
     float reference_or_wall_sec() const;
 
 protected:

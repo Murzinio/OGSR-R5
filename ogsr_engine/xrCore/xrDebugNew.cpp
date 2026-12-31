@@ -20,8 +20,8 @@ static bool error_after_dialog = false;
 
 static bool open_log()
 {
-    // A background test run must never hand focus to Notepad or another
-    // registered log-file handler. Normal fatal behavior is unchanged.
+    // Leave the fatal log on disk in background mode. Launching the registered
+    // viewer could activate a window outside the game.
     if (window_mode::background())
         return false;
     if (logFName[0])

@@ -455,7 +455,7 @@ static void* __cdecl luabind_allocator(luabind::memory_allocation_function_param
 
 void ScriptLuaLog(const char* caMessage) { Log(caMessage); }
 
-// Game object construction also uses LuaBind on backends without a shader VM.
+// Installs LuaBind's allocator for game objects even when the backend has no shader VM.
 void InitializeGameLuaAllocator()
 {
     luabind::allocator = &luabind_allocator;

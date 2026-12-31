@@ -53,7 +53,7 @@ dx10ConstantBuffer::dx10ConstantBuffer(ID3DShaderReflectionConstantBuffer* pTabl
 
     m_uiMembersCRC = crc32(&m_MembersList[0], Desc.Variables * sizeof(m_MembersList[0]));
 
-    // Reflection metadata and the CPU shadow survive without a device.
+    // Keep shader reflection and CPU constant storage available without allocating a D3D11 buffer.
     if (HW.noLegacy)
         m_pBuffer = nullptr;
     else

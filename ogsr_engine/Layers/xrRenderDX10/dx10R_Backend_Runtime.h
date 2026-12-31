@@ -105,6 +105,7 @@ ICF void CBackend::set_Format(SDeclaration* _decl)
     }
 }
 
+// Clear captured pixel-shader wrapper metadata when the caller binds the raw shader directly.
 ICF void CBackend::set_PS(ID3DPixelShader* _ps, LPCSTR _n, bool wrapper_selected)
 {
     if (!wrapper_selected) proof_select('p', nullptr, nullptr);
@@ -122,6 +123,7 @@ ICF void CBackend::set_PS(ID3DPixelShader* _ps, LPCSTR _n, bool wrapper_selected
     }
 }
 
+// Clear captured geometry-shader wrapper metadata when the caller binds the raw shader directly.
 ICF void CBackend::set_GS(ID3DGeometryShader* _gs, LPCSTR _n, bool wrapper_selected)
 {
     if (!wrapper_selected) proof_select('g', nullptr, nullptr);
@@ -184,6 +186,7 @@ ICF void CBackend::set_CS(ID3D11ComputeShader* _cs, LPCSTR _n)
     }
 }
 
+// Clear captured vertex-shader wrapper metadata when the caller binds the raw shader directly.
 ICF void CBackend::set_VS(ID3DVertexShader* _vs, LPCSTR _n, bool wrapper_selected)
 {
     if (!wrapper_selected) proof_select('v', nullptr, nullptr);
@@ -338,9 +341,7 @@ IC void CBackend::Render(D3DPRIMITIVETYPE T, u32 baseV, u32 startV, u32 countV, 
     // Classify and capture after all state and constants are applied, but before
     // issuance. The packet belongs to this context and this exact invocation.
     const bool shadow = context_id != CHW::IMM_CTX_ID;
-    // N6.1: independent rigid observer tap with the actual indexed range and
-    // world matrix. No-op unless a rigid leaf window is open (R4 control only);
-    // deferred contexts never observe.
+    // Pass the actual indexed range and world matrix to the R4 observer during an open immediate-context rigid leaf.
     if (!shadow)
         r4rigid::indexed(baseV, startI, iIndexCount, countV, inst_cnt, &xforms.m_w.m[0][0]);
     const bool eligible = !shadow

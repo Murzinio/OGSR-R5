@@ -100,6 +100,7 @@ IPureClient::IPureClient(CTimer* timer)
 
 IPureClient::~IPureClient() {}
 
+// Both client timestamp entry points share the device clock, including its replay offset.
 u32 IPureClient::timeServer() { return Device.TimerAsync(); }
 u32 IPureClient::timeServer_Async() { return Device.TimerAsync(); }
 

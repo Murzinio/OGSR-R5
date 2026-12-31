@@ -11,6 +11,7 @@ void fix_texture_name(const char* fn)
 
 ID3DBaseTexture* CRender::texture_load(LPCSTR fRName, u32& ret_msize)
 {
+    // Texture collection must read metadata without entering the D3D11 texture loader.
     if (HW.noLegacy)
         FATAL("R5VK vk_collect: D3D device use: texture load");
 

@@ -710,6 +710,7 @@ namespace
 // uses, keyed by the fixed-clock time, the limb id and the bit-exact goal translation (stable inputs,
 // never a pointer), mixed with immersion_sim::Seed (FNV-1a plus splitmix64, as in SkeletonRigid.cpp
 // and HOM.cpp). Without the reference flag nothing here runs and the default stream is untouched.
+// Derives the replay's foot replant delay from fixed-clock time, limb and goal position.
 u32 reference_unstuck_offset(u32 tick, u16 limb_id, const Fvector& goal_translation)
 {
     u32 bits[3];

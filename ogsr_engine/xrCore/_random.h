@@ -12,7 +12,7 @@ class CRandom final
 public:
     CRandom() = default;
 
-    // Reseeds this thread's generator. Only the opt-in fixed simulation mode (ImmersionReplay) calls it.
+    // Restarts this generator at the reproducible sequence for the supplied seed.
     void seed(const u32 value) { generator.seed(value); }
 
     [[nodiscard]] inline s32 randI() { return nextValue(maxI); }

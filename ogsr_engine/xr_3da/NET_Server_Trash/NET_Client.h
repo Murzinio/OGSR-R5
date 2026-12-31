@@ -58,8 +58,7 @@ public:
     virtual void OnConnectRejected(){};
 
     // time management
-    // Both follow Device.TimerAsync(), which is the raw device timer unless the opt-in simulated clock
-    // (-immersion_sim) is active: then net-event stamps and latency count simulated time, not wall time.
+    // Both use device milliseconds, so event timestamps and latency follow the fixed clock during simulation replay.
     u32 timeServer();
     u32 timeServer_Async();
 

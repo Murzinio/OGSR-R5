@@ -12,8 +12,7 @@
 
 #include "StateManager/dx10ShaderResourceStateCache.h"
 
-// N6 M4 worker G: -level_ui movie snapshot staging (after PCH, like every
-// other include here). level_ui_tap.h is worker H's published tap API.
+// Movie textures use this tap to publish CPU snapshots for UI capture.
 #include "../xrRenderPC_R4/level_ui_tap.h"
 #include "../xrRenderPC_R4/level_ui_images.h"
 
@@ -244,15 +243,9 @@ void CTexture::apply_theora(CBackend& cmd_list, u32 dwStage)
                 HW.get_context(cmd_list.context_id)->Unmap(T2D, 0);
                 FATAL("LEVELUI error movie_pitch name=%s", cName.c_str());
             }
-            // N6 M4 G: the atlas is the allocated Width(false) x Height(false)
-            // pow2 ceil frame; the decoder writes only Height(true) padded
-            // rows. Decode once into owned zero-initialized CPU staging (one
-            // extra sentinel u32; the decoder's optional alpha pass writes
-            // data[++pos] past the decoded rows), emit the full padded atlas
-            // with zero-filled trailing rows to Height(false), then copy
-            // forward pitch-correct to the write-only map and snapshot the
-            // immutable raw V U Y A bytes by name. The mapped memory is
-            // never read.
+            // Decode once into zero-filled CPU staging for both the snapshot and the write-only upload.
+            // Keep the full padded atlas, including its trailing rows, and give the decoder's alpha pass
+            // one extra u32 before copying the atlas to the mapped texture row by row.
             const u32 _h = pTheora->Height(false);
             std::vector<uint8_t> vuya;
             if (!level_ui_images::stageMovieFrame(_w, _h, pTheora->Width(true), pTheora->Height(true),
