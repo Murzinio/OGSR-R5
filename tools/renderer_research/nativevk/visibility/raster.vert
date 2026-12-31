@@ -1,5 +1,5 @@
 #version 450
-// Phase 4.2 box rasteriser, vertex stage. Author: Claude Sonnet 5.5 (Claude Code).
+// Box rasteriser, vertex stage: draws one leaf box, passes its integer ID through.
 // gl_VertexIndex includes the draw's vertexOffset, so leaf = gl_VertexIndex / 8
 // and corner = gl_VertexIndex % 8 (the 36 indices only address 0..7).
 layout(row_major, std140, binding = 0) uniform Camera {
@@ -9,6 +9,7 @@ layout(row_major, std140, binding = 0) uniform Camera {
 layout(std430, binding = 1) readonly buffer Leaves { uint w[]; } leaves;
 layout(push_constant) uniform Push { uint view; uint swapViews; } pc;
 layout(location = 0) flat out uint outId;
+// Places the leaf box for the pushed view and forwards its ID; depth resolves overlap.
 void main() {
     uint leaf = uint(gl_VertexIndex) / 8u, corner = uint(gl_VertexIndex) % 8u;
     uint base = leaf * 7u;
