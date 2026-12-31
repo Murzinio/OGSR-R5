@@ -24,6 +24,11 @@ void render_main::init()
 
 void render_main::calculate_static()
 {
+    // A skipped render can leave the prior LOD job using the immediate graph.
+    // Join on the caller thread before queuing the next writer on the same pool.
+    wait_static();
+    wait_lods();
+
     static_calc_frame = Device.dwFrame;
 
     static_waiter = TTAPI->submit([this] {
@@ -43,8 +48,6 @@ void render_main::calculate_static()
         dsgraph_main.marker++;
 
         RImplementation.main_pass_static(dsgraph_main);
-
-        wait_lods();
 
         // The impostors are only drawn after the G-buffer part 0: prepare them in their own task, so the main thread does not wait for it in
         // wait_static. Read by the main thread only after wait_static (this task has set it by then) and wait_lods.
@@ -99,12 +102,9 @@ void render_main::wait_lods() const
 
 void render_main::sync() const
 {
-    // just to be safe
-
+    // The static worker publishes the LOD future. Join both before graph cleanup.
     wait_static();
-
-    //wait_lods(); // after wait_static: started by the static task
-
+    wait_lods();
     wait_dynamic();
 }
 

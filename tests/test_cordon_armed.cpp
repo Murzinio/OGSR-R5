@@ -883,3 +883,34 @@ TEST(CordonArmedSource, ModelCollectorUsesScopedHemiUpdateWithoutDynamicSunTrace
     for (const char* file : {kHands, kRigid, kSkin, kBuild, kRender})
         CHECK(stripLineComments(readSource(file)).find("update_smooth_hemi") == std::string::npos);
 }
+
+TEST(CordonArmedSource, LodPreparationJoinsBeforeGraphReuseAndNativeHarvest)
+{
+    const std::string calculate = stripLineComments(readSource("ogsr_engine/Layers/xrRenderPC_R4/r2_R_calculate.cpp"));
+    const std::string dispatch = functionBody(calculate, "void render_main::calculate_static()");
+    const size_t staticAt = dispatch.find("wait_static();");
+    const size_t lodAt = dispatch.find("wait_lods();");
+    const size_t queueAt = dispatch.find("static_waiter = TTAPI->submit(");
+    CHECK(staticAt != std::string::npos && lodAt != std::string::npos && queueAt != std::string::npos);
+    CHECK(staticAt < lodAt && lodAt < queueAt);
+    CHECK_EQ(countOf(dispatch, "wait_lods();"), 1u);
+
+    const std::string sync = functionBody(calculate, "void render_main::sync() const");
+    const size_t syncStatic = sync.find("wait_static();");
+    const size_t syncLods = sync.find("wait_lods();");
+    CHECK(syncStatic != std::string::npos && syncLods != std::string::npos && syncStatic < syncLods);
+
+    const std::string collect = stripLineComments(readSource("ogsr_engine/Layers/xrRenderPC_R4/level_collect_render.cpp"));
+    const std::string render = functionBody(collect, "void CRender::RenderCollect()");
+    const std::string skip = functionBody(render, "if (skip || m_bFirstFrameAfterReset)");
+    const size_t skipSync = skip.find("r_main.sync();");
+    const size_t skipReturn = skip.find("return;");
+    CHECK(skipSync != std::string::npos && skipReturn != std::string::npos && skipSync < skipReturn);
+    const size_t renderStatic = render.find("r_main.wait_static();");
+    const size_t renderLods = render.find("r_main.wait_lods();");
+    const size_t refuse = render.find("if (vk_refused::terrainHighLoaded)");
+    const size_t harvest = render.find("level_meadow_bridge::harvest(");
+    CHECK(renderStatic != std::string::npos && renderLods != std::string::npos);
+    CHECK(refuse != std::string::npos && harvest != std::string::npos);
+    CHECK(renderStatic < renderLods && renderLods < refuse && renderLods < harvest);
+}

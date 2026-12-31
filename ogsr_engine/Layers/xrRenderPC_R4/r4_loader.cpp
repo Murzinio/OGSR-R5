@@ -1000,6 +1000,9 @@ void CRender::level_Unload()
     if (!b_loaded)
         return;
     
+    // Join the scene workers before releasing the level data they traverse.
+    r_main.sync();
+
     u32 m_base, c_base, m_lmaps, c_lmaps;
     Device.m_pRender->ResourcesGetMemoryUsage(m_base, c_base, m_lmaps, c_lmaps);
 

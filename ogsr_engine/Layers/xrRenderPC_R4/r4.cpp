@@ -156,6 +156,8 @@ void CRender::create()
 
 void CRender::destroy()
 {
+    // A skipped frame can leave a worker holding the immediate graph at exit.
+    r_main.sync();
     if (r_sun.o.active || r_sun.main_task_started || r_sun.draw_task_started)
         r_sun.sync();
     r4casters::shutdown();

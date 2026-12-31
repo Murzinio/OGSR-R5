@@ -54,16 +54,19 @@ void CRender::RenderCollect()
     ZoneScoped;
     auto& dsgraph = get_imm_context();
 
-    if (ShouldSkipRender())
-        return;
-    if (m_bFirstFrameAfterReset)
+    const bool skip = ShouldSkipRender();
+    if (skip || m_bFirstFrameAfterReset)
     {
-        m_bFirstFrameAfterReset = false;
+        r_main.sync();
+        if (!skip)
+            m_bFirstFrameAfterReset = false;
         return;
     }
 
         r_main.ensure_calculate_static();
         r_main.wait_static();
+        // The meadow harvest reads the sorted impostor list after preparation.
+        r_main.wait_lods();
 
         // Loaded parallax changes both terrain and shadow passes. Refuse
         // before any harvest, including the first frame after a level load.

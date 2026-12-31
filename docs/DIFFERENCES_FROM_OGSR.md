@@ -19,6 +19,7 @@ Add a row in the same commit as the change. Base revision: `49d57a775`.
 | Fixed sound clock during reference replays | `ogsr_engine/xrSound/SoundRender_Core.h`, `ogsr_engine/xrSound/SoundRender_Core_Processor.cpp` | Sounds follow the replay's fixed clock and start from the same value every time. The first version could still start from the PC's uptime, which the later fix corrects. Only active with `-immersion_reference` | `73432778e`, fix `274fc798e` |
 | `-bg_window` background mode | `ogsr_engine/Include/window_mode.h` and its callers | Lets tests run without taking focus or input from the desktop. Off unless the flag is given | `0cdcf05db` |
 | Long path support when cloning the FidelityFX SDK | `Update_Components.cmd` | On long checkout paths the clone silently skipped two headers and the build failed later | `8bd37bd0` |
+| Main-view LOD task lifetime | `ogsr_engine/Layers/xrRenderPC_R4/r2_R_calculate.cpp`, `r4.cpp`, `r4_loader.cpp`, `level_collect_render.cpp` | Join LOD preparation before native harvest, graph reuse, reset, level unload and renderer shutdown. The task publishes the sorted impostor list and can still be active after a skipped render. | Step 5 Vulkan review |
 
 ## Left out
 
