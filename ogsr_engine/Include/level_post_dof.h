@@ -5,6 +5,10 @@
 #include <cmath>
 #include <cstdint>
 
+// R4 DOF enable decision plus the constant builder and CPU references for
+// ogsr_dof.ps. r4Decision replays the R4 gates: a PiP view, heatvision mode,
+// or all-zero ssfx_wpn_dof params skip the stage. Inputs mirrors the R4
+// uniforms, so a renamed uniform must update this header and the shader together.
 namespace level_post_dof
 {
 enum class Reason { unavailable, pipView, heatvision, zeroParams, eligible };
