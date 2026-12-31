@@ -10,6 +10,7 @@ from pathlib import Path
 import level_texture as lt
 
 
+# One level-file chunk: type, length and payload.
 def chunk(ty, payload):
     return struct.pack("<II", ty, len(payload)) + payload
 
@@ -38,12 +39,14 @@ IMAGES = [
 ]
 
 
+# One LEVELTEX image line; byte count defaults to the active bytes.
 def image_line(idx, name, fmt, w, h, mips, src, verified, nbytes=None):
     if nbytes is None:
         nbytes = lt.active_bytes(fmt, w, h, mips)
     return (f"LEVELTEX image {idx} {name} {fmt} {w} {h} {mips} {nbytes} {src} {verified}")
 
 
+# A full LEVELTEX log for native or r4 mode over the five images.
 def make_log_text(mode, mutate=None):
     native = "1" if mode == "native" else "0"
     lines = [f"LEVELTEX begin native={native} shaders=5 textures=5 aniso=16 bias=-0.5"]
@@ -61,36 +64,44 @@ def make_log_text(mode, mutate=None):
     return text
 
 
+# LEVELTEX log validation tests.
 class LevelTextureTests(unittest.TestCase):
+    # Builds the level fixture and parses its shader table.
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.dir = Path(self.tmp.name)
         make_level(self.dir, SHADERS)
         self.shader_count, self.names = lt.parse_shader_table(self.dir)
 
+    # Removes the temporary level directory.
     def tearDown(self):
         self.tmp.cleanup()
 
+    # Writes log text into the level directory, returning its path.
     def write_log(self, text, name="native.log"):
         p = self.dir / name
         p.write_text(text, encoding="utf-8")
         return p
 
+    # The shader table parses to 5 shaders with the expected names.
     def test_shader_table_parse(self):
         self.assertEqual(self.shader_count, 5)
         self.assertEqual(self.names, NAMES)
 
+    # A native log validates; verified hash equals source hash.
     def test_single_native_ok(self):
         rep = lt.validate_log(self.write_log(make_log_text("native")), self.shader_count, self.names)
         self.assertEqual(rep["mode"], "native")
         self.assertEqual(rep["textures"], 5)
         self.assertEqual(rep["images"][0]["verifiedHash"], rep["images"][0]["sourceHash"])
 
+    # An r4 log validates with '-' verified hashes.
     def test_single_r4_ok(self):
         rep = lt.validate_log(self.write_log(make_log_text("r4"), "r4.log"), self.shader_count, self.names)
         self.assertEqual(rep["mode"], "r4")
         self.assertTrue(all(i["verifiedHash"] == "-" for i in rep["images"]))
 
+    # Logger prefixes and unrelated lines before LEVELTEX are tolerated.
     def test_logger_prefix_tolerated(self):
         text = make_log_text("native").replace(
             "LEVELTEX begin", "[13.12.26 18:00:00.000] [MainThread] LEVELTEX begin")
@@ -98,36 +109,44 @@ class LevelTextureTests(unittest.TestCase):
         rep = lt.validate_log(self.write_log(text), self.shader_count, self.names)
         self.assertEqual(rep["mode"], "native")
 
+    # A native/r4 pair compares clean.
     def test_pair_ok(self):
         n = lt.validate_log(self.write_log(make_log_text("native")), self.shader_count, self.names, "native")
         r = lt.validate_log(self.write_log(make_log_text("r4"), "r4.log"), self.shader_count, self.names, "r4")
         lt.compare_pair(n, r)
 
+    # Swapping image lines 1 and 2 breaks the id order.
     def test_reordered_image_ids_fail(self):
+        # Exchanges the first two image lines.
         def swap(t):
             a, b = t.splitlines()[1], t.splitlines()[2]
             return t.replace(a + "\n" + b, b + "\n" + a)
         with self.assertRaises(lt.TextureError):
             lt.validate_log(self.write_log(make_log_text("native", swap)), self.shader_count, self.names)
 
+    # Renaming LEVELTEX ready breaks the ready marker check.
     def test_missing_ready_fails(self):
         with self.assertRaises(lt.TextureError):
             lt.validate_log(self.write_log(make_log_text("native").replace("LEVELTEX ready 5", "LEVELTEX readyx 5")), self.shader_count, self.names)
 
+    # An appended LEVELTEX error line fails the log.
     def test_error_marker_fails(self):
         with self.assertRaises(lt.TextureError):
             lt.validate_log(self.write_log(make_log_text("native") + "LEVELTEX error missing file\n"), self.shader_count, self.names)
 
+    # Format BC9 (unknown) fails.
     def test_unknown_format_fails(self):
         text = make_log_text("native").replace(" BC1 ", " BC9 ")
         with self.assertRaises(lt.TextureError):
             lt.validate_log(self.write_log(text), self.shader_count, self.names)
 
+    # Renaming mtl_fence5 to mtl_other breaks the name check.
     def test_name_mismatch_fails(self):
         text = make_log_text("native").replace("mtl\\mtl_fence5", "mtl\\mtl_other")
         with self.assertRaises(lt.TextureError):
             lt.validate_log(self.write_log(text), self.shader_count, self.names)
 
+    # An active-bytes value one above the real count fails.
     def test_active_bytes_mismatch_fails(self):
         name, fmt, w, h, mips = IMAGES[0]
         good = image_line(0, name, fmt, w, h, mips, "0000000000000001", "0000000000000001")
@@ -137,32 +156,38 @@ class LevelTextureTests(unittest.TestCase):
         with self.assertRaises(lt.TextureError):
             lt.validate_log(self.write_log(text), self.shader_count, self.names)
 
+    # Native verified hash differing from source hash fails.
     def test_native_hash_equality_fails(self):
         text = make_log_text("native").replace(
             "0000000000000001 0000000000000001", "0000000000000001 0000000000000002")
         with self.assertRaises(lt.TextureError):
             lt.validate_log(self.write_log(text), self.shader_count, self.names)
 
+    # An r4 verified hash other than '-' fails.
     def test_r4_verified_must_be_dash(self):
         text = make_log_text("r4").replace(" 0000000000000001 -", " 0000000000000001 0000000000000001", 1)
         with self.assertRaises(lt.TextureError):
             lt.validate_log(self.write_log(text, "r4.log"), self.shader_count, self.names)
 
+    # A malformed shader chunk fails the table parse.
     def test_malformed_chunk_fails(self):
         (self.dir / "level").write_bytes(chunk(2, struct.pack("<I", 5) + b"broken"))
         with self.assertRaises(lt.TextureError):
             lt.parse_shader_table(self.dir)
 
+    # A truncated chunk (declared 100, short) fails.
     def test_truncated_chunk_fails(self):
         (self.dir / "level").write_bytes(struct.pack("<II", 2, 100) + b"short")
         with self.assertRaises(lt.TextureError):
             lt.parse_shader_table(self.dir)
 
+    # shaders=6 against a 5-shader table fails.
     def test_shader_count_mismatch_fails(self):
         text = make_log_text("native").replace("shaders=5", "shaders=6")
         with self.assertRaises(lt.TextureError):
             lt.validate_log(self.write_log(text), self.shader_count, self.names)
 
+    # Width 0, and other impossible shapes, fail.
     def test_impossible_shape_fails(self):
         text = make_log_text("native").replace("LEVELTEX image 2 glow\\glow_04 RGBA8 8 8 4",
                                               "LEVELTEX image 2 glow\\glow_04 RGBA8 0 8 4")
@@ -172,6 +197,7 @@ class LevelTextureTests(unittest.TestCase):
         with self.assertRaises(lt.TextureError):
             lt.validate_log(self.write_log(text), self.shader_count, self.names)
 
+    # A 5-mip chain for 8x8 (full chain is 4) fails.
     def test_bad_mip_chain_fails(self):
         text = make_log_text("native").replace("RGBA8 8 8 4", "RGBA8 8 8 5")  # full chain for 8x8 is 4
         with self.assertRaises(lt.TextureError):
@@ -180,14 +206,17 @@ class LevelTextureTests(unittest.TestCase):
         with self.assertRaises(lt.TextureError):
             lt.validate_log(self.write_log(text), self.shader_count, self.names)
 
+    # A 2^40 texture trips the byte overflow guard.
     def test_overflow_guard(self):
         with self.assertRaises(lt.TextureError):
             lt.mip_bytes("RGBA16F", 1 << 40, 1 << 40)
 
+    # A log with no LEVELTEX markers fails.
     def test_no_markers_fails(self):
         with self.assertRaises(lt.TextureError):
             lt.validate_log(self.write_log("nothing here\n"), self.shader_count, self.names)
 
+    # Validating each log in the other's mode order fails.
     def test_pair_mode_order_enforced(self):
         r4log = self.write_log(make_log_text("r4"), "r4.log")
         nlog = self.write_log(make_log_text("native"), "native.log")
@@ -195,6 +224,7 @@ class LevelTextureTests(unittest.TestCase):
             lt.validate_log(r4log, self.shader_count, self.names, "native")
         lt.validate_log(nlog, self.shader_count, self.names, "native")
 
+    # A pair whose r4 source hash differs fails the pair comparison.
     def test_pair_mismatch_fails(self):
         n = lt.validate_log(self.write_log(make_log_text("native")), self.shader_count, self.names, "native")
         r_text = make_log_text("r4").replace(" 0000000000000002 -", " 0000000000000003 -")
@@ -202,6 +232,7 @@ class LevelTextureTests(unittest.TestCase):
         with self.assertRaises(lt.TextureError):
             lt.compare_pair(n, r)
 
+    # CLI writes the report and exits 0 on the valid pair.
     def test_cli_exit_codes_and_report(self):
         out = self.dir / "report.json"
         nlog = self.write_log(make_log_text("native"))
@@ -219,26 +250,31 @@ class LevelTextureTests(unittest.TestCase):
         rc = lt.main(["--level-dir", str(self.dir), "--log", str(nlog)])
         self.assertEqual(rc, 0)
 
+    # A level with zero shaders fails the table parse.
     def test_zero_shaders_fail(self):
         make_level(self.dir, [])
         with self.assertRaises(lt.TextureError):
             lt.parse_shader_table(self.dir)
 
+    # A nonempty shader 0 fails (slot 0 must be empty).
     def test_nonempty_shader0_fails(self):
         make_level(self.dir, [b"default/x"] + SHADERS[1:])
         with self.assertRaises(lt.TextureError):
             lt.parse_shader_table(self.dir)
 
+    # A single empty shader (no textures) fails.
     def test_no_textures_fails(self):
         make_level(self.dir, [b""])
         with self.assertRaises(lt.TextureError):
             lt.parse_shader_table(self.dir)
 
+    # An empty family entry fails.
     def test_empty_family_fails(self):
         make_level(self.dir, [b"", b"/mtl\\mtl_fence5"])
         with self.assertRaises(lt.TextureError):
             lt.parse_shader_table(self.dir)
 
+    # Leading-zero uints (05, 00) are rejected; 0 and max uint32 pass.
     def test_parse_uint_rejects_leading_zeros(self):
         with self.assertRaises(lt.TextureError):
             lt.parse_uint("05", "test")
@@ -247,12 +283,14 @@ class LevelTextureTests(unittest.TestCase):
         self.assertEqual(lt.parse_uint("0", "test"), 0)
         self.assertEqual(lt.parse_uint("4294967295", "test"), 4294967295)
 
+    # Unicode digits (Arabic-Indic) are rejected as uints.
     def test_parse_uint_rejects_unicode_digits(self):
         with self.assertRaises(lt.TextureError):
             lt.parse_uint("٥", "test")  # Arabic-Indic digit five
         with self.assertRaises(lt.TextureError):
             lt.parse_uint("12٣", "test")
 
+    # uint32+1 and 11-digit values are rejected; exactly 2^32-1 passes.
     def test_parse_uint_bounds_and_excessive_digits(self):
         with self.assertRaises(lt.TextureError):
             lt.parse_uint("4294967296", "test")  # uint32 + 1
@@ -265,6 +303,7 @@ class LevelTextureTests(unittest.TestCase):
         with self.assertRaises(lt.TextureError):
             lt.parse_uint("1.0", "test")
 
+    # Byte counts stay 64-bit: 2^62+12345 passes, 2^63 fails.
     def test_byte_count_kept_64bit_below_2pow63(self):
         self.assertEqual(lt.parse_byte_count(str((1 << 62) + 12345), "bytes"), (1 << 62) + 12345)
         with self.assertRaises(lt.TextureError):
@@ -274,6 +313,7 @@ class LevelTextureTests(unittest.TestCase):
         with self.assertRaises(lt.TextureError):
             lt.parse_byte_count("0" + "1", "bytes")
 
+    # Bias decimals: -0.5, -0.50 and -5e-1 are the same value and pass.
     def test_bias_exact_decimal(self):
         self.assertEqual(lt.parse_bias("-0.5"), -0.5)
         self.assertEqual(lt.parse_bias("-0.50"), -0.5)          # same decimal value, ok
@@ -288,16 +328,20 @@ class LevelTextureTests(unittest.TestCase):
         with self.assertRaises(lt.TextureError):
             lt.parse_bias("-0,5")
 
+    # bias=-0.5000000000000001 (same float, different decimal) fails.
     def test_bias_subtle_text_fails_in_log(self):
         text = make_log_text("native").replace("bias=-0.5", "bias=-0.5000000000000001")
         with self.assertRaises(lt.TextureError):
             lt.validate_log(self.write_log(text), self.shader_count, self.names)
 
+    # shaders=05 (leading zero) in a log fails.
     def test_leading_zero_in_log_fails(self):
         text = make_log_text("native").replace("shaders=5", "shaders=05")
         with self.assertRaises(lt.TextureError):
             lt.validate_log(self.write_log(text), self.shader_count, self.names)
 
+    # Swapping BC1 for BC1_SRGB (same byte size) fails only on the
+    # explicit pair format comparison.
     def test_pair_same_size_format_swap_fails(self):
         # BC1 and BC1_SRGB are both 8 bytes per 4x4 block: activeBytes identical,
         # so only the explicit format comparison in the pair check can catch the swap.
@@ -350,6 +394,7 @@ SURF_LTX = (
 class SurfaceModeTests(unittest.TestCase):
     """Synthetic CPU tests for --surface/--shaders-ltx. No private data copied or named."""
 
+    # Builds the surface level fixture and its cp1251 shaders.ltx.
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.dir = Path(self.tmp.name)
@@ -361,14 +406,18 @@ class SurfaceModeTests(unittest.TestCase):
         self.model = lt.build_surface_model(self.shader_count, self.entries, self.sections)
         self.names = self.model["names"]
 
+    # Removes the temporary level directory.
     def tearDown(self):
         self.tmp.cleanup()
 
+    # Writes log text into the level directory, returning its path.
+    # Writes log text into the level directory, returning its path.
     def write_log(self, text, name="native.log"):
         p = self.dir / name
         p.write_text(text, encoding="utf-8")
         return p
 
+    # A surface log over the model's names (native or r4).
     def make_surface_log(self, mode, mutate=None, terrain_scale="2.5"):
         native = "1" if mode == "native" else "0"
         total = len(self.names)
@@ -392,10 +441,12 @@ class SurfaceModeTests(unittest.TestCase):
             text = mutate(text)
         return text
 
+    # Validates a surface log, returning the report.
     def validate_surface(self, text, mode=None, name="native.log"):
         return lt.validate_log(self.write_log(text, name), self.shader_count, self.names,
                                mode, self.model)
 
+    # Model names start with the originals, extras follow in order.
     def test_model_names_and_extras_order(self):
         originals = lt.unique_names_from_entries(self.shader_count, self.entries)
         self.assertEqual(self.names[:len(originals)], originals)
@@ -403,6 +454,8 @@ class SurfaceModeTests(unittest.TestCase):
         self.assertEqual(extras, ["terrain\\terr_mask", "detail\\det_r", "detail\\det_g",
                                   "detail\\det_b", "detail\\det_a", "terrain\\terr2_mask"])
 
+    # Bind kinds are base/cutout/cutout/terrain x3/diagnostic with
+    # dense image slots.
     def test_model_kinds_and_slots(self):
         kinds = [b["kind"] for b in self.model["binds"]]
         self.assertEqual(kinds, [lt.KIND_BASE, lt.KIND_CUTOUT, lt.KIND_CUTOUT,
@@ -422,6 +475,7 @@ class SurfaceModeTests(unittest.TestCase):
         self.assertEqual([b["base"], b["mask"], b["r"], b["g"], b["b"], b["a"]],
                          [base0] * 6)
 
+    # Alpha ref is the float32 of 33/255 and formats with %.9g.
     def test_alpha_ref_float32_and_defaults(self):
         cut33, cut_default = self.model["binds"][1], self.model["binds"][2]
         self.assertEqual(cut33["alphaRef"], lt.float32(33 / 255))
@@ -430,15 +484,18 @@ class SurfaceModeTests(unittest.TestCase):
         self.assertEqual(cut_default["alphaRef"], 0.5)
         self.assertEqual(self.model["binds"][0]["alphaRef"], 0.0)
 
+    # A single native surface log validates.
     def test_surface_single_ok(self):
         rep = self.validate_surface(self.make_surface_log("native"))
         self.assertEqual(len(rep["binds"]), self.shader_count - 1)
 
+    # A native/r4 surface pair compares clean.
     def test_surface_pair_ok(self):
         n = self.validate_surface(self.make_surface_log("native"), "native")
         r = self.validate_surface(self.make_surface_log("r4"), "r4", "r4.log")
         lt.compare_pair(n, r)
 
+    # Without the surface flag, LEVELMAT rows are ignored (M1 defaults).
     def test_surface_ignored_without_flag(self):
         # M1 defaults preserved: without surface_model the LEVELMAT rows are ignored
         # and LEVELTEX is checked against the original names only.
@@ -459,12 +516,14 @@ class SurfaceModeTests(unittest.TestCase):
         rep = lt.validate_log(self.write_log("\n".join(keep) + "\n"), self.shader_count, originals)
         self.assertNotIn("binds", rep)
 
+    # Deleting the LEVELMAT bind 3 line fails.
     def test_surface_missing_bind_fails(self):
         text = self.make_surface_log("native")
         victim = next(l for l in text.splitlines() if l.startswith("LEVELMAT bind 3 "))
         with self.assertRaises(lt.TextureError):
             self.validate_surface(text.replace(victim + "\n", ""))
 
+    # Swapping bind lines 4 and 5 breaks bind order.
     def test_surface_bind_out_of_order_fails(self):
         lines = self.make_surface_log("native").splitlines()
         i4 = next(i for i, l in enumerate(lines) if l.startswith("LEVELMAT bind 4 "))
@@ -473,11 +532,13 @@ class SurfaceModeTests(unittest.TestCase):
         with self.assertRaises(lt.TextureError):
             self.validate_surface("\n".join(lines) + "\n")
 
+    # Changing bind 1 kind 1 to 0 fails the kind check.
     def test_surface_kind_mismatch_fails(self):
         text = self.make_surface_log("native").replace("LEVELMAT bind 1 1 ", "LEVELMAT bind 1 0 ")
         with self.assertRaises(lt.TextureError):
             self.validate_surface(text)
 
+    # Incrementing bind 4's r slot image id fails the slot check.
     def test_surface_slot_mismatch_fails(self):
         lines = self.make_surface_log("native").splitlines()
         i4 = next(i for i, l in enumerate(lines) if l.startswith("LEVELMAT bind 4 "))
@@ -487,6 +548,7 @@ class SurfaceModeTests(unittest.TestCase):
         with self.assertRaises(lt.TextureError):
             self.validate_surface("\n".join(lines) + "\n")
 
+    # A texture name in a bind slot (ids required) fails.
     def test_surface_bind_name_token_fails(self):
         # Bind slots are image ids; a texture name must be rejected.
         lines = self.make_surface_log("native").splitlines()
@@ -497,6 +559,7 @@ class SurfaceModeTests(unittest.TestCase):
         with self.assertRaises(lt.TextureError):
             self.validate_surface("\n".join(lines) + "\n")
 
+    # A bind slot one past the dense image list fails.
     def test_surface_bind_out_of_range_id_fails(self):
         lines = self.make_surface_log("native").splitlines()
         i1 = next(i for i, l in enumerate(lines) if l.startswith("LEVELMAT bind 1 "))
@@ -506,6 +569,7 @@ class SurfaceModeTests(unittest.TestCase):
         with self.assertRaises(lt.TextureError):
             self.validate_surface("\n".join(lines) + "\n")
 
+    # A bind slot of 00 (non-canonical) fails even though it means 0.
     def test_surface_bind_leading_zero_id_fails(self):
         lines = self.make_surface_log("native").splitlines()
         i1 = next(i for i, l in enumerate(lines) if l.startswith("LEVELMAT bind 1 "))
@@ -515,6 +579,7 @@ class SurfaceModeTests(unittest.TestCase):
         with self.assertRaises(lt.TextureError):
             self.validate_surface("\n".join(lines) + "\n")
 
+    # An alpha ref not float32-rounded (33/255 as double) fails.
     def test_surface_alpha_mismatch_fails(self):
         good = "%.9g" % lt.float32(33 / 255)
         text = self.make_surface_log("native")
@@ -522,6 +587,7 @@ class SurfaceModeTests(unittest.TestCase):
         with self.assertRaises(lt.TextureError):
             self.validate_surface(text)
 
+    # A non-terrain bind scale of 1.5 fails (must be 1).
     def test_surface_nonterrain_scale_not_one_fails(self):
         lines = self.make_surface_log("native").splitlines()
         i1 = next(i for i, l in enumerate(lines) if l.startswith("LEVELMAT bind 1 "))
@@ -531,6 +597,7 @@ class SurfaceModeTests(unittest.TestCase):
         with self.assertRaises(lt.TextureError):
             self.validate_surface("\n".join(lines) + "\n")
 
+    # Terrain binds sharing one base (shaders 4 and 6) must agree on scale.
     def test_surface_terrain_scale_disagree_same_base_fails(self):
         # shaders 4 and 6 share base terrain\\terr: scales must agree
         def bump6(t):
@@ -541,8 +608,10 @@ class SurfaceModeTests(unittest.TestCase):
         with self.assertRaises(lt.TextureError):
             self.validate_surface(self.make_surface_log("native", bump6))
 
+    # Terrain scale 0, -2.5 and 1e40 each fail (positive finite required).
     def test_surface_terrain_scale_must_be_positive_finite(self):
         for bad in ("0", "-2.5", "1e40"):
+            # Sets bind 4's terrain scale to the closure's bad value.
             def mut(t, bad=bad):
                 lines = t.splitlines()
                 i4 = next(i for i, l in enumerate(lines) if l.startswith("LEVELMAT bind 4 "))
@@ -551,6 +620,7 @@ class SurfaceModeTests(unittest.TestCase):
             with self.assertRaises(lt.TextureError):
                 self.validate_surface(self.make_surface_log("native", mut))
 
+    # LEVELTEX texture count must cover the extra model names.
     def test_surface_leveltex_must_cover_extras(self):
         originals = len(lt.unique_names_from_entries(self.shader_count, self.entries))
         text = self.make_surface_log("native").replace(f"textures={len(self.names)}",
@@ -558,6 +628,7 @@ class SurfaceModeTests(unittest.TestCase):
         with self.assertRaises(lt.TextureError):
             self.validate_surface(text)
 
+    # A pair bind alphaRef changed to 0 fails the pair comparison.
     def test_surface_pair_bind_mismatch_fails(self):
         n = self.validate_surface(self.make_surface_log("native"), "native")
         r = self.validate_surface(self.make_surface_log("r4"), "r4", "r4.log")
@@ -566,23 +637,27 @@ class SurfaceModeTests(unittest.TestCase):
         with self.assertRaises(lt.TextureError):
             lt.compare_pair(n, r)
 
+    # An appended LEVELMAT error line fails.
     def test_surface_mat_error_marker_fails(self):
         text = self.make_surface_log("native") + "LEVELMAT error boom\n"
         with self.assertRaises(lt.TextureError):
             self.validate_surface(text)
 
+    # A duplicated ltx section fails.
     def test_ltx_duplicate_section_fails(self):
         bad = self.dir / "bad.ltx"
         bad.write_bytes((SURF_LTX + "[flora\\leaf_wave]\r\nbase_name = $base0\r\n").encode("cp1251"))
         with self.assertRaises(lt.TextureError):
             lt.parse_shaders_ltx(bad)
 
+    # Content before the first ltx section fails.
     def test_ltx_content_before_section_fails(self):
         bad = self.dir / "bad2.ltx"
         bad.write_bytes(("stray = 1\r\n" + SURF_LTX).encode("cp1251"))
         with self.assertRaises(lt.TextureError):
             lt.parse_shaders_ltx(bad)
 
+    # An ltx missing the r2_a terrain channel fails.
     def test_ltx_missing_terrain_channel_fails(self):
         bad = self.dir / "bad3.ltx"
         text = SURF_LTX.replace("r2_a = detail\\det_a\r\n", "", 1)
@@ -591,6 +666,7 @@ class SurfaceModeTests(unittest.TestCase):
         with self.assertRaises(lt.TextureError):
             lt.build_surface_model(self.shader_count, self.entries, sections)
 
+    # --surface without --shaders-ltx exits via SystemExit.
     def test_cli_surface_requires_ltx(self):
         log = self.write_log(self.make_surface_log("native"))
         with self.assertRaises(SystemExit):
@@ -602,6 +678,7 @@ class SurfaceModeTests(unittest.TestCase):
         with self.assertRaises(SystemExit):
             lt.main(["--level-dir", str(self.dir), "--log", str(log), "--foliage"])
 
+    # CLI surface run writes the report and exits 0.
     def test_cli_surface_ok_and_report(self):
         out = self.dir / "report.json"
         nlog = self.write_log(self.make_surface_log("native"))
@@ -631,6 +708,9 @@ class FoliageModeTests(unittest.TestCase):
     """Synthetic CPU tests for --foliage (N4 M3): implies --surface, still requires
 --shaders-ltx, and maps flora\\trunk_wave / def_shaders\\def_objects_lod as Base."""
 
+    # Builds the foliage level fixture and ltx.
+    # Builds the surface level fixture and its cp1251 shaders.ltx.
+    # Builds the level fixture and parses its shader table.
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.dir = Path(self.tmp.name)
@@ -640,9 +720,13 @@ class FoliageModeTests(unittest.TestCase):
         self.shader_count, self.entries = lt.parse_shader_entries(self.dir)
         self.sections = lt.parse_shaders_ltx(self.ltx)
 
+    # Removes the temporary level directory.
+    # Removes the temporary level directory.
+    # Removes the temporary level directory.
     def tearDown(self):
         self.tmp.cleanup()
 
+    # A foliage log over the given model's names.
     def make_foliage_log(self, mode, model):
         native = "1" if mode == "native" else "0"
         names = model["names"]
@@ -663,6 +747,7 @@ class FoliageModeTests(unittest.TestCase):
         lines.append(f"LEVELTEX unload {total}")
         return "\n".join(lines) + "\n"
 
+    # Foliage base mappings apply only with foliage=True.
     def test_foliage_base_mappings_only_in_foliage(self):
         fol = lt.build_surface_model(self.shader_count, self.entries, self.sections, foliage=True)
         plain = lt.build_surface_model(self.shader_count, self.entries, self.sections, foliage=False)
@@ -676,6 +761,7 @@ class FoliageModeTests(unittest.TestCase):
         self.assertEqual(fol["binds"][0]["scale"], 1.0)
         self.assertEqual(fol["binds"][2]["alphaRef"], lt.float32(128 / 255))
 
+    # A trunk logged as diagnostic under foliage fails the kind check.
     def test_foliage_kind_mismatch_fails(self):
         model = lt.build_surface_model(self.shader_count, self.entries, self.sections, foliage=True)
         text = self.make_foliage_log("native", model)
@@ -686,6 +772,7 @@ class FoliageModeTests(unittest.TestCase):
         with self.assertRaises(lt.TextureError):
             lt.validate_log(p, self.shader_count, model["names"], "native", model)
 
+    # CLI foliage run writes the report and exits 0.
     def test_cli_foliage_ok_and_report(self):
         model = lt.build_surface_model(self.shader_count, self.entries, self.sections, foliage=True)
         nlog = self.dir / "native.log"

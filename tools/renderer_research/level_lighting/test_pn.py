@@ -63,12 +63,14 @@ LIGHT_CHUNKS = ((0, 16), (16, 16), (32, 16), (48, 10))
 PN_DRAWS = {("rigid", 1): 0.5, ("skin", 0): 1.0, ("hands", 0): 0.875}
 
 
+# PN tessellation factor bits: lod^5 * 8, clamped to 1..7, as float32.
 def factor_bits(lod):
     value = np.float32(lod)
     product = value * value * value * value * value * np.float32(8)
     return test_models.f32bits(min(7.0, max(1.0, float(np.ceil(product)))))
 
 
+# Interleaves RGB bytes with an alpha byte per texel.
 def rgba(rgb, alpha):
     out = bytearray(PIX * 4)
     out[0::4] = rgb[0::3]
@@ -78,6 +80,7 @@ def rgba(rgb, alpha):
     return bytes(out)
 
 
+# Sort key: the model-kind order of an entry.
 def kind_order(entry):
     return models.KINDS.index(entry[0])
 
@@ -92,6 +95,7 @@ class Fixture:
     pixels 3 and 4 change per view.
     """
 
+    # Seeded PN fixture: two sampled plays, pip on the second, weather flag.
     def __init__(self, root, seed=1, mutate=None, weather=False):
         self.rng = random.Random(seed * 15485863 + 7)
         self.root = Path(root)
@@ -139,6 +143,7 @@ class Fixture:
         return {"rigid": test_models.RIGID_TAG, "skin": test_models.SKIN_TAG,
                 "hands": test_models.HANDS_TAG}[kind] | ordinal
 
+    # Builds the pre/post id maps (static 7/10, tagged model texels).
     def build_ids(self):
         self.ids_pre_main = {1: 7, 2: self.tag("rigid", 0),
                              3: self.tag("rigid", 1), 4: self.tag("rigid", 1),
@@ -155,6 +160,7 @@ class Fixture:
         self.ids_post_pip = dict(self.ids_post_main)
         self.ids_post_pip[6] = 0
 
+    # Builds the pre/post depth maps with the pinned texel overrides.
     def build_depth(self):
         base = {index: round(self.rng.uniform(0.05, 0.95), 4)
                 for index in range(PIX)}
@@ -184,10 +190,12 @@ class Fixture:
         self.sky = bytes(self.rng.randrange(256) for _ in range(PIX * 8))
         self.weather = bytes(self.rng.randrange(256) for _ in range(PIX * 8))
 
+    # Packs an id map to little-endian uint32 bytes.
     def id_bytes(self, ids):
         return struct.pack(f"<{PIX}I", *[ids.get(index, 0)
                                          for index in range(PIX)])
 
+    # Packs depths; background texels (id 0) are exactly 1.0.
     def depth_bytes(self, ids, overrides):
         values = [1.0 if ids.get(index, 0) == 0
                   else overrides.get(index, self.base_depth[index])
@@ -266,11 +274,13 @@ class Fixture:
         return f"LEVELIVE view {dev} {play} {view} 15 7 {W} {H} {draws} " \
             f"{DIGEST} " + test_models.hex_words(VP_WORLD)
 
+    # LEVELMODELGEOM lines for every geometry (rows, repaired, nonfinite).
     def geom_lines(self):
         return [f"LEVELMODELGEOM {self.geom_hashes[key]} {rows} {repaired} "
                 f"{nonfinite}"
                 for key, (rows, repaired, nonfinite) in sorted(self.geoms.items())]
 
+    # LEVELMODEL lines per binding (hands skipped in pip).
     def model_lines(self, dev, view):
         lines = []
         for kind, ordinal, mode, material, scale, parallax, geom in self.bindings:
@@ -291,21 +301,25 @@ class Fixture:
                          + " ".join(tex))
         return lines
 
+    # The single LEVELMODELCUT line (rigid 0, pinned threshold).
     def cut_lines(self, dev, view):
         return [f"LEVELMODELCUT {dev} {view} rigid 0 {CUT_THRESHOLD}"]
 
+    # One LEVELMODELPN line: lod bits, factor bits and projection words.
     def pn_line(self, dev, view, kind, ordinal):
         lod = PN_DRAWS[(kind, ordinal)]
         return f"LEVELMODELPN {dev} {view} {kind} {ordinal} " \
             f"{test_models.f32bits(lod):08x} {factor_bits(lod):08x} " \
             + test_models.hex_words(PROJ_FLAT)
 
+    # All PN lines in kind order (hands skipped in pip).
     def pn_lines(self, dev, view):
         return [self.pn_line(dev, view, kind, ordinal)
                 for entry in sorted(PN_DRAWS, key=kind_order)
                 if not (entry[0] == "hands" and view == "pip")
                 for kind, ordinal in (entry,)]
 
+    # LEVELSKIN/LEVELHANDS/LEVELLIGHT header lines of one view block.
     def block_lines(self, dev, view, with_pn):
         lines = [f"LEVELSKIN {dev} {view} 0 0 {DIGEST} {DIGEST}"]
         if view == "main":
@@ -325,6 +339,7 @@ class Fixture:
             lines += self.pn_lines(dev, view)
         return lines
 
+    # Composes the full prior/post line lists.
     def compose(self, with_pn):
         lines = self.geom_lines()
         lines.append(self.view_line(self.devs[0], self.preplay, "main", 0))
@@ -341,6 +356,7 @@ class Fixture:
         return ((self.plays[0], "main"), (self.pip_play, "pip"),
                 (self.pip_play, "main"))
 
+    # Writes control and dump plane files per play/view.
     def write_roots(self):
         for play, view in self.view_plays():
             control_files, dump_files = self.view_files(view)
@@ -350,6 +366,7 @@ class Fixture:
                 for name, data in files.items():
                     (folder / name).write_bytes(data)
 
+    # Writes run.log (post) and prior.log with prefix and CRLF.
     def write_log(self):
         for name, lines in (("run.log", self.lines_post),
                             ("prior.log", self.lines_prior)):
@@ -368,6 +385,7 @@ class Fixture:
                 mutate(data)
                 path.write_bytes(bytes(data))
 
+    # Rewrites one dump plane of one view with a byte mutation.
     def rewrite_dump_plane(self, view, suffix, mutate):
         for play, folder_view in self.view_plays():
             if folder_view != view:
@@ -377,6 +395,7 @@ class Fixture:
             mutate(data)
             path.write_bytes(bytes(data))
 
+    # Rewrites logs and reruns pn.analyze, storing the report.
     def reload(self, width=W, height=H):
         self.write_log()
         self.report = pn.analyze(str(self.root / "run.log"),
@@ -392,6 +411,7 @@ def m_pn_in_control(fix):
     fix.lines_prior.append(fix.pn_line(fix.devs[1], "main", "rigid", 1))
 
 
+# Mutation: increments the control view header's draw count.
 def m_control_view_header(fix):
     for index, line in enumerate(fix.lines_prior):
         if line.startswith(f"LEVELIVE view {fix.devs[1]} "):
@@ -401,6 +421,7 @@ def m_control_view_header(fix):
             return
 
 
+# Mutation: zeroes the first control LEVELBRDF word.
 def m_control_brdf(fix):
     for index, line in enumerate(fix.lines_prior):
         if line.startswith(f"LEVELBRDF {fix.devs[1]} "):
@@ -410,6 +431,7 @@ def m_control_brdf(fix):
             return
 
 
+# Mutation: changes a control rigid material word to 0.9.
 def m_control_model_rows(fix):
     for index, line in enumerate(fix.lines_prior):
         if line.startswith(f"LEVELMODEL {fix.devs[1]} main rigid 0 "):
@@ -419,6 +441,7 @@ def m_control_model_rows(fix):
             return
 
 
+# Mutation: changes the control cut threshold word.
 def m_control_cut_rows(fix):
     for index, line in enumerate(fix.lines_prior):
         if line.startswith(f"LEVELMODELCUT {fix.devs[1]} main rigid 0 "):
@@ -428,6 +451,7 @@ def m_control_cut_rows(fix):
             return
 
 
+# Mutation: sets the last control light-data word to ffffffff.
 def m_control_light_words(fix):
     for index, line in enumerate(fix.lines_prior):
         if line.startswith(f"LEVELLIGHTDATA {fix.devs[1]} main 16 "):
@@ -437,6 +461,7 @@ def m_control_light_words(fix):
             return
 
 
+# Mutation: changes the control LEVELHANDS count to 3.
 def m_control_hands_row(fix):
     for index, line in enumerate(fix.lines_prior):
         if line.startswith(f"LEVELHANDS {fix.devs[1]} "):
@@ -446,6 +471,7 @@ def m_control_hands_row(fix):
             return
 
 
+# Mutation: drops the pip view from the prior log.
 def m_drop_pip_view_prior(fix):
     start = next(i for i, line in enumerate(fix.lines_prior)
                  if line.startswith(
@@ -455,6 +481,7 @@ def m_drop_pip_view_prior(fix):
     del fix.lines_prior[start:end]
 
 
+# Mutation: drops the skin-1 model lines from both logs.
 def m_drop_model_both(fix):
     target = f"LEVELMODEL {fix.devs[1]} main skin 1 "
     fix.lines_post = [line for line in fix.lines_post
@@ -463,12 +490,14 @@ def m_drop_model_both(fix):
                        if not line.startswith(target)]
 
 
+# Mutation: drops the skin-0 PN line (post log only).
 def m_pn_drop(fix):
     target = f"LEVELMODELPN {fix.devs[1]} main skin 0 "
     fix.lines_post = [line for line in fix.lines_post
                       if not line.startswith(target)]
 
 
+# Mutation: adds an extra rigid-2 PN line (post log).
 def m_pn_extra(fix):
     index = next(i for i, line in enumerate(fix.lines_post)
                  if line.startswith(f"LEVELMODELPN {fix.devs[1]} main rigid 1 "))
@@ -493,6 +522,7 @@ def m_pn_none(fix):
                 lines[index] = " ".join(parts)
 
 
+# Rewrites one word (by slot) of the PN line starting with prefix.
 def _rewrite_pn_word(fix, prefix, slot, value):
     for index, line in enumerate(fix.lines_post):
         if line.startswith(prefix):
@@ -503,31 +533,37 @@ def _rewrite_pn_word(fix, prefix, slot, value):
     raise AssertionError(f"no PN line {prefix!r}")
 
 
+# Mutation: PN lod 0.05, outside the allowed range.
 def m_pn_lod(fix):
     _rewrite_pn_word(fix, f"LEVELMODELPN {fix.devs[1]} main rigid 1 ",
                      5, f"{test_models.f32bits(0.05):08x}")
 
 
+# Mutation: PN factor 4.0 in place of the lod-derived factor.
 def m_pn_factor(fix):
     _rewrite_pn_word(fix, f"LEVELMODELPN {fix.devs[1]} main rigid 1 ",
                      6, f"{test_models.f32bits(4.0):08x}")
 
 
+# Mutation: zeroes one PN projection word.
 def m_pn_projection(fix):
     _rewrite_pn_word(fix, f"LEVELMODELPN {fix.devs[1]} main rigid 1 ",
                      7 + 11, "00000000")
 
 
+# Mutation: PN projection first word 1.7 (world mismatch).
 def m_pn_projection_mismatch(fix):
     _rewrite_pn_word(fix, f"LEVELMODELPN {fix.devs[1]} main rigid 1 ",
                      7, f"{test_models.f32bits(1.7):08x}")
 
 
+# Mutation: hands PN view-projection first word 2.4.
 def m_pn_hands_vp(fix):
     _rewrite_pn_word(fix, f"LEVELMODELPN {fix.devs[1]} main hands 0 ",
                      7, f"{test_models.f32bits(2.4):08x}")
 
 
+# Mutation: adds a hands PN line to the pip view.
 def m_pn_hands_pip(fix):
     last = max(i for i, line in enumerate(fix.lines_post)
                if line.startswith(f"LEVELMODELPN {fix.devs[2]} pip "))
@@ -535,6 +571,7 @@ def m_pn_hands_pip(fix):
                           fix.pn_line(fix.devs[2], "pip", "hands", 0))
 
 
+# Mutation: adds a PN line for an unsampled play.
 def m_pn_unsampled(fix):
     index = next(i for i, line in enumerate(fix.lines_post)
                  if line.startswith(f"LEVELIVE view {fix.devs[0]} "))
@@ -542,6 +579,7 @@ def m_pn_unsampled(fix):
                           fix.pn_line(fix.devs[0], "main", "rigid", 1))
 
 
+# Mutation: inserts the PN line before its model lines.
 def m_pn_before_model(fix):
     index = next(i for i, line in enumerate(fix.lines_post)
                  if line.startswith(f"LEVELIVE view {fix.devs[1]} "))
@@ -549,6 +587,7 @@ def m_pn_before_model(fix):
                           fix.pn_line(fix.devs[1], "main", "rigid", 1))
 
 
+# Mutation: duplicates the rigid-1 PN line (ordinal clash).
 def m_pn_ordinal(fix):
     last = max(i for i, line in enumerate(fix.lines_post)
                if line.startswith(f"LEVELMODELPN {fix.devs[1]} main rigid "))
@@ -556,52 +595,68 @@ def m_pn_ordinal(fix):
                           fix.pn_line(fix.devs[1], "main", "rigid", 1))
 
 
+# Mutation: flips one byte of texel 1 in main albedo.
 def m_albedo_outside(fix):
+    # Flips the first byte of texel 1.
     def flip(data):
         data[1 * 4] ^= 0xFF
     fix.rewrite_dump_plane("main", "albedo.raw", flip)
 
 
+# Mutation: NaN depth (0x7FC00000) at texel 1.
 def m_depth_nan(fix):
+    # Writes a quiet NaN into the depth texel.
     def nan(data):
         struct.pack_into("<I", data, 1 * 4, 0x7FC00000)
     fix.rewrite_dump_plane("main", "depth.raw", nan)
 
 
+# Mutation: depth 0.999999 at a background texel (not exact 1.0).
 def m_depth_background(fix):
+    # Writes 0.999999 into texel 3.
     def near_one(data):
         struct.pack_into("<f", data, 3 * 4, 0.999999)
     fix.rewrite_dump_plane("main", "depth.raw", near_one)
 
 
+# Mutation: texel 3 becomes static and nearer (0.3).
 def m_depth_nearer(fix):
+    # Tags texel 3 as static (id 7).
     def set_static(data):
         struct.pack_into("<I", data, 3 * 4, 7)
     fix.rewrite_dump_plane("main", "id.raw", set_static)
 
+    # Writes depth 0.3 at texel 3.
     def nearer(data):
         struct.pack_into("<f", data, 3 * 4, 0.3)
     fix.rewrite_dump_plane("main", "depth.raw", nearer)
 
 
+# Mutation: depth 0.6 at texel 10 (new PN pixel farther).
 def m_depth_farther(fix):
+    # Writes depth 0.6 at texel 10.
     def farther(data):
         struct.pack_into("<f", data, 10 * 4, 0.6)
     fix.rewrite_dump_plane("main", "depth.raw", farther)
 
 
+# Mutation: depth 0.05 over the hands texel (6).
 def m_depth_hands(fix):
+    # Writes depth 0.05 at texel 6.
     def over(data):
         struct.pack_into("<f", data, 6 * 4, 0.05)
     fix.rewrite_dump_plane("main", "depth.raw", over)
 
 
+# Mutation: tags texel 8 with an unresolved rigid ordinal (+9).
 def m_unresolved_ordinal(fix):
+    # Writes RIGID_TAG|9 into texel 8.
     def tag(data):
         struct.pack_into("<I", data, 8 * 4, test_models.RIGID_TAG | 9)
     fix.rewrite_view_plane("main", "id.raw", tag)
 
 
+# Mutation: flips a byte of every view's rigid receipt.
 def m_receipt_mismatch(fix):
     for play, view in fix.view_plays():
         path = fix.root / "dump" / f"f{play}" / f"{view}.rigid"
@@ -610,6 +665,7 @@ def m_receipt_mismatch(fix):
         path.write_bytes(bytes(data))
 
 
+# Mutation: flips a byte of every view's sky raw.
 def m_weather_mismatch(fix):
     for play, view in fix.view_plays():
         path = fix.root / "dump" / f"f{play}" / f"{view}.sky.raw"
@@ -624,11 +680,13 @@ def m_no_new_pn(fix):
     pn_ids = {test_models.RIGID_TAG | 1, test_models.SKIN_TAG,
               test_models.HANDS_TAG}
 
+    # Revert helper: texel 10 back to static id 7.
     def revert_new_only(data):
         struct.pack_into("<I", data, 10 * 4, 7)
     fix.rewrite_dump_plane("main", "id.raw", revert_new_only)
     fix.rewrite_dump_plane("pip", "id.raw", revert_new_only)
 
+    # Revert helper: texel 10 depth back to 0.5.
     def revert_depth(data):
         struct.pack_into("<f", data, 10 * 4, 0.5)
     fix.rewrite_dump_plane("main", "depth.raw", revert_depth)
@@ -637,6 +695,7 @@ def m_no_new_pn(fix):
     for view in ("main", "pip"):
         stripped = []
 
+        # Removes PN-tagged ids, recording the stripped texel indices.
         def remove_tags(data):
             words = list(struct.unpack(f"<{PIX}I", bytes(data)))
             for index, value in enumerate(words):
@@ -645,6 +704,7 @@ def m_no_new_pn(fix):
                     stripped.append(index)
             struct.pack_into(f"<{PIX}I", data, 0, *words)
 
+        # Sets stripped texels' depth to background 1.0.
         def background_depth(data):
             for index in stripped:
                 struct.pack_into("<f", data, index * 4, 1.0)
@@ -655,17 +715,20 @@ def m_no_new_pn(fix):
 
 # ---------------------------------------------------------------- tests
 class PnTest(unittest.TestCase):
+    # Builds a fixture in a temporary directory with the given mutation.
     def build(self, seed=1, mutate=None, weather=False):
         self.cleanup = tempfile.TemporaryDirectory()
         self.addCleanup(self.cleanup.cleanup)
         return Fixture(self.cleanup.name, seed=seed, mutate=mutate,
                        weather=weather)
 
+    # Asserts invalid status and that every given code is reported.
     def assert_invalid(self, fix, *codes):
         self.assertEqual(fix.report["status"], "invalid", fix.codes)
         for code in codes:
             self.assertIn(code, fix.codes)
 
+    # Asserts valid status with no failures.
     def assert_valid(self, fix):
         self.assertEqual(fix.report["status"], "valid", fix.codes)
         self.assertEqual(fix.report["failures"], [])
@@ -694,11 +757,13 @@ class PnTest(unittest.TestCase):
         self.assertEqual(fix.report["mode"], "pn_against_prior_cutout_control")
         self.assertEqual(fix.report["ancestor"], "702083117")
 
+    # The weather pair validates over 3 views.
     def test_valid_pair_with_weather(self):
         fix = self.build(seed=5, weather=True)
         self.assert_valid(fix)
         self.assertEqual(fix.report["totals"]["views"], 3)
 
+    # Per-view counts: 5 prior and 5 new PN pixels, no nearer/farther drift.
     def test_per_view_directions(self):
         fix = self.build(seed=7)
         view = fix.report["views"][0]
@@ -709,6 +774,7 @@ class PnTest(unittest.TestCase):
         self.assertEqual(view["receipt_draws"], {"rigid": 2, "skin": 2,
                                                  "hands": 1})
 
+    # CLI exits 0 and writes the report file.
     def test_cli_exit_zero_and_report_file(self):
         fix = self.build(seed=9)
         out = Path(fix.root) / "report.json"
@@ -723,6 +789,7 @@ class PnTest(unittest.TestCase):
         self.assertEqual(report["status"], "valid")
         self.assertEqual(report["tool"], "level_lighting_pn")
 
+    # CLI exits 1 with the PN lod mutation.
     def test_cli_invalid_exit_one(self):
         fix = self.build(seed=11, mutate=m_pn_lod)
         code = pn.main(["--log", str(fix.root / "run.log"),
@@ -732,6 +799,7 @@ class PnTest(unittest.TestCase):
                         "--pip", str(fix.pip_play), "--size", f"{W}x{H}"])
         self.assertEqual(code, 1)
 
+    # Bad CLI frame/size arguments exit 2.
     def test_cli_bad_args_exit_two(self):
         fix = self.build(seed=13)
         base = ["--log", str(fix.root / "run.log"),
@@ -750,6 +818,7 @@ class PnTest(unittest.TestCase):
                      "--frames", plays, "--size", f"{W}x{H}"])
         self.assertEqual(caught.exception.code, 2)
 
+    # Analysing at width W-1 fails as size_mismatch.
     def test_size_mismatch(self):
         fix = self.build(seed=15)
         fix.reload(width=W - 1)
@@ -760,34 +829,42 @@ class PnTest(unittest.TestCase):
         self.assert_invalid(self.build(seed=17, mutate=m_pn_in_control),
                             "pn_in_control")
 
+    # Incremented control view header fails as control_view_header.
     def test_control_view_header(self):
         self.assert_invalid(self.build(seed=19, mutate=m_control_view_header),
                             "control_view_header")
 
+    # Zeroed control BRDF word fails as control_brdf.
     def test_control_brdf(self):
         self.assert_invalid(self.build(seed=23, mutate=m_control_brdf),
                             "control_brdf")
 
+    # Changed control model word fails as control_model_rows.
     def test_control_model_rows(self):
         self.assert_invalid(self.build(seed=29, mutate=m_control_model_rows),
                             "control_model_rows")
 
+    # Changed control cut word fails as control_cut_rows.
     def test_control_cut_rows(self):
         self.assert_invalid(self.build(seed=31, mutate=m_control_cut_rows),
                             "control_cut_rows")
 
+    # Changed control light word fails as control_light_words.
     def test_control_light_words(self):
         self.assert_invalid(self.build(seed=37, mutate=m_control_light_words),
                             "control_light_words")
 
+    # Changed control hands count fails as control_hands_row.
     def test_control_hands_row(self):
         self.assert_invalid(self.build(seed=41, mutate=m_control_hands_row),
                             "control_hands_row")
 
+    # Dropping the prior pip view fails as pair_view_sequence.
     def test_drop_pip_view_in_prior(self):
         self.assert_invalid(self.build(seed=43, mutate=m_drop_pip_view_prior),
                             "pair_view_sequence")
 
+    # Dropping skin-1 from both logs fails as model_count_mismatch.
     def test_drop_model_in_both_logs(self):
         self.assert_invalid(self.build(seed=47, mutate=m_drop_model_both),
                             "model_count_mismatch")
@@ -797,46 +874,57 @@ class PnTest(unittest.TestCase):
         self.assert_invalid(self.build(seed=53, mutate=m_pn_drop),
                             "pn_correspondence")
 
+    # An extra PN line fails as pn_correspondence.
     def test_pn_correspondence_extra(self):
         self.assert_invalid(self.build(seed=59, mutate=m_pn_extra),
                             "pn_correspondence")
 
+    # No PN lines at all fail as pn_none (via m_pn_none).
     def test_pn_none(self):
         self.assert_invalid(self.build(seed=61, mutate=m_pn_none), "pn_none")
 
+    # PN lod 0.05 fails as pn_lod_range.
     def test_pn_lod_range(self):
         self.assert_invalid(self.build(seed=67, mutate=m_pn_lod),
                             "pn_lod_range")
 
+    # PN factor 4.0 fails as pn_factor.
     def test_pn_factor(self):
         self.assert_invalid(self.build(seed=71, mutate=m_pn_factor),
                             "pn_factor")
 
+    # A zeroed PN projection word fails as pn_projection.
     def test_pn_projection(self):
         self.assert_invalid(self.build(seed=73, mutate=m_pn_projection),
                             "pn_projection")
 
+    # PN projection 1.7 fails as pn_projection_mismatch.
     def test_pn_projection_world_mismatch(self):
         self.assert_invalid(self.build(seed=79,
                                        mutate=m_pn_projection_mismatch),
                             "pn_projection_mismatch")
 
+    # Hands PN VP 2.4 fails as pn_hands_vp_mismatch.
     def test_pn_hands_vp_mismatch(self):
         self.assert_invalid(self.build(seed=83, mutate=m_pn_hands_vp),
                             "pn_hands_vp_mismatch")
 
+    # A hands PN line in pip fails as pn_hands_in_pip.
     def test_pn_hands_in_pip(self):
         self.assert_invalid(self.build(seed=89, mutate=m_pn_hands_pip),
                             "pn_hands_in_pip")
 
+    # A PN line for an unsampled play fails as pn_unsampled.
     def test_pn_unsampled(self):
         self.assert_invalid(self.build(seed=97, mutate=m_pn_unsampled),
                             "pn_unsampled")
 
+    # A PN line before its model lines fails as pn_before_model.
     def test_pn_before_model(self):
         self.assert_invalid(self.build(seed=101, mutate=m_pn_before_model),
                             "pn_before_model")
 
+    # A duplicated PN ordinal fails as pn_ordinal.
     def test_pn_ordinal(self):
         self.assert_invalid(self.build(seed=103, mutate=m_pn_ordinal),
                             "pn_ordinal")
@@ -846,40 +934,49 @@ class PnTest(unittest.TestCase):
         self.assert_invalid(self.build(seed=107, mutate=m_albedo_outside),
                             "outside_mismatch_albedo")
 
+    # NaN depth fails as depth_invalid.
     def test_depth_nan(self):
         self.assert_invalid(self.build(seed=109, mutate=m_depth_nan),
                             "depth_invalid")
 
+    # Background depth 0.999999 fails as depth_background.
     def test_depth_background_not_exact(self):
         self.assert_invalid(self.build(seed=113, mutate=m_depth_background),
                             "depth_background")
 
+    # A nearer uncovered texel fails as depth_nearer.
     def test_depth_uncovered_nearer(self):
         self.assert_invalid(self.build(seed=127, mutate=m_depth_nearer),
                             "depth_nearer")
 
+    # A farther new PN texel fails as depth_farther.
     def test_depth_new_pn_farther(self):
         self.assert_invalid(self.build(seed=131, mutate=m_depth_farther),
                             "depth_farther")
 
+    # Depth over the hands texel fails as depth_hands.
     def test_depth_hands_over(self):
         self.assert_invalid(self.build(seed=137, mutate=m_depth_hands),
                             "depth_hands")
 
+    # An unresolved animated ordinal fails both unresolved codes.
     def test_unresolved_animated_ordinal(self):
         self.assert_invalid(self.build(seed=139, mutate=m_unresolved_ordinal),
                             "unresolved_animated_id",
                             "control_unresolved_animated_id")
 
+    # A flipped receipt byte fails as receipt_byte_mismatch.
     def test_receipt_byte_mismatch(self):
         self.assert_invalid(self.build(seed=149, mutate=m_receipt_mismatch),
                             "receipt_byte_mismatch")
 
+    # A flipped sky byte fails as pair_byte_mismatch.
     def test_weather_byte_mismatch(self):
         self.assert_invalid(
             self.build(seed=151, mutate=m_weather_mismatch, weather=True),
             "pair_byte_mismatch")
 
+    # No new PN pixels fail as no_pn_new_pixels (via m_no_new_pn).
     def test_no_new_pn_pixels(self):
         self.assert_invalid(self.build(seed=157, mutate=m_no_new_pn),
                             "no_pn_new_pixels")

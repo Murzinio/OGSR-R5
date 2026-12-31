@@ -108,6 +108,7 @@ FORMATS = {
 }
 
 
+# Any texture-name, family or size validation failure.
 class TextureError(Exception):
     pass
 
@@ -132,6 +133,7 @@ def chunk_map(buf: bytes, what: str):
     return chunks
 
 
+# Decodes a texture name as non-empty ASCII; TextureError otherwise.
 def normalize_name(raw: bytes, where: str) -> str:
     try:
         name = raw.decode("ascii")
@@ -272,6 +274,7 @@ def parse_shaders_ltx(path: Path):
     return sections
 
 
+# Classifies a material family as base, foliage-base or special kind.
 def classify_family(family: str, foliage: bool = False) -> int:
     fam = family.lower()
     if fam in BASE_FAMILIES:
@@ -348,10 +351,13 @@ def build_surface_model(shader_count, entries, sections, foliage: bool = False):
     return {"names": names, "binds": binds}
 
 
+# Number of mips in a full chain for a width x height texture.
 def full_mip_count(width: int, height: int) -> int:
     return max(width, height).bit_length()  # floor(log2(max)) + 1
 
 
+# Bytes of one mip (block formats round up to 4x4 blocks); rejects
+# chains reaching MAX_BYTES.
 def mip_bytes(fmt: str, width: int, height: int) -> int:
     kind, size = FORMATS[fmt]
     if kind == "block":
@@ -363,6 +369,7 @@ def mip_bytes(fmt: str, width: int, height: int) -> int:
     return n
 
 
+# Total bytes of the active mip chain; TextureError on overflow.
 def active_bytes(fmt: str, width: int, height: int, mip_count: int) -> int:
     total = 0
     for i in range(mip_count):
@@ -627,6 +634,7 @@ def compare_pair(native: dict, r4: dict):
             raise TextureError("pair LEVELMAT bind rows mismatch")
 
 
+# CLI: offline LEVELTEX validator over a level directory and log.
 def main(argv=None):
     ap = argparse.ArgumentParser(description="Offline LEVELTEX validator (CPU, stdlib only).")
     ap.add_argument("--level-dir", required=True, type=Path, help="dir with the level source file")

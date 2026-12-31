@@ -49,19 +49,23 @@ STAGES = {MODE_FLAT: 1, MODE_AREF: 1, MODE_BUMP: 2, MODE_CLASSIC: 3,
           MODE_DETAIL_CLASSIC: 6, MODE_HUD: 2}
 
 
+# Float32 bits of a value.
 def f32bits(value):
     return struct.unpack("<I", struct.pack("<f", float(value)))[0]
 
 
+# Words as space-separated 8-hex strings.
 def hex_words(words):
     return " ".join(f"{word & 0xFFFFFFFF:08x}" for word in words)
 
 
+# FP16 bytes of a float32 bit pattern.
 def half_bytes(float32_bits):
     value = np.array([float32_bits & 0xFFFFFFFF], dtype="<u4").view("<f4")[0]
     return np.array([np.float16(value)], dtype="<f2").tobytes()
 
 
+# Position-plane word packing hemi and material codes.
 def position_word(hemi, code):
     return half_bytes(gbuffer.pack_hemi_mtl_bits(hemi, code))
 
@@ -97,6 +101,7 @@ class Fixture:
     LEVELMODELCUT rows) and prior.log the prior run's log.
     """
 
+    # Seeded model fixture: two plays, cutout mode switches the roots.
     def __init__(self, root, seed=1, mutate=None, cutout=False):
         self.rng = random.Random(seed * 104729 + 7919)
         self.cutout = cutout
@@ -159,12 +164,14 @@ class Fixture:
         return {"rigid": RIGID_TAG, "skin": SKIN_TAG, "hands": HANDS_TAG}[kind] | \
             ordinal
 
+    # The binding entry for (kind, ordinal), or KeyError.
     def binding_at(self, kind, ordinal):
         for entry in self.bindings:
             if entry[0] == kind and entry[1] == ordinal:
                 return entry
         raise KeyError((kind, ordinal))
 
+    # Builds depth (finite, in [0,1)) and random plane bytes.
     def build_planes(self):
         # Hardware depth is finite within [0, 1); the cutout rules compare
         # against it, so the fixture never writes NaN or out-of-range words.
@@ -181,6 +188,7 @@ class Fixture:
         self.trees = bytes(self.rng.randrange(256) for _ in range(24))
         base_rgb = bytes(self.rng.randrange(256) for _ in range(PIX * 3))
 
+        # Interleaves RGB bytes with alpha per texel.
         def rgba(rgb, alpha):
             out = bytearray(PIX * 4)
             out[0::4] = rgb[0::3]
@@ -189,6 +197,7 @@ class Fixture:
             out[3::4] = alpha
             return bytes(out)
 
+        # Id plane: static texel 7, tagged and animated texels by kind.
         def planes(view):
             ids = [0] * PIX
             ids[self.static_pixel] = 7
@@ -270,6 +279,7 @@ class Fixture:
                   for key, rows, repaired, nonfinite in self.redeclarations]
         return lines
 
+    # LEVELBRDF plus LEVELMODEL lines per binding (hands not in pip).
     def model_lines(self, dev, view):
         lines = [f"LEVELBRDF {dev} {view} " + hex_words([f32bits(0.5)] * 8)]
         for kind, ordinal, entry in [(b[0], b[1], b) for b in self.bindings
@@ -286,6 +296,7 @@ class Fixture:
                          " " + " ".join(tex))
         return lines
 
+    # One LEVELIVE view line.
     def view_line(self, dev, play, view, draws):
         return f"LEVELIVE view {dev} {play} {view} 15 7 {W} {H} {draws} " \
             f"{DIGEST} {VP16}"
@@ -302,12 +313,14 @@ class Fixture:
                                  f"{threshold:08x}")
         return lines
 
+    # Builds all log lines; returns the compose closure.
     def build_lines(self):
         geoms = self.geom_lines()
         main_models = self.model_lines(self.devs[1], "main")
         pip_models = self.model_lines(self.devs[2], "pip")
         main2_models = self.model_lines(self.devs[2], "main")
 
+        # Composes lines with or without the cut lines.
         def compose(with_cuts):
             lines = list(geoms)
             lines.append(self.view_line(self.devs[0], self.preplay, "main", 0))
@@ -328,6 +341,7 @@ class Fixture:
         self.lines_prior = compose(False)
         self.lines = compose(self.cutout)
 
+    # Full log text with prefix and CRLF.
     def log_text(self):
         return "".join(self.prefix + line + "\r\n" for line in self.lines)
 
@@ -336,6 +350,7 @@ class Fixture:
         return ((self.plays[0], "main"), (self.pip_play, "pip"),
                 (self.pip_play, "main"))
 
+    # Receipt files of one view (issued, trees, rigid, skin).
     def _receipts(self, view):
         files = {
             f"{view}.issued": self.issued,
@@ -347,6 +362,7 @@ class Fixture:
             files["main.hands"] = skin_receipt(self.hands_draws)
         return files
 
+    # Writes the whole fixture: log, planes and receipts.
     def write(self):
         self.write_log()
         if self.cutout:
@@ -419,6 +435,7 @@ class Fixture:
             files.update(self._receipts(view))
         return prior, post
 
+    # Writes cutout roots: dump gets post, control gets prior planes.
     def write_cutout_roots(self):
         for play, view in self.view_plays():
             base = self.plane_main if view == "main" else self.plane_pip
@@ -436,6 +453,7 @@ class Fixture:
             if path.exists():
                 path.write_bytes(data)
 
+    # Writes run.log, and prior.log in cutout mode.
     def write_log(self):
         (self.root / "run.log").write_bytes(self.log_text().encode("utf-8"))
         if self.cutout:
@@ -443,6 +461,7 @@ class Fixture:
                             for line in self.lines_prior)
             (self.root / "prior.log").write_bytes(prior.encode("utf-8"))
 
+    # Rewrites one plane in dump (and control when bytes are given).
     def rewrite_plane(self, suffix, dump_bytes, control_bytes=None):
         for play, view in self.view_plays():
             (self.root / "dump" / f"f{play}" / f"{view}.{suffix}") \
@@ -451,12 +470,14 @@ class Fixture:
                 (self.root / "control" / f"f{play}" / f"{view}.{suffix}") \
                     .write_bytes(control_bytes)
 
+    # Rewrites one receipt file in both dump and control.
     def rewrite_receipt(self, name, blob):
         for play, view in self.view_plays():
             if name in self._receipts(view):
                 for side in ("dump", "control"):
                     (self.root / side / f"f{play}" / name).write_bytes(blob)
 
+    # Rewrites the id plane of one view in both sides.
     def rewrite_ids(self, view, ids):
         data = struct.pack(f"<{PIX}I", *ids)
         for play, name in self.view_plays():
@@ -465,6 +486,7 @@ class Fixture:
             for side in ("dump", "control"):
                 (self.root / side / f"f{play}" / f"{view}.id.raw").write_bytes(data)
 
+    # Rewrites the albedo plane of one view in both sides.
     def rewrite_albedo(self, dump_bytes, control_bytes):
         for play, view in self.view_plays():
             (self.root / "dump" / f"f{play}" / f"{view}.albedo.raw") \
@@ -472,6 +494,7 @@ class Fixture:
             (self.root / "control" / f"f{play}" / f"{view}.albedo.raw") \
                 .write_bytes(control_bytes)
 
+    # Rewrites fields (by slot) of the model line with the given prefix.
     def rewrite_model_line(self, prefix, slot_map):
         for index, line in enumerate(self.lines):
             if line.startswith(prefix):
@@ -482,6 +505,7 @@ class Fixture:
                 return
         raise AssertionError(f"no model line {prefix!r}")
 
+    # Reruns models.analyze (cutout aware) and stores the report.
     def reload(self):
         if self.cutout:
             self.report = models.analyze(
@@ -511,6 +535,7 @@ def m_row_bad_hex(fix):
     fix.write_log()
 
 
+# Mutation: drops the last token of the first LEVELMODEL line.
 def m_row_tokens(fix):
     for index, line in enumerate(fix.lines):
         if line.startswith("LEVELMODEL "):
@@ -519,6 +544,7 @@ def m_row_tokens(fix):
     fix.write_log()
 
 
+# Mutation: moves the LEVELBRDF line after the model lines.
 def m_model_before_brdf(fix):
     dev = str(fix.devs[1])
     brdf_index = next(index for index, line in enumerate(fix.lines)
@@ -530,6 +556,7 @@ def m_model_before_brdf(fix):
     fix.write_log()
 
 
+# Mutation: changes a model line's dev to 424242.
 def m_model_key(fix):
     for index, line in enumerate(fix.lines):
         if line.startswith("LEVELMODEL "):
@@ -540,6 +567,7 @@ def m_model_key(fix):
     fix.write_log()
 
 
+# Mutation: deletes the last hands model line.
 def m_drop_last_model(fix):
     dev = str(fix.devs[2])
     last = max(index for index, line in enumerate(fix.lines)
@@ -548,11 +576,13 @@ def m_drop_last_model(fix):
     fix.write_log()
 
 
+# Mutation: rigid-1 ordinal becomes 5 (gap).
 def m_ordinal_gap(fix):
     fix.rewrite_model_line(f"LEVELMODEL {fix.devs[1]} main rigid 1 ", {4: "5"})
     fix.write_log()
 
 
+# Mutation: moves rigid lines after skin lines (kind order).
 def m_kind_regress(fix):
     dev = str(fix.devs[1])
     rigid = [line for line in fix.lines
@@ -565,6 +595,7 @@ def m_kind_regress(fix):
     fix.write_log()
 
 
+# Mutation: replaces a geometry hash with a random one.
 def m_geom_unknown(fix):
     for index, line in enumerate(fix.lines):
         if line.startswith("LEVELMODEL "):
@@ -575,6 +606,7 @@ def m_geom_unknown(fix):
     fix.write_log()
 
 
+# Mutation: moves a geometry declaration after its use.
 def m_use_before_decl(fix):
     key = fix.geoms["s1"][0]
     fix.lines = [line for line in fix.lines
@@ -583,22 +615,26 @@ def m_use_before_decl(fix):
     fix.write_log()
 
 
+# Mutation: redeclares r0 geometry with rows+1.
 def m_geom_conflict(fix):
     hash16, rows, _, _ = fix.geoms["r0"]
     fix.lines.append(f"LEVELMODELGEOM {hash16} {rows + 1} 0 0")
     fix.write_log()
 
 
+# Mutation: geometry rows 0 on the first declaration.
 def m_geom_rows_range(fix):
     fix.lines[0] = f"LEVELMODELGEOM {fix.geoms['r0'][0]} 0 0 0"
     fix.write_log()
 
 
+# Mutation: geometry counts '10 4 9' (order violated).
 def m_geom_counts_order(fix):
     fix.lines[0] = f"LEVELMODELGEOM {fix.geoms['r0'][0]} 10 4 9"
     fix.write_log()
 
 
+# Mutation: nine max-row geometry declarations (budget).
 def m_geom_budget(fix):
     for _ in range(9):
         fix.lines.insert(0, f"LEVELMODELGEOM {fix.rng.getrandbits(64):016x} "
@@ -606,6 +642,7 @@ def m_geom_budget(fix):
     fix.write_log()
 
 
+# Mutation: floods geometry declarations past the maximum.
 def m_decls_exceeded(fix):
     extra = models.MAX_GEOM_DECLARATIONS + 1 - len(fix.geoms) - \
         len(fix.redeclarations)
@@ -614,68 +651,80 @@ def m_decls_exceeded(fix):
     fix.write_log()
 
 
+# Mutation: first model mode becomes 10 (unknown).
 def m_mode_unknown(fix):
     fix.rewrite_model_line("LEVELMODEL ", {5: "10"})
     fix.write_log()
 
 
+# Mutation: rigid-0 mode becomes HUD (8) with a random slot.
 def m_hud_on_rigid(fix):
     fix.rewrite_model_line(f"LEVELMODEL {fix.devs[1]} main rigid 0 ",
                            {5: "8", 17: f"{fix.rng.getrandbits(64):016x}"})
     fix.write_log()
 
 
+# Mutation: hands-0 mode becomes Flat (1).
 def m_flat_on_hands(fix):
     fix.rewrite_model_line(f"LEVELMODEL {fix.devs[1]} main hands 0 ",
                            {5: "1", 17: ZERO16})
     fix.write_log()
 
 
+# Mutation: material word 1.5 (out of range).
 def m_material_oob(fix):
     fix.rewrite_model_line("LEVELMODEL ", {7: f"{f32bits(1.5):08x}"})
     fix.write_log()
 
 
+# Mutation: hemisphere word -0.5.
 def m_neg_hemisphere(fix):
     fix.rewrite_model_line("LEVELMODEL ", {14: f"{f32bits(-0.5):08x}"})
     fix.write_log()
 
 
+# Mutation: skin-1 detail scale 0.0.
 def m_scale_zero_detail(fix):
     fix.rewrite_model_line(f"LEVELMODEL {fix.devs[1]} main skin 1 ",
                            {8: f"{f32bits(0.0):08x}"})
     fix.write_log()
 
 
+# Mutation: rigid-1 (Bump) scale 2.0.
 def m_scale_on_bump(fix):
     fix.rewrite_model_line(f"LEVELMODEL {fix.devs[1]} main rigid 1 ",
                            {8: f"{f32bits(2.0):08x}"})
     fix.write_log()
 
 
+# Mutation: skin-0 parallax 0.75 (out of range).
 def m_parallax_oob(fix):
     fix.rewrite_model_line(f"LEVELMODEL {fix.devs[1]} main skin 0 ",
                            {9: f"{f32bits(0.75):08x}"})
     fix.write_log()
 
 
+# Mutation: rigid-1 (Bump) parallax 0.25.
 def m_parallax_on_bump(fix):
     fix.rewrite_model_line(f"LEVELMODEL {fix.devs[1]} main rigid 1 ",
                            {9: f"{f32bits(0.25):08x}"})
     fix.write_log()
 
 
+# Mutation: first model's used slot becomes zero hash.
 def m_slot_zero(fix):
     fix.rewrite_model_line("LEVELMODEL ", {16: ZERO16})
     fix.write_log()
 
 
+# Mutation: rigid-0's unused slot gets a random hash.
 def m_slot_extra(fix):
     fix.rewrite_model_line(f"LEVELMODEL {fix.devs[1]} main rigid 0 ",
                            {17: f"{fix.rng.getrandbits(64):016x}"})
     fix.write_log()
 
 
+# Mutation: swaps geometry-hash and slot-hash fields.
 def m_swapped_hash_roles(fix):
     for index, line in enumerate(fix.lines):
         if line.startswith("LEVELMODEL "):
@@ -686,16 +735,19 @@ def m_swapped_hash_roles(fix):
     fix.write_log()
 
 
+# Mutation: truncates skin receipts by 4 bytes (both views).
 def m_skin_truncated(fix):
     fix.rewrite_receipt("main.skin", skin_receipt(fix.skin_draws)[:-4])
     fix.rewrite_receipt("pip.skin", skin_receipt(fix.skin_draws)[:-4])
 
 
+# Mutation: truncates rigid receipts by 4 bytes.
 def m_rigid_truncated(fix):
     fix.rewrite_receipt("main.rigid", rigid_receipt(fix.rigid_draws)[:-4])
     fix.rewrite_receipt("pip.rigid", rigid_receipt(fix.rigid_draws)[:-4])
 
 
+# Mutation: rigid receipt first ordinal becomes 1.
 def m_receipt_ordinal(fix):
     blob = rigid_receipt(fix.rigid_draws)
     words = list(struct.unpack(f"<{len(blob) // 4}I", blob))
@@ -705,6 +757,7 @@ def m_receipt_ordinal(fix):
     fix.rewrite_receipt("pip.rigid", blob)
 
 
+# Mutation: skin receipt boneCount becomes 0.
 def m_receipt_bounds(fix):
     blob = skin_receipt(fix.skin_draws)
     words = list(struct.unpack(f"<{len(blob) // 4}I", blob))
@@ -714,6 +767,7 @@ def m_receipt_bounds(fix):
     fix.rewrite_receipt("pip.skin", blob)
 
 
+# Mutation: wrong material code at texel 2 of the position plane.
 def m_wrong_material_pixel(fix):
     pixel = 2
     position = bytearray(fix.plane_main["position.raw"])
@@ -721,12 +775,14 @@ def m_wrong_material_pixel(fix):
     fix.rewrite_plane("position.raw", bytes(position))
 
 
+# Mutation: texel 2 albedo alpha becomes 3 (gloss byte).
 def m_wrong_gloss(fix):
     alb = bytearray(fix.plane_main["albedo.dump"])
     alb[2 * 4 + 3] = 3
     fix.rewrite_albedo(bytes(alb), fix.plane_main["albedo.control"])
 
 
+# Mutation: writes dump albedo into control too (no change).
 def m_unchanged(fix):
     for play, view in fix.view_plays():
         planes = fix.plane_main if view == "main" else fix.plane_pip
@@ -735,35 +791,41 @@ def m_unchanged(fix):
                 .write_bytes(planes["albedo.dump"])
 
 
+# Mutation: colour plane identical to control (no display change).
 def m_no_display_change(fix):
     fix.rewrite_plane("color.raw", fix.plane_main["control.color.raw"],
                       fix.plane_main["control.color.raw"])
 
 
+# Mutation: flips a byte outside the animated texels (scene).
 def m_outside_change(fix):
     scene = bytearray(fix.scene)
     scene[20 * 8] ^= 0xFF
     fix.rewrite_plane("scene.raw", bytes(scene))
 
 
+# Mutation: flips the static texel's albedo byte.
 def m_static_change(fix):
     alb = bytearray(fix.plane_main["albedo.dump"])
     alb[fix.static_pixel * 4] ^= 0x55
     fix.rewrite_albedo(bytes(alb), fix.plane_main["albedo.control"])
 
 
+# Mutation: tags texel 12 as hands in the pip view.
 def m_hands_in_pip(fix):
     ids = list(struct.unpack(f"<{PIX}I", fix.plane_pip["id.raw"]))
     ids[12] = HANDS_TAG | 0
     fix.rewrite_ids("pip", ids)
 
 
+# Mutation: tags texel 2 with unresolved rigid ordinal 9.
 def m_unresolved_id(fix):
     ids = list(struct.unpack(f"<{PIX}I", fix.plane_main["id.raw"]))
     ids[2] = RIGID_TAG | 9
     fix.rewrite_ids("main", ids)
 
 
+# Adds sky/weather planes to every view (optionally one side only).
 def add_weather(fix, both_sides=True, same_bytes=True):
     sky = bytes(fix.rng.randrange(256) for _ in range(PIX * 8))
     weather = bytes(fix.rng.randrange(256) for _ in range(PIX * 8))
@@ -781,6 +843,8 @@ def add_weather(fix, both_sides=True, same_bytes=True):
             (folder / f"{view}.weather.raw").write_bytes(weather)
 
 
+# Mutation: adds a cut row with the default (wrong) threshold in
+# default mode.
 def m_cut_row_default(fix):
     fix.lines.append(f"LEVELMODELCUT {fix.devs[1]} main rigid 0 "
                      f"{f32bits(0.78431):08x}")
@@ -793,10 +857,12 @@ def c_side_bytes(fix, view, name):
     return bytearray((fix.root / "dump" / f"f{play}" / name).read_bytes())
 
 
+# Writes one named side file of a cutout fixture.
 def c_write_side(fix, view, name, data):
     fix.rewrite_side("dump", name, bytes(data))
 
 
+# Mutation: drops the threshold field of the cut row.
 def c_missing_threshold(fix):
     for index, line in enumerate(fix.lines):
         if line.startswith("LEVELMODELCUT "):
@@ -805,6 +871,7 @@ def c_missing_threshold(fix):
     fix.write_log()
 
 
+# Mutation: cut threshold 0.5 instead of the pinned value.
 def c_wrong_threshold(fix):
     for index, line in enumerate(fix.lines):
         if line.startswith("LEVELMODELCUT "):
@@ -815,6 +882,7 @@ def c_wrong_threshold(fix):
     fix.write_log()
 
 
+# Mutation: cut threshold 200/255 (the old value).
 def c_old_threshold(fix):
     for index, line in enumerate(fix.lines):
         if line.startswith("LEVELMODELCUT "):
@@ -825,24 +893,28 @@ def c_old_threshold(fix):
     fix.write_log()
 
 
+# Mutation: removes all LEVELMODELCUT lines.
 def c_missed_mode(fix):
     fix.lines = [line for line in fix.lines
                  if not line.startswith("LEVELMODELCUT ")]
     fix.write_log()
 
 
+# Mutation: tags the static texel as foreign (id 8) on one side.
 def c_foreign_pixel(fix):
     ids = list(struct.unpack(f"<{PIX}I", fix.plane_main["id.raw"]))
     ids[fix.static_pixel] = 8
     c_write_side(fix, "main", "main.id.raw", struct.pack(f"<{PIX}I", *ids))
 
 
+# Mutation: flips a depth bit at a retained id.
 def c_retained_depth(fix):
     words = c_side_bytes(fix, "main", "main.depth.raw")
     words[5 * 4] ^= 0x01
     c_write_side(fix, "main", "main.depth.raw", words)
 
 
+# Mutation: makes the second cut texel shallower than prior.
 def c_shallower(fix):
     prior = struct.unpack(f"<{PIX}I", fix.plane_main["depth.raw"])
     old = struct.unpack("<f", struct.pack("<I", prior[fix.cut_pixels[1]]))[0]
@@ -852,6 +924,7 @@ def c_shallower(fix):
     c_write_side(fix, "main", "main.depth.raw", words)
 
 
+# Mutation: NaN depth (0x7FC00000) at a cut texel.
 def c_depth_nonfinite(fix):
     words = c_side_bytes(fix, "main", "main.depth.raw")
     words[fix.cut_pixels[1] * 4:fix.cut_pixels[1] * 4 + 4] = \
@@ -859,6 +932,7 @@ def c_depth_nonfinite(fix):
     c_write_side(fix, "main", "main.depth.raw", words)
 
 
+# Mutation: background depth 0.999 at the first cut texel.
 def c_background_depth(fix):
     words = c_side_bytes(fix, "main", "main.depth.raw")
     words[fix.cut_pixels[0] * 4:fix.cut_pixels[0] * 4 + 4] = \
@@ -866,6 +940,7 @@ def c_background_depth(fix):
     c_write_side(fix, "main", "main.depth.raw", words)
 
 
+# Mutation: copies prior planes unchanged (no cutout change).
 def c_no_change(fix):
     for play, view in fix.view_plays():
         base = fix.plane_main if view == "main" else fix.plane_pip
@@ -878,11 +953,13 @@ def c_no_change(fix):
             (folder / f"{view}.{suffix}").write_bytes(data)
 
 
+# Mutation: adds cut rows to the control (prior) log.
 def c_cut_rows_in_control(fix):
     fix.lines_prior += fix.cut_lines(fix.devs[1], "main")
     fix.write_log()
 
 
+# Mutation: randomizes a control model line's slot hash.
 def c_control_model_rows(fix):
     for index, line in enumerate(fix.lines_prior):
         if line.startswith("LEVELMODEL "):
@@ -893,6 +970,7 @@ def c_control_model_rows(fix):
     fix.write_log()
 
 
+# Mutation: reveals material code 0.5 at the revealed texel.
 def c_revealed_material(fix):
     reveal = fix.cut_pixels[1]
     position = c_side_bytes(fix, "main", "main.position.raw")
@@ -900,6 +978,7 @@ def c_revealed_material(fix):
     c_write_side(fix, "main", "main.position.raw", position)
 
 
+# Mutation: flips albedo at a retained rigid texel (4).
 def c_retained_plane_change(fix):
     pixel = 4  # rigid 1 tag, id retained by the cut
     albedo = c_side_bytes(fix, "main", "main.albedo.raw")
@@ -909,20 +988,24 @@ def c_retained_plane_change(fix):
 
 # ---------------------------------------------------------------- tests
 class ModelsTest(unittest.TestCase):
+    # Builds a default-mode fixture in a temporary directory.
     def build(self, **kwargs):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         return Fixture(temporary.name, **kwargs)
 
+    # Builds a cutout-mode fixture in a temporary directory.
     def build_cutout(self, **kwargs):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         return Fixture(temporary.name, cutout=True, **kwargs)
 
+    # Asserts invalid status and the given failure code.
     def assert_invalid(self, fix, code):
         self.assertEqual(fix.report["status"], "invalid", fix.report["failures"])
         self.assertIn(code, fix.codes_list)
 
+    # The valid pair passes over 3 views.
     def test_valid_pair_passes(self):
         fix = self.build(seed=11)
         self.assertEqual(fix.report["status"], "valid", fix.report["failures"])
@@ -946,6 +1029,8 @@ class ModelsTest(unittest.TestCase):
         self.assertNotIn("hands", pip["receipts"])
         self.assertEqual(pip["hands_visible"], 0)
 
+    # Declaration accounting counts every geometry row including
+    # redeclarations and repairs.
     def test_declaration_accounting_counts_every_row(self):
         fix = self.build(seed=13)
         self.assertEqual(fix.report["status"], "valid", fix.report["failures"])
@@ -971,6 +1056,8 @@ class ModelsTest(unittest.TestCase):
         for kind in ("rigid", "skin", "hands"):
             self.assertGreater(totals[f"{kind}_visible"], 0)
 
+    # Quiet and alpha-only texels stay valid; animated counts include
+    # tagged unchanged texels.
     def test_quiet_and_alpha_only_pixels_stay_valid(self):
         fix = self.build(seed=17)
         main = fix.report["views"][0]
@@ -981,6 +1068,7 @@ class ModelsTest(unittest.TestCase):
         self.assertEqual(main["color_changed_animated"], 1)
         self.assertEqual(fix.report["status"], "valid", fix.report["failures"])
 
+    # The weather pair passes with sky.raw identical in every view.
     def test_weather_pair_passes(self):
         fix = self.build(seed=19)
         add_weather(fix)
@@ -990,18 +1078,21 @@ class ModelsTest(unittest.TestCase):
             self.assertIn("sky.raw", view["identical"])
             self.assertIn("weather.raw", view["identical"])
 
+    # Weather bytes differing between sides fail pair_byte_mismatch.
     def test_weather_mismatch(self):
         fix = self.build(seed=23)
         add_weather(fix, same_bytes=False)
         fix.reload()
         self.assert_invalid(fix, "pair_byte_mismatch")
 
+    # Weather on the dump side only fails as missing_file.
     def test_weather_one_side_only(self):
         fix = self.build(seed=29)
         add_weather(fix, both_sides=False)
         fix.reload()
         self.assert_invalid(fix, "missing_file")
 
+    # CLI exits 0 and writes the report file.
     def test_cli_exit_zero_and_output_file(self):
         fix = self.build(seed=31)
         out = Path(fix.root) / "report.json"
@@ -1014,6 +1105,7 @@ class ModelsTest(unittest.TestCase):
         report = json.loads(out.read_text(encoding="utf-8"))
         self.assertEqual(report["status"], "valid")
 
+    # CLI exits 1 with the zero-slot mutation.
     def test_cli_invalid_exit_one(self):
         fix = self.build(seed=37, mutate=m_slot_zero)
         code = models.main(["--log", str(fix.root / "run.log"), "--dump",
@@ -1022,6 +1114,7 @@ class ModelsTest(unittest.TestCase):
                             "--pip", str(fix.pip_play), "--size", f"{W}x{H}"])
         self.assertEqual(code, 1)
 
+    # Bad frames/size arguments exit 2.
     def test_cli_bad_args_exit_two(self):
         fix = self.build(seed=41)
         base = ["--log", str(fix.root / "run.log"), "--dump", str(fix.dump),
@@ -1032,158 +1125,197 @@ class ModelsTest(unittest.TestCase):
         self.assertEqual(models.main(base + ["--frames", "1,1"]), 2)
         self.assertEqual(models.main(base + ["--frames", plays, "--size", "0x4"]), 2)
 
+    # A bad hex word fails as line_malformed (via m_row_bad_hex).
     def test_row_malformed_hex(self):
         self.assert_invalid(self.build(seed=43, mutate=m_row_bad_hex),
                             "line_malformed")
 
+    # A short LEVELMODEL line fails as line_malformed.
     def test_row_token_count(self):
         self.assert_invalid(self.build(seed=47, mutate=m_row_tokens),
                             "line_malformed")
 
+    # Model lines before BRDF fail as model_before_brdf.
     def test_model_before_brdf(self):
         self.assert_invalid(self.build(seed=53, mutate=m_model_before_brdf),
                             "model_before_brdf")
 
+    # Dev 424242 fails as model_key_mismatch.
     def test_model_key_mismatch(self):
         self.assert_invalid(self.build(seed=59, mutate=m_model_key),
                             "model_key_mismatch")
 
+    # A dropped hands model fails as model_count_mismatch.
     def test_model_count_mismatch(self):
         self.assert_invalid(self.build(seed=61, mutate=m_drop_last_model),
                             "model_count_mismatch")
 
+    # Ordinal 5 in place of 1 fails as model_ordinal.
     def test_model_ordinal(self):
         self.assert_invalid(self.build(seed=67, mutate=m_ordinal_gap),
                             "model_ordinal")
 
+    # Rigid after skin fails as model_kind_order.
     def test_model_kind_order(self):
         self.assert_invalid(self.build(seed=71, mutate=m_kind_regress),
                             "model_kind_order")
 
+    # A random geometry hash fails as model_geom_unknown.
     def test_model_geom_unknown(self):
         self.assert_invalid(self.build(seed=73, mutate=m_geom_unknown),
                             "model_geom_unknown")
 
+    # Use before declaration fails as model_geom_unknown.
     def test_use_before_declaration(self):
         self.assert_invalid(self.build(seed=79, mutate=m_use_before_decl),
                             "model_geom_unknown")
 
+    # A conflicting redeclaration fails as geom_conflict.
     def test_geom_conflict(self):
         self.assert_invalid(self.build(seed=83, mutate=m_geom_conflict),
                             "geom_conflict")
 
+    # Geometry rows 0 fails as geom_rows_range.
     def test_geom_rows_range(self):
         self.assert_invalid(self.build(seed=89, mutate=m_geom_rows_range),
                             "geom_rows_range")
 
+    # Geometry counts out of order fail as geom_counts_order.
     def test_geom_counts_order(self):
         self.assert_invalid(self.build(seed=97, mutate=m_geom_counts_order),
                             "geom_counts_order")
 
+    # Geometry rows over budget fail as geom_budget.
     def test_geom_budget(self):
         self.assert_invalid(self.build(seed=101, mutate=m_geom_budget),
                             "geom_budget")
 
+    # Too many declarations fail as geom_declarations_exceeded.
     def test_declarations_exceeded(self):
         self.assert_invalid(self.build(seed=103, mutate=m_decls_exceeded),
                             "geom_declarations_exceeded")
 
+    # Mode 10 fails as model_mode.
     def test_mode_unknown(self):
         self.assert_invalid(self.build(seed=107, mutate=m_mode_unknown),
                             "model_mode")
 
+    # HUD mode on rigid fails as model_kind_mode.
     def test_hud_on_rigid(self):
         self.assert_invalid(self.build(seed=109, mutate=m_hud_on_rigid),
                             "model_kind_mode")
 
+    # Flat mode on hands fails as model_kind_mode.
     def test_flat_on_hands(self):
         self.assert_invalid(self.build(seed=113, mutate=m_flat_on_hands),
                             "model_kind_mode")
 
+    # Material 1.5 fails as model_material.
     def test_material_out_of_range(self):
         self.assert_invalid(self.build(seed=127, mutate=m_material_oob),
                             "model_material")
 
+    # Hemisphere -0.5 fails as model_hemisphere.
     def test_negative_hemisphere(self):
         self.assert_invalid(self.build(seed=131, mutate=m_neg_hemisphere),
                             "model_hemisphere")
 
+    # Detail scale 0 fails as model_scale.
     def test_scale_zero_on_detail(self):
         self.assert_invalid(self.build(seed=137, mutate=m_scale_zero_detail),
                             "model_scale")
 
+    # Scale on Bump fails as model_scale.
     def test_scale_on_bump(self):
         self.assert_invalid(self.build(seed=139, mutate=m_scale_on_bump),
                             "model_scale")
 
+    # Parallax 0.75 fails as model_parallax.
     def test_parallax_out_of_range(self):
         self.assert_invalid(self.build(seed=149, mutate=m_parallax_oob),
                             "model_parallax")
 
+    # Parallax on Bump fails as model_parallax.
     def test_parallax_on_bump(self):
         self.assert_invalid(self.build(seed=151, mutate=m_parallax_on_bump),
                             "model_parallax")
 
+    # A zero used slot fails as model_slots.
     def test_used_slot_zero(self):
         self.assert_invalid(self.build(seed=157, mutate=m_slot_zero),
                             "model_slots")
 
+    # A nonzero unused slot fails as model_slots.
     def test_unused_slot_nonzero(self):
         self.assert_invalid(self.build(seed=163, mutate=m_slot_extra),
                             "model_slots")
 
+    # Swapped hash roles fail as model_geom_unknown.
     def test_swapped_hash_roles(self):
         self.assert_invalid(self.build(seed=167, mutate=m_swapped_hash_roles),
                             "model_geom_unknown")
 
+    # Truncated skin receipts fail as receipt_truncated.
     def test_skin_receipt_truncated(self):
         self.assert_invalid(self.build(seed=173, mutate=m_skin_truncated),
                             "receipt_truncated")
 
+    # Truncated rigid receipts fail as receipt_truncated.
     def test_rigid_receipt_truncated(self):
         self.assert_invalid(self.build(seed=179, mutate=m_rigid_truncated),
                             "receipt_truncated")
 
+    # Receipt ordinal 1 fails as receipt_ordinal.
     def test_receipt_ordinal(self):
         self.assert_invalid(self.build(seed=181, mutate=m_receipt_ordinal),
                             "receipt_ordinal")
 
+    # BoneCount 0 fails as receipt_bounds.
     def test_receipt_bounds(self):
         self.assert_invalid(self.build(seed=191, mutate=m_receipt_bounds),
                             "receipt_bounds")
 
+    # A wrong material code fails as material_code_mismatch.
     def test_wrong_material_pixel(self):
         self.assert_invalid(self.build(seed=193, mutate=m_wrong_material_pixel),
                             "material_code_mismatch")
 
+    # Gloss byte 3 fails as flat_gloss_byte.
     def test_wrong_gloss_byte(self):
         self.assert_invalid(self.build(seed=197, mutate=m_wrong_gloss),
                             "flat_gloss_byte")
 
+    # Identical albedo on both sides fails as no_animated_change.
     def test_unchanged(self):
         self.assert_invalid(self.build(seed=199, mutate=m_unchanged),
                             "no_animated_change")
 
+    # Identical colour fails as no_display_change.
     def test_no_display_change(self):
         self.assert_invalid(self.build(seed=211, mutate=m_no_display_change),
                             "no_display_change")
 
+    # A scene byte flip fails as outside_mismatch_scene.
     def test_outside_change(self):
         self.assert_invalid(self.build(seed=223, mutate=m_outside_change),
                             "outside_mismatch_scene")
 
+    # A static albedo flip fails as outside_mismatch_albedo.
     def test_static_change(self):
         self.assert_invalid(self.build(seed=227, mutate=m_static_change),
                             "outside_mismatch_albedo")
 
+    # Hands tag in pip fails as hands_tag_in_pip.
     def test_hands_in_pip(self):
         self.assert_invalid(self.build(seed=229, mutate=m_hands_in_pip),
                             "hands_tag_in_pip")
 
+    # Rigid ordinal 9 tag fails as unresolved_animated_id.
     def test_unresolved_id(self):
         self.assert_invalid(self.build(seed=233, mutate=m_unresolved_id),
                             "unresolved_animated_id")
 
+    # A cut row in default mode fails as cut_row_in_default.
     def test_cut_row_in_default(self):
         self.assert_invalid(self.build(seed=239, mutate=m_cut_row_default),
                             "cut_row_in_default")
@@ -1191,21 +1323,25 @@ class ModelsTest(unittest.TestCase):
 
 # ---------------------------------------------------------------- cutout tests
 class CutoutTest(unittest.TestCase):
+    # Builds a cutout fixture (duplicate of the outer build).
     def build(self, **kwargs):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         return Fixture(temporary.name, cutout=True, **kwargs)
 
+    # Asserts invalid status and the given failure code.
     def assert_invalid(self, fix, code):
         self.assertEqual(fix.report["status"], "invalid", fix.report["failures"])
         self.assertIn(code, fix.codes_list)
 
+    # Cut threshold bits are pinned: 0.78431 = 0x3F48C88A, background 1.0.
     def test_pinned_threshold_word(self):
         self.assertEqual(models.CUTOUT_THRESHOLD_BITS, f32bits(0.78431))
         self.assertEqual(models.CUTOUT_THRESHOLD_BITS, 0x3F48C88A)
         self.assertAlmostEqual(models.CUTOUT_THRESHOLD, 0.78431, places=7)
         self.assertEqual(models.CUTOUT_BACKGROUND_BITS, f32bits(1.0))
 
+    # The valid cutout pair passes in cutout_against_prior mode.
     def test_valid_cutout_pair_passes(self):
         fix = self.build(seed=241)
         self.assertEqual(fix.report["status"], "valid", fix.report["failures"])
@@ -1239,6 +1375,7 @@ class CutoutTest(unittest.TestCase):
         revealed = fix.report["views"][0]["visible_modes"].get("DetailClassic", 0)
         self.assertGreaterEqual(revealed, 2)  # surviving plus revealed skin 1
 
+    # Cutout CLI writes its report and exits 0.
     def test_cutout_cli_output(self):
         fix = self.build(seed=251)
         out = Path(fix.root) / "cutout.json"
@@ -1254,6 +1391,7 @@ class CutoutTest(unittest.TestCase):
         self.assertEqual(report["status"], "valid")
         self.assertEqual(report["mode"], "cutout_against_prior_textured_control")
 
+    # Cutout mode without --control-log fails.
     def test_cutout_requires_control_log(self):
         fix = self.build(seed=257)
         base = ["--log", str(fix.root / "run.log"), "--dump", str(fix.dump),
@@ -1264,58 +1402,72 @@ class CutoutTest(unittest.TestCase):
         self.assertEqual(models.main(base + ["--control-log",
                                              str(fix.root / "prior.log")]), 2)
 
+    # A cut row missing its threshold fails as line_malformed.
     def test_missing_threshold(self):
         self.assert_invalid(self.build(seed=263, mutate=c_missing_threshold),
                             "line_malformed")
 
+    # Threshold 0.5 fails as cut_threshold.
     def test_wrong_threshold(self):
         self.assert_invalid(self.build(seed=269, mutate=c_wrong_threshold),
                             "cut_threshold")
 
+    # Threshold 200/255 fails as cut_threshold.
     def test_old_200_255_threshold_rejected(self):
         self.assert_invalid(self.build(seed=270, mutate=c_old_threshold),
                             "cut_threshold")
 
+    # No cut rows fail as cut_correspondence.
     def test_missed_mode(self):
         self.assert_invalid(self.build(seed=271, mutate=c_missed_mode),
                             "cut_correspondence")
 
+    # A foreign texel fails as cut_foreign_pixel.
     def test_foreign_pixel(self):
         self.assert_invalid(self.build(seed=277, mutate=c_foreign_pixel),
                             "cut_foreign_pixel")
 
+    # Depth change at a retained id fails as retained_depth_change.
     def test_change_at_retained_id(self):
         self.assert_invalid(self.build(seed=281, mutate=c_retained_depth),
                             "retained_depth_change")
 
+    # A shallower cut texel fails as cut_depth_shallower.
     def test_shallower(self):
         self.assert_invalid(self.build(seed=283, mutate=c_shallower),
                             "cut_depth_shallower")
 
+    # NaN depth fails as cut_depth_invalid.
     def test_depth_nonfinite(self):
         self.assert_invalid(self.build(seed=293, mutate=c_depth_nonfinite),
                             "cut_depth_invalid")
 
+    # Background 0.999 fails as cut_background_depth.
     def test_background_depth(self):
         self.assert_invalid(self.build(seed=307, mutate=c_background_depth),
                             "cut_background_depth")
 
+    # Unchanged planes fail as no_cutout_change.
     def test_no_change(self):
         self.assert_invalid(self.build(seed=311, mutate=c_no_change),
                             "no_cutout_change")
 
+    # Cut rows in the control log fail as cut_row_in_control.
     def test_cut_rows_in_control_log(self):
         self.assert_invalid(self.build(seed=313, mutate=c_cut_rows_in_control),
                             "cut_row_in_control")
 
+    # Differing control model rows fail as control_model_rows.
     def test_control_model_rows_differ(self):
         self.assert_invalid(self.build(seed=317, mutate=c_control_model_rows),
                             "control_model_rows")
 
+    # A revealed material code fails as material_code_mismatch.
     def test_revealed_material_code(self):
         self.assert_invalid(self.build(seed=331, mutate=c_revealed_material),
                             "material_code_mismatch")
 
+    # An albedo change at a retained texel fails outside_mismatch_albedo.
     def test_retained_pixel_plane_change(self):
         self.assert_invalid(self.build(seed=337, mutate=c_retained_plane_change),
                             "outside_mismatch_albedo")
