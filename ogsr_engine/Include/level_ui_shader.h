@@ -4,8 +4,8 @@
 //
 // Standalone header-only unit. No PCH, no engine, Windows, D3D or C++
 // standard library includes: one constexpr HLSL source string only.
-// Both the D3D12 native pass (r5_native_ui.h, A) and the D3D11 reference
-// (xrRenderPC_R4/r4_ui.h, C) compile this same source, so the two APIs run
+// Both the D3D12 native pass (r5_native_ui.h) and the D3D11 reference
+// (xrRenderPC_R4/r4_ui.h) compile this same source, so the two APIs run
 // pixel-identical math on the same adapter.
 //
 // Frozen contract: VSMain/PSMain, strict O3, shader model 5.0. IA
