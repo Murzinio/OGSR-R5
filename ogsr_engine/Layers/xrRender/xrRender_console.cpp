@@ -86,17 +86,6 @@ constexpr xr_token sunshafts_mode_token[]{{"st_opt_off", SS_OFF},
                                           {"combined_manowar", SS_COMBINED_MANOWAR},
                                           {}};
 
-// R5 dormant scope-view state: no PiP scope pass writes these, so they keep their
-// unzoomed defaults for the live Vulkan bridges and the replay CSV (pip is always 0).
-int ps_r_3dss_pip{0};
-int ps_r_3dss_pip_3d_body{1};
-int ps_r_3dss_pip_share_sun{0};
-int ps_r_3dss_pip_opt_details_cull{1};
-float g_3dss_pip_fov{};
-float g_3dss_pip_res_scale_eff{1.f};
-float g_3dss_pip_lens_scale_eff{1.f};
-bool g_3dss_pip_optical{};
-
 // Sunshafts
 u32 ps_r_sun_shafts = 3;
 

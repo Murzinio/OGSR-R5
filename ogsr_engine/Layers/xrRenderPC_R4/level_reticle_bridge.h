@@ -28,7 +28,6 @@
 #include "../../xr_3da/xr_object.h" // CObject for readObjectId (acyclic; cannot include level_shadow_bridge.h)
 #include "../xrRender/FBasicVisual.h"
 #include "../xrRender/FVisual.h"
-#include "../xrRender/PipEyecup.h"
 #include "../xrRender/ResourceManager.h"
 #include "../xrRender/SkeletonX.h"
 #include "../xrRender/r__dsgraph_structure.h"
@@ -713,25 +712,10 @@ inline void harvestMain(CRender& renderer, level_view::View& view, uint32_t gene
     stream.pipParams = readLivePipParams();
     stream.exports = readLiveShaderExports();
 
-    const Fvector4 ecC = PipEyecup_GetConstant(PEC_C);
-    const Fvector4 ecT = PipEyecup_GetConstant(PEC_T);
-    stream.eyecupCW = ecC.w;
-    stream.eyecupFitZ = ecT.z;
-    stream.eyecupPupil = toVec4(PipEyecup_GetConstant(PEC_P));
-
-    const level_reticle::ClampRect rawClamp{
-        g_pip_lens_clamp_rect_rt.x,
-        g_pip_lens_clamp_rect_rt.y,
-        g_pip_lens_clamp_rect_rt.z,
-        g_pip_lens_clamp_rect_rt.w,
-    };
-    if (level_reticle::validClampRect(rawClamp)) {
-        stream.clampActive = true;
-        stream.clampRect = rawClamp;
-    } else {
-        stream.clampActive = false;
-        stream.clampRect = level_reticle::inactiveClampRect();
-    }
+    // No eyecup or tight-clamp producer remains: the stream fields stay at
+    // their zero/inactive defaults, exactly as on an unzoomed frame.
+    stream.clampActive = false;
+    stream.clampRect = level_reticle::inactiveClampRect();
 
     try {
         // Strictly read-only reverse in-order walk (right, node, left), matching

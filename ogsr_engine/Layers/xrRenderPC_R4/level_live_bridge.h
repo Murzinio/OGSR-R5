@@ -223,7 +223,6 @@
 #include "level_shadow_model_bridge.h" // N7 M2 D shadow mesh cache drops
 #include "level_equipment_bridge.h" // N7 M4 B primary HUD equipment producer
 #include "../xrRender/dxEnvironmentRender.h"
-#include "../xrRender/PipEyecup.h" // Rest-of-M1: lens disc producer
 #include "../xrRender/xrRender_console.h"
 #include "level_grass_bridge.h" // N7 M4 D sibling grass producer
 #include "vk_display_collect.h"
@@ -3368,58 +3367,6 @@ inline void commit(
         }
         view.lens.eyecupShade = 1.f; // no R4 surround-shade scalar exists
         bool haveCircle = false;
-        {
-            SPipLensDisc discs[kPipMaxLensDiscs];
-            PipLensFrameStatus discStatus = PipLensFrameStatus::None;
-            const u32 discCount = PipLensPrevDiscs(discs, discStatus);
-            if (discStatus == PipLensFrameStatus::Ready && discCount > 0) {
-                const Fmatrix& hud = Device.mFullTransform_hud;
-                auto project = [&hud](const Fvector& p, float& u, float& v) {
-                    const float w = p.x * hud._14 + p.y * hud._24 +
-                        p.z * hud._34 + hud._44;
-                    if (!(w > 1e-4f)) return false;
-                    u = 0.5f + 0.5f * (p.x * hud._11 + p.y * hud._21 +
-                        p.z * hud._31 + hud._41) / w;
-                    v = 0.5f - 0.5f * (p.x * hud._12 + p.y * hud._22 +
-                        p.z * hud._32 + hud._42) / w;
-                    return std::isfinite(u) && std::isfinite(v);
-                };
-                Fvector center{};
-                for (u32 d = 0; d < discCount; ++d) center.add(discs[d].center);
-                center.div(static_cast<float>(discCount));
-                float cu = 0.f, cv = 0.f;
-                if (project(center, cu, cv)) {
-                    const float aspect = view.height > 0
-                        ? static_cast<float>(view.width) / static_cast<float>(view.height)
-                        : 1.f;
-                    float radius = 0.f;
-                    bool ok = true;
-                    for (u32 d = 0; d < discCount && ok; ++d) {
-                        const SPipLensDisc& disc = discs[d];
-                        const float s = 0.5f * disc.scaleK * disc.fit * disc.expMul;
-                        const Fvector edges[4] = {
-                            { disc.center.x + disc.axisV.x * s, disc.center.y + disc.axisV.y * s, disc.center.z + disc.axisV.z * s },
-                            { disc.center.x - disc.axisV.x * s, disc.center.y - disc.axisV.y * s, disc.center.z - disc.axisV.z * s },
-                            { disc.center.x + disc.axisU.x * s, disc.center.y + disc.axisU.y * s, disc.center.z + disc.axisU.z * s },
-                            { disc.center.x - disc.axisU.x * s, disc.center.y - disc.axisU.y * s, disc.center.z - disc.axisU.z * s },
-                        };
-                        for (const Fvector& edge : edges) {
-                            float eu = 0.f, ev = 0.f;
-                            if (!project(edge, eu, ev)) { ok = false; break; }
-                            const float ry = std::fabs(ev - cv);
-                            const float rx = std::fabs(eu - cu) * aspect;
-                            radius = (std::max)(radius, (std::max)(ry, rx));
-                        }
-                    }
-                    if (ok && std::isfinite(radius) && radius > 0.f) {
-                        view.lens.circle.centerX = cu;
-                        view.lens.circle.centerY = cv;
-                        view.lens.circle.radius = radius;
-                        haveCircle = true;
-                    }
-                }
-            }
-        }
         if (!haveCircle && view.pipSampling.active) {
             const float w = static_cast<float>(view.width);
             const float h = static_cast<float>(view.height);

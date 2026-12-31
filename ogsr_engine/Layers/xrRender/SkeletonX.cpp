@@ -9,7 +9,6 @@
 #include "SkeletonCustom.h"
 #include "../../xr_3da/fmesh.h"
 #include "../../xrCDB/cl_intersect.h"
-#include "PipEyecup.h"
 
 #if defined(RENDER) && defined(R_R4) && RENDER == R_R4
 #include "../xrRenderPC_R4/r4_rigid_issue.h" // N6.2: independent skin palette observer (Claude Sonnet 5.5)
@@ -595,22 +594,3 @@ void CSkeletonX::_DuplicateIndices(const char* N, IReader* data)
     //u32 crc = crc32(data->pointer(), size);
     m_Indices.create(iCount, (u16*)data->pointer());
 }
-
-//////////////////////////////////////////////////////////////////////
-// R5 dormant lens contract (PipEyecup.h): no PiP scope pass registers a lens,
-// so the previous-frame discs are always absent and every eyecup constant is
-// zero (PEC_C.w = 0 reads as disabled in the HUD/lens binders). The live
-// Vulkan bridges keep compiling and take their formula fallback, exactly as
-// on an unzoomed frame.
-//////////////////////////////////////////////////////////////////////
-Fvector4 g_pip_lens_clamp_rect_rt{0.f, 0.f, -1.f, -1.f}; // u1 < u0 = clamp inactive
-
-void PipEyecup_OnLensInserted(dxRender_Visual* /*lens_visual*/, const Fmatrix& /*xform*/) {}
-
-u32 PipLensPrevDiscs(SPipLensDisc (& /*out*/)[kPipMaxLensDiscs], PipLensFrameStatus& status)
-{
-    status = PipLensFrameStatus::None;
-    return 0;
-}
-
-Fvector4 PipEyecup_GetConstant(u32 /*which*/) { return Fvector4{}; }
