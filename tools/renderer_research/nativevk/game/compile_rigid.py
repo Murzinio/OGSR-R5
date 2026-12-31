@@ -37,6 +37,7 @@ UBO_MEMBERS = [
 MIN_CONTRACTIONS = 7
 
 
+# Count of each GLSL.std.450 extended instruction used, for math-presence checks.
 def extinst_counts(disassembly):
     counts = {}
     for _, opcode, operands in parse_lines(disassembly):
@@ -45,6 +46,7 @@ def extinst_counts(disassembly):
     return counts
 
 
+# Requires only interface inputs/outputs and exactly one RigidConstants uniform block; returns the block variable.
 def check_resources(stage, table, decorations, variables):
     allowed = ("Input", "Output", "Uniform", "Function")
     for var, (type_id, storage) in variables.items():
@@ -62,6 +64,7 @@ def check_resources(stage, table, decorations, variables):
     return uniforms[0]
 
 
+# Requires the 208-byte RigidConstants UBO at set 0 binding 0 with column-major mat4s at MatrixStride 16.
 def check_ubo(stage, var, table, decorations, members):
     marks = decorations.get(var, {})
     if marks.get("DescriptorSet") != ["0"] or marks.get("Binding") != ["0"]:
@@ -86,6 +89,7 @@ def check_ubo(stage, var, table, decorations, members):
             raise SystemExit(f"compile_rigid: {stage} UBO matrix member {mat_index} must be column major with MatrixStride 16, got {matrix}")
 
 
+# Requires locations 1/2 to store composites with float-1 alpha and location 0 (id) to store a non-constant.
 def check_fragment_outputs(table, variables, decorations, disassembly):
     stores = {}
     for _, opcode, operands in parse_lines(disassembly):
@@ -112,6 +116,7 @@ def check_fragment_outputs(table, variables, decorations, disassembly):
                 raise SystemExit("compile_rigid: fragment output location 0 (id) must not be constant")
 
 
+# Checks one rigid stage: entries, interface maps, contraction floor, inversesqrt, no kill/demote, outputs, UBO, then resources.
 def check_module(stage, disassembly):
     table, decorations, members, variables, entries, modes, contractions, kills, demotes, capabilities = collect(disassembly)
     if stage == "vertex":
@@ -139,6 +144,7 @@ def check_module(stage, disassembly):
     check_ubo(stage, ubo, table, decorations, members)
 
 
+# Compiles the rigid diagnostic stages, validates and contract-checks each module, then writes the gamevk::rigid_spv header (stale output removed first).
 def main():
     parser = argparse.ArgumentParser(description="Compile rigid.vert/rigid.frag to an embedded SPIR-V header.")
     parser.add_argument("out", type=Path, help="output header path (game_rigid_spv.h)")

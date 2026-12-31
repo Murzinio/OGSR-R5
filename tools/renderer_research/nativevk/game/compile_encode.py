@@ -15,6 +15,7 @@ from compile_n7 import FLAGS
 from compile_surface import run, sdk_tool
 
 
+# Compiles encode.hlsl VSMain/PSMain with the N7 DXC flags, validates both modules and emits the encode_spv.h word arrays.
 def main():
     header = Path(sys.argv[1])
     source = Path(__file__).with_name("encode.hlsl")

@@ -7,6 +7,7 @@ import sys
 import tempfile
 
 
+# Regenerates the UI header from the tracked sources and requires byte equality with the built header, then proves each mutation control is rejected.
 def verify(bin_dir, built):
     src = Path(__file__).resolve().parent
     with tempfile.TemporaryDirectory() as work:

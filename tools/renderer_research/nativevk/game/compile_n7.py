@@ -111,6 +111,7 @@ def modules():
     return rows
 
 
+# Builds n7_dump.exe (via cl or vswhere-found vcvars) to compose the unit HLSL files into the work dir.
 def build_dumper(work):
     exe = work / "n7_dump.exe"
     args = (f'cl /nologo /std:c++20 /EHsc /W3 /I"{INCLUDE_DIR}" /Fo"{work}\\\\" /Fe"{exe}" '
@@ -165,6 +166,7 @@ SKY_BLEND = """    if (heightFog == 1u)
 """
 
 
+# Splices the R4 combine_1 sky blend into deferred.hlsl at the unique anchor, failing if the anchor moved.
 def write_sky_blend(work):
     source = (work / "deferred.hlsl").read_bytes().decode("utf-8").replace("\r\n", "\n")
     if source.count(SKY_ANCHOR) != 1:
@@ -180,6 +182,7 @@ HEMI_ANCHOR = "output.hemiVert = input.normal.w * input.instance3.z + input.inst
 HEMI_CLAMP = "output.hemiVert = clamp(input.normal.w * input.instance3.z + input.instance3.w, 0.3f, 1.0f);"
 
 
+# Splices the R4 per-vertex tree hemisphere clamp into the surface units at the unique anchor, failing if it moved.
 def write_tree_clamp(work):
     for unit in ("surface", "surface_wind"):
         source = (work / f"{unit}.hlsl").read_bytes().decode("utf-8")
@@ -188,6 +191,7 @@ def write_tree_clamp(work):
         (work / f"{unit}_clamp.hlsl").write_bytes(source.replace(HEMI_ANCHOR, HEMI_CLAMP).encode("utf-8"))
 
 
+# Dumps, PN-patches, sky-blends and tree-clamps every unit HLSL, optionally applying one planted mutation for the self-test.
 def compile_units(work, dumper_out, mutate=None):
     run([dumper_out, work])
     for path in work.glob("*_pn.hlsl"):
@@ -203,6 +207,7 @@ def compile_units(work, dumper_out, mutate=None):
         path.write_bytes(text.replace(old, new, 1).encode("utf-8"))
 
 
+# Compiles every module row with DXC, validates with spirv-val and records source/SPIR-V hashes plus the reflected interface.
 def compile_all(work, only=None):
     dxc, val, cross = sdk_tool("dxc"), sdk_tool("spirv-val"), sdk_tool("spirv-cross")
     result = {}
@@ -225,11 +230,13 @@ def compile_all(work, only=None):
     return result
 
 
+# Packages the built rows with the DXC version and flags into a manifest record for pinning.
 def manifest_of(built):
     version = run([sdk_tool("dxc"), "--version"]).strip()
     return {"dxc": version, "flags": FLAGS, "modules": built}
 
 
+# Lists missing/unpinned modules and per-field mismatches between the built rows and the pinned manifest.
 def differences(built, pinned):
     found = []
     for name in sorted(set(built) | set(pinned)):
@@ -242,6 +249,7 @@ def differences(built, pinned):
     return found
 
 
+# Requires the action to exit non-zero, proving a planted fault is rejected; a pass here is a self-test failure.
 def must_fail(label, action):
     try:
         action()
@@ -251,6 +259,7 @@ def must_fail(label, action):
     raise SystemExit(f"compile_n7: planted fault was accepted: {label}")
 
 
+# Plants shader and SPIR-V faults (moved binding, inverted threshold, undeclared identifier, corrupt id bound) and requires each to fail.
 def self_test(work, dumper, pinned):
     def mutated(unit, old, new):
         compile_units(work, dumper, (unit, old, new))
@@ -272,6 +281,7 @@ def self_test(work, dumper, pinned):
               lambda: run([sdk_tool("spirv-val"), "--target-env", "vulkan1.3", broken]))
 
 
+# Builds all units, requires DXC/flags and every module to match the pinned manifest (or rewrites it with --update), then optionally self-tests.
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("out", type=Path)

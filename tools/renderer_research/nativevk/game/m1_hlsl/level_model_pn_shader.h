@@ -33,12 +33,11 @@
 // normals, edge spans and summed normal pairs are all valid. Non-finite
 // corner positions are not sanitized: they fail the cull gate but still
 // flow into the pass-through interpolants and displacement.
-//
-// Author: Muse Spark 1.3 (T3 Code).
 
 namespace level_model_pn
 {
 
+// Shared PN hull/domain pair (entries HSModel/DSModel, shell strictness + O3): displacement-only tessellation over the variant VSOutput, appended after the sibling sources.
 inline constexpr char source[] = R"(
 cbuffer LevelModelPN : register(b3)
 {

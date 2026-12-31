@@ -18,6 +18,7 @@ ENTRIES = (("VSMain", "vs_6_0"), ("MultiplyPS", "ps_6_0"), ("BloodPS", "ps_6_0")
            ("TipRedPS", "ps_6_0"), ("TipLowPS", "ps_6_0"))
 
 
+# Compiles the six runtime.hlsl entries (vertex, multiply, blood, tracer, two cigarette tips) with the N7 DXC flags, validates each and emits runtime_spv.h.
 def main():
     header = Path(sys.argv[1])
     source = Path(__file__).with_name("runtime.hlsl")

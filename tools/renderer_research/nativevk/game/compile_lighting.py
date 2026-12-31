@@ -174,6 +174,7 @@ def check_sky_cross(table, disassembly):
         raise SystemExit(f"{failure} (the products are not subtracted in order)")
 
 
+# True when the operand id resolves to exactly the given opcode and operand words.
 def is_constant(table, operand, opcode, operands):
     return table.get(operand) == (opcode, operands)
 
@@ -246,11 +247,13 @@ def stored_value(disassembly, target):
     return stored[0]
 
 
+# Requires a stored output value to be exactly the given literal constant.
 def check_output_constant(table, value, opcode, operands, what):
     if not is_constant(table, value, opcode, operands):
         raise SystemExit(f"compile_lighting: {what} must store the literal constant, got {table.get(value)}")
 
 
+# Requires a stored output to be a composite carrying the float 1 alpha constant.
 def check_composite_alpha(table, value, what):
     entry = table.get(value)
     if not entry or entry[0] != "CompositeConstruct":
@@ -259,6 +262,7 @@ def check_composite_alpha(table, value, what):
         raise SystemExit(f"compile_lighting: {what} alpha is not the float 1 constant")
 
 
+# Returns the output variable at the given location, requiring its canonical type.
 def output_at(stage, table, variables, decorations, location, expected_type):
     for var, (type_id, storage) in variables.items():
         marks = decorations.get(var, {})
@@ -271,6 +275,7 @@ def output_at(stage, table, variables, decorations, location, expected_type):
     raise SystemExit(f"compile_lighting: {stage} has no output at location {location}")
 
 
+# Checks the lit fragment: entries, interfaces, OpKill cutout, precise-decoration floor, inversesqrt, no FMix, the magenta diagnostic, samplers and atmosphere.
 def check_lit_fragment(disassembly):
     table, decorations, members, variables, entries, modes, contractions, kills, demotes, capabilities = collect(disassembly)
     check_entry(FRAGMENT_ENTRY, entries, modes)
@@ -308,6 +313,7 @@ def check_lit_fragment(disassembly):
     check_atmosphere("litFragment", atmosphere, table, decorations, members)
 
 
+# Checks the sky vertex: entries, interfaces, the VertexIndex builtin and the fullscreen-triangle NDC constants.
 def check_sky_vertex(disassembly):
     table, decorations, members, variables, entries, modes, contractions, kills, demotes, capabilities = collect(disassembly)
     check_entry(VERTEX_ENTRY, entries)
@@ -323,6 +329,7 @@ def check_sky_vertex(disassembly):
     check_resources("skyVertex", table, decorations, variables)
 
 
+# Checks the sky fragment: entries, interfaces, no kill/demote, required extinsts without Cross/FMix, the FXC cross decomposition, sun-disc constants and geometry id/colors.
 def check_sky_fragment(disassembly):
     table, decorations, members, variables, entries, modes, contractions, kills, demotes, capabilities = collect(disassembly)
     check_entry(FRAGMENT_ENTRY, entries, modes)
@@ -362,6 +369,7 @@ def check_sky_fragment(disassembly):
     check_atmosphere("skyFragment", atmosphere, table, decorations, members)
 
 
+# Compiles the lit and sky stages, validates and contract-checks each module, then writes the gamevk::lighting_spv header (stale output removed first).
 def main():
     parser = argparse.ArgumentParser(description="Compile surface.frag (-DLIT=1), sky.vert and sky.frag to an embedded SPIR-V header.")
     parser.add_argument("out", type=Path, help="output header path (the CMake target names it game_lighting_spv.h)")

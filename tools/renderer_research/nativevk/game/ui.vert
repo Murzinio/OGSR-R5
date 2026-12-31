@@ -1,4 +1,4 @@
-// GPT-6.2 Sol (Codex), December 2026.
+// Push-scale vertex shader: pixel positions to NDC, UV and tint passed through; matches vk_game::Vertex locations 0..2.
 #version 450
 layout(location = 0) in vec2 position;
 layout(location = 1) in vec2 uv;

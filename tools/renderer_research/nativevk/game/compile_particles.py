@@ -21,6 +21,7 @@ from compile_surface import run, sdk_tool
 LINE = "color.rgb = pow(max(color.rgb, 0.0f), 2.2f);"
 
 
+# Removes the single linearising line from the N7 particle HLSL (failing if it is absent or duplicated), compiles PSMain and emits particle_spv.h.
 def main():
     work, header = Path(sys.argv[1]), Path(sys.argv[2])
     source = (work / "particle.hlsl").read_text(encoding="utf-8")

@@ -52,6 +52,7 @@ def sdk_tool(name):
     raise SystemExit(f"compile_mip: {name} not found; set VULKAN_SDK or add the tool to PATH")
 
 
+# Runs one SDK tool command, raising with its output on failure and returning stdout otherwise.
 def run(command):
     result = subprocess.run([str(part) for part in command], capture_output=True, text=True)
     if result.returncode:
@@ -195,12 +196,14 @@ def check_module(disassembly):
         raise SystemExit(f"compile_mip: descriptor bindings {found} differ from expected {BINDINGS}")
 
 
+# Formats raw SPIR-V bytes as a uint32 word array for the generated header.
 def array(name, data):
     words = struct.unpack(f"<{len(data) // 4}I", data)
     lines = ["    " + ", ".join(f"0x{word:08x}u" for word in words[i:i + 8]) + "," for i in range(0, len(words), 8)]
     return f"inline constexpr std::uint32_t {name}[] = {{\n" + "\n".join(lines) + "\n};\n"
 
 
+# Compiles mip_probe.comp, validates and contract-checks the module, then writes the gamevk::mip_spv header atomically (stale output removed first).
 def main():
     parser = argparse.ArgumentParser(description="Compile mip_probe.comp to an embedded SPIR-V header.")
     parser.add_argument("out", type=Path, help="output header path (the CMake target names it game_mip_spv.h)")

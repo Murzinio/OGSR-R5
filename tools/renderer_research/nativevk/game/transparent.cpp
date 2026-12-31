@@ -1,6 +1,5 @@
 // Transparent pass. Bindings: n7_shaders.manifest.json, transparent*. Constants
 // as r5_native_forward.h at d1c6ee9f0 fills them, from vk_frame.
-// Author: Claude Sonnet 5.6 (claude-sonnet-5-6, Claude Code).
 #include "transparent.h"
 #include "bias_log.h"
 
@@ -25,6 +24,7 @@ constexpr uint32_t kFamilies = 6, kLightmap = 5, kGlass = 6;
 constexpr uint32_t kConstantsStride = 512, kPaletteBytes = 6144;
 constexpr uint32_t kModelStride = 44, kNormalStride = 12, kLevelStride = 32;
 
+// Throws a prefixed runtime error when an invariant fails, naming the violated condition.
 void check(bool ok, const char* what)
 {
     if (!ok)

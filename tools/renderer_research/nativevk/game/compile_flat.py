@@ -32,6 +32,7 @@ FRAGMENT_OUTPUTS = {0: "vec4"}
 PUSH_MEMBERS = [("vec2", 0), ("uint32", 8), ("uint32", 12)]
 
 
+# Requires only interface inputs/outputs, one push block and (fragments) the sampler; returns the push variable.
 def check_resources(stage, table, decorations, variables):
     allowed = ("Input", "Output", "PushConstant", "Function")
     if stage == "fragment":
@@ -51,6 +52,7 @@ def check_resources(stage, table, decorations, variables):
     return push[0]
 
 
+# Requires the 16-byte UiConstants push block (vec2 at 0, two uints at 8/12).
 def check_push_constants(stage, var, table, decorations, members):
     pointer = table.get(table[var][1][0])
     if not pointer or pointer[0] != "TypePointer" or table[var][1][1] != "PushConstant":
@@ -67,6 +69,7 @@ def check_push_constants(stage, var, table, decorations, members):
         raise SystemExit(f"compile_flat: {stage} push constant members {found} differ from the 16-byte UiConstants contract")
 
 
+# Requires exactly set-0 binding-0 as a sampled float 2D combined image sampler.
 def check_sampler(variables, decorations, table):
     found = {}
     for var, (type_id, storage) in variables.items():
@@ -99,6 +102,7 @@ def check_sampler(variables, decorations, table):
         raise SystemExit(f"compile_flat: fragment descriptor bindings {sorted(found)} differ from expected [0]")
 
 
+# Checks one flat stage: entries, interface maps, no kill/demote in the fragment, the sampler, then resources and push block.
 def check_module(stage, disassembly):
     table, decorations, members, variables, entries, modes, _, kills, demotes, capabilities = collect(disassembly)
     if stage == "vertex":
@@ -120,6 +124,7 @@ def check_module(stage, disassembly):
     check_push_constants(stage, push, table, decorations, members)
 
 
+# Compiles the two flat HUD stages, validates and contract-checks each module, then writes the gamevk::flat_spv header (stale output removed first).
 def main():
     parser = argparse.ArgumentParser(description="Compile flat.vert/flat.frag to an embedded SPIR-V header.")
     parser.add_argument("out", type=Path, help="output header path (game_flat_spv.h)")

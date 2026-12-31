@@ -146,6 +146,7 @@ PSOutput PSMain(VSOutput input)
 }
 )";
 
+// b0 mirror: 208 bytes (vp, world, previous, id) matching the LevelSkinConstants block above.
 struct Constants
 {
     float vp[16];
@@ -161,6 +162,7 @@ static_assert(offsetof(Constants, world) == 64, "world must start at 64");
 static_assert(offsetof(Constants, previous) == 128, "previous must start at 128");
 static_assert(offsetof(Constants, id) == 192, "id must start at 192");
 
+// b1 mirror: 12288 bytes of current/previous 48-byte bone rows, matching LevelSkinPalettes above.
 struct Palettes
 {
     Bone current[128]{};
@@ -199,7 +201,6 @@ static_assert(offsetof(Palettes, previous) == 6144, "previous must start at 6144
 // Original N6 Worker K note: three MRTs carried neutral calibration
 // constants ONLY (base RGB 0.5, gloss 0, hemi 0.5, material 0); real
 // per-draw material data arrived with this N7 variant.
-// Author: Muse Spark 1.3 (T3 Code).
 inline constexpr char deferredSource[] = R"(
 cbuffer LevelSkinConstants : register(b0)
 {
@@ -365,6 +366,7 @@ PSOutput PSDeferred(VSOutput input)
 }
 )";
 
+// b0 mirror: 256 bytes with the viewRotation tail, matching the deferred cbuffer above.
 struct DeferredConstants
 {
     float vp[16];

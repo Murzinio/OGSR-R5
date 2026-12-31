@@ -107,6 +107,7 @@ def sdk_tool(name):
     raise SystemExit(f"compile_surface: {name} not found; set VULKAN_SDK or add the tool to PATH")
 
 
+# Runs one SDK tool command, raising with its output on failure and returning stdout otherwise.
 def run(command):
     result = subprocess.run([str(part) for part in command], capture_output=True, text=True)
     if result.returncode:
@@ -199,6 +200,7 @@ def collect(disassembly):
     return table, decorations, members, variables, entries, modes, contractions, kills, demotes, capabilities
 
 
+# Requires exactly one main entry point of the expected shader model (plus OriginUpperLeft for fragments).
 def check_entry(expected, entries, modes=None):
     models = [(model, name) for model, _, name in entries]
     if models != [expected]:
@@ -336,6 +338,7 @@ def check_descriptors(variables, decorations, table):
                          f"from expected {sorted(BINDINGS)}")
 
 
+# Checks one disassembled stage against its contract: entries, interface locations/types, NoContraction counts, OpKill/demote rules, descriptors, then the push block.
 def check_module(stage, disassembly):
     table, decorations, members, variables, entries, modes, contractions, kills, demotes, capabilities = collect(disassembly)
     if stage == "vertex":
@@ -378,12 +381,14 @@ def check_module(stage, disassembly):
     check_push_constants(stage, push, table, decorations, members)
 
 
+# Formats raw SPIR-V bytes as a uint32 word array for the generated header.
 def array(name, data):
     words = struct.unpack(f"<{len(data) // 4}I", data)
     lines = ["    " + ", ".join(f"0x{word:08x}u" for word in words[i:i + 8]) + "," for i in range(0, len(words), 8)]
     return f"inline constexpr std::uint32_t {name}[] = {{\n" + "\n".join(lines) + "\n};\n"
 
 
+# Compiles the three surface stages, validates and contract-checks each module, then writes the gamevk::surface_spv header (stale output removed first).
 def main():
     parser = argparse.ArgumentParser(description="Compile surface.vert/surface_tree.vert/surface.frag to an embedded SPIR-V header.")
     parser.add_argument("out", type=Path, help="output header path (the CMake target names it game_surface_spv.h)")

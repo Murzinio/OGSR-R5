@@ -102,9 +102,6 @@
 //   LinearTosRGB), no tonemap/exposure; kept in the separate SDRDisplayMap
 //   function.
 //
-// Author: Muse Spark 1.3 (T3 Code harness).
-// AI-Model: muse-spark-1.3
-
 #include <cstddef>
 #include <cstdint>
 #include <cstring>

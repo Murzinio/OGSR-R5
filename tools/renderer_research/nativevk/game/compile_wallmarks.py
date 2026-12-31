@@ -23,6 +23,7 @@ LINE = "precise float3 normal = 2.0f * input.normal.bgr - 1.0f;"
 R4_LINE = "precise float3 normal = 2.0f * input.normal.xyz - 1.0f;"
 
 
+# Replaces the single pinned .bgr normal line with the R4 .xyz form (failing otherwise), compiles VSMain and emits wallmark_spv.h.
 def main():
     work, header = Path(sys.argv[1]), Path(sys.argv[2])
     source = (work / "wallmark.hlsl").read_text(encoding="utf-8")

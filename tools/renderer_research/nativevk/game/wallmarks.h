@@ -14,7 +14,6 @@
 // vk_frame carries no blend variant, so effects_wallmarkmult.s and
 // effects_wallmarkset.s cannot be told apart and are drawn as blend, as the DX12
 // host does (r5_native_wallmark.h).
-// Author: Claude Sonnet 5.6 (claude-sonnet-5-6, Claude Code).
 
 #include <vulkan/vulkan.h>
 
@@ -28,6 +27,7 @@ namespace gamevk
 class LevelGpu;
 class Textures;
 
+// Inputs for one wallmark record: the section, level, textures, object-id stencil target, runtime images, and test-only fault switches.
 struct WallmarkInputs
 {
     const vk_frame::Wallmarks* wallmarks = nullptr;
@@ -42,9 +42,11 @@ struct WallmarkInputs
     bool pinnedNormal = false;
 };
 
+// Decal pass over the G-buffer albedo for static wallmarks and runtime batches (bullet holes, blood).
 class WallmarkPass
 {
 public:
+    // Creates the pipelines and sampler; throws on Vulkan failure.
     WallmarkPass(VkPhysicalDevice physical, VkDevice device, float mipBias);
     ~WallmarkPass();
     WallmarkPass(const WallmarkPass&) = delete;
