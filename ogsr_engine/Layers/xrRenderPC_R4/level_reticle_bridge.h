@@ -632,12 +632,6 @@ inline void logSummary(const level_reticle::Stream& s) {
             s.exports.fov);
     }
     for (const level_reticle::Draw& d : s.draws) {
-        if (level_reticle::isValPsoPupilCandidate(d)) {
-            const level_reticle::Vec4& p = s.eyecupPupil;
-            Msg("LEVELRETICLEPSO frame=%u ord=%u pupil=(%.6f,%.6f,%.6f,%.6f) inputs_eligible=%d",
-                s.frame, d.ordinal, p.x, p.y, p.z, p.w,
-                level_reticle::isEligiblePsoPupilDraw(s, d) ? 1 : 0);
-        }
         Msg("LEVELRETICLEDRAW frame=%u ord=%u model=%s child=%u bone=%u "
             "vs=%s gs=%s ps=%s tex=%s hash=%016llx %ux%u mips=%u bytes=%u "
             "inside=%s ih=%016llx %ux%u im=%u ib=%u "
