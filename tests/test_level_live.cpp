@@ -220,6 +220,7 @@ uint64_t RefHashDraws(const Draw* draws, size_t count)
     return h;
 }
 
+// A clean candidate selects and builds its identity.
 TEST(LevelLive, ClassifySelectsAndBuildsIdentity)
 {
     Catalog cat;
@@ -251,6 +252,7 @@ TEST(LevelLive, ClassifySelectsAndBuildsIdentity)
     CHECK_EQ(draw.indexCount, kIndices);
 }
 
+// A missing binding fails classification.
 TEST(LevelLive, ClassifyMissingBinding)
 {
     Catalog cat;
@@ -267,6 +269,7 @@ TEST(LevelLive, ClassifyMissingBinding)
                           identity, draw, error);
 }
 
+// Excluded layouts and shaders fail closed without errors.
 TEST(LevelLive, ClassifyExclusions)
 {
     Catalog cat;
@@ -289,6 +292,7 @@ TEST(LevelLive, ClassifyExclusions)
                           identity, draw, error);
 }
 
+// Pre-catalog errors fail with their strings.
 TEST(LevelLive, ClassifyPreCatalogErrors)
 {
     Catalog cat;
@@ -310,6 +314,7 @@ TEST(LevelLive, ClassifyPreCatalogErrors)
     CHECK_EQ(error, "catalog_not_ready");
 }
 
+// Post-selection errors fail with their strings.
 TEST(LevelLive, ClassifyPostSelectionErrors)
 {
     Catalog cat;
@@ -352,6 +357,7 @@ TEST(LevelLive, ClassifyPostSelectionErrors)
                        "incomplete_geometry_ids_or_verts", identity, draw, error);
 }
 
+// Stride and buffer mismatches fail with their strings.
 TEST(LevelLive, ClassifyStrideAndBufferErrors)
 {
     Identity identity{};
@@ -420,6 +426,7 @@ TEST(LevelLive, ClassifyStrideAndBufferErrors)
     }
 }
 
+// The sample-frame parser accepts boundary lists.
 TEST(LevelLive, ParseSampleFramesBoundaries)
 {
     uint32_t out[level_live::kMaxSampleFrames];
@@ -445,6 +452,7 @@ TEST(LevelLive, ParseSampleFramesBoundaries)
     CHECK_EQ(error, "invalid_level_live_frames");
 }
 
+// Malformed lists and overflows fail with their strings.
 TEST(LevelLive, ParseSampleFramesMalformedAndOverflow)
 {
     uint32_t out[level_live::kMaxSampleFrames];
@@ -485,6 +493,7 @@ TEST(LevelLive, ParseSampleFramesMalformedAndOverflow)
     CHECK_EQ(out[2], 42u);
 }
 
+// Frame membership is an exact match.
 TEST(LevelLive, ContainsFrame)
 {
     const uint32_t frames[3] = {5, 0, 42};
@@ -495,6 +504,7 @@ TEST(LevelLive, ContainsFrame)
     CHECK(!level_live::containsFrame(nullptr, 3, 5u));
 }
 
+// Valid-by-construction live view for header validation.
 level_view::View MakeGoodLiveView()
 {
     level_view::View v{};
@@ -506,6 +516,7 @@ level_view::View MakeGoodLiveView()
     return v;
 }
 
+// A good live view validates its header; bad paths fail.
 TEST(LevelLive, ValidateLiveHeaderPaths)
 {
     std::string error;
@@ -574,6 +585,7 @@ TEST(LevelLive, ValidateLiveHeaderPaths)
     }
 }
 
+// View-projection words append as hex words.
 TEST(LevelLive, AppendVpWords)
 {
     float vp[16];
@@ -598,6 +610,7 @@ TEST(LevelLive, AppendVpWords)
                     "00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000");
 }
 
+// The draw digest matches an independent FNV-1a64 and changes with order.
 TEST(LevelLive, HashDrawsMatchesIndependentFnvAndOrderMatters)
 {
     Draw draws[3]{};
@@ -620,6 +633,7 @@ TEST(LevelLive, HashDrawsMatchesIndependentFnvAndOrderMatters)
     CHECK_EQ(level_live::hashDraws(draws, 0), 14695981039346656037ULL);
 }
 
+// View lines use the pinned field layout.
 TEST(LevelLive, FormatViewLineLayout)
 {
     Draw draws[2]{};
@@ -780,6 +794,7 @@ void ExpectProgressiveError(const Catalog& cat, uint32_t object, Tweak tweak,
     CHECK_EQ(error, expectedError);
 }
 
+// Screen-area LOD saturates above start and clamps to the floor at and below end.
 TEST(LevelLive, LodFromScreenAreaKnownValues)
 {
     // Hand-computed sqrt(clamp((ssa - end) / (start - end), 0.01, 1)) values.
@@ -806,6 +821,7 @@ TEST(LevelLive, LodFromScreenAreaKnownValues)
     CHECK(std::isnan(level_live::lodFromScreenArea(5.f, 5.f, 5.f)));
 }
 
+// Progressive render LOD clamps low and on negative input.
 TEST(LevelLive, ProgressiveRenderLodClamp)
 {
     // clamp(1 - (1 - lod) * lodK, 0.01, 1) against hand-computed values.
@@ -821,6 +837,7 @@ TEST(LevelLive, ProgressiveRenderLodClamp)
     CHECK_NEAR(level_live::progressiveRenderLod(0.f, -1.f), 1.0, 1e-6);   // k < 0 pushes above 1
 }
 
+// Window indices round from LOD; windowless queries fail.
 TEST(LevelLive, ProgressiveWindowIndexRounding)
 {
     uint32_t lodId = 99;
@@ -866,6 +883,7 @@ TEST(LevelLive, ProgressiveWindowIndexRounding)
     CHECK_EQ(error, "lod_out_of_range");
 }
 
+// Progressive selection chooses the windowed visuals.
 TEST(LevelLive, SelectProgressiveChoosesWindows)
 {
     Catalog cat;
@@ -943,6 +961,7 @@ TEST(LevelLive, SelectProgressiveChoosesWindows)
     }
 }
 
+// Bad progressive queries are rejected with their strings.
 TEST(LevelLive, SelectProgressiveRejections)
 {
     Catalog cat;
@@ -1073,6 +1092,7 @@ TEST(LevelLive, SelectProgressiveRejections)
     CHECK_EQ(draw.indexCount, 0u);
 }
 
+// Absolute index bounds are enforced against the catalog.
 TEST(LevelLive, SelectProgressiveAbsoluteIndexBounds)
 {
     // N3 review follow-up 1: the IB bound must use the widened absolute end
@@ -1123,6 +1143,7 @@ TEST(LevelLive, SelectProgressiveAbsoluteIndexBounds)
     }
 }
 
+// The progressive digest matches an independent FNV-1a64 with zero-count rows kept.
 TEST(LevelLive, HashProgressiveMatchesIndependentFnv)
 {
     level_live::ProgressiveDraw draws[3] = {
@@ -1160,6 +1181,7 @@ TEST(LevelLive, HashProgressiveMatchesIndependentFnv)
     CHECK_EQ(single.state, level_live::hashProgressive(draws + 1, 1));
 }
 
+// LOD lines use the pinned field layout with the hex digest.
 TEST(LevelLive, FormatLodLineLayout)
 {
     level_live::ProgressiveDraw draws[2] = {{3, 0, 1, 0, 12, 9}, {4, 0, 1, 0, 21, 3}};

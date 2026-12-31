@@ -5,9 +5,10 @@
 #include <cmath>
 #include <string>
 
-// CPU sequence tests for the N8 M1 1A per-view frame record: moving frames,
-// missed PiP frames, zoom-era continuity, cuts, reload/resize generations,
-// swapped view IDs, stale generations and exposure records.
+// CPU sequence tests for the per-view frame record: moving frames, missed PiP
+// frames, cuts, reload/resize generations, swapped view IDs, stale generations,
+// and exposure records.
+
 
 namespace {
 using level_frame::Record;
@@ -22,6 +23,7 @@ Record Begin(Sequencer& seq, ViewId v, uint64_t frame, uint32_t w = 1280, uint32
     return r;
 }
 
+// Moving frames advance the jitter phase and history slot, and arm history after a presented frame.
 TEST(LevelFrame, MovingFramesAdvanceJitterAndSlot) {
     Sequencer seq;
     const Record a = Begin(seq, ViewId::Main, 10);
@@ -36,6 +38,7 @@ TEST(LevelFrame, MovingFramesAdvanceJitterAndSlot) {
     CHECK(std::fabs(b.jitterX) <= 0.5f && std::fabs(b.jitterY) <= 0.5f);
 }
 
+// With AA off the jitter stays identity, history never arms, and off-phase records fail validation.
 TEST(LevelFrame, AADisabledUsesIdentityJitterAndNeverArmsHistory) {
     Sequencer seq;
     const Record off = Begin(seq, ViewId::Main, 10, 1280, 720, false);
@@ -61,6 +64,7 @@ TEST(LevelFrame, AADisabledUsesIdentityJitterAndNeverArmsHistory) {
     CHECK_EQ(error, "frame_aa_off_jitter_not_identity");
 }
 
+// Toggling AA cuts history but keeps the device-frame jitter phase; PiP records never resolve temporally.
 TEST(LevelFrame, AAToggleCutsHistoryAndKeepsDeviceFramePhase) {
     Sequencer seq;
     const Record on = Begin(seq, ViewId::Main, 10);
@@ -97,6 +101,7 @@ TEST(LevelFrame, AAToggleCutsHistoryAndKeepsDeviceFramePhase) {
     CHECK(!level_frame::temporalResolveEnabled(pip));
 }
 
+// Skipped PiP frames are allowed forward; backwards or repeated frames are rejected.
 TEST(LevelFrame, MissedPipFramesAllowedButBackwardsRejected) {
     Sequencer seq;
     Begin(seq, ViewId::Pip, 10);
@@ -109,6 +114,7 @@ TEST(LevelFrame, MissedPipFramesAllowedButBackwardsRejected) {
     CHECK(!seq.begin(ViewId::Pip, 13, 1280, 720, out, error));
 }
 
+// Cuts and resizes bump the generation and kill history without restarting the jitter phase.
 TEST(LevelFrame, CutAndResizeBumpGenerationAndKillHistory) {
     Sequencer seq;
     Begin(seq, ViewId::Main, 1);
@@ -126,6 +132,7 @@ TEST(LevelFrame, CutAndResizeBumpGenerationAndKillHistory) {
     CHECK_EQ(sameSize.generation, 3u);
 }
 
+// Records bind to their view and generation: swapped views and stale generations are rejected.
 TEST(LevelFrame, SwappedViewAndStaleGenerationRejected) {
     Sequencer seq;
     Record r = Begin(seq, ViewId::Main, 1);
@@ -138,6 +145,7 @@ TEST(LevelFrame, SwappedViewAndStaleGenerationRejected) {
     CHECK_EQ(error, "frame_stale_generation");
 }
 
+// Exposure records per generation; stale generations and invalid values are rejected, unity is the default.
 TEST(LevelFrame, ExposureRecordedPerGenerationStaleRejected) {
     Sequencer seq;
     Begin(seq, ViewId::Main, 1);
@@ -157,6 +165,7 @@ TEST(LevelFrame, ExposureRecordedPerGenerationStaleRejected) {
     CHECK(std::fabs(u.exposure - 1.0f) < 1e-6f);
 }
 
+// The FFX Halton offsets match the R4 manifest spot values; upscale grows the phase count with (display/render)^2.
 TEST(LevelFrame, JitterMatchesFFXHaltonKnownValues) {
     float x = 0.f, y = 0.f;
     uint32_t phase = 0, period = 0;
@@ -174,6 +183,7 @@ TEST(LevelFrame, JitterMatchesFFXHaltonKnownValues) {
     CHECK_EQ(level_frame::jitterPhaseCountFFX(2560, 2560), 8u);
 }
 
+// Validation rejects out-of-range jitter, non-finite matrices, and out-of-range history slots.
 TEST(LevelFrame, ValidateRecordRejectsBadFields) {
     Record r = Begin(*new Sequencer(), ViewId::Main, 1);
     std::string error;

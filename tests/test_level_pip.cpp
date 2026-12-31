@@ -9,12 +9,14 @@
 namespace {
 using namespace level_pip;
 
+// Default sampling is inactive, and its empty bounds reject even a full-frame rect.
 TEST(LevelPip, SamplingDefaultsInactive) {
     const Sampling sampling{};
     CHECK(!sampling.active);
     CHECK(!validRect(sampling.bounds, 1920, 1080));
 }
 
+// Inside and edge-touching rects pass; negative origins, zero sizes, and overflows fail.
 TEST(LevelPip, ValidRectAcceptsInsideAndRejectsOutside) {
     CHECK(validRect(Rect{0, 0, 1920, 1080}, 1920, 1080));
     CHECK(validRect(Rect{10, 20, 100, 50}, 1920, 1080));

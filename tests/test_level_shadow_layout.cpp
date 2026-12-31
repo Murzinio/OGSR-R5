@@ -14,7 +14,6 @@
 // visual type, duplicate semantics, out-of-range draws, alternate geometry,
 // generation/binding/actual mismatches and hull/domain stages. No D3D,
 // device or game state.
-// Tests by Muse Spark 1.3 (Meta, T3 Code).
 
 namespace
 {
@@ -25,6 +24,7 @@ constexpr uint32_t kLiveGen = 7;
 constexpr const char* kVs = "shadow_direct_tree_aref";
 constexpr const char* kPs = "shadow_direct_base_aref";
 
+// 32-byte pending tree-shadow layout fixture.
 level_geometry::VertexLayout PendingLayout(uint32_t verts)
 {
     level_geometry::VertexLayout l{};
@@ -40,6 +40,7 @@ level_geometry::VertexLayout PendingLayout(uint32_t verts)
     return l;
 }
 
+// Geometry reference over 8 vertices and 12 indices.
 level_geometry::GeometryRef GoodRef()
 {
     level_geometry::GeometryRef r{};
@@ -100,6 +101,7 @@ bool BuildCatalog(Catalog& cat, const level_geometry::VertexLayout& layout, uint
     return cat.finalize();
 }
 
+// Pending-singleton proof with overridable binding and actual parameters.
 bool Proven(const Catalog& cat, const level_geometry::GeometryRef& bindingNormal,
             const level_geometry::GeometryRef& bindingAlternate, uint32_t bindingType = 0,
             uint32_t bindingShader = 1, uint32_t bindingGen = kLiveGen, uint32_t liveGen = kLiveGen,
@@ -111,6 +113,7 @@ bool Proven(const Catalog& cat, const level_geometry::GeometryRef& bindingNormal
                                          vsn, psn, hs, ds);
 }
 
+// Proof of the good catalog with no alternate.
 bool ProvenGood(const Catalog& cat)
 {
     const level_geometry::GeometryRef noAlt{};
@@ -119,12 +122,14 @@ bool ProvenGood(const Catalog& cat)
 
 } // namespace
 
+// The exact layout is accepted.
 TEST(LevelShadowLayout, ExactLayoutAccepted)
 {
     CHECK(lsl::isUnbatchedTreeShadowLayout(PendingLayout(8)));
     CHECK(!PendingLayout(8).truncated);
 }
 
+// The full proof accepts the exact layout.
 TEST(LevelShadowLayout, FullProofAcceptsExact)
 {
     Catalog cat;
@@ -132,6 +137,7 @@ TEST(LevelShadowLayout, FullProofAcceptsExact)
     CHECK(ProvenGood(cat));
 }
 
+// Missing layouts fail.
 TEST(LevelShadowLayout, MissingLayout)
 {
     // Five elements (COLOR0 dropped): one instance vector short of even the
@@ -147,6 +153,7 @@ TEST(LevelShadowLayout, MissingLayout)
     CHECK(!ProvenGood(cat5));
 }
 
+// Wrong signatures fail.
 TEST(LevelShadowLayout, WrongSignature)
 {
     Catalog cat;
@@ -164,6 +171,7 @@ TEST(LevelShadowLayout, WrongSignature)
     CHECK(!Proven(cat, GoodRef(), noAlt, 0, 1, kLiveGen, kLiveGen, 0, 1, true, kVs, nullptr));
 }
 
+// Extra colour inputs fail.
 TEST(LevelShadowLayout, ExtraColorInput)
 {
     // A seventh COLOR1 element: with the missing instance row present the
@@ -181,6 +189,7 @@ TEST(LevelShadowLayout, ExtraColorInput)
     CHECK(!ProvenGood(catWide));
 }
 
+// Extra instance inputs fail.
 TEST(LevelShadowLayout, ExtraInstanceInput)
 {
     // A stream-1 per-instance TEXCOORD row: an instanced declaration outside
@@ -191,6 +200,7 @@ TEST(LevelShadowLayout, ExtraInstanceInput)
     CHECK(!lsl::isUnbatchedTreeShadowLayout(inst));
 }
 
+// Wrong element types fail.
 TEST(LevelShadowLayout, WrongElementType)
 {
     // UV0 as Float2 instead of Short2, and COLOR0 as UByte4 instead of
@@ -208,6 +218,7 @@ TEST(LevelShadowLayout, WrongElementType)
     CHECK(!ProvenGood(cat));
 }
 
+// Wrong visual types fail.
 TEST(LevelShadowLayout, WrongVisualType)
 {
     // Progressive (2) and hierarchy (1) visuals are never the observed
@@ -221,6 +232,7 @@ TEST(LevelShadowLayout, WrongVisualType)
     CHECK(!ProvenGood(hier));
 }
 
+// Duplicate semantics fail.
 TEST(LevelShadowLayout, DuplicateSemantic)
 {
     // Two TEXCOORD0 elements (COLOR0 rewritten as a second UV0): ambiguous
@@ -234,6 +246,7 @@ TEST(LevelShadowLayout, DuplicateSemantic)
     CHECK(!ProvenGood(cat));
 }
 
+// Truncated layouts fail.
 TEST(LevelShadowLayout, TruncatedLayout)
 {
     level_geometry::VertexLayout trunc = PendingLayout(8);
@@ -241,6 +254,7 @@ TEST(LevelShadowLayout, TruncatedLayout)
     CHECK(!lsl::isUnbatchedTreeShadowLayout(trunc));
 }
 
+// Bounds are enforced.
 TEST(LevelShadowLayout, Bounds)
 {
     Catalog cat;
@@ -266,6 +280,7 @@ TEST(LevelShadowLayout, Bounds)
     CHECK(ProvenGood(cat));
 }
 
+// Alternate rules are enforced.
 TEST(LevelShadowLayout, Alternate)
 {
     // A valid alternate set on the visual is never the observed
@@ -279,6 +294,7 @@ TEST(LevelShadowLayout, Alternate)
     CHECK(!Proven(plain, GoodRef(), GoodRef()));
 }
 
+// Generation mismatches fail.
 TEST(LevelShadowLayout, GenerationMismatch)
 {
     Catalog cat;
@@ -289,6 +305,7 @@ TEST(LevelShadowLayout, GenerationMismatch)
     CHECK(!Proven(cat, GoodRef(), noAlt, 0, 1, 0u, kLiveGen));
 }
 
+// Binding mismatches fail.
 TEST(LevelShadowLayout, BindingMismatch)
 {
     Catalog cat;
@@ -305,6 +322,7 @@ TEST(LevelShadowLayout, BindingMismatch)
     CHECK(!Proven(cat, GoodRef(), noAlt, 0, 41));
 }
 
+// Actual mismatches fail.
 TEST(LevelShadowLayout, ActualMismatch)
 {
     Catalog cat;
@@ -317,6 +335,7 @@ TEST(LevelShadowLayout, ActualMismatch)
     CHECK(Proven(cat, GoodRef(), noAlt, 0, 1, kLiveGen, kLiveGen, 0, 0, false));
 }
 
+// Hull and domain presence is enforced.
 TEST(LevelShadowLayout, HullDomainPresent)
 {
     Catalog cat;
@@ -326,6 +345,7 @@ TEST(LevelShadowLayout, HullDomainPresent)
     CHECK(!Proven(cat, GoodRef(), noAlt, 0, 1, kLiveGen, kLiveGen, 0, 1, true, kVs, kPs, false, true));
 }
 
+// Unready catalogs fail.
 TEST(LevelShadowLayout, CatalogNotReady)
 {
     Catalog cat;

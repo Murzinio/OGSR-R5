@@ -16,8 +16,6 @@
 // words, image slots, replica rows, rehash) and the trailing
 // View::modelSurface default. No D3D/device/game state, no allocation
 // beyond small fixtures.
-// Tests by Muse Spark (Meta, T3 Code); alphaRef and PN tessellation cases by
-// GLM 5.3 Flash (Z.ai, T3 Code).
 
 namespace {
 
@@ -37,6 +35,7 @@ using level_model_surface::validateBinding;
 constexpr float kNaN = std::numeric_limits<float>::quiet_NaN();
 constexpr float kInf = std::numeric_limits<float>::infinity();
 
+// 4x4 RGBA8 test image with a hashed payload.
 std::shared_ptr<const Image> MakeImage(const char* name = "test\\surf") {
     auto img = std::make_shared<Image>();
     img->name = name;
@@ -49,6 +48,7 @@ std::shared_ptr<const Image> MakeImage(const char* name = "test\\surf") {
     return img;
 }
 
+// Test geometry with UVs and a hashed vertex stream.
 std::shared_ptr<const Geometry> MakeGeometry(std::size_t n) {
     auto geo = std::make_shared<Geometry>();
     geo->vertices.resize(n);
@@ -62,6 +62,7 @@ std::shared_ptr<const Geometry> MakeGeometry(std::size_t n) {
     return geo;
 }
 
+// Only HUD modes want hands.
 bool WantsHands(Mode mode) {
     return mode == Mode::Hud || mode == Mode::HudPN;
 }
@@ -78,6 +79,7 @@ void SetProjection(float (&out)[16], float scale = 1.f, float wDiv = 1.f, float 
     out[14] = nearPush;
 }
 
+// Valid-by-construction binding for the mode with images and geometry.
 Binding MakeBinding(Mode mode, std::size_t verts = 4) {
     Binding b;
     b.mode = mode;
@@ -99,6 +101,7 @@ Binding MakeBinding(Mode mode, std::size_t verts = 4) {
     return b;
 }
 
+// Binding validation with the mode hands flag.
 bool Valid(Mode mode, bool rehash = true, std::size_t verts = 4) {
     Binding b = MakeBinding(mode, verts);
     return validateBinding(b, WantsHands(mode), verts, rehash);
@@ -106,7 +109,7 @@ bool Valid(Mode mode, bool rehash = true, std::size_t verts = 4) {
 
 } // namespace
 
-// Preview regression coverage by GPT-6.3 Astra (Codex).
+// The OGSR world classifier accepts exact names.
 TEST(ModelSurface, OgsrWorldClassifier) {
     constexpr auto name = "deffer_base_aref_bump-hq";
     Mode mode = Mode::Hud;
@@ -123,6 +126,7 @@ TEST(ModelSurface, OgsrWorldClassifier) {
     CHECK(mode == Mode::Classic);
 }
 
+// Interactive foliage bindings validate.
 TEST(ModelSurface, InteractiveFoliageBinding) {
     Binding b = MakeBinding(Mode::ArefFoliage);
     CHECK_EQ(stageCount(b.mode), 2u);
@@ -156,6 +160,7 @@ TEST(ModelSurface, InteractiveFoliageBinding) {
     CHECK(!validateBinding(b, false, 4, false));
 }
 
+// Interactive flat detail validates.
 TEST(ModelSurface, InteractiveFlatDetail) {
     Binding b = MakeBinding(Mode::FlatDetail);
     CHECK_EQ(stageCount(b.mode), 2u);
@@ -167,6 +172,7 @@ TEST(ModelSurface, InteractiveFlatDetail) {
     CHECK(!validateBinding(b, false, 4, false));
 }
 
+// The classify table maps names to modes.
 TEST(ModelSurface, ClassifyTable) {
     struct Row {
         const char* ps;
@@ -194,6 +200,7 @@ TEST(ModelSurface, ClassifyTable) {
     }
 }
 
+// Colour detail validates without detail bump.
 TEST(ModelSurface, ColorDetailWithoutDetailBump) {
     Mode out = Mode::Hud;
     CHECK(!classify("deffer_base_bump_d-hq", false, true, true, out));
@@ -209,6 +216,7 @@ TEST(ModelSurface, ColorDetailWithoutDetailBump) {
     CHECK(!validateBinding(b, false, 4, false));
 }
 
+// Flag mismatches are rejected.
 TEST(ModelSurface, ClassifyRejectsFlagMismatch) {
     Mode out = static_cast<Mode>(0);
     // Hands pairing flipped on both sides.
@@ -225,6 +233,7 @@ TEST(ModelSurface, ClassifyRejectsFlagMismatch) {
     CHECK(out == static_cast<Mode>(0));
 }
 
+// Near misses fail.
 TEST(ModelSurface, ClassifyNearMiss) {
     Mode out = static_cast<Mode>(0);
     CHECK(!classify("", false, false, false, out));
@@ -240,6 +249,7 @@ TEST(ModelSurface, ClassifyNearMiss) {
     CHECK(out == static_cast<Mode>(0));
 }
 
+// Stage counts match the mode.
 TEST(ModelSurface, StageCounts) {
     CHECK_EQ(stageCount(Mode::Flat), 1u);
     CHECK_EQ(stageCount(Mode::Aref), 1u);
@@ -254,6 +264,7 @@ TEST(ModelSurface, StageCounts) {
     CHECK_EQ(stageCount(static_cast<Mode>(42)), 0u);
 }
 
+// A valid binding validates.
 TEST(ModelSurface, ValidateAccept) {
     for (Mode mode : {Mode::Flat, Mode::Aref, Mode::Bump, Mode::Classic, Mode::DetailClassic,
                       Mode::BumpPN, Mode::DetailPN, Mode::Hud, Mode::HudPN}) {
@@ -276,6 +287,7 @@ TEST(ModelSurface, ValidateAccept) {
     CHECK(!validateBinding(b, false, 4, true));
 }
 
+// Hands mismatches are rejected.
 TEST(ModelSurface, ValidateHandsMismatch) {
     Binding flat = MakeBinding(Mode::Flat);
     CHECK(!validateBinding(flat, true, 4, true));
@@ -287,6 +299,7 @@ TEST(ModelSurface, ValidateHandsMismatch) {
     CHECK(!validateBinding(bumpPn, true, 4, false));
 }
 
+// Material bounds are enforced.
 TEST(ModelSurface, ValidateMaterialBounds) {
     for (float bad : {kNaN, kInf, -kInf, -0.1f, 1.5f, 4.f}) {
         Binding b = MakeBinding(Mode::Bump);
@@ -295,6 +308,7 @@ TEST(ModelSurface, ValidateMaterialBounds) {
     }
 }
 
+// Hemisphere rules are enforced.
 TEST(ModelSurface, ValidateHemisphere) {
     for (int slot = 0; slot < 6; ++slot) {
         for (float bad : {kNaN, kInf, -1.f}) {
@@ -311,6 +325,7 @@ TEST(ModelSurface, ValidateHemisphere) {
     CHECK(validateBinding(zeros, false, 4, true));
 }
 
+// Scale rules are enforced.
 TEST(ModelSurface, ValidateScale) {
     // Detail modes require finite positive scale.
     for (Mode mode : {Mode::ColorClassic, Mode::DetailClassic, Mode::DetailPN}) {
@@ -330,6 +345,7 @@ TEST(ModelSurface, ValidateScale) {
     }
 }
 
+// Parallax rules are enforced.
 TEST(ModelSurface, ValidateParallax) {
     // Classic family requires finite [0, 0.5].
     for (Mode mode : {Mode::ColorClassic, Mode::Classic, Mode::DetailClassic}) {
@@ -353,6 +369,7 @@ TEST(ModelSurface, ValidateParallax) {
     }
 }
 
+// Alpha-ref boundaries are enforced.
 TEST(ModelSurface, ValidateAlphaRefBoundaries) {
     // Default is exactly zero and valid on every mode.
     for (Mode mode : {Mode::Flat, Mode::Aref, Mode::Bump, Mode::Classic, Mode::DetailClassic,
@@ -371,6 +388,7 @@ TEST(ModelSurface, ValidateAlphaRefBoundaries) {
     CHECK(validateBinding(one, false, 4, false));
 }
 
+// Alpha-ref ranges are enforced.
 TEST(ModelSurface, ValidateAlphaRefRange) {
     // Aref rejects nonfinite and out-of-range words.
     for (float bad : {kNaN, kInf, -kInf, -0.1f, 1.0001f, 2.f}) {
@@ -381,6 +399,7 @@ TEST(ModelSurface, ValidateAlphaRefRange) {
     }
 }
 
+// The disabled alpha-ref gate is enforced.
 TEST(ModelSurface, ValidateAlphaRefDisabledGate) {
     // The alpha test is disabled on every non-Aref mode: any nonzero word,
     // nonfinite included, fails closed.
@@ -395,6 +414,7 @@ TEST(ModelSurface, ValidateAlphaRefDisabledGate) {
     }
 }
 
+// Image slots are enforced.
 TEST(ModelSurface, ValidateSlots) {
     const std::uint32_t stages = stageCount(Mode::Classic);
     CHECK_EQ(stages, 3u);
@@ -424,6 +444,7 @@ TEST(ModelSurface, ValidateSlots) {
     CHECK(validateBinding(rehash, false, 4, false));
 }
 
+// Replica rows are enforced.
 TEST(ModelSurface, ValidateReplicaRows) {
     Binding b = MakeBinding(Mode::Bump, 4);
     CHECK(!validateBinding(b, false, 3, true));
@@ -441,6 +462,7 @@ TEST(ModelSurface, ValidateReplicaRows) {
     CHECK(!validateBinding(zeroHash, false, 4, false));
 }
 
+// The rehash gate catches forged payloads.
 TEST(ModelSurface, ValidateRehashGate) {
     // Nonfinite vertex: caught only under rehash.
     Binding nan = MakeBinding(Mode::Bump, 4);
@@ -458,6 +480,7 @@ TEST(ModelSurface, ValidateRehashGate) {
     CHECK(validateBinding(drift, false, 4, false));
 }
 
+// PN modes are exact.
 TEST(ModelSurface, IsPnExactModes) {
     CHECK(isPN(Mode::BumpPN));
     CHECK(isPN(Mode::DetailPN));
@@ -468,6 +491,7 @@ TEST(ModelSurface, IsPnExactModes) {
     CHECK(!isPN(static_cast<Mode>(42)));
 }
 
+// Tessellation factors are bounded.
 TEST(ModelSurface, TessFactorBoundaries) {
     // The R_Backend_LOD formula: ceil(lod^5 * 8) clamped into [1, 7].
     CHECK_EQ(tessFactor(1.f), 7.f);   // ceil(8) clamps to 7
@@ -488,6 +512,7 @@ TEST(ModelSurface, TessFactorBoundaries) {
     CHECK_EQ(previous, 7.f);
 }
 
+// PN requires its words.
 TEST(ModelSurface, ValidatePnRequiresWords) {
     // A PN binding without harvest words fails closed, with and without
     // rehash; with the words attached the same binding passes.
@@ -506,6 +531,7 @@ TEST(ModelSurface, ValidatePnRequiresWords) {
     }
 }
 
+// PN LOD bounds are enforced.
 TEST(ModelSurface, ValidatePnLodBounds) {
     for (float bad : {kNaN, kInf, -kInf, 0.f, 0.08f, -0.5f, 1.0001f, 2.f}) {
         Binding b = MakeBinding(Mode::BumpPN);
@@ -521,6 +547,7 @@ TEST(ModelSurface, ValidatePnLodBounds) {
     }
 }
 
+// Malformed PN projections fail.
 TEST(ModelSurface, ValidatePnProjectionMalformed) {
     // A nonfinite word in any slot fails, on every PN mode.
     for (int slot = 0; slot < 16; ++slot) {
@@ -552,6 +579,7 @@ TEST(ModelSurface, ValidatePnProjectionMalformed) {
     }
 }
 
+// Non-PN words stay zero.
 TEST(ModelSurface, ValidateNonPnWordsStayZero) {
     // Every non-PN mode requires exactly zero tess words: any nonzero or
     // nonfinite word fails closed.
@@ -581,6 +609,7 @@ TEST(ModelSurface, ValidateNonPnWordsStayZero) {
     }
 }
 
+// The view default is empty.
 TEST(ModelSurface, ViewDefaultEmpty) {
     level_view::View view{};
     CHECK(view.modelSurface.rigid.empty());
