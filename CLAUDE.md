@@ -6,6 +6,8 @@ Prior guidance — GPT-6.3 Astra (Codex) and Claude Opus 5.6 (Claude Code).
 
 Work on the assigned `vulkan-native` revision of OGSR R5 for vanilla Shadow of Chernobyl 1.0006. R4 is the default D3D11 renderer and comparison control. Engine sources are in `ogsr_engine/`, with assets in `Game/`.
 
+Historical edition — [Vulkan contributor guide at its exact freeze](https://github.com/Murzinio/OGSR-R5/blob/r5-vulkan-n7-freeze-20261231/CLAUDE.md).
+
 ## Start here
 
 - Read the [branch handoff](docs/HANDOFF.md) and [shared roadmap](https://github.com/Murzinio/OGSR-R5/blob/main/docs/ROADMAP.md) for scope and approvals.
