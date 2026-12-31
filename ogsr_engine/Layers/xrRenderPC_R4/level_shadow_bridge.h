@@ -717,15 +717,8 @@ public:
             return false;
         }
         // The reference uses fixed edges. Interactive play carries the
-        // actual renderer options through allocation and sampling.
-        static level_pinned::Note shareSunNote;
-        const bool shareSunPinned = level_pin::use(shareSunNote, "r_3dss_pip_share_sun",
-            ps_r_3dss_pip_share_sun, ps_r_3dss_pip_share_sun != 0);
-        if (ps_r_3dss_pip_share_sun != 0 && !shareSunPinned)
-        {
-            level_live_bridge::fail("shadow_share_sun_enabled");
-            return false;
-        }
+        // actual renderer options through allocation and sampling. Sun
+        // sharing is off: this view builds its own cascades, as at 0.
         if (level_interactive::enabled())
         {
             sizes_.nearEdge = renderer_.o.sun_cascades_smapsize[0];
@@ -772,13 +765,6 @@ public:
             }
         }
         inactive_ = false;
-        // A pinned share_sun builds this view's own cascades, as at 0.
-        struct OwnCascades
-        {
-            int previous = ps_r_3dss_pip_share_sun;
-            explicit OwnCascades(bool pin) { if (pin) ps_r_3dss_pip_share_sun = 0; }
-            ~OwnCascades() { ps_r_3dss_pip_share_sun = previous; }
-        } ownCascades(shareSunPinned);
         try
         {
             sun_.init();

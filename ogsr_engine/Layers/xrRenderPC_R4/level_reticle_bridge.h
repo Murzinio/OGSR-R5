@@ -40,9 +40,6 @@
 // Declared at global scope so references inside namespace level_reticle_bridge
 // never bind to namespace-local extern symbols.
 extern bool Is3dssZoomed;
-extern float g_3dss_pip_res_scale_eff;
-extern float g_3dss_pip_lens_scale_eff;
-extern bool g_3dss_pip_optical;
 
 namespace level_reticle_bridge {
 
@@ -176,17 +173,11 @@ inline level_reticle::ShaderExports readLiveShaderExports() {
     return ex;
 }
 
-// Mirrors r4.cpp cl_custom_export::setup for s3ds_pip_params verbatim.
+// Mirrors r4.cpp cl_custom_export::setup for s3ds_pip_params with the PiP
+// scope view off: no second camera supplies pip params, so the stream keeps
+// the unzoomed defaults (marked pass, unit scale).
 inline level_reticle::Vec4 readLivePipParams() {
-    const float ls = (ps_r_3dss_pip && ps_r_3dss_pip_3d_body)
-                         ? clampr(::g_3dss_pip_lens_scale_eff, 1.0f, 2.5f)
-                         : 1.0f;
-    return level_reticle::Vec4{
-        (ps_r_3dss_pip && ps_r_3dss_pip_3d_body) ? 1.f : 0.f,
-        ps_r_3dss_pip ? (::g_3dss_pip_optical ? 2.f : 1.f) : 0.f,
-        ps_r_3dss_pip ? ::g_3dss_pip_res_scale_eff : 1.f,
-        ls,
-    };
+    return level_reticle::Vec4{0.f, 0.f, 1.f, 1.f};
 }
 
 // Same smart_cast<CObject*> + u16(-1) rule as level_shadow_bridge::detail::shadowObjectId

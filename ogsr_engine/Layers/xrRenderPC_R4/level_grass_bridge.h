@@ -14,8 +14,8 @@
 // in the exact hw_Render order - per object index with empty lists skipped -
 // but strictly read-only. No engine render, map or state call occurs here.
 // The instance walk mirrors dx10DetailManager_VS.cpp::render_items with
-// shadows=false: the same PiP slot test and bend margin, the same per-item
-// alpha/scale BREAK, and the same 20-float instance copy, chunked into exact
+// shadows=false: the same per-item alpha/scale BREAK, and the same 20-float
+// instance copy, chunked into exact
 // GetFloraVbuff-cap (8192) batches. Mesh replicas copy the exact
 // CDetail::LoadGeom calculation plus the u16 indices, are fully validated
 // once with level_meadow::validateMesh(..., true) and are cached per object
@@ -314,15 +314,6 @@ inline bool harvest(
         if (noGrass)
             return true;
 
-        // Same PiP slot test and bend margin as hw_Render: unshadowed normal
-        // pass only, slots outside the PiP frustum (plus margin) are dropped.
-        const bool pip_cull_slots = pip && ps_r_3dss_pip_opt_details_cull != 0;
-        const float bendBase =
-            ps_ssfx_int_grass_params_1.y > 1.f ? ps_ssfx_int_grass_params_1.y : 1.f;
-        const float pip_bend_margin = pip_cull_slots
-            ? ps_ssfx_wind_grass.y + ps_ssfx_wind_grass.z + (2.f * bendBase + 0.5f) * 1.25f
-            : 0.f;
-
         // Pass-0 VS/PS names must equal the measured live grass pair exactly
         // on every visit: a uniform unknown pair is not valid input here.
         std::uint64_t totalInstances = 0;
@@ -487,11 +478,7 @@ inline bool harvest(
             };
             for (const auto& entry : vis)
             {
-                if (pip_cull_slots &&
-                    !RImplementation.ViewBase.testSphere_dirty(
-                        entry.sphere.P, entry.sphere.R + pip_bend_margin))
-                    continue;
-                for (const auto* instance : *entry.items)
+                for (const auto* instance : *entry)
                 {
                     if (instance == nullptr)
                     {
