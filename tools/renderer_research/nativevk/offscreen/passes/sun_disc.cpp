@@ -202,7 +202,7 @@ struct Packet
     }
 };
 
-// Entry point: every case must match its own expected picture, and planted cases must differ from the right one.
+// Every case must match its own expected picture, and planted cases must differ from the right one.
 offscreen::Outcome run(const offscreen::Device& device)
 {
     const Tolerance tolerance = loadTolerance();

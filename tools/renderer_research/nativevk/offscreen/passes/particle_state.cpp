@@ -33,7 +33,7 @@ constexpr VkFormat kScene = VK_FORMAT_R16G16B16A16_SFLOAT, kMask = VK_FORMAT_R8G
 constexpr uint32_t kRepeat = 1, kBack = 2, kFront = 3, kClamp = 1 | 4, kHud = 1 | 8;
 constexpr float kCamera[3]{40.f, -3.f, 7.f};
 
-// Entry point: checks clamp, cull and HUD states, then that bad states are refused by name; bad input throws from prepare.
+// Checks clamp, cull and HUD states, then that bad states are refused by name (prepare throws, caught here).
 offscreen::Outcome run(const offscreen::Device& device)
 {
     gamevk::Textures textures(device.physical, device.device, device.queue, device.family, 1,

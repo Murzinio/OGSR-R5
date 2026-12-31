@@ -20,7 +20,7 @@ namespace
 {
 using namespace local_harness;
 
-// Entry point: scores the accumulation, then the planted controls and the emissive-stage check; throws on tolerance or stage failure.
+// Scores the accumulation, the planted controls and the emissive-stage check; a mismatch clears passed, only an unreadable tolerance file or a setup failure throws.
 offscreen::Outcome run(const offscreen::Device& device)
 {
     local_fixture::Tolerance tolerance;

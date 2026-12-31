@@ -132,7 +132,7 @@ std::array<uint8_t, 4> distortionTexel(const offscreen::Device& device, const ga
     return centre;
 }
 
-// Entry point: scores the four samples for each fault and the mip-bias distortion check (not in the digest).
+// Scores the four samples for each fault and the mip-bias distortion check (not in the digest).
 offscreen::Outcome run(const offscreen::Device& device)
 {
     gamevk::Textures textures(device.physical, device.device, device.queue, device.family, 1,

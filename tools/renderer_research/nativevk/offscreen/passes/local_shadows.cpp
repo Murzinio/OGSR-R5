@@ -57,7 +57,7 @@ std::vector<uint32_t> readLayer(const offscreen::Device& device, const gamevk::L
     return codes;
 }
 
-// Entry point: scores drawn layers, planted controls and the accumulation over them; throws on tolerance failure.
+// Scores the drawn layers, the planted controls and the accumulation over them; a mismatch clears passed, only an unreadable tolerance file throws.
 offscreen::Outcome run(const offscreen::Device& device)
 {
     local_fixture::Tolerance tolerance;

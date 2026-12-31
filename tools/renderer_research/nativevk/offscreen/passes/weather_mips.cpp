@@ -356,7 +356,7 @@ bool runChains(const offscreen::Device& device, float error, float maxWrong, flo
     return passed && detected;
 }
 
-// Entry point: scores the minified and biased cases, the level-0 controls and the BC chains.
+// Scores the minified and biased cases, the level-0 controls and the BC chains.
 offscreen::Outcome run(const offscreen::Device& device)
 {
     std::map<std::string, float> t = tolerances();

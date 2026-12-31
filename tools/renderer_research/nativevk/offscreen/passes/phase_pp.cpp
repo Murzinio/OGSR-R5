@@ -59,7 +59,7 @@ std::vector<uint8_t> draw(const offscreen::Device& device, Fault fault)
     return offscreen::readback(device, output, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
 }
 
-// Entry point: the fault-free case must match everywhere; each fault must miss at least kMinControlPixels.
+// The fault-free case must match everywhere; each fault must miss at least kMinControlPixels.
 offscreen::Outcome run(const offscreen::Device& device)
 {
     offscreen::Outcome outcome{true, offscreen::hash(nullptr, 0)};

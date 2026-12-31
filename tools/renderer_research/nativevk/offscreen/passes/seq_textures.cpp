@@ -83,7 +83,7 @@ struct Sample
     }
 };
 
-// Entry point: samples the animated texture at three times; the stuck-clock control must be detected.
+// Samples the animated texture at three times; the stuck-clock control must be detected.
 offscreen::Outcome run(const offscreen::Device& device)
 {
     // Three 4x4 frames, one colour each.

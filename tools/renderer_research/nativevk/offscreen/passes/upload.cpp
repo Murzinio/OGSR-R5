@@ -11,7 +11,7 @@
 
 namespace
 {
-// Entry point: both level sets must read back byte for byte, with and without the alternate set; a planted byte must differ.
+// Both level sets must read back byte for byte, with and without the alternate set; a planted byte must differ.
 offscreen::Outcome run(const offscreen::Device& device)
 {
     // Odd sizes exercise the 4-byte range alignment.

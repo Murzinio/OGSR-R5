@@ -171,7 +171,7 @@ uint32_t predictedTiles(fx::Fault fault)
     return tiles;
 }
 
-// Entry point: each case must fail on exactly the CPU-predicted tiles, and only the fault-free case on none.
+// Each case must fail on exactly the CPU-predicted tiles, and only the fault-free case on none.
 offscreen::Outcome run(const offscreen::Device& device)
 {
     fx::Scene source;

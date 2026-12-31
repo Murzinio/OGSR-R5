@@ -125,7 +125,7 @@ void report(uint32_t cascade, const sun_fixture::Expected& expected, const std::
     }
 }
 
-// Entry point: scores all three cascades and every removal control; throws on tolerance or size failure.
+// Scores all three cascades and every removal control; a mismatch clears passed, only an unreadable tolerance file or a cascade size mismatch throws.
 offscreen::Outcome run(const offscreen::Device& device)
 {
     sun_fixture::Tolerance tolerance;

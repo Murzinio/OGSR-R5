@@ -120,7 +120,7 @@ struct BlackCube
     VkImageView view{};
 };
 
-// Entry point: scores the resolve, the dropped-alpha control and the clamp-order check; throws on tolerance or Vulkan failure.
+// Scores the resolve, the dropped-alpha control and the clamp-order check; a mismatch clears passed, only an unreadable tolerance file or a Vulkan setup failure throws.
 offscreen::Outcome run(const offscreen::Device& device)
 {
     const Limits tolerance = limits();

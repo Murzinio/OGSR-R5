@@ -105,7 +105,7 @@ struct Scene
     Scene& operator=(const Scene&) = delete;
 };
 
-// Entry point: the module must equal the hand-built expectation byte for byte, and every control must differ.
+// The module must equal the hand-built expectation byte for byte, and every control must differ.
 offscreen::Outcome run(const offscreen::Device& device)
 {
     gamevk::Textures level(device.physical, device.device, device.queue, device.family, 1, {});
