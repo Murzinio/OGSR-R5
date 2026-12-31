@@ -354,6 +354,21 @@ TEST(LevelReticle, IsReticlePassAcceptsValidPairsAndRejectsMismatches) {
     CHECK(!isReticlePass("3dss_reticle", "3dss_reticle", "unknown_ps", gs, ps));
 }
 
+TEST(LevelReticle, UpstreamNullGsPassesAccepted) {
+    Variant gs = Variant::Standard;
+    PsVariant ps = PsVariant::Unknown;
+    // Real upstream OGSR 034e05a 3dss.s names: VS+PS only, no GS stage.
+    CHECK(isReticlePass("3dss_reticle", "", "3dss_reticle", gs, ps));
+    CHECK(gs == Variant::Standard);
+    CHECK(ps == PsVariant::Generic);
+    CHECK(isReticlePass("3dss_reticle_0", "", "3dss_reticle", gs, ps));
+    CHECK(isReticlePass("3dss_reticle_1", "", "3dss_reticle", gs, ps));
+    CHECK(!isReticlePass("3dss_reticle_0", "unknown_gs", "3dss_reticle", gs, ps));
+    CHECK(!isReticlePass("3dss_reticle_0", "", "3dss_reticle_susat", gs, ps));
+    CHECK(isKnownBaseOrZwritePass("3dss_base_0", "", "3dss_zwrite"));
+    CHECK(isKnownBaseOrZwritePass("3dss_base_0", "", "3dss_base"));
+}
+
 TEST(LevelReticle, KnownBaseAndZwritePassClassification) {
     CHECK(isKnownBaseOrZwritePass("3dss_base", "3dss_base", "3dss_base"));
     CHECK(isKnownBaseOrZwritePass("3dss_base_0", "3dss_base", "3dss_base"));

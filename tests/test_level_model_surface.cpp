@@ -27,7 +27,10 @@ TEST(LevelModelSurface, RigidWorldScopeOnly) {
     using namespace level_model_surface;
     CHECK(worldLensDepth("3dss_base_0", "3dss_base", "3dss_base", false));
     CHECK(!worldLensDepth("3dss_base_1", "3dss_base", "3dss_base", false));
-    CHECK(!worldLensDepth("3dss_base_0", "", "3dss_base", false));
+    // Upstream 3dss.s element_0 is VS+PS only: null GS is the real pass.
+    CHECK(worldLensDepth("3dss_base_0", "", "3dss_base", false));
+    CHECK(!worldLensDepth("3dss_base_0", "unknown_gs", "3dss_base", false));
+    CHECK(!worldLensDepth("3dss_base_0", "", "3dss_zwrite", false));
     CHECK(!worldLensDepth("3dss_base_0", "3dss_base", "3dss_zwrite", false));
     CHECK(!worldLensDepth("3dss_base_0", "3dss_base", "3dss_base", true));
     CHECK(stageCount(Mode::WorldLensDepth) == 1u);
