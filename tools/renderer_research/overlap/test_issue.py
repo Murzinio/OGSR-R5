@@ -10,7 +10,7 @@ import snapshot
 from test_snapshot import fixture
 
 
-def issue_fixture(mode='legacy'):
+def issue_fixture(mode='legacy', main_only=False):
     out = []
     expected = None
     kind = None
@@ -26,7 +26,15 @@ def issue_fixture(mode='legacy'):
             kind = 'shadow'
         if t[:3] == ['R4SNAP', 'matrix', 'Pold'] or (kind == 'shadow' and t[:3] == ['R4SNAP', 'matrix', 'P']):
             out.append('R4ISSUE ' + mode + ' ' + ' '.join(map(str, expected + [int(kind == 'shadow')])))
-    return '\n'.join(out) + '\n'
+    first = '\n'.join(out) + '\n'
+    if main_only:
+        first = first[:first.index('* R4DRAW scope pip')] + first[first.index('* R4DRAW scope main'):]
+        first = first[:first.index('R4CAST list pip')] + first[first.index('R4CAST list main'):]
+        first = first.replace('R4DRAW end 42 5', 'R4DRAW end 42 1').replace('R4CAST end 42 6', 'R4CAST end 42 1')
+        for cascade in range(3):
+            first = first.replace(f'R4CAST list main {cascade} {cascade + 4}',
+                                  f'R4CAST list main {cascade} {cascade + 1}')
+    return first
 
 
 class IssueTests(unittest.TestCase):

@@ -123,6 +123,34 @@ class VerifyTests(unittest.TestCase):
         self.assertEqual((result["provenance"]["vs"], result["provenance"]["ps"]), (VS, PS))
         self.assertEqual(len(result["archives"]), 4)
 
+    def test_main_layout_requires_two_real_main_freezes(self):
+        from test_freeze import archive
+        from test_motion import fixture
+
+        self.write(make_run(capture_layout="main"))
+        for suffix in ("0.pip", "1.pip"):
+            (self.dir / f"draw.bin.{suffix}").unlink()
+            (self.dir / f"draw.bin.{suffix}.provenance").unlink()
+        for index, suffix in enumerate(moving.MAIN_SUFFIXES):
+            (self.dir / f"draw.bin.{suffix}").write_bytes(archive(frame=42 + index))
+        log = self.dir / "game.log"
+        timing = log.read_text(encoding="utf-8")
+        log.write_text(timing + fixture(main_only=True), encoding="utf-8")
+        result = moving.verify(self.dir, digest=None, require_digest=False)
+        self.assertEqual(result["frames"], [42, 43])
+        self.assertEqual(set(result["history"]), {"main"})
+        self.assertEqual(len(result["archives"]), 2)
+        survey = moving.survey(fixture(main_only=True).splitlines(), main_only=True)
+        self.assertEqual(survey["joint"][0]["first"], [0])
+        self.assertNotIn("pip_slots", survey["frames"][0])
+        log.write_text(timing + fixture(), encoding="utf-8")
+        with self.assertRaises(ValueError):
+            moving.verify(self.dir, digest=None, require_digest=False)
+        log.write_text(timing + fixture(main_only=True), encoding="utf-8")
+        (self.dir / "draw.bin.1.main").unlink()
+        with self.assertRaisesRegex(ValueError, "output file set"):
+            moving.verify(self.dir, digest=None, require_digest=False)
+
     def test_expected_pair(self):
         self.write(make_run(expect_vs=VS, expect_ps=PS))
         self.verify(expect_vs=VS, expect_ps=PS)

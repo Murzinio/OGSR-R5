@@ -42,6 +42,27 @@ class FreezeTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             freeze.analyze(text.splitlines(), archive(ordinal=4294967295, count=3, frame=43), light=True)
 
+    def test_main_only_cli_validates_opaque_and_light(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp)
+            log_path, archive_path = path / 'game.log', path / 'draw.bin'
+            cmd = [sys.executable, '-B', freeze.__file__, str(log_path), str(archive_path), '--main-only']
+            ledger = issue_fixture(main_only=True)
+            log_path.write_text(ledger + 'R4FREEZE ok 42 1 0 0 0 6\n', encoding='utf-8')
+            archive_path.write_bytes(archive())
+            run = subprocess.run(cmd, text=True, capture_output=True)
+            self.assertEqual(run.returncode, 0, run.stderr)
+            self.assertEqual(json.loads(run.stdout)['ordinal'], 0)
+            log_path.write_text(ledger + 'R4LIGHT begin 42\nR4FREEZE ok 42 1 4294967295 0 0 3\n'
+                                'R4LIGHT end 42\n', encoding='utf-8')
+            archive_path.write_bytes(archive(ordinal=4294967295, count=3))
+            run = subprocess.run(cmd + ['--light'], text=True, capture_output=True)
+            self.assertEqual(run.returncode, 0, run.stderr)
+            self.assertEqual(json.loads(run.stdout)['capture'], 'light')
+            run = subprocess.run(cmd, text=True, capture_output=True)
+            self.assertNotEqual(run.returncode, 0)
+            self.assertFalse(run.stdout)
+
     def test_lens_capture(self):
         text = (issue_fixture() + 'R4LENSISSUE begin 42 3 128\n'
                 'R4FREEZE ok 42 1 4294967294 -2 7 12\nR4LENSISSUE end 42\n')

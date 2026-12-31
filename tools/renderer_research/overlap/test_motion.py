@@ -10,12 +10,17 @@ from test_freeze import archive
 from test_issue import issue_fixture
 
 
-def fixture():
-    first = issue_fixture()
+def fixture(main_only=False):
+    first = issue_fixture(main_only=main_only)
     second = first.replace('begin 42', 'begin 43').replace('end 42', 'end 43')
     second = second.replace('R4SNAP matrix V 3f800000', 'R4SNAP matrix V 40000000')
-    first = first.replace('R4SNAP matrix P 3f800000', 'R4SNAP matrix P 40400000', 2)
-    records = lambda f: f'R4FREEZE ok {f} 0 0 0 0 6\nR4FREEZE ok {f} 1 0 0 0 6\n'
+    if not main_only:
+        first = first.replace('R4SNAP matrix P 3f800000', 'R4SNAP matrix P 40400000', 2)
+
+    def records(frame):
+        pip = '' if main_only else f'R4FREEZE ok {frame} 0 0 0 0 6\n'
+        return pip + f'R4FREEZE ok {frame} 1 0 0 0 6\n'
+
     return ('R4MOTION begin 42\n' + records(42) + first + records(43)
             + second + 'R4MOTION end 43\n')
 

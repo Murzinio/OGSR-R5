@@ -1127,7 +1127,7 @@ bool levelEquipmentFail(const char* token)
 // registered leaf requires a full-range MT_SKELETON_GEOMDEF_ST at iBase 0,
 // one supported shader pair matching the skin layout and no tessellation.
 // The lens
-// surface of a registered parent (PS 3dss_lplanes or 3dss_base, N8) is the
+// surface of a registered parent (PS 3dss_base, N8) is the
 // only ignored leaf during replay. Interactive preview may also omit
 // unsupported passes before they enter the draw and binding streams.
 bool levelEquipmentAcceptItem(const R_dsgraph::mapSorted_T::value_type& item)

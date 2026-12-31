@@ -5,12 +5,10 @@ param(
     [Parameter(Mandatory)][string]$Output,
     [Parameter(Mandatory)][string]$Cache,
     [Parameter(Mandatory)][ValidateSet('cold','warm')][string]$Mode,
-    [switch]$LinkedLens,
-    [switch]$Precise,
     [switch]$Shadow,
     [switch]$Light,
-    [ValidateSet(64,101,192,217,273)][int]$Offset=192,
-    # Opt-in moving capture (Phase 3.3): two successive frames x PiP/main; see docs/renderer/vulkan/MOVING_SETUP.md.
+    [ValidateSet(64,192)][int]$Offset=192,
+    # Moving capture records one main-view draw per frame on two consecutive frames.
     [switch]$Moving,
     [switch]$Twin,
     [ValidateRange(0,65535)][int]$Ordinal = 0,
@@ -41,7 +39,7 @@ $movingRoot = 'D:\Build\OGSR-vulkan-research'
 $imrSource = 'E:\Build\r4-p3-motion-6674fe592\r5_motion.imr'
 $imrPinned = 'b43077c31d8aa8b9d0991b35103497221dd7aebf33fff6ccb88d75882f7015ff'
 if ($Moving) {
-    if ($LinkedLens -or $Precise -or $Shadow) { throw 'Moving excludes linked, precise and shadow captures.' }
+    if ($Shadow) { throw 'Moving excludes shadow captures.' }
     if (-not $PSBoundParameters.ContainsKey('Offset')) { $Offset = 64 }
     if ($Offset -notin 64,192) { throw 'Moving offset must be 64 or 192.' }
     if ($PSBoundParameters.ContainsKey('ExpectVs') -ne $PSBoundParameters.ContainsKey('ExpectPs')) { throw 'Give both -ExpectVs and -ExpectPs, or neither.' }
@@ -83,24 +81,20 @@ if ($profileHash -ne $baseline.profile_sha256 -or $saveHash -ne $baseline.save_s
 if ((Get-PSDrive D).Free -lt 20GB -or (Get-PSDrive E).Free -lt 20GB) { throw 'Insufficient capture reserve' }
 [IO.Directory]::CreateDirectory($outPath) | Out-Null
 $arguments = '-r4_stationary -r4_snapshot -r4_freeze -r4_draw_capture -r4_draw_offset 64 -immersion_replay immersion_replay\r4_static.imr -start server(test/single/alife/load) client(localhost)'
-$captureOrdinal = if ($LinkedLens) { 2 } elseif ($Moving) { $Ordinal } else { 0 }
+$captureOrdinal = if ($Moving) { $Ordinal } else { 0 }
 if ($Moving) {
     # -LensTrace is retired: the engine no longer accepts -r4_lens_trace (removed with the
     # PiP scopes), so the launch never adds it. Historical run.json records keep the field.
     $arguments = '-r4_stationary -r4_snapshot -r4_freeze -r4_freeze_motion' +
         " -r4_draw_capture -r4_draw_offset $Offset -immersion_replay immersion_replay\r5_motion.imr -start server(test/single/alife/load) client(localhost)"
 }
-if ($LinkedLens) {
-    $arguments = $arguments.Replace('-r4_freeze ', '-r4_freeze -r4_freeze_lens -r4_freeze_link ').Replace('offset 64', "offset $Offset")
-}
 if ($Light) {
-    if ($Moving -or $LinkedLens -or $Shadow -or $Precise) { throw 'Light requires a standalone capture' }
+    if ($Moving -or $Shadow) { throw 'Light requires a standalone capture' }
     $arguments = $arguments.Replace('-r4_freeze ', '-r4_freeze -r4_freeze_light ')
     $captureOrdinal = 4294967295
 }
 if ($env:OGSR_VK_SHADOW) { throw 'Unexpected shadow override' }
 if ($Shadow) {
-    if ($LinkedLens -or $Precise) { throw 'Shadow requires the baseline opaque profile' }
     $arguments = $arguments.Replace('-r4_freeze ', '-r4_freeze -r4_readback ')
 }
 if ($env:OGSR_FREEZE_COUNT -or $env:OGSR_LENS_DUP) { throw 'Unexpected capture overrides' }
@@ -114,25 +108,6 @@ if ($Twin) {
         'r5_vk_twin.dll' = @($bin,(Get-FileHash $bin).Hash)
         'terrain\vs.spv' = @("$movingRoot/terrain/vs.spv",'266fc2954f671c75469cb6dae847573a2f0f32205b9a2581b274908d5e8bcb3c')
         'terrain\ps.spv' = @("$movingRoot/terrain/ps.spv",'ff04964259e5ddb2220980a4dd3a2807703b973fb27c83acfeda274861e334ec')
-        'terrain-pip\vs.spv' = @("$movingRoot/terrain-pip/vs.spv",'266fc2954f671c75469cb6dae847573a2f0f32205b9a2581b274908d5e8bcb3c')
-        'terrain-pip\ps.spv' = @("$movingRoot/terrain-pip/ps.spv",'fdfba2285a1ba2db1bca5157dc6b1e9821e5c97b9bc001837fceb24e5e64d254')
-    }
-}
-$overlay = @{}
-if ($Precise) {
-    if (!$LinkedLens) { throw 'Precise requires linked capture' }
-    $hashes = @{
-        vs='f2edb44ec367b448343c2a1c26db81f9cc1e20118dc17ff1f6d6fa8cdbe76c3e'
-        gs='a96f8e05ad442d1c5e4c88e5c7ec1f937c4ff5543564dabb65abbdaa5d61e34f'
-        ps='0ea0dbfe9608b2db3050fa7d539727835cecb5259347f1a3154a98cdbb5b21bc'
-    }
-    foreach ($stage in $hashes.Keys) {
-        $name="3dss_reticle.$stage"
-        $dest="$game/gamedata/shaders/r3/$name"
-        NoLinks $dest
-        $data=[IO.File]::ReadAllBytes("D:/Build/OGSR-vulkan-research/precise-shaders/r3/$name")
-        if ([Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($data)) -ne $hashes[$stage]) { throw "Overlay changed: $name" }
-        $overlay[$dest]=@{ data=$data; original=(Get-FileHash "$PSScriptRoot/../../Game/Resources_SoC_1.0006/gamedata/shaders/r3/$name").Hash }
     }
 }
 & $mutex -Owner "OGSR Vulkan / $Mode capture" -WaitSeconds 600 -Run {
@@ -148,18 +123,12 @@ if ($Precise) {
     $oldProof = $env:OGSR_VK_PROOF
     $oldFreeze = [Environment]::GetEnvironmentVariable('OGSR_FREEZE_PATH', 'Process')
     $oldOrdinal = [Environment]::GetEnvironmentVariable('OGSR_FREEZE_ORDINAL', 'Process')
-    $restore=@{}
     $twinCreated=$false
     $savedCache = $false; $activeCache = $false; $didStage = $false
     try {
         if (Test-Path -LiteralPath $gameCache) { Move-Item -LiteralPath $gameCache -Destination $backup; $savedCache = $true }
         if ($Mode -eq 'warm') { Move-Item -LiteralPath $cachePath -Destination $gameCache; $activeCache = $true }
         else { [IO.Directory]::CreateDirectory($gameCache) | Out-Null; $activeCache = $true }
-        foreach ($dest in $overlay.Keys) {
-            if ((Get-FileHash $dest).Hash -ne $overlay[$dest].original) { throw "Unexpected installed shader $dest" }
-            $restore[$dest]=[IO.File]::ReadAllBytes($dest)
-            [IO.File]::WriteAllBytes($dest, $overlay[$dest].data)
-        }
         [IO.File]::Copy($exePath, $engine, $true)
         [IO.File]::Copy($profileSource, $profile, $true)
         if ($Moving) {
@@ -171,7 +140,7 @@ if ($Precise) {
         if ($Twin) {
             $null=New-Item -ItemType Directory -Path $twinRoot
             $twinCreated=$true
-            foreach($sub in 'terrain','terrain-pip'){$null=New-Item -ItemType Directory -Path (Join-Path $twinRoot $sub)}
+            $null=New-Item -ItemType Directory -Path (Join-Path $twinRoot 'terrain')
             foreach($key in $twinFiles.Keys){
                 $dst=Join-Path $twinRoot $key
                 Copy-Item -LiteralPath $twinFiles[$key][0] -Destination $dst
@@ -197,18 +166,10 @@ if ($Precise) {
                     $dst=Join-Path $twinRoot $key
                     if(Test-Path -LiteralPath $dst){NoLinks $dst; Remove-Item -LiteralPath $dst}
                 }
-                foreach($sub in 'terrain','terrain-pip'){
-                    $dst=Join-Path $twinRoot $sub
-                    if(Test-Path -LiteralPath $dst){[IO.Directory]::Delete($dst)}
-                }
+                $terrainDir = Join-Path $twinRoot 'terrain'
+                if (Test-Path -LiteralPath $terrainDir) { [IO.Directory]::Delete($terrainDir) }
                 [IO.Directory]::Delete($twinRoot)
             }catch{$failed+=$twinRoot}
-        }
-        foreach ($dest in $restore.Keys) {
-            try {
-                [IO.File]::WriteAllBytes($dest,$restore[$dest])
-                if ((Get-FileHash $dest).Hash -ne $overlay[$dest].original) { throw "Restore failed" }
-            } catch { $failed+=$dest }
         }
         if ($Shadow) { Remove-Item Env:OGSR_VK_SHADOW -ErrorAction SilentlyContinue }
         $env:OGSR_VK_PROOF = $oldProof
@@ -258,9 +219,9 @@ Copy-Item -LiteralPath $newTiming[0].FullName -Destination (Join-Path $outPath $
 Copy-Item -LiteralPath $newReplay[0].FullName -Destination (Join-Path $outPath $newReplay[0].Name)
 python -B "$PSScriptRoot/validate_capture.py" "$outPath" | Out-Null
 if ($LASTEXITCODE) { throw 'Measured replay/timing CSV and log validation failed.' }
-$run = [ordered]@{ mode=$Mode; light=[bool]$Light; shadow=[bool]$Shadow; precise=[bool]$Precise; exe_sha256=$exeHash; profile_sha256=$profileHash; save_sha256=$saveHash; replay_sha256=$replayHash; arguments=$arguments; ordinal=$captureOrdinal; exit_code=$process.ExitCode; cache=$cachePath }
+$run = [ordered]@{ mode=$Mode; light=[bool]$Light; shadow=[bool]$Shadow; precise=$false; exe_sha256=$exeHash; profile_sha256=$profileHash; save_sha256=$saveHash; replay_sha256=$replayHash; arguments=$arguments; ordinal=$captureOrdinal; exit_code=$process.ExitCode; cache=$cachePath }
 if ($Twin) { $run.twin = $twinFiles }
-if ($Moving) { $run.moving = $true; $run.offset = $Offset; $run.imr_sha256 = $replayHash; $run.expect_vs = $ExpectVs; $run.expect_ps = $ExpectPs }
+if ($Moving) { $run.moving = $true; $run.offset = $Offset; $run.imr_sha256 = $replayHash; $run.lens_trace = $false; $run.capture_layout = "main"; $run.expect_vs = $ExpectVs; $run.expect_ps = $ExpectPs }
 $run | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $outPath 'run.json') -Encoding utf8NoBOM
 if ($process.ExitCode -ne 0) { throw "Game exited with code $($process.ExitCode)." }
 if ($Moving) {
@@ -271,11 +232,10 @@ if ($Moving) {
     if ($LASTEXITCODE) { throw 'Moving capture verification failed.' }
     if ($Twin) {
         $messages=@(Select-String -LiteralPath "$outPath/game.log" -Pattern 'R5VKTWIN')
-        if($messages.Count -ne 4){throw 'Missing twin events'}
+        if($messages.Count -ne 2){throw 'Missing twin events'}
         $frames=($report | ConvertFrom-Json).frames
-        for($i=0;$i -lt 4;++$i){
-            $view=$i%2
-            $expected="R5VKTWIN frame=$($frames[$i -shr 1]) view=$view result=0 unloaded=1 exact=$(3+2*$view) validation=clean driver=2588573696"
+        for($i=0;$i -lt 2;++$i){
+            $expected="R5VKTWIN frame=$($frames[$i]) view=1 result=0 unloaded=1 exact=5 validation=clean driver=2588573696"
             if(!$messages[$i].Line.Contains($expected)){throw "Wrong twin event $i"}
         }
     }
@@ -283,25 +243,18 @@ if ($Moving) {
     return
 }
 if ($newLogs.Count -ne 1 -or $newTiming.Count -ne 1 -or $newReplay.Count -ne 1 -or -not (Test-Path -LiteralPath (Join-Path $outPath 'draw.bin') -PathType Leaf)) { throw 'Expected one new log, normal replay CSV, timing CSV and draw.bin.' }
-if ($LinkedLens) {
-    $archive = Join-Path $outPath 'draw.bin'
-    if (-not (Test-Path -LiteralPath "$archive.source.provenance" -PathType Leaf)) { throw 'Missing producer proof' }
-    $ledger = python -B "$PSScriptRoot/../renderer_research/overlap/freeze.py" "$outPath/game.log" $archive --lens $captureOrdinal --source "$archive.source"
-    if ($LASTEXITCODE -or ($ledger | ConvertFrom-Json).slot -ne 5) { throw 'Unexpected linked capture' }
-    $ledger | Set-Content "$outPath/freeze.json"
-} elseif (@(Select-String -LiteralPath (Join-Path $outPath 'game.log') -Pattern 'R4FREEZE').Count -ne 1 -or @(Select-String -LiteralPath (Join-Path $outPath 'game.log') -Pattern "R4FREEZE ok\s+\d+\s+1\s+$captureOrdinal\s+").Count -ne 1) { throw 'Expected exactly one successful main-view requested ordinal R4FREEZE line; inspect output.' }
+$verifyArgs = @('-B', "$PSScriptRoot/../renderer_research/overlap/freeze.py", "$outPath/game.log", "$outPath/draw.bin", '--main-only')
+if ($Light) { $verifyArgs += '--light' }
+$ledger = python @verifyArgs
+if ($LASTEXITCODE -or ($ledger | ConvertFrom-Json).ordinal -ne $captureOrdinal) { throw 'Main-view capture verification failed.' }
 if (-not (Test-Path -LiteralPath (Join-Path $outPath 'draw.bin.provenance') -PathType Leaf)) { throw 'Missing shader proof' }
 if ($Shadow) {
     $records = @(Select-String -LiteralPath "$outPath/game.log" -Pattern 'R4SHADOW ')
-    if ($records.Count -ne 2) { throw 'Missing shadow records' }
-    $frame = $null
-    foreach ($view in 'pip','main') {
-        $id = [int]($view -eq 'main')
-        if ($records[$id].Line -notmatch "R4SHADOW ok (\d+) $id \d+ -?\d+ \d+ [1-9]\d*$") { throw $records[$id].Line }
-        if ($id -and $frame -ne $Matches[1]) { throw 'Shadow frame mismatch' }
-        $frame = $Matches[1]
-        foreach ($suffix in '', '.provenance') {
-            if (!(Test-Path -LiteralPath "$outPath/draw.bin.sun-$view$suffix" -PathType Leaf)) { throw "Missing $view shadow output" }
-        }
+    if ($records.Count -ne 1 -or $records[0].Line -notmatch 'R4SHADOW ok (\d+) 1 \d+ -?\d+ \d+ [1-9]\d*$') {
+        throw 'Missing or invalid main-view shadow record'
+    }
+    if ([uint32]$Matches[1] -ne ($ledger | ConvertFrom-Json).frame) { throw 'Shadow frame mismatch' }
+    foreach ($suffix in '', '.provenance') {
+        if (!(Test-Path -LiteralPath "$outPath/draw.bin.sun-main$suffix" -PathType Leaf)) { throw 'Missing main-view shadow output' }
     }
 }

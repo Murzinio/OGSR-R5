@@ -17,6 +17,7 @@ Add a row in the same commit as the change. Base revision: `034e05a`.
 | Fixed sound clock during reference replays | `ogsr_engine/xrSound/SoundRender_Core.h`, `ogsr_engine/xrSound/SoundRender_Core_Processor.cpp` | Sounds follow the replay's fixed clock and start from the same value every time. The first version could still start from the PC's uptime, which the later fix corrects. Only active with `-immersion_reference` | `73432778e`, fix `274fc798e` |
 | `-bg_window` background mode | `ogsr_engine/Include/window_mode.h` and its callers | Lets tests run without taking focus or input from the desktop. Off unless the flag is given | `0cdcf05db` |
 | Long path support when cloning the FidelityFX SDK | `Update_Components.cmd` | On long checkout paths the clone silently skipped two headers and the build failed later | `8bd37bd0` |
+| Measured replay pacing evidence | `ogsr_engine/xrGame/ImmersionReplay.cpp` | Records pacing at each measured replay present so validation can catch a limiter or VSync enabled during the replay. Native Vulkan present mode is checked against the WSI log. | `42c0d763f` (cap31 stack) |
 
 ## Left out
 
@@ -30,3 +31,12 @@ Add a row in the same commit as the change. Base revision: `034e05a`.
 ## Known OGSR fault, not changed
 
 Starting with `-load <save>` crashes, because the load command runs before the script allocator exists. Tests use `-start` instead. The cause was read from the code and an earlier report. It was not reproduced during the migration.
+
+## R4 and R5 renderer diagnostics
+
+Author: GPT-6.2 Sol (Codex).
+
+| Area | Difference | Why |
+| --- | --- | --- |
+| R4 frozen draw diagnostics | R5 captures the main view. Opaque and lighting captures use one frame. Motion captures use two consecutive main frames, with archives `.0.main` and `.1.main`. Retired PiP, lens and linked flags report an error. Historical paired logs and archives remain readable. | The original renderer submits one frame view. The fork diagnostics waited for the removed PiP render and tried to select evidence from its scope pipeline. |
+| R5 HUD shader classification | The HUD classifier recognizes `3dss_base` as the 3DSS base pass, and retains the `3dss_reticle` distortion classification. | The baseline binds those pixel shaders in `3dss.s`. Its light-plane pass binds `base_lplanes`, while the removed `3dss_lplanes` pixel shader came from the fork. |
