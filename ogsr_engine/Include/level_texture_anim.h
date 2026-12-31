@@ -1,6 +1,6 @@
 #pragma once
 // Animated (.seq) level textures: every frame is an ordinary catalog image and a lookup of the
-// sequence's base id is redirected to the frame R4 binds at the same time. Claude Sonnet 5.6 (W4).
+// sequence's base id is redirected to the frame R4 binds at the same time.
 // Pure std, covered by tests/test_level_texture_anim.cpp.
 #include <cstdint>
 #include <numeric>
@@ -10,6 +10,7 @@
 
 namespace level_texture {
 
+// One .seq animation over catalog images.
 struct Animation {
     std::uint32_t base = 0;
     std::uint32_t msPerFrame = 0;
@@ -28,6 +29,7 @@ bool allFrames(const Frames& frames, Usable usable) {
 
 class Animations {
 public:
+    // Drops every animation; lookups become identity.
     void clear() {
         list_.clear();
         map_.clear();
@@ -48,6 +50,7 @@ public:
         return true;
     }
 
+    // Redirects each base id to the frame bound at this time.
     void select(std::uint32_t timeMs) {
         for (const Animation& animation : list_) {
             std::uint32_t frame = 0;
@@ -57,6 +60,7 @@ public:
         }
     }
 
+    // The current image for an id: the frame, or the id itself.
     std::uint32_t map(std::uint32_t id) const { return id < map_.size() ? map_[id] : id; }
 
 private:

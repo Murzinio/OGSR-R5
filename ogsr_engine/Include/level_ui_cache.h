@@ -1,8 +1,8 @@
 #pragma once
 // Least-recently-used store with an entry cap and a byte cap, std only, shared
-// by the UI image cache (CPU) and the UI texture cache (GPU) (M4 A7). It drops
+// by the UI image cache (CPU) and the UI texture cache (GPU). It drops
 // only entries the caller calls free: an image a pending draw still holds, or a
-// texture the current frame binds, stays. Claude Sonnet 5.6 (W2).
+// texture the current frame binds, stays.
 
 #include <cstddef>
 #include <cstdint>
@@ -19,6 +19,7 @@ template <typename Key, typename Value>
 class Cache
 {
 public:
+    // Bounds are entry count and payload bytes.
     Cache(std::size_t maxEntries, std::uint64_t maxBytes) : maxEntries_(maxEntries), maxBytes_(maxBytes) {}
 
     // The value, marked as used now. Null when the key is not stored.
@@ -70,6 +71,7 @@ public:
         bytes_ += bytes;
     }
 
+    // Removes the entry; false when the key is not stored.
     bool erase(const Key& key)
     {
         const auto it = map_.find(key);
@@ -79,6 +81,7 @@ public:
         return true;
     }
 
+    // Removes every entry the predicate accepts.
     template <typename Pred>
     void eraseIf(Pred&& pred)
     {
@@ -94,11 +97,13 @@ public:
         }
     }
 
+    // Drops every entry.
     void clear()
     {
         map_.clear();
         bytes_ = 0;
     }
+    // Entry count and payload bytes currently stored.
     std::size_t size() const noexcept { return map_.size(); }
     std::uint64_t bytes() const noexcept { return bytes_; }
 
@@ -111,6 +116,7 @@ private:
     };
     using Map = std::unordered_map<Key, Entry>;
 
+    // Removes one entry and subtracts its bytes.
     void drop(typename Map::iterator it)
     {
         bytes_ -= it->second.bytes;
@@ -124,7 +130,7 @@ private:
     std::uint64_t clock_ = 0;
 };
 
-// Static UI images and movie snapshots under one budget (M4 A7). Only an image
+// Static UI images and movie snapshots under one budget. Only an image
 // no draw holds leaves: snapshots first, the longest unused one first, so a
 // movie that stopped playing does not keep its frame. One that was dropped
 // while its texture still exists is reported by wasDropped, and the caller
@@ -135,21 +141,25 @@ class Store
 public:
     using Ptr = std::shared_ptr<const Image>;
 
+    // Bounds are entry count and payload bytes.
     Store(std::size_t maxEntries, std::uint64_t maxBytes) :
         maxEntries_(maxEntries), maxBytes_(maxBytes), statics_(maxEntries, maxBytes), movies_(maxEntries, maxBytes)
     {}
 
+    // Looks up a static image; null when absent.
     Ptr image(const std::string& name)
     {
         const Ptr* found = statics_.find(name);
         return found ? *found : nullptr;
     }
+    // Looks up a movie snapshot; null when absent.
     Ptr movie(const std::string& name)
     {
         const Ptr* found = movies_.find(name);
         return found ? *found : nullptr;
     }
 
+    // Stores a static image; false when it leaves no room.
     bool addImage(const std::string& name, Ptr image, std::uint64_t bytes)
     {
         if (!room(1, bytes))
@@ -171,6 +181,7 @@ public:
         return true;
     }
 
+    // True when the snapshot was dropped while its texture still exists.
     bool wasDropped(const std::string& name) const { return dropped_.count(name) != 0; }
 
     // The movie texture is gone. Draws still holding the snapshot keep it.
@@ -179,7 +190,9 @@ public:
         movies_.erase(name);
         dropped_.erase(name);
     }
+    // Drops the static image.
     void eraseImage(const std::string& name) { statics_.erase(name); }
+    // Drops images, snapshots and drop marks.
     void clear()
     {
         statics_.clear();
@@ -187,12 +200,15 @@ public:
         dropped_.clear();
     }
 
+    // Entry count and payload bytes currently stored.
     std::size_t size() const noexcept { return statics_.size() + movies_.size(); }
     std::uint64_t bytes() const noexcept { return statics_.bytes() + movies_.bytes(); }
 
 private:
+    // Payload bytes of a stored image.
     static std::uint64_t oldBytesOf(const Image& image) { return image.rgba.size(); }
 
+    // True when the entries and bytes fit past what draws still hold.
     bool room(std::size_t entries, std::uint64_t add)
     {
         if (entries > maxEntries_ || add > maxBytes_)

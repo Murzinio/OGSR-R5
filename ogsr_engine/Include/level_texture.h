@@ -1,5 +1,5 @@
 #pragma once
-// Portable, API-independent description of level textures (N4 M1): decoded DDS
+// Portable, API-independent description of level textures: decoded DDS
 // images, sampler parameters and the shared per-level material catalog.
 // Self-contained (standard headers only). No D3D/DXGI/DirectXTex type appears
 // here; the renderer-side loader maps decoded DirectXTex metadata onto these
@@ -9,7 +9,6 @@
 // Hashes are FNV-1a 64-bit (offset basis 14695981039346656037) over raw
 // tightly packed active bytes of all mips in sequence, excluding row padding;
 // they print as 16 lowercase hex digits.
-// Author: GLM-5.3-flash (T3 Code)
 
 #include <cstddef>
 #include <cstdint>
@@ -35,17 +34,23 @@ std::string textureFileName(const std::string& name, Exists&& exists, bool& plac
 // Own numbering (not an API enum); the loader maps decoded DXGI formats onto it.
 enum class Format : uint32_t { BC1, BC1_SRGB, BC2, BC2_SRGB, BC3, BC3_SRGB, BC4, BC4_SNORM, BC5, BC5_SNORM, BC6H_UF16, BC6H_SF16, BC7, BC7_SRGB, RGBA8, RGBA8_SRGB, BGRA8, BGRA8_SRGB, BGRX8, BGRX8_SRGB, R8, RG8, A8, RGBA16F, Invalid };
 
+// Widest or tallest image or mip the loader accepts.
 constexpr uint32_t maxDimension = 16384;
 
+// One mip level with its pitched storage description.
 struct Mip { uint32_t width = 0, height = 0; const uint8_t* data = nullptr; size_t rowPitch = 0, slicePitch = 0; };
+// One decoded image: identity, shape, format and mip chain.
 struct Image { uint32_t id = 0, width = 0, height = 0; Format format = Format::Invalid; std::vector<Mip> mips; };
 // smp_base fixed wrap xyz aniso min/mag/mip: anisotropy from r__tf_aniso [1..16],
 // mip bias from r__tf_mipbias.
 struct Sampler { uint32_t anisotropy = 1; float mipBias = 0.0f; };
 
+// One shader family with its texture image ids.
 struct Material { std::string family; std::vector<uint32_t> textures; };
+// Per-level shared metadata, ready after a complete load.
 struct Catalog { std::vector<Material> materials; std::vector<std::string> names; Sampler sampler; bool ready = false; };
 
+// Level-lifetime shared catalog.
 inline Catalog& instance() {
     static Catalog s_catalog;
     return s_catalog;
@@ -53,12 +58,15 @@ inline Catalog& instance() {
 
 namespace detail {
 
+// FNV-1a 64 offset basis and prime.
 constexpr uint64_t kFnvOffsetBasis = 14695981039346656037ULL;
 constexpr uint64_t kFnvPrime = 1099511628211ULL;
 
+// Running FNV-1a 64 state.
 struct Fnv1a64 {
     uint64_t state = kFnvOffsetBasis;
 
+    // Folds bytes into the state; empty input changes nothing.
     void updateBytes(const void* data, size_t size) {
         if (size == 0) return;
         const uint8_t* bytes = static_cast<const uint8_t*>(data);
@@ -100,6 +108,7 @@ inline uint32_t formatBlockBytes(Format format) {
     }
 }
 
+// True for block-compressed formats.
 inline bool formatCompressed(Format format) {
     switch (format) {
     case Format::BC1:
