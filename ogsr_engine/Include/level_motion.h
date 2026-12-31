@@ -1,5 +1,5 @@
 #pragma once
-// N8 M1 portable motion contract (1C). Self-contained (C++ standard
+// Portable motion contract. Self-contained (C++ standard
 // library only): no D3D/DXGI/Vulkan/engine types appear here. This header is
 // the API-independent seam between the per-view producer, which fills one
 // ViewMotion per rendered view (plus one ObjectMotion per moving rigid draw),
@@ -43,10 +43,12 @@
 
 namespace level_motion {
 
+// 16 floats, row-major; translations in m[12..14].
 struct Mat4 {
     float m[16]{};
 };
 
+// One view's matrices plus the previous frame's view-projection.
 struct ViewMotion {
     Mat4 view{};
     Mat4 projection{};
@@ -56,6 +58,7 @@ struct ViewMotion {
     bool pip = false;
 };
 
+// One rigid draw's current and previous transforms with history flag.
 struct ObjectMotion {
     Mat4 current{};
     Mat4 previous{};
@@ -63,6 +66,7 @@ struct ObjectMotion {
     uint32_t id = 0;
 };
 
+// Identity matrix.
 inline Mat4 identity() {
     Mat4 r{};
     r.m[0] = 1.0f;
@@ -88,6 +92,7 @@ inline Mat4 multiply(const Mat4& a, const Mat4& b) {
 
 namespace detail {
 
+// True when every element is finite.
 inline bool isFinite(const Mat4& mat) {
     for (int i = 0; i < 16; ++i) {
         if (!std::isfinite(mat.m[i]))
@@ -96,6 +101,7 @@ inline bool isFinite(const Mat4& mat) {
     return true;
 }
 
+// Bitwise matrix equality for the no-history rule.
 inline bool sameBits(const Mat4& a, const Mat4& b) {
     return std::memcmp(a.m, b.m, sizeof(a.m)) == 0;
 }
@@ -113,6 +119,7 @@ inline void transformPoint(const Mat4& mat, const float p[3], float out[4]) {
 
 } // namespace detail
 
+// Structural check only: finite matrices and hasPrevious consistency.
 inline bool validateMotion(const ViewMotion& vm, const ObjectMotion* obj, std::string& error) {
     error.clear();
     if (!detail::isFinite(vm.view)) {

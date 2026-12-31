@@ -1,7 +1,7 @@
 #pragma once
 
-// level_exposure_shader.h — native per-frame exposure reduction shader
-// (N8 M1 fix F2, input parity in round 5). One constexpr HLSL source only.
+// level_exposure_shader.h - native per-frame exposure reduction shader
+// One constexpr HLSL source only.
 //
 // Fullscreen pass (SV_VertexID, no input layout) that reduces the
 // deferred FP16 Scene plane (t0) to a 64x64 grid carrying R4's
@@ -22,11 +22,11 @@
 //
 // b0 root constants (8 words): uint width, uint height,
 // float prevScale, float pad x5.
-// Author: Muse Wonder (T3 Code)
 
 namespace level_exposure_shader
 {
 
+// Reduction text the caller compiles for VSMain and PSMain.
 inline constexpr char source[] = R"(
 cbuffer ExposureConstants : register(b0)
 {

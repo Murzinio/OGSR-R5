@@ -33,6 +33,7 @@ void snapshotBenders(const Current& current, History& history)
     std::copy(std::begin(current.dir), std::end(current.dir), std::begin(history.dir));
 }
 
+// True when direction, velocity, anim and benders are all finite.
 inline bool valid(const Previous& previous) noexcept
 {
     if (!std::isfinite(previous.direction) || !std::isfinite(previous.velocity))
