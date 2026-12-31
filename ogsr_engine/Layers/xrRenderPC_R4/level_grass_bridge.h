@@ -26,9 +26,8 @@
 // SDK: D3DVERTEXTEXTURESAMPLER0 is D3DDMAPSAMPLER+1) and must equal the
 // caller-supplied wind image, exactly like the shadow Branch check. Stream
 // scalars copy the live bindings the grass VS/PS binders read: align from
-// ps_ssfx_terrain_grass_align, setup from the real benders_setup word,
-// grass from ps_ssfx_wind_grass, benders from the current
-// grass_shader_data pos/dir (32x4) only when SSFX_INTER_GRASS is enabled,
+// ps_ssfx_terrain_grass_align, grass from ps_ssfx_wind_grass, and up to 16
+// pairs from the current grass_benders_gpu when SSFX_INTER_GRASS is enabled,
 // alphaRef from ps_r_alphatest_threshold and gloss from the per-binder lerp
 // of ps_ssfx_florafixes_1.x/y by Environment().wetness_factor (rain_params.y).
 // Every failure emits one bounded LEVELGRASSREJECT row; the caller poisons
@@ -64,9 +63,10 @@
 
 namespace level_grass_bridge
 {
-// Native velocity uses the previous packed benders; R4 keeps its history in the bend map.
-inline GRASS_BENDERS_GPU previousBenders{};
-
+// Both native shaders use a fixed direction offset of 16 float4 rows.
+static_assert(level_meadow::kMaxSetupCount == 16);
+using NativeBenders = float[2 * level_meadow::kMaxSetupCount][4];
+inline NativeBenders previousBenders{};
 
 // One precise LEVELGRASSREJECT row. The caller poisons the run on false.
 inline void rejectRow(const char* reason, bool pip, std::uint32_t object)
@@ -181,6 +181,24 @@ inline const SPass* pass0(const ref_shader& holder) noexcept
 
 } // namespace detail
 
+inline void packBenders(const GRASS_BENDERS_GPU& source, NativeBenders& packed) noexcept
+{
+    constexpr auto capacity = level_meadow::kMaxSetupCount;
+    static_assert(GRASS_SHADER_DATA_COUNT >= capacity);
+
+    // Upstream packs up to 64 benders for R4. Native velocity uses the same
+    // loop bound for both frames, so leave unused pairs at zero strength.
+    for (auto& row : packed)
+        std::fill_n(row, std::size(row), 0.f);
+
+    const auto count = std::min(source.count, capacity);
+    for (u32 i = 0; i < count; ++i)
+    {
+        detail::copy4(packed[i], source.pos[i]);
+        detail::copy4(packed[capacity + i], source.dir[i]);
+    }
+}
+
 // Passive CPU harvest of this frame's grass visibility into stream.batches:
 // stream is already active with its generation set and its lods built; only
 // batches are owned here. windImage is the caller-side gloss wind image id.
@@ -201,7 +219,7 @@ inline bool harvest(
 {
     static_assert(sizeof(FloraVertData) == sizeof(level_meadow::Instance),
         "grass instance copy must stay 20 floats");
-    static_assert(GRASS_SHADER_DATA_COUNT * 2 == 32, "grass benders carry 32 current rows");
+    static_assert(sizeof(stream.benders) == sizeof(NativeBenders));
     static_assert(level_meadow::kMaxBatchInstances == 8192, "batch chunk must match the flora buffer cap");
 
     try
@@ -251,8 +269,8 @@ inline bool harvest(
             return false;
         }
 
-        // Stream scalars copy the live binder words: align as 0/1, the real
-        // benders_setup word, wind, current benders, alphatest threshold and
+        // Stream scalars copy the live binder words: align as 0/1, the native
+        // bender loop bound, wind, current benders, alphatest threshold and
         // the florafix lerp by wetness (rain_params.y per its binder).
         const float alphaRef = level_gloss::alphaRef(ps_r_alphatest_threshold);
         const float wetness = g_pGamePersistent->Environment().wetness_factor;
@@ -290,13 +308,10 @@ inline bool harvest(
             rejectRow("setup_count", pip, 0);
             return false;
         }
-        float benders[32][4] = {};
+        NativeBenders benders{};
         if (interGrass)
         {
-            for (std::uint32_t i = 0; i < 16u; ++i)
-                detail::copy4(benders[i], grass_benders_gpu.pos[i]);
-            for (std::uint32_t i = 0; i < 16u; ++i)
-                detail::copy4(benders[16u + i], grass_benders_gpu.dir[i]);
+            packBenders(grass_benders_gpu, benders);
             for (const auto& row : benders)
             {
                 if (!detail::finite4(row))

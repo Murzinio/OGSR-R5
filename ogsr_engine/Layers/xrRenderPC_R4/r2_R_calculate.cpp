@@ -452,7 +452,7 @@ void CRender::Calculate()
         return;
 
     // this frame's benders for the grass and tree shaders (and the same ones last frame)
-    level_grass_bridge::previousBenders = grass_benders_gpu;
+    level_grass_bridge::packBenders(grass_benders_gpu, level_grass_bridge::previousBenders);
     g_pGamePersistent->GrassBendersFrame();
 
     const bool liveStatic = r5::liveStaticMode();
