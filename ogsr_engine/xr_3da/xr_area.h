@@ -37,9 +37,9 @@ public:
     void Load();
 
 private:
-    // Builds Static from an open cform on its own thread; the thread closes it.
+    // Takes ownership of the cform reader until the collision build finishes, including an inline fallback.
     void StartStaticBuild(IReader* reader, const hdrCFORM& H, bool notifyGame);
-    // -m2b_cancel_level: destroy a temporary space while its build is pending.
+    // Exercises collision teardown during a temporary build without notifying the game.
     static void CancelPendingLoadCheck();
 
 public:

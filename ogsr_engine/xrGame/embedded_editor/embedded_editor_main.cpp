@@ -254,7 +254,7 @@ bool CImGuiEditor::Editor_KeyPress(int key)
 {
     if (key == DIK_F10)
     {
-        // Leave F10 to the player binding even when Shift is held.
+        // Native-only keeps Shift+F10 available to the player outside the private fault diagnostic.
         bool shift = !r5_audit::nativeOnlyRequested() && GetShift();
 #if defined(OGSR_PRIVATE_FAULT)
         shift = shift || r5_diag_gate::has("-level_editor_fault");

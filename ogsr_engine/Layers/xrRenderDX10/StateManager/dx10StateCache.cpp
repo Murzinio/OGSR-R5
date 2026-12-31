@@ -37,6 +37,7 @@ void dx10StateCache<ID3DRasterizerState, D3D_RASTERIZER_DESC>::CreateState(const
     if (HW.nativeOnly)
     {
         r5_audit::emitStopWithStack([](const char* line) { Msg("%s", line); }, "legacy_state");
+        // A native-only caller reached the D3D11 state cache, which has no device to create the requested state.
         FATAL("R5 native-only: unsupported D3D11 rasterizer state");
     }
     CHK_DX(HW.pDevice->CreateRasterizerState(&desc, ppIState));

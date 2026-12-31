@@ -211,6 +211,7 @@ void CEffect_Rain::Calculate()
     }
 
     const std::scoped_lock lock{m_refLock};
+    // Reset simulation state on the first calculation of each new reference generation.
     if (m_refRandom.Prepare(ImmersionReplay::ReferenceRainGeneration()))
         ResetReference();
 
@@ -223,7 +224,6 @@ void CEffect_Rain::Calculate()
     LogReference(before == ::Random, immersion_sim::StateDigest(::Random));
 }
 
-// Everything a previous run left behind besides the stream: the drops, the splashes and the gust noise.
 void CEffect_Rain::ResetReference()
 {
     items.clear();
@@ -237,7 +237,6 @@ void CEffect_Rain::ResetReference()
     RainPerlin->SkipCrtSeed();
 }
 
-// One row per call, wet or dry: who called, from which camera, what the guard did and the state it left.
 void CEffect_Rain::LogReference(bool callerKept, u32 caller)
 {
     static constexpr const char* outcomes[] = {"none", "duplicate", "dry", "compute"};
@@ -261,7 +260,6 @@ void CEffect_Rain::LogReference(bool callerKept, u32 caller)
         immersion_sim::StateDigest(*m_refRandom.stream), caller, callerKept ? 1 : 0);
 }
 
-// One row per view from both renderers, also when nothing was emitted: compare these between R4 and native.
 void CEffect_Rain::LogReferenceView(const ReferenceView& view, bool pip)
 {
     const std::scoped_lock lock{m_refLock};

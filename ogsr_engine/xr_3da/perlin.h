@@ -47,7 +47,7 @@ public:
     CPerlinNoise1D(int seed) : CPerlinNoiseCustom(seed) { mPrevContiniousTime = 0.0f; }
     float Get(float x);
     float GetContinious(float v);
-    // The table comes from the engine's Random; reference rain also leaves the CRT generator alone.
+    // Skips CRT reseeding when the table is rebuilt. Table values still come from the engine RNG.
     void SkipCrtSeed() { mSeedCrt = false; }
 };
 

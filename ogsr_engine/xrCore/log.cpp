@@ -16,6 +16,7 @@ string_path logFName{};
 static void AddOne(std::string& split, bool first_line)
 {
     static std::recursive_mutex logCS;
+    // Start before taking logCS so the timing includes contention as well as output and flush.
     const long long started = r5_timing::ticks();
     std::scoped_lock lock(logCS);
 

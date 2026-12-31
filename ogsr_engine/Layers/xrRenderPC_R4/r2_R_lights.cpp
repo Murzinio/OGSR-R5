@@ -47,6 +47,7 @@ void CRender::render_lights_shadowed_one(light_ctx& task)
 
         dsgraph.max_render_distance = std::max(30.f, L->get_range() + 20.f);
 
+        // Key the shadow receipt by the light face before the collector observes its caster draws.
         if (visdigest::mode())
             visdigest::setFace(dsgraph.vis_shadow, L->flags.type, L->position, L->direction, L->right, L->cone, L->range);
         dsgraph.build_subspace(L->spatial.sector_id, view_frustum, L->X.S.combine, L->position, TRUE);

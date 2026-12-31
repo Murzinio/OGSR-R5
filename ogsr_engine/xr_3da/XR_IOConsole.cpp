@@ -279,7 +279,7 @@ void CConsole::OnRender()
 		return;
 	}
 
-	// 2E: the console can be up without a level or menu capture.
+	// Open a capture if neither the level nor the menu began one for the console frame.
 	level_ui_tap::overlay();
 
 	if (!m_hShader_back)

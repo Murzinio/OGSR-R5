@@ -273,9 +273,7 @@ void CEffect_Thunderbolt::OnFrame(shared_str id, float period, float duration)
 {
     ZoneScoped;
 
-    // Lead item 246 A, private diagnostic (Claude Sonnet 5.6): env R5_DIAG_BOLTS=off
-    // starts no lightning bolt, so neither its flash light nor the bolt is drawn.
-    // Both renderers. Default off.
+    // R5_DIAG_BOLTS=off prevents new bolts and their flash lights on both renderer paths.
     static const bool boltsOff = [] {
         char value[8]{};
         const DWORD length = r5_diag_gate::envA("R5_DIAG_BOLTS", value, sizeof(value));

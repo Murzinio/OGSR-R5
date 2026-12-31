@@ -237,7 +237,7 @@ bool CUIModels::evict_cached(const u32 w, const u32 h, u32& page_id, s32& n)
 
 u32 CUIModels::tile_alloc(u32 w, u32 h)
 {
-    // Tile rendering uses D3D11 targets. Without a tile the UI keeps its fallback icon.
+    // Native-only uses the caller's fallback icon when no D3D11 model tile can be allocated.
     if (HW.nativeOnly)
         return 0;
 

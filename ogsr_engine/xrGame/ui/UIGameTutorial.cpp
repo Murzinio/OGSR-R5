@@ -177,7 +177,7 @@ void CUISequencer::OnFrame()
 
 void CUISequencer::OnRender()
 {
-    // 2E: intro logos run with no level or menu capture.
+    // Intro logos can render before a level or menu opens UI capture.
     level_ui_tap::overlay();
 
     if (m_UIWindow->IsShown())

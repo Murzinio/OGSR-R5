@@ -345,11 +345,11 @@ void CLocatorAPI::archive::cleanup_sqfs()
 
 void CLocatorAPI::archive::close_sqfs() { xr_delete(fs); }
 
-/* Reads files for nobody, see DiskReader in LocatorAPI.h. Author: Claude Opus 5.6 (claude-opus-5-6) */
+// Keeps one worker's cached archive handles and read buffer separate from the VFS.
 
 struct CLocatorAPI::DiskReader::Impl
 {
-    // One squashfs archive with its own libsquashfs objects, or an empty one when it can't be opened.
+    // Owns a SquashFS archive's readers. A null data reader marks an unusable archive.
     struct Squash
     {
         std::unique_ptr<sqfs::sqfs_file_t> file;
@@ -357,6 +357,7 @@ struct CLocatorAPI::DiskReader::Impl
         std::unique_ptr<sqfs::sqfs_dir_reader_t> dr;
         std::unique_ptr<sqfs::sqfs_data_reader_t> data;
 
+        // Opens a read-only archive and makes it usable only after loading its fragment table.
         explicit Squash(const char* path)
         {
             sqfs::sqfs_super_t super;
@@ -378,12 +379,15 @@ struct CLocatorAPI::DiskReader::Impl
         }
     };
 
+    // Owns a Win32 read handle that permits other users to replace or remove the file.
     struct Handle
     {
         HANDLE h;
+        // Opens a path for warmup, retaining INVALID_HANDLE_VALUE on failure.
         explicit Handle(const char* path)
             : h(CreateFileA(path, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, 0, nullptr))
         {}
+        // Closes the file if the open succeeded.
         ~Handle()
         {
             if (h != INVALID_HANDLE_VALUE)
@@ -410,6 +414,7 @@ bool CLocatorAPI::DiskReader::read(const DiskPlace& place, const std::function<b
         sqfs::sqfs_data_reader_t* data = nullptr;
         std::unique_ptr<sqfs::sqfs_inode_generic_t> inode;
         const auto open = [&] {
+            // Reuse the worker's archive readers, but resolve the inode for the file being warmed.
             const Impl::Squash& archive = impl->squashed.try_emplace(place.path, place.path.c_str()).first->second;
             sqfs::sqfs_inode_generic_t* in;
             if (!archive.data || sqfs::sqfs_dir_reader_get_inode(archive.dr.get(), place.inode, &in) != 0)
@@ -425,6 +430,7 @@ bool CLocatorAPI::DiskReader::read(const DiskPlace& place, const std::function<b
     std::optional<Impl::Handle> loose;
     HANDLE file = INVALID_HANDLE_VALUE;
     const auto open = [&] {
+        // Keep archive handles across reads. Loose-file handles die at the end of this call.
         file = place.archived ? impl->archives.try_emplace(place.path, place.path.c_str()).first->second.h : loose.emplace(place.path.c_str()).h;
         LARGE_INTEGER at;
         at.QuadPart = static_cast<LONGLONG>(place.offset);

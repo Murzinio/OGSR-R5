@@ -794,6 +794,7 @@ const CLocatorAPI::file* CLocatorAPI::exist(string_path& fn, LPCSTR path, LPCSTR
 CLocatorAPI::DiskPlace CLocatorAPI::archive::disk_place(const struct file& desc) const
 {
     DiskPlace out{.path = path.c_str(), .archived = true, .squash = type == container::SQFS};
+    // SquashFS reads by inode. Other archives warm the stored byte range without unpacking it.
     if (out.squash)
         out.inode = desc.inode, out.bytes = desc.size_real;
     else

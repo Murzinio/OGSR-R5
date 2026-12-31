@@ -443,7 +443,7 @@ void CStats::OnDeviceDestroy()
 
 void CStats::OnRender()
 {
-    // The R5 badge stays out of the way of text overlays and the console.
+    // Suppress the presenter badge when the stats, camera, hardware or console overlays occupy the display.
     r5_audit::textOverlay = psDeviceFlags.test(rsStatistic | rsCameraPos | rsHWInfo) || (Console && Console->bVisible);
     if (g_stats_flags.is(st_sound) && !r5_audit::nativeOnlyRequested())
     {
@@ -484,7 +484,7 @@ void CStats::OnRender()
         }
     }
 
-    // Disconnect can leave one last render with neither level nor menu UI.
+    // Open a native UI capture for stats rendered after disconnect when no level or menu captured the frame.
     if (r5_audit::nativeOnlyRequested() && psDeviceFlags.test(rsStatistic | rsCameraPos | rsHWInfo))
         level_ui_tap::overlay();
     Show();
