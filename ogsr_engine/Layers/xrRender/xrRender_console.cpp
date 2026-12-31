@@ -65,19 +65,6 @@ constexpr xr_token dlss_quality_token[]{
     {},
 };
 
-u32 ps_r_dlssg_mode = DLSSG_MODE_2X;
-float ps_r_dlssg_fps{0.f}; // [DLSS-G pacer v2] 0 = auto (~97% of monitor refresh)
-float ps_r_dlssg_latency_margin{2.0f}; // [DLSS-G pacer v2]
-int ps_r_dlssg_limit{0}; // [DLSS-G pacer v2] v3: default 0 (more headroom when the GPU is near its limit); 1 = just-in-time frame-start wait, not the output cap (see r_dlssg_fps)
-int ps_r_dlssg_log{0}; // [DLSS-G pacer v2]
-constexpr xr_token dlssg_mode_token[]{
-    {"off", DLSSG_MODE_OFF},
-    {"2x", DLSSG_MODE_2X},
-    {"3x", DLSSG_MODE_3X},
-    {"4x", DLSSG_MODE_4X},
-    {},
-};
-
 u32 ps_r_fsr3_quality = FSR3_QUALITY_NATIVE_AA;
 constexpr xr_token fsr3_quality_token[]{
     {"st_opt_fsr3_native_aa", FSR3_QUALITY_NATIVE_AA},
@@ -446,31 +433,6 @@ public:
     {
         CCC_Token::Execute(args);
         R_dlss_refresh_available_presets();
-    }
-};
-
-class CCC_DlssGMode : public CCC_Token
-{
-public:
-    CCC_DlssGMode(LPCSTR N, u32* V, const xr_token* T) : CCC_Token(N, V, T) {}
-
-    bool TokenEnabled(int id) override
-    {
-        if (id <= 0 || !HW.m_dlssgBridge.IsActive())
-            return true;
-        return static_cast<u32>(id) <= HW.m_dlssgBridge.GetMaxFrameGenMode();
-    }
-
-    void Execute(LPCSTR args) override
-    {
-        CCC_Token::Execute(args);
-        if (HW.m_dlssgBridge.IsActive() && HW.m_dlssgBridge.IsFrameGenSupported())
-        {
-            const u32 maxMode = HW.m_dlssgBridge.GetMaxFrameGenMode();
-            if (*value > maxMode)
-                *value = maxMode;
-        }
-        HW.m_dlssgBridge.SetFrameGenMode(*value);
     }
 };
 
@@ -929,11 +891,6 @@ void xrRender_initconsole()
 
     CMD3(CCC_Token, "r_aa_mode", &ps_r_pp_aa_mode, pp_aa_mode_token);
     CMD3(CCC_DlssQuality, "r_aa_dlss_quality", &ps_r_dlss_quality, dlss_quality_token);
-    CMD3(CCC_DlssGMode, "r_dlssg", &ps_r_dlssg_mode, dlssg_mode_token);
-    CMD4(CCC_Float, "r_dlssg_fps", &ps_r_dlssg_fps, 0.f, 360.f); // [DLSS-G pacer v2] 0 = auto (~97% of monitor refresh)
-    CMD4(CCC_Float, "r_dlssg_latency_margin", &ps_r_dlssg_latency_margin, 0.f, 10.f); // [DLSS-G pacer v2]
-    CMD4(CCC_Integer, "r_dlssg_limit", &ps_r_dlssg_limit, 0, 1); // [DLSS-G pacer v2]
-    CMD4(CCC_Integer, "r_dlssg_log", &ps_r_dlssg_log, 0, 1); // [DLSS-G pacer v2]
     CMD3(CCC_Token, "r_aa_fsr3_quality", &ps_r_fsr3_quality, fsr3_quality_token);
     CMD3(CCC_DlssRenderPreset, "r_aa_dlss_preset", &ps_r_dlss_preset, dlss_mode_token);
     CMD1(CCC_DlssDllVersion, "r_aa_dlss_version");

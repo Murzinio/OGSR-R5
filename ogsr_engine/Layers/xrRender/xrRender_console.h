@@ -6,19 +6,6 @@ extern ECORE_API u32 r2_SmapCascade0Size, /*r2_SmapCascade1Size,*/ r2_SmapCascad
 extern ECORE_API u32 ps_r_pp_aa_mode;
 extern ECORE_API u32 ps_r_dlss_preset;
 extern ECORE_API u32 ps_r_dlss_quality;
-extern ECORE_API u32 ps_r_dlssg_mode;
-extern float ps_r_dlssg_fps; // [DLSS-G pacer v2] output frame rate target (base = half)
-extern float ps_r_dlssg_latency_margin; // [DLSS-G pacer v2] ms between "frame ready" and its display slot
-extern int ps_r_dlssg_limit; // [DLSS-G pacer v2] 1 = just-in-time frame start, 0 = off
-extern int ps_r_dlssg_log; // [DLSS-G pacer v2] 1 = $logs$\dlssg_pacing.csv
-
-enum : u32
-{
-    DLSSG_MODE_OFF = 0,
-    DLSSG_MODE_2X  = 1,
-    DLSSG_MODE_3X  = 2,
-    DLSSG_MODE_4X  = 3,
-};
 
 bool R_dlss_is_preset_available(u32 preset);
 void R_dlss_refresh_available_presets();
