@@ -1,10 +1,9 @@
 #pragma once
 #include "../../Include/r5_diag_gate.h"
-// r5_native_reticle.h â€” Batch 3 first real DX12 generic 3DSS reticle + glass
-// composition pass (true post-GS geometry draw into FP16 main target post-lens,
-// before recordPost / recordGrade).
+// Generic DX12 reticle fallback composition into the linear FP16 main target
+// before recordPost / recordGrade.
 //
-// Preserves resource/fence slot lifetime, descriptor heaps, barriers, resize
+//// Preserves resource/fence slot lifetime, descriptor heaps, barriers, resize
 // and teardown:
 //   - Per-slot upload VB (all draws concatenated at distinct offsets)
 //   - Per-slot 256-byte-aligned upload CB array (distinct slice per draw)
@@ -66,22 +65,21 @@ struct alignas(256) ReticleConstants {
     float s3ds_param_2[4]{};
     float s3ds_param_3[4]{};
     float s3ds_param_4[4]{};
-    float s3ds_pip_params[4]{};
+    // Reserved slots keep the generic shader's existing register offsets.
+    float reserved_c4[4]{};
     float mark_number[4]{};
     float mark_color[4]{};
     float m_hud_params[4]{};
-    float pip_lens_clamp_rect[4]{};
+    float reserved_c8[4]{};
     float screen_res[4]{};
-    float lens_circle[4]{};
-    float misc_params[4]{}; // x=FOV, y=lensActive, z=hasScope, w=hasBase
-    float misc_params2[4]{}; // x=hasInside, y=lensTraceMode, z=PSO pupil draw, w=pip_eyecup_c.w
-    float pip_eyecup_p[4]{};
-    float r5_domain[4]{};  // HLSL c14: x = grade exposure scale (display-domain lens), yzw = eye_position
-    float r5_sun_w[4]{};   // HLSL c15: xyz = L_sun_dir_w (display-domain lens)
+    float reserved_c10[4]{};
+    float misc_params[4]{}; // x=FOV, z=hasScope, w=hasBase
+    float misc_params2[4]{}; // x=hasInside
 };
 static_assert(sizeof(ReticleConstants) == 256, "ReticleConstants must be 256 bytes");
-static_assert(offsetof(ReticleConstants, pip_eyecup_p) == 208, "Pupil uniform must match HLSL c13");
-static_assert(offsetof(ReticleConstants, r5_domain) == 224, "Lens domain uniform must match HLSL c14");
+static_assert(offsetof(ReticleConstants, mark_number) == 80, "Mark number must match HLSL c5");
+static_assert(offsetof(ReticleConstants, screen_res) == 144, "Screen resolution must match HLSL c9");
+static_assert(offsetof(ReticleConstants, misc_params2) == 192, "Texture flags must match HLSL c12");
 
 // Compiled R4 reticles are on by default; OGSR_N8_PSO_PUPIL=0 turns them off.
 inline bool r4ReticleEnabled() {
@@ -586,7 +584,6 @@ public:
         list->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
 
         for (std::size_t i = 0; i < draws.size(); ++i) {
-            const level_reticle::Draw* d = draws[i];
             ReticleConstants cb{};
             if (hasExports) {
                 cb.s3ds_param_1[0] = ex.param1.x; cb.s3ds_param_1[1] = ex.param1.y;
@@ -598,7 +595,6 @@ public:
                 cb.s3ds_param_4[0] = ex.param4.x; cb.s3ds_param_4[1] = ex.param4.y;
                 cb.s3ds_param_4[2] = ex.param4.z; cb.s3ds_param_4[3] = ex.param4.w;
                 cb.mark_number[0]  = ex.markNumber.x; cb.mark_number[1] = ex.markNumber.y;
-                cb.mark_number[2]  = ex.markNumber.z; cb.mark_number[3] = ex.markNumber.w;
                 cb.mark_color[0]   = ex.markColor.x; cb.mark_color[1] = ex.markColor.y;
                 cb.mark_color[2]   = ex.markColor.z; cb.mark_color[3] = ex.markColor.w;
                 cb.m_hud_params[0] = ex.hudParams.x; cb.m_hud_params[1] = ex.hudParams.y;
@@ -609,41 +605,16 @@ public:
                 cb.m_hud_params[0] = 1.f;
                 cb.misc_params[0]  = 67.5f;
             }
-            cb.s3ds_pip_params[0] = d->params.pipParams.x;
-            cb.s3ds_pip_params[1] = d->params.pipParams.y;
-            cb.s3ds_pip_params[2] = d->params.pipParams.z;
-            cb.s3ds_pip_params[3] = d->params.pipParams.w;
-            cb.pip_lens_clamp_rect[0] = clampRect.u0;
-            cb.pip_lens_clamp_rect[1] = clampRect.v0;
-            cb.pip_lens_clamp_rect[2] = clampRect.u1;
-            cb.pip_lens_clamp_rect[3] = clampRect.v1;
             cb.screen_res[0] = static_cast<float>(width);
             cb.screen_res[1] = static_cast<float>(height);
             cb.screen_res[2] = 1.f / static_cast<float>(width);
             cb.screen_res[3] = 1.f / static_cast<float>(height);
-            cb.misc_params[1] = 0.f; // lens mask removed; lens_circle stays zeroed (ABI)
             // Upstream element_2 always binds s_prev_frame (the main scene
             // combine), so the scope back image exists without any PiP
             // target: t_scope falls back to the scene copy below.
             cb.misc_params[2] = 1.f;
             cb.misc_params[3] = hasBase[i] ? 1.f : 0.f;
-            cb.r5_domain[0] = displayExposure;
-            // c13 carries the display-domain scope grade for generic draws.
-            if (displayExposure > 0.f) {
-                cb.pip_eyecup_p[0] = grade ? grade->color[0] : -1.f;
-                cb.pip_eyecup_p[1] = grade ? grade->color[1] : 0.f;
-                cb.pip_eyecup_p[2] = grade ? grade->color[2] : 0.f;
-                cb.pip_eyecup_p[3] = grade ? grade->saturation : 0.f;
-                cb.r5_sun_w[3] = grade ? grade->exposure : 0.f;
-            }
-            cb.r5_domain[1] = stream.eyeWorld.x;
-            cb.r5_domain[2] = stream.eyeWorld.y;
-            cb.r5_domain[3] = stream.eyeWorld.z;
-            cb.r5_sun_w[0] = stream.sunDirWorld.x;
-            cb.r5_sun_w[1] = stream.sunDirWorld.y;
-            cb.r5_sun_w[2] = stream.sunDirWorld.z;
             cb.misc_params2[0] = hasInside[i] ? 1.f : 0.f;
-            // misc_params2.yzw (lens trace / pupil draw / eyecup) stay zeroed (ABI).
 
             std::memcpy(slot.cbMapped + i * sizeof(ReticleConstants), &cb, sizeof(cb));
 

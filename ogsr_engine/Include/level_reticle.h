@@ -1,17 +1,8 @@
 #pragma once
 
 #include "shader_stage.h"
-// Portable 3DSS reticle geometry transform and tight PiP UV clamp contract
-// (Batch 3 first slice). Self-contained (C++ standard library only).
-// Mirrors the exact R4 geometry shaders and helper headers:
-//   - Game/Resources_SoC_1.0006/gamedata/shaders/r3/3dss_reticle.gs
-//   - Game/Resources_SoC_1.0006/gamedata/shaders/r3/3dss_reticle_susat.gs
-//   - Game/Resources_SoC_1.0006/gamedata/shaders/r3/pip_eyecup.h
-//   - Game/Resources_SoC_1.0006/gamedata/shaders/r3/pip_lens_clamp.h
-//
-// This header performs no variant detection, does not infer optical coverage,
-// does not invent fallback reticle geometry, and does not define a layer model.
-// The caller supplies the explicit shader variant and uniform values.
+// Portable 3DSS reticle stream and CPU geometry helpers. The stock collector
+// uses the original VS vertices for the native scope-depth pass.
 
 #include <algorithm>
 #include <array>
@@ -93,8 +84,7 @@ enum class Branch {
     ExpandBezel,
 };
 
-// Explicit uniform inputs mirroring s3ds_pip_params and the two pip_eyecup
-// components read by the reticle geometry shaders.
+// Geometry transform inputs retained for the collector and R4 compatibility.
 struct Params {
     Variant variant = Variant::Standard;
     // s3ds_pip_params:
@@ -103,9 +93,8 @@ struct Params {
     //   z       -> unused by .gs, preserved for 1:1 uniform mapping
     //   w       -> scale K
     Vec4 pipParams{};
-    // pip_eyecup_c.w (> 1.001 means pip_eyecup_active() is true)
+    // Legacy eyecup fields retained for stream validation.
     float eyecupCW = 0.f;
-    // pip_eyecup_t.z (glass fit factor; required positive when eyecup is active)
     float eyecupFitZ = 0.f;
 };
 
@@ -132,7 +121,7 @@ struct BatchStats {
     std::size_t emittedVertices = 0;
 };
 
-// Mirrors pip_lens_clamp_rect (u0, v0, u1, v1) in pip_lens_clamp.h.
+// Normalized UV bounds (u0, v0, u1, v1) for the R4 compatibility path.
 // u1 < u0 indicates an inactive clamp (no-op sampling).
 struct ClampRect {
     float u0 = 0.f;
@@ -297,8 +286,7 @@ inline bool transformTriangle(const std::array<Vertex, 3>& in,
     result.w1 = w1;
     result.w2 = w2;
 
-    // Branch 4: bezel expansion. The PiP eyecup glass fit is removed; the
-    // eyecup uniform fields stay zeroed for ABI and never select a branch.
+    // Branch 4: expand the geometry for callers that request a scale above unity.
     const float sMesh = computeBezelMeshScale(params.variant, K);
     const Branch branch = Branch::ExpandBezel;
 
@@ -387,7 +375,7 @@ inline bool transformTriangles(const Vertex* inVertices,
     return true;
 }
 
-// ---- Tight PiP UV clamp helpers (pip_lens_clamp.h) ----
+// ---- UV bounds helpers ----
 
 inline ClampRect inactiveClampRect() {
     return ClampRect{0.f, 0.f, -1.f, -1.f};
@@ -405,7 +393,7 @@ inline bool validClampRect(const ClampRect& rect) {
            rect.u1 <= 1.f && rect.v1 <= 1.f;
 }
 
-// Applies the engine's half-texel inset to normalised PiP RT bounds
+// Applies a half-texel inset to normalized texture bounds
 // [minU, minV, maxU, maxV]. Returns inactiveClampRect() if inputs are invalid
 // or the inset collapses the rect.
 inline ClampRect insetHalfTexelClampRect(int rtWidth, int rtHeight,
@@ -430,7 +418,6 @@ inline ClampRect insetHalfTexelClampRect(int rtWidth, int rtHeight,
     return validClampRect(r) ? r : inactiveClampRect();
 }
 
-// Mirrors pip_sample_uv(uv) in pip_lens_clamp.h.
 inline Vec2 clampSampleUv(const ClampRect& rect, Vec2 uv) {
     if (!clampActive(rect)) {
         return uv;
@@ -588,16 +575,15 @@ struct Stream {
     SourceMap sourceMap = SourceMap::None;
     bool upscaled = false;
     bool clampActive = false;
-    bool lensMaskControl = false; // explicit -lwm wrong-mask control gate (false = mesh geometry authoritative)
+    bool lensMaskControl = false;
     ClampRect clampRect = inactiveClampRect();
     std::uint32_t pipWidth = 0;
     std::uint32_t pipHeight = 0;
     Vec4 pipParams{};
     float eyecupCW = 0.f;
     float eyecupFitZ = 0.f;
-    Vec4 eyecupPupil{}; // pip_eyecup_p: lens-space shift, active flag, edge softness
+    Vec4 eyecupPupil{};
     std::vector<Draw> draws{};
-    // R4's eye_position and L_sun_dir_w for this frame (bezel lighting).
     Vec3 eyeWorld{};
     Vec3 sunDirWorld{0.f, -1.f, 0.f};
     Counts counts{};

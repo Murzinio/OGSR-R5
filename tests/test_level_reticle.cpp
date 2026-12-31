@@ -1,17 +1,13 @@
 #include "mini_test.h"
 
-#include "../ogsr_engine/Include/level_grade_shader.h"
 #include "../ogsr_engine/Include/level_reticle.h"
 #include "../ogsr_engine/Include/level_reticle_shader.h"
 
 #include <array>
 #include <cmath>
-#include <filesystem>
-#include <fstream>
-#include <sstream>
 #include <limits>
-#include <regex>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include <d3dcompiler.h>
@@ -23,8 +19,7 @@
 // CPU tests for the Batch 3 first slice reticle geometry contract:
 // exact R4 3dss_reticle.gs / 3dss_reticle_susat.gs branches, attribute
 // preservation, bezel expansion, degenerate UV handling,
-// off-centre shifted zoom/reentry, invalid inputs, and pip_lens_clamp.h
-// half-texel UV clamping.
+// off-centre shifted zoom/reentry, invalid inputs, and half-texel UV bounds.
 
 namespace {
 using namespace level_reticle;
@@ -748,96 +743,96 @@ TEST(LevelReticle, InsideBindingValidationAndSkipRules) {
     CHECK(insideSkippedByMode(0, 1));  // FFP != 0
 }
 
-TEST(LevelReticle, TubeReflectionUsesAspectCorrectedViewTangent) {
-    const std::string src(level_reticle_shader::source);
-    const std::size_t tangent = src.find("float2 vt_scaled = V_tangent.xy;");
-    CHECK(tangent != std::string::npos);
-    const std::size_t aspect = src.find("vt_scaled.x = vt_scaled.x * screen_res.z * screen_res.y;", tangent);
-    CHECK(aspect != std::string::npos);
-    const std::size_t reflection = src.find(
-        "float4 tube_refl = pip_tube_wall_reflection(scope_tc, lg_r, r_norm, lg_dir, vt_scaled,", aspect);
-    CHECK(reflection != std::string::npos);
+TEST(LevelReticle, ShaderOmitsForkOpticalEffects) {
+    const std::string_view src = level_reticle_shader::source;
+    for (const char* removed : {"PIP_GLASS_", "PIP_MIRROR_", "PIP_TUBE_", "pip_thick_glass_sample",
+             "pip_mirror_response", "pip_tube_wall_reflection", "sample_real_housing_light",
+             "render_pip_bezel", "bezel_blend", "trace_bevel", "trace_fold", "trace_layers"}) {
+        CHECK(src.find(removed) == std::string_view::npos);
+    }
 }
 
-TEST(LevelReticle, BevelTraceUsesCounterfactualTubeReflectionAndOpaquePayload) {
-    const std::string src(level_reticle_shader::source);
-    CHECK(src.find("bool trace_bevel = misc_params2.y > 0.5f && misc_params2.y < 1.5f;") != std::string::npos);
-    const std::size_t optical = src.find("if (s3ds_pip_params.y > 0.5f && !blur && abs(lg_det) > 1e-14f)");
-    const std::size_t radius = src.find("if (trace_bevel)\n                trace_radius = r_norm;", optical);
-    CHECK(radius != std::string::npos);
-    CHECK(src.find("back_no_bevel += max(0.0f, refl_target - back_no_bevel) * tube_refl.a;") != std::string::npos);
-    const std::size_t emit = src.find("if (trace_radius >= 0.0f)\n    {", radius);
-    CHECK(src.find("return float4(dot(scope_no_bevel, mean_rgb), dot(scope_with_bevel, mean_rgb), trace_radius, 1.0f);", emit)
-        != std::string::npos);
+TEST(LevelReticle, ShaderOmitsForkOpticalInputs) {
+    const std::string_view src = level_reticle_shader::source;
+    for (const char* removed : {"s3ds_pip_params", "pip_lens_clamp_rect", "pip_prev_sample",
+             "lens_circle_mask", "mark_number.w", "misc_params.y", "misc_params2.y"}) {
+        CHECK(src.find(removed) == std::string_view::npos);
+    }
 }
 
-TEST(LevelReticle, FoldTraceReportsSampleBeforeAndAfterShadow) {
-    const std::string src(level_reticle_shader::source);
-    const std::size_t optical = src.find("if (s3ds_pip_params.y > 0.5f && !blur && abs(lg_det) > 1e-14f)");
-    const std::size_t sample = src.find("back = pip_thick_glass_sample(", optical);
-    const std::size_t trace = src.find("if (trace_fold)", sample);
-    const std::size_t folded = src.find("dot(back * fold_shadow, mean_rgb), 1.0f)", trace);
-    const std::size_t bevel = src.find("back = back * fold_shadow +", folded);
-    CHECK(optical != std::string::npos && sample != std::string::npos && trace != std::string::npos);
-    CHECK(folded != std::string::npos && bevel != std::string::npos);
-    CHECK(src.find("bezel_blend > 0.001f ? -3.0f : -2.0f, sampled_mean", trace) != std::string::npos);
-    CHECK(src.find("sampled_mean, sampled_mean, 1.0f", bevel) != std::string::npos);
+TEST(LevelReticle, ShaderPreservesOrdinaryZoomAndBackImage) {
+    const std::string_view src = level_reticle_shader::source;
+    CHECK(src.find("IMAGE_PROJECT *= zoom_part;") != std::string_view::npos);
+    CHECK(src.find("current_zoom : 1.0f") != std::string_view::npos);
+    CHECK(src.find("reticle_lens_tc = project_uv(lens_tc, V_tangent.xy") != std::string_view::npos);
+    const auto aspect = src.find("vt_scaled.x = vt_scaled.x * screen_res.z * screen_res.y;");
+    const auto shift = src.find("scope_tc += vt_scaled * shift;", aspect);
+    CHECK(aspect != std::string_view::npos);
+    CHECK(shift != std::string_view::npos);
+    CHECK(src.find("t_scope.SampleLevel(smp_rtlinear, saturate(scope_tc), 0.0f)", shift) != std::string_view::npos);
+    CHECK(src.find("t_scene.SampleLevel(smp_rtlinear, saturate(screen_tc), 0.0f)") != std::string_view::npos);
 }
 
 TEST(LevelReticle, ShaderSourceContract) {
-    const std::string src(level_reticle_shader::source);
-    CHECK(src.find("PSInput VSMain(VSInput input)") != std::string::npos);
-    CHECK(src.find("float4 PSMain(PSInput I) : SV_Target0") != std::string::npos);
-    CHECK(src.find("pip_lens_clamp_rect") != std::string::npos);
-    CHECK(src.find("lens_circle_mask") != std::string::npos);
-    CHECK(src.find("cotangent_frame_dd") != std::string::npos);
-    CHECK(src.find("1e-12f") == std::string::npos);
-    CHECK(src.find("1e-36f") != std::string::npos);
-    CHECK(src.find("lg_pixels") != std::string::npos);
-    CHECK(src.find("sample_real_housing_light") != std::string::npos);
-    CHECK(src.find("safe_det") != std::string::npos);
-    CHECK(src.find("render_pip_bezel") != std::string::npos);
-    CHECK(src.find("pip_prev_sample0") != std::string::npos);
-    CHECK(src.find("pip_thick_glass_sample") != std::string::npos);
-    CHECK(src.find("pip_mirror_response") != std::string::npos);
-    CHECK(src.find("pip_tube_wall_reflection") != std::string::npos);
-    CHECK(src.find("ST_NVG_BLUR") != std::string::npos);
-    CHECK(src.find("PIP_GLASS_START           0.56f") != std::string::npos);
-    CHECK(src.find("PIP_GLASS_BEND            0.38f") != std::string::npos);
-    CHECK(src.find("PIP_GLASS_DISPERSION      0.14f") != std::string::npos);
-    CHECK(src.find("PIP_GLASS_SOFTNESS        0.004f") != std::string::npos);
-    CHECK(src.find("PIP_GLASS_TAPS            33") != std::string::npos);
-    CHECK(src.find("PIP_TUBE_REFL_STRENGTH    2.4f") != std::string::npos);
-    CHECK(src.find("PIP_TUBE_RIM_CRISP        1.75f") != std::string::npos);
-    CHECK(src.find("PIP_GLASS_EDGE_DARK       0.26f") != std::string::npos);
-    CHECK(src.find("PIP_MIRROR_START          0.82f") != std::string::npos);
-    CHECK(src.find("PIP_MIRROR_POWER          1.48f") != std::string::npos);
-    CHECK(src.find("PIP_MIRROR_ROUGH_TANG     0.032f") != std::string::npos);
-    CHECK(src.find("PIP_MIRROR_ROUGH_RAD      0.028f") != std::string::npos);
-    CHECK(src.find("PIP_MIRROR_BAFFLE_FALLOFF 0.6f") != std::string::npos);
-    CHECK(src.find("if (r_norm > PIP_GLASS_START)") != std::string::npos);
-    CHECK(src.find("if (r_norm > PIP_MIRROR_START)") != std::string::npos);
-    CHECK(src.find("s3ds_pip_params.y > 0.5f && !blur && abs(lg_det) > 1e-14f") != std::string::npos);
-    CHECK(src.find("float3 result = float3(0.0f, 0.0f, 0.0f);") != std::string::npos);
-    CHECK(src.find("t_base") != std::string::npos);
-    CHECK(src.find("t_scope") != std::string::npos);
-    CHECK(src.find("t_scene") != std::string::npos);
-    CHECK(src.find("t_inside") != std::string::npos);
-    CHECK(src.find("misc_params2") != std::string::npos);
-    CHECK(src.find("clamp((reticle_lens_tc - 0.5f) * 0.62f + 0.5f, 0.0f, 1.0f)") != std::string::npos);
-    CHECK(src.find("mark_color.rgb * inside_tex.r, inside_tex.a") != std::string::npos);
-    const std::size_t insideBlend1 = src.find("rgba_blend(final_scope_2, inside)");
-    CHECK(insideBlend1 != std::string::npos);
-    CHECK(src.find("rgba_blend(final_scope_2, inside)", insideBlend1 + 1) != std::string::npos);
-    CHECK(src.find("tonemap(") == std::string::npos);
-    // Ensure sample_real_housing_light has a single return statement (strict /O3 X4000).
-    const std::size_t hPos = src.find("float3 sample_real_housing_light(");
-    const std::size_t hEnd = src.find("float3 pip_thick_glass_sample(", hPos);
-    CHECK(hPos != std::string::npos && hEnd != std::string::npos);
-    const std::string hBody = src.substr(hPos, hEnd - hPos);
-    const std::size_t firstRet = hBody.find("return ");
-    CHECK(firstRet != std::string::npos);
-    CHECK(hBody.find("return ", firstRet + 1) == std::string::npos);
+    const std::string_view src = level_reticle_shader::source;
+    CHECK(src.find("PSInput VSMain(VSInput input)") != std::string_view::npos);
+    CHECK(src.find("float4 PSMain(PSInput I) : SV_Target0") != std::string_view::npos);
+    CHECK(src.find("cotangent_frame_dd") != std::string_view::npos);
+    CHECK(src.find("1e-12f") == std::string_view::npos);
+    CHECK(src.find("1e-36f") != std::string_view::npos);
+    CHECK(src.find("t_base.SampleGrad") != std::string_view::npos);
+    CHECK(src.find("clamp((reticle_lens_tc - 0.5f) * 0.62f + 0.5f, 0.0f, 1.0f)") != std::string_view::npos);
+    CHECK(src.find("mark_color.rgb * inside_tex.r, inside_tex.a") != std::string_view::npos);
+    CHECK(src.find("rgba_blend(final_scope_2, inside)") != std::string_view::npos);
+    CHECK(src.find("tonemap(") == std::string_view::npos);
+}
+
+TEST(LevelReticle, CompiledShaderKeepsBindingsAndIgnoresReservedSlots) {
+    using Microsoft::WRL::ComPtr;
+    constexpr auto& source = level_reticle_shader::source;
+    constexpr UINT flags = D3DCOMPILE_ENABLE_STRICTNESS | D3DCOMPILE_OPTIMIZATION_LEVEL3;
+    ComPtr<ID3DBlob> pixel, vertex, errors;
+    const auto compile = [&](const char* entry, const char* profile, ComPtr<ID3DBlob>& code) {
+        errors.Reset();
+        const HRESULT hr = D3DCompile(source, sizeof(source) - 1, "level_reticle_shader.h",
+            nullptr, nullptr, entry, profile, flags, 0, code.GetAddressOf(), errors.GetAddressOf());
+        if (FAILED(hr)) {
+            mini::Fail(__FILE__, __LINE__, errors ? static_cast<const char*>(errors->GetBufferPointer()) :
+                "D3DCompile failed");
+        }
+        return SUCCEEDED(hr);
+    };
+    if (!compile("VSMain", "vs_5_0", vertex) || !compile("PSMain", "ps_5_0", pixel))
+        return;
+
+    ComPtr<ID3D11ShaderReflection> reflection;
+    const HRESULT reflected = D3DReflect(pixel->GetBufferPointer(), pixel->GetBufferSize(),
+        IID_PPV_ARGS(reflection.GetAddressOf()));
+    CHECK(SUCCEEDED(reflected));
+    if (FAILED(reflected))
+        return;
+
+    const std::array textures = {"t_base", "t_scope", "t_scene", "t_inside"};
+    for (UINT i = 0; i < static_cast<UINT>(textures.size()); ++i) {
+        D3D11_SHADER_INPUT_BIND_DESC binding{};
+        CHECK(SUCCEEDED(reflection->GetResourceBindingDescByName(textures[i], &binding)));
+        CHECK(binding.Type == D3D_SIT_TEXTURE);
+        CHECK_EQ(binding.BindPoint, i);
+    }
+
+    auto* constants = reflection->GetConstantBufferByName("ReticleConstants");
+    const std::array slots = {"s3ds_param_1", "s3ds_param_2", "s3ds_param_3", "s3ds_param_4",
+        "reserved_c4", "mark_number", "mark_color", "m_hud_params", "reserved_c8",
+        "screen_res", "reserved_c10", "misc_params", "misc_params2"};
+    D3D11_SHADER_BUFFER_DESC buffer{};
+    CHECK(SUCCEEDED(constants->GetDesc(&buffer)));
+    CHECK_EQ(buffer.Variables, static_cast<UINT>(slots.size()));
+    for (UINT i = 0; i < static_cast<UINT>(slots.size()); ++i) {
+        D3D11_SHADER_VARIABLE_DESC variable{};
+        CHECK(SUCCEEDED(constants->GetVariableByName(slots[i])->GetDesc(&variable)));
+        CHECK_EQ(variable.StartOffset, i * 16u);
+        CHECK_EQ((variable.uFlags & D3D_SVF_USED) != 0u, i != 4u && i != 8u && i != 10u);
+    }
 }
 } // namespace
 

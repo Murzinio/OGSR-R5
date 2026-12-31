@@ -1,35 +1,9 @@
 #pragma once
 
-// level_reticle_shader.h — Batch 3 first real DX12 generic 3DSS reticle +
-// glass composition shader (true post-GS geometry draw into FP16 main target
-// post-lens, before recordPost / recordGrade).
-// One constexpr HLSL source (Generic variant only after the scope removal).
-//
-// Input vertices are the exact post-GS level_reticle::Vertex rows (clip-space
-// hpos + tc0 + w_P/T/B/N + v_P/T/B/N) uploaded verbatim from R4's CPU replica.
-// The pixel shader mirrors the active generic 3dss_reticle.ps optical path:
-//   - marked-body discard (tc0.x > 1.5 && s3ds_pip_params.x > 0.5)
-//   - PiP enlarged lens UV mapping (glass_lim, bezel_extra, outer_lim = 0.48)
-//   - cotangent-frame view tangent + true PiP rigid lock vs legacy project/fisheye
-//   - exact RETICLE_TYPE mark texture decode (s_base at t0, proper alpha)
-//   - sight bound mask (mark_shadow, mark_shadow_blue) & exit-pupil parallax shadow
-//   - LED-illuminated inside walls (s_inside at t3, real alpha even with black mark_color)
-//   - scope back image sampling (t_scope at t1) with half-texel pip_lens_clamp_rect
-//   - aspect-corrected lens_circle mask gate so wrong-mask control (-lwm) affects
-//     the real optical path directly
-//   - thick-glass meniscus / dispersion / edge darkening & inner tube wall
-//     reflection (pip_thick_glass_sample, pip_mirror_response,
-//     pip_tube_wall_reflection) using pip_optics_config.h constants and
-//     half-texel pip_lens_clamp_rect clamp on every tap
-//   - NO duplicate display tonemap/gamma: writes linear working colour onto the
-//     FP16 main target before recordPost / recordGrade.
-//
-// Deferred / out-of-scope for this generic slice:
-//   - s_tonemap / current_lum() (lum defaults to 0.0f floor of 0.35 + 0.65*lum)
-//   - cubemap reflections (s_reflection), dirt (s_dirt)
-//   - specular sun glint, thermal/NVG, static PSO funnel, SUSAT and skinned VS
-
-#include "level_r4_aces_shader.h"
+// Generic DX12 reticle fallback. Reads the collector's clip-space vertices
+// and keeps the ordinary mark projection, zoom, and scene sampling in linear
+// colour for postprocessing. Native-only rendering uses the separate scope
+// depth pass until it can depth-test 3DSS colour.
 
 namespace level_reticle_shader
 {
@@ -41,17 +15,16 @@ cbuffer ReticleConstants : register(b0)
     float4 s3ds_param_2;
     float4 s3ds_param_3;
     float4 s3ds_param_4;
-    float4 s3ds_pip_params;
+    // Keep the remaining slots aligned with the per-draw upload layout.
+    float4 reserved_c4;
     float4 mark_number;
     float4 mark_color;
     float4 m_hud_params;
-    float4 pip_lens_clamp_rect;
+    float4 reserved_c8;
     float4 screen_res;
-    float4 lens_circle;
-    float4 misc_params;  // x=ogse_c_screen.x (FOV), y=lensActive, z=hasScope, w=hasBase
-    float4 misc_params2; // x=hasInside, yzw stay zeroed (lens trace / pupil / eyecup removed)
-    // The CPU ReticleConstants tail (pip_eyecup_p, r5_domain, r5_sun_w) stays
-    // 256-byte ABI; the Generic shader no longer declares or reads it.
+    float4 reserved_c10;
+    float4 misc_params;  // x=ogse_c_screen.x (FOV), z=hasScope, w=hasBase
+    float4 misc_params2; // x=hasInside
 };
 
 Texture2D<float4> t_base   : register(t0);
@@ -73,26 +46,9 @@ SamplerState smp_rtlinear : register(s1);
 #define RT_SCREEN     6
 #define RT_ADDITIVE   7
 
-#define ST_NVG_BLUR        0
 #define ST_PARALLAX_SHADOW 1
 #define ST_SEE_THROUGH     2
 #define ST_CHROMATISM      4
-
-// Mirrors pip_optics_config.h (active generic PiP thick-glass & tube wall constants)
-#define PIP_GLASS_START           0.56f
-#define PIP_GLASS_BEND            0.38f
-#define PIP_GLASS_DISPERSION      0.14f
-#define PIP_GLASS_SOFTNESS        0.004f
-#define PIP_GLASS_TAPS            33
-#define PIP_TUBE_REFL_STRENGTH    2.4f
-#define PIP_TUBE_RIM_CRISP        1.75f
-#define PIP_GLASS_EDGE_DARK       0.26f
-
-#define PIP_MIRROR_START          0.82f
-#define PIP_MIRROR_POWER          1.48f
-#define PIP_MIRROR_ROUGH_TANG     0.032f
-#define PIP_MIRROR_ROUGH_RAD      0.028f
-#define PIP_MIRROR_BAFFLE_FALLOFF 0.6f
 
 #define SETTING(settings, shift) ((settings) & (1 << (shift)))
 
@@ -140,24 +96,6 @@ PSInput VSMain(VSInput input)
     return o;
 }
 
-bool pip_clamp_active()
-{
-    return pip_lens_clamp_rect.z >= pip_lens_clamp_rect.x;
-}
-
-float4 pip_prev_sample(float2 uv)
-{
-    float2 cuv = pip_clamp_active()
-        ? clamp(uv, pip_lens_clamp_rect.xy, pip_lens_clamp_rect.zw)
-        : saturate(uv);
-    return t_scope.SampleLevel(smp_rtlinear, cuv, 0.0f);
-}
-
-float4 pip_prev_sample0(float2 uv)
-{
-    return pip_prev_sample(uv);
-}
-
 float3x3 cotangent_frame_dd(float3 N, float3 dp1, float3 dp2, float2 duv1, float2 duv2)
 {
     float3 dp2perp = cross(dp2, N);
@@ -170,204 +108,6 @@ float3x3 cotangent_frame_dd(float3 N, float3 dp1, float3 dp2, float2 duv1, float
         return float3x3(float3(0.0f, 0.0f, 0.0f), float3(0.0f, 0.0f, 0.0f), N);
     float invmax = rsqrt(maxSq);
     return float3x3(T * invmax, B * invmax, N);
-}
-
-float3x3 cotangent_frame(float3 N, float3 P, float2 uv)
-{
-    return cotangent_frame_dd(N, ddx(P), ddy(P), ddx(uv), ddy(uv));
-}
-
-float2 lg_pixels(float2 dtc, float2 a, float2 b, float det)
-{
-    return float2(b.y * dtc.x - b.x * dtc.y, -a.y * dtc.x + a.x * dtc.y) / det;
-}
-
-// Mirrors 3dss_reticle.ps sample_real_housing_light: samples the real deferred-lit
-// lower scope housing / mount below the lens rim rather than scenery at screen_tc.
-// Single initialized return and safe determinant satisfy D3DCompile /O3 strict checks.
-float3 sample_real_housing_light(float2 screen_tc, float2 tc_mesh, float r_mesh, float outer_lim, float2 m_a, float2 m_b)
-{
-    float3 result = float3(0.0f, 0.0f, 0.0f);
-    float m_det = m_a.x * m_b.y - m_b.x * m_a.y;
-    if (abs(m_det) < 1e-14f)
-    {
-        result = t_scene.SampleLevel(smp_rtlinear, saturate(screen_tc), 0.0f).rgb;
-    }
-    else
-    {
-        float safe_det = (m_det >= 0.0f) ? max(m_det, 1e-14f) : min(m_det, -1e-14f);
-        float2 px_from_center = lg_pixels(tc_mesh - 0.5f, m_a, m_b, safe_det);
-        float px_len = max(length(px_from_center), 1e-4f);
-        float2 center_scr = screen_tc - px_from_center * screen_res.zw;
-        float outer_r_px = px_len * (outer_lim / max(r_mesh, 1e-4f));
-
-        float2 b0 = clamp(center_scr + float2(-0.34f, 1.03f) * outer_r_px * screen_res.zw, float2(0.002f, 0.002f), float2(0.998f, 0.998f));
-        float2 b1 = clamp(center_scr + float2( 0.00f, 1.08f) * outer_r_px * screen_res.zw, float2(0.002f, 0.002f), float2(0.998f, 0.998f));
-        float2 b2 = clamp(center_scr + float2( 0.34f, 1.03f) * outer_r_px * screen_res.zw, float2(0.002f, 0.002f), float2(0.998f, 0.998f));
-
-        float3 c0 = t_scene.SampleLevel(smp_rtlinear, b0, 0.0f).rgb;
-        float3 c1 = t_scene.SampleLevel(smp_rtlinear, b1, 0.0f).rgb;
-        float3 c2 = t_scene.SampleLevel(smp_rtlinear, b2, 0.0f).rgb;
-        result = (c0 + c1 + c2) * (1.0f / 3.0f);
-    }
-    return result;
-}
-
-// Thick curved meniscus + fold-over wrap with spectral RGB dispersion & smooth continuous tangential softness
-// Mirrors 3dss_reticle.ps pip_thick_glass_sample (each tap routed through pip_prev_sample0 for half-texel clamp).
-float3 pip_thick_glass_sample(float2 back_tc, float r_norm, float2 dir, float uv_scale, float2 a, float2 b, float det)
-{
-    float u = saturate((r_norm - PIP_GLASS_START) / max(1.0f - PIP_GLASS_START, 1e-4f));
-    float inward_norm = PIP_GLASS_BEND * (0.45f * pow(u, 2.2f) + 0.55f * pow(u, 3.6f));
-    float2 dtc_base = -dir * (0.5f * inward_norm);
-    float2 tang = float2(-dir.y, dir.x);
-    float tang_blur = PIP_GLASS_SOFTNESS * pow(u, 2.2f);
-
-    float3 sum = float3(0.0f, 0.0f, 0.0f);
-    float3 wsum = float3(0.0f, 0.0f, 0.0f);
-    int taps = max(PIP_GLASS_TAPS, 3);
-    float inv_taps = 1.0f / float(taps - 1);
-
-    [loop] for (int i = 0; i < taps; ++i)
-    {
-        float s = float(i) * inv_taps;
-        float sp = 2.0f * s - 1.0f;
-        float k = 1.0f + PIP_GLASS_DISPERSION * sp;
-
-        float t_wave = sin(float(i) * 2.39996323f);
-        float t_jit = t_wave * (0.35f + 0.65f * abs(sp)) * tang_blur;
-        float2 dtc = dtc_base * k + tang * t_jit;
-        float2 uv_off = lg_pixels(dtc, a, b, det) * screen_res.zw * uv_scale;
-        float2 suv = clamp(back_tc + uv_off, float2(0.002f, 0.002f), float2(0.998f, 0.998f));
-
-        float3 w = float3(
-            saturate(1.25f - 2.0f * s),
-            saturate(1.05f - abs(sp)),
-            saturate(2.0f * s - 0.75f)
-        ) + 0.14f;
-
-        sum += pip_prev_sample0(suv).rgb * w;
-        wsum += w;
-    }
-
-    return sum / wsum;
-}
-
-// Helper: hue-preserving specular response capped to passive reflectance ceiling
-// Mirrors 3dss_reticle.ps pip_mirror_response.
-float3 pip_mirror_response(float3 c)
-{
-    float lmax = max(c.r, max(c.g, c.b));
-    float lmin = min(c.r, min(c.g, c.b));
-    float chroma = lmax - lmin;
-    float hi = pow(saturate(lmax * 1.15f - 0.06f), 1.25f);
-    float col_boost = 1.0f + chroma * 0.90f;
-    float luma_avg = dot(c, float3(0.299f, 0.587f, 0.114f));
-    float3 c_vivid = max(0.0f, lerp(luma_avg.xxx, c, 1.25f));
-    float3 raw = c_vivid * (hi * col_boost);
-    float peak = max(raw.r, max(raw.g, max(raw.b, 1e-4f)));
-    return raw * min(1.0f, 1.05f / peak);
-}
-
-// Energy-conserving curved cylindrical-mirror reflection along beveled glass edge & inner tube wall
-// Mirrors 3dss_reticle.ps pip_tube_wall_reflection (each tap routed through pip_prev_sample0 for half-texel clamp).
-float4 pip_tube_wall_reflection(float2 back_tc, float lg_r, float r_norm, float2 dir, float2 v_tan_xy, float uv_scale, float2 a, float2 b, float det)
-{
-    float r_start = clamp(PIP_MIRROR_START, 0.65f, 0.94f);
-    float t = saturate((r_norm - r_start) / max(1.0f - r_start, 1e-4f));
-
-    const float r_max = 0.93f;
-    float r_src = r_max * pow(max(1.0f - t, 0.0f), PIP_MIRROR_POWER);
-
-    float grazing = 0.025f + 0.975f * pow(saturate(r_src / r_max), PIP_MIRROR_BAFFLE_FALLOFF);
-    float rim_env = smoothstep(0.0f, 0.55f, t) * (1.0f - smoothstep(0.86f, 1.0f, t));
-    float fresnel_w = saturate(grazing * rim_env * PIP_TUBE_REFL_STRENGTH * lerp(0.75f, PIP_TUBE_RIM_CRISP, smoothstep(0.45f, 0.85f, t)));
-
-    float2 dir_par_raw = dir + clamp(v_tan_xy * 0.20f, float2(-0.16f, -0.16f), float2(0.16f, 0.16f));
-    float dp_sq = dot(dir_par_raw, dir_par_raw);
-    float2 dir_par = (dp_sq > 1e-36f) ? (dir_par_raw * rsqrt(dp_sq)) : float2(1.0f, 0.0f);
-    float2 tang_par = float2(-dir_par.y, dir_par.x);
-    float2 cur_dtc = dir * lg_r;
-    float2 px_scale = screen_res.zw * uv_scale;
-
-    const float rad_offs[3]  = { -1.0f, 0.0f, 1.0f };
-    const float rad_ws[3]    = { 0.55f, 1.0f, 0.55f };
-    const float tang_offs[5] = { -1.0f, -0.5f, 0.0f, 0.5f, 1.0f };
-    const float tang_ws[5]   = { 0.35f, 0.80f, 1.0f, 0.80f, 0.35f };
-
-    float3 refl_accum = float3(0.0f, 0.0f, 0.0f);
-    float w_total = 0.0f;
-
-    [unroll] for (int ri = 0; ri < 3; ++ri)
-    {
-        float r_tap = clamp(r_src + rad_offs[ri] * PIP_MIRROR_ROUGH_RAD, 0.0f, 0.96f);
-        float rw = rad_ws[ri];
-
-        [unroll] for (int ti = 0; ti < 5; ++ti)
-        {
-            float2 pt_norm = dir_par * r_tap + tang_par * (tang_offs[ti] * PIP_MIRROR_ROUGH_TANG);
-            float2 dtc = pt_norm * 0.5f - cur_dtc;
-            float2 suv = clamp(back_tc + lg_pixels(dtc, a, b, det) * px_scale, float2(0.002f, 0.002f), float2(0.998f, 0.998f));
-
-            float3 g = pip_mirror_response(pip_prev_sample0(suv).rgb);
-            float w = rw * tang_ws[ti];
-            refl_accum += g * w;
-            w_total += w;
-        }
-    }
-
-    float3 refl_col = refl_accum / max(w_total, 1e-4f);
-    return float4(refl_col, fresnel_w);
-}
-)"
-R"(
-
-// Mirrors 3dss_reticle.ps render_pip_bezel using view-space TBN/view vector
-// (world eye_position / L_sun_dir_w are not yet exported in ReticleConstants).
-float4 render_pip_bezel(float2 tc_mesh, float r_mesh, float glass_lim, float outer_lim,
-                        float aa, float3x3 TBNv_inv, float3 v_pos,
-                        float2 screen_tc, float2 m_a, float2 m_b)
-{
-    float K = (s3ds_pip_params.y > 0.5f && s3ds_pip_params.w > 1.001f) ? s3ds_pip_params.w : 1.0f;
-    float hard_t = saturate((K - 1.35f) / 0.15f);
-
-    float t = saturate((r_mesh - glass_lim) / max(outer_lim - glass_lim, 1e-4f));
-
-    float hard_alpha = 1.0f - smoothstep(outer_lim - aa * 1.2f, outer_lim + aa * 0.4f, r_mesh);
-    float soft_alpha = 1.0f - smoothstep(0.55f, 1.0f, t);
-    float outer_alpha = lerp(soft_alpha, hard_alpha, hard_t);
-    if (outer_alpha <= 0.001f)
-        discard;
-
-    float2 dir = (tc_mesh - 0.5f) / max(r_mesh, 1e-5f);
-
-    float slope = 0.0f;
-    if (t < 0.28f)
-        slope = -0.55f * (1.0f - t / 0.28f);
-    else if (t > 0.76f)
-        slope = 0.65f * ((t - 0.76f) / 0.24f) * hard_t;
-
-    float grain = frac(sin(dot(floor(tc_mesh * 420.0f), float2(12.9898f, 78.233f))) * 43758.5453f) - 0.5f;
-    float3 n_tan = normalize(float3(dir * slope, 1.0f));
-    float3 v_nrm_raw = float3(dot(n_tan, TBNv_inv[0]), dot(n_tan, TBNv_inv[1]), dot(n_tan, TBNv_inv[2]));
-    float v_nrm_sq = dot(v_nrm_raw, v_nrm_raw);
-    float3 v_nrm = (v_nrm_sq > 1e-36f) ? (v_nrm_raw * rsqrt(v_nrm_sq)) : float3(0.0f, 0.0f, -1.0f);
-    float v_pos_sq = dot(v_pos, v_pos);
-    float3 Vv = (v_pos_sq > 1e-36f) ? (-v_pos * rsqrt(v_pos_sq)) : float3(0.0f, 0.0f, -1.0f);
-    float ndh = saturate(dot(v_nrm, Vv));
-    float up = saturate(v_nrm.y * 0.5f + 0.5f);
-
-    float inner_crevice = smoothstep(0.0f, 0.18f, t);
-    float outer_roll = 1.0f - 0.35f * hard_t * smoothstep(0.74f, 1.0f, t);
-    float edge_catch = hard_t * smoothstep(0.16f, 0.24f, t) * (1.0f - smoothstep(0.24f, 0.34f, t)) * (0.35f + 0.65f * saturate(dot(dir, float2(-0.6f, -0.8f))));
-
-    float3 ref_col = sample_real_housing_light(screen_tc, tc_mesh, r_mesh, outer_lim, m_a, m_b);
-    float matte_scale = lerp(0.85f, 1.05f, hard_t) * (1.0f + grain * 0.14f) * lerp(0.55f, 1.0f, inner_crevice) * outer_roll;
-    float relief = lerp(0.78f, 1.15f, up);
-    float spec_mod = (pow(ndh, 24.0f) * lerp(0.08f, 0.25f, hard_t) + edge_catch * 0.35f) * inner_crevice * outer_roll;
-
-    float3 col = ref_col * (matte_scale * relief + spec_mod);
-    return float4(col, outer_alpha);
 }
 
 float4 sample_shadow(float2 tc, float shadow_width)
@@ -418,82 +158,23 @@ float4 rgba_blend(float4 b, float4 a)
     return float4(nc, na);
 }
 
-float lens_circle_mask(float2 pixelXy)
-{
-    if (misc_params.y < 0.5f)
-        return 1.0f;
-    float aspect = screen_res.x * screen_res.w;
-    float nx = (pixelXy.x * screen_res.z - lens_circle.x) * aspect + lens_circle.x;
-    float ny = pixelXy.y * screen_res.w;
-    float d = length(float2(nx - lens_circle.x, ny - lens_circle.y));
-    float radius = lens_circle.z;
-    float feather = lens_circle.w;
-    if (feather <= 0.0f)
-        return d <= radius ? 1.0f : 0.0f;
-    return saturate((radius - d) / feather + 0.5f);
-}
-)"
-R"(
 float4 PSMain(PSInput I) : SV_Target0
 {
-
     // Compute derivatives in uniform control flow before any discard/early-return.
     float2 body_dx = ddx(I.tc0);
     float2 body_dy = ddy(I.tc0);
     float3 vP_dx = ddx(I.v_P);
     float3 vP_dy = ddy(I.v_P);
-    float r_mesh = length(I.tc0 - 0.5f);
-    float seam_aa = max(fwidth(r_mesh), 0.0005f);
-    const float outer_lim = 0.48f;
-
-    // Marked scope-body triangles (3dss_reticle.ps)
+    // Pass marked body UVs through to the base texture using the collector's encoding.
     if (I.tc0.x > 1.5f)
     {
-        if (s3ds_pip_params.x > 0.5f)
-            discard;
         if (misc_params.w > 0.5f)
             return t_base.SampleGrad(smp_base, I.tc0 - float2(2.0f, 0.0f), body_dx, body_dy);
         discard;
     }
 
-    // Wrong-mask control gate: active only when explicit -lwm control is set
-    // (misc_params.y > 0.5). Normal generic path leaves actual mesh authoritative.
-    float lmask = lens_circle_mask(I.hpos.xy);
-    if (lmask <= 0.001f)
-        discard;
-
     float2 screen_tc = I.hpos.xy * screen_res.zw;
-
-    // PiP enlarged lens + bezel rim mapping (3dss_reticle.ps)
-    float pip_lens_scale = (s3ds_pip_params.y > 0.5f && s3ds_pip_params.w > 1.001f) ? s3ds_pip_params.w : 1.0f;
     float2 lens_tc = I.tc0;
-    float glass_lim = 0.5f;
-    float lens_uv_scale = 1.0f;
-    float bezel_blend = 0.0f;
-    float4 bezel_col = float4(0.0f, 0.0f, 0.0f, 0.0f);
-    float3x3 TBNv_inv = transpose(float3x3(I.v_T, I.v_B, I.v_N));
-
-    if (pip_lens_scale > 1.001f)
-    {
-        float rim_t = saturate((pip_lens_scale - 1.0f) / 0.12f);
-        float hard_t = saturate((pip_lens_scale - 1.35f) / 0.15f);
-        float bezel_extra = (0.09f + 0.04f * hard_t) * rim_t;
-        glass_lim = outer_lim / (1.0f + bezel_extra);
-        lens_uv_scale = 0.5f / glass_lim;
-        lens_tc = (I.tc0 - 0.5f) * lens_uv_scale + 0.5f;
-
-        if (r_mesh > glass_lim - seam_aa)
-        {
-            bezel_col = render_pip_bezel(I.tc0, r_mesh, glass_lim, outer_lim,
-                                         seam_aa, TBNv_inv, I.v_P,
-                                         screen_tc, body_dx, body_dy);
-            bezel_blend = smoothstep(glass_lim - seam_aa, glass_lim + seam_aa, r_mesh);
-            if (bezel_blend >= 0.999f)
-            {
-                return float4(bezel_col.rgb, bezel_col.a * lmask);
-            }
-        }
-    }
 
     float RETICLE_SIZE = s3ds_param_1.x;
     float EYE_RELIEF = s3ds_param_1.y;
@@ -517,36 +198,7 @@ float4 PSMain(PSInput I) : SV_Target0
     float RETICLE_PROJECT = 10.0f;
     float SHADOW_WIDTH = 0.15f;
 
-    float orig_reticle_size = RETICLE_SIZE;
-    float orig_eye_relief = EYE_RELIEF;
-
-    // Self-calibration from real view-space derivatives (3dss_reticle.ps)
-    float2 lg_a = body_dx * lens_uv_scale;
-    float2 lg_b = body_dy * lens_uv_scale;
-    float lg_det = lg_a.x * lg_b.y - lg_b.x * lg_a.y;
-    float2 lg_d = lens_tc - 0.5f;
-    float lg_r = length(lg_d);
-    float2 lg_dir = lg_d / max(lg_r, 0.00001f);
-    float pip_ret_off_scale = 1.0f;
-    if (s3ds_pip_params.y > 0.5f && abs(lg_det) > 1e-14f && EYE_RELIEF > 0.1f)
-    {
-        float area_v = length(cross(vP_dx, vP_dy));
-        if (area_v > 1e-14f && I.v_P.z > 0.01f)
-        {
-            float lens_diam = sqrt(area_v / abs(lg_det));
-            float er_real = I.v_P.z / max(lens_diam, 1e-4f);
-            float kz_real = clamp(er_real / EYE_RELIEF, 0.08f, 4.0f);
-            float s_old = RETICLE_SIZE;
-            if (s_old > 1.0f)
-            {
-                RETICLE_SIZE = pip_lens_scale + (s_old - 1.0f) / kz_real;
-                pip_ret_off_scale = s_old / max(RETICLE_SIZE, 1e-4f);
-            }
-            EYE_RELIEF = er_real;
-        }
-    }
-
-    float3x3 TBN = cotangent_frame_dd(I.v_N, vP_dx, vP_dy, lg_a, lg_b);
+    float3x3 TBN = cotangent_frame_dd(I.v_N, vP_dx, vP_dy, body_dx, body_dy);
     float3 V_tangent_raw = float3(dot(-I.v_P, TBN[0]), dot(-I.v_P, TBN[1]), dot(-I.v_P, TBN[2]));
     float vt_sq = dot(V_tangent_raw, V_tangent_raw);
     float3 V_tangent = (vt_sq > 1e-36f) ? (V_tangent_raw * rsqrt(vt_sq)) : float3(0.0f, 0.0f, 1.0f);
@@ -565,28 +217,11 @@ float4 PSMain(PSInput I) : SV_Target0
     if (!SETTING(SETTINGS, ST_CHROMATISM))
         CHROMA_POWER = 0.0f;
 
-    // Reticle mark UVs (3dss_reticle.ps)
-    float2 reticle_lens_tc;
-    float2 reticle_tc;
-    if (s3ds_pip_params.y > 0.5f)
-    {
-        float rigid_scale = clamp(orig_reticle_size / (1.0f + RETICLE_PROJECT / max(orig_eye_relief, 0.1f)), 0.5f, 2.5f);
-        float zoom_scale = (FFP != 0 || RETICLE_TYPE == RT_GIPERON) ? current_zoom : 1.0f;
-        reticle_lens_tc = (lens_tc - 0.5f) / rigid_scale + 0.5f;
-        reticle_tc = (lens_tc - 0.5f) / (rigid_scale * zoom_scale) + 0.5f;
-    }
-    else
-    {
-        float2 ret_base_tc = 0.5f + pip_lens_scale * (lens_tc - 0.5f);
-        float2 fish = fisheye(lens_tc, V_tangent.xy) / max(current_zoom, 1e-4f);
-        reticle_lens_tc = project_uv(ret_base_tc, V_tangent.xy, RETICLE_PROJECT, RETICLE_SIZE) + fish;
-        float rSize = RETICLE_SIZE * ((FFP != 0 || RETICLE_TYPE == RT_GIPERON) ? current_zoom : 1.0f);
-        reticle_tc = project_uv(ret_base_tc, V_tangent.xy, RETICLE_PROJECT, rSize) + fish;
-        float ro_qx = floor(mark_number.w / 4096.0f);
-        float ro_qy = mark_number.w - ro_qx * 4096.0f;
-        float2 reticle_offset = mark_number.w > 0.0f ? (float2(ro_qx, ro_qy) / 4095.0f * 0.2f - 0.1f) : float2(0.0f, 0.0f);
-        reticle_tc -= reticle_offset * pip_ret_off_scale;
-    }
+    // Reticle mark UVs follow the stock view-space projection and zoom.
+    float2 fish = fisheye(lens_tc, V_tangent.xy) / max(current_zoom, 1e-4f);
+    float2 reticle_lens_tc = project_uv(lens_tc, V_tangent.xy, RETICLE_PROJECT, RETICLE_SIZE) + fish;
+    float rSize = RETICLE_SIZE * ((FFP != 0 || RETICLE_TYPE == RT_GIPERON) ? current_zoom : 1.0f);
+    float2 reticle_tc = project_uv(lens_tc, V_tangent.xy, RETICLE_PROJECT, rSize) + fish;
 
     float4 mark_texture = float4(0.0f, 0.0f, 0.0f, 0.0f);
     if (misc_params.w > 0.5f &&
@@ -605,7 +240,7 @@ float4 PSMain(PSInput I) : SV_Target0
         float angle = -PI * (zoom_part + shift_3x) / (1.0f + shift_3x);
         float2 tc = reticle_lens_tc - 0.5f;
         tc = float2(tc.x * cos(angle) - tc.y * sin(angle), tc.x * sin(angle) + tc.y * cos(angle)) + 0.5f;
-        float2 gip_tc = (s3ds_pip_params.y > 0.5f) ? tc : (tc + fisheye(lens_tc, V_tangent.xy));
+        float2 gip_tc = tc + fisheye(lens_tc, V_tangent.xy);
         float numbers = t_base.Sample(smp_base, clamp(gip_tc, 0.0f, 1.0f)).b;
         giperon_sfp = float4(0.0f, 0.0f, 0.0f, max(finder, numbers));
     }
@@ -649,10 +284,9 @@ float4 PSMain(PSInput I) : SV_Target0
     if (RETICLE_TYPE == RT_SPECTER)
         zoom_switch_shadow = sample_zoom_switch_shadow(reticle_lens_tc, MIN_ZOOM_FOV, MAX_ZOOM_FOV, fov);
 
-    // Sight bound mask (anchored to physical glass edge in PiP mode)
-    float2 bound_tc = (s3ds_pip_params.y > 0.5f) ? lens_tc : reticle_lens_tc;
-    float4 mark_shadow = sample_shadow(bound_tc, 0.01f);
-    float4 mark_shadow_blue = sample_shadow(bound_tc, CHROMA_POWER * 0.5f);
+    // Sight bound mask
+    float4 mark_shadow = sample_shadow(reticle_lens_tc, 0.01f);
+    float4 mark_shadow_blue = sample_shadow(reticle_lens_tc, CHROMA_POWER * 0.5f);
     mark_shadow_blue.rgb = float3(0.1f, 0.1f, 0.65f);
     if (RETICLE_TYPE == RT_SCREEN)
     {
@@ -678,110 +312,28 @@ float4 PSMain(PSInput I) : SV_Target0
         float4 inside_tex = t_inside.Sample(smp_base, inside_tc);
         inside = float4(mark_color.rgb * inside_tex.r, inside_tex.a);
     }
-)"
-R"(
-    // Back image from resolved scope target (half-texel clamp when active)
-    float3 back = float3(0.0f, 0.0f, 0.0f);
-    bool trace_bevel = misc_params2.y > 0.5f && misc_params2.y < 1.5f;
-    bool trace_fold = misc_params2.y > 1.5f && misc_params2.y < 2.5f;
-    bool trace_layers = false;
-    float trace_radius = -1.0f;
-    float3 back_no_bevel = 0.0f;
+    // The back image uses the resolved second view when present, or the main scene.
+    float3 back;
     if (misc_params.z > 0.5f)
     {
         float zoom = lerp(1.0f, IMAGE_SIZE, m_hud_params.x);
         float shift = lerp(0.0f, IMAGE_PROJECT, m_hud_params.x);
-        if (s3ds_pip_params.y > 1.5f)
-        {
-            zoom = 1.0f;
-            shift = 0.0f;
-        }
         float2 scope_tc = (1.0f / max(zoom, 0.01f)) * (screen_tc - 0.5f) + 0.5f;
         float2 vt_scaled = V_tangent.xy;
         vt_scaled.x = vt_scaled.x * screen_res.z * screen_res.y;
         scope_tc += vt_scaled * shift;
-        float pip_res_scale = (s3ds_pip_params.y > 0.5f && s3ds_pip_params.z > 0.1f) ? s3ds_pip_params.z : 1.0f;
-        scope_tc = (scope_tc - 0.5f) * pip_res_scale + 0.5f;
-
         if (RETICLE_TYPE == RT_SPECTER)
         {
             float smooth_zoom_part = smoothstep(0.0f, 1.0f, zoom_part);
             if (distance(lens_tc, float2(0.5f + smooth_zoom_part * 3.0f, 0.5f)) <= 1.0f)
-                scope_tc.x -= 0.2f * smooth_zoom_part * pip_res_scale;
+                scope_tc.x -= 0.2f * smooth_zoom_part;
             if (distance(lens_tc, float2(-2.5f + smooth_zoom_part * 3.0f, 0.5f)) <= 1.0f)
-                scope_tc.x += 0.2f * (1.0f - smooth_zoom_part) * pip_res_scale;
+                scope_tc.x += 0.2f * (1.0f - smooth_zoom_part);
         }
-        bool blur = SETTING(SETTINGS, ST_NVG_BLUR) || m_hud_params.x == 0.0f;
-        if (s3ds_pip_params.y > 0.5f && !blur && abs(lg_det) > 1e-14f)
-        {
-            float r_norm = saturate(lg_r * 2.0f);
-            if (trace_bevel)
-                trace_radius = r_norm;
-            trace_layers = misc_params2.y > 2.5f && bezel_blend <= 0.001f;
-            float uv_scale = pip_res_scale / max(zoom, 0.01f);
-            // s_tonemap / current_lum() is not bound in this slice; use floor of (0.35 + 0.65 * lum).
-            float lum = 0.0f;
-
-            if (r_norm > PIP_GLASS_START)
-            {
-                // Thick curved meniscus + fold-over wrap with spectral RGB dispersion
-                back = pip_thick_glass_sample(scope_tc, r_norm, lg_dir, uv_scale, lg_a, lg_b, lg_det);
-
-                // Subtle physical glass-thickness darkening & glossy caustic highlight near the outer bevel
-                float u_edge = saturate((r_norm - PIP_GLASS_START) / max(1.0f - PIP_GLASS_START, 1e-4f));
-                float fold_shadow = 1.0f - PIP_GLASS_EDGE_DARK * pow(u_edge, 2.4f);
-                float lg_ang = dot(lg_dir, float2(-0.6f, -0.8f));
-                float bevel_spec = smoothstep(0.89f, 0.965f, r_norm) * (1.0f - smoothstep(0.98f, 1.0f, r_norm))
-                                 * (0.18f + 0.52f * pow(saturate(lg_ang), 2.0f) + 0.30f * pow(saturate(-lg_ang), 3.0f));
-
-                if (trace_fold)
-                {
-                    float3 mean_rgb = float3(1.0f, 1.0f, 1.0f) / 3.0f;
-                    float sampled_mean = dot(back, mean_rgb);
-                    return float4(bezel_blend > 0.001f ? -3.0f : -2.0f, sampled_mean,
-                                  dot(back * fold_shadow, mean_rgb), 1.0f);
-                }
-                if (trace_bevel)
-                    back_no_bevel = back * fold_shadow;
-                back = back * fold_shadow + float3(0.06f, 0.065f, 0.07f) * bevel_spec * (0.35f + 0.65f * lum);
-            }
-            else
-            {
-                // Flat, razor-sharp optical center
-                back = pip_prev_sample(scope_tc).rgb;
-                if (trace_fold)
-                {
-                    float sampled_mean = dot(back, float3(1.0f, 1.0f, 1.0f) / 3.0f);
-                    return float4(bezel_blend > 0.001f ? -3.0f : -2.0f, sampled_mean, sampled_mean, 1.0f);
-                }
-                if (trace_bevel)
-                    back_no_bevel = back;
-            }
-
-            // Energy-conserving inner tube wall reflection (zero o-ring on bright uniform sky, vivid arcs on dark rims/night)
-            if (r_norm > PIP_MIRROR_START)
-            {
-                // R4 aspect-corrects the view tangent before offsetting the tube reflection taps.
-                float4 tube_refl = pip_tube_wall_reflection(scope_tc, lg_r, r_norm, lg_dir, vt_scaled, uv_scale, lg_a, lg_b, lg_det);
-                float u_r = saturate((r_norm - PIP_GLASS_START) / max(1.0f - PIP_GLASS_START, 1e-4f));
-                float rim_att = 1.0f - PIP_GLASS_EDGE_DARK * pow(u_r, 2.4f);
-                float3 refl_target = tube_refl.rgb * (0.86f * rim_att);
-                back += max(0.0f, refl_target - back) * tube_refl.a;
-                if (trace_bevel)
-                    back_no_bevel += max(0.0f, refl_target - back_no_bevel) * tube_refl.a;
-            }
-        }
-        else
-        {
-            back = pip_prev_sample(scope_tc).rgb;
-        }
-        float lensLuma = (LENS_COLOR.x + LENS_COLOR.y + LENS_COLOR.z);
+        back = t_scope.SampleLevel(smp_rtlinear, saturate(scope_tc), 0.0f).rgb;
+        float lensLuma = LENS_COLOR.x + LENS_COLOR.y + LENS_COLOR.z;
         if (lensLuma > 1e-4f)
-        {
             back *= LENS_COLOR;
-            if (trace_radius >= 0.0f)
-                back_no_bevel *= LENS_COLOR;
-        }
     }
     else
     {
@@ -802,35 +354,17 @@ R"(
     final_scope_1 = rgba_blend(final_scope_1, vignette);
 
     float4 final_scope_2 = float4(0.0f, 0.0f, 0.0f, 0.0f);
-    if (s3ds_pip_params.y > 0.5f)
-    {
-        if (RETICLE_TYPE != RT_ADDITIVE)
-            final_scope_2 = rgba_blend(final_scope_2, mark_texture);
-        if (RETICLE_TYPE == RT_GIPERON)
-            final_scope_2 = rgba_blend(final_scope_2, giperon_sfp);
-        final_scope_2 = rgba_blend(final_scope_2, mark_shadow);
-        final_scope_2 = rgba_blend(final_scope_2, inside);
-        if (RETICLE_TYPE != RT_SCREEN)
-            final_scope_2 = rgba_blend(final_scope_2, shadow_texture);
-    }
-    else
-    {
-        if (RETICLE_TYPE != RT_ADDITIVE && (RETICLE_TYPE == RT_GIPERON || FFP != 0))
-            final_scope_2 = rgba_blend(final_scope_2, mark_texture);
-        final_scope_2 = rgba_blend(final_scope_2, mark_shadow);
-        final_scope_2 = rgba_blend(final_scope_2, inside);
-        if (RETICLE_TYPE != RT_SCREEN)
-            final_scope_2 = rgba_blend(final_scope_2, shadow_texture);
-        if (!(RETICLE_TYPE == RT_ADDITIVE || RETICLE_TYPE == RT_GIPERON || FFP != 0))
-            final_scope_2 = rgba_blend(final_scope_2, mark_texture);
-        if (RETICLE_TYPE == RT_GIPERON)
-            final_scope_2 = rgba_blend(final_scope_2, giperon_sfp);
-    }
+    if (RETICLE_TYPE != RT_ADDITIVE && (RETICLE_TYPE == RT_GIPERON || FFP != 0))
+        final_scope_2 = rgba_blend(final_scope_2, mark_texture);
+    final_scope_2 = rgba_blend(final_scope_2, mark_shadow);
+    final_scope_2 = rgba_blend(final_scope_2, inside);
+    if (RETICLE_TYPE != RT_SCREEN)
+        final_scope_2 = rgba_blend(final_scope_2, shadow_texture);
+    if (!(RETICLE_TYPE == RT_ADDITIVE || RETICLE_TYPE == RT_GIPERON || FFP != 0))
+        final_scope_2 = rgba_blend(final_scope_2, mark_texture);
+    if (RETICLE_TYPE == RT_GIPERON)
+        final_scope_2 = rgba_blend(final_scope_2, giperon_sfp);
     final_scope_2 = rgba_blend(final_scope_2, zoom_switch_shadow);
-
-    // Opaque FP16 glass payload before final compositing, in native linear space.
-    if (trace_layers)
-        return float4(dot(back, float3(1.0f, 1.0f, 1.0f) / 3.0f), final_scope_1.a, final_scope_2.a, 1.0f);
 
     // NO duplicate tonemap/display curve: main target is FP16 working space
     // before recordPost / recordGrade.
@@ -839,40 +373,7 @@ R"(
         final_scope = saturate(final_scope + mark_texture.rgb * mark_texture.a);
     final_scope = lerp(final_scope, final_scope_2.rgb, final_scope_2.a);
 
-    // main.blur.src.raw optical-glass payload: R/G are mean RGB without/with
-    // the additive bevel term, including the glass/bezel seam lerp. B is r_norm.
-    // R/G are pre-OM-blend. Alpha 1 writes the payload directly to FP16.
-    if (trace_radius >= 0.0f)
-    {
-        float4 layer_no_bevel = 0.0f;
-        if (RETICLE_TYPE != RT_SCREEN)
-        {
-            float bw = dot(back_no_bevel, float3(0.299f, 0.587f, 0.114f));
-            mark_shadow_blue.w *= saturate(bw);
-            layer_no_bevel = rgba_blend(layer_no_bevel, mark_shadow_blue);
-        }
-        layer_no_bevel = rgba_blend(layer_no_bevel, vignette);
-        float3 scope_no_bevel = lerp(back_no_bevel, layer_no_bevel.rgb, layer_no_bevel.a);
-        if (RETICLE_TYPE == RT_ADDITIVE)
-            scope_no_bevel = saturate(scope_no_bevel + mark_texture.rgb * mark_texture.a);
-        scope_no_bevel = lerp(scope_no_bevel, final_scope_2.rgb, final_scope_2.a);
-        float3 scope_with_bevel = final_scope;
-        if (bezel_blend > 0.001f)
-        {
-            scope_no_bevel = lerp(scope_no_bevel, bezel_col.rgb, bezel_blend);
-            scope_with_bevel = lerp(scope_with_bevel, bezel_col.rgb, bezel_blend);
-        }
-        float3 mean_rgb = float3(1.0f, 1.0f, 1.0f) / 3.0f;
-        return float4(dot(scope_no_bevel, mean_rgb), dot(scope_with_bevel, mean_rgb), trace_radius, 1.0f);
-    }
-
-    if (bezel_blend > 0.001f)
-    {
-        float3 blended = lerp(final_scope, bezel_col.rgb, bezel_blend);
-        float alpha = lerp(1.0f, bezel_col.a, bezel_blend);
-        return float4(blended, alpha * lmask);
-    }
-    return float4(final_scope, lmask);
+    return float4(final_scope, 1.0f);
 }
 )";
 
