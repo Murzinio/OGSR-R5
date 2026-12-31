@@ -131,7 +131,8 @@ def read_timing_csv(path):
 
 
 def read_replay_csv(path):
-    # Vulkan appends diagnostic channel columns after the stable replay prefix.
+    # f5644f8bf writes this exact 12-column prefix with literal-zero z/pip.
+    # Older Vulkan producers appended diagnostic columns; never infer pip from zoomed.
     return _read_csv(path, REPLAY_COLUMNS, allow_extra=True)
 
 

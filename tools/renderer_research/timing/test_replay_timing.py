@@ -56,10 +56,9 @@ def _rows_for_run(count, segment_at=None, segment_name='', segment_length=0,
         })
         replay.append({
             'frame': str(index), 't_ms': str(index * 10.0), 'dt': '0.01',
-            'zoom': '1' if zoomed else '0', 'z': '1' if zoomed else '0',
-            'pip': '1' if zoomed else '0', 'in_dx': '0', 'in_dy': '0',
-            'cam_yaw': '0', 'cam_pitch': '0', 'actions': actions, 'marker': marker,
-            'diagnostic': '',
+            'zoom': '1' if zoomed else '0', 'z': '0', 'pip': '0',
+            'in_dx': '0', 'in_dy': '0', 'cam_yaw': '0', 'cam_pitch': '0',
+            'actions': actions, 'marker': marker,
         })
         if not flash:
             play += 1
@@ -91,7 +90,7 @@ def write_fixture(root, stem, lines, timing, replay):
         writer.writeheader()
         writer.writerows(timing)
     with replay_path.open('w', encoding='utf-8', newline='') as stream:
-        writer = csv.DictWriter(stream, fieldnames=list(replay_timing.REPLAY_COLUMNS) + ['diagnostic'])
+        writer = csv.DictWriter(stream, fieldnames=replay_timing.REPLAY_COLUMNS)
         writer.writeheader()
         writer.writerows(replay)
     log_path.write_text('\n'.join(lines), encoding='utf-8')
@@ -108,8 +107,9 @@ class ReplayTimingTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             log, timing_path, replay_path = write_fixture(directory, 'replay', lines, timing, replay)
             run = replay_timing.load_run(log, timing_path, replay_path, expected_fixed_dt=0.01)
-            self.assertEqual(run['replay_rows'][0]['z'], '0')
-            self.assertIn('diagnostic', run['replay_rows'][0])
+            self.assertEqual(tuple(run['replay_rows'][0]), replay_timing.REPLAY_COLUMNS)
+            self.assertTrue(all(row['z'] == '0' and row['pip'] == '0' for row in run['replay_rows']))
+            self.assertTrue(any(row['zoomed'] == '1' for row in run['timing_rows']))
             report = stationary.validate(
                 lines, run['timing_rows'], 'control', timing_path.resolve(),
                 replay_rows=run['replay_rows'], replay_path=replay_path.resolve(),
@@ -201,7 +201,7 @@ class ReplayTimingTests(unittest.TestCase):
             def mutate(log, timing, replay):
                 rows = replay_timing.read_replay_csv(replay)
                 rows[10][column] = value
-                rewrite(replay, rows, list(replay_timing.REPLAY_COLUMNS) + ['diagnostic'])
+                rewrite(replay, rows, replay_timing.REPLAY_COLUMNS)
             rejected(mutate)
 
         for column, value in (('engine_frame', '9999'), ('play_frame', '9999'),
