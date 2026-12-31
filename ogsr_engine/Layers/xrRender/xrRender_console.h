@@ -163,7 +163,7 @@ extern int ps_ssfx_is_underground, ps_ssfx_gloss_method;
 // Screen Space Shaders Stuff
 extern Fvector4 ps_ssfx_blood_decals;
 extern float ps_ssfx_wpn_dof_2;
-extern Fvector3 ps_ssfx_shadows, ps_ssfx_shadow_bias;
+extern Fvector3 ps_ssfx_shadow_bias;
 extern Fvector4 ps_ssfx_lut;
 
 extern ECORE_API int ps_ssfx_bloom_use_presets;

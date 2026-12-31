@@ -19,7 +19,6 @@ Add a row in the same commit as the change. Base revision: `49d57a775`.
 | Fixed sound clock during reference replays | `ogsr_engine/xrSound/SoundRender_Core.h`, `ogsr_engine/xrSound/SoundRender_Core_Processor.cpp` | Sounds follow the replay's fixed clock and start from the same value every time. The first version could still start from the PC's uptime, which the later fix corrects. Only active with `-immersion_reference` | `73432778e`, fix `274fc798e` |
 | `-bg_window` background mode | `ogsr_engine/Include/window_mode.h` and its callers | Lets tests run without taking focus or input from the desktop. Off unless the flag is given | `0cdcf05db` |
 | Long path support when cloning the FidelityFX SDK | `Update_Components.cmd` | On long checkout paths the clone silently skipped two headers and the build failed later | `8bd37bd0` |
-| Vulkan local shadow-array setting | `ogsr_engine/Layers/xrRender/xrRender_console.cpp`, `ogsr_engine/Layers/xrRender/xrRender_console.h` | Preserve the existing `ssfx_shadows` setting and bounds used to select and track the Vulkan local shadow-array tier. R4 uses upstream's projected-size allocator. | Step 5 Vulkan Release compatibility |
 
 ## Left out
 

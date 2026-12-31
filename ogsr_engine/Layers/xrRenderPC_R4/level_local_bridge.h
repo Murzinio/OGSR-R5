@@ -76,7 +76,6 @@
 #include <vector>
 
 #include "../../Include/level_local.h"
-#include "level_interactive.h"
 #include "level_pin_setting.h"
 #include "../xrRender/light_package.h"
 #include "../xrRender/r__dsgraph_structure.h"
@@ -137,12 +136,6 @@ struct ContextGuard
 
 } // namespace detail
 
-inline level_pinned::PerSetting& shadowEdgeNote()
-{
-    static level_pinned::PerSetting note;
-    return note;
-}
-
 // One shadowed candidate in sorted order: validate its live shader and pixel
 // stages, walk its graph on a fresh context and append the volume. False on
 // the first invalid input with exactly one reject row; the caller stops.
@@ -172,16 +165,6 @@ inline bool considerLight(light* L, uint32_t idx, CRender& renderer, level_local
     // Real projection for this frame: rebuilds view/project/combine and the
     // tile edge exactly like the R4 smap path.
     L->optimize_smap_size();
-
-    // A console change of ssfx_shadows can leave the edge (also the cached one of the
-    // last frame) outside the range. Interactive play clamps it where the matrices, the
-    // volume and the next frame read it; the projection does not depend on the size.
-    if (!stream.sizes.accepts(L->X.S.size) && level_pin::allowed())
-    {
-        L->X.S.size = stream.sizes.clampEdge(L->X.S.size);
-        if (shadowEdgeNote().report())
-            Msg("%s", vk_not_drawn::line("ssfx_shadows", nullptr).c_str());
-    }
 
     const uint32_t edge = L->X.S.size;
     if (!stream.sizes.accepts(edge))
@@ -433,16 +416,11 @@ inline void harvest(CRender& renderer, R_dsgraph_structure& dsgraph, level_live_
     uint32_t idx = 0;
     try
     {
-        // Pinned R4 accumulation settings: the runtime values the receivers
-        // below are computed from, fail-closed on any deviation.
-        if (level_interactive::enabled())
-        {
-            out.local.sizes.atlas = RImplementation.o.lights_smapsize;
-            out.local.sizes.minimum = level_local::kPreviewMinEdge;
-            if (ps_ssfx_shadows.y > static_cast<float>(level_local::kMaxEdge))
-                out.local.sizes.array = level_local::kPreviewMaxEdge;
-        }
-        if (!out.local.sizes.valid() || RImplementation.o.lights_smapsize != out.local.sizes.atlas)
+        // Match light::calc_smap_size() in every route. The Vulkan array uses
+        // the effective maximum, while projector offsets use the R4 atlas.
+        out.local.sizes = level_local::Sizes::fromOgsr(RImplementation.o.lights_smapsize,
+            static_cast<u32>(r_lights_smap_min), static_cast<u32>(r_lights_smap_max));
+        if (!out.local.sizes.valid())
         {
             rejectRow(dev, play, pip, detail::kNoVolume, "smapsize_unpinned");
             return;
@@ -516,12 +494,6 @@ inline void harvest(CRender& renderer, R_dsgraph_structure& dsgraph, level_live_
         // one full byte compare per view no matter how often the alias
         // repeats, and no reference retained past this harvest.
         std::shared_ptr<const level_model_surface::Image> aliasMemo;
-        uint64_t shadowSetting = 0;
-        static_assert(sizeof(shadowSetting) == 2 * sizeof(ps_ssfx_shadows.x));
-        std::memcpy(&shadowSetting, &ps_ssfx_shadows.x, sizeof(ps_ssfx_shadows.x));
-        std::memcpy(reinterpret_cast<char*>(&shadowSetting) + sizeof(ps_ssfx_shadows.x), &ps_ssfx_shadows.y,
-            sizeof(ps_ssfx_shadows.y));
-        shadowEdgeNote().observe(shadowSetting);
         uint64_t thirdCookie = 0;
         for (light* L : sorted.v_shadowed)
         {

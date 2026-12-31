@@ -577,6 +577,35 @@ TEST(LevelLocal, PreviewTileBounds)
     CHECK(!Valid(empty, s, cat));
 }
 
+TEST(LevelLocal, OgsrTileBoundsAcceptCordonEdgeAndRejectOutOfRangeTiles)
+{
+    level_catalog::Catalog cat;
+    CHECK(MakeCatalog(cat));
+    Stream s = BaseLighting();
+    s.lights.push_back(Spot(5.0f, -3.0f, 20.0f));
+    const auto sizes = level_local::Sizes::fromOgsr(3072, 128, 1280);
+    CHECK(sizes.valid());
+    CHECK_EQ(sizes.atlas, 3072u);
+    CHECK_EQ(sizes.array, 1280u);
+    CHECK_EQ(sizes.minimum, 128u);
+
+    for (uint32_t edge : {127u, 128u, 384u, 1280u, 1281u})
+    {
+        auto local = ActiveStream(s, {1.047f}, edge);
+        local.cookie = MakeCookie();
+        local.sizes = sizes;
+        CHECK(Valid(local, s, cat) == (edge >= 128u && edge <= 1280u));
+    }
+
+    const auto changed = level_local::Sizes::fromOgsr(2560, 400, 1800);
+    CHECK(changed.valid());
+    CHECK(!changed.accepts(384));
+    CHECK(changed.accepts(1800));
+    CHECK(!changed.accepts(1801));
+    CHECK(!level_local::Sizes::fromOgsr(2560, 128, 2049).valid());
+    CHECK(!level_local::Sizes::fromOgsr(2560, 127, 1280).valid());
+}
+
 TEST(LevelLocal, CookieInvalid)
 {
     level_catalog::Catalog cat;

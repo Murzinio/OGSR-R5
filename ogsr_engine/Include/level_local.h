@@ -67,6 +67,7 @@
 // (false). No allocation, no exceptions.
 // Author: Muse Spark 1.3 (Meta, T3 Code)
 
+#include <algorithm>
 #include <optional>
 #include <bitset>
 #include <bit>
@@ -100,24 +101,25 @@ inline constexpr uint32_t kMaxEdge = 1536;
 inline constexpr uint32_t kAtlasSize = 3072;
 
 // OGSR preview by GPT-6.3 Astra (Codex). R4's atlas determines the
-// projector offset. The independent D3D12 array bounds each light tile.
-inline constexpr uint32_t kPreviewMinEdge = 256;
-inline constexpr uint32_t kPreviewMaxEdge = 2048;
+// projector offset. The independent Vulkan array bounds each light tile.
 struct Sizes {
     uint32_t atlas = kAtlasSize;
     uint32_t array = kMaxEdge;
     uint32_t minimum = kMinEdge;
 
+    static constexpr Sizes fromOgsr(uint32_t atlas, uint32_t minimum, uint32_t maximum) noexcept {
+        const uint32_t array = std::min(atlas, maximum);
+        return {atlas, array, std::min(minimum, array)};
+    }
+
     constexpr bool operator==(const Sizes&) const noexcept = default;
     constexpr bool valid() const noexcept {
-        if (minimum == kMinEdge)
-            return *this == Sizes{};
-        return minimum == kPreviewMinEdge && (array == kMaxEdge || array == kPreviewMaxEdge) &&
+        // Preserve the original reference packet bounds.
+        if (*this == Sizes{})
+            return true;
+        // The upstream local-shadow cvars allow 128..512 and 512..2048.
+        return minimum >= 128 && minimum <= 512 && array >= 512 && array <= 2048 &&
             (atlas == 2048 || atlas == 2560 || atlas == 3072 || atlas == 4096);
-    }
-    // Interactive Vulkan play draws a tile outside the range at the nearest accepted edge.
-    constexpr uint32_t clampEdge(uint32_t edge) const noexcept {
-        return edge < minimum ? minimum : edge > array ? array : edge;
     }
     constexpr bool accepts(uint32_t edge) const noexcept {
         return edge >= minimum && edge <= array;

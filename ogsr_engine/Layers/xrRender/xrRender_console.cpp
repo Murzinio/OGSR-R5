@@ -254,8 +254,6 @@ Fvector4 ps_ssfx_lut{}; // x - интенсивность, y - номер эфф
 int r_lights_smap_min{128}; // Minimum shadow map resolution. When lights are away from the player the resolution of shadows drop to improve performance ( at the cost of image quality )
 int r_lights_smap_max{1280}; // Maximum shadow map resolution. When lights are closer, the resolution increases to improve the image quality of shadows ( at the cost of performance )
 
-// Keep existing native shadow-array tier settings for Vulkan configs and replays.
-Fvector3 ps_ssfx_shadows{1024.f, 1536.f, 0.f};
 Fvector3 ps_ssfx_shadow_bias{0.4f, 0.03f, 0.0f};
 
 int ps_ssfx_bloom_use_presets = 0;
@@ -997,7 +995,6 @@ void xrRender_initconsole()
 */
 
     // Screen Space Shaders
-    CMD4(CCC_Vector3, "ssfx_shadows", &ps_ssfx_shadows, (Fvector3{128.f, 1024.f, 0.f}), (Fvector3{1536.f, 3072.f, 0.f}));
     CMD4(CCC_Vector3, "ssfx_shadow_bias", &ps_ssfx_shadow_bias, Fvector3().set(0, 0, 0), Fvector3().set(1.0, 1.0, 1.0));
     CMD4(CCC_Vector4, "ssfx_lut", &ps_ssfx_lut, Fvector4().set(0.0, 0.0, 0.0, 0.0), tw2_max);
 

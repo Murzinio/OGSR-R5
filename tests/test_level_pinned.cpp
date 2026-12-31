@@ -53,16 +53,3 @@ TEST(LevelPinned, ThirdCookieIsNamedAgainAfterACleanView)
         note.pin(true, third != 0, third, log);
     CHECK_EQ(lines, 2);
 }
-
-#include "level_local.h"
-
-// ssfx_shadows 128 and 3072, and a cached 1540 after the array shrank to 1536.
-TEST(LevelPinned, ShadowEdgeClampsIntoTheAcceptedRange)
-{
-    const level_local::Sizes sizes{3072, 1536, level_local::kPreviewMinEdge};
-    CHECK(sizes.valid());
-    CHECK_EQ(sizes.clampEdge(128), 256u);
-    CHECK_EQ(sizes.clampEdge(2304), 1536u);
-    CHECK_EQ(sizes.clampEdge(1540), 1536u);
-    CHECK(sizes.accepts(sizes.clampEdge(1540)));
-}
