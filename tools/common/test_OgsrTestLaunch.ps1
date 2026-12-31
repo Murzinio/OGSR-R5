@@ -1,7 +1,7 @@
 <#
 .SYNOPSIS
   Offline tests for tools/common/OgsrTestLaunch.psm1 and the scripts that use it
-  (run_scope_bench.ps1, immersion_test/run_replay.ps1, immersion_test/run_scope_pair.ps1).
+  (immersion_test/run_replay.ps1).
 
 .DESCRIPTION
   No game, no real install, no tracy, no ffmpeg: everything runs against temp fixtures (a fake checkout
@@ -15,9 +15,7 @@ param([string]$Filter = '')
 $ErrorActionPreference = 'Stop'
 $toolsDir = Split-Path -Parent $PSScriptRoot
 $realRepo = Split-Path -Parent $toolsDir
-$benchScript = Join-Path $toolsDir 'run_scope_bench.ps1'
 $replayScript = Join-Path $toolsDir 'immersion_test\run_replay.ps1'
-$pairScript = Join-Path $toolsDir 'immersion_test\run_scope_pair.ps1'
 Import-Module (Join-Path $PSScriptRoot 'OgsrTestLaunch.psm1') -Force
 
 $root = Join-Path ([IO.Path]::GetTempPath()) ("ogsr_launch_test_" + [guid]::NewGuid().ToString('N').Substring(0, 8))
@@ -52,23 +50,10 @@ function New-FixtureRepo([string]$Tag = 'repo') {
     $script:fixtureCounter++
     $r = Join-Path $root "$Tag$($script:fixtureCounter)"
     $gd = Join-Path $r 'Game\Resources_SoC_1.0006\gamedata'
-    New-Item -ItemType Directory -Force (Join-Path $gd 'shaders\r3'), (Join-Path $gd 'config'), (Join-Path $r 'bin_x64'), (Join-Path $r 'tools'), (Join-Path $r 'ogsr_engine\Layers\xrRender') | Out-Null
-    Set-Content -LiteralPath (Join-Path $gd 'shaders\r3\3dss_a.h') 'a-$Tag'
-    Set-Content -LiteralPath (Join-Path $gd 'shaders\r3\pip_b.h') 'b'
-    Set-Content -LiteralPath (Join-Path $gd 'shaders\r3\unrelated.h') 'u'
-    Set-Content -LiteralPath (Join-Path $gd 'config\pip_scopes.ltx') 'cfg'
-    Copy-Item $stubExe (Join-Path $r 'bin_x64\xrEngine.pipbase.exe')
-    Copy-Item $stubExe (Join-Path $r 'bin_x64\xrEngine.pipopt.exe')
-    Set-Content -LiteralPath ([IO.Path]::ChangeExtension((Join-Path $r 'bin_x64\xrEngine.pipbase.exe'), '.pdb')) 'pdb'
-    Set-Content -LiteralPath (Join-Path $r 'ogsr_engine\Layers\xrRender\xrRender_console.cpp') @(
-        'CMD4(CCC_Integer, "r_3dss_pip_opt_one", &a, 0, 1);', 'CMD4(CCC_Integer, "r_3dss_pip_opt_two", &b, 0, 1);')
-    # stand-in for prepare_scope_test.ps1: copies the branch's pip files + writes a user config
-    Set-Content -LiteralPath (Join-Path $r 'tools\prepare_scope_test.ps1') @'
-param([string]$Install, [string]$Save, [string]$GameArgs)
-$src = Join-Path (Split-Path -Parent $PSScriptRoot) 'Game\Resources_SoC_1.0006\gamedata'
-if (-not $env:STUB_PREPARE_SKIP_COPY) { Copy-Item -Recurse -Force (Join-Path $src '*') (Join-Path $Install 'gamedata') }
-Set-Content -LiteralPath (Join-Path $Install '_appdata_\user_ogsr.ltx') 'rs_fullscreen off'
-'@
+    New-Item -ItemType Directory -Force (Join-Path $gd 'shaders\r3') | Out-Null
+    Set-Content -LiteralPath (Join-Path $gd 'shaders/r3/3dss_a.h') 'a'
+    Set-Content -LiteralPath (Join-Path $gd 'shaders/r3/3dss_b.h') 'b'
+    Set-Content -LiteralPath (Join-Path $gd 'shaders/r3/unrelated.h') 'u'
     return $r
 }
 function New-FixtureInstall([string]$Repo, [string]$Tag = 'install', [switch]$Matching) {
@@ -96,9 +81,9 @@ Test-Case 'module: Test-OgsrInstallFiles match / mismatch / strict' {
     Check 'match' $ok.Match
     Check 'unrelated shader is not checked' (-not (Test-Path (Join-Path $i 'gamedata\shaders\r3\unrelated.h')) -or $ok.Match)
     Set-Content (Join-Path $i 'gamedata\shaders\r3\3dss_a.h') 'changed'
-    Remove-Item (Join-Path $i 'gamedata\config\pip_scopes.ltx')
+    Remove-Item (Join-Path $i 'gamedata\shaders\r3\3dss_b.h')
     $warn = @(); $bad = Test-OgsrInstallFiles -Install $i -RepoRoot $r -WarningVariable warn 3>$null
-    Check 'mismatch reported' ((-not $bad.Match) -and $bad.Different -contains 'shaders\r3\3dss_a.h' -and $bad.Missing -contains 'config\pip_scopes.ltx')
+    Check 'mismatch reported' ((-not $bad.Match) -and $bad.Different -contains 'shaders\r3\3dss_a.h' -and $bad.Missing -contains 'shaders\r3\3dss_b.h')
     Check 'mismatch only warns' ($warn.Count -ge 1)
     $strict = Invoke-Captured { Test-OgsrInstallFiles -Install $i -RepoRoot $r -StrictInstall }
     Check 'strict throws' ($strict.Error -match 'Install differs from checkout')
@@ -107,16 +92,16 @@ Test-Case 'module: Test-OgsrInstallFiles match / mismatch / strict' {
 Test-Case 'module: Unknown command detection' {
     $log = Join-Path $root 'unknown.log'
     Set-Content -LiteralPath $log @(
-        '! Unknown command: r_3dss_pip_opt_lens_bounds', '! Unknown command: g_immersion_scale', 'Unknown command: pip_bench_run',
-        'Unknown command: immersion_replay', 'Unknown command: r_something_else', 'r_3dss_pip_opt_x registered fine', 'unrelated')
+        '! Unknown command: immersion_replay_stop', '! Unknown command: immersion_replay',
+        'Unknown command: immersion_replay', 'Unknown command: r_something_else', 'immersion_replay registered fine', 'unrelated')
     $hits = Find-OgsrUnknownCommandLines -LogPath $log
-    Check 'four fork lines found' ($hits.Count -eq 4) "got $($hits.Count)"
+    Check 'three replay lines found' ($hits.Count -eq 3) "got $($hits.Count)"
     Check 'unrelated unknown ignored' (-not ($hits -match 'r_something_else'))
     $dest = New-Item -ItemType Directory (Join-Path $root 'warn_dest')
     $w = @(); $h = Write-OgsrInstallLogWarnings -LogPath $log -DestDir $dest.FullName -WarningVariable w 3>$null
     Check 'warning file written' (Test-Path (Join-Path $dest 'install_warnings.txt'))
     Check 'warning emitted' ($w.Count -eq 1 -and $w[0].Message -match 'belong to another build')
-    Check 'hits returned' ($h.Count -eq 4)
+    Check 'hits returned' ($h.Count -eq 3)
     $clean = Join-Path $root 'clean.log'; Set-Content $clean 'all fine'
     $d2 = New-Item -ItemType Directory (Join-Path $root 'warn_dest2')
     Check 'clean log: no hits, no file' ((@(Write-OgsrInstallLogWarnings -LogPath $clean -DestDir $d2.FullName).Count -eq 0) -and -not (Test-Path (Join-Path $d2 'install_warnings.txt')))
@@ -131,8 +116,7 @@ Test-Case 'module: Copy-OgsrExe / New-OgsrLaunchLine' {
     $exe2 = Join-Path $root 'src_b.exe'; Copy-Item $stubExe $exe2
     [void](Copy-OgsrExe -Exe $exe2 -BinDir $bin.FullName -Name 'xrEngine_y')
     Check 'no pdb is fine' ((Test-Path (Join-Path $bin 'xrEngine_y.exe')) -and -not (Test-Path (Join-Path $bin 'xrEngine_y.pdb')))
-    Check 'launch line, -start last' ((New-OgsrLaunchLine -Prefix @('-nodlssg', '', ' -immersion_replay x ') -Save 'test') -ceq '-nodlssg -immersion_replay x -start server(test/single/alife/load) client(localhost)')
-    Check 'launch line, bench prefix' ((New-OgsrLaunchLine -Prefix @('-$cfg_load pip_bench') -Save 's') -ceq '-$cfg_load pip_bench -start server(s/single/alife/load) client(localhost)')
+    Check 'launch line, -start last' ((New-OgsrLaunchLine -Prefix @('-extra', '', ' -immersion_replay x ') -Save 'test') -ceq '-extra -immersion_replay x -start server(test/single/alife/load) client(localhost)')
     Check 'launch line, no prefix' ((New-OgsrLaunchLine -Save 's') -ceq '-start server(s/single/alife/load) client(localhost)')
 }
 
@@ -199,80 +183,6 @@ Test-Case 'module: Wait-OgsrStableWindow' {
     Check 'exited process throws' ($e.Error -match 'Game exited before opening a stable window')
 }
 
-Test-Case 'module: scenario bench detection / bench CSV' {
-    $a = Join-Path $root 'a.imr'; Set-Content $a @('# c', 'fixed_dt 0.016', 'settle 3000', 'cmd r_fps_lock fpslock60', 'cmd pip_bench replay seg', 'wait 10')
-    $b = Join-Path $root 'b.imr'; Set-Content $b @('fixed_dt 0.016', 'cmd r_fps_lock x', 'wait 10', 'cmd pip_bench replay')
-    $c = Join-Path $root 'c.imr'; Set-Content $c @('cmd pip_bench replay # comment', 'quit')
-    $d = Join-Path $root 'd.imr'; Set-Content $d @('cmd pip_bench_other 1', 'quit')
-    Check 'leading cmd pip_bench replay' (Test-OgsrScenarioWantsBench -ScenarioPath $a)
-    Check 'only leading cmds count' (-not (Test-OgsrScenarioWantsBench -ScenarioPath $b))
-    Check 'trailing comment ok' (Test-OgsrScenarioWantsBench -ScenarioPath $c)
-    Check 'other pip_bench command is not replay' (-not (Test-OgsrScenarioWantsBench -ScenarioPath $d))
-    $csv = Join-Path $root 'run.csv'; Set-Content $csv 'x'
-    $since = Get-Date
-    Check 'missing bench csv throws' ((Invoke-Captured { Get-OgsrBenchCsv -ReplayCsv $csv -Since $since }).Error -match 'Missing bench CSV')
-    $bench = Join-Path $root 'run.bench.csv'; Set-Content $bench 'x'; (Get-Item $bench).LastWriteTime = $since.AddMinutes(-5)
-    Check 'stale bench csv throws' ((Invoke-Captured { Get-OgsrBenchCsv -ReplayCsv $csv -Since $since }).Error -match 'Stale bench CSV')
-    (Get-Item $bench).LastWriteTime = $since.AddSeconds(5)
-    Check 'fresh bench csv found' ((Get-OgsrBenchCsv -ReplayCsv $csv -Since $since) -eq $bench)
-}
-
-# ===== run_scope_bench.ps1 =====================================================================================
-
-Test-Case 'bench: -WhatIf plans, validates and changes nothing' {
-    $r = New-FixtureRepo; $i = New-FixtureInstall $r   # install differs from the checkout (empty gamedata)
-    $before = Get-Tree $i
-    $beforeRepo = Get-Tree $r
-    $res = Invoke-Captured { & $benchScript -Install $i -Exe opt -Ablate -NoTracy -RepoRoot $r -StrictInstall -WhatIf }
-    Check 'no error even with -StrictInstall (the deploy fixes the install)' (-not $res.Error) $res.Error
-    Check 'install untouched' ((Get-Tree $i) -eq $before)
-    Check 'checkout untouched' ((Get-Tree $r) -eq $beforeRepo)
-    Check 'plan lists both ablation tags' ($res.Output -match 'opt_no_r_3dss_pip_opt_one' -and $res.Output -match 'opt_no_r_3dss_pip_opt_two')
-    Check 'plan shows the launch line, -start last' ($res.Output -match [regex]::Escape('-$cfg_load pip_bench -start server(test/single/alife/load) client(localhost)'))
-    Check 'plan names the fixture checkout' ($res.Output -match [regex]::Escape((Resolve-Path $r).Path))
-    Check 'plan section printed' ($res.Output -match 'Plan: 2 run')
-}
-
-Test-Case 'bench: preflight failures touch nothing' {
-    $r = New-FixtureRepo; $i = New-FixtureInstall $r
-    $before = Get-Tree $i
-    Remove-Item (Join-Path $r 'tools\prepare_scope_test.ps1')
-    Check 'missing prepare script' ((Invoke-Captured { & $benchScript -Install $i -Exe base -NoTracy -RepoRoot $r }).Error -match 'prepare_scope_test')
-    $r2 = New-FixtureRepo; Remove-Item (Join-Path $r2 'bin_x64\xrEngine.pipbase.exe')
-    Check 'missing exe in the other checkout' ((Invoke-Captured { & $benchScript -Install $i -Exe base -NoTracy -RepoRoot $r2 }).Error -match 'Missing .*xrEngine.pipbase.exe')
-    Check 'bad repo root' ((Invoke-Captured { & $benchScript -Install $i -Exe base -NoTracy -RepoRoot (Join-Path $root 'nope') }).Error -match 'Repo root not found')
-    Check 'missing save' ((Invoke-Captured { & $benchScript -Install $i -Exe base -NoTracy -RepoRoot $r2 -Save nosuch }).Error -match 'Save not found')
-    Check 'install untouched' ((Get-Tree $i) -eq $before)
-}
-
-Test-Case 'bench: run deploys, fails when the game makes no bench output, cleans up' {
-    $r = New-FixtureRepo; $i = New-FixtureInstall $r
-    $res = Invoke-Captured { & $benchScript -Install $i -Exe base -NoTracy -RepoRoot $r }
-    Check 'fails with no summary csv' ($res.Error -match 'No pip_bench_base_\*_summary\.csv') $res.Error
-    $bin = Join-Path $i 'bin_x64'
-    Check 'exe + pdb deployed from the given checkout' ((Test-Path (Join-Path $bin 'xrEngine.exe')) -and (Test-Path (Join-Path $bin 'xrEngine.pipbase.exe')) -and (Test-Path (Join-Path $bin 'xrEngine.pdb')))
-    Check 'gamedata deployed' (Test-Path (Join-Path $i 'gamedata\shaders\r3\3dss_a.h'))
-    Check 'keypress_on_start off written' ((Get-Content (Join-Path $i '_appdata_\user_ogsr.ltx') -Raw) -match 'keypress_on_start off')
-    Check 'pip_bench.ltx written' ((Get-Content (Join-Path $i '_appdata_\pip_bench.ltx') -Raw) -match 'pip_bench base quit')
-}
-
-Test-Case 'bench: -StrictInstall fails after deploy when the install still differs, before any launch' {
-    $r = New-FixtureRepo; $i = New-FixtureInstall $r
-    $env:STUB_PREPARE_SKIP_COPY = '1'
-    try { $res = Invoke-Captured { & $benchScript -Install $i -Exe base -NoTracy -RepoRoot $r -StrictInstall } } finally { Remove-Item Env:\STUB_PREPARE_SKIP_COPY }
-    Check 'strict throws on mismatch' ($res.Error -match 'Install differs from checkout') $res.Error
-    Check 'game was not launched (no pip_bench.ltx)' (-not (Test-Path (Join-Path $i '_appdata_\pip_bench.ltx')))
-}
-
-Test-Case 'bench: -Ablate restores the prepared user config after a failed run' {
-    $r = New-FixtureRepo; $i = New-FixtureInstall $r
-    $res = Invoke-Captured { & $benchScript -Install $i -Exe opt -Ablate -NoTracy -RepoRoot $r }
-    Check 'run failed' ([bool]$res.Error)
-    $ltx = Get-Content (Join-Path $i '_appdata_\user_ogsr.ltx') -Raw
-    Check 'prepared config back (stub line + keypress off)' ($ltx -match 'rs_fullscreen off' -and $ltx -match 'keypress_on_start off')
-    Check 'opt presets written' ((Test-Path (Join-Path $i '_appdata_\pip_opt_off.ltx')) -and (Test-Path (Join-Path $i '_appdata_\pip_opt_on.ltx')))
-}
-
 # ===== run_replay.ps1 ==========================================================================================
 
 function New-ReplayFixture([switch]$Matching, [string[]]$ScenarioLines = @('fixed_dt 0.016', 'cmd r_fps_lock fpslock60', 'quit')) {
@@ -283,14 +193,13 @@ function New-ReplayFixture([switch]$Matching, [string[]]$ScenarioLines = @('fixe
 }
 
 Test-Case 'replay: -WhatIf prints the plan and writes nothing' {
-    $f = New-ReplayFixture -Matching -ScenarioLines @('cmd pip_bench replay', 'quit')
+    $f = New-ReplayFixture -Matching
     $before = Get-Tree $f.Install
     $res = Invoke-Captured { & $replayScript -Install $f.Install -Exe $f.Exe -Scenario $f.Scenario -Label A -OutDir $f.Out -RepoRoot $f.Repo -StrictInstall -WhatIf }
     Check 'no error' (-not $res.Error) $res.Error
     Check 'install untouched' ((Get-Tree $f.Install) -eq $before)
     Check 'no output folder' (-not (Test-Path $f.Out))
-    Check 'launch line, -start last' ($res.Output -match [regex]::Escape('-nodlssg -immersion_replay immersion_replay\') -and $res.Output -match 'client\(localhost\)')
-    Check 'bench requirement announced' ($res.Output -match 'pip_bench replay')
+    Check 'launch line, -start last' ($res.Output -match [regex]::Escape('-immersion_replay immersion_replay\') -and $res.Output -match 'client\(localhost\)')
     Check 'install check ran' ($res.Output -match 'Install files match the checkout')
 }
 
@@ -302,9 +211,9 @@ Test-Case 'replay: install mismatch warns, -StrictInstall throws even under -Wha
     $strict = Invoke-Captured { & $replayScript -Install $f.Install -Exe $f.Exe -Scenario $f.Scenario -Label A -OutDir $f.Out -RepoRoot $f.Repo -StrictInstall -WhatIf }
     Check 'strict throws' ($strict.Error -match 'Install differs from checkout')
     $m = New-ReplayFixture -Matching
-    $other = New-FixtureRepo 'other'; Set-Content (Join-Path $other 'Game\Resources_SoC_1.0006\gamedata\shaders\r3\pip_b.h') 'different branch'
+    $other = New-FixtureRepo 'other'; Set-Content (Join-Path $other 'Game\Resources_SoC_1.0006\gamedata\shaders\r3\3dss_b.h') 'different branch'
     $vs = Invoke-Captured { & $replayScript -Install $m.Install -Exe $m.Exe -Scenario $m.Scenario -Label A -OutDir $m.Out -RepoRoot $other -StrictInstall -WhatIf }
-    Check 'same install vs another checkout differs' ($vs.Error -match 'different: shaders\\r3\\pip_b\.h') $vs.Error
+    Check 'same install vs another checkout differs' ($vs.Error -match 'different: shaders\\r3\\3dss_b\.h') $vs.Error
 }
 
 Test-Case 'replay: failed launch cleans up (config restored, exe copied, meta written, backup removed)' {
@@ -327,121 +236,6 @@ Test-Case 'replay: a config that did not exist is not left behind' {
     $cfg = Join-Path $f.Install '_appdata_\user_ogsr.ltx'
     $null = Invoke-Captured { & $replayScript -Install $f.Install -Exe $f.Exe -Scenario $f.Scenario -Label B -OutDir $f.Out -RepoRoot $f.Repo }
     Check 'still absent' (-not (Test-Path $cfg))
-}
-
-# ===== run_scope_pair.ps1 ======================================================================================
-
-# Stub replay: records its arguments, creates <OutDir>\<Label>; fails for the label in $env:PAIR_STUB_FAIL.
-$stubReplay = Join-Path $root 'stub_replay.ps1'
-Set-Content $stubReplay @'
-[CmdletBinding(SupportsShouldProcess)]
-param([Parameter(ValueFromRemainingArguments)]$Rest)
-$label = $Rest[[array]::IndexOf($Rest, '-Label') + 1]; $out = $Rest[[array]::IndexOf($Rest, '-OutDir') + 1]
-Add-Content -WhatIf:$false $env:PAIR_STUB_LOG ("replay " + ($Rest -join ' ') + $(if ($WhatIfPreference) { ' [WHATIF]' }))
-if ($WhatIfPreference) { return }
-if ($label -eq $env:PAIR_STUB_FAIL) { throw "stub replay failed for $label" }
-New-Item -ItemType Directory -Force (Join-Path $out $label) | Out-Null
-'@
-$stubPython = Join-Path $root 'stub_python.cmd'
-Set-Content $stubPython '@echo python %* >> "%PAIR_STUB_LOG%"'
-function New-PairFixture([switch]$Matching) {
-    $a = New-ReplayFixture -Matching:$Matching; $b = New-ReplayFixture -Matching:$Matching
-    foreach ($x in $a, $b) {
-        $sd = Join-Path $x.Install '_appdata_\savedgames'; New-Item -ItemType Directory -Force $sd | Out-Null
-        [IO.File]::WriteAllText((Join-Path $sd 'old.sav'), 'old'); (Get-Item (Join-Path $sd 'old.sav')).LastWriteTime = (Get-Date).AddHours(-2)
-        [IO.File]::WriteAllText((Join-Path $sd 'new.sav'), 'new')
-    }
-    return @{ A = $a; B = $b; Out = (Join-Path $root "pair_out_$fixtureCounter"); Log = (Join-Path $root "pair_$fixtureCounter.log") }
-}
-function Invoke-Pair($p, [hashtable]$Override = @{}, [switch]$WhatIf, [switch]$Strict) {
-    $env:PAIR_STUB_LOG = $p.Log
-    $args2 = @{ InstallA = $p.A.Install; InstallB = $p.B.Install; ExeA = $p.A.Exe; ExeB = $p.B.Exe; RepoRootA = $p.A.Repo; RepoRootB = $p.B.Repo
-                Scenario = $p.A.Scenario; OutDir = $p.Out; Python = $stubPython; ReplayScript = $stubReplay }
-    foreach ($k in $Override.Keys) { $args2[$k] = $Override[$k] }
-    if ($Strict) { $args2.StrictInstall = $true }
-    if ($WhatIf) { $args2.WhatIf = $true }
-    return Invoke-Captured { & $pairScript @args2 }
-}
-
-Test-Case 'pair: runs A then B then analyze with the documented arguments' {
-    $p = New-PairFixture -Matching
-    $res = Invoke-Pair $p -Strict
-    Check 'no error' (-not $res.Error) $res.Error
-    $log = @(Get-Content $p.Log)
-    Check 'three calls' ($log.Count -eq 3) ($log -join ' | ')
-    Check 'A first with its install/exe/repo' ($log[0] -match '-Label A' -and $log[0] -match [regex]::Escape((Resolve-Path $p.A.Install).Path) -and $log[0] -match [regex]::Escape((Resolve-Path $p.A.Repo).Path) -and $log[0] -match '-StrictInstall')
-    Check 'B second with its install/exe/repo' ($log[1] -match '-Label B' -and $log[1] -match [regex]::Escape((Resolve-Path $p.B.Install).Path) -and $log[1] -match [regex]::Escape((Resolve-Path $p.B.Exe).Path))
-    Check 'analyze last: -I analyze.py A B --out comparison' ($log[2] -match '^python -I .*analyze\.py"? .*\\A .*\\B --out .*\\comparison\s*$')
-}
-
-Test-Case 'pair: -WhatIf validates, shows both plans and writes nothing' {
-    $p = New-PairFixture -Matching
-    $res = Invoke-Pair $p -WhatIf -Strict
-    Check 'no error' (-not $res.Error) $res.Error
-    Check 'output folder not created' (-not (Test-Path $p.Out))
-    $log = @(Get-Content $p.Log)
-    Check 'only the two replay plans, both under WhatIf, no analyze' ($log.Count -eq 2 -and ($log | Where-Object { $_ -match '\[WHATIF\]' }).Count -eq 2 -and -not ($log -match '^python'))
-    Check 'plan printed' ($res.Output -match 'Plan: scenario' -and $res.Output -match 'analyze\.py')
-}
-
-Test-Case 'pair: validation happens before any launch' {
-    $p = New-PairFixture -Matching
-    $same = Invoke-Pair $p @{ InstallB = $p.A.Install }
-    Check 'same install rejected' ($same.Error -match 'separate, non-nested')
-    $nested = Invoke-Pair $p @{ InstallB = (Join-Path $p.A.Install 'bin_x64') }
-    Check 'nested install rejected' ($nested.Error -match 'separate, non-nested')
-    Check 'missing exe B' ((Invoke-Pair $p @{ ExeB = (Join-Path $root 'nope.exe') }).Error -match 'Exe B not found')
-    Check 'missing scenario' ((Invoke-Pair $p @{ Scenario = (Join-Path $root 'nope.imr') }).Error -match 'Scenario not found')
-    Check 'bad repo root B' ((Invoke-Pair $p @{ RepoRootB = (Join-Path $root 'nope') }).Error -match 'Repo root not found')
-    New-Item -ItemType Directory -Force (Join-Path $p.Out 'B') | Out-Null
-    Check 'existing output refused' ((Invoke-Pair $p).Error -match 'Output already exists')
-    Remove-Item -Recurse (Join-Path $p.Out 'B')
-    $differ = New-PairFixture   # B install does not match its checkout
-    $good = New-FixtureInstall $differ.A.Repo 'good' -Matching
-    $strict = Invoke-Pair $differ @{ InstallA = $good } -Strict
-    Check 'strict: mismatching install B fails before any replay' ($strict.Error -match 'Install differs from checkout')
-    Check 'no replay was launched in any of these' (-not (Test-Path $p.Log) -and -not (Test-Path $differ.Log))
-    $warn = Invoke-Pair $differ @{ InstallA = $good }
-    Check 'non-strict mismatch only warns and runs' ((-not $warn.Error) -and $warn.Output -match 'Install differs from checkout')
-}
-
-Test-Case 'pair: B is not started when A fails; analyze is skipped' {
-    $p = New-PairFixture -Matching
-    $env:PAIR_STUB_FAIL = 'A'
-    try { $res = Invoke-Pair $p } finally { Remove-Item Env:\PAIR_STUB_FAIL }
-    Check 'error surfaced' ($res.Error -match 'stub replay failed for A')
-    $log = @(Get-Content $p.Log)
-    Check 'only A ran' ($log.Count -eq 1 -and $log[0] -match '-Label A')
-}
-
-Test-Case 'pair: one shared save, identical in both installs, passed to both replays' {
-    $p = New-PairFixture -Matching
-    $res = Invoke-Pair $p
-    Check 'default = newest save of A' ((-not $res.Error) -and $res.Output -match 'Shared save: new ') $res.Error
-    $log = @(Get-Content $p.Log)
-    Check 'both replays get -Save new' ($log[0] -match '-Save:? new\b' -and $log[1] -match '-Save:? new\b') ($log -join ' | ')
-    $p2 = New-PairFixture -Matching
-    $res2 = Invoke-Pair $p2 @{ Save = 'old.sav' } -WhatIf
-    $log2 = @(Get-Content $p2.Log)
-    Check 'explicit save (with .sav) used in dry run, both plans' ((-not $res2.Error) -and $log2.Count -eq 2 -and $log2[0] -match '-Save:? old\b' -and $log2[1] -match '-Save:? old\b') ($log2 -join ' | ')
-}
-
-Test-Case 'pair: missing or differing save fails before any launch or dry run' {
-    foreach ($mode in @($false, $true)) {
-        $p = New-PairFixture -Matching
-        $miss = if ($mode) { Invoke-Pair $p @{ Save = 'nope' } -WhatIf } else { Invoke-Pair $p @{ Save = 'nope' } }
-        Check "missing everywhere (WhatIf=$mode)" ($miss.Error -match "Save 'nope' not found")
-        Remove-Item (Join-Path $p.B.Install '_appdata_\savedgames\new.sav')
-        $onlyA = if ($mode) { Invoke-Pair $p @{ Save = 'new' } -WhatIf } else { Invoke-Pair $p @{ Save = 'new' } }
-        Check "missing in B (WhatIf=$mode)" ($onlyA.Error -match "Save 'new' not found.*$([regex]::Escape((Split-Path $p.B.Install -Leaf)))")
-        [IO.File]::WriteAllText((Join-Path $p.B.Install '_appdata_\savedgames\new.sav'), 'different')
-        $diff = if ($mode) { Invoke-Pair $p @{ Save = 'new' } -WhatIf } else { Invoke-Pair $p }
-        Check "different content (WhatIf=$mode)" ($diff.Error -match 'differs between the installs')
-        Check "no replay launched or planned (WhatIf=$mode)" (-not (Test-Path $p.Log) -and -not (Test-Path $p.Out))
-    }
-    $q = New-PairFixture -Matching
-    Remove-Item -Recurse (Join-Path $q.A.Install '_appdata_\savedgames')
-    Check 'no save in A and none named' ((Invoke-Pair $q).Error -match 'No save found in install A' -and -not (Test-Path $q.Log))
 }
 
 # ===== summary ===================================================================================================
