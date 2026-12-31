@@ -13,11 +13,14 @@ namespace frozen
 {
 namespace
 {
+// Throw with the message when one transfer expectation fails.
 void require(bool ok, const char* message) { if (!ok) throw std::runtime_error(message); }
+// Throw with message + HRESULT when a D3D12 call failed.
 void check(HRESULT hr, const char* message)
 {
     if (FAILED(hr)) throw std::runtime_error(std::string(message) + " HRESULT " + std::to_string(static_cast<unsigned long>(hr)));
 }
+// True for the D24 depth formats needing plane splits.
 bool depth(DXGI_FORMAT f) { return f == DXGI_FORMAT_R24G8_TYPELESS || f == DXGI_FORMAT_D24_UNORM_S8_UINT; }
 D3D12_RESOURCE_DESC description(const Texture& t, D3D12_RESOURCE_FLAGS flags)
 {
@@ -32,6 +35,7 @@ D3D12_RESOURCE_DESC description(const Texture& t, D3D12_RESOURCE_FLAGS flags)
     r.Format = d.Format; r.SampleDesc = {1, 0}; r.Layout = D3D12_TEXTURE_LAYOUT_UNKNOWN; r.Flags = flags;
     return r;
 }
+// Placed-subresource footprints of one texture for copies.
 struct Footprints
 {
     std::vector<D3D12_PLACED_SUBRESOURCE_FOOTPRINT> layout;
@@ -75,6 +79,7 @@ Gpu buffer(ID3D12Device* device, UINT64 size, D3D12_HEAP_TYPE type, D3D12_RESOUR
     Gpu result; check(device->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &d, state, nullptr, IID_PPV_ARGS(&result)), "create transfer buffer");
     return result;
 }
+// Record one transition barrier on the list.
 void transition(ID3D12GraphicsCommandList* list, ID3D12Resource* resource, D3D12_RESOURCE_STATES from, D3D12_RESOURCE_STATES to)
 {
     if (from == to) return;
@@ -123,6 +128,7 @@ Gpu Transfers::upload(const Texture& t, D3D12_RESOURCE_FLAGS flags, D3D12_RESOUR
     transition(list, texture.Get(), D3D12_RESOURCE_STATE_COPY_DEST, finalState);
     return texture;
 }
+// Copy one output to its readback buffer and record its footprint.
 void Transfers::readback(ID3D12Resource* source, D3D12_RESOURCE_STATES current, const Texture& before, const Texture& after, const std::string& name)
 {
     require(device && list && source, "missing readback resource");
@@ -148,6 +154,7 @@ void Transfers::readback(ID3D12Resource* source, D3D12_RESOURCE_STATES current, 
     }
     transition(list, source, D3D12_RESOURCE_STATE_COPY_SOURCE, current);
 }
+// Compare read-back outputs against before/after (colour/velocity gates).
 void Transfers::compare(bool stationaryVelocity)
 {
     const Output* oracleDepth = nullptr;

@@ -1,3 +1,5 @@
+// renderer_fixture checks: example round trip plus one rejection per
+// mutation (version, resources, pass order, history, fallback, ranges).
 #include "fixture.h"
 #include <cmath>
 #include <fstream>
@@ -6,14 +8,18 @@
 #include <stdexcept>
 #include <string>
 using namespace renderer_fixture;
+// Throw with the message when one fixture expectation fails.
 void require(bool b, const char* msg) { if(!b) throw std::runtime_error(msg); }
+// Require read() to reject one mutated fixture text.
 void rejects(const std::string& data, const char* label) {
     try { std::istringstream in(data); read(in); } catch(const std::runtime_error&) { return; }
     throw std::runtime_error(std::string("accepted ")+label);
 }
+// Replace the first occurrence; the mutation must exist.
 std::string replace_one(std::string s,const std::string& from,const std::string& to) {
     auto p=s.find(from); require(p!=std::string::npos,"test mutation missing"); s.replace(p,from.size(),to); return s;
 }
+// Round trip the example, reject 12 mutations, verify draw/skip layout.
 int main() {
  try {
     std::ifstream file(FIXTURE_EXAMPLE, std::ios::binary); require(bool(file),"example not found");

@@ -19,6 +19,7 @@ void check(HRESULT hr, const char *what) {
     throw std::runtime_error(std::string(what) + " HRESULT " +
                              std::to_string(static_cast<unsigned long>(hr)));
 }
+// Per-draw shader constants: matrices, colour/id packing and bounds.
 struct Constants {
   Matrix world, view;
   float color[4];
@@ -42,6 +43,7 @@ ComPtr<ID3DBlob> compile(const char *entry, const char *profile) {
                : "shader compilation failed");
   return code;
 }
+// One D3D11 render target (colour, id or depth) of the reference replay.
 struct Target {
   ComPtr<ID3D11Texture2D> texture, staging;
 };
@@ -97,7 +99,9 @@ void debug_errors(ID3D11InfoQueue *queue) {
   if (bad)
     throw std::runtime_error("D3D11 debug layer reported errors");
 }
+// Injected fault of this run (none by default).
 enum class Fault { none, skipped_draw, alias_main, debug_unavailable, debug_error };
+// Render the scene frames on D3D11, compare with the oracle, optionally dump.
 void run(const Scene &scene, unsigned repeat, Fault fault, const std::string &dump) {
   ComPtr<ID3D11Device> d;
   ComPtr<ID3D11DeviceContext> c;
@@ -329,6 +333,7 @@ void run(const Scene &scene, unsigned repeat, Fault fault, const std::string &du
   std::cout << "Validation passed for " << repeat << " repetitions\n";
 }
 } // namespace
+// Render the example scene; exit 0 oracle-clean, 1 on failure.
 int main(int argc, char **argv) {
   try {
     std::string fixture, dump;

@@ -1,3 +1,5 @@
+// Velocity/colour statistics checks: half decoding, thresholds at
+// 1/256 NDC, coverage continuity and acceptance boundaries.
 #include "velocity.h"
 #include "colour.h"
 #include <stdexcept>
@@ -6,6 +8,7 @@
 
 #define CHECK(condition) do { if (!(condition)) throw std::runtime_error("Check failed: " #condition); } while (false)
 
+// Half/velocity/colour checks: 1/256-NDC threshold, continuity, acceptance edges.
 int main()
 {
     using namespace frozen;

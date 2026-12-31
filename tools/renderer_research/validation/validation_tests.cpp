@@ -1,3 +1,4 @@
+// Oracle self-checks: fault injection per field and grouping run rules.
 #include "validation.h"
 #include <algorithm>
 #include <cstdlib>
@@ -5,9 +6,12 @@
 #include <limits>
 using namespace renderer_validation;
 namespace {
+// Exit(1) with the message when one validation expectation fails.
 void require(bool ok, const char* message) { if (!ok) { std::cerr << message << '\n'; std::exit(1); } }
+// Oracle pixel at (x, y).
 Pixel at(const Image& image, unsigned x, unsigned y) { return image.pixels[y * width + x]; }
 }
+// Oracle pixels/faults and grouping counts, incl. indexable-run edges.
 int main() {
     for (unsigned f = 0; f != 2; ++f) {
         auto a = expected_frame(f);

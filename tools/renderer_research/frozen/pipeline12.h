@@ -1,3 +1,4 @@
+// D3D12 pipeline reconstruction for one frozen draw (see Pipeline::bind).
 #pragma once
 #include "format.h"
 #include <d3d12.h>
@@ -10,6 +11,7 @@ struct Transfers;
 // fence completes. Throws std::runtime_error for unsupported or invalid input.
 struct Pipeline
 {
+    // Build and bind PSO, tables and state for one draw (throws on bad input).
     void bind(Transfers&, const Draw&);
     Microsoft::WRL::ComPtr<ID3D12PipelineState> pso;
     Microsoft::WRL::ComPtr<ID3D12RootSignature> root;

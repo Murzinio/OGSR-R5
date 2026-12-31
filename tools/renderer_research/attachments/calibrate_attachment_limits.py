@@ -19,10 +19,12 @@ import attachment_compare as ac
 METRICS = ac.FULL_GATE_METRICS
 
 
+# One calibration input problem; aborts with exit code 2.
 class CalibrationError(Exception):
     pass
 
 
+# Load one JSON report strictly; failures become CalibrationError.
 def _load_json(path):
     try:
         return ac.strict_loads(Path(path).read_text(encoding="utf-8"))
@@ -30,12 +32,14 @@ def _load_json(path):
         raise CalibrationError(f"{path}: {e}") from e
 
 
+# Metric groups of one format: depth+stencil for depth formats, else color.
 def _groups(format_name):
     if format_name in ("d24_unorm_s8_uint", "d32_float_s8x24_uint"):
         return ("depth", "stencil")
     return ("color",)
 
 
+# Expected measured targets and not-applicable ids of an expectation.
 def _expected(expect):
     targets = {}
     not_applicable = set()
@@ -54,6 +58,7 @@ def _expected(expect):
     return targets, not_applicable
 
 
+# Validate one ungated diagnostic report; returns its measured metrics.
 def _validate_report(path, expect, expected_targets, expected_na):
     report = _load_json(path)
     if not isinstance(report, dict):
@@ -134,6 +139,7 @@ def _validate_report(path, expect, expected_targets, expected_na):
     return measured
 
 
+# Per-target limits: the maximum metric observed across all reports.
 def calibrate(expectation_path, report_paths):
     expect = ac.load_expectation(expectation_path)
     expected_targets, expected_na = _expected(expect)
@@ -165,6 +171,7 @@ def calibrate(expectation_path, report_paths):
     return limits
 
 
+# CLI: write limits from explicit calibration reports; exit 0/2.
 def main(argv=None):
     parser = argparse.ArgumentParser(
         description="Derive complete attachment tolerances from explicit calibration reports.")

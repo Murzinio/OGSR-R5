@@ -20,10 +20,12 @@ HERE = Path(__file__).resolve().parent
 W, H = 2, 1
 
 
+# Load one named expectation JSON beside this test file.
 def load_expectation(name):
     return ac.load_expectation(HERE / name)
 
 
+# Write one synthetic dump side (zero raws, per-target TAA state).
 def write_side(path, expect, mutate=None):
     path = Path(path)
     path.mkdir(parents=True)
@@ -82,6 +84,7 @@ def write_side(path, expect, mutate=None):
             manifest.write(json.dumps(record, allow_nan=False) + "\n")
 
 
+# The dump record for one (frame, view, stage, role) in synthetic lines.
 def dump_record(lines, frame, view, stage, role):
     return next(
         record for record in lines
@@ -91,14 +94,18 @@ def dump_record(lines, frame, view, stage, role):
     )
 
 
+# Temp-dir A/B compare runner for profile and calibration cases.
 class Workspace(unittest.TestCase):
+    # Create the temp root for one test.
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.root = Path(self.tmp.name)
 
+    # Remove the temp root.
     def tearDown(self):
         self.tmp.cleanup()
 
+    # Write both sides (with mutations) and compare with same-phase on.
     def compare(self, expectation, mutate_a=None, mutate_b=None, **kwargs):
         for side in ("a", "b"):
             shutil.rmtree(self.root / side, ignore_errors=True)
@@ -110,7 +117,9 @@ class Workspace(unittest.TestCase):
         )
 
 
+# Expectation profiles: exact plane sets, AA and resolution contracts.
 class Profiles(Workspace):
+    # cordon_preview: 11 targets, no pip, no post_aa; identical pair measures clean.
     def test_preview_exact_plane_set_is_positive(self):
         expect = load_expectation("cordon_preview.json")
         self.assertEqual(len(expect["targets"]), 11)
@@ -120,9 +129,11 @@ class Profiles(Workspace):
         self.assertEqual(report["failures"], [])
         self.assertEqual(report["status"], "measured")
 
+    # Removing pre_aa/scene_color fails missing_record; adding a pip scope fails extra_record.
     def test_preview_rejects_missing_and_extra_planes(self):
         expect = load_expectation("cordon_preview.json")
 
+        # Remove the pre_aa/scene_color record and its file from side B.
         def remove_pre_aa(lines, files):
             record = dump_record(lines, 80, "main", "pre_aa", "scene_color")
             lines.remove(record)
@@ -131,6 +142,7 @@ class Profiles(Workspace):
         missing = self.compare(expect, mutate_b=remove_pre_aa)
         self.assertIn("missing_record", {f["code"] for f in missing["failures"]})
 
+        # Add a pip_out/scope_color dump cloned from the main gbuffer colour.
         def add_pip(lines, files):
             record = copy.deepcopy(
                 dump_record(lines, 80, "main", "gbuffer", "color"))
@@ -150,9 +162,11 @@ class Profiles(Workspace):
         extra = self.compare(expect, mutate_b=add_pip)
         self.assertIn("extra_record", {f["code"] for f in extra["failures"]})
 
+    # TAA mode plus doubled display size fail wrong_aa_mode and wrong_resolution.
     def test_preview_rejects_wrong_aa_and_non_native_size(self):
         expect = load_expectation("cordon_preview.json")
 
+        # Set TAA mode and a doubled display size on the gbuffer colour record.
         def wrong_profile(lines, files):
             record = dump_record(lines, 80, "main", "gbuffer", "color")
             record["taa"]["aa_mode"] = "taa"
@@ -163,6 +177,7 @@ class Profiles(Workspace):
         self.assertIn("wrong_aa_mode", codes)
         self.assertIn("wrong_resolution", codes)
 
+    # cordon: 19 targets with pip and post_aa/taa_history_out; identical pair clean.
     def test_full_profile_preserves_taa_pip_plane_contract(self):
         expect = load_expectation("cordon.json")
         self.assertEqual(len(expect["targets"]), 19)
@@ -173,9 +188,11 @@ class Profiles(Workspace):
         report = self.compare(expect)
         self.assertEqual(report["failures"], [])
 
+    # Replacing base_color with a dlssg_bridge error fails unexpected_error.
     def test_full_rejects_frame_generation_bridge_error(self):
         expect = load_expectation("cordon.json")
 
+        # Replace base_color with the dlssg_bridge_base_rt error record.
         def bridge_active(lines, files):
             record = dump_record(lines, 80, "main", "pre_present", "base_color")
             lines.remove(record)
@@ -191,7 +208,9 @@ class Profiles(Workspace):
         self.assertIn("unexpected_error", codes)
 
 
+# Calibration limits are the exact maxima of diagnostic reports.
 class Calibration(Workspace):
+    # Compare one synthetic pair into an ungated diagnostic report.
     def report(self, name, expectation, mutate_b=None):
         side_a = self.root / name / "a"
         side_b = self.root / name / "b"
@@ -202,9 +221,11 @@ class Calibration(Workspace):
             require_same_phase=True, require_full_gate=False,
         )
 
+    # One differing byte gives max_abs 1/255 and ratio 0.5; limits gate, zero max_abs rejects.
     def test_limits_are_exact_calibration_maxima(self):
         expect = load_expectation("cordon_preview.json")
 
+        # Change byte 0 of gbuffer colour to 1 and refresh its FNV.
         def differ(lines, files):
             record = dump_record(lines, 80, "main", "gbuffer", "color")
             raw = bytearray(files[record["file"]])
@@ -239,6 +260,7 @@ class Calibration(Workspace):
         self.assertEqual(rejected["status"], "gate_failed")
         self.assertIn("tolerance_exceeded", {f["code"] for f in rejected["failures"]})
 
+    # cordon calibration yields 18 limits; pip/gbuffer/velocity excluded as NA.
     def test_full_profile_calibration_covers_every_measured_target(self):
         expect = load_expectation("cordon.json")
         report = self.report("full", expect)
@@ -248,6 +270,7 @@ class Calibration(Workspace):
         self.assertEqual(len(limits), 18)
         self.assertNotIn("pip/gbuffer/velocity", limits)
 
+    # A report missing p99 and a gated-mode report raise CalibrationError.
     def test_calibration_rejects_incomplete_and_gated_reports(self):
         expect = load_expectation("cordon_preview.json")
         report = self.report("zero", expect)

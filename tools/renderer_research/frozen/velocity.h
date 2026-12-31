@@ -1,3 +1,5 @@
+// Frozen velocity evidence: binary16 decoding plus per-sample NDC/pixel
+// error statistics with coverage and continuity rules.
 #pragma once
 #include <cmath>
 #include <cstddef>
@@ -15,16 +17,20 @@ inline double halfValue(uint16_t bits)
             std::numeric_limits<double>::infinity()) : std::ldexp(double(1024 + fraction), int(exponent) - 25);
     return bits & 0x8000 ? -value : value;
 }
+// Little-endian binary16 pattern at one byte pointer.
 inline uint16_t halfBits(const unsigned char* p) { return uint16_t(p[0]) | (uint16_t(p[1]) << 8); }
+// True when the 3 depth bytes changed (stencil alone does not count).
 inline bool depthCovered(const unsigned char* before, const unsigned char* after)
 {
     return before[0] != after[0] || before[1] != after[1] || before[2] != after[2];
 }
+// One velocity sample: actual/expected plus NDC and pixel errors.
 struct VelocitySample
 {
     size_t subresource{}, x{}, y{};
     double actual[2]{}, expected[2]{}, ndcError[2]{}, pixelError[2]{};
 };
+// Velocity error statistics with coverage/continuity accounting.
 struct VelocityStats
 {
     size_t pixels{}, differing{}, nonfinite{}, signedZeroOnly{}, aboveThreshold{}, unchangedMismatch{};
@@ -32,6 +38,7 @@ struct VelocityStats
     bool hasFirst{}, hasWorst{};
     VelocitySample first{}, worst{};
     double worstError{};
+    // Fold one velocity sample (with optional previous pair) into the statistics.
     void add(const unsigned char* actual, const unsigned char* expected, size_t subresource,
         size_t x, size_t y, size_t width, size_t height, bool covered = true,
         const unsigned char* previousActual = nullptr, const unsigned char* previousExpected = nullptr)

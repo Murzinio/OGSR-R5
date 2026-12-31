@@ -15,9 +15,13 @@
 
 using Microsoft::WRL::ComPtr;
 namespace {
+// Throw with the text when one replay expectation fails.
 void require(bool ok, const char* text) { if (!ok) throw std::runtime_error(text); }
+// Throw with text + HRESULT when a D3D12 call failed.
 void check(HRESULT hr, const char* text) { if (FAILED(hr)) throw std::runtime_error(std::string(text) + " HRESULT " + std::to_string(static_cast<unsigned long>(hr))); }
+// RAII fence event handle.
 struct Event { HANDLE value = CreateEventW(nullptr, FALSE, FALSE, nullptr); ~Event() { if (value) CloseHandle(value); } };
+// Create one upload-heap buffer holding the given bytes.
 ComPtr<ID3D12Resource> buffer(ID3D12Device* device, const frozen::Bytes& data) {
     require(!data.empty() && data.size() <= UINT_MAX, "invalid geometry buffer size");
     D3D12_HEAP_PROPERTIES heap{}; heap.Type = D3D12_HEAP_TYPE_UPLOAD; heap.CreationNodeMask = heap.VisibleNodeMask = 1;
@@ -25,6 +29,7 @@ ComPtr<ID3D12Resource> buffer(ID3D12Device* device, const frozen::Bytes& data) {
     ComPtr<ID3D12Resource> result; check(device->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &desc, D3D12_RESOURCE_STATE_GENERIC_READ, nullptr, IID_PPV_ARGS(&result)), "create geometry buffer");
     void* mapped = nullptr; D3D12_RANGE read{0, 0}; check(result->Map(0, &read, &mapped), "map geometry buffer"); std::memcpy(mapped, data.data(), data.size()); result->Unmap(0, nullptr); return result;
 }
+// Require the draw's VB/IB/index-range geometry shape.
 void geometry(const frozen::Draw& d) {
     require(d.indexFormat == DXGI_FORMAT_R16_UINT || d.indexFormat == DXGI_FORMAT_R32_UINT, "invalid index format");
     const size_t unit = d.indexFormat == DXGI_FORMAT_R16_UINT ? 2 : 4;
@@ -49,11 +54,13 @@ D3D12_DEPTH_STENCIL_VIEW_DESC dsv(const frozen::Draw& d) {
     else if (d.dsv.ViewDimension == D3D11_DSV_DIMENSION_TEXTURE2DARRAY) { v.ViewDimension = D3D12_DSV_DIMENSION_TEXTURE2DARRAY; auto a = d.dsv.Texture2DArray; require(a.MipSlice < d.depthBefore.desc.MipLevels && a.ArraySize && a.FirstArraySlice < d.depthBefore.desc.ArraySize && a.ArraySize <= d.depthBefore.desc.ArraySize - a.FirstArraySlice, "invalid DSV array"); v.Texture2DArray.MipSlice = a.MipSlice; v.Texture2DArray.FirstArraySlice = a.FirstArraySlice; v.Texture2DArray.ArraySize = a.ArraySize; }
     else throw std::runtime_error("unsupported DSV dimension"); return v;
 }
+// Print stored debug messages; true when any error was stored.
 bool debug(ID3D12InfoQueue* q) {
     bool bad = false;
     for (UINT64 i = 0; i < q->GetNumStoredMessagesAllowedByRetrievalFilter(); ++i) { SIZE_T n = 0; check(q->GetMessage(i, nullptr, &n), "debug message size"); std::vector<char> storage(n); auto m = reinterpret_cast<D3D12_MESSAGE*>(storage.data()); check(q->GetMessage(i, m, &n), "debug message"); if (m->Severity <= D3D12_MESSAGE_SEVERITY_WARNING) { std::cerr << "D3D12 " << (m->Severity == D3D12_MESSAGE_SEVERITY_WARNING ? "warning: " : "error: ") << m->pDescription << '\n'; if (m->Severity != D3D12_MESSAGE_SEVERITY_WARNING) bad = true; } }
     return bad;
 }
+// Require the stationary-velocity profile shape of one draw.
 void stationaryProfile(const frozen::Draw& d) {
     require(d.view == 1 && d.ordinal != UINT_MAX && d.targets.size() == 4, "stationary velocity requires main opaque draw with four targets");
     require(d.viewport.TopLeftX == 0 && d.viewport.TopLeftY == 0 && d.viewport.Width == 2560 && d.viewport.Height == 1440 && d.viewport.MinDepth == 0 && d.viewport.MaxDepth == 1, "stationary velocity requires full viewport");
@@ -91,6 +98,7 @@ void run(const frozen::Draw& draw, bool skip, bool stationaryVelocity, ID3D12Dev
     check(list->Close(), "close command list"); ID3D12CommandList* lists[]{list.Get()}; queue->ExecuteCommandLists(1, lists); native12::retire(queue.Get(), fence.Get(), device, event.value, 1); t.compare(stationaryVelocity);
 }
 }
+// Replay captured draws on D3D12 (WARP default); exit 0 clean.
 int wmain(int argc, wchar_t** argv) {
     bool skip = false, history = false, stationaryVelocity = false, valid = argc >= 2;
     for (int i = 2; i < argc; ++i) {
