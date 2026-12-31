@@ -205,6 +205,7 @@ def analyze_strict(text, **kwargs):
 
 # Dynamic-record coverage, digests and tolerance modes.
 class DynamicInventoryTests(unittest.TestCase):
+    # Frame 7 fixture: 3 draws, 4 casts, unknowns counted literally per field.
     def test_positive_counts_unknowns_and_digests(self):
         result = analyze()
         self.assertEqual(result['frame'], 7)
@@ -223,9 +224,11 @@ class DynamicInventoryTests(unittest.TestCase):
         self.assertEqual(len(result['draw']['identity_sha256']), 64)
         self.assertEqual(len(result['cast']['transform_sha256']), 64)
 
+    # Comparing the fixture analysis with itself yields no differences.
     def test_self_pair_matches(self):
         self.assertEqual(dynamic_inventory.compare(analyze(), analyze()), [])
 
+    # Moving one cast translation 2.500 to 2.750 changes only the transform digest.
     def test_transform_only_difference_is_separate_from_identity(self):
         base = analyze()
         moved = analyze(LOG.replace(DYN_CAST_MAIN1, DYN_CAST_MAIN1.replace(
@@ -237,6 +240,7 @@ class DynamicInventoryTests(unittest.TestCase):
         self.assertTrue(any('transform_sha256' in d for d in diffs), diffs)
         self.assertFalse(any('identity_sha256' in d for d in diffs), diffs)
 
+    # LOD bits 3f800000 to 3f800001 change only the transform digest.
     def test_lod_bits_difference_is_transform_group(self):
         base = analyze()
         lod = analyze(LOG.replace(DYN_DRAW_PIP0, DYN_DRAW_PIP0.replace('3f800000', '3f800001')))
@@ -244,6 +248,7 @@ class DynamicInventoryTests(unittest.TestCase):
         diffs = dynamic_inventory.compare(base, lod)
         self.assertTrue(any('transform_sha256' in d for d in diffs), diffs)
 
+    # Object id, model and geometry-range mutations each change the identity digest.
     def test_identity_difference_in_object_model_and_geometry(self):
         base = analyze()
         cases = [
@@ -260,6 +265,7 @@ class DynamicInventoryTests(unittest.TestCase):
                 diffs = dynamic_inventory.compare(base, analyze(changed))
                 self.assertTrue(any('identity_sha256' in d for d in diffs), diffs)
 
+    # A 63-char model name validates by digest; a wrong digest changes identity.
     def test_truncated_model_name_uses_canonical_digest(self):
         long_name = 'a' * 63  # stored length: may be truncated, digest is canonical
         row = DYN_DRAW_MAIN0.replace(MODEL_B, long_name)
@@ -271,6 +277,7 @@ class DynamicInventoryTests(unittest.TestCase):
         diffs = dynamic_inventory.compare(result, analyze(other))
         self.assertTrue(any('identity_sha256' in d for d in diffs), diffs)
 
+    # Dropped, mispointed, duplicated and swapped DYNINV records all raise.
     def test_bad_logs_rejected(self):
         cases = [
             # A dynamic fallback loses its DYNINV draw record (counts adjusted).
@@ -334,6 +341,7 @@ class DynamicInventoryTests(unittest.TestCase):
                     self.assertRaises(ValueError):
                 analyze(case)
 
+    # Rewriting every frame 7 to 8 either raises or reports a frame difference.
     def test_pair_frame_mismatch(self):
         other = LOG
         for prefix in ('R4DRAW begin 7', 'R4DRAW end 7', 'LEVELINV begin draw 7',
@@ -350,11 +358,13 @@ class DynamicInventoryTests(unittest.TestCase):
             return
         self.assertIn('frame differs', dynamic_inventory.compare(analyze(), other_result))
 
+    # The old log analyzes with no matrices keys in the report.
     def test_default_preserves_old_logs_without_matrices(self):
         result = analyze()
         self.assertNotIn('matrices', result)
         self.assertNotIn('matrix_tolerances', result)
 
+    # Aligned DYNMAT rows pass: 3 draw and 4 cast matrices, word 12 is 1.0f.
     def test_require_matrices_passes_aligned_log(self):
         result = analyze_strict(build_strict_log(), require_matrices=True)
         self.assertEqual(len(result['matrices']['draw']), 3)
@@ -362,6 +372,7 @@ class DynamicInventoryTests(unittest.TestCase):
         self.assertEqual(result['matrices']['draw'][0]['words'][12],
                          struct.unpack('<I', struct.pack('<f', 1.0))[0])
 
+    # Missing, unknown, extra, nonfinite, non-affine and disagreeing matrices raise.
     def test_require_matrices_fails_closed(self):
         key = ('cast', 'main', 2, 1)
         cases = [
@@ -394,6 +405,7 @@ class DynamicInventoryTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             analyze_strict('\n'.join(lines) + '\n', require_matrices=True)
 
+    # Tolerance objects need exactly the three finite nonnegative numeric keys.
     def test_matrix_tolerances_validate_shape(self):
         good = {'translation_m': 0.5, 'basis_abs': 0.25, 'lod_abs': 0.0}
         self.assertEqual(dynamic_inventory.validate_matrix_tolerances(good),
@@ -409,6 +421,7 @@ class DynamicInventoryTests(unittest.TestCase):
             with self.subTest(bad=bad), self.assertRaises(ValueError):
                 dynamic_inventory.validate_matrix_tolerances(bad)
 
+    # Unknown object/model evidence raises; known evidence reports the tolerances.
     def test_matrix_tolerances_require_full_evidence(self):
         tol = {'translation_m': 1.0, 'basis_abs': 1.0, 'lod_abs': 1.0}
         # Strict log still has unknown gameplay objects / model digests.
@@ -418,6 +431,7 @@ class DynamicInventoryTests(unittest.TestCase):
                                 matrix_tolerances=tol)
         self.assertEqual(result['matrix_tolerances'], tol)
 
+    # Drift inside 0.5/0.25/1e-6 passes tolerantly and still differs exactly.
     def test_matrix_tolerances_pair_within_and_beyond_bounds(self):
         tol = {'translation_m': 0.5, 'basis_abs': 0.25, 'lod_abs': 1e-6}
         key = ('cast', 'main', 2, 1)
@@ -477,6 +491,7 @@ class DynamicInventoryTests(unittest.TestCase):
                                             mat_changes={key: {11: 1.0}}),
                            matrix_tolerances=tol)
 
+    # Per-object tolerances accept decimal/int ids and reject bad shapes and ids.
     def test_object_tolerances_validate_shape(self):
         good = {'translation_m': 0.5, 'basis_abs': 0.25, 'lod_abs': 0.0}
         self.assertEqual(dynamic_inventory.validate_object_tolerances({}), {})
@@ -506,6 +521,7 @@ class DynamicInventoryTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             dynamic_inventory.validate_object_tolerances({'42': good, 42: good})
 
+    # Duplicate ids/keys, leading zeros, unknown ids and NaN/Infinity all reject.
     def test_object_tolerances_load_rejects_bad_json(self):
         good = '{"translation_m": 0.5, "basis_abs": 0.25, "lod_abs": 0.0}'
         cases = [
@@ -541,6 +557,7 @@ class DynamicInventoryTests(unittest.TestCase):
                             dynamic_inventory.load_object_tolerances(path),
                             expected)
 
+    # Object 123 may drift within its bounds; unlisted objects stay bit-exact.
     def test_object_tolerances_pair_allowed_disallowed_and_exact(self):
         tol123 = {123: {'translation_m': 0.5, 'basis_abs': 0.25,
                         'lod_abs': 1e-6}}
@@ -631,6 +648,7 @@ class DynamicInventoryTests(unittest.TestCase):
         self.assertNotIn('object_tolerances', analyze_strict(
             build_strict_log(), require_matrices=True))
 
+    # Unknown metadata, affine words, geometry and record order stay exact.
     def test_object_tolerances_reject_metadata_affine_geometry_order(self):
         tol = {}
         # Missing metadata: unknown object, unknown digest, unknown model.
@@ -678,6 +696,7 @@ class DynamicInventoryTests(unittest.TestCase):
             dynamic_inventory.compare_matrices(
                 base, base, global_tol, object_tolerances=tol)
 
+    # CLI: object-tolerance file admits 123's drift and rejects other objects'.
     def test_cli_object_tolerances(self):
         key = ('cast', 'main', 2, 1)  # object 123
         key9 = ('draw', 'main', 0, 0)  # object 9
@@ -770,6 +789,7 @@ class DynamicInventoryTests(unittest.TestCase):
                 self.assertFalse(run.stdout)
                 self.assertIn('error:', run.stderr)
 
+    # CLI: old log passes by default, fails --require-matrices, pair flags behave.
     def test_cli_matrix_flags(self):
         with tempfile.TemporaryDirectory() as temp:
             log = Path(temp) / 'game.log'
@@ -824,6 +844,7 @@ class DynamicInventoryTests(unittest.TestCase):
             self.assertEqual(run.returncode, 1)
             self.assertFalse(run.stdout)
 
+    # CLI: exit 0 with JSON counts; an identical pair reports match.
     def test_cli_exit_codes_and_json_report(self):
         with tempfile.TemporaryDirectory() as temp:
             log = Path(temp) / 'game.log'
