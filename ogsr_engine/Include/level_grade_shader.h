@@ -3,7 +3,7 @@
 #include "level_r4_aces_shader.h"
 
 // level_grade_shader.h — native presentation grade pass shader
-// (N8 M1 1I-GPU). Assembles a single HLSL source at compile time.
+// Assembles a single HLSL source at compile time.
 //
 // Fullscreen triangle (SV_VertexID, no input layout, no depth) that
 // starts with the exposure-scaled scene colour (t0) and applies one
@@ -15,14 +15,13 @@
 // through this shader. The live main ACES opt-in uses R4's display
 // transform and its display-domain blend_soft when bloom is consumed.
 //
-// Opt-in only (-level_grade_present). Rest-of-M1: with the token on,
-// the deferred display pass writes linear colour (PSDisplayLinear),
-// so this pass owns display mapping on that path. Without the token
-// the deferred provisional gamma remains the frame's display map.
+// Opt-in only (-level_grade_present). With the token on, the deferred
+// display pass writes linear colour (PSDisplayLinear), so this pass owns
+// display mapping on that path. Without the token the deferred provisional
+// gamma remains the frame's display map.
 //
 // The main scene is loaded at mip 0. When the current frame has eligible
 // SSFX bloom, the half-res combine is sampled at display UVs.
-// Author: Muse Wonder (muse-wonder-1.0, T3 Code)
 
 namespace level_grade_shader
 {
