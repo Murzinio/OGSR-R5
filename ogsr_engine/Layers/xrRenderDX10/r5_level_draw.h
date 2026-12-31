@@ -7,6 +7,7 @@
 namespace r5
 {
 
+// Fault injection for one level draw: omit or shift a single draw for diagnostics.
 enum class LevelDrawFaultKind : std::uint8_t
 {
     None = 0,
@@ -14,33 +15,34 @@ enum class LevelDrawFaultKind : std::uint8_t
     Shift,
 };
 
+// One injected fault and the draw ordinal it applies to.
 struct LevelDrawFault
 {
     LevelDrawFaultKind kind = LevelDrawFaultKind::None;
     std::uint32_t omitOrdinal = 0;
 };
 
+// Optional fault for one view submission.
 struct LevelDrawOptions
 {
     LevelDrawFault fault{};
 };
 
+// Copies a complete view into bounded backend-owned storage. Returns true only after the copy succeeds.
 bool enqueueLevelView(const level_view::View& view, const LevelDrawOptions& options = {});
 
-// N3 live producer. Returns true only after the complete view is copied into
-// bounded backend-owned storage. An accepted sampled view has a non-empty
-// directory; an empty directory records no image evidence.
+// Drops live views whose producer went away. An accepted sampled view has a non-empty directory; an empty directory records no image evidence.
 void discardOrphanLiveViews();
 // Highest per-frame upload arena use and its page count since start.
 void levelArenaPeak(unsigned long long& bytes, unsigned& pages);
 unsigned long long levelArenaLast(); // use of the last recorded frame
+// Enqueues a live view for the current frame. Returns false when the backend is inactive.
 bool enqueueLiveView(const level_view::View& view);
 
-// N8 M1 GA crash diagnostic: after a failed enqueueLiveView, the first
-// rejecting guard name, its draw ordinal (-1 when none), and the sticky
-// HRESULT the backend poisoned with.
+// After a failed enqueueLiveView, reports the first rejecting guard name, its draw ordinal (-1 when none), and the sticky backend error.
 void liveRejectInfo(const char** guard, int* ordinal, long* hr);
 
+// Receipt of the latest successful live present.
 struct LevelLivePresent
 {
     std::uint32_t deviceFrame = 0;
@@ -50,7 +52,7 @@ struct LevelLivePresent
     bool hasPip = false;
     std::uint32_t pipDraws = 0;
     std::uint64_t pipDigest = 0;
-    // N8 M1 fix F2: latest folded per-frame exposure (LEVELGRADE).
+    // Latest folded per-frame exposure.
     bool exposureValid = false;
     std::uint32_t exposureFrame = 0;
     std::uint32_t exposureGeneration = 0;

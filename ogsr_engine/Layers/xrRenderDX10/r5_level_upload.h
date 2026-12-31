@@ -4,25 +4,19 @@
 
 namespace r5
 {
+// Starts a new native level generation and resets its arena high-water marks. A generation counter at its limit fails the load instead of wrapping.
 bool levelBegin();
+// Uploads a vertex or index buffer from the selected geometry set. Use the returned hash only if the upload succeeds.
 bool levelBuffer(bool alternate, bool indices, std::uint32_t id,
     const void* src, std::uint32_t bytes, std::uint64_t& verifiedHash);
+// Finishes registration. On reload it rejects a stale handle that still resolves, even if the new buffers loaded successfully.
 bool levelEnd();
+// Waits for the direct queue before releasing level resources. It saves a buffer handle so the next load can test for stale references.
 bool levelUnload();
-// After GPU idle, drops the live renderer's resident caches; catalog and textures stay.
+// Drops resident renderer caches after GPU idle. The catalog and textures survive.
 bool releaseLiveCaches();
 
-// N5 level-life evidence (M2/M3): one occupancy snapshot of the native
-// level generation, computed live from the backends on every call (no
-// static logging here). fence/completed hold the most recent measured
-// unload/drain signal (g.fenceNext - 1 after the wait) and the actual
-// completed value at that wait; loads keep the previous drained value.
-// arenaBytes/arenaDesc are the per-generation maximum per-frame arena
-// usage, reset at successful levelBegin and sampled after all recording
-// before commit on the live path only. stale is 1 only when the previous
-// generation's first buffer handle was proven rejected (E_INVALIDARG/null)
-// while its replacement resolved at this generation's successful levelEnd;
-// the first generation reports 0. A reused stale handle fails the load.
+// Reports current resource counts and arena peaks for this generation. The fence pair belongs to the last drain and survives the next load. A zero stale flag on the first load means there was no previous handle to check.
 struct LevelLife
 {
     unsigned long long gen{};
@@ -39,5 +33,6 @@ struct LevelLife
     unsigned long long stale{};
 };
 
+// Samples live backend counters on demand.
 LevelLife levelLife();
 } // namespace r5
