@@ -61,6 +61,7 @@ UINT g_width = 0;
 UINT g_height = 0;
 bool g_pending = false;
 
+// Drops the pending DX12 capture and releases its cached readback allocation.
 void ResetPixels12() noexcept
 {
     g_readback.Reset();

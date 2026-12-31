@@ -1,6 +1,6 @@
 #pragma once
 #include "../../Include/r5_diag_gate.h"
-// N3 live-mode gate: true only on a native renderer started with the exact
+// The live renderer requires the exact
 // case-sensitive -level_live token. The token parse is cached once; the
 // g_r5_native check stays live so late renderer selection is honoured.
 // Included from main-thread translation units after stdafx.h.
@@ -12,9 +12,9 @@ extern ENGINE_API bool g_r5_native;
 
 namespace r5 {
 
-// N8 M1 legacy N7 regression mode: exact -level_legacy_n7 token. Bypasses
-// N8 jitter and the downstream N8 passes so the frozen pre-N8 checker pins
-// run against the original reduced path. Never set for real N8 tests.
+// Enables the frozen regression path with the exact -level_legacy_n7 token. Bypasses
+// Presentation jitter and the downstream effects so the frozen checker can
+// run against the original reduced path.
 inline bool legacyN7Mode() {
     static const bool token = [] {
         int argc = 0;
@@ -32,6 +32,7 @@ inline bool legacyN7Mode() {
     return token;
 }
 
+// Selects the native static traversal only for a native renderer launched with the exact -level_live token.
 inline bool liveStaticMode() {
     static const bool levelLiveToken = [] {
         int argc = 0;

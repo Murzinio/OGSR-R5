@@ -13,6 +13,7 @@
 
 namespace r5_sampler
 {
+// Uses the live world sampler bias for native-only draws and the supplied compatibility bias otherwise.
 inline float mainMipBias(float hybrid = 0.f) noexcept
 {
     return level_interactive::nativeOnly() ? level_texture::instance().sampler.mipBias : hybrid;
@@ -26,6 +27,7 @@ struct Built
     float bias;
 };
 inline Built gradeBuilt{}, postPpBuilt{};
+// Records the effective mip bias at pipeline creation so diagnostics can compare it with current settings.
 inline void note(Built& built) noexcept
 {
     ++built.count;

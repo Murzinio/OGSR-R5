@@ -20,6 +20,8 @@
 namespace r5::native
 {
 template <std::size_t Slots>
+// Owns per-slot bloom render targets and the graphics pipelines that filter them.
+// The caller retires the frame slot before recording another bloom chain into it.
 class PostBloom
 {
     static_assert(Slots > 0);
@@ -321,6 +323,7 @@ public:
 
     // Only read the current slot after successfully recording the corresponding pass.
     ID3D12Resource* mapOutput(std::size_t slot) const { return mapTargets_[slot].Get(); }
+    // Reports borrowed outputs of the threshold, pyramid and final combine passes for readback.
     ID3D12Resource* buildOutput(std::size_t slot) const { return buildTargets_[slot].Get(); }
     ID3D12Resource* downsampleOutput(std::size_t slot, std::size_t i) const
     {
@@ -334,6 +337,7 @@ public:
 
     ID3D12Resource* combineOutput(std::size_t slot) const { return combineTargets_[slot].Get(); }
 
+    // Counts allocated bloom targets across all frame slots for device lifetime diagnostics.
     std::size_t resourceCount() const
     {
         std::size_t count = 0;
@@ -378,6 +382,7 @@ private:
     static constexpr UINT kDownsampleCount = static_cast<UINT>(level_post_bloom::downsampleDivisors.size());
     using Texture = Microsoft::WRL::ComPtr<ID3D12Resource>;
 
+    // Owns one compiled bloom variant and its shader-visible input heap.
     struct Pipeline
     {
         Microsoft::WRL::ComPtr<ID3D12RootSignature> root;
@@ -388,6 +393,7 @@ private:
         UINT rtvStride = 0;
     };
 
+    // Binds the selected bloom variant and maps its input table for the following draw.
     static void bindPipeline(ID3D12GraphicsCommandList* list, const Pipeline& pipeline)
     {
         ID3D12DescriptorHeap* heaps[]{pipeline.srvHeap.Get()};
@@ -397,6 +403,7 @@ private:
         list->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
     }
 
+    // Draws one full-screen triangle with viewport and scissor sized in destination pixels.
     static void draw(ID3D12GraphicsCommandList* list, level_post_bloom::Extent extent,
         std::span<const float> constants, D3D12_GPU_DESCRIPTOR_HANDLE srv, D3D12_CPU_DESCRIPTOR_HANDLE rtv)
     {
@@ -411,6 +418,7 @@ private:
         list->DrawInstanced(3, 1, 0, 0);
     }
 
+    // Checks that a reused target has the required two-dimensional extent and format.
     static bool matches(ID3D12Resource* texture, level_post_bloom::Extent extent, DXGI_FORMAT format)
     {
         if (!texture)
@@ -422,6 +430,7 @@ private:
             !(desc.Flags & D3D12_RESOURCE_FLAG_DENY_SHADER_RESOURCE);
     }
 
+    // Transitions the whole bloom image between render-target and shader-read access.
     static D3D12_RESOURCE_BARRIER transition(ID3D12Resource* texture,
         D3D12_RESOURCE_STATES before, D3D12_RESOURCE_STATES after)
     {
@@ -431,6 +440,7 @@ private:
         return barrier;
     }
 
+    // Reuses a matching target or allocates one in default GPU memory for the requested extent.
     static HRESULT ensureTarget(ID3D12Device* device, Texture& current,
         level_post_bloom::Extent extent, D3D12_CPU_DESCRIPTOR_HANDLE rtv)
     {
@@ -460,6 +470,7 @@ private:
         return S_OK;
     }
 
+    // Creates the root signature and graphics pipeline for a bloom kernel on first use.
     static HRESULT ensurePipeline(ID3D12Device* device, Pipeline& current, Stage stage)
     {
         if (current.pso)

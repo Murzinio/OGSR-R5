@@ -1,6 +1,6 @@
 #pragma once
 
-// r5_native_local_targets.h — N7 M4 shared local-light depth array ("r5").
+// r5_native_local_targets.h — shared local-light depth array ("r5").
 //
 // Author — Muse Spark 1.3 (T3 Code harness).
 //
@@ -60,6 +60,7 @@
 namespace r5::native
 {
 
+// Owns the per-batch local-light depth array and its slice DSVs; tile edges are independent of array extent.
 class LocalTargets
 {
 public:
@@ -77,9 +78,11 @@ public:
     static_assert(kMaxReadbackBytes > UINT64{kSlices} * level_local::kPreviewMaxEdge *
         level_local::kPreviewMaxEdge * 4ull);
 
+    // Owns the optional depth-array readback and per-slice placement metadata until retirement.
     class Capture
     {
     public:
+        // Starts without readback storage and keeps capture buffers under one owner.
         Capture() = default;
         Capture(const Capture&) = delete;
         Capture& operator=(const Capture&) = delete;
@@ -114,6 +117,7 @@ public:
             }
             return *this;
         }
+        // Releases the capture's CPU mappings and readback allocation.
         ~Capture() = default;
 
         // Drops the previous read validity first: read() stays
@@ -322,6 +326,7 @@ public:
     private:
         friend class LocalTargets;
 
+        // Describes a depth texture array with one fixed-size slice per lamp in a batch.
         static D3D12_RESOURCE_DESC arrayDesc(UINT arrayEdge) noexcept
         {
             D3D12_RESOURCE_DESC desc{};
@@ -337,6 +342,7 @@ public:
             return desc;
         }
 
+        // Checks the depth-copy footprint against the selected array tier and expected row layout.
         static bool validDepthFootprint(
             const D3D12_SUBRESOURCE_FOOTPRINT& footprint,
             UINT rows, UINT arrayEdge) noexcept
@@ -358,6 +364,7 @@ public:
                     D3D12_TEXTURE_DATA_PITCH_ALIGNMENT) == 0;
         }
 
+        // Allocates the readback buffer for the selected range of depth slices.
         static HRESULT createReadback(ID3D12Device* device, UINT64 bytes,
             Microsoft::WRL::ComPtr<ID3D12Resource>& out) noexcept
         {
@@ -413,6 +420,7 @@ public:
         bool captured_ = false;
     };
 
+    // Starts without a depth array and keeps its views under one owner.
     LocalTargets() = default;
     LocalTargets(const LocalTargets&) = delete;
     LocalTargets& operator=(const LocalTargets&) = delete;
@@ -441,6 +449,7 @@ public:
         }
         return *this;
     }
+    // Releases the depth array and its descriptor heap.
     ~LocalTargets() = default;
 
     // (Re)uses the shared depth array. First call creates the
@@ -488,11 +497,13 @@ public:
         return S_OK;
     }
 
+    // Borrows the array for shader sampling until reset or replacement.
     ID3D12Resource* texture() const noexcept
     {
         return texture_.Get();
     }
 
+    // Returns a DSV for a valid slice, or an empty handle when the heap is unavailable.
     D3D12_CPU_DESCRIPTOR_HANDLE dsv(UINT i) const noexcept
     {
         if (i >= kSlices || !dsvHeap_ || dsvStride_ == 0)
@@ -605,6 +616,7 @@ public:
     }
 
 private:
+    // Builds the whole-array transition between depth writes, copies and shader reads.
     static D3D12_RESOURCE_BARRIER transition(
         ID3D12Resource* resource, D3D12_RESOURCE_STATES before,
         D3D12_RESOURCE_STATES after) noexcept
@@ -618,6 +630,7 @@ private:
         return barrier;
     }
 
+    // Allocates a depth array at the selected fixed slice extent.
     HRESULT createTexture(ID3D12Device* device) noexcept
     {
         D3D12_HEAP_PROPERTIES heap{};
@@ -636,6 +649,7 @@ private:
         return S_OK;
     }
 
+    // Allocates one CPU-visible DSV descriptor per slice.
     HRESULT createHeap(ID3D12Device* device) noexcept
     {
         D3D12_DESCRIPTOR_HEAP_DESC dsvDesc{};
@@ -653,6 +667,7 @@ private:
         return S_OK;
     }
 
+    // Writes one depth view per array slice for the batch's lamp draws.
     void createViews(ID3D12Device* device) noexcept
     {
         D3D12_CPU_DESCRIPTOR_HANDLE base =
@@ -671,6 +686,7 @@ private:
         }
     }
 
+    // Queries slice footprints for optional GPU-to-CPU depth verification.
     HRESULT computeFootprints(ID3D12Device* device) noexcept
     {
         const D3D12_RESOURCE_DESC desc = Capture::arrayDesc(arrayEdge_);

@@ -44,6 +44,7 @@ float4 PSMain(V i) : SV_Target
 }
 )";
 
+// Records collected world-space UI quads into the scene after their image has been staged.
 class WorldUiPass
 {
 public:
@@ -128,11 +129,13 @@ public:
         return S_OK;
     }
 
+    // Drops device state after any in-flight use of the world UI pipeline retires.
     void reset() noexcept { *this = WorldUiPass{}; }
 
 private:
     static constexpr unsigned kSlots = 8;
 
+    // Creates the world UI graphics state for one output format and rejects mismatched reuse.
     HRESULT ensure(ID3D12Device* device, DXGI_FORMAT format) noexcept
     {
         if (pso_)

@@ -83,7 +83,7 @@
 namespace r5::native
 {
 
-// N8 M1 FP16 fix: the live colour target format for this process,
+// FP16 fix: the live colour target format for this process,
 // chosen by the exact -level_grade_present token (FP16) or the
 // historical RGBA8. PSO RTV formats that write the colour target
 // must use this so they can never disagree with the target the
@@ -106,15 +106,19 @@ inline DXGI_FORMAT liveColorFormat()
                  : DXGI_FORMAT_R8G8B8A8_UNORM;
 }
 
+// Owns keyed graphics PSOs for a single device. Cache keys copy the input and bytecode data they compare.
 class PipelineCache
 {
 public:
+    // Starts empty and releases retained PSOs when the cache owner is destroyed.
     PipelineCache() = default;
     ~PipelineCache() { reset(); }
 
+    // Keeps each device cache under a single owner.
     PipelineCache(const PipelineCache&) = delete;
     PipelineCache& operator=(const PipelineCache&) = delete;
 
+    // Transfers retained entries and statistics to a new cache owner.
     PipelineCache(PipelineCache&&) = delete;
     PipelineCache& operator=(PipelineCache&&) = delete;
 
@@ -301,6 +305,7 @@ public:
         }
     }
 
+    // Reports the retained entry count and successful reuse count for the shader pipeline receipt.
     UINT size() const { return static_cast<UINT>(entries_.size()); }
     UINT64 hits() const { return hits_; }
 
@@ -319,6 +324,7 @@ public:
     }
 
 private:
+    // Copies the vertex semantic and input layout fields used to identify equivalent PSOs.
     struct InputElementKey
     {
         std::string semantic;
@@ -330,6 +336,7 @@ private:
         UINT instanceDataStepRate = 0;
     };
 
+    // Owns immutable copies of the bytecode and graphics state used to key a pipeline.
     struct PipelineKey
     {
         std::vector<std::uint8_t> vsBytes;
@@ -347,6 +354,7 @@ private:
         DXGI_SAMPLE_DESC sampleDesc{};
     };
 
+    // Pairs one owned key with its compiled pipeline object.
     struct Entry
     {
         PipelineKey key;
@@ -484,6 +492,7 @@ private:
         return S_OK;
     }
 
+    // Copies the caller's temporary PSO inputs into a persistent cache key.
     static void BuildKey(const D3D12_GRAPHICS_PIPELINE_STATE_DESC& desc, PipelineKey& key)
     {
         const auto* vsBegin = static_cast<const std::uint8_t*>(desc.VS.pShaderBytecode);
@@ -518,6 +527,7 @@ private:
         key.sampleDesc = desc.SampleDesc;
     }
 
+    // Compares shader bytecode by length and bytes, including empty inputs.
     static bool SameBytes(const std::vector<std::uint8_t>& stored, const void* data, SIZE_T size)
     {
         if (stored.size() != size || data == nullptr)
@@ -525,6 +535,7 @@ private:
         return size == 0 || std::memcmp(stored.data(), data, size) == 0;
     }
 
+    // Compares the effective blend factors and write mask for one render target.
     static bool SameTarget(const D3D12_RENDER_TARGET_BLEND_DESC& a, const D3D12_RENDER_TARGET_BLEND_DESC& b)
     {
         return a.BlendEnable == b.BlendEnable && a.LogicOpEnable == b.LogicOpEnable &&
@@ -534,6 +545,7 @@ private:
                a.RenderTargetWriteMask == b.RenderTargetWriteMask;
     }
 
+    // Compares blend state, including whether independent render-target settings participate.
     static bool SameBlend(const D3D12_BLEND_DESC& a, const D3D12_BLEND_DESC& b)
     {
         if (a.AlphaToCoverageEnable != b.AlphaToCoverageEnable ||
@@ -545,6 +557,7 @@ private:
         return true;
     }
 
+    // Compares the rasterizer fields that affect coverage and face selection.
     static bool SameRasterizer(const D3D12_RASTERIZER_DESC& a, const D3D12_RASTERIZER_DESC& b)
     {
         return a.FillMode == b.FillMode && a.CullMode == b.CullMode &&
@@ -555,12 +568,14 @@ private:
                a.ForcedSampleCount == b.ForcedSampleCount && a.ConservativeRaster == b.ConservativeRaster;
     }
 
+    // Compares the per-face stencil tests and update operations.
     static bool SameDepthStencilOp(const D3D12_DEPTH_STENCILOP_DESC& a, const D3D12_DEPTH_STENCILOP_DESC& b)
     {
         return a.StencilFailOp == b.StencilFailOp && a.StencilDepthFailOp == b.StencilDepthFailOp &&
                a.StencilPassOp == b.StencilPassOp && a.StencilFunc == b.StencilFunc;
     }
 
+    // Compares depth and stencil policy, including both face configurations.
     static bool SameDepthStencil(const D3D12_DEPTH_STENCIL_DESC& a, const D3D12_DEPTH_STENCIL_DESC& b)
     {
         return a.DepthEnable == b.DepthEnable && a.DepthWriteMask == b.DepthWriteMask &&

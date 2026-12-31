@@ -1,9 +1,8 @@
 #pragma once
 
-// r5_native_fx_capture.h - N7 M4 deferred effects sampling.
+// r5_native_fx_capture.h - deferred effects sampling.
 //
 // Author - mai-code-2 (GitHub Copilot, T3 Code).
-// N7 M4 stage split by DeepSeek V4.1 Flash (OpenCode, T3 Code).
 //
 // One FxCapture is owned per retired target and view. prepare() runs only
 // after slot retirement and lazily creates three independent RGBA16F
@@ -33,6 +32,7 @@
 namespace r5::native
 {
 
+// Owns optional readback buffers for intermediate images of one native effect capture.
 class FxCapture
 {
 public:
@@ -51,9 +51,11 @@ public:
     static constexpr unsigned kStageCount =
         static_cast<unsigned>(Stage::Count);
 
+    // Starts without a bound scene and keeps each stage's readback under one owner.
     FxCapture() = default;
     FxCapture(const FxCapture&) = delete;
     FxCapture& operator=(const FxCapture&) = delete;
+    // Moves the scene association and readback allocations to another capture.
     FxCapture(FxCapture&& other) noexcept
     {
         *this = std::move(other);
@@ -77,8 +79,10 @@ public:
         }
         return *this;
     }
+    // Releases readback storage after the frame owner has retired its use.
     ~FxCapture() = default;
 
+    // Validates the source scene and prepares readback footprints before recording any copies.
     HRESULT prepare(ID3D12Device* device, ID3D12Resource* scene) noexcept
     {
         invalidate();
@@ -174,6 +178,7 @@ public:
         }
     }
 
+    // Records a copy at the named stage and marks that stage ready for retirement.
     HRESULT capture(ID3D12GraphicsCommandList* list, Stage stage) noexcept
     {
         const unsigned index = static_cast<unsigned>(stage);
@@ -196,6 +201,7 @@ public:
         return S_OK;
     }
 
+    // Reads a captured stage's tightly packed pixel rows after the caller has waited for its fence.
     HRESULT read(Stage stage, std::vector<std::uint8_t>& out) const noexcept
     {
         const unsigned index = static_cast<unsigned>(stage);
@@ -253,12 +259,14 @@ public:
         }
     }
 
+    // Invalidates captured stages and detaches the borrowed source image.
     void invalidate() noexcept
     {
         invalidateCapture();
         scene_ = nullptr;
     }
 
+    // Drops stage buffers, footprints and the current source binding.
     void reset() noexcept
     {
         for (unsigned i = 0; i < kStageCount; ++i)
@@ -274,6 +282,7 @@ public:
         height_ = 0;
     }
 
+    // Counts retained readback buffers for GPU-resource diagnostics.
     UINT64 targetCount() const noexcept
     {
         UINT64 count = 0;
@@ -284,12 +293,14 @@ public:
     }
 
 private:
+    // Clears capture status without reallocating the buffers.
     void invalidateCapture() noexcept
     {
         for (unsigned i = 0; i < kStageCount; ++i)
             captured_[i] = false;
     }
 
+    // Copies the current scene into the stage readback and restores render-target access.
     void copyOne(ID3D12GraphicsCommandList* list, unsigned index) noexcept
     {
         const D3D12_RESOURCE_BARRIER enter = transition(
@@ -313,6 +324,7 @@ private:
         list->ResourceBarrier(1, &leave);
     }
 
+    // Constructs the barrier used before and after each scene copy.
     static D3D12_RESOURCE_BARRIER transition(
         ID3D12Resource* resource, D3D12_RESOURCE_STATES before,
         D3D12_RESOURCE_STATES after) noexcept

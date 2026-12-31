@@ -1,6 +1,6 @@
 #pragma once
 
-// r5_native_shadow_targets.h — N7 M2 A shadow-map depth attachments.
+// r5_native_shadow_targets.h — shadow-map depth attachments.
 //
 // Author — Muse Spark 1.3 (T3 Code harness).
 //
@@ -46,6 +46,7 @@
 namespace r5::native
 {
 
+// Owns the per-view sun cascade depth maps and optional readbacks for the frame that recorded them.
 class ShadowTargets
 {
 public:
@@ -54,8 +55,10 @@ public:
     // Readbacks exist only in slots that recorded a sampled view.
     static constexpr UINT64 kMaxReadbackBytes = 64ull * 1024ull * 1024ull;
 
+    // Returns the pixel edge allocated for the selected cascade.
     UINT mapEdge(UINT i) const noexcept { return sizes_.edge(i); }
 
+    // Starts without depth resources and keeps each map and its descriptor under one owner.
     ShadowTargets() = default;
     ShadowTargets(const ShadowTargets&) = delete;
     ShadowTargets& operator=(const ShadowTargets&) = delete;
@@ -89,6 +92,7 @@ public:
         }
         return *this;
     }
+    // Unmaps and releases the view's cascade resources after GPU retirement.
     ~ShadowTargets() = default;
 
     // (Re)creates the owned depth textures and DSV heap on first use and
@@ -163,6 +167,7 @@ public:
         return S_OK;
     }
 
+    // Borrows the cascade texture used by the deferred receiver for that map index.
     ID3D12Resource* texture(UINT i) const
     {
         if (i >= kMapCount)
@@ -170,6 +175,7 @@ public:
         return textures_[i].Get();
     }
 
+    // Resolves the cascade's writable depth descriptor when the heap is available.
     D3D12_CPU_DESCRIPTOR_HANDLE dsv(UINT i) const
     {
         if (i >= kMapCount || !dsvHeap_ || dsvStride_ == 0)
@@ -323,6 +329,7 @@ public:
     }
 
 private:
+    // Describes a square depth texture with the selected cascade's pixel edge.
     static D3D12_RESOURCE_DESC textureDesc(UINT extent)
     {
         D3D12_RESOURCE_DESC desc{};
@@ -338,6 +345,7 @@ private:
         return desc;
     }
 
+    // Builds the transition needed between writing, copying and sampling an entire cascade image.
     static D3D12_RESOURCE_BARRIER transition(
         ID3D12Resource* resource, D3D12_RESOURCE_STATES before,
         D3D12_RESOURCE_STATES after)
@@ -351,6 +359,7 @@ private:
         return barrier;
     }
 
+    // Copies a cascade's depth plane into its aligned readback footprint.
     static void copyToReadback(ID3D12GraphicsCommandList* list,
         ID3D12Resource* readback, const D3D12_SUBRESOURCE_FOOTPRINT& footprint,
         ID3D12Resource* source)
@@ -369,6 +378,7 @@ private:
         list->CopyTextureRegion(&dst, 0, 0, 0, &src, nullptr);
     }
 
+    // Allocates each cascade texture for the current shadow-size profile.
     HRESULT createTextures(ID3D12Device* device)
     {
         D3D12_HEAP_PROPERTIES heap{};
@@ -393,6 +403,7 @@ private:
         return S_OK;
     }
 
+    // Creates a CPU-visible depth descriptor for each cascade.
     HRESULT createHeap(ID3D12Device* device)
     {
         D3D12_DESCRIPTOR_HEAP_DESC dsvDesc{};
@@ -410,6 +421,7 @@ private:
         return S_OK;
     }
 
+    // Writes the depth views into the cascade heap in map order.
     void createViews(ID3D12Device* device)
     {
         D3D12_CPU_DESCRIPTOR_HANDLE base =
@@ -425,6 +437,7 @@ private:
         }
     }
 
+    // Queries padded copy footprints and byte bounds for all shadow map readbacks.
     HRESULT computeFootprints(ID3D12Device* device)
     {
         for (unsigned i = 0; i < kMapCount; ++i)
@@ -463,6 +476,7 @@ private:
         return S_OK;
     }
 
+    // Allocates the optional readback buffers after their required sizes have been checked.
     HRESULT ensureReadbacks(ID3D12Device* device)
     {
         for (unsigned i = 0; i < kMapCount; ++i)
@@ -493,6 +507,7 @@ private:
         return S_OK;
     }
 
+    // Unmaps and clears cascade resources and copy metadata before replacing the target set.
     void releaseOwned()
     {
         for (unsigned i = 0; i < kMapCount; ++i)

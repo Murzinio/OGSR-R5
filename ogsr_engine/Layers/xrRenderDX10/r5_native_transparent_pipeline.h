@@ -1,6 +1,6 @@
 #pragma once
 
-// r5_native_transparent_pipeline.h — N7 M4 native transparent PSOs.
+// r5_native_transparent_pipeline.h — native transparent PSOs.
 //
 // Standalone header-only unit, same contract style as
 // r5_native_emissive_pipeline.h. Only the Windows SDK (d3d12.h,
@@ -75,14 +75,18 @@
 namespace r5::native
 {
 
+// Owns the transparent material PSOs for rigid and skinned geometry, including the thermal variants.
 class TransparentPipeline
 {
 public:
+    // Starts without device objects and keeps the compiled pipeline state under one owner.
     TransparentPipeline() = default;
     TransparentPipeline(const TransparentPipeline&) = delete;
     TransparentPipeline& operator=(const TransparentPipeline&) = delete;
+    // Transfers ownership of the prepared pipeline state when moved.
     TransparentPipeline(TransparentPipeline&&) noexcept = default;
     TransparentPipeline& operator=(TransparentPipeline&&) noexcept = default;
+    // Drops the device pipelines after the owning renderer retires their use.
     ~TransparentPipeline() = default;
 
     // Root slot indices in the shared signature.
@@ -234,6 +238,7 @@ public:
         device_ = nullptr;
     }
 
+    // Borrows the transparent root signature while the device state remains ready.
     ID3D12RootSignature* root() const noexcept
     {
         return root_.Get();
@@ -251,6 +256,7 @@ public:
         return psos_[family][influences != 0u ? 1u : 0u].Get();
     }
 
+    // Selects or creates the heat pipeline for rigid or skinned inputs.
     HRESULT heatPso(UINT influences, ID3D12PipelineState*& result) {
         const UINT index = influences != 0 ? 1 : 0;
         auto& pipeline = heat_[index];
@@ -275,12 +281,14 @@ private:
     static constexpr UINT kReflectedB0Bytes = 416;
     static constexpr UINT kReflectedPaletteBytes = 6144;
 
+    // Discards partial setup and propagates the failed HRESULT.
     HRESULT fail(HRESULT hr) noexcept
     {
         reset();
         return FAILED(hr) ? hr : E_FAIL;
     }
 
+    // Compiles one transparent shader entry for the requested material and input variant.
     static HRESULT compileStage(const char* source, const char* entry,
         const char* profile, const D3D_SHADER_MACRO* defines,
         unsigned defineCount, Microsoft::WRL::ComPtr<ID3DBlob>* out)
@@ -331,6 +339,7 @@ private:
             return hr;
         if (buffer.Size != kReflectedB0Bytes || buffer.Variables != 17)
             return HRESULT_FROM_WIN32(ERROR_NOT_SUPPORTED);
+        // Specifies a resource binding that reflection must match before a PSO is created.
         struct Expect
         {
             const char* name;
@@ -679,6 +688,7 @@ private:
         return S_OK;
     }
 
+    // Serializes and creates the transparent root signature used by all material variants.
     HRESULT createRoot(ID3D12Device* device)
     {
         Microsoft::WRL::ComPtr<ID3DBlob> blob;
@@ -837,6 +847,7 @@ private:
         return S_OK;
     }
 
+    // Creates the graphics state for an allowed material family and vertex influence count.
     HRESULT createPso(ID3D12Device* device, ID3DBlob* vs, ID3DBlob* ps,
         UINT family, UINT influences,
         Microsoft::WRL::ComPtr<ID3D12PipelineState>* out, bool thermal = false)

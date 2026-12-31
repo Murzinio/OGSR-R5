@@ -49,6 +49,7 @@ float4 PSBlood(V i) : SV_Target
 }
 )";
 
+// Records dynamic decals from the collected mesh stream after the caller binds the scene depth and colours.
 class DynamicWallmarkPass
 {
 public:
@@ -146,12 +147,14 @@ public:
         return S_OK;
     }
 
+    // Drops the material pipeline cache and its device-specific root state after retirement.
     void reset() noexcept { *this = DynamicWallmarkPass{}; }
 
 private:
     static constexpr unsigned kSlots = 8;
     using Key = std::tuple<bool, bool, UINT, UINT, UINT, UINT, UINT>;
 
+    // Creates the shared root state and shader variants; sampler options must match on later reuse.
     HRESULT ensure(ID3D12Device* device, UINT anisotropy, float mipBias) noexcept
     {
         if (root_)
@@ -212,6 +215,7 @@ private:
         return hr;
     }
 
+    // Keys cached PSOs by the batch's blend, culling and material settings.
     HRESULT pipeline(ID3D12Device* device, const level_dynamic_wallmark::Batch& batch,
         ID3D12PipelineState*& out) noexcept
     {

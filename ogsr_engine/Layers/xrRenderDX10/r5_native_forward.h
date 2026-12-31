@@ -1,9 +1,8 @@
 #pragma once
 
-// r5_native_forward.h - N7 M4 native priority-one Vertex + Water forward pass.
+// r5_native_forward.h - native priority-one Vertex + Water forward pass.
 //
 // Author - DeepSeek V4.1 Flash (OpenCode Go).
-// N7 M4 Water integration by DeepSeek V4.1 Flash (OpenCode Go).
 //
 // Header-only D3D12 pass over the frozen level_forward stream. One shared
 // ForwardPass owns the root signature, compiled strict O3 SM5 shaders and
@@ -60,6 +59,8 @@
 namespace r5::native
 {
 
+// Records the collected forward draws against the native scene and depth, including water's scene-copy path.
+// R4 orders the corresponding work in CRender::render_forward.
 class ForwardPass
 {
 public:
@@ -86,15 +87,19 @@ public:
         offsetof(level_water_shader::Constants, screen) == 352u,
         "water constants layout must match the flat cbuffer");
 
+    // Owns descriptor inputs and the pre-water scene snapshot for one view's prepared stream.
     class Target
     {
     public:
+        // Starts with no view resources; prepared descriptors and snapshots have a single owner.
         Target() = default;
         Target(const Target&) = delete;
         Target& operator=(const Target&) = delete;
+        // Transfers the scene snapshot and prepared descriptor storage between owners.
         Target(Target&& other) noexcept = default;
         Target& operator=(Target&& other) noexcept = default;
 
+        // Drops the prepared stream's resources and clears its draw receipts.
         void reset() noexcept
         {
             releaseResources();
@@ -103,6 +108,7 @@ public:
             prepared_ = false;
         }
 
+        // Validates the incoming stream and provisions its descriptors and optional water scene copy.
         HRESULT prepare(ID3D12Device* device,
             const level_forward::Stream& stream, UINT width,
             UINT height) noexcept
@@ -302,16 +308,19 @@ public:
             return S_OK;
         }
 
+        // Exposes the prepared state, level generation and whether this target has any water inputs.
         bool prepared() const noexcept { return prepared_; }
         std::uint32_t generation() const noexcept { return generation_; }
         bool hasWater() const noexcept
         {
             return prepared_ && waterCount_ != 0;
         }
+        // Counts the retained pre-water scene copy for device lifetime diagnostics.
         UINT64 count() const noexcept
         {
             return snapshot_ ? 1ull : 0ull;
         }
+        // Clears draw receipts before recording another stream into this target.
         void clearIssued() noexcept { issued_.clear(); }
         std::vector<level_forward::Draw>& issued() noexcept
         {
@@ -324,6 +333,7 @@ public:
 
     private:
         friend class ForwardPass;
+        // Counts water draws to reserve the matching material descriptor ranges.
         static UINT countWater(
             const level_forward::Stream& stream) noexcept
         {
@@ -335,6 +345,7 @@ public:
             }
             return count;
         }
+        // Builds the barrier used around the whole scene snapshot copy.
         static D3D12_RESOURCE_BARRIER transition(ID3D12Resource* resource,
             D3D12_RESOURCE_STATES before,
             D3D12_RESOURCE_STATES after) noexcept
@@ -348,6 +359,7 @@ public:
                 D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
             return barrier;
         }
+        // Drops the descriptor heap and snapshot and clears their associated accounting.
         void releaseResources() noexcept
         {
             heap_.Reset();
@@ -360,6 +372,7 @@ public:
             snapshotState_ = D3D12_RESOURCE_STATE_COPY_DEST;
             device_ = nullptr;
         }
+        // Discards partial target preparation and preserves the failed HRESULT.
         HRESULT failPrepare(HRESULT hr) noexcept
         {
             releaseResources();
@@ -383,11 +396,14 @@ public:
         bool prepared_ = false;
     };
 
+    // Starts with no device pipeline state and keeps it under one owner.
     ForwardPass() = default;
     ForwardPass(const ForwardPass&) = delete;
     ForwardPass& operator=(const ForwardPass&) = delete;
+    // Releases the effect pipelines and their device objects.
     ~ForwardPass() = default;
 
+    // Verifies that the collected stream's materials can resolve against the active level catalogs.
     static bool streamGate(const level_view::View& view) noexcept
     {
         try
@@ -413,6 +429,7 @@ public:
         return true;
     }
 
+    // Detects water draws that require an immutable snapshot of the scene so far.
     static bool hasWater(const level_forward::Stream& stream) noexcept
     {
         for (const level_forward::Draw& draw : stream.draws)
@@ -423,6 +440,7 @@ public:
         return false;
     }
 
+    // Packs the view, fog and material parameters for the generic forward shader.
     static bool buildConstants(const level_view::View& view,
         level_forward_shader::Constants& out) noexcept
     {
@@ -472,6 +490,7 @@ public:
     // (width, height, 1/width, 1/height). flags.w = rain_density, 0 when dry
     // (only the rain shader reads it); missing or nonfinite inputs fail closed.
     // Rain is native-only: hybrid keeps its M1 output and still stops on it.
+    // Packs the water shader's view, environment and surface controls from the current view.
     static bool buildWaterConstants(const level_view::View& view,
         level_water_shader::Constants& out) noexcept
     {
@@ -552,6 +571,7 @@ public:
         return true;
     }
 
+    // Validates stream materials and the constants required by all present draw kinds.
     static bool validateView(const level_view::View& view) noexcept
     {
         if (!streamGate(view))
@@ -571,6 +591,7 @@ public:
         return true;
     }
 
+    // Creates and reflects forward pipeline variants for the recording device on first use.
     HRESULT prepare(ID3D12Device* device) noexcept
     {
         if (device == nullptr)
@@ -629,6 +650,7 @@ public:
         }
     }
 
+    // Records validated forward batches against the supplied scene and depth views and stores issued receipts.
     HRESULT record(ID3D12GraphicsCommandList* list,
         const level_view::View& view, Target& target,
         D3D12_CPU_DESCRIPTOR_HANDLE sceneRtv,
@@ -730,6 +752,7 @@ public:
             if (samplerTable.ptr == 0)
                 return R5_UNEXPECTED;
 
+            // Groups one verified draw with its GPU bindings for the recording loop.
             struct PreparedDraw
             {
                 const level_forward::Draw* draw = nullptr;
@@ -944,6 +967,7 @@ public:
         }
     }
 
+    // Compares the recorded draw receipts with the collected stream and active material catalog.
     static bool verifyReceipt(const Target& target,
         const level_forward::Stream& stream) noexcept
     {
@@ -978,6 +1002,7 @@ public:
         return true;
     }
 
+    // Serializes deterministic draw data for comparison with the issued receipts.
     static std::string receipt(const Target& target)
     {
         std::string bytes;
@@ -1007,6 +1032,7 @@ public:
         return bytes;
     }
 
+    // Drops the device pipelines so a new device or sampling configuration can prepare again.
     void reset() noexcept
     {
         plane_.Reset();
@@ -1020,6 +1046,7 @@ public:
     }
 
 private:
+    // Derives the fog plane from finite near and far distances for shader interpolation.
     static bool fogPlane(const level_view::View& view,
         float out[4]) noexcept
     {
@@ -1071,6 +1098,7 @@ private:
         return true;
     }
 
+    // Writes the position, lighting, scene-copy and environment input descriptors required by water.
     HRESULT writeWaterDescriptors(const level_forward::Draw& draw,
         D3D12_CPU_DESCRIPTOR_HANDLE base, UINT stride,
         ID3D12Resource* position, ID3D12Resource* accum,
@@ -1221,6 +1249,7 @@ private:
         return S_OK;
     }
 
+    // Compares the geometry and material fields that identify matching forward draws.
     static bool sameDraw(const level_forward::Draw& a,
         const level_forward::Draw& b) noexcept
     {
@@ -1248,6 +1277,7 @@ private:
             x.distance2 == y.distance2 && x.lod == y.lod;
     }
 
+    // Appends a 32-bit receipt word in little-endian byte order.
     static void appendLe32(std::string& bytes, std::uint32_t value)
     {
         for (unsigned shift = 0; shift < 32; shift += 8)
@@ -1257,12 +1287,14 @@ private:
         }
     }
 
+    // Releases partial setup and returns the first failed HRESULT.
     HRESULT fail(HRESULT hr) noexcept
     {
         reset();
         return FAILED(hr) ? hr : E_FAIL;
     }
 
+    // Compiles an embedded forward stage using the native shader cache.
     static HRESULT compileStage(const char* entry, const char* profile,
         Microsoft::WRL::ComPtr<ID3DBlob>& out)
     {
@@ -1279,6 +1311,7 @@ private:
         return S_OK;
     }
 
+    // Checks a reflected signature for the required input or output semantic.
     static bool hasSemantic(ID3D12ShaderReflection* reflection,
         bool input, const char* semantic, UINT semanticIndex) noexcept
     {
@@ -1306,6 +1339,7 @@ private:
         return false;
     }
 
+    // Checks that a forward pixel shader only outputs the first render target.
     static bool singleTarget0(
         ID3D12ShaderReflection* reflection) noexcept
     {
@@ -1326,6 +1360,7 @@ private:
             param.SemanticIndex == 0 && param.Register == 0;
     }
 
+    // Verifies the reflected forward constant-buffer layout against the CPU packing.
     static HRESULT checkForwardBuffer(
         ID3D12ShaderReflection* reflection, bool requireAllVariables)
     {
@@ -1385,6 +1420,7 @@ private:
         return S_OK;
     }
 
+    // Validates the compiled forward vertex stage before it enters the pipeline cache.
     static HRESULT reflectVertex(ID3DBlob* code)
     {
         if (code == nullptr)
@@ -1428,6 +1464,7 @@ private:
         return S_OK;
     }
 
+    // Validates the forward pixel shader's resource registers and render-target signature.
     static HRESULT reflectPixel(ID3DBlob* code)
     {
         if (code == nullptr)
@@ -1493,6 +1530,7 @@ private:
         return S_OK;
     }
 
+    // Creates the root signature for draw constants and material inputs.
     HRESULT createRoot(ID3D12Device* device)
     {
         D3D12_ROOT_PARAMETER params[3]{};
@@ -1549,6 +1587,7 @@ private:
             ? (FAILED(hr) ? hr : E_FAIL) : S_OK;
     }
 
+    // Creates one graphics PSO with the native forward vertex layout and the selected output mode.
     HRESULT createPso(ID3D12Device* device, ID3DBlob* vs,
         ID3DBlob* ps, level_forward::Kind kind, Microsoft::WRL::ComPtr<ID3D12PipelineState>& output)
     {

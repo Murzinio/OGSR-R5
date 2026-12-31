@@ -1,6 +1,6 @@
 #pragma once
 
-// r5_native_shadow_model_pipeline.h — N7 M2 C model sun-shadow depth PSOs.
+// r5_native_shadow_model_pipeline.h — model sun-shadow depth PSOs.
 //
 // Standalone header-only unit. No PCH, no engine includes beyond
 // ../../Include/level_shadow_model_shader.h — only the Windows SDK
@@ -76,9 +76,11 @@
 namespace r5::native
 {
 
+// Owns depth-only PSOs for rigid and skinned model casters, with separate cutout variants.
 class ShadowModelPipeline
 {
 public:
+    // Starts with no device pipeline objects and retains single ownership through moves and teardown.
     ShadowModelPipeline() = default;
     ShadowModelPipeline(const ShadowModelPipeline&) = delete;
     ShadowModelPipeline& operator=(const ShadowModelPipeline&) = delete;
@@ -180,6 +182,7 @@ public:
         device_ = nullptr;
     }
 
+    // Borrows the model shadow root signature for binding a prepared draw.
     ID3D12RootSignature* root() const noexcept
     {
         return root_.Get();
@@ -200,12 +203,14 @@ private:
     static constexpr UINT kReflectedB0Bytes = 80;
     static constexpr UINT kReflectedPaletteBytes = 6144;
 
+    // Clears incomplete setup and propagates the original shader or device failure.
     HRESULT fail(HRESULT hr) noexcept
     {
         reset();
         return FAILED(hr) ? hr : E_FAIL;
     }
 
+    // Compiles one model shadow stage for the requested influence and cutout variant.
     static HRESULT compileStage(const char* source, const char* entry,
         const char* profile, const D3D_SHADER_MACRO* defines,
         unsigned defineCount, Microsoft::WRL::ComPtr<ID3DBlob>* out)
@@ -233,6 +238,7 @@ private:
         return S_OK;
     }
 
+    // Checks the reflected constant-buffer layout used to upload model shadow draw data.
     static HRESULT boundCBuffer(ID3D12ShaderReflection* refl)
     {
         if (refl == nullptr)
@@ -411,6 +417,7 @@ private:
         return S_OK;
     }
 
+    // Creates the root layout for the draw transforms, skin palette and optional cutout texture.
     HRESULT createRoot(ID3D12Device* device)
     {
         D3D12_DESCRIPTOR_RANGE albedoRange{};
@@ -481,6 +488,7 @@ private:
         return S_OK;
     }
 
+    // Creates a depth-writing PSO for a supported model influence count and pixel variant.
     HRESULT createDepthOnly(ID3D12Device* device, ID3DBlob* vs,
         ID3DBlob* ps, unsigned influences, bool cutout,
         Microsoft::WRL::ComPtr<ID3D12PipelineState>* out)

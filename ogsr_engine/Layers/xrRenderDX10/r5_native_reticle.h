@@ -45,6 +45,7 @@
 
 namespace r5_reticle {
 
+// Carries the screen-space vertex attributes uploaded for one reticle draw.
 struct GpuVertex {
     float hpos[4];
     float tc0[2];
@@ -60,6 +61,7 @@ struct GpuVertex {
 static_assert(sizeof(GpuVertex) == 120, "GpuVertex must match level_reticle::Vertex layout (30 floats)");
 static_assert(sizeof(GpuVertex) == sizeof(level_reticle::Vertex), "GpuVertex size mismatch");
 
+// Matches the constant buffer consumed by the native reticle shaders.
 struct alignas(256) ReticleConstants {
     float s3ds_param_1[4]{};
     float s3ds_param_2[4]{};
@@ -82,6 +84,7 @@ static_assert(offsetof(ReticleConstants, screen_res) == 144, "Screen resolution 
 static_assert(offsetof(ReticleConstants, misc_params2) == 192, "Texture flags must match HLSL c12");
 
 // Compiled R4 reticles are on by default; OGSR_N8_PSO_PUPIL=0 turns them off.
+// Reads the diagnostic override for the R4 bytecode path once at first use.
 inline bool r4ReticleEnabled() {
     static const bool enabled = [] {
         wchar_t value[2]{};
@@ -99,6 +102,7 @@ inline bool r4AcesOrderEnabled() {
     return enabled;
 }
 
+// Identifies draws that use collected R4 shader data and have that execution path enabled.
 inline bool isR4Draw(const level_reticle::Stream& stream, const level_reticle::Draw& d) {
     return stream.r4.valid && r4ReticleEnabled() &&
            (level_reticle::usesR4PixelShader(d) || level_reticle::usesThermalPixelShader(d, stream.exports));
@@ -116,6 +120,7 @@ inline bool hasEligibleReticleDraws(const level_reticle::Stream& stream, bool) {
 inline constexpr UINT kLensLayerCount = 3;
 inline constexpr DXGI_FORMAT kLensLayerFormat = DXGI_FORMAT_R16G16B16A16_FLOAT;
 
+// Identifies resident reticle pixels by content and the resource shape the shader samples.
 struct TexKey {
     std::uint64_t hash = 0;
     std::uint32_t width = 0;
@@ -123,12 +128,14 @@ struct TexKey {
     std::uint32_t mipCount = 0;
     std::uint32_t format = 0;
 
+    // Requires identical image content identity, dimensions, format and mip count for reuse.
     bool operator==(const TexKey& o) const noexcept {
         return hash == o.hash && width == o.width && height == o.height &&
                mipCount == o.mipCount && format == o.format;
     }
 };
 
+// Combines the identifying image words for lookup in the resident texture cache.
 struct TexKeyHash {
     std::size_t operator()(const TexKey& k) const noexcept {
         std::size_t h = static_cast<std::size_t>(k.hash);
@@ -140,12 +147,14 @@ struct TexKeyHash {
     }
 };
 
+// Owns a cached reticle texture until the pass cache is cleared.
 struct CachedTexture {
     Microsoft::WRL::ComPtr<ID3D12Resource> resource;
     DXGI_FORMAT format = DXGI_FORMAT_UNKNOWN;
     UINT mipLevels = 1;
 };
 
+// Owns upload mappings, scene copy and receipts for one in-flight frame slot.
 struct SlotState {
     Microsoft::WRL::ComPtr<ID3D12Resource> vb;
     UINT vbCapacityBytes = 0;
@@ -163,6 +172,7 @@ struct SlotState {
     std::vector<Microsoft::WRL::ComPtr<ID3D12Resource>> staging;
 };
 
+// Maps the collected reticle image format to the native resource format.
 inline DXGI_FORMAT toDxgi(level_texture::Format fmt) noexcept {
     switch (fmt) {
     case level_texture::Format::BC1:        return DXGI_FORMAT_BC1_UNORM;
@@ -193,6 +203,7 @@ inline DXGI_FORMAT toDxgi(level_texture::Format fmt) noexcept {
     }
 }
 
+// Builds the whole-resource barrier between copy, sampling and render access.
 inline D3D12_RESOURCE_BARRIER barrierTransition(ID3D12Resource* res,
                                                 D3D12_RESOURCE_STATES before,
                                                 D3D12_RESOURCE_STATES after) noexcept {
@@ -205,12 +216,14 @@ inline D3D12_RESOURCE_BARRIER barrierTransition(ID3D12Resource* res,
     return b;
 }
 
+// Locates the CPU-visible descriptor by index and heap stride.
 inline D3D12_CPU_DESCRIPTOR_HANDLE offsetCpu(D3D12_CPU_DESCRIPTOR_HANDLE base,
                                                UINT stride, std::size_t index) noexcept {
     base.ptr += static_cast<SIZE_T>(stride) * index;
     return base;
 }
 
+// Locates the matching GPU-visible descriptor by index and heap stride.
 inline D3D12_GPU_DESCRIPTOR_HANDLE offsetGpu(D3D12_GPU_DESCRIPTOR_HANDLE base,
                                                UINT stride, std::size_t index) noexcept {
     base.ptr += static_cast<UINT64>(stride) * index;
@@ -223,9 +236,11 @@ inline D3D12_GPU_DESCRIPTOR_HANDLE offsetGpu(D3D12_GPU_DESCRIPTOR_HANDLE base,
 
 namespace r5_reticle {
 
+// Records a collected reticle stream over the main image, using native or reflected R4 shader state.
 template <std::size_t Slots>
 class ReticlePass {
 public:
+    // Borrows the thermal inputs until the frame finishes recording.
     void thermalInputs(R4Reticle::Thermal inputs) { r4_.thermal = inputs; }
 
     static constexpr std::size_t kMaxDraws = level_reticle::kMaxReticleDraws;
@@ -247,11 +262,12 @@ public:
         r4_.warmup(device);
     }
 
+    // Prepares a named R4 shader variant or returns S_FALSE when that path is disabled.
     HRESULT prepareR4Shader(ID3D12Device* device, const char* name, const void* code, std::size_t bytes) {
         return r4ReticleEnabled() ? r4_.prepare(device, name, code, bytes) : S_FALSE;
     }
 
-    // Lead 480: the pipelines an aim can ask for (Generic only after the scope removal).
+    // Prepares the generic pipeline used by native sight draws.
     HRESULT preparePipelines(ID3D12Device* device, DXGI_FORMAT targetFormat, unsigned& created) {
         for (const PipelineVariant variant :
              {PipelineVariant::Generic}) {
@@ -263,6 +279,7 @@ public:
         return S_OK;
     }
 
+    // Unmaps and releases slot storage and retires the device-bound caches after caller synchronization.
     void reset() {
         for (SlotState& s : slots_) {
             if (s.vb && s.vbMapped) {
@@ -300,6 +317,7 @@ public:
         lastLoggedInside_ = false;
     }
 
+    // Totals live image and buffer allocations for the renderer's resource receipt.
     UINT64 resourceCount() const noexcept {
         UINT64 count = static_cast<UINT64>(textures_.size());
         if (fallbackTex_) ++count;
@@ -718,6 +736,7 @@ private:
         return pso_;
     }
 
+    // Builds or reuses the native reticle pipeline for the destination format.
     HRESULT ensurePipeline(ID3D12Device* device, DXGI_FORMAT targetFormat, PipelineVariant) {
         auto& pipeline = pipelineFor(PipelineVariant::Generic);
         auto& pipelineFormat = psoFormat_;
@@ -868,6 +887,7 @@ private:
         return FAILED(hr) ? hr : (pipeline ? S_OK : E_FAIL);
     }
 
+    // Allocates a buffer in CPU-visible upload memory for the slot's geometry or constants.
     HRESULT createUploadBuffer(ID3D12Device* device, UINT64 bytes,
                                ID3D12Resource** out) {
         D3D12_HEAP_PROPERTIES heap{};
@@ -885,6 +905,7 @@ private:
             &desc, D3D12_RESOURCE_STATE_GENERIC_READ, nullptr, IID_PPV_ARGS(out));
     }
 
+    // Grows the retired slot's mapped vertex and constant buffers to fit this recording.
     HRESULT ensureSlotBuffers(ID3D12Device* device, SlotState& slot, std::size_t vbBytesNeeded) {
         if (!slot.vb || slot.vbCapacityBytes < vbBytesNeeded) {
             if (slot.vb && slot.vbMapped) {
@@ -916,6 +937,7 @@ private:
         return S_OK;
     }
 
+    // Reuses or allocates the slot-local scene copy required when the reticle reads its destination.
     HRESULT ensureSceneCopy(ID3D12Device* device, SlotState& slot,
                             UINT width, UINT height, DXGI_FORMAT format) {
         if (slot.sceneCopy && slot.sceneWidth == width &&
@@ -944,6 +966,7 @@ private:
         return S_OK;
     }
 
+    // Creates the resident fallback texture used when a shader binding has no real image.
     HRESULT ensureFallbackTexture(ID3D12Device* device,
                                   ID3D12GraphicsCommandList* list,
                                   SlotState& slot) {
@@ -996,6 +1019,7 @@ private:
         return S_OK;
     }
 
+    // Finds or uploads a collected texture and returns its native binding after the copy is recorded.
     CachedTexture* ensureTexture(ID3D12Device* device,
                                  ID3D12GraphicsCommandList* list,
                                  SlotState& slot,
@@ -1115,6 +1139,7 @@ private:
         return &inserted->second;
     }
 
+    // Formats one bounded reticle diagnostic line and passes it to the supplied logger.
     void emitDiag(const char* fmt, ...) {
         char buf[1024]{};
         va_list args;

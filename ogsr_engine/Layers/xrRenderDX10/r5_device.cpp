@@ -50,7 +50,7 @@
 
 namespace r5
 {
-// N6 M4 UI pass (A): one NativeUi slot per swap-chain index, retired by
+// Native UI uses one slot per swap-chain index, retired by
 // the per-index fence wait at the top of present().
 static_assert(native::kUiSlots == kMaxBuffers, "UI slots must match swap-chain slots");
 namespace
@@ -88,10 +88,10 @@ struct State
     // proof buffers. Active only after createNativeHybrid(); shares the
     // single directQueue and the one monotonic fenceNext timeline above.
     NativeFrames native;
-    // N1m2 memory exercise: per-slot arenas plus one device registry,
+    // Native memory exercise: per-slot arenas plus one device registry,
     // recorded on the slot's open native list every hybrid frame.
     native::Probe probe;
-    // N2 level geometry: dedicated registry and arena retained independently
+    // Level geometry has its own registry and arena, retained independently
     // of the native frame ring and across resize drains.
     native::LevelUpload level;
     native::LevelDiagnostic levelDraw;
@@ -100,7 +100,7 @@ struct State
     float preparedMipBias = 0.f;
     unsigned preparedGeneration = 0;
     DXGI_FORMAT lastLiveOutputFormat = DXGI_FORMAT_UNKNOWN;
-    // N6 M4 UI pass (A): flat HUD/menu overlay rendered onto the swap-chain
+    // Draws the flat HUD/menu overlay into the swap-chain
     // output after the world copy or blank clear, on native no-import only.
     native::NativeUi levelUi;
     // 3D PDA screen: its own presenter and a display-size texture that the
@@ -109,8 +109,8 @@ struct State
     ComPtr<ID3D12Resource> pdaScreen;
     PreviewLabel previewLabel;
     native::TextureUpload levelTextures;
-    // N1m3 pipe: one tiny offscreen draw per hybrid frame sampling the
-    // M2 epoch texture; one PSO cache retained across resize epochs.
+    // Native draw probe: one tiny offscreen draw per hybrid frame sampling the
+    // memory probe texture; the PSO cache survives resize.
     native::Draw draw;
     bool nativeActive = false;
     bool nativeOnly = false;
@@ -137,11 +137,11 @@ struct State
 // A timeout without device removal leaves objects the GPU may still read, so
 // destroy() keeps them and the static destructor must not release them either.
 bool abandonedAtExit = false;
-struct Holder
+struct Holder // Owns placement-constructed bridge state and allows unsafe device teardown to leave it to process exit.
 {
     alignas(State) unsigned char bytes[sizeof(State)];
-    Holder() { new (bytes) State; }
-    ~Holder()
+    Holder() { new (bytes) State; } // Constructs the bridge state inside its static lifetime storage.
+    ~Holder() // Destroys the state unless a failed idle wait required retaining resources until process exit.
     {
         if (!abandonedAtExit)
             std::launder(reinterpret_cast<State*>(bytes))->~State();
@@ -159,7 +159,7 @@ struct Fault
     char name[16]{};
     unsigned long long at = 200, presents = 0;
     bool fired = false, firedSecond = false, publicExit = false;
-    Fault()
+    Fault() // Reads the private fault selection and trigger frame from launch arguments.
     {
         const std::string fault = r5_diag_gate::after("-r5_fault=");
         fault.copy(name, sizeof name - 1);
@@ -174,7 +174,7 @@ Fault& fault()
     static Fault f;
     return f;
 }
-bool faultHere(const char* name)
+bool faultHere(const char* name) // Tests whether the current operation should raise the configured private fault.
 {
     Fault& f = fault();
     if (f.presents < f.at)
@@ -238,7 +238,7 @@ struct Legacy
     ComPtr<ID3D12CommandAllocator> allocator[kMaxBuffers];
     ComPtr<ID3D12GraphicsCommandList> list;
 };
-
+// Closes the uncommitted core's fence event when creation rolls back.
 void closeCoreEvent(Core& core)
 {
     if (core.event)
@@ -493,7 +493,7 @@ HRESULT ArmInfoQueue(ID3D12Device* device)
 // traffic is captured too. No filters or suppressions: every stored message
 // stays retrievable and any loss is reported by debugStatus.
 constexpr UINT64 kHybridInfoQueueLimit = 262144;
-HRESULT ArmHybridInfoQueue(ID3D12Device* device)
+HRESULT ArmHybridInfoQueue(ID3D12Device* device) // Increases the hybrid device message limit so audit can account for 11On12 traffic.
 {
     if (!device)
         return E_POINTER;
@@ -1193,7 +1193,7 @@ HRESULT pixels12(ID3D12Device*, ID3D12GraphicsCommandList*, ID3D12Resource*);
 HRESULT savePixels12(const wchar_t*);
 
 enum class UiOrder { Off, Normal, Early };
-
+// Reads the private UI order override once so recording uses one stable diagnostic order.
 static UiOrder uiOrderDiagnostic()
 {
     static const UiOrder order = [] {
@@ -1207,7 +1207,7 @@ static UiOrder uiOrderDiagnostic()
     }();
     return order;
 }
-
+// Creates the descriptor heap used when a native present has only a blank backing image.
 static HRESULT ensureBlankRtvHeap()
 {
     if (g.blankRtvHeap)
@@ -1244,7 +1244,7 @@ const char* presentFailureLiveCall()
     std::snprintf(text, sizeof(text), "%s at %s:%d", g.levelLive.failedCall(), r5::native::gFailFile, r5::native::gFailLine);
     return text;
 }
-
+// Reuses or allocates the most recent presentation copy for the current output signature.
 static HRESULT ensureLastPresent(const D3D12_RESOURCE_DESC& output)
 {
     if (g.lastPresent)
@@ -1577,7 +1577,7 @@ HRESULT present(IDXGISwapChain3* swapchain, unsigned syncInterval,
         }
         if (useLive)
         {
-            // N8 M1 1B: never reuse a history write slot before its fence
+            // Never reuse a history write slot before its fence
             // retires; wait on the same fence/event as the frame ring.
             const unsigned long long historyBusy = g.levelLive.pendingHistoryBusyFence(
                 g.fence->GetCompletedValue());
@@ -1735,7 +1735,7 @@ HRESULT present(IDXGISwapChain3* swapchain, unsigned syncInterval,
             presentStep = "compose", hr = compose(g.device12.Get(), g.list.Get(), scene.Get(),
                 output.Get(), index);
     }
-    // N6 M4 UI pass (A): normally after the world copy or blank clear,
+    // Draw UI after the world copy or blank clear by default,
     // before PRESENT. The output stays RENDER_TARGET while drawing
     // except for the brief COPY_SOURCE windows of the sampled readbacks.
     // Both null keeps every earlier mode identical; a half pair or a UI
@@ -1828,7 +1828,7 @@ HRESULT present(IDXGISwapChain3* swapchain, unsigned syncInterval,
         abandon();
         return hr;
     }
-    // The native proof list stays open for N1m2 recording until now; close
+    // The native proof list stays open for the upload and draw probes; close
     // it alongside compose. A Close failure abandons everything: neither
     // list executes, nothing is signalled or counted.
     if (useNative)
@@ -1895,7 +1895,7 @@ HRESULT present(IDXGISwapChain3* swapchain, unsigned syncInterval,
     noteSignal(signalled);
     if (useLive)
     {
-        // N8 M1 1B: stamp the history writes with the fence just signalled
+        // Stamp the history writes with the fence just signalled
         // before commit, which never sees the fence value.
         presentStep = "g.levelLive.publishHistory", hr = g.levelLive.publishHistory(signalled);
         R5_FAULT("history", hr, E_FAIL);
@@ -1903,7 +1903,7 @@ HRESULT present(IDXGISwapChain3* swapchain, unsigned syncInterval,
         {
             return hr;
         }
-        // N8 M1 fix F2: stamp this frame's exposure reduction too.
+        // Stamp this frame's exposure reduction too.
         presentStep = "g.levelLive.publishExposure", hr = g.levelLive.publishExposure(signalled);
         R5_FAULT("exposure", hr, E_FAIL);
         if (FAILED(hr))

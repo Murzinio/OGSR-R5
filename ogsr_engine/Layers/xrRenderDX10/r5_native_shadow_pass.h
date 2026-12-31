@@ -1,6 +1,6 @@
 #pragma once
 
-// r5_native_shadow_pass.h — N7 M2 A static + tree sun-shadow depth recorder.
+// r5_native_shadow_pass.h — static + tree sun-shadow depth recorder.
 //
 // Standalone header-only unit. No PCH, no engine includes beyond the
 // level_shadow contract and the landed Shadow/ShadowTree pipeline, targets,
@@ -46,8 +46,6 @@
 // failure path.
 //
 // Author — Muse Spark 1.3 (T3 Code harness).
-// N7 M2 models (L) by Muse Spark 1.3 (T3 Code harness).
-// N7 M4 modelCache() accessor by Claude Haiku 5.5 (Anthropic, T3 Code).
 
 #ifndef NOMINMAX
 #define NOMINMAX
@@ -81,9 +79,11 @@
 namespace r5::native
 {
 
+// Records static, vegetation and model casters into the native sun or local-light depth targets.
 class ShadowPass
 {
 public:
+    // Starts without device objects and keeps the recording pipelines under one owner.
     ShadowPass() = default;
     ShadowPass(const ShadowPass&) = delete;
     ShadowPass& operator=(const ShadowPass&) = delete;
@@ -103,7 +103,7 @@ public:
     // Owned model mesh/buffer count, released only on reset().
     UINT64 modelCount() const noexcept { return models_.count(); }
 
-    // N7 M4: the owned shadow mesh cache, shared with the emissive pass.
+    // The owned shadow mesh cache, shared with the emissive pass.
     // Lifetime and reset() stay with this pass.
     ShadowModels& modelCache() noexcept { return models_; }
 
@@ -454,7 +454,7 @@ private:
                 ++ti;
             }
         }
-        // N7 M2 models (L): every model draw of this cascade after
+        // Model draws for this cascade follow
         // all statics and trees, on the same list and retired arena.
         // ShadowModels binds the camera ModelCache heap itself, so
         // the static level-texture heap is restored afterwards and
@@ -770,6 +770,7 @@ private:
     }
 
     // Shared 16-word static receipt used by both static and tree records.
+    // Packs the static caster flags, geometry and alpha threshold for the shadow receipt.
     static HRESULT appendStaticReceipt(const level_shadow::Static& draw,
         std::vector<std::uint32_t>& issued) noexcept
     {

@@ -9,6 +9,7 @@
 namespace r5 {
 namespace {
 using Microsoft::WRL::ComPtr;
+// Owns the D3D11 geometry, shaders and depth resources needed by the diagnostic yard.
 struct Scene11 {
     ComPtr<ID3D11Buffer> vb, ib, camera;
     ComPtr<ID3D11VertexShader> vs;
@@ -20,6 +21,7 @@ struct Scene11 {
     UINT count = 0;
 } s;
 #define YARD_CHECK(expr) do { HRESULT result = (expr); if (FAILED(result)) return result; } while (0)
+// Builds the yard's shared synthetic mesh and D3D11 draw state on first use.
 HRESULT init(ID3D11Device* device, UINT w, UINT h)
 {
     auto mesh = yard::build();

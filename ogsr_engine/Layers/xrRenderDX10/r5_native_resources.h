@@ -56,15 +56,20 @@ struct Handle
     UINT generation;
 };
 
+// Owns generation-tagged native resources and tracks the command-list state used for barriers.
+// Released slots cannot be reused until retirement makes their resources safe to reclaim.
 class Resources
 {
 public:
+    // Begins with no registered resources and leaves cleanup to the owning registry.
     Resources() = default;
     ~Resources() { reset(); }
 
+    // Keeps ownership of live handles and retirement records in one registry.
     Resources(const Resources&) = delete;
     Resources& operator=(const Resources&) = delete;
 
+    // Transfers registry storage and clears the moved-from owner's accounting.
     Resources(Resources&&) = delete;
     Resources& operator=(Resources&&) = delete;
 
@@ -380,6 +385,7 @@ public:
     }
 
 private:
+    // Stores one handle generation's GPU object, tracked state and deferred retirement data.
     struct Entry
     {
         Microsoft::WRL::ComPtr<ID3D12Resource> resource;
@@ -391,6 +397,7 @@ private:
         bool isTexture = false;
     };
 
+    // Checks the allowed bit combinations for buffer access before recording a barrier.
     static bool IsBufferState(D3D12_RESOURCE_STATES s)
     {
         if (s == D3D12_RESOURCE_STATE_COMMON)
@@ -411,6 +418,7 @@ private:
         return true;
     }
 
+    // Checks that the requested state is supported by a registered texture.
     static bool IsTextureState(D3D12_RESOURCE_STATES s)
     {
         if (s == D3D12_RESOURCE_STATE_COMMON)
@@ -428,6 +436,7 @@ private:
         return true;
     }
 
+    // Constructs a whole-resource transition from the tracked state to its requested successor.
     static void TransitionBarrier(
         ID3D12GraphicsCommandList* list, ID3D12Resource* resource, D3D12_RESOURCE_STATES before, D3D12_RESOURCE_STATES after)
     {
@@ -440,6 +449,7 @@ private:
         list->ResourceBarrier(1, &barrier);
     }
 
+    // Allocates a committed buffer in default GPU memory with the requested initial state.
     HRESULT CreateBuffer(UINT64 bytes, Microsoft::WRL::ComPtr<ID3D12Resource>* out)
     {
         D3D12_HEAP_PROPERTIES heap{};
@@ -460,6 +470,7 @@ private:
             &heap, D3D12_HEAP_FLAG_NONE, &desc, D3D12_RESOURCE_STATE_COMMON, nullptr, IID_PPV_ARGS(out->GetAddressOf()));
     }
 
+    // Allocates a committed image in default GPU memory using the caller's validated description.
     HRESULT CreateTexture(const D3D12_RESOURCE_DESC& desc, Microsoft::WRL::ComPtr<ID3D12Resource>* out)
     {
         D3D12_HEAP_PROPERTIES heap{};
@@ -468,6 +479,7 @@ private:
             &heap, D3D12_HEAP_FLAG_NONE, &desc, D3D12_RESOURCE_STATE_COPY_DEST, nullptr, IID_PPV_ARGS(out->GetAddressOf()));
     }
 
+    // Finds an unused slot whose generation can advance without wrapping.
     UINT FindFree() const
     {
         for (UINT i = 0; i < capacity_; ++i)
@@ -479,6 +491,7 @@ private:
         return UINT32_MAX;
     }
 
+    // Resolves a live handle only if its slot and generation still match; both overloads use the same test.
     Entry* FindLive(Handle h)
     {
         if (h.generation == 0 || h.index >= capacity_ || h.index >= entries_.size())
@@ -499,6 +512,7 @@ private:
         return &e;
     }
 
+    // Publishes a new GPU object into a free slot and advances the generation returned to the caller.
     void Publish(UINT index, Microsoft::WRL::ComPtr<ID3D12Resource>& resource, D3D12_RESOURCE_STATES tracked, bool isTexture, Handle& out)
     {
         Entry& e = entries_[index];

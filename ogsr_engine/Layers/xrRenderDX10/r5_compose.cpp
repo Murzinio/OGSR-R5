@@ -83,6 +83,7 @@ ComPtr<ID3D12DescriptorHeap> g_rtvHeap; // RTV, kSlots
 UINT g_srvStride = 0;
 UINT g_rtvStride = 0;
 
+// Computes the CPU descriptor address for an indexed slot in the composition heap.
 D3D12_CPU_DESCRIPTOR_HANDLE cpuHandle(ID3D12DescriptorHeap* heap, UINT stride, UINT slot)
 {
     D3D12_CPU_DESCRIPTOR_HANDLE h = heap->GetCPUDescriptorHandleForHeapStart();
@@ -90,6 +91,7 @@ D3D12_CPU_DESCRIPTOR_HANDLE cpuHandle(ID3D12DescriptorHeap* heap, UINT stride, U
     return h;
 }
 
+// Computes the matching shader-visible address with the device's descriptor stride.
 D3D12_GPU_DESCRIPTOR_HANDLE gpuHandle(ID3D12DescriptorHeap* heap, UINT stride, UINT slot)
 {
     D3D12_GPU_DESCRIPTOR_HANDLE h = heap->GetGPUDescriptorHandleForHeapStart();
@@ -97,6 +99,7 @@ D3D12_GPU_DESCRIPTOR_HANDLE gpuHandle(ID3D12DescriptorHeap* heap, UINT stride, U
     return h;
 }
 
+// Releases composition descriptors and PSO state while retaining reusable shader bytecode.
 void releaseCache()
 {
     g_srvHeap.Reset();
@@ -110,6 +113,7 @@ void releaseCache()
     g_rtvStride = 0;
 }
 
+// Compiles the composition vertex and pixel entries once for the process.
 HRESULT compileOnce()
 {
     if (g_vs && g_ps)

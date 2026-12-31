@@ -13,6 +13,7 @@
 namespace r5::native
 {
 template <std::size_t Slots>
+// Owns the native Manowar shaft mask, blur, generation and output targets per frame slot.
 class PostManowarPass
 {
 public:
@@ -126,6 +127,7 @@ public:
             targets_[slot] = {};
     }
 
+    // Counts allocated intermediate images for the renderer's lifetime diagnostics.
     std::size_t resourceCount() const
     {
         std::size_t count = 0;
@@ -135,12 +137,14 @@ public:
         return count;
     }
 
+    // Drops the images and pipeline state after their owning slots have retired.
     void reset()
     {
         targets_ = {};
         pipeline_ = {};
     }
 
+    // Builds the full-screen mask and composite variants and allocates their descriptor heaps.
     HRESULT ensurePipeline(ID3D12Device* device)
     {
         if (pipeline_.mask)
@@ -263,6 +267,7 @@ private:
     // A target's view and the one after it (read by nothing) form its table; then position and scene.
     static constexpr std::size_t kPositionSrv = kPass0 + 2, kSrvs = kPositionSrv + 2;
 
+    // Owns the device objects shared by the mask and final composite draws.
     struct Pipeline
     {
         Microsoft::WRL::ComPtr<ID3D12RootSignature> root;
@@ -271,6 +276,7 @@ private:
         UINT rtvStride = 0, srvStride = 0;
     };
 
+    // Carries the shader inputs for the current composite, including viewport and effect controls.
     struct Constants
     {
         std::array<float, 4> screenRes, renderRes, eyePosition, eyeDirection, sunDirection;
@@ -284,6 +290,7 @@ private:
     static constexpr UINT kConstantDwords = 56;
     static_assert(sizeof(Constants) == kConstantDwords * sizeof(float));
 
+    // Locates the CPU-visible input slot reserved for this frame and pass.
     D3D12_CPU_DESCRIPTOR_HANDLE cpuSrv(std::size_t slot, std::size_t index) const
     {
         auto handle = pipeline_.srvs->GetCPUDescriptorHandleForHeapStart();
@@ -291,6 +298,7 @@ private:
         return handle;
     }
 
+    // Locates the shader-visible input table for the same frame and pass.
     D3D12_GPU_DESCRIPTOR_HANDLE gpuSrv(std::size_t slot, std::size_t index) const
     {
         auto handle = pipeline_.srvs->GetGPUDescriptorHandleForHeapStart();
@@ -298,6 +306,7 @@ private:
         return handle;
     }
 
+    // Locates the render-target descriptor reserved for the selected slot image.
     D3D12_CPU_DESCRIPTOR_HANDLE rtv(std::size_t slot, std::size_t image) const
     {
         auto handle = pipeline_.rtvs->GetCPUDescriptorHandleForHeapStart();
@@ -305,6 +314,7 @@ private:
         return handle;
     }
 
+    // Transitions the entire intermediate before the next stage reads or writes it.
     static D3D12_RESOURCE_BARRIER transition(ID3D12Resource* resource,
         D3D12_RESOURCE_STATES before, D3D12_RESOURCE_STATES after)
     {

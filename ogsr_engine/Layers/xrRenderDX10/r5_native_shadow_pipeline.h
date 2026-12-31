@@ -1,6 +1,6 @@
 #pragma once
 
-// r5_native_shadow_pipeline.h — N7 M2 C shared static-depth PSOs.
+// r5_native_shadow_pipeline.h — shared static-depth PSOs.
 //
 // Standalone header-only unit. No PCH, no engine includes beyond
 // ../../Include/level_shadow_shader.h — only the Windows SDK
@@ -58,9 +58,11 @@
 namespace r5::native
 {
 
+// Owns the shared depth-only shadow PSOs for static opaque and alpha-tested geometry.
 class ShadowPipeline
 {
 public:
+    // Starts without pipeline state and transfers its device objects only through moves.
     ShadowPipeline() = default;
     ShadowPipeline(const ShadowPipeline&) = delete;
     ShadowPipeline& operator=(const ShadowPipeline&) = delete;
@@ -174,6 +176,7 @@ public:
         device_ = nullptr;
     }
 
+    // Borrows the static shadow root signature for binding a caster.
     ID3D12RootSignature* root() const noexcept
     {
         return root_.Get();
@@ -210,12 +213,14 @@ private:
     static constexpr UINT kConstDwords = 17;
     static constexpr UINT kReflectedBytes = 80;
 
+    // Resets partial pipeline creation and preserves the failed HRESULT.
     HRESULT fail(HRESULT hr) noexcept
     {
         reset();
         return FAILED(hr) ? hr : E_FAIL;
     }
 
+    // Compiles the requested static shadow stage through the native shader cache.
     static HRESULT compileStage(const char* source, const char* entry,
         const char* profile, Microsoft::WRL::ComPtr<ID3DBlob>* out)
     {
@@ -233,6 +238,7 @@ private:
         return S_OK;
     }
 
+    // Checks that reflected constant-buffer bindings match the static caster draw layout.
     static HRESULT boundCBuffer(ID3D12ShaderReflection* refl)
     {
         if (refl == nullptr)
@@ -356,6 +362,7 @@ private:
         return S_OK;
     }
 
+    // Creates the constants and optional albedo table used by the depth-only draws.
     HRESULT createRoot(ID3D12Device* device)
     {
         D3D12_DESCRIPTOR_RANGE srvRange{};
@@ -416,6 +423,7 @@ private:
         return S_OK;
     }
 
+    // Creates a depth-writing PSO with the input layout required by the selected opaque or cutout shader.
     HRESULT createDepthOnly(ID3D12Device* device, ID3DBlob* vs,
         ID3DBlob* ps, UINT uvOffset,
         Microsoft::WRL::ComPtr<ID3D12PipelineState>* out,

@@ -175,6 +175,7 @@ float4 PSGloss(float4 pos : SV_Position) : SV_Target
 }
 )";
 
+// Records the native rain shadow map and wet-surface resolve that feed the deferred lighting pass.
 class WetPass
 {
 public:
@@ -209,6 +210,7 @@ public:
         dsv = dsvHeap_->GetCPUDescriptorHandleForHeapStart();
         return S_OK;
     }
+    // Marks the rain shadow depth as recorded before the wet receiver samples it.
     void mapRecorded() noexcept { ready_ = true; }
 
     // position and albedo are in RENDER_TARGET and are left there. S_FALSE: no
@@ -334,6 +336,7 @@ public:
         return S_OK;
     }
 
+    // Drops device-bound rain depth, descriptors and pipeline state after GPU retirement.
     void reset() { *this = WetPass{}; }
 
 private:
@@ -342,16 +345,19 @@ private:
     static_assert(sizeof(level_storm::WetConstants) <= kConstantStride);
     using Resource = Microsoft::WRL::ComPtr<ID3D12Resource>;
     using Image = std::shared_ptr<const level_post_pp::NoiseImage>;
+    // Keeps the sampled texture and the staging upload that populated it together.
     struct Texture
     {
         Resource texture, upload;
     };
+    // Identifies one image transition in the ordered barrier sequence.
     struct Move
     {
         ID3D12Resource* resource;
         D3D12_RESOURCE_STATES from, to;
     };
 
+    // Records whole-resource transitions for the wet pass's copy, draw and sample operations.
     static void transition(ID3D12GraphicsCommandList* list, std::initializer_list<Move> moves)
     {
         for (const Move& move : moves)
@@ -362,6 +368,7 @@ private:
             list->ResourceBarrier(1, &barrier);
         }
     }
+    // Describes a two-dimensional rain or wet-surface resource at the specified pixel extent.
     static D3D12_RESOURCE_DESC texture(UINT width, UINT height, DXGI_FORMAT format, D3D12_RESOURCE_FLAGS flags)
     {
         D3D12_RESOURCE_DESC desc{};
@@ -375,6 +382,7 @@ private:
         desc.Flags = flags;
         return desc;
     }
+    // Allocates a committed resource in the selected heap and initial state.
     static HRESULT create(ID3D12Device* device, const D3D12_RESOURCE_DESC& desc, D3D12_RESOURCE_STATES state,
         const D3D12_CLEAR_VALUE* clear, Resource& out, D3D12_HEAP_TYPE type = D3D12_HEAP_TYPE_DEFAULT)
     {
@@ -383,6 +391,7 @@ private:
         return device->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &desc, state, clear,
             IID_PPV_ARGS(out.ReleaseAndGetAddressOf()));
     }
+    // Describes a buffer sized in bytes for the wet pass's upload data.
     static HRESULT buffer(ID3D12Device* device, UINT64 bytes, Resource& out)
     {
         D3D12_RESOURCE_DESC desc{};
@@ -465,6 +474,7 @@ private:
         return S_OK;
     }
 
+    // Lazily creates the wet shader state and its mapped constants before recording a view.
     HRESULT ensure(ID3D12Device* device)
     {
         if (mapped_)

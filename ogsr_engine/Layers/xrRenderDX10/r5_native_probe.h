@@ -49,6 +49,7 @@
 namespace r5::native
 {
 
+// Owns the native upload and readback probe. A latched failure prevents reuse as a healthy probe.
 class Probe
 {
 public:
@@ -78,6 +79,7 @@ public:
     static constexpr UINT kTexPixelBytes = 4;
     static constexpr UINT kTexBytes = kTexWidth * kTexHeight * kTexPixelBytes;
 
+    // Starts with no device storage and keeps live probe resources under one owner.
     Probe() = default;
     Probe(const Probe&) = delete;
     Probe& operator=(const Probe&) = delete;
@@ -192,16 +194,18 @@ public:
         brokenHr_ = S_OK;
     }
 
+    // Separates completed probe setup from the latched HRESULT used to reject recording.
     bool initialized() const { return initialized_; }
     bool healthy() const { return initialized_ && SUCCEEDED(brokenHr_); }
     // Borrowed registry for the next milestone; null unless initialized.
     // Non-const: the backend owns it and N2 records through it.
+    // Borrows the probe's resource registry until probe teardown.
     Resources* registry() { return initialized_ ? &resources_ : nullptr; }
     const Resources* registry() const { return initialized_ ? &resources_ : nullptr; }
 
     // Borrowed SRV table carved by the latest exerciseFrame (the M2
     // epoch texture's t0 view, valid until the next beginFrame, drain or
-    // reset). Lets the N1m3 pipe sample through t0 without carving a
+    // reset). Lets the draw probe sample through t0 without carving a
     // duplicate per-slot SRV. Empty (null heap) when no frame is open.
     Table frameTable() const { return tableLive_ ? table_ : Table{}; }
 
@@ -212,11 +216,13 @@ public:
         return (initialized_ && slot < kNativeFrameSlots) ? &slots_[slot].arena : nullptr;
     }
 
+    // Exposes cumulative upload, retirement and descriptor evidence for the device receipt.
     unsigned long long uploads() const { return uploads_; }
     unsigned long long verified() const { return verified_; }
     unsigned long long tables() const { return tables_; }
     unsigned long long epochs() const { return epochs_; }
 
+    // Latches the first failed HRESULT so later work cannot hide a verification error.
     void poison(HRESULT hr)
     {
         if (SUCCEEDED(brokenHr_) && FAILED(hr))
@@ -377,6 +383,7 @@ public:
     }
 
 private:
+    // Tracks one in-flight slot's expected copy receipts until the caller retires it.
     struct Slot
     {
         FrameArena arena;
@@ -388,6 +395,7 @@ private:
     static constexpr UINT64 kIbOff = kVbBytes;
     static constexpr UINT64 kTexBase = 512; // 512-aligned texture copy destination
 
+    // Allocates a CPU-visible readback buffer for the probe's GPU copy results.
     static HRESULT createBuffer(ID3D12Device* device, UINT64 size, ID3D12Resource** out)
     {
         D3D12_HEAP_PROPERTIES heap{};
@@ -405,11 +413,13 @@ private:
             &heap, D3D12_HEAP_FLAG_NONE, &desc, D3D12_RESOURCE_STATE_COPY_DEST, nullptr, IID_PPV_ARGS(out));
     }
 
+    // Checks that the list and frame slot can receive work from a healthy initialized probe.
     bool open(ID3D12GraphicsCommandList* list, unsigned slot) const
     {
         return initialized_ && SUCCEEDED(brokenHr_) && list != nullptr && slot < kNativeFrameSlots;
     }
 
+    // Preserves a latched probe error and distinguishes an uninitialized probe from invalid input.
     HRESULT openHr(ID3D12GraphicsCommandList*, unsigned) const
     {
         if (!initialized_)
@@ -550,6 +560,7 @@ private:
         return S_OK;
     }
 
+    // Generates deterministic upload bytes for exact comparison after readback.
     void fillExpected()
     {
         for (UINT i = 0; i < kVbBytes; ++i)

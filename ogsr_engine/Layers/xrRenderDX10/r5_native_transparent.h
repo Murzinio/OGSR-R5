@@ -1,6 +1,6 @@
 #pragma once
 
-// r5_native_transparent.h — N7 M4 native transparent sorted/glass pass.
+// r5_native_transparent.h — native transparent sorted/glass pass.
 //
 // Standalone header-only unit. Only the Windows SDK, WRL, the C++ standard
 // library, the level_transparent contract, the landed TransparentPipeline,
@@ -42,8 +42,8 @@
 // flushes landed, including empty phases.
 //
 // issueBefore() issues one phase slice against the caller's RTV/DSV,
-// viewport and scissor. Phase 2 consumes the sorted list first, then phase 3
-// the glass (distort) list; a phase-3 call before the phase-2 flush reports
+// viewport and scissor. Sorted colour draws run before the glass distortion list.
+// A distortion request before the colour flush reports
 // E_UNEXPECTED. Each call consumes every staged mesh whose ordinal is below
 // the given next particle ordinal and stops: an equal ordinal reports
 // E_INVALIDARG (mesh/particle overlap); UINT_MAX flushes the rest of the
@@ -135,6 +135,7 @@ namespace r5::native
 // The 3D PDA screen texture (r5_device.cpp owns it; PIXEL_SHADER_RESOURCE).
 inline ID3D12Resource* pdaScreen = nullptr;
 
+// Records native transparent meshes in the collected order, interleaving them with particle draws where requested.
 class TransparentPass
 {
 public:
@@ -159,14 +160,18 @@ public:
     static_assert(sizeof(level_transparent_shader::Constants) == 416,
         "transparent b0 must stay 416 bytes");
 
+    // Owns a view's uploaded constants, descriptor table and sorted draw receipts until submission retires.
     class Target
     {
     public:
+        // Starts without prepared GPU storage and keeps each target under one owner.
         Target() = default;
         Target(const Target&) = delete;
         Target& operator=(const Target&) = delete;
+        // Transfers ownership of the prepared view resources and progress bookkeeping.
         Target(Target&&) noexcept = default;
         Target& operator=(Target&&) noexcept = default;
+        // Unmaps and releases target storage after its owner has retired GPU use.
         ~Target() = default;
 
         // Releases the heap, the upload buffer and all staged state. Call
@@ -220,6 +225,7 @@ public:
     private:
         friend class TransparentPass;
 
+        // Keeps the uploaded per-draw GPU views and indices required by the issue loop.
         struct Staged
         {
             std::uint32_t ordinal = 0;
@@ -242,6 +248,7 @@ public:
             D3D12_GPU_DESCRIPTOR_HANDLE srv{};
         };
 
+        // Unmaps the upload resource before releasing the staged view resources.
         void releaseResources() noexcept
         {
             if (upload_ && uploadCpu_ != nullptr)
@@ -278,11 +285,14 @@ public:
         bool glassDone_ = false;
     };
 
+    // Starts with no pipeline state and keeps cached transparent device objects under one owner.
     TransparentPass() = default;
     TransparentPass(const TransparentPass&) = delete;
     TransparentPass& operator=(const TransparentPass&) = delete;
+    // Moves ownership of device-bound transparent pipeline state.
     TransparentPass(TransparentPass&&) noexcept = default;
     TransparentPass& operator=(TransparentPass&&) noexcept = default;
+    // Releases pipeline state after the owner has finished recording and retired its use.
     ~TransparentPass() = default;
 
     // Releases the owned pipeline. Call only while the queue is idle for
@@ -344,6 +354,7 @@ public:
     }
 
 private:
+    // Pairs a validated transparent draw with its resolved resource and sampler bindings.
     struct PreparedDraw
     {
         const level_transparent::Draw* draw = nullptr;
@@ -368,6 +379,7 @@ private:
         UINT lightMips = 0;
     };
 
+    // Converts a float to its exact 32-bit representation for receipt comparison.
     static std::uint32_t bitsOf(float value) noexcept
     {
         std::uint32_t bits = 0;
@@ -375,6 +387,7 @@ private:
         return bits;
     }
 
+    // Checks all sixteen float words before using a collected transform in shader constants.
     static bool finite16(const float* values) noexcept
     {
         if (values == nullptr)
@@ -387,6 +400,7 @@ private:
         return true;
     }
 
+    // Rejects nonfinite coordinates before staging a transparent draw.
     static bool finite3(const float* values) noexcept
     {
         if (values == nullptr)
@@ -395,6 +409,7 @@ private:
             std::isfinite(values[2]);
     }
 
+    // Writes an identity transform for geometry already expressed in world space.
     static void identity(float (&world)[16]) noexcept
     {
         world[0] = 1.0f;
@@ -415,6 +430,7 @@ private:
         world[15] = 1.0f;
     }
 
+    // Validates and stages draw resources before ordered issue can begin.
     HRESULT stage(ID3D12Device* device, const level_view::View& view,
         const level_transparent::Stream& stream, const ModelCache& models,
         ShadowModels& meshes, const TransparentCache& cache,
@@ -809,6 +825,7 @@ private:
         return S_OK;
     }
 
+    // Checks whether a resolved image has the dimensions and resource arrangement of a cube.
     static bool validCube(ID3D12Resource* resource) noexcept
     {
         if (resource == nullptr)
@@ -822,6 +839,7 @@ private:
             !(desc.Flags & D3D12_RESOURCE_FLAG_DENY_SHADER_RESOURCE);
     }
 
+    // Resolves a collected texture id to the borrowed resource, sample format and mip count.
     static HRESULT textureResource(std::uint32_t id, ID3D12Resource*& resource,
         DXGI_FORMAT& format, UINT& mips)
     {
@@ -855,6 +873,7 @@ private:
         return S_OK;
     }
 
+    // Allocates or grows a shader-visible table sized for the accepted draw count.
     HRESULT ensureHeap(ID3D12Device* device, Target& target,
         std::size_t draws)
     {
@@ -886,6 +905,7 @@ private:
         return S_OK;
     }
 
+    // Allocates or grows upload space for draw constants and any skin palettes.
     HRESULT ensureUpload(ID3D12Device* device, Target& target,
         std::size_t draws, std::size_t skinned)
     {
@@ -950,6 +970,7 @@ private:
         return S_OK;
     }
 
+    // Writes the descriptor for a resolved two-dimensional material image.
     static void writeSrv2d(ID3D12Device* device, ID3D12Resource* resource,
         DXGI_FORMAT format, UINT mips, D3D12_CPU_DESCRIPTOR_HANDLE dst)
     {
@@ -965,6 +986,7 @@ private:
         device->CreateShaderResourceView(resource, &view, dst);
     }
 
+    // Writes the descriptor for a resolved environment cube.
     static void writeSrvCube(ID3D12Device* device, ID3D12Resource* resource,
         DXGI_FORMAT format, UINT mips, D3D12_CPU_DESCRIPTOR_HANDLE dst)
     {
@@ -979,6 +1001,7 @@ private:
         device->CreateShaderResourceView(resource, &view, dst);
     }
 
+    // Writes a legal null 2D descriptor for an unused optional shader input.
     static void writeNull2d(ID3D12Device* device,
         D3D12_CPU_DESCRIPTOR_HANDLE dst)
     {
@@ -994,6 +1017,7 @@ private:
         device->CreateShaderResourceView(nullptr, &view, dst);
     }
 
+    // Writes a legal null cube descriptor for an unused environment input.
     static void writeNullCube(ID3D12Device* device,
         D3D12_CPU_DESCRIPTOR_HANDLE dst)
     {
@@ -1042,6 +1066,7 @@ private:
             writeNullCube(device, at(table, stride, 3));
     }
 
+    // Computes a descriptor address by applying the device's stride for the requested index.
     static D3D12_CPU_DESCRIPTOR_HANDLE at(
         D3D12_CPU_DESCRIPTOR_HANDLE table, UINT stride, UINT index) noexcept
     {
@@ -1049,6 +1074,7 @@ private:
         return table;
     }
 
+    // Issues a validated transparent draw for the requested render stage and appends its receipt.
     HRESULT issue(ID3D12GraphicsCommandList* list, Target& target,
         UINT phase, UINT ordinal, D3D12_CPU_DESCRIPTOR_HANDLE rtv,
         D3D12_CPU_DESCRIPTOR_HANDLE dsv, const D3D12_VIEWPORT& viewport,

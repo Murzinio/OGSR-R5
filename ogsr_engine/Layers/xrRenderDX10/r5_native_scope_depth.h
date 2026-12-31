@@ -10,6 +10,7 @@
 
 namespace r5::native
 {
+// Replays collected lens depth over the pre-HUD scene snapshot, as R4 does in r_dsgraph_render_hud_scope_depth.
 class ScopeDepthPass
 {
 public:
@@ -50,6 +51,7 @@ public:
         return S_OK;
     }
 
+    // Restores world depth and draws the collected scope vertices against the caller's native depth target.
     HRESULT record(ID3D12Device* device, ID3D12GraphicsCommandList* list,
         FrameArena& arena, ID3D12Resource* worldDepth, D3D12_CPU_DESCRIPTOR_HANDLE dsv,
         const D3D12_VIEWPORT& viewport, const D3D12_RECT& scissor,
@@ -93,12 +95,14 @@ public:
         return S_OK;
     }
 
+    // Releases the depth-only PSO and root layout after recorded use has retired.
     void reset()
     {
         pso_.Reset();
         root_.Reset();
     }
 
+    // Creates the depth-only pipeline and descriptor range on first use.
     HRESULT ensurePipeline(ID3D12Device* device)
     {
         if (pso_)

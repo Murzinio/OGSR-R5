@@ -7,6 +7,7 @@
 
 namespace r5
 {
+// Accepts the two linear 8-bit swap-chain formats used by the native SDR presentation path.
 inline bool isSdrOutputFormat(DXGI_FORMAT format)
 {
     return format == DXGI_FORMAT_R8G8B8A8_UNORM ||

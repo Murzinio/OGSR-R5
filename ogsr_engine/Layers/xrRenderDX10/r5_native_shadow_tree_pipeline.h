@@ -1,6 +1,6 @@
 #pragma once
 
-// r5_native_shadow_tree_pipeline.h — N7 M2 C tree sun-shadow depth PSOs.
+// r5_native_shadow_tree_pipeline.h — tree sun-shadow depth PSOs.
 //
 // Standalone header-only unit. No PCH, no engine includes beyond
 // ../../Include/level_shadow.h (TreeMode) and
@@ -76,9 +76,11 @@
 namespace r5::native
 {
 
+// Owns the native depth PSOs for trunks and branch casters, including wind and cutout bindings.
 class ShadowTreePipeline
 {
 public:
+    // Starts without PSOs and keeps shader and root state under one pipeline owner.
     ShadowTreePipeline() = default;
     ShadowTreePipeline(const ShadowTreePipeline&) = delete;
     ShadowTreePipeline& operator=(const ShadowTreePipeline&) = delete;
@@ -178,6 +180,7 @@ public:
         device_ = nullptr;
     }
 
+    // Borrows the tree-shadow root signature while the pipeline is ready.
     ID3D12RootSignature* root() const noexcept
     {
         return root_.Get();
@@ -204,12 +207,14 @@ private:
     static constexpr UINT kReflectedB0Bytes = 80;
     static constexpr UINT kReflectedWindBytes = 48;
 
+    // Resets incomplete device setup and returns the original failure.
     HRESULT fail(HRESULT hr) noexcept
     {
         reset();
         return FAILED(hr) ? hr : E_FAIL;
     }
 
+    // Compiles one tree shadow shader entry for the requested caster variant.
     static HRESULT compileStage(const char* source, const char* entry,
         const char* profile, const D3D_SHADER_MACRO* defines,
         Microsoft::WRL::ComPtr<ID3DBlob>* out)
@@ -228,6 +233,7 @@ private:
         return S_OK;
     }
 
+    // Checks the reflected constant-buffer binding before a tree shader can enter the pipeline.
     static HRESULT boundCBuffer(ID3D12ShaderReflection* refl)
     {
         if (refl == nullptr)
@@ -433,6 +439,7 @@ private:
         return S_OK;
     }
 
+    // Creates the tree-shadow root layout, including optional branch sampling inputs.
     HRESULT createRoot(ID3D12Device* device)
     {
         D3D12_DESCRIPTOR_RANGE albedoRange{};
@@ -512,6 +519,7 @@ private:
         return S_OK;
     }
 
+    // Creates the depth-only graphics state for the requested tree kind and its vertex input layout.
     HRESULT createDepthOnly(ID3D12Device* device, ID3DBlob* vs,
         ID3DBlob* ps, level_shadow::TreeMode kind,
         Microsoft::WRL::ComPtr<ID3D12PipelineState>* out)

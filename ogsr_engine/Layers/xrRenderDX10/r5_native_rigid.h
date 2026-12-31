@@ -1,6 +1,6 @@
 #pragma once
 
-// r5_native_rigid.h — N6 M1 (A): native D3D12 side of the rigid-body
+// r5_native_rigid.h — native D3D12 side of the rigid-body
 // diagnostic overlay.
 //
 // Standalone header-only unit. No PCH, no engine includes — only the
@@ -9,8 +9,7 @@
 // C++20, NOMINMAX, namespace r5::native. Single render thread; no
 // exceptions escape.
 //
-// The producer's stream type is level_rigid::Stream (frozen N6 M1
-// interface, owned by level_rigid.h): active, generation, draws[] with
+// The producer submits level_rigid::Stream from level_rigid.h: active, generation, draws[] with
 // object, lifetime, model, child, bone, mesh, first, count, vertices,
 // history, world[16], previous[16], vb[] of 24-byte position+normal
 // vertices and ib[] of uint16 indices. Compile-time size checks below
@@ -23,7 +22,7 @@
 // and PSO. Inactive streams cost no GPU work at all: no pipeline
 // compile, no uploads, no state changes.
 //
-// Deferred G-buffer mode (Worker K): passing a non-null deferredView
+// Passing a non-null deferredView
 // selects a separate three-target pipeline (same ID R32_UINT, same neutral
 // base/gloss RGBA8, plus the PackPosition RGBA16F plane) with the same
 // position, coverage, ID, depth, real normals (rotated to view space) and
@@ -32,8 +31,8 @@
 // fails with E_UNEXPECTED until reset(). See record() for the pointer
 // contract and the neutral-calibration and HUD limitations.
 //
-// N7 M1 deferred animated models (Worker K): the deferred variant now
-// shades the full model (Worker C deferredSource plus the shared model
+// The deferred variant
+// shades the full model (deferredSource plus the shared model
 // fragment, entries VSDeferred/PSDeferred) and every non-empty deferred
 // record requires the resident ModelCache and exactly one
 // level_model_surface::Binding per draw. PN bindings (isPN) draw through
@@ -94,6 +93,7 @@
 namespace r5::native
 {
 
+// Records rigid model draws from collected geometry and keeps device pipeline and velocity state for reuse.
 class RigidPass
 {
 public:
@@ -131,6 +131,7 @@ public:
         Deferred,
     };
 
+    // Starts without a pipeline cache and leaves its GPU resources with one owner.
     RigidPass() = default;
     RigidPass(const RigidPass&) = delete;
     RigidPass& operator=(const RigidPass&) = delete;
@@ -170,7 +171,7 @@ public:
     // opposite mode fails with E_UNEXPECTED and appends nothing. Inactive
     // and empty streams never pin and accept either mode. reset() unpins.
     //
-    // N7 M1 model arguments (appended after deferredView, both default
+    // Model arguments (appended after deferredView, both default
     // null so legacy calls compile unchanged): a non-empty deferred
     // record requires both a resident ModelCache and exactly one Binding
     // per draw (null models/bindings report E_POINTER, size mismatches
@@ -417,6 +418,7 @@ public:
         return S_OK;
     }
 
+    // Drops deferred, velocity and supporting pipeline objects after the caller retires their use.
     void reset()
     {
         cache_.reset();
@@ -513,6 +515,7 @@ private:
         return FAILED(hr) ? hr : (velocityPso_ ? S_OK : E_FAIL);
     }
 
+    // Binds one resolved rigid draw and emits it at the next checked constant-buffer slot.
     HRESULT drawOnce(ID3D12GraphicsCommandList* list, FrameArena* arena,
         const float viewProjection[16], const level_rigid::Draw& draw,
         std::uint32_t cursor, std::vector<IssuedDraw>& issued,
@@ -746,8 +749,8 @@ private:
         return S_OK;
     }
 
-    // N7 M1 deferred-model pipeline: compiles the shared model variant
-    // (Worker C sources, VSDeferred/PSDeferred, strictness + O3, CPU
+    // Deferred-model pipeline: compiles the shared model variant
+    // (VSDeferred/PSDeferred, strictness and level-three optimization, CPU
     // reflection validated), builds the model root signature (now with
     // the trailing b3 PN constants and hull/domain access) and creates
     // the dedicated triangle PSO with the slot-1 model input elements,
@@ -865,18 +868,21 @@ private:
         desc.SampleDesc.Count = 1;
     }
 
+    // Appends a 32-bit receipt word in little-endian order.
     static void appendLe32(std::string& bytes, std::uint32_t value)
     {
         for (unsigned shift = 0; shift < 32; shift += 8)
             bytes.push_back(static_cast<char>((value >> shift) & 0xffu));
     }
 
+    // Appends the low and high words of a 64-bit receipt field in order.
     static void appendLe64(std::string& bytes, std::uint64_t value)
     {
         appendLe32(bytes, static_cast<std::uint32_t>(value & 0xffffffffull));
         appendLe32(bytes, static_cast<std::uint32_t>((value >> 32) & 0xffffffffull));
     }
 
+    // Serializes a float's exact bits for comparison of draw receipts.
     static void appendBits(std::string& bytes, float value)
     {
         std::uint32_t bits = 0;
@@ -894,7 +900,7 @@ private:
     Microsoft::WRL::ComPtr<ID3DBlob> velocityPs_;
     Microsoft::WRL::ComPtr<ID3D12PipelineState> velocityPso_;
     ID3D12PipelineState* pso_ = nullptr;
-    // N7 M1 deferred-model state: its own root signature and PSO (the
+    // Deferred-model state: its own root signature and PSO (the
     // fixed-signature PipelineCache cannot represent b2 or the
     // texture/sampler tables). Released by reset(); call after GPU idle.
     Microsoft::WRL::ComPtr<ID3D12RootSignature> modelRoot_;
@@ -904,7 +910,7 @@ private:
     Microsoft::WRL::ComPtr<ID3DBlob> modelDs_;
     Microsoft::WRL::ComPtr<ID3D12PipelineState> modelPso_;
     Microsoft::WRL::ComPtr<ID3D12PipelineState> lensDepthPso_;
-    // N7 M1 PN patch twin: same VS/PS, states and buffers as modelPso_,
+    // PN patch twin: same VS/PS, states and buffers as modelPso_,
     // PATCH topology with the HSModel/DSModel pair. Selected per draw on
     // isPN; released with the triangle PSO above. Both are owning
     // (CreateGraphicsPipelineState); the legacy PipelineCache PSO stays

@@ -221,9 +221,11 @@ float4 PSCombine(float4 svPos : SV_Position) : SV_Target
 }
 )";
 
+// Records native screen-space reflections for both views and retains temporal input for the main view.
 class SsrPass
 {
 public:
+    // Packs the view transforms, dimensions and effect parameters read by the SSR shaders.
     struct Constants
     {
         float projection[16]{};
@@ -369,12 +371,14 @@ public:
         return S_OK;
     }
 
+    // Drops history, scratch images and the device pipeline after the owning renderer drains them.
     void reset() { *this = SsrPass{}; }
 
 private:
     static constexpr unsigned kSlots = 8;
     static constexpr UINT kSrvs = 6;
 
+    // Holds one view's scene copy, reflection output and history images with their current dimensions.
     struct Targets
     {
         Microsoft::WRL::ComPtr<ID3D12Resource> copy, result, history;
@@ -383,6 +387,7 @@ private:
         bool historyValid = false;
     };
 
+    // Multiplies row-major view matrices into temporary storage so either input can alias the destination.
     static void multiply(float out[16], const float a[16], const float b[16])
     {
         float r[16];
@@ -392,6 +397,7 @@ private:
         std::memcpy(out, r, sizeof(r));
     }
 
+    // Builds a whole-image transition for SSR copy, render and sampling dependencies.
     static void barrier(ID3D12GraphicsCommandList* list, ID3D12Resource* resource, D3D12_RESOURCE_STATES before,
         D3D12_RESOURCE_STATES after)
     {
@@ -405,6 +411,7 @@ private:
     }
 
     // Replaced targets may still be referenced by frames in flight.
+    // Ages replaced images once per record call and drops them after more than twice the eight-entry descriptor ring size.
     void collect()
     {
         for (size_t i = retired_.size(); i-- > 0;)
@@ -412,6 +419,7 @@ private:
                 retired_.erase(retired_.begin() + i);
     }
 
+    // Allocates a new target set and keeps replaced images in the age-based retirement list.
     HRESULT create(ID3D12Device* device, Targets& t, const D3D12_RESOURCE_DESC& scene, bool withHistory)
     {
         for (auto* old : {std::addressof(t.copy), std::addressof(t.result), std::addressof(t.history)})
@@ -447,6 +455,7 @@ private:
         return S_OK;
     }
 
+    // Locates the first GPU descriptor of the input table reserved for this SSR draw.
     D3D12_GPU_DESCRIPTOR_HANDLE gpu(unsigned table) const
     {
         auto handle = heap_->GetGPUDescriptorHandleForHeapStart();
@@ -454,6 +463,7 @@ private:
         return handle;
     }
 
+    // Writes the current images for one table without changing other frame slots' bindings.
     void writeTable(ID3D12Device* device, unsigned table, std::initializer_list<ID3D12Resource*> resources)
     {
         auto cpu = heap_->GetCPUDescriptorHandleForHeapStart();
@@ -480,6 +490,7 @@ private:
         }
     }
 
+    // Creates the root layout and reflection and combine PSOs on first use.
     HRESULT ensure(ID3D12Device* device)
     {
         if (combine_)

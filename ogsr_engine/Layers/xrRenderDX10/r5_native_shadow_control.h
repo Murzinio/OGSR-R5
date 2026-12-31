@@ -2,7 +2,6 @@
 #include "../../Include/r5_diag_gate.h"
 
 #if defined(OGSR_N7_SHADOW_CONTROLS)
-// N7 M3 diagnostics by GPT-6.2 Sol (Codex).
 
 #include <windows.h>
 
@@ -15,6 +14,7 @@
 namespace r5::native
 {
 
+// Tracks a private test request to omit one shadow draw and account for its missing payload.
 struct ShadowControl
 {
     enum class Kind { None, Static, Tree, Model, Matrix };
@@ -25,6 +25,7 @@ struct ShadowControl
     bool applied = false;
     std::uint64_t omittedWords = 0;
 
+    // Consumes the matching omission once and saves its word count for the negative-control receipt.
     bool omit(Kind candidate, std::uint32_t drawOrdinal,
         std::uint64_t words) noexcept
     {
@@ -35,11 +36,13 @@ struct ShadowControl
         return true;
     }
 
+    // Reports missing words only for the selected draw kind and shadow map after omission.
     std::uint64_t missingWords(Kind candidate, unsigned map) const noexcept
     {
         return applied && kind == candidate && cascade == map ? omittedWords : 0;
     }
 
+    // Reads and parses the opt-in omission request from the process environment.
     static HRESULT read(bool pip, ShadowControl& control) noexcept
     {
         constexpr wchar_t name[] = L"OGSR_N7_SHADOW_CONTROL";
@@ -60,6 +63,7 @@ struct ShadowControl
         }
     }
 
+    // Decodes the target map, draw kind and ordinal, rejecting invalid or ambiguous fields.
     static HRESULT parse(std::wstring_view value, bool pip,
         ShadowControl& control) noexcept
     {
@@ -104,6 +108,7 @@ struct ShadowControl
     }
 
 private:
+    // Reads a nonempty unsigned decimal field and rejects overflow before returning the value.
     static bool decimal(std::wstring_view value, std::uint32_t& result) noexcept
     {
         if (value.empty())

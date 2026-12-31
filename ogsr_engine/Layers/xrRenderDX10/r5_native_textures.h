@@ -34,6 +34,8 @@
 namespace r5::native
 {
 
+// Owns one level's texture uploads, shader-visible descriptor tables and animation bindings.
+// The queue must retire copies before level resources are released.
 class TextureUpload
 {
 public:
@@ -41,12 +43,15 @@ public:
     static constexpr UINT64 kMaxTransferBytes =
         3ull * 1024ull * 1024ull * 1024ull;
 
+    // Starts with no registered textures and releases owned upload state on destruction.
     TextureUpload() = default;
     ~TextureUpload() { reset(); }
 
+    // Keeps each texture generation's descriptor heaps and resources under one owner.
     TextureUpload(const TextureUpload&) = delete;
     TextureUpload& operator=(const TextureUpload&) = delete;
 
+    // Opens a bounded texture registration and prepares its device descriptor storage.
     HRESULT begin(ID3D12Device* device, UINT count,
         const level_texture::Sampler& sampler)
     {
@@ -153,6 +158,7 @@ public:
         return S_OK;
     }
 
+    // Verifies the image upload before publishing its descriptor and returns the verified byte hash.
     HRESULT upload(ID3D12Device* device, ID3D12CommandQueue* queue,
         ID3D12Fence* fence, HANDLE fenceEvent, UINT64& fenceNext,
         const level_texture::Image& image, UINT64& verifiedHash)
@@ -431,6 +437,7 @@ public:
         return S_OK;
     }
 
+    // Seals the registration so later draw lookups use a completed texture table.
     HRESULT end()
     {
         if (!initialized_ || !active_ || sealed_)
@@ -448,6 +455,7 @@ public:
         return S_OK;
     }
 
+    // Resolves an id to borrowed texture and descriptor views, clearing outputs before a failed lookup.
     HRESULT lookup(UINT id, ID3D12Resource** borrowed,
         D3D12_SHADER_RESOURCE_VIEW_DESC* descriptor,
         D3D12_CPU_DESCRIPTOR_HANDLE* cpu,
@@ -480,6 +488,7 @@ public:
         return S_OK;
     }
 
+    // Borrows the resident shader-visible texture and sampler heaps for native draws.
     HRESULT tables(ID3D12DescriptorHeap** srv,
         ID3D12DescriptorHeap** samplers) const
     {
@@ -496,6 +505,7 @@ public:
         return S_OK;
     }
 
+    // Registers a texture sequence before the level's upload table is sealed.
     HRESULT sequence(const level_texture::Animation& animation)
     {
         if (!initialized_ || !active_ || sealed_)
@@ -503,8 +513,10 @@ public:
         return animations_.add(static_cast<std::uint32_t>(entries_.size()), animation) ? S_OK : E_INVALIDARG;
     }
 
+    // Advances the animation clock in milliseconds for sequence lookup.
     void time(std::uint32_t timeMs) { animations_.select(timeMs); }
 
+    // Reports whether the texture generation is live and sums its registered image bytes.
     bool active() const { return active_; }
     UINT64 bytes() const
     {
@@ -535,6 +547,7 @@ public:
         return count;
     }
 
+    // Clears the texture generation after verified queue idle and preserves any latched upload error.
     HRESULT unloadIdle()
     {
         if (!initialized_ || !active_)
@@ -544,6 +557,7 @@ public:
         return failure;
     }
 
+    // Unmaps staging data and releases image and descriptor ownership for the current generation.
     void reset() noexcept
     {
         if (pendingUploadCpu_ != nullptr && pendingUpload_)
@@ -576,6 +590,7 @@ public:
     }
 
 private:
+    // Keeps one published texture resource and the metadata needed to expose its descriptor.
     struct Entry
     {
         Microsoft::WRL::ComPtr<ID3D12Resource> resource;
@@ -584,6 +599,7 @@ private:
         UINT64 hash = 0;
     };
 
+    // Translates the level's supported texture format into its DXGI representation.
     static DXGI_FORMAT ToDxgi(level_texture::Format format)
     {
         using Format = level_texture::Format;
@@ -618,6 +634,7 @@ private:
         return DXGI_FORMAT_UNKNOWN;
     }
 
+    // Identifies block-compressed inputs whose copy strides are measured in blocks.
     static bool IsCompressed(level_texture::Format format)
     {
         using Format = level_texture::Format;
@@ -631,6 +648,7 @@ private:
             format == Format::BC7 || format == Format::BC7_SRGB;
     }
 
+    // Allocates a buffer in the selected upload or readback heap for one image transfer.
     static HRESULT CreateTransfer(
         ID3D12Device* device, D3D12_HEAP_TYPE heapType,
         UINT64 bytes, D3D12_RESOURCE_STATES state,
@@ -652,6 +670,7 @@ private:
             IID_PPV_ARGS(out));
     }
 
+    // Builds the whole-texture barrier used by upload, readback and sampling.
     static void Transition(ID3D12GraphicsCommandList* list,
         ID3D12Resource* resource, D3D12_RESOURCE_STATES before,
         D3D12_RESOURCE_STATES after)
@@ -666,6 +685,7 @@ private:
         list->ResourceBarrier(1, &barrier);
     }
 
+    // Latches the first failed upload HRESULT so later requests do not mask it.
     HRESULT poison(HRESULT hr)
     {
         if (SUCCEEDED(brokenHr_) && FAILED(hr))

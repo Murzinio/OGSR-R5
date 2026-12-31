@@ -20,10 +20,7 @@
 #include "../../Include/level_dynamic_wallmark.h"
 #include "../../Include/level_world_ui.h"
 
-// N6 M4 UI pass (A): portable frame/result declared by B in
-// Include/level_ui.h. Forward-declared here so this standalone header
-// stays free of C++ standard library includes; r5_device.cpp includes
-// the full header.
+// Forward declarations keep the UI frame and result definitions in level_ui.h.
 namespace level_ui
 {
 struct Frame;
@@ -69,7 +66,7 @@ HRESULT create(IDXGIAdapter* adapter, unsigned flags, ID3D11Device** device11,
 HRESULT createNativeHybrid(IDXGIAdapter* adapter, unsigned flags, ID3D11Device** device11,
     ID3D11DeviceContext** immediateContext, D3D_FEATURE_LEVEL* chosenLevel);
 
-// N8 M2 2G: native-only device, queue, fence, frame ring and presentation
+// Native-only device, queue, fence, frame ring and presentation
 // lists. No D3D11 device, context, surface or 11On12 attachment is created.
 // The caller supplies no D3D11 outputs because none exist in this mode.
 HRESULT createNativeOnly(IDXGIAdapter* adapter, unsigned flags);
@@ -90,6 +87,7 @@ unsigned long long nativeRetired();
 
 // Native-only: whether a world frame was presented since creation or a resize.
 bool worldPresentedSinceReset() noexcept;
+// Reports whether native-only mode has yet to retain a valid presentation copy.
 bool waitingForFirstPresent() noexcept;
 // Every swap chain resize, a vid_restart at the same size included.
 void noteDeviceReset() noexcept;
@@ -102,7 +100,7 @@ void noteDeviceReset() noexcept;
 HRESULT captureLastPresent(std::vector<unsigned char>& pixels, unsigned& width,
     unsigned& height, DXGI_FORMAT& format);
 
-// Hybrid native memory exercise evidence (N1m2; all zero when native mode
+// Hybrid native memory exercise evidence (all zero when native mode
 // never ran). Cumulative across resizes and surviving teardown; after a
 // successful drain verified == retired == tables holds with
 // uploads == 3 * epochs.
@@ -113,9 +111,10 @@ struct NativeMemCounters
     unsigned long long tables; // frame-local SRV tables populated
     unsigned long long epochs; // epochs uploaded
 };
+// Reads the retirement and descriptor evidence retained after the native memory probe ends.
 NativeMemCounters nativeMemCounters();
 
-// Cumulative GPU-verified pipe proof (N1m3; all zero when native mode
+// Cumulative GPU-verified draw proof (all zero when native mode
 // never ran). Draws counts committed offscreen draws, verified counts
 // retired pixel verifications, psos/hits are the retained PSO cache size
 // and hit count (1/1 in a nominal run: one PSO, one init re-request hit).
@@ -127,6 +126,7 @@ struct NativePipeCounters
     unsigned psos; // retained PSO cache size
     unsigned long long hits; // cache hits (no hot lookup)
 };
+// Samples the native pipeline probe totals for the shutdown receipt.
 NativePipeCounters nativePipeCounters();
 
 namespace native
@@ -134,9 +134,7 @@ namespace native
 class Resources;
 } // namespace native
 
-// Borrowed handle to the live device-level native registry for the next
-// milestone. Null unless hybrid native is active. Borrowed non-const:
-// valid until destroy(); the backend owns it and N2 records through it.
+// Borrows the initialized native probe registry until device teardown.
 native::Resources* nativeRegistry();
 
 // Borrowed handle to the single DIRECT queue (null until create()).
@@ -154,7 +152,7 @@ HRESULT surface(unsigned width, unsigned height, ID3D11Texture2D** outTexture);
 // offscreen SDR target directly to the matching swapchain. Both paths present
 // only after submission.
 //
-// N6 M4 UI pass (A): the appended pair renders one native UI frame over
+// The optional UI pair renders one native frame over
 // the world copy (or blank clear) on native no-import only. Both null
 // (the default) keeps every earlier mode byte-identical; a nonnull pair
 // requires native hybrid active with -level_live_no_import and a queued
@@ -164,8 +162,11 @@ HRESULT surface(unsigned width, unsigned height, ID3D11Texture2D** outTexture);
 // The frame storage must outlive the present() call.
 // Names the step and native record call behind a failed present().
 const char* presentFailureStep();
+// Returns the innermost native recording operation associated with the latest present failure.
 const char* presentFailureLiveCall();
 
+// Submits the selected world and optional UI into the swap-chain buffer before presenting it.
+// The optional UI inputs and result storage belong to the caller for the duration of this call.
 HRESULT present(IDXGISwapChain3* swapchain, unsigned syncInterval, unsigned presentFlags,
     const level_ui::Frame* ui = nullptr, level_ui::Result* uiResult = nullptr,
     const level_ui::Frame* pda = nullptr);
@@ -177,13 +178,13 @@ DXGI_FORMAT lastLiveOutputFormat();
 // Called once after successful device creation; normal live mode leaves it off.
 void setLevelLiveNoImport(bool disabled);
 
-// Lead 480: during level load, after its sampler settings are known, creates the
+// Creates the
 // grade and reticle pipelines on an object of its own that is kept until
 // destroy(). The renderer still creates its own. S_FALSE: nothing to do (not
 // native-only, already prepared for this mip bias, or the shader lookup is off).
 // A failure leaves the renderer as it is without this call.
 HRESULT prepareLevelPipelines(DXGI_FORMAT outputFormat, unsigned& created);
-// Lead 484: the pipeline of one R4 sight shader, kept with the ones above. S_FALSE when the reticle
+// Prepares one R4 sight shader in the staged pipeline set. S_FALSE when the reticle
 // pass doesn't use this shader or already has this bytecode.
 HRESULT prepareReticleShader(const char* name, const void* code, std::size_t bytes);
 // Changes when prepareLevelPipelines made a new object, which has no sight pipelines; 0 without one.
@@ -199,6 +200,7 @@ struct LevelPathCounters
     unsigned long long direct;
     unsigned long long blank;
 };
+// Reads the counts of native and compatibility presentation paths for shutdown diagnostics.
 LevelPathCounters levelPathCounters();
 
 // Waits every queue idle (D3D11 flush + fence wait on the direct queue),
@@ -253,11 +255,15 @@ struct TeardownStatus
 // Native-only: the last drain failed without device removal. Release nothing
 // the GPU may read, the swapchain included, until destroy() has decided.
 bool gpuMayBeBusy() noexcept;
+// Queries the DX12 device removal result while the bridge still owns the device.
 HRESULT deviceRemovedReason() noexcept;
 #if defined(OGSR_PRIVATE_FAULT)
+// Exposes the private fault tag that has fired, if any, for the caller's exit receipt.
 const char* faultFired() noexcept; // the injected fault's name once it fired
+// Selects the public error path when a private fault test requests it.
 bool faultPublicExit() noexcept;
 #endif
+// Retires and releases device and queue state unless native GPU work may still read it. Call drain() to release composition state.
 void destroy(TeardownStatus* out = nullptr,
     void (*report)(UINT, UINT, const char*) = nullptr);
 

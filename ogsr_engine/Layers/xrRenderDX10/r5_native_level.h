@@ -35,6 +35,7 @@
 namespace r5::native
 {
 
+// Owns one level's uploaded geometry and verifies its bytes before publishing handles to native recording.
 class LevelUpload
 {
 public:
@@ -42,10 +43,12 @@ public:
     static constexpr UINT64 kArenaBytes = 4ull * 1024ull * 1024ull;
     static constexpr UINT64 kMaxBufferBytes = kArenaBytes;
 
+    // Starts without a registered level and keeps its upload and verification objects under one owner.
     LevelUpload() = default;
     LevelUpload(const LevelUpload&) = delete;
     LevelUpload& operator=(const LevelUpload&) = delete;
 
+    // Begins a new level upload only when the previous registration is inactive and no error is latched.
     HRESULT begin(ID3D12Device* device)
     {
         if (device == nullptr)
@@ -103,6 +106,7 @@ public:
         return S_OK;
     }
 
+    // Uploads and verifies one vertex or index buffer. Calls that fail never publish a new geometry handle.
     HRESULT buffer(ID3D12Device* device, ID3D12CommandQueue* queue, ID3D12Fence* fence,
         HANDLE fenceEvent, UINT64& fenceNext, bool alternate, bool indices, UINT32 id,
         const void* src, UINT32 bytes, UINT64& verifiedHash)
@@ -207,6 +211,7 @@ public:
         return S_OK;
     }
 
+    // Seals the upload after registration so lookups operate on a stable resource set.
     HRESULT end()
     {
         if (!initialized_ || !active_)
@@ -246,6 +251,7 @@ public:
         return S_OK;
     }
 
+    // Resolves a current-generation handle to a borrowed GPU buffer and its size in bytes.
     HRESULT lookup(bool alternate, bool indices, UINT32 id,
         ID3D12Resource** borrowed, UINT64* bytes) const
     {
@@ -270,6 +276,7 @@ public:
     // Telemetry accessors for r5_level_upload.h. Numeric results are UINT64.
     UINT64 bufferCount() const { return entries_.size(); }
 
+    // Sums registered geometry sizes in bytes for level lifetime diagnostics.
     UINT64 geometryBytes() const
     {
         UINT64 total = 0;
@@ -278,6 +285,7 @@ public:
         return total;
     }
 
+    // Returns an old handle candidate for reload validation, or an empty handle when the level contains none.
     Handle firstHandle() const
     {
         if (entries_.empty())
@@ -334,6 +342,7 @@ public:
     }
 
 private:
+    // Records one level geometry member's provenance, byte count and published native handle.
     struct Entry
     {
         bool alternate;
@@ -343,6 +352,7 @@ private:
         UINT32 bytes;
     };
 
+    // Allocates a CPU-visible buffer for verifying the copied geometry bytes.
     static HRESULT createReadbackResource(ID3D12Device* device, UINT64 bytes,
         ID3D12Resource** out)
     {
@@ -362,6 +372,7 @@ private:
             nullptr, IID_PPV_ARGS(out));
     }
 
+    // Prepares one pending readback and rejects a second outstanding upload.
     HRESULT createReadback(ID3D12Device* device, UINT64 bytes)
     {
         if (pendingReadback_)
@@ -369,6 +380,7 @@ private:
         return createReadbackResource(device, bytes, &pendingReadback_);
     }
 
+    // Latches the first failed upload HRESULT so an unsafe registry cannot continue.
     HRESULT poison(HRESULT hr)
     {
         if (SUCCEEDED(brokenHr_) && FAILED(hr))
@@ -376,6 +388,7 @@ private:
         return hr;
     }
 
+    // Closes an abandoned recording list and retains the original upload error.
     HRESULT abandonList(HRESULT hr)
     {
         const HRESULT closeHr = list_->Close();
@@ -385,6 +398,7 @@ private:
         return hr;
     }
 
+    // Unmaps and drops the pending verification allocation after use.
     void releasePending() noexcept
     {
         if (pendingCpu_ != nullptr && pendingReadback_)
@@ -397,6 +411,7 @@ private:
         pendingReadback_.Reset();
     }
 
+    // Finds the registry entry by geometry set, buffer kind and level-local id.
     const Entry* find(bool alternate, bool indices, UINT32 id) const
     {
         for (const Entry& entry : entries_)
@@ -407,6 +422,7 @@ private:
         return nullptr;
     }
 
+    // Hashes the supplied geometry byte range for the upload verification receipt.
     static UINT64 fnv1a64(const void* data, SIZE_T bytes)
     {
         const auto* cursor = static_cast<const unsigned char*>(data);

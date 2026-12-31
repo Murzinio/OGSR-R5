@@ -27,6 +27,8 @@
 
 namespace r5_reticle {
 
+// Executes the reflected stock R4 sight shaders over native scene and scope images.
+// The caller retires the frame slot before its targets and constants are reused.
 class R4Reticle {
 public:
     static constexpr UINT kMaxDraws = 8;
@@ -35,6 +37,7 @@ public:
     static constexpr UINT kSrvs = 16;
     static constexpr const char* kNames[] = {"3dss_reticle.ps", "3dss_reticle_pso.ps", "3dss_reticle_susat.ps"};
 
+    // Describes a borrowed image and the view format and mip count used to build its SRV.
     struct Texture {
         ID3D12Resource* resource = nullptr;
         DXGI_FORMAT format = DXGI_FORMAT_UNKNOWN;
@@ -42,10 +45,13 @@ public:
     };
     using TextureSource = std::function<Texture(const level_reticle::TextureIdentity&)>;
 
+    // Borrows the three inputs needed by the thermal scope shader for the current frame.
     struct Thermal {
         ID3D12Resource *position = nullptr, *heat = nullptr, *blur = nullptr;
+        // Allows the thermal path only when the complete image set is present.
         bool ready() const { return position && heat && blur; }
     } thermal;
+    // Carries the caller-owned render targets, command list and optional scope inputs for one submission.
     struct Frame {
         ID3D12Device* device = nullptr;
         ID3D12GraphicsCommandList* list = nullptr;
@@ -66,6 +72,7 @@ public:
 
     std::function<void(const char*)> log;
 
+    // Releases the compiled shader cache and all per-slot outputs after retirement.
     void reset() {
         shaders_.clear();
         slots_ = {};
@@ -98,7 +105,7 @@ public:
         }
     }
 
-    // Lead 484: the same pipeline from bytecode R4 has not asked for yet. The driver then has it
+    // Prepares the pipeline from bytecode before R4 requests it. The driver then has it
     // when the renderer's own object builds it.
     HRESULT prepare(ID3D12Device* device, const char* name, const void* code, std::size_t bytes) {
         if (!device || std::none_of(std::begin(kNames), std::end(kNames),
@@ -147,6 +154,7 @@ public:
         return why == nullptr;
     }
 
+    // Records the listed sight draws in order, binding their reflected constants and image inputs.
     HRESULT record(const Frame& f, const level_reticle::Stream& stream,
                    const std::vector<const level_reticle::Draw*>& draws,
                    D3D12_GPU_VIRTUAL_ADDRESS vertices, const std::vector<UINT>& offsets,
@@ -350,14 +358,17 @@ public:
 private:
     static constexpr UINT kSlotSrvs = 3 + kMaxDraws * kSrvs;
 
+    // Identifies a reflected constant member and its byte location within an R4 shader buffer.
     struct Variable {
         std::string name;
         UINT buffer = 0, offset = 0, size = 0;
     };
+    // Identifies one reflected resource and its shader register for descriptor binding.
     struct Resource {
         std::string name;
         UINT slot = 0;
     };
+    // Caches the reflected shader contract and compiled pipeline for a supported sight.
     struct Shader {
         std::uint64_t hash = 0;
         std::vector<Variable> variables;
@@ -365,6 +376,7 @@ private:
         Microsoft::WRL::ComPtr<ID3D12RootSignature> root;
         Microsoft::WRL::ComPtr<ID3D12PipelineState> pso;
     };
+    // Owns one frame's scratch textures and constants while the recorded reticle work remains in flight.
     struct Slot {
         Microsoft::WRL::ComPtr<ID3D12Resource> sceneDisplay, pipDisplay, work, tone, cb;
         Microsoft::WRL::ComPtr<ID3D12DescriptorHeap> rtv;
@@ -372,6 +384,7 @@ private:
         UINT width = 0, height = 0, pipWidth = 0, pipHeight = 0;
     };
 
+    // Emits a bounded diagnostic line using the current frame's log callback.
     void emit(const char* fmt, ...) const {
         char buf[768]{};
         va_list args;
@@ -382,11 +395,13 @@ private:
             log(buf);
     }
 
+    // Identifies sight inputs that resolve through the collected texture payload.
     static bool isFile(const std::string& n) {
         return n == "s_base" || n == "s_inside" || n == "s_dirt" || n == "s_heat_map" ||
                n == "s_bezel" || n == "s_bezel_bump";
     }
 
+    // Resolves the named file input from the draw's base image or reflected texture set.
     static const level_reticle::TextureIdentity* fileTexture(const level_reticle::Draw& d, const std::string& name) {
         if (name == "s_base")
             return level_reticle::hasValidTexturePayload(d.sBase) ? &d.sBase : nullptr;
@@ -438,6 +453,7 @@ private:
         return false;
     }
 
+    // Names the provenance of a reflected binding for the diagnostic receipt.
     static const char* source(const std::string& n) {
         if (n == "s_tonemap") return "grade_exposure_1x1";
         if (n == "s_prev_frame") return "pip_scope_or_scene_display";
@@ -448,6 +464,7 @@ private:
         return nullptr;
     }
 
+    // Finds or prepares the supported R4 sight shader from its captured bytecode.
     const Shader* shader(ID3D12Device* device, const std::string& name) {
         const auto blob = level_reticle_r4ps::find(name);
         if (!blob)
@@ -465,6 +482,7 @@ private:
         return &s;
     }
 
+    // Reflects shader constants and resources before constructing the native-compatible pipeline.
     HRESULT build(ID3D12Device* device, const std::string& name, const level_reticle_r4ps::Blob& blob, Shader& s) {
         HRESULT hr = ensureShared(device);
         if (FAILED(hr))
@@ -584,6 +602,7 @@ private:
         return r5_shader::graphicsPipeline(device, &pd, IID_PPV_ARGS(&s.pso));
     }
 
+    // Sets the common graphics state for one full-screen sight pass.
     static D3D12_GRAPHICS_PIPELINE_STATE_DESC baseDesc(ID3D12RootSignature* root) {
         D3D12_GRAPHICS_PIPELINE_STATE_DESC pd{};
         pd.pRootSignature = root;
@@ -599,6 +618,7 @@ private:
         return pd;
     }
 
+    // Serializes and creates the supplied root layout and static samplers.
     static HRESULT createRoot(ID3D12Device* device, const D3D12_ROOT_PARAMETER* params, UINT count,
                               const D3D12_STATIC_SAMPLER_DESC* samplers, UINT samplerCount,
                               D3D12_ROOT_SIGNATURE_FLAGS flags, Microsoft::WRL::ComPtr<ID3D12RootSignature>& out) {
@@ -610,6 +630,7 @@ private:
         return device->CreateRootSignature(0, blob->GetBufferPointer(), blob->GetBufferSize(), IID_PPV_ARGS(&out));
     }
 
+    // Creates the common colour conversion and composite pipelines used by sight draws.
     HRESULT ensureShared(ID3D12Device* device) {
         if (compositePso_)
             return S_OK;
@@ -760,6 +781,7 @@ float4 PSDisplayAces(float4 p : SV_Position) : SV_Target {
         return r5_shader::graphicsPipeline(device, &pd, IID_PPV_ARGS(&compositePso_));
     }
 
+    // Allocates a slot-local working image with the required extent and format.
     static HRESULT createTarget(ID3D12Device* device, UINT w, UINT h, Microsoft::WRL::ComPtr<ID3D12Resource>& out) {
         D3D12_HEAP_PROPERTIES heap{};
         heap.Type = D3D12_HEAP_TYPE_DEFAULT;
@@ -776,6 +798,7 @@ float4 PSDisplayAces(float4 p : SV_Position) : SV_Target {
             D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, nullptr, IID_PPV_ARGS(&out));
     }
 
+    // Reuses or replaces a retired slot's buffers and targets for the current frame requirements.
     HRESULT ensureSlot(const Frame& f) {
         Slot& s = slots_[f.slot];
         const UINT pw = f.pipScope ? f.pipWidth : 0, ph = f.pipScope ? f.pipHeight : 0;
@@ -856,6 +879,7 @@ float4 PSDisplayAces(float4 p : SV_Position) : SV_Target {
             queryHeap_.Reset();
     }
 
+    // Reads completed timestamp query data for a bounded set of timing samples.
     void readTiming(unsigned slot) {
         if (!queryHeap_ || !queryState_[slot] || !frequency_ || timingSamples_ >= 64)
             return;

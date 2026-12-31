@@ -42,7 +42,7 @@
 
 namespace r5_audit
 {
-void NTAPI tailThunk(PVOID module, DWORD reason, PVOID reserved); // TLS callback, bottom of file
+void NTAPI tailThunk(PVOID module, DWORD reason, PVOID reserved); // TLS callback, bottom of file // Receives loader notifications for the optional audit tail after the engine log is closed.
 }
 
 #pragma comment(lib, "bcrypt.lib")
@@ -144,15 +144,15 @@ struct Outer // counts only the outermost hooked call of a thread
 {
     unsigned& level;
     bool outer;
-    explicit Outer(unsigned& counter) : level(counter), outer(counter++ == 0) {}
-    ~Outer() { --level; }
+    explicit Outer(unsigned& counter) : level(counter), outer(counter++ == 0) {} // Enters a nested call scope and marks the outermost call for accounting.
+    ~Outer() { --level; } // Restores the caller's nesting depth on every exit.
 };
 
 SRWLOCK g_lock = SRWLOCK_INIT;
-struct Lock
+struct Lock // Serializes mutations of the bounded audit registries and their publication indices.
 {
-    Lock() { AcquireSRWLockExclusive(&g_lock); }
-    ~Lock() { ReleaseSRWLockExclusive(&g_lock); }
+    Lock() { AcquireSRWLockExclusive(&g_lock); } // Takes exclusive registry access for the current scope.
+    ~Lock() { ReleaseSRWLockExclusive(&g_lock); } // Releases registry access before another thread publishes entries.
 };
 
 // ---------------------------------------------------------------- strings
@@ -160,7 +160,7 @@ constexpr unsigned kMaxStrings = 96;
 constexpr unsigned kStringLen = 80;
 char g_strings[kMaxStrings][kStringLen]{};
 std::atomic<unsigned> g_stringCount{0};
-
+// Copies a string into bounded diagnostic storage and returns its stable table index.
 unsigned intern(const char* text)
 {
     char clean[kStringLen]{};
@@ -187,7 +187,7 @@ unsigned intern(const char* text)
 
 // ---------------------------------------------------------------- modules
 enum class Who : unsigned { Exe, On12, Runtime, Tool, Driver, Foreign };
-
+// Caches a loaded module's address extent and its classification for caller attribution.
 struct ModuleInfo
 {
     HMODULE handle;
@@ -198,7 +198,7 @@ struct ModuleInfo
 constexpr unsigned kMaxModules = 48;
 ModuleInfo g_modules[kMaxModules]{};
 std::atomic<unsigned> g_moduleCount{0};
-
+// Finds or records the module containing a return address for later audit rows.
 ModuleInfo moduleOf(const void* address)
 {
     const unsigned cached = g_moduleCount.load(std::memory_order_acquire);
@@ -271,7 +271,7 @@ void describeCaller(const void* caller, char (&out)[kStringLen])
 
 // ---------------------------------------------------------------- queues / contexts / lists
 constexpr unsigned kMaxQueues = 32;
-struct QueueInfo
+struct QueueInfo // Associates a D3D12 queue with its diagnostic identity and queue type.
 {
     std::atomic<void*> queue;
     unsigned type;
@@ -279,7 +279,7 @@ struct QueueInfo
 };
 QueueInfo g_queues[kMaxQueues]{};
 std::atomic<unsigned> g_queueCount{0};
-
+// Looks up an already observed queue or assigns an audit identity to it.
 unsigned queueId(void* queue)
 {
     const unsigned n = g_queueCount.load(std::memory_order_acquire);
@@ -312,7 +312,7 @@ constexpr unsigned kMaxContexts = 64;
 // capture (isolated UI/level reference passes), negative = unregistered.
 constexpr int kDiagnosticContext = 1000;
 std::atomic<int> g_diagnosticContexts{0};
-struct ContextInfo
+struct ContextInfo // Records a D3D11 context's diagnostic id and whether its lifetime is tracked by the engine.
 {
     std::atomic<void*> context;
     std::atomic<int> id; // 0 imm, >0 engine deferred, <0 unregistered
@@ -320,7 +320,7 @@ struct ContextInfo
 ContextInfo g_contexts[kMaxContexts]{};
 std::atomic<unsigned> g_contextCount{0};
 std::atomic<int> g_otherContexts{0};
-
+// Publishes a context mapping under exclusive access.
 void setContext(void* context, int id, bool overwrite)
 {
     Lock lock;
@@ -341,7 +341,7 @@ void setContext(void* context, int id, bool overwrite)
     g_contexts[n].id.store(id, std::memory_order_relaxed);
     g_contextCount.store(n + 1, std::memory_order_release);
 }
-
+// Reads the published table to classify the calling context.
 int contextId(void* context)
 {
     const unsigned n = g_contextCount.load(std::memory_order_acquire);
@@ -356,15 +356,15 @@ int contextId(void* context)
 // Command list -> creator (interned caller class). Open addressing; a reused
 // address is overwritten by the next CreateCommandList.
 constexpr unsigned kMaxLists = 4096;
-struct ListInfo
+struct ListInfo // Records where a command list originated so a later queue submission can be attributed.
 {
     std::atomic<void*> list;
     std::atomic<unsigned> creator;
 };
 ListInfo g_listInfo[kMaxLists]{};
-
+// Hashes a list address to the starting slot of the bounded origin table.
 unsigned listSlot(const void* list) { return static_cast<unsigned>((reinterpret_cast<std::uintptr_t>(list) >> 4) * 2654435761u); }
-
+// Publishes command-list origin with bounded probing so audit cannot stall an engine submission.
 void noteList(void* list, unsigned creator)
 {
     for (unsigned probe = 0; probe < 64; ++probe)
@@ -379,7 +379,7 @@ void noteList(void* list, unsigned creator)
     }
     g_dropped.fetch_add(1);
 }
-
+// Retrieves the published origin for a list or leaves it unattributed when the table misses.
 const char* listOrigin(const void* list)
 {
     for (unsigned probe = 0; probe < 64; ++probe)
@@ -407,7 +407,7 @@ enum class Family : unsigned { Queue = 1, Context = 2, Device = 3 };
 
 // key: family(2) slot(9) phase(3) context(16) thread(1) view(2) origin(8)
 constexpr unsigned kMaxEvents = 8192;
-struct Event
+struct Event // Holds one recorded API event and its caller attribution for later summary.
 {
     std::atomic<std::uint64_t> key;
     std::atomic<std::uint64_t> count;
@@ -416,7 +416,7 @@ Event g_events[kMaxEvents]{};
 
 constexpr unsigned kMaxStacks = 1024;
 constexpr unsigned kMaxFrames = 16;
-struct Stack
+struct Stack // Keeps a bounded return-address sample for a distinct audit event key.
 {
     std::atomic<std::uint32_t> key; // family, slot, phase, origin
     std::atomic<bool> ready;
@@ -425,12 +425,12 @@ struct Stack
     std::uint32_t rva[kMaxFrames];
 };
 Stack g_stacks[kMaxStacks]{};
-
+// Packs the call family, slot, frame stage and origin into a stable stack key.
 std::uint32_t stackKey(Family family, unsigned slot, unsigned phase, unsigned origin)
 {
     return 0x80000000u | (static_cast<unsigned>(family) << 24) | (slot << 12) | (phase << 8) | origin;
 }
-
+// Stores a stack sample only if the matching key does not already have one.
 void captureStack(std::uint32_t key)
 {
     for (unsigned probe = 0; probe < 64; ++probe)
@@ -462,7 +462,7 @@ void captureStack(std::uint32_t key)
 // so tailReport() hands them to the debugger when the process detaches. No
 // locks and no loader calls on this path.
 constexpr unsigned kTailEntries = 8;
-struct TailEntry
+struct TailEntry // Holds one tail call sample from after the regular audit output.
 {
     std::atomic<std::uint32_t> key; // family and slot, 0 = free
     std::atomic<const void*> caller; // first one
@@ -472,7 +472,7 @@ TailEntry g_tailEntries[kTailEntries]{};
 std::atomic<bool> g_tail{false};
 std::atomic<std::uint32_t> g_tailD3D11{0};
 std::atomic<std::uint32_t> g_tailD3D12{0};
-
+// Records a tail event if tail capture is active and tells the caller to skip ordinary accounting.
 bool tailCall(Family family, unsigned slot, const void* caller)
 {
     if (!g_tail.load(std::memory_order_acquire))
@@ -492,7 +492,7 @@ bool tailCall(Family family, unsigned slot, const void* caller)
     }
     return true;
 }
-
+// Counts calls after the completed receipt instead of adding them to the frozen report.
 bool sealed()
 {
     if (!g_completed.load(std::memory_order_relaxed))
@@ -500,7 +500,7 @@ bool sealed()
     g_late.fetch_add(1, std::memory_order_relaxed);
     return true;
 }
-
+// Attributes a call to the current view and renderer stage and publishes its audit row.
 void record(Family family, unsigned slot, unsigned context, unsigned origin)
 {
     if (sealed())
@@ -541,7 +541,7 @@ enum TableKind : unsigned { TableQueue, TableDevice12, TableDevice11, TableKinds
 // loses calls. Each context object instead gets a shadow table of thunks;
 // a thunk calls through the live original slot, table[-1].
 constexpr unsigned kMaxShadows = 96;
-struct Shadow
+struct Shadow // Tracks an individual D3D11 context table and the original entries needed for its audit dispatch.
 {
     void* object;
     void* table[1 + kMaxSlots];
@@ -555,7 +555,7 @@ void* originalSlot(void* const* shadow, unsigned slot)
     void* const table = std::atomic_ref<void*>(const_cast<void*&>(shadow[-1])).load(std::memory_order_acquire);
     return static_cast<void**>(table)[slot];
 }
-
+// Resolves the real method for an instrumented D3D11 context before forwarding the call.
 void* contextOriginal(const void* object, unsigned slot)
 {
     void** const vtable = *static_cast<void** const*>(object);
@@ -581,7 +581,7 @@ void* contextOriginal(const void* object, unsigned slot)
     g_lost.fetch_add(1);
     return fallback;
 }
-
+// Records original dispatch entries for a patched interface table.
 struct Table // read without g_lock on the hooked paths
 {
     std::atomic<void**> vtable;
@@ -590,7 +590,7 @@ struct Table // read without g_lock on the hooked paths
 };
 Table g_tables[TableKinds][kMaxTables]{};
 std::atomic<unsigned> g_tableCount[TableKinds]{};
-
+// Finds the saved method for the given table and slot for use by the forwarding thunk.
 void* originalOf(TableKind kind, const void* object, unsigned slot)
 {
     if (kind == TableContext11)
@@ -607,7 +607,7 @@ void* originalOf(TableKind kind, const void* object, unsigned slot)
     __fastfail(FAST_FAIL_FATAL_APP_EXIT);
     return nullptr;
 }
-
+// Replaces one dispatch pointer and restores the page protection afterward.
 bool writeSlot(void** address, void* value)
 {
     DWORD protect = 0;
@@ -643,7 +643,7 @@ void patchSlot(TableKind kind, void** vtable, unsigned slot, void* thunk)
     if (!writeSlot(&vtable[slot], thunk))
         g_dropped.fetch_add(1);
 }
-
+// Checks the tracked live tables for replaced instrumented entries before reporting the frame.
 void verifyTables()
 {
     Lock lock;
@@ -721,7 +721,7 @@ void verifyTables()
 
 const char* g_contextNames[kMaxSlots]{};
 const char* g_deviceNames[kMaxSlots]{};
-
+// Maps a return address to its module id, or uses the engine tag for ordinary engine callers.
 unsigned callerId(const void* caller)
 {
     if (!t_tool && moduleOf(caller).who == Who::Exe)
@@ -739,14 +739,14 @@ unsigned callerId(const void* caller)
         describeCaller(caller, who);
     return intern(who);
 }
-
+// Records a context call with its registered context id unless the tail audit consumed it.
 void recordContext(unsigned slot, void* self, const void* caller)
 {
     if (tailCall(Family::Context, slot, caller))
         return;
     record(Family::Context, slot, static_cast<unsigned>(contextId(self)), callerId(caller));
 }
-
+// Records a device call with caller attribution unless tail capture consumed it.
 void recordDevice(unsigned slot, const void* caller)
 {
     if (tailCall(Family::Device, slot, caller))
@@ -758,9 +758,9 @@ template <unsigned Slot, TableKind Kind, class Fn>
 struct Thunk;
 
 template <unsigned Slot, TableKind Kind, class R, class Self, class... A>
-struct Thunk<Slot, Kind, R(STDMETHODCALLTYPE*)(Self*, A...)>
+struct Thunk<Slot, Kind, R(STDMETHODCALLTYPE*)(Self*, A...)> // Forwards a typed API method through its saved entry while accounting for the outermost call.
 {
-    static R STDMETHODCALLTYPE call(Self* self, A... a)
+    static R STDMETHODCALLTYPE call(Self* self, A... a) // Records the call origin once and returns the original method's result.
     {
         const auto original = reinterpret_cast<R(STDMETHODCALLTYPE*)(Self*, A...)>(originalOf(Kind, self, Slot));
         Outer depth(t_depth11);
@@ -774,7 +774,7 @@ struct Thunk<Slot, Kind, R(STDMETHODCALLTYPE*)(Self*, A...)>
         return original(self, a...);
     }
 };
-
+// Installs the context audit methods for a D3D11 interface instance.
 void patchContext(void* context);
 
 // CreateDeferredContext: record, then register the new context as unowned
@@ -783,9 +783,9 @@ template <unsigned Slot, class Fn>
 struct CreateContextThunk;
 
 template <unsigned Slot, class Self, class Out>
-struct CreateContextThunk<Slot, HRESULT(STDMETHODCALLTYPE*)(Self*, UINT, Out**)>
+struct CreateContextThunk<Slot, HRESULT(STDMETHODCALLTYPE*)(Self*, UINT, Out**)> // Wraps deferred context creation so new contexts can be tracked before the caller uses them.
 {
-    static HRESULT STDMETHODCALLTYPE call(Self* self, UINT flags, Out** context)
+    static HRESULT STDMETHODCALLTYPE call(Self* self, UINT flags, Out** context) // Forwards the creation request and registers the context only when the original call succeeds.
     {
         const auto original = reinterpret_cast<HRESULT(STDMETHODCALLTYPE*)(Self*, UINT, Out**)>(
             originalOf(TableDevice11, self, Slot));
@@ -807,13 +807,13 @@ struct CreateContextThunk<Slot, HRESULT(STDMETHODCALLTYPE*)(Self*, UINT, Out**)>
 // next FinishCommandList.
 constexpr int kUnknownOwner = 0x7fffffff;
 constexpr unsigned kMaxRecorded = 256;
-struct RecordedList
+struct RecordedList // Associates a finished D3D11 command list with the context that recorded it.
 {
     const void* list;
     int owner;
 };
 RecordedList g_recorded[kMaxRecorded]{};
-struct Executed
+struct Executed // Stores one execution receipt linking the executing context to the list's recorder.
 {
     int owner;
     std::uint64_t count;
@@ -821,7 +821,7 @@ struct Executed
 constexpr unsigned kMaxExecuted = 64;
 Executed g_executed[kMaxExecuted]{};
 unsigned g_executedCount = 0;
-
+// Records the originating context for a newly finished list in the bounded audit table.
 void noteRecorded(const void* list, int owner)
 {
     Lock lock;
@@ -841,7 +841,7 @@ void noteRecorded(const void* list, int owner)
     else
         g_dropped.fetch_add(1);
 }
-
+// Records the execute receipt, using the unknown owner marker when the finish was not observed.
 void noteExecuted(const void* list)
 {
     Lock lock;
@@ -862,7 +862,7 @@ void noteExecuted(const void* list)
     }
     g_executed[g_executedCount++] = {owner, 1};
 }
-
+// Forwards FinishCommandList and records the originating context when the call returns a list.
 template <unsigned Slot>
 HRESULT STDMETHODCALLTYPE finishThunk(ID3D11DeviceContext4* self, BOOL restore, ID3D11CommandList** list)
 {
@@ -876,7 +876,7 @@ HRESULT STDMETHODCALLTYPE finishThunk(ID3D11DeviceContext4* self, BOOL restore, 
         noteRecorded(*list, contextId(self));
     return hr;
 }
-
+// Forwards ExecuteCommandList and counts the outermost call with its recorded origin.
 template <unsigned Slot>
 void STDMETHODCALLTYPE executeListThunk(ID3D11DeviceContext4* self, ID3D11CommandList* list, BOOL restore)
 {
@@ -942,7 +942,7 @@ void patchContext(void* context)
     if (!writeSlot(static_cast<void**>(context), s.table + 1))
         g_dropped.fetch_add(1);
 }
-
+// Installs audit forwarding for the tracked D3D11 device methods.
 void patchDevice11(void* device, bool extended)
 {
     void** const vtable = *static_cast<void***>(device);
@@ -973,7 +973,7 @@ constexpr unsigned kExecuteSlot = R5_SLOT(ID3D12CommandQueueVtbl, ExecuteCommand
 constexpr unsigned kCreateQueueSlot = R5_SLOT(ID3D12DeviceVtbl, CreateCommandQueue);
 constexpr unsigned kCreateListSlot = R5_SLOT(ID3D12DeviceVtbl, CreateCommandList);
 constexpr unsigned kCreateList1Slot = R5_SLOT(ID3D12Device4Vtbl, CreateCommandList1);
-
+// Accounts for one outermost D3D12 queue submission before forwarding its command lists.
 void STDMETHODCALLTYPE executeThunk(ID3D12CommandQueue* self, UINT count, ID3D12CommandList* const* lists)
 {
     const auto original = reinterpret_cast<decltype(&executeThunk)>(originalOf(TableQueue, self, kExecuteSlot));
@@ -1019,14 +1019,14 @@ void STDMETHODCALLTYPE executeThunk(ID3D12CommandQueue* self, UINT count, ID3D12
     }
     original(self, count, lists);
 }
-
+// Installs the audit method for submissions to this D3D12 queue.
 void patchQueue(void* queue)
 {
     void** const vtable = *static_cast<void***>(queue);
     Lock lock;
     patchSlot(TableQueue, vtable, kExecuteSlot, reinterpret_cast<void*>(&executeThunk));
 }
-
+// Registers a returned D3D12 queue for future submission attribution.
 HRESULT STDMETHODCALLTYPE createQueueThunk(ID3D12Device* self, const D3D12_COMMAND_QUEUE_DESC* desc, REFIID riid, void** queue)
 {
     const auto original = reinterpret_cast<decltype(&createQueueThunk)>(originalOf(TableDevice12, self, kCreateQueueSlot));
@@ -1046,7 +1046,7 @@ HRESULT STDMETHODCALLTYPE createQueueThunk(ID3D12Device* self, const D3D12_COMMA
     }
     return hr;
 }
-
+// Records the origin of a command list created through the base D3D12 entry point.
 HRESULT STDMETHODCALLTYPE createListThunk(ID3D12Device* self, UINT node, D3D12_COMMAND_LIST_TYPE type,
     ID3D12CommandAllocator* allocator, ID3D12PipelineState* state, REFIID riid, void** list)
 {
@@ -1061,7 +1061,7 @@ HRESULT STDMETHODCALLTYPE createListThunk(ID3D12Device* self, UINT node, D3D12_C
     }
     return hr;
 }
-
+// Records the origin of a command list created through the newer device entry point.
 HRESULT STDMETHODCALLTYPE createList1Thunk(ID3D12Device4* self, UINT node, D3D12_COMMAND_LIST_TYPE type,
     D3D12_COMMAND_LIST_FLAGS listFlags, REFIID riid, void** list)
 {
@@ -1076,7 +1076,7 @@ HRESULT STDMETHODCALLTYPE createList1Thunk(ID3D12Device4* self, UINT node, D3D12
     }
     return hr;
 }
-
+// Installs creation auditing on the D3D12 interfaces available from this device.
 void patchDevice12(void* device)
 {
     ID3D12Device* const d = static_cast<ID3D12Device*>(device);
@@ -1104,7 +1104,7 @@ std::atomic<void*> g_engineQueue{nullptr};
 std::atomic<bool> g_injected{false};
 int g_injectSubmitOk = -1;
 int g_injectD3D11Ok = -1;
-
+// Creates the software device used by the private negative-control injections.
 bool warpDevice(ID3D12Device** device)
 {
     IDXGIFactory4* factory = nullptr;
@@ -1212,7 +1212,7 @@ bool injectedQuery()
     query->lpVtbl->Release(query);
     return true;
 }
-
+// Runs the deliberate D3D11 command-list injection for the audit control.
 bool injectedList()
 {
     ID3D11DeviceContext* const imm = static_cast<ID3D11DeviceContext*>(g_injectImmediate);
@@ -1230,7 +1230,7 @@ bool injectedList()
     list->lpVtbl->Release(list);
     return true;
 }
-
+// Runs the selected injected API call once from a separate thread for the negative-control receipt.
 void runInjection()
 {
     if (g_injected.exchange(true))
@@ -1279,7 +1279,7 @@ void exeHash(char (&out)[17])
         BCryptCloseAlgorithmProvider(algorithm, 0);
     CloseHandle(file);
 }
-
+// Emits nonzero counters using their stable diagnostic row names.
 void emitRows(LogFn logFn)
 {
     char line[128];
@@ -1296,12 +1296,12 @@ struct TailLine
 {
     char text[200]{};
     unsigned used = 0;
-    void add(const char* part)
+    void add(const char* part) // Appends text to the bounded debugger line, leaving space for its terminator.
     {
         while (*part && used + 2 < sizeof(text))
             text[used++] = *part++;
     }
-    void add(std::uint64_t value, unsigned base = 10)
+    void add(std::uint64_t value, unsigned base = 10) // Formats an integer in the requested radix without allocating inside the loader callback.
     {
         char digits[24]{};
         unsigned n = 22;
@@ -1310,7 +1310,7 @@ struct TailLine
         while (value /= base);
         add(digits + n + 1);
     }
-    void send()
+    void send() // Sends the accumulated tail line to the debugger and resets the buffer.
     {
         text[used] = '\n';
         OutputDebugStringA(text);
@@ -1369,12 +1369,12 @@ void NTAPI tailReport(PVOID, DWORD reason, PVOID)
 
 constexpr const char* kPhaseNames[] = {"startup", "loading", "menu", "game", "pause", "resize", "shutdown", "?"};
 constexpr const char* kViewNames[] = {"outside", "main", "pip", "?"};
-
+// Translates the queue type value into the diagnostic label.
 const char* queueType(unsigned type)
 {
     return type == 0 ? "direct" : type == 2 ? "compute" : type == 3 ? "copy" : "other";
 }
-
+// Formats a context id as immediate, deferred or diagnostic for the output rows.
 void nameContext(int context, char (&out)[32])
 {
     if (context == 0)
@@ -1393,10 +1393,10 @@ bool isExternal(const char* who, const char* kind)
     const size_t length = std::strlen(who);
     return std::strncmp(who, kind, std::strlen(kind)) == 0 && length > 4 && std::strcmp(who + length - 4, ".dll") == 0;
 }
-
+// Summarizes the recorded API events by execution context and caller.
 void emitEvents(LogFn logFn, unsigned& events)
 {
-    struct Totals
+    struct Totals // Accumulates event attribution counts for one report.
     {
         unsigned long long ecl, engine, on12, untagged, foreign, tool, imm, def, other, dev, exec, finish, replay,
             present, driver, diag, extTool, extDriver, present11, swapchain11;
@@ -1676,7 +1676,7 @@ void registerDiagnosticContext(void* context)
 
 // The capture ended: the context (and whatever is later allocated at its
 // address) is unregistered again, so further use of it is rejected.
-void releaseDiagnosticContext(void* context)
+void releaseDiagnosticContext(void* context) // Unregisters a diagnostic context before it can become a stale audit pointer.
 {
     if (!flags().audit || !context)
         return;
@@ -1732,7 +1732,7 @@ SubmitScope::~SubmitScope() { t_site = previous; }
 
 ToolScope::ToolScope(const char* tool) : previous(t_tool) { t_tool = tool; }
 ToolScope::~ToolScope() { t_tool = previous; }
-
+// Freezes and emits the completed audit exactly once through the supplied log callback.
 void emitCompleted(LogFn logFn, const char* mode)
 {
     if (!logFn || !flags().audit)
@@ -1752,7 +1752,7 @@ void emitCompleted(LogFn logFn, const char* mode)
         static_cast<unsigned long long>(g_dropped.load()));
     logFn(line);
 }
-
+// Records an incomplete audit stop without emitting a second terminal receipt.
 void emitStop(LogFn logFn, const char* stopId)
 {
     g_stopped.store(true, std::memory_order_release);
@@ -1766,7 +1766,7 @@ void emitStop(LogFn logFn, const char* stopId)
     std::snprintf(line, sizeof(line), "R5AUDIT stop %s", stopId ? stopId : "unknown");
     logFn(line);
 }
-
+// Emits the stop receipt with a bounded stack sample at the stopping call site.
 void emitStopWithStack(LogFn logFn, const char* stopId)
 {
     void* frames[32]{};
@@ -1782,7 +1782,7 @@ void emitStopWithStack(LogFn logFn, const char* stopId)
         logFn(line);
     }
 }
-
+// Reports calls observed after the terminal completion receipt.
 void emitLate(LogFn logFn)
 {
     if (!logFn || !g_completed.load())
@@ -1792,7 +1792,7 @@ void emitLate(LogFn logFn)
     logFn(line);
     g_tail.store(true, std::memory_order_release); // tailReport() covers the rest
 }
-
+// Passes loader tail notifications to the debugger-only report path.
 void NTAPI tailThunk(PVOID module, DWORD reason, PVOID reserved)
 {
     tailReport(module, reason, reserved);

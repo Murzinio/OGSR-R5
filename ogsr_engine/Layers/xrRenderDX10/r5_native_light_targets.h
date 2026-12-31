@@ -1,9 +1,8 @@
 #pragma once
 
-// r5_native_light_targets.h — N7 M1 A deferred-lighting attachments.
+// r5_native_light_targets.h — A deferred-lighting attachments.
 //
 // Author — Muse Spark 1.3 (T3 Code harness).
-// N7 M4 second projected cookie (cookie2) by Muse Spark 1.3 (T3 Code harness).
 //
 // Standalone header-only unit. No PCH, no engine includes — only the
 // Windows SDK, WRL and the C++ standard library, plus the portable
@@ -53,6 +52,7 @@
 namespace r5::native
 {
 
+// Owns the native G-buffer and light images consumed by deferred lighting for one target extent.
 class LightTargets
 {
 public:
@@ -89,6 +89,7 @@ public:
     static constexpr UINT kLocalCookieSrv = 12;
     static constexpr UINT kLocalCookie2Srv = 13;
 
+    // Starts without resources and keeps the target heaps and mappings under one owner.
     LightTargets() = default;
     LightTargets(const LightTargets&) = delete;
     LightTargets& operator=(const LightTargets&) = delete;
@@ -127,6 +128,7 @@ public:
         }
         return *this;
     }
+    // Unmaps and releases owned target and readback storage.
     ~LightTargets() = default;
 
     // Validates the caller-owned ID texture (R32_UINT, single slice/mip/
@@ -235,6 +237,7 @@ public:
     // Rests in PIXEL_SHADER_RESOURCE between recordings.
     ID3D12Resource* skyCopy() const { return skyCopy_.Get(); }
 
+    // Returns a borrowed texture for a valid G-buffer or lighting plane.
     ID3D12Resource* texture(Plane plane) const
     {
         const unsigned index = static_cast<unsigned>(plane);
@@ -243,6 +246,7 @@ public:
         return textures_[index].Get();
     }
 
+    // Returns the plane's RTV only while its descriptor heap is allocated.
     D3D12_CPU_DESCRIPTOR_HANDLE rtv(Plane plane) const
     {
         const unsigned index = static_cast<unsigned>(plane);
@@ -254,6 +258,7 @@ public:
         return handle;
     }
 
+    // Borrows the sampling heap and resolves its indexed GPU descriptors for lighting draws.
     ID3D12DescriptorHeap* srvHeap() const { return srvHeap_.Get(); }
 
     D3D12_GPU_DESCRIPTOR_HANDLE srv(UINT index) const
@@ -417,12 +422,14 @@ public:
     }
 
 private:
+    // Reports bytes per pixel for tight readback rows; albedo is RGBA8 and the other planes are RGBA16F.
     static UINT pixelBytes(unsigned plane)
     {
         // Albedo RGBA8; position/accum/scene RGBA16F.
         return plane == 0 ? 4u : 8u;
     }
 
+    // Selects the resource format that matches the native shader's encoding for the requested plane.
     static DXGI_FORMAT planeFormat(unsigned plane)
     {
         switch (plane)
@@ -435,6 +442,7 @@ private:
         }
     }
 
+    // Builds a texture description for a single render plane at the requested pixel extent.
     static D3D12_RESOURCE_DESC textureDesc(
         UINT width, UINT height, DXGI_FORMAT format)
     {
@@ -451,6 +459,7 @@ private:
         return desc;
     }
 
+    // Builds the whole-image transition required between writing a plane and sampling or copying it.
     static D3D12_RESOURCE_BARRIER transition(
         ID3D12Resource* resource, D3D12_RESOURCE_STATES before,
         D3D12_RESOURCE_STATES after)
@@ -464,6 +473,7 @@ private:
         return barrier;
     }
 
+    // Copies a plane into the readback range described by its padded footprint.
     static void copyToReadback(ID3D12GraphicsCommandList* list,
         ID3D12Resource* readback, const D3D12_SUBRESOURCE_FOOTPRINT& footprint,
         ID3D12Resource* source)
@@ -479,6 +489,7 @@ private:
         list->CopyTextureRegion(&dst, 0, 0, 0, &src, nullptr);
     }
 
+    // Allocates all owned planes in default GPU memory for the new target extent.
     HRESULT createPlanes(ID3D12Device* device, UINT width, UINT height)
     {
         D3D12_HEAP_PROPERTIES heap{};
@@ -507,6 +518,7 @@ private:
         return S_OK;
     }
 
+    // Creates the RTV heap and shader-visible SRV heap used by the lighting passes.
     HRESULT createHeaps(ID3D12Device* device)
     {
         D3D12_DESCRIPTOR_HEAP_DESC rtvDesc{};
@@ -534,6 +546,7 @@ private:
         return S_OK;
     }
 
+    // Writes descriptors for the allocated planes and the externally owned id input.
     void createViews(ID3D12Device* device)
     {
         D3D12_CPU_DESCRIPTOR_HANDLE rtvBase =
@@ -598,7 +611,7 @@ private:
         cameraDepth.ptr += static_cast<SIZE_T>(
             srvStride_ * kCameraDepthSrv);
         device->CreateShaderResourceView(nullptr, &nullShadow, cameraDepth);
-        // N7 M4 local slots: initialized null depth array (t12, 80 slices)
+        // Local slots: initialized null depth array (t12, 80 slices)
         // and null cookies (t13, t15) so the heap is deterministic before
         // the first DeferredPass::record rewrites them.
         D3D12_SHADER_RESOURCE_VIEW_DESC nullLocalDepth{};
@@ -640,6 +653,7 @@ private:
             localCookie2);
     }
 
+    // Rebinds the external id input without recreating the owned lighting images.
     void refreshIdSrv(ID3D12Device* device)
     {
         if (!srvHeap_ || srvStride_ == 0)
@@ -654,6 +668,7 @@ private:
         device->CreateShaderResourceView(id_, &view, handle);
     }
 
+    // Queries copyable footprints and byte counts for each render plane.
     HRESULT computeFootprints(ID3D12Device* device, UINT width, UINT height)
     {
         for (unsigned i = 0; i < kPlaneCount; ++i)
@@ -681,6 +696,7 @@ private:
         return S_OK;
     }
 
+    // Allocates missing readback resources from their validated footprint sizes.
     HRESULT ensureReadbacks(ID3D12Device* device)
     {
         for (unsigned i = 0; i < kPlaneCount; ++i)
@@ -711,6 +727,7 @@ private:
         return S_OK;
     }
 
+    // Releases owned textures, descriptors and readbacks before target replacement.
     void releaseOwned()
     {
         for (unsigned i = 0; i < kPlaneCount; ++i)

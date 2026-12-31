@@ -86,6 +86,7 @@ ComPtr<ID3D12Resource> g_depth[kSlots]; // DEFAULT heap, DEPTH_WRITE
 UINT64 g_depthW[kSlots] = {};
 UINT g_depthH[kSlots] = {};
 
+// Computes a CPU-visible descriptor address using the device's stride for the selected index.
 D3D12_CPU_DESCRIPTOR_HANDLE cpuHandle(ID3D12DescriptorHeap* heap, UINT stride, UINT slot)
 {
     D3D12_CPU_DESCRIPTOR_HANDLE h = heap->GetCPUDescriptorHandleForHeapStart();
@@ -119,6 +120,7 @@ void releaseForDevice()
     g_dsvStride = 0;
 }
 
+// Drops resources tied to the device and the reusable compiled shader bytecode.
 void releaseEverything()
 {
     releaseForDevice();
@@ -126,6 +128,7 @@ void releaseEverything()
     g_vs.Reset();
 }
 
+// Compiles the shared synthetic-scene shader entries once for the DX12 yard.
 HRESULT compileOnce()
 {
     if (g_vs && g_ps)
@@ -155,6 +158,7 @@ HRESULT compileOnce()
     return S_OK;
 }
 
+// Creates the yard root constants and graphics pipeline used to draw the synthetic mesh.
 HRESULT ensureRootAndPso(ID3D12Device* device)
 {
     if (g_root && g_pso)
@@ -234,6 +238,7 @@ HRESULT ensureRootAndPso(ID3D12Device* device)
     return S_OK;
 }
 
+// Allocates the CPU-visible render-target and depth descriptor heaps on first use.
 HRESULT ensureHeaps(ID3D12Device* device)
 {
     if (g_rtvHeap && g_dsvHeap)
@@ -264,6 +269,7 @@ HRESULT ensureHeaps(ID3D12Device* device)
     return S_OK;
 }
 
+// Allocates a committed buffer of the requested byte size and initial state in the selected heap.
 HRESULT createBuffer(ID3D12Device* device, UINT64 size, D3D12_HEAP_TYPE heapType,
     D3D12_RESOURCE_STATES state, ID3D12Resource** out)
 {

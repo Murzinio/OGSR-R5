@@ -99,6 +99,7 @@ float4 main(float4 pos : SV_Position) : SV_Target0
 }
 )";
 
+// Owns the native draw probe and its exact per-slot verification receipts.
 class Draw
 {
 public:
@@ -107,6 +108,7 @@ public:
     static constexpr UINT kRTSize = 4;
     static constexpr UINT kCbBytes = 16;
 
+    // Starts without probe resources and keeps each receipt with its original owner.
     Draw() = default;
     Draw(const Draw&) = delete;
     Draw& operator=(const Draw&) = delete;
@@ -296,14 +298,17 @@ public:
         brokenHr_ = S_OK;
     }
 
+    // Reports whether setup completed and whether a recording or verification error has been latched.
     bool initialized() const { return initialized_; }
     bool healthy() const { return initialized_ && SUCCEEDED(brokenHr_); }
+    // Keeps the first failed HRESULT to block further recording on a broken probe.
     void poison(HRESULT hr)
     {
         if (SUCCEEDED(brokenHr_) && FAILED(hr))
             brokenHr_ = hr;
     }
 
+    // Exposes cumulative draws, retired checks and PSO reuse for shutdown diagnostics.
     unsigned long long draws() const { return draws_; }
     unsigned long long verified() const { return verified_; }
     UINT psos() const { return cache_.has_value() ? cache_->size() : 0; }
@@ -499,6 +504,7 @@ private:
         desc.SampleDesc.Quality = 0;
     }
 
+    // Builds a whole-resource barrier between drawing, copy and sampling states.
     static D3D12_RESOURCE_BARRIER transition(ID3D12Resource* resource,
         D3D12_RESOURCE_STATES before, D3D12_RESOURCE_STATES after)
     {
@@ -511,6 +517,7 @@ private:
         return barrier;
     }
 
+    // Checks the frame slot and upload arena before recording into a healthy probe.
     bool open(ID3D12GraphicsCommandList* list, unsigned slot, FrameArena* arena,
         const Table& srv) const
     {
@@ -519,6 +526,7 @@ private:
             pso_ != nullptr && rt_ && rtv_;
     }
 
+    // Returns the latched failure or distinguishes missing setup from invalid draw arguments.
     HRESULT openHr(ID3D12GraphicsCommandList*, unsigned, FrameArena*, const Table&) const
     {
         if (!initialized_)

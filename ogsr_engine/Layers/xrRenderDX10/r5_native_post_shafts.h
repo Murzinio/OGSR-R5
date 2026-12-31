@@ -11,12 +11,14 @@
 namespace r5::native
 {
 template <std::size_t Slots>
+// Owns the per-slot sun-shaft mask, blur and composite targets used by the native post chain.
 class PostShaftsPass
 {
 public:
     using Image = typename PostBlurPass<Slots>::Output;
     static constexpr auto kFormat = PostBlurPass<Slots>::kFormat;
 
+    // Builds the light mask from the position plane using the current view's shaft inputs.
     HRESULT recordMask(ID3D12Device* device, ID3D12GraphicsCommandList* list, std::size_t slot,
         const LightTargets& light, level_post_shafts::Extent render,
         level_post_shafts::Extent display, Image& output)
@@ -63,6 +65,7 @@ public:
             targets_[slot][src].Get(), &constants, kBlurDwords);
     }
 
+    // Combines the blurred mask with scene colour when the frame provides supported shaft parameters.
     HRESULT recordFinal(ID3D12Device* device, ID3D12GraphicsCommandList* list, std::size_t slot,
         const level_post_shafts::Inputs& inputs, const Image& scene, Image& output)
     {
@@ -126,6 +129,7 @@ public:
         return S_OK;
     }
 
+    // Counts live intermediate resources across the frame slots for teardown diagnostics.
     std::size_t resourceCount() const
     {
         std::size_t count = 0;
@@ -135,6 +139,7 @@ public:
         return count;
     }
 
+    // Releases the per-slot resources and pipelines after GPU retirement.
     void reset()
     {
         targets_ = {};
@@ -145,6 +150,7 @@ private:
     static constexpr std::size_t kFinal = 2;
     static constexpr std::size_t kImages = 3;
 
+    // Holds the three device pipelines and the descriptor storage they share.
     struct Pipeline
     {
         Microsoft::WRL::ComPtr<ID3D12RootSignature> root;
@@ -153,6 +159,7 @@ private:
         UINT rtvStride = 0, srvStride = 0;
     };
 
+    // Supplies blur offsets and screen-space controls to the shaft filter shader.
     struct BlurConstants
     {
         std::array<float, 4> screenRes, eyePosition, eyeDirection, sunDirection;
@@ -162,6 +169,7 @@ private:
     static constexpr UINT kBlurDwords = 36;
     static_assert(sizeof(BlurConstants) == kBlurDwords * sizeof(float));
 
+    // Supplies the shaft colour and screen-space controls for the final composite.
     struct FinalConstants
     {
         BlurConstants shafts;
@@ -170,6 +178,7 @@ private:
     static constexpr UINT kFinalDwords = kBlurDwords + 4;
     static_assert(sizeof(FinalConstants) == kFinalDwords * sizeof(float));
 
+    // Computes the CPU descriptor address for a slot's input image.
     D3D12_CPU_DESCRIPTOR_HANDLE cpuSrv(std::size_t slot, std::size_t image) const
     {
         auto handle = pipeline_.srvs->GetCPUDescriptorHandleForHeapStart();
@@ -177,6 +186,7 @@ private:
         return handle;
     }
 
+    // Computes the shader-visible address for the same slot's input image.
     D3D12_GPU_DESCRIPTOR_HANDLE gpuSrv(std::size_t slot, std::size_t image) const
     {
         auto handle = pipeline_.srvs->GetGPUDescriptorHandleForHeapStart();
@@ -184,6 +194,7 @@ private:
         return handle;
     }
 
+    // Computes the RTV address for the selected intermediate in the slot.
     D3D12_CPU_DESCRIPTOR_HANDLE rtv(std::size_t slot, std::size_t image) const
     {
         auto handle = pipeline_.rtvs->GetCPUDescriptorHandleForHeapStart();
@@ -191,6 +202,7 @@ private:
         return handle;
     }
 
+    // Draws a full-screen triangle into a target with viewport and scissor in its pixels.
     Image draw(ID3D12GraphicsCommandList* list, std::size_t slot, std::size_t dst,
         level_post_shafts::Extent extent, ID3D12PipelineState* pso, ID3D12DescriptorHeap* srvHeap,
         D3D12_GPU_DESCRIPTOR_HANDLE srv, ID3D12Resource* source, const void* constants, UINT dwords,
@@ -266,6 +278,7 @@ private:
         return S_OK;
     }
 
+    // Builds the mask, blur and composite pipelines on first use.
     HRESULT ensurePipeline(ID3D12Device* device)
     {
         if (pipeline_.mask)

@@ -8,6 +8,7 @@
 namespace r5::native
 {
 template <std::size_t Slots>
+// Owns native depth-of-field output targets and a full-screen pipeline modelled on R4 phase_dof.
 class PostDofPass
 {
 public:
@@ -25,6 +26,7 @@ public:
         return draw(device, list, slot, false, source, blur2, depth, inputs, output);
     }
 
+    // Records the fixture variant separately so trace output does not replace the live result.
     HRESULT recordFixture(ID3D12Device* device, ID3D12GraphicsCommandList* list, std::size_t slot,
         const Image& source, const Image& blur2, Image& output)
     {
@@ -55,6 +57,7 @@ public:
         return hr;
     }
 
+    // Counts allocated live and fixture images across the frame slots.
     std::size_t resourceCount() const
     {
         std::size_t count = 0;
@@ -67,6 +70,7 @@ public:
         return count;
     }
 
+    // Releases the per-slot outputs and device objects after the frame owner drains GPU work.
     void reset()
     {
         slots_ = {};
@@ -76,10 +80,12 @@ public:
 private:
     using Texture = Microsoft::WRL::ComPtr<ID3D12Resource>;
     using Extent = level_post_blur::Extent;
+    // Keeps live and fixture results in separate resources for one in-flight frame.
     struct Slot
     {
         Texture liveOutput, fixtureOutput, fixtureDepth;
     };
+    // Owns the root signature, PSO and descriptor heaps for the depth-of-field draw.
     struct Pipeline
     {
         Microsoft::WRL::ComPtr<ID3D12RootSignature> root;
@@ -88,6 +94,7 @@ private:
         UINT srvStride = 0, rtvStride = 0;
     };
 
+    // Transitions the whole image only when the requested access differs from its current state.
     static void transition(ID3D12GraphicsCommandList* list, ID3D12Resource* texture,
         D3D12_RESOURCE_STATES before, D3D12_RESOURCE_STATES after)
     {
@@ -99,6 +106,7 @@ private:
         list->ResourceBarrier(1, &barrier);
     }
 
+    // Reuses a matching depth-of-field destination or allocates it for the new pixel extent.
     static HRESULT ensureTarget(ID3D12Device* device, Texture& texture, Extent extent, DXGI_FORMAT format)
     {
         if (texture)
@@ -126,6 +134,7 @@ private:
         return hr;
     }
 
+    // Computes the destination RTV address from its heap index and device descriptor stride.
     D3D12_CPU_DESCRIPTOR_HANDLE rtvHandle(std::size_t index) const
     {
         auto handle = pipeline_.rtvs->GetCPUDescriptorHandleForHeapStart();
@@ -133,6 +142,7 @@ private:
         return handle;
     }
 
+    // Binds scene colour, blurred colour and depth, then records the full-screen depth-of-field draw.
     HRESULT draw(ID3D12Device* device, ID3D12GraphicsCommandList* list, std::size_t index, bool fixture,
         const Image& source, const Image& blur2, ID3D12Resource* depth,
         const level_post_dof::Inputs& inputs, Image& output)
@@ -198,6 +208,7 @@ private:
         return S_OK;
     }
 
+    // Lazily creates the depth-of-field root signature, shaders, descriptors and pipeline state.
     HRESULT ensurePipeline(ID3D12Device* device)
     {
         if (pipeline_.pso)

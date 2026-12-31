@@ -1,6 +1,6 @@
 #pragma once
 
-// r5_native_emissive_pipeline.h — N7 M4 native emissive / lamp deferred PSOs.
+// r5_native_emissive_pipeline.h — native emissive / lamp deferred PSOs.
 //
 // Standalone header-only unit, same contract style as
 // r5_native_shadow_model_pipeline.h. Only the Windows SDK (d3d12.h,
@@ -67,9 +67,11 @@
 namespace r5::native
 {
 
+// Owns the emissive shader variants and PSOs used by the static and animated draw paths.
 class EmissivePipeline
 {
 public:
+    // Starts without device objects and keeps the pipeline cache under one owner.
     EmissivePipeline() = default;
     EmissivePipeline(const EmissivePipeline&) = delete;
     EmissivePipeline& operator=(const EmissivePipeline&) = delete;
@@ -192,6 +194,7 @@ public:
         device_ = nullptr;
     }
 
+    // Returns the borrowed emissive root signature while the pipeline is ready.
     ID3D12RootSignature* root() const noexcept
     {
         return root_.Get();
@@ -214,12 +217,14 @@ private:
     static constexpr UINT kReflectedB0Bytes = 144;
     static constexpr UINT kReflectedPaletteBytes = 6144;
 
+    // Drops partial setup and returns the original failure code.
     HRESULT fail(HRESULT hr) noexcept
     {
         reset();
         return FAILED(hr) ? hr : E_FAIL;
     }
 
+    // Compiles one emissive shader entry for the requested vertex or material variant.
     static HRESULT compileStage(const char* source, const char* entry,
         const char* profile, const D3D_SHADER_MACRO* defines,
         unsigned defineCount, Microsoft::WRL::ComPtr<ID3DBlob>* out)
@@ -272,6 +277,7 @@ private:
         // reflect as 144. Only the 136 root bytes are ever read.
         if (buffer.Size != kReflectedB0Bytes || buffer.Variables != 4)
             return HRESULT_FROM_WIN32(ERROR_NOT_SUPPORTED);
+        // Describes a reflected shader binding that the emissive root signature must provide.
         struct Expect
         {
             const char* name;
@@ -560,6 +566,7 @@ private:
         return S_OK;
     }
 
+    // Serializes and creates the emissive root signature before any PSO can use it.
     HRESULT createRoot(ID3D12Device* device)
     {
         Microsoft::WRL::ComPtr<ID3DBlob> blob;
@@ -669,6 +676,7 @@ private:
         return S_OK;
     }
 
+    // Builds a PSO for a validated vertex influence count and emissive blend variant.
     HRESULT createPso(ID3D12Device* device, ID3DBlob* vs, ID3DBlob* ps,
         unsigned influences, bool bloom, bool red,
         Microsoft::WRL::ComPtr<ID3D12PipelineState>* out)

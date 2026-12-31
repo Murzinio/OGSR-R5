@@ -80,6 +80,7 @@ public:
         return S_OK;
     }
 
+    // Drops the light accumulation resource and its RTV after the caller has retired its use.
     void reset() noexcept
     {
         texture_.Reset();
@@ -88,10 +89,12 @@ public:
         drawn_ = 0;
     }
 
+    // Returns borrowed cone accumulation handles, invalidated by target reset or resize.
     ID3D12Resource* texture() const noexcept { return texture_.Get(); }
     D3D12_CPU_DESCRIPTOR_HANDLE rtv() const { return heap_->GetCPUDescriptorHandleForHeapStart(); }
     // Cones of this frame. The texture holds this frame's light only when this is not zero.
     std::uint32_t drawn() const noexcept { return drawn_; }
+    // Reports how many volume draws were recorded into the target.
     unsigned count() const noexcept { return texture_ ? 1u : 0u; }
 
 private:
@@ -103,6 +106,7 @@ private:
     UploadSlice mesh_{}; // this frame's copy, valid while drawn_ is not zero
 };
 
+// Records volumetric lights with native cone and point-face meshes and one shadow-array slice per light.
 class ConePass
 {
 public:
@@ -170,6 +174,7 @@ public:
         return S_OK;
     }
 
+    // Builds the root signature, PSO and two mesh uploads for one device. Reuse requires the same device.
     HRESULT ensure(ID3D12Device* device)
     {
         if (!device)
@@ -244,6 +249,7 @@ public:
         return S_OK;
     }
 
+    // Drops the device-specific pipeline so it can be created on the next device.
     void reset() noexcept
     {
         pso_.Reset();
@@ -258,6 +264,7 @@ private:
         float vertices[std::size(level_cone::kSpotVertices) + std::size(level_cone::kFaceVertices)];
         std::uint16_t indices[std::size(level_cone::kSpotIndices) + std::size(level_cone::kFaceIndices)];
     };
+    // Copies the R4 volume topology into the fixed mesh storage used by the native draws.
     static constexpr Mesh makeMesh() noexcept
     {
         Mesh mesh{};

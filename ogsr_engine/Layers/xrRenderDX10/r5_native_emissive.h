@@ -1,6 +1,6 @@
 #pragma once
 
-// r5_native_emissive.h — N7 M4 native emissive / lamp deferred pass recorder.
+// r5_native_emissive.h — native emissive / lamp deferred pass recorder.
 //
 // Standalone header-only unit. Only the Windows SDK, the level_emissive
 // contract, the landed EmissivePipeline, the frame arena, the resident
@@ -76,12 +76,14 @@
 namespace r5::native
 {
 
+// Records deferred emissive meshes into accumulation and optional bloom targets.
 class EmissivePass
 {
 public:
     // Appended words per sampled draw; see the file contract above.
     static constexpr std::uint32_t kReceiptWords = 17;
 
+    // Starts with no pipeline objects and retains single ownership through moves and teardown.
     EmissivePass() = default;
     EmissivePass(const EmissivePass&) = delete;
     EmissivePass& operator=(const EmissivePass&) = delete;
@@ -125,6 +127,7 @@ public:
     }
 
 private:
+    // Carries the prepared vertex bindings for an emissive draw until frame recording completes.
     struct Prepared
     {
         D3D12_VERTEX_BUFFER_VIEW vbv{};
@@ -134,6 +137,7 @@ private:
         D3D12_GPU_DESCRIPTOR_HANDLE numbers{};
     };
 
+    // Binds the emissive inputs and records the accumulation and bloom draws into the supplied targets.
     HRESULT recordPasses(ID3D12Device* device, ID3D12GraphicsCommandList* list,
         FrameArena* arena, ShadowModels& meshes, const ModelCache& models,
         const level_emissive::Stream& stream, const float* vp, bool pip,
@@ -356,6 +360,7 @@ private:
         issued.insert(issued.end(), head, head + kReceiptWords);
     }
 
+    // Preserves a float's exact bit pattern for state comparisons or receipt keys.
     static std::uint32_t bitsOf(float v) noexcept
     {
         std::uint32_t bits = 0;

@@ -1,6 +1,6 @@
 #pragma once
 
-// r5_native_emissive_target.h - N7 M4 emissive and bloom target with readbacks.
+// r5_native_emissive_target.h - emissive and bloom target with readbacks.
 //
 // Author - Claude Haiku 5.5 (Anthropic, Claude Code).
 //
@@ -41,6 +41,7 @@
 namespace r5::native
 {
 
+// Borrows the light accumulation image and owns the optional bloom and readback images for one view.
 class EmissiveTarget
 {
 public:
@@ -50,9 +51,11 @@ public:
     static constexpr UINT64 kMaxReadbackBytes =
         256ull * 1024ull * 1024ull + 256ull * 16384ull;
 
+    // Starts unattached and keeps readback and bloom allocations under one owner.
     EmissiveTarget() = default;
     EmissiveTarget(const EmissiveTarget&) = delete;
     EmissiveTarget& operator=(const EmissiveTarget&) = delete;
+    // Transfers the view binding and its owned optional resources.
     EmissiveTarget(EmissiveTarget&& other) noexcept
     {
         takeFrom(other);
@@ -66,6 +69,7 @@ public:
         }
         return *this;
     }
+    // Releases owned readback and bloom resources while leaving the borrowed accumulation image with its caller.
     ~EmissiveTarget() = default;
 
     // Caller must have retired the previous slot. Returns E_UNEXPECTED when
@@ -240,6 +244,7 @@ public:
     }
 
 private:
+    // Holds one image's readback buffer, footprint and capture status until the owning frame retires.
     struct Readback
     {
         Microsoft::WRL::ComPtr<ID3D12Resource> buffer;
@@ -248,6 +253,7 @@ private:
         bool captured = false;
     };
 
+    // Transfers a target's ownership and invalidates the source object.
     void takeFrom(EmissiveTarget& other) noexcept
     {
         device_ = other.device_;
@@ -265,11 +271,13 @@ private:
         other.reset();
     }
 
+    // Allows bloom access only for a valid main view with its image and descriptor heap.
     bool bloomReady() const noexcept
     {
         return valid_ && !pip_ && bloomTexture_ && rtvHeap_;
     }
 
+    // Checks accumulation shape and pixel bounds before provisioning target resources.
     static bool isValidAccum(const D3D12_RESOURCE_DESC& desc) noexcept
     {
         if (desc.Dimension != D3D12_RESOURCE_DIMENSION_TEXTURE2D ||
@@ -288,6 +296,7 @@ private:
         return pixels != 0 && pixels <= kMaxPixels;
     }
 
+    // Builds the bloom render-target description at the view's pixel extent.
     static D3D12_RESOURCE_DESC makeBloomDesc(UINT width, UINT height) noexcept
     {
         D3D12_RESOURCE_DESC desc{};
@@ -303,6 +312,7 @@ private:
         return desc;
     }
 
+    // Allocates the optional bloom image and its RTV when the main view needs them.
     HRESULT ensureBloom(ID3D12Device* device,
         const D3D12_RESOURCE_DESC& desc) noexcept
     {
@@ -341,6 +351,7 @@ private:
         return S_OK;
     }
 
+    // Allocates a readback buffer sized from the source image's copyable footprint.
     static HRESULT ensureReadback(ID3D12Device* device,
         const D3D12_RESOURCE_DESC& desc, UINT bytesPerPixel,
         Readback& rb) noexcept
@@ -394,6 +405,7 @@ private:
         return S_OK;
     }
 
+    // Copies an image for verification and restores its render-target access state.
     static void recordCopy(ID3D12GraphicsCommandList* list,
         ID3D12Resource* source, const Readback& rb) noexcept
     {
@@ -418,6 +430,7 @@ private:
         list->ResourceBarrier(1, &leave);
     }
 
+    // Copies completed GPU rows to a tightly packed byte array using the mapped row pitch.
     HRESULT readRows(const Readback& rb, DXGI_FORMAT format,
         UINT64 bytesPerPixel, std::vector<std::uint8_t>& out) const noexcept
     {
@@ -481,6 +494,7 @@ private:
         }
     }
 
+    // Builds the whole-resource transition around a target readback copy.
     static D3D12_RESOURCE_BARRIER transition(ID3D12Resource* resource,
         D3D12_RESOURCE_STATES before, D3D12_RESOURCE_STATES after) noexcept
     {

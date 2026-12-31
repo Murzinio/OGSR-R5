@@ -1,6 +1,6 @@
 #pragma once
 
-// r5_native_water_pipeline.h - N7 M4 native water pipeline (dry and, N8 M3, rain).
+// r5_native_water_pipeline.h - native water pipelines for dry and rainy views.
 //
 // Author - Claude Sonnet 5.5 (Anthropic).
 // Rain permutation - Claude Sonnet 5.6 (Claude Code).
@@ -38,6 +38,7 @@
 namespace r5::native
 {
 
+// Owns native forward water PSOs for dry and rain variants of the collected material.
 class WaterPipeline
 {
 public:
@@ -50,6 +51,7 @@ public:
     static_assert(kConstantsBytes <= kUploadBytes,
         "water constants must fit the upload slot");
 
+    // Compiles and validates both water variants for the recording device on first use.
     HRESULT prepare(ID3D12Device* device) noexcept
     {
         if (device == nullptr)
@@ -98,12 +100,14 @@ public:
         }
     }
 
+    // Borrows the water root signature and the PSO matching the frame's rain state.
     ID3D12RootSignature* root() const noexcept { return root_.Get(); }
     ID3D12PipelineState* pso(bool rain = false) const noexcept
     {
         return rain ? rainPso_.Get() : pso_.Get();
     }
 
+    // Drops all device-bound water objects after the caller retires their use.
     void reset() noexcept
     {
         pso_.Reset();
@@ -114,17 +118,20 @@ public:
     }
 
 private:
+    // Reports the unsupported shader contract with the Win32-derived HRESULT used by callers.
     static constexpr HRESULT unsupported() noexcept
     {
         return HRESULT_FROM_WIN32(ERROR_NOT_SUPPORTED);
     }
 
+    // Rolls back partial water pipeline setup and preserves the original HRESULT.
     HRESULT fail(HRESULT hr) noexcept
     {
         reset();
         return FAILED(hr) ? hr : E_FAIL;
     }
 
+    // Compiles one water shader entry through the native shader cache.
     static HRESULT compileStage(const char* entry, const char* profile,
         Microsoft::WRL::ComPtr<ID3DBlob>& out, bool rain = false)
     {
@@ -144,6 +151,7 @@ private:
         return S_OK;
     }
 
+    // Verifies the reflected WaterConstants layout against the CPU packing.
     static HRESULT checkBuffer(ID3D12ShaderReflection* reflection)
     {
         ID3D12ShaderReflectionConstantBuffer* buffer =
@@ -186,6 +194,7 @@ private:
         return S_OK;
     }
 
+    // Reflects a compiled blob and checks that it is the requested shader stage.
     static HRESULT reflect(ID3DBlob* code,
         Microsoft::WRL::ComPtr<ID3D12ShaderReflection>& out,
         UINT programType)
@@ -208,6 +217,7 @@ private:
         return checkBuffer(out.Get());
     }
 
+    // Checks water vertex resources and input semantics before PSO creation.
     static HRESULT reflectVertex(ID3DBlob* code)
     {
         Microsoft::WRL::ComPtr<ID3D12ShaderReflection> reflection;
@@ -229,6 +239,7 @@ private:
         {
             return unsupported();
         }
+        // Describes a required vertex input semantic and its reflected component shape.
         struct Input
         {
             const char* semantic;
@@ -257,6 +268,7 @@ private:
         return S_OK;
     }
 
+    // Validates the water pixel resources, samplers and output signature.
     static HRESULT reflectPixel(ID3DBlob* code, bool rain = false)
     {
         Microsoft::WRL::ComPtr<ID3D12ShaderReflection> reflection;
@@ -337,6 +349,7 @@ private:
         return S_OK;
     }
 
+    // Creates the water root signature for draw constants and scene and environment inputs.
     HRESULT createRoot(ID3D12Device* device)
     {
         D3D12_ROOT_PARAMETER params[3]{};
@@ -414,6 +427,7 @@ private:
             ? (FAILED(hr) ? hr : E_FAIL) : S_OK;
     }
 
+    // Builds the graphics PSO with the native water vertex layout and output policy.
     HRESULT createPso(ID3D12Device* device, ID3DBlob* vs, ID3DBlob* ps,
         Microsoft::WRL::ComPtr<ID3D12PipelineState>& out)
     {
