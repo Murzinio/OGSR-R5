@@ -25,6 +25,8 @@
 #include "xr_level_controller.h"
 #include "GamePersistent.h"
 #include "../xr_3da/Environment.h"
+#include "../xr_3da/IGame_Persistent.h"
+#include "../Include/vk_game_api.h"
 #include "../xr_3da/CameraBase.h"
 #include "../xr_3da/XR_IOConsole.h"
 #include "../xr_3da/xr_ioc_cmd.h"
@@ -112,6 +114,10 @@ struct Replay
     std::ofstream timing;
     fs::path timingPath;
     size_t timingRows{};
+    size_t timingPresentSamples{};
+    u32 timingMaxFpsLock{};
+    size_t timingVsyncFrames{};
+    size_t timingVulkanFrames{};
     bool timingFailed{};
     LARGE_INTEGER timingFrameStart{}; // QPC at the start of the frame being rendered
     bool timingPending{};             // attribution of the presented frame awaiting its measured delta
@@ -939,7 +945,13 @@ void TimingFinish(Replay& run)
         run.timing.close();
         const bool closed = written && !run.timing.fail();
         if (closed)
+        {
+            Log("immersion_timing_pacing: present_samples=" + std::to_string(run.timingPresentSamples)
+                + " max_fps_lock=" + std::to_string(run.timingMaxFpsLock)
+                + " vsync_frames=" + std::to_string(run.timingVsyncFrames)
+                + " vulkan_frames=" + std::to_string(run.timingVulkanFrames));
             Log("immersion_timing: done frames=" + std::to_string(run.timingRows) + " csv=" + Utf8(run.timingPath));
+        }
         else
             Error("immersion_timing: error could not write timing CSV " + Utf8(run.timingPath));
     }
@@ -1532,6 +1544,23 @@ void OnPresentedFrame()
         Error("replay actor changed before present");
         Finish();
         return;
+    }
+
+    // Sample at the present callback so replay commands can change pacing on any frame.
+    // CRender::End uses a 60 FPS menu override. Paused frames return above.
+    if (run.timing.is_open())
+    {
+        ++run.timingPresentSamples;
+        // Native Vulkan bypasses DXGI pacing. Its actual mode is in the game WSI log.
+        if (vk_game::live)
+            ++run.timingVulkanFrames;
+        else
+        {
+            const u32 fpsLock = IsMainMenuActive() ? 60u : g_dwFPSlimit;
+            run.timingMaxFpsLock = std::max(run.timingMaxFpsLock, fpsLock);
+            if (psDeviceFlags.test(rsVSync))
+                ++run.timingVsyncFrames;
+        }
     }
 
     const auto now = Clock::now();
