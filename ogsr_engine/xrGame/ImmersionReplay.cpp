@@ -5,6 +5,7 @@
 #include "../Include/pip_dlssg_math.h"
 #include "../Include/immersion_replay_script.h"
 #include "../Include/immersion_sim_clock.h"
+#include "../Include/r4_stationary.h"
 #include "../Include/vk_replay_next.h"
 
 #include "Actor.h"
@@ -128,6 +129,22 @@ struct Replay
     std::vector<EGameActions> actionIds;
     std::ofstream csv;
     std::ofstream route;      // <csv>.route.csv, only with immersion_route_capture 1
+    // <stem>.timing.csv: genuine measured frame times for the timing worker (see TimingStart).
+    std::ofstream timing;
+    fs::path timingPath;
+    size_t timingRows{};
+    bool timingFailed{};
+    LARGE_INTEGER timingFrameStart{}; // QPC at the start of the frame being rendered
+    bool timingPending{};             // attribution of the presented frame awaiting its measured delta
+    u32 timingEngineFrame{};
+    unsigned timingReplayFrame{};
+    int timingPlayFrame{-1};
+    std::string timingSeg;            // segment of the presented frame ("" outside segments)
+    std::string timingMarker;         // markers processed on the presented frame, '+'-joined
+    bool timingFlash{};
+    bool timingZoomed{};
+    std::string timingSegment;        // current segment name ("" outside segments)
+    bool timingStillSeen{};           // seg:still alignment already latched for this run
     RouteState routePrev;
     std::vector<HeldAction> held;
     bool inventoryHeld{};
@@ -623,6 +640,8 @@ void DriveSimClock(const Replay& run, bool ready)
 // Returns true when a recorded CSV was closed cleanly.
 bool Finish(bool keepClock = false)
 {
+    if (replay)
+        TimingFinish(*replay);
     if (!keepClock)
         StopSimClock("replay_finished");
     auto finished = std::move(replay);
@@ -785,6 +804,173 @@ void CountReloadedFrames()
     }
 }
 
+void WriteField(std::ostream& out, std::string_view value);
+
+// ---------------------------------------------------------------------------
+// Timing producer (<stem>.timing.csv beside the replay CSV and .route.csv).
+// Schema: engine_frame,replay_frame,play_frame,frame_ms,seg_name,marker,flash,zoomed,last_sample
+// frame_ms is a genuine measured frame time, never the fixed-step simulation dt:
+// a presented frame's row is written on the next frame with that frame's
+// Device.fTimeDeltaReal (previous-frame delta, as the retired pip bench did),
+// and the final row (last_sample=1) uses the QPC span from that frame's start
+// through its present. Completion is therefore explicit (the last_sample row
+// plus the done log after a successful flush/close) and independent of the
+// simulation dt. seg:/seg_end markers and the seg:still R4ALIGN lifecycle keep
+// the semantics the bench recorder had. String fields use the replay CSV's
+// RFC 4180 escaping (WriteField).
+// ---------------------------------------------------------------------------
+
+bool TimingSegNameValid(std::string_view name)
+{
+    if (name.empty() || name.size() > 32)
+        return false;
+    for (const char c : name)
+        if (!(c >= 'A' && c <= 'Z' || c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '_' || c == '-'))
+            return false;
+    return true;
+}
+
+bool TimingStationaryEnabled()
+{
+    static const bool enabled = [] {
+        int argc = 0;
+        auto* argv = CommandLineToArgvW(GetCommandLineW(), &argc);
+        if (!argv)
+            return false;
+        bool found = false;
+        for (int i = 0; i < argc; ++i)
+            if (std::wstring_view(argv[i]) == L"-r4_stationary")
+                found = true;
+        LocalFree(argv);
+        return found;
+    }();
+    return enabled;
+}
+
+void TimingWriteRow(Replay& run, double frameMs, bool last)
+{
+    if (!run.timing.is_open() || run.timingFailed)
+        return;
+    run.timing << run.timingEngineFrame << ',' << run.timingReplayFrame << ',' << run.timingPlayFrame << ','
+               << frameMs << ',';
+    WriteField(run.timing, run.timingSeg);
+    run.timing << ',';
+    WriteField(run.timing, run.timingMarker);
+    run.timing << ',' << (run.timingFlash ? 1 : 0) << ',' << (run.timingZoomed ? 1 : 0) << ','
+               << (last ? 1 : 0) << "\r\n";
+    if (!run.timing)
+        run.timingFailed = true;
+    else
+        ++run.timingRows;
+}
+
+bool TimingStart(Replay& run)
+{
+    auto stem = run.outputPath;
+    if (stem.extension() == ".csv" || stem.extension() == ".CSV")
+        stem.replace_extension();
+    run.timingPath = stem;
+    run.timingPath += ".timing.csv";
+    if (run.timingPath == run.outputPath) // no stem to derive from
+    {
+        Error("no timing path beside replay CSV " + Utf8(run.outputPath));
+        return false;
+    }
+    run.timing.open(run.timingPath, std::ios::binary | std::ios::trunc);
+    if (!run.timing)
+    {
+        Error("could not open timing CSV " + Utf8(run.timingPath));
+        return false;
+    }
+    run.timing.imbue(std::locale::classic());
+    run.timing << std::setprecision(std::numeric_limits<float>::max_digits10);
+    run.timing << "engine_frame,replay_frame,play_frame,frame_ms,seg_name,marker,flash,zoomed,last_sample\r\n";
+    if (!run.timing)
+    {
+        run.timingFailed = true;
+        Error("could not write timing CSV " + Utf8(run.timingPath));
+        return false;
+    }
+    run.timingRows = 0;
+    run.timingFailed = false;
+    run.timingPending = false;
+    run.timingSegment.clear();
+    run.timingStillSeen = false;
+    r4_stationary::startFrame = 0;
+    QueryPerformanceCounter(&run.timingFrameStart);
+    return true;
+}
+
+// Segment bookkeeping for the frame being processed; the row for this frame is
+// captured at present (OnPresentedFrame), so a segment begun on frame F covers F.
+void TimingOnMarker(Replay& run, const std::string& label)
+{
+    constexpr std::string_view begin = "seg:";
+    constexpr std::string_view end = "seg_end";
+    if (label == end)
+    {
+        run.timingSegment.clear();
+        return;
+    }
+    if (!label.starts_with(begin))
+        return;
+    const std::string name(label.substr(begin.size()));
+    if (!TimingSegNameValid(name))
+    {
+        Log("immersion_timing: ignored marker '" + label + "' (segment names are [A-Za-z0-9_-]{1,32})");
+        return;
+    }
+    run.timingSegment = name;
+    // seg:still alignment lifecycle (formerly the bench's R4ALIGN contract).
+    if (name == "still" && TimingStationaryEnabled())
+    {
+        if (run.timingStillSeen)
+            Log("R4ALIGN error duplicate");
+        else
+        {
+            run.timingStillSeen = true;
+            r4_stationary::startFrame = Device.dwFrame;
+            Msg("R4ALIGN start %u", r4_stationary::startFrame);
+        }
+    }
+}
+
+void TimingCapturePending(Replay& run)
+{
+    run.timingPending = true;
+    run.timingEngineFrame = Device.dwFrame;
+    run.timingReplayFrame = run.frames;
+    run.timingPlayFrame = run.playIndex;
+    run.timingSeg = run.timingSegment;
+    run.timingMarker = run.frame.marker;
+    run.timingFlash = run.frame.flash;
+    run.timingZoomed = Is3dssZoomed;
+}
+
+void TimingEmitPending(Replay& run, double frameMs, bool last)
+{
+    if (!run.timingPending)
+        return;
+    TimingWriteRow(run, frameMs, last);
+    run.timingPending = false;
+}
+
+void TimingFinish(Replay& run)
+{
+    if (run.timing.is_open())
+    {
+        run.timing.flush();
+        const bool written = !run.timingFailed && static_cast<bool>(run.timing);
+        run.timing.close();
+        const bool closed = written && !run.timing.fail();
+        if (closed)
+            Log("immersion_timing: done frames=" + std::to_string(run.timingRows) + " csv=" + Utf8(run.timingPath));
+        else
+            Error("immersion_timing: error could not write timing CSV " + Utf8(run.timingPath));
+    }
+    r4_stationary::startFrame = 0;
+}
+
 bool OpenCsv(Replay& run)
 {
     std::error_code error;
@@ -860,6 +1046,13 @@ bool OpenCsv(Replay& run)
                 run.route << ',' << m << i;
         run.route << '\n';
         Log("immersion_replay: route capture csv=" + Utf8(routePath));
+    }
+    if (!TimingStart(run))
+    {
+        run.csv.close();
+        std::error_code removeError;
+        fs::remove(run.outputPath, removeError);
+        return false;
     }
     Log("immersion_replay: start " + Utf8(run.scriptPath) + " csv=" + Utf8(run.outputPath));
     return true;
@@ -987,6 +1180,7 @@ void PlayFrame(Replay& run, bool firstPlayedFrame)
             if (!run.frame.marker.empty())
                 run.frame.marker += '+';
             run.frame.marker += command.text;
+            TimingOnMarker(run, command.text);
             Log("immersion_replay: marker " + command.text + " frame=" + std::to_string(run.frames));
             break;
         case Op::Down:
@@ -1247,6 +1441,12 @@ void OnFrame()
     }
 
     auto& run = *replay;
+
+    // Timing: the frame presented last is measured by this frame's fTimeDeltaReal
+    // (previous-frame delta), then this frame's start is stamped for its own row.
+    TimingEmitPending(run, static_cast<double>(Device.fTimeDeltaReal) * 1000.0, false);
+    QueryPerformanceCounter(&run.timingFrameStart);
+
     auto* actor = Actor();
     const bool ready = g_pGameLevel && g_pGameLevel->bReady && actor && actor->g_Alive() &&
         Level().CurrentEntity() == actor;
@@ -1405,12 +1605,24 @@ void OnPresentedFrame()
     }
     run.csv << '\n';
 
+    TimingCapturePending(run);
     ++run.frames;
     run.pendingFrame = false;
     const bool quit = run.quitAfterFrame;
     const bool reload = run.reference && !g_reload.issued && ReloadAt() >= 0 && run.playIndex == ReloadAt();
     if (run.finishAfterFrame || !run.csv || (run.route.is_open() && !run.route))
+    {
+        // Final frame: its measured time is the QPC span from this frame's start
+        // (replay OnFrame) through this present, not the next frame's delta.
+        LARGE_INTEGER presentQpc{}, frequency{};
+        QueryPerformanceCounter(&presentQpc);
+        double finalMs = 0.0;
+        if (QueryPerformanceFrequency(&frequency) && frequency.QuadPart > 0)
+            finalMs = static_cast<double>(presentQpc.QuadPart - run.timingFrameStart.QuadPart) * 1000.0 /
+                static_cast<double>(frequency.QuadPart);
+        TimingEmitPending(run, finalMs, true);
         Finish();
+    }
     if (quit)
         Console->Execute("quit");
     else if (reload)

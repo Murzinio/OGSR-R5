@@ -73,6 +73,13 @@ bool InLeadingCommands();
 unsigned FrameIndex();
 int PlayFrameIndex();
 
+// Timing producer: every recording also writes <stem>.timing.csv beside the replay CSV
+// (and .route.csv), header engine_frame,replay_frame,play_frame,frame_ms,seg_name,marker,
+// flash,zoomed,last_sample. frame_ms is the genuine measured frame time (previous frame's
+// fTimeDeltaReal; the final row's QPC span through present, last_sample=1), never the
+// fixed-step simulation dt. Finish closes it and logs "immersion_timing: done frames=N
+// csv=<path>" only after a successful flush/close, an explicit error otherwise.
+
 bool Recording();
 float FixedDt();
 bool TakeFixedCameraStep();
