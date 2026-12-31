@@ -5,13 +5,14 @@
 #include <limits>
 #include <optional>
 
-// N5.2 UI slot claim predicate tests by Gemini 4 Hydrogen (Medium), December 2026.
+// UI slot claim predicate: a serial claims a slot only when it advances the rotation past the stored serial with matching parity; duplicates, regressions and 64-bit wrap fail closed.
 
 namespace
 {
 constexpr uint64_t kMaxSerial = std::numeric_limits<uint64_t>::max();
 }
 
+// Zero slots never claim; serial 0 claims only as the first serial with slots available.
 TEST(VkUiSlot, RejectsZeroSlotCountAndHandlesZeroSerial)
 {
     CHECK(!vk_ui_slot::canClaimSlot(std::nullopt, 0, 0));
@@ -21,6 +22,7 @@ TEST(VkUiSlot, RejectsZeroSlotCountAndHandlesZeroSerial)
     CHECK(vk_ui_slot::canClaimSlot(0, 2, 2));
 }
 
+// Duplicates (incl. the max-serial control and premature reuse), regressions and 64-bit wraparound all fail.
 TEST(VkUiSlot, RejectsDuplicateAndRegressionAndWrap)
 {
     // Duplicate serials (including active-slot premature reuse control)
@@ -39,6 +41,7 @@ TEST(VkUiSlot, RejectsDuplicateAndRegressionAndWrap)
     CHECK(!vk_ui_slot::canClaimSlot(kMaxSerial - 1, 0, 2));
 }
 
+// 2/3/1-slot rotations accept multiples of the count and reject wrong parity.
 TEST(VkUiSlot, AcceptsMultiplesAndRejectsWrongParityForSkippedSlots)
 {
     // 2-slot rotation
@@ -61,6 +64,7 @@ TEST(VkUiSlot, AcceptsMultiplesAndRejectsWrongParityForSkippedSlots)
     CHECK(!vk_ui_slot::canClaimSlot(5, 5, 1));
 }
 
+// Near-max serials advance without overflow; exactly the non-advancing max claims fail.
 TEST(VkUiSlot, HandlesHugeSerialValuesWithoutOverflow)
 {
     CHECK(vk_ui_slot::canClaimSlot(std::nullopt, kMaxSerial, 2));
@@ -70,6 +74,7 @@ TEST(VkUiSlot, HandlesHugeSerialValuesWithoutOverflow)
     CHECK(!vk_ui_slot::canClaimSlot(kMaxSerial - 3, kMaxSerial, 2));
 }
 
+// A reload pilot (UI 0..27), a world pass consuming presenter serials 28..213, then UI serials 214/215 resume with slot parity; duplicate and wrong-slot reuse still fail.
 TEST(VkUiSlot, ReloadPilotUiWorldUiTransition)
 {
     constexpr uint32_t kSlotCount = 2;

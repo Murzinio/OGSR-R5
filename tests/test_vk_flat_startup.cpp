@@ -5,9 +5,7 @@
 #include <string>
 #include <vector>
 
-// N6.3 -level_ui / -level_ui_exit_menu / -level_ui_inventory startup selection tests by
-// Claude Sonnet 5.5 (Anthropic, claude-sonnet-5-5), 14 December 2026.
-// AI-Model: Claude Sonnet 5.5 (claude-sonnet-5-5).
+// -level_ui / -level_ui_exit_menu / -level_ui_inventory startup selection: exact requests on both backends with hands and the reference replay; duplicates, orphans, mixed routes and lookalikes never enable flat UI. Plus the -n7_interactive play session.
 
 namespace
 {
@@ -35,7 +33,7 @@ const std::initializer_list<const wchar_t*> kR4Hands = {L"-r4_rigid", L"-r4_skin
 const std::initializer_list<const wchar_t*> kReplay = {L"-immersion_sim", L"-immersion_reference", L"-immersion_replay",
     L"cordon-menu.imr"};
 
-// A complete exact flat Vulkan / matched R4 command line, plus extras.
+// A complete exact flat Vulkan / matched R4 command line, plus extras: Vk adds the flat switch, R4 the matched hands set.
 vk_startup::Options Vk(std::initializer_list<const wchar_t*> extra)
 {
     return SelectV(Join({kVkBase, kVkHands, kReplay, {L"-level_ui"}, extra}));
@@ -49,6 +47,7 @@ vk_startup::Options R4(std::initializer_list<const wchar_t*> extra)
 bool FlatOff(const vk_startup::Options& o) { return !o.flat && !o.flatExitMenu && !o.flatInventory; }
 }
 
+// Exact flat requests pass on both backends with hands/skin/rigid, and menu/inventory variants set their own flag; switch order does not matter.
 TEST(VkFlatStartup, ExactRequestIsAcceptedOnBothBackends)
 {
     const auto vk = Vk({});
@@ -73,6 +72,7 @@ TEST(VkFlatStartup, ExactRequestIsAcceptedOnBothBackends)
     CHECK(reordered.error == nullptr && reordered.flat && reordered.flatInventory);
 }
 
+// Duplicate UI switches, mixed menu/inventory, orphaned route flags and bare switches all fail invalid with hands/skin/rigid cleared.
 TEST(VkFlatStartup, DuplicatesOrphansAndMixedRoutesFailLoudly)
 {
     for (const auto& o : {Vk({L"-level_ui"}), R4({L"-level_ui"}), Vk({L"-level_ui_exit_menu", L"-level_ui_exit_menu"}),
@@ -95,6 +95,7 @@ TEST(VkFlatStartup, DuplicatesOrphansAndMixedRoutesFailLoudly)
     CHECK(vk_startup::Select(bareRoute, 1).mode == Mode::invalid);
 }
 
+// Flat UI needs paired hands and the full reference replay triple exactly once (missing, duplicated or actor-route hands all fail).
 TEST(VkFlatStartup, RequiresHandsAndTheExactReferenceReplay)
 {
     // No hands pairing.
@@ -128,6 +129,7 @@ TEST(VkFlatStartup, RequiresHandsAndTheExactReferenceReplay)
     }
 }
 
+// Mixed backend chains, missing live pairing and walk telemetry never fall back; a rejected request leaves no flat flag behind.
 TEST(VkFlatStartup, MixedBackendsAndRejectedModesNeverFallBack)
 {
     // Vulkan chain with the R4 control, or the R4 chain with the Vulkan skin.
@@ -148,6 +150,7 @@ TEST(VkFlatStartup, MixedBackendsAndRejectedModesNeverFallBack)
     CHECK(rejected.mode == Mode::invalid && FlatOff(rejected));
 }
 
+// Non-flat modes and lookalike spellings never set a flat flag, and flat UI never changes the other flags of an accepted run.
 TEST(VkFlatStartup, OrdinaryModesAndLookalikesAreUnchanged)
 {
     CHECK(FlatOff(vk_startup::Select(nullptr, 0)));
@@ -174,7 +177,7 @@ TEST(VkFlatStartup, OrdinaryModesAndLookalikesAreUnchanged)
         base.validation == flat.validation && base.controls == flat.controls);
 }
 
-// -n7_interactive: the Vulkan play session without a replay. Claude Sonnet 5.6 (claude-sonnet-5-6).
+// -n7_interactive: the Vulkan play session without a replay; helpers build the play line and read the error text.
 namespace
 {
 const std::initializer_list<const wchar_t*> kPlay = {L"-renderer_r5_vk", L"-vk_live", L"-vk_world", L"-vk_collect",
@@ -192,6 +195,7 @@ vk_startup::Options Play(std::initializer_list<const wchar_t*> extra, const wcha
 std::string Error(const vk_startup::Options& o) { return o.error ? o.error : ""; }
 }
 
+// The complete play line is accepted with interactive, flat and collect set, and the interactive scanner agrees.
 TEST(VkInteractive, Accepted)
 {
     const auto o = Play({});
@@ -199,6 +203,7 @@ TEST(VkInteractive, Accepted)
     CHECK(level_interactive_args::Enabled(level_interactive_args::Scan(Join({kPlay}).data(), static_cast<int>(kPlay.size()))));
 }
 
+// Immersion switches, duplicates, missing renderer/live/UI/collect and replay-only switches each fail with their exact message.
 TEST(VkInteractive, Rejected)
 {
     CHECK(Error(Play({L"-immersion_reference"})) == "-n7_interactive cannot be combined with -immersion_* switches");
@@ -214,6 +219,7 @@ TEST(VkInteractive, Rejected)
     CHECK(!Play({}, L"-vk_collect").interactive);
 }
 
+// Without the switch the flat UI falls back to the replay rule; interactive stays off.
 TEST(VkInteractive, WithoutTheSwitchNothingChanges)
 {
     CHECK(Error(Play({}, L"-n7_interactive")) == "flat UI requires exactly one -immersion_reference");

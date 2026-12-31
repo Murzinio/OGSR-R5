@@ -1,6 +1,4 @@
-// Device-free checks of the module's submitFrame helpers and of the synthetic
-// level its GPU host draws (offscreen/module_frames_scene.h).
-// Author: Claude Sonnet 5.6 (claude-sonnet-5-6, Claude Code).
+// Device-free checks of the module's submitFrame helpers over the synthetic level its GPU host draws: frame validation, sunny sections, image compaction, draw counts, NOT DRAWN names, shadowed lights, cutouts and unused-model-image drops.
 #include "mini_test.h"
 
 #include "../tools/renderer_research/nativevk/game/submit_check.h"
@@ -11,6 +9,7 @@
 
 namespace
 {
+// Lays out the level and validates the frame, returning the failure token (empty on success).
 std::string validate(const scene::Level& level, const vk_frame::Frame& frame)
 {
     vk_frame::LevelBuffers buffers{};
@@ -28,6 +27,7 @@ std::string validate(const scene::Level& level, const vk_frame::Frame& frame)
 }
 }
 
+// Every planted variant (through Weather) builds an error-free frame that validates.
 TEST(VkSubmit, SyntheticFramesPassFrameValidation)
 {
     const scene::Level level;
@@ -41,6 +41,7 @@ TEST(VkSubmit, SyntheticFramesPassFrameValidation)
     }
 }
 
+// A UI frame with unused tables validates.
 TEST(VkSubmit, SyntheticUiAndUnusedTablesPassFrameValidation)
 {
     const scene::Level level;
@@ -52,6 +53,7 @@ TEST(VkSubmit, SyntheticUiAndUnusedTablesPassFrameValidation)
     CHECK_EQ(validate(level, frame.frame), std::string());
 }
 
+// The synthetic UI converts to a portable frame with a non-empty receipt.
 TEST(VkSubmit, SyntheticUiIsPortable)
 {
     const scene::Ui ui(501, false);
@@ -59,6 +61,7 @@ TEST(VkSubmit, SyntheticUiIsPortable)
     CHECK(!level_ui::receipt(ui.portable()).empty());
 }
 
+// Meadow, equipment, wallmark, meadow+wallmark and glow (shown and hidden) sections all validate.
 TEST(VkSubmit, SyntheticSectionFramesPassFrameValidation)
 {
     const scene::Level level;
@@ -100,8 +103,7 @@ TEST(VkSubmit, SyntheticSectionFramesPassFrameValidation)
     }
 }
 
-// The frames module_frames.cpp submits with a section next to the sun or without
-// the wind: what only the GPU run would otherwise find.
+// Sunny glow and section-less frames validate; a meadow without wind fails "meadow_needs_wind": the checks only the GPU run would otherwise find.
 TEST(VkSubmit, SyntheticSunnySectionFrames)
 {
     const scene::Level level;
@@ -137,7 +139,7 @@ TEST(VkSubmit, SyntheticSunnySectionFrames)
     }
 }
 
-// EquipmentPass compacts Frame::images to the ones its bindings name.
+// Compact keeps only binding-named images: the scene's own images first, exact kImages count, and hashes reconcile through the remap.
 TEST(VkSubmit, CompactKeepsOnlyNamedImages)
 {
     const scene::Level level;
@@ -165,6 +167,7 @@ TEST(VkSubmit, CompactKeepsOnlyNamedImages)
         }
 }
 
+// Forward (2 incl. the additive particle), water 1, particles 2, transparent 1, glass 2, distortion 3 (glass too).
 TEST(VkSubmit, CountsForwardAndBlendedDraws)
 {
     vk_frame::ForwardDraw draws[2]{};
@@ -198,6 +201,7 @@ TEST(VkSubmit, CountsForwardAndBlendedDraws)
     CHECK_EQ(c.distortion, 3u); // glass too
 }
 
+// Every undrawn state names its token and section bit: forward/blend without display (7), unknown section (10), fog off, wallmark modes 2/3 (3), two-sided local (2), PiP view.
 TEST(VkSubmit, NamesWhatIsNotDrawn)
 {
     const scene::Level level;
@@ -241,6 +245,7 @@ TEST(VkSubmit, NamesWhatIsNotDrawn)
     CHECK_EQ(std::string(gamevk::submit::undrawn(frame.frame, view, section)), std::string("pip_view_not_drawn"));
 }
 
+// A shadowed light without a volume fails with its ordinal; the cookie cap (3 live of 4) fails at the fourth.
 TEST(VkSubmit, ChecksShadowedLightsAndCookies)
 {
     level_lighting::Light lights[2]{};
@@ -261,6 +266,7 @@ TEST(VkSubmit, ChecksShadowedLightsAndCookies)
     CHECK_EQ(ordinal, 3u);
 }
 
+// An alphaRef of 1.5 fails "static_extra_alpha_ref" with its ordinal; 0.5 passes.
 TEST(VkSubmit, ChecksStaticCutout)
 {
     const scene::Level level;
@@ -275,6 +281,7 @@ TEST(VkSubmit, ChecksStaticCutout)
     CHECK_EQ(ordinal, 1u);
 }
 
+// Compact drops unused model images: the count shrinks and surviving hashes reconcile through the shifted bindings.
 TEST(VkSubmit, DropsUnusedModelImages)
 {
     const scene::Level level;

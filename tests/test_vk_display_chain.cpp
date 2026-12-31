@@ -1,12 +1,11 @@
-// The CPU chain of the display_chain pass: its planted history faults move the
-// expected exposure scale beyond the tolerance. No GPU.
-// Author: Claude Sonnet 5.6 (claude-sonnet-5-6, Claude Code).
+// CPU chain of the display_chain pass: planted history faults move the expected exposure scale beyond the tolerance. No GPU.
 #include "mini_test.h"
 
 #include "../tools/renderer_research/nativevk/offscreen/passes/display_chain_fixture.h"
 
 namespace fx = chain_fixture;
 
+// A dropped frame and a restarted history each move the scale past 4x the 1% tolerance.
 TEST(VkDisplayChain, history_faults_move_the_scale)
 {
     // The pass's frames up to the generation change: 1.0, .3, 1.6, a dropped
@@ -26,6 +25,7 @@ TEST(VkDisplayChain, history_faults_move_the_scale)
     CHECK(std::fabs(reset - want) > 4 * .01f * want);
 }
 
+// A resized frame restarts the history: kept and fresh histories differ past 4x tolerance.
 TEST(VkDisplayChain, resize_restarts_the_history)
 {
     fx::History history;

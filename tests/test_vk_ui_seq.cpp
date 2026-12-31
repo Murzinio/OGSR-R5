@@ -1,10 +1,11 @@
-// Author: Claude Sonnet 5.6 (claude-sonnet-5-6, Claude Code)
+// UI animation sequence files: parsing, frame picking with wrap, ping-pong cycling, and sequence-vs-DDS/movie precedence.
 #include "../ogsr_engine/Include/vk_ui_seq.h"
 #include "mini_test.h"
 
 #include <algorithm>
 #include <initializer_list>
 
+// Plain files parse with trimmed names and 10 ms frames (100 ms each); CYCLED files set the flag with 33 ms frames.
 TEST(VkUiSeq, ParsesPlainAndCycledFiles)
 {
     vk_ui_seq::Sequence s;
@@ -19,6 +20,7 @@ TEST(VkUiSeq, ParsesPlainAndCycledFiles)
     CHECK_EQ(s.frames.size(), size_t(1));
 }
 
+// Empty, bad-header, bad-rate and frameless inputs all refuse to parse.
 TEST(VkUiSeq, RejectsMalformedFiles)
 {
     vk_ui_seq::Sequence s;
@@ -26,6 +28,7 @@ TEST(VkUiSeq, RejectsMalformedFiles)
         CHECK(!vk_ui_seq::parse(text, s));
 }
 
+// Frame index advances at each 100 ms boundary and wraps after the last frame.
 TEST(VkUiSeq, PicksFramesAtBoundariesAndWraps)
 {
     vk_ui_seq::Sequence s;
@@ -37,6 +40,7 @@ TEST(VkUiSeq, PicksFramesAtBoundariesAndWraps)
     CHECK_EQ(vk_ui_seq::frameIndex(s, 300), size_t(0));
 }
 
+// Cycled playback goes forward then back: 0,1,2,2,1,0,0,1.
 TEST(VkUiSeq, CycledGoesForwardThenBack)
 {
     vk_ui_seq::Sequence s;
@@ -46,6 +50,7 @@ TEST(VkUiSeq, CycledGoesForwardThenBack)
         CHECK_EQ(vk_ui_seq::frameIndex(s, i * 100), expected[i]);
 }
 
+// A sequence beats DDS but loses to .ogm/.avi movies.
 TEST(VkUiSeq, SequenceWinsOverDdsButNotOverMovies)
 {
     const auto uses = [](std::initializer_list<std::string_view> files) {

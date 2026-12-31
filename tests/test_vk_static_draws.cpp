@@ -1,11 +1,5 @@
-// CPU-only tests for ogsr_engine/Include/vk_static_draws.h (Vulkan N3.1).
-//
-// Author: Amazon Ergo 1.0 (model ID: us.amazon.ergo-1.0; provider: amazon-bedrock),
-// 13 December 2026.
-// AI-Model: Amazon Ergo 1.0 (us.amazon.ergo-1.0, amazon-bedrock).
-//
-// All fixtures are synthetic levels built in memory. No private game input, graphics
-// device, GPU, WARP, benchmark, window focus, or installed asset is used.
+// vk_static_draws.h selection over synthetic in-memory levels: 19 visuals (3 selected, hierarchy/LOD, 14 unsupported),
+// opaque selection in source order, unsupported-not-fatal layouts, fail-closed identity/buffer/layout checks and late-failure cleanup.
 
 #include "mini_test.h"
 
@@ -75,10 +69,7 @@ Visual visual(uint32_t id, uint32_t type, uint32_t shaderId) {
     return v;
 }
 
-// Nineteen source visuals:
-//   0 default base, 1 Cordon terrain, 2 def_vertex base  -> selected
-//   3 hierarchy, 4 LOD                                  -> structural
-//   5..18                                               -> unsupported
+// Nineteen source visuals: 0 default base, 1 Cordon terrain, 2 def_vertex base selected; 3 hierarchy, 4 LOD structural; 5..18 unsupported (progressive, shaders 4..9, tree ST/PM, missing geometry, no-POSITION0, windows, skeletal, alternate-only).
 struct Fixture {
     Level L;
 
@@ -229,6 +220,7 @@ bool sameLevel(const Level& a, const Level& b) {
     return true;
 }
 
+// A tweaked level must fail with cleared counts and an optional error needle.
 template <class Tweak>
 void expectReject(Tweak tweak, const char* needle = nullptr) {
     Fixture f;
@@ -247,6 +239,7 @@ void expectReject(Tweak tweak, const char* needle = nullptr) {
     if (needle) CHECK(error.find(needle) != std::string::npos);
 }
 
+// Three draws in source order (terrain 1, buildings 2, structural 2, unsupported 14); exact stride/base/counts/indices per draw; the level is not mutated.
 TEST(VkStaticDraws, SelectsOpaqueStaticInSourceOrderAndAccountsEveryVisual) {
     Fixture f;
     const Level before = f.L;
@@ -293,6 +286,7 @@ TEST(VkStaticDraws, SelectsOpaqueStaticInSourceOrderAndAccountsEveryVisual) {
     CHECK(sameLevel(before, f.L)); // selection does not mutate the decoded level
 }
 
+// A cutout reclassification drops one draw and keeps ordinals dense in source order.
 TEST(VkStaticDraws, SkippedVisualsKeepSourceOrderAndOrdinalsDense) {
     Fixture f;
     f.L.visuals[1].shaderId = 4; // Cordon terrain visual becomes cutout: unsupported
@@ -310,6 +304,7 @@ TEST(VkStaticDraws, SkippedVisualsKeepSourceOrderAndOrdinalsDense) {
     CHECK_EQ(out.unsupported, 15u);
 }
 
+// A valid non-POSITION0 layout is unsupported, not fatal.
 TEST(VkStaticDraws, ValidButIncompatibleLayoutsAreUnsupportedNotFatal) {
     Fixture f;
     f.L.visuals[1].normal.ref.vbId = 1; // Cordon terrain on a valid non-POSITION0 layout
@@ -325,6 +320,7 @@ TEST(VkStaticDraws, ValidButIncompatibleLayoutsAreUnsupportedNotFatal) {
              static_cast<uint32_t>(f.L.visuals.size()));
 }
 
+// An empty level fails and zeroes the output, including preset counters.
 TEST(VkStaticDraws, EmptyLevelFailsClosed) {
     Level empty;
     Selection out;
@@ -336,12 +332,14 @@ TEST(VkStaticDraws, EmptyLevelFailsClosed) {
     CHECK(!error.empty());
 }
 
+// Bad visual id, out-of-range type and unknown shader each fail with their token.
 TEST(VkStaticDraws, RejectsVisualIdentityAndMaterialIds) {
     expectReject([](Level& L) { L.visuals[1].id = 99; }, "source position");
     expectReject([](Level& L) { L.visuals[1].type = level_reader::kTypeMax + 1u; }, "invalid visual type");
     expectReject([](Level& L) { L.visuals[1].shaderId = 999; }, "shader id");
 }
 
+// Bad VB/IB ids, overflowing vertex/index bases, zero/non-triangular counts each fail with their token.
 TEST(VkStaticDraws, RejectsBufferIdsAndRanges) {
     expectReject([](Level& L) { L.visuals[0].normal.ref.vbId = 9; }, "vertex buffer id");
     expectReject([](Level& L) { L.visuals[0].normal.ref.ibId = 9; }, "index buffer id");
@@ -354,11 +352,13 @@ TEST(VkStaticDraws, RejectsBufferIdsAndRanges) {
     expectReject([](Level& L) { L.visuals[0].normal.ref.iCount = 5; }, "triangle list");
 }
 
+// A local index at or past vCount fails naming "local index".
 TEST(VkStaticDraws, RejectsLocalIndexOutsideVisualRange) {
     // Visual 0 draws indices [3, 9), and its local indices must be < vCount == 6.
     expectReject([](Level& L) { L.normalIbs[0].indices[4] = 6; }, "local index");
 }
 
+// Short/long buffers, element overfill, non-contiguous offsets, unknown type/usage, nonzero stream and stride mismatch each fail with their token.
 TEST(VkStaticDraws, RejectsInconsistentBuffersAndLayouts) {
     expectReject([](Level& L) { L.normalVbs[0].bytes.pop_back(); }, "vertex buffer size");
     expectReject([](Level& L) { L.normalIbs[0].indexCount = 19; }, "index buffer size");
@@ -371,6 +371,7 @@ TEST(VkStaticDraws, RejectsInconsistentBuffersAndLayouts) {
     expectReject([](Level& L) { L.normalVbs[0].stride = 24; }, "stride");
 }
 
+// A corrupt last visual fails the whole selection with cleared output, naming "visual 2".
 TEST(VkStaticDraws, LateFailureClearsWholeOutput) {
     Fixture f;
     f.L.visuals[2].normal.ref.ibId = 7; // corrupt the last selected visual

@@ -1,7 +1,4 @@
-// CPU expectations of the Vulkan V5 display passes: sanity of the fixtures and
-// proof that every planted fault changes the expected image beyond its
-// tolerance. No GPU.
-// Author: Claude Sonnet 5.6 (claude-sonnet-5-6, Claude Code).
+// CPU expectations of the V5 display passes: fixture sanity and proof that every planted fault changes the expected image beyond its tolerance. No GPU.
 #include "mini_test.h"
 
 #include <cstdio>
@@ -13,7 +10,7 @@ namespace
 {
 using namespace display;
 
-// Pixels where any colour channel differs by more than the pass's tolerance.
+// Pixels where any colour channel differs by more than absolute + relative * |expected|: the fault detector shared by every display check below.
 int wrong(const Image& a, const Image& b, float absolute, float relative)
 {
     int count = 0;
@@ -26,7 +23,7 @@ int wrong(const Image& a, const Image& b, float absolute, float relative)
             }
     return count;
 }
-// The values of display_tolerance.txt.
+// Tolerance values from display_tolerance.txt: UNORM rounding, half-float absolute/relative, and the 100-pixel detection minimum.
 constexpr float unorm = .25f / 255.f, halfAbs = .004f, halfRel = .01f;
 constexpr int minimum = 100;
 
@@ -37,6 +34,7 @@ int report(const char* name, int count)
 }
 }
 
+// Every pass image is finite; shafts add light and the sprite lands, each past the 100-pixel minimum.
 TEST(VkDisplay, FixtureDrivesEveryPass)
 {
     const fixture::Inputs in;
@@ -48,6 +46,7 @@ TEST(VkDisplay, FixtureDrivesEveryPass)
     CHECK(report("sprite", wrong(c.withSprite, c.combined, halfAbs, halfRel)) >= minimum);
 }
 
+// Dropping the 3.3 intensity factor changes the shafts image past the minimum (shaders round to UNORM8, so no wider-target fault exists).
 TEST(VkDisplay, ShaftsFaults)
 {
     const fixture::Inputs in;
@@ -61,6 +60,7 @@ TEST(VkDisplay, ShaftsFaults)
         good.combined, halfAbs, halfRel)) >= minimum);
 }
 
+// Wider blur targets, blur-before-shafts and a single blur step each differ past the UNORM minimum.
 TEST(VkDisplay, BlurFaults)
 {
     const fixture::Inputs in;
@@ -72,6 +72,7 @@ TEST(VkDisplay, BlurFaults)
     CHECK(report("one blur step", wrong(good.horizontal, good.vertical, unorm, 0)) >= minimum);
 }
 
+// Missing emissive copy, an unclipped emissive target (build alpha only), no sky scale and bloom-from-blur_h_2 each differ past the minimum.
 TEST(VkDisplay, BloomFaults)
 {
     const fixture::Inputs in;
@@ -100,6 +101,7 @@ TEST(VkDisplay, BloomFaults)
         c.bloomImages.build, halfAbs, halfRel)) >= minimum);
 }
 
+// Combine-before-bloom, RGBA8 targets, no sun flare, no ACES and gated-off bloom/flare each differ past their tolerances.
 TEST(VkDisplay, CombineFaults)
 {
     const fixture::Inputs in;
@@ -124,6 +126,7 @@ TEST(VkDisplay, CombineFaults)
         wrong(finalCombine(scene, c.bloomImages.result, d, in.camera), c.combined, halfAbs, halfRel)) >= minimum);
 }
 
+// A pre-combine sprite is overwritten; an unclipped HUD position differs from the clipped sprite.
 TEST(VkDisplay, SpriteFaults)
 {
     const fixture::Inputs in;
@@ -139,6 +142,7 @@ TEST(VkDisplay, SpriteFaults)
 }
 
 // Targets that are RGBA16F in R4, stored as RGBA8 instead.
+// R4's RGBA16F targets stored as RGBA8 differ on all five images past the UNORM minimum.
 TEST(VkDisplay, NarrowTargetFaults)
 {
     const fixture::Inputs in;

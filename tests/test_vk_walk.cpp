@@ -4,9 +4,9 @@
 #include <limits>
 #include <string>
 
-// N5.1 walk telemetry formatting and finiteness unit tests.
-// Author: Gemini 4 Hydrogen (Medium), December 2026.
+// Walk telemetry formatting and finiteness: finite samples format the canonical VKWALK row; missing actors, NaN and negative ranges fail finite with none-markers.
 
+// A finite sample formats the exact canonical VKWALK row byte for byte.
 TEST(VkWalk, FiniteSampleFormatsCanonicalRow)
 {
     vk_walk::Sample s{};
@@ -35,6 +35,7 @@ TEST(VkWalk, FiniteSampleFormatsCanonicalRow)
     CHECK(line == "VKWALK dev=42 ready=1 alive=1 paused=0 precache=0 finite=1 sector=15 mstate=0x00000001 actor=-246.7260,-19.5321,-141.0000 cam=-246.7260,-17.8500,-141.0000 dir=0.0000,0.0000,1.0000 range=12.3456");
 }
 
+// A missing actor, NaN coordinates and a negative range each fail finite and print none-markers.
 TEST(VkWalk, RejectsMissingActorAndNonFiniteCoordinates)
 {
     vk_walk::Sample s{};

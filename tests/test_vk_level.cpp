@@ -1,5 +1,4 @@
-// uploadLevel's device-free rules (vk_level.h).
-// Author: Claude Sonnet 5.6 (claude-sonnet-5-6, Claude Code).
+// uploadLevel's device-free rules (vk_level.h): both sets lay out on 4-byte offsets, and plans and residents keep only counts and strides.
 #include "mini_test.h"
 
 #include "../ogsr_engine/Include/vk_level.h"
@@ -37,6 +36,7 @@ struct Sources
 };
 } // namespace
 
+// Two vertex sources and one index source per set lay out at 32/40 bytes with stride 2, 48 bytes per set.
 TEST(VkLevel, LaysOutBothSetsOnFourByteOffsets)
 {
     Sources s;
@@ -52,6 +52,7 @@ TEST(VkLevel, LaysOutBothSetsOnFourByteOffsets)
     }
 }
 
+// The alternate set may be empty only with both counts zero; a half-empty set names level_set1_sources.
 TEST(VkLevel, AlternateSetMayBeEmptyOnlyWithBothCountsZero)
 {
     Sources s;
@@ -63,6 +64,7 @@ TEST(VkLevel, AlternateSetMayBeEmptyOnlyWithBothCountsZero)
     CHECK_EQ(s.token(), std::string("level_set1_sources"));
 }
 
+// Every malformed field (bytes, generation, set sources, vertex data/count/stride incl. 2 GB+ overflow, index data, null level) fails with its exact token.
 TEST(VkLevel, RejectsBadRecords)
 {
     const auto expect = [](const char* token, auto change) {
@@ -87,6 +89,7 @@ TEST(VkLevel, RejectsBadRecords)
     CHECK_EQ(std::string(vk_level::plan(nullptr, plan)), std::string("level_null"));
 }
 
+// The resident keeps generation, counts and strides after the source is zeroed; data pointers stay null.
 TEST(VkLevel, ResidentKeepsCountsAndStridesWithoutData)
 {
     Sources s;

@@ -10,15 +10,13 @@
 #include <unordered_map>
 #include <vector>
 
-// CPU-only tests for the N6.4 console-save thumbnail queue and the bounded flat UI reference
-// diagnostics (ogsr_engine/Include/vk_flat_save.h, vk_flat_diag.h). No engine, Vulkan,
-// DirectXTex or file system.
-// Author: Claude Sonnet 5.5 (Anthropic, claude-sonnet-5-5), 14 December 2026.
+// Console-save thumbnail queue and bounded flat UI reference diagnostics: one-shot queue with duplicate rejection, safe save paths, preview cache sharing, and reference rows with digests.
 
 namespace
 {
 const char* kSave = "C:\\Users\\x\\AppData\\Roaming\\appdata\\savedgames\\slot_fresh.dds";
 
+// A 2x2 artwork draw with a hashed image, a 64x64 clip and sequential vertices.
 level_ui::Draw artwork(const std::string& name, uint8_t fill, size_t triangles = 2)
 {
     level_ui::Draw d;
@@ -45,6 +43,7 @@ level_ui::Draw artwork(const std::string& name, uint8_t fill, size_t triangles =
     return d;
 }
 
+// A nameless reticle draw with two vertices for the mixed-frame test.
 level_ui::Draw reticle()
 {
     level_ui::Draw d;
@@ -56,6 +55,7 @@ level_ui::Draw reticle()
     return d;
 }
 
+// A 64x64 frame on device frame 7 holding the given draws.
 level_ui::Frame frameOf(std::vector<level_ui::Draw> draws)
 {
     level_ui::Frame f;
@@ -67,6 +67,7 @@ level_ui::Frame frameOf(std::vector<level_ui::Draw> draws)
 }
 } // namespace
 
+// Forgetting a preview frees its bytes but a live draw keeps the image; re-forgetting changes nothing.
 TEST(VkFlatSave, ForgetOnlyOverwrittenPreviewWhileDrawRetainsImage)
 {
     auto preview = std::make_shared<level_ui::Image>();
@@ -86,6 +87,7 @@ TEST(VkFlatSave, ForgetOnlyOverwrittenPreviewWhileDrawRetainsImage)
     CHECK(bytes == 8);
 }
 
+// Windows, drive-relative and UNC .dds paths are accepted.
 TEST(VkFlatSave, AcceptsRealisticSavePaths)
 {
     CHECK(vk_flat_save::validPath(kSave));
@@ -93,6 +95,7 @@ TEST(VkFlatSave, AcceptsRealisticSavePaths)
     CHECK(vk_flat_save::validPath("\\\\server\\share\\saves\\a.dds"));
 }
 
+// Relative, drive-relative, wrong-extension, empty-name, parent, stream, wildcard, control-char, device-namespace and overlong paths all refuse.
 TEST(VkFlatSave, RejectsUnsafePaths)
 {
     CHECK(!vk_flat_save::validPath(""));
@@ -109,6 +112,7 @@ TEST(VkFlatSave, RejectsUnsafePaths)
     CHECK(!vk_flat_save::validPath("C:\\" + std::string(600, 'a') + ".dds"));
 }
 
+// The queue takes one request (duplicates rejected), hands it out once, then accepts a later save.
 TEST(VkFlatSave, QueueIsOneShotAndRejectsDuplicates)
 {
     vk_flat_save::Queue q;
@@ -128,6 +132,7 @@ TEST(VkFlatSave, QueueIsOneShotAndRejectsDuplicates)
     CHECK(q.pending());
 }
 
+// Null and relative paths are invalid and queue nothing.
 TEST(VkFlatSave, InvalidRequestDoesNotQueue)
 {
     vk_flat_save::Queue q;
@@ -137,6 +142,7 @@ TEST(VkFlatSave, InvalidRequestDoesNotQueue)
     CHECK(q.requested() == 0u);
 }
 
+// Zero/oversized extents fail; 1080p gives the byte count; the opaque copy forces alpha to 0xFF without touching the source, and archive 398 is d398.rgba.
 TEST(VkFlatSave, SourceExtentAndOpaqueCopy)
 {
     size_t bytes = 99;
@@ -155,6 +161,7 @@ TEST(VkFlatSave, SourceExtentAndOpaqueCopy)
     CHECK(vk_flat_save::archiveFile(398) == "d398.rgba");
 }
 
+// The first captured frame logs even when still registered; 3 transitions then cap at 3 transitions and 4 logs.
 TEST(VkFlatDiag, LogsFirstCapturedFrameEvenWhenRegistered)
 {
     vk_flat_diag::Tracker t;
@@ -170,6 +177,7 @@ TEST(VkFlatDiag, LogsFirstCapturedFrameEvenWhenRegistered)
     CHECK(t.logged() == 4u);
 }
 
+// A typical alternating save sequence logs all four frames.
 TEST(VkFlatDiag, TypicalSaveSequenceLogsAllFour)
 {
     vk_flat_diag::Tracker t;
@@ -181,6 +189,7 @@ TEST(VkFlatDiag, TypicalSaveSequenceLogsAllFour)
     CHECK(t.logged() == 4u);
 }
 
+// An already-unregistered first frame still logs once; 20 alternating observes add 3 more for 4 total.
 TEST(VkFlatDiag, WarmBaselineLogsOnceAndIsBounded)
 {
     vk_flat_diag::Tracker t;
@@ -193,6 +202,7 @@ TEST(VkFlatDiag, WarmBaselineLogsOnceAndIsBounded)
     CHECK(t.logged() == 4u); // upper bound: 1 first frame + 3 transitions
 }
 
+// Reference rows carry ordinal, frame digest, name and image hashes; reticles hash zero; repeats reproduce; 130 draws cap at 128 rows; empty frames give zero rows.
 TEST(VkFlatDiag, RowsMatchReceiptAndStayBounded)
 {
     const level_ui::Frame one = frameOf({artwork("ui\\a", 7)});
@@ -234,6 +244,7 @@ TEST(VkFlatDiag, RowsMatchReceiptAndStayBounded)
     CHECK(total == 0u && rows.empty());
 }
 
+// An incomplete selection needs a requested archive with draws remaining and no prior failure report.
 TEST(VkFlatDiag, IncompleteSelectionNeedsARequestedArchive)
 {
     using vk_flat_diag::incompleteSelection;
