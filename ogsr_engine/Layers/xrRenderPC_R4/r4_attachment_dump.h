@@ -58,27 +58,32 @@
 #include "../../xrGame/ImmersionReplay.h"
 
 namespace r4dump {
+// Manifest format row: label plus bytes/components/bits/numeric columns for the dump record.
 struct Format { const char* label; unsigned bpp; unsigned components; const char* bits; const char* numeric; };
 
+// Dump session state: parsed frames, output dir, manifest handle, byte budget and per-view snapshots.
 struct State {
     bool on = false;
     std::vector<int> frames;
     std::filesystem::path dir;
     FILE* manifest = nullptr;
     unsigned long long budget = 0, used = 0;
-    int curPlay = -2;
-    unsigned seq[2] = {0, 0};
+    int curPlay = -2; // current selected replay frame (-2 = none yet)
+    unsigned seq[2] = {0, 0}; // per-view (main, pip) dump sequence numbers
     // Per-view snapshot taken at the start of that view's phase_combine; used by every record of the
     // view so jitter/size state cannot drift (the PiP view overwrites the jitter globals).
     struct ViewState { bool set = false; int resetPending = -1; unsigned rw = 0, rh = 0, dw = 0, dh = 0;
         unsigned aaMode = 0; bool jitterValid = false; float jpx[2] = {}, jndc[2] = {}, phase = 0.f; };
     ViewState view[2];
 };
+// Process-wide dump session.
 inline State& state() { static State s; return s; }
 
+// Short AA mode name for the manifest taa.aa_mode field.
 inline const char* aaLabel(unsigned mode) {
     switch (mode) { case NO_AA: return "none"; case DLSS: return "dlss"; case FSR3: return "fsr3"; case TAA: return "taa"; case SMAA: return "smaa"; default: return "unknown"; }
 }
+// Maps a DXGI format to its manifest label and layout; false when unsupported.
 inline bool lookup(DXGI_FORMAT f, Format& out) {
     switch (f) {
     case DXGI_FORMAT_R16G16B16A16_FLOAT: out = {"r16g16b16a16_float", 8, 4, "16,16,16,16", "float"}; return true;
@@ -101,9 +106,11 @@ inline bool lookup(DXGI_FORMAT f, Format& out) {
     default: return false;
     }
 }
+// Appends s to o, escaping quotes and backslashes for the manifest.
 inline void jsonEscape(const char* s, std::string& o) {
     for (; *s; ++s) { if (*s == '"' || *s == '\\') o += '\\'; o += *s; }
 }
+// Appends one JSON line to the manifest (dropped when the manifest never opened).
 inline void manifestWrite(const std::string& line) {
     State& s = state();
     if (!s.manifest) return;
@@ -111,6 +118,7 @@ inline void manifestWrite(const std::string& line) {
     std::fputc('\n', s.manifest);
     std::fflush(s.manifest);
 }
+// Reads the value following a command-line switch; false when the switch is absent.
 inline bool argValue(const wchar_t* name, std::wstring& out) {
     int argc = 0; auto argv = r5_diag_gate::argv(&argc);
     bool found = false;
@@ -120,6 +128,7 @@ inline bool argValue(const wchar_t* name, std::wstring& out) {
     }
     return found;
 }
+// Logs an R4DUMP error line and appends a manifest error record.
 inline void errorRecord(const char* stage, const char* role, bool pip, const char* reason, const char* detail = "") {
     State& s = state();
     Msg("R4DUMP error %d %s %s %s %s %s", s.curPlay, pip ? "pip" : "main", stage, role, reason, detail);
@@ -128,6 +137,7 @@ inline void errorRecord(const char* stage, const char* role, bool pip, const cha
         s.curPlay, pip ? "pip" : "main", stage, role, reason, detail);
     manifestWrite(b);
 }
+// Parses the dump switches, creates the fresh output directory and opens the manifest; false disables the dump.
 inline bool init() {
     State& s = state();
     std::wstring framesArg, dirArg, mbArg;
@@ -206,6 +216,7 @@ inline void noteTemporal(bool resetPending, unsigned rw, unsigned rh, unsigned d
     State::ViewState& v = state().view[0];
     v.resetPending = resetPending ? 1 : 0; v.rw = rw; v.rh = rh; v.dw = dw; v.dh = dh;
 }
+// Copies a whole Texture2D (mip 0, slice 0) to a .raw file and appends its manifest record; failures append error records.
 // viewFmt: format of the view the pass wrote through; used only when the resource is typeless.
 inline void dump(u32 contextId, const char* stage, const char* role, ID3D11Resource* res, bool pip, DXGI_FORMAT viewFmt = DXGI_FORMAT_UNKNOWN) {
     State& s = state();
@@ -312,6 +323,7 @@ inline void sunDepth(ID3D11View* view, unsigned cascade, bool pip, const float* 
         cascade, words[0], words[1]);
 }
 template <class RT>
+// Dumps the render target's surface resource; null targets append a null_target error.
 inline void rt(u32 contextId, const char* stage, const char* role, const RT& target, bool pip) {
     if (!target) { errorRecord(stage, role, pip, "null_target"); return; }
     dump(contextId, stage, role, target->pSurface, pip);

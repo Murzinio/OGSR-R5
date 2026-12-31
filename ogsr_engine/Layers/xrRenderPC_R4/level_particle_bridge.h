@@ -30,6 +30,7 @@ void ParticleRenderStream(PS::CParticleEffect& effect, PAPI::Particle* particles
 namespace level_particle_bridge
 {
 
+// Draw, quad and ordinal caps.
 inline constexpr uint32_t kMaxDraws = 4096u;
 inline constexpr uint32_t kMaxQuadsPerDraw = 16384u;
 inline constexpr uint32_t kMaxQuadsTotal = 65536u;
@@ -41,18 +42,21 @@ static_assert(offsetof(FVF::LIT, color) == 12, "particle source color offset");
 static_assert(offsetof(FVF::LIT, t) == 16, "particle source uv offset");
 static_assert(sizeof(FVF::LIT) == sizeof(level_particles::Vertex), "particle vertex layouts differ");
 
+// One LEVELPART error row, then the run-wide poison.
 inline void failRow(const char* token)
 {
     Msg("LEVELPART error %s", token ? token : "unknown");
     level_live_bridge::fail("particle_harvest_failed");
 }
 
+// True when a shader has the expected name.
 inline bool passName(const auto* shader, const char* expected)
 {
     return shader != nullptr && shader->cName.c_str() != nullptr &&
         std::strcmp(shader->cName.c_str(), expected) == 0;
 }
 
+// True when a real hull or domain stage is present.
 inline bool liveHullOrDomain(const SPass& pass)
 {
     const SHS* hs = pass.hs._get();
@@ -60,6 +64,7 @@ inline bool liveHullOrDomain(const SPass& pass)
     return (hs != nullptr && hs->present) || (ds != nullptr && ds->present);
 }
 
+// Proves the expected stage list and captures the base texture.
 inline bool exactStages(
     const SPass& pass, bool position, const CTexture*& base)
 {
@@ -96,6 +101,7 @@ inline bool exactStages(
     return foundBase && base != nullptr && (!position || foundPosition);
 }
 
+// Reads the API blend state into one particle blend word.
 inline bool blendForPhase(
     const SPass& pass, level_particles::Phase phase, level_particles::Blend& out)
 {
@@ -136,6 +142,7 @@ inline bool blendForPhase(
     return true;
 }
 
+// True for the read-only less-equal depth state particles need.
 inline bool depthForParticle(const SPass& pass)
 {
     if (!pass.state._get())
@@ -147,6 +154,7 @@ inline bool depthForParticle(const SPass& pass)
         desc.DepthWriteMask == D3D_DEPTH_WRITE_MASK_ZERO;
 }
 
+// Expands one accepted sprite effect into the particle stream.
 inline void considerParticle(
     level_particles::Stream& stream,
     level_particles::Phase phase,
@@ -310,6 +318,7 @@ inline void considerParticle(
     stream.draws.push_back(std::move(draw));
 }
 
+// Runs one ordinal slot, failing past the traversal cap.
 inline void visitOrdinal(uint32_t& ordinal, const auto& item)
 {
     level_peaks::note(level_peaks::List::particle_visit, ordinal + 1u, kMaxOrdinals);
@@ -320,6 +329,7 @@ inline void visitOrdinal(uint32_t& ordinal, const auto& item)
     ++ordinal;
 }
 
+// Harvests sprite particles of this view into its particle stream.
 inline void harvest(R_dsgraph_structure& dsgraph, level_live_bridge::SunInput& out)
 {
     if (!level_lighting_bridge::fx() || !level_lighting_bridge::active())

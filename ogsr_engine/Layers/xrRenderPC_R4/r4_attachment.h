@@ -23,6 +23,7 @@
 #include "r4_draw_capture.h"
 
 namespace r4attach {
+// True while the -r4_readback capture is armed for frame (Release x64, inside the selected window with snapshots).
 inline bool enabled(unsigned frame) {
 #if defined(NDEBUG) && defined(_WIN64)
     static const bool requested = [] {
@@ -53,6 +54,7 @@ inline bool twinEnabled(unsigned frame) {
     }();
     return requested && enabled(frame);
 }
+// Hashes one Texture2D subresource and reports R4ATTACH hash or error for role.
 inline void read(ID3D11View* view, unsigned mip, unsigned slice, unsigned frame, bool pip, const char* role) {
     const char* v = pip ? "pip" : "main";
     if (!view) { Msg("R4ATTACH error %u %s %s null_view", frame, v, role); return; }
@@ -98,12 +100,14 @@ inline void read(ID3D11View* view, unsigned mip, unsigned slice, unsigned frame,
     }
     copy->Release(); source->Release();
 }
+// Hashes a render-target view's selected slice; unsupported dimensions report view_dimension.
 inline void rtv(ID3D11RenderTargetView* view, unsigned frame, bool pip, const char* role) {
     D3D11_RENDER_TARGET_VIEW_DESC d{}; view->GetDesc(&d);
     if (d.ViewDimension == D3D11_RTV_DIMENSION_TEXTURE2D) read(view, d.Texture2D.MipSlice, 0, frame, pip, role);
     else if (d.ViewDimension == D3D11_RTV_DIMENSION_TEXTURE2DARRAY && d.Texture2DArray.ArraySize == 1) read(view, d.Texture2DArray.MipSlice, d.Texture2DArray.FirstArraySlice, frame, pip, role);
     else Msg("R4ATTACH error %u %s %s view_dimension", frame, pip ? "pip" : "main", role);
 }
+// Hashes a depth-stencil view's selected slice; null views report null_view.
 inline void dsv(ID3D11DepthStencilView* view, unsigned frame, bool pip, const char* role) {
     if (!view) { Msg("R4ATTACH error %u %s %s null_view", frame, pip ? "pip" : "main", role); return; }
     D3D11_DEPTH_STENCIL_VIEW_DESC d{}; view->GetDesc(&d);
@@ -111,6 +115,7 @@ inline void dsv(ID3D11DepthStencilView* view, unsigned frame, bool pip, const ch
     else if (d.ViewDimension == D3D11_DSV_DIMENSION_TEXTURE2DARRAY && d.Texture2DArray.ArraySize == 1) read(view, d.Texture2DArray.MipSlice, d.Texture2DArray.FirstArraySlice, frame, pip, role);
     else Msg("R4ATTACH error %u %s %s view_dimension", frame, pip ? "pip" : "main", role);
 }
+// Hashes all bound render targets (rt0..rt7) and the depth buffer for frame when enabled.
 inline void gbuffer(unsigned frame, bool pip) {
     if (!enabled(frame)) return;
     ID3D11RenderTargetView* views[D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT]{};

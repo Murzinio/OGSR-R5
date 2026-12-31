@@ -87,6 +87,7 @@ namespace level_hands_bridge
 // included). Checked before any allocation so a runaway list fails, not grows.
 constexpr uint32_t kMaxDraws = 4096u;
 
+// Bridge state: switch flags, view harvest and frozen skin stream.
 struct State
 {
     bool parsed = false;
@@ -108,12 +109,14 @@ struct State
     level_skin::History history; // separate from the world skin history
 };
 
+// The process-wide hands producer state.
 inline State& state()
 {
     static State s;
     return s;
 }
 
+// Resets the view harvest, keeping the switch state.
 inline void clearView(State& s)
 {
     s.stream = level_skin::Stream{};
@@ -124,6 +127,7 @@ inline void clearView(State& s)
     s.viewRequested = false;
 }
 
+// Poisons the run with one LEVELHANDS error row.
 inline void fail(const char* token)
 {
     State& s = state();
@@ -270,6 +274,7 @@ inline bool enabled()
     return state().enabled;
 }
 
+// Armed and not failed.
 inline bool active()
 {
     if (!state().parsed)
@@ -278,6 +283,7 @@ inline bool active()
     return s.enabled && !s.failed;
 }
 
+// True after a loud failure, until recover or reload.
 inline bool failed()
 {
     return state().failed;
@@ -311,6 +317,7 @@ inline void recover()
     s.history.clear();
 }
 
+// Drops the stream and continuity on level load; an open view fails.
 inline void onLevelLoad()
 {
     if (!enabled())
@@ -325,6 +332,7 @@ inline void onLevelLoad()
     s.history.clear();
 }
 
+// Drops the stream and continuity on level unload.
 inline void onLevelUnload()
 {
     State& s = state();

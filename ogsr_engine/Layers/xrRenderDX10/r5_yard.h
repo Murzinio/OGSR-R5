@@ -58,6 +58,7 @@
 namespace yard
 {
 
+// Position/normal/colour vertex of the yard benchmark mesh.
 struct Vertex
 {
     float position[3];
@@ -65,6 +66,7 @@ struct Vertex
     float colour[3];
 };
 
+// Whole depot scene: vertices plus the indexed triangle list.
 struct Mesh
 {
     std::vector<Vertex> vertices;
@@ -86,17 +88,20 @@ inline std::uint32_t hashU(std::uint32_t x)
     return x;
 }
 
+// Hashes x to [0, 1).
 inline float hash01(std::uint32_t x)
 {
     return static_cast<float>(hashU(x) & 0xffffffu) / 16777216.0f;
 }
 
+// Procedural mesh builder: appends vertices and triangles.
 struct Builder
 {
     std::vector<Vertex> v;
     std::vector<std::uint32_t> idx;
     std::uint32_t counter = 0;
 
+    // Appends one vertex; returns its index.
     std::uint32_t vert(float x, float y, float z,
         float nx, float ny, float nz, float r, float g, float b)
     {
@@ -114,6 +119,7 @@ struct Builder
         return counter++;
     }
 
+    // Appends one triangle by vertex indexes.
     void tri(std::uint32_t a, std::uint32_t b, std::uint32_t c)
     {
         idx.push_back(a);
@@ -214,6 +220,7 @@ struct Builder
         }
     }
 
+    // Cross product of a and b into out.
     static void crossN(const float a[3], const float b[3], float out[3])
     {
         out[0] = a[1] * b[2] - a[2] * b[1];

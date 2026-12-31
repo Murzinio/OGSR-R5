@@ -44,10 +44,12 @@ void menu();
 void loading();
 // Console and tutorial/intro sequencer: capture when nothing else has.
 void overlay();
+// Drops the cached save image for a written screenshot path.
 void invalidateSave(const char* path);
 // 3D PDA screen: a second capture around the PDA draw, which runs before
 // game(). Native-only; no-op otherwise. Its draws are presented offscreen.
 void pda();
+// Closes the PDA capture.
 void pdaEnd();
 // Negative control -r5_ui_freeze.
 bool freezeMovies();

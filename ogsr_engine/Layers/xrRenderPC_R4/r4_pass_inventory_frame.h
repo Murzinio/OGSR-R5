@@ -49,16 +49,19 @@
 
 namespace r4pass {
 
+// Frame-window configuration: enable switch, selected replay frames and the open window state.
 struct Cfg {
     bool on = false;
     std::vector<int> frames;
     bool open = false;      // a frame window is currently active
     int play = -1;
     unsigned dev = 0;
-    unsigned blocks = 0;
+    unsigned blocks = 0;    // emitted blocks this run, capped at 64
 };
+// Process-wide frame-window configuration.
 inline Cfg& cfg() { static Cfg c; return c; }
 
+// Parses the enable switch and frame list; false leaves everything off.
 inline bool init() {
     Cfg& c = cfg();
     int argc = 0;
@@ -93,11 +96,13 @@ inline bool init() {
     return true;
 }
 
+// True once the enable switch and a valid frame list parsed (latches the one-time init).
 inline bool enabled() {
     static const bool on = (cfg().on = init());
     return on;
 }
 
+// Short view name for the R4PASS report lines.
 inline const char* viewName(unsigned v) { return v == kMain ? "main" : v == kPip ? "pip" : "frame"; }
 
 // R4LAYOUT block, emitted after "R4PASS end" without touching any R4PASS line.
@@ -151,6 +156,7 @@ inline void emitLayouts(const Cfg& c, bool complete) {
     Msg("R4LAYOUT end play=%d dev=%u layouts=%u bad_ctx=%u", c.play, c.dev, seen, badCtx);
 }
 
+// Emits the R4PASS block for the open window (complete=false marks it incomplete) and closes the window.
 inline void flush(bool complete) {
     Cfg& c = cfg();
     State& s = st();
@@ -221,12 +227,14 @@ class ViewGuard {
     unsigned prev = kFrame;
     bool set = false;
 public:
+    // Enters the main (pip=false) or pip view for scopes opened inside CRender::Render.
     explicit ViewGuard(bool pip) {
         if (!active()) return;
         State& s = st();
         prev = s.view.exchange(pip ? kPip : kMain, std::memory_order_relaxed);
         set = true;
     }
+    // Restores the previous view; no-op when the guard never engaged or capture stopped.
     ~ViewGuard() { if (set && active()) st().view.store(prev, std::memory_order_relaxed); }
     ViewGuard(const ViewGuard&) = delete;
     ViewGuard& operator=(const ViewGuard&) = delete;

@@ -28,14 +28,17 @@ struct Scope {
     bool pip = false, active = false, initialized = false, failed = false, bound = false, sealed = false;
 };
 std::array<Scope, R__NUM_CONTEXTS> scopes;
+// Report role for attachment slot i; slot 4 names the shadow cascade (sun0..2) when bound as one.
 const char* role(const Scope& s, unsigned i) {
     static const char* names[] = {"rt0", "rt1", "rt2", "rt3", "depth"};
     static const char* sun[] = {"sun0", "sun1", "sun2"};
     return i == 4 && s.cascade >= 0 && s.cascade < 3 ? sun[s.cascade] : names[i];
 }
+// Logs an R4TWIN error line for attachment slot i on scope s.
 void error(const Scope& s, unsigned i, const char* reason) {
     Msg("R4TWIN error %u %s %s %s", s.frame, s.pip ? "pip" : "main", role(s, i), reason);
 }
+// True while exact -r4_marker is armed (counts the RGBA marker in RT1 readbacks).
 bool marker() {
     static const bool result = [] {
         int argc = 0; auto argv = r5_diag_gate::argv(&argc);
@@ -45,6 +48,7 @@ bool marker() {
     }();
     return result;
 }
+// True while exact -r4_twin_fault is armed (clears cloned depth as a negative control).
 bool fault() {
     static const bool result = [] {
         int argc = 0; auto argv = r5_diag_gate::argv(&argc);
@@ -54,6 +58,7 @@ bool fault() {
     }();
     return result;
 }
+// Bytes per pixel for the supported twin formats; 0 when unsupported.
 unsigned pixelBytes(DXGI_FORMAT f) {
     switch (f) {
     case DXGI_FORMAT_R16G16B16A16_FLOAT: return 8;
@@ -62,6 +67,7 @@ unsigned pixelBytes(DXGI_FORMAT f) {
     default: return 0;
     }
 }
+// Clones attachment slot i into a twin texture with a matching view; null views are a no-op success.
 bool create(Scope& s, unsigned i, ID3D11View* view, ID3D11DeviceContext* ctx) {
     if (!view) return true;
     auto& a = s.a[i]; a.original = view;
@@ -95,6 +101,7 @@ bool create(Scope& s, unsigned i, ID3D11View* view, ID3D11DeviceContext* ctx) {
     ctx->CopyResource(a.twin.Get(), a.source.Get());
     return true;
 }
+// Reads back slot i into the scope digests; RT1 additionally counts the -r4_marker pixels.
 void read(Scope& s, unsigned i, ID3D11DeviceContext* ctx) {
     auto& a = s.a[i]; if (!a.original) return;
     if (i == 1 && marker() && a.desc.Format != DXGI_FORMAT_R8G8B8A8_UNORM) { error(s, i, "marker_format"); return; }
@@ -252,6 +259,7 @@ struct FinalScope {
     bool active = false, failed = false, bound = false;
 };
 FinalScope scope;
+// True while the exact command-line switch name is present.
 bool flag(const wchar_t* name) {
     int argc = 0; auto argv = r5_diag_gate::argv(&argc);
     bool found = false;

@@ -54,6 +54,7 @@ std::array<std::unique_ptr<Context>, R__NUM_CONTEXTS> contexts;
 std::unordered_map<IUnknown*, unsigned> objectIds;
 bool emitFailed;
 
+// Stable per-reset id for a COM object (by identity); 0 for null or failed identity.
 unsigned objectId(IUnknown* object)
 {
     if (!object) return 0;
@@ -65,6 +66,7 @@ unsigned objectId(IUnknown* object)
     objectIds.emplace(identity.Get(), id);
     return id;
 }
+// Resolves a capture handle to its snapshot; null on invalid handle or context mismatch.
 Snapshot* packet(unsigned handle, unsigned context)
 {
     const unsigned ctx = handle >> slotBits, slot = handle & slotMask;
@@ -72,6 +74,7 @@ Snapshot* packet(unsigned handle, unsigned context)
         slot > contexts[ctx]->snapshots.size()) return nullptr;
     return &contexts[ctx]->snapshots[slot - 1];
 }
+// True while exact -r4_ordered is armed (replay in capture order).
 bool orderedEnabled()
 {
     // Exact argv token, initialized once even when deferred contexts race.
@@ -87,6 +90,7 @@ bool orderedEnabled()
     }();
     return enabled;
 }
+// True while exact -r4_compact is armed (requires -r4_ordered).
 bool compactEnabled()
 {
     static const bool enabled = [] {
@@ -102,6 +106,7 @@ bool compactEnabled()
     }();
     return enabled;
 }
+// True while exact -r4_rebind is armed (requires -r4_ordered).
 bool rebindEnabled()
 {
     static const bool enabled = [] {
@@ -117,6 +122,7 @@ bool rebindEnabled()
     }();
     return enabled;
 }
+// True while exact -r4_rebind_stress is armed (requires -r4_rebind).
 bool rebindStressEnabled()
 {
     static const bool enabled = [] {
@@ -132,6 +138,7 @@ bool rebindStressEnabled()
     }();
     return enabled;
 }
+// Logs one matrix as 16 hex words in an R4SNAP matrix line.
 void matrix(const char* name, const Fmatrix& value)
 {
     static_assert(sizeof(Fmatrix) == 16 * sizeof(unsigned), "Unexpected matrix layout");

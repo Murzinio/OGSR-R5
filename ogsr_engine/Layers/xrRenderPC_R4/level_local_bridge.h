@@ -128,6 +128,7 @@ namespace detail
 // package): explicit, never confused with a real ordinal.
 constexpr uint32_t kNoVolume = 0xFFFFFFFFu;
 
+// Expected spot/omni accumulation pixel shader name.
 inline const char* wantPs(bool omni) noexcept
 {
     return omni ? "accum_omni_normal" : "accum_spot_normal";

@@ -63,9 +63,11 @@
 namespace level_grass_bridge
 {
 static_assert(level_meadow::kMaxSetupCount == 16);
+// Previous bender pack and its validity flag.
 inline level_meadow::NativeBenders previousBenders{};
 inline bool hasBenderHistory = false;
 
+// Zeroes the previous bender pack and clears its flag.
 inline void clearBenderHistory() noexcept
 {
     for (auto& row : previousBenders)
@@ -73,6 +75,7 @@ inline void clearBenderHistory() noexcept
     hasBenderHistory = false;
 }
 
+// Packs the current GPU benders into the history slot.
 inline void snapshotBenders() noexcept
 {
     // After reset or reload, the upstream pack may still contain the last
@@ -102,15 +105,18 @@ struct MeshEntry
     std::uint32_t nindices = 0;
     std::shared_ptr<const level_meadow::Mesh> mesh;
 };
+// Per-object mesh entries for one level.
 struct MeshCache
 {
     std::array<MeshEntry, level_meadow::kMaxObjects> objects{};
 };
+// The process-wide grass mesh cache.
 inline MeshCache& meshCache()
 {
     static MeshCache s;
     return s;
 }
+// Drops the mesh cache and the bender history.
 inline void clear() noexcept
 {
     clearBenderHistory();
@@ -149,11 +155,13 @@ inline bool join(CDetailManager* manager) noexcept
 namespace detail
 {
 
+// True when all four words are finite.
 inline bool finite4(const float v[4]) noexcept
 {
     return std::isfinite(v[0]) && std::isfinite(v[1]) && std::isfinite(v[2]) && std::isfinite(v[3]);
 }
 
+// Copies one engine vector into a float quad.
 inline void copy4(float dst[4], const Fvector4& src) noexcept
 {
     dst[0] = src.x;
@@ -162,6 +170,7 @@ inline void copy4(float dst[4], const Fvector4& src) noexcept
     dst[3] = src.w;
 }
 
+// Pass-0 VS or PS name of a shader holder; null when absent.
 inline const char* passName(const ref_shader& holder, bool vertex) noexcept
 {
     const Shader* shader = holder._get();
@@ -183,6 +192,7 @@ inline const char* passName(const ref_shader& holder, bool vertex) noexcept
     return (raw != nullptr && raw[0] != '\0') ? raw : nullptr;
 }
 
+// Pass 0 of the first element of a shader holder; null when absent.
 inline const SPass* pass0(const ref_shader& holder) noexcept
 {
     const Shader* shader = holder._get();

@@ -38,6 +38,7 @@ inline uint8_t r4layout_map_format(DXGI_FORMAT f, bool& ok)
     return TypeUnknown;
 }
 
+// Maps a semantic name to a portable ElementUsage; null or unknown names report UsageUnknown.
 inline uint8_t r4layout_map_semantic(const char* s, bool& ok)
 {
     using namespace level_geometry;

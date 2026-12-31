@@ -97,6 +97,7 @@ inline constexpr uint32_t kBatchSlots = kMaxBatches;
 // One bit per shadow volume of the whole view.
 using CookieMask = std::bitset<kMaxTotalVolumes>;
 static_assert(kMaxVolumes > 64 && kMaxVolumes <= 128, "the logged mask has a low and a high word");
+// Low 64 bits of the volume mask as a word.
 inline uint64_t maskLow(const CookieMask& mask) noexcept { return (mask & CookieMask(~0ULL)).to_ullong(); }
 inline uint64_t maskHigh(const CookieMask& mask) noexcept { return ((mask >> 64) & CookieMask(~0ULL)).to_ullong(); } // diagnostics: first 128 volumes
 inline constexpr uint32_t kMinEdge = 1024;
@@ -187,9 +188,11 @@ struct Stream {
 struct Batches {
     uint32_t count = 0;
     uint32_t end[kBatchSlots]{};
+    // First volume index of batch k.
     constexpr uint32_t first(uint32_t k) const noexcept { return k == 0 ? 0u : end[k - 1]; }
 };
 
+// Greedily packs volumes into batches without splitting one light's faces; false when a light exceeds 6 faces or batches exceed kBatchSlots.
 inline bool planBatches(const std::vector<Volume>& volumes, Batches& out) noexcept {
     out = {};
     const size_t total = volumes.size();
@@ -302,6 +305,7 @@ inline constexpr double kDirTolerance = 1e-3;
 inline constexpr double kAbsFloor = 0.0002;
 inline constexpr double kRelTerm = 0.00001;
 
+// Length of matrix column col in double precision.
 inline double columnLength(const float m[16], int col) noexcept {
     const double x = static_cast<double>(m[col]);
     const double y = static_cast<double>(m[col + 4]);
@@ -309,6 +313,7 @@ inline double columnLength(const float m[16], int col) noexcept {
     return std::sqrt(x * x + y * y + z * z);
 }
 
+// Dot product of matrix columns a and b in double precision.
 inline double columnDot(const float m[16], int a, int b) noexcept {
     return static_cast<double>(m[a]) * static_cast<double>(m[b]) +
            static_cast<double>(m[a + 4]) * static_cast<double>(m[b + 4]) +

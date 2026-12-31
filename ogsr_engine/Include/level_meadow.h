@@ -134,6 +134,7 @@ struct LodSkips
     std::uint32_t generation = 0;
     std::uint32_t most = 0;
 
+    // Records a new skip count for level; true when it grows (the caller reports it).
     bool note(std::uint32_t level, std::uint32_t count)
     {
         if (level != generation)
@@ -154,6 +155,7 @@ inline constexpr std::uint32_t kMaxSetupCount = 16;
 // Both native shaders read direction/strength starting at float4 row 16.
 using NativeBenders = float[2 * kMaxSetupCount][4];
 
+// Packs up to kMaxSetupCount bender pos/dir pairs into native rows (positions first, directions from row 16), zeroing the rest.
 template<class Source>
 inline void packBenders(const Source& source, NativeBenders& packed) noexcept {
     static_assert(std::extent_v<decltype(source.pos)> >= kMaxSetupCount);
@@ -192,6 +194,7 @@ namespace detail {
 inline constexpr std::uint64_t kFnvOffsetBasis = 14695981039346656037ULL; // 0xcbf29ce484222325
 inline constexpr std::uint64_t kFnvPrime = 1099511628211ULL;
 
+// Folds one little-endian value into the FNV-1a state.
 inline void hashU16Le(std::uint16_t value, std::uint64_t& state) noexcept {
     state ^= static_cast<std::uint64_t>(value & 0xFFu);
     state *= kFnvPrime;
@@ -215,6 +218,7 @@ inline void hashU32Le(std::uint32_t value, std::uint64_t& state) noexcept {
     }
 }
 
+// True when all count floats are finite.
 inline bool allFinite(const float* values, std::size_t count) noexcept {
     for (std::size_t i = 0; i < count; ++i) {
         if (!std::isfinite(values[i]))
@@ -223,6 +227,7 @@ inline bool allFinite(const float* values, std::size_t count) noexcept {
     return true;
 }
 
+// True when all count floats are exactly zero.
 inline bool allZero(const float* values, std::size_t count) noexcept {
     for (std::size_t i = 0; i < count; ++i) {
         if (values[i] != 0.f)
@@ -231,11 +236,13 @@ inline bool allZero(const float* values, std::size_t count) noexcept {
     return true;
 }
 
+// True when every LOD vertex field is finite.
 inline bool finiteLodVertex(const LodVertex& v) noexcept {
     return allFinite(v.p0, 3) && allFinite(v.p1, 3) && allFinite(v.n0, 3) && allFinite(v.n1, 3) &&
            allFinite(v.t0, 2) && allFinite(v.t1, 2);
 }
 
+// True when all 20 instance floats are finite.
 inline bool finiteInstance(const Instance& in) noexcept {
     return allFinite(in.data, 20);
 }

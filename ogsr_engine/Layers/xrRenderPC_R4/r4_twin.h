@@ -30,10 +30,15 @@ class CBackend;
 // R4CASTTEST <frame> <pip|main> <cascade> <normal|skip|matrix> <eligible>,
 // where <eligible> counts affected calls (normal mode counts eligible visits too).
 namespace r4twin {
+// Opens a twin capture for context on frame (pip view, cascade); call once after the original attachments are bound.
 void begin(unsigned context, unsigned frame, bool pip, int cascade);
+// Mirrors the next original draw into the twin attachments; true means issue the twin draw now.
 bool bind(CBackend& cmd);
+// Restores the original attachments on context after the twin draw.
 void restore(unsigned context);
+// Ends recording on context; the twin attachments must stay alive until compare.
 void seal(unsigned context);
+// Compares twin vs original on context and reports R4TWIN diff or error.
 void compare(unsigned context);
 // Fault to apply to one twin-bound eligible shadow draw. Call only inside an
 // active bind scope; counts the eligible visit on cascade scopes in every mode
@@ -41,9 +46,13 @@ void compare(unsigned context);
 // Conflict means both switches were given: report error, apply no fault.
 enum class CasterFault { Normal, Skip, Matrix, Conflict };
 CasterFault noteCasterDraw(unsigned context, bool eligibleShadow);
+// True while exact -r4_caster_skip is armed.
 bool casterSkipEnabled();
+// True while exact -r4_caster_matrix is armed.
 bool casterMatrixEnabled();
+// True while both fault switches are armed (conflict: report error, apply no fault).
 bool casterConflict();
+// Short name of the active caster fault mode for the R4CASTTEST line.
 const char* casterModeName();
 }
 
@@ -53,9 +62,14 @@ const char* casterModeName();
 // Full logical pixels are compared after flash; Map stalls the GPU. Copy and
 // draw failures without HRESULT require the D3D debug layer/device checks.
 namespace r4final {
+// Opens a final-colour capture of the exact base RTV on frame.
 void begin(CBackend& cmd, ID3D11RenderTargetView* base, unsigned frame);
+// Mirrors the next immediate draw into the twin target; true means issue the twin draw now.
 bool bind(CBackend& cmd);
+// Restores the base RTV after the twin draw.
 void restore();
+// Compares twin vs base pixels and reports an R4FINAL diff or error line.
 void compare();
+// Drops the capture state; the next begin re-arms.
 void reset();
 }

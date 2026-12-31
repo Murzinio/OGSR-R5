@@ -251,12 +251,14 @@ extern ENGINE_API int g_current_renderer;
 // type-erased replica-block retainer owned by the harvest header: no
 // CSkeletonX leakage here.
 namespace level_transparent_bridge {
+// Cache key: the owned mesh.
 struct NormalKey
 {
     std::shared_ptr<const level_shadow_model::Mesh> mesh;
 };
 struct NormalKeyHash
 {
+    // Hashes the mesh address.
     size_t operator()(const NormalKey& key) const noexcept
     {
         return std::hash<const void*>{}(static_cast<const void*>(key.mesh.get()));
@@ -264,26 +266,31 @@ struct NormalKeyHash
 };
 struct NormalKeyEq
 {
+    // Same mesh address.
     bool operator()(const NormalKey& a, const NormalKey& b) const noexcept
     {
         return a.mesh.get() == b.mesh.get();
     }
 };
+// Cached normals plus the replica pin.
 struct NormalEntry
 {
     std::shared_ptr<const level_transparent::Normals> normals;
     std::shared_ptr<const void> pin;
 };
+// Normal cache plus its byte count.
 struct NormalState
 {
     std::unordered_map<NormalKey, NormalEntry, NormalKeyHash, NormalKeyEq> normals;
     uint64_t bytes = 0;
 };
+// The process-wide normal-table cache.
 inline NormalState& normalState()
 {
     static NormalState s;
     return s;
 }
+// Drops the normal-table cache.
 inline void clearCaches()
 {
     normalState() = NormalState{};
@@ -297,6 +304,7 @@ level_post_dof::Inputs capturePostDof(const CRenderTarget* target, bool pip, int
 void logPostDof(const level_post_dof::Inputs& inputs, bool native, bool pip,
     std::uint32_t frame, int play, bool sampled);
 
+// Live binding of one visual for one generation.
 struct Binding {
     uint32_t visual = 0;
     uint32_t generation = 0;
@@ -306,6 +314,7 @@ struct Binding {
     level_geometry::GeometryRef alternate{};
 };
 
+// Bridge state: switches, streams, caches and per-view guards.
 struct State {
     bool parsed = false;
     bool enabled = false;
@@ -366,16 +375,19 @@ inline bool faultArmed() {
 }
 #endif
 
+// The process-wide live producer state.
 inline State& state() {
     static State s;
     return s;
 }
 
+// The process-wide lost-view retry backoff.
 inline level_recover::Retry& retry() {
     static level_recover::Retry value;
     return value;
 }
 
+// Poisons the run, drops every producer cache and logs the loss.
 inline void lose(const char* token, level_recover::Cause cause) {
     State& s = state();
     if (level_recover::parseDepth())
@@ -472,6 +484,7 @@ inline void pollRecovery() {
     Msg("R5DROP %u view family=live reason=retry count=%u", Device.dwFrame, retry().losses);
 }
 
+// Exact switch parse on the main thread, once.
 inline void initOnce() {
     State& s = state();
     if (s.parsed) return;
@@ -659,16 +672,19 @@ inline void initOnce() {
     s.atmosphereRequested = sawAtmosphere;
 }
 
+// Armed and not failed.
 inline bool enabled() {
     initOnce();
     const State& s = state();
     return s.enabled && !s.failed;
 }
 
+// True while this frame is collecting draws.
 inline bool collecting() {
     return state().collecting;
 }
 
+// The process-wide seen-settings table.
 inline level_setting_rows::Seen& settingRowsSeen()
 {
     static level_setting_rows::Seen seen;
@@ -685,6 +701,7 @@ inline void logPeakRow(const level_peaks::Row& row)
 
 inline void logSettingRows(u32 frame);
 
+// Drops every producer cache and starts a generation on load.
 inline void onLevelLoad() {
     level_peaks::configure(HW.nativeOnly ? &logPeakRow : nullptr,
         [] { return !!RImplementation.m_bRenderingPipScope; });
@@ -756,6 +773,7 @@ inline void onLevelLoad() {
     level_lighting_bridge::onLevelLoad();
 }
 
+// Snapshots the live console settings for the settings rows.
 inline level_setting_rows::Silent silentSettings()
 {
     level_setting_rows::Silent s;
@@ -887,6 +905,7 @@ inline void releaseDynamicCaches()
     Msg("LEVELCACHE release frame=%u", Device.dwFrame);
 }
 
+// Flushes peaks and drops every producer cache and continuity.
 inline void onLevelUnload() {
     level_peaks::flush(true);
     State& s = state();
@@ -927,6 +946,7 @@ inline void onLevelUnload() {
     level_reticle_bridge::onLevelUnload();
 }
 
+// Registers one surveyed visual with its catalog binding.
 inline void noteVisual(
     const void* key,
     uint32_t visual,
@@ -959,10 +979,12 @@ inline void noteVisual(
     s.visuals.emplace(key, binding);
 }
 
+// Fails the unexpected G-buffer scope.
 inline void rejectScope() {
     fail("unexpected_gbuffer_scope");
 }
 
+// Classifies one surveyed candidate and keeps it when selected.
 inline void consider(const level_live::Candidate& in) {
     if (state().collecting && level_recover::inject(level_recover::Step::draw)) {
         level_recover::report("draw", "static", "injected");
@@ -1004,6 +1026,7 @@ inline void consider(const level_live::Candidate& in) {
     s.draws.push_back(draw);
 }
 
+// Selects one progressive draw and folds it into the digest.
 inline void considerProgressive(const void* key, level_live::ProgressiveQuery query) {
     const auto refuse = [](const char* token) {
         if (!level_recover::dropDraw("static", token))
@@ -1061,6 +1084,7 @@ inline void considerProgressive(const void* key, level_live::ProgressiveQuery qu
     }
 }
 
+// True while foliage collection is latched for this view.
 inline bool foliageActive() {
     return state().foliageActive;
 }
@@ -1075,15 +1099,18 @@ inline bool staticMaterialActive() {
         level_lighting_bridge::active() && level_lighting_bridge::state().deferred;
 }
 
+// Parity runs only on deferred native foliage views outside legacy N7.
 inline bool treeParityEligible(bool deferred, bool foliage) {
     return deferred && foliage && state().native && !r5::legacyN7Mode();
 }
 
+// One environment override character, or null when unset.
 inline wchar_t treeParityOverride(const wchar_t* name) {
     wchar_t value[2]{};
     return r5_diag_gate::envW(name, value, 2) == 1 ? value[0] : L'\0';
 }
 
+// Whether the static Aref sampler runs for this view.
 inline bool staticArefRequested(bool pip, bool deferred) {
     static const wchar_t overrideValue = treeParityOverride(L"OGSR_N8_STATIC_AREF");
     static const bool syntheticPost = r5_diag_gate::has("-level_post_trace_test") ||
@@ -1092,6 +1119,7 @@ inline bool staticArefRequested(bool pip, bool deferred) {
         r5::legacyN7Mode(), overrideValue, r5::liveStaticMode(), syntheticPost);
 }
 
+// Whether tree wind runs for this view.
 inline bool treeWindRequested(bool pip, bool deferred, bool foliage) {
     const bool eligible = treeParityEligible(deferred, foliage);
     if (pip) {
@@ -1102,6 +1130,7 @@ inline bool treeWindRequested(bool pip, bool deferred, bool foliage) {
     return level_view::mainTreeParityEnabled(eligible, state().gradePresent, overrideValue);
 }
 
+// Whether tree cutout runs for this view.
 inline bool treeCutoutRequested(bool pip, bool deferred, bool foliage) {
     const bool eligible = treeParityEligible(deferred, foliage);
     if (pip) {
@@ -1112,6 +1141,7 @@ inline bool treeCutoutRequested(bool pip, bool deferred, bool foliage) {
     return level_view::mainTreeParityEnabled(eligible, state().gradePresent, overrideValue);
 }
 
+// Captures the wind binding of one tree vertex shader.
 inline level_pip_wind::Binding captureTreeWind(const SPass* pass) {
     level_pip_wind::Binding binding{};
     const SVS* vs = pass ? pass->vs._get() : nullptr;
@@ -1383,6 +1413,7 @@ inline bool& staticGroupRefused() {
     return refused;
 }
 
+// Refuses one static group, failing the view when not droppable.
 inline void refuseStaticGroup(const char* token) {
     if (level_recover::dropDraw("static_material", token))
         staticGroupRefused() = true;
@@ -1403,6 +1434,7 @@ inline void dropStaticGroup(size_t first) {
     if (s.staticArefPasses.size() > first) s.staticArefPasses.resize(first);
 }
 
+// Appends one validated material word per draw since first.
 inline void considerStaticMaterial(size_t first, float value) {
     State& s = state();
     if (!s.collecting || s.failed) return;
@@ -1477,6 +1509,7 @@ inline void considerStaticAref(size_t first, const SPass* pass) {
     }
 }
 
+// Logs one LEVELSTATICAREF row per draw with a confirmed Aref pass.
 inline void logStaticAref(const level_view::View& view) {
     const auto& packet = *view.staticAref;
     for (const auto& draw : view.draws) {
@@ -1488,6 +1521,7 @@ inline void logStaticAref(const level_view::View& view) {
     }
 }
 
+// Logs one LEVELMAINWIND or LEVELPIPWIND row for a tree batch.
 inline void logTreeWind(const level_view::View& view, const level_view::TreeBatch& tree,
     uint32_t visual, const char* status) {
     const auto& binding = tree.wind;
@@ -1501,11 +1535,13 @@ inline void logTreeWind(const level_view::View& view, const level_view::TreeBatc
         binding.wavesImage, view.shadows.wind.image, status);
 }
 
+// True when the foliage trace override is set.
 inline bool traceMainFoliage() {
     static const bool trace = treeParityOverride(L"OGSR_N8_STATIC_TRACE") == L'1';
     return trace;
 }
 
+// Logs one LEVELMAINFOLIAGE row per traced main-view tree batch.
 inline void logMainFoliage(const level_view::View& view) {
     using level_pip_wind::Variant;
     const bool trace = traceMainFoliage();
@@ -1603,6 +1639,7 @@ inline std::string formatSkyLine(uint32_t dev, bool pip, const level_view::Atmos
 // LEVELLIGHTDATA rows use.
 constexpr size_t kStaticMaterialChunkWords = 16u;
 
+// Logs LEVELGBMAT rows for the static material words.
 inline void logStaticMaterial(uint32_t dev, bool pip, const std::vector<float>& words) {
     char hex[9];
     for (size_t offset = 0; offset < words.size(); offset += kStaticMaterialChunkWords) {
@@ -1632,6 +1669,7 @@ inline void logStaticMaterial(uint32_t dev, bool pip, const std::vector<float>& 
 // scale, dry and wet - space separated with no other tokens.
 constexpr size_t kStaticGlossChunkDraws = 4u;
 
+// Logs LEVELGBGLOSS rows for the static gloss bindings.
 inline void logStaticGloss(uint32_t dev, bool pip, const std::vector<level_gloss::Binding>& bindings) {
     static_assert(sizeof(float) == sizeof(uint32_t), "gloss float words require 32-bit float");
     char hex[9];
@@ -1860,6 +1898,7 @@ inline std::string formatBrdfLine(uint32_t dev, bool pip, const level_lighting::
     return line;
 }
 
+// Logs one LEVELWEATHERWVP row for a weather layer.
 inline void logWeatherWvp(uint32_t dev, bool pip, const char* layer, const float wvp[16]) {
     static_assert(sizeof(float) == sizeof(uint32_t), "weather WVP words require 32-bit float");
     char hex[9];
@@ -1879,6 +1918,7 @@ inline void logWeatherWvp(uint32_t dev, bool pip, const char* layer, const float
     Msg("%s", line.c_str());
 }
 
+// Opens G-buffer collection: clears the scratch and arms the view.
 inline void beginGBuffer() {
     initOnce();
     State& s = state();
@@ -1915,6 +1955,7 @@ inline void beginGBuffer() {
     s.collecting = true;
 }
 
+// Ensures the sample directory exists and returns its path.
 inline bool ensureSampleDirectory(uint32_t play, std::wstring& full) {
     State& s = state();
     if (!s.rootCreated) {
@@ -2784,6 +2825,7 @@ inline bool checkEffect(const char* family, Validate validate, Lists&... lists)
     }, lists...);
 }
 
+// Closes the collection and publishes or fails the view.
 inline void commit(
     CRender& renderer,
     bool pip,
@@ -4107,6 +4149,7 @@ inline void commit(
         logStaticAref(view);
 }
 
+// Fills a candidate from the registered visual binding.
 inline void fillBinding(const void* key, level_live::Candidate& candidate) {
     const State& s = state();
     const auto it = s.visuals.find(key);

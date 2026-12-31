@@ -50,27 +50,33 @@
 
 namespace level_weather_images {
 
+// Cache caps: entry count, then tight byte totals.
 constexpr std::size_t maxEntries = 64;
 constexpr std::uint64_t maxTotalBytes = std::uint64_t(256) * 1024 * 1024;
 constexpr std::uint64_t maxImageBytes = std::uint64_t(128) * 1024 * 1024;
 // Largest raw DDS accepted before any decode: 128 MiB of payload plus the
 // 4 B magic, the 124 B DDS header and the 20 B DX10 extension.
 constexpr std::size_t maxRawBytes = std::size_t(maxImageBytes) + 148;
+// Maximum cube face edge in texels.
 constexpr std::uint32_t maxEdge = 4096;
 
+// Cache key: normalized name plus cube flag.
 struct Key {
     std::string name;
     bool cube = false;
+    // Equal names and cube flags.
     bool operator==(const Key& other) const noexcept { return cube == other.cube && name == other.name; }
 };
 
 struct KeyHash {
+    // Hashes the name, then mixes in the cube flag.
     std::size_t operator()(const Key& key) const noexcept {
         std::size_t h = std::hash<std::string>{}(key.name);
         return key.cube ? (h ^ std::size_t(0x9e3779b9u)) : h;
     }
 };
 
+// Resolver cache, sticky slot images and log counter.
 struct State {
     level_image_cache::Cache<Key, level_weather::Image, KeyHash> cache{maxEntries, maxTotalBytes};
     std::shared_ptr<const level_weather::Image> last[4];
@@ -78,6 +84,7 @@ struct State {
     unsigned logged = 0;
 };
 
+// The process-wide resolver cache.
 inline State& state() {
     static State s;
     return s;
