@@ -107,6 +107,7 @@ class ReplayTimingTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             log, timing_path, replay_path = write_fixture(directory, 'replay', lines, timing, replay)
             run = replay_timing.load_run(log, timing_path, replay_path, expected_fixed_dt=0.01)
+            self.assertIsNone(run['log']['reference_dev_frame'])
             self.assertEqual(tuple(run['replay_rows'][0]), replay_timing.REPLAY_COLUMNS)
             self.assertTrue(all(row['z'] == '0' and row['pip'] == '0' for row in run['replay_rows']))
             self.assertTrue(any(row['zoomed'] == '1' for row in run['timing_rows']))
@@ -216,6 +217,50 @@ class ReplayTimingTests(unittest.TestCase):
             rows[10]['frame_ms'] = 'nan'
             rewrite(timing, rows, replay_timing.TIMING_COLUMNS)
         rejected(bad_time)
+
+    def test_reference_start_dev_frame_cross_check(self):
+        lines, timing, replay = stationary_fixture()
+        reference = ('immersion_sim: reference start tick=359 dev_frame=1000 '
+                     'ms=13590 rng_reseeded=1 physics_remainder_reset=1')
+        reference_lines = [lines[0], reference] + lines[1:]
+        with tempfile.TemporaryDirectory() as directory:
+            log, timing_path, replay_path = write_fixture(
+                directory, 'replay', reference_lines, timing, replay)
+            run = replay_timing.load_run(log, timing_path, replay_path, expected_fixed_dt=0.01)
+            self.assertEqual(run['log']['reference_dev_frame'], 1000)
+            self.assertEqual(run['engine_frames'][0], 1000)
+
+            # A foreign timing CSV can retain consecutive frames and the same row
+            # count while starting at another run's device frame.
+            swapped = [dict(row, engine_frame=str(2000 + index))
+                       for index, row in enumerate(timing)]
+            message = ('reference start dev_frame=1000 does not match '
+                       'first timing engine_frame=2000')
+            with self.assertRaisesRegex(ValueError, message):
+                replay_timing.validate_records(
+                    reference_lines, swapped, replay, timing_path, replay_path, str(log),
+                    expected_fixed_dt=0.01)
+            with timing_path.open('w', encoding='utf-8', newline='') as stream:
+                writer = csv.DictWriter(stream, fieldnames=replay_timing.TIMING_COLUMNS)
+                writer.writeheader()
+                writer.writerows(swapped)
+            with self.assertRaisesRegex(ValueError, message):
+                replay_timing.load_run(log, timing_path, replay_path, expected_fixed_dt=0.01)
+
+    def test_reference_start_log_negatives_reach_direct_reader(self):
+        lines, timing, replay = stationary_fixture()
+        reference = ('immersion_sim: reference start tick=359 dev_frame=1000 '
+                     'ms=13590 rng_reseeded=1 physics_remainder_reset=1')
+        cases = (
+            ('malformed', ['immersion_sim: reference start tick=359 dev_frame=1000']),
+            ('duplicate', [reference, reference]),
+        )
+        for name, reference_lines in cases:
+            with self.subTest(name), tempfile.TemporaryDirectory() as directory:
+                log, timing_path, replay_path = write_fixture(
+                    directory, 'replay', [lines[0]] + reference_lines + lines[1:], timing, replay)
+                with self.assertRaisesRegex(ValueError, 'immersion_sim reference start'):
+                    replay_timing.load_run(log, timing_path, replay_path, expected_fixed_dt=0.01)
 
     def test_unclosed_segment_and_missing_final_newline_fail(self):
         lines, timing, replay = stationary_fixture()

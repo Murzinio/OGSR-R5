@@ -29,6 +29,14 @@ SEGMENT_NAME = re.compile(r"[A-Za-z0-9_-]{1,32}\Z", re.ASCII)
 UINT = re.compile(r"[0-9]+\Z", re.ASCII)
 INT = re.compile(r"-?[0-9]+\Z", re.ASCII)
 NUMBER = re.compile(r"[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?\Z", re.ASCII)
+# Reference mode records its first frame at the logged reference start
+# (ImmersionReplay.cpp AlignReferenceStart runs once per reference run, right after
+# the replay CSV opens), so a reference run's timing CSV must begin at that device
+# frame. Logs without a reference start line are legitimate non-reference runs and
+# skip the cross-check.
+REFERENCE_START = re.compile(
+    r"immersion_sim: reference start tick=([0-9]+) dev_frame=([0-9]+) ms=([0-9]+)"
+    r" rng_reseeded=1 physics_remainder_reset=([01])$")
 PIP_ONLY_COLUMNS = ("counted", "aimed", "snap_ok", "pip", "pip_ran")
 HISTORICAL_EXCLUSIONS = (
     "fork-only PiP columns counted/aimed/snap_ok/pip/pip_ran are not emitted "
@@ -186,6 +194,15 @@ def parse_log_lines(lines, source="<log>"):
             require(start_index < index < timing_index,
                     f"{source}: replay flash outside the completed capture")
             flashes.append(int(match.group(1)))
+    reference = [line for line in lines if "immersion_sim: reference start" in line]
+    reference_dev_frame = None
+    if reference:
+        require(len(reference) == 1,
+                f"{source}: expected exactly one immersion_sim reference start line")
+        match = REFERENCE_START.search(reference[0])
+        require(match is not None,
+                f"{source}: malformed immersion_sim reference start line")
+        reference_dev_frame = int(match.group(2))
     return {
         "start_csv": start.group(2).strip(),
         "done_csv": done.group(2).strip(),
@@ -194,6 +211,7 @@ def parse_log_lines(lines, source="<log>"):
         "timing_frames": int(timing.group(1)),
         "markers": markers,
         "flashes": flashes,
+        "reference_dev_frame": reference_dev_frame,
     }
 
 
@@ -360,6 +378,12 @@ def validate_records(lines, timing_rows, replay_rows, timing_path,
     require(not active_segment, f"{timing_path}: unclosed segment at end of capture")
     require(all(b == a + 1 for a, b in zip(engine_frames, engine_frames[1:])),
             f"{timing_path}: engine_frame not consecutive")
+    if log["reference_dev_frame"] is not None:
+        dev_frame = log["reference_dev_frame"]
+        first = engine_frames[0]
+        require(dev_frame == first,
+                f"{source}: reference start dev_frame={dev_frame} does not match "
+                f"first timing engine_frame={first}")
     require(csv_markers == log["markers"],
             f"{timing_path}: CSV marker frames do not match log marker frames")
     require(flash_frames == log["flashes"],
