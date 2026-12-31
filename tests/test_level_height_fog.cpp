@@ -12,8 +12,11 @@
 
 #pragma comment(lib, "d3dcompiler.lib")
 
+// CPU tests for the R4 height-fog resolve: live-flag gating, world-height fog math, and the
+// heightFog flag inside the existing DeferredConstants buffer.
 namespace {
 
+// Fog follows the live R4 flag for a graded main view; any missing requirement opts out.
 TEST(LevelHeightFog, FollowsLiveR4FlagForGradedMainWithExactOptOut) {
     using namespace level_deferred;
     using level_view::mainParityRequested;
@@ -29,6 +32,7 @@ TEST(LevelHeightFog, FollowsLiveR4FlagForGradedMainWithExactOptOut) {
     CHECK_EQ(defaults.pointRaw, 0u);
 }
 
+// The resolve uses world height and changes only the fog lerp; the resolve branch calls N8HeightFog only when the flag is set.
 TEST(LevelHeightFog, ResolveUsesWorldHeightAndChangesOnlyTheFogLerp) {
     const std::string_view shader = level_deferred::source;
     const auto fogStart = shader.find("float3 N8HeightFog(");
@@ -53,6 +57,7 @@ TEST(LevelHeightFog, ResolveUsesWorldHeightAndChangesOnlyTheFogLerp) {
     CHECK(resolve.find("return float4(scene, 1.0f);") != std::string_view::npos);
 }
 
+// PSResolve compiles strict/O3 and exposes heightFog at its Constants offset, used, in DeferredConstants slot 0.
 TEST(LevelHeightFog, ResolveCompilesWithFlagInExistingConstantBuffer) {
     using Microsoft::WRL::ComPtr;
     const std::string shader = std::string(level_gbuffer::source) + "\n" + level_deferred::source;
@@ -93,7 +98,7 @@ TEST(LevelHeightFog, ResolveCompilesWithFlagInExistingConstantBuffer) {
 
 } // namespace
 
-// M3: R4 combine_1 alpha is fog^3, blended over the sky copy in gamma space.
+// R4 combine_1 alpha is fog cubed, blended over the sky copy in gamma space.
 TEST(LevelHeightFog, ResolveBlendsIntoSkyByFogCubed) {
     const std::string_view shader = level_deferred::source;
     CHECK(shader.find("Texture2D<float4> gSkyCopy : register(t16);") != std::string_view::npos);

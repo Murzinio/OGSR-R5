@@ -1,5 +1,4 @@
 // R03: the weather image cache evicts the oldest image nobody holds and keeps its bounds.
-// Author: Claude Sonnet 5.6 (claude-sonnet-5-6, Claude Code).
 #include "mini_test.h"
 
 #include "../ogsr_engine/Include/level_image_cache.h"
@@ -9,6 +8,7 @@
 
 using Cache = level_image_cache::Cache<std::string, int>;
 
+// Forty inserts into a 32-slot cache evict the oldest unheld images; the held image and the newest survive.
 TEST(LevelImageCache, FortyNamesInTurnAndAHeldImageSurvives)
 {
     Cache cache(32, 1000);
@@ -21,6 +21,7 @@ TEST(LevelImageCache, FortyNamesInTurnAndAHeldImageSurvives)
     CHECK(cache.find("sky39") != nullptr);
 }
 
+// Both blend sides of the six frame images survive twenty churn inserts; the byte bound holds.
 TEST(LevelImageCache, BothBlendSidesOfTheFrameAreNeverEvicted)
 {
     // Six slots, all of them full: sky, environment and clouds, both sides each.
@@ -37,6 +38,7 @@ TEST(LevelImageCache, BothBlendSidesOfTheFrameAreNeverEvicted)
     CHECK_EQ(cache.bytes(), std::uint64_t(800));
 }
 
+// Insert refuses only when the images in use exceed the bounds; a refusal evicts nothing.
 TEST(LevelImageCache, NullOnlyWhenTheImagesInUseExceedTheBounds)
 {
     Cache cache(2, 100);
@@ -49,6 +51,7 @@ TEST(LevelImageCache, NullOnlyWhenTheImagesInUseExceedTheBounds)
     CHECK(cache.insert("d", 5, 1) == nullptr); // both entries held
 }
 
+// A find refreshes recency: the untouched entry is evicted first.
 TEST(LevelImageCache, LeastRecentlyUsedGoesFirst)
 {
     Cache cache(2, 100);
@@ -60,7 +63,7 @@ TEST(LevelImageCache, LeastRecentlyUsedGoesFirst)
     CHECK(cache.find("b") == nullptr);
 }
 
-// Lead 390: every image held, no room for the next sky. The slot keeps the last one.
+// Every image held with no room for the next sky: the slot keeps the last image, and a missing file stays missing.
 TEST(LevelImageCache, AllHeldKeepsTheLastImage)
 {
     Cache cache(2, 100);
@@ -75,6 +78,7 @@ TEST(LevelImageCache, AllHeldKeepsTheLastImage)
 
 // REVIEW-2A findings 3 and 4: held 96+96 sky and 24+24 environment (byte units = MiB), a 64 MiB
 // cloud image. Clouds stay off, the file is decoded once over many views, and release recovers.
+// A cloud pair without room stays off and decodes once over 100 views; releasing the skies fits the pair without extra decodes.
 TEST(LevelImageCache, FirstCloudPairWithoutRoomStaysOffDecodesOnceAndRecovers)
 {
     Cache cache(64, 256);
@@ -117,6 +121,7 @@ TEST(LevelImageCache, FirstCloudPairWithoutRoomStaysOffDecodesOnceAndRecovers)
     CHECK_EQ(decodes, 3);
 }
 
+// Two refused names in turn are each decoded once; clearing the cache lets them resolve.
 TEST(LevelImageCache, TwoRefusedNamesInTurnAreEachDecodedOnce)
 {
     Cache cache(8, 200);
@@ -135,6 +140,7 @@ TEST(LevelImageCache, TwoRefusedNamesInTurnAreEachDecodedOnce)
     CHECK(cache.resolve("c", load) != nullptr);
 }
 
+// optionalPair keeps the last pair when the getter fails full, and reports failure on a missing file.
 TEST(LevelImageCache, OptionalPairKeepsTheLastPairAndFailsOnAMissingFile)
 {
     std::shared_ptr<const int> last[2] = {std::make_shared<const int>(1), std::make_shared<const int>(2)}, out[2];

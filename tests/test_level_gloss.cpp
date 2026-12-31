@@ -19,7 +19,6 @@
 // expected selectors and layouts are restated here on purpose: the test
 // pins the frozen contract, not the header's own tables. No D3D/device/
 // game state involved.
-// Tests by GLM 5.3 Flash (Z.ai, T3 Code).
 
 namespace
 {
@@ -216,6 +215,7 @@ std::size_t MinimalImageCount(Mode mode)
 
 } // namespace
 
+// The mode words and sentinels are pinned.
 TEST(LevelGloss, ContractConstantsArePinned)
 {
     // The mode values are the LEVELGBGLOSS words and must never move.
@@ -241,6 +241,7 @@ TEST(LevelGloss, ContractConstantsArePinned)
     CHECK(!level_gloss::validate(b, 1000000));
 }
 
+// Every exact selector classifies to its one mode.
 TEST(LevelGloss, EveryExactSelectorClassifiesToItsMode)
 {
     std::size_t seen = 0;
@@ -256,6 +257,7 @@ TEST(LevelGloss, EveryExactSelectorClassifiesToItsMode)
     CHECK_EQ(seen, kSelectorCount);
 }
 
+// Near misses fail without touching the output mode.
 TEST(LevelGloss, NearMissesFailWithoutPartialWrites)
 {
     for (const char* ps : kNearMisses)
@@ -271,6 +273,7 @@ TEST(LevelGloss, NearMissesFailWithoutPartialWrites)
             CHECK(std::string_view(ps) != std::string_view(s.ps));
 }
 
+// Each classified mode drives its contract stage layout.
 TEST(LevelGloss, SelectorModeDrivesTheContractStageLayout)
 {
     for (const Selector& s : kSelectors)
@@ -286,6 +289,7 @@ TEST(LevelGloss, SelectorModeDrivesTheContractStageLayout)
     }
 }
 
+// Stage layouts match the contract slot order with the unused sentinel.
 TEST(LevelGloss, StageLayoutsMatchTheContract)
 {
     const Mode known[] = {Mode::Flat, Mode::Foliage, Mode::Bump, Mode::Detail,
@@ -313,6 +317,7 @@ TEST(LevelGloss, StageLayoutsMatchTheContract)
     }
 }
 
+// One valid binding per mode validates.
 TEST(LevelGloss, ValidationAcceptsOneValidBindingPerMode)
 {
     const Mode known[] = {Mode::Flat, Mode::Foliage, Mode::Bump, Mode::Detail,
@@ -329,6 +334,7 @@ TEST(LevelGloss, ValidationAcceptsOneValidBindingPerMode)
     }
 }
 
+// Unknown modes fail closed.
 TEST(LevelGloss, ValidationRejectsUnknownModes)
 {
     const Mode unknown[] = {Mode{}, static_cast<Mode>(0u), static_cast<Mode>(8u),
@@ -341,6 +347,7 @@ TEST(LevelGloss, ValidationRejectsUnknownModes)
     }
 }
 
+// Used slots must be bound and unused slots must stay unused.
 TEST(LevelGloss, ValidationEnforcesUsedAndUnusedSlots)
 {
     // A used slot never carries the unused sentinel.
@@ -381,6 +388,7 @@ TEST(LevelGloss, ValidationEnforcesUsedAndUnusedSlots)
     CHECK(!level_gloss::validate(b, 0));
 }
 
+// Reused images stay allowed.
 TEST(LevelGloss, ValidationKeepsReusedImagesAllowed)
 {
     Binding b = ValidBinding(Mode::Terrain);
@@ -395,6 +403,7 @@ TEST(LevelGloss, ValidationKeepsReusedImagesAllowed)
     CHECK(level_gloss::validate(b, 1));
 }
 
+// Scale is finite positive on scaling modes; zero, negative, and nonfinite fail.
 TEST(LevelGloss, ScaleIsFinitePositiveOnlyOnScalingModes)
 {
     const Mode scaling[] = {Mode::Detail, Mode::DetailBump, Mode::Terrain};
@@ -440,6 +449,7 @@ TEST(LevelGloss, ScaleIsFinitePositiveOnlyOnScalingModes)
     }
 }
 
+// Dry and wet are inclusive unit weights on foliage only.
 TEST(LevelGloss, DryWetAreInclusiveUnitWeightsOnFoliageOnly)
 {
     // Foliage takes finite dry/wet inside the closed [0, 1] interval.
@@ -493,6 +503,7 @@ TEST(LevelGloss, DryWetAreInclusiveUnitWeightsOnFoliageOnly)
     }
 }
 
+// The base validator ignores the foliage normal field.
 TEST(LevelGloss, ValidateIgnoresFoliageNormal)
 {
     // validate() is gloss-only: the foliageNormal field never changes its
@@ -512,6 +523,7 @@ TEST(LevelGloss, ValidateIgnoresFoliageNormal)
     CHECK(level_gloss::validate(bump, MinimalImageCount(Mode::Bump)));
 }
 
+// A default binding leaves the surface normal unset.
 TEST(LevelGloss, ValidateSurfaceDefaultsToUnset)
 {
     // The default binding carries foliageNormal == unused.
@@ -519,6 +531,7 @@ TEST(LevelGloss, ValidateSurfaceDefaultsToUnset)
     CHECK_EQ(b.foliageNormal, unused);
 }
 
+// The surface validator accepts one valid foliage normal at the right image count.
 TEST(LevelGloss, ValidateSurfaceAcceptsOneValidFoliageNormal)
 {
     // Foliage with a real in-range normal passes, on textureless and larger
@@ -535,6 +548,7 @@ TEST(LevelGloss, ValidateSurfaceAcceptsOneValidFoliageNormal)
     CHECK(level_gloss::validateSurface(b, 4));
 }
 
+// Bad foliage normals and wrong image counts fail surface validation.
 TEST(LevelGloss, ValidateSurfaceRejectsBadFoliageNormals)
 {
     // The unset sentinel is invalid on Foliage even though validate() accepts
@@ -563,6 +577,7 @@ TEST(LevelGloss, ValidateSurfaceRejectsBadFoliageNormals)
     CHECK(!level_gloss::validateSurface(b, 1));
 }
 
+// Off foliage the surface normal stays pinned to unset.
 TEST(LevelGloss, ValidateSurfacePinsUnsetNormalOffFoliage)
 {
     // Every non-Foliage mode requires foliageNormal == unused.
@@ -592,6 +607,7 @@ TEST(LevelGloss, ValidateSurfacePinsUnsetNormalOffFoliage)
 
 // Tests by Muse Spark (Meta, T3 Code).
 
+// Detail fields default to unset with zero flat scale.
 TEST(LevelGloss, DetailFieldsDefaultToUnset)
 {
     const Binding b{};
@@ -600,6 +616,7 @@ TEST(LevelGloss, DetailFieldsDefaultToUnset)
     CHECK_EQ(b.flatDetailScale, 0.f);
 }
 
+// The legacy validators ignore detail fields.
 TEST(LevelGloss, LegacyValidatorsIgnoreDetailFields)
 {
     // validate() and validateSurface() are unchanged: detail fields never
@@ -621,6 +638,7 @@ TEST(LevelGloss, LegacyValidatorsIgnoreDetailFields)
     CHECK(level_gloss::validateSurface(foliage, 1));
 }
 
+// The flat-detail name matcher is exact.
 TEST(LevelGloss, FlatDetailMatcherIsExact)
 {
     CHECK(level_gloss::flatDetail("deffer_base_flat_d"));
@@ -650,6 +668,7 @@ TEST(LevelGloss, FlatDetailMatcherIsExact)
         CHECK(!level_gloss::flatDetail(ps));
 }
 
+// Detail-bump bindings validate with detail and correction images.
 TEST(LevelGloss, ValidateDetailAcceptsDetailBump)
 {
     Binding b = ValidBinding(Mode::DetailBump);
@@ -671,6 +690,7 @@ TEST(LevelGloss, ValidateDetailAcceptsDetailBump)
     CHECK(level_gloss::validateDetail(b, MinimalImageCount(Mode::DetailBump)));
 }
 
+// Missing detail or correction images fail detail-bump validation.
 TEST(LevelGloss, ValidateDetailRejectsBadDetailBump)
 {
     // Either id unset fails, even with a huge image count.
@@ -716,6 +736,7 @@ TEST(LevelGloss, ValidateDetailRejectsBadDetailBump)
     CHECK(!level_gloss::validateDetail(b, 2));
 }
 
+// Plain flat and detail-flat names validate without extra images.
 TEST(LevelGloss, ValidateDetailAcceptsPlainAndDetailFlat)
 {
     // Plain Flat: both ids unset, zero scale, even with no images at all.
@@ -743,6 +764,7 @@ TEST(LevelGloss, ValidateDetailAcceptsPlainAndDetailFlat)
     CHECK(level_gloss::validateDetail(b, 1));
 }
 
+// Set detail fields on plain flat fail validation.
 TEST(LevelGloss, ValidateDetailRejectsBadFlat)
 {
     // Detail correction is never used on Flat, in either form.
@@ -781,6 +803,7 @@ TEST(LevelGloss, ValidateDetailRejectsBadFlat)
     CHECK(!level_gloss::validateDetail(b, 0));
 }
 
+// Off detail modes the detail fields stay pinned to unset.
 TEST(LevelGloss, ValidateDetailPinsUnsetDetailOffOtherModes)
 {
     // Detail (mode 4) keeps its real detail in images[1]: the new fields
@@ -825,6 +848,7 @@ TEST(LevelGloss, ValidateDetailPinsUnsetDetailOffOtherModes)
     CHECK(!level_gloss::validateDetail(unknown, 4));
 }
 
+// Detail validation gates on surface validation for foliage.
 TEST(LevelGloss, ValidateDetailGatesOnSurfaceValidation)
 {
     // Foliage without its surface normal fails even with clean detail fields.
@@ -941,6 +965,7 @@ Binding ValidParallaxBinding(Mode mode, Parallax parallax)
 
 } // namespace
 
+// The lightmapped steep detail selector uses both detail and height slots.
 TEST(LevelGloss, OgsrLightmappedSteepDetailUsesBothDetailAndHeight)
 {
     constexpr auto name = "deffer_base_lmh_steep_d-hq";
@@ -962,6 +987,7 @@ TEST(LevelGloss, OgsrLightmappedSteepDetailUsesBothDetailAndHeight)
     CHECK(!level_gloss::validateParallax(binding, kParallaxCount));
 }
 
+// The parallax class values are pinned.
 TEST(LevelGloss, ParallaxValuesArePinned)
 {
     uint32_t wantNone = 0u, wantClassic = 1u, wantSteep = 2u;
@@ -978,6 +1004,7 @@ TEST(LevelGloss, ParallaxValuesArePinned)
         CHECK_EQ(word, 0.f);
 }
 
+// Every parallax selector classifies to its class.
 TEST(LevelGloss, EveryParallaxSelectorClassifiesToItsClass)
 {
     std::size_t seen = 0;
@@ -1014,6 +1041,7 @@ TEST(LevelGloss, EveryParallaxSelectorClassifiesToItsClass)
             CHECK(std::string_view(s.ps) != std::string_view(ps));
 }
 
+// Parallax near misses stay none.
 TEST(LevelGloss, ParallaxNearMissesStayNone)
 {
     constexpr const char* kMisses[] = {
@@ -1063,6 +1091,7 @@ TEST(LevelGloss, ParallaxNearMissesStayNone)
     }
 }
 
+// One valid binding per parallax class validates, even past the image count.
 TEST(LevelGloss, ValidateParallaxAcceptsOneValidBindingPerClass)
 {
     // Classic and Steep pass on every Bump-family mode, at the minimal and
@@ -1100,6 +1129,7 @@ TEST(LevelGloss, ValidateParallaxAcceptsOneValidBindingPerClass)
     }
 }
 
+// Classic and steep parallax pin to bump-family modes.
 TEST(LevelGloss, ValidateParallaxPinsClassicAndSteepToBumpFamilyModes)
 {
     // Every other gloss mode rejects both enabled classes even with fully
@@ -1144,6 +1174,7 @@ TEST(LevelGloss, ValidateParallaxPinsClassicAndSteepToBumpFamilyModes)
     CHECK(!level_gloss::validateParallax(b, kParallaxCount));
 }
 
+// The height image index must sit inside the image count.
 TEST(LevelGloss, ValidateParallaxEnforcesHeightImageBounds)
 {
     // Unset fails; exactly one past the largest accepted id is the boundary.
@@ -1171,6 +1202,7 @@ TEST(LevelGloss, ValidateParallaxEnforcesHeightImageBounds)
     CHECK(level_gloss::validateParallax(classic, kParallaxCount));
 }
 
+// Classic height is a closed half unit: [0, 0.5].
 TEST(LevelGloss, ValidateParallaxClassicHeightIsClosedHalfUnit)
 {
     const float accepted[] = {0.f, 0.5f, 0.02f, 0.25f};
@@ -1205,6 +1237,7 @@ TEST(LevelGloss, ValidateParallaxClassicHeightIsClosedHalfUnit)
     }
 }
 
+// The alpha ref clamps to unit only with native ranges; otherwise it passes through, NaN stays NaN.
 TEST(LevelGloss, AlphaRefClampsOnlyForNativeOnly)
 {
     const float nan = std::numeric_limits<float>::quiet_NaN();
@@ -1219,6 +1252,7 @@ TEST(LevelGloss, AlphaRefClampsOnlyForNativeOnly)
     level_gloss::nativeRanges = false;
 }
 
+// Off native ranges steep POM needs pom.x of at least one with a nonzero march.
 TEST(LevelGloss, ValidateParallaxKeepsHybridPomLowerBounds)
 {
     level_gloss::nativeRanges = false;
@@ -1232,10 +1266,11 @@ TEST(LevelGloss, ValidateParallaxKeepsHybridPomLowerBounds)
     CHECK(!level_gloss::validateParallax(b, kParallaxCount));
 }
 
+// On native ranges steep POM x spans [0, 36] and y spans [0, 60], edges inclusive.
 TEST(LevelGloss, ValidateParallaxSteepPomRangesAreEnforced)
 {
     level_gloss::nativeRanges = true;
-    // x in [0, 36], the console's range (M4 A6): edges pass, one ulp outside fails.
+    // x in [0, 36], the console's range: edges pass, one ulp outside fails.
     const float acceptedX[] = {0.f, 0.5f, 1.f, 36.f, 16.f};
     for (float x : acceptedX)
     {
@@ -1310,6 +1345,7 @@ TEST(LevelGloss, ValidateParallaxSteepPomRangesAreEnforced)
     CHECK(!level_gloss::validateParallax(b, kParallaxCount));
 }
 
+// The none class needs fully clean parallax fields.
 TEST(LevelGloss, ValidateParallaxNoneNeedsFullyCleanFields)
 {
     // One dirty word fails: the height image, the height and each pom word.
@@ -1337,6 +1373,7 @@ TEST(LevelGloss, ValidateParallaxNoneNeedsFullyCleanFields)
     }
 }
 
+// The legacy validators ignore parallax fields.
 TEST(LevelGloss, LegacyValidatorsIgnoreParallaxFields)
 {
     // validate(), validateSurface() and validateDetail() are unchanged: the
@@ -1363,6 +1400,7 @@ TEST(LevelGloss, LegacyValidatorsIgnoreParallaxFields)
     CHECK(level_gloss::validateDetail(foliage, 1));
 }
 
+// Parallax validation gates on detail validation.
 TEST(LevelGloss, ValidateParallaxGatesOnDetailValidation)
 {
     // A detail-invalid binding fails even with fully clean parallax fields.
@@ -1384,6 +1422,7 @@ TEST(LevelGloss, ValidateParallaxGatesOnDetailValidation)
 }
 
 // N7 interactive terrain regression by GPT-6.3 Astra (Codex).
+// High-terrain preview uses all four normal maps.
 TEST(LevelGloss, PreviewHighTerrainUsesAllFourNormalMaps)
 {
     for (const char* ps : {"deffer_terrain_high_flat", "deffer_terrain_high_flat_d"})
@@ -1406,7 +1445,8 @@ TEST(LevelGloss, PreviewHighTerrainUsesAllFourNormalMaps)
           level_gloss::findVariant("deffer_impl_flat_d", false));
 }
 
-// M4 A6: console values R4 draws must not stop native.
+// Console values R4 draws must not stop native.
+// On native ranges the alpha ref stays inside the unit range with edges pinned.
 TEST(LevelGlossM4, AlphaRefStaysInsideTheUnitRange)
 {
     level_gloss::nativeRanges = true;
@@ -1419,6 +1459,7 @@ TEST(LevelGlossM4, AlphaRefStaysInsideTheUnitRange)
     level_gloss::nativeRanges = false;
 }
 
+// A zero sun spec is lifted just past epsilon; nonzero values pass through.
 TEST(LevelGlossM4, ZeroSunSpecIsLiftedPastEpsOnly)
 {
     const float eps = 0.00001f;

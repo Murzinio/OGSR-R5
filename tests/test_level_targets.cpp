@@ -4,7 +4,7 @@
 
 #include <string>
 
-// CPU tests for the N8 M1 1B per-view target slot policy: main and PiP
+// CPU tests for the per-view target slot policy: main and PiP
 // alternate across their own slots, no slot is overwritten before its fence
 // retires, an invalidated generation is never reused, and one view can never
 // acquire or read the other view's slot.
@@ -13,6 +13,7 @@ namespace {
 using level_frame::ViewId;
 using level_targets::Pool;
 
+// Main and PiP alternate across their own slots over six submitted frames.
 TEST(LevelTargets, ViewsAlternateAcrossOwnSlots) {
     Pool pool;
     pool.bind(ViewId::Main, 1, 1280, 720);
@@ -29,6 +30,7 @@ TEST(LevelTargets, ViewsAlternateAcrossOwnSlots) {
     }
 }
 
+// A full pool refuses acquisition until the in-flight fence retires.
 TEST(LevelTargets, NoOverwriteBeforeRetirement) {
     Pool pool;
     pool.bind(ViewId::Main, 1, 1280, 720);
@@ -48,6 +50,7 @@ TEST(LevelTargets, NoOverwriteBeforeRetirement) {
     CHECK(pool.acquire(ViewId::Main, 1) >= 0);
 }
 
+// An invalidated generation stays unusable; rebinding a new generation clears the old slots.
 TEST(LevelTargets, InvalidatedGenerationNeverReused) {
     Pool pool;
     pool.bind(ViewId::Main, 1, 1280, 720);
@@ -60,6 +63,7 @@ TEST(LevelTargets, InvalidatedGenerationNeverReused) {
     CHECK_EQ(pool.acquire(ViewId::Main, 1), -1);
 }
 
+// Flat view-major heap layout: no index overlap between the views at any slot.
 TEST(LevelTargets, HistoryDescriptorIndexLayout) {
     // Flat [view][slot] heap layout the GPU side uses: main 0..2, PiP 3..5,
     // no overlap between the views at any slot.
@@ -74,6 +78,7 @@ TEST(LevelTargets, HistoryDescriptorIndexLayout) {
               level_targets::historyDescriptorIndex(ViewId::Pip, s));
 }
 
+// History clear colours match the view poison values (red main, green PiP).
 TEST(LevelTargets, HistoryClearColorMatchesViewPoison) {
     float main[4]{};
     float pip[4]{};
@@ -89,6 +94,7 @@ TEST(LevelTargets, HistoryClearColorMatchesViewPoison) {
     CHECK_EQ(pip[3], 1.0f);
 }
 
+// Cross-view poison reads and writes are rejected with target_slot_wrong_view.
 TEST(LevelTargets, PoisonOtherViewIsolation) {
     Pool pool;
     pool.bind(ViewId::Main, 1, 1280, 720);

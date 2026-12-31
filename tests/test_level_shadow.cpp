@@ -22,7 +22,6 @@
 // empty, trees-only, models-only and mixed dense graphs under any finite
 // transform, while the sun path keeps its orthographic fit and at-least-one
 // static rules. No D3D/device/game state.
-// Tests by Muse Spark 1.3 (Meta, T3 Code).
 
 namespace
 {
@@ -219,6 +218,7 @@ Static Sentinel()
     return s;
 }
 
+// Every static field matches the sentinel (untouched output check).
 bool SameAsSentinel(const Static& s)
 {
     const Static ref = Sentinel();
@@ -229,6 +229,7 @@ bool SameAsSentinel(const Static& s)
            s.alphaRef == ref.alphaRef && s.uvOffset == ref.uvOffset;
 }
 
+// Orthographic cascade transform for the given span.
 void Ortho(float* t, float span)
 {
     for (int i = 0; i < 16; ++i)
@@ -450,11 +451,13 @@ Stream MakeValidStream(const Catalog& cat)
     return s;
 }
 
+// Full-path validation with the shared image count.
 bool ValidateOk(const Stream& s, const Catalog& cat)
 {
     return level_shadow::validate(s, cat, kImageCount);
 }
 
+// A normal opaque visual selects with its full static identity.
 TEST(LevelShadow, SelectOpaqueNormal)
 {
     Catalog cat;
@@ -479,6 +482,7 @@ TEST(LevelShadow, SelectOpaqueNormal)
     CHECK_EQ(out.uvOffset, 0u);
 }
 
+// An opaque visual on the alternate layout selects the alternate path.
 TEST(LevelShadow, SelectOpaqueAlternate)
 {
     Catalog cat;
@@ -493,6 +497,7 @@ TEST(LevelShadow, SelectOpaqueAlternate)
     CHECK_EQ(out.uvOffset, 0u);
 }
 
+// Cutout selects at both UV byte offsets.
 TEST(LevelShadow, SelectCutoutUvLayouts)
 {
     Catalog cat;
@@ -511,6 +516,7 @@ TEST(LevelShadow, SelectCutoutUvLayouts)
     CHECK_EQ(uv24.uvOffset, 24u);
 }
 
+// Cutout is rejected when the alternate is valid, leaving the output untouched.
 TEST(LevelShadow, SelectCutoutRejectedWhenAlternateValid)
 {
     Catalog cat;
@@ -520,6 +526,7 @@ TEST(LevelShadow, SelectCutoutRejectedWhenAlternateValid)
     ExpectFailUntouched(cat, 3, 1.f, Mode::Cutout, kCutoutImage, kCutoutRef, kImageCount, 0);
 }
 
+// Cutout without UVs fails untouched.
 TEST(LevelShadow, SelectCutoutNeedsUv)
 {
     Catalog cat;
@@ -530,6 +537,7 @@ TEST(LevelShadow, SelectCutoutNeedsUv)
     CHECK_EQ(out.uvOffset, 0u);
 }
 
+// Progressive windows select their own lod and index ranges; alternates resolve against the alternate set.
 TEST(LevelShadow, SelectProgressiveWindows)
 {
     Catalog cat;
@@ -570,6 +578,7 @@ TEST(LevelShadow, SelectProgressiveWindows)
     CHECK_EQ(alt1.vertexCount, 8u);
 }
 
+// Nonfinite and out-of-range inputs are rejected.
 TEST(LevelShadow, SelectRejectsInputs)
 {
     Catalog cat;
@@ -610,6 +619,7 @@ TEST(LevelShadow, SelectRejectsInputs)
     CHECK(SelectOk(cat, 0, 1.f, Mode::Cutout, kImageCount - 1, 1.f, 0, out));
 }
 
+// Malformed catalogs select nothing.
 TEST(LevelShadow, SelectRejectsMalformedCatalog)
 {
     Catalog base;
@@ -693,6 +703,7 @@ TEST(LevelShadow, SelectRejectsMalformedCatalog)
     }
 }
 
+// Duplicate UV0 semantics are ambiguous and rejected.
 TEST(LevelShadow, SelectRejectsDuplicateSemantics)
 {
     Catalog base;
@@ -746,6 +757,7 @@ TEST(LevelShadow, SelectRejectsDuplicateSemantics)
     }
 }
 
+// A forged alternate is rejected.
 TEST(LevelShadow, SelectCutoutRejectsForgedAlternate)
 {
     Catalog base;
@@ -765,6 +777,7 @@ TEST(LevelShadow, SelectCutoutRejectsForgedAlternate)
     CHECK(out.alternate);
 }
 
+// A disabled stream validates.
 TEST(LevelShadow, ValidateDisabled)
 {
     Catalog cat;
@@ -808,6 +821,7 @@ TEST(LevelShadow, ValidateDisabled)
 }
 
 // Interactive preset coverage by GPT-6.3 Astra (Codex).
+// Valid edges span 1024..4096 with cascade 2 pinned to 1024; other sizes and inactive streams fail.
 TEST(LevelShadow, PreviewCascadeDimensions)
 {
     Catalog cat;
@@ -834,6 +848,7 @@ TEST(LevelShadow, PreviewCascadeDimensions)
     CHECK(!ValidateOk(inactive, cat));
 }
 
+// A valid active stream validates.
 TEST(LevelShadow, ValidateActiveHappy)
 {
     Catalog cat;
@@ -841,6 +856,7 @@ TEST(LevelShadow, ValidateActiveHappy)
     CHECK(ValidateOk(MakeValidStream(cat), cat));
 }
 
+// Each cascade accepts its own span and rejects the others; affine row, finiteness, and degeneracy are enforced.
 TEST(LevelShadow, ValidateMatrixFits)
 {
     Catalog cat;
@@ -884,6 +900,7 @@ TEST(LevelShadow, ValidateMatrixFits)
     }
 }
 
+// Duplicate or decreasing ordinals fail; trees cover ordinal gaps and instance counts must agree.
 TEST(LevelShadow, ValidateOrdinalsAndTrees)
 {
     Catalog cat;
@@ -937,6 +954,7 @@ TEST(LevelShadow, ValidateOrdinalsAndTrees)
     }
 }
 
+// A pending dynamic count without stored models fails; dynamics never raise the static ordinal ceiling.
 TEST(LevelShadow, ValidateDynamicWidensCapOnly)
 {
     Catalog cat;
@@ -956,6 +974,7 @@ TEST(LevelShadow, ValidateDynamicWidensCapOnly)
     CHECK(!ValidateOk(s, cat));
 }
 
+// A happy model group validates.
 TEST(LevelShadow, ValidateModelsHappyGroup)
 {
     Catalog cat;
@@ -969,6 +988,7 @@ TEST(LevelShadow, ValidateModelsHappyGroup)
     CHECK(ValidateOk(s, cat));
 }
 
+// A missing model count fails.
 TEST(LevelShadow, ValidateModelsMissingCount)
 {
     Catalog cat;
@@ -985,6 +1005,7 @@ TEST(LevelShadow, ValidateModelsMissingCount)
     CHECK(!ValidateOk(s, cat));
 }
 
+// Duplicate, gapped, colliding, or decreasing model ordinals fail.
 TEST(LevelShadow, ValidateModelsOrdinals)
 {
     Catalog cat;
@@ -1019,6 +1040,7 @@ TEST(LevelShadow, ValidateModelsOrdinals)
     }
 }
 
+// A bad lod, unknown type, or stale mesh hash on a stored draw fails the cascade.
 TEST(LevelShadow, ValidateModelsDrawRejected)
 {
     Catalog cat;
@@ -1050,6 +1072,7 @@ TEST(LevelShadow, ValidateModelsDrawRejected)
     }
 }
 
+// Disabled models require empty lists.
 TEST(LevelShadow, ValidateModelsDisabledRequiresEmpty)
 {
     Catalog cat;
@@ -1065,6 +1088,7 @@ TEST(LevelShadow, ValidateModelsDisabledRequiresEmpty)
     CHECK(!ValidateOk(s, cat));
 }
 
+// Exactly 65536 submitted models validate; one more overflows the cap.
 TEST(LevelShadow, ValidateModelsCapExact)
 {
     Catalog cat;
@@ -1083,6 +1107,7 @@ TEST(LevelShadow, ValidateModelsCapExact)
     CHECK(!ValidateOk(s, cat));
 }
 
+// The draw cap admits 65536 and refuses 65537.
 TEST(LevelShadow, ValidateDrawCap)
 {
     Catalog cat;
@@ -1102,6 +1127,7 @@ TEST(LevelShadow, ValidateDrawCap)
     }
 }
 
+// A rederived tree mismatch fails.
 TEST(LevelShadow, ValidateRederiveMismatch)
 {
     Catalog cat;
@@ -1150,6 +1176,7 @@ TEST(LevelShadow, ValidateRederiveMismatch)
     CHECK(mutated(0, 1, m));
 }
 
+// Zero generations, empty catalogs, missing statics, and model-less dynamic counts fail.
 TEST(LevelShadow, ValidateActiveBasics)
 {
     Catalog cat;
@@ -1168,6 +1195,7 @@ TEST(LevelShadow, ValidateActiveBasics)
     CHECK(!ValidateOk(s, cat));
 }
 
+// A single tree visual selects.
 TEST(LevelShadow, SelectTreeHappySingle)
 {
     Catalog cat;
@@ -1207,6 +1235,7 @@ TEST(LevelShadow, SelectTreeHappySingle)
     CHECK(!branch.alternate);
 }
 
+// A progressive tree visual selects.
 TEST(LevelShadow, SelectTreeHappyProgressive)
 {
     Catalog cat;
@@ -1228,6 +1257,7 @@ TEST(LevelShadow, SelectTreeHappyProgressive)
     CHECK_EQ(w2.uvOffset, 24u);
 }
 
+// Bad tree inputs are rejected.
 TEST(LevelShadow, SelectTreeRejectsInputs)
 {
     Catalog cat;
@@ -1264,6 +1294,7 @@ TEST(LevelShadow, SelectTreeRejectsInputs)
     ExpectTreeFailUntouched(noShader, 8, 1, TreeMode::Branch, kCutoutImage, kCutoutRef, kImageCount, 0);
 }
 
+// Malformed tree layouts are rejected; opaque paths need the UV words too.
 TEST(LevelShadow, SelectTreeRejectsMalformedLayout)
 {
     Catalog base;
@@ -1330,6 +1361,7 @@ TEST(LevelShadow, SelectTreeRejectsMalformedLayout)
     }
 }
 
+// Nonfinite wind fields and out-of-range wind images fail; the top image index passes.
 TEST(LevelShadow, ValidateWind)
 {
     Catalog cat;
@@ -1357,6 +1389,7 @@ TEST(LevelShadow, ValidateWind)
     CHECK(ValidateOk(top, cat));
 }
 
+// Declared batches need matching tree vectors with nonempty finite instance rows and agreeing sums.
 TEST(LevelShadow, ValidateTrees)
 {
     Catalog cat;
@@ -1425,6 +1458,7 @@ TEST(LevelShadow, ValidateTrees)
     }
 }
 
+// Valid stream with none-needed wind and no wind image.
 Stream MakeNoWindStream(const Catalog& cat)
 {
     Stream s = MakeValidStream(cat);
@@ -1433,7 +1467,8 @@ Stream MakeNoWindStream(const Catalog& cat)
     return s;
 }
 
-// The three wind states of M4 A2: a real image, none needed, and missing.
+// The three wind states: a real image, none needed, and missing.
+// With none-needed wind no image is required, and a treeless cascade validates on both paths.
 TEST(LevelShadow, ValidateNoWindNeeded)
 {
     Catalog cat;
@@ -1478,6 +1513,7 @@ TEST(LevelShadow, ValidateNoWindNeeded)
     }
 }
 
+// Empty sun cascades validate only with the flag set; hybrid keeps the sun-only rule.
 TEST(LevelShadow, ValidateEmptySunCascades)
 {
     Catalog cat;
@@ -1510,6 +1546,7 @@ TEST(LevelShadow, ValidateEmptySunCascades)
     CHECK(!ValidateOk(all, cat));
 }
 
+// Valid stream with rigid and skinned model draws for the published path.
 Stream MakePublishedModelStream(const Catalog& cat)
 {
     Stream s = MakeValidStream(cat);
@@ -1520,11 +1557,13 @@ Stream MakePublishedModelStream(const Catalog& cat)
     return s;
 }
 
+// Published-path validation with the shared image count.
 bool ValidatePublishedOk(const Stream& s, const Catalog& cat)
 {
     return level_shadow::validatePublished(s, cat, kImageCount);
 }
 
+// Good streams validate identically on both paths.
 TEST(LevelShadow, ValidatePublishedAgreesOnGoodStreams)
 {
     Catalog cat;
@@ -1537,6 +1576,7 @@ TEST(LevelShadow, ValidatePublishedAgreesOnGoodStreams)
     CHECK(ValidatePublishedOk(off, cat));
 }
 
+// A forged stale payload fails the full path.
 TEST(LevelShadow, ValidateFullRejectsForgedStalePayload)
 {
     Catalog cat;
@@ -1554,6 +1594,7 @@ TEST(LevelShadow, ValidateFullRejectsForgedStalePayload)
     CHECK(ValidatePublishedOk(s, cat));
 }
 
+// Forged windows, metadata, palettes, matrices, and counts fail published validation closed.
 TEST(LevelShadow, ValidatePublishedRejectsBadModelPayloads)
 {
     Catalog cat;
@@ -1645,11 +1686,13 @@ TEST(LevelShadow, ValidatePublishedRejectsBadModelPayloads)
     }
 }
 
+// Shared draw-graph validation for one cascade.
 bool ValidateDrawsOk(const Cascade& c, const Catalog& cat, bool inspect = true)
 {
     return level_shadow::validateDraws(c, cat, kImageCount, inspect);
 }
 
+// An empty draw graph validates on both paths.
 TEST(LevelShadow, ValidateDrawsEmptyGraph)
 {
     Catalog cat;
@@ -1665,6 +1708,7 @@ TEST(LevelShadow, ValidateDrawsEmptyGraph)
     CHECK(!level_shadow::validateDraws(Cascade{}, Catalog{}, kImageCount, true));
 }
 
+// Local graphs allow any finite transform; the sun path keeps orthographic fit and at-least-one-static.
 TEST(LevelShadow, ValidateDrawsPerspectiveVsSun)
 {
     Catalog cat;
@@ -1689,6 +1733,7 @@ TEST(LevelShadow, ValidateDrawsPerspectiveVsSun)
     CHECK(!ValidateOk(s, cat));
 }
 
+// A trees-only draw graph validates.
 TEST(LevelShadow, ValidateDrawsTreesOnly)
 {
     Catalog cat;
@@ -1708,6 +1753,7 @@ TEST(LevelShadow, ValidateDrawsTreesOnly)
     CHECK(ValidateOk(s, cat));
 }
 
+// A models-only draw graph validates.
 TEST(LevelShadow, ValidateDrawsModelsOnly)
 {
     Catalog cat;
@@ -1726,6 +1772,7 @@ TEST(LevelShadow, ValidateDrawsModelsOnly)
     CHECK(ValidateOk(s, cat));
 }
 
+// A mixed dense draw graph validates.
 TEST(LevelShadow, ValidateDrawsMixedDense)
 {
     Catalog cat;
@@ -1750,6 +1797,7 @@ TEST(LevelShadow, ValidateDrawsMixedDense)
     CHECK(ValidateDrawsOk(c, cat, false));
 }
 
+// Malformed draw graphs fail.
 TEST(LevelShadow, ValidateDrawsRejectsMalformed)
 {
     Catalog cat;
@@ -1807,6 +1855,7 @@ TEST(LevelShadow, ValidateDrawsRejectsMalformed)
 } // namespace
 
 // M4 A2: local and wet graphs refuse a branch crown on a level with no wind.
+// The windless branch is refused only with none set.
 TEST(LevelShadowM4, BranchWithoutWindIsRefusedOnlyWithNoneSet)
 {
     level_shadow::Cascade c{};

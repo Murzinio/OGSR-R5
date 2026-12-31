@@ -22,7 +22,7 @@
 #include <vector>
 
 // CPU-only tests for the portable skinned draw stream (ogsr_engine/Include/
-// level_skin.h, frozen N6 M2 interface). Covers the whole portable contract
+// level_skin.h frozen interface). Covers the whole portable contract
 // without an engine, D3D, device, WARP or game state:
 //  - layout and the 48-byte vertex row (position/normal/joints/weights),
 //  - meshHash over influences, sizes, whole 48-byte VB rows and whole u16 IB
@@ -70,24 +70,29 @@ struct RefHash
 {
     uint64_t state = kRefOffsetBasis;
 
+        // Append one byte to the reference hash input.
     void Byte(uint8_t b)
     {
         state ^= static_cast<uint64_t>(b);
         state *= kRefPrime;
     }
+        // Append one little-endian u16 to the reference hash input.
     void U16(uint16_t v)
     {
         Byte(static_cast<uint8_t>(v & 0xFFu));
         Byte(static_cast<uint8_t>((v >> 8) & 0xFFu));
     }
+        // Append one little-endian u32 to the reference hash input.
     void U32(uint32_t v)
     {
         for (int i = 0; i < 4; ++i)
             Byte(static_cast<uint8_t>((v >> (8 * i)) & 0xFFu));
     }
+        // Append one float as bits to the reference hash input.
     void Float(float f) { U32(FloatBits(f)); }
 };
 
+// Independent FNV-1a reference over raw bytes.
 uint64_t RefFnvBytes(const std::vector<uint8_t>& bytes)
 {
     RefHash h;
@@ -125,6 +130,7 @@ std::vector<uint8_t> MeshPayload(const Mesh& m)
     return out;
 }
 
+// Independent mesh hash reference over influences, sizes, whole VB rows, and IB.
 uint64_t RefMeshHash(const Mesh& m)
 {
     return RefFnvBytes(MeshPayload(m));
@@ -132,6 +138,7 @@ uint64_t RefMeshHash(const Mesh& m)
 
 // --- synthetic mesh/draw builders mirroring the frozen producer packing ---
 
+// Reference 8-bit weight quantization.
 float Quantize(float w)
 {
     return static_cast<float>(std::floor(w * 255.0f + 0.5f)) / 255.0f;
@@ -164,6 +171,7 @@ void PackWeights(uint32_t influences, const std::vector<float>& source, float ou
     out[influences - 1u] = remaining;
 }
 
+// Test vertex with quantized source weights and row joint indices.
 Vertex MakeVertex(uint32_t influences, const std::vector<float>& source, uint32_t row, uint32_t paletteSize)
 {
     Vertex v;
@@ -180,6 +188,7 @@ Vertex MakeVertex(uint32_t influences, const std::vector<float>& source, uint32_
     return v;
 }
 
+// Test mesh with packed weights, a sized palette, and an index buffer.
 std::shared_ptr<const Mesh> MakeMesh(uint32_t influences, uint32_t rows, uint32_t paletteSize,
                                      const std::vector<float>& source, uint32_t ibSize = 0u)
 {
@@ -195,6 +204,7 @@ std::shared_ptr<const Mesh> MakeMesh(uint32_t influences, uint32_t rows, uint32_
     return m;
 }
 
+// Translated identity matrix fixture.
 void MakeMatrix(float m[16], float x)
 {
     for (uint32_t i = 0; i < 16u; ++i) m[i] = 0.0f;
@@ -204,11 +214,13 @@ void MakeMatrix(float m[16], float x)
     m[15] = 1.0f;
 }
 
+// Exact 16-float matrix equality.
 bool SameMatrix(const float a[16], const float b[16])
 {
     return std::memcmp(a, b, 16 * sizeof(float)) == 0;
 }
 
+// Translated identity bone palette fixture.
 std::vector<Bone> MakePalette(uint32_t size, float translation)
 {
     std::vector<Bone> palette(size);
@@ -225,6 +237,7 @@ std::vector<Bone> MakePalette(uint32_t size, float translation)
     return palette;
 }
 
+// Exact bone palette equality.
 bool SamePalette(const std::vector<Bone>& a, const std::vector<Bone>& b)
 {
     if (a.size() != b.size())
@@ -234,6 +247,7 @@ bool SamePalette(const std::vector<Bone>& a, const std::vector<Bone>& b)
     return std::memcmp(a.data(), b.data(), a.size() * sizeof(Bone)) == 0;
 }
 
+// Draw on a given mesh with object, lifetime, model, and window.
 Draw MakeDrawOn(const std::shared_ptr<const Mesh>& mesh, uint32_t object, uint32_t lifetime,
                 const char* model, uint32_t child, uint32_t first, uint32_t count,
                 uint32_t paletteSize, float worldX, float previousX, bool history)
@@ -257,6 +271,7 @@ Draw MakeDrawOn(const std::shared_ptr<const Mesh>& mesh, uint32_t object, uint32
 }
 
 // Influences `influences`, `vertices` local rows, `count` selected indices.
+// Draw with a fresh mesh and full window parameters.
 Draw MakeDraw(uint32_t object, uint32_t lifetime, const char* model, uint32_t child,
               uint32_t first, uint32_t count, uint32_t vertices, uint32_t influences,
               uint32_t paletteSize, float worldX, float previousX, bool history)
@@ -268,11 +283,13 @@ Draw MakeDraw(uint32_t object, uint32_t lifetime, const char* model, uint32_t ch
                       worldX, previousX, history);
 }
 
+// Canonical valid draw baseline.
 Draw BaseDraw()
 {
     return MakeDraw(1u, 2u, "mat", 3u, 0u, 3u, 2u, 2u, 4u, 1.0f, 1.0f, false);
 }
 
+// Generation-tagged active stream fixture.
 Stream MakeStream(uint32_t generation, std::vector<Draw> draws, bool active = true)
 {
     Stream s;
@@ -294,6 +311,7 @@ bool ResolveOne(History& history, uint32_t generation, const Draw& draw, bool pi
 // isolation) and re-hashes the draw, so a failure is a rule failure and not a
 // stale mesh identity.
 template <class Fn>
+// Mutate through a fresh published copy: a changed payload is a new published mesh.
 void MutateMesh(Draw& d, Fn fn)
 {
     // A changed payload is a new published mesh: checks are remembered per object.
@@ -310,6 +328,7 @@ struct ForceFullMeshCheck {
 };
 
 template <class Fn>
+// Fail unless the tweak makes the draw invalid.
 void ExpectInvalidDraw(Fn tweak)
 {
     Draw d = BaseDraw();
@@ -320,6 +339,7 @@ void ExpectInvalidDraw(Fn tweak)
 
 // --- independent receipt / digest / key reference ---
 
+// Pack a palette into digest words.
 void PushPalette(std::vector<uint32_t>& words, const std::vector<Bone>& palette)
 {
     for (const Bone& bone : palette)
@@ -360,6 +380,7 @@ std::vector<uint32_t> ExpectedReceipt(const Stream& s)
     return words;
 }
 
+// Independent stream digest reference.
 uint64_t ExpectedDigest(const Stream& s)
 {
     RefHash h;
@@ -396,6 +417,7 @@ uint64_t ExpectedKeyDigest(const Stream& s)
     return h.state;
 }
 
+// The vertex row is 48 bytes with position, normal, joints, and weights at 0, 12, 24, and 28.
 TEST(LevelSkin, LayoutMatchesFrozenInterface)
 {
     static_assert(sizeof(level_skin::Vertex) == 48, "Vertex is one 48-byte row");
@@ -421,6 +443,7 @@ TEST(LevelSkin, LayoutMatchesFrozenInterface)
     CHECK(stream.draws.empty());
 }
 
+// The mesh hash matches an independent packing over influences, sizes, rows, and indices.
 TEST(LevelSkin, MeshHashIndependentPacking)
 {
     const auto m1 = MakeMesh(1u, 1u, 2u, {1.0f});
@@ -450,6 +473,7 @@ TEST(LevelSkin, MeshHashIndependentPacking)
     CHECK_EQ(level_skin::meshHash(*jointMesh), RefMeshHash(*jointMesh));
 }
 
+// One to four influences are accepted.
 TEST(LevelSkin, InfluencesOneToFourAccepted)
 {
     for (uint32_t n = 1u; n <= 4u; ++n)
@@ -485,6 +509,7 @@ TEST(LevelSkin, InfluencesOneToFourAccepted)
     CHECK(!level_skin::validate(MakeStream(1u, {five}, true)));
 }
 
+// A 2W residual lands in the first slot quantized to 128/255.
 TEST(LevelSkin, Residual2WFirst)
 {
     // 2W = [1 - q(w), q(w)]: the residual comes first, the quantized source
@@ -511,6 +536,7 @@ TEST(LevelSkin, Residual2WFirst)
     CHECK(!level_skin::validate(MakeStream(1u, {badDraw}, true)));
 }
 
+// Two 0.5 sources leave a negative residual in the last slot on both rows.
 TEST(LevelSkin, Residual3WNegativeTwice)
 {
     // Two 0.5 source weights on a 3W mesh: q = 128/255 twice, residual
@@ -534,6 +560,7 @@ TEST(LevelSkin, Residual3WNegativeTwice)
     CHECK_EQ(level_skin::receipt(s)[11], 3u);
 }
 
+// Four 0.25 sources leave the computed residual in the last slot.
 TEST(LevelSkin, Influences4WResidualLast)
 {
     const auto mesh = MakeMesh(4u, 1u, 4u, {0.25f, 0.25f, 0.25f}, 3u);
@@ -550,6 +577,7 @@ TEST(LevelSkin, Influences4WResidualLast)
     CHECK(level_skin::validate(MakeStream(1u, {d}, true)));
 }
 
+// Nonzero joints or weights in unused slots fail.
 TEST(LevelSkin, MissingSlotsMustBeZero)
 {
     // Slots beyond the influence count: joint and weight both zero.
@@ -569,6 +597,7 @@ TEST(LevelSkin, MissingSlotsMustBeZero)
     CHECK_EQ(ok.geometry->vb[0].weights[3], 0.0f);
 }
 
+// Nonfinite, out-of-range, or off-sum weights fail; tolerance is 1e-5 with the exact -1/255 residual accepted, and a 0.9 double source is a producer error.
 TEST(LevelSkin, WeightRules)
 {
     // Non-finite weight.
@@ -616,6 +645,7 @@ TEST(LevelSkin, WeightRules)
     CHECK(!level_skin::validate(MakeStream(1u, {overResidual}, true)));
 }
 
+// An empty palette with used joints fails.
 TEST(LevelSkin, PaletteSizeRules)
 {
     // 0 bones, 129 bones and mismatched palette sizes fail closed; 1 and 128 pass.
@@ -658,6 +688,7 @@ TEST(LevelSkin, PaletteSizeRules)
     CHECK(!level_skin::validate(MakeStream(1u, {jointOut}, true)));
 }
 
+// Nonfinite current or previous bone rows fail.
 TEST(LevelSkin, BoneRowsFinite)
 {
     Draw current = BaseDraw();
@@ -675,6 +706,7 @@ TEST(LevelSkin, BoneRowsFinite)
     CHECK(level_skin::validate(MakeStream(1u, {finite}, true)));
 }
 
+// Nonfinite worlds, set translation words, and zeroed w fail.
 TEST(LevelSkin, MatrixRules)
 {
     Draw worldNaN = BaseDraw();
@@ -715,6 +747,7 @@ TEST(LevelSkin, MatrixRules)
     CHECK(!level_skin::validate(MakeStream(1u, {historyNaN}, true)));
 }
 
+// Two draws share one immutable mesh; tampering is caught for every draw when the full check is forced, and restoring restores identity.
 TEST(LevelSkin, ImmutableMeshTampering)
 {
     // Two draws of one local visual share the immutable mesh.
@@ -742,6 +775,7 @@ TEST(LevelSkin, ImmutableMeshTampering)
     CHECK(!level_skin::validate(MakeStream(1u, {nullGeometry}, true)));
 }
 
+// Same key duplicates fail; other differences pass.
 TEST(LevelSkin, DuplicateKeyRules)
 {
     Draw a = MakeDraw(1u, 2u, "mat", 3u, 0u, 3u, 2u, 2u, 4u, 1.0f, 1.0f, false);
@@ -759,6 +793,7 @@ TEST(LevelSkin, DuplicateKeyRules)
     CHECK(!level_skin::validate(MakeStream(1u, {a, e}, true)));
 }
 
+// Empty, overrun, or unaligned windows and bad indices fail.
 TEST(LevelSkin, GeometryWindowBounds)
 {
     // vertices must be 1..65536 and no larger than the mesh row count.
@@ -799,6 +834,7 @@ TEST(LevelSkin, GeometryWindowBounds)
     CHECK(level_skin::validate(MakeStream(1u, {window}, true)));
 }
 
+// Mesh checks are remembered per object; in-place changes surface only under the forced full check.
 TEST(LevelSkin, MeshCheckIsBoundToTheMeshObject)
 {
     const auto mesh = MakeMesh(2u, 2u, 4u, {0.5f}, 6u);
@@ -833,6 +869,7 @@ TEST(LevelSkin, MeshCheckIsBoundToTheMeshObject)
     CHECK(level_skin::validate(MakeStream(1u, {draw}, true)));
 }
 
+// A new bad mesh at a reused address is refused, even when it borrows a good hash.
 TEST(LevelSkin, NewBadMeshAtAReusedAddressIsRefused)
 {
     const auto good = MakeMesh(2u, 3u, 4u, {0.5f}, 3u);
@@ -874,6 +911,7 @@ TEST(LevelSkin, NewBadMeshAtAReusedAddressIsRefused)
     }
 }
 
+// An unowned mesh is checked on every call and never cached.
 TEST(LevelMeshCheck, MeshWithoutOwnerIsCheckedEveryTime)
 {
     level_mesh_check::Cache<Mesh, int> cache;
@@ -890,6 +928,7 @@ TEST(LevelMeshCheck, MeshWithoutOwnerIsCheckedEveryTime)
     CHECK_EQ(cache.size(), 0u);
 }
 
+// The cache prunes past its window cap while live entries survive.
 TEST(LevelMeshCheck, ExpiredMeshesArePruned)
 {
     level_mesh_check::Cache<Mesh, int> cache;
@@ -907,6 +946,7 @@ TEST(LevelMeshCheck, ExpiredMeshesArePruned)
     CHECK_EQ(calls, 501);
 }
 
+// The window set restarts at its limit after forgetting.
 TEST(LevelMeshCheck, WindowSetResetsAtItsLimit)
 {
     using Cache = level_mesh_check::Cache<Mesh, int>;
@@ -924,6 +964,7 @@ TEST(LevelMeshCheck, WindowSetResetsAtItsLimit)
     CHECK(!cache.indicesBelow(published, 0u, 3u, 1u)); // forgotten, scanned, refused
 }
 
+// 65536 vertices validate; 65537 fail.
 TEST(LevelSkin, MaxDrawsAndVertexBounds)
 {
     // 65536 rows is the ceiling and is accepted.
@@ -944,6 +985,7 @@ TEST(LevelSkin, MaxDrawsAndVertexBounds)
     CHECK(!level_skin::validate(MakeStream(1u, draws, true)));
 }
 
+// Inactive streams validate empty; generations or draws on inactive fail.
 TEST(LevelSkin, ValidateStreamShape)
 {
     const Stream inactive;
@@ -981,6 +1023,7 @@ TEST(LevelSkin, ValidateStreamShape)
     CHECK(!level_skin::validate(MakeStream(1u, {staleMesh}, true)));
 }
 
+// The receipt matches the independent reference with variable row counts.
 TEST(LevelSkin, ReceiptVariableRows)
 {
     Draw d0 = MakeDraw(7u, 9u, "mat", 4u, 0u, 3u, 2u, 3u, 2u, 1.0f, 2.0f, true);
@@ -1032,6 +1075,7 @@ TEST(LevelSkin, ReceiptVariableRows)
     CHECK_EQ(rec[109], 4u); // generation
 }
 
+// Both digests match independent references and differ from each other.
 TEST(LevelSkin, DigestAndKeyDigestIndependent)
 {
     Draw d0 = MakeDraw(7u, 9u, "mat", 4u, 0u, 3u, 2u, 3u, 2u, 1.0f, 2.0f, true);
@@ -1066,6 +1110,7 @@ TEST(LevelSkin, DigestAndKeyDigestIndependent)
     CHECK_EQ(level_skin::keyDigest(inactive), kRefOffsetBasis);
 }
 
+// The key digest ignores previous-frame data.
 TEST(LevelSkin, KeyProjectionExcludesPrevious)
 {
     // keyDigest covers world and the current palette only; previous world and
@@ -1083,6 +1128,7 @@ TEST(LevelSkin, KeyProjectionExcludesPrevious)
     CHECK_EQ(level_skin::keyDigest(sa), ExpectedKeyDigest(sa));
 }
 
+// The first frame seeds previous from world; consecutive frames keep history.
 TEST(LevelSkin, HistoryFirstFrameThenConsecutive)
 {
     History h;
@@ -1101,6 +1147,7 @@ TEST(LevelSkin, HistoryFirstFrameThenConsecutive)
     CHECK(SamePalette(s2.draws[0].previousPalette, a.palette));
 }
 
+// A palette content change keeps continuity.
 TEST(LevelSkin, HistoryPaletteContentChangeKeepsContinuity)
 {
     // The key carries the palette size, not the palette contents: a pose change
@@ -1122,6 +1169,7 @@ TEST(LevelSkin, HistoryPaletteContentChangeKeepsContinuity)
     CHECK(!SamePalette(s2.draws[0].previousPalette, b.palette));
 }
 
+// Key changes reset history and reseed previous.
 TEST(LevelSkin, HistoryKeyChangesReset)
 {
     History h;
@@ -1167,6 +1215,7 @@ TEST(LevelSkin, HistoryKeyChangesReset)
     CHECK(!objectStream.draws[0].history);
 }
 
+// Frame gaps and PiP resolve independently.
 TEST(LevelSkin, HistoryGapAndPipIndependence)
 {
     History h;
@@ -1204,6 +1253,7 @@ TEST(LevelSkin, HistoryGapAndPipIndependence)
     CHECK(SameMatrix(mainE.draws[0].previous, c.world));
 }
 
+// A non-increasing frame is rejected without history.
 TEST(LevelSkin, HistoryNonIncreasingFrame)
 {
     History h;
@@ -1222,6 +1272,7 @@ TEST(LevelSkin, HistoryNonIncreasingFrame)
     CHECK(SameMatrix(s3.draws[0].previous, a.world));
 }
 
+// A generation regression is rejected without history.
 TEST(LevelSkin, HistoryGenerationChanges)
 {
     History h;
@@ -1249,6 +1300,7 @@ TEST(LevelSkin, HistoryGenerationChanges)
     CHECK(SameMatrix(same.draws[0].previous, c.world));
 }
 
+// An empty stream breaks continuity; the next frame restarts.
 TEST(LevelSkin, HistoryEmptyStreamBreaksContinuity)
 {
     History h;
@@ -1271,6 +1323,7 @@ TEST(LevelSkin, HistoryEmptyStreamBreaksContinuity)
     CHECK(!h.resolve(absent, false, 103u));
 }
 
+// A failed resolve leaves the input draw unmutated.
 TEST(LevelSkin, HistoryAtomicFailureNoMutation)
 {
     History h;
@@ -1298,6 +1351,7 @@ TEST(LevelSkin, HistoryAtomicFailureNoMutation)
     CHECK(SameMatrix(s.draws[0].previous, a.world));
 }
 
+// Resolve overwrites hostile previous fields with world data.
 TEST(LevelSkin, HistoryOverwritesInputFields)
 {
     History h;
@@ -1314,6 +1368,7 @@ TEST(LevelSkin, HistoryOverwritesInputFields)
     CHECK(SamePalette(s.draws[0].previousPalette, s.draws[0].palette));
 }
 
+// Clearing drops continuity.
 TEST(LevelSkin, HistoryClearDropsContinuity)
 {
     History h;
@@ -1336,6 +1391,7 @@ TEST(LevelSkin, HistoryClearDropsContinuity)
 }
 } // namespace
 
+// The PN/hands velocity stages share deferred geometry; the pixel shader binds one resource and the hudJitter constant at its offset.
 TEST(LevelSkin, PnHandsVelocityStagesShareDeferredGeometry)
 {
     using Microsoft::WRL::ComPtr;

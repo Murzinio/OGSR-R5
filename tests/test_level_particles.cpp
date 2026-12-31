@@ -17,7 +17,6 @@
 // validation (phase/blend/ordinal/quad/image/vertex rules), reset phase
 // ordering, repeated images permitted, rehash mutation detection.
 // No D3D/device/game state, no huge allocations. Synthetic inputs only.
-// Tests by Nemotron 3 Ultra (NVIDIA, T3 Code).
 
 namespace {
 
@@ -119,6 +118,7 @@ Stream MakeStream(const std::vector<Draw>& draws, bool active = true, uint32_t g
 }
 
 // N7 interactive preview policy tests by GPT-6.3 Astra (Codex).
+// Unsupported draw policies fail.
 TEST(LevelParticles, UnsupportedDrawPolicy) {
     using namespace level_preview;
     for (auto issue : {Issue::Shader, Issue::Projection, Issue::RenderState, Issue::PassLayout,
@@ -134,6 +134,7 @@ TEST(LevelParticles, UnsupportedDrawPolicy) {
     }
 }
 
+// Only single-texture XADD may omit the unbound distortion pass.
 TEST(LevelParticles, OnlySingleTextureXaddCanOmitUnboundDistortion) {
     using level_preview::optionalParticleDistortion;
     constexpr auto shader = "particles\\xadd";
@@ -149,6 +150,7 @@ TEST(LevelParticles, OnlySingleTextureXaddCanOmitUnboundDistortion) {
     CHECK(!optionalParticleDistortion(true, shader, sprite, 1, 0, true));
 }
 
+// Distortion gaps keep the sprite and the later mask ordinal.
 TEST(LevelParticles, DistortionGapKeepsSpriteAndLaterMaskOrdinal) {
     auto img = std::make_shared<const Image>(MakeTinyImage("particles\\gap"));
     Stream stream = MakeStream({
@@ -160,6 +162,7 @@ TEST(LevelParticles, DistortionGapKeepsSpriteAndLaterMaskOrdinal) {
     CHECK(!validate(stream, true));
 }
 
+// Projection gaps preserve adjacent world draws.
 TEST(LevelParticles, ProjectionGapPreservesAdjacentWorldDraws) {
     auto img = std::make_shared<const Image>(MakeTinyImage("particles\\gap"));
     Stream stream = MakeStream({});
@@ -176,6 +179,7 @@ TEST(LevelParticles, ProjectionGapPreservesAdjacentWorldDraws) {
     CHECK(!validate(stream, true));
 }
 
+// Layout and constants are pinned.
 TEST(LevelParticles, LayoutAndConstants) {
     static_assert(sizeof(Vertex) == 24u);
     static_assert(offsetof(Vertex, position) == 0u);
@@ -195,6 +199,7 @@ TEST(LevelParticles, LayoutAndConstants) {
     CHECK(b3 == 3u);
 }
 
+// Vertex hashes match known answers.
 TEST(LevelParticles, HashVerticesKnownAnswers) {
     // Empty stream hashes to offset basis.
     CHECK_EQ(hashVertices({}), kFnvOffsetBasis);
@@ -254,6 +259,7 @@ TEST(LevelParticles, HashVerticesKnownAnswers) {
     }
 }
 
+// A valid stream validates.
 TEST(LevelParticles, ValidateAcceptsValidStream) {
     auto img = std::make_shared<const Image>(MakeTinyImage("particles\\test01"));
     CHECK(validateImage(*img, true));
@@ -265,6 +271,7 @@ TEST(LevelParticles, ValidateAcceptsValidStream) {
     CHECK(validate(s, true));
 }
 
+// Multi-phase streams validate.
 TEST(LevelParticles, ValidateAcceptsMultiPhaseStream) {
     auto img = std::make_shared<const Image>(MakeTinyImage("particles\\multi"));
     CHECK(validateImage(*img, true));
@@ -283,6 +290,7 @@ TEST(LevelParticles, ValidateAcceptsMultiPhaseStream) {
     CHECK(validate(s, true));
 }
 
+// None, back, and front cull modes validate; unknown modes fail.
 TEST(LevelParticles, ValidateChecksCullMode) {
     auto img = std::make_shared<const Image>(MakeTinyImage("particles\\cull"));
     Draw d = MakeDraw(Phase::Sorted, Blend::Alpha, 1, img, 1);
@@ -295,6 +303,7 @@ TEST(LevelParticles, ValidateChecksCullMode) {
     CHECK(!validate(MakeStream({d}), false));
 }
 
+// Repeated images are permitted.
 TEST(LevelParticles, ValidateAcceptsRepeatedImages) {
     auto img = std::make_shared<const Image>(MakeTinyImage("particles\\repeat"));
     CHECK(validateImage(*img, true));
@@ -309,18 +318,21 @@ TEST(LevelParticles, ValidateAcceptsRepeatedImages) {
     CHECK(validate(s, true));
 }
 
+// Inactive streams fail.
 TEST(LevelParticles, ValidateRejectsInactive) {
     auto img = std::make_shared<const Image>(MakeTinyImage("particles\\inactive"));
     Stream s = MakeStream({MakeDraw(Phase::Additive, Blend::Add, 1, img, 1)}, false);
     CHECK(!validate(s, false));
 }
 
+// Zero generations fail.
 TEST(LevelParticles, ValidateRejectsZeroGeneration) {
     auto img = std::make_shared<const Image>(MakeTinyImage("particles\\zero_gen"));
     Stream s = MakeStream({MakeDraw(Phase::Additive, Blend::Add, 1, img, 1)}, true, 0);
     CHECK(!validate(s, false));
 }
 
+// Nonfinite fog planes fail.
 TEST(LevelParticles, ValidateRejectsNonFiniteFogPlane) {
     auto img = std::make_shared<const Image>(MakeTinyImage("particles\\fog_nan"));
     Stream s = MakeStream({MakeDraw(Phase::Additive, Blend::Add, 1, img, 1)});
@@ -331,6 +343,7 @@ TEST(LevelParticles, ValidateRejectsNonFiniteFogPlane) {
     CHECK(!validate(s, false));
 }
 
+// Zero fog-plane xyz fails.
 TEST(LevelParticles, ValidateRejectsZeroFogPlaneXyz) {
     auto img = std::make_shared<const Image>(MakeTinyImage("particles\\fog_zero"));
     Stream s = MakeStream({MakeDraw(Phase::Additive, Blend::Add, 1, img, 1)});
@@ -339,6 +352,7 @@ TEST(LevelParticles, ValidateRejectsZeroFogPlaneXyz) {
     CHECK(!validate(s, false));
 }
 
+// More than 4096 draws fail.
 TEST(LevelParticles, ValidateRejectsTooManyDraws) {
     auto img = std::make_shared<const Image>(MakeTinyImage("particles\\many"));
     std::vector<Draw> draws;
@@ -349,6 +363,7 @@ TEST(LevelParticles, ValidateRejectsTooManyDraws) {
     CHECK(!validate(s, false));
 }
 
+// Out-of-range phases fail.
 TEST(LevelParticles, ValidateRejectsPhaseOutOfRange) {
     auto img = std::make_shared<const Image>(MakeTinyImage("particles\\phase_bad"));
     Draw d = MakeDraw(Phase::Additive, Blend::Add, 1, img, 1);
@@ -360,6 +375,7 @@ TEST(LevelParticles, ValidateRejectsPhaseOutOfRange) {
     CHECK(!validate(s, false));
 }
 
+// Non-ascending phases fail.
 TEST(LevelParticles, ValidateRejectsPhaseNotAscending) {
     auto img = std::make_shared<const Image>(MakeTinyImage("particles\\phase_order"));
     std::vector<Draw> draws;
@@ -369,6 +385,7 @@ TEST(LevelParticles, ValidateRejectsPhaseNotAscending) {
     CHECK(!validate(s, false));
 }
 
+// Overlarge ordinals fail.
 TEST(LevelParticles, ValidateRejectsOrdinalTooLarge) {
     auto img = std::make_shared<const Image>(MakeTinyImage("particles\\ord_big"));
     Draw d = MakeDraw(Phase::Additive, Blend::Add, 65536, img, 1);
@@ -376,6 +393,7 @@ TEST(LevelParticles, ValidateRejectsOrdinalTooLarge) {
     CHECK(!validate(s, false));
 }
 
+// Non-strict ordinals within a phase fail.
 TEST(LevelParticles, ValidateRejectsOrdinalNotStrictWithinPhase) {
     auto img = std::make_shared<const Image>(MakeTinyImage("particles\\ord_not_strict"));
     std::vector<Draw> draws;
@@ -389,6 +407,7 @@ TEST(LevelParticles, ValidateRejectsOrdinalNotStrictWithinPhase) {
     CHECK(!validate(s, false));
 }
 
+// Ordinal resets across phases are allowed.
 TEST(LevelParticles, ValidateRejectsOrdinalResetsAcrossPhases) {
     auto img = std::make_shared<const Image>(MakeTinyImage("particles\\ord_reset"));
     // Phase 1 ordinal 100, Phase 2 ordinal 50 is allowed (reset within new phase).
@@ -399,6 +418,7 @@ TEST(LevelParticles, ValidateRejectsOrdinalResetsAcrossPhases) {
     CHECK(validate(s, false)); // This should PASS - ordinal resets per phase
 }
 
+// Phase 1 needs Add or AlphaAdd blending.
 TEST(LevelParticles, ValidateRejectsPhase1BlendNotAddOrAlphaAdd) {
     auto img = std::make_shared<const Image>(MakeTinyImage("particles\\p1_blend"));
     Draw d = MakeDraw(Phase::Additive, Blend::Alpha, 1, img, 1); // Alpha not allowed in phase 1
@@ -406,6 +426,7 @@ TEST(LevelParticles, ValidateRejectsPhase1BlendNotAddOrAlphaAdd) {
     CHECK(!validate(s, false));
 }
 
+// Phase 2 needs Alpha blending.
 TEST(LevelParticles, ValidateRejectsPhase2BlendNotAlpha) {
     auto img = std::make_shared<const Image>(MakeTinyImage("particles\\p2_blend"));
     Draw d = MakeDraw(Phase::Sorted, Blend::Add, 1, img, 1); // Add not allowed in phase 2
@@ -416,6 +437,7 @@ TEST(LevelParticles, ValidateRejectsPhase2BlendNotAlpha) {
     CHECK(!validate(s, false));
 }
 
+// Phase 3 needs Alpha blending.
 TEST(LevelParticles, ValidateRejectsPhase3BlendNotAlpha) {
     auto img = std::make_shared<const Image>(MakeTinyImage("particles\\p3_blend"));
     Draw d = MakeDraw(Phase::Distortion, Blend::Add, 1, img, 1);
@@ -426,12 +448,14 @@ TEST(LevelParticles, ValidateRejectsPhase3BlendNotAlpha) {
     CHECK(!validate(s, false));
 }
 
+// Null images fail.
 TEST(LevelParticles, ValidateRejectsNullImage) {
     Draw d = MakeDraw(Phase::Additive, Blend::Add, 1, nullptr, 1);
     Stream s = MakeStream({d});
     CHECK(!validate(s, false));
 }
 
+// Invalid images fail.
 TEST(LevelParticles, ValidateRejectsInvalidImage) {
     auto img = std::make_shared<Image>(MakeTinyImage("particles\\bad"));
     img->format = Format::Invalid; // invalid format
@@ -440,6 +464,7 @@ TEST(LevelParticles, ValidateRejectsInvalidImage) {
     CHECK(!validate(s, false));
 }
 
+// Empty vertices fail.
 TEST(LevelParticles, ValidateRejectsEmptyVertices) {
     auto img = std::make_shared<const Image>(MakeTinyImage("particles\\empty_vert"));
     Draw d = MakeDraw(Phase::Additive, Blend::Add, 1, img, 0); // 0 quads = empty
@@ -447,6 +472,7 @@ TEST(LevelParticles, ValidateRejectsEmptyVertices) {
     CHECK(!validate(s, false));
 }
 
+// Non-quad vertex counts fail.
 TEST(LevelParticles, ValidateRejectsVerticesNotMultipleOf4) {
     auto img = std::make_shared<const Image>(MakeTinyImage("particles\\not_mult4"));
     Draw d{};
@@ -464,6 +490,7 @@ TEST(LevelParticles, ValidateRejectsVerticesNotMultipleOf4) {
     CHECK(!validate(s, false));
 }
 
+// Overlarge per-draw quad counts fail.
 TEST(LevelParticles, ValidateRejectsTooManyQuadsPerDraw) {
     auto img = std::make_shared<const Image>(MakeTinyImage("particles\\quads_big"));
     Draw d = MakeDraw(Phase::Additive, Blend::Add, 1, img, 16385); // > 16384
@@ -471,6 +498,7 @@ TEST(LevelParticles, ValidateRejectsTooManyQuadsPerDraw) {
     CHECK(!validate(s, false));
 }
 
+// Overlarge total quad counts fail.
 TEST(LevelParticles, ValidateRejectsTooManyTotalQuads) {
     auto img = std::make_shared<const Image>(MakeTinyImage("particles\\total_quads"));
     std::vector<Draw> draws;
@@ -482,6 +510,7 @@ TEST(LevelParticles, ValidateRejectsTooManyTotalQuads) {
     CHECK(!validate(s, false));
 }
 
+// Nonfinite positions fail.
 TEST(LevelParticles, ValidateRejectsNonFinitePosition) {
     auto img = std::make_shared<const Image>(MakeTinyImage("particles\\pos_nan"));
     Draw d = MakeDraw(Phase::Additive, Blend::Add, 1, img, 1);
@@ -494,6 +523,7 @@ TEST(LevelParticles, ValidateRejectsNonFinitePosition) {
     CHECK(!validate(s, false));
 }
 
+// Nonfinite UVs fail.
 TEST(LevelParticles, ValidateRejectsNonFiniteUv) {
     auto img = std::make_shared<const Image>(MakeTinyImage("particles\\uv_nan"));
     Draw d = MakeDraw(Phase::Additive, Blend::Add, 1, img, 1);
@@ -502,6 +532,7 @@ TEST(LevelParticles, ValidateRejectsNonFiniteUv) {
     CHECK(!validate(s, false));
 }
 
+// Rehash passes through to the image.
 TEST(LevelParticles, ValidateRehashPassesThroughToImage) {
     auto img = std::make_shared<const Image>(MakeTinyImage("particles\\rehash"));
     Draw d = MakeDraw(Phase::Additive, Blend::Add, 1, img, 1);
@@ -519,6 +550,7 @@ TEST(LevelParticles, ValidateRehashPassesThroughToImage) {
     CHECK(!validate(s, true));   // fails with rehash (passed to validateImage)
 }
 
+// Rehash catches image hash mismatches.
 TEST(LevelParticles, ValidateRejectsImageHashMismatchOnRehash) {
     // Image validation DOES check hash on rehash.
     auto img = std::make_shared<const Image>(MakeTinyImage("particles\\img_rehash"));
@@ -541,6 +573,7 @@ TEST(LevelParticles, ValidateRejectsImageHashMismatchOnRehash) {
     CHECK(!validate(s, true));   // fails with rehash
 }
 
+// Empty draws validate.
 TEST(LevelParticles, EmptyDrawsValid) {
     // Empty draws vector is valid per spec.
     Stream s{};
@@ -558,6 +591,7 @@ TEST(LevelParticles, EmptyDrawsValid) {
 } // namespace
 
 // HUD-mode sprites by Claude Sonnet 5.6 (Claude Code).
+// HUD draws need exactly one finite HUD matrix; non-HUD streams and cleared draws fail.
 TEST(LevelParticles, HudMatrixRequiredExactlyForHudDraws) {
     level_particles::Stream s{};
     CHECK(level_particles::validHudMatrix(s));
@@ -577,6 +611,7 @@ TEST(LevelParticles, HudMatrixRequiredExactlyForHudDraws) {
     CHECK(!level_particles::validate(s));
 }
 
+// Cleared HUD payloads are contained and reported once; matrix and liveness residue still fail.
 TEST(LevelParticles, ClearedHudPayloadIsContained) {
     for (const bool hud : {false, true}) {
         level_particles::Stream s{};

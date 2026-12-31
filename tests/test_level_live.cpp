@@ -18,7 +18,7 @@
 // Render-LOD formulas against hand-computed values, the ps_r__LOD_k clamp, window-index
 // rounding, slide-window selection over nonzero-iBase meshes and zero-triangle windows,
 // the LEVELLOD digest and line format, and the selectProgressive rejection paths.
-// The M2 surface cordon gets producer and observer regressions: the known
+// The surface cordon gets producer and observer regressions: the known
 // leaf_wave tree-layout conflict is excluded after validation, the compatible
 // layout and other shaders stay selected, the observer expects no indexed call
 // from the cordoned leaf, rejects one with unexpected_indexed_tree_layout, and
@@ -226,6 +226,7 @@ uint64_t RefHashDraws(const Draw* draws, size_t count)
     return h;
 }
 
+// A clean candidate selects and builds its identity.
 TEST(LevelLive, ClassifySelectsAndBuildsIdentity)
 {
     Catalog cat;
@@ -257,6 +258,7 @@ TEST(LevelLive, ClassifySelectsAndBuildsIdentity)
     CHECK_EQ(draw.indexCount, kIndices);
 }
 
+// A missing binding fails classification.
 TEST(LevelLive, ClassifyMissingBinding)
 {
     Catalog cat;
@@ -273,6 +275,7 @@ TEST(LevelLive, ClassifyMissingBinding)
                           identity, draw, error);
 }
 
+// Excluded layouts and shaders fail closed without errors.
 TEST(LevelLive, ClassifyExclusions)
 {
     Catalog cat;
@@ -295,6 +298,7 @@ TEST(LevelLive, ClassifyExclusions)
                           identity, draw, error);
 }
 
+// Pre-catalog errors fail with their strings.
 TEST(LevelLive, ClassifyPreCatalogErrors)
 {
     Catalog cat;
@@ -316,6 +320,7 @@ TEST(LevelLive, ClassifyPreCatalogErrors)
     CHECK_EQ(error, "catalog_not_ready");
 }
 
+// Post-selection errors fail with their strings.
 TEST(LevelLive, ClassifyPostSelectionErrors)
 {
     Catalog cat;
@@ -358,6 +363,7 @@ TEST(LevelLive, ClassifyPostSelectionErrors)
                        "incomplete_geometry_ids_or_verts", identity, draw, error);
 }
 
+// Stride and buffer mismatches fail with their strings.
 TEST(LevelLive, ClassifyStrideAndBufferErrors)
 {
     Identity identity{};
@@ -426,6 +432,7 @@ TEST(LevelLive, ClassifyStrideAndBufferErrors)
     }
 }
 
+// The sample-frame parser accepts boundary lists.
 TEST(LevelLive, ParseSampleFramesBoundaries)
 {
     uint32_t out[level_live::kMaxSampleFrames];
@@ -451,6 +458,7 @@ TEST(LevelLive, ParseSampleFramesBoundaries)
     CHECK_EQ(error, "invalid_level_live_frames");
 }
 
+// Malformed lists and overflows fail with their strings.
 TEST(LevelLive, ParseSampleFramesMalformedAndOverflow)
 {
     uint32_t out[level_live::kMaxSampleFrames];
@@ -491,6 +499,7 @@ TEST(LevelLive, ParseSampleFramesMalformedAndOverflow)
     CHECK_EQ(out[2], 42u);
 }
 
+// Frame membership is an exact match.
 TEST(LevelLive, ContainsFrame)
 {
     const uint32_t frames[3] = {5, 0, 42};
@@ -501,6 +510,7 @@ TEST(LevelLive, ContainsFrame)
     CHECK(!level_live::containsFrame(nullptr, 3, 5u));
 }
 
+// Valid-by-construction live view for header validation.
 level_view::View MakeGoodLiveView()
 {
     level_view::View v{};
@@ -512,6 +522,7 @@ level_view::View MakeGoodLiveView()
     return v;
 }
 
+// A good live view validates its header; bad paths fail.
 TEST(LevelLive, ValidateLiveHeaderPaths)
 {
     std::string error;
@@ -580,6 +591,7 @@ TEST(LevelLive, ValidateLiveHeaderPaths)
     }
 }
 
+// View-projection words append as hex words.
 TEST(LevelLive, AppendVpWords)
 {
     float vp[16];
@@ -604,6 +616,7 @@ TEST(LevelLive, AppendVpWords)
                     "00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000");
 }
 
+// The draw digest matches an independent FNV-1a64 and changes with order.
 TEST(LevelLive, HashDrawsMatchesIndependentFnvAndOrderMatters)
 {
     Draw draws[3]{};
@@ -626,6 +639,7 @@ TEST(LevelLive, HashDrawsMatchesIndependentFnvAndOrderMatters)
     CHECK_EQ(level_live::hashDraws(draws, 0), 14695981039346656037ULL);
 }
 
+// View lines use the pinned field layout.
 TEST(LevelLive, FormatViewLineLayout)
 {
     Draw draws[2]{};
@@ -786,6 +800,7 @@ void ExpectProgressiveError(const Catalog& cat, uint32_t object, Tweak tweak,
     CHECK_EQ(error, expectedError);
 }
 
+// Screen-area LOD saturates above start and clamps to the floor at and below end.
 TEST(LevelLive, LodFromScreenAreaKnownValues)
 {
     // Hand-computed sqrt(clamp((ssa - end) / (start - end), 0.01, 1)) values.
@@ -812,6 +827,7 @@ TEST(LevelLive, LodFromScreenAreaKnownValues)
     CHECK(std::isnan(level_live::lodFromScreenArea(5.f, 5.f, 5.f)));
 }
 
+// Progressive render LOD clamps low and on negative input.
 TEST(LevelLive, ProgressiveRenderLodClamp)
 {
     // clamp(1 - (1 - lod) * lodK, 0.01, 1) against hand-computed values.
@@ -827,6 +843,7 @@ TEST(LevelLive, ProgressiveRenderLodClamp)
     CHECK_NEAR(level_live::progressiveRenderLod(0.f, -1.f), 1.0, 1e-6);   // k < 0 pushes above 1
 }
 
+// Window indices round from LOD; windowless queries fail.
 TEST(LevelLive, ProgressiveWindowIndexRounding)
 {
     uint32_t lodId = 99;
@@ -872,6 +889,7 @@ TEST(LevelLive, ProgressiveWindowIndexRounding)
     CHECK_EQ(error, "lod_out_of_range");
 }
 
+// Progressive selection chooses the windowed visuals.
 TEST(LevelLive, SelectProgressiveChoosesWindows)
 {
     Catalog cat;
@@ -949,6 +967,7 @@ TEST(LevelLive, SelectProgressiveChoosesWindows)
     }
 }
 
+// Bad progressive queries are rejected with their strings.
 TEST(LevelLive, SelectProgressiveRejections)
 {
     Catalog cat;
@@ -1079,6 +1098,7 @@ TEST(LevelLive, SelectProgressiveRejections)
     CHECK_EQ(draw.indexCount, 0u);
 }
 
+// Absolute index bounds are enforced against the catalog.
 TEST(LevelLive, SelectProgressiveAbsoluteIndexBounds)
 {
     // N3 review follow-up 1: the IB bound must use the widened absolute end
@@ -1129,6 +1149,7 @@ TEST(LevelLive, SelectProgressiveAbsoluteIndexBounds)
     }
 }
 
+// The progressive digest matches an independent FNV-1a64 with zero-count rows kept.
 TEST(LevelLive, HashProgressiveMatchesIndependentFnv)
 {
     level_live::ProgressiveDraw draws[3] = {
@@ -1166,6 +1187,7 @@ TEST(LevelLive, HashProgressiveMatchesIndependentFnv)
     CHECK_EQ(single.state, level_live::hashProgressive(draws + 1, 1));
 }
 
+// LOD lines use the pinned field layout with the hex digest.
 TEST(LevelLive, FormatLodLineLayout)
 {
     level_live::ProgressiveDraw draws[2] = {{3, 0, 1, 0, 12, 9}, {4, 0, 1, 0, 21, 3}};
@@ -1183,7 +1205,7 @@ TEST(LevelLive, FormatLodLineLayout)
     CHECK_EQ(level_live::formatLodLine(0, false, 42, digest), expectedMain);
 }
 
-// --- M2 surface cordon: tree-family leaf_wave layout conflict ----------------
+// --- Surface cordon: tree-family leaf_wave layout conflict ----------------------
 
 constexpr uint32_t kLeafStride = 32;   // pos f3 @0, nrm f3 @12, COLOR0 c4x8 @24, Short2 TEXCOORD0 @28
 constexpr uint32_t kCompatStride = 44; // the known layout plus COLOR1..3 at 32..43
@@ -1232,6 +1254,7 @@ level_geometry::VertexLayout MakeColorOnlyLayout(uint32_t verts)
 //   2: shader 1 vb2 (compatible layout)             6: type 2 shader 1 vb1 (progressive)
 //   3: shader 0 vb1 (default/ on the known layout)  7: shader 1 vb1 again
 //   8: shader 1 vb3 (layout markers missing)
+// Cordon catalog: the known 32-byte leaf layout, its compatible and color-only variants, and prefix/case shader traps.
 bool MakeCordonCatalog(Catalog& cat)
 {
     const std::vector<unsigned char> vb0(kVerts * kStride, 0);
@@ -1295,6 +1318,7 @@ bool MakeCordonCatalog(Catalog& cat)
 }
 
 // A candidate that cleanly selects the given type 0 visual of the cordon catalog.
+// Candidate selecting a type-0 visual of the cordon catalog.
 Candidate MakeCordonCandidate(uint32_t object, uint32_t shaderId, const GeometryRef& ref,
                               uint32_t stride, uint32_t vertexCount)
 {
@@ -1320,6 +1344,7 @@ Candidate MakeCordonCandidate(uint32_t object, uint32_t shaderId, const Geometry
     return in;
 }
 
+// Surface-mode classify that resets identity, draw, and error first.
 Outcome RunSurfaceClassify(const Catalog& cat, const Candidate& in, Identity& identity, Draw& draw,
                            std::string& error)
 {
@@ -1329,6 +1354,7 @@ Outcome RunSurfaceClassify(const Catalog& cat, const Candidate& in, Identity& id
     return level_live::classify(cat, in, identity, draw, error, true);
 }
 
+// Only the known leaf_wave layout on the exact shader is excluded; prefix, case, layout, and shader variants stay selected.
 TEST(LevelLive, SurfaceCordonExcludesOnlyKnownTreeLayout)
 {
     Catalog cat;
@@ -1392,6 +1418,7 @@ TEST(LevelLive, SurfaceCordonExcludesOnlyKnownTreeLayout)
     }
 }
 
+// The exclusion runs after validation, so malformed cordoned data keeps its honest error.
 TEST(LevelLive, SurfaceCordonRunsAfterValidation)
 {
     Catalog cat;
@@ -1428,6 +1455,7 @@ TEST(LevelLive, SurfaceCordonRunsAfterValidation)
     }
 }
 
+// Progressive leaf_wave visuals stay selectable; N3 mode keeps the old default/ gate.
 TEST(LevelLive, SurfaceCordonKeepsProgressiveAndN3)
 {
     Catalog cat;
@@ -1481,10 +1509,11 @@ TEST(LevelLive, SurfaceCordonKeepsProgressiveAndN3)
     }
 }
 
-// --- M2 surface cordon: independent observer ---------------------------------
+// --- Surface cordon: independent observer ---------------------------------------
 
 // The observer reads the level_catalog singleton; build it fresh and clear it
 // around every case.
+// RAII guard rebuilding and clearing the catalog singleton around each observer case.
 struct SingletonCatalogGuard
 {
     Catalog& cat = level_catalog::instance();
@@ -1496,19 +1525,23 @@ unsigned char g_visualToken0, g_visualToken1, g_visualToken2, g_visualToken3, g_
 unsigned char g_vbToken;
 unsigned char g_ibToken;
 
+// Evidence matching the cordon catalog buffers by token pointer.
 class CordonEvidence : public r4live::Evidence
 {
 public:
+    // Vertex-buffer tokens match the cordoned catalog buffers.
     bool normalVbMatches(uint32_t id, const void* ptr) const override
     {
         return (id == 0 || id == 1 || id == 2 || id == 3) && ptr == &g_vbToken;
     }
+    // Index-buffer tokens match the cordoned catalog buffer.
     bool normalIbMatches(uint32_t id, const void* ptr) const override
     {
         return id == 0 && ptr == &g_ibToken;
     }
 };
 
+// Fail unless the report carries exactly the expected reason.
 void ExpectReason(const r4live::Report& r, const char* expected)
 {
     CHECK(r.reason != nullptr);
@@ -1517,6 +1550,7 @@ void ExpectReason(const r4live::Report& r, const char* expected)
 }
 
 // One leaf that issues one indexed call, like the hooked R4 leaf flow.
+// Drive one leaf with a single indexed call, like the hooked R4 leaf flow.
 void DriveLeaf(r4live::Observer& obs, const void* visual, const void* vb, const void* ib,
                unsigned stride, unsigned baseV, unsigned startI, unsigned indexCount)
 {
@@ -1526,6 +1560,7 @@ void DriveLeaf(r4live::Observer& obs, const void* visual, const void* vb, const 
     obs.endLeaf();
 }
 
+// The observer expects no indexed call from the cordoned leaf and keeps the graph valid.
 TEST(LevelLive, ObserverSurfaceTreeCordonExpectsNoIndexedCall)
 {
     SingletonCatalogGuard guard;
@@ -1572,6 +1607,7 @@ TEST(LevelLive, ObserverSurfaceTreeCordonExpectsNoIndexedCall)
     CHECK_EQ(alone.missed.valid, false);
 }
 
+// An indexed call from the cordoned leaf fails with unexpected_indexed_tree_layout.
 TEST(LevelLive, ObserverSurfaceTreeCordonRejectsIndexedCall)
 {
     SingletonCatalogGuard guard;
@@ -1599,6 +1635,7 @@ TEST(LevelLive, ObserverSurfaceTreeCordonRejectsIndexedCall)
     CHECK_EQ(r.missed.valid, false);
 }
 
+// A selected leaf ending without a call fails with leaf_without_indexed and LEVELMISSED context.
 TEST(LevelLive, ObserverSurfaceValidLeafStillFailsWithoutIndexed)
 {
     SingletonCatalogGuard guard;
@@ -1633,6 +1670,7 @@ TEST(LevelLive, ObserverSurfaceValidLeafStillFailsWithoutIndexed)
     CHECK_EQ(r.missed.count, kIndices);
 }
 
+// A compatible-layout leaf without its call fails the same way; with the call it joins the digest.
 TEST(LevelLive, ObserverSurfaceCompatibleTreeLeafKeepsMissingCallFailure)
 {
     SingletonCatalogGuard guard;
@@ -1673,6 +1711,7 @@ TEST(LevelLive, ObserverSurfaceCompatibleTreeLeafKeepsMissingCallFailure)
     CHECK(drawn.digest != 14695981039346656037ULL);
 }
 
+// Without surface mode the cordon does not apply; the leaf stays excluded by the default/ gate.
 TEST(LevelLive, ObserverN3ModeKeepsLeafWaveExcluded)
 {
     SingletonCatalogGuard guard;

@@ -4,8 +4,14 @@
 
 #include <limits>
 
+// CPU tests for the PiP/main tree alpha-ref override: the view threshold wins on a
+// deferred foliage cutout tree, every other draw keeps its binding value, and an
+// out-of-range captured threshold refuses the override. Parity helpers pin the
+// graded enablement matrix for both views.
+
 namespace
 {
+// Deferred PiP foliage cutout tree fixture: view threshold 0.75, binding value 0.5.
 struct CutoutFixture
 {
     level_view::View view{};
@@ -24,6 +30,7 @@ struct CutoutFixture
         binding.alphaRef = 0.5f;
     }
 
+    // Runs the override on the fixture view; empty when the override is refused.
     std::optional<float> select() const
     {
         return level_pip_cutout::selectAlphaRef(view, draw, &tree, binding);
@@ -31,6 +38,7 @@ struct CutoutFixture
 };
 }
 
+// The view threshold wins on a deferred PiP foliage cutout tree, endpoints included; a cleared threshold falls back to the binding.
 TEST(LevelPipCutout, SelectsViewThresholdForDeferredPipTree)
 {
     CutoutFixture f;
@@ -46,6 +54,7 @@ TEST(LevelPipCutout, SelectsViewThresholdForDeferredPipTree)
     CHECK(f.select() == f.binding.alphaRef);
 }
 
+// Non-PiP, non-deferred, non-foliage, null-tree, moved-ordinal, non-cutout and empty-instance draws all keep the binding value.
 TEST(LevelPipCutout, PreservesOtherDraws)
 {
     CutoutFixture f;
@@ -76,6 +85,7 @@ TEST(LevelPipCutout, PreservesOtherDraws)
     CHECK(f.select() == f.binding.alphaRef);
 }
 
+// Out-of-range, infinite and NaN captured thresholds refuse the override.
 TEST(LevelPipCutout, RejectsInvalidCapturedThreshold)
 {
     CutoutFixture f;
@@ -87,6 +97,7 @@ TEST(LevelPipCutout, RejectsInvalidCapturedThreshold)
     }
 }
 
+// The main threshold applies only to the main view on deferred cutout trees; NaN refuses.
 TEST(LevelPipCutout, MainThresholdIsIndependentAndLimitedToDeferredTreeCutouts)
 {
     CutoutFixture f;
@@ -117,6 +128,7 @@ TEST(LevelPipCutout, MainThresholdIsIndependentAndLimitedToDeferredTreeCutouts)
     CHECK(!f.select());
 }
 
+// Graded parity matrix: main needs the wind flag and a set grade char, PiP only the set flag.
 TEST(LevelPipCutout, GradeDefaultsAndExplicitOverrides)
 {
     using level_view::mainTreeParityEnabled;

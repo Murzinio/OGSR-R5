@@ -15,8 +15,6 @@
 // strict stream validation (disabled vs active, sky/dome geometry, indices, images,
 // environment cubes), all bounds and fail-closed rules. No D3D/device/game state,
 // no huge allocations.
-// Tests by Nemotron 3 Ultra (NVIDIA, T3 Code).
-// Environment cube tests by Muse Spark (Meta, T3 Code).
 
 namespace
 {
@@ -162,6 +160,7 @@ Stream MakeActiveCloudsStream()
 
 } // namespace
 
+// FNV-1a vectors match the independent reference.
 TEST(LevelWeather, Fnv1aVectorsMatchIndependentReference)
 {
     for (const FnvVector& v : kFnvVectors) {
@@ -170,12 +169,14 @@ TEST(LevelWeather, Fnv1aVectorsMatchIndependentReference)
     }
 }
 
+// Null pointers with zero length are valid.
 TEST(LevelWeather, HashBytesNullPointerZeroLengthIsValid)
 {
     std::uint64_t h = hashBytes(nullptr, 0);
     CHECK_EQ(h, kFnvOffsetBasis);
 }
 
+// Post-hash mutation requires the rehash flag.
 TEST(LevelWeather, PostHashMutationRequiresRehashFlag)
 {
     Image img = *MakeSkyImage(Format::BC3, 4, true);
@@ -187,6 +188,7 @@ TEST(LevelWeather, PostHashMutationRequiresRehashFlag)
     CHECK(validateImage(img, false));  // rehash=false accepts stale hash (pointer identity not checked)
 }
 
+// Zero hashes are rejected.
 TEST(LevelWeather, InvalidZeroHashRejected)
 {
     Image img = *MakeSkyImage(Format::BC3, 4, true);
@@ -195,6 +197,7 @@ TEST(LevelWeather, InvalidZeroHashRejected)
     CHECK(!validateImage(img, true));
 }
 
+// Bad byte sizes are rejected.
 TEST(LevelWeather, InvalidByteSizeRejected)
 {
     Image img = *MakeSkyImage(Format::BC3, 4, true);
@@ -203,6 +206,7 @@ TEST(LevelWeather, InvalidByteSizeRejected)
     CHECK(!validateImage(img, true));
 }
 
+// BC edges must be multiples of four.
 TEST(LevelWeather, BcEdgesMustBeMultipleOfFour)
 {
     // BC1, BC2, BC3: edge % 4 != 0 -> tightByteCount returns 0 -> validateImage rejects
@@ -214,6 +218,7 @@ TEST(LevelWeather, BcEdgesMustBeMultipleOfFour)
     }
 }
 
+// BGRA/RGBA accept any edge.
 TEST(LevelWeather, BgraRgbaAnyEdge)
 {
     for (std::uint32_t edge = 1; edge <= 16; ++edge) {
@@ -224,6 +229,7 @@ TEST(LevelWeather, BgraRgbaAnyEdge)
     }
 }
 
+// Cube flags validate both ways.
 TEST(LevelWeather, ValidAndInvalidCubeFlags)
 {
     // Cube true only valid with cube images; cube false only with 2D images.
@@ -242,6 +248,7 @@ TEST(LevelWeather, ValidAndInvalidCubeFlags)
     CHECK(!validateImage(badDome, true));
 }
 
+// Embedded-nul names carry length, format, and dimensions.
 TEST(LevelWeather, EmbeddedNulNameLengthFormatDimensions)
 {
     Image img = *MakeSkyImage(Format::BC3, 4, true);
@@ -281,6 +288,7 @@ TEST(LevelWeather, EmbeddedNulNameLengthFormatDimensions)
     CHECK(!validateImage(img, true));
 }
 
+// Disabled streams pass clean and fail dirty.
 TEST(LevelWeather, DisabledStreamCleanPassesDirtyFails)
 {
     Stream clean = MakeDisabledStream();
@@ -320,6 +328,7 @@ TEST(LevelWeather, DisabledStreamCleanPassesDirtyFails)
     CHECK(!validate(dirty, false));
 }
 
+// Cloudless streams need the sky requirements.
 TEST(LevelWeather, ActiveNoCloudsSkyRequirements)
 {
     Stream s = MakeActiveNoCloudsStream();
@@ -397,6 +406,7 @@ TEST(LevelWeather, ActiveNoCloudsSkyRequirements)
     CHECK(!validate(s, true));
 }
 
+// Cloudy streams need the dome requirements.
 TEST(LevelWeather, ActiveCloudsDomeRequirements)
 {
     Stream s = MakeActiveCloudsStream();
@@ -457,6 +467,7 @@ TEST(LevelWeather, ActiveCloudsDomeRequirements)
     CHECK(validate(s, false)); // rehash=false accepts
 }
 
+// Environment cubes are required in both cloud modes.
 TEST(LevelWeather, EnvironmentCubesRequiredBothCloudModes)
 {
     // Missing environment pointer fails with or without clouds.
@@ -499,6 +510,7 @@ TEST(LevelWeather, EnvironmentCubesRequiredBothCloudModes)
     CHECK(validate(s, true));
 }
 
+// Shared image pointers are permitted.
 TEST(LevelWeather, SharedImagePointersPermitted)
 {
     Stream s = MakeActiveNoCloudsStream();
@@ -516,6 +528,7 @@ TEST(LevelWeather, SharedImagePointersPermitted)
     CHECK(validate(s, true));
 }
 
+// Invalid generations, time indices, and faces fail.
 TEST(LevelWeather, InvalidGenerationTimeIndicesFacesFinite)
 {
     Stream s = MakeActiveNoCloudsStream();
@@ -566,6 +579,7 @@ TEST(LevelWeather, InvalidGenerationTimeIndicesFacesFinite)
     CHECK(!validate(s, true));
 }
 
+// No huge allocations occur.
 TEST(LevelWeather, NoHugeAllocations)
 {
     // tightByteCount returns actual byte count; validateImage rejects if > kMaxImageBytes (128 MiB).

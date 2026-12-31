@@ -234,6 +234,7 @@ void MakeTextures(TextureCatalog& tex)
     tex.ready = true;
 }
 
+// Poisoned draw with distinct prime words, so selection must overwrite all of it.
 Draw Sentinel()
 {
     Draw d{};
@@ -254,6 +255,7 @@ Draw Sentinel()
     return d;
 }
 
+// Every draw word matches the sentinel (untouched output check).
 bool SameAsSentinel(const Draw& d)
 {
     const Draw ref = Sentinel();
@@ -263,6 +265,7 @@ bool SameAsSentinel(const Draw& d)
            d.image == ref.image && d.uvOffset == ref.uvOffset && d.distance2 == ref.distance2 && d.lod == ref.lod;
 }
 
+// Set the stream eye position.
 void SetEye(Stream& s, float x, float y, float z)
 {
     s.eye[0] = x;
@@ -270,6 +273,7 @@ void SetEye(Stream& s, float x, float y, float z)
     s.eye[2] = z;
 }
 
+// Set the stream view direction.
 void SetDirection(Stream& s, float x, float y, float z)
 {
     s.direction[0] = x;
@@ -309,6 +313,7 @@ bool MakeGoodStream(const Catalog& cat, const TextureCatalog& tex, Stream& s)
 }
 } // namespace
 
+// A full normal draw selects at UV offset 28.
 TEST(level_wallmark, SelectsFullNormalDrawUv28)
 {
     Catalog cat;
@@ -334,6 +339,7 @@ TEST(level_wallmark, SelectsFullNormalDrawUv28)
     CHECK_EQ(d.lod, -1);
 }
 
+// The UV24 layout selects.
 TEST(level_wallmark, SelectsUv24Layout)
 {
     Catalog cat;
@@ -350,6 +356,7 @@ TEST(level_wallmark, SelectsUv24Layout)
     CHECK_EQ(d.lod, -1);
 }
 
+// Normal geometry wins over the alternate.
 TEST(level_wallmark, PrefersNormalGeometryOverAlternate)
 {
     Catalog cat;
@@ -364,6 +371,7 @@ TEST(level_wallmark, PrefersNormalGeometryOverAlternate)
     CHECK_EQ(d.uvOffset, 24u);
 }
 
+// Progressive windows select per slide window.
 TEST(level_wallmark, SelectsProgressiveWindow)
 {
     Catalog cat;
@@ -406,6 +414,7 @@ TEST(level_wallmark, SelectsProgressiveWindow)
     CHECK_EQ(d.lod, 2);
 }
 
+// Progressive selection ignores alternate geometry.
 TEST(level_wallmark, ProgressiveIgnoresAlternateGeometry)
 {
     Catalog cat;
@@ -422,6 +431,7 @@ TEST(level_wallmark, ProgressiveIgnoresAlternateGeometry)
     CHECK_EQ(d.lod, 0);
 }
 
+// Type-mismatched windows are rejected.
 TEST(level_wallmark, RejectsTypeMismatchedWindows)
 {
     Catalog cat;
@@ -441,6 +451,7 @@ TEST(level_wallmark, RejectsTypeMismatchedWindows)
     CHECK(SameAsSentinel(d));
 }
 
+// Bad slide windows are rejected.
 TEST(level_wallmark, RejectsBadSlideWindow)
 {
     Catalog cat;
@@ -477,6 +488,7 @@ TEST(level_wallmark, RejectsBadSlideWindow)
     CHECK(SameAsSentinel(d));
 }
 
+// Ordinals at the cap are rejected.
 TEST(level_wallmark, RejectsOrdinalAtCap)
 {
     Catalog cat;
@@ -491,6 +503,7 @@ TEST(level_wallmark, RejectsOrdinalAtCap)
     CHECK_EQ(d.ordinal, level_wallmark::kMaxDraws - 1u);
 }
 
+// Invalid distances and render lods are rejected.
 TEST(level_wallmark, RejectsInvalidDistanceAndRenderLod)
 {
     Catalog cat;
@@ -519,6 +532,7 @@ TEST(level_wallmark, RejectsInvalidDistanceAndRenderLod)
     CHECK(level_wallmark::select(cat, tex, 0, kGoodVisual, kImage, 0.f, 1.f, d));
 }
 
+// Unready catalogs are rejected.
 TEST(level_wallmark, RejectsUnreadyCatalogs)
 {
     Catalog cat;
@@ -539,6 +553,7 @@ TEST(level_wallmark, RejectsUnreadyCatalogs)
     CHECK(SameAsSentinel(d));
 }
 
+// Unknown or foreign visuals are rejected.
 TEST(level_wallmark, RejectsUnknownOrForeignVisual)
 {
     Catalog cat;
@@ -555,6 +570,7 @@ TEST(level_wallmark, RejectsUnknownOrForeignVisual)
     CHECK(SameAsSentinel(d));
 }
 
+// Non-full visual types are rejected.
 TEST(level_wallmark, RejectsNonFullVisualTypes)
 {
     Catalog cat;
@@ -569,6 +585,7 @@ TEST(level_wallmark, RejectsNonFullVisualTypes)
     CHECK(SameAsSentinel(d));
 }
 
+// Shader zero and unmatched materials are rejected.
 TEST(level_wallmark, RejectsShaderZeroAndUnmatchedMaterials)
 {
     Catalog cat;
@@ -583,6 +600,7 @@ TEST(level_wallmark, RejectsShaderZeroAndUnmatchedMaterials)
     CHECK(SameAsSentinel(d));
 }
 
+// Images outside texture slot zero are rejected.
 TEST(level_wallmark, RejectsImageOutsideTextureSlotZero)
 {
     Catalog cat;
@@ -604,6 +622,7 @@ TEST(level_wallmark, RejectsImageOutsideTextureSlotZero)
     CHECK(SameAsSentinel(d));
 }
 
+// Alternate-only visuals are rejected.
 TEST(level_wallmark, RejectsAlternateOnlyVisual)
 {
     Catalog cat;
@@ -616,6 +635,7 @@ TEST(level_wallmark, RejectsAlternateOnlyVisual)
     CHECK(SameAsSentinel(d));
 }
 
+// Invalid vertex layouts are rejected.
 TEST(level_wallmark, RejectsInvalidVertexLayouts)
 {
     Catalog cat;
@@ -686,6 +706,7 @@ TEST(level_wallmark, RejectsInvalidVertexLayouts)
     rejectWith(noVerts);
 }
 
+// Out-of-range refs and byte sizes are rejected.
 TEST(level_wallmark, RejectsOutOfRangeRefsAndBytes)
 {
     Catalog cat;
@@ -742,6 +763,7 @@ TEST(level_wallmark, RejectsOutOfRangeRefsAndBytes)
     CHECK(SameAsSentinel(d));
 }
 
+// Failures leave the output untouched.
 TEST(level_wallmark, LeavesOutputUntouchedOnFailure)
 {
     Catalog cat;
@@ -762,6 +784,7 @@ TEST(level_wallmark, LeavesOutputUntouchedOnFailure)
     CHECK(SameAsSentinel(d));
 }
 
+// Zero defaults validate; the cap is pinned.
 TEST(level_wallmark, ZeroDefaultsAndCap)
 {
     Stream s{};
@@ -791,6 +814,7 @@ TEST(level_wallmark, ZeroDefaultsAndCap)
     CHECK_EQ(cap, 4096u);
 }
 
+// Disabled streams with empty catalogs validate.
 TEST(level_wallmark, AcceptsDisabledStreamWithEmptyCatalogs)
 {
     Catalog cat; // not ready, not native
@@ -800,6 +824,7 @@ TEST(level_wallmark, AcceptsDisabledStreamWithEmptyCatalogs)
     CHECK(level_wallmark::validate(Stream{}, Catalog{}, TextureCatalog{}));
 }
 
+// Disabled streams with data are rejected.
 TEST(level_wallmark, RejectsDisabledStreamWithData)
 {
     Catalog cat;
@@ -825,6 +850,7 @@ TEST(level_wallmark, RejectsDisabledStreamWithData)
     CHECK(!level_wallmark::validate(s, cat, tex));
 }
 
+// Active empty streams validate.
 TEST(level_wallmark, AcceptsActiveEmptyStream)
 {
     Catalog cat;
@@ -853,6 +879,7 @@ TEST(level_wallmark, AcceptsActiveEmptyStream)
     CHECK(!level_wallmark::validate(s, notReady, tex));
 }
 
+// Active streams without generation or catalogs are rejected.
 TEST(level_wallmark, RejectsActiveWithoutGenerationOrCatalogs)
 {
     Catalog cat;
@@ -880,6 +907,7 @@ TEST(level_wallmark, RejectsActiveWithoutGenerationOrCatalogs)
     CHECK(level_wallmark::validate(s, cat, tex));
 }
 
+// Bad eye positions or non-unit directions are rejected.
 TEST(level_wallmark, RejectsBadEyeOrDirection)
 {
     Catalog cat;
@@ -933,6 +961,7 @@ void SetViewProjectionCustom(Stream& s, float colX, float colY, float colZ, floa
     std::memcpy(s.viewProjection, m, sizeof(m));
 }
 
+// Realistic view-projection translations validate.
 TEST(level_wallmark, AcceptsRealisticViewProjectionTranslations)
 {
     Catalog cat;
@@ -960,6 +989,7 @@ TEST(level_wallmark, AcceptsRealisticViewProjectionTranslations)
     CHECK(level_wallmark::validate(s, cat, tex));
 }
 
+// Non-unit fourth-column XYZ is rejected.
 TEST(level_wallmark, RejectsNonUnitFourthColumnXYZ)
 {
     Catalog cat;
@@ -983,6 +1013,7 @@ TEST(level_wallmark, RejectsNonUnitFourthColumnXYZ)
     CHECK(!level_wallmark::validate(s, cat, tex));
 }
 
+// Nonfinite view-projections are rejected.
 TEST(level_wallmark, RejectsNonfiniteViewProjection)
 {
     Catalog cat;
@@ -1022,6 +1053,7 @@ TEST(level_wallmark, RejectsNonfiniteViewProjection)
     CHECK(!level_wallmark::validate(s, cat, tex));
 }
 
+// Inactive streams with nonzero data are rejected.
 TEST(level_wallmark, RejectsInactiveStreamWithNonzeroData)
 {
     Catalog cat;
@@ -1061,6 +1093,7 @@ TEST(level_wallmark, RejectsInactiveStreamWithNonzeroData)
     CHECK(level_wallmark::validate(s, cat, tex));
 }
 
+// Ordered streams validate.
 TEST(level_wallmark, AcceptsOrderedStream)
 {
     Catalog cat;
@@ -1077,6 +1110,7 @@ TEST(level_wallmark, AcceptsOrderedStream)
     CHECK_EQ(s.draws[0].lod, -1);
 }
 
+// The cap validates; over cap fails.
 TEST(level_wallmark, AcceptsCapAndRejectsOverCap)
 {
     Catalog cat;
@@ -1099,6 +1133,7 @@ TEST(level_wallmark, AcceptsCapAndRejectsOverCap)
     CHECK(!level_wallmark::validate(s, cat, tex));
 }
 
+// Ordinal gaps and duplicates are rejected.
 TEST(level_wallmark, RejectsOrdinalGapsAndDuplicates)
 {
     Catalog cat;
@@ -1120,6 +1155,7 @@ TEST(level_wallmark, RejectsOrdinalGapsAndDuplicates)
     CHECK(!level_wallmark::validate(gap, cat, tex));
 }
 
+// Decreasing distances are rejected.
 TEST(level_wallmark, RejectsDecreasingDistance)
 {
     Catalog cat;
@@ -1140,6 +1176,7 @@ TEST(level_wallmark, RejectsDecreasingDistance)
     CHECK(!level_wallmark::validate(reordered, cat, tex));
 }
 
+// Forged draw fields are rejected.
 TEST(level_wallmark, RejectsForgedDrawFields)
 {
     Catalog cat;
@@ -1189,6 +1226,7 @@ TEST(level_wallmark, RejectsForgedDrawFields)
     CHECK(!level_wallmark::validate(outOfRange, cat, tex));
 }
 
+// Images and geometry rederive exactly, including the stored lod.
 TEST(level_wallmark, RederivesImageAndGeometryExactly)
 {
     Catalog cat;

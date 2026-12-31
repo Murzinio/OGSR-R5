@@ -14,7 +14,6 @@
 // level_meadow.h: exact struct sizes, byte-level FNV-1a hashes, fast and
 // inspect mesh validation, inactive exact-zero streams, active positive
 // streams and hostile inputs on every clause. No D3D/device/game state.
-// Tests by Muse Spark (Meta, T3 Code).
 
 namespace {
 
@@ -32,6 +31,7 @@ constexpr float kInf = std::numeric_limits<float>::infinity();
 
 static_assert(std::is_same_v<Image, level_model_surface::Image>);
 
+// 4x4 RGBA8 meadow image with a hashed payload.
 std::shared_ptr<const Image> MakeImage(const char* name = "meadow\\grass") {
     auto img = std::make_shared<Image>();
     img->name = name;
@@ -44,6 +44,7 @@ std::shared_ptr<const Image> MakeImage(const char* name = "meadow\\grass") {
     return img;
 }
 
+// Three-vertex test mesh with a hashed payload.
 Mesh MakeMesh() {
     Mesh mesh;
     mesh.vertices.resize(3);
@@ -56,6 +57,7 @@ Mesh MakeMesh() {
     return mesh;
 }
 
+// Test instance row with pinned fields.
 Instance MakeInstance() {
     Instance in;
     for (int j = 0; j < 20; ++j)
@@ -67,6 +69,7 @@ Instance MakeInstance() {
     return in;
 }
 
+// LOD quad with base and hemi images.
 Lod MakeLod(const std::shared_ptr<const Image>& base, const std::shared_ptr<const Image>& hemi) {
     Lod lod;
     lod.base = base;
@@ -79,6 +82,7 @@ Lod MakeLod(const std::shared_ptr<const Image>& base, const std::shared_ptr<cons
     return lod;
 }
 
+// Valid-by-construction active stream with one batch and one LOD.
 Stream MakeValidStream() {
     auto mesh = std::make_shared<Mesh>(MakeMesh());
     auto base = MakeImage("meadow\\grass");
@@ -115,6 +119,7 @@ std::uint64_t RefHashBytes(const void* data, std::size_t size) {
     return state;
 }
 
+// Fold one float as little-endian bytes into the hash state.
 void RefHashFloatLE(float value, std::uint64_t& state) {
     std::uint32_t bits = 0;
     std::memcpy(&bits, &value, sizeof(bits));
@@ -126,6 +131,7 @@ void RefHashFloatLE(float value, std::uint64_t& state) {
 
 } // namespace
 
+// Structure sizes are pinned.
 TEST(LevelMeadowSizes, StructSizes) {
     std::size_t vertexSize = sizeof(Vertex);
     std::size_t instanceSize = sizeof(Instance);
@@ -135,11 +141,13 @@ TEST(LevelMeadowSizes, StructSizes) {
     CHECK(lodSize == 76u);
 }
 
+// The empty mesh is the offset basis.
 TEST(LevelMeadowHash, EmptyMeshIsOffsetBasis) {
     Mesh mesh;
     CHECK_EQ(level_meadow::hashMesh(mesh), 14695981039346656037ULL);
 }
 
+// Hash bytes are tight little-endian.
 TEST(LevelMeadowHash, TightLittleEndianBytes) {
     Mesh mesh;
     mesh.vertices.resize(1);
@@ -162,6 +170,7 @@ TEST(LevelMeadowHash, TightLittleEndianBytes) {
     CHECK_EQ(level_meadow::hashMesh(mesh), RefHashBytes(tight, sizeof(tight)));
 }
 
+// Hashes are order- and content-sensitive.
 TEST(LevelMeadowHash, OrderAndContentSensitive) {
     Mesh a = MakeMesh();
     Mesh b = a;
@@ -173,12 +182,14 @@ TEST(LevelMeadowHash, OrderAndContentSensitive) {
     CHECK(level_meadow::hashMesh(a) != level_meadow::hashMesh(c));
 }
 
+// Positive meshes pass fast and inspect paths.
 TEST(LevelMeadowMesh, PositiveFastAndInspect) {
     const Mesh mesh = MakeMesh();
     CHECK(level_meadow::validateMesh(mesh, false));
     CHECK(level_meadow::validateMesh(mesh, true));
 }
 
+// Hostile counts fail.
 TEST(LevelMeadowMesh, HostileCounts) {
     Mesh mesh = MakeMesh();
     Mesh empty;
@@ -201,6 +212,7 @@ TEST(LevelMeadowMesh, HostileCounts) {
     (void)mesh;
 }
 
+// The fast path skips deep checks.
 TEST(LevelMeadowMesh, FastSkipsDeepChecks) {
     Mesh mesh = MakeMesh();
     mesh.vertices[0].data[0] = kNaN;
@@ -210,6 +222,7 @@ TEST(LevelMeadowMesh, FastSkipsDeepChecks) {
     CHECK(!level_meadow::validateMesh(mesh, true));  // inspect catches it
 }
 
+// Inspect catches each deep fault.
 TEST(LevelMeadowMesh, InspectCatchesEachDeepFault) {
     Mesh badVert = MakeMesh();
     badVert.vertices[1].data[3] = kInf;
@@ -222,12 +235,14 @@ TEST(LevelMeadowMesh, InspectCatchesEachDeepFault) {
     CHECK(!level_meadow::validateMesh(badHash, true));
 }
 
+// Inactive defaults validate.
 TEST(LevelMeadowStream, InactiveDefaultValid) {
     Stream stream;
     CHECK(level_meadow::validate(stream, false));
     CHECK(level_meadow::validate(stream, true));
 }
 
+// Inactive streams reject any residue.
 TEST(LevelMeadowStream, InactiveRejectsAnyResidue) {
     Stream gen;
     gen.generation = 1;
@@ -249,12 +264,14 @@ TEST(LevelMeadowStream, InactiveRejectsAnyResidue) {
     CHECK(!level_meadow::validate(lists, false));
 }
 
+// Active positives validate.
 TEST(LevelMeadowStream, ActivePositive) {
     const Stream stream = MakeValidStream();
     CHECK(level_meadow::validate(stream, false));
     CHECK(level_meadow::validate(stream, true));
 }
 
+// Active empty lists are legal.
 TEST(LevelMeadowStream, ActiveEmptyListsLegal) {
     Stream stream;
     stream.active = true;
@@ -263,6 +280,7 @@ TEST(LevelMeadowStream, ActiveEmptyListsLegal) {
     CHECK(level_meadow::validate(stream, true));
 }
 
+// Hostile scalars fail.
 TEST(LevelMeadowStream, HostileScalars) {
     Stream noGen = MakeValidStream();
     noGen.generation = 0;
@@ -296,6 +314,7 @@ TEST(LevelMeadowStream, HostileScalars) {
     CHECK(!level_meadow::validate(gr, false));
 }
 
+// Batch ordering and owners are enforced.
 TEST(LevelMeadowStream, BatchOrderingAndOwners) {
     auto meshA = std::make_shared<Mesh>(MakeMesh());
     auto meshB = std::make_shared<Mesh>(MakeMesh());
@@ -341,6 +360,7 @@ TEST(LevelMeadowStream, BatchOrderingAndOwners) {
     (void)meshA;
 }
 
+// Batch counts are bounded.
 TEST(LevelMeadowStream, BatchCountsBounded) {
     Stream empty = MakeValidStream();
     empty.batches[0].instances.clear();
@@ -367,6 +387,7 @@ TEST(LevelMeadowStream, BatchCountsBounded) {
     CHECK(!level_meadow::validate(total, false));
 }
 
+// Instance words are always checked.
 TEST(LevelMeadowStream, InstanceWordsAlwaysChecked) {
     for (int word = 0; word < 20; ++word) {
         if (word == 13 || word == 14 || word == 15 || word == 19)
@@ -403,6 +424,7 @@ TEST(LevelMeadowStream, InstanceWordsAlwaysChecked) {
     CHECK(!level_meadow::validate(nullBase, false));
 }
 
+// LOD groups validate.
 TEST(LevelMeadowStream, LodGroups) {
     auto base = MakeImage();
     auto hemi = MakeImage("meadow\\hemi");
@@ -444,6 +466,7 @@ TEST(LevelMeadowStream, LodGroups) {
     CHECK(!level_meadow::validate(tooMuch, false));
 }
 
+// The bender count matches the R4 visit loop, clamped at 16.
 TEST(LevelMeadowStream, BenderCountIsTheNumberOfBendersR4sLoopVisits) {
     for (float y : {0.0f, 0.5f, 1.0f, 8.0f, 8.5f, 15.999f, 16.0f}) {
         int visited = 0;
@@ -453,6 +476,7 @@ TEST(LevelMeadowStream, BenderCountIsTheNumberOfBendersR4sLoopVisits) {
     }
 }
 
+// Nonfinite screen sizes draw nothing.
 TEST(LevelMeadow, LodWithNonFiniteScreenSizeDrawsNothing)
 {
     CHECK(level_meadow::lodDraws(0.f));
@@ -462,6 +486,7 @@ TEST(LevelMeadow, LodWithNonFiniteScreenSizeDrawsNothing)
     CHECK(!level_meadow::lodDraws(-std::numeric_limits<float>::infinity()));
 }
 
+// LOD skips report growth and reloads after a level load.
 TEST(LevelMeadow, LodSkipsReportOnGrowthAndAgainAfterALevelLoad)
 {
     level_meadow::LodSkips skips;
