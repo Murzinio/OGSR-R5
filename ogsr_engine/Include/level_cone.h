@@ -113,9 +113,23 @@ float4 PSMain(Vertex i) : SV_Target
     depth = depth < 1e-4f ? 10000.0f : depth;
     depth = min(depth, i.hpos.w);
     float3 end = float3(i.clip.xy / i.clip.w * viewTan * depth, depth);
+    // Match combine_peak.ps: use all eight samples inside the attenuation sphere.
+    float rayLength = length(end);
+    float3 ray = end / rayLength;
+    float3 offset = -lightPosition;
+    float b = dot(offset, ray);
+    float discriminant = b * b - (dot(offset, offset) - 1.0f / invDistance2);
+    if (discriminant <= 0.0f)
+        return float4(0, 0, 0, 0);
+    float radiusAlongRay = sqrt(discriminant);
+    float first = max(-b - radiusAlongRay, 0.0f);
+    float last = min(-b + radiusAlongRay, rayLength);
+    if (last <= first)
+        return float4(0, 0, 0, 0);
+
     const uint steps = 8;
-    float3 stride = normalize(end) * (length(end) / steps);
-    float3 at = stride * start;
+    float3 stride = ray * ((last - first) / steps);
+    float3 at = ray * first + stride * start;
     float light = 0.0f;
     [loop] for (uint n = 0; n < steps; ++n)
     {
