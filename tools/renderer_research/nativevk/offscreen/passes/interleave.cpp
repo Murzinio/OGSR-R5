@@ -24,11 +24,13 @@ namespace
 constexpr VkFormat kScene = VK_FORMAT_R16G16B16A16_SFLOAT, kMask = VK_FORMAT_R8G8B8A8_UNORM,
                    kDepthFormat = VK_FORMAT_D32_SFLOAT, kPosition = VK_FORMAT_R32G32B32A32_SFLOAT;
 
+// The two readbacks of one draw: scene and mask bytes.
 struct Images
 {
     std::vector<uint8_t> scene, mask;
 };
 
+// Draws the interleaved particle/transparent lists in the scene and mask stages and returns both readbacks.
 Images draw(const offscreen::Device& device, const gamevk::Textures& textures, bool reversed)
 {
     fx::Scene scene(reversed);

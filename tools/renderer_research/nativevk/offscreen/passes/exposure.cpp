@@ -24,6 +24,7 @@ namespace
 constexpr VkImageLayout kWrite = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
                         kRead = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
 
+// Reads the nine exposure tolerance values; throws when the file does not hold exactly nine.
 std::map<std::string, double> tolerances()
 {
     std::ifstream file(EXPOSURE_TOLERANCE);
@@ -36,18 +37,21 @@ std::map<std::string, double> tolerances()
     return values;
 }
 
+// One frame's readbacks: bloom, both luminance steps, both tone-mapped images and the adaptation scale.
 struct Measured
 {
     std::vector<uint8_t> bloom, lum64, lum8, mapped[2]; // mapped: ACES, then without
     float scale = 0.f;
 };
 
+// Frame order variants: R4's order, or the planted tone-map-first order.
 enum class Order
 {
     R4,
     TonemapFirst // tone map before the exposure chain, from the second frame
 };
 
+// Runs all six frames through the exposure chain in order, swapping the adaptation state between frames.
 std::vector<Measured> draw(const offscreen::Device& device, const gamevk::ExposureFaults& faults, Order order)
 {
     std::vector<std::unique_ptr<pass_common::Image>> scenes;
@@ -99,6 +103,7 @@ std::vector<Measured> draw(const offscreen::Device& device, const gamevk::Exposu
     return out;
 }
 
+// Pixels whose tone-mapped colour or kept alpha differs from the CPU tonemap of the same scene texel.
 uint32_t wrongPixels(const std::vector<uint8_t>& got, const std::vector<uint16_t>& scene, float scale, bool aces,
     std::map<std::string, double>& t)
 {

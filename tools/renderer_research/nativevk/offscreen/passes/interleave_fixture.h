@@ -29,6 +29,7 @@ constexpr uint32_t kSceneSource = 3, kMaskSource = 7;
 // The glass images, then an opaque red and an opaque green for the distortion
 // particles, so that their order shows in the mask.
 constexpr uint32_t kImageCount = glass::ImageCount + 2;
+// Image texel by id: the glass images, then the opaque red and green that make particle order visible.
 inline glass::Texel image(uint32_t id)
 {
     if (id < glass::ImageCount)
@@ -39,6 +40,7 @@ inline glass::Texel image(uint32_t id)
 constexpr uint32_t kImage[4]{glass::BaseHalf, glass::BaseHalf, glass::ImageCount, glass::ImageCount + 1};
 constexpr uint32_t kParticleColour[4]{sprite::kColourA, sprite::kColourB, sprite::kWhite, sprite::kWhite};
 
+// The interleaved scene: the glass base plus four particles bracketing its two transparent draws.
 struct Scene
 {
     glass::Scene base;

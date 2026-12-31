@@ -23,6 +23,7 @@ namespace
 constexpr VkFormat kScene = VK_FORMAT_R16G16B16A16_SFLOAT, kMask = VK_FORMAT_R8G8B8A8_UNORM,
                    kDepthFormat = VK_FORMAT_D32_SFLOAT;
 
+// Uploads count 1x1 images under consecutive ids and seals the set for sampling.
 void upload(gamevk::Textures& textures, const fx::Texel* texels, uint32_t count)
 {
     for (uint32_t id = 0; id < count; ++id)
@@ -47,17 +48,20 @@ void uploadCube(gamevk::Textures& textures)
     textures.seal();
 }
 
+// The two readbacks of one draw: scene and distortion-mask bytes.
 struct Images
 {
     std::vector<uint8_t> scene, mask; // readback bytes
 };
 
+// Borrowed texture sets and the cube view a draw reads; the caller keeps them alive across the draw.
 struct Resources
 {
     const gamevk::Textures &images, &levelTextures;
     VkImageView cube;
 };
 
+// Draws one fixture scene in the scene and mask stages and returns both readbacks for exact tile comparison.
 Images draw(const offscreen::Device& device, const Resources& resources, fx::Fault fault, float mipBias = 0.f,
     bool varyingUv = false)
 {

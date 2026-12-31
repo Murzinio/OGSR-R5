@@ -10,11 +10,13 @@ namespace display
 {
 struct Image; // display_expect.h
 
+// Sun-shaft draw settings for one frame; intensity already includes R4's factor.
 struct SunShafts
 {
     float intensity, length, radius; // intensity includes R4's factor 3.3
 };
 
+// One screen-space sun-flare sprite: world corners, vertex colour and its image.
 struct FlareQuad
 {
     float corners[4][4]; // world xyz, w = 1; strip with UVs (0,0) (0,1) (1,0) (1,1)
@@ -22,6 +24,7 @@ struct FlareQuad
     const Image* image;
 };
 
+// All display-pass settings for one frame. Pointers borrow the caller's data and must outlive the pass calls.
 struct Display
 {
     const SunShafts* shafts; // null: R4 draws none this frame

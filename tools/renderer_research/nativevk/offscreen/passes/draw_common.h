@@ -8,6 +8,7 @@
 
 namespace pass_common
 {
+// Half float to float. Exponent 31 (inf or NaN) becomes NaN; the sign is kept.
 inline float fromHalf(uint16_t h)
 {
     const int exponent = (h >> 10) & 31, mantissa = h & 1023;
@@ -16,6 +17,7 @@ inline float fromHalf(uint16_t h)
     return exponent == 31 ? NAN : (h & 0x8000 ? -value : value);
 }
 
+// Rendering attachment for a target in the given layout; always stores, with the caller's load op.
 inline VkRenderingAttachmentInfo attachment(const gamevk::Target& target, VkImageLayout layout,
     VkAttachmentLoadOp load)
 {
@@ -27,6 +29,7 @@ inline VkRenderingAttachmentInfo attachment(const gamevk::Target& target, VkImag
     return info;
 }
 
+// Clears one square rect of one attachment inside the current rendering; the caller keeps the layout valid.
 inline void clearSquare(VkCommandBuffer command, uint32_t x, uint32_t y, uint32_t edge, VkImageAspectFlags aspect,
     const VkClearValue& value)
 {

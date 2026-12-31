@@ -38,6 +38,7 @@ enum class Control : uint32_t
     VertexSwizzled,  // vert with a swizzle it does not have
     Count
 };
+// Report name of a control, indexed by its enum value.
 inline const char* name(Control c)
 {
     static constexpr const char* names[] = {"none", "cull_none", "depth_always", "rain_off", "height_fog_off",
@@ -48,6 +49,7 @@ inline const char* name(Control c)
 
 // ---- inputs ----
 
+// One of the five input patterns (base, normal, noise, rain, caustics) as an 8x8 RGBA8 texture.
 inline Texture pattern(uint32_t which)
 {
     Texture t{kEdge, std::vector<uint8_t>(kEdge * kEdge * 4)};
@@ -81,6 +83,7 @@ inline std::array<uint8_t, 4> cubeColour(uint32_t cube, uint32_t face)
     return cube ? std::array<uint8_t, 4>{c[1], c[2], c[0], 255} : std::array<uint8_t, 4>{c[0], c[1], c[2], 255};
 }
 
+// One constant-colour rectangle of a prefilled plane; later bands overwrite earlier ones.
 struct Band
 {
     Rect rect;
@@ -97,10 +100,12 @@ inline std::vector<Band> positionBands() // only z is read
         {{176, 0, 80, kHeight}, {0, 0, 11.f, 0}},
         {{0, 144, 128, 48}, {0, 0, 5.f, 0}}};     // shallow near the camera
 }
+// Accum plane bands: black, with a lit quarter on the left.
 inline std::vector<Band> accumBands()
 {
     return {{{0, 0, kWidth, kHeight}, {0, 0, 0, 0}}, {{0, 0, 112, kHeight}, {0.25f, 0.25f, 0.25f, 0}}};
 }
+// Scene plane bands: a flat colour with a checker of brighter squares.
 inline std::vector<Band> sceneBands()
 {
     std::vector<Band> bands{{{0, 0, kWidth, kHeight}, {0.25f, 0.5f, 0.75f, 1}}};
@@ -110,6 +115,7 @@ inline std::vector<Band> sceneBands()
                 {static_cast<float>(x / 32 + 1) / 8.f, static_cast<float>(y / 32 + 1) / 8.f, 0.125f, 1}});
     return bands;
 }
+// Flattens bands into a full plane, in order, so later bands win where they overlap.
 inline std::vector<std::array<float, 4>> plane(const std::vector<Band>& bands)
 {
     std::vector<std::array<float, 4>> out(kPixels);
@@ -146,7 +152,8 @@ struct Scene // frame pointers refer into the scene: do not copy
     Scene& operator=(const Scene&) = delete;
 };
 
-// rain false: the dry scene.
+// Builds the forward scene (water, vertex and light-plane draws plus atmosphere); rain false gives the dry
+// scene, and a control plants its fault.
 inline void build(Scene& s, Control control = Control::None, bool rain = true)
 {
     s.vertices.clear();
@@ -255,6 +262,7 @@ inline void build(Scene& s, Control control = Control::None, bool rain = true)
 
 // ---- the expectation ----
 
+// Small 2- and 3-component float vectors for the CPU expectation's vector math below.
 struct F2
 {
     float x, y;
@@ -284,12 +292,14 @@ inline float smooth(float a, float b, float v)
 inline float sign(float v) { return static_cast<float>((v > 0.f) - (v < 0.f)); }
 inline F3 xyz(const float* p) { return {p[0], p[1], p[2]}; }
 
+// CPU inputs of one expectation: the five pattern textures and the position, accum and scene planes.
 struct Inputs
 {
     Texture textures[5]{pattern(0), pattern(1), pattern(2), pattern(3), pattern(4)};
     std::vector<std::array<float, 4>> position = plane(positionBands()), accum = plane(accumBands()),
                                       scene = plane(sceneBands());
 };
+// Nearest plane texel at a UV, clamped to the plane; the reference stays valid while the plane lives.
 inline const std::array<float, 4>& point(const std::vector<std::array<float, 4>>& p, F2 uv)
 {
     const int x = std::clamp(static_cast<int>(std::floor(uv.x * kWidth)), 0, static_cast<int>(kWidth) - 1);
@@ -302,6 +312,7 @@ inline F3 sampleRgb(const Texture& t, F2 uv)
     return {v[0], v[1], v[2]};
 }
 
+// CPU shading context of one expectation: the inputs, the pass constants and the cube-edge flag shadeWater sets.
 struct Context
 {
     const Inputs& in;
@@ -347,6 +358,7 @@ struct Context
         const auto colour = cubeColour(cube, static_cast<uint32_t>(axis * 2 + (component < 0.f)));
         return {colour[0] / 255.f, colour[1] / 255.f, colour[2] / 255.f};
     }
+    // Sky colour in a direction: rotates the direction, blends the two cubes and applies the sky tint.
     F3 sky(F3 dir)
     {
         const float s = std::sin(-c.skyColor[3]), co = std::cos(-c.skyColor[3]);
@@ -363,6 +375,7 @@ struct Context
         return tint * both;
     }
 
+    // Marches a reflection ray over the position plane in 16 steps; returns the hit UV and depth, or zero.
     F3 traceRay(F3 start, F3 dir, float noise) const
     {
         const F3 end = start + dir * 150.f;
@@ -421,6 +434,7 @@ struct Context
         return behind;
     }
 
+    // Animated ripple offset from three rain-texture layers; fades out past a surface depth of 15.
     F2 ripples(F2 uv, float intensity, float surface) const
     {
         const float fade = 15.f - surface;
@@ -448,21 +462,25 @@ struct WaterVertex
 {
     float values[22]; // tbase 2, tnorm 4, T.z.. frame 9, v2point 3, view 3, fog 1
 };
+// One shaded texel's colour, before blending into the expectation.
 struct Shaded
 {
     std::array<float, 4> colour;
 };
 
+// Interpolated water inputs of one pixel, in the vertex shader's output layout.
 struct Water
 {
     float tbase[2], tnorm[4], m1[3], m2[3], m3[3], v2point[3], viewPos[3], light[3], fog;
 };
 static_assert(sizeof(Water) == 25 * sizeof(float));
+// Interpolated inputs of one vertex or light-plane pixel.
 struct Solid
 {
     float uv[2], light[3], fog, fade;
 };
 
+// CPU water shading for one pixel; nudge perturbs the view position for the stability re-checks in expected().
 inline std::array<float, 4> shadeWater(Context& x, const Water& i, F2 uv, float nudge)
 {
     const forward_plan::Constants& c = x.c;
@@ -540,6 +558,7 @@ inline std::array<float, 4> shadeWater(Context& x, const Water& i, F2 uv, float 
     return {acc.x, acc.y, acc.z, fogging * fogging * border};
 }
 
+// CPU expectation: colour texels, the scored mask and covered/unscored plus per-kind pixel counts.
 struct Image
 {
     std::vector<std::array<float, 4>> colour;
@@ -547,16 +566,19 @@ struct Image
     size_t covered = 0, unscored = 0, water = 0, vertex = 0, plane = 0;
 };
 
+// Comparison limits read from the tolerance file; see load().
 struct Tolerance
 {
     double edgePx = 0, absolute = 0, relative = 0, maxUnscored = 0, minControlPixels = 0;
 };
+// Reads the five forward tolerance keys; false leaves the pass to fail before drawing.
 inline bool load(const std::string& path, Tolerance& out)
 {
     return raster_fixture::load(path,
         {{"edge_px", &out.edgePx}, {"absolute", &out.absolute}, {"relative", &out.relative},
             {"max_unscored", &out.maxUnscored}, {"min_control_pixels", &out.minControlPixels}});
 }
+// True when all four channels are within the absolute-plus-relative tolerance.
 inline bool same(const float* a, const float* b, const Tolerance& t)
 {
     for (int c = 0; c < 4; ++c)

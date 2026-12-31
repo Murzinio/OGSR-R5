@@ -40,6 +40,7 @@ enum class Control : uint32_t
     NoAlign,     // terrain align word zero
     Count
 };
+// Report name of a control, indexed by its enum value; the static_assert below keeps the table in step.
 inline const char* name(Control c)
 {
     static constexpr const char* names[] = {
@@ -48,6 +49,7 @@ inline const char* name(Control c)
     return names[static_cast<uint32_t>(c)];
 }
 
+// One RGBA8 fixture texture with a single mip, edge texels square.
 struct Texture
 {
     uint32_t edge = 0;
@@ -109,6 +111,7 @@ inline std::array<float, 4> sample(const Texture& t, float u, float v, float wei
     return out;
 }
 
+// Grass vertex: position plus misc, whose first two words are the uv.
 struct Vertex
 {
     float position[3], misc[3];
@@ -131,6 +134,7 @@ struct Scene // frame pointers refer into the scene: do not copy
     Scene& operator=(const Scene&) = delete;
 };
 
+// Appends one 20-word grass instance: scale/translation rows, hemi, alpha, wave flag and ground normal.
 inline void addInstance(std::vector<float>& out, float scale, float tx, float ty, float tz, float hemi, float alpha,
     float wave, float gx, float gy, float gz)
 {
@@ -138,6 +142,7 @@ inline void addInstance(std::vector<float>& out, float scale, float tx, float ty
     out.insert(out.end(), words, words + 20);
 }
 
+// Fills both grass batches, their instances, benders and wind; a control changes only its planted input.
 inline void build(Scene& s, Control control = Control::None)
 {
     const auto vertex = [](float x, float y, float u, float v) { return Vertex{{x, y, 0.f}, {u, v, 0.f}}; };
@@ -201,11 +206,13 @@ inline void build(Scene& s, Control control = Control::None)
     s.projection[14] = -kNear;
 }
 
+// Comparison limits read from the tolerance file; see load().
 struct Tolerance
 {
     double edgePx = 0, alphaBand = 0, albedoCodes = 0, normal = 0, depth = 0, ndc = 0, maxUnscored = 0;
     uint32_t minControlPixels = 0;
 };
+// Reads the eight grass tolerance values; false on a short or invalid file, so the pass fails first.
 inline bool load(const std::string& path, Tolerance& out)
 {
     std::ifstream file(path);
@@ -307,6 +314,7 @@ inline Float3 worldPosition(const Scene& s, const Texture& flow, const Vertex& v
     return p;
 }
 
+// CPU expectation across the four planes, with the scored mask and covered/unscored counts.
 struct Image
 {
     std::vector<uint32_t> id;
@@ -323,6 +331,7 @@ struct Image
     }
 };
 
+// Rasterises every grass instance on the CPU, with alpha and Bayer tests, into the four expected planes.
 inline Image expected(const Scene& s, const Tolerance& tolerance, bool cullBack)
 {
     Image out;
@@ -429,6 +438,7 @@ inline Image expected(const Scene& s, const Tolerance& tolerance, bool cullBack)
     return out;
 }
 
+// Half float to float, keeping inf; used to compare the position plane.
 inline float halfToFloat(uint16_t h)
 {
     const int exponent = (h >> 10) & 31, mantissa = h & 1023;
@@ -468,6 +478,7 @@ inline uint32_t differing(const Image& want, const Planes& got, const Tolerance&
     return wrong;
 }
 
+// Converts an expectation into the readback layout, packing position into halves beside the surface word.
 inline Planes planesOf(const Image& image)
 {
     Planes out{image.id, image.albedo, std::vector<uint16_t>(kPixels * 4), image.depth};

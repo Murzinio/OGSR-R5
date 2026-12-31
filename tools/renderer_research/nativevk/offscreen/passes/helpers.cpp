@@ -13,6 +13,7 @@ namespace
 {
 constexpr uint32_t kEdge = 64;
 
+// Pipeline objects created by the pass; the destructor destroys only the ones that were created.
 struct Objects
 {
     VkDevice device;

@@ -24,6 +24,7 @@ constexpr float kDepthMargin = 0.0001f;
 constexpr float kAffects = 0.2f;
 constexpr Rect kOccluder{150, 40, 40, 100};
 
+// Planted faults for the emissive controls; each must move at least the tolerance file's pixel count.
 enum class Control : uint32_t
 {
     None,
@@ -34,6 +35,7 @@ enum class Control : uint32_t
     SwapModes,    // lamp and emissive exchanged
     Count
 };
+// Report name of a control, indexed by its enum value; the static_assert below keeps the table in step.
 inline const char* name(Control c)
 {
     static constexpr const char* names[] = {
@@ -42,6 +44,7 @@ inline const char* name(Control c)
     return names[static_cast<uint32_t>(c)];
 }
 
+// The one fixture texture: a red/green ramp over blue, opaque everywhere.
 inline Texture texture()
 {
     Texture t{kTextureEdge, std::vector<uint8_t>(kTextureEdge * kTextureEdge * 4)};
@@ -79,6 +82,7 @@ struct Scene // frame pointers refer into the scene: do not copy
     Scene& operator=(const Scene&) = delete;
 };
 
+// Fills a scene with the two meshes, bone palette and four draws; a control changes only its planted input.
 inline void build(Scene& s, Control control = Control::None)
 {
     projection(s.viewProjection);
@@ -132,10 +136,12 @@ inline void build(Scene& s, Control control = Control::None)
     s.emissive = {s.draws, kDraws, control == Control::AffectsZero ? 0.f : kAffects};
 }
 
+// Comparison limits read from the tolerance file; see load().
 struct Tolerance
 {
     double edgePx = 0, absolute = 0, relative = 0, maxUnscored = 0, minControlPixels = 0;
 };
+// Reads the five emissive tolerance keys; false leaves the pass to fail before drawing.
 inline bool load(const std::string& path, Tolerance& out)
 {
     return raster_fixture::load(path, {{"edge_px", &out.edgePx}, {"accum_absolute", &out.absolute},
@@ -143,6 +149,7 @@ inline bool load(const std::string& path, Tolerance& out)
         {"min_control_pixels", &out.minControlPixels}});
 }
 
+// CPU expectation: accumulator texels, the scored mask and its covered/unscored counts.
 struct Image
 {
     std::vector<float> accum; // RGBA
@@ -150,6 +157,7 @@ struct Image
     size_t covered = 0, unscored = 0;
 };
 
+// Rasterises every draw on the CPU over the prefill, applying skinning, the occluder and the mode formulas.
 inline Image expected(const Scene& s, const Tolerance& t, Control control = Control::None)
 {
     Image out{std::vector<float>(kPixels * 4), std::vector<uint8_t>(kPixels, 1)};
@@ -227,6 +235,7 @@ inline Image expected(const Scene& s, const Tolerance& t, Control control = Cont
     return out;
 }
 
+// Scored pixels whose four channels are not all within the absolute-plus-relative tolerance.
 inline uint32_t differing(const Image& want, const std::vector<float>& got, const Tolerance& t)
 {
     uint32_t wrong = 0;

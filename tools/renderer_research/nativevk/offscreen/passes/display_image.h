@@ -12,6 +12,8 @@ namespace pass_common
 class Image
 {
 public:
+    // Creates a device-local sampled image and uploads texels through staging in one waited submit, so the
+    // caller's texel buffer may be reused on return. Left shader-read-only. require() throws on Vulkan failure.
     Image(const offscreen::Device& device, VkFormat format, uint32_t width, uint32_t height, const void* texels,
         size_t bytes)
         : device_(device.device)

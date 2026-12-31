@@ -99,6 +99,7 @@ inline uint16_t half(float value) // exact values only
     return static_cast<uint16_t>(((bits >> 16) & 0x8000u) | ((((bits >> 23) & 0xffu) - 112u) << 10) |
         ((bits >> 13) & 0x3ffu));
 }
+// Half float to float, with inf and NaN kept; used for the accumulation readback.
 inline float fromHalf(uint16_t h)
 {
     const uint32_t sign = h >> 15, exponent = (h >> 10) & 31u, mantissa = h & 1023u;
@@ -112,6 +113,7 @@ inline float fromHalf(uint16_t h)
     return sign ? -value : value;
 }
 
+// The flat synthetic G-buffer in host memory: object ids, albedo/gloss and encoded position per pixel.
 struct GBuffer
 {
     std::vector<uint32_t> id;
@@ -136,6 +138,7 @@ struct GBuffer
     }
 };
 
+// Owns the uploaded G-buffer planes, cookie images, shadow array, output target and the local-light pass.
 struct Harness
 {
     const offscreen::Device& device;
@@ -146,6 +149,7 @@ struct Harness
     gamevk::Target out;
     gamevk::LocalLightPass pass;
 
+    // Uploads the G-buffer and both cookie images; the shadow array and targets start empty.
     explicit Harness(const offscreen::Device& d)
         : device(d), id(d, VK_FORMAT_R32_UINT, data.id.data(), kPixels * 4),
           albedo(d, VK_FORMAT_R8G8B8A8_UNORM, data.albedo.data(), kPixels * 4),
@@ -168,6 +172,7 @@ struct Harness
         cookies.seal();
     }
 
+    // Uploads one shadow layer per array slice over a cleared array, leaving it depth-read-only.
     void uploadShadows(const std::vector<local_fixture::ShadowLayer>& layers)
     {
         constexpr size_t edge = local_fixture::kArrayEdge, texels = edge * edge;
@@ -251,6 +256,7 @@ struct Harness
     }
 };
 
+// Decodes the RGB channels of an RGBA16F readback to floats, dropping alpha.
 inline std::vector<float> rgb(const std::vector<uint8_t>& bytes)
 {
     std::vector<float> values(kPixels * 3);

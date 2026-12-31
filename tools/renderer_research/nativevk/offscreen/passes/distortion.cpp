@@ -20,6 +20,7 @@ namespace
 constexpr VkFormat kColor = VK_FORMAT_R16G16B16A16_SFLOAT, kMask = VK_FORMAT_R8G8B8A8_UNORM,
                    kPosition = VK_FORMAT_R32G32B32A32_SFLOAT;
 
+// Fills the three inputs tile by tile, records the distortion draw once and returns the output readback bytes.
 std::vector<uint8_t> draw(const offscreen::Device& device, fx::Fault fault)
 {
     const gamevk::Target mask(device.physical, device.device, kMask, fx::kSize, fx::kSize);

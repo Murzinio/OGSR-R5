@@ -34,6 +34,7 @@ void upload(gamevk::Textures& textures, uint32_t id, uint32_t image, bool mips)
 }
 
 template <class T>
+// Reads a target back as typed texels in the caller's element type.
 std::vector<T> plane(const offscreen::Device& device, const gamevk::Target& target, VkImageLayout layout)
 {
     const std::vector<uint8_t> bytes = offscreen::readback(device, target, layout);
