@@ -3,7 +3,7 @@ import csv
 from pathlib import Path
 import sys
 
-from audit_stationary import ROOT
+from audit_stationary import ROOT, historical_bench
 from opaque_ledger import digest
 import twin
 
@@ -16,7 +16,7 @@ def audit(archive):
     for row in rows:
         directory = archive / row['run']
         log = directory / 'game.log'
-        bench, = directory.glob('*.bench.csv')
+        bench = historical_bench(directory)
         if digest(log) != row['log'] or digest(bench) != row['csv']:
             raise ValueError(f'archive drift {directory}')
         lines = log.read_text(encoding='utf-8').splitlines()

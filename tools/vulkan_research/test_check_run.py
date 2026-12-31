@@ -31,7 +31,7 @@ VALIDATION = ["x R5VK game validation layer VK_LAYER_KHRONOS_validation spec 1 i
               UPLOAD_ON]
 def log(vk, frames=FRAMES, captured=(5,)):
     lines = ["x CommandLine: [a.exe -renderer_r5_vk -vk_validation -vk_collect]" if vk
-             else "x CommandLine: [a.exe -nodlssg]"]
+             else "x CommandLine: [a.exe -r4_reference_pose]"]
     if vk:
         lines += VALIDATION
     if vk:

@@ -7,13 +7,25 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools/renderer_research/overlap"))
+sys.path.insert(0, str(ROOT / "tools/renderer_research/timing"))
 import attachments
+import replay_timing
 import selection
+
+
+def historical_bench(folder):
+    """Return the unique old bench CSV; never substitute measured timing rows."""
+    if any(replay_timing.is_timing_path(path.name) for path in folder.iterdir()):
+        replay_timing.require_historical_metrics()
+    benches = list(folder.glob("*.bench.csv"))
+    if len(benches) != 1:
+        raise ValueError(f"{folder}: historical bench CSV unavailable; expected exactly one, found {len(benches)}")
+    return benches[0]
 
 
 def audit(folder, row):
     log = folder / "game.log"
-    bench, = folder.glob("*.bench.csv")
+    bench = historical_bench(folder)
     for path, key in ((log, "log"), (bench, "csv")):
         if hashlib.sha256(path.read_bytes()).hexdigest() != row[key]:
             raise ValueError(f"{path} hash mismatch")

@@ -18,7 +18,10 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 OVERLAP = HERE.parent / "renderer_research" / "overlap"
+TIMING = HERE.parent / "renderer_research" / "timing"
 sys.path.insert(0, str(OVERLAP))
+sys.path.insert(0, str(TIMING))
+import replay_timing  # noqa: E402
 import freeze  # noqa: E402
 import motion  # noqa: E402
 import selection  # noqa: E402
@@ -45,7 +48,7 @@ def sha(data):
 
 def expected_arguments(offset, lens_trace=False):
     """Exact command line run_capture.ps1 -Moving builds; keep in sync with it."""
-    return ("-nodlssg -r4_stationary -r4_snapshot -r4_freeze -r4_freeze_motion"
+    return ("-r4_stationary -r4_snapshot -r4_freeze -r4_freeze_motion"
             + (" -r4_lens_trace" if lens_trace else "")
             + f" -r4_draw_capture -r4_draw_offset {offset}"
             + r" -immersion_replay immersion_replay\r5_motion.imr"
@@ -155,9 +158,20 @@ def verify(directory, expect_vs=None, expect_ps=None, digest=DIGEST, require_dig
     for suffix in SUFFIXES:
         names |= {f"draw.bin.{suffix}", f"draw.bin.{suffix}.provenance"}
     present = {p.name for p in d.iterdir()} - {"moving.json"}
-    csvs = {n for n in present if n.endswith(".bench.csv")}
-    require(len(csvs) == 1 and next(iter(csvs)).startswith("r5_motion_"), "expected one r5_motion bench CSV")
-    require(present == names | csvs, "unexpected output file set")
+    require(not any(n.lower().endswith((".bench.csv", ".route.csv")) for n in present),
+            "historical bench or route CSV is not a moving timing input")
+    timing_files = [p for p in d.iterdir() if replay_timing.is_timing_path(p.name)]
+    replay_files = [p for p in d.iterdir() if replay_timing.is_replay_path(p.name)]
+    require(len(timing_files) == 1 and len(replay_files) == 1,
+            "expected one normal replay CSV and one timing CSV")
+    timing_path, replay_path = timing_files[0], replay_files[0]
+    require(timing_path.name.startswith("r5_motion_") and replay_path.name.startswith("r5_motion_"),
+            "expected r5_motion normal and timing CSVs")
+    require(replay_timing.replay_path_for(timing_path).name == replay_path.name,
+            "normal and timing CSVs are not siblings")
+    names |= {timing_path.name, replay_path.name}
+    require(present == names, "unexpected output file set")
+    measured = replay_timing.load_run(d / "game.log", timing_path, replay_path)
     archives = [(d / f"draw.bin.{s}").read_bytes() for s in SUFFIXES]
     with (d / "game.log").open(encoding="utf-8") as stream:
         report = motion.analyze(stream, archives)
@@ -198,7 +212,10 @@ def verify(directory, expect_vs=None, expect_ps=None, digest=DIGEST, require_dig
                               "cache": [[s["cache"] for s in st] for st in stages]},
                   archives={f"draw.bin.{s}": sha(a) for s, a in zip(SUFFIXES, archives)},
                   inputs={k: run[k] for k in ("exe_sha256", "imr_sha256", "profile_sha256", "save_sha256")},
-                  offset=offset)
+                  offset=offset,
+                  measured_timing={"frames": len(measured["timing_rows"]),
+                                   "csv": timing_path.name, "replay_csv": replay_path.name,
+                                   "historical_exclusions": measured["historical_exclusions"]})
     return report
 
 

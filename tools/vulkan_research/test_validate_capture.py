@@ -1,0 +1,144 @@
+"""Offline negative fixtures for measured Vulkan capture consumers."""
+
+import contextlib
+import csv
+import io
+import json
+from pathlib import Path
+import tempfile
+import unittest
+
+import audit_stationary
+import validate_capture
+import replay_timing
+import verify_proof
+
+
+class MeasuredCaptureTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.dir = Path(self.temp.name)
+        self.write()
+
+    def write(self):
+        stem = "r4_static_20261231_000000"
+        self.replay = self.dir / f"{stem}.csv"
+        self.timing = self.dir / f"{stem}.timing.csv"
+        markers = ("seg:still", "seg_end")
+        timing_rows = []
+        replay_rows = []
+        for index, marker in enumerate(markers):
+            timing_rows.append({
+                "engine_frame": str(100 + index), "replay_frame": str(index),
+                "play_frame": str(index), "frame_ms": str(10 + index),
+                "seg_name": "still" if index == 0 else "", "marker": marker,
+                "flash": "0", "zoomed": "1" if index == 0 else "0",
+                "last_sample": "1" if index == 1 else "0",
+            })
+            replay_rows.append({
+                "frame": str(index), "t_ms": str(index * 10), "dt": "0.01",
+                "zoom": "1" if index == 0 else "0", "z": "0", "pip": "0",
+                "in_dx": "0", "in_dy": "0", "cam_yaw": "0", "cam_pitch": "0",
+                "actions": "", "marker": marker,
+            })
+        for path, columns, rows in ((self.timing, replay_timing.TIMING_COLUMNS, timing_rows),
+                                    (self.replay, replay_timing.REPLAY_COLUMNS, replay_rows)):
+            with path.open("w", encoding="utf-8", newline="") as stream:
+                writer = csv.DictWriter(stream, fieldnames=columns, lineterminator="\n")
+                writer.writeheader()
+                writer.writerows(rows)
+        lines = [f"immersion_replay: start r4_static.imr csv={self.replay}"]
+        lines += [f"immersion_replay: marker {marker} frame={index}"
+                  for index, marker in enumerate(markers)]
+        lines += [f"immersion_timing: done frames=2 csv={self.timing}",
+                  f"immersion_replay: done frames=2 csv={self.replay}"]
+        (self.dir / "game.log").write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+    def reset(self):
+        for path in self.dir.iterdir():
+            path.unlink()
+        self.write()
+
+    def test_fixed_vulkan_schema_and_proof_row(self):
+        measured = validate_capture.validate_capture(self.dir)
+        self.assertEqual(len(measured["timing_rows"]), 2)
+        self.assertEqual([row["pip"] for row in measured["replay_rows"]], ["0", "0"])
+        self.assertEqual([row["z"] for row in measured["replay_rows"]], ["0", "0"])
+        timing, replay, _, row = verify_proof.measured_replay_row(self.dir, 101)
+        self.assertEqual((timing, replay), (self.timing, self.replay))
+        self.assertEqual((row["play_frame"], row["zoomed"]), ("1", "0"))
+        with self.assertRaisesRegex(ValueError, "engine frame 999"):
+            verify_proof.measured_replay_row(self.dir, 999)
+
+    def test_proof_rejects_ambiguous_csvs(self):
+        extra = self.dir / "extra.csv"
+        extra.write_text("extra\n")
+        with self.assertRaisesRegex(ValueError, "exactly one normal replay CSV"):
+            verify_proof.measured_replay_row(self.dir, 100)
+        extra.unlink()
+        (self.dir / "extra.route.csv").write_text("route\n")
+        with self.assertRaisesRegex(ValueError, "route CSV"):
+            verify_proof.measured_replay_row(self.dir, 100)
+
+    def test_fail_closed_negative_fixtures(self):
+        cases = {
+            "missing normal": (lambda: self.replay.unlink(), "exactly one normal replay CSV"),
+            "empty timing": (lambda: self.timing.write_bytes(b""), "empty CSV"),
+            "malformed header": (lambda: self.replay.write_text(
+                self.replay.read_text().replace(",z,pip,", ",z,", 1)), "expected header"),
+            "partial rows": (lambda: self.timing.write_text(
+                "\n".join(self.timing.read_text().splitlines()[:-1]) + "\n"), "row counts"),
+            "stale marker": (lambda: (self.dir / "game.log").write_text(
+                (self.dir / "game.log").read_text().replace("marker seg_end frame=1",
+                                                             "marker seg_end frame=0")),
+                             "marker frames"),
+            "historical bench": (lambda: (self.dir / "old.bench.csv").write_text("old\n"),
+                                 "historical bench CSV"),
+            "route CSV": (lambda: (self.dir / "old.route.csv").write_text("old\n"), "route CSV"),
+            "second timing": (lambda: (self.dir / "second.timing.csv").write_text("second\n"),
+                              "exactly one normal replay CSV"),
+            "non-sibling": (lambda: self.replay.rename(self.dir / "other.csv"), "not siblings"),
+            "truncated": (lambda: self.timing.write_bytes(self.timing.read_bytes().rstrip(b"\n")),
+                          "truncated CSV"),
+        }
+        for name, (mutate, message) in cases.items():
+            with self.subTest(name):
+                self.reset()
+                mutate()
+                with self.assertRaisesRegex(ValueError, message):
+                    validate_capture.validate_capture(self.dir)
+
+    def test_measured_proof_cannot_match_historical_pin(self):
+        measured = {"stages": [], "cold": {"measured_timing": True}, "warm": {}}
+        with self.assertRaises(replay_timing.HistoricalMetricsUnavailable):
+            verify_proof.check_pin(measured, {"stages": []})
+        historical = {"stages": [], "cold": {}, "warm": {}}
+        with self.assertRaisesRegex(ValueError, "evidence differs from pin"):
+            verify_proof.check_pin(historical, {"stages": []})
+
+    def test_historical_audit_requires_bench_csv(self):
+        with self.assertRaises(replay_timing.HistoricalMetricsUnavailable):
+            audit_stationary.historical_bench(self.dir)
+        for path in self.dir.iterdir():
+            path.unlink()
+        with self.assertRaisesRegex(ValueError, "found 0"):
+            audit_stationary.historical_bench(self.dir)
+        bench = self.dir / "one.bench.csv"
+        bench.write_text("one\n")
+        self.assertEqual(audit_stationary.historical_bench(self.dir), bench)
+        (self.dir / "two.bench.csv").write_text("two\n")
+        with self.assertRaisesRegex(ValueError, "found 2"):
+            audit_stationary.historical_bench(self.dir)
+
+    def test_cli_reports_measured_exclusions(self):
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            self.assertEqual(validate_capture.main([str(self.dir)]), 0)
+        report = json.loads(output.getvalue())
+        self.assertEqual(report["frames"], 2)
+        self.assertTrue(report["historical_exclusions"])
+
+
+if __name__ == "__main__":
+    unittest.main()

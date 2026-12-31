@@ -1,5 +1,6 @@
 """Offline tests for moving.py. Run: python -B tools/vulkan_research/moving_test.py"""
 import contextlib
+import csv
 import hashlib
 import io
 import json
@@ -41,8 +42,37 @@ class VerifyTests(unittest.TestCase):
     def write(self, run=None, prov=None):
         d = self.dir
         (d / "run.json").write_text(json.dumps(run or make_run()))
-        (d / "game.log").write_text("log\n")
-        (d / "r5_motion_20261213_000000.bench.csv").write_text("x\n")
+        stem = "r5_motion_20261213_000000"
+        self.replay = d / (stem + ".csv")
+        self.timing = d / (stem + ".timing.csv")
+        markers = ("seg:still", "seg_end")
+        timing_rows = []
+        replay_rows = []
+        for index, marker in enumerate(markers):
+            timing_rows.append({
+                "engine_frame": str(100 + index), "replay_frame": str(index),
+                "play_frame": str(index), "frame_ms": str(10 + index),
+                "seg_name": "still" if index == 0 else "", "marker": marker,
+                "flash": "0", "zoomed": "1" if index == 0 else "0",
+                "last_sample": "1" if index == 1 else "0",
+            })
+            replay_rows.append({
+                "frame": str(index), "t_ms": str(index * 10), "dt": "0.01",
+                "zoom": "1" if index == 0 else "0", "z": "0", "pip": "0",
+                "in_dx": "0", "in_dy": "0", "cam_yaw": "0", "cam_pitch": "0",
+                "actions": "", "marker": marker,
+            })
+        for path, columns, rows in ((self.timing, moving.replay_timing.TIMING_COLUMNS, timing_rows),
+                                    (self.replay, moving.replay_timing.REPLAY_COLUMNS, replay_rows)):
+            with path.open("w", encoding="utf-8", newline="") as stream:
+                writer = csv.DictWriter(stream, fieldnames=columns)
+                writer.writeheader()
+                writer.writerows(rows)
+        lines = [f"immersion_replay: start r5_motion.imr csv={self.replay}"]
+        lines += [f"immersion_replay: marker {marker} frame={index}" for index, marker in enumerate(markers)]
+        lines += [f"immersion_timing: done frames=2 csv={self.timing}",
+                  f"immersion_replay: done frames=2 csv={self.replay}"]
+        (d / "game.log").write_text("\n".join(lines) + "\n", encoding="utf-8")
         for i, s in enumerate(moving.SUFFIXES):
             (d / f"draw.bin.{s}").write_bytes(bytes([i]) * 8)
             (d / f"draw.bin.{s}.provenance").write_text((prov or {}).get(s, provenance()))
@@ -108,9 +138,18 @@ class VerifyTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.verify()
 
-    def test_second_csv(self):
-        (self.dir / "r5_motion_20261213_000001.bench.csv").write_text("y\n")
-        with self.assertRaisesRegex(ValueError, "bench CSV"):
+    def test_second_timing_csv(self):
+        (self.dir / "r5_motion_20261213_000001.timing.csv").write_text("y\n")
+        with self.assertRaisesRegex(ValueError, "timing CSV"):
+            self.verify()
+
+    def test_complete_measured_triple_is_required(self):
+        self.replay.unlink()
+        with self.assertRaisesRegex(ValueError, "normal replay CSV"):
+            self.verify()
+        self.write()
+        self.timing.write_bytes(b"")
+        with self.assertRaisesRegex(ValueError, "empty CSV"):
             self.verify()
 
     def test_provenance_mismatch(self):

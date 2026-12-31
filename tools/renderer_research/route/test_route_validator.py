@@ -27,7 +27,7 @@ PROFILE_TEMPLATE = HERE / "profile.template.json"
 CORDON_PROFILE = HERE / "profiles" / "cordon.json"
 PREVIEW_PROFILE = HERE / "profiles" / "cordon-vulkan-n0-preview.json"
 CORDON_IMR = HERE / "fixtures" / "cordon.imr"
-CORDON_IMR_SHA256 = "ce35bb79d0cd6ded20c2296e851a6e7087d9458b1e94c3067765e6e79e18c296"
+CORDON_IMR_SHA256 = "33f69ace9f9dd2d8812c87edda0719b41174b53fedf29ab6493fedd83e56af71"
 # Real capture made before the camera-sector column existed (actor sector 4294967295 on every row). Not committed.
 NEG_CONTROL = Path(os.environ.get("ROUTE_NEG_CONTROL", "E:/Build/native-N0-20261213/walk1/walk1_20261213_111557.csv.route.csv"))
 DT = 1.0 / 60.0
@@ -1346,7 +1346,8 @@ class VulkanPreview(Base):
     def test_preview_fixture_is_the_frozen_cordon_script(self):
         self.assertEqual(hashlib.sha256(CORDON_IMR.read_bytes()).hexdigest(), CORDON_IMR_SHA256)
         lines = CORDON_IMR.read_bytes().decode("utf-8").splitlines()
-        self.assertIn("cmd pip_bench replay", lines)
+        self.assertNotIn("cmd pip_bench replay", lines)
+        self.assertIn("cmd immersion_route_capture 1", lines)
         self.assertNotIn("cmd r_3dss_pip 0", lines)  # PiP is switched off in the install config, not in the script
         for m in json.loads(PREVIEW_PROFILE.read_text())["required_markers"]:
             self.assertIn("marker " + m, lines)

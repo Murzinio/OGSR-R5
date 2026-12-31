@@ -50,11 +50,11 @@ PREFIX = "[14.12.26 22:00:00.000] [1234] "
 BOOT_DEV = 29
 SMALL_PLAYS = 24
 SMALL_SAMPLES = (2, 5, 9, 15, 20)
-CMD_R4 = ("-nodlssg -r4_live_world -r4_surface -r4_ordered -immersion_sim -immersion_reference "
+CMD_R4 = ("-r4_live_world -r4_surface -r4_ordered -immersion_sim -immersion_reference "
           "-immersion_replay immersion_replay\\cordon-hands.imr -start server(test/single/alife/load) "
           "client(localhost) -r4_foliage -r4_atmosphere -r4_rigid -r4_rigid_control -r4_skin "
           "-level_hands -level_light_inputs")
-CMD_VK = ("-nodlssg -renderer_r5_vk -vk_validation -vk_controls -vk_world -vk_textures -vk_surface -vk_live "
+CMD_VK = ("-renderer_r5_vk -vk_validation -vk_controls -vk_world -vk_textures -vk_surface -vk_live "
           "-immersion_sim -immersion_reference -immersion_replay immersion_replay\\cordon-hands.imr "
           "-start server(test/single/alife/load) client(localhost) -vk_foliage -vk_atmosphere -vk_rigid "
           "-vk_skin -level_hands -level_light_inputs")
@@ -798,9 +798,9 @@ class PairTests(Case):
              r"hands control argument -r4_rigid_control missing"),
             ("vk hands argument missing", base[0], edit(base[1], " -vk_skin", ""),
              r"hands argument -vk_skin missing"),
-            ("vulkan argument in the reference", edit(base[0], "-nodlssg", "-nodlssg -vk_world"), base[1],
+            ("vulkan argument in the reference", edit(base[0], "-immersion_sim", "-immersion_sim -vk_world"), base[1],
              r"Vulkan arguments in the reference"),
-            ("r4 argument in the vulkan run", base[0], edit(base[1], "-nodlssg", "-nodlssg -r4_skin"),
+            ("r4 argument in the vulkan run", base[0], edit(base[1], "-immersion_sim", "-immersion_sim -r4_skin"),
              r"R4 arguments in the Vulkan run"),
             ("renderer independent argument differs", base[0],
              edit(base[1], "-immersion_sim", "-immersion_sim -extra"),
@@ -859,9 +859,9 @@ class EngineCommandTests(Case):
                     self.fixture(r4, vk).verify()
 
     def test_engine_tolerant_duplicates_still_pass(self):
-        # The engine treats a repeated -start, -nodlssg, -r4_live_world,
-        # -vk_live or -vk_surface as harmless; the checker must stay that lenient.
-        for flag in ("-start", "-nodlssg", "-r4_live_world", "-vk_live", "-vk_surface"):
+        # The engine treats a repeated -start, -r4_live_world, -vk_live or
+        # -vk_surface as harmless; the checker must stay that lenient.
+        for flag in ("-start", "-r4_live_world", "-vk_live", "-vk_surface"):
             with self.subTest(flag):
                 r4, vk = self.both_sides("duplicate", flag)
                 self.assertTrue(self.fixture(r4, vk).verify()["ok"])

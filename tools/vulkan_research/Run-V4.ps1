@@ -50,7 +50,7 @@ if ($Route) {
     if (-not $PSBoundParameters.ContainsKey('Play')) { throw '-Route needs -Play: an OGSR+GA copy with test.sav' }
     $repo = "$PSScriptRoot\..\renderer_research"
     $fixture, $digest, $frameList = if ($Route -eq 'stock') {
-        "$repo\route\fixtures\cordon.imr", 'CE35BB79D0CD6DED20C2296E851A6E7087D9458B1E94C3067765E6E79E18C296', '250,800,1769'
+        "$repo\route\fixtures\cordon.imr", '33F69ACE9F9DD2D8812C87EDDA0719B41174B53FEDF29AB6493FEDD83E56AF71', '250,800,1769'
     } else {
         # The torch is on for plays 490 through 759.
         "$repo\level_action\cordon-hands.imr", '90A97DE7300E906F45EE9556BDC6A660DD312432887E0EB91AF8B062FC2D8466', '250,490,710,759'
@@ -184,7 +184,7 @@ foreach ($name in $Only) {
     }
     else {
         $game = "$Play\bin_x64\xrEngine.exe"
-        $argLine = "-ltx v4.ltx -bg_window -nodlssg -immersion_sim -immersion_reference -immersion_replay $Replay " +
+        $argLine = "-ltx v4.ltx -bg_window -immersion_sim -immersion_reference -immersion_replay $Replay " +
             "-r4_reference_pose $(if ($NoGrass) { '-r4_no_grass ' })-r4_attach_dump_frames $Frames -r4_attach_dump_dir $outDir\dump -start $Start"
         if ($argLine.Length + $game.Length + 3 -ge 511) { throw 'argument line too long' }
         if ($DryRun) { "${name}: $argLine"; continue }

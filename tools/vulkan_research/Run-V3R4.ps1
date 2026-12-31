@@ -64,7 +64,7 @@ $runs = @(
 foreach ($r in $runs) {
     $outDir = "$OutRoot\$Prefix-$($r.Name)"
     $game = "$Play\bin_x64\xrEngine.exe"
-    $argLine = "-ltx $($r.Ltx) -bg_window -nodlssg -immersion_sim -immersion_reference -immersion_replay b.imr " +
+    $argLine = "-ltx $($r.Ltx) -bg_window -immersion_sim -immersion_reference -immersion_replay b.imr " +
         "-r4_reference_pose $($r.Switches)-r4_attach_dump_frames $Frames -r4_attach_dump_dir $outDir\dump " +
         "-start server(all/single/alife/load) client(localhost)"
     if ($argLine.Length + $game.Length + 3 -ge 511) { throw 'argument line too long' }

@@ -17,7 +17,7 @@ foreach($file in $src,$lib){if(!(Test-Path -LiteralPath $file -PathType Leaf)){t
         $staged+=$exe
         [IO.File]::Copy($lib,$dll,$false)
         $staged+=$dll
-        $proc=Start-Process -FilePath $exe -ArgumentList '-nodlssg -renderer_r5_vk -r5_yard' -WorkingDirectory $bin -Wait -PassThru
+        $proc=Start-Process -FilePath $exe -ArgumentList '-renderer_r5_vk -r5_yard' -WorkingDirectory $bin -Wait -PassThru
         if($proc.ExitCode){throw "Yard exit $($proc.ExitCode)"}
     } finally {
         if($proc -and !$proc.HasExited){$proc.WaitForExit()}

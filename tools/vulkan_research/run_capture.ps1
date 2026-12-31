@@ -83,10 +83,10 @@ $baseline = Get-Content 'E:/Build/r4-p3-freeze-8a0cc05c7-0/LN64/run.json' -Raw |
 if ($profileHash -ne $baseline.profile_sha256 -or $saveHash -ne $baseline.save_sha256 -or $replayHash -ne $(if ($Moving) { $imrPinned } else { $baseline.imr_sha256 })) { throw 'Unexpected stationary inputs' }
 if ((Get-PSDrive D).Free -lt 20GB -or (Get-PSDrive E).Free -lt 20GB) { throw 'Insufficient capture reserve' }
 [IO.Directory]::CreateDirectory($outPath) | Out-Null
-$arguments = '-nodlssg -r4_stationary -r4_snapshot -r4_freeze -r4_draw_capture -r4_draw_offset 64 -immersion_replay immersion_replay\r4_static.imr -start server(test/single/alife/load) client(localhost)'
+$arguments = '-r4_stationary -r4_snapshot -r4_freeze -r4_draw_capture -r4_draw_offset 64 -immersion_replay immersion_replay\r4_static.imr -start server(test/single/alife/load) client(localhost)'
 $captureOrdinal = if ($LinkedLens) { 2 } elseif ($Moving) { $Ordinal } else { 0 }
 if ($Moving) {
-    $arguments = '-nodlssg -r4_stationary -r4_snapshot -r4_freeze -r4_freeze_motion' + $(if ($LensTrace) { ' -r4_lens_trace' } else { '' }) +
+    $arguments = '-r4_stationary -r4_snapshot -r4_freeze -r4_freeze_motion' + $(if ($LensTrace) { ' -r4_lens_trace' } else { '' }) +
         " -r4_draw_capture -r4_draw_offset $Offset -immersion_replay immersion_replay\r5_motion.imr -start server(test/single/alife/load) client(localhost)"
 }
 if ($LinkedLens) {
@@ -166,7 +166,7 @@ if ($Precise) {
             if ((Get-FileHash -LiteralPath $staged -Algorithm SHA256).Hash -ne $replayHash) { throw 'Staged replay differs from the pinned script.' }
         }
         $beforeLogs = @(Get-ChildItem -LiteralPath $logs -File -Filter 'xray*.log' | ForEach-Object Name)
-        $beforeCsv = @(Get-ChildItem -LiteralPath $replayDir -File -Filter '*.bench.csv' | ForEach-Object Name)
+        $beforeCsv = @(Get-ChildItem -LiteralPath $replayDir -File -Filter '*.csv' | ForEach-Object Name)
         if ($Twin) {
             $null=New-Item -ItemType Directory -Path $twinRoot
             $twinCreated=$true
@@ -234,16 +234,36 @@ $process = $launch.process
 $beforeLogs = $launch.logs
 $beforeCsv = $launch.csv
 $newLogs = @(Get-ChildItem -LiteralPath $logs -File -Filter 'xray*.log' | Where-Object { $_.Name -notin $beforeLogs })
-$newCsv = @(Get-ChildItem -LiteralPath $replayDir -File -Filter '*.bench.csv' | Where-Object { $_.Name -notin $beforeCsv })
-if ($newLogs.Count -eq 1) { Copy-Item -LiteralPath $newLogs[0].FullName -Destination (Join-Path $outPath 'game.log') }
-if ($newCsv.Count -eq 1) { Copy-Item -LiteralPath $newCsv[0].FullName -Destination (Join-Path $outPath $newCsv[0].Name) }
+$newFiles = @(Get-ChildItem -LiteralPath $replayDir -File -Filter '*.csv' | Where-Object { $_.Name -notin $beforeCsv })
+$newTiming = @($newFiles | Where-Object { $_.Name -like '*.timing.csv' })
+$newReplay = @($newFiles | Where-Object { $_.Name -like '*.csv' -and $_.Name -notlike '*.timing.csv' -and $_.Name -notlike '*.route.csv' -and $_.Name -notlike '*.bench.csv' })
+$newLegacy = @($newFiles | Where-Object { $_.Name -like '*.bench.csv' })
+$newRoute = @($newFiles | Where-Object { $_.Name -like '*.route.csv' })
+if ($newLogs.Count -ne 1 -or $newTiming.Count -ne 1 -or $newReplay.Count -ne 1 -or $newLegacy.Count -ne 0 -or $newRoute.Count -ne 0) { throw 'Expected one new log, one normal replay CSV and one timing CSV, with no legacy bench or route CSV.' }
+NoLinks $newLogs[0].FullName; NoLinks $newTiming[0].FullName; NoLinks $newReplay[0].FullName
+$timingMatches = @(Select-String -LiteralPath $newLogs[0].FullName -Pattern 'immersion_timing: done frames=([0-9]+) csv=(.+)$')
+$replayMatches = @(Select-String -LiteralPath $newLogs[0].FullName -Pattern 'immersion_replay: done frames=([0-9]+) csv=(.+)$')
+$timingLines = @(Select-String -LiteralPath $newLogs[0].FullName -Pattern 'immersion_timing:')
+$badLines = @(Select-String -LiteralPath $newLogs[0].FullName -Pattern 'immersion_replay: error|immersion_timing: error|\[pip_bench\]')
+if ($timingMatches.Count -ne 1 -or $replayMatches.Count -ne 1 -or $timingLines.Count -ne 1 -or $badLines.Count -ne 0) { throw 'Missing, duplicate or failed replay/timing lifecycle lines.' }
+$timingPath = $timingMatches[0].Matches[0].Groups[2].Value.Trim()
+$replayPath = $replayMatches[0].Matches[0].Groups[2].Value.Trim()
+$timingFrames = [int]$timingMatches[0].Matches[0].Groups[1].Value
+$replayFrames = [int]$replayMatches[0].Matches[0].Groups[1].Value
+if ($timingFrames -le 0 -or $timingFrames -ne $replayFrames -or $timingMatches[0].LineNumber -ge $replayMatches[0].LineNumber) { throw 'Invalid replay/timing completion counts or ordering.' }
+if (-not (Full $timingPath).Equals((Full $newTiming[0].FullName), [StringComparison]::OrdinalIgnoreCase) -or -not (Full $replayPath).Equals((Full $newReplay[0].FullName), [StringComparison]::OrdinalIgnoreCase)) { throw 'Logged CSV path mismatch.' }
+Copy-Item -LiteralPath $newLogs[0].FullName -Destination (Join-Path $outPath 'game.log')
+Copy-Item -LiteralPath $newTiming[0].FullName -Destination (Join-Path $outPath $newTiming[0].Name)
+Copy-Item -LiteralPath $newReplay[0].FullName -Destination (Join-Path $outPath $newReplay[0].Name)
+python -B "$PSScriptRoot/validate_capture.py" "$outPath" | Out-Null
+if ($LASTEXITCODE) { throw 'Measured replay/timing CSV and log validation failed.' }
 $run = [ordered]@{ mode=$Mode; light=[bool]$Light; shadow=[bool]$Shadow; precise=[bool]$Precise; exe_sha256=$exeHash; profile_sha256=$profileHash; save_sha256=$saveHash; replay_sha256=$replayHash; arguments=$arguments; ordinal=$captureOrdinal; exit_code=$process.ExitCode; cache=$cachePath }
 if ($Twin) { $run.twin = $twinFiles }
 if ($Moving) { $run.moving = $true; $run.offset = $Offset; $run.imr_sha256 = $replayHash; $run.lens_trace = [bool]$LensTrace; $run.expect_vs = $ExpectVs; $run.expect_ps = $ExpectPs }
 $run | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $outPath 'run.json') -Encoding utf8NoBOM
 if ($process.ExitCode -ne 0) { throw "Game exited with code $($process.ExitCode)." }
 if ($Moving) {
-    if ($newLogs.Count -ne 1 -or $newCsv.Count -ne 1) { throw 'Expected one new log and one CSV.' }
+    if ($newLogs.Count -ne 1 -or $newTiming.Count -ne 1 -or $newReplay.Count -ne 1) { throw 'Expected one new log, normal replay CSV and timing CSV.' }
     $verifyArgs = @('-B', "$PSScriptRoot/moving.py", 'verify', $outPath)
     if ($ExpectVs) { $verifyArgs += @('--expect-vs', $ExpectVs, '--expect-ps', $ExpectPs) }
     $report = python @verifyArgs
@@ -261,7 +281,7 @@ if ($Moving) {
     $report | Set-Content -LiteralPath (Join-Path $outPath 'moving.json') -Encoding utf8NoBOM
     return
 }
-if ($newLogs.Count -ne 1 -or $newCsv.Count -ne 1 -or -not (Test-Path -LiteralPath (Join-Path $outPath 'draw.bin') -PathType Leaf)) { throw 'Expected one new log, one CSV and draw.bin.' }
+if ($newLogs.Count -ne 1 -or $newTiming.Count -ne 1 -or $newReplay.Count -ne 1 -or -not (Test-Path -LiteralPath (Join-Path $outPath 'draw.bin') -PathType Leaf)) { throw 'Expected one new log, normal replay CSV, timing CSV and draw.bin.' }
 if ($LinkedLens) {
     $archive = Join-Path $outPath 'draw.bin'
     if (-not (Test-Path -LiteralPath "$archive.source.provenance" -PathType Leaf)) { throw 'Missing producer proof' }

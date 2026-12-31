@@ -14,7 +14,7 @@ from contextlib import redirect_stdout
 import check_world_window as cww
 
 REQUIRED_FLAGS = (
-    "-nodlssg -renderer_r5_vk -vk_validation -vk_controls -vk_world "
+    "-renderer_r5_vk -vk_validation -vk_controls -vk_world "
     "-vk_textures -vk_surface -vk_live -immersion_sim -immersion_reference "
     "-immersion_replay immersion_replay\\cordon-wall.imr "
     "-start server(test/single/alife/load) client(localhost) "

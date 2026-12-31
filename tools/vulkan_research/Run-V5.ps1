@@ -144,7 +144,7 @@ foreach ($view in $Viewpoints) {
         }
         else {
             $noGrass = if ($name -eq 'r4-nograss') { '-r4_no_grass ' }
-            $argLine = "-ltx v4.ltx -bg_window -nodlssg -immersion_sim -immersion_reference -immersion_replay p.imr " +
+            $argLine = "-ltx v4.ltx -bg_window -immersion_sim -immersion_reference -immersion_replay p.imr " +
                 "-r4_reference_pose $noGrass-r4_attach_dump_frames $frames -r4_attach_dump_max_mb 4096 " +
                 "-r4_attach_dump_dir $outDir\dump -start server(test/single/alife/load) client(localhost)"
         }

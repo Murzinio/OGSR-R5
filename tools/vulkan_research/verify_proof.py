@@ -9,6 +9,10 @@ import sys
 import tempfile
 
 HERE = Path(__file__).resolve().parent
+TIMING = HERE.parent / "renderer_research" / "timing"
+sys.path.insert(0, str(TIMING))
+import replay_timing  # noqa: E402
+
 BUILD = Path("D:/Build/OGSR-vulkan-research/standalone")
 ROOT = Path("D:/Gry/OGSR-GA-vulkan-research/gamedata/shaders").resolve()
 FXC = Path("C:/Program Files (x86)/Windows Kits/10/bin/10.0.26100.0/x64/fxc.exe")
@@ -98,7 +102,29 @@ def recompile(stage, base=ROOT):
         require(sha(output.read_bytes()) == stage["dxbc"], "offline FXC bytecode mismatch")
 
 
+def measured_replay_row(directory, engine_frame):
+    """Validate a measured triple and return its unique engine-frame row."""
+    directory = Path(directory)
+    files = [p for p in directory.iterdir() if p.is_file()]
+    timing_files = [p for p in files if replay_timing.is_timing_path(p.name)]
+    replay_files = [p for p in files if replay_timing.is_replay_path(p.name)]
+    legacy_files = [p for p in files if p.name.lower().endswith(replay_timing.LEGACY_SUFFIX)]
+    route_files = [p for p in files if p.name.lower().endswith(replay_timing.ROUTE_SUFFIX)]
+    require(not legacy_files, "historical bench CSV mixed into a measured capture")
+    require(not route_files, "route CSV mixed into a measured capture")
+    require(len(timing_files) == 1 and len(replay_files) == 1,
+            "expected exactly one normal replay CSV and one timing CSV")
+    timing_path, replay_path = timing_files[0], replay_files[0]
+    require(replay_timing.replay_path_for(timing_path).name.lower() == replay_path.name.lower(),
+            "normal and timing CSVs are not siblings")
+    measured = replay_timing.load_run(directory / "game.log", timing_path, replay_path)
+    matches = [row for row in measured["timing_rows"] if int(row["engine_frame"]) == engine_frame]
+    require(len(matches) == 1, f"expected one timing row for engine frame {engine_frame}, found {len(matches)}")
+    return timing_path, replay_path, measured, matches[0]
+
+
 def inspect(directory, hit):
+    directory = Path(directory)
     archive = directory / "draw.bin"
     log = directory / "game.log"
     proof = directory / "draw.bin.provenance"
@@ -113,13 +139,35 @@ def inspect(directory, hit):
     require(hashes[:2] == (HERE / "opaque.sha256").read_text().splitlines()[:2], "wrong shader pair")
     subprocess.run([BUILD / "Release/vulkan_reflect.exe", archive], check=True, stdout=subprocess.PIPE)
     stages = parse(proof.read_text(), hit, [line.split()[2] for line in hashes[:2]])
-    csv_file, = directory.glob("*.bench.csv")
-    with csv_file.open(newline="") as stream:
-        row, = (r for r in csv.DictReader(stream) if int(r["engine_frame"]) == issue["frame"])
-    require(row["play_frame"] == "314" and row["pip_ran"] == "1", "unexpected replay mapping")
-    return run, stages, dict(issue=issue, hashes=hashes, log=sha(log.read_bytes()),
-                             csv=sha(csv_file.read_bytes()), replay_frame=int(row["replay_frame"]), play_frame=314,
-                             proof=sha(proof.read_bytes()), run=sha((directory / "run.json").read_bytes()))
+    timing_files = [p for p in directory.iterdir() if replay_timing.is_timing_path(p.name)]
+    bench_files = [p for p in directory.iterdir() if p.name.lower().endswith(".bench.csv")]
+    require(not (timing_files and bench_files), "measured and historical CSVs are mixed")
+    if timing_files:
+        csv_file, replay_file, measured, row = measured_replay_row(directory, issue["frame"])
+        require(row["play_frame"] == "314", "unexpected replay mapping")
+        evidence = dict(issue=issue, hashes=hashes, log=sha(log.read_bytes()),
+                        csv=sha(csv_file.read_bytes()), replay_csv=sha(replay_file.read_bytes()),
+                        replay_frame=int(row["replay_frame"]), play_frame=314,
+                        proof=sha(proof.read_bytes()), run=sha((directory / "run.json").read_bytes()),
+                        measured_timing=True, historical_exclusions=measured["historical_exclusions"])
+    else:
+        require(len(bench_files) == 1,
+                f"historical bench CSV unavailable; expected exactly one, found {len(bench_files)}")
+        csv_file = bench_files[0]
+        with csv_file.open(newline="") as stream:
+            row, = (r for r in csv.DictReader(stream) if int(r["engine_frame"]) == issue["frame"])
+        require(row["play_frame"] == "314" and row["pip_ran"] == "1", "unexpected replay mapping")
+        evidence = dict(issue=issue, hashes=hashes, log=sha(log.read_bytes()),
+                        csv=sha(csv_file.read_bytes()), replay_frame=int(row["replay_frame"]), play_frame=314,
+                        proof=sha(proof.read_bytes()), run=sha((directory / "run.json").read_bytes()))
+    return run, stages, evidence
+
+
+def check_pin(evidence, pin):
+    match_stages(evidence["stages"], pin["stages"])
+    if evidence["cold"].get("measured_timing") or evidence["warm"].get("measured_timing"):
+        replay_timing.require_historical_metrics(("pip_ran", "historical bench CSV hashes"))
+    require(evidence == pin, "evidence differs from pin")
 
 
 def verify(cold, warm):
@@ -147,6 +195,5 @@ if __name__ == "__main__":
         print(json.dumps(evidence, indent=2))
     else:
         pin = json.loads((HERE / "opaque_proof.json").read_text())
-        match_stages(evidence["stages"], pin["stages"])
-        require(evidence == pin, "evidence differs from pin")
+        check_pin(evidence, pin)
         print("Verified cold compile, warm cache, reflected bindings and offline FXC bytes")
