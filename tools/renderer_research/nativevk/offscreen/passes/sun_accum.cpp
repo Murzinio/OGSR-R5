@@ -4,7 +4,6 @@
 // expectation at sun quality 0 and 4; with the sun off the output must be the
 // approved local_lights image, byte for byte. Negative controls change what the
 // pass is given and must be detected against the unchanged expectation.
-// Author: Claude Sonnet 5.6 (claude-sonnet-5-6, Claude Code).
 #include "host.h"
 
 #include "local_harness.h"
@@ -107,6 +106,7 @@ std::vector<uint32_t> resample(const std::vector<uint32_t>& codes, uint32_t from
     return out;
 }
 
+// Entry point: scores both sun qualities and the planted controls; throws on tolerance failure.
 offscreen::Outcome run(const offscreen::Device& device)
 {
     local_fixture::Tolerance tolerance;

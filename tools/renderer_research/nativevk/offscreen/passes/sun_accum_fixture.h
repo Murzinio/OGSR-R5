@@ -7,7 +7,6 @@
 // The camera depth holds a nearer surface than the G-buffer (kCameraZ), so the
 // cascade selection is seen to use it while shading uses the G-buffer.
 // Standard library, vk_frame.h and level_local.h only, so tests/ can check it.
-// Author: Claude Sonnet 5.6 (claude-sonnet-5-6, Claude Code).
 
 #include "local_fixture.h"
 
@@ -27,6 +26,7 @@ constexpr float kSunDirection[4] = {0.3f, -0.4f, 0.866f, 0.f}; // the way it tra
 constexpr float kUnscaledSun[4] = {0.9f, 0.8f, 0.6f, 0.f};
 inline float cameraRawDepth() { return 1.f - 0.1f / kCameraZ; } // the fixture projection
 
+// Planted faults: swapped cascades, no sun shadow, swapped maps, G-buffer depth or a lit outside (expectation only).
 enum class Fault : uint32_t
 {
     None,
@@ -37,6 +37,7 @@ enum class Fault : uint32_t
     OutsideLit,    // expectation only: a Load off the map taken as lit
     Count
 };
+// Returns the printed name of a fault.
 inline const char* name(Fault f)
 {
     static constexpr const char* names[] = {"none", "wrong_cascade", "no_sun_shadow", "swapped_maps",
@@ -51,6 +52,7 @@ inline const char* name(Fault f)
 // decides whether the filter runs.
 constexpr uint32_t kBorder = 8;
 
+// Builds one synthetic cascade map: a checker of lit and shadowed codes, plus the far-map border texels.
 inline std::vector<uint32_t> map(uint32_t cascade)
 {
     const uint32_t edge = kEdge[cascade];

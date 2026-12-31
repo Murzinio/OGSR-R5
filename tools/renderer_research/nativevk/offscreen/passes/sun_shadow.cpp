@@ -2,7 +2,6 @@
 // depth is compared with the CPU expectation of sun_shadow_fixture.h, never
 // with the pass's own output. Negative controls change the frame and must be
 // detected against the unchanged expectation.
-// Author: Claude Sonnet 5.6 (claude-sonnet-5-6, Claude Code).
 #include "host.h"
 
 #include "level_gpu.h"
@@ -20,6 +19,7 @@ namespace
 using sun_fixture::Control;
 using Depth = std::array<std::vector<uint8_t>, 3>;
 
+// Uploads the fixture textures and seals the set.
 void upload(gamevk::Textures& textures, const std::vector<sun_fixture::Texture>& images)
 {
     constexpr uint32_t edge = sun_fixture::kTextureEdge;
@@ -35,6 +35,7 @@ void upload(gamevk::Textures& textures, const std::vector<sun_fixture::Texture>&
     textures.seal();
 }
 
+// Textures and the sun-shadow pass for one device; renders validated fixture scenes.
 struct Harness
 {
     const offscreen::Device& device;
@@ -80,6 +81,7 @@ struct Harness
     }
 };
 
+// Converts readback bytes to depth codes, keeping the low 24 bits.
 std::vector<uint32_t> codes(const std::vector<uint8_t>& bytes)
 {
     std::vector<uint32_t> out(bytes.size() / 4);
@@ -123,6 +125,7 @@ void report(uint32_t cascade, const sun_fixture::Expected& expected, const std::
     }
 }
 
+// Entry point: scores all three cascades and every removal control; throws on tolerance or size failure.
 offscreen::Outcome run(const offscreen::Device& device)
 {
     sun_fixture::Tolerance tolerance;

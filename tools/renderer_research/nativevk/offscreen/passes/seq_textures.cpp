@@ -1,7 +1,6 @@
 // Pass "seq_textures": an animated (.seq) texture through the packet's image table and the
 // module's texture set, sampled at three times. The planted fault holds the clock at 0, so the
 // frame index never moves; the same comparison must see it.
-// Author: Claude Sonnet 5.6 (claude-sonnet-5-6, Claude Code).
 #include "host.h"
 
 #include "buffers.h"
@@ -19,6 +18,7 @@ constexpr uint32_t kShader[] = {
 #include "seq_textures_spv.h"
 };
 
+// Throws std::runtime_error naming what when a Vulkan call fails.
 void require(VkResult result, const char* what)
 {
     if (result != VK_SUCCESS)
@@ -83,6 +83,7 @@ struct Sample
     }
 };
 
+// Entry point: samples the animated texture at three times; the stuck-clock control must be detected.
 offscreen::Outcome run(const offscreen::Device& device)
 {
     // Three 4x4 frames, one colour each.

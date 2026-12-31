@@ -1,5 +1,4 @@
 // Pass "particle_uv": particle_uv_fixture.h through game/particles.cpp.
-// Author: Claude Sonnet 5.6 (claude-sonnet-5-6, Claude Code).
 #include "host.h"
 
 #include "draw_common.h"
@@ -23,6 +22,7 @@ namespace
 constexpr VkFormat kScene = VK_FORMAT_R16G16B16A16_SFLOAT, kMask = VK_FORMAT_R8G8B8A8_UNORM,
                    kDepthFormat = VK_FORMAT_D32_SFLOAT, kPosition = VK_FORMAT_R32G32B32A32_SFLOAT;
 
+// Draws the fixture quad once under fault and returns the scene readback bytes.
 std::vector<uint8_t> draw(const offscreen::Device& device, const gamevk::Textures& textures, ux::Fault fault)
 {
     const auto vertices = ux::quad(fault);
@@ -132,6 +132,7 @@ std::array<uint8_t, 4> distortionTexel(const offscreen::Device& device, const ga
     return centre;
 }
 
+// Entry point: scores the four samples for each fault and the mip-bias distortion check (not in the digest).
 offscreen::Outcome run(const offscreen::Device& device)
 {
     gamevk::Textures textures(device.physical, device.device, device.queue, device.family, 1,

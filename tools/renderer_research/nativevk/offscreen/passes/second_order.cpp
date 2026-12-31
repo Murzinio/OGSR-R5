@@ -5,7 +5,6 @@
 // byte. Without the sections the scene must stay byte for byte, the planted
 // order (blended before forward) must differ, and so must each section alone
 // and one wrong field of each.
-// Author: Claude Sonnet 5.6 (claude-sonnet-5-6, Claude Code).
 #include "host.h"
 
 #include "distortion.h"
@@ -38,6 +37,7 @@ constexpr auto kColorLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
 constexpr auto kReadLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
 constexpr auto kDepthLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
 
+// Draw variants: the hand-built expectation, the module, section-off, single-section and wrong-field controls.
 enum class Variant
 {
     Expected, // the single passes by hand
@@ -105,6 +105,7 @@ struct Scene
     Scene& operator=(const Scene&) = delete;
 };
 
+// Entry point: the module must equal the hand-built expectation byte for byte, and every control must differ.
 offscreen::Outcome run(const offscreen::Device& device)
 {
     gamevk::Textures level(device.physical, device.device, device.queue, device.family, 1, {});

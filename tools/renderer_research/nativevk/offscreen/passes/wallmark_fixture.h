@@ -10,7 +10,6 @@
 // module reads .bgr; it is a planted fault here. The marks face the camera with
 // true normal (0, 0, -1), so R4 moves them along -x and the pinned module 7 mm
 // towards the eye, and the fourth mark's depth rectangle separates the two.
-// Author: Claude Sonnet 5.6 (claude-sonnet-5-6, Claude Code).
 
 #include "raster_fixture.h"
 
@@ -35,6 +34,7 @@ constexpr float kSplitCentre[3]{0.f, 2.8f, kReceiverZ};
 // Packed D3DCOLOR bytes (z, y, x) of the true normal (0, 0, -1).
 constexpr uint8_t kNormal[4]{0, 128, 128, 0};
 
+// Planted controls: culling, occluder, background, order or the pinned normal.
 enum class Control : uint32_t
 {
     None,
@@ -45,6 +45,7 @@ enum class Control : uint32_t
     PinnedNormal, // the pinned .bgr vertex shader
     Count
 };
+// Returns the printed name of a control.
 inline const char* name(Control c)
 {
     static constexpr const char* names[] = {"none", "cull_none", "no_occluder", "no_background", "swap_order", "pinned_normal"};
@@ -52,6 +53,7 @@ inline const char* name(Control c)
     return names[static_cast<uint32_t>(c)];
 }
 
+// Builds one of the two fixture mark textures.
 inline Texture texture(uint32_t image)
 {
     Texture t{kTextureEdge, std::vector<uint8_t>(kTextureEdge * kTextureEdge * 4)};
@@ -89,6 +91,7 @@ struct Scene // frame pointers refer into the scene: do not copy
     Scene& operator=(const Scene&) = delete;
 };
 
+// Builds the four-mark fixture scene under control into s.
 inline void build(Scene& s, Control control = Control::None)
 {
     s.vertices.clear();
@@ -147,10 +150,12 @@ inline void build(Scene& s, Control control = Control::None)
     projection(s.marks.viewProjection);
 }
 
+// Tolerances from the committed file: edge band, albedo codes and the control threshold.
 struct Tolerance
 {
     double edgePx = 0, albedoCodes = 0, maxUnscored = 0, minControlPixels = 0;
 };
+// Reads the tolerance file; false when a named value is missing or extra.
 inline bool load(const std::string& path, Tolerance& out)
 {
     return raster_fixture::load(path, {{"edge_px", &out.edgePx}, {"albedo_codes", &out.albedoCodes},
@@ -187,12 +192,14 @@ inline float splitDepth(const vk_frame::Wallmarks& w)
     return 0.5f * (ndcDepth(shifted(w, v, 24).z) + ndcDepth(shifted(w, v, 24, true).z));
 }
 
+// Expected albedo and scored map, with counts of changed and unscored pixels.
 struct Image
 {
     std::vector<uint8_t> albedo, scored;
     size_t changed = 0, unscored = 0;
 };
 
+// Computes the expected albedo by rasterising the marks on the CPU under control.
 inline Image expected(const Scene& s, const Tolerance& t, Control control = Control::None)
 {
     Image out{std::vector<uint8_t>(kPixels * 4), std::vector<uint8_t>(kPixels, 1)};
@@ -237,6 +244,7 @@ inline Image expected(const Scene& s, const Tolerance& t, Control control = Cont
     return out;
 }
 
+// Counts scored pixels whose readback differs from want beyond the tolerance; gloss must match exactly.
 inline uint32_t differing(const Image& want, const std::vector<uint8_t>& got, const Tolerance& t)
 {
     uint32_t wrong = 0;

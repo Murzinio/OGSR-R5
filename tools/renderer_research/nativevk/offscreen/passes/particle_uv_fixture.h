@@ -1,7 +1,6 @@
 #pragma once
 // Particle orientation check (particle.ps): one full-target quad with a 2x2
 // four-colour texture. Stated before the first scored run.
-// Author: Claude Sonnet 5.6 (claude-sonnet-5-6, Claude Code).
 //
 // Corners as FillSprite writes them (ParticleEffect.cpp:271-325, rotation 0):
 // BL (0,1), TL (0,0), BR (1,1), TR (1,0) with lt=(0,0), rb=(1,1). So texel
@@ -23,6 +22,7 @@ constexpr uint32_t kSize = 62;
 // Rows top down: red, green / blue, yellow.
 constexpr uint8_t kTexels[16]{255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 255, 255, 0, 255};
 
+// Planted faults: none, or the quad UVs mirrored in U or in V.
 enum class Fault
 {
     None,
@@ -31,6 +31,7 @@ enum class Fault
 };
 constexpr uint32_t kSamples[4][2]{{15, 15}, {46, 15}, {15, 46}, {46, 46}};
 
+// Builds the full-target quad in FillSprite corner order, optionally mirrored.
 inline std::array<level_particles::Vertex, 4> quad(Fault fault = Fault::None)
 {
     constexpr float e = base::kDepth, z = base::kDepth;

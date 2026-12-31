@@ -7,7 +7,6 @@
 // expected picture and differ from the right one.
 // R4: eff_LensFlare->Render in dxEnvironmentRender::RenderSky, effects_sun.s
 // (source alpha plus one) and effects_moon.s (no blending).
-// Author: Claude Sonnet 5.6 (claude-sonnet-5-6, Claude Code).
 #include "host.h"
 
 #include "deferred_weather.h"
@@ -31,10 +30,12 @@ namespace
 constexpr uint32_t kSize = 64;
 using Colour = std::array<float, 4>;
 
+// Tolerances from the committed file: half-float error bounds and the control threshold.
 struct Tolerance
 {
     float halfAbsolute, halfRelative, minControl;
 };
+// Reads the tolerance file; throws when a named value is missing.
 Tolerance loadTolerance()
 {
     std::ifstream file(SUN_DISC_TOLERANCE);
@@ -50,6 +51,7 @@ Tolerance loadTolerance()
     return {values.at("half_absolute"), values.at("half_relative"), values.at("min_control_pixels")};
 }
 
+// Packs four bytes into a D3DCOLOR-style word.
 constexpr uint32_t pack(uint32_t r, uint32_t g, uint32_t b, uint32_t a) { return r | g << 8 | b << 16 | a << 24; }
 
 // Inputs, all as bytes so that the expectation is exact.
@@ -59,15 +61,18 @@ constexpr uint8_t kDiscTexels[16]{200, 60, 40, 255, 40, 200, 60, 128, 60, 40, 20
 constexpr uint32_t kSkyTint = pack(128, 128, 128, 0), kCloudColour = pack(220, 220, 220, 200);
 constexpr float kDiscColour[4]{1.f, 0.8f, 0.6f, 0.8f};
 
+// Converts one byte to 0..1.
 float unit(uint32_t byte) { return static_cast<float>(byte) / 255.f; }
 
 // World x 2..4, y -1..1 under discVp: pixels 8..39 across and 20..51 down. The
 // clouds cover rows 0..31.
 constexpr uint32_t kDiscX = 8, kDiscY = 20, kDiscSide = 32;
+// True when pixel (x, y) lies inside the disc rectangle.
 bool discAt(uint32_t x, uint32_t y)
 {
     return x >= kDiscX && x < kDiscX + kDiscSide && y >= kDiscY && y < kDiscY + kDiscSide;
 }
+// True when row y is covered by the clouds.
 bool cloudAt(uint32_t y) { return y < 32; }
 
 // Bilinear with wrap, as smp_base samples the 2x2 disc.
@@ -92,6 +97,7 @@ Colour discSample(uint32_t x, uint32_t y)
 enum class Order { Right, NoDisc, AfterClouds, AfterPower };
 enum class Blend { Add, Replace };
 
+// Blends or replaces out with the disc sample at (x, y) when the pixel is on the disc.
 void drawDisc(Colour& out, uint32_t x, uint32_t y, Blend blend)
 {
     if (!discAt(x, y))
@@ -138,6 +144,7 @@ Colour expected(uint32_t x, uint32_t y, Order order, Blend blend, bool scene)
     return out;
 }
 
+// Builds the 2x2 disc texture image for upload.
 level_texture::Image discImage()
 {
     level_texture::Image image;
@@ -195,6 +202,7 @@ struct Packet
     }
 };
 
+// Entry point: every case must match its own expected picture, and planted cases must differ from the right one.
 offscreen::Outcome run(const offscreen::Device& device)
 {
     const Tolerance tolerance = loadTolerance();

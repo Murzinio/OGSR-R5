@@ -6,7 +6,6 @@
 // every caster nearer the light than the receiver, so the image is the
 // casters' shadows. Scored with both passes' committed tolerance files.
 // Standard library, vk_frame.h and level_local.h only, so tests/ can check it.
-// Author: Claude Sonnet 5.6 (claude-sonnet-5-6, Claude Code).
 
 #include "local_fixture.h"
 #include "sun_shadow_fixture.h"
@@ -74,6 +73,7 @@ inline double filter(const sun_fixture::Expected& map, double u, double v, float
     return visibility / 8;
 }
 
+// Expected image plus counts of shadowed scored pixels, overall and per cascade.
 struct Expected
 {
     local_fixture::LightImage image;

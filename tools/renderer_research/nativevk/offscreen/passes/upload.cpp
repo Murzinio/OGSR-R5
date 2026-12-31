@@ -1,6 +1,5 @@
 // Pass "upload": uploadLevel's device half. Both sets go to device-local
 // buffers and are read back byte for byte.
-// Author: Claude Sonnet 5.6 (claude-sonnet-5-6, Claude Code).
 #include "host.h"
 
 #include "buffers.h"
@@ -12,6 +11,7 @@
 
 namespace
 {
+// Entry point: both level sets must read back byte for byte, with and without the alternate set; a planted byte must differ.
 offscreen::Outcome run(const offscreen::Device& device)
 {
     // Odd sizes exercise the 4-byte range alignment.

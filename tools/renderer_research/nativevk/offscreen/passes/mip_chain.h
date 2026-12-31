@@ -1,8 +1,7 @@
 #pragma once
 // Coloured mip chains for the r__tf_mipbias checks: level 0 is the caller's picture,
 // every further level one other colour. A bias of the device's limit sends every
-// sample of a biased sampler to the last level. Added for C5-10.
-// Author: Claude Sonnet 5.6 (claude-sonnet-5-6, Claude Code).
+// sample of a biased sampler to the last level.
 #include "host.h"
 
 #include "textures.h"
@@ -36,6 +35,7 @@ inline void upload(gamevk::Textures& textures, uint32_t id, uint32_t edge, const
     textures.upload(image);
 }
 
+// Returns the device sampler LOD bias limit, used to force sampling to the last mip level.
 inline float deviceBias(VkPhysicalDevice physical)
 {
     VkPhysicalDeviceProperties properties{};
