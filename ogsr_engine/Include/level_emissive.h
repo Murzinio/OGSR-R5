@@ -59,14 +59,14 @@ enum class Mode : std::uint32_t {
 // True for the flat tip modes, which take no image.
 inline constexpr bool flat(Mode mode) noexcept { return mode == Mode::TipRed || mode == Mode::TipLow; }
 
-// One lamp or emissive draw.
+// One classified draw with its geometry and surface images.
 struct Draw {
     Mode mode{};
     level_shadow_model::Draw geometry{};
     std::shared_ptr<const level_model_surface::Image> base{};
 };
 
-// Lamp and emissive draw stream for one view.
+// Active flag, generation, affects and draws for one view.
 struct Stream {
     bool active = false;
     std::uint32_t generation = 0;
@@ -76,7 +76,7 @@ struct Stream {
     std::uint32_t hudCount = 0;
 };
 
-// Draw cap per stream.
+// Maximum draws validated in one stream.
 inline constexpr std::uint32_t kMaxDraws = 4096u;
 
 // Exact-name classification of one deferred VS/PS pairing for a mesh with

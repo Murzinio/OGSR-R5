@@ -66,7 +66,7 @@ enum class Reason : std::uint32_t {
 
 // Portable blend words mapped by the bridge from the live D3D descriptor.
 enum class BlendArg : std::uint8_t { kZero, kOne, kSrcAlpha, kInvSrcAlpha, kOther };
-// Portable blend operations.
+// Portable blend equations from the live descriptor.
 enum class BlendOp : std::uint8_t { kAdd, kOther };
 
 // Portable skeleton proof mapped by the bridge from the live visual: only
@@ -76,7 +76,7 @@ enum class BlendOp : std::uint8_t { kAdd, kOther };
 // the harvest's influenceOf.
 enum class Skeleton : std::uint8_t { kRigidSingle, kOther };
 
-// Captured blend state for one draw.
+// Blend words the bridge captured for one draw.
 struct BlendProof {
     bool blendEnable = false;
     BlendArg src = BlendArg::kOther;
@@ -89,13 +89,13 @@ struct BlendProof {
     std::uint8_t writeMask = 0;
 };
 
-// Captured depth and stencil state for one draw.
+// Depth and stencil words the bridge captured for one draw.
 struct DepthProof {
     bool writeZero = false;
     bool stencilMutates = false;
 };
 
-// Live PDA shader parameters for one check.
+// Five live words that gate the zero-alpha proof.
 struct Params {
     float pdaX = 0.f;   // get_pda_params().x, feeds m_affects.x
     float pdaY = 0.f;   // get_pda_params().y, feeds m_affects.y
@@ -109,7 +109,7 @@ inline bool isPdaPair(std::string_view vs, std::string_view ps) noexcept {
     return vs == kVsName && ps == kPsName;
 }
 
-// Log string for a reason.
+// Snake-case token for one failure, for the bridge diagnostic.
 inline const char* reasonName(Reason r) noexcept {
     switch (r) {
     case Reason::kOk: return "ok";

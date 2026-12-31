@@ -12,7 +12,7 @@
 namespace level_geometry {
 // Invalid-id sentinel for buffer, visual and type fields.
 constexpr uint32_t unknown = 0xFFFFFFFFu;
-// Vertex element table capacity.
+// Maximum elements the loader stores per layout.
 constexpr unsigned maxElements = 32;
 
 // Own numbering (not an API enum); the loader maps API values onto it.

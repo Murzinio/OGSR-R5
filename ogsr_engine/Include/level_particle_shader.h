@@ -17,7 +17,7 @@ struct Constants
 static_assert(sizeof(Constants) == 80,
     "particle constants must contain twenty 32-bit words");
 
-// Particle shader text.
+// Particle, encode, decode, distortion and heat shader text.
 inline constexpr char source[] = R"(
 cbuffer ParticleConstants : register(b0)
 {

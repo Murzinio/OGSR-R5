@@ -2,12 +2,12 @@
 
 // The one rule for -n7_interactive, shared by the renderer (level_interactive.h) and the Vulkan
 // startup gate (vk_startup_options.h) so they cannot disagree. Standard library only.
-// Author: Claude Sonnet 5.6 (claude-sonnet-5-6, Claude Code).
 
 #include <string_view>
 
 namespace level_interactive_args
 {
+// Parsed interactive switches for one process launch.
 struct Args
 {
     int requests = 0;
@@ -70,6 +70,7 @@ inline const char* VulkanProblem(const Args& a)
     return nullptr;
 }
 
+// True when the parsed switches arm the interactive mode.
 inline bool Enabled(const Args& a)
 {
     if (a.requests != 1 || !a.fx || !a.ui || a.immersion || a.replayOnly)

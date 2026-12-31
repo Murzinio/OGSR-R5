@@ -35,7 +35,7 @@
 
 namespace level_live {
 
-// Sample-frame list capacity.
+// How many sample frames one list may hold.
 constexpr uint32_t kMaxSampleFrames = 16u;
 // Sample-frame value reserved for no active sample.
 constexpr uint32_t kUnavailablePlay = 0xFFFFFFFFu;
@@ -48,7 +48,7 @@ constexpr int64_t kUnknownSector = -1;
 // load generation. submesh and pass stay 0 for this normal family.
 enum class World : uint8_t { StaticIdentity = 0 };
 
-// Identity of one static draw.
+// Object, generation and set for one static draw.
 struct Identity {
     World world = World::StaticIdentity;
     uint32_t object = 0;
@@ -58,7 +58,7 @@ struct Identity {
     level_geometry::GeomSet set = level_geometry::GeomSet::normal;
 };
 
-// One surveyed draw candidate.
+// One draw under consideration, before selection.
 struct Candidate {
     bool hasBinding = false;
     bool levelStatic = false;
@@ -80,7 +80,7 @@ struct Candidate {
     uint32_t indexCount = 0;
 };
 
-// Selection outcome for one candidate.
+// Whether a candidate was selected, excluded or errored.
 enum class Outcome : uint8_t { Selected, Excluded, Error };
 
 // Level visual type 2. Same numeric value as the engine MT_PROGRESSIVE tag.
@@ -248,7 +248,7 @@ inline void appendVp(std::string& out, const float viewProjection[16]) {
     }
 }
 
-// Formats one LEVELIVE view line.
+// One LEVELIVE view line with its digest and projection.
 inline std::string formatViewLine(
     uint32_t dev,
     uint32_t play,
@@ -523,7 +523,7 @@ inline uint64_t hashProgressive(const ProgressiveDraw* draws, size_t count) {
     return hash.state;
 }
 
-// Formats one LEVELLOD line.
+// One LEVELLOD line with its digest.
 inline std::string formatLodLine(uint32_t dev, bool pip, uint32_t count, uint64_t digest) {
     std::string line = "LEVELLOD ";
     appendU32(line, dev);

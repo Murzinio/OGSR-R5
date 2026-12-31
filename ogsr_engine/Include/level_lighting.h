@@ -76,7 +76,7 @@
 
 namespace level_lighting {
 
-// Light kind word.
+// Point, spot or omnidirectional-face light.
 enum class Kind : uint32_t { Point = 1, Spot = 2, OmniFace = 3 };
 
 // One 64-byte light row; field order is frozen (it is the receipt order).
@@ -102,7 +102,7 @@ namespace detail {
 // FNV-1a 64 over explicit little-endian words; host-endianness independent.
 inline constexpr uint64_t kFnvOffsetBasis = 14695981039346656037ULL; // 0xcbf29ce484222325
 inline constexpr uint64_t kFnvPrime = 1099511628211ULL;
-// Light cap per stream.
+// Maximum lights validated in one stream.
 inline constexpr size_t kMaxLights = 1024;
 
 // Folds one byte into a hash state.

@@ -28,10 +28,10 @@
 
 namespace level_hemi {
 
-// Hemisphere probe image source for one draw.
+// Where the per-pixel hemi probe image comes from.
 enum class Source : uint32_t { Vertex = 0, Lightmap = 1, Terrain = 2, Tree = 3 };
 
-// Probe source and image for one draw.
+// Which image feeds the hemi probe, and through which source.
 struct Binding {
     Source source = Source::Vertex;
     uint32_t image = 0;

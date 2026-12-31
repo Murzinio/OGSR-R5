@@ -84,8 +84,8 @@ inline constexpr char wavesName[] = "windWaves";
 inline constexpr char samplerName[] = "levelSampler";
 inline constexpr char linearName[] = "linearWrap";
 
-inline constexpr // Grass and LOD shader text.
-char source[] = R"(
+// Grass and LOD shader text.
+inline constexpr char source[] = R"(
 cbuffer MeadowConstants : register(b0)
 {
     row_major float4x4 vp;

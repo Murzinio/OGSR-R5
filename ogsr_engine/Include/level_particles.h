@@ -24,9 +24,9 @@ inline constexpr uint32_t drawState(bool culling, bool cullCcw, bool clamped, bo
     return (culling ? (cullCcw ? 2u : 3u) : 1u) | (clamped ? 4u : 0u) | (hud ? 8u : 0u);
 }
 
-// Particle phase.
+// Blend ordering class: additive, sorted or distortion draws.
 enum class Phase : uint32_t { Additive = 1, Sorted = 2, Distortion = 3 };
-// Particle blend mode.
+// How a draw mixes with the frame inside its phase.
 enum class Blend : uint32_t { Add = 1, AlphaAdd = 2, Alpha = 3 };
 
 // 24-byte particle vertex: position[3] at 0, color at 12, uv[2] at 16.
@@ -40,7 +40,7 @@ static_assert(offsetof(Vertex, position) == 0, "position must sit at byte 0");
 static_assert(offsetof(Vertex, color) == 12, "color must sit at byte 12");
 static_assert(offsetof(Vertex, uv) == 16, "uv must sit at byte 16");
 
-// One particle draw.
+// One particle quad draw with its image and vertices.
 struct Draw {
     Phase phase{};
     Blend blend{};
@@ -52,7 +52,7 @@ struct Draw {
     uint32_t state = 0;
 };
 
-// Particle draw stream for one view.
+// Active flag, generation and fog plane plus the draws.
 struct Stream {
     bool active = false;
     uint32_t generation = 0;

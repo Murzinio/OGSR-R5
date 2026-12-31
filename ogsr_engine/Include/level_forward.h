@@ -61,10 +61,10 @@
 
 namespace level_forward {
 
-// Forward draw kind.
+// Priority-one shader family selected by the VS/PS pair.
 enum class Kind : uint32_t { Vertex = 1, Water = 2, LightPlane = 3, SelfLight = 4 };
 
-// One forward draw.
+// One selected forward draw: wallmark geometry plus its kind.
 struct Draw {
     level_wallmark::Draw geometry{};
     Kind kind{};
@@ -73,7 +73,7 @@ struct Draw {
     std::array<std::shared_ptr<const level_model_surface::Image>, 4> waterImages{};
 };
 
-// Forward draw stream for one view.
+// Lights, fog words and draws for one forward view.
 struct Stream {
     bool active = false;
     uint32_t generation = 0;
@@ -91,7 +91,7 @@ struct Stream {
     float skyRotation = 0.f;
 };
 
-// Draw cap per stream.
+// Maximum draws validated in one stream.
 inline constexpr uint32_t kMaxDraws = 4096u;
 constexpr uint32_t kTypeVertex = 0u;
 constexpr uint32_t kTypeProgressive = 2u;
@@ -106,7 +106,7 @@ constexpr uint16_t kUvOffset = 28u;
 // Unit sun-direction length tolerance.
 constexpr float kDirectionTolerance = 0.001f;
 
-// One expected forward-declaration element.
+// Stream, type, usage and offset one layout slot must match.
 struct ExpectedElement {
     uint8_t stream;
     uint8_t type;
@@ -116,7 +116,7 @@ struct ExpectedElement {
     uint16_t offset;
 };
 
-// The exact forward declaration table.
+// Six slots every forward buffer must declare, in order.
 inline constexpr ExpectedElement kElements[6] = {
     {0, level_geometry::Float3, level_geometry::Position, 0, 0, kPositionOffset},
     {0, level_geometry::Color4x8, level_geometry::Normal, 0, 0, kNormalOffset},
@@ -144,7 +144,6 @@ inline bool isForwardLayout(const level_geometry::VertexLayout& layout) noexcept
 
 // The shader controls material bindings. FProgressive::Render selects the
 // same normal-geometry slide window for either priority-one shader.
-// True for the visual types a forward kind accepts.
 inline bool kindAllowsType(Kind kind, uint32_t type) noexcept {
     if (kind == Kind::LightPlane || kind == Kind::SelfLight)
         return type == kTypeVertex;
