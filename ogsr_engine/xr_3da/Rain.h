@@ -39,7 +39,7 @@ class ENGINE_API IRender_DetailModel;
 class ENGINE_API CEffect_Rain
 {
     friend class dxRainRender;
-    friend struct level_storm_access; // native harvest (W5)
+    friend struct level_storm_access; // Native storm capture reads the simulated drops and splashes.
 
 private:
     struct Item
@@ -91,11 +91,13 @@ private:
     // Sounds
     ref_sound snd_Ambient;
 
-    // M4 B10, reference mode only: rain's own random stream, used on whichever thread calculates.
+    // Serialize the reference stream and its state receipt across main-thread and scheduled calculation.
     std::mutex m_refLock;
     immersion_sim::ReferenceStream<CRandom> m_refRandom; // empty in normal play
     immersion_sim::RainCall m_refOutcome{};              // set by the renderer's Calculate
+    // Clears rain and splash state and recreates the gust-noise generator for a new reference run.
     void ResetReference();
+    // Logs the Calculate outcome and rain state, including whether the caller's RNG was restored.
     void LogReference(bool callerKept, u32 caller);
 
     // Utilities
@@ -116,14 +118,15 @@ private:
     void Prepare(Fvector2& offset, Fvector3& axis, float Wind_Vel, float Wind_Dir);
 
 public:
-    // Reference-mode telemetry. Who makes the next Calculate call; set on the main thread before it.
+    // View tag for the next reference Calculate call, set before scheduling or calling it.
     bool m_refPip{};
-    // What one consumer emitted for one view, after it aged the splashes.
+    // Counts and digests of the rain geometry emitted for one view.
     struct ReferenceView
     {
         immersion_sim::Digest streakSet, streakGeom, splashGeom;
         u32 streaks{}, splashes{};
     };
+    // Logs the emitted geometry alongside the post-ageing splash state, even for an empty view.
     void LogReferenceView(const ReferenceView& view, bool pip);
 
     CEffect_Rain();

@@ -50,7 +50,7 @@ public:
         shared_str real_file_path;
     };
 
-    // Where a file's bytes lie on the disk. A copy, for DiskReader.
+    // Copies the file or archive location so a read-ahead worker needs no live VFS entry.
     struct DiskPlace
     {
         std::string path; // the file itself, or the archive it is in
@@ -59,18 +59,21 @@ public:
         bool archived{}, squash{};
     };
 
-    // Reads such places and drops the bytes, so that Windows keeps the pages in memory. It has its own
-    // handles and buffer and uses nothing of the file system object. One per thread.
+    // Warms the OS file cache by reading into private scratch and discarding the payload.
+    // Each worker owns a reader with its own handles, archive state and buffer.
     class XRCORE_API DiskReader
     {
         struct Impl;
         std::unique_ptr<Impl> impl;
 
     public:
+        // Creates a reader with private scratch. Destruction closes the cached archive handles.
         DiskReader();
         ~DiskReader();
+        // Transfers ownership of the scratch buffer and open handles.
         DiskReader(DiskReader&&) noexcept;
-        // False when it can't be read, or when stopped() said so; asked before every megabyte. Adds the bytes read to done.
+        // Adds bytes delivered to done, including partial reads. Returns false on I/O failure or stop.
+        // Checks for cancellation before opening and between reads of at most 1 MiB.
         bool read(const DiskPlace& place, const std::function<bool()>& stopped, u64& done);
     };
 
@@ -127,6 +130,7 @@ private:
         IC CStreamReader* stream(const char* fname, const struct file& desc);
         IC void cleanup();
         void close();
+        // Copies this archive entry's stored byte range or SquashFS inode for read-ahead.
         DiskPlace disk_place(const struct file& desc) const;
 
     private:
@@ -219,13 +223,14 @@ public:
     IWriter* w_open_ex(LPCSTR initial, LPCSTR N);
     IC IWriter* w_open_ex(LPCSTR N) { return w_open_ex(nullptr, N); }
     void w_close(IWriter*& S);
-    void file_written(LPCSTR full_path); // written without w_open: makes it known here
+    // Registers an externally written file in the VFS if its disk metadata is readable.
+    void file_written(LPCSTR full_path);
 
     const file* exist(LPCSTR N);
     const file* exist(LPCSTR path, LPCSTR name);
     const file* exist(string_path& fn, LPCSTR path, LPCSTR name);
     const file* exist(string_path& fn, LPCSTR path, LPCSTR name, LPCSTR ext);
-    // name: a full name as exist() returns it. False for an unknown file.
+    // Resolves a full VFS name to a copied disk location. Returns false for a missing entry or directory.
     bool disk_place(const char* name, DiskPlace& out);
 
     void file_delete(LPCSTR path, LPCSTR nm);

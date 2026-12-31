@@ -104,6 +104,7 @@ void CRenderTarget::phase_ssfx_bloom(CBackend& cmd_list)
     const bool mask_control = ps_r2_ls_flags_ext.test(R2FLAGEXT_MASK) && ps_r2_ls_flags_ext.test(R2FLAGEXT_MASK_CONTROL);
     const bool visor_control = ps_r2_ls_flags_ext.test(R2FLAGEXT_VISOR_REFL) && ps_r2_ls_flags_ext.test(R2FLAGEXT_VISOR_REFL_CONTROL);
 
+    // Capture both inputs before the main-view bloom build and its output immediately afterward.
     const bool dumpBloom = !RImplementation.IsRenderingPipScope() && r4dump::selected() && []() {
         static const bool enabled = []() {
             int argc = 0;

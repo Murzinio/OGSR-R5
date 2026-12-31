@@ -7,8 +7,7 @@
 
 namespace
 {
-// The editor draws through R4 targets and D3D11, which native-only never
-// creates: stop by name before anything is dereferenced.
+// Rejects native-only editor access before any R4 targets or D3D11 resources are used.
 void requireEditorRenderer()
 {
     if (!HW.nativeOnly)

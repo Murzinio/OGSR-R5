@@ -12,6 +12,7 @@
 #include "xr_level_controller.h"
 #include "../Include/cpu_startup.h"
 
+// Initializes the game script VM through the factory without constructing a persistent game object.
 void cpu_startup::startGameScriptVM() { object_factory(); }
 
 
