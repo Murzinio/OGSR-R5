@@ -164,6 +164,7 @@ SAMPLE_VIEWS = ("pip", "main")
 SAMPLE_EXTS = ("id.raw", "color.raw", "depth.raw", "issued")
 
 
+# FNV-1a 64-bit hash over the rows' words, as a 16-hex string.
 def fnv1a64_words(rows: list[tuple[int, ...]]) -> str:
     h = FNV_OFFSET
     for row in rows:
@@ -209,6 +210,7 @@ def parse_g9(tok: str) -> float | None:
         return None
 
 
+# Strips the timestamp/thread log prefix, leaving the payload.
 def strip_log_prefix(line: str) -> str:
     line = line.rstrip("\r\n")
     m = LOG_PREFIX_RE.match(line)
@@ -227,6 +229,7 @@ def hex_words_to_f32(words: list[str]) -> np.ndarray | None:
     return np.array(vals, dtype=np.float32).reshape(4, 4)
 
 
+# One LEVELIVE view row: device, play, view, sector, generation and size.
 @dataclass
 class ViewRow:
     dev: int
@@ -243,6 +246,7 @@ class ViewRow:
     vp_f32: np.ndarray | None = None
 
 
+# One present row: per-view draw counts and digests for main and pip.
 @dataclass
 class PresentRow:
     dev: int
@@ -255,6 +259,7 @@ class PresentRow:
     lineno: int
 
 
+# One issue row: selected count with its progressive and final digests.
 @dataclass
 class IssueRow:
     dev: int
@@ -267,6 +272,7 @@ class IssueRow:
     lineno: int
 
 
+# One LOD row: progressive count and digest, with its source line.
 @dataclass
 class LodRow:
     dev: int
@@ -276,6 +282,7 @@ class LodRow:
     lineno: int
 
 
+# One tree row: batch and instance counts, digest and zero-triangle count.
 @dataclass
 class TreeRow:
     dev: int
@@ -287,6 +294,7 @@ class TreeRow:
     lineno: int
 
 
+# One sky row: the 17 hex words (pad fields excluded) and its source line.
 @dataclass
 class SkyRow:
     dev: int
@@ -295,6 +303,7 @@ class SkyRow:
     lineno: int
 
 
+# The LEVELTEX begin row: catalog counts and anisotropy bias.
 @dataclass
 class TexBeginRow:
     native: int
@@ -305,12 +314,14 @@ class TexBeginRow:
     lineno: int
 
 
+# The LEVELTEX ready row: how many texture names were listed.
 @dataclass
 class TexReadyRow:
     names: int
     lineno: int
 
 
+# One material row: shader, kind, images and scale/alpha words.
 @dataclass
 class MatRow:
     shader: int
@@ -321,6 +332,7 @@ class MatRow:
     lineno: int
 
 
+# Everything parsed from one run; errors accumulate here instead of raising.
 @dataclass
 class ParsedRun:
     log_path: str
@@ -348,6 +360,7 @@ class ParsedRun:
     events: list[tuple[int, str, int, str]] = field(default_factory=list)
 
 
+# lstat that rejects symlinks and non-regular files; never follows the link.
 def lstat_regular_file(path: Path) -> tuple[os.stat_result | None, str | None]:
     try:
         st = os.lstat(path)
@@ -608,6 +621,7 @@ def parse_mat_line(msg: str, lineno: int, run: ParsedRun) -> None:
     )
 
 
+# Parses the whole engine log into run, appending errors instead of raising.
 def parse_log(log_path: Path, run: ParsedRun) -> None:
     _, stat_err = lstat_regular_file(log_path)
     if stat_err == "symlink":
@@ -742,6 +756,7 @@ def parse_log(log_path: Path, run: ParsedRun) -> None:
             run.errors.append(f"unknown_levelive_subcommand_line_{lineno}:{sub}")
 
 
+# Groups the parsed rows per frame and validates one run in log order.
 def validate_run(run: ParsedRun, frames: list[int], last: int | None) -> None:
     # Per-frame grouping in log order.
     order: list[int] = []
@@ -896,6 +911,7 @@ def validate_run(run: ParsedRun, frames: list[int], last: int | None) -> None:
         run.errors.append(f"present_without_view_frame:{sorted(present_by_dev)}")
 
 
+# Reads one receipt file's rows; None (with an error recorded) when untrusted.
 def parse_receipt(path: Path, label: str, run: ParsedRun) -> list[tuple[int, ...]] | None:
     st, stat_err = lstat_regular_file(path)
     if stat_err == "symlink":
@@ -1146,6 +1162,7 @@ def sky_env_problems(vals: np.ndarray) -> list[str]:
     return problems
 
 
+# Clamps values into [0, 1] in 64-bit, for the atmosphere checks.
 def _saturate64(x: np.ndarray | float) -> np.ndarray | float:
     return np.minimum(np.maximum(x, 0.0), 1.0)
 
@@ -1190,6 +1207,7 @@ def validate_atmosphere(primary: ParsedRun, other: ParsedRun) -> list[str]:
     runs for every active play key."""
     errors: list[str] = []
 
+    # Records one atmosphere error, coded with its detail.
     def add(stream: str, code: str, detail: str, view: str = "") -> None:
         errors.append(f"{code}:{detail}" if detail else code)
 
@@ -1238,6 +1256,7 @@ def atmosphere_stream_stats(primary: ParsedRun, other: ParsedRun | None) -> dict
     return streams
 
 
+# Validates one view's sampled image files against its receipts; returns metadata.
 def validate_sample_images(
     files: dict[str, Path],
     view: str,
@@ -1417,6 +1436,7 @@ def validate_sample_images(
     return meta
 
 
+# Validates the sampled frames of the primary run (and pair) and builds sample reports.
 def validate_samples(
     frames: list[int],
     primary: ParsedRun,
@@ -1602,6 +1622,7 @@ def validate_samples(
     return sample_reports
 
 
+# Pair comparison of two parsed runs; returns the mismatch errors.
 def compare_runs(primary: ParsedRun, other: ParsedRun) -> list[str]:
     errors: list[str] = []
     p_rows = {(r.play, r.view): r for r in primary.view_rows if r.play != UINT32_MAX}
@@ -1712,6 +1733,7 @@ def validate_surface(primary: ParsedRun, other: ParsedRun) -> list[str]:
     return errors
 
 
+# Per-run shader-to-kind maps from the material rows.
 def surface_kind_maps(*runs: ParsedRun) -> list[dict[int, int]]:
     return [{m.shader: m.kind for m in run.mats} for run in runs]
 
@@ -1727,6 +1749,7 @@ def validate_issue_lod(
     errors: list[str] = []
     mismatches: dict[tuple[str, str], int] = {}
 
+    # Records one issue/LOD error and counts it per stream and view.
     def add(stream: str, code: str, detail: str, view: str = "") -> None:
         errors.append(f"{code}:{detail}" if detail else code)
         if view:
@@ -1848,6 +1871,7 @@ def validate_foliage(primary: ParsedRun, other: ParsedRun) -> list[str]:
     and reconciliation of active rows across runs."""
     errors: list[str] = []
 
+    # Records one foliage error, coded with its detail.
     def add(stream: str, code: str, detail: str, view: str = "") -> None:
         errors.append(f"{code}:{detail}" if detail else code)
 
@@ -1934,6 +1958,7 @@ def foliage_stream_stats(primary: ParsedRun, other: ParsedRun | None) -> dict[st
     return streams
 
 
+# Serialises one run for the JSON report.
 def serialize_run(run: ParsedRun) -> dict[str, Any]:
     return {
         "log_path": run.log_path,
@@ -2072,6 +2097,7 @@ def first_missing_plays(main_plays: list[int], last: int, limit: int = 8) -> lis
     return missing
 
 
+# Parses --frames: canonical play indices below the reserved UINT32_MAX.
 def parse_frames_arg(raw: str) -> list[int]:
     toks = raw.split(",")
     if any(t == "" for t in toks):
@@ -2088,6 +2114,7 @@ def parse_frames_arg(raw: str) -> list[int]:
     return vals
 
 
+# Entry point: validates one live run (or pair) and writes the JSON report.
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Validate N3 LEVELIVE live level logs and f<play> dumps.")
     parser.add_argument("--log", required=True, help="Native live engine log file")

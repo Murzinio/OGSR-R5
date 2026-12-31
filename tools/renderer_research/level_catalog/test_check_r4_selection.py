@@ -23,10 +23,12 @@ LOD_X = "1 2 1 x 0 0 0 3 3 1 2 3 4 1 ok"
 UNKNOWN = "- - - - - - 18 0 6 - - - - - unk"
 
 
+# One level-file chunk: type and length header plus payload.
 def chunk(chunk_type, payload):
     return struct.pack("<II", chunk_type, len(payload)) + payload
 
 
+# The fixed two-element vertex declaration used by the synthetic VB.
 def declaration():
     return (
         struct.pack("<HHBBBB", 0, 0, 2, 0, 0, 0)
@@ -35,6 +37,7 @@ def declaration():
     )
 
 
+# Synthetic geometry bytes: one VB plus an IB.
 def geometry_bytes():
     vb = (
         struct.pack("<I", 1)
@@ -50,6 +53,7 @@ def geometry_bytes():
     return chunk(catalog.FS_L_VB, vb) + chunk(catalog.FS_L_IB, ib)
 
 
+# Visual header bytes for the given visual type.
 def visual_header(visual_type):
     return (
         bytes((4, visual_type))
@@ -58,10 +62,12 @@ def visual_header(visual_type):
     )
 
 
+# A geometry-reference chunk (vb/vbase/vcount/ib/ibase/icount).
 def geometry_ref():
     return chunk(21, struct.pack("<6I", 0, 0, 4, 0, 0, 6))
 
 
+# Slide-window payload with two fixed windows.
 def slide_data():
     return (
         struct.pack("<5I", 0, 0, 0, 0, 2)
@@ -70,6 +76,7 @@ def slide_data():
     )
 
 
+# Visual bytes: fixed container plus the progressive chunk.
 def visual_bytes():
     fixed = (
         chunk(1, visual_header(0))
@@ -84,6 +91,7 @@ def visual_bytes():
     return chunk(0, fixed) + chunk(1, progressive)
 
 
+# Writes synthetic level sources; returns the directory.
 def make_sources(root):
     level_dir = root / "levels" / "synthetic"
     level_dir.mkdir(parents=True)
@@ -98,6 +106,7 @@ def make_sources(root):
     return level_dir
 
 
+# The full synthetic xray log matching the synthetic sources.
 def full_log():
     return f"""R4DRAW begin 7
 R4DRAW scope pip static 2
@@ -143,6 +152,7 @@ LEVELINV end cast 7 4
 """
 
 
+# The main-only variant of the synthetic xray log.
 def main_only_log():
     return f"""R4DRAW begin 7
 R4DRAW scope main static 1
@@ -172,6 +182,7 @@ LEVELINV end cast 7 1
 """
 
 
+# Runs the selection CLI on a log text; returns (code, stdout, stderr, report).
 def run_selection(root, log_text, main_only=False, existing_output=None):
     level_dir = make_sources(root)
     log = root / "xray.log"
@@ -192,14 +203,18 @@ def run_selection(root, log_text, main_only=False, existing_output=None):
     return result, stdout.getvalue(), stderr.getvalue(), output
 
 
+# R4 selection checked against synthetic level sources.
 class CheckR4SelectionTests(unittest.TestCase):
+    # Creates the per-test temp directory.
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.root = Path(self.tmp.name)
 
+    # Removes the per-test temp directory.
     def tearDown(self):
         self.tmp.cleanup()
 
+    # The full log matches the sources; aggregates are reported and rc is 0.
     def test_full_log_matches_sources_and_reports_aggregates(self):
         result, stdout, stderr, output = run_selection(self.root, full_log())
         self.assertEqual(result, 0, stderr or stdout)
@@ -215,6 +230,7 @@ class CheckR4SelectionTests(unittest.TestCase):
         self.assertNotIn(SHADER, serialized)
         self.assertNotIn("LOD_N", serialized)
 
+    # The main-only log passes when main-only is explicit.
     def test_main_only_log_passes_when_explicit(self):
         result, _, stderr, output = run_selection(
             self.root, main_only_log(), main_only=True
@@ -224,6 +240,7 @@ class CheckR4SelectionTests(unittest.TestCase):
             json.loads(output.read_text(encoding="utf-8"))["mode"], "main-only"
         )
 
+    # LEVELINV begin draw 7 2 rewritten to 99 visuals fails the source-catalog match.
     def test_visual_count_must_match_source_catalog(self):
         bad = (
             full_log()
@@ -235,6 +252,7 @@ class CheckR4SelectionTests(unittest.TestCase):
         self.assertIn("differs from source visual count 2", stderr)
         self.assertFalse(output.exists())
 
+    # A known level id in the unknown row (unk replaced by a real tail) fails.
     def test_known_level_id_cannot_be_unassigned(self):
         bad = full_log().replace(UNKNOWN, "0 0 1 - - - 18 0 6 - - - - - unk", 1)
         result, _, stderr, output = run_selection(self.root, bad)
@@ -242,6 +260,7 @@ class CheckR4SelectionTests(unittest.TestCase):
         self.assertIn("known level id 0 has no selection", stderr)
         self.assertFalse(output.exists())
 
+    # Same-size layout substitutions (c4u8 to u4, nrm to pos) each fail.
     def test_same_size_layout_type_or_usage_substitution_fails(self):
         for old, new in (
             ("c4u8:nrm0", "u4:nrm0"),
@@ -256,6 +275,7 @@ class CheckR4SelectionTests(unittest.TestCase):
                     self.assertIn("raw declaration", stderr)
                     self.assertFalse(output.exists())
 
+    # Buffer count, VB stride and buffer ids are checked against the sources.
     def test_buffer_count_stride_and_ids_are_source_bound(self):
         cases = (
             ("LEVELINV buffers n 1 1", "LEVELINV buffers n 2 1"),
@@ -271,6 +291,7 @@ class CheckR4SelectionTests(unittest.TestCase):
                     self.assertEqual(result, 1)
                     self.assertTrue(stderr)
 
+    # Renaming shader 1's source path in the log fails.
     def test_shader_id_name_is_source_bound(self):
         bad = full_log().replace(
             f"LEVELINV shader 1 {SHADER}",
@@ -280,6 +301,7 @@ class CheckR4SelectionTests(unittest.TestCase):
         self.assertEqual(result, 1)
         self.assertIn("shader id/name", stderr)
 
+    # Window and actual-LOD fields rewritten in the log fail the source binding.
     def test_window_and_actual_lod_are_source_bound(self):
         cases = (
             (
@@ -304,6 +326,7 @@ class CheckR4SelectionTests(unittest.TestCase):
                     self.assertEqual(result, 1)
                     self.assertIn(message, stderr)
 
+    # Visual type and fixed-range substitutions fail with their specific errors.
     def test_visual_type_set_and_fixed_range_are_source_bound(self):
         cases = (
             (NO_LOD.replace("0 0 1 n", "0 1 1 n"), "visual type"),
@@ -318,6 +341,7 @@ class CheckR4SelectionTests(unittest.TestCase):
                     self.assertEqual(result, 1)
                     self.assertIn(message, stderr)
 
+    # A pre-existing output file is never unlinked; the run fails instead.
     def test_existing_output_is_never_unlinked(self):
         result, _, stderr, output = run_selection(
             self.root, full_log(), existing_output="keep me\n"

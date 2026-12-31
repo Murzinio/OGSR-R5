@@ -38,11 +38,13 @@ MAX_ELEMS = 32
 MAX_DIFFS = 100
 
 
+# SHA-256 of the canonical JSON of entries; hashes data, never this source file.
 def digest(entries):
     data = json.dumps(entries, separators=(",", ":"), ensure_ascii=True).encode("ascii")
     return hashlib.sha256(data).hexdigest()
 
 
+# Parses a uint token; records an error and returns None on a bad token.
 def uint(token, line_no, what, errors):
     if not UINT.match(token) or int(token) > MAX_U32:
         errors.append(f"line {line_no}: invalid {what} {token!r}")
@@ -50,6 +52,7 @@ def uint(token, line_no, what, errors):
     return int(token)
 
 
+# Value of one key= token; records an error when the key differs.
 def kv_value(token, key, line_no, errors):
     if not token.startswith(key + "="):
         errors.append(f"line {line_no}: expected {key}=... got {token!r}")
@@ -57,11 +60,13 @@ def kv_value(token, key, line_no, errors):
     return token[len(key) + 1:]
 
 
+# uint value of one key= field, or None when either step failed.
 def field_uint(token, key, line_no, errors):
     value = kv_value(token, key, line_no, errors)
     return None if value is None else uint(value, line_no, key, errors)
 
 
+# Parses one R4PASS evt row (12 tokens) into its record, or None.
 def parse_evt(tokens, line_no, errors):
     # R4PASS evt <n> seq=<b>-<e|open> view=.. ctx=.. kind=.. thr=.. depth=..
     #        draws=.. incl=.. <name>
@@ -113,6 +118,7 @@ def parse_evt(tokens, line_no, errors):
             "draws": draws, "incl": incl, "name": name, "line": line_no}
 
 
+# Parses one R4LAYOUT layout row (14 tokens) into its record, or None.
 def parse_layout(tokens, line_no, errors):
     # R4LAYOUT layout <ord> hash=.. nelem=.. nstream=.. sok=.. bad=..
     #           main=.. pip=.. frame=.. total=.. strides=.. elems=..
@@ -182,10 +188,12 @@ def parse_layout(tokens, line_no, errors):
             "strides": strides, "elems": elems, "line": line_no}
 
 
+# Identity key of a layout: elements, strides and the sok flag.
 def layout_key(rec):
     return ",".join(rec["elems"]) + "|strides=" + str(rec["strides"]) + f"|sok={rec['sok']}"
 
 
+# Parses a block begin row into (play, dev), or None with errors recorded.
 def check_begin(tokens, tag, line_no, errors):
     if len(tokens) not in (4, 5):
         errors.append(f"line {line_no}: {tag} begin needs 4 tokens, got {len(tokens)}"); return None
@@ -199,6 +207,7 @@ def check_begin(tokens, tag, line_no, errors):
     return (play, dev)
 
 
+# Validates one frame's scope nesting and draw accounting.
 def validate_frame(frame, errors):
     play = frame["play"]
     where = f"play={play}"
@@ -241,6 +250,7 @@ def validate_frame(frame, errors):
                 ends = [e["end"] for e in stack]
                 if ends != sorted(ends, reverse=True):
                     errors.append(f"{where}: ctx {ctx} trailing scopes are not nested: {[e['name'] for e in stack]}")
+    # Inclusive draw count of a scope subtree; a nesting cycle records an error and gives 0.
     def incl_calc(ev, seen):
         if id(ev) in seen:
             errors.append(f"{where}: cycle in scope nesting at {ev['name']!r}"); return 0
@@ -293,6 +303,7 @@ def validate_frame(frame, errors):
             errors.append(f"{where}: layout+unknown {v} draws {lay_totals[v]} != ctxdraws {v} total {view_totals[v]}")
 
 
+# Parses one xray log into frames; read failures become an invalid result, not a raise.
 def parse_log(path, expected_frames):
     errors = []
     frames = []
@@ -461,11 +472,13 @@ def parse_log(path, expected_frames):
     return finish_log(path, frames, errors, expected_frames, enabled_frames)
 
 
+# Zeroed totals for an empty log summary.
 def empty_totals():
     return {"frames": 0, "events": 0, "named_scopes": 0, "named_scope_names": [],
             "backend_draws": 0, "unscoped_draws": 0, "declarations": 0}
 
 
+# One context's events in recorded (begin-seq) order with their inclusive draws.
 def event_sequence(frame, ctx):
     # Recorded order within the context: sorted by begin seq, which is the
     # printed order filtered to this context. Never sorted by name or draws.
@@ -473,6 +486,7 @@ def event_sequence(frame, ctx):
     return [[e["name"], e["view"], e["depth"], e["draws"], e["incl"]] for e in evts]
 
 
+# Summarises one frame: per-view draws, unscoped draws and declarations.
 def summarize_frame(frame):
     by_view = {v: 0 for v in VIEWS}
     unscoped_by_view = {v: 0 for v in VIEWS}
@@ -511,6 +525,7 @@ def summarize_frame(frame):
             "layout_entries": layout_entries_sorted}
 
 
+# Closes a parsed log: completeness, frame list and totals for the report.
 def finish_log(path, frames, errors, expected_frames, enabled_frames):
     plays = [f["play"] for f in frames]
     if not frames:
@@ -538,13 +553,16 @@ def finish_log(path, frames, errors, expected_frames, enabled_frames):
             "_raw_frames": frames}
 
 
+# The log summary without its private (underscore) fields.
 def public(log):
     return {k: v for k, v in log.items() if not k.startswith("_")}
 
 
+# Compares two log summaries; capped list of differences plus the total count.
 def compare_logs(first, second):
     differences = []
     count = [0]
+    # Records one comparison difference, up to the report cap.
     def add(rec):
         count[0] += 1
         if len(differences) < MAX_DIFFS:
@@ -587,6 +605,7 @@ def compare_logs(first, second):
     return {"match": count[0] == 0, "difference_count": count[0], "differences": differences}
 
 
+# Parses --frames into distinct integers, or None when not given.
 def parse_frames_arg(text):
     if text is None:
         return None
@@ -600,6 +619,7 @@ def parse_frames_arg(text):
     return values
 
 
+# Entry point: validates one log, or compares two, and prints the report.
 def main(argv=None):
     parser = argparse.ArgumentParser(description="Validate R4PASS/R4LAYOUT blocks in one or two xray logs.")
     parser.add_argument("logs", nargs="+", help="one log to validate, or two logs to compare")

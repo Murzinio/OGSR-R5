@@ -68,6 +68,7 @@ FLOAT_COLUMNS = [
 RAY_COLUMNS = ["ray_fwd", "ray_right", "ray_back", "ray_left", "ray_up", "ray_down"]  # empty = no hit
 
 
+# Float of one CSV column, or None when the cell is empty.
 def _num(row, col):
     raw = row.get(col, "")
     if raw == "":
@@ -75,6 +76,7 @@ def _num(row, col):
     return float(raw)
 
 
+# True for a present, finite number.
 def _finite(value):
     return value is not None and math.isfinite(value)
 
@@ -93,10 +95,12 @@ def load_route(path):
     return rows, raw
 
 
+# Route rows that are real plays, i.e. not the flash marker row.
 def _play_rows(rows):
     return [r for r in rows if _num(r, "flash") != 1.0]
 
 
+# Play rows keyed by their play frame.
 def _by_play(rows):
     out = {}
     for r in _play_rows(rows):
@@ -104,6 +108,7 @@ def _by_play(rows):
     return out
 
 
+# Horizontal (x/z) distance in metres between two route rows.
 def _horiz_m(a, b):
     return math.hypot(float(a["actor_x"]) - float(b["actor_x"]),
                       float(a["actor_z"]) - float(b["actor_z"]))
@@ -121,6 +126,7 @@ def validate(rows, route_bytes, other_bytes, wall=True, play_last=PLAY_LAST):
     """
     checks = []
 
+    # Records one named check result with its detail.
     def add(cid, ok, detail):
         checks.append({"id": cid, "ok": bool(ok), "detail": detail})
 
@@ -307,6 +313,7 @@ def validate(rows, route_bytes, other_bytes, wall=True, play_last=PLAY_LAST):
     }
 
 
+# Entry point: validates the route CSVs and writes the JSON report.
 def main(argv=None):
     parser = argparse.ArgumentParser(
         description="Offline cordon wall-push validator for immersion route CSVs (stdlib only).")
