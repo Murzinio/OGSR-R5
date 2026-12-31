@@ -1,146 +1,11 @@
 #pragma once
-// Portable, API-independent per-view draw list and selection helpers (N2 M2).
+// Portable, API-independent per-view draw list and selection helpers.
 // Self-contained (C++ standard library + level_catalog.h / level_geometry.h only).
 // No D3D/DXGI/Vulkan/engine types appear here.
-// N4 M4 adds the per-view Atmosphere sample: the live environment words of one
-// lit view, filled by the producer from the actual environment descriptor
-// (never a fabricated default), validated by level_atmosphere.h (included
-// separately by consumers) and logged as one LEVELSKY row per accepted view.
-// Unlit views keep atmosphere{} and lit=false, so every earlier mode and the
-// unlit byte behavior are unchanged.
-// N6.1 (ported from DX12 N6 M1 06b78850d, Claude Sonnet 5.5, claude-sonnet-5-5)
-// adds the per-view rigid stream: level_rigid::Stream rigid{} appended at the
-// end of View, filled by the producer and validated/hashed by level_rigid.h,
-// so every earlier mode keeps its exact previous bytes.
-// N6.2 (ported from DX12 N6 M2 070a99a90, MiMo V2.6 Pro for level_skin.h; Vulkan
-// native port by Claude Sonnet 5.5, claude-sonnet-5-5) appends the per-view skin
-// stream level_skin::Stream skin{} after rigid, for the same reason.
-// N6 M3 imports the frozen hands fields level_skin::Stream hands{} and
-// float handsProjection[16]{} appended at the end of View, from DX12
-// commit 4ccb32594, attributed to MiMo-V2.6-Pro (Xiaomi, T3 Code);
-// port by Flint 1.1 (openrouter/recursive/flint-v1.1:free).
-// N7 M1 portable view import from DX12 fcef15e26 by GPT-6.3 Astra (Codex).
-// N7 M1 adds the per-view lighting input stream: level_lighting::Stream
-// lighting{} appended at the end of View after handsProjection, filled by the
-// producer from the actual R4 light_Package candidates and validated/hashed
-// by level_lighting.h, so again every earlier mode keeps its exact previous
-// bytes. The original Atmosphere member stays exactly as it was.
-// Lighting stream by Qwen3.8-Max (OpenAI, T3 Code).
-// N7 M1 deferred arm: bool deferred=false appended at the very end of View
-// after lighting{}. The lighting producer sets it true exclusively on a real
-// validated lighting-enabled native view when the exact -level_deferred
-// switch is armed (on top of -level_light_inputs and the native
-// -level_live -level_live_no_import hands pairing); disabled streams and the
-// sanctioned boot view keep false. Additive only: every earlier mode keeps
-// its exact previous bytes.
-// Deferred flag by GLM 5.3 Flash (Z.ai, T3 Code).
-// N7 M1 deferred static material: std::vector<float> staticMaterial{} is
-// appended at the very end of View after deferred, one L_material word per
-// accepted static or tree draw indexed by the dense draw ordinal, filled by
-// the producer only on a real deferred view (view.deferred) and left empty
-// for every other mode, so every earlier mode keeps its exact previous
-// bytes. The word of one draw mirrors CBackend::apply_lmaterial, the stage-0
-// sbase texture's m_material through the same (m_material+.5f)/4.f mapping,
-// with the pinned exact original-shader overrides - 0.15f for
-// deffer_base_aref_bump-hq and 0.95f for the six deffer terrain variants;
-// selectStaticMaterial below is the portable rule, finite values inside
-// [0, 4/3] only.
-// Static material stream by GLM 5.3 Flash (Z.ai, T3 Code).
-// N7 M1 static gloss: std::vector<level_gloss::Binding> staticGloss{} is
-// appended at the very end of View after staticMaterial, one Binding per
-// accepted static draw indexed by the dense draw ordinal, filled by the
-// producer only on a real deferred view (view.deferred) and left empty for
-// every other mode, so every earlier mode keeps its exact previous bytes.
-// The binding carries the gloss mode classified from the exact PS variant
-// name, the resolved texture stage images and the detail/flora scalars;
-// classification and validation live in the standalone level_gloss.h.
-// Static gloss stream by GLM 5.3 Flash (Z.ai, T3 Code).
-// N7 M1 native weather slice 1: level_weather::Stream weather{} is appended
-// at the very end of View after staticGloss, filled by the producer only on a
-// real deferred view (view.deferred) and left disabled for every other mode,
-// so every earlier mode keeps its exact previous bytes. Validation lives in
-// the standalone level_weather.h.
-// Weather stream by Muse Spark (Meta, T3 Code).
-// N7 M1 deferred direct light: level_lighting::Direct direct{} is appended
-// at the very end of View after weather, filled by the producer only on a
-// real deferred view (view.deferred) and left inactive for every other mode,
-// so every earlier mode keeps its exact previous bytes. Validation lives in
-// the standalone level_lighting.h.
-// Direct stream by Muse Spark (Meta, T3 Code).
-// N7 M1 deferred-only animated surfaces: level_model_surface::Stream
-// modelSurface{} is appended at the very end of View after direct, one
-// rigid/skin/hands binding per accepted animated draw, filled by the
-// producer only on a real deferred view (view.deferred) and left empty for
-// every other mode, so every earlier mode keeps its exact previous bytes.
-// Classification and validation live in the standalone
-// level_model_surface.h.
-// Model surface stream by Muse Spark (Meta, T3 Code).
-// N7 M2 adds the per-view shadow caster stream: level_shadow::Stream
-// shadows{} appended at the very end of View after modelSurface, filled by
-// the producer from the actual R4 sun-cascade submissions and validated by
-// the standalone level_shadow.h, so again every earlier mode keeps its exact
-// previous bytes.
-// Shadow stream by Muse Spark 1.3 (Meta, T3 Code).
-// N7 M4 adds the per-view level receiver stream: level_receiver::Stream
-// receiver{} appended at the very end of View after shadows, filled by the
-// producer with three view-to-cascade clip and view-to-shadow UVZ matrices
-// and validated by the standalone level_receiver.h, so again every earlier
-// mode keeps its exact previous bytes.
-// Receiver stream by Nemotron 3 Ultra (NVIDIA, T3 Code).
-// N7 M4 adds the per-view wallmark stream: level_wallmark::Stream wallmarks{}
-// appended at the very end of View after receiver, filled by the producer with
-// one entry per submitted wallmark draw (projected mark geometry, its real
-// stage-0 image and a squared view distance) and validated by the standalone
-// level_wallmark.h, so again every earlier mode keeps its exact previous bytes.
-// Wallmark stream by DeepSeek V4.1 Flash Free (OpenCode, T3 Code).
-// N7 M4 adds the per-view equipment stream: level_skin::Stream equipment{} and
-// std::vector<level_model_surface::Binding> equipmentBindings{} appended at the
-// very end of View after wallmarks, filled by the producer and validated by the
-// standalone level_equipment.h, so again every earlier mode keeps its exact
-// previous bytes. Equipment stream by Nemotron 3 Ultra (NVIDIA, T3 Code).
-// N7 M4 adds the per-view priority-one static forward stream:
-// level_forward::Stream forward{} appended at the very end of View after
-// equipmentBindings, filled by the producer and validated by the standalone
-// level_forward.h, so again every earlier mode keeps its exact previous bytes.
-// Forward stream by DeepSeek V4.1 Flash (OpenCode Go).
-// N7 M4 adds the per-view emissive stream: level_emissive::Stream emissive{}
-// appended at the very end of View after forward, filled by the producer and
-// validated by the standalone level_emissive.h, so again every earlier mode
-// keeps its exact previous bytes.
-// Emissive stream by Muse Spark 1.3 (Meta, T3 Code).
-// N7 M4 adds the per-view transparent stream: level_transparent::Stream
-// transparent{} appended at the very end of View after emissive, filled by
-// the producer and validated by the standalone level_transparent.h, so again
-// every earlier mode keeps its exact previous bytes.
-// Transparent stream by Muse Spark 1.3 (Meta, T3 Code).
-// N7 M4 adds the per-view meadow stream: level_meadow::Stream meadow{}
-// appended at the very end of View after transparent, filled by the producer
-// with the LOD quad replicas of the live dsgraph.lstLODs plus the sibling
-// grass batches and validated by the standalone level_meadow.h, so again
-// every earlier mode keeps its exact previous bytes.
-// Meadow stream by Muse Spark 1.3 (Meta, T3 Code).
-// N7 adds the per-view local-light receiver stream: level_local::Stream
-// local{} appended at the very end of View after meadow, filled by the
-// producer with one volume per shadowed local light (its draw graph plus
-// the view-relative shadow/lmap receivers) and validated by the standalone
-// level_local.h, so again every earlier mode keeps its exact previous bytes.
-// Local receiver stream by Muse Spark 1.3 (Meta, T3 Code).
-// N8 M1 1A adds the per-view frame record: level_frame::Record frameRecord{}
-// appended at the very end of View after local, filled by the producer with
-// the presented frame's identity, generation, jitter phase, history slot and
-// exposure (level_frame.h), so every earlier mode keeps its exact previous
-// bytes. Frame record by Muse Wonder (muse-wonder-1.0, T3 Code).
-// N8 M1 1C adds the per-view motion record: level_motion::ViewMotion motion{}
-// appended at the very end of View after frameRecord, carrying current and
-// previous view-projection (and, via level_motion.h, per-object current and
-// previous transforms plus the NDC velocity rule), so every earlier mode
-// keeps its exact previous bytes. Motion record by Muse Wonder
-// (muse-wonder-1.0, T3 Code).
-// Rest-of-M1 adds the per-view second-view sampling packet:
-// level_pip::Sampling pipSampling{} appended at the very end of View after
-// motion, filled by the producer only on second views (scissor rect), so
-// every earlier mode keeps its exact previous bytes. Packet by Muse Wonder
-// (muse-wonder-1.0, T3 Code).
+// A View carries one presented frame: the draw list, the environment sample,
+// one stream per enabled subsystem, and the frame record. Members are only
+// ever appended, so every earlier mode keeps its exact previous bytes.
+// Validation lives in the standalone header each stream comes from.
 
 #include <cmath>
 #include <cstdint>
@@ -180,14 +45,17 @@
 
 namespace level_view {
 
+// One static draw submitted for this view.
 struct Draw { uint32_t ordinal, visual, material, vb, ib, stride, baseVertex, vertexCount, firstIndex, indexCount; };
-// N4 M3 foliage: one batch per nonempty static-tree draw, appended right after
+// Foliage: one batch per nonempty static-tree draw, appended right after
 // the draw it names. data holds the first 16 FloraVertData floats in order, no
 // padding; lod is -1 for a ST tree or the selected PM slide-window index;
 // ordinal is the dense per-view draw ordinal of the tree draw (view.draws).
+// Sixteen FloraVertData floats in order, no padding.
 struct TreeInstance { float data[16]; };
+// One foliage batch with its instance list and wind binding.
 struct TreeBatch { uint32_t ordinal; int32_t lod; std::vector<TreeInstance> instances; level_pip_wind::Binding wind{}; };
-// N4 M4 atmosphere: the live environment sample of one lit view. direction is
+// Atmosphere: the live environment sample of one lit view. direction is
 // the incoming actual sun_dir, copied as is; nothing is clamped or rescaled.
 // The pads are explicit, always zero from the producer, and excluded from the
 // LEVELSKY row, whose 17 words keep this exact non-pad order: sky[3] fogNear
@@ -207,6 +75,7 @@ struct MainParity {
     level_post_bloom::ColorGrade grade{};
 };
 
+// One presented view: draws, environment and per-subsystem streams.
 struct View { bool pip; uint32_t frame, play, width, height; float viewProjection[16]; std::vector<Draw> draws; std::wstring directory; std::vector<TreeBatch> trees; bool foliage = false; Atmosphere atmosphere{}; bool lit=false; level_rigid::Stream rigid{}; level_skin::Stream skin{}; level_skin::Stream hands{}; float handsProjection[16]{}; level_lighting::Stream lighting{}; bool deferred=false; std::vector<float> staticMaterial{}; std::vector<level_gloss::Binding> staticGloss{}; level_weather::Stream weather{}; level_lighting::Direct direct{}; level_model_surface::Stream modelSurface{}; level_shadow::Stream shadows{}; level_receiver::Stream receiver{}; level_wallmark::Stream wallmarks{}; level_skin::Stream equipment{}; std::vector<level_model_surface::Binding> equipmentBindings{}; level_particles::Stream particles{}; level_forward::Stream forward{}; level_emissive::Stream emissive{}; level_transparent::Stream transparent{}; level_meadow::Stream meadow{}; level_local::Stream local{}; level_frame::Record frameRecord{}; level_motion::ViewMotion motion{}; level_pip::Sampling pipSampling{}; float prevHandsProjection[16]{}; level_reticle::Stream reticle{}; level_post_bloom::Settings postBloom{}; level_post_dof::Inputs postDof{}; bool pipWind = false; level_post_bloom::CombineGates postBloomGates{}; std::optional<float> pipTreeAlphaRef{}; std::optional<level_post_bloom::ImageCorrections> imageCorrections{}; std::optional<level_post_pp::Settings> postPp{}; std::optional<level_flare::Quad> flare{}; float cas = 0.f; level_post_shafts::Inputs postShafts{}; bool mainWind = false; std::optional<float> mainTreeAlphaRef{}; level_exposure::LiveInputs exposureInputs{}; std::optional<StaticAref> staticAref{}; std::optional<MainParity> mainParity{}; std::optional<level_shadow::Wind> inactiveSunWind{}; std::optional<bool> heightFog{}; /* ssfx_height_fog; unset until read */ std::optional<level_display::Source> display{}; /* ABI 14 display section; unset: no section */ };
 
 // The wind of this view. With the sun inactive (night) there is no shadow stream
@@ -216,16 +85,19 @@ inline const level_shadow::Wind& frameWind(const View& view) noexcept
     return view.inactiveSunWind ? *view.inactiveSunWind : view.shadows.wind;
 }
 
+// Wind for this view: PiP source or main source.
 inline bool treeWindEnabled(const View& view) noexcept
 {
     return view.pip ? view.pipWind : view.mainWind;
 }
 
+// True only when requested, configured and available.
 inline constexpr bool mainTreeWindEnabled(bool requested, bool producerConfigured, bool playbackAvailable) noexcept
 {
     return requested && producerConfigured && playbackAvailable;
 }
 
+// Tree alpha override for this view, when set.
 inline const std::optional<float>& treeAlphaRef(const View& view) noexcept
 {
     return view.pip ? view.pipTreeAlphaRef : view.mainTreeAlphaRef;
@@ -317,11 +189,15 @@ inline bool selectStaticMaterial(std::string_view name, float textureMaterial, f
     return true;
 }
 
+// Largest accepted render dimensions.
 constexpr uint32_t kMaxRenderWidth = 16384u;
 constexpr uint32_t kMaxRenderHeight = 16384u;
+// Visual type of static normal draws.
 constexpr uint32_t kStaticNormalType = 0u;
+// Shader prefix of selectable static draws.
 constexpr char kDefaultShaderPrefix[] = "default/";
 
+// One static-draw candidate with its capture and geometry evidence.
 struct CandidateInput {
     uint32_t ordinal = 0;
     bool hasCaptureRecord = false;
@@ -341,12 +217,14 @@ struct CandidateInput {
     uint32_t invIndexCount = 0;
 };
 
+// Candidate verdict: selected, excluded or error.
 enum class SelectOutcome : uint8_t {
     Selected,
     Excluded,
     Error
 };
 
+// Per-reason exclusion tallies.
 struct ExclusionCounts {
     uint32_t total = 0;
     uint32_t selected = 0;
@@ -359,6 +237,7 @@ struct ExclusionCounts {
     uint32_t nonDefaultShader = 0;
 };
 
+// Fail-closed view header check.
 inline bool validateViewHeader(const View& view, std::string& error) {
     if (view.width == 0 || view.height == 0) {
         error = "non_positive_dimensions";
@@ -381,6 +260,7 @@ inline bool validateViewHeader(const View& view, std::string& error) {
     return true;
 }
 
+// True when position float3 sits at stream 0 offset 0.
 inline bool hasPositionFloat3Stream0Offset0(const level_geometry::VertexLayout& layout) {
     if (layout.truncated || layout.elementCount > level_geometry::maxElements) {
         return false;
@@ -399,6 +279,7 @@ inline bool hasPositionFloat3Stream0Offset0(const level_geometry::VertexLayout& 
     return false;
 }
 
+// True when two geometry refs name the same range.
 inline bool geometryRefsMatch(const level_geometry::GeometryRef& a, const level_geometry::GeometryRef& b) {
     return a.valid == b.valid &&
            a.vbId == b.vbId &&
@@ -410,6 +291,7 @@ inline bool geometryRefsMatch(const level_geometry::GeometryRef& a, const level_
            a.lodCount == b.lodCount;
 }
 
+// Selects one static draw for the view, or excludes it with a tally.
 inline SelectOutcome selectStaticDraw(
     const level_catalog::Catalog& catalog,
     const CandidateInput& in,

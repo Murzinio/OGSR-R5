@@ -3,7 +3,7 @@
 // loaded with the level, and has its own material row: a copy of the animated material with
 // that frame in place of the sequence's base image. A frame then only picks the row, so it
 // uploads and allocates nothing. Standard library only, covered by
-// tests/test_level_surface_anim.cpp. Author: Claude Sonnet 5.6 (claude-sonnet-5-6, Claude Code)
+// tests/test_level_surface_anim.cpp.
 
 #include <cstddef>
 #include <cstdint>
@@ -13,6 +13,7 @@
 
 namespace level_surface_anim
 {
+// One animated material: base image, frame sequence and per-frame rows.
 struct Material
 {
     uint32_t material = 0;            // the row draws name
