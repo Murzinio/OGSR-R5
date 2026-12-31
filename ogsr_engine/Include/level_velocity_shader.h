@@ -1,7 +1,7 @@
 #pragma once
 
-// level_velocity_shader.h — native camera velocity generation shader
-// (N8 M1 1C-GPU follow-up feeding 1E). One constexpr HLSL source only.
+// level_velocity_shader.h - native camera velocity generation shader
+// One constexpr HLSL source only.
 //
 // Fullscreen pass (SV_VertexID, no input layout) that fills the
 // R16G16_FLOAT velocity target from the scene depth (t0): each pixel's
@@ -20,11 +20,12 @@
 //
 // b0 root constants (36 words): row_major float4x4 invViewProjection,
 // row_major float4x4 prevViewProjection, float invWidth, float
-// invHeight, float pad0, float pad1. Author: Muse Wonder (T3 Code)
+// invHeight, float pad0, float pad1.
 
 namespace level_velocity_shader
 {
 
+// Velocity text the caller compiles.
 inline constexpr char source[] = R"(
 cbuffer VelocityConstants : register(b0)
 {

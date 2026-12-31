@@ -1,5 +1,5 @@
 #pragma once
-// Portable, API-independent exposure and luminance history (N8 M1 batch 1D).
+// Portable, API-independent exposure and luminance history.
 // Self-contained (C++ standard library only). No D3D/DXGI/Vulkan/engine types.
 //
 // Models the R4 luminance chain and its per-frame adaptation state:
@@ -24,6 +24,7 @@
 
 namespace level_exposure {
 
+// Tonemap parameters matching the R4 console defaults.
 struct Params {
     float middleGray = 1.f;
     float lowLum = 0.0001f;
@@ -101,6 +102,7 @@ inline float targetScale(float measuredMean, const Params& p) {
     return mgX / (result * mgY + mgZ);
 }
 
+// Adapted exposure for one level generation; stale generations are rejected, not mixed.
 class History {
 public:
     // Starts a new generation: the next update is a first frame again.
@@ -111,6 +113,7 @@ public:
         adaptFactor_ = 0.f;
     }
 
+// Tonemap parameters for future updates.
     void setParams(const Params& params) { params_ = params; }
     const Params& params() const { return params_; }
 
@@ -153,7 +156,9 @@ public:
 
     // The adapted exposure scale (not a luminance).
     float adapted() const { return adapted_; }
+// True after the first accepted fold.
     bool hasValue() const { return hasValue_; }
+// Generation this history belongs to.
     uint32_t generation() const { return generation_; }
 
 private:
@@ -164,6 +169,7 @@ private:
     float adaptFactor_ = 0.f;
 };
 
+// Startup overlay mode; shadowed frames can restart adaptation.
 enum class StartupPhase { disabled, ordinary, preplay, shadowed };
 
 // The environment reader supplies a character only for a one-character value.
@@ -177,9 +183,11 @@ struct LiveInputs {
     StartupPhase startup = StartupPhase::disabled;
     Params params{}; // current tonemap settings; changing them keeps the history
 
+// True when exposure is driven this frame.
     bool enabled() const { return deviceDt.has_value() || startup != StartupPhase::disabled; }
 };
 
+// How one fold measured its frame time.
 struct FoldTiming {
     float dt = 0.f;
     bool usedDeviceDt = false;
@@ -201,9 +209,11 @@ inline auto latestFold(const Folds& folds, uint32_t generation, uint32_t latestF
 // One state for the main reduction stream, advanced only by successful retired folds.
 class RetiredHistory {
 public:
+// Forwarded generation and adapted scale of the committed history.
     uint32_t generation() const { return history_.generation(); }
     float adapted() const { return history_.adapted(); }
 
+// Folds one retired frame sample, advancing the committed history only on success.
     bool fold(uint32_t frame, uint32_t generation, float measured, bool scaled,
               const LiveInputs& input, float& scale, FoldTiming& timing, std::string& error) {
         if (generation < history_.generation()) {

@@ -1,7 +1,7 @@
 #pragma once
 
-// level_temporal_shader.h — native main-view temporal resolve pass shader
-// (N8 M1 1E-GPU). One constexpr HLSL source string only, no includes.
+// level_temporal_shader.h - native main-view temporal resolve pass shader
+// One constexpr HLSL source string only, no includes.
 //
 // Implements the portable contract in level_temporal.h on the GPU:
 // fullscreen triangle (SV_VertexID, no input layout), PS loads current
@@ -18,11 +18,11 @@
 // Resolve writes FP16 colour (preserving current.a), R8_UINT HUD mask,
 // and R16_FLOAT motion magnitude. PSCopy reads resolved colour from t5.
 // The PiP view never runs this pass.
-// Author: Muse Wonder (muse-wonder-1.0, T3 Code); C1 R4-parity filter: Gemini Helium (High)
 
 namespace level_temporal_shader
 {
 
+// Resolve text the caller compiles.
 inline constexpr char source[] = R"(
 cbuffer TemporalConstants : register(b0)
 {

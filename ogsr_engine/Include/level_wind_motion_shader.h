@@ -35,6 +35,7 @@ struct Constants
 static_assert(sizeof(Constants) == 608);
 static_assert(offsetof(Constants, benders) == 96);
 
+// Previous-frame wind cbuffer prepended to the motion copy.
 inline constexpr char previousText[] = R"(
 cbuffer PreviousWind : register(b2)
 {
@@ -45,6 +46,7 @@ cbuffer PreviousWind : register(b2)
 };
 )";
 
+// MotionStage struct shared by the VSMotion entries.
 inline constexpr char stageText[] = R"(
 struct MotionStage
 {
@@ -54,6 +56,7 @@ struct MotionStage
 };
 )";
 
+// Extracts the [begin, end) slice, or empty when not found.
 inline constexpr std::string_view between(std::string_view text, std::string_view begin, std::string_view end) noexcept
 {
     const auto from = text.find(begin);
@@ -61,14 +64,19 @@ inline constexpr std::string_view between(std::string_view text, std::string_vie
     return to == std::string_view::npos ? std::string_view{} : text.substr(from, to - from);
 }
 
+// Meadow wind helpers from the meadow shader.
 inline constexpr auto grassWind = between(level_meadow_shader::source, "float2 MeadowWindDirection()", "struct GrassVertex");
+// Grass vertex entry from the meadow shader.
 inline constexpr auto grassVertex = between(level_meadow_shader::source, "GrassStage VSGrass(", "struct GrassPixel");
+// Tree wind helpers from the shadow-tree shader.
 inline constexpr auto treeWind = between(level_shadow_tree::source, "float2 WindDirection()", "Texture2D albedoMap");
+// Tree vertex entry from the surface shader.
 inline constexpr auto treeVertex = between(level_surface::source, "VSOutput VSTree(", "#ifdef LEVEL_SURFACE_DEFERRED\n// Sourced hemisphere");
 // The pixel shader of the other moving objects, so far plane and zero w agree.
 inline constexpr auto motionPixel = between(level_object_velocity::sourceBody, "float2 PSMain(", "\n}\n");
 static_assert(!grassWind.empty() && !grassVertex.empty() && !treeWind.empty() && !treeVertex.empty() && !motionPixel.empty());
 
+// Appends the motion stage and pixel shader to a vertex copy.
 inline void appendStage(std::string& text, std::string_view vertex)
 {
     text.append(stageText);

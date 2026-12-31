@@ -1,5 +1,5 @@
 #pragma once
-// Portable main-view temporal resolve reference (N8 M1 1E). Self-contained
+// Portable main-view temporal resolve reference. Self-contained
 // (C++ standard library only). This is the CPU contract the GPU TAA pass
 // follows; it models the measured R4 main path: rt_Generic_0 history in
 // rt_Generic_0_prev, reset copies current over history
@@ -14,6 +14,7 @@
 
 namespace level_temporal {
 
+// History cap and bicubic sharpness matching R4.
 constexpr float kHistoryWeight = 0.925f;
 constexpr float kBicubicSharpness = 0.468f;
 // NDC spans [-1, 1] x [-1, 1] -> image diagonal squared is 2^2 + 2^2 = 8.
@@ -42,6 +43,7 @@ inline float computeMotionMag(const float velocityNdc[2]) {
     return std::sqrt(5.0f * len);
 }
 
+// Finite velocity within the NDC diagonal.
 inline bool isValidVelocity(const float velocityNdc[2]) {
     if (!std::isfinite(velocityNdc[0]) || !std::isfinite(velocityNdc[1]))
         return false;
@@ -49,6 +51,7 @@ inline bool isValidVelocity(const float velocityNdc[2]) {
     return std::isfinite(lenSq) && lenSq <= kMaxVelocityNdcSq;
 }
 
+// R4 history weight from magnitude change; invalid input gives 0.
 inline float computeHistoryWeight(float maxWeight, float currentMag, float previousMag) {
     if (!std::isfinite(maxWeight) || !std::isfinite(currentMag) || !std::isfinite(previousMag) ||
         currentMag < 0.0f || previousMag < 0.0f) {
@@ -105,6 +108,7 @@ inline void selectClosestDepthOffset(int x, int y, const float* depth, int width
 // Near-field hands and equipment share a temporal surface class.
 constexpr bool isHudSurface(uint32_t id) { return (id >> 28) >= 0xeu; }
 
+// Pixel jitter offsets in pixels.
 struct Jitter {
     float x = 0.f;
     float y = 0.f;
@@ -119,6 +123,7 @@ inline Jitter jitterDeltaNdc(Jitter current, const Jitter* previous, int width, 
            -2.f * (current.y - previous->y) / static_cast<float>(height)};
 }
 
+// Resolve inputs for one frame; null planes select documented fallbacks.
 struct Input {
     const float* current = nullptr;  // RGB, width*height*3
     const float* history = nullptr;  // RGB, same size; may be null when invalid
