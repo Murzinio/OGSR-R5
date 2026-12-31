@@ -822,11 +822,6 @@ public:
         // The reference uses fixed edges. Interactive play and native-only
         // replays carry the actual renderer options through allocation,
         // sampling and dumps (lead items 203 and 232).
-        if (r5_options::pick(ps_r_3dss_pip_share_sun, 0) != 0)
-        {
-            level_live_bridge::fail("shadow_share_sun_enabled");
-            return false;
-        }
         const bool preview = level_interactive::enabled() || r5_options::substitute();
         if (preview)
         {

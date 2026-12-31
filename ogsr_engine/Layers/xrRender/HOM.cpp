@@ -364,7 +364,7 @@ IC BOOL _visible(Fbox& B, Fmatrix& m_xform_01)
 
 BOOL CHOM::visible(vis_data& vis)
 {
-    if (!Allowed() || RImplementation.IsRenderingPipScope())
+    if (!Allowed())
         return TRUE; // disabled - everything visible
 
     if (vis.hom_tested == Device.dwFrame)
@@ -405,7 +405,7 @@ BOOL CHOM::visible(vis_data& vis)
 
 BOOL CHOM::visible(sPoly& P) // special case for traverse_sector
 {
-    if (!Allowed() || RImplementation.IsRenderingPipScope())
+    if (!Allowed())
         return TRUE;
 
     // Find min/max points of xformed-box

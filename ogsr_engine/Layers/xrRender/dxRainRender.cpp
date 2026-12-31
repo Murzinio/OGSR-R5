@@ -152,7 +152,7 @@ void dxRainRender::Render(CBackend& cmd_list, CEffect_Rain & owner)
 
     if (!fis_zero(ps_ssfx_rain_3.x)) //если прозрачность 100%, то нет смысла их рендерить
     {
-        float dt = RImplementation.IsRenderingPipScope() ? 0.f : Device.fTimeDelta;
+        float dt = Device.fTimeDelta;
         _IndexStream& _IS = RImplementation.Index;
         cmd_list.set_Shader(_splash_SH);
         cmd_list.set_c("ssfx_rain_setup", ps_ssfx_rain_3); // Alpha, Refraction

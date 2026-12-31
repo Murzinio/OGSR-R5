@@ -10,7 +10,6 @@
 #include "r4_casters.h"
 #include "r4_attachment_dump.h"
 #include "r4_R_sun_support.h"
-#include "../../Include/pip_dlssg_math.h" // PipSunUseTightFrustum (r_3dss_pip_opt_sun_frustum)
 
 using namespace DirectX;
 
@@ -36,7 +35,6 @@ void render_sun::init()
     if (HW.nativeOnly)
         sunSpec = level_gloss::nativeSunSpec(sunSpec, EPS);
     o.active = ps_r2_ls_flags.test(R2FLAG_SUN) && (sunSpec > EPS);
-    last_active = o.active;
 
     if (!o.active)
         return;
@@ -66,17 +64,7 @@ void render_sun::calculate()
         m_sun_cascades[R__NUM_SUN_CASCADES - 1].reset_chain = true;
 
     // Lets begin from base frustum
-    // r_3dss_pip_opt_sun_frustum: in the PiP pass with share_sun 0 and item 1's tight path
-    // taken, ADD caster-culling planes extruded from the tight PiP view toward the sun.
-    // The full rays below always drive cascade fitting (lightXZshift), cascade chaining
-    // and the snapped shadow transform, so tight and fallback frames produce identical
-    // shadow maps for visible receivers; only casters outside the tight sun-extruded
-    // volume are dropped. Main pass and share_sun 1 keep today's path entirely.
-    const bool pip_tight_sun = pipdlssg::PipSunUseTightFrustum(ps_r_3dss_pip_opt_sun_frustum != 0,
-        RImplementation.IsRenderingPipScope(), r5_options::pick(ps_r_3dss_pip_share_sun, 0) != 0, RImplementation.UsePipTightSunFrustum());
-    Fmatrix fullxform_inv = (RImplementation.IsRenderingPipScope() && r5_options::pick(ps_r_3dss_pip_share_sun, 0)) ? RImplementation.GetPipSunInvFull() : Device.mInvFullTransform;
-    const Fmatrix tightxform_inv = pip_tight_sun ? RImplementation.GetPipTightSunInvFull() : Fmatrix{};
-    xr_vector<sun::ray> tight_chain; // tight rays advanced to the next cascade (mirrors the full chain)
+    Fmatrix fullxform_inv = Device.mInvFullTransform;
 
     // Create approximate ortho-xform
     // view: auto find 'up' and 'right' vectors
@@ -185,50 +173,6 @@ void render_sun::calculate()
         if (cascade_ind < R__NUM_SUN_CASCADES - 1)
             m_sun_cascades[cascade_ind + 1].rays = light_cuboid.view_frustum_rays;
 
-        // r_3dss_pip_opt_sun_frustum: extra culling planes from the tight view only. A
-        // throwaway cuboid replays the same extrusion on tight rays; its shift and its
-        // advanced rays are discarded (fitting/chaining above stay on the full rays), and
-        // only its planes join the caster query frustum built from cull_planes below.
-        if (pip_tight_sun)
-        {
-            t_cuboid tight_cuboid;
-            if (cascade_ind == 0 || m_sun_cascades[cascade_ind].reset_chain)
-            {
-                tight_cuboid.view_frustum_rays.reserve(4);
-                for (int p = 0; p < 4; p++)
-                {
-                    Fvector3 near_p = wform(tightxform_inv, sun::corners[sun::facetable[4][p]]);
-                    Fvector3 edge_vec = wform(tightxform_inv, sun::corners[sun::facetable[5][p]]);
-                    edge_vec.sub(near_p);
-                    edge_vec.normalize();
-                    tight_cuboid.view_frustum_rays.emplace_back(near_p, edge_vec);
-                }
-            }
-            else
-                tight_cuboid.view_frustum_rays = tight_chain;
-            tight_cuboid.view_ray.P = Device.vCameraPosition;
-            tight_cuboid.view_ray.D = Device.vCameraDirection;
-            tight_cuboid.light_ray.P = L_pos;
-            tight_cuboid.light_ray.D = L_dir;
-            for (int p = 0; p < LIGHT_CUBOIDVERTICES_COUNT; ++p)
-                tight_cuboid.light_cuboid_points[p] = light_cuboid.light_cuboid_points[p];
-            for (int plane = 0; plane < LIGHT_CUBOIDSIDEPOLYS_COUNT; ++plane)
-                tight_cuboid.light_cuboid_polys[plane] = light_cuboid.light_cuboid_polys[plane];
-
-            xr_vector<Fplane> tight_planes;
-            Fvector tight_shift;
-            tight_cuboid.compute_caster_model_fixed(tight_planes, tight_shift, m_sun_cascades[cascade_ind].size,
-                m_sun_cascades[cascade_ind].reset_chain);
-            tight_chain = tight_cuboid.view_frustum_rays;
-            // Keep the original planes untouched; add only the tight edge/near planes (drop the
-            // trailing cuboid planes) and only if all of them fit the CFrustum plane array.
-            // Otherwise skip the extra cull entirely (today's behavior).
-            const int extra = pipdlssg::PipSunTightExtraPlaneCount(int(tight_planes.size()), int(LIGHT_CUBOIDSIDEPOLYS_COUNT));
-            if (pipdlssg::PipSunCanAppendPlanes(int(cull_planes.size()), extra, FRUSTUM_MAXPLANES))
-                for (int i = 0; i < extra; ++i)
-                    cull_planes.push_back(tight_planes[i]);
-        }
-
 #ifdef DEBUG
         static bool draw_debug = false;
         if (draw_debug && cascade_ind == 0)
@@ -329,20 +273,6 @@ void render_sun::calculate()
             process_cascade(cascade_ind);
         }
     }
-
-#ifdef TRACY_ENABLE
-    if (RImplementation.IsRenderingPipScope())
-    {
-        // Cheap caster count: visuals submitted into the PiP sun cascade graphs (total over cascades).
-        u32 pip_sun_casters = 0;
-        for (int cascade_ind = 0; cascade_ind < R__NUM_SUN_CASCADES; ++cascade_ind)
-        {
-            auto& dsgraph = RImplementation.get_context(contexts_ids[cascade_ind]);
-            pip_sun_casters += dsgraph.mapNormalCount + dsgraph.mapMatrixCount;
-        }
-        TracyPlot("pip_sun_casters", static_cast<float>(pip_sun_casters));
-    }
-#endif
 }
 
 namespace { bool r4attach_sun_rendered[R__NUM_SUN_CASCADES] = {}; }
@@ -455,9 +385,6 @@ void render_sun::accumulate_cascade(u32 cascade_ind)
     stats[cascade_ind] = dsgraph.cmd_list.stat;
 
     {
-        if (RImplementation.IsRenderingPipScope())
-            RImplementation.ApplyPipScissor(dsgraph.cmd_list, true);
-
         if (cascade_ind == 0)
         {
             PIX_EVENT_CTX(dsgraph.cmd_list, SE_SUN_NEAR);
@@ -479,9 +406,6 @@ void render_sun::accumulate_cascade(u32 cascade_ind)
                 , m_sun_cascades[cascade_ind - 1].cull_xform
                 , m_sun_cascades[cascade_ind].bias);
         }
-
-        if (RImplementation.IsRenderingPipScope())
-            RImplementation.ApplyPipScissor(dsgraph.cmd_list, false);
     }
 
     dsgraph.cmd_list.submit(); // TODO: move into release (rename to submit?)
@@ -500,46 +424,4 @@ void render_sun::accumulate_cascade(u32 cascade_ind)
     }
     r4attach_sun_rendered[cascade_ind] = false; // consumed: an accumulate without a render dumps nothing
     RImplementation.release_context(dsgraph.context_id);
-}
-
-void render_sun::accumulate_only(CBackend& cmd_list)
-{
-    PIX_EVENT(render_sun_accumulate_only);
-
-    cmd_list.set_xform_world(Fidentity);
-    cmd_list.set_xform_view(Device.mView);
-    cmd_list.set_xform_project(Device.mProject);
-
-    light* fuckingsun = smart_cast<light*>(RImplementation.Lights.sun_adapted._get());
-    if (fuckingsun)
-    {
-        for (u32 c = 0; c < R__NUM_SUN_CASCADES; ++c)
-        {
-            const s32 limit = RImplementation.o.sun_cascades_smapsize[c] - 1;
-            fuckingsun->X.D[c].minX = 0;
-            fuckingsun->X.D[c].maxX = limit;
-            fuckingsun->X.D[c].minY = 0;
-            fuckingsun->X.D[c].maxY = limit;
-            fuckingsun->X.D[c].combine = m_sun_cascades[c].cull_xform;
-        }
-    }
-
-    {
-        PIX_EVENT_CTX(cmd_list, SE_SUN_NEAR);
-        RImplementation.Target->accum_direct_cascade(cmd_list, SE_SUN_NEAR, m_sun_cascades[0].cull_xform, m_sun_cascades[0].cull_xform, m_sun_cascades[0].bias);
-    }
-    {
-        PIX_EVENT_CTX(cmd_list, SE_SUN_MIDDLE);
-        RImplementation.Target->accum_direct_cascade(cmd_list, SE_SUN_MIDDLE, m_sun_cascades[1].cull_xform, m_sun_cascades[0].cull_xform, m_sun_cascades[1].bias);
-    }
-    {
-        PIX_EVENT_CTX(cmd_list, SE_SUN_FAR);
-        RImplementation.Target->accum_direct_cascade(cmd_list, SE_SUN_FAR, m_sun_cascades[2].cull_xform, m_sun_cascades[1].cull_xform, m_sun_cascades[2].bias);
-    }
-
-    cmd_list.Invalidate();
-
-    cmd_list.set_xform_world(Fidentity);
-    cmd_list.set_xform_view(Device.mView);
-    cmd_list.set_xform_project(Device.mProject);
 }

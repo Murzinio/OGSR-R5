@@ -1,6 +1,5 @@
 fixed_dt 0.01
 settle 3000
-cmd pip_bench replay
 cmd immersion_route_capture 1
 wait 500
 marker seg:still

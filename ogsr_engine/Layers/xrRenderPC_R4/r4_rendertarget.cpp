@@ -140,9 +140,6 @@ void CRenderTarget::u_setrt(CBackend& cmd_list, u32 W, u32 H, ID3DRenderTargetVi
         dwHeight[cmd_list.context_id] = H;
         return;
     }
-    // [DLSS-G pacer v3] first bind of the shared backbuffer in a frame: deferred wait for the previous DLSS-G evaluation
-    if (_1 && cmd_list.context_id == CHW::IMM_CTX_ID && _1 == get_base_rt())
-        HW.m_dlssgBridge.BeforeBackbufferWrite();
 
     dwWidth[cmd_list.context_id] = W;
     dwHeight[cmd_list.context_id] = H;

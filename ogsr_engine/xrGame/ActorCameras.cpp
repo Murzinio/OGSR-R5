@@ -22,7 +22,6 @@
 #include "EffectorShot.h"
 #include "phcollidevalidator.h"
 #include "PHShell.h"
-#include "ImmersionMotion.h"
 
 ENGINE_API extern float psHUD_FOV; //--#SM+#--
 ENGINE_API extern float psHUD_FOV_def; //--#SM+#--
@@ -282,9 +281,6 @@ void CActor::cam_Update(float dt, float fFOV)
     // HUD FOV Update --#SM+#--
     if (this == Level().CurrentControlEntity())
     {
-        extern float g_3dss_pip_z_shift;
-        g_3dss_pip_z_shift = 0.f;
-
         auto pItem = smart_cast<CHudItem*>(inventory().ActiveItem());
         auto pDet = smart_cast<CHudItem*>(inventory().ItemFromSlot(DETECTOR_SLOT));
         if (eacFirstEye == cam_active)
@@ -433,8 +429,6 @@ void CActor::cam_Update(float dt, float fFOV)
     xform.transform_tiny(point);
 
     CCameraBase* C = cam_Active();
-    if (this == Level().CurrentControlEntity() && cam_active == eacFirstEye && !m_holder)
-        CImmersionMotion::Get().UpdateAndApplyCamera(this, C, dt, point, dangle);
     C->Update(point, dangle);
     C->f_fov = fFOV;
 

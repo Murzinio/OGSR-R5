@@ -1,6 +1,5 @@
 fixed_dt 0.01
 settle 3000
-cmd pip_bench replay
 wait 1000
 marker seg:off
 mouse_smooth 600 120 4000

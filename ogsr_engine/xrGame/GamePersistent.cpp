@@ -23,7 +23,6 @@
 #include "string_table.h"
 #include "HUDManager.h"
 #include "..\xr_3da\DiscordRPC.hpp"
-#include "pip_bench.h"
 
 #ifndef MASTER_GOLD
 #include "custommonster.h"
@@ -137,10 +136,6 @@ void CGamePersistent::OnAppStart()
 
 void CGamePersistent::OnAppEnd()
 {
-    // [pip_bench] R7: app exit (seqAppEnd, before CConsole::~CConsole saves the console config
-    // via cfg_save) - finish a running bench: close CSV, write summary, restore forced cvars
-    PipBench_OnAppExit();
-
     if (m_pMainMenu->IsActive())
         m_pMainMenu->Activate(false);
 

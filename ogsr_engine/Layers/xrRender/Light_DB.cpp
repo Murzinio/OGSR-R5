@@ -124,10 +124,9 @@ light* CLight_DB::Create()
 
 void CLight_DB::add_light(light* L)
 {
-    const u32 light_frame = RImplementation.IsRenderingPipScope() ? (Device.dwFrame | 0x80000000u) : Device.dwFrame;
-    if (light_frame == L->frame_render)
+    if (Device.dwFrame == L->frame_render)
         return;
-    L->frame_render = light_frame;
+    L->frame_render = Device.dwFrame;
 
     if (RImplementation.o.noshadows)
         L->set_shadow(false);

@@ -240,15 +240,6 @@ void CHW::CreateSwapChain2(HWND hw)
         R_CHK(pFactory2->MakeWindowAssociation(hw,
             DXGI_MWA_NO_WINDOW_CHANGES | DXGI_MWA_NO_ALT_ENTER));
 
-    if (!usingR5() && m_dlssgBridge.InitDevice(m_pAdapter, pDevice, d3d_contexts_pool[CHW::IMM_CTX_ID]) &&
-        m_dlssgBridge.CreateSwapChain(pFactory2, hw, desc, fullscreen_desc, &m_pSwapChain, &m_ChainDesc))
-    {
-        _RELEASE(pFactory2);
-        m_frameLatencyWaitableObject = nullptr;
-        return;
-    }
-
-    m_dlssgBridge.Destroy();
 
     IDXGISwapChain1* swapchain{};
     IUnknown* presenter = usingR5() ? static_cast<IUnknown*>(r5::queue()) : static_cast<IUnknown*>(pDevice);
@@ -437,15 +428,6 @@ void CHW::CreateDevice(HWND m_hWnd)
         usingR5() ? "renderer_r5 d3d12 11on12" : "renderer_r4 d3d11",
         Desc.VendorId, Desc.DeviceId, m_ChainDesc.BufferDesc.Width, m_ChainDesc.BufferDesc.Height, FeatureLevel);
 
-    // Enforce 1-frame maximum queue depth on D3D11 device for minimum input latency
-    // (only on the DLSS-G bridge path; native path keeps the engine default)
-    IDXGIDevice1* pDeviceDXGI = nullptr;
-    if (!nativeOnly && pDevice && SUCCEEDED(pDevice->QueryInterface(IID_PPV_ARGS(&pDeviceDXGI))) && pDeviceDXGI)
-    {
-        if (m_dlssgBridge.IsActive())
-            pDeviceDXGI->SetMaximumFrameLatency(1);
-        _RELEASE(pDeviceDXGI);
-    }
 
     _SHOW_REF("* CREATE: DeviceREF:", pDevice);
 
@@ -634,13 +616,10 @@ void CHW::DestroyDevice()
         CloseHandle(m_frameLatencyWaitableObject);
         m_frameLatencyWaitableObject = nullptr;
     }
-    m_dlssgBridge.PreSwapChainRelease();
 
     _SHOW_REF("refCount:m_pSwapChain", m_pSwapChain);
     if (!(usingR5() && r5::gpuMayBeBusy())) // its buffers may still be written
         _RELEASE(m_pSwapChain);
-
-    m_dlssgBridge.Destroy();
 
     for (auto& id : d3d_contexts_pool)
     {
@@ -801,14 +780,15 @@ bool CHW::ThisInstanceIsGlobal() const
 
 void CHW::WaitOnSwapChain() const 
 { 
-    if (m_dlssgBridge.IsActive())
-    {
-        const_cast<CDx11DlssGBridge&>(m_dlssgBridge).OnFrameEndWait();
-        return;
-    }
-    // https://learn.microsoft.com/en-us/windows/win32/api/synchapi/nf-synchapi-waitforsingleobject
     if (!m_frameLatencyWaitableObject)
         return;
+    // https://learn.microsoft.com/en-us/windows/win32/api/synchapi/nf-synchapi-waitforsingleobject
+
+    /*
+       [in] dwMilliseconds
+
+       If dwMilliseconds is zero, the function does not enter a wait state if the object is not signaled; it always returns immediately.
+    */
 
     while (true)
     {
@@ -1087,22 +1067,13 @@ void CHW::ApplyWindowedMode()
     const u32 gameWidth = psCurrentVidMode[0];
     const u32 gameHeight = psCurrentVidMode[1];
 
-    if (!m_dlssgBridge.IsActive() ||
-        m_ChainDesc.BufferDesc.Width != gameWidth ||
-        m_ChainDesc.BufferDesc.Height != gameHeight)
-    {
-        ResizeSwapChainBuffers(gameWidth, gameHeight);
-    }
+    ResizeSwapChainBuffers(gameWidth, gameHeight);
 
     UpdateWindowProps(Device.m_hWnd);
 }
 
 HRESULT CHW::AcquireBackBufferSurface(ID3D11Texture2D** ppSurface)
 {
-    if (m_dlssgBridge.IsActive())
-    {
-        return m_dlssgBridge.AcquireBackBufferD3D11(ppSurface);
-    }
     if (nativeOnly)
     {
         r5_audit::emitStopWithStack([](const char* line) { Msg("%s", line); }, "legacy_surface");
@@ -1190,12 +1161,6 @@ void CHW::PresentSwapChain(u32 syncInterval, u32 flags)
         }
     } auditFrame;
 
-    if (m_dlssgBridge.IsActive())
-    {
-        level_ui_bridge::bypassPresent();
-        m_dlssgBridge.Present(syncInterval, flags);
-        return;
-    }
 
     if (usingR5())
     {
@@ -1277,13 +1242,6 @@ void CHW::ResizeSwapChainBuffers(u32 width, u32 height)
 
     r5_audit::PhaseScope resizing(r5_audit::Phase::Resize);
 
-    if (m_dlssgBridge.IsActive())
-    {
-        CHK_DX(m_dlssgBridge.ResizeBuffers(width, height, &m_ChainDesc));
-        m_ChainDesc.BufferDesc.Width = width;
-        m_ChainDesc.BufferDesc.Height = height;
-        return;
-    }
 
     if (!nativeOnly)
         r5::resetYard11();

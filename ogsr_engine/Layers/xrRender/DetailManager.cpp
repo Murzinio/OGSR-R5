@@ -342,7 +342,7 @@ void CDetailManager::UpdateVisibleM()
 
                     if (!sp.r_items.empty())
                     {
-                        m_visibles[sp.id].push_back({&sp.r_items, S.vis.sphere});
+                        m_visibles[sp.id].push_back(&sp.r_items);
                     }
                 }
             }
@@ -355,9 +355,9 @@ void CDetailManager::UpdateVisibleM()
     {
         u32 cnt = 0;
 
-        for (const auto& entry : vec)
+        for (const auto& slot_items : vec)
         {
-            for (const auto& instance : *entry.items)
+            for (const auto& instance : *slot_items)
             {
                 if (!fsimilar(instance->alpha, instance->alpha_target))
                 {

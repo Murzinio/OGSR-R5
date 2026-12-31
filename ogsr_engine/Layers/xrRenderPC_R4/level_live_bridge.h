@@ -237,10 +237,8 @@
 #include "level_shadow_model_bridge.h" // N7 M2 D shadow mesh cache drops
 #include "level_equipment_bridge.h" // N7 M4 B primary HUD equipment producer
 #include "../xrRender/dxEnvironmentRender.h"
-#include "../xrRender/PipEyecup.h" // Rest-of-M1: lens disc producer
 #include "../xrRender/xrRender_console.h"
 #include "level_grass_bridge.h" // N7 M4 D sibling grass producer
-#include "level_reticle_bridge.h" // Live per-view 3DSS reticle export for DX12 composition
 
 extern ENGINE_API bool g_r5_native;
 extern ENGINE_API int g_current_renderer;
@@ -406,7 +404,6 @@ inline void lose(const char* token, level_recover::Cause cause) {
     level_reflection_images::clear();
     // N7 M4 meadow grass (D): the same poison drops the sibling grass cache too.
     level_grass_bridge::clear();
-    level_reticle_bridge::onFailure();
     r5::discardOrphanLiveViews();
     // Anything but refused content keeps its error row, retried or not.
     if (cause != level_recover::Cause::content || !again)
@@ -743,7 +740,6 @@ inline void onLevelLoad() {
     // N7 M4 meadow grass (D): the sibling grass cache never survives a level
     // replacement either.
     level_grass_bridge::clear();
-    level_reticle_bridge::onLevelLoad();
     // N6 M3: the hand stream shares the skin generation; only its continuity
     // and its open view state are dropped at the boundary.
     level_hands_bridge::onLevelLoad();
@@ -760,8 +756,6 @@ inline void onLevelLoad() {
 inline level_setting_rows::Silent silentSettings()
 {
     level_setting_rows::Silent s;
-    s.dlssg = ps_r_dlssg_mode != DLSSG_MODE_OFF;
-    s.dlssgMode = ps_r_dlssg_mode == DLSSG_MODE_4X ? "4x" : ps_r_dlssg_mode == DLSSG_MODE_3X ? "3x" : "2x";
     s.sunDetails = !!ps_r2_ls_flags.test(R2FLAG_SUN_DETAILS);
     const auto copy = [](float (&out)[4], const Fvector4& in) {
         out[0] = in.x, out[1] = in.y, out[2] = in.z, out[3] = in.w;
@@ -823,7 +817,6 @@ inline void logSettingRows(u32 frame)
     const auto flag = [](u64 which) { return !!ps_r2_ls_flags.test(which); };
     const auto extra = [](u64 which) { return !!ps_r2_ls_flags_ext.test(which); };
 
-    setting(ps_r_3dss_pip_share_sun != 0, "r_3dss_pip_share_sun", ps_r_3dss_pip_share_sun, 0);
     setting(ps_r2_sun_depth_near_scale != 1.f, "r2_sun_depth_near_scale", ps_r2_sun_depth_near_scale, 1);
     setting(ps_r2_sun_depth_far_scale != 1.f, "r2_sun_depth_far_scale", ps_r2_sun_depth_far_scale, 1);
     setting(!flag(R2FLAG_SMAP_2SIDE), "r_smap_2side", 0, 1);
@@ -857,7 +850,6 @@ inline void logSettingRows(u32 frame)
     limit(extra(R2FLAGEXT_RAIN_DROPS), "screen_rain_drops_not_drawn");
     limit(ps_pnv_mode != 0, "night_vision_not_drawn");
     limit(extra(R2FLAGEXT_SSFX_INTER_BRANCHES), "ssfx_inter_branches_not_bent"); // lead item 185
-    limit(ps_r_3dss_pip_smaa != 0, "pip_smaa_not_applied");
     limit(ps_r_pp_aa_mode == SMAA, "smaa_not_applied");
     limit(extra(R2FLAGEXT_LENS_FLARE) && r_lens_flare_mode == old_style_flare, "old_style_flare_not_drawn");
     limit(ps_r__tf_Mipbias_SMAP != 0.f, "smap_mipbias_not_applied"); // lead item 224
@@ -922,7 +914,6 @@ inline void onLevelUnload() {
     level_reflection_images::clear();
     // N7 M4 meadow grass (D): the sibling grass cache never survives an unload either.
     level_grass_bridge::clear();
-    level_reticle_bridge::onLevelUnload();
     // N6 M1 rigid producer: drop the rigid continuity on unload.
     level_rigid_bridge::onLevelUnload();
     // N6 M2 skin producer: drop the skin continuity and its immutable geometry.
@@ -3708,130 +3699,6 @@ inline void commit(
         s.hasPrevViewProjection[vi] = true;
     }
 
-    // Rest-of-M1: PiP producers. The sampling bounds are the PiP
-    // render's own scissor rect (computed in RenderPipScopePass before
-    // this commit); the lens circle comes from the previous frame's
-    // projected lens discs (the same source R4's tight bounds use),
-    // with the scissor rect as the formula fallback. Main views and
-    // unzoomed frames keep both packets inactive, exactly as before.
-    if (pip) {
-        const Irect& rect = renderer.m_PipScissorRect;
-        if (rect.x2 > rect.x1 && rect.y2 > rect.y1 &&
-            rect.x1 >= 0 && rect.y1 >= 0 &&
-            rect.x2 <= static_cast<int>(view.width) &&
-            rect.y2 <= static_cast<int>(view.height)) {
-            view.pipSampling.active = true;
-            view.pipSampling.bounds.x = rect.x1;
-            view.pipSampling.bounds.y = rect.y1;
-            view.pipSampling.bounds.width = rect.x2 - rect.x1;
-            view.pipSampling.bounds.height = rect.y2 - rect.y1;
-        }
-        view.lens.eyecupShade = 1.f; // no R4 surround-shade scalar exists
-        bool haveCircle = false;
-        {
-            SPipLensDisc discs[kPipMaxLensDiscs];
-            PipLensFrameStatus discStatus = PipLensFrameStatus::None;
-            const u32 discCount = PipLensPrevDiscs(discs, discStatus);
-            if (discStatus == PipLensFrameStatus::Ready && discCount > 0) {
-                const Fmatrix& hud = Device.mFullTransform_hud;
-                auto project = [&hud](const Fvector& p, float& u, float& v) {
-                    const float w = p.x * hud._14 + p.y * hud._24 +
-                        p.z * hud._34 + hud._44;
-                    if (!(w > 1e-4f)) return false;
-                    u = 0.5f + 0.5f * (p.x * hud._11 + p.y * hud._21 +
-                        p.z * hud._31 + hud._41) / w;
-                    v = 0.5f - 0.5f * (p.x * hud._12 + p.y * hud._22 +
-                        p.z * hud._32 + hud._42) / w;
-                    return std::isfinite(u) && std::isfinite(v);
-                };
-                Fvector center{};
-                for (u32 d = 0; d < discCount; ++d) center.add(discs[d].center);
-                center.div(static_cast<float>(discCount));
-                float cu = 0.f, cv = 0.f;
-                if (project(center, cu, cv)) {
-                    const float aspect = view.height > 0
-                        ? static_cast<float>(view.width) / static_cast<float>(view.height)
-                        : 1.f;
-                    float radius = 0.f;
-                    bool ok = true;
-                    for (u32 d = 0; d < discCount && ok; ++d) {
-                        const SPipLensDisc& disc = discs[d];
-                        const float s = 0.5f * disc.scaleK * disc.fit * disc.expMul;
-                        const Fvector edges[4] = {
-                            { disc.center.x + disc.axisV.x * s, disc.center.y + disc.axisV.y * s, disc.center.z + disc.axisV.z * s },
-                            { disc.center.x - disc.axisV.x * s, disc.center.y - disc.axisV.y * s, disc.center.z - disc.axisV.z * s },
-                            { disc.center.x + disc.axisU.x * s, disc.center.y + disc.axisU.y * s, disc.center.z + disc.axisU.z * s },
-                            { disc.center.x - disc.axisU.x * s, disc.center.y - disc.axisU.y * s, disc.center.z - disc.axisU.z * s },
-                        };
-                        for (const Fvector& edge : edges) {
-                            float eu = 0.f, ev = 0.f;
-                            if (!project(edge, eu, ev)) { ok = false; break; }
-                            const float ry = std::fabs(ev - cv);
-                            const float rx = std::fabs(eu - cu) * aspect;
-                            radius = (std::max)(radius, (std::max)(ry, rx));
-                        }
-                    }
-                    if (ok && std::isfinite(radius) && radius > 0.f) {
-                        view.lens.circle.centerX = cu;
-                        view.lens.circle.centerY = cv;
-                        view.lens.circle.radius = radius;
-                        haveCircle = true;
-                    }
-                }
-            }
-        }
-        if (!haveCircle && view.pipSampling.active) {
-            const float w = static_cast<float>(view.width);
-            const float h = static_cast<float>(view.height);
-            view.lens.circle.centerX =
-                (static_cast<float>(rect.x1) + static_cast<float>(rect.x2)) * 0.5f / w;
-            view.lens.circle.centerY =
-                (static_cast<float>(rect.y1) + static_cast<float>(rect.y2)) * 0.5f / h;
-            view.lens.circle.radius =
-                static_cast<float>(rect.y2 - rect.y1) * 0.5f / h;
-            haveCircle = view.lens.circle.radius > 0.f;
-        }
-        view.lens.active = haveCircle && level_lens::validPacket(view.lens);
-        // Deliberate-failure control: -lwm shifts
-        // the circle centre a quarter frame, so the sampled lens
-        // composite lands in the wrong place and the GA verifier
-        // must reject it (mirroring would be invisible: the real
-        // centre sits within 0.002 of the frame centre).
-        if (view.lens.active &&
-            r5_diag_gate::has("-lwm")) {
-            view.lens.circle.centerX += 0.25f;
-            view.lens.circle.centerY += 0.25f;
-        }
-        // N8 M1 scope audit: the native scissor/bounds and lens state
-        // for this PiP view, logged every PiP frame so cadence (one
-        // line per committed PiP frame) and bounds can be checked
-        // against R4's R4LENS rect offline.
-        if (r5_diag_gate::frameLog())
-            Msg("LEVELPIP frame=%u play=%u active=%d rect=%d,%d %dx%d "
-            "lens=%d circle=%.6f,%.6f r=%.6f shade=%.6f",
-            view.frame, view.play, view.pipSampling.active ? 1 : 0,
-            view.pipSampling.bounds.x, view.pipSampling.bounds.y,
-            view.pipSampling.bounds.width, view.pipSampling.bounds.height,
-            view.lens.active ? 1 : 0,
-            static_cast<double>(view.lens.circle.centerX),
-            static_cast<double>(view.lens.circle.centerY),
-            static_cast<double>(view.lens.circle.radius),
-            static_cast<double>(view.lens.eyecupShade));
-    }
-
-    // Live per-view 3DSS reticle draw export (main view only, inactive in legacy/unzoomed).
-    if (!pip) {
-        level_reticle_bridge::harvestMain(renderer, view, s.generation);
-        // The values R4 binds as eye_position and L_sun_dir_w.
-        if (view.reticle.active && g_pGamePersistent && g_pGamePersistent->Environment().CurrentEnv) {
-            const auto& eye = Device.vCameraPosition;
-            const auto& sun = g_pGamePersistent->Environment().CurrentEnv->sun_dir;
-            view.reticle.eyeWorld = {eye.x, eye.y, eye.z};
-            view.reticle.sunDirWorld = {sun.x, sun.y, sun.z};
-        }
-        if (view.reticle.active && r5_diag_gate::has("-lwm"))
-            view.reticle.lensMaskControl = true;
-    }
 
 #if defined(OGSR_PRIVATE_FAULT)
     // Private fault build only: force the historical material-binding

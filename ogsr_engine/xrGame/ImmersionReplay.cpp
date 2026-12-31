@@ -3,7 +3,6 @@
 #include "ImmersionReplay.h"
 #include "../Include/immersion_replay_script.h"
 #include "../Include/immersion_sim_clock.h"
-#include "pip_bench.h"
 
 #include "Actor.h"
 #include "Inventory.h"
@@ -19,7 +18,6 @@
 #include "../xr_3da/xr_ioc_cmd.h"
 
 #include <shellapi.h>
-#include <array>
 #include <atomic>
 #include <chrono>
 #include <ctime>
@@ -32,10 +30,6 @@
 #include <vector>
 
 #pragma comment(lib, "shell32.lib")
-
-extern bool Is3dssZoomed;
-extern float g_3dss_pip_fov;
-extern int ps_r_3dss_pip;
 
 // Fixed sound timeline publisher owned by xrSound (SoundRender_Core.cpp), same library-boundary
 // pattern as SoundRenderGetOcculution: a free function at global scope (the definition lives at
@@ -64,30 +58,11 @@ using Clock = std::chrono::steady_clock;
 namespace fs = std::filesystem;
 
 constexpr unsigned FlashFrames = 3;
-constexpr std::array ChannelNames{
-    "cam_roll", "cam_pitch_s", "cam_y", "cam_surge", "cam_lat",
-    "wpn_yaw", "wpn_pitch", "wpn_roll", "wpn_x", "wpn_y", "wpn_z"};
-static_assert(ChannelNames.size() == static_cast<size_t>(Channel::Count));
-
-struct Sample
-{
-    float target{};
-    float x{};
-    float v{};
-    float output{};
-    bool stepped{};
-    bool softClamped{};
-    bool outputClamped{};
-};
 
 struct Frame
 {
-    std::array<Sample, ChannelNames.size()> samples{};
     std::int64_t dx{};
     std::int64_t dy{};
-    float cameraDt{};
-    float weaponDt{};
-    float z{};
     std::string marker;
 };
 
@@ -101,7 +76,6 @@ struct HeldAction
 struct RouteState
 {
     bool valid{};
-    bool pip{};
     bool zoomed{};
     long long sector{-1};
     Fvector cam{};
@@ -126,7 +100,6 @@ struct Replay
     size_t frames{};
     size_t nextCommand{};
     double elapsedMs{};
-    u32 cameraFrame{u32(-1)};
     unsigned played{};   // non-flash frames started so far
     int playIndex{-1};   // index of the current frame among the non-flash frames, -1 for flash
     bool sim{};          // -immersion_sim: fixed simulation clock, frame-count settle and flash
@@ -135,14 +108,12 @@ struct Replay
     unsigned settleFrames{}; // sim only
     std::uint64_t readyTick{}; // sim only: clock tick when the level became playable
     std::uint32_t firstSimMs{}; // sim only: clock value at the first presented frame
-    bool benchReplay{};  // a leading "cmd pip_bench replay" asked for the PiP bench
     bool pendingFrame{};
     bool finishAfterFrame{};
     bool quitAfterFrame{};
 };
 
 std::unique_ptr<Replay> replay;
-bool leadingCommands = false;
 
 // Opt-in route capture (docs/DX12_NATIVE_PLAN.md N0 milestone 2). Not saved to the config; 0 = off.
 int g_route_capture = 0;
@@ -181,11 +152,6 @@ fs::path ConsolePath(std::string_view path)
 void Error(const std::string& message)
 {
     Log("immersion_replay: error " + message);
-}
-
-bool Reduced(float before, float after)
-{
-    return std::fabs(after) < std::fabs(before) * 0.99f;
 }
 
 void Release(CActor& actor, const HeldAction& action)
@@ -451,8 +417,6 @@ void DriveSimClock(const Replay& run, bool ready)
 
 void Finish()
 {
-    // The bench CSV is closed here (or earlier, on the last frame) before the replay reports done.
-    PipBench_ReplayAbort("replay_finished");
     StopSimClock("replay_finished");
     auto finished = std::move(replay);
     if (!finished || !finished->csv.is_open())
@@ -532,7 +496,6 @@ void Arm(fs::path scriptPath, fs::path outputPath = {}, bool fromCommandLine = f
         }
         next->actionIds[i] = action->id;
     }
-    next->benchReplay = HasLeadingPipBenchReplay(next->script);
     if (g_sim_requested)
     {
         // Fail visibly: a replay that was asked to be simulated must not silently run on the real clock.
@@ -602,10 +565,7 @@ bool OpenCsv(Replay& run)
 
     run.csv.imbue(std::locale::classic());
     run.csv << std::setprecision(std::numeric_limits<float>::max_digits10);
-    run.csv << "frame,t_ms,dt,zoom,z,pip,in_dx,in_dy,cam_yaw,cam_pitch,actions,marker";
-    for (const char* name : ChannelNames)
-        for (const char* suffix : {".tgt", ".x", ".v", ".out", ".clamp"})
-            run.csv << ',' << name << suffix;
+    run.csv << "frame,t_ms,dt,zoom,in_dx,in_dy,cam_yaw,cam_pitch,actions,marker";
     run.csv << '\n';
     if (g_route_capture)
     {
@@ -733,7 +693,6 @@ void PlayFrame(Replay& run, bool firstPlayedFrame)
             if (!run.frame.marker.empty())
                 run.frame.marker += '+';
             run.frame.marker += command.text;
-            PipBench_ReplayOnMarker(command.text);
             Log("immersion_replay: marker " + command.text + " frame=" + std::to_string(run.frames));
             break;
         case Op::Down:
@@ -757,7 +716,7 @@ void PlayFrame(Replay& run, bool firstPlayedFrame)
 // One row per presented frame (flash frames included, flagged). Static-geometry ray ranges give
 // doorway/wall proximity evidence; they are computed only while route capture is on. Matrices are
 // Device's, i.e. the main view used for the frame just presented.
-void WriteRouteSample(Replay& run, const Frame& frame, bool pip, bool zoomed, float zoomFactor)
+void WriteRouteSample(Replay& run, const Frame& frame, bool zoomed, float zoomFactor)
 {
     auto& out = run.route;
     auto& prev = run.routePrev;
@@ -780,13 +739,12 @@ void WriteRouteSample(Replay& run, const Frame& frame, bool pip, bool zoomed, fl
     const auto add = [&events](const char* name) { if (!events.empty()) events += '+'; events += name; };
     if (prev.valid)
     {
-        if (pip != prev.pip) add(pip ? "pip_on" : "pip_off");
         if (zoomed != prev.zoomed) add(zoomed ? "zoom_on" : "zoom_off");
         if (sector != prev.sector) add("sector");
         if (weather != prev.weather) add("weather");
         if (jump > 2.f) add("cut"); // > 2 m in one frame: teleport or camera cut, not walking
     }
-    prev = {true, pip, zoomed, sector, cam, weather};
+    prev = {true, zoomed, sector, cam, weather};
 
     // Horizontal rays at 0.9 m above the actor origin plus up/down; empty field = no static hit within the cap.
     constexpr float cap = 3.f;
@@ -815,7 +773,8 @@ void WriteRouteSample(Replay& run, const Frame& frame, bool pip, bool zoomed, fl
     WriteField(out, weather);
     out << ',';
     WriteField(out, envId);
-    out << ',' << pip << ',' << ps_r_3dss_pip << ',' << zoomed << ',' << g_3dss_pip_fov << ',' << zoomFactor << ','
+    // Preserve the route CSV schema used by renderer diagnostics. The legacy PiP fields are zero.
+    out << ",0,0," << zoomed << ",0," << zoomFactor << ','
         << run.actor->get_state() << ',' << pos.x << ',' << pos.y << ',' << pos.z << ',' << dir.x << ',' << dir.y << ',' << dir.z
         << ',' << cam.x << ',' << cam.y << ',' << cam.z << ',' << jump;
     for (const float r : ranges)
@@ -965,7 +924,6 @@ void OnFrame()
     if (!Device.b_is_Active)
         return;
 
-    PipBench_ReplayOnFrameStart();
     const auto now = Clock::now();
 
     if (!run.csv.is_open())
@@ -982,11 +940,6 @@ void OnFrame()
             run.actor = actor;
             run.readySince = now;
             run.readyTick = g_clock.ticks();
-            struct LeadingGuard
-            {
-                LeadingGuard() { leadingCommands = true; }
-                ~LeadingGuard() { leadingCommands = false; }
-            } leading;
             while (run.nextCommand < run.script.commands.size() &&
                 run.script.commands[run.nextCommand].op == Op::Console)
             {
@@ -1001,28 +954,12 @@ void OnFrame()
             return;
         if (!OpenCsv(run))
         {
-            PipBench_ReplayAbort("replay_csv_failed");
             StopSimClock("replay_csv_failed");
             replay.reset();
             return;
         }
         if (run.reference)
             AlignReferenceStart();
-        if (run.benchReplay)
-        {
-            const PipBenchReplayInfo info{Utf8(run.scriptPath.stem()), Utf8(run.outputPath), run.script.fixedDt};
-            if (!PipBench_ReplayStart(info))
-            {
-                // No bench, no replay: a replay recorded without its timings is useless.
-                Error("pip_bench replay did not start");
-                run.csv.close();
-                std::error_code removeError;
-                fs::remove(run.outputPath, removeError);
-                StopSimClock("bench_failed");
-                replay.reset();
-                return;
-            }
-        }
     }
     else if (!ready || run.level != &Level() || run.actor != actor)
     {
@@ -1065,7 +1002,6 @@ void OnLevelUnload(CLevel& level)
         Finish();
     else
     {
-        PipBench_ReplayAbort("level_unload"); // armed but not started: drop the bench with the level
         if (!replay->reference)
             StopSimClock("level_unload"); // the load time must never enter the fixed timeline
         replay->level = nullptr;
@@ -1106,11 +1042,10 @@ void OnPresentedFrame()
     const auto* camera = run.actor->cam_Active();
     const auto* weapon = smart_cast<const CWeapon*>(run.actor->inventory().ActiveItem());
     const float zoom = weapon ? weapon->GetZRotatingFactor() : 0.f;
-    const bool pip = ps_r_3dss_pip && Is3dssZoomed && g_3dss_pip_fov > 1.f;
-    const float dt = run.script.fixedDt > 0 ? FixedDt() : (frame.cameraDt > 0 ? frame.cameraDt : frame.weaponDt);
+    const float dt = run.script.fixedDt > 0 ? static_cast<float>(run.script.fixedDt) : Device.fTimeDeltaReal;
     run.csv << run.frames << ',' << (run.sim ? static_cast<double>(Device.dwTimeGlobal - run.firstSimMs)
                         : std::chrono::duration<double, std::milli>(now - run.firstPresent).count()) << ','
-            << dt << ',' << zoom << ',' << frame.z << ',' << pip << ',' << frame.dx << ',' << frame.dy << ','
+            << dt << ',' << zoom << ',' << frame.dx << ',' << frame.dy << ','
             << (camera ? camera->yaw : 0.f) << ',' << (camera ? camera->pitch : 0.f) << ',';
 
     std::string held;
@@ -1124,26 +1059,14 @@ void OnPresentedFrame()
     run.csv << ',';
     WriteField(run.csv, frame.marker);
     if (run.route.is_open())
-        WriteRouteSample(run, frame, pip, Is3dssZoomed, zoom);
-    for (const auto& sample : frame.samples)
-    {
-        if (sample.stepped)
-            run.csv << ',' << sample.target << ',' << sample.x << ',' << sample.v << ',' << sample.output << ','
-                    << (sample.softClamped || sample.outputClamped);
-        else
-            run.csv << ",,,,,";
-    }
+        WriteRouteSample(run, frame, weapon && weapon->IsZoomed(), zoom);
     run.csv << '\n';
 
     ++run.frames;
     run.pendingFrame = false;
     const bool quit = run.quitAfterFrame;
     if (run.finishAfterFrame || !run.csv || (run.route.is_open() && !run.route))
-    {
-        // The bench takes the final frame's sample and closes its CSV before the replay is done.
-        PipBench_ReplayOnLastFrame(run.finishAfterFrame && run.csv);
         Finish();
-    }
     if (quit)
         Console->Execute("quit");
 }
@@ -1151,11 +1074,6 @@ void OnPresentedFrame()
 bool Recording()
 {
     return replay && replay->pendingFrame;
-}
-
-bool InLeadingCommands()
-{
-    return replay && leadingCommands;
 }
 
 unsigned FrameIndex()
@@ -1168,57 +1086,4 @@ int PlayFrameIndex()
     return replay ? replay->playIndex : -1;
 }
 
-float FixedDt()
-{
-    return Recording() ? static_cast<float>(replay->script.fixedDt) : 0.f;
-}
-
-bool TakeFixedCameraStep()
-{
-    if (replay->cameraFrame == Device.dwFrame)
-        return false;
-    replay->cameraFrame = Device.dwFrame;
-    return true;
-}
-
-void BeginCameraSample(float dt)
-{
-    if (!Recording())
-        return;
-    replay->frame.cameraDt = dt;
-    std::fill_n(replay->frame.samples.begin(), static_cast<size_t>(Channel::WpnYaw), Sample{});
-}
-
-void BeginWeaponSample(float dt, float z)
-{
-    replay->frame.weaponDt = dt;
-    replay->frame.z = z;
-    std::fill(replay->frame.samples.begin() + static_cast<size_t>(Channel::WpnYaw), replay->frame.samples.end(), Sample{});
-}
-
-void LogSoftClamp(Channel channel, float before, float after)
-{
-    if (Recording() && Reduced(before, after))
-        replay->frame.samples[static_cast<size_t>(channel)].softClamped = true;
-}
-
-void LogSpring(Channel channel, float target, float x, float v)
-{
-    if (!Recording())
-        return;
-    auto& sample = replay->frame.samples[static_cast<size_t>(channel)];
-    sample.target = target;
-    sample.x = x;
-    sample.v = v;
-    sample.stepped = true;
-}
-
-void LogOutput(Channel channel, float beforeLimit, float output)
-{
-    if (!Recording())
-        return;
-    auto& sample = replay->frame.samples[static_cast<size_t>(channel)];
-    sample.output = output;
-    sample.outputClamped = Reduced(beforeLimit, output);
-}
 } // namespace ImmersionReplay

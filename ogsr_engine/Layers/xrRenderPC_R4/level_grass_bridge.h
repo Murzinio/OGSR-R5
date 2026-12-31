@@ -318,14 +318,6 @@ inline bool harvest(
             return true;
         }
 
-        // Same PiP slot test and bend margin as hw_Render: unshadowed normal
-        // pass only, slots outside the PiP frustum (plus margin) are dropped.
-        const bool pip_cull_slots = pip && ps_r_3dss_pip_opt_details_cull != 0;
-        const float bendBase =
-            ps_ssfx_int_grass_params_1.y > 1.f ? ps_ssfx_int_grass_params_1.y : 1.f;
-        const float pip_bend_margin = pip_cull_slots
-            ? ps_ssfx_wind_grass.y + ps_ssfx_wind_grass.z + (2.f * bendBase + 0.5f) * 1.25f
-            : 0.f;
 
         // Pass-0 VS/PS names must equal the measured live grass pair exactly
         // on every visit: a uniform unknown pair is not valid input here.
@@ -521,11 +513,7 @@ inline bool harvest(
             };
             for (const auto& entry : vis)
             {
-                if (pip_cull_slots &&
-                    !RImplementation.ViewBase.testSphere_dirty(
-                        entry.sphere.P, entry.sphere.R + pip_bend_margin))
-                    continue;
-                for (const auto* instance : *entry.items)
+                for (const auto* instance : *entry)
                 {
                     if (instance == nullptr)
                     {

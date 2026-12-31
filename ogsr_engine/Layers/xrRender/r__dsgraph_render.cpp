@@ -21,7 +21,6 @@
 #include "../xrRenderPC_R4/level_preview_bridge.h"
 #include "../xrRenderPC_R4/level_fog_plane.h"
 #include "../xrRenderPC_R4/level_equipment_bridge.h" // N7 M4 B primary HUD equipment producer
-#include "PipEyecup.h"
 #include "../../Include/level_scope_depth.h"
 #include "LightTrack.h" // N6 M2 corrective: CROS_impl::update_smooth parity
 #include <cstdio>
@@ -917,19 +916,6 @@ void levelModelConsiderDynamic(SPass* pass, const _MatrixItem& item, size_t rigi
                 static_cast<uint64_t>(state.multi) + state.other);
             return;
         }
-        if (binding.mode == level_model_surface::Mode::WorldLensDepth)
-        {
-            level_reticle::Params params{};
-            params.pipParams = level_reticle_bridge::readLivePipParams();
-            binding.hideMarked = params.pipParams.x > level_reticle::kFlagThreshold;
-            if (params.pipParams.y > level_reticle::kFlagThreshold &&
-                params.pipParams.w > level_reticle::kScaleThreshold)
-            {
-                params.eyecupCW = PipEyecup_GetConstant(PEC_C).w;
-                params.eyecupFitZ = PipEyecup_GetConstant(PEC_T).z;
-                binding.lensHoleScale = level_scope_depth::holeScale(params);
-            }
-        }
         if (!level_model_bridge::considerRigid(std::move(binding)))
             refuseModel("model_draw_limit");
         return;
@@ -1618,7 +1604,6 @@ bool levelHandsAcceptItem(const R_dsgraph::mapSorted_T::value_type& item, bool* 
     draw.geometry = std::move(geometry);
     draw.palette = std::move(palette);
     draw.previousPalette = draw.palette;
-    PipEyecup_GetWorldConstants(skeleton, draw.eyecup);
 
     for (const level_skin::Draw& other : s.stream.draws)
     {
@@ -1931,7 +1916,6 @@ bool levelEquipmentAcceptItem(const R_dsgraph::mapSorted_T::value_type& item, bo
     draw.geometry = std::move(geometry);
     draw.palette = std::move(palette);
     draw.previousPalette = draw.palette;
-    PipEyecup_GetWorldConstants(skeleton, draw.eyecup);
 
     for (const level_skin::Draw& other : s.stream.draws)
     {
