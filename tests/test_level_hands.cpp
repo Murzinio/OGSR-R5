@@ -72,7 +72,7 @@ std::shared_ptr<const Mesh> MakeMesh(float bump, uint32_t rows = 3u)
     m->ib[2] = rows > 2u ? 2u : 0u;
     return m;
 }
-// Identity-ish palette with per-bone translation in row 3.
+// Identity rotations with translation in each row's w and X offset by bone.
 std::vector<Bone> MakePalette(uint32_t size, float x)
 {
     std::vector<Bone> palette(size);
