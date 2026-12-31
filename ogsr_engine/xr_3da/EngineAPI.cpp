@@ -58,7 +58,6 @@ void CEngineAPI::Initialize()
     {
         AttachRender();
         g_current_renderer = 4;
-        Console->Execute("renderer renderer_r4");
     }
 
     Device.ConnectToRender();
