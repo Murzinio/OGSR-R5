@@ -7,8 +7,8 @@ bloom r5_native_post_bloom.h PSMain ps_5_0 8800 - 2664 141c58167b0a52df7586ae0c1
 bloom r5_native_post_bloom.h PSMain ps_5_0 8800 - 8724 7b74a8d2c81f6b78b4427ff5d4f036c8218f81564ee1a58f0a50268f7398679f
 bloom r5_native_post_bloom.h PSMain ps_5_0 8800 - 9516 15c559a5526762625efe4554826f11d187d19d64dacd220b8f9699451cbefe2b
 bloom r5_native_post_bloom.h PSMain ps_5_0 8800 R5_SHAFTS_TERM=1 8880 62d053d144fe772ed2a69ded61e545f62291b23065df2dbbc75baf0bd85a14d5
-cones r5_native_cones.h PSMain ps_5_0 8800 - 3292 99384b89553c9224a0861534cc1e36552007796b0bb41527d66e78d12df0edd8
-cones r5_native_cones.h VSMain vs_5_0 8800 - 1556 8639ee20c055ac2a56537ed62fd3f227aa0740bae39cd8f230144699b98b12b5
+cones r5_native_cones.h PSMain ps_5_0 8800 - 3824 60809275324f6c2c4b918b73b1f4119bc103a6898ff09b75523ea816653f27c7
+cones r5_native_cones.h VSMain vs_5_0 8800 - 1556 74e33b52568c7f9dd8682b47f20ea472abe74f9d00f8542ea145e1e58126d141
 deferred r5_native_deferred.h PSAccum ps_5_0 8800 - 27624 17158df92adcfe220aafdc8bde5d1af8b9d57b6faa0f3f1ceb94080cefa97143
 deferred r5_native_deferred.h PSDisplay ps_5_0 8800 - 744 7315b1e237ea82d0d485c3cf6897983d6091aea75f65641eed22cff413d92437
 deferred r5_native_deferred.h PSDisplayLinear ps_5_0 8800 - 664 0cba2183ce10ee50dc167fc27a1889e1b588d0ef5789c4044be24c2233a13c8d
