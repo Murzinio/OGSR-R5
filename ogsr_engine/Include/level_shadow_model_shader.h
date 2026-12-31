@@ -1,6 +1,6 @@
 #pragma once
 
-// Model sun-shadow depth HLSL for the native D3D12 level path.
+// Skinned-model sun-shadow depth HLSL: position-only vertex pass, optional aref cutout.
 //
 // Standalone: C++ standard headers only, no engine or graphics includes,
 // no level_shadow_model.h dependency. The text below is the single source

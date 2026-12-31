@@ -1,6 +1,6 @@
 #pragma once
 
-// Tree sun-shadow depth HLSL for the native D3D12 level path.
+// Tree sun-shadow depth HLSL: wind-bent vertex pass, optional aref cutout.
 //
 // Standalone: C++ standard headers only, no engine or graphics includes,
 // no level_shadow.h dependency. The text below is the single source the

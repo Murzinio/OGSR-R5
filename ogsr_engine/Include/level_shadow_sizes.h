@@ -1,7 +1,9 @@
 #pragma once
-// Interactive shadow sizes for the OGSR path.
-// The two near cascades share a console token. Reference captures retain
-// their original dimensions and never consume preview-only readbacks.
+// Sun shadow-map edge sizes for the native targets and the stream validator.
+// The two near cascades share one edge; supported() accepts only the six
+// sizes the engine shadow-size token allows. An unchanged default marks a
+// disabled stream. Reference captures retain their original dimensions and
+// never consume preview-only readbacks.
 #include <cstdint>
 
 namespace level_shadow
