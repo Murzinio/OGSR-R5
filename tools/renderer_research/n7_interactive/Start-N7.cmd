@@ -2,7 +2,7 @@
 rem OGSR N7 interactive preview launcher by GPT-6.3 Astra (Codex)
 setlocal EnableExtensions DisableDelayedExpansion
 pushd "%~dp0" || exit /b 1
-for %%F in (fsgame.ltx bin_x64\xrEngine-N7.exe bin_x64\OpenAL32.dll bin_x64\nvngx_dlss.dll bin_x64\nvngx_dlssg.dll _appdata_\user_ogsr.ltx _appdata_\savedgames\test.sav) do (
+for %%F in (fsgame.ltx bin_x64\xrEngine-N7.exe bin_x64\OpenAL32.dll bin_x64\nvngx_dlss.dll _appdata_\user_ogsr.ltx _appdata_\savedgames\test.sav) do (
     if not exist "%%F" (
         echo Missing %%F
         echo See N7-README.txt for setup in a separate OGSR GA game copy.
@@ -16,7 +16,6 @@ if not exist "%cfg%" (
         echo(
         echo rs_fullscreen off
         echo r_aa_mode st_opt_taa
-        echo r_dlssg off
         echo r2_ssao st_opt_off
         echo r2_sun_quality st_opt_low
         echo r2_sun_details off
