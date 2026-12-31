@@ -220,7 +220,6 @@ void Startup()
     }
 
     // Initialize APP
-    use_reshade = init_reshade();
 
     Device.Create();
     LALib.OnCreate();

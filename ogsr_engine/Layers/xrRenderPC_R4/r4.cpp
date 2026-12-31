@@ -992,7 +992,6 @@ void CRender::Clear()
     RCache.ClearZB(RCache.get_ZB(), 1.0f, 0);
     if (psDeviceFlags.test(rsClearBB))
     {
-        HW.m_dlssgBridge.BeforeBackbufferWrite(); // [DLSS-G pacer v3] the bound RT may be the shared backbuffer
         RCache.ClearRT(RCache.get_RT(), {}); // black
     }
 }
@@ -1068,7 +1067,6 @@ void CRender::End()
         if (ImmersionReplay::FlashFrame())
         {
             // Clear the actual present surface after scene, HUD and editor rendering.
-            HW.m_dlssgBridge.BeforeBackbufferWrite();
             RCache.ClearRT(Target->get_base_rt(), Fcolor{1.f, 1.f, 1.f, 1.f});
         }
 
