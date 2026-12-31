@@ -57,10 +57,12 @@ SENTINEL_TYPE = 17  # D3DDECLTYPE_UNUSED
 COMPRESS_MARK = 0x80000000
 
 
+# One level-source or marker-stream mismatch; fails the validation.
 class CatalogError(Exception):
     pass
 
 
+# FNV-1a 64-bit hash of raw bytes as 16 lowercase hex digits.
 def fnv1a64(data: bytes) -> str:
     h = FNV_OFFSET
     for b in data:
@@ -68,6 +70,7 @@ def fnv1a64(data: bytes) -> str:
     return f"{h:016x}"
 
 
+# FNV-1a 64-bit hash over uint32 values packed little-endian.
 def fnv_scalars(*values) -> str:
     h = FNV_OFFSET
     for v in values:
@@ -94,6 +97,7 @@ def iter_chunks(buf: bytes, what: str):
     return out
 
 
+# Chunk type to payload map of one level file; duplicates fail.
 def chunk_map(buf: bytes, what: str):
     chunks = iter_chunks(buf, what)
     m = {}
@@ -233,6 +237,7 @@ def parse_visual(entry: bytes, index: int, swis):
     typ = hdr[1]
     shader_id = struct.unpack_from("<H", hdr, 2)[0]
 
+    # Parse one geometry reference record from a container payload.
     def parse_ref(chunk_bytes, where):
         if len(chunk_bytes) != 24:
             raise CatalogError(f"visual {index}: bad GCONTAINER length {len(chunk_bytes)} in {where}")
@@ -240,6 +245,7 @@ def parse_visual(entry: bytes, index: int, swis):
         return {"valid": 1, "vbId": vb_id, "vBase": v_base, "vCount": v_count,
                 "ibId": ib_id, "iBase": i_base, "iCount": i_count}
 
+    # Slide windows of one geometry container record.
     def parse_container_wins(container, where):
         has_swidata = OGF_SWIDATA in container
         has_swicontainer = OGF_SWICONTAINER in container
@@ -391,12 +397,14 @@ def extract_markers(log_text: str):
     return markers
 
 
+# Unsigned integer field of one marker line; malformed input fails.
 def parse_uint(token: str, what: str) -> int:
     if not UINT_RE.match(token):
         raise CatalogError(f"malformed integer for {what}: {token}")
     return int(token)
 
 
+# Recompute the level catalog from source and compare the marker stream.
 def validate(log_path: Path, level_dir: Path, mode: str):
     catalog = parse_level_sources(level_dir)
     g_hash, n_normal, n_alternate, n_windows, zero_tri = geometry_digest(catalog)
@@ -505,6 +513,7 @@ def validate(log_path: Path, level_dir: Path, mode: str):
             "geometry": g_hash, "buffers": counts}
 
 
+# CLI: validate one log against its level sources; exit 0 pass, 1 fail.
 def main(argv=None):
     ap = argparse.ArgumentParser(description="Offline LEVELCAT validator (CPU, stdlib only).")
     ap.add_argument("--log", required=True, type=Path, help="engine log with LEVELCAT markers")

@@ -70,18 +70,23 @@ DRAW_SUPPORTED_TYPES = frozenset((0, 2, 7, 11))
 HIERARCHY_TYPES = frozenset((1, 6))
 
 
+# One probe mismatch; fails the validation.
 class ProbeError(Exception):
     pass
 
 
+# In-memory log text with the file reader shape level_catalog expects.
 class MemoryLog:
+    # Hold the log text for repeated reads.
     def __init__(self, text: str):
         self.text = text
 
+    # Return the held log text (encoding arguments accepted for shape).
     def read_text(self, encoding="utf-8", errors="replace"):
         return self.text
 
 
+# Byte count and SHA-256 of one level file, read in 1 MiB blocks.
 def sha256_file(path: Path) -> dict:
     digest = hashlib.sha256()
     size = 0
@@ -95,6 +100,7 @@ def sha256_file(path: Path) -> dict:
     return {"bytes": size, "sha256": digest.hexdigest()}
 
 
+# Yield (type, payload) chunks of one level file; truncation fails.
 def iter_chunks(buf: bytes, where: str):
     offset = 0
     result = []
@@ -114,6 +120,7 @@ def iter_chunks(buf: bytes, where: str):
     return result
 
 
+# Chunk type to payload map; duplicates (and gaps, if asked) fail.
 def chunk_map(buf: bytes, where: str, contiguous=False):
     result = {}
     ordered = []
@@ -127,11 +134,13 @@ def chunk_map(buf: bytes, where: str, contiguous=False):
     return result
 
 
+# Fail when any float word of a record is not finite.
 def ensure_finite(words, where: str):
     if any(not math.isfinite(value) for value in words):
         raise ProbeError(f"{where}: non-finite float")
 
 
+# Parse and validate one visual's OGF header and children.
 def parse_visual_graph(raw: bytes, visual_id: int, visual_count: int):
     chunks = chunk_map(raw, f"visual {visual_id}")
     header = chunks.get(OGF_HEADER)
@@ -191,6 +200,7 @@ def parse_visual_graph(raw: bytes, visual_id: int, visual_count: int):
     }
 
 
+# Parse portal records; sector refs and 3..6 finite vertices per portal.
 def parse_portals(payload: bytes, sector_count: int):
     if len(payload) % PORTAL_RECORD_SIZE:
         raise ProbeError(
@@ -229,6 +239,7 @@ def parse_portals(payload: bytes, sector_count: int):
     return portals
 
 
+# Parse sector records with their root visual and portal lists.
 def parse_sectors(payload: bytes, visual_count: int, portal_count: int):
     chunks = chunk_map(payload, "level sectors", contiguous=True)
     sectors = []
@@ -259,6 +270,7 @@ def parse_sectors(payload: bytes, visual_count: int, portal_count: int):
     return sectors
 
 
+# Fail on hierarchy cycles or sector/portal references that disagree.
 def validate_graph_references(visuals, sectors, portals):
     states = [0] * len(visuals)
 
@@ -306,6 +318,7 @@ def validate_graph_references(visuals, sectors, portals):
                 )
 
 
+# FNV-1a 64-bit hash over uint32 words and raw byte blocks, in order.
 def fnv1a64_words(values):
     value = FNV_OFFSET
     for item in values:
@@ -318,6 +331,7 @@ def fnv1a64_words(values):
     return f"{value:016x}"
 
 
+# Digest of the whole visual graph: visuals, sectors and portals.
 def graph_digest(graph):
     feed = [len(graph["visuals"])]
     for visual in graph["visuals"]:
@@ -336,6 +350,7 @@ def graph_digest(graph):
     return fnv1a64_words(feed)
 
 
+# Parse one level file into visuals, sectors and portals, fully checked.
 def parse_level_graph(level_path: Path):
     level = chunk_map(level_path.read_bytes(), "level")
     required = (FS_L_HEADER, level_catalog.FS_L_SHADERS, level_catalog.FS_L_VISUALS,
@@ -366,6 +381,7 @@ def parse_level_graph(level_path: Path):
     return {"visuals": visuals, "sectors": sectors, "portals": portals}
 
 
+# Count visuals of types outside a supported set, by type name.
 def classify_types(visuals, supported_types):
     counts = Counter(
         visual["type"] for visual in visuals if visual["type"] not in supported_types
@@ -376,6 +392,7 @@ def classify_types(visuals, supported_types):
     ]
 
 
+# Split one log into LEVELCAT cycles with their VKGRAPH lines.
 def parse_log(log_path: Path):
     recognized = []
     for line_number, line in enumerate(
@@ -414,6 +431,7 @@ def parse_log(log_path: Path):
     return cycles
 
 
+# Validate exactly two load cycles; returns their reports and graph lines.
 def validate_cycles(log_path: Path, level_dir: Path):
     cycles = parse_log(log_path)
     if len(cycles) != 2:
@@ -437,6 +455,7 @@ def validate_cycles(log_path: Path, level_dir: Path):
     return reports, logged_graphs
 
 
+# Fail when the two cycles' stable LEVELCAT fields differ.
 def compare_cycle_reports(first, second):
     stable_keys = (
         "mode", "shaders", "visuals", "normal", "alternate", "windows",
@@ -447,6 +466,7 @@ def compare_cycle_reports(first, second):
             raise ProbeError(f"LEVELCAT cycles differ in {key}")
 
 
+# Count and hash the index values every valid visual references.
 def referenced_index_summary(catalog):
     count = 0
     digest = hashlib.sha256()
@@ -469,6 +489,7 @@ def referenced_index_summary(catalog):
     return {"count": count, "sha256": digest.hexdigest()}
 
 
+# Build the full probe report for one log and level directory.
 def build_report(log_path: Path, level_dir: Path):
     paths = {
         "level": level_dir / "level",
@@ -558,6 +579,7 @@ def build_report(log_path: Path, level_dir: Path):
     }
 
 
+# CLI: write the probe report; exit 0 pass, 1 fail.
 def main(argv=None):
     parser = argparse.ArgumentParser(
         description="Validate two sequential R4 LEVELCAT/VKGRAPH load cycles (CPU only)."

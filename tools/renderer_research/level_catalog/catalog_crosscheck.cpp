@@ -1,5 +1,4 @@
 // CPU-only independent cross-check of level_reader against level_catalog.
-// Author: mai-code-2 (model ID: mai-code-2).
 
 #include "ogsr_engine/Include/level_catalog.h"
 #include "ogsr_engine/Include/level_reader.h"
@@ -17,15 +16,18 @@ namespace {
 
 using Bytes = std::vector<uint8_t>;
 
+// Record one failure message; always returns false for `return fail(...)`.
 bool fail(const std::string& message, std::string& error) {
     error = message;
     return false;
 }
 
+// Pass a condition through, or record its failure message.
 bool require(bool condition, const char* message, std::string& error) {
     return condition ? true : fail(message, error);
 }
 
+// Read one required level file fully; any I/O problem fails.
 bool readFile(const std::filesystem::path& path, Bytes& out, std::string& error) {
     std::ifstream file(path, std::ios::binary | std::ios::ate);
     if (!file)
@@ -43,6 +45,7 @@ bool readFile(const std::filesystem::path& path, Bytes& out, std::string& error)
     return true;
 }
 
+// Convert one reader vertex layout to the catalog layout (portable +1 numbering).
 level_geometry::VertexLayout makeLayout(const level_reader::VertexBuffer& source) {
     level_geometry::VertexLayout layout{};
     layout.stride = source.stride;
@@ -61,6 +64,7 @@ level_geometry::VertexLayout makeLayout(const level_reader::VertexBuffer& source
     return layout;
 }
 
+// Index values of one buffer as little-endian bytes.
 Bytes littleEndianIndexBytes(const level_reader::IndexBuffer& source) {
     Bytes bytes;
     bytes.reserve(source.indices.size() * 2u);
@@ -71,6 +75,7 @@ Bytes littleEndianIndexBytes(const level_reader::IndexBuffer& source) {
     return bytes;
 }
 
+// Convert reader slide windows to catalog slide windows.
 std::vector<level_catalog::SlideWindow> makeWindows(const std::vector<level_reader::SlideWindow>& source) {
     std::vector<level_catalog::SlideWindow> windows;
     windows.reserve(source.size());
@@ -79,6 +84,7 @@ std::vector<level_catalog::SlideWindow> makeWindows(const std::vector<level_read
     return windows;
 }
 
+// Convert one reader geometry ref, with its window count as the LOD count.
 level_geometry::GeometryRef makeRef(const level_reader::GeometryRef& source,
                                     const std::vector<level_reader::SlideWindow>& windows) {
     level_geometry::GeometryRef ref{};
@@ -95,6 +101,7 @@ level_geometry::GeometryRef makeRef(const level_reader::GeometryRef& source,
     return ref;
 }
 
+// Feed one decoded level into a fresh catalog; the first failed add fails.
 bool populateCatalog(const level_reader::Level& level, level_catalog::Catalog& catalog, std::string& error) {
     if (!catalog.begin(false))
         return fail("catalog begin failed: " + catalog.lastError, error);
@@ -161,6 +168,7 @@ bool populateCatalog(const level_reader::Level& level, level_catalog::Catalog& c
     return true;
 }
 
+// True when two layouts agree in stride, counts and every element.
 bool sameLayout(const level_geometry::VertexLayout& catalog, const level_geometry::VertexLayout& expected) {
     if (catalog.stride != expected.stride || catalog.vertexCount != expected.vertexCount ||
         catalog.elementCount != expected.elementCount || catalog.truncated != expected.truncated)
@@ -175,6 +183,7 @@ bool sameLayout(const level_geometry::VertexLayout& catalog, const level_geometr
     return true;
 }
 
+// True when two window lists agree in count and every window.
 bool sameWindows(const std::vector<level_catalog::SlideWindow>& actual,
                  const std::vector<level_reader::SlideWindow>& expected) {
     if (actual.size() != expected.size())
@@ -186,6 +195,7 @@ bool sameWindows(const std::vector<level_catalog::SlideWindow>& actual,
     return true;
 }
 
+// True when a catalog window slice equals the reader windows.
 bool sameWindowSlice(const level_catalog::Catalog& catalog, const level_catalog::GeometryEntry& entry,
                      const std::vector<level_reader::SlideWindow>& expected) {
     uint32_t count = 0;
@@ -199,6 +209,7 @@ bool sameWindowSlice(const level_catalog::Catalog& catalog, const level_catalog:
     return true;
 }
 
+// True when two geometry refs agree, including the LOD window count.
 bool sameRef(const level_geometry::GeometryRef& actual, const level_reader::GeometryRef& expected,
              size_t windowCount) {
     if (actual.valid != expected.valid)
@@ -211,6 +222,7 @@ bool sameRef(const level_geometry::GeometryRef& actual, const level_reader::Geom
            actual.lodCount == static_cast<uint32_t>(windowCount);
 }
 
+// Compare every catalog table and hash against the decoded level.
 bool verifyCatalog(const level_reader::Level& level, const level_catalog::Catalog& catalog,
                    std::string& error) {
     if (!require(catalog.ready && !catalog.nativeMode, "catalog did not finalize in R4 mode", error))
@@ -287,6 +299,7 @@ bool verifyCatalog(const level_reader::Level& level, const level_catalog::Catalo
     return true;
 }
 
+// Length and FNV/SHA-256 digests of one source file's bytes.
 level_reader::SourceDigest sourceDigest(const Bytes& bytes) {
     level_reader::SourceDigest digest{};
     digest.length = static_cast<uint64_t>(bytes.size());
@@ -295,6 +308,7 @@ level_reader::SourceDigest sourceDigest(const Bytes& bytes) {
     return digest;
 }
 
+// Fail when any decoded source differs from its expected digest.
 bool verifySources(const level_reader::Level& level, const level_reader::SourceDigest expected[3],
                    std::string& error) {
     for (size_t i = 0; i < 3; ++i) {
@@ -305,6 +319,7 @@ bool verifySources(const level_reader::Level& level, const level_reader::SourceD
     return true;
 }
 
+// Negative control: flip one retained index bit; false when none exists.
 bool mutateOneIndex(level_reader::Level& level) {
     for (int set = 0; set < 2; ++set) {
         const bool alternate = set != 0;
@@ -320,6 +335,7 @@ bool mutateOneIndex(level_reader::Level& level) {
     return false;
 }
 
+// Negative control: shift one valid geometry range by one element.
 bool mutateOneRange(level_reader::Level& level) {
     for (int set = 0; set < 2; ++set) {
         for (level_reader::Visual& visual : level.visuals) {
@@ -360,6 +376,7 @@ bool mutateOneRange(level_reader::Level& level) {
     return false;
 }
 
+// Mutated copies must fail retained verification and diverge from baseline.
 bool runNegativeControls(const level_reader::Level& baseline, const level_catalog::Catalog& baselineCatalog,
                          std::string& error) {
     {
@@ -414,6 +431,7 @@ bool runNegativeControls(const level_reader::Level& baseline, const level_catalo
 
 } // namespace
 
+// Decode one level folder, cross-check it, run the negative controls.
 int main(int argc, char** argv) {
     if (argc != 2) {
         std::cerr << "usage: catalog_crosscheck <level-folder>\n";

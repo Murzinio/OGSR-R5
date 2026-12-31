@@ -56,11 +56,13 @@ MAX_CTX = 32
 MAX_DIFFS = 100
 
 
+# SHA-256 of the canonical JSON of one entry list (sequence identity).
 def digest(entries):
     data = json.dumps(entries, separators=(",", ":"), ensure_ascii=True).encode("ascii")
     return hashlib.sha256(data).hexdigest()
 
 
+# Unsigned uint32 token, or None with the reason appended to errors.
 def uint(token, line_no, what, errors):
     if not UINT.match(token) or int(token) > MAX_U32:
         errors.append(f"line {line_no}: invalid {what} {token!r}")
@@ -68,6 +70,7 @@ def uint(token, line_no, what, errors):
     return int(token)
 
 
+# Finite float token, or None with the reason appended to errors.
 def finite_float(token, line_no, what, errors):
     if not FLOAT.match(token):
         errors.append(f"line {line_no}: invalid {what} {token!r}")
@@ -79,6 +82,7 @@ def finite_float(token, line_no, what, errors):
     return value
 
 
+# Value part of one key=value token, or None with the reason recorded.
 def kv_value(token, key, line_no, errors):
     if not token.startswith(key + "="):
         errors.append(f"line {line_no}: expected {key}=... got {token!r}")
@@ -86,11 +90,13 @@ def kv_value(token, key, line_no, errors):
     return token[len(key) + 1:]
 
 
+# uint of the value part of one key=value token.
 def field_uint(token, key, line_no, errors):
     value = kv_value(token, key, line_no, errors)
     return None if value is None else uint(value, line_no, key, errors)
 
 
+# Parse and validate one TREEINV tree record; None when malformed.
 def parse_tree(tokens, line_no, errors):
     # TREEINV tree <view> <frame> <ctx> <ord> <kind> <vb> <ib> <vbase> <ibase>
     #       <shader> <countV> <startI> <pc> <lod> <lodcount> <swoff> <swverts>
@@ -156,6 +162,7 @@ def parse_tree(tokens, line_no, errors):
     return rec
 
 
+# Parse and validate one R4SORTINV item record; None when malformed.
 def parse_sort(tokens, line_no, errors):
     # R4SORTINV item <scope> <view> <frame> <ctx> <ord> <type> <obj> <key>
     #       <x> <y> <z> <draws> <model...>
@@ -196,6 +203,7 @@ def parse_sort(tokens, line_no, errors):
             "pos_dec": [Decimal(tokens[10 + i]) for i in range(3)]}
 
 
+# Exact-match fields of one tree record (floats excluded).
 def tree_exact(rec):
     return [rec["view"], rec["frame"], rec["ctx"], rec["ord"], rec["kind"], rec["vb"],
             rec["ib"], rec["vbase"], rec["ibase"], rec["shader"], rec["countV"],
@@ -203,15 +211,18 @@ def tree_exact(rec):
             rec["swverts"], rec["swtris"], rec["inst"], rec["digest"], rec["name"]]
 
 
+# Exact-match fields of one sort record (continuous fields excluded).
 def sort_exact(rec):
     return [rec["scope"], rec["view"], rec["frame"], rec["ctx"], rec["ord"], rec["type"],
             rec["obj"], rec["draws"], rec["model"]]
 
 
+# Continuous fields of one sort record (key and translation).
 def sort_continuous(rec):
     return [rec["key"], rec["x"], rec["y"], rec["z"]]
 
 
+# Parse the R4PASS evt fields this tool consumes; None when malformed.
 def parse_pass_evt(tokens, line_no, errors):
     # Minimal R4PASS evt subset for association: view, ctx, own draws, name.
     # Full block validation is pass_inventory.py's job; here a malformed
@@ -228,6 +239,7 @@ def parse_pass_evt(tokens, line_no, errors):
     return {"view": view, "ctx": ctx, "draws": draws, "name": tokens[11], "line": line_no}
 
 
+# Parse the R4LAYOUT fields the strict tree-count check consumes.
 def parse_layout_strict(tokens, line_no, errors):
     # R4LAYOUT layout <ord> hash=.. nelem=.. nstream=.. sok=.. bad=..
     #           main=.. pip=.. frame=.. total=.. strides=.. elems=..
@@ -270,6 +282,7 @@ def parse_layout_strict(tokens, line_no, errors):
             "strides": strides_raw, "line": line_no}
 
 
+# Cross-check one log's frames, trees and sorts; returns grouping extras.
 def validate_log(frames, trees, sorts, errors, expected_frames, enabled_frames,
                  strict=False, layouts_by_play=None):
     plays = [f["play"] for f in frames]
@@ -414,6 +427,7 @@ def validate_log(frames, trees, sorts, errors, expected_frames, enabled_frames,
             "play_of": play_of, "by_dev": by_dev, "layouts_by_play": layouts_by_play or {}}
 
 
+# Parse one log file into frames, tree/sort records and a validity report.
 def parse_log(path, expected_frames, strict=False):
     errors = []
     frames = []
@@ -613,11 +627,13 @@ def parse_log(path, expected_frames, strict=False):
             "_frames": frames, "_trees": trees, "_sorts": sorts, "_extra": extra}
 
 
+# Zeroed totals dict for an unreadable or empty log.
 def empty_totals():
     return {"frames": 0, "trees": 0, "tree_st": 0, "tree_pm": 0, "tree_instances": 0,
             "sort_items": 0, "sort_draws": 0, "sort_restarts": 0}
 
 
+# Tree records grouped by (play, ctx) in recorded order.
 def group_trees(trees, play_of):
     groups = {}
     for rec in trees:
@@ -628,6 +644,7 @@ def group_trees(trees, play_of):
     return groups
 
 
+# Sort records grouped by (play, ctx, view, scope) in recorded order.
 def group_sorts(sorts, play_of):
     groups = {}
     for rec in sorts:
@@ -638,6 +655,7 @@ def group_sorts(sorts, play_of):
     return groups
 
 
+# Per-play summaries and grand totals for one parsed log.
 def summarize(frames, trees, sorts, extra):
     play_of = extra["play_of"]
     tree_groups = group_trees(trees, play_of)
@@ -678,15 +696,18 @@ def summarize(frames, trees, sorts, extra):
     return summaries, totals
 
 
+# Report view of one parsed log without its private record lists.
 def public(log):
     return {k: v for k, v in log.items() if not k.startswith("_")}
 
 
+# Zeroed continuous-comparison statistics.
 def new_cont_stats():
     return {"compared": 0, "differing": 0, "max_abs_key": 0.0,
             "max_abs_x": 0.0, "max_abs_y": 0.0, "max_abs_z": 0.0, "sum_abs_key": 0.0}
 
 
+# Fold one paired sort record into the continuous statistics.
 def fold_continuous(stats, first, second):
     stats["compared"] += 1
     deltas = [abs(a - b) for a, b in zip(sort_continuous(first), sort_continuous(second))]
@@ -699,10 +720,12 @@ def fold_continuous(stats, first, second):
     stats["sum_abs_key"] += deltas[0]
 
 
+# Compare two parsed logs: exact sequences plus continuous drift.
 def compare_logs(first, second):
     differences = []
     count = [0]
 
+    # Record one pair difference, keeping at most MAX_DIFFS of them.
     def add(rec):
         count[0] += 1
         if len(differences) < MAX_DIFFS:
@@ -771,6 +794,7 @@ def load_sorted_tolerances(path):
     except OSError as exc:
         raise ValueError(f"cannot read --sorted-tolerances file {path!r}: {exc}") from exc
 
+    # JSON object hook rejecting duplicate tolerance keys.
     def no_duplicates(pairs):
         obj = {}
         for key, value in pairs:
@@ -779,6 +803,7 @@ def load_sorted_tolerances(path):
             obj[key] = value
         return obj
 
+    # JSON hook rejecting NaN/Infinity in the tolerance file.
     def bad_constant(token):
         raise ValueError(f"non-finite constant {token!r} in --sorted-tolerances file {path!r}")
 
@@ -832,6 +857,7 @@ def strict_continuous(first, second, tolerances):
                     and max_translation <= tolerances["max_abs_translation_m"]}
 
 
+# Parse the --frames list; distinct uint32 play frames or ValueError.
 def parse_frames_arg(text):
     if text is None:
         return None
@@ -845,6 +871,7 @@ def parse_frames_arg(text):
     return values
 
 
+# CLI: validate one log or compare two; exit 0 pass, 1 fail.
 def main(argv=None):
     parser = argparse.ArgumentParser(
         description="Validate TREEINV/R4SORTINV batches in one or two xray logs against R4PASS.")
