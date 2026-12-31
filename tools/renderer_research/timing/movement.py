@@ -1,28 +1,25 @@
-"""CPU-only validation for movement-benchmark IMR replays.
+"""CPU-only validation for movement IMR replays.
 
-Alternate-IMR layout: three segments ``off``, ``zoom`` and ``walk`` in that
-order, 400 counted frames each, every segment closed by a ``seg_end`` marker::
+Live ``.timing.csv`` inputs require the game log, the measured timing CSV and
+its normal replay CSV sibling.  The three segments ``off``, ``zoom`` and
+``walk`` must occur in that order, contain exactly 400 rows each and close
+with ``seg_end``::
 
     seg:off -> seg_end -> seg:zoom -> seg_end -> seg:walk -> seg_end
 
-Same raise-on-violation contract as
-``tools/immersion_test/timing.py::validate_csv``: any malformed row, marker,
-frame order, timing value or semantic breaks raises ``ValueError`` naming the
-offending file and row. Success returns ``{"off": [...], "zoom": [...],
-"walk": [...]}`` with the 400 real ``frame_ms`` values per segment.
+Malformed, missing, stale or partial rows, markers and lifecycle records raise
+``ValueError``.  The returned ``MeasuredSegments`` mapping contains the 400
+measured ``frame_ms`` values per segment and an explicit
+``historical_exclusions`` attribute for removed fork-only PiP claims.
 
 API (for the series analyzer / runner coordinator)::
 
     from movement import validate, SEGMENTS, ROWS_PER_SEGMENT, EXPECTED_MARKERS
-    times = validate(log_path, csv_path)   # str or os.PathLike -> dict[str, list[float]]
+    times = validate(log_path, timing_csv_path)
 
-Inputs are the game log (``immersion_replay:`` / ``[pip_bench]`` lines, see
-``tools/immersion_test/CONTRACT.md``) and the sibling ``.bench.csv`` written
-by ``cmd pip_bench replay``. When the motion CSV (same stem without
-``.bench``) sits beside the bench CSV, its ``dt``/``actions``/``zoom``/``pip``
-columns are validated too ("actual input semantics as available"); when it is
-absent those checks are skipped. No game, GPU, video or third-party packages
-are needed; stdlib only.
+``validate_historical`` and the ``.bench.csv`` dispatch branch are retained
+only for old fork archives; their optional motion CSV is never optional for a
+live capture.  No game, GPU, video or third-party packages are needed.
 """
 
 import csv
@@ -30,7 +27,10 @@ import math
 import re
 from pathlib import Path
 
-__all__ = ["SEGMENTS", "ROWS_PER_SEGMENT", "EXPECTED_MARKERS", "validate"]
+import replay_timing
+
+__all__ = ["SEGMENTS", "ROWS_PER_SEGMENT", "EXPECTED_MARKERS", "MeasuredSegments",
+           "validate", "validate_historical"]
 
 #: Segments in file order; also the keys of the dict returned by validate().
 SEGMENTS = ("off", "zoom", "walk")
@@ -103,8 +103,8 @@ def _check_log_completion(log_path, csv_path, log_text, n_rows, n_counted):
         raise ValueError(f"{log_path}: missing or inconsistent segment summaries")
 
 
-def validate(log_path, csv_path):
-    """Validate one movement-benchmark run; return per-segment frame times.
+def validate_historical(log_path, csv_path):
+    """Validate an old .bench.csv archive; not for live .timing.csv captures.
 
     Raises ``ValueError`` on any contract violation. Returns
     ``{"off": [...], "zoom": [...], "walk": [...]}`` with ``frame_ms`` floats
@@ -234,6 +234,69 @@ def validate(log_path, csv_path):
     _check_log_completion(log_path, csv_path, log_text, len(rows), n_counted)
     _validate_motion_if_present(csv_path, rows, fixed_dt, seg_markers)
     return times
+
+
+class MeasuredSegments(dict):
+    """Segment times with explicit notice of unavailable historical claims."""
+
+    def __init__(self, values, run):
+        super().__init__(values)
+        self.run = run
+        self.historical_exclusions = tuple(run["historical_exclusions"])
+
+
+def _actions_at(run, index):
+    return [action for action in run["replay_rows"][index]["actions"].split("+") if action]
+
+
+def _validate_measured(log_path, csv_path):
+    run = replay_timing.load_run(log_path, csv_path, expected_fixed_dt=0.01)
+    spans = replay_timing.segment_rows(run, EXPECTED_MARKERS, ROWS_PER_SEGMENT)
+    require = replay_timing.require
+    require(set(spans) == set(SEGMENTS), f"{csv_path}: wrong movement segments")
+    for name in ("off", "walk"):
+        rows = spans[name]
+        require(all(row["zoomed"] == "0" for row in rows),
+                f"{csv_path}: segment '{name}' must be unzoomed")
+        indices = [int(row["replay_frame"]) for row in rows]
+        require(all(abs(float(run["replay_rows"][index]["zoom"])) <= 1e-9
+                    for index in indices),
+                f"{csv_path}: zoom progress leaves 0 during '{name}'")
+        require(all("wpn_zoom" not in _actions_at(run, index) for index in indices),
+                f"{csv_path}: wpn_zoom held during unzoomed segment '{name}'")
+    walk_indices = [int(row["replay_frame"]) for row in spans["walk"]]
+    require(any(action in _LOCOMOTION
+                for index in walk_indices for action in _actions_at(run, index)),
+            f"{csv_path}: no locomotion action held during segment 'walk'")
+
+    zoom_rows = spans["zoom"]
+    zoom_flags = [row["zoomed"] == "1" for row in zoom_rows]
+    require(any(zoom_flags), f"{csv_path}: segment 'zoom' never enters the zoomed state")
+    first = zoom_flags.index(True)
+    last = len(zoom_flags) - 1 - zoom_flags[::-1].index(True)
+    require(any(not flag for flag in zoom_flags[:first]),
+            f"{csv_path}: segment 'zoom' never leaves the unzoomed state before zooming")
+    require(any(not flag for flag in zoom_flags[last + 1:]),
+            f"{csv_path}: segment 'zoom' never returns to the unzoomed state")
+    zoom_indices = [int(row["replay_frame"]) for row in zoom_rows]
+    held = ["wpn_zoom" in _actions_at(run, index) for index in zoom_indices]
+    require(any(held) and not all(held),
+            f"{csv_path}: wpn_zoom must be pressed and released during segment 'zoom'")
+    progress = [float(run["replay_rows"][index]["zoom"]) for index in zoom_indices]
+    require(min(progress) <= 1e-9 and max(progress) >= 0.95,
+            f"{csv_path}: zoom progress must span 0 to ~1")
+    return MeasuredSegments({
+        name: [float(row["frame_ms"]) for row in spans[name]] for name in SEGMENTS
+    }, run)
+
+
+def validate(log_path, csv_path):
+    """Validate a live .timing.csv capture or an explicitly old .bench.csv archive."""
+    if replay_timing.is_timing_path(csv_path):
+        return _validate_measured(log_path, csv_path)
+    replay_timing.require(str(csv_path).lower().endswith(replay_timing.LEGACY_SUFFIX),
+                          f"{csv_path}: live movement validation requires .timing.csv")
+    return validate_historical(log_path, csv_path)
 
 
 def _check_telemetry(csv_path, telem):

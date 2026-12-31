@@ -1,4 +1,8 @@
-"""Audit same-input camera and PiP behaviour separately from measured frame times."""
+"""Audit historical same-input camera and PiP behaviour.
+
+New ``.timing.csv`` archives are rejected because the producer no longer emits
+``pip_ran``/``aimed``/``pip``; this tool never substitutes zeroes for them.
+"""
 import argparse
 import csv
 from datetime import datetime
@@ -8,9 +12,15 @@ from pathlib import Path
 from statistics import median
 
 import r5_pairs
+import replay_timing
 from series import require
 
 def audit(root, motion):
+    root = Path(root)
+    for meta_path in root.glob('*/run.json'):
+        meta = json.loads(meta_path.read_text(encoding='utf-8-sig'))
+        if replay_timing.metadata_uses_timing(meta):
+            replay_timing.require_historical_metrics(('pip_ran', 'aimed', 'pip'))
     # The series validator checks input and result hashes before any reporting.
     report = r5_pairs.analyze(root, True, 'zoom' if motion else None)
     reference = {}

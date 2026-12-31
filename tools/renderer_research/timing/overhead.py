@@ -11,6 +11,7 @@ import sys
 
 import series
 import stationary
+import replay_timing
 
 ORDER = '0a 0c 1a 1b 1c 1d 1q 1s 2s 2q 2d 2c 2b 2a 3c 3a 3s 3q 3b 3d 4d 4b 4q 4s 4a 4c 5b 5q 5a 5c 5d 5s'.split()
 FLAGS = {'a': '', 'b': '', 'c': '', 'd': ' -r4_stationary',
@@ -33,6 +34,7 @@ def analyze(directory):
     series.require(directory.is_dir(), 'series directory missing')
     legacy = importlib.import_module('legacy')
     runs, common, executables, revisions, previous_end = {}, None, {}, {}, None
+    historical_exclusions = set()
     for run_id in ORDER:
         folder = directory / run_id
         meta = json.loads((folder / 'run.json').read_text(encoding='utf-8-sig'), object_pairs_hook=series.unique_json)
@@ -59,25 +61,53 @@ def analyze(directory):
         series.require(meta.get('args') == '-nodlssg' + FLAGS[arm] + TAIL, f'{run_id}: incorrect args')
         name = meta.get('csv')
         series.require(isinstance(name, str) and name not in ('', '.', '..', 'game.log', 'run.json') and ntpath.basename(name) == name and '/' not in name and ':' not in name, f'{run_id}: invalid CSV basename')
+        measured = replay_timing.is_timing_path(name) or 'replay_csv' in meta
+        series.require(not measured or replay_timing.is_timing_path(name), f'{run_id}: measured csv must be .timing.csv')
+        replay_name = meta.get('replay_csv') if measured else None
+        if measured:
+            series.require(isinstance(replay_name, str) and replay_timing.is_replay_path(replay_name) and
+                           ntpath.basename(replay_name) == replay_name and '/' not in replay_name and ':' not in replay_name,
+                           f'{run_id}: invalid replay CSV basename')
+            series.require(isinstance(meta.get('replay_csv_sha256'), str) and series.HEX.fullmatch(meta['replay_csv_sha256']),
+                           f'{run_id}: invalid replay_csv_sha256')
         log, csv_path = folder / 'game.log', folder / name
+        replay_path = folder / replay_name if measured else None
         series.require(series.digest(log) == meta['log_sha256'].lower() and series.digest(csv_path) == meta['csv_sha256'].lower(), f'{run_id}: file hash mismatch')
-        lines = log.read_text(encoding='utf-8-sig', errors='replace').splitlines()
-        paths = [m.group(1) for line in lines if (m := series.LOG_PATH.search(line))]
-        series.require(len(paths) == 1 and ntpath.basename(paths[0]).lower() == name.lower(), f'{run_id}: logged CSV basename mismatch')
-        if arm in 'abc':
-            series.require(not any(stationary.TOKEN.search(line) for line in lines), f'{run_id}: unexpected R4 marker')
-            with csv_path.open(encoding='utf-8-sig', newline='') as stream:
-                header = next(csv.reader(stream, strict=True), [])
-            series.require('engine_frame' not in header, f'{run_id}: unexpected engine_frame column')
-            values = legacy.validate(log, csv_path)
+        if measured:
+            series.require(series.digest(replay_path) == meta['replay_csv_sha256'].lower(), f'{run_id}: replay CSV hash mismatch')
+        lines = log.read_bytes().decode('utf-8-sig').splitlines()
+        if measured:
+            paths = [m.group(1) for line in lines if (m := series.TIMING_PATH.search(line))]
+            replay_paths = [m.group(1) for line in lines if (m := series.REPLAY_PATH.search(line))]
+            series.require(len(paths) == 1 and len(replay_paths) == 1 and
+                           ntpath.basename(paths[0]).lower() == name.lower() and
+                           ntpath.basename(replay_paths[0]).lower() == replay_name.lower(),
+                           f'{run_id}: logged CSV basename mismatch')
+            run = replay_timing.load_run(log, csv_path, replay_path, expected_fixed_dt=0.01)
+            historical_exclusions.update(run['historical_exclusions'])
+            if arm in 'abc':
+                series.require(not any(stationary.TOKEN.search(line) for line in lines), f'{run_id}: unexpected R4 marker')
+            else:
+                stationary.validate(lines, run['timing_rows'], {'d': 'control', 'q': 'queries', 's': 'sun'}[arm],
+                                    csv_path.resolve(), replay_rows=run['replay_rows'], replay_path=replay_path.resolve())
+            values = replay_timing.stationary_times(run, matched=True, require_zoomed=True)
         else:
-            with csv_path.open(encoding='utf-8-sig', newline='') as stream:
-                reader = csv.DictReader(stream, strict=True)
-                series.require(reader.fieldnames and len(reader.fieldnames) == len(set(reader.fieldnames)), f'{run_id}: invalid CSV header')
-                rows = list(reader)
-            stationary.validate(lines, rows, {'d': 'control', 'q': 'queries', 's': 'sun'}[arm], paths[0])
-            values = [float(row['frame_ms']) for row in rows if row.get('play_frame') in {str(i) for i in range(314, 570)}]
-            series.require([row['play_frame'] for row in rows if row.get('play_frame') in {str(i) for i in range(314, 570)}] == list(map(str, range(314, 570))), f'{run_id}: invalid matched frames')
+            paths = [m.group(1) for line in lines if (m := series.LOG_PATH.search(line))]
+            series.require(len(paths) == 1 and ntpath.basename(paths[0]).lower() == name.lower(), f'{run_id}: logged CSV basename mismatch')
+            if arm in 'abc':
+                series.require(not any(stationary.TOKEN.search(line) for line in lines), f'{run_id}: unexpected R4 marker')
+                with csv_path.open(encoding='utf-8-sig', newline='') as stream:
+                    header = next(csv.reader(stream, strict=True), [])
+                series.require('engine_frame' not in header, f'{run_id}: unexpected engine_frame column')
+                values = legacy.validate(log, csv_path)
+            else:
+                with csv_path.open(encoding='utf-8-sig', newline='') as stream:
+                    reader = csv.DictReader(stream, strict=True)
+                    series.require(reader.fieldnames and len(reader.fieldnames) == len(set(reader.fieldnames)), f'{run_id}: invalid CSV header')
+                    rows = list(reader)
+                stationary.validate(lines, rows, {'d': 'control', 'q': 'queries', 's': 'sun'}[arm], paths[0])
+                values = [float(row['frame_ms']) for row in rows if row.get('play_frame') in {str(i) for i in range(314, 570)}]
+                series.require([row['play_frame'] for row in rows if row.get('play_frame') in {str(i) for i in range(314, 570)}] == list(map(str, range(314, 570))), f'{run_id}: invalid matched frames')
         runs[run_id] = stats(values)
     series.require(revisions['clean'] != revisions['instrumented'], 'clean and instrumented revisions must differ')
     series.require(executables['clean'] != executables['instrumented'], 'clean and instrumented executables must differ')
@@ -85,7 +115,14 @@ def analyze(directory):
     for number in range(1, 6):
         blocks.append({name: {metric: runs[f'{number}{right}'][metric] - runs[f'{number}{left}'][metric] for metric in METRICS} for name, (right, left) in COMPARISONS.items()})
     summary = {name: {metric: {'median': statistics.median(v), 'min': min(v), 'max': max(v)} for metric in METRICS if (v := [block[name][metric] for block in blocks])} for name in COMPARISONS}
-    return {'qualified': True, 'order': ORDER, 'identity': dict(zip(('profile_sha256', 'save_sha256', 'imr_sha256', 'content_sha256'), common)), 'executables': executables, 'revisions': revisions, 'runs': {k: v for k, v in runs.items() if not k.startswith('0')}, 'blocks': blocks, 'summary': summary, 'noise_reference': 'Compare each paired difference spread with B-A; descriptive only.'}
+    report = {'qualified': True, 'order': ORDER, 'identity': dict(zip(('profile_sha256', 'save_sha256', 'imr_sha256', 'content_sha256'), common)), 'executables': executables, 'revisions': revisions, 'runs': {k: v for k, v in runs.items() if not k.startswith('0')}, 'blocks': blocks, 'summary': summary, 'noise_reference': 'Compare each paired difference spread with B-A; descriptive only.'}
+    if historical_exclusions:
+        report['qualification_scope'] = 'measured timing and requested R4 capture; fork-only PiP metrics excluded'
+        report['historical_exclusions'] = sorted(historical_exclusions)
+    else:
+        report['qualification_scope'] = 'historical .bench.csv archive; not measured .timing.csv'
+        report['historical_exclusions'] = ['measured .timing.csv validation is not applicable to this archive']
+    return report
 
 
 def main(argv=None):

@@ -11,7 +11,7 @@ def number(row, key):
 
 def load(path):
     path = Path(path)
-    files = [p for p in path.glob('*.csv') if not p.name.lower().endswith(('.route.csv', '.bench.csv'))]
+    files = [p for p in path.glob('*.csv') if not p.name.lower().endswith(('.route.csv', '.timing.csv'))]
     if len(files) != 1: raise ValueError(f'{path}: expected exactly one replay CSV')
     with files[0].open(encoding='utf-8-sig', newline='') as f: rows = list(csv.DictReader(f))
     if not rows or 't_ms' not in rows[0]: raise ValueError(f'{files[0]}: empty or invalid CSV')

@@ -1,4 +1,10 @@
-"""Validate an aligned stationary replay and its optional R4 capture."""
+"""Validate an aligned stationary replay and its optional R4 capture.
+
+Live ``.timing.csv`` reports are qualified only for measured timing and the
+requested R4 capture; removed fork-only PiP checks are listed in
+``historical_exclusions``.  ``validate_historical`` is the separate old
+``.bench.csv`` path and is never used for a timing-suffixed input.
+"""
 import argparse
 import csv
 import importlib.util
@@ -10,6 +16,7 @@ import re
 import sys
 
 import r4_log
+import replay_timing
 
 DRAW_PATH = Path(__file__).resolve().parent.parent / 'overlap' / 'r4_draw.py'
 spec = importlib.util.spec_from_file_location('r4_draw', DRAW_PATH)
@@ -221,7 +228,8 @@ def cpu_capture(records, first, detailed=False):
     return result
 
 
-def validate(lines, rows, mode, csv_path, draw_offset=64):
+def validate_historical(lines, rows, mode, csv_path, draw_offset=64):
+    """Validate an old bench archive; live callers must use .timing.csv."""
     require(mode in ('control', 'queries', 'gap', 'draw', 'cpu', 'cpu-detail', 'sun'), 'invalid mode')
     require(type(draw_offset) is int and 64 <= draw_offset <= 319, 'draw offset must be an integer in 64..319')
     require(mode == 'draw' or draw_offset == 64, 'draw offset is only valid for draw mode')
@@ -333,7 +341,9 @@ def validate(lines, rows, mode, csv_path, draw_offset=64):
                     require(index + 1 < len(lines) and re.search(r'(?<!\w)R4CPU\s+sun\s', lines[index + 1]), 'sun detail must immediately follow view')
         capture = cpu_capture(records['R4CPU'], frame + 64, detailed=mode == 'cpu-detail')
     ordered = sorted(times)
-    return {'qualified': True, 'mode': mode, 'rows': len(rows), 'counted': len(segment),
+    return {'qualified': True, 'qualification_scope': 'historical .bench.csv archive; not measured .timing.csv',
+            'historical_exclusions': ['measured .timing.csv validation is not applicable to this archive'],
+            'mode': mode, 'rows': len(rows), 'counted': len(segment),
             'start_engine_frame': frame, 'start_replay_frame': int(segment[0]['replay_frame']),
             'capture_start_engine_frame': (int(segment[draw_offset]['engine_frame']) if mode == 'draw'
                                            else frame + 64 if mode != 'control' else None),
@@ -341,23 +351,134 @@ def validate(lines, rows, mode, csv_path, draw_offset=64):
             'matched_frame_ms': stats(times[64:320]), 'capture': capture}
 
 
+def _capture_for_segment(lines, segment, mode, draw_offset):
+    frame = int(segment[0]['engine_frame'])
+    require(frame + 319 < 2**32, 'capture frame out of range')
+    records = {'R4ALIGN': [], 'R4CAP': [], 'R4DRAW': [], 'R4CPU': [], 'R4GAP': [],
+               'R4SUN': [], 'R4CAS': [], 'R4SUNGPU': []}
+    for line in lines:
+        matches = list(TOKEN.finditer(line))
+        require(len(matches) <= 1, 'multiple R4 records on one line')
+        if matches:
+            records[matches[0].group()].append(line[matches[0].start():].strip())
+    require(records['R4ALIGN'] == [f'R4ALIGN start {frame}'], 'missing, extra or conflicting R4ALIGN')
+    capture = None
+    if mode != 'sun':
+        require(not records['R4SUN'] and not records['R4CAS'] and not records['R4SUNGPU'],
+                'unexpected sun records')
+    if mode not in ('gap', 'sun'):
+        require(not records['R4GAP'], 'unexpected R4GAP records')
+    if mode not in ('cpu', 'cpu-detail'):
+        require(not records['R4CPU'], 'unexpected R4CPU records')
+    if mode == 'control':
+        require(not records['R4CAP'] and not records['R4DRAW'], 'control has capture records')
+    elif mode in ('queries', 'gap', 'sun'):
+        require(not records['R4DRAW'], 'queries has draw records')
+        for record in records['R4CAP']:
+            require(record.startswith('R4CAP '), 'malformed R4CAP record')
+            r4_log.parse_record(record[len('R4CAP '):])
+        capture = r4_log.parse_log(lines, pip_window=True)
+        require(capture['qualified'] and len(capture['sessions']) == 1, 'invalid R4CAP session')
+        samples = [r4_log.parse_record(line[len('R4CAP '):])[1]
+                   for line in records['R4CAP'] if line.startswith('R4CAP sample ')]
+        keys = {(s['frame'], s['view']) for s in samples}
+        require(len(samples) == 512 and keys == {
+            (f, view) for f in range(frame + 64, frame + 320) for view in ('pip', 'main')
+        }, 'R4CAP must cover 256 paired aligned frames')
+        if mode in ('gap', 'sun'):
+            capture['gap_views'] = gap_capture(records['R4GAP'], samples)
+        if mode == 'sun':
+            ordered_sun = []
+            for line in lines:
+                match = re.search(r'(?<!\w)(R4SUN|R4CAS)(?=\s|$)', line)
+                if match:
+                    ordered_sun.append(line[match.start():].strip())
+            capture['sun_views'] = sun_capture(ordered_sun, records['R4SUNGPU'],
+                                               records['R4GAP'], samples)
+    elif mode == 'draw':
+        require(not records['R4CAP'], 'draw has query records')
+        _, capture = r4_draw.convert(lines)
+        draw_frame = int(segment[draw_offset]['engine_frame'])
+        require(all(pair['frame_id'] == draw_frame for pair in capture['pairs']),
+                'R4DRAW frame mismatch')
+    else:
+        require(not records['R4CAP'] and not records['R4DRAW'], 'cpu has capture records')
+        if mode == 'cpu-detail':
+            for index, line in enumerate(lines):
+                if re.search(r'(?<!\w)R4CPU\s+view\s', line):
+                    require(index + 1 < len(lines) and re.search(r'(?<!\w)R4CPU\s+sun\s', lines[index + 1]),
+                            'sun detail must immediately follow view')
+        capture = cpu_capture(records['R4CPU'], frame + 64, detailed=mode == 'cpu-detail')
+    return frame, capture
+
+
+def _validate_measured(lines, rows, mode, csv_path, draw_offset=64,
+                       replay_rows=None, replay_path=None, path_prefix=''):
+    require(mode in ('control', 'queries', 'gap', 'draw', 'cpu', 'cpu-detail', 'sun'), 'invalid mode')
+    require(type(draw_offset) is int and 64 <= draw_offset <= 319,
+            'draw offset must be an integer in 64..319')
+    require(mode == 'draw' or draw_offset == 64, 'draw offset is only valid for draw mode')
+    csv_path = Path(csv_path)
+    if replay_path is None:
+        replay_path = replay_timing.replay_path_for(csv_path)
+    if replay_rows is None:
+        replay_rows = replay_timing.read_replay_csv(replay_path)
+    run = replay_timing.validate_records(
+        lines, rows, replay_rows, csv_path, replay_path,
+        path_prefix=path_prefix, expected_fixed_dt=0.01,
+    )
+    segment = replay_timing.stationary_rows(run, require_zoomed=True)
+    frame, capture = _capture_for_segment(lines, segment, mode, draw_offset)
+    times = [float(row['frame_ms']) for row in segment]
+    ordered = sorted(times)
+    return {
+        'qualified': True,
+        'qualification_scope': 'measured timing and requested R4 capture; fork-only PiP metrics excluded',
+        'historical_exclusions': run['historical_exclusions'],
+        'mode': mode, 'rows': len(rows), 'counted': len(segment),
+        'counted_semantics': 'closed seg:still span; historical counted column unavailable',
+        'start_engine_frame': frame,
+        'start_replay_frame': int(segment[0]['replay_frame']),
+        'capture_start_engine_frame': (int(segment[draw_offset]['engine_frame']) if mode == 'draw'
+                                       else frame + 64 if mode != 'control' else None),
+        'frame_ms_mean': sum(times) / len(times),
+        'frame_ms_p95': ordered[math.ceil(.95 * len(ordered)) - 1],
+        'matched_frame_ms': stats(times[64:320]), 'capture': capture,
+    }
+
+
+def validate(lines, rows, mode, csv_path, draw_offset=64, **kwargs):
+    """Dispatch live timing captures separately from historical bench archives."""
+    if replay_timing.is_timing_path(csv_path):
+        return _validate_measured(lines, rows, mode, csv_path, draw_offset, **kwargs)
+    require(not kwargs, 'live timing options require a .timing.csv path')
+    return validate_historical(lines, rows, mode, csv_path, draw_offset)
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('log', type=Path)
-    parser.add_argument('bench_csv', type=Path)
+    parser.add_argument('csv_path', type=Path)
     parser.add_argument('--mode', required=True, choices=('control', 'queries', 'gap', 'draw', 'cpu', 'cpu-detail', 'sun'))
     parser.add_argument('--draw-offset', type=int, default=None, metavar='N', help='draw capture row offset from seg:still (64..319; default 64)')
     args = parser.parse_args(argv)
     try:
         require(args.draw_offset is None or args.mode == 'draw', '--draw-offset is only valid for draw mode')
-        with args.log.open(encoding='utf-8-sig', errors='replace') as stream:
-            lines = stream.readlines()
-        with args.bench_csv.open(encoding='utf-8-sig', newline='') as stream:
-            reader = csv.DictReader(stream, strict=True)
-            require(reader.fieldnames and len(reader.fieldnames) == len(set(reader.fieldnames)), 'missing or duplicate CSV header')
-            rows = list(reader)
-        report = validate(lines, rows, args.mode, args.bench_csv.resolve(),
-                          draw_offset=64 if args.draw_offset is None else args.draw_offset)
+        lines = args.log.read_bytes().decode('utf-8-sig').splitlines()
+        offset = 64 if args.draw_offset is None else args.draw_offset
+        if replay_timing.is_timing_path(args.csv_path):
+            rows = replay_timing.read_timing_csv(args.csv_path)
+            replay_path = replay_timing.replay_path_for(args.csv_path)
+            replay_rows = replay_timing.read_replay_csv(replay_path)
+            report = validate(lines, rows, args.mode, args.csv_path.resolve(), offset,
+                              replay_rows=replay_rows, replay_path=replay_path.resolve())
+        else:
+            with args.csv_path.open(encoding='utf-8-sig', newline='') as stream:
+                reader = csv.DictReader(stream, strict=True)
+                require(reader.fieldnames and len(reader.fieldnames) == len(set(reader.fieldnames)),
+                        'missing or duplicate CSV header')
+                rows = list(reader)
+            report = validate_historical(lines, rows, args.mode, args.csv_path.resolve(), offset)
         print(json.dumps(report, indent=2, allow_nan=False))
         return 0
     except (OSError, UnicodeError, csv.Error, ValueError) as exc:

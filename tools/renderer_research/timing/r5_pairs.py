@@ -29,6 +29,7 @@ import sys
 
 import legacy
 import series
+import replay_timing
 
 ORDER = ('0a 0r 1a 1b 1r 2r 2b 2a 3b 3a 3r 4r 4a 4b 5a 5r 5b').split()
 WARMUPS = {'0a', '0r'}
@@ -136,6 +137,7 @@ def analyze(directory, matched_taa=False, segment=None):
         imr_hash = series.digest(Path(__file__).with_name('r5_motion.imr'))
     shaders = shader_digests(directory) if matched_taa else None
     runs, common, build, adapter, previous_end = {}, None, None, None, None
+    historical_exclusions = set()
     for run_id in order:
         folder = directory / run_id
         meta = json.loads((folder / 'run.json').read_text(encoding='utf-8-sig'), object_pairs_hook=series.unique_json)
@@ -167,21 +169,54 @@ def analyze(directory, matched_taa=False, segment=None):
                 series.require(claimed[slot].lower() == shaders[variant][slot], f'{run_id}: shaders.{slot} hash mismatch')
         name = meta.get('csv')
         series.require(isinstance(name, str) and name not in ('', '.', '..', 'game.log', 'run.json') and ntpath.basename(name) == name and '/' not in name and ':' not in name, f'{run_id}: invalid CSV basename')
+        measured = replay_timing.is_timing_path(name) or 'replay_csv' in meta
+        series.require(not measured or replay_timing.is_timing_path(name), f'{run_id}: measured csv must be .timing.csv')
+        replay_name = meta.get('replay_csv') if measured else None
+        if measured:
+            series.require(isinstance(replay_name, str) and replay_timing.is_replay_path(replay_name) and
+                           ntpath.basename(replay_name) == replay_name and '/' not in replay_name and ':' not in replay_name,
+                           f'{run_id}: invalid replay CSV basename')
+            series.require(isinstance(meta.get('replay_csv_sha256'), str) and series.HEX.fullmatch(meta['replay_csv_sha256']),
+                           f'{run_id}: invalid replay_csv_sha256')
         log, csv_path = folder / 'game.log', folder / name
+        replay_path = folder / replay_name if measured else None
         series.require(series.digest(log) == meta['log_sha256'].lower() and series.digest(csv_path) == meta['csv_sha256'].lower(), f'{run_id}: file hash mismatch')
-        lines = log.read_text(encoding='utf-8-sig', errors='replace').splitlines()
+        if measured:
+            series.require(series.digest(replay_path) == meta['replay_csv_sha256'].lower(), f'{run_id}: replay CSV hash mismatch')
+        lines = log.read_bytes().decode('utf-8-sig').splitlines()
         triple = markers(run_id, lines, matched_taa)
         if adapter is None:
             adapter = triple
         series.require(triple == adapter, f'{run_id}: adapter vendor, device or size changed')
-        paths = [m.group(1) for line in lines if (m := series.LOG_PATH.search(line))]
-        series.require(len(paths) == 1 and ntpath.basename(paths[0]).lower() == name.lower(), f'{run_id}: logged CSV basename mismatch')
+        if measured:
+            paths = [m.group(1) for line in lines if (m := series.TIMING_PATH.search(line))]
+            replay_paths = [m.group(1) for line in lines if (m := series.REPLAY_PATH.search(line))]
+            series.require(len(paths) == 1 and len(replay_paths) == 1 and
+                           ntpath.basename(paths[0]).lower() == name.lower() and
+                           ntpath.basename(replay_paths[0]).lower() == replay_name.lower(),
+                           f'{run_id}: logged CSV basename mismatch')
+        else:
+            paths = [m.group(1) for line in lines if (m := series.LOG_PATH.search(line))]
+            series.require(len(paths) == 1 and ntpath.basename(paths[0]).lower() == name.lower(), f'{run_id}: logged CSV basename mismatch')
         if segment is None:
-            runs[run_id] = stats(legacy.validate(log, csv_path))
+            if measured:
+                run = replay_timing.load_run(log, csv_path, replay_path, expected_fixed_dt=0.01)
+                historical_exclusions.update(run['historical_exclusions'])
+                runs[run_id] = stats(replay_timing.stationary_times(run, matched=True, require_zoomed=True))
+            else:
+                runs[run_id] = stats(legacy.validate(log, csv_path))
         else:
             series.require(identity[2] == imr_hash, 'movement input changed')
-            series.require(name.endswith('.bench.csv') and series.digest(folder / name.replace('.bench.csv', '.csv')) == meta.get('motion_sha256'), 'motion archive changed')
-            runs[run_id] = stats(movement.validate(log, csv_path)[segment], 400)
+            if measured:
+                series.require(replay_path == replay_timing.replay_path_for(csv_path) and
+                               series.digest(replay_path) == meta.get('motion_sha256', meta['replay_csv_sha256']),
+                               'motion archive changed')
+                result = movement.validate(log, csv_path)
+                historical_exclusions.update(result.historical_exclusions)
+                runs[run_id] = stats(result[segment], 400)
+            else:
+                series.require(name.endswith('.bench.csv') and series.digest(folder / name.replace('.bench.csv', '.csv')) == meta.get('motion_sha256'), 'motion archive changed')
+                runs[run_id] = stats(movement.validate(log, csv_path)[segment], 400)
     blocks = []
     for number in range(1, 6):
         a, b, r = (runs[f'{number}{arm}'] for arm in 'abr')
@@ -208,6 +243,12 @@ def analyze(directory, matched_taa=False, segment=None):
                                       'note': 'S-M compares the stock-R4 run per block with mean(A,B); compare the S-M spread with the B-A noise reference; descriptive only.'}
     if segment is not None:
         report["segment"] = segment
+    if historical_exclusions:
+        report['qualification_scope'] = 'measured timing; fork-only PiP metrics excluded'
+        report['historical_exclusions'] = sorted(historical_exclusions)
+    else:
+        report['qualification_scope'] = 'historical .bench.csv archive; not measured .timing.csv'
+        report['historical_exclusions'] = ['measured .timing.csv validation is not applicable to this archive']
     return report
 
 

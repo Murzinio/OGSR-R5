@@ -1,4 +1,4 @@
-"""Validate the CPU frame times of an original stationary replay."""
+"""Historical validator for original .bench.csv stationary replay archives."""
 import argparse
 import csv
 import json
@@ -7,6 +7,8 @@ import ntpath
 from pathlib import Path
 import re
 import sys
+
+import replay_timing
 
 UINT = re.compile(r'[0-9]+\Z', re.ASCII)
 
@@ -24,6 +26,8 @@ def uint(value, name):
 
 
 def validate(log: Path, csv_path: Path) -> list[float]:
+    if replay_timing.is_timing_path(csv_path):
+        replay_timing.require_historical_metrics()
     with log.open(encoding='utf-8-sig', errors='replace') as stream:
         lines = stream.readlines()
     with csv_path.open(encoding='utf-8-sig', newline='') as stream:
@@ -98,7 +102,10 @@ def main(argv=None):
     parser.add_argument('bench_csv', type=Path)
     args = parser.parse_args(argv)
     try:
-        print(json.dumps({'qualified': True, 'frame_ms': validate(args.log, args.bench_csv)}, allow_nan=False))
+        print(json.dumps({'qualified': True,
+                          'qualification_scope': 'historical .bench.csv archive; not measured .timing.csv',
+                          'historical_exclusions': ['measured .timing.csv validation is not applicable to this archive'],
+                          'frame_ms': validate(args.log, args.bench_csv)}, allow_nan=False))
         return 0
     except (OSError, UnicodeError, csv.Error, ValueError) as exc:
         print(json.dumps({'qualified': False, 'error': str(exc)}))

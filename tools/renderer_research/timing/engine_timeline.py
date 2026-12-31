@@ -8,6 +8,8 @@ import statistics
 import sys
 from pathlib import Path
 
+import replay_timing
+
 DECIMAL = re.compile(r'[0-9]+\Z')
 ALIGN_RE = re.compile(r'R4ALIGN start ([0-9]+)\Z')
 BEGIN_RE = re.compile(r'R5TIME begin ([0-9]+)\Z')
@@ -37,7 +39,7 @@ def parse_u64(text, what):
 
 def analyze(log_path, csv_path):
     log_path, csv_path = Path(log_path), Path(csv_path)
-    lines = log_path.read_text(encoding='utf-8-sig', errors='replace').splitlines()
+    lines = log_path.read_bytes().decode('utf-8-sig').splitlines()
 
     align = [line[line.index('R4ALIGN'):].strip() for line in lines if 'R4ALIGN' in line]
     require(len(align) == 1, 'expected exactly one R4ALIGN record')
@@ -45,15 +47,24 @@ def analyze(log_path, csv_path):
     require(match, 'malformed R4ALIGN record')
     align_frame = int(match.group(1))
 
-    with open(csv_path, encoding='utf-8-sig', newline='') as stream:
-        reader = csv.DictReader(stream, strict=True)
-        require(reader.fieldnames and len(reader.fieldnames) == len(set(reader.fieldnames)), 'invalid CSV header')
-        require({'play_frame', 'engine_frame', 'seg_name', 'counted', 'frame_ms'} <= set(reader.fieldnames), 'missing CSV columns')
-        rows = list(reader)
-    require(rows, 'empty CSV')
-    timed = [row for row in rows if row.get('play_frame') in {str(i) for i in range(314, 570)}]
-    require([row['play_frame'] for row in timed] == list(map(str, range(314, 570))), 'timed play frames must be 314..569')
-    require(all(row['seg_name'] == 'still' and row['counted'] == '1' for row in timed), 'timed rows must be still counted=1')
+    if replay_timing.is_timing_path(csv_path):
+        run = replay_timing.load_run(log_path, csv_path, expected_fixed_dt=0.01)
+        segment = replay_timing.stationary_rows(run, require_zoomed=True)
+        require(int(segment[0]['engine_frame']) == align_frame,
+                'R4ALIGN does not match the still segment')
+        timed = segment[64:320]
+        require([row['play_frame'] for row in timed] == list(map(str, range(314, 570))),
+                'timed play frames must be 314..569')
+    else:
+        with open(csv_path, encoding='utf-8-sig', newline='') as stream:
+            reader = csv.DictReader(stream, strict=True)
+            require(reader.fieldnames and len(reader.fieldnames) == len(set(reader.fieldnames)), 'invalid CSV header')
+            require({'play_frame', 'engine_frame', 'seg_name', 'counted', 'frame_ms'} <= set(reader.fieldnames), 'missing CSV columns')
+            rows = list(reader)
+        require(rows, 'empty CSV')
+        timed = [row for row in rows if row.get('play_frame') in {str(i) for i in range(314, 570)}]
+        require([row['play_frame'] for row in timed] == list(map(str, range(314, 570))), 'timed play frames must be 314..569')
+        require(all(row['seg_name'] == 'still' and row['counted'] == '1' for row in timed), 'timed rows must be still counted=1')
     engine_frames = [parse_u64(row['engine_frame'], 'engine_frame') for row in timed]
     require(all(b == a + 1 for a, b in zip(engine_frames, engine_frames[1:])), 'engine_frame not consecutive')
     frame_ms = []
@@ -103,6 +114,12 @@ def analyze(log_path, csv_path):
 
     return {
         'qualified': True,
+        'qualification_scope': ('measured timing and R5TIME capture; fork-only PiP metrics excluded'
+                                if replay_timing.is_timing_path(csv_path) else
+                                'historical .bench.csv archive; not measured .timing.csv'),
+        'historical_exclusions': (list(replay_timing.HISTORICAL_EXCLUSIONS)
+                                  if replay_timing.is_timing_path(csv_path) else
+                                  ['measured .timing.csv validation is not applicable to this archive']),
         'align_frame': align_frame,
         'qpc_frequency_hz': qpc_freq,
         'frames': 256,

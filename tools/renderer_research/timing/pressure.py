@@ -10,6 +10,7 @@ import legacy
 import overhead
 import series
 import stationary
+import replay_timing
 from series import require
 
 ORDER = ('0a 01 1a 11 12 14 18 1b 2b 28 24 22 21 2a 32 34 3a 3b 38 31 '
@@ -39,6 +40,14 @@ def summarize(runs):
 
 
 def analyze(root):
+    """Analyze historical fork archives; reject measured captures honestly."""
+    for key in ORDER:
+        meta_path = root / key / 'run.json'
+        if meta_path.is_file():
+            meta = json.loads(meta_path.read_text(encoding='utf-8-sig'))
+            if replay_timing.metadata_uses_timing(meta):
+                replay_timing.require_historical_metrics(
+                    ('counted', 'pip_ran', 'R4DENSITY fork pressure counters'))
     runs, builds, identity, previous = {}, {}, None, None
     for key in ORDER:
         folder = root / key
@@ -79,7 +88,9 @@ def analyze(root):
         runs[key] = dict(**overhead.stats(values), **extra, log=meta['log_sha256'], csv=meta['csv_sha256'])
     require(builds['clean'][0] == 'd023920dfb2d46fdd849715adb1f136cb0996006' and
             builds['clean'][1] != builds['probe'][1], 'wrong clean control')
-    return dict(inputs=identity, builds=builds, runs=runs, summary=summarize(runs))
+    return dict(inputs=identity, builds=builds, runs=runs, summary=summarize(runs),
+                qualification_scope='historical fork .bench.csv archive; not measured .timing.csv',
+                historical_exclusions=['measured .timing.csv validation is not applicable to this archive'])
 
 
 if __name__ == '__main__':
