@@ -106,7 +106,7 @@ std::vector<uint32_t> resample(const std::vector<uint32_t>& codes, uint32_t from
     return out;
 }
 
-// Scores both sun qualities and the planted controls; a mismatch clears passed, only an unreadable tolerance file throws.
+// Scores both sun qualities and the planted controls. A mismatch clears passed.
 offscreen::Outcome run(const offscreen::Device& device)
 {
     local_fixture::Tolerance tolerance;

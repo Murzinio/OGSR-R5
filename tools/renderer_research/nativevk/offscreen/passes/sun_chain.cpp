@@ -35,7 +35,7 @@ void upload(gamevk::Textures& textures, const std::vector<sun_fixture::Texture>&
     textures.seal();
 }
 
-// Scores both qualities and the planted controls in one recorded command buffer; a mismatch clears passed, only an unreadable tolerance file throws.
+// Scores both qualities and the planted controls in one recorded command buffer. A mismatch clears passed.
 offscreen::Outcome run(const offscreen::Device& device)
 {
     local_fixture::Tolerance light;

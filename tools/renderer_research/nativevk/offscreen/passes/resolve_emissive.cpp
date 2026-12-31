@@ -120,7 +120,7 @@ struct BlackCube
     VkImageView view{};
 };
 
-// Scores the resolve, the dropped-alpha control and the clamp-order check; a mismatch clears passed, only an unreadable tolerance file or a Vulkan setup failure throws.
+// Scores the resolve, the dropped-alpha control and the clamp-order check. A mismatch clears passed.
 offscreen::Outcome run(const offscreen::Device& device)
 {
     const Limits tolerance = limits();

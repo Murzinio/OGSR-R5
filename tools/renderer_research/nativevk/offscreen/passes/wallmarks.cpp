@@ -20,7 +20,7 @@ using wallmark_fixture::Control;
 using wallmark_fixture::kHeight;
 using wallmark_fixture::kWidth;
 
-// Scores the nominal draw and every planted control; a mismatch clears passed, only an unreadable tolerance file throws.
+// Scores the nominal draw and every planted control. A mismatch clears passed.
 offscreen::Outcome run(const offscreen::Device& device)
 {
     wallmark_fixture::Tolerance tolerance;
