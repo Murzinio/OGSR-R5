@@ -1,15 +1,17 @@
 #pragma once
-// Portable 3DSS reticle geometry transform and tight PiP UV clamp contract
-// (Batch 3 first slice). Self-contained (C++ standard library only).
-// Mirrors the exact R4 geometry shaders and helper headers:
-//   - Game/Resources_SoC_1.0006/gamedata/shaders/r3/3dss_reticle.gs
-//   - Game/Resources_SoC_1.0006/gamedata/shaders/r3/3dss_reticle_susat.gs
-//   - Game/Resources_SoC_1.0006/gamedata/shaders/r3/pip_eyecup.h
-//   - Game/Resources_SoC_1.0006/gamedata/shaders/r3/pip_lens_clamp.h
+// Portable 3DSS reticle contract for the original (upstream 034e05a) shaders.
+// Self-contained (C++ standard library only).
+// Why this differs from the removed fork GS mirror: the original
+// Game/Resources_SoC_1.0006/gamedata/shaders/r3/3dss.s binds every element
+// with the two-argument shader:begin(vs, ps), so SPass::gs is a true null
+// ("may be NULL = don't use geometry shader at all", Shader.h) and R4 draws
+// the VS output unchanged. There is no geometry shader, no bezel expansion,
+// no marked-triangle discard and no SUSAT/PSO shader variant in the original
+// files (only 3dss_base.vs/.ps, 3dss_zwrite.ps, 3dss_reticle.vs/.ps exist).
+// Ordinary geometry therefore passes through with no expansion.
 //
 // This header performs no variant detection, does not infer optical coverage,
 // does not invent fallback reticle geometry, and does not define a layer model.
-// The caller supplies the explicit shader variant and uniform values.
 
 #include <algorithm>
 #include <array>
@@ -22,13 +24,6 @@
 #include <vector>
 
 namespace level_reticle {
-
-inline constexpr float kMarkedUvXThreshold = 1.5f;
-inline constexpr float kFlagThreshold = 0.5f;
-inline constexpr float kScaleThreshold = 1.001f;
-inline constexpr float kDegenerateUvDet = 1e-8f;
-inline constexpr float kUvToRimRatio = 0.5f / 0.48f;
-inline constexpr float kSusatBezelThick = 0.25f;
 
 struct Vec2 {
     float x = 0.f;
@@ -48,7 +43,7 @@ struct Vec4 {
     float w = 0.f;
 };
 
-// Mirrors struct vf in 3dss_reticle.gs and 3dss_reticle_susat.gs.
+// Mirrors struct vf in 3dss_reticle.vs (the only vertex stage output).
 struct Vertex {
     Vec4 hpos{}; // SV_Position
     Vec2 tc0{};  // TEXCOORD0
@@ -62,55 +57,32 @@ struct Vertex {
     Vec3 v_N{};  // NORMAL1
 };
 
+// The original shaders have a single reticle form; the fork's SUSAT geometry
+// variant is removed. The value stays so Draw/Stream digests keep their shape.
 enum class Variant {
-    Standard, // 3dss_reticle.gs
-    Susat,    // 3dss_reticle_susat.gs
+    Standard, // 3dss_reticle.vs -> 3dss_reticle.ps, no geometry shader
 };
 
 enum class Outcome {
-    Discard,
     Pass,
-    Expand,
 };
 
 enum class Branch {
     InvalidInput,
-    MarkedDiscard,
-    MarkedPass,
-    ScaleDisabledOrUnity,
-    DegenerateUv,
-    ExpandBezel,
+    Pass,
 };
 
-// Explicit uniform inputs mirroring s3ds_pip_params and the two pip_eyecup
-// components read by the reticle geometry shaders.
+// Uniform inputs kept for the stream ABI. With no geometry shader none of
+// them discards, scales or expands geometry; they are carried, not applied.
 struct Params {
-    Variant variant = Variant::Standard;
-    // s3ds_pip_params:
-    //   x > 0.5 -> discard triangles with any vertex tc0.x > 1.5
-    //   y > 0.5 -> enable lens scaling when w > 1.001
-    //   z       -> unused by .gs, preserved for 1:1 uniform mapping
-    //   w       -> scale K
+    // s3ds_pip_params as last supplied by the PiP view (off defaults upstream).
     Vec4 pipParams{};
-    // pip_eyecup_c.w (> 1.001 means pip_eyecup_active() is true)
-    float eyecupCW = 0.f;
-    // pip_eyecup_t.z (glass fit factor; required positive when eyecup is active)
-    float eyecupFitZ = 0.f;
 };
 
 struct Result {
-    Outcome outcome = Outcome::Discard;
+    Outcome outcome = Outcome::Pass;
     Branch branch = Branch::InvalidInput;
     std::array<Vertex, 3> out{};
-    float scaleK = 1.f;
-    float meshScale = 0.f;
-    float detUv = 0.f;
-    float w0 = 0.f;
-    float w1 = 0.f;
-    float w2 = 0.f;
-    Vec4 hposCenter{};
-    Vec3 vPCenter{};
-    Vec3 wPCenter{};
 };
 
 struct BatchStats {
@@ -156,74 +128,20 @@ inline float saturate(float x) {
 }
 
 inline bool validVariant(Variant v) {
-    return v == Variant::Standard || v == Variant::Susat;
+    return v == Variant::Standard;
 }
 
-inline float computeBezelMeshScale(Variant variant, float K) {
-    if (variant == Variant::Susat) {
-        // Constant physical wall thickness matching the 1:1 SUSAT eyepiece ring.
-        const float rimT = saturate((K - 1.f) / 0.08f);
-        const float bezelExtra = (kSusatBezelThick * rimT) / K;
-        return K * (1.f + bezelExtra) * kUvToRimRatio;
-    }
-    const float rimT = saturate((K - 1.f) / 0.12f);
-    const float hardT = saturate((K - 1.35f) / 0.15f);
-    const float bezelExtra = (0.09f + 0.04f * hardT) * rimT;
-    return K * (1.f + bezelExtra) * kUvToRimRatio;
-}
-
-inline Vec3 lerpScale3(const Vec3& center, const Vec3& v, float scale) {
-    return Vec3{
-        center.x + scale * (v.x - center.x),
-        center.y + scale * (v.y - center.y),
-        center.z + scale * (v.z - center.z),
-    };
-}
-
-inline Vec4 lerpScale4(const Vec4& center, const Vec4& v, float scale) {
-    return Vec4{
-        center.x + scale * (v.x - center.x),
-        center.y + scale * (v.y - center.y),
-        center.z + scale * (v.z - center.z),
-        center.w + scale * (v.w - center.w),
-    };
-}
-
-inline Vec3 bary3(float w0, const Vec3& a, float w1, const Vec3& b, float w2, const Vec3& c) {
-    return Vec3{
-        w0 * a.x + w1 * b.x + w2 * c.x,
-        w0 * a.y + w1 * b.y + w2 * c.y,
-        w0 * a.z + w1 * b.z + w2 * c.z,
-    };
-}
-
-inline Vec4 bary4(float w0, const Vec4& a, float w1, const Vec4& b, float w2, const Vec4& c) {
-    return Vec4{
-        w0 * a.x + w1 * b.x + w2 * c.x,
-        w0 * a.y + w1 * b.y + w2 * c.y,
-        w0 * a.z + w1 * b.z + w2 * c.z,
-        w0 * a.w + w1 * b.w + w2 * c.w,
-    };
-}
-
-// Evaluates one triangle against the exact branch order of 3dss_reticle.gs /
-// 3dss_reticle_susat.gs. Returns false only on invalid/non-finite input or
-// invalid output; valid Discard/Pass/Expand results all return true.
+// Passes one triangle through unchanged: the original pass has no geometry
+// shader, so the VS output is the rasterizer input (no discard, no expansion,
+// whatever the carried pip uniforms hold). Returns false only on
+// invalid/non-finite input.
 inline bool transformTriangle(const std::array<Vertex, 3>& in,
                               const Params& params,
                               Result& result,
                               std::string& error) {
     result = Result{};
-    if (!validVariant(params.variant)) {
-        error = "reticle_bad_variant";
-        return false;
-    }
     if (!isFiniteVec4(params.pipParams)) {
         error = "reticle_non_finite_params";
-        return false;
-    }
-    if (!std::isfinite(params.eyecupCW) || !std::isfinite(params.eyecupFitZ)) {
-        error = "reticle_non_finite_eyecup";
         return false;
     }
     for (const Vertex& v : in) {
@@ -232,99 +150,15 @@ inline bool transformTriangle(const std::array<Vertex, 3>& in,
             return false;
         }
     }
-
-    // Branch 1: any vertex with tc0.x > 1.5 marks this triangle.
-    const bool marked = (in[0].tc0.x > kMarkedUvXThreshold) ||
-                        (in[1].tc0.x > kMarkedUvXThreshold) ||
-                        (in[2].tc0.x > kMarkedUvXThreshold);
-    if (marked) {
-        if (params.pipParams.x > kFlagThreshold) {
-            result.outcome = Outcome::Discard;
-            result.branch = Branch::MarkedDiscard;
-            result.meshScale = 0.f;
-            return true;
-        }
-        result.outcome = Outcome::Pass;
-        result.branch = Branch::MarkedPass;
-        result.out = in;
-        result.meshScale = 1.f;
-        return true;
-    }
-
-    // Branch 2: effective scale K.
-    const float K = (params.pipParams.y > kFlagThreshold && params.pipParams.w > kScaleThreshold)
-                        ? params.pipParams.w
-                        : 1.f;
-    result.scaleK = K;
-    if (K <= kScaleThreshold) {
-        result.outcome = Outcome::Pass;
-        result.branch = Branch::ScaleDisabledOrUnity;
-        result.out = in;
-        result.meshScale = 1.f;
-        return true;
-    }
-
-    // Branch 3: degenerate UV determinant check.
-    const Vec2 du1{in[1].tc0.x - in[0].tc0.x, in[1].tc0.y - in[0].tc0.y};
-    const Vec2 du2{in[2].tc0.x - in[0].tc0.x, in[2].tc0.y - in[0].tc0.y};
-    const float det = du1.x * du2.y - du1.y * du2.x;
-    result.detUv = det;
-    if (std::fabs(det) < kDegenerateUvDet) {
-        result.outcome = Outcome::Pass;
-        result.branch = Branch::DegenerateUv;
-        result.out = in;
-        result.meshScale = 1.f;
-        return true;
-    }
-
-    // Barycentric coordinates of UV (0.5, 0.5).
-    const Vec2 u0d{in[0].tc0.x - 0.5f, in[0].tc0.y - 0.5f};
-    const float w1 = -(u0d.x * du2.y - u0d.y * du2.x) / det;
-    const float w2 = -(-u0d.x * du1.y + u0d.y * du1.x) / det;
-    const float w0 = 1.f - w1 - w2;
-    result.w0 = w0;
-    result.w1 = w1;
-    result.w2 = w2;
-
-    // Branch 4: bezel expansion. The PiP eyecup glass fit is removed; the
-    // eyecup uniform fields stay zeroed for ABI and never select a branch.
-    const float sMesh = computeBezelMeshScale(params.variant, K);
-    const Branch branch = Branch::ExpandBezel;
-
-    const Vec4 hposC = bary4(w0, in[0].hpos, w1, in[1].hpos, w2, in[2].hpos);
-    const Vec3 vPC = bary3(w0, in[0].v_P, w1, in[1].v_P, w2, in[2].v_P);
-    const Vec3 wPC = bary3(w0, in[0].w_P, w1, in[1].w_P, w2, in[2].w_P);
-    if (!std::isfinite(w0) || !std::isfinite(w1) || !std::isfinite(w2) ||
-        !std::isfinite(sMesh) || !isFiniteVec4(hposC) ||
-        !isFiniteVec3(vPC) || !isFiniteVec3(wPC)) {
-        error = "reticle_non_finite_result";
-        return false;
-    }
-
-    result.outcome = Outcome::Expand;
-    result.branch = branch;
-    result.meshScale = sMesh;
-    result.hposCenter = hposC;
-    result.vPCenter = vPC;
-    result.wPCenter = wPC;
-
-    for (std::size_t i = 0; i < 3; ++i) {
-        Vertex o = in[i]; // Preserves tc0, w_T/w_B/w_N, v_T/v_B/v_N verbatim.
-        o.hpos = lerpScale4(hposC, in[i].hpos, sMesh);
-        o.v_P = lerpScale3(vPC, in[i].v_P, sMesh);
-        o.w_P = lerpScale3(wPC, in[i].w_P, sMesh);
-        if (!isFiniteVertex(o)) {
-            error = "reticle_non_finite_result";
-            return false;
-        }
-        result.out[i] = o;
-    }
+    result.outcome = Outcome::Pass;
+    result.branch = Branch::Pass;
+    result.out = in;
     return true;
 }
 
-// Transforms a flat triangle list (vertexCount must be a multiple of 3).
-// Discarded triangles are omitted from outVertices. On error, outVertices
-// and stats are cleared so partial invalid geometry is never returned.
+// Passes a flat triangle list through unchanged (vertexCount must be a
+// multiple of 3). On error, outVertices and stats are cleared so partial
+// invalid geometry is never returned.
 inline bool transformTriangles(const Vertex* inVertices,
                                std::size_t vertexCount,
                                const Params& params,
@@ -359,15 +193,7 @@ inline bool transformTriangles(const Vertex* inVertices,
             stats = BatchStats{};
             return false;
         }
-        if (r.outcome == Outcome::Discard) {
-            ++stats.discarded;
-            continue;
-        }
-        if (r.outcome == Outcome::Pass) {
-            ++stats.passed;
-        } else {
-            ++stats.expanded;
-        }
+        ++stats.passed;
         outVertices.push_back(r.out[0]);
         outVertices.push_back(r.out[1]);
         outVertices.push_back(r.out[2]);
@@ -439,9 +265,7 @@ inline constexpr std::size_t kMaxReticleVisits = 256u;
 
 enum class PsVariant : std::uint8_t {
     Unknown = 0,
-    Generic, // 3dss_reticle.ps
-    Pso,     // 3dss_reticle_pso.ps (only when t_base contains "3dss_pso")
-    Susat,   // 3dss_reticle_susat.ps (when t_base contains "susat")
+    Generic, // 3dss_reticle.ps (the only reticle pixel shader in 3dss.s)
 };
 
 enum class SourceMap : std::uint8_t {
@@ -716,29 +540,13 @@ inline std::string toLowerAscii(std::string_view s) {
     return out;
 }
 
-// Mirrors 3dss.s models_scope_reticle() verbatim:
-//   is_susat = string.find(t_low, "susat") ~= nil
-//   is_pso   = string.find(t_low, "3dss_pso") ~= nil
-//   gs_name  = is_susat and "3dss_reticle_susat" or "3dss_reticle"
-//   ps_name  = is_susat and "3dss_reticle_susat" or (is_pso and "3dss_reticle_pso" or "3dss_reticle")
-// Note: "crosshair/crosshair_pso1sn" does NOT contain "3dss_pso", so it selects Generic PS.
-inline void classifyShaderByTexture(std::string_view tBase, Variant& gsOut, PsVariant& psOut) {
-    const std::string low = toLowerAscii(tBase);
-    const bool isSusat = low.find("susat") != std::string::npos;
-    const bool isPso = low.find("3dss_pso") != std::string::npos;
-    gsOut = isSusat ? Variant::Susat : Variant::Standard;
-    psOut = isSusat ? PsVariant::Susat : (isPso ? PsVariant::Pso : PsVariant::Generic);
-}
-
-inline const char* expectedGsName(Variant v) {
-    return v == Variant::Susat ? "3dss_reticle_susat" : "3dss_reticle";
-}
+// The original 3dss.s selects no shader from the base texture name: every
+// reticle element binds 3dss_reticle.vs/.ps. Texture-named SUSAT/PSO variants
+// were a fork-only assumption and are not classified here.
 
 inline const char* expectedPsName(PsVariant v) {
     switch (v) {
         case PsVariant::Generic: return "3dss_reticle";
-        case PsVariant::Pso:     return "3dss_reticle_pso";
-        case PsVariant::Susat:   return "3dss_reticle_susat";
         default:                 return "unknown";
     }
 }
@@ -775,9 +583,10 @@ inline bool isReticleVsName(std::string_view vsName) {
     return vs == "3dss_reticle" || vs == "3dss_reticle_0";
 }
 
-// Known E[0] / E[1] passes from 3dss.s:
-//   element_0: vs="3dss_base[_0.._4]", gs="3dss_base", ps="3dss_base"
-//   element_1: vs="3dss_base[_0.._4]", gs="3dss_base", ps="3dss_zwrite"
+// Known E[0] / E[1] passes from the original 3dss.s (two-argument begin, so
+// the geometry shader is a true null and gsName must be empty):
+//   element_0: vs="3dss_base[_0.._4]", ps="3dss_base"
+//   element_1: vs="3dss_base[_0.._4]", ps="3dss_zwrite"
 inline bool isBaseVsName(std::string_view vsName) {
     const std::string vs = toLowerAscii(vsName);
     if (vs == "3dss_base") {
@@ -794,16 +603,18 @@ inline bool isKnownBaseOrZwritePass(std::string_view vsName,
     if (!isBaseVsName(vsName)) {
         return false;
     }
-    const std::string gs = toLowerAscii(gsName);
-    if (gs != "3dss_base") {
+    // True null GS only: a named geometry shader is not the original pass.
+    if (!gsName.empty()) {
         return false;
     }
     const std::string ps = toLowerAscii(psName);
     return ps == "3dss_base" || ps == "3dss_zwrite";
 }
 
-// Validates that an SPass's VS/GS/PS resource names are a legitimate rigid
-// 3dss_reticle pass from 3dss.s (including DX10/R4 "_0" RM_SINGLE VS suffix).
+// Validates that an SPass is the original rigid 3dss_reticle pass from
+// 3dss.s: VS "3dss_reticle" (or the DX10/R4 "_0" RM_SINGLE suffix), a true
+// null geometry shader (empty gsName) and PS "3dss_reticle". A named GS or
+// a fork-only PS name is rejected, never mirrored or expanded here.
 inline bool isReticlePass(std::string_view vsName,
                           std::string_view gsName,
                           std::string_view psName,
@@ -812,28 +623,15 @@ inline bool isReticlePass(std::string_view vsName,
     if (!isReticleVsName(vsName)) {
         return false;
     }
-    const std::string gs = toLowerAscii(gsName);
+    if (!gsName.empty()) {
+        return false;
+    }
     const std::string ps = toLowerAscii(psName);
-    if (gs == "3dss_reticle_susat") {
-        gsOut = Variant::Susat;
-    } else if (gs == "3dss_reticle") {
-        gsOut = Variant::Standard;
-    } else {
+    if (ps != "3dss_reticle") {
         return false;
     }
-    if (ps == "3dss_reticle_susat") {
-        psOut = PsVariant::Susat;
-    } else if (ps == "3dss_reticle_pso") {
-        psOut = PsVariant::Pso;
-    } else if (ps == "3dss_reticle") {
-        psOut = PsVariant::Generic;
-    } else {
-        return false;
-    }
-    // GS and PS must agree on SUSAT vs non-SUSAT.
-    if ((gsOut == Variant::Susat) != (psOut == PsVariant::Susat)) {
-        return false;
-    }
+    gsOut = Variant::Standard;
+    psOut = PsVariant::Generic;
     return true;
 }
 
