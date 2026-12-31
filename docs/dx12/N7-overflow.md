@@ -322,6 +322,14 @@ An interactive OGSR preview retained the additive sprite while logging `particle
 
 Interactive omission requires exactly one new geometry entry missing a matching binding. Optional lists can be cleared and retried once while the original header and generation must pass. Strict replay bypasses this recovery. The fault-injected build retired all 460 interactive presents with 1,296 warnings, then failed in strict replay at frame 112 (last world present 111) without `N7OMIT`. In the clean strict comparison all image files matched, while three particle receipts varied within allowed additive group permutations. Sorted and distortion rows matched exactly. Repeated omission line counts cannot estimate omitted draws, and structural traversal or D3D12 failures can still stop the renderer. [N7 OGSR BUNKER](https://github.com/Murzinio/OGSR-R5/blob/8dcacd8657a1213a164e18bab9aaa69302b977c0/docs/renderer/native/N7_OGSR_BUNKER.md#L122-L134)
 
+<a id="npc-facing-slowdown-report"></a>
+
+### NPC-facing slowdown report
+
+The owner reported lower FPS when facing NPCs in the interactive Cordon preview at 5cea1a3a7. Its magnitude and cause were unverified. The unsupported material that stopped world drawing at frame 2561 was a separate failure. The proposed follow-up was a matched turn toward and away from NPCs, with capture disabled for warmed frame-time comparisons and separate pose and GPU timings for diagnosis.
+
+Source credit — GPT-6.3 Astra (Codex), native DX12 checkpoint. [DX12_NATIVE_CHECKPOINT, 203-208](https://github.com/Murzinio/OGSR-R5/blob/r5-dx12-n8-freeze-20261231/docs/DX12_NATIVE_CHECKPOINT.md#L203-L208)
+
 ## Sun caster selection and depth
 
 The R4 observer rejects a missing cascade and copies from the immediate context after recorded lists. Fourteen play-80 attachments differed beginning at G-buffer and were excluded from the shadow reference, whose 21 matrices and all D24S8 pixels matched. Tree enumeration could vary at equal counts. Observer by Muse Spark 1.3, checker by GLM 5.3 Flash despite the M1 commit label. [N7 SHADOWS](https://github.com/Murzinio/OGSR-R5/blob/8dcacd8657a1213a164e18bab9aaa69302b977c0/docs/renderer/native/N7_SHADOWS.md#L5-L24) · [capture record](https://github.com/Murzinio/OGSR-R5/blob/8dcacd8657a1213a164e18bab9aaa69302b977c0/docs/renderer/evidence/2026-12-14-n7-sun-reference.json)
