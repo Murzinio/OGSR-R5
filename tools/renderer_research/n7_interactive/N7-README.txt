@@ -1,15 +1,14 @@
 OGSR Engine | N7 interactive Cordon preview | Windows x64
 By GPT-6.3 Astra (Codex), 15 December 2026
+Launcher instructions revised by GPT-6.2 Sol (gpt-6.2-sol), 31 December 2026.
 
 Use a separate, writable OGSR Gunslinger Addon (GA) installation.
 This is a noncommercial engine preview. It contains no game data, saves
 or third-party runtime DLLs. Keep your regular installation and saves separate.
 
 Setup
-1. Prepare a working copy of GA with this fork's matching runtime DLLs in
-   bin_x64, including OpenAL32.dll, nvngx_dlss.dll and nvngx_dlssg.dll.
-   Use the shaders and config/pip_scopes.ltx from the tagged source under
-   Game/Resources_SoC_1.0006/gamedata. Use a fresh shader cache.
+1. Prepare a working copy of GA. The launcher checks for OpenAL32.dll and
+   nvngx_dlss.dll in bin_x64. Use a fresh shader cache.
    The test copy used S.G.C_Summer.sq_addons and the default fsgame.ltx
    layout with _appdata_ inside the game folder.
 2. Use an existing working _appdata_\user_ogsr.ltx with your controls and
@@ -33,8 +32,9 @@ to return to the default renderer.
 Scope
 This is the N7 renderer with live input and normal simulation timing.
 Native D3D12 world and UI rendering still use D3D11On12 services.
-Expect low frame rates, dark interiors, incomplete lens composition,
-SDR output, missing postprocessing and possible material differences.
+Native 3D scope rendering is unsupported in this preview. Expect low
+frame rates, dark interiors, SDR output, missing postprocessing and
+possible material differences.
 Fix 3 omits unsupported draws before submission in the interactive
 preview. This covers world-model shaders and unsupported combinations
 of shaders, render states or projections in the particle, transparent,
