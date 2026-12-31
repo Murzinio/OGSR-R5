@@ -1,19 +1,16 @@
 #include "mini_test.h"
 #include "test_env.h"
+#include "../ogsr_engine/Include/level_meadow.h"
 #include "../ogsr_engine/Include/level_model_surface.h"
 #include "../ogsr_engine/Include/level_reticle.h"
-#include "../ogsr_engine/Include/level_wind_motion.h"
 
-#include <array>
-#include <cstring>
 #include <fstream>
 #include <regex>
 #include <string>
 
 // Regression controls for the DX12 Opus scope-removal review. Each check
 // fails on the pre-fix tree (1cc44130d) and passes after the fix. The grass
-// check also simulates the history output: grass_shader_data_old is the
-// previous-frame snapshot the benders_pos_old motion consumers read.
+// check covers the bridge's packing and the capture order around the R4 update.
 // Tests by Muse Wonder (muse-wonder-1.0, T3 Code) and GPT-6.2 Sol (Codex).
 
 namespace {
@@ -27,42 +24,65 @@ std::string ReadRepoFile(const char* rel) {
 
 TEST(R5ScopeRemoval, GrassHistorySnapshotRestoredAfterResetReturn) {
     const std::string src = ReadRepoFile("ogsr_engine/Layers/xrRenderPC_R4/r2_R_calculate.cpp");
-    CHECK(!src.empty());
-    const std::size_t reset = src.find("if (m_bFirstFrameAfterReset)");
-    CHECK(reset != std::string::npos);
-    if (reset == std::string::npos)
-        return;
-    const std::string after = src.substr(reset, 512);
-    CHECK(after.find("level_wind_motion::snapshotBenders(grass_shader_data, grass_shader_data_old)") != std::string::npos);
+    const auto reset = src.find("if (m_bFirstFrameAfterReset)");
+    const auto earlyReturn = src.find("return;", reset);
+    const auto save = src.find("level_meadow::packBenders(grass_benders_gpu, level_grass_bridge::previousBenders)", earlyReturn);
+    const auto refresh = src.find("g_pGamePersistent->GrassBendersFrame()", reset);
+    CHECK(reset < earlyReturn && earlyReturn < save && save < refresh);
+    CHECK(refresh != std::string::npos);
+
+    const std::string grass = ReadRepoFile("ogsr_engine/Layers/xrRenderPC_R4/level_grass_bridge.h");
+    const auto packCurrent = grass.find("level_meadow::packBenders(grass_benders_gpu, benders)");
+    const auto publishCurrent = grass.find("std::memcpy(stream.benders, benders, sizeof(stream.benders))");
+    CHECK(packCurrent < publishCurrent && publishCurrent != std::string::npos);
 
     const std::string live = ReadRepoFile("ogsr_engine/Layers/xrRenderPC_R4/level_live_bridge.h");
-    CHECK(live.find("std::memcpy(previous.benders, &grass_shader_data_old.pos") != std::string::npos);
-    CHECK(live.find("std::memcpy(previous.benders + 16, &grass_shader_data_old.dir") != std::string::npos);
+    const auto readHistory = live.find("const auto& benders = level_grass_bridge::previousBenders");
+    const auto copyHistory = live.find("std::memcpy(previous.benders, benders, sizeof(previous.benders))", readHistory);
+    const auto publishHistory = live.find("view.windMotion = previous", copyHistory);
+    CHECK(readHistory < copyHistory && copyHistory < publishHistory && publishHistory != std::string::npos);
 
+    struct Vector { float x, y, z, w; };
     struct Benders {
-        std::array<float, 4> pos[16]{};
-        std::array<float, 4> dir[16]{};
+        std::uint32_t count;
+        Vector pos[64];
+        Vector dir[64];
     };
-    Benders current{}, old{};
+    Benders upstream{};
+    upstream.count = 64;
+    for (unsigned i = 0; i < upstream.count; ++i) {
+        const float v = static_cast<float>(4 * i + 1);
+        upstream.pos[i] = {v, v + 1, v + 2, v + 3};
+        upstream.dir[i] = {-v, -v - 1, -v - 2, -v - 3};
+    }
+
+    level_meadow::NativeBenders history{};
+    level_meadow::packBenders(upstream, history);
+
+    // Reuse a populated destination and leave the inactive upstream rows dirty.
+    // The short current frame must clear both halves without touching history.
+    level_meadow::Stream stream{};
+    level_meadow::packBenders(upstream, stream.benders);
+    upstream.count = 1;
+    upstream.pos[0] = {101, 102, 103, 104};
+    upstream.dir[0] = {-101, -102, -103, -104};
+    level_meadow::packBenders(upstream, stream.benders);
     for (unsigned i = 0; i < 16; ++i) {
         for (unsigned j = 0; j < 4; ++j) {
-            current.pos[i][j] = static_cast<float>(4 * i + j + 1);
-            current.dir[i][j] = -current.pos[i][j];
+            const float previous = static_cast<float>(4 * i + j + 1);
+            const float current = i == 0 ? static_cast<float>(101 + j) : 0.f;
+            CHECK_EQ(history[i][j], previous);
+            CHECK_EQ(history[16 + i][j], -previous);
+            CHECK_EQ(stream.benders[i][j], current);
+            CHECK_EQ(stream.benders[16 + i][j], -current);
         }
     }
 
-    level_wind_motion::snapshotBenders(current, old);
-    current = {};
-    level_wind_motion::Previous previous{};
-    std::memcpy(previous.benders, old.pos, sizeof(old.pos));
-    std::memcpy(previous.benders + 16, old.dir, sizeof(old.dir));
-    for (unsigned i = 0; i < 16; ++i) {
-        for (unsigned j = 0; j < 4; ++j) {
-            const float expected = static_cast<float>(4 * i + j + 1);
-            CHECK_EQ(previous.benders[i][j], expected);
-            CHECK_EQ(previous.benders[16 + i][j], -expected);
-        }
-    }
+    upstream.count = 0;
+    level_meadow::packBenders(upstream, stream.benders);
+    for (const auto& row : stream.benders)
+        for (const float value : row)
+            CHECK_EQ(value, 0.f);
 }
 
 TEST(R5ScopeRemoval, StockShaderScriptCollector) {

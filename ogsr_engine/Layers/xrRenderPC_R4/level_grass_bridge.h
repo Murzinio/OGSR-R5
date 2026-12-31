@@ -63,10 +63,8 @@
 
 namespace level_grass_bridge
 {
-// Both native shaders use a fixed direction offset of 16 float4 rows.
 static_assert(level_meadow::kMaxSetupCount == 16);
-using NativeBenders = float[2 * level_meadow::kMaxSetupCount][4];
-inline NativeBenders previousBenders{};
+inline level_meadow::NativeBenders previousBenders{};
 
 // One precise LEVELGRASSREJECT row. The caller poisons the run on false.
 inline void rejectRow(const char* reason, bool pip, std::uint32_t object)
@@ -181,24 +179,6 @@ inline const SPass* pass0(const ref_shader& holder) noexcept
 
 } // namespace detail
 
-inline void packBenders(const GRASS_BENDERS_GPU& source, NativeBenders& packed) noexcept
-{
-    constexpr auto capacity = level_meadow::kMaxSetupCount;
-    static_assert(GRASS_SHADER_DATA_COUNT >= capacity);
-
-    // Upstream packs up to 64 benders for R4. Native velocity uses the same
-    // loop bound for both frames, so leave unused pairs at zero strength.
-    for (auto& row : packed)
-        std::fill_n(row, std::size(row), 0.f);
-
-    const auto count = std::min(source.count, capacity);
-    for (u32 i = 0; i < count; ++i)
-    {
-        detail::copy4(packed[i], source.pos[i]);
-        detail::copy4(packed[capacity + i], source.dir[i]);
-    }
-}
-
 // Passive CPU harvest of this frame's grass visibility into stream.batches:
 // stream is already active with its generation set and its lods built; only
 // batches are owned here. windImage is the caller-side gloss wind image id.
@@ -219,7 +199,7 @@ inline bool harvest(
 {
     static_assert(sizeof(FloraVertData) == sizeof(level_meadow::Instance),
         "grass instance copy must stay 20 floats");
-    static_assert(sizeof(stream.benders) == sizeof(NativeBenders));
+    static_assert(sizeof(stream.benders) == sizeof(level_meadow::NativeBenders));
     static_assert(level_meadow::kMaxBatchInstances == 8192, "batch chunk must match the flora buffer cap");
 
     try
@@ -308,10 +288,10 @@ inline bool harvest(
             rejectRow("setup_count", pip, 0);
             return false;
         }
-        NativeBenders benders{};
+        level_meadow::NativeBenders benders{};
         if (interGrass)
         {
-            packBenders(grass_benders_gpu, benders);
+            level_meadow::packBenders(grass_benders_gpu, benders);
             for (const auto& row : benders)
             {
                 if (!detail::finite4(row))
