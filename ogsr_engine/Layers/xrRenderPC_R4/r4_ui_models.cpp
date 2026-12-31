@@ -237,6 +237,10 @@ bool CUIModels::evict_cached(const u32 w, const u32 h, u32& page_id, s32& n)
 
 u32 CUIModels::tile_alloc(u32 w, u32 h)
 {
+    // Tile rendering uses D3D11 targets. Without a tile the UI keeps its fallback icon.
+    if (HW.nativeOnly)
+        return 0;
+
     w = std::clamp(w, 1u, page_size);
     h = std::clamp(h, 1u, page_size);
 

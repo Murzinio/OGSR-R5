@@ -23,6 +23,7 @@ The three common fixes were carried onto the current upstream base by gpt-6.2-so
 | Interactive grass bender history | `ogsr_engine/Layers/xrRenderPC_R4/r2_R_calculate.cpp` | Snapshot the positions and directions at the original OGSR point after the reset guard. The shared copy also supplies the previous-frame words for native velocity | `d327235ca`, regression in this commit |
 | Native grass velocity after the bend-map update | `ogsr_engine/Layers/xrRenderPC_R4/r2_R_calculate.cpp` and the grass/live bridges | Save the prior packed frame before upstream writes the next one. Native shaders still consume 16 pairs. | Step 5 DX12 compatibility |
 | DX12 shadow-array sizing | `ogsr_engine/Layers/xrRender/light.cpp` and renderer console | Keep native substitute sizing and its existing config range for the fixed DX12 array tiers. R4 uses the upstream projected-size allocator. | Step 5 DX12 compatibility |
+| D3D11 UI tiles and HOM overlay in DX12 native-only mode | `ogsr_engine/Layers/xrRenderPC_R4/r4_ui_models.cpp`, `ogsr_engine/Layers/xrRender/HOM.cpp` | Keep the UI fallback and CPU culling without trying to allocate D3D11-only tiles or draw the D3D11 debug overlay. | Step 5 DX12 compatibility |
 
 ## R5 diagnostics
 

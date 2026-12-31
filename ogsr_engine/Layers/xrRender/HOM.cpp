@@ -427,7 +427,8 @@ bool CHOM::visible(sPoly& P) const // special case for traverse_sector
 
 void CHOM::dbg_render()
 {
-    if (!psDeviceFlags.is(rsHomDraw) || !Allowed())
+    // The heatmap uses immediate-context D3D11 UI draws; native HOM still culls on the CPU.
+    if (HW.nativeOnly || !psDeviceFlags.is(rsHomDraw) || !Allowed())
         return;
 
     if (const result* r = m_current.load(std::memory_order_acquire))

@@ -857,7 +857,7 @@ inline void logSettingRows(u32 frame)
     limit(extra(R2FLAGEXT_LENS_FLARE) && r_lens_flare_mode == old_style_flare, "old_style_flare_not_drawn");
     limit(ps_r__tf_Mipbias_SMAP != 0.f, "smap_mipbias_not_applied"); // lead item 224
     // Developer overlays that draw through D3D11 are skipped at their draw sites in native.
-    limit(HW.nativeOnly && psDeviceFlags.test(rsOcclusionDraw), "rs_occ_draw_not_drawn");
+    limit(HW.nativeOnly && psDeviceFlags.test(rsHomDraw), "g_hom_dbg_not_drawn");
     limit(HW.nativeOnly && g_stats_flags.is(st_sound), "snd_stats_not_drawn");
     limit(true, "fixed_sampler_ui_puddle_storm_wet_reticle");
     // The sampler is only known once the level's textures are built.
