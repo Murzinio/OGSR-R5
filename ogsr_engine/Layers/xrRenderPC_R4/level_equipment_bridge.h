@@ -14,7 +14,7 @@
 // registered leaf uses a full-range MT_SKELETON_GEOMDEF_ST window at iBase 0
 // and one pass without hull/domain stages. In addition to 1W Hud, ordinary
 // OGSR models use Flat and Classic with a verified skin suffix (GPT-6.3 Astra).
-// The lens surface (PS 3dss_lplanes or 3dss_base, N8) is the
+// The lens surface (PS 3dss_base, N8) is the
 // only ignored leaf in replay. In interactive mode the producer may omit
 // unsupported passes before offering them here (GPT-6.3 Astra, Codex).
 //

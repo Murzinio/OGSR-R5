@@ -9,7 +9,7 @@ using pipdlssg::hudPartsField;
 
 TEST(ScopeLens, ExactShaderNamesOnly)
 {
-    CHECK(scopeLens("3dss_lplanes") == ScopeLens::hud);
+    CHECK(scopeLens("3dss_lplanes") == ScopeLens::none);
     CHECK(scopeLens("3dss_base") == ScopeLens::hud);
     CHECK(scopeLens("3dss_reticle") == ScopeLens::distort);
     CHECK(scopeLens("3dss_reticle_susat") == ScopeLens::none);

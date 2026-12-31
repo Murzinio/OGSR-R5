@@ -23,7 +23,8 @@ inline ScopeLens scopeLens(const char* ps)
     if (!ps)
         return ScopeLens::none;
     const std::string name{ps};
-    if (name == "3dss_lplanes" || name == "3dss_base")
+    // OGSR 034e05a uses 3dss_base for this pass; 3dss_lplanes was fork-only.
+    if (name == "3dss_base")
         return ScopeLens::hud;
     return name == "3dss_reticle" ? ScopeLens::distort : ScopeLens::none;
 }
