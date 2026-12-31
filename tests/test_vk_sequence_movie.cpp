@@ -1,11 +1,11 @@
-// Author: Claude Sonnet 5.6 (claude-sonnet-5-6)
+// Sequence movie player: capture/start/sync/stop/release over a CTheoraSurface-shaped fake; stale handles, cleared movies and reloads behave.
 #include "mini_test.h"
 
 #include "../ogsr_engine/Include/vk_sequence_movie.h"
 
 namespace
 {
-// Start, update and end as CTheoraSurface does them.
+// Start, update and end as CTheoraSurface does them: position follows the clock, looping wraps, the end stops.
 struct Movie
 {
     bool playing = false, looped = false;
@@ -29,6 +29,7 @@ struct Movie
 using Player = vk_sequence_movie::Player<Movie>;
 } // namespace
 
+// Capture/start/sync/stop/release cycle: position tracks the sound clock, a silent non-looped item ends, release hands back the movie.
 TEST(vk_sequence_movie, starts_syncs_and_ends)
 {
     Player player;
@@ -58,6 +59,7 @@ TEST(vk_sequence_movie, starts_syncs_and_ends)
     CHECK(player.takeReleased(&movie));
 }
 
+// A capture with no movie behind it releases cleanly with nothing outstanding.
 TEST(vk_sequence_movie, needs_a_movie_shader)
 {
     Player player;
@@ -68,6 +70,7 @@ TEST(vk_sequence_movie, needs_a_movie_shader)
     CHECK(player.released.empty());
 }
 
+// Clearing mid-play drops the movie (freed memory is never touched); replays on the dead handle stay silent.
 TEST(vk_sequence_movie, clear_during_play_leaves_no_movie)
 {
     Player player;
@@ -89,6 +92,7 @@ TEST(vk_sequence_movie, clear_during_play_leaves_no_movie)
     CHECK(player.released.empty());
 }
 
+// A reloaded movie at the same address gets a new handle; the old number is dead.
 TEST(vk_sequence_movie, old_number_is_rejected_by_a_new_movie_at_the_same_address)
 {
     Player player;
@@ -106,6 +110,7 @@ TEST(vk_sequence_movie, old_number_is_rejected_by_a_new_movie_at_the_same_addres
     CHECK(player.released.empty());
 }
 
+// Two finished videos both reload; a third take finds nothing left.
 TEST(vk_sequence_movie, two_finished_videos_are_both_reloaded)
 {
     Player player;

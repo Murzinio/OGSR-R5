@@ -1,7 +1,4 @@
-// CPU checks of the offscreen wallmark fixture: the frame data is legal, the
-// expected image covers every path and every planted fault changes it by more
-// than the tolerance. No device.
-// Author: Claude Sonnet 5.6 (claude-sonnet-5-6, Claude Code).
+// Offscreen wallmark fixture: legal frame data, an expected image covering every path, and every planted fault past the tolerance. No device.
 #include "mini_test.h"
 #include "test_env.h"
 
@@ -11,6 +8,7 @@
 
 using namespace wallmark_fixture;
 
+// The fixture scene passes the module's own wallmark frame check; the failure token prints for diagnosis.
 TEST(VkWallmarks, FrameDataIsLegal)
 {
     Scene scene;
@@ -24,6 +22,7 @@ TEST(VkWallmarks, FrameDataIsLegal)
         std::printf("    token %s\n", result.token);
 }
 
+// Over 2000 pixels changed within the unscored budget; the unplanted albedo differs by nothing and every control moves past its minimum.
 TEST(VkWallmarks, ExpectedAndPlantedFaults)
 {
     Tolerance t;

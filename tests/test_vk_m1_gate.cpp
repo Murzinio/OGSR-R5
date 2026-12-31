@@ -1,10 +1,10 @@
-// The M1 gate keeps variants imported with the later level_*.h headers out of
-// the Vulkan M1 draw set. Author: Claude Sonnet 5.6 (claude-sonnet-5-6, Claude Code).
+// M1 gate: variants imported with the later level_*.h headers stay out of the Vulkan M1 draw set.
 
 #include "mini_test.h"
 
 #include "../ogsr_engine/Include/vk_m1_gate.h"
 
+// The M1 gloss set keeps base_aref_bump-hq as Foliage; steeper and darker gloss variants fail both classifiers.
 TEST(VkM1Gate, GlossKeepsTheM1Set) {
     level_gloss::Mode mode = level_gloss::Mode::Flat;
     CHECK(vk_m1::classifyGloss("deffer_base_aref_bump-hq", mode));
@@ -14,6 +14,7 @@ TEST(VkM1Gate, GlossKeepsTheM1Set) {
     CHECK(!vk_m1::classifyGloss("deffer_base_lmh_steep_d-hq", mode));
 }
 
+// Later model modes (flat_d, aref_bump-hq, bump_d-hq) classify on the engine but fail the M1 gate, leaving the mode Flat.
 TEST(VkM1Gate, ModelRejectsLaterModes) {
     level_model_surface::Mode mode = level_model_surface::Mode::Flat;
     CHECK(vk_m1::classifyModel("deffer_base_bump", false, false, false, mode));

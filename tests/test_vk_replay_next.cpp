@@ -6,9 +6,7 @@
 #include <string>
 #include <vector>
 
-// N6.4 -vk_replay_next opt-in gating and handoff gate tests by Claude Sonnet 5.5 (Anthropic,
-// claude-sonnet-5-5), 14 December 2026.
-// AI-Model: Claude Sonnet 5.5 (claude-sonnet-5-5).
+// -vk_replay_next opt-in gating and handoff gates: exact flat-reference requests, loud duplicate/missing/orphan failures, safe-path rules, and stop/arm prerequisites.
 
 namespace
 {
@@ -37,6 +35,7 @@ vk_startup::Options Vk(std::initializer_list<const wchar_t*> extra) { return Sel
 vk_startup::Options R4(std::initializer_list<const wchar_t*> extra) { return SelectV(Join({kR4Base, extra})); }
 }
 
+// Off by default on flat Vulkan and empty startup lines; both base lines parse clean.
 TEST(VkReplayNext, OffByDefaultAndBaseLinesStayValid)
 {
     CHECK(Vk({L"-level_ui"}).replayNext.empty());
@@ -44,6 +43,7 @@ TEST(VkReplayNext, OffByDefaultAndBaseLinesStayValid)
     CHECK(vk_startup::Select(nullptr, 0).replayNext.empty());
 }
 
+// The exact flat-reference request is accepted in game mode; R4 and live-less Vulkan reject it, order-independently.
 TEST(VkReplayNext, ExactRequestOnFlatReferenceIsAccepted)
 {
     const auto vk = Vk({L"-level_ui", L"-vk_replay_next", kNext});
@@ -66,6 +66,7 @@ TEST(VkReplayNext, ExactRequestOnFlatReferenceIsAccepted)
     CHECK(first.error == nullptr && first.flat && !first.replayNext.empty());
 }
 
+// Duplicates, missing values, switch-as-value, empty values, orphans and mixed routes each fail in invalid mode with no path.
 TEST(VkReplayNext, DuplicateMissingAndOrphanFailLoudly)
 {
     CHECK(Vk({L"-level_ui", L"-vk_replay_next", kNext, L"-vk_replay_next", kNext}).error != nullptr);
@@ -81,6 +82,7 @@ TEST(VkReplayNext, DuplicateMissingAndOrphanFailLoudly)
     CHECK(bad.replayNext.empty() && !bad.flat);
 }
 
+// Traversals, absolute/drive paths, bad extensions, spaces, long paths and non-ASCII fail; simple relative .imr paths pass.
 TEST(VkReplayNext, UnsafeValuesAreRejected)
 {
     for (const wchar_t* value : {L"..\\x.imr", L"a\\..\\b.imr", L"..\\..\\x.imr", L"\\abs.imr", L"/abs.imr", L"C:\\x.imr",
@@ -94,6 +96,7 @@ TEST(VkReplayNext, UnsafeValuesAreRejected)
         CHECK(Vk({L"-level_ui", L"-vk_replay_next", value}).error == nullptr);
 }
 
+// SafeRelativeImr and ValueProblem accept only safe relative .imr paths with exact values.
 TEST(VkReplayNext, PathPredicate)
 {
     using vk_replay_next::SafeRelativeImr;
@@ -107,6 +110,7 @@ TEST(VkReplayNext, PathPredicate)
     CHECK(vk_replay_next::ValueProblem(true, "x.imr") == nullptr);
 }
 
+// ExactArgument is byte-exact: case, separators, suffixes and empties all mismatch.
 TEST(VkReplayNext, ExactArgumentIsCaseSensitive)
 {
     using vk_replay_next::ExactArgument;
@@ -133,6 +137,7 @@ vk_replay_next::ArmState GoodArm()
 }
 }
 
+// The stop gate needs every flag and refuses consumed, chained-continuation and mid-script states.
 TEST(VkReplayNext, StopGateRequiresEveryPrerequisite)
 {
     CHECK(vk_replay_next::StopRefusal(GoodStop()) == nullptr);
@@ -148,6 +153,7 @@ TEST(VkReplayNext, StopGateRequiresEveryPrerequisite)
     { auto s = GoodStop(); s.finalCommand = false; CHECK(vk_replay_next::StopRefusal(s) != nullptr); } // mid-script
 }
 
+// The arm gate needs the exact pending handoff: latched, reference, path, disconnect/start pending, and no output yet.
 TEST(VkReplayNext, ArmGateRequiresExactPendingHandoff)
 {
     CHECK(vk_replay_next::ArmRefusal(GoodArm()) == nullptr);
