@@ -343,7 +343,6 @@ int Startup()
             Console->Execute(load + 1);
     }
 
-    use_reshade = !vk_game::selected && init_reshade();
     if (vk_game::selected)
         Msg("R5VK game ReShade disabled");
 
