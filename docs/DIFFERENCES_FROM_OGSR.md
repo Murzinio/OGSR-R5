@@ -18,6 +18,14 @@ Add a row in the same commit as the change. Base revision: `034e05a`.
 | `-bg_window` background mode | `ogsr_engine/Include/window_mode.h` and its callers | Lets tests run without taking focus or input from the desktop. Off unless the flag is given | `0cdcf05db` |
 | Long path support when cloning the FidelityFX SDK | `Update_Components.cmd` | On long checkout paths the clone silently skipped two headers and the build failed later | `8bd37bd0` |
 
+## R5 diagnostics
+
+R4 frozen draw cleanup documented by GPT-6.2 Sol (gpt-6.2-sol), 31 December 2026.
+
+| Change | File | Why |
+|---|---|---|
+| R4 frozen draw capture uses the main view | `ogsr_engine/Layers/xrRenderPC_R4/r4_freeze_bridge.cpp`, `ogsr_engine/Layers/xrRenderPC_R4/r4.cpp` | DX12 captures generic indexed draws and the fullscreen lighting draw from the original renderer. The fork's PiP capture and lens shader probes depended on scope passes that were removed. |
+
 ## Left out
 
 | Change | Why | Commit |

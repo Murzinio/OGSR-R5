@@ -294,7 +294,7 @@ void init() {
     LocalFree(argv);
     if (retired) { fail("scope_capture_retired"); return; }
     lightMode = light;
-    r4freeze::configure(capture && stationaryMode && snapshot && !conflict && !invalid, light, false, false, false, false);
+    r4freeze::configure(capture && stationaryMode && snapshot && !conflict && !invalid, light);
     if (invalid || (offsetSeen && (!capture || !stationaryMode))) { fail("draw_offset"); return; }
     if (!capture) { if (inventory) fail("level_inventory_configuration"); return; }
     if (conflict) { fail("capture_conflict"); return; }
