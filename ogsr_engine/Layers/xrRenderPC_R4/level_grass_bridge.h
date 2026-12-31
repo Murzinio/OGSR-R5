@@ -28,7 +28,7 @@
 // scalars copy the live bindings the grass VS/PS binders read: align from
 // ps_ssfx_terrain_grass_align, setup from the real benders_setup word,
 // grass from ps_ssfx_wind_grass, benders from the current
-// grass_shader_data pos/dir (32x4) only when SSFX_INTER_GRASS is enabled,
+// grass_benders_gpu pos/dir (up to 16 pairs) only when SSFX_INTER_GRASS is enabled,
 // alphaRef from ps_r_alphatest_threshold and gloss from the per-binder lerp
 // of ps_ssfx_florafixes_1.x/y by Environment().wetness_factor (rain_params.y).
 // Every failure emits one bounded LEVELGRASSREJECT row; the caller poisons
@@ -255,8 +255,10 @@ inline bool harvest(
             ps_ssfx_florafixes_1.x + (ps_ssfx_florafixes_1.y - ps_ssfx_florafixes_1.x) * wetness;
         const float align = ps_ssfx_terrain_grass_align ? 1.f : 0.f;
         const bool interGrass = ps_r2_ls_flags_ext.test(R2FLAGEXT_SSFX_INTER_GRASS);
+        // OGSR packs the nearest active benders. The Vulkan shader still accepts 16 pairs.
+        const u32 benderCount = interGrass ? std::min(grass_benders_gpu.count, static_cast<u32>(level_meadow::kMaxSetupCount)) : 0;
         float setup[4] = {ps_ssfx_int_grass_params_1.x, ps_ssfx_int_grass_params_1.y,
-            ps_ssfx_int_grass_params_1.z, interGrass ? ps_ssfx_grass_interactive.y : 0.f};
+            ps_ssfx_int_grass_params_1.z, static_cast<float>(benderCount)};
         if (!std::isfinite(alphaRef) || alphaRef < 0.f || alphaRef > 1.f)
         {
             rejectRow("alpharef_range", pip, 0);
@@ -279,22 +281,14 @@ inline bool harvest(
             rejectRow("scalar_finite", pip, 0);
             return false;
         }
-        static level_pinned::Note benderNote;
-        if (level_pin::use(benderNote, "ssfx_grass_interactive", setup[3], std::trunc(setup[3]) != setup[3]))
-            setup[3] = std::ceil(setup[3]); // R4's loop runs while i < w
-        if (std::trunc(setup[3]) != setup[3] || setup[3] < 0.f ||
-            setup[3] > static_cast<float>(level_meadow::kMaxSetupCount))
-        {
-            rejectRow("setup_count", pip, 0);
-            return false;
-        }
         float benders[32][4] = {};
         if (interGrass)
         {
-            for (std::uint32_t i = 0; i < 16u; ++i)
-                detail::copy4(benders[i], grass_shader_data.pos[i]);
-            for (std::uint32_t i = 0; i < 16u; ++i)
-                detail::copy4(benders[16u + i], grass_shader_data.dir[i]);
+            for (u32 i = 0; i < benderCount; ++i)
+            {
+                detail::copy4(benders[i], grass_benders_gpu.pos[i]);
+                detail::copy4(benders[16u + i], grass_benders_gpu.dir[i]);
+            }
             for (const auto& row : benders)
             {
                 if (!detail::finite4(row))
