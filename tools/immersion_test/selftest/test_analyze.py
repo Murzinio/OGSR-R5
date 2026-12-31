@@ -1,5 +1,6 @@
 """Offline checks for generic replay report and suite handling."""
 
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -33,6 +34,23 @@ class AnalyzeTests(unittest.TestCase):
             self.assertIn('Camera angles', report)
             self.assertIn('turn', report)
             self.assertTrue(ffmpeg.call_args.args[0][-1].endswith('strip_turn.png'))
+
+    def test_load_excludes_timing_route_and_historical_bench_csv(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / 'run.csv').write_text('t_ms,marker\n0,\n1,\n', encoding='utf-8')
+            for suffix in ('timing.csv', 'route.csv', 'bench.csv'):
+                (root / ('run.' + suffix)).write_text('not,a,replay,csv\n', encoding='utf-8')
+            (root / 'video.mp4').touch()
+            stderr = '\n'.join(
+                f'frame: {index} pts: {index} pts_time:{index}.0 lavfi.signalstats.YAVG=255'
+                for index in range(2)
+            )
+            completed = subprocess.CompletedProcess([], 0, stderr=stderr)
+            with patch.object(analyze.subprocess, 'run', return_value=completed):
+                result = analyze.load(root)
+            self.assertEqual(result['path'], root)
+            self.assertEqual(len(result['rows']), 2)
 
     def test_suite_links_match_reports(self):
         with tempfile.TemporaryDirectory() as tmp:

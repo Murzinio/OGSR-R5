@@ -1,4 +1,9 @@
-"""Validate and summarize a complete stationary timing series."""
+"""Validate and summarize a complete stationary timing series.
+
+Measured archives require normal and ``.timing.csv`` CSVs and report excluded
+fork-only PiP claims.  Bench-only archives use the explicitly historical
+validator and are never mixed into a measured archive.
+"""
 import argparse
 import csv
 from datetime import datetime
@@ -12,6 +17,7 @@ import statistics
 import sys
 
 import stationary
+import replay_timing
 
 ORDER = '1a 1b 1q 1d 2d 2q 2b 2a 3q 3a 3d 3b 4b 4d 4a 4q 5a 5q 5b 5d'.split()
 MODES = {'a': 'control', 'b': 'control', 'q': 'queries', 'd': 'cpu-detail'}
@@ -21,6 +27,8 @@ EXPECTED = {'a': set(), 'b': set(), 'q': {'-r4_capture', '-r4_capture_pip_window
 HEX = re.compile(r'[0-9a-fA-F]{64}\Z')
 REV = re.compile(r'[0-9a-fA-F]{40}\Z')
 LOG_PATH = re.compile(r'\[pip_bench\] replay started tag=\S+ fixed_dt=\S+ csv=(.+)$')
+TIMING_PATH = re.compile(r'immersion_timing: done frames=[0-9]+ csv=(.+)$')
+REPLAY_PATH = re.compile(r'immersion_replay: done frames=[0-9]+ csv=(.+)$')
 
 
 def require(condition, message):
@@ -50,12 +58,16 @@ def timestamp(value):
         raise ValueError('invalid ISO timestamp') from exc
 
 
-def analyze(directory):
+def _analyze_archive(directory, measured=False):
     directory = Path(directory)
     require(directory.is_dir(), 'series directory missing')
     entries = list(directory.iterdir())
+    if measured:
+        require(not any(p.name.lower().endswith('.bench.csv') for p in entries),
+                'historical bench CSV mixed into a measured series')
     for path in entries:
-        if re.fullmatch(r'[^-]+-.*(?:\.log|\.bench\.csv)', path.name, re.IGNORECASE):
+        pattern = r'[^-]+-.*(?:\.log|\.csv)' if measured else r'[^-]+-.*(?:\.log|\.bench\.csv)'
+        if re.fullmatch(pattern, path.name, re.IGNORECASE):
             require(path.name.split('-', 1)[0] in ORDER, 'unexpected archived file: ' + path.name)
     runs = {}
     common = None
@@ -66,6 +78,12 @@ def analyze(directory):
         def one(suffix):
             matches = [p for p in entries if p.name.startswith(prefix) and p.name.lower().endswith(suffix)]
             require(len(matches) == 1 and matches[0].is_file(), f'{run_id}: expected exactly one {suffix} file')
+            return matches[0]
+        def one_measured(suffix):
+            predicate = replay_timing.is_timing_path if suffix == 'timing' else replay_timing.is_replay_path
+            matches = [p for p in entries if p.name.startswith(prefix) and predicate(p.name)]
+            require(len(matches) == 1 and matches[0].is_file(),
+                    f'{run_id}: expected exactly one {suffix} CSV file')
             return matches[0]
         meta_path = directory / (run_id + '.json')
         require(meta_path.is_file(), f'{run_id}: missing metadata')
@@ -86,27 +104,56 @@ def analyze(directory):
         command = meta.get('command')
         require(isinstance(command, str), f'{run_id}: invalid command')
         tokens = command.split()
-        require(tokens.count('-nodlssg') == tokens.count('-r4_stationary') == 1, f'{run_id}: missing or duplicate required flags')
+        require(tokens.count('-r4_stationary') == 1, f'{run_id}: missing or duplicate required flags')
+        if measured:
+            require('-nodlssg' not in tokens, f'{run_id}: retired -nodlssg in a measured capture')
+        else:
+            require(tokens.count('-nodlssg') == 1, f'{run_id}: historical command lost its recorded flags')
         actual = [token for token in tokens if token in FLAGS]
         require(set(actual) == EXPECTED[run_id[-1]] and len(actual) == len(set(actual)), f'{run_id}: invalid mode flags')
         base = tuple(token for token in tokens if token not in FLAGS)
         if baseline is None:
             baseline = base
         require(base == baseline, f'{run_id}: command mismatch')
-        log, bench = one('.log'), one('.bench.csv')
-        lines = log.read_text(encoding='utf-8-sig', errors='replace').splitlines()
-        paths = [m.group(1) for line in lines if (m := LOG_PATH.search(line))]
-        require(len(paths) == 1 and ntpath.basename(paths[0]).lower() == bench.name[len(prefix):].lower(), f'{run_id}: archived CSV filename mismatch')
-        with bench.open(encoding='utf-8-sig', newline='') as stream:
-            reader = csv.DictReader(stream, strict=True)
-            require(reader.fieldnames and len(reader.fieldnames) == len(set(reader.fieldnames)), f'{run_id}: missing or duplicate CSV header')
-            rows = list(reader)
-        validated = stationary.validate(lines, rows, MODES[run_id[-1]], paths[0])
-        runs[run_id] = {'mode': MODES[run_id[-1]], 'metadata_sha256': digest(meta_path),
-                        'log_sha256': digest(log), 'bench_csv_sha256': digest(bench),
-                        'log': log.name, 'bench_csv': bench.name,
-                        'matched_256': validated['matched_frame_ms'],
-                        'full_segment': {'count': validated['counted'], 'mean_ms': validated['frame_ms_mean'], 'p95_ms': validated['frame_ms_p95']}}
+        log = one('.log')
+        if measured:
+            bench = one_measured('timing')
+            replay = one_measured('replay')
+        else:
+            bench = one('.bench.csv')
+        lines = log.read_bytes().decode('utf-8-sig').splitlines()
+        if measured:
+            paths = [m.group(1) for line in lines if (m := TIMING_PATH.search(line))]
+            replay_paths = [m.group(1) for line in lines if (m := REPLAY_PATH.search(line))]
+            require(len(paths) == 1 and len(replay_paths) == 1 and
+                    ntpath.basename(paths[0]).lower() == bench.name[len(prefix):].lower() and
+                    ntpath.basename(replay_paths[0]).lower() == replay.name[len(prefix):].lower(),
+                    f'{run_id}: archived CSV filename mismatch')
+            rows = replay_timing.read_timing_csv(bench)
+            replay_rows = replay_timing.read_replay_csv(replay)
+            validated = stationary.validate(
+                lines, rows, MODES[run_id[-1]], bench.resolve(),
+                replay_rows=replay_rows, replay_path=replay.resolve(), path_prefix=prefix,
+            )
+        else:
+            paths = [m.group(1) for line in lines if (m := LOG_PATH.search(line))]
+            require(len(paths) == 1 and ntpath.basename(paths[0]).lower() == bench.name[len(prefix):].lower(), f'{run_id}: archived CSV filename mismatch')
+            with bench.open(encoding='utf-8-sig', newline='') as stream:
+                reader = csv.DictReader(stream, strict=True)
+                require(reader.fieldnames and len(reader.fieldnames) == len(set(reader.fieldnames)), f'{run_id}: missing or duplicate CSV header')
+                rows = list(reader)
+            validated = stationary.validate(lines, rows, MODES[run_id[-1]], paths[0])
+        run = {'mode': MODES[run_id[-1]], 'metadata_sha256': digest(meta_path),
+               'log_sha256': digest(log), 'log': log.name,
+               'matched_256': validated['matched_frame_ms'],
+               'full_segment': {'count': validated['counted'], 'mean_ms': validated['frame_ms_mean'], 'p95_ms': validated['frame_ms_p95']}}
+        if measured:
+            run.update(timing_csv_sha256=digest(bench), replay_csv_sha256=digest(replay),
+                       timing_csv=bench.name, replay_csv=replay.name,
+                       historical_exclusions=validated['historical_exclusions'])
+        else:
+            run.update(bench_csv_sha256=digest(bench), bench_csv=bench.name)
+        runs[run_id] = run
     blocks = []
     for number in range(1, 6):
         block = {'block': number}
@@ -124,8 +171,23 @@ def analyze(directory):
             for comparison in ('B-A', 'Q-(A+B)/2', 'D-(A+B)/2'):
                 values = [b[window][metric][comparison] for b in blocks]
                 summary[window][metric][comparison] = {'median': statistics.median(values), 'min': min(values), 'max': max(values)}
-    return {'qualified': True, 'identity': dict(zip(('revision', 'exe', 'profile', 'save', 'scenario'), common)),
-            'order': ORDER, 'runs': runs, 'blocks': blocks, 'summary': summary}
+    report = {'qualified': True, 'identity': dict(zip(('revision', 'exe', 'profile', 'save', 'scenario'), common)),
+              'order': ORDER, 'runs': runs, 'blocks': blocks, 'summary': summary}
+    if measured:
+        report['qualification_scope'] = 'measured timing and requested R4 capture; fork-only PiP metrics excluded'
+        report['historical_exclusions'] = list(replay_timing.HISTORICAL_EXCLUSIONS)
+    else:
+        report['qualification_scope'] = 'historical .bench.csv archive; not measured .timing.csv'
+        report['historical_exclusions'] = ['measured .timing.csv validation is not applicable to this archive']
+    return report
+
+
+def analyze(directory):
+    directory = Path(directory)
+    require(directory.is_dir(), 'series directory missing')
+    entries = list(directory.iterdir())
+    measured = replay_timing.archive_uses_timing(entries)
+    return _analyze_archive(directory, measured)
 
 
 def main(argv=None):
