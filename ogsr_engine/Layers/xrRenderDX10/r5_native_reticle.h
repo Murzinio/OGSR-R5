@@ -454,8 +454,6 @@ public:
 
         const level_reticle::ShaderExports& ex = stream.exports;
         const bool hasExports = ex.valid;
-        // The native live route uses FP16 only with grade presentation enabled.
-        const bool gradedPip = false;
         const int traceMode = 0;
         const bool hasPsoPupil = firstPsoPupil < draws.size();
         // R4 IT_NONE = 0, RT_ADDITIVE = 7, and ST_NVG_BLUR is settings bit 0.
@@ -741,13 +739,7 @@ public:
             cb.screen_res[1] = static_cast<float>(height);
             cb.screen_res[2] = 1.f / static_cast<float>(width);
             cb.screen_res[3] = 1.f / static_cast<float>(height);
-            if (lensMaskActive) {
-                cb.lens_circle[0] = lensPacket.circle.centerX;
-                cb.lens_circle[1] = lensPacket.circle.centerY;
-                cb.lens_circle[2] = lensPacket.circle.radius;
-                cb.lens_circle[3] = lensPacket.circle.feather;
-            }
-            cb.misc_params[1] = lensMaskActive ? 1.f : 0.f;
+            cb.misc_params[1] = 0.f; // lens mask removed; lens_circle stays zeroed (ABI)
             cb.misc_params[2] = pipScope ? 1.f : 0.f;
             cb.misc_params[3] = hasBase[i] ? 1.f : 0.f;
             cb.r5_domain[0] = displayExposure;

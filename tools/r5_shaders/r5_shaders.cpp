@@ -237,7 +237,7 @@ void runAll(ID3D12Device* device)
         });
     });
     run("temporal", [&] { return live([&](LevelLive& pass) { return pass.ensureTemporal(device); }); });
-    run("exposure", [&] { return live([&](LevelLive& pass) { return pass.ensureExposure(device); }); }); }); });
+    run("exposure", [&] { return live([&](LevelLive& pass) { return pass.ensureExposure(device); }); });
     run("post", [&] { return live([&](LevelLive& pass) { return pass.ensurePost(device); }); });
     run("velocity", [&] { return live([&](LevelLive& pass) { return pass.ensureVelocity(device); }); });
     run("diagnostic", [&] { return live([&](LevelLive& pass) { return pass.ensurePipeline(device); }); });

@@ -1052,8 +1052,6 @@ public:
         recentExposureFolds_.clear();
         if (r5_audit::nativeOnlyRequested() && !legacyN7Mode())
             exposureHistory_ = {}; // hybrid keeps its adapted value
-        pipSrvStride_ = 0;
-        pipRtvStride_ = 0;
         reticle_.reset();
         postRoot_.Reset();
         postPsoFp16_.Reset();
@@ -2138,7 +2136,7 @@ private:
             // gradeMainAces = R4's display path. ssfx_use_aces off takes its other curve, native only.
             main.gradeMainAces = (grade.useAces || r5_audit::nativeOnlyRequested()) &&
                 level_view::mainParityRequested(mainAcesOverride, liveParity) &&
-                !postTraceTestEnabled() && r5_reticle::lensTraceMode() == 0;
+                !postTraceTestEnabled();
             if (main.gradeMainAces && !level_post_bloom::valid(grade))
                 return E_INVALIDARG;
         }
@@ -3040,7 +3038,7 @@ private:
     {
         if (view.exposureInputs.enabled() && !view.pip && view.deferred &&
             gradePresentEnabled() && !legacyN7Mode() && !postTraceTestEnabled() &&
-            r5_reticle::lensTraceMode() == 0 && !postDofFixtureEnabled())
+            !postDofFixtureEnabled())
             return view.exposureInputs;
         return {};
     }
@@ -3684,6 +3682,7 @@ private:
             return S_OK;
         }
 
+        HRESULT hr = postBloom_.recordDownsample(device, list, slotIndex, *passes);
         if (FAILED(hr))
             return hr;
         if (postBlurTraceEnabled() && !view->directory.empty())
@@ -4566,8 +4565,7 @@ private:
         const bool liveParity = mainParityFor(view);
         const auto& grade = liveParity ? view.mainParity->grade : view.postBloom.grade;
         if (!r5_audit::nativeOnlyRequested() || !level_post_bloom::valid(grade) ||
-            !level_view::mainParityRequested(mainAcesOverride, liveParity) || postTraceTestEnabled() ||
-            r5_reticle::lensTraceMode() != 0)
+            !level_view::mainParityRequested(mainAcesOverride, liveParity) || postTraceTestEnabled())
             return nullptr;
         static level_reticle::ScopeGrade out;
         out = {{grade.color[0], grade.color[1], grade.color[2]}, level_post_bloom::displayCurveExposure(grade),
@@ -4578,7 +4576,7 @@ private:
     static bool mainParityFor(const level_view::View& view)
     {
         return !view.pip && view.deferred && view.mainParity.has_value() && gradePresentEnabled() &&
-            !legacyN7Mode() && !postTraceTestEnabled() && r5_reticle::lensTraceMode() == 0 &&
+            !legacyN7Mode() && !postTraceTestEnabled() &&
             !postDofFixtureEnabled();
     }
 
@@ -5108,7 +5106,7 @@ private:
             offset(srvStart, gradeSrvStride_, srvIndex + kGradeNoiseSrvOffset));
 
         GradeConstants constants{};
-        constants.consumeLensLayers = lensLayers ? 1u : 0u;
+        constants.consumeLensLayers = 0u; // lens layers removed; ABI slot stays zeroed
         constants.exposureScale = main.gradeExposureScale;
         const auto& grade = main.gradeMainAces && mainParityFor(*mainView) ?
             mainView->mainParity->grade : mainView->postBloom.grade;
@@ -6742,8 +6740,8 @@ private:
         const auto& optics = view.reticle;
         const bool thermal = !view.pip && optics.active && optics.r4.valid &&
             r5_reticle::r4ReticleEnabled() && r5_audit::nativeOnlyRequested() &&
-            r5_reticle::lensLayersEnabled() && r5_reticle::r4AcesOrderEnabled() &&
-            r5_reticle::lensTraceMode() == 0 && scopeGrade(view) &&
+            r5_reticle::r4AcesOrderEnabled() &&
+            scopeGrade(view) &&
             previousDisplayBlur_ && previousDisplayBlur_->GetDesc().Width == view.width / 2 &&
             previousDisplayBlur_->GetDesc().Height == view.height / 2 &&
             std::any_of(optics.draws.begin(), optics.draws.end(), [&](const auto& draw) {
@@ -6751,7 +6749,6 @@ private:
             });
         if (!thermal)
             heat = {};
-        }
 
         if (view.pip)
         {
@@ -10299,17 +10296,6 @@ private:
     Microsoft::WRL::ComPtr<ID3DBlob> temporalPs_;
     Microsoft::WRL::ComPtr<ID3D12DescriptorHeap> temporalSrvHeap_;
     UINT temporalSrvStride_ = 0;
-    // N8 M1 1F: PiP scope resolve pipeline, root signature and heaps.
-    Microsoft::WRL::ComPtr<ID3D12RootSignature>
-    Microsoft::WRL::ComPtr<ID3DBlob>
-    Microsoft::WRL::ComPtr<ID3DBlob>
-    Microsoft::WRL::ComPtr<ID3D12DescriptorHeap>
-    Microsoft::WRL::ComPtr<ID3D12DescriptorHeap>
-    UINT pipSrvStride_ = 0;
-    UINT pipRtvStride_ = 0;
-    // N8 M1 1G: lens composite pipeline, root signature and heaps.
-    UINT
-    UINT
     // Batch 3: true DX12 generic 3DSS reticle + glass composition pass.
     r5_reticle::ReticlePass<kNativeFrameSlots> reticle_;
     ThermalResolve thermalResolve_;
