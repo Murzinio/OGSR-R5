@@ -34,12 +34,14 @@ constexpr float kShift = 0.02f; // what the bone palettes add to x
 constexpr float kAlphaMargin = 0.05f;
 
 enum class Control { None, CullNone, DepthLess, FullRange, HandsIds, WorldProjection, Count };
+// Report name of a control, indexed by its enum value.
 inline const char* name(Control c)
 {
     constexpr const char* names[]{"none", "cull_none", "depth_less", "full_range", "hands_ids", "world_projection"};
     return names[static_cast<uint32_t>(c)];
 }
 
+// One HUD quad: NDC rect and depth, surface mode, winding, its three image slots and material factors.
 struct Quad
 {
     float left, top, right, bottom, z; // NDC of the HUD projection
@@ -51,6 +53,7 @@ struct Quad
 using level_model_surface::Mode;
 // The second quad set (pass "equipment_hud"): two-bone HUD materials.
 enum class Set { Base, Hud };
+// Per-quad skinning of the HUD set: influence count and the two bone weights.
 struct Bones { uint32_t influences; float w0, w1; };
 constexpr Quad kHudQuads[kDraws]{
     {-0.95f, 0.6f, -0.6f, -0.6f, 0.5f, Mode::Hud, false, {0, 1, 0}, 0.5f, 0.6f},
@@ -71,6 +74,7 @@ constexpr Quad kQuads[kDraws]{
     {0.35f, -0.35f, 0.85f, -0.85f, 0.4f, Mode::Hud, true, {6, 1, 0}, 0.5f, 0.6f},
 };
 
+// The built fixture: projections, per-quad geometry and draws, image texels and the equipment packet.
 struct Scene
 {
     float handsProjection[16]{}, worldProjection[16]{}, view[16]{};
@@ -88,6 +92,7 @@ struct Scene
     float shift[kDraws]{}; // what the palettes and weights add to x
 };
 
+// Registers one texel buffer as a named deferred-model image with its content hash.
 inline void image(Scene& s, uint32_t id, uint32_t edge)
 {
     vk_game::DeferredModelImage& out = s.images[id];
@@ -97,17 +102,20 @@ inline void image(Scene& s, uint32_t id, uint32_t edge)
         level_model_surface::hashBytes(s.texels[id].data(), s.texels[id].size()), s.texels[id].data(),
         static_cast<uint32_t>(s.texels[id].size())};
 }
+// Fills one image with a single 2x2 solid colour and registers it.
 inline void solid(Scene& s, uint32_t id, uint8_t r, uint8_t g, uint8_t b, uint8_t a)
 {
     for (int i = 0; i < 4; ++i)
         s.texels[id].insert(s.texels[id].end(), {r, g, b, a});
     image(s, id, 2);
 }
+// CPU-side view of one registered image, for the expectation's sampling.
 inline raster_fixture::Texture texture(const Scene& s, uint32_t id)
 {
     return {s.images[id].width, s.texels[id]};
 }
 
+// Builds one quad set (base or two-bone HUD) with its images, palettes, draws and bindings.
 inline void build(Scene& s, Set set = Set::Base)
 {
     const bool hud = set == Set::Hud;
@@ -208,10 +216,12 @@ inline void build(Scene& s, Set set = Set::Base)
     s.equipment = {s.draws, s.bindings, kDraws, 0};
 }
 
+// Comparison limits read from the tolerance file; see load().
 struct Tolerance
 {
     double edgePx = 0, albedoCodes = 0, normal = 0, depth = 0, ndc = 0, maxUnscored = 0, minControlPixels = 0;
 };
+// Reads the seven equipment tolerance keys; false leaves the pass to fail before drawing.
 inline bool load(const std::string& path, Tolerance& out)
 {
     return raster_fixture::load(path, {{"edge_px", &out.edgePx}, {"albedo_codes", &out.albedoCodes},
@@ -219,6 +229,7 @@ inline bool load(const std::string& path, Tolerance& out)
         {"max_unscored_fraction", &out.maxUnscored}, {"min_control_pixels", &out.minControlPixels}});
 }
 
+// One expected texel across the four planes, starting from the cleared id and world depth.
 struct Pixel
 {
     uint32_t id = kClearId;
@@ -226,6 +237,7 @@ struct Pixel
     float position[4]{};
     float ndc = kWorldDepth;
 };
+// CPU expectation: per-pixel results, the scored mask and its covered/unscored counts.
 struct Image
 {
     std::vector<Pixel> pixels;
@@ -247,6 +259,7 @@ inline void octahedral(const float n[3], float out[2])
     }
     out[0] = x * 0.5f + 0.5f, out[1] = y * 0.5f + 0.5f;
 }
+// Packs hemi and material into the surface word's float bits, as the G-buffer stores it.
 inline float packSurface(float hemi, float material)
 {
     const uint32_t h = static_cast<uint32_t>(std::clamp(hemi, 0.f, 1.f) * 255.9f);
@@ -260,6 +273,7 @@ inline float packSurface(float hemi, float material)
     std::memcpy(&out, &packed, 4);
     return out;
 }
+// Scales a 3-vector to unit length in place; the input must not be zero.
 inline void normalize(float v[3])
 {
     const float inv = 1.f / std::sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
@@ -311,6 +325,7 @@ inline Pixel shade(const Scene& s, const Quad& q, size_t at, float u, float v)
     return out;
 }
 
+// Rasterises the quads on the CPU in draw order and shades each covered pixel with shade().
 inline Image expected(const Scene& s, const Tolerance& t, Control control = Control::None)
 {
     Image out{std::vector<Pixel>(kPixels), std::vector<uint8_t>(kPixels, 1)};
@@ -372,6 +387,7 @@ inline Image expected(const Scene& s, const Tolerance& t, Control control = Cont
 }
 
 // Pixels scored in want that got differs from.
+// Scored pixels that differ from the expectation in any plane beyond its tolerance.
 inline uint32_t differing(const Image& want, const std::vector<Pixel>& got, const Tolerance& t)
 {
     uint32_t wrong = 0;

@@ -24,6 +24,7 @@ using fx::Control;
 using fx::kHeight;
 using fx::kWidth;
 
+// Uploads fixture patterns first..first+count as consecutive image ids and seals the set for sampling.
 void upload(gamevk::Textures& textures, uint32_t first, uint32_t count)
 {
     for (uint32_t id = 0; id < count; ++id)

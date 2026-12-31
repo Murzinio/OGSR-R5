@@ -12,6 +12,8 @@
 // gamevk::Textures has no cube support.
 struct Cube
 {
+    // Uploads one fixture sky cube (six faces, one mip) through staging in a waited submit and creates its cube
+    // view. The object owns image, memory and view until destruction. require() throws on Vulkan failure.
     Cube(const offscreen::Device& device, uint32_t which) : device(device.device)
     {
         VkImageCreateInfo info{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};

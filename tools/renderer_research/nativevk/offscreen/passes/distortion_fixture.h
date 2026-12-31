@@ -36,6 +36,7 @@ inline std::array<uint8_t, 4> maskTexel(uint32_t x, uint32_t y)
     constexpr uint8_t values[4]{127, 255, 0, 127};
     return {values[(x / kTile) % 4], values[(y / kTile) % 4], 0, 127};
 }
+// Position depth of one texel; nearer diagonals and a sky tile break up the offset test.
 inline float depthTexel(uint32_t x, uint32_t y)
 {
     // Every third tile diagonal is nearer than its neighbours; sky (0) on one.
@@ -43,6 +44,7 @@ inline float depthTexel(uint32_t x, uint32_t y)
     return d == 0 ? 2.f : d == 3 ? 0.f : 10.f;
 }
 
+// Planted faults the pass must reproduce exactly; each changes the expected image in a counted way.
 enum class Fault
 {
     None,
@@ -57,6 +59,7 @@ inline std::array<double, 2> samplePoint(uint32_t x, uint32_t y)
     return {x + 0.5 + (m[0] - 127) / 255.0 * 0.05 * kSize, y + 0.5 + (m[1] - 127) / 255.0 * 0.05 * kSize};
 }
 
+// Expected output texel under a fault: the offset scene texel, or the centre texel when the sampled depth is nearer.
 inline std::array<float, 4> expected(uint32_t x, uint32_t y, Fault fault = Fault::None)
 {
     if (fault == Fault::CullFront)
@@ -69,6 +72,7 @@ inline std::array<float, 4> expected(uint32_t x, uint32_t y, Fault fault = Fault
     return sceneTexel(cx, cy);
 }
 
+// How many pixels a fault must change; the GPU run has to miss by exactly this count.
 inline uint32_t differingPixels(Fault fault)
 {
     uint32_t count = 0;

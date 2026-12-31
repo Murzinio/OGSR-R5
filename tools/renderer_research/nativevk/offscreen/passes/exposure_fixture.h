@@ -42,6 +42,7 @@ inline uint16_t toHalf(float value) // zero or positive normal range, to nearest
         mantissa = 0, ++exponent;
     return static_cast<uint16_t>(((exponent + 14) << 10) | mantissa);
 }
+// Half float to float for the fixture's non-negative values; exponent 31 is not special-cased here.
 inline float fromHalf(uint16_t h)
 {
     const int exponent = (h >> 10) & 31, mantissa = h & 1023;
@@ -64,6 +65,7 @@ inline std::vector<uint16_t> scene(uint32_t frame)
     return out;
 }
 
+// Gamma helpers: non-positive inputs give zero instead of NaN, matching the shader ports.
 inline float power(float x, float e) { return x > 0.f ? std::pow(x, e) : 0.f; }
 inline float toLinear(float x) { return power(x, 2.2f); }
 inline float toSrgb(float x) { return power(x, 0.45454545f); }
@@ -87,6 +89,7 @@ inline Color sample(const std::vector<uint16_t>& image, float u, float v)
     return out;
 }
 
+// One frame's CPU expectation: bloom codes, both luminance reductions and the adapted scale.
 struct Frame
 {
     std::vector<uint8_t> bloom;              // 256x256, rgb of each texel
@@ -97,6 +100,7 @@ struct Frame
 
 inline void adapt(Frame& f, float previous);
 
+// Builds one frame's expectation: bloom from the scene, then adapt() reduces it to lum64, lum8 and scale.
 inline Frame luminance(const std::vector<uint16_t>& image, float bloomScale, float previous)
 {
     Frame f;
@@ -161,6 +165,7 @@ inline void adapt(Frame& f, float previous)
     f.scale = previous + (target - previous) * kMiddleGray[3];
 }
 
+// All six frames in order; each frame's bloom scale comes from two frames ago and adaptation from the last.
 inline std::vector<Frame> frames()
 {
     std::vector<Frame> out;
@@ -171,6 +176,7 @@ inline std::vector<Frame> frames()
 
 // ---- combine_tonemap.ps: tonemap(), tonemap_srgb.h, ACES.H, ACES_LMT.h ----
 using Matrix = std::array<float, 9>; // rows
+// Row-major 3x3 matrix times a colour, as the ACES transforms below use it.
 inline Color mul(const Matrix& m, const Color& v)
 {
     return {m[0] * v[0] + m[1] * v[1] + m[2] * v[2], m[3] * v[0] + m[4] * v[1] + m[5] * v[2],

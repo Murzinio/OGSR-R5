@@ -44,6 +44,7 @@ enum class Control : uint32_t
     NoLods,
     Count
 };
+// Report name of a control, indexed by its enum value; the static_assert below keeps the table in step.
 inline const char* name(Control c)
 {
     static constexpr const char* names[] = {
@@ -119,6 +120,7 @@ inline constexpr uint32_t rgba(uint32_t r, uint32_t g, uint32_t b, uint32_t a)
     return a << 24 | r << 16 | g << 8 | b; // D3DCOLOR
 }
 
+// Builds the LOD groups and three grass batches over the earlier geometry; a control plants its fault.
 inline void build(Scene& s, Control control = Control::None)
 {
     raster_fixture::projection(s.projection);
@@ -180,11 +182,13 @@ inline void build(Scene& s, Control control = Control::None)
     s.wind.image = 0;
 }
 
+// Comparison limits read from the tolerance file; see load().
 struct Tolerance
 {
     double edgePx = 0, albedoCodes = 0, normal = 0, depth = 0, ndc = 0, hemiCodes = 0, maxUnscored = 0,
            minControlPixels = 0;
 };
+// Reads the eight grass_distant tolerance keys; false leaves the pass to fail before drawing.
 inline bool load(const std::string& path, Tolerance& out)
 {
     return raster_fixture::load(path,
@@ -207,12 +211,14 @@ inline std::array<float, 4> sample(uint32_t image, float u, float v, float texel
     return out;
 }
 
+// CPU expectation: the grass planes plus how many pixels are LOD, grass and earlier geometry.
 struct Image
 {
     grass_fixture::Image g; // position: x, y, depth; surface: the packed half
     size_t lod = 0, grass = 0, below = 0;
 };
 
+// Builds the expectation over the prefilled earlier geometry: LOD quads first, then the grass batches.
 inline Image expected(const Tolerance& tolerance)
 {
     Image out;

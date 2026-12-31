@@ -39,6 +39,7 @@ enum class Order
     Twice        // encode, encode, blend
 };
 
+// CPU form of the scene encode: negative linear values clamp to zero before the 1/2.2 power.
 float encodeValue(float c) { return std::pow(std::max(c, 0.f), 1.f / 2.2f); }
 
 offscreen::Outcome run(const offscreen::Device& device)

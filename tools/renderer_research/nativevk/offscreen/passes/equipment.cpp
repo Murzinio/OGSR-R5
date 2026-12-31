@@ -48,6 +48,7 @@ offscreen::Outcome run(const offscreen::Device& device)
     const gamevk::Target position(device.physical, device.device, VK_FORMAT_R16G16B16A16_SFLOAT, kWidth, kHeight);
     const gamevk::Target depth(device.physical, device.device, VK_FORMAT_D32_SFLOAT, kWidth, kHeight);
 
+    // The four readback planes of one draw, compared as a whole.
     struct Planes
     {
         std::vector<uint8_t> id, albedo, position, depth;

@@ -60,8 +60,10 @@ inline const char* name(Control c)
     static_assert(std::size(names) == static_cast<size_t>(Control::Count));
     return names[static_cast<uint32_t>(c)];
 }
+// True for the controls that change the shadow maps rather than the accumulation inputs.
 inline bool shadowControl(Control c) { return c == Control::SunCull || c == Control::RemoveCaster || c == Control::SwapSlices; }
 
+// Vertex layouts of the two static sets: 32-byte with packed tangents/uvs, and 12-byte position only.
 struct Vertex32
 {
     float position[3];
@@ -86,6 +88,7 @@ struct Texture // RGBA8, one mip, kTextureEdge square
 {
     std::vector<uint8_t> texels;
 };
+// A texture split into a left and a right solid half.
 inline Texture halves(const uint8_t (&left)[4], const uint8_t (&right)[4])
 {
     Texture t;
@@ -100,13 +103,16 @@ inline Texture halves(const uint8_t (&left)[4], const uint8_t (&right)[4])
 constexpr uint8_t kOpaque[4] = {255, 255, 255, 255}, kClear[4] = {255, 255, 255, 0};
 constexpr uint8_t kCookieLeft[4] = {255, 200, 150, 255}, kCookieRight[4] = {100, 255, 200, 255};
 constexpr uint8_t kCookieSolid[4] = {180, 180, 255, 255};
+// Cutout alpha texture: opaque on the left, clear on the right.
 inline Texture alphaTexture() { return halves(kOpaque, kClear); }
+// Cookie texture by Frame::images id: the split cookie, or the solid one.
 inline Texture cookieTexture(uint32_t image)
 {
     return image == kCookieA ? halves(kCookieLeft, kCookieRight) : halves(kCookieSolid, kCookieSolid);
 }
 
 using Matrix = std::array<float, 16>; // row-major, row vectors
+// Row-major matrix product a*b, in the row-vector convention of the frame packets.
 inline Matrix multiply(const Matrix& a, const Matrix& b)
 {
     Matrix out{};
@@ -131,6 +137,7 @@ inline Matrix lightClip(float x, float y, float z, float focal)
     return m;
 }
 
+// The built fixture: per-volume casters and items, the model mesh, volumes, lights and level buffers.
 struct Scene
 {
     std::vector<Vertex32> vertices0;
@@ -165,11 +172,13 @@ inline void corners(float (&out)[4][3], float x0, float y0, float x1, float y1, 
     const float values[4][3] = {{x0, y0, z}, {x0, y1, z}, {x1, y1, z}, {x1, y0, z}};
     std::memcpy(out, values, sizeof(values));
 }
+// Appends one quad's two triangles, clockwise (front) or reversed.
 inline void quadIndices(std::vector<uint16_t>& out, bool front)
 {
     constexpr uint16_t cw[6] = {0, 1, 2, 0, 2, 3}, ccw[6] = {0, 2, 1, 0, 3, 2};
     out.insert(out.end(), front ? std::begin(cw) : std::begin(ccw), front ? std::end(cw) : std::end(ccw));
 }
+// Appends one static caster quad to set 0 and returns its draw; cutout mode binds the alpha image.
 inline vk_frame::LevelDraw addQuad(Scene& s, float x0, float y0, float x1, float y1, float z, bool front,
     level_shadow::Mode mode, uint32_t uvOffset)
 {
@@ -200,6 +209,7 @@ inline vk_frame::LevelDraw addQuad(Scene& s, float x0, float y0, float x1, float
     quadIndices(s.indices0, front);
     return d;
 }
+// Builds one fixture light; non-point kinds look along +z with a 45-degree half angle.
 inline level_lighting::Light light(level_lighting::Kind kind, uint32_t shadow, const float (&position)[3], float range,
     const float (&color)[3], float specular)
 {
@@ -221,6 +231,7 @@ inline level_lighting::Light light(level_lighting::Kind kind, uint32_t shadow, c
 }
 } // namespace detail
 
+// Builds the four shadow volumes, their casters, the five lights and the level buffer sources.
 inline void build(Scene& s)
 {
     using level_lighting::Kind;
@@ -340,14 +351,17 @@ constexpr float kNormal[3] = {0.f, 0.f, -1.f};
 constexpr float kNormalEncoded[2] = {1.f, 1.f}; // level_gbuffer EncodeNormal(0, 0, -1)
 constexpr uint32_t kSurfaceWord = 0x441fe000u;  // PackSurface(hemi 1, material 0)
 constexpr float kResponse[4] = {0.5f, 0.5f, 0.f, 0.f};
+// Object id of a G-buffer column: the left strip is background, the rest is the receiver.
 inline uint32_t objectId(uint32_t x) { return x < kBackgroundColumns ? 0u : 1u; }
 
+// Comparison limits read from the tolerance file; see load().
 struct Tolerance
 {
     double baseCodes = 0, gradientPx = 0, edgePx = 0, alphaBand = 0, compareCodes = 0;
     double absolute = 0, relative = 0, filter = 0, maxUnscored = 0;
     uint32_t minControlPixels = 0;
 };
+// Reads the ten local-light tolerance values; false on a short or invalid file, so the pass fails first.
 inline bool load(const std::string& path, Tolerance& out)
 {
     std::ifstream file(path);
@@ -371,6 +385,7 @@ inline bool load(const std::string& path, Tolerance& out)
 
 // ---- Expected shadow layer: D24 codes of one volume, edge x edge. ----
 constexpr uint32_t kClearCode = 0xffffffu;
+// One volume's expected shadow layer: depth codes, their slope and the scored mask.
 struct ShadowLayer
 {
     uint32_t edge = 0;
@@ -378,6 +393,7 @@ struct ShadowLayer
     std::vector<float> slope;     // codes per pixel
     std::vector<uint8_t> scored;  // 0 near an edge or at an alpha threshold
 };
+// Bilinear alpha of the cutout texture at a UV, with wrap addressing.
 inline float bilinearAlpha(const Texture& t, double u, double v)
 {
     const double x = u * kTextureEdge - 0.5, y = v * kTextureEdge - 0.5;
@@ -393,10 +409,12 @@ inline float bilinearAlpha(const Texture& t, double u, double v)
         (at(x, y + 1) * (1 - fx) + at(x + 1, y + 1) * fx) * fy);
 }
 
+// A caster vertex in light clip space with its cutout UV.
 struct ClipVertex
 {
     double x, y, z, w, u, v;
 };
+// Rasterises one caster triangle into the layer, keeping the nearest code and un-scoring edge/alpha pixels.
 inline void raster(ShadowLayer& out, const ClipVertex (&tri)[3], bool cull, const Texture* alpha,
     const Tolerance& tolerance)
 {
@@ -576,12 +594,14 @@ inline V3 directShade(V3 N, V3 V, V3 L, const float (&ag)[4], float specularWeig
     return (diffuse + specular) * (nDotL * nDotL * pi);
 }
 
+// Expected accumulation: RGB per pixel, the comparison slack for filtered texels and the scored mask.
 struct LightImage
 {
     std::vector<float> rgb;       // 3 per pixel
     std::vector<float> slack;     // 3 per pixel: comparison-filter error bound
     std::vector<uint8_t> scored;  // 0 at a boundary
 };
+// Accumulates the five lights on the CPU over the flat receiver, with shadow visibility and cookies.
 inline LightImage expectedLight(const Scene& s, const std::vector<ShadowLayer>& shadows, Control control,
     const Tolerance& tolerance)
 {

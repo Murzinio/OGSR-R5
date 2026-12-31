@@ -19,6 +19,7 @@ using grass_fixture::Control;
 using grass_fixture::kHeight;
 using grass_fixture::kWidth;
 
+// Uploads one fixture texture under an image id; the caller seals the set when all ids are in.
 void upload(gamevk::Textures& textures, uint32_t id, const grass_fixture::Texture& texels)
 {
     const uint32_t edge = texels.edge;
@@ -31,6 +32,7 @@ void upload(gamevk::Textures& textures, uint32_t id, const grass_fixture::Textur
 }
 
 template <class T>
+// Reads a target back as typed texels in the caller's element type.
 std::vector<T> plane(const offscreen::Device& device, const gamevk::Target& target, VkImageLayout layout)
 {
     const std::vector<uint8_t> bytes = offscreen::readback(device, target, layout);

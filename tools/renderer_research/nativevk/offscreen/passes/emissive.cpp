@@ -45,6 +45,7 @@ offscreen::Outcome run(const offscreen::Device& device)
     const gamevk::Target depth(device.physical, device.device, VK_FORMAT_D32_SFLOAT, kWidth, kHeight);
     gamevk::EmissivePass pass(device.physical, device.device);
 
+    // Draws one control's scene over the prefilled accumulator and depth; returns the accumulator readback.
     const auto draw = [&](Control control) {
         emissive_fixture::Scene scene;
         emissive_fixture::build(scene, control);
@@ -78,6 +79,7 @@ offscreen::Outcome run(const offscreen::Device& device)
         });
         return offscreen::readback(device, accum, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
     };
+    // Decodes an RGBA16F readback to floats for the fixture comparison.
     const auto values = [](const std::vector<uint8_t>& bytes) {
         std::vector<float> out(bytes.size() / 2);
         for (size_t i = 0; i < out.size(); ++i)
@@ -173,6 +175,7 @@ offscreen::Outcome runHud(const offscreen::Device& device)
     const gamevk::Target depth(device.physical, device.device, VK_FORMAT_D32_SFLOAT, kWidth, kHeight);
     gamevk::EmissivePass pass(device.physical, device.device);
 
+    // Draws the world and HUD pair for one plant; returns the accumulator readback.
     const auto draw = [&](Plant plant) {
         emissive_fixture::Scene scene;
         float hudProjection[16];
@@ -280,6 +283,7 @@ offscreen::Outcome runTip(const offscreen::Device& device)
     gamevk::EmissivePass accumPass(device.physical, device.device);
     gamevk::EmissivePass bytePass(device.physical, device.device, VK_FORMAT_R8G8B8A8_UNORM);
 
+    // Draws the tip modes into the half accumulator or the byte bloom target; returns that target's readback.
     const auto draw = [&](Plant plant, bool toByte) {
         emissive_fixture::Scene scene;
         build(scene, plant);
@@ -403,6 +407,7 @@ offscreen::Outcome runSkin2(const offscreen::Device& device)
     const gamevk::Target depth(device.physical, device.device, VK_FORMAT_D32_SFLOAT, kWidth, kHeight);
     gamevk::EmissivePass pass(device.physical, device.device);
 
+    // Draws the two-bone scene for one plant; returns the accumulator readback.
     const auto draw = [&](Plant plant) {
         emissive_fixture::Scene scene;
         build(scene, plant);

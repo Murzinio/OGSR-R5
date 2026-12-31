@@ -9,6 +9,7 @@ namespace display::fixture
 {
 constexpr int width = 320, height = 180;
 
+// Deterministic pseudo-random value in [0, 1] for one texel and channel; stable across runs and machines.
 inline float hash(int x, int y, int channel)
 {
     uint32_t h = uint32_t(x) * 374761393u + uint32_t(y) * 668265263u + uint32_t(channel) * 2246822519u;
@@ -25,6 +26,7 @@ inline Image blocks(int w, int h, int block, int seed, float scale, Format forma
                 hash(x / block, y / block, seed + 2) * scale, 1});
     return image;
 }
+// Full-frame half-float scene blocks, scaled to 0.9.
 inline Image scene() { return blocks(width, height, 12, 1, .9f, Format::half); }
 // View depth in z: sky (0), HUD (1.2), near and far geometry.
 inline Image position()
@@ -54,7 +56,9 @@ inline Image emissive()
                 image.store(x, y, {1.5f, .75f, .25f, 1}); // the first channel clips in RGBA8
     return image;
 }
+// 8x8 per-texel noise blocks for the blue-noise input.
 inline Image noise() { return blocks(8, 8, 1, 11, .8f, Format::unorm8); }
+// 16x16 radial gradient sprite image; alpha falls to zero at the rim.
 inline Image gradient()
 {
     Image image(16, 16, Format::unorm8);
@@ -143,6 +147,7 @@ struct Chain
     Image combined;   // generic_combine after the final combine (= the postprocess0 copy)
     Image withSprite; // generic_combine after the sprite, the input of phase_pp
 };
+// Runs shafts, blur, bloom, the final combine and the flare sprite over the fixture inputs, in R4's order.
 inline Chain run(const Inputs& in)
 {
     Chain c;

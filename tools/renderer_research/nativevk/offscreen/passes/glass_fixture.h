@@ -60,6 +60,7 @@ constexpr float kBoneShift[3]{.25f, -.5f, 0.f}; // bone 1 translates by this
 constexpr float kWorldShift[3]{.5f, .25f, 0.f}; // tile 12's world translation
 constexpr float kPushZ = 2.f; // tile 15's world translation along z: model z 3, fog .95
 
+// Depth-buffer value of a wall at view depth z under the fixture projection.
 constexpr float wallDepth(float z) { return (z * kQ - kNear * kQ) / z; }
 
 enum Image : uint32_t { BaseHalf, BaseQuarter, BaseClear, GlassMap, ImageCount }; // Frame::images
@@ -74,6 +75,7 @@ constexpr uint32_t kCubeEdge = 2;
 
 enum class Normal : uint32_t { Camera, Tilted }; // (0,0,-1) and (0,.6,-.8)
 
+// One tile case: shader family, image slot, normal choice and the skinning/winding/motion variants.
 struct Tile
 {
     const char* name;
@@ -114,6 +116,7 @@ inline std::array<std::array<float, 3>, 4> corners(uint32_t tile, bool reversed)
         std::swap(out[1], out[2]);
     return out;
 }
+// The two fixture normals, facing the camera or tilted, as the families shade them.
 inline std::array<float, 3> normalOf(Normal n)
 {
     return n == Normal::Camera ? std::array<float, 3>{0, 0, -1} : std::array<float, 3>{0, .6f, -.8f};
@@ -309,6 +312,7 @@ enum class Fault
     WorldFog        // glass fog from the world position (same quad, identity world)
 };
 
+// One expected texel: scene and mask values plus which targets any draw reached.
 struct Pixel
 {
     std::array<float, 4> scene{kSceneClear[0], kSceneClear[1], kSceneClear[2], kSceneClear[3]};
@@ -342,6 +346,7 @@ struct Varying
     Vec light{}, hemi{}, sun{}, reflection{};
 };
 
+// CPU vertex stage of one tile corner: fade, fog and the lit/reflection varyings the pixel stage reads.
 inline Varying vertex(const Tile& c, const std::array<float, 3>& at, bool noFog, bool worldFog = false)
 {
     Varying out;
@@ -374,6 +379,7 @@ inline Varying vertex(const Tile& c, const std::array<float, 3>& at, bool noFog,
     return out;
 }
 
+// Interpolates the varyings at a point inside the quad's two triangles.
 inline Varying interpolate(const std::array<Varying, 4>& v, double s, double t)
 {
     // Triangles (BL, TL, BR) and (TR, BR, TL).
@@ -394,6 +400,7 @@ inline Varying interpolate(const std::array<Varying, 4>& v, double s, double t)
     return out;
 }
 
+// CPU pixel stage of one tile: blends the family's formula into the scene, or into the mask for glass.
 inline void shade(const Tile& c, const Varying& v, Pixel& out, std::array<double, 4>& mask)
 {
     std::array<double, 4> base = texel(c.family == 5 ? kLevelImages[LevelBase] : kImages[c.image]);
@@ -472,6 +479,7 @@ inline std::vector<Pixel> expected(Fault fault = Fault::None)
     return image;
 }
 
+// Scene comparison: within the colour tolerance where drawn, exact where no draw reached.
 inline bool sceneMatches(const Pixel& want, const float* got)
 {
     for (int i = 0; i < 4; ++i)
@@ -479,6 +487,7 @@ inline bool sceneMatches(const Pixel& want, const float* got)
             return false;
     return true;
 }
+// Mask comparison: within one 8-bit step where drawn, exact where no draw reached.
 inline bool maskMatches(const Pixel& want, const uint8_t* got)
 {
     for (int i = 0; i < 4; ++i)
