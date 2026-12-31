@@ -48,6 +48,7 @@ float4 PSSun(V i) : SV_Target
 }
 )";
 
+// Checks the cached diagnostic flag used to omit the flare draw as a negative control.
 inline bool flareOmitted()
 {
     static const bool omit = r5_diag_gate::has("-level_flare_omit");
@@ -56,9 +57,11 @@ inline bool flareOmitted()
 
 enum class FlareMode { Gradient, SunAdditive, SunOpaque };
 
+// Records the display-space lens flare pass using the sampled flare image for the current frame.
 class FlarePass
 {
 public:
+    // Starts without a flare pipeline and keeps its root state under one owner.
     FlarePass() = default;
     explicit FlarePass(FlareMode mode) : mode_(mode) {}
 
@@ -116,11 +119,13 @@ public:
         return S_OK;
     }
 
+    // Drops the device-bound state after the caller has retired its use.
     void reset() { *this = FlarePass{mode_}; }
 
 private:
     static constexpr unsigned kSlots = 8;
 
+    // Creates the flare pipeline for one destination format. A format change requires reset.
     HRESULT ensure(ID3D12Device* device, DXGI_FORMAT format)
     {
         if (pso_)

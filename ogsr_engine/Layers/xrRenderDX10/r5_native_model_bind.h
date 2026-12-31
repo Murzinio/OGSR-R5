@@ -1,6 +1,6 @@
 #pragma once
 
-// r5_native_model_bind.h — N7 M1 (K): deferred-only animated-model bind
+// r5_native_model_bind.h — Deferred-only animated-model bind
 // helper for the native D3D12 rigid and skin passes.
 //
 // Standalone header-only unit. No PCH, no engine includes — only the
@@ -9,7 +9,7 @@
 // and reflection units. C++20, NOMINMAX, namespace r5::native. Single
 // render thread; no exceptions escape.
 //
-// Worker K owns this file. It provides the deferred-model pieces both
+// This file provides the deferred-model pieces both
 // passes share, so the two passes stay behavior-identical: the 16-DWORD
 // b2 root-constant fill from level_model_surface::Binding, the 20-DWORD
 // b3 PN fill (pnProjection + tessFactor(tessLod), zero pad), the
@@ -17,7 +17,7 @@
 // level_model_shader::source + "\n" + the rigid/skin deferredSource,
 // entries VSDeferred/PSDeferred, strictness + O3) with CPU reflection
 // validation (VS b0, skin b1, b2; PS b0, b2, modelTex0..5, modelSampler),
-// the PN hull/domain compile (same concatenation + Worker C
+// the PN hull/domain compile (same concatenation plus
 // level_model_pn::source, entries HSModel/DSModel, strictness + O3)
 // with CPU reflection validation (each stage exactly b3 LevelModelPN,
 // 80 bytes, projection at 0, factor at 64), the per-instance model
@@ -83,17 +83,17 @@ namespace r5::native
 inline constexpr UINT kModelRootDwords = 16;
 inline constexpr UINT kModelTextureCount = 6;
 
-// The model variants reuse the deferred entries; Worker C keeps the
+// The model variants reuse the deferred entries and keep the
 // legacy entries compiling byte-identically through the same names.
 inline constexpr char kModelVsEntry[] = "VSDeferred";
 inline constexpr char kModelPsEntry[] = "PSDeferred";
 inline constexpr char kModelConstantsName[] = "LevelModelConstants";
 inline constexpr char kModelSamplerName[] = "modelSampler";
 
-// N7 M1 PN patch pieces (Workers C/D): the b3 LevelModelPN cbuffer byte
+// The b3 LevelModelPN buffer matches the PN patch constants byte
 // for byte (row-major pnProjection, pnFactor, zero pad) is 20 inline
 // root DWORDs / 80 bytes, visible to all stages as the last deferred-model
-// root parameter. HSModel/DSModel are the Worker C entry points.
+// root parameter. HSModel and DSModel are the hull and domain entry points.
 inline constexpr UINT kModelPnDwords = 20;
 inline constexpr UINT kModelPnBytes = 80;
 inline constexpr char kModelHsEntry[] = "HSModel";
@@ -104,6 +104,7 @@ inline constexpr char kModelPnFactorName[] = "pnFactor";
 inline constexpr UINT kModelPnProjectionOffset = 0;
 inline constexpr UINT kModelPnFactorOffset = 64;
 
+// Maps a native model texture index to its shader-visible resource name.
 inline const char* modelTextureName(UINT index) noexcept
 {
     static constexpr const char* kNames[kModelTextureCount] = {
@@ -140,7 +141,8 @@ static_assert(kSkinModelRoot.b3 < kModelRootMaxParams,
     "skin b3 must fit the root parameter array");
 
 // C++ mirror of the b2 LevelModelConstants block, filled from the draw
-// Binding in declaration order (no C++ mirror comes from Worker C).
+// Binding in declaration order.
+// Defines the CPU layout of root words consumed by the native model shaders.
 struct ModelRootConstants
 {
     std::uint32_t mode = 0;
@@ -354,6 +356,7 @@ static_assert(offsetof(ModelPnConstants, projection) == kModelPnProjectionOffset
 static_assert(offsetof(ModelPnConstants, factor) == kModelPnFactorOffset,
     "pnFactor must start at 64");
 
+// Packs the collected projection and tessellation values for the PN-triangle shader stages.
 inline void fillModelPnConstants(ModelPnConstants& out,
     const level_model_surface::Binding& binding) noexcept
 {
@@ -412,7 +415,7 @@ inline HRESULT validatePnStage(const void* code, SIZE_T size, UINT expectedStage
 }
 
 // Compiles one deferred-model PN hull/domain pair and validates its exact
-// resource contract on the CPU: the full Worker C concatenation
+// resource contract on the CPU: the full shader concatenation
 // (level_gbuffer::source + level_model_shader::source + the rigid/skin
 // deferredSource + level_model_pn::source), entries HSModel/DSModel,
 // strictness + O3. Each stage must bind exactly b3 LevelModelPN
@@ -619,6 +622,7 @@ struct ModelInputLayout
     UINT count = 0;
 };
 
+// Describes the rigid vertex layout for the draw pipeline's input assembler.
 inline ModelInputLayout rigidModelInputLayout() noexcept
 {
     static constexpr D3D12_INPUT_ELEMENT_DESC kInput[] = {
@@ -636,6 +640,7 @@ inline ModelInputLayout rigidModelInputLayout() noexcept
     return { kInput, static_cast<UINT>(std::size(kInput)) };
 }
 
+// Describes the skinned layout, including weights and indices for the selected influence count.
 inline ModelInputLayout skinModelInputLayout() noexcept
 {
     static constexpr D3D12_INPUT_ELEMENT_DESC kInput[] = {
@@ -759,6 +764,7 @@ struct ModelStreamBind
     D3D12_GPU_DESCRIPTOR_HANDLE sampler{};
 };
 
+// Binds the model texture and palette heaps before a stream's individual batches are resolved.
 inline HRESULT beginModelStream(ID3D12GraphicsCommandList* list,
     const ModelRootLayout& layout, ModelCache* models, ModelStreamBind& out)
 {
@@ -795,6 +801,7 @@ struct ModelDrawBind
     D3D12_VERTEX_BUFFER_VIEW modelVb{};
 };
 
+// Resolves the mesh and shader resources for one collected model draw against the native caches.
 inline HRESULT resolveModelDraw(ModelCache* models,
     const level_model_surface::Binding& binding, bool hands,
     const float* deferredView, std::size_t replicaRows, ModelDrawBind& out,

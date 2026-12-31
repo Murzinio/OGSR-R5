@@ -189,6 +189,7 @@ float4 PSMain(Out I) : SV_Target
 }
 )";
 
+// Owns the native puddle graphics pipeline for compositing the wet-surface inputs.
 class PuddlePass
 {
 public:
@@ -273,12 +274,14 @@ public:
         return S_OK;
     }
 
+    // Releases the device-bound objects after the caller retires the pass.
     void reset() { *this = PuddlePass{}; }
 
 private:
     static constexpr UINT kSrvs = 8;
     static_assert(sizeof(level_storm::Puddle) == 17 * sizeof(float));
 
+    // Compiles the puddle shaders and creates the graphics pipeline on first use.
     HRESULT ensure(ID3D12Device* device)
     {
         if (pso_)

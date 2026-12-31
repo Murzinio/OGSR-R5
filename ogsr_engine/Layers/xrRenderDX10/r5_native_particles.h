@@ -1,15 +1,15 @@
 #pragma once
 
-// r5_native_particles.h - N7 M4 native particle pass.
+// r5_native_particles.h - native particle pass.
 //
 // Header-only D3D12 pass over the frozen level_particles stream. One shared
 // ParticlePass owns the root signature, compiled shaders, blend PSOs and the
 // immutable baked quad index buffer. Per retired Target state owns its own
 // upload-heap vertex buffer and issued receipt rows; nothing is shared with
-// the frame arena or reused while in flight. All phases are staged into one
-// up-front map with disjoint immutable vertex ranges: Phase 1/2 issue into
-// the Scene plane, Phase 3 issues into the distortion mask later from the
-// same pending ranges. Reset only while the queue is idle for this instance.
+// the frame arena or reused while in flight. All draws are staged into one
+// up-front map with disjoint immutable vertex ranges: scene particles draw into
+// the Scene plane and distortion particles reuse the staged ranges for the mask.
+// Reset only while the queue is idle for this instance.
 //
 // Author - DeepSeek V4.1 Flash (OpenCode, T3 Code).
 
@@ -46,6 +46,7 @@
 namespace r5::native
 {
 
+// Records native particle draws and their distortion variants from collected per-view batches.
 class ParticlePass
 {
 public:
@@ -63,6 +64,7 @@ public:
     static_assert(kReceiptRowBytes == 32,
         "particle receipt rows must stay 32 bytes");
 
+    // Stores the draw metadata emitted by the recorder for later comparison against the input stream.
     struct IssuedDraw
     {
         std::uint32_t phase = 0;
@@ -73,12 +75,15 @@ public:
         std::uint64_t vertexHash = 0;
     };
 
+    // Owns particle upload data and scene copies for one target while the frame remains in flight.
     class Target
     {
     public:
+        // Starts without allocations and keeps per-target upload and scratch objects under one owner.
         Target() = default;
         Target(const Target&) = delete;
         Target& operator=(const Target&) = delete;
+        // Transfers target resource ownership and its draw receipts.
         Target(Target&& other) noexcept
         {
             *this = std::move(other);
@@ -112,8 +117,10 @@ public:
             }
             return *this;
         }
+        // Releases the target's uploads and scratch images after GPU retirement.
         ~Target() = default;
 
+        // Drops device resources and invalidates receipts and borrowed associations for the old view.
         void reset() noexcept
         {
             upload_.Reset();
@@ -129,6 +136,7 @@ public:
             pendingVertexBytes_ = 0;
         }
 
+        // Counts retained particle buffers and scratch images for resource diagnostics.
         UINT64 count() const noexcept
         {
             return (upload_ ? 1u : 0u) + (scratch_ ? 1u : 0u) + (original_ ? 1u : 0u);
@@ -144,6 +152,7 @@ public:
             return issued_;
         }
 
+        // Clears the previous recording's receipts before another stream is staged.
         void clearIssued() noexcept
         {
             issued_.clear();
@@ -152,6 +161,7 @@ public:
     private:
         friend class ParticlePass;
 
+        // Holds one validated particle batch and its resolved GPU bindings until the draw is issued.
         struct StagedDraw
         {
             level_particles::Phase phase = level_particles::Phase::Additive;
@@ -163,6 +173,7 @@ public:
             IssuedDraw row{};
         };
 
+        // Reuses or allocates the upload resource on the owning device for the staging byte range.
         HRESULT ensureUpload(ID3D12Device* device) noexcept
         {
             if (device == nullptr)
@@ -250,7 +261,7 @@ public:
         ID3D12Device* device_ = nullptr;
         std::vector<IssuedDraw> issued_;
         // Staged per-draw metadata for one view's single up-front upload.
-        // Phase 1/2 rows issue in record(); Phase 3 rows stay pending for
+        // Scene rows issue in record(); Distortion rows stay pending for
         // recordDistortion(), all pointing at disjoint immutable ranges.
         std::vector<StagedDraw> phase12_;
         std::vector<StagedDraw> distortion_;
@@ -259,9 +270,11 @@ public:
         UINT64 pendingVertexBytes_ = 0;
     };
 
+    // Starts without device state and keeps each pipeline variant under one owner.
     ParticlePass() = default;
     ParticlePass(const ParticlePass&) = delete;
     ParticlePass& operator=(const ParticlePass&) = delete;
+    // Releases the shader and index resources owned by the particle pass.
     ~ParticlePass() = default;
 
     // Pins the device and sampler parameters. A changed sampler after a
@@ -373,6 +386,7 @@ public:
     }
 
     D3D12_CPU_DESCRIPTOR_HANDLE thermalRtv{};
+    // Compiles the heat variant when first needed, separate from the main particle PSOs.
     HRESULT prepareHeat() {
         if (hot_[2][2]) return S_OK;
         Microsoft::WRL::ComPtr<ID3DBlob> ps;
@@ -390,13 +404,13 @@ public:
     }
 
     // Stages ALL stream phases into one up-front map with disjoint immutable
-    // vertex ranges, then issues Phase 1 (Additive) unchanged and Phase 2
-    // (Sorted) draws in stream order into Scene. Phase 3 metadata stays
+    // vertex ranges, then issues additive unchanged and sorted
+    // draws in stream order into Scene. Distortion metadata stays
     // pending in target for recordDistortion(); nothing is remapped or
     // overwritten while in flight. The caller must pass the Scene RTV,
     // camera depth DSV, Position SRV and ModelCache heap; all resources are
     // already in their required states.
-    // When transparent/meshes are both present, each Phase 2 draw is preceded
+    // When transparent/meshes are both present, each sorted draw is preceded
     // by exactly one TransparentPass::issueBefore() for the meshes below its
     // ordinal, plus one UINT_MAX flush after all draws (including the empty
     // fast paths); both absent keeps the particle-only path. Any other
@@ -744,11 +758,11 @@ public:
         }
     }
 
-    // Issues the pending Phase 3 (Distortion) draws into the caller's mask RTV
+    // Issues the pending distortion draws into the caller's mask RTV
     // using PSDistort, from the same per-view upload ranges staged by record().
     // Uses camera depth (LESS_EQUAL, no write), no cull and sampler s1 linear
     // wrap; restores nothing (the caller restores deferred state).
-    // When transparent/meshes are both present, each Phase 3 sprite is
+    // When transparent/meshes are both present, each distortion sprite is
     // preceded by exactly one TransparentPass::issueBefore() for the glass
     // meshes below its ordinal, plus one UINT_MAX flush after all sprites
     // (including the empty fast path). issuedCount counts sprites only;
@@ -888,6 +902,7 @@ public:
 
     // Receipt gate: issued rows must cover ALL stream phases in exact stream
     // order with matching phase, ordinal, blend, quad count and payload hashes.
+    // Checks the issued particle rows against the validated collection stream.
     static bool verifyReceipt(const Target& target,
         const level_particles::Stream& stream) noexcept
     {
@@ -920,6 +935,7 @@ public:
         return true;
     }
 
+    // Serializes the recorded particle rows for deterministic comparison.
     static std::string receipt(const Target& target)
     {
         std::string bytes;
@@ -942,11 +958,13 @@ public:
         return bytes;
     }
 
+    // Counts the retained shared quad index buffer for allocation receipts.
     UINT64 count() const noexcept
     {
         return quadIb_ ? 1u : 0u;
     }
 
+    // Releases particle PSOs and device resources after the caller has retired their use.
     void reset() noexcept
     {
         thermalRtv = {};
@@ -982,6 +1000,7 @@ public:
         D3D12_VIEWPORT viewport{};
         D3D12_RECT scissor{};
 
+        // Encodes the scene for gamma-space particle blending and arms restoration only after successful conversion.
         HRESULT begin(ParticlePass& owner, ID3D12GraphicsCommandList* commands,
             Target& held, ID3D12Resource* resource,
             D3D12_CPU_DESCRIPTOR_HANDLE view, const D3D12_VIEWPORT& area,
@@ -1004,6 +1023,7 @@ public:
             return S_OK;
         }
 
+        // Restores the scene encoding when an armed gamma-space draw scope closes.
         ~GammaScope()
         {
             if (pass != nullptr)
@@ -1059,6 +1079,7 @@ private:
         list->DrawInstanced(3, 1, 0, 0);
     }
 
+    // Creates the full-screen conversion PSO used around gamma-space particle blending.
     HRESULT createConvertPso(ID3D12Device* device, ID3DBlob* vs, ID3DBlob* ps,
         Microsoft::WRL::ComPtr<ID3D12PipelineState>& out)
     {
@@ -1128,12 +1149,14 @@ private:
             list->SetPipelineState(pso);
     }
 
+    // Discards partial device setup and preserves the failed HRESULT.
     HRESULT fail(HRESULT hr) noexcept
     {
         reset();
         return FAILED(hr) ? hr : E_FAIL;
     }
 
+    // Appends a receipt word in little-endian order.
     static void appendLe32(std::string& bytes, std::uint32_t value)
     {
         for (unsigned shift = 0; shift < 32; shift += 8)
@@ -1141,6 +1164,7 @@ private:
                 (value >> shift) & 0xffu));
     }
 
+    // Compiles an embedded native particle shader entry with strict shader warnings.
     static HRESULT compileStage(const char* entry, const char* profile,
         Microsoft::WRL::ComPtr<ID3DBlob>& out)
     {
@@ -1157,6 +1181,7 @@ private:
         return S_OK;
     }
 
+    // Checks the vertex shader signature and resources against the particle root layout.
     static HRESULT reflectVertex(ID3DBlob* code)
     {
         if (code == nullptr)
@@ -1218,6 +1243,7 @@ private:
         return S_OK;
     }
 
+    // Checks the main particle pixel shader's inputs and output before building its PSO.
     static HRESULT reflectPixelMain(ID3DBlob* code)
     {
         if (code == nullptr)
@@ -1258,6 +1284,7 @@ private:
             ? S_OK : HRESULT_FROM_WIN32(ERROR_NOT_SUPPORTED);
     }
 
+    // Checks the distortion pixel variant against the mask pipeline's reflected bindings.
     static HRESULT reflectPixelDistort(ID3DBlob* code)
     {
         if (code == nullptr)
@@ -1294,6 +1321,7 @@ private:
             ? S_OK : HRESULT_FROM_WIN32(ERROR_NOT_SUPPORTED);
     }
 
+    // Creates the root signature for particle textures and draw constants.
     HRESULT createRoot(ID3D12Device* device)
     {
         D3D12_DESCRIPTOR_RANGE range0{};
@@ -1378,6 +1406,7 @@ private:
             ? (FAILED(hr) ? hr : E_FAIL) : S_OK;
     }
 
+    // Builds the shared triangle indices used to draw consecutive particle quads.
     HRESULT createQuadIndices(ID3D12Device* device)
     {
         D3D12_HEAP_PROPERTIES heap{};
@@ -1421,6 +1450,7 @@ private:
         return S_OK;
     }
 
+    // Creates a particle graphics PSO for the requested blend and vertex variant.
     HRESULT createPso(ID3D12Device* device, ID3DBlob* vs, ID3DBlob* ps,
         D3D12_BLEND srcBlend, D3D12_BLEND destBlend, D3D12_CULL_MODE cull,
         Microsoft::WRL::ComPtr<ID3D12PipelineState>& out, bool thermal = false)
@@ -1492,7 +1522,7 @@ private:
             ? (FAILED(hr) ? hr : E_FAIL) : S_OK;
     }
 
-    // Phase 3 distortion mask PSO: PSDistort into RGBA8_UNORM, camera depth
+    // distortion mask PSO: PSDistort into RGBA8_UNORM, camera depth
     // LESS_EQUAL with writes disabled, the draw's cull mode and SRC_ALPHA / INV_SRC_ALPHA
     // ADD on RGB and A (write mask all channels). Sampler s1 stays linear wrap.
     HRESULT createDistortionPso(ID3D12Device* device, ID3DBlob* vs, ID3DBlob* ps,

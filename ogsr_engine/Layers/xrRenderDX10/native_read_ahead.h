@@ -1,5 +1,5 @@
 #pragma once
-// Leads 507 and 519. Native decodes a texture file on the main thread when a surface is first drawn.
+// Native decodes a texture file on the main thread when a surface is first drawn.
 // When the file isn't in memory, the game waits for the disk there. CTexture::Load runs for every
 // texture an object names, while the level loads and later in play, so it hands the file in here and
 // two background threads read it early. They keep no bytes; the decoder reads it again, from memory.
@@ -16,6 +16,7 @@ namespace native_read_ahead
 {
 constexpr std::uint64_t Limit = std::uint64_t{1} << 30; // bytes per level
 
+// Owns the per-level file queue and its one-time play-start receipt. The readers keep only file locations.
 struct State
 {
     read_ahead::Queue<CLocatorAPI::DiskPlace> queue{2, Limit, [] {
@@ -39,18 +40,21 @@ struct State
     bool reported{}; // the line at the start of play
 };
 
+// Returns the process-wide queue state, shared across level loads.
 inline State& state()
 {
     static State s;
     return s;
 }
 
+// Emits a read-ahead receipt with binary megabytes and elapsed milliseconds.
 inline void logTotals(const read_ahead::Totals& t, const char* what, const char* detail, double waited)
 {
     Msg("* R5READAHEAD %s=%s frame=%u files=%u mb=%.1f ms=%.0f skipped=%u left=%u left_mb=%.1f failed=%u over_limit=%u limit_mb=%llu wait_ms=%.1f", what, detail,
         Device.dwFrame, t.files, t.bytes / 1048576., t.ms, t.skipped, t.left, t.leftBytes / 1048576., t.failed, t.refused, Limit >> 20, waited);
 }
 
+// Records the fallback to demand I/O when Windows cannot start readers.
 inline void noThreads() { Msg("! R5READAHEAD off: Windows gave no thread, files are read when they are first drawn"); }
 
 // A texture an object named, or one frame of its sequence. Native only; other renderers never call it.
@@ -103,6 +107,7 @@ inline void stop(const char* reason)
         logTotals(state().queue.totals(), "stopped", reason, timer.GetElapsed_sec() * 1000.);
 }
 
+// Restarts the paused readers with their pending files still queued.
 inline void resume()
 {
     if (!state().queue.resume())
@@ -117,6 +122,7 @@ inline void levelUnload()
     state().reported = false;
 }
 
+// Joins the readers and closes their queue for the rest of the process.
 inline void quit()
 {
     stop("quit");

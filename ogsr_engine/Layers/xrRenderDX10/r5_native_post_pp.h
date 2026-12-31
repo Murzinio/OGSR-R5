@@ -11,6 +11,7 @@
 
 namespace r5::native
 {
+// Matches the embedded post-process shader's constant-buffer layout for one display draw.
 struct PostPpConstants
 {
     level_post_pp::UvRect rightUv;
@@ -26,9 +27,11 @@ struct PostPpConstants
 static_assert(sizeof(PostPpConstants) == 21 * sizeof(UINT));
 
 template<unsigned SlotCount>
+// Owns the pipeline used to reproduce the R4 final post-process pass on native output.
 class PostPpPass
 {
 public:
+    // Records the full-screen post draw using the scene and noise inputs for this slot.
     HRESULT record(ID3D12Device* device, ID3D12GraphicsCommandList* list, unsigned slot,
         ID3D12Resource* scene, ID3D12Resource* noise, ID3D12Resource* output,
         const level_post_pp::Settings& settings)
@@ -80,11 +83,13 @@ public:
         return S_OK;
     }
 
+    // Clears device-bound state after the caller has retired its use.
     void reset() { *this = PostPpPass{}; }
 
 private:
     static constexpr UINT kConstantCount = sizeof(PostPpConstants) / sizeof(UINT);
 
+    // Compiles the final post-process path and creates its pipeline for the destination format.
     HRESULT ensure(ID3D12Device* device, DXGI_FORMAT format)
     {
         if (pso_)

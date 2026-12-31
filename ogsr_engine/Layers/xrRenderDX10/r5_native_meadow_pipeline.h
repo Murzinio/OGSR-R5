@@ -83,14 +83,18 @@
 namespace r5::native
 {
 
+// Owns the grass and impostor pipeline variants and their shared descriptor layout.
 class MeadowPipeline
 {
 public:
+    // Starts without pipeline objects and keeps compiled state under one owner.
     MeadowPipeline() = default;
     MeadowPipeline(const MeadowPipeline&) = delete;
     MeadowPipeline& operator=(const MeadowPipeline&) = delete;
+    // Transfers prepared pipeline objects to another owner.
     MeadowPipeline(MeadowPipeline&&) noexcept = default;
     MeadowPipeline& operator=(MeadowPipeline&&) noexcept = default;
+    // Drops the device pipelines when the owner retires them.
     ~MeadowPipeline() = default;
 
     // Compiles the meadow sources for both variants, reflects the used
@@ -170,6 +174,7 @@ public:
         device_ = nullptr;
     }
 
+    // Borrows the meadow root signature for binding a prepared draw.
     ID3D12RootSignature* root() const noexcept
     {
         return root_.Get();
@@ -188,12 +193,14 @@ private:
     static constexpr UINT kMeadowBytes = 800;
     static constexpr UINT kMeadowVariables = 10;
 
+    // Clears incomplete pipeline setup and preserves a failed HRESULT.
     HRESULT fail(HRESULT hr) noexcept
     {
         reset();
         return FAILED(hr) ? hr : E_FAIL;
     }
 
+    // Compiles one grass or impostor shader entry for the requested stage.
     static HRESULT compileStage(const char* source, const char* entry,
         const char* profile, Microsoft::WRL::ComPtr<ID3DBlob>* out)
     {
@@ -211,6 +218,7 @@ private:
         return S_OK;
     }
 
+    // Describes a constant-buffer field whose reflected size or offset must match CPU packing.
     struct MemberCheck
     {
         const char* name;
@@ -290,6 +298,7 @@ private:
         return S_OK;
     }
 
+    // Describes one shader resource and register expected by the meadow root signature.
     struct BindingCheck
     {
         D3D_SHADER_INPUT_TYPE type;
@@ -334,6 +343,7 @@ private:
         return S_OK;
     }
 
+    // Obtains reflection metadata for a compiled stage so setup can verify the shader contract.
     static HRESULT reflectBlob(ID3DBlob* code,
         Microsoft::WRL::ComPtr<ID3D12ShaderReflection>& refl)
     {
@@ -437,6 +447,7 @@ private:
         return checkSet(refl.Get(), kWant, 5);
     }
 
+    // Creates the descriptor ranges, constant bindings and static samplers used by meadow draws.
     HRESULT createRoot(ID3D12Device* device)
     {
         D3D12_DESCRIPTOR_RANGE baseRange{};
@@ -537,6 +548,7 @@ private:
         return S_OK;
     }
 
+    // Fills the common deferred render-target, depth and shader state for both mesh types.
     void fillDeferred(D3D12_GRAPHICS_PIPELINE_STATE_DESC& desc,
         ID3DBlob* vs, ID3DBlob* ps,
         const D3D12_INPUT_ELEMENT_DESC* layout, UINT count,
@@ -602,6 +614,7 @@ private:
         desc.Flags = D3D12_PIPELINE_STATE_FLAG_NONE;
     }
 
+    // Creates the instanced grass PSO with the detail mesh and instance layout.
     HRESULT createGrass(ID3D12Device* device, ID3DBlob* vs, ID3DBlob* ps,
         Microsoft::WRL::ComPtr<ID3D12PipelineState>* out)
     {
@@ -632,6 +645,7 @@ private:
         return S_OK;
     }
 
+    // Creates the impostor quad PSO with the baked per-vertex layout.
     HRESULT createLod(ID3D12Device* device, ID3DBlob* vs, ID3DBlob* ps,
         Microsoft::WRL::ComPtr<ID3D12PipelineState>* out)
     {

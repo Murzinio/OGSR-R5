@@ -8,7 +8,7 @@ namespace r5::native {
 
 inline const char* gFailFile = nullptr;
 inline int gFailLine = 0;
-
+// Records the source basename and line to identify the native call behind a propagated HRESULT.
 inline HRESULT failSite(const char* file, int line) noexcept
 {
     for (const char* p = file; *p; ++p)

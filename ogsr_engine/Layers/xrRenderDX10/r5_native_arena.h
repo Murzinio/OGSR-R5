@@ -70,15 +70,21 @@ struct Table
     UINT count;
 };
 
+// Owns persistently mapped upload pages and shader-visible descriptor storage for one frame slot.
+// The slot owner waits for GPU retirement before rewinding and reusing them.
 class FrameArena
 {
 public:
+    // Starts with no device storage so a frame slot can be created before device setup.
     FrameArena() = default;
+    // Unmaps and releases owned storage through reset().
     ~FrameArena() { reset(); }
 
+    // Keeps each mapped page and descriptor heap under one owner.
     FrameArena(const FrameArena&) = delete;
     FrameArena& operator=(const FrameArena&) = delete;
 
+    // Transfers mapped pages and cursors to another owner and disarms the source.
     FrameArena(FrameArena&& other) noexcept
         : upload_(std::move(other.upload_))
         , heap_(std::move(other.heap_))
@@ -359,6 +365,7 @@ public:
     // Telemetry accessors: current allocation cursors. Both rewind to zero
     // on begin() and read zero on an uninitialized or reset arena.
     UINT64 usedBytes() const { return filled_ + cursor_; }
+    // Reports descriptors consumed in the active slot, in heap entries.
     UINT64 usedDescriptors() const { return descriptorUsed_; }
 
     // Full teardown (valid after idle only); safe on an empty arena.
@@ -387,10 +394,12 @@ public:
     }
 
 private:
+    // Checks the alignment precondition for padding offsets with a bit mask.
     static bool IsPow2(UINT64 value) { return value != 0 && (value & (value - 1)) == 0; }
 
     static constexpr size_t kMaxPages = 16;
 
+    // Holds one persistently mapped upload allocation and its byte cursor.
     struct Page
     {
         Microsoft::WRL::ComPtr<ID3D12Resource> resource;

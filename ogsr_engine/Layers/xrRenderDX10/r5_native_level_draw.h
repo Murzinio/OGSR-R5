@@ -32,6 +32,7 @@
 namespace r5::native
 {
 
+// Runs the native level draw diagnostic from collected view packets and owns its output readbacks.
 class LevelDiagnostic
 {
 public:
@@ -40,10 +41,12 @@ public:
     static constexpr UINT64 kMaxViewReadbackBytes = 256ull * 1024ull * 1024ull;
     static constexpr std::size_t kMaxDrawsPerView = 4096;
 
+    // Starts without queued views and keeps the recording receipt under one owner.
     LevelDiagnostic() = default;
     LevelDiagnostic(const LevelDiagnostic&) = delete;
     LevelDiagnostic& operator=(const LevelDiagnostic&) = delete;
 
+    // Accepts a view for the diagnostic only before submission and before the request has completed.
     HRESULT enqueue(const level_view::View& view, const r5::LevelDrawOptions& options = {})
     {
         if (done_)
@@ -93,6 +96,7 @@ public:
         return S_OK;
     }
 
+    // Records the queued views and their copies when the diagnostic has eligible work.
     HRESULT record(ID3D12Device* device, ID3D12GraphicsCommandList* list, FrameArena* arena)
     {
         if (done_)
@@ -132,6 +136,7 @@ public:
         return S_OK;
     }
 
+    // Associates recorded diagnostic work with the caller's submitted fence.
     HRESULT commit(UINT64 signalled)
     {
         if (done_ || pendingFence_ != 0)
@@ -148,6 +153,7 @@ public:
         return S_OK;
     }
 
+    // Latches an aborted recording if prepared work was never submitted.
     void abandon()
     {
         if (done_ || pendingFence_ != 0)
@@ -156,6 +162,7 @@ public:
             poison(E_ABORT);
     }
 
+    // Keeps the first failed diagnostic HRESULT for collection and teardown.
     HRESULT poison(HRESULT hr)
     {
         if (FAILED(hr) && SUCCEEDED(brokenHr_))
@@ -163,6 +170,7 @@ public:
         return hr;
     }
 
+    // Collects the submitted output only once its fence has completed.
     HRESULT collect(UINT64 completed)
     {
         if (FAILED(brokenHr_))
@@ -185,6 +193,7 @@ public:
         return S_OK;
     }
 
+    // Finishes a pending diagnostic after the queue is drained and reports unsubmitted views.
     HRESULT drain(UINT64 completed)
     {
         if (FAILED(brokenHr_))
@@ -196,6 +205,7 @@ public:
         return collect(completed);
     }
 
+    // Discards the queued views, GPU allocations and completion state.
     void reset()
     {
         resetResources();
@@ -208,9 +218,11 @@ public:
         brokenHr_ = S_OK;
     }
 
+    // Returns the latched failure for the caller's shutdown receipt.
     HRESULT failure() const { return brokenHr_; }
 
 private:
+    // Holds one view's render images, readback mappings and copy footprints through retirement.
     struct Target
     {
         Microsoft::WRL::ComPtr<ID3D12Resource> id;
@@ -234,6 +246,7 @@ private:
         std::vector<level_view::Draw> issued;
     };
 
+    // Supplies the matrix and draw identifiers consumed by the diagnostic shaders.
     struct Constants
     {
         float viewProjection[16];
@@ -244,6 +257,7 @@ private:
     };
     static_assert(sizeof(Constants) == 80);
 
+    // Rejects out-of-range view dimensions or malformed draw packets before allocation.
     static HRESULT validateView(const level_view::View& view) noexcept
     {
         if (view.width == 0 || view.height == 0 || view.width > kMaxViewDimension ||
@@ -272,6 +286,7 @@ private:
         return S_OK;
     }
 
+    // Validates the requested fault mode and its parameters before recording the diagnostic.
     static HRESULT validateOptions(
         const level_view::View& view, const r5::LevelDrawOptions& options) noexcept
     {
@@ -298,6 +313,7 @@ private:
         }
     }
 
+    // Compiles the diagnostic shaders and builds the pipeline cache for the device.
     HRESULT ensurePipeline(ID3D12Device* device)
     {
         if (cache_)
@@ -342,6 +358,7 @@ private:
         return S_OK;
     }
 
+    // Describes the level vertex stream and fixed render state shared by the diagnostic pipelines.
     void fillPipelineDesc(D3D12_GRAPHICS_PIPELINE_STATE_DESC& desc) const
     {
         static const D3D12_INPUT_ELEMENT_DESC input[] = {
@@ -397,6 +414,7 @@ private:
         desc.SampleDesc.Quality = 0;
     }
 
+    // Creates output descriptor heaps and the targets for both diagnostic views.
     HRESULT createTargets(ID3D12Device* device)
     {
         D3D12_DESCRIPTOR_HEAP_DESC heap{};
@@ -440,6 +458,7 @@ private:
         return S_OK;
     }
 
+    // Allocates one view's render and readback resources using its requested pixel extent.
     HRESULT createTarget(ID3D12Device* device, std::size_t index)
     {
         const level_view::View& view = views_[index];
@@ -535,6 +554,7 @@ private:
         return mapReadback(target.depthReadback.Get(), target.depthBytes, &target.depthCpu);
     }
 
+    // Records the view's validated draw stream into its diagnostic render targets.
     HRESULT recordView(ID3D12GraphicsCommandList* list, FrameArena* arena, std::size_t index)
     {
         const level_view::View& view = views_[index];
@@ -636,6 +656,7 @@ private:
         return S_OK;
     }
 
+    // Copies the diagnostic images into readbacks and transitions their render resources for copy access.
     HRESULT copyTargets(ID3D12GraphicsCommandList* list)
     {
         D3D12_RESOURCE_BARRIER barriers[6]{};
@@ -662,6 +683,7 @@ private:
         return S_OK;
     }
 
+    // Writes retired readback planes and draw receipts to the configured output files.
     HRESULT writeOutputs()
     {
         if (targets_.size() != 2 || views_.size() != 2 || pendingFence_ == 0)
@@ -743,6 +765,7 @@ private:
         return hr;
     }
 
+    // Joins the output directory with a diagnostic file name using a Windows separator.
     static std::wstring filePath(
         const std::wstring& directory, const wchar_t* view, const wchar_t* suffix)
     {
@@ -754,6 +777,7 @@ private:
         return path;
     }
 
+    // Serializes the view's draw rows in their submitted order for comparison.
     static std::string receipt(const std::vector<level_view::Draw>& draws)
     {
         std::string text;
@@ -773,6 +797,7 @@ private:
         return text;
     }
 
+    // Writes tightly packed pixel rows from a mapped readback that can contain alignment padding.
     static HRESULT writeTexture(HANDLE file, const BYTE* cpu,
         const D3D12_SUBRESOURCE_FOOTPRINT& footprint, UINT width, UINT height)
     {
@@ -795,6 +820,7 @@ private:
         return size.QuadPart == static_cast<LONGLONG>(tightRow * height) ? S_OK : E_FAIL;
     }
 
+    // Writes a byte range in chunks small enough for WriteFile and rejects incomplete writes.
     static HRESULT writeBytes(HANDLE file, const void* data, std::size_t bytes)
     {
         const auto* cursor = static_cast<const BYTE*>(data);
@@ -815,6 +841,7 @@ private:
         return S_OK;
     }
 
+    // Writes the payload and checks its final file length against the intended byte count.
     static HRESULT writeFileContents(HANDLE file, const void* data, std::size_t bytes)
     {
         HRESULT hr = writeBytes(file, data, bytes);
@@ -826,6 +853,7 @@ private:
         return size.QuadPart == static_cast<LONGLONG>(bytes) ? S_OK : E_FAIL;
     }
 
+    // Builds a two-dimensional texture description for one diagnostic plane.
     static D3D12_RESOURCE_DESC textureDesc(
         UINT width, UINT height, DXGI_FORMAT format, D3D12_RESOURCE_FLAGS flags)
     {
@@ -842,6 +870,7 @@ private:
         return desc;
     }
 
+    // Allocates a committed texture with the caller-provided clear value and initial state.
     static HRESULT createTexture(ID3D12Device* device, const D3D12_HEAP_PROPERTIES* heap,
         const D3D12_RESOURCE_DESC& desc, D3D12_RESOURCE_STATES state,
         const D3D12_CLEAR_VALUE* clear, ID3D12Resource** out)
@@ -850,6 +879,7 @@ private:
             heap, D3D12_HEAP_FLAG_NONE, &desc, state, clear, IID_PPV_ARGS(out));
     }
 
+    // Allocates a copy destination in CPU-visible readback memory.
     static HRESULT createReadback(ID3D12Device* device, UINT64 bytes, ID3D12Resource** out)
     {
         D3D12_HEAP_PROPERTIES heap{};
@@ -868,6 +898,7 @@ private:
             D3D12_RESOURCE_STATE_COPY_DEST, nullptr, IID_PPV_ARGS(out));
     }
 
+    // Maps a bounded readback range only after the caller can read the command results.
     static HRESULT mapReadback(ID3D12Resource* resource, UINT64 bytes, BYTE** out)
     {
         if (resource == nullptr || out == nullptr || bytes > SIZE_MAX)
@@ -882,6 +913,7 @@ private:
         return S_OK;
     }
 
+    // Queries the device's aligned row footprint for a diagnostic texture.
     static HRESULT footprint(ID3D12Device* device, const D3D12_RESOURCE_DESC& desc,
         D3D12_SUBRESOURCE_FOOTPRINT& out, UINT& rows, UINT64& bytes)
     {
@@ -902,6 +934,7 @@ private:
         return S_OK;
     }
 
+    // Computes a descriptor address by advancing the device stride for each index.
     static D3D12_CPU_DESCRIPTOR_HANDLE offset(
         D3D12_CPU_DESCRIPTOR_HANDLE base, UINT stride, std::size_t index)
     {
@@ -909,6 +942,7 @@ private:
         return base;
     }
 
+    // Builds a whole-texture barrier for the diagnostic render and copy passes.
     static D3D12_RESOURCE_BARRIER transition(
         ID3D12Resource* resource, D3D12_RESOURCE_STATES before,
         D3D12_RESOURCE_STATES after)
@@ -922,6 +956,7 @@ private:
         return barrier;
     }
 
+    // Records a texture-to-readback copy using the precomputed placed footprint.
     static void copyTexture(ID3D12GraphicsCommandList* list, ID3D12Resource* readback,
         UINT64 offset, const D3D12_SUBRESOURCE_FOOTPRINT& footprint,
         ID3D12Resource* source)
@@ -937,12 +972,14 @@ private:
         list->CopyTextureRegion(&destination, 0, 0, 0, &src, nullptr);
     }
 
+    // Latches the failure and returns it to the caller.
     HRESULT poisonResult(HRESULT hr)
     {
         poison(hr);
         return hr;
     }
 
+    // Unmaps all CPU verification pointers before releasing their buffers and targets.
     void resetResources()
     {
         for (Target& target : targets_)

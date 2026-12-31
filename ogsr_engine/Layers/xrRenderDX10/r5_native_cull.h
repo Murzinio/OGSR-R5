@@ -18,6 +18,7 @@
 
 namespace r5 {
 
+// Matches the R4 opaque rasterizer for native-only draws and preserves two-sided rendering in hybrid mode.
 inline D3D12_CULL_MODE sceneCullMode()
 {
     return r5_audit::nativeOnlyRequested() ? D3D12_CULL_MODE_BACK : D3D12_CULL_MODE_NONE;

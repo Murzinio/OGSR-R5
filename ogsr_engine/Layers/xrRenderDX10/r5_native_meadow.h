@@ -98,6 +98,7 @@
 namespace r5::native
 {
 
+// Records the native grass and impostor draws that replace R4 DetailManager and r_dsgraph_render_lods for this view.
 class MeadowPass
 {
 public:
@@ -122,12 +123,15 @@ public:
     static_assert(sizeof(level_meadow::Vertex) == 24,
         "meadow Vertex must stay 24 bytes");
 
+    // Owns one view's prepared instance uploads and descriptors until its frame slot retires.
     class Target
     {
     public:
+        // Starts without a prepared stream and keeps its upload mappings under one owner.
         Target() = default;
         Target(const Target&) = delete;
         Target& operator=(const Target&) = delete;
+        // Transfers the upload mappings and their draw metadata to another view target.
         Target(Target&& other) noexcept
         {
             *this = std::move(other);
@@ -156,6 +160,7 @@ public:
             }
             return *this;
         }
+        // Unmaps and releases the prepared GPU storage after the frame owner is done with it.
         ~Target() = default;
 
         // Releases the SRV heap and the upload buffer. Call only while the
@@ -189,6 +194,7 @@ public:
     private:
         friend class MeadowPass;
 
+        // Unmaps the upload before releasing its resource and cached descriptor state.
         void releaseResources() noexcept
         {
             if (upload_ && uploadCpu_ != nullptr)
@@ -215,11 +221,13 @@ public:
         std::vector<std::uint32_t> issued_;
     };
 
+    // Starts without device objects and keeps the mesh and shader state together under one owner.
     MeadowPass() = default;
     MeadowPass(const MeadowPass&) = delete;
     MeadowPass& operator=(const MeadowPass&) = delete;
     MeadowPass(MeadowPass&&) noexcept = default;
     MeadowPass& operator=(MeadowPass&&) noexcept = default;
+    // Releases the device-bound meadow resources.
     ~MeadowPass() = default;
 
     // Releases the pipeline, the baked quad index buffer and every cached
@@ -316,6 +324,7 @@ public:
     }
 
 private:
+    // Caches immutable grass mesh data by its verified geometry key.
     struct MeshEntry
     {
         const level_meadow::Mesh* key = nullptr;
@@ -327,6 +336,7 @@ private:
         UINT64 bytes = 0;
     };
 
+    // Carries a resolved image resource and description for a later descriptor write.
     struct StagedImage
     {
         ID3D12Resource* resource = nullptr; // borrowed; never stored
@@ -336,6 +346,7 @@ private:
     static constexpr std::uint64_t kFnvBasis = 14695981039346656037ULL;
     static constexpr std::uint64_t kFnvPrime = 1099511628211ULL;
 
+    // Adds a float's exact bits, in little-endian order, to the meadow receipt.
     static void fnvFloatLe(float value, std::uint64_t& state) noexcept
     {
         std::uint32_t bits = 0;
@@ -347,6 +358,7 @@ private:
         }
     }
 
+    // Adds one 32-bit word to the receipt in little-endian order.
     static void fnvU32Le(std::uint32_t value, std::uint64_t& state) noexcept
     {
         for (int b = 0; b < 4; ++b)
@@ -398,6 +410,7 @@ private:
         return state;
     }
 
+    // Rejects a null or nonfinite matrix-sized input before shader constant packing.
     static bool finite16(const float* values) noexcept
     {
         if (values == nullptr)
@@ -410,6 +423,7 @@ private:
         return true;
     }
 
+    // Checks the four-word vector input before use in the draw packet.
     static bool finite4(const float* values) noexcept
     {
         if (values == nullptr)
@@ -418,6 +432,7 @@ private:
             std::isfinite(values[2]) && std::isfinite(values[3]);
     }
 
+    // Checks the three coordinates consumed by the shader for finite values.
     static bool finite3(const float* values) noexcept
     {
         if (values == nullptr)
@@ -426,11 +441,13 @@ private:
             std::isfinite(values[2]);
     }
 
+    // Rounds a byte offset up to the upload alignment required by the command.
     static UINT64 alignUp(UINT64 value, UINT64 align) noexcept
     {
         return (value + align - 1ull) / align * align;
     }
 
+    // Allocates a CPU-visible upload buffer for the staged draw data.
     static HRESULT createUpload(ID3D12Device* device, UINT64 bytes,
         Microsoft::WRL::ComPtr<ID3D12Resource>& out)
     {
@@ -532,6 +549,7 @@ private:
         return S_OK;
     }
 
+    // Returns the immutable mesh entry associated with a matching key, if staged.
     const MeshEntry* findMesh(const level_meadow::Mesh* key) const noexcept
     {
         for (const MeshEntry& entry : meshes_)
@@ -645,12 +663,14 @@ private:
         return S_OK;
     }
 
+    // Appends a word to the draw receipt; the caller owns allocation-failure handling.
     static void appendU32(std::vector<std::uint32_t>& out,
         std::uint32_t value)
     {
         out.push_back(value); // may throw; caller maps to E_OUTOFMEMORY
     }
 
+    // Splits a 64-bit receipt field into low and high 32-bit words.
     static void appendU64(std::vector<std::uint32_t>& out, std::uint64_t value)
     {
         out.push_back(static_cast<std::uint32_t>(value & 0xFFFFFFFFull));
@@ -684,6 +704,7 @@ private:
         return S_OK;
     }
 
+    // Writes a shader-visible colour view for a resolved material image.
     static void writeImage2d(ID3D12Device* device, const StagedImage& image,
         D3D12_CPU_DESCRIPTOR_HANDLE dst)
     {
@@ -699,6 +720,7 @@ private:
         device->CreateShaderResourceView(image.resource, &view, dst);
     }
 
+    // Validates the meadow packet and stages all resources before any grass or impostor draw can use them.
     HRESULT stage(ID3D12Device* device, ID3D12GraphicsCommandList* list,
         Target& target, const level_view::View& view, const ModelCache& models,
         const D3D12_CPU_DESCRIPTOR_HANDLE* rtvs, D3D12_CPU_DESCRIPTOR_HANDLE dsv,
@@ -977,7 +999,7 @@ private:
         const D3D12_VIEWPORT viewport{ 0.0f, 0.0f,
             static_cast<float>(view.width), static_cast<float>(view.height),
             0.0f, 1.0f };
-        // N8 M1 round 5: PiP grass rasterizes only inside the
+        // PiP grass rasterizes only inside the
         // published sampling bounds (validity already enforced by
         // the view recorder before this pass runs).
         D3D12_RECT scissor{ 0, 0, static_cast<LONG>(view.width),

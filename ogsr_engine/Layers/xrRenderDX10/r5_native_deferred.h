@@ -1,17 +1,9 @@
 #pragma once
 #include "../../Include/r5_diag_gate.h"
 
-// r5_native_deferred.h — N7 M1 deferred-lighting pass (Worker A).
+// r5_native_deferred.h — deferred-lighting pass.
 //
 // Author — Muse Spark 1.3 (T3 Code harness).
-// N7 M4 particle insertion by DeepSeek V4.1 Flash (OpenCode, T3 Code).
-// N7 M4 Phase 3 distortion mask and combine by DeepSeek V4.1 Flash (OpenCode, T3 Code).
-// N7 M4 Vertex forward insertion by DeepSeek V4.1 Flash (OpenCode Go).
-// N7 M4 Water forward snapshot integration by DeepSeek V4.1 Flash (OpenCode Go).
-// N7 M4 emissive integration by Muse Spark 1.3 (T3 Code harness).
-// N7 M4 transparent live/deferred wiring by Muse Spark 1.3 (T3 Code harness).
-// N7 M4 local-light shadow + projected cookie by Muse Spark 1.3 (T3 Code harness).
-// N7 M4 second projected cookie (cookie2) by Muse Spark 1.3 (T3 Code harness).
 //
 // Standalone header-only unit. No PCH, no engine includes — only the
 // Windows SDK, WRL and the C++ standard library, plus the real target,
@@ -56,10 +48,10 @@
 // pixels are discarded so the sky survives), PSDisplay into the
 // caller-owned RGBA8_UNORM displayRtv (a distinct resource). Between
 // Resolve and Display the sampled Lit/Transparent/BloomInput boundaries
-// bracket Phase 1/2 particles (Scene) and the Phase 3 distortion mask
+// bracket scene particles and the distortion mask
 // clear/draw/capture/combine into Scene before BloomInput. Between the
 // shadow/camera restore and the Accum-to-Resolve transition, the
-// emissive/lamp draws run into the Accum plane (plus the main-view bloom
+// Emissive and lamp draws run into the Accum plane (plus the main-view bloom
 // plane) via the caller's EmissivePass: on sampled views the pre-emission
 // Accum is captured first, then the pass records, then the main view
 // captures bloom. The deferred heap/root, triangle list and
@@ -161,6 +153,8 @@ struct LocalBatchDraw
     HRESULT (*render)(void* context, std::uint32_t batch);
 };
 
+// Records the native deferred light and display passes that consume the view's G-buffer.
+// R4 performs the corresponding accumulation and resolve in accum_direct, accum_spot and phase_combine.
 class DeferredPass
 {
 public:
@@ -175,9 +169,11 @@ public:
     // never mapped for reading.
     struct Upload
     {
+        // Starts with no mapped upload memory. The upload owner is unique per frame slot.
         Upload() = default;
         Upload(const Upload&) = delete;
         Upload& operator=(const Upload&) = delete;
+        // Transfers the upload mappings to a new slot owner.
         Upload(Upload&& other) noexcept { *this = std::move(other); }
         Upload& operator=(Upload&& other) noexcept
         {
@@ -190,6 +186,7 @@ public:
             }
             return *this;
         }
+        // Unmaps slot storage when its owner releases it.
         ~Upload() = default;
 
     private:
@@ -199,9 +196,11 @@ public:
         ID3D12Device* device_ = nullptr; // creating device; non-owned
     };
 
+    // Keeps the device-bound pipelines under one owner.
     DeferredPass() = default;
     DeferredPass(const DeferredPass&) = delete;
     DeferredPass& operator=(const DeferredPass&) = delete;
+    // Releases the device-bound pipeline state.
     ~DeferredPass() = default;
 
     // Records Accum -> Resolve -> Display for one view. All pointers
@@ -226,7 +225,7 @@ public:
     void setDisplayLinear(bool linear) { displayLinear_ = linear; }
     // Native-only: forward draws and water blend into the encoded Scene, as in R4.
     void setForwardEncoded(bool encoded) { forwardEncoded_ = encoded; }
-    // N8 M1 round 5: PiP views resolve only inside the published
+    // PiP views resolve only inside the published
     // sampling bounds; nullptr restores the full-target scissor.
     void setScissorOverride(const D3D12_RECT* rect)
     {
@@ -235,6 +234,7 @@ public:
             scissorOverride_ = *rect;
     }
 
+    // Records lighting and resolve into caller-owned targets. Returns the first failed resource, binding or recording operation.
     HRESULT record(ID3D12Device* device, ID3D12GraphicsCommandList* list,
         LightTargets& targets, ID3D12Resource* id,
         D3D12_CPU_DESCRIPTOR_HANDLE displayRtv,
@@ -350,7 +350,7 @@ public:
             {
                 return E_INVALIDARG;
             }
-            // N7 M4 transparent: pass, per-view target and shared cache
+            // The transparent pass, per-view target and shared cache
             // travel together and only with an active particle context
             // (transparent implies forward implies particles, enforced by
             // the live gates; the particle calls below own both flushes).
@@ -363,7 +363,7 @@ public:
             }
             if (transparentPass != nullptr && particlePass == nullptr)
                 return E_INVALIDARG;
-            // N7 M4 emissive: the stream rides on forwardView and is real
+            // The emissive stream rides on forwardView and is real
             // exactly when the forward stream is active with a matching
             // generation. Validated here (inspect false, inactive too) so
             // a stale view fails closed before anything is recorded; the
@@ -396,7 +396,7 @@ public:
                     return E_INVALIDARG;
                 }
             }
-            // N7 M4 transparent: the stream rides on forwardView trailing
+            // The stream rides on forwardView trailing
             // View::transparent and is real exactly when the emissive
             // stream is active with a matching generation. Validated here
             // (inspect false, active only — inactive views keep nulls and
@@ -427,7 +427,7 @@ public:
                     return E_INVALIDARG;
                 }
             }
-            // N7 M4 local light: the stream rides on forwardView trailing
+            // Local light: the stream rides on forwardView trailing
             // View::local and is armed exactly with the emissive context
             // (forward active). Validated here (inspect false, inactive
             // too) so a stale view fails closed before anything records.
@@ -641,7 +641,7 @@ public:
             writeShadowSrvs(device, targets, shadow);
             writeCameraDepthSrv(device, targets,
                 receiver.active ? cameraDepth : nullptr);
-            // N7 M4 local slots: real depth array + borrowed cookies only
+            // Local slots: real depth array + borrowed cookies only
             // on an active nonempty stream, initialized nulls otherwise.
             // Both cookies stay ModelCache-resident: never transitioned.
             writeLocalDepthSrv(device, targets, localDepth);
@@ -850,7 +850,7 @@ public:
                 list->ResourceBarrier(1, &restoreLocal);
             }
 
-            // N7 M4 emissive/lamp draws run into Accum (plus the
+            // Emissive and lamp draws run into Accum (plus the
             // main-view bloom plane) between the shadow/camera restore
             // and Resolve. The viewport/scissor are the caller's, Accum
             // is still a render target and the camera depth is
@@ -952,7 +952,7 @@ public:
             // FP16 Scene boundary independently. Every copy returns Scene
             // to RENDER_TARGET before the next insertion point. Live
             // phase 1/2 particles run between Lit and Transparent on all
-            // active views, sampled or not; Phase 3 distortion runs between
+            // active views, sampled or not; particle distortion runs between
             // Transparent and BloomInput into the dedicated mask and is
             // combined into Scene before BloomInput.
             if (fxCapture != nullptr)
@@ -989,7 +989,7 @@ public:
                 list->RSSetScissorRects(1, &scissor);
                 list->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
             }
-            // N7 M4 priority-one Vertex + Water forward draws run after the
+            // Priority-one Vertex + Water forward draws run after the
             // Lit capture and before the phase 1 particle draws, on every FX
             // view sampled or not. When water draws are present Scene is
             // snapshotted once (COPY_SOURCE, then restored to RT and the
@@ -1066,7 +1066,7 @@ public:
                 if (FAILED(forwardHr))
                     return forwardHr;
             }
-            // N7 M4 transparent: begin once after the forward draws and
+            // Begin once after the forward draws and
             // before the particle calls below, on every active view
             // (sampled or not). The pass resolves staged assets through
             // the shared ModelCache, the emissive ShadowModels and the
@@ -1152,10 +1152,10 @@ public:
                 if (FAILED(captureHr))
                     return captureHr;
             }
-            // N7 M4 transparent glass (family 6) enters this cleared mask
+            // Transparent glass (family 6) enters this cleared mask
             // merged by ordinal with particlePass->recordDistortion()
             // below, before capture/combine and BloomInput; the pass
-            // pointers ride both particle calls. Particle Phase 3 rows
+            // pointers ride both particle calls. Particle distortion rows
             // issue here in stream order alongside the glass meshes.
             if (particlePass != nullptr)
             {
@@ -1296,12 +1296,12 @@ public:
         sunTarget_ = target;
         sunInputs_ = inputs;
     }
-    // Lead 569: with the sun mode selected, this pass owns its combine pipeline before the first ray.
+    // With the sun mode selected, this pass owns its combine pipeline before the first ray.
     HRESULT prepareVolumetric(ID3D12Device* device) { return volumetric_.ensure(device); }
 
     // Where the next record sums the lamps' light cones; null draws none.
     void setCones(ConeTarget* cones) noexcept { cones_ = cones; }
-    // Lead 569: with the option on, this pass owns its cone and combine pipelines before the first cone.
+    // With the option on, this pass owns its cone and combine pipelines before the first cone.
     HRESULT prepareCones(ID3D12Device* device)
     {
         const HRESULT hr = conePass_.ensure(device);
@@ -1319,6 +1319,7 @@ public:
         stormBlur_ = nullptr;
     }
 
+    // Drops all deferred PSOs and shared state after the caller has retired their use.
     void reset() noexcept
     {
         psoAccum_.Reset();
@@ -1350,6 +1351,7 @@ public:
 private:
     struct detail
     {
+        // Transitions the entire resource at a lighting pass's producer-consumer boundary.
         static D3D12_RESOURCE_BARRIER transition(ID3D12Resource* resource,
             D3D12_RESOURCE_STATES before, D3D12_RESOURCE_STATES after)
         {
@@ -1364,7 +1366,7 @@ private:
         }
 
         // One frozen shader binding: exact register, class, shape and
-        // byte size. SRV names are Worker C's; the contract pins their
+        // byte size. The contract pins SRV
         // registers, not their spellings, so only cbuffer names match.
         struct FrozenBinding
         {
@@ -1421,6 +1423,7 @@ private:
                 4 /*TEXTURE2D*/, 0 }, // t16 sky copy (Resolve, M3)
         };
 
+        // Looks up an allowed shader binding by resource kind and register index.
         static const FrozenBinding* find(UINT type, UINT slot) noexcept
         {
             for (const FrozenBinding& frozen : kFrozen)
@@ -1534,6 +1537,7 @@ private:
             }
         }
 
+        // Checks the reflected shader signature for the required system-value semantic.
         static bool hasSystemValue(ID3D11ShaderReflection* reflection,
             bool input, const char* semantic, UINT semanticIndex) noexcept
         {
@@ -1597,6 +1601,7 @@ private:
         }
     };
 
+    // Builds and validates the deferred pipeline suite for a single device on first use.
     HRESULT ensure(ID3D12Device* device)
     {
         if (device == nullptr)
@@ -1653,7 +1658,7 @@ private:
         return S_OK;
     }
 
-    // Strictness + O3 for every entry point; Worker C publishes the
+    // Compile each entry with strict checks and level-three optimization using the
     // declarations and constants first, this unit prepends the shared
     // G-buffer packing math.
     static HRESULT compile(Microsoft::WRL::ComPtr<ID3DBlob>& vs,
@@ -1671,6 +1676,7 @@ private:
                 level_deferred::source;
             constexpr UINT flags = D3DCOMPILE_ENABLE_STRICTNESS |
                 D3DCOMPILE_OPTIMIZATION_LEVEL3;
+            // Names a shader entry, its target profile and the destination bytecode pointer.
             struct Job
             {
                 const char* entry;
@@ -1739,6 +1745,7 @@ private:
                 return E_INVALIDARG;
             }
 
+            // Pairs a compiled shader with the required and forbidden masks for reflection checks.
             struct Entry
             {
                 ID3DBlob* code;
@@ -1790,6 +1797,7 @@ private:
         }
     }
 
+    // Creates the root signature shared by the accumulation, resolve and display draws.
     static HRESULT createRootSignature(ID3D12Device* device,
         Microsoft::WRL::ComPtr<ID3D12RootSignature>& root)
     {
@@ -1914,6 +1922,7 @@ private:
         }
     }
 
+    // Populates the common full-screen graphics PSO fields; callers select the shader and target formats.
     static void fillDesc(D3D12_GRAPHICS_PIPELINE_STATE_DESC& desc,
         ID3D12RootSignature* root, ID3DBlob* vs, ID3DBlob* ps,
         DXGI_FORMAT rtv)
@@ -1988,6 +1997,7 @@ private:
         desc.SampleDesc.Count = 1;
     }
 
+    // Creates the PSOs used by the lighting, resolve and display stages.
     static HRESULT createPipelines(ID3D12Device* device,
         ID3D12RootSignature* root, ID3DBlob* vs, ID3DBlob* psAccum,
         ID3DBlob* psResolve, ID3DBlob* psDisplay, ID3DBlob* psDisplayLinear,
@@ -2031,7 +2041,7 @@ private:
                 &desc, IID_PPV_ARGS(&display));
             if (FAILED(hr) || !display)
                 return FAILED(hr) ? hr : E_FAIL;
-            // N8 M1 FP16 fix: under -level_grade_present the linear
+            // FP16 fix: under -level_grade_present the linear
             // display write stays FP16 until the grade conversion.
             // Exact argv token, never substring: the backend and the
             // bridge must never disagree about the mode (round 5).
@@ -2096,6 +2106,7 @@ private:
     static_assert(kLocalRowShadowOff + 64 == kLocalRowLmapOff &&
             kLocalRowLmapOff + 64 == kLocalRowBytes,
         "t14 row must pack edge, shadow columns and lmap columns");
+    // Carries the receiver-side lighting and shadow parameters uploaded for one view.
     struct ReceiverConstants
     {
         float volume[3][16];
@@ -2110,6 +2121,7 @@ private:
     static_assert(offsetof(ReceiverConstants, active) == 384);
     static_assert(offsetof(ReceiverConstants, samples) == 388);
 
+    // Reuses or allocates the mapped upload and descriptor storage needed by this recording slot.
     static HRESULT ensureUpload(ID3D12Device* device, Upload& upload)
     {
         if (device == nullptr)
@@ -2163,8 +2175,8 @@ private:
         }
     }
 
-    // Environment cubemaps arrive as DEFAULT-heap textures uploaded by
-    // Worker W from validated level_weather cube images, so the caps
+    // Environment cubemaps arrive in default-heap textures from
+    // validated level_weather cube images, so the caps
     // mirror that validation: square, weather image edge cap (4096),
     // single mip, no MSAA, six faces, shader-readable, and one of the
     // UNORM formats the weather pass samples (BC1/2/3, RGBA8, BGRA8).
@@ -2172,6 +2184,7 @@ private:
     // Null or mismatched resources fail closed with E_INVALIDARG.
     static constexpr UINT kMaxEnvEdge = 4096;
 
+    // Checks that the environment image matches the expected cube-map resource shape.
     static HRESULT validateEnv(ID3D12Resource* env) noexcept
     {
         if (env == nullptr)
@@ -2204,6 +2217,7 @@ private:
         return S_OK;
     }
 
+    // Validates the sun shadow maps before binding them for receiver sampling.
     static HRESULT validateShadow(const ShadowTargets& shadow) noexcept
     {
         for (UINT i = 0; i < ShadowTargets::kMapCount; ++i)
@@ -2227,6 +2241,7 @@ private:
         return S_OK;
     }
 
+    // Checks that camera depth can supply a sampleable image at the active render extent.
     static HRESULT validateCameraDepth(ID3D12Resource* cameraDepth,
         UINT width, UINT height) noexcept
     {
@@ -2262,6 +2277,7 @@ private:
         device->CreateShaderResourceView(env, &view, targets.srvCpu(slot));
     }
 
+    // Writes the depth-only SRVs for the sun shadow maps into the caller's descriptor heap.
     static void writeShadowSrvs(ID3D12Device* device, LightTargets& targets,
         const ShadowTargets* shadow)
     {
@@ -2280,6 +2296,7 @@ private:
         }
     }
 
+    // Writes the shader-readable view of the native camera-depth plane.
     static void writeCameraDepthSrv(ID3D12Device* device,
         LightTargets& targets, ID3D12Resource* cameraDepth)
     {
@@ -2293,7 +2310,7 @@ private:
             targets.srvCpu(LightTargets::kCameraDepthSrv));
     }
 
-    // N7 M4 local depth array: the caller-owned profile-sized R24G8_TYPELESS
+    // Local depth array: the caller-owned profile-sized R24G8_TYPELESS
     // Texture2DArray of 64 single-mip depth slices, slice i backing t5
     // candidate i. Mirrors the ModelCache image mapping for the cookie.
     static DXGI_FORMAT toLocalDxgi(level_texture::Format format) noexcept
@@ -2317,6 +2334,7 @@ private:
         }
     }
 
+    // Checks the local shadow array's dimensions and format before it is read by deferred lighting.
     static HRESULT validateLocalDepth(ID3D12Resource* depth, UINT arrayEdge) noexcept
     {
         if (depth == nullptr)

@@ -23,12 +23,14 @@
 namespace r5::native
 {
 template <std::size_t Slots>
+// Owns a blur chain per in-flight frame and a separate set for bloom and trace captures.
 class PostBlurPass
 {
 public:
     static constexpr DXGI_FORMAT kFormat = DXGI_FORMAT_R16G16B16A16_FLOAT;
     static constexpr auto kOutputState = D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;
 
+    // Views a borrowed output image with its pixel extent. Slot reuse invalidates the image contents.
     struct Output
     {
         ID3D12Resource* resource = nullptr;
@@ -36,6 +38,7 @@ public:
         D3D12_RESOURCE_STATES state = D3D12_RESOURCE_STATE_COMMON;
     };
 
+    // Starts without GPU targets and keeps the slot storage under one owner.
     PostBlurPass() = default;
     PostBlurPass(const PostBlurPass&) = delete;
     PostBlurPass& operator=(const PostBlurPass&) = delete;
@@ -186,6 +189,7 @@ public:
         return outputOf(slots_[slotIndex], image);
     }
 
+    // Returns the selected trace image only when that slot has a completed blur chain.
     Output traceOutput(std::size_t slotIndex, level_post_blur::Image image) const
     {
         if (slotIndex >= Slots || !traces_[slotIndex].blur.ready)
@@ -196,6 +200,7 @@ public:
         return outputOf(trace.blur, image);
     }
 
+    // Exposes the bloom chain blur2 image to its consumers.
     Output bloomBlur2(std::size_t slotIndex) const
     {
         if (slotIndex >= Slots)
@@ -203,6 +208,7 @@ public:
         return outputOf(bloomSlots_[slotIndex], level_post_blur::Image::blur2);
     }
 
+    // Counts blur and trace allocations for the renderer's live-resource totals.
     std::size_t resourceCount() const
     {
         std::size_t count = 0;
@@ -242,6 +248,7 @@ private:
 
     enum class OutputConversion : UINT { linear = 0, clamp = 1, unorm8 = 2 };
 
+    // Holds one blur sequence's targets and destination extent for the slot's current recording.
     struct Slot
     {
         std::array<Texture, kPassCount> targets;
@@ -249,6 +256,7 @@ private:
         bool ready = false;
     };
 
+    // Keeps trace targets apart from the images consumed by later post passes.
     struct TraceSlot
     {
         Slot blur;
@@ -256,6 +264,7 @@ private:
         Texture impulse;
     };
 
+    // Resolves an output enum to a materialized pass result; the enum's source image has no owned target.
     static Output outputOf(const Slot& slot, level_post_blur::Image image)
     {
         const auto index = imageIndex(image);
@@ -266,6 +275,7 @@ private:
         return {resource, {static_cast<UINT>(desc.Width), desc.Height}, kOutputState};
     }
 
+    // Records the ordered blur draws, reading the previous image and preparing each result for sampling.
     void recordDraws(ID3D12GraphicsCommandList* list, ID3D12Resource* source, D3D12_RESOURCE_STATES sourceState,
         Slot& slot, std::span<const level_post_blur::Pass> passes,
         std::size_t srvBase, std::size_t rtvBase, OutputConversion conversion)
@@ -314,6 +324,7 @@ private:
         slot.ready = true;
     }
 
+    // Owns the blur PSOs, root signature and descriptor heaps used by the full-screen draws.
     struct Pipeline
     {
         Microsoft::WRL::ComPtr<ID3D12RootSignature> root;
@@ -324,11 +335,13 @@ private:
         UINT rtvStride = 0;
     };
 
+    // Converts the image enum to the sequence index used by the per-pass target array.
     static constexpr std::size_t imageIndex(level_post_blur::Image image)
     {
         return static_cast<std::size_t>(image);
     }
 
+    // Returns the CPU descriptor address for an input image slot, using the device's stride.
     D3D12_CPU_DESCRIPTOR_HANDLE srvCpu(std::size_t index) const
     {
         auto handle = pipeline_.srvHeap->GetCPUDescriptorHandleForHeapStart();
@@ -336,6 +349,7 @@ private:
         return handle;
     }
 
+    // Returns the CPU descriptor address for a render-target entry in the blur heap.
     D3D12_CPU_DESCRIPTOR_HANDLE rtvCpu(std::size_t index) const
     {
         auto handle = pipeline_.rtvHeap->GetCPUDescriptorHandleForHeapStart();
@@ -343,6 +357,7 @@ private:
         return handle;
     }
 
+    // Changes the whole blur resource's access state at the read and write boundaries.
     static void transition(ID3D12GraphicsCommandList* list, ID3D12Resource* resource,
         D3D12_RESOURCE_STATES before, D3D12_RESOURCE_STATES after)
     {
@@ -352,6 +367,7 @@ private:
         list->ResourceBarrier(1, &barrier);
     }
 
+    // Allocates a single blur destination in default GPU memory for the requested pixel extent.
     static HRESULT createTarget(ID3D12Device* device, level_post_blur::Extent extent,
         D3D12_RESOURCE_STATES state, Texture& target, const float* clear = nullptr)
     {
@@ -377,6 +393,7 @@ private:
             &desc, state, clear ? &value : nullptr, IID_PPV_ARGS(&target));
     }
 
+    // Rebuilds a slot's target chain when the display extent changes.
     HRESULT ensureTargets(ID3D12Device* device, Slot& slot, level_post_blur::Extent display,
         std::span<const level_post_blur::Pass> passes, std::size_t srvBase, std::size_t rtvBase)
     {
@@ -401,6 +418,7 @@ private:
         return S_OK;
     }
 
+    // Creates the blur pipeline once per device. A caller on a different device must reset first.
     HRESULT ensurePipeline(ID3D12Device* device)
     {
         if (device_)

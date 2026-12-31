@@ -1,6 +1,6 @@
 #pragma once
 
-// r5_native_distortion.h - N7 M4 native distortion mask, capture and combine.
+// r5_native_distortion.h - native distortion mask, capture and combine.
 //
 // Author - DeepSeek V4.1 Flash (OpenCode, T3 Code).
 //
@@ -106,6 +106,7 @@ inline constexpr float kDistortionMaskClear[4] = {
     127.0f / 255.0f, 127.0f / 255.0f, 0.0f, 127.0f / 255.0f,
 };
 
+// Owns the full-screen distortion composite. The mask and scene copy belong to each recording target.
 class DistortionPass
 {
 public:
@@ -122,12 +123,15 @@ public:
     static constexpr UINT kMaskRtv = 0;
     static constexpr UINT kScratchRtv = 1;
 
+    // Owns the mask, scratch and optional readback for one distortion target extent.
     class Target
     {
     public:
+        // Starts without allocations. Each target has a single owner.
         Target() = default;
         Target(const Target&) = delete;
         Target& operator=(const Target&) = delete;
+        // Transfers the target's resources and their descriptor bookkeeping.
         Target(Target&& other) noexcept
         {
             *this = std::move(other);
@@ -158,6 +162,7 @@ public:
             }
             return *this;
         }
+        // Releases the target's owned images and descriptor heaps.
         ~Target() = default;
 
         // Validates device, exact extent and Scene/Position descriptors. On
@@ -258,24 +263,29 @@ public:
             captured_ = false;
         }
 
+        // Exposes the target's sampling mode, pixel extent and device for record-time checks.
         bool sampled() const noexcept { return sampled_; }
         UINT width() const noexcept { return width_; }
         UINT height() const noexcept { return height_; }
         ID3D12Device* device() const noexcept { return device_; }
+        // Borrows the mask and scene-copy images until target reset or replacement.
         ID3D12Resource* maskTexture() const noexcept { return mask_.Get(); }
         ID3D12Resource* scratchTexture() const noexcept
         {
             return scratch_.Get();
         }
+        // Borrows the packed readback allocation, which the caller reads after fence retirement.
         ID3D12Resource* readbackResource() const noexcept
         {
             return readback_.Get();
         }
+        // Borrows the shader-visible heap that holds the mask and scene inputs.
         ID3D12DescriptorHeap* srvHeap() const noexcept
         {
             return srvHeap_.Get();
         }
 
+        // Returns the RTVs used by the mask and scratch passes.
         D3D12_CPU_DESCRIPTOR_HANDLE maskRtv() const noexcept
         {
             return rtv(kMaskRtv);
@@ -286,6 +296,7 @@ public:
             return rtv(kScratchRtv);
         }
 
+        // Resolves a shader-visible descriptor or returns an empty handle for an invalid index.
         D3D12_GPU_DESCRIPTOR_HANDLE srv(UINT index) const noexcept
         {
             if (index >= kSrvCount || !srvHeap_ || srvStride_ == 0)
@@ -405,6 +416,7 @@ public:
     private:
         friend class DistortionPass;
 
+        // Checks that the supplied scene image supports the pass's expected shape and state use.
         static bool validSceneTexture(ID3D12Resource* texture, UINT width,
             UINT height) noexcept
         {
@@ -422,6 +434,7 @@ public:
                 !(desc.Flags & D3D12_RESOURCE_FLAG_DENY_SHADER_RESOURCE);
         }
 
+        // Checks that the position plane can supply distortion depth at the scene extent.
         static bool validPositionTexture(ID3D12Resource* texture, UINT width,
             UINT height) noexcept
         {
@@ -438,6 +451,7 @@ public:
                 !(desc.Flags & D3D12_RESOURCE_FLAG_DENY_SHADER_RESOURCE);
         }
 
+        // Validates the extent and format of an owned mask or scratch image.
         static bool validOwnedTexture(ID3D12Resource* texture, UINT width,
             UINT height, DXGI_FORMAT format) noexcept
         {
@@ -455,6 +469,7 @@ public:
                 !(desc.Flags & D3D12_RESOURCE_FLAG_DENY_SHADER_RESOURCE);
         }
 
+        // Verifies that all owned render resources still match the active target signature.
         bool validOwned() const noexcept
         {
             return sized_ && width_ != 0 && height_ != 0 &&
@@ -469,6 +484,7 @@ public:
                 srv(kSceneSrv).ptr != 0 && srv(kScratchSrv).ptr != 0;
         }
 
+        // Checks the readback range against tight rows of four bytes per pixel.
         bool validReadback() const noexcept
         {
             if (!readback_ || readbackBytes_ == 0)
@@ -484,6 +500,7 @@ public:
                     std::numeric_limits<SIZE_T>::max();
         }
 
+        // Resolves an RTV index only while the matching heap and descriptor stride exist.
         D3D12_CPU_DESCRIPTOR_HANDLE rtv(UINT index) const noexcept
         {
             if (index >= kRtvCount || !rtvHeap_ || rtvStride_ == 0)
@@ -494,6 +511,7 @@ public:
             return handle;
         }
 
+        // Builds the transition used for whole-image copies and shader reads between passes.
         static D3D12_RESOURCE_BARRIER transition(ID3D12Resource* resource,
             D3D12_RESOURCE_STATES before,
             D3D12_RESOURCE_STATES after) noexcept
@@ -508,6 +526,7 @@ public:
             return barrier;
         }
 
+        // Allocates mask and scratch images and the descriptor heaps that identify them.
         HRESULT createResources(ID3D12Device* device, UINT width, UINT height,
             ID3D12Resource* scene, ID3D12Resource* position)
         {
@@ -618,6 +637,7 @@ public:
             return S_OK;
         }
 
+        // Writes a texture SRV with the pass-selected sample format.
         static void createSrv(ID3D12Device* device, ID3D12Resource* texture,
             DXGI_FORMAT format,
             D3D12_CPU_DESCRIPTOR_HANDLE base, UINT slot, UINT stride) noexcept
@@ -634,6 +654,7 @@ public:
             device->CreateShaderResourceView(texture, &view, handle);
         }
 
+        // Allocates a bounded readback buffer for the target's already computed footprints.
         HRESULT ensureReadback(ID3D12Device* device)
         {
             if (readback_)
@@ -666,6 +687,7 @@ public:
             return S_OK;
         }
 
+        // Clears owned resources and cached descriptor offsets in one operation.
         void releaseResources() noexcept
         {
             mask_.Reset();
@@ -703,11 +725,14 @@ public:
         bool captured_ = false;
     };
 
+    // Starts without pipeline state and keeps that state under one owner.
     DistortionPass() = default;
     DistortionPass(const DistortionPass&) = delete;
     DistortionPass& operator=(const DistortionPass&) = delete;
+    // Releases the device's distortion pipeline objects.
     ~DistortionPass() = default;
 
+    // Builds the shaders and combine pipeline on one device; reset is required before switching devices.
     HRESULT prepare(ID3D12Device* device) noexcept
     {
         if (device == nullptr)
@@ -863,11 +888,13 @@ public:
         }
     }
 
+    // Counts the retained root signature and combine PSO for resource diagnostics.
     UINT64 count() const noexcept
     {
         return (root_ ? 1u : 0u) + (combinePso_ ? 1u : 0u);
     }
 
+    // Drops the device binding and compiled objects so the pass can be prepared again.
     void reset() noexcept
     {
         combinePso_.Reset();
@@ -879,12 +906,14 @@ public:
     }
 
 private:
+    // Clears a partially built pipeline and preserves a failed HRESULT.
     HRESULT fail(HRESULT hr) noexcept
     {
         reset();
         return FAILED(hr) ? hr : E_FAIL;
     }
 
+    // Compiles one embedded distortion shader entry with strict warnings.
     static HRESULT compileStage(const char* entry, const char* profile,
         Microsoft::WRL::ComPtr<ID3DBlob>& out)
     {
@@ -901,6 +930,7 @@ private:
         return S_OK;
     }
 
+    // Checks a reflected input or output signature for the required semantic.
     static bool hasSemantic(ID3D12ShaderReflection* reflection,
         bool input, const char* semantic, UINT semanticIndex) noexcept
     {
@@ -928,6 +958,7 @@ private:
         return false;
     }
 
+    // Checks that the pixel shader writes exactly the first render target.
     static bool singleTarget0(ID3D12ShaderReflection* reflection) noexcept
     {
         if (reflection == nullptr)
@@ -947,6 +978,7 @@ private:
             param.SemanticIndex == 0 && param.Register == 0;
     }
 
+    // Validates the compiled vertex shader against the full-screen pipeline's input and output contract.
     static HRESULT reflectVertex(ID3DBlob* code)
     {
         if (code == nullptr)
@@ -968,6 +1000,7 @@ private:
         return S_OK;
     }
 
+    // Validates the pixel shader's registers and output before creating the PSO.
     static HRESULT reflectPixel(ID3DBlob* code)
     {
         if (code == nullptr)
@@ -1052,6 +1085,7 @@ private:
         return S_OK;
     }
 
+    // Builds the root constants and input descriptor table used by the distortion composite.
     HRESULT createRoot(ID3D12Device* device)
     {
         D3D12_ROOT_PARAMETER params[2]{};
@@ -1108,6 +1142,7 @@ private:
             ? (FAILED(hr) ? hr : E_FAIL) : S_OK;
     }
 
+    // Creates the full-screen combine PSO from the validated shaders and root signature.
     HRESULT createPso(ID3D12Device* device, ID3DBlob* vs, ID3DBlob* ps)
     {
         D3D12_GRAPHICS_PIPELINE_STATE_DESC desc{};

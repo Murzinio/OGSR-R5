@@ -1,9 +1,8 @@
 #pragma once
 
-// r5_native_models.h — N7 M1 deferred-only animated model cache (Worker A).
+// r5_native_models.h — deferred-only animated model cache.
 //
 // Author: Muse Spark (Meta, T3 Code).
-// N7 M4 water borrowed-image accessor by DeepSeek V4.1 Flash (OpenCode Go).
 //
 // Header-only, standalone unit. No PCH, no engine includes — only the real
 // surface-asset header (level_model_assets.h), the Windows SDK, WRL and the
@@ -26,7 +25,6 @@
 // its existing static sampler heap; this cache owns one fixed shader-visible
 // CBV_SRV_UAV heap holding one SRV per image (capacity 512) plus six separate
 // position-SRV slots at the tail, one per (frame slot 0..2, target 0..1).
-// N7 M4 particle position SRVs by DeepSeek V4.1 Flash (OpenCode, T3 Code).
 
 #ifndef NOMINMAX
 #define NOMINMAX
@@ -51,6 +49,7 @@
 namespace r5::native
 {
 
+// Owns resident native model images and geometry and keeps their source identities for reuse.
 class ModelCache
 {
 public:
@@ -67,9 +66,11 @@ public:
     // caller until the referencing submission retires.
     struct Upload
     {
+        // Starts with no staging buffers and keeps each upload under one owner.
         Upload() = default;
         Upload(const Upload&) = delete;
         Upload& operator=(const Upload&) = delete;
+        // Moves staging allocations to the owner that will keep them alive through GPU submission.
         Upload(Upload&& other) noexcept { *this = std::move(other); }
         Upload& operator=(Upload&& other) noexcept
         {
@@ -80,8 +81,10 @@ public:
             }
             return *this;
         }
+        // Releases upload buffers after the caller has retired the copies that use them.
         ~Upload() = default;
 
+        // Drops the staging allocations held by this upload batch.
         void reset() noexcept { staging_.clear(); }
 
         // Number of retained staging resources.
@@ -95,9 +98,11 @@ public:
         std::vector<Microsoft::WRL::ComPtr<ID3D12Resource>> staging_;
     };
 
+    // Starts with no device storage and keeps resident entries under one cache owner.
     ModelCache() = default;
     ModelCache(const ModelCache&) = delete;
     ModelCache& operator=(const ModelCache&) = delete;
+    // Releases resident images and geometry after the caller has drained their use.
     ~ModelCache() = default;
 
     // Pins device/generation until reset() and resets only slot. Creates the
@@ -150,6 +155,7 @@ public:
         }
     }
 
+    // Reuses an existing image or stages its upload and descriptor on the supplied command list.
     HRESULT image(ID3D12GraphicsCommandList* list, Upload& slot,
         const std::shared_ptr<const level_model_surface::Image>& source) noexcept
     {
@@ -439,6 +445,7 @@ public:
         }
     }
 
+    // Reuses resident geometry or stages both vertex and index data for the source mesh.
     HRESULT geometry(ID3D12GraphicsCommandList* list, Upload& slot,
         const std::shared_ptr<const level_model_surface::Geometry>& source) noexcept
     {
@@ -558,6 +565,7 @@ public:
         }
     }
 
+    // Borrows the model image descriptor heap while the cache owns its entries.
     ID3D12DescriptorHeap* heap() const noexcept { return heap_.Get(); }
 
     // Creates (or overwrites after the slot retired) one of six tail SRVs
@@ -615,6 +623,7 @@ public:
         }
     }
 
+    // Resolves the resident image descriptor for an already staged source.
     HRESULT lookup(const level_model_surface::Image* source,
         D3D12_GPU_DESCRIPTOR_HANDLE& out) const
     {
@@ -643,6 +652,7 @@ public:
         return S_OK;
     }
 
+    // Resolves the resident geometry buffers for an already staged mesh.
     HRESULT lookup(const level_model_surface::Geometry* source,
         D3D12_VERTEX_BUFFER_VIEW& out) const
     {
@@ -677,6 +687,7 @@ public:
     }
 
 private:
+    // Associates a source image with its GPU resource and descriptor slot.
     struct ImageEntry
     {
         const level_model_surface::Image* source = nullptr;
@@ -685,6 +696,7 @@ private:
         D3D12_GPU_DESCRIPTOR_HANDLE gpu{};
     };
 
+    // Associates a source mesh with the native stream views used by draws.
     struct GeometryEntry
     {
         const level_model_surface::Geometry* source = nullptr;
@@ -693,6 +705,7 @@ private:
         D3D12_VERTEX_BUFFER_VIEW view{};
     };
 
+    // Translates the level texture format to the corresponding native resource format.
     static DXGI_FORMAT toDxgi(level_texture::Format format) noexcept
     {
         switch (format)
@@ -732,6 +745,7 @@ private:
         }
     }
 
+    // Builds a whole-resource barrier between copy and render access.
     static D3D12_RESOURCE_BARRIER transition(ID3D12Resource* resource,
         D3D12_RESOURCE_STATES before, D3D12_RESOURCE_STATES after) noexcept
     {
@@ -745,6 +759,7 @@ private:
         return barrier;
     }
 
+    // Allocates a committed buffer using the caller's heap type and initial state.
     HRESULT createBuffer(D3D12_HEAP_TYPE heapType, UINT64 bytes,
         D3D12_RESOURCE_STATES state, ID3D12Resource** out)
     {
@@ -763,6 +778,7 @@ private:
             &desc, state, nullptr, IID_PPV_ARGS(out));
     }
 
+    // Finds a resident image by its retained source identity.
     const ImageEntry* findImage(
         const level_model_surface::Image* source) const noexcept
     {
@@ -774,6 +790,7 @@ private:
         return nullptr;
     }
 
+    // Finds resident geometry by its retained source identity.
     const GeometryEntry* findGeometry(
         const level_model_surface::Geometry* source) const noexcept
     {

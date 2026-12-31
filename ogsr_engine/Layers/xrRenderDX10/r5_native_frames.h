@@ -54,6 +54,7 @@ inline constexpr unsigned kNativeFrameSlots = 3;
 // Private fault build: every successful signal on the frame fence is noted, so
 // a value signalled twice shows in the teardown evidence. Nothing otherwise.
 #if defined(OGSR_PRIVATE_FAULT)
+// Tracks queue fence values for the private monotonicity check.
 struct FenceAudit
 {
     unsigned long long last = 0, signals = 0, reuse = 0;
@@ -64,6 +65,7 @@ inline FenceAudit& fenceAudit()
     return audit;
 }
 #endif
+// Records a direct-queue signal in the private fence checker before the slot uses it.
 inline void noteSignal([[maybe_unused]] unsigned long long value) noexcept
 {
 #if defined(OGSR_PRIVATE_FAULT)
@@ -104,9 +106,11 @@ inline HRESULT WaitForValue(ID3D12Fence* fence, unsigned long long value, HANDLE
     }
 }
 
+// Owns the command allocators, verification storage and fence receipts for the native frame ring.
 class NativeFrames
 {
 public:
+    // Starts with no frame allocations and keeps each slot's resources under one ring owner.
     NativeFrames() = default;
     NativeFrames(const NativeFrames&) = delete;
     NativeFrames& operator=(const NativeFrames&) = delete;
@@ -225,7 +229,7 @@ public:
     // that slot is still busy, verifies its retired serial exactly once,
     // resets the allocator + list, writes the new serial through the
     // persistent upload map and records the proof copy. The list stays OPEN
-    // for further (N1m2) recording. No allocation, no map/unmap, no wait
+    // for further recording. No allocation, no map/unmap, no wait
     // when the slot already retired. A poisoned ring fails with the sticky
     // HRESULT: it never silently skips the native submit.
     HRESULT begin(ID3D12Fence* fence, HANDLE event, ID3D12GraphicsCommandList** openList,
@@ -371,11 +375,12 @@ public:
     bool ready() const { return ready_ && SUCCEEDED(brokenHr_); }
     // Cumulative GPU-verified proof frames. Survives drain/resize/release.
     unsigned long long verified() const { return verifiedTotal_; }
-    // N1m2 introspection: open list, shared-timeline fence, serial per slot.
+    //  open list, shared-timeline fence, serial per slot.
     ID3D12GraphicsCommandList* listFor(unsigned slot) const
     {
         return slot < kNativeFrameSlots ? slots_[slot].list.Get() : nullptr;
     }
+    // Returns the fence and submission serial for a valid slot; zero means there is no recorded value.
     unsigned long long fenceFor(unsigned slot) const
     {
         return slot < kNativeFrameSlots ? slots_[slot].fence : 0;
@@ -386,6 +391,7 @@ public:
     }
 
 private:
+    // Stores command and verification resources and their retirement metadata for one in-flight frame.
     struct Slot
     {
         Microsoft::WRL::ComPtr<ID3D12CommandAllocator> allocator;
@@ -398,6 +404,7 @@ private:
         unsigned long long serial = 0; // proof serial copied this generation, 0 = none
     };
 
+    // Allocates a buffer on the heap selected for this frame-slot operation.
     static HRESULT createBuffer(ID3D12Device* device, unsigned long long size,
         D3D12_HEAP_TYPE heapType, D3D12_RESOURCE_STATES state, ID3D12Resource** out)
     {
