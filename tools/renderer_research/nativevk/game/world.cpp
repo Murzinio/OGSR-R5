@@ -1394,6 +1394,7 @@ struct World::State
         // Hashes every MeshKey field for the upload cache.
         struct MeshKeyHash
         {
+            // Combines every field with the 0x9E3779B9 golden-ratio mix.
             size_t operator()(const MeshKey& k) const noexcept
             {
                 size_t h = std::hash<const void*>{}(k.vertices);

@@ -91,6 +91,7 @@ struct DrawCounts
     uint32_t forward = 0, water = 0, particles = 0, transparent = 0, glass = 0, distortion = 0;
 };
 
+// Tallies the forward and blended draws by kind for the drawcounts line.
 inline DrawCounts blendedCounts(const vk_frame::View& view)
 {
     DrawCounts c;

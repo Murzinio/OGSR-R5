@@ -11,6 +11,7 @@
 
 namespace gamevk
 {
+// Per-pass recorder and the three cascade targets, allocated on first record.
 struct SunShadowPass::State
 {
     VkPhysicalDevice physical;

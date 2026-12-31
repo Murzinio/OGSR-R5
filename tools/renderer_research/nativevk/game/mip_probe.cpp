@@ -125,6 +125,7 @@ struct ProbeScope
     ProbeScope(const ProbeScope&) = delete;
     ProbeScope& operator=(const ProbeScope&) = delete;
 
+    // Destroys every handle; the SSBO and textures go last.
     void release()
     {
         if (fence) vkDestroyFence(device, fence, nullptr);
