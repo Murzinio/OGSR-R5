@@ -4,7 +4,6 @@
 // green; a quad at two texels a pixel must follow the sampler's mip bias. The
 // planted faults are the old packet (level 0 only) and the old constant sampler
 // that stopped at level 0.
-// Author: Claude Sonnet 5.6 (claude-sonnet-5-6, Claude Code).
 #include "host.h"
 
 #include "deferred_weather.h"
@@ -23,6 +22,7 @@ constexpr uint32_t kSize = 64;
 constexpr uint32_t kTexture = 64;
 constexpr uint32_t kLevels = 7;
 
+// Reads the tolerance file; throws std::runtime_error when a required value is missing.
 std::map<std::string, float> tolerances()
 {
     std::ifstream file(WEATHER_MIPS_TOLERANCE);
@@ -40,6 +40,7 @@ std::map<std::string, float> tolerances()
     return out;
 }
 
+// Decodes one IEEE half float at at.
 float half(const uint8_t* at)
 {
     uint16_t h;
@@ -50,6 +51,7 @@ float half(const uint8_t* at)
     return h & 0x8000 ? -value : value;
 }
 
+// Level-0 bytes and the concatenated further mip levels of one weather image.
 struct Texels
 {
     std::vector<uint8_t> bytes;
@@ -71,6 +73,7 @@ Texels cloudTexels(uint32_t faces, uint32_t edge, uint32_t levels)
     return t;
 }
 
+// Describes texels as a weather image; the descriptor borrows the texel storage, which must outlive its use.
 vk_game::DeferredWeatherImage describe(const char* name, const Texels& t, uint32_t edge, bool cube, uint32_t levels)
 {
     vk_game::DeferredWeatherImage image{};
@@ -163,6 +166,7 @@ std::vector<uint8_t> draw(const offscreen::Device& device, float reach, float bi
     return raw[static_cast<size_t>(gamevk::LightTargets::Raw::Weather)];
 }
 
+// Counts snapshot pixels farther than error from the expected red/green; throws on a wrong snapshot size.
 uint32_t wrong(const std::vector<uint8_t>& raw, float red, float green, float error)
 {
     if (raw.size() != size_t{kSize} * kSize * 8)
@@ -196,6 +200,7 @@ void block(std::vector<uint8_t>& out, bool bc3, const Rgb& colour)
     out.insert(out.end(), {lo, hi, lo, hi, 0, 0, 0, 0});
 }
 
+// Counts snapshot pixels farther than error from want; throws on a wrong snapshot size.
 uint32_t differingPixels(const std::vector<uint8_t>& raw, const Rgb& want, float error)
 {
     if (raw.size() != size_t{kSize} * kSize * 8)
@@ -212,6 +217,7 @@ uint32_t differingPixels(const std::vector<uint8_t>& raw, const Rgb& want, float
     return count;
 }
 
+// Checks cube faces and BC1/BC3 mip chains over two rounds (the second finds the images cached), plus the swapped-tail control.
 bool runChains(const offscreen::Device& device, float error, float maxWrong, float minControl)
 {
     VkSamplerCreateInfo sampler{VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO};
@@ -350,6 +356,7 @@ bool runChains(const offscreen::Device& device, float error, float maxWrong, flo
     return passed && detected;
 }
 
+// Entry point: scores the minified and biased cases, the level-0 controls and the BC chains.
 offscreen::Outcome run(const offscreen::Device& device)
 {
     std::map<std::string, float> t = tolerances();

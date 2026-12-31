@@ -3,7 +3,6 @@
 // targets, both recorded into one command buffer. Compared with the CPU
 // expectation of sun_chain_fixture.h at sun quality 0 and 1. Negative controls
 // change what the passes are given and must be detected.
-// Author: Claude Sonnet 5.6 (claude-sonnet-5-6, Claude Code).
 #include "host.h"
 
 #include "level_gpu.h"
@@ -20,8 +19,10 @@ namespace
 using namespace local_harness;
 namespace fx = sun_chain_fixture;
 
+// Planted faults: none, no casters, swapped cascades or the wrong cascade.
 enum class Fault { None, NoCasters, SwappedCascades, WrongCascade };
 
+// Uploads the fixture textures and seals the set.
 void upload(gamevk::Textures& textures, const std::vector<sun_fixture::Texture>& images)
 {
     for (uint32_t id = 0; id < images.size(); ++id)
@@ -34,6 +35,7 @@ void upload(gamevk::Textures& textures, const std::vector<sun_fixture::Texture>&
     textures.seal();
 }
 
+// Entry point: scores both qualities and the planted controls in one recorded command buffer; throws on tolerance failure.
 offscreen::Outcome run(const offscreen::Device& device)
 {
     local_fixture::Tolerance light;

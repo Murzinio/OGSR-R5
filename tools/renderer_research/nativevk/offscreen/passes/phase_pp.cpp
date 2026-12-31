@@ -1,5 +1,4 @@
 // Pass "phase_pp": phase_pp_fixture.h through game/phase_pp.cpp.
-// Author: Claude Sonnet 5.6 (claude-sonnet-5-6, Claude Code), worker D.
 #include "host.h"
 
 #include "display_image.h"
@@ -15,6 +14,7 @@ namespace fx = phase_pp_fixture;
 
 namespace
 {
+// Planted faults: none, half-pixel, single-base, swapped colours or clamped noise.
 enum class Fault
 {
     None,
@@ -24,6 +24,7 @@ enum class Fault
     ClampedNoise
 };
 
+// Renders phase_pp once under fault and returns the RGBA8 readback.
 std::vector<uint8_t> draw(const offscreen::Device& device, Fault fault)
 {
     const std::vector<uint8_t> sceneBytes = fx::scene(), noiseBytes = fx::noise();
@@ -58,6 +59,7 @@ std::vector<uint8_t> draw(const offscreen::Device& device, Fault fault)
     return offscreen::readback(device, output, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
 }
 
+// Entry point: the fault-free case must match everywhere; each fault must miss at least kMinControlPixels.
 offscreen::Outcome run(const offscreen::Device& device)
 {
     offscreen::Outcome outcome{true, offscreen::hash(nullptr, 0)};

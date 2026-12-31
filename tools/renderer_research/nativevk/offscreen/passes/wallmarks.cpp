@@ -2,7 +2,6 @@
 // albedo, depth and object id; the albedo is compared with the CPU expectation
 // of wallmark_fixture.h. Each planted fault must be detected against the
 // unchanged expectation.
-// Author: Claude Sonnet 5.6 (claude-sonnet-5-6, Claude Code).
 #include "host.h"
 
 #include "level_gpu.h"
@@ -21,6 +20,7 @@ using wallmark_fixture::Control;
 using wallmark_fixture::kHeight;
 using wallmark_fixture::kWidth;
 
+// Entry point: scores the nominal draw and every planted control; throws on tolerance failure.
 offscreen::Outcome run(const offscreen::Device& device)
 {
     wallmark_fixture::Tolerance tolerance;

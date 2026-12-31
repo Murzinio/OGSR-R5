@@ -1,7 +1,6 @@
 #pragma once
 // phase_pp pass: synthetic fixture and CPU expected values from
 // r4_rendertarget_phase_PP.cpp and postprocess.ps.
-// Author: Claude Sonnet 5.6 (claude-sonnet-5-6, Claude Code), worker D.
 //
 // UVs, checked against R4: vertices at 0..size, +.5 in
 // stub_notransform_postpr.vs, so pixel i has parameter i/size.
@@ -31,10 +30,12 @@ constexpr uint32_t kColor = 0x40906070u, kGray = 0x80502010u; // alpha: noise an
 constexpr float kBrightness[3]{0.02f, -0.01f, 0.03f};
 constexpr uint32_t kShiftX = 5, kShiftY = 3;
 
+// The base0, base1 and noise UV rectangles handed to the pass.
 struct Uvs
 {
     float base0[4], base1[4], noise[4];
 };
+// Computes the UV rectangles from the R4 duality and noise formulas above.
 inline Uvs uvs()
 {
     const float w = kWidth, h = kHeight;
@@ -46,6 +47,7 @@ inline Uvs uvs()
         {nu, nv, nu + float(kWidth / kTileW) + 1.f, nv + float(kHeight / kTileH) + 1.f}};
 }
 
+// Builds the synthetic scene image (RGBA8).
 inline std::vector<uint8_t> scene() // RGBA8
 {
     std::vector<uint8_t> out(size_t(kWidth) * kHeight * 4);
@@ -58,6 +60,7 @@ inline std::vector<uint8_t> scene() // RGBA8
         }
     return out;
 }
+// Builds the synthetic noise tile (RGBA8).
 inline std::vector<uint8_t> noise() // RGBA8
 {
     std::vector<uint8_t> out(size_t(kTileW) * kTileH * 4);
@@ -95,11 +98,13 @@ inline std::array<float, 3> sample(const std::vector<uint8_t>& image, int width,
     return out;
 }
 
+// Unpacks a D3DCOLOR (ARGB) value to float channels in 0..1.
 inline std::array<float, 4> argb(uint32_t v)
 {
     return {((v >> 16) & 255) / 255.f, ((v >> 8) & 255) / 255.f, (v & 255) / 255.f, (v >> 24) / 255.f};
 }
 
+// Computes the expected RGBA8 output by replaying the R4 formula on the CPU.
 inline std::vector<uint8_t> expected() // RGBA8
 {
     const std::vector<uint8_t> image = scene(), grain = noise();

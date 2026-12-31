@@ -4,7 +4,6 @@
 // pass's own output. The shadow layers are the CPU expectation too, so this
 // pass scores the accumulation only. Negative controls change what the pass is
 // given and must be detected against the unchanged expectation.
-// Author: Claude Sonnet 5.6 (claude-sonnet-5-6, Claude Code).
 #include "host.h"
 
 #include "emissive.h"
@@ -21,6 +20,7 @@ namespace
 {
 using namespace local_harness;
 
+// Entry point: scores the accumulation, then the planted controls and the emissive-stage check; throws on tolerance or stage failure.
 offscreen::Outcome run(const offscreen::Device& device)
 {
     local_fixture::Tolerance tolerance;

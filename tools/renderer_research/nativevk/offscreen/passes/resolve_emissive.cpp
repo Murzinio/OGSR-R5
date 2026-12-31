@@ -3,7 +3,6 @@
 // four columns. Ambient, environment and fog are zero, so the scene must be R4's
 // combine_1 term alone: max(acc.rgb + acc.a * linear albedo, 0). The planted
 // fault hands the shader alpha 0, as a resolve without the term would read it.
-// Author: Claude Sonnet 5.6 (claude-sonnet-5-6, Claude Code).
 #include "host.h"
 
 #include "buffers.h"
@@ -28,12 +27,14 @@ constexpr float kAlpha[4]{2.f, -0.4f, -1.f, 0.f};
 constexpr float kAccum[3]{0.3f, 0.2f, 0.1f};
 constexpr float kAlbedo = 128.f / 255.f;
 
+// Tolerances from the committed file: per-channel error, allowed wrong pixels and the control threshold.
 struct Limits
 {
     float error = -1.f;
     uint32_t wrong = 0, control = 0;
 };
 
+// Reads the tolerance file; throws std::runtime_error when it is missing or incomplete.
 Limits limits()
 {
     std::ifstream file(RESOLVE_EMISSIVE_TOLERANCE);
@@ -119,6 +120,7 @@ struct BlackCube
     VkImageView view{};
 };
 
+// Entry point: scores the resolve, the dropped-alpha control and the clamp-order check; throws on tolerance or Vulkan failure.
 offscreen::Outcome run(const offscreen::Device& device)
 {
     const Limits tolerance = limits();

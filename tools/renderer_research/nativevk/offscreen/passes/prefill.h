@@ -1,7 +1,6 @@
 #pragma once
 // Fills targets with rectangles of constant values before a pass that draws
 // over earlier contents. Layouts are the caller's.
-// Author: Claude Sonnet 5.6 (claude-sonnet-5-6, Claude Code).
 #include "gpu_pass.h"
 #include "raster_fixture.h"
 
@@ -9,6 +8,7 @@
 
 namespace prefill
 {
+// One rectangle of target to clear to value.
 struct Fill
 {
     raster_fixture::Rect rect;

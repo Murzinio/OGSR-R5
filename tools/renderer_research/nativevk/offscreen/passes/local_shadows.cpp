@@ -3,7 +3,6 @@
 // with the pass's own output. The accumulation then runs over the drawn layers
 // and must match the same expected image as the local_lights pass. Negative
 // controls change what is drawn and must be detected.
-// Author: Claude Sonnet 5.6 (claude-sonnet-5-6, Claude Code).
 #include "local_harness.h"
 
 #include "level_gpu.h"
@@ -18,12 +17,14 @@ namespace
 using namespace local_harness;
 using local_fixture::Control;
 
+// Per-volume readback: the scored tile codes plus a count of non-clear texels outside any tile.
 struct Layers
 {
     std::vector<std::vector<uint32_t>> tile; // edge x edge codes
     size_t outside = 0;                      // texels past a tile that are not clear
 };
 
+// Copies one shadow-array layer to host memory (depth aspect, low 24 bits kept); the barrier makes the copy host-readable before the return.
 std::vector<uint32_t> readLayer(const offscreen::Device& device, const gamevk::LocalShadowArray& array, uint32_t layer)
 {
     const size_t texels = size_t{array.edge()} * array.edge();
@@ -56,6 +57,7 @@ std::vector<uint32_t> readLayer(const offscreen::Device& device, const gamevk::L
     return codes;
 }
 
+// Entry point: scores drawn layers, planted controls and the accumulation over them; throws on tolerance failure.
 offscreen::Outcome run(const offscreen::Device& device)
 {
     local_fixture::Tolerance tolerance;

@@ -2,7 +2,6 @@
 // What the wallmark and emissive expectations share: a CPU rasteriser with
 // D3D's conventions (pixel centres, clockwise front, y down), bilinear
 // sampling and the half/float helpers. Standard library only.
-// Author: Claude Sonnet 5.6 (claude-sonnet-5-6, Claude Code).
 
 #include <algorithm>
 #include <array>
@@ -19,6 +18,7 @@ constexpr uint32_t kWidth = 256, kHeight = 192;
 constexpr size_t kPixels = size_t{kWidth} * kHeight;
 constexpr float kProjectionX = 1.f, kProjectionY = 4.f / 3.f, kNear = 0.1f;
 
+// Writes the fixture projection matrix (row vectors) to out.
 inline void projection(float out[16])
 {
     std::fill(out, out + 16, 0.f);
@@ -27,8 +27,10 @@ inline void projection(float out[16])
     out[10] = out[11] = 1.f;
     out[14] = -kNear;
 }
+// Returns the depth-buffer value of an opaque surface at viewZ.
 inline float ndcDepth(float viewZ) { return (viewZ - kNear) / viewZ; }
 
+// An axis-aligned rectangle in whole pixels.
 struct Rect // whole pixels
 {
     int32_t x, y;
@@ -39,6 +41,7 @@ struct Rect // whole pixels
     }
 };
 
+// An RGBA8 texture with one mip level; edge is its square side in texels.
 struct Texture // RGBA8, one mip, square
 {
     uint32_t edge = 0;
@@ -65,6 +68,7 @@ inline std::array<float, 4> sample(const Texture& t, float u, float v, bool wrap
     return out;
 }
 
+// A view-space position (w = z) with its texture coordinates.
 struct Point // a view-space position (w = z) and its uv
 {
     float x, y, z, u, v;
@@ -150,6 +154,7 @@ inline bool load(const std::string& path, std::initializer_list<std::pair<const 
     return true;
 }
 
+// Decodes one IEEE half float, including infinities.
 inline float halfToFloat(uint16_t h)
 {
     const int exponent = (h >> 10) & 31, mantissa = h & 1023;

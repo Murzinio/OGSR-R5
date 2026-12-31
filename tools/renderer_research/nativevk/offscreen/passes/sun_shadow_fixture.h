@@ -3,7 +3,6 @@
 // GPU pass: the expected depth comes from the fixture data and a C++
 // restatement of the level_shadow_*.h vertex math and D3D raster rules.
 // Standard library and vk_frame.h only, so tests/ can check it without a device.
-// Author: Claude Sonnet 5.6 (claude-sonnet-5-6, Claude Code).
 
 #include <algorithm>
 #include <array>
@@ -26,6 +25,7 @@ constexpr uint32_t kAlphaImage = 0, kWavesImage = 1; // level texture IDs
 constexpr uint32_t kBones = 4;
 constexpr float kAlphaRef = 0.5f;
 
+// Caster kinds in the fixture scene, in removal-control order.
 enum class Kind : uint32_t
 {
     Opaque,
@@ -41,6 +41,7 @@ enum class Kind : uint32_t
     Count
 };
 constexpr uint8_t kNoKind = 255;
+// Returns the printed name of a caster kind.
 inline const char* name(Kind k)
 {
     static constexpr const char* names[] = {"opaque", "alternate", "cutout", "trunk", "still", "branch", "rigid",
@@ -49,6 +50,7 @@ inline const char* name(Kind k)
     return names[static_cast<uint32_t>(k)];
 }
 
+// Planted controls: remove one caster kind, or change matrices, palette, wind, culling or the alpha test.
 enum class Control : uint32_t
 {
     None,
@@ -73,6 +75,7 @@ enum class Control : uint32_t
     Count
 };
 
+// Returns the printed name of a control.
 inline const char* name(Control c)
 {
     static constexpr const char* names[] = {"none", "remove_opaque", "remove_alternate", "remove_cutout",
@@ -91,6 +94,7 @@ struct Vertex32 // set 0 level vertex
     int16_t uv[4]; // uvOffset 24 reads uv[0..1], uvOffset 28 reads uv[2..3]
 };
 static_assert(sizeof(Vertex32) == 32);
+// A 12-byte position-only level vertex.
 struct Vertex12
 {
     float position[3];
@@ -103,10 +107,12 @@ struct ModelVertex // level_shadow_model::Vertex
 };
 static_assert(sizeof(ModelVertex) == 44);
 
+// An RGBA8 texture with one mip level.
 struct Texture // RGBA8, one mip
 {
     std::vector<uint8_t> texels;
 };
+// Builds the alpha texture: left half opaque, right half clear.
 inline Texture alphaTexture() // left half opaque, right half clear
 {
     Texture t;
@@ -116,6 +122,7 @@ inline Texture alphaTexture() // left half opaque, right half clear
     return t;
 }
 constexpr uint8_t kWaves[4] = {230, 90, 200, 255};
+// Builds the one-colour waves texture, so the sample position cannot matter.
 inline Texture wavesTexture() // one colour, so the sample position cannot matter
 {
     Texture t;
@@ -125,6 +132,7 @@ inline Texture wavesTexture() // one colour, so the sample position cannot matte
 }
 
 using Matrix = std::array<float, 16>; // row-major, row vectors
+// Builds a scaled orthographic cascade matrix (row-major, row vectors).
 inline Matrix ortho(float scale, float depthScale, float depthOffset)
 {
     Matrix m{};
@@ -134,6 +142,7 @@ inline Matrix ortho(float scale, float depthScale, float depthOffset)
     m[15] = 1.f;
     return m;
 }
+// Returns transform preceded by a translation: translate, then transform.
 inline Matrix translated(const Matrix& transform, float x, float y, float z) // translate, then transform
 {
     Matrix m = transform;
@@ -230,6 +239,7 @@ inline void bone(float* out, float angle, float sx, float sy, float tx, float ty
 }
 } // namespace detail
 
+// Builds the whole fixture scene (casters, models, cascades) under control into s.
 inline void build(Scene& s, Control control)
 {
     using level_shadow::Mode;
@@ -460,11 +470,13 @@ inline void build(Scene& s, Control control)
     s.level.sets[1] = {s.vertexSources[1], s.indexSources[1], 1, 1};
 }
 
+// Tolerances from the committed file: code allowances, edge band and the control threshold.
 struct Tolerance
 {
     double baseCodes = 0, gradientPx = 0, treeCodes = 0, edgePx = 0, alphaBand = 0, maxUnscored = 0;
     uint32_t minControlPixels = 0;
 };
+// Reads the tolerance file; false when it is missing, malformed or holds a non-positive required value.
 inline bool load(const std::string& path, Tolerance& out)
 {
     std::ifstream file(path);
@@ -485,6 +497,7 @@ inline bool load(const std::string& path, Tolerance& out)
     return out.baseCodes > 0 && out.edgePx > 0 && out.alphaBand > 0 && out.maxUnscored > 0 && out.minControlPixels > 0;
 }
 
+// Expected depth of one cascade: codes, allowances, scored and kind maps, and coverage counts.
 struct Expected
 {
     uint32_t edge = 0;
@@ -641,6 +654,7 @@ struct Raster
     }
 };
 
+// Clamps v to 0..1.
 inline float saturate(float v) { return std::clamp(v, 0.f, 1.f); }
 
 // level_shadow_tree_shader.h, VSMain, without the final transform.

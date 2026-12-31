@@ -1,7 +1,6 @@
 // Pass "particles": the synthetic scene of particles_fixture.h through
 // game/particles.cpp. Every pixel of the scene and the distortion mask is
 // compared, then each planted fault must fail on exactly the predicted tiles.
-// Author: Claude Sonnet 5.6 (claude-sonnet-5-6, Claude Code).
 #include "host.h"
 
 #include "n7_spv.h"
@@ -19,6 +18,7 @@ namespace
 constexpr VkFormat kScene = VK_FORMAT_R16G16B16A16_SFLOAT, kMask = VK_FORMAT_R8G8B8A8_UNORM,
                    kDepthFormat = VK_FORMAT_D32_SFLOAT, kPosition = VK_FORMAT_R32G32B32A32_SFLOAT;
 
+// Decodes one IEEE half float, including infinities and NaNs.
 float fromHalf(uint16_t h)
 {
     const int exponent = (h >> 10) & 31, mantissa = h & 1023;
@@ -27,6 +27,7 @@ float fromHalf(uint16_t h)
     return exponent == 31 ? NAN : (h & 0x8000 ? -value : value);
 }
 
+// Builds a stored rendering attachment for target in layout.
 VkRenderingAttachmentInfo attachment(const gamevk::Target& target, VkImageLayout layout, VkAttachmentLoadOp load)
 {
     VkRenderingAttachmentInfo info{VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO};
@@ -37,6 +38,7 @@ VkRenderingAttachmentInfo attachment(const gamevk::Target& target, VkImageLayout
     return info;
 }
 
+// Clears one 4x4 tile of the current attachment with value.
 void clearTile(VkCommandBuffer command, uint32_t tile, VkImageAspectFlags aspect, const VkClearValue& value)
 {
     const VkClearAttachment clear{aspect, 0, value};
@@ -46,11 +48,13 @@ void clearTile(VkCommandBuffer command, uint32_t tile, VkImageAspectFlags aspect
     vkCmdClearAttachments(command, 1, &clear, 1, &rect);
 }
 
+// Scene (RGBA16F) and distortion-mask (RGBA8) readback bytes of one draw.
 struct Images
 {
     std::vector<uint8_t> scene, mask; // readback bytes
 };
 
+// Draws the fixture scene under fault and returns both readbacks; fault may swap the shader, order, fog, soft depth or culling.
 Images draw(const offscreen::Device& device, const gamevk::Textures& textures, fx::Scene& scene, fx::Fault fault)
 {
     if (fault == fx::Fault::SortedReversed)
@@ -167,6 +171,7 @@ uint32_t predictedTiles(fx::Fault fault)
     return tiles;
 }
 
+// Entry point: each case must fail on exactly the CPU-predicted tiles, and only the fault-free case on none.
 offscreen::Outcome run(const offscreen::Device& device)
 {
     fx::Scene source;

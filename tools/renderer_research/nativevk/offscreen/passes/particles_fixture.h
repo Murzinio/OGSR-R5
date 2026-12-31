@@ -1,7 +1,6 @@
 #pragma once
 // Particle pass: synthetic fixture, CPU expected values and tolerances.
 // Stated before the first scored run; std and vk_frame.h only, no GPU.
-// Author: Claude Sonnet 5.6 (claude-sonnet-5-6, Claude Code).
 //
 // Formulas and state (R4, with the DX12 host at d1c6ee9f0 where R4 has no
 // portable form):
@@ -61,6 +60,7 @@ constexpr float softZ(float f) { return kClipZ + 0.1f + f / 1.3f; }
 
 enum Texture : uint32_t { Solid, ZeroAlpha, TwoTexel, Distort, TextureCount };
 struct Texels { uint32_t width, height; std::vector<uint8_t> rgba; };
+// Builds the four fixture textures (solid, zero-alpha, two-texel and distortion).
 inline std::array<Texels, TextureCount> textures()
 {
     const auto solid = [](uint8_t r, uint8_t g, uint8_t b, uint8_t a) {
@@ -77,6 +77,7 @@ constexpr uint32_t kColourA = 0xCCFF8040u; // a .8, r 1, g 128/255, b 64/255
 constexpr uint32_t kColourB = 0x660080FFu; // a .4, r 0, g 128/255, b 1
 constexpr uint32_t kWhite = 0xFFFFFFFFu;
 
+// One fixture sprite: its tile, phase, blend, texture, colour and sampled u.
 struct Sprite
 {
     uint32_t tile;
@@ -86,6 +87,7 @@ struct Sprite
     float u;
     bool reversed = false; // wound counter-clockwise, D3D's back face
 };
+// One tile case: its name and the position-buffer and wall depths it uses.
 struct Tile
 {
     const char* name;
@@ -192,6 +194,7 @@ enum class Fault
     CullBack        // cull back: the reversed quads vanish, the rest stay
 };
 
+// Expected scene and mask of one tile; the drawn flags select tolerant or exact comparison.
 struct Pixel
 {
     std::array<float, 4> scene{kSceneClear[0], kSceneClear[1], kSceneClear[2], kSceneClear[3]};
@@ -199,6 +202,7 @@ struct Pixel
     bool sceneDrawn = false, maskDrawn = false; // false: compare exactly
 };
 
+// Computes the expected tile by replaying its sprites in phase order on the CPU.
 inline Pixel expected(uint32_t tile, Fault fault = Fault::None)
 {
     const Tile& c = kTileCases[tile];
@@ -277,6 +281,7 @@ inline bool sceneMatches(const Pixel& want, const float* got)
             return false;
     return true;
 }
+// True when got matches want: within one mask step where drawn, exact elsewhere.
 inline bool maskMatches(const Pixel& want, const uint8_t* got)
 {
     for (int i = 0; i < 4; ++i)
