@@ -11,18 +11,15 @@
 #include <utility>
 #include <vector>
 
-// CPU-only tests for the portable N7 M1 static material resolver core
-// (level_static_material.h) by Claude Sonnet 5.5 (claude-sonnet-5-5), 14
-// December 2026, extending the first version by Mistral Vibe
-// (mistral-large-4-0). They cover the real Cordon shader families (stock
+// CPU-only tests for the portable static material resolver core
+// (level_static_material.h). They cover the real Cordon shader families (stock
 // shaders.ltx sections and level chunk 2 spellings), the recorder/uber naming
 // of all 23 classified PS names with the sparse reflected stage layout, every
 // gloss mode through the binding templates and live parameters (compared to a
 // local re-implementation of the DX12 loader's bind rule over a sparse fake
 // SPass), the explicit extras, Unsupported dispositions, the catalog append
 // with rollback and bad-input controls. No D3D, device or game state.
-// Extended by Gemini 4 Hydrogen (Medium) (Google Antigravity), N71StaticDraw3,
-// 14 December 2026: glass Extra verification (valid/invalid/unknown).
+// Glass Extra verification (valid/invalid/unknown).
 
 namespace
 {
@@ -59,6 +56,7 @@ const char* roleName(Role r)
 }
 
 // "0:Base=name;1:Bump=name" of a variant's sparse stage list.
+// Test helper: formats a variant for failure messages.
 std::string fmt(const Variant& v)
 {
     std::string s;
@@ -73,6 +71,7 @@ std::string fmt(const Variant& v)
 
 // ---- fake description and script sources --------------------------------------
 
+// Fake texture record for description sources.
 struct TexRec
 {
     std::string bump;
@@ -83,6 +82,7 @@ struct TexRec
     bool steep = false;
 };
 
+// Fake description source backed by a texture map.
 struct FakeDescription final : DescriptionSource
 {
     std::map<std::string, TexRec> recs;
@@ -117,6 +117,7 @@ struct FakeDescription final : DescriptionSource
     bool steepParallax(const std::string& key) override { const TexRec* r = find(key); return r && r->steep; }
 };
 
+// Fake script source returning canned blender scripts.
 struct FakeScripts final : ScriptSource
 {
     std::map<std::string, BlenderScript> map;
@@ -134,6 +135,7 @@ struct FakeScripts final : ScriptSource
 };
 
 // Minimal shaders.ltx text parser (sections lower-cased like CInifile, keys as written).
+// Fake INI source backed by a section map.
 struct FakeIni final : IniSource
 {
     std::map<std::string, std::map<std::string, std::string>> sections;
@@ -297,6 +299,7 @@ blending = 1
 )LTX";
 
 // One real chunk 2 spelling per family (stock assets), original case/format.
+// One Cordon family row: family name, sample shader and expected count.
 struct FamilyRow { const char* family; const char* sample; uint32_t count; };
 const FamilyRow kCordonFamilies[] = {
     {"default", "default/mtl\\mtl_luk_ch_01,lmap#8_1,lmap#8_2", 386},
@@ -377,6 +380,7 @@ FakeDescription descOf(bool bump, const char* detail = "", bool diffuse = false,
     return d;
 }
 
+// Test helper: resolves a variant from entry, script and description.
 bool resolve(const ShaderEntry& e, const BlenderScript& s, FakeDescription& d, Quality q, Variant& out,
              const RuleFlags& f = RuleFlags{})
 {
@@ -400,6 +404,7 @@ const char* const kClassified[] = {
 // A local re-implementation of level_gloss_loader::bind (the DX12 oracle,
 // level_gloss_loader_dx12_oracle.h) over a sparse fake SPass: stage -> name.
 // Used to cross-check the resolver's templates with independent code.
+// Fake shader pass for the oracle bind rule.
 struct FakePass
 {
     std::string ps;
@@ -407,6 +412,7 @@ struct FakePass
     float detailScale = 1.f;
 };
 
+// Local re-implementation of the DX12 loader bind rule over a sparse fake pass.
 bool oracleBind(const FakePass& pass, const LiveParams& live, const std::unordered_map<std::string, uint32_t>& ids,
                 size_t imageCount, level_gloss::Binding& out)
 {
@@ -474,6 +480,7 @@ bool oracleBind(const FakePass& pass, const LiveParams& live, const std::unorder
     return true;
 }
 
+// Test helper: compares two gloss bindings field by field.
 bool sameBinding(const level_gloss::Binding& a, const level_gloss::Binding& b)
 {
     return a.mode == b.mode && a.images[0] == b.images[0] && a.images[1] == b.images[1] &&
@@ -500,6 +507,7 @@ LiveParams goodLive()
 }
 
 // The golden table: one scenario per classified PS name.
+// One resolve case: entry, script, description and expected variant.
 struct Case
 {
     const char* ps;
@@ -565,6 +573,7 @@ const Case kCases[] = {
 };
 
 // Builds the shader entry and script of one case.
+// Test helper: builds entry, script and description from a case.
 void caseInputs(const Case& c, ShaderEntry& e, BlenderScript& s, FakeDescription& d)
 {
     std::vector<std::string> tex{B};
@@ -581,6 +590,7 @@ void caseInputs(const Case& c, ShaderEntry& e, BlenderScript& s, FakeDescription
 
 // ---- names and helpers ---------------------------------------------------------------
 
+// Quality selection matches the R4 rule.
 TEST(LevelStaticMaterialResolver, QualitySelectionMatchesR4Rule)
 {
     // sqrt(cdist_sq) - R < range -> HQ, else LQ; HUD always HQ.
@@ -591,6 +601,7 @@ TEST(LevelStaticMaterialResolver, QualitySelectionMatchesR4Rule)
     CHECK(selectQuality(4224.f, 5.f, 60.f, false) == Quality::HQ);  // just inside
 }
 
+// Checked quality rejects non-finite input.
 TEST(LevelStaticMaterialResolver, CheckedQualityRejectsNonFiniteInput)
 {
     Quality q = Quality::LQ;
@@ -606,6 +617,7 @@ TEST(LevelStaticMaterialResolver, CheckedQualityRejectsNonFiniteInput)
     CHECK(q == Quality::LQ);                               // untouched on every failure
 }
 
+// Name helpers match the engine rules.
 TEST(LevelStaticMaterialResolver, NameHelpersMatchTheEngineRules)
 {
     CHECK_EQ(fixTextureName("tex\\a.TGA"), std::string("tex\\a"));
@@ -627,6 +639,7 @@ TEST(LevelStaticMaterialResolver, NameHelpersMatchTheEngineRules)
     CHECK(!validCatalogName("a\x01"));
 }
 
+// Shader tables split into stock and level sections.
 TEST(LevelStaticMaterialResolver, ShaderTableSplitting)
 {
     ShaderEntry e;
@@ -644,6 +657,7 @@ TEST(LevelStaticMaterialResolver, ShaderTableSplitting)
     }
 }
 
+// Blender classes map to the documented ids.
 TEST(LevelStaticMaterialResolver, BlenderClassMapping)
 {
     CHECK(blenderClassFromName("LM") == BlenderClass::Flat);
@@ -658,6 +672,7 @@ TEST(LevelStaticMaterialResolver, BlenderClassMapping)
         CHECK(blenderClassFromName(other) == BlenderClass::Other);
 }
 
+// Extras are exactly the four named families, no more.
 TEST(LevelStaticMaterialResolver, ExtrasAreExactlyTheFourNamedFamilies)
 {
     CHECK(classifyExtra("effects\\water") == Extra::Water);
@@ -679,6 +694,7 @@ TEST(LevelStaticMaterialResolver, ExtrasAreExactlyTheFourNamedFamilies)
 
 // ---- layout table -----------------------------------------------------------------------
 
+// Layout covers exactly the classified names.
 TEST(LevelStaticMaterialResolver, LayoutCoversExactlyTheClassifiedNames)
 {
     static_assert(sizeof(kClassified) / sizeof(kClassified[0]) == 23, "23 classified gloss PS names");
@@ -707,6 +723,7 @@ TEST(LevelStaticMaterialResolver, LayoutCoversExactlyTheClassifiedNames)
     CHECK(findLayout("") == nullptr);
 }
 
+// Layout agrees with gloss stages for every mode.
 TEST(LevelStaticMaterialResolver, LayoutAgreesWithGlossStagesForEveryMode)
 {
     // For every classified name the consumed indices of the contract exist in
@@ -766,6 +783,7 @@ TEST(LevelStaticMaterialResolver, LayoutAgreesWithGlossStagesForEveryMode)
 
 // ---- golden variants ------------------------------------------------------------------
 
+// Every classified name resolves with its sparse stages.
 TEST(LevelStaticMaterialResolver, EveryClassifiedNameResolvesWithItsSparseStages)
 {
     std::set<std::string> seen;
@@ -789,6 +807,7 @@ TEST(LevelStaticMaterialResolver, EveryClassifiedNameResolvesWithItsSparseStages
     CHECK_EQ(seen.size(), size_t(21));
 }
 
+// Terrain HQ and LQ resolve with their stages and flags.
 TEST(LevelStaticMaterialResolver, TerrainHqAndLqStagesAndFlags)
 {
     FakeDescription d;
@@ -830,6 +849,7 @@ TEST(LevelStaticMaterialResolver, TerrainHqAndLqStagesAndFlags)
     CHECK(hq2.mode == Mode::TerrainFlat);
 }
 
+// A terrain parallax flag and lmap stay unclassified, never flat.
 TEST(LevelStaticMaterialResolver, TerrainParallaxFlagAndLmapAreUnclassifiedNotFlat)
 {
     FakeDescription d;
@@ -856,6 +876,7 @@ TEST(LevelStaticMaterialResolver, TerrainParallaxFlagAndLmapAreUnclassifiedNotFl
     CHECK(!lm.classified);
 }
 
+// Detail-bump off folds into diffuse.
 TEST(LevelStaticMaterialResolver, DetailBumpFlagOffFoldsIntoDiffuse)
 {
     // R2FLAG_DETAIL_BUMP off: bDetail_Bump folds into bDetail_Diffuse, so HQ
@@ -877,6 +898,7 @@ TEST(LevelStaticMaterialResolver, DetailBumpFlagOffFoldsIntoDiffuse)
     CHECK_EQ(fb.psName, std::string("deffer_base_bump_d-hq"));
 }
 
+// LQ never uses detail or steep passes.
 TEST(LevelStaticMaterialResolver, LqNeverUsesDetailOrSteep)
 {
     FakeDescription d = descOf(true, D, true, true, true, true);
@@ -889,6 +911,7 @@ TEST(LevelStaticMaterialResolver, LqNeverUsesDetailOrSteep)
     CHECK_EQ(lqf.psName, std::string("deffer_base_flat"));
 }
 
+// Steep passes only resolve for blenders that allow them.
 TEST(LevelStaticMaterialResolver, SteepOnlyForBlendersThatAllowIt)
 {
     // CBlender_Tree and CBlender_BmmD never enable steep parallax; flat/aref do.
@@ -905,6 +928,7 @@ TEST(LevelStaticMaterialResolver, SteepOnlyForBlendersThatAllowIt)
     CHECK(!aref.classified);
 }
 
+// Base resolution follows the recorder, not just the first texture.
 TEST(LevelStaticMaterialResolver, BaseResolutionFollowsTheRecorderNotOnlyTheFirstTexture)
 {
     // base_name $base1 steers the detail/usage/steep lookups to the second
@@ -942,6 +966,7 @@ TEST(LevelStaticMaterialResolver, BaseResolutionFollowsTheRecorderNotOnlyTheFirs
     CHECK_EQ(err, std::string("static_material_base_index"));
 }
 
+// Description keys are lowercase and extension-free.
 TEST(LevelStaticMaterialResolver, DescriptionKeysAreLowerCaseExtensionFree)
 {
     // _ParseList lower-cases and fix_texture_name's the list, so the lookup
@@ -957,6 +982,7 @@ TEST(LevelStaticMaterialResolver, DescriptionKeysAreLowerCaseExtensionFree)
     CHECK(!upper);
 }
 
+// Stage names never reach the catalog as placeholders.
 TEST(LevelStaticMaterialResolver, StageNamesNeverReachTheCatalogAsPlaceholders)
 {
     // LQ flat has no bump: the engine would make "#" and "" textures; the
@@ -984,6 +1010,7 @@ TEST(LevelStaticMaterialResolver, StageNamesNeverReachTheCatalogAsPlaceholders)
 
 // ---- material word ------------------------------------------------------------------
 
+// Shader material words round-trip exactly.
 TEST(LevelStaticMaterialResolver, ShaderMaterialWords)
 {
     FakeDescription d = descOf(true);
@@ -1011,6 +1038,7 @@ TEST(LevelStaticMaterialResolver, ShaderMaterialWords)
 
 // ---- bad input controls on resolveVariant ----------------------------------------------
 
+// Bad input is rejected without touching the output variant.
 TEST(LevelStaticMaterialResolver, ResolveVariantRejectsBadInputWithoutTouchingOut)
 {
     FakeDescription d = descOf(true);
@@ -1055,6 +1083,7 @@ TEST(LevelStaticMaterialResolver, ResolveVariantRejectsBadInputWithoutTouchingOu
     CHECK_EQ(keep.psName, std::string("untouched"));
 }
 
+// Unknown pixel shader names stay unclassified.
 TEST(LevelStaticMaterialResolver, UnknownPsNamesStayUnclassified)
 {
     // aref + detail flat is a real compiled PS name that the gloss contract
@@ -1082,6 +1111,7 @@ TEST(LevelStaticMaterialResolver, UnknownPsNamesStayUnclassified)
 
 // ---- binding templates, live parameters, oracle cross-check -----------------------------------
 
+// Templates match the oracle bind rule for every mode.
 TEST(LevelStaticMaterialResolver, TemplatesMatchTheOracleBindRuleForEveryMode)
 {
     // For every golden case: assign catalog ids by name, build the template,
@@ -1138,6 +1168,7 @@ TEST(LevelStaticMaterialResolver, TemplatesMatchTheOracleBindRuleForEveryMode)
     }
 }
 
+// The terrain template uses normals and the real scale.
 TEST(LevelStaticMaterialResolver, TerrainTemplateUsesNormalsAndRealScale)
 {
     FakeDescription d;
@@ -1174,6 +1205,7 @@ TEST(LevelStaticMaterialResolver, TerrainTemplateUsesNormalsAndRealScale)
     }
 }
 
+// Flat, detail and detail-bump extras appear in the template.
 TEST(LevelStaticMaterialResolver, FlatDetailAndDetailBumpExtrasInTheTemplate)
 {
     // Flat detail: detailImage = stage 1, flatDetailScale = the real base scale.
@@ -1206,6 +1238,7 @@ TEST(LevelStaticMaterialResolver, FlatDetailAndDetailBumpExtrasInTheTemplate)
     CHECK(makeBinding(v, LiveParams{}, 8, b) == Status::Unsupported);
 }
 
+// Live parameters flow into the binding.
 TEST(LevelStaticMaterialResolver, LiveParametersFlowIntoTheBinding)
 {
     BlenderScript tree = script("D_TREE");
@@ -1276,6 +1309,7 @@ TEST(LevelStaticMaterialResolver, LiveParametersFlowIntoTheBinding)
     CHECK(makeBinding(steep, live, 3, b) == Status::BindingInvalid);
 }
 
+// Binding ids stay within the image count.
 TEST(LevelStaticMaterialResolver, ImageCountGuardsBindingIds)
 {
     FakeDescription d = descOf(true);
@@ -1297,6 +1331,7 @@ namespace
 // a detail association with usage, the way the stock level's cutouts and
 // props do not necessarily; the point is that all families resolve in all
 // variants, not that this is the real thm data.
+// Cordon description source over the stock shaders.ltx table.
 struct CordonDescription final : DescriptionSource
 {
     enum class Policy { Flat, Bump, BumpDetailDiffuse, BumpDetailBump, FlatDetail, SteepBump };
@@ -1331,6 +1366,7 @@ struct CordonDescription final : DescriptionSource
 };
 
 // 549 raw strings: id 0 reserved, then every family with its real count.
+// Test helper: the stock Cordon shader family table.
 std::vector<std::string> cordonTable()
 {
     std::vector<std::string> raw(1);
@@ -1352,6 +1388,7 @@ std::vector<std::string> cordonTable()
 }
 } // namespace
 
+// Every Cordon family resolves or is explicitly classified.
 TEST(LevelStaticMaterialResolver, CordonFamiliesAreAllResolvedOrExplicitlyClassified)
 {
     FakeIni ini(kCordonLtx);
@@ -1454,6 +1491,7 @@ TEST(LevelStaticMaterialResolver, CordonFamiliesAreAllResolvedOrExplicitlyClassi
     }
 }
 
+// Cordon opaque families resolve to the expected pixel shader names.
 TEST(LevelStaticMaterialResolver, CordonOpaqueFamiliesGetTheExpectedPsNames)
 {
     FakeIni ini(kCordonLtx);
@@ -1490,6 +1528,7 @@ TEST(LevelStaticMaterialResolver, CordonOpaqueFamiliesGetTheExpectedPsNames)
     CHECK_EQ(psOf("levels\\l01_escape_detritus", Quality::HQ), std::string("deffer_impl_flat_d"));
 }
 
+// Runtime queries work by shader id and disposition.
 TEST(LevelStaticMaterialResolver, RuntimeQueriesByShaderIdAndDisposition)
 {
     FakeIni ini(kCordonLtx);
@@ -1529,6 +1568,7 @@ TEST(LevelStaticMaterialResolver, RuntimeQueriesByShaderIdAndDisposition)
     CHECK(!r.validate(live, verr));
 }
 
+// Validation reports steep configuration problems.
 TEST(LevelStaticMaterialResolver, ValidateReportsSteepConfigurationProblems)
 {
     FakeIni ini(kCordonLtx);
@@ -1551,6 +1591,7 @@ TEST(LevelStaticMaterialResolver, ValidateReportsSteepConfigurationProblems)
 
 // ---- ltx script reading ------------------------------------------------------------------------
 
+// LTX scripts read the same keys the blenders read.
 TEST(LevelStaticMaterialResolver, LtxScriptsReadTheKeysTheBlendersRead)
 {
     FakeIni ini(kCordonLtx);
@@ -1599,6 +1640,7 @@ TEST(LevelStaticMaterialResolver, LtxScriptsReadTheKeysTheBlendersRead)
 
 namespace
 {
+// Small script source for catalog append tests.
 struct SmallScripts final : ScriptSource
 {
     bool script(const std::string&, BlenderScript& out, std::string&) override
@@ -1609,6 +1651,7 @@ struct SmallScripts final : ScriptSource
 };
 } // namespace
 
+// Catalog append keeps stock ids and adds only required names.
 TEST(LevelStaticMaterialResolver, CatalogAppendKeepsStockIdsAndAddsOnlyRequiredNames)
 {
     // Two shaders: a bumped HQ+LQ one and a plain flat one. Only the bump
@@ -1649,6 +1692,7 @@ TEST(LevelStaticMaterialResolver, CatalogAppendKeepsStockIdsAndAddsOnlyRequiredN
     CHECK(names2 == names);
 }
 
+// Catalog append order follows the DX12 loader scans.
 TEST(LevelStaticMaterialResolver, CatalogAppendOrderFollowsTheDx12LoaderScans)
 {
     // Shader 1: DetailBump HQ (gloss 1,4 then detail 3,5 then height 2);
@@ -1683,6 +1727,7 @@ TEST(LevelStaticMaterialResolver, CatalogAppendOrderFollowsTheDx12LoaderScans)
     CHECK(names == expect);
 }
 
+// Every append failure rolls the catalog back.
 TEST(LevelStaticMaterialResolver, CatalogRollbackOnEveryFailure)
 {
     FakeDescription d = descOf(true);
@@ -1742,6 +1787,7 @@ TEST(LevelStaticMaterialResolver, CatalogRollbackOnEveryFailure)
     }
 }
 
+// Unsupported entries never append names.
 TEST(LevelStaticMaterialResolver, UnsupportedEntriesNeverAppendNames)
 {
     // An unknown PS variant, a missing section and a class the deferred path
@@ -1769,6 +1815,7 @@ TEST(LevelStaticMaterialResolver, UnsupportedEntriesNeverAppendNames)
         CHECK(r.binding(id, Quality::HQ, LiveParams{}, b) == Status::Unsupported);
 }
 
+// Extra names must match their section.
 TEST(LevelStaticMaterialResolver, ExtraNamesMustMatchTheirSection)
 {
     // A section that is not what the extra name claims is Unsupported, not Extra.
@@ -1794,6 +1841,7 @@ TEST(LevelStaticMaterialResolver, ExtraNamesMustMatchTheirSection)
     CHECK(names.empty());
 }
 
+// Mixed case and extensions normalize before lookup.
 TEST(LevelStaticMaterialResolver, MixedCaseAndExtensionsAreNormalizedBeforeLookup)
 {
     // The level table spells names in mixed case/with extensions; descriptions
@@ -1811,6 +1859,7 @@ TEST(LevelStaticMaterialResolver, MixedCaseAndExtensionsAreNormalizedBeforeLooku
     CHECK_EQ(names.size(), size_t(3)); // B + bump + bump#
 }
 
+// The glass extra requires the exact real flags.
 TEST(LevelStaticMaterialResolver, GlassExtraRequiresExactRealFlags)
 {
     const char* validGlassLtx = R"LTX(
@@ -1864,6 +1913,7 @@ z_write = false
     }
 }
 
+// Glass near misses stay unsupported.
 TEST(LevelStaticMaterialResolver, GlassNearMissesStayUnsupported)
 {
     const char* ltx = R"LTX(

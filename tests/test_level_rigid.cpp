@@ -16,8 +16,6 @@
 // gaps, non-increasing frames, generation regression, PiP isolation, occlusion
 // by an active empty stream, clear and rejected frames). No engine, D3D, device
 // or game state involved. Hashes and receipts are recomputed independently here.
-// Author: OpenRouter Recursive Flint v1.1 Free (draft)
-// Fixes and added history coverage: DeepSeek V4.1 Flash 1017
 
 namespace
 {
@@ -200,6 +198,7 @@ void ExpectInvalidDraw(Tweak tweak)
     CHECK(!level_rigid::validate(s));
 }
 
+// Model hashes combine key, lifetime, bone, mesh and draw bytes deterministically.
 TEST(LevelRigid, ModelHashRules)
 {
     CHECK_EQ(level_rigid::modelHash(nullptr), 0ull);
@@ -210,6 +209,7 @@ TEST(LevelRigid, ModelHashRules)
     CHECK(level_rigid::modelHash("ab") != level_rigid::modelHash("abc"));
 }
 
+// Mesh hashes match the independent FNV reference.
 TEST(LevelRigid, MeshHashMatchesIndependentFnv)
 {
     Draw d = MakeDraw(1, 2, "mat", 3, 4, 0, 3, 2, 1.0f, 1.0f, false);
@@ -225,6 +225,7 @@ TEST(LevelRigid, MeshHashMatchesIndependentFnv)
     CHECK_EQ(level_rigid::meshHash(empty), kRefOffsetBasis);
 }
 
+// Active streams validate; inactive streams fail with a named error.
 TEST(LevelRigid, ValidateStreamActiveAndInactive)
 {
     Stream s{};
@@ -249,6 +250,7 @@ TEST(LevelRigid, ValidateStreamActiveAndInactive)
     CHECK(level_rigid::validate(activeGood));
 }
 
+// Draw ranges must stay inside the vertex and index streams.
 TEST(LevelRigid, ValidateDrawRangeRules)
 {
     ExpectInvalidDraw([](Draw& d) { d.object = 65535u; });
@@ -268,6 +270,7 @@ TEST(LevelRigid, ValidateDrawRangeRules)
     CHECK(level_rigid::validate(s));
 }
 
+// Vertex data needs the position element and a matching stride.
 TEST(LevelRigid, ValidateVertexDataRules)
 {
     Draw d = MakeDraw(1, 2, "mat", 3, 4, 0, 3, 1, 1.0f, 1.0f, false);
@@ -282,6 +285,7 @@ TEST(LevelRigid, ValidateVertexDataRules)
     CHECK(!level_rigid::validate(s2));
 }
 
+// World matrices must be finite; NaN and infinity fail.
 TEST(LevelRigid, ValidateMatrixRules)
 {
     Draw d = MakeDraw(1, 2, "mat", 3, 4, 0, 3, 1, 1.0f, 1.0f, false);
@@ -310,6 +314,7 @@ TEST(LevelRigid, ValidateMatrixRules)
     CHECK(level_rigid::validate(s6));
 }
 
+// Duplicate gameplay ids with different keys fail; recycled ids need distinct keys.
 TEST(LevelRigid, ValidateDuplicateKeyRules)
 {
     Draw a = MakeDraw(1, 2, "mat", 3, 4, 0, 3, 1, 1.0f, 1.0f, false);
@@ -332,6 +337,7 @@ TEST(LevelRigid, ValidateDuplicateKeyRules)
     CHECK(!level_rigid::validate(s4));
 }
 
+// Draws past the maximum are refused.
 TEST(LevelRigid, ValidateMaxDraws)
 {
     std::vector<Draw> draws;
@@ -346,6 +352,7 @@ TEST(LevelRigid, ValidateMaxDraws)
     CHECK(!level_rigid::validate(sbig));
 }
 
+// Each draw contributes exactly 46 receipt words in the pinned layout.
 TEST(LevelRigid, ReceiptLayout46WordsPerDraw)
 {
     Draw d0 = MakeDraw(7, 9, "mat", 4, 5, 0, 3, 2, 1.0f, 1.0f, false);
@@ -377,6 +384,7 @@ TEST(LevelRigid, ReceiptLayout46WordsPerDraw)
     CHECK_EQ(rec[58], 1u);
 }
 
+// The receipt digest matches the independent FNV reference.
 TEST(LevelRigid, ReceiptDigestMatchesIndependentFnv)
 {
     Draw d0 = MakeDraw(7, 9, "mat", 4, 5, 0, 3, 2, 1.0f, 1.0f, false);
@@ -390,6 +398,7 @@ TEST(LevelRigid, ReceiptDigestMatchesIndependentFnv)
     CHECK_EQ(level_rigid::receipt(empty).size(), 0u);
 }
 
+// On the first frame the previous matrix equals the world matrix.
 TEST(LevelRigid, HistoryFirstFramePreviousEqualsWorld)
 {
     level_rigid::History h;
@@ -400,6 +409,7 @@ TEST(LevelRigid, HistoryFirstFramePreviousEqualsWorld)
     CHECK(SameMatrix(s1.draws[0].previous, s1.draws[0].world));
 }
 
+// Consecutive frames reuse the previous world matrix.
 TEST(LevelRigid, HistoryContinuityReusesPreviousWorld)
 {
     level_rigid::History h;
@@ -413,6 +423,7 @@ TEST(LevelRigid, HistoryContinuityReusesPreviousWorld)
     CHECK(SameMatrix(s2.draws[0].previous, d1.world));
 }
 
+// A key change resets the previous matrix.
 TEST(LevelRigid, HistoryKeyChangeResetsPrevious)
 {
     level_rigid::History h;
@@ -427,6 +438,7 @@ TEST(LevelRigid, HistoryKeyChangeResetsPrevious)
     CHECK(SameMatrix(s2.draws[0].previous, s2.draws[0].world));
 }
 
+// A lifetime change resets the previous matrix.
 TEST(LevelRigid, HistoryLifetimeChangeResetsPrevious)
 {
     level_rigid::History h;
@@ -441,6 +453,7 @@ TEST(LevelRigid, HistoryLifetimeChangeResetsPrevious)
     CHECK(SameMatrix(s2.draws[0].previous, s2.draws[0].world));
 }
 
+// A bone change resets the previous matrix.
 TEST(LevelRigid, HistoryBoneChangeResetsPrevious)
 {
     level_rigid::History h;
@@ -455,6 +468,7 @@ TEST(LevelRigid, HistoryBoneChangeResetsPrevious)
     CHECK(SameMatrix(s2.draws[0].previous, s2.draws[0].world));
 }
 
+// A mesh change resets the previous matrix.
 TEST(LevelRigid, HistoryMeshChangeResetsPrevious)
 {
     level_rigid::History h;
@@ -473,6 +487,7 @@ TEST(LevelRigid, HistoryMeshChangeResetsPrevious)
     CHECK(SameMatrix(s2.draws[0].previous, s2.draws[0].world));
 }
 
+// A window switch with unchanged geometry keeps continuity.
 TEST(LevelRigid, HistoryWindowSwitchWithUnchangedGeometryKeepsContinuity)
 {
     level_rigid::History h;
@@ -509,6 +524,7 @@ TEST(LevelRigid, HistoryWindowSwitchWithUnchangedGeometryKeepsContinuity)
     CHECK(SameMatrix(s3.draws[0].previous, d2.world));
 }
 
+// A frame gap resets continuity.
 TEST(LevelRigid, HistoryGapResetsContinuity)
 {
     level_rigid::History h;
@@ -523,6 +539,7 @@ TEST(LevelRigid, HistoryGapResetsContinuity)
     CHECK(SameMatrix(s2.draws[0].previous, s2.draws[0].world));
 }
 
+// A non-increasing frame number is rejected.
 TEST(LevelRigid, HistoryNonIncreasingFrameRejected)
 {
     level_rigid::History h;
@@ -542,6 +559,7 @@ TEST(LevelRigid, HistoryNonIncreasingFrameRejected)
     CHECK(SameMatrix(s3.draws[0].previous, d1.world));
 }
 
+// A generation regression is rejected.
 TEST(LevelRigid, HistoryGenerationRegressionRejected)
 {
     level_rigid::History h;
@@ -560,6 +578,7 @@ TEST(LevelRigid, HistoryGenerationRegressionRejected)
     CHECK(SameMatrix(s3.draws[0].previous, s3.draws[0].world));
 }
 
+// PiP views keep independent history from the main view.
 TEST(LevelRigid, HistoryPipViewsIndependent)
 {
     level_rigid::History h;
@@ -583,6 +602,7 @@ TEST(LevelRigid, HistoryPipViewsIndependent)
     CHECK(SameMatrix(spb.draws[0].previous, pa.world));
 }
 
+// An active empty stream resets continuity as occlusion.
 TEST(LevelRigid, HistoryOcclusionEmptyStreamResetsContinuity)
 {
     level_rigid::History h;
@@ -609,6 +629,7 @@ TEST(LevelRigid, HistoryOcclusionEmptyStreamResetsContinuity)
     CHECK(SameMatrix(spb.draws[0].previous, pa.world));
 }
 
+// Clearing drops continuity.
 TEST(LevelRigid, HistoryClearDropsContinuity)
 {
     level_rigid::History h;
@@ -628,6 +649,7 @@ TEST(LevelRigid, HistoryClearDropsContinuity)
     CHECK(SameMatrix(s3.draws[0].previous, s3.draws[0].world));
 }
 
+// A rejected frame does not advance history.
 TEST(LevelRigid, HistoryRejectedFrameDoesNotAdvance)
 {
     level_rigid::History h;
@@ -652,6 +674,7 @@ TEST(LevelRigid, HistoryRejectedFrameDoesNotAdvance)
     CHECK(SameMatrix(s2.draws[0].previous, d1.world));
 }
 
+// Reordered draws still match by key, not by position.
 TEST(LevelRigid, HistoryReorderedDraws)
 {
     level_rigid::History h;
@@ -670,6 +693,7 @@ TEST(LevelRigid, HistoryReorderedDraws)
     CHECK(SameMatrix(s2.draws[1].previous, a1.world));
 }
 
+// Recycled gameplay ids form distinct history keys.
 TEST(LevelRigid, RecycledGameplayIdsAreDistinctKeys)
 {
     level_rigid::History h;

@@ -6,8 +6,7 @@
 #include <string>
 #include <vector>
 
-// N7 M1 -level_static_inputs startup option tests by Mistral Vibe
-// (mistral-large-4-0), 14 December 2026. CPU-only and portable: the strict
+// -level_static_inputs startup option tests. CPU-only and portable: the strict
 // exact opt-in rules of vk_startup_options.h over the existing -level_hands /
 // -level_light_inputs matched routes. No engine build, no D3D/Vulkan, no game
 // state. The gate is off by default, requires an accepted -level_light_inputs
@@ -19,6 +18,7 @@ namespace
 
 using vk_startup::Mode;
 
+// Test helper: selects options from an argument list.
 vk_startup::Options Select(std::initializer_list<const wchar_t*> args)
 {
     return vk_startup::Select(args.begin(), static_cast<int>(args.size()));
@@ -50,6 +50,7 @@ const wchar_t* kR4Hands[] = {
 };
 
 template <size_t N>
+// Test helper: appends extra arguments to a base request.
 vk_startup::Options withExtra(const wchar_t* const (&base)[N],
                               std::initializer_list<const wchar_t*> extra)
 {
@@ -60,6 +61,7 @@ vk_startup::Options withExtra(const wchar_t* const (&base)[N],
 
 } // namespace
 
+// The gate is off by default, including on narrower valid routes.
 TEST(LevelStaticInputs, OffByDefaultAndOnEveryNarrowerRoute)
 {
     CHECK(!Select({}).staticInputs);
@@ -70,6 +72,7 @@ TEST(LevelStaticInputs, OffByDefaultAndOnEveryNarrowerRoute)
     CHECK(Select(kR4Hands).mode == Mode::r4 && Select(kR4Hands).lightInputs);
 }
 
+// The gate accepts on Vulkan hands and matched R4 requests.
 TEST(LevelStaticInputs, AcceptedOnVulkanHandsAndMatchedR4)
 {
     const auto vk = withExtra(kVkHands, {L"-level_static_inputs"});
@@ -83,6 +86,7 @@ TEST(LevelStaticInputs, AcceptedOnVulkanHandsAndMatchedR4)
     CHECK(r4.lightInputs && r4.staticInputs && r4.rigidControl && r4.matchedRigidControl());
 }
 
+// Orphan and narrower requests fail closed with an error.
 TEST(LevelStaticInputs, OrphanAndNarrowerRequestsFailClosed)
 {
     const auto orphan = Select({L"-level_static_inputs"});
@@ -102,6 +106,7 @@ TEST(LevelStaticInputs, OrphanAndNarrowerRequestsFailClosed)
     CHECK(noLight.error != nullptr);
 }
 
+// Duplicates and flat-menu combinations are rejected with an error.
 TEST(LevelStaticInputs, DuplicateAndFlatMenuRejectedClearly)
 {
     const auto dup = withExtra(kVkHands,
@@ -115,6 +120,7 @@ TEST(LevelStaticInputs, DuplicateAndFlatMenuRejectedClearly)
     CHECK(flat.error != nullptr);
 }
 
+// Only the exact case-sensitive token opts in; lookalikes are ignored.
 TEST(LevelStaticInputs, ExactCaseSensitiveTokenOnly)
 {
     const auto lookalikes = withExtra(kVkHands,

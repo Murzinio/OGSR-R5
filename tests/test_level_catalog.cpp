@@ -14,6 +14,7 @@ using level_geometry::GeometryRef;
 
 constexpr uint32_t kVertStride = 20;
 
+// Test helper: deterministic pseudo-random byte blob.
 std::vector<unsigned char> MakeBytes(size_t n, unsigned char seed)
 {
     std::vector<unsigned char> b(n);
@@ -34,6 +35,7 @@ level_geometry::VertexLayout MakeLayout(uint32_t vertices, uint32_t stride)
     return l;
 }
 
+// Test helper: valid geometry reference with the given buffer ids and ranges.
 GeometryRef MakeRef(uint32_t vbId, uint32_t ibId, uint32_t vBase, uint32_t vCount,
                     uint32_t iBase, uint32_t iCount, uint32_t lodCount)
 {
@@ -132,6 +134,8 @@ bool PopulateFull(Catalog& cat, bool native, const char* shader0 = "materials\\l
     return true;
 }
 
+// Shared positive assertions: counts, lookups, verified-hash contract, windows,
+// global SWI content, and that finalize closes the catalog.
 void ExpectPositive(Catalog& cat, bool native)
 {
     CHECK(cat.ready);
@@ -235,6 +239,7 @@ void ExpectPositive(Catalog& cat, bool native)
     CHECK(!cat.lastError.empty());
 }
 
+// A fully populated native catalog finalizes and meets every positive assertion.
 TEST(LevelCatalog, PositiveNative)
 {
     Catalog cat;
@@ -243,6 +248,7 @@ TEST(LevelCatalog, PositiveNative)
     ExpectPositive(cat, true);
 }
 
+// Same content without native mode finalizes with hashes unverified.
 TEST(LevelCatalog, PositiveNonNative)
 {
     Catalog cat;
@@ -251,6 +257,7 @@ TEST(LevelCatalog, PositiveNonNative)
     ExpectPositive(cat, false);
 }
 
+// An empty global SWI table is legal for non-progressive visuals.
 TEST(LevelCatalog, EmptyGlobalSWITableIsLegal)
 {
     // Cordon-like: every table begun, global SWI table empty, visual not progressive.
@@ -282,6 +289,7 @@ TEST(LevelCatalog, EmptyGlobalSWITableIsLegal)
     CHECK(cat.findVisual(0) != nullptr && cat.findVisual(0)->normal.ref.lodCount == 0);
 }
 
+// Finalize refuses when any table was never begun, with a recorded error.
 TEST(LevelCatalog, FinalizeRequiresAllTableBegins)
 {
     {
@@ -320,6 +328,7 @@ TEST(LevelCatalog, FinalizeRequiresAllTableBegins)
     }
 }
 
+// A begun-but-incomplete table refuses finalize.
 TEST(LevelCatalog, FinalizeRejectsPartialTables)
 {
     // Shader table begun with two, only one added.
@@ -336,6 +345,7 @@ TEST(LevelCatalog, FinalizeRejectsPartialTables)
     CHECK(!cat.lastError.empty());
 }
 
+// Empty tables, and visuals without container geometry, refuse finalize.
 TEST(LevelCatalog, FinalizeRejectsEmptyCatalog)
 {
     {
@@ -371,6 +381,7 @@ TEST(LevelCatalog, FinalizeRejectsEmptyCatalog)
     }
 }
 
+// The verified-hash flag must match the mode: native buffers carry it.
 TEST(LevelCatalog, VerifiedHashFlagMustMatchMode)
 {
     const std::vector<unsigned char> vb = MakeBytes(4 * kVertStride, 1);
@@ -425,6 +436,7 @@ TEST(LevelCatalog, VerifiedHashFlagMustMatchMode)
     }
 }
 
+// A native buffer whose hash mismatches the bytes is rejected.
 TEST(LevelCatalog, NativeHashMismatchRejected)
 {
     const std::vector<unsigned char> vb = MakeBytes(4 * kVertStride, 3);
@@ -480,6 +492,7 @@ TEST(LevelCatalog, NativeHashMismatchRejected)
     }
 }
 
+// Zero-stride, oversized and element-overflowing layouts are rejected.
 TEST(LevelCatalog, InvalidLayoutsRejected)
 {
     const std::vector<unsigned char> vb = MakeBytes(4 * kVertStride, 5);
@@ -525,6 +538,7 @@ TEST(LevelCatalog, InvalidLayoutsRejected)
     CHECK_EQ(cat.normalVBs.size(), 1u);
 }
 
+// Buffer sizes that overflow the 32-bit byte budget are rejected.
 TEST(LevelCatalog, SizeOverflowRejected)
 {
     const std::vector<unsigned char> vb = MakeBytes(4 * kVertStride, 6);
@@ -562,6 +576,7 @@ TEST(LevelCatalog, SizeOverflowRejected)
     CHECK_EQ(cat.normalIBs.size(), 1u);
 }
 
+// Global SWI rows append in sequence and out-of-order adds refuse.
 TEST(LevelCatalog, GlobalSWITableSequence)
 {
     Catalog cat;
@@ -582,6 +597,7 @@ TEST(LevelCatalog, GlobalSWITableSequence)
     CHECK_EQ(cat.globalSWIs[1][1].offset, 3u);
 }
 
+// Visuals referencing missing shaders, buffers or windows are rejected.
 TEST(LevelCatalog, AddVisualBoundsRejected)
 {
     Catalog cat;
@@ -647,6 +663,7 @@ TEST(LevelCatalog, AddVisualBoundsRejected)
     CHECK_EQ(cat.visuals[0].normal.windowBegin, 0u);
 }
 
+// A failed addVisual rolls windows back to the pre-call size, leaving no orphans.
 TEST(LevelCatalog, AddVisualRollsBackWindows)
 {
     Catalog cat;
@@ -705,6 +722,7 @@ TEST(LevelCatalog, AddVisualRollsBackWindows)
     CHECK_EQ(cat.windows.size(), 4u);
 }
 
+// Materials identity follows shader names; geometry identity ignores them.
 TEST(LevelCatalog, MaterialIdentity)
 {
     Catalog a;
@@ -722,6 +740,7 @@ TEST(LevelCatalog, MaterialIdentity)
     CHECK_EQ(a.geometryHash, c.geometryHash);  // geometry is independent of shader names
 }
 
+// Materials and geometry hashes agree across native and non-native modes.
 TEST(LevelCatalog, HashesIndependentOfMode)
 {
     Catalog nativeCat;
@@ -734,6 +753,7 @@ TEST(LevelCatalog, HashesIndependentOfMode)
     CHECK_EQ(nativeCat.geometryHash, plainCat.geometryHash);
 }
 
+// Clearing resets the catalog, which then accepts a fresh load.
 TEST(LevelCatalog, ClearAndReload)
 {
     Catalog cat;
@@ -765,6 +785,7 @@ TEST(LevelCatalog, ClearAndReload)
     CHECK_EQ(cat.geometryHash, geometry);
 }
 
+// Beginning a catalog that is already active fails with a recorded error.
 TEST(LevelCatalog, BeginWhileActiveFails)
 {
     Catalog cat;
@@ -775,6 +796,7 @@ TEST(LevelCatalog, BeginWhileActiveFails)
     CHECK(cat.begin(false)); // reusable after clear
 }
 
+// Every refusal path records a distinct non-empty error string.
 TEST(LevelCatalog, ErrorStates)
 {
     Catalog cat;

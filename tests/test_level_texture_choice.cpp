@@ -1,5 +1,4 @@
-// C5-02: the texture a missing name takes (level_model_images::resolve asks this).
-// Author: Claude Sonnet 5.6 (claude-sonnet-5-6, Claude Code).
+// The texture a missing name takes (level_model_images::resolve asks this).
 #include "mini_test.h"
 
 #include "level_texture_choice.h"
@@ -12,6 +11,7 @@ namespace
 using level_texture_choice::Root;
 using level_texture_choice::Source;
 
+// Test helper: resolves a key against a fake file set across the three roots.
 level_texture_choice::Choice choose(const std::string& key, const std::set<std::string>& files)
 {
     return level_texture_choice::choose(key, [&](Root root, const char* extension) {
@@ -21,12 +21,14 @@ level_texture_choice::Choice choose(const std::string& key, const std::set<std::
 }
 } // namespace
 
+// A file in any root (level, saves, textures) loads from the file.
 TEST(LevelTextureChoice, FileInAnyRootIsLoaded)
 {
     for (const char* file : {"level:fx\\fx_moon.dds", "saves:fx\\fx_moon.dds", "textures:fx\\fx_moon.dds"})
         CHECK(choose("fx\\fx_moon", {file}).source == Source::File);
 }
 
+// A missing name takes the placeholder; bump maps only count in $game_textures$.
 TEST(LevelTextureChoice, MissingNameTakesThePlaceholder)
 {
     const auto choice = choose("fx\\gone", {});
@@ -40,6 +42,7 @@ TEST(LevelTextureChoice, MissingNameTakesThePlaceholder)
     CHECK(choose("a_bump", {"textures:a_bump.dds"}).source == Source::File);
 }
 
+// Missing placeholders and non-DDS played names are refused by category.
 TEST(LevelTextureChoice, MissingPlaceholderAndPlayedNamesAreRefused)
 {
     CHECK(choose("ed\\ed_not_existing_texture", {}).source == Source::PlaceholderMissing);

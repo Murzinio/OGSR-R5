@@ -17,7 +17,7 @@ using level_motion::Mat4;
 using level_motion::ObjectMotion;
 using level_motion::ViewMotion;
 
-// Row-vector convention: translations live in m[12..14].
+// Test helper: row-vector translation matrix (translation lives in m[12..14]).
 Mat4 Translation(float dx, float dy, float dz)
 {
     Mat4 m = level_motion::identity();
@@ -27,6 +27,7 @@ Mat4 Translation(float dx, float dy, float dz)
     return m;
 }
 
+// Test helper: identity view/projection pair with the given current/previous VPs.
 ViewMotion MakeViewMotion(const Mat4& currentVP, const Mat4& prevVP, bool hasPrevious)
 {
     ViewMotion vm{};
@@ -39,6 +40,7 @@ ViewMotion MakeViewMotion(const Mat4& currentVP, const Mat4& prevVP, bool hasPre
     return vm;
 }
 
+// Identity, translation and multiply follow the row-vector convention.
 TEST(LevelMotion, Mat4HelpersRowVectorConvention)
 {
     const Mat4 id = level_motion::identity();
@@ -57,6 +59,7 @@ TEST(LevelMotion, Mat4HelpersRowVectorConvention)
         CHECK_NEAR(same.m[i], t.m[i], 1e-6);
 }
 
+// A static world point seen by a moved camera gets the expected velocity sign.
 TEST(LevelMotion, CameraOnlyMotionExpectedSign)
 {
     // Static world point, camera moved so the previous frame projected the
@@ -73,6 +76,7 @@ TEST(LevelMotion, CameraOnlyMotionExpectedSign)
     CHECK_NEAR(velocity[1], 0.0, 1e-6);
 }
 
+// An object translated since the previous frame reprojects to that offset.
 TEST(LevelMotion, MovingRigidObject)
 {
     // Static camera (prev VP == VP), object translated (+0.3, -0.2) since the
@@ -93,6 +97,7 @@ TEST(LevelMotion, MovingRigidObject)
     CHECK_NEAR(velocity[1], -0.2, 1e-6);
 }
 
+// Identical current and previous matrices yield zero velocity.
 TEST(LevelMotion, NoMotionZeroVelocity)
 {
     const Mat4 vp = level_motion::identity();
@@ -110,6 +115,7 @@ TEST(LevelMotion, NoMotionZeroVelocity)
     CHECK_NEAR(velocity[1], 0.0, 1e-6);
 }
 
+// The perspective divide applies: current and previous NDC differ by w.
 TEST(LevelMotion, PerspectiveDivideApplied)
 {
     // Current VP has w = z + 1, so at z = 1 the NDC is halved.
@@ -126,6 +132,8 @@ TEST(LevelMotion, PerspectiveDivideApplied)
     CHECK_NEAR(velocity[1], 0.0, 1e-6);
 }
 
+// Velocity without history is refused with named errors, per view and per object;
+// a stale previous matrix fails validation.
 TEST(LevelMotion, HasPreviousFalseRejected)
 {
     std::string error;
@@ -158,6 +166,7 @@ TEST(LevelMotion, HasPreviousFalseRejected)
     CHECK_EQ(error, "motion_object_no_previous");
 }
 
+// NaN or infinite previous matrices are refused, per view and per object.
 TEST(LevelMotion, NonFinitePreviousRejected)
 {
     std::string error;
@@ -182,6 +191,7 @@ TEST(LevelMotion, NonFinitePreviousRejected)
     CHECK(!level_motion::computeVelocityNdc(good, point, &obj, velocity, error));
 }
 
+// Points behind the camera in the current or previous frame are refused.
 TEST(LevelMotion, BehindCameraRejected)
 {
     std::string error;
@@ -203,6 +213,8 @@ TEST(LevelMotion, BehindCameraRejected)
     CHECK_EQ(error, "motion_behind_camera_previous");
 }
 
+// A previous VP swapped in from another view passes validation but yields a
+// detectably wrong velocity.
 TEST(LevelMotion, SwappedPreviousProducesWrongVelocity)
 {
     // Correct pairing: previous VP translated -0.5 in x gives velocity +0.5.
