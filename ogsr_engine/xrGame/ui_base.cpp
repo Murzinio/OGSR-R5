@@ -240,6 +240,7 @@ void ui_core::pp_start()
 {
     m_bPostprocess = true;
 
+    // Use the renderer's view size for the UI frustum and font scaling, including on Vulkan without an R4 target.
     const auto extent = ::Render->get_view_extent();
     const float width = float(extent.x);
     const float height = float(extent.y);

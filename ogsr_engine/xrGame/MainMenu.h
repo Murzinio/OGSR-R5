@@ -12,6 +12,7 @@ class CUIMessageBoxEx;
 #include "ui_base.h"
 #include "UICursor.h"
 
+// Runs the UI clients that follow the menu in the stock render sequence.
 void RenderFlatSeqClients(); // MainMenu.cpp
 
 class CMainMenu : public IMainMenu, public IInputReceiver, public pureRender, public CDialogHolder, public CUIWndCallback, public CDeviceResetNotifier
@@ -65,10 +66,7 @@ public:
     void OnRenderPPUI_PP();
 
     virtual void OnRender();
-    // N6.3 -level_ui on Vulkan (no seqRender): the real paused-menu draws, then the cursor client that
-    // stock runs after the menu. Claude Sonnet 5.5 (Anthropic, claude-sonnet-5-5), 14 December 2026.
-    // The other seqRender clients that follow the menu (drag item, tutorials, console) are drawn with the
-    // cursor in registrator order. Claude Sonnet 5.6 (claude-sonnet-5-6), 28 December 2026.
+    // Draws the paused menu and subsequent UI clients in registration order for Vulkan flat capture.
     void RenderFlatMenu() override
     {
         OnRender();

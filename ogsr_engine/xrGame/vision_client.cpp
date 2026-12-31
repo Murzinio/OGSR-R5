@@ -67,11 +67,11 @@ void vision_client::eye_pp_s2()
     m_time_stamp = dwTime;
 
     const auto vision = [=]() {
-        // Reference replay: several of these run at once on pool workers, each draws from its owner's stream.
+        // Key vision draws by the reference tick and object ID so other work cannot shift this query's RNG.
         const CReferenceRng ref_rng(immersion_sim::ReferenceVisionSeed + ImmersionReplay::ReferenceTick() + m_object->ID());
         feel_vision_update(m_object, m_position, float(dwDT) / 1000.f, visual().transparency_threshold());
     };
-    // Reference replay: joined only at frame end it would read state that is still moving, so it runs here.
+    // Run reference vision at this point in the simulation. The normal end-of-frame join does not fix when the job reads world state.
     if (ImmersionReplay::ReferenceActive())
         RunReferenceInline(vision);
     else

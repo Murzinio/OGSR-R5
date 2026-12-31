@@ -111,7 +111,7 @@ extern bool g_block_all_except_movement;
 
 void CLevel::IR_OnKeyboardPress(int key)
 {
-    // Vulkan never renders the editor. Let Shift+F10 reach the game binding.
+    // Bypass the editor's shortcut handling on Vulkan so Shift+F10 reaches the game.
     if (!vk_game::selected && CImGuiEditor::Get().Editor_KeyPress(key))
         return;
 

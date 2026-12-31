@@ -160,7 +160,7 @@ SBullet& CBulletManager::AddBullet(const Fvector& position, const Fvector& direc
 
 void CBulletManager::UpdateWorkload()
 {
-    // Runs as a seqParallel job on a worker: in the reference replay its draws come from a per tick stream.
+    // Seed bullet work by reference tick so it does not depend on which thread runs the job.
     const CReferenceRng ref_rng(immersion_sim::ReferenceBulletSeed + ImmersionReplay::ReferenceTick());
 
     u32 delta_time = Device.dwTimeDelta + m_dwTimeRemainder;

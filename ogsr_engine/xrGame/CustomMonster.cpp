@@ -570,11 +570,11 @@ void CCustomMonster::eye_pp_s2()
     u32 dwDT = dwTime - eye_pp_timestamp;
     eye_pp_timestamp = dwTime;
     const auto vision = [=]() {
-        // Reference replay: several of these run at once on pool workers, each draws from its owner's stream.
+        // Key vision draws by the reference tick and monster ID so other work cannot shift this query's RNG.
         const CReferenceRng ref_rng(immersion_sim::ReferenceVisionSeed + ImmersionReplay::ReferenceTick() + ID());
         feel_vision_update(this, eye_matrix.c, float(dwDT) / 1000.f, memory().visual().transparency_threshold());
     };
-    // Reference replay: joined only at frame end it would read state that is still moving, so it runs here.
+    // Run reference vision at this point in the simulation. The normal end-of-frame join does not fix when the job reads world state.
     if (ImmersionReplay::ReferenceActive())
         RunReferenceInline(vision);
     else

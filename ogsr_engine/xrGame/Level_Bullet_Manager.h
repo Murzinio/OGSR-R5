@@ -180,7 +180,7 @@ public:
 
     void CommitEvents(); // @ the start of frame
     void CommitRenderSet(); // @ the end of frame
-    // out: the CPU half only, for vk_collect.
+    // Emits the visible tracer batch. A supplied output vector receives CPU vertices instead of UI draw calls.
     void Render(std::vector<level_particles::Vertex>* out = nullptr);
 };
 

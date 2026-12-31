@@ -25,7 +25,7 @@ public:
     virtual bool empty();
     virtual wm_shader GenerateWallmark();
 
-    // at: the mark point; a reference replay picks the texture from it.
+    // Chooses a collision mark shader, or returns nullptr for an empty array. Reference replay seeds the choice from the world position.
     ref_shader* dxGenerateWallmark(const Fvector& at);
 
 private:

@@ -66,9 +66,8 @@ CPHElement::CPHElement() // aux
     m_mass_center.set(0, 0, 0);
     m_volume = 0.f;
 
-    // Reference replay: nothing sets the bone id of an element built outside the kinematics paths (the rocket's),
-    // and a leftover 0 there makes applyImpulseTrace(..., 0) apply a lever arm. 0xFFFE matches no bone, and is
-    // not BI_NONE because NoGravityZone passes m_SelfID back as the id. PHShell and PHFracture overwrite it.
+    // Reference replay uses an unbound ID for elements created without kinematics, so bone 0 cannot add a lever arm.
+    // Keep it distinct from BI_NONE because NoGravityZone passes m_SelfID back to the impulse path.
     if (ImmersionReplay::ReferenceActive())
         m_SelfID = kUnboundElementId;
 }

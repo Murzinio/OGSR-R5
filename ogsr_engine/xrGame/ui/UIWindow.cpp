@@ -74,7 +74,7 @@ void draw_wnds_rects()
     if (g_wnds_rects.empty())
         return;
 
-    // The flat Vulkan UI has neither the D3D debug shader nor line strips.
+    // Clear the queued debug rectangles because Vulkan flat UI cannot draw their D3D line-strip pass.
     if (vk_game::selected)
     {
         g_wnds_rects.clear();

@@ -87,8 +87,7 @@ void CScriptParticlesCustom::remove_owner()
 
 #include "../Include/vk_game_api.h"
 
-// Some ALife scripts allocate effects during save registration. N2 exits before
-// world creation. Allow the wrapper to exist, but reject use of an unbuilt effect.
+// Reports use of a Vulkan loading-time particle wrapper whose effect was never created.
 static bool MissingLoadingEffect(const CScriptParticlesCustom* effect, LPCSTR method)
 {
     if (!effect && vk_game::selected)
@@ -102,6 +101,7 @@ static bool MissingLoadingEffect(const CScriptParticlesCustom* effect, LPCSTR me
 
 CScriptParticles::CScriptParticles(LPCSTR caParticlesName)
 {
+    // Save registration can construct script wrappers before Vulkan can create their effects.
     if (vk_game::selected && !vk_game::live)
     {
         Msg("R5VK defer script particle %s", caParticlesName);

@@ -158,8 +158,8 @@ public:
     UpdateCallback Update_Callback;
     void* Update_Callback_Param;
 
-    // Reference mode only: call before reading the bones for a draw. pass is a string literal.
     pipdlssg::LateBoneMark LateBones;
+    // Records a reference draw's bone read before submission. The pass label must be a string literal.
     void ReferenceDrawn(const char* pass);
 
 public:

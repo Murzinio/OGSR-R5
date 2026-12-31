@@ -34,12 +34,11 @@ public:
 
     void EnableScissoring(BOOL bEnable = TRUE);
 
-    //	Read-only access to the state that the next Apply() would send (or already sent).
-    //	Resolves pending desc edits (m_b*Changed) on a copy; does not create state objects
-    //	and does not change any flag. Valid before or after Apply().
+    // Copies the pending, bound or default state for capture without creating D3D11 objects.
     void GetEffectiveRasterizerDesc(D3D_RASTERIZER_DESC& out) const;
     void GetEffectiveDepthStencilDesc(D3D_DEPTH_STENCIL_DESC& out) const;
     void GetEffectiveBlendDesc(D3D_BLEND_DESC& out) const;
+    // Returns the stencil reference and sample mask that Apply() uses with the captured state.
     UINT GetStencilRef() const { return m_uiStencilRef; }
     UINT GetSampleMask() const { return m_uiSampleMask; }
     //	Apply() always passes a zero blend factor (constexpr in Apply); no cached value exists.

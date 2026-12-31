@@ -144,7 +144,7 @@ void dx10StateManager::ValidateBDesc()
 void dx10StateManager::GetEffectiveRasterizerDesc(D3D_RASTERIZER_DESC& out) const
 {
     if (m_bRSChanged)
-        out = m_RDesc; // pending edit; Apply() creates the state through RSManager (ValidateState is a no-op for RS)
+        out = m_RDesc; // The rasterizer state cache uses the pending description without normalization.
     else if (m_pRState)
         m_pRState->GetDesc(&out);
     else
