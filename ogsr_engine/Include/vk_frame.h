@@ -1,11 +1,11 @@
 #pragma once
-// ABI 14 Vulkan frame format: the flat plain-data frame between the engine and
-// the Vulkan module, its device-free checks and the engine-side packer.
-// Specification: docs/renderer/vulkan/N7_FRAME_FORMAT.md (ABI 13) and
-// N7_DISPLAY_FORMAT.md (ABI 14: display section and corrections).
-// Structs, limits and failure rules change only there. Standard C++20 and the
-// portable level_*.h contracts only.
-// The layout hash and POD sizes pin the ABI.
+// ABI 17 Vulkan frame format: the flat plain-data frame between the engine and the Vulkan module, its device-free checks and the engine-side packer.
+// Frozen spec: ABI 13 frame format plus ABI 14 display section and corrections:
+// https://github.com/Murzinio/OGSR-R5/blob/0d2cff9f89b1e5c98ceb712d85cc23c11b48df30/docs/renderer/vulkan/N7_FRAME_FORMAT.md
+// https://github.com/Murzinio/OGSR-R5/blob/0d2cff9f89b1e5c98ceb712d85cc23c11b48df30/docs/renderer/vulkan/N7_DISPLAY_FORMAT.md
+// Structs, limits and failure rules change only with vk_game::version, checked in
+// run and stamped by the packer. Standard C++20 and the portable level_*.h
+// contracts only. The layout hash and POD sizes pin the ABI.
 
 #include <algorithm>
 #include <array>
@@ -147,7 +147,7 @@ struct Wallmarks // runtime batches draw before the level draws
     uint32_t runtimeCount, runtimeReserved;
 };
 struct TracerBatch { const level_particles::Vertex* vertices; uint32_t vertexCount, image; }; // One tracer line batch.
-struct GrassBatch { const float* instances; uint32_t count, mesh, image, object; }; // 20 floats each // One grass instance batch.
+struct GrassBatch { const float* instances; uint32_t count, mesh, image, object; }; // One grass instance batch: 20 floats per instance.
 struct LodGroup { const level_meadow::LodVertex* vertices; uint32_t count, baseImage, hemiImage, reserved; }; // One meadow LOD group: vertices and image ids.
 struct Meadow // Meadow state: grass batches, LOD groups and wind setup.
 {
@@ -167,7 +167,7 @@ struct EmissiveDraw { ModelDraw model; uint32_t mode, image; }; // One emissive 
 // The last hudCount draws are the HUD's, in R4's order; their wvp is world *
 // FlatScene::handsProjection.
 struct Emissive { const EmissiveDraw* draws; uint32_t count; float affects; uint32_t hudCount, reserved; };
-struct ForwardDraw { LevelDraw level; uint32_t water[4]; }; // Frame::images: normal, noise, rain, caustics // One forward draw: level range and four water images.
+struct ForwardDraw { LevelDraw level; uint32_t water[4]; }; // One forward draw: level range plus four Frame::images water maps (normal, noise, rain, caustics).
 struct Forward // Forward pass state: draws and atmosphere words.
 {
     const ForwardDraw* draws;
@@ -216,7 +216,7 @@ struct FlareQuad // sun gradient sprite
     uint32_t image; // Frame::images
     uint32_t blend; // level_display::SourceBlend; 0 for the gradient
 };
-struct FinalPass // phase_pp // Final fullscreen pass parameters.
+struct FinalPass // Final fullscreen pass parameters (phase_pp).
 {
     uint32_t color, gray; // vertex colours, alpha: noise and grey amount
     float brightness[3];
