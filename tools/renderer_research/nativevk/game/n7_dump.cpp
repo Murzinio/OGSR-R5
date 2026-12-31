@@ -1,6 +1,5 @@
 // Writes the composed N7 HLSL units of the imported level_*_shader.h headers, so
 // compile_n7.py feeds dxc the same bytes the headers give a C++ host.
-// Author: Claude Sonnet 5.6 (claude-sonnet-5-6, Claude Code).
 
 #include "level_shadow_shader.h"
 #include "level_shadow_tree_shader.h"
@@ -33,6 +32,8 @@
 #include <fstream>
 #include <string>
 
+// Writes one .hlsl unit per embedded header into the output directory.
+// Exit 2 on a missing directory argument, 1 on a write failure, else 0.
 int main(int argc, char** argv) {
     if (argc != 2) return 2;
     const std::string g = std::string(level_gbuffer::source) + "\n";

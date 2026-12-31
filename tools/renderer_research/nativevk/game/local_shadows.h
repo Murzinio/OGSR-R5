@@ -9,7 +9,6 @@
 // by default (xrRender_console.cpp:222, :934); the phase starts from CULL_CCW
 // (r4_rendertarget_phase_smap_S.cpp:23), R4's back-face culling with a
 // clockwise front.
-// Author: Claude Sonnet 5.6 (claude-sonnet-5-6, Claude Code).
 
 #include <vulkan/vulkan.h>
 
@@ -19,9 +18,11 @@ namespace gamevk
 {
 class LocalShadowArray;
 
+// Records the shadowed local volumes into a LocalShadowArray, one layer each.
 class LocalShadowPass
 {
 public:
+    // Owns its caster recorder; construction never records.
     LocalShadowPass(VkPhysicalDevice physical, VkDevice device) : casters_(physical, device) {}
 
     // volumes[i] goes into layer i. Every layer is cleared to 1.0 over its

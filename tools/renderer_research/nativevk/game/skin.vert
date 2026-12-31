@@ -1,9 +1,7 @@
 #version 450
-// N6.2 skinned diagnostic vertex stage: exact mirror of VSMain in
+// Skinned diagnostic vertex stage: exact mirror of VSMain in
 // ogsr_engine/Include/level_skin_shader.h (070a99a90).
-// Gemini 4 Hydrogen (Medium), December 2026.
-// N62Precision alternative B: explicit precise FXC row-by-row world and
-// previous transforms — Gemini 4 Hydrogen (Medium), December 2026.
+// Alternative B: explicit precise FXC row-by-row world and previous transforms.
 layout(location=0) in vec3 position;
 layout(location=1) in vec3 normal;
 layout(location=2) in uvec4 joints;
@@ -26,6 +24,7 @@ layout(set=0, binding=1, std140) uniform SkinPalettes
 layout(location=0) out vec3 outNormal;
 layout(location=1) out float outMotion;
 
+// Fixed-order dot product so the result matches the HLSL shader.
 precise float orderedDot3(vec3 lhs, vec3 rhs)
 {
     precise vec3 product = lhs * rhs;
@@ -34,6 +33,7 @@ precise float orderedDot3(vec3 lhs, vec3 rhs)
     return sumXYZ;
 }
 
+// Fixed-order four-component dot product for the palette row evaluation.
 precise float orderedDot4(vec4 lhs, vec4 rhs)
 {
     precise vec4 product = lhs * rhs;
@@ -43,6 +43,8 @@ precise float orderedDot4(vec4 lhs, vec4 rhs)
     return sumXYZW;
 }
 
+// Blends the four bone rows per vertex, then derives motion and the normal
+// with the same world/previous evaluation as the rigid stage.
 void main()
 {
     precise vec4 pin = vec4(position, 1.0);

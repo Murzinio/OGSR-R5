@@ -2,7 +2,6 @@
 // caster_recorder.cpp, which also cites the state sources.
 //  depth format  D24S8: DX12 d1c6ee9f0 r5_native_shadow_targets.h:333,421;
 //                R4 xrRenderPC_R4/r4_rendertarget.cpp:345-348.
-// Author: Claude Sonnet 5.6 (claude-sonnet-5-6, Claude Code).
 #include "sun_shadow.h"
 
 #include "gpu_pass.h"
@@ -12,6 +11,7 @@
 
 namespace gamevk
 {
+// Per-pass recorder and the three cascade targets, allocated on first record.
 struct SunShadowPass::State
 {
     VkPhysicalDevice physical;

@@ -3,7 +3,6 @@
 // test-only build that module_frames uses to show its checks can fail. Included
 // only under R5VK_PLANTED. OGSR_VK_PLANT names the fault; it is read at each
 // use, so one process can plant several.
-// Author: Claude Sonnet 5.6 (claude-sonnet-5-6, Claude Code).
 
 #include <windows.h>
 
@@ -13,6 +12,7 @@
 
 namespace gamevk::planted
 {
+// Reorderings and blends the module checks must catch; None means no fault.
 enum class Fault
 {
     None,
@@ -22,6 +22,7 @@ enum class Fault
     WallmarksBeforeGrass, // before the grass and HUD draws
 };
 
+// The OGSR_VK_PLANT token for a fault; index order matches Fault.
 inline const char* name(Fault fault)
 {
     constexpr const char* names[] = {"none", "emissive_after_locals", "emissive_before_sun", "emissive_added",
@@ -29,6 +30,7 @@ inline const char* name(Fault fault)
     return names[static_cast<int>(fault)];
 }
 
+// Reads OGSR_VK_PLANT now; unknown or missing text means Fault::None.
 inline Fault fault()
 {
     char text[32];
@@ -70,6 +72,7 @@ inline bool v5Active()
     return from > 0 && capturedPlay >= from; // a bad value leaves it off, which the scorer refuses
 }
 
+// True when the named V5 fault is planted and its capture window is open.
 inline bool v5(const char* fault)
 {
     const char* set = v5Name();

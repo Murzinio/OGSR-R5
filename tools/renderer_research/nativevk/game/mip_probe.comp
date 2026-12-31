@@ -1,4 +1,3 @@
-// Qwen4 35B-A3B UD-Q6_K_XL (Modal) via T3 Code, worker D.
 // Mip sampler probe. 12 invocations cover fmt x lod x tap with
 // entry = fmt*6 + lod*2 + tap (fmt 0 = rgba8, 1 = srgb; lod 0..2; tap 0..1).
 // Tap 0 samples the texel (0,0) centre of level lod; tap 1 wraps through the
@@ -16,6 +15,7 @@ layout(set = 0, binding = 1) uniform texture2D srgb;
 layout(set = 0, binding = 2) uniform sampler wrap;
 layout(set = 0, binding = 3) buffer Results { vec4 samples[]; };
 
+// Samples one (fmt, lod, tap) combination into the SSBO and returns.
 void main()
 {
     const uint index = gl_GlobalInvocationID.x;

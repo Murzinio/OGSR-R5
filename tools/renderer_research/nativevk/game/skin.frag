@@ -1,8 +1,7 @@
 #version 450
-// N6.2 skinned diagnostic fragment stage: exact mirror of PSMain in
+// Skinned diagnostic fragment stage: exact mirror of PSMain in
 // ogsr_engine/Include/level_skin_shader.h (070a99a90).
-// Gemini 4 Hydrogen (Medium), December 2026.
-// N6.3 ordered FP32 tint arithmetic matching FXC PSMain — Gemini 4 Hydrogen (Medium), December 2026.
+// Ordered FP32 tint arithmetic matching FXC PSMain.
 layout(location=0) in vec3 inNormal;
 layout(location=1) in float inMotion;
 layout(set=0, binding=0, std140) uniform SkinConstants
@@ -19,6 +18,7 @@ layout(location=0) out uint outId;
 layout(location=1) out vec4 renderColor;
 layout(location=2) out vec4 displayColor;
 
+// Fixed-order dot product so the result matches the HLSL shader.
 precise float orderedDot3(vec3 lhs, vec3 rhs)
 {
     precise vec3 product = lhs * rhs;
@@ -27,6 +27,7 @@ precise float orderedDot3(vec3 lhs, vec3 rhs)
     return sumXYZ;
 }
 
+// Normalizes the vector, falling back to +Z on a zero vector.
 precise vec3 normalizedNormal(vec3 value)
 {
     precise float lengthSquared = orderedDot3(value, value);
@@ -39,6 +40,7 @@ precise vec3 normalizedNormal(vec3 value)
     return result;
 }
 
+// Writes the object id and the motion-tinted colour to both targets.
 void main()
 {
     precise vec3 normal = normalizedNormal(inNormal);

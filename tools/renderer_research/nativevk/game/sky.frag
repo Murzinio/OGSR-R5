@@ -22,9 +22,6 @@
 // always 0 for sky, locations 1..2 the rendered color vec4(color, 1.0) for
 // the color and display attachments. No samplers and no discard: PSSky
 // never clips.
-// GLM-5.3-flash (T3 Code), worker N4.4 GLSL.
-// Cross/gradient FXC-order revision by GLM-5.3-flash (T3 Code), worker
-// N4.4 Sky.
 layout(location=0) in vec2 ndc;
 layout(push_constant) uniform Constants { mat4 vp; uint visual; uint material; uint kind; float scale; float alphaRef; } pc;
 layout(set=1, binding=0, std140) uniform Atmosphere
@@ -38,6 +35,7 @@ layout(set=1, binding=0, std140) uniform Atmosphere
 layout(location=0) out uint visual;
 layout(location=1) out vec4 renderColor;
 layout(location=2) out vec4 displayColor;
+// Fixed-order dot product so the result matches the HLSL shader.
 precise float orderedDot3(vec3 lhs, vec3 rhs)
 {
     precise vec3 product = lhs * rhs;
@@ -45,6 +43,7 @@ precise float orderedDot3(vec3 lhs, vec3 rhs)
     precise float sumXYZ = sumXY + product.z;
     return sumXYZ;
 }
+// Normalizes the vector, falling back to +Y on a zero vector.
 precise vec3 normalized(vec3 value)
 {
     precise float lengthSquared = orderedDot3(value, value);
@@ -56,6 +55,7 @@ precise vec3 normalized(vec3 value)
     }
     return result;
 }
+// Reconstructs the view ray, shades sky gradient and sun disc, writes id 0.
 void main()
 {
     precise vec3 column0 = vec3(pc.vp[0][0], pc.vp[1][0], pc.vp[2][0]);

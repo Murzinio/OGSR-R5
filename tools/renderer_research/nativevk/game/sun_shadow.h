@@ -4,7 +4,6 @@
 // adjustment. State follows R4 and the DX12 host at d1c6ee9f0
 // (E:/Programming Projects/OGSR-dx12-native-level,
 // ogsr_engine/Layers/xrRenderDX10); citations are in caster_recorder.cpp.
-// Author: Claude Sonnet 5.6 (claude-sonnet-5-6, Claude Code).
 
 #include <vulkan/vulkan.h>
 
@@ -17,6 +16,7 @@ namespace gamevk
 {
 class Target;
 
+// Borrowed inputs for one sun shadow recording; the caller keeps them alive.
 struct SunCasters
 {
     const vk_frame::SunShadows* sun = nullptr;
@@ -31,10 +31,13 @@ struct SunCasters
     bool twoSidedStatic = true;
 };
 
+// Owns the three cascade depth targets and records them through a shared recorder.
 class SunShadowPass
 {
 public:
+    // Creates empty cascade slots; targets are allocated on first record.
     SunShadowPass(VkPhysicalDevice physical, VkDevice device);
+    // Releases the cascade targets.
     ~SunShadowPass();
     SunShadowPass(const SunShadowPass&) = delete;
     SunShadowPass& operator=(const SunShadowPass&) = delete;

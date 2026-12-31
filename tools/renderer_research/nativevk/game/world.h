@@ -1,21 +1,9 @@
-// GPT-6.3 Astra (Codex). One set of geometry buffers per level generation.
-// N4.2 unlit surface resources by Amazon Ergo 1.0 (Bedrock US), December 2026.
-// N4.3 instanced static-tree frames by Amazon Ergo 1.0 (Bedrock US), December 2026.
-// N4.4 lit static/tree frames and atmosphere sky by Amazon Ergo 1.0 (Bedrock US).
-// Author: Amazon Ergo 1.0 (model ID: us.amazon.ergo-1.0; provider: amazon-bedrock),
-// 14 December 2026. AI-Model: Amazon Ergo 1.0 (us.amazon.ergo-1.0, amazon-bedrock).
-// N4.4 author: Amazon Ergo 1.0 (model ID: us.amazon.ergo-1.0; provider: amazon-bedrock),
-// 14 December 2026. AI-Model: Amazon Ergo 1.0 (us.amazon.ergo-1.0, amazon-bedrock).
-// N6.1 rigid-body draw stream by Gemini 4 Hydrogen (Medium), December 2026.
-// N6.2 skinned draw stream by Gemini 4 Hydrogen (Medium), December 2026.
-// N6.3 first-person hands draw stream by Gemini 4 Hydrogen (Medium), December 2026.
-// N6.3 flat UI host hook by Gemini 4 Hydrogen (Medium), December 2026.
-// N7 M1 deferred main-view host (enableDeferred/validateDeferred/recordDeferred)
-// by mistral-large-4-0 (Mistral Vibe, T3 Code sub-agent), 15 December 2026.
-// N71World2 deferred host repairs (Albedo/Position sampled transitions,
-// armed boot/re-arm ID sampled usage, N6 dynamic sentinel/packet-count/
-// capturePlay/draw-limit validation parity) by Gemini 4 Hydrogen (Medium),
-// 15 December 2026.
+// Native indexed level diagnostic. One set of geometry buffers per level
+// generation: unlit surface display, instanced tree frames, lit static/tree
+// frames with atmosphere sky, rigid/skin/hands draw streams, the flat UI
+// host hook and the deferred main-view host (enableDeferred,
+// validateDeferred, recordDeferred). Test label hook under
+// OGSR_VK_TEST_LABEL.
 #pragma once
 #include "vk_game_api.h"
 #include "vkwsi.h"
@@ -64,15 +52,21 @@ struct FrameSections
     uint32_t cubeCount = 0;
 };
 
+// Owns one frame slot's GPU resources and records every diagnostic pass.
+// Created from explicit buffers or from a live LevelGpu; destroyed after idle.
 class World
 {
 public:
+    // Builds its own geometry from the source buffers.
     World(VkPhysicalDevice physical, VkDevice device, vk_game::Log log, const vk_game::WorldBuffers& sources);
     // Draws from the level's primary set instead of an own copy. The level
     // must outlive World. Frames then carry their own scene generation.
     World(VkPhysicalDevice physical, VkDevice device, vk_game::Log log, const LevelGpu& level);
+    // Releases all GPU resources; the queue must have finished.
     ~World();
+    // Level generation this set was built for.
     uint32_t generation() const;
+    // Count of vertex buffers in the set.
     uint32_t vertexBufferCount() const;
     // Copies the immutable surface bindings and per-VB UV layout. The texture
     // set must already be sealed and must outlive World. All Vulkan resources
@@ -81,6 +75,8 @@ public:
     void enableSurface(const level_surface::Binding* bindings, uint32_t bindingCount,
         const uint32_t* uvOffsets, uint32_t vbCount, const Textures& textures,
         uint32_t textureCount);
+    // Records one frame of plain surface draws; capturePlay -2 keeps the
+    // fixed camera, -1 disables capture, >= 0 files the take under f<N>.
     void record(const vkwsi::Frame& frame, const float* vp, const level_view::Draw* draws, uint32_t count, int32_t capturePlay);
     // N4.3: treeFrame has the same frame and capture semantics as record, but
     // batches names every tree-layout draw exactly once. An empty batch list is
@@ -157,8 +153,12 @@ public:
         const vk_game::DeferredPacket& packet, const vk_frame::StaticExtra* extra = nullptr,
         Flat* flat = nullptr, const level_ui::Frame* flatUi = nullptr,
         level_ui::Result* flatResult = nullptr, const FrameSections* sections = nullptr);
+    // True when the presenter's slot holds a recorded frame; explicit
+    // diagnostic readback only, gameplay never waits here.
     bool submitted(const vkwsi::Frame& frame);
 private:
+    // Shared recording path for every frame kind; the flags select the tree,
+    // lit, rigid, skin and hands extensions.
     void recordFrame(const vkwsi::Frame& frame, const float* vp,
         const level_view::Draw* draws, uint32_t count, int32_t capturePlay,
         bool treeFrame, const vk_game::TreeBatch* batches, uint32_t batchCount,

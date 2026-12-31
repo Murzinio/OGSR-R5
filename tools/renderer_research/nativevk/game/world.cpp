@@ -1,23 +1,7 @@
-// GPT-6.3 Astra (Codex). Native indexed level diagnostic. One graphics queue.
-// Test label hook (OGSR_VK_TEST_LABEL) by glm-5.3-flash (Z.ai, T3 Code sub-agent), 13 December 2026.
-// N4.2 unlit surface display by Amazon Ergo 1.0 (Bedrock US), December 2026.
-// N4.3 instanced static-tree display by Amazon Ergo 1.0 (Bedrock US), December 2026.
-// N4.4 lit static/tree display and atmosphere sky by Amazon Ergo 1.0 (Bedrock US).
-// Author: Amazon Ergo 1.0 (model ID: us.amazon.ergo-1.0; provider: amazon-bedrock),
-// 14 December 2026. AI-Model: Amazon Ergo 1.0 (us.amazon.ergo-1.0, amazon-bedrock).
-// N4.4 author: Amazon Ergo 1.0 (model ID: us.amazon.ergo-1.0; provider: amazon-bedrock),
-// 14 December 2026. AI-Model: Amazon Ergo 1.0 (us.amazon.ergo-1.0, amazon-bedrock).
-// Sky set-1 pipeline layout fix by mistral-large-4-0 (Mistral Vibe, T3 Code sub-agent).
-// N6.1 rigid-body diagnostic pass by Gemini 4 Hydrogen (Medium), December 2026.
-// N6.2 skinned diagnostic pass by Gemini 4 Hydrogen (Medium), December 2026.
-// N6.3 first-person hands diagnostic pass by Gemini 4 Hydrogen (Medium), December 2026.
-// N6.3 flat UI host hook by Gemini 4 Hydrogen (Medium), December 2026.
-// N7 M1 deferred main-view host (enableDeferred/validateDeferred/recordDeferred)
-// by mistral-large-4-0 (Mistral Vibe, T3 Code sub-agent), 15 December 2026.
-// N71World2 deferred host repairs (Albedo/Position sampled transitions,
-// armed boot/re-arm ID sampled usage, N6 dynamic sentinel/packet-count/
-// capturePlay/draw-limit validation parity) by Gemini 4 Hydrogen (Medium),
-// 15 December 2026.
+// Native indexed level diagnostic. One graphics queue. Test label hook under
+// OGSR_VK_TEST_LABEL. Unlit surface display, instanced tree frames, lit
+// static/tree frames with atmosphere sky, rigid/skin/hands draw streams, the
+// flat UI host hook and the deferred main-view host.
 #include "world.h"
 #include "flat.h"
 #include "level_gpu.h"
@@ -77,6 +61,7 @@ constexpr uint32_t treeInstanceStride = 64;
 constexpr uint32_t treeInstanceFloats = 16;
 constexpr uint32_t maxSurfaceBindings = 65536;
 struct Constants { float vp[16]; uint32_t visual, material; };
+// 84-byte push block mirroring the surface shaders' Constants.
 struct SurfaceConstants
 {
     float vp[16];
@@ -86,6 +71,7 @@ struct SurfaceConstants
     float scale;
     float alphaRef;
 };
+// 208-byte push block mirroring the rigid shaders' RigidConstants.
 struct RigidConstants
 {
     float vp[16];
@@ -101,6 +87,7 @@ static_assert(offsetof(RigidConstants, vp) == 0);
 static_assert(offsetof(RigidConstants, world) == 64);
 static_assert(offsetof(RigidConstants, previous) == 128);
 static_assert(offsetof(RigidConstants, id) == 192);
+// 208-byte push block mirroring the skin shaders' SkinConstants.
 struct SkinConstants
 {
     float vp[16];
@@ -114,6 +101,7 @@ static_assert(offsetof(SkinConstants, vp) == 0);
 static_assert(offsetof(SkinConstants, world) == 64);
 static_assert(offsetof(SkinConstants, previous) == 128);
 static_assert(offsetof(SkinConstants, id) == 192);
+// Current and previous 128-bone palettes uploaded with skinned draws.
 struct SkinPalettes
 {
     level_skin::Bone current[128]{};
@@ -132,22 +120,27 @@ static_assert(offsetof(SurfaceConstants, kind) == 72);
 static_assert(offsetof(SurfaceConstants, scale) == 76);
 static_assert(offsetof(SurfaceConstants, alphaRef) == 80);
 
+// UV offsets the setup accepts: 0, 24, 28 or the packed tree layout.
 bool validUvOffset(uint32_t offset)
 {
     return offset == 0 || offset == 24 || offset == 28 || offset == vk_game::treeLayout;
 }
 
+// Static draws accept only the 24 and 28 texcoord offsets.
 bool validStaticUvOffset(uint32_t offset)
 {
     return offset == 24 || offset == 28;
 }
 
+// Appends one little-endian word to a receipt blob.
 void appendLe32(std::string& bytes, uint32_t value)
 {
     for (unsigned shift = 0; shift < 32; shift += 8)
         bytes.push_back(static_cast<char>((value >> shift) & 0xFFu));
 }
 
+// A binding is valid with a known kind, finite positive scale, alphaRef in
+// [0, 1] and every image id inside the texture set.
 bool validSurfaceBinding(const level_surface::Binding& binding, uint32_t textureCount)
 {
     const uint32_t kind = static_cast<uint32_t>(binding.kind);
@@ -162,11 +155,13 @@ bool validSurfaceBinding(const level_surface::Binding& binding, uint32_t texture
     return true;
 }
 
+// Throws std::runtime_error carrying the message on a false condition.
 void check(bool valid, const char* message)
 {
     if (!valid) throw std::runtime_error(message);
 }
 
+// Owned image, memory and 2D view of one slot attachment; tracks its layout.
 struct Target
 {
     VkDevice device{};
@@ -183,6 +178,8 @@ struct Target
         if (memory) vkFreeMemory(device, memory, nullptr);
     }
 
+    // Creates a single-sample image with transfer-source usage and its view.
+    // Depth formats become depth attachments, the rest colour attachments.
     void create(VkDevice dev, const VkPhysicalDeviceMemoryProperties& properties, VkExtent2D extent, VkFormat format,
         VkImageUsageFlags extraUsage = 0)
     {
@@ -214,6 +211,8 @@ struct Target
         require(vkCreateImageView(device, &vi, nullptr, &view), "create world view");
     }
 
+    // Moves to the attachment layout for drawing, or to transfer-source for
+    // readback; the tracked layout is the barrier's source afterwards.
     void transition(VkCommandBuffer cmd, bool readback)
     {
         const bool depth = aspect == VK_IMAGE_ASPECT_DEPTH_BIT;
@@ -269,6 +268,7 @@ struct Target
     }
 };
 
+// Per-frame-slot targets, uniform buffers and recorded receipts.
 struct Slot
 {
     explicit Slot(VkDevice device)
@@ -311,11 +311,13 @@ struct Slot
     DisplayStage* display = nullptr; // this recording's, for its captures
 };
 
+// Owned shader module; destroyed with the pass.
 struct Shader
 {
     VkDevice device;
     VkShaderModule module{};
     ~Shader() { if (module) vkDestroyShaderModule(device, module, nullptr); }
+    // Creates the module from SPIR-V words and describes one main() stage.
     template<size_t N>
     VkPipelineShaderStageCreateInfo stage(VkShaderStageFlagBits type, const uint32_t (&words)[N])
     {
@@ -351,6 +353,8 @@ struct SurfaceState
     std::map<std::pair<VkFormat, uint32_t>, VkPipeline> litPipelines;
     std::map<VkFormat, VkPipeline> skyPipelines;
 
+    // Copies bindings and offsets, then creates everything at once; a failure
+    // destroys the partial state and throws.
     SurfaceState(VkDevice dev, const level_surface::Binding* source, uint32_t bindingCount,
         const uint32_t* offsets, uint32_t vbCount, const Textures& textures,
         uint32_t textureCountValue)
@@ -370,11 +374,13 @@ struct SurfaceState
         }
     }
 
+    // Releases pipelines, layouts, pool and sets.
     ~SurfaceState()
     {
         destroy();
     }
 
+    // Destroys every pipeline, layout and the pool; handles go null.
     void destroy()
     {
         for (auto& pair : pipelines)
@@ -400,6 +406,8 @@ struct SurfaceState
         sets.clear();
     }
 
+    // Validates bindings, offsets and the sealed texture set, then builds the
+    // layouts, pool and one descriptor set per material.
     void create(const Textures& textures)
     {
         const uint32_t bindingCount = static_cast<uint32_t>(bindings.size());
@@ -513,6 +521,8 @@ struct SurfaceState
         }
     }
 
+    // Cached unlit/lit graphics pipeline for a display format and vertex
+    // layout; tree layouts use the instanced vertex stage.
     VkPipeline pipeline(VkFormat display, uint32_t layoutKey, bool lit = false)
     {
         check(display != VK_FORMAT_UNDEFINED, "invalid surface display format");
@@ -609,6 +619,7 @@ struct SurfaceState
         return handle;
     }
 
+    // Cached sky pipeline for a display format; no depth test, no culling.
     VkPipeline sky(VkFormat display)
     {
         check(display != VK_FORMAT_UNDEFINED, "invalid sky display format");
@@ -664,6 +675,7 @@ struct SurfaceState
     }
 };
 
+// Writes a capture file, failing when it already exists or is short.
 void writeNew(const std::filesystem::path& path, const void* data, size_t bytes)
 {
     FILE* file = nullptr;
@@ -682,6 +694,7 @@ struct TreeDrawPlan
     uint32_t instances;
     uint64_t byteOffset;
 };
+// Validated tree draws with the packed buffer size and receipt size.
 struct TreePlan
 {
     std::vector<TreeDrawPlan> draws;
@@ -699,6 +712,8 @@ struct RigidState
     std::array<VkDescriptorSet, Ui::slotCount> sets{};
     std::map<VkFormat, VkPipeline> pipelines;
 
+    // Creates layouts, pool and slot sets at once; partial state is
+    // destroyed on failure.
     explicit RigidState(VkDevice dev) : device(dev)
     {
         try
@@ -712,8 +727,10 @@ struct RigidState
         }
     }
 
+    // Releases pipelines, layouts and pool.
     ~RigidState() { destroy(); }
 
+    // Destroys pipelines, layouts and pool; handles go null.
     void destroy()
     {
         for (auto& pair : pipelines)
@@ -728,6 +745,8 @@ struct RigidState
         sets.fill(VK_NULL_HANDLE);
     }
 
+    // Builds one dynamic-UBO set layout, the pipeline layout, the pool and
+    // one set per slot.
     void create()
     {
         VkDescriptorSetLayoutBinding binding{};
@@ -765,6 +784,7 @@ struct RigidState
             "allocate rigid descriptor sets");
     }
 
+    // Cached rigid diagnostic pipeline for a display format.
     VkPipeline pipeline(VkFormat display)
     {
         check(display != VK_FORMAT_UNDEFINED, "invalid rigid display format");
@@ -830,6 +850,7 @@ struct RigidState
     }
 };
 
+// Validated rigid stream with per-draw buffer offsets and byte totals.
 struct RigidPlan
 {
     bool active = false;
@@ -853,6 +874,8 @@ struct SkinState
     std::array<VkDescriptorSet, Ui::slotCount> handsSets{};
     std::map<VkFormat, VkPipeline> pipelines;
 
+    // Creates layouts, pool and slot sets at once; partial state is
+    // destroyed on failure.
     explicit SkinState(VkDevice dev) : device(dev)
     {
         try
@@ -866,8 +889,10 @@ struct SkinState
         }
     }
 
+    // Releases pipelines, layouts and pool.
     ~SkinState() { destroy(); }
 
+    // Destroys pipelines, layouts and pool; handles go null.
     void destroy()
     {
         for (auto& pair : pipelines)
@@ -883,6 +908,8 @@ struct SkinState
         handsSets.fill(VK_NULL_HANDLE);
     }
 
+    // Builds the constants/palette set layout, the pool and per-slot skin
+    // and hands sets.
     void create()
     {
         VkDescriptorSetLayoutBinding bindings[2]{};
@@ -930,6 +957,7 @@ struct SkinState
         }
     }
 
+    // Cached skinned diagnostic pipeline for a display format.
     VkPipeline pipeline(VkFormat display)
     {
         check(display != VK_FORMAT_UNDEFINED, "invalid skin display format");
@@ -997,6 +1025,7 @@ struct SkinState
     }
 };
 
+// One skinned mesh with its buffer offsets for the upload pass.
 struct SkinMeshUpload
 {
     const level_skin::Mesh* mesh = nullptr;
@@ -1004,6 +1033,7 @@ struct SkinMeshUpload
     VkDeviceSize ibOffset = 0;
 };
 
+// Validated skin stream with per-mesh uploads, buffer offsets and totals.
 struct SkinPlan
 {
     bool active = false;
@@ -1020,6 +1050,7 @@ struct SkinPlan
 };
 }
 
+// All World resources: geometry, passes, slots and the deferred modules.
 struct World::State
 {
     VkDevice device;
@@ -1061,9 +1092,11 @@ struct World::State
     uint32_t transferSlot = UINT32_MAX;
     std::filesystem::path captureRoot, capture;
 
+    // Stores the device, log callback and generation; nothing is created yet.
     State(VkDevice dev, vk_game::Log callback, uint32_t id)
         : device(dev), log(callback), generation(id), upload(dev) {}
 
+    // Destroys modules in dependency order; the caller waited the queue idle.
     ~State()
     {
         // N7 M1: deferred modules die first (the caller waited the queue idle
@@ -1085,6 +1118,8 @@ struct World::State
         if (allocation) vkFreeMemory(device, allocation, nullptr);
     }
 
+    // Caches memory properties and alignment; arms the capture directory
+    // from OGSR_VK_WORLD_CAPTURE when set.
     void prepare(VkPhysicalDevice physical)
     {
         this->physicalDevice = physical;
@@ -1104,6 +1139,7 @@ struct World::State
         }
     }
 
+    // Creates the pipeline layout with the 72-byte push-constant range.
     void createLayout()
     {
         VkPushConstantRange pc{VK_SHADER_STAGE_VERTEX_BIT, 0, sizeof(Constants)};
@@ -1130,6 +1166,8 @@ struct World::State
         createLayout();
     }
 
+    // Stages caller-owned buffers into device-local geometry and records
+    // their vertex/index ranges for the transfer pass.
     void create(VkPhysicalDevice physical, const vk_game::WorldBuffers& src)
     {
         check(generation && src.vertices && src.indices && src.vbCount && src.ibCount, "invalid world sources");
@@ -1166,6 +1204,7 @@ struct World::State
         if (log) log("R5VK world staged generation=%u vbs=%u ibs=%u bytes=%llu", generation, src.vbCount, src.ibCount, bytes);
     }
 
+    // The uv offset (vertex layout) of one surface draw's vertex buffer.
     uint32_t drawLayout(const level_view::Draw& d) const
     {
         check(surface != nullptr, "surface pipeline is not enabled");
@@ -1173,6 +1212,8 @@ struct World::State
         return surface->uvOffsets[d.vb];
     }
 
+    // Fail-closed surface draw validation: ordinal, material, descriptor,
+    // binding, ranges and the tree/static vertex layout.
     void validateSurfaceDraw(const level_view::Draw& d, uint32_t index, bool tree) const
     {
         check(surface != nullptr, "surface pipeline is not enabled");
@@ -1340,6 +1381,7 @@ struct World::State
         plan.stream.generation = expectedGeneration;
         plan.stream.draws.reserve(skinCount);
 
+        // Mesh identity for the upload cache: shared meshes upload once.
         struct MeshKey
         {
             const level_skin::Vertex* vertices = nullptr;
@@ -1349,8 +1391,10 @@ struct World::State
             uint32_t influences = 0;
             bool operator==(const MeshKey&) const = default;
         };
+        // Hashes every MeshKey field for the upload cache.
         struct MeshKeyHash
         {
+            // Combines every field with the 0x9E3779B9 golden-ratio mix.
             size_t operator()(const MeshKey& k) const noexcept
             {
                 size_t h = std::hash<const void*>{}(k.vertices);
@@ -1481,6 +1525,7 @@ struct World::State
         return plan;
     }
 
+    // Cached plain diagnostic pipeline for a display format and vertex stride.
     VkPipeline pipeline(VkFormat display, uint32_t stride)
     {
         auto& handle = pipelines[{display, stride}];
@@ -1536,6 +1581,8 @@ struct World::State
         return handle;
     }
 
+    // Copies staged geometry to the device buffer once, then frees the upload
+    // copy after the presenter waited the upload slot's fence.
     void transfer(const vkwsi::Frame& frame)
     {
         if (!transferPending)
@@ -1559,6 +1606,8 @@ struct World::State
         transferSlot = frame.slot;
     }
 
+    // Resets the frame slot: recreates targets on extent or sampled-ID change,
+    // clears receipts and flags, and transitions targets for drawing.
     Slot& prepare(const vkwsi::Frame& frame, bool treeFrame, bool rigidActive, bool skinActive, bool handsActive,
         bool deferredActive = false)
     {
@@ -1733,6 +1782,7 @@ struct World::State
         vkUpdateDescriptorSets(device, 2, writes, 0, nullptr);
     }
 
+    // Uploads the skin stream into the slot's skin buffers with the 0xC id base.
     void prepareSkin(const vkwsi::Frame& frame, Slot& slot, const float* vp,
         const SkinPlan& plan)
     {
@@ -1744,6 +1794,8 @@ struct World::State
             slot.skinPalettes, skinState->sets[frame.slot], vp, 0xc0000000u, plan);
     }
 
+    // Uploads the hands stream into the slot's hands buffers with the 0xE id
+    // base and the HUD projection.
     void prepareHands(const vkwsi::Frame& frame, Slot& slot, const float* handsProjection,
         const SkinPlan& plan)
     {
@@ -1756,6 +1808,7 @@ struct World::State
             0xe0000000u, plan);
     }
 
+    // Copies the three slot targets into the readback buffer for the host.
     static void copyPlanes(const vkwsi::Frame& frame, Slot& slot)
     {
         const VkDeviceSize size = VkDeviceSize(frame.extent.width) * frame.extent.height * 4;
@@ -1781,6 +1834,7 @@ struct World::State
     }
 
     static constexpr uint32_t maxDeferredDraws = 16384u;
+    // Validated per-stream plans for one deferred frame.
     struct DeferredPlans
     {
         TreePlan tree;

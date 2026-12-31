@@ -24,9 +24,6 @@
 // a fused dp4 evaluation of n4/N42-source/VSTree.asm; the vp matrix
 // multiply, UV, normals, semantics and interface are unchanged from the
 // accepted N4.3 tree stage.
-// GLM-5.3-flash (T3 Code), worker N4.3 GLSL.
-// Hypothesis C position arithmetic by GLM-5.3-flash (T3 Code), worker
-// N43Precision.
 layout(location=0) in vec3 position;
 layout(location=1) in vec4 normal;
 layout(location=2) in ivec4 texcoord;
@@ -38,6 +35,7 @@ layout(push_constant) uniform Constants { mat4 vp; uint visual; uint material; u
 layout(location=0) out vec2 uv;
 layout(location=1) out vec3 objectNormal;
 layout(location=2) out float viewDepth;
+// Fixed-order dot product so the result matches the HLSL shader.
 float orderedDot3(vec3 lhs, vec3 rhs)
 {
     precise vec3 product = lhs * rhs;
@@ -45,6 +43,8 @@ float orderedDot3(vec3 lhs, vec3 rhs)
     precise float sumXYZ = sumXY + product.z;
     return sumXYZ;
 }
+// Applies the per-instance transform with fused multiply-adds, then shades
+// like the surface vertex stage.
 void main()
 {
     precise vec4 treePosition = vec4(position, 1.0);
