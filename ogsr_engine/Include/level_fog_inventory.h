@@ -1,5 +1,5 @@
 #pragma once
-// N8 M4 A1: bounded read of level.fog_vol for the "fog volumes not drawn" rows.
+// Bounded read of level.fog_vol for the "fog volumes not drawn" rows.
 // Native does not build the volumes (their constructor needs a D3D11 device),
 // so only the profile name and transform of each one are read, and every
 // obstacle matrix is stepped over. Standard C++ only; tests/ covers it.
@@ -11,8 +11,10 @@
 
 namespace level_fog_inventory
 {
+// Bytes of one row-major 4x4 matrix.
 constexpr std::size_t kMatrixBytes = 16 * sizeof(float);
 
+// One fog volume: profile name and transform.
 struct Volume
 {
     std::string profile;

@@ -1,5 +1,5 @@
 // R4's sun gradient quad (dxLensFlareRender::Render, bGradient) as plain data.
-// Author: Claude Sonnet 5.6. std only; the engine and tests/ share it.
+// Std only; the engine and tests/ share it.
 #pragma once
 
 #include "level_post_pp.h"
@@ -31,6 +31,7 @@ struct Quad
 // R4 combine_2_naa's generate_flare (effects_flare.h), "new_shader_flare".
 struct Lens
 {
+    // Last computed sun UV; {-1, -1} when unset.
     float sunUv[2]{-1.f, -1.f};
     float sunColor[3]{};
     float blend = 0.f; // m_flare_params.y
