@@ -14,11 +14,11 @@ GPU lock separately for each executable invocation. The lock path can be
 specified with -Lock for another installation.
 
 ~~~powershell
-$build = 'E:/Build/r5-link-check'
+$build = '<assigned scratch>/r5-link-check'
 cmake -S tools/renderer_research -B $build -G 'Visual Studio 17 2022' -A x64
 cmake --build $build --config Release --target visibility11 visibility_geometry_test
 ctest --test-dir $build -C Release -R 'visibility_geometry_test|overlap_python_tests' --output-on-failure
-& ./tools/renderer_research/visibility/run.ps1 -Exe "$build/visibility/Release/visibility11.exe" -Output "E:/Build/visibility-$(New-Guid)" -CaptureRoot E:/Build/r4-p4-bounds-d09e35240
+& ./tools/renderer_research/visibility/run.ps1 -Exe "$build/visibility/Release/visibility11.exe" -Output "<assigned scratch>/visibility-$(New-Guid)" -CaptureRoot "<retained bounds archive>"
 ~~~
 
 Accept only a completed series with five successful processes, validated

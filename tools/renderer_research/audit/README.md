@@ -45,7 +45,7 @@ A native claim is judged from independent CDB evidence plus the process's own re
 * **CDB (independent)**: zero `on12_create` and `d3d11_create` hits, a clean `R5EXT exit=0`, a single zero teardown tail, and every total equal to the block.
 * **Process records**: `mode=native`; `on12`, `device11` and `unwrap` rows 0 (no imported R4 images); engine submissions and presents present; no unattributed or unclassified submission; no translated D3D11 work; no dropped records; one `R5AUDIT end rows=12 dropped=0`; no hooked calls after the block.
 Negatives that must fail: a hybrid log claimed as `--expect native`, an unknown row, a removed required row, a missing or dirty shutdown record, a CDB device creation, and a missing clean CDB exit.
-Tests: `test_native_claim.py`, with the positive fixture transformed from the real hybrid run `D:/m2r/h5` (skipped when that run is absent).
+Tests: `test_native_claim.py`, with the positive fixture transformed from a historical hybrid run held locally (skipped when the configured fixture is absent).
 
 
 ## Probe stops
@@ -117,7 +117,7 @@ Acceptance is CDB-only: without a debugger `-r5_audit` still runs, but the teard
 ## External count (CDB)
 
 ```powershell
-& "C:/Program Files (x86)/Windows Kits/10/Debuggers/x64/cdb.exe" -G `
+& "<Windows SDK Debuggers x64>/cdb.exe" -G `
   -y "<pdb dir>;srv*D:\N8M2\sym*https://msdl.microsoft.com/download/symbols" `
   -logo <cdb.log> -cf <repo>/tools/renderer_research/audit/audit_cdb.txt <xrEngine.exe> <args> -r5_audit
 ```

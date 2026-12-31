@@ -65,14 +65,14 @@ py -3.11 -B tools/renderer_research/level_lighting/sprites.py ^
   --log native.log ^
   --pins docs/renderer/evidence/2026-12-15-n7-sprites.json ^
   --output report.json ^
-  --dump E:\native_live_root
+  --dump "<native capture root>"
 
 # With receipt verification (native live build, phase 1+2+3)
 py -3.11 -B tools/renderer_research/level_lighting/sprites.py ^
   --log native.log ^
   --pins docs/renderer/evidence/2026-12-15-n7-sprites.json ^
   --output report.json ^
-  --dump E:\native_live_root ^
+  --dump "<native capture root>" ^
   --distortion
 
 # Prefix mode (first 5 views)

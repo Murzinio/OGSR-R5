@@ -27,7 +27,7 @@ report carries no visual names.
 ## Route mapping
 
 `--route` is the required R4 route CSV handling from
-[static_cast.py](E:\Programming Projects\OGSR-dx12-native-level\tools\renderer_research\level_lighting\static_cast.py):
+[static_cast.py](static_cast.py):
 it maps the requested `--play` to exactly one device frame
 (`play_frame` to `dev_frame`, extra columns allowed, warmup `-1` rows
 skipped). The device frame selects the `LEVELINV` block and the `TREEINV`
@@ -39,7 +39,7 @@ carries both `play` and `device_frame`.
 One `LEVELINV begin cast <dev> <visuals>` … `LEVELINV end cast <dev>
 <total>` block is selected by device frame; inside, the six lists appear in
 canonical order pip 0/1/2 then main 0/1/2 with the same row grammar and
-gates as [static_cast.py](E:\Programming Projects\OGSR-dx12-native-level\tools\renderer_research\level_lighting\static_cast.py)
+gates as [static_cast.py](static_cast.py)
 (contiguous ordinals from 0, one generation, accumulation suffix, capped
 lengths). Only the `instanced` rows matter here: their
 `(baseV, startI, count)` triples are the join keys.

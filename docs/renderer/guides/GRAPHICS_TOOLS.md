@@ -2,7 +2,7 @@
 
 **GPT-6.3 Astra (Codex) · 20 December 2026**
 
-Start with the symptom and reproduce it in a normal build. The table links to project checks that can narrow a discrepancy before a GPU capture. For executable locations and machine-specific setup, see `~/.t3/projects/t3-setup/lessons/gpu-capture-tools.md` on the owner's PC.
+Start with the symptom and reproduce it in a normal build. The table links to project checks that can narrow a discrepancy before a GPU capture. For setup and required host rules, see the [shared graphics diagnostics guide](https://github.com/Murzinio/OGSR-R5/blob/main/docs/guides/GRAPHICS_TOOLS.md).
 
 ## Choose a measurement
 
@@ -13,7 +13,7 @@ Start with the symptom and reproduce it in a normal build. The table links to pr
 | Is the scope wrong before composition? | Compare PiP inside its measured scissor, then lens centre, glass ring, bezel, and finally the [UI](../../../tools/renderer_research/level_ui/README.md). | Capture the same zoom transition on both paths. Check the actual mask, depth, reticle, overlay order and the copy to the swap chain. |
 | Is a material, light or shadow missing? | [G-buffer](../../../tools/renderer_research/level_lighting/README.md), [receiver and local lights](../../../tools/renderer_research/level_lighting/RECEIVER.md), [forward draws](../../../tools/renderer_research/level_lighting/FORWARD.md), [sprites](../../../tools/renderer_research/level_lighting/SPRITES.md) | Inspect shader permutations and the draw that wrote the surface. Check the [OGSR-only bunker](https://github.com/Murzinio/OGSR-R5/blob/r5-dx12-n8-freeze-20261231/docs/renderer/native/N7_OGSR_BUNKER.md) for the frozen terrain regression. |
 | Did a highlight clip or a fade turn the screen black? | [Highlight witnesses](../../../tools/renderer_research/level_lighting/HIGHLIGHTS.md), FP16 scene, post, exposure, grade, final UI and present | Compare in the same colour domain. Check game-supplied fade and brightness. An all-black frame cannot prove detail parity. |
-| Why does frame time rise near NPCs or during zoom? | PresentMon frame times, [Tracy zones](../../TRACY_SCOPE_PROFILING.md), [trace audit](../../../tools/renderer_research/trace_audit/README.md) | Use Nsight Systems or WPR/WPA, GPUView and [ETW analysis](../../../tools/renderer_research/etw/README.md) for thread waits and queue gaps. Use [timestamp queries](../../../tools/renderer_research/queries/README.md) for GPU intervals. |
+| Why does frame time rise near NPCs or during zoom? | PresentMon frame times, [Historical Tracy profiling proposal](https://github.com/Murzinio/OGSR-R5/blob/r5-dx12-n8-freeze-20261231/docs/TRACY_SCOPE_PROFILING.md), [trace audit](../../../tools/renderer_research/trace_audit/README.md) | Use Nsight Systems or WPR/WPA, GPUView and [ETW analysis](../../../tools/renderer_research/etw/README.md) for thread waits and queue gaps. Use [timestamp queries](../../../tools/renderer_research/queries/README.md) for GPU intervals. |
 | Which GPU pass is expensive? | Reproduce the same workload with and without PiP. Check CPU submission and GPU waits first. | Use Nsight Graphics GPU Trace on NVIDIA for expensive ranges and its Shader Profiler for hotspots. Record counter availability. |
 | Is a PSO or binding invalid? | [DXBC reflection](../../../tools/renderer_research/native12/SHADER_CHECK.md), [DX12 probe](../../../tools/dx12_research/dxbc_probe.cpp), [Vulkan depth probe](../../../tools/vulkan_research/depth.cpp) | FXC for SM5, DXC for SM6, Vulkan validation and SPIR-V tools for Vulkan. Preserve the actual target, defines and compiler flags. Device tests require the lock even without a window. |
 | Did the renderer reject a frame or lose the device? | [Startup](../../../tools/renderer_research/startup/README.md), [resource lifetime](../../../tools/renderer_research/level_life/README.md), first failing guard, HRESULT and debug-layer messages | Use CDB or WinDbg with matching PDBs for CPU faults. For NVIDIA GPU exceptions, check whether Aftermath produced a dump. Preserve the original log and debug run separately. A clean process exit alone proves little. |
@@ -29,33 +29,24 @@ Start with the symptom and reproduce it in a normal build. The table links to pr
 
 ## CPU-only checks from the repository root
 
-PowerShell 7 on the owner's PC has Python 3.11 and a separate NumPy installation. This example confines the import path to a child shell.
+Run from the repository root in PowerShell 7 with Python 3.11 and NumPy available to that interpreter. Set TMP and TEMP to your own scratch under the approved R5 root first.
 
 ```powershell
-pwsh -NoProfile -Command {
-    $ErrorActionPreference = 'Stop'
-    $scratch = New-Item -ItemType Directory -Path (Join-Path 'E:/Build' ([guid]::NewGuid().ToString()))
-    $env:TEMP = $env:TMP = $env:TMPDIR = $scratch.FullName
-    $env:PYTHONPATH = 'E:/Build/native-N0-20261213/analysis'
-    py -3.11 -B -m unittest discover -s tools/renderer_research/attachments -p 'test_*.py'
-    if (-not (Get-ChildItem -LiteralPath $scratch.FullName -Force)) {
-        [IO.Directory]::Delete($scratch.FullName)
-    }
-    exit $LASTEXITCODE
-}
+py -3.11 -B -m unittest discover -s tools/renderer_research/attachments -p 'test_*.py'
+if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 ```
 
 For version-specific private checks, read the matching local lead checkpoint if available. Keep the verifier revision alongside its captures. An offline comparison with no thresholds is a measurement only.
 
 ## Tracy on this fork
 
-Set `CONFIGURATION_GA=ReleaseTracyProfiler` only for the instrumented build environment and build Release x64. [Engine_properties.props](../../../ogsr_engine/Engine_properties.props#L30) enables on-demand Tracy without frame images. Match the [client protocol](../../../3rd_party/Src/tracy/public/common/TracyProtocol.hpp#L12) to the viewer and capture CLI. The local client reports 0.11.2, protocol 72. [PiP CPU zones and plots](../../../ogsr_engine/Layers/xrRenderPC_R4/r2_R_calculate.cpp#L705) include `pip_scope_pass` and `pip_res_scale`. Confirm actual instrumentation on the selected backend before interpreting missing zones. Retain a normal Release run as the timing control.
+Set `CONFIGURATION_GA=ReleaseTracyProfiler` only for the instrumented build environment and build Release x64. [Engine_properties.props](../../../ogsr_engine/Engine_properties.props#L30) enables on-demand Tracy without frame images. Match the installed Tracy client protocol to the viewer and capture CLI. The recorded client reported 0.11.2, protocol 72. The [frozen PiP CPU zones and plots](https://github.com/Murzinio/OGSR-R5/blob/r5-dx12-n8-freeze-20261231/ogsr_engine/Layers/xrRenderPC_R4/r2_R_calculate.cpp#L724-L750) include `pip_scope_pass` and `pip_res_scale`. These describe the pre-strip renderer. Confirm actual instrumentation on the selected backend before interpreting missing zones. Retain a normal Release run as the timing control.
 
 ## Windows workstation inventory
 
 Checked on 20 December 2026. File presence and binary metadata do not establish that a given game build can be captured or profiled. Recheck versioned directories after upgrades. The T3 inventory gives exact subdirectories and setup notes.
 
-The private installation record for Nsight and Tracy is `V:\BzExcluded\R5-Archive\DX12\ProfilerInstall-OGSR-20261220\replay.json`. Use the x64 Systems CLI. Its version check passed. The Graphics install includes the host, target and Aftermath utilities. Samples and SDKs were omitted. Neither a CUDA Toolkit install nor a driver update was required.
+The Nsight and Tracy installation record is local and unpublished. Use the x64 Systems CLI. Its version check passed. The Graphics install includes the host, target and Aftermath utilities. Samples and SDKs were omitted. Neither a CUDA Toolkit install nor a driver update was required.
 
 | Tool | Location and use |
 |---|---|

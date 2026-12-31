@@ -210,10 +210,10 @@ against synthetic fixtures only until an N6 build emits a real log.
 
 ```powershell
 # Plain R4 run
-py -3 -B tools/renderer_research/startup/startup.py --mode r4 --log E:/Build/native-N0-20261213/plain-b8377d682/xray_kpawe_13-12-26_13-42-24.log --exit-code 0
+py -3 -B tools/renderer_research/startup/startup.py --mode r4 --log "<plain R4 log>" --exit-code 0
 
 # Genuine -level_live_control R4 log with LEVELIVE view rows (verified, see Evidence)
-py -3 -B tools/renderer_research/startup/startup.py --mode r4 --live-control --log E:/Build/native-N0-20261213/n3-pilot4/xray_kpawe_13-12-26_16-50-12.log --exit-code 0
+py -3 -B tools/renderer_research/startup/startup.py --mode r4 --live-control --log "<N3 live-control log>" --exit-code 0
 
 # N3 -level_live run requiring the direct LEVELPATH line and a JSON report
 py -3 -B tools/renderer_research/startup/startup.py --mode live --require-path direct --log <live.log> --exit-code 0 --output report.json
@@ -299,20 +299,20 @@ Rules that apply across modes:
 ## Evidence at insertion time
 
 Validated against the plain R4 log
-`E:/Build/native-N0-20261213/plain-b8377d682/xray_kpawe_13-12-26_13-42-24.log`
+`<plain R4 log>`
 (`--mode r4`, contains `R5START requested=renderer_r4`, the matching
 `renderer_r4 d3d11` active line and `R5AA taa=1352 other=0`, and no
 present/debug/end lines)
-and the historical `-r5` log `E:/Build/r5-game-motion/0r/game.log`
+and the historical `-r5` log `<historical compatibility log>`
 (`--mode compat`, contains `R5START requested=renderer_r5`, the
 `renderer_r5 d3d12 11on12` active line, `R5PRESENT first d3d12`,
 `R5AA taa=1893 other=0`, `R5DEBUG enabled=0 errors=0 warnings=0` and
 `R5END retired=1921`).
 Native mode is implemented since `cd2ae8b5f`. The failed debug pilot
-`E:/Build/native-N0-20261213/n1-pilot/xray_kpawe_13-12-26_14-24-59.log`
+`<N1 failed debug-pilot log>`
 fails `--mode native` validation (fatal-error text after `R5AA`, no
 `R5NATIVE debug`/`end` markers), as intended for that run. The N1 run
-logs under `E:/Build/native-N0-20261213/n1-default/` (r4),
+logs under `n1-default/` (r4),
 `n1-compat/` (compat), `n1-hybrid/` and `n1-alias/` (native) are checked
 by the caller with the matching `--mode`; `R5MEM` is covered by synthetic
 unit tests until an M2 build emits it, and `R5PIPE` likewise until an
@@ -322,7 +322,7 @@ emitters (`dx10HW.cpp:804`/`:811` present receipts, `level_live.h` view
 rows) and the contract text frozen at `2a2a394e4`, until a real
 `-level_live` log from an N3 build is available to validate. The
 `-level_live_control` log
-`E:/Build/native-N0-20261213/n3-pilot4/xray_kpawe_13-12-26_16-50-12.log`
+`<N3 live-control log>`
 (exit code 0, `R5START requested=renderer_r4`, 2519 genuine `LEVELIVE
 view` rows after the active line and before `R5AA taa=2269 other=0`, no
 `LEVELIVE present`/`error`/unknown lines) passes `--mode r4

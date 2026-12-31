@@ -11,7 +11,7 @@ Offline, API-independent comparison of two raw attachment dump directories writt
 ## Run
 
 ```powershell
-$env:PYTHONPATH = 'E:/Build/native-N0-20261213/analysis'   # NumPy location on this PC
+# Use a Python 3.11 environment with NumPy installed.
 py -3.11 -B tools/renderer_research/attachments/attachment_compare.py --a <dirA> --b <dirB> --expect expect.json [--out report.json]
 py -3.11 -B -m unittest discover -s tools/renderer_research/attachments -p "test_*.py"
 ```

@@ -6,8 +6,8 @@ Author: muse-spark-1.3 (Muse Code) · Handoff update by GPT-6.3 Astra (Codex)
 
 ```powershell
 pwsh -File tools/renderer_research/timing/run_r5.ps1 `
-  -Game E:/Gry/disposable-game -Exe E:/builds/r/xrEngine.exe `
-  -Revision <40-hex> -Output E:/results/r5-01
+  -Game "<disposable game>" -Exe "<test build>/xrEngine.exe" `
+  -Revision <40-hex> -Output "<assigned scratch>/r5-01"
 ```
 
 For an actual run, first create an explicit `.r4-disposable` file in the game root and add `-Execute`. Close all xrEngine processes. The install requirements are the same as `run_overhead.ps1`: `bin_x64/xrEngine.exe`, `_appdata_/user_ogsr.ltx`, `profile-before.ltx`, `_appdata_/savedgames/test.sav`, `_appdata_/immersion_replay/r4_static.imr`, and existing logs and replay directories. No new install files are required. The runner replaces the executable and resets the profile for each launch. It restores both original files in `finally`; copies named `original-xrEngine.exe` and `original-user_ogsr.ltx` remain in the output for manual recovery after interruption or restoration failure. Do not run anything else against the install concurrently. A terminated PowerShell process or machine failure cannot execute `finally`.
@@ -22,8 +22,8 @@ Opt-in. Without the switch the runner behaves exactly as above: same default ord
 
 ```powershell
 pwsh -File tools/renderer_research/timing/run_r5.ps1 `
-  -Game E:/Gry/disposable-game -Exe E:/builds/r/xrEngine.exe `
-  -Revision <40-hex> -Output E:/results/r5-taa-01 -MatchedTaa
+  -Game "<disposable game>" -Exe "<test build>/xrEngine.exe" `
+  -Revision <40-hex> -Output "<assigned scratch>/r5-taa-01" -MatchedTaa
 ```
 
 Before any launch, the runner derives `profile-taa.ltx` in the fresh output by changing only the single `r_aa_mode st_opt_dlss` line of `profile-before.ltx` to `r_aa_mode st_opt_taa` (Latin-1 byte-preserving, exactly one such line required), archives the three original game `3dss_reticle.{vs,gs,ps}` shaders from `gamedata/shaders/r3/` to `output/stock/`, and generates the precision overlay via `../frozen/lens_precision.py` to `output/precise/`. The dry run prints the TAA profile hash and the per-arm shader set (`stock` or `precise`) and writes nothing.

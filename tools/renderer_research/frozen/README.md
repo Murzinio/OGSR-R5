@@ -36,7 +36,7 @@ releasing it.
 Run from the root with a VS 2022 x64 toolchain. Build outside the lock.
 
 ~~~powershell
-$b = 'E:/Build/r5-frozen'
+$b = '<assigned scratch>/r5-frozen'
 cmake -S tools/renderer_research -B $b -G 'Visual Studio 17 2022' -A x64
 cmake --build $b --config Release --target frozen_format_test frozen11 frozen12
 ctest --test-dir $b -C Release -R '^frozen_format_test$' --output-on-failure --no-tests=error
@@ -282,7 +282,7 @@ a separate invocation without substitution.
 
 ### Reproduce the precision variant
 
-Use `python -B tools/renderer_research/frozen/lens_precision.py E:/Build/new-lens-overlay`
+Use `python -B tools/renderer_research/frozen/lens_precision.py <assigned scratch>/new-lens-overlay`
 from the research root. The output directory must be new. It contains only
 the three modified reticle sources. Use a disposable install with matching
 source contents, save all three originals, install the overlay before
@@ -367,8 +367,8 @@ The runner consumes files with a common prefix. Keep the original game
 log in the run directory and supply the binaries from the same build.
 
 ~~~powershell
-$prefix = 'E:/Build/r5-p4-indirect-70c6f65fe/L0319'
-$bin = 'E:/Build/r5-link-check/frozen/Release'
+$prefix = '<retained indirect capture>/L0319'
+$bin = '<frozen build>/Release'
 & ./tools/renderer_research/frozen/run_indirect.ps1 -Mode reference -Exe "$bin/frozen11.exe" -Prefix $prefix
 & ./tools/renderer_research/frozen/run_indirect.ps1 -Mode indirect -Exe "$bin/frozen12.exe" -Prefix $prefix
 python -B tools/renderer_research/overlap/indirect_report.py $prefix

@@ -51,7 +51,7 @@ The work fills the four existing N9 milestones. A milestone can close with a neg
 
 ### Recording setup (prepared now)
 
-Scripts and guide: `D:/R5Lead/n9-profiling`. Windows Performance Recorder samples every thread about 1,000 times a second and records waits, on the normal Release build and without scopes in the code. Installed on 30 December 2026. The first trial recording is still to do.
+The profiling scripts and setup guide are a local record, not published. Windows Performance Recorder samples every thread about 1,000 times a second and records waits, on the normal Release build and without scopes in the code. Installed on 30 December 2026. The first trial recording is still to do.
 
 ### M1: Pin the scenes and measure
 
@@ -144,7 +144,7 @@ The Vulkan track stays paused until the N7 playtest and the owner's approval of 
 
 ## Evidence to keep
 
-The logs, hashes and memory records of the two long fights (`z_long_m1`, `z_longx_m1` in `D:/BzExcluded/R5/m2r`) are the only source for the `r_commit` shares. `m2r` is being moved to `V:/BzExcluded/R5-Archive/DX12/D-20261231/m2r` on 31 December. Every file is compared by SHA-256 before the original is removed, and the old path stays as a link. File list with hashes: `D:/R5-Records/Offload-20261231b/D-m2r.sha256.csv`, written when that folder is done.
+The logs, hashes and memory records of the two long fights (local records `z_long_m1` and `z_longx_m1`) are the only source for the `r_commit` shares. The archive copy and SHA-256 manifest are local records, not published. Verify each hash before retiring the staged copy and preserve the original evidence references.
 
 ## Open
 

@@ -25,13 +25,13 @@ Any `R5HISTFAULT` row fails the run.
 Frozen OGSR route (both control arguments are required; without `--control-dump` the posed streams fail):
 
 ```text
-coverage.py --r4 <p2-r4 game.log> --run D:/m2r/<run> --control D:/m2r/ff5/game.log --control-dump D:/m2r/ff5/l
+coverage.py --r4 <p2-r4 game.log> --run <run directory> --control <native control log> --control-dump <native control dump>
 ```
 
 Frozen GA route:
 
 ```text
-coverage.py --r4 D:/m2r/gg1/game.log --run D:/m2r/<run> --plays 80,250,251,800,1775 --overlay map_ga.json --control D:/m2r/gg3/game.log --control-dump D:/m2r/gg3/l
+coverage.py --r4 <matched R4 control log> --run <run directory> --plays 80,250,251,800,1775 --overlay map_ga.json --control <native control log> --control-dump <native control dump>
 ```
 
 `-level_flare_omit` suppresses the native sun gradient draw: the checker must report it and `main.pre_pp.raw` must differ from the normal run.
