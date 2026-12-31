@@ -718,9 +718,9 @@ TEST(LevelReader, CommandLineGuards) {
     namespace cli = level_reader::cli;
     CHECK(cli::hasFlag("-vk_level_probe l01_escape", "-vk_level_probe"));
     CHECK(!cli::hasFlag("-vk_level_probe_dump", "-vk_level_probe")); // whole tokens only
-    CHECK(cli::hasFlag("-nodlssg -vk_level_probe_dump", "-vk_level_probe_dump"));
+    CHECK(cli::hasFlag("-nosound -vk_level_probe_dump", "-vk_level_probe_dump"));
     CHECK(!cli::hasFlag("x-vk_level_probe", "-vk_level_probe"));
-    CHECK_EQ(cli::argAfter("-vk_level_probe  l01_escape -nodlssg", "-vk_level_probe"), std::string("l01_escape"));
+    CHECK_EQ(cli::argAfter("-vk_level_probe  l01_escape -nosound", "-vk_level_probe"), std::string("l01_escape"));
     CHECK_EQ(cli::argAfter("-vk_level_probe	k00_marsh", "-vk_level_probe"), std::string("k00_marsh"));
     CHECK_EQ(cli::argAfter("-vk_level_probe -vk_level_probe_dump", "-vk_level_probe"), std::string()); // value missing
     CHECK_EQ(cli::argAfter("-vk_level_probe", "-vk_level_probe"), std::string());
@@ -742,7 +742,7 @@ TEST(LevelReader, CommandLineGuards) {
     CHECK_EQ(std::string(which), std::string("-r5_native"));
     CHECK(cli::conflictingSwitch("-vk_level_probe l01_escape -renderer_r5_vk", &which));
     CHECK(cli::conflictingSwitch("-vk_level_probe l01_escape -r5_yard", &which));
-    CHECK(!cli::conflictingSwitch("-vk_level_probe l01_escape -vk_level_probe_dump -nodlssg", &which));
+    CHECK(!cli::conflictingSwitch("-vk_level_probe l01_escape -vk_level_probe_dump -nosound", &which));
     CHECK(!cli::conflictingSwitch("-vk_level_probe l01_r4", &which)); // a name containing a switch is not the switch
 }
 
