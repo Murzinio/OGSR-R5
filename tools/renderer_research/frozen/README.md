@@ -1,13 +1,13 @@
 # Frozen draw tools
 
 These tools isolate R4 indexed submissions and selected connections between them. See the
-[Phase 3 experiment](../../../docs/renderer/phases/PHASE_3.md) for the comparison rule.
+[Phase 3 experiment](https://github.com/Murzinio/OGSR-R5/blob/8dcacd8657a1213a164e18bab9aaa69302b977c0/docs/renderer/phases/PHASE_3.md) for the comparison rule.
 They run offscreen. Neither executable launches the game.
 
 ## Produce a local archive
 
 Build the research engine in Release x64. Start from the disposable GA replay
-and profile in the [Phase 2 reference](../../../docs/renderer/phases/PHASE_2.md).
+and profile in the [Phase 2 reference](https://github.com/Murzinio/OGSR-R5/blob/8dcacd8657a1213a164e18bab9aaa69302b977c0/docs/renderer/phases/PHASE_2.md).
 Use a new absolute file path in an existing private directory outside the repo.
 Set these environment variables on the launcher so the child inherits them.
 
@@ -98,7 +98,7 @@ for this operation outside the static graph. Validate the R4LIGHT pair and
 the original legacy ledger. Run both replays in exact mode.
 
 For the stationary main G-buffer only, frozen12 accepts
-`--stationary-velocity`. This is a separate [numerical test](../../../docs/renderer/decisions/0013-frozen-motion.md).
+`--stationary-velocity`. This is a separate [numerical test](https://github.com/Murzinio/OGSR-R5/blob/8dcacd8657a1213a164e18bab9aaa69302b977c0/docs/renderer/decisions/0013-frozen-motion.md).
 Keep the exact run and its failure transcript too. Compare the same input
 again with `--skip-draw`, then with `--current-as-history`. Both fault runs must
 fail on output differences. Check the applied matrix offsets before counting
@@ -122,7 +122,7 @@ python -B tools/renderer_research/overlap/freeze.py game.log draw.bin --pip --ne
 if ($LASTEXITCODE) { throw 'range did not qualify' }
 ~~~
 
-Under the [shared test lock](../../../docs/DX12_RESEARCH_PLAN.md), run
+Under the [shared test lock](https://github.com/Murzinio/OGSR-R5/blob/8dcacd8657a1213a164e18bab9aaa69302b977c0/docs/DX12_RESEARCH_PLAN.md), run
 `frozen11.exe draw.bin --next draw.bin.1` and the same command with
 `frozen12.exe`. Repeat `--next` in original order for longer ranges.
 Check both full transcripts. Each device seeds its outputs once. D3D11
@@ -133,7 +133,7 @@ production throughput. All input archives are resident in host memory.
 
 `--skip-draw` omits only the last submission. Require a real image
 difference there. Reversing the paths must fail sequence validation.
-[Decision 0014](../../../docs/renderer/decisions/0014-draw-continuity.md)
+[Decision 0014](https://github.com/Murzinio/OGSR-R5/blob/8dcacd8657a1213a164e18bab9aaa69302b977c0/docs/renderer/decisions/0014-draw-continuity.md)
 defines how the stationary main-view run treats inherited rounding.
 
 ## Post-temporal lens
@@ -190,7 +190,7 @@ only, follow the strict check with `frozen12 file.bin --moving-velocity`.
 Combine the latter with `--current-as-history` for the fault. The replay
 executable cannot establish camera motion from a single input. Check both
 frames against the motion report and replay CSV first. See
-[decision 0015](../../../docs/renderer/decisions/0015-linked-colour.md).
+[decision 0015](https://github.com/Murzinio/OGSR-R5/blob/8dcacd8657a1213a164e18bab9aaa69302b977c0/docs/renderer/decisions/0015-linked-colour.md).
 
 For a discrepancy, set `OGSR_COLOUR_DUMP_BASE` to a new absolute prefix
 per API before running a linked comparison. Unset it after each test.
@@ -287,7 +287,7 @@ from the research root. The output directory must be new. It contains only
 the three modified reticle sources. Use a disposable install with matching
 source contents, save all three originals, install the overlay before
 launch and restore the originals on exit. Verify hashes against the
-[exposure manifest](../../../docs/renderer/evidence/2026-12-12-exposure.csv).
+[exposure manifest](https://github.com/Murzinio/OGSR-R5/blob/8dcacd8657a1213a164e18bab9aaa69302b977c0/docs/renderer/evidence/2026-12-12-exposure.csv).
 Do not distribute captures. Keep the unmodified game as a separate control.
 
 Use the same linked lens selection at ordinal 2 with `OGSR_LENS_DUP=probe`.

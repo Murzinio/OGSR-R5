@@ -57,7 +57,7 @@
 //
 // Sampled only: after each real DrawIndexedInstanced exactly 10 words are
 // appended: the phase (2 sorted, 3 glass) then the nine evidence fields from
-// docs/renderer/evidence/2026-12-15-n7-transparent-inputs.json in order —
+// https://github.com/Murzinio/OGSR-R5/blob/8dcacd8657a1213a164e18bab9aaa69302b977c0/docs/renderer/evidence/2026-12-15-n7-transparent-inputs.json in order —
 // ordinal, family, type, influences, childOrVisual, firstIndex, indexCount,
 // vertices and the float-bits lod. Only families 1..6 exist here. For model
 // draws type/childOrVisual/firstIndex/indexCount/vertices come from the

@@ -7,7 +7,7 @@
 // slot's name begins with the exact case-sensitive prefix 'lmap'
 // (Layers/xrRender/uber_deffer.cpp). The vertex layout alone never infers a
 // lightmap - real non-lightmapped draws carry the same UV0@24/UV1@28 layout
-// (docs/renderer/evidence/2026-12-14-n7-hemi-inputs.json, native.layouts).
+// (https://github.com/Murzinio/OGSR-R5/blob/8dcacd8657a1213a164e18bab9aaa69302b977c0/docs/renderer/evidence/2026-12-14-n7-hemi-inputs.json, native.layouts).
 // A lightmapped draw must declare exactly one stream-0 method-0 Short2
 // TEXCOORD1 at byte 28 with UV0 at byte 24, and must not be a static tree
 // (visual types 7/11) or a terrain surface; any other declaration conflicts

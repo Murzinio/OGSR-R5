@@ -1,4 +1,4 @@
-// Offline D3D12 PSO compatibility probe for OGSR issue 7. See docs/DX12_RENDERER_ASSESSMENT.md.
+// Offline D3D12 PSO compatibility probe for OGSR issue 7. See https://github.com/Murzinio/OGSR-R5/blob/8dcacd8657a1213a164e18bab9aaa69302b977c0/docs/DX12_RENDERER_ASSESSMENT.md.
 // Accept only a trusted local OGSR shader cache. No game, draw, queue or swap chain.
 #include <windows.h>
 #include <d3d12.h>

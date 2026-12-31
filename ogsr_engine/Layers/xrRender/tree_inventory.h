@@ -1,6 +1,6 @@
 #pragma once
 // N0 TREEINV helpers: stable identity for instanced-tree batches
-// (docs/DX12_NATIVE_PLAN.md N0). LEVELINV/R4DRAW cannot identify instanced
+// (https://github.com/Murzinio/OGSR-R5/blob/8dcacd8657a1213a164e18bab9aaa69302b977c0/docs/DX12_NATIVE_PLAN.md N0). LEVELINV/R4DRAW cannot identify instanced
 // batches (they classify them as "instanced" fallbacks without geometry
 // identity), so every FTreeVisual::DoRenderInstanced call emits one TREEINV
 // side record in context call order when both r4pass::active() (a selected

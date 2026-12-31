@@ -2,8 +2,7 @@
 // visibility research.
 //
 // Input contract: candidate leaves come only from geometry.bin as described in
-// tools/renderer_research/overlap/CANDIDATES.md and docs/renderer/decisions/
-// 0017-visibility.md. The host uploads the two current cameras (PiP and main)
+// tools/renderer_research/overlap/CANDIDATES.md and https://github.com/Murzinio/OGSR-R5/blob/8dcacd8657a1213a164e18bab9aaa69302b977c0/docs/renderer/decisions/0017-visibility.md. The host uploads the two current cameras (PiP and main)
 // and one tightly packed row per leaf (uint32 ID followed by six binary32
 // bounds in min-XYZ then max-XYZ order). No submitted-slot or expected-mask
 // bits are uploaded; the GPU generates every output ID and both mask bits.

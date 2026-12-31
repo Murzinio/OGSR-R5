@@ -10,7 +10,7 @@ The standalone test uses the engine's `FrameArena` and `Resources`. It checks al
 
 A queue wait holds real GPU work pending. The test retires a resource, verifies that its handle no longer resolves and checks that neither its slot nor the arena can be reused yet. After releasing the gate and draining, it checks reuse and compares the surviving buffer against the original 256 bytes. The buffer readback runs after its fence. The game probe separately compares the texture data.
 
-The bounded fence wait rejects a `UINT64_MAX` completion on either read as `DXGI_ERROR_DEVICE_REMOVED` before comparing values, matching `r5_native_frames.h`. The info queue sets its message count limit with a checked `HRESULT` and no longer clears stored messages at startup, so startup debug messages reach the final drain. The harness also checks `GetDeviceRemovedReason` after all tests. These changes add no counted assertions, so the 59 hardware assertions, `--warp` mode and 10-second waits are unchanged. The [repeat runs at 5fa919011](../../../docs/renderer/evidence/2026-12-13-n1-lifetime.json) passed all 59 checks on both the RTX 3090 and WARP.
+The bounded fence wait rejects a `UINT64_MAX` completion on either read as `DXGI_ERROR_DEVICE_REMOVED` before comparing values, matching `r5_native_frames.h`. The info queue sets its message count limit with a checked `HRESULT` and no longer clears stored messages at startup, so startup debug messages reach the final drain. The harness also checks `GetDeviceRemovedReason` after all tests. These changes add no counted assertions, so the 59 hardware assertions, `--warp` mode and 10-second waits are unchanged. The [repeat runs at 5fa919011](https://github.com/Murzinio/OGSR-R5/blob/8dcacd8657a1213a164e18bab9aaa69302b977c0/docs/renderer/evidence/2026-12-13-n1-lifetime.json) passed all 59 checks on both the RTX 3090 and WARP.
 
 ## Reproduction
 
@@ -40,4 +40,4 @@ foreach ($mode in '--hardware', '--warp') {
 
 ## Verified results
 
-[Both runs at cad8a7e53](../../../docs/renderer/native/N1_RESOURCES.md#memory-results) passed 59 checks after the failed control exposed command-list lifetime errors and default-buffer state warnings. The upload counter includes recording-only tests. The verified counter counts one submitted buffer readback. See the [evidence](../../../docs/renderer/evidence/2026-12-13-n1-memory.json) for separate engine counters.
+[Both runs at cad8a7e53](https://github.com/Murzinio/OGSR-R5/blob/8dcacd8657a1213a164e18bab9aaa69302b977c0/docs/renderer/native/N1_RESOURCES.md#memory-results) passed 59 checks after the failed control exposed command-list lifetime errors and default-buffer state warnings. The upload counter includes recording-only tests. The verified counter counts one submitted buffer readback. See the [evidence](https://github.com/Murzinio/OGSR-R5/blob/8dcacd8657a1213a164e18bab9aaa69302b977c0/docs/renderer/evidence/2026-12-13-n1-memory.json) for separate engine counters.
