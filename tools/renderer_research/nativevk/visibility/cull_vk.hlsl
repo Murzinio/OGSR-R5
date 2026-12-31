@@ -1,6 +1,4 @@
-// Vulkan entry points for the Phase 4.2 GPU visibility test.
-//
-// Author: Claude Sonnet 5.5 (Claude Code), 13 December 2026.
+// Vulkan entry points for the GPU visibility test.
 //
 // CSMain comes unchanged from ../../visibility/cull.hlsl (D3D11 frustum test and
 // fixed 64-leaf bins, written by the DX12 branch). This file only adds
@@ -18,13 +16,16 @@ RWStructuredBuffer<uint> gCountedPip : register(u4);  // visible commands only, 
 RWStructuredBuffer<uint> gCountedMain : register(u5);
 RWStructuredBuffer<uint> gCounts : register(u6);      // [0] PiP draw count, [1] main draw count
 
+// Push constants shared by compute and raster: the view to draw plus the injected fault.
 struct PushData
 {
     uint view;        // Used by the raster vertex shader only.
     uint fault;       // Fault injection, 0 = none (see below). Raster vertex shader ignores it.
 };
+// Push constant block; bit layout matches the host PushConstantRange of 8 bytes.
 [[vk::push_constant]] PushData gPush;
 
+// Indices per leaf box; Emit() writes it as every command's indexCount.
 static const uint kBoxIndexCount = 36;
 
 // Fault codes (host enum Fault in main.cpp). Each must make the host checks FAIL and must
@@ -35,6 +36,7 @@ static const uint kBoxIndexCount = 36;
 //   4 rotate         cyclic shift, unique destinations.
 static const uint kFaultSwap = 1, kFaultUndercount = 2, kFaultReverse = 3, kFaultRotate = 4;
 
+// Writes one VkDrawIndexedIndirectCommand; hidden leaves get instanceCount 0.
 void Emit(RWStructuredBuffer<uint> list, uint slot, uint leaf, uint visible)
 {
     uint b = slot * 5;
@@ -48,7 +50,8 @@ void Emit(RWStructuredBuffer<uint> list, uint slot, uint leaf, uint visible)
 // One thread per leaf. The destination slot in a counted list is the sum of the
 // earlier groups' bin counts plus the number of visible leaves before this one
 // in its own group. That is deterministic and needs no atomics, so the counted
-// list keeps input order exactly like the bins do.
+// list keeps input order exactly like the bins do. Thread i also owns the count write.
+// Faults only permute destinations or the count; writes never leave the command lists.
 [numthreads(64, 1, 1)]
 void CompactMain(uint3 dispatchId : SV_DispatchThreadID)
 {

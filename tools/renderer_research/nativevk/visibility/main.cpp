@@ -1,6 +1,4 @@
-// Phase 4.2: standalone Vulkan GPU visibility compute and indirect draws.
-//
-// Author: Claude Sonnet 5.5 (Claude Code), 13 December 2026.
+// Standalone Vulkan GPU visibility compute and indirect draws.
 //
 // Per case: upload geometry.bin only (no expected bits), run the D3D11 frustum
 // compute (cull.hlsl, via dxc) and ordered bins, compact into two indirect
@@ -26,6 +24,7 @@ using visvk::kSentinel;
 
 namespace {
 
+// Command-line run settings; parse() fills them, runCase() only reads them.
 struct Options {
     std::string dataset, geometry, mask, name = "custom", shaders = VISVK_SHADER_DIR, json, dump;
     std::vector<std::string> cases;
@@ -36,10 +35,12 @@ struct Options {
     unsigned split = 0;
 };
 
-// Push-constant fault codes understood by CompactMain (cull_vk.hlsl). 0 is no fault.
+// Negative controls for CompactMain (cull_vk.hlsl). 0 is no fault; any other must FAIL.
 enum Fault : unsigned { kNoFault = 0, kSwapViews = 1, kUndercount = 2, kReverseSlots = 3, kRotate = 4 };
+// CLI names for the fault codes, indexed by Fault.
 const char* const kFaultName[] = {"none", "swap-views", "undercount", "reverse-slots", "rotate"};
 
+// Prints the usage text with the reason, then exits 2.
 [[noreturn]] void usage(const char* why) {
     std::fprintf(stderr, "%s\n\n"
         "visibility_vk --dataset <tree> [--cases all|synthetic,swapped,L064,L0192,L0319]\n"
@@ -51,10 +52,12 @@ const char* const kFaultName[] = {"none", "swap-views", "undercount", "reverse-s
     std::exit(2);
 }
 
+// Parses argv into Options; exits 2 on any unknown or inconsistent combination.
 Options parse(int argc, char** argv) {
     Options o;
     for (int i = 1; i < argc; ++i) {
         std::string a = argv[i];
+        // Takes the next argument as this option's value; exits 2 when none is left.
         auto val = [&] { if (i + 1 >= argc) usage(("missing value for " + a).c_str()); return std::string(argv[++i]); };
         if (a == "--subdivide") o.split = 1;
         else if (a == "--density") o.density = val();
@@ -111,8 +114,10 @@ visibility::Geometry edgeGeometry(const std::string& kind, unsigned n) {
     return geo;
 }
 
+// One named check outcome collected per case and printed as JSON.
 struct Check { std::string name; bool pass; std::string detail; };
 
+// Reads one input file whole; throws when it cannot be opened.
 std::string slurp(const fs::path& p) {
     std::ifstream f(p, std::ios::binary);
     if (!f) throw std::runtime_error("cannot read " + p.string());
@@ -120,6 +125,7 @@ std::string slurp(const fs::path& p) {
     return s.str();
 }
 
+// Escapes one string for the JSON report; newlines become spaces.
 std::string jsonEscape(const std::string& s) {
     std::string o;
     for (char c : s) { if (c == '"' || c == '\\') o += '\\'; o += (c == '\n' ? ' ' : c); }
@@ -127,14 +133,19 @@ std::string jsonEscape(const std::string& s) {
 }
 
 // ---- Vulkan context ----
+// Owns the debug messenger; destroys it only when openGpu() installed one.
 struct DebugGuard {
     VkInstance i = nullptr; VkDebugUtilsMessengerEXT m = nullptr; PFN_vkDestroyDebugUtilsMessengerEXT f = nullptr;
+    // Leaves the guard empty; openGpu() fills it after creating the messenger.
     DebugGuard() = default;
+    // A guard owns one messenger lifetime; handles never transfer.
     DebugGuard(const DebugGuard&) = delete;
     DebugGuard& operator=(const DebugGuard&) = delete;
+    // Destroys the messenger; safe when openGpu() never installed one.
     ~DebugGuard() { if (f && m) f(i, m, nullptr); }
 };
 
+// Device helper: instance, chosen GPU, device, queue and host-visible buffers.
 struct Gpu {
     UniqueInstance instance;
     DebugGuard guard;
@@ -144,6 +155,7 @@ struct Gpu {
     uint32_t family = 0;
     std::string adapter;
 
+    // Picks a memory type satisfying the flags; throws when none exists.
     UniqueDeviceMemory allocate(MemoryRequirements req, MemoryPropertyFlags flags) const {
         auto mp = phys.getMemoryProperties();
         for (uint32_t i = 0; i < mp.memoryTypeCount; ++i)
@@ -151,6 +163,7 @@ struct Gpu {
                 return device->allocateMemoryUnique({req.size, i});
         throw std::runtime_error("memory type unavailable");
     }
+    // Creates a host-visible coherent buffer of at least 16 bytes.
     Buffer buffer(DeviceSize size, BufferUsageFlags usage) const {
         Buffer b;
         b.buffer = device->createBufferUnique({{}, std::max<DeviceSize>(size, 16), usage});
@@ -159,17 +172,20 @@ struct Gpu {
         device->bindBufferMemory(*b.buffer, *b.memory, 0);
         return b;
     }
+    // Copies host data into the buffer at the given offset.
     void put(const Buffer& b, const void* data, size_t n, size_t at = 0) const {
         void* p = device->mapMemory(*b.memory, 0, VK_WHOLE_SIZE);
         std::memcpy(static_cast<char*>(p) + at, data, n);
         device->unmapMemory(*b.memory);
     }
+    // Fills the buffer prefix with one repeated word (usually the sentinel).
     void fill(const Buffer& b, size_t bytes, uint32_t word) const {
         void* p = device->mapMemory(*b.memory, 0, VK_WHOLE_SIZE);
         auto* w = static_cast<uint32_t*>(p);
         std::fill(w, w + bytes / 4, word);
         device->unmapMemory(*b.memory);
     }
+    // Reads back buffer contents; the caller must have made the writes visible first.
     template <class T> std::vector<T> get(const Buffer& b, size_t count, size_t byteOffset = 0) const {
         std::vector<T> out(count);
         void* p = device->mapMemory(*b.memory, 0, VK_WHOLE_SIZE);
@@ -179,6 +195,8 @@ struct Gpu {
     }
 };
 
+// Creates the instance (with validation unless timing), picks a capable GPU and creates the device.
+// Throws on a missing layer, GPU, feature or queue; timing skips validation entirely.
 std::unique_ptr<Gpu> openGpu(bool timing, bool fp64) {
     auto g = std::make_unique<Gpu>();
     const char* layers[] = {"VK_LAYER_KHRONOS_validation"};
@@ -238,6 +256,7 @@ std::unique_ptr<Gpu> openGpu(bool timing, bool fp64) {
 }
 
 // ---- pipelines shared by all cases ----
+// Compute plus raster pipelines and their modules; built once per run.
 struct Pipelines {
     UniqueDescriptorSetLayout setLayout;
     UniquePipelineLayout layout;
@@ -245,10 +264,12 @@ struct Pipelines {
     UniquePipeline cull, compact, raster;
 };
 
+// Integer ID color target plus depth target; the binding indices match cull_vk.hlsl registers.
 constexpr Format kColor = Format::eR32Uint;
 constexpr Format kDepth = Format::eD32Sfloat;
 constexpr uint32_t kBindings = 9;  // 0 camera, 1 leaves, 2 masks, 3 bins, 4/5 direct pip/main, 6/7 counted pip/main, 8 counts
 
+// Builds the layout, loads the four .spv modules and creates the cull/compact/raster pipelines.
 Pipelines makePipelines(const Gpu& g, const std::string& dir, bool fp64) {
     auto d = *g.device;
     for (Format f : {kColor, kDepth}) {
@@ -270,6 +291,7 @@ Pipelines makePipelines(const Gpu& g, const std::string& dir, bool fp64) {
     p.compactModule = shader(d, dir + "/CompactMain.spv");
     p.vert = shader(d, dir + "/raster.vert.spv");
     p.frag = shader(d, dir + "/raster.frag.spv");
+    // Creates one compute pipeline on the shared layout; throws when creation fails.
     auto compute = [&](ShaderModule m, const char* entry) {
         return d.createComputePipelineUnique({}, ComputePipelineCreateInfo({}, PipelineShaderStageCreateInfo({}, ShaderStageFlagBits::eCompute, m, entry), *p.layout)).value;
     };
@@ -298,11 +320,13 @@ Pipelines makePipelines(const Gpu& g, const std::string& dir, bool fp64) {
 }
 
 // ---- barriers ----
+// Orders device memory writes before later reads in one command buffer.
 void memoryBarrier(CommandBuffer c, PipelineStageFlags2 s, AccessFlags2 sa, PipelineStageFlags2 dst, AccessFlags2 da) {
     MemoryBarrier2 mb(s, sa, dst, da);
     DependencyInfo di; di.memoryBarrierCount = 1; di.pMemoryBarriers = &mb;
     c.pipelineBarrier2(di);
 }
+// Moves one image between layouts; the target must match its next use.
 void imageBarrier(CommandBuffer c, Image img, ImageAspectFlags aspect, ImageLayout from, ImageLayout to,
                   PipelineStageFlags2 s, AccessFlags2 sa, PipelineStageFlags2 dst, AccessFlags2 da) {
     ImageMemoryBarrier2 ib(s, sa, dst, da, from, to, VK_QUEUE_FAMILY_IGNORED, VK_QUEUE_FAMILY_IGNORED, img, ImageSubresourceRange(aspect, 0, 1, 0, 1));
@@ -310,11 +334,14 @@ void imageBarrier(CommandBuffer c, Image img, ImageAspectFlags aspect, ImageLayo
     c.pipelineBarrier2(di);
 }
 
+// One square ID color target plus its depth buffer; freed with the enclosing scope.
 struct RenderTarget { Target color, depth; };
 
+// Creates a device-local color+depth target pair of the given size.
 RenderTarget makeTarget(const Gpu& g, uint32_t size) {
     auto d = *g.device;
     RenderTarget t;
+    // Creates one image with memory and view; the caller picks usage and aspect.
     auto make = [&](Target& out, Format format, ImageUsageFlags usage, ImageAspectFlags aspect) {
         ImageCreateInfo ci({}, ImageType::e2D, format, {size, size, 1}, 1, 1, SampleCountFlagBits::e1, ImageTiling::eOptimal, usage);
         out.image = d.createImageUnique(ci);
@@ -327,9 +354,12 @@ RenderTarget makeTarget(const Gpu& g, uint32_t size) {
     return t;
 }
 
+// Render paths compared per view; kModes counts them for buffer sizing.
 enum Mode { kDirect, kCounted, kFull, kZero, kOne, kFixed, kModes };
+// Report names for the render paths, indexed by Mode.
 const char* kModeName[] = {"direct", "counted", "full", "zero", "one", "fixed"};
 
+// Everything runCase() records for one geometry: checks plus per-view tallies for the report.
 struct CaseResult {
     std::string name;
     std::uint32_t frame = 0, leaves = 0;
@@ -339,9 +369,11 @@ struct CaseResult {
     std::size_t distinctIds[2] = {0, 0};
     std::uint32_t visible[2] = {0, 0}, oneLeafId[2] = {0, 0};
     double gpuMs = 0;
+    // True when every collected check passed.
     bool pass() const { for (auto& c : checks) if (!c.pass) return false; return true; }
 };
 
+// Runs cull, bins, compaction and all render paths for one geometry and checks GPU against oracle.
 // expectVisible >= 0 additionally requires exactly that many visible leaves per view (edge cases).
 CaseResult runCase(const Gpu& g, const Pipelines& pl, const Options& opt, const std::string& name,
                    visibility::Geometry geo, const fs::path& maskPath, int expectVisible = -1) {
@@ -371,6 +403,7 @@ CaseResult runCase(const Gpu& g, const Pipelines& pl, const Options& opt, const 
     if (maskPath.empty() || opt.split > 1) { oracle = visvk::cpuMask(geo); r.oracle = "cpu-double (computed here)"; }
     else { oracle = visvk::parseMask(slurp(maskPath)); r.oracle = maskPath.generic_string(); }
     if (oracle.count != n) throw std::runtime_error("oracle leaf count differs from geometry");
+    // Collects one named check into the case result.
     auto add = [&](const std::string& what, bool ok, const std::string& detail = "") { r.checks.push_back({what, ok, detail}); };
     const unsigned errorsBefore = errors.load();
     const uint32_t S = opt.size;
@@ -432,8 +465,10 @@ CaseResult runCase(const Gpu& g, const Pipelines& pl, const Options& opt, const 
 
     std::vector<RenderTarget> targets;
     for (int i = 0; i < 2 * kModes; ++i) targets.push_back(makeTarget(g, S));
+    // Readback slot for one (mode, view) pair in the shared pixel buffer.
     auto slot = [](Mode m, int view) { return int(m) * 2 + view; };
 
+    // Renders one path for one view into its target and optionally copies it to the readback buffer.
     auto renderOne = [&](Mode mode, int view, unsigned copies = 1, bool copy = true) {
         auto& t = targets[slot(mode, view)];
         const PipelineStageFlags2 attach = PipelineStageFlagBits2::eColorAttachmentOutput;
@@ -475,6 +510,7 @@ CaseResult runCase(const Gpu& g, const Pipelines& pl, const Options& opt, const 
         cmd.copyImageToBuffer(*t.color.image, ImageLayout::eTransferSrcOptimal, *bRead.buffer,
                               BufferImageCopy(pxBytes * slot(mode, view), 0, 0, ImageSubresourceLayers(ImageAspectFlagBits::eColor, 0, 0, 1), {0, 0, 0}, {S, S, 1}));
     };
+    // Records, submits and waits for one command buffer; throws on a GPU wait timeout.
     auto submit = [&](auto record) {
         cmd.reset();
         cmd.begin({CommandBufferUsageFlagBits::eOneTimeSubmit});
@@ -491,6 +527,7 @@ CaseResult runCase(const Gpu& g, const Pipelines& pl, const Options& opt, const 
     };
 
     // Submission A: cull, bins, compaction, then four render modes for both views.
+    // Runs CSMain, CompactMain and the count write with the selected fault injected.
     auto classify = [&] {
         const std::array<uint32_t, 2> push = {0, opt.fault};
         cmd.bindDescriptorSets(PipelineBindPoint::eCompute, *pl.layout, 0, set, {});
@@ -599,6 +636,7 @@ CaseResult runCase(const Gpu& g, const Pipelines& pl, const Options& opt, const 
         for (Mode m : {kDirect, kFixed, kCounted, kFull, kZero, kOne}) img[m] = pixels(m, v);
         for (Mode m : {kDirect, kFixed, kCounted, kFull, kZero, kOne}) r.litPixels[v][kModeName[m]] = visvk::imageStats(img[m]).lit;
         long long first = 0;
+        // Checks two rendered paths pixel-identical and reports the first difference.
         auto same = [&](Mode a, Mode b) {
             size_t diff = visvk::diffPixels(img[a], img[b], first);
             add(std::string("pixels_") + kModeName[a] + "_equals_" + kModeName[b] + "_" + vn, diff == 0,
@@ -644,12 +682,14 @@ CaseResult runCase(const Gpu& g, const Pipelines& pl, const Options& opt, const 
                 unsigned copies=opt.split ? opt.split : 1u << (block%2 ? 7-level : level);
                 for (unsigned k=0; k<2; ++k) {
                     const Mode mode = (block+k+level)%2 ? kCounted : kDirect;
+                    // Renders one density sample with or without readback.
                     auto run = [&](bool read) {
                         submit([&] {
                             if (mode==kCounted) classify();
                             for (int v=0; v<2; ++v) renderOne(mode,v,opt.split ? 1u : copies,read);
                         });
                     };
+                    // Re-renders with readback and requires the reference image; throws on mismatch.
                     auto verify = [&] {
                         run(true);
                         if (pixels(mode,0)!=ref0 || pixels(mode,1)!=ref1)
@@ -676,6 +716,7 @@ CaseResult runCase(const Gpu& g, const Pipelines& pl, const Options& opt, const 
     return r;
 }
 
+// Formats the whole run as one JSON document for stdout and the optional --json file.
 std::string toJson(const Options& opt, const Gpu& g, const std::vector<CaseResult>& results, bool allPass) {
     std::ostringstream j;
     j << "{\"phase\":\"4.2\",\"adapter\":\"" << jsonEscape(g.adapter) << "\",\"image_size\":" << opt.size
@@ -704,6 +745,8 @@ std::string toJson(const Options& opt, const Gpu& g, const std::vector<CaseResul
 
 }  // namespace
 
+// Entry point: parses args, opens the GPU, runs the selected cases and prints the JSON report.
+// Exit 0 all checks passed, 1 a check failed, 2 usage or device error.
 int main(int argc, char** argv) {
     try {
         Options opt = parse(argc, argv);
@@ -711,6 +754,7 @@ int main(int argc, char** argv) {
         auto gpu = openGpu(opt.timing, opt.split != 0);
         auto pipelines = makePipelines(*gpu, opt.shaders, opt.split != 0);
         std::vector<CaseResult> results;
+        // Runs one named dataset case and prints its PASS/FAIL line immediately.
         auto run = [&](const std::string& name, const fs::path& geometry, const fs::path& mask) {
             results.push_back(runCase(*gpu, pipelines, opt, name, visibility::read(geometry), mask));
             std::fprintf(stderr, "%-10s %s\n", name.c_str(), results.back().pass() ? "PASS" : "FAIL");

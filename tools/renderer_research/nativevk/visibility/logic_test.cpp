@@ -1,6 +1,5 @@
 // GPU-free tests for logic.h. Optional dataset check:
 //   visibility_vk_logic_test [<visibility-inputs>/tree]   (or env VISVK_DATASET)
-// Author: Claude Sonnet 5.5 (Claude Code), 13 December 2026.
 #include "logic.h"
 
 #include <cstdio>
@@ -11,10 +10,12 @@
 #include <sstream>
 
 namespace {
+// Counts one failed expectation; the exit code is nonzero when any fails.
 int failures = 0;
 void check(bool ok, const std::string& what) {
     if (!ok) { ++failures; std::fprintf(stderr, "FAIL: %s\n", what.c_str()); }
 }
+// Reads one dataset file whole; throws on I/O errors via the stream.
 std::string slurp(const std::string& path) {
     std::ifstream f(path, std::ios::binary);
     std::ostringstream s; s << f.rdbuf();
@@ -22,6 +23,7 @@ std::string slurp(const std::string& path) {
 }
 }  // namespace
 
+// Runs the built-in model checks, then the frozen-oracle dataset checks when a path is given.
 int main(int argc, char** argv) {
     using namespace visvk;
     // Compaction model: random flags, several sizes including a one-lane tail.

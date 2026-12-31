@@ -1,10 +1,9 @@
 #pragma once
-// Pure (std plus visibility/geometry.h) logic for the Phase 4.2 Vulkan visibility
+// Pure (std plus visibility/geometry.h) logic for the Vulkan visibility
 // test: oracle mask parsing, a double-precision CPU frustum test, a host model of
 // the ordered compaction in cull_vk.hlsl, and image comparison helpers.
 // Nothing here touches Vulkan, so it is unit tested without a GPU.
 //
-// Author: Claude Sonnet 5.5 (Claude Code), 13 December 2026.
 #include "geometry.h"
 
 #include <algorithm>
@@ -23,21 +22,26 @@ constexpr std::uint32_t kSentinel = 0xFFFFFFFFu;
 constexpr std::uint32_t kBinStride = 130;  // words per group: [count, 64 ids, count, 64 ids] with ids at +1 / +66
 constexpr double kTolerance = 0.0001;      // homogeneous clip units, same as overlap/frustum.py
 
+// One oracle row: leaf ID plus its PiP/main visibility flags.
 struct MaskRow { std::uint32_t id = 0, view[2] = {0, 0}; };  // view[0] PiP, view[1] main
 
+// Parsed R5MASK oracle: per-leaf flags plus per-view ordered ID bins.
 struct MaskFile {
     std::uint32_t frame = 0, count = 0;
     std::vector<MaskRow> rows;
     std::vector<std::vector<std::uint32_t>> bins[2];  // bins[view][group] = ordered IDs
 };
 
+// Number of 64-leaf groups covering the given leaf count.
 inline std::size_t groupCount(std::size_t leaves) { return (leaves + 63) / 64; }
 
 // Parses the R5MASK text written by visibility11 / the oracle (LF or CRLF).
 inline MaskFile parseMask(const std::string& text) {
     std::istringstream in(text);
     std::string line;
+    // Throws on any malformed input; the caller reports the dataset as broken.
     auto fail = [](const std::string& what) { throw std::runtime_error("mask: " + what); };
+    // Yields the next line stripped of a trailing CR; throws when the text ends early.
     auto next = [&] {
         if (!std::getline(in, line)) fail("truncated");
         if (!line.empty() && line.back() == '\r') line.pop_back();
@@ -89,6 +93,7 @@ inline bool cpuBoxVisible(const visibility::Leaf& leaf, const float view[16], co
     return true;
 }
 
+// Builds the oracle mask from geometry with the double-precision CPU frustum test.
 inline MaskFile cpuMask(const visibility::Geometry& g) {
     MaskFile m;
     m.frame = g.frame;
@@ -105,6 +110,7 @@ inline MaskFile cpuMask(const visibility::Geometry& g) {
     return m;
 }
 
+// Ordered IDs of the leaves visible in one view, in oracle row order.
 inline std::vector<std::uint32_t> visibleIds(const MaskFile& m, int view) {
     std::vector<std::uint32_t> ids;
     for (auto& r : m.rows) if (r.view[view]) ids.push_back(r.id);
@@ -134,8 +140,10 @@ inline std::vector<std::uint32_t> emulateCompact(const std::vector<std::uint32_t
 }
 
 // ---- image helpers ----
+// Lit-pixel count plus per-ID pixel counts for one rendered ID image.
 struct ImageStats { std::size_t lit = 0; std::map<std::uint32_t, std::size_t> ids; };
 
+// Tallies one rendered image; the zero ID counts as background.
 inline ImageStats imageStats(const std::vector<std::uint32_t>& px) {
     ImageStats s;
     for (auto v : px) if (v) { ++s.lit; ++s.ids[v]; }
