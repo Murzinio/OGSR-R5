@@ -540,6 +540,19 @@ inline std::string toLowerAscii(std::string_view s) {
     return out;
 }
 
+// Upstream Blender_Recorder_R2.cpp r_Pass creates every stage with
+// _CreateGS("null")/_CreateHS("null")/_CreateDS("null")/_CreateCS("null").
+// ShaderResourceTraits.h CreateShader stores cName="null" and sets sh=NULL
+// for that literal (case-insensitive), so a true null stage arrives as
+// either an empty name (no pointer) or the literal "null" (null-sh pointer
+// whose cName is "null"). Any other name is a real shader and is rejected.
+inline bool isNullStageName(std::string_view name) {
+    if (name.empty()) {
+        return true;
+    }
+    return toLowerAscii(name) == "null";
+}
+
 // The original 3dss.s selects no shader from the base texture name: every
 // reticle element binds 3dss_reticle.vs/.ps. Texture-named SUSAT/PSO variants
 // were a fork-only assumption and are not classified here.
@@ -584,7 +597,7 @@ inline bool isReticleVsName(std::string_view vsName) {
 }
 
 // Known E[0] / E[1] passes from the original 3dss.s (two-argument begin, so
-// the geometry shader is a true null and gsName must be empty):
+// the geometry shader is a true null: empty name or the literal "null"):
 //   element_0: vs="3dss_base[_0.._4]", ps="3dss_base"
 //   element_1: vs="3dss_base[_0.._4]", ps="3dss_zwrite"
 inline bool isBaseVsName(std::string_view vsName) {
@@ -603,8 +616,9 @@ inline bool isKnownBaseOrZwritePass(std::string_view vsName,
     if (!isBaseVsName(vsName)) {
         return false;
     }
-    // True null GS only: a named geometry shader is not the original pass.
-    if (!gsName.empty()) {
+    // True null GS only (empty or literal "null"): a named geometry shader
+    // is not the original pass.
+    if (!isNullStageName(gsName)) {
         return false;
     }
     const std::string ps = toLowerAscii(psName);
@@ -613,8 +627,9 @@ inline bool isKnownBaseOrZwritePass(std::string_view vsName,
 
 // Validates that an SPass is the original rigid 3dss_reticle pass from
 // 3dss.s: VS "3dss_reticle" (or the DX10/R4 "_0" RM_SINGLE suffix), a true
-// null geometry shader (empty gsName) and PS "3dss_reticle". A named GS or
-// a fork-only PS name is rejected, never mirrored or expanded here.
+// null geometry shader (empty name or the literal "null") and PS
+// "3dss_reticle". A named GS or a fork-only PS name is rejected, never
+// mirrored or expanded here.
 inline bool isReticlePass(std::string_view vsName,
                           std::string_view gsName,
                           std::string_view psName,
@@ -623,7 +638,7 @@ inline bool isReticlePass(std::string_view vsName,
     if (!isReticleVsName(vsName)) {
         return false;
     }
-    if (!gsName.empty()) {
+    if (!isNullStageName(gsName)) {
         return false;
     }
     const std::string ps = toLowerAscii(psName);

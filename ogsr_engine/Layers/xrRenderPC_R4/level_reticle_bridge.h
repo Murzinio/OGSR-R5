@@ -355,7 +355,8 @@ inline void harvestItem(level_reticle::Stream& stream,
     const SDS* ds = pass->ds._get();
 
     const char* vsRaw = pass->vs->cName.c_str();
-    // Empty name denotes the true null geometry shader of the original pass.
+    // Empty name or the literal "null" (cName of a null-sh SGS from
+    // _CreateGS("null")) denotes the true null geometry shader.
     const char* gsRaw = pass->gs._get() ? pass->gs->cName.c_str() : "";
     const char* psRaw = pass->ps->cName.c_str();
     const std::string_view vsName = vsRaw ? std::string_view(vsRaw) : std::string_view{};

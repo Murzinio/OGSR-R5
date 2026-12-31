@@ -3,6 +3,11 @@
 // is a true null and ordinary geometry passes through with no expansion.
 // Regression control: on 39f4f1a9d the collector demanded the removed fork GS
 // names, so the null-GS checks below fail there and pass after the fix.
+// Second regression control: on 08a6fd78f the collector accepted only an
+// empty gsName, but upstream Blender_Recorder_R2.cpp creates _CreateGS("null")
+// and ShaderResourceTraits.h stores cName="null", so the bridge passes the
+// literal "null". The LiteralNull* tests below fail on 08a6fd78f and pass
+// after the isNullStageName fix.
 // Author: muse-wonder-1.0 (Muse Code).
 #include "mini_test.h"
 #include "test_env.h"
@@ -161,4 +166,133 @@ TEST(LevelReticle, ValidateStreamAcceptsNullGsGenericDraw) {
     std::string err;
     CHECK(validateStream(s, err));
     CHECK(err.empty());
+}
+
+// Regression tests for the literal "null" GS name. Upstream
+// Blender_Recorder_R2.cpp r_Pass calls _CreateGS("null"), and
+// ShaderResourceTraits.h CreateShader stores cName="null" with sh=NULL for
+// that literal. The bridge reads pass->gs->cName.c_str(), so the collector
+// receives the string "null", not an empty string. On 08a6fd78f the
+// collector accepted only empty gsName, so every real upstream pass was
+// rejected. These tests fail on 08a6fd78f and pass after the fix.
+
+TEST(LevelReticle, IsNullStageNameAcceptsEmptyAndLiteralNull) {
+    CHECK(isNullStageName(""));
+    CHECK(isNullStageName("null"));
+    CHECK(isNullStageName("NULL"));
+    CHECK(isNullStageName("Null"));
+    CHECK(isNullStageName("nUlL"));
+    // Real shader names are not null stages.
+    CHECK(!isNullStageName("3dss_reticle"));
+    CHECK(!isNullStageName("3dss_base"));
+    CHECK(!isNullStageName("3dss_reticle_susat"));
+    CHECK(!isNullStageName("null gs"));
+    CHECK(!isNullStageName("nulls"));
+}
+
+TEST(LevelReticle, LiteralNullGsBaseAndZwritePassesAreKnown) {
+    // E[0] base pass with literal "null" GS name (as the bridge reads from
+    // pass->gs->cName after _CreateGS("null")).
+    CHECK(isKnownBaseOrZwritePass("3dss_base", "null", "3dss_base"));
+    CHECK(isKnownBaseOrZwritePass("3dss_base_0", "null", "3dss_base"));
+    CHECK(isKnownBaseOrZwritePass("3dss_base_4", "null", "3dss_base"));
+    // E[1] zwrite pass with literal "null" GS name.
+    CHECK(isKnownBaseOrZwritePass("3dss_base", "null", "3dss_zwrite"));
+    CHECK(isKnownBaseOrZwritePass("3dss_base_0", "null", "3dss_zwrite"));
+    CHECK(isKnownBaseOrZwritePass("3dss_base_4", "null", "3dss_zwrite"));
+    // Case-insensitive "null" also accepted (ShaderResourceTraits uses
+    // _stricmp for the null check).
+    CHECK(isKnownBaseOrZwritePass("3dss_base", "NULL", "3dss_base"));
+    CHECK(isKnownBaseOrZwritePass("3dss_base", "Null", "3dss_zwrite"));
+    // Real GS fork names are still rejected even with the fix.
+    CHECK(!isKnownBaseOrZwritePass("3dss_base", "3dss_base", "3dss_base"));
+    CHECK(!isKnownBaseOrZwritePass("3dss_base", "3dss_reticle", "3dss_base"));
+    CHECK(!isKnownBaseOrZwritePass("3dss_base", "3dss_reticle_susat", "3dss_base"));
+    // Wrong VS/PS combinations are still rejected.
+    CHECK(!isKnownBaseOrZwritePass("3dss_reticle", "null", "3dss_base"));
+    CHECK(!isKnownBaseOrZwritePass("3dss_base", "null", "3dss_reticle"));
+}
+
+TEST(LevelReticle, LiteralNullGsReticlePassIsAcceptedForkNamesRejected) {
+    Variant gs = Variant::Standard;
+    PsVariant ps = PsVariant::Unknown;
+    // E[2]/E[4] reticle pass with literal "null" GS name.
+    CHECK(isReticlePass("3dss_reticle", "null", "3dss_reticle", gs, ps));
+    CHECK(gs == Variant::Standard);
+    CHECK(ps == PsVariant::Generic);
+    CHECK(isReticlePass("3dss_reticle_0", "null", "3dss_reticle", gs, ps));
+    CHECK(gs == Variant::Standard);
+    CHECK(ps == PsVariant::Generic);
+    // Case-insensitive "null" also accepted.
+    CHECK(isReticlePass("3dss_reticle", "NULL", "3dss_reticle", gs, ps));
+    CHECK(isReticlePass("3dss_reticle", "Null", "3dss_reticle", gs, ps));
+    // Real GS fork names are still rejected even with the fix.
+    CHECK(!isReticlePass("3dss_reticle", "3dss_reticle", "3dss_reticle", gs, ps));
+    CHECK(!isReticlePass("3dss_reticle", "3dss_reticle_susat", "3dss_reticle_susat", gs, ps));
+    CHECK(!isReticlePass("3dss_reticle", "3dss_base", "3dss_reticle", gs, ps));
+    // Fork-only PS names and skinned VS suffixes are still rejected.
+    CHECK(!isReticlePass("3dss_reticle", "null", "3dss_reticle_pso", gs, ps));
+    CHECK(!isReticlePass("3dss_reticle", "null", "3dss_reticle_susat", gs, ps));
+    CHECK(!isReticlePass("3dss_reticle_1", "null", "3dss_reticle", gs, ps));
+    CHECK(!isReticlePass("3dss_reticle_4", "null", "3dss_reticle", gs, ps));
+}
+
+TEST(LevelReticle, ValidateStreamAcceptsLiteralNullGsDraw) {
+    // Stream validation must accept a Draw whose gsName is the literal
+    // "null" (as harvested from pass->gs->cName after _CreateGS("null")).
+    Stream s{};
+    s.active = true;
+    s.sourceMap = SourceMap::ScopeHudSorted2;
+    s.pipParams = Vec4{0.f, 0.f, 1.f, 1.f};
+    Draw d{};
+    d.ordinal = 0;
+    d.vsName = "3dss_reticle_0";
+    d.gsName = "null"; // literal null GS name from cName
+    d.psName = "3dss_reticle";
+    d.gsVariant = Variant::Standard;
+    d.psVariant = PsVariant::Generic;
+    d.inputVertices = {makeVertex(0.f, 0.f, 0.f), makeVertex(1.f, 1.f, 0.f),
+                       makeVertex(2.f, 0.f, 1.f)};
+    d.vertices = d.inputVertices;
+    d.stats.inputTriangles = 1;
+    d.stats.passed = 1;
+    d.stats.emittedVertices = 3;
+    s.draws.push_back(d);
+    s.counts.draws = 1;
+    s.counts.inputTriangles = 1;
+    s.counts.passedTriangles = 1;
+    s.counts.emittedVertices = 3;
+    std::string err;
+    CHECK(validateStream(s, err));
+    CHECK(err.empty());
+}
+
+TEST(LevelReticle, ValidateStreamRejectsRealGsForkNameDraw) {
+    // A Draw with a real (non-null) GS name must still be rejected by
+    // stream validation even after the literal "null" fix.
+    Stream s{};
+    s.active = true;
+    s.sourceMap = SourceMap::ScopeHudSorted2;
+    s.pipParams = Vec4{0.f, 0.f, 1.f, 1.f};
+    Draw d{};
+    d.ordinal = 0;
+    d.vsName = "3dss_reticle_0";
+    d.gsName = "3dss_reticle_susat"; // real fork GS name
+    d.psName = "3dss_reticle";
+    d.gsVariant = Variant::Standard;
+    d.psVariant = PsVariant::Generic;
+    d.inputVertices = {makeVertex(0.f, 0.f, 0.f), makeVertex(1.f, 1.f, 0.f),
+                       makeVertex(2.f, 0.f, 1.f)};
+    d.vertices = d.inputVertices;
+    d.stats.inputTriangles = 1;
+    d.stats.passed = 1;
+    d.stats.emittedVertices = 3;
+    s.draws.push_back(d);
+    s.counts.draws = 1;
+    s.counts.inputTriangles = 1;
+    s.counts.passedTriangles = 1;
+    s.counts.emittedVertices = 3;
+    std::string err;
+    CHECK(!validateStream(s, err));
+    CHECK(!err.empty());
 }
