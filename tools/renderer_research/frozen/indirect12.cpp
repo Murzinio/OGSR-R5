@@ -15,8 +15,11 @@ namespace frozen
 {
 namespace
 {
+// Throw with the text when one indirect expectation fails.
 void require(bool ok, const char* text) { if (!ok) throw std::runtime_error(text); }
+// Throw with text + HRESULT when a D3D12 call failed.
 void check(HRESULT hr, const char* text) { if (FAILED(hr)) throw std::runtime_error(std::string(text) + " HRESULT " + std::to_string(static_cast<unsigned long>(hr))); }
+// Throw one indirect-slots parse/validation failure.
 void fail(const std::string& what) { throw std::runtime_error("indirect slots: " + what); }
 
 // Host mirrors of the HLSL kernel structs. Sizes must match the shader and
@@ -125,6 +128,7 @@ void CSMain(uint3 dispatchId : SV_DispatchThreadID)
 }
 )";
 
+// True for ASCII digits.
 bool digit(char c) { return c >= '0' && c <= '9'; }
 
 // uint32 decimal: digits only, range-checked.
@@ -179,6 +183,7 @@ std::vector<std::string> split_fields(const std::string& line, const std::string
     return fields;
 }
 
+// Record one transition barrier on the list.
 void transition(ID3D12GraphicsCommandList* list, ID3D12Resource* resource,
     D3D12_RESOURCE_STATES before, D3D12_RESOURCE_STATES after)
 {
@@ -192,6 +197,7 @@ void transition(ID3D12GraphicsCommandList* list, ID3D12Resource* resource,
     list->ResourceBarrier(1, &barrier);
 }
 
+// Record one UAV barrier on the list.
 void uav_barrier(ID3D12GraphicsCommandList* list, ID3D12Resource* resource)
 {
     D3D12_RESOURCE_BARRIER barrier{};
@@ -515,6 +521,7 @@ IndirectState::IndirectState(ID3D12Device* device, ID3D12GraphicsCommandList* li
     keep_.push_back(readback_);
 }
 
+// ExecuteIndirect for one row at its state boundary.
 void IndirectState::execute(ID3D12GraphicsCommandList* list, std::size_t row,
     ID3D12CommandSignature* signature)
 {
@@ -528,6 +535,7 @@ void IndirectState::execute(ID3D12GraphicsCommandList* list, std::size_t row,
         static_cast<UINT64>(row * kIndirectOutStride + offsetof(CullOut, visible)));
 }
 
+// Copy the output buffer to the readback buffer.
 void IndirectState::finish(ID3D12GraphicsCommandList* list)
 {
     require(list, "indirect slots: missing command list");
@@ -536,6 +544,7 @@ void IndirectState::finish(ID3D12GraphicsCommandList* list)
     list->CopyBufferRegion(readback_.Get(), 0, out_.Get(), 0, outBytes_);
 }
 
+// Validate read-back rows (id echo, visibility, arguments); throws.
 void IndirectState::validate() const
 {
     require(readback_ && outBytes_, "indirect slots: nothing to validate");

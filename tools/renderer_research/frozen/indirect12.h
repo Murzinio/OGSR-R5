@@ -30,6 +30,7 @@ inline constexpr std::size_t kIndirectArgsStride = 20;
 inline constexpr std::size_t kIndirectLeafStride = 28; // id + six binary32 bounds
 inline constexpr std::size_t kIndirectOutStride = 28; // args + visible + id
 
+// One requested static draw: ordinal, leaf id and world bounds.
 struct IndirectRow
 {
     std::uint32_t ordinal = 0;
@@ -38,6 +39,7 @@ struct IndirectRow
     float boxMax[3] = {};
 };
 
+// Parsed slot manifest: frame, view/projection and ordered rows.
 struct IndirectFile
 {
     std::uint32_t frame = 0;
@@ -96,9 +98,12 @@ public:
     IndirectState(ID3D12Device* device, ID3D12GraphicsCommandList* list,
         const IndirectFile& file, const std::vector<IndirectExpect>& expect,
         ID3DBlob* cullCode);
+    // ExecuteIndirect for one requested row at its state boundary.
     void execute(ID3D12GraphicsCommandList* list, std::size_t row,
         ID3D12CommandSignature* signature);
+    // Copy the output buffer back for validation.
     void finish(ID3D12GraphicsCommandList* list);
+    // Validate the read-back rows after fence retirement; throws.
     void validate() const;
 private:
     IndirectFile file_;
