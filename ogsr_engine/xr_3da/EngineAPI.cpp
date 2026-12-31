@@ -72,7 +72,6 @@ void CEngineAPI::Initialize()
         Msg("R5NATIVE requested=renderer_r5_native");
     else
         Msg("R5START requested=%s", rs::requested_name(sel));
-    Console->Execute(g_current_renderer == 5 ? "renderer renderer_r5" : "renderer renderer_r4");
 
     Device.ConnectToRender();
 
