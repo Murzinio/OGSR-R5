@@ -6,11 +6,12 @@
 // Reads the pre-consumption R4 sorted scope HUD map (mapScopeHUDSorted2 E[4],
 // or mapScopeHUDSorted E[2] fallback) on the main view while Is3dssZoomed is
 // true, strictly read-only (no clearing, no mutation, no D3D11 calls, no GPU
-// readbacks, no borrowed GPU pointers). Transforms real RM_SINGLE CPU replica
-// vertices through the exact portable mirror of 3dss_reticle.vs /
-// 3dss_reticle.gs / 3dss_reticle_susat.gs (level_reticle.h), attaches owned
-// immutable s_base texture identity/pixels via level_model_images::resolve,
-// and publishes the validated stream into level_view::View::reticle.
+// readbacks, no borrowed GPU pointers). Passes real RM_SINGLE CPU replica
+// vertices through 3dss_reticle.vs unchanged (level_reticle.h): the original
+// 3dss.s binds VS/PS only, so the geometry shader is a true null and there
+// is no expansion to mirror. Attaches owned immutable s_base texture
+// identity/pixels via level_model_images::resolve, and publishes the
+// validated stream into level_view::View::reticle.
 
 #include <algorithm>
 #include <cmath>
@@ -280,8 +281,6 @@ inline void recordReject(level_reticle::Stream& stream,
 inline void harvestItem(level_reticle::Stream& stream,
                         const R_dsgraph::mapSorted_T::value_type& node,
                         const level_reticle::Vec4& pipParams,
-                        float eyecupCW,
-                        float eyecupFitZ,
                         const Fmatrix& hudView,
                         const Fmatrix& hudProj,
                         const Fmatrix& hudFullTransform) {
@@ -337,7 +336,10 @@ inline void harvestItem(level_reticle::Stream& stream,
         return;
     }
     const SPass* pass = item.se->passes[0]._get();
-    if (!pass || !pass->vs._get() || !pass->gs._get() || !pass->ps._get()) {
+    // Why only VS/PS are required: the original 3dss.s uses the two-argument
+    // shader:begin(vs, ps), so SPass::gs is a true null for every ordinary
+    // base, zwrite and reticle pass. Demanding a GS here rejected them all.
+    if (!pass || !pass->vs._get() || !pass->ps._get()) {
         if (slot == ElementSlot::Base0 || slot == ElementSlot::ZWrite1) {
             ++stream.counts.skippedNonReticle;
             logDiagOnce(stream.generation, stream.frame, stream.play,
@@ -353,7 +355,9 @@ inline void harvestItem(level_reticle::Stream& stream,
     const SDS* ds = pass->ds._get();
 
     const char* vsRaw = pass->vs->cName.c_str();
-    const char* gsRaw = pass->gs->cName.c_str();
+    // Empty name or the literal "null" (cName of a null-sh SGS from
+    // _CreateGS("null")) denotes the true null geometry shader.
+    const char* gsRaw = pass->gs._get() ? pass->gs->cName.c_str() : "";
     const char* psRaw = pass->ps->cName.c_str();
     const std::string_view vsName = vsRaw ? std::string_view(vsRaw) : std::string_view{};
     const std::string_view gsName = gsRaw ? std::string_view(gsRaw) : std::string_view{};
@@ -480,16 +484,8 @@ inline void harvestItem(level_reticle::Stream& stream,
                     "warn", insideErr.c_str(), slotLabel, modelRaw, vsName, gsName, psName, rawInsideName);
     }
 
-    // Verify 3dss.s shader selection consistency (diagnostic evidence only; never overrides SPass).
-    level_reticle::Variant expGs = level_reticle::Variant::Standard;
-    level_reticle::PsVariant expPs = level_reticle::PsVariant::Generic;
-    level_reticle::classifyShaderByTexture(rawTexName, expGs, expPs);
-    if (expGs != gsVariant || expPs != psVariant) {
-        Msg("LEVELRETICLE warn shader_tex_mismatch frame=%u tex=%s gs=%s(exp=%s) ps=%s(exp=%s)",
-            stream.frame, rawTexName.c_str(),
-            gsRaw ? gsRaw : "", level_reticle::expectedGsName(expGs),
-            psRaw ? psRaw : "", level_reticle::expectedPsName(expPs));
-    }
+    // The original 3dss.s selects no shader from the base texture name, so
+    // there is no texture-derived variant to cross-check against the SPass.
 
     // Exact rigid world / WV / WVP transforms matching 3dss_reticle.vs + X-Ray Fmatrix::mul order.
     Fmatrix worldF;
@@ -536,12 +532,9 @@ inline void harvestItem(level_reticle::Stream& stream,
         inputVerts.push_back(vtx);
     }
 
-    // Transform through the exact portable mirror of 3dss_reticle.gs / 3dss_reticle_susat.gs.
+    // Pass through unchanged: there is no geometry shader to mirror.
     level_reticle::Params params{};
-    params.variant = gsVariant;
     params.pipParams = pipParams;
-    params.eyecupCW = eyecupCW;
-    params.eyecupFitZ = eyecupFitZ;
 
     std::vector<level_reticle::Vertex> outVerts;
     level_reticle::BatchStats batchStats{};
@@ -729,7 +722,7 @@ inline void harvestMain(CRender& renderer, level_view::View& view, uint32_t gene
             current = stack.back();
             stack.pop_back();
             ++stream.counts.visited;
-            harvestItem(stream, *current, stream.pipParams, stream.eyecupCW, stream.eyecupFitZ,
+            harvestItem(stream, *current, stream.pipParams,
                         Device.mView_hud, Device.mProject_hud, Device.mFullTransform_hud);
             current = current->left;
         }
