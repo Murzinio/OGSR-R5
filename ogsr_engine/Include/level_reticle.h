@@ -890,7 +890,10 @@ inline bool isKnownBaseOrZwritePass(std::string_view vsName,
         return false;
     }
     const std::string gs = toLowerAscii(gsName);
-    if (gs != "3dss_base") {
+    // Upstream 3dss.s element_0/element_1 bind only VS+PS (no GS stage), so
+    // an empty GS name is the real upstream pass; the fork GS name stays
+    // accepted for passes that still carry one.
+    if (!gs.empty() && gs != "3dss_base") {
         return false;
     }
     const std::string ps = toLowerAscii(psName);
@@ -909,10 +912,13 @@ inline bool isReticlePass(std::string_view vsName,
     }
     const std::string gs = toLowerAscii(gsName);
     const std::string ps = toLowerAscii(psName);
-    if (gs == "3dss_reticle_susat") {
-        gsOut = Variant::Susat;
-    } else if (gs == "3dss_reticle") {
+    // Upstream 3dss.s models_scope_reticle binds only VS+PS (no GS stage),
+    // so an empty GS name is the real upstream reticle pass and selects the
+    // Standard variant; fork GS names stay accepted for carried passes.
+    if (gs.empty() || gs == "3dss_reticle") {
         gsOut = Variant::Standard;
+    } else if (gs == "3dss_reticle_susat") {
+        gsOut = Variant::Susat;
     } else {
         return false;
     }

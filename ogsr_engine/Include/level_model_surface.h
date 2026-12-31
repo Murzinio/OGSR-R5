@@ -62,10 +62,12 @@ enum class Mode : std::uint32_t {
 };
 
 // World lenses are rigid. The HUD base/Z-write pair has its own projection
-// and stencil lifecycle and never enters this gate.
+// and stencil lifecycle and never enters this gate. Upstream 3dss.s
+// element_0 binds only VS+PS (no GS stage), so an empty GS name is the real
+// upstream pass; the fork GS name stays accepted for carried passes.
 constexpr bool worldLensDepth(std::string_view vs, std::string_view gs, std::string_view ps,
     bool tessellated) noexcept {
-    return !tessellated && vs == "3dss_base_0" && gs == "3dss_base" && ps == "3dss_base";
+    return !tessellated && vs == "3dss_base_0" && (gs.empty() || gs == "3dss_base") && ps == "3dss_base";
 }
 
 constexpr bool hudParticle(Mode mode) noexcept {

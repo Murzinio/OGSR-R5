@@ -391,7 +391,9 @@ inline void harvestItem(level_reticle::Stream& stream,
         return;
     }
     const SPass* pass = item.se->passes[0]._get();
-    if (!pass || !pass->vs._get() || !pass->gs._get() || !pass->ps._get()) {
+    // Upstream 3dss.s binds only VS+PS (no GS stage), so a missing GS is
+    // the real reticle/base pass and must not reject the draw.
+    if (!pass || !pass->vs._get() || !pass->ps._get()) {
         if (slot == ElementSlot::Base0 || slot == ElementSlot::ZWrite1) {
             ++stream.counts.skippedNonReticle;
             logDiagOnce(stream.generation, stream.frame, stream.play,
@@ -407,7 +409,7 @@ inline void harvestItem(level_reticle::Stream& stream,
     const SDS* ds = pass->ds._get();
 
     const char* vsRaw = pass->vs->cName.c_str();
-    const char* gsRaw = pass->gs->cName.c_str();
+    const char* gsRaw = pass->gs._get() ? pass->gs->cName.c_str() : nullptr;
     const char* psRaw = pass->ps->cName.c_str();
     const std::string_view vsName = vsRaw ? std::string_view(vsRaw) : std::string_view{};
     const std::string_view gsName = gsRaw ? std::string_view(gsRaw) : std::string_view{};

@@ -121,12 +121,14 @@ inline bool classifyPass(SPass* pass, const char* name, bool hands, level_model_
 }
 
 inline bool worldLensDepthPass(SPass* pass, const char* ps) {
+    // Upstream 3dss.s element_0 has no GS stage, so a missing GS is the
+    // real pass and must not reject the dropped-scope lens depth.
     if (!HW.nativeOnly || !ps || std::strcmp(ps, "3dss_base") != 0 ||
-        !pass->vs._get() || !pass->gs._get())
+        !pass->vs._get())
         return false;
     const auto vs = pass->vs->cName.c_str();
-    const auto gs = pass->gs->cName.c_str();
-    return vs && gs && level_model_surface::worldLensDepth(vs, gs, ps,
+    const auto gs = pass->gs._get() ? pass->gs->cName.c_str() : "";
+    return vs && level_model_surface::worldLensDepth(vs, gs ? gs : "", ps,
         (pass->hs._get() && pass->hs->present) || (pass->ds._get() && pass->ds->present));
 }
 
