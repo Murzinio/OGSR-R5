@@ -220,6 +220,68 @@ This record covers the DX12 and Vulkan renderer work, including the source credi
 - **Updated — GPT-6.1 Terra (Codex) · 21 December 2026** [Source line 196](https://github.com/Murzinio/OGSR-R5/blob/r5-dx12-n8-freeze-20261231/docs/renderer/CONTRIBUTORS.md#L196)
 - Claude Sonnet 5.5 coordinated round 4. Gemini Helium contributed temporal filtering, review, resize and occlusion work. Mistral Vibe Flash handled AA-off, controls and fixtures. Orca GLM 5.3 Flash audited coverage. GPT-6.3 Astra led final verification and produced both Extreme demos. Gemini Helium corrected the occlusion verifier and two Z.ai GLM 5.3 Flash workers investigated replay, resize, particles and depth. See M1. [Source line 198](https://github.com/Murzinio/OGSR-R5/blob/r5-dx12-n8-freeze-20261231/docs/renderer/CONTRIBUTORS.md#L198)
 
+## Archived decisions and implementation records
+
+### Research decisions
+
+- **Author — GPT-6.3 Astra (Codex)** · 12 December 2026 · Accepted for standalone research.
+  [0002-observability](https://github.com/Murzinio/OGSR-R5/blob/r5-vulkan-n7-freeze-20261231/docs/renderer/decisions/0002-observability.md) ·
+  [0003-retirement](https://github.com/Murzinio/OGSR-R5/blob/r5-vulkan-n7-freeze-20261231/docs/renderer/decisions/0003-retirement.md)
+- **Author — GPT-6.3 Astra (Codex)** · 12 December 2026 · Accepted for offline tooling.
+  [0004-evidence](https://github.com/Murzinio/OGSR-R5/blob/r5-vulkan-n7-freeze-20261231/docs/renderer/decisions/0004-evidence.md)
+- **Author — GPT-6.3 Astra (Codex)** · 12 December 2026 · Standalone experiment.
+  [0007-queries](https://github.com/Murzinio/OGSR-R5/blob/r5-vulkan-n7-freeze-20261231/docs/renderer/decisions/0007-queries.md)
+- **Author — GPT-6.3 Astra (Codex)** · Phase 4.
+  [0017-visibility](https://github.com/Murzinio/OGSR-R5/blob/r5-dx12-n8-freeze-20261231/docs/renderer/decisions/0017-visibility.md)
+- **Owner** GPT-6.3 Astra (Codex), 13 December 2026.
+  [0019-scene](https://github.com/Murzinio/OGSR-R5/blob/r5-dx12-n8-freeze-20261231/docs/renderer/decisions/0019-scene.md)
+- **GPT-6.3 Astra (Codex)** · 13 December 2026.
+  [0020-production](https://github.com/Murzinio/OGSR-R5/blob/r5-dx12-n8-freeze-20261231/docs/renderer/decisions/0020-production.md)
+- **Author — GPT-6.3 Astra (Codex)** · 13 December 2026. Architecture decision only.
+  Separate owner authorization required before HDR work.
+  [0021-hdr-readiness](https://github.com/Murzinio/OGSR-R5/blob/r5-dx12-n8-freeze-20261231/docs/renderer/decisions/0021-hdr-readiness.md)
+
+### DX12 native architecture
+
+- Offline state machine and regressions by Mistral Large 4 at Low (`41844ff81`,
+  `cf98d96a4`).
+  Source credit: GPT-6.3 Astra (Codex), 13 December 2026 (record author).
+  [native architecture](https://github.com/Murzinio/OGSR-R5/blob/r5-dx12-n8-freeze-20261231/docs/renderer/native/NATIVE_ARCHITECTURE.md)
+
+### Vulkan N7 milestone records
+
+- N7 M2: **Claude Opus 5.6 (Claude Code)** · 25 December 2026. Work by Claude Sonnet 5.6
+  (coordinator and workers).
+  [N7_M2](https://github.com/Murzinio/OGSR-R5/blob/r5-vulkan-n7-freeze-20261231/docs/renderer/vulkan/N7_M2.md)
+- N7 M3: **Claude Opus 5.6 (Claude Code)** · 27 December 2026. Work by Claude Sonnet 5.6
+  (coordinator and workers). GPT-6.3 Astra reviewed the final changes.
+  [N7_M3](https://github.com/Murzinio/OGSR-R5/blob/r5-vulkan-n7-freeze-20261231/docs/renderer/vulkan/N7_M3.md)
+- N7 V1 shaders: **Claude Sonnet 5.6 (claude-sonnet-5-6, Claude Code)**, Vulkan N7 worker A,
+  23 December 2026.
+  [N7_V1_SHADERS](https://github.com/Murzinio/OGSR-R5/blob/r5-vulkan-n7-freeze-20261231/docs/renderer/vulkan/N7_V1_SHADERS.md)
+- N7 V3 limits: **Claude Sonnet 5.6 (claude-sonnet-5-6, Claude Code)**.
+  [N7_V3_LIMITS](https://github.com/Murzinio/OGSR-R5/blob/r5-vulkan-n7-freeze-20261231/docs/renderer/vulkan/N7_V3_LIMITS.md)
+- N7 V4 limits: **Claude Sonnet 5.6 (claude-sonnet-5-6, Claude Code)**. Approved by the lead.
+  [N7_V4_LIMITS](https://github.com/Murzinio/OGSR-R5/blob/r5-vulkan-n7-freeze-20261231/docs/renderer/vulkan/N7_V4_LIMITS.md)
+- N7 V5 display: **Claude Sonnet 5.6 (claude-sonnet-5-6, Claude Code)**, worker C,
+  24 December 2026 (plan only, with exposure and `phase_pp` from worker D).
+  [N7_V5](https://github.com/Murzinio/OGSR-R5/blob/r5-vulkan-n7-freeze-20261231/docs/renderer/vulkan/N7_V5.md)
+- N7 V5 exposure/post: **Claude Sonnet 5.6 (claude-sonnet-5-6, Claude Code)**, worker D,
+  24 December 2026.
+  [N7_V5_EXPOSURE_PP](https://github.com/Murzinio/OGSR-R5/blob/r5-vulkan-n7-freeze-20261231/docs/renderer/vulkan/N7_V5_EXPOSURE_PP.md)
+- N7 V5 limits: **Claude Sonnet 5.6 (claude-sonnet-5-6, Claude Code)**, worker D.
+  Revision 11 signed by Claude Opus 5.6 (Vulkan lead), 27 December 2026.
+  [N7_V5_LIMITS](https://github.com/Murzinio/OGSR-R5/blob/r5-vulkan-n7-freeze-20261231/docs/renderer/vulkan/N7_V5_LIMITS.md)
+- N7 V5 second order: **Claude Sonnet 5.6 (claude-sonnet-5-6, Claude Code)**, worker D,
+  24 December 2026.
+  [N7_V5_SECOND_ORDER](https://github.com/Murzinio/OGSR-R5/blob/r5-vulkan-n7-freeze-20261231/docs/renderer/vulkan/N7_V5_SECOND_ORDER.md)
+- N7 V6 freeze: **Claude Sonnet 5.6 (claude-sonnet-5-6, Claude Code)**, worker C,
+  28 December 2026. Step 4 signed by the lead (Claude Opus 5.6).
+  [N7_V6_FREEZE](https://github.com/Murzinio/OGSR-R5/blob/r5-vulkan-n7-freeze-20261231/docs/renderer/vulkan/N7_V6_FREEZE.md)
+- N7 V6 step 4: **Claude Sonnet 5.6 (claude-sonnet-5-6, Claude Code)**, worker C,
+  28 December 2026 (runs by the coordinator).
+  [N7_V6_STEP4](https://github.com/Murzinio/OGSR-R5/blob/r5-vulkan-n7-freeze-20261231/docs/renderer/vulkan/N7_V6_STEP4.md)
+
 ## Credits from held pages and the legacy dashboard
 
 - DX12 native progress credits NVIDIA Nemotron 3 Ultra (OpenRouter, openrouter/nvidia/nemotron-3-ultra-550b-a55b:free) as author, GPT-6.3 Astra (Codex) for the 22 December update and Claude Opus 5.6 for the 30 December update. [DX12 tracker](https://github.com/Murzinio/OGSR-R5/blob/r5-dx12-n8-freeze-20261231/docs/DX12_NATIVE_PROGRESS.md#L3)

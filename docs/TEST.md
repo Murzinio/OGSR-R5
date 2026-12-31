@@ -35,6 +35,8 @@ Use one canonical PowerShell 7 helper; do not copy it or nest another lock insid
 
 Respect busy and Manual reservations. A timeout leaves the test pending; never bypass or delete the lock. Hold the lease through process exit, hook restoration, receipt collection and cleanup, then release between runs. Keep builds, input preparation, CPU-only checks and analysis outside it.
 
+At the frozen DX12 architecture revision, `tests\run_tests.cmd LevelLive` selected twenty live cases. Omitting the filter selected the full suite. Those cases covered projected-area thresholds, multiplier clamps, halfway rounding, a nonzero index base and empty triangles. Source credit — GPT-6.3 Astra (Codex), 13 December 2026. [Frozen native architecture](https://github.com/Murzinio/OGSR-R5/blob/r5-dx12-n8-freeze-20261231/docs/renderer/native/NATIVE_ARCHITECTURE.md)
+
 ## Test execution
 
 On the common and Vulkan pins, the all-in-one script compiles and runs the inspected CPU-only tests outside the lock:

@@ -71,13 +71,14 @@ At the checked backend tips, the same plan blob records that **OGSR's own 3D sco
 
 ## Local-only and missing objects
 
-No public old-repository object was verified for the following citations on 31 December 2026. They are named without links and must retain the label **“local record, not published”**. Abbreviated IDs are reproduced only as recorded; they are not expanded or guessed.
+The table distinguishes historical commits served by the old public repository from citations that remain local records. The public links use full commit IDs.
 
 | Citation | Status |
 | --- | --- |
 | DX12 lead log and numbered-rule inventory: **431 entries**, cited blob `bd1f236a62a9740cf361b74c00e8852df6505928` | **Local record, not published.** The selection exists locally; the cited public object was not verified. |
-| `n8-ga-track` citations `2b563dc19`, `d8b23a748`, `a8e3cc476`, `08c230b4c`, `5e316bc83`, `b40ec29d3` | **Local record, not published.** No public object verified. |
-| Other missing citations `42ea14b84`, R `726b7ab44cf3`, S `17402f79ed81`, P `85a4ca79a8e2` | **Local record, not published.** No public object verified. |
+| `n8-ga-track` citations `2b563dc19`, `d8b23a748`, `a8e3cc476`, `08c230b4c`, `5e316bc83`, `b40ec29d3` | **Local record, not published.** The old public repository returned HTTP 404 for all six commits. |
+| Vulkan cycle 2 citation `42ea14b84` | **Local record, not published.** The old public repository returned HTTP 404 for this commit. |
+| Historical inventory R [`726b7ab44cf3`](https://github.com/MaartenVaanThomm/OGSR-Engine-Dlssg-Pip-scopes/commit/726b7ab44cf3935a57e8d542457f5f87c5017440), S [`17402f79ed81`](https://github.com/MaartenVaanThomm/OGSR-Engine-Dlssg-Pip-scopes/commit/17402f79ed812a2a4ccc673a289182322a1960d5), and P [`85a4ca79a8e2`](https://github.com/MaartenVaanThomm/OGSR-Engine-Dlssg-Pip-scopes/commit/85a4ca79a8e2c696d5fa887fe46c19d787af0722) | The old public repository serves all three commits. Untracked inputs remain separate local records. |
 
 No content was imported from private locations. A local digest or local object would not by itself change these labels.
 
