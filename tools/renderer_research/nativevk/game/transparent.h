@@ -6,7 +6,7 @@
 // Blending follows each draw's ABI 14 state (TransparentDraw::state), which the
 // engine reads from the R4 pass: bits 0-7 blend (1 SRCALPHA/INVSRCALPHA,
 // 2 ONE/ONE, 3 SRCALPHA/ONE), bit 8 depth write. The family picks only shaders.
-// The scene is gamma-encoded (N7_DISPLAY_FORMAT.md).
+// The scene is gamma-encoded (https://github.com/Murzinio/OGSR-R5/blob/r5-vulkan-n7-freeze-20261231/docs/renderer/vulkan/N7_DISPLAY_FORMAT.md).
 //
 // Raster state: back faces culled, front clockwise on screen: R4 sets CULL_CCW
 // for the sorted and the distortion draws

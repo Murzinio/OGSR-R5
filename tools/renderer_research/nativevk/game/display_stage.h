@@ -1,6 +1,6 @@
 #pragma once
 // What R4 does between the lit scene and the UI, on a submit-route frame with a
-// display section (ABI 14, N7_DISPLAY_FORMAT.md): scene encoding, forward and
+// display section (ABI 14, https://github.com/Murzinio/OGSR-R5/blob/r5-vulkan-n7-freeze-20261231/docs/renderer/vulkan/N7_DISPLAY_FORMAT.md): scene encoding, forward and
 // blended draws, then the display chain into the swapchain image. One per frame
 // slot. It also holds the V5 capture dumps of the slot.
 // Author: Claude Sonnet 5.6 (claude-sonnet-5-6, Claude Code).

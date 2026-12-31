@@ -409,7 +409,7 @@ struct Renderer
         sampler.anisotropy = anisotropy;
         sampler.mipBias = mipBias;
         surfaceMipBias = mipBias;
-        // N42Bias: empirical hypothesis for the level sampler only — TERRAIN.md 3.1 measured
+        // N42Bias: empirical hypothesis for the level sampler only — https://github.com/Murzinio/OGSR-R5/blob/r5-vulkan-n7-freeze-20261231/docs/renderer/vulkan/TERRAIN.md 3.1 measured
         // 16x anisotropy with bias -0.5 -> -0.75 on this adapter. No driver bug is claimed and
         // every other adapter keeps the requested default.
         VkPhysicalDeviceProperties props{};

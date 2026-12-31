@@ -69,7 +69,7 @@ void replay(const frozen::Draw &a, const std::string &dir, bool skip,
         RenderingInfo info({}, {{0, 0}, {w, h}}, 1, 0, colors, &z, &z);
 
         // Reflected name correspondence for the two pinned modules. See
-        // TRANSLATION.md.
+        // https://github.com/Murzinio/OGSR-R5/blob/r5-vulkan-n7-freeze-20261231/docs/renderer/vulkan/TRANSLATION.md.
         constexpr unsigned textures[] = {32, 40, 41, 42, 43, 44, 45,
                                          46, 47, 48, 60, 61, 62, 63};
         constexpr auto ub = DescriptorType::eUniformBuffer,

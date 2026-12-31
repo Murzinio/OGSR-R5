@@ -107,7 +107,7 @@ class VkLevelBackend final : public level_backend::Backend
         return false;
     }
 
-    // R4 effects this backend does not draw (N7_DISPLAY_FORMAT.md); each is tested where R4 tests it.
+    // R4 effects this backend does not draw (https://github.com/Murzinio/OGSR-R5/blob/r5-vulkan-n7-freeze-20261231/docs/renderer/vulkan/N7_DISPLAY_FORMAT.md); each is tested where R4 tests it.
     // nullptr: none is on.
     // play: the view's play number, for the scope line of a replay.
     const char* refusedSetting(bool pip, uint32_t play)

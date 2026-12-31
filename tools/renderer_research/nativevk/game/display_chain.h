@@ -1,5 +1,5 @@
 #pragma once
-// The V5 display chain of the main view (N7_V5_WIRING.md): emissive copy,
+// The V5 display chain of the main view (https://github.com/Murzinio/OGSR-R5/blob/r5-vulkan-n7-freeze-20261231/docs/renderer/vulkan/N7_V5_WIRING.md): emissive copy,
 // exposure, tone map, sun shafts, blur, bloom, final combine, sun sprite and
 // phase_pp. Two frame slots. The chain owns its targets and the exposure
 // history; the caller owns the scene images, the output, fences and captures.

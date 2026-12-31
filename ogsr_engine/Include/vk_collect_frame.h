@@ -25,7 +25,7 @@ inline uint32_t windKind(level_pip_wind::Variant variant) noexcept
     }
 }
 
-// One record per scene draw (N7_FRAME_FORMAT.md). surface(draw) returns the draw's
+// One record per scene draw (https://github.com/Murzinio/OGSR-R5/blob/r5-vulkan-n7-freeze-20261231/docs/renderer/vulkan/N7_FRAME_FORMAT.md). surface(draw) returns the draw's
 // surface binding or null. False rejects the frame.
 template <class Surface>
 bool staticExtra(const level_view::View& view, Surface&& surface, std::vector<vk_frame::StaticExtra>& out)

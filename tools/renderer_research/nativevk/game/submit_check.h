@@ -53,7 +53,7 @@ inline const char* undrawn(const vk_frame::Frame& frame, uint32_t& view, uint32_
             return sectionToken(bit);
         }
         // Forward and blended draws go onto the encoded scene, which only the
-        // display section's route has (N7_DISPLAY_FORMAT.md).
+        // display section's route has (https://github.com/Murzinio/OGSR-R5/blob/r5-vulkan-n7-freeze-20261231/docs/renderer/vulkan/N7_DISPLAY_FORMAT.md).
         if (const uint32_t late = current.sections & (vk_frame::Section::forward | vk_frame::Section::blended);
             late && !(current.sections & vk_frame::Section::display))
         {

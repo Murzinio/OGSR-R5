@@ -3,7 +3,7 @@
 // gradient sprite. One call records one R4 draw, so the caller picks targets,
 // order and R4's aliasing (sunshafts_0/1, bloom tmp2). Every input view is in
 // SHADER_READ_ONLY_OPTIMAL; every target is left in that layout.
-// Field names follow the provisional ABI 14 draft (N7_DISPLAY_FORMAT.md).
+// Field names follow the provisional ABI 14 draft (https://github.com/Murzinio/OGSR-R5/blob/r5-vulkan-n7-freeze-20261231/docs/renderer/vulkan/N7_DISPLAY_FORMAT.md).
 // Author: Claude Sonnet 5.6 (claude-sonnet-5-6, Claude Code).
 
 #include "gpu_pass.h"
