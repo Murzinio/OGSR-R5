@@ -1,5 +1,5 @@
 #pragma once
-// Vulkan N4.2 reduced static-surface selection from an owned N1 level.
+// Reduced static-surface selection from an owned level.
 //
 // One entry per eligible non-tree normal (type 0) or progressive (type 2)
 // visual, in source order. A progressive entry carries every original slide
@@ -11,16 +11,9 @@
 // ranges, while the R4 path uses its own Fvisual/FProgressive ranges and actual
 // D3D declaration. Both call level_surface::resolve and share the exact
 // canonicalUvOffset gate, so a valid level produces the same selected visual
-// set. No tree visual type is selected in N4.2 (foliage stays false), cutouts
-// are included. N4.3 foliage mode admits the exact ST/PM tree layouts and
+// set. No tree visual type is selected without foliage (foliage stays false);
+// cutouts are included. Foliage mode admits the exact ST/PM tree layouts and
 // exposes PM windows to the shared pre-sort grouping path.
-// N4.3 author: Amazon Ergo 1.0 (model ID: us.amazon.ergo-1.0; provider:
-// amazon-bedrock), 14 December 2026.
-// AI-Model: Amazon Ergo 1.0 (us.amazon.ergo-1.0; amazon-bedrock).
-//
-// Author: Amazon Ergo 1.0 (Bedrock US), model ID us.amazon.ergo-1.0,
-// provider amazon-bedrock, December 2026.
-// AI-Model: Amazon Ergo 1.0 (Bedrock US; us.amazon.ergo-1.0; amazon-bedrock).
 
 #include <cstdint>
 #include <limits>
@@ -39,6 +32,7 @@
 
 namespace vk_surface {
 
+// One slide window: index offset and counts.
 struct Window
 {
     uint32_t offset = 0;
@@ -46,12 +40,14 @@ struct Window
     uint32_t triangles = 0;
 };
 
+// One selected draw with its slide windows.
 struct Entry
 {
     level_view::Draw draw{};
     std::vector<Window> windows; // empty for normal, all source windows for progressive
 };
 
+// One surface selection: entries plus per-kind counts.
 struct Selection
 {
     std::vector<Entry> entries;
@@ -68,12 +64,14 @@ inline bool canonicalTreeLayout(const level_geometry::VertexLayout& layout);
 
 namespace detail {
 
+// Fails with one message.
 inline bool fail(std::string& error, const std::string& message)
 {
     error = message;
     return false;
 }
 
+// Fails one visual with an id-prefixed reason.
 inline bool failVisual(std::string& error, uint32_t id, const char* reason)
 {
     error = "visual " + std::to_string(id) + ": " + reason;
@@ -114,6 +112,7 @@ inline bool validateProgressiveGeometry(const level_reader::Level& level,
     return true;
 }
 
+// True when two vertex layouts match element-wise.
 inline bool layoutEquals(const level_geometry::VertexLayout& a, const level_geometry::VertexLayout& b)
 {
     if (a.truncated != b.truncated || a.elementCount != b.elementCount ||
@@ -130,9 +129,9 @@ inline bool layoutEquals(const level_geometry::VertexLayout& a, const level_geom
     return true;
 }
 
-// N4.3: build one ST/PM tree entry from the N1 source and independently
+// Builds one ST/PM tree entry from the source and the independently
 // populated catalog. In foliage mode any malformed tree visual rejects the
-// entire selection; only non-foliage N4.2 keeps skipping trees as unsupported.
+// entire selection; only non-foliage mode keeps skipping trees as unsupported.
 inline bool selectTreeVisual(const level_reader::Level& level, const level_reader::Visual& visual,
                              uint32_t ordinal, Entry& out, level_surface::Kind& kind,
                              std::string& error)
@@ -239,7 +238,7 @@ inline bool selectTreeVisual(const level_reader::Level& level, const level_reade
 
 } // namespace detail
 
-// The N4.2 Cordon surface declaration contract, matching the independent
+// The Cordon surface declaration contract, matching the independent
 // surface-cordon checker exactly. A canonical VB is the four-element
 // position/normal/tangent/binormal prefix followed by one of two ordered
 // tails:
@@ -253,6 +252,7 @@ inline uint32_t canonicalUvOffset(const level_geometry::VertexLayout& layout)
     if (layout.truncated || layout.elementCount != 6u || layout.stride != 32u)
         return 0;
 
+    // One expected vertex element: D3D values plus byte offset.
     struct Expected
     {
         uint8_t stream, type, usage, usageIndex, method;
@@ -272,6 +272,7 @@ inline uint32_t canonicalUvOffset(const level_geometry::VertexLayout& layout)
         {0, level_geometry::Color4x8, level_geometry::Color, 0, 0, 24},
         {0, level_geometry::Short2, level_geometry::TexCoord, 0, 0, 28},
     };
+    // True when one actual element matches the expectation.
     const auto matches = [&layout](const Expected& expected, uint32_t index) {
         const level_geometry::Element& actual = layout.elements[index];
         return actual.stream == expected.stream && actual.type == expected.type &&
@@ -295,7 +296,7 @@ inline uint32_t canonicalUvOffset(const level_geometry::VertexLayout& layout)
     return 0;
 }
 
-// N4.3 exact tree vertex declaration: the same position/basis prefix as the
+// Exact tree vertex declaration: the same position/basis prefix as the
 // static surface layouts, followed only by Short4 TEXCOORD0 at byte 24, with
 // a 32-byte stride. No Short2 alias, extra element or trailing stream is
 // accepted. The UV table marks this layout with vk_game::treeLayout.
@@ -304,6 +305,7 @@ inline bool canonicalTreeLayout(const level_geometry::VertexLayout& layout)
     if (layout.truncated || layout.elementCount != 5u || layout.stride != 32u)
         return false;
 
+    // One expected vertex element: D3D values plus byte offset.
     struct Expected
     {
         uint8_t stream, type, usage, usageIndex, method;
@@ -328,6 +330,7 @@ inline bool canonicalTreeLayout(const level_geometry::VertexLayout& layout)
     return true;
 }
 
+// Computes the UV offset of every normal vertex buffer.
 inline bool normalUvOffsets(const level_reader::Level& level, std::vector<uint32_t>& out, std::string& error)
 {
     out.clear();
@@ -393,7 +396,7 @@ inline bool select(const level_reader::Level& level, Selection& out, std::string
         {
             if (!surfaces.foliage)
             {
-                ++built.unsupported; // N4.2 preserves the static-only selection
+                ++built.unsupported; // static-only selection without foliage
                 continue;
             }
             Entry selected;

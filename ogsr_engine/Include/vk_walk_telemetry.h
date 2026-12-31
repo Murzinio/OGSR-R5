@@ -1,8 +1,7 @@
 #pragma once
 
-// N5.1 opt-in live walk telemetry (-vk_walk) for no-replay in-level player
+// Opt-in live walk telemetry (-vk_walk) for no-replay in-level player
 // control. Pure standard C++ formatting/validation shared with unit tests.
-// Author: Gemini 4 Hydrogen (Medium), December 2026.
 
 #include <cmath>
 #include <cstdint>
@@ -11,6 +10,7 @@
 
 namespace vk_walk
 {
+// One telemetry sample: device, game and camera state.
 struct Sample
 {
     uint32_t dev = 0;
@@ -28,11 +28,13 @@ struct Sample
     float forwardRange = 0.0f;
 };
 
+// True when three floats are all finite.
 inline bool finiteVec3(const float v[3])
 {
     return std::isfinite(v[0]) && std::isfinite(v[1]) && std::isfinite(v[2]);
 }
 
+// True when a sample's vectors and range are usable.
 inline bool isFinite(const Sample& s)
 {
     if (!s.hasActor || !finiteVec3(s.actorPos))
@@ -44,6 +46,7 @@ inline bool isFinite(const Sample& s)
     return true;
 }
 
+// Formats one vector, or "none" when absent or non-finite.
 inline std::string formatVec3(const float v[3], bool present = true)
 {
     if (!present || !finiteVec3(v))
@@ -53,6 +56,7 @@ inline std::string formatVec3(const float v[3], bool present = true)
     return buf;
 }
 
+// Formats one VKWALK log line from a sample.
 inline std::string formatLine(const Sample& s)
 {
     const bool finite = isFinite(s);

@@ -3,7 +3,6 @@
 // not upload them again. Portable: std only; an entry is whatever a shared_ptr
 // holds. An entry only the pool references is safe to drop; one that a slot's
 // image set also holds is never dropped, even over the cap.
-// Author: Claude Sonnet 5.6 (claude-sonnet-5-6, Claude Code).
 
 #include <algorithm>
 #include <cstddef>
@@ -13,9 +12,12 @@
 
 namespace vk_image_pool {
 
+// Pool capacity in bytes (768 MiB).
 inline constexpr std::uint64_t capBytes = 768ULL << 20;
 
+// LRU image pool keyed by caller key; entries still held elsewhere are never dropped.
 template <class Key> struct Pool {
+    // One pooled entry.
     struct Item {
         Key key;
         std::uint64_t bytes;
@@ -25,6 +27,7 @@ template <class Key> struct Pool {
     std::uint64_t bytes = 0, peakBytes = 0;
     std::size_t peakImages = 0, dropped = 0;
 
+    // Finds an entry by key; empty when absent.
     std::shared_ptr<void> find(const Key& key) const {
         for (const Item& item : items)
             if (item.key == key)

@@ -1,8 +1,6 @@
 #pragma once
-// N6.4 bounded flat UI reference diagnostics: portable selection and per-draw rows.
+// Bounded flat UI reference diagnostics: portable selection and per-draw rows.
 // Standard library plus level_ui.h only, covered by tests/test_vk_flat_save.cpp.
-// Author: Claude Sonnet 5.5 (Anthropic, claude-sonnet-5-5), 14 December 2026; baseline
-// corrected (first captured frame, not first unregistered) by the same model, same day.
 //
 // Log grammar (deliberately not the LEVELUI prefix, so strict older parsers ignore it):
 //   VKUIDIAG dev=%u registered=%u draws=%u logged=%u
@@ -31,6 +29,7 @@ constexpr uint32_t kMaxTransitions = 3u;  // load_screen_renderer.b_registered c
 class Tracker
 {
 public:
+    // Decides whether this captured frame logs; the first frame always does.
     bool observe(bool registered)
     {
         bool log = false;
@@ -49,6 +48,7 @@ public:
             ++logged_;
         return log;
     }
+    // Transition and logged-frame counts.
     uint32_t transitions() const { return transitions_; }
     uint32_t logged() const { return logged_; }
 
@@ -59,6 +59,7 @@ private:
     uint32_t logged_ = 0;
 };
 
+// One per-draw diagnostic row.
 struct Row
 {
     uint32_t ord;
@@ -103,7 +104,7 @@ inline bool rows(const level_ui::Frame& frame, uint32_t limit, std::vector<Row>&
     }
     return true;
 }
-// Shutdown check of the selected-frame archive (Claude Sonnet 5.6). It was
+// Shutdown check of the selected-frame archive. It was
 // requested only if a flat frame reached the bridge: a run that submitted none
 // (module not loaded, a route without flat frames) is not an incomplete archive.
 inline bool incompleteSelection(bool failed, bool requested, uint32_t archived, uint32_t expected) noexcept

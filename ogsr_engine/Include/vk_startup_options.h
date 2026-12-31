@@ -1,29 +1,7 @@
 #pragma once
 
-// Startup option selection by GPT-6.2 Sol (Codex).
-// N4.1 -vk_textures opt-in by Amazon Ergo 1.0 (Bedrock US), December 2026.
-// N4.2 paired reduced static surfaces by Amazon Ergo 1.0 (Bedrock US),
-// model ID us.amazon.ergo-1.0, provider amazon-bedrock, December 2026.
-// N4.3 instanced foliage opt-ins by Amazon Ergo 1.0 (model ID:
-// us.amazon.ergo-1.0; provider: amazon-bedrock), 14 December 2026.
-// N4.4 atmosphere opt-ins by Amazon Ergo 1.0 (model ID:
-// us.amazon.ergo-1.0; provider: amazon-bedrock), 14 December 2026.
-// N5.1 -vk_walk opt-in by Gemini 4 Hydrogen (Medium), December 2026.
-// N6.1 -vk_rigid / -r4_rigid opt-ins by Claude Sonnet 5.5 (Anthropic, claude-sonnet-5-5), 14 December 2026.
-// N6.1 -r4_rigid_control (matched opaque R4 control) option by Claude Sonnet 5.5 (Anthropic, claude-sonnet-5-5), 14 December 2026.
-// N6.2 -vk_skin / -r4_skin / -skin_actor_route opt-ins by Claude Sonnet 5.5 (Anthropic, claude-sonnet-5-5), 14 December 2026.
-// N6.3 -level_hands first-person hands opt-in (paired with -vk_skin, or with -r4_skin and
-// -r4_rigid_control) by Claude Sonnet 5.5 (Anthropic, claude-sonnet-5-5), 14 December 2026.
-// N6.3 -level_ui / -level_ui_exit_menu / -level_ui_inventory flat UI opt-ins by Claude Sonnet 5.5 (Anthropic, claude-sonnet-5-5), 14 December 2026.
-// N6.4 -vk_replay_next one-shot replay continuation opt-in by Claude Sonnet 5.5 (Anthropic, claude-sonnet-5-5), 14 December 2026;
-// narrowed to Vulkan game + -vk_live + -level_ui (R4 rejected) by Claude Sonnet 5.5, 14 December 2026.
-// N7 M1 -level_light_inputs lighting input opt-in on the existing -level_hands modes only (Vulkan -vk_skin route and matched R4 -r4_rigid_control route), requiring exactly one -immersion_reference, -immersion_sim and -immersion_replay, by Mistral Vibe (mistral-large-4-0), engine worker A, 14 December 2026.
-// N7 M1 -level_static_inputs static material metadata gate opt-in on top of an accepted -level_light_inputs request only (so a matched R4 or Vulkan hands route), rejecting any flat UI menu combination, by Mistral Vibe (mistral-large-4-0), 14 December 2026.
-// N71Armed -level_model_inputs live model+weather collector opt-in on top of an accepted -level_static_inputs request only (so the inherited matched R4 or Vulkan live hands routes), rejecting any flat UI menu combination, by Mistral Vibe (mistral-large-4-0), 15 December 2026.
-// N71Submit -level_deferred deferred packet submission opt-in on top of an accepted -level_model_inputs request only (so the Vulkan live reference hands route with the complete producer gates), rejecting any flat UI menu, replay continuation or matched R4 control combination, by Mistral Vibe (mistral-large-4-0), 15 December 2026.
-// Provenance (N7.1, Claude Sonnet 5.5, claude-sonnet-5-5, 14 December 2026): this file's N7 block was split inside the N6.4 credit
-// by an earlier edit; the two credits above are now separate and unchanged in wording. No option behaviour was changed.
-// AI-Model: Amazon Ergo 1.0 (Bedrock US; us.amazon.ergo-1.0; amazon-bedrock); Gemini 4 Hydrogen (Medium); Mistral Vibe (mistral-large-4-0); Claude Sonnet 5.5 (claude-sonnet-5-5).
+// Startup option selection: mode, renderer switches and every opt-in below.
+// Each option's pairing rules live on its Options field.
 #include "level_interactive_args.h"
 #include "vk_replay_next.h"
 
@@ -33,8 +11,10 @@
 
 namespace vk_startup
 {
+// Engine run mode.
 enum class Mode { r4, probe, yard, game, invalid };
 
+// Parsed startup selection; error names the first refusal.
 struct Options
 {
     Mode mode = Mode::r4;
@@ -119,6 +99,7 @@ inline std::vector<std::string> TestSwitches(const wchar_t* block)
     return found;
 }
 
+// Parses the command line and environment into an Options; error names the first conflict.
 inline Options Select(const wchar_t* const* args, int count)
 {
     Options result;
@@ -152,9 +133,9 @@ inline Options Select(const wchar_t* const* args, int count)
     bool duplicateLightInputs = false;
     bool staticInputsSwitch = false;
     bool duplicateStaticInputs = false;
-    bool modelInputsSwitch = false; // [N71Armed] -level_model_inputs
+    bool modelInputsSwitch = false; // -level_model_inputs
     bool duplicateModelInputs = false;
-    bool deferredSwitch = false; // [N71Submit] -level_deferred
+    bool deferredSwitch = false; // -level_deferred
     bool duplicateDeferred = false;
     bool hasReference = false;
     bool duplicateReference = false;
@@ -296,13 +277,13 @@ inline Options Select(const wchar_t* const* args, int count)
                 duplicateStaticInputs = true;
             staticInputsSwitch = true;
         }
-        else if (arg == L"-level_model_inputs") // [N71Armed]
+        else if (arg == L"-level_model_inputs")
         {
             if (modelInputsSwitch)
                 duplicateModelInputs = true;
             modelInputsSwitch = true;
         }
-        else if (arg == L"-level_deferred") // [N71Submit]
+        else if (arg == L"-level_deferred")
         {
             if (deferredSwitch)
                 duplicateDeferred = true;
@@ -435,8 +416,8 @@ inline Options Select(const wchar_t* const* args, int count)
     result.hands = handsSwitch;
     result.lightInputs = lightInputsSwitch;
     result.staticInputs = staticInputsSwitch;
-    result.modelInputs = modelInputsSwitch; // [N71Armed]
-    result.deferred = deferredSwitch; // [N71Submit]
+    result.modelInputs = modelInputsSwitch;
+    result.deferred = deferredSwitch;
     result.flat = levelUi;
     result.flatExitMenu = levelUiExitMenu;
     result.flatInventory = levelUiInventory;
@@ -448,12 +429,12 @@ inline Options Select(const wchar_t* const* args, int count)
     // duplicate or orphan switch, the actor route, a mixed backend, or the R4
     // control without its matched opaque mode all fail loudly. Without
     // -level_hands none of this runs and every earlier rule below is unchanged.
-    // N6.3 flat UI is judged before everything else so an exact -level_ui request is accepted
+    // Flat UI is judged before everything else so an exact -level_ui request is accepted
     // or rejected whole: no duplicate, orphan mode flag, mixed route, missing hands pairing or
     // missing exact reference replay (-immersion_reference, -immersion_sim, -immersion_replay,
     // each exactly once). The backend pairing (Vulkan or matched R4) is then judged by the
     // hands rules below. Without any -level_ui flag none of this runs and nothing changes.
-    // N6.4 continuation: judged first like the flat UI request it rides on. It is a flat UI reference
+    // Continuation: judged first like the flat UI request it rides on. It is a flat UI reference
     // feature only: no duplicate, missing or unsafe value, no orphan without -level_ui, Vulkan only (-renderer_r5_vk and -vk_live; R4 is rejected even when the path matches), no mixed
     // exit-menu / inventory route. Without -vk_replay_next none of this runs.
     const level_interactive_args::Args interactiveArgs = level_interactive_args::Scan(args, count);
@@ -512,7 +493,7 @@ inline Options Select(const wchar_t* const* args, int count)
         result.error = "lighting inputs require exactly one -immersion_sim";
     else if (lightInputsSwitch && (!hasReplay || duplicateReplay))
         result.error = "lighting inputs require exactly one -immersion_replay";
-    // N7 M1 -level_static_inputs rides on an accepted -level_light_inputs request
+    // -level_static_inputs rides on an accepted -level_light_inputs request
     // only, so the matched R4 or Vulkan hands pairing is inherited; it never
     // combines with a flat UI menu and every duplicate/orphan/invalid request
     // fails loudly with its own message.
@@ -522,7 +503,7 @@ inline Options Select(const wchar_t* const* args, int count)
         result.error = "static material inputs require -level_light_inputs";
     else if (staticInputsSwitch && (levelUi || levelUiExitMenu || levelUiInventory))
         result.error = "static material inputs reject flat UI routes";
-    // [N71Armed] -level_model_inputs rides on an accepted -level_static_inputs
+    // -level_model_inputs rides on an accepted -level_static_inputs
     // request only, so the inherited matched R4 / Vulkan live hands routes are
     // kept; it never combines with a flat UI menu and every duplicate/orphan/
     // invalid request fails loudly with its own message.
@@ -532,7 +513,7 @@ inline Options Select(const wchar_t* const* args, int count)
         result.error = "model inputs require -level_static_inputs";
     else if (modelInputsSwitch && (levelUi || levelUiExitMenu || levelUiInventory))
         result.error = "model inputs reject flat UI routes";
-    // [N71Submit] -level_deferred rides on an accepted -level_model_inputs
+    // -level_deferred rides on an accepted -level_model_inputs
     // request only, so the complete producer gates (surface, foliage,
     // atmosphere, rigid, skin, hands, light/static/model inputs and exactly
     // one reference/sim/replay each) are inherited; it stays on the Vulkan
@@ -662,8 +643,8 @@ inline Options Select(const wchar_t* const* args, int count)
         result.hands = false;
         result.lightInputs = false;
         result.staticInputs = false;
-        result.modelInputs = false; // [N71Armed]
-        result.deferred = false; // [N71Submit]
+        result.modelInputs = false;
+        result.deferred = false;
         result.flat = false;
         result.flatExitMenu = false;
         result.flatInventory = false;

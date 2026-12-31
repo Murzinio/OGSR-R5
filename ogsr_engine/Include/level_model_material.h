@@ -1,5 +1,5 @@
 #pragma once
-// Portable animated (model) material lookup rules (N7 M1, Vulkan side). Self-contained
+// Portable animated (model) material lookup rules, Vulkan side. Self-contained
 // (C++ standard library + level_model_surface.h + level_static_material.h only, C++20):
 // no D3D/DXGI/Vulkan/engine types. The renderer-side adapter
 // (Layers/xrRenderPC_R4/vk_model_material.h) feeds this core with the actual visual's
@@ -41,27 +41,7 @@
 // Fail closed: every failure returns false with one bounded token; no default
 // unknown-to-flat, no fabricated PS.
 //
-// Author: Mistral Vibe (mistral-large-4-0), 14 December 2026.
-// Model harvest structure by Muse Spark (Meta, T3 Code); alphaRef/PN words by
-// GLM 5.3 Flash (Z.ai, T3 Code); DX12 oracle pin fcef15e26 (git show fcef15e268de8ea5c455fe10e710f12ca6a77737,
-// "N7 M1 - Verify dry Cordon G-buffer, lighting resolve, sky and weather", GPT-6.3 Astra (Codex)).
-// Name/description helpers reused from level_static_material.h by Mistral Vibe
-// (mistral-large-4-0) and Claude Sonnet 5.5 (claude-sonnet-5-5), 14 December 2026.
-// Repaired by Gemini 4 Hydrogen (Medium), 14 December 2026: OGF_TEXTURE precedence
-// and incomplete-pair fail-closed, DetailPN t0..4 layout from FXC reflection,
-// B_MODEL recorder preconditions (no steep parallax, forward alpha_ref/strict_sorting
-// rejection), live-only cache refresh/validation and RuleFlags cache key;
-// shipped MODEL INI grammar (class=MODEL, r_ivector3 alpha_ref, r_u32 tessellation 0..3,
-// required strict_sorting, strict bool/integer/range parsing).
-// N71Armed4 (Gemini 4 Hydrogen (Medium), 15 December 2026): classify shader class
-// before reading class-specific keys, add strict MODELEbB (CBlender_Model_EbB)
-// path (detail_name, alpha_blend, strict_sorting, no detail/steep/tess/aref),
-// and expose ResolveDiag for pathless bounded diagnostics/receipts.
-// N71Armed5 (Gemini 4 Hydrogen (Medium), 15 December 2026): validate priority
-// triplet in MODEL/MODELEbB scripts and provide immutable ClassificationTable
-// for thread-safe world forward/deferred classification without VFS/D3D/cache.
-// N71Armed6 (Gemini 4 Hydrogen (Medium), 15 December 2026): add narrow
-// allowlist + CRLF-normalized FNV64 script verification (ResourceManager::Create
+// Narrow allowlist + CRLF-normalized FNV64 script verification (ResourceManager::Create
 // .s priority over INI) for models_selflight* (deffer_base_flat world-only) and
 // verified sorting(2,true) forward-excluded scripts (models_collimsight,
 // models_collimator, models_lightplanes); fail closed on changed/unknown scripts.
@@ -178,6 +158,7 @@ struct ModelEbBScript {
 
 namespace detail {
 
+// Trims ASCII whitespace (space, tab, CR, LF) from both ends.
 inline std::string_view trimAscii(std::string_view text) {
     while (!text.empty() &&
            (text.front() == ' ' || text.front() == '\t' || text.front() == '\r' || text.front() == '\n'))
@@ -202,6 +183,8 @@ inline bool parseBoolStrict(std::string_view text, bool& out) {
     return false;
 }
 
+// Strict bounded decimal parse: optional sign, digits only; false on empty,
+// non-digit or out-of-int-range input.
 inline bool parseI32Strict(std::string_view text, int& out) {
     text = trimAscii(text);
     if (text.empty())
@@ -233,6 +216,7 @@ inline bool parseI32Strict(std::string_view text, int& out) {
     return true;
 }
 
+// Parses exactly three comma-separated strict integers; false on any other shape.
 inline bool parseIvector3(std::string_view text, int& x, int& y, int& z) {
     const size_t c1 = text.find(',');
     if (c1 == std::string_view::npos)
@@ -247,6 +231,7 @@ inline bool parseIvector3(std::string_view text, int& x, int& y, int& z) {
            parseI32Strict(text.substr(c2 + 1), z);
 }
 
+// Parses an unsigned decimal no larger than maxVal; false on empty, non-digit or overflow.
 inline bool parseU32Bounded(std::string_view text, uint32_t maxVal, int& out) {
     text = trimAscii(text);
     if (text.empty())
@@ -428,8 +413,10 @@ inline int parseBaseIndex(std::string_view oT) {
 
 // ---- reflected pixel stage layout of the 9 classified model PS names ---------------
 
+// Which texture each stage slot of a model PS binds.
 enum class Role : uint8_t { Base, Bump, BumpX, Detail, DetailBump, DetailBumpX };
 
+// Reflected pixel stage layout of one classified model PS.
 struct ModelLayout {
     const char* ps;
     uint32_t count;
@@ -452,6 +439,7 @@ inline constexpr ModelLayout kModelLayouts[] = {
     {"deffer_base_hud_bump(TESS_PN,)", 2, {Role::Base, Role::Bump}},
 };
 
+// Finds the reflected stage layout of a classified model PS name, or null when unknown.
 inline const ModelLayout* findModelLayout(std::string_view ps) {
     for (const ModelLayout& l : kModelLayouts)
         if (ps == l.ps)
@@ -461,6 +449,7 @@ inline const ModelLayout* findModelLayout(std::string_view ps) {
 
 // ---- the exact uber_deffer.cpp PS grammar on the model path ------------------------
 
+// Selector inputs for building the exact uber_deffer model PS name.
 struct PsInputs {
     bool hud = false;         // C.HudElement (shader_option_hud_loading)
     bool aref = false;       // bAref = oBlend (alpha_channel)
@@ -516,11 +505,14 @@ inline std::string buildPsName(const PsInputs& in) {
 
 // ---- one resolved model material ----------------------------------------------------
 
+// Optional resolve diagnostics: lower-case family and winning script class.
 struct ResolveDiag {
     std::string family;
     std::string scriptClass;
 };
 
+// One fully resolved model material: classified mode, exact PS name, normalized
+// stage names in slot order and validated scalars.
 struct Resolved {
     level_model_surface::Mode mode{};
     Quality quality = Quality::LQ;
@@ -566,6 +558,7 @@ inline bool applyAndValidateLive(level_model_surface::Mode mode, const LiveParam
 
 // ---- allowlisted Lua .s shader scripts (ResourceManager::Create priority over INI) ----
 
+// Outcome of one allowlisted script read.
 enum class ScriptReadStatus : uint8_t {
     Missing = 0,
     Ok = 1,
@@ -581,26 +574,32 @@ struct ScriptSource {
 };
 
 struct NullScriptSource final : public ScriptSource {
+    // Always reports Missing; init runs without VFS.
     ScriptReadStatus readScript(const std::string&, size_t, std::string& outBytes) override {
         outBytes.clear();
         return ScriptReadStatus::Missing;
     }
 };
 
+// Which verified behavior an allowlisted script family selects.
 enum class VerifiedScriptKind : uint8_t {
     DeferredBaseFlatWorld = 0, // normal() hard-selects deffer_base_flat, t0 base only, world-only
     ForwardSorted2World = 1    // normal() sorting(2, true), additive forward-excluded, world-only
 };
 
+// One allowlisted family: expected kind and CRLF-normalized FNV64 fingerprint.
 struct AllowlistedScript {
     const char* familyUnderscore;
     VerifiedScriptKind kind;
     uint64_t fnv64Lf;
 };
 
+// Largest .s script accepted for verification.
 inline constexpr size_t kMaxShaderScriptBytes = 64u * 1024u;
+// Script class reported for visuals resolved through a verified Lua script.
 inline constexpr const char* kLuaScriptClass = "LUA_SCRIPT";
 
+// The verified script allowlist, built once and shared read-only.
 inline const std::vector<AllowlistedScript>& allowlistedScripts() {
     static const std::vector<AllowlistedScript> kScripts = {
         {"models_selflight",     VerifiedScriptKind::DeferredBaseFlatWorld, 0xd5439145ffdd4765ULL},
@@ -613,6 +612,7 @@ inline const std::vector<AllowlistedScript>& allowlistedScripts() {
     return kScripts;
 }
 
+// Normalizes a script family for allowlist lookup: lower-case, backslash to underscore.
 inline std::string normalizeScriptFamily(std::string_view family) {
     std::string out = level_static_material::detail::lowerAscii(family);
     for (char& c : out) {
@@ -622,6 +622,7 @@ inline std::string normalizeScriptFamily(std::string_view family) {
     return out;
 }
 
+// Strips CR from CRLF pairs so fingerprints are line-ending independent.
 inline std::string normalizeScriptLineEndings(std::string_view raw) {
     std::string out;
     out.reserve(raw.size());
@@ -633,6 +634,7 @@ inline std::string normalizeScriptLineEndings(std::string_view raw) {
     return out;
 }
 
+// 64-bit FNV-1a hash over bytes.
 inline uint64_t fnv64Bytes(std::string_view data) {
     uint64_t h = 14695981039346656037ULL;
     for (unsigned char c : data) {
@@ -644,6 +646,7 @@ inline uint64_t fnv64Bytes(std::string_view data) {
 
 using VerifiedScriptMap = std::unordered_map<std::string, VerifiedScriptKind>;
 
+// Verifies every present allowlisted script by size cap and FNV64; missing scripts are skipped.
 inline bool verifyAllowlistedScripts(ScriptSource& scripts, VerifiedScriptMap& out, std::string& reason) {
     VerifiedScriptMap next;
     for (const AllowlistedScript& spec : allowlistedScripts()) {
@@ -675,11 +678,13 @@ inline bool verifyAllowlistedScripts(ScriptSource& scripts, VerifiedScriptMap& o
 // while live-only console values are always refreshed and validated.
 class Resolver {
 public:
+    // Drops the cache and the verified script set.
     void clear() {
         cache_.clear();
         verifiedScripts_.clear();
     }
 
+    // Replaces the verified script set and drops the cache.
     void setVerifiedScripts(VerifiedScriptMap scripts) {
         cache_.clear();
         verifiedScripts_ = std::move(scripts);
@@ -966,6 +971,7 @@ public:
         return true;
     }
 
+    // Number of cached resolutions.
     size_t cacheSize() const { return cache_.size(); }
 
 private:
@@ -975,11 +981,13 @@ private:
 
 // ---- immutable generation-owned world render-path classification ------------------
 
+// Deferred or forward world render path of one MODEL or MODELEbB section.
 enum class RenderPath : uint8_t {
     Deferred = 0,          // priority group 0 (0..1), strict_sorting=false, deferred blender
     ForwardStrictPrio1 = 1 // priority group 1 (2..3), strict_sorting=true, forward blender
 };
 
+// Immutable classification of one shaders.ltx section or verified script family.
 struct SectionClassification {
     std::string family;      // lower-case section name
     std::string scriptClass; // "MODEL" or "MODELEbB"
@@ -1048,16 +1056,19 @@ inline bool classifySection(IniSource& ini, const std::string& familyLower,
 // read-only from the dynamic job without VFS, mutable cache, ROS or D3D.
 class ClassificationTable {
 public:
+    // Drops both the section and the script tables.
     void clear() {
         entries_.clear();
         scriptEntries_.clear();
     }
 
+    // Builds the table from INI sections with no script source.
     bool build(IniSource& ini, const std::vector<std::string>& sections, std::string& reason) {
         NullScriptSource noScripts;
         return build(ini, sections, noScripts, reason);
     }
 
+    // Builds the table from INI sections plus one script source.
     bool build(IniSource& ini, const std::vector<std::string>& sections,
                ScriptSource& scripts, std::string& reason) {
         VerifiedScriptMap verified;
@@ -1066,6 +1077,7 @@ public:
         return build(ini, sections, verified, reason);
     }
 
+    // Builds the table from INI sections plus an already verified script map.
     bool build(IniSource& ini, const std::vector<std::string>& sections,
                const VerifiedScriptMap& verifiedScripts, std::string& reason) {
         std::unordered_map<std::string, SectionClassification> next;
@@ -1118,6 +1130,7 @@ public:
         return true;
     }
 
+    // Classifies one visual, preferring a verified Lua script over the INI section.
     bool classifyVisual(const VisualShaderRef& ref, const std::vector<std::string>& levelShaders,
                         SectionClassification& out, std::string& reason,
                         std::string* outFamilyLower = nullptr) const {
@@ -1142,9 +1155,13 @@ public:
         return true;
     }
 
+    // Number of classified INI sections.
     size_t size() const { return entries_.size(); }
+    // Number of verified script entries.
     size_t scriptSize() const { return scriptEntries_.size(); }
+    // Read-only view of the section table.
     const std::unordered_map<std::string, SectionClassification>& entries() const { return entries_; }
+    // Read-only view of the script table.
     const std::unordered_map<std::string, SectionClassification>& scriptEntries() const { return scriptEntries_; }
 
 private:

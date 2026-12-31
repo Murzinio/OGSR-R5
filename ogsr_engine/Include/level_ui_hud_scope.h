@@ -1,7 +1,7 @@
 #pragma once
 // R4's r3\hud_scope drawn with the module's ordinary artwork role: the collected copy of a
 // batch is rewritten so that the unchanged module shader and its clamping sampler give the
-// same result. Author: Claude Sonnet 5.6 (claude-sonnet-5-6, Claude Code), Vulkan N7 worker B
+// same result.
 //
 //  - hud_scope.ps squeezes u around 0.5 by x = 1 / (ogse_c_screen.y * 1.6), height/width.
 //  - R4 samples with wrap, the module clamps: triangles are cut at every whole u and each
@@ -21,8 +21,10 @@ using level_ui::Vertex;
 // Planted faults for the CPU tests only; the collector always passes none.
 enum class Fault { none, no_remap, clamp, no_half_pixel, no_swap };
 
+// Reference texture aspect (1280x800) for the u squeeze.
 constexpr float kTextureAspect = 1280.f / 800.f;
 
+// Swaps the red and blue bytes of an ARGB color.
 inline std::uint32_t swapRedBlue(std::uint32_t argb) noexcept
 {
     return (argb & 0xff00ff00u) | ((argb & 0x00ff0000u) >> 16) | ((argb & 0x000000ffu) << 16);

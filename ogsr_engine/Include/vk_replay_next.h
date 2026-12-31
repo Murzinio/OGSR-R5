@@ -1,18 +1,16 @@
 #pragma once
 
-// N6.4 one-shot replay continuation (-vk_replay_next <relative .imr>) pure logic, std only, no engine.
+// One-shot replay continuation (-vk_replay_next <relative .imr>) pure logic, std only, no engine.
 // Lets the original command-line flat reference replay hand its fixed 10 ms timeline to exactly one
 // predeclared second replay during one synchronous console dispatch (immersion_replay_stop,
 // disconnect, start, immersion_replay <same path>). The engine side is ImmersionReplay.cpp.
-//
-// Author: Claude Sonnet 5.5 (Anthropic, claude-sonnet-5-5), 14 December 2026.
-// AI-Model: Claude Sonnet 5.5 (claude-sonnet-5-5).
 
 #include <cstddef>
 #include <string_view>
 
 namespace vk_replay_next
 {
+// Longest accepted continuation path, in characters.
 constexpr std::size_t MaxPathLength = 128;
 
 // A safe relative path to an .imr script: exact, case-sensitive ".imr" suffix with a non-empty stem,
@@ -69,6 +67,7 @@ struct StopState
     bool finalCommand{};    // the dispatching console command is the launch replay's LAST command (nextCommand == size)
 };
 
+// Refusal name for the stop handoff, or null when it may proceed.
 inline const char* StopRefusal(const StopState& s)
 {
     if (!s.enabled)
@@ -104,6 +103,7 @@ struct ArmState
     bool startPending{};       // Engine.Event.Peek("KERNEL:start")
 };
 
+// Refusal name for the arm step, or null when it may proceed.
 inline const char* ArmRefusal(const ArmState& s)
 {
     if (!s.latched)

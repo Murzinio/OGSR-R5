@@ -1,6 +1,6 @@
 #pragma once
 
-// N7 V5 display units that the DX12 headers don't provide as R4 runs them:
+// Display units that the DX12 headers don't provide as R4 runs them:
 // the old bloom build, the three luminance steps, combine_tonemap and the
 // final combine (combine_2_naa). DX12 (d1c6ee9f0) reduces exposure in one pass
 // and fuses tone mapping with the final combine; R4 is the reference here.
@@ -9,13 +9,13 @@
 //
 // R4 draws the first four with pre-transformed quads shifted by half a pixel,
 // so a UV at pixel index i is (first vertex UV) + i / size, not + (i+0.5)/size.
-//
-// Author: Claude Sonnet 5.6 (claude-sonnet-5-6, Claude Code), worker D.
 
 #include "level_r4_aces_shader.h"
 
 namespace level_display_shader
 {
+// Fullscreen-triangle vertex shader shared by every display unit.
+// Single-triangle cover, no vertex buffer.
 #define LEVEL_DISPLAY_VS                                                                            \
     "float4 VSMain(uint id : SV_VertexID) : SV_Position\n"                                          \
     "{\n"                                                                                           \
@@ -161,6 +161,7 @@ float4 PSMain(float4 position : SV_Position) : SV_Target0
     return float4(saturate(x), color.a);
 }
 )");
+// The joined tone-map shader text.
 inline constexpr auto& tonemap = tonemapStorage.text;
 
 // combine_2_naa.ps with SSFX_BLOOM, effects_flare.h, img_corrections.h.
@@ -280,6 +281,7 @@ float4 PSMain(float4 position : SV_Position) : SV_Target0
     return float4(imageCorrections(image), 1.0f);
 }
 )");
+// The joined final-combine shader text.
 inline constexpr auto& combine = combineStorage.text;
 
 #undef LEVEL_DISPLAY_VS

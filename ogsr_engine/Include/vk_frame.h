@@ -2,10 +2,10 @@
 // ABI 14 Vulkan frame format: the flat plain-data frame between the engine and
 // the Vulkan module, its device-free checks and the engine-side packer.
 // Specification: docs/renderer/vulkan/N7_FRAME_FORMAT.md (ABI 13) and
-// N7_DISPLAY_FORMAT.md (ABI 14: display section and corrections) (Claude Opus 5.6).
+// N7_DISPLAY_FORMAT.md (ABI 14: display section and corrections).
 // Structs, limits and failure rules change only there. Standard C++20 and the
 // portable level_*.h contracts only.
-// Author: Claude Sonnet 5.6 (claude-sonnet-5-6, Claude Code).
+// The layout hash and POD sizes pin the ABI.
 
 #include <algorithm>
 #include <array>
@@ -39,16 +39,16 @@ struct LevelSet
     const vk_game::IndexSource* indices;
     uint32_t vbCount, ibCount;
 };
-struct LevelBuffers
+struct LevelBuffers // Uploaded level geometry of both sets with the world generation.
 {
     uint32_t bytes, worldGeneration;
     LevelSet sets[2];
 };
 
-enum class ItemKind : uint32_t { Level = 1, Tree = 2, Model = 3, Transparent = 4, Particle = 5 };
-enum class MeshKind : uint32_t { ShadowModel = 1, Normals = 2, Grass = 3 };
-enum class ViewKind : uint32_t { Main = 0, Pip = 1 };
-enum class Status : uint32_t { Submitted = 1, Skipped = 2, Rejected = 3, Failed = 4 };
+enum class ItemKind : uint32_t { Level = 1, Tree = 2, Model = 3, Transparent = 4, Particle = 5 }; // What a flattened pass-list entry draws.
+enum class MeshKind : uint32_t { ShadowModel = 1, Normals = 2, Grass = 3 }; // Which vertex layout a model mesh carries.
+enum class ViewKind : uint32_t { Main = 0, Pip = 1 }; // Which view a frame belongs to.
+enum class Status : uint32_t { Submitted = 1, Skipped = 2, Rejected = 3, Failed = 4 }; // Frame check outcome.
 namespace Section
 {
 constexpr uint32_t wind = 1u << 0, sun = 1u << 1, local = 1u << 2, wallmarks = 1u << 3, meadow = 1u << 4,
@@ -58,7 +58,7 @@ constexpr uint32_t wind = 1u << 0, sun = 1u << 1, local = 1u << 2, wallmarks = 1
 
 // One entry of a flattened pass list.
 struct PassItem { uint32_t ordinal, kind, index; }; // kind: ItemKind
-struct PassList { const PassItem* items; uint32_t count, skipped; };
+struct PassList { const PassItem* items; uint32_t count, skipped; }; // One flattened pass list with a skip count.
 
 // One range of uploaded level geometry. 16 words.
 struct LevelDraw
@@ -71,7 +71,7 @@ struct LevelDraw
     float alphaRef;
     uint32_t mode;               // meaning depends on the section
 };
-struct TreeDraw
+struct TreeDraw // One instanced tree draw: level range plus instance array.
 {
     LevelDraw level;
     const float* instances;      // 16 floats per instance
@@ -86,7 +86,7 @@ struct Mesh
     const uint16_t* indices;
     uint32_t kind, stride, vertexCount, indexCount, influences, maxJoint;
 };
-struct ModelDraw
+struct ModelDraw // One animated model draw: matrices, mesh range, bones and image.
 {
     float objectWorld[16], world[16], wvp[16];
     uint64_t model;
@@ -107,25 +107,25 @@ struct CasterGraph
     const ModelDraw* models;
     uint32_t staticCount, treeCount, modelCount, treeInstances;
 };
-struct Wind
+struct Wind // Wind setup for tree animation with its level texture.
 {
     uint32_t image;              // level texture ID
     float direction, velocity, anim[3], setup[4];
 };
-struct SunShadows
+struct SunShadows // Sun shadow state: three cascade caster graphs and clip matrices.
 {
     CasterGraph cascades[3];
     float volume[3][16];         // view to cascade clip
     float shadow[3][16];         // view to shadow UVZ
     uint32_t nearEdge, farEdge, quality, twoSided; // r_smap_2side
 };
-struct LocalVolume
+struct LocalVolume // One local light volume: caster graph, shadow/lmap matrices and ids.
 {
     CasterGraph graph;
     float shadow[16], lmap[16];
     uint32_t light, edge, cookie, reserved; // cookie: Frame::images or unused
 };
-struct LocalShadows
+struct LocalShadows // Local light shadow state: volumes and atlas edges.
 {
     const LocalVolume* volumes;
     uint32_t count, atlasEdge, arrayEdge, minimumEdge;
@@ -146,10 +146,10 @@ struct Wallmarks // runtime batches draw before the level draws
     const WallmarkBatch* runtime;
     uint32_t runtimeCount, runtimeReserved;
 };
-struct TracerBatch { const level_particles::Vertex* vertices; uint32_t vertexCount, image; };
-struct GrassBatch { const float* instances; uint32_t count, mesh, image, object; }; // 20 floats each
-struct LodGroup { const level_meadow::LodVertex* vertices; uint32_t count, baseImage, hemiImage, reserved; };
-struct Meadow
+struct TracerBatch { const level_particles::Vertex* vertices; uint32_t vertexCount, image; }; // One tracer line batch.
+struct GrassBatch { const float* instances; uint32_t count, mesh, image, object; }; // 20 floats each // One grass instance batch.
+struct LodGroup { const level_meadow::LodVertex* vertices; uint32_t count, baseImage, hemiImage, reserved; }; // One meadow LOD group: vertices and image ids.
+struct Meadow // Meadow state: grass batches, LOD groups and wind setup.
 {
     const GrassBatch* grass;
     const LodGroup* lods;
@@ -157,25 +157,25 @@ struct Meadow
     float alphaRef, gloss, align, reserved;
     float params[4], setup[4], benders[32][4];
 };
-struct Equipment
+struct Equipment // HUD equipment state: skinned draws with model bindings.
 {
     const vk_game::SkinDraw* draws;
     const vk_game::DeferredModelBinding* bindings;
     uint32_t count, reserved;
 };
-struct EmissiveDraw { ModelDraw model; uint32_t mode, image; };
+struct EmissiveDraw { ModelDraw model; uint32_t mode, image; }; // One emissive draw: model record, mode and image.
 // The last hudCount draws are the HUD's, in R4's order; their wvp is world *
 // FlatScene::handsProjection.
 struct Emissive { const EmissiveDraw* draws; uint32_t count; float affects; uint32_t hudCount, reserved; };
-struct ForwardDraw { LevelDraw level; uint32_t water[4]; }; // Frame::images: normal, noise, rain, caustics
-struct Forward
+struct ForwardDraw { LevelDraw level; uint32_t water[4]; }; // Frame::images: normal, noise, rain, caustics // One forward draw: level range and four water images.
+struct Forward // Forward pass state: draws and atmosphere words.
 {
     const ForwardDraw* draws;
     uint32_t count, heightFog, underground;
     float skyRotation, ambient[3], hemi[3], sunDirection[3], reserved;
 };
 inline constexpr uint32_t kHudState = 1u << 9; // TransparentDraw::state
-struct TransparentDraw
+struct TransparentDraw // One transparent draw: model or level record with blend state.
 {
     ModelDraw model;             // zero for the Lightmap family
     LevelDraw level;             // zero for every other family
@@ -188,13 +188,13 @@ struct TransparentDraw
     // in distort or in the lightmap family.
     uint32_t state;
 };
-struct ParticleDraw
+struct ParticleDraw // One particle draw: vertex range, phase, blend and state.
 {
     const level_particles::Vertex* vertices;
     // state: bits 0-1 cull (1 none, 2 back, 3 front), bit 2 clamped sprite, bit 3 HUD projection.
     uint32_t vertexCount, image, phase, blend, ordinal, state;
 };
-struct Blended
+struct Blended // Blended pass state: transparent and particle draws with three pass lists.
 {
     const TransparentDraw* transparent;
     const ParticleDraw* particles;
@@ -216,14 +216,14 @@ struct FlareQuad // sun gradient sprite
     uint32_t image; // Frame::images
     uint32_t blend; // level_display::SourceBlend; 0 for the gradient
 };
-struct FinalPass // phase_pp
+struct FinalPass // phase_pp // Final fullscreen pass parameters.
 {
     uint32_t color, gray; // vertex colours, alpha: noise and grey amount
     float brightness[3];
     float base0[4], base1[4], noise[4]; // u0 v0 u1 v1
     uint32_t noiseImage;                // Frame::images
 };
-struct Display
+struct Display // Display state: sun shafts, flares, grading and output words.
 {
     const SunShafts* shafts; // null: R4 draws none this frame
     const FlareQuad* flare;  // null: R4 draws none this frame
@@ -245,7 +245,7 @@ struct Display
 // Static draw data that v12 has no field for. One per scene draw.
 struct StaticExtra { float alphaRef; uint32_t cutout, wind, reserved; };
 
-struct View
+struct View // One frame view: scene, deferred packet and one pointer per armed section.
 {
     uint32_t kind, width, height, sections; // sections: armed Section bits
     const vk_game::FlatScene* scene;
@@ -264,7 +264,7 @@ struct View
     const Display* display;
 };
 
-struct Frame
+struct Frame // One packed frame: views, image/mesh tables and optional UI.
 {
     uint32_t version, bytes;
     uint64_t layout;
@@ -277,7 +277,7 @@ struct Frame
     const vk_game::FlatFrame* ui;  // null when the frame has no UI
 };
 
-struct Result
+struct Result // Frame check outcome: status and failure token.
 {
     uint32_t bytes, status;        // status: Status
     uint32_t view, section, ordinal, reserved; // unused where not applicable
@@ -330,7 +330,7 @@ static_assert(sizeof(level_shadow_model::Vertex) == 44 && sizeof(level_transpare
 // crosses the boundary.
 namespace detail
 {
-constexpr uint64_t hashWord(uint64_t state, uint64_t value) noexcept
+constexpr uint64_t hashWord(uint64_t state, uint64_t value) noexcept // Mixes one 64-bit word into a layout hash.
 {
     for (int i = 0; i < 8; ++i)
     {
@@ -341,14 +341,14 @@ constexpr uint64_t hashWord(uint64_t state, uint64_t value) noexcept
 }
 
 template <class... Offsets>
-constexpr uint64_t hashStruct(uint64_t state, std::size_t size, std::size_t align, Offsets... offsets) noexcept
+constexpr uint64_t hashStruct(uint64_t state, std::size_t size, std::size_t align, Offsets... offsets) noexcept // Mixes one struct's size, alignment and field offsets into a layout hash.
 {
     state = hashWord(hashWord(state, size), align);
     ((state = hashWord(state, static_cast<uint64_t>(offsets))), ...);
     return state;
 }
 
-constexpr uint64_t computeLayout() noexcept
+constexpr uint64_t computeLayout() noexcept // Computes the frame layout hash over every cross-boundary struct.
 {
     uint64_t h = 14695981039346656037ULL;
 #define AT(f) offsetof(T, f)
@@ -481,14 +481,14 @@ struct Checker
     Result& result;
     uint32_t viewIndex = unused, section = unused, ordinal = unused;
 
-    bool fail(const char* prefix, const char* what) noexcept
+    bool fail(const char* prefix, const char* what) noexcept // Rejects the frame with one prefix_what token.
     {
         result.status = static_cast<uint32_t>(Status::Rejected);
         result.view = viewIndex;
         result.section = section;
         result.ordinal = ordinal;
         std::size_t n = 0;
-        const auto append = [&](const char* text) {
+        const auto append = [&](const char* text) { // Appends one token part without overflowing.
             while (*text && n + 1 < sizeof(result.token))
                 result.token[n++] = *text++;
         };
@@ -500,14 +500,14 @@ struct Checker
         return false;
     }
 
-    static bool finite(const float* values, std::size_t count) noexcept
+    static bool finite(const float* values, std::size_t count) noexcept // True when all floats are finite.
     {
         for (std::size_t i = 0; i < count; ++i)
             if (!std::isfinite(values[i]))
                 return false;
         return true;
     }
-    static bool finiteWords(const uint32_t* words, std::size_t count) noexcept
+    static bool finiteWords(const uint32_t* words, std::size_t count) noexcept // True when all words are finite floats.
     {
         for (std::size_t i = 0; i < count; ++i)
         {
@@ -518,20 +518,20 @@ struct Checker
         }
         return true;
     }
-    template <class T> static bool zero(const T& value) noexcept
+    template <class T> static bool zero(const T& value) noexcept // True when a record is all zero.
     {
         static constexpr T none{};
         return std::memcmp(&value, &none, sizeof(T)) == 0;
     }
-    bool pointer(const void* data, uint64_t count, const char* prefix, const char* what) noexcept
+    bool pointer(const void* data, uint64_t count, const char* prefix, const char* what) noexcept // True when data is present or the count allows null.
     {
         return data || count == 0 || fail(prefix, what);
     }
-    bool levelImage(uint32_t id, bool required, const char* prefix) noexcept
+    bool levelImage(uint32_t id, bool required, const char* prefix) noexcept // True when a level texture id is uploaded or optionally unused.
     {
         return id < resident.textureCount || (!required && id == unused) || fail(prefix, "level_image_index");
     }
-    bool frameImage(uint32_t id, bool required, const char* prefix) noexcept
+    bool frameImage(uint32_t id, bool required, const char* prefix) noexcept // True when a frame image id exists or is optionally unused.
     {
         return id < frame.imageCount || (!required && id == unused) || fail(prefix, "frame_image_index");
     }
@@ -546,7 +546,7 @@ struct Checker
         return fail(prefix, value + 1u == expected ? "ordinal_duplicate" : "ordinal_reversed");
     }
 
-    bool imageRecord(const vk_game::DeferredModelImage& image, bool cube, uint64_t& total) noexcept
+    bool imageRecord(const vk_game::DeferredModelImage& image, bool cube, uint64_t& total) noexcept // Validates one frame image or cube record, adding its bytes to the total.
     {
         const char* prefix = cube ? "cube" : "image";
         if (!image.name || !image.bytes)
@@ -574,7 +574,7 @@ struct Checker
         return total <= level_model_surface::maxTextureBytes || fail(prefix, "total_bytes");
     }
 
-    bool mesh(const Mesh& m, uint64_t& total) noexcept
+    bool mesh(const Mesh& m, uint64_t& total) noexcept // Validates one shared mesh record, adding its bytes to the total.
     {
         const bool grass = m.kind == static_cast<uint32_t>(MeshKind::Grass);
         const bool normals = m.kind == static_cast<uint32_t>(MeshKind::Normals);
@@ -629,9 +629,9 @@ struct Checker
         return true;
     }
 
-    enum class Use { Opaque, Cutout, TreePlain, TreeBranch, Wallmark, Forward, Lightmap };
+    enum class Use { Opaque, Cutout, TreePlain, TreeBranch, Wallmark, Forward, Lightmap }; // Which level-draw shape a check expects.
 
-    bool level(const LevelDraw& d, Use use, const char* prefix) noexcept
+    bool level(const LevelDraw& d, Use use, const char* prefix) noexcept // Validates one level draw against one expected shape.
     {
         if (use != Use::Opaque && d.set != 0u)
             return fail(prefix, "set");
@@ -684,7 +684,7 @@ struct Checker
         return true;
     }
 
-    bool model(const ModelDraw& d, const char* prefix) noexcept
+    bool model(const ModelDraw& d, const char* prefix) noexcept // Validates one animated model draw against the shared mesh table.
     {
         if (!finite(d.objectWorld, 16) || !finite(d.world, 16) || !finite(d.wvp, 16))
             return fail(prefix, "matrix_nonfinite");
@@ -712,7 +712,7 @@ struct Checker
         return frameImage(d.image, false, prefix);
     }
 
-    bool graph(const CasterGraph& g, const char* prefix, uint64_t& casters) noexcept
+    bool graph(const CasterGraph& g, const char* prefix, uint64_t& casters) noexcept // Validates one shadow caster graph with dense ordinals.
     {
         ordinal = unused;
         if (!finite(g.transform, 16))
@@ -816,7 +816,7 @@ struct Checker
             return fail(prefix, "index_range");
         return true;
     }
-    bool skinned(const vk_game::SkinDraw* draws, uint32_t count, const char* prefix) noexcept
+    bool skinned(const vk_game::SkinDraw* draws, uint32_t count, const char* prefix) noexcept // Validates one skinned draw stream.
     {
         if (count > level_skin::detail::kMaxDraws)
             return fail(prefix, "count_limit");
@@ -839,7 +839,7 @@ struct Checker
         return true;
     }
 
-    bool scene(const vk_game::FlatScene& s) noexcept
+    bool scene(const vk_game::FlatScene& s) noexcept // Validates the flat scene: generation, draws, streams and hands.
     {
         if (s.generation != frame.sceneGeneration)
             return fail("scene", "generation");
@@ -887,7 +887,7 @@ struct Checker
         return true;
     }
 
-    bool binding(const vk_game::DeferredModelBinding& b, const char* prefix) noexcept
+    bool binding(const vk_game::DeferredModelBinding& b, const char* prefix) noexcept // Validates one deferred model binding.
     {
         const float scalars[] = {b.material, b.scale, b.parallax, b.alphaRef, b.tessLod, b.foliageGloss, b.wetness};
         if (!finite(scalars, std::size(scalars)) || !finite(b.positive, 3) || !finite(b.negative, 3) ||
@@ -910,7 +910,7 @@ struct Checker
         }
         return true;
     }
-    template <class Draw>
+    template <class Draw> // Validates one deferred binding stream against its draw records.
     bool bindings(const vk_game::DeferredModelBinding* data, uint32_t count, const Draw* records, uint32_t draws,
         const char* prefix) noexcept
     {
@@ -930,7 +930,7 @@ struct Checker
         return true;
     }
 
-    bool weatherImage(const vk_game::DeferredWeatherImage& image) noexcept
+    bool weatherImage(const vk_game::DeferredWeatherImage& image) noexcept // Validates one weather image record.
     {
         if (!image.name || !image.bytes)
             return fail("weather_image", "pointer");
@@ -959,7 +959,7 @@ struct Checker
             return fail("weather", "weather_image_index");
         return p.weatherImages[image].cube == cube || fail("weather", "image_cube");
     }
-    bool weather(const vk_game::DeferredPacket& p) noexcept
+    bool weather(const vk_game::DeferredPacket& p) noexcept // Validates the deferred weather stream.
     {
         if (!p.weatherActive)
             return fail("weather", "inactive");
@@ -1012,7 +1012,7 @@ struct Checker
         return true;
     }
 
-    bool packet(const vk_game::DeferredPacket& p, const vk_game::FlatScene& s) noexcept
+    bool packet(const vk_game::DeferredPacket& p, const vk_game::FlatScene& s) noexcept // Validates the deferred packet against the scene.
     {
         if (p.generation != frame.sceneGeneration)
             return fail("packet", "generation");
@@ -1081,7 +1081,7 @@ struct Checker
             bindings(p.hands, p.handCount, s.hands, s.handCount, "hands");
     }
 
-    bool wind(const Wind& w) noexcept
+    bool wind(const Wind& w) noexcept // Validates the wind record.
     {
         const float values[] = {w.direction, w.velocity};
         if (!finite(values, 2) || !finite(w.anim, 3) || !finite(w.setup, 4))
@@ -1089,7 +1089,7 @@ struct Checker
         return levelImage(w.image, true, "wind");
     }
 
-    bool sun(const SunShadows& s) noexcept
+    bool sun(const SunShadows& s) noexcept // Validates the sun shadow state and its cascades.
     {
         if (s.twoSided > 1u)
             return fail("sun", "two_sided");
@@ -1108,7 +1108,7 @@ struct Checker
         return true;
     }
 
-    bool local(const LocalShadows& l, const vk_game::DeferredPacket& p) noexcept
+    bool local(const LocalShadows& l, const vk_game::DeferredPacket& p) noexcept // Validates the local light shadow state.
     {
         if (l.count > level_local::kMaxVolumes)
             return fail("local", "count_limit");
@@ -1176,7 +1176,7 @@ struct Checker
         return true;
     }
 
-    bool wallmarks(const Wallmarks& w) noexcept
+    bool wallmarks(const Wallmarks& w) noexcept // Validates the wallmark batches and draws.
     {
         if (w.runtimeReserved)
             return fail("wallmark", "reserved");
@@ -1220,7 +1220,7 @@ struct Checker
         return true;
     }
 
-    bool meadow(const Meadow& m) noexcept
+    bool meadow(const Meadow& m) noexcept // Validates the meadow batches and LOD groups.
     {
         if (m.reserved != 0.f)
             return fail("meadow", "reserved");
@@ -1270,7 +1270,7 @@ struct Checker
         return true;
     }
 
-    bool equipment(const Equipment& e) noexcept
+    bool equipment(const Equipment& e) noexcept // Validates the HUD equipment draws and bindings.
     {
         if (e.reserved)
             return fail("equipment", "reserved");
@@ -1297,7 +1297,7 @@ struct Checker
         return true;
     }
 
-    bool emissive(const Emissive& e, const float* handsProjection = nullptr) noexcept
+    bool emissive(const Emissive& e, const float* handsProjection = nullptr) noexcept // Validates the emissive draws with HUD projection.
     {
         if (e.reserved)
             return fail("emissive", "reserved");
@@ -1334,7 +1334,7 @@ struct Checker
         return true;
     }
 
-    bool forward(const Forward& f) noexcept
+    bool forward(const Forward& f) noexcept // Validates the forward draws.
     {
         if (f.reserved != 0.f)
             return fail("forward", "reserved");
@@ -1365,7 +1365,7 @@ struct Checker
         return true;
     }
 
-    bool transparent(const TransparentDraw& d, const float* handsProjection) noexcept
+    bool transparent(const TransparentDraw& d, const float* handsProjection) noexcept // Validates one transparent draw.
     {
         using Family = level_transparent::Family;
         if ((d.state & 0xffu) < 1u || (d.state & 0xffu) > 3u || (d.state >> 10))
@@ -1413,7 +1413,7 @@ struct Checker
         return d.cube == unused || fail("transparent", "cube_image_index");
     }
 
-    bool blended(const Blended& b, const float* handsProjection = nullptr) noexcept
+    bool blended(const Blended& b, const float* handsProjection = nullptr) noexcept // Validates the three blended pass lists.
     {
         constexpr uint32_t kTransparent = 2u * level_transparent::kMaxDraws;
         constexpr uint32_t kParticles = 4096u; // level_particles::validate
@@ -1525,7 +1525,7 @@ struct Checker
         return true;
     }
 
-    bool display(const Display& d) noexcept
+    bool display(const Display& d) noexcept // Validates the display state.
     {
         const auto in = [](float value, float low, float high) { return value >= low && value <= high; };
         const float scalars[] = {d.exposure, d.gamma, d.saturation, d.flareBlend};
@@ -1588,7 +1588,7 @@ struct Checker
         return frameImage(d.final.noiseImage, true, "display") && frameImage(d.blueNoise, true, "display");
     }
 
-    bool view(const View& v) noexcept
+    bool view(const View& v) noexcept // Validates one frame view and its armed sections.
     {
         if (v.kind != static_cast<uint32_t>(ViewKind::Main))
             return fail("view", "kind");
@@ -1634,7 +1634,7 @@ struct Checker
         ordinal = unused;
 
         // Needs. Result::section is the section's bit index here too.
-        const auto needs = [&](uint32_t index, const char* prefix, const char* what) {
+        const auto needs = [&](uint32_t index, const char* prefix, const char* what) { // Fails one section on an unmet cross-section dependency.
             section = index;
             return fail(prefix, what);
         };
@@ -1651,7 +1651,7 @@ struct Checker
         if (v.blended && !v.forward)
             return needs(8, "blended", "needs_forward");
 
-        const auto in = [&](uint32_t bit) {
+        const auto in = [&](uint32_t bit) { // Arms one section bit before its check.
             section = bit;
             ordinal = unused;
             return true;
@@ -1679,7 +1679,7 @@ struct Checker
         return true;
     }
 
-    bool ui(const vk_game::FlatFrame& f) noexcept
+    bool ui(const vk_game::FlatFrame& f) noexcept // Validates one flat UI frame.
     {
         namespace limits = level_ui::detail;
         if (f.deviceFrame == 0 || f.deviceFrame != frame.deviceFrame)
@@ -1758,7 +1758,7 @@ struct Checker
         return true;
     }
 
-    bool run() noexcept
+    bool run() noexcept // Runs every frame check in dependency order.
     {
         if (frame.version != vk_game::version)
             return fail("frame", "version");
@@ -1824,9 +1824,9 @@ struct Catalogs
 };
 
 struct Input;
-bool checkSources(const Input& input, std::string& error);
+bool checkSources(const Input& input, std::string& error); // Validates the active source streams with the level_* validators.
 
-struct Input
+struct Input // Engine-side packer input: source view, scene, catalogs and armed sections.
 {
     const level_view::View& view;
     const std::vector<level_hemi::Binding>& staticHemi; // vk_deferred::resolveHemi
@@ -1849,7 +1849,7 @@ inline bool checkSources(const Input& input, std::string& error)
     const level_view::View& v = input.view;
     const level_catalog::Catalog& cat = input.catalogs.level;
     const level_texture::Catalog& textures = input.catalogs.textures;
-    const auto fail = [&](const char* token) {
+    const auto fail = [&](const char* token) { // Rejects the sources with one token.
         error = token;
         return false;
     };
@@ -1893,32 +1893,32 @@ public:
     Storage(Storage&&) = delete;
     Storage& operator=(Storage&&) = delete;
 
-    const Frame* pack(const Input& input, std::string& error);
+    const Frame* pack(const Input& input, std::string& error); // Packs one frame from engine sources; null with an error token on failure.
     // Keeps allocated capacity.
     void reset();
 
 private:
-    struct Graph
+    struct Graph // Owned caster records of one shadow graph.
     {
         std::vector<LevelDraw> statics;
         std::vector<TreeDraw> trees;
         std::vector<ModelDraw> models;
         std::vector<PassItem> items;
-        void clear() { statics.clear(), trees.clear(), models.clear(), items.clear(); }
+        void clear() { statics.clear(), trees.clear(), models.clear(), items.clear(); } // Drops every owned caster record.
     };
     static constexpr uint32_t kGraphs = 3u + level_local::kMaxVolumes;
 
-    template <class Image> uint32_t image(const std::shared_ptr<const Image>& source)
+    template <class Image> uint32_t image(const std::shared_ptr<const Image>& source) // Returns the packed image index of one source image.
     {
         return m_packet.modelImage(source);
     }
-    uint32_t cube(const std::shared_ptr<const level_reflection::Cube>& source);
-    uint32_t mesh(const void* key, const Mesh& record);
-    uint32_t mesh(const std::shared_ptr<const level_shadow_model::Mesh>& source);
-    uint32_t mesh(const std::shared_ptr<const level_transparent::Normals>& source);
-    uint32_t mesh(const std::shared_ptr<const level_meadow::Mesh>& source);
-    ModelDraw model(const level_shadow_model::Draw& source);
-    void graph(const level_shadow::Cascade& source, Graph& store, CasterGraph& out);
+    uint32_t cube(const std::shared_ptr<const level_reflection::Cube>& source); // Returns the packed cube index of one reflection cube.
+    uint32_t mesh(const void* key, const Mesh& record); // Returns the shared index of one mesh record, packing it on first use.
+    uint32_t mesh(const std::shared_ptr<const level_shadow_model::Mesh>& source); // Packs one shadow-model mesh and returns its shared index.
+    uint32_t mesh(const std::shared_ptr<const level_transparent::Normals>& source); // Packs one transparent normals mesh and returns its shared index.
+    uint32_t mesh(const std::shared_ptr<const level_meadow::Mesh>& source); // Packs one meadow mesh and returns its shared index.
+    ModelDraw model(const level_shadow_model::Draw& source); // Converts one shadow-model draw to a packed model draw.
+    void graph(const level_shadow::Cascade& source, Graph& store, CasterGraph& out); // Converts one shadow cascade to owned caster records.
 
     vk_deferred::PacketStorage m_packet;
     Frame m_frame{};
@@ -2033,12 +2033,12 @@ inline ModelDraw Storage::model(const level_shadow_model::Draw& s)
 
 namespace detail
 {
-inline LevelDraw levelDraw(const level_shadow::Static& s) noexcept
+inline LevelDraw levelDraw(const level_shadow::Static& s) noexcept // Converts one shadow static to a packed level draw.
 {
     return {s.ordinal, s.visual, s.material, s.alternate ? 1u : 0u, s.vb, s.ib, s.stride, s.baseVertex, s.vertexCount,
         s.firstIndex, s.indexCount, s.lod, s.uvOffset, s.image, s.alphaRef, static_cast<uint32_t>(s.mode)};
 }
-inline LevelDraw levelDraw(const level_wallmark::Draw& s, uint32_t mode) noexcept
+inline LevelDraw levelDraw(const level_wallmark::Draw& s, uint32_t mode) noexcept // Converts one wallmark draw to a packed level draw.
 {
     return {s.ordinal, s.visual, s.material, 0u, s.vb, s.ib, s.stride, s.baseVertex, s.vertexCount, s.firstIndex,
         s.indexCount, s.lod, s.uvOffset, s.image, 0.f, mode};
@@ -2050,7 +2050,7 @@ inline PassList list(const std::vector<PassItem>& items) noexcept
     return {items.data(), static_cast<uint32_t>(items.size()),
         static_cast<uint32_t>(end > items.size() ? end - items.size() : 0u)};
 }
-inline void merge(std::vector<PassItem>& out, const std::vector<PassItem>& a, const std::vector<PassItem>& b)
+inline void merge(std::vector<PassItem>& out, const std::vector<PassItem>& a, const std::vector<PassItem>& b) // Merges two ordinal-sorted pass lists.
 {
     out.reserve(a.size() + b.size());
     std::merge(a.begin(), a.end(), b.begin(), b.end(), std::back_inserter(out),
@@ -2098,7 +2098,7 @@ inline const Frame* Storage::pack(const Input& input, std::string& error)
     error.clear();
     const level_view::View& v = input.view;
     const vk_game::FlatScene& scene = input.scene;
-    const auto fail = [&](const char* token) -> const Frame* {
+    const auto fail = [&](const char* token) -> const Frame* { // Fails the pack with one token, leaving the storage safely empty.
         error = token;
         reset();
         return nullptr;
@@ -2112,7 +2112,7 @@ inline const Frame* Storage::pack(const Input& input, std::string& error)
     const uint32_t generation = scene.generation;
     if (generation == 0 || input.worldGeneration == 0)
         return fail("generation_zero");
-    const auto same = [&](bool active, uint32_t value) { return !active || value == generation; };
+    const auto same = [&](bool active, uint32_t value) { return !active || value == generation; }; // True when a stream is inactive or carries the frame generation.
 #define STREAM(name) \
     if (!same(v.name.active, v.name.generation)) \
         return fail("generation_mismatch_" #name);
@@ -2294,7 +2294,7 @@ inline const Frame* Storage::pack(const Input& input, std::string& error)
     if (v.transparent.active)
     {
         std::vector<PassItem> sortedMeshes, distortMeshes, sortedParticles, distortParticles;
-        const auto mesh_ = [&](const level_transparent::Draw& d, std::vector<PassItem>& items) {
+        const auto mesh_ = [&](const level_transparent::Draw& d, std::vector<PassItem>& items) { // Converts one transparent source draw to a packed record and its pass item.
             TransparentDraw out{};
             const bool lightmap = d.family == level_transparent::Family::Lightmap;
             if (lightmap)
@@ -2397,7 +2397,7 @@ inline const Frame* Storage::pack(const Input& input, std::string& error)
 #undef SOURCE
         FinalPass& f = m_display.final;
         f.color = d.final->color, f.gray = d.final->gray;
-        const auto copy = [](const auto& from, float* to) { std::copy(from.begin(), from.end(), to); };
+        const auto copy = [](const auto& from, float* to) { std::copy(from.begin(), from.end(), to); }; // Copies one fixed array into the display record.
         copy(d.final->brightness, f.brightness), copy(d.final->base0, f.base0), copy(d.final->base1, f.base1);
         copy(d.final->noise, f.noise);
         f.noiseImage = image(d.noiseImage);

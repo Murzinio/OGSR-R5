@@ -1,7 +1,5 @@
 #pragma once
-// Portable CPU reader for packed X-Ray level data (N1: level data without a graphics device).
-//
-// Author: Claude Sonnet 5.5 (claude-sonnet-5-5, Claude Code), 13 December 2026.
+// Portable CPU reader for packed X-Ray level data, no graphics device needed.
 //
 // Self-contained: C++ standard library only. No engine, D3D, DXGI or Vulkan header, no global
 // state, no engine filesystem. The caller hands over the raw bytes of `level`, `level.geom` and
@@ -10,17 +8,16 @@
 // proves this). decode() never lets an exception escape: every malformed input ends in `false`
 // plus a message. (The engine builds without C++ exceptions; see the note inside decode().)
 //
-// Provenance and credits (original authors preserved):
+// Provenance:
 //  - Fnv1a64 and the digest grammar (materials, geometry, layout, buffers): ogsr_engine/Include/
-//    level_catalog.h, Gemini 4 Hydrogen (Medium) with GLM-5.3 Flash (DX12 pin ad9dcf4b0).
+//    level_catalog.h (DX12 pin ad9dcf4b0).
 //  - File grammar, strict chunk, declaration, SWI and range checks, and the LEVELCAT marker
-//    grammar: tools/renderer_research/level_catalog/level_catalog.py, mistral-large-4-0 and
-//    Gemini 4 Hydrogen (Medium) (DX12 pin ad9dcf4b0). The marker text produced here follows it
-//    exactly (R4 mode: native=0, verified hash '-').
+//    grammar: tools/renderer_research/level_catalog/level_catalog.py (DX12 pin ad9dcf4b0);
+//    the marker text produced here follows it exactly (R4 mode: native=0, verified hash '-').
 //  - Chunk and field layout from this tree: xr_3da/xrLevel.h, xr_3da/Fmesh.h,
 //    Layers/xrRender/{FVisual,FProgressive,FHierrarhyVisual,FTreeVisual}.cpp and
 //    Layers/xrRenderPC_R4/r4_loader.cpp (LoadBuffers, LoadVisuals, LoadSectors, LoadSWIs).
-//  - docs/renderer/N2_GEOMETRY.md (GPT-6.3 Astra, Codex) for the identity rules.
+//  - docs/renderer/N2_GEOMETRY.md for the identity rules.
 //
 // Identity rules: a visual's ID is its chunk index inside the level visuals chunk; a buffer ID is
 // its container index inside level.geom (normal) or level.geomx (alternate). Vertex and index
@@ -88,10 +85,12 @@ struct Fnv1a64 {
     static constexpr uint64_t kPrime = 1099511628211ULL;
     uint64_t state = kOffsetBasis;
 
+    // Mixes one byte into the hash.
     void byte(uint8_t b) {
         state ^= static_cast<uint64_t>(b);
         state *= kPrime;
     }
+    // Mixes a byte range; null or empty is a no-op.
     void bytes(const void* data, size_t size) {
         if (!size || !data) return;
         const uint8_t* p = static_cast<const uint8_t*>(data);
@@ -113,6 +112,7 @@ struct Fnv1a64 {
         std::memcpy(&w, &f, sizeof(w));
         u32(w);
     }
+    // Hashes one buffer in a single call.
     static uint64_t of(const void* data, size_t size) {
         Fnv1a64 h;
         h.bytes(data, size);
@@ -120,6 +120,7 @@ struct Fnv1a64 {
     }
 };
 
+// Formats a 64-bit value as 16 lower-case hex digits.
 inline std::string hex16(uint64_t v) {
     char b[17];
     std::snprintf(b, sizeof(b), "%016llx", static_cast<unsigned long long>(v));
@@ -133,13 +134,16 @@ struct Sha256 {
     size_t fill = 0;
     uint64_t total = 0;
 
+    // Resets to the SHA-256 initial state.
     Sha256() {
         static const uint32_t init[8] = {0x6a09e667u, 0xbb67ae85u, 0x3c6ef372u, 0xa54ff53au,
                                          0x510e527fu, 0x9b05688cu, 0x1f83d9abu, 0x5be0cd19u};
         std::memcpy(h, init, sizeof(h));
         std::memset(buf, 0, sizeof(buf));
     }
+    // 32-bit right rotation.
     static uint32_t rotr(uint32_t x, unsigned n) { return (x >> n) | (x << (32u - n)); }
+    // Compresses one 64-byte block.
     void block(const uint8_t* p) {
         static const uint32_t k[64] = {
             0x428a2f98u, 0x71374491u, 0xb5c0fbcfu, 0xe9b5dba5u, 0x3956c25bu, 0x59f111f1u, 0x923f82a4u, 0xab1c5ed5u,
@@ -171,6 +175,7 @@ struct Sha256 {
         }
         h[0] += a; h[1] += b; h[2] += c; h[3] += d; h[4] += e; h[5] += f; h[6] += g; h[7] += hh;
     }
+    // Streams bytes into the hash.
     void update(const void* data, size_t n) {
         const uint8_t* p = static_cast<const uint8_t*>(data);
         total += n;
@@ -183,6 +188,7 @@ struct Sha256 {
         while (n >= 64) { block(p); p += 64; n -= 64; }
         if (n) { std::memcpy(buf, p, n); fill = n; }
     }
+    // Pads the message and returns the hex digest.
     std::string finish() {
         const uint64_t bits = total * 8ULL;
         const uint8_t one = 0x80;
@@ -196,6 +202,7 @@ struct Sha256 {
         for (int i = 0; i < 8; ++i) std::snprintf(out + i * 8, 9, "%08x", h[i]);
         return std::string(out);
     }
+    // Hashes one buffer in a single call.
     static std::string of(const void* data, size_t n) {
         Sha256 s;
         s.update(data, n);
@@ -207,6 +214,7 @@ struct Sha256 {
 // Decoded data model (all owned)
 // ---------------------------------------------------------------------------------------------
 
+// Length, FNV-1a 64 and SHA-256 hex of one source file.
 struct SourceDigest {
     uint64_t length = 0;
     uint64_t fnv = 0;
@@ -219,6 +227,7 @@ struct Element {
     uint8_t type = 0, method = 0, usage = 0, usageIndex = 0;
 };
 
+// One decoded vertex buffer: declaration, rows and hashes.
 struct VertexBuffer {
     std::vector<Element> elements; // sentinel excluded
     uint32_t stride = 0;
@@ -228,26 +237,31 @@ struct VertexBuffer {
     uint64_t srcHash = 0;          // FNV of `bytes` at decode time
 };
 
+// One decoded 16-bit index buffer with its source hash.
 struct IndexBuffer {
     uint32_t indexCount = 0;
     std::vector<uint16_t> indices; // actual 16-bit indices, owned
     uint64_t srcHash = 0;          // FNV of the little-endian byte image at decode time
 };
 
+// One progressive-mesh slide window: index offset and counts.
 struct SlideWindow {
     uint32_t offset = 0;   // first index, relative to the visual's index base
     uint16_t numTris = 0;
     uint16_t numVerts = 0;
 };
 
+// One visual's reference into the buffer tables, in element counts.
 struct GeometryRef {
     bool valid = false;
     uint32_t vbId = kNone, ibId = kNone;
     uint32_t vBase = 0, vCount = 0, iBase = 0, iCount = 0; // element counts
 };
 
+// Where a visual's slide windows come from.
 enum class SwiSource : uint8_t { None, Inline, Global };
 
+// One visual geometry (normal or alternate): reference, SWI source and resolved windows.
 struct GeometrySet {
     GeometryRef ref;
     SwiSource swiSource = SwiSource::None;
@@ -255,6 +269,7 @@ struct GeometrySet {
     std::vector<SlideWindow> windows; // resolved copy (inline or global); count = lodCount
 };
 
+// One decoded level visual: bounds, children and both geometries.
 struct Visual {
     uint32_t id = kNone; // chunk index
     uint32_t type = 0;
@@ -267,23 +282,27 @@ struct Visual {
     GeometrySet alternate;
 };
 
+// One level shader table entry: raw string split into engine and textures.
 struct Shader {
     std::string raw;      // "engine_shader/texture_list"; empty = reserved entry
     std::string engine;   // text before the first '/'
     std::string textures; // text after it
 };
 
+// One level sector: root visual and portal indices.
 struct Sector {
     uint32_t root = kNone;
     std::vector<uint16_t> portals;
 };
 
+// One level portal: linked sector pair and polygon vertices.
 struct Portal {
     uint16_t front = 0, back = 0;
     uint32_t vertexCount = 0; // active vertices (<= 6)
     float vertices[kMaxPortalVertices][3] = {};
 };
 
+// Decoded level.cform collision header with its structure hash.
 struct CformInfo {
     bool present = false;
     uint32_t version = 0, vertexCount = 0, faceCount = 0;
@@ -292,6 +311,7 @@ struct CformInfo {
     uint64_t structureHash = 0; // FNV over version, counts, aabb words and every triangle's vertex ids
 };
 
+// The whole decoded level: tables, visuals, sectors, portals and digests.
 struct Level {
     uint32_t xrlcVersion = 0, xrlcQuality = 0;
     SourceDigest sources[3]; // level, level.geom, level.geomx
@@ -320,6 +340,7 @@ struct Level {
     std::vector<std::string> warningSamples; // first few, for the log
     uint64_t retainedBytes = 0;
 
+    // True when the level holds no visuals.
     bool empty() const { return visuals.empty(); }
 };
 
@@ -328,20 +349,25 @@ struct Level {
 // ---------------------------------------------------------------------------------------------
 namespace detail {
 
+// A borrowed byte range.
 struct Span {
     const uint8_t* p = nullptr;
     size_t n = 0;
 };
+// One top-level chunk: id and payload.
 struct Chunk {
     uint32_t id = 0;
     Span data;
 };
 
+// Loads a little-endian uint16.
 inline uint16_t ld16(const uint8_t* p) { return static_cast<uint16_t>(p[0] | (p[1] << 8)); }
+// Loads a little-endian uint32.
 inline uint32_t ld32(const uint8_t* p) {
     return static_cast<uint32_t>(p[0]) | (static_cast<uint32_t>(p[1]) << 8) | (static_cast<uint32_t>(p[2]) << 16) |
            (static_cast<uint32_t>(p[3]) << 24);
 }
+// Loads a little-endian float.
 inline float ldf(const uint8_t* p) {
     const uint32_t w = ld32(p);
     float f;
@@ -349,6 +375,7 @@ inline float ldf(const uint8_t* p) {
     return f;
 }
 
+// Formats an error message and returns false.
 inline bool fail(std::string& err, const char* fmt, ...) {
     char buf[320];
     va_list ap;
@@ -378,6 +405,7 @@ inline bool parse_chunks(Span buf, std::vector<Chunk>& out, std::string& err, co
     return true;
 }
 
+// True when all chunk ids are distinct, reporting the first duplicate.
 inline bool ids_unique(const std::vector<Chunk>& c, uint32_t& dup) {
     if (c.size() < 2) return true;
     std::vector<uint32_t> ids;
@@ -390,12 +418,14 @@ inline bool ids_unique(const std::vector<Chunk>& c, uint32_t& dup) {
     return false;
 }
 
+// Finds the first chunk with one id, or null.
 inline const Chunk* find(const std::vector<Chunk>& c, uint32_t id) {
     for (const Chunk& k : c)
         if (k.id == id) return &k;
     return nullptr;
 }
 
+// Parses chunks and rejects duplicate ids.
 inline bool parse_unique(Span buf, std::vector<Chunk>& out, std::string& err, const char* what) {
     if (!parse_chunks(buf, out, err, what)) return false;
     uint32_t dup = 0;
@@ -424,6 +454,7 @@ inline uint64_t layout_hash(const std::vector<Element>& e) {
     return h.state;
 }
 
+// FNV-1a 64 over little-endian index bytes.
 inline uint64_t index_hash(const std::vector<uint16_t>& idx) {
     Fnv1a64 h;
     for (uint16_t v : idx) {
@@ -560,8 +591,10 @@ inline bool parse_geom(Span file, const char* name, std::vector<VertexBuffer>& v
     return true;
 }
 
+// True when three floats are all finite.
 inline bool finite3(const float* f) { return std::isfinite(f[0]) && std::isfinite(f[1]) && std::isfinite(f[2]); }
 
+// Counts one non-fatal warning, keeping the first samples for the log.
 inline void note_warning(Level& L, const char* fmt, ...) {
     ++L.warnings;
     if (L.warningSamples.size() >= 8) return;
@@ -723,7 +756,7 @@ inline bool check_hierarchy(const std::vector<Visual>& vis, std::string& err) {
             if (c == v.id) return fail(err, "visual %u: references itself", v.id);
         }
     std::vector<uint8_t> color(n, 0); // 0 new, 1 on stack, 2 done
-    struct Frame { uint32_t node; size_t next; };
+    struct Frame { uint32_t node; size_t next; }; // DFS frame: node and next-child cursor
     std::vector<Frame> stack;
     for (uint32_t root = 0; root < n; ++root) {
         if (color[root]) continue;
@@ -751,6 +784,7 @@ inline bool check_hierarchy(const std::vector<Visual>& vis, std::string& err) {
     return true;
 }
 
+// Mixes one geometry set into a running digest, counting sets, window refs and zero-triangle windows.
 inline void geometry_set_hash(Fnv1a64& h, const GeometrySet& g, uint32_t& setCount, uint32_t& windowRefs, uint32_t& zeroTri) {
     h.u32(g.ref.valid ? 1u : 0u);
     if (!g.ref.valid) return;
@@ -831,6 +865,7 @@ inline uint64_t compute_graph(const Level& L) {
     return h.state;
 }
 
+// Digests one source file: length, FNV-1a 64 and SHA-256.
 inline SourceDigest digest_source(const std::vector<uint8_t>& b) {
     SourceDigest d;
     d.length = b.size();
@@ -1212,6 +1247,7 @@ inline std::vector<std::string> levelcat_records(const Level& L) {
     return r;
 }
 
+// LEVELCAT marker for an unloaded level.
 inline const char* levelcat_unload() { return "LEVELCAT unload"; }
 
 // Contract B: 'VKGRAPH visuals=N children=N sectors=N portals=N graph=hhhhhhhhhhhhhhhh'.
@@ -1251,6 +1287,7 @@ struct PassSummary {
     uint32_t unsupportedTypeVisuals = 0, visualsWithoutGeometry = 0;
 };
 
+// Captures the repeat-check record of one complete load pass.
 inline PassSummary summarize(const Level& L, const CformInfo& C, const SourceDigest (&sources)[4]) {
     PassSummary s;
     for (int i = 0; i < 4; ++i) s.sources[i] = sources[i];

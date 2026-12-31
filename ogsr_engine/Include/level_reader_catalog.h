@@ -13,10 +13,6 @@
 // tools/renderer_research/level_catalog/catalog_crosscheck.cpp:
 // shaders in id order, normal then alternate buffers, global SWI table, then
 // visuals with their normal/alternate ranges and resolved slide windows.
-//
-// Author: Amazon Ergo 1.0 (Bedrock US), model ID us.amazon.ergo-1.0,
-// provider amazon-bedrock, December 2026.
-// AI-Model: Amazon Ergo 1.0 (Bedrock US; us.amazon.ergo-1.0; amazon-bedrock).
 
 #include <cstdint>
 #include <limits>
@@ -30,6 +26,7 @@ namespace level_reader_catalog {
 
 namespace detail {
 
+// Converts one decoded vertex buffer to a catalog layout (D3DDECL type/usage shifted to 1-based catalog ids).
 inline level_geometry::VertexLayout makeLayout(const level_reader::VertexBuffer& source)
 {
     level_geometry::VertexLayout layout{};
@@ -50,6 +47,7 @@ inline level_geometry::VertexLayout makeLayout(const level_reader::VertexBuffer&
     return layout;
 }
 
+// Serializes 16-bit indices to little-endian bytes.
 inline std::vector<uint8_t> littleEndianIndexBytes(const level_reader::IndexBuffer& source)
 {
     std::vector<uint8_t> bytes;
@@ -62,6 +60,7 @@ inline std::vector<uint8_t> littleEndianIndexBytes(const level_reader::IndexBuff
     return bytes;
 }
 
+// Converts decoded slide windows to catalog windows.
 inline std::vector<level_catalog::SlideWindow> makeWindows(const std::vector<level_reader::SlideWindow>& source)
 {
     std::vector<level_catalog::SlideWindow> windows;
@@ -71,6 +70,7 @@ inline std::vector<level_catalog::SlideWindow> makeWindows(const std::vector<lev
     return windows;
 }
 
+// Converts one decoded geometry reference, counting LODs from the window list.
 inline level_geometry::GeometryRef makeRef(const level_reader::GeometryRef& source,
                                            const std::vector<level_reader::SlideWindow>& windows)
 {
@@ -88,6 +88,7 @@ inline level_geometry::GeometryRef makeRef(const level_reader::GeometryRef& sour
     return ref;
 }
 
+// Records the error, clears the half-built catalog and returns false.
 inline bool fail(level_catalog::Catalog& catalog, std::string& error, const char* what)
 {
     error = std::string(what);

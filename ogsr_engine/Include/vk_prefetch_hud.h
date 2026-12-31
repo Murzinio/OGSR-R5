@@ -4,7 +4,6 @@
 // with the hand parts inside them) keeps the ordinary material when player_hud
 // asks for it later. The Vulkan route skips the prefetch and applies the same
 // rule when such a model is first loaded. Portable: std only.
-// Author: Claude Sonnet 5.6 (claude-sonnet-5-6, Claude Code).
 
 #include <cctype>
 #include <string_view>

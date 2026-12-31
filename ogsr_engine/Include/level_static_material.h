@@ -1,5 +1,5 @@
 #pragma once
-// Portable static material resolver core (N7 M1, Vulkan side). Self-contained
+// Portable static material resolver core, Vulkan side. Self-contained
 // (C++ standard library + level_gloss.h + level_view.h only, C++20): no
 // D3D/DXGI/Vulkan/engine types. The renderer-side header
 // (Layers/xrRenderPC_R4/vk_static_material.h) feeds this core with the actual
@@ -38,7 +38,7 @@
 // Fail closed: nothing is ever treated as flat because it is unknown. An
 // entry is exactly one of: Reserved (empty slot), Opaque (both qualities
 // resolved to classified PS names with complete stage data), Extra (one of the
-// four explicitly named N6-only diagnostic families) or Unsupported (with a
+// four explicitly named diagnostic families) or Unsupported (with a
 // reason, every draw of it must be rejected by the caller). There is no
 // "other diagnostic" bucket.
 //
@@ -50,18 +50,6 @@
 // c7a64aa3...6e2f27), so the registers below are those of the real compile.
 // A different shader pack or macro set needs the table regenerated; the
 // matched R4 oracle (r4_static_material_oracle.h) detects the drift.
-//
-// Author: Mistral Vibe (mistral-large-4-0), 14 December 2026 (first version).
-// Repaired and extended by Claude Sonnet 5.5 (claude-sonnet-5-5), 14 December
-// 2026: sparse reflected stage layout, real recorder/uber rules, explicit
-// extras and Unsupported dispositions, live parameters, binding templates,
-// catalog append with rollback. N7 M1 static material resolver, Vulkan N7 M1
-// engine worker. The gloss contract it targets is level_gloss.h by GLM 5.3
-// Flash (Z.ai, T3 Code) with static parallax by Muse Spark (Meta, T3 Code);
-// the DX12 reference loader is by Muse Spark (Meta MSL, T3 Code).
-// Extended by Gemini 4 Hydrogen (Medium) (Google Antigravity), N71StaticDraw3,
-// 14 December 2026: glass Extra disposition (S_SET + strict_sorting true +
-// blending 1 + z_write false).
 
 #include <cmath>
 #include <cstddef>
@@ -110,8 +98,10 @@ inline bool selectQualityChecked(float cdistSq, float radius, float parallaxRang
 
 namespace detail {
 
+// Folds one ASCII upper-case letter to lower case.
 inline char foldAscii(char c) { return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c; }
 
+// Lower-cases an ASCII string.
 inline std::string lowerAscii(std::string_view text) {
     std::string out;
     out.reserve(text.size());
@@ -120,6 +110,7 @@ inline std::string lowerAscii(std::string_view text) {
     return out;
 }
 
+// Case-insensitive ASCII equality.
 inline bool equalNoCase(std::string_view a, std::string_view b) {
     if (a.size() != b.size())
         return false;
@@ -188,6 +179,7 @@ enum class BlenderClass : uint32_t {
     Other  // everything else: not a deferred static opaque candidate
 };
 
+// Decodes a shaders.ltx class name to its deferred blender class; Other when unknown.
 inline BlenderClass blenderClassFromName(std::string_view cls) {
     while (!cls.empty() && cls.back() == ' ')
         cls.remove_suffix(1);
@@ -299,8 +291,10 @@ public:
 // named extras or Unsupported).
 class LtxScripts final : public ScriptSource {
 public:
+    // Binds the resolver to one INI source.
     explicit LtxScripts(IniSource& ini) : ini_(ini) {}
 
+    // Reads one family section into a BlenderScript; false with a reason when a required key is missing.
     bool script(const std::string& familyLower, BlenderScript& out, std::string& reason) override {
         if (!ini_.hasSection(familyLower)) {
             reason = "shader_section_missing";
@@ -383,12 +377,14 @@ public:
     }
 
 private:
+    // Requires one INI key, failing with a reason when missing.
     bool need(const std::string& section, const char* key, std::string& reason) {
         if (ini_.hasKey(section, key))
             return true;
         reason = std::string("script_key_missing key=") + key;
         return false;
     }
+    // Strict decimal parse into uint32_t; false on empty, long or non-digit input.
     static bool parseU32(std::string_view text, uint32_t& out) {
         if (text.empty() || text.size() > 9)
             return false;
@@ -452,10 +448,12 @@ enum class Role : uint8_t {
     PuddlesNormal, PuddlesPerlin, PuddlesMask, RainSplash
 };
 
+// One reflected register/role pair; 0xff ends the list.
 struct LayoutStage {
     uint8_t stage = 0xff; // pixel register t#; 0xff ends the list
     Role role = Role::Base;
 };
+// Reflected stage layout of one classified PS name.
 struct Layout {
     const char* ps;
     LayoutStage stages[14];
@@ -491,6 +489,7 @@ inline constexpr Layout kLayouts[] = {
     {"deffer_impl_flat", {{0, Role::Base}}},
 };
 
+// Finds the reflected layout of a classified PS name, or null when unknown.
 inline const Layout* findLayout(std::string_view ps) {
     for (const Layout& layout : kLayouts)
         if (ps == layout.ps)
@@ -498,6 +497,7 @@ inline const Layout* findLayout(std::string_view ps) {
     return nullptr;
 }
 
+// Counts the reflected stages of a layout (up to the 0xff terminator).
 inline size_t layoutCount(const Layout& layout) {
     size_t n = 0;
     while (n < 14 && layout.stages[n].stage != 0xff)
@@ -522,6 +522,7 @@ struct Stage {
 
 // Why a stage index is consumed by the gloss/binding contract.
 enum class Use : uint8_t { Gloss, FoliageNormal, DetailImage, DetailCorrection, Height };
+// One stage index the binding consumes, with the role it must hold.
 struct Consumed {
     Use use = Use::Gloss;
     uint32_t stage = 0;
@@ -545,6 +546,7 @@ struct Variant {
     bool templateReady = false;
 };
 
+// Finds the variant stage with one register, or null when absent.
 inline const Stage* stageAt(const Variant& v, uint32_t stage) {
     for (const Stage& s : v.stages)
         if (s.stage == stage)
@@ -840,6 +842,7 @@ inline bool buildTemplate(Variant& v, const std::unordered_map<std::string, uint
     uint32_t req[4]{level_gloss::unused, level_gloss::unused, level_gloss::unused, level_gloss::unused};
     if (!level_gloss::stages(v.mode, req))
         return false;
+    // Looks up the catalog id of one consumed stage.
     const auto idOf = [&](uint32_t stage, uint32_t& id) {
         const Stage* s = stageAt(v, stage);
         if (!s)
@@ -898,6 +901,7 @@ enum class Status : uint8_t {
     Ok, NotReady, BadShader, Reserved, Extra, Unsupported, BadInput, SteepUnavailable, BindingInvalid
 };
 
+// Short stable name of a query status.
 inline const char* statusName(Status s) {
     switch (s) {
     case Status::Ok: return "ok";
@@ -949,11 +953,12 @@ inline Status makeBinding(const Variant& v, const LiveParams& live, size_t image
 // caller that meets a draw using them (they never become flat).
 enum class Disposition : uint8_t { Reserved, Opaque, Extra, Unsupported };
 
-// The only N6-only diagnostic families (N7.md material selection): water, the
+// The only diagnostic families (N7.md material selection): water, the
 // two transparent families, wallmark blend and glass. Exact lower-case family
 // names; no substring or prefix matching.
 enum class Extra : uint32_t { None, Water, Transparent, Wallmark, Glass };
 
+// Names the diagnostic family of a lower-case family, or None.
 inline Extra classifyExtra(std::string_view familyLower) {
     if (familyLower == "effects\\water")
         return Extra::Water;
@@ -982,6 +987,7 @@ inline bool extraConsistent(Extra extra, const BlenderScript& script) {
     }
 }
 
+// One resolved shader table entry: disposition plus both quality variants.
 struct Resolved {
     Disposition disp = Disposition::Reserved;
     Extra extra = Extra::None;
@@ -993,6 +999,7 @@ struct Resolved {
 
 // ---- the resolved generation -------------------------------------------------------
 
+// Resolved per-generation static material table with the catalog ids.
 struct Resolver {
     std::vector<Resolved> entries;                       // indexed by shader id
     std::unordered_map<std::string, uint32_t> nameToId;  // normalized name -> image id
@@ -1001,8 +1008,10 @@ struct Resolver {
     uint32_t opaqueCount = 0, extraCount = 0, unsupportedCount = 0;
     bool ready = false;
 
+    // Drops the whole resolved generation.
     void clear() { *this = Resolver{}; }
 
+    // Disposition of one shader id; Reserved past the end.
     Disposition disposition(uint32_t shaderId) const {
         return shaderId < entries.size() ? entries[shaderId].disp : Disposition::Reserved;
     }
@@ -1035,12 +1044,14 @@ struct Resolver {
         return Status::Ok;
     }
 
+    // One quality variant of an admitted shader; null when not opaque.
     const Variant* variant(uint32_t shaderId, Quality quality) const {
         if (admit(shaderId) != Status::Ok)
             return nullptr;
         return quality == Quality::HQ ? &entries[shaderId].hq : &entries[shaderId].lq;
     }
 
+    // Per-draw gloss binding of one admitted variant with live values applied.
     Status binding(uint32_t shaderId, Quality quality, const LiveParams& live,
                    level_gloss::Binding& out) const {
         const Status s = admit(shaderId);
@@ -1050,6 +1061,7 @@ struct Resolver {
                            imageCount, out);
     }
 
+    // Material word of one admitted variant.
     Status material(uint32_t shaderId, Quality quality, float& out) const {
         const Status s = admit(shaderId);
         if (s != Status::Ok)
@@ -1121,6 +1133,7 @@ inline bool build(Resolver& out, const std::vector<std::string>& rawShaders, Scr
     out.clear();
     error.clear();
     const size_t baseCount = catalogNames.size();
+    // Fails the build with one tag, rolling the catalog back and clearing out.
     const auto fail = [&](const std::string& tag) {
         catalogNames.resize(baseCount);
         out.clear();
@@ -1150,6 +1163,7 @@ inline bool build(Resolver& out, const std::vector<std::string>& rawShaders, Scr
             return fail(splitError + " shader=" + std::to_string(shaderId));
         const std::string familyLower = detail::lowerAscii(e.source.family);
 
+        // Marks one entry Unsupported with a reason, clearing its variants.
         const auto unsupported = [&](const std::string& reason) {
             e.disp = Disposition::Unsupported;
             e.reason = reason;

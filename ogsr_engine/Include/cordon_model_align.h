@@ -1,17 +1,11 @@
 #pragma once
-// N71Armed2 portable keyed alignment and validation helpers for the live
-// -level_model_inputs collector (cordon_model.h).
-//
-// Copyright / Credits:
-// Author: Gemini 4 Hydrogen (Medium), 15 December 2026.
-// N71Armed3 (Claude Sonnet 5.5, claude-sonnet-5-5, 15 December 2026) added the
-// portable pieces after the original alignment helpers: the insertion-time HUD
-// record lookup (renderable_HUD() is transient, so the flag is captured where
+// Portable keyed alignment and validation helpers for the live model-input
+// collector (cordon_model.h): the insertion-time HUD record lookup
+// (renderable_HUD() is transient, so the flag is captured where
 // rimp_select_sh_dynamic reads it), per-stream active-hemisphere checks, the
 // per-view plan (boot view: nothing; every other main view: weather + Direct;
-// sampled views: rehash + log) and the bounded pathless failure row.
-// N71Armed5 (Gemini 4 Hydrogen (Medium), 15 December 2026): portable
-// order-independent excluded forward-leaf digest helper.
+// sampled views: rehash + log), the bounded pathless failure row, and a
+// portable order-independent excluded forward-leaf digest helper.
 
 #include <algorithm>
 #include <cmath>
@@ -28,6 +22,7 @@
 namespace cordon_model_align
 {
 
+// One rigid leaf identity: object, lifetime, model, child, bone and mesh.
 struct RigidKey
 {
     uint32_t object = 0;
@@ -39,6 +34,7 @@ struct RigidKey
 
     friend bool operator==(const RigidKey&, const RigidKey&) = default;
 
+    // Strict order over every key word for canonical sorting.
     static bool less(const RigidKey& a, const RigidKey& b)
     {
         if (a.object != b.object) return a.object < b.object;
@@ -49,6 +45,7 @@ struct RigidKey
         return a.mesh < b.mesh;
     }
 
+    // True when both keys name the same leaf (bone and mesh excluded).
     static bool sameIdentity(const RigidKey& a, const RigidKey& b)
     {
         return a.object == b.object && a.lifetime == b.lifetime &&
@@ -56,6 +53,7 @@ struct RigidKey
     }
 };
 
+// One skinned leaf identity: object, lifetime, model, child and mesh.
 struct SkinKey
 {
     uint32_t object = 0;
@@ -66,6 +64,7 @@ struct SkinKey
 
     friend bool operator==(const SkinKey&, const SkinKey&) = default;
 
+    // Strict order over every key word for canonical sorting.
     static bool less(const SkinKey& a, const SkinKey& b)
     {
         if (a.object != b.object) return a.object < b.object;
@@ -75,6 +74,7 @@ struct SkinKey
         return a.mesh < b.mesh;
     }
 
+    // True when both keys name the same leaf (mesh excluded).
     static bool sameIdentity(const SkinKey& a, const SkinKey& b)
     {
         return a.object == b.object && a.lifetime == b.lifetime &&
@@ -82,11 +82,13 @@ struct SkinKey
     }
 };
 
+// Builds a RigidKey from a rigid draw.
 inline RigidKey rigidKeyOf(const level_rigid::Draw& d)
 {
     return RigidKey{d.object, d.lifetime, d.model, d.child, d.bone, d.mesh};
 }
 
+// Builds a SkinKey from a skin draw.
 inline SkinKey skinKeyOf(const level_skin::Draw& d)
 {
     return SkinKey{d.object, d.lifetime, d.model, d.child, d.mesh};
@@ -182,6 +184,7 @@ inline bool checkActiveHemiFaces(const std::vector<level_model_surface::Binding>
     return activeFacesOut > 0u;
 }
 
+// Fills a Direct from corner response values and an unscaled sun colour (sun.w is zero).
 inline void fillDirectValues(float lightsetupX, float lightsetupY, float florafixesX, float florafixesY,
                              float sunR, float sunG, float sunB, level_lighting::Direct& out)
 {
@@ -198,7 +201,7 @@ inline void fillDirectValues(float lightsetupX, float lightsetupY, float florafi
 }
 
 // ---------------------------------------------------------------------------
-// N71Armed3: HUD insertion records.
+// HUD insertion records.
 //
 // IRenderable::renderable_HUD() is transient: CHUDManager::Render_MAIN raises it
 // only around OnHUDDraw and clears it again before any hand list is traversed,
@@ -207,6 +210,7 @@ inline void fillDirectValues(float lightsetupX, float lightsetupY, float florafi
 // r_dsgraph_insert_dynamic. It is recorded there, keyed by the visual of the
 // current view only (an opaque pointer value, never dereferenced here), and
 // looked up when the same visual is accepted as a hand leaf.
+// One insertion-time HUD flag record, keyed by visual pointer.
 struct HudInsert
 {
     const void* visual = nullptr;
@@ -214,8 +218,10 @@ struct HudInsert
     bool hud = false; // root->renderable_HUD() exactly as passed to rimp_select_sh_dynamic
 };
 
+// Cap on insertion-time HUD records.
 constexpr size_t kMaxHudInserts = 512;
 
+// Bitwise float equality, NaN payloads included.
 inline bool sameBits(float a, float b)
 {
     return std::memcmp(&a, &b, sizeof(float)) == 0;
@@ -249,12 +255,14 @@ inline const char* resolveHudInsert(const std::vector<HudInsert>& inserts, bool 
 }
 
 // ---------------------------------------------------------------------------
-// N71Armed3: per-stream hemisphere check with a stream-specific token. Empty
+// Per-stream hemisphere check with a stream-specific token. Empty
 // streams are legal. A non-empty stream needs at least one active face
 // (CROS_impl::hemi_cube_smooth is zero at construction and only an update fills
 // it), and every word must be finite and >= 0.
+// Collector stream for diagnostics.
 enum class StreamKind : uint8_t { View = 0, Rigid, Skin, Hands, Weather };
 
+// Stream name for diagnostic rows.
 inline const char* streamName(StreamKind kind)
 {
     switch (kind)
@@ -288,10 +296,11 @@ inline const char* checkStreamHemi(StreamKind kind, const std::vector<level_mode
 }
 
 // ---------------------------------------------------------------------------
-// N71Armed3: what one committed main view prepares. Boot view: nothing (no
+// What one committed main view prepares. Boot view: nothing (no
 // material, no weather, no Direct). Every other main view (precache and
 // unsampled plays included): model streams, validated weather and an
 // explicitly active validated Direct. Sampled views additionally rehash and log.
+// Per-view preparation plan: boot views prepare nothing.
 struct ViewPlan
 {
     bool material = false;
@@ -301,6 +310,7 @@ struct ViewPlan
     bool log = false;
 };
 
+// Builds the preparation plan: boot views get nothing, sampled views rehash and log.
 inline ViewPlan planView(bool bootView, bool sampled)
 {
     ViewPlan plan;
@@ -330,10 +340,11 @@ inline bool committedMatches(bool valid, uint32_t committedDev, uint32_t committ
 }
 
 // ---------------------------------------------------------------------------
-// N71Armed3: bounded, pathless failure row. Only [a-z0-9_] survives in the token
+// Bounded, pathless failure row. Only [a-z0-9_] survives in the token
 // (everything else becomes '_', upper case is folded), at most kMaxTokenChars
 // characters, so a resolver error can never carry a file name, a path or a
 // texture name into the log.
+// Failure token length cap.
 constexpr size_t kMaxTokenChars = 48;
 
 inline std::string sanitizeToken(const char* token)
@@ -379,7 +390,7 @@ inline std::string formatFailure(StreamKind kind, uint32_t dev, bool hasOrdinal,
 }
 
 // ---------------------------------------------------------------------------
-// N71Armed5: order-independent digest of excluded forward world leaves.
+// Identity of one excluded forward world leaf for the order-independent digest.
 struct SkippedLeafKey
 {
     bool isRigid = false;
@@ -390,6 +401,7 @@ struct SkippedLeafKey
     uint64_t model = 0;
     uint32_t child = 0;
 
+    // Strict order over every key word.
     static bool less(const SkippedLeafKey& a, const SkippedLeafKey& b)
     {
         if (a.isRigid != b.isRigid) return !a.isRigid && b.isRigid;
@@ -402,6 +414,7 @@ struct SkippedLeafKey
     }
 };
 
+// FNV-1a digest over the sorted skip keys plus the excluded rigid/skin counts.
 inline uint64_t computeExcludedDigest(std::vector<SkippedLeafKey> keys, uint32_t excludedRigid, uint32_t excludedSkin)
 {
     std::stable_sort(keys.begin(), keys.end(), SkippedLeafKey::less);

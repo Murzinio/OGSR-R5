@@ -1,6 +1,5 @@
-// Engine-side helpers of the -vk_collect route (N7 V3a): static draw extras, the
+// Engine-side helpers of the -vk_collect route: static draw extras, the
 // sun caster capture and the removed-caster control. Standard C++20 only.
-// Author: Claude Sonnet 5.6 (claude-sonnet-5-6, Claude Code)
 #pragma once
 
 #include <cstdio>
@@ -71,6 +70,7 @@ inline constexpr uint32_t submittedSections = vk_frame::Section::wind | vk_frame
     vk_frame::Section::equipment | vk_frame::Section::emissive | vk_frame::Section::forward |
     vk_frame::Section::blended | vk_frame::Section::display;
 
+// Trims a view to the sections the module draws.
 inline vk_frame::View submittedView(vk_frame::View view, uint32_t allowed = submittedSections) noexcept
 {
     const auto trim = [allowed](uint32_t bit, auto*& pointer) {
@@ -97,6 +97,7 @@ struct StaticCounts
 {
     uint32_t cutoutTree = 0, cutoutStatic = 0, wind = 0;
 };
+// Counts cutout trees, cutout statics and wind draws.
 inline StaticCounts staticCounts(const level_view::View& view, const std::vector<vk_frame::StaticExtra>& extra)
 {
     std::vector<bool> tree(extra.size());
@@ -119,6 +120,7 @@ inline StaticCounts staticCounts(const level_view::View& view, const std::vector
 // comparison against the reference can find it.
 namespace detail
 {
+// Renumbers ordinals above the dropped gap.
 inline void closeOrdinalGap(level_shadow::Cascade& cascade, uint32_t gap) noexcept
 {
     for (auto& draw : cascade.statics)
@@ -150,6 +152,7 @@ inline bool dropTree(level_shadow::Cascade& cascade, int64_t visual, level_shado
     return false;
 }
 
+// Drops the first static matching the predicate and closes the gap.
 template <class Match>
 bool dropCaster(level_shadow::Cascade& cascade, level_shadow::Static& dropped, Match&& match)
 {
@@ -164,6 +167,7 @@ bool dropCaster(level_shadow::Cascade& cascade, level_shadow::Static& dropped, M
     return true;
 }
 
+// Drops the first static unconditionally.
 inline bool dropCaster(level_shadow::Cascade& cascade, level_shadow::Static& dropped)
 {
     return dropCaster(cascade, dropped, [](const level_shadow::Static&) { return true; });
@@ -189,6 +193,7 @@ inline int64_t dropVisual(const char* text) noexcept
     }
     return visual;
 }
+// Classifies the control text into a drop kind.
 inline DropKind dropKind(const char* text) noexcept
 {
     if (!*text)
@@ -200,6 +205,7 @@ inline DropKind dropKind(const char* text) noexcept
     return std::strcmp(text, ":cutout") ? DropKind::Unknown : DropKind::Cutout;
 }
 
+// Drops the selected caster from the cascade by kind.
 inline bool dropCaster(
     level_shadow::Cascade& cascade, const level_view::View& view, DropKind kind, level_shadow::Static& dropped,
     int64_t visual = -1)
@@ -231,23 +237,27 @@ struct CasterWords
 
 namespace detail
 {
+// Float bit pattern as a word.
 inline uint32_t bits(float value) noexcept
 {
     uint32_t word;
     std::memcpy(&word, &value, 4);
     return word;
 }
+// Appends count floats as words.
 inline void floats(const float* values, size_t count, std::vector<uint32_t>& out)
 {
     for (size_t i = 0; i < count; ++i)
         out.push_back(bits(values[i]));
 }
+// Appends one level draw in receipt word layout.
 inline void level(const vk_frame::LevelDraw& d, std::vector<uint32_t>& out)
 {
     out.insert(out.end(),
         {d.ordinal, d.visual, d.material, d.vb, d.ib, d.stride, d.baseVertex, d.vertexCount, d.firstIndex,
             d.indexCount, static_cast<uint32_t>(d.lod), d.set, d.mode, d.image, bits(d.alphaRef), d.uvOffset});
 }
+// Appends a uint64 as two words.
 inline void words64(uint64_t value, std::vector<uint32_t>& out)
 {
     out.push_back(static_cast<uint32_t>(value));
@@ -255,6 +265,7 @@ inline void words64(uint64_t value, std::vector<uint32_t>& out)
 }
 } // namespace detail
 
+// Packs one cascade into static/tree/model receipt words.
 inline CasterWords casterWords(const vk_frame::Frame& frame, const vk_frame::CasterGraph& graph)
 {
     CasterWords out;
@@ -370,6 +381,7 @@ inline bool resizeDrop(std::string_view token, bool comparison) noexcept
     return !comparison && token.substr(0, 11) == "view_extent";
 }
 
+// True when a rejected status on a droppable play frame drops the submit.
 inline bool dropSubmit(uint32_t status, uint32_t play, bool comparison) noexcept
 {
     return status == static_cast<uint32_t>(vk_frame::Status::Rejected) && dropPlay(play, comparison);
@@ -378,6 +390,7 @@ inline bool dropSubmit(uint32_t status, uint32_t play, bool comparison) noexcept
 // as a late drop (the next view cuts its history); a comparison run has lost a frame if it
 // was a play frame, and before play only counts it.
 enum class SkippedFrame { lateDrop, preplay, fatal };
+// Classifies a skipped submit: late drop, preplay or fatal.
 inline SkippedFrame skippedFrame(uint32_t play, bool comparison) noexcept
 {
     if (!comparison)

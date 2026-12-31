@@ -1,33 +1,29 @@
 #pragma once
-// CPU-only static draw selection for Vulkan N3.1 (diagnostic; no traversal yet).
-//
-// Author: Amazon Ergo 1.0 (model ID: us.amazon.ergo-1.0; provider: amazon-bedrock),
-// 13 December 2026.
-// AI-Model: Amazon Ergo 1.0 (us.amazon.ergo-1.0, amazon-bedrock).
+// CPU-only static draw selection (diagnostic; no traversal yet).
 //
 // The selector consumes an already decoded level_reader::Level and produces the
 // backend-neutral level_view::Draw list for the opaque static world. It reads
 // only normal-set geometry. It never mutates the level and never touches a
 // graphics device, a file, a window, or a private game asset.
 //
-// Material policy, derived from the DX12 N4 tested pin 459263f0c
+// Material policy, derived from the DX12 tested pin 459263f0c
 // (ogsr_engine/Layers/xrRenderPC_R4/level_texture_loader.h, buildSurfaceBindings,
 // the non-foliage surface mapping):
 //   * family is the ASCII-lowercased shader name before the first '/'.
-//   * terrain: family starts with "levels\l01_escape_" (N4 Kind::Terrain;
-//     this prefix is Cordon-specific, exactly as the DX12 N4 loader notes).
+//   * terrain: family starts with "levels\l01_escape_" (the DX12 loader's
+//     Kind::Terrain; this prefix is Cordon-specific, exactly as that loader notes).
 //   * buildings proxy: family is "default" or "def_shaders\def_vertex"
-//     (N4 Kind::Base). "Buildings" is a reporting proxy for every selected
+//     (the DX12 loader's Kind::Base). "Buildings" is a reporting proxy for every selected
 //     non-terrain opaque base draw, not a claim of semantic classification.
-//   * unsupported: every other material, including N4 Cutout
-//     ("def_shaders\def_aref_noblend", "flora\leaf_wave"), N4 Diagnostic,
+//   * unsupported: every other material, including Cutout
+//     ("def_shaders\def_aref_noblend", "flora\leaf_wave"), Diagnostic,
 //     the reserved empty shader, and the foliage-only Base families
-//     ("flora\trunk_wave", "def_shaders\def_objects_lod"). N3.1 has no
-//     foliage mode, so those last two stay unsupported as in DX12 N4 default
-//     surface mode.
+//     ("flora\trunk_wave", "def_shaders\def_objects_lod"). There is no
+//     foliage mode here, so those last two stay unsupported as in the DX12
+//     default surface mode.
 //
 // Accounting: structural means visual types 1 (hierarchy) and 6 (LOD), matching
-// Vulkan N1's HIERARCHY_TYPES. Every source visual is counted exactly once as
+// the shared HIERARCHY_TYPES. Every source visual is counted exactly once as
 // terrain, buildings, structural or unsupported. Selected type-0 visuals become
 // draws in stable source order with a contiguous ordinal starting at 0.
 //
@@ -50,6 +46,7 @@
 
 namespace vk_static {
 
+// One static draw selection: draws plus per-kind counts.
 struct Selection {
     std::vector<level_view::Draw> draws;
     uint32_t terrain = 0, buildings = 0, structural = 0, unsupported = 0;
@@ -57,16 +54,19 @@ struct Selection {
 
 namespace detail {
 
+// Fails with one message.
 inline bool fail(std::string& error, const std::string& message) {
     error = message;
     return false;
 }
 
+// Fails one visual with an id-prefixed reason.
 inline bool failVisual(std::string& error, uint32_t id, const char* reason) {
     error = "visual " + std::to_string(id) + ": " + reason;
     return false;
 }
 
+// Lower-cases an ASCII string.
 inline std::string lowerAscii(const std::string& text) {
     std::string out;
     out.reserve(text.size());
@@ -84,8 +84,10 @@ inline std::string familyOf(const level_reader::Shader& shader) {
     return lowerAscii(shader.raw.substr(0, shader.raw.find('/')));
 }
 
+// Static draw material class.
 enum class MaterialClass : uint8_t { Unsupported, Terrain, Building };
 
+// Classifies one shader by family: terrain, buildings proxy or unsupported.
 inline MaterialClass classifyMaterial(const level_reader::Shader& shader) {
     const std::string family = familyOf(shader);
     static const std::string terrainPrefix = "levels\\l01_escape_";
@@ -124,6 +126,7 @@ inline bool validateLayout(const level_reader::VertexBuffer& vb, uint32_t visual
     return true;
 }
 
+// True when stream 0 starts with a Float3 position at offset 0.
 inline bool hasFloat3Position0(const level_reader::VertexBuffer& vb) {
     level_geometry::VertexLayout layout{};
     layout.stride = vb.stride;
@@ -143,7 +146,7 @@ inline bool hasFloat3Position0(const level_reader::VertexBuffer& vb) {
     return level_view::hasPositionFloat3Stream0Offset0(layout);
 }
 
-// Validates the geometry of a visual whose material is in the N3.1 opaque set.
+// Validates the geometry of a visual whose material is in the opaque set.
 // Returns false only for malformed data; hasPosition reports the separate
 // "valid but not a Float3-position stream 0 offset 0 mesh" filter.
 inline bool validateCandidate(const level_reader::Level& level,
@@ -187,6 +190,7 @@ inline bool validateCandidate(const level_reader::Level& level,
     return true;
 }
 
+// Selects the opaque static draws of one decoded level.
 inline bool selectImpl(const level_reader::Level& level, Selection& out, std::string& error) {
     if (level.visuals.empty()) return fail(error, "level has no visuals");
     if (level.visuals.size() > static_cast<uint64_t>((std::numeric_limits<uint32_t>::max)())) {
@@ -213,7 +217,7 @@ inline bool selectImpl(const level_reader::Level& level, Selection& out, std::st
             ++out.unsupported;
             continue;
         }
-        // N3.1 selects the normal set only; an invalid normal set is a
+        // Only the normal set is selected here; an invalid normal set is a
         // valid-but-unsupported visual, not a reason to invent a draw.
         if (!visual.normal.ref.valid || !visual.normal.windows.empty()) {
             ++out.unsupported;

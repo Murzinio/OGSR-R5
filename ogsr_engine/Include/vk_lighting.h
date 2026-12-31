@@ -1,18 +1,17 @@
 #pragma once
-// N7 M1 portable lighting-input row formatting and stream helpers, shared by
+// Portable lighting-input row formatting and stream helpers, shared by
 // the Vulkan route (-vk_skin -level_hands -level_light_inputs) and the matched
 // R4 control (-r4_skin -r4_rigid_control -level_hands -level_light_inputs).
 // Self-contained: C++ standard library, level_lighting.h and level_live.h
 // (row helpers) only. No D3D, Vulkan or engine types appear here, so the row
 // grammar is unit tested without an engine build (tests/test_level_light_inputs.cpp).
 //
-// Ported and adapted from the DX12 N7 M1 producer core (level_lighting_bridge.h
-// at fcef15e26, lighting stream by Qwen3.8-Max, OpenAI, T3 Code). Differences,
-// all deliberate:
+// Ported and adapted from the DX12 producer core (level_lighting_bridge.h
+// at fcef15e26). Differences, all deliberate:
 //   * no command-line parsing and no Msg/logging here: the switch is parsed
 //     once by vk_startup::Select (-level_light_inputs) and the engine adapter
 //     (vk_lighting_bridge.h) owns the state and the Msg calls;
-//   * N6 Vulkan has a single main view (no PiP): every row is "main" and a pip
+//   * the Vulkan route has a single main view (no PiP): every row is "main" and a pip
 //     request is rejected by the adapter, never formatted here;
 //   * the LEVELIVE view row uses the existing level_live::formatViewLine
 //     grammar unchanged (dev play main sector generation w h draws digest16
@@ -28,16 +27,13 @@
 //                                                          LEVELIVE view row, bootViewLine)
 //   LEVELLIGHT error <token>                               (sticky fail closed)
 //
-// Author: Mistral Vibe (mistral-large-4-0), engine worker A, Vulkan N7 M1 first
-// slice, 14 December 2026. Stream contract: Qwen3.8-Max (OpenAI, T3 Code).
-// N7.1 boot fixes by Claude Sonnet 5.5 (Anthropic, claude-sonnet-5-5), 14 December 2026:
+// Boot and sector rules:
 //   * sectorToSigned: strict conversion of the native (full-width) engine sector id,
 //     whose invalid sentinel is the maximum of its unsigned type, to the signed
 //     LEVELIVE sector (-1 = unknown);
 //   * bootViewLine: the one LEVELIVE view row that must immediately precede every
 //     LEVELLIGHTBOOT row (play UINT32_MAX, sector -1, main), built by the unchanged
 //     level_live::formatViewLine from the real generation, size, draws and VP.
-// N7.2 sector boot alignment by Claude Sonnet 5.5 (Anthropic, claude-sonnet-5-5), 14 December 2026:
 //   * forceSectorLookupAtLoad: the pure rule for the loading-site RESET_SECTORS_HACK of the
 //     Vulkan world (an armed first load leaves it to R4's own post-precache request);
 //   * projectionDiagLine: one bounded, pathless diagnosis row for the first lighting stream
@@ -103,7 +99,7 @@ inline bool bootCandidate(
         identityProjection;
 }
 
-// [N7.2] Loading-site sector reset of the Vulkan world (VkLevelWorld::loadVisibility).
+// Loading-site sector reset of the Vulkan world (VkLevelWorld::loadVisibility).
 // R4's CRender::LoadSectors leaves last_sector_id invalid and does NOT request a forced
 // sector lookup; the only R4 request comes from CGamePersistent::OnFrame once precache has
 // finished. The default (unarmed) Vulkan route keeps its original forced lookup at load.
@@ -116,7 +112,7 @@ inline bool forceSectorLookupAtLoad(bool lightInputsArmed, bool reloading)
     return !lightInputsArmed || reloading;
 }
 
-// [N7.2] The one-time diagnosis row of the first lighting stream rejected for its projection
+// The one-time diagnosis row of the first lighting stream rejected for its projection
 // (token "projection_not_perspective"), so a wrong boot classification can be told from a
 // wrong projection source. Pathless: only counters, flags and hex words. Not a LEVELLIGHT
 // row (the strict row grammar is untouched). `projection` is the actual Device.mProject
@@ -170,6 +166,7 @@ struct GroupCounts
     uint32_t shadowed = 0;
 };
 
+// Counts the disjoint frozen groups of one validated stream.
 inline GroupCounts groupCounts(const level_lighting::Stream& stream)
 {
     GroupCounts counts{};
@@ -228,6 +225,7 @@ inline std::vector<std::string> dataLines(uint32_t dev, const level_lighting::St
     return lines;
 }
 
+// LEVELLIGHTBOOT row for the sanctioned boot view.
 inline std::string bootLine(uint32_t dev)
 {
     std::string line = "LEVELLIGHTBOOT ";
@@ -253,6 +251,7 @@ inline std::string bootViewLine(
         level_live::kUnknownSector, generation, width, height, draws, drawCount, viewProjection);
 }
 
+// LEVELLIGHT error row for a control-level failure.
 inline std::string errorLine(const char* token)
 {
     return std::string("LEVELLIGHT error ") + (token ? token : "unknown");

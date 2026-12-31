@@ -7,6 +7,7 @@
 
 namespace level_foliage_bindings
 {
+// One expected texture binding: shader stage plus texture name.
 struct Binding
 {
     uint32_t stage;
@@ -14,6 +15,7 @@ struct Binding
     constexpr bool operator==(const Binding&) const = default;
 };
 
+// True when actual covers expected up to order, every texture is non-empty and no stage repeats.
 inline bool matches(std::span<const Binding> expected, std::span<const Binding> actual)
 {
     if (!std::is_permutation(expected.begin(), expected.end(), actual.begin(), actual.end()))

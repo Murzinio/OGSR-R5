@@ -1,17 +1,13 @@
 #pragma once
-// N4.4 portable atmosphere sampling and canonical live-log rows.
-// Author: Amazon Ergo 1.0 (model ID: us.amazon.ergo-1.0; provider:
-// amazon-bedrock), 14 December 2026.
-// AI-Model: Amazon Ergo 1.0 (Bedrock US; us.amazon.ergo-1.0; amazon-bedrock).
+// Portable atmosphere sampling and canonical live-log rows.
 //
 // The producer fills Source once from the actual environment descriptor;
 // sample() copies those values into a zero-padded level_view::Atmosphere and
 // the existing level_atmosphere::validate is the only acceptance gate. The
-// LEVELSKY field order and float-bit formatting follow DX12 N4 M4
-// level_live_bridge.h at 459263f0c (atmosphere additions by Qwen4 35B-A3B
-// UD-Q6_K_XL, Modal, T3 Code). The formatter and diagnostic filter are shared
-// by R4 and Vulkan so their LEVELSKY, CORDONVP, CORDONGAP and CORDONGAPS rows
-// cannot drift.
+// LEVELSKY field order and float-bit formatting follow the DX12
+// level_live_bridge.h at 459263f0c. The formatter and diagnostic filter are
+// shared by R4 and Vulkan so their LEVELSKY, CORDONVP, CORDONGAP and CORDONGAPS
+// rows cannot drift.
 
 #include <charconv>
 #include <cmath>
@@ -26,6 +22,7 @@
 
 namespace vk_atmosphere
 {
+// Sampled atmosphere values from one environment descriptor.
 struct Source
 {
     float sky[3]{};
@@ -37,6 +34,7 @@ struct Source
     float ambient[3]{};
 };
 
+// One diagnostic draw record.
 struct Diagnostic
 {
     uint32_t ordinal = 0;
@@ -44,6 +42,7 @@ struct Diagnostic
     uint32_t material = 0;
 };
 
+// Appends a decimal uint32.
 inline void appendU32(std::string& line, uint32_t value)
 {
     char text[10];
@@ -51,6 +50,7 @@ inline void appendU32(std::string& line, uint32_t value)
     line.append(text, result.ptr);
 }
 
+// Appends a float as 8 lowercase hex digits of its bits.
 inline void appendHex8(std::string& line, float value)
 {
     uint32_t bits = 0;
@@ -80,6 +80,7 @@ inline level_view::Atmosphere sample(const Source& source)
     return a;
 }
 
+// Samples and validates; false clears out and fills error.
 inline bool capture(const Source& source, level_view::Atmosphere& out, std::string& error)
 {
     level_view::Atmosphere value = sample(source);
@@ -135,6 +136,7 @@ inline std::string vpLine(uint32_t deviceFrame, const float* viewProjection)
     return line;
 }
 
+// True when all 16 view-projection words are finite; error names the failure.
 inline bool finiteViewProjection(const float* viewProjection, std::string& error)
 {
     error.clear();
@@ -154,6 +156,7 @@ inline bool finiteViewProjection(const float* viewProjection, std::string& error
     return true;
 }
 
+// CORDONGAP row for one diagnostic record.
 inline std::string gapLine(uint32_t deviceFrame, const Diagnostic& row)
 {
     std::string line = "CORDONGAP ";
@@ -167,6 +170,7 @@ inline std::string gapLine(uint32_t deviceFrame, const Diagnostic& row)
     return line;
 }
 
+// CORDONGAPS row with the diagnostic count.
 inline std::string gapsLine(uint32_t deviceFrame, uint32_t count)
 {
     std::string line = "CORDONGAPS ";

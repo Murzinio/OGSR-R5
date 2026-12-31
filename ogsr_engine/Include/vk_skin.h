@@ -1,5 +1,5 @@
 #pragma once
-// N6.2 portable dynamic skinned-draw producer core, shared by the Vulkan route
+// Portable dynamic skinned-draw producer core, shared by the Vulkan route
 // (-vk_skin) and the R4 control (-r4_skin). Self-contained: C++ standard
 // library, level_rigid.h (modelHash), level_skin.h, vk_rigid.h (FNV helpers) and
 // the borrowed-pointer ABI structs of vk_game_api.h only. No D3D, Vulkan or
@@ -7,10 +7,8 @@
 // history, key hashing, issue matching and ABI 9 marshalling contract is unit
 // tested without an engine build (tests/test_vk_skin.cpp).
 //
-// Ported and adapted from the DX12 N6 M2 producer (level_skin_bridge.h and
-// r4_draw_capture.cpp at 070a99a90; DeepSeek V4.1 Flash 1017 for the producer
-// and packing core, Muse Spark 1.3 for the independent R4 observer, MiMo
-// V2.6 Pro for level_skin.h). Differences, all deliberate (same as vk_rigid.h):
+// Ported and adapted from the DX12 producer (level_skin_bridge.h and
+// r4_draw_capture.cpp at 070a99a90). Differences, all deliberate (same as vk_rigid.h):
 //   * no command-line parsing or logging here: the engine adapter
 //     (cordon_skin.h) owns the gate, the thread and the Msg calls;
 //   * the candidate set is the structural multi-bone set taken from the rigid
@@ -29,9 +27,6 @@
 //   LEVELSKINISSUE <dev> main <issued> <keyDigest16>        (R4 control only)
 // selected is the draw count of the view and always equals the LEVELRIGID multi
 // count of the same view.
-//
-// Author: Claude Sonnet 5.5 (Anthropic, claude-sonnet-5-5), 14 December 2026.
-// AI-Model: Claude Sonnet 5.5 (claude-sonnet-5-5).
 
 #include <algorithm>
 #include <array>
@@ -66,11 +61,11 @@ constexpr uint32_t kMaxBones = 128u;
 constexpr uint32_t kMaxRows = 65536u;
 
 // ---------------------------------------------------------------------------
-// Capture selection. The N5 wall samples are the stock list of
+// Capture selection. The wall samples are the stock list of
 // cordon_live::capturePlay; the copy here is pinned by tests/test_vk_skin.cpp
 // and must follow it. With skin off nothing here is consulted (the stock
 // switch in cordon_live.h stays untouched). With skin on:
-//   * wall route (default): the N5 samples plus play 251 (the adjacent play the
+//   * wall route (default): the wall samples plus play 251 (the adjacent play the
 //     rigid history needs);
 //   * -skin_actor_route (supplemental route): exactly the actor samples below
 //     and nothing else, to bound disk use on the second route.
@@ -85,6 +80,7 @@ inline bool n5Sample(int play)
     }
 }
 
+// True for actor-route supplemental samples.
 inline bool actorRouteSample(int play)
 {
     switch (play)
@@ -109,8 +105,7 @@ inline int capturePlay(int play, bool actorRoute)
 // ---------------------------------------------------------------------------
 // Packing core: the exact float expressions FSkinned.cpp uses when it builds
 // vertHW_1W..4W, kept free of engine types so the producer and a CPU test share
-// one implementation. Nothing here allocates or reads state. (DeepSeek V4.1
-// Flash 1017, level_skin_bridge.h at 070a99a90; moved here unchanged.)
+// one implementation. Nothing here allocates or reads state.
 namespace core
 {
 
@@ -289,6 +284,7 @@ inline bool packVertex(const float position[3], const float normal[3], const uin
 //     level_skin::validate recomputes the hash of every referenced mesh in each
 //     view and compares it with Draw::mesh, so a mutated mesh fails the view.
 // The cache lives for one level generation and is dropped on level load/unload.
+// Cache key: replica block identity plus sizes and influence count.
 struct GeometryKey
 {
     const void* vertexBlock = nullptr;
@@ -300,6 +296,7 @@ struct GeometryKey
     friend bool operator==(const GeometryKey&, const GeometryKey&) = default;
 };
 
+// FNV-1a hash of the cache key.
 struct GeometryKeyHash
 {
     size_t operator()(const GeometryKey& key) const
@@ -321,6 +318,7 @@ struct GeometryKeyHash
     }
 };
 
+// One cached immutable geometry with its hash and joint bound.
 struct Geometry
 {
     std::shared_ptr<const level_skin::Mesh> mesh;
@@ -329,6 +327,7 @@ struct Geometry
     std::shared_ptr<const void> hold; // owns the blocks named by the key
 };
 
+// Immutable geometry cache for one level generation.
 class GeometryCache
 {
 public:
@@ -345,6 +344,7 @@ public:
             return nullptr;
         return &g;
     }
+    // True when the cache holds kMaxGeometry entries.
     bool full() const { return entries_.size() >= kMaxGeometry; }
     // Stores a freshly built mesh. Computes the hash and the joint bound here so
     // callers cannot skip them. nullptr when the cache is full.
@@ -366,7 +366,9 @@ public:
         g.hold = std::move(hold);
         return &(entries_[key] = std::move(g));
     }
+    // Drops the whole cache.
     void clear() { entries_.clear(); }
+    // Cached geometry count.
     size_t size() const { return entries_.size(); }
 
 private:
@@ -393,6 +395,7 @@ struct Candidate
     std::vector<level_skin::Bone> palette; // boneCount rows, boneCount = palette.size()
 };
 
+// Per-view offered/selected counters.
 struct Counters
 {
     uint32_t offered = 0;  // multi-bone candidates offered by the traversal
@@ -413,6 +416,7 @@ inline bool drawKeyLess(const level_skin::Draw& a, const level_skin::Draw& b)
 class Collector
 {
 public:
+    // Opens one view. False when one is already open.
     bool begin(uint32_t generation, uint32_t dev)
     {
         if (open_)
@@ -425,11 +429,13 @@ public:
         stream_ = level_skin::Stream{};
         return true;
     }
+    // Open state, device frame, failure token and counters.
     bool open() const { return open_; }
     uint32_t dev() const { return dev_; }
     const char* failure() const { return failed_; }
     const Counters& counters() const { return counters_; }
 
+    // Drops an open view without publishing anything.
     void cancel()
     {
         open_ = false;
@@ -559,6 +565,7 @@ private:
     level_skin::Stream stream_{};
 };
 
+// Draws with history set.
 inline uint32_t historyCount(const level_skin::Stream& stream)
 {
     uint32_t n = 0;
@@ -583,6 +590,7 @@ struct IssueRow
     std::vector<uint32_t> palette;
 };
 
+// Float bit pattern as a word.
 inline uint32_t floatBits(float v)
 {
     uint32_t bits = 0;
@@ -590,6 +598,7 @@ inline uint32_t floatBits(float v)
     return bits;
 }
 
+// Builds the key row of one draw.
 inline IssueRow keyRow(const level_skin::Draw& d, uint32_t ordinal)
 {
     IssueRow r;
@@ -613,6 +622,7 @@ inline IssueRow keyRow(const level_skin::Draw& d, uint32_t ordinal)
     return r;
 }
 
+// FNV-1a over key rows in stream order.
 inline uint64_t hashRows(const std::vector<IssueRow>& rows)
 {
     uint64_t h = vk_rigid::kFnvOffset;
@@ -639,17 +649,20 @@ inline uint64_t keyHash(const level_skin::Stream& stream)
     return hashRows(rows);
 }
 
+// LEVELSKIN row for the counters, history and digests.
 inline std::string skinLine(uint32_t dev, uint32_t selected, uint32_t history, uint64_t digest, uint64_t keyDigest)
 {
     return "LEVELSKIN " + std::to_string(dev) + " main " + std::to_string(selected) + " " + std::to_string(history) + " " +
         vk_rigid::hex16(digest) + " " + vk_rigid::hex16(keyDigest);
 }
 
+// LEVELSKINISSUE row for the issued count and hash.
 inline std::string issueLine(uint32_t dev, uint32_t issued, uint64_t hash)
 {
     return "LEVELSKINISSUE " + std::to_string(dev) + " main " + std::to_string(issued) + " " + vk_rigid::hex16(hash);
 }
 
+// LEVELSKINISSUE error row for a failed issue check.
 inline std::string issueErrorLine(uint32_t dev, const char* token)
 {
     return "LEVELSKINISSUE error " + std::to_string(dev) + " main " + (token ? token : "unknown");
@@ -725,6 +738,7 @@ inline const char* matchIssued(const level_skin::Stream& selected, const std::ve
 // callee must never read (count is 0); it is shared and immutable.
 inline const vk_game::SkinDraw kEmptySkinSentinel{};
 
+// Non-null draw pointer even for an empty stream.
 inline const vk_game::SkinDraw* skinPointer(const std::vector<vk_game::SkinDraw>& draws)
 {
     return draws.empty() ? &kEmptySkinSentinel : draws.data();
