@@ -49,7 +49,7 @@ struct Inv {
 };
 struct Scope { unsigned first, count, submitted; };
 Record records[maxRecords];
-Scope scopes[4];
+Scope scopes[2];
 Inv invs[maxRecords];
 r4level::Selection leafSel;
 bool inventoryMode;
@@ -73,14 +73,13 @@ unsigned tables[5][tableSize], ids[5][maxRecords], nextIds[5];
 const void* visualKeys[tableSize];
 unsigned visualIds[tableSize], visualCount;
 bool visualTableReady;
-bool checked, enabled, done, active, inView, inGraph, inLeaf, mainView, stationaryMode, snapshotMode;
-bool lightMode, lightArmed, lightIssued, freezePip, lensMode, inLens, linkMode, sourceArmed, motionMode, motionPending;
-bool mainOnlyMode; // -r4_main_only reserves the two PiP slots without exporting them.
+bool checked, enabled, done, active, inView, inGraph, inLeaf, stationaryMode, snapshotMode;
+bool lightMode, lightArmed, lightIssued, motionMode, motionPending;
+bool legacyMainOnlyFlag;
 bool boundsMode, leafHasBox;
 float leafBox[6];
 unsigned motionFrame;
-unsigned lensOrdinal;
-unsigned pipCount, captureFrame, scopeCount, recordCount;
+unsigned mainCount, captureFrame, scopeCount, recordCount;
 unsigned drawOffset = 64;
 const void *leafVisual, *leafPass;
 unsigned leafPassIndex;
@@ -91,9 +90,7 @@ void fail(const char* reason);
 void noteDyn(unsigned baseV, unsigned startI, unsigned indexCount) {
     if (dynCount == r4dyninv::kMaxDraw || !scopeCount) { fail("dyn_overflow"); return; }
     r4dyninv::Entry& e = dynInvs[dynCount++];
-    e.view = mainView ? 1u : 0u;
-    e.scope = scopeCount - 1;
-    e.ordinal = recordCount - 1 - scopes[e.scope].first;
+    e.ordinal = recordCount - 1 - scopes[scopeCount - 1].first;
     e.type = dynPending.type; e.pass = dynPending.pass;
     e.count = indexCount; e.base = baseV; e.start = startI;
     e.lod = dynPending.lod; e.xfp = dynPending.xfp;
@@ -116,19 +113,20 @@ void init() {
     int argc = 0;
     auto argv = CommandLineToArgvW(GetCommandLineW(), &argc);
     if (!argv) { fail("arguments"); return; }
-    bool capture = false, conflict = false, offsetSeen = false, invalid = false, snapshot = false, light = false, pip = false, lens = false, link = false, motion = false, ordered = false, bounds = false, inventory = false;
+    bool capture = false, conflict = false, offsetSeen = false, invalid = false, snapshot = false, light = false, retiredMode = false, motion = false, ordered = false, bounds = false, inventory = false;
     for (int i = 1; i < argc; ++i) {
         if (std::wcscmp(argv[i], L"-r4_draw_capture") == 0) capture = true;
-        else if (std::wcscmp(argv[i], L"-r4_main_only") == 0) mainOnlyMode = true;
+        else if (std::wcscmp(argv[i], L"-r4_main_only") == 0) legacyMainOnlyFlag = true;
         else if (std::wcscmp(argv[i], L"-r4_bounds") == 0) bounds = true;
         else if (std::wcscmp(argv[i], L"-r4_level_inventory") == 0) inventory = true;
         else if (std::wcscmp(argv[i], L"-r4_snapshot") == 0) snapshot = true;
         else if (std::wcscmp(argv[i], L"-r4_freeze_motion") == 0) motion = true;
         else if (std::wcscmp(argv[i], L"-r4_ordered") == 0) ordered = true;
         else if (std::wcscmp(argv[i], L"-r4_freeze_light") == 0) light = true;
-        else if (std::wcscmp(argv[i], L"-r4_freeze_pip") == 0) pip = true;
-        else if (std::wcscmp(argv[i], L"-r4_freeze_lens") == 0) lens = true;
-        else if (std::wcscmp(argv[i], L"-r4_freeze_link") == 0) link = true;
+        // Reject old scope requests so a main-view archive cannot be mistaken for their evidence.
+        else if (std::wcscmp(argv[i], L"-r4_freeze_pip") == 0 ||
+            std::wcscmp(argv[i], L"-r4_freeze_lens") == 0 ||
+            std::wcscmp(argv[i], L"-r4_freeze_link") == 0) retiredMode = true;
         else if (std::wcscmp(argv[i], L"-r4_capture") == 0) conflict = true;
         else if (std::wcscmp(argv[i], L"-r4_stationary") == 0) stationaryMode = true;
         else if (std::wcscmp(argv[i], L"-r4_draw_offset") == 0) {
@@ -146,11 +144,12 @@ void init() {
         }
     }
     LocalFree(argv);
-    lightMode = light; freezePip = pip; lensMode = lens; linkMode = link; motionMode = motion;
-    r4freeze::configure(capture && stationaryMode && snapshot && !conflict && !invalid && !(motion && ordered), light, pip, lens, link, motion);
-    if (motion && (!capture || !stationaryMode || !snapshot || conflict || invalid || ordered || light || pip || lens || link)) { fail("motion_configuration"); return; }
+    lightMode = light; motionMode = motion;
+    r4freeze::configure(capture && stationaryMode && snapshot && !conflict && !invalid && !(motion && ordered), light, motion, retiredMode);
+    if (retiredMode) { fail("retired_scope_capture"); return; }
+    if (motion && (!capture || !stationaryMode || !snapshot || conflict || invalid || ordered || light)) { fail("motion_configuration"); return; }
     if (invalid || (offsetSeen && (!capture || !stationaryMode))) { fail("draw_offset"); return; }
-    if (mainOnlyMode && (!capture || !inventory || !snapshot || !stationaryMode || !ordered || motion || light || pip || lens || link)) {
+    if (legacyMainOnlyFlag && (!capture || !inventory || !snapshot || !stationaryMode || !ordered || motion || light)) {
         fail("main_only_configuration"); return;
     }
     if (!capture) { if (inventory) fail("level_inventory_configuration"); return; }
@@ -221,70 +220,63 @@ unsigned internVisual(const void* visual) {
 // scope (fallbacks included) in capture order, so they align with R4DRAW lines.
 void exportInventory() {
     r4level::beginBlock("draw", captureFrame);
-    unsigned total = 0;
-    for (unsigned s = 0; s < 4; s += 2) { // static scopes only
-        const Scope& scope = scopes[s];
-        for (unsigned i = scope.first; i < scope.first + scope.count; ++i) {
-            const Record& r = records[i];
-            const Inv& v = invs[i];
-            char tail[256];
-            r4level::describe(tail, sizeof(tail), v.visual, v.sel, v.baseV, v.startI, v.count);
-            Msg("LEVELINV draw %s %u %u %s %u %s", s < 2 ? "pip" : "main", i - scope.first,
-                r.reason ? 0u : internVisual(r.visual), r.reason ? r.reason : "ok", v.passIndex, tail);
-            ++total;
-        }
+    const Scope& scope = scopes[0];
+    for (unsigned i = scope.first; i < scope.first + scope.count; ++i) {
+        const Record& r = records[i];
+        const Inv& v = invs[i];
+        char tail[256];
+        r4level::describe(tail, sizeof(tail), v.visual, v.sel, v.baseV, v.startI, v.count);
+        Msg("LEVELINV draw main %u %u %s %u %s", i - scope.first,
+            r.reason ? 0u : internVisual(r.visual), r.reason ? r.reason : "ok", v.passIndex, tail);
     }
-    r4level::endBlock("draw", captureFrame, total);
+    r4level::endBlock("draw", captureFrame, scope.count);
 }
 // DYNINV side records for actual dynamic submissions, in real order. Dynamic
-// scopes only (1 = pip, 3 = main); static scopes are covered by LEVELINV above.
+// scope only; the static scope is covered by LEVELINV above.
 // Ordinals match the scope record index, fallbacks included. Fields: view,
 // ordinal, visual type, pass, index count, base vertex, start index, LOD bits,
 // transform fingerprint, model digest, level material id, gameplay object id,
 // model name, world translation; explicit `unknown` wherever unavailable.
 void exportDynInv() {
     Msg("DYNINV begin draw %u %u", captureFrame, dynCount);
-    for (unsigned s = 1; s < 4; s += 2) {
-        for (unsigned i = 0; i < dynCount; ++i) {
-            const r4dyninv::Entry& e = dynInvs[i];
-            if (e.scope != s) continue;
-            unsigned lodBits;
-            std::memcpy(&lodBits, &e.lod, sizeof lodBits);
-            char xfp[16], dig[16], mat[16], obj[16];
-            if (e.xfp == r4dyninv::kUnknown) std::strcpy(xfp, "unknown");
-            else std::snprintf(xfp, sizeof xfp, "%08x", e.xfp);
-            if (e.digestValue == r4dyninv::kUnknown) std::strcpy(dig, "unknown");
-            else std::snprintf(dig, sizeof dig, "%08x", e.digestValue);
-            if (!e.material) std::strcpy(mat, "unknown");
-            else std::snprintf(mat, sizeof mat, "%u", e.material);
-            if (e.object == r4dyninv::kUnknown) std::strcpy(obj, "unknown");
-            else std::snprintf(obj, sizeof obj, "%u", e.object);
-            Msg("DYNINV draw %s %u %u %u %u %u %u %08x %s %s %s %s %s %.3f %.3f %.3f",
-                e.view ? "main" : "pip", e.ordinal, e.type, e.pass, e.count, e.base, e.start,
-                lodBits, xfp, dig, mat, obj, e.model[0] ? e.model : "unknown",
-                e.trans[0], e.trans[1], e.trans[2]);
-            if (e.hasMatrix)
-                Msg("DYNMAT draw %s %u %08x %08x %08x %08x %08x %08x %08x %08x %08x %08x %08x %08x %08x %08x %08x %08x",
-                    e.view ? "main" : "pip", e.ordinal,
-                    e.matrix[0], e.matrix[1], e.matrix[2], e.matrix[3], e.matrix[4], e.matrix[5],
-                    e.matrix[6], e.matrix[7], e.matrix[8], e.matrix[9], e.matrix[10], e.matrix[11],
-                    e.matrix[12], e.matrix[13], e.matrix[14], e.matrix[15]);
-            else
-                Msg("DYNMAT draw %s %u unknown", e.view ? "main" : "pip", e.ordinal);
-        }
+    for (unsigned i = 0; i < dynCount; ++i) {
+        const r4dyninv::Entry& e = dynInvs[i];
+        unsigned lodBits;
+        std::memcpy(&lodBits, &e.lod, sizeof lodBits);
+        char xfp[16], dig[16], mat[16], obj[16];
+        if (e.xfp == r4dyninv::kUnknown) std::strcpy(xfp, "unknown");
+        else std::snprintf(xfp, sizeof xfp, "%08x", e.xfp);
+        if (e.digestValue == r4dyninv::kUnknown) std::strcpy(dig, "unknown");
+        else std::snprintf(dig, sizeof dig, "%08x", e.digestValue);
+        if (!e.material) std::strcpy(mat, "unknown");
+        else std::snprintf(mat, sizeof mat, "%u", e.material);
+        if (e.object == r4dyninv::kUnknown) std::strcpy(obj, "unknown");
+        else std::snprintf(obj, sizeof obj, "%u", e.object);
+        Msg("DYNINV draw main %u %u %u %u %u %u %08x %s %s %s %s %s %.3f %.3f %.3f",
+            e.ordinal, e.type, e.pass, e.count, e.base, e.start,
+            lodBits, xfp, dig, mat, obj, e.model[0] ? e.model : "unknown",
+            e.trans[0], e.trans[1], e.trans[2]);
+        if (e.hasMatrix)
+            Msg("DYNMAT draw main %u %08x %08x %08x %08x %08x %08x %08x %08x %08x %08x %08x %08x %08x %08x %08x %08x",
+                e.ordinal,
+                e.matrix[0], e.matrix[1], e.matrix[2], e.matrix[3], e.matrix[4], e.matrix[5],
+                e.matrix[6], e.matrix[7], e.matrix[8], e.matrix[9], e.matrix[10], e.matrix[11],
+                e.matrix[12], e.matrix[13], e.matrix[14], e.matrix[15]);
+        else
+            Msg("DYNMAT draw main %u unknown", e.ordinal);
     }
     Msg("DYNINV end draw %u %u", captureFrame, dynCount);
 }
-void exportPair() {
+void exportFrame() {
     std::memset(visualKeys, 0, sizeof(visualKeys));
     visualCount = 0;
     visualTableReady = true;
     std::memset(tables, 0, sizeof(tables));
     std::memset(nextIds, 0, sizeof(nextIds));
     Msg("R4DRAW begin %u", captureFrame);
-    for (unsigned s = mainOnlyMode ? 2u : 0u; s < 4; ++s) {
+    for (unsigned s = 0; s < 2; ++s) {
         const Scope& scope = scopes[s];
-        Msg("R4DRAW scope %s %s %u", s < 2 ? "pip" : "main", s % 2 ? "dynamic" : "static", scope.submitted);
+        Msg("R4DRAW scope main %s %u", s % 2 ? "dynamic" : "static", scope.submitted);
         for (unsigned i = scope.first; i < scope.first + scope.count; ++i) {
             const Record& r = records[i];
             if (r.reason) { Msg("R4DRAW fallback %s", r.reason); continue; }
@@ -311,33 +303,28 @@ bool selected(unsigned frame) {
         (frame == r4_stationary::startFrame + drawOffset || (motionMode && frame == r4_stationary::startFrame + drawOffset + 1));
 }
 bool snapshotEnabled() { return snapshotMode; }
-bool mainOnly() { return mainOnlyMode; }
 bool levelInventory() { init(); return inventoryMode; }
 void levelSelect(const r4level::Selection& s) { if (inventoryMode && active && inLeaf) leafSel = s; }
 unsigned objectId(const void* visual) { return internVisual(visual); }
-void begin(unsigned frame, bool pip) {
+void begin(unsigned frame) {
     init();
     if (!enabled || done) return;
-    if (active) {
-        if (!inView && scopeCount == 2 && !pip && frame == captureFrame) { inView = mainView = true; return; }
-        fail("interrupted_frame"); return;
-    }
-    if (mainOnlyMode && pip) { fail("unexpected_pip"); return; }
-    if (!mainOnlyMode && !pip) return;
+    if (active) { fail("interrupted_frame"); return; }
     if (stationaryMode) {
         if (!r4_stationary::startFrame || frame != r4_stationary::startFrame + drawOffset + (motionMode && motionFrame ? 1 : 0)) return;
-    } else if (++pipCount < 60) return;
-    active = inView = true; mainView = mainOnlyMode;
-    captureFrame = frame; scopeCount = mainOnlyMode ? 2u : 0u; recordCount = 0;
+    } else if (++mainCount < 60) return;
+    // OGSR submits one main view, so start directly at its static graph.
+    active = inView = true;
+    lightArmed = lightIssued = false;
+    captureFrame = frame; scopeCount = 0; recordCount = 0;
     dynCount = 0; dynOpen = false;
     if (motionMode && !motionFrame) { motionFrame = frame; Msg("R4MOTION begin %u", frame); }
     std::memset(scopes, 0, sizeof(scopes));
 }
 void graph(bool dynamic) {
     if (!active) return;
-    if (!inView || inGraph || inLeaf || scopeCount >= 4 ||
-        (scopeCount % 2 != static_cast<unsigned>(dynamic)) ||
-        (mainView ? scopeCount < 2 : scopeCount >= 2)) { fail("graph_state"); return; }
+    if (!inView || inGraph || inLeaf || scopeCount >= 2 ||
+        scopeCount != static_cast<unsigned>(dynamic)) { fail("graph_state"); return; }
     scopes[scopeCount].first = recordCount;
     ++scopeCount; inGraph = true;
 }
@@ -427,52 +414,21 @@ bool indexed(const void* vb, const void* ib, const void* layout, unsigned stride
     return snapshotMode && !r.reason && recordCount != before;
 }
 bool freezeCandidate(unsigned& frame, unsigned& ordinal, bool& eligible) {
-    if (lightMode || lensMode || !active || !inGraph || (!motionMode && scopeCount != (freezePip ? 1u : 3u)) || (motionMode && scopeCount != 1 && scopeCount != 3) || !recordCount) return false;
+    if (lightMode || !active || !inGraph || scopeCount != 1 || !recordCount) return false;
     frame = captureFrame;
-    ordinal = scopes[motionMode ? (scopeCount == 1 ? 0 : 2) : (freezePip ? 0 : 2)].submitted;
+    ordinal = scopes[0].submitted;
     eligible = snapshotMode && !records[recordCount - 1].reason;
     return true;
 }
-void armSource(unsigned frame) {
-    if (!linkMode || !active) return;
-    if (!inView || mainView || inGraph || inLeaf || scopeCount != 2 || frame != captureFrame || sourceArmed) {
-        r4freeze::rejectLink(); return;
-    }
-    sourceArmed = true;
-}
-bool sourceCandidate(unsigned& frame, unsigned topology, unsigned count, unsigned start, unsigned base, unsigned instances) {
-    if (!sourceArmed) return false;
-    sourceArmed = false;
-    if (!active || !inView || mainView || inGraph || inLeaf || scopeCount != 2 ||
-        topology != 4 || count != 3 || start != 0 || base != 0 || instances != 0) {
-        r4freeze::rejectLink(); return false;
-    }
-    frame = captureFrame; return true;
-}
-void disarmSource() { if (sourceArmed) { sourceArmed = false; r4freeze::rejectLink(); } }
-void beginLens(unsigned frame) {
-    if (lensMode && active && inView && mainView && !inGraph && !inLeaf && scopeCount == 4 && frame == captureFrame) {
-        inLens = true;
-        lensOrdinal = 0;
-    }
-}
-void endLens() { inLens = false; }
-bool lensActive() { return inLens; }
-bool lensCandidate(unsigned& frame, unsigned& ordinal) {
-    if (!inLens) return false;
-    frame = captureFrame;
-    ordinal = lensOrdinal++;
-    return true;
-}
 void armLight(bool immediate) {
-    if (!lightMode || !active || !inView || !mainView || inGraph || inLeaf || scopeCount != 4) return;
+    if (!lightMode || !active || !inView || inGraph || inLeaf || scopeCount != 2) return;
     if (!immediate || lightArmed || lightIssued) { r4freeze::rejectLight(); return; }
     lightArmed = true;
 }
 bool lightCandidate(unsigned& frame, unsigned topology, unsigned count, unsigned start, unsigned base, unsigned instances) {
     if (!lightArmed) return false;
     lightArmed = false;
-    if (!active || !inView || !mainView || inGraph || inLeaf || scopeCount != 4 ||
+    if (!active || !inView || inGraph || inLeaf || scopeCount != 2 ||
         topology != 4 || count != 3 || start != 0 || base != 0 || instances != 0) {
         r4freeze::rejectLight(); return false;
     }
@@ -494,18 +450,17 @@ void nonIndexed() {
 }
 void finish() {
     if (!active) return;
-    if (!inView || inGraph || inLeaf || (scopeCount != (mainView ? 4u : 2u))) { fail("view_state"); return; }
+    if (!inView || inGraph || inLeaf || scopeCount != 2) { fail("view_state"); return; }
     inView = false;
 }
 void cancel() { if (active) fail("cancelled"); }
-bool freezePipView() { return motionMode && !mainView; }
 void endFrame(unsigned frame) {
-    if (motionMode && enabled && !done && r4_stationary::startFrame && frame >= r4_stationary::startFrame + drawOffset + (motionFrame ? 1 : 0) && !active) fail("motion_missing_frame");
+    if (stationaryMode && enabled && !done && r4_stationary::startFrame && frame >= r4_stationary::startFrame + drawOffset + (motionFrame ? 1 : 0) && !active) fail(motionMode ? "motion_missing_frame" : "missing_frame");
     if (active) {
-        if (inView || inGraph || inLeaf || scopeCount != 4) fail("interrupted_frame");
+        if (inView || inGraph || inLeaf || scopeCount != 2) fail("interrupted_frame");
         else {
-            const bool freezeOk = r4freeze::finish();
-            exportPair(); active = false;
+            const bool freezeOk = r4freeze::finish(!motionMode || captureFrame != motionFrame);
+            exportFrame(); active = false;
             if (motionMode) { if (!freezeOk) fail("motion_capture"); else motionPending = true; }
             else done = true;
         }
@@ -520,15 +475,16 @@ void endFrameComplete(bool castersOk) {
 }
 void shutdown() {
     if (active) fail("interrupted_frame");
+    else if (enabled && !done) fail("missing_frame");
     if (errorReason) Msg("R4DRAW error %s", errorReason);
-    checked = enabled = done = active = inView = inGraph = inLeaf = mainView = false;
-    stationaryMode = snapshotMode = lightMode = lightArmed = lightIssued = freezePip = lensMode = inLens = false;
-    lensOrdinal = 0; linkMode = sourceArmed = motionMode = motionPending = false; motionFrame = 0;
-    mainOnlyMode = boundsMode = leafHasBox = inventoryMode = false;
+    checked = enabled = done = active = inView = inGraph = inLeaf = false;
+    stationaryMode = snapshotMode = lightMode = lightArmed = lightIssued = false;
+    motionMode = motionPending = false; motionFrame = 0;
+    legacyMainOnlyFlag = boundsMode = leafHasBox = inventoryMode = false;
     r4level::active = false;
     visualTableReady = false;
     drawOffset = 64;
-    pipCount = captureFrame = scopeCount = recordCount = 0;
+    mainCount = captureFrame = scopeCount = recordCount = 0;
     dynCount = 0; dynOpen = false;
     errorReason = nullptr;
 }
@@ -1389,19 +1345,15 @@ bool take(std::uint32_t dev, Observation& out)
 } // namespace r4hands
 #else
 namespace r4draw {
-bool selected(unsigned) { return false; } bool snapshotEnabled() { return false; } bool mainOnly() { return false; } bool levelInventory() { return false; } void levelSelect(const r4level::Selection&) {} unsigned objectId(const void*) { return 0; }
-void begin(unsigned, bool) {} void graph(bool) {} void endGraph() {}
+bool selected(unsigned) { return false; } bool snapshotEnabled() { return false; } bool levelInventory() { return false; } void levelSelect(const r4level::Selection&) {} unsigned objectId(const void*) { return 0; }
+void begin(unsigned) {} void graph(bool) {} void endGraph() {}
 void leaf(const void*, const void*, unsigned, bool) {} void leafBounds(float, float, float, float, float, float) {} bool boundsEnabled() { return false; } void endLeaf() {} void dynamicLeaf(const r4dyninv::Begin&) {} void endDynamicLeaf() {} void submitted() {}
 bool indexed(const void*, const void*, const void*, unsigned, unsigned, unsigned, unsigned, unsigned, bool) { return false; }
 bool freezeCandidate(unsigned&, unsigned&, bool&) { return false; }
-void armSource(unsigned) {} bool sourceCandidate(unsigned&, unsigned, unsigned, unsigned, unsigned, unsigned) { return false; } void disarmSource() {}
-void beginLens(unsigned) {} void endLens() {} bool lensActive() { return false; }
-bool lensCandidate(unsigned&, unsigned&) { return false; }
 void armLight(bool immediate) {}
 bool lightCandidate(unsigned&, unsigned, unsigned, unsigned, unsigned, unsigned) { return false; }
 void disarmLight() {}
 void attach(unsigned) {}
-bool freezePipView() { return false; }
 void nonIndexed() {} void finish() {} void cancel() {} void endFrame(unsigned) {} void endFrameComplete(bool) {} void shutdown() {}
 }
 // N6.1: non-capture builds keep the observer linked but inert. Claude Sonnet 5.5.

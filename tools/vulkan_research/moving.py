@@ -31,6 +31,7 @@ IMR_SHA256 = "b43077c31d8aa8b9d0991b35103497221dd7aebf33fff6ccb88d75882f7015ff"
 PROFILE_SHA256 = "cdb53f3c46c0d79cbfdb695f99c92955ab1ad6dfe0f594dd05d231e63682c2d5"
 SAVE_SHA256 = "7bd26e8808cd0a81d2ce005f40715968fc89279173359ca079ceed5b1e471799"
 OFFSETS = (64, 192)
+MAIN_SUFFIXES = ("0.main", "1.main")
 SUFFIXES = ("0.pip", "0.main", "1.pip", "1.main")
 HEX64 = re.compile(r"[0-9a-f]{64}")
 RUN_KEYS = ("moving", "ordinal", "offset", "arguments", "exit_code", "imr_sha256", "profile_sha256",
@@ -55,47 +56,46 @@ def expected_arguments(offset, lens_trace=False):
             + " -start server(test/single/alife/load) client(localhost)")
 
 
-def frame_groups(lines):
-    """Split a motion log into its two frame groups, as motion.analyze does."""
+def frame_groups(lines, view_count):
+    """Split a motion log at the second frame's first freeze."""
     lines = list(lines)
     freezes = [i for i, line in enumerate(lines) if freeze.MARKER.search(line)]
-    require(len(freezes) == 4, "expected four R4FREEZE records")
-    return [lines[:freezes[2]], lines[freezes[2]:]]
+    require(len(freezes) == 2 * view_count, f"expected {2 * view_count} R4FREEZE records")
+    return [lines[:freezes[view_count]], lines[freezes[view_count]:]]
 
 
-def survey(lines):
-    """Main-view groups per frame, plus joint candidates usable by the engine's single ordinal.
-
-    The engine applies one OGSR_FREEZE_ORDINAL to PiP and main in both frames, and motion.analyze
-    requires identical geometry arguments in all four captures. A joint candidate is an ordinal
-    that is a non-fallback slot in all four lists with equal pass/base/start/count and equal
-    VS/PS/GS ids between PiP and main of the same frame."""
+def survey(lines, main_only=False):
+    """Group main-view draws and find ordinals with matching geometry in every captured view."""
+    views = ("main",) if main_only else ("pip", "main")
     frames, lists = [], []
-    for group in frame_groups(lines):
-        model = selection.reconstruct(group, "legacy")
+    for group in frame_groups(lines, len(views)):
+        model = selection.reconstruct(group, "legacy", main_only)
         rows = {view: next(r for r in model["original"] if r["scope"] == ["opaque", view, "static"])["slots"]
-                for view in ("pip", "main")}
+                for view in views}
         lists.append(rows)
         groups = OrderedDict()
         for ordinal, slot in enumerate(rows["main"]):
             if "snapshot" in slot:
                 snap = slot["snapshot"]
                 groups.setdefault((snap["vs"], snap["ps"], snap["gs"]), []).append(ordinal)
-        frames.append({"frame": model["frame"], "slots": len(rows["main"]),
-                       "pip_slots": len(rows["pip"]),
-                       "fallbacks": sum("fallback" in s for s in rows["main"]),
-                       "groups": [{"vs": k[0], "ps": k[1], "gs": k[2], "count": len(v), "first": v[:8]}
-                                  for k, v in groups.items()]})
+        frame = {"frame": model["frame"], "slots": len(rows["main"]),
+                 "fallbacks": sum("fallback" in s for s in rows["main"]),
+                 "groups": [{"vs": k[0], "ps": k[1], "gs": k[2], "count": len(v), "first": v[:8]}
+                            for k, v in groups.items()]}
+        if not main_only:
+            frame["pip_slots"] = len(rows["pip"])
+        frames.append(frame)
     joint = OrderedDict()
     for ordinal in range(min(len(r) for rows in lists for r in rows.values())):
-        slots = [rows[view][ordinal] for rows in lists for view in ("pip", "main")]
+        slots = [rows[view][ordinal] for rows in lists for view in views]
         if any("snapshot" not in s for s in slots):
             continue
         snaps = [s["snapshot"] for s in slots]
         geometry = {tuple(x[k] for k in ("passindex", "basev", "starti", "count")) for x in snaps}
-        ids = [tuple(snaps[i][k] for k in ("vs", "ps", "gs")) for i in range(4)]
-        if len(geometry) == 1 and ids[0] == ids[1] and ids[2] == ids[3]:
-            joint.setdefault((ids[0], ids[2]), []).append(ordinal)
+        ids = [tuple(s[k] for k in ("vs", "ps", "gs")) for s in snaps]
+        first, second = ids[:len(views)], ids[len(views):]
+        if len(geometry) == 1 and len(set(first)) == len(set(second)) == 1:
+            joint.setdefault((first[0], second[0]), []).append(ordinal)
     return {"frames": frames,
             "joint": [{"frame0_ids": list(k[0]), "frame1_ids": list(k[1]), "ids_stable": k[0] == k[1],
                        "count": len(v), "first": v[:8]} for k, v in joint.items()]}
@@ -154,8 +154,12 @@ def verify(directory, expect_vs=None, expect_ps=None, digest=DIGEST, require_dig
             (IMR_SHA256, PROFILE_SHA256, SAVE_SHA256), "unexpected replay inputs")
     require((run["expect_vs"] or None) == expect_vs and (run["expect_ps"] or None) == expect_ps,
             "expected hashes differ from launch")
+    layout = run.get("capture_layout", "paired")
+    require(layout in ("main", "paired"), "unknown capture layout")
+    require(layout != "main" or not run["lens_trace"], "main-view capture excludes lens trace")
+    suffixes = MAIN_SUFFIXES if layout == "main" else SUFFIXES
     names = {"run.json", "game.log"}
-    for suffix in SUFFIXES:
+    for suffix in suffixes:
         names |= {f"draw.bin.{suffix}", f"draw.bin.{suffix}.provenance"}
     present = {p.name for p in d.iterdir()} - {"moving.json"}
     require(not any(n.lower().endswith((".bench.csv", ".route.csv")) for n in present),
@@ -172,23 +176,24 @@ def verify(directory, expect_vs=None, expect_ps=None, digest=DIGEST, require_dig
     names |= {timing_path.name, replay_path.name}
     require(present == names, "unexpected output file set")
     measured = replay_timing.load_run(d / "game.log", timing_path, replay_path)
-    archives = [(d / f"draw.bin.{s}").read_bytes() for s in SUFFIXES]
+    archives = [(d / f"draw.bin.{s}").read_bytes() for s in suffixes]
     with (d / "game.log").open(encoding="utf-8") as stream:
-        report = motion.analyze(stream, archives)
+        report = (motion.analyze(stream, archives, main_only=True) if layout == "main"
+                  else motion.analyze(stream, archives))
     require(report["ordinal"] == ordinal, "captured ordinal differs from requested")
     flat = [item for frame in report["draws"] for item in frame]
     require([i["archive_sha256"] for i in flat] == [sha(a) for a in archives], "archive hash mismatch")
-    # D3D11 shader identity: all four provenance files agree across views and frames.
+    # D3D11 shader identity: all captured provenance files agree.
     stages = [provenance_stages((d / f"draw.bin.{s}.provenance").read_text(encoding="utf-8"))
-              for s in SUFFIXES]
+              for s in suffixes]
     identity = [[{k: v for k, v in s.items() if k != "cache"} for s in st] for st in stages]
-    require(all(i == identity[0] for i in identity), "shader provenance differs across the four captures")
+    require(all(i == identity[0] for i in identity), "shader provenance differs across captures")
     vs = next(s["dxbc"] for s in stages[0] if s["profile"].startswith("vs"))
     ps = next(s["dxbc"] for s in stages[0] if s["profile"].startswith("ps"))
     if expect_vs:
         require((vs, ps) == (expect_vs, expect_ps), "captured shader pair is not the requested pair")
     if digest and Path(digest).is_file():
-        pairs = [digest_pair(d / f"draw.bin.{s}", digest) for s in SUFFIXES]
+        pairs = [digest_pair(d / f"draw.bin.{s}", digest) for s in suffixes]
         require(all(p == (vs, ps) for p in pairs), "archive shader bytes differ from provenance")
     else:
         require(not require_digest, "digest tool missing")
@@ -198,7 +203,7 @@ def verify(directory, expect_vs=None, expect_ps=None, digest=DIGEST, require_dig
         require(sha(COMPILER.read_bytes()) == pin["compiler"] and sha(FXC.read_bytes()) == pin["fxc"], "compiler drift")
         require(run.get("mode") in ("cold", "warm"), "unknown cache mode")
         proofs = []
-        for suffix in SUFFIXES:
+        for suffix in suffixes:
             data = (d / f"draw.bin.{suffix}.provenance").read_bytes()
             parsed = parse(data.decode(), run["mode"] == "warm", [vs, ps])
             match_stages(parsed, pin["stages"])
@@ -210,7 +215,7 @@ def verify(directory, expect_vs=None, expect_ps=None, digest=DIGEST, require_dig
     report.update(provenance={"vs": vs, "ps": ps,
                               "gs": [s["dxbc"] for s in stages[0] if s["profile"].startswith("gs")],
                               "cache": [[s["cache"] for s in st] for st in stages]},
-                  archives={f"draw.bin.{s}": sha(a) for s, a in zip(SUFFIXES, archives)},
+                  archives={f"draw.bin.{s}": sha(a) for s, a in zip(suffixes, archives)},
                   inputs={k: run[k] for k in ("exe_sha256", "imr_sha256", "profile_sha256", "save_sha256")},
                   offset=offset,
                   measured_timing={"frames": len(measured["timing_rows"]),
@@ -224,6 +229,7 @@ def main(argv=None):
     sub = parser.add_subparsers(dest="command", required=True)
     s = sub.add_parser("survey")
     s.add_argument("log", type=Path)
+    s.add_argument("--main-only", action="store_true", help="survey the live main-view capture layout")
     v = sub.add_parser("verify")
     v.add_argument("directory", type=Path)
     v.add_argument("--expect-vs")
@@ -234,10 +240,10 @@ def main(argv=None):
     try:
         if args.command == "survey":
             with args.log.open(encoding="utf-8") as stream:
-                result = survey(stream)
+                result = survey(stream, args.main_only)
             for frame in result["frames"]:
-                print(f"frame {frame['frame']}: main {frame['slots']} slots ({frame['fallbacks']} fallbacks), "
-                      f"pip {frame['pip_slots']} slots")
+                paired = f", pip {frame['pip_slots']} slots" if "pip_slots" in frame else ""
+                print(f"frame {frame['frame']}: main {frame['slots']} slots ({frame['fallbacks']} fallbacks){paired}")
                 for g in frame["groups"]:
                     print(f"  main vs {g['vs']} ps {g['ps']} gs {g['gs']}: {g['count']} draws, first {g['first']}")
             print("joint candidates (usable with -Ordinal):")

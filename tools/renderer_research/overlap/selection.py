@@ -10,9 +10,9 @@ import r4_draw
 import snapshot
 
 
-def reconstruct(lines, mode):
+def reconstruct(lines, mode, main_only=False):
     lines = list(lines)
-    baseline = issue.analyze(lines, mode)
+    baseline = issue.analyze(lines, mode, main_only)
     candidates = {}
     selections = []
     original = []

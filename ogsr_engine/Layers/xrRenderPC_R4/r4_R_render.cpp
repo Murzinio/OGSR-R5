@@ -406,7 +406,7 @@ void CRender::Render()
     // before the light tail. Reports an invalid reference once and never falls
     // back to the full path.
     const bool matchedControl = cordon_rigid::checkMatchedRender();
-    r4draw::begin(Device.dwFrame, false);
+    r4draw::begin(Device.dwFrame);
     const r4pass::ViewGuard passView(false); // -r4_pass_inventory view tag; restored on every return
     ZoneScoped;
 
