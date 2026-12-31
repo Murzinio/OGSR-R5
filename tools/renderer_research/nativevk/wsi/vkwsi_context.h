@@ -20,7 +20,8 @@
 
 namespace vkwsi {
 
-// Test-only Vulkan bootstrap: instance, GPU, device, queue and validation messenger.
+// Test-only Vulkan bootstrap: instance, GPU, device and queue, plus a validation
+// messenger only when validation is enabled (default on, optional).
 class Context {
 public:
   // create() inputs; each opt-in either enables the feature or falls back per field.
@@ -42,7 +43,8 @@ public:
 
   // Releases the device then the messenger and instance; safe on a failed create().
   ~Context() { destroy(); }
-  // Picks a GPU and creates instance, messenger, device and queue. Fails closed.
+  // Picks a GPU and creates instance, device and queue, plus the validation messenger
+  // only when enabled; without it the run is reported UNVALIDATED. Fails closed.
   bool create(const Options &o);
   // Idempotent; device wait idle runs first so in-flight work drains.
   void destroy();
