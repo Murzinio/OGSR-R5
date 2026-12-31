@@ -39,8 +39,11 @@ def validate(data):
     sources = field(shared, "sources", list, "shared")
     if len(sources) != 3 or any(not isinstance(url, str) for url in sources):
         raise ValueError("shared.sources must contain the migration, DX12 and Vulkan source URLs")
-    for url in sources:
+    pages = ("/docs/R5_MIGRATION_PLAN.md", "/docs/renderer/N8_M4.md", "/docs/renderer/vulkan/N7_CLOSED.md")
+    for url, page in zip(sources, pages):
         check_url(url, "shared.sources")
+        if not urlsplit(url).path.endswith(page):
+            raise ValueError(f"shared.sources must link {page} in this position")
 
     renderers = field(data, "renderers", list, "progress")
     names = [field(renderer, "name", str, "renderer") for renderer in renderers]
@@ -159,7 +162,7 @@ def renderer_card(renderer):
 <h2>{name}</h2>
 <p class="score">{done} of {total} Cordon checks</p>
 <progress value="{done}" max="{total}" aria-label="{name} Cordon checks"></progress>
-<h3>What works today</h3>
+<h3>What the released build does</h3>
 <p class="works">{escape(renderer["works"])}</p>
 <p class="download">{link(renderer["release"], f"Download {name} for Windows (64-bit)")}</p>
 <h3>Phases N0–N8</h3>
@@ -201,7 +204,7 @@ def render(data):
 <p>{escape(data["intro"])}</p>
 <p>{escape(shared["text"])}</p>
 <p class="evidence">{sources}</p>
-<p>The downloads are Cordon previews from the previous repository and require your own game files.</p>
+<p>The check results and downloads below come from the previous repository. The downloads are Cordon previews and require your own game files.</p>
 </header>
 <div class="columns">
 {cards}

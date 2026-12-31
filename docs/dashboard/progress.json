@@ -2,13 +2,13 @@
   "byline": "Written by gpt-6.2-sol",
   "repository": "https://github.com/Murzinio/OGSR-R5",
   "archive": "https://maartenvaanthomm.github.io/OGSR-Engine-Dlssg-Pip-scopes/",
-  "migration": "https://github.com/Murzinio/OGSR-R5/blob/a91eec107ab42059fe6d53d2e6174f0c42716cbf/docs/R5_MIGRATION_PLAN.md",
+  "migration": "https://github.com/Murzinio/OGSR-R5/blob/f621ff1c62941638bb402f153f13edbac52519b4/docs/R5_MIGRATION_PLAN.md",
   "intro": "R5 adds two native graphics renderers to OGSR for S.T.A.L.K.E.R.: Shadow of Chernobyl: Direct3D 12 and Vulkan. OGSR’s Direct3D 11 renderer, R4, is the default and the reference for comparisons.",
-  "next": "Both renderers now run on current OGSR in this repository. The code and its documentation are being finished here. After that, the two renderers will share common parts and get faster. The order of those two steps is still open.",
+  "next": "Both renderers now run on current OGSR in this repository and passed a short Cordon check there. The code and its documentation are being finished here. After that, the two renderers will share common parts and get faster. The order of those two steps is still open.",
   "shared": {
     "text": "Cordon is the only level covered by these results. Neither renderer draws OGSR’s own 3D scopes natively. DX12’s earlier Gunslinger scope results apply to the old fork.",
     "sources": [
-      "https://github.com/Murzinio/OGSR-R5/blob/a91eec107ab42059fe6d53d2e6174f0c42716cbf/docs/R5_MIGRATION_PLAN.md#second-camera",
+      "https://github.com/Murzinio/OGSR-R5/blob/f621ff1c62941638bb402f153f13edbac52519b4/docs/R5_MIGRATION_PLAN.md#second-camera",
       "https://github.com/Murzinio/OGSR-R5/blob/a91eec107ab42059fe6d53d2e6174f0c42716cbf/docs/renderer/N8_M4.md",
       "https://github.com/Murzinio/OGSR-R5/blob/eafde91ab5203ac7701c91260e4db28fda1c8e5f/docs/renderer/vulkan/N7_CLOSED.md"
     ]
@@ -25,7 +25,7 @@
       "limits": [
         {
           "label": "Performance and memory",
-          "description": "DX12 was slower than R4 at all five sampled locations. A five-minute fight measured 63 ms per frame versus 6.2 ms on R4, and a 25-minute staged fight reached about 175 ms. Both renderers showed a recurring 35–45 ms stutter on the test PC. Memory reached 6.1 GB after loading and grew by 0.28 GB during the longer fight. High or Extreme can retain about 1.28 GB of graphics memory until restart.",
+          "description": "DX12 was slower than R4 at all five sampled locations in an early N8 build. An earlier five-minute fight measured 63 ms per frame versus 6.2 ms on R4, and a 25-minute staged fight reached about 175 ms. Both renderers showed a recurring 35–45 ms stutter on the test PC. Memory reached 6.1 GB after loading and grew by 0.28 GB during the longer fight. High or Extreme can retain about 1.28 GB of graphics memory until restart.",
           "source": "https://github.com/Murzinio/OGSR-R5/blob/a91eec107ab42059fe6d53d2e6174f0c42716cbf/docs/renderer/N8_M4.md"
         },
         {

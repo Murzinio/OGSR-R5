@@ -22,6 +22,11 @@ class DashboardTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "source is required"):
             validate(self.data)
 
+    def test_shared_sources_keep_their_order(self):
+        self.data["shared"]["sources"].reverse()
+        with self.assertRaisesRegex(ValueError, "in this position"):
+            validate(self.data)
+
     def test_unknown_state(self):
         self.data["renderers"][0]["phases"][0]["state"] = "passed"
         with self.assertRaisesRegex(ValueError, "state must be done or open"):

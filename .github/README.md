@@ -24,7 +24,7 @@ DX12 is SDR with no vendor upscaling or frame generation. Vulkan’s dry preview
 
 ## Build from source
 
-Follow the OGSR build instructions below. On `vulkan-native`, also install the Vulkan SDK 1.4.363.0 and set `VULKAN_SDK` to its install directory. Build the matching module beside the x64 Release engine:
+Follow the OGSR build instructions below. On `vulkan-native`, also install Python 3.10 or newer, CMake and the Vulkan SDK 1.4.363.0, and set `VULKAN_SDK` to its install directory. Build the matching module beside the x64 Release engine:
 
 ```powershell
 cmake -S tools/renderer_research -B build-vk -A x64 -DRESEARCH_VULKAN=ON
