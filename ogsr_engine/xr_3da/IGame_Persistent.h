@@ -178,8 +178,7 @@ public:
     virtual void Activate(bool bActive) = 0;
     virtual bool IsActive() = 0;
     virtual bool CanSkipSceneRendering() = 0;
-    // N6.3 -level_ui on Vulkan (which bypasses seqRender): run the real paused-menu frame draws
-    // (CMainMenu::OnRender and the cursor). Never called on R4 or in ordinary modes. Claude Sonnet 5.5 (Anthropic, claude-sonnet-5-5), 14 December 2026.
+    // Runs the paused-menu UI and following clients for Vulkan flat capture outside seqRender.
     virtual void RenderFlatMenu() {}
     virtual void DestroyInternal(bool bForce) = 0;
 

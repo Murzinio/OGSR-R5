@@ -225,7 +225,7 @@ CGameFont::~CGameFont()
 
 static inline float DI2PX(float x)
 {
-    return float(iFloor((x + 1) * float(::Render->get_view_extent().x) * 0.5f));
+    return float(iFloor((x + 1) * float(::Render->get_view_extent().x) * 0.5f)); // Vulkan can supply the width without an R4 target.
 }
 static inline float DI2PY(float y)
 {

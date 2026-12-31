@@ -105,6 +105,7 @@ BOOL IGame_Level::Load(u32 dwNum)
     hdrLEVEL H{};
     if (vk_game::selected)
     {
+        // Leave the zero-initialized header invalid when the complete version record is unavailable.
         if (fs.find_chunk(fsL_HEADER) == sizeof(H))
             fs.r(&H, sizeof(H));
         if (H.XRLC_version != XRCL_PRODUCTION_VERSION)
@@ -139,6 +140,7 @@ BOOL IGame_Level::Load(u32 dwNum)
             vk_game::failed = true;
             return FALSE;
         }
+        // The startup probe ends after renderer load, before creating live level objects.
         if (!vk_game::live)
         {
             FS.r_close(LL_Stream);

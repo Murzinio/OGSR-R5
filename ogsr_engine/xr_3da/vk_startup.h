@@ -7,7 +7,9 @@
 
 class IRenderDeviceRender;
 
+// Allocates the engine-facing Vulkan device adapter, owned by the caller.
 IRenderDeviceRender* CreateVkDeviceRender();
+// Releases a Vulkan adapter through the engine allocator.
 void DestroyVkDeviceRender(IRenderDeviceRender* device);
 
 namespace vk_startup
@@ -15,6 +17,8 @@ namespace vk_startup
 inline Options options;
 inline char collectionError[384]{}; // Shown after the frame workers have joined.
 
+// Loads the Vulkan DLL beside the executable and rejects a planted-fault build.
+// Returns nullptr on failure. The caller owns the module reference on success.
 inline HMODULE LoadModule()
 {
     wchar_t path[32768];
