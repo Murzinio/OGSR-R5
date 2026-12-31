@@ -1,6 +1,4 @@
-// Particle pass fixture: the stated expected values against hand arithmetic,
-// and proof that each planted fault moves a pixel past the tolerance. CPU only.
-// Author: Claude Sonnet 5.6 (claude-sonnet-5-6, Claude Code).
+// Particle pass fixture: stated expected values against hand arithmetic, and proof that each planted fault moves a pixel past the tolerance. CPU only.
 #include "mini_test.h"
 
 #include "../tools/renderer_research/nativevk/offscreen/passes/particles_fixture.h"
@@ -40,6 +38,7 @@ uint32_t detected(fx::Fault fault)
 }
 }
 
+// Per-tile scene colours (add, alpha-add, alpha, sky, contrast, wrapped red) match hand arithmetic; five tiles stay undrawn.
 TEST(VkParticles, ExpectedColoursMatchHandArithmetic)
 {
     CHECK(scene(0, 1.05f, 0.7007843f, 0.8001961f));       // add
@@ -53,6 +52,7 @@ TEST(VkParticles, ExpectedColoursMatchHandArithmetic)
         CHECK(!fx::expected(t).sceneDrawn);
 }
 
+// The four mask spot-checks match hand arithmetic exactly.
 TEST(VkParticles, ExpectedMaskMatchesHandArithmetic)
 {
     CHECK(mask(13, 141, 112, 20, 112));
@@ -61,6 +61,7 @@ TEST(VkParticles, ExpectedMaskMatchesHandArithmetic)
     CHECK(mask(0, 127, 127, 0, 127));
 }
 
+// Linearised, SortedReversed, NoFog, NoSoft and CullBack each move their tiles; tile 13 is mask-only.
 TEST(VkParticles, EveryPlantedFaultIsDetectable)
 {
     CHECK_EQ(detected(fx::Fault::None), 0u);
@@ -72,6 +73,7 @@ TEST(VkParticles, EveryPlantedFaultIsDetectable)
     CHECK_EQ(fx::expected(13, fx::Fault::CullBack).maskDrawn, false);
 }
 
+// Reversed sprites wind clockwise (negative cross product, y up) and the rest counter-clockwise.
 TEST(VkParticles, ReversedSpritesAreBackFaces)
 {
     const fx::Scene s;
@@ -85,6 +87,7 @@ TEST(VkParticles, ReversedSpritesAreBackFaces)
     }
 }
 
+// Particle counts reconcile across the three pass lists; every draw is exactly one of additive/alpha with a quad vertex count and a valid image.
 TEST(VkParticles, FixtureObeysTheFrameRules)
 {
     const fx::Scene s;
@@ -102,6 +105,7 @@ TEST(VkParticles, FixtureObeysTheFrameRules)
 
 // A fault must move a tile well past the tolerance or not at all, or the
 // predicted tile set would depend on GPU rounding.
+// Each fault moves a tile well past 1.5x colour tolerance or stays under half of it, never onto it, or GPU rounding would decide the tile set.
 TEST(VkParticles, NoPlantedFaultSitsOnTheTolerance)
 {
     for (const fx::Fault fault : {fx::Fault::Linearised, fx::Fault::SortedReversed, fx::Fault::NoFog, fx::Fault::NoSoft,

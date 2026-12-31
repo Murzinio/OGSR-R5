@@ -1,6 +1,4 @@
-// Plain OGSR HUD weapons (ABI 15): what the Vulkan route's parameter adds, and
-// that the default still refuses it.
-// Author: Claude Sonnet 5.6 (claude-sonnet-5-6, Claude Code).
+// Plain OGSR HUD weapons (ABI 15): what the Vulkan route's parameter adds, and that the default still refuses it.
 #include "mini_test.h"
 
 // The equipment producer's vertex packer, without its engine half.
@@ -17,6 +15,7 @@
 
 using level_model_surface::Mode;
 
+// hud_flat/hud_aref_flat classify only with the Vulkan flag, as HudFlat/Aref; without it they refuse.
 TEST(VkHudWeapons, ClassifyNeedsTheVulkanFlag)
 {
     Mode mode{};
@@ -30,6 +29,7 @@ TEST(VkHudWeapons, ClassifyNeedsTheVulkanFlag)
     CHECK(!level_model_surface::classify("deffer_base_hud_flat", true, true, true, mode, true));
 }
 
+// The HUD shader issue needs the flag for 2/3/4-bone draws and for flat HUD pixel shaders; without it only the 2-bone non-flat case passes.
 TEST(VkHudWeapons, ShaderIssueTakesTwoBonesOnlyWithTheFlag)
 {
     using level_preview::equipmentShaderIssue;
@@ -48,6 +48,7 @@ TEST(VkHudWeapons, ShaderIssueTakesTwoBonesOnlyWithTheFlag)
     }
 }
 
+// level_equipment and validateBinding refuse HudFlat/Aref by default and accept them with the flag; the mode has one stage.
 TEST(VkHudWeapons, BindingRefusesHudFlatByDefault)
 {
     CHECK(!level_equipment::supports(Mode::HudFlat));
@@ -61,6 +62,7 @@ TEST(VkHudWeapons, BindingRefusesHudFlatByDefault)
     CHECK(level_model_surface::stageCount(Mode::HudFlat) == 1u);
 }
 
+// The emissive classifier needs the flag and exactly 2 bones; 1/3/4-bone draws refuse with or without it.
 TEST(VkHudWeapons, EmissiveTakesTwoBonesOnlyWithTheFlag)
 {
     using level_emissive::classify;
@@ -75,6 +77,7 @@ TEST(VkHudWeapons, EmissiveTakesTwoBonesOnlyWithTheFlag)
     CHECK(!classify("deffer_model_flat_4", "accum_lamp", 4, mode, true));
 }
 
+// slideWindow matches R4's pick on both sides of the 0.4/0.5 rounding boundary; NaN and zero windows give -1.
 TEST(VkHudWeapons, SlideWindowIsTheOneR4Picks)
 {
     using pipdlssg::slideWindow;
@@ -92,6 +95,7 @@ TEST(VkHudWeapons, SlideWindowIsTheOneR4Picks)
 
 // T05: a two-window slide table as CSkeletonX_PM holds it, and the window
 // R4 (FSkinned.cpp:302) picks on both sides of the rounding boundary.
+// A two-window slide table as CSkeletonX_PM holds it: lod picks the window R4 picks, and an overrunning table is refused.
 TEST(VkHudWeapons, TwoWindowTableSelectsBySlideWindowAndRefusesAnOverrun)
 {
     struct Window
@@ -122,6 +126,7 @@ TEST(VkHudWeapons, TwoWindowTableSelectsBySlideWindowAndRefusesAnOverrun)
 // T05: a raw 2W vertex (vertBoned2W: matrix0, matrix1, w) through the producer's
 // packer, on both sides of R4's weight rounding (FSkinned.cpp:97). The stored
 // weight moves with bone 1, the residual with bone 0.
+// A raw 2W vertex keeps slot order through the packer on both sides of R4's weight rounding (FSkinned.cpp:97): stored weight with bone 1, residual with bone 0.
 TEST(VkHudWeapons, RawTwoBoneVertexKeepsSlotOrderAndR4Rounding)
 {
     const float position[3]{1.f, 2.f, 3.f}, normal[3]{0.f, 0.f, -1.f};
@@ -143,8 +148,7 @@ TEST(VkHudWeapons, RawTwoBoneVertexKeepsSlotOrderAndR4Rounding)
     }
 }
 
-// A prefetch-list HUD model has the ordinary materials; the artefact's glow
-// parts are alpha-tested ones. Author: Claude Sonnet 5.6 (claude-sonnet-5-6).
+// A prefetch-list HUD model's ordinary materials pass without the flag; the artefact's alpha-tested glow parts need it.
 TEST(VkHudWeapons, OrdinaryArefFlatPartsNeedTheVulkanFlag)
 {
     using level_preview::equipmentShaderIssue;

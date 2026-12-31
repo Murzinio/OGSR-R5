@@ -1,9 +1,9 @@
-// R01: interactive play names a pinned setting once per change; a replay never pins.
-// Author: Claude Sonnet 5.6 (claude-sonnet-5-6, Claude Code).
+// Pinned-setting notes: interactive play logs once per change, a replay never pins and PerSetting reports once per value.
 #include "mini_test.h"
 
 #include "level_pinned.h"
 
+// A replay pins nothing and logs nothing.
 TEST(LevelPinned, ReplayNeverPinsNorLogs)
 {
     level_pinned::Note note;
@@ -12,6 +12,7 @@ TEST(LevelPinned, ReplayNeverPinsNorLogs)
     CHECK_EQ(lines, 0);
 }
 
+// One log line per value change: repeats, undos and re-sets each log exactly once.
 TEST(LevelPinned, OneLinePerChange)
 {
     level_pinned::Note note;
@@ -29,6 +30,7 @@ TEST(LevelPinned, OneLinePerChange)
 }
 
 // One line per setting value, however many lights are clamped in however many views.
+// Per-setting reports collapse any number of lights and views to one line per value.
 TEST(LevelPinned, PerSettingReportsOncePerValue)
 {
     level_pinned::PerSetting note;
@@ -44,6 +46,7 @@ TEST(LevelPinned, PerSettingReportsOncePerValue)
 }
 
 // The third cookie as the local harvest drives it: A+B+C, A+B, A+B+D names two.
+// A third cookie re-logs after a clean view: A+B+C, A+B, A+B+D names two.
 TEST(LevelPinned, ThirdCookieIsNamedAgainAfterACleanView)
 {
     level_pinned::Note note;

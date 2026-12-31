@@ -1,6 +1,4 @@
-// CPU checks of the sun_chain fixture: enough is scored, all three cascades
-// carry shadows, and casters that draw nothing are detected.
-// Author: Claude Sonnet 5.6 (claude-sonnet-5-6, Claude Code).
+// sun_chain fixture: enough is scored, all three cascades carry shadows, and casters that draw nothing are detected.
 #include "mini_test.h"
 #include "test_env.h"
 
@@ -9,6 +7,7 @@
 
 #include "../tools/renderer_research/nativevk/offscreen/passes/sun_chain_fixture.h"
 
+// Every cascade is shadowed above the control minimums and the cleared control differs by as much; an empty caster set scores nothing.
 TEST(VkSunChain, ExpectationShadowsEveryCascade)
 {
     const std::string passes = g_repoRoot + "/tools/renderer_research/nativevk/offscreen/passes/";

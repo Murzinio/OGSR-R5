@@ -1,6 +1,4 @@
-// CPU checks of the sun_accum fixture: enough of it is scored, and the faults
-// the CPU can model change enough pixels to be detected.
-// Author: Claude Sonnet 5.6 (claude-sonnet-5-6, Claude Code).
+// sun_accum fixture: enough is scored, and every CPU-modelled fault changes enough pixels to be detected.
 #include "mini_test.h"
 #include "test_env.h"
 
@@ -9,6 +7,7 @@
 
 #include "../tools/renderer_research/nativevk/offscreen/passes/sun_accum_fixture.h"
 
+// Wrong cascade, missing sun shadow and GBuffer depth each move past the control minimum at qualities 0 and 4.
 TEST(VkSunAccum, ExpectationDetectsTheFaults)
 {
     local_fixture::Tolerance t;

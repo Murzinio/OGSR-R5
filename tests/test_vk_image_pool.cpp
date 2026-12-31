@@ -1,5 +1,4 @@
-// The retained light-image pool: reuse, the cap and what may be dropped.
-// Author: Claude Sonnet 5.6 (claude-sonnet-5-6, Claude Code).
+// Retained light-image pool: reuse, the 768 MB cap and what may be dropped.
 #include "mini_test.h"
 #include "../ogsr_engine/Include/vk_image_pool.h"
 
@@ -8,6 +7,7 @@ using Pool = vk_image_pool::Pool<int>;
 
 std::shared_ptr<void> image() { return std::make_shared<int>(0); }
 
+// An image with no live users stays findable; unknown keys stay missing.
 TEST(VkImagePool, AnImageThatLeftEverySetIsFoundAgain) {
     Pool pool;
     {
@@ -20,6 +20,7 @@ TEST(VkImagePool, AnImageThatLeftEverySetIsFoundAgain) {
     CHECK_EQ(pool.items.size(), 1u);
 }
 
+// Over the cap the oldest unused entry is dropped first; a reused entry is newest.
 TEST(VkImagePool, OverTheCapTheOldestUnusedGoesFirst) {
     Pool pool;
     for (int key = 1; key <= 3; ++key)
@@ -37,6 +38,7 @@ TEST(VkImagePool, OverTheCapTheOldestUnusedGoesFirst) {
     CHECK(pool.find(1) != nullptr);
 }
 
+// Held images survive the trim even over the cap; only unheld bytes count as dropped.
 TEST(VkImagePool, AHeldImageIsNeverDropped) {
     Pool pool;
     const auto first = image(), second = image();
@@ -50,6 +52,7 @@ TEST(VkImagePool, AHeldImageIsNeverDropped) {
     CHECK(pool.find(2) != nullptr);
 }
 
+// Peak bytes/images persist across trims; destroying the pool releases the weak handle.
 TEST(VkImagePool, ThePeakIsKeptAndALevelEndFreesEverything) {
     Pool pool;
     std::weak_ptr<void> watch;
@@ -69,5 +72,6 @@ TEST(VkImagePool, ThePeakIsKeptAndALevelEndFreesEverything) {
     CHECK_EQ(pool.peakBytes, 0u);
 }
 
+// The 768 MB cap is pinned at compile time: raising vk_image_pool::capBytes breaks the build here.
 static_assert(vk_image_pool::capBytes == 768ULL * 1024 * 1024);
 } // namespace

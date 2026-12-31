@@ -1,4 +1,4 @@
-// hud_scope as the artwork role. Author: Claude Sonnet 5.6 (claude-sonnet-5-6, Claude Code), Vulkan N7 worker B
+// HUD scope pass (hud_scope artwork role): remap, clamp, half-pixel and colour swap against R4, plus shared-cut and naming rules.
 #include "mini_test.h"
 #include "../ogsr_engine/Include/level_ui_hud_scope.h"
 
@@ -9,7 +9,7 @@ namespace
 using level_ui::Vertex;
 namespace hs = level_ui_hud_scope;
 
-// A full quad whose four corners differ in every colour channel.
+// A full quad whose four corners differ in every colour channel; the two triangles share the diagonal.
 std::vector<Vertex> Quad(float width, float height, float u0 = 0.f, float u1 = 1.f)
 {
     const Vertex a{0.f, 0.f, 0xff102030u, u0, 0.f}, b{width, 0.f, 0xff902030u, u1, 0.f};
@@ -71,6 +71,7 @@ int Mismatches(float width, float height, hs::Fault fault, float u0 = 0.f, float
 const float kSizes[][2] = {{2560, 1440}, {2560, 1600}, {1600, 1200}};
 }
 
+// The module matches R4 at 16:9, 16:10 and 4:3, for whole-number, mirrored and in-triangle UVs.
 TEST(UiHudScope, MatchesR4AtThreeAspects)
 {
     for (const auto& size : kSizes)
@@ -81,6 +82,7 @@ TEST(UiHudScope, MatchesR4AtThreeAspects)
     CHECK(Mismatches(2560, 1440, hs::Fault::none, 1.f, 0.f) == 0);
 }
 
+// Each planted fault (remap, clamp, half pixel, swap, at two aspects) produces mismatches.
 TEST(UiHudScope, PlantedFaultsAreSeen)
 {
     CHECK(Mismatches(2560, 1440, hs::Fault::no_remap) > 0);
@@ -91,6 +93,7 @@ TEST(UiHudScope, PlantedFaultsAreSeen)
     CHECK(Mismatches(1600, 1200, hs::Fault::no_remap) > 0);
 }
 
+// Squeeze to 16:10 shifts x by half a pixel and swaps red and blue (0x80112233 becomes 0x80332211).
 TEST(UiHudScope, HalfPixelAndColourSwap)
 {
     std::vector<Vertex> list = {{10.f, 20.f, 0x80112233u, 0.4f, 0.f}, {30.f, 20.f, 0x80112233u, 0.6f, 0.f},
@@ -102,6 +105,7 @@ TEST(UiHudScope, HalfPixelAndColourSwap)
     CHECK(list[0].color == 0x80332211u);
 }
 
+// Cut triangles have positive area within u [0,1], preserve the full quad area, and share diagonal points bit for bit.
 TEST(UiHudScope, CutsAreSharedAndHaveArea)
 {
     std::vector<Vertex> list = Quad(2560, 1440);
@@ -128,6 +132,7 @@ TEST(UiHudScope, CutsAreSharedAndHaveArea)
     }
 }
 
+// An out-of-range v refuses by name (ui_hud_scope_v) and leaves the batch untouched.
 TEST(UiHudScope, RefusesByNameAndKeepsTheBatch)
 {
     std::vector<Vertex> list = Quad(2560, 1440);

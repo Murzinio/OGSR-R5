@@ -1,11 +1,7 @@
-// N4.2 reduced static surface selection.
-// N4.3 canonical tree layout and ST/PM selection tests by Amazon Ergo 1.0
-// (model ID: us.amazon.ergo-1.0; provider: amazon-bedrock), 14 December 2026.
-// AI-Model: Amazon Ergo 1.0 (us.amazon.ergo-1.0; amazon-bedrock).
-//
-// Amazon Ergo 1.0 (Bedrock US), model ID us.amazon.ergo-1.0,
-// provider amazon-bedrock, December 2026.
-// AI-Model: Amazon Ergo 1.0 (Bedrock US; us.amazon.ergo-1.0; amazon-bedrock).
+// Reduced static surface selection with canonical ST/PM tree layout: the fixture carries normal,
+// progressive, cutout, tree, empty-progressive and unsupported-layout visuals; selection keeps the
+// drawable set with UV offsets, binding kinds and widened index-range guards. Canonical layouts are
+// 24/28 Short2 tails (static) and the Short4 tail (tree); everything else is unsupported.
 
 #include "mini_test.h"
 
@@ -59,6 +55,7 @@ level_reader::VertexBuffer makeSurfaceVb(uint32_t uvOffset)
     return vb;
 }
 
+// The canonical tree layout: the Short4 TEXCOORD0 tag at 24 that normalUvOffsets reports as vk_game::treeLayout.
 level_reader::VertexBuffer makeTreeVb()
 {
     level_reader::VertexBuffer vb;
@@ -75,6 +72,7 @@ level_reader::VertexBuffer makeTreeVb()
     return vb;
 }
 
+// Deliberately unsupported: stride 28 with a COLOR0 tail, neither a canonical static nor a tree layout.
 level_reader::VertexBuffer makeUnsupportedVb()
 {
     level_reader::VertexBuffer vb;
@@ -114,6 +112,7 @@ level_reader::Visual visual(uint32_t id, uint32_t type, uint32_t shader)
     return v;
 }
 
+// Five shaders, three vertex buffers (24/28 UV, unsupported), one 36-index buffer and eight visuals: normal, progressive with windows, cutout, tree ST, empty progressive, unsupported layout and hierarchy.
 struct Fixture
 {
     level_reader::Level level;
@@ -170,6 +169,7 @@ struct Fixture
     }
 };
 
+// Clears the catalog, texture and surface singletons on entry and exit so tests never leak state.
 struct CatalogScope
 {
     CatalogScope()
@@ -186,6 +186,7 @@ struct CatalogScope
     }
 };
 
+// Five texture materials with terrain/base/cutout/diagnostic surface kinds; slot 0 stays invalid (0xFFFFFFFFu) so resolution failures are visible.
 void bindMaterials()
 {
     auto& textures = level_texture::instance();
@@ -224,6 +225,7 @@ bool prepare(Fixture& fixture)
 
 } // namespace
 
+// UVs resolve to 24, 28 and unsupported 0; 4 draws selected (terrain/buildings/cutouts/diagnostic/structural each 1, 3 unsupported: tree, empty progressive, bad layout) with windows on the progressive entry and Base binding at uv 28.
 TEST(VkSurface, SelectsNormalAndProgressiveStaticDrawsIncludingCutouts)
 {
     CatalogScope scope;
@@ -271,6 +273,7 @@ TEST(VkSurface, SelectsNormalAndProgressiveStaticDrawsIncludingCutouts)
     CHECK(binding->kind == level_surface::Kind::Base);
 }
 
+// A catalog view shorter than the widened absolute window end (iBase + offset + 3*numTris) fails naming the range; the runtime observer repeats this guard.
 TEST(VkSurface, RejectsProgressiveWindowsOutsideTheWidenedAbsoluteIndexRange)
 {
     CatalogScope scope;
@@ -291,6 +294,7 @@ TEST(VkSurface, RejectsProgressiveWindowsOutsideTheWidenedAbsoluteIndexRange)
     CHECK(error.find("widened absolute progressive index range") != std::string::npos);
 }
 
+// Slide windows on a normal visual are ignored: the full 12-index range draws with no windows.
 TEST(VkSurface, NormalVisualWithSlideWindowsKeepsItsFullRange)
 {
     CatalogScope scope;
@@ -317,6 +321,7 @@ TEST(VkSurface, NormalVisualWithSlideWindowsKeepsItsFullRange)
     CHECK(found);
 }
 
+// A zero-triangle progressive window registers with one window and zero indices drawn.
 TEST(VkSurface, ZeroTriangleProgressiveWindowIsRegisteredButNotDrawn)
 {
     CatalogScope scope;
@@ -344,6 +349,7 @@ TEST(VkSurface, ZeroTriangleProgressiveWindowIsRegisteredButNotDrawn)
     CHECK(found);
 }
 
+// Both cordon Short2 tails (24/28) are canonical; a 7th element, a Short4 tail, a swapped tail and the tree layout itself give uv 0, and a Short2 tree tail is not a tree layout.
 TEST(VkSurface, CanonicalLayoutsAcceptBothCordonTailsAndRejectOthers)
 {
     Fixture fixture;
@@ -376,6 +382,7 @@ TEST(VkSurface, CanonicalLayoutsAcceptBothCordonTailsAndRejectOthers)
     CHECK(!vk_surface::canonicalTreeLayout(tree)); // six-element static tail
 }
 
+// A catalog window wider than the retained range fails naming "catalog window".
 TEST(VkSurface, RejectsCatalogWindowMismatch)
 {
     CatalogScope scope;
@@ -390,6 +397,7 @@ TEST(VkSurface, RejectsCatalogWindowMismatch)
     CHECK(error.find("catalog window") != std::string::npos);
 }
 
+// With foliage on and a canonical tree VB, ST and PM visuals register (6 entries, tree uv tag on the fourth) with windows on the PM entry.
 TEST(VkSurface, FoliageRegistersStAndPmWithCanonicalTreeLayout)
 {
     CatalogScope scope;
@@ -434,6 +442,7 @@ TEST(VkSurface, FoliageRegistersStAndPmWithCanonicalTreeLayout)
     CHECK_EQ(resolvedUv, 24u);
 }
 
+// A Short2 tree tail is rejected naming "canonical Short4" instead of silently skipping the visual.
 TEST(VkSurface, FoliageRejectsNonCanonicalTreeLayoutInsteadOfSkipping)
 {
     CatalogScope scope;
@@ -452,6 +461,7 @@ TEST(VkSurface, FoliageRejectsNonCanonicalTreeLayoutInsteadOfSkipping)
     CHECK(error.find("canonical Short4") != std::string::npos);
 }
 
+// A PM window widened past the absolute index end (iBase 0 + 8 + 6 > iCount 12) fails naming the range.
 TEST(VkSurface, FoliageRejectsPmWindowBeyondTheWidenedAbsoluteIndexRange)
 {
     CatalogScope scope;

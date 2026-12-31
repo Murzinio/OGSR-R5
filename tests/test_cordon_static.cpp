@@ -1,9 +1,5 @@
-// Unit tests for the portable N71StaticDraw helpers (cordon_static.h).
-// Mistral Vibe (mistral-large-4-0), 14 December 2026.
-// Converted to mini_test and expanded by Gemini 4 Hydrogen (Medium)
-// (Google Antigravity), N71StaticDraw2, 14 December 2026.
-// Extended by Gemini 4 Hydrogen (Medium) (Google Antigravity), N71StaticDraw3,
-// 14 December 2026: ExtraFamily::Glass and extra_glass coverage.
+// Portable static-draw helpers (cordon_static.h): renumbering with tree batches, extra-family
+// classification incl. Glass, bitwise gloss equality, the sample digest and the LEVELSTATIC/LEVELGB row grammar.
 
 #include "mini_test.h"
 
@@ -33,6 +29,7 @@ level_view::Draw makeDraw(uint32_t ordinal, uint32_t material)
     return d;
 }
 
+// Sparse draw ordinals renumber dense and the tree batch follows its draw.
 TEST(CordonStatic, RenumberContiguousAndTreeBatchFollows)
 {
     std::vector<level_view::Draw> draws = {makeDraw(0, 1), makeDraw(5, 2), makeDraw(9, 3)};
@@ -47,6 +44,7 @@ TEST(CordonStatic, RenumberContiguousAndTreeBatchFollows)
     CHECK_EQ(trees[0].ordinal, 2u);
 }
 
+// def_trans vs def_trans_v (case-insensitive), water, wallmark and glass classify; unknown transparent and out-of-range fail closed to None.
 TEST(CordonStatic, ExtraFamilyDistinguishesDefTransAndDefTransV)
 {
     Resolver r;
@@ -81,6 +79,7 @@ TEST(CordonStatic, ExtraFamilyDistinguishesDefTransAndDefTransV)
     CHECK_EQ(std::string(cordon_static::extraFamilyName(cordon_static::ExtraFamily::None)), std::string("unknown"));
 }
 
+// sameGloss compares every field bitwise, including -0.0f vs +0.0f.
 TEST(CordonStatic, SameGlossBitwiseAllFields)
 {
     level_gloss::Binding base{};
@@ -117,6 +116,7 @@ TEST(CordonStatic, SameGlossBitwiseAllFields)
     CHECK(!cordon_static::sameGloss(base, diff));
 }
 
+// Every gloss, foliage, detail and parallax word feeds the digest: changing one changes it.
 TEST(CordonStatic, DigestIncludesAllGlossFoliageDetailParallaxWords)
 {
     level_gloss::Binding g{};
@@ -153,6 +153,7 @@ TEST(CordonStatic, DigestIncludesAllGlossFoliageDetailParallaxWords)
     CHECK(hashOne(g, 0.5f, level_hemi::Source::Lightmap, 43) != ref);
 }
 
+// The LEVELSTATIC line starts with dev/play/hq/lq, carries every counter and the digest, and never contains a path separator.
 TEST(CordonStatic, LevelStaticLineFormatAndPathless)
 {
     cordon_static::Stats st;
@@ -169,6 +170,7 @@ TEST(CordonStatic, LevelStaticLineFormatAndPathless)
     CHECK(line.find('/') == std::string::npos && line.find('\\') == std::string::npos);
 }
 
+// LEVELGBMAT/GLOSS/LEAF/DETAIL/POM rows appear in order with the exact grammar and pitch values.
 TEST(CordonStatic, GbRowsExactGrammarAndOrder)
 {
     std::vector<float> words(20, 1.0f); // two chunks: 16 + 4
@@ -203,6 +205,7 @@ TEST(CordonStatic, GbRowsExactGrammarAndOrder)
     CHECK(pPom != std::string::npos && pPom > pDetail);
 }
 
+// Empty inputs emit no rows and non-leaf bindings emit no leaf/detail/pom rows.
 TEST(CordonStatic, NegativeEmptyAndUnusedFilters)
 {
     std::string out;

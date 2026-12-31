@@ -1,5 +1,4 @@
-// CPU checks of the forward pass: its constants and its fixture.
-// Author: Claude Sonnet 5.6 (claude-sonnet-5-6, Claude Code).
+// Forward pass constants and fixture: eye, fog plane and flag words, plus coverage and fault detection of the offscreen expectation.
 #include "mini_test.h"
 #include "test_env.h"
 
@@ -19,6 +18,7 @@ fx::Tolerance tolerance()
 }
 }
 
+// Eye position, the fog plane through the view axis (1 at fog_near, 0 at fog_far) and the sun/hemi/rain flag words.
 TEST(VkForward, ConstantsEyeFogAndFlags)
 {
     fx::Scene s;
@@ -45,6 +45,7 @@ TEST(VkForward, ConstantsEyeFogAndFlags)
     CHECK(c.sunColor[3] == fx::kRain);
 }
 
+// Water, vertex and plane coverage above the committed minimums with finite colours; every pipeline control moves past minControlPixels.
 TEST(VkForward, FixtureCoversEveryKindAndItsFaults)
 {
     const fx::Tolerance t = tolerance();

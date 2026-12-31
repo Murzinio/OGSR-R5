@@ -1,7 +1,4 @@
-// CPU checks of the offscreen grass fixture: the frame data is legal, the
-// expected image covers every path and every planted fault changes it by more
-// than the tolerance. No device.
-// Author: Claude Sonnet 5.6 (claude-sonnet-5-6, Claude Code).
+// Offscreen grass fixture: legal frame data, an expected image covering every path, and every planted fault past the tolerance. No device.
 #include "mini_test.h"
 #include "test_env.h"
 
@@ -21,6 +18,7 @@ Tolerance tolerance()
 }
 }
 
+// The fixture meadow and wind pass the module's own meadow and wind frame checks.
 TEST(VkGrass, FrameDataIsLegal)
 {
     Scene scene;
@@ -38,6 +36,7 @@ TEST(VkGrass, FrameDataIsLegal)
         std::printf("    token %s\n", result.token);
 }
 
+// Over 2000 pixels covered within the unscored budget; the unculled wound decal and the 0.75/0.15 slope surface each exceed the control minimum.
 TEST(VkGrass, ExpectedImage)
 {
     const Tolerance t = tolerance();
@@ -59,6 +58,7 @@ TEST(VkGrass, ExpectedImage)
     CHECK(slope >= t.minControlPixels);
 }
 
+// Every control moves past minControlPixels; BackCull is scored against the back-culled expectation.
 TEST(VkGrass, PlantedFaultsAreDetectable)
 {
     const Tolerance t = tolerance();

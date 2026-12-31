@@ -1,6 +1,4 @@
-// Glass and distortion fixtures: stated expected values against hand
-// arithmetic, and proof that each planted fault is detectable. CPU only.
-// Author: Claude Sonnet 5.6 (claude-sonnet-5-6, Claude Code).
+// Glass and distortion fixtures: stated expected values against hand arithmetic, and proof that each planted fault is detectable. CPU only.
 #include "mini_test.h"
 
 #include "../tools/renderer_research/nativevk/offscreen/passes/distortion_fixture.h"
@@ -19,6 +17,7 @@ const gx::Pixel& centre(const std::vector<gx::Pixel>& image, uint32_t tile)
 }
 }
 
+// Tile-centre fade, additive blend, culled/occluded/empty tiles and the transparent environment base all match hand arithmetic.
 TEST(VkGlass, ExpectedValuesMatchHandArithmetic)
 {
     const auto image = gx::expected();
@@ -39,6 +38,7 @@ TEST(VkGlass, ExpectedValuesMatchHandArithmetic)
     CHECK_NEAR(centre(image, 14).scene[0], .25f, 1e-6);
 }
 
+// Every corner reflection has one dominant axis (1.2x the next): no sample sits on a cube face edge.
 TEST(VkGlass, ReflectionsStayClearOfCubeFaceEdges)
 {
     for (const uint32_t tile : {2u, 5u, 14u})
@@ -53,6 +53,7 @@ TEST(VkGlass, ReflectionsStayClearOfCubeFaceEdges)
 
 // A fault must move a tile well past the tolerance or not at all, or the
 // predicted tile set would depend on GPU rounding.
+// Each fault moves a tile well past 4x tolerance or not at all, so the predicted tile set never depends on GPU rounding.
 TEST(VkGlass, NoPlantedFaultSitsOnTheTolerance)
 {
     const auto want = gx::expected();
@@ -78,6 +79,7 @@ TEST(VkGlass, NoPlantedFaultSitsOnTheTolerance)
     }
 }
 
+// CullNone, SortedReversed, NoFog and WorldFog each move their exact tiles (0x95ac for fog); None moves nothing.
 TEST(VkGlass, EveryPlantedFaultIsDetectable)
 {
     const auto want = gx::expected();
@@ -91,6 +93,7 @@ TEST(VkGlass, EveryPlantedFaultIsDetectable)
     CHECK_EQ(gx::differingTiles(want, gx::expected(gx::Fault::WorldFog)), 1u << 15);
 }
 
+// Mask 127 is the zero offset, 255 shifts 1.606 pixels; every sample point stays strictly inside its texel.
 TEST(VkDistortion, ExpectedValuesMatchHandArithmetic)
 {
     // Mask 127 is no offset; 255 is +128/255 * 3.2 = 1.606 pixels.
@@ -104,6 +107,7 @@ TEST(VkDistortion, ExpectedValuesMatchHandArithmetic)
                 CHECK(v - std::floor(v) > .05 && v - std::floor(v) < .95);
 }
 
+// NoDepthTest moves pixels, CullFront moves every pixel, and the counts are exact (356 for NoDepthTest).
 TEST(VkDistortion, EveryPlantedFaultIsDetectable)
 {
     CHECK_EQ(dx::differingPixels(dx::Fault::None), 0u);
@@ -113,6 +117,7 @@ TEST(VkDistortion, EveryPlantedFaultIsDetectable)
 }
 
 // The harness uploads the fixture's level through vk_level::plan.
+// The harness uploads the fixture's level through vk_level::plan with no error.
 TEST(VkGlass, FixtureLevelIsAcceptedByTheUploadPlan)
 {
     const gx::Scene scene;

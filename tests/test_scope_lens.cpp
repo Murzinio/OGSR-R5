@@ -1,4 +1,5 @@
-// Author: Claude Sonnet 5.6 (claude-sonnet-5-6, Claude Code), Vulkan N7 worker B
+// Scope-lens shader classification: exact shader names map to hud/distort/none, the HUD-parts
+// log field lists only what Vulkan renders, and an overlong list becomes TOO_LONG.
 #include "mini_test.h"
 #include "../ogsr_engine/Include/pip_dlssg_math.h"
 
@@ -7,6 +8,7 @@ using pipdlssg::scopeLens;
 using pipdlssg::hudPartListed;
 using pipdlssg::hudPartsField;
 
+// Only exact shader names classify: prefixes, suffixes and null never match.
 TEST(ScopeLens, ExactShaderNamesOnly)
 {
     CHECK(scopeLens("3dss_lplanes") == ScopeLens::none);
@@ -18,6 +20,7 @@ TEST(ScopeLens, ExactShaderNamesOnly)
     CHECK(scopeLens(nullptr) == ScopeLens::none);
 }
 
+// None is always listed, hud only when Vulkan does not skip it.
 TEST(ScopeLens, HudPartsLeaveOutWhatVulkanSkips)
 {
     CHECK(hudPartListed(ScopeLens::none, false));
@@ -26,6 +29,7 @@ TEST(ScopeLens, HudPartsLeaveOutWhatVulkanSkips)
     CHECK(!hudPartListed(ScopeLens::hud, true));
 }
 
+// A 3500-char HUD list passes through, 3501 becomes TOO_LONG.
 TEST(ScopeLens, HudPartsFieldRefusesAListTooLongForTheLog)
 {
     CHECK_EQ(std::string(hudPartsField(std::string(3500, 'a'))).size(), size_t(3500));

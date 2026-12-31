@@ -1,5 +1,5 @@
 // -immersion_reference seeds take the fixed-clock time, not the device frame.
-// Author: Claude Sonnet 5.6 (claude-sonnet-5-6, Claude Code).
+// Same time gives the same seed on any frame; call sites are read from the tree below.
 #include "mini_test.h"
 
 #include "../ogsr_engine/Include/pip_dlssg_math.h"
@@ -11,11 +11,11 @@
 namespace
 {
 constexpr uint32_t kGoal[3] = {0x3f800000u, 0x40000000u, 0xc0400000u};
-
+// Hold the unstuck parameters fixed to compare offsets from frame numbers and reference ticks.
 uint32_t offset(uint32_t input) { return pipdlssg::ReferenceUnstuckOffset(input, 1234u, 2u, kGoal, 700u); }
 } // namespace
 
-TEST(ReferenceSeed, SameTimeGivesSameSeedOnAnyFrame)
+TEST(ReferenceSeed, SameTimeGivesSameSeedOnAnyFrame) // Same time, same seed on any frame; the old frame input differs.
 {
     for (uint32_t t = 10000; t < 10500; t += 10)
     {
@@ -29,7 +29,7 @@ TEST(ReferenceSeed, SameTimeGivesSameSeedOnAnyFrame)
     CHECK(differing > 90u);
 }
 
-TEST(ReferenceSeed, DifferentTimeGivesDifferentSeed)
+TEST(ReferenceSeed, DifferentTimeGivesDifferentSeed) // Different times differ in over 90 of 100 samples.
 {
     uint32_t differing = 0;
     for (uint32_t t = 10000; t < 11000; t += 10)
@@ -39,7 +39,7 @@ TEST(ReferenceSeed, DifferentTimeGivesDifferentSeed)
 
 // The engine calls cannot be linked here, so the call sites are read: none may
 // hand a seed function the device frame.
-TEST(ReferenceSeed, NoSeedCallTakesTheDeviceFrame)
+TEST(ReferenceSeed, NoSeedCallTakesTheDeviceFrame) // No seed call site passes the device frame; definitions name it, calls pass the tick.
 {
     const std::filesystem::path engine = std::filesystem::path(__FILE__).parent_path() / ".." / "ogsr_engine";
     const struct { const char* file; const char* call; int calls; } sites[] = {
@@ -70,7 +70,7 @@ TEST(ReferenceSeed, NoSeedCallTakesTheDeviceFrame)
 }
 
 // Skeleton bounds take no seed in reference mode: they are recomputed on every calculation.
-TEST(ReferenceSeed, SkeletonBoundsAreRecomputedOnEveryReferenceCalculation)
+TEST(ReferenceSeed, SkeletonBoundsAreRecomputedOnEveryReferenceCalculation) // Exactly one unguarded UCalc_Visibox recompute in SkeletonRigid.cpp.
 {
     std::ifstream in(std::filesystem::path(__FILE__).parent_path() / ".." / "ogsr_engine" / "Layers" / "xrRender" / "SkeletonRigid.cpp");
     CHECK(static_cast<bool>(in));
@@ -81,7 +81,7 @@ TEST(ReferenceSeed, SkeletonBoundsAreRecomputedOnEveryReferenceCalculation)
 }
 
 // The bullet job draws from its own stream, and a ray test does not repose a drawn skeleton.
-TEST(ReferenceSeed, WorkerJobAndRayTestGuardsArePresent)
+TEST(ReferenceSeed, WorkerJobAndRayTestGuardsArePresent) // Each guard line (bullet seed, ray pose gate, leftover flag, unbound id) appears exactly once.
 {
     const std::filesystem::path engine = std::filesystem::path(__FILE__).parent_path() / ".." / "ogsr_engine";
     const struct { const char* file; const char* line; } sites[] = {

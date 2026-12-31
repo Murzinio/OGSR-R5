@@ -1,7 +1,5 @@
-// CPU checks of the equipment pass: its upload plan, the offscreen fixture's
-// frame data, and an expected image that every planted fault changes by more
-// than the tolerance. No device.
-// Author: Claude Sonnet 5.6 (claude-sonnet-5-6, Claude Code).
+// Equipment pass: the upload plan, the offscreen fixture's frame data, and an expected image
+// that every planted fault changes past the tolerance. No device.
 #include "mini_test.h"
 #include "test_env.h"
 
@@ -22,6 +20,7 @@ Tolerance tolerance()
 }
 }
 
+// The fixture scene passes the module's own equipment frame check; the failure token prints for diagnosis.
 TEST(VkEquipment, FrameDataIsLegal)
 {
     Scene scene;
@@ -38,6 +37,7 @@ TEST(VkEquipment, FrameDataIsLegal)
         std::printf("    token %s\n", result.token);
 }
 
+// Draw rows pack apart (4 vertices / 6 indices each) with 16/4-byte alignment; the second draw's palette starts at its own 12288-byte window.
 TEST(VkEquipment, UploadPlanKeepsDrawsApart)
 {
     Scene scene;
@@ -55,6 +55,7 @@ TEST(VkEquipment, UploadPlanKeepsDrawsApart)
     CHECK(gamevk::equipment_plan::plan(scene.draws, 2, 8192).rows[1].palette == 16384);
 }
 
+// The palette block holds current then previous bones (6 KB each): bone 1 row 0 w shifted, the 42.0f previous value lands at +6144, padding stays zero.
 TEST(VkEquipment, PaletteHoldsCurrentThenPreviousBones)
 {
     Scene scene;
@@ -74,6 +75,7 @@ TEST(VkEquipment, PaletteHoldsCurrentThenPreviousBones)
     CHECK(at(96) == 0.f && at(6144 + 96) == 0.f && at(12284) == 0.f);
 }
 
+// Four of five draws cover over 500 pixels each with valid id-base words; the back face covers nothing, within the unscored budget.
 TEST(VkEquipment, ExpectationCoversEveryDrawButTheBackFace)
 {
     Scene scene;
@@ -94,6 +96,7 @@ TEST(VkEquipment, ExpectationCoversEveryDrawButTheBackFace)
         perDraw[1], perDraw[2], perDraw[3]);
 }
 
+// Every control changes the image past its own control minimum.
 TEST(VkEquipment, EveryFaultChangesTheImage)
 {
     Scene scene;
@@ -108,6 +111,7 @@ TEST(VkEquipment, EveryFaultChangesTheImage)
     }
 }
 
+// The HUD draw accepts exactly 2 bones; 3 and 4 fail the equipment frame check.
 TEST(VkEquipment, HudFrameRefusesThreeAndFourBones)
 {
     for (const uint32_t bones : {2u, 3u, 4u})

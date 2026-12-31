@@ -1,11 +1,12 @@
-// -immersion_reference watch: a skeleton recalculated after its draw in the same frame.
-// Author: Claude Sonnet 5.6 (claude-sonnet-5-6, Claude Code).
+// -immersion_reference watch: a skeleton recalculated after its draw in the same frame names
+// that pass once, then goes silent until another pass draws.
 #include "mini_test.h"
 
 #include "../ogsr_engine/Include/pip_dlssg_math.h"
 
 #include <cstring>
 
+// A recalculation with no same-frame draw after it reports nothing.
 TEST(LateBones, CalcBeforeDrawIsSilent)
 {
     pipdlssg::LateBoneMark mark;
@@ -15,6 +16,7 @@ TEST(LateBones, CalcBeforeDrawIsSilent)
     CHECK(mark.Recalculated(32) == nullptr);
 }
 
+// A recalculation after a same-frame draw names the last drawn pass once; a draw from another pass re-arms it.
 TEST(LateBones, CalcAfterDrawInSameFrameNamesPassOnce)
 {
     pipdlssg::LateBoneMark mark;

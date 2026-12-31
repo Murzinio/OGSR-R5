@@ -10,14 +10,10 @@
 #include <string>
 #include <vector>
 
-// N6.1 CPU tests for the portable dynamic rigid producer core (vk_rigid.h):
-// accounting, canonical ordering, per-view history over consecutive device
-// frames, animated motion, key hashing and the exact log rows, the R4 issue
-// match, the ABI 8 marshalling and the mesh cache. No engine, D3D, Vulkan,
-// device or game state involved; the independent FNV and row layout below are
-// written out separately from vk_rigid.h so a shared mistake would not hide.
-// Author: Claude Sonnet 5.5 (Anthropic, claude-sonnet-5-5), 14 December 2026.
-// AI-Model: Claude Sonnet 5.5 (claude-sonnet-5-5).
+// Portable dynamic rigid producer core (vk_rigid.h): accounting, canonical ordering, per-view history,
+// animated motion, key hashing, exact log rows, the R4 issue match (verified subset, actual order,
+// never sorted), ABI 8 marshalling and the mesh cache. No engine, D3D, Vulkan or game state involved;
+// the independent FNV and row layout below are written separately from vk_rigid.h so a shared mistake hides nothing.
 
 namespace
 {
@@ -150,6 +146,7 @@ std::vector<uint32_t> RefKeyWords(const Stream& s)
 }
 } // namespace
 
+// Two singles selected, two multis and three others: 7 offered reconciles with the draw count.
 TEST(VkRigid, ClassifiesAndAccountsEveryCandidate)
 {
     Collector col;
@@ -169,6 +166,7 @@ TEST(VkRigid, ClassifiesAndAccountsEveryCandidate)
     CHECK_EQ(r.stream.generation, 1u);
 }
 
+// An empty active view is valid with an empty receipt and the FNV offset-basis digest.
 TEST(VkRigid, EmptyActiveViewIsValidAndZeroByteReceipt)
 {
     Collector col;
@@ -182,6 +180,7 @@ TEST(VkRigid, EmptyActiveViewIsValidAndZeroByteReceipt)
     CHECK_EQ(r.counters.total, 2u);
 }
 
+// Forward, reversed and rotated traversal give identical digests and key hashes in ascending (object, lifetime, model, child) order.
 TEST(VkRigid, CanonicalOrderIgnoresTraversalOrder)
 {
     const Mesh a = MakeMesh(), b = MakeMesh(2.0f);
@@ -208,6 +207,7 @@ TEST(VkRigid, CanonicalOrderIgnoresTraversalOrder)
     CHECK_EQ(r1.stream.draws.back().object, 9u);
 }
 
+// A duplicate identity fails closed and publishes nothing: the next frame has no history.
 TEST(VkRigid, DuplicateIdentityFailsClosedWithoutPublishingHistory)
 {
     Collector col;
@@ -222,6 +222,7 @@ TEST(VkRigid, DuplicateIdentityFailsClosedWithoutPublishingHistory)
     CHECK(!next.stream.draws[0].history);
 }
 
+// Every malformed field (model, ids, ranges, bones, replica, NaN world) fails with its exact token and no draws.
 TEST(VkRigid, MalformedSelectedPartsReportExactTokens)
 {
     const Mesh mesh = MakeMesh();
@@ -270,6 +271,7 @@ TEST(VkRigid, MalformedSelectedPartsReportExactTokens)
     expect(c, "rigid_validate_failed");
 }
 
+// The first failure sticks and later candidates are ignored; finish closes the view even on failure and a new one reopens.
 TEST(VkRigid, FailureIsStickyAndTheViewCanBeReopenedAfterwards)
 {
     Collector col;
@@ -292,6 +294,7 @@ TEST(VkRigid, FailureIsStickyAndTheViewCanBeReopenedAfterwards)
     CHECK(col.finish(h, false, out, c) != nullptr); // nothing open
 }
 
+// 0.25 m motion per device frame carries the bit-exact previous world; a skipped frame or a new lifetime restarts continuity.
 TEST(VkRigid, HistoryNeedsConsecutiveDeviceFramesAndTheSameKey)
 {
     Collector col;
@@ -333,6 +336,7 @@ TEST(VkRigid, HistoryNeedsConsecutiveDeviceFramesAndTheSameKey)
     CHECK(f106.stream.draws[0].history);
 }
 
+// Narrowing the index window keeps history under the same mesh; a shifted mesh under the same identity is a new part.
 TEST(VkRigid, ProgressiveWindowSwitchKeepsContinuityWhenTheWholeMeshIsUnchanged)
 {
     Collector col;
@@ -357,6 +361,7 @@ TEST(VkRigid, ProgressiveWindowSwitchKeepsContinuityWhenTheWholeMeshIsUnchanged)
     CHECK(!s.stream.draws[0].history);
 }
 
+// A new generation or a clear drops continuity; a stale generation or a non-increasing device frame is rejected and publishes nothing.
 TEST(VkRigid, GenerationChangeAndClearDropContinuity)
 {
     Collector col;
@@ -377,6 +382,7 @@ TEST(VkRigid, GenerationChangeAndClearDropContinuity)
     CHECK(run(2, 14).stream.draws[0].history);
 }
 
+// keyHash equals the independent FNV reference; LEVELRIGID/KEY/ISSUE rows match their exact formats; the empty hash is the offset basis.
 TEST(VkRigid, KeyHashAndRowsMatchTheIndependentReference)
 {
     Collector col;
@@ -399,6 +405,7 @@ TEST(VkRigid, KeyHashAndRowsMatchTheIndependentReference)
     CHECK_EQ(vk_rigid::keyHash(Stream{}), 14695981039346656037ULL);
 }
 
+// The whole selection verifies; R4's subset verifies with its own hash; one-bit world changes, range/bone edits, duplicates and bad ordinals each name their token.
 TEST(VkRigid, IssueMatchRequiresExactRowsAndIsOrderedByIssue)
 {
     Collector col;
@@ -442,6 +449,7 @@ TEST(VkRigid, IssueMatchRequiresExactRowsAndIsOrderedByIssue)
     CHECK_EQ(hash, 14695981039346656037ULL);
 }
 
+// R4's address-map order verifies with a different hash equal to the independent reference over the issued words; a repeated call is a duplicate.
 TEST(VkRigid, ActualIssueOrderIsHashedAsIssuedAndStillVerifies)
 {
     Collector col;
@@ -479,6 +487,7 @@ TEST(VkRigid, ActualIssueOrderIsHashedAsIssuedAndStillVerifies)
     CHECK_EQ(std::string(vk_rigid::matchIssued(r.stream, twice, rawHash)), std::string("issue_duplicate"));
 }
 
+// Swapped calls with corrected ordinals verify but hash differently; stale ordinals and unmatched calls fail with their tokens.
 TEST(VkRigid, ReorderingTwoLegitimateCallsChangesTheIssueHashButNotTheVerdict)
 {
     Collector col;
@@ -508,6 +517,7 @@ TEST(VkRigid, ReorderingTwoLegitimateCallsChangesTheIssueHashButNotTheVerdict)
     CHECK_EQ(std::string(vk_rigid::matchIssued(r.stream, unknown, hash)), std::string("issue_unmatched"));
 }
 
+// An empty active view marshals to the non-null zeroed sentinel (rigid == nullptr means inactive); a non-empty view keeps its own storage.
 TEST(VkRigid, ActiveEmptyViewPassesANonNullSentinelWithCountZero)
 {
     // ABI 8: rigid == nullptr means inactive, so an empty active view must give
@@ -541,6 +551,7 @@ TEST(VkRigid, ActiveEmptyViewPassesANonNullSentinelWithCountZero)
     CHECK(vk_rigid::rigidPointer(out) != &vk_rigid::kEmptyRigidSentinel);
 }
 
+// The 46-word receipt marshals to ABI 8 draws with dense ordinals, history and generation words, and vertex/index views into the draw replicas; inactive, hash-broken and oversized streams refuse.
 TEST(VkRigid, MarshalsAbi8RigidDrawsFromTheReceipt)
 {
     Collector col;
@@ -583,6 +594,7 @@ TEST(VkRigid, MarshalsAbi8RigidDrawsFromTheReceipt)
     CHECK(out.empty());
 }
 
+// A reused address with different content is a miss, identical content a hit, and a changed index buffer rehashes; a wrong precomputed hash fails the view closed.
 TEST(VkRigid, MeshCacheNeverAliasesAReusedAddress)
 {
     vk_rigid::MeshCache cache;
@@ -626,6 +638,7 @@ TEST(VkRigid, MeshCacheNeverAliasesAReusedAddress)
     CHECK(wrong.error != nullptr);
 }
 
+// kMaxDraws candidates are accepted and the next one fails before growing; finish reports the failure with no draws.
 TEST(VkRigid, DrawLimitFailsBeforeGrowingWithoutBound)
 {
     Collector col;

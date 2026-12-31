@@ -1,14 +1,7 @@
-// N71Armed2 / N71Armed3 CPU unit tests (portable, /W4 /WX MSVC clean).
-// Tests real vk_startup::Select, cordon_model_align::{alignRigid, alignSkin,
-// alignHands, checkActiveHemiFaces, fillDirectValues}, level_lighting::validateDirect,
-// level_model_material::selectQualityChecked, and level_model_surface::validateBinding.
-//
-// N71Armed by Mistral Vibe (mistral-large-4-0), 15 December 2026.
-// N71Armed2 by Gemini 4 Hydrogen (Medium), 15 December 2026.
-// N71Armed3 by Claude Sonnet 5.5 (claude-sonnet-5-5), 15 December 2026: HUD insertion
-// record, per-view plan, diagnostics and source-contract tests.
-// N71Armed7 by Gemini 4 Hydrogen (Medium), 15 December 2026: scoped
-// update_smooth_hemi / trace_sun LightTrack regression tests.
+// Armed cordon (-level_model_inputs): the startup option, rigid/skin/hands alignment, hemi-face
+// checks, direct values, HUD quality selection, per-view plans, diagnostics rows and source
+// contracts. Portable CPU tests over real vk_startup::Select; engine-bound producers are pinned
+// on their source text (/W4 /WX MSVC clean).
 
 #include "mini_test.h"
 #include "test_env.h"
@@ -106,6 +99,7 @@ level_skin::Draw makeSkinDraw(uint32_t obj, uint32_t life, uint64_t model,
 
 } // namespace
 
+// The armed route leaves modelInputs off by default while staticInputs stays on.
 TEST(CordonArmedOptions, OffByDefault)
 {
     const auto o = selectArgs(kVkArmed);
@@ -114,6 +108,7 @@ TEST(CordonArmedOptions, OffByDefault)
     CHECK(o.staticInputs);
 }
 
+// The model switch is accepted on the Vulkan hands route.
 TEST(CordonArmedOptions, AcceptedOnVulkanHandsRoute)
 {
     const auto o = withExtra(kVkArmed, {L"-level_model_inputs"});
@@ -122,6 +117,7 @@ TEST(CordonArmedOptions, AcceptedOnVulkanHandsRoute)
     CHECK(o.staticInputs);
 }
 
+// The model switch is accepted on the matched R4 route.
 TEST(CordonArmedOptions, AcceptedOnMatchedR4Route)
 {
     const auto o = withExtra(kR4Armed, {L"-level_model_inputs"});
@@ -129,6 +125,7 @@ TEST(CordonArmedOptions, AcceptedOnMatchedR4Route)
     CHECK(o.modelInputs);
 }
 
+// Model inputs without static inputs fail naming "static".
 TEST(CordonArmedOptions, RequiresStaticInputs)
 {
     const wchar_t* base[] = {
@@ -145,6 +142,7 @@ TEST(CordonArmedOptions, RequiresStaticInputs)
     CHECK(!o.modelInputs);
 }
 
+// The flat UI switch is rejected on the armed route.
 TEST(CordonArmedOptions, RejectsFlatUi)
 {
     const wchar_t* base[] = {
@@ -160,6 +158,7 @@ TEST(CordonArmedOptions, RejectsFlatUi)
     CHECK(!o.modelInputs);
 }
 
+// A duplicated model switch fails naming "duplicate".
 TEST(CordonArmedOptions, RejectsDuplicate)
 {
     const auto o = withExtra(kVkArmed, {L"-level_model_inputs", L"-level_model_inputs"});
@@ -167,6 +166,7 @@ TEST(CordonArmedOptions, RejectsDuplicate)
     CHECK(std::string(o.error).find("duplicate") != std::string::npos);
 }
 
+// Unordered rigid candidates sort back to canonical draw order, tags following their draws.
 TEST(CordonArmedAlign, RigidSortsToCanonicalDrawOrder)
 {
     const std::vector<level_rigid::Draw> draws = {
@@ -186,6 +186,7 @@ TEST(CordonArmedAlign, RigidSortsToCanonicalDrawOrder)
     CHECK_EQ(candidates[2].tag, 2u);
 }
 
+// Duplicate keys, unconsumed extras and mesh-hash mismatches each fail with their own token.
 TEST(CordonArmedAlign, RigidRejectsDuplicateUnconsumedAndMismatch)
 {
     const std::vector<level_rigid::Draw> draws = {
@@ -215,6 +216,7 @@ TEST(CordonArmedAlign, RigidRejectsDuplicateUnconsumedAndMismatch)
     CHECK(std::string(cordon_model_align::alignRigid(draws, mismatch)) == "model_rigid_key_mismatch");
 }
 
+// Unordered skin candidates sort to draw order; a duplicated key fails closed.
 TEST(CordonArmedAlign, SkinSortsAndRejectsMismatch)
 {
     const std::vector<level_skin::Draw> draws = {
@@ -236,6 +238,7 @@ TEST(CordonArmedAlign, SkinSortsAndRejectsMismatch)
     CHECK(std::string(cordon_model_align::alignSkin(draws, dup)) == "model_duplicate_skin_key");
 }
 
+// Hands keep raw traversal order (slot 2 before slot 1); a sorted order fails closed.
 TEST(CordonArmedAlign, HandsPreservesRawOrder)
 {
     // Hands preserve raw traversal order (slot 2 before slot 1).
@@ -257,6 +260,7 @@ TEST(CordonArmedAlign, HandsPreservesRawOrder)
     CHECK(std::string(cordon_model_align::alignHands(draws, sortedOrder)) == "model_hands_key_mismatch");
 }
 
+// An empty stream and a lit stream pass with the active face count; all-black and NaN streams fail.
 TEST(CordonArmedHemi, RejectsAllBlackNonEmptyStreamAndAcceptsEmptyOrLit)
 {
     uint32_t active = 99u;
@@ -282,6 +286,7 @@ TEST(CordonArmedHemi, RejectsAllBlackNonEmptyStreamAndAcceptsEmptyOrLit)
     CHECK(!cordon_model_align::checkActiveHemiFaces(nanStream, active));
 }
 
+// fillDirectValues activates the direct record with an unscaled sun (w zero) that validates.
 TEST(CordonArmedDirect, FillDirectSetsActiveAndUnscaledSun)
 {
     level_lighting::Direct d{};
@@ -291,6 +296,7 @@ TEST(CordonArmedDirect, FillDirectSetsActiveAndUnscaledSun)
     CHECK(level_lighting::validateDirect(d));
 }
 
+// The HUD flag forces HQ at any distance; without it far is LQ and NaN distance fails closed.
 TEST(CordonArmedQuality, HudFlagArgumentSelectsHighQualityAtAnyDistance)
 {
     level_model_material::Quality q = level_model_material::Quality::LQ;
@@ -307,10 +313,7 @@ TEST(CordonArmedQuality, HudFlagArgumentSelectsHighQualityAtAnyDistance)
         std::numeric_limits<float>::quiet_NaN(), 1.0f, 50.0f, false, q));
 }
 
-// ===========================================================================
-// N71Armed3 (Claude Sonnet 5.5, claude-sonnet-5-5, 15 December 2026)
-// ===========================================================================
-
+// HUD insertion records: one record per key with a raised flag.
 TEST(CordonArmedHudInsert, ExactlyOneRecordWithTheSameKeyAndARaisedFlag)
 {
     int a = 0, b = 0;
@@ -336,6 +339,7 @@ TEST(CordonArmedHudInsert, ExactlyOneRecordWithTheSameKeyAndARaisedFlag)
           "model_hands_insert_overflow");
 }
 
+// Duplicate inserts and lowered flags fail closed with the flag cleared.
 TEST(CordonArmedHudInsert, DuplicateOrLoweredFlagFailsClosed)
 {
     int a = 0;
@@ -350,6 +354,7 @@ TEST(CordonArmedHudInsert, DuplicateOrLoweredFlagFailsClosed)
     CHECK(!hud);
 }
 
+// The captured insertion-time flag keeps far HUD hands HQ after the root flag clears; bad distances still fail.
 TEST(CordonArmedHudInsert, CapturedFlagKeepsFarHandsHighQualityAfterTheFlagIsCleared)
 {
     // The root flag is already false when the hand list is traversed. A far HUD
@@ -364,6 +369,7 @@ TEST(CordonArmedHudInsert, CapturedFlagKeepsFarHandsHighQualityAfterTheFlagIsCle
     CHECK(!level_model_material::selectQualityChecked(std::numeric_limits<float>::infinity(), 1.0f, 50.0f, true, q));
 }
 
+// Boot views prepare nothing; precache validates without rehash/log and sampled non-boot views validate, rehash and log.
 TEST(CordonArmedPlan, BootViewPreparesNothingEveryOtherViewPreparesWeatherAndDirect)
 {
     using cordon_model_align::planView;
@@ -382,6 +388,7 @@ TEST(CordonArmedPlan, BootViewPreparesNothingEveryOtherViewPreparesWeatherAndDir
     CHECK(sampled.material && sampled.weather && sampled.direct && sampled.rehash && sampled.log);
 }
 
+// The shared validator accepts an all-zero inactive record, but the caller requires explicit activity: zero sun w and finite response.
 TEST(CordonArmedPlan, DirectMustBeExplicitlyActive)
 {
     level_lighting::Direct inactive{};
@@ -401,6 +408,7 @@ TEST(CordonArmedPlan, DirectMustBeExplicitlyActive)
     CHECK(!cordon_model_align::directExplicitlyActive(nan));
 }
 
+// A committed view matches only its own device frame and non-zero generation.
 TEST(CordonArmedPlan, CommittedViewIsOnlyConsumedForItsOwnFrameAndGeneration)
 {
     using cordon_model_align::committedMatches;
@@ -411,6 +419,7 @@ TEST(CordonArmedPlan, CommittedViewIsOnlyConsumedForItsOwnFrameAndGeneration)
     CHECK(!committedMatches(true, 40u, 0u, 40u, 0u)); // generation zero is never a view
 }
 
+// Per-stream tokens name the black stream (rigid/skin/hands); one lit face passes, a negative value names the invalid stream.
 TEST(CordonArmedHemi, PerStreamTokensDistinguishBlackFromInvalid)
 {
     using cordon_model_align::StreamKind;
@@ -432,6 +441,7 @@ TEST(CordonArmedHemi, PerStreamTokensDistinguishBlackFromInvalid)
     CHECK(std::string(cordon_model_align::checkStreamHemi(StreamKind::Hands, black, faces)) == "model_hemi_invalid_hands");
 }
 
+// Tokens are lowercased, separator-masked and length-capped; null becomes unknown.
 TEST(CordonArmedDiagnostics, TokenIsBoundedAndPathless)
 {
     using cordon_model_align::sanitizeToken;
@@ -448,6 +458,7 @@ TEST(CordonArmedDiagnostics, TokenIsBoundedAndPathless)
     CHECK_EQ(sanitizeToken(longToken.c_str()).size(), cordon_model_align::kMaxTokenChars);
 }
 
+// LEVELMODELFAIL rows carry stream, dev, presence, ordinal, token, shader and mode; unknowns and out-of-range modes print '-'.
 TEST(CordonArmedDiagnostics, FailureRowNamesStreamDevOrdinalErrorShaderAndMode)
 {
     using cordon_model_align::StreamKind;
@@ -542,6 +553,7 @@ const char* const kLightTrackCpp = "ogsr_engine/Layers/xrRender/LightTrack.cpp";
 
 } // namespace
 
+// cordon_hands acceptItem: N6 parameters first, armed extras trailing; handSlot before the malformed check before observeHands; root used once behind the armed filter; silent exit for slot 0/lifetime 0.
 TEST(CordonArmedSource, HandsAcceptorIsTheRegisteredHandFilterFirstAndNeverReadsTheRootFlag)
 {
     const std::string code = stripLineComments(readSource(kHands));
@@ -579,6 +591,7 @@ TEST(CordonArmedSource, HandsAcceptorIsTheRegisteredHandFilterFirstAndNeverReads
     CHECK(silentAt < observeAt);
 }
 
+// The HUD flag is captured at insertion (never the shader flag): UI tiles sort before the real HUD branch, and commit() reads the captured flag, never the root.
 TEST(CordonArmedSource, HudFlagIsCapturedBeforeSelectionAndKeepsUiSeparate)
 {
     const std::string model = stripLineComments(readSource(kModel));
@@ -639,6 +652,7 @@ TEST(CordonArmedSource, HudFlagIsCapturedBeforeSelectionAndKeepsUiSeparate)
     CHECK(commit.find("c.hudRoot") != std::string::npos);
 }
 
+// The R4 render site keeps the N6 acceptItem call and takes passes[0] only when armed; the Vulkan list passes its own root with a null pass.
 TEST(CordonArmedSource, RenderSiteKeepsTheN6CallAndTakesTheHudPassOnlyWhenArmed)
 {
     const std::string render = stripLineComments(readSource(kRender));
@@ -660,6 +674,7 @@ TEST(CordonArmedSource, RenderSiteKeepsTheN6CallAndTakesTheHudPassOnlyWhenArmed)
           std::string::npos);
 }
 
+// update_smooth_* live only in cordon_model: the commit aligns hands before validateAndUpdateRos, and the boot view is discarded before commit runs.
 TEST(CordonArmedSource, RosIsUpdatedOnlyInsideTheModelCommit)
 {
     for (const char* file : {kHands, kRigid, kSkin, kBuild, kRender})
@@ -675,6 +690,7 @@ TEST(CordonArmedSource, RosIsUpdatedOnlyInsideTheModelCommit)
     CHECK(alignAt < rosAt);
 }
 
+// Every non-boot commit prepares weather/direct with an explicit active direct and a generation check; logging needs the committed sampled flag.
 TEST(CordonArmedSource, WeatherAndDirectArePreparedOnEveryNonBootViewAndRehashOnlySampled)
 {
     const std::string model = stripLineComments(readSource(kModel));
@@ -694,6 +710,7 @@ TEST(CordonArmedSource, WeatherAndDirectArePreparedOnEveryNonBootViewAndRehashOn
     CHECK(rigid.find("cordon_model::discardBootView()") != std::string::npos);
 }
 
+// The committed view holds no raw pointers (no SPass/IRenderable/dxRender_Visual/CSkeletonX/CROS_impl/void); every commit exit clears the open view.
 TEST(CordonArmedSource, CommittedViewHoldsNoRawPointers)
 {
     const std::string model = stripLineComments(readSource(kModel));
@@ -707,6 +724,7 @@ TEST(CordonArmedSource, CommittedViewHoldsNoRawPointers)
     CHECK(commit.find("~OpenGuard() { clearOpen(); }") != std::string::npos);
 }
 
+// Every fail path cancels the lighting bridge and requests stop; a producer failure still closes the R4-opened lighting view; disconnect precedes quit, once.
 TEST(CordonArmedSource, FailedStreamClosesLightingAndStopsDisconnectBeforeQuit)
 {
     const std::string rigid = stripLineComments(readSource(kRigid));
@@ -741,6 +759,7 @@ TEST(CordonArmedSource, FailedStreamClosesLightingAndStopsDisconnectBeforeQuit)
     CHECK(failAt.find("sanitizeToken(") != std::string::npos);
 }
 
+// Every N71Armed addition in the shared producers sits behind the exact armed opt-in; hands_not_hud_root is gone for good.
 TEST(CordonArmedSource, UnarmedPathsKeepTheirGuards)
 {
     // Every N71Armed addition in the shared producers sits behind the exact opt-in.
@@ -753,6 +772,7 @@ TEST(CordonArmedSource, UnarmedPathsKeepTheirGuards)
     CHECK(render.find("hands_not_hud_root") == std::string::npos);
 }
 
+// The excluded-leaf digest is order-independent but distinguishes counts and skip totals.
 TEST(CordonArmedExclude, DigestIsOrderIndependentAndDistinguishesCounts)
 {
     using cordon_model_align::SkippedLeafKey;
@@ -773,6 +793,7 @@ TEST(CordonArmedExclude, DigestIsOrderIndependentAndDistinguishesCounts)
     CHECK_EQ(computeExcludedDigest({}, 0u, 0u), computeExcludedDigest({}, 0u, 0u));
 }
 
+// World-leaf classification runs before the collector in observe(); the R4 pass attaches before pmask; static/excluded/sample rows log in order.
 TEST(CordonArmedSource, WorldForwardExclusionIsBeforeCollectorAndVerifiedOnR4)
 {
     const std::string rigid = stripLineComments(readSource(kRigid));
@@ -816,6 +837,7 @@ TEST(CordonArmedSource, WorldForwardExclusionIsBeforeCollectorAndVerifiedOnR4)
     CHECK(exclAt < sampleAt);
 }
 
+// Hands prepare/harvest guard on model health; the material classifier inits only from script VFS and never touches FS.
 TEST(CordonArmedSource, HandsGuardOnModelFailureAndInitOnlyScriptVfs)
 {
     const std::string hands = stripLineComments(readSource(kHands));
@@ -834,6 +856,7 @@ TEST(CordonArmedSource, HandsGuardOnModelFailureAndInitOnlyScriptVfs)
     CHECK(classifyBody.find("VfsScriptSource") == std::string::npos);
 }
 
+// The model collector calls update_smooth_hemi; sky/hemi/light traces stay static-only while calc_sun_value keeps rqtBoth for ordinary callers.
 TEST(CordonArmedSource, ModelCollectorUsesScopedHemiUpdateWithoutDynamicSunTrace)
 {
     const std::string lth = stripLineComments(readSource(kLightTrackH));
@@ -884,6 +907,7 @@ TEST(CordonArmedSource, ModelCollectorUsesScopedHemiUpdateWithoutDynamicSunTrace
         CHECK(stripLineComments(readSource(file)).find("update_smooth_hemi") == std::string::npos);
 }
 
+// LOD preparation joins before graph reuse and the native harvest (wait_static, wait_lods, submit order; sync before collect; ref count waits before the meadow harvest).
 TEST(CordonArmedSource, LodPreparationJoinsBeforeGraphReuseAndNativeHarvest)
 {
     const std::string calculate = stripLineComments(readSource("ogsr_engine/Layers/xrRenderPC_R4/r2_R_calculate.cpp"));
@@ -915,6 +939,7 @@ TEST(CordonArmedSource, LodPreparationJoinsBeforeGraphReuseAndNativeHarvest)
     CHECK(renderStatic < renderLods && renderLods < refuse && renderLods < harvest);
 }
 
+// vk_ui applies UIApplyAlphaMul exactly once per pushed point; font fragments use the queued colour and GameFont premultiplies it.
 TEST(CordonArmedSource, VulkanGeometryAppliesUiFadeOnceAndFontsUseTheirQueuedColor)
 {
     const std::string ui = stripLineComments(readSource("ogsr_engine/Layers/xrRenderPC_R4/vk_ui.cpp"));
