@@ -29,10 +29,12 @@ STAMP = "14.12.26 00:46:13.333"
 TID = "96528"
 
 
+# FNV-1a64 of data via the module under test.
 def fnv(data):
     return level_ui.fnv1a64(data)
 
 
+# Seeded random RGBA image bytes (h x w x 4).
 def make_image(w, h, seed):
     rng = np.random.default_rng(seed)
     return rng.integers(0, 256, size=(h, w, 4), dtype=np.uint8).tobytes()
@@ -56,14 +58,17 @@ def draw_record(ordinal, role, shadow, clip, name, image, verts):
     return struct.pack(f"<{len(words)}I", *words)
 
 
+# One triangle: three (x, y, colour, u, v) vertices.
 def tri(x=1.0, y=2.0, color=0xFF112233):
     return [(x, y, color, 0.0, 0.0), (x + 1, y, color, 1.0, 0.0), (x, y + 1, color, 0.0, 1.0)]
 
 
+# Concatenates draw records into one receipt blob.
 def build_receipt(draws):
     return b"".join(draws)
 
 
+# The game frame's draw records (artwork, glyph, reticle).
 def game_draws(img_art, img_font, clip_second=None, shadow_after=False):
     recs = [
         (level_ui.ROLE_ARTWORK, 0, (0, 0, W, H), "hud\\default", img_art, tri() * 2),
@@ -78,6 +83,7 @@ def game_draws(img_art, img_font, clip_second=None, shadow_after=False):
     return [draw_record(i, *r) for i, r in enumerate(recs)]
 
 
+# The menu frame's draw records (movie first).
 def menu_draws(img_movie, img_art, img_font):
     return [
         draw_record(0, level_ui.ROLE_MOVIE, 0, (0, 0, W, H), "hud_movie", img_movie, tri() * 2),
@@ -87,15 +93,18 @@ def menu_draws(img_movie, img_art, img_font):
     ]
 
 
+# Formats one LEVELUI log line.
 def ui_line(dev, mode, draws_count, digest, issued, issued_digest, sample):
     return (f"LEVELUI {dev} {mode} {W} {H} {draws_count} {digest} {issued} "
             f"{issued_digest} {sample}")
 
 
+# Formats one LEVELUIREF log line.
 def ref_line(dev, issued, issued_digest):
     return f"LEVELUIREF {dev} {issued} {issued_digest}"
 
 
+# Prefixes a log line with the fixture timestamp and thread id.
 def decorate(line):
     return f"[{STAMP}] [{TID}] {line}"
 
@@ -205,7 +214,9 @@ def build_case(tmp, *, game_order=None, displaced_pair=False, before_alpha=255, 
     return "\n".join(log_lines) + "\n", str(root)
 
 
+# Valid capture tests.
 class PositiveTests(unittest.TestCase):
+    # Both frames verify, including the menu frame samples.
     def test_positive_both_frames(self):
         with tempfile.TemporaryDirectory() as tmp:
             log, dump = build_case(tmp)
@@ -214,6 +225,7 @@ class PositiveTests(unittest.TestCase):
             self.assertEqual(report["samples"]["100"]["mode"], "game")
             self.assertGreater(report["samples"]["100"]["changed_pixels"], 0)
 
+    # LEVELIVE after the LEVELUI row of the same frame still counts.
     def test_same_frame_either_order(self):
         # LEVELIVE present for dev 100 after the LEVELUI 100 row: same frame, other order.
         with tempfile.TemporaryDirectory() as tmp:
@@ -225,6 +237,7 @@ class PositiveTests(unittest.TestCase):
             world = next(c for c in report["checks"] if c["id"] == "log.gameplay_world")
             self.assertTrue(world["ok"], world["detail"])
 
+    # Unsampled LEVELUI rows (dev 99) alongside the samples are accepted.
     def test_unsampled_rows_accepted(self):
         # Non-sampled LEVELUI rows (dev 99, sample=0) sit alongside the samples.
         with tempfile.TemporaryDirectory() as tmp:
@@ -234,6 +247,7 @@ class PositiveTests(unittest.TestCase):
             self.assertTrue(order["ok"], order["detail"])
             self.assertIn("99", order["detail"])
 
+    # CLI exits 0 and writes the report on the valid case.
     def test_cli_exit_zero(self):
         with tempfile.TemporaryDirectory() as tmp:
             log, dump = build_case(tmp)
@@ -247,7 +261,9 @@ class PositiveTests(unittest.TestCase):
             self.assertTrue(json.loads(out.read_text())["ok"])
 
 
+# Invalid capture tests.
 class NegativeTests(unittest.TestCase):
+    # Builds a mutated case and asserts the report is not ok.
     def check_fail(self, **kw):
         with tempfile.TemporaryDirectory() as tmp:
             log, dump = build_case(tmp, **kw)
@@ -255,27 +271,33 @@ class NegativeTests(unittest.TestCase):
             self.assertFalse(report["ok"], json.dumps(report["checks"], indent=1))
             return report
 
+    # Shadow after foreground (digest recomputed) is still caught by
+    # the receipt structure check.
     def test_rehashed_wrong_order(self):
         # shadow after foreground, but log digest recomputed -> still caught structurally
         report = self.check_fail(game_order="shadow_after")
         ids = [c["id"] for c in report["checks"] if not c["ok"]]
         self.assertTrue(any(i.startswith("frame.100.receipt") for i in ids), ids)
 
+    # Before-alpha 254 fails the frame.100.pixels check.
     def test_wrong_alpha_before(self):
         report = self.check_fail(before_alpha=254)
         pix = next(c for c in report["checks"] if c["id"] == "frame.100.pixels")
         self.assertFalse(pix["ok"])
 
+    # An after image not equal to the reference fails pixels.
     def test_after_not_reference(self):
         report = self.check_fail(after_eq_ref=False)
         pix = next(c for c in report["checks"] if c["id"] in ("frame.100.pixels", "frame.101.pixels"))
         self.assertFalse(pix["ok"])
 
+    # A non-black menu before image fails frame.101.pixels.
     def test_menu_before_not_black(self):
         report = self.check_fail(menu_black=False)
         pix = next(c for c in report["checks"] if c["id"] == "frame.101.pixels")
         self.assertFalse(pix["ok"])
 
+    # Removing all LEVELUIREF lines fails.
     def test_missing_ref(self):
         with tempfile.TemporaryDirectory() as tmp:
             log, dump = build_case(tmp)
@@ -284,6 +306,7 @@ class NegativeTests(unittest.TestCase):
             ids = [c["id"] for c in report["checks"] if not c["ok"]]
             self.assertIn("log.ref_pairing", ids)
 
+    # A LEVELUIREF for dev 999 (orphan) fails.
     def test_orphan_ref(self):
         with tempfile.TemporaryDirectory() as tmp:
             log, dump = build_case(tmp)
@@ -292,6 +315,7 @@ class NegativeTests(unittest.TestCase):
             report = level_ui.verify(log, dump, FRAMES, W, H, True)
             self.assertFalse(report["ok"])
 
+    # An appended LEVELUI error row fails log.no_error.
     def test_error_row(self):
         with tempfile.TemporaryDirectory() as tmp:
             log, dump = build_case(tmp)
@@ -300,11 +324,13 @@ class NegativeTests(unittest.TestCase):
             err = next(c for c in report["checks"] if c["id"] == "log.no_error_rows")
             self.assertFalse(err["ok"])
 
+    # A zeroed receipt digest fails frame.100.receipt.
     def test_digest_mismatch(self):
         report = self.check_fail(digest_override="0000000000000000")
         fr = next(c for c in report["checks"] if c["id"] == "frame.100.receipt")
         self.assertFalse(fr["ok"])
 
+    # Removing all LEVELIVE lines fails.
     def test_no_levelive(self):
         with tempfile.TemporaryDirectory() as tmp:
             log, dump = build_case(tmp)
@@ -313,6 +339,7 @@ class NegativeTests(unittest.TestCase):
             w = next(c for c in report["checks"] if c["id"] == "log.gameplay_world")
             self.assertFalse(w["ok"])
 
+    # LEVELIVE only on frame 99 does not back game dev 100.
     def test_previous_frame_levelive_rejected(self):
         # LEVELIVE present only on the previous frame (99) must not back game dev 100.
         with tempfile.TemporaryDirectory() as tmp:
@@ -322,6 +349,7 @@ class NegativeTests(unittest.TestCase):
             w = next(c for c in report["checks"] if c["id"] == "log.gameplay_world")
             self.assertFalse(w["ok"])
 
+    # A menu frame with a LEVELIVE row is rejected.
     def test_menu_with_levelive_rejected(self):
         with tempfile.TemporaryDirectory() as tmp:
             log, dump = build_case(tmp)
@@ -330,12 +358,14 @@ class NegativeTests(unittest.TestCase):
             w = next(c for c in report["checks"] if c["id"] == "log.gameplay_world")
             self.assertFalse(w["ok"])
 
+    # A displaced shadow in a multi-pair frame fails 'immediately followed'.
     def test_displaced_shadow_rejected_in_multipair_frame(self):
         report = self.check_fail(displaced_pair=True)
         fr = next(c for c in report["checks"] if c["id"] == "frame.100.receipt")
         self.assertFalse(fr["ok"])
         self.assertIn("immediately followed", fr["detail"])
 
+    # After and reference both at alpha 254 still fails (alpha must be 255).
     def test_after_alpha_not_255(self):
         # Both after and reference mutated identically with alpha 254: still caught.
         report = self.check_fail(after_alpha=254)
@@ -343,10 +373,12 @@ class NegativeTests(unittest.TestCase):
         self.assertFalse(pix["ok"])
         self.assertIn("after.raw alpha", pix["detail"])
 
+    # The empty receipt digest is the FNV basis cbf29ce484222325.
     def test_empty_receipt_digest_is_fnv_basis(self):
         self.assertEqual(level_ui.hex16(level_ui.fnv1a64(b"")), "cbf29ce484222325")
         self.assertEqual(level_ui.receipt_digest(b""), "cbf29ce484222325")
 
+    # A LEVELUI draws count of 6 vs 5 issued draws fails.
     def test_draws_must_equal_issued(self):
         with tempfile.TemporaryDirectory() as tmp:
             log, dump = build_case(tmp)
@@ -355,6 +387,7 @@ class NegativeTests(unittest.TestCase):
             b = next(c for c in report["checks"] if c["id"] == "log.row_bounds")
             self.assertFalse(b["ok"])
 
+    # Verifying only frame 100 fails log.sample_list.
     def test_sample_list_mismatch(self):
         with tempfile.TemporaryDirectory() as tmp:
             log, dump = build_case(tmp)
@@ -362,27 +395,32 @@ class NegativeTests(unittest.TestCase):
             sl = next(c for c in report["checks"] if c["id"] == "log.sample_list")
             self.assertFalse(sl["ok"])
 
+    # A stray.bin in the dump fails dump.inventory.
     def test_extra_file(self):
         report = self.check_fail(extra_file="stray.bin")
         inv = next(c for c in report["checks"] if c["id"] == "dump.inventory")
         self.assertFalse(inv["ok"])
 
+    # A missing image file fails dump.images.
     def test_missing_image(self):
         report = self.check_fail(missing_image=True)
         im = next(c for c in report["checks"] if c["id"] == "dump.images")
         self.assertFalse(im["ok"])
 
+    # Dropping the reticle draw fails log.honest_gameplay.
     def test_no_reticle(self):
         report = self.check_fail(drop_reticle=True)
         h = next(c for c in report["checks"] if c["id"] == "log.honest_gameplay")
         self.assertFalse(h["ok"])
 
+    # A menu frame logged as game fails when a menu is required.
     def test_require_menu_missing(self):
         with tempfile.TemporaryDirectory() as tmp:
             log, dump = build_case(tmp, menu_mode_dev101="game")
             report = level_ui.verify(log, dump, FRAMES, W, H, require_menu=True)
             self.assertFalse(report["ok"])
 
+    # A double space in a LEVELUI row fails the marker grammar.
     def test_malformed_row(self):
         with tempfile.TemporaryDirectory() as tmp:
             log, dump = build_case(tmp)
@@ -391,6 +429,7 @@ class NegativeTests(unittest.TestCase):
             g = next(c for c in report["checks"] if c["id"] == "log.marker_grammar")
             self.assertFalse(g["ok"])
 
+    # Frames out of order (101,100) is a CLI usage error (exit 2).
     def test_cli_usage_error(self):
         rc = level_ui.main(["--log", "x", "--dump", "y", "--frames", "101,100",
                            "--size", "64x48", "--output", "z"])
@@ -401,6 +440,7 @@ class NegativeTests(unittest.TestCase):
 class TintedGlyphRole6Tests(unittest.TestCase):
     """Role 6 TintedGlyph is a font: same-role adjacent pair, quads and shadow checks."""
 
+    # Role constants: TintedGlyph is 6, named, and a font role.
     def test_role_constants(self):
         self.assertEqual(level_ui.ROLE_TINTEDGLYPH, 6)
         self.assertEqual(sorted(level_ui.ROLE_NAMES), [1, 2, 3, 4, 5, 6])
@@ -408,12 +448,14 @@ class TintedGlyphRole6Tests(unittest.TestCase):
         self.assertIn(level_ui.ROLE_TINTEDGLYPH, level_ui.FONT_ROLES)
         self.assertNotEqual(level_ui.ROLE_TINTEDGLYPH, level_ui.ROLE_ARTWORK)
 
+    # An adjacent tinted-glyph pair verifies.
     def test_tinted_glyph_adjacent_pair_positive(self):
         with tempfile.TemporaryDirectory() as tmp:
             log, dump = build_case(tmp, tinted_pair=True)
             report = level_ui.verify(log, dump, FRAMES, W, H, True)
             self.assertTrue(report["ok"], json.dumps(report["checks"], indent=1))
 
+    # A swapped tinted-glyph pair fails frame.100.receipt.
     def test_tinted_glyph_swapped_pair_rejected(self):
         with tempfile.TemporaryDirectory() as tmp:
             log, dump = build_case(tmp, tinted_swapped=True)
@@ -423,6 +465,7 @@ class TintedGlyphRole6Tests(unittest.TestCase):
             self.assertFalse(fr["ok"])
             self.assertIn("immediately followed", fr["detail"])
 
+    # A tinted pair across roles fails frame.100.receipt.
     def test_tinted_glyph_cross_role_pair_rejected(self):
         with tempfile.TemporaryDirectory() as tmp:
             log, dump = build_case(tmp, tinted_cross=True)
@@ -432,6 +475,7 @@ class TintedGlyphRole6Tests(unittest.TestCase):
             self.assertFalse(fr["ok"])
             self.assertIn("immediately followed", fr["detail"])
 
+    # Role 7 (unknown) fails frame.100.receipt.
     def test_role_7_rejected(self):
         with tempfile.TemporaryDirectory() as tmp:
             log, dump = build_case(tmp, role7=True)
@@ -441,6 +485,7 @@ class TintedGlyphRole6Tests(unittest.TestCase):
             self.assertFalse(fr["ok"])
             self.assertIn("unknown role 7", fr["detail"])
 
+    # An Artwork shadow is rejected even with a tinted pair present.
     def test_tinted_glyph_shadow_on_non_font_rejected(self):
         # A TintedGlyph foreground with shadow=1 paired correctly is fine, but an
         # Artwork shadow must still be rejected even with role 6 present.

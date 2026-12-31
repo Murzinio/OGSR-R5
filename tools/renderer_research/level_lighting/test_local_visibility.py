@@ -45,24 +45,29 @@ DIR = [0.0, 0.0, 1.0]
 POS = [0.0, 0.0, -4.0]
 
 
+# Values as 8-hex float32 words.
 def hexwords(values):
     return [td.HEX8(v) for v in values]
 
 
+# One spot light's words (kind from the fixture defaults).
 def spot(color, rng, spec=0.3, shadow=1, kind=2):
     return td.light_words(POS, color, spec, kind, shadow, DIR, -1.0, 1.0, rng)
 
 
+# One omni light's words (kind 3, shadowed).
 def omni(color, rng, spec=0.2):
     return td.light_words(POS, color, spec, 3, 1, DIR, 0.0, 1.0, rng)
 
 
+# The default three lights: spot, omni, spot.
 def lights_default():
     return [spot([0.5, 0.4, 0.3], 50.0),
             omni([0.4, 0.35, 0.3], 40.0),
             spot([0.45, 0.4, 0.35], 30.0)]
 
 
+# The default local volumes with their transforms and counts.
 def vols_default():
     vols = [
         {"edge": EDGE, "counts": [1, 0, 0, 1],
@@ -78,14 +83,18 @@ def vols_default():
     return vols
 
 
+# First cookie texture payload: (128,64,32,255) repeated 16 times.
 def cookie_payload():
     return bytes([128, 64, 32, 255] * 16)
 
 
+# Second cookie payload: (16,200,100,255) repeated 16 times.
 def cookie2_payload():
     return bytes([16, 200, 100, 255] * 16)
 
 
+# Cookie file bytes: packed header (with FNV digest) plus payload,
+# and the digest as hex.
 def cookie_file_bytes(payload=cookie_payload(), width=4, height=4,
                       levels=1, fmt=14):
     digest = lv.fnv1a64(payload)
@@ -93,6 +102,7 @@ def cookie_file_bytes(payload=cookie_payload(), width=4, height=4,
             + payload), f"{digest:016x}"
 
 
+# LEVELLOCAL log lines; the 8-field form adds cookie2 hash and mask.
 def local_log_lines(dev, play, view, vols, cookie_hash, cookie2_hash=None,
                     mask=0):
     if cookie2_hash is None:
@@ -112,6 +122,7 @@ def local_log_lines(dev, play, view, vols, cookie_hash, cookie2_hash=None,
     return lines
 
 
+# The full fixture log, optionally with edge/volume/cookie2 overrides.
 def full_log(words, vols, cookie_hash, drop=(), swap_mat=False,
              edge_override=None, nvol_override=None, cookie2_hash=None,
              mask=0):
@@ -151,6 +162,7 @@ def full_log(words, vols, cookie_hash, drop=(), swap_mat=False,
     return "\n".join(lines) + "\n"
 
 
+# Base planes: ids (0x80000001 at texel 10), position and albedo.
 def base_planes():
     ids = np.zeros(PIX, dtype="<u4")
     ids[1:] = np.arange(1, PIX, dtype="<u4")
@@ -164,6 +176,7 @@ def base_planes():
     return ids, pos, alb
 
 
+# Sampled foreground texel indices (every 67th, plus high-id every 31st).
 def sampled_subset(ids):
     fg = np.flatnonzero(ids)
     return np.unique(np.concatenate(
@@ -173,6 +186,7 @@ def sampled_subset(ids):
 class LocalRun:
     """One synthetic --local run: log, pins, planes, sun maps, tiles, cookie."""
 
+    # Builds a local-visibility run (log, dump, pins) under root.
     def __init__(self, root, light_list=None, vols=None, tiles=None,
                  cookie=True, log_hook=None, cookie2_payload=None, mask=0):
         self.root = Path(root)
@@ -225,6 +239,7 @@ class LocalRun:
         self.dump = self.root / "dump"
         self._finish_planes(ids, pos, alb)
 
+    # Finishes the planes: predicts accum for the sampled subset.
     def _finish_planes(self, ids, pos, alb):
         idx = sampled_subset(ids)
         y, x = np.divmod(idx, W)
@@ -257,13 +272,16 @@ class LocalRun:
         acc[idx, :3] = (sun + local).astype("<f2")
         (self.dump / f"f{PLAY}" / f"{VIEW}.accum.raw").write_bytes(acc.tobytes())
 
+    # Runs receiver.analyze with the local data attached.
     def analyze(self, local=True):
         return rc.analyze(str(self.root / "run.log"), str(self.dump),
                           str(self.root / "pins.json"), [PLAY], [], SIZE,
                           local=local)
 
 
+# Local-visibility unit tests (decoders, PCF, cookies, parsing).
 class UnitTests(unittest.TestCase):
+    # RGB565 primaries/white decode to the expected RGB888 triples.
     def test_rgb565_known(self):
         self.assertEqual(lv.rgb565_to_rgb888(0xF800), (255, 0, 0))
         self.assertEqual(lv.rgb565_to_rgb888(0x07E0), (0, 255, 0))
@@ -271,6 +289,7 @@ class UnitTests(unittest.TestCase):
         self.assertEqual(lv.rgb565_to_rgb888(0xFFFF), (255, 255, 255))
         self.assertEqual(lv.rgb565_to_rgb888(0x0000), (0, 0, 0))
 
+    # A uniform BC1 block is all red; the transparent form decodes too.
     def test_bc1_uniform_and_transparent(self):
         red, blue = 0xF800, 0x001F
         block = struct.pack("<HHI", red, blue, 0x00000000)
@@ -280,6 +299,7 @@ class UnitTests(unittest.TestCase):
         img = lv._decode_bc1_block(block, 0)
         self.assertTrue((img == 0).all())
 
+    # BC2/BC3 uniform blocks and their alpha tails decode.
     def test_bc2_bc3_uniform_and_tails(self):
         red = 0xF800
         color = struct.pack("<HHI", red, 0x001F, 0x00000000)
@@ -295,6 +315,7 @@ class UnitTests(unittest.TestCase):
         self.assertEqual(rgb.shape, (6, 6, 3))
         self.assertTrue((rgb == np.array([1.0, 0.0, 0.0])).all())
 
+    # RGBA8 channel order is preserved; BGRA swaps red and blue.
     def test_channel_order(self):
         px = bytes([10, 20, 30, 255, 40, 50, 60, 255])
         self.assertTrue((lv.decode_mip0({"width": 2, "height": 1,
@@ -310,6 +331,7 @@ class UnitTests(unittest.TestCase):
                                          "payload": px})[0, 1]
                          == np.array([60, 50, 40]) / 255.0).all())
 
+    # Bilinear clamp weights at (0.5,0.5) give 1.5, corners clamp.
     def test_bilinear_clamp_weights(self):
         img = np.array([[[0.0], [1.0]], [[2.0], [3.0]]])
         at = lambda v: float(np.ravel(np.asarray(v, dtype=np.float64))[0])
@@ -318,6 +340,7 @@ class UnitTests(unittest.TestCase):
         self.assertAlmostEqual(at(lv.bilinear_clamp(img, -1.0, -1.0)), 0.0)
         self.assertAlmostEqual(at(lv.bilinear_clamp(img, 2.0, 2.0)), 3.0)
 
+    # PCF tile: all-lit gives 1.0, all-dark gives 0.0.
     def test_pcf_known(self):
         edge = 4
         lit = np.full((edge, edge), 0x00FFFFFF, dtype=np.int64)
@@ -339,6 +362,7 @@ class UnitTests(unittest.TestCase):
         got = float(lv.pcf_tile(tile, 0.5, 0.5, 0.5, 2))
         self.assertAlmostEqual(got, (1 - tx) * (1 - ty) + tx * ty, places=9)
 
+    # Projection guards: degenerate volumes fail closed.
     def test_projection_guards(self):
         shadow = np.array(SHADOW_F, dtype=np.float64).reshape(4, 4)
         lmap = np.array(LMAP_F, dtype=np.float64).reshape(4, 4)
@@ -358,6 +382,7 @@ class UnitTests(unittest.TestCase):
         scale, vis = lv.volume_scales(shadow, lmap, tile, 8, True, None, p4)
         self.assertTrue((scale == 0.0).all())
 
+    # FNV-1a64 known answers (empty, foobar) and cookie scale/decode.
     def test_cookie_scale_and_fnv(self):
         self.assertEqual(lv.fnv1a64(b""), 14695981039346656037)
         self.assertEqual(lv.fnv1a64(b"foobar"), 0x85944171F73967E8)
@@ -377,6 +402,7 @@ class UnitTests(unittest.TestCase):
         scale, _ = lv.volume_scales(shadow, bad_uv, tile, 8, False, rgb, p4)
         self.assertTrue((scale == 0.0).all())
 
+    # Short rows and an unknown view raise ValueError in parse_local_row.
     def test_parse_errors(self):
         rep = Report()
         with self.assertRaises(ValueError):
@@ -398,6 +424,7 @@ class UnitTests(unittest.TestCase):
                  + " ".join(["7FC00000"] + ["00000000"] * 15)).split())
         self.assertEqual(rep.failures, [])
 
+    # The prediction callback reproduces the sampled accum values.
     def test_predict_callback(self):
         ids, pos, alb = base_planes()
         idx = sampled_subset(ids)
@@ -420,6 +447,7 @@ class UnitTests(unittest.TestCase):
 
 # GPT-6.3 Astra: each synthetic fixture belongs to the test that created it.
 class FixtureTests(unittest.TestCase):
+    # Fixture root: D:/E:/BzExcluded/R5/.../local_visibility when present.
     def fixture_dir(self, prefix):
         root = None
         if os.name == "nt":
@@ -434,7 +462,9 @@ class FixtureTests(unittest.TestCase):
         return tmp.name
 
 
+# Whole-profile local-visibility tests.
 class ProfileTests(FixtureTests):
+    # The default local run is valid and its view is complete.
     def test_valid_run(self):
         folder = self.fixture_dir(prefix="lvlv_valid_")
         run = LocalRun(folder)
@@ -456,6 +486,8 @@ class ProfileTests(FixtureTests):
                          local["suppressed_over_001"])
         self.assertEqual(totals["cookie_views"], 1)
 
+    # The default profile ignores local rows entirely: the unscaled
+    # replay mismatches (receiver_mismatch) with no local keys reported.
     def test_default_profile_ignores_local(self):
         # The default profile never reads the local rows or tiles, so the
         # unscaled replay cannot explain the locally shadowed accum: it must
@@ -468,6 +500,7 @@ class ProfileTests(FixtureTests):
         self.assertNotIn("local", report["views"][0])
         self.assertNotIn("local_totals", report)
 
+    # Zero volumes join cleanly but report only unshadowed_would_pass.
     def test_zero_volume_run(self):
         # Nothing to scale: the join succeeds with zero pairs, but the run
         # is invalid with only unshadowed_would_pass, because suppressing an
@@ -488,6 +521,8 @@ class ProfileTests(FixtureTests):
         self.assertEqual(local["pairs"], 0)
         self.assertEqual(local["suppressed_over_001"], 0)
 
+    # Suppressing the prefix isolates it: the prefix delta is zero and
+    # only the unexercised range fails.
     def test_suppressed_isolates_prefix(self):
         # Two lit OmniFace volumes replay exactly unscaled, so the prefix
         # delta is zero even though the bright unshadowed point light makes
@@ -515,14 +550,17 @@ class ProfileTests(FixtureTests):
             dtype="<f2").reshape(PIX, 4)
         self.assertGreater(float(np.abs(acc[:, :3]).max()), 0.05)
 
+    # Runs a hostile (mutated) local fixture and returns its report.
     def hostile(self, **kwargs):
         folder = self.fixture_dir(prefix="lvlv_hostile_")
         run = LocalRun(folder, **kwargs)
         return run.analyze()
 
+    # Failure codes of a report, in order.
     def codes(self, report):
         return [failure["code"] for failure in report["failures"]]
 
+    # Dropping main volume-1 LEVELLOCALVOL rows fails as local_count.
     def test_hostile_rows(self):
         report = self.hostile(
             log_hook=lambda text: "\n".join(
@@ -551,6 +589,8 @@ class ProfileTests(FixtureTests):
             log_hook=lambda text: text.replace(" main 0 1024 ", " main 0 512 "))
         self.assertIn("local_edge", self.codes(report))
 
+    # A bad prefix light fails as local_prefix; a zeroed cookie fails
+    # its cookie check.
     def test_hostile_prefix_and_cookie(self):
         bad = [td.light_words(POS, [0.5, 0.4, 0.3], 0.3, 1, 1,
                               [0.0, 0.0, 0.0], 0.0, 1.0, 50.0)]
@@ -576,6 +616,7 @@ class ProfileTests(FixtureTests):
                                             encoding="utf-8")
         self.assertIn("local_missing", self.codes(run2.analyze()))
 
+    # Stray local9 files and bad sizes fail as local_extra_file and kin.
     def test_hostile_files(self):
         folder = self.fixture_dir(prefix="lvlv_hf_")
         run = LocalRun(folder)
@@ -600,6 +641,7 @@ class ProfileTests(FixtureTests):
         tile.write_bytes(bytes(data))
         self.assertIn("local_not_clear", self.codes(run.analyze()))
 
+    # Deleting the <view>.local receipt fails, including for 0 volumes.
     def test_receipt_files(self):
         # The <view>.local companion draw receipt is required (presence
         # only) with the real name, including for 0-volume views.
@@ -632,6 +674,7 @@ class ProfileTests(FixtureTests):
         (run.dump / f"f{PLAY}" / f"{VIEW}.local0").write_bytes(b"extra")
         self.assertIn("local_extra_file", self.codes(run.analyze()))
 
+    # Flipping tile texels at (511..512) trips the tamper gate.
     def test_tamper_trips_gate(self):
         folder = self.fixture_dir(prefix="lvlv_tamper_")
         run = LocalRun(folder)
@@ -643,6 +686,7 @@ class ProfileTests(FixtureTests):
         report = run.analyze()
         self.assertIn("receiver_mismatch", self.codes(report))
 
+    # The --local CLI flag selects the local profile end to end.
     def test_cli_local_flag(self):
         import contextlib
         import io
@@ -658,6 +702,7 @@ class ProfileTests(FixtureTests):
             self.assertEqual(rc.main(base), 1)
 
 
+# Replay arguments (sample, geometry buffers, coordinates) of a run.
 def replay_args(run):
     ids, pos, alb = base_planes()
     idx = sampled_subset(ids)
@@ -673,6 +718,7 @@ class TwoCookieTests(FixtureTests):
     """Two projected cookies per view: the 8-token LEVELLOCAL row, the
     cookie2 mask join, the exact file set and mask-selected replay."""
 
+    # Three local volumes for the two-cookie tests.
     def two_vols(self):
         return [
             {"edge": EDGE, "counts": [1, 0, 0, 1], "transform": list(IDENT_F),
@@ -683,10 +729,12 @@ class TwoCookieTests(FixtureTests):
              "shadow": list(SHADOW_F), "lmap": list(LMAP_F)},
         ]
 
+    # All-lit (0x00FFFFFF) tiles for n volumes.
     def clear_tiles(self, n=3):
         return {i: np.full(EDGE * EDGE, 0x00FFFFFF, dtype="<u4")
                 for i in range(n)}
 
+    # A valid two-cookie run (3 volumes, mask bit 2 set).
     def valid_two(self, **kwargs):
         folder = self.fixture_dir(prefix="lvlv_2c_")
         kwargs.setdefault("vols", self.two_vols())
@@ -695,9 +743,11 @@ class TwoCookieTests(FixtureTests):
         kwargs.setdefault("mask", 0b100)
         return LocalRun(folder, **kwargs)
 
+    # Failure codes of a report, in order.
     def codes(self, report):
         return [failure["code"] for failure in report["failures"]]
 
+    # The 6-field row has no cookie2 and mask 0; the 8-field row carries both.
     def test_parse_forms(self):
         row6 = lv.parse_local_row(
             f"LEVELLOCAL 1 2 main 3 {'ab' * 8}".split())
@@ -727,6 +777,7 @@ class TwoCookieTests(FixtureTests):
                 f"LEVELLOCAL 1 2 main 3 {'ab' * 8} {'cd' * 8} "
                 "000000000000000F".split())
 
+    # The two-cookie run is valid: 3 volumes, cookie accepted.
     def test_valid_two_cookie_run(self):
         run = self.valid_two()
         report = run.analyze()
@@ -739,6 +790,7 @@ class TwoCookieTests(FixtureTests):
                          local["pairs"])
         self.assertGreater(local["suppressed_over_001"], 0)
 
+    # Clearing mask bit 2 changes only the masked Spot volume's cookie.
     def test_mask_selects_cookie2(self):
         # The same tiles replayed with the mask bit cleared must change only
         # the masked Spot volume: bit 2 selects cookie2 for ordinal 2.
@@ -756,16 +808,20 @@ class TwoCookieTests(FixtureTests):
         self.assertEqual(float(np.abs(masked[0] - plain[0]).max()), 0.0)
         self.assertEqual(float(np.abs(masked[1] - plain[1]).max()), 0.0)
 
+    # Hostile mask bits (0b001, 0b010, bits 5/63/64/79, 0) fail as local_mask.
     def test_hostile_mask_bits(self):
         for mask in (0b001, 0b010, 1 << 5, 1 << 63, 1 << 64, 1 << 79, 0):
             run = self.valid_two(mask=mask)
             self.assertIn("local_mask", self.codes(run.analyze()),
                           f"mask {mask:#x}")
 
+    # Reusing cookie payload as cookie2 duplicates, and zeroing the
+    # cookie2 hash in the log, both fail.
     def test_hostile_hashes(self):
         run = self.valid_two(cookie2_payload=cookie_payload())
         self.assertIn("local_cookie_duplicate", self.codes(run.analyze()))
 
+        # Zeroes the cookie2 hash field of 8-field LEVELLOCAL lines.
         def zero_cookie2(text):
             out = []
             for line in text.splitlines():
@@ -779,6 +835,7 @@ class TwoCookieTests(FixtureTests):
         run = self.valid_two(log_hook=zero_cookie2)
         self.assertIn("local_cookie2_missing", self.codes(run.analyze()))
 
+    # OmniFace-only lights reject a second cookie volume.
     def test_omniface_only_rejects_second_cookie(self):
         folder = self.fixture_dir(prefix="lvlv_2c_omni_")
         lights = [omni([0.4, 0.35, 0.3], 50.0), omni([0.4, 0.35, 0.3], 40.0)]
@@ -788,6 +845,7 @@ class TwoCookieTests(FixtureTests):
                        cookie2_payload=cookie2_payload(), mask=0b10)
         self.assertIn("local_cookie_unexpected", self.codes(run.analyze()))
 
+    # A single Spot volume rejects a mask naming a second cookie.
     def test_single_spot_rejects_mask(self):
         folder = self.fixture_dir(prefix="lvlv_2c_one_")
         point = td.light_words([0.0, 0.0, 6.0], [0.5, 0.4, 0.3], 0.3, 1, 0,
@@ -798,6 +856,8 @@ class TwoCookieTests(FixtureTests):
                        cookie2_payload=cookie2_payload(), mask=0b001)
         self.assertIn("local_mask", self.codes(run.analyze()))
 
+    # A missing <view>.cookie2 file fails as local_cookie_read; stray
+    # cookie files fail too.
     def test_hostile_cookie2_files(self):
         folder = self.fixture_dir(prefix="lvlv_2c_nofile_")
         run = self.valid_two()
@@ -815,6 +875,7 @@ class TwoCookieTests(FixtureTests):
         cookie2.write_bytes(bytes(data))
         self.assertIn("local_cookie_mismatch", self.codes(run.analyze()))
 
+    # Old positional check_local_files calls (no cookie2) still work.
     def test_single_cookie_api_unchanged(self):
         # Old positional calls keep working: no cookie2 anywhere.
         folder = self.fixture_dir(prefix="lvlv_2c_api_")

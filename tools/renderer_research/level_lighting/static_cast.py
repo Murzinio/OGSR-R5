@@ -80,18 +80,23 @@ class InputError(Exception):
     """Bad caller input (CLI arguments, missing files). Exit code 2."""
 
 
+# Failure collector: each entry carries a code, detail and target.
 class Report:
+    # Starts with no failures.
     def __init__(self):
         self.failures = []
 
+    # Records one failure.
     def fail(self, code, detail, target=None):
         self.failures.append({"code": code, "target": target, "detail": detail})
 
+    # True while nothing has failed.
     @property
     def ok(self):
         return not self.failures
 
 
+# Parses one uint32 token; rejects non-digits and values above 2^32-1.
 def _u32(token, what):
     if not token.isdigit():
         raise ValueError(f"{what} is not a uint32: {token!r}")
@@ -101,6 +106,7 @@ def _u32(token, what):
     return value
 
 
+# A uint32 token, or None for the '-' placeholder.
 def _num_or_dash(token, what):
     if token == "-":
         return None
@@ -173,6 +179,8 @@ def _load_route_mapping(route_path, play):
     return forward[play]
 
 
+# lstats path without following links: (entry, None) for a regular
+# file, else (None, reason) including the symlink refusal.
 def _lstat_regular(path):
     try:
         entry = os.lstat(path)
@@ -480,6 +488,7 @@ def _read_issued(rep, path, target, expect_records):
     return list(struct.iter_unpack("<16I", data))
 
 
+# Reinterprets an unsigned 32-bit word as signed.
 def _signed(word):
     return word - 0x100000000 if word > 0x7FFFFFFF else word
 
@@ -616,6 +625,8 @@ def analyze(dump_dir, reference_text, play, device_frame):
             "failures": rep.failures, "groups": groups, "totals": totals}
 
 
+# CLI: checks one play's static sun-caster lists (six R4 LEVELINV
+# lists against six native issued receipts).
 def main(argv=None):
     parser = argparse.ArgumentParser(
         description="Offline checker for one play of N7 M2 static sun-caster "

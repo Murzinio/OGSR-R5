@@ -33,6 +33,7 @@ VIEWS = (
 )
 
 
+# One forward draw row with the fixture's fixed field values.
 def _row(ordinal, kind, lod=0):
     return {
         "ordinal": ordinal, "kind": kind, "visual": 10 + ordinal,
@@ -42,6 +43,7 @@ def _row(ordinal, kind, lod=0):
     }
 
 
+# Formats one LEVELFORWARDDRAW log line from a view and row.
 def _draw_line(view, row):
     return ("LEVELFORWARDDRAW %(dev)d %(play)d %(view)s %(ordinal)d %(kind)d "
             "%(visual)d %(material)d %(vb)d %(ib)d %(stride)d %(baseVertex)d "
@@ -50,6 +52,7 @@ def _draw_line(view, row):
                                       "view": view["view"], **row})
 
 
+# The LEVELFORWARD header, draw lines and LEVELWATER line of a view.
 def _view_lines(view, rows, sky=True):
     lines = [PREFIX + "LEVELFORWARD %d %d %s %d %s" % (
         view["dev"], view["play"], view["view"], len(rows),
@@ -68,6 +71,7 @@ def _view_lines(view, rows, sky=True):
     return lines
 
 
+# SHA-256 hashes of all rows, vertex rows and water rows of a view.
 def _hashes(rows):
     kinds = {1: [r for r in rows if r["kind"] == 1],
              2: [r for r in rows if r["kind"] == 2]}
@@ -81,6 +85,7 @@ def _hashes(rows):
 class Fixture:
     """One synthetic world: pins, log lines, dump receipts."""
 
+    # Builds the fixture's rows per view (first draw carries lod0).
     def __init__(self, root, views=VIEWS, sky=True, lod0=0):
         self.root = Path(root)
         self.views = views
@@ -96,9 +101,11 @@ class Fixture:
         self.out_path = self.root / "report.json"
         self._write(sky=sky)
 
+    # The (dev, play, view) key of a fixture view.
     def key(self, view):
         return (view["dev"], view["play"], view["view"])
 
+    # Writes log, pins and dump receipts for every view.
     def _write(self, sky=True):
         forward_inputs = []
         water_views = []
@@ -136,6 +143,7 @@ class Fixture:
             (folder / (view["view"] + ".forward")).write_bytes(
                 b"".join(forward.pack_row(r) for r in rows))
 
+    # CLI arguments for one run, optionally --vertex-only or another output.
     def args(self, vertex_only=False, output=None):
         argv = ["--log", str(self.log_path), "--pins", str(self.pins_path),
                 "--water-pins", str(self.water_path),
@@ -145,15 +153,18 @@ class Fixture:
             argv.append("--vertex-only")
         return argv
 
+    # Runs forward.main and returns (exit code, parsed report).
     def run(self, vertex_only=False, output=None):
         code = forward.main(self.args(vertex_only, output))
         report = json.loads((self.out_path if output is None else
                              Path(output)).read_text(encoding="utf-8"))
         return code, report
 
+    # Failure codes of a report, in order.
     def codes(self, report):
         return [f["code"] for f in report["failures"]]
 
+    # Rewrites vertex-kind receipts in the dump from the current rows.
     def rewrite_vertex_receipts(self):
         for view in self.views:
             folder = self.dump / ("f%d" % view["play"])
@@ -163,7 +174,9 @@ class Fixture:
                 b"".join(forward.pack_row(r) for r in rows))
 
 
+# Forward draw log/receipt validation tests.
 class ForwardTest(unittest.TestCase):
+    # The default fixture validates (exit 0, no failures).
     def test_default_positive(self):
         with TemporaryDirectory() as tmp:
             fix = Fixture(tmp)
@@ -179,6 +192,8 @@ class ForwardTest(unittest.TestCase):
             self.assertEqual(by_view[(7, 80, "main")]["inputs"], 3)
             self.assertEqual(by_view[(9, 82, "main")]["expected_bytes"], 0)
 
+    # Vertex-only mode against rewritten receipts keeps the original
+    # ordinals and still validates.
     def test_vertex_only_positive_keeps_original_ordinals(self):
         with TemporaryDirectory() as tmp:
             fix = Fixture(tmp, sky=False)
@@ -197,6 +212,7 @@ class ForwardTest(unittest.TestCase):
             self.assertEqual(
                 (fix.dump / "f82" / "main.forward").read_bytes(), b"")
 
+    # An extra token on a draw row is rejected.
     def test_draw_row_extra_token_rejected(self):
         with TemporaryDirectory() as tmp:
             fix = Fixture(tmp)
@@ -209,6 +225,8 @@ class ForwardTest(unittest.TestCase):
             self.assertEqual(code, 1)
             self.assertIn("line_malformed", fix.codes(report))
 
+    # Moving the LEVELFORWARD 8 81 pip header into another block (split
+    # block) is rejected.
     def test_split_block_rejected(self):
         with TemporaryDirectory() as tmp:
             fix = Fixture(tmp)
@@ -223,6 +241,8 @@ class ForwardTest(unittest.TestCase):
             self.assertIn("view_sequence", codes)
             self.assertIn("view_split", codes)
 
+    # An unknown LEVELWATERXX prefix is handled gracefully (exit 1,
+    # no crash).
     def test_unknown_water_prefix_graceful(self):
         with TemporaryDirectory() as tmp:
             fix = Fixture(tmp)
@@ -232,6 +252,7 @@ class ForwardTest(unittest.TestCase):
             self.assertEqual(code, 1)
             self.assertIn("line_malformed", fix.codes(report))
 
+    # An unknown LEVELFORWARDXX prefix is handled gracefully (exit 1).
     def test_unknown_forward_prefix_graceful(self):
         with TemporaryDirectory() as tmp:
             fix = Fixture(tmp)
@@ -241,6 +262,7 @@ class ForwardTest(unittest.TestCase):
             self.assertEqual(code, 1)
             self.assertIn("line_malformed", fix.codes(report))
 
+    # Foreign LEVELFOO diagnostics, prefixed or not, are ignored.
     def test_foreign_level_diagnostics_ignored(self):
         with TemporaryDirectory() as tmp:
             fix = Fixture(tmp)
@@ -268,6 +290,7 @@ class ForwardTest(unittest.TestCase):
             self.assertEqual(report["status"], "valid")
             self.assertEqual(report["failure_count"], 0)
 
+    # A -0 LOD token is rejected (non-canonical).
     def test_minus_zero_lod_rejected(self):
         with TemporaryDirectory() as tmp:
             fix = Fixture(tmp)
@@ -282,6 +305,7 @@ class ForwardTest(unittest.TestCase):
             self.assertEqual(code, 1)
             self.assertIn("line_malformed", fix.codes(report))
 
+    # A non-canonical uint (leading zero) on a draw row is rejected.
     def test_noncanonical_uint_rejected(self):
         with TemporaryDirectory() as tmp:
             fix = Fixture(tmp)
@@ -295,6 +319,7 @@ class ForwardTest(unittest.TestCase):
             self.assertEqual(code, 1)
             self.assertIn("line_malformed", fix.codes(report))
 
+    # LEVELWATERSKY rows in vertex-only mode fail as sky_unexpected.
     def test_sky_present_in_vertex_only(self):
         with TemporaryDirectory() as tmp:
             fix = Fixture(tmp)  # log carries LEVELWATERSKY rows
@@ -303,6 +328,7 @@ class ForwardTest(unittest.TestCase):
             self.assertEqual(code, 1)
             self.assertIn("sky_unexpected", fix.codes(report))
 
+    # A non-finite sky value is rejected.
     def test_sky_nonfinite_rejected(self):
         with TemporaryDirectory() as tmp:
             fix = Fixture(tmp)
@@ -316,6 +342,7 @@ class ForwardTest(unittest.TestCase):
             self.assertEqual(code, 1)
             self.assertIn("sky_nonfinite", fix.codes(report))
 
+    # Deleting f82/main.forward fails as dump_missing.
     def test_empty_receipt_missing(self):
         with TemporaryDirectory() as tmp:
             fix = Fixture(tmp)
@@ -324,6 +351,8 @@ class ForwardTest(unittest.TestCase):
             self.assertEqual(code, 1)
             self.assertIn("dump_missing", fix.codes(report))
 
+    # Two planted faults (receipt byte flip and a log mutation) are both
+    # reported in one run.
     def test_competing_mutations_both_reported(self):
         with TemporaryDirectory() as tmp:
             fix = Fixture(tmp)
@@ -345,6 +374,7 @@ class ForwardTest(unittest.TestCase):
             self.assertIn("dump_mismatch", codes)
             self.assertIn("water_underground", codes)
 
+    # A 5000-digit draw line is handled gracefully (exit 1).
     def test_oversized_line_graceful(self):
         with TemporaryDirectory() as tmp:
             fix = Fixture(tmp)
@@ -354,6 +384,7 @@ class ForwardTest(unittest.TestCase):
             self.assertEqual(code, 1)
             self.assertIn("line_oversize", fix.codes(report))
 
+    # An oversized receipt (MAX_DRAWS rows + 1 byte) is bounded/rejected.
     def test_receipt_oversize_bounded(self):
         with TemporaryDirectory() as tmp:
             fix = Fixture(tmp)
@@ -364,6 +395,7 @@ class ForwardTest(unittest.TestCase):
             self.assertEqual(code, 1)
             self.assertIn("dump_oversize", fix.codes(report))
 
+    # A 7-byte receipt (not a row multiple) is rejected.
     def test_receipt_nonmultiple_rejected(self):
         with TemporaryDirectory() as tmp:
             fix = Fixture(tmp)
@@ -373,6 +405,8 @@ class ForwardTest(unittest.TestCase):
             self.assertEqual(code, 1)
             self.assertIn("dump_malformed", fix.codes(report))
 
+    # Swapping the first two water-pin views misaligns the profile split
+    # and is rejected.
     def test_profile_split_misaligned(self):
         with TemporaryDirectory() as tmp:
             fix = Fixture(tmp)
@@ -383,6 +417,7 @@ class ForwardTest(unittest.TestCase):
             self.assertEqual(code, 2)
             self.assertFalse(fix.out_path.exists())
 
+    # Malformed pins JSON, a list, and a wrong-fields object are rejected.
     def test_malformed_pins_rejected(self):
         with TemporaryDirectory() as tmp:
             fix = Fixture(tmp)
@@ -398,6 +433,7 @@ class ForwardTest(unittest.TestCase):
             self.assertEqual(code, 2)
             self.assertFalse(fix.out_path.exists())
 
+    # --output aliasing the log, pins, water pins or dump exits 2.
     def test_output_alias_log_pins_dump(self):
         with TemporaryDirectory() as tmp:
             fix = Fixture(tmp)
@@ -406,6 +442,7 @@ class ForwardTest(unittest.TestCase):
                 code = forward.main(fix.args(output=alias))
                 self.assertEqual(code, 2, str(alias))
 
+    # The output-alias guard fires even when the receipt file is missing.
     def test_output_alias_missing_receipt(self):
         # The guard fires even when the expected receipt does not exist.
         with TemporaryDirectory() as tmp:
@@ -416,6 +453,7 @@ class ForwardTest(unittest.TestCase):
             self.assertEqual(code, 2)
             self.assertFalse(missing.exists())
 
+    # --output aliasing an existing receipt exits 2.
     def test_output_alias_existing_receipt(self):
         with TemporaryDirectory() as tmp:
             fix = Fixture(tmp)
@@ -423,6 +461,7 @@ class ForwardTest(unittest.TestCase):
             code = forward.main(fix.args(output=receipt))
             self.assertEqual(code, 2)
 
+    # --output as a hardlink to the log exits 2.
     def test_output_alias_hardlink(self):
         with TemporaryDirectory() as tmp:
             fix = Fixture(tmp)

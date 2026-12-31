@@ -85,18 +85,23 @@ class ParseError(ValueError):
     """One malformed row token sequence."""
 
 
+# Failure/warning collector for the sprite-row validation.
 class Report:
+    # Starts with no failures or warnings.
     def __init__(self):
         self.failures: list[dict[str, Any]] = []
         self.warnings: list[dict[str, Any]] = []
 
+    # Records one failure.
     def fail(self, code: str, detail: str, target: str | None = None):
         self.failures.append({"code": code, "target": target, "detail": detail})
 
+    # Records one warning (does not fail the run).
     def warn(self, code: str, detail: str, target: str | None = None):
         self.warnings.append({"code": code, "target": target, "detail": detail})
 
 
+# Parses one canonical uint32 token; rejects leading zeros/overrange.
 def _u32(token: str, what: str) -> int:
     if not U32_RE.fullmatch(token):
         raise ParseError(f"{what} {token!r} is not a canonical uint32")
@@ -106,24 +111,28 @@ def _u32(token: str, what: str) -> int:
     return value
 
 
+# Validates one lowercase 16-hex token, returned unchanged.
 def _hex16(token: str, what: str) -> str:
     if not HEX16_RE.fullmatch(token):
         raise ParseError(f"{what} {token!r} is not lowercase 16-hex")
     return token
 
 
+# Validates one lowercase 8-hex token, returned unchanged.
 def _hex8(token: str, what: str) -> str:
     if not HEX8_RE.fullmatch(token):
         raise ParseError(f"{what} {token!r} is not lowercase 8-hex")
     return token
 
 
+# Validates the view token: main or pip only.
 def _view_token(token: str, what: str) -> str:
     if token not in VIEW_TOKEN:
         raise ParseError(f"{what} {token!r} is not main|pip")
     return token
 
 
+# Validates a phase token: an integer in 1..3.
 def _phase_token(token: str, what: str) -> int:
     if not U32_RE.fullmatch(token):
         raise ParseError(f"{what} {token!r} is not a canonical uint32")
@@ -133,6 +142,7 @@ def _phase_token(token: str, what: str) -> int:
     return value
 
 
+# Validates a blend token: an integer in 1..3.
 def _blend_token(token: str, what: str) -> int:
     if not U32_RE.fullmatch(token):
         raise ParseError(f"{what} {token!r} is not a canonical uint32")
@@ -142,6 +152,7 @@ def _blend_token(token: str, what: str) -> int:
     return value
 
 
+# Validates an ordinal token: below 65536.
 def _ordinal_token(token: str, what: str) -> int:
     if not U32_RE.fullmatch(token):
         raise ParseError(f"{what} {token!r} is not a canonical uint32")
@@ -151,6 +162,7 @@ def _ordinal_token(token: str, what: str) -> int:
     return value
 
 
+# Validates a quad-count token: 1..MAX_QUADS_PER_DRAW.
 def _quads_token(token: str, what: str) -> int:
     if not U32_RE.fullmatch(token):
         raise ParseError(f"{what} {token!r} is not a canonical uint32")
@@ -160,6 +172,7 @@ def _quads_token(token: str, what: str) -> int:
     return value
 
 
+# Parses one 9-token LEVELPART row into typed fields.
 def parse_part_row(tokens: list[str]) -> dict[str, Any]:
     if len(tokens) != 9:
         raise ParseError(f"part row has {len(tokens)} tokens, expected 9")
@@ -172,6 +185,7 @@ def parse_part_row(tokens: list[str]) -> dict[str, Any]:
     }
 
 
+# Parses one 10-token LEVELPART draw row into typed fields.
 def parse_part_draw_row(tokens: list[str]) -> dict[str, Any]:
     if len(tokens) != 10:
         raise ParseError(f"part draw row has {len(tokens)} tokens, expected 10")
@@ -188,6 +202,7 @@ def parse_part_draw_row(tokens: list[str]) -> dict[str, Any]:
     }
 
 
+# Loads the pins JSON; InputError when unreadable or missing views.
 def load_pins(pins_path: Path) -> dict[str, Any]:
     try:
         with pins_path.open("r", encoding="utf-8") as f:
@@ -199,6 +214,7 @@ def load_pins(pins_path: Path) -> dict[str, Any]:
     return data
 
 
+# The pinned view for (play, view), or None when not pinned.
 def find_pin_view(pins: dict[str, Any], play: int, view: str) -> dict[str, Any] | None:
     for v in pins["views"]:
         if v["play"] == play and v["view"] == view:
@@ -223,6 +239,8 @@ def build_additive_group_key(draw: dict[str, Any]) -> tuple:
     return (draw["blend"], draw["image_hash"])
 
 
+# Checks a blend mode is allowed for its phase; fails and returns
+# False for phase 1 blends other than Add/AlphaAdd.
 def validate_blend_for_phase(phase: int, blend: int, target: str, rep: Report) -> bool:
     if phase == 1:
         if blend not in (1, 2):
@@ -549,6 +567,8 @@ def scan_log(log_path: Path, expected_views: list[tuple[int, str]], rep: Report)
     return out
 
 
+# Scans the log, compares the view sequence and sprite rows against
+# the pins, and returns the report dictionary.
 def analyze(log_path: Path, pins: dict[str, Any], prefix_mode: bool,
             dump_root: Path | None, distortion: bool, rep: Report) -> dict[str, Any]:
     expected_views = PREFIX_VIEWS if prefix_mode else DEFAULT_VIEWS
@@ -731,6 +751,8 @@ def analyze(log_path: Path, pins: dict[str, Any], prefix_mode: bool,
     }
 
 
+# CLI: validates N7 M4 C sprite particle rows in an engine log
+# against the public pins.
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(
         description="Independent CPU validation of the N7 M4 C sprite particle rows "

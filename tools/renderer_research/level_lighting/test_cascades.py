@@ -44,6 +44,7 @@ def depth_plane_bytes(edge, seed=0, clear_mod=3, stencil_mod=5):
     return bytes(out)
 
 
+# One sun dump manifest record with the format's byte size.
 def dump_rec(play, view, seq, stage, role, w, h, fmt, taa, fnv, device=DEVICE, hreset=0,
              slice0=False, render=SIZE, display=SIZE, file=None):
     bpp, comps, bits, numeric = ca.FORMATS[fmt]
@@ -58,6 +59,7 @@ def dump_rec(play, view, seq, stage, role, w, h, fmt, taa, fnv, device=DEVICE, h
     }
 
 
+# One error manifest record (velocity_unbound_pip by default).
 def error_row(play, view="pip", stage="gbuffer", role="velocity",
               reason="velocity_unbound_pip", detail=""):
     return {"kind": "error", "play_frame": play, "view": view, "stage": stage,
@@ -113,6 +115,7 @@ def make_dump(plays=FRAMES, pip=PIP, edges=TINY_EDGES, header_frames=None):
     return {"header": header, "lines": lines, "files": files, "records": records, "blocks": blocks}
 
 
+# Writes a dump directory from a spec (header, lines, raw files).
 def write_dump(root, spec, trailing_newline=True, with_header=True):
     root = Path(root)
     root.mkdir(parents=True, exist_ok=True)
@@ -127,14 +130,17 @@ def write_dump(root, spec, trailing_newline=True, with_header=True):
     return root
 
 
+# Failure codes of a report, in order.
 def codes(report):
     return [f["code"] for f in report["failures"]]
 
 
+# Runs cascades analysis on a dump root with the tiny edges.
 def analyze(root, frames=FRAMES, pip=PIP, edges=TINY_EDGES):
     return ca.analyze_dump(root, list(frames), list(pip), list(SIZE), edges=dict(edges))
 
 
+# Finds one sun72 record by play/view/role in a spec.
 def role_record(spec, play, view, role):
     return next(r for r in spec["records"]
                 if r["stage"] == "sun72" and r["role"] == role
@@ -163,9 +169,11 @@ def reseed(rec, data, spec):
 
 # ------------------------------------------------------------------ test cases
 class TestValid(unittest.TestCase):
+    # Creates a fresh temporary dump root.
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp(prefix="cascades-test-"))
 
+    # The valid dump passes with one tolerated error row on frame 250.
     def test_valid_dump(self):
         root = write_dump(self.tmp / "d", make_dump())
         rep = analyze(root)
@@ -186,6 +194,7 @@ class TestValid(unittest.TestCase):
         arr = ca.decode_depth24(data)[0]
         self.assertEqual(p["hash"]["fnv1a64_depth24"], ca.depth24_hash(arr))
 
+    # An all-clear (0xFFFFFF00) sun0 map is a valid edge case.
     def test_all_clear_map(self):
         spec = make_dump(plays=(80,), pip=())
         name = "f80_main_04_sun72_sun0.raw"
@@ -200,6 +209,7 @@ class TestValid(unittest.TestCase):
         self.assertEqual(p["coverage"]["nonclear_pixels"], 0)
         self.assertIsNone(p["depth_code_nonclear"])
 
+    # CLI exit paths: valid run 0, then failures after mutations.
     def test_exit_paths(self):
         root = write_dump(self.tmp / "good", make_dump())
         out = str(self.tmp / "r.json")
@@ -209,10 +219,14 @@ class TestValid(unittest.TestCase):
             self.assertEqual(ca.main(["--dump", str(self.tmp / "nope")]), 1)
 
 
+# Manifest grammar tests.
 class TestManifestGrammar(unittest.TestCase):
+    # Creates a fresh temporary dump root.
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp(prefix="cascades-test-"))
 
+    # Bad JSON, a blank line, missing header/footer and truncation each
+    # fail as manifest grammar errors.
     def test_bad_json_blank_missing_header_footer_truncation(self):
         spec = make_dump()
         spec["lines"] = ["{oops"] + spec["lines"]
@@ -234,6 +248,7 @@ class TestManifestGrammar(unittest.TestCase):
         rep = analyze(write_dump(self.tmp / "f", make_dump(header_frames=[80])))
         self.assertIn("frame_list_mismatch", codes(rep))
 
+    # A duplicated JSON key and a stale view name are rejected.
     def test_duplicate_json_key_and_stale_name(self):
         spec = make_dump()
         i = next(i for i, r in enumerate(spec["lines"])
@@ -250,6 +265,7 @@ class TestManifestGrammar(unittest.TestCase):
         rep = analyze(write_dump(self.tmp / "b", spec))
         self.assertIn("dump_record_invalid", codes(rep))
 
+    # List-valued play_frame/view fail grammar instead of raising.
     def test_malformed_types_do_not_throw(self):
         # list-valued play_frame/view and aa_mode must fail grammar, not raise.
         spec = make_dump()
@@ -265,6 +281,8 @@ class TestManifestGrammar(unittest.TestCase):
         self.assertIn("error_record_invalid", codes(rep))
         self.assertEqual(rep["status"], "invalid")
 
+    # Error-row variants (reason, view, detail, frame, stage) are each
+    # classified, only the pinned one tolerated.
     def test_error_row_variants(self):
         variants = [
             ("reason", error_row(250, reason="other")),
@@ -291,10 +309,13 @@ class TestManifestGrammar(unittest.TestCase):
         self.assertEqual(rep["tolerated_error_rows"], {"count": 0, "frames": []})
 
 
+# Record selection and view ordering tests.
 class TestSelectionAndViews(unittest.TestCase):
+    # Creates a fresh temporary dump root.
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp(prefix="cascades-test-"))
 
+    # Missing, duplicated and out-of-order sun72 records are rejected.
     def test_missing_duplicate_and_order(self):
         spec = make_dump()
         spec["lines"] = [r for r in spec["lines"]
@@ -314,6 +335,8 @@ class TestSelectionAndViews(unittest.TestCase):
         rep = analyze(write_dump(self.tmp / "order", spec))
         self.assertIn("role_order_violation", codes(rep))
 
+    # Rewriting sun2's seq to sun1's fails as seq_regression; view order
+    # is also checked.
     def test_seq_regression_and_view_order(self):
         spec = make_dump()
         s1 = role_record(spec, 80, "main", "sun1")
@@ -334,6 +357,7 @@ class TestSelectionAndViews(unittest.TestCase):
         rep = analyze(write_dump(self.tmp / "vorder", spec))
         self.assertIn("view_order_violation", codes(rep))
 
+    # Wrong format, extent or slice0 on sun records are rejected.
     def test_format_extent_slice(self):
         spec = make_dump()
         rewrite_row(spec, role_record(spec, 80, "main", "sun0"), format="r8g8b8a8_unorm")
@@ -352,6 +376,8 @@ class TestSelectionAndViews(unittest.TestCase):
         rep = analyze(write_dump(self.tmp / "slice", spec))
         self.assertIn("array_slice0", codes(rep))
 
+    # A grammar-valid RGBA8 sun2 is rejected on format before any file
+    # read (its raw file is absent on purpose).
     def test_wrong_format_fails_closed_before_read(self):
         # Grammar-valid, same-BPP RGBA8 sun2: rejected on format, never read or
         # decoded (the raw file is absent, so any read would add file_missing).
@@ -372,6 +398,8 @@ class TestSelectionAndViews(unittest.TestCase):
         rep = analyze(write_dump(self.tmp / "ctl", spec))
         self.assertIn("file_missing", codes(rep))
 
+    # device_frame 999 on pip sun2 fails as device_frame_mismatch, plus
+    # jitter drift within the view.
     def test_drift_within_view(self):
         spec = make_dump()
         rewrite_row(spec, role_record(spec, 250, "pip", "sun2"), device_frame=999)
@@ -392,6 +420,7 @@ class TestSelectionAndViews(unittest.TestCase):
         rep = analyze(write_dump(self.tmp / "hr", spec))
         self.assertEqual(codes(rep), [])
 
+    # An extra pip sun0 record at the head fails as unexpected_sun72_record.
     def test_unexpected_rows(self):
         spec = make_dump()
         extra = dump_rec(80, "pip", 0, "sun72", "sun0", 8, 8, ca.REQUIRED_FORMAT, TAA_PIP,
@@ -406,10 +435,13 @@ class TestSelectionAndViews(unittest.TestCase):
         self.assertIn("unexpected_sun72_role", codes(rep))
 
 
+# Plane file reading tests.
 class TestPlaneIO(unittest.TestCase):
+    # Creates a fresh temporary dump root.
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp(prefix="cascades-test-"))
 
+    # Zeroed FNV, truncated and oversized plane files are rejected.
     def test_fnv_mismatch_truncated_oversize(self):
         spec = make_dump()
         rec = role_record(spec, 80, "main", "sun1")
@@ -429,6 +461,8 @@ class TestPlaneIO(unittest.TestCase):
         rep = analyze(p)
         self.assertIn("file_oversize", codes(rep))
 
+    # A plane path replaced by a directory (not a regular file, or
+    # outside the dump) is rejected.
     def test_not_regular_and_outside_dir(self):
         spec = make_dump()
         p = write_dump(self.tmp / "a", spec)
@@ -444,10 +478,13 @@ class TestPlaneIO(unittest.TestCase):
         self.assertEqual(rep2.failures[0]["code"], "path_outside_dir")
 
 
+# Two-dump comparison tests.
 class TestCompare(unittest.TestCase):
+    # Creates a fresh temporary dump root.
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp(prefix="cascades-test-"))
 
+    # Identical dumps compare clean; a stencil-only difference is counted.
     def test_identical_and_stencil_only(self):
         a = write_dump(self.tmp / "a", make_dump())
         b = write_dump(self.tmp / "b", make_dump())
@@ -471,6 +508,7 @@ class TestCompare(unittest.TestCase):
         self.assertEqual(t["differing_raw_depth"], 0)
         self.assertTrue(any(w["code"] == "stencil_only_changes" for w in rep["warnings"]))
 
+    # Depth and coverage differences in sun1 are counted per texel.
     def test_depth_and_coverage_differences(self):
         a = write_dump(self.tmp / "a", make_dump())
         spec = make_dump()
@@ -498,6 +536,7 @@ class TestCompare(unittest.TestCase):
         self.assertEqual(t["coverage_xor_pixels"], 1)
         self.assertIn("compare_difference", codes(rep))
 
+    # A missing sun2 key and a jitter mismatch between the pair are reported.
     def test_missing_key_and_jitter_mismatch(self):
         a = write_dump(self.tmp / "a", make_dump())
         spec = make_dump()
@@ -515,6 +554,7 @@ class TestCompare(unittest.TestCase):
         rep = ca.analyze_pair(a, b2, list(FRAMES), list(PIP), list(SIZE), edges=dict(TINY_EDGES))
         self.assertIn("compare_jitter_mismatch", codes(rep))
 
+    # device_frame 999 across the pair fails as a pair mismatch.
     def test_pair_device_frame_mismatch(self):
         a = write_dump(self.tmp / "a", make_dump())
         spec = make_dump()
@@ -527,10 +567,13 @@ class TestCompare(unittest.TestCase):
         self.assertEqual(rep["status"], "invalid")
 
 
+# CLI argument tests.
 class TestCli(unittest.TestCase):
+    # Creates a fresh temporary dump root.
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp(prefix="cascades-test-"))
 
+    # Bad --frames/--pip/--size values exit 2; missing --dump raises.
     def test_usage_errors(self):
         self.assertEqual(ca.main(["--dump", "x", "--frames", "80,x"]), 2)
         self.assertEqual(ca.main(["--dump", "x", "--pip", "300"]), 2)
@@ -539,6 +582,7 @@ class TestCli(unittest.TestCase):
             ca.main([])  # --dump required
         self.assertEqual(cm.exception.code, 2)
 
+    # End-to-end with the pinned SHADOW_EDGES at 2560x1440 succeeds.
     def test_pinned_edges_end_to_end(self):
         spec = make_dump(plays=(80,), pip=(), edges=ca.SHADOW_EDGES)
         root = write_dump(self.tmp / "d", spec)
@@ -557,6 +601,8 @@ class TestCli(unittest.TestCase):
 class TestBaseline(unittest.TestCase):
     """Grammar checked directly against the pinned R4 baseline manifest (read-only)."""
 
+    # The pinned baseline manifest (when present) loads with clean
+    # grammar and the expected error rows.
     def test_baseline_grammar_and_error_rows(self):
         if not os.path.exists(BASELINE):
             self.skipTest("pinned baseline manifest not present")

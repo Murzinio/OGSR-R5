@@ -50,11 +50,13 @@ def default_stage_pixels(clamp_pip=False):
     return pixels
 
 
+# Default display pixels: two white texels per view.
 def default_display_pixels():
     white = (255, 255, 255, 255)
     return {view: [white, white] for view in VIEWS}
 
 
+# Packs pixel tuples to bytes with the given struct format.
 def plane_bytes(fmt, pixel_values):
     data = bytearray()
     for pixel in pixel_values:
@@ -76,6 +78,7 @@ def build_dump(root, stage_pixels, display_pixels, plays=(PLAY,)):
             path.write_bytes(plane_bytes("<4B", display_pixels[view]))
 
 
+# Runs highlights.main with --dump/--witnesses (and --output if given).
 def run_cli(dump, witnesses, output=None):
     args = ["--dump", str(dump), "--witnesses", str(witnesses)]
     if output is not None:
@@ -83,7 +86,9 @@ def run_cli(dump, witnesses, output=None):
     return highlights.main(args)
 
 
+# Highlight witness checker tests over synthetic dumps.
 class HighlightsTest(unittest.TestCase):
+    # Creates dump/witness/output paths under a temporary directory.
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory()
         self.base = Path(self._tmp.name)
@@ -92,9 +97,11 @@ class HighlightsTest(unittest.TestCase):
         self.witnesses = self.base / "witnesses.json"
         self.output = self.base / "report.json"
 
+    # Writes the witness spec JSON.
     def write_witnesses(self, spec):
         self.witnesses.write_text(json.dumps(spec) + "\n", encoding="utf-8")
 
+    # Builds the default dump from stage/display pixels (or the defaults).
     def build_default_dump(self, stage_pixels=None, display_pixels=None, plays=(PLAY,)):
         if stage_pixels is None:
             stage_pixels = default_stage_pixels()
@@ -102,6 +109,7 @@ class HighlightsTest(unittest.TestCase):
             display_pixels = default_display_pixels()
         build_dump(self.dump, stage_pixels, display_pixels, plays)
 
+    # The frozen witness set against the default dump validates (exit 0).
     def test_valid_frozen_input(self):
         self.build_default_dump()
         self.write_witnesses(FROZEN)
@@ -114,6 +122,8 @@ class HighlightsTest(unittest.TestCase):
         self.assertFalse(report["parity_claimed"])
         self.assertIn("Witness-only", report["note"])
 
+    # The same coordinate in a different play/view is a distinct witness
+    # and is allowed.
     def test_same_coordinate_different_play_allowed(self):
         spec = {"size": [W, H], "witnesses": copy.deepcopy(FROZEN["witnesses"]) + [
             {"play": 251, "view": "main", "x": 0, "y": 0, "channel": 0,
@@ -126,6 +136,8 @@ class HighlightsTest(unittest.TestCase):
         code = run_cli(self.dump, self.witnesses, self.output)
         self.assertEqual(code, 0)
 
+    # Clamping the pip stage changes its texels, so the frozen expected
+    # values no longer match (exit 1).
     def test_frozen_input_with_clamped_pip_stage(self):
         stage_pixels = default_stage_pixels(clamp_pip=True)
         self.build_default_dump(stage_pixels)
@@ -148,6 +160,7 @@ class HighlightsTest(unittest.TestCase):
         for obs in report["observations"]:
             self.assertTrue(obs["display"]["ok"])
 
+    # Changing only the selected display component (254 vs 255) is detected.
     def test_display_selected_component(self):
         display_pixels = default_display_pixels()
         display_pixels["main"][0] = (254, 255, 255, 255)
@@ -160,6 +173,8 @@ class HighlightsTest(unittest.TestCase):
         self.assertEqual([f["code"] for f in report["failures"]],
                          ["display_component_not_255"])
 
+    # Writing NaN (0x7E00) halves into an unselected pixel stays unread:
+    # the check still passes.
     def test_unselected_pixel_is_not_read(self):
         self.build_default_dump()
         path = self.dump / "f250" / "main.lit.raw"
@@ -170,6 +185,8 @@ class HighlightsTest(unittest.TestCase):
         code = run_cli(self.dump, self.witnesses, self.output)
         self.assertEqual(code, 0)
 
+    # Spec mutations (duplicate witness, missing pip view, and more) are
+    # each rejected.
     def test_invalid_spec_mutations(self):
         base = {"size": [W, H], "witnesses": copy.deepcopy(FROZEN["witnesses"])}
         mutations = [
@@ -195,6 +212,7 @@ class HighlightsTest(unittest.TestCase):
                 code = run_cli(self.dump, self.witnesses, self.output)
                 self.assertEqual(code, 2)
 
+    # A NaN literal in the JSON spec is rejected, not parsed as float.
     def test_nonfinite_json_literal_rejected(self):
         text = ('{"size":[2,1],"witnesses":[{"play":250,"view":"main","x":0,'
                 '"y":0,"channel":0,"expected":[NaN,1.25,1.25,1.25]},'
@@ -204,6 +222,7 @@ class HighlightsTest(unittest.TestCase):
         code = run_cli(self.dump, self.witnesses, self.output)
         self.assertEqual(code, 2)
 
+    # Truncating main.lit.raw by one byte fails with exit 2.
     def test_wrong_file_length_rejected(self):
         self.build_default_dump()
         path = self.dump / "f250" / "main.lit.raw"
@@ -212,6 +231,7 @@ class HighlightsTest(unittest.TestCase):
         code = run_cli(self.dump, self.witnesses, self.output)
         self.assertEqual(code, 2)
 
+    # A missing main.lit.raw fails with exit 2.
     def test_missing_dump_file_rejected(self):
         self.build_default_dump()
         (self.dump / "f250" / "main.lit.raw").unlink()
@@ -219,6 +239,7 @@ class HighlightsTest(unittest.TestCase):
         code = run_cli(self.dump, self.witnesses, self.output)
         self.assertEqual(code, 2)
 
+    # Replacing main.lit.raw with a directory fails with exit 2.
     def test_dump_file_replaced_by_directory_rejected(self):
         self.build_default_dump()
         path = self.dump / "f250" / "main.lit.raw"
@@ -228,11 +249,13 @@ class HighlightsTest(unittest.TestCase):
         code = run_cli(self.dump, self.witnesses, self.output)
         self.assertEqual(code, 2)
 
+    # Writing the report over the witnesses file is refused (exit 2).
     def test_output_alias_rejected(self):
         self.write_witnesses(FROZEN)
         code = run_cli(self.dump, self.witnesses, output=self.witnesses)
         self.assertEqual(code, 2)
 
+    # A hardlink to the witnesses file as --output is also refused (exit 2).
     def test_output_hardlink_alias_rejected(self):
         self.build_default_dump()
         self.write_witnesses(FROZEN)

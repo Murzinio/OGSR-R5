@@ -33,6 +33,7 @@ TAA_PIP = {"aa_mode": "none", "jitter_valid": False, "jitter_px": [0, 0],
            "jitter_ndc": [0, 0], "jitter_phase": -1}
 
 
+# Replaces the FP16 bits at texel idx in a plane's bytes.
 def patch_half(data, idx, bits):
     b = bytearray(data)
     b[idx * 2:idx * 2 + 2] = struct.pack("<H", bits)
@@ -53,11 +54,13 @@ def position_bytes(bg=()):
     return bytes(out)
 
 
+# Colour plane bytes: a per-texel (i*7, 255-i, i*29, i*31) pattern.
 def color_bytes():
     return b"".join(struct.pack("<4B", (i * 7) % 256, 255 - i, (i * 29) % 256, (i * 31) % 256)
                     for i in range(PIX))
 
 
+# Depth plane bytes: depth 1000+i with the stencil in the top byte.
 def depth_bytes(stencil=1, bg=()):
     out = bytearray()
     for i in range(PIX):
@@ -66,10 +69,12 @@ def depth_bytes(stencil=1, bg=()):
     return bytes(out)
 
 
+# Velocity plane bytes: the constant texel 0xbf800000 repeated.
 def velocity_bytes():
     return b"\x00\x00\x80\xbf" * PIX
 
 
+# One dump manifest record for a plane, with its format's byte size.
 def dump_record(frame, view, seq, stage, role, fmt, data, taa, device, hreset=0):
     bpp, comps, bits, numeric = gb.FORMATS[fmt]
     rec = {
@@ -84,6 +89,7 @@ def dump_record(frame, view, seq, stage, role, fmt, data, taa, device, hreset=0)
     return rec, data
 
 
+# One error manifest record (a tuple holding a single dict).
 def error_record(frame, view, stage, role, reason, detail=""):
     return ({"kind": "error", "play_frame": frame, "view": view, "stage": stage, "role": role,
              "reason": reason, "detail": detail},)
@@ -110,6 +116,7 @@ def base_entries():
     ]
 
 
+# The run header record: schema 1, tool name, budget and frames.
 def run_header(frames=(1, 2)):
     return {"kind": "run", "schema": 1, "tool": "r4_attachment_dump", "byte_budget": 1 << 30,
             "frames": list(frames)}
@@ -131,6 +138,7 @@ def make_dump(d: Path, entries=None, frames=(1, 2), header=None, text_mutate=Non
     return d
 
 
+# Replaces one plane's bytes in the entries and refreshes its FNV.
 def replace_plane(entries, view, role, mutate):
     i = next(k for k, (r, *_ ) in enumerate(entries)
              if r["kind"] == "dump" and r["view"] == view and r["stage"] == "gbuffer" and r["role"] == role)
@@ -140,16 +148,19 @@ def replace_plane(entries, view, role, mutate):
     return i
 
 
+# Runs gbuffer analysis on a freshly written dump.
 def analyze(entries=None, frames=(1, 2), pip=(2,), size=(W, H), header=None, text_mutate=None):
     with tempfile.TemporaryDirectory() as td:
         d = make_dump(Path(td) / "dump", entries, frames, header, text_mutate)
         return gb.analyze_dump(d, list(frames), list(pip), tuple(size))
 
 
+# Failure codes of a report, in order.
 def codes(rep):
     return [f["code"] for f in rep["failures"]]
 
 
+# Returns the base entries with one mutation applied.
 def with_entries(mutate):
     e = base_entries()
     mutate(e)
@@ -158,6 +169,7 @@ def with_entries(mutate):
 
 # ----------------------------------------------------------------------------- decoders
 class PackedWordTests(unittest.TestCase):
+    # Packed hemi/material words match independently computed bit values.
     def test_hardcoded_packed_words(self):
         # Independently computed float32 bit words for (hemi_code, material_code):
         # 0x40000000 | hemi<<13 | mtl<<21, plus the exponent guard bit 26 when bit 25
@@ -168,6 +180,8 @@ class PackedWordTests(unittest.TestCase):
         self.assertEqual(gb.pack_hemi_mtl_bits(0, 0), 0x44000000)
         self.assertEqual(gb.pack_hemi_mtl_bits(255, 0), 0x441FE000)
 
+    # Decoding four known words gives hemi [175,255,128,0] and material
+    # [31,17,5,0].
     def test_hardcoded_word_decode(self):
         bits = np.array([0xC3F5E000, 0xC23FE000, 0x44B00000, 0x44000000], dtype=np.uint32)
         hc, mc = gb.decode_hemi_mtl(bits)
@@ -177,6 +191,8 @@ class PackedWordTests(unittest.TestCase):
         self.assertAlmostEqual(float(gb.mtl_value(mc)[1]), 17 / 31 * 1.333333333, places=9)
         self.assertAlmostEqual(float(gb.hemi_value(np.array([255]))[0]), 255.0 / 254.8, places=9)
 
+    # All 32 material codes survive the pack/decode round trip, including
+    # the sign-bit (>=16) and guard-bit (<16) forms.
     def test_hemisphere_material_sign_handling(self):
         # Material >= 16 stores the word negative (bit 31); material < 16 carries the
         # exponent guard in bit 26 instead. The word must survive the half round-trip.
@@ -192,6 +208,7 @@ class PackedWordTests(unittest.TestCase):
             self.assertEqual(int(mc[0]), code)
             self.assertEqual(int(hc[0]), 100)
 
+    # A widened half 1.0 (0x3F800000) is counted as a bad packed word.
     def test_packed_structure_counts(self):
         good = np.array([gb.pack_hemi_mtl_bits(9, 20)], dtype=np.uint32)
         self.assertEqual(sum(gb.packed_structure_counts(good).values()), 0)
@@ -201,7 +218,10 @@ class PackedWordTests(unittest.TestCase):
         self.assertEqual(counts["exponent_all_ones"], 1)
 
 
+# Octahedral normal packing tests.
 class OctNormalTests(unittest.TestCase):
+    # Normals in every octant (and axes) round-trip within range and
+    # decode back to the same direction.
     def test_roundtrip_all_octants_and_axes(self):
         dirs = NORMALS + [(0.6, -0.8, 0.0), (-0.25, 0.5, -0.75), (1, 1, 1), (-1, 1, -1),
                           (0, -1, -1), (-1, 0, 1)]
@@ -215,6 +235,8 @@ class OctNormalTests(unittest.TestCase):
             self.assertAlmostEqual(float(n[i, 2]), d[2] / m, places=9)
             self.assertAlmostEqual(float(np.linalg.norm(n[i])), 1.0, places=12)
 
+    # Wrapped lower-hemisphere normals decode with negative z on both
+    # negative-axis sides.
     def test_lower_hemisphere_wrap_signs(self):
         # xy values produced by the wrapped (negative z) branch must decode with z < 0
         # on both negative-axis sides.
@@ -229,7 +251,10 @@ class OctNormalTests(unittest.TestCase):
             self.assertAlmostEqual(float(np.linalg.norm(n[0])), 1.0, places=12)
 
 
+# Plane decoding tests.
 class RawDecodeTests(unittest.TestCase):
+    # Position/color/depth planes decode to the fixture's ids, hemi
+    # codes (i*31 mod 256) and positive depths.
     def test_position_color_depth_planes(self):
         xy, z, bits = gb.decode_position_plane(position_bytes(), PIX)
         self.assertEqual(xy.shape, (PIX, 2))
@@ -247,14 +272,17 @@ class RawDecodeTests(unittest.TestCase):
 
 # ----------------------------------------------------------------------------- validation
 class ValidationTests(unittest.TestCase):
+    # Asserts the report is valid with no failures.
     def assert_valid(self, rep):
         self.assertEqual(rep["status"], "valid", rep["failures"])
         self.assertEqual(rep["failures"], [])
 
+    # Asserts the report is invalid and names the given failure code.
     def assert_failed(self, rep, code):
         self.assertEqual(rep["status"], "invalid", rep["failures"])
         self.assertIn(code, codes(rep))
 
+    # The base dump validates for f1/main, f2/pip and f2/main.
     def test_base_dump_valid(self):
         rep = analyze()
         self.assert_valid(rep)
@@ -275,54 +303,69 @@ class ValidationTests(unittest.TestCase):
         w2 = rep["views"][2]
         self.assertEqual(w2["foreground_pixels"], PIX - 1)
 
+    # Velocity planes and a pip error record outside the gbuffer stage
+    # are allowed.
     def test_other_stages_velocity_and_pip_error_allowed(self):
         self.assert_valid(analyze())  # base set already carries velocity, pre_aa and the pip error
 
+    # Removing entry 11 fails as missing_record.
     def test_missing_record(self):
         self.assert_failed(analyze(with_entries(lambda e: e.remove(e[11]))), "missing_record")
 
+    # Duplicating entry 10 at 11 fails as duplicate_record.
     def test_duplicate_record(self):
         rep = analyze(with_entries(lambda e: e.insert(11, (dict(e[10][0]), e[10][1]))))
         self.assert_failed(rep, "duplicate_record")
 
+    # Moving the pip records after main fails as order_violation.
     def test_reordered_pip_after_main(self):
+        # Moves entries 5..8 after the main records.
         def move(e):
             pip = e[5:9]
             e[:] = e[:5] + e[9:] + pip
         self.assert_failed(analyze(with_entries(move)), "order_violation")
 
+    # Swapping the first two records fails as order_violation.
     def test_reordered_roles_within_view(self):
         self.assert_failed(analyze(with_entries(lambda e: e.__setitem__(slice(0, 2), [e[1], e[0]]))),
                            "order_violation")
 
+    # An srgb format on a colour record fails as wrong_format.
     def test_wrong_format(self):
         rep = analyze(with_entries(lambda e: e[1][0].update(format="r8g8b8a8_unorm_srgb",
                                                             numeric="unorm_srgb")))
         self.assert_failed(rep, "wrong_format")
 
+    # Analysing at size (8,2) fails as size_mismatch.
     def test_size_mismatch(self):
         self.assert_failed(analyze(size=(8, 2)), "size_mismatch")
 
+    # device_frame 21 on a record fails as device_frame_mismatch.
     def test_device_frame_mismatch(self):
         self.assert_failed(analyze(with_entries(lambda e: e[10][0].update(device_frame=21))),
                            "device_frame_mismatch")
 
+    # A jitter of [0.2,-0.2] fails as jitter_mismatch.
     def test_jitter_mismatch(self):
         bad = dict(TAA_MAIN, jitter_px=[0.2, -0.2])
         self.assert_failed(analyze(with_entries(lambda e: e[1][0].update(taa=bad))), "jitter_mismatch")
 
+    # Renaming a dump file to evil.raw fails as dump_record_invalid.
     def test_bad_filename(self):
         self.assert_failed(analyze(with_entries(lambda e: e[0][0].update(file="evil.raw"))),
                            "dump_record_invalid")
 
+    # A byte_size 4 less than the real file fails as dump_record_invalid.
     def test_byte_size_inconsistent(self):
         e = with_entries(lambda x: x[0][0].update(byte_size=x[0][0]["byte_size"] - 4))
         self.assert_failed(analyze(e), "dump_record_invalid")
 
+    # array_slice0 true on the first record is rejected.
     def test_array_slice0(self):
         self.assert_failed(analyze(with_entries(lambda e: e[0][0].update(array_slice0=True))),
                            "array_slice0")
 
+    # Changing one texel on disk (stale FNV) fails as fnv_mismatch.
     def test_fnv_mismatch(self):
         # byte changed on disk without touching the manifest checksum
         entries = base_entries()
@@ -330,71 +373,88 @@ class ValidationTests(unittest.TestCase):
         entries[0] = (rec, patch_half(data, 3, H_1_5))
         self.assert_failed(analyze(entries), "fnv_mismatch")
 
+    # Truncating a plane file by 4 bytes fails as file_truncated.
     def test_file_truncated(self):
         entries = base_entries()
         rec, data = entries[1]
         entries[1] = (rec, data[:-4])
         self.assert_failed(analyze(entries), "file_truncated")
 
+    # Appending 4 bytes to a plane file fails as file_oversize.
     def test_file_oversize(self):
         entries = base_entries()
         rec, data = entries[2]
         entries[2] = (rec, data + b"\x00\x00\x00\x00")
         self.assert_failed(analyze(entries), "file_oversize")
 
+    # A NaN position z (pixel 0) fails as nonfinite_float.
     def test_nonfinite_float(self):
         entries = base_entries()
         replace_plane(entries, "pip", "position", lambda d: patch_half(d, 2, H_NAN))  # z of pixel 0
         self.assert_failed(analyze(entries), "nonfinite_float")
 
+    # An octahedral y of 1.5 fails as oct_out_of_range.
     def test_oct_out_of_range(self):
         entries = base_entries()
         replace_plane(entries, "pip", "position", lambda d: patch_half(d, 1, H_1_5))  # oy of pixel 0
         self.assert_failed(analyze(entries), "oct_out_of_range")
 
+    # A zero position z fails as view_depth_nonpositive.
     def test_view_depth_nonpositive(self):
         entries = base_entries()
         replace_plane(entries, "pip", "position", lambda d: patch_half(d, 2, H_ZERO))
         self.assert_failed(analyze(entries), "view_depth_nonpositive")
 
+    # A 1.0 packed word fails as packed_word_structure.
     def test_packed_word_structure(self):
         entries = base_entries()
         replace_plane(entries, "pip", "position", lambda d: patch_half(d, 3, H_ONE))
         self.assert_failed(analyze(entries), "packed_word_structure")
 
+    # Stencil 0 everywhere (no foreground) fails as no_foreground.
     def test_no_foreground(self):
         entries = base_entries()
         replace_plane(entries, "pip", "depth", lambda d: depth_bytes(stencil=0))
         self.assert_failed(analyze(entries), "no_foreground")
 
+    # An extra gbuffer colour record for f1/pip fails as
+    # unexpected_gbuffer_record.
     def test_unexpected_gbuffer_record(self):
         rep = analyze(with_entries(lambda e: e.insert(4, dump_record(
             1, "pip", 9, "gbuffer", "color", "r8g8b8a8_unorm", color_bytes(), TAA_PIP, 10, -1))))
         self.assert_failed(rep, "unexpected_gbuffer_record")
 
+    # Changing an error record's reason to boom fails as unexpected_error.
     def test_unexpected_error_record(self):
+        # Rewrites the first error record's reason.
         def sub(e):
             i = next(k for k, (r, *_ ) in enumerate(e) if r["kind"] == "error")
             e[i] = (dict(e[i][0], reason="boom"),)
         self.assert_failed(analyze(with_entries(sub)), "unexpected_error")
 
+    # Stripping the manifest's trailing newline fails as manifest_truncated.
     def test_manifest_truncated(self):
         self.assert_failed(analyze(text_mutate=lambda t: t.rstrip("\n")), "manifest_truncated")
 
+    # A NaN literal in the manifest fails as manifest_bad_json.
     def test_manifest_nan_literal(self):
         rep = analyze(text_mutate=lambda t: t.replace('"jitter_phase":3.5', '"jitter_phase":NaN'))
         self.assert_failed(rep, "manifest_bad_json")
 
+    # A duplicated schema key fails as manifest_bad_json.
     def test_manifest_duplicate_key(self):
         rep = analyze(text_mutate=lambda t: t.replace('"schema":1', '"schema":1,"schema":1', 1))
         self.assert_failed(rep, "manifest_bad_json")
 
+    # A header listing frames (1,3) fails as frame_list_mismatch.
     def test_frame_list_mismatch(self):
         self.assert_failed(analyze(header=run_header(frames=(1, 3))), "frame_list_mismatch")
 
+    # Declaring pip frames (1,2) without records fails as missing_record.
     def test_pip_frame_without_records(self):
         self.assert_failed(analyze(pip=(1, 2)), "missing_record")
 
+    # Bad dump arguments raise InputError instead of reporting.
     def test_bad_input_raises(self):
         with tempfile.TemporaryDirectory() as td:
             with self.assertRaises(gb.InputError):
@@ -405,6 +465,7 @@ class ValidationTests(unittest.TestCase):
 
 # ----------------------------------------------------------------------------- CLI
 class CliTests(unittest.TestCase):
+    # CLI succeeds on the base dump, then fails after a mutation.
     def test_main_success_then_failure(self):
         with tempfile.TemporaryDirectory() as td:
             d = make_dump(Path(td) / "dump")
@@ -420,12 +481,15 @@ class CliTests(unittest.TestCase):
                           "--size", "4x2", "--output", str(out)])
             self.assertEqual(rc, 1)
 
+    # A 0 width in --size is a usage error (exit 2).
     def test_main_bad_size(self):
         self.assertEqual(gb.main(["--dump", ".", "--frames", "1", "--size", "0x2"]), 2)
 
+    # A non-numeric --frames value is a usage error (exit 2).
     def test_main_bad_frames(self):
         self.assertEqual(gb.main(["--dump", ".", "--frames", "x", "--size", "4x2"]), 2)
 
+    # --pip outside --frames is a usage error (exit 2).
     def test_main_pip_not_subset(self):
         with tempfile.TemporaryDirectory() as td:
             d = make_dump(Path(td) / "dump")

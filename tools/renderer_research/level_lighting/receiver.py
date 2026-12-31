@@ -126,6 +126,7 @@ def _parse_frames(text, what):
     return out
 
 
+# Parses a WxH --size value; both dimensions must be positive.
 def _parse_size(text):
     match = re.match(r"^(\d+)x(\d+)$", text.strip())
     if not match or int(match.group(1)) <= 0 or int(match.group(2)) <= 0:
@@ -148,12 +149,14 @@ def _u32_token(token, what):
     return value
 
 
+# Validates one lowercase 8-hex-digit token and returns it unchanged.
 def _hex8_token(token):
     if not HEX8_RE.fullmatch(token):
         raise ValueError(f"{token!r} is not lowercase 8-hex")
     return token
 
 
+# Validates hex matrix words as finite float32 bit patterns.
 def _float_words(tokens, what):
     words = []
     for token in tokens:
@@ -164,6 +167,7 @@ def _float_words(tokens, what):
     return words
 
 
+# Parses one 26-field LEVELSUN row (dev, play, view, matrices).
 def _parse_sun_row(tokens):
     if len(tokens) != 26:
         raise ValueError(f"LEVELSUN needs 26 fields, got {len(tokens)}")
@@ -183,6 +187,7 @@ def _parse_sun_row(tokens):
             "counts": tokens[5:10], "words": words}
 
 
+# Parses one 14-field LEVELSUNWIND row.
 def _parse_wind_row(tokens):
     if len(tokens) != 14:
         raise ValueError(f"LEVELSUNWIND needs 14 fields, got {len(tokens)}")
@@ -198,6 +203,7 @@ def _parse_wind_row(tokens):
             "image": tokens[4], "words": words}
 
 
+# Parses one 22-field LEVELRECV row.
 def _parse_recv_row(tokens):
     if len(tokens) != 22:
         raise ValueError(f"LEVELRECV needs 22 fields, got {len(tokens)}")
@@ -217,11 +223,13 @@ def _parse_recv_row(tokens):
             "kind": tokens[5], "words": words}
 
 
+# Strips the log prefix from a line, or returns the line unchanged.
 def _log_body(line):
     match = PREFIX_RE.match(line)
     return line[match.end():] if match else line
 
 
+# Collects LEVELSUN, LEVELSUNWIND and LEVELRECV rows from log text.
 def _collect_native_rows(text, rep):
     sun_rows = []
     wind_rows = []
@@ -302,15 +310,18 @@ def _row_vec_mat(v, m):
     return np.asarray(v, dtype=np.float64) @ np.asarray(m, dtype=np.float64)
 
 
+# Builds a 4x4 float64 matrix from 16 hex float32 words.
 def _matrix_from_words(words):
     return np.array([u32_to_f32(int(t, 16)) for t in words],
                      dtype=np.float64).reshape(4, 4)
 
 
+# Builds a 4x4 float64 matrix from 16 float values.
 def _matrix_from_floats(values):
     return np.array(values, dtype=np.float64).reshape(4, 4)
 
 
+# Rounds a finite number to digits, or None for missing/non-finite.
 def _num(value, digits=9):
     if value is None:
         return None
@@ -345,6 +356,8 @@ def _load_sun_maps(rep, dump, play, view):
     return maps
 
 
+# Loads one tight depth raw (count float32 texels) from f<play>;
+# records a failure and returns None when the file is short.
 def _load_tight_depth(rep, dump, play, view, count, target):
     folder = dump / f"f{play}"
     name = f"{view}.depth.raw"
@@ -412,6 +425,8 @@ def _pcf_visibility(map_codes, uv, z, edge, far=False):
     tx = fx - x_base
     ty = fy - y_base
 
+    # Reads one map code at (col, row); outside the edge it clamps, or
+    # returns the far value when far is set.
     def tap(col, row):
         if 0 <= col < edge and 0 <= row < edge:
             code = int(map_codes[row][col])
@@ -558,6 +573,8 @@ def _check_sun_structure(rep, sun_rows):
                  "cascade triples", None)
 
 
+# Checks native sun rows against the expected sampled (play, view)
+# keys and their structure.
 def _check_sun_rows(rep, sun_rows, pins, samples):
     sampled = {(s.play, s.view) for s in samples}
     _check_sun_structure(rep, sun_rows)
@@ -585,6 +602,7 @@ def _check_sun_rows(rep, sun_rows, pins, samples):
     return by_key
 
 
+# Checks wind rows against the sampled frames they belong to.
 def _check_wind_rows(rep, wind_rows, samples):
     expected = {(s.play, s.view): s for s in samples}
     by_key = {}
@@ -1033,6 +1051,8 @@ def _output_alias(args):
     return None
 
 
+# CLI: checks receiver dumps against the R4 samples and writes the
+# report; 2 for argument/output-alias errors.
 def main(argv=None):
     args = _parse_args(argv)
     alias = _output_alias(args)

@@ -74,18 +74,23 @@ class InputError(Exception):
     """Bad caller input (CLI arguments, unreadable input files). Exit code 2."""
 
 
+# Failure collector: each entry carries a code, detail and target.
 class Report:
+    # Starts with no failures.
     def __init__(self):
         self.failures = []
 
+    # Records one failure.
     def fail(self, code, detail, target=None):
         self.failures.append({"code": code, "target": target, "detail": detail})
 
+    # True while nothing has failed.
     @property
     def ok(self):
         return not self.failures
 
 
+# Parses one uint32 token; rejects non-digits and values above 2^32-1.
 def _u32(token, what):
     if not token.isdigit():
         raise ValueError(f"{what} is not a uint32: {token!r}")
@@ -95,6 +100,8 @@ def _u32(token, what):
     return value
 
 
+# lstats path without following links: (entry, None) for a regular
+# file, else (None, reason) including the symlink refusal.
 def _lstat_regular(path):
     try:
         entry = os.lstat(path)
@@ -468,6 +475,7 @@ def analyze(dump_dir, log_text, route_path, ref_dir, pins_path):
             "maps": maps, "sums": sums, "depth_equal": depth_equal}
 
 
+# CLI: checks 21 native LEVELSUN maps against the pinned R4 raws.
 def main(argv=None):
     parser = argparse.ArgumentParser(
         description="Offline N7 M2 sun-depth checker: 21 native LEVELSUN maps "

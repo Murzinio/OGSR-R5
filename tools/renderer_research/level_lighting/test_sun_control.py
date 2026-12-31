@@ -26,18 +26,21 @@ MUTATIONS = {
 }
 
 
+# Returns data with one uint32 word (by index) replaced.
 def _word_edit(data, index, value):
     result = bytearray(data)
     struct.pack_into("<I", result, index * 4, value)
     return bytes(result)
 
 
+# Returns data with one float32 value (by byte offset) replaced.
 def _float_edit(data, offset, value):
     result = bytearray(data)
     struct.pack_into("<f", result, offset, value)
     return bytes(result)
 
 
+# One static receipt record (stride 32, or 12 when alternate).
 def _static(ordinal, alternate=0, mode=1):
     stride = 12 if alternate else 32
     return struct.pack(
@@ -47,6 +50,7 @@ def _static(ordinal, alternate=0, mode=1):
     )
 
 
+# One tree receipt blob: header plus 16 instance floats.
 def _tree(ordinal, kind=1):
     header = struct.pack(
         "<18I",
@@ -56,6 +60,7 @@ def _tree(ordinal, kind=1):
     return header + struct.pack("<16f", *range(1, 17))
 
 
+# One model receipt blob (skinned adds bones/influences).
 def _model(ordinal, skinned):
     bones = 1 if skinned else 0
     influences = 1 if skinned else 0
@@ -69,6 +74,8 @@ def _model(ordinal, skinned):
                                 *([float(index) for index in range(48 + 12 * bones)]))
 
 
+# The default map: CLEAR texels, 100/200 at texels 0/1, receipts for
+# ordinals 1, 2 and 4.
 def _default_map(edge):
     raw = [CLEAR] * (edge * edge)
     raw[0] = 100
@@ -81,24 +88,30 @@ def _default_map(edge):
     }
 
 
+# Makes a map's texels deeper (300) and clears texel 1.
 def _deeper(raw):
     raw[0] = 300
     raw[1] = CLEAR
 
 
+# Sun-control comparison tests over synthetic dump pairs.
 class SunControlTests(unittest.TestCase):
+    # Creates the temporary pair root.
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.root = Path(self.temp.name)
         self.sequence = 0
 
+    # Removes the temporary root.
     def tearDown(self):
         self.temp.cleanup()
 
+    # Next unique path label inside the root.
     def _path(self, label):
         self.sequence += 1
         return self.root / f"{label}-{self.sequence}"
 
+    # Writes one dump root (f250 maps), optionally mutated.
     def _write_root(self, label, mutate=None):
         root = self._path(label)
         frame = root / "f250"
@@ -116,6 +129,7 @@ class SunControlTests(unittest.TestCase):
                     (frame / f"{stem}.{field}").write_bytes(b"".join(data[field]))
         return root
 
+    # Runs sun_control.main, returning (exit code, report, output path).
     def _run(self, baseline, candidate, expect=None, argv=None):
         output = self._path("report")
         output.parent.mkdir(parents=True, exist_ok=True)
@@ -134,12 +148,15 @@ class SunControlTests(unittest.TestCase):
         report = json.loads(output.read_text(encoding="utf-8")) if output.exists() else None
         return code, report, stderr.getvalue()
 
+    # Writes a baseline/candidate pair, candidate optionally mutated.
     def _pair(self, mutate):
         return self._write_root("baseline"), self._write_root("candidate", mutate)
 
+    # Asserts the report contains the given failure code.
     def assert_code(self, report, code):
         self.assertIn(code, [failure["code"] for failure in report["failures"]])
 
+    # Identical pair: exit 0, status unchanged, 6 maps.
     def test_valid_equality_and_report_shape(self):
         baseline, candidate = self._pair(None)
         code, report, _ = self._run(baseline, candidate)
@@ -155,9 +172,12 @@ class SunControlTests(unittest.TestCase):
                  "candidate_nonclear"},
             )
 
+    # Each supported omission (static/tree/model/matrix) leaves deeper
+    # non-clear depth and passes.
     def test_each_supported_omission_has_deeper_nonclear_depth(self):
         for kind, (field, ordinal, expect) in MUTATIONS.items():
             with self.subTest(kind=kind):
+                # Drops the mutated kind's record on TARGET and deepens the raw.
                 def mutate(key, data, field=field, ordinal=ordinal):
                     if key == TARGET:
                         data[field] = [
@@ -178,9 +198,11 @@ class SunControlTests(unittest.TestCase):
                 self.assertGreater(item["changed_clear"], 0)
                 self.assertEqual(report["failures"], [])
 
+    # A matrix change with ordinal-0 tree and static survivors validates.
     def test_valid_matrix_with_ordinal_zero_tree_and_static_survivors(self):
         target_edge = EDGES[0]
 
+        # Writes the matrix texel pattern (100, 300, 50, 400).
         def base_mutate(key, data):
             if key == TARGET:
                 y = 8
@@ -189,6 +211,7 @@ class SunControlTests(unittest.TestCase):
                 data["raw"][y * target_edge + 17] = 50
                 data["raw"][y * target_edge + 18] = 400
 
+        # Also shifts the pattern: still a valid matrix change.
         def shift_mutate(key, data):
             base_mutate(key, data)
             if key == TARGET:
@@ -207,7 +230,9 @@ class SunControlTests(unittest.TestCase):
         self.assertGreater(report["maps"][0]["farther"], 0)
         self.assertEqual(report["failures"], [])
 
+    # Depth-only and receipt-only changes (no omission) are rejected.
     def test_blind_depth_and_receipt_changes_are_rejected(self):
+        # Changes raw texel 0 to 101 only.
         def depth_only(key, data):
             if key == TARGET:
                 data["raw"][0] = 101
@@ -217,6 +242,7 @@ class SunControlTests(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assert_code(report, "depth_changed")
 
+        # Changes one issued word only.
         def receipt_only(key, data):
             if key == TARGET:
                 data["issued"][1] = _word_edit(data["issued"][1], 1, 11)
@@ -226,6 +252,8 @@ class SunControlTests(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assert_code(report, "receipt_changed")
 
+    # Omission scenarios: silent, nearer, foreign-survivor and changed-
+    # survivor are each rejected with their codes.
     def test_omission_rejects_silent_nearer_foreign_and_changed_survivors(self):
         scenarios = (
             ("silent", "expected_depth_unchanged", lambda data: None),
@@ -239,6 +267,7 @@ class SunControlTests(unittest.TestCase):
         )
         for name, expected_code, damage in scenarios:
             with self.subTest(name=name):
+                # Drops the first issued record, deepens, then damages survivors.
                 def mutate(key, data):
                     if key == TARGET:
                         data["issued"].pop(0)
@@ -251,7 +280,9 @@ class SunControlTests(unittest.TestCase):
                 self.assertEqual(code, 1)
                 self.assert_code(report, expected_code)
 
+    # Reversed survivor order after an omission is rejected exactly.
     def test_static_survivor_order_is_exact(self):
+        # Pops the first issued record and reverses the rest.
         def mutate(key, data):
             if key == TARGET:
                 data["issued"].pop(0)
@@ -263,6 +294,7 @@ class SunControlTests(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assert_code(report, "receipt_order")
 
+    # An --expect naming the wrong kind fails as expect_wrong_kind.
     def test_omission_requires_exact_kind_and_record(self):
         baseline, candidate = self._pair(
             lambda key, data: (_deeper(data["raw"]) if key == TARGET else None))
@@ -271,7 +303,10 @@ class SunControlTests(unittest.TestCase):
         self.assert_code(report, "expect_wrong_kind")
         self.assert_code(report, "omission_not_applied")
 
+    # Wrong receipts, wrong direction and wrong shape matrix changes
+    # are each rejected.
     def test_matrix_rejects_wrong_receipts_direction_and_shift(self):
+        # Corrupts a tree receipt word and shifts the depth pattern.
         def wrong_receipt(key, data):
             if key == TARGET:
                 data["trees"][0] = _word_edit(data["trees"][0], 1, 99)
@@ -283,6 +318,7 @@ class SunControlTests(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assert_code(report, "receipt_changed")
 
+        # Sets raw texel 17 to 123 (wrong change shape).
         def wrong_shape(key, data):
             if key == TARGET:
                 data["raw"][17] = 123
@@ -293,6 +329,7 @@ class SunControlTests(unittest.TestCase):
         self.assert_code(report, "matrix_missing_direction")
         self.assert_code(report, "matrix_shift_not_found")
 
+    # Unrelated notes.txt is ignored; the sun file set must still be exact.
     def test_unrelated_files_ignored_and_sun_set_must_be_exact(self):
         baseline = self._write_root("baseline")
         candidate = self._write_root("candidate")
@@ -306,6 +343,8 @@ class SunControlTests(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assert_code(report, "sun_file_set")
 
+    # Short raw (raw_length) and stencil-bit raw (raw_stencil) and an
+    # all-clear baseline are rejected.
     def test_raw_validation_and_baseline_requirements(self):
         cases = (
             ("short", lambda raw: raw[:-4], "raw_length"),
@@ -321,6 +360,7 @@ class SunControlTests(unittest.TestCase):
                 self.assertEqual(code, 1)
                 self.assert_code(report, expected)
 
+        # Clears every texel of TARGET.
         def all_clear(key, data):
             if key == TARGET:
                 data["raw"][:] = [CLEAR] * len(data["raw"])
@@ -331,6 +371,8 @@ class SunControlTests(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assert_code(report, "baseline_all_clear")
 
+    # Truncated issued/trees/models receipts fail with their
+    # *_truncated codes.
     def test_receipt_truncation_and_malformed_fields(self):
         cases = (
             ("issued", "issued_truncated"),
@@ -339,6 +381,7 @@ class SunControlTests(unittest.TestCase):
         )
         for field, expected in cases:
             with self.subTest(field=field):
+                # Drops the last byte of the field's last record.
                 def mutate(key, data):
                     if key == TARGET:
                         data[field][-1] = data[field][-1][:-1]
@@ -361,6 +404,7 @@ class SunControlTests(unittest.TestCase):
         )
         for field, row, word, value, expected in malformed:
             with self.subTest(field=field, expected=expected):
+                # Malformed receipt fields (bad words) fail per field.
                 def mutate(key, data):
                     if key == TARGET:
                         data[field][row] = _word_edit(data[field][row], word, value)
@@ -370,11 +414,13 @@ class SunControlTests(unittest.TestCase):
                 self.assertEqual(code, 1)
                 self.assert_code(report, expected)
 
+    # NaN payloads in trees (offset 72) and models fail as *_nonfinite.
     def test_nonfinite_receipt_payloads_are_rejected(self):
         for field, offset, expected in (
                 ("trees", 72, "trees_nonfinite"),
                 ("models", 17 * 4, "models_nonfinite")):
             with self.subTest(field=field):
+                # Writes NaN into the field's first record at the given offset.
                 def mutate(key, data):
                     if key == TARGET:
                         data[field][0] = _float_edit(
@@ -385,6 +431,7 @@ class SunControlTests(unittest.TestCase):
                 self.assertEqual(code, 1)
                 self.assert_code(report, expected)
 
+    # Duplicated ordinals in each receipt file fail as receipt_duplicate.
     def test_duplicate_out_of_order_and_non_dense_ordinals_are_rejected(self):
         cases = (
             ("issued", "receipt_duplicate"),
@@ -393,6 +440,7 @@ class SunControlTests(unittest.TestCase):
         )
         for field, expected in cases:
             with self.subTest(field=field):
+                # Copies the first record's ordinal onto the second.
                 def mutate(key, data):
                     if key == TARGET:
                         first = data[field][0]
@@ -407,6 +455,7 @@ class SunControlTests(unittest.TestCase):
                     or "receipt_order" in [failure["code"] for failure in report["failures"]]
                 )
 
+        # Ordinal 8 as the first issued record fails as non-dense.
         def non_dense(key, data):
             if key == TARGET:
                 data["issued"][0] = _word_edit(data["issued"][0], 0, 8)
@@ -417,7 +466,10 @@ class SunControlTests(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assert_code(report, "receipt_non_dense")
 
+    # Changing another map (main cascade 1) during a TARGET control
+    # change is rejected.
     def test_control_cannot_change_another_map(self):
+        # Omits TARGET's record, deepens it, and changes main cascade 1.
         def mutate(key, data):
             if key == TARGET:
                 data["issued"].pop(0)
@@ -430,6 +482,7 @@ class SunControlTests(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assert_code(report, "unexpected_depth_change")
 
+    # A hardlinked raw file (alias of baseline) is rejected.
     def test_hardlink_aliases_are_rejected(self):
         baseline, candidate = self._pair(None)
         target = candidate / "f250" / "pip.sun0.raw"
@@ -447,6 +500,7 @@ class SunControlTests(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assert_code(report, "path_alias")
 
+    # Invalid --expect strings and a very long ordinal exit as usage.
     def test_usage_errors_and_very_long_ordinal(self):
         baseline, candidate = self._pair(None)
         invalid = (

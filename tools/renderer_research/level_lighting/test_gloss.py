@@ -41,6 +41,7 @@ MODE_DETAIL, MODE_DETAILBUMP, MODE_TERRAIN, MODE_TERRAINFLAT = 4, 5, 6, 7
 TEXTURED_MODES = (MODE_BUMP, MODE_DETAIL, MODE_DETAILBUMP, MODE_TERRAIN)
 
 
+# Float32 bits of a value.
 def f32bits(value):
     return struct.unpack("<I", struct.pack("<f", float(value)))[0]
 
@@ -53,15 +54,18 @@ def foliage_byte_independent(dry, wet, wetness):
     return int(np.floor(value * 255.0 + 0.5))
 
 
+# Splits items into chunks of size (empty stays empty).
 def chunks(items, size):
     return [items[start:start + size] for start in range(0, len(items), size)] \
         if items else []
 
 
+# Words as space-separated 8-hex strings, masked to 32 bits.
 def hex_words(words):
     return " ".join(f"{word & 0xFFFFFFFF:08x}" for word in words)
 
 
+# Issued rows as ASCII text, one row per line.
 def issued_bytes(rows):
     return "".join(" ".join(str(value) for value in row) + "\n" for row in rows) \
         .encode("ascii")
@@ -70,6 +74,7 @@ def issued_bytes(rows):
 class Fixture:
     """One synthetic gloss run: log, deferred dump and zero-gloss control."""
 
+    # Seeded gloss fixture: catalog, modes and wetness drive the log/dump.
     def __init__(self, root, seed=1, draws=6, catalog=8, lights=2, wetness=0.25,
                  modes=None, mutate=None):
         self.rng = random.Random(seed * 7919 + 104729)
@@ -168,13 +173,16 @@ class Fixture:
                                             self.wetness)
         return self.textured_alpha
 
+    # Texel indices of one draw ordinal (from texel 2, strided by draws).
     def static_pixels(self, ordinal):
         return [index for index in range(2, PIX)
                 if (index - 2) % self.draws == ordinal]
 
+    # (play, views) pairs: main first, pip before main on the pip play.
     def view_plays(self):
         return [(self.plays[0], ["main"]), (self.pip_play, ["pip", "main"])]
 
+    # The LEVELTEX header and image lines.
     def _tex_lines(self):
         lines = [f"LEVELTEX begin native=1 shaders={self.shaders} "
                  f"textures={len(self.images)} aniso={self.aniso} "
@@ -189,6 +197,7 @@ class Fixture:
                      f"{sum(item['bytes'] for item in self.images)}")
         return lines
 
+    # The LEVELIVE/LEVELLIGHT lines of one view, with light-data chunks.
     def _view_lines(self, dev, play, view):
         lines = [f"LEVELIVE view {dev} {play} {view} 15 7 {W} {H} "
                  f"{self.draws} {self.digest} {VP16}"]
@@ -205,6 +214,7 @@ class Fixture:
                          + hex_words([word for record in chunk for word in record]))
         return lines
 
+    # Builds all log lines: textures, then views in play order.
     def _build_lines(self):
         self.lines.extend(self._tex_lines())
         for (play, _), dev in zip(self.view_plays(), self.devs):
@@ -212,9 +222,11 @@ class Fixture:
                 self.lines.extend(self._view_lines(dev, play, "pip"))
             self.lines.extend(self._view_lines(dev, play, "main"))
 
+    # Full log text with prefix and CRLF.
     def log_text(self):
         return "".join(self.prefix + line + "\r\n" for line in self.lines)
 
+    # Writes run.log.
     def write_log(self):
         (self.root / "run.log").write_bytes(self.log_text().encode("utf-8"))
 
@@ -230,6 +242,7 @@ class Fixture:
                     f"{parts[3]} " + hex_words(flat)
         self.write_log()
 
+    # Rebuilds the view lines, dropping the old LEVEL* view lines.
     def rebuild_view_lines(self):
         self.lines = [line for line in self.lines
                       if not line.startswith(("LEVELIVE", "LEVELLIGHT",
@@ -241,10 +254,12 @@ class Fixture:
             self.lines.extend(self._view_lines(dev, play, "main"))
         self.write_log()
 
+    # Expected albedo alpha per texel (0 for the first two texels).
     def _albedo_alpha(self):
         return bytes(0 if index < 2 else self.expected_alpha((index - 2) % self.draws)
                      for index in range(PIX))
 
+    # A scene plane (0.25 red), optionally with flipped texels at 0.5.
     def _scene(self, flip):
         scene = np.zeros((PIX, 4), dtype=np.float16)
         scene[:, 3] = np.float16(1.0)
@@ -264,6 +279,7 @@ class Fixture:
         out[3::4] = alpha
         return bytes(out)
 
+    # Writes the whole fixture: log, albedo, planes and receipts.
     def write(self):
         self.write_log()
         rgb = b"".join(self.rgb)
@@ -303,12 +319,14 @@ class Fixture:
                                  for _ in range(self.rng.randrange(8, 64)))
                     self._put(folder, control_folder, "main.hands", blob)
 
+    # Writes one plane file to dump and control (same data by default).
     @staticmethod
     def _put(folder, control_folder, name, dump_data, control_data=None):
         (folder / name).write_bytes(dump_data)
         (control_folder / name).write_bytes(control_data if control_data is not None
                                             else dump_data)
 
+    # Writes albedo with a chosen dump alpha and control alpha.
     def write_albedo_alpha(self, alpha, control_alpha=None):
         rgb = b"".join(self.rgb)
         control_alpha = bytes(PIX) if control_alpha is None else bytes(control_alpha)
@@ -321,6 +339,7 @@ class Fixture:
                 (self.root / "control" / f"f{play}" / f"{view}.albedo.raw") \
                     .write_bytes(control)
 
+    # Reruns gloss.analyze and stores the report.
     def reload(self):
         self.report = gloss.analyze(str(self.root / "run.log"), str(self.root / "dump"),
                                     str(self.root / "control"), list(self.plays),
@@ -337,6 +356,7 @@ def m_tex_swap_ids(fix):
     fix.write_log()
 
 
+# Mutation: randomizes image 1's verified hash.
 def m_tex_source_hash(fix):
     fix.images[1]["ver"] = f"{fix.rng.getrandbits(64):016x}"
     first_view = next(index for index, line in enumerate(fix.lines)
@@ -345,6 +365,7 @@ def m_tex_source_hash(fix):
     fix.write_log()
 
 
+# Mutation: increments the LEVELTEX ready count.
 def m_tex_ready_count(fix):
     for index, line in enumerate(fix.lines):
         if line.startswith("LEVELTEX ready "):
@@ -355,16 +376,19 @@ def m_tex_ready_count(fix):
     fix.write_log()
 
 
+# Mutation: appends a LEVELTEX error line.
 def m_tex_error(fix):
     fix.lines.append("LEVELTEX error boom")
     fix.write_log()
 
 
+# Mutation: removes every LEVELTEX line.
 def m_tex_missing(fix):
     fix.lines = [line for line in fix.lines if not line.startswith("LEVELTEX")]
     fix.write_log()
 
 
+# Mutation: moves the LEVELTEX block after the first view.
 def m_tex_after_view(fix):
     begin = fix.lines[0]
     images = [line for line in fix.lines if line.startswith("LEVELTEX image")]
@@ -377,6 +401,7 @@ def m_tex_after_view(fix):
     fix.write_log()
 
 
+# Mutation: sets a gloss chunk offset to 99.
 def m_gloss_offset(fix):
     for index, line in enumerate(fix.lines):
         if line.startswith("LEVELGBGLOSS ") and line.split()[3] != "0":
@@ -387,6 +412,7 @@ def m_gloss_offset(fix):
     fix.write_log()
 
 
+# Mutation: deletes the last LEVELGBGLOSS line.
 def m_gloss_drop_last(fix):
     last = max(index for index, line in enumerate(fix.lines)
                if line.startswith("LEVELGBGLOSS "))
@@ -394,6 +420,7 @@ def m_gloss_drop_last(fix):
     fix.write_log()
 
 
+# Mutation: packs five records into one gloss line.
 def m_gloss_five_records(fix):
     index = next(index for index, line in enumerate(fix.lines)
                  if line.startswith("LEVELGBGLOSS "))
@@ -404,6 +431,7 @@ def m_gloss_five_records(fix):
     fix.write_log()
 
 
+# Mutation: uppercases a gloss word (DEADBEEF).
 def m_gloss_uppercase(fix):
     for index, line in enumerate(fix.lines):
         if line.startswith("LEVELGBGLOSS "):
@@ -414,6 +442,7 @@ def m_gloss_uppercase(fix):
     fix.write_log()
 
 
+# Mutation: inserts an orphan gloss line before the first view.
 def m_gloss_orphan(fix):
     first_view = next(index for index, line in enumerate(fix.lines)
                       if line.startswith("LEVELIVE"))
@@ -423,6 +452,7 @@ def m_gloss_orphan(fix):
     fix.write_log()
 
 
+# Mutation: deletes the first LEVELGBMAT line (gloss before materials).
 def m_gloss_before_materials(fix):
     target = next(index for index, line in enumerate(fix.lines)
                   if line.startswith("LEVELGBMAT "))
@@ -430,6 +460,7 @@ def m_gloss_before_materials(fix):
     fix.write_log()
 
 
+# Mutation: moves a light-data line after the GBMAT lines.
 def m_lightdata_after_gbmat(fix):
     data = [index for index, line in enumerate(fix.lines)
             if line.startswith("LEVELLIGHTDATA ")]
@@ -443,21 +474,25 @@ def m_lightdata_after_gbmat(fix):
     fix.write_log()
 
 
+# Mutation: gloss record 2's mode becomes 9 (unknown).
 def m_mode_unknown(fix):
     fix.records[2]["words"][0] = 9
     fix.rewrite_gloss_lines()
 
 
+# Mutation: a Bump record's used slot gets the UNUSED sentinel.
 def m_sentinel_used(fix):
     fix.records[2]["words"][1] = UNUSED  # Bump record slot 0 needs a catalog id
     fix.rewrite_gloss_lines()
 
 
+# Mutation: a Flat record's slot gets a real catalog id (must stay sentinel).
 def m_sentinel_unused(fix):
     fix.records[0]["words"][1] = 3  # Flat record slots must all be the sentinel
     fix.rewrite_gloss_lines()
 
 
+# Mutation: a terrain record's image id becomes catalog (out of range).
 def m_image_oob(fix):
     terrain = next(index for index, record in enumerate(fix.records)
                    if record["mode"] == MODE_TERRAIN)
@@ -465,11 +500,13 @@ def m_image_oob(fix):
     fix.rewrite_gloss_lines()
 
 
+# Mutation: Flat record scale 2.0 (must be 1).
 def m_scale_flat(fix):
     fix.records[0]["words"][5] = f32bits(2.0)
     fix.rewrite_gloss_lines()
 
 
+# Mutation: terrain record scale 0.0.
 def m_scale_terrain_zero(fix):
     terrain = next(index for index, record in enumerate(fix.records)
                    if record["mode"] == MODE_TERRAIN)
@@ -477,11 +514,13 @@ def m_scale_terrain_zero(fix):
     fix.rewrite_gloss_lines()
 
 
+# Mutation: Bump record dry 0.5 (dry/wet only on foliage).
 def m_dry_bump(fix):
     fix.records[2]["words"][6] = f32bits(0.5)
     fix.rewrite_gloss_lines()
 
 
+# Mutation: foliage dry 1.5 (outside 0..1).
 def m_dry_range(fix):
     foliage = next(index for index, record in enumerate(fix.records)
                    if record["mode"] == MODE_FOLIAGE)
@@ -489,9 +528,11 @@ def m_dry_range(fix):
     fix.rewrite_gloss_lines()
 
 
+# Mutation: control alpha 5 at a textured texel (must be identical 0).
 def m_control_alpha(fix):
     pixel = fix.static_pixels(2)[0]  # textured draw: its own alpha is free
 
+    # 5 at the target texel, 0 elsewhere.
     def value(index):
         return 5 if index == pixel else 0
 
@@ -501,6 +542,7 @@ def m_control_alpha(fix):
         bytes(value(index) for index in range(PIX)))
 
 
+# Mutation: background texel alpha 7 in both dump and control.
 def m_alpha_background(fix):
     base = fix._albedo_alpha()
     fix.write_albedo_alpha(bytes(7 if index == 0 else base[index]
@@ -508,6 +550,7 @@ def m_alpha_background(fix):
                            bytes(7 if index == 0 else 0 for index in range(PIX)))
 
 
+# Mutation: flips one byte of a Flat texel's albedo red channel.
 def m_rgb_diff(fix):
     pixel = fix.static_pixels(0)[0]
     for play, views_in_play in fix.view_plays():
@@ -518,14 +561,17 @@ def m_rgb_diff(fix):
             path.write_bytes(bytes(data))
 
 
+# Mutation: flips a byte of every view's id plane.
 def m_id_diff(fix):
     _flip_byte(fix, "id.raw")
 
 
+# Mutation: flips a byte of every view's accum plane.
 def m_accum_diff(fix):
     _flip_byte(fix, "accum.raw")
 
 
+# Flips the third-from-last byte of one plane in every view.
 def _flip_byte(fix, name):
     for play, views_in_play in fix.view_plays():
         for view in views_in_play:
@@ -535,6 +581,7 @@ def _flip_byte(fix, name):
             path.write_bytes(bytes(data))
 
 
+# Mutation: a Flat texel's alpha becomes 3 (expected constant).
 def m_flat_byte(fix):
     pixel = fix.static_pixels(0)[0]
     base = fix._albedo_alpha()
@@ -542,6 +589,7 @@ def m_flat_byte(fix):
                                  for index in range(PIX)))
 
 
+# Mutation: a foliage texel's alpha is off by 5 from expected.
 def m_foliage_byte(fix):
     ordinal = next(index for index, record in enumerate(fix.records)
                    if record["mode"] == MODE_FOLIAGE)
@@ -552,6 +600,7 @@ def m_foliage_byte(fix):
                                  else base[index] for index in range(PIX)))
 
 
+# Mutation: foliage byte computed with wetness 0.75 instead of logged.
 def m_foliage_wetness_wrong(fix):
     ordinal = next(index for index, record in enumerate(fix.records)
                    if record["mode"] == MODE_FOLIAGE)
@@ -563,6 +612,7 @@ def m_foliage_wetness_wrong(fix):
                                  for index in range(PIX)))
 
 
+# Mutation: copies control scene over dump scene (must differ by gloss).
 def m_scene_same(fix):
     for play, views_in_play in fix.view_plays():
         for view in views_in_play:
@@ -571,6 +621,7 @@ def m_scene_same(fix):
                 .write_bytes(control.read_bytes())
 
 
+# Mutation: zeroes alpha of every textured-mode texel.
 def m_textured_zero(fix):
     pixels = {pixel for ordinal, record in enumerate(fix.records)
               if record["mode"] in TEXTURED_MODES
@@ -580,6 +631,7 @@ def m_textured_zero(fix):
                                  for index in range(PIX)))
 
 
+# Mutation: flips a byte of every issued receipt (dump and control).
 def m_digest_corrupt(fix):
     for play, views_in_play in fix.view_plays():
         for view in views_in_play:
@@ -590,11 +642,13 @@ def m_digest_corrupt(fix):
                 path.write_bytes(bytes(data))
 
 
+# Mutation: truncates the light words to 40 (wetness word missing).
 def m_wetness_short(fix):
     fix.light_words = fix.light_words[:40]
     fix.rebuild_view_lines()
 
 
+# Mutation: appends an extra issued row (visual 999999).
 def m_receipt_extra_row(fix):
     fix.rows = list(fix.rows) + [(len(fix.rows), 999999, 200, 0, 1, 32, 0, 3, 99, 3)]
     receipt = issued_bytes(fix.rows)
@@ -607,15 +661,18 @@ def m_receipt_extra_row(fix):
 
 # ---------------------------------------------------------------- tests
 class GlossTest(unittest.TestCase):
+    # Builds a fixture in a temporary directory.
     def build(self, **kwargs):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         return Fixture(temporary.name, **kwargs)
 
+    # Asserts invalid status and the given failure code.
     def assert_invalid(self, fix, code):
         self.assertEqual(fix.report["status"], "invalid", fix.report["failures"])
         self.assertIn(code, fix.codes_list)
 
+    # The valid pair passes over 3 views.
     def test_valid_pair_passes(self):
         fix = self.build(seed=11)
         self.assertEqual(fix.report["status"], "valid", fix.report["failures"])
@@ -635,6 +692,7 @@ class GlossTest(unittest.TestCase):
         self.assertGreater(fix.report["totals"]["constant_positive"], 0)
         self.assertGreater(fix.report["totals"]["textured_nonzero"], 0)
 
+    # Chunk shapes for draws 2, 7, 10 and 16 all validate.
     def test_valid_chunk_shapes(self):
         cases = ((2, 3, [MODE_FLAT, MODE_BUMP]), (7, 5, None), (10, 7, None),
                  (16, 9, None))
@@ -643,6 +701,7 @@ class GlossTest(unittest.TestCase):
             self.assertEqual(fix.report["status"], "valid", fix.report["failures"])
             self.assertEqual(fix.report["views"][0]["bindings"]["records"], draws)
 
+    # Wetness word 55 drives foliage: reports 0.0, 0.25 and 1.0 exactly.
     def test_wetness_word_55_drives_foliage(self):
         for wetness in (0.0, 0.25, 1.0):
             fix = self.build(seed=13, wetness=wetness)
@@ -650,6 +709,7 @@ class GlossTest(unittest.TestCase):
             self.assertAlmostEqual(fix.report["views"][0]["wetness"], wetness,
                                    places=6)
 
+    # CLI exits 0 and writes the report file.
     def test_cli_exit_zero_and_output_file(self):
         fix = self.build(seed=17)
         out = Path(fix.root) / "report.json"
@@ -662,6 +722,7 @@ class GlossTest(unittest.TestCase):
         report = json.loads(out.read_text(encoding="utf-8"))
         self.assertEqual(report["status"], "valid")
 
+    # CLI exits 1 with the Flat-byte mutation.
     def test_cli_invalid_exit_one(self):
         fix = self.build(seed=19, mutate=m_flat_byte)
         code = gloss.main(["--log", str(fix.root / "run.log"), "--dump", str(fix.dump),
@@ -670,6 +731,7 @@ class GlossTest(unittest.TestCase):
                            "--pip", str(fix.pip_play), "--size", f"{W}x{H}"])
         self.assertEqual(code, 1)
 
+    # Bad frames/size arguments exit 2.
     def test_cli_bad_args_exit_two(self):
         fix = self.build(seed=23)
         base = ["--log", str(fix.root / "run.log"), "--dump", str(fix.dump),
@@ -680,134 +742,169 @@ class GlossTest(unittest.TestCase):
         self.assertEqual(gloss.main(base + ["--frames", "1,1"]), 2)
         self.assertEqual(gloss.main(base + ["--frames", plays, "--size", "0x4"]), 2)
 
+    # A randomized texture source hash fails as line_malformed.
     def test_tex_source_hash_mismatch(self):
         self.assert_invalid(self.build(seed=29, mutate=m_tex_source_hash),
                             "line_malformed")
 
+    # Swapped texture ids fail as tex_id_order (via m_tex_swap_ids).
     def test_tex_id_order(self):
         self.assert_invalid(self.build(seed=31, mutate=m_tex_swap_ids), "tex_id_order")
 
+    # An appended LEVELTEX error fails as marker_error.
     def test_tex_error_row(self):
         self.assert_invalid(self.build(seed=37, mutate=m_tex_error), "marker_error")
 
+    # No LEVELTEX lines fail as tex_missing.
     def test_tex_missing(self):
         self.assert_invalid(self.build(seed=41, mutate=m_tex_missing), "tex_missing")
 
+    # Ready count +1 fails as tex_counts_mismatch.
     def test_tex_ready_count(self):
         self.assert_invalid(self.build(seed=43, mutate=m_tex_ready_count),
                             "tex_counts_mismatch")
 
+    # LEVELTEX after the first view fails as tex_after_view.
     def test_tex_after_view(self):
         self.assert_invalid(self.build(seed=47, mutate=m_tex_after_view),
                             "tex_after_view")
 
+    # Gloss offset 99 fails as gloss_offset.
     def test_gloss_offset(self):
         self.assert_invalid(self.build(seed=53, mutate=m_gloss_offset), "gloss_offset")
 
+    # A dropped gloss line fails as gloss_count_mismatch.
     def test_gloss_count(self):
         self.assert_invalid(self.build(seed=59, mutate=m_gloss_drop_last),
                             "gloss_count_mismatch")
 
+    # Five records in one gloss line fail as line_malformed.
     def test_gloss_five_records_rejected(self):
         self.assert_invalid(self.build(seed=61, mutate=m_gloss_five_records),
                             "line_malformed")
 
+    # An uppercase gloss word fails as line_malformed.
     def test_gloss_uppercase_rejected(self):
         self.assert_invalid(self.build(seed=67, mutate=m_gloss_uppercase),
                             "line_malformed")
 
+    # An orphan gloss line fails as row_out_of_order.
     def test_gloss_orphan(self):
         self.assert_invalid(self.build(seed=71, mutate=m_gloss_orphan),
                             "row_out_of_order")
 
+    # Deleting the GBMAT line fails as gloss_before_materials.
     def test_gloss_before_materials(self):
         self.assert_invalid(self.build(seed=73, mutate=m_gloss_before_materials),
                             "gloss_before_materials")
 
+    # Light data after GBMAT fails as data_out_of_order.
     def test_lightdata_after_gbmat(self):
         self.assert_invalid(self.build(seed=79, mutate=m_lightdata_after_gbmat),
                             "data_out_of_order")
 
+    # Mode 9 fails as record_mode.
     def test_mode_unknown(self):
         self.assert_invalid(self.build(seed=83, mutate=m_mode_unknown), "record_mode")
 
+    # A used slot holding the sentinel fails as record_images.
     def test_sentinel_used_slot_violated(self):
         self.assert_invalid(self.build(seed=89, mutate=m_sentinel_used),
                             "record_images")
 
+    # An unused slot holding a real id fails as record_images.
     def test_sentinel_unused_slot_violated(self):
         self.assert_invalid(self.build(seed=97, mutate=m_sentinel_unused),
                             "record_images")
 
+    # An image id at catalog size fails as record_images.
     def test_image_out_of_catalog(self):
         self.assert_invalid(self.build(seed=101, mutate=m_image_oob), "record_images")
 
+    # Scale 2.0 on Flat fails as record_scale.
     def test_scale_on_flat(self):
         self.assert_invalid(self.build(seed=103, mutate=m_scale_flat), "record_scale")
 
+    # Scale 0.0 on terrain fails as record_scale.
     def test_scale_zero_on_terrain(self):
         self.assert_invalid(self.build(seed=107, mutate=m_scale_terrain_zero),
                             "record_scale")
 
+    # Dry 0.5 on Bump fails as record_dry_wet.
     def test_dry_on_bump(self):
         self.assert_invalid(self.build(seed=109, mutate=m_dry_bump), "record_dry_wet")
 
+    # Dry 1.5 on foliage fails as record_dry_wet.
     def test_dry_out_of_range(self):
         self.assert_invalid(self.build(seed=113, mutate=m_dry_range),
                             "record_dry_wet")
 
+    # Identical wrong control alpha fails as control_alpha_not_zero.
     def test_control_alpha_identical_wrong(self):
         self.assert_invalid(self.build(seed=127, mutate=m_control_alpha),
                             "control_alpha_not_zero")
 
+    # Background alpha 7 fails alpha_outside_static (and control alpha).
     def test_alpha_background_identical_wrong(self):
         fix = self.build(seed=131, mutate=m_alpha_background)
         self.assert_invalid(fix, "alpha_outside_static")
         self.assertIn("control_alpha_not_zero", fix.codes_list)
 
+    # A flipped albedo byte fails as albedo_rgb_mismatch.
     def test_albedo_rgb_mismatch(self):
         self.assert_invalid(self.build(seed=137, mutate=m_rgb_diff),
                             "albedo_rgb_mismatch")
 
+    # A flipped id byte fails as pair_byte_mismatch.
     def test_id_pair_mismatch(self):
         self.assert_invalid(self.build(seed=139, mutate=m_id_diff), "pair_byte_mismatch")
 
+    # A flipped accum byte fails as pair_byte_mismatch.
     def test_accum_pair_mismatch(self):
         self.assert_invalid(self.build(seed=149, mutate=m_accum_diff),
                             "pair_byte_mismatch")
 
+    # A Flat texel alpha of 3 fails as flat_byte_mismatch.
     def test_flat_byte_wrong(self):
         self.assert_invalid(self.build(seed=151, mutate=m_flat_byte),
                             "flat_byte_mismatch")
 
+    # A foliage texel alpha off by 5 fails as foliage_byte_mismatch.
     def test_foliage_byte_wrong(self):
         self.assert_invalid(self.build(seed=157, mutate=m_foliage_byte),
                             "foliage_byte_mismatch")
 
+    # A foliage byte from wrong wetness fails as foliage_byte_mismatch.
     def test_foliage_byte_from_wrong_wetness(self):
         self.assert_invalid(self.build(seed=163, mutate=m_foliage_wetness_wrong),
                             "foliage_byte_mismatch")
 
+    # Scene copied from control fails as static_scene_unchanged.
     def test_scene_unchanged(self):
         self.assert_invalid(self.build(seed=167, mutate=m_scene_same),
                             "static_scene_unchanged")
 
+    # All textured alpha zero fails as no_textured_gloss.
     def test_textured_all_zero(self):
         self.assert_invalid(self.build(seed=173, mutate=m_textured_zero),
                             "no_textured_gloss")
 
+    # Modes without a positive constant fail as no_positive_constant_gloss.
     def test_no_constant_positive(self):
         self.assert_invalid(self.build(seed=179, modes=[MODE_TERRAINFLAT, MODE_BUMP] * 3),
                             "no_positive_constant_gloss")
 
+    # Flipped issued bytes fail as digest_recompute_mismatch.
     def test_digest_corrupt_identical(self):
         self.assert_invalid(self.build(seed=181, mutate=m_digest_corrupt),
                             "digest_recompute_mismatch")
 
+    # Truncated light words fail as wetness_missing.
     def test_wetness_missing(self):
         self.assert_invalid(self.build(seed=191, mutate=m_wetness_short),
                             "wetness_missing")
 
+    # An extra issued row fails as receipt_count_mismatch.
     def test_receipt_extra_row(self):
         self.assert_invalid(self.build(seed=193, mutate=m_receipt_extra_row),
                             "receipt_count_mismatch")

@@ -86,14 +86,18 @@ def fnv1a64(data):
     return h
 
 
+# Value masked to 64 bits, as 16 lowercase hex digits.
 def hex16(value):
     return f"{value & MASK64:016x}"
 
 
+# SHA-256 of data as lowercase hex.
 def sha256_hex(data):
     return hashlib.sha256(data).hexdigest()
 
 
+# The good text when there are no problems, else the first five
+# problems joined, with a count of the rest.
 def _detail(problems, good):
     if not problems:
         return good
@@ -225,6 +229,7 @@ def parse_receipt(data, width, height):
     return draws, problems
 
 
+# Receipt digest word: FNV-1a64 of data as 16 hex digits.
 def receipt_digest(data):
     return hex16(fnv1a64(data))
 
@@ -268,6 +273,7 @@ def content_problems(draws, width, height, mode, require_menu_content):
 
 # ---------------------------------------------------------------- dump loading
 
+# Reads a whole file, refusing anything above the byte cap.
 def _read_bounded(path, cap):
     size = path.stat().st_size
     if size > cap:
@@ -361,6 +367,7 @@ def verify(log_text, dump_root, frames, width, height, require_menu):
     """Run all checks; return a deterministic report dict."""
     checks = []
 
+    # Appends one check result (id, ok, detail) to the list.
     def add(cid, ok, detail):
         checks.append({"id": cid, "ok": bool(ok), "detail": detail})
 
@@ -572,6 +579,7 @@ def verify(log_text, dump_root, frames, width, height, require_menu):
     return _report(checks, samples_report, require_menu)
 
 
+# Builds the report dict: tool, overall ok, checks and samples.
 def _report(checks, samples_report, require_menu):
     passed = sum(1 for c in checks if c["ok"])
     return {
@@ -586,6 +594,7 @@ def _report(checks, samples_report, require_menu):
 
 # ---------------------------------------------------------------- CLI
 
+# Parses --frames as comma-separated unsigned device numbers.
 def parse_frames(text):
     parts = text.split(",")
     devs = []
@@ -598,6 +607,7 @@ def parse_frames(text):
     return devs
 
 
+# Parses --size as WxH with both dimensions in 1..MAX_DIM.
 def parse_size(text):
     m = SIZE_RE.fullmatch(text)
     if not m:
@@ -608,6 +618,7 @@ def parse_size(text):
     return w, h
 
 
+# CLI: offline -level_ui capture verifier over a log and dump.
 def main(argv=None):
     parser = argparse.ArgumentParser(
         description="Offline -level_ui capture verifier (stdlib + numpy only).")

@@ -300,15 +300,18 @@ PINS = {
 }
 
 
+# Formats one LEVELPART log line from a view's draw count and fog.
 def make_part_line(dev: int, play: int, view: str, draw_count: int, fog: list[str]) -> str:
     return f"LEVELPART {dev} {play} {view} {draw_count} {' '.join(fog)}"
 
 
+# Formats one LEVELPARTDRAW log line from a draw's fields.
 def make_part_draw_line(dev: int, play: int, view: str, phase: int, ordinal: int,
                         blend: int, quads: int, image_hash: str, vertex_hash: str) -> str:
     return f"LEVELPARTDRAW {dev} {play} {view} {phase} {ordinal} {blend} {quads} {image_hash} {vertex_hash}"
 
 
+# Prefixes a line with the fixture timestamp and thread id.
 def prefix_line(line: str) -> str:
     return f"[14.12.26 00:00:00.000] [1234] {line}"
 
@@ -344,7 +347,9 @@ def make_receipt_file(receipt_path: Path, draws: list[dict], phases: tuple[int, 
     receipt_path.write_bytes(b"".join(records))
 
 
+# Sprite-row checker harness over temporary log/pins/output files.
 class Harness(unittest.TestCase):
+    # Creates the pins/report paths and writes the PINS document.
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory()
         self.dir = Path(self._tmp.name)
@@ -352,14 +357,17 @@ class Harness(unittest.TestCase):
         self.pins_path.write_text(json.dumps(PINS), encoding="utf-8")
         self.output_path = self.dir / "report.json"
 
+    # Removes the temporary directory.
     def tearDown(self):
         self._tmp.cleanup()
 
+    # Writes log text into the directory, returning its path.
     def write_log(self, name: str, text: str) -> Path:
         path = self.dir / name
         path.write_text(text, encoding="utf-8", newline="")
         return path
 
+    # Runs sprites.main, returning (exit code, report).
     def run_tool(self, log_path: Path, prefix: bool = False,
                  dump_root: Path | None = None, distortion: bool = False,
                  extra_args: list[str] | None = None) -> tuple[int, dict]:
@@ -369,12 +377,14 @@ class Harness(unittest.TestCase):
         report = json.loads(self.output_path.read_text(encoding="utf-8"))
         return code, report
 
+    # Runs the tool expected to pass; returns the report.
     def assert_passes(self, *args, **kwargs):
         code, report = self.run_tool(*args, **kwargs)
         self.assertEqual(code, 0, report["failures"])
         self.assertEqual(report["status"], "valid")
         return report
 
+    # Runs the tool expected to fail with the given code.
     def assert_fails(self, expected_code: str, *args, **kwargs):
         code, report = self.run_tool(*args, **kwargs)
         self.assertEqual(code, 1, report)
@@ -383,11 +393,13 @@ class Harness(unittest.TestCase):
         self.assertIn(expected_code, codes, report["failures"])
         return report
 
+    # Runs main expecting exit 2 (usage/alias problems).
     def assert_exit_two(self, *args, **kwargs):
         code = sprites.main(self._build_argv(*args, **kwargs))
         self.assertEqual(code, 2)
         return None
 
+    # Builds the CLI argument list for one run.
     def _build_argv(self, log_path: Path, prefix: bool = False,
                     dump_root: Path | None = None, distortion: bool = False,
                     extra_args: list[str] | None = None) -> list[str]:
@@ -515,6 +527,7 @@ class PositiveTests(Harness):
 
 # --------------------------------------------------------------------------- CLI / pins errors (exit 2)
 class CliTests(Harness):
+    # A missing log file exits 2.
     def test_missing_log_exit_two(self):
         code = sprites.main([
             "--log", str(self.dir / "absent.log"), "--pins", str(self.pins_path),
@@ -522,6 +535,7 @@ class CliTests(Harness):
         ])
         self.assertEqual(code, 2)
 
+    # A missing pins file exits 2.
     def test_missing_pins_exit_two(self):
         log = self.write_log("a.log", build_log_lines(standard_views()))
         code = sprites.main([
@@ -530,6 +544,7 @@ class CliTests(Harness):
         ])
         self.assertEqual(code, 2)
 
+    # --output over the log exits 2 and preserves the log.
     def test_output_overwrites_log_exit_two(self):
         log = self.write_log("a.log", build_log_lines(standard_views()))
         code = sprites.main([
@@ -538,6 +553,7 @@ class CliTests(Harness):
         ])
         self.assertEqual(code, 2)
 
+    # --output over the pins exits 2.
     def test_output_overwrites_pins_exit_two(self):
         log = self.write_log("a.log", build_log_lines(standard_views()))
         code = sprites.main([
@@ -546,6 +562,7 @@ class CliTests(Harness):
         ])
         self.assertEqual(code, 2)
 
+    # --output inside the dump root exits 2.
     def test_output_inside_dump_root_exit_two(self):
         log = self.write_log("a.log", build_log_lines(standard_views()))
         dump_root = self.dir / "dumps"
@@ -557,6 +574,7 @@ class CliTests(Harness):
         ])
         self.assertEqual(code, 2)
 
+    # Invalid pins JSON exits 2.
     def test_invalid_pins_json_exit_two(self):
         bad_pins = self.dir / "bad.json"
         bad_pins.write_text("{not valid json}", encoding="utf-8")
@@ -567,6 +585,7 @@ class CliTests(Harness):
         ])
         self.assertEqual(code, 2)
 
+    # Pins without a views list exit 2.
     def test_pins_missing_views_exit_two(self):
         bad_pins = self.dir / "bad.json"
         bad_pins.write_text(json.dumps({"author": "test"}), encoding="utf-8")
@@ -580,30 +599,35 @@ class CliTests(Harness):
 
 # --------------------------------------------------------------------------- log parsing errors (exit 1)
 class ParseErrorTests(Harness):
+    # A LEVELPART line missing its fog tokens fails as line_malformed.
     def test_malformed_part_line_exit_one(self):
         text = build_log_lines(standard_views())
         text = text.replace("LEVELPART 477", "LEVELPART 477 80 main 21")  # missing fog (9 tokens expected)
         log = self.write_log("native.log", text)
         self.assert_fails("line_malformed", log)
 
+    # A LEVELPARTDRAW line missing hashes fails as line_malformed.
     def test_malformed_part_draw_line_exit_one(self):
         text = build_log_lines(standard_views())
         text = text.replace("LEVELPARTDRAW 477", "LEVELPARTDRAW 477 80 main 1 0 2 3")  # missing hashes
         log = self.write_log("native.log", text)
         self.assert_fails("line_malformed", log)
 
+    # A LEVELPART error row fails as marker_error.
     def test_part_error_row_exit_one(self):
         text = build_log_lines(standard_views())
         text = prefix_line("LEVELPART error token") + "\r\n" + text
         log = self.write_log("native.log", text)
         self.assert_fails("marker_error", log)
 
+    # A LEVELPARTDRAW error row fails as marker_error.
     def test_part_draw_error_row_exit_one(self):
         text = build_log_lines(standard_views())
         text = prefix_line("LEVELPARTDRAW error token") + "\r\n" + text
         log = self.write_log("native.log", text)
         self.assert_fails("marker_error", log)
 
+    # A draw line before its LEVELPART line is rejected.
     def test_draw_without_part_exit_one(self):
         views = standard_views()
         text = build_log_lines(views)
@@ -614,6 +638,7 @@ class ParseErrorTests(Harness):
         log = self.write_log("native.log", "\r\n".join(lines) + "\r\n")
         self.assert_fails("row_out_of_order", log)
 
+    # A duplicated first view block is rejected.
     def test_duplicate_view_exit_one(self):
         views = standard_views()
         # Duplicate the first view
@@ -623,6 +648,7 @@ class ParseErrorTests(Harness):
         log = self.write_log("native.log", text)
         self.assert_fails("view_duplicate", log)
 
+    # Draw count 99 in the LEVELPART row fails as draw_count_mismatch.
     def test_draw_count_mismatch_exit_one(self):
         views = standard_views()
         # Change draw count in PART row
@@ -631,6 +657,7 @@ class ParseErrorTests(Harness):
         log = self.write_log("native.log", text)
         self.assert_fails("draw_count_mismatch", log)
 
+    # Draw count MAX_DRAWS+1 fails as draw_count_exceeds_limit.
     def test_too_many_draws_exit_one(self):
         views = standard_views()
         text = build_log_lines(views)
@@ -638,6 +665,7 @@ class ParseErrorTests(Harness):
         log = self.write_log("native.log", text)
         self.assert_fails("draw_count_exceeds_limit", log)
 
+    # A view not in pins (dev/play 999) fails as view_not_expected.
     def test_view_not_expected_exit_one(self):
         views = standard_views()
         # Add a view not in pins
@@ -655,24 +683,28 @@ class ParseErrorTests(Harness):
 
 # --------------------------------------------------------------------------- validation errors (exit 1)
 class ValidationTests(Harness):
+    # View dev 999 against pins dev 477 fails as dev_mismatch.
     def test_dev_mismatch_vs_pins_exit_one(self):
         views = standard_views()
         views[0]["dev"] = 999  # pins expects 477
         log = self.write_log("native.log", build_log_lines(views))
         self.assert_fails("dev_mismatch", log, prefix=True)
 
+    # Zeroed fog against pins fails as fog_mismatch.
     def test_fog_mismatch_vs_pins_exit_one(self):
         views = standard_views()
         views[0]["fog"] = ["00000000", "00000000", "00000000", "00000000"]
         log = self.write_log("native.log", build_log_lines(views))
         self.assert_fails("fog_mismatch", log, prefix=True)
 
+    # One draw removed fails as draw_count_mismatch_vs_pins.
     def test_draw_count_mismatch_vs_pins_exit_one(self):
         views = standard_views()
         views[0]["draws"] = views[0]["draws"][:-1]  # Remove one draw
         log = self.write_log("native.log", build_log_lines(views))
         self.assert_fails("draw_count_mismatch_vs_pins", log, prefix=True)
 
+    # A phase-2 draw moved before phase 1 fails phase ordering.
     def test_phase_not_ascending_exit_one(self):
         views = standard_views()
         # Swap a phase 2 draw before a phase 1 draw
@@ -684,6 +716,7 @@ class ValidationTests(Harness):
         log = self.write_log("native.log", build_log_lines(views))
         self.assert_fails("phase_not_ascending", log, prefix=True)
 
+    # Equal ordinals within phase 1 fail the strict ordinal rule.
     def test_ordinal_not_strict_in_phase_exit_one(self):
         views = standard_views()
         draws = views[0]["draws"]
@@ -694,6 +727,7 @@ class ValidationTests(Harness):
         log = self.write_log("native.log", build_log_lines(views))
         self.assert_fails("ordinal_not_strict_in_phase", log, prefix=True)
 
+    # A decreasing ordinal within phase 1 fails.
     def test_ordinal_decreasing_in_phase_exit_one(self):
         views = standard_views()
         draws = views[0]["draws"]
@@ -706,6 +740,7 @@ class ValidationTests(Harness):
         log = self.write_log("native.log", build_log_lines(views))
         self.assert_fails("ordinal_not_strict_in_phase", log, prefix=True)
 
+    # Phase-1 blend Alpha (not Add/AlphaAdd) is rejected.
     def test_phase1_blend_not_add_or_alphaadd_exit_one(self):
         views = standard_views()
         draws = views[0]["draws"]
@@ -716,6 +751,7 @@ class ValidationTests(Harness):
         log = self.write_log("native.log", build_log_lines(views))
         self.assert_fails("blend_invalid_for_phase", log, prefix=True)
 
+    # Phase-2 blend Add (not Alpha) is rejected.
     def test_phase2_blend_not_alpha_exit_one(self):
         views = standard_views()
         draws = views[0]["draws"]
@@ -726,6 +762,7 @@ class ValidationTests(Harness):
         log = self.write_log("native.log", build_log_lines(views))
         self.assert_fails("blend_invalid_for_phase", log, prefix=True)
 
+    # Phase-3 blend AlphaAdd (not Alpha) is rejected.
     def test_phase3_blend_not_alpha_exit_one(self):
         views = standard_views()
         draws = views[0]["draws"]
@@ -736,18 +773,21 @@ class ValidationTests(Harness):
         log = self.write_log("native.log", build_log_lines(views))
         self.assert_fails("blend_invalid_for_phase", log, prefix=True)
 
+    # Quads 0 fails as line_malformed.
     def test_quads_zero_exit_one(self):
         views = standard_views()
         views[0]["draws"][0]["quads"] = 0
         log = self.write_log("native.log", build_log_lines(views))
         self.assert_fails("line_malformed", log, prefix=True)
 
+    # Quads above MAX_QUADS_PER_DRAW fails as line_malformed.
     def test_quads_exceeds_limit_exit_one(self):
         views = standard_views()
         views[0]["draws"][0]["quads"] = sprites.MAX_QUADS_PER_DRAW + 1
         log = self.write_log("native.log", build_log_lines(views))
         self.assert_fails("line_malformed", log, prefix=True)
 
+    # Five 16384-quad draws (total over MAX_TOTAL_QUADS) are rejected.
     def test_total_quads_exceeds_limit_exit_one(self):
         views = standard_views()
         # Add several draws with legal quad counts that sum to exceed MAX_TOTAL_QUADS
@@ -766,6 +806,7 @@ class ValidationTests(Harness):
         log = self.write_log("native.log", build_log_lines(views))
         self.assert_fails("total_quads_exceeds_limit", log, prefix=True)
 
+    # Two swapped phase-2 draws fail the exact order check.
     def test_phase2_exact_order_mismatch_exit_one(self):
         views = standard_views()
         draws = views[0]["draws"]
@@ -776,6 +817,7 @@ class ValidationTests(Harness):
         log = self.write_log("native.log", build_log_lines(views))
         self.assert_fails("phase2_draw_mismatch", log, prefix=True)
 
+    # Two swapped phase-3 draws fail the exact order check.
     def test_phase3_exact_order_mismatch_exit_one(self):
         views = standard_views()
         draws = views[0]["draws"]
@@ -894,6 +936,7 @@ class ValidationTests(Harness):
 
 # --------------------------------------------------------------------------- receipt verification (--dump)
 class ReceiptTests(Harness):
+    # Valid particle receipts for all five prefix views pass.
     def test_valid_receipt_passes(self):
         views = standard_views()
         log = self.write_log("native.log", build_log_lines(views))
@@ -915,6 +958,7 @@ class ReceiptTests(Harness):
         self.assertEqual(report["analysis"]["totals"]["issued"],
                          sum(count_phase12(v["draws"]) for v in views))
 
+    # Receipts for only the first view fail (missing receipts).
     def test_missing_receipt_fails(self):
         views = standard_views()
         log = self.write_log("native.log", build_log_lines(views))
@@ -928,6 +972,7 @@ class ReceiptTests(Harness):
 
         report = self.assert_fails("receipt_missing", log, prefix=True, dump_root=dump_root)
 
+    # A receipt with a wrong draw count fails.
     def test_receipt_count_mismatch_fails(self):
         views = standard_views()
         log = self.write_log("native.log", build_log_lines(views))
@@ -942,6 +987,7 @@ class ReceiptTests(Harness):
 
         report = self.assert_fails("receipt_count_mismatch", log, prefix=True, dump_root=dump_root)
 
+    # A receipt with a wrong phase fails.
     def test_receipt_phase_mismatch_fails(self):
         views = standard_views()
         log = self.write_log("native.log", build_log_lines(views))
@@ -960,6 +1006,7 @@ class ReceiptTests(Harness):
 
         report = self.assert_fails("receipt_phase_mismatch", log, prefix=True, dump_root=dump_root)
 
+    # A receipt with a wrong ordinal fails.
     def test_receipt_ordinal_mismatch_fails(self):
         views = standard_views()
         log = self.write_log("native.log", build_log_lines(views))
@@ -976,6 +1023,7 @@ class ReceiptTests(Harness):
 
         report = self.assert_fails("receipt_ordinal_mismatch", log, prefix=True, dump_root=dump_root)
 
+    # A receipt with a wrong blend fails.
     def test_receipt_blend_mismatch_fails(self):
         views = standard_views()
         log = self.write_log("native.log", build_log_lines(views))
@@ -992,6 +1040,7 @@ class ReceiptTests(Harness):
 
         report = self.assert_fails("receipt_blend_mismatch", log, prefix=True, dump_root=dump_root)
 
+    # A receipt with a wrong quad count fails.
     def test_receipt_quads_mismatch_fails(self):
         views = standard_views()
         log = self.write_log("native.log", build_log_lines(views))
@@ -1008,6 +1057,7 @@ class ReceiptTests(Harness):
 
         report = self.assert_fails("receipt_quads_mismatch", log, prefix=True, dump_root=dump_root)
 
+    # A receipt with a wrong image hash fails.
     def test_receipt_image_hash_mismatch_fails(self):
         views = standard_views()
         log = self.write_log("native.log", build_log_lines(views))
@@ -1024,6 +1074,7 @@ class ReceiptTests(Harness):
 
         report = self.assert_fails("receipt_image_hash_mismatch", log, prefix=True, dump_root=dump_root)
 
+    # A receipt with a wrong vertex hash fails.
     def test_receipt_vertex_hash_mismatch_fails(self):
         views = standard_views()
         log = self.write_log("native.log", build_log_lines(views))
@@ -1040,6 +1091,7 @@ class ReceiptTests(Harness):
 
         report = self.assert_fails("receipt_vertex_hash_mismatch", log, prefix=True, dump_root=dump_root)
 
+    # A receipt file of a malformed size fails.
     def test_receipt_malformed_size_fails(self):
         views = standard_views()
         log = self.write_log("native.log", build_log_lines(views))
@@ -1073,6 +1125,7 @@ class DistortionTests(Harness):
             # Write receipt with all three phases
             make_receipt_file(receipt_dir / f"{view['view']}.particles", view["draws"], phases=(1, 2, 3))
 
+        # Counts draws in phases 1-3 (nested helper).
         def count_phase123(draws):
             return sum(1 for d in draws if d["phase"] in (1, 2, 3))
 
@@ -1148,6 +1201,7 @@ class DistortionTests(Harness):
             receipt_dir.mkdir(exist_ok=True)
             make_receipt_file(receipt_dir / f"{view['view']}.particles", view["draws"], phases=(1, 2, 3))
 
+        # Counts draws in phases 1-3 (nested helper).
         def count_phase123(draws):
             return sum(1 for d in draws if d["phase"] in (1, 2, 3))
 
@@ -1167,6 +1221,7 @@ class DistortionTests(Harness):
             receipt_dir.mkdir(exist_ok=True)
             make_receipt_file(receipt_dir / f"{view['view']}.particles", view["draws"], phases=(1, 2, 3))
 
+        # Counts draws in phases 1-3 (nested helper).
         def count_phase123(draws):
             return sum(1 for d in draws if d["phase"] in (1, 2, 3))
 
@@ -1187,18 +1242,22 @@ class DistortionTests(Harness):
 
 # --------------------------------------------------------------------------- view sequence / missing
 class ViewSequenceTests(Harness):
+    # Reversed view order fails as view_sequence_mismatch.
     def test_view_sequence_mismatch_exit_one(self):
         views = standard_views()
         # Swap the two views
         log = self.write_log("native.log", build_log_lines(list(reversed(views))))
         self.assert_fails("view_sequence_mismatch", log, prefix=True)
 
+    # Only the second view logged fails as view_missing_in_log.
     def test_view_missing_in_log_exit_one(self):
         views = standard_views()
         # Only log the second view
         log = self.write_log("native.log", build_log_lines([views[1]]))
         self.assert_fails("view_missing_in_log", log, prefix=True)
 
+    # Omitting the last prefix view (play 251 main) fails as
+    # view_missing_in_log.
     def test_pin_view_missing_exit_one(self):
         # Log only 4 of the 5 expected prefix views (omit play 251, main)
         views = standard_views(with_prefix=True)[:-1]  # Remove last view (play 251, main)
@@ -1208,6 +1267,7 @@ class ViewSequenceTests(Harness):
 
 # --------------------------------------------------------------------------- report structure
 class ReportTests(Harness):
+    # A passing report carries totals with views and draws keys.
     def test_report_contains_totals(self):
         views = standard_views()
         log = self.write_log("native.log", build_log_lines(views))
@@ -1221,6 +1281,7 @@ class ReportTests(Harness):
         # In log-only mode, issued should be 0
         self.assertEqual(totals["issued"], 0)
 
+    # Per-view report entries carry play and view keys.
     def test_report_per_view_structure(self):
         views = standard_views()
         log = self.write_log("native.log", build_log_lines(views))
