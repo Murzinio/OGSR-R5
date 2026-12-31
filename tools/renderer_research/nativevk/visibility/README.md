@@ -2,7 +2,7 @@
 
 **Author — Claude Sonnet 5.5 (Claude Code)**, 13 December 2026. The frustum shader (`../../visibility/cull.hlsl`, `bins.hlsli`), `geometry.{h,cpp}` and the frozen oracle were written by the DX12 branch (GPT-6.3 Astra, Codex). `cull.hlsl` also carries a `VISVK_DOUBLE` variant (double-precision corner math, built here as `CSMain64.spv` from `CSMain` with `-DVISVK_DOUBLE=1`, used for `--subdivide` runs that need `shaderFloat64`); the default `CSMain` path is unchanged. `../device.h` is reused for the validation callback, `shader()`, `Buffer` and `Target`.
 
-**Verified on RTX 3090** for the five dataset cases (results: [VISIBILITY.md](../../../../docs/renderer/vulkan/VISIBILITY.md)). The `--edges` cases and the compaction faults below are new and have **not** been run on a GPU yet. Inputs: [VISIBILITY_INPUTS.md](../../../../docs/renderer/vulkan/VISIBILITY_INPUTS.md).
+**Verified on RTX 3090** for the five dataset cases (results: [VISIBILITY.md](https://github.com/Murzinio/OGSR-R5/blob/0d2cff9f89b1e5c98ceb712d85cc23c11b48df30/docs/renderer/vulkan/VISIBILITY.md)). The `--edges` cases and the compaction faults below are new and have **not** been run on a GPU yet. Inputs: [VISIBILITY_INPUTS.md](https://github.com/Murzinio/OGSR-R5/blob/0d2cff9f89b1e5c98ceb712d85cc23c11b48df30/docs/renderer/vulkan/VISIBILITY_INPUTS.md).
 
 ## Build
 
@@ -91,7 +91,7 @@ Faults that need 2 or more visible leaves do nothing in the zero and one cases, 
 
 ## Limitations
 
-- **GPU status.** The five dataset cases passed on the RTX 3090 with synchronization validation (see `VISIBILITY.md`); that run also covered the HLSL row-major mapping and the GLSL `row_major` block through the mask and pixel comparisons. `--edges` and the `undercount`, `reverse-slots` and `rotate` faults are built and SPIR-V validated (`spirv-val --target-env vulkan1.3`) and were exercised on RTX 3090. See docs/renderer/vulkan/edges.
+- **GPU status.** The five dataset cases passed on the RTX 3090 with synchronization validation (see [visibility results](https://github.com/Murzinio/OGSR-R5/blob/0d2cff9f89b1e5c98ceb712d85cc23c11b48df30/docs/renderer/vulkan/VISIBILITY.md)); that run also covered the HLSL row-major mapping and the GLSL `row_major` block through the mask and pixel comparisons. `--edges` and the `undercount`, `reverse-slots` and `rotate` faults are built and SPIR-V validated (`spirv-val --target-env vulkan1.3`) and were exercised on RTX 3090. See https://github.com/Murzinio/OGSR-R5/tree/0d2cff9f89b1e5c98ceb712d85cc23c11b48df30/docs/renderer/vulkan/edges.
 - The pixel checks are relative (direct vs counted vs full) and by membership in the oracle set. There is no independent CPU rasteriser, so a shared rendering error that affects all modes equally would not be seen. IDs, bins and masks are checked against the CPU oracle.
 - Binary32 GPU math can differ from the double-precision oracle at grazing planes. Differences are reported, not tolerated.
 - Buffers are host-visible and coherent, one submission per phase, timing is wall clock around `submit` and not a performance measurement. Phase 4.2 here establishes correctness only.

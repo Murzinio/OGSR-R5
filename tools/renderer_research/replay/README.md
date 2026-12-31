@@ -18,6 +18,6 @@ Frame 1 selects the earlier frame by number, the pass by kind and each draw by u
 
 ## Reporting
 
-`metadata(frame)` initializes frame number, ordered pass kinds and main/PiP history from the input. The backend appends visited identities, skipped identities and readback pixels. Copying these lists from the input would hide execution mistakes. See [the decision](../../../docs/renderer/decisions/0002-observability.md).
+`metadata(frame)` initializes frame number, ordered pass kinds and main/PiP history from the input. The backend appends visited identities, skipped identities and readback pixels. Copying these lists from the input would hide execution mistakes. See [the decision](https://github.com/Murzinio/OGSR-R5/blob/0d2cff9f89b1e5c98ceb712d85cc23c11b48df30/docs/renderer/decisions/0002-observability.md).
 
-[Tests](tests.cpp) cover geometry, empty result lists, stale or absent history, ambiguous identities, draw reordering and unsupported dimensions. Run `ctest --test-dir $out -C Release -R "fixture_tests|replay_tests" --output-on-failure` after the [clean build](../../../docs/renderer/README.md). Decode errors throw `std::runtime_error` before graphics work.
+[Tests](tests.cpp) cover geometry, empty result lists, stale or absent history, ambiguous identities, draw reordering and unsupported dimensions. Run `ctest --test-dir $out -C Release -R "fixture_tests|replay_tests" --output-on-failure` after the [clean build](https://github.com/Murzinio/OGSR-R5/blob/0d2cff9f89b1e5c98ceb712d85cc23c11b48df30/docs/renderer/README.md). Decode errors throw `std::runtime_error` before graphics work.

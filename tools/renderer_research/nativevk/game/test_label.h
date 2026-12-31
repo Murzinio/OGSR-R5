@@ -2,7 +2,7 @@
 // Original 4x6 bitmap overlay by glm-5.3-flash (Z.ai, T3 Code sub-agent), 13 December 2026.
 // Antialiased Segoe UI Semibold GDI overlay by Gemini 4 Hydrogen (Medium), December 2026.
 //
-// Implements the shared test-build label agreement (docs/VULKAN_NATIVE_HANDOFF.md,
+// Implements the shared test-build label agreement (https://github.com/Murzinio/OGSR-R5/blob/0d2cff9f89b1e5c98ceb712d85cc23c11b48df30/docs/VULKAN_NATIVE_HANDOFF.md,
 // "Test-build and video labels" and "Phase preview checklist"): an inset top-left
 // "R5 Vulkan / <test>" label in antialiased white Segoe UI Semibold (seguisb.ttf)
 // over an opaque #0E1116 backing. Everything compiles out unless the coordinator

@@ -17,7 +17,7 @@
 //  - Chunk and field layout from this tree: xr_3da/xrLevel.h, xr_3da/Fmesh.h,
 //    Layers/xrRender/{FVisual,FProgressive,FHierrarhyVisual,FTreeVisual}.cpp and
 //    Layers/xrRenderPC_R4/r4_loader.cpp (LoadBuffers, LoadVisuals, LoadSectors, LoadSWIs).
-//  - docs/renderer/N2_GEOMETRY.md for the identity rules.
+//  - https://github.com/Murzinio/OGSR-R5/blob/87e2feb47e53f2dd1ee76c7f49d7e8080d97552f/docs/renderer/N2_GEOMETRY.md for the identity rules.
 //
 // Identity rules: a visual's ID is its chunk index inside the level visuals chunk; a buffer ID is
 // its container index inside level.geom (normal) or level.geomx (alternate). Vertex and index

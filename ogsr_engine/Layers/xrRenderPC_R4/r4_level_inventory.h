@@ -1,6 +1,6 @@
 #pragma once
 // R4 registry and hooks for the opt-in -r4_level_inventory diagnostic
-// (docs/DX12_NATIVE_PLAN.md N0/N2). The portable types (element types and usages,
+// (https://github.com/Murzinio/OGSR-R5/blob/8dcacd8657a1213a164e18bab9aaa69302b977c0/docs/DX12_NATIVE_PLAN.md N0/N2). The portable types (element types and usages,
 // vertex layouts, buffer references, visual metadata, geometry selection) live in
 // Include/level_geometry.h; they are re-exported here into r4level:: below so existing
 // consumers keep compiling. No D3D/DXGI/Vulkan type appears in either header; only the

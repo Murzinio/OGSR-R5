@@ -11,7 +11,7 @@
 // (DX12 M1 baseline fcef15e26, read via git show only); frozen HLSL by
 // Muse Spark 1.3 (T3 Code harness); SPIR-V generation by compile_deferred.py
 // (GLM-5.3-flash (T3 Code), worker N71Shaders) after the N7 shader-reuse
-// experiment in docs/renderer/vulkan/N7.md (GPT-6.3 Astra (Codex)); ABI 12,
+// experiment in https://github.com/Murzinio/OGSR-R5/blob/0d2cff9f89b1e5c98ceb712d85cc23c11b48df30/docs/renderer/vulkan/N7.md (GPT-6.3 Astra (Codex)); ABI 12,
 // vkwsi, flat UI, buffer helper, textures and portable contract credits as
 // listed there.
 //

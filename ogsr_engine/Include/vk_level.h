@@ -1,5 +1,5 @@
 #pragma once
-// Device-free half of uploadLevel (docs/renderer/vulkan/N7_FRAME_FORMAT.md,
+// Device-free half of uploadLevel (https://github.com/Murzinio/OGSR-R5/blob/0d2cff9f89b1e5c98ceb712d85cc23c11b48df30/docs/renderer/vulkan/N7_FRAME_FORMAT.md,
 // "Geometry sets"): checks a LevelBuffers record, lays both sets out for one
 // buffer each and keeps the counts and strides that vk_frame::validate reads.
 

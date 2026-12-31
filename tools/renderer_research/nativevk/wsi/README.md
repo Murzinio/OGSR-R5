@@ -101,4 +101,4 @@ if (r.status == vkwsi::Status::Ok) {
 - Focus evidence depends on the OS granting `SetForegroundWindow`. Without `--require-focus` a refused change is a warning, not a failure.
 - Natural OUT_OF_DATE may never occur on a given driver; the injected path covers the code, not the driver behavior. `--require-ood` makes it mandatory.
 - Single window, single swapchain, single queue; HDR, exclusive fullscreen, multi-monitor moves, DPI changes and device loss recovery (the device is not rebuilt) are untested.
-- See docs/renderer/vulkan/INTEGRATION.md for the FIFO failure and successful mailbox and AMD trials. The yard opts into a separate transfer-source readback path.
+- See https://github.com/Murzinio/OGSR-R5/blob/0d2cff9f89b1e5c98ceb712d85cc23c11b48df30/docs/renderer/vulkan/INTEGRATION.md for the FIFO failure and successful mailbox and AMD trials. The yard opts into a separate transfer-source readback path.

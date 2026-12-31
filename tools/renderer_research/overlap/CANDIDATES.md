@@ -1,7 +1,7 @@
 # Phase 4 static visibility inputs
 
 Run from the root of the research checkout with Python 3.10 or later.
-Use the isolated stationary replay described in the [Phase 2 record](../../../docs/renderer/phases/PHASE_2.md).
+Use the isolated stationary replay described in the [Phase 2 record](https://github.com/Murzinio/OGSR-R5/blob/0d2cff9f89b1e5c98ceb712d85cc23c11b48df30/docs/renderer/phases/PHASE_2.md).
 Add the exact switches below to a legacy issue launch. Choose one offset
 from 64 through 319 in the still segment. No frozen texture export is needed.
 

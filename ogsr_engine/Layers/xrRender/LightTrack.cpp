@@ -16,7 +16,7 @@
 
 namespace
 {
-// -immersion_reference (docs/DX12_NATIVE_PLAN.md) isolates the LightTrack
+// -immersion_reference (https://github.com/Murzinio/OGSR-R5/blob/8dcacd8657a1213a164e18bab9aaa69302b977c0/docs/DX12_NATIVE_PLAN.md) isolates the LightTrack
 // retest schedule and sun countdown from ::Random, whose stream position depends
 // on unrelated consumers, so A/A captures sample the same objects on the same
 // frames. Uniform over [range_min, range_max), matching
@@ -312,7 +312,7 @@ void CROS_impl::update(IRenderable* O, bool trace_sun)
     update_smooth();
     approximate = accum;
 
-    // -r4_hemi_trace (docs/DX12_NATIVE_PLAN.md): opt-in per-update trace of the
+    // -r4_hemi_trace (https://github.com/Murzinio/OGSR-R5/blob/8dcacd8657a1213a164e18bab9aaa69302b977c0/docs/DX12_NATIVE_PLAN.md): opt-in per-update trace of the
     // view-entity hemi sample. Gated by the exact flag token plus ReferenceActive()
     // and the CurrentViewEntity() identity, so the off-path cost is two cheap
     // checks. Reads state only; rendering and light state are untouched.
