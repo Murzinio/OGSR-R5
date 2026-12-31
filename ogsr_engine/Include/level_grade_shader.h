@@ -2,7 +2,7 @@
 
 #include "level_r4_aces_shader.h"
 
-// level_grade_shader.h — native presentation grade pass shader
+// level_grade_shader.h - native presentation grade pass shader
 // Assembles a single HLSL source at compile time.
 //
 // Fullscreen triangle (SV_VertexID, no input layout, no depth) that
@@ -26,6 +26,7 @@
 namespace level_grade_shader
 {
 
+// Joined HLSL chunks backing the grade pass.
 inline constexpr auto sourceStorage = level_r4_aces_shader::join(R"(
 cbuffer GradeConstants : register(b0)
 {
@@ -165,6 +166,7 @@ float4 PSMain(VSOutput input) : SV_Target0
     return float4(mapped, c.a);
 }
 )");
+// Grade text the caller compiles for its entry points.
 inline constexpr auto& source = sourceStorage.text;
 
 } // namespace level_grade_shader

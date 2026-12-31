@@ -56,6 +56,7 @@ float4 PSMain(ScreenVertex input) : SV_Target0
     return float4(saturate(bright + emissive), dot(emissive, float3(1.0f, 1.0f, 1.0f)));
 }
 )");
+// Build text the caller compiles.
 inline constexpr auto& source = buildStorage.text;
 
 // Bloom-only mapping at display resolution, before either spiral draw.
@@ -89,6 +90,7 @@ float4 PSMain(float4 position : SV_Position) : SV_Target0
     return float4(display, 1.0f);
 }
 )");
+// Map text the caller compiles.
 inline constexpr auto& map = mapStorage.text;
 
 // ogsr_bloom_downsample.ps with the same screen-triangle VS as build.

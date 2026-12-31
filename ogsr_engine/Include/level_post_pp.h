@@ -15,25 +15,30 @@
 // texture before the draw, so the caller can log the skip instead.
 namespace level_post_pp
 {
+// R4 noise texture for film grain.
 inline constexpr char noiseName[] = "fx\\fx_noise2";
 
+// Small vector aliases; UvRect is a UV quad (u0, v0, u1, v1).
 using Float2 = std::array<float, 2>;
 using Float3 = std::array<float, 3>;
 using Float4 = std::array<float, 4>;
 using UvRect = Float4;
 
+// Packs RGB with the effect amount in the alpha the shader unpacks.
 inline std::uint32_t packedColor(std::uint32_t rgb, float amount)
 {
     const int alpha = std::clamp(static_cast<int>(std::floor((1.f - amount) * 255.f)), 0, 255);
     return (rgb & 0x00ffffffu) | (static_cast<std::uint32_t>(alpha) << 24);
 }
 
+// Right/left scene quads for the double-vision offset.
 struct SceneUvs
 {
     UvRect right;
     UvRect left;
 };
 
+// Scene quads for an extent, blurred edge and stereo separation.
 inline SceneUvs sceneUvs(float width, float height, float blur, float dualityH, float dualityV)
 {
     const float halfU = .5f / width;
@@ -47,6 +52,7 @@ inline SceneUvs sceneUvs(float width, float height, float blur, float dualityH, 
     return {{u0, v0, u1 - du, v1 - dv}, {u0 + du, v0 + dv, u1, v1}};
 }
 
+// Tiled noise quad for the current frame shift.
 inline UvRect noiseUvs(std::uint32_t width, std::uint32_t height,
     std::uint32_t tileWidth, std::uint32_t tileHeight,
     std::uint32_t shiftX, std::uint32_t shiftY)
@@ -57,12 +63,14 @@ inline UvRect noiseUvs(std::uint32_t width, std::uint32_t height,
         v + static_cast<float>(height / tileHeight) + 1.f};
 }
 
+// One uploaded noise mip level with its row pitch.
 struct NoiseMip
 {
     std::size_t rowPitch;
     std::vector<std::uint8_t> bytes;
 };
 
+// Decoded noise image shared with flare, storm and UI passes.
 struct NoiseImage
 {
     std::uint32_t width = 0;
@@ -71,6 +79,7 @@ struct NoiseImage
     std::vector<NoiseMip> mips;
 };
 
+// Live phase_pp settings captured for one frame.
 struct Settings
 {
     std::uint32_t color = 0;
@@ -91,6 +100,7 @@ struct Settings
     std::shared_ptr<const NoiseImage> noiseImage;
 };
 
+// Why the stage is skipped: color map or a missing noise texture.
 inline const char* skipReason(const Settings& settings)
 {
     if (settings.cmap)

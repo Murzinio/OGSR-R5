@@ -28,6 +28,7 @@ inline float displayMap(float linear, float exposureScale) {
     return x / (1.f + x);
 }
 
+// sRGB transfer on display-referred input, clamped to 1.
 inline float encodeSrgb(float v) {
     if (!(v > 0.f)) return 0.f;
     if (v > 1.f) v = 1.f;
@@ -76,6 +77,7 @@ inline bool applyLut(const float* lut, int size, float r, float g, float b,
     return true;
 }
 
+// Pipeline stages in presentation order.
 enum class Stage { Grade, DisplayMap, Encode, Ui };
 
 // The one legal order: grade (linear) -> display map -> encode -> UI.
@@ -129,8 +131,10 @@ inline bool compositeUi(float* displayImage, const float* uiImage, const float* 
     return true;
 }
 
+// Scene and presentation pixel formats.
 enum class Format { R16G16B16A16Float, R8G8B8A8Unorm, R10G10B10A2Unorm, B8G8R8A8Unorm };
 
+// Scene/presentation pair; defaults to FP16 scene and SDR output.
 struct FormatChoice {
     Format scene = Format::R16G16B16A16Float;        // scene stays FP16 HDR
     Format presentation = Format::R8G8B8A8Unorm;     // SDR presentation
