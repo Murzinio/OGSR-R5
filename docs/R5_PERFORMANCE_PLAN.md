@@ -30,7 +30,7 @@ Missing: a CPU and GPU split for plain OGSR on the current build.
 
 ## Research
 
-Three models studied both renderers on 31 December: source, stored logs and two books, with no new game runs. The reports are in the DX12 checkout, `E:/Programming Projects/OGSR-dx12-native-level/docs/renderer/optimization/`: [summary](renderer/optimization/README.md), [DX12](renderer/optimization/DX12.md), [Vulkan](renderer/optimization/Vulkan.md). The base is commit `85f9275b6`; the book studies and later corrections are not committed yet.
+Three models studied both renderers on 31 December: source, stored logs and two books, with no new game runs. The DX12 freeze preserves these historical research reports: [summary](https://github.com/Murzinio/OGSR-R5/blob/r5-dx12-n8-freeze-20261231/docs/renderer/optimization/README.md), [DX12](https://github.com/Murzinio/OGSR-R5/blob/r5-dx12-n8-freeze-20261231/docs/renderer/optimization/DX12.md), [Vulkan](https://github.com/Murzinio/OGSR-R5/blob/r5-dx12-n8-freeze-20261231/docs/renderer/optimization/Vulkan.md). The base is commit `85f9275b6`; the reports describe the book studies and later corrections as uncommitted at the time.
 
 **Every saving in them is a hypothesis.** The reports decide what gets measured and in which order, not what gets built.
 
@@ -121,13 +121,13 @@ Repeat the M1 runs, compare with R4 and the starting numbers, and let the owner 
 
 | Trap | Rule | Source |
 |---|---|---|
-| A test with the clock stopped makes sun shadow caching look useful | Let time run | [Sun shadows](renderer/optimization/DX12.md#sun-shadow-caching-fails-its-first-test) |
-| An overflowing GPU draw list loses objects without an error | Limit the count, report the overflow, fall back to direct draws | [Culling, DX12](renderer/optimization/DX12.md#culling-on-the-gpu), [Vulkan](renderer/optimization/Vulkan.md#rules-for-gpu-culling) |
-| The book's counter reset and depth culling code have errors | Use the corrected rules, never the printed code | [Rules for GPU culling](renderer/optimization/Vulkan.md#rules-for-gpu-culling) |
-| Sharing one skeleton pose between draws with different bone counts | Upload the longest one and test both orders | [Poses](renderer/optimization/Vulkan.md#upload-each-pose-once) |
-| Loading textures later shows a wrong first frame | Load early, but wait at first use | [Early reads](renderer/optimization/Vulkan.md#read-files-early-but-keep-the-first-frame) |
-| Sorting lights by depth changes the result | Keep the original order | [Light masks](renderer/optimization/Vulkan.md#light-masks-keep-bitmasks-and-bound-each-face) |
-| Advice from 2019 and 2023 is partly out of date | Check both correction lists first | [GPU Zen 2](renderer/optimization/DX12.md#corrections-and-dated-advice), [Vulkan book](renderer/optimization/Vulkan.md#corrections-to-the-book) |
+| A test with the clock stopped makes sun shadow caching look useful | Let time run | [Sun shadows](https://github.com/Murzinio/OGSR-R5/blob/r5-dx12-n8-freeze-20261231/docs/renderer/optimization/DX12.md#sun-shadow-caching-fails-its-first-test) |
+| An overflowing GPU draw list loses objects without an error | Limit the count, report the overflow, fall back to direct draws | [Culling, DX12](https://github.com/Murzinio/OGSR-R5/blob/r5-dx12-n8-freeze-20261231/docs/renderer/optimization/DX12.md#culling-on-the-gpu), [Vulkan](https://github.com/Murzinio/OGSR-R5/blob/r5-dx12-n8-freeze-20261231/docs/renderer/optimization/Vulkan.md#rules-for-gpu-culling) |
+| The book's counter reset and depth culling code have errors | Use the corrected rules, never the printed code | [Rules for GPU culling](https://github.com/Murzinio/OGSR-R5/blob/r5-dx12-n8-freeze-20261231/docs/renderer/optimization/Vulkan.md#rules-for-gpu-culling) |
+| Sharing one skeleton pose between draws with different bone counts | Upload the longest one and test both orders | [Poses](https://github.com/Murzinio/OGSR-R5/blob/r5-dx12-n8-freeze-20261231/docs/renderer/optimization/Vulkan.md#upload-each-pose-once) |
+| Loading textures later shows a wrong first frame | Load early, but wait at first use | [Early reads](https://github.com/Murzinio/OGSR-R5/blob/r5-dx12-n8-freeze-20261231/docs/renderer/optimization/Vulkan.md#read-files-early-but-keep-the-first-frame) |
+| Sorting lights by depth changes the result | Keep the original order | [Light masks](https://github.com/Murzinio/OGSR-R5/blob/r5-dx12-n8-freeze-20261231/docs/renderer/optimization/Vulkan.md#light-masks-keep-bitmasks-and-bound-each-face) |
+| Advice from 2019 and 2023 is partly out of date | Check both correction lists first | [GPU Zen 2](https://github.com/Murzinio/OGSR-R5/blob/r5-dx12-n8-freeze-20261231/docs/renderer/optimization/DX12.md#corrections-and-dated-advice), [Vulkan book](https://github.com/Murzinio/OGSR-R5/blob/r5-dx12-n8-freeze-20261231/docs/renderer/optimization/Vulkan.md#corrections-to-the-book) |
 
 ## Vulkan counterpart
 
