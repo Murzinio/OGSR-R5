@@ -42,6 +42,7 @@
 
 namespace level_model_bridge {
 
+// Short names for the surface types used below.
 using level_model_surface::Geometry;
 using level_model_surface::Image;
 using level_model_surface::Stream;
@@ -64,10 +65,12 @@ struct GeometryKey {
     uint32_t influences = 0;
     uint32_t rows = 0;
 
+    // Same block, influences and rows.
     friend bool operator==(const GeometryKey&, const GeometryKey&) = default;
 };
 
 struct GeometryKeyHash {
+    // FNV-1a hash of the replica identity words.
     size_t operator()(const GeometryKey& key) const {
         uint64_t state = 14695981039346656037ull;
         auto mix = [&state](uint64_t value) {
@@ -83,6 +86,7 @@ struct GeometryKeyHash {
     }
 };
 
+// Resident geometry plus its replica pin.
 struct GeometryEntry {
     std::shared_ptr<const Geometry> geometry;
     // Opaque replica pin built by the harvest side (holds the ref_smem /
@@ -90,17 +94,20 @@ struct GeometryEntry {
     std::shared_ptr<const void> pin;
 };
 
+// Scratch stream, geometry cache and byte count.
 struct State {
     Stream scratch;
     std::unordered_map<GeometryKey, GeometryEntry, GeometryKeyHash> geometry;
     uint64_t geometryBytes = 0;
 };
 
+// The process-wide model producer state.
 inline State& state() {
     static State s;
     return s;
 }
 
+// The current view scratch stream.
 inline Stream& scratch() {
     return state().scratch;
 }
@@ -121,6 +128,7 @@ inline void clearCaches() {
     level_model_images::clear();
 }
 
+// Appends one binding to a scratch stream under the draw cap.
 inline bool considerRigid(level_model_surface::Binding&& binding) {
     State& s = state();
     level_peaks::note(level_peaks::List::surface_rigid, s.scratch.rigid.size() + 1, kMaxDraws);
@@ -239,6 +247,7 @@ inline std::shared_ptr<const Geometry> publishGeometry(
     return geometry;
 }
 
+// Appends one float as lowercase hex8.
 inline void appendHex8(std::string& line, float word) {
     uint32_t bits = 0;
     std::memcpy(&bits, &word, sizeof(bits));
@@ -248,6 +257,7 @@ inline void appendHex8(std::string& line, float word) {
     line += hex;
 }
 
+// Appends one word as lowercase hex16.
 inline void appendHex16(std::string& line, uint64_t word) {
     char hex[17];
     std::snprintf(hex, sizeof(hex), "%016llx", static_cast<unsigned long long>(word));

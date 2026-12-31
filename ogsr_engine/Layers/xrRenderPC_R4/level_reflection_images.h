@@ -64,11 +64,13 @@ namespace level_reflection_images {
 inline constexpr std::size_t maxRawBytes =
     static_cast<std::size_t>(level_reflection::maxCubeBytes) + 148;
 
+// Cube cache plus its byte count.
 struct State {
     std::unordered_map<std::string, std::shared_ptr<const level_reflection::Cube>> cache;
     std::uint64_t bytes = 0;
 };
 
+// The process-wide reflection cube cache.
 inline State& state() {
     static State s;
     return s;

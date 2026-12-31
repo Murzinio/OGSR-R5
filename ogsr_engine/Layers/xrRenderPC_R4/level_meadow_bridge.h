@@ -104,6 +104,7 @@ inline void rejectRow(uint32_t dev, uint32_t play, bool pip, const char* vsn,
 namespace detail
 {
 
+// VS name of a pass; null when absent or empty.
 inline const char* vsName(const SPass* pass) noexcept
 {
     const SVS* vs = (pass != nullptr) ? pass->vs._get() : nullptr;
@@ -111,6 +112,7 @@ inline const char* vsName(const SPass* pass) noexcept
     return (raw != nullptr && raw[0] != '\0') ? raw : nullptr;
 }
 
+// PS name of a pass; null when absent or empty.
 inline const char* psName(const SPass* pass) noexcept
 {
     const SPS* ps = (pass != nullptr) ? pass->ps._get() : nullptr;

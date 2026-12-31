@@ -139,6 +139,7 @@ inline void failRow(const char* token)
 namespace detail
 {
 
+// VS name of a pass; null when absent or empty.
 inline const char* vsName(const SPass* pass) noexcept
 {
     const SVS* vs = (pass != nullptr) ? pass->vs._get() : nullptr;
@@ -146,6 +147,7 @@ inline const char* vsName(const SPass* pass) noexcept
     return (raw != nullptr && raw[0] != '\0') ? raw : nullptr;
 }
 
+// PS name of a pass; null when absent or empty.
 inline const char* psName(const SPass* pass) noexcept
 {
     const SPS* ps = (pass != nullptr) ? pass->ps._get() : nullptr;
@@ -308,6 +310,7 @@ inline bool normalsFor(const std::shared_ptr<const level_shadow_model::Mesh>& me
     return true;
 }
 
+// Bit pattern of one float.
 inline std::uint32_t pdaFloatBits(float v) noexcept
 {
     std::uint32_t w = 0;
@@ -315,6 +318,7 @@ inline std::uint32_t pdaFloatBits(float v) noexcept
     return w;
 }
 
+// Maps one API blend factor to its portable word.
 inline level_pda_visibility::BlendArg pdaBlendArg(D3D_BLEND v) noexcept
 {
     switch (v)
@@ -328,6 +332,7 @@ inline level_pda_visibility::BlendArg pdaBlendArg(D3D_BLEND v) noexcept
     return level_pda_visibility::BlendArg::kOther;
 }
 
+// Add maps to kAdd; every other op maps to kOther.
 inline level_pda_visibility::BlendOp pdaBlendOp(D3D_BLEND_OP v) noexcept
 {
     return (v == D3D_BLEND_OP_ADD) ? level_pda_visibility::BlendOp::kAdd

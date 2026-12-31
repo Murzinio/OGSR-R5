@@ -93,11 +93,13 @@ struct GeometryKey
     uint32_t rows = 0;
     uint32_t indexCount = 0;
 
+    // Same blocks and layout.
     friend bool operator==(const GeometryKey&, const GeometryKey&) = default;
 };
 
 struct GeometryKeyHash
 {
+    // FNV-1a hash of the replica identity words.
     size_t operator()(const GeometryKey& key) const
     {
         uint64_t state = 14695981039346656037ull;
@@ -117,6 +119,7 @@ struct GeometryKeyHash
     }
 };
 
+// Retained replica blocks for one geometry entry.
 struct Pin
 {
     ref_smem<vertBoned1W> rigidVertices;
@@ -124,18 +127,21 @@ struct Pin
     CSkeletonX::SSkinReplica skin;
 };
 
+// Resident shadow mesh plus its replica pin.
 struct GeometryEntry
 {
     std::shared_ptr<const level_shadow_model::Mesh> mesh;
     Pin pin; // retains both replica blocks for the entry lifetime
 };
 
+// Geometry cache plus its byte count.
 struct State
 {
     std::unordered_map<GeometryKey, GeometryEntry, GeometryKeyHash> geometry;
     uint64_t geometryBytes = 0;
 };
 
+// The process-wide shadow mesh cache.
 inline State& state()
 {
     static State s;
@@ -156,6 +162,7 @@ inline void clearCaches()
 namespace detail
 {
 
+// Null-safe exact name match.
 inline bool nameEq(const char* a, const char* b) noexcept
 {
     if (a == nullptr || b == nullptr)
@@ -163,6 +170,7 @@ inline bool nameEq(const char* a, const char* b) noexcept
     return std::strcmp(a, b) == 0;
 }
 
+// Null-safe prefix match.
 inline bool startsWith(const char* s, const char* prefix) noexcept
 {
     if (s == nullptr || prefix == nullptr)
@@ -170,6 +178,7 @@ inline bool startsWith(const char* s, const char* prefix) noexcept
     return std::strncmp(s, prefix, std::strlen(prefix)) == 0;
 }
 
+// VS name of a pass; null when absent or empty.
 inline const char* vsName(const SPass* pass) noexcept
 {
     const SVS* vs = (pass != nullptr) ? pass->vs._get() : nullptr;
@@ -177,6 +186,7 @@ inline const char* vsName(const SPass* pass) noexcept
     return (raw != nullptr && raw[0] != '\0') ? raw : nullptr;
 }
 
+// PS name of a pass; null when absent or empty.
 inline const char* psName(const SPass* pass) noexcept
 {
     const SPS* ps = (pass != nullptr) ? pass->ps._get() : nullptr;

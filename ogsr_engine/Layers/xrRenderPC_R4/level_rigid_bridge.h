@@ -98,6 +98,7 @@ struct Candidate
     uint32_t ibCount = 0;
 };
 
+// Bridge state: switches, view harvest, counters and continuity.
 struct State
 {
     bool parsed = false;
@@ -119,12 +120,14 @@ struct State
     level_rigid::Stream stream;
 };
 
+// The process-wide rigid producer state.
 inline State& state()
 {
     static State s;
     return s;
 }
 
+// Resets the stream and the per-view counters.
 inline void clearCounters(State& s)
 {
     s.stream = level_rigid::Stream{};
@@ -136,6 +139,7 @@ inline void clearCounters(State& s)
     s.viewPip = false;
 }
 
+// Resets the counters and closes the view harvest.
 inline void clearView(State& s)
 {
     clearCounters(s);
@@ -144,6 +148,7 @@ inline void clearView(State& s)
     s.viewRequested = false;
 }
 
+// Poisons the run with one LEVELIVE error row.
 inline void fail(const char* token)
 {
     State& s = state();
@@ -241,6 +246,7 @@ inline void initOnce()
     s.control = sawControl;
 }
 
+// Armed and not failed.
 inline bool active()
 {
     if (!state().parsed)
@@ -259,11 +265,13 @@ inline bool enabled()
     return state().enabled;
 }
 
+// Armed in R4 control mode.
 inline bool control()
 {
     return enabled() && state().control;
 }
 
+// Armed in native mode.
 inline bool native()
 {
     return enabled() && state().native;
@@ -287,6 +295,7 @@ inline void recover()
     s.history.clear();
 }
 
+// Bumps the generation and drops continuity on load; an open view fails.
 inline void onLevelLoad()
 {
     if (!enabled())
@@ -307,6 +316,7 @@ inline void onLevelLoad()
     s.history.clear();
 }
 
+// Drops the view and continuity on unload.
 inline void onLevelUnload()
 {
     State& s = state();
@@ -357,6 +367,7 @@ inline void refuse(const char* token)
         fail(token);
 }
 
+// Counts one surveyed candidate and keeps it when selected.
 inline void consider(const Candidate& c)
 {
     State& s = state();
@@ -542,6 +553,7 @@ inline uint64_t keyHash(const level_rigid::Stream& stream)
     return h;
 }
 
+// Formats one LEVELRIGID summary row.
 inline std::string formatRigidLine(uint32_t dev, bool pip, uint32_t total, uint32_t selected, uint32_t multi, uint32_t other, uint32_t historyCount, uint64_t digest)
 {
     std::string line = "LEVELRIGID ";
@@ -563,6 +575,7 @@ inline std::string formatRigidLine(uint32_t dev, bool pip, uint32_t total, uint3
     return line;
 }
 
+// Formats one LEVELRIGIDKEY digest row.
 inline std::string formatKeyLine(uint32_t dev, bool pip, uint32_t selected, uint64_t hash)
 {
     std::string line = "LEVELRIGIDKEY ";

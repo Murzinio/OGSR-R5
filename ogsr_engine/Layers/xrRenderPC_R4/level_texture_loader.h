@@ -78,6 +78,7 @@ extern ENGINE_API int g_current_renderer;
 
 namespace level_texture_loader {
 
+// Bridge state: parsed switches for the materials pairing.
 struct State {
     bool parsed = false;
     bool enabled = false;   // exact -level_materials mode pairing seen
@@ -86,6 +87,7 @@ struct State {
     bool foliage = false;   // exact -level_foliage seen; M3 needs it on top of an enabled surface pairing
 };
 
+// The process-wide texture switch state.
 inline State& state() {
     static State s;
     return s;
@@ -102,6 +104,7 @@ inline bool foliageActive() {
     return surfaceActive() && state().foliage;
 }
 
+// Parses the materials/live/control/catalog/surface/foliage switches once.
 inline void initOnce() {
     State& s = state();
     if (s.parsed)
@@ -160,6 +163,7 @@ inline std::string normalizeTextureName(const char* text) {
     return normalizeTextureName(text, text + std::strlen(text));
 }
 
+// ASCII lowercase copy of one string.
 inline std::string toLowerAscii(const std::string& in) {
     std::string out;
     out.reserve(in.size());

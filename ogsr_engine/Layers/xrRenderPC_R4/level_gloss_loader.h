@@ -82,6 +82,7 @@ namespace level_gloss_loader {
 // pass names (CBlender_Compile lowercases every VS name).
 inline constexpr char kSunWindBranchVs[] = "shadow_direct_tree_aref";
 
+// Gloss name map plus wind and puddle image ids.
 struct State {
     bool ready = false;
     std::unordered_map<std::string, uint32_t> nameToId;
@@ -101,11 +102,13 @@ struct State {
     uint32_t puddleSplash = level_gloss::unused;
 };
 
+// The process-wide gloss loader state.
 inline State& state() {
     static State s;
     return s;
 }
 
+// Drops the gloss name map and wind state.
 inline void unload() {
     state() = State{};
 }
@@ -127,6 +130,7 @@ inline std::string normalizeName(const char* text) {
 
 namespace detail {
 
+// Single-stage lookup outcome.
 enum class StageError { None, Missing, Duplicate, Null, BadName };
 
 // Exactly one non-null texture must sit at the requested stage: anything else is
@@ -164,6 +168,7 @@ inline uint32_t reflectedTextureStage(const R_constant_table& constants, const c
     return constant->samp.index;
 }
 
+// Proves the vertex wind/bend texture block of one pass.
 inline bool windTextures(const SPass* pass, uint32_t& waveStage, const CTexture*& wave, size_t& vertexCount)
 {
     using namespace level_wind_scan;
@@ -204,6 +209,7 @@ inline bool windTextures(const SPass* pass, uint32_t& waveStage, const CTexture*
     return matchesBindings({expected.data(), expectedCount}, {actual.data(), vertexCount});
 }
 
+// Gloss resolve failure class.
 enum class ResolveError { None, Stage, Base, Scale, Binding };
 
 // Resolves one recognized pass into a binding. With appendNew, names absent

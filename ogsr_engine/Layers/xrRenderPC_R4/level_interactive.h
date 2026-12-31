@@ -12,6 +12,7 @@
 
 namespace level_interactive
 {
+// True when this process runs the interactive preview.
 inline bool enabled() noexcept;
 
 // -r5_native_only, for headers that do not see HW.nativeOnly.

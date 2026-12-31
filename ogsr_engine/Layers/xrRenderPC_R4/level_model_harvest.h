@@ -31,6 +31,7 @@
 
 namespace level_model_harvest {
 
+// Logs one LEVELMODELPASS row, or defers to the interactive omission.
 inline const char* logFail(const char* psName, const char* token) {
     // The interactive caller logs the omission after it has verified
     // and removed the unpaired geometry. Avoid a second row every frame.
@@ -120,6 +121,7 @@ inline bool classifyPass(SPass* pass, const char* name, bool hands, level_model_
     return level_model_surface::classify(name, hands, hs && hs->present, ds && ds->present, mode);
 }
 
+// True for the rigid world-lens depth pass.
 inline bool worldLensDepthPass(SPass* pass, const char* ps) {
     // The stock VS/PS pair leaves a "null" GS wrapper in SPass.
     if (!HW.nativeOnly || !ps || std::strcmp(ps, "3dss_base") != 0 ||
@@ -131,6 +133,7 @@ inline bool worldLensDepthPass(SPass* pass, const char* ps) {
         (pass->hs._get() && pass->hs->present) || (pass->ds._get() && pass->ds->present));
 }
 
+// Omits an unsupported world pass at the interactive rollback site.
 inline bool skipUnsupportedWorldPass(SPass* pass) {
     if (!level_interactive::enabled() || !pass)
         return false;
@@ -142,6 +145,7 @@ inline bool skipUnsupportedWorldPass(SPass* pass) {
     return level_preview::omit(level_preview::Issue::Shader, "model", "model_ps_unsupported", nullptr, name);
 }
 
+// Which harvest stream a draw belongs to.
 enum class DrawLane { Default, RigidWorld, Equipment };
 
 // Builds one binding for an accepted draw. hands marks the first-person

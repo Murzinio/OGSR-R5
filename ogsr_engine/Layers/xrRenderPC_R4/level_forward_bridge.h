@@ -82,14 +82,17 @@ extern int ps_ssfx_is_underground;
 namespace level_forward_bridge
 {
 
+// One LEVELFORWARD error row, then the run-wide poison.
 inline void failRow(const char* token)
 {
     Msg("LEVELFORWARD error %s", token ? token : "unknown");
     level_live_bridge::fail("forward_harvest_failed");
 }
 
+// The portable pair classification used below.
 using level_forward::passKind;
 
+// True when a real hull or domain stage is present.
 inline bool liveHullOrDomain(const SPass& pass)
 {
     const SHS* hs = pass.hs._get();
@@ -215,6 +218,7 @@ inline bool resolveWaterInputs(const SPass& pass, const level_preview::DrawFailu
     return true;
 }
 
+// Resolves the stage-0 base texture through the gloss name map.
 inline bool resolveBaseImage(const CTexture* texture, uint32_t& image)
 {
     if (texture == nullptr)
@@ -233,6 +237,7 @@ inline bool resolveBaseImage(const CTexture* texture, uint32_t& image)
     return true;
 }
 
+// Proves one normal item and appends its forward draw.
 inline void considerItem(level_forward::Stream& stream, const SPass* pass, const R_dsgraph::_NormalItem& item)
 {
     if (level_live_bridge::state().failed)
@@ -439,6 +444,7 @@ inline void considerItem(level_forward::Stream& stream, const SPass* pass, const
     stream.draws.push_back(draw);
 }
 
+// Harvests the priority-one pass of one view into the forward stream.
 inline void harvest(R_dsgraph_structure& dsgraph, level_live_bridge::SunInput& out)
 {
     if (!level_lighting_bridge::fx() || !level_lighting_bridge::active())

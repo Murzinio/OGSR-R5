@@ -58,24 +58,28 @@
 
 namespace level_model_images {
 
+// Maximum DDS mip levels decoded.
 constexpr std::uint32_t maxLevels = 15;
 // Largest raw DDS accepted before any decode: 128 MiB of payload plus the
 // 4 B magic, the 124 B DDS header and the 20 B DX10 extension.
 constexpr std::size_t maxRawBytes =
     static_cast<std::size_t>(level_model_surface::maxImageBytes) + 148;
 
+// Bounded image cache; full marks a cap-refused miss.
 struct ImageCache {
     std::unordered_map<std::string, std::shared_ptr<const level_model_surface::Image>> cache;
     std::uint64_t bytes = 0;
     bool full = false; // the last miss was refused by a cap
 };
 
+// Image cache plus sequence and failure tables.
 struct State : ImageCache {
     // nullopt caches the absence of a sequence for an ordinary DDS.
     std::unordered_map<std::string, std::optional<texture_meta::Sequence>> sequences;
     level_model_surface::FailedNames failed;
 };
 
+// The process-wide model image cache.
 inline State& state() {
     static State s;
     return s;
@@ -305,6 +309,7 @@ inline std::shared_ptr<const level_model_surface::Image> resolveInto(ImageCache&
     return shared;
 }
 
+// Cached resolve with failure memory and cap logging.
 inline std::shared_ptr<const level_model_surface::Image> resolve(const char* name) {
     if (!name || !*name)
         return nullptr;
