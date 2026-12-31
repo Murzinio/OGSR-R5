@@ -1,5 +1,5 @@
 #pragma once
-// N6 M4 portable flat UI display pass (B). Self-contained C++ standard
+// Portable flat UI display pass. Self-contained C++ standard
 // library only: no D3D/DXGI/engine types, no Windows dependency, no path
 // strings and no GPU handles appear in any portable type here. This header
 // is the frozen interface between the collector (H), the native D3D12
@@ -67,7 +67,6 @@
 // serialized little endian, host-endianness independent; an empty receipt
 // hashes to the offset basis 0xcbf29ce484222325. The frame identity and
 // flags are not receipt words; they travel in the log row.
-// Author: MiMo-V2.6-Pro (Xiaomi, T3 Code)
 
 #include <algorithm>
 #include <cmath>
