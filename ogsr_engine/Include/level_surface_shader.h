@@ -11,7 +11,7 @@
 namespace level_surface
 {
 
-// Reuse N7 wind constants and deformation in the deferred tree VS for
+// Reuse wind constants and deformation in the deferred tree VS for
 // MAIN and PiP. The shadow shader keeps its own register layout.
 namespace pip_wind_shader
 {
@@ -40,6 +40,7 @@ static_assert(static_cast<std::uint32_t>(level_gloss::Mode::DetailBump) == 5u);
 static_assert(static_cast<std::uint32_t>(level_gloss::Mode::Terrain) == 6u);
 static_assert(static_cast<std::uint32_t>(level_gloss::Mode::TerrainFlat) == 7u);
 
+// Surface HLSL (forward, sky and deferred sections) in one string.
 inline constexpr char source[] = R"(
 cbuffer LevelConstants : register(b0)
 {
@@ -976,6 +977,7 @@ PSSky(VSSkyOutput input)
 }
 )";
 
+// Forward b0: 176 bytes ending with the atmosphere.
 struct alignas(16) Constants
 {
     float viewProjection[16];

@@ -1,11 +1,10 @@
 // R4's accum_volumetric_sun.vs/.ps for native D3D12: the volumetric sun marched through the far
 // cascade, written raw (R4 generic2) for the volumetric combine.
-//
-// Author: Claude Sonnet 5.6 (W1).
 #pragma once
 
 namespace level_sun_volume_shader
 {
+// Light-shaft vertex and pixel HLSL in one string.
 inline constexpr char source[] = R"(
 cbuffer SunVolume : register(b0)
 {

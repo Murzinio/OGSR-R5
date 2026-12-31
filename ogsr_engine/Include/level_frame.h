@@ -1,9 +1,9 @@
 #pragma once
-// Portable, API-independent per-view frame record and sequencer (N8 M1 1A).
+// Portable, API-independent per-view frame record and sequencer.
 // Self-contained (C++ standard library only). No D3D/DXGI/Vulkan/engine types.
 // A Record is filled by the producer for one presented view (main or PiP) and
 // carries the frame identity, generation, camera matrices, jitter phase,
-// history ownership and exposure that the temporal batches (1B-1I) consume.
+// history ownership and exposure that the temporal batches consume.
 // The Sequencer owns the per-view monotonic state: a view may miss frames
 // (PiP cadence), but frames never go backwards, a cut/resize/reload bumps the
 // generation and invalidates history, and a record carrying another view's ID
@@ -15,13 +15,17 @@
 
 namespace level_frame {
 
+// Main view or second (PiP) view.
 enum class ViewId : uint8_t { Main = 0, Pip = 1 };
 
+// View id for a PiP flag.
 inline ViewId viewId(bool pip) { return pip ? ViewId::Pip : ViewId::Main; }
 
+// History slots per view, and the default jitter period.
 constexpr uint32_t kHistorySlotsPerView = 3;
 constexpr uint32_t kDefaultJitterPeriod = 8;
 
+// One presented view's frame record.
 struct Record {
     ViewId viewId = ViewId::Main;
     uint64_t frame = 0;
@@ -45,12 +49,14 @@ struct Record {
     bool exposureRecorded = false;
 };
 
+// All sixteen values are finite.
 inline bool finite16(const float m[16]) {
     for (int i = 0; i < 16; ++i)
         if (!std::isfinite(m[i])) return false;
     return true;
 }
 
+// Fail-closed record check with named reasons.
 inline bool validateRecord(const Record& r, std::string& error) {
     if (r.width == 0 || r.height == 0) { error = "frame_non_positive_dimensions"; return false; }
     if (!finite16(r.view) || !finite16(r.projection) || !finite16(r.viewProjection)) {
@@ -73,6 +79,7 @@ inline bool validateRecord(const Record& r, std::string& error) {
     return true;
 }
 
+// True when this record feeds temporal resolve.
 inline bool temporalResolveEnabled(const Record& r) {
     return r.viewId == ViewId::Main && r.aaEnabled;
 }
@@ -81,6 +88,7 @@ inline bool temporalResolveEnabled(const Record& r) {
 // 8 * (display/render)^2 and the offset is the Halton(2,3) sequence minus
 // 0.5, indexed by the device frame. History cuts invalidate history but
 // never restart this sequence; it is a pure function of the frame index.
+// Radical-inverse of the index in the given base.
 inline float halton(uint32_t index, uint32_t base) {
     float f = 1.f, r = 0.f;
     while (index > 0) {
@@ -91,6 +99,7 @@ inline float halton(uint32_t index, uint32_t base) {
     return r;
 }
 
+// Jitter phase count from the display/render ratio.
 inline uint32_t jitterPhaseCountFFX(uint32_t renderWidth, uint32_t displayWidth) {
     if (renderWidth == 0 || displayWidth == 0) return kDefaultJitterPeriod;
     const float scale = static_cast<float>(displayWidth) / static_cast<float>(renderWidth);
@@ -98,6 +107,7 @@ inline uint32_t jitterPhaseCountFFX(uint32_t renderWidth, uint32_t displayWidth)
     return count < 1 ? 1u : static_cast<uint32_t>(count);
 }
 
+// Jitter offset and phase for a device frame.
 inline void jitterOffsetFFX(uint64_t frameIndex, uint32_t renderWidth,
                             uint32_t displayWidth, float& x, float& y,
                             uint32_t& phase, uint32_t& period) {
@@ -221,8 +231,8 @@ public:
     }
 
     // Records the exposure scale for the current generation only. A stale
-    // generation is rejected (1D compares consecutive scales; a stale one
-    // must never be applied). Unity is recorded when unscaled.
+    // generation is rejected instead of silently applied. Unity is recorded
+    // when unscaled.
     bool setExposure(ViewId view, uint32_t generation, float scale, std::string& error) {
         ViewState& s = state_[index(view)];
         if (generation != s.generation) { error = "frame_exposure_stale_generation"; return false; }
@@ -241,10 +251,12 @@ public:
         return validateRecord(r, error);
     }
 
+    // Current generation and history state of a view.
     uint32_t generation(ViewId view) const { return state_[index(view)].generation; }
     bool historyValid(ViewId view) const { return state_[index(view)].historyValid; }
 
 private:
+    // Per-view sequencer state.
     struct ViewState {
         bool hasFrame = false;
         uint64_t lastFrame = 0;
@@ -260,6 +272,7 @@ private:
         float exposure = 1.f;
         bool exposureRecorded = false;
     };
+    // Array slot of a view.
     static size_t index(ViewId v) { return static_cast<size_t>(v); }
     ViewState state_[2]{};
     bool keepExposure_ = false;
