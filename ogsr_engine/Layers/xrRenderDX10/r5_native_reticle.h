@@ -113,16 +113,10 @@ inline bool hasEligibleReticleDraws(const level_reticle::Stream& stream, bool) {
             [&](const level_reticle::Draw& d) { return isR4Draw(stream, d) && !d.vertices.empty(); });
 }
 
+// Grade SRV ABI: three lens-layer slots stay reserved (bound null) after the
+// lens composite removal, and R4 reticle draws require the FP16 main target.
 inline constexpr UINT kLensLayerCount = 3;
 inline constexpr DXGI_FORMAT kLensLayerFormat = DXGI_FORMAT_R16G16B16A16_FLOAT;
-
-struct LensLayerInputs {
-    ID3D12Resource* back = nullptr;
-    ID3D12Resource* scope1 = nullptr;
-    ID3D12Resource* scope2 = nullptr;
-    ID3D12Resource* compiledDisplay = nullptr;
-    explicit operator bool() const noexcept { return back != nullptr; }
-};
 
 struct TexKey {
     std::uint64_t hash = 0;
@@ -167,15 +161,6 @@ struct SlotState {
     UINT sceneHeight = 0;
     DXGI_FORMAT sceneFormat = DXGI_FORMAT_UNKNOWN;
     D3D12_RESOURCE_STATES sceneState = D3D12_RESOURCE_STATE_COMMON;
-
-    std::array<Microsoft::WRL::ComPtr<ID3D12Resource>, kLensLayerCount> lensLayers;
-    Microsoft::WRL::ComPtr<ID3D12DescriptorHeap> lensLayerRtvHeap;
-    UINT lensLayerWidth = 0;
-    UINT lensLayerHeight = 0;
-    UINT lensLayerRtvStride = 0;
-    ID3D12Resource* compiledDisplay = nullptr; // borrowed from the R4 pass
-    bool lensLayersValid = false;
-    bool lensDisplay = false; // layers carry the housing for grade
 
     std::vector<Microsoft::WRL::ComPtr<ID3D12Resource>> staging;
 };
@@ -268,7 +253,7 @@ public:
         return r4ReticleEnabled() ? r4_.prepare(device, name, code, bytes) : S_FALSE;
     }
 
-    // Lead 480: the pipelines an aim can ask for. The PSO pupil variant is a diagnostic switch.
+    // Lead 480: the pipelines an aim can ask for (Generic only after the scope removal).
     HRESULT preparePipelines(ID3D12Device* device, DXGI_FORMAT targetFormat, unsigned& created) {
         for (const PipelineVariant variant :
              {PipelineVariant::Generic}) {
@@ -278,28 +263,6 @@ public:
             ++created;
         }
         return S_OK;
-    }
-
-    // Call at the start of the caller's slot recording, including paths that
-    // skip record(). The slot must have completed its previous GPU work.
-    void invalidateLensLayers(unsigned slotIndex) noexcept {
-        if (slotIndex < Slots) {
-            slots_[slotIndex].lensLayersValid = false;
-            slots_[slotIndex].compiledDisplay = nullptr;
-        }
-    }
-
-    // Borrowed for this slot recording. All three are in PIXEL_SHADER_RESOURCE.
-    LensLayerInputs lensLayers(unsigned slotIndex) const noexcept {
-        if (slotIndex >= Slots || !slots_[slotIndex].lensLayersValid)
-            return {};
-        const auto& layers = slots_[slotIndex].lensLayers;
-        return {layers[0].Get(), layers[1].Get(), layers[2].Get(), slots_[slotIndex].compiledDisplay};
-    }
-
-    // The current layers were drawn in R4's display domain.
-    bool lensDisplay(unsigned slotIndex) const noexcept {
-        return slotIndex < Slots && slots_[slotIndex].lensLayersValid && slots_[slotIndex].lensDisplay;
     }
 
     void reset() {
@@ -320,13 +283,6 @@ public:
             s.sceneHeight = 0;
             s.sceneFormat = DXGI_FORMAT_UNKNOWN;
             s.sceneState = D3D12_RESOURCE_STATE_COMMON;
-            s.lensLayers = {};
-            s.lensLayerRtvHeap.Reset();
-            s.lensLayerWidth = 0;
-            s.lensLayerHeight = 0;
-            s.lensLayerRtvStride = 0;
-            s.lensLayersValid = false;
-            s.compiledDisplay = nullptr;
             s.staging.clear();
         }
         r4_.reset();
@@ -335,10 +291,6 @@ public:
         rootSig_.Reset();
         pso_.Reset();
         psoFormat_ = DXGI_FORMAT_UNKNOWN;
-        pupilPso_.Reset();
-        pupilPsoFormat_ = DXGI_FORMAT_UNKNOWN;
-        lensLayerPso_.Reset();
-        lensDisplayPso_.Reset();
         vs_.Reset();
         ps_.Reset();
         srvHeap_.Reset();
@@ -348,7 +300,6 @@ public:
         lastLoggedDrawCount_ = 0;
         lastLoggedClamp_ = false;
         lastLoggedInside_ = false;
-        lastLoggedPsoPupil_ = false;
     }
 
     UINT64 resourceCount() const noexcept {
@@ -358,8 +309,6 @@ public:
             if (s.vb) ++count;
             if (s.cb) ++count;
             if (s.sceneCopy) ++count;
-            for (const auto& layer : s.lensLayers)
-                if (layer) ++count;
         }
         return count;
     }
@@ -380,9 +329,8 @@ public:
                    ID3D12Resource* pipScope,
                    UINT pipWidth,
                    UINT pipHeight,
-                   const level_pip::Sampling& pipSampling,
+                   const level_pip::Sampling& /*pipSampling: PiP resolve removed*/,
                    float displayExposure = 0.f, const level_reticle::ScopeGrade* grade = nullptr) {
-        invalidateLensLayers(slotIndex);
         if (!stream.active || stream.draws.empty()) {
             return S_OK;
         }
@@ -393,13 +341,10 @@ public:
             return E_INVALIDARG;
         }
 
-        const bool allowPsoPupil = false;
         warmup(device);
         std::vector<const level_reticle::Draw*> r4Draws;
         std::vector<const level_reticle::Draw*> draws;
         draws.reserve(stream.draws.size());
-        std::array<bool, kMaxDraws> psoPupilDraws{};
-        std::size_t firstPsoPupil = stream.draws.size();
         std::size_t totalVerts = 0;
         std::uint32_t skippedNonGeneric = 0;
         for (const level_reticle::Draw& d : stream.draws) {
@@ -416,8 +361,7 @@ public:
                 }
                 fallback = true; // the generic shader still shows the aiming mark
             }
-            const bool psoPupil = !stream.r4.valid && allowPsoPupil && level_reticle::isEligiblePsoPupilDraw(stream, d);
-            if (!psoPupil && !fallback && !level_reticle::isGenericDraw(d)) {
+            if (!fallback && !level_reticle::isGenericDraw(d)) {
                 ++skippedNonGeneric;
                 continue;
             }
@@ -427,20 +371,13 @@ public:
             if (draws.size() >= kMaxDraws) {
                 break;
             }
-            if (psoPupil && firstPsoPupil == stream.draws.size()) {
-                firstPsoPupil = draws.size();
-            }
-            psoPupilDraws[draws.size()] = psoPupil;
             draws.push_back(&d);
             totalVerts += d.vertices.size();
         }
         if ((draws.empty() && r4Draws.empty()) || totalVerts == 0) {
-            if (skippedNonGeneric > 0 && (!hasDiagGen_ || diagGen_ != stream.generation || lastLoggedPsoPupil_)) {
+            if (skippedNonGeneric > 0 && (!hasDiagGen_ || diagGen_ != stream.generation)) {
                 hasDiagGen_ = true;
                 diagGen_ = stream.generation;
-                if (lastLoggedPsoPupil_)
-                    lastLoggedDrawCount_ = 0;
-                lastLoggedPsoPupil_ = false;
                 emitDiag("LEVELRETICLEDX12 skip gen=%u frame=%u reason=non_generic_only skipped=%u",
                     stream.generation, stream.frame, skippedNonGeneric);
             }
@@ -454,13 +391,7 @@ public:
 
         const level_reticle::ShaderExports& ex = stream.exports;
         const bool hasExports = ex.valid;
-        const int traceMode = 0;
-        const bool hasPsoPupil = firstPsoPupil < draws.size();
-        // R4 IT_NONE = 0, RT_ADDITIVE = 7, and ST_NVG_BLUR is settings bit 0.
-        // Match the shader's integer truncation before checking that bit.
-        const bool emitLayers = false;
-        const PipelineVariant variant = PipelineVariant::Generic;
-        HRESULT hr = ensurePipeline(device, targetFormat, variant);
+        HRESULT hr = ensurePipeline(device, targetFormat, PipelineVariant::Generic);
         if (FAILED(hr)) return hr;
 
         hr = ensureFallbackTexture(device, list, slot);
@@ -491,17 +422,12 @@ public:
             vertCursor += d->vertices.size();
         }
 
-        // Effective clamp rect: prefer valid R4 pip_lens_clamp_rect, else half-texel
-        // inset of committed pipSampling.bounds when tight on the native route.
-        const level_reticle::ClampRect clampRect = level_reticle::resolveEffectiveClampRect(
-            stream,
-            pipSampling.active,
-            pipSampling.bounds.x,
-            pipSampling.bounds.y,
-            pipSampling.bounds.width,
-            pipSampling.bounds.height,
-            static_cast<int>(pipWidth),
-            static_cast<int>(pipHeight));
+        // Effective clamp rect: the stream's valid R4 pip_lens_clamp_rect only;
+        // the PiP sampling-bounds fallback belonged to the removed resolve.
+        const level_reticle::ClampRect clampRect =
+            (stream.clampActive && level_reticle::validClampRect(stream.clampRect))
+                ? stream.clampRect
+                : level_reticle::inactiveClampRect();
         const bool clampUsed = level_reticle::clampActive(clampRect);
 
         // Prepare per-draw s_base and s_inside textures before drawing.
@@ -524,7 +450,6 @@ public:
 
         for (std::size_t i = 0; i < draws.size(); ++i) {
             const level_reticle::Draw* d = draws[i];
-            const bool psoPupil = psoPupilDraws[i];
             ID3D12Resource* tex = fallbackTex_.Get();
             DXGI_FORMAT fmt = DXGI_FORMAT_R8G8B8A8_UNORM;
             UINT mips = 1u;
@@ -549,7 +474,7 @@ public:
             DXGI_FORMAT inFmt = DXGI_FORMAT_R8G8B8A8_UNORM;
             UINT inMips = 1u;
             bool inOk = false;
-            if (psoPupil || level_reticle::canBindInsideTexture(*d)) {
+            if (level_reticle::canBindInsideTexture(*d)) {
                 CachedTexture* cached = ensureTexture(device, list, slot, d->sInside, hr);
                 if (cached && cached->resource) {
                     inTex = cached->resource.Get();
@@ -559,11 +484,6 @@ public:
                 } else if (FAILED(hr)) {
                     return hr;
                 }
-            }
-            if (psoPupil && (!ok || !inOk)) {
-                emitDiag("LEVELRETICLEPSODX12 reject frame=%u ord=%u reason=missing_bound_texture base=%d inside=%d",
-                    stream.frame, d->ordinal, ok ? 1 : 0, inOk ? 1 : 0);
-                return E_FAIL;
             }
             insideTexRes.push_back(inTex);
             insideTexFmt.push_back(inFmt);
@@ -589,19 +509,6 @@ public:
                 frame.pipHeight = pipHeight;
                 frame.clamp = clampRect;
                 frame.exposure = displayExposure;
-                // The lens layers are free only without a generic draw; a mixed
-                // two-lens stack keeps the old order on both.
-                const bool toLayers = false;
-                if (toLayers) {
-                    hr = ensureLensLayers(device, slot, width, height);
-                    if (FAILED(hr)) return hr;
-                    frame.grade = grade;
-                    for (UINT i = 0; i < kLensLayerCount; ++i) {
-                        frame.layers[i] = slot.lensLayers[i].Get();
-                        frame.layerRtvs[i] = offsetCpu(slot.lensLayerRtvHeap->GetCPUDescriptorHandleForHeapStart(),
-                                                       slot.lensLayerRtvStride, i);
-                    }
-                }
                 HRESULT textureHr = S_OK;
                 const auto source = [&](const level_reticle::TextureIdentity& id) {
                     R4Reticle::Texture out{};
@@ -613,12 +520,6 @@ public:
                 hr = r4_.record(frame, stream, r4Draws, slot.vb->GetGPUVirtualAddress(), r4Offsets,
                                 static_cast<UINT>(vertCursor * sizeof(GpuVertex)), source);
                 if (FAILED(hr)) return FAILED(textureHr) ? textureHr : hr;
-                if (toLayers) {
-                    slot.lensLayersValid = true;
-                    slot.lensDisplay = true;
-                    if (level_reticle::completeCompiledStack(stream, r4Draws.size()))
-                        slot.compiledDisplay = r4_.workDisplay(slotIndex);
-                }
             return S_OK;
         };
         const bool r4First = !draws.empty() && !r4Draws.empty() && r4Draws.front() < draws.front();
@@ -666,7 +567,7 @@ public:
         ID3D12DescriptorHeap* heaps[] = { srvHeap_.Get() };
         list->SetDescriptorHeaps(1, heaps);
         list->SetGraphicsRootSignature(rootSig_.Get());
-        list->SetPipelineState(pipelineFor(variant).Get());
+        list->SetPipelineState(pipelineFor(PipelineVariant::Generic).Get());
 
         D3D12_VIEWPORT vp{};
         vp.Width = static_cast<float>(width);
@@ -675,25 +576,7 @@ public:
         list->RSSetViewports(1, &vp);
         const D3D12_RECT sc{ 0, 0, static_cast<LONG>(width), static_cast<LONG>(height) };
         list->RSSetScissorRects(1, &sc);
-        if (emitLayers) {
-            D3D12_RESOURCE_BARRIER barriers[kLensLayerCount]{};
-            for (UINT i = 0; i < kLensLayerCount; ++i) {
-                barriers[i] = barrierTransition(slot.lensLayers[i].Get(),
-                    D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_STATE_RENDER_TARGET);
-            }
-            list->ResourceBarrier(kLensLayerCount, barriers);
-
-            D3D12_CPU_DESCRIPTOR_HANDLE rtvs[1 + kLensLayerCount]{mainColorRtv};
-            const auto base = slot.lensLayerRtvHeap->GetCPUDescriptorHandleForHeapStart();
-            constexpr float clear[4]{};
-            for (UINT i = 0; i < kLensLayerCount; ++i) {
-                rtvs[i + 1] = offsetCpu(base, slot.lensLayerRtvStride, i);
-                list->ClearRenderTargetView(rtvs[i + 1], clear, 0, nullptr);
-            }
-            list->OMSetRenderTargets(1 + kLensLayerCount, rtvs, FALSE, nullptr);
-        } else {
-            list->OMSetRenderTargets(1, &mainColorRtv, FALSE, nullptr);
-        }
+        list->OMSetRenderTargets(1, &mainColorRtv, FALSE, nullptr);
 
         D3D12_VERTEX_BUFFER_VIEW vbv{};
         vbv.BufferLocation = slot.vb->GetGPUVirtualAddress();
@@ -702,7 +585,6 @@ public:
         list->IASetVertexBuffers(0, 1, &vbv);
         list->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
 
-        const bool lensMaskActive = false;
         for (std::size_t i = 0; i < draws.size(); ++i) {
             const level_reticle::Draw* d = draws[i];
             ReticleConstants cb{};
@@ -743,8 +625,8 @@ public:
             cb.misc_params[2] = pipScope ? 1.f : 0.f;
             cb.misc_params[3] = hasBase[i] ? 1.f : 0.f;
             cb.r5_domain[0] = displayExposure;
-            // c13 is the display variant's scope grade; a pupil draw uses it itself.
-            if (displayExposure > 0.f && !psoPupilDraws[i]) {
+            // c13 carries the display-domain scope grade for generic draws.
+            if (displayExposure > 0.f) {
                 cb.pip_eyecup_p[0] = grade ? grade->color[0] : -1.f;
                 cb.pip_eyecup_p[1] = grade ? grade->color[1] : 0.f;
                 cb.pip_eyecup_p[2] = grade ? grade->color[2] : 0.f;
@@ -758,14 +640,7 @@ public:
             cb.r5_sun_w[1] = stream.sunDirWorld.y;
             cb.r5_sun_w[2] = stream.sunDirWorld.z;
             cb.misc_params2[0] = hasInside[i] ? 1.f : 0.f;
-            cb.misc_params2[1] = psoPupilDraws[i] ? 0.f : static_cast<float>(traceMode);
-            if (psoPupilDraws[i]) {
-                cb.misc_params2[2] = 1.f;
-                cb.misc_params2[3] = d->params.eyecupCW;
-                const level_reticle::Vec4& p = stream.eyecupPupil;
-                cb.pip_eyecup_p[0] = p.x; cb.pip_eyecup_p[1] = p.y;
-                cb.pip_eyecup_p[2] = p.z; cb.pip_eyecup_p[3] = p.w;
-            }
+            // misc_params2.yzw (lens trace / pupil draw / eyecup) stay zeroed (ABI).
 
             std::memcpy(slot.cbMapped + i * sizeof(ReticleConstants), &cb, sizeof(cb));
 
@@ -808,24 +683,12 @@ public:
 
             list->DrawInstanced(static_cast<UINT>(d->vertices.size()), 1u, drawOffsets[i], 0u);
             const auto& sight = d->sBase.name.empty() ? d->modelName : d->sBase.name;
-            if (engineLog && thermalSightOmissions_.shouldLog(stream, psoPupilDraws[i], sight)) {
+            if (engineLog && thermalSightOmissions_.shouldLog(stream, false, sight)) {
                 char line[1024]{};
                 std::snprintf(line, sizeof(line), "R5OMIT %u thermal_sight_generic gen=%u sight=%s",
                     stream.frame, stream.generation, sight.c_str());
                 engineLog(line);
             }
-        }
-
-        if (emitLayers) {
-            list->OMSetRenderTargets(1, &mainColorRtv, FALSE, nullptr);
-            D3D12_RESOURCE_BARRIER barriers[kLensLayerCount]{};
-            for (UINT i = 0; i < kLensLayerCount; ++i) {
-                barriers[i] = barrierTransition(slot.lensLayers[i].Get(),
-                    D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
-            }
-            list->ResourceBarrier(kLensLayerCount, barriers);
-            slot.lensLayersValid = true;
-            slot.lensDisplay = variant == PipelineVariant::LensDisplay;
         }
 
         // Restore pip.scope to RENDER_TARGET (main.color is already RENDER_TARGET).
@@ -841,15 +704,13 @@ public:
         const bool shouldLog = !hasDiagGen_ || diagGen_ != stream.generation ||
                                lastLoggedDrawCount_ != draws.size() ||
                                lastLoggedClamp_ != clampUsed ||
-                               lastLoggedInside_ != hasInside[0] ||
-                               lastLoggedPsoPupil_ != hasPsoPupil;
+                               lastLoggedInside_ != hasInside[0];
         if (shouldLog) {
             hasDiagGen_ = true;
             diagGen_ = stream.generation;
             lastLoggedDrawCount_ = draws.size();
             lastLoggedClamp_ = clampUsed;
             lastLoggedInside_ = hasInside[0];
-            lastLoggedPsoPupil_ = hasPsoPupil;
             const level_reticle::CoverageEstimate cov =
                 level_reticle::estimateCoverage(draws[0]->vertices, width, height);
             emitDiag("LEVELRETICLEDX12 draw gen=%u frame=%u play=%u draws=%u skipped_non_gen=%u "
@@ -860,25 +721,11 @@ public:
                 static_cast<unsigned>(vertCursor), hasBase[0] ? 1 : 0,
                 hasInside[0] ? 1 : 0,
                 clampUsed ? 1 : 0, clampRect.u0, clampRect.v0, clampRect.u1, clampRect.v1,
-                lensMaskActive ? 1 : 0,
+                0,
                 hasExports ? 1 : 0,
                 static_cast<unsigned>(targetFormat),
                 cov.validTriangles, cov.totalTriangles,
                 cov.minPxX, cov.minPxY, cov.maxPxX, cov.maxPxY);
-            if (hasPsoPupil) {
-                const auto& d = *draws[firstPsoPupil];
-                const auto& p = stream.eyecupPupil;
-                const auto& pip = d.params.pipParams;
-                const auto psoCov = level_reticle::estimateCoverage(d.vertices, width, height);
-                emitDiag("LEVELRETICLEPSODX12 draw gen=%u frame=%u play=%u ord=%u "
-                    "pip=(%.6f,%.6f,%.6f,%.6f) ec=(%.6f,%.6f) pupil=(%.6f,%.6f,%.6f,%.6f) "
-                    "mark=(%.6f,%.6f) aim=%.6f fov=%.6f layers=0 cov_tris=%u/%u cov_px=[%u,%u..%u,%u]",
-                    stream.generation, stream.frame, stream.play, d.ordinal,
-                    pip.x, pip.y, pip.z, pip.w, d.params.eyecupCW, d.params.eyecupFitZ,
-                    p.x, p.y, p.z, p.w, ex.param1.x, ex.param1.y, ex.hudParams.x, ex.fov,
-                    psoCov.validTriangles, psoCov.totalTriangles,
-                    psoCov.minPxX, psoCov.minPxY, psoCov.maxPxX, psoCov.maxPxY);
-            }
         }
         }
         if (!r4First) {
@@ -889,23 +736,16 @@ public:
     }
 
 private:
-    enum class PipelineVariant { Generic, LensLayers, LensDisplay, PsoPupil };
+    enum class PipelineVariant { Generic };
 
-    Microsoft::WRL::ComPtr<ID3D12PipelineState>& pipelineFor(PipelineVariant variant) {
-        if (variant == PipelineVariant::LensLayers)
-            return lensLayerPso_;
-        if (variant == PipelineVariant::LensDisplay)
-            return lensDisplayPso_;
-        return variant == PipelineVariant::PsoPupil ? pupilPso_ : pso_;
+    Microsoft::WRL::ComPtr<ID3D12PipelineState>& pipelineFor(PipelineVariant) {
+        return pso_;
     }
 
-    HRESULT ensurePipeline(ID3D12Device* device, DXGI_FORMAT targetFormat, PipelineVariant variant) {
-        const bool display = variant == PipelineVariant::LensDisplay;
-        const bool emitLayers = display || variant == PipelineVariant::LensLayers;
-        const bool psoPupil = variant == PipelineVariant::PsoPupil;
-        auto& pipeline = pipelineFor(variant);
-        auto& pipelineFormat = psoPupil ? pupilPsoFormat_ : psoFormat_;
-        if (pipeline && (emitLayers || pipelineFormat == targetFormat)) {
+    HRESULT ensurePipeline(ID3D12Device* device, DXGI_FORMAT targetFormat, PipelineVariant) {
+        auto& pipeline = pipelineFor(PipelineVariant::Generic);
+        auto& pipelineFormat = psoFormat_;
+        if (pipeline && pipelineFormat == targetFormat) {
             return S_OK;
         }
         pipeline.Reset();
@@ -1007,27 +847,6 @@ private:
             if (srvStride_ == 0) return R5_UNEXPECTED;
         }
 
-        Microsoft::WRL::ComPtr<ID3DBlob> variantPs;
-        if (emitLayers || psoPupil) {
-            const char* entry = emitLayers ? "PSMainLayers" : "PSMain";
-            const D3D_SHADER_MACRO macros[] = {
-                {emitLayers ? "OGSR_RETICLE_LENS_MRT" : "OGSR_RETICLE_PSO_PUPIL", "1"},
-                {display ? "R5_LENS_DISPLAY" : nullptr, display ? "1" : nullptr}, {nullptr, nullptr}};
-            Microsoft::WRL::ComPtr<ID3DBlob> errors;
-            const HRESULT hr = r5_shader::compile(level_reticle_shader::source,
-                sizeof(level_reticle_shader::source) - 1,
-                "level_reticle_shader.h", macros, nullptr, entry, "ps_5_0",
-                flags | D3DCOMPILE_WARNINGS_ARE_ERRORS, 0, &variantPs, &errors);
-            if (FAILED(hr) || !variantPs) {
-                if (errors && errors->GetBufferSize() > 0) {
-                    emitDiag("LEVELRETICLEDX12 %s %.*s", emitLayers ? "ps_layers_compile_error" : "ps_pupil_compile_error",
-                        static_cast<int>(errors->GetBufferSize()),
-                        static_cast<const char*>(errors->GetBufferPointer()));
-                }
-                return FAILED(hr) ? hr : E_FAIL;
-            }
-        }
-
         static constexpr D3D12_INPUT_ELEMENT_DESC kLayout[] = {
             { "POSITION", 0, DXGI_FORMAT_R32G32B32A32_FLOAT, 0, offsetof(GpuVertex, hpos), D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0 },
             { "TEXCOORD", 0, DXGI_FORMAT_R32G32_FLOAT,       0, offsetof(GpuVertex, tc0),  D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0 },
@@ -1045,8 +864,7 @@ private:
         desc.pRootSignature = rootSig_.Get();
         desc.InputLayout = { kLayout, static_cast<UINT>(sizeof(kLayout) / sizeof(kLayout[0])) };
         desc.VS = { vs_->GetBufferPointer(), vs_->GetBufferSize() };
-        ID3DBlob* const pixelShader = variantPs ? variantPs.Get() : ps_.Get();
-        desc.PS = { pixelShader->GetBufferPointer(), pixelShader->GetBufferSize() };
+        desc.PS = { ps_->GetBufferPointer(), ps_->GetBufferSize() };
         desc.BlendState.RenderTarget[0].BlendEnable = TRUE;
         desc.BlendState.RenderTarget[0].SrcBlend = D3D12_BLEND_SRC_ALPHA;
         desc.BlendState.RenderTarget[0].DestBlend = D3D12_BLEND_INV_SRC_ALPHA;
@@ -1066,19 +884,9 @@ private:
         desc.NumRenderTargets = 1;
         desc.RTVFormats[0] = targetFormat;
         desc.SampleDesc.Count = 1;
-        if (emitLayers) {
-            desc.NumRenderTargets += kLensLayerCount;
-            desc.BlendState.IndependentBlendEnable = TRUE;
-            for (UINT i = 1; i < desc.NumRenderTargets; ++i) {
-                desc.RTVFormats[i] = kLensLayerFormat;
-                auto& blend = desc.BlendState.RenderTarget[i];
-                blend = desc.BlendState.RenderTarget[0];
-                blend.BlendEnable = FALSE;
-            }
-        }
 
         HRESULT hr = r5_shader::graphicsPipeline(device, &desc, IID_PPV_ARGS(&pipeline));
-        if (SUCCEEDED(hr) && pipeline && !emitLayers) {
+        if (SUCCEEDED(hr) && pipeline) {
             pipelineFormat = targetFormat;
         }
         return FAILED(hr) ? hr : (pipeline ? S_OK : E_FAIL);
@@ -1157,48 +965,6 @@ private:
         slot.sceneHeight = height;
         slot.sceneFormat = format;
         slot.sceneState = D3D12_RESOURCE_STATE_COPY_DEST;
-        return S_OK;
-    }
-
-    HRESULT ensureLensLayers(ID3D12Device* device, SlotState& slot, UINT width, UINT height) {
-        if (slot.lensLayerWidth == width && slot.lensLayerHeight == height)
-            return S_OK;
-
-        D3D12_DESCRIPTOR_HEAP_DESC heapDesc{};
-        heapDesc.Type = D3D12_DESCRIPTOR_HEAP_TYPE_RTV;
-        heapDesc.NumDescriptors = kLensLayerCount;
-        Microsoft::WRL::ComPtr<ID3D12DescriptorHeap> rtvHeap;
-        HRESULT hr = device->CreateDescriptorHeap(&heapDesc, IID_PPV_ARGS(&rtvHeap));
-        if (FAILED(hr)) return hr;
-        const UINT stride = device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_RTV);
-        const auto base = rtvHeap->GetCPUDescriptorHandleForHeapStart();
-
-        D3D12_HEAP_PROPERTIES heap{};
-        heap.Type = D3D12_HEAP_TYPE_DEFAULT;
-        D3D12_RESOURCE_DESC desc{};
-        desc.Dimension = D3D12_RESOURCE_DIMENSION_TEXTURE2D;
-        desc.Width = width;
-        desc.Height = height;
-        desc.DepthOrArraySize = 1;
-        desc.MipLevels = 1;
-        desc.Format = kLensLayerFormat;
-        desc.SampleDesc.Count = 1;
-        desc.Flags = D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET;
-        D3D12_CLEAR_VALUE clear{};
-        clear.Format = kLensLayerFormat;
-
-        decltype(slot.lensLayers) layers;
-        for (UINT i = 0; i < kLensLayerCount; ++i) {
-            hr = device->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &desc,
-                D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, &clear, IID_PPV_ARGS(&layers[i]));
-            if (FAILED(hr)) return hr;
-            device->CreateRenderTargetView(layers[i].Get(), nullptr, offsetCpu(base, stride, i));
-        }
-        slot.lensLayers = std::move(layers);
-        slot.lensLayerRtvHeap = std::move(rtvHeap);
-        slot.lensLayerWidth = width;
-        slot.lensLayerHeight = height;
-        slot.lensLayerRtvStride = stride;
         return S_OK;
     }
 
@@ -1398,10 +1164,6 @@ private:
     Microsoft::WRL::ComPtr<ID3D12RootSignature> rootSig_;
     Microsoft::WRL::ComPtr<ID3D12PipelineState> pso_;
     DXGI_FORMAT psoFormat_ = DXGI_FORMAT_UNKNOWN;
-    Microsoft::WRL::ComPtr<ID3D12PipelineState> pupilPso_;
-    DXGI_FORMAT pupilPsoFormat_ = DXGI_FORMAT_UNKNOWN;
-    Microsoft::WRL::ComPtr<ID3D12PipelineState> lensLayerPso_;
-    Microsoft::WRL::ComPtr<ID3D12PipelineState> lensDisplayPso_;
     Microsoft::WRL::ComPtr<ID3DBlob> vs_;
     Microsoft::WRL::ComPtr<ID3DBlob> ps_;
     Microsoft::WRL::ComPtr<ID3D12DescriptorHeap> srvHeap_;
@@ -1412,7 +1174,6 @@ private:
     std::size_t lastLoggedDrawCount_ = 0;
     bool lastLoggedClamp_ = false;
     bool lastLoggedInside_ = false;
-    bool lastLoggedPsoPupil_ = false;
 };
 
 } // namespace r5_reticle

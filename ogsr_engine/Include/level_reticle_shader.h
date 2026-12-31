@@ -3,7 +3,7 @@
 // level_reticle_shader.h — Batch 3 first real DX12 generic 3DSS reticle +
 // glass composition shader (true post-GS geometry draw into FP16 main target
 // post-lens, before recordPost / recordGrade).
-// One constexpr HLSL source, with an opt-in active VAL PSO-1 pupil variant.
+// One constexpr HLSL source (Generic variant only after the scope removal).
 //
 // Input vertices are the exact post-GS level_reticle::Vertex rows (clip-space
 // hpos + tc0 + w_P/T/B/N + v_P/T/B/N) uploaded verbatim from R4's CPU replica.
@@ -49,15 +49,9 @@ cbuffer ReticleConstants : register(b0)
     float4 screen_res;
     float4 lens_circle;
     float4 misc_params;  // x=ogse_c_screen.x (FOV), y=lensActive, z=hasScope, w=hasBase
-    float4 misc_params2; // x=hasInside, y=lensTraceMode, z=PSO pupil draw, w=pip_eyecup_c.w
-#ifdef R5_LENS_DISPLAY
-    float4 r5_grade;  // scope ACES: xyz = CDL colour (x < 0 off), w = saturation; r5_sun_w.w = CDL exposure
-    float4 r5_domain; // x = the exposure scale grade uses this frame, yzw = eye_position
-    float4 r5_sun_w;  // xyz = L_sun_dir_w
-#endif
-#ifdef OGSR_RETICLE_PSO_PUPIL
-    float4 pip_eyecup_p;
-#endif
+    float4 misc_params2; // x=hasInside, yzw stay zeroed (lens trace / pupil / eyecup removed)
+    // The CPU ReticleConstants tail (pip_eyecup_p, r5_domain, r5_sun_w) stays
+    // 256-byte ABI; the Generic shader no longer declares or reads it.
 };
 
 Texture2D<float4> t_base   : register(t0);
@@ -146,43 +140,6 @@ PSInput VSMain(VSInput input)
     return o;
 }
 
-#ifdef R5_LENS_DISPLAY
-// Grade's pure-glass map (exposure, x/(1+x), sRGB) and its inverse. R4's glass
-// terms are written for display values.
-float3 r5ToDisplay(float3 c)
-{
-    float3 x = max(c * r5_domain.x, 0.0f);
-    x /= 1.0f + x;
-    return x <= 0.0031308f ? 12.92f * x : 1.055f * pow(x, 1.0f / 2.4f) - 0.055f;
-}
-float3 r5ToLinear(float3 d)
-{
-    d = clamp(d, 0.0f, 0.9999f);
-    const float3 y = d <= 0.04045f ? d / 12.92f : pow((d + 0.055f) / 1.055f, 2.4f);
-    return min(y / (1.0f - y) / r5_domain.x, 65504.0f);
-}
-// A scope sample as R4's pip_out holds it: tonemapped with the main view's ACES
-// and CDL. r5ToDisplay stays the exact inverse of r5ToLinear for grade.
-float3 r5ScopeDisplay(float3 c)
-{
-    float3 display = r5ToDisplay(c);
-    [branch] if (r5_grade.x >= 0.0f)
-        display = saturate(r4MainAcesDisplay(max(c * r5_domain.x, 0.0f), r5_grade.xyz, r5_sun_w.w, r5_grade.w));
-    return display;
-}
-// R4's lensOverlayResponse as grade applies it to the reticle layers.
-float3 r5OverlayResponse(float3 rgb)
-{
-    const float3 x = rgb * r5_domain.x;
-    return x * (1.0f + x / (1.7f * 1.7f)) / (1.0f + x);
-}
-// The bezel is a scaled display sample of the housing; grade has that map.
-static float3 r5_bezel_sample; // xy = centre uv, z = outer radius in pixels
-static float r5_bezel_factor;
-// The pixel's world position and tangent frame, for the bezel lighting.
-static float3 r5_w_P, r5_w_T, r5_w_B, r5_w_N;
-#endif
-
 bool pip_clamp_active()
 {
     return pip_lens_clamp_rect.z >= pip_lens_clamp_rect.x;
@@ -232,9 +189,6 @@ float3 sample_real_housing_light(float2 screen_tc, float2 tc_mesh, float r_mesh,
 {
     float3 result = float3(0.0f, 0.0f, 0.0f);
     float m_det = m_a.x * m_b.y - m_b.x * m_a.y;
-#ifdef R5_LENS_DISPLAY
-    r5_bezel_sample = float3(screen_tc, 0.0f);
-#endif
     if (abs(m_det) < 1e-14f)
     {
         result = t_scene.SampleLevel(smp_rtlinear, saturate(screen_tc), 0.0f).rgb;
@@ -246,9 +200,6 @@ float3 sample_real_housing_light(float2 screen_tc, float2 tc_mesh, float r_mesh,
         float px_len = max(length(px_from_center), 1e-4f);
         float2 center_scr = screen_tc - px_from_center * screen_res.zw;
         float outer_r_px = px_len * (outer_lim / max(r_mesh, 1e-4f));
-#ifdef R5_LENS_DISPLAY
-        r5_bezel_sample = float3(center_scr, outer_r_px);
-#endif
 
         float2 b0 = clamp(center_scr + float2(-0.34f, 1.03f) * outer_r_px * screen_res.zw, float2(0.002f, 0.002f), float2(0.998f, 0.998f));
         float2 b1 = clamp(center_scr + float2( 0.00f, 1.08f) * outer_r_px * screen_res.zw, float2(0.002f, 0.002f), float2(0.998f, 0.998f));
@@ -358,11 +309,7 @@ float4 pip_tube_wall_reflection(float2 back_tc, float lg_r, float r_norm, float2
             float2 dtc = pt_norm * 0.5f - cur_dtc;
             float2 suv = clamp(back_tc + lg_pixels(dtc, a, b, det) * px_scale, float2(0.002f, 0.002f), float2(0.998f, 0.998f));
 
-#ifdef R5_LENS_DISPLAY
-            float3 g = pip_mirror_response(r5ScopeDisplay(pip_prev_sample0(suv).rgb));
-#else
             float3 g = pip_mirror_response(pip_prev_sample0(suv).rgb);
-#endif
             float w = rw * tang_ws[ti];
             refl_accum += g * w;
             w_total += w;
@@ -407,19 +354,8 @@ float4 render_pip_bezel(float2 tc_mesh, float r_mesh, float glass_lim, float out
     float3 v_nrm = (v_nrm_sq > 1e-36f) ? (v_nrm_raw * rsqrt(v_nrm_sq)) : float3(0.0f, 0.0f, -1.0f);
     float v_pos_sq = dot(v_pos, v_pos);
     float3 Vv = (v_pos_sq > 1e-36f) ? (-v_pos * rsqrt(v_pos_sq)) : float3(0.0f, 0.0f, -1.0f);
-#ifdef R5_LENS_DISPLAY
-    // R4's render_pip_bezel: world normal, sun half-vector and world up.
-    float3 w_nrm = normalize(float3(n_tan.x * r5_w_T + n_tan.y * r5_w_B + n_tan.z * r5_w_N));
-    float3 Vw = normalize(r5_domain.yzw - r5_w_P);
-    float3 Lw = normalize(-r5_sun_w.xyz);
-    float3 Hw = normalize(Vw + Lw);
-    float ndl = saturate(dot(w_nrm, Lw));
-    float ndh = saturate(dot(w_nrm, Hw));
-    float up = saturate(w_nrm.y * 0.5f + 0.5f);
-#else
     float ndh = saturate(dot(v_nrm, Vv));
     float up = saturate(v_nrm.y * 0.5f + 0.5f);
-#endif
 
     float inner_crevice = smoothstep(0.0f, 0.18f, t);
     float outer_roll = 1.0f - 0.35f * hard_t * smoothstep(0.74f, 1.0f, t);
@@ -428,15 +364,9 @@ float4 render_pip_bezel(float2 tc_mesh, float r_mesh, float glass_lim, float out
     float3 ref_col = sample_real_housing_light(screen_tc, tc_mesh, r_mesh, outer_lim, m_a, m_b);
     float matte_scale = lerp(0.85f, 1.05f, hard_t) * (1.0f + grain * 0.14f) * lerp(0.55f, 1.0f, inner_crevice) * outer_roll;
     float relief = lerp(0.78f, 1.15f, up);
-#ifdef R5_LENS_DISPLAY
-    relief *= 0.88f + 0.24f * ndl;
-#endif
     float spec_mod = (pow(ndh, 24.0f) * lerp(0.08f, 0.25f, hard_t) + edge_catch * 0.35f) * inner_crevice * outer_roll;
 
     float3 col = ref_col * (matte_scale * relief + spec_mod);
-#ifdef R5_LENS_DISPLAY
-    r5_bezel_factor = matte_scale * relief + spec_mod;
-#endif
     return float4(col, outer_alpha);
 }
 
@@ -504,89 +434,8 @@ float lens_circle_mask(float2 pixelXy)
 }
 )"
 R"(
-#if defined(OGSR_RETICLE_PSO_PUPIL) && defined(OGSR_RETICLE_LENS_MRT)
-#error The active PSO pupil is composited into SV_Target0.
-#endif
-#ifdef OGSR_RETICLE_PSO_PUPIL
-#define PIP_PUPIL_RINGS 5.0f
-#define PIP_PUPIL_RING_LIGHT 0.70f
-#define PIP_SCOPE_TRANSMISSION 0.90f
-
-float pso_pupil_depth(float2 q, float2 s)
-{
-    float ss = dot(s, s);
-    if (ss < 1e-6f)
-        return 1.0f;
-    float qs = dot(q, s);
-    return (qs + sqrt(max(qs * qs + ss * (1.0f - dot(q, q)), 0.0f))) / ss;
-}
-
-float pso_pupil_alpha(float2 q)
-{
-    float x = saturate((length(q - pip_eyecup_p.xy) - 1.0f) / max(pip_eyecup_p.w, 1e-3f));
-    return x * x * x * (x * (x * 6.0f - 15.0f) + 10.0f);
-}
-
-float3 pso_pupil_wall(float t, float ring_fw, float up, float3 ref_col, float3 img_col)
-{
-    float f = frac(t * PIP_PUPIL_RINGS);
-    float aa = saturate(1.25f - ring_fw * 1.1f);
-    float w0 = 0.08f + ring_fw;
-    float lip = smoothstep(0.0f, w0, f) * (1.0f - smoothstep(w0 + 0.05f, w0 + 0.30f, f));
-    float groove = 1.0f - 0.5f * smoothstep(0.30f, 0.95f, f);
-    float depth = lerp(1.0f, 0.28f, t);
-    float base = (0.12f + 0.14f * up) * depth * lerp(0.78f, groove, aa);
-    return ref_col * (base + PIP_PUPIL_RING_LIGHT * lip * aa * depth * (0.55f + 0.45f * up))
-        + img_col * (0.10f * t * t * t);
-}
-
-// BlackandWhite from nv_utils.h, as used for the PSO blue bound shadow.
-float pso_hue_weight(float hue, float center)
-{
-    float x = max(1.0f - abs((hue - center) * 6.0f), 0.0f);
-    float s = sign(x - 0.5f);
-    float o = (1.0f + s) * 0.5f;
-    float u = 2.0f * (o - s * x);
-    float u2 = u * u;
-    return o - 0.5f * s * u2 * u2;
-}
-
-float pso_bound_luma(float3 col)
-{
-    col = max(saturate(col), 1e-6f);
-    float4 p = (col.g < col.b) ? float4(col.bg, -1.0f, 2.0f / 3.0f) : float4(col.gb, 0.0f, -1.0f / 3.0f);
-    float4 q = (col.r < p.x) ? float4(p.xyw, col.r) : float4(col.r, p.yzx);
-    float chroma = q.x - min(q.w, q.y);
-    float hue = abs((q.w - q.y) / (6.0f * chroma + 1e-6f) + q.z);
-    float light = q.x - chroma * 0.5f;
-    float sat = chroma / (1.0f - abs(light * 2.0f - 1.0f) + 1e-6f);
-    float weight = -0.4f * (pso_hue_weight(hue, 0.0f) + pso_hue_weight(hue, 1.0f))
-        + 2.000001f * pso_hue_weight(hue, 0.166667f) + 3.0f * pso_hue_weight(hue, 0.333333f)
-        - 0.6f * pso_hue_weight(hue, 0.666667f) - 0.2f * pso_hue_weight(hue, 0.833333f);
-    return saturate(light + light * weight * (sat * (1.0f - sat) + sat) * (1.0f - light));
-}
-#endif
-
-#ifdef OGSR_RETICLE_LENS_MRT
-float4 PSMainLayers(PSInput I, out float4 backLayer : SV_Target1,
-                    out float4 scope1Layer : SV_Target2, out float4 scope2Layer : SV_Target3) : SV_Target0
-#else
 float4 PSMain(PSInput I) : SV_Target0
-#endif
 {
-#ifdef OGSR_RETICLE_LENS_MRT
-    // Early returns keep the side targets zero until the glass layers are written.
-    backLayer = float4(0.0f, 0.0f, 0.0f, 0.0f);
-    scope1Layer = float4(0.0f, 0.0f, 0.0f, 0.0f);
-    scope2Layer = float4(0.0f, 0.0f, 0.0f, 0.0f);
-#endif
-
-#ifdef R5_LENS_DISPLAY
-    r5_w_P = I.w_P;
-    r5_w_T = I.w_T;
-    r5_w_B = I.w_B;
-    r5_w_N = I.w_N;
-#endif
 
     // Compute derivatives in uniform control flow before any discard/early-return.
     float2 body_dx = ddx(I.tc0);
@@ -596,14 +445,6 @@ float4 PSMain(PSInput I) : SV_Target0
     float r_mesh = length(I.tc0 - 0.5f);
     float seam_aa = max(fwidth(r_mesh), 0.0005f);
     const float outer_lim = 0.48f;
-#ifdef OGSR_RETICLE_PSO_PUPIL
-    bool pso_pupil = misc_params2.z > 0.5f && misc_params2.w > 1.001f &&
-        s3ds_pip_params.y > 0.5f && s3ds_pip_params.w > 1.001f && pip_eyecup_p.z > 0.5f;
-    float2 pso_lens_tc = (I.tc0 - 0.5f) * (0.5f / outer_lim) + 0.5f;
-    float2 pupil_q = (pso_lens_tc - 0.5f) * 2.0f;
-    float pupil_t = pso_pupil ? pso_pupil_depth(pupil_q, pip_eyecup_p.xy) : 1.0f;
-    float pupil_ring_fw = fwidth(saturate(pupil_t) * PIP_PUPIL_RINGS);
-#endif
 
     // Marked scope-body triangles (3dss_reticle.ps)
     if (I.tc0.x > 1.5f)
@@ -632,19 +473,6 @@ float4 PSMain(PSInput I) : SV_Target0
     float4 bezel_col = float4(0.0f, 0.0f, 0.0f, 0.0f);
     float3x3 TBNv_inv = transpose(float3x3(I.v_T, I.v_B, I.v_N));
 
-#ifdef OGSR_RETICLE_PSO_PUPIL
-    if (pso_pupil)
-    {
-        // The real eyecup owns the rim. Pupil mode removes the recessed funnel.
-        glass_lim = outer_lim;
-        lens_uv_scale = 0.5f / glass_lim;
-        lens_tc = pso_lens_tc;
-        lmask *= 1.0f - smoothstep(outer_lim, outer_lim + 1.5f * seam_aa, r_mesh);
-        if (lmask <= 0.0f)
-            discard;
-    }
-    else
-#endif
     if (pip_lens_scale > 1.001f)
     {
         float rim_t = saturate((pip_lens_scale - 1.0f) / 0.12f);
@@ -662,16 +490,7 @@ float4 PSMain(PSInput I) : SV_Target0
             bezel_blend = smoothstep(glass_lim - seam_aa, glass_lim + seam_aa, r_mesh);
             if (bezel_blend >= 0.999f)
             {
-#ifdef R5_LENS_DISPLAY
-                // Grade composites the housing (back.a = alpha / 2). A partial
-                // edge leaves Scene untouched underneath.
-                const float alpha = bezel_col.a * lmask;
-                backLayer = float4(r5_bezel_sample, 0.5f * alpha);
-                scope1Layer = float4(r5_bezel_factor, 1.0f, 0.0f, 0.0f);
-                return float4(bezel_col.rgb, alpha >= 0.999f ? alpha : 0.0f);
-#else
                 return float4(bezel_col.rgb, bezel_col.a * lmask);
-#endif
             }
         }
     }
@@ -849,10 +668,6 @@ float4 PSMain(PSInput I) : SV_Target0
     float4 shadow_texture = sample_shadow(exit_pupil_tc, SHADOW_WIDTH + 0.02f * (current_zoom - 1.0f));
     if (!SETTING(SETTINGS, ST_PARALLAX_SHADOW))
         shadow_texture *= 1.0f - m_hud_params.x;
-#ifdef OGSR_RETICLE_PSO_PUPIL
-    if (pso_pupil)
-        shadow_texture = 0.0f;
-#endif
 
     // LED-illuminated inside walls (3dss_reticle.ps:800-805)
     float4 inside = float4(0.0f, 0.0f, 0.0f, 0.0f);
@@ -911,9 +726,6 @@ R"(
             {
                 // Thick curved meniscus + fold-over wrap with spectral RGB dispersion
                 back = pip_thick_glass_sample(scope_tc, r_norm, lg_dir, uv_scale, lg_a, lg_b, lg_det);
-#ifdef R5_LENS_DISPLAY
-                back = r5ScopeDisplay(back);
-#endif
 
                 // Subtle physical glass-thickness darkening & glossy caustic highlight near the outer bevel
                 float u_edge = saturate((r_norm - PIP_GLASS_START) / max(1.0f - PIP_GLASS_START, 1e-4f));
@@ -937,9 +749,6 @@ R"(
             {
                 // Flat, razor-sharp optical center
                 back = pip_prev_sample(scope_tc).rgb;
-#ifdef R5_LENS_DISPLAY
-                back = r5ScopeDisplay(back);
-#endif
                 if (trace_fold)
                 {
                     float sampled_mean = dot(back, float3(1.0f, 1.0f, 1.0f) / 3.0f);
@@ -965,28 +774,14 @@ R"(
         else
         {
             back = pip_prev_sample(scope_tc).rgb;
-#ifdef R5_LENS_DISPLAY
-            back = r5ScopeDisplay(back);
-#endif
         }
         float lensLuma = (LENS_COLOR.x + LENS_COLOR.y + LENS_COLOR.z);
-#ifdef OGSR_RETICLE_PSO_PUPIL
-        if (pso_pupil)
-        {
-            // R4 applies the gamma-encoded transmission to its display-referred scope image.
-            back *= LENS_COLOR * PIP_SCOPE_TRANSMISSION;
-        }
-        else
-#endif
         if (lensLuma > 1e-4f)
         {
             back *= LENS_COLOR;
             if (trace_radius >= 0.0f)
                 back_no_bevel *= LENS_COLOR;
         }
-#ifdef R5_LENS_DISPLAY
-        back = r5ToLinear(back);
-#endif
     }
     else
     {
@@ -1000,10 +795,6 @@ R"(
     if (RETICLE_TYPE != RT_SCREEN)
     {
         float bw = dot(back, float3(0.299f, 0.587f, 0.114f));
-#ifdef OGSR_RETICLE_PSO_PUPIL
-        if (pso_pupil)
-            bw = pso_bound_luma(back);
-#endif
         float4 blue_shadow = mark_shadow_blue;
         blue_shadow.w *= saturate(bw);
         final_scope_1 = rgba_blend(final_scope_1, blue_shadow);
@@ -1048,28 +839,6 @@ R"(
         final_scope = saturate(final_scope + mark_texture.rgb * mark_texture.a);
     final_scope = lerp(final_scope, final_scope_2.rgb, final_scope_2.a);
 
-#ifdef OGSR_RETICLE_PSO_PUPIL
-    // The pupil occludes scene, reticle and inside layers together.
-    if (pso_pupil)
-    {
-        float pupil_a = pso_pupil_alpha(pupil_q);
-        if (pupil_a > 0.001f)
-        {
-            float3 pupil_ref = sample_real_housing_light(screen_tc, I.tc0, r_mesh, outer_lim, body_dx, body_dy);
-            float pupil_up = 0.5f;
-            if (abs(lg_det) > 1e-14f)
-            {
-                float2 q_px = lg_pixels(pupil_q, lg_a, lg_b, lg_det);
-                pupil_up = saturate(0.5f + 0.5f * q_px.y / max(length(q_px), 1e-5f));
-            }
-            float3 wall = pso_pupil_wall(saturate(pupil_t), pupil_ring_fw, pupil_up, pupil_ref, final_scope);
-            wall *= 1.0f - smoothstep(1.5f, 2.0f + pip_eyecup_p.w, length(pip_eyecup_p.xy));
-            final_scope = lerp(final_scope, wall, pupil_a);
-        }
-        return float4(final_scope, lmask);
-    }
-#endif
-
     // main.blur.src.raw optical-glass payload: R/G are mean RGB without/with
     // the additive bevel term, including the glass/bezel seam lerp. B is r_norm.
     // R/G are pre-OM-blend. Alpha 1 writes the payload directly to FP16.
@@ -1101,34 +870,12 @@ R"(
     {
         float3 blended = lerp(final_scope, bezel_col.rgb, bezel_blend);
         float alpha = lerp(1.0f, bezel_col.a, bezel_blend);
-#ifdef R5_LENS_DISPLAY
-        float3 glass = lerp(r5ToDisplay(back), r5OverlayResponse(final_scope_1.rgb), final_scope_1.a);
-        glass = lerp(glass, r5OverlayResponse(final_scope_2.rgb), final_scope_2.a);
-        backLayer = float4(r5_bezel_sample, 0.5f * alpha * lmask);
-        scope1Layer = float4(r5_bezel_factor, bezel_blend, 0.0f, 0.0f);
-        scope2Layer = float4(glass, 0.0f);
-        return float4(blended, alpha * lmask >= 0.999f ? alpha * lmask : 0.0f);
-#else
         return float4(blended, alpha * lmask);
-#endif
     }
-#ifdef OGSR_RETICLE_LENS_MRT
-    // FXC /O3 folds away the layer writes with a float comparison here.
-    // Compare the exact full-coverage bit pattern to leave the feathered pixels' layers zero.
-    if (asuint(lmask) != asuint(1.0f))
-        return float4(final_scope, lmask);
-
-    backLayer = float4(back, 1.0f);
-    scope1Layer = final_scope_1;
-    scope2Layer = final_scope_2;
-#endif
     return float4(final_scope, lmask);
 }
 )";
 
-// The display variant of the lens also needs R4's ACES functions.
-inline constexpr auto joined = level_r4_aces_shader::join("#ifdef R5_LENS_DISPLAY\n",
-    level_r4_aces_shader::source, "#endif\n", body);
-inline constexpr auto& source = joined.text;
+inline constexpr auto& source = body;
 
 } // namespace level_reticle_shader

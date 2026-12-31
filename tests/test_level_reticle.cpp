@@ -22,7 +22,7 @@
 
 // CPU tests for the Batch 3 first slice reticle geometry contract:
 // exact R4 3dss_reticle.gs / 3dss_reticle_susat.gs branches, attribute
-// preservation, eyecup fit vs bezel fallback, degenerate UV handling,
+// preservation, bezel expansion, degenerate UV handling,
 // off-centre shifted zoom/reentry, invalid inputs, and pip_lens_clamp.h
 // half-texel UV clamping.
 
@@ -255,14 +255,6 @@ TEST(LevelReticle, InvalidDataAndWrongVariantRejected) {
     badParams.pipParams = Vec4{0.f, 1.f, 0.f, nan};
     CHECK(!transformTriangle(tri, badParams, r, error));
     CHECK_EQ(error, "reticle_non_finite_params");
-
-    // Active eyecup with missing/non-positive fit factor.
-    Params badFit{};
-    badFit.pipParams = Vec4{0.f, 1.f, 0.f, 1.3f};
-    badFit.eyecupCW = 1.3f;
-    badFit.eyecupFitZ = 0.f;
-    CHECK(!transformTriangle(tri, badFit, r, error));
-    CHECK_EQ(error, "reticle_bad_eyecup_fit");
 
     // Non-finite vertex attribute.
     auto badTri = tri;

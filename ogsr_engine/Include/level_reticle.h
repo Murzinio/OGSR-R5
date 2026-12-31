@@ -89,7 +89,6 @@ enum class Branch {
     ScaleDisabledOrUnity,
     DegenerateUv,
     ExpandBezel,
-    ExpandEyecupFit,
 };
 
 // Explicit uniform inputs mirroring s3ds_pip_params and the two pip_eyecup
@@ -169,10 +168,6 @@ inline bool validVariant(Variant v) {
     return v == Variant::Standard || v == Variant::Susat;
 }
 
-inline bool eyecupActive(float eyecupCW) {
-    return std::isfinite(eyecupCW) && eyecupCW > kScaleThreshold;
-}
-
 inline float computeBezelMeshScale(Variant variant, float K) {
     if (variant == Variant::Susat) {
         // Constant physical wall thickness matching the 1:1 SUSAT eyepiece ring.
@@ -184,10 +179,6 @@ inline float computeBezelMeshScale(Variant variant, float K) {
     const float hardT = saturate((K - 1.35f) / 0.15f);
     const float bezelExtra = (0.09f + 0.04f * hardT) * rimT;
     return K * (1.f + bezelExtra) * kUvToRimRatio;
-}
-
-inline float computeEyecupMeshScale(float K, float eyecupFitZ) {
-    return K * eyecupFitZ * kUvToRimRatio;
 }
 
 inline Vec3 lerpScale3(const Vec3& center, const Vec3& v, float scale) {
@@ -304,20 +295,10 @@ inline bool transformTriangle(const std::array<Vertex, 3>& in,
     result.w1 = w1;
     result.w2 = w2;
 
-    // Branch 4: active eyecup glass fit overrides bezel fallback for both variants.
-    float sMesh = 0.f;
-    Branch branch = Branch::ExpandBezel;
-    if (eyecupActive(params.eyecupCW)) {
-        if (params.eyecupFitZ <= 0.f) {
-            error = "reticle_bad_eyecup_fit";
-            return false;
-        }
-        sMesh = computeEyecupMeshScale(K, params.eyecupFitZ);
-        branch = Branch::ExpandEyecupFit;
-    } else {
-        sMesh = computeBezelMeshScale(params.variant, K);
-        branch = Branch::ExpandBezel;
-    }
+    // Branch 4: bezel expansion. The PiP eyecup glass fit is removed; the
+    // eyecup uniform fields stay zeroed for ABI and never select a branch.
+    const float sMesh = computeBezelMeshScale(params.variant, K);
+    const Branch branch = Branch::ExpandBezel;
 
     const Vec4 hposC = bary4(w0, in[0].hpos, w1, in[1].hpos, w2, in[2].hpos);
     const Vec3 vPC = bary3(w0, in[0].v_P, w1, in[1].v_P, w2, in[2].v_P);
@@ -733,28 +714,6 @@ inline bool hasEligibleGenericDraws(const Stream& s) {
     return false;
 }
 
-// Prefers an already-valid R4 pip_lens_clamp_rect; otherwise falls back to a
-// half-texel inset of the committed PiP sampling bounds rect (in source pixels)
-// when tight bounds are active on the native route.
-inline ClampRect resolveEffectiveClampRect(const Stream& s,
-                                           bool pipBoundsActive,
-                                           int bx, int by, int bw, int bh,
-                                           int pipW, int pipH) {
-    if (s.clampActive && validClampRect(s.clampRect)) {
-        return s.clampRect;
-    }
-    if (pipBoundsActive && pipW > 0 && pipH > 0 &&
-        bw > 0 && bh > 0 && bx >= 0 && by >= 0 &&
-        bx + bw <= pipW && by + bh <= pipH) {
-        const float minU = static_cast<float>(bx) / static_cast<float>(pipW);
-        const float minV = static_cast<float>(by) / static_cast<float>(pipH);
-        const float maxU = static_cast<float>(bx + bw) / static_cast<float>(pipW);
-        const float maxV = static_cast<float>(by + bh) / static_cast<float>(pipH);
-        return insetHalfTexelClampRect(pipW, pipH, minU, minV, maxU, maxV);
-    }
-    return inactiveClampRect();
-}
-
 inline CoverageEstimate estimateCoverage(const std::vector<Vertex>& verts,
                                          std::uint32_t width,
                                          std::uint32_t height) {
@@ -971,66 +930,6 @@ inline bool isReticlePass(std::string_view vsName,
         return false;
     }
     return true;
-}
-
-inline bool isValPsoPupilCandidate(const Draw& d) {
-    constexpr std::string_view modelPrefix = "dynamics\\weapons\\wpn_val\\wpn_val_hud:";
-    return d.gsVariant == Variant::Standard && d.psVariant == PsVariant::Pso &&
-           d.influences == 0u &&
-           (d.vsName == "3dss_reticle_0" || d.vsName == "3dss_reticle") &&
-           d.gsName == "3dss_reticle" && d.psName == "3dss_reticle_pso" &&
-           d.modelName.compare(0, modelPrefix.size(), modelPrefix) == 0 &&
-           d.sBase.name == "wpn\\wpn_3dss_pso1";
-}
-
-inline bool isEligiblePsoPupilDraw(const Stream& s, const Draw& d) {
-    const ShaderExports& ex = s.exports;
-    const Vec4 pip = d.params.pipParams;
-    const Vec4 pupil = s.eyecupPupil;
-    return s.active && isValPsoPupilCandidate(d) &&
-           !d.vertices.empty() && (d.vertices.size() % 3u) == 0u &&
-           hasValidTexturePayload(d.sBase) && hasValidTexturePayload(d.sInside) &&
-           isFiniteVec4(pip) && pip.x > kFlagThreshold && pip.y > kFlagThreshold &&
-           pip.w > kScaleThreshold && eyecupActive(d.params.eyecupCW) &&
-           std::isfinite(d.params.eyecupFitZ) && d.params.eyecupFitZ > 0.f &&
-           isFiniteVec4(pupil) && pupil.z > kFlagThreshold && pupil.w > 0.f &&
-           ex.valid && isFiniteShaderExports(ex) && ex.fov > 0.f && ex.hudParams.x > 0.f &&
-           ex.param1.x > 0.f && ex.param1.y > 0.f &&
-           ex.param3.x == 0.f && ex.param3.y == 0.f && ex.param3.z == 0.f &&
-           ex.param1.w == 0.f && std::fmod(std::trunc(ex.param4.w), 2.f) == 0.f;
-}
-
-inline bool hasEligiblePsoPupilDraws(const Stream& s) {
-    return std::any_of(s.draws.begin(), s.draws.end(), [&s](const Draw& d) {
-        return isEligiblePsoPupilDraw(s, d);
-    });
-}
-
-// CPU references for the active eyecup aperture and rigid VAL PSO-1 mark.
-inline Vec2 psoPupilLensUv(Vec2 meshUv) {
-    return Vec2{(meshUv.x - 0.5f) * kUvToRimRatio + 0.5f,
-                (meshUv.y - 0.5f) * kUvToRimRatio + 0.5f};
-}
-
-inline Vec2 psoPupilMarkUv(Vec2 lensUv, float reticleSize, float eyeRelief) {
-    const float scale = std::clamp(reticleSize / (1.f + 10.f / std::max(eyeRelief, 0.1f)), 0.5f, 2.5f);
-    return Vec2{(lensUv.x - 0.5f) / scale + 0.5f,
-                (lensUv.y - 0.5f) / scale + 0.5f};
-}
-
-inline float psoPupilAlpha(Vec2 q, const Vec4& pupil) {
-    const float distance = std::hypot(q.x - pupil.x, q.y - pupil.y);
-    const float x = std::clamp((distance - 1.f) / std::max(pupil.w, 1e-3f), 0.f, 1.f);
-    return x * x * x * (x * (x * 6.f - 15.f) + 10.f);
-}
-
-inline float psoPupilDepth(Vec2 q, Vec2 shift) {
-    const float ss = shift.x * shift.x + shift.y * shift.y;
-    if (ss < 1e-6f)
-        return 1.f;
-    const float qs = q.x * shift.x + q.y * shift.y;
-    const float qq = q.x * q.x + q.y * q.y;
-    return (qs + std::sqrt(std::max(qs * qs + ss * (1.f - qq), 0.f))) / ss;
 }
 
 // Standard row-major matrix multiply (out = a * b).
@@ -1343,9 +1242,6 @@ inline std::uint64_t digestStream(const Stream& s) {
         mixBytes(&psByte, 1);
         mixBytes(&d.sBase.hash, sizeof(d.sBase.hash));
         mixBytes(&d.sInside.hash, sizeof(d.sInside.hash));
-        if (isValPsoPupilCandidate(d)) {
-            mixBytes(&s.eyecupPupil, sizeof(s.eyecupPupil));
-        }
         mixBytes(&d.stats.emittedVertices, sizeof(d.stats.emittedVertices));
         for (const Vertex& v : d.vertices) {
             mixBytes(&v.hpos, sizeof(v.hpos));
