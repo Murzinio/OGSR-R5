@@ -93,7 +93,9 @@ public:
     // renderable_Render is in a sector that traversal reached.
     bool walk_traversed{};
     bool walk_current{};
+    // Save this renderable's sector, portal reachability and position when the visibility digest samples the walk.
     void vis_at(IRender_Sector::sector_id_t sector, IRenderable* renderable);
+    // Report why a sampled renderable was skipped without adding it to the visibility hash.
     void vis_reject(const char* why, IRender_Sector::sector_id_t sector, IRenderable* renderable);
 
 public:

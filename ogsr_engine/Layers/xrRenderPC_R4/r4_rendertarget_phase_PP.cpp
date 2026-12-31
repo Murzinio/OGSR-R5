@@ -11,6 +11,8 @@ extern bool r4_pp_trace_enabled();
 
 namespace
 {
+// Read the first noise DDS found in level, saves or shared textures, in that order.
+// Copy the single 2D image's mips into owned storage. Return empty if the file or layout is unusable.
 std::shared_ptr<const level_post_pp::NoiseImage> loadPostPpNoise()
 {
     const char* name = level_post_pp::noiseName;

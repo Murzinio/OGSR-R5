@@ -36,7 +36,7 @@ inline std::uint32_t slot_seed(int sx, int sz, std::uint32_t base)
     return static_cast<std::uint32_t>(mix64(h) >> 32);
 }
 
-// Refresh stagger in the same [15, 30) range the live code draws from
-// Random.randI(15, 30) (min plus [0, 15)). Deterministic per slot.
+// Returns a deterministic offset in [0, 15) frames for this slot.
+// DetailManager adds 15 to match the live [15, 30) frame delay.
 inline std::uint32_t refresh_stagger(int sx, int sz, std::uint32_t base) { return slot_seed(sx, sz, base ^ 0x5bd1e995u) % 15u; }
 } // namespace detail_ref_rng
