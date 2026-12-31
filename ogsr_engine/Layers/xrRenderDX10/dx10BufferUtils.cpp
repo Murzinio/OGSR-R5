@@ -4,7 +4,7 @@
 
 namespace dx10BufferUtils
 {
-// No-legacy startup: any D3D11 buffer request is a later-batch dependency.
+// Refuses D3D11 allocation in no-legacy mode and stops with a stack trace in native-only mode.
 static bool refuseLegacyBuffer()
 {
     if (!HW.noLegacy)

@@ -98,6 +98,7 @@ dx10SamplerStateCache::SHandle dx10SamplerStateCache::GetStateHandle(D3D_SAMPLER
 
 void dx10SamplerStateCache::CreateState(const StateDecs& desc, IDeviceState** ppIState)
 {
+    // A native-only sampler request indicates a caller reached the D3D11 state cache.
     if (HW.nativeOnly)
     {
         r5_audit::emitStopWithStack([](const char* line) { Msg("%s", line); }, "legacy_state");

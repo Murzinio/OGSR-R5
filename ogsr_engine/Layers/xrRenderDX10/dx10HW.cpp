@@ -38,6 +38,7 @@
 
 extern ENGINE_API int g_current_renderer;
 extern ENGINE_API bool g_r5_native;
+// The renderer number selects the R5 presenter. The separate native flag distinguishes its D3D12 paths.
 static bool usingR5() { return g_current_renderer == 5; }
 static bool usingNative() { return g_r5_native; }
 // Releases a swap chain that was kept because the GPU might still write it.
@@ -57,6 +58,7 @@ static unsigned long long nativePresents = 0;
 static bool liveOutputFormatLogged = false;
 static bool imguiDx11Active = false;
 
+// Checks the exact switch that disables importing the legacy world into the live renderer.
 static bool levelLiveNoImportRequested()
 {
     int argc = 0;
@@ -76,6 +78,7 @@ static bool levelLiveNoImportRequested()
     return false;
 }
 
+// Chooses the SDR swap-chain format, with BGRA available only in the opted-in native live configuration.
 static DXGI_FORMAT swapChainFormat()
 {
     if (!usingR5() || !usingNative() || !r5::levelPathCounters().disabled ||
@@ -111,9 +114,7 @@ static DXGI_FORMAT swapChainFormat()
 void fill_vid_mode_list(CHW* _hw);
 void free_vid_mode_list();
 
-// N6 M4 UI capture tap (worker H): external-linkage definitions, one copy
-// for the statically linked EXE. xrGame (Level.cpp, MainMenu.cpp) and D's
-// collector call into the bridge state below.
+// Shares one UI capture bridge between the game callbacks, draw collector and presenter.
 namespace level_ui_tap {
 bool collecting() { return level_ui_bridge::captureOpen(); }
 void fail(const char* token) { level_ui_bridge::fail(token ? token : "unknown"); }
@@ -345,8 +346,7 @@ void CHW::CreateDevice(HWND m_hWnd)
         }
         Msg("* R5 no-legacy probe: native core created and rolled back before attachLegacy (d3d11=0)");
 
-        // CPU startup needs only caps and display size. Swapchain, D3D11
-        // contexts, Tracy and ImGui belong to later batches and are not made.
+        // CPU-only startup needs adapter caps and display size. It returns before creating graphics and overlay state.
         noLegacy = true;
         FeatureLevel = D3D_FEATURE_LEVEL_11_0;
         m_ChainDesc.BufferDesc.Width = psCurrentVidMode[0];
@@ -550,8 +550,7 @@ void CHW::DestroyDevice()
     {
         // A failed drain is named and teardown goes on: destroy() decides what
         // may be released.
-        // Native hybrid still stops here: only native-only teardown knows what
-        // it must keep.
+        // A failed hybrid drain is fatal because only native-only teardown can retain in-flight resources.
         const HRESULT drained = r5::drain();
         if (!nativeOnly)
             R_CHK(drained);
@@ -776,6 +775,7 @@ void CHW::OnAppDeactivate()
 {
 }
 
+// Borrows a legacy context from the device pool. Native-only callers are reported and rejected.
 ID3D11DeviceContext* CHW::get_context(u32 context_id) const
 {
     ASSERT_FMT(context_id < R__NUM_CONTEXTS, "wrong context id: [%u]", context_id);
@@ -1078,6 +1078,7 @@ void CHW::ApplyWindowedMode()
     UpdateWindowProps(Device.m_hWnd);
 }
 
+// Returns a reference to the back-buffer surface used by the legacy render-target path.
 HRESULT CHW::AcquireBackBufferSurface(ID3D11Texture2D** ppSurface)
 {
     if (nativeOnly)
@@ -1092,6 +1093,7 @@ HRESULT CHW::AcquireBackBufferSurface(ID3D11Texture2D** ppSurface)
 
 namespace
 {
+// Classifies the frame for audit accounting, with loading taking precedence over menu or pause.
 r5_audit::Phase auditPhase()
 {
     if (!g_loading_events.empty() || load_screen_renderer.IsActive())
@@ -1109,6 +1111,7 @@ r5_audit::Phase auditPhase()
 // drain and teardown a shutdown takes, log what they report, and end the process.
 namespace
 {
+// Drains and tears down the presenter after an injected failure before ending the process.
 [[noreturn]] void faultExit(IDXGISwapChain2*& swapchain, HRESULT failure)
 {
     Msg("! R5FAULT fired=%s present_hr=0x%08x removed=0x%08x", r5::faultFired(), static_cast<unsigned>(failure),
@@ -1145,21 +1148,26 @@ namespace
 } // namespace
 #endif
 
+// Presents through the hardware adapter and clears the per-frame wait latch at the OnPresent handoff.
 void CHW::PresentSwapChain(u32 syncInterval, u32 flags)
 {
     if (!m_pSwapChain)
         return;
 
+    // Records the frame timing when the present wrapper exits.
     struct TimedPresent
     {
+        // Publishes the current device frame and precache state to the timing collector.
         ~TimedPresent()
         {
             r5_timing::presented(Device.dwFrame, g_pGameLevel && g_pGameLevel->bReady, Device.dwPrecacheFrame);
         }
     } timedPresent;
 
+    // Closes the optional frame audit when the present wrapper exits.
     struct AuditFrame
     {
+        // Publishes the classified phase if audit collection is enabled.
         ~AuditFrame()
         {
             if (r5_audit::enabled())
@@ -1243,6 +1251,7 @@ void CHW::PresentSwapChain(u32 syncInterval, u32 flags)
     level_ui_bridge::bypassPresent();
 }
 
+// Resizes the presentation buffers and stores the new dimensions for the next frame.
 void CHW::ResizeSwapChainBuffers(u32 width, u32 height)
 {
     if (!m_pSwapChain)

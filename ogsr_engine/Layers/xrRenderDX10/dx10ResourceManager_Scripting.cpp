@@ -452,7 +452,7 @@ static void* __cdecl luabind_allocator(luabind::memory_allocation_function_param
     return xr_realloc(non_const_pointer, size);
 }
 
-// CPU startup owns the allocator: every Lua VM (shader and game) needs it.
+// Installs the shared LuaBind allocator before either shader or game VM construction.
 void cpu_startup::installLuabindAllocator()
 {
     R_ASSERT(!luabind::allocator, "! luabind allocator installed twice");
@@ -460,6 +460,7 @@ void cpu_startup::installLuabindAllocator()
     luabind::allocator_parameter = nullptr;
 }
 
+// Checks the allocator hook before the CPU-only game factory diagnostic runs.
 bool cpu_startup::luabindAllocatorInstalled() { return luabind::allocator != nullptr; }
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////////

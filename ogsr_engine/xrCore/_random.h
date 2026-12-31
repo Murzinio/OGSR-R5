@@ -12,13 +12,14 @@ class CRandom final
 
 public:
     CRandom() = default;
+    // Constructs a generator at the supplied seed without reading system entropy.
     explicit CRandom(const u32 value) : generator(value) {} // no std::random_device
 
     // Whole generator state, for reference-mode comparisons and digests.
     [[nodiscard]] bool operator==(const CRandom& other) const { return generator == other.generator; }
     friend std::ostream& operator<<(std::ostream& out, const CRandom& random) { return out << random.generator; }
 
-    // Reseeds this thread's generator. Only the opt-in fixed simulation mode (ImmersionReplay) calls it.
+    // Restarts this generator at the reproducible sequence for the supplied seed.
     void seed(const u32 value) { generator.seed(value); }
 
     [[nodiscard]] inline s32 randI() { return nextValue(maxI); }
