@@ -64,6 +64,9 @@
 
 namespace level_grass_bridge
 {
+// Native velocity uses the previous packed benders; R4 keeps its history in the bend map.
+inline GRASS_BENDERS_GPU previousBenders{};
+
 
 // One precise LEVELGRASSREJECT row. The caller poisons the run on false.
 inline void rejectRow(const char* reason, bool pip, std::uint32_t object)
@@ -259,7 +262,7 @@ inline bool harvest(
         const bool interGrass = ps_r2_ls_flags_ext.test(R2FLAGEXT_SSFX_INTER_GRASS);
         const float benderWord = interGrass ? ps_ssfx_grass_interactive.y : 0.f;
         float setup[4] = {ps_ssfx_int_grass_params_1.x, ps_ssfx_int_grass_params_1.y,
-            ps_ssfx_int_grass_params_1.z, level_meadow::benderCount(benderWord)};
+            ps_ssfx_int_grass_params_1.z, std::min(level_meadow::benderCount(benderWord), static_cast<float>(level_meadow::kMaxSetupCount))};
         if (!std::isfinite(alphaRef) || alphaRef < 0.f || alphaRef > 1.f)
         {
             rejectRow("alpharef_range", pip, 0);
@@ -291,9 +294,9 @@ inline bool harvest(
         if (interGrass)
         {
             for (std::uint32_t i = 0; i < 16u; ++i)
-                detail::copy4(benders[i], grass_shader_data.pos[i]);
+                detail::copy4(benders[i], grass_benders_gpu.pos[i]);
             for (std::uint32_t i = 0; i < 16u; ++i)
-                detail::copy4(benders[16u + i], grass_shader_data.dir[i]);
+                detail::copy4(benders[16u + i], grass_benders_gpu.dir[i]);
             for (const auto& row : benders)
             {
                 if (!detail::finite4(row))

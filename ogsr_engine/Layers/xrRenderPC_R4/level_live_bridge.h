@@ -3803,9 +3803,12 @@ inline void commit(
                 {environment.wind_anim_old.x, environment.wind_anim_old.y, environment.wind_anim_old.z}};
             if (ps_r2_ls_flags_ext.test(R2FLAGEXT_SSFX_INTER_GRASS))
             {
-                static_assert(sizeof(grass_shader_data_old.pos) + sizeof(grass_shader_data_old.dir) == sizeof(previous.benders));
-                std::memcpy(previous.benders, &grass_shader_data_old.pos, sizeof(grass_shader_data_old.pos));
-                std::memcpy(previous.benders + 16, &grass_shader_data_old.dir, sizeof(grass_shader_data_old.dir));
+                constexpr size_t benderCount = level_meadow::kMaxSetupCount;
+                constexpr size_t packedBytes = benderCount * sizeof(Fvector4);
+                static_assert(2 * packedBytes == sizeof(previous.benders));
+                const auto& benders = level_grass_bridge::previousBenders;
+                std::memcpy(previous.benders, benders.pos, packedBytes);
+                std::memcpy(previous.benders + benderCount, benders.dir, packedBytes);
             }
             if (!level_wind_motion::valid(previous))
             {

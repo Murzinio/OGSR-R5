@@ -22,6 +22,8 @@ The three common fixes were carried onto the current upstream base by gpt-6.2-so
 | Long path support when cloning the FidelityFX SDK | `Update_Components.cmd` | On long checkout paths the clone silently skipped two headers and the build failed later | `8bd37bd0` |
 | Interactive grass bender history | `ogsr_engine/Layers/xrRenderPC_R4/r2_R_calculate.cpp` | Snapshot the positions and directions at the original OGSR point after the reset guard. The shared copy also supplies the previous-frame words for native velocity | `d327235ca`, regression in this commit |
 
+| Native grass velocity after the bend-map update | `ogsr_engine/Layers/xrRenderPC_R4/r2_R_calculate.cpp` and the grass/live bridges | Save the prior packed frame before upstream writes the next one. Native shaders still consume 16 pairs. | Step 5 DX12 compatibility |
+
 ## R5 diagnostics
 
 R4 frozen draw cleanup documented by GPT-6.2 Sol (gpt-6.2-sol), 31 December 2026.

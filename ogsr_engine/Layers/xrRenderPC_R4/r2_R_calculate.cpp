@@ -1,6 +1,5 @@
 #include "stdafx.h"
 #include "../../Include/r5_diag_gate.h"
-#include "../../Include/level_wind_motion.h"
 #include "../xrRender/r5_options.h"
 #include "../../Include/r5_audit.h"
 #include "../../xr_3da/ps_instance.h"
@@ -453,6 +452,7 @@ void CRender::Calculate()
         return;
 
     // this frame's benders for the grass and tree shaders (and the same ones last frame)
+    level_grass_bridge::previousBenders = grass_benders_gpu;
     g_pGamePersistent->GrassBendersFrame();
 
     const bool liveStatic = r5::liveStaticMode();
