@@ -1,14 +1,14 @@
 #pragma once
 
-// level_ui_shader.h — shared native UI flat display pass shader (N6 M4, A).
+// level_ui_shader.h — shared native UI flat display pass shader.
 //
 // Standalone header-only unit. No PCH, no engine, Windows, D3D or C++
 // standard library includes: one constexpr HLSL source string only.
-// Both the D3D12 native pass (r5_native_ui.h, A) and the D3D11 reference
-// (xrRenderPC_R4/r4_ui.h, C) compile this same source, so the two APIs run
+// Both the D3D12 native pass (r5_native_ui.h) and the D3D11 reference
+// (xrRenderPC_R4/r4_ui.h) compile this same source, so the two APIs run
 // pixel-identical math on the same adapter.
 //
-// Frozen contract (n6-m4): VSMain/PSMain, strict O3, shader model 5.0. IA
+// Frozen contract: VSMain/PSMain, strict O3, shader model 5.0. IA
 // POSITION0 float2 @0, COLOR0 R8G8B8A8_UNORM @8, TEXCOORD0 float2 @12.
 // b0 { float2 invSize; uint role; uint pad; } (16 bytes, both stages),
 // PS Texture2D t0 and sampler s0 (linear clamp, mip 0). VS maps
@@ -26,11 +26,11 @@
 // cull, scissor per draw, RGBA8 UNORM RT, RGB straight
 // SRC_ALPHA/INV_SRC_ALPHA ADD, alpha ONE/INV_SRC_ALPHA ADD.
 // No baked-in frame IDs or fixture assumptions.
-// Author: Muse Spark 1.3 (Meta, T3 Code)
 
 namespace level_ui
 {
 
+// One HLSL source compiled by both APIs; the role word selects the PS branch.
 inline constexpr char source[] = R"(
 cbuffer UiConstants : register(b0)
 {
