@@ -14,6 +14,7 @@ protected:
     FSlideWindowItem* xSWI;
 
 public:
+    // Exposes the normal-pass LOD windows while this progressive visual owns them.
     const FSlideWindowItem& normalWindows() const { return nSWI; }
     FProgressive();
     virtual ~FProgressive();

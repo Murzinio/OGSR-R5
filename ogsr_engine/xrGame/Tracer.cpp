@@ -36,6 +36,7 @@ CTracer::CTracer()
 
 CTracer::~CTracer() {}
 
+// Emits the camera-facing tracer cap to the selected vertex sink.
 template <class Push>
 IC void FillSprite_Circle(Push&& push, const Fvector& pos, const float width, const float length, u32 color)
 {
@@ -70,6 +71,7 @@ IC void FillSprite_Circle(Push&& push, const Fvector& pos, const float width, co
     push(b.x + pos.x, b.y + pos.y, b.z + pos.z, color, t_crcl.max.x, t_crcl.min.y); // 1.f,0.f);
 }
 
+// Emits the tracer body along its travel direction to the selected vertex sink.
 template <class Push>
 IC void FillSprite_Line(Push&& push, const Fvector& pos, const Fvector& dir, const float width, const float length, u32 color)
 {

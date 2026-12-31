@@ -27,6 +27,7 @@ void CPSLibrary::LoadAll()
         }
     }
 
+    // Live Vulkan uses the particle definitions without instantiating legacy particle shaders.
     if (!vk_game::live || level_backend::collecting())
         for (auto& pair : m_PEDs)
             pair.second->CreateShader();

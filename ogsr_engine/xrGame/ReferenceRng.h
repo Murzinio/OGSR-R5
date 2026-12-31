@@ -1,16 +1,14 @@
-// Private ::Random stream for a step that runs on a pool worker in the immersion reference replay.
-// Author: Claude Sonnet 5.6 (claude-sonnet-5-6, Claude Code).
+// Deterministic task execution helpers for immersion reference replay.
 #pragma once
 
 #include "ImmersionReplay.h"
 
-// -immersion_reference only: a worker thread's thread-local ::Random is seeded from OS entropy, and which
-// worker runs a job varies with timing. The guard swaps the calling thread's generator for a stream seeded
-// with `seed` for the guard's lifetime and restores it after, so the step neither perturbs nor reads any
-// thread's shared stream. Without the reference flag the constructor does nothing.
+// Gives a reference task its own sequence regardless of which thread runs it.
+// The guard borrows the calling thread's RNG only for the lifetime of the task.
 class CReferenceRng
 {
 public:
+    // Saves the current thread's generator and installs the supplied seed during reference replay.
     explicit CReferenceRng(u32 seed) : m_active(ImmersionReplay::ReferenceActive())
     {
         if (m_active)
@@ -19,6 +17,7 @@ public:
             Random.seed(seed);
         }
     }
+    // Restores the saved generator on the same thread before the next task can draw from it.
     ~CReferenceRng()
     {
         if (m_active)
@@ -36,9 +35,8 @@ private:
     CRandom* m_saved = nullptr;
 };
 
-// Reference replay only: a task the engine joins at frame end runs here instead, on the submitting thread, so
-// it reads this tick's state and its results are complete before the caller goes on. One log line per tick
-// that ran any (written when the next such tick starts): their number and total cost.
+// Runs the reference task synchronously so it reads this tick's state before the caller continues.
+// The next tick observed by this specialization logs the previous tick's call count and time in milliseconds.
 template <class Task>
 void RunReferenceInline(const Task& task)
 {

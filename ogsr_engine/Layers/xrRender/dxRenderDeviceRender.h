@@ -14,6 +14,7 @@ extern dxRenderDeviceRender* g_collectDeviceRender;
 class dxRenderDeviceRender : public IRenderDeviceRender
 {
 public:
+    // Uses the collector's CPU resource device when present. Other callers require the active R4 device.
     static dxRenderDeviceRender& Instance()
     {
         return g_collectDeviceRender ? *g_collectDeviceRender : *smart_cast<dxRenderDeviceRender*>(Device.m_pRender);

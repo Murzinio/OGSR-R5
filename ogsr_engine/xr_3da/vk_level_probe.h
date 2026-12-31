@@ -1,7 +1,5 @@
 #pragma once
-// N1 engine filesystem adapter for the portable level reader (Include/level_reader.h).
-//
-// Author: Claude Sonnet 5.5 (claude-sonnet-5-5, Claude Code), 13 December 2026.
+// Device-free engine filesystem adapter for the portable level reader in Include/level_reader.h.
 //
 // Opt-in command line:  xrEngine.exe -vk_level_probe <level folder name> [-vk_level_probe_dump]
 // Runs from WinMain right after Core and settings are initialised and BEFORE any device, window
@@ -52,15 +50,17 @@ using level_reader::cli::conflictingSwitch;
 using level_reader::cli::hasFlag;
 using level_reader::cli::validName;
 
+// Owns the four level source buffers and their expected VFS sizes during one load cycle.
 struct Sources {
     std::vector<uint8_t> bytes[4];
     uint32_t fsSize[4] = {0, 0, 0, 0};
+    // Releases the source storage before testing that the decoded level owns everything it retained.
     void release() {
         for (auto& b : bytes) std::vector<uint8_t>().swap(b);
     }
 };
 
-// Copies one file through the engine FS into owned memory and closes the reader.
+// Copies a nonempty VFS file into owned memory after verifying the reader length against the file entry.
 inline bool readFile(const char* name, std::vector<uint8_t>& out, uint32_t& fsSize, std::string& err) {
     string_path full;
     const auto* meta = FS.exist(full, fsgame::level, name);
@@ -89,6 +89,7 @@ inline bool readFile(const char* name, std::vector<uint8_t>& out, uint32_t& fsSi
     return ok;
 }
 
+// Loads all four probe inputs, returning the first read error without attempting decode.
 inline bool loadSources(Sources& s, std::string& err) {
     for (int i = 0; i < 4; ++i)
         if (!readFile(kFiles[i], s.bytes[i], s.fsSize[i], err)) return false;
@@ -127,7 +128,8 @@ inline bool selectLevel(const std::string& name, std::string& err) {
     return true;
 }
 
-// Raw copies for an independent validator. Never overwrites.
+// Writes raw input copies for the offline validator without replacing existing files.
+// Returns false on an I/O error. Copies already created are retained.
 inline bool dumpCopies(const std::string& name, const Sources& s, std::string& err) {
     string_path root;
     FS.update_path(root, fsgame::app_data_root, "vk_level_probe\\");
@@ -172,15 +174,14 @@ inline bool dumpCopies(const std::string& name, const Sources& s, std::string& e
     return true;
 }
 
+// Logs the expected and actual byte lengths and source digests for one input.
 inline void logSource(int load, int i, const std::vector<uint8_t>& b, uint32_t fsSize, uint64_t fnv, const std::string& sha) {
     Msg("LEVELPROBE load=%d source %s length=%llu fs_size=%u fnv=%s sha256=%s", load, kFiles[i], static_cast<unsigned long long>(b.size()), fsSize,
         level_reader::hex16(fnv).c_str(), sha.c_str());
 }
 
-// One complete load pass in its own scope: fresh readers, owned copy, decode, readers gone,
-// retained-bytes proof, then the LEVELCAT block and the VKGRAPH line. The decoded Level is
-// destroyed when this function returns, so the caller's "LEVELCAT unload" is truthful. Only the
-// compact PassSummary survives.
+// Loads and decodes one fresh level, then verifies its retained data after releasing the source buffers.
+// Only the summary survives the cycle. The caller can log unload once this function returns.
 inline bool runCycle(int load, bool dump, const std::string& name, level_reader::PassSummary& summary, std::string& err, int& exitCode) {
     exitCode = 3;
     level_reader::Level level;
@@ -256,12 +257,13 @@ inline void logLevelFolders() {
     if (!underground.empty()) Msg("LEVELPROBE candidate underground=%s", underground.c_str());
 }
 
+// Logs the probe error and returns its nonzero exit code to startup.
 inline int fail(const char* what, const std::string& why, int code) {
     Msg("LEVELPROBE error %s: %s", what, why.c_str());
     return code;
 }
 
-// Entry point from WinMain. Returns the process exit code.
+// Validates the probe options, runs two independent load cycles and returns success only when their summaries match.
 inline int Run(const char* cmd) {
     const bool probe = hasFlag(cmd, "-vk_level_probe");
     const bool dump = hasFlag(cmd, "-vk_level_probe_dump");

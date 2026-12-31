@@ -117,8 +117,7 @@ void CCF_Skeleton::BuildState()
     IRenderVisual* pVisual = owner->Visual();
     IKinematics* K = PKinematics(pVisual);
 
-    // Immersion reference replay: the skeletons are posed for this tick before Render, so a ray test during
-    // Render (light tracker) must not recompute what was drawn. Ordinary play keeps the forced recompute.
+    // Keep the pose prepared for this reference tick so a render-time ray query cannot change the drawn skeleton.
     if (!(vk_startup::options.pinsReferencePose() && ImmersionReplay::ReferenceActive()))
         K->CalculateBones_Invalidate();
     K->CalculateBones(TRUE);

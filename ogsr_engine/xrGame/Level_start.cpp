@@ -71,6 +71,7 @@ bool CLevel::net_start1()
 
         typedef IGame_Persistent::params params;
         params& p = g_pGamePersistent->m_game_params;
+        // Vulkan startup requires an explicit single-player ALife new-game or load request before server creation.
         if (vk_game::selected && (!*p.m_game_or_spawn || xr_strcmp(p.m_game_type, "single")
             || xr_strcmp(p.m_alife, "alife") || (xr_strcmp(p.m_new_or_load, "load") && xr_strcmp(p.m_new_or_load, "new"))))
         {

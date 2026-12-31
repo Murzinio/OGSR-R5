@@ -20,7 +20,7 @@ public:
     CTracer();
     ~CTracer();
 
-    // out: keep the vertices instead of drawing them (vk_collect).
+    // Emits the tracer body and cap. A supplied output vector receives the vertices without issuing UI primitives.
     void Render(const Fvector& pos, const Fvector& center, const Fvector& dir, float length, float width, u8 colorID,
         std::vector<level_particles::Vertex>* out = nullptr);
 };

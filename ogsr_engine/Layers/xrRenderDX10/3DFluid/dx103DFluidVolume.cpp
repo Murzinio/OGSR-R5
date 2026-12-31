@@ -46,6 +46,7 @@ void dx103DFluidVolume::Render(CBackend& cmd_list, float, bool) // LOD - Level O
     if (!ps_r2_ls_flags.test(R3FLAG_VOLUMETRIC_SMOKE))
         return;
 
+    // Count one enabled fluid volume before its internal rendering passes.
     r4counts::add(r4counts::fluidVolumes);
 
     //	Render debug box

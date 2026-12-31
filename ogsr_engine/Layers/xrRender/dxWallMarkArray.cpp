@@ -38,6 +38,7 @@ ref_shader* dxWallMarkArray::dxGenerateWallmark(const Fvector& at)
     const s32 count = static_cast<s32>(m_CollideMarks.size());
     if (!ImmersionReplay::ReferenceActive())
         return &m_CollideMarks[::Random.randI(0, count)];
+    // Seed each reference mark from its world position so worker scheduling cannot shift its texture choice.
     CRandom local;
     local.seed(wallmarkSeed(at));
     return &m_CollideMarks[local.randI(0, count)];

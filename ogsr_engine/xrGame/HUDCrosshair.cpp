@@ -43,6 +43,7 @@ void CHUDCrosshair::SetDispersion(float disp)
     const Fvector R = {VIEWPORT_NEAR * _sin(disp), 0.f, VIEWPORT_NEAR};
     Device.mProject.transform(r, R);
 
+    // Convert normalized dispersion using the active renderer extent, including when Vulkan has no R4 target.
     const float radius_pixels = _abs(r.x) * float(::Render->get_view_extent().x) / 2.0f;
     //	clamp(radius_pixels, min_radius, max_radius);
     target_radius = radius_pixels;

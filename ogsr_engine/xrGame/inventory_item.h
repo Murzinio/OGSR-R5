@@ -218,7 +218,8 @@ protected:
     virtual void UpdateXForm();
 
 public:
-    void ReferenceUpdateXForm() { UpdateXForm(); } // ImmersionReplay::StepReferenceSkeletons
+    // Refreshes the item transform before reference skeleton stepping and particle attachment sampling.
+    void ReferenceUpdateXForm() { UpdateXForm(); }
 
 protected:
 

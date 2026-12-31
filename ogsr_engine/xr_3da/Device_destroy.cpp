@@ -69,9 +69,7 @@ void CRenderDevice::Reset(bool precache)
 
     if (vk_game::live && vk_startup::options.collect)
     {
-        // vid_restart can run after the actor camera update. Vulkan only
-        // resizes the swapchain. _SetupStates would replace the live projection
-        // with identity, and PreCache would rotate the camera for 20 frames.
+        // Resize the live Vulkan swap chain without resetting the actor projection or starting the R4 precache camera sweep.
         const u32 oldWidth = dwWidth, oldHeight = dwHeight;
         m_pRender->Reset(m_hWnd, dwWidth, dwHeight, fWidth_2, fHeight_2);
         seqDeviceReset.Process(rp_DeviceReset);

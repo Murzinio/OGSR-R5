@@ -149,6 +149,7 @@ void dxRender_Visual::Load(const char* N, IReader* data, u32)
 
         if (hdr.shader_id)
         {
+            // The native-only visual retains its shader ID without creating a legacy shader wrapper.
             if (!vk_game::live || level_backend::collecting()) shader = ::RImplementation.getShader(hdr.shader_id);
             dbg_shader_id = hdr.shader_id;
         }
@@ -184,9 +185,7 @@ void dxRender_Visual::Copy(dxRender_Visual* pFrom)
     PCOPY(vis);
     PCOPY(dbg_name);
     PCOPY(IsHudVisual);
-    // N7 M1: Load keeps the shader id or the replaced shader name + texture
-    // list in the dbg_* fields on both paths; clones retain all three only
-    // in the -level_static_inputs mode (Mistral Vibe, mistral-large-4-0).
+    // Static-input capture needs the source shader ID or replacement shader and textures on cloned visuals.
     if (vk_startup::options.staticInputs)
     {
         PCOPY(dbg_shader_name);

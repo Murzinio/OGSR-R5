@@ -12,7 +12,7 @@
 #include "../../xr_3da/vk_startup.h"
 #include "../../xrGame/ImmersionReplay.h"
 
-// -r4_still_wind. Only shader constants change: collection and caster streams read the environment.
+// Freezes wind shader inputs during an opted-in R4 reference replay. Collection and caster streams keep the live environment values.
 static bool still_wind()
 {
     if (!vk_startup::options.r4StillWind)

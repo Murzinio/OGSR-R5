@@ -42,6 +42,7 @@ bool CLevel::net_start_client2()
     Server->create_direct_client();
 
     connected_to_server = Connect2Server(*m_caClientOptions);
+    // Publish connection failure for the Vulkan loading loop to stop the pending startup.
     if (vk_game::selected && !connected_to_server)
     {
         Msg("! R5VK game could not connect to the local level server");
@@ -140,6 +141,7 @@ bool CLevel::net_start_client6()
         if (g_hud)
             g_hud->OnConnected();
 
+        // Live Vulkan completes startup without waiting at the R4 keypress screen.
         if (!psActorFlags.test(AF_KEYPRESS_ON_START) || vk_game::live)
             pApp->LoadForceFinish();
         g_pGamePersistent->LoadTitle("st_client_synchronising");

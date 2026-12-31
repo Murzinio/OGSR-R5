@@ -107,7 +107,7 @@ void IGame_Persistent::OnGameStart()
 {
     LoadTitle("st_prefetching_objects");
 
-    // Animated world models have no Vulkan service at the loading boundary.
+    // Skip legacy world-model prefetch when Vulkan owns startup.
     if (vk_game::selected)
     {
         Msg("R5VK deferring world object and model prefetch");
@@ -287,8 +287,7 @@ void IGame_Persistent::GrassBendersUpdate(const u16 id, size_t& data_idx, u32& d
 
     ZoneScoped;
 
-    // Reference mode: no wait, every call checks. The wait is a ::Random draw counted in device frames and set
-    // before the reference start, so two renderers would check in different frames.
+    // Reference replay checks on every call so a random frame delay inherited from loading cannot shift the update.
     const bool reference = ImmersionReplay::ReferenceActive();
     if (reference && data_idx && !GrassBenderFind(data_idx, id))
         data_idx = 0; // an explosion took the slot
