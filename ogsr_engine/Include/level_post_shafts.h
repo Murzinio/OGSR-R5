@@ -6,6 +6,10 @@
 #include <cstddef>
 #include <cstdint>
 
+// R4 sunshaft enable decision plus the OGSE blur and final CPU inputs.
+// r4Decision replays the R4 gates: heatvision, a disabled setting, or
+// a non-OGSE mode skip the stage. BlurInputs carries the view-projection
+// rows and sun vectors the radial pass integrates along.
 namespace level_post_shafts
 {
 struct Extent

@@ -5,6 +5,9 @@
 
 #include <string_view>
 
+// CPU side of the R4 bloom build (ogsr_bloom.ps): grade parameters,
+// validation and grading helpers. valid() rejects a non-finite grade
+// before any pass runs; gradeBlack() covers the masked combine input.
 
 namespace level_post_bloom
 {
