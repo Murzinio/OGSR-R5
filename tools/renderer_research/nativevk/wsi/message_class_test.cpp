@@ -1,5 +1,5 @@
 // CPU test of the debug message classification.
-// Author: Claude Sonnet 5.6 (claude-sonnet-5-6, Claude Code).
+// Runs every case with and without performance counting; nonzero exit on failure.
 #include "message_class.h"
 
 #include <cstdio>
@@ -31,7 +31,7 @@ int main() {
   const char *loader = vkwsi::kLoaderMessageId;
 
   int failures = 0;
-  auto check = [&](int line, MessageClass got, MessageClass want) {
+  auto check = [&](int line, MessageClass got, MessageClass want) {  // Records one mismatch; runs on so all cases report.
     if (got != want) {
       std::printf("line %d: got %d, want %d\n", line, static_cast<int>(got), static_cast<int>(want));
       ++failures;
