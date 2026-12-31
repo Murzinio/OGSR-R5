@@ -13,6 +13,7 @@
 // of ogsr_blur.ps use different filters and are outside this reference.
 namespace level_post_blur
 {
+// Pixel extent; pixelCount is the tightly packed RGBA texel count.
 struct Extent
 {
     std::uint32_t width;
@@ -21,6 +22,7 @@ struct Extent
     constexpr std::size_t pixelCount() const { return std::size_t{width} * height; }
 };
 
+// Blur chain images: main input, half/quarter/eighth intermediates and outputs.
 enum class Image
 {
     postLensMain,
@@ -29,6 +31,7 @@ enum class Image
     blurH8, blur8,
 };
 
+// One blur draw: source and destination images with R4 params.
 struct Pass
 {
     Image source;
@@ -38,9 +41,11 @@ struct Pass
     std::array<float, 4> r4Params;
 };
 
+// Six draws, one pair per divisor.
 using Passes = std::array<Pass, 6>;
 
-// Isolated GPU fixture shared with the CPU reference test.
+// Isolated GPU fixture shared with the CPU reference test: 32x24 target,
+// probe pixel at (15, 11), dim 1.0 or bright 32.0.
 inline constexpr Extent traceExtent{32, 24};
 inline constexpr std::uint32_t traceX = 15;
 inline constexpr std::uint32_t traceY = 11;
@@ -73,6 +78,7 @@ inline constexpr std::optional<Passes> makePasses(Extent display, bool rendering
     return passes;
 }
 
+// Tap vector, RGBA pixel, 16 taps and the 1/16 average weight.
 using Offset = std::array<float, 2>;
 using Pixel = std::array<float, 4>;
 inline constexpr std::size_t tapCount = 16;
@@ -97,6 +103,7 @@ inline constexpr auto tapOffsets = []
     return offsets;
 }();
 
+// UV-space blur scale for one pixel from the IGN noise field.
 inline Offset tapScale(float u, float v, Extent display)
 {
     const auto frac = [](float x) { return x - std::floor(x); };
@@ -107,6 +114,7 @@ inline Offset tapScale(float u, float v, Extent display)
     return {radius / width, radius / height};
 }
 
+// Draw conversion: quantized R4 UNORM or unsaturated FP16 oracle.
 enum class TargetFormat
 {
     rgba8Unorm,  // R4 writes quantized UNORM at both draws of every pair.
