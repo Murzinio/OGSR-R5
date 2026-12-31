@@ -64,6 +64,7 @@ DIRECTORY_FLAGS = ("-r4_attach_dump_dir", "-level_live_dir", "-level_ui_dir")
 NEGATIVE_FLAGS = ("-r5_somit", "-r5_vis_digest_neg")
 
 
+# One rejected run input; carries the reason no judgement is possible.
 class Rejected(Exception):
     pass
 

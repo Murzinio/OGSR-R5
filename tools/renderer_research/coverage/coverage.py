@@ -62,12 +62,15 @@ def line_count(path):
 
 def native_counts(rows, directory, dev, play, view, errors):
     """Counts for one view of one play. A missing source fails closed."""
+    # Rows of one tag for this device frame, play and view.
     def select(tag):
         return [r for r in rows.get(tag, []) if r[:3] == [str(dev), str(play), view]]
 
+    # Rows of one tag keyed by device frame and view only.
     def keyed(tag):  # rows keyed by device frame and view only
         return [r for r in rows.get(tag, []) if r[:2] == [str(dev), view]]
 
+    # The one row of a tag as an int field; a missing or duplicate row fails.
     def single(tag, index, select=select):
         found = select(tag)
         if len(found) != 1:

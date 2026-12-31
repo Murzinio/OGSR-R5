@@ -145,6 +145,7 @@ class LevelActorTests(unittest.TestCase):
                 report = json.load(fh)
         return code, report
 
+    # The default scenario passes: frames, lifetime, generation and appearances reported.
     def test_happy_path(self):
         with tempfile.TemporaryDirectory() as tmp:
             s = make_scenario(tmp)
@@ -166,6 +167,7 @@ class LevelActorTests(unittest.TestCase):
         self.assertEqual(by_play[10]["target_draws"], 1)
         self.assertEqual(by_play[10]["max_target_bones"], 2)
 
+    # A LEVELACTOR row with verb 'spawn' fails as malformed.
     def test_malformed_levelactor(self):
         with tempfile.TemporaryDirectory() as tmp:
             s = make_scenario(tmp, extra_log=[ts(f"LEVELACTOR {ADD_DEV} spawn {TARGET} 1")])
@@ -173,6 +175,7 @@ class LevelActorTests(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("malformed LEVELACTOR", rep["error"])
 
+    # A second add at dev 12 fails: exactly one add and one remove required.
     def test_extra_add_for_target(self):
         with tempfile.TemporaryDirectory() as tmp:
             s = make_scenario(tmp, extra_log=[ts(f"LEVELACTOR 12 add {TARGET} {LIFETIME}")])
@@ -180,6 +183,7 @@ class LevelActorTests(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("exactly one add and one remove", rep["error"])
 
+    # Remove lifetime 2 against add lifetime fails as stale.
     def test_stale_lifetime(self):
         with tempfile.TemporaryDirectory() as tmp:
             s = make_scenario(tmp, remove_life=2)
@@ -187,12 +191,14 @@ class LevelActorTests(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("stale lifetime", rep["error"])
 
+    # Swapped add/remove device frames fail the ordering rule.
     def test_remove_before_add(self):
         with tempfile.TemporaryDirectory() as tmp:
             s = make_scenario(tmp, add_dev=REMOVE_DEV, remove_dev=ADD_DEV)
             code, rep = self.run_cli(s["log"], s["dump"])
         self.assertEqual(code, 1)
 
+    # A LEVELLIFE unload between add and remove fails the lifecycle.
     def test_unload_between(self):
         with tempfile.TemporaryDirectory() as tmp:
             s = make_scenario(tmp, extra_log=[ts("LEVELLIFE unload gen=1 buffers=0")])
@@ -200,6 +206,7 @@ class LevelActorTests(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("unload between", rep["error"])
 
+    # A target draw in the before sample fails as outside the interval.
     def test_target_draw_outside_interval(self):
         with tempfile.TemporaryDirectory() as tmp:
             s = make_scenario(tmp, before_target=True)
@@ -207,6 +214,7 @@ class LevelActorTests(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("outside registration interval", rep["error"])
 
+    # No target rows inside the interval fails: a mere visibility gap.
     def test_visibility_gap_rejected(self):
         with tempfile.TemporaryDirectory() as tmp:
             s = make_scenario(tmp, target_rows_inside=False)
@@ -214,6 +222,7 @@ class LevelActorTests(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("visibility gap", rep["error"])
 
+    # Inside draws with boneCount 1 only fail the strict witness rule.
     def test_no_multibone_draw(self):
         with tempfile.TemporaryDirectory() as tmp:
             s = make_scenario(tmp, inside_bones=1)
@@ -221,6 +230,7 @@ class LevelActorTests(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn(">1 bones", rep["error"])
 
+    # No target pixel in main.id.raw fails the strict interior witness.
     def test_no_target_pixel(self):
         with tempfile.TemporaryDirectory() as tmp:
             s = make_scenario(tmp, pixel=False)
@@ -228,6 +238,7 @@ class LevelActorTests(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("strict interior witness", rep["error"])
 
+    # Pixels only on single-bone rows do not witness the interval.
     def test_pixel_only_on_singlebone_row_insufficient(self):
         with tempfile.TemporaryDirectory() as tmp:
             s = make_scenario(tmp, single_bone_pixel_only=True)
@@ -235,6 +246,7 @@ class LevelActorTests(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("strict interior witness", rep["error"])
 
+    # LEVELSKIN history 5 against the rows' sum fails the history check.
     def test_history_sum_mismatch(self):
         with tempfile.TemporaryDirectory() as tmp:
             s = make_scenario(tmp, hist_override=5)
@@ -242,6 +254,7 @@ class LevelActorTests(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("history row sum", rep["error"])
 
+    # A target row with lifetime 9 fails against the actor lifetime.
     def test_target_row_stale_lifetime(self):
         with tempfile.TemporaryDirectory() as tmp:
             s = make_scenario(tmp, row_life=9)
@@ -249,6 +262,7 @@ class LevelActorTests(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("lifetime", rep["error"])
 
+    # A target row with generation 5 fails against the view generation.
     def test_target_row_wrong_generation(self):
         with tempfile.TemporaryDirectory() as tmp:
             s = make_scenario(tmp, row_gen=5)
@@ -256,6 +270,7 @@ class LevelActorTests(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("generation", rep["error"])
 
+    # Plays 9 and 1020 order numerically, not as folder names.
     def test_first_last_appearance_numeric_not_lexicographic(self):
         # Lexicographic folder order would list f1020 before f9.
         with tempfile.TemporaryDirectory() as tmp:
@@ -267,6 +282,7 @@ class LevelActorTests(unittest.TestCase):
         self.assertEqual(rep["last_appearance"], {"play": 1020, "dev": 1020})
 
 
+    # LEVELSKIN selected 99 against the .skin draw count fails.
     def test_selected_count_mismatch(self):
         with tempfile.TemporaryDirectory() as tmp:
             s = make_scenario(tmp, sel_override=99)
@@ -274,12 +290,14 @@ class LevelActorTests(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("selected", rep["error"])
 
+    # A truncated .skin receipt fails its exact framing.
     def test_bad_skin_framing(self):
         with tempfile.TemporaryDirectory() as tmp:
             s = make_scenario(tmp, truncate_skin=True)
             code, rep = self.run_cli(s["log"], s["dump"])
         self.assertEqual(code, 1)
 
+    # Remove at the final main dev fails the strict bracketing rule.
     def test_not_bracketed_after_final(self):
         with tempfile.TemporaryDirectory() as tmp:
             s = make_scenario(tmp, last_main=REMOVE_DEV)  # remove == final main dev
@@ -287,6 +305,7 @@ class LevelActorTests(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("bracketed", rep["error"])
 
+    # Dropping the after sample fails: one is required.
     def test_missing_after_sample(self):
         with tempfile.TemporaryDirectory() as tmp:
             s = make_scenario(tmp, drop_after=True)
@@ -294,6 +313,7 @@ class LevelActorTests(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("after remove", rep["error"])
 
+    # A generation change at dev 12 inside the interval fails.
     def test_generation_change_inside(self):
         with tempfile.TemporaryDirectory() as tmp:
             s = make_scenario(tmp)
@@ -319,10 +339,12 @@ class KeyDigestReferenceTests(unittest.TestCase):
     """skin_key_digest checked against an independent reference over distinct
     fields; expected digests never come from the function under test."""
 
+    # skin_key_digest matches the independent reference on distinct rows.
     def test_matches_independent_reference_distinct_fields(self):
         rows = [distinct_row(0, 7, 1), distinct_row(1, TARGET, 3), distinct_row(2, 9, 2)]
         self.assertEqual(la.skin_key_digest(rows), ref_key_digest(rows))
 
+    # Words 6,7,13,14,31,46,71 (mesh/history/gen/previous) leave the digest unchanged.
     def test_mesh_history_generation_and_previous_excluded(self):
         base = distinct_row(0, TARGET, 2)
         for idx in (6, 7, 13, 14, 31, 46, 71):  # meshLo meshHi history generation previous[0] previous[15] prevPalette[0]
@@ -331,6 +353,7 @@ class KeyDigestReferenceTests(unittest.TestCase):
             self.assertEqual(la.skin_key_digest([base]), la.skin_key_digest([tuple(changed)]),
                              f"word {idx} must not affect key digest")
 
+    # Header, world and palette key words each change the digest when altered.
     def test_key_fields_included(self):
         base = distinct_row(0, TARGET, 2)
         for idx in (0, 1, 2, 3, 4, 5, 8, 9, 10, 11, 12, 15, 30, 47, 70):  # header key words, world[0], world[15], palette[0], palette[last]

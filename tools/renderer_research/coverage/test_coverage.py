@@ -103,51 +103,63 @@ class CoverageTest(unittest.TestCase):
     def without(self, prefix):
         self.rows = [r for r in self.rows if not r.startswith(prefix)]
 
+    # The complete synthetic fixture produces no coverage errors.
     def test_complete_fixture_passes(self):
         self.assertEqual(self.errors(), [])
 
+    # main.issued cut to one draw fails static_immediate R4 2 native 1.
     def test_missing_static_draw(self):
         (self.directory / "main.issued").write_text("0\n")
         self.assertFails("p5 main: static_immediate: R4 2 native 1")
 
+    # An empty main.emit fails the emissive pass check.
     def test_missing_emissive_draw(self):
         (self.directory / "main.emit").write_bytes(b"")
         self.assertFails("emissive_and_its_bloom_target")
 
+    # Removing LEVELTRANSDRAW rows fails with 0 rows found.
     def test_missing_transparent_draw(self):
         self.without("LEVELTRANSDRAW")
         self.assertFails("LEVELTRANSDRAW has 0 rows")
 
+    # Removing LEVELMEADOW rows fails the detail_grass count.
     def test_missing_meadow_row(self):
         self.without("LEVELMEADOW")
         self.assertFails("detail_grass")
 
+    # A second LEVELPARTDRAW row fails: 2 rows for 1 draw.
     def test_duplicated_draw(self):
         self.rows.append("LEVELPARTDRAW 262 5 main 1 1")
         self.assertFails("LEVELPARTDRAW has 2 rows")
 
+    # LEVELWMARK rows moved to pip leave main without its row.
     def test_pip_rows_do_not_satisfy_main(self):
         self.rows = [r.replace("LEVELWMARK 262 5 main", "LEVELWMARK 262 5 pip") for r in self.rows]
         self.assertFails("LEVELWMARK expected one row")
 
+    # issued=0 against captured draws=1 fails the flare check.
     def test_omitted_flare_draw(self):
         self.rows = [r.replace("issued=1", "issued=0") for r in self.rows]
         self.assertFails("flare captured draws=1 but issued 0")
 
+    # Missing LEVELFLARE and LEVELCAS rows each fail closed.
     def test_absent_flare_and_cas_rows_fail_closed(self):
         self.without("LEVELFLARE")
         self.without("LEVELCAS")
         self.assertFails("LEVELFLARE expected one row")
         self.assertFails("LEVELCAS expected one row")
 
+    # Replacing the static digest with e*16 fails static identity.
     def test_static_identity(self):
         self.rows[0] = self.rows[0].replace(DIGEST, "e" * 16)
         self.assertFails("static identity")
 
+    # LEVELEQUIP count 0 fails hud_hands_and_equipment R4 2 native 1.
     def test_missing_hud_draw(self):
         self.rows = [r.replace("LEVELEQUIP 262 5 main 1", "LEVELEQUIP 262 5 main 0") for r in self.rows]
         self.assertFails("hud_hands_and_equipment: R4 2 native 1")
 
+    # Replacing the skin digest with e*16 fails skin identity.
     def test_skin_identity(self):
         self.rows = [r.replace("LEVELSKIN 262 main 0 0 aa " + DIGEST, "LEVELSKIN 262 main 0 0 aa " + "e" * 16)
                      for r in self.rows]
@@ -155,6 +167,7 @@ class CoverageTest(unittest.TestCase):
 
     # Run one posed-stream case (native versus control draws).
     def pose_case(self, native_objects, control_objects):
+        # Pack synthetic receipt rows (header plus zeroed payloads) as words.
         def receipt(objects):
             rows = [[n, obj, 1, 7, 0, 2, 1, 0, 0, 3, 3, 1, 1, 1, 1] + [0] * 32 + [0] * 24
                     for n, obj in enumerate(objects)]
@@ -171,49 +184,61 @@ class CoverageTest(unittest.TestCase):
                                 control_dump=self.root / "control")[0]
         return [e for e in errors if "skin" in e and "identity" in e or "control draws" in e]
 
+    # Native [1,2,3] against control [1,3]: pose differs, all draws issued.
     def test_pose_difference_with_all_draws_passes(self):
         self.assertEqual(self.pose_case([1, 2, 3], [1, 3]), [])
 
+    # Control object 2 absent natively reports 1 missing, objects [2].
     def test_control_draw_missing_natively(self):
         self.assertIn("1 missing, objects [2]", self.pose_case([1, 3], [1, 2])[0])
 
+    # Native order [2,1] against control [1,2] fails the order rule.
     def test_control_draw_order(self):
         self.assertIn("not issued in order", self.pose_case([2, 1], [1, 2])[0])
 
+    # One declared unissued wallmark draw is accounted exactly, not waived.
     def test_known_unissued_is_exact(self):
         self.mapping["unissued"] = {"main": {"wallmarks": {"count": 1}}}
         self.assertFails("wallmarks: R4 1 native 1 known unissued 1")
 
+    # An added pip R4PASS scope is reconciled as its own view.
     def test_pip_view_is_reconciled(self):
         self.r4 = self.r4.replace("R4PASS end", "R4PASS evt 0 seq=900-901 view=pip ctx=9 kind=imm thr=1 "
                                   "depth=0 draws=4 incl=4 dsgraph_render_static\nR4PASS end")
         self.assertFails("p5 pip:")
 
+    # DEFER_RAIN at draws=3 against a zero mapping fails as zero-count scope.
     def test_zero_count_scope_gaining_a_draw(self):
         self.r4 = self.r4.replace("draws=0 incl=0 DEFER_RAIN", "draws=3 incl=3 DEFER_RAIN")
         self.assertFails("zero-count scope DEFER_RAIN")
 
+    # Renaming DEFER_RAIN away fails: the zero scope never appears.
     def test_zero_count_scope_vanishing(self):
         self.r4 = self.r4.replace("DEFER_RAIN", "OTHER")
         self.assertFails("never appears")
 
+    # Dropping the SKY_RENDER mapping fails its draws as unmapped.
     def test_unmapped_scope(self):
         self.mapping["passes"] = [p for p in self.mapping["passes"] if not p["r4"].startswith("SKY_RENDER")]
         self.assertFails("unmapped R4 scope SKY_RENDER")
 
+    # A 4-byte zero main.sky.raw fails as a blank pass output.
     def test_blank_pass_output(self):
         (self.directory / "main.sky.raw").write_bytes(bytes(4))
         self.assertFails("blank main.sky.raw")
 
+    # An unlisted main.newstream receipt fails as unknown.
     def test_unknown_native_receipt(self):
         (self.directory / "main.newstream").write_bytes(b"x")
         self.assertFails("unknown native receipt")
 
+    # One R5HISTFAULT row fails an otherwise complete run.
     def test_history_fault_row_fails_a_complete_run(self):
         self.assertEqual(self.errors(), [])
         self.rows.append("R5HISTFAULT 262 5 pip_into_main_history")
         self.assertEqual(self.errors(), ["R5HISTFAULT: 1 rows, PiP was written into main history"])
 
+    # Checking play 20 without its R4PASS block reports the missing block.
     def test_missing_play(self):
         self.assertIn("p20: no R4 pass inventory block",
                       coverage.check(self.mapping, self.r4, "", self.root, (20,))[0])

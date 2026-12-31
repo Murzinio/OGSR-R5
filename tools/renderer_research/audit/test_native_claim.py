@@ -102,6 +102,7 @@ def _transform_native(text):
         sums["ecl"] += count
     orig = TOTAL_RE.search(text)
     orig_pairs = dict(p.split("=", 1) for p in orig.group(1).split())
+    # Rewrite the R5AUDIT total line with recomputed sums, keeping lists=.
     def repl(m):
         pairs = " ".join("%s=%d" % (k, sums[k]) for k in sums)
         pairs += " lists=" + orig_pairs["lists"]
@@ -189,6 +190,7 @@ class NativeClaimTest(unittest.TestCase):
                            timeout=300)
         return p.returncode, p.stdout
 
+    # The transformed native fixture accepts with reconcile and shutdown checks.
     def test_positive_accepts(self):
         rc, out = self.run_checker()
         self.assertEqual(rc, 0, out)
@@ -196,6 +198,7 @@ class NativeClaimTest(unittest.TestCase):
         self.assertIn('"check": "reconcile"', out)
         self.assertIn("native-shutdown", out)
 
+    # The untouched real hybrid log claimed as native fails the mode check.
     def test_hybrid_claimed_native_rejected(self):
         # the REAL h5 hybrid log, untouched
         log2 = os.path.join(self.tmp, "hybrid.log")
@@ -207,6 +210,7 @@ class NativeClaimTest(unittest.TestCase):
         self.assertIn("native-claim", out)
         self.assertIn("mode=hybrid is not native", out)
 
+    # An added R5EXT on12_create line in the CDB log rejects the claim.
     def test_cdb_creation_rejected(self):
         with open(self.cdb, "a", encoding="utf-8") as f:
             f.write("R5EXT on12_create\n")
@@ -214,6 +218,7 @@ class NativeClaimTest(unittest.TestCase):
         self.assertEqual(rc, 1)
         self.assertIn("device creation", out)
 
+    # Removing R5EXT exit=0 from the CDB log rejects the claim.
     def test_cdb_no_clean_exit_rejected(self):
         with open(self.cdb, "w", encoding="utf-8") as f:
             f.write(_cdb_for(self.ecl, self.lists, self.ecl_present)
@@ -222,6 +227,7 @@ class NativeClaimTest(unittest.TestCase):
         self.assertEqual(rc, 1)
         self.assertIn("clean CDB exit", out)
 
+    # An added mystery_bg row rejects as an unknown submission row.
     def test_unknown_submission_rejected(self):
         log2 = self.log + "2"
         with open(log2, "w", encoding="utf-8") as f:
@@ -233,6 +239,7 @@ class NativeClaimTest(unittest.TestCase):
         self.assertEqual(rc, 1)
         self.assertIn("unknown-row", out)
 
+    # Deleting the occq row rejects as a missing required row.
     def test_removed_required_row_rejected(self):
         log2 = self.log + "3"
         with open(log2, "w", encoding="utf-8") as f:
@@ -244,6 +251,7 @@ class NativeClaimTest(unittest.TestCase):
         self.assertIn("missing-row", out)
         self.assertIn("occq", out)
 
+    # Removing both end markers rejects the native shutdown check.
     def test_missing_shutdown_rejected(self):
         log2 = self.log + "4"
         with open(log2, "w", encoding="utf-8") as f:
@@ -254,6 +262,7 @@ class NativeClaimTest(unittest.TestCase):
         self.assertEqual(rc, 1)
         self.assertIn("native-shutdown", out)
 
+    # dropped=2 in the end line rejects the claim.
     def test_dropped_records_rejected(self):
         log2 = self.log + "5"
         with open(log2, "w", encoding="utf-8") as f:
@@ -263,6 +272,7 @@ class NativeClaimTest(unittest.TestCase):
         self.assertEqual(rc, 1)
         self.assertIn("dropped", out)
 
+    # An untagged ExecuteCommandLists event rejects as unattributed.
     def test_uncategorized_submission_rejected(self):
         log2 = self.log + "6"
         with open(log2, "w", encoding="utf-8") as f:
@@ -275,6 +285,7 @@ class NativeClaimTest(unittest.TestCase):
         self.assertEqual(rc, 1)
         self.assertIn("unattributed-submission", out)
 
+    # An added D3D11 DrawIndexed event rejects as translated work.
     def test_translated_d3d11_rejected(self):
         log2 = self.log + "7"
         with open(log2, "w", encoding="utf-8") as f:

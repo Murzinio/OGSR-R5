@@ -127,10 +127,12 @@ class ReconcileParseTest(unittest.TestCase):
     def parse(self, head, end):
         return reconcile.parse_cdb("\n".join((head, "Call Site", self.frames, end)))
 
+    # Game text glued before/after CDB markers still counts one hit, 2 lists.
     def test_game_output_glued_to_markers_is_still_counted(self):
         ext = self.parse("LEVELCAS 34 main applied=1" + self.head, "R5EXT endLEVELCAS 35")
         self.assertEqual((ext["ecl"], ext["lists"], ext["unparsed"], ext["other"]), (1, 2, 0, []))
 
+    # Glued on12_create, device/core creations, AV and exit each counted once.
     def test_glued_creation_and_av_markers_are_counted(self):
         ext = reconcile.parse_cdb("\n".join((
             "LEVELCAS 1 applied=1R5EXT on12_create",
@@ -141,22 +143,26 @@ class ReconcileParseTest(unittest.TestCase):
         self.assertEqual((ext["on12_create"], ext["d3d11_create"], ext["core_hits"], ext["av"],
                           ext["exit"], ext["unparsed"]), (1, 1, 1, 1, [0], 0))
 
+    # A creation and exit marker sharing one line count in either order.
     def test_creation_sharing_a_line_with_exit_is_counted(self):
         create = "R5EXT create11 api=device caller=xrEngine!CHW::CreateDevice+0x1"
         for line in (create + "R5EXT exit=0", "R5EXT exit=0" + create):
             ext = reconcile.parse_cdb(line)
             self.assertEqual((ext["d3d11_create"], ext["exit"]), (1, [0]), line)
 
+    # Debugger .echo text quoting markers counts as neither AV nor creation.
     def test_echoed_script_is_not_a_marker(self):
         ext = reconcile.parse_cdb(
             '0:000> sxd -c2 ".echo R5EXT second_chance_av; kv 40; q" av\n'
             '0:000> bu d3d11!D3D11On12CreateDevice ".echo R5EXT on12_create; g"')
         self.assertEqual((ext["av"], ext["on12_create"], ext["unparsed"]), (0, 0, 0))
 
+    # A marker split by game text counts as unparsed, never as a creation.
     def test_split_marker_fails_closed(self):
         ext = reconcile.parse_cdb("R5EXT on12_creLEVELCAS 4")
         self.assertEqual((ext["on12_create"], ext["unparsed"]), (0, 1))
 
+    # A submission header split at 40 chars counts as unparsed.
     def test_split_header_fails_closed(self):
         ext = self.parse(self.head[:40] + "LEVELCAS 34", "R5EXT end")
         self.assertEqual((ext["ecl"], ext["unparsed"]), (0, 1))
@@ -164,16 +170,19 @@ class ReconcileParseTest(unittest.TestCase):
 
 # Whole-run acceptance and rejection of synthetic R5AUDIT logs.
 class AuditTest(unittest.TestCase):
+    # The complete synthetic hybrid row set accepts.
     def test_good_hybrid_accepts(self):
         rc, summary, _ = run_checker(synth(HYBRID_ROWS), "hybrid")
         self.assertEqual(rc, 0)
         self.assertTrue(summary.startswith("ACCEPT"))
 
+    # The hybrid row set claimed as native rejects.
     def test_hybrid_as_native_rejected(self):
         rc, summary, _ = run_checker(synth(HYBRID_ROWS), "native")
         self.assertEqual(rc, 1)
         self.assertTrue(summary.startswith("REJECT"))
 
+    # Deleting the occq row rejects as missing-row, never read as zero.
     def test_missing_row_never_zero(self):
         rows = dict(HYBRID_ROWS)
         del rows["occq"]
@@ -182,12 +191,14 @@ class AuditTest(unittest.TestCase):
         self.assertIn("missing-row", out)
         self.assertIn("occq", out)
 
+    # Deleting flush rejects: end rows=11 against the required 12.
     def test_removed_row_end_mismatch(self):
         rows = dict(HYBRID_ROWS)
         del rows["flush"]
         rc, summary, out = run_checker(synth(rows), "hybrid")
         self.assertEqual(rc, 1)  # rows=11 != 12 plus missing-row
 
+    # A second present row rejects as duplicate-row.
     def test_duplicate_row_rejected(self):
         log = synth(HYBRID_ROWS).replace(
             "R5AUDIT end",
@@ -197,6 +208,7 @@ class AuditTest(unittest.TestCase):
         self.assertEqual(rc, 1)
         self.assertIn("duplicate-row", out)
 
+    # An added mystery_bg row rejects as unknown-row.
     def test_unknown_row_rejected(self):
         log = synth(HYBRID_ROWS).replace(
             "R5AUDIT end", "R5AUDIT row mystery_bg 3\nR5AUDIT end", 1)
@@ -204,30 +216,35 @@ class AuditTest(unittest.TestCase):
         self.assertEqual(rc, 1)
         self.assertIn("unknown-row", out)
 
+    # dropped=2 in the end line rejects as end-dropped.
     def test_dropped_count_rejected(self):
         log = synth(HYBRID_ROWS).replace("dropped=0", "dropped=2")
         rc, summary, out = run_checker(log, "hybrid")
         self.assertEqual(rc, 1)
         self.assertIn("end-dropped", out)
 
+    # A hybrid log without the native end marker rejects on shutdown.
     def test_missing_shutdown_rejected(self):
         log = synth(HYBRID_ROWS, native_end=None)
         rc, summary, out = run_checker(log, "hybrid")
         self.assertEqual(rc, 1)
         self.assertIn("shutdown", out)
 
+    # A probe-mode log rejects as evidence even with hybrid rows.
     def test_probe_rejected_as_acceptance(self):
         rc, summary, out = run_checker(synth(HYBRID_ROWS, mode="probe"),
                                        "hybrid")
         self.assertEqual(rc, 1)
         self.assertIn("probe-log", out)
 
+    # An R5AUDIT stop execute12 marker anywhere rejects the log.
     def test_stop_marker_rejected(self):
         rc, summary, out = run_checker(
             synth(HYBRID_ROWS, stop="execute12"), "hybrid")
         self.assertEqual(rc, 1)
         self.assertIn("stop-marker", out)
 
+    # device11=1 in a hybrid log rejects under the hybrid rules.
     def test_hybrid_rule_device11(self):
         rows = dict(HYBRID_ROWS)
         rows["device11"] = 1
@@ -235,24 +252,28 @@ class AuditTest(unittest.TestCase):
         self.assertEqual(rc, 1)
         self.assertIn("hybrid-rule", out)
 
+    # An all-zero expected route SHA rejects as route-sha.
     def test_route_mismatch_rejected(self):
         rc, summary, out = run_checker(synth(HYBRID_ROWS), "hybrid",
                                        route_sha="0" * 64)
         self.assertEqual(rc, 1)
         self.assertIn("route-sha", out)
 
+    # R4 rows with zero D3D12 counts accept with the inferred r4 gate.
     def test_r4_accepts_zeros_inferred_renderer(self):
         # no --renderer: --expect r4 infers the R4 shutdown gate
         rc, summary, out = run_checker(synth(R4_ROWS, mode="r4"), "r4")
         self.assertEqual(rc, 0, out)
         self.assertTrue(summary.startswith("ACCEPT"))
 
+    # R4 rows accept with --renderer r4 given explicitly.
     def test_r4_accepts_explicit_renderer(self):
         rc, summary, out = run_checker(synth(R4_ROWS, mode="r4"), "r4",
                                        renderer="r4")
         self.assertEqual(rc, 0, out)
         self.assertTrue(summary.startswith("ACCEPT"))
 
+    # present=5 in an R4 log rejects: R4 presents are DXGI's own.
     def test_r4_present_positive_rejected(self):
         rows = dict(R4_ROWS)
         rows["present"] = 5
@@ -260,6 +281,7 @@ class AuditTest(unittest.TestCase):
         self.assertEqual(rc, 1)
         self.assertIn("r4-rule", out)
 
+    # execute12=7 in an R4 log rejects under the r4 rules.
     def test_r4_execute_positive_rejected(self):
         rows = dict(R4_ROWS)
         rows["execute12"] = 7
@@ -267,6 +289,7 @@ class AuditTest(unittest.TestCase):
         self.assertEqual(rc, 1)
         self.assertIn("r4-rule", out)
 
+    # present=540 against end 544/544 rejects under the hybrid rules.
     def test_hybrid_present_end_mismatch_rejected(self):
         rows = dict(HYBRID_ROWS)
         rows["present"] = 540  # R5NATIVE end still says 544/544
@@ -274,18 +297,21 @@ class AuditTest(unittest.TestCase):
         self.assertEqual(rc, 1)
         self.assertIn("hybrid-rule", out)
 
+    # --renderer hybrid against --expect r4 rejects as a conflict.
     def test_renderer_conflict_r4_rejected(self):
         rc, summary, out = run_checker(synth(R4_ROWS, mode="r4"), "r4",
                                        renderer="hybrid")
         self.assertEqual(rc, 1)
         self.assertIn("renderer-conflict", out)
 
+    # --renderer r4 against --expect hybrid rejects as a conflict.
     def test_renderer_conflict_hybrid_rejected(self):
         rc, summary, out = run_checker(synth(HYBRID_ROWS), "hybrid",
                                        renderer="r4")
         self.assertEqual(rc, 1)
         self.assertIn("renderer-conflict", out)
 
+    # An R5AUDIT frobnicate line rejects as malformed-audit.
     def test_malformed_verb_rejected(self):
         log = synth(HYBRID_ROWS).replace(
             "R5AUDIT end", "R5AUDIT frobnicate 1\nR5AUDIT end", 1)
@@ -293,6 +319,7 @@ class AuditTest(unittest.TestCase):
         self.assertEqual(rc, 1)
         self.assertIn("malformed-audit", out)
 
+    # A row with a non-numeric count rejects as malformed-audit.
     def test_malformed_row_shape_rejected(self):
         log = synth(HYBRID_ROWS).replace(
             "R5AUDIT end", "R5AUDIT row present abc\nR5AUDIT end", 1)
@@ -300,30 +327,35 @@ class AuditTest(unittest.TestCase):
         self.assertEqual(rc, 1)
         self.assertIn("malformed-audit", out)
 
+    # The hybrid log with its matching CDB text accepts.
     def test_cdb_hybrid_accepts(self):
         rc, summary, out = run_checker(synth(HYBRID_ROWS), "hybrid",
                                        cdb_text=CDB_HYBRID)
         self.assertEqual(rc, 0, out)
         self.assertTrue(summary.startswith("ACCEPT"))
 
+    # Hybrid log with the R4 CDB text rejects on the creation hit.
     def test_cdb_hybrid_wrong_hit_rejected(self):
         rc, summary, out = run_checker(synth(HYBRID_ROWS), "hybrid",
                                        cdb_text=CDB_R4)
         self.assertEqual(rc, 1)
         self.assertIn("PREP_HYBRID_CREATE", out)
 
+    # The R4 log with its matching CDB text accepts.
     def test_cdb_r4_accepts(self):
         rc, summary, out = run_checker(synth(R4_ROWS, mode="r4"), "r4",
                                        cdb_text=CDB_R4)
         self.assertEqual(rc, 0, out)
         self.assertTrue(summary.startswith("ACCEPT"))
 
+    # R4 log with the hybrid CDB text rejects on the creation hit.
     def test_cdb_r4_wrong_hit_rejected(self):
         rc, summary, out = run_checker(synth(R4_ROWS, mode="r4"), "r4",
                                        cdb_text=CDB_HYBRID)
         self.assertEqual(rc, 1)
         self.assertIn("PREP_11_CREATE", out)
 
+    # A PREP_UNEXPECTED_AV line in the CDB text always rejects.
     def test_cdb_av_always_fails(self):
         rc, summary, out = run_checker(
             synth(HYBRID_ROWS), "hybrid",
@@ -331,6 +363,7 @@ class AuditTest(unittest.TestCase):
         self.assertEqual(rc, 1)
         self.assertIn("PREP_UNEXPECTED_AV", out)
 
+    # An R5START/R5AA-only historical log passes as baseline-uninstrumented.
     def test_baseline_uninstrumented(self):
         log = ("[21.12.26 22:45:08.437] [1] R5START active=renderer_r4 d3d11 "
                "vendor=10de device=2204 size=2560x1440 feature=b100\n"
@@ -340,6 +373,7 @@ class AuditTest(unittest.TestCase):
         self.assertEqual(rc, 0, out)
         self.assertIn("BASELINE-UNINSTRUMENTED-PASS", out)
 
+    # A baseline log without its shutdown lines fails the baseline.
     def test_baseline_missing_shutdown_fails(self):
         log = ("[21.12.26 22:45:08.437] [1] R5START active=renderer_r4 d3d11 "
                "vendor=10de device=2204 size=2560x1440 feature=b100\n")

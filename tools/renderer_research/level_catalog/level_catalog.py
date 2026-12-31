@@ -57,10 +57,12 @@ SENTINEL_TYPE = 17  # D3DDECLTYPE_UNUSED
 COMPRESS_MARK = 0x80000000
 
 
+# One level-source or marker-stream mismatch; fails the validation.
 class CatalogError(Exception):
     pass
 
 
+# FNV-1a 64-bit hash of raw bytes as 16 lowercase hex digits.
 def fnv1a64(data: bytes) -> str:
     h = FNV_OFFSET
     for b in data:
@@ -68,6 +70,7 @@ def fnv1a64(data: bytes) -> str:
     return f"{h:016x}"
 
 
+# FNV-1a 64-bit hash over uint32 values packed little-endian.
 def fnv_scalars(*values) -> str:
     h = FNV_OFFSET
     for v in values:
@@ -94,6 +97,7 @@ def iter_chunks(buf: bytes, what: str):
     return out
 
 
+# Chunk type to payload map of one level file; duplicates fail.
 def chunk_map(buf: bytes, what: str):
     chunks = iter_chunks(buf, what)
     m = {}
