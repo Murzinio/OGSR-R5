@@ -180,6 +180,18 @@ def parse_log_lines(lines, source="<log>"):
             require(start_index < index < timing_index,
                     f"{source}: replay flash outside the completed capture")
             flashes.append(int(match.group(1)))
+    reference = [(index, line) for index, line in enumerate(lines)
+                 if "immersion_sim: reference start" in line]
+    reference_dev_frame = None
+    if reference:
+        require(len(reference) == 1,
+                f"{source}: expected exactly one immersion_sim reference start line")
+        match = re.search(
+            r"immersion_sim: reference start tick=([0-9]+) dev_frame=([0-9]+)(?=\s|$)",
+            reference[0][1])
+        require(match is not None,
+                f"{source}: malformed immersion_sim reference start line")
+        reference_dev_frame = int(match.group(2))
     return {
         "start_csv": start.group(2).strip(),
         "done_csv": done.group(2).strip(),
@@ -188,6 +200,7 @@ def parse_log_lines(lines, source="<log>"):
         "timing_frames": int(timing.group(1)),
         "markers": markers,
         "flashes": flashes,
+        "reference_dev_frame": reference_dev_frame,
     }
 
 
@@ -351,6 +364,10 @@ def validate_records(lines, timing_rows, replay_rows, timing_path,
 
     require(all(b == a + 1 for a, b in zip(engine_frames, engine_frames[1:])),
             f"{timing_path}: engine_frame not consecutive")
+    if log["reference_dev_frame"] is not None:
+        require(engine_frames[0] == log["reference_dev_frame"],
+                f"{source}: first timing engine_frame {engine_frames[0]} does not match "
+                f"immersion_sim reference start dev_frame {log['reference_dev_frame']}")
     require(csv_markers == log["markers"],
             f"{timing_path}: CSV marker frames do not match log marker frames")
     require(flash_frames == log["flashes"],

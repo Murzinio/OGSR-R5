@@ -270,6 +270,39 @@ class ReplayTimingTests(unittest.TestCase):
                 writer.writeheader(); writer.writerows(rows)
         rejected(bad_time)
 
+    def test_reference_start_dev_frame_cross_check(self):
+        lines, timing, replay = stationary_fixture()
+        reference = ('immersion_sim: reference start tick=359 dev_frame=1000 '
+                     'ms=13590 rng_reseeded=1 physics_remainder_reset=1')
+        with tempfile.TemporaryDirectory() as directory:
+            log, timing_path, replay_path = write_fixture(directory, 'replay', lines, timing, replay)
+            log.write_text('\n'.join([lines[0], reference] + lines[1:]), encoding='utf-8')
+            run = replay_timing.load_run(log, timing_path, replay_path, expected_fixed_dt=0.01)
+            self.assertEqual(run['log']['reference_dev_frame'], 1000)
+            self.assertEqual(run['engine_frames'][0], 1000)
+
+            def rewrite_timing(rows):
+                with timing_path.open('w', encoding='utf-8', newline='') as stream:
+                    writer = csv.DictWriter(stream, fieldnames=replay_timing.TIMING_COLUMNS)
+                    writer.writeheader()
+                    writer.writerows(rows)
+
+            # Swapped in from another run: identical counts and consecutive
+            # engine frames, but a different first engine_frame.
+            rewrite_timing([dict(row, engine_frame=str(2000 + index))
+                            for index, row in enumerate(timing)])
+            with self.assertRaisesRegex(ValueError, 'reference start'):
+                replay_timing.load_run(log, timing_path, replay_path, expected_fixed_dt=0.01)
+            rewrite_timing(timing)
+
+            log.write_text('\n'.join([lines[0], reference.replace('dev_frame=1000', 'dev_frame=x')] + lines[1:]),
+                           encoding='utf-8')
+            with self.assertRaisesRegex(ValueError, 'reference start'):
+                replay_timing.load_run(log, timing_path, replay_path, expected_fixed_dt=0.01)
+            log.write_text('\n'.join([lines[0], reference, reference] + lines[1:]), encoding='utf-8')
+            with self.assertRaisesRegex(ValueError, 'reference start'):
+                replay_timing.load_run(log, timing_path, replay_path, expected_fixed_dt=0.01)
+
     def test_engine_timeline_measured_fixture(self):
         lines, timing, replay = stationary_fixture()
         timed = timing[253 + 64:253 + 320]
