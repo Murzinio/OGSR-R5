@@ -530,6 +530,22 @@ class ReplayTimingTests(unittest.TestCase):
                     r5_pairs.analyze(root, True, segment)
                 target.write_text(original, encoding='utf-8')
 
+                log = target.with_name('game.log')
+                original_log = log.read_bytes()
+                log_lines = original_log.decode().splitlines()
+                proof = next(line for line in log_lines if line.startswith('immersion_timing_pacing:'))
+                meta = json.loads(original)
+                log.write_text('\n'.join(line for line in log_lines if line != proof) + '\n', encoding='utf-8')
+                meta['log_sha256'] = series.digest(log)
+                target.write_text(json.dumps(meta), encoding='utf-8')
+                with self.assertRaisesRegex(ValueError, 'missing frame pacing evidence'):
+                    r5_pairs.analyze(root, True, segment)
+                historical = r5_pairs.analyze(root, True, segment, allow_historical=True)
+                self.assertEqual(historical['missing_pacing_runs'], ['0a'])
+                self.assertIn('historical .timing.csv archive', historical['qualification_scope'])
+                log.write_bytes(original_log)
+                target.write_text(original, encoding='utf-8')
+
                 shader_paths['vs'].write_bytes(b'changed')
                 with self.assertRaisesRegex(ValueError, 'differs from OGSR'):
                     r5_pairs.analyze(root, True, segment)

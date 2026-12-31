@@ -1,15 +1,16 @@
 """Validate and compare the fixed R4 vs R5 serial series.
 
 CPU-only analyzer for the archive produced by run_r5.ps1 in its default
-order. Every run must pass legacy.validate() over its 256 matched frame
-times; the report compares per-run mean/p50/p95/p99, five per-block B-A
+order. Each run must pass validation for its timing format and route. The
+report compares per-run mean/p50/p95/p99, five per-block B-A
 (R4-vs-R4 noise) and R-minus-mean(A,B) differences with spread and median,
 and the ten R4 control p95 median with its .90 stretch.
 
 Opt-in --matched-taa verifies the upstream OGSR VS/PS reticle bytes and
 TAA markers for the 17-run series. Historical 23-run stock/overlay archives
-retain their original shader and arm checks. Timeline diagnostics are
-validated separately by engine_timeline.py.
+retain their original shader and arm checks. Use --allow-historical to
+validate older timing archives that lack pacing evidence. Timeline
+diagnostics are validated separately by engine_timeline.py.
 """
 import argparse
 import csv
@@ -151,7 +152,7 @@ def upstream_digests(directory):
     return digests
 
 
-def analyze(directory, matched_taa=False, segment=None):
+def analyze(directory, matched_taa=False, segment=None, *, allow_historical=False):
     directory = Path(directory)
     series.require(directory.is_dir(), 'series directory missing')
     upstream_taa = (directory / 'upstream-reticle').exists()
@@ -181,6 +182,7 @@ def analyze(directory, matched_taa=False, segment=None):
         taa_profile_hash = series.digest(directory / 'profile-taa.ltx')
     runs, common, build, adapter, previous_end = {}, None, None, None, None
     historical_exclusions = set()
+    missing_pacing = []
     for run_id in order:
         folder = directory / run_id
         meta = json.loads((folder / 'run.json').read_text(encoding='utf-8-sig'), object_pairs_hook=series.unique_json)
@@ -249,8 +251,8 @@ def analyze(directory, matched_taa=False, segment=None):
             series.require(len(paths) == 1 and ntpath.basename(paths[0]).lower() == name.lower(), f'{run_id}: logged CSV basename mismatch')
         if segment is None:
             if measured:
-                run = replay_timing.load_run(log, csv_path, replay_path, expected_fixed_dt=0.01)
-                historical_exclusions.update(run['historical_exclusions'])
+                run = replay_timing.load_run(log, csv_path, replay_path, expected_fixed_dt=0.01,
+                                             allow_historical=allow_historical)
                 runs[run_id] = stats(replay_timing.stationary_times(run, matched=True, require_zoomed=True))
             else:
                 runs[run_id] = stats(legacy.validate(log, csv_path))
@@ -261,12 +263,16 @@ def analyze(directory, matched_taa=False, segment=None):
                 series.require(replay_path == replay_timing.replay_path_for(csv_path) and
                                series.digest(replay_path) == meta.get('motion_sha256', meta['replay_csv_sha256']),
                                'motion archive changed')
-                result = movement.validate(log, csv_path)
-                historical_exclusions.update(result.historical_exclusions)
+                result = movement.validate(log, csv_path, allow_historical=allow_historical)
+                run = result.run
                 runs[run_id] = stats(result[segment], 400)
             else:
                 series.require(name.endswith('.bench.csv') and series.digest(folder / name.replace('.bench.csv', '.csv')) == meta.get('motion_sha256'), 'motion archive changed')
                 runs[run_id] = stats(movement.validate(log, csv_path)[segment], 400)
+        if measured:
+            historical_exclusions.update(run['historical_exclusions'])
+            if run['log']['pacing'] is None:
+                missing_pacing.append(run_id)
     blocks = []
     for number in range(1, 6):
         a, b, r = (runs[f'{number}{arm}'] for arm in 'abr')
@@ -297,6 +303,9 @@ def analyze(directory, matched_taa=False, segment=None):
         report["segment"] = segment
     if historical_exclusions:
         report['qualification_scope'] = 'measured timing; fork-only PiP metrics excluded'
+        if missing_pacing:
+            report['qualification_scope'] = 'historical .timing.csv archive without complete pacing evidence'
+            report['missing_pacing_runs'] = missing_pacing
         report['historical_exclusions'] = sorted(historical_exclusions)
     else:
         report['qualification_scope'] = 'historical .bench.csv archive; not measured .timing.csv'
@@ -309,9 +318,12 @@ def main(argv=None):
     parser.add_argument('directory', type=Path)
     parser.add_argument('--matched-taa', action='store_true', help='validate upstream TAA or a historical stock/overlay TAA archive')
     parser.add_argument('--segment', choices=['off', 'zoom', 'walk'])
+    parser.add_argument('--allow-historical', action='store_true',
+                        help='validate older .timing.csv archives without pacing evidence')
     args = parser.parse_args(argv)
     try:
-        print(json.dumps(analyze(args.directory, args.matched_taa, args.segment), indent=2, allow_nan=False))
+        report = analyze(args.directory, args.matched_taa, args.segment, allow_historical=args.allow_historical)
+        print(json.dumps(report, indent=2, allow_nan=False))
         return 0
     except (OSError, UnicodeError, csv.Error, ValueError, KeyError, TypeError) as exc:
         print(json.dumps({'qualified': False, 'error': str(exc)}))
