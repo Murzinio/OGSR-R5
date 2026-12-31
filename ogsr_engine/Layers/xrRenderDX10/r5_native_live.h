@@ -941,7 +941,7 @@ private:
     {
         skin_.drain();
         gbufferSkin_.drain();
-        // N7 M1 deferred animated models (L): verified idle only Ã¢â‚¬â€ reset
+        // N7 M1 deferred animated models (L): verified idle only — reset
         // every slot staging pair plus the resident cache itself.
         for (Slot& slot : slots_)
         {
@@ -1015,7 +1015,7 @@ public:
         resetTargets();
         resetHistory();
         // N7 M1 deferred animated models (L): same idle-owned release as
-        // drain Ã¢â‚¬â€ every slot staging pair plus the resident cache.
+        // drain — every slot staging pair plus the resident cache.
         for (Slot& slot : slots_)
         {
             slot.modelUpload.reset();
@@ -1182,7 +1182,8 @@ public:
                 if (target.velocityReadback.resource)
                     ++count;
                 if (target.scope)
-                    ++count;                count += target.shaftsTerm.Get() != nullptr;
+                    ++count;
+                count += target.shaftsTerm.Get() != nullptr;
                 count += target.sunVolume.count();
                 if (target.postScratch[0])
                     ++count;
@@ -1521,12 +1522,12 @@ private:
         ShadowTargets shadowTargets;
         std::vector<std::uint32_t> shadowIssued[3];
         // N7 M2 trees (A+L): flat per-cascade tree receipts next to the
-        // static ones Ã¢â‚¬â€ per batch the same 16 words plus kind and
+        // static ones — per batch the same 16 words plus kind and
         // instanceCount, then 16 words per staged instance row. Cleared
         // when ShadowPass records, sampled out to .sun<c>.trees.
         std::vector<std::uint32_t> treeIssued[3];
         // N7 M2 models (L): flat per-cascade model receipts next to the
-        // static/tree ones Ã¢â‚¬â€ 65 words plus 12 per palette row per draw.
+        // static/tree ones — 65 words plus 12 per palette row per draw.
         // Cleared when ShadowPass records, sampled out to .sun<c>.models.
         std::vector<std::uint32_t> modelIssued[3];
         // N7 M4 wallmarks (A): fresh SRVs and the dense post-issue receipt,
@@ -6957,7 +6958,7 @@ private:
         // resolve. Stages the spot cookie plus every volume graph's
         // model alpha images in the shared frame-slot ModelCache, then
         // records every volume in order into its ordinal slice via
-        // ShadowPass::recordLocal with the real sun wind Ã¢â‚¬â€ even empty
+        // ShadowPass::recordLocal with the real sun wind — even empty
         // graphs, unsampled too (which draws with no receipts). Sampled
         // nonempty views capture into the per-view capture afterwards;
         // the G-buffer binding, viewport/scissor and triangle list are
@@ -8216,8 +8217,8 @@ private:
                     }
                 }
                 // N7 M4 transparent: sampled transparent-active views only.
-                // <view>.trans is exactly 10 LE words per draw Ã¢â‚¬â€ the phase
-                // (2 sorted, 3 glass) plus the 9 evidence inputs Ã¢â‚¬â€ sorted
+                // <view>.trans is exactly 10 LE words per draw — the phase
+                // (2 sorted, 3 glass) plus the 9 evidence inputs — sorted
                 // draws then distort draws. Reverified word-for-word
                 // against the published packet (an active empty stream
                 // writes an empty file); any mismatch fails the whole
@@ -8239,8 +8240,8 @@ private:
                     }
                 }
                 // N7 M4 meadow: sampled meadow-active views only.
-                // <view>.meadow is exactly 12 LE words per draw Ã¢â‚¬â€ LOD
-                // groups then grass batches Ã¢â‚¬â€ reverified word-for-word
+                // <view>.meadow is exactly 12 LE words per draw — LOD
+                // groups then grass batches — reverified word-for-word
                 // against the published packet (an active empty stream
                 // writes an empty file); any mismatch fails the whole
                 // bundle before any file is created.
@@ -9609,7 +9610,7 @@ private:
     // indexCount, vertices, lod bits. Model draws take the mesh-relative
     // words from the level_shadow_model packet; Lightmap draws take the
     // absolute level words with the catalog visual type (full 0 or
-    // progressive 2 after a null guard Ã¢â‚¬â€ never the shader id in material)
+    // progressive 2 after a null guard — never the shader id in material)
     // and the outer lod bits (never the wallmark window lod). Returns
     // false when a draw cannot be receipted (fail closed).
     static bool appendTransparentWords(std::vector<std::uint32_t>& out,
@@ -9731,7 +9732,7 @@ private:
         out.push_back(static_cast<std::uint32_t>((value >> 32) & 0xFFFFFFFFull));
     }
 
-    // N7 M4 meadow: the exact <view>.meadow words Ã¢â‚¬â€ 12 LE words per draw,
+    // N7 M4 meadow: the exact <view>.meadow words — 12 LE words per draw,
     // LOD groups then grass batches, matching the pass receipt layout.
     // Allocation failures propagate to the caller.
     static bool meadowExpect(const level_view::View& view,
@@ -9797,7 +9798,7 @@ private:
         return true;
     }
 
-    // N7 M4 transparent: the exact <view>.trans words Ã¢â‚¬â€ phase 2 for every
+    // N7 M4 transparent: the exact <view>.trans words — phase 2 for every
     // sorted draw then phase 3 for every distort draw, each followed by
     // its 9 evidence words. Allocation failures propagate to the caller.
     static bool transparentExpect(const level_view::View& view,
