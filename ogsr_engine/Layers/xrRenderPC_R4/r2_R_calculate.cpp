@@ -94,6 +94,7 @@ void render_main::wait_dynamic() const
         dynamic_waiter.wait();
 }
 
+// Joins the LOD preparation task.
 void render_main::wait_lods() const
 {
     if (lods_task.valid())

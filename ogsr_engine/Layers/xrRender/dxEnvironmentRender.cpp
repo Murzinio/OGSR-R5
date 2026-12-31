@@ -299,7 +299,7 @@ void dxEnvironmentRender::OnDeviceDestroy()
 }
 
 // N7 M1 isolated weather collector: Vulkan mirror of the DX12 N7 M1 slice 1
-// (D) BuildWeatherStream (source pin dx12-research fcef15e26). CPU packet
+// BuildWeatherStream (source pin dx12-research fcef15e26). CPU packet
 // directly from the live engine, no GPU access. Mirrors the exact words of
 // RenderSky/RenderClouds (world matrices, colour and wind words, cloud skip)
 // with WVP from the backend chain wv.mul_43(Device.mView, world);
