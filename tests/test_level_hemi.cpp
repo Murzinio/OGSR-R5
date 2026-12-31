@@ -3,7 +3,6 @@
 // level_surface public APIs and exercises the lightmap trigger (exact 'lmap'
 // prefix on the third texture slot), the UV1 layout requirements, the
 // tree/terrain/vertex classification and the fail-closed paths.
-// Author: GLM 5.3 Flash (Z.ai, T3 Code)
 
 #include "mini_test.h"
 
@@ -220,6 +219,7 @@ uint32_t AsUint(Source source)
 
 // --- Lightmap path ---
 
+// A lightmap resolves the third-slot image id.
 TEST(LevelHemi, LightmapResolvesThirdSlotImage)
 {
     SetupLightmapScene();
@@ -229,6 +229,7 @@ TEST(LevelHemi, LightmapResolvesThirdSlotImage)
     CHECK_EQ(out.image, kLmap);
 }
 
+// The lightmap image is the third-slot id, whatever it is.
 TEST(LevelHemi, LightmapImageIsThirdSlotIdWhateverItIs)
 {
     SetupScene({"base", "mask", "detail", "noise", "lmap2"},
@@ -239,6 +240,7 @@ TEST(LevelHemi, LightmapImageIsThirdSlotIdWhateverItIs)
     CHECK_EQ(out.image, 4u);
 }
 
+// The 'lmap' prefix is exact and case-sensitive.
 TEST(LevelHemi, LightmapPrefixIsExactAndCaseSensitive)
 {
     struct Case { const char* name; bool lightmapped; };
@@ -264,6 +266,7 @@ TEST(LevelHemi, LightmapPrefixIsExactAndCaseSensitive)
     }
 }
 
+// A bad third-slot id fails closed.
 TEST(LevelHemi, BadThirdSlotIdFailsClosed)
 {
     SetupScene({"base", "mask", "lmap"}, {{}, {kBase, kMask, 9}}, LightmapLayout(), 0, Kind::Base);
@@ -275,6 +278,7 @@ TEST(LevelHemi, BadThirdSlotIdFailsClosed)
     CHECK_EQ(out.image, 99u);
 }
 
+// A material missing from the texture catalog fails closed.
 TEST(LevelHemi, TextureCatalogMissingMaterialFailsClosed)
 {
     // Surface catalog knows shader 1, texture catalog stops at shader 0.
@@ -286,6 +290,7 @@ TEST(LevelHemi, TextureCatalogMissingMaterialFailsClosed)
     CHECK(!level_hemi::resolve(MakeDraw(), out));
 }
 
+// A lightmap without UV1 fails closed.
 TEST(LevelHemi, LightmapMissingUv1FailsClosed)
 {
     SetupScene({"base", "mask", "lmap"}, {{}, {kBase, kMask, kLmap}}, StaticLayout(), 0, Kind::Base);
@@ -293,6 +298,7 @@ TEST(LevelHemi, LightmapMissingUv1FailsClosed)
     CHECK(!level_hemi::resolve(MakeDraw(), out));
 }
 
+// A duplicated UV1 channel fails closed.
 TEST(LevelHemi, LightmapDuplicateUv1FailsClosed)
 {
     SetupScene({"base", "mask", "lmap"}, {{}, {kBase, kMask, kLmap}},
@@ -301,6 +307,7 @@ TEST(LevelHemi, LightmapDuplicateUv1FailsClosed)
     CHECK(!level_hemi::resolve(MakeDraw(), out));
 }
 
+// A UV1 channel with a conflicting type fails closed.
 TEST(LevelHemi, LightmapConflictingUv1TypeFailsClosed)
 {
     SetupScene({"base", "mask", "lmap"}, {{}, {kBase, kMask, kLmap}},
@@ -309,6 +316,7 @@ TEST(LevelHemi, LightmapConflictingUv1TypeFailsClosed)
     CHECK(!level_hemi::resolve(MakeDraw(), out));
 }
 
+// A UV1 channel with a conflicting offset fails closed.
 TEST(LevelHemi, LightmapConflictingUv1OffsetFailsClosed)
 {
     SetupScene({"base", "mask", "lmap"}, {{}, {kBase, kMask, kLmap}},
@@ -317,6 +325,7 @@ TEST(LevelHemi, LightmapConflictingUv1OffsetFailsClosed)
     CHECK(!level_hemi::resolve(MakeDraw(), out));
 }
 
+// UV0 at offset 28 fails closed as a lightmap.
 TEST(LevelHemi, LightmapUv0At28FailsClosed)
 {
     // UV0 sits at 28 and UV1 at 28: level_surface::resolve accepts UV0@28,
@@ -338,6 +347,7 @@ TEST(LevelHemi, LightmapUv0At28FailsClosed)
     CHECK(!level_hemi::resolve(MakeDraw(), out));
 }
 
+// A tree visual never lightmaps, even with lightmap UVs.
 TEST(LevelHemi, LightmapTreeConflictFailsClosed)
 {
     for (const uint32_t type : {level_surface::kTreeTypeST, level_surface::kTreeTypePM}) {
@@ -348,6 +358,7 @@ TEST(LevelHemi, LightmapTreeConflictFailsClosed)
     }
 }
 
+// A terrain visual never lightmaps, even with lightmap UVs.
 TEST(LevelHemi, LightmapTerrainConflictFailsClosed)
 {
     SetupLightmapScene(Kind::Terrain);
@@ -357,6 +368,7 @@ TEST(LevelHemi, LightmapTerrainConflictFailsClosed)
 
 // --- Non-lightmapped classification ---
 
+// The layout alone never triggers a lightmap.
 TEST(LevelHemi, LayoutAloneNeverLightmaps)
 {
     // Evidence control: non-lightmapped draws carry the same UV0@24/UV1@28
@@ -369,6 +381,7 @@ TEST(LevelHemi, LayoutAloneNeverLightmaps)
     CHECK_EQ(out.image, kBase);
 }
 
+// A third slot without the lmap prefix classifies as vertex.
 TEST(LevelHemi, ThirdSlotPresentButNotLmapIsVertex)
 {
     SetupScene({"base", "mask", "detail"}, {{}, {kBase, kMask, 2u}},
@@ -379,6 +392,7 @@ TEST(LevelHemi, ThirdSlotPresentButNotLmapIsVertex)
     CHECK_EQ(out.image, kBase);
 }
 
+// Two slots with no lightmap classify as vertex.
 TEST(LevelHemi, OnlyTwoSlotsIsVertex)
 {
     SetupPlainScene();
@@ -388,6 +402,7 @@ TEST(LevelHemi, OnlyTwoSlotsIsVertex)
     CHECK_EQ(out.image, kBase);
 }
 
+// Cutout classifies as vertex.
 TEST(LevelHemi, CutoutIsVertex)
 {
     SetupPlainScene(Kind::Cutout);
@@ -397,6 +412,7 @@ TEST(LevelHemi, CutoutIsVertex)
     CHECK_EQ(out.image, kBase);
 }
 
+// Terrain visuals classify as terrain.
 TEST(LevelHemi, TerrainIsTerrain)
 {
     SetupPlainScene(Kind::Terrain);
@@ -406,6 +422,7 @@ TEST(LevelHemi, TerrainIsTerrain)
     CHECK_EQ(out.image, kBase);
 }
 
+// Terrain at UV0 offset 28 still classifies as terrain.
 TEST(LevelHemi, TerrainAtUv0Offset28IsTerrain)
 {
     SetupPlainScene(Kind::Terrain, 28);
@@ -415,6 +432,7 @@ TEST(LevelHemi, TerrainAtUv0Offset28IsTerrain)
     CHECK_EQ(out.image, kBase);
 }
 
+// Trees resolve as tree.
 TEST(LevelHemi, TreesResolveAsTree)
 {
     for (const uint32_t type : {level_surface::kTreeTypeST, level_surface::kTreeTypePM}) {
@@ -429,6 +447,7 @@ TEST(LevelHemi, TreesResolveAsTree)
 
 // --- level_surface::resolve rejections propagate ---
 
+// Surface resolution failures propagate with their error.
 TEST(LevelHemi, SurfaceResolveFailuresPropagate)
 {
     struct Variant { uint32_t material; uint32_t baseImage; uint32_t stride; };
@@ -451,6 +470,7 @@ TEST(LevelHemi, SurfaceResolveFailuresPropagate)
     }
 }
 
+// An unready texture catalog fails the classification.
 TEST(LevelHemi, UnreadyTextureCatalogFails)
 {
     SetupPlainScene();
@@ -459,6 +479,7 @@ TEST(LevelHemi, UnreadyTextureCatalogFails)
     CHECK(!level_hemi::resolve(MakeDraw(), out));
 }
 
+// An unready surface catalog fails the classification.
 TEST(LevelHemi, UnreadySurfaceCatalogFails)
 {
     SetupPlainScene();

@@ -18,7 +18,7 @@ using level_texture::formatName;
 constexpr uint64_t kFnvOffsetBasis = 14695981039346656037ULL;
 constexpr uint64_t kFnvPrime = 1099511628211ULL;
 
-// Independent FNV-1a64 reference implementation over a byte sequence.
+// Independent FNV-1a64 reference the image hashes must agree with.
 uint64_t RefFnv1a64(const uint8_t* data, size_t len)
 {
     uint64_t h = kFnvOffsetBasis;
@@ -80,6 +80,7 @@ Mip MakeMip(uint32_t w, uint32_t h, const uint8_t* data, size_t rowPitch, size_t
 // layout() tests
 // ---------------------------------------------------------------------------
 
+// BC1 block sizes and mip totals are pinned.
 TEST(LevelTexture, LayoutBc1BlockSizes)
 {
     uint32_t rowBytes = 0, rows = 0;
@@ -110,6 +111,7 @@ TEST(LevelTexture, LayoutBc1BlockSizes)
     CHECK_EQ(rows, 5u);
 }
 
+// BC2/BC3 block sizes and mip totals are pinned.
 TEST(LevelTexture, LayoutBc2Bc3BlockSizes)
 {
     uint32_t rowBytes = 0, rows = 0;
@@ -128,6 +130,7 @@ TEST(LevelTexture, LayoutBc2Bc3BlockSizes)
     CHECK_EQ(rows, 1u);
 }
 
+// BC4/BC5 block sizes and mip totals are pinned.
 TEST(LevelTexture, LayoutBc4Bc5BlockSizes)
 {
     uint32_t rowBytes = 0, rows = 0;
@@ -151,6 +154,7 @@ TEST(LevelTexture, LayoutBc4Bc5BlockSizes)
     CHECK_EQ(rows, 2u);
 }
 
+// BC6H/BC7 block sizes and mip totals are pinned.
 TEST(LevelTexture, LayoutBc6HBc7BlockSizes)
 {
     uint32_t rowBytes = 0, rows = 0;
@@ -173,6 +177,7 @@ TEST(LevelTexture, LayoutBc6HBc7BlockSizes)
     CHECK_EQ(rows, 1u);
 }
 
+// Linear format row and slice pitches are pinned.
 TEST(LevelTexture, LayoutLinearFormats)
 {
     uint32_t rowBytes = 0, rows = 0;
@@ -197,6 +202,7 @@ TEST(LevelTexture, LayoutLinearFormats)
     CHECK_EQ(rows, 999u);
 }
 
+// BGRX and single-channel layouts are pinned.
 TEST(LevelTexture, LayoutBgrxAndSingleChannel)
 {
     uint32_t rowBytes = 0, rows = 0;
@@ -231,6 +237,7 @@ TEST(LevelTexture, LayoutBgrxAndSingleChannel)
     CHECK_EQ(rows, 2u);
 }
 
+// An invalid format returns false from layout.
 TEST(LevelTexture, LayoutInvalidFormatReturnsFalse)
 {
     uint32_t rowBytes = 0, rows = 0;
@@ -239,6 +246,7 @@ TEST(LevelTexture, LayoutInvalidFormatReturnsFalse)
     CHECK_EQ(rows, 0u);
 }
 
+// Oversized dimensions return false from layout.
 TEST(LevelTexture, LayoutDimensionTooLargeReturnsFalse)
 {
     uint32_t rowBytes = 0, rows = 0;
@@ -252,6 +260,7 @@ TEST(LevelTexture, LayoutDimensionTooLargeReturnsFalse)
     CHECK_EQ(rows, 16384u);
 }
 
+// Zero dimensions return false from layout.
 TEST(LevelTexture, LayoutZeroDimensionReturnsFalse)
 {
     uint32_t rowBytes = 0, rows = 0;
@@ -265,6 +274,7 @@ TEST(LevelTexture, LayoutZeroDimensionReturnsFalse)
 // formatName() tests
 // ---------------------------------------------------------------------------
 
+// Format names match the exact enum spelling.
 TEST(LevelTexture, FormatNameExactEnumSpelling)
 {
     CHECK(std::strcmp(formatName(Format::BC1), "BC1") == 0);
@@ -298,6 +308,7 @@ TEST(LevelTexture, FormatNameExactEnumSpelling)
 // inspect() tests
 // ---------------------------------------------------------------------------
 
+// Null image data fails inspection.
 TEST(LevelTexture, InspectNullImageDataReturnsFalse)
 {
     Image img = MakeImage(1, 4, 4, Format::RGBA8, {});
@@ -306,6 +317,7 @@ TEST(LevelTexture, InspectNullImageDataReturnsFalse)
     CHECK(!inspect(img, bytes, hash));
 }
 
+// An empty mip chain fails inspection.
 TEST(LevelTexture, InspectEmptyMipChainReturnsFalse)
 {
     Image img = MakeImage(1, 4, 4, Format::RGBA8, {}); // no mips
@@ -313,6 +325,7 @@ TEST(LevelTexture, InspectEmptyMipChainReturnsFalse)
     CHECK(!inspect(img, bytes, hash));
 }
 
+// An invalid format fails inspection.
 TEST(LevelTexture, InspectInvalidFormatReturnsFalse)
 {
     std::vector<uint8_t> data(64, 0xAA);
@@ -321,6 +334,7 @@ TEST(LevelTexture, InspectInvalidFormatReturnsFalse)
     CHECK(!inspect(img, bytes, hash));
 }
 
+// Mismatched dimensions fail inspection.
 TEST(LevelTexture, InspectDimensionMismatchReturnsFalse)
 {
     // Image claims 8x8 but mip is 4x4
@@ -330,6 +344,7 @@ TEST(LevelTexture, InspectDimensionMismatchReturnsFalse)
     CHECK(!inspect(img, bytes, hash));
 }
 
+// A mip chain of the wrong length fails inspection.
 TEST(LevelTexture, InspectMipChainLengthMismatch)
 {
     // 1x1 image cannot have any mips (chain stops at 1x1)
@@ -342,6 +357,7 @@ TEST(LevelTexture, InspectMipChainLengthMismatch)
     CHECK(!inspect(img, bytes, hash));
 }
 
+// A short row pitch fails inspection.
 TEST(LevelTexture, InspectShortRowPitchReturnsFalse)
 {
     // rowPitch < expected rowBytes
@@ -351,6 +367,7 @@ TEST(LevelTexture, InspectShortRowPitchReturnsFalse)
     CHECK(!inspect(img, bytes, hash));
 }
 
+// A short slice pitch fails inspection.
 TEST(LevelTexture, InspectShortSlicePitchReturnsFalse)
 {
     // slicePitch < rowPitch * rows for multi-row mip
@@ -360,6 +377,7 @@ TEST(LevelTexture, InspectShortSlicePitchReturnsFalse)
     CHECK(!inspect(img, bytes, hash));
 }
 
+// Row padding is ignored by the hash.
 TEST(LevelTexture, InspectPaddingIgnoredInHash)
 {
     // rowPitch > rowBytes: padding bytes must not affect hash
@@ -393,6 +411,7 @@ TEST(LevelTexture, InspectPaddingIgnoredInHash)
     CHECK_EQ(bytes0, 64u);  // 4 rows * 16 bytes = 64 active bytes
 }
 
+// Multi-mip chains sum only active bytes.
 TEST(LevelTexture, InspectMultiMipChainActiveBytesSum)
 {
     // 4x4 RGBA8 base mip + 2x2 mip + 1x1 mip
@@ -412,6 +431,7 @@ TEST(LevelTexture, InspectMultiMipChainActiveBytesSum)
     CHECK_EQ(bytes, 84u); // 64 + 16 + 4
 }
 
+// BC mip chains sum only active bytes.
 TEST(LevelTexture, InspectBcMipChainActiveBytesSum)
 {
     // BC1: 4x4 base (1 block = 8 bytes) + 2x2 (1 block = 8) + 1x1 (1 block = 8)
@@ -431,6 +451,7 @@ TEST(LevelTexture, InspectBcMipChainActiveBytesSum)
     CHECK_EQ(bytes, 24u); // 8 + 8 + 8
 }
 
+// Odd tiny tail mips are handled.
 TEST(LevelTexture, InspectOddTinyTailMips)
 {
     // Non-power-of-two tail mips: 5x5 BC1 -> 2x2 blocks (16 bytes), then 1x1 block (8 bytes)
@@ -451,6 +472,7 @@ TEST(LevelTexture, InspectOddTinyTailMips)
     CHECK_EQ(bytes, 48u); // 32 + 8 + 8
 }
 
+// The image hash matches the independent FNV-1a64 reference.
 TEST(LevelTexture, InspectHashMatchesIndependentFnv1a64)
 {
     // Construct image with known pattern, verify hash matches independent FNV-1a64
@@ -474,6 +496,7 @@ TEST(LevelTexture, InspectHashMatchesIndependentFnv1a64)
     CHECK(hash != kFnvOffsetBasis); // non-empty input
 }
 
+// Byte order feeds the hash.
 TEST(LevelTexture, InspectHashOrderSensitivity)
 {
     // Two valid BC1 mip chains: 4x4 (8 active bytes) and 2x2 (8 active bytes).
@@ -511,6 +534,7 @@ TEST(LevelTexture, InspectHashOrderSensitivity)
     CHECK_EQ(hash2, RefImageHash(img2));
 }
 
+// A bad dimension order is rejected.
 TEST(LevelTexture, InspectBadDimensionOrderRejected)
 {
     // Mip dimensions must follow halving sequence from image dimensions.
@@ -541,6 +565,7 @@ TEST(LevelTexture, InspectBadDimensionOrderRejected)
     CHECK(!inspect(imgExtraMip, bytes, hash));
 }
 
+// Null and empty inputs hash to the offset basis.
 TEST(LevelTexture, InspectNullAndEmptyInputsHashToOffsetBasis)
 {
     // Null image data handled above; here test inspect with empty mip vector
@@ -553,6 +578,7 @@ TEST(LevelTexture, InspectNullAndEmptyInputsHashToOffsetBasis)
     CHECK_EQ(RefFnv1a64(nullptr, 0), kFnvOffsetBasis);
 }
 
+// Linear formats hash with row padding skipped.
 TEST(LevelTexture, InspectLinearFormatHashWithRowPadding)
 {
     // RGBA8 3x2 with rowPitch=16 (rowBytes=12, 4 bytes padding per row)
@@ -569,6 +595,7 @@ TEST(LevelTexture, InspectLinearFormatHashWithRowPadding)
     CHECK_EQ(hash, expectedHash);
 }
 
+// BC formats hash with row padding skipped.
 TEST(LevelTexture, InspectBcFormatHashWithRowPadding)
 {
     // BC1 5x5: rowBytes=16 (2 blocks), rows=2. Use rowPitch=24 (8 bytes padding)
@@ -585,6 +612,7 @@ TEST(LevelTexture, InspectBcFormatHashWithRowPadding)
     CHECK_EQ(hash, expectedHash);
 }
 
+// A single valid mip passes inspection.
 TEST(LevelTexture, InspectSingleMipValidReturnsTrue)
 {
     std::vector<uint8_t> data(64, 0x77);
@@ -596,6 +624,7 @@ TEST(LevelTexture, InspectSingleMipValidReturnsTrue)
     CHECK(hash != kFnvOffsetBasis);
 }
 
+// Maximum dimensions pass inspection.
 TEST(LevelTexture, InspectMaxDimensionsValid)
 {
     // 16384x16384 RGBA8 single mip - large but valid
@@ -609,6 +638,7 @@ TEST(LevelTexture, InspectMaxDimensionsValid)
     // We won't actually allocate this in a unit test.
 }
 
+// Every format in the table is accepted.
 TEST(LevelTexture, InspectAllFormatsAccepted)
 {
     // Smoke test: every valid format should be accepted by layout/inspect for a minimal image

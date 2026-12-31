@@ -276,12 +276,14 @@ View MakeFoliageView(const std::vector<TreeBatch>& trees, const std::vector<Draw
 
 // --- Tests for level_foliage::count ---
 
+// No batches count zero instances.
 TEST(LevelFoliageCount, EmptyTrees)
 {
     std::vector<TreeBatch> trees;
     CHECK_EQ(level_foliage::count(trees), 0u);
 }
 
+// One batch counts its own instance total.
 TEST(LevelFoliageCount, SingleBatch)
 {
     std::vector<TreeBatch> trees;
@@ -289,6 +291,7 @@ TEST(LevelFoliageCount, SingleBatch)
     CHECK_EQ(level_foliage::count(trees), 5u);
 }
 
+// Several batches sum their instance totals.
 TEST(LevelFoliageCount, MultipleBatches)
 {
     std::vector<TreeBatch> trees;
@@ -298,6 +301,7 @@ TEST(LevelFoliageCount, MultipleBatches)
     CHECK_EQ(level_foliage::count(trees), 8u);
 }
 
+// Overflowing totals saturate at uint32 max instead of wrapping.
 TEST(LevelFoliageCount, SaturatesAtUint32Max)
 {
     // Test saturation logic: count uses uint64_t internally and saturates at 0xFFFFFFFF
@@ -310,12 +314,14 @@ TEST(LevelFoliageCount, SaturatesAtUint32Max)
 
 // --- Tests for level_foliage::hash ---
 
+// Empty input hashes to the fixed seed value.
 TEST(LevelFoliageHash, EmptyTrees)
 {
     std::vector<TreeBatch> trees;
     CHECK_EQ(level_foliage::hash(trees), level_foliage::Fnv1a64::kOffsetBasis);
 }
 
+// One batch hashes its ordinal, LOD count and instance data.
 TEST(LevelFoliageHash, SingleBatchOrdinalLodCount)
 {
     std::vector<TreeBatch> trees;
@@ -323,6 +329,7 @@ TEST(LevelFoliageHash, SingleBatchOrdinalLodCount)
     CHECK_EQ(level_foliage::hash(trees), ReferenceHashTreeBatches(trees));
 }
 
+// Batch order feeds the hash: reordered batches hash differently.
 TEST(LevelFoliageHash, MultipleBatchesOrdered)
 {
     std::vector<TreeBatch> trees;
@@ -332,6 +339,7 @@ TEST(LevelFoliageHash, MultipleBatchesOrdered)
     CHECK_EQ(level_foliage::hash(trees), ReferenceHashTreeBatches(trees));
 }
 
+// All 16 instance floats feed the hash.
 TEST(LevelFoliageHash, InstanceDataAll16Floats)
 {
     std::vector<TreeBatch> trees;
@@ -346,6 +354,7 @@ TEST(LevelFoliageHash, InstanceDataAll16Floats)
     CHECK_EQ(level_foliage::hash(trees), ReferenceHashTreeBatches(trees));
 }
 
+// LOD -1 encodes as 0xFFFFFFFF in the hash stream.
 TEST(LevelFoliageHash, LodMinus1EncodedAs0xFFFFFFFF)
 {
     std::vector<TreeBatch> trees;
@@ -369,6 +378,7 @@ TEST(LevelFoliageHash, LodMinus1EncodedAs0xFFFFFFFF)
     CHECK_EQ(level_foliage::hash(trees), expected);
 }
 
+// NaN instance data still feeds the hash instead of trapping.
 TEST(LevelFoliageHash, NonFiniteInstanceDataIncludedInHash)
 {
     std::vector<TreeBatch> trees;
@@ -382,6 +392,7 @@ TEST(LevelFoliageHash, NonFiniteInstanceDataIncludedInHash)
     CHECK_EQ(level_foliage::hash(trees), ReferenceHashTreeBatches(trees));
 }
 
+// Infinite instance data still feeds the hash instead of trapping.
 TEST(LevelFoliageHash, InfinityInstanceDataIncludedInHash)
 {
     std::vector<TreeBatch> trees;
@@ -395,6 +406,7 @@ TEST(LevelFoliageHash, InfinityInstanceDataIncludedInHash)
     CHECK_EQ(level_foliage::hash(trees), ReferenceHashTreeBatches(trees));
 }
 
+// Swapping two batches changes the hash.
 TEST(LevelFoliageHash, SwappedBatchesProduceDifferentHash)
 {
     std::vector<TreeBatch> trees1;
@@ -408,6 +420,7 @@ TEST(LevelFoliageHash, SwappedBatchesProduceDifferentHash)
     CHECK(level_foliage::hash(trees1) != level_foliage::hash(trees2));
 }
 
+// An added batch changes the hash.
 TEST(LevelFoliageHash, ExtraBatchChangesHash)
 {
     std::vector<TreeBatch> trees1;
@@ -419,6 +432,7 @@ TEST(LevelFoliageHash, ExtraBatchChangesHash)
     CHECK(level_foliage::hash(trees1) != level_foliage::hash(trees2));
 }
 
+// A removed batch changes the hash.
 TEST(LevelFoliageHash, MissingBatchChangesHash)
 {
     std::vector<TreeBatch> trees1;
@@ -433,6 +447,7 @@ TEST(LevelFoliageHash, MissingBatchChangesHash)
 
 // --- Tests for level_foliage::validate ---
 
+// An empty view without foliage validates.
 TEST(LevelFoliageValidate, EmptyViewNoFoliage)
 {
     ResetCatalogs();
@@ -446,6 +461,7 @@ TEST(LevelFoliageValidate, EmptyViewNoFoliage)
     CHECK(level_foliage::validate(view));
 }
 
+// The foliage flag with empty trees still validates.
 TEST(LevelFoliageValidate, EmptyViewWithFoliageFlagEmptyTrees)
 {
     ResetCatalogs();
@@ -465,6 +481,7 @@ TEST(LevelFoliageValidate, EmptyViewWithFoliageFlagEmptyTrees)
     CHECK(level_foliage::validate(view));
 }
 
+// Trees without the foliage flag fail validation.
 TEST(LevelFoliageValidate, FoliageFlagFalseWithTreesFails)
 {
     ResetCatalogs();
@@ -479,6 +496,7 @@ TEST(LevelFoliageValidate, FoliageFlagFalseWithTreesFails)
     CHECK(!level_foliage::validate(view));
 }
 
+// Trees against an unready catalog fail validation.
 TEST(LevelFoliageValidate, UnreadyCatalogFails)
 {
     ResetCatalogs();
@@ -496,6 +514,7 @@ TEST(LevelFoliageValidate, UnreadyCatalogFails)
     CHECK(!level_foliage::validate(view));
 }
 
+// An empty tree directory is allowed with a valid catalog.
 TEST(LevelFoliageValidate, EmptyDirectoryAllowedWithValidCatalog)
 {
     // Test that empty directory is allowed for valid live views (per 98aa65ecf)
@@ -514,6 +533,7 @@ TEST(LevelFoliageValidate, EmptyDirectoryAllowedWithValidCatalog)
     CHECK(level_foliage::validate(view));
 }
 
+// One static-tree batch validates.
 TEST(LevelFoliageValidate, SingleSTTreeBatchValid)
 {
     ResetCatalogs();
@@ -530,6 +550,7 @@ TEST(LevelFoliageValidate, SingleSTTreeBatchValid)
     CHECK(level_foliage::validate(view));
 }
 
+// One progressive-mesh tree batch validates.
 TEST(LevelFoliageValidate, SinglePMTreeBatchValid)
 {
     ResetCatalogs();
@@ -547,6 +568,7 @@ TEST(LevelFoliageValidate, SinglePMTreeBatchValid)
     CHECK(level_foliage::validate(view));
 }
 
+// Tree batches interleaved with non-tree draws validate in ordinal order.
 TEST(LevelFoliageValidate, MultipleTreeBatchesInterleavedWithNonTree)
 {
     ResetCatalogs();
@@ -576,6 +598,7 @@ TEST(LevelFoliageValidate, MultipleTreeBatchesInterleavedWithNonTree)
     CHECK_EQ(level_foliage::count(view.trees), 5u);
 }
 
+// A batch missing from the view fails validation.
 TEST(LevelFoliageValidate, MissingBatchFails)
 {
     ResetCatalogs();
@@ -592,6 +615,7 @@ TEST(LevelFoliageValidate, MissingBatchFails)
     CHECK(!level_foliage::validate(view));
 }
 
+// A batch with no catalog visual fails validation.
 TEST(LevelFoliageValidate, ExtraBatchFails)
 {
     ResetCatalogs();
@@ -608,6 +632,7 @@ TEST(LevelFoliageValidate, ExtraBatchFails)
     CHECK(!level_foliage::validate(view));
 }
 
+// Swapped batch ordinals fail validation.
 TEST(LevelFoliageValidate, SwappedBatchOrdinalsFail)
 {
     ResetCatalogs();
@@ -629,6 +654,7 @@ TEST(LevelFoliageValidate, SwappedBatchOrdinalsFail)
     CHECK(!level_foliage::validate(view));
 }
 
+// NaN instance data fails validation.
 TEST(LevelFoliageValidate, NonFiniteInstanceDataFails)
 {
     ResetCatalogs();
@@ -649,6 +675,7 @@ TEST(LevelFoliageValidate, NonFiniteInstanceDataFails)
     CHECK(!level_foliage::validate(view));
 }
 
+// Infinite instance data fails validation.
 TEST(LevelFoliageValidate, InfinityInstanceDataFails)
 {
     ResetCatalogs();
@@ -669,6 +696,7 @@ TEST(LevelFoliageValidate, InfinityInstanceDataFails)
     CHECK(!level_foliage::validate(view));
 }
 
+// Negative-infinite instance data fails validation.
 TEST(LevelFoliageValidate, NegativeInfinityInstanceDataFails)
 {
     ResetCatalogs();
@@ -689,6 +717,7 @@ TEST(LevelFoliageValidate, NegativeInfinityInstanceDataFails)
     CHECK(!level_foliage::validate(view));
 }
 
+// A batch with zero instances fails validation.
 TEST(LevelFoliageValidate, ZeroInstancesFails)
 {
     ResetCatalogs();
@@ -704,6 +733,7 @@ TEST(LevelFoliageValidate, ZeroInstancesFails)
     CHECK(!level_foliage::validate(view));
 }
 
+// A batch pointing at a non-tree visual fails validation.
 TEST(LevelFoliageValidate, WrongVisualTypeForBatchFails)
 {
     ResetCatalogs();
@@ -720,6 +750,7 @@ TEST(LevelFoliageValidate, WrongVisualTypeForBatchFails)
     CHECK(!level_foliage::validate(view));
 }
 
+// A PM LOD above the window count fails validation.
 TEST(LevelFoliageValidate, PMLodOutOfRangeFails)
 {
     ResetCatalogs();
@@ -736,6 +767,7 @@ TEST(LevelFoliageValidate, PMLodOutOfRangeFails)
     CHECK(!level_foliage::validate(view));
 }
 
+// A negative PM LOD other than -1 fails validation.
 TEST(LevelFoliageValidate, PMLodNegativeFails)
 {
     ResetCatalogs();
@@ -751,6 +783,7 @@ TEST(LevelFoliageValidate, PMLodNegativeFails)
     CHECK(!level_foliage::validate(view));
 }
 
+// A static-tree batch with any LOD but -1 fails validation.
 TEST(LevelFoliageValidate, STWithLodNotMinus1Fails)
 {
     ResetCatalogs();
@@ -766,6 +799,7 @@ TEST(LevelFoliageValidate, STWithLodNotMinus1Fails)
     CHECK(!level_foliage::validate(view));
 }
 
+// A PM batch with LOD -1 fails validation.
 TEST(LevelFoliageValidate, PMWithLodMinus1Fails)
 {
     ResetCatalogs();
@@ -781,6 +815,7 @@ TEST(LevelFoliageValidate, PMWithLodMinus1Fails)
     CHECK(!level_foliage::validate(view));
 }
 
+// An ST draw range must cover the full visual geometry.
 TEST(LevelFoliageValidate, STDrawRangeMustMatchFullGeometry)
 {
     ResetCatalogs();
@@ -798,6 +833,7 @@ TEST(LevelFoliageValidate, STDrawRangeMustMatchFullGeometry)
     CHECK(!level_foliage::validate(view));
 }
 
+// An ST draw index range must cover the full index buffer.
 TEST(LevelFoliageValidate, STDrawIndexRangeMustMatchFullGeometry)
 {
     ResetCatalogs();
@@ -814,6 +850,7 @@ TEST(LevelFoliageValidate, STDrawIndexRangeMustMatchFullGeometry)
     CHECK(!level_foliage::validate(view));
 }
 
+// A PM draw range must match its slide window.
 TEST(LevelFoliageValidate, PMDrawRangeMustMatchSlideWindow)
 {
     ResetCatalogs();
@@ -844,6 +881,7 @@ TEST(LevelFoliageValidate, PMDrawRangeMustMatchSlideWindow)
     CHECK(!level_foliage::validate(view));
 }
 
+// A PM draw resolves the absolute index base plus the window offset.
 TEST(LevelFoliageValidate, PMAbsoluteIBasePlusWindowOffset)
 {
     ResetCatalogs();
@@ -866,6 +904,7 @@ TEST(LevelFoliageValidate, PMAbsoluteIBasePlusWindowOffset)
     CHECK(!level_foliage::validate(view));
 }
 
+// An ST batch with LOD -1 validates.
 TEST(LevelFoliageValidate, STWithLodMinus1Valid)
 {
     ResetCatalogs();
@@ -881,6 +920,7 @@ TEST(LevelFoliageValidate, STWithLodMinus1Valid)
     CHECK(level_foliage::validate(view));
 }
 
+// The counted instances agree with a validated view.
 TEST(LevelFoliageValidate, CountMatchesValidate)
 {
     ResetCatalogs();
@@ -897,6 +937,7 @@ TEST(LevelFoliageValidate, CountMatchesValidate)
     CHECK_EQ(level_foliage::count(view.trees), 8u);
 }
 
+// Draw ordinals must be dense from zero.
 TEST(LevelFoliageValidate, DenseDrawOrdinalsRequired)
 {
     ResetCatalogs();
@@ -913,6 +954,7 @@ TEST(LevelFoliageValidate, DenseDrawOrdinalsRequired)
     CHECK(!level_foliage::validate(view));
 }
 
+// A draw material must match its visual shader id.
 TEST(LevelFoliageValidate, DrawMaterialMustMatchVisualShaderId)
 {
     ResetCatalogs();
@@ -929,6 +971,7 @@ TEST(LevelFoliageValidate, DrawMaterialMustMatchVisualShaderId)
     CHECK(!level_foliage::validate(view));
 }
 
+// A draw vertex buffer must match the catalog entry.
 TEST(LevelFoliageValidate, DrawVBMustMatchCatalog)
 {
     ResetCatalogs();
@@ -945,6 +988,7 @@ TEST(LevelFoliageValidate, DrawVBMustMatchCatalog)
     CHECK(!level_foliage::validate(view));
 }
 
+// A draw index buffer must match the catalog entry.
 TEST(LevelFoliageValidate, DrawIBMustMatchCatalog)
 {
     ResetCatalogs();
@@ -961,6 +1005,7 @@ TEST(LevelFoliageValidate, DrawIBMustMatchCatalog)
     CHECK(!level_foliage::validate(view));
 }
 
+// Tree draws use the 32-byte vertex stride.
 TEST(LevelFoliageValidate, DrawStrideMustBe32)
 {
     ResetCatalogs();
@@ -977,6 +1022,7 @@ TEST(LevelFoliageValidate, DrawStrideMustBe32)
     CHECK(!level_foliage::validate(view));
 }
 
+// A draw base vertex must match the catalog entry.
 TEST(LevelFoliageValidate, DrawBaseVertexMustMatchCatalog)
 {
     ResetCatalogs();
@@ -993,6 +1039,7 @@ TEST(LevelFoliageValidate, DrawBaseVertexMustMatchCatalog)
     CHECK(!level_foliage::validate(view));
 }
 
+// Draw index ranges stay inside the index buffer.
 TEST(LevelFoliageValidate, DrawIndexBoundsAgainstIB)
 {
     ResetCatalogs();
@@ -1010,6 +1057,7 @@ TEST(LevelFoliageValidate, DrawIndexBoundsAgainstIB)
     CHECK(!level_foliage::validate(view));
 }
 
+// Static-tree draws allow no slide windows.
 TEST(LevelFoliageValidate, STNoSlideWindowsAllowed)
 {
     ResetCatalogs();
@@ -1060,6 +1108,7 @@ TEST(LevelFoliageValidate, STNoSlideWindowsAllowed)
     CHECK(!level_foliage::validate(view)); // ST with slide windows should fail
 }
 
+// The PM LOD count must match the slide window count.
 TEST(LevelFoliageValidate, PMLodCountMustMatchWindowCount)
 {
     ResetCatalogs();
@@ -1112,6 +1161,7 @@ TEST(LevelFoliageValidate, PMLodCountMustMatchWindowCount)
 
 // --- Tests for level_surface::resolve with foliage flag and types 7/11 ---
 
+// A static tree (type 7) resolves with the Short4 UV24 layout.
 TEST(LevelSurfaceFoliage, ResolveStaticTreeType7Short4UV24)
 {
     ResetCatalogs();
@@ -1129,6 +1179,7 @@ TEST(LevelSurfaceFoliage, ResolveStaticTreeType7Short4UV24)
     CHECK_EQ(static_cast<uint32_t>(out->kind), static_cast<uint32_t>(Kind::Base));
 }
 
+// A progressive mesh (type 11) resolves with the Short4 UV24 layout.
 TEST(LevelSurfaceFoliage, ResolveProgressiveMeshType11Short4UV24)
 {
     ResetCatalogs();
@@ -1146,6 +1197,7 @@ TEST(LevelSurfaceFoliage, ResolveProgressiveMeshType11Short4UV24)
     CHECK_EQ(static_cast<uint32_t>(out->kind), static_cast<uint32_t>(Kind::Base));
 }
 
+// A static tree resolves only with the foliage flag set.
 TEST(LevelSurfaceFoliage, ResolveStaticTreeRequiresFoliageFlag)
 {
     ResetCatalogs();
@@ -1161,6 +1213,7 @@ TEST(LevelSurfaceFoliage, ResolveStaticTreeRequiresFoliageFlag)
     CHECK(out == nullptr);
 }
 
+// A progressive mesh resolves only with the foliage flag set.
 TEST(LevelSurfaceFoliage, ResolveProgressiveMeshRequiresFoliageFlag)
 {
     ResetCatalogs();
@@ -1176,6 +1229,7 @@ TEST(LevelSurfaceFoliage, ResolveProgressiveMeshRequiresFoliageFlag)
     CHECK(out == nullptr);
 }
 
+// Only the Short4 UV24 tree layout resolves.
 TEST(LevelSurfaceFoliage, ResolveTreeShort4UV24Only)
 {
     // Tree layout with Short2 at 24 should be rejected
@@ -1225,6 +1279,7 @@ TEST(LevelSurfaceFoliage, ResolveTreeShort4UV24Only)
     CHECK(out == nullptr);
 }
 
+// The Short4 UV28 tree layout is rejected.
 TEST(LevelSurfaceFoliage, ResolveTreeShort4UV28Rejected)
 {
     // Tree layout with Short4 at offset 28 should be rejected
@@ -1274,6 +1329,7 @@ TEST(LevelSurfaceFoliage, ResolveTreeShort4UV28Rejected)
     CHECK(out == nullptr);
 }
 
+// Non-tree visuals never resolve as trees, even with the foliage flag.
 TEST(LevelSurfaceFoliage, ResolveNonTreeVisualTypeRejectedWithFoliageFlag)
 {
     // Non-tree visual (type 0) should be rejected when foliage flag is set
@@ -1290,6 +1346,7 @@ TEST(LevelSurfaceFoliage, ResolveNonTreeVisualTypeRejectedWithFoliageFlag)
     CHECK(out == nullptr);
 }
 
+// Interleaved tree and non-tree ordinals resolve to their own visuals.
 TEST(LevelSurfaceFoliage, ResolveOrdinalInterleavedTreeAndNonTree)
 {
     // Test that tree draws and non-tree draws can coexist with different materials
@@ -1394,6 +1451,7 @@ TEST(LevelSurfaceFoliage, ResolveOrdinalInterleavedTreeAndNonTree)
     }
 }
 
+// A missing tree visual fails to resolve.
 TEST(LevelSurfaceFoliage, ResolveMissingTreeVisual)
 {
     ResetCatalogs();
@@ -1410,6 +1468,7 @@ TEST(LevelSurfaceFoliage, ResolveMissingTreeVisual)
     CHECK(out == nullptr);
 }
 
+// A tree batch on a wrong-typed visual fails to resolve.
 TEST(LevelSurfaceFoliage, ResolveTreeWrongVisualType)
 {
     // Visual claims to be tree but type is normal in catalog
@@ -1458,6 +1517,7 @@ TEST(LevelSurfaceFoliage, ResolveTreeWrongVisualType)
     CHECK(out == nullptr);
 }
 
+// A PM tree resolves with the absolute index base plus the window offset.
 TEST(LevelSurfaceFoliage, ResolvePMAbsoluteIBaseOffset)
 {
     // PM draw with non-zero iBase should resolve if matches catalog
@@ -1514,6 +1574,7 @@ TEST(LevelSurfaceFoliage, ResolvePMAbsoluteIBaseOffset)
     CHECK_EQ(uvOffset, 24u);
 }
 
+// A static tree with LOD -1 resolves.
 TEST(LevelSurfaceFoliage, ResolveSTLodMinus1)
 {
     // ST tree has lodCount=0, resolve should work

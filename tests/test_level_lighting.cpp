@@ -13,8 +13,6 @@
 // light ordering, attenuation/range precision, receipt (58+16*n words) and FNV-1a64 digest,
 // plus the deferred Direct struct (positive, boundary, inactive, NaN, range).
 // All recomputed independently. No engine/D3D/device/game state.
-// Original author: Nemotron 3 Ultra (free)
-// Fixes: Nemotron 3 Ultra (free)
 
 namespace
 {
@@ -269,6 +267,7 @@ static_assert((uint32_t)Kind::Point == 1u, "Kind::Point value");
 static_assert((uint32_t)Kind::Spot == 2u, "Kind::Spot value");
 static_assert((uint32_t)Kind::OmniFace == 3u, "Kind::OmniFace value");
 
+// A default stream is inactive, empty and valid.
 TEST(LevelLighting, StreamDefaults)
 {
     Stream s{};
@@ -297,6 +296,7 @@ TEST(LevelLighting, StreamDefaults)
     CHECK_EQ(s.sunActive, 0u);
 }
 
+// Inactive generation-zero and empty is valid.
 TEST(LevelLighting, InactiveGen0EmptyValid)
 {
     Stream s{};
@@ -307,12 +307,14 @@ TEST(LevelLighting, InactiveGen0EmptyValid)
     CHECK_EQ(digest(s), kRefOffsetBasis);
 }
 
+// An inactive stream with nonzero generation is invalid.
 TEST(LevelLighting, InactiveNonZeroGenInvalid)
 {
     Stream s = Base(false, 1);
     CHECK(!validate(s));
 }
 
+// An inactive stream carrying lights is invalid.
 TEST(LevelLighting, InactiveWithLightsInvalid)
 {
     Stream s = Base(false, 0);
@@ -321,18 +323,21 @@ TEST(LevelLighting, InactiveWithLightsInvalid)
     CHECK(!validate(s));
 }
 
+// An active stream at generation zero is invalid.
 TEST(LevelLighting, ActiveGen0Invalid)
 {
     Stream s = Base(true, 0);
     CHECK(!validate(s));
 }
 
+// An active stream with no lights is valid.
 TEST(LevelLighting, ActiveEmptyValid)
 {
     Stream s = Base(true, 1);
     CHECK(validate(s));
 }
 
+// An active stream accepts up to the maximum light count.
 TEST(LevelLighting, ActiveMaxLights)
 {
     Stream s = Base(true, 1);
@@ -344,6 +349,7 @@ TEST(LevelLighting, ActiveMaxLights)
     CHECK(validate(s));
 }
 
+// More than the maximum lights is refused.
 TEST(LevelLighting, ActiveTooManyLights)
 {
     Stream s = Base(true, 1);
@@ -355,6 +361,7 @@ TEST(LevelLighting, ActiveTooManyLights)
     CHECK(!validate(s));
 }
 
+// The view matrix must be finite with a nonzero direction row.
 TEST(LevelLighting, ViewMatrixRules)
 {
     ExpectBad([](auto& s) { s.view[0] = std::numeric_limits<float>::quiet_NaN(); }, "view NaN");
@@ -364,6 +371,7 @@ TEST(LevelLighting, ViewMatrixRules)
     CHECK(validate(Base()));
 }
 
+// The projection parameters must be finite with a positive range.
 TEST(LevelLighting, ProjectionRules)
 {
     // projection[10] has no constraint except finiteness; perspective checks use [11]≈1
@@ -377,6 +385,7 @@ TEST(LevelLighting, ProjectionRules)
     CHECK(validate(Base()));
 }
 
+// An active sun needs a unit direction; zero or NaN fails.
 TEST(LevelLighting, SunActiveUnitDir)
 {
     ExpectBad([](auto& s)
@@ -401,6 +410,7 @@ TEST(LevelLighting, SunActiveUnitDir)
     CHECK(validate(Base()));
 }
 
+// Every light field must be finite.
 TEST(LevelLighting, FiniteAllFields)
 {
     // Stream-level finite checks
@@ -507,6 +517,7 @@ TEST(LevelLighting, FiniteAllFields)
     }
 }
 
+// Point, spot and omni kinds validate.
 TEST(LevelLighting, KindValid)
 {
     float p[3] = {0, 0, 0};
@@ -522,6 +533,7 @@ TEST(LevelLighting, KindValid)
     CHECK(validate(s));
 }
 
+// Unknown kinds fail.
 TEST(LevelLighting, KindInvalid)
 {
     float p[3] = {0, 0, 0};
@@ -538,6 +550,7 @@ TEST(LevelLighting, KindInvalid)
     CHECK(!validate(s));
 }
 
+// Shadow flags combine only in the documented ways.
 TEST(LevelLighting, ShadowFlags)
 {
     float p[3] = {0, 0, 0};
@@ -564,6 +577,7 @@ TEST(LevelLighting, ShadowFlags)
     CHECK(validate(s));
 }
 
+// Light range must be positive.
 TEST(LevelLighting, RangePositive)
 {
     float p[3] = {0, 0, 0};
@@ -579,6 +593,7 @@ TEST(LevelLighting, RangePositive)
     CHECK(validate(s));
 }
 
+// The inverse-square range factor keeps float precision.
 TEST(LevelLighting, InvRange2Precision)
 {
     float p[3] = {0, 0, 0};
@@ -594,6 +609,7 @@ TEST(LevelLighting, InvRange2Precision)
     CHECK(validate(s));
 }
 
+// LOD ranges order near before far.
 TEST(LevelLighting, LodRange)
 {
     float p[3] = {0, 0, 0};
@@ -617,6 +633,7 @@ TEST(LevelLighting, LodRange)
     CHECK(!validate(s));
 }
 
+// Color and specular stay non-negative.
 TEST(LevelLighting, ColorSpecularNonNeg)
 {
     float p[3] = {0, 0, 0};
@@ -637,6 +654,7 @@ TEST(LevelLighting, ColorSpecularNonNeg)
     CHECK(validate(s));
 }
 
+// Point lights ignore direction with a zero half-angle cosine.
 TEST(LevelLighting, PointDirCosHalfZero)
 {
     float p[3] = {0, 0, 0};
@@ -654,6 +672,7 @@ TEST(LevelLighting, PointDirCosHalfZero)
     CHECK(validate(s));
 }
 
+// Spot and omni directions are normalized.
 TEST(LevelLighting, SpotOmniDirNormalized)
 {
     float p[3] = {0, 0, 0};
@@ -680,6 +699,7 @@ TEST(LevelLighting, SpotOmniDirNormalized)
     }
 }
 
+// The spot half-angle cosine stays in [-1, 1].
 TEST(LevelLighting, SpotCosHalfRange)
 {
     float p[3] = {0, 0, 0};
@@ -702,6 +722,7 @@ TEST(LevelLighting, SpotCosHalfRange)
     CHECK(!validate(s));
 }
 
+// Lights sort into sun, point, spot, omni groups in order.
 TEST(LevelLighting, LightOrderGroups)
 {
     float p[3] = {0, 0, 0};
@@ -721,6 +742,7 @@ TEST(LevelLighting, LightOrderGroups)
     CHECK(validate(s));
 }
 
+// A light in the wrong group fails ordering.
 TEST(LevelLighting, LightOrderWrongGroup)
 {
     float p[3] = {0, 0, 0};
@@ -731,6 +753,7 @@ TEST(LevelLighting, LightOrderWrongGroup)
     CHECK(!validate(s));
 }
 
+// Group ids must not decrease across the stream.
 TEST(LevelLighting, LightOrderNonIncreasing)
 {
     float p[3] = {0, 0, 0};
@@ -747,6 +770,7 @@ TEST(LevelLighting, LightOrderNonIncreasing)
     CHECK(!validate(s));
 }
 
+// An active empty stream receipts only the header words.
 TEST(LevelLighting, ReceiptEmptyActive)
 {
     Stream s = Base(true, 42);
@@ -764,6 +788,7 @@ TEST(LevelLighting, ReceiptEmptyActive)
     CHECK_EQ(r[57], 1u);
 }
 
+// One light receipts 58 + 16 words in the pinned layout.
 TEST(LevelLighting, ReceiptOneLight)
 {
     float p[3] = {1.0f, 2.0f, 3.0f};
@@ -781,6 +806,7 @@ TEST(LevelLighting, ReceiptOneLight)
     CHECK_EQ(r[71], 1u);
 }
 
+// Signed-zero ordering is deterministic in the receipt.
 TEST(LevelLighting, ReceiptSignedZeroOrder)
 {
     Stream s = Base(true, 1);
@@ -803,6 +829,7 @@ TEST(LevelLighting, ReceiptSignedZeroOrder)
     CHECK(receipt(s2) != r);
 }
 
+// The digest matches the independent FNV reference.
 TEST(LevelLighting, DigestMatchesRef)
 {
     float p[3] = {1.0f, -2.0f, 3.0f};
@@ -824,6 +851,7 @@ TEST(LevelLighting, DigestMatchesRef)
     CHECK_EQ(receipt(e).size(), 58u);
 }
 
+// Light order feeds the digest.
 TEST(LevelLighting, DigestOrderSensitive)
 {
     float d[3] = {0.0f, 0.0f, -1.0f};
@@ -839,6 +867,7 @@ TEST(LevelLighting, DigestOrderSensitive)
     CHECK(digest(a) != digest(b));
 }
 
+// Negative color is rejected.
 TEST(LevelLighting, NegColorRejected)
 {
     float p[3] = {0.0f, 0.0f, 0.0f};
@@ -849,6 +878,7 @@ TEST(LevelLighting, NegColorRejected)
     CHECK(!validate(s));
 }
 
+// Negative specular is rejected.
 TEST(LevelLighting, NegSpecularRejected)
 {
     float p[3] = {0.0f, 0.0f, 0.0f};
@@ -859,6 +889,7 @@ TEST(LevelLighting, NegSpecularRejected)
     CHECK(!validate(s));
 }
 
+// Above-one color survives unclamped for HDR.
 TEST(LevelLighting, ColorAboveOnePreserved)
 {
     float p[3] = {0.0f, 0.0f, 0.0f};
@@ -887,6 +918,7 @@ level_lighting::Direct BaseDirect()
     return d;
 }
 
+// A default direct light is inactive and valid.
 TEST(LevelLighting, DirectDefaults)
 {
     level_lighting::Direct d{};
@@ -899,11 +931,13 @@ TEST(LevelLighting, DirectDefaults)
     CHECK(level_lighting::validateDirect(d));
 }
 
+// A positive direct light validates.
 TEST(LevelLighting, DirectPositive)
 {
     CHECK(level_lighting::validateDirect(BaseDirect()));
 }
 
+// Boundary direct values validate at the inclusive edge.
 TEST(LevelLighting, DirectBoundary)
 {
     level_lighting::Direct lo{};
@@ -921,6 +955,7 @@ TEST(LevelLighting, DirectBoundary)
     CHECK(level_lighting::validateDirect(hi));
 }
 
+// An inactive direct light with nonzero output is invalid.
 TEST(LevelLighting, DirectInactiveNonzeroInvalid)
 {
     for (int i = 0; i < 4; ++i)
@@ -937,6 +972,7 @@ TEST(LevelLighting, DirectInactiveNonzeroInvalid)
     CHECK(level_lighting::validateDirect(neg));
 }
 
+// NaN in a direct light is invalid.
 TEST(LevelLighting, DirectNaNInvalid)
 {
     {
@@ -961,6 +997,7 @@ TEST(LevelLighting, DirectNaNInvalid)
     }
 }
 
+// An out-of-range direct light is invalid.
 TEST(LevelLighting, DirectRangeInvalid)
 {
     {

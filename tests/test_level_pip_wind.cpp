@@ -5,6 +5,10 @@
 
 #include <initializer_list>
 
+// CPU tests for PiP wind shader classification and wind gate rules: shipped vertex
+// shaders map to Still/Trunk/Branch/Unknown, moving shaders need current wind
+// constants, branches need mapped wave stages, and the main/PiP wind gates stay
+// independent.
 TEST(LevelPipWind, ClassifiesShippedNormalVertexShaders)
 {
     using namespace level_pip_wind;
@@ -29,6 +33,8 @@ TEST(LevelPipWind, ClassifiesShippedNormalVertexShaders)
         CHECK(classify(name) == Variant::Unknown);
 }
 
+// Moving shaders require current wind; branches require selected, mapped and
+// matching wave stages, each failure named.
 TEST(LevelPipWind, RequiresCurrentWindForMovingShadersAndSelectedWavesForBranches)
 {
     using namespace level_pip_wind;
@@ -65,6 +71,8 @@ TEST(LevelPipWind, RequiresCurrentWindForMovingShadersAndSelectedWavesForBranche
     CHECK(bindingError(binding, true, image) == nullptr);
 }
 
+// Main-tree parity needs a graded view and flag 1; main and PiP wind gates are
+// independent.
 TEST(LevelPipWind, MainDefaultsOnOnlyForEligibleGradedViewsAndKeepsViewGatesIndependent)
 {
     using level_view::mainTreeParityEnabled;
@@ -90,6 +98,7 @@ TEST(LevelPipWind, MainDefaultsOnOnlyForEligibleGradedViewsAndKeepsViewGatesInde
     CHECK(!level_view::treeWindEnabled(view));
 }
 
+// Main wind runs only when requested, produced and played back.
 TEST(LevelPipWind, MainWindRequiresProducerAndAvailablePlayback)
 {
     for (bool requested : {false, true})

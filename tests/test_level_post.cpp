@@ -7,13 +7,14 @@
 #include <string>
 #include <vector>
 
-// CPU tests for the N8 M1 1H post contract: FP16-range highlight through
+// CPU tests for the post contract: FP16-range highlight through
 // bloom, blur behaviour, an injected clamp as the negative control, and
 // conditional-skip accounting.
 
 namespace {
 using namespace level_post;
 
+// A 4.0 highlight survives the bloom chain above 1.0 and spreads to neighbours.
 TEST(LevelPost, HighlightAboveOneSurvivesBloom) {
     // 5x1 image, single 4.0 highlight (FP16 range), rest 0.25.
     Image img = {0.25f, 0.25f, 0.25f,  0.25f, 0.25f, 0.25f,
@@ -28,6 +29,7 @@ TEST(LevelPost, HighlightAboveOneSurvivesBloom) {
     CHECK(out[1 * 3] > 0.25f);
 }
 
+// Clamping the bright pass to 1.0 changes the result, so the clamp is detectable.
 TEST(LevelPost, InjectedClampIsDetectable) {
     // The negative control: clamping the bright-pass to 1.0 (the failure
     // the HDR readiness rule says must be caught) changes the result.
@@ -44,6 +46,7 @@ TEST(LevelPost, InjectedClampIsDetectable) {
     CHECK(std::fabs(maxValue(good) - maxValue(bad)) > 0.1f);
 }
 
+// Box blur preserves a constant image and spreads a spike evenly over its radius.
 TEST(LevelPost, BlurAveragesAndPreservesConstants) {
     Image flat(4 * 4 * 3, 0.7f), out;
     std::string error;
@@ -55,6 +58,8 @@ TEST(LevelPost, BlurAveragesAndPreservesConstants) {
     CHECK(std::fabs(out[(1 * 3 + 1) * 3] - 1.f) < 1e-5f); // 9 spread over 3x3
 }
 
+// The chain runs bloom, blur and DOF in order; disabled passes leave the image
+// alone but are still logged as skips.
 TEST(LevelPost, ChainOrderAndSkipAccounting) {
     Image img(2 * 2 * 3, 0.5f);
     std::vector<std::string> log;
@@ -78,6 +83,8 @@ TEST(LevelPost, ChainOrderAndSkipAccounting) {
     CHECK_EQ(log[3], "skip:dof");
 }
 
+// NaN input and negative bloom strength are rejected with named errors; radius 0
+// is an exact copy.
 TEST(LevelPost, BlurRejectsNonFiniteAndBadStrength) {
     Image nanImg(3 * 3 * 3, 0.f), out;
     nanImg[0] = std::numeric_limits<float>::quiet_NaN();
@@ -92,6 +99,7 @@ TEST(LevelPost, BlurRejectsNonFiniteAndBadStrength) {
     CHECK(out == img);
 }
 
+// Size-mismatched and NaN bright-pass inputs are rejected with named errors.
 TEST(LevelPost, InvalidInputRejected) {
     Image img(3, 1.f), out;
     std::string error;
