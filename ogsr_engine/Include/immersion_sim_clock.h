@@ -36,7 +36,7 @@ constexpr std::uint32_t ReferenceQuickStepSeed = Seed ^ 0x71E50000u; // ODE SOR 
 constexpr std::uint32_t ReferenceOsTimeBase = 1700000000u;        // os.time() = base + simulated seconds
 constexpr std::uint32_t ReferenceAlifeObjectBudget = 512u;       // objects per ALife level-registry pass
 
-// True for the exact fixed step the reference accepts.
+// True within one nanosecond of the fixed reference step (tolerance 1e-9).
 inline bool IsReferenceStep(double dtSec) { return std::fabs(dtSec - ReferenceDt) < 1e-9; }
 
 // What the command line asked for. Matching is exact and case-sensitive, like the engine flags.
