@@ -21,7 +21,6 @@
 
 //#define LOG_SECOND_THREAD_STATS
 
-
 ENGINE_API CRenderDevice Device;
 ENGINE_API CLoadScreenRenderer load_screen_renderer;
 
