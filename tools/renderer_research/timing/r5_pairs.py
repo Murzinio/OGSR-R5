@@ -6,19 +6,14 @@ times; the report compares per-run mean/p50/p95/p99, five per-block B-A
 (R4-vs-R4 noise) and R-minus-mean(A,B) differences with spread and median,
 and the ten R4 control p95 median with its .90 stretch.
 
-Opt-in --matched-taa validates the 23-run TAA series instead: warmups
-0s/0a/0r plus blocks 1-5 with stock-R4 (s), overlay-R4 (a/b) and R5 (r)
-arms. Arm s runs the stock reticle shaders with the same flags as a/b;
-every run.json carries a shaders {vs,gs,ps} object whose hashes must match
-the archived stock/ or precise/ 3dss_reticle shader files, every log must
-carry one R5AA taa=N other=0 marker (N>=650), and every r log must carry
-R5DEBUG enabled=0 errors=0 warnings=0 before R5END. A DLSS NOT AVAILABLE
-startup note is accepted whenever the AA counters verify; an active
-fallback still fails. The report keeps the B-A/R-M analysis and adds the
-stock-vs-overlay S-minus-mean(A,B) block deltas with spread and median.
+Opt-in --matched-taa verifies the upstream OGSR VS/PS reticle bytes and
+TAA markers for the 17-run series. Historical 23-run stock/overlay archives
+retain their original shader and arm checks. Timeline diagnostics are
+validated separately by engine_timeline.py.
 """
 import argparse
 import csv
+import hashlib
 import json
 import math
 import ntpath
@@ -40,11 +35,23 @@ TAIL = r' -immersion_replay immersion_replay\r4_static.imr -start server(test/si
 # recorded while it existed carry it, and both forms stay valid.
 ARGS = {'a': TAIL.lstrip(), 'b': TAIL.lstrip(), 'r': '-r5' + TAIL}
 TAA_ARGS = {'s': TAIL.lstrip(), 'a': TAIL.lstrip(), 'b': TAIL.lstrip(), 'r': '-r5' + TAIL}
+UPSTREAM_ARGS = {arm: args.replace('-immersion_replay', '-bg_window -immersion_replay')
+                 for arm, args in ARGS.items()}
 HISTORICAL_ARGS = {'a': '-nodlssg' + TAIL, 'b': '-nodlssg' + TAIL, 'r': '-nodlssg -r5' + TAIL}
 HISTORICAL_TAA_ARGS = {'s': '-nodlssg' + TAIL, 'a': '-nodlssg' + TAIL, 'b': '-nodlssg' + TAIL, 'r': '-nodlssg -r5' + TAIL}
 EXPECTED_RENDERER = {'a': 'renderer_r4', 'b': 'renderer_r4', 'r': 'renderer_r5'}
 TAA_RENDERER = {'s': 'renderer_r4', 'a': 'renderer_r4', 'b': 'renderer_r4', 'r': 'renderer_r5'}
 SHADER_SLOTS = ('vs', 'gs', 'ps')
+# Git blobs from upstream OGSR 034e05a, normalized to LF.
+UPSTREAM_RETICLE = {
+    'vs': 'f40f414ce0f14f83440500e5b7aa8dccfd63acaacc15323b7be48e7dcf6b7335',
+    'ps': '005bb5c07ae216a01b0149e0cffffe519aa9812e8df6dbd2d7b8444285230fb2',
+}
+# 8dcacd865's historical route, in Git blob and Windows checkout bytes.
+HISTORICAL_MOTION_SHA256 = {
+    '6004dc6a7193add25dbd510bc2f0eae6b053c3fd8dc0fe4e290ed6411eed5690',
+    '93ad55def36802ae3031c1d5e170858ca573532ff38ba1452938fd5c69ed3e40',
+}
 SHADER_VARIANTS = ('stock', 'precise')
 METRICS = ('mean_ms', 'p50_ms', 'p95_ms', 'p99_ms')
 HEXWORD = re.compile(r'[0-9a-fA-F]+\Z')
@@ -128,20 +135,50 @@ def shader_digests(directory):
     return digests
 
 
+def upstream_digests(directory):
+    folder = directory / 'upstream-reticle'
+    series.require(not any((directory / variant).exists() for variant in SHADER_VARIANTS),
+                   'mixed upstream and historical shader evidence')
+    series.require({p.name for p in folder.iterdir()} == {f'3dss_reticle.{slot}' for slot in UPSTREAM_RETICLE},
+                   'expected exactly the upstream VS/PS reticle files')
+    digests = {}
+    for slot, expected in UPSTREAM_RETICLE.items():
+        path = folder / f'3dss_reticle.{slot}'
+        raw = path.read_bytes()
+        series.require(hashlib.sha256(raw.replace(b'\r\n', b'\n')).hexdigest() == expected,
+                       f'upstream reticle {slot} differs from OGSR 034e05a')
+        digests[slot] = hashlib.sha256(raw).hexdigest()
+    return digests
+
+
 def analyze(directory, matched_taa=False, segment=None):
     directory = Path(directory)
     series.require(directory.is_dir(), 'series directory missing')
-    order = TAA_ORDER if matched_taa else ORDER
-    warmups = TAA_WARMUPS if matched_taa else WARMUPS
-    expected_args = TAA_ARGS if matched_taa else ARGS
-    historical_args = HISTORICAL_TAA_ARGS if matched_taa else HISTORICAL_ARGS
+    upstream_taa = (directory / 'upstream-reticle').exists()
+    series.require(matched_taa or not upstream_taa, 'upstream TAA evidence requires --matched-taa')
+    overlay_taa = matched_taa and not upstream_taa
+    order = TAA_ORDER if overlay_taa else ORDER
+    warmups = TAA_WARMUPS if overlay_taa else WARMUPS
+    if overlay_taa:
+        allowed_args = {arm: (arg, HISTORICAL_TAA_ARGS[arm]) for arm, arg in TAA_ARGS.items()}
+    elif upstream_taa:
+        allowed_args = {arm: (arg,) for arm, arg in UPSTREAM_ARGS.items()}
+    else:
+        allowed_args = {arm: (arg, ARGS[arm], HISTORICAL_ARGS[arm]) for arm, arg in UPSTREAM_ARGS.items()}
     if segment is not None:
         import movement
-        series.require(matched_taa and segment in ('off','zoom','walk'), 'invalid movement mode')
-        expected_args = {arm: arg.replace('r4_static.imr','r5_motion.imr') for arm,arg in expected_args.items()}
-        historical_args = {arm: arg.replace('r4_static.imr','r5_motion.imr') for arm,arg in historical_args.items()}
-        imr_hash = series.digest(Path(__file__).with_name('r5_motion.imr'))
-    shaders = shader_digests(directory) if matched_taa else None
+        series.require(matched_taa and segment in movement.SEGMENTS, 'invalid movement mode')
+    route_name = 'r5_motion.imr' if segment is not None else 'r5_static.imr' if upstream_taa else 'r4_static.imr'
+    allowed_args = {arm: tuple(arg.replace('r4_static.imr', route_name) for arg in args)
+                    for arm, args in allowed_args.items()}
+    if upstream_taa:
+        archived_route = (directory / route_name).read_bytes()
+        live_route = Path(__file__).with_name(route_name).read_bytes().replace(b'\r\n', b'\n')
+        series.require(archived_route.replace(b'\r\n', b'\n') == live_route, 'upstream replay route changed')
+        imr_hash = hashlib.sha256(archived_route).hexdigest()
+    shaders = upstream_digests(directory) if upstream_taa else shader_digests(directory) if overlay_taa else None
+    if upstream_taa:
+        taa_profile_hash = series.digest(directory / 'profile-taa.ltx')
     runs, common, build, adapter, previous_end = {}, None, None, None, None
     historical_exclusions = set()
     for run_id in order:
@@ -165,18 +202,24 @@ def analyze(directory, matched_taa=False, segment=None):
         start, end = series.timestamp(meta.get('started')), series.timestamp(meta.get('ended'))
         series.require(start < end and (previous_end is None or start >= previous_end), f'{run_id}: runs overlap or are out of order')
         previous_end = end
-        series.require(meta.get('args') in (expected_args[run_id[-1]], historical_args[run_id[-1]]), f'{run_id}: incorrect args')
+        series.require(meta.get('args') in allowed_args[run_id[-1]], f'{run_id}: incorrect args')
         if matched_taa:
-            variant = 'stock' if run_id[-1] == 's' else 'precise'
+            expected = shaders
+            if overlay_taa:
+                expected = shaders['stock' if run_id[-1] == 's' else 'precise']
+            else:
+                series.require(identity[2] == imr_hash, f'{run_id}: replay input hash mismatch')
+                series.require(identity[0] == taa_profile_hash, f'{run_id}: TAA profile hash mismatch')
             claimed = meta.get('shaders')
-            series.require(isinstance(claimed, dict) and set(claimed) == set(SHADER_SLOTS), f'{run_id}: invalid shaders object')
-            for slot in SHADER_SLOTS:
+            series.require(isinstance(claimed, dict) and set(claimed) == set(expected), f'{run_id}: invalid shaders object')
+            for slot in expected:
                 series.require(isinstance(claimed[slot], str) and series.HEX.fullmatch(claimed[slot]), f'{run_id}: invalid shaders.{slot}')
-                series.require(claimed[slot].lower() == shaders[variant][slot], f'{run_id}: shaders.{slot} hash mismatch')
+                series.require(claimed[slot].lower() == expected[slot], f'{run_id}: shaders.{slot} hash mismatch')
         name = meta.get('csv')
         series.require(isinstance(name, str) and name not in ('', '.', '..', 'game.log', 'run.json') and ntpath.basename(name) == name and '/' not in name and ':' not in name, f'{run_id}: invalid CSV basename')
         measured = replay_timing.is_timing_path(name) or 'replay_csv' in meta
         series.require(not measured or replay_timing.is_timing_path(name), f'{run_id}: measured csv must be .timing.csv')
+        series.require(not upstream_taa or measured, f'{run_id}: upstream TAA requires measured timing')
         replay_name = meta.get('replay_csv') if measured else None
         if measured:
             series.require(isinstance(replay_name, str) and replay_timing.is_replay_path(replay_name) and
@@ -212,7 +255,8 @@ def analyze(directory, matched_taa=False, segment=None):
             else:
                 runs[run_id] = stats(legacy.validate(log, csv_path))
         else:
-            series.require(identity[2] == imr_hash, 'movement input changed')
+            if not upstream_taa:
+                series.require(identity[2] in HISTORICAL_MOTION_SHA256, 'historical movement input changed')
             if measured:
                 series.require(replay_path == replay_timing.replay_path_for(csv_path) and
                                series.digest(replay_path) == meta.get('motion_sha256', meta['replay_csv_sha256']),
@@ -229,11 +273,11 @@ def analyze(directory, matched_taa=False, segment=None):
         block = {'block': number,
                  'B-A': {metric: b[metric] - a[metric] for metric in METRICS},
                  'R-M': {metric: r[metric] - (a[metric] + b[metric]) / 2 for metric in METRICS}}
-        if matched_taa:
+        if overlay_taa:
             s = runs[f'{number}s']
             block['S-M'] = {metric: s[metric] - (a[metric] + b[metric]) / 2 for metric in METRICS}
         blocks.append(block)
-    names = ('B-A', 'R-M', 'S-M') if matched_taa else ('B-A', 'R-M')
+    names = ('B-A', 'R-M', 'S-M') if overlay_taa else ('B-A', 'R-M')
     summary = {name: {metric: {'median': statistics.median(v), 'min': min(v), 'max': max(v)} for metric in METRICS if (v := [block[name][metric] for block in blocks])} for name in names}
     controls = [runs[f'{n}{arm}']['p95_ms'] for n in range(1, 6) for arm in 'ab']
     control = statistics.median(controls)
@@ -242,11 +286,13 @@ def analyze(directory, matched_taa=False, segment=None):
               'runs': {k: v for k, v in runs.items() if k not in warmups}, 'blocks': blocks, 'summary': summary,
               'control': {'runs': 10, 'median_p95_ms': control, 'stretch_p95_ms': .9 * control},
               'noise_reference': 'B-A compares the two R4 controls per block; compare the R-M spread with it; descriptive only.'}
-    if matched_taa:
+    if overlay_taa:
         stock = {metric: {'median': statistics.median(v), 'min': min(v), 'max': max(v)} for metric in METRICS if (v := [runs[f'{n}s'][metric] for n in range(1, 6)])}
         overlay = {metric: {'median': statistics.median(v), 'min': min(v), 'max': max(v)} for metric in METRICS if (v := [(runs[f'{n}a'][metric] + runs[f'{n}b'][metric]) / 2 for n in range(1, 6)])}
         report['stock_vs_overlay'] = {'stock': stock, 'overlay_mean': overlay, 'S-M': summary['S-M'],
                                       'note': 'S-M compares the stock-R4 run per block with mean(A,B); compare the S-M spread with the B-A noise reference; descriptive only.'}
+    if upstream_taa:
+        report['upstream_reticle_sha256'] = shaders
     if segment is not None:
         report["segment"] = segment
     if historical_exclusions:
@@ -261,7 +307,7 @@ def analyze(directory, matched_taa=False, segment=None):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('directory', type=Path)
-    parser.add_argument('--matched-taa', action='store_true', help='validate the 23-run TAA series with stock-R4 arms')
+    parser.add_argument('--matched-taa', action='store_true', help='validate upstream TAA or a historical stock/overlay TAA archive')
     parser.add_argument('--segment', choices=['off', 'zoom', 'walk'])
     args = parser.parse_args(argv)
     try:

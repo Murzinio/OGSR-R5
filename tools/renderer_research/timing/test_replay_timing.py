@@ -3,6 +3,7 @@ from datetime import datetime, timedelta, timezone
 import hashlib
 import json
 import subprocess
+import shutil
 import sys
 import tempfile
 import unittest
@@ -359,6 +360,126 @@ class ReplayTimingTests(unittest.TestCase):
                 game_audit.audit(root, False)
             with self.assertRaises(replay_timing.HistoricalMetricsUnavailable):
                 legacy.validate(root / '1a' / 'game.log', root / '1a' / 'replay.timing.csv')
+
+    @unittest.skipUnless(sys.platform == 'win32' and shutil.which('pwsh'), 'requires Windows PowerShell 7.4+')
+    def test_r5_dry_run_modes_with_upstream_shaders(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            game, output = root / 'game', root / 'out'
+            replay_dir = game / '_appdata_/immersion_replay'
+            shader_dir = game / 'gamedata/shaders/r3'
+            for folder in (replay_dir, shader_dir, game / 'bin_x64', game / '_appdata_/logs',
+                           game / '_appdata_/savedgames'):
+                folder.mkdir(parents=True)
+            source = Path(__file__).resolve().parents[3] / 'Game/Resources_SoC_1.0006/gamedata/shaders/r3'
+            for slot in ('vs', 'ps'):
+                shutil.copyfile(source / f'3dss_reticle.{slot}', shader_dir / f'3dss_reticle.{slot}')
+            exe = root / 'test.exe'
+            for path in (exe, game / 'bin_x64/xrEngine.exe', game / '_appdata_/user_ogsr.ltx',
+                         game / '_appdata_/savedgames/test.sav'):
+                path.touch()
+            profile = game / 'profile-before.ltx'
+            profile.write_bytes(b'r_aa_mode st_opt_dlss\r\n')
+            cmd = ['pwsh', '-NoProfile', '-File', str(Path(__file__).with_name('run_r5.ps1')),
+                   '-Game', str(game), '-Exe', str(exe), '-Revision', 'a' * 40, '-Output', str(output),
+                   '-MatchedTaa']
+
+            def dry_run(*flags):
+                return subprocess.run([*cmd, *flags], capture_output=True, text=True, timeout=30)
+
+            for flags, replay_name in (((), 'r5_static.imr'), (('-Movement',), 'r5_motion.imr'),
+                                       (('-Timeline',), 'r5_static.imr')):
+                with self.subTest(flags=flags):
+                    run = dry_run(*flags)
+                    self.assertEqual(run.returncode, 0, run.stderr)
+                    rows = run.stdout.splitlines()[1:]
+                    self.assertEqual([row.split()[0] for row in rows], r5_pairs.ORDER)
+                    self.assertTrue(all(replay_name in row and '-bg_window' in row for row in rows))
+                    self.assertEqual('-r5_timeline' in rows[0], '-Timeline' in flags)
+                    self.assertFalse(output.exists())
+
+            run = dry_run('-Timeline', '-Movement')
+            self.assertNotEqual(run.returncode, 0)
+            self.assertIn('stationary matched TAA', run.stderr)
+            installed = replay_dir / 'r5_static.imr'
+            installed.touch()
+            run = dry_run()
+            self.assertNotEqual(run.returncode, 0)
+            self.assertIn('replay already exists', run.stderr)
+            installed.unlink()
+            (shader_dir / '3dss_reticle.gs').touch()
+            run = dry_run()
+            self.assertNotEqual(run.returncode, 0)
+            self.assertIn('upstream VS/PS reticle', run.stderr)
+            self.assertFalse(output.exists())
+
+    def test_upstream_taa_archives(self):
+        for segment in (None, 'zoom'):
+            with self.subTest(segment=segment), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                shaders = root / 'upstream-reticle'
+                shaders.mkdir()
+                repo = Path(__file__).resolve().parents[3]
+                source = repo / 'Game/Resources_SoC_1.0006/gamedata/shaders/r3'
+                shader_paths = {}
+                for slot in ('vs', 'ps'):
+                    dest = shaders / f'3dss_reticle.{slot}'
+                    dest.write_bytes((source / dest.name).read_bytes())
+                    shader_paths[slot] = dest
+                profile = root / 'profile-taa.ltx'
+                profile.write_bytes(b'r_aa_mode st_opt_taa\r\n')
+                replay_input = root / ('r5_motion.imr' if segment else 'r5_static.imr')
+                replay_input.write_bytes(Path(__file__).with_name(replay_input.name).read_bytes())
+                shader_hashes = {slot: series.digest(path) for slot, path in shader_paths.items()}
+                start = datetime(2026, 12, 31, tzinfo=timezone.utc)
+                lines, timing, replay = movement_fixture() if segment else stationary_fixture()
+                for index, run_id in enumerate(r5_pairs.ORDER):
+                    folder = root / run_id
+                    folder.mkdir()
+                    arm = run_id[-1]
+                    renderer = 'renderer_r5' if arm == 'r' else 'renderer_r4'
+                    backend = 'd3d12 11on12' if arm == 'r' else 'd3d11'
+                    markers = [f'R5START requested={renderer}',
+                               f'R5START active={renderer} {backend} vendor=10de device=2204 size=2560x1440 feature=b100',
+                               'R5AA taa=1300 other=0']
+                    if arm == 'r':
+                        markers += ['R5PRESENT first d3d12', 'R5DEBUG enabled=0 errors=0 warnings=0', 'R5END retired=1300']
+                    log, timed, normal = write_fixture(folder, 'move' if segment else 'replay', [*lines, *markers], timing, replay)
+                    meta = {
+                        'id': run_id, 'revision': 'd' * 40, 'exe_sha256': 'e' * 64, 'exit': 0,
+                        'profile_sha256': series.digest(profile), 'save_sha256': 'f' * 64,
+                        'imr_sha256': series.digest(replay_input), 'content_sha256': 'f' * 64,
+                        'csv': timed.name, 'csv_sha256': series.digest(timed),
+                        'replay_csv': normal.name, 'replay_csv_sha256': series.digest(normal),
+                        'log_sha256': series.digest(log), 'shaders': shader_hashes,
+                        'args': r5_pairs.UPSTREAM_ARGS[arm].replace('r4_static.imr', replay_input.name),
+                        'started': (start + timedelta(seconds=index * 2)).isoformat(),
+                        'ended': (start + timedelta(seconds=index * 2 + 1)).isoformat(),
+                    }
+                    (folder / 'run.json').write_text(json.dumps(meta), encoding='utf-8')
+                report = r5_pairs.analyze(root, matched_taa=True, segment=segment)
+                self.assertEqual(report['upstream_reticle_sha256'], shader_hashes)
+                self.assertEqual(set(report['summary']), {'B-A', 'R-M'})
+                with self.assertRaisesRegex(ValueError, 'requires --matched-taa'):
+                    r5_pairs.analyze(root, segment=segment)
+
+                original = replay_input.read_bytes()
+                replay_input.write_bytes(original + b'\ncmd pip_bench replay\n')
+                with self.assertRaisesRegex(ValueError, 'upstream replay route changed'):
+                    r5_pairs.analyze(root, True, segment)
+                replay_input.write_bytes(original)
+                target = root / '0a' / 'run.json'
+                original = target.read_text(encoding='utf-8')
+                meta = json.loads(original)
+                meta['imr_sha256'] = sorted(r5_pairs.HISTORICAL_MOTION_SHA256)[0]
+                target.write_text(json.dumps(meta), encoding='utf-8')
+                with self.assertRaisesRegex(ValueError, 'replay input hash mismatch'):
+                    r5_pairs.analyze(root, True, segment)
+                target.write_text(original, encoding='utf-8')
+
+                shader_paths['vs'].write_bytes(b'changed')
+                with self.assertRaisesRegex(ValueError, 'differs from OGSR'):
+                    r5_pairs.analyze(root, True, segment)
 
     def test_overhead_measured_archive(self):
         lines, timing, replay = stationary_fixture()
