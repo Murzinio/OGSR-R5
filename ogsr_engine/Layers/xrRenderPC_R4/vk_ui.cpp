@@ -314,6 +314,7 @@ public:
 
     void PushPoint(float x, float y, float, u32 color, float u, float v) override
     {
+        color = UIApplyAlphaMul(color);
         if (collectingBatch)
         {
             if (points != pttTL)

@@ -914,3 +914,27 @@ TEST(CordonArmedSource, LodPreparationJoinsBeforeGraphReuseAndNativeHarvest)
     CHECK(refuse != std::string::npos && harvest != std::string::npos);
     CHECK(renderStatic < renderLods && renderLods < refuse && renderLods < harvest);
 }
+
+TEST(CordonArmedSource, VulkanGeometryAppliesUiFadeOnceAndFontsUseTheirQueuedColor)
+{
+    const std::string ui = stripLineComments(readSource("ogsr_engine/Layers/xrRenderPC_R4/vk_ui.cpp"));
+    const std::string points = functionBody(ui, "void PushPoint(");
+    const size_t alpha = points.find("color = UIApplyAlphaMul(color);");
+    const size_t batch = points.find("if (collectingBatch)");
+    const size_t capture = points.find("push_ui_vertex(x, y, color, u, v)");
+    const size_t direct = points.find("ToRgba(color)");
+    CHECK(alpha != std::string::npos && batch != std::string::npos);
+    CHECK(capture != std::string::npos && direct != std::string::npos);
+    CHECK(alpha < batch && batch < capture && capture < direct);
+    CHECK_EQ(countOf(ui, "UIApplyAlphaMul("), 1u);
+
+    for (const char* fragment : {"void CollectFragment(", "void DrawFragment("})
+    {
+        const std::string font = functionBody(ui, fragment);
+        CHECK(font.find("topColor = text.color;") != std::string::npos);
+        CHECK(font.find("PushPoint(") == std::string::npos);
+    }
+
+    const std::string gameFont = stripLineComments(readSource("ogsr_engine/xr_3da/GameFont.cpp"));
+    CHECK(gameFont.find("rs.color = UIApplyAlphaMul(dwCurrentColor);") != std::string::npos);
+}
