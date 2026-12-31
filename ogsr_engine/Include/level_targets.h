@@ -1,6 +1,6 @@
 #pragma once
-// Portable per-view target/history slot policy (N8 M1 1B). Self-contained
-// (C++ standard library only). This is the ownership contract the D3D12
+// Portable per-view target/history slot policy. Self-contained
+// (C++ standard library only). This is the ownership contract the Vulkan
 // allocation follows: each view (main, PiP) owns its own slots, a slot is
 // never overwritten before its fence retires, an invalidated generation is
 // never reused, and one view can never acquire or read the other view's slot
@@ -14,7 +14,9 @@
 
 namespace level_targets {
 
+// Main and PiP views; every rule below is enforced per view.
 constexpr uint32_t kViews = 2;
+// In-flight history slots owned by one view.
 constexpr uint32_t kSlotsPerView = level_frame::kHistorySlotsPerView;
 
 // Descriptor index of one view's history slot in a flat [view][slot] heap:
@@ -24,6 +26,7 @@ inline uint32_t historyDescriptorIndex(level_frame::ViewId view, uint32_t slot) 
     return static_cast<uint32_t>(view) * kSlotsPerView + slot;
 }
 
+// One fence-guarded history slot of one view.
 struct Slot {
     int owner = -1; // level_frame::ViewId index, -1 = unbound, -2 = stale
     uint32_t generation = 0;
@@ -34,6 +37,7 @@ struct Slot {
     float poison = 0.f; // value written by the owning view; read-checked
 };
 
+// Per-view slot pool; generations retire slots without reuse.
 class Pool {
 public:
     // Binds (or rebinds after invalidation) all slots of one view to a size

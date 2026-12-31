@@ -1,6 +1,6 @@
 #pragma once
 
-// N7 M2 C: model sun-shadow depth HLSL for the native D3D12 level path.
+// Model sun-shadow depth HLSL for the native D3D12 level path.
 //
 // Standalone: C++ standard headers only, no engine or graphics includes,
 // no level_shadow_model.h dependency. The text below is the single source
@@ -24,8 +24,6 @@
 // history: the current palette only (no _old rows), position only (no
 // normals/tangents), then the homogeneous skinned position transformed by
 // wvp. Original text and names; no engine shader is quoted here.
-//
-// Author -- Muse Spark 1.3 (T3 Code harness).
 
 #include <cstddef>
 #include <cstdint>
@@ -33,6 +31,7 @@
 namespace level_shadow_model
 {
 
+// Shared entry-point and profile names.
 inline constexpr char vsEntry[] = "VSMain";
 inline constexpr char psEntry[] = "PSMain";
 inline constexpr char vsProfile[] = "vs_5_0";

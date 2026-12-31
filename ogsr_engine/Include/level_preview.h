@@ -1,5 +1,4 @@
 #pragma once
-// Interactive draw policy by GPT-6.3 Astra (Codex).
 #include <cstddef>
 #include <cstdint>
 #include <initializer_list>
@@ -11,6 +10,7 @@ namespace level_preview
 // draw is never submitted. Replay and backend failures stay strict.
 enum class Issue { Shader, RenderState, Projection, PassLayout, DrawInput, OptionalStream };
 
+// True when the interactive path may drop this failure instead of failing the view.
 constexpr bool canOmit(bool interactive, Issue issue) noexcept
 {
     if (!interactive)
@@ -111,9 +111,11 @@ constexpr const char* equipmentShaderIssue(std::string_view vs, std::string_view
 // Keep diagnostics bounded even when the same effect is visible every
 // frame. A hash collision can only affect the reporting cadence.
 struct Reports {
+    // One signature slot: rolling key and hit count.
     struct Bucket { std::uint32_t key = 0, count = 0; };
     Bucket buckets[256]{};
 
+    // Records one signature; returns nonzero on a power-of-two hit so the caller logs then.
     std::uint32_t sample(std::string_view family, std::string_view reason,
         std::string_view vs, std::string_view ps, std::string_view source = {}) noexcept
     {

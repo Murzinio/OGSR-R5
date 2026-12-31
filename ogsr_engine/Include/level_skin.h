@@ -1,5 +1,5 @@
 #pragma once
-// N6 M2 portable skinned draw stream (B). Self-contained (C++ standard
+// Portable skinned draw stream. Self-contained (C++ standard
 // library only): no D3D/DXGI/Vulkan/engine types appear here. level_view.h
 // includes this header and appends one level_skin::Stream skin{} at the end
 // of level_view::View, so the producer, both render adapters and the
@@ -91,7 +91,6 @@
 // never write one. The .skin file is exactly these raw LE words without a
 // header. The shader writes id 0xc0000000|ordinal; the older 0x80000000
 // rigid and static ID spaces are unchanged.
-// Author: MiMo-V2.6-Pro (Xiaomi, T3 Code)
 
 #include <algorithm>
 #include <cmath>
@@ -113,8 +112,10 @@ struct Mesh { uint32_t influences=0; std::vector<Vertex> vb; std::vector<uint16_
 struct Bone { float rows[12]{}; }; // 3 consecutive float4 rows, xyz dot input + w translation.
 static_assert(sizeof(Bone) == 48, "level_skin::Bone must be 48 bytes");
 
+// One skinned draw: gameplay identity, mesh window, matrices, history and bone palettes.
 struct Draw { uint32_t object=0, lifetime=0; uint64_t model=0; uint32_t child=0; uint64_t mesh=0; uint32_t first=0,count=0,vertices=0; bool history=false; float world[16]{}, previous[16]{}; std::shared_ptr<const Mesh> geometry; std::vector<Bone> palette, previousPalette; };
 
+// One view's skinned draw list for one level generation.
 struct Stream { bool active=false; uint32_t generation=0; std::vector<Draw> draws; };
 
 namespace detail {
@@ -126,16 +127,19 @@ inline constexpr size_t kMaxDraws = 4096;
 inline constexpr size_t kMaxVertices = 65536;
 inline constexpr size_t kMaxBones = 128;
 
+// Mixes one byte into the FNV-1a state.
 inline void fnvByte(uint64_t& state, uint8_t b) {
     state ^= static_cast<uint64_t>(b);
     state *= kFnvPrime;
 }
 
+// Mixes one word little-endian first into the FNV-1a state.
 inline void fnvU16(uint64_t& state, uint16_t v) {
     fnvByte(state, static_cast<uint8_t>(v & 0xFFu));
     fnvByte(state, static_cast<uint8_t>((v >> 8) & 0xFFu));
 }
 
+// Mixes one word little-endian first into the FNV-1a state.
 inline void fnvU32(uint64_t& state, uint32_t v) {
     fnvByte(state, static_cast<uint8_t>(v & 0xFFu));
     fnvByte(state, static_cast<uint8_t>((v >> 8) & 0xFFu));
@@ -143,12 +147,14 @@ inline void fnvU32(uint64_t& state, uint32_t v) {
     fnvByte(state, static_cast<uint8_t>((v >> 24) & 0xFFu));
 }
 
+// Bit pattern of a float for receipt words.
 inline uint32_t floatBits(float v) {
     uint32_t bits = 0;
     std::memcpy(&bits, &v, sizeof(bits));
     return bits;
 }
 
+// Folds one float into the state.
 inline void fnvFloat(uint64_t& state, float v) {
     fnvU32(state, floatBits(v));
 }
@@ -161,6 +167,7 @@ inline void fnvVertex(uint64_t& state, const Vertex& v) {
     for (uint32_t i = 0; i < 4u; ++i) fnvFloat(state, v.weights[i]);
 }
 
+// All sixteen values are finite.
 inline bool finiteMatrix(const float m[16]) {
     for (uint32_t i = 0; i < 16u; ++i) {
         if (!std::isfinite(m[i]))
@@ -169,14 +176,17 @@ inline bool finiteMatrix(const float m[16]) {
     return true;
 }
 
+// Row-major affine with [3,7,11,15] = 0,0,0,1.
 inline bool affineMatrix(const float m[16]) {
     return m[3] == 0.0f && m[7] == 0.0f && m[11] == 0.0f && m[15] == 1.0f;
 }
 
+// Bitwise identity of two matrices.
 inline bool sameBits(const float a[16], const float b[16]) {
     return std::memcmp(a, b, 16 * sizeof(float)) == 0;
 }
 
+// Every bone row is finite.
 inline bool finiteBone(const Bone& b) {
     for (uint32_t i = 0; i < 12u; ++i) {
         if (!std::isfinite(b.rows[i]))
@@ -198,6 +208,7 @@ inline bool samePaletteBits(const std::vector<Bone>& a, const std::vector<Bone>&
 
 } // namespace detail
 
+// FNV-1a 64 over the whole immutable vb/ib payload.
 inline uint64_t meshHash(const Mesh& m) {
     uint64_t state = detail::kFnvOffsetBasis;
     // Influences and the whole vb/ib sizes first, then every whole 48-byte
@@ -271,6 +282,7 @@ inline bool validVertex(const Vertex& v, uint32_t influences, uint32_t& maxJoint
 // per-draw palette bound.
 struct MeshCheck { uint64_t hash = 0; bool valid = false; uint32_t maxJoint = 0; };
 
+// Whole-payload hash, per-vertex rules and max joint of one immutable mesh.
 inline MeshCheck checkMesh(const Mesh& m) {
     MeshCheck c;
     c.hash = level_skin::meshHash(m);
@@ -346,6 +358,7 @@ inline bool validDraw(const Draw& d, bool checkPreviousRules, const MeshCheck& g
     return true;
 }
 
+// Fail-closed stream check with selectable previous-matrix rules.
 inline bool validateImpl(const Stream& s, bool checkPreviousRules) {
     if (!s.active)
         return s.generation == 0u && s.draws.empty();
@@ -394,10 +407,12 @@ inline bool validateImpl(const Stream& s, bool checkPreviousRules) {
 
 } // namespace detail
 
+// Fail-closed stream check with previous-matrix rules on.
 inline bool validate(const Stream& s) {
     return detail::validateImpl(s, true);
 }
 
+// Per-draw 47 + 24 * boneCount receipt words in issue order.
 inline std::vector<uint32_t> receipt(const Stream& s) {
     std::vector<uint32_t> words;
     size_t total = 0;
@@ -442,6 +457,7 @@ inline std::vector<uint32_t> receipt(const Stream& s) {
     return words;
 }
 
+// FNV-1a 64 over the receipt words.
 inline uint64_t digest(const Stream& s) {
     uint64_t state = detail::kFnvOffsetBasis;
     for (uint32_t word : receipt(s))
@@ -449,6 +465,7 @@ inline uint64_t digest(const Stream& s) {
     return state;
 }
 
+// FNV-1a 64 over the per-draw key words.
 inline uint64_t keyDigest(const Stream& s) {
     uint64_t state = detail::kFnvOffsetBasis;
     uint32_t ordinal = 0;
@@ -476,6 +493,7 @@ inline uint64_t keyDigest(const Stream& s) {
     return state;
 }
 
+// Per-view continuity across frames.
 class History {
 public:
     bool resolve(Stream& s, bool pip, uint32_t frame);
@@ -486,10 +504,14 @@ private:
     // accepted view only, never geometry or pointers. The key is the M1
     // (object,lifetime,model,child,bone,mesh) key with the bone replaced by
     // the palette size.
+    // Continuity key of one draw.
     struct Key { uint32_t object=0, lifetime=0; uint64_t model=0; uint32_t child=0, boneCount=0; uint64_t mesh=0; };
+    // Last accepted key, world and palette of one draw.
     struct Entry { Key key; float world[16]{}; std::vector<Bone> palette; };
+    // Per-view continuity state.
     struct Slot { bool accepted=false; uint32_t generation=0, frame=0; std::vector<Entry> last; };
 
+    // Strict weak ordering over the continuity key.
     static bool keyLess(const Key& a, const Key& b) {
         if (a.object != b.object) return a.object < b.object;
         if (a.lifetime != b.lifetime) return a.lifetime < b.lifetime;
@@ -498,6 +520,7 @@ private:
         if (a.boneCount != b.boneCount) return a.boneCount < b.boneCount;
         return a.mesh < b.mesh;
     }
+    // Exact equality over the continuity key.
     static bool keyEqual(const Key& a, const Key& b) {
         return a.object == b.object && a.lifetime == b.lifetime && a.model == b.model &&
                a.child == b.child && a.boneCount == b.boneCount && a.mesh == b.mesh;

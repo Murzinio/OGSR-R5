@@ -8,6 +8,7 @@
 
 namespace level_pip {
 
+// Second-view scissor bounds in source pixels; inactive means full source.
 struct Rect {
     int x = 0;
     int y = 0;
@@ -23,6 +24,7 @@ struct Sampling {
     Rect bounds{};
 };
 
+// True when the whole rect lies inside the source image.
 inline bool validRect(const Rect& r, int imageWidth, int imageHeight) {
     return r.width > 0 && r.height > 0 && r.x >= 0 && r.y >= 0 &&
            r.x + r.width <= imageWidth && r.y + r.height <= imageHeight;

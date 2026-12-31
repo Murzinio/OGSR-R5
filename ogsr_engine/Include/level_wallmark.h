@@ -1,6 +1,7 @@
 #pragma once
-// Portable, API-independent wallmark stream (B). Standalone standard C++20
-// header (C++ standard library + level_catalog.h / level_texture.h only): no
+// Portable, API-independent wallmark stream. Standalone standard C++20
+// header (C++ standard library + level_catalog.h, level_texture.h,
+// level_model_surface.h and level_particles.h): no
 // D3D/DXGI/Vulkan/engine types appear here and level_view.h is not included by
 // this header. level_view.h includes this header instead and appends one
 // level_wallmark::Stream wallmarks{} at the end of level_view::View, so the
@@ -52,7 +53,6 @@
 // view with no on-screen marks (off-camera decals) is published. No allocation
 // and no exceptions in validation.
 //
-// Wallmark stream by DeepSeek V4.1 Flash Free (OpenCode, T3 Code)
 
 #include <cmath>
 #include <cstdint>
@@ -69,7 +69,7 @@
 namespace level_wallmark {
 
 // Draw::mode from the pass state (effects_wallmarkblend, mult, set). The values
-// are D3D11_BLEND's. 0: a combination N7 refuses.
+// are D3D11_BLEND's. 0: a combination the validator refuses.
 inline constexpr std::uint32_t passMode(bool blend, bool add, std::uint32_t source, std::uint32_t destination,
     bool depthWrite) noexcept {
     constexpr std::uint32_t sourceColor = 3, sourceAlpha = 5, inverseSourceAlpha = 6, destinationColor = 9;
@@ -82,6 +82,7 @@ inline constexpr std::uint32_t passMode(bool blend, bool add, std::uint32_t sour
     return source == destinationColor && destination == sourceColor ? 2u : 0u;
 }
 
+// One submitted wallmark draw with its geometry window and blend mode.
 struct Draw {
     uint32_t ordinal = 0;
     uint32_t visual = 0;
@@ -103,8 +104,8 @@ struct Draw {
 
 // The wallmark engine's own marks (bullet holes, blood), one batch per R4
 // flush, as triangle lists. vk_collect only; they draw before the level marks.
-// Runtime marks: Claude Sonnet 5.6 (claude-sonnet-5-6, Claude Code).
 inline constexpr uint32_t kRuntimeVertices = 16384u * 3u; // R4's MAX_TRIS per flush
+// Runtime batch cap per view.
 inline constexpr uint32_t kMaxRuntimeBatches = 4096;
 
 // R4 flushes before the mark that would reach the limit.
@@ -112,7 +113,7 @@ inline constexpr bool flushBefore(std::size_t held, std::size_t added) noexcept 
     return held + added >= kRuntimeVertices;
 }
 // mode of a runtime batch from its vertex shader, passMode() and colour write
-// mask (D3D bits). 0: a shader N7 refuses.
+// mask (D3D bits). 0: a shader the validator refuses.
 inline constexpr uint32_t runtimeMode(std::string_view vertexShader, uint32_t pass, uint32_t writeMask) noexcept {
     if (vertexShader == "effects_wallmark")
         return pass == 2u && writeMask == 7u ? 2u : 0u;
@@ -121,6 +122,7 @@ inline constexpr uint32_t runtimeMode(std::string_view vertexShader, uint32_t pa
     return 0;
 }
 
+// One engine-mark batch: triangle list with its image, blend mode and cull.
 struct RuntimeBatch {
     std::vector<level_particles::Vertex> vertices;
     std::shared_ptr<const level_model_surface::Image> image;
@@ -129,6 +131,7 @@ struct RuntimeBatch {
     float blood[2]{};  // ssfx_blood_decals x, y; mode 4 only
 };
 
+// One view's submitted wallmark and runtime-mark draws for one deterministic playback.
 struct Stream {
     // Filled with or without active; the matrix is R4's shifted one.
     std::vector<RuntimeBatch> runtime;
@@ -143,11 +146,13 @@ struct Stream {
     std::vector<Draw> draws;
 };
 
+// Draw cap per view.
 inline constexpr uint32_t kMaxDraws = 4096;
 
 // Full-range (type 0) and progressive (type 2) visuals only, always the
 // regular geometry set: the alternate fast-path layout carries no UVs and the
 // original progressive path never takes it.
+// Visual types and layout words shared by select and validate.
 constexpr uint32_t kTypeFull = 0u;
 constexpr uint32_t kTypeProgressive = 2u;
 constexpr uint32_t kStride = 32u;
@@ -189,6 +194,7 @@ inline uint32_t countSemantic(const level_geometry::VertexLayout& layout, uint8_
     return n;
 }
 
+// Exact word equality of two wallmark draws.
 inline bool sameDraw(const Draw& a, const Draw& b) noexcept {
     return a.ordinal == b.ordinal && a.visual == b.visual && a.material == b.material && a.vb == b.vb &&
            a.ib == b.ib && a.stride == b.stride && a.baseVertex == b.baseVertex &&

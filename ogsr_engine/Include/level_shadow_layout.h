@@ -1,5 +1,5 @@
 #pragma once
-// N7 M2 portable unbatched tree-shadow singleton layout proof (D). Standalone
+// Portable unbatched tree-shadow singleton layout proof. Standalone
 // standard C++20 header (C++ standard library + level_catalog.h +
 // level_shadow.h only): no D3D/DXGI/Vulkan/engine types appear here. It
 // proves the exact observed non-submission signature of the unbatched normal
@@ -49,7 +49,6 @@
 //
 // No allocations, no exceptions, no global state.
 //
-// Author: Muse Spark 1.3 (Meta, T3 Code)
 
 #include <cstdint>
 #include <cstring>
@@ -77,6 +76,7 @@ struct ExpectedElement {
     uint16_t offset;
 };
 
+// The six declaration elements in catalog order.
 inline constexpr ExpectedElement kPendingElements[6] = {
     {0, level_geometry::Float3, level_geometry::Position, 0, 0, 0},
     {0, level_geometry::Color4x8, level_geometry::Normal, 0, 0, 12},
@@ -105,6 +105,7 @@ inline bool isUnbatchedTreeShadowLayout(const level_geometry::VertexLayout& layo
     return true;
 }
 
+// Exact word equality of two geometry references.
 inline bool refsEqual(const level_geometry::GeometryRef& a, const level_geometry::GeometryRef& b) noexcept {
     return a.valid == b.valid && a.vbId == b.vbId && a.ibId == b.ibId && a.vBase == b.vBase &&
            a.vCount == b.vCount && a.iBase == b.iBase && a.iCount == b.iCount && a.lodCount == b.lodCount;

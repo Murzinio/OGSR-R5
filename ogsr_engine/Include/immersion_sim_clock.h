@@ -4,7 +4,6 @@
 // ImmersionReplay (launch flag -immersion_sim). The engine applies it to Device.dwTimeGlobal,
 // fTimeGlobal, dwTimeDelta, fTimeDelta, dwTimeContinual and TimerAsync(); see ImmersionReplay.cpp.
 //
-// Author: Claude Sonnet 5.5 (claude-sonnet-5-5)
 
 #include <algorithm>
 #include <cmath>
@@ -17,9 +16,10 @@ namespace immersion_sim
 {
 constexpr unsigned MinFlashFrames = 3;   // matches the wall-clock replay (ImmersionReplay FlashFrames)
 constexpr double MinFlashMs = 100.0;     // matches the wall-clock replay's 100 ms minimum
+// Fixed generator seed; every reference stream derives from it.
 constexpr std::uint32_t Seed = 0x51D0C10Cu;
 
-// Reference mode (launch flag -immersion_reference, N0 reproducible R4 reference). It needs
+// Reference mode (launch flag -immersion_reference, reproducible R4 reference). It needs
 // -immersion_sim and -immersion_replay, a script with fixed_dt 0.01, and then removes the wall-time
 // leaks that remain in plain -immersion_sim: the fixed clock runs from the first frame instead of
 // from the first playable frame, starting at a constant value.
@@ -36,6 +36,7 @@ constexpr std::uint32_t ReferenceQuickStepSeed = Seed ^ 0x71E50000u; // ODE SOR 
 constexpr std::uint32_t ReferenceOsTimeBase = 1700000000u;        // os.time() = base + simulated seconds
 constexpr std::uint32_t ReferenceAlifeObjectBudget = 512u;       // objects per ALife level-registry pass
 
+// True for the exact fixed step the reference accepts.
 inline bool IsReferenceStep(double dtSec) { return std::fabs(dtSec - ReferenceDt) < 1e-9; }
 
 // What the command line asked for. Matching is exact and case-sensitive, like the engine flags.
@@ -58,6 +59,7 @@ struct Launch
     }
 };
 
+// Parses the simulation flags; matching is exact and case-sensitive.
 inline Launch ParseLaunch(const std::vector<std::string_view>& args)
 {
     Launch launch;
@@ -92,6 +94,7 @@ inline unsigned SettleFrames(std::uint32_t settleMs, double dtSec) { return Ceil
 // Flash frames: at least MinFlashFrames and MinFlashMs of simulated time.
 inline unsigned FlashFramesFor(double dtSec) { return std::max(MinFlashFrames, CeilFrames(MinFlashMs, dtSec)); }
 
+// One observed tick: clock value and step, in ms and seconds.
 struct Sample
 {
     std::uint32_t valueMs{};
@@ -108,6 +111,7 @@ struct Sample
 class Clock
 {
 public:
+    // Which timeline the clock shows.
     enum class Mode { Real, Fixed, Continued };
 
     Mode mode() const { return mode_; }
