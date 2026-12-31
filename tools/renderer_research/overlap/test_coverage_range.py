@@ -3,7 +3,10 @@ import unittest
 from coverage_range import check
 
 
+# Coverage-range checker tests (the check helper's contract).
 class CoverageTests(unittest.TestCase):
+    # A matching reference message returns [15]; duplicated or edited
+    # messages fail.
     def test_reference(self):
         message = ("draw ordinal 8, view 0, GS bytes 0\n"
                    "depth: changed pixels 15, original changed pixels 15, mismatched bytes 0\n")
@@ -13,6 +16,7 @@ class CoverageTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 check(bad, 11, [8], 0, False)
 
+    # Omission faults (43 mismatched bytes on draw 37) are reported.
     def test_omission(self):
         fault = """D3D12 GPU-based validation enabled (exclude from timing)
 draw ordinal=36 view=1 GS bytes=0

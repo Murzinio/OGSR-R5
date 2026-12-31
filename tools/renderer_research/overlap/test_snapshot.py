@@ -10,6 +10,7 @@ from test_r4_draw import BLOCK
 from test_casters import CAST
 
 
+# Snapshot fixture: BLOCK+CAST lines with draw rows annotated.
 def fixture():
     result = []
     for line in (BLOCK + CAST).splitlines():
@@ -31,7 +32,9 @@ def fixture():
     return '\n'.join(result) + '\n'
 
 
+# Snapshot summary tests.
 class SnapshotTests(unittest.TestCase):
+    # Frame 42; shadow scope has 3 snapshots, 1 distinct geometry.
     def test_summary(self):
         result = snapshot.analyze(fixture().splitlines())
         self.assertEqual(result['frame'], 42)
@@ -40,6 +43,7 @@ class SnapshotTests(unittest.TestCase):
         self.assertEqual(shadow['fallbacks'], {'unsupported': 1})
         self.assertEqual(shadow['distinct_transforms']['W'], 1)
 
+    # Deleted draw/matrix lines and corrupted rows raise.
     def test_corruption(self):
         good = fixture()
         draw = next(x for x in good.splitlines() if x.startswith('R4SNAP draw'))
@@ -59,6 +63,7 @@ class SnapshotTests(unittest.TestCase):
             with self.subTest(case=case[:80]), self.assertRaises(ValueError):
                 snapshot.analyze(case.splitlines())
 
+    # Opaque geometry identity spans passes and views without conflict.
     def test_opaque_geometry_identity_mappings(self):
         lines = fixture().splitlines()
         draws = [i for i, line in enumerate(lines) if 'R4DRAW draw' in line]
@@ -112,6 +117,7 @@ class SnapshotTests(unittest.TestCase):
         good[last + 2] = ' '.join(values)
         snapshot.analyze(good)
 
+    # Shadow identities are per-kind namespaces (same number, two kinds).
     def test_shadow_identity_namespaces_and_conflicts(self):
         lines = fixture().splitlines()
         shadow_draws = [i for i, line in enumerate(lines) if line.startswith('R4CAST draw')]
@@ -140,6 +146,7 @@ class SnapshotTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, 'identity mapping'):
                     snapshot.analyze(bad)
 
+    # CAST block after draws, or split around a scope, raises.
     def test_block_order(self):
         good = fixture()
         cast_start = good.index('R4CAST begin')
@@ -149,6 +156,7 @@ class SnapshotTests(unittest.TestCase):
             with self.subTest(prefix=bad[:100]), self.assertRaisesRegex(ValueError, 'block'):
                 snapshot.analyze(bad.splitlines())
 
+    # CLI summarizes the fixture.
     def test_cli(self):
         with tempfile.TemporaryDirectory() as temp:
             path = Path(temp) / 'game.log'

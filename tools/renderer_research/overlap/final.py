@@ -11,6 +11,8 @@ import twin
 BINDINGS = ('vb', 'ib', 'layout', 'vs', 'ps', 'gs', 'rt0', 'rt1', 'rt2', 'rt3', 'dsv')
 
 
+# Checks final-frame parity in legacy/ordered/compact mode; rebind
+# (normal/stress) requires a non-legacy mode.
 def analyze(lines, mode, rebind=None):
     if mode not in ('legacy', 'ordered', 'compact'):
         raise ValueError('invalid mode')
@@ -91,6 +93,7 @@ def analyze(lines, mode, rebind=None):
     return result
 
 
+# CLI: validates one log's final-frame parity.
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('log', type=Path)

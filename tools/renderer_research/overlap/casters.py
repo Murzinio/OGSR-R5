@@ -12,6 +12,7 @@ MARKER = re.compile(r'(?<!\S)R4CAST(?=\s|$)')
 LISTS = [(view, cascade) for view in ('pip', 'main') for cascade in range(3)]
 
 
+# Summarizes the aligned R4DRAW/R4CAST capture (main-only aware).
 def analyze(lines):
     lines = list(lines)
     _, opaque = r4_draw.convert(lines)
@@ -115,6 +116,7 @@ def analyze(lines):
     return {'frame': frame, 'lists': output, 'totals': totals}
 
 
+# CLI: summarizes one diagnostic capture log.
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('log', type=Path)

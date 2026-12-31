@@ -16,6 +16,7 @@ DECIMAL = re.compile(r'[0-9]+\Z', re.ASCII)
 HASH = re.compile(r'[0-9a-fA-F]{16}\Z', re.ASCII)
 
 
+# Checks R4ATTACH readback rows against the issue ledger for mode.
 def analyze(lines, mode):
     lines = list(lines)
     ledger = issue.analyze(lines, mode)
@@ -68,6 +69,7 @@ def analyze(lines, mode):
     return {**ledger, 'attachments': rows}
 
 
+# CLI: validates one log's attachment profile in legacy/ordered mode.
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('log', type=Path)

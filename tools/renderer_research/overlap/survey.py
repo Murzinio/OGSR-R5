@@ -6,6 +6,7 @@ import re
 import selection
 
 
+# Eligible slot ranges of the opaque static scope, with its records.
 def ranges(model, view, records):
     scope = ['opaque', view, 'static']
     slots, = (r['slots'] for r in model['original'] if r['scope'] == scope)
@@ -37,6 +38,7 @@ def ranges(model, view, records):
                 longest=max((j-i for i, j in windows), default=0), candidates=candidates)
 
 
+# CLI: surveys slot ranges of one view (main or pip).
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('log', type=Path)

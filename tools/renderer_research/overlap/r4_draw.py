@@ -13,6 +13,7 @@ SCOPES = [('pip', 'static'), ('pip', 'dynamic'),
           ('main', 'static'), ('main', 'dynamic')]
 
 
+# Parses an unsigned decimal token within the uint32 range.
 def number(token, positive=False):
     if not NUMBER.fullmatch(token):
         raise ValueError('expected unsigned decimal integer')
@@ -22,6 +23,7 @@ def number(token, positive=False):
     return value
 
 
+# Converts R4DRAW log lines into the draw/scope structure.
 def convert(lines):
     frame = None
     scopes = {}
@@ -114,6 +116,7 @@ def convert(lines):
     return '\n'.join(grouping) + '\n', {'pairs': pairs}
 
 
+# CLI: converts one R4DRAW log into the output directory.
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('log', type=Path)

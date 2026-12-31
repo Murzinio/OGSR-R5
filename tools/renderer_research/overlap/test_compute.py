@@ -4,7 +4,9 @@ import unittest
 import compute
 
 
+# GPU mask classification tests.
 class ComputeTest(unittest.TestCase):
+    # Builds 257 mask lines with hand-labelled plane sweeps.
     def setUp(self):
         self.data = compute.controls()
         # Hand labels for each six-plane sweep. The other camera is four
@@ -22,11 +24,13 @@ class ComputeTest(unittest.TestCase):
                        if s.split()[column] == '1']
                 self.lines.append(' '.join(['BIN', str(group), view, str(len(ids)), *ids]))
 
+    # Plane classification: main sees 83 visible, pip 82.
     def test_planes(self):
         result = compute.classify(self.data, None, '\n'.join(self.lines))
         for view in compute.VIEWS:
             self.assertEqual(result[view]['visible'], 82 + int(view == 'main'))
 
+    # Exchanged cameras raise; swapping pip/main columns fixes it.
     def test_exchanged_cameras(self):
         with self.assertRaises(ValueError):
             compute.swapped('\n'.join(self.lines))
@@ -41,6 +45,8 @@ class ComputeTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             compute.swapped('\n'.join(lines[:-1]))
 
+    # Mutated header/leaf/bin lines (wrong frame, bad bits, duplicates)
+    # raise.
     def test_mutations(self):
         for index, replacement in [(0, 'R5MASK 1 2 257'), (2, '9000 0 1'),
                                    (2, '9000 2 0'), (2, self.lines[1]), (2, '9000 1 0 0'),
@@ -53,6 +59,7 @@ class ComputeTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 compute.classify(self.data, None, '\n'.join(lines))
 
+    # Duplicate slots, fallback history and the exception path classify.
     def test_duplicate_slots_history_and_exception(self):
         draw = dict(snapshot=dict(object=9000), matrices=dict(Vold=[1]))
         slots = [draw, dict(fallback='tree'), copy.deepcopy(draw), dict(snapshot=dict(object=9001))]
@@ -77,6 +84,8 @@ class ComputeTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             compute.classify(self.data, ref, '\n'.join(self.lines))
 
+    # Indirect pixel rows classify; truncated/duplicated/reordered pixel
+    # rows raise.
     def test_indirect(self):
         pix = [line.replace('BIN', 'PIX') for line in self.lines[-10:]]
         full = self.lines + pix
