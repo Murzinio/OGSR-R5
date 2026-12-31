@@ -19,14 +19,17 @@ import level_live  # noqa: E402
 UINT32_MAX = 0xFFFFFFFF
 
 
+# Float32 value as its little-endian 8-digit hex bits, for fixture log words.
 def f32_to_hex(val: float) -> str:
     return f"{struct.unpack('<I', struct.pack('<f', val))[0]:08x}"
 
 
+# Matrix as hex words in row-major float32 order.
 def mat_to_hex_words(mat: np.ndarray) -> list[str]:
     return [f32_to_hex(float(x)) for x in mat.astype(np.float32).ravel()]
 
 
+# Synthetic view-projection matrix for a play: identity with play-scaled offsets.
 def vp_for(play: int) -> np.ndarray:
     mat = np.eye(4, dtype=np.float32)
     mat[0, 3] = float(play) * 0.5
@@ -35,12 +38,14 @@ def vp_for(play: int) -> np.ndarray:
     return mat
 
 
+# Synthetic draw rows: count tuples with cycling materials and strides.
 def make_draws(count: int) -> list[tuple[int, ...]]:
     return [
         (i, 100 + i, 10 + (i % 7), 0, 0, 32, 10 * i, 50, 3 * i, 30) for i in range(count)
     ]
 
 
+# One LEVELIVE view log line for the given draws and VP (digest computed when unset).
 def view_line(dev: int, play: int, view: str, sector: int, gen: int, w: int, h: int,
               draws: list[tuple[int, ...]], vp: np.ndarray, digest: str | None = None) -> str:
     if digest is None:
@@ -51,6 +56,7 @@ def view_line(dev: int, play: int, view: str, sector: int, gen: int, w: int, h: 
     )
 
 
+# One LEVELIVE present log line with main/pip counts and digests.
 def present_line(dev: int, play: int, main: list[tuple[int, ...]] | None,
                  pip: list[tuple[int, ...]] | None, main_digest: str | None = None,
                  pip_digest: str | None = None) -> str:
@@ -63,6 +69,7 @@ def present_line(dev: int, play: int, main: list[tuple[int, ...]] | None,
     return f"LEVELIVE present {dev} {play} {mc} {md} {pc} {pd} import=0"
 
 
+# Writes one sample's issued receipt plus id/depth/color planes, with corruption options.
 def write_sample(dump_root: Path, play: int, view: str, w: int, h: int,
                  draws: list[tuple[int, ...]], corrupt_depth: bool = False,
                  corrupt_pixels: bool = False, fg_depth_one: bool = False,
@@ -136,6 +143,7 @@ def build_realistic_pair(root: Path) -> tuple[Path, Path, Path, Path]:
     return log, dump, olog, odump
 
 
+# Copies a built run as the control side of a pair; returns its log and dump paths.
 def build_control_copy(root: Path, native_log: Path, native_dump: Path,
                        name: str = "control") -> tuple[Path, Path]:
     import shutil
@@ -153,12 +161,14 @@ def build_control_copy(root: Path, native_log: Path, native_dump: Path,
     return log_path, dump_root
 
 
+# One LEVELISSUE log line from selected/digest/progressive/submitted fields.
 def issue_line(dev: int, view: str, selected: int, digest: str, progressive: int,
                prog_digest: str, submitted: int) -> str:
     return (f"LEVELISSUE {dev} {view} {selected} {digest} {progressive} "
             f"{prog_digest} {submitted}")
 
 
+# One LEVELLOD log line from progressive count and digest.
 def lod_line(dev: int, view: str, progressive: int, prog_digest: str) -> str:
     return f"LEVELLOD {dev} {view} {progressive} {prog_digest}"
 
@@ -193,10 +203,13 @@ def append_lods(log: Path, progressive: int = 2) -> None:
     log.write_text("\n".join(lines + extra) + "\n", encoding="utf-8")
 
 
+# LEVELIVE logs and dumps validated end to end, including pair and profile gates.
 class LevelLiveTests(unittest.TestCase):
+    # Runs level_live.main with the given arguments; returns its exit code.
     def run_cli(self, *argv: str) -> int:
         return level_live.main(list(argv))
 
+    # Runs the CLI with --output and returns (code, parsed report or empty dict).
     def run_cli_json(self, *argv: str) -> tuple[int, dict]:
         argv = list(argv)
         rc = self.run_cli(*argv)
@@ -207,6 +220,7 @@ class LevelLiveTests(unittest.TestCase):
 
     # ---- positive ----
 
+    # Hex words decode big-endian: 3f800000 gives 1.0 and the NaN word stays NaN.
     def test_vp_hex8_big_endian_bits(self):
         words = ["3f800000"] + ["00000000"] * 15
         m = level_live.hex_words_to_f32(words)
@@ -216,6 +230,7 @@ class LevelLiveTests(unittest.TestCase):
         m2 = level_live.hex_words_to_f32(nan_words)
         self.assertTrue(np.isnan(m2[0, 0]))
 
+    # A realistic sparse pair (frames 1 and 3, five main plus one pip view) passes.
     def test_realistic_sparse_pair(self):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
@@ -234,6 +249,7 @@ class LevelLiveTests(unittest.TestCase):
             self.assertEqual(len(report["primary"]["presents"]), 5)
             self.assertEqual(len(report["other"]["presents"]), 0)
 
+    # A single main-only run with samples at plays 0 and 2 passes.
     def test_single_run_main_only_samples(self):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
@@ -242,6 +258,7 @@ class LevelLiveTests(unittest.TestCase):
                               "--frames", "0,2", "--last", "2")
             self.assertEqual(rc, 0)
 
+    # Timestamp-prefixed log lines are accepted.
     def test_prefixed_lines_accepted(self):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
@@ -254,6 +271,7 @@ class LevelLiveTests(unittest.TestCase):
             rc = self.run_cli("--log", str(log), "--dump", str(dump), "--frames", "0")
             self.assertEqual(rc, 0)
 
+    # UINT32_MAX edge frames with loading gaps pass.
     def test_uint32max_edges_with_loading_gaps(self):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
@@ -272,6 +290,7 @@ class LevelLiveTests(unittest.TestCase):
 
     # ---- bug 1: disk samples vs log, present placement, control presents ----
 
+    # An extra sample folder in the dump fails.
     def test_extra_sample_folder_fails(self):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
@@ -280,6 +299,7 @@ class LevelLiveTests(unittest.TestCase):
             rc = self.run_cli("--log", str(log), "--dump", str(dump), "--frames", "0,2")
             self.assertEqual(rc, 1)
 
+    # Pip logged but its sample files missing fails.
     def test_missing_pip_files_when_pip_logged_fails(self):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
@@ -289,6 +309,7 @@ class LevelLiveTests(unittest.TestCase):
             rc = self.run_cli("--log", str(log), "--dump", str(dump), "--frames", "0")
             self.assertEqual(rc, 1)
 
+    # Pip files written for a main-only sample fail.
     def test_pip_files_on_main_only_sample_fail(self):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
@@ -298,6 +319,7 @@ class LevelLiveTests(unittest.TestCase):
             rc = self.run_cli("--log", str(log), "--dump", str(dump), "--frames", "0,1")
             self.assertEqual(rc, 1)
 
+    # A present line added to the control log fails the pair.
     def test_present_in_control_log_fails(self):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
@@ -310,6 +332,7 @@ class LevelLiveTests(unittest.TestCase):
                               "--frames", "1,3", "--last", "4")
             self.assertEqual(rc, 1)
 
+    # A present line placed before its main view fails.
     def test_present_before_main_fails(self):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
@@ -322,6 +345,7 @@ class LevelLiveTests(unittest.TestCase):
             rc = self.run_cli("--log", str(log), "--dump", str(dump), "--frames", "0")
             self.assertEqual(rc, 1)
 
+    # A duplicated present line fails.
     def test_duplicate_present_fails(self):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
@@ -335,6 +359,7 @@ class LevelLiveTests(unittest.TestCase):
 
     # ---- bug 2: VP hex8 bit strings ----
 
+    # A NaN VP word (7fc00000) fails with nonfinite_vp.
     def test_vp_nan_7fc00000_fails(self):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
@@ -355,6 +380,7 @@ class LevelLiveTests(unittest.TestCase):
 
     # ---- bug 3: chronology, pip match, generation, contiguity ----
 
+    # The same main play issued twice fails.
     def test_duplicate_main_play_fails(self):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
@@ -366,6 +392,7 @@ class LevelLiveTests(unittest.TestCase):
             rc = self.run_cli("--log", str(log), "--dump", str(dump), "--frames", "0")
             self.assertEqual(rc, 1)
 
+    # Main plays out of order fail.
     def test_reordered_main_play_fails(self):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
@@ -382,6 +409,7 @@ class LevelLiveTests(unittest.TestCase):
             rc = self.run_cli("--log", str(log), "--dump", str(dump), "--frames", "0,2")
             self.assertEqual(rc, 1)
 
+    # A pip row whose play differs from its main fails.
     def test_pip_play_mismatch_fails(self):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
@@ -395,6 +423,7 @@ class LevelLiveTests(unittest.TestCase):
             rc = self.run_cli("--log", str(log), "--dump", str(dump), "--frames", "0")
             self.assertEqual(rc, 1)
 
+    # Generation zero on the view rows fails.
     def test_zero_generation_fails(self):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
@@ -402,6 +431,7 @@ class LevelLiveTests(unittest.TestCase):
             rc = self.run_cli("--log", str(log), "--dump", str(dump), "--frames", "0")
             self.assertEqual(rc, 1)
 
+    # A dev gap inside the frame span (non-contiguous dev) fails.
     def test_noncontiguous_dev_inside_span_fails(self):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
@@ -414,6 +444,7 @@ class LevelLiveTests(unittest.TestCase):
             rc = self.run_cli("--log", str(log), "--dump", str(dump), "--frames", "0")
             self.assertEqual(rc, 1)
 
+    # With --last, a gap in the main plays fails (gapless main required).
     def test_gapless_main_required_with_last(self):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
@@ -427,6 +458,7 @@ class LevelLiveTests(unittest.TestCase):
 
     # ---- bug 4: canonical fields, receipt rules, pixel rules ----
 
+    # Non-canonical uint fields (007, 4294967296, +5) each fail.
     def test_noncanonical_uint_field_fails(self):
         for bad in ("007", "4294967296", "+5"):
             with tempfile.TemporaryDirectory() as td:
@@ -440,6 +472,7 @@ class LevelLiveTests(unittest.TestCase):
                 rc = self.run_cli("--log", str(log), "--dump", str(dump), "--frames", "0")
                 self.assertEqual(rc, 1, bad)
 
+    # Bad sector fields (-2, 4294967296, abc) each fail.
     def test_bad_sector_fails(self):
         for bad in ("-2", "4294967296", "abc"):
             with tempfile.TemporaryDirectory() as td:
@@ -453,6 +486,7 @@ class LevelLiveTests(unittest.TestCase):
                 rc = self.run_cli("--log", str(log), "--dump", str(dump), "--frames", "0")
                 self.assertEqual(rc, 1, bad)
 
+    # A receipt whose ordinals skip a value fails as non-dense.
     def test_non_dense_receipt_ordinal_fails(self):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
@@ -464,6 +498,7 @@ class LevelLiveTests(unittest.TestCase):
             rc = self.run_cli("--log", str(log), "--dump", str(dump), "--frames", "0")
             self.assertEqual(rc, 1)
 
+    # A receipt visual past the level's visuals fails with out_of_range_visual.
     def test_out_of_range_visual_fails(self):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
@@ -491,6 +526,7 @@ class LevelLiveTests(unittest.TestCase):
             self.assertEqual(rc, 1)
             self.assertTrue(any("out_of_range_visual" in e for e in report["errors"]))
 
+    # A material id past 24 bits fails with material_over_24_bits.
     def test_material_over_24_bits_fails(self):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
@@ -517,6 +553,7 @@ class LevelLiveTests(unittest.TestCase):
             self.assertEqual(rc, 1)
             self.assertTrue(any("material_over_24_bits" in e for e in report["errors"]))
 
+    # Two rows giving one visual conflicting materials fail with conflicting_material.
     def test_conflicting_material_fails(self):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
@@ -545,6 +582,7 @@ class LevelLiveTests(unittest.TestCase):
             self.assertEqual(rc, 1)
             self.assertTrue(any("conflicting_material" in e for e in report["errors"]))
 
+    # Foreground depth written as exactly 1 fails with fg_depth_one.
     def test_foreground_depth_one_fails(self):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
@@ -558,6 +596,7 @@ class LevelLiveTests(unittest.TestCase):
 
     # ---- bug 5: pair robustness, no KeyError, no large rereads ----
 
+    # A CRLF primary receipt fails the pair, and the JSON report is still written.
     def test_pair_bad_primary_receipt_fails_with_json(self):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
@@ -574,6 +613,7 @@ class LevelLiveTests(unittest.TestCase):
             self.assertFalse(report["ok"])
             self.assertTrue(any("crlf_in_receipt" in e for e in report["errors"]))
 
+    # A half-scale raw plane fails with raw_size_mismatch, report still written.
     def test_pair_length_invalid_raw_fails_with_json(self):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
@@ -589,6 +629,7 @@ class LevelLiveTests(unittest.TestCase):
 
     # ---- carried-over regressions ----
 
+    # Swapped main/pip ordering fails.
     def test_swapped_ordering_fails(self):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
@@ -599,6 +640,7 @@ class LevelLiveTests(unittest.TestCase):
             rc = self.run_cli("--log", str(log), "--dump", str(dump), "--frames", "0")
             self.assertEqual(rc, 1)
 
+    # A dropped present line fails.
     def test_dropped_present_fails(self):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
@@ -609,6 +651,7 @@ class LevelLiveTests(unittest.TestCase):
             rc = self.run_cli("--log", str(log), "--dump", str(dump), "--frames", "0")
             self.assertEqual(rc, 1)
 
+    # A view digest replaced by ffffffffffffffff fails.
     def test_mismatched_digest_fails(self):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
@@ -618,6 +661,7 @@ class LevelLiveTests(unittest.TestCase):
             rc = self.run_cli("--log", str(log), "--dump", str(dump), "--frames", "0")
             self.assertEqual(rc, 1)
 
+    # Reusing an earlier play's camera (stale VP) fails.
     def test_stale_camera_fails(self):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
@@ -634,6 +678,7 @@ class LevelLiveTests(unittest.TestCase):
             rc = self.run_cli("--log", str(log), "--dump", str(dump), "--frames", "0,1,2")
             self.assertEqual(rc, 1)
 
+    # A corrupted depth plane fails.
     def test_invalid_depth_fails(self):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
@@ -642,6 +687,7 @@ class LevelLiveTests(unittest.TestCase):
             rc = self.run_cli("--log", str(log), "--dump", str(dump), "--frames", "0")
             self.assertEqual(rc, 1)
 
+    # Corrupted pixels in the control dump fail the pair comparison.
     def test_wrong_pixels_fail_in_pair(self):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
@@ -653,6 +699,7 @@ class LevelLiveTests(unittest.TestCase):
                               "--frames", "1,3", "--last", "4")
             self.assertEqual(rc, 1)
 
+    # A pair row value changed in the control log fails.
     def test_pair_row_value_mismatch_fails(self):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
@@ -672,6 +719,7 @@ class LevelLiveTests(unittest.TestCase):
                               "--frames", "1,3", "--last", "4")
             self.assertEqual(rc, 1)
 
+    # LEVELIVE error, import=1 and an R4 present line each fail their runs.
     def test_levelive_error_import_and_r4present_fail(self):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
@@ -690,6 +738,7 @@ class LevelLiveTests(unittest.TestCase):
             rc = self.run_cli("--log", str(log3), "--dump", str(dump3), "--frames", "0")
             self.assertEqual(rc, 1)
 
+    # Requesting a sampled play that the log never issued fails.
     def test_sampled_play_missing_from_log_fails(self):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
@@ -699,6 +748,7 @@ class LevelLiveTests(unittest.TestCase):
 
     # ---- PS7: LEVELISSUE / LEVELLOD streams ----
 
+    # Builds a realistic pair plus LEVELISSUE rows (and LEVELLOD when asked).
     def build_issue_pair(self, root: Path, with_lod: bool = False, progressive: int = 2):
         log, dump, olog, odump = build_realistic_pair(root)
         append_issues(olog, progressive=progressive)
@@ -707,6 +757,7 @@ class LevelLiveTests(unittest.TestCase):
             append_lods(log, progressive=progressive)
         return log, dump, olog, odump
 
+    # Runs a pair with the issue/lod flags; returns (code, report).
     def run_pair(self, root, log, dump, olog, odump, *extra):
         out = root / "r.json"
         return self.run_cli_json("--log", str(log), "--dump", str(dump),
@@ -714,6 +765,7 @@ class LevelLiveTests(unittest.TestCase):
                                  "--frames", "1,3", "--last", "4",
                                  "--output", str(out), *extra)
 
+    # A correct issue pair passes with require_issue set and require_lod clear.
     def test_require_issue_positive(self):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
@@ -732,6 +784,7 @@ class LevelLiveTests(unittest.TestCase):
             self.assertEqual(len(report["other"]["issues"]), 6)
             self.assertEqual(len(report["primary"]["issues"]), 0)
 
+    # Removing the LEVELISSUE 101 row fails with levelissue_missing.
     def test_require_issue_missing_row_fails(self):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
@@ -742,6 +795,7 @@ class LevelLiveTests(unittest.TestCase):
             self.assertEqual(rc, 1)
             self.assertTrue(any("levelissue_missing" in e for e in report["errors"]))
 
+    # Appending a duplicate LEVELISSUE row fails with levelissue_extra.
     def test_require_issue_extra_row_fails(self):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
@@ -752,6 +806,7 @@ class LevelLiveTests(unittest.TestCase):
             self.assertEqual(rc, 1)
             self.assertTrue(any("levelissue_extra" in e for e in report["errors"]))
 
+    # Malformed LEVELISSUE rows (few fields, bad view and friends) each fail.
     def test_require_issue_malformed_fails(self):
         bad_lines = [
             "LEVELISSUE 100 main 2",                          # too few fields
@@ -770,6 +825,7 @@ class LevelLiveTests(unittest.TestCase):
                 self.assertTrue(
                     any("malformed_levelissue" in e for e in report["errors"]), bad)
 
+    # A LEVELISSUE row in the native log fails with levelissue_not_allowed_in_native.
     def test_require_issue_wrong_mode_native_fails(self):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
@@ -779,6 +835,7 @@ class LevelLiveTests(unittest.TestCase):
             self.assertEqual(rc, 1)
             self.assertTrue(any("levelissue_not_allowed_in_native" in e for e in report["errors"]))
 
+    # An issue selected count changed in the control fails levelissue_selected_mismatch.
     def test_require_issue_selected_count_mismatch_fails(self):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
@@ -793,6 +850,7 @@ class LevelLiveTests(unittest.TestCase):
             self.assertEqual(rc, 1)
             self.assertTrue(any("levelissue_selected_mismatch" in e for e in report["errors"]))
 
+    # An issue digest changed in the control fails the selected/digest match.
     def test_require_issue_digest_mismatch_fails(self):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
@@ -807,6 +865,7 @@ class LevelLiveTests(unittest.TestCase):
             self.assertEqual(rc, 1)
             self.assertTrue(any("levelissue_selected_mismatch" in e for e in report["errors"]))
 
+    # Issue rows reordered in the control fail with levelissue_order_mismatch.
     def test_require_issue_order_mismatch_fails(self):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
@@ -819,6 +878,7 @@ class LevelLiveTests(unittest.TestCase):
             self.assertEqual(rc, 1)
             self.assertTrue(any("levelissue_order_mismatch" in e for e in report["errors"]))
 
+    # Issue counts summing past submitted fails with levelissue_sum_exceeds_submitted.
     def test_require_issue_sum_exceeds_submitted_fails(self):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
@@ -833,6 +893,7 @@ class LevelLiveTests(unittest.TestCase):
             self.assertEqual(rc, 1)
             self.assertTrue(any("levelissue_sum_exceeds_submitted" in e for e in report["errors"]))
 
+    # A zero-count issue row passes only with the empty digest; any other digest fails.
     def test_require_issue_zero_count_empty_digest(self):
         # A zero-count row with the empty digest passes; any other digest fails.
         with tempfile.TemporaryDirectory() as td:
@@ -863,6 +924,7 @@ class LevelLiveTests(unittest.TestCase):
             self.assertEqual(rc, 1)
             self.assertTrue(any("levelissue_zero_count_digest" in e for e in report["errors"]))
 
+    # UINT32_MAX edge frames with issue rows still match across the pair.
     def test_require_issue_uint32max_edge_frames_matched(self):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
@@ -890,6 +952,7 @@ class LevelLiveTests(unittest.TestCase):
             self.assertEqual(rc, 1)
             self.assertTrue(any("levelissue_selected_mismatch" in e for e in report["errors"]))
 
+    # A correct LOD pair passes; require_lod implies require_issue and counts 5 rows.
     def test_require_lod_positive(self):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
@@ -905,6 +968,7 @@ class LevelLiveTests(unittest.TestCase):
                 self.assertEqual(streams[stream]["main"]["mismatches"], 0)
                 self.assertEqual(len(streams[stream]["main"]["distinct_prog_digests"]), 1)
 
+    # LOD required but absent in the native log fails with levellod_missing:primary.
     def test_require_lod_missing_in_native_fails(self):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
@@ -914,6 +978,7 @@ class LevelLiveTests(unittest.TestCase):
             self.assertEqual(rc, 1)
             self.assertTrue(any("levellod_missing:primary" in e for e in report["errors"]))
 
+    # An extra LEVELLOD row in the native log fails with levellod_extra.
     def test_require_lod_extra_fails(self):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
@@ -924,6 +989,7 @@ class LevelLiveTests(unittest.TestCase):
             self.assertEqual(rc, 1)
             self.assertTrue(any("levellod_extra" in e for e in report["errors"]))
 
+    # Malformed LEVELLOD rows (few fields, bad view, over-uint32) each fail.
     def test_require_lod_malformed_fails(self):
         for bad in ("LEVELLOD 100 main 2",                       # too few fields
                     "LEVELLOD 100 side 2 " + "0" * 16,           # bad view
@@ -937,6 +1003,7 @@ class LevelLiveTests(unittest.TestCase):
                 self.assertEqual(rc, 1, bad)
                 self.assertTrue(any("malformed_levellod" in e for e in report["errors"]), bad)
 
+    # A LOD progressive count disagreeing with its issue row fails levellod_prog_mismatch_vs_issue.
     def test_require_lod_prog_mismatch_vs_issue_fails(self):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
@@ -953,6 +1020,7 @@ class LevelLiveTests(unittest.TestCase):
             self.assertEqual(rc, 1)
             self.assertTrue(any("levellod_prog_mismatch_vs_issue" in e for e in report["errors"]))
 
+    # A LOD row changed on an active play fails with levellod_pair_mismatch.
     def test_require_lod_pair_mismatch_active_play_fails(self):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
@@ -970,6 +1038,7 @@ class LevelLiveTests(unittest.TestCase):
             self.assertEqual(rc, 1)
             self.assertTrue(any("levellod_pair_mismatch" in e for e in report["errors"]))
 
+    # Zero progressive passes only with the empty digest; another digest fails.
     def test_require_lod_zero_prog_digest_rule(self):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
@@ -987,6 +1056,7 @@ class LevelLiveTests(unittest.TestCase):
             self.assertEqual(rc, 1)
             self.assertTrue(any("levellod_zero_prog_digest" in e for e in report["errors"]))
 
+    # Requiring LOD without issue rows fails with levelissue_missing (LOD implies issue).
     def test_require_lod_implies_require_issue(self):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
@@ -998,6 +1068,7 @@ class LevelLiveTests(unittest.TestCase):
             self.assertEqual(rc, 1)
             self.assertTrue(any("levelissue_missing" in e for e in report["errors"]))
 
+    # --require-issue without a pair exits 2.
     def test_require_issue_requires_pair_mode(self):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
@@ -1009,6 +1080,7 @@ class LevelLiveTests(unittest.TestCase):
                               "--frames", "0", "--require-lod")
             self.assertEqual(rc, 2)
 
+    # LEVELISSUE/LEVELLOD error lines fail even without the require flags.
     def test_levelissue_levellod_error_always_fail_without_flags(self):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
@@ -1022,6 +1094,7 @@ class LevelLiveTests(unittest.TestCase):
             rc = self.run_cli("--log", str(log2), "--dump", str(dump2), "--frames", "0")
             self.assertEqual(rc, 1)
 
+    # R4DRAW lines added to both logs are not mixed into LEVELIVE and the pair passes.
     def test_r4draw_lines_not_mixed_in(self):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
@@ -1031,6 +1104,7 @@ class LevelLiveTests(unittest.TestCase):
             rc, report = self.run_pair(root, log, dump, olog, odump, "--require-lod")
             self.assertEqual(rc, 0, report["errors"])
 
+    # Timestamp-prefixed issue/LOD lines are accepted.
     def test_require_lod_prefixed_lines_accepted(self):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
@@ -1045,6 +1119,7 @@ class LevelLiveTests(unittest.TestCase):
             rc, report = self.run_pair(root, log, dump, olog, odump, "--require-lod")
             self.assertEqual(rc, 0, report["errors"])
 
+    # The issue/LOD report counts 5 issue and 5 LOD rows per stream.
     def test_issue_lod_report_stats(self):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
@@ -1072,6 +1147,7 @@ class LevelLiveTests(unittest.TestCase):
 
     # ---- PS7: parse_frames_arg and --last hardening ----
 
+    # parse_frames_arg refuses empty fields, overflow and the reserved UINT32_MAX.
     def test_parse_frames_arg_rejects_empty_fields_and_overflow(self):
         with self.assertRaises(ValueError):
             level_live.parse_frames_arg("1,,2")
@@ -1087,6 +1163,7 @@ class LevelLiveTests(unittest.TestCase):
             level_live.parse_frames_arg(",".join(str(i) for i in range(17)))  # max 16
         self.assertEqual(level_live.parse_frames_arg("0,1,2"), [0, 1, 2])
 
+    # A huge --last bound fails fast with non_gapless_main_plays / usage errors.
     def test_last_huge_bound_fails_fast(self):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
@@ -1109,6 +1186,7 @@ class LevelLiveTests(unittest.TestCase):
 
     SURFACE_KINDS = {1: 0, 2: 1, 3: 2}  # shader id -> kind (1 is Diagnostic)
 
+    # Surface draw rows whose materials are shader ids 1..3 (resolvable via LEVELMAT).
     def surface_draws(self, count: int) -> list[tuple[int, ...]]:
         # Materials are shader ids 1..3 so every receipt resolves via LEVELMAT.
         return [
@@ -1116,12 +1194,14 @@ class LevelLiveTests(unittest.TestCase):
             for i in range(count)
         ]
 
+    # One LEVELMAT bind log line for a shader/kind/images tuple.
     def mat_line(self, shader: int, kind: int = 1,
                  images: tuple[int, ...] = (0, 1, 2, 3, 4, 5),
                  scale: str = "1", alpha: str = "0") -> str:
         return (f"LEVELMAT bind {shader} {kind} "
                 + " ".join(str(i) for i in images) + f" {scale} {alpha}")
 
+    # The LEVELTEX begin/ready/unload lines for a surface sample.
     def surface_tex_lines(self, shaders: int = 4, textures: int = 8,
                           native: int = 1) -> tuple[str, str, str]:
         begin = (f"LEVELTEX begin native={native} shaders={shaders} "
@@ -1130,6 +1210,7 @@ class LevelLiveTests(unittest.TestCase):
         unload = f"LEVELTEX unload {textures}"
         return begin, ready, unload
 
+    # Writes one surface sample: receipt, id, color and depth planes (with fault options).
     def write_surface_sample(self, dump_root: Path, play: int, view: str,
                              w: int, h: int, draws: list[tuple[int, ...]],
                              bad_alpha: bool = False, bad_diag: bool = False) -> None:
@@ -1204,6 +1285,7 @@ class LevelLiveTests(unittest.TestCase):
             append_lods(paths["native"][0])
         return paths["native"] + paths["control"]
 
+    # Runs a surface pair; returns (code, report).
     def run_surface(self, root, log, dump, olog, odump, *extra):
         out = root / "r.json"
         return self.run_cli_json("--log", str(log), "--dump", str(dump),
@@ -1211,6 +1293,7 @@ class LevelLiveTests(unittest.TestCase):
                                  "--frames", "1,3", "--last", "4",
                                  "--output", str(out), "--surface", *extra)
 
+    # A correct surface pair passes with surface, issue and LOD all required.
     def test_surface_positive(self):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
@@ -1227,6 +1310,7 @@ class LevelLiveTests(unittest.TestCase):
             counts = play1["views"]["main"]["kind_pixel_counts"]
             self.assertEqual(counts.get("0"), 1)  # first draw uses shader 1 (Diagnostic)
 
+    # --surface without a pair exits 2.
     def test_surface_requires_pair(self):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
@@ -1235,6 +1319,7 @@ class LevelLiveTests(unittest.TestCase):
                               "--frames", "1,3", "--surface")
             self.assertEqual(rc, 2)
 
+    # Surface without its issue/LOD rows fails with levelissue_missing.
     def test_surface_implies_issue_and_lod(self):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
@@ -1243,6 +1328,7 @@ class LevelLiveTests(unittest.TestCase):
             self.assertEqual(rc, 1)
             self.assertTrue(any("levelissue_missing" in e for e in report["errors"]))
 
+    # Selected plus progressive at most submitted passes; past it fails the sum rule.
     def test_surface_overlap_rule_selected_and_progressive_le_submitted(self):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
@@ -1272,6 +1358,7 @@ class LevelLiveTests(unittest.TestCase):
             self.assertTrue(any("levelissue_sum_exceeds_submitted" in e
                                 for e in report2["errors"]))
 
+    # Removing one LEVELMAT bind fails with levelmat_count.
     def test_levelmat_missing_bind_fails(self):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
@@ -1284,6 +1371,7 @@ class LevelLiveTests(unittest.TestCase):
             self.assertEqual(rc, 1)
             self.assertTrue(any("levelmat_count" in e for e in report["errors"]))
 
+    # LEVELMAT binds out of order fail with levelmat_order_or_id.
     def test_levelmat_order_fails(self):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
@@ -1297,6 +1385,7 @@ class LevelLiveTests(unittest.TestCase):
             self.assertEqual(rc, 1)
             self.assertTrue(any("levelmat_order_or_id" in e for e in report["errors"]))
 
+    # A LEVELMAT kind past its range fails with levelmat_kind_range.
     def test_levelmat_kind_out_of_range_fails(self):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
@@ -1308,6 +1397,7 @@ class LevelLiveTests(unittest.TestCase):
             self.assertEqual(rc, 1)
             self.assertTrue(any("levelmat_kind_range" in e for e in report["errors"]))
 
+    # A LEVELMAT image past the texture count (8) fails levelmat_image_out_of_range.
     def test_levelmat_image_out_of_range_fails(self):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
@@ -1319,6 +1409,7 @@ class LevelLiveTests(unittest.TestCase):
             self.assertEqual(rc, 1)
             self.assertTrue(any("levelmat_image_out_of_range" in e for e in report["errors"]))
 
+    # LEVELMAT scales of 0, -1, nan, inf and abc each fail levelmat_scale_invalid.
     def test_levelmat_scale_must_be_finite_positive(self):
         for bad in ("0", "-1", "nan", "inf", "abc"):
             with tempfile.TemporaryDirectory() as td:
@@ -1337,6 +1428,7 @@ class LevelLiveTests(unittest.TestCase):
                 self.assertTrue(any("levelmat_scale_invalid" in e
                                     for e in report["errors"]), bad)
 
+    # LEVELMAT alpha refs of -0.1, 1.5 and nan each fail levelmat_alpharef_range.
     def test_levelmat_alpharef_in_unit_range(self):
         for bad in ("-0.1", "1.5", "nan"):
             with tempfile.TemporaryDirectory() as td:
@@ -1355,6 +1447,7 @@ class LevelLiveTests(unittest.TestCase):
                 self.assertTrue(any("levelmat_alpharef_range" in e
                                     for e in report["errors"]), bad)
 
+    # A LEVELMAT bind before LEVELTEX ready fails with levelmat_outside_ready_unload.
     def test_levelmat_outside_ready_unload_window_fails(self):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
@@ -1372,6 +1465,7 @@ class LevelLiveTests(unittest.TestCase):
             self.assertTrue(any("levelmat_outside_ready_unload" in e
                                 for e in report["errors"]))
 
+    # A LEVELMAT row changed in the control fails with levelmat_pair_mismatch.
     def test_levelmat_pair_mismatch_fails(self):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
@@ -1386,6 +1480,7 @@ class LevelLiveTests(unittest.TestCase):
             self.assertEqual(rc, 1)
             self.assertTrue(any("levelmat_pair_mismatch" in e for e in report["errors"]))
 
+    # LEVELTEX ready 8 against the catalog fails with leveltex_count_mismatch.
     def test_leveltex_ready_count_mismatch_fails(self):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
@@ -1397,6 +1492,7 @@ class LevelLiveTests(unittest.TestCase):
             self.assertEqual(rc, 1)
             self.assertTrue(any("leveltex_count_mismatch" in e for e in report["errors"]))
 
+    # A receipt material of 9 (no LEVELMAT bind) fails receipt_material_unresolved.
     def test_receipt_material_unresolved_fails(self):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
@@ -1406,6 +1502,7 @@ class LevelLiveTests(unittest.TestCase):
             self.assertTrue(any("receipt_material_unresolved" in e
                                 for e in report["errors"]))
 
+    # A non-magenta diagnostic pixel fails with diagnostic_not_magenta.
     def test_diagnostic_pixel_must_be_magenta(self):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
@@ -1417,6 +1514,7 @@ class LevelLiveTests(unittest.TestCase):
             self.assertEqual(rc, 1)
             self.assertTrue(any("diagnostic_not_magenta" in e for e in report["errors"]))
 
+    # Foreground alpha other than 255 fails with fg_alpha_not_255.
     def test_foreground_alpha_must_be_255(self):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
@@ -1427,6 +1525,7 @@ class LevelLiveTests(unittest.TestCase):
             self.assertEqual(rc, 1)
             self.assertTrue(any("fg_alpha_not_255" in e for e in report["errors"]))
 
+    # LEVELMAT and LEVELTEX error lines each fail their runs.
     def test_levelmat_and_leveltex_error_lines_fail(self):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
@@ -1458,10 +1557,12 @@ class LevelLiveTests(unittest.TestCase):
             batches.append(words)
         return batches
 
+    # Packs tree batches into their little-endian binary words.
     def trees_bytes(self, batches: list[list[int]]) -> bytes:
         words = [w for b in batches for w in b]
         return struct.pack(f"<{len(words)}I", *words)
 
+    # One LEVELTREE log line computed from the batch bytes.
     def tree_line(self, dev: int, view: str, data: bytes, batches: int,
                   zero: int = 0, tag: str = "LEVELTREE") -> str:
         words = struct.unpack(f"<{len(data) // 4}I", data)
@@ -1496,6 +1597,7 @@ class LevelLiveTests(unittest.TestCase):
             lg.write_text("\n".join(lines + extra) + "\n", encoding="utf-8")
         return log, dump, olog, odump
 
+    # Runs a foliage pair; returns (code, report).
     def run_foliage(self, root, log, dump, olog, odump, *extra):
         out = root / "rf.json"
         return self.run_cli_json("--log", str(log), "--dump", str(dump),
@@ -1503,6 +1605,7 @@ class LevelLiveTests(unittest.TestCase):
                                  "--frames", "1,3", "--last", "4",
                                  "--output", str(out), "--foliage", *extra)
 
+    # A correct foliage pair passes; six tree views are reported.
     def test_foliage_positive(self):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
@@ -1521,6 +1624,7 @@ class LevelLiveTests(unittest.TestCase):
             self.assertEqual(trees["pm_batches"], 1)
             self.assertEqual(trees["instances"], 2)
 
+    # --foliage without a pair exits 2.
     def test_foliage_requires_pair(self):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
@@ -1529,6 +1633,7 @@ class LevelLiveTests(unittest.TestCase):
                               "--frames", "1,3", "--foliage")
             self.assertEqual(rc, 2)
 
+    # Removing one LEVELTREE row fails with leveltree_missing.
     def test_foliage_missing_leveltree_fails(self):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
@@ -1540,6 +1645,7 @@ class LevelLiveTests(unittest.TestCase):
             self.assertEqual(rc, 1)
             self.assertTrue(any("leveltree_missing" in e for e in report["errors"]))
 
+    # A LEVELTREEISSUE row in the native log fails leveltreeissue_not_allowed_in_native.
     def test_foliage_treeissue_in_native_fails(self):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
@@ -1551,6 +1657,7 @@ class LevelLiveTests(unittest.TestCase):
             self.assertTrue(any("leveltreeissue_not_allowed_in_native" in e
                                 for e in report["errors"]))
 
+    # A tree-issue row changed in the control fails with leveltreeissue_mismatch.
     def test_foliage_treeissue_mismatch_fails(self):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
@@ -1565,6 +1672,7 @@ class LevelLiveTests(unittest.TestCase):
             self.assertEqual(rc, 1)
             self.assertTrue(any("leveltreeissue_mismatch" in e for e in report["errors"]))
 
+    # A tree row changed on an active play fails with leveltree_pair_mismatch.
     def test_foliage_pair_mismatch_active_play_fails(self):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
@@ -1580,6 +1688,7 @@ class LevelLiveTests(unittest.TestCase):
             self.assertEqual(rc, 1)
             self.assertTrue(any("leveltree_pair_mismatch" in e for e in report["errors"]))
 
+    # A missing .trees sample file fails with missing_sample_files.
     def test_foliage_missing_trees_file_fails(self):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
@@ -1589,6 +1698,7 @@ class LevelLiveTests(unittest.TestCase):
             self.assertEqual(rc, 1)
             self.assertTrue(any("missing_sample_files" in e for e in report["errors"]))
 
+    # A .trees file without --foliage fails with extra_sample_files.
     def test_foliage_trees_file_extra_without_flag_fails(self):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
@@ -1597,6 +1707,7 @@ class LevelLiveTests(unittest.TestCase):
             self.assertEqual(rc, 1)
             self.assertTrue(any("extra_sample_files" in e for e in report["errors"]))
 
+    # One flipped byte in the control .trees fails pair_trees_bytes_mismatch.
     def test_foliage_trees_pair_bytes_mismatch_fails(self):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
@@ -1609,6 +1720,7 @@ class LevelLiveTests(unittest.TestCase):
             self.assertEqual(rc, 1)
             self.assertTrue(any("pair_trees_bytes_mismatch" in e for e in report["errors"]))
 
+    # Zero batches pass only with the empty digest; a corrupted digest fails.
     def test_foliage_zero_batches_requires_empty_digest(self):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
@@ -1625,6 +1737,7 @@ class LevelLiveTests(unittest.TestCase):
             self.assertTrue(any("leveltree_zero_batches_digest" in e
                                 for e in report["errors"]))
 
+    # LEVELTREE/LEVELTREEISSUE error lines fail even without --foliage.
     def test_leveltree_error_line_fails_without_flag(self):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
@@ -1638,13 +1751,16 @@ class LevelLiveTests(unittest.TestCase):
             self.assertTrue(any("leveltree_error_line" in e for e in report["errors"]))
             self.assertTrue(any("leveltreeissue_error_line" in e for e in report["errors"]))
 
+    # Malformed tree binaries fail closed; the good two-batch binary parses clean.
     def test_parse_trees_binary_malformed_fails_closed(self):
         good = self.make_tree_batches(2)
         good_bytes = self.trees_bytes(good)
 
+        # Stand-in run object collecting parse errors.
         class FakeRun:
             errors: list[str] = []
 
+        # Parses tree binary data with a fresh stand-in run; returns (batches, errors).
         def parse(data, total=5):
             run = FakeRun()
             run.errors = []
@@ -1693,14 +1809,17 @@ class LevelLiveTests(unittest.TestCase):
         ordinals 1 and 4 among 5 interleaved calls are valid and must stay
         strictly increasing, unique and < the whole draw count."""
 
+        # Tree ordinals index the whole issued set, not only the sampled rows.
         class FakeRun:
             errors: list[str] = []
 
+        # Parses tree binary data with a fresh stand-in run; returns (batches, errors).
         def parse(data, total):
             run = FakeRun()
             run.errors = []
             return level_live.parse_trees_binary(data, total, "t", run), run.errors
 
+        # One tree batch for an ordinal: 16 instance floats from the ordinal.
         def batch(ordinal, lod):
             inst = [float(ordinal + j) * 0.25 for j in range(16)]
             return [ordinal, lod, 1] + [
@@ -1729,6 +1848,7 @@ class LevelLiveTests(unittest.TestCase):
         _, errs = parse(self.trees_bytes([batch(4, 0), batch(1, 1)]), 5)
         self.assertTrue(any("trees_ordinal" in e for e in errs))
 
+    # A .trees file truncated by 4 bytes fails with trees_truncated.
     def test_foliage_malformed_trees_file_fails_cli(self):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
@@ -1768,9 +1888,11 @@ class LevelLiveTests(unittest.TestCase):
     ATMOS_ENV = [0.2, 0.3, 0.5, 10.0, 0.5, 0.6, 0.7, 100.0,
                  1.0, 0.9, 0.8, -0.3, -1.0, -0.2, 0.1, 0.12, 0.15]
 
+    # Sky environment words as hex (the default atmosphere env when unset).
     def sky_words(self, env=None) -> list[str]:
         return [f32_to_hex(v) for v in (self.ATMOS_ENV if env is None else env)]
 
+    # One LEVELSKY log line from the given or default sky words.
     def sky_line(self, dev: int, view: str, words=None) -> str:
         return f"LEVELSKY {dev} {view} " + " ".join(
             words if words is not None else self.sky_words())
@@ -1842,6 +1964,7 @@ class LevelLiveTests(unittest.TestCase):
                     fg_at_grid=fg_at_grid)
         return log, dump, olog, odump
 
+    # Runs an atmosphere pair; returns (code, report).
     def run_atmosphere(self, root, log, dump, olog, odump, *extra):
         out = root / "ra.json"
         return self.run_cli_json("--log", str(log), "--dump", str(dump),
@@ -1849,6 +1972,7 @@ class LevelLiveTests(unittest.TestCase):
                                  "--frames", "1,3", "--last", "4",
                                  "--output", str(out), "--atmosphere", *extra)
 
+    # A correct atmosphere pair passes with all profile gates on.
     def test_atmosphere_positive(self):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
@@ -1865,6 +1989,7 @@ class LevelLiveTests(unittest.TestCase):
             self.assertEqual(oracle["checked"], 1)  # 4x4 grid: only (0, 0) is sky
             self.assertEqual(oracle["max_byte_diff"], 0)
 
+    # --atmosphere without a pair exits 2.
     def test_atmosphere_requires_pair(self):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
@@ -1873,6 +1998,7 @@ class LevelLiveTests(unittest.TestCase):
                               "--frames", "1,3", "--atmosphere")
             self.assertEqual(rc, 2)
 
+    # A foliage pair with no LEVELSKY rows fails --atmosphere with levelsky_missing.
     def test_atmosphere_implies_foliage_and_gates(self):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
@@ -1883,6 +2009,7 @@ class LevelLiveTests(unittest.TestCase):
             self.assertTrue(report["atmosphere"] and report["foliage"])
             self.assertTrue(any("levelsky_missing" in e for e in report["errors"]))
 
+    # A malformed LEVELSKY row fails with malformed_levelsky.
     def test_atmosphere_malformed_row_fails(self):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
@@ -1897,6 +2024,7 @@ class LevelLiveTests(unittest.TestCase):
             self.assertEqual(rc, 1)
             self.assertTrue(any("malformed_levelsky" in e for e in report["errors"]))
 
+    # A non-finite LEVELSKY word fails with levelsky_nonfinite_words.
     def test_atmosphere_nonfinite_word_fails(self):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
@@ -1914,6 +2042,7 @@ class LevelLiveTests(unittest.TestCase):
             self.assertEqual(rc, 1)
             self.assertTrue(any("levelsky_nonfinite_words" in e for e in report["errors"]))
 
+    # Invalid sky envs (negative RGB, fogFar not past fogNear and friends) each fail.
     def test_atmosphere_invalid_env_fails(self):
         cases = {
             "negative_sky_rgb": (0, -0.5),
@@ -1955,6 +2084,7 @@ class LevelLiveTests(unittest.TestCase):
             self.assertEqual(rc, 1)
             self.assertTrue(any("levelsky_zero_direction" in e for e in report["errors"]))
 
+    # A LEVELSKY row changed in the control fails with levelsky_pair_mismatch.
     def test_atmosphere_pair_mismatch_fails(self):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
@@ -1971,6 +2101,7 @@ class LevelLiveTests(unittest.TestCase):
             self.assertEqual(rc, 1)
             self.assertTrue(any("levelsky_pair_mismatch" in e for e in report["errors"]))
 
+    # A LEVELSKY error line fails even without --atmosphere.
     def test_levelsky_error_line_fails_without_flag(self):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
@@ -1979,6 +2110,7 @@ class LevelLiveTests(unittest.TestCase):
             rc = self.run_cli("--log", str(log), "--dump", str(dump), "--frames", "0")
             self.assertEqual(rc, 1)
 
+    # Background alpha other than 255 in the sky plane fails bg_alpha_not_255.
     def test_atmosphere_bg_alpha_not_255_fails(self):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
@@ -1999,6 +2131,7 @@ class LevelLiveTests(unittest.TestCase):
             self.assertTrue(any("sky_oracle_mismatch" in e for e in report["errors"]))
             self.assertFalse(any("pair_raw_bytes_mismatch" in e for e in report["errors"]))
 
+    # Sky bytes off by one pass, with max_byte_diff reported as 1.
     def test_atmosphere_sky_off_by_one_passes(self):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
@@ -2008,6 +2141,7 @@ class LevelLiveTests(unittest.TestCase):
             play1 = next(s for s in report["samples"] if s["play"] == 1)
             self.assertEqual(play1["views"]["main"]["sky_oracle"]["max_byte_diff"], 1)
 
+    # No sky coverage on any sampled view fails with no_sky_coverage_across_run.
     def test_atmosphere_no_sky_coverage_fails(self):
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)

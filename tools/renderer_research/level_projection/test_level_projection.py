@@ -69,10 +69,12 @@ STRIDE = 16  # float3 position at offset 0 + float4 at offset 12
 GOOD_RECEIPT = f"0 0 {MATERIAL_DEFAULT} 0 0 {STRIDE} 0 3 0 3\n"
 
 
+# Joins (chunk id, payload) pairs into one chunked file's bytes.
 def container(chunks: list[tuple[int, bytes]]) -> bytes:
     return b"".join(struct.pack("<II", cid, len(data)) + data for cid, data in chunks)
 
 
+# One visual entry: header chunk plus its geometry-reference chunk.
 def visual_entry(type_byte: int, material: int, geom: tuple[int, ...] = (0, 0, 3, 0, 0, 3)) -> bytes:
     return container([
         (1, bytes([3, type_byte]) + struct.pack("<H", material)),
@@ -81,6 +83,7 @@ def visual_entry(type_byte: int, material: int, geom: tuple[int, ...] = (0, 0, 3
     ])
 
 
+# Builds a synthetic level directory with three shaders and test visuals.
 def build_level(level_dir: Path, triangle: list[tuple[float, float, float]] = TRIANGLE) -> Path:
     level_dir.mkdir(parents=True)
     shaders = struct.pack("<I", 3) + b"\0" + b"default/test\0" + b"other/x\0"
@@ -104,10 +107,12 @@ def build_level(level_dir: Path, triangle: list[tuple[float, float, float]] = TR
     return level_dir
 
 
+# Formats a float as float32 with 9 significant digits, for route cells.
 def _fmt(value: float) -> str:
     return f"{np.float32(value):.9g}"  # 9 significant digits round-trip float32
 
 
+# Writes a route CSV with view/proj matrices for the given plays.
 def build_route(path: Path, plays: list[int], view: np.ndarray = VIEW,
                 proj: np.ndarray = PROJ) -> Path:
     header = ["route_idx", "replay_frame", "play_frame"] + [f"view{i}" for i in range(16)] + [f"proj{i}" for i in range(16)]
@@ -122,6 +127,7 @@ def build_route(path: Path, plays: list[int], view: np.ndarray = VIEW,
     return path
 
 
+# Writes one sample: the issued receipt plus id and depth planes under f<play>.
 def write_sample(dump: Path, play: int, issued: str, ids: np.ndarray, depths: np.ndarray) -> None:
     folder = dump / f"f{play}"
     folder.mkdir(parents=True, exist_ok=True)
@@ -130,11 +136,14 @@ def write_sample(dump: Path, play: int, issued: str, ids: np.ndarray, depths: np
     depths.astype("<f4", copy=False).tofile(folder / "main.depth.raw")
 
 
+# Refuses a non-finite JSON constant token.
 def reject_constant(token: str) -> float:
     raise ValueError(f"non-finite JSON constant: {token}")
 
 
+# Sampled main-view receipts checked against synthetic level geometry.
 class LevelProjectionTests(unittest.TestCase):
+    # Builds the temp root, synthetic level and good sample.
     def setUp(self) -> None:
         self._tmp = tempfile.TemporaryDirectory()
         self.root = Path(self._tmp.name)
@@ -147,9 +156,11 @@ class LevelProjectionTests(unittest.TestCase):
         write_sample(self.dump, PLAY, GOOD_RECEIPT, ids, depths)
         self._counter = itertools.count()
 
+    # Removes the temp root.
     def tearDown(self) -> None:
         self._tmp.cleanup()
 
+    # Runs the projection tool on the sample; returns (code, report).
     def run_tool(self, *, dump: Path | None = None, route: Path | None = None,
                  level_dir: Path | None = None, frames: str = f"{PLAY}",
                  width: int = WIDTH, height: int = HEIGHT) -> tuple[int, dict]:
@@ -169,6 +180,7 @@ class LevelProjectionTests(unittest.TestCase):
 
     # -- positive ----------------------------------------------------------
 
+    # The good sample passes with code 0 and an ok report.
     def test_positive_sample_passes(self) -> None:
         code, report = self.run_tool()
         self.assertEqual(code, 0)
@@ -191,6 +203,7 @@ class LevelProjectionTests(unittest.TestCase):
         self.assertEqual(report["totals"]["id_mismatches"], 0)
         self.assertEqual(report["totals"]["depth_mismatches"], 0)
 
+    # A depth error of 5e-6 at one pixel stays within tolerance and passes.
     def test_depth_error_within_atol_passes(self) -> None:
         depths = np.full((HEIGHT, WIDTH), np.float32(EXPECTED_DEPTH), dtype=np.float32)
         depths[40, 40] = np.float32(depths[40, 40] + np.float32(5e-6))
@@ -202,6 +215,7 @@ class LevelProjectionTests(unittest.TestCase):
 
     # -- camera composition (engine float32 vs double) -----------------------
 
+    # An identity view composes to the same matrix in float32 and float64.
     def test_compose_view_proj_matches_engine_float32(self) -> None:
         # A benign identity view composes identically in either arithmetic.
         benign = lp.compose_view_proj(VIEW, PROJ)
@@ -217,6 +231,7 @@ class LevelProjectionTests(unittest.TestCase):
         row = [f"{np.float32(v):.9g}" for v in CANCEL_VIEW.ravel()]
         self.assertEqual(lp.parse_matrix(row, header, "view").dtype, np.float32)
 
+    # Engine float32-composed depths pass where a float64 composition would fail.
     def test_float32_composition_passes_where_double_fails(self) -> None:
         # Dump depths hold the engine-exact float32 composed depth; a route
         # camera composed in float64 (BLAS V @ P) would push the expected depth
@@ -250,6 +265,7 @@ class LevelProjectionTests(unittest.TestCase):
 
     # -- pixel mismatches ---------------------------------------------------
 
+    # One pixel's id changed 1 to 2 fails the id check.
     def test_id_mismatch_fails(self) -> None:
         ids = np.full((HEIGHT, WIDTH), 1, np.uint32)
         ids[40, 40] = 2
@@ -263,6 +279,7 @@ class LevelProjectionTests(unittest.TestCase):
         self.assertEqual(sample["id_mismatches"][0]["expected_id"], 1)
         self.assertEqual(sample["id_mismatches"][0]["file_id"], 2)
 
+    # A depth error of 2e-5 at one pixel exceeds tolerance and fails.
     def test_depth_error_beyond_atol_fails(self) -> None:
         depths = np.full((HEIGHT, WIDTH), np.float32(EXPECTED_DEPTH), dtype=np.float32)
         depths[40, 40] = np.float32(depths[40, 40] + np.float32(2e-5))
@@ -274,6 +291,7 @@ class LevelProjectionTests(unittest.TestCase):
         self.assertIn("depth_mismatch_count:1", sample["failures"])
         self.assertGreater(sample["depth_mismatches"][0]["abs_error"], lp.DEPTH_ATOL)
 
+    # An infinite depth at one pixel fails.
     def test_non_finite_depth_fails(self) -> None:
         depths = np.full((HEIGHT, WIDTH), np.float32(EXPECTED_DEPTH), dtype=np.float32)
         depths[40, 40] = np.float32("inf")
@@ -284,6 +302,7 @@ class LevelProjectionTests(unittest.TestCase):
 
     # -- receipt structure (fail closed) ------------------------------------
 
+    # Receipt ordinals skipping 1 (0 then 2) fail as non-dense.
     def test_non_dense_ordinal_fails(self) -> None:
         write_sample(self.dump, PLAY, f"0 0 {MATERIAL_DEFAULT} 0 0 {STRIDE} 0 3 0 3\n"
                                       f"2 0 {MATERIAL_DEFAULT} 0 0 {STRIDE} 0 3 0 3\n",
@@ -292,6 +311,7 @@ class LevelProjectionTests(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("non_dense_ordinal_line_2:got_2", report["samples"][0]["failures"])
 
+    # A receipt row missing its last field fails as malformed.
     def test_malformed_receipt_fails(self) -> None:
         write_sample(self.dump, PLAY, f"0 0 {MATERIAL_DEFAULT} 0 0 {STRIDE} 0 3 0\n",
                      np.full((HEIGHT, WIDTH), 1, np.uint32), np.full((HEIGHT, WIDTH), np.float32(EXPECTED_DEPTH)))
@@ -299,6 +319,7 @@ class LevelProjectionTests(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("malformed_receipt_line_1", report["samples"][0]["failures"])
 
+    # A CRLF receipt fails (LF only is accepted).
     def test_crlf_receipt_fails(self) -> None:
         write_sample(self.dump, PLAY, GOOD_RECEIPT.replace("\n", "\r\n"),
                      np.full((HEIGHT, WIDTH), 1, np.uint32), np.full((HEIGHT, WIDTH), np.float32(EXPECTED_DEPTH)))
@@ -306,6 +327,7 @@ class LevelProjectionTests(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("crlf_in_receipt", report["samples"][0]["failures"])
 
+    # A receipt without its trailing LF fails.
     def test_missing_trailing_lf_fails(self) -> None:
         write_sample(self.dump, PLAY, GOOD_RECEIPT.rstrip("\n"),
                      np.full((HEIGHT, WIDTH), 1, np.uint32), np.full((HEIGHT, WIDTH), np.float32(EXPECTED_DEPTH)))
@@ -313,6 +335,7 @@ class LevelProjectionTests(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("missing_trailing_lf_receipt", report["samples"][0]["failures"])
 
+    # An empty receipt fails.
     def test_empty_receipt_fails(self) -> None:
         write_sample(self.dump, PLAY, "", np.full((HEIGHT, WIDTH), 1, np.uint32),
                      np.full((HEIGHT, WIDTH), np.float32(EXPECTED_DEPTH)))
@@ -322,6 +345,7 @@ class LevelProjectionTests(unittest.TestCase):
 
     # -- resolution against level sources (fail closed) ---------------------
 
+    # A receipt stride of 32 against the level's stride is rejected.
     def test_stride_mismatch_rejects(self) -> None:
         write_sample(self.dump, PLAY, f"0 0 {MATERIAL_DEFAULT} 0 0 32 0 3 0 3\n",
                      np.full((HEIGHT, WIDTH), 1, np.uint32), np.full((HEIGHT, WIDTH), np.float32(EXPECTED_DEPTH)))
@@ -332,6 +356,7 @@ class LevelProjectionTests(unittest.TestCase):
         self.assertTrue(sample["rejected"][0]["reason"].startswith("stride_mismatch:source_16"))
         self.assertIn("no_eligible_draws", sample["failures"])
 
+    # A receipt shader of 2 (not the default/test shader) is rejected.
     def test_shader_not_default_rejects(self) -> None:
         write_sample(self.dump, PLAY, f"0 2 {MATERIAL_OTHER} 0 0 {STRIDE} 0 3 0 3\n",
                      np.full((HEIGHT, WIDTH), 1, np.uint32), np.full((HEIGHT, WIDTH), np.float32(EXPECTED_DEPTH)))
@@ -340,6 +365,7 @@ class LevelProjectionTests(unittest.TestCase):
         reason = report["samples"][0]["rejected"][0]["reason"]
         self.assertTrue(reason.startswith("shader_not_default:"))
 
+    # A visual type of 1 (not zero) is rejected.
     def test_type_not_zero_rejects(self) -> None:
         write_sample(self.dump, PLAY, f"0 1 {MATERIAL_DEFAULT} 0 0 {STRIDE} 0 3 0 3\n",
                      np.full((HEIGHT, WIDTH), 1, np.uint32), np.full((HEIGHT, WIDTH), np.float32(EXPECTED_DEPTH)))
@@ -347,6 +373,7 @@ class LevelProjectionTests(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertEqual(report["samples"][0]["rejected"][0]["reason"], "type_not_zero:7")
 
+    # A receipt naming visual 9 (past the level's visuals) is rejected.
     def test_visual_out_of_range_rejects(self) -> None:
         write_sample(self.dump, PLAY, f"0 9 {MATERIAL_DEFAULT} 0 0 {STRIDE} 0 3 0 3\n",
                      np.full((HEIGHT, WIDTH), 1, np.uint32), np.full((HEIGHT, WIDTH), np.float32(EXPECTED_DEPTH)))
@@ -354,6 +381,7 @@ class LevelProjectionTests(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertEqual(report["samples"][0]["rejected"][0]["reason"], "visual_out_of_range:9")
 
+    # A receipt geometry field disagreeing with the visual entry is rejected.
     def test_geometry_field_mismatch_rejects(self) -> None:
         write_sample(self.dump, PLAY, f"0 0 {MATERIAL_DEFAULT} 0 0 {STRIDE} 1 3 0 3\n",
                      np.full((HEIGHT, WIDTH), 1, np.uint32), np.full((HEIGHT, WIDTH), np.float32(EXPECTED_DEPTH)))
@@ -362,6 +390,7 @@ class LevelProjectionTests(unittest.TestCase):
         reason = report["samples"][0]["rejected"][0]["reason"]
         self.assertTrue(reason.startswith("geometry_field_mismatch:"))
 
+    # A visual whose index range overruns the IB is rejected even when the receipt matches it.
     def test_index_range_overflow_rejects(self) -> None:
         # Visual 3's own geometry chunk claims a range past the end of the index
         # buffer; a receipt matching that corrupt source must still be rejected.
@@ -373,6 +402,7 @@ class LevelProjectionTests(unittest.TestCase):
 
     # -- files / route / frames (fail closed) --------------------------------
 
+    # With two frames requested, the missing f7 folder fails while f250 stays ok.
     def test_missing_sample_folder_fails_while_other_sample_ok(self) -> None:
         code, report = self.run_tool(frames=f"{PLAY},7")
         self.assertEqual(code, 1)
@@ -382,11 +412,13 @@ class LevelProjectionTests(unittest.TestCase):
         self.assertIn("missing_file:main.issued", report["samples"][1]["failures"])
         self.assertEqual(report["totals"]["samples_ok"], 1)
 
+    # Requesting frame 7 with no route row fails with route_row_missing:7.
     def test_missing_route_row_fails(self) -> None:
         code, report = self.run_tool(frames="7")
         self.assertEqual(code, 1)
         self.assertIn("route_row_missing:7", report["samples"][0]["failures"])
 
+    # A route with the same play twice exits 2.
     def test_duplicate_route_rows_error(self) -> None:
         route = build_route(self.root / "route-dup.csv", [PLAY, PLAY])
         code, report = self.run_tool(route=route)
@@ -394,6 +426,7 @@ class LevelProjectionTests(unittest.TestCase):
         self.assertFalse(report["ok"])
         self.assertTrue(report["error"].startswith("route: play 5 matched 2 rows"))
 
+    # An id plane truncated by 4 bytes fails the raw-size check.
     def test_raw_size_mismatch_fails(self) -> None:
         path = self.dump / f"f{PLAY}" / "main.id.raw"
         path.write_bytes(path.read_bytes()[:-4])
@@ -401,6 +434,7 @@ class LevelProjectionTests(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertTrue(any(f.startswith("raw_size_mismatch:main.id.raw") for f in report["samples"][0]["failures"]))
 
+    # A truncated level.geom errors instead of passing silently.
     def test_truncated_level_geom_errors(self) -> None:
         broken = self.root / "level-broken"
         build_level(broken)
@@ -413,6 +447,7 @@ class LevelProjectionTests(unittest.TestCase):
 
     # -- oracle internals -----------------------------------------------------
 
+    # The triangle binning matches a full scan on random clip data (seed 7).
     def test_binning_matches_full_scan(self) -> None:
         rng = np.random.default_rng(7)
         clip = rng.normal(scale=3.0, size=(300, 3, 4))
@@ -429,6 +464,7 @@ class LevelProjectionTests(unittest.TestCase):
         self.assertEqual(binned, full)
         self.assertGreater(len(full), 0)
 
+    # A frames list with an empty token (250,,800) exits 2 with bad_frame_token.
     def test_bad_frames_token_errors(self) -> None:
         code, report = self.run_tool(frames="250,,800")
         self.assertEqual(code, 2)

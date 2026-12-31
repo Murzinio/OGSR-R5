@@ -11,6 +11,7 @@ TOOL = HERE / "pass_inventory.py"
 P = "[13.12.26 12:00:00.000] [1] "
 
 
+# One synthetic R4PASS/R4LAYOUT log block with overridable lines.
 def block(play=80, dev=477, evt_lines=None, ctxdraws=None, pass_end=None,
           layout_lines=None, unknown="main=0 pip=0 frame=0 total=0", layout_end=None):
     if evt_lines is None:
@@ -41,6 +42,7 @@ def block(play=80, dev=477, evt_lines=None, ctxdraws=None, pass_end=None,
     return "\n".join(lines) + "\n"
 
 
+# Writes log texts to temp files and runs the tool; returns (code, report).
 def run_tool(*texts, frames=None):
     with tempfile.TemporaryDirectory() as td:
         paths = []
@@ -55,7 +57,9 @@ def run_tool(*texts, frames=None):
         return proc.returncode, json.loads(proc.stdout)
 
 
+# Well-formed pass-inventory logs that must pass.
 class ValidTests(unittest.TestCase):
+    # One valid block passes; totals count its events, scopes and draws.
     def test_single_valid_and_totals(self):
         code, report = run_tool(block(), frames="80")
         self.assertEqual(code, 0, report)
@@ -63,11 +67,13 @@ class ValidTests(unittest.TestCase):
         self.assertEqual((totals["frames"], totals["named_scopes"], totals["backend_draws"],
                           totals["unscoped_draws"], totals["declarations"]), (1, 3, 3, 0, 1))
 
+    # A log compared with itself matches.
     def test_self_pair_matches(self):
         code, report = run_tool(block(), block(), frames="80")
         self.assertEqual(code, 0, report)
         self.assertTrue(report["match"])
 
+    # Reordering events across contexts (same per-context order) still passes.
     def test_cross_context_interleaving_is_not_significant(self):
         # Same per-context sequences, different global seq interleaving.
         variant = block(evt_lines=[
@@ -79,6 +85,7 @@ class ValidTests(unittest.TestCase):
         self.assertEqual(code, 0, report)
         self.assertTrue(report["match"])
 
+    # Layouts listed in a different first-seen order still pass.
     def test_layout_first_seen_order_is_not_significant(self):
         two = [
             "R4LAYOUT layout 1 hash=00000001 nelem=1 nstream=1 sok=1 bad=0 main=2 pip=0 frame=0 total=2 strides=12 elems=s0.0.f3.pos0.v.0",
@@ -90,7 +97,9 @@ class ValidTests(unittest.TestCase):
         self.assertTrue(report["match"])
 
 
+# Mutated pass-inventory logs that must be rejected.
 class NegativeTests(unittest.TestCase):
+    # Runs the tool expecting rejection, optionally with the needle in the errors.
     def assert_invalid(self, text, needle=None, frames="80"):
         code, report = run_tool(text, frames=frames)
         self.assertNotEqual(code, 0, report)
@@ -99,9 +108,11 @@ class NegativeTests(unittest.TestCase):
             self.assertIn(needle, errors)
         return report
 
+    # dropped=1 in the end row is rejected.
     def test_dropped_rejected(self):
         self.assert_invalid(block(pass_end="R4PASS end play=80 play_at_end=80 dev=477 events=3 dropped=1 open=0 bad_ctx=0"), "dropped")
 
+    # A scope left open at the block end is rejected.
     def test_open_scope_rejected(self):
         evts = ["R4PASS evt 0 seq=1-6 view=main ctx=9 kind=imm thr=1 depth=0 draws=0 incl=2 A",
                 "R4PASS evt 1 seq=2-3 view=main ctx=9 kind=imm thr=1 depth=1 draws=2 incl=2 B",
@@ -109,59 +120,71 @@ class NegativeTests(unittest.TestCase):
         self.assert_invalid(block(evt_lines=evts,
                                   pass_end="R4PASS end play=80 play_at_end=80 dev=477 events=3 dropped=0 open=1 bad_ctx=0"), "open")
 
+    # A sequence gap between events is rejected.
     def test_seq_gap_rejected(self):
         evts = ["R4PASS evt 0 seq=1-7 view=main ctx=9 kind=imm thr=1 depth=0 draws=0 incl=2 A",
                 "R4PASS evt 1 seq=2-3 view=main ctx=9 kind=imm thr=1 depth=1 draws=2 incl=2 B",
                 "R4PASS evt 2 seq=4-5 view=main ctx=0 kind=def thr=2 depth=0 draws=1 incl=1 C"]
         self.assert_invalid(block(evt_lines=evts), "continuous")
 
+    # An event at the wrong nesting depth is rejected.
     def test_wrong_depth_rejected(self):
         evts = ["R4PASS evt 0 seq=1-6 view=main ctx=9 kind=imm thr=1 depth=0 draws=0 incl=2 A",
                 "R4PASS evt 1 seq=2-3 view=main ctx=9 kind=imm thr=1 depth=0 draws=2 incl=2 B",
                 "R4PASS evt 2 seq=4-5 view=main ctx=0 kind=def thr=2 depth=0 draws=1 incl=1 C"]
         self.assert_invalid(block(evt_lines=evts), "depth")
 
+    # Partially overlapping (not nested) scopes are rejected.
     def test_partial_overlap_rejected(self):
         evts = ["R4PASS evt 0 seq=1-4 view=main ctx=9 kind=imm thr=1 depth=0 draws=0 incl=2 A",
                 "R4PASS evt 1 seq=2-5 view=main ctx=9 kind=imm thr=1 depth=1 draws=2 incl=2 B",
                 "R4PASS evt 2 seq=3-6 view=main ctx=0 kind=def thr=2 depth=0 draws=1 incl=1 C"]
         self.assert_invalid(block(evt_lines=evts), "partially overlaps")
 
+    # incl=9 against the real inclusive count is rejected.
     def test_wrong_incl_rejected(self):
         evts = ["R4PASS evt 0 seq=1-6 view=main ctx=9 kind=imm thr=1 depth=0 draws=0 incl=9 A",
                 "R4PASS evt 1 seq=2-3 view=main ctx=9 kind=imm thr=1 depth=1 draws=2 incl=2 B",
                 "R4PASS evt 2 seq=4-5 view=main ctx=0 kind=def thr=2 depth=0 draws=1 incl=1 C"]
         self.assert_invalid(block(evt_lines=evts), "incl")
 
+    # ctxdraws totals disagreeing with the events are rejected.
     def test_ctxdraws_mismatch_rejected(self):
         ctx = ["R4PASS ctxdraws view=main ctx=9 kind=imm total=5 unscoped=0",
                "R4PASS ctxdraws view=main ctx=0 kind=def total=1 unscoped=0"]
         self.assert_invalid(block(ctxdraws=ctx), "ctxdraws")
 
+    # A layout that does not reconcile with the events is rejected.
     def test_layout_reconciliation_rejected(self):
         lay = ["R4LAYOUT layout 1 hash=00000001 nelem=1 nstream=1 sok=1 bad=0 main=2 pip=0 frame=0 total=2 strides=12 elems=s0.0.f3.pos0.v.0"]
         self.assert_invalid(block(layout_lines=lay), "layout+unknown")
 
+    # A layout total field of 4 against 3 events is rejected.
     def test_layout_total_field_rejected(self):
         lay = ["R4LAYOUT layout 1 hash=00000001 nelem=1 nstream=1 sok=1 bad=0 main=3 pip=0 frame=0 total=4 strides=12 elems=s0.0.f3.pos0.v.0"]
         self.assert_invalid(block(layout_lines=lay), "total")
 
+    # An unknown element type (zz9) in a layout is rejected.
     def test_unknown_elem_type_rejected(self):
         lay = ["R4LAYOUT layout 1 hash=00000001 nelem=1 nstream=1 sok=1 bad=0 main=3 pip=0 frame=0 total=3 strides=12 elems=s0.0.zz9.pos0.v.0"]
         self.assert_invalid(block(layout_lines=lay), "unknown elem type")
 
+    # Two layouts with identical content are rejected as duplicates.
     def test_duplicate_layout_content_rejected(self):
         one = "R4LAYOUT layout {n} hash=00000001 nelem=1 nstream=1 sok=1 bad=0 main={c} pip=0 frame=0 total={c} strides=12 elems=s0.0.f3.pos0.v.0"
         lay = [one.format(n=1, c=2), one.format(n=2, c=1)]
         self.assert_invalid(block(layout_lines=lay), "duplicate layout")
 
+    # An unknown R4PASS frobnicate record is rejected.
     def test_unknown_record_rejected(self):
         self.assert_invalid(block() + P + "R4PASS frobnicate x=1\n", "unknown")
 
+    # incomplete=1 on the begin row is rejected.
     def test_incomplete_begin_rejected(self):
         text = block().replace("R4PASS begin play=80 dev=477", "R4PASS begin play=80 dev=477 incomplete=1")
         self.assert_invalid(text, "incomplete=1")
 
+    # A log with no R4LAYOUT block is rejected.
     def test_missing_layout_block_rejected(self):
         text = "\n".join(P + x for x in [
             "R4PASS begin play=80 dev=477",
@@ -170,11 +193,13 @@ class NegativeTests(unittest.TestCase):
         ]) + "\n"
         self.assert_invalid(text, "incomplete")
 
+    # Expecting frame 81 for an 80 log is rejected with expected frames.
     def test_wrong_expected_frames_rejected(self):
         code, report = run_tool(block(), frames="81")
         self.assertNotEqual(code, 0)
         self.assertIn("expected frames", " ".join(report["log"]["errors"]))
 
+    # A pair whose draw counts differ fails the comparison.
     def test_pair_draw_count_mismatch_fails(self):
         evts = ["R4PASS evt 0 seq=1-6 view=main ctx=9 kind=imm thr=1 depth=0 draws=0 incl=3 A",
                 "R4PASS evt 1 seq=2-3 view=main ctx=9 kind=imm thr=1 depth=1 draws=3 incl=3 B",
@@ -188,6 +213,7 @@ class NegativeTests(unittest.TestCase):
         self.assertFalse(report["match"])
         self.assertTrue(any(d["kind"] == "event_sequence" for d in report["differences"]))
 
+    # A renamed scope in the same position fails the pair event-order comparison.
     def test_pair_event_order_mismatch_fails(self):
         # A renamed scope in the same position must fail the pair comparison.
         evts = ["R4PASS evt 0 seq=1-6 view=main ctx=9 kind=imm thr=1 depth=0 draws=0 incl=2 A",

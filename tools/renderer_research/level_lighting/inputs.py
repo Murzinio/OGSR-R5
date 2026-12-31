@@ -95,10 +95,12 @@ def u32_to_f32(word: int) -> float:
     return struct.unpack("<f", struct.pack("<I", word & U32_MAX))[0]
 
 
+# Value rounded through float32, as the engine would store it.
 def f32(value: float) -> float:
     return struct.unpack("<f", struct.pack("<f", value))[0]
 
 
+# FNV-1a 64-bit hash over the little-endian bytes of the words, as a hex string.
 def fnv1a64_words(words) -> int:
     state = FNV_OFFSET
     for word in words:
@@ -108,6 +110,7 @@ def fnv1a64_words(words) -> int:
     return state
 
 
+# Rounds a finite number for the report; None and non-finite values stay None.
 def _num(value, digits=9):
     if value is None:
         return None
@@ -117,12 +120,14 @@ def _num(value, digits=9):
     return round(number, digits)
 
 
+# Min/max range of values for the report, or None when empty.
 def _rng(values):
     if not values:
         return None
     return {"min": _num(min(values)), "max": _num(max(values))}
 
 
+# Parses a canonical uint32 token; ParseError on anything else.
 def _u32(token: str, what: str) -> int:
     if not U32_RE.fullmatch(token):
         raise ParseError(f"{what} {token!r} is not a canonical uint32")
@@ -132,38 +137,46 @@ def _u32(token: str, what: str) -> int:
     return value
 
 
+# Checks a lowercase 16-hex token.
 def _hex16(token: str, what: str) -> str:
     if not HEX16_RE.fullmatch(token):
         raise ParseError(f"{what} {token!r} is not lowercase 16-hex")
     return token
 
 
+# Checks a lowercase 8-hex token.
 def _hex8(token: str, what: str) -> str:
     if not HEX8_RE.fullmatch(token):
         raise ParseError(f"{what} {token!r} is not lowercase 8-hex")
     return token
 
 
+# Checks a view token: main or pip.
 def _view_token(token: str, what: str) -> str:
     if token not in VIEW_TOKEN:
         raise ParseError(f"{what} {token!r} is not main|pip")
     return token
 
 
+# Parses a sector token: -1 stays -1, anything else must be a uint32.
 def _sector(token: str) -> int:
     if token == "-1":
         return -1
     return _u32(token, "sector")
 
 
+# Collects failures and warnings for the JSON report.
 class Report:
+    # Starts empty: failures and warnings are appended by fail() and warn().
     def __init__(self):
         self.failures = []
         self.warnings = []
 
+    # Records one failure: code, detail and the target it blames.
     def fail(self, code, detail, target=None):
         self.failures.append({"code": code, "target": target, "detail": detail})
 
+    # Records one warning: code, detail and the target it blames.
     def warn(self, code, detail, target=None):
         self.warnings.append({"code": code, "target": target, "detail": detail})
 
@@ -187,6 +200,7 @@ def parse_view_row(tokens):
     return row
 
 
+# Parses one LEVELLIGHT skin row into its field map.
 def parse_skin_row(tokens):
     if len(tokens) != 7:
         raise ParseError(f"skin row has {len(tokens)} tokens, expected 7")
@@ -198,6 +212,7 @@ def parse_skin_row(tokens):
     }
 
 
+# Parses one LEVELLIGHT hands row (main only) into its field map.
 def parse_hands_row(tokens):
     if len(tokens) != 23:
         raise ParseError(f"hands row has {len(tokens)} tokens, expected 23")
@@ -206,6 +221,7 @@ def parse_hands_row(tokens):
     return {"dev": _u32(tokens[1], "dev"), "view": "main"}
 
 
+# Parses one LEVELLIGHT light row into its field map.
 def parse_light_row(tokens):
     if len(tokens) != 7:
         raise ParseError(f"light row has {len(tokens)} tokens, expected 7")
@@ -219,6 +235,7 @@ def parse_light_row(tokens):
     }
 
 
+# Parses one LEVELLIGHTBOOT row (main only) into its field map.
 def parse_boot_row(tokens):
     if len(tokens) != 3:
         raise ParseError(f"boot row has {len(tokens)} tokens, expected 3")
@@ -227,6 +244,7 @@ def parse_boot_row(tokens):
     return {"dev": _u32(tokens[1], "dev"), "view": "main"}
 
 
+# Parses one LEVELLIGHTDATA row: offset plus up to a chunk of words.
 def parse_data_row(tokens):
     if not 4 <= len(tokens) <= 4 + CHUNK_WORDS:
         raise ParseError(f"data row carries {len(tokens) - 4} words, expected 1..{CHUNK_WORDS}")
@@ -277,6 +295,7 @@ def decode_stream(words):
     }
 
 
+# Absolute deviation of a vector's length from one.
 def _unit_error(values):
     length = math.sqrt(sum(float(v) * float(v) for v in values))
     return abs(length - 1.0)
@@ -291,6 +310,7 @@ def validate_stream(stream):
     """
     errors = []
 
+    # Records one stream error code with its detail.
     def bad(code, detail=""):
         errors.append((code, detail))
 
@@ -451,6 +471,7 @@ def check_view_projection(view_words, projection_words, vp_words):
 class Block:
     """One accepted view row and the lighting rows that follow it."""
 
+    # One view's lighting-input block state while its rows are gathered.
     def __init__(self, row, index):
         self.row = row
         self.index = index
@@ -469,11 +490,13 @@ class Block:
         self.overflow = False
         self.count_flagged = False
 
+    # Human label of this block on one side for failure reports.
     def target(self, side):
         row = self.row
         return f"{side}:dev {row['dev']} {row['view']} (play {row['play']})"
 
 
+# Human label of a block on one side for failure reports.
 def _target(side, block):
     return block.target(side)
 
@@ -765,6 +788,7 @@ def scan_log(path, side, frames, rep):
     return out
 
 
+# Checks the boot row sits on the first accepted view only.
 def _check_boot_placement(block, side, frames, rep):
     row = block.row
     target = _target(side, block)
@@ -787,6 +811,7 @@ def _check_boot_placement(block, side, frames, rep):
                  f"startup VP tail {tail} is not exactly 0,0,0,1", target)
 
 
+# Closes one view: boot/light/skin/hands presence and sampled summaries.
 def _finalize(block, side, frames, rep, out):
     row = block.row
     target = _target(side, block)
@@ -840,6 +865,7 @@ def _finalize(block, side, frames, rep, out):
     _evaluate(block, side, rep, out)
 
 
+# Evaluates one closed block's stream words against the contract.
 def _evaluate(block, side, rep, out):
     row = block.row
     summary = block.summary
@@ -940,6 +966,7 @@ def _summary_tuple(record):
     return (record["point"], record["spot"], record["shadowed"], record["digest"])
 
 
+# Analyses the native and control logs and builds the comparison report.
 def analyze(native_path, control_path, frames, last):
     rep = Report()
     native = scan_log(native_path, "native", frames, rep)
@@ -1075,6 +1102,7 @@ def analyze(native_path, control_path, frames, last):
     }
 
 
+# True/False whether a sample's summary matches the control's, or None when absent.
 def _summary_matches(sample, control_samples):
     other = control_samples.get((sample["play"], sample["view"]))
     if other is None:
@@ -1082,6 +1110,7 @@ def _summary_matches(sample, control_samples):
     return other["summary"] == sample["summary"]
 
 
+# Stream summary of one scanned log for the report.
 def _stream_summary(scan):
     return {
         "views": len(scan["views"]),
@@ -1121,6 +1150,7 @@ def _parse_frames(text):
     return out
 
 
+# Parses the --last value: a non-negative integer below UINT32_MAX.
 def _parse_last(text):
     if not text.isdigit():
         raise InputError(f"--last must be a non-negative integer, got {text!r}")
@@ -1130,6 +1160,7 @@ def _parse_last(text):
     return value
 
 
+# Entry point: validates two logs' lighting rows and prints the report.
 def main(argv=None):
     ap = argparse.ArgumentParser(
         description="Independent CPU validation of the N7 M1 lighting input rows in two "
