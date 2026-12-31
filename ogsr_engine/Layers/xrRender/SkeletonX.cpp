@@ -11,7 +11,7 @@
 #include "../../xrCDB/cl_intersect.h"
 
 #if defined(RENDER) && defined(R_R4) && RENDER == R_R4
-#include "../../Include/vk_startup_options.h"
+#include "../../xr_3da/vk_startup.h"
 #include "../xrRenderPC_R4/r4_rigid_issue.h" // N6.2: independent skin palette observer (Claude Sonnet 5.5)
 #endif
 
