@@ -1,5 +1,5 @@
 #pragma once
-// N7 M2 portable dynamic shadow caster packet (B). Standalone standard C++20
+// Portable dynamic shadow caster packet. Standalone standard C++20
 // header (C++ standard library + level_skin.h + level_model_surface.h only):
 // no D3D/DXGI/Vulkan/engine types appear here. level_shadow.h includes this
 // header and appends one models vector per cascade, so the producer, both
@@ -54,7 +54,6 @@
 // maxJoint < palette.size() and world bitwise identical to objectWorld,
 // alpha images passing validateImage with a finite threshold in [0,1], and
 // an exactly zero threshold when no alpha image is present.
-// Author: Muse Spark 1.3 (Meta, T3 Code)
 
 #include <cmath>
 #include <cstddef>
@@ -68,6 +67,7 @@
 
 namespace level_shadow_model {
 
+// One 44-byte local-space row: position, uv, joints and weights.
 struct Vertex {
     float position[3]{};
     float uv[2]{};
@@ -80,6 +80,7 @@ static_assert(offsetof(Vertex, uv) == 12, "uv must sit at byte 12");
 static_assert(offsetof(Vertex, joints) == 20, "joints must sit at byte 20");
 static_assert(offsetof(Vertex, weights) == 28, "weights must sit at byte 28");
 
+// Shared immutable geometry plus the cached max joint.
 struct Mesh {
     std::uint32_t influences = 0;
     std::uint32_t maxJoint = 0;
@@ -88,6 +89,7 @@ struct Mesh {
     std::uint64_t hash = 0;
 };
 
+// One submitted dynamic shadow draw with its geometry, windows and palettes.
 struct Draw {
     std::uint32_t ordinal = 0;
     std::uint32_t type = 0;
@@ -107,10 +109,12 @@ struct Draw {
     float alphaRef = 0.f;
 };
 
+// FNV-1a 64 over the whole immutable vb/ib payload.
 inline std::uint64_t meshHash(const Mesh& m);
 
 namespace detail {
 
+// Hash words and container caps shared by check and validate.
 inline constexpr std::uint64_t kFnvOffsetBasis = 14695981039346656037ULL;
 inline constexpr std::uint64_t kFnvPrime = 1099511628211ULL;
 inline constexpr std::uint64_t kMaxVertices = 65536;
@@ -270,12 +274,14 @@ inline std::uint64_t meshHash(const Mesh& m) {
 }
 
 namespace detail {
+// Validated-window cache for the validate pass.
 inline level_mesh_check::Cache<Mesh, bool>& indexCache() {
     static level_mesh_check::Cache<Mesh, bool> cache;
     return cache;
 }
 } // namespace detail
 
+// Fail-closed whole-mesh check: rehash plus a full payload rescan.
 inline bool validateMesh(const Mesh& m) {
     if (m.hash == 0u)
         return false;
@@ -283,6 +289,7 @@ inline bool validateMesh(const Mesh& m) {
     return c.valid && c.hash == m.hash && c.maxJoint == m.maxJoint;
 }
 
+// Fail-closed per-draw check against the cascade transform and the checked mesh.
 inline bool validateDraw(const Draw& d, const float transform[16], bool inspect) {
     if (!d.mesh || transform == nullptr)
         return false;

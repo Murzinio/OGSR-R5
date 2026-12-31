@@ -1,14 +1,14 @@
 #pragma once
 
-// N7 level wallmarks: independently implemented from the measured R4
+// Level wallmarks: independently implemented from the measured R4
 // wmark/simple input contract. No original shader text is copied.
-// Author - mai-code-2 (GitHub Copilot, T3 Code).
 
 #include <cstdint>
 
 namespace level_wallmark
 {
 
+// Decal constants: view-projection, eye and facing direction (96 bytes).
 struct Constants
 {
     float viewProjection[16];
@@ -18,6 +18,7 @@ struct Constants
 static_assert(sizeof(Constants) == 96,
     "wallmark constants must contain six float4 rows");
 
+// Wallmark vertex/pixel shader; the HLSL below is the single source.
 inline constexpr char source[] = R"(
 cbuffer WallmarkConstants : register(b0)
 {

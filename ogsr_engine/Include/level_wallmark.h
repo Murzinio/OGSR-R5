@@ -1,5 +1,5 @@
 #pragma once
-// Portable, API-independent wallmark stream (B). Standalone standard C++20
+// Portable, API-independent wallmark stream. Standalone standard C++20
 // header (C++ standard library + level_catalog.h / level_texture.h only): no
 // D3D/DXGI/Vulkan/engine types appear here and level_view.h is not included by
 // this header. level_view.h includes this header instead and appends one
@@ -52,7 +52,6 @@
 // view with no on-screen marks (off-camera decals) is published. No allocation
 // and no exceptions in validation.
 //
-// Wallmark stream by DeepSeek V4.1 Flash Free (OpenCode, T3 Code)
 
 #include <cmath>
 #include <cstdint>
@@ -64,6 +63,7 @@
 
 namespace level_wallmark {
 
+// One submitted wallmark draw with its geometry window and blend mode.
 struct Draw {
     uint32_t ordinal = 0;
     uint32_t visual = 0;
@@ -81,6 +81,7 @@ struct Draw {
     int32_t lod = -1;
 };
 
+// One view's submitted wallmark draws for one deterministic playback.
 struct Stream {
     bool active = false;
     uint32_t generation = 0;
@@ -90,11 +91,13 @@ struct Stream {
     std::vector<Draw> draws;
 };
 
+// Draw cap per view.
 inline constexpr uint32_t kMaxDraws = 4096;
 
 // Full-range (type 0) and progressive (type 2) visuals only, always the
 // regular geometry set: the alternate fast-path layout carries no UVs and the
 // original progressive path never takes it.
+// Visual types and layout words shared by select and validate.
 constexpr uint32_t kTypeFull = 0u;
 constexpr uint32_t kTypeProgressive = 2u;
 constexpr uint32_t kStride = 32u;
@@ -136,6 +139,7 @@ inline uint32_t countSemantic(const level_geometry::VertexLayout& layout, uint8_
     return n;
 }
 
+// Exact word equality of two wallmark draws.
 inline bool sameDraw(const Draw& a, const Draw& b) noexcept {
     return a.ordinal == b.ordinal && a.visual == b.visual && a.material == b.material && a.vb == b.vb &&
            a.ib == b.ib && a.stride == b.stride && a.baseVertex == b.baseVertex &&

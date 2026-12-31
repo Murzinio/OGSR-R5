@@ -1,6 +1,6 @@
 #pragma once
 
-// N7 M2 C: tree sun-shadow depth HLSL for the native D3D12 level path.
+// Tree sun-shadow depth HLSL for the native D3D12 level path.
 //
 // Standalone: C++ standard headers only, no engine or graphics includes,
 // no level_shadow.h dependency. The text below is the single source the
@@ -26,8 +26,6 @@
 // scale). Branch motion samples the wind flow map twice at mip 0, adds
 // the trunk sway, and scales by (1 - uv.y) and the wind speed. Original
 // text and names; no engine shader is quoted here.
-//
-// Author -- Muse Spark 1.3 (T3 Code harness).
 
 #include <cstddef>
 #include <cstdint>

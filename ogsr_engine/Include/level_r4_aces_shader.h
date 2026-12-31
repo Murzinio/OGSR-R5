@@ -21,6 +21,7 @@ constexpr auto join(const char (&...parts)[Sizes])
     return result;
 }
 
+// ACES display transform with the R4 CDL/LMT grade; the HLSL below is the single source.
 inline constexpr char source[] = R"(
 static const float contrastMid = 0.18f;
 static const float contrastReduce = 0.7f;

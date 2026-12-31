@@ -1,5 +1,5 @@
 #pragma once
-// N7 M2 portable unbatched tree-shadow singleton layout proof (D). Standalone
+// Portable unbatched tree-shadow singleton layout proof. Standalone
 // standard C++20 header (C++ standard library + level_catalog.h +
 // level_shadow.h only): no D3D/DXGI/Vulkan/engine types appear here. It
 // proves the exact observed non-submission signature of the unbatched normal
@@ -49,7 +49,6 @@
 //
 // No allocations, no exceptions, no global state.
 //
-// Author: Muse Spark 1.3 (Meta, T3 Code)
 
 #include <cstdint>
 #include <cstring>
@@ -78,6 +77,7 @@ struct ExpectedElement {
     uint16_t offset;
 };
 
+// The six declaration elements in catalog order.
 inline constexpr ExpectedElement kPendingElements[6] = {
     {0, level_geometry::Float3, level_geometry::Position, 0, 0, 0},
     {0, level_geometry::Color4x8, level_geometry::Normal, 0, 0, 12},
@@ -106,6 +106,7 @@ inline bool isUnbatchedTreeShadowLayout(const level_geometry::VertexLayout& layo
     return true;
 }
 
+// Exact word equality of two geometry references.
 inline bool refsEqual(const level_geometry::GeometryRef& a, const level_geometry::GeometryRef& b) noexcept {
     return a.valid == b.valid && a.vbId == b.vbId && a.ibId == b.ibId && a.vBase == b.vBase &&
            a.vCount == b.vCount && a.iBase == b.iBase && a.iCount == b.iCount && a.lodCount == b.lodCount;
@@ -180,12 +181,11 @@ inline bool isProvenPendingSingleton(const level_catalog::Catalog& cat, uint32_t
     return true;
 }
 
-// Second non-submission proof (lead 395/396), from data alone: the declaration
-// R4 binds for the leaf lacks an input its vertex shader reads, so
-// CreateInputLayout cannot succeed and the draw issues no geometry. R4 shadow
-// phases pass use_fast_geo, so the fast set is bound whenever the visual has
-// one (no hull/domain stages here), else the normal set.
-// Author: Claude Sonnet 5.6 (Claude Code).
+// Second non-submission proof, from data alone: the declaration R4 binds
+// for the leaf lacks an input its vertex shader reads, so CreateInputLayout
+// cannot succeed and the draw issues no geometry. R4 shadow phases pass
+// use_fast_geo, so the fast set is bound whenever the visual has one
+// (no hull/domain stages here), else the normal set.
 
 // Semantic name of a declaration usage, as ConvertVertexDeclaration spells it.
 inline const char* declSemantic(uint8_t usage) noexcept {
@@ -204,6 +204,7 @@ inline const char* declSemantic(uint8_t usage) noexcept {
     }
 }
 
+// Case-insensitive match of two declaration semantic names.
 inline bool sameSemantic(const char* a, const char* b) noexcept {
     for (;; ++a, ++b) {
         const char x = (*a >= 'a' && *a <= 'z') ? static_cast<char>(*a - 32) : *a;

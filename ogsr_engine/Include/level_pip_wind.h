@@ -7,9 +7,12 @@
 namespace level_pip_wind
 {
 
+// Wind shader family.
 enum class Variant { Unknown, Still, Trunk, Branch };
+// Missing wave-stage/image marker.
 inline constexpr std::uint32_t unused = UINT32_MAX;
 
+// One tree vertex shader with its wind data binding.
 struct Binding
 {
     std::string vertexShader;
@@ -49,11 +52,13 @@ inline constexpr Variant classify(std::string_view name) noexcept
     return Variant::Unknown;
 }
 
+// True for wind-animated families.
 inline constexpr bool moving(Variant variant) noexcept
 {
     return variant == Variant::Trunk || variant == Variant::Branch;
 }
 
+// First binding fault, or null when the binding draws.
 inline const char* bindingError(const Binding& binding, bool currentWind,
     std::uint32_t currentImage) noexcept
 {
@@ -80,6 +85,7 @@ inline const char* bindingError(const Binding& binding, bool currentWind,
     return nullptr;
 }
 
+// Stable family name for logs.
 inline constexpr const char* variantName(Variant variant) noexcept
 {
     switch (variant)

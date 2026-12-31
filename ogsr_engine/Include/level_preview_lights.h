@@ -1,5 +1,4 @@
 #pragma once
-// Interactive local shadow budget by GPT-6.3 Astra (Codex).
 #include "level_lighting.h"
 #include "pip_dlssg_math.h"
 #include <algorithm>
@@ -41,14 +40,16 @@ size_t groupSize(const List& lights, size_t i, uint32_t omni)
     return count;
 }
 
-// Exact view culling and relevance order (lead 408), by Claude Sonnet 5.6.
+// Exact view culling and relevance order.
 // False only when the light's volume lies wholly outside one frustum plane
 // (CFrustum convention: outside where n.p + d > 0), so dropping it cannot
 // change a visible pixel. The volume is a sphere for point lights and wide
 // cones, else the square pyramid around the cone out to the range. A light
 // whose range reaches the camera is always kept (near HUD geometry).
+// Frustum-plane slack in metres; the camera inside the range keeps the light without any test.
 constexpr float kCullMargin = 0.1f;
 
+// Culling volume: pyramid corners, or a sphere around points[0] with radius when count is 1.
 struct Bounds
 {
     float points[8][3];
@@ -57,6 +58,7 @@ struct Bounds
 };
 
 template<class Light>
+// Sphere for point and wide-cone lights, else the square pyramid around the cone out to the range.
 Bounds lightBounds(const Light& light, uint32_t point)
 {
     Bounds b;
@@ -89,6 +91,7 @@ Bounds lightBounds(const Light& light, uint32_t point)
 }
 
 template<class Light>
+// Centre distance from the camera to the light.
 float distanceTo(const Light& light, const float camera[3])
 {
     const float x = light.position.x - camera[0], y = light.position.y - camera[1], z = light.position.z - camera[2];
@@ -96,6 +99,7 @@ float distanceTo(const Light& light, const float camera[3])
 }
 
 template<class Light>
+// True when some culling-volume point survives every frustum plane.
 bool touchesView(const Light& light, uint32_t point, const float camera[3],
     const pipdlssg::PipFrustumPlane* planes, int planeCount)
 {
@@ -148,6 +152,7 @@ struct Budget
     size_t batches;
 };
 
+// Native interactive play gets the configured batch count; hybrid and replay get one.
 constexpr Budget viewBudget(bool interactive, bool nativeOnly, size_t maxBatches)
 {
     const bool native = interactive && nativeOnly;
@@ -158,6 +163,7 @@ constexpr Budget viewBudget(bool interactive, bool nativeOnly, size_t maxBatches
 struct Packer
 {
     size_t limit, batches, used = 0, batch = 1;
+    // Packs one group; opens a new batch while one is free.
     bool add(size_t count)
     {
         if (count > limit)
@@ -181,6 +187,7 @@ struct Packer
 template<class List>
 size_t orderByRelevance(List& lights, size_t limit, uint32_t omni, const float camera[3], size_t batches = 1)
 {
+    // One light group kept or dropped as a unit.
     struct Group
     {
         size_t first, count;
@@ -268,6 +275,7 @@ bool shadowPrefix(const List& lights, bool interactive, size_t limit,
     return true;
 }
 
+// Per-face harvest verdict; a refusal drops the whole point light.
 enum class LightResult
 {
     kept,
