@@ -1,5 +1,5 @@
 #pragma once
-// Portable, API-independent in-memory level catalog (N2 M1).
+// Portable, API-independent in-memory level catalog.
 // Self-contained (C++ standard library + level_geometry.h only). No D3D/DXGI/Vulkan
 // types appear here. Populated by the renderer loader when native (-r5_native) or
 // opt-in -level_catalog is active, kept alive until level unload, and consumable
@@ -22,19 +22,25 @@ namespace level_catalog {
 constexpr uint8_t elementTypeMax = static_cast<uint8_t>(level_geometry::Float16x4);
 constexpr uint8_t elementUsageMax = static_cast<uint8_t>(level_geometry::Sample);
 
+// 64-bit FNV-1a hasher for catalog keys and layout digests.
 struct Fnv1a64 {
+    // Standard FNV-1a 64-bit constants.
     static constexpr uint64_t kOffsetBasis = 14695981039346656037ULL;
     static constexpr uint64_t kPrime = 1099511628211ULL;
 
+    // Running hash value.
     uint64_t state = kOffsetBasis;
 
+    // Restarts the hash from the offset basis.
     void reset() { state = kOffsetBasis; }
 
+    // Folds one byte into the hash.
     void updateByte(uint8_t b) {
         state ^= static_cast<uint64_t>(b);
         state *= kPrime;
     }
 
+    // Folds a byte range; empty or null folds nothing.
     void updateBytes(const void* data, size_t size) {
         if (size == 0 || !data) return;
         const auto* bytes = static_cast<const uint8_t*>(data);
@@ -44,6 +50,7 @@ struct Fnv1a64 {
         }
     }
 
+    // Folds one word least-significant byte first.
     void updateU32(uint32_t v) {
         updateByte(static_cast<uint8_t>(v & 0xFFu));
         updateByte(static_cast<uint8_t>((v >> 8) & 0xFFu));
@@ -51,6 +58,7 @@ struct Fnv1a64 {
         updateByte(static_cast<uint8_t>((v >> 24) & 0xFFu));
     }
 
+    // Folds a string with its terminator; null folds one zero byte.
     void updateStringWithNul(const char* s) {
         if (!s) {
             updateByte(0);
@@ -60,12 +68,14 @@ struct Fnv1a64 {
         updateBytes(s, len + 1);
     }
 
+    // One-shot hash of a byte range.
     static uint64_t hashBytes(const void* data, size_t size) {
         Fnv1a64 h;
         h.updateBytes(data, size);
         return h.state;
     }
 
+    // One-shot hash of a vertex layout.
     static uint64_t hashLayout(const level_geometry::VertexLayout& layout) {
         Fnv1a64 h;
         for (uint32_t i = 0; i < layout.elementCount; ++i) {
@@ -80,17 +90,20 @@ struct Fnv1a64 {
         return h.state;
     }
 
+    // Writes a hash as 16 lowercase hex digits.
     static void formatHex(uint64_t hash, char* buf, size_t bufSize) {
         std::snprintf(buf, bufSize, "%016llx", static_cast<unsigned long long>(hash));
     }
 };
 
+// One slide-window run into the index buffer.
 struct SlideWindow {
     uint32_t offset = 0;
     uint16_t num_tris = 0;
     uint16_t num_verts = 0;
 };
 
+// Loader record for one vertex buffer.
 struct VertexBufferMeta {
     level_geometry::VertexLayout layout{};
     uint32_t byteSize = 0;
@@ -100,6 +113,7 @@ struct VertexBufferMeta {
     bool hasVerifiedHash = false;
 };
 
+// Loader record for one index buffer.
 struct IndexBufferMeta {
     uint32_t indexCount = 0;
     uint32_t byteSize = 0;
@@ -108,12 +122,14 @@ struct IndexBufferMeta {
     bool hasVerifiedHash = false;
 };
 
+// One draw window into a buffer pair.
 struct GeometryEntry {
     level_geometry::GeometryRef ref{};
     uint32_t windowBegin = 0;
     uint32_t windowCount = 0;
 };
 
+// Loader record for one visual.
 struct VisualEntry {
     uint32_t levelIndex = level_geometry::unknown;
     uint32_t type = level_geometry::unknown;
@@ -122,6 +138,7 @@ struct VisualEntry {
     GeometryEntry alternate{};
 };
 
+// The in-memory level catalog.
 struct Catalog {
     bool active = false;
     bool nativeMode = false;
@@ -157,6 +174,7 @@ struct Catalog {
 
     std::string lastError;
 
+    // Drops all catalog state back to empty.
     void clear() {
         active = false;
         nativeMode = false;
@@ -192,11 +210,13 @@ struct Catalog {
         lastError.clear();
     }
 
+    // Records an error and returns false.
     bool fail(const char* msg) {
         lastError = msg ? msg : "unknown error";
         return false;
     }
 
+    // Starts a catalog load; fails when already active.
     bool begin(bool isNative) {
         if (active)
             return fail("level_catalog::begin called while already active");
@@ -206,6 +226,7 @@ struct Catalog {
         return true;
     }
 
+    // Opens the shader table for a declared count.
     bool beginShaders(uint32_t count) {
         if (!active || ready)
             return fail("beginShaders called in invalid catalog state");
@@ -217,6 +238,7 @@ struct Catalog {
         return true;
     }
 
+    // Appends one shader name in id order.
     bool addShader(uint32_t id, const char* name) {
         if (!active || ready || !shadersBegun)
             return fail("addShader called in invalid catalog state");
@@ -226,6 +248,7 @@ struct Catalog {
         return true;
     }
 
+    // Opens one vertex-buffer table for a declared count.
     bool beginVertexBuffers(bool alternate, uint32_t count) {
         if (!active || ready)
             return fail("beginVertexBuffers called in invalid catalog state");
@@ -243,6 +266,7 @@ struct Catalog {
         return true;
     }
 
+    // Validates and appends one vertex buffer in id order.
     bool addVertexBuffer(
         bool alternate,
         uint32_t id,
@@ -294,6 +318,7 @@ struct Catalog {
         return true;
     }
 
+    // Opens one index-buffer table for a declared count.
     bool beginIndexBuffers(bool alternate, uint32_t count) {
         if (!active || ready)
             return fail("beginIndexBuffers called in invalid catalog state");
@@ -311,6 +336,7 @@ struct Catalog {
         return true;
     }
 
+    // Validates and appends one index buffer in id order.
     bool addIndexBuffer(
         bool alternate,
         uint32_t id,
@@ -348,6 +374,7 @@ struct Catalog {
         return true;
     }
 
+    // Opens the shared slide-window table for a declared count.
     bool beginGlobalSWIs(uint32_t count) {
         if (!active || ready)
             return fail("beginGlobalSWIs called in invalid catalog state");
@@ -359,6 +386,7 @@ struct Catalog {
         return true;
     }
 
+    // Appends one shared slide-window run in id order.
     bool addGlobalSWI(uint32_t id, const SlideWindow* sw, uint32_t count) {
         if (!active || ready || !swisBegun)
             return fail("addGlobalSWI called in invalid catalog state");
@@ -373,6 +401,7 @@ struct Catalog {
         return true;
     }
 
+    // Validates one geometry window set and appends its windows.
     bool validateAndAppendGeometry(
         bool alternate,
         GeometryEntry& geom,
@@ -420,6 +449,7 @@ struct Catalog {
         return true;
     }
 
+    // Validates and appends one visual in level-index order.
     bool addVisual(
         VisualEntry entry,
         const SlideWindow* normalWins,
@@ -447,6 +477,7 @@ struct Catalog {
         return true;
     }
 
+    // Checks table counts and verified hashes, then seals the catalog.
     bool finalize() {
         if (!active || ready)
             return fail("finalize called in invalid catalog state");
@@ -540,12 +571,14 @@ struct Catalog {
         return true;
     }
 
+    // Looks up one visual by level index; null when not ready.
     const VisualEntry* findVisual(uint32_t levelIndex) const {
         if (!ready || levelIndex >= visuals.size())
             return nullptr;
         return &visuals[levelIndex];
     }
 
+    // Returns one geometry window run; null with zero count when absent.
     const SlideWindow* getWindows(const GeometryEntry& g, uint32_t& outCount) const {
         if (!ready || !g.ref.valid || g.windowCount == 0) {
             outCount = 0;
@@ -559,6 +592,7 @@ struct Catalog {
         return &windows[g.windowBegin];
     }
 
+    // Returns one window by LOD id; null when out of range.
     const SlideWindow* getWindow(const GeometryEntry& g, uint32_t lodId) const {
         uint32_t count = 0;
         const SlideWindow* ptr = getWindows(g, count);
@@ -567,12 +601,14 @@ struct Catalog {
         return &ptr[lodId];
     }
 
+    // Looks up one shader name; null when not ready.
     const std::string* getShader(uint32_t shaderId) const {
         if (!ready || shaderId >= shaders.size())
             return nullptr;
         return &shaders[shaderId];
     }
 
+    // Looks up one vertex buffer; null when not ready.
     const VertexBufferMeta* getVertexBuffer(bool alternate, uint32_t id) const {
         if (!ready)
             return nullptr;
@@ -580,6 +616,7 @@ struct Catalog {
         return id < vec.size() ? &vec[id] : nullptr;
     }
 
+    // Looks up one index buffer; null when not ready.
     const IndexBufferMeta* getIndexBuffer(bool alternate, uint32_t id) const {
         if (!ready)
             return nullptr;
@@ -588,6 +625,7 @@ struct Catalog {
     }
 };
 
+// The process-wide catalog singleton.
 inline Catalog& instance() {
     static Catalog s_catalog;
     return s_catalog;

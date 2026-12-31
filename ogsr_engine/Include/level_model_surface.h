@@ -1,5 +1,5 @@
 #pragma once
-// N7 M1 deferred-only animated surface bindings v1 (B). Portable,
+// Deferred-only animated surface bindings v1. Portable,
 // standalone standard C++20 header (standard library + level_model_assets.h
 // only): classification of the exact deferred animated PS variant names,
 // per-slot texture stage counts and fail-closed validation of one Binding

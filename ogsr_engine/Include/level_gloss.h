@@ -1,5 +1,5 @@
 #pragma once
-// Portable static gloss contract for the deferred path (N7 M1 static gloss
+// Portable static gloss contract for the deferred path (static gloss
 // v1). Self-contained (C++ standard library only, C++20): no D3D/DXGI/
 // Vulkan/engine types. It classifies the exact deferred PS variant names
 // into gloss modes, names the texture stages one mode samples and
@@ -63,6 +63,7 @@ struct Variant {
 // object POM, their heights are in terrain detail alpha, never a t2 height
 // map. N7 uses the terrain material and its four t6..t9 normal/gloss maps.
 // Keep the stricter reference inventory separate.
+// Looks up one PS name, with the interactive terrain table first.
 inline const Variant* findVariant(std::string_view ps, bool interactive = false) {
     if (interactive) {
         static constexpr Variant high[] = {
@@ -119,6 +120,7 @@ inline const Variant* findVariant(std::string_view ps, bool interactive = false)
     return nullptr;
 }
 
+// Maps one PS name to its gloss mode.
 inline bool classify(std::string_view ps, Mode& out) {
     const auto* variant = findVariant(ps);
     if (!variant)
@@ -267,6 +269,7 @@ inline bool validateDetail(const Binding& binding, std::size_t imageCount) {
     }
 }
 
+// True when the PS takes the flat detail form.
 inline bool flatDetail(std::string_view ps) {
     const auto* variant = findVariant(ps);
     return variant && variant->flatDetail;

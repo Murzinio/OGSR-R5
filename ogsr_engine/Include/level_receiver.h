@@ -1,5 +1,5 @@
 #pragma once
-// N7 M4 portable level receiver stream (C). Standalone standard C++20 header
+// Portable level receiver stream. Standalone standard C++20 header
 // (C++ standard library only): no D3D/DXGI/Vulkan/engine types appear here and
 // neither level_view.h nor level_live.h is included by this header.
 // level_view.h includes this header and appends one level_receiver::Stream
@@ -28,7 +28,10 @@
 
 namespace level_receiver {
 
+// Cascade far spans in metres.
 constexpr float kCascadeSpans[3] = {25.f, 60.f, 160.f};
+// Validation tolerances: relative column length, cosine orthogonality,
+// affine fourth column and shadow upper 3x3.
 constexpr float kColumnLengthTolerance = 1e-5f;
 constexpr float kOrthogonalityTolerance = 0.001f;
 constexpr float kAffineTolerance = 1e-5f;
@@ -41,6 +44,7 @@ constexpr uint32_t sunSamples(uint32_t quality) noexcept {
     return quality < 5 ? taps[quality] : 0;
 }
 
+// Receiver state: active flag, generation, clip and shadow matrices, quality.
 struct Stream {
     bool active = false;
     uint32_t generation = 0;
@@ -51,6 +55,7 @@ struct Stream {
 
 namespace detail {
 
+// True when every element is exactly zero.
 inline bool isZeroMatrix(const float m[16]) noexcept {
     for (int i = 0; i < 16; ++i) {
         if (m[i] != 0.f)
@@ -59,6 +64,7 @@ inline bool isZeroMatrix(const float m[16]) noexcept {
     return true;
 }
 
+// True when every element is finite.
 inline bool isFinite(const float m[16]) noexcept {
     for (int i = 0; i < 16; ++i) {
         if (!std::isfinite(m[i]))
@@ -67,6 +73,7 @@ inline bool isFinite(const float m[16]) noexcept {
     return true;
 }
 
+// Fourth column is (0,0,0,1) within tolerance.
 inline bool checkAffine(const float m[16]) noexcept {
     return std::fabs(m[3]) <= kAffineTolerance &&
            std::fabs(m[7]) <= kAffineTolerance &&
@@ -74,16 +81,19 @@ inline bool checkAffine(const float m[16]) noexcept {
            std::fabs(m[15] - 1.f) <= kAffineTolerance;
 }
 
+// XYZ length of one matrix column.
 inline float columnLength(const float m[16], int col) noexcept {
     // Row-major: column elements are at indices col, col+4, col+8
     return std::sqrt(m[col] * m[col] + m[col + 4] * m[col + 4] + m[col + 8] * m[col + 8]);
 }
 
+// XYZ dot product of two matrix columns.
 inline float columnDot(const float m[16], int colA, int colB) noexcept {
     // Row-major: column elements are at indices col, col+4, col+8
     return m[colA] * m[colB] + m[colA + 4] * m[colB + 4] + m[colA + 8] * m[colB + 8];
 }
 
+// Clip matrix matches its cascade span and is orthogonal.
 inline bool checkClipMatrix(const float m[16], float span) noexcept {
     if (!isFinite(m))
         return false;
@@ -118,6 +128,7 @@ inline bool checkClipMatrix(const float m[16], float span) noexcept {
     return true;
 }
 
+// Shadow upper 3x3 is the scaled clip upper 3x3.
 inline bool checkShadowMatrix(const float clip[16], const float shadow[16]) noexcept {
     if (!isFinite(shadow))
         return false;
@@ -148,6 +159,7 @@ inline bool checkShadowMatrix(const float clip[16], const float shadow[16]) noex
 
 } // namespace detail
 
+// Fail-closed receiver validation.
 inline bool validate(const Stream& s) noexcept {
     if (!s.active) {
         if (s.generation != 0 || s.quality != 0)

@@ -1,5 +1,5 @@
 #pragma once
-// N7 M4 portable first-person equipment validation (B). Self-contained (C++
+// Portable first-person equipment validation. Self-contained (C++
 // standard library + level_hands.h / level_model_surface.h / level_view.h
 // only): no D3D/DXGI/Vulkan/engine types appear here. level_view.h carries
 // the two frozen appended View fields - level_skin::Stream equipment{} and
@@ -55,12 +55,14 @@ inline bool windowValid(std::uint32_t vertices, std::uint32_t first, std::uint32
         static_cast<std::uint64_t>(first) + static_cast<std::uint64_t>(triangles) * 3u <= meshIndices;
 }
 
+// Equipment draw-id range base for the skin harvest.
 inline constexpr uint32_t kIdBase = 0xf0000000u;
 
 // Bridge policy for main-view history. A restart still resolves the current
 // draw set, so a valid native frame can use it as its next predecessor.
 enum class HistoryAction { Skip, Cancel, Restart, Resolve };
 
+// Picks the bridge history action for one frame.
 inline constexpr HistoryAction historyAction(bool pip, bool canceled, bool native = false,
     bool legacyN7 = false, bool historyValid = false) noexcept
 {
@@ -72,12 +74,14 @@ inline constexpr HistoryAction historyAction(bool pip, bool canceled, bool nativ
 }
 
 // vkHud: set by the Vulkan route only; adds the flat HUD materials and two bones.
+// True for the surface modes equipment draws accept; vkHud adds HudFlat and Aref.
 inline constexpr bool supports(level_model_surface::Mode mode, bool vkHud = false) noexcept {
     using level_model_surface::Mode;
     return mode == Mode::Hud || mode == Mode::Classic || mode == Mode::Flat ||
         (vkHud && (mode == Mode::HudFlat || mode == Mode::Aref));
 }
 
+// Validates the equipment stream of one view, with and without the failure name.
 inline bool validate(const level_view::View& view, std::string& error, bool vkHud = false) {
     const level_skin::Stream& equipment = view.equipment;
     const auto& bindings = view.equipmentBindings;

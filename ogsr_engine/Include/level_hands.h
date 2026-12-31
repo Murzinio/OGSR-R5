@@ -1,5 +1,5 @@
 #pragma once
-// N6 M3 portable first-person hands validation (B). Self-contained (C++
+// Portable first-person hands validation. Self-contained (C++
 // standard library + level_view.h only): no D3D/DXGI/Vulkan/engine types
 // appear here. level_view.h carries the two frozen appended View fields -
 // level_skin::Stream hands{} and float handsProjection[16]{} - and this
@@ -107,6 +107,7 @@ inline bool validProjection(const float p[16], const float worldVP[16], std::str
 
 } // namespace detail
 
+// Validates the hands stream of one view, with and without the failure name.
 inline bool validate(const level_view::View& view, std::string& error) {
     const level_skin::Stream& s = view.hands;
     if (!s.active) {

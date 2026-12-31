@@ -1,5 +1,5 @@
 #pragma once
-// N7 M4 portable lamp and emissive deferred stream (level_emissive). Standalone
+// Portable lamp and emissive deferred stream (level_emissive). Standalone
 // standard C++20 header (C++ standard library + level_shadow_model.h only): no
 // D3D/DXGI/Vulkan/engine types appear here. Every Draw reuses the complete
 // level_shadow_model::Draw geometry packet (world, any supplied transform
@@ -56,14 +56,17 @@ enum class Mode : std::uint32_t {
     TipLow = 4, // flat (2,2,2)
 };
 
+// True for the flat tip modes, which take no image.
 inline constexpr bool flat(Mode mode) noexcept { return mode == Mode::TipRed || mode == Mode::TipLow; }
 
+// One lamp or emissive draw.
 struct Draw {
     Mode mode{};
     level_shadow_model::Draw geometry{};
     std::shared_ptr<const level_model_surface::Image> base{};
 };
 
+// Lamp and emissive draw stream for one view.
 struct Stream {
     bool active = false;
     std::uint32_t generation = 0;
@@ -73,6 +76,7 @@ struct Stream {
     std::uint32_t hudCount = 0;
 };
 
+// Draw cap per stream.
 inline constexpr std::uint32_t kMaxDraws = 4096u;
 
 // Exact-name classification of one deferred VS/PS pairing for a mesh with
@@ -99,6 +103,7 @@ inline bool classify(std::string_view vs, std::string_view ps, std::uint32_t inf
     return true;
 }
 
+// Fail-closed validation of a whole stream.
 inline bool validate(const Stream& stream, const float viewProjection[16], bool inspect = true,
     const float* hudProjection = nullptr, bool vkHud = false) {
     if (!stream.active)

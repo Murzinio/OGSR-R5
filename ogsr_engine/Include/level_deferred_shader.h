@@ -1,6 +1,6 @@
 #pragma once
 
-// N7 M1 deferred-lighting candidate diagnostic (C). Header-only C++20,
+// Deferred-lighting candidate diagnostic. Header-only C++20,
 // C++ standard library only plus the quoted sibling headers below: no
 // D3D/DXGI/Vulkan/engine types appear here. A prepends
 // std::string(level_gbuffer::source) + "\n" + level_deferred::source before
@@ -114,10 +114,12 @@
 
 namespace level_deferred {
 
+// Raw point path exactly when requested, graded and known-main.
 inline constexpr bool pointRawForView(bool requested, bool graded, bool knownMain) noexcept {
     return requested && graded && knownMain;
 }
 
+// Height fog exactly when requested, graded, known-main and fogged.
 inline constexpr bool heightFogForView(bool requested, bool graded, bool knownMain,
     bool heightFog) noexcept {
     return requested && graded && knownMain && heightFog;

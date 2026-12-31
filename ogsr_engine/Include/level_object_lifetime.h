@@ -1,6 +1,6 @@
 #pragma once
 
-// N6 M1 G-owned: per-level gameplay object lifetime for the rigid observer.
+// Per-level gameplay object lifetime for the rigid observer.
 // levelObjectLifetime returns the current level generation of a live object,
 // or 0 when the object is null, unregistered, revoked, or the exact
 // -level_rigid gate is absent. Generations are assigned on the main thread in
