@@ -8,6 +8,7 @@
 
 namespace
 {
+// Adapt a fixed wide-argument list to the production renderer parser.
 renderer_selection::Selection Parse(std::initializer_list<const wchar_t*> args)
 {
     std::vector<const wchar_t*> argv(args);
@@ -15,6 +16,7 @@ renderer_selection::Selection Parse(std::initializer_list<const wchar_t*> args)
 }
 }
 
+// No renderer switches selects R4 without a conflict.
 TEST(RendererSelection, DefaultIsR4)
 {
     const auto sel = Parse({});
@@ -26,6 +28,7 @@ TEST(RendererSelection, DefaultIsR4)
     CHECK(std::string(renderer_selection::requested_name(sel)) == "renderer_r4");
 }
 
+// The legacy switches still select their respective renderers.
 TEST(RendererSelection, LegacyFlags)
 {
     const auto r4 = Parse({L"-r4"});
@@ -40,6 +43,7 @@ TEST(RendererSelection, LegacyFlags)
     CHECK(std::string(renderer_selection::requested_name(r5)) == "renderer_r5");
 }
 
+// Mixed-case supported switches produce the same selection.
 TEST(RendererSelection, FlagsAreCaseInsensitive)
 {
     CHECK(Parse({L"-R4"}).r4);
@@ -49,6 +53,7 @@ TEST(RendererSelection, FlagsAreCaseInsensitive)
     CHECK(Parse({L"-Renderer", L"RENDERER_R4"}).r4);
 }
 
+// The explicit renderer switch accepts the supported renderer names.
 TEST(RendererSelection, RendererValues)
 {
     CHECK(Parse({L"-renderer", L"renderer_r4"}).r4);
@@ -60,6 +65,7 @@ TEST(RendererSelection, RendererValues)
     CHECK(std::string(renderer_selection::requested_name(native)) == "renderer_r5_native");
 }
 
+// The native flag selects renderer 5 and retains its native mode.
 TEST(RendererSelection, NativeFlagKeepsRenderer5)
 {
     const auto sel = Parse({L"-r5_native"});
@@ -69,6 +75,7 @@ TEST(RendererSelection, NativeFlagKeepsRenderer5)
     CHECK(std::string(renderer_selection::requested_name(sel)) == "renderer_r5_native");
 }
 
+// Native-only rejects incompatible renderer and diagnostic combinations.
 TEST(RendererSelection, NativeConflicts)
 {
     CHECK(renderer_selection::is_conflict(Parse({L"-r5_native", L"-r4"})));
@@ -83,12 +90,14 @@ TEST(RendererSelection, NativeConflicts)
     CHECK(renderer_selection::is_conflict(Parse({L"-renderer", L"renderer_r5_native", L"-R5_TIMELINE"})));
 }
 
+// Opposing legacy R4 and R5 selectors still conflict.
 TEST(RendererSelection, LegacyConflictPreserved)
 {
     CHECK(renderer_selection::is_conflict(Parse({L"-r4", L"-r5"})));
     CHECK(renderer_selection::is_conflict(Parse({L"-renderer", L"renderer_r4", L"-r5"})));
 }
 
+// The yard diagnostic can be requested with the compatibility route.
 TEST(RendererSelection, YardWithCompatIsNotAConflict)
 {
     const auto sel = Parse({L"-r5", L"-r5_yard_test"});
@@ -97,6 +106,7 @@ TEST(RendererSelection, YardWithCompatIsNotAConflict)
     CHECK_EQ(renderer_selection::renderer_number(sel), 5);
 }
 
+// Missing or unsupported renderer values leave an invalid selection.
 TEST(RendererSelection, InvalidValuesConflict)
 {
     const auto unknown = Parse({L"-renderer", L"renderer_r6"});
@@ -108,6 +118,7 @@ TEST(RendererSelection, InvalidValuesConflict)
     CHECK(renderer_selection::is_conflict(missing));
 }
 
+// Unrelated options do not alter renderer selection.
 TEST(RendererSelection, UnrelatedSwitchesAreIgnored)
 {
     const auto sel = Parse({L"-r5", L"-nosound", L"-dxdbg"});

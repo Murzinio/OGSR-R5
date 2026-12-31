@@ -1,4 +1,4 @@
-// Author: Muse Spark (muse-spark-1.3)
+
 #include "mini_test.h"
 
 #include "../ogsr_engine/Include/immersion_sound_sim.h"
@@ -11,12 +11,14 @@ using namespace immersion_sound;
 
 namespace
 {
+// Feed asset text, simulation milliseconds and pulse ordinal to the production seed mixer.
 std::uint32_t SeedOf(const char* text, std::uint32_t sim_ms, std::uint32_t ordinal)
 {
     return ReferencePulseSeed(text, std::strlen(text), sim_ms, ordinal);
 }
 } // namespace
 
+// Deterministic pulse timing keeps the legacy minimum and maximum delays.
 TEST(ImmersionSoundSim, StepKeepsHistoricalRange)
 {
     // Same 0.5 s step and +/-0.030 s window as the wall-clock pulse.
@@ -30,6 +32,7 @@ TEST(ImmersionSoundSim, StepKeepsHistoricalRange)
     }
 }
 
+// Equal asset, time and ordinal inputs repeat, while changing one yields a different seed in this fixture.
 TEST(ImmersionSoundSim, SeedIsStableAndSensitive)
 {
     const std::uint32_t base = SeedOf("mystic_drone", 10000u, 7u);
@@ -41,6 +44,7 @@ TEST(ImmersionSoundSim, SeedIsStableAndSensitive)
     CHECK_EQ(SeedOf("", 10000u, 7u), SeedOf("", 10000u, 7u));
 }
 
+// Jitter stays within the configured half-range on either side of the pulse interval.
 TEST(ImmersionSoundSim, OffsetStaysInsideWindow)
 {
     // The u32 -> float mapping must never escape the historical window, endpoints included.
@@ -63,6 +67,7 @@ TEST(ImmersionSoundSim, OffsetStaysInsideWindow)
     CHECK(sawPositive);
 }
 
+// Successive pulse draws vary within the deterministic stream.
 TEST(ImmersionSoundSim, ConsecutivePulsesVary)
 {
     // A fixed emitter must not repeat one offset forever: successive ordinals differ.

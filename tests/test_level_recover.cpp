@@ -1,4 +1,4 @@
-// M4 1c recovery policy (lead 395). Author: Claude Sonnet 5.6 (claude-sonnet-5-6).
+// Exercise draw-local omission, view retry and fatal preview failures.
 #include "mini_test.h"
 
 #include "../ogsr_engine/Include/level_preview.h"
@@ -16,6 +16,7 @@ using level_recover::Retry;
 using level_recover::Step;
 
 // The harvest shape every producer uses: a refused item is left out and the walk goes on.
+// A one-shot refusal drops one draw and the next frame keeps its complete list.
 TEST(LevelRecover, InjectedDrawRefusalLeavesOneItemOut)
 {
     Injection inject = Injection::parse("xrEngine.exe -r5_native_only -n8_inject=draw");
@@ -33,6 +34,7 @@ TEST(LevelRecover, InjectedDrawRefusalLeavesOneItemOut)
     }
 }
 
+// A refused optional stream is empty only for the affected view.
 TEST(LevelRecover, InjectedStreamRefusalEmptiesTheStreamForThatViewOnly)
 {
     Injection inject = Injection::parse("-n8_inject=stream -x");
@@ -48,6 +50,7 @@ TEST(LevelRecover, InjectedStreamRefusalEmptiesTheStreamForThatViewOnly)
     }
 }
 
+// Repeated lost views back off for longer and a new level resets retry state.
 TEST(LevelRecover, ALostViewIsRetriedAfterAGrowingPauseAndALoadStartsOver)
 {
     Injection inject = Injection::parse("-n8_inject=view");
@@ -72,6 +75,7 @@ TEST(LevelRecover, ALostViewIsRetriedAfterAGrowingPauseAndALoadStartsOver)
     CHECK(retry.due(0x400u));
 }
 
+// Draw, view and fatal refusals follow separate recovery rules.
 TEST(LevelRecover, ContentViewAndFatalRefusalsDiffer)
 {
     Latch latch;
@@ -93,6 +97,7 @@ TEST(LevelRecover, ContentViewAndFatalRefusalsDiffer)
 
 namespace
 {
+// Supply the light fields used by the preview grouping fixture.
 struct FakeLight
 {
     int id;
@@ -112,6 +117,7 @@ struct FakeLight
 };
 } // namespace
 
+// A refused light and its associated data are omitted together while other lights survive.
 TEST(LevelRecover, ARefusedLightLeavesOutExactlyItsWholeSelf)
 {
     constexpr unsigned spot = 1, omni = 2;
@@ -150,6 +156,7 @@ TEST(LevelRecover, ARefusedLightLeavesOutExactlyItsWholeSelf)
     }
 }
 
+// The injection switch accepts its own step names and rejects ambiguous or invalid arguments.
 TEST(LevelRecover, InjectionSwitchParsesOnlyItsOwnNames)
 {
     CHECK_EQ(Injection::parse("").armed, 0u);
@@ -157,6 +164,7 @@ TEST(LevelRecover, InjectionSwitchParsesOnlyItsOwnNames)
     CHECK_EQ(Injection::parse("-n8_inject=draw,view -y").armed, 5u);
 }
 
+// A repeated omission is logged again on its first occurrence in a new level.
 TEST(LevelRecover, ANewLevelPrintsItsOwnFirstOmission)
 {
     level_preview::Reports reports;
@@ -166,6 +174,7 @@ TEST(LevelRecover, ANewLevelPrintsItsOwnFirstOmission)
     CHECK(reports.sample("draw", "reason", "rigid", "-") == 1u);
 }
 
+// An injected parse refusal remains fatal instead of entering view recovery.
 TEST(LevelRecover, ARefusedParseIsFatal)
 {
     const bool was = level_recover::latch().terminal;

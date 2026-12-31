@@ -1,11 +1,12 @@
 // Lead 491 D: the source scan of tools/r5_shaders must not miss a compile call by its spelling.
-// Author: Claude Opus 5.6 (claude-opus-5-6).
+
 #include "mini_test.h"
 
 #include "../tools/r5_shaders/call_scan.h"
 
 namespace
 {
+// Strip non-code text before looking up uses and return their original line numbers.
 std::vector<unsigned> find(std::string_view text, std::string_view name = "D3DCompile")
 {
     return call_scan::uses(call_scan::codeOnly(text), name);
@@ -13,6 +14,7 @@ std::vector<unsigned> find(std::string_view text, std::string_view name = "D3DCo
 using Lines = std::vector<unsigned>;
 } // namespace
 
+// The scanner reports source lines for qualified, spaced and commented calls and address references.
 TEST(CallScan, EverySpellingOfACallIsFound)
 {
     CHECK(find("hr = D3DCompile(a, b);") == Lines{1});
@@ -29,6 +31,7 @@ TEST(CallScan, EverySpellingOfACallIsFound)
         (Lines{1, 1, 2}));
 }
 
+// Identifiers, comments and literals that only resemble calls do not produce hits.
 TEST(CallScan, TextThatIsNoCallIsNotFound)
 {
     CHECK(find("// D3DCompile(a)\n/* D3DCompile(\n a) */").empty());

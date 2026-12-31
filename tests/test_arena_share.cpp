@@ -5,7 +5,8 @@
 #include <vector>
 
 // Negative for the GA rain out-of-memory: many submeshes and passes share one
-// palette, so the arena must hold it once. Claude Sonnet 5.6.
+// palette, so the arena must hold it once.
+// Repeated palettes share one allocation within a frame, and reset drops the lookup.
 TEST(ArenaShare, RepeatedPaletteTakesOneSlice)
 {
     level_arena_share::Index<int> index;
