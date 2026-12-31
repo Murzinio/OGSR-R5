@@ -239,6 +239,7 @@
 #include "../xrRender/dxEnvironmentRender.h"
 #include "../xrRender/xrRender_console.h"
 #include "level_grass_bridge.h" // N7 M4 D sibling grass producer
+#include "level_reticle_bridge.h" // Live per-view 3DSS reticle export for DX12 composition
 
 extern ENGINE_API bool g_r5_native;
 extern ENGINE_API int g_current_renderer;
@@ -404,6 +405,7 @@ inline void lose(const char* token, level_recover::Cause cause) {
     level_reflection_images::clear();
     // N7 M4 meadow grass (D): the same poison drops the sibling grass cache too.
     level_grass_bridge::clear();
+    level_reticle_bridge::onFailure();
     r5::discardOrphanLiveViews();
     // Anything but refused content keeps its error row, retried or not.
     if (cause != level_recover::Cause::content || !again)
@@ -688,6 +690,7 @@ inline void onLevelLoad() {
         [] { return !!RImplementation.m_bRenderingPipScope; });
     level_peaks::setLevel(g_pGameLevel ? g_pGameLevel->name().c_str() : nullptr);
     level_flare::sharedCache<level_post_pp::NoiseImage>().forgetFailures();
+    level_reticle_bridge::onLevelLoad();
     settingRowsSeen().reset();
     // Also at load, so a level that stops before its first main view has them.
     if (HW.nativeOnly)
@@ -926,6 +929,7 @@ inline void onLevelUnload() {
     // N7 M1 lighting producer: drop the open view state and the first-main
     // boot bookkeeping.
     level_lighting_bridge::onLevelUnload();
+    level_reticle_bridge::onLevelUnload();
 }
 
 inline void noteVisual(
@@ -3699,6 +3703,20 @@ inline void commit(
         s.hasPrevViewProjection[vi] = true;
     }
 
+
+    // Live per-view 3DSS reticle draw export (main view only, inactive in legacy/unzoomed).
+    if (!pip) {
+        level_reticle_bridge::harvestMain(renderer, view, s.generation);
+        // The values R4 binds as eye_position and L_sun_dir_w.
+        if (view.reticle.active && g_pGamePersistent && g_pGamePersistent->Environment().CurrentEnv) {
+            const auto& eye = Device.vCameraPosition;
+            const auto& sun = g_pGamePersistent->Environment().CurrentEnv->sun_dir;
+            view.reticle.eyeWorld = {eye.x, eye.y, eye.z};
+            view.reticle.sunDirWorld = {sun.x, sun.y, sun.z};
+        }
+        if (view.reticle.active && r5_diag_gate::has("-lwm"))
+            view.reticle.lensMaskControl = true;
+    }
 
 #if defined(OGSR_PRIVATE_FAULT)
     // Private fault build only: force the historical material-binding
