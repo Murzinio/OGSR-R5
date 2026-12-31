@@ -579,28 +579,59 @@ TEST(CordonArmedSource, HandsAcceptorIsTheRegisteredHandFilterFirstAndNeverReads
     CHECK(silentAt < observeAt);
 }
 
-TEST(CordonArmedSource, HudFlagIsReadOnlyAtInsertionWhereTheShaderSelectionReadsIt)
+TEST(CordonArmedSource, HudFlagIsCapturedBeforeSelectionAndKeepsUiSeparate)
 {
     const std::string model = stripLineComments(readSource(kModel));
     CHECK(!model.empty());
     CHECK_EQ(countOf(model, "renderable_HUD"), 1u);
     const std::string note = functionBody(model, "inline void noteHudInsert(");
     CHECK(!note.empty());
-    CHECK(note.find("renderable_HUD") != std::string::npos);
+    // A tile can use the HUD-quality shader without becoming a recorded HUD root.
+    CHECK(note.find("const bool hudRoot = root ? root->renderable_HUD() : false;") != std::string::npos);
+    CHECK(note.find("renderable_UI") == std::string::npos);
+    const size_t rejectNonHudAt = note.find("if (!hudRoot)");
+    const size_t recordAt = note.find("g.open.hudInserts.push_back(");
+    CHECK(rejectNonHudAt != std::string::npos && recordAt != std::string::npos);
+    CHECK(rejectNonHudAt < recordAt);
     // Never the visual's shader flag, in either adapter.
     CHECK(model.find("IsHudVisual") == std::string::npos);
     CHECK(stripLineComments(readSource(kModelMat)).find("IsHudVisual") == std::string::npos);
 
     const std::string build = stripLineComments(readSource(kBuild));
-    const size_t blockAt = build.find("if (cordon_rigid::collecting)");
-    const size_t observeAt = build.find("cordon_rigid::observe(");
-    const size_t noteAt = build.find("cordon_model::noteHudInsert(root, pVisual, dist_sqr)");
-    const size_t selectAt = build.find("rimp_select_sh_dynamic(pVisual, dist_sqr, root ? root->renderable_HUD() : false, phase)");
-    CHECK(blockAt != std::string::npos && observeAt != std::string::npos);
-    CHECK(noteAt != std::string::npos && selectAt != std::string::npos);
-    CHECK(blockAt < observeAt);
-    CHECK(observeAt < noteAt);
-    CHECK(noteAt < selectAt); // recorded before any early return of the Vulkan route and before selection
+    const std::string insert = functionBody(build, "void R_dsgraph_structure::r_dsgraph_insert_dynamic(");
+    CHECK(!insert.empty());
+    const size_t uiFlagAt = insert.find("const bool is_ui = root && root->renderable_UI();");
+    const size_t blockAt = insert.find("if (cordon_rigid::collecting)");
+    const size_t selectAt = insert.find(
+        "rimp_select_sh_dynamic(pVisual, dist_sqr, is_ui || (root ? root->renderable_HUD() : false), phase)");
+    CHECK(uiFlagAt != std::string::npos && blockAt != std::string::npos && selectAt != std::string::npos);
+    CHECK(uiFlagAt < blockAt && blockAt < selectAt);
+
+    const std::string collect = functionBody(insert, "if (cordon_rigid::collecting)");
+    const size_t observeAt = collect.find("cordon_rigid::observe(");
+    const size_t noteAt = collect.find("cordon_model::noteHudInsert(root, pVisual, dist_sqr)");
+    const char* const vkExit = "if (vk_game::live && !level_backend::collecting())";
+    const size_t vkExitAt = collect.find(vkExit);
+    CHECK(observeAt != std::string::npos && noteAt != std::string::npos && vkExitAt != std::string::npos);
+    CHECK(observeAt < noteAt && noteAt < vkExitAt);
+    CHECK(collect.find("rimp_select_sh_dynamic(") == std::string::npos);
+    const std::string vkRoute = functionBody(collect, vkExit);
+    CHECK(vkRoute.find("if (root && root->renderable_HUD() &&") != std::string::npos);
+    const size_t handsAt = vkRoute.find("cordon_hands::insertHud(");
+    const size_t returnAt = vkRoute.find("return;");
+    CHECK(handsAt != std::string::npos && returnAt != std::string::npos);
+    CHECK(handsAt < returnAt);
+
+    // Upstream routes tile visuals into UI lists before the real HUD branch.
+    const size_t uiAt = insert.find("if (is_ui)", selectAt);
+    const size_t hudAt = insert.find("if (root && root->renderable_HUD())", selectAt);
+    CHECK(uiAt != std::string::npos && hudAt != std::string::npos && uiAt < hudAt);
+    const std::string uiRoute = functionBody(insert, "if (is_ui)");
+    const size_t sortedAt = uiRoute.find("mapUISorted.insert_anyway(");
+    const size_t opaqueAt = uiRoute.find("mapUI[");
+    CHECK(sortedAt != std::string::npos && opaqueAt != std::string::npos);
+    CHECK(uiRoute.find("return;", sortedAt) < opaqueAt);
+    CHECK(uiRoute.find("return;", opaqueAt) != std::string::npos);
 
     // The quality of a hand leaf uses the captured flag, never the root at commit.
     const std::string commit = functionBody(model, "inline bool commit(");
