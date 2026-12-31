@@ -129,15 +129,11 @@ public:
     HRESULT record(ID3D12Device* device, ID3D12GraphicsCommandList* list, std::size_t slot,
         level_post_bloom::Extent display, const level_post_bloom::Settings& settings,
         const level_post_bloom::BuildResponse& response, ID3D12Resource* blur2,
-        ID3D12Resource* emissive, ID3D12Resource* position,
-        ID3D12Resource* restoredDepth, ID3D12Resource* glassBack)
+        ID3D12Resource* emissive, ID3D12Resource* position)
     {
         const auto half = level_post_bloom::buildExtent(display);
         if (!device || !list || slot >= Slots || !level_post_bloom::valid(settings) ||
             !matches(blur2, half, kFormat) || !matches(position, display, kFormat) ||
-            (restoredDepth == nullptr) != (glassBack == nullptr) ||
-            (glassBack && (!matches(glassBack, display, kFormat) ||
-                !matches(restoredDepth, display, DXGI_FORMAT_R32_TYPELESS))) ||
             !matches(emissive, display, DXGI_FORMAT_R8G8B8A8_UNORM))
             return E_INVALIDARG;
 
@@ -159,15 +155,6 @@ public:
             device->CreateShaderResourceView(input, nullptr, srvCpu);
             srvCpu.ptr += buildPipeline_.srvStride;
         }
-        D3D12_SHADER_RESOURCE_VIEW_DESC srv{};
-        srv.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
-        srv.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
-        srv.Texture2D.MipLevels = 1;
-        srv.Format = DXGI_FORMAT_R32_FLOAT;
-        device->CreateShaderResourceView(restoredDepth, &srv, srvCpu);
-        srvCpu.ptr += buildPipeline_.srvStride;
-        srv.Format = kFormat;
-        device->CreateShaderResourceView(glassBack, &srv, srvCpu);
         auto srvGpu = buildPipeline_.srvHeap->GetGPUDescriptorHandleForHeapStart();
         srvGpu.ptr += srvBase;
 
@@ -178,9 +165,7 @@ public:
             transition(target.Get(), kOutputState, kRt),
             {},
         };
-        UINT count = 3;
-        if (restoredDepth)
-            barriers[count++] = transition(restoredDepth, D3D12_RESOURCE_STATE_DEPTH_WRITE, kOutputState);
+        constexpr UINT count = 3;
         list->ResourceBarrier(count, barriers);
 
         const auto& grade = settings.grade;
@@ -403,7 +388,7 @@ public:
 private:
     enum class Stage { map, mapShafts, build, downsample, upsample, combine, mapManowar };
 
-    static constexpr UINT kBuildInputCount = 5;
+    static constexpr UINT kBuildInputCount = 3;
     static constexpr UINT kUpsampleInputCount = 2;
     static constexpr UINT kUpsampleCount = static_cast<UINT>(level_post_bloom::upsampleDivisors.size());
     static constexpr UINT kDownsampleCount = static_cast<UINT>(level_post_bloom::downsampleDivisors.size());

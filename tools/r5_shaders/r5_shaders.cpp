@@ -255,15 +255,7 @@ void runAll(ID3D12Device* device)
         return hr;
     });
     run("reticle_r4", [&] { return std::make_unique<R4Reticle>()->ensureShared(device); });
-    run("scope_depth", [&] { return std::make_unique<ScopeDepthPass>()->ensurePipeline(device); });
-    run("thermal", [&] {
-        ThermalResolve resolve;
-        HRESULT hr = resolve.prepare(device);
-        for (auto mode : {ScopeDepthPass::Mode::ThermalPrime, ScopeDepthPass::Mode::ThermalRestore})
-            if (SUCCEEDED(hr))
-                hr = ScopeDepthPass(mode).ensurePipeline(device);
-        return hr;
-    });
+    run("thermal", [&] { ThermalResolve resolve; return resolve.prepare(device); });
     run("deferred", [&] { return std::make_unique<DeferredPass>()->ensure(device); });
     run("weather", [&] { return std::make_unique<WeatherPass>()->ensure(device); });
     run("distortion", [&] { return std::make_unique<DistortionPass>()->prepare(device); });

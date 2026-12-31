@@ -21,7 +21,6 @@
 #include "../xrRenderPC_R4/level_preview_bridge.h"
 #include "../xrRenderPC_R4/level_fog_plane.h"
 #include "../xrRenderPC_R4/level_equipment_bridge.h" // N7 M4 B primary HUD equipment producer
-#include "../../Include/level_scope_depth.h"
 #include "LightTrack.h" // N6 M2 corrective: CROS_impl::update_smooth parity
 #include <cstdio>
 #include <cstring>

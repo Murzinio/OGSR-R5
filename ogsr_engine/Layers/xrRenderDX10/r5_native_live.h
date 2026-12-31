@@ -83,7 +83,6 @@
 #include "r5_native_deferred.h"
 #include "r5_native_reticle.h"
 #include "r5_native_thermal.h"
-#include "r5_native_scope_depth.h"
 #include "r5_native_post_blur.h"
 #include "r5_native_post_shafts.h"
 #include "r5_native_post_manowar.h"
@@ -945,7 +944,7 @@ private:
     {
         skin_.drain();
         gbufferSkin_.drain();
-        // N7 M1 deferred animated models (L): verified idle only — reset
+        // N7 M1 deferred animated models (L): verified idle only â€” reset
         // every slot staging pair plus the resident cache itself.
         for (Slot& slot : slots_)
         {
@@ -1019,7 +1018,7 @@ public:
         resetTargets();
         resetHistory();
         // N7 M1 deferred animated models (L): same idle-owned release as
-        // drain — every slot staging pair plus the resident cache.
+        // drain â€” every slot staging pair plus the resident cache.
         for (Slot& slot : slots_)
         {
             slot.modelUpload.reset();
@@ -1228,7 +1227,6 @@ public:
                 for (const auto& readback : target.postShaftsFinalReadbacks)
                     count += readback.resource.Get() != nullptr;
                 count += target.postDofDepth.Get() != nullptr;
-                count += target.scopeWorldDepth.Get() != nullptr;
                 for (const auto& readback : target.postDofReadbacks)
                     count += readback.resource.Get() != nullptr;
                 count += target.postDofFixtureReadback.resource.Get() != nullptr;
@@ -1459,7 +1457,6 @@ private:
         std::array<Readback, kPostShaftsFinalSuffixes.size()> postShaftsFinalReadbacks;
         const char* postShaftsFinalSkip = "not_recorded";
         Microsoft::WRL::ComPtr<ID3D12Resource> postDofDepth;
-        Microsoft::WRL::ComPtr<ID3D12Resource> scopeWorldDepth;
         std::array<Readback, kPostDofSuffixes.size()> postDofReadbacks;
         Readback postDofFixtureReadback;
         const char* postDofSkip = "not_recorded";
@@ -1475,7 +1472,6 @@ private:
         bool shaftsTermActive = false;
         bool shaftsManowar = false; // the term is ss_manowar's two images
         SunVolumeTarget sunVolume;
-        bool scopeDepthRestored = false;
         float gradeCas = 0.f; // set by recordTemporal when the grade owns CAS
         Readback prePpReadback;
         bool prePpCaptured = false;
@@ -1550,12 +1546,12 @@ private:
         ShadowTargets shadowTargets;
         std::vector<std::uint32_t> shadowIssued[3];
         // N7 M2 trees (A+L): flat per-cascade tree receipts next to the
-        // static ones — per batch the same 16 words plus kind and
+        // static ones â€” per batch the same 16 words plus kind and
         // instanceCount, then 16 words per staged instance row. Cleared
         // when ShadowPass records, sampled out to .sun<c>.trees.
         std::vector<std::uint32_t> treeIssued[3];
         // N7 M2 models (L): flat per-cascade model receipts next to the
-        // static/tree ones — 65 words plus 12 per palette row per draw.
+        // static/tree ones â€” 65 words plus 12 per palette row per draw.
         // Cleared when ShadowPass records, sampled out to .sun<c>.models.
         std::vector<std::uint32_t> modelIssued[3];
         // N7 M4 wallmarks (A): fresh SRVs and the dense post-issue receipt,
@@ -2042,7 +2038,6 @@ private:
         main.gradeExposureScale = 1.f;
         main.gradeMainAces = false;
         main.lensExposure = main.lensGradeExposure = 0.f;
-        main.scopeDepthRestored = false;
         main.thermal.valid = false;
         main.prePpCaptured = false;
         main.postPpSkip = nullptr;
@@ -3324,7 +3319,7 @@ private:
     // N8 M1 1F: fill the PiP scope target from this frame's PiP colour.
     // Equal sizes copy; differing sizes run the spatial resolve with the
     // full source rect (the bridge carries no scissor rect yet, so the
-    // contract's clamped bounds are the whole image — the deliberate
+    // contract's clamped bounds are the whole image â€” the deliberate
     // failure stays the CPU-pinned pip_bad_sampling_bounds until a rect
     // producer exists). Direct mode is deferred with its tight-lens
     // state. The scope target is fully overwritten every PiP frame, so
@@ -4240,14 +4235,9 @@ private:
             previousDisplayBlur_ = blur2.resource;
         }
 
-        auto* const glass = r5_audit::nativeOnlyRequested() && mapBeforeBlur &&
-            main.scopeDepthRestored && main.lensExposure > 0.f &&
-            r5_reticle::lensLayersEnabled() && r5_reticle::lensTraceMode() == 0
-            ? reticle_.lensLayers(slotIndex).back : nullptr;
         HRESULT hr = postBloom_.record(device, list, slotIndex, display, settings, response,
             blur2.resource, main.emissiveTarget.bloom(),
-            main.light.texture(LightTargets::Plane::Position),
-            glass ? main.depth.Get() : nullptr, glass);
+            main.light.texture(LightTargets::Plane::Position));
         if (FAILED(hr))
             return hr;
         if (postBlurTraceEnabled() && !view->directory.empty())
@@ -4288,7 +4278,6 @@ private:
             return S_OK;
         }
 
-        HRESULT hr = postBloom_.recordDownsample(device, list, slotIndex, *passes);
         if (FAILED(hr))
             return hr;
         if (postBlurTraceEnabled() && !view->directory.empty())
@@ -7370,46 +7359,6 @@ private:
             });
         if (!thermal)
             heat = {};
-        std::vector<level_scope_depth::Vertex> scopeDepthVertices;
-        if (!view.pip && gradePresentEnabled() && !legacyN7Mode() &&
-            !postTraceTestEnabled() && ScopeDepthPass::enabled() &&
-            (thermal || level_reticle::hasEligibleGenericDraws(view.reticle)))
-        {
-            try
-            {
-                std::string reticleError;
-                if (!level_reticle::validateStream(view.reticle, reticleError) ||
-                    !level_scope_depth::buildVertices(view.reticle, scopeDepthVertices, thermal))
-                    return E_INVALIDARG;
-            }
-            catch (const std::bad_alloc&)
-            {
-                return E_OUTOFMEMORY;
-            }
-            if (!scopeDepthVertices.empty())
-            {
-                const HRESULT hr = ScopeDepthPass::snapshot(
-                    device, list, target.depth.Get(), target.scopeWorldDepth);
-                if (FAILED(hr))
-                    return hr;
-                if (thermal)
-                {
-                    // R4 element 0 precedes the hands. Keep the world IDs and Position
-                    // behind glass by rejecting HUD fragments there until the restore.
-                    auto hud = viewport;
-                    hud.MinDepth = 0.f;
-                    hud.MaxDepth = 0.02f;
-                    const HRESULT prime = thermalGlass_.record(device, list, *arena,
-                        target.scopeWorldDepth.Get(), dsv, hud, scissor, scopeDepthVertices);
-                    if (FAILED(prime))
-                        return prime;
-                    list->RSSetViewports(1, &viewport);
-                    const HRESULT prepare = gbufferSurface_.prepare(device, list, true);
-                    if (FAILED(prepare))
-                        return prepare;
-                }
-                list->OMSetRenderTargets(3, geometryRtvs, FALSE, &dsv);
-            }
         }
 
         if (view.pip)
@@ -7465,22 +7414,6 @@ private:
         if (const HRESULT depthHr = snapshotPostDofDepth(device, list, view, target, geometryRtvs, dsv);
             FAILED(depthHr))
             return depthHr;
-
-        if (!scopeDepthVertices.empty())
-        {
-            // DOF keeps its post-HUD snapshot. Only the live DSV receives
-            // the world depth under the glass, before deferred consumers.
-            auto& restore = thermal ? thermalRestore_ : scopeDepth_;
-            const HRESULT hr = restore.record(device, list, *arena, target.scopeWorldDepth.Get(),
-                dsv, viewport, scissor, scopeDepthVertices);
-            if (FAILED(hr))
-                return hr;
-            target.scopeDepthRestored = true;
-            list->OMSetRenderTargets(3, geometryRtvs, FALSE, &dsv);
-            const HRESULT restoreHr = gbufferSurface_.prepare(device, list, true);
-            if (FAILED(restoreHr))
-                return restoreHr;
-        }
 
         // N7 M4 native wallmarks (A): after all opaque camera geometry and
         // the restored hands viewport, before sun-shader work and lighting.
@@ -7624,7 +7557,7 @@ private:
         // resolve. Stages the spot cookie plus every volume graph's
         // model alpha images in the shared frame-slot ModelCache, then
         // records every volume in order into its ordinal slice via
-        // ShadowPass::recordLocal with the real sun wind — even empty
+        // ShadowPass::recordLocal with the real sun wind â€” even empty
         // graphs, unsampled too (which draws with no receipts). Sampled
         // nonempty views capture into the per-view capture afterwards;
         // the G-buffer binding, viewport/scissor and triangle list are
@@ -7942,7 +7875,7 @@ private:
             return (*static_cast<std::function<HRESULT(std::uint32_t)>*>(context))(batch);
         }};
         D3D12_CPU_DESCRIPTOR_HANDLE heatRtv{};
-        if (thermal && target.scopeDepthRestored) {
+        if (thermal) {
             heat.blur = previousDisplayBlur_;
             HRESULT result = thermalResolve_.record(device, list, arena, view, target.id.Get(), heat);
             if (FAILED(result)) return result;
@@ -8883,8 +8816,8 @@ private:
                     }
                 }
                 // N7 M4 transparent: sampled transparent-active views only.
-                // <view>.trans is exactly 10 LE words per draw — the phase
-                // (2 sorted, 3 glass) plus the 9 evidence inputs — sorted
+                // <view>.trans is exactly 10 LE words per draw â€” the phase
+                // (2 sorted, 3 glass) plus the 9 evidence inputs â€” sorted
                 // draws then distort draws. Reverified word-for-word
                 // against the published packet (an active empty stream
                 // writes an empty file); any mismatch fails the whole
@@ -8906,8 +8839,8 @@ private:
                     }
                 }
                 // N7 M4 meadow: sampled meadow-active views only.
-                // <view>.meadow is exactly 12 LE words per draw — LOD
-                // groups then grass batches — reverified word-for-word
+                // <view>.meadow is exactly 12 LE words per draw â€” LOD
+                // groups then grass batches â€” reverified word-for-word
                 // against the published packet (an active empty stream
                 // writes an empty file); any mismatch fails the whole
                 // bundle before any file is created.
@@ -10276,7 +10209,7 @@ private:
     // indexCount, vertices, lod bits. Model draws take the mesh-relative
     // words from the level_shadow_model packet; Lightmap draws take the
     // absolute level words with the catalog visual type (full 0 or
-    // progressive 2 after a null guard — never the shader id in material)
+    // progressive 2 after a null guard â€” never the shader id in material)
     // and the outer lod bits (never the wallmark window lod). Returns
     // false when a draw cannot be receipted (fail closed).
     static bool appendTransparentWords(std::vector<std::uint32_t>& out,
@@ -10398,7 +10331,7 @@ private:
         out.push_back(static_cast<std::uint32_t>((value >> 32) & 0xFFFFFFFFull));
     }
 
-    // N7 M4 meadow: the exact <view>.meadow words — 12 LE words per draw,
+    // N7 M4 meadow: the exact <view>.meadow words â€” 12 LE words per draw,
     // LOD groups then grass batches, matching the pass receipt layout.
     // Allocation failures propagate to the caller.
     static bool meadowExpect(const level_view::View& view,
@@ -10464,7 +10397,7 @@ private:
         return true;
     }
 
-    // N7 M4 transparent: the exact <view>.trans words — phase 2 for every
+    // N7 M4 transparent: the exact <view>.trans words â€” phase 2 for every
     // sorted draw then phase 3 for every distort draw, each followed by
     // its 9 evidence words. Allocation failures propagate to the caller.
     static bool transparentExpect(const level_view::View& view,
@@ -10870,9 +10803,6 @@ private:
 
     void resetTargets()
     {
-        scopeDepth_.reset();
-        thermalGlass_.reset();
-        thermalRestore_.reset();
         thermalResolve_ = {};
         previousDisplayBlur_.Reset();
         postBlur_.reset();
@@ -10997,9 +10927,6 @@ private:
     UINT lensRtvStride_ = 0;
     // Batch 3: true DX12 generic 3DSS reticle + glass composition pass.
     r5_reticle::ReticlePass<kNativeFrameSlots> reticle_;
-    ScopeDepthPass scopeDepth_;
-    ScopeDepthPass thermalGlass_{ScopeDepthPass::Mode::ThermalPrime};
-    ScopeDepthPass thermalRestore_{ScopeDepthPass::Mode::ThermalRestore};
     ThermalResolve thermalResolve_;
     Microsoft::WRL::ComPtr<ID3D12Resource> previousDisplayBlur_;
     BlurPass postBlur_;

@@ -1,4 +1,4 @@
-﻿#pragma once
+#pragma once
 
 #include "../../Include/level_peaks.h"
 // Live per-view 3DSS scope reticle draw export for DX12 composition.
