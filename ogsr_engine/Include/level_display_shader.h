@@ -15,6 +15,7 @@
 namespace level_display_shader
 {
 // Fullscreen-triangle vertex shader shared by every display unit.
+// Single-triangle cover, no vertex buffer.
 #define LEVEL_DISPLAY_VS                                                                            \
     "float4 VSMain(uint id : SV_VertexID) : SV_Position\n"                                          \
     "{\n"                                                                                           \
