@@ -76,6 +76,7 @@ struct Begin {
     const float* matrix16 = nullptr;
 };
 
+// One dynamic submission (draw) or dynamic caster-draw record, exported as DYNINV/DYNMAT.
 struct Entry {
     unsigned view = 0; // 0 = pip, 1 = main
     unsigned cascade = 0; // cast lists: 0..2; draw scopes: 0 (n/a)

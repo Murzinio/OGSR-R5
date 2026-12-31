@@ -18,6 +18,7 @@ namespace pipdlssg
 // The scope lens entries Vulkan leaves out until N8, by exact pixel shader name: the lens surface in the
 // HUD lists and the reticle in the distortion list. R4's counts and the Vulkan collector both use this.
 enum class ScopeLens { none, hud, distort };
+// Classifies a pixel shader into a scope lens (or none).
 inline ScopeLens scopeLens(const char* ps)
 {
     if (!ps)
@@ -57,6 +58,7 @@ inline uint32_t ReferenceUnstuckOffset(uint32_t tick, uint32_t seed, uint32_t li
     return static_cast<uint32_t>(z % range);
 }
 
+// True when the F12 capture should be skipped (no present yet since the reset).
 // Native-only screenshots read the last presented image. Between a resize
 // (vid_restart) and the next present there is none, and the capture returns
 // E_UNEXPECTED. Skip F12 only for this known gap, not an E_UNEXPECTED
@@ -76,15 +78,18 @@ inline bool ExposureAfterReset(bool applied, unsigned sourceFrame, unsigned firs
     return applied && sourceFrame >= firstFrameAfterReset;
 }
 
+// True when the save thumbnail should be skipped (failed capture or no world frame since reset).
 inline bool SkipSaveThumbnail(bool gameSave, long captureResult, bool worldSinceReset = true)
 {
     return gameSave && (captureResult == static_cast<long>(0x8000FFFFu) || (captureResult >= 0 && !worldSinceReset));
 }
 
+// One PiP frustum observation plane (ABCD coefficients).
 struct PipFrustumPlane
 {
     float a = 0.f, b = 0.f, c = 0.f, d = 0.f;
 };
+// True when the console line carries token as a whole word.
 inline bool PipHasCommandToken(const char* line, const char* token)
 {
     if (!line || !token || !*token)
@@ -114,6 +119,7 @@ struct LateBoneMark
     std::atomic<uint32_t> frame{None};
     std::atomic<const char*> pass{""}; // string literals only
 
+    // Marks a draw in drawFrame/drawPass.
     void Drawn(uint32_t drawFrame, const char* drawPass)
     {
         pass.store(drawPass);

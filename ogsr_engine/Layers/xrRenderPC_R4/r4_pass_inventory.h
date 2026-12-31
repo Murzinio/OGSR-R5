@@ -23,8 +23,10 @@ namespace r4pass {
 
 constexpr unsigned kMaxEvents = 4096; // scopes per selected frame; extra ones are counted in dropped
 constexpr unsigned kMaxCtx = 32;      // R__NUM_CONTEXTS is 10; larger ids are counted in badCtx
+// View a scope or draw belongs to: inside CRender::Render (main or pip) or outside it (frame).
 enum View : unsigned { kMain = 0, kPip = 1, kFrame = 2, kViews = 3 };
 
+// One recorded PIX scope: open/close sequence numbers, per-context draw count and nesting link.
 struct Event {
     const char* name = nullptr;           // string literal from the PIX_EVENT macro
     std::atomic<std::uint32_t> beginSeq{0};
@@ -36,6 +38,7 @@ struct Event {
     std::uint32_t view = kFrame;
 };
 
+// Whole-frame capture state: allocated scopes, per-view/context draw totals and the innermost open scope per context.
 struct State {
     std::atomic<bool> active{false};
     std::atomic<std::uint32_t> gen{0};    // bumped at each frame start; stale scopes are ignored
@@ -49,10 +52,13 @@ struct State {
     std::atomic<std::uint32_t> unscoped[kViews][kMaxCtx];    // draws with no open scope on ctx
     Event ev[kMaxEvents];
 };
+// Process-wide capture state.
 inline State& st() { static State s; return s; }
 
+// True while a selected frame is capturing scopes and draws.
 inline bool active() { return st().active.load(std::memory_order_relaxed); }
 
+// Stable per-thread tag (1-based) identifying which thread opened a scope.
 inline unsigned threadTag() {
     static std::atomic<unsigned> next{0};
     static thread_local unsigned tag = next.fetch_add(1, std::memory_order_relaxed) + 1;
@@ -98,6 +104,7 @@ class Scope {
     std::uint32_t ctx = 0;
     std::uint32_t gen = 0;
 public:
+    // Opens a scope on context; a no-op (idx stays -1) when no frame is capturing or the context overflows.
     Scope(std::uint32_t context, const char* name) {
         State& s = st();
         if (!s.active.load(std::memory_order_relaxed)) return;
@@ -113,6 +120,7 @@ public:
         e.parent = prev;
         e.beginSeq.store(s.seq.fetch_add(1, std::memory_order_seq_cst) + 1, std::memory_order_release);
     }
+    // Closes the scope and restores the enclosing scope; scopes orphaned by a frame restart stay unclosed.
     ~Scope() {
         if (idx < 0) return;
         State& s = st();

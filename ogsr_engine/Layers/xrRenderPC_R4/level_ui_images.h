@@ -42,17 +42,20 @@
 
 namespace level_ui_images {
 
+// Dimension and cache caps: texel edge, entry count, byte totals.
 constexpr uint32_t maxDimension = 16384;
 constexpr size_t maxEntries = 256;
 constexpr uint64_t maxBytes = uint64_t(256) * 1024 * 1024;
 constexpr uint64_t maxImageBytes = uint64_t(128) * 1024 * 1024;
 
+// Image maps plus the combined byte count.
 struct State {
     std::unordered_map<std::string, std::shared_ptr<const level_ui::Image>> cache;
     std::unordered_map<std::string, std::shared_ptr<const level_ui::Image>> movies;
     uint64_t bytes = 0;
 };
 
+// The process-wide UI image cache.
 inline State& state() {
     static State s;
     return s;

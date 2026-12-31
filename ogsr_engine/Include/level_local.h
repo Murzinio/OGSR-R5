@@ -89,6 +89,7 @@ inline constexpr uint32_t kMaxVolumes = 80;
 // One bit per shadow volume; the width follows the cap.
 using CookieMask = std::bitset<kMaxVolumes>;
 static_assert(kMaxVolumes > 64 && kMaxVolumes <= 128, "the logged mask has a low and a high word");
+// Low 64 bits of the volume mask as a word.
 inline uint64_t maskLow(const CookieMask& mask) noexcept { return (mask & CookieMask(~0ULL)).to_ullong(); }
 inline uint64_t maskHigh(const CookieMask& mask) noexcept { return (mask >> 64).to_ullong(); }
 // Whether shadow volume `ordinal` takes the second cookie.
@@ -107,6 +108,7 @@ struct Sizes {
     uint32_t array = kMaxEdge;
     uint32_t minimum = kMinEdge;
 
+    // Clamps an OGSR atlas triple to the native array bounds.
     static constexpr Sizes fromOgsr(uint32_t atlas, uint32_t minimum, uint32_t maximum) noexcept {
         const uint32_t array = std::min(atlas, maximum);
         return {atlas, array, std::min(minimum, array)};
@@ -192,6 +194,7 @@ inline bool sameImageContent(const level_model_surface::Image& a,
 // of one such pointer). third: both slots hold other textures; nothing is changed.
 enum class CookieSlot { first, second, third, collision };
 
+// Assigns a spot's projected image to a cookie slot, reusing slots for equal content; third means both slots are taken by others.
 inline CookieSlot placeCookie(std::shared_ptr<const level_model_surface::Image>& cookie,
     std::shared_ptr<const level_model_surface::Image>& cookie2,
     const std::shared_ptr<const level_model_surface::Image>& image,
@@ -229,6 +232,7 @@ inline constexpr double kDirTolerance = 1e-3;
 inline constexpr double kAbsFloor = 0.0002;
 inline constexpr double kRelTerm = 0.00001;
 
+// Length of matrix column col in double precision.
 inline double columnLength(const float m[16], int col) noexcept {
     const double x = static_cast<double>(m[col]);
     const double y = static_cast<double>(m[col + 4]);
@@ -236,6 +240,7 @@ inline double columnLength(const float m[16], int col) noexcept {
     return std::sqrt(x * x + y * y + z * z);
 }
 
+// Dot product of matrix columns a and b in double precision.
 inline double columnDot(const float m[16], int a, int b) noexcept {
     return static_cast<double>(m[a]) * static_cast<double>(m[b]) +
            static_cast<double>(m[a + 4]) * static_cast<double>(m[b + 4]) +

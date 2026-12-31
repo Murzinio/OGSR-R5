@@ -30,6 +30,7 @@
 
 namespace visdigest
 {
+// Parsed visibility-digest switches, latched once.
 struct Options
 {
     int mode{}; // 0 off, 1 digest, 2 digest with the negative
@@ -39,6 +40,7 @@ struct Options
     char omitLight[24]{};
 };
 
+// Process-wide parsed digest switches.
 inline const Options& options()
 {
     static const Options value = [] {
@@ -80,7 +82,9 @@ inline const Options& options()
     return value;
 }
 
+// Digest mode: 0 off, 1 digest, 2 digest with the negative control.
 inline int mode() { return options().mode; }
+// True while -r5_sfresh is armed.
 inline bool sfresh() { return options().sfresh; }
 
 // True when -r5_vis_ids names this replay frame (implies -r5_vis_digest).
@@ -112,6 +116,7 @@ struct Ordered // order-sensitive FNV-1a over 64-bit ids
 {
     u64 hash{0xcbf29ce484222325ull};
     u32 count{};
+    // Folds one 64-bit id into the order-sensitive hash.
     void add(u64 id)
     {
         for (int i = 0; i < 8; ++i)
@@ -160,8 +165,10 @@ struct Walk
     int walk{}, current{};
 };
 
+// Combines two hashes (boost hash_combine with an FNV-1a multiply).
 inline u64 mix(u64 a, u64 b) { return (a ^ (b + 0x9e3779b97f4a7c15ull + (a << 6) + (a >> 2))) * 0x100000001b3ull; }
 
+// FNV-1a over a string's bytes (null-safe).
 inline u64 text(const char* s)
 {
     u64 h = 0xcbf29ce484222325ull;
@@ -170,6 +177,7 @@ inline u64 text(const char* s)
     return h;
 }
 
+// Bit pattern of a float as u64.
 inline u64 bits(float f)
 {
     u32 u;
@@ -177,6 +185,7 @@ inline u64 bits(float f)
     return u;
 }
 
+// One finished shadow walk: combined and per-class id digests plus its face, query and item lines.
 struct Shadow
 {
     std::string label;
@@ -186,12 +195,14 @@ struct Shadow
     std::vector<std::string> items, omits;
 };
 
+// Pending per-frame digest state: light digest plus one entry per finished shadow graph.
 struct View
 {
     std::mutex lock;
     Ordered lights;
     std::vector<Shadow> shadows;
 };
+// Process-wide pending digest view.
 inline View& pending()
 {
     static View view;
@@ -224,6 +235,7 @@ inline void setFace(Graph& graph, u32 type, const Fvector& position, const Fvect
     graph.face = {id ? id : 1, type, direction.x, direction.y, direction.z};
 }
 
+// Folds one light (type, position, range) into the pending light digest.
 inline void addLight(u32 type, float x, float y, float z, float range)
 {
     View& v = pending();

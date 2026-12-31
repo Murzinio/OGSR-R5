@@ -75,6 +75,7 @@ struct Batch
     std::vector<level_ui::Vertex> vertices;
 };
 
+// Observed pixel-shader source of the bound UI element; resolves the draw role at capture.
 struct UiShader
 {
     bool valid = false;
@@ -88,6 +89,7 @@ inline Batch g_ui{};
 inline Batch g_font{};
 inline UiShader g_uiShader{};
 
+// Resets a batch to inactive, clearing flags and vertices.
 inline void discard(Batch& batch)
 {
     batch.active = false;
@@ -96,6 +98,7 @@ inline void discard(Batch& batch)
     batch.vertices.clear();
 }
 
+// Reports token via the tap and returns false for the caller to propagate.
 inline bool fail(const char* token)
 {
     level_ui_tap::fail(token);
@@ -233,6 +236,7 @@ inline void observe_ui_shader(const char* ps)
 inline void omit_ui_shader() { detail::g_uiShader.omitted = true; }
 inline void hud_scope_ui_shader(const float* aspect) { detail::g_uiShader.hudScopeAspect = aspect; }
 
+// Drops the observed UI pixel shader so no stale identity can be submitted.
 inline void clear_ui_shader()
 {
     detail::g_uiShader.hudScopeAspect = nullptr;
@@ -257,6 +261,7 @@ inline bool begin_ui(Topology topology, bool tlPointType)
     return true;
 }
 
+// True while a UI batch is being captured.
 inline bool ui_active()
 {
     return detail::g_ui.active;
@@ -385,6 +390,7 @@ inline bool begin_font(bool shadow)
     return true;
 }
 
+// True while a font batch is being captured.
 inline bool font_active()
 {
     return detail::g_font.active;

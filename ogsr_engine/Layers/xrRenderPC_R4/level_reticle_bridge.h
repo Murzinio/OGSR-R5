@@ -43,6 +43,7 @@ extern bool Is3dssZoomed;
 
 namespace level_reticle_bridge {
 
+// Bridge state: harvest guard, frames, generations and diagnostics.
 struct State {
     bool activeHarvest = false; // re-entry guard
     bool hasLastFrame = false;
@@ -53,13 +54,16 @@ struct State {
     std::vector<std::string> seenDiagKeys{};
 };
 
+// Diagnostic rows kept per generation.
 inline constexpr std::size_t kMaxDiagEntriesPerGeneration = 64u;
 
+// The process-wide reticle producer state.
 inline State& state() {
     static State s;
     return s;
 }
 
+// Drops the harvest guards and diagnostics.
 inline void resetGuards() {
     State& s = state();
     s.activeHarvest = false;
@@ -71,6 +75,7 @@ inline void resetGuards() {
     s.seenDiagKeys.clear();
 }
 
+// Logs one deduplicated LEVELRETICLE diagnostic row.
 inline void logDiagOnce(uint32_t generation,
                         uint32_t frame,
                         uint32_t play,
@@ -126,18 +131,22 @@ inline void logDiagOnce(uint32_t generation,
         texStr.empty() ? "none" : texStr.c_str());
 }
 
+// Drops the harvest guards on level load.
 inline void onLevelLoad() {
     resetGuards();
 }
 
+// Drops the harvest guards on level unload.
 inline void onLevelUnload() {
     resetGuards();
 }
 
+// Drops the harvest guards after a failure.
 inline void onFailure() {
     resetGuards();
 }
 
+// RAII re-entry guard for the harvest flag.
 struct HarvestGuard {
     bool& flag;
     explicit HarvestGuard(bool& f) : flag(f) { flag = true; }
@@ -146,6 +155,7 @@ struct HarvestGuard {
     HarvestGuard& operator=(const HarvestGuard&) = delete;
 };
 
+// Bit-copies an engine matrix into the portable form.
 inline level_reticle::Mat4 toMat4(const Fmatrix& m) {
     level_reticle::Mat4 out{};
     static_assert(sizeof(out.m) == sizeof(Fmatrix), "Mat4 size must match Fmatrix");
@@ -153,6 +163,7 @@ inline level_reticle::Mat4 toMat4(const Fmatrix& m) {
     return out;
 }
 
+// Copies an engine vector into the portable form.
 inline level_reticle::Vec4 toVec4(const Fvector4& v) {
     return level_reticle::Vec4{v.x, v.y, v.z, v.w};
 }
@@ -256,6 +267,7 @@ inline bool resolveStageTexture(const SPass* pass,
     return true;
 }
 
+// Resolves the s_base texture through the stage map.
 inline bool resolveSBaseTexture(const SPass* pass,
                                 level_reticle::TextureIdentity& out,
                                 std::string& rawNameOut,
@@ -263,6 +275,7 @@ inline bool resolveSBaseTexture(const SPass* pass,
     return resolveStageTexture(pass, "s_base", out, rawNameOut, err);
 }
 
+// Resolves the s_inside texture through the stage map.
 inline bool resolveSInsideTexture(const SPass* pass,
                                   level_reticle::TextureIdentity& out,
                                   std::string& rawNameOut,
@@ -270,6 +283,7 @@ inline bool resolveSInsideTexture(const SPass* pass,
     return resolveStageTexture(pass, "s_inside", out, rawNameOut, err);
 }
 
+// Counts one rejection with its reason and detail.
 inline void recordReject(level_reticle::Stream& stream,
                          level_reticle::RejectReason reason,
                          const char* detail) {
@@ -278,6 +292,7 @@ inline void recordReject(level_reticle::Stream& stream,
     stream.lastRejectDetail = detail ? detail : "";
 }
 
+// Proves one sorted scope item and appends its reticle draw.
 inline void harvestItem(level_reticle::Stream& stream,
                         const R_dsgraph::mapSorted_T::value_type& node,
                         const level_reticle::Vec4& pipParams,
@@ -587,6 +602,7 @@ inline void harvestItem(level_reticle::Stream& stream,
     stream.counts.draws = static_cast<uint32_t>(stream.draws.size());
 }
 
+// Logs the reticle rejection and frame summary rows.
 inline void logSummary(const level_reticle::Stream& s) {
     const char* src = s.sourceMap == level_reticle::SourceMap::ScopeHudSorted2
                           ? "mapScopeHUDSorted2"

@@ -314,11 +314,13 @@ struct GeometryKey
     uint32_t rows = 0;
     uint32_t indexCount = 0;
 
+    // Same blocks and layout.
     friend bool operator==(const GeometryKey&, const GeometryKey&) = default;
 };
 
 struct GeometryKeyHash
 {
+    // FNV-1a hash of the replica identity words.
     size_t operator()(const GeometryKey& key) const
     {
         uint64_t state = 14695981039346656037ull;
@@ -338,6 +340,7 @@ struct GeometryKeyHash
     }
 };
 
+// Resident skin mesh plus its retained replica.
 struct GeometryEntry
 {
     std::shared_ptr<const level_skin::Mesh> geometry;
@@ -346,6 +349,7 @@ struct GeometryEntry
     CSkeletonX::SSkinReplica hold; // owns vertexBlock/indexBlock for this entry
 };
 
+// Bridge state: switches, view harvest, history, stream and mesh cache.
 struct State
 {
     bool parsed = false;
@@ -364,12 +368,14 @@ struct State
     std::unordered_map<GeometryKey, GeometryEntry, GeometryKeyHash> geometry;
 };
 
+// The process-wide skin producer state.
 inline State& state()
 {
     static State s;
     return s;
 }
 
+// Resets the stream and the view harvest.
 inline void clearView(State& s)
 {
     s.stream = level_skin::Stream{};
@@ -382,6 +388,7 @@ inline void clearView(State& s)
     s.viewRequested = false;
 }
 
+// Poisons the run with one LEVELIVE error row.
 inline void fail(const char* token)
 {
     State& s = state();
@@ -456,6 +463,7 @@ inline void initOnce()
     s.enabled = true;
 }
 
+// Armed and not failed.
 inline bool active()
 {
     if (!state().parsed)
@@ -473,6 +481,7 @@ inline bool enabled()
     return state().enabled;
 }
 
+// True once the run has failed loudly.
 inline bool failed()
 {
     return state().failed;
@@ -516,6 +525,7 @@ inline void onLevelLoad()
     s.history.clear();
 }
 
+// Drops the view, the mesh cache and the continuity on unload.
 inline void onLevelUnload()
 {
     State& s = state();
@@ -995,6 +1005,7 @@ inline bool prepare(level_view::View& view, uint32_t dev, bool pip)
     return true;
 }
 
+// Formats one LEVELSKIN summary row.
 inline std::string formatLine(uint32_t dev, bool pip, uint32_t selected, uint32_t history, uint64_t digest, uint64_t keyDigest)
 {
     std::string line = "LEVELSKIN ";

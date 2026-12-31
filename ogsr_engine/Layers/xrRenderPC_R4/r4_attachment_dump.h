@@ -63,18 +63,20 @@
 #include "../xrRender/xrRender_console.h"
 
 namespace r4dump {
+// Manifest format row: label plus bytes/components/bits/numeric columns for the dump record.
 struct Format { const char* label; unsigned bpp; unsigned components; const char* bits; const char* numeric; };
 
+// Dump session state: parsed frames, output dir, manifest handle, byte budget and per-view snapshots.
 struct State {
     bool on = false;
     std::vector<int> frames;
     std::filesystem::path dir;
     FILE* manifest = nullptr;
     unsigned long long budget = 0, used = 0;
-    int curPlay = -2;
-    int envPlay = -2;
-    unsigned flareFrame = 0, flares = 0;
-    unsigned seq[2] = {0, 0};
+    int curPlay = -2; // current selected replay frame (-2 = none yet)
+    int envPlay = -2; // last replay frame logged by logDisplayInputs
+    unsigned flareFrame = 0, flares = 0; // lamp-flare count for the current device frame
+    unsigned seq[2] = {0, 0}; // per-view (main, pip) dump sequence numbers
     // Per-view snapshot taken at the start of that view's phase_combine; used by every record of the
     // view so jitter/size state cannot drift (the PiP view overwrites the jitter globals).
     struct ViewState { bool set = false; int resetPending = -1; unsigned rw = 0, rh = 0, dw = 0, dh = 0;
@@ -82,11 +84,14 @@ struct State {
         float vp[16] = {}; };
     ViewState view[2];
 };
+// Process-wide dump session.
 inline State& state() { static State s; return s; }
 
+// Short AA mode name for the manifest taa.aa_mode field.
 inline const char* aaLabel(unsigned mode) {
     switch (mode) { case NO_AA: return "none"; case DLSS: return "dlss"; case FSR3: return "fsr3"; case TAA: return "taa"; case SMAA: return "smaa"; default: return "unknown"; }
 }
+// Maps a DXGI format to its manifest label and layout; false when unsupported.
 inline bool lookup(DXGI_FORMAT f, Format& out) {
     switch (f) {
     case DXGI_FORMAT_R16G16B16A16_FLOAT: out = {"r16g16b16a16_float", 8, 4, "16,16,16,16", "float"}; return true;
@@ -109,9 +114,11 @@ inline bool lookup(DXGI_FORMAT f, Format& out) {
     default: return false;
     }
 }
+// Appends s to o, escaping quotes and backslashes for the manifest.
 inline void jsonEscape(const char* s, std::string& o) {
     for (; *s; ++s) { if (*s == '"' || *s == '\\') o += '\\'; o += *s; }
 }
+// Appends one JSON line to the manifest (dropped when the manifest never opened).
 inline void manifestWrite(const std::string& line) {
     State& s = state();
     if (!s.manifest) return;
@@ -119,6 +126,7 @@ inline void manifestWrite(const std::string& line) {
     std::fputc('\n', s.manifest);
     std::fflush(s.manifest);
 }
+// Reads the value following a command-line switch; false when the switch is absent.
 inline bool argValue(const wchar_t* name, std::wstring& out) {
     int argc = 0; auto argv = CommandLineToArgvW(GetCommandLineW(), &argc);
     bool found = false;
@@ -128,6 +136,7 @@ inline bool argValue(const wchar_t* name, std::wstring& out) {
     }
     return found;
 }
+// Logs an R4DUMP error line and appends a manifest error record.
 inline void errorRecord(const char* stage, const char* role, bool pip, const char* reason, const char* detail = "") {
     State& s = state();
     Msg("R4DUMP error %d %s %s %s %s %s", s.curPlay, pip ? "pip" : "main", stage, role, reason, detail);
@@ -136,6 +145,7 @@ inline void errorRecord(const char* stage, const char* role, bool pip, const cha
         s.curPlay, pip ? "pip" : "main", stage, role, reason, detail);
     manifestWrite(b);
 }
+// Parses the dump switches, creates the fresh output directory and opens the manifest; false disables the dump.
 inline bool init() {
     State& s = state();
     std::wstring framesArg, dirArg, mbArg;
@@ -185,10 +195,12 @@ inline bool init() {
     return true;
 }
 // True when this call is on a selected replay frame. One guarded static read when disabled.
+// True once the dump switches parsed successfully (latches the one-time init).
 inline bool enabled() {
     static const bool on = init();
     return on;
 }
+// True when this call is on a selected replay frame (false while the dump is disabled).
 inline bool selected() {
     if (!enabled()) return false;
     State& s = state();
@@ -207,17 +219,20 @@ inline bool selected() {
     return true;
 }
 // The grading settings combine_tonemap reads on a selected frame (V4 scorer; Claude Sonnet 5.6).
+// Logs the active tonemap settings (ACES, exposure, saturation, color grade) for the current play frame.
 inline void logTonemap() {
     Msg("R4DUMP tonemap play=%d aces=%d exposure=%.9g saturation=%.9g cg=%.9g,%.9g,%.9g", state().curPlay,
         ps_r2_ls_flags.test(R2FLAGEXT_USE_ACES) ? 1 : 0, ps_r2_img_exposure, ps_r2_img_saturation, ps_r2_img_cg.x,
         ps_r2_img_cg.y, ps_r2_img_cg.z);
 }
 // A lamp flare sprite was drawn in this device frame.
+// Counts one lamp flare for the current device frame (resets on a new frame).
 inline void lampFlare() {
     State& s = state();
     if (s.flareFrame != unsigned(Device.dwFrame)) { s.flareFrame = unsigned(Device.dwFrame); s.flares = 0; }
     ++s.flares;
 }
+// Logs rain, wetness, DOF, lamp-flare count and thunderbolt state for the current play frame (once per frame).
 // Once per selected play frame, at the main view's phase_combine: what the V5 display step would need.
 inline void logDisplayInputs(const Fvector4& dof) {
     State& s = state();
@@ -249,6 +264,7 @@ inline void noteTemporal(bool resetPending, unsigned rw, unsigned rh, unsigned d
     State::ViewState& v = state().view[0];
     v.resetPending = resetPending ? 1 : 0; v.rw = rw; v.rh = rh; v.dw = dw; v.dh = dh;
 }
+// Copies a whole Texture2D (mip 0, slice 0) to a .raw file and appends its manifest record; failures append error records.
 // viewFmt: format of the view the pass wrote through; used only when the resource is typeless.
 inline void dump(u32 contextId, const char* stage, const char* role, ID3D11Resource* res, bool pip, DXGI_FORMAT viewFmt = DXGI_FORMAT_UNKNOWN) {
     State& s = state();
@@ -337,6 +353,7 @@ inline void rtv(u32 contextId, const char* stage, const char* role, ID3D11Render
     if (res) res->Release();
 }
 template <class RT>
+// Dumps the render target's surface resource; null targets append a null_target error.
 inline void rt(u32 contextId, const char* stage, const char* role, const RT& target, bool pip) {
     if (!target) { errorRecord(stage, role, pip, "null_target"); return; }
     dump(contextId, stage, role, target->pSurface, pip);

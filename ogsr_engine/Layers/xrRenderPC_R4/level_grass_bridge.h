@@ -51,6 +51,7 @@ namespace level_grass_bridge
 // The native shader indexes direction rows starting at 16, independently of R4's bend map.
 static_assert(level_meadow::kMaxSetupCount == 16);
 static_assert(GRASS_SHADER_DATA_COUNT >= level_meadow::kMaxSetupCount);
+// Bender pack type for the Vulkan route.
 using NativeBenders = float[2 * level_meadow::kMaxSetupCount][4];
 
 // One precise LEVELGRASSREJECT row. The caller poisons the run on false.
@@ -72,15 +73,18 @@ struct MeshEntry
     std::uint32_t nindices = 0;
     std::shared_ptr<const level_meadow::Mesh> mesh;
 };
+// Per-object mesh entries for one level.
 struct MeshCache
 {
     std::array<MeshEntry, level_meadow::kMaxObjects> objects{};
 };
+// The process-wide grass mesh cache.
 inline MeshCache& meshCache()
 {
     static MeshCache s;
     return s;
 }
+// Drops the mesh cache.
 inline void clear() noexcept
 {
     try
@@ -116,11 +120,13 @@ inline bool join(CDetailManager* manager) noexcept
 namespace detail
 {
 
+// True when all four words are finite.
 inline bool finite4(const float v[4]) noexcept
 {
     return std::isfinite(v[0]) && std::isfinite(v[1]) && std::isfinite(v[2]) && std::isfinite(v[3]);
 }
 
+// Copies one engine vector into a float quad.
 inline void copy4(float dst[4], const Fvector4& src) noexcept
 {
     dst[0] = src.x;
@@ -129,6 +135,7 @@ inline void copy4(float dst[4], const Fvector4& src) noexcept
     dst[3] = src.w;
 }
 
+// Pass-0 VS or PS name of a shader holder; null when absent.
 inline const char* passName(const ref_shader& holder, bool vertex) noexcept
 {
     const Shader* shader = holder._get();
@@ -150,6 +157,7 @@ inline const char* passName(const ref_shader& holder, bool vertex) noexcept
     return (raw != nullptr && raw[0] != '\0') ? raw : nullptr;
 }
 
+// Pass 0 of the first element of a shader holder; null when absent.
 inline const SPass* pass0(const ref_shader& holder) noexcept
 {
     const Shader* shader = holder._get();

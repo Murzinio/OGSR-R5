@@ -59,6 +59,7 @@ inline bool semanticNameEquals(const char* a, const char* b) {
     return *a == *b;
 }
 
+// Frozen 16-byte b0 for the UI shader: inverse target size and draw role.
 struct UiConstants {
     float invSize[2];
     uint32_t role;
@@ -66,11 +67,13 @@ struct UiConstants {
 };
 static_assert(sizeof(UiConstants) == 16u, "UiConstants must match the frozen 16-byte b0");
 
+// Uploaded UI image: texture plus its shader view.
 struct ImageGpu {
     ComPtr<ID3D11Texture2D> tex;
     ComPtr<ID3D11ShaderResourceView> srv;
 };
 
+// Checks the frozen 16-byte b0 layout (invSize@0, role@8, pad@12) on stage.
 inline bool reflectConstants(ID3D11ShaderReflection* refl, const char* stage) {
     D3D11_SHADER_DESC desc{};
     if (FAILED(refl->GetDesc(&desc))) {
@@ -119,6 +122,7 @@ inline bool reflectConstants(ID3D11ShaderReflection* refl, const char* stage) {
     return checkVar("invSize", 0u, 8u) && checkVar("role", 8u, 4u) && checkVar("pad", 12u, 4u);
 }
 
+// Checks the frozen vertex-shader contract: three inputs (position/color/texcoord) plus the b0 layout.
 inline bool reflectVs(ID3DBlob* vsBlob) {
     ComPtr<ID3D11ShaderReflection> refl;
     HRESULT hr = D3DReflect(vsBlob->GetBufferPointer(), vsBlob->GetBufferSize(), IID_PPV_ARGS(&refl));
@@ -149,6 +153,7 @@ inline bool reflectVs(ID3DBlob* vsBlob) {
     return reflectConstants(refl.Get(), "vs");
 }
 
+// Checks the frozen pixel-shader contract: b0 plus the float4 render target.
 inline bool reflectPs(ID3DBlob* psBlob) {
     ComPtr<ID3D11ShaderReflection> refl;
     HRESULT hr = D3DReflect(psBlob->GetBufferPointer(), psBlob->GetBufferSize(), IID_PPV_ARGS(&refl));
@@ -212,6 +217,7 @@ inline bool reflectPs(ID3DBlob* psBlob) {
     return reflectConstants(refl.Get(), "ps");
 }
 
+// Compiles the frozen UI shader, validates its reflection and creates shaders plus input layout; false logs LEVELUI error.
 inline bool compileShaders(ID3D11Device* device, ComPtr<ID3D11VertexShader>& vs,
     ComPtr<ID3D11PixelShader>& ps, ComPtr<ID3D11InputLayout>& layout) {
     constexpr UINT flags = D3DCOMPILE_ENABLE_STRICTNESS | D3DCOMPILE_OPTIMIZATION_LEVEL3;
@@ -356,6 +362,7 @@ inline bool resolveImage(ID3D11Device* device, const level_ui::Image& image,
     return true;
 }
 
+// Creates the 1x1 opaque-white texture bound for imageless (reticle) draws.
 inline bool makeWhiteDummy(ID3D11Device* device, ImageGpu& out) {
     const uint8_t white[4]{ 255u, 255u, 255u, 255u };
     D3D11_TEXTURE2D_DESC desc{};

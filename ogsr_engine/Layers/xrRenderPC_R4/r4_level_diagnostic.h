@@ -105,6 +105,7 @@ namespace detail {
 
 using Microsoft::WRL::ComPtr;
 
+// 80-byte b0 for the diagnostic shader: view-projection plus visual/material ids.
 struct alignas(16) LevelConstants {
     float vp[16];
     uint32_t visual;
@@ -122,12 +123,14 @@ static_assert(kTreeInstanceStride == 64u, "tree instance stride must be 64 bytes
 static_assert(sizeof(level_view::TreeInstance) == kTreeInstanceStride,
     "level_view::TreeInstance must be four float4 rows without padding");
 
+// One validated view draw with its resolved buffers.
 struct ResolvedDraw {
     ID3D11Buffer* vb = nullptr;
     ID3D11Buffer* ib = nullptr;
     level_view::Draw draw{};
 };
 
+// Diagnostic render targets (id/color/depth) plus staging textures for readback.
 struct Targets {
     ComPtr<ID3D11Texture2D> idTex;
     ComPtr<ID3D11Texture2D> colorTex;
@@ -140,6 +143,7 @@ struct Targets {
     ComPtr<ID3D11Texture2D> depthStaging;
 };
 
+// Compiled diagnostic pipeline: shaders, input layout, states and the constant buffer.
 struct Pipeline {
     ComPtr<ID3D11VertexShader> vs;
     ComPtr<ID3D11PixelShader> ps;
@@ -150,6 +154,7 @@ struct Pipeline {
     ComPtr<ID3D11Buffer> constantBuffer;
 };
 
+// RAII file handle.
 struct UniqueHandle {
     HANDLE handle = INVALID_HANDLE_VALUE;
     ~UniqueHandle() {
@@ -162,6 +167,7 @@ struct UniqueHandle {
     UniqueHandle& operator=(const UniqueHandle&) = delete;
 };
 
+// Checks one render-target/depth format for the required bind support; false logs a LEVELDRAW error.
 inline bool checkFormatSupport(ID3D11Device* device, DXGI_FORMAT fmt, UINT requiredFlags, const char* label) {
     UINT support = 0;
     const HRESULT hr = device->CheckFormatSupport(fmt, &support);
@@ -173,6 +179,7 @@ inline bool checkFormatSupport(ID3D11Device* device, DXGI_FORMAT fmt, UINT requi
     return true;
 }
 
+// Checks one cbuffer variable against its expected offset and size; false logs a LEVELDRAW error.
 inline bool checkShaderVar(
     ID3D11ShaderReflectionConstantBuffer* cb,
     const char* name,
@@ -192,6 +199,7 @@ inline bool checkShaderVar(
     return true;
 }
 
+// Validates the compiled diagnostic VS/PS reflection contract (inputs, outputs, b0 layout).
 inline bool validateShaderReflection(ID3DBlob* vsBlob, ID3DBlob* psBlob) {
     ComPtr<ID3D11ShaderReflection> vsRefl;
     HRESULT hr = D3DReflect(vsBlob->GetBufferPointer(), vsBlob->GetBufferSize(), IID_PPV_ARGS(&vsRefl));
@@ -258,6 +266,7 @@ inline bool validateShaderReflection(ID3DBlob* vsBlob, ID3DBlob* psBlob) {
     return true;
 }
 
+// Validates every view draw (buffer ids, bind flags, ranges) and resolves its buffers; false logs a LEVELDRAW error.
 inline bool validateDrawsAndResolveBuffers(
     const level_view::View& view,
     CRender& renderer,
@@ -326,6 +335,7 @@ inline bool validateDrawsAndResolveBuffers(
     return true;
 }
 
+// Creates the id/color/depth targets plus staging textures at width x height.
 inline bool createTargets(ID3D11Device* device, uint32_t width, uint32_t height, Targets& out) {
     if (!checkFormatSupport(device, DXGI_FORMAT_R32_UINT, D3D11_FORMAT_SUPPORT_RENDER_TARGET, "id") ||
         !checkFormatSupport(device, DXGI_FORMAT_R8G8B8A8_UNORM, D3D11_FORMAT_SUPPORT_RENDER_TARGET, "color") ||
@@ -399,6 +409,7 @@ inline bool createTargets(ID3D11Device* device, uint32_t width, uint32_t height,
     return true;
 }
 
+// Compiles the diagnostic shader, validates reflection and creates the pipeline; false logs a LEVELDRAW error.
 inline bool createPipeline(ID3D11Device* device, Pipeline& out) {
     constexpr UINT compileFlags = D3DCOMPILE_ENABLE_STRICTNESS | D3DCOMPILE_OPTIMIZATION_LEVEL3;
     const size_t sourceLen = sizeof(level_diag::source) - 1u;
@@ -500,6 +511,7 @@ inline bool createPipeline(ID3D11Device* device, Pipeline& out) {
     return true;
 }
 
+// Copies a 4-bytes-per-pixel target to tight rows in outBytes (no pitch padding).
 inline bool readbackTight4Bpp(
     ID3D11DeviceContext* immCtx,
     ID3D11Texture2D* srcTex,
@@ -537,6 +549,7 @@ inline bool readbackTight4Bpp(
     return true;
 }
 
+// Joins dir and filename with exactly one separator.
 inline std::wstring joinPath(const std::wstring& dir, const wchar_t* filename) {
     if (dir.empty()) return std::wstring(filename);
     const wchar_t back = dir.back();
@@ -546,6 +559,7 @@ inline std::wstring joinPath(const std::wstring& dir, const wchar_t* filename) {
     return dir + L"\\" + filename;
 }
 
+// Writes size bytes to a new file (fails when the file exists); false logs a LEVELDRAW error.
 inline bool writeNewFile(const std::wstring& path, const void* data, size_t size, const char* label) {
     UniqueHandle file;
     file.handle = CreateFileW(
@@ -701,6 +715,7 @@ inline bool validateSurfaceConstants(ID3D11ShaderReflection* refl, const char* s
         checkShaderVar(cb, "padAmbient", 172u, 4u);
 }
 
+// Validates the compiled surface VS/PS reflection contract.
 inline bool validateSurfaceShaderReflection(ID3DBlob* vsBlob, ID3DBlob* psBlob) {
     ComPtr<ID3D11ShaderReflection> vsRefl;
     HRESULT hr = D3DReflect(vsBlob->GetBufferPointer(), vsBlob->GetBufferSize(), IID_PPV_ARGS(&vsRefl));
@@ -843,6 +858,7 @@ inline bool validateSkyShaderReflection(ID3DBlob* vsBlob, ID3DBlob* psBlob) {
     return true;
 }
 
+// Compiles the surface shader (plus the tree variant when foliage) and creates the pipeline; false logs a LEVELDRAW error.
 inline bool createSurfacePipeline(ID3D11Device* device, SurfacePipeline& out, bool foliage, bool lit) {
     constexpr UINT compileFlags = D3DCOMPILE_ENABLE_STRICTNESS | D3DCOMPILE_OPTIMIZATION_LEVEL3;
     const size_t sourceLen = sizeof(level_surface::source) - 1u;
@@ -1597,6 +1613,7 @@ inline bool submitSurface(const level_view::View& view, CRender& renderer) {
     return true;
 }
 
+// Replays the captured static view through the diagnostic pipeline and writes the id/color receipts; surface/foliage views take the surface path.
 inline bool submit(const level_view::View& view, CRender& renderer) {
     // N4 M2: the loaded surface catalog is the mode signal for both adapters;
     // the world then renders through the shared reduced surface shader. Every

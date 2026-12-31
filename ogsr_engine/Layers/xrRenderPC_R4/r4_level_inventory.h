@@ -73,20 +73,29 @@ extern bool active; // true only with -r4_level_inventory (and its prerequisites
 // True when the diagnostic is requested and valid. Safe to call at load time.
 bool enabled();
 // Loader adapter. Counts are reset by unload(); set indexes with alternate=false/true.
+// Declares how many vertex buffers the load will register in the normal (alternate=false) or X (true) set.
 void beginVertexBuffers(bool alternate, uint32_t count);
+// Declares how many index buffers the load will register in the normal or X set.
 void beginIndexBuffers(bool alternate, uint32_t count);
+// Registers vertex buffer id with its portable layout in the normal or X set.
 void vertexBuffer(bool alternate, uint32_t id, const VertexLayout& layout);
+// Registers index buffer id with its index count in the normal or X set.
 void indexBuffer(bool alternate, uint32_t id, uint32_t indexCount);
+// Registers level shader id with its debug name.
 void shader(uint32_t id, const char* name);
+// Registers a level visual's metadata under its render key.
 void visual(const void* key, const VisualMeta& meta);
+// Drops all registered buffers, shaders and visuals; counts restart at the next load.
 void unload();
 // Called by a visual's Render for the context that is drawing it.
 void select(unsigned contextId, const Selection& s);
 // Capture-side helpers (used by r4_draw_capture.cpp and r4_casters.cpp, main thread).
+// Looks up a visual's metadata by render key; null when never registered.
 const VisualMeta* find(const void* key);
 void beginBlock(const char* kind, unsigned frame);   // prints "LEVELINV begin <kind> <frame> <visuals>"
 // Writes the fields after the caller's own prefix: level type shader set vb ib baseV startI count
 // lod lodCount winOffset winVerts winTris range; "-" = unknown, range = ok|bad|unk.
 void describe(char* buf, size_t n, const void* visual, const Selection& sel, unsigned baseV, unsigned startI, unsigned count);
+// Prints the block end line with the shaders-used and buffer counts for the block; draw blocks also report buffers.
 void endBlock(const char* kind, unsigned frame, unsigned count); // shaders used, buffers (draw only), end line
 }
