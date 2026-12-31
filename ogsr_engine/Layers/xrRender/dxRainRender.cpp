@@ -29,12 +29,13 @@ void dxRainRender::Copy(IRainRender& _in) { *this = *smart_cast<dxRainRender*>(&
 
 void dxRainRender::Render(CBackend& cmd_list, CEffect_Rain & owner)
 {
-    // Reference mode: one row for this view on every exit.
+    // Accumulates the visible rain geometry for the reference replay row.
     struct Trace
     {
         CEffect_Rain& owner;
         CEffect_Rain::ReferenceView view{};
         const bool on{ImmersionReplay::ReferenceActive()};
+        // Emits the view's row at scope exit, including when it drew no rain.
         ~Trace()
         {
             if (on)

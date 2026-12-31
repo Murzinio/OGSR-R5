@@ -4,7 +4,7 @@
 
 class dxRainRender : public IRainRender
 {
-    friend struct level_storm_access; // native harvest (W5)
+    friend struct level_storm_access; // Native rain capture reads the R4 splash model.
 
 public:
     dxRainRender();

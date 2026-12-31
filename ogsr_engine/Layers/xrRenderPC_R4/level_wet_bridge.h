@@ -1,5 +1,5 @@
 // R4 render_rain (the rain occlusion map) harvested for the native-only view, plus
-// the constants of CRenderTarget::draw_rain. Author: Claude Sonnet 5.6.
+// the constants of CRenderTarget::draw_rain.
 // -level_wet_omit: the omit negative (harvest runs, the passes are not recorded).
 #pragma once
 #include "../../Include/r5_diag_gate.h"
@@ -37,6 +37,7 @@ inline void harvest(CRender& renderer, render_rain& rain, u32 dev, u32 play, boo
     {
         CRender& renderer;
         render_rain& rain;
+        // Returns the R4 rain phase to its inactive state on every exit.
         ~Park()
         {
             renderer.release_context(rain.context_id);

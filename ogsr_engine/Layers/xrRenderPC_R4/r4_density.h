@@ -8,6 +8,7 @@
 #include "../../Include/r4_stationary.h"
 
 namespace r4density {
+// Reads the process-wide replay multiplier: 1, 2, 4 or 8, or zero when disabled.
 inline unsigned factor() {
     static const unsigned value = [] {
         wchar_t text[8]{};
@@ -24,6 +25,7 @@ inline unsigned factor() {
 // One writer per (view,cascade) between frame joins. Flush on the main
 // thread after all command lists have played, outside the timed interval.
 inline unsigned visits[256][2][4]{};
+// Logs the measured draw counts once the owning frame has joined the sun jobs.
 inline void finish(unsigned frame) {
     if (!factor() || !r4_stationary::startFrame || frame - r4_stationary::startFrame != 325) return;
     for (unsigned i = 0; i != 256; ++i)
@@ -35,17 +37,20 @@ inline void finish(unsigned frame) {
 }
 struct Scope;
 inline thread_local Scope* active = nullptr;
+// Tracks the original indexed calls for one graph on its recording thread.
 struct Scope {
     Scope* previous;
     unsigned frame, multiplier, calls = 0;
     bool pip, normal = false;
     int cascade;
+    // Installs the graph in thread-local state during the capture window.
     Scope(unsigned f, bool p, int c)
         : previous(active), frame(f), multiplier(factor()), pip(p), cascade(c) {
         active = multiplier && r4_stationary::startFrame &&
             f >= r4_stationary::startFrame && f - r4_stationary::startFrame < 400 ? this : nullptr;
     }
     Scope(const Scope&) = delete;
+    // Restores the enclosing graph and publishes this graph's count in its view and cascade slot.
     ~Scope() {
         active = previous;
         if (multiplier && r4_stationary::startFrame) {
@@ -57,6 +62,7 @@ struct Scope {
         }
     }
 };
+// Repeats an eligible indexed call on the same context immediately after the original.
 inline void extra(ID3D11DeviceContext* ctx, unsigned count, unsigned start, int base) {
     if (!active || !active->normal) return;
     ++active->calls;

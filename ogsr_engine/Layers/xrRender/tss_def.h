@@ -40,6 +40,7 @@ public:
     void set_SAMP(u32 a, u32 b, u32 c);
     BOOL equal(SimulatorStates& S) const;
     void clear();
+    // Visits the stored state records in order for diagnostics without applying them.
     template <class F>
     void for_each(F f) const
     {

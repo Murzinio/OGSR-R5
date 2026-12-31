@@ -43,9 +43,8 @@ public:
 
     const char* GetLoadedName() const override { return loadedName.c_str(); }
 
-    // Native UI captures the actual bound frame, including a cached bind.
-    // Keep GetName() as the logical texture identity. Native-only sequences
-    // use their CPU frame index because no D3D11 view exists to compare.
+    // Returns the atlas name for the current UI bind, including cached binds.
+    // Native-only sequences use the CPU frame index. Returns nullptr when a frame cannot be resolved.
     const char* GetUiImageName() const
     {
         if (m_uiSeqFrame != static_cast<u32>(-1))
@@ -145,6 +144,7 @@ private:
     xr_vector<ID3DShaderResourceView*> srv_per_slice;
 
     // Sequence view data
+    // Stores a sequence image name, its size in pixels and its optional D3D11 view until unload.
     struct SequenceView
     {
         ID3DShaderResourceView* view{};

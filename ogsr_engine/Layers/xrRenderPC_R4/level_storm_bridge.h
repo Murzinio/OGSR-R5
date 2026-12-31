@@ -1,5 +1,5 @@
 // Harvests what CEnvironment::RenderLast draws (rain streaks and splashes, thunderbolt) for the
-// native-only view; the native path returns before render_forward. Author: Claude Sonnet 5.6.
+// native-only view; the native path returns before render_forward.
 // It runs R4's own simulation step and repeats dxRainRender / dxThunderboltRender.
 // -level_rain_streak_omit / -level_rain_splash_omit / -level_thunderbolt_omit: the
 // omit negatives (simulation still runs, only the draws are dropped).
@@ -23,10 +23,12 @@
 
 #include "../../xrGame/ImmersionReplay.h"
 
+// Reads the R4 rain and thunderbolt renderers' state to build CPU-owned geometry for native submission.
 struct level_storm_access
 {
     using Image = std::shared_ptr<const level_post_pp::NoiseImage>;
 
+    // Loads an effect texture as a shared CPU image for the native presenter.
     static Image load(const char* name)
     {
         static std::map<std::string, Image> cache;
@@ -38,6 +40,7 @@ struct level_storm_access
         return found->second;
     }
 
+    // Counts emitted rain streaks and splash instances for one view.
     struct RainCounts
     {
         std::uint32_t streaks = 0, splashes = 0;
@@ -70,6 +73,7 @@ struct level_storm_access
             const bool pip;
             CEffect_Rain::ReferenceView view{};
             const bool on{ImmersionReplay::ReferenceActive()};
+            // Publishes the collected rain evidence when the view returns, including early exits.
             ~Trace()
             {
                 if (on)
@@ -157,6 +161,7 @@ struct level_storm_access
         return counts;
     }
 
+    // Builds visible rain streak vertices from the R4 particle positions and camera axes.
     static std::uint32_t streaks(level_storm::Frame& frame, const CEffect_Rain& rain,
         const level_storm::RainSetup& setup, bool omit, CEffect_Rain::ReferenceView* trace)
     {
@@ -285,6 +290,7 @@ struct level_storm_access
     }
 
 private:
+    // Transfers one transformed R4 detail model into the thunderbolt draw stream.
     static void append(level_storm::Frame& frame, IRender_DetailModel* model, Fmatrix& xform,
         u32 color, u32 indexOffset, float dv)
     {

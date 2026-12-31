@@ -1,6 +1,5 @@
 // Native-only engine wallmarks (R4's CWallmarksEngine::Render without D3D11):
 // ages the marks and hands their triangles to the D3D12 pass.
-// Author: Claude Sonnet 5.6 (Claude Code).
 #pragma once
 #include "../../Include/r5_diag_gate.h"
 
@@ -22,6 +21,7 @@ namespace level_dynamic_wallmark_bridge
 {
 namespace detail
 {
+// Reports each wallmark omission reason and name once per process.
 inline void omitOnce(const char* reason, const char* name)
 {
     static std::unordered_set<std::string> logged;
@@ -88,6 +88,7 @@ inline bool describe(Shader* shader, level_dynamic_wallmark::Batch& batch)
 }
 } // namespace detail
 
+// Collects R4 wallmark triangles for the current native view and ages the marks on the main view only.
 inline void harvest(CWallmarksEngine& engine, u32 play, bool pip)
 {
     // Local: the batches hold ref_shader. A static one released them from the

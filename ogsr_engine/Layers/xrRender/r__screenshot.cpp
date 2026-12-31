@@ -48,7 +48,7 @@ void CRender::ScreenshotImpl(ScreenshotMode mode, LPCSTR name)
     //else
     if (HW.nativeOnly)
     {
-        // No R4 base target: take the last presented image from the D3D12 side.
+        // Native-only has no R4 base target. Use the last D3D12 present retained for capture.
         std::vector<unsigned char> pixels;
         unsigned width = 0, height = 0;
         DXGI_FORMAT format = DXGI_FORMAT_UNKNOWN;
@@ -146,6 +146,7 @@ void CRender::ScreenshotImpl(ScreenshotMode mode, LPCSTR name)
                 {
                     fs->w(SavedBlob.GetBufferPointer(), SavedBlob.GetBufferSize());
                     FS.w_close(fs);
+                    // Evict the cached thumbnail after the replacement file is closed.
                     level_ui_images::invalidateSave(name);
                 }
             }

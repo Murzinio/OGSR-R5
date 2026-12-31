@@ -1,10 +1,10 @@
 #pragma once
-// N8 M2 2C: opt-in (-m2c_models) own-buffer comparison on two real OGF assets,
+// Opt-in (-m2c_models) own-buffer comparison on two real OGF assets,
 // one non-skinned and one skinned: what the engine loader keeps (or uploaded)
 // against bytes read by this file's own chunk walker. Load, unload, reload.
 // Uses CModelPool::Instance_Load from a reader, so no game object is needed.
 // -m2c_neg_model hands the loader one altered vertex byte per part on the reload.
-// Claude Sonnet 5.6 (Claude Code). Included only by m2c_catalog.h.
+// Included only by m2c_catalog.h.
 
 #include "FHierrarhyVisual.h"
 #include "FSkinned.h"
@@ -13,6 +13,7 @@
 
 namespace m2c
 {
+// Stores the reference vertex and index spans within the OGF bytes retained by the caller.
 struct ModelPart
 {
     u32 type{}, vcount{}, icount{}, links{}; // links 0: not skinned
@@ -40,6 +41,7 @@ inline bool findChunk(const u8* file, std::size_t from, std::size_t size, u32 id
     return false;
 }
 
+// Extracts a mesh part's vertex and index payload spans from the OGF chunks.
 inline bool parsePart(const u8* file, std::size_t from, std::size_t size, ModelPart& part)
 {
     std::size_t at, bytes;
@@ -63,6 +65,7 @@ inline bool parsePart(const u8* file, std::size_t from, std::size_t size, ModelP
     return part.vcount && part.icount && part.links <= 4 && part.ibBytes + 4 <= bytes && part.vbBytes % part.vcount == 0;
 }
 
+// Finds the mesh parts in a standalone or hierarchical OGF asset.
 inline bool parseModel(const xr_vector<u8>& file, xr_vector<ModelPart>& parts)
 {
     std::size_t at, bytes;
@@ -86,7 +89,8 @@ inline bool parseModel(const xr_vector<u8>& file, xr_vector<ModelPart>& parts)
     return !parts.empty();
 }
 
-inline std::uint64_t fnv1a(const void* data, std::size_t size) // Matches tools/ogf_ref.py.
+// Hashes a byte span with the same digest as the independent OGF reference tool.
+inline std::uint64_t fnv1a(const void* data, std::size_t size)
 {
     std::uint64_t hash = 0xcbf29ce484222325ull;
     for (std::size_t i = 0; i < size; ++i)
@@ -94,7 +98,7 @@ inline std::uint64_t fnv1a(const void* data, std::size_t size) // Matches tools/
     return hash;
 }
 
-// R4 and hybrid: the bytes of a created D3D11 buffer.
+// Copies a legacy D3D11 buffer through staging for comparison with the OGF payload.
 inline bool readBuffer(ID3DBuffer* source, xr_vector<u8>& out)
 {
     out.clear();

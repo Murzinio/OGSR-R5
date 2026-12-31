@@ -36,12 +36,11 @@ private:
     u32 m_iMaxVerts;
     u32 vOffset;
 
-    // 2E: capture-only batch (no D3D11 vertex lock or draw).
+    // Capture-only batches write into CPU scratch for the native presenter.
     bool m_captureOnly{};
     xr_vector<u8> m_scratch;
 
-    // Native-only world-space batch (bullet tracers): CPU scratch, drawn by the
-    // D3D12 presenter. Any other world-space draw still stops.
+    // Submits a captured world-space tracer batch from CPU scratch to the native presenter.
     void submitWorldBatch(std::ptrdiff_t count);
     bool m_worldCapture{};
     bool m_worldIdentity{true};

@@ -1,12 +1,12 @@
 #pragma once
 
 // Independent read-only observer for the exact -level_live_control diagnostic
-// (N3 control worker; requires -level_catalog; R4-only by inclusion site). It
+// (requires -level_catalog; wired only into R4). It
 // watches the existing r4draw hooks (begin/graph/leaf/indexed/submitted/
 // endLeaf/endGraph/cancel) that the immediate context already issues outside
-// every N0 active gate; the owning r4_draw_capture.cpp taps them before those
-// gates, so observation works without any capture, replay or one-shot flag and
-// never touches N0 state, the live producer, or submissions.
+// legacy capture gates in r4_draw_capture.cpp, so observation works without a
+// capture, replay or one-shot request and
+// never modifies legacy capture state, the live producer, or submissions.
 //
 // Scope: the static graph of each real R4 view (graph(false)..endGraph on the
 // immediate context, PHASE_NORMAL normal set; no dynamic, no shadow, no
@@ -17,7 +17,7 @@
 //     14695981039346656037, prime 1099511628211, level_catalog::Fnv1a64) over
 //     the concatenation of 10 uint32 little-endian words per selected draw in
 //     submission order: ordinal visual material vb ib stride baseVertex
-//     vertexCount firstIndex indexCount — the dense N3 word schema, ordinals
+//     vertexCount firstIndex indexCount, with dense ordinals
 //     starting at 0 among selected draws of this graph.
 //   - progressive: catalog-verified type 2, pass 0, normal set slide-window
 //     draws, all materials. FNV1a64 over 6 uint32 LE words per actual call in
@@ -38,17 +38,17 @@
 // pass 0 default/ leaf or a type 2 pass 0 leaf that ends without any indexed
 // call is missing evidence and fails the graph.
 //
-// N4 M2 surface mode (-level_surface with -level_materials and live_control):
+// Surface mode (-level_surface with -level_materials and live_control):
 // when the caller activates setSurface, the selected digest extends to type 0
 // all materials and adds each actual nonempty type 2 call as a full 10-word
 // row using the vertex count every window sharing the drawn span agrees on
 // (level_live::windowVertsForSpan, the same rule the producer selects with);
 // zero-triangle calls stay progressive-only. The progressive digest keeps all
-// calls including empty windows, exactly as in N3. A surface request without
+// calls including empty windows. A surface request without
 // an active surface catalog fails every static graph with
-// level_surface_not_ready instead of silently reporting the N3 scope.
+// level_surface_not_ready instead of reporting only the default-material scope.
 //
-// M2 surface cordon: in surface mode a type 0 leaf whose catalog shader has
+// In surface mode a type 0 leaf whose catalog shader has
 // the exact "flora\\leaf_wave/" prefix and whose catalog normal VB carries the
 // one known incompatible layout (the 32-byte static block with Color4x8
 // COLOR0 at 24 and Short2 TEXCOORD0 at 28, none of the v_tree instance rows
@@ -58,10 +58,9 @@
 // ending without an indexed call is expected (no error, no digest row, no
 // LEVELMISSED), while any indexed call fails the graph with
 // unexpected_indexed_tree_layout. Every leaf without the proven conflict
-// keeps the missing-call failure unchanged; N3 (non-surface) behavior is
-// untouched.
+// keeps the missing-call failure.
 //
-// N4 M3 foliage issue observation (-level_foliage live_control only): the
+// Foliage issue observation (-level_foliage live_control only): the
 // static-graph instanced tree draws carry no leaf bracket, so the selected /
 // progressive machinery above never sees them. They are observed instead by
 // matching taps on the existing r4draw hooks: the instanced indexed() call
@@ -86,8 +85,7 @@
 // ordinal, visual, material, vb, ib, stride, baseVertex, vertexCount,
 // firstIndex, indexCount) into the existing selected digest at its actual
 // call position. Zero-triangle windows are verified, counted in zeroTriangles
-// and excluded from both digests, matching the producer's skip. The M2
-// surface cordon for the incompatible non-instanced flora leaf layout on
+// and excluded from both digests, matching the producer's skip. The surface exclusion for the incompatible non-instanced flora leaf layout on
 // MT_NORMAL is untouched: those leaves still draw nothing and stay outside
 // this path (they render non-instanced inside leaf brackets). endGraph emits
 // one independent TreeReport per observed foliage static graph (formatted as
@@ -106,7 +104,6 @@
 //
 // This header is engine-independent (standard library + level_catalog.h) so
 // the digest and verification logic can be exercised by standalone CPU checks.
-// Implementation: GLM 5.3 Flash (Z.ai).
 
 #include <cstddef>
 #include <cstdint>
@@ -124,8 +121,10 @@ namespace r4live {
 // live buffer containers; standalone checks provide their own table. An id
 // with no slot or a different pointer returns false.
 struct Evidence {
+    // Checks a normal-buffer catalog id against the actual binding for either buffer kind.
     virtual bool normalVbMatches(uint32_t id, const void* ptr) const = 0;
     virtual bool normalIbMatches(uint32_t id, const void* ptr) const = 0;
+    // Allows implementations to be destroyed through the evidence interface.
     virtual ~Evidence() = default;
 };
 
@@ -179,9 +178,12 @@ struct TreeReport {
 
 enum class Kind : uint8_t { Idle, Selected, Progressive, TreeExcluded };
 
+// Checks R4's immediate static-graph draw hooks against the level catalog without modifying submissions.
 class Observer {
 public:
+    // Borrows the buffer resolver supplied by the owning translation unit.
     void setEvidence(const Evidence* evidence) { evidence_ = evidence; }
+    // Controls whether the following view and graph hooks collect evidence.
     void setEnabled(bool on) { enabled_ = on; }
     bool enabled() const { return enabled_; }
     // Surface mode: active extends the selected scope; a request without an
@@ -407,6 +409,7 @@ public:
         return true;
     }
 
+    // Opens a new view and saves a failure report if an earlier graph was left open.
     void beginFrame(uint32_t dev, bool pip) {
         if (!enabled_) return;
         discardPending();
@@ -452,6 +455,7 @@ public:
         if (surfaceRequired_ && !surface_) fail("level_surface_not_ready");
     }
 
+    // Starts the pass-zero catalog classification for an observed static leaf.
     void leaf(const void* visual, unsigned passIndex, bool normal) {
         if (!enabled_ || !inGraph_ || !graphStatic_) return;
         inLeaf_ = true;
@@ -464,12 +468,13 @@ public:
         resolveLeaf();
     }
 
+    // Checks actual non-instanced draw arguments for the selected or progressive leaf.
     void indexed(const void* vb, const void* ib, unsigned stride, unsigned topology,
         unsigned baseV, unsigned startI, unsigned indexCount, bool instanced) {
         if (!enabled_ || !inGraph_ || !graphStatic_ || !inLeaf_) return;
         leafGotIndexed_ = true;
         if (error_ || leafKind_ == Kind::Idle) return;
-        // M2 surface cordon: an excluded tree-layout leaf must never draw.
+        // A leaf with the incompatible tree layout must issue no indexed call.
         if (leafKind_ == Kind::TreeExcluded) { fail("unexpected_indexed_tree_layout"); return; }
         if (topology != 4u) { fail("unsupported_topology"); return; }
         if (instanced) { fail("instanced_draw"); return; }
@@ -477,11 +482,13 @@ public:
         else verifyProgressive(vb, ib, stride, baseV, startI, indexCount);
     }
 
+    // Counts a submitted draw while the observed static graph is open.
     void submitted() {
         if (!enabled_ || !inGraph_ || !graphStatic_) return;
         ++submittedCount_;
     }
 
+    // Closes the leaf and preserves its catalog ids if a required indexed call was missing.
     void endLeaf() {
         if (!enabled_ || !inGraph_ || !graphStatic_ || !inLeaf_) return;
         // The surface cordon leaf is expected to end without a call; every
@@ -572,6 +579,7 @@ public:
 private:
     static constexpr size_t kMaxVisuals = 262144;
 
+    // Drops unread graph or foliage reports from the previous observation.
     void discardPending() {
         Report unused;
         takePending(unused);
@@ -596,6 +604,7 @@ private:
         pendingTreeValid_ = true;
         resetTreeGraphState();
     }
+    // Clears pending indexed evidence, collected batches and counts for a new graph.
     void resetTreeGraphState() {
         treePendingValid_ = false;
         treePendingConfirmed_ = false;
@@ -603,6 +612,7 @@ private:
         treeInstanceCount_ = 0;
         treeZeroTriangles_ = 0;
     }
+    // Snapshots the foliage counts and hashes the instance batches in submission order.
     TreeReport treeReportState() const {
         TreeReport r;
         r.valid = true;
@@ -616,20 +626,24 @@ private:
         r.digest = level_foliage::hash(treeBatches_);
         return r;
     }
+    // Keeps an interrupted graph's report for the caller to consume.
     void stashPending() {
         pending_ = makeReport();
         pendingValid_ = true;
     }
+    // Closes graph and leaf tracking before any further draw hooks are accepted.
     void closeGraph() {
         inGraph_ = false;
         graphStatic_ = false;
         inLeaf_ = false;
         leafKind_ = Kind::Idle;
     }
+    // Closes any active graph and clears the view-open flag.
     void resetView() {
         closeGraph();
         inView_ = false;
     }
+    // Copies the graph counts, digests and first failure into a value report.
     Report makeReport() const {
         Report r;
         r.valid = true;
@@ -646,16 +660,19 @@ private:
         return r;
     }
 
+    // Keeps the first failure token for the current graph.
     void fail(const char* reason) {
         if (!error_) error_ = reason;
     }
 
+    // Looks up the current leaf by its resolved catalog index while the catalog is ready.
     const level_catalog::VisualEntry* leafEntry() const {
         const level_catalog::Catalog& cat = level_catalog::instance();
         if (!cat.ready || leafIndex_ >= cat.visuals.size()) return nullptr;
         return &cat.visuals[leafIndex_];
     }
 
+    // Matches the leaf's visual and shader to the supported catalog draw kinds.
     void resolveLeaf() {
         const auto it = visuals_.find(leafVisual_);
         if (it == visuals_.end()) { fail("visual_not_in_map"); return; }
@@ -668,9 +685,9 @@ private:
             if (!leafNormal_) { fail("type_disagreement"); return; }
             const std::string* name = cat.getShader(entry->shaderId);
             if (!name) { fail("shader_not_in_catalog"); return; }
-            // Surface mode selects every material; N3 keeps the default/ family.
+            // Observe all materials in surface mode and only default/ in the basic control.
             if (!surface_ && name->compare(0, 8, "default/") != 0) return; // not default/: excluded
-            // M2 surface cordon, identified locally from the catalog: a
+            // Identify the incompatible layout directly from the catalog: a
             // leaf_wave leaf on the known incompatible tree layout cannot
             // build the v_tree input layout in stock R4 and must produce no
             // indexed call. The leaf leaves the selected scope but stays
@@ -709,6 +726,7 @@ private:
         // Other visual types are out of observed scope (counted via submitted only).
     }
 
+    // Checks the position field required by the observed R4 static geometry layout.
     static bool hasPositionFloat3Stream0Offset0(const level_geometry::VertexLayout& layout) {
         if (layout.truncated || layout.elementCount > level_geometry::maxElements) return false;
         for (uint32_t i = 0; i < layout.elementCount; ++i) {
@@ -747,6 +765,7 @@ private:
         return color0 && shortUv;
     }
 
+    // Checks the normal buffer identities and full draw range before hashing a selected draw.
     void verifySelected(const void* vb, const void* ib, unsigned stride,
         unsigned baseV, unsigned startI, unsigned indexCount) {
         const level_catalog::Catalog& cat = level_catalog::instance();
@@ -794,6 +813,7 @@ private:
         ++selectedCount_;
     }
 
+    // Checks the actual index range against a catalog slide window before hashing the draw.
     void verifyProgressive(const void* vb, const void* ib, unsigned stride,
         unsigned baseV, unsigned startI, unsigned indexCount) {
         const level_catalog::Catalog& cat = level_catalog::instance();
@@ -828,7 +848,7 @@ private:
         }
         const level_catalog::IndexBufferMeta* ibMeta = cat.getIndexBuffer(false, ref.ibId);
         if (!ibMeta) { fail("ib_not_in_catalog"); return; }
-        // N3 review follow-up 1, two guards: the relative window (rel plus the
+        // Check both the relative window (rel plus the
         // triangle count) must sit inside the index buffer, and the widened
         // absolute end iBase + window.offset + 3*num_tris must sit inside it
         // too. The match above forces match->offset == rel and
@@ -901,7 +921,7 @@ private:
     std::unordered_map<const void*, uint32_t> visuals_;
     Report pending_{};
     bool pendingValid_ = false;
-    // Foliage issue observation (N4 M3): pending instanced indexed evidence
+    // Pending instanced indexed evidence
     // plus the per-graph batch list hashed at report time with the shared
     // level_foliage helpers.
     bool foliage_ = false;

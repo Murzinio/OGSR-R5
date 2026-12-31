@@ -1,6 +1,6 @@
 #pragma once
 #include "../../Include/r5_diag_gate.h"
-// N6 M1 opaque control (-level_opaque_control, diagnostic only).
+// R4 opaque-pass control (-level_opaque_control, diagnostic only).
 // Included from R4 translation units after stdafx.h.
 //
 // Opt-in ONLY under the exact token chain
@@ -31,6 +31,7 @@ extern ENGINE_API int g_current_renderer;
 namespace level_opaque_control
 {
 
+// Holds process-wide configuration and one-shot diagnostic flags.
 struct State
 {
     bool parsed = false;
@@ -40,12 +41,14 @@ struct State
     bool markerLogged = false;
 };
 
+// Returns the shared state for the R4 scheduling and rendering gates.
 inline State& state()
 {
     static State s;
     return s;
 }
 
+// Reports the first malformed or unsupported diagnostic request.
 inline void fail(const char* token)
 {
     State& s = state();

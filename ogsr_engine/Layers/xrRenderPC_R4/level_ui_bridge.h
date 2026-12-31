@@ -2,11 +2,11 @@
 #include "../../Include/r5_diag_gate.h"
 
 #include "../../Include/level_peaks.h"
-// N6 M4 UI capture bridge (worker H). Included from xrRenderDX10/dx10HW.cpp
+// UI capture bridge. Included from xrRenderDX10/dx10HW.cpp
 // only, after stdafx.h and r5_device.h context; never from xrGame (which
 // sees only the portable level_ui_tap.h) and never from a backend header.
 //
-// The N7 interactive mode uses live HUD draws without sampling or replay.
+// Interactive mode uses live HUD draws without sampling or replay.
 // The reference mode below retains its archive and playback checks.
 // Mode: exact -r5_native -level_live -level_live_no_import -level_hands
 // -immersion_reference plus -level_ui_dir <existing empty absolute UTF-16
@@ -21,17 +21,17 @@
 // Lifetime: game() arms at CLevel::OnRender right before HUD().RenderUI(),
 // menu() arms in CMainMenu::OnRender right before DoRenderDialogs(). Diagnostic
 // captures require active reference playback outside the interactive preview;
-// native-only production captures do not. D submits batches in actual RCache
-// issue order. CHW::PresentSwapChain routes the R5 present through present(),
-// which hands A the non-null Frame/Result pair (null pair otherwise), then
-// finishPresent() validates issuance and archives/logs diagnostic frames only.
+// native-only production captures do not. The render path submits batches in RCache
+// issue order. CHW::PresentSwapChain routes R5 presentation through present(),
+// which passes the Frame/Result pair to the presenter when a frame is open.
+// finishPresent() validates issuance and logs or archives diagnostic frames.
 // The open frame's device id is verified unchanged at present; nested begins,
 // stray submits and bypassed presents fail loudly. Inactive or no-world
 // prelevel loading never arms a diagnostic capture; native production loading
 // UI is still collected and presented.
 //
 // Samples (device frames in -level_ui_frames) run the isolated D3D11
-// reference (C's r4diag::ui::render over A's before pixels) and are
+// reference (r4diag::ui::render over the presenter's before pixels) and are
 // archived under -level_ui_dir as d<dev>/{draws.bin,before.raw,after.raw,
 // reference.raw} plus root images/<hash16>.rgba per distinct image hash
 // (byte-compared dedup, no overwrites, nothing outside the private root).
@@ -43,10 +43,9 @@
 // (LEVELUIREF <dev> <issued> <issuedDigest16>). The full selected list is
 // required before clean shutdown (checked in CHW::DestroyDevice).
 //
-// Threading: collecting() may be called from G's video decoder thread, so
+// Threading: collecting() may be called from a video decoder thread, so
 // flag parsing is mutex-guarded (double-checked) and the cross-thread
 // flags are atomic; all capture mutation stays on the main thread.
-// Author (N6 M4 UI capture): Muse Code (muse-spark-1.3)
 
 #include <algorithm>
 #include <atomic>
@@ -78,6 +77,7 @@ namespace level_ui_bridge {
 
 constexpr uint32_t kMaxUiFrames = 64u;
 
+// Owns the open and pending UI captures. Atomic flags are visible to capture-status readers.
 struct State {
     std::atomic<bool> parsed{false};
     std::atomic<bool> enabled{false};
@@ -103,16 +103,19 @@ struct State {
     level_ui::Frame pdaFrame{};
 };
 
+// Returns the process-wide UI capture state shared by the tap and presentation hooks.
 inline State& state() {
     static State s;
     return s;
 }
 
+// Serializes the first configuration read across the render and video threads.
 inline std::mutex& initMutex() {
     static std::mutex m;
     return m;
 }
 
+// Latches the first capture failure, discards pending frame data and reports a fatal error.
 inline void fail(const char* token) {
     State& s = state();
     if (s.failed.exchange(true))
@@ -140,6 +143,7 @@ inline bool parseNegative(r5_ui_neg::Options& out) {
     return ok;
 }
 
+// Parses the capture request once and publishes the configuration after validation.
 inline void initOnce() {
     State& s = state();
     if (s.parsed.load(std::memory_order_acquire))
@@ -358,10 +362,12 @@ inline bool armed() {
     return (s.enabled.load() || HW.nativeOnly) && !s.failed.load();
 }
 
+// Returns whether the active capture requested the movie-freeze diagnostic.
 inline bool freezeMovies() {
     return armed() && state().neg.freeze;
 }
 
+// Checks whether the armed capture is accepting draws for an open frame.
 inline bool captureOpen() {
     initOnce();
     const State& s = state();
@@ -376,6 +382,7 @@ inline bool exitMenuOptIn() {
     return s.enabled.load() && !s.failed.load() && s.exitMenu.load();
 }
 
+// Opens a game or menu capture for this device frame, or joins an existing mergeable capture.
 inline void beginFrame(bool menu) {
     initOnce();
     State& s = state();
@@ -409,6 +416,7 @@ inline void beginPda() {
     beginFrame(false);
     state().pdaOpen = state().open.load();
 }
+// Moves the open PDA draws out of the display stream and tags them with the current device frame.
 inline void endPda() {
     State& s = state();
     if (!s.pdaOpen)
@@ -460,6 +468,7 @@ inline bool submitCheck() {
     return true;
 }
 
+// Appends a draw in issue order after checking that the frame capture is open.
 inline void submitDraw(level_ui::Draw&& draw) {
     if (!submitCheck())
         return;
@@ -467,6 +476,7 @@ inline void submitDraw(level_ui::Draw&& draw) {
     state().draws.push_back(std::move(draw));
 }
 
+// Returns the archive slot for this device frame, or -1 for an unsampled frame.
 inline int selectedIndex(uint32_t dev) {
     const State& s = state();
     for (uint32_t i = 0; i < s.selectedCount; ++i) {
@@ -477,7 +487,7 @@ inline int selectedIndex(uint32_t dev) {
 }
 
 // CHW::PresentSwapChain R5 path: route the present through here so the open
-// capture's Frame/Result pair reaches A's five-argument present().
+// capture's Frame/Result pair reaches the native presenter.
 inline HRESULT present(IDXGISwapChain3* chain, unsigned syncInterval, unsigned presentFlags) {
     initOnce();
     State& s = state();
@@ -525,6 +535,7 @@ inline HRESULT present(IDXGISwapChain3* chain, unsigned syncInterval, unsigned p
     return r5::present(chain, syncInterval, presentFlags, &s.pendingFrame, &s.pendingResult, pda);
 }
 
+// Writes one archive file with exclusive creation and reports whether all bytes were written.
 inline bool writeFile(const std::wstring& path, const void* data, size_t size) {
     HANDLE h = CreateFileW(
         path.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
@@ -540,6 +551,7 @@ inline bool writeFile(const std::wstring& path, const void* data, size_t size) {
     return ok;
 }
 
+// Formats a 64-bit image hash as the fixed-width lowercase archive key.
 inline std::wstring hashName(uint64_t hash) {
     std::string narrow;
     level_live::appendDigest(narrow, hash);
@@ -712,7 +724,7 @@ inline void bypassPresent() {
 }
 
 // End of CHW::DestroyDevice: requires the full selected list before a clean
-// shutdown, then drops the shared image cache (G).
+// shutdown, then drops the shared image cache.
 inline void onDeviceDestroy() {
     State& s = state();
     if (s.enabled.load() && !s.failed.load() && s.archivedCount != s.selectedCount) {

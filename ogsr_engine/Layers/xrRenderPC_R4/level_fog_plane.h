@@ -2,6 +2,8 @@
 // Shared R4 fog_plane calculation. The active transform differs for HUD leaves.
 namespace level_particle_bridge
 {
+// Computes R4's fog_plane constant from the active world or HUD transform and fog range.
+// Returns false when the environment or finite coefficients are unavailable.
 inline bool copyFogPlane(const Fmatrix& matrix, float out[4])
 {
     if (g_pGamePersistent == nullptr ||

@@ -8,7 +8,8 @@
 
 void CResourceManager::reset_begin()
 {
-    if (HW.noLegacy) // would recreate D3D11 state objects and buffers
+    // The native reset path has no legacy resources for this teardown to release.
+    if (HW.noLegacy)
     {
         r5_audit::emitStop([](const char* line) { Msg("%s", line); }, "device_reset");
         return;
@@ -37,7 +38,8 @@ bool cmp_rt(const CRT* A, const CRT* B) { return A->_order < B->_order; }
 
 void CResourceManager::reset_end()
 {
-    if (HW.noLegacy) // would recreate D3D11 state objects and buffers
+    // D3D11 stream and state reconstruction is unavailable on the native reset path.
+    if (HW.noLegacy)
     {
         r5_audit::emitStop([](const char* line) { Msg("%s", line); }, "device_reset");
         return;

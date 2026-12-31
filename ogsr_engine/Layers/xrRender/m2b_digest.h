@@ -1,7 +1,6 @@
 #pragma once
 #include "../../Include/r5_diag_gate.h"
-// N8 M2 2B: opt-in (-m2b_digest) canonical blender/pass metadata log, identical
-// for R4, hybrid and no-legacy runs. Claude Sonnet 5.6 (Claude Code).
+// Logs canonical blender and pass metadata with -m2b_digest across R4, hybrid and native-only modes.
 // Included only by dxRenderDeviceRender.cpp.
 
 #include "ResourceManager.h"
@@ -14,15 +13,18 @@
 
 namespace m2b
 {
+// Tests an exact command-line switch for the probe.
 inline bool flag(const char* token) { return r5_diag_gate::has(token); }
 
+// Accumulates pass counts and a digest of formatted metadata for one probe.
 struct Digest
 {
     std::uint64_t hash{shader_stage::kHashSeed};
     u32 passes{}, tessPairs{}, flatPairs{}, corrupt{}, missing{}, skipped{};
     u32 pnPasses{}, pnClassified{}, pnBroken{};
-    bool log{true}; // false: hash only (the 2C material catalog)
+    bool log{true}; // The material catalog hashes rows without logging them.
 
+    // Hashes a formatted row even when individual row logging is disabled.
     void line(const char* format, ...)
     {
         char text[1024];
@@ -36,12 +38,14 @@ struct Digest
     }
 };
 
+// Returns the stage wrapper's name or a placeholder when no stage is bound.
 template <class T>
 const char* stageName(const T& stage)
 {
     return stage._get() && stage->cName.c_str() ? stage->cName.c_str() : "-";
 }
 
+// Records one pass in declaration order, checking its tessellation pair as the model bridge does.
 inline void digestPass(Digest& d, const char* shader, u32 element, u32 index, SPass* pass)
 {
     ++d.passes;
