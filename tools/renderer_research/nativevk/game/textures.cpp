@@ -1,5 +1,3 @@
-// Author: Amazon Ergo 1.0 (Bedrock US), approved Ergo worker A2.
-// Cube support: Claude Sonnet 5.6 (claude-sonnet-5-6, Claude Code).
 #include "textures.h"
 
 #include "buffers.h"
@@ -25,11 +23,13 @@ namespace
 
 using Clock = std::chrono::steady_clock;
 
+// Elapsed milliseconds from a steady-clock timestamp.
 double since(Clock::time_point start)
 {
     return std::chrono::duration<double, std::milli>(Clock::now() - start).count();
 }
 
+// Vulkan format, block geometry and compression flags for one image format.
 struct FormatInfo
 {
     VkFormat format;
@@ -40,12 +40,14 @@ struct FormatInfo
     bool requiresBC;
 };
 
+// Throws std::runtime_error carrying the message on a false condition.
 void check(bool condition, const char* message)
 {
     if (!condition)
         throw std::runtime_error(message);
 }
 
+// Maps a level texture format to its Vulkan format; unknown formats throw.
 FormatInfo describeFormat(level_texture::Format format)
 {
     using level_texture::Format;
@@ -82,11 +84,13 @@ FormatInfo describeFormat(level_texture::Format format)
     }
 }
 
+// True for non-zero powers of two.
 bool powerOfTwo(VkDeviceSize value)
 {
     return value != 0 && (value & (value - 1)) == 0;
 }
 
+// Rounds up to a multiple of the alignment; zero alignment throws.
 VkDeviceSize alignUp(VkDeviceSize value, VkDeviceSize alignment)
 {
     check(alignment != 0, "zero Vulkan copy alignment");
@@ -99,6 +103,7 @@ VkDeviceSize alignUp(VkDeviceSize value, VkDeviceSize alignment)
     return value + padding;
 }
 
+// Owned sampler; destroyed with the owner.
 struct SamplerOwner
 {
     SamplerOwner(VkDevice device, const VkSamplerCreateInfo& info) : device(device), info(info)
@@ -118,6 +123,7 @@ struct SamplerOwner
     VkSampler handle = VK_NULL_HANDLE;
 };
 
+// Transient upload command pool; destroyed with the owner.
 struct CommandPoolOwner
 {
     CommandPoolOwner(VkDevice device, uint32_t family) : device(device)
@@ -140,8 +146,10 @@ struct CommandPoolOwner
     VkCommandPool handle = VK_NULL_HANDLE;
 };
 
+// Owned upload fence; destroyed with the owner.
 struct FenceOwner
 {
+    // Creates the fence in the unsignalled state.
     explicit FenceOwner(VkDevice device) : device(device)
     {
         VkFenceCreateInfo info{VK_STRUCTURE_TYPE_FENCE_CREATE_INFO};
@@ -159,6 +167,7 @@ struct FenceOwner
     VkFence handle = VK_NULL_HANDLE;
 };
 
+// One leased primary command buffer; freed back to the pool on destruction.
 struct CommandBufferLease
 {
     CommandBufferLease(VkDevice device, VkCommandPool pool) : device(device), pool(pool)
@@ -183,8 +192,10 @@ struct CommandBufferLease
     VkCommandBuffer command = VK_NULL_HANDLE;
 };
 
+// One uploaded image: device image, memory and shader-readable view.
 struct Entry
 {
+    // Stores the device; the image is attached by the uploader.
     explicit Entry(VkDevice device) : device(device) {}
     ~Entry()
     {
@@ -203,6 +214,7 @@ struct Entry
     ImageKey key;
 };
 
+// Staging-buffer placement of one mip level: offset, row pitch and rows.
 struct MipPlacement
 {
     VkDeviceSize offset = 0;
@@ -212,12 +224,14 @@ struct MipPlacement
     uint32_t bufferRowLength = 0;
 };
 
+// Per-level staging placements with the total byte size.
 struct PackedLayout
 {
     std::vector<MipPlacement> mips;
     VkDeviceSize bytes = 0;
 };
 
+// Records one colour-aspect image layout transition over all mips and layers.
 void imageBarrier(VkCommandBuffer command, VkImage image, uint32_t mipCount,
     uint32_t layers, VkImageLayout oldLayout, VkImageLayout newLayout,
     VkPipelineStageFlags2 srcStage, VkAccessFlags2 srcAccess,
@@ -241,6 +255,7 @@ void imageBarrier(VkCommandBuffer command, VkImage image, uint32_t mipCount,
     vkCmdPipelineBarrier2(command, &dependency);
 }
 
+// A fresh FNV-1a 64 hasher over the packed image bytes.
 level_texture::detail::Fnv1a64 makeFnv()
 {
     return {};
@@ -248,25 +263,41 @@ level_texture::detail::Fnv1a64 makeFnv()
 
 } // namespace
 
+// Per-set upload state: device objects, staged entries and statistics.
 struct Textures::State
 {
+    // Validates handles and the device; builds samplers, pool and fence.
     State(VkPhysicalDevice physical, VkDevice device, VkQueue queue, uint32_t family,
         uint32_t count, const level_texture::Sampler& sampler);
+    // Waits the queue idle; entries die with the state.
     ~State();
 
+    // Stages, copies, verifies and reads back one image; returns its hash.
     uint64_t upload(const level_texture::Image& image, uint32_t layers);
+    // Freezes the set; views and samplers become visible.
     void seal();
+    // The sealed view for an uploaded id.
     VkImageView view(uint32_t id) const;
+    // The level sampler.
     VkSampler samplerHandle() const;
+    // The clamped-addressing sampler, same filtering as the level sampler.
     VkSampler clampedHandle() const;
 
+    // Requires Vulkan 1.3, sane copy alignments, memory types and a
+    // graphics+compute queue family; caches alignments and properties.
     void validateDevice(VkPhysicalDevice physical);
+    // Requires cube squareness, dimension/format/layer limits and the
+    // sampled+transfer format features the uploader needs.
     void validateImage(const level_texture::Image& image, const FormatInfo& format,
         uint32_t layers) const;
+    // Computes aligned staging placements and the total byte size.
     PackedLayout pack(const level_texture::Image& image, const FormatInfo& format,
         uint32_t layers) const;
+    // Creates the device image, memory and view (cube-compatible for 6).
     std::unique_ptr<Entry> createEntry(const level_texture::Image& image,
         const FormatInfo& format, uint32_t layers) const;
+    // Submits one command buffer and waits; after a submitted failure the
+    // queue is drained before the exception leaves.
     void submitAndWait(VkCommandBuffer command);
     // The verified (or unchecked) upload becomes the set's next entry.
     uint64_t keep(std::unique_ptr<Entry> entry, uint64_t hash, uint64_t bytes, const level_texture::Image& image,

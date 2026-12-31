@@ -11,7 +11,6 @@
 // VSOutput fields: uv is VSOutput.texcoord, objectNormal is VSOutput.normal
 // and viewDepth is VSOutput.viewDepth (gl_Position.w); the unlit fragment
 // consumes only uv, the rest wait for lighting.
-// GLM-5.3-flash (T3 Code), worker N4.2 GLSL.
 layout(location=0) in vec3 position;
 layout(location=1) in vec4 normal;
 layout(location=2) in vec4 tangent;
@@ -21,6 +20,7 @@ layout(push_constant) uniform Constants { mat4 vp; uint visual; uint material; u
 layout(location=0) out vec2 uv;
 layout(location=1) out vec3 objectNormal;
 layout(location=2) out float viewDepth;
+// Transforms the vertex and forwards uv, normal and clip W.
 void main()
 {
     gl_Position = pc.vp * vec4(position, 1.0);

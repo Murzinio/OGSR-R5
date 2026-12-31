@@ -1,5 +1,3 @@
-// Author: Amazon Ergo 1.0 (Bedrock US), approved Ergo worker A2.
-// Cube support: Claude Sonnet 5.6 (claude-sonnet-5-6, Claude Code).
 #pragma once
 
 #include <vulkan/vulkan.h>
@@ -52,6 +50,7 @@ public:
     // verify off: upload() records no read-back, compare or hash of one.
     Textures(VkPhysicalDevice physical, VkDevice device, VkQueue queue, uint32_t family,
         uint32_t count, const level_texture::Sampler& sampler, bool verify = true);
+    // Releases the set; all views and samplers die with it.
     ~Textures();
 
     Textures(const Textures&) = delete;
@@ -59,6 +58,7 @@ public:
     Textures(Textures&&) = delete;
     Textures& operator=(Textures&&) = delete;
 
+    // Uploads one image at the next dense id; returns the verified byte hash.
     uint64_t upload(const level_texture::Image& image);
     // A six-face cube in the same id space; view(id) is then a CUBE view. Each
     // mip's data holds the faces +X -X +Y -Y +Z -Z, slicePitch bytes apart
@@ -72,14 +72,20 @@ public:
     // The same from the level's retained images, and the way into them: every
     // entry of this set is added, or becomes the most recently used.
     bool share(uint32_t id, const TexturePool& pool, const ImageKey& key);
+    // Adds every entry to the pool, or refreshes it; shared entries stay alive.
     void retain(TexturePool& pool) const;
+    // Freezes the dense id range; views and samplers become visible.
     void seal();
+    // Upload time and byte totals of this set, summed over upload calls.
     TextureStats stats() const;
+    // The sealed image view for an uploaded id.
     VkImageView view(uint32_t id) const;
+    // The level sampler the set was created with.
     VkSampler sampler() const;
     // What sampler() was created with.
     const VkSamplerCreateInfo& samplerInfo() const;
     // sampler() with clamped addressing (R4's oClamp particle sprites).
+    // Created on first use and owned by the set.
     VkSampler clampedSampler() const;
 
 private:

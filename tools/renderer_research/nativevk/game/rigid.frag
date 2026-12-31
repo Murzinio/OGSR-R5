@@ -1,7 +1,6 @@
 #version 450
-// N6.1 rigid-body diagnostic fragment stage: exact mirror of PSMain in
+// Rigid-body diagnostic fragment stage: exact mirror of PSMain in
 // ogsr_engine/Include/level_rigid_shader.h (06b78850d).
-// Gemini 4 Hydrogen (Medium), December 2026.
 layout(location=0) in vec3 inNormal;
 layout(location=1) in float inMotion;
 layout(set=0, binding=0, std140) uniform RigidConstants
@@ -18,6 +17,7 @@ layout(location=0) out uint outId;
 layout(location=1) out vec4 renderColor;
 layout(location=2) out vec4 displayColor;
 
+// Fixed-order dot product so the result matches the HLSL shader.
 precise float orderedDot3(vec3 lhs, vec3 rhs)
 {
     precise vec3 product = lhs * rhs;
@@ -26,6 +26,7 @@ precise float orderedDot3(vec3 lhs, vec3 rhs)
     return sumXYZ;
 }
 
+// Normalizes the vector, falling back to +Z on a zero vector.
 precise vec3 normalizedNormal(vec3 value)
 {
     precise float lengthSquared = orderedDot3(value, value);
@@ -38,6 +39,7 @@ precise vec3 normalizedNormal(vec3 value)
     return result;
 }
 
+// Writes the object id and the motion-tinted lit colour to both targets.
 void main()
 {
     precise vec3 normal = normalizedNormal(inNormal);

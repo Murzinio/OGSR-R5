@@ -6,8 +6,8 @@
 // negative-height viewport like the DX12 path, so no sign flip is added
 // here. Output location 0 carries the flat NDC pair to the sky fragment;
 // no attributes, push constants or descriptors are read.
-// GLM-5.3-flash (T3 Code), worker N4.4 GLSL.
 layout(location=0) out vec2 ndc;
+// Emits the fullscreen triangle corners and forwards the NDC pair.
 void main()
 {
     vec2 corner;

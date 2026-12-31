@@ -1,7 +1,6 @@
 #version 450
-// N6.1 rigid-body diagnostic vertex stage: exact mirror of VSMain in
+// Rigid-body diagnostic vertex stage: exact mirror of VSMain in
 // ogsr_engine/Include/level_rigid_shader.h (06b78850d).
-// Gemini 4 Hydrogen (Medium), December 2026.
 layout(location=0) in vec3 position;
 layout(location=1) in vec3 normal;
 layout(set=0, binding=0, std140) uniform RigidConstants
@@ -17,6 +16,7 @@ layout(set=0, binding=0, std140) uniform RigidConstants
 layout(location=0) out vec3 outNormal;
 layout(location=1) out float outMotion;
 
+// Fixed-order dot product so the result matches the HLSL shader.
 precise float orderedDot3(vec3 lhs, vec3 rhs)
 {
     precise vec3 product = lhs * rhs;
@@ -25,6 +25,8 @@ precise float orderedDot3(vec3 lhs, vec3 rhs)
     return sumXYZ;
 }
 
+// Transforms the vertex, derives motion from the previous frame, and
+// transforms the normal with the world rows.
 void main()
 {
     precise vec4 worldPosition = ubo.world * vec4(position, 1.0);

@@ -19,12 +19,9 @@
 // 80-byte level_view::Atmosphere sample as five std140 vec4s at set 1
 // binding 0 (sky+fogNear, fog+fogFar, sun+pad, direction+pad, ambient+pad);
 // the unlit module keeps its original interface and SPIR-V.
-// GLM-5.3-flash (T3 Code), worker N4.2 GLSL.
-// Lit variant (objectNormal/viewDepth inputs, Atmosphere UBO, orderedDot3
-// and normalized helpers, the irradiance/fog block) by GLM-5.3-flash (T3
-// Code), worker N4.4 GLSL.
-// Lit fog FXC-order revision by Gemini 4 Hydrogen (Medium) (T3 Code),
-// worker N62Fog.
+// Lit variant: objectNormal/viewDepth inputs, Atmosphere UBO, orderedDot3
+// and normalized helpers, and the irradiance/fog block.
+// Lit fog follows the FXC operation order.
 layout(location=0) in vec2 uv;
 #ifdef LIT
 layout(location=1) in vec3 objectNormal;
@@ -49,6 +46,7 @@ layout(location=0) out uint visual;
 layout(location=1) out vec4 renderColor;
 layout(location=2) out vec4 displayColor;
 #ifdef LIT
+// Fixed-order dot product so the result matches the HLSL shader.
 precise float orderedDot3(vec3 lhs, vec3 rhs)
 {
     precise vec3 product = lhs * rhs;
@@ -56,6 +54,7 @@ precise float orderedDot3(vec3 lhs, vec3 rhs)
     precise float sumXYZ = sumXY + product.z;
     return sumXYZ;
 }
+// Normalizes the vector, falling back to +Y on a zero vector.
 precise vec3 normalized(vec3 value)
 {
     precise float lengthSquared = orderedDot3(value, value);
@@ -68,6 +67,8 @@ precise vec3 normalized(vec3 value)
     return result;
 }
 #endif
+// Shades one kind (magenta, albedo, terrain blend or cutout), lights and fogs
+// it under -DLIT=1, and writes id plus both colour targets.
 void main()
 {
     vec4 base = texture(baseTexture, uv);

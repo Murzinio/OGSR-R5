@@ -1,6 +1,5 @@
-// R5 Vulkan test label overlay.
-// Original 4x6 bitmap overlay by glm-5.3-flash (Z.ai, T3 Code sub-agent), 13 December 2026.
-// Antialiased Segoe UI Semibold GDI overlay by Gemini 4 Hydrogen (Medium), December 2026.
+// R5 Vulkan test label overlay: an inset top-left "R5 Vulkan / <test>" label
+// in antialiased white Segoe UI Semibold over an opaque #0E1116 backing.
 //
 // Implements the shared test-build label agreement (https://github.com/Murzinio/OGSR-R5/blob/0d2cff9f89b1e5c98ceb712d85cc23c11b48df30/docs/VULKAN_NATIVE_HANDOFF.md,
 // "Test-build and video labels" and "Phase preview checklist"): an inset top-left
@@ -74,6 +73,7 @@ inline constexpr size_t kMaxTestNameChars = 32;
 inline constexpr char kDefaultTestName[] = "N6 vulkan-native";
 inline constexpr wchar_t kFontFamily[] = L"Segoe UI Semibold";
 
+// Letters, digits, space, dash, dot and slash survive sanitization.
 inline bool isAllowedChar(char c) noexcept
 {
     return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') ||
@@ -104,6 +104,7 @@ inline std::string sanitizeTestName(std::string_view raw)
     return name.empty() ? std::string(kDefaultTestName) : name;
 }
 
+// Reads OGSR_VK_TEST_NAME once; missing or overlong values fall back.
 inline std::string readTestName()
 {
     constexpr DWORD rawLimit = 256;
@@ -114,12 +115,14 @@ inline std::string readTestName()
     return sanitizeTestName(std::string_view(raw, length));
 }
 
+// The process-wide sanitized test name, read once on first use.
 inline const std::string& testName()
 {
     static const std::string name = readTestName();
     return name;
 }
 
+// Widens ASCII text for GDI; the label alphabet is ASCII-only by design.
 inline std::wstring toWideAscii(std::string_view text)
 {
     std::wstring out;
@@ -129,6 +132,7 @@ inline std::wstring toWideAscii(std::string_view text)
     return out;
 }
 
+// Owned memory DC; DeleteDC runs on destruction.
 struct ScopedDc
 {
     HDC handle = nullptr;
@@ -143,6 +147,7 @@ struct ScopedDc
     ScopedDc& operator=(const ScopedDc&) = delete;
 };
 
+// Owned GDI object (font, bitmap); DeleteObject runs on destruction.
 struct ScopedGdiObject
 {
     HGDIOBJ handle = nullptr;
@@ -157,6 +162,8 @@ struct ScopedGdiObject
     ScopedGdiObject& operator=(const ScopedGdiObject&) = delete;
 };
 
+// Selects a GDI object into a DC; restores the previous one on destruction.
+// The constructor throws when selection fails.
 struct ScopedSelectObject
 {
     HDC dc = nullptr;
@@ -180,6 +187,7 @@ struct ScopedSelectObject
     ScopedSelectObject& operator=(const ScopedSelectObject&) = delete;
 };
 
+// Rasterized label ink: true ink box with row-major grayscale coverage.
 struct RasterizedInk
 {
     uint32_t width = 0;
@@ -188,6 +196,8 @@ struct RasterizedInk
     bool hasIntermediateCoverage = false;
 };
 
+// Renders text with GDI into grayscale coverage; throws when the requested
+// family is unavailable, so a missing Segoe UI Semibold fails loudly.
 inline RasterizedInk rasterizeTextGdi(const std::wstring& text, uint32_t emPx, const wchar_t* requestedFamily = kFontFamily)
 {
     if (text.empty())
@@ -312,6 +322,7 @@ inline RasterizedInk rasterizeTextGdi(const std::wstring& text, uint32_t emPx, c
     return ink;
 }
 
+// Scaled label geometry for one extent; fits is false when it is too tiny.
 struct LayoutMetrics
 {
     bool fits = false;
@@ -323,6 +334,8 @@ struct LayoutMetrics
     uint32_t maxBoxWidth = 0;
 };
 
+// Scales the 1440p reference geometry to the extent; too-tiny extents do
+// not fit and the label is skipped.
 inline LayoutMetrics computeLayoutMetrics(VkExtent2D extent) noexcept
 {
     LayoutMetrics m;
@@ -357,12 +370,14 @@ inline LayoutMetrics computeLayoutMetrics(VkExtent2D extent) noexcept
     return m;
 }
 
+// One clear attachment with its coverage-level runs for vkCmdClearAttachments.
 struct CoverageBatch
 {
     VkClearAttachment attachment{};
     std::vector<VkClearRect> rects;
 };
 
+// Per-extent rasterized label: backing rect plus coverage batches.
 struct Cache
 {
     VkExtent2D extent{};
@@ -372,6 +387,7 @@ struct Cache
     std::vector<CoverageBatch> batches;
 };
 
+// Backing colour blended toward white by the coverage level (0..64).
 inline VkClearValue blendedCoverageColor(uint32_t level) noexcept
 {
     const float alpha = static_cast<float>(level) / static_cast<float>(kCoverageLevels);
@@ -383,6 +399,8 @@ inline VkClearValue blendedCoverageColor(uint32_t level) noexcept
     return clear;
 }
 
+// Rasterizes, lays out and batches the label for one extent and test name;
+// tiny extents produce a cache with fits false.
 inline Cache buildCacheForTestName(VkExtent2D extent, std::string_view rawTestName)
 {
     Cache fresh;
@@ -508,6 +526,7 @@ inline Cache buildCacheForTestName(VkExtent2D extent, std::string_view rawTestNa
     return fresh;
 }
 
+// The cached label for the extent, rebuilt when the extent changes.
 inline const Cache& cache(VkExtent2D extent)
 {
     static Cache cached;

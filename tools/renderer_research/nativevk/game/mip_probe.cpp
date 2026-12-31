@@ -1,4 +1,3 @@
-// Qwen4 35B-A3B UD-Q6_K_XL (Modal) via T3 Code, worker D.
 // Mip sampler probe (N4.1 evidence): builds the synthetic 4x4 RGBA8 full
 // chain (4x4, 2x2, 1x1), uploads it as id0 RGBA8 and id1 RGBA8_SRGB through
 // gamevk::Textures, verifies both upload hashes against level_texture::inspect,
@@ -59,6 +58,7 @@ struct SyntheticChain
     std::vector<level_texture::Image> images;
 };
 
+// Builds the shared synthetic chain: identical pixels as RGBA8 and RGBA8_SRGB.
 SyntheticChain buildChain()
 {
     SyntheticChain chain;

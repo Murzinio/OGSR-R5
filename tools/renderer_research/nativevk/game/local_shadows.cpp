@@ -1,4 +1,3 @@
-// Author: Claude Sonnet 5.6 (claude-sonnet-5-6, Claude Code).
 #include "local_shadows.h"
 
 #include "local_shadow_array.h"

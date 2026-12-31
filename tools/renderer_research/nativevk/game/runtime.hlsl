@@ -2,12 +2,12 @@
 // wallmarks into the G-buffer albedo (effects_wallmark.s with stub_default_ma,
 // effects_wallmark_blood.ps) and bullet tracers over the final image. Both take
 // level_particles::Vertex; its colour is D3DCOLOR, so BGRA in memory.
-// Author: Claude Sonnet 5.6 (claude-sonnet-5-6, Claude Code).
 Texture2D<float4> image : register(t0);
 Texture2D<float4> position : register(t1); // tracers: G-buffer position, view depth in z
 Texture2D<uint> objectId : register(t1);   // wallmarks
 SamplerState imageSampler : register(s0);
 
+// Push constants: view-projection plus the per-draw extra vector.
 struct Push
 {
     row_major float4x4 viewProjection;
@@ -15,6 +15,7 @@ struct Push
 };
 [[vk::push_constant]] Push push;
 
+// Vertex-to-pixel interpolation: clip position, colour, uv and view depth.
 struct Varying
 {
     float4 position : SV_Position;
@@ -23,6 +24,7 @@ struct Varying
     float depth : TEXCOORD1;
 };
 
+// Transforms the particle vertex and forwards colour, uv and view depth.
 Varying VSMain(float3 at : POSITION, float4 colour : COLOR0, float2 uv : TEXCOORD0)
 {
     Varying result;
@@ -40,6 +42,7 @@ void geometryOnly(float4 at)
         discard;
 }
 
+// Standard wallmark multiply blend over geometry pixels only.
 float4 MultiplyPS(Varying input) : SV_Target0
 {
     geometryOnly(input.position);
@@ -50,6 +53,7 @@ float4 MultiplyPS(Varying input) : SV_Target0
     return result;
 }
 
+// Blood wallmark blend scaled by push.extra (blood x, y).
 float4 BloodPS(Varying input) : SV_Target0
 {
     geometryOnly(input.position);
@@ -78,6 +82,7 @@ float4 TipRedPS() : SV_Target
     return float4(1.0f, 0.0f, 0.0f, 1.0f) * 2.0f;
 }
 
+// White flat tip colour for the low-detail pixel shader, RGB-only.
 float4 TipLowPS() : SV_Target
 {
     return float4(1.0f, 1.0f, 1.0f, 1.0f) * 2.0f;

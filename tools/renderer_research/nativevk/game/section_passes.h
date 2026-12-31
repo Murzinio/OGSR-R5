@@ -2,7 +2,6 @@
 // The ABI 13 section passes of one frame slot, recorded into World's targets.
 // They live apart from world.cpp, whose own Target and Shader types clash with
 // gpu_pass.h.
-// Author: Claude Sonnet 5.6 (claude-sonnet-5-6, Claude Code).
 
 #include <vulkan/vulkan.h>
 
@@ -19,16 +18,21 @@ class LevelGpu;
 class Target;
 class WallmarkPass;
 
-struct SectionViews // colours in COLOR_ATTACHMENT, depth in DEPTH_STENCIL_ATTACHMENT layout
+// Borrowed attachment views of one frame slot; the caller owns the images.
+// colours in COLOR_ATTACHMENT, depth in DEPTH_STENCIL_ATTACHMENT layout
+struct SectionViews
 {
     VkImageView id{}, albedo{}, position{}, depth{};
     VkExtent2D extent{};
 };
 
+// Lazily created grass, equipment, emissive and wallmark passes of one slot.
 class SectionPasses
 {
 public:
+    // Stores the devices; subpasses are created on first use.
     SectionPasses(VkPhysicalDevice physical, VkDevice device);
+    // Releases the created subpasses.
     ~SectionPasses();
 
     // Loads and stores every view; barriers around the call are the caller's.

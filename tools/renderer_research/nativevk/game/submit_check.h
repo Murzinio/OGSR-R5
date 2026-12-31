@@ -1,7 +1,6 @@
 #pragma once
 // Device-free parts of submitFrame: what the module does not draw yet, and the
 // frame form the M1 modules accept. vk_frame::validate runs separately.
-// Author: Claude Sonnet 5.6 (claude-sonnet-5-6, Claude Code).
 
 #include <algorithm>
 #include <bit>
@@ -15,6 +14,7 @@
 
 namespace gamevk::submit
 {
+// The not-drawn token for one section bit; unknown bits give a generic token.
 inline const char* sectionToken(uint32_t bit)
 {
     static constexpr const char* names[] = {"section_wind_not_drawn", "section_sun_not_drawn",
@@ -27,6 +27,7 @@ inline const char* sectionToken(uint32_t bit)
     return "section_unknown_not_drawn";
 }
 
+// Every section bit the module can draw; the rest is left to validate().
 inline constexpr uint32_t drawnSections = vk_frame::Section::wind | vk_frame::Section::sun | vk_frame::Section::local |
     vk_frame::Section::wallmarks | vk_frame::Section::meadow |
     vk_frame::Section::equipment | vk_frame::Section::emissive | vk_frame::Section::forward |
@@ -225,6 +226,7 @@ struct Compact
 };
 
 // The M1 host requires every stream pointer, also when its count is zero.
+// Missing streams get static empty fallbacks, including a HUD projection.
 inline vk_game::FlatScene completeScene(const vk_game::FlatScene& source)
 {
     static const vk_game::RigidDraw noRigid{};

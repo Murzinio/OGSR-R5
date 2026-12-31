@@ -1,9 +1,10 @@
 #version 450
-// GPT-6.3 Astra (Codex). First two outputs match level_diagnostic_shader.h at ad9dcf4b0.
+// First two outputs match level_diagnostic_shader.h at ad9dcf4b0.
 layout(location=0) flat in uvec2 ids;
 layout(location=0) out uint visual;
 layout(location=1) out vec4 material;
 layout(location=2) out vec4 displayColor;
+// Writes the id, the packed material word and a distinguishing false colour.
 void main()
 {
     visual = ids.x + 1u;
