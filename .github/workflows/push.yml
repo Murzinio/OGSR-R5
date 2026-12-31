@@ -6,6 +6,15 @@ on:
   release:
     types:
       - created
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A newer push to the same branch replaces the running build.
+concurrency:
+  group: build-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name != 'release' }}
 
 jobs:
   tests:
@@ -20,6 +29,8 @@ jobs:
 
   build:
     runs-on: windows-2022
+    permissions:
+      contents: write # release upload
     strategy:
       fail-fast: false
       matrix:
