@@ -1,4 +1,4 @@
-// M4 C1 gate. Author: Claude Sonnet 5.6 (claude-sonnet-5-6).
+
 #include "mini_test.h"
 
 #include "../ogsr_engine/Include/r5_diag_gate.h"
@@ -12,9 +12,9 @@ using namespace r5_diag_gate;
 
 namespace
 {
-Parsed line(const wchar_t* text) { return parse((std::wstring(L"x.exe ") + text).c_str()); }
+Parsed line(const wchar_t* text) { return parse((std::wstring(L"x.exe ") + text).c_str()); } // Supply the required executable token.
 } // namespace
-
+// Release parsing keeps ordinary switches and records diagnostic switches as ignored.
 TEST(R5DiagGate, ReleaseSwitchesAreSeenAndDiagnosticsAreNot)
 {
     const Parsed p = line(L"-r5_native_only -r5_native -level_live -nosound -r5_fault=draw -level_live_dir \"a b\" -ptt");
@@ -28,7 +28,7 @@ TEST(R5DiagGate, ReleaseSwitchesAreSeenAndDiagnosticsAreNot)
 }
 
 // The reviewer's inputs: what each consumer asks, has("-switch"), stays false.
-TEST(R5DiagGate, APlayersFileNameIsNeverASwitch)
+TEST(R5DiagGate, APlayersFileNameIsNeverASwitch) // A switch-like filename is consumed as a value.
 {
     for (const wchar_t* text : {L"-ltx user-level_ssr_fail_alloc.ltx", L"-ltx user-level_ssr_omit.ltx",
              L"-ltx x-s0omit.ltx", L"-s0omitX", L"-ltx -r5_profile.ltx", L"-ltx -level_ssr_omit",
@@ -45,7 +45,7 @@ TEST(R5DiagGate, APlayersFileNameIsNeverASwitch)
     CHECK(value(line(L"-ltx user-level_ssr_omit.ltx"), "-ltx") == "user-level_ssr_omit.ltx");
     CHECK(line(L"-ltx -r5_profile.ltx").ignored.empty());
 }
-
+// Only a standalone diagnostic switch can unlock gated options, not a filename or a longer token.
 TEST(R5DiagGate, AFileNameCannotUnlockTheGate)
 {
     const Parsed p = line(L"-ltx -r5_diag -r5_crow");
@@ -57,7 +57,7 @@ TEST(R5DiagGate, AFileNameCannotUnlockTheGate)
     CHECK(has(line(L"-r5_diag -r5_crow"), "-r5_crow"));
     CHECK(!line(L"-r5_diagx -r5_crow").unlocked);
 }
-
+// Interpret escaped quotes with Windows argument rules while still gating the diagnostic option.
 TEST(R5DiagGate, EscapedQuotesFollowWindows)
 {
     // \" is a literal quote, so the switch after it stays outside the value.
@@ -65,7 +65,7 @@ TEST(R5DiagGate, EscapedQuotesFollowWindows)
     CHECK(value(p, "-ltx") == "a\"b");
     CHECK(p.ignored.size() == 1u);
 }
-
+// A value-taking option with no following argument yields an empty value.
 TEST(R5DiagGate, AMissingValueIsEmpty)
 {
     CHECK(value(line(L"-ltx"), "-ltx").empty());
@@ -73,7 +73,7 @@ TEST(R5DiagGate, AMissingValueIsEmpty)
     CHECK(value(line(L"-r5_diag -m2c_level"), "-m2c_level").empty());
     CHECK(value(line(L"-r5_diag -m2c_level l01"), "-m2c_level") == "l01");
 }
-
+// The argument loop sees the same decoded values and ordering as the parsed command line.
 TEST(R5DiagGate, ArgumentLoopsGetTheSameView)
 {
     const Parsed p = line(L"-ltx -r5_profile.ltx -window_pos -1920 0 -r5_crow -level_ui");
@@ -85,7 +85,7 @@ TEST(R5DiagGate, ArgumentLoopsGetTheSameView)
     CHECK(std::wstring(list[6]) == L"-level_ui");
     LocalFree(list);
 }
-
+// Check gating for case variants and diagnostic switches outside the usual prefix families.
 TEST(R5DiagGate, SwitchesWithoutAFamilyPrefixAndAnyCaseAreGated)
 {
     for (const char* name : {"-pbd", "-ptt", "-lwm", "-s0omit", "-s11omit", "-vhomit", "-r4_capture",
@@ -96,7 +96,7 @@ TEST(R5DiagGate, SwitchesWithoutAFamilyPrefixAndAnyCaseAreGated)
         CHECK(!diagnosticSwitch(name));
     CHECK(has(line(L"-R5_NATIVE"), "-R5_NATIVE"));
 }
-
+// Check known diagnostic variables and exact ignored-switch log text without gating PATH.
 TEST(R5DiagGate, VariablesAndRows)
 {
     static const wchar_t block[] = L"=C:=C:\\x\0PATH=a\0R5_DIAG_BG=1\0ogsr_n8_bgra=1\0R5_WINDOW_POS=1,1\0";
@@ -109,7 +109,7 @@ TEST(R5DiagGate, VariablesAndRows)
 }
 
 // Lead 440 and the M4 review: startup gives these texts to the console; nothing in them is a switch.
-TEST(R5DiagGate, ASaveNameIsNeverASwitch)
+TEST(R5DiagGate, ASaveNameIsNeverASwitch) // Load payload tokens cannot unlock diagnostics.
 {
     const wchar_t* text = L"-r5_native -level_live -load test -r5_diag -level_ssr_fail_alloc";
     const Parsed p = line(text);
@@ -128,7 +128,7 @@ TEST(R5DiagGate, ASaveNameIsNeverASwitch)
     CHECK(!has(line(L"-load my save -r5_native_only"), "-r5_native_only"));
     CHECK(!has(line(L"-load \"q -r5_diag\" -level_fx"), "-level_fx"));
 }
-
+// Tokens inside server and client start payloads do not act as top-level switches.
 TEST(R5DiagGate, TheStartPayloadIsNeverASwitch)
 {
     const Parsed p = line(L"-level_fx -start server(test -r5_diag -level_ssr_omit slot/single/alife/load) client(localhost) -level_sun");
@@ -141,7 +141,7 @@ TEST(R5DiagGate, TheStartPayloadIsNeverASwitch)
     const std::string params = "x.exe -start server(test -r5_diag/single/alife/load) client(localhost)";
     CHECK(std::string(startupCommand(params.c_str(), kStart) + 1) == "start server(test -r5_diag/single/alife/load) client(localhost)");
 }
-
+// A switch-looking value belongs to the preceding option and cannot unlock diagnostics.
 TEST(R5DiagGate, AValueOptionsValueIsNeverASwitch)
 {
     for (const wchar_t* option : {L"-ltx", L"-fsltx", L"-renderer", L"-demomode", L"-smem_disable_limit", L"-window_pos",
@@ -158,7 +158,7 @@ TEST(R5DiagGate, AValueOptionsValueIsNeverASwitch)
     // A refused diagnostic keeps no value.
     CHECK(value(line(L"-m2c_level l01_escape"), "-m2c_level").empty());
 }
-
+// An explicit unlock admits real diagnostic switches and preserves their supplied values.
 TEST(R5DiagGate, RealDiagnosticSwitchesStillWork)
 {
     const Parsed p = line(L"-ltx p.ltx -r5_diag -level_live_dir l -level_live_frames 5,6 -r5_fault=draw -load test -level_ssr_omit x");
@@ -175,7 +175,7 @@ TEST(R5DiagGate, RealDiagnosticSwitchesStillWork)
 }
 
 // No reader may look for a diagnostic as a part of a string, or go round the gate.
-TEST(R5DiagGate, NoSourceReadsADiagnosticPastTheGate)
+TEST(R5DiagGate, NoSourceReadsADiagnosticPastTheGate) // Require zero source reads that bypass the gate.
 {
     namespace fs = std::filesystem;
     const fs::path root = fs::path(__FILE__).parent_path().parent_path() / "ogsr_engine";
@@ -203,7 +203,7 @@ TEST(R5DiagGate, NoSourceReadsADiagnosticPastTheGate)
 }
 
 // Lead 494: the rows of every frame need their own switch; -r5_diag brings them too.
-TEST(R5DiagGate, FrameRowsNeedTheirSwitch)
+TEST(R5DiagGate, FrameRowsNeedTheirSwitch) // Only explicit frame logging or a diagnostic unlock enables frame rows.
 {
     CHECK(!frameLog(line(L"-r5_native_only -r5_native -level_live -level_ui")));
     CHECK(frameLog(line(L"-r5_native -r5_frame_log")));

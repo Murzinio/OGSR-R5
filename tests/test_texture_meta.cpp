@@ -6,10 +6,11 @@
 #include <cstring>
 #include <limits>
 
-// N8 M2 2C device-free texture metadata. Claude Sonnet 5.6 (Claude Code).
+
 
 namespace {
 
+// Hash the formatted strict metadata row for comparison across one-field changes.
 std::uint64_t hashOf(const texture_meta::Info& info) {
     char line[256];
     texture_meta::formatRecord(line, sizeof(line), "a\\b", info);
@@ -18,6 +19,7 @@ std::uint64_t hashOf(const texture_meta::Info& info) {
 
 } // namespace
 
+// Round positive block-compressed dimensions to the next multiple of four when necessary.
 TEST(TextureMeta, BlockCompressedRoundsUpToFour) {
     CHECK(texture_meta::roundBlockCompressed(1) == 4);
     CHECK(texture_meta::roundBlockCompressed(4) == 4);
@@ -26,12 +28,14 @@ TEST(TextureMeta, BlockCompressedRoundsUpToFour) {
     CHECK(texture_meta::roundBlockCompressed(1024) == 1024);
 }
 
+// Emit the exact strict metadata row for the fixture dimensions and flags.
 TEST(TextureMeta, RecordText) {
     char line[256];
     texture_meta::formatRecord(line, sizeof(line), "wall", {128, 64, 8, 1, 77, false});
     CHECK(std::strcmp(line, "texture name=wall w=128 h=64 mips=8 array=1 cube=0") == 0);
 }
 
+// Changing the width or omitting BC rounding changes the strict metadata hash.
 TEST(TextureMeta, AlteredWidthOrDroppedRoundingChangesHash) {
     const texture_meta::Info base{1024, 512, 11, 1, 71, false};
     auto wider = base;
@@ -43,6 +47,7 @@ TEST(TextureMeta, AlteredWidthOrDroppedRoundingChangesHash) {
     CHECK(hashOf(base) != hashOf(unrounded));
 }
 
+// Changing the texture format alone does not affect the strict metadata record.
 TEST(TextureMeta, FormatIsNotPartOfStrictRecord) {
     const texture_meta::Info a{16, 16, 1, 1, 71, false};
     auto b = a;
@@ -50,6 +55,7 @@ TEST(TextureMeta, FormatIsNotPartOfStrictRecord) {
     CHECK(hashOf(a) == hashOf(b));
 }
 
+// Round each nonaligned BC dimension before recording it so its hash matches the loader's extent.
 TEST(TextureMeta, NonMultipleOfFourBlockSizeNeedsTheRoundUp) {
     texture_meta::Info rounded{10, 6, 1, 1, 71, false};
     auto dropped = rounded;
@@ -61,6 +67,7 @@ TEST(TextureMeta, NonMultipleOfFourBlockSizeNeedsTheRoundUp) {
     CHECK(hashOf(rounded) != hashOf(dropped));
 }
 
+// Check the synthetic BC1 DDS header's unrounded dimensions, format and block data size.
 TEST(TextureMeta, SyntheticBc1HeaderCarriesTheSize) {
     const auto bytes = texture_meta::syntheticBc1Header(10, 6);
     CHECK(bytes.size() == 128);
@@ -71,6 +78,7 @@ TEST(TextureMeta, SyntheticBc1HeaderCarriesTheSize) {
     CHECK(bytes[20] == 48);
 }
 
+// Match legacy sequence step boundaries and wrap from the last frame to the first.
 TEST(TextureMeta, SequenceFrameWrapsLikeTheLegacyBinder) {
     std::uint32_t frame = 99;
     CHECK(texture_meta::sequenceFrameIndex(0, 52, 8, false, frame));
@@ -85,6 +93,7 @@ TEST(TextureMeta, SequenceFrameWrapsLikeTheLegacyBinder) {
     CHECK(frame == 0);
 }
 
+// A cycling sequence repeats the endpoint frames on each reversal.
 TEST(TextureMeta, CycledSequenceRepeatsBothEndpoints) {
     const std::uint32_t expected[] = {0, 1, 2, 2, 1, 0, 0, 1};
     for (std::uint32_t i = 0; i < sizeof(expected) / sizeof(expected[0]); ++i) {
@@ -94,6 +103,7 @@ TEST(TextureMeta, CycledSequenceRepeatsBothEndpoints) {
     }
 }
 
+// Invalid timing or an empty sequence fails without changing the existing frame index.
 TEST(TextureMeta, InvalidSequenceStateDoesNotSelectAFrame) {
     std::uint32_t frame = 99;
     CHECK(!texture_meta::sequenceFrameIndex(0, 0, 8, false, frame));
@@ -105,7 +115,8 @@ TEST(TextureMeta, InvalidSequenceStateDoesNotSelectAFrame) {
     CHECK(frame == 99);
 }
 
-// Native model image selection by GPT-6.3 Astra (Codex).
+
+// Select the model DDS name at the correct frame boundary and wrap with the sequence.
 TEST(TextureMeta, ModelSequenceSelectsDdsAtFrameRate) {
     using texture_meta::sequenceFrameName;
     texture_meta::Sequence seq{false, 1000 / 25, {"a", "b", "c"}};
@@ -119,6 +130,7 @@ TEST(TextureMeta, ModelSequenceSelectsDdsAtFrameRate) {
         CHECK(std::strcmp(sequenceFrameName("base", &seq, i * 40), expected[i]) == 0);
 }
 
+// With no sequence, keep the base texture name; a malformed sequence cannot select a name.
 TEST(TextureMeta, MissingSequenceKeepsNameButMalformedSequenceFails) {
     using texture_meta::sequenceFrameName;
     const char* name = "item\\static";
@@ -129,7 +141,9 @@ TEST(TextureMeta, MissingSequenceKeepsNameButMalformedSequenceFails) {
     CHECK(sequenceFrameName(name, &seq, 77) == nullptr);
 }
 
+// A failed later DDS load rolls back newly cached sequence frames and leaves existing entries intact.
 TEST(TextureMeta, ModelSequenceStagesDdsNamesAndRollsBackLateFailure) {
+    // Track the staged DDS names and bytes so rollback can be checked together.
     struct Cache {
         std::vector<std::string> names;
         unsigned bytes = 0;

@@ -1,5 +1,5 @@
 // Built-in shader file, leads 470 and 474: hash, key and lookup.
-// Author: Claude Opus 5.6 (claude-opus-5-6).
+
 #include "mini_test.h"
 #include "test_env.h"
 
@@ -22,6 +22,7 @@ namespace pack = r5_shader_pack;
 
 namespace
 {
+// Format the calculated digest for comparison with published hexadecimal vectors.
 std::string sha(std::string_view text)
 {
     pack::Sha256 hash;
@@ -32,6 +33,7 @@ std::string sha(std::string_view text)
 const pack::Define kDefines[] = {{"A", "1"}, {"B", "0"}};
 const pack::Request kRequest{"float4 PSMain() : SV_Target { return 1; }", "shader.h", kDefines, "PSMain", "ps_5_0", 0x8800, 0};
 
+// Serialize a fixture package for reader and corruption tests.
 std::vector<std::uint8_t> sample()
 {
     std::vector<pack::Entry> entries;
@@ -45,12 +47,14 @@ std::vector<std::uint8_t> sample()
     return pack::write(entries, "1.2.3.4");
 }
 
+// Read repository files used by the package and build configuration checks.
 std::string repoFile(const char* name)
 {
     std::ifstream in(std::filesystem::path(g_repoRoot) / name, std::ios::binary);
     return {std::istreambuf_iterator<char>(in), {}};
 }
 
+// Read the named engine file from xr_3da.
 std::string file(const char* name) { return repoFile((std::string("ogsr_engine/xr_3da/") + name).c_str()); }
 
 // The switches of the packaged start command (release/flags.txt).
@@ -60,6 +64,7 @@ constexpr const wchar_t* kRelease = L"xrEngine.exe -ltx p.ltx -r5_native_only -r
     L"-start server(all/single/alife/load) client(localhost)";
 
 // The engine is built with /source-charset:utf-8, these tests are not: do the same conversion here.
+// Convert source text to the engine's execution encoding before hashing it.
 std::string engineText(std::string_view utf8)
 {
     std::wstring wide(utf8.size() + 1, L'\0');
@@ -71,6 +76,7 @@ std::string engineText(std::string_view utf8)
     return out;
 }
 
+// Look up the bytecode key for a built-in shader entry and target.
 bool builtIn(std::string_view text, const char* name, const char* entry, const char* target)
 {
     const std::string bytes = file("r5_shaders.bin");
@@ -79,6 +85,7 @@ bool builtIn(std::string_view text, const char* name, const char* entry, const c
 }
 } // namespace
 
+// Compare the SHA-256 implementation with the published empty, short and multi-block test vectors.
 TEST(R5ShaderPack, Sha256MatchesThePublishedVectors)
 {
     CHECK_EQ(sha(""), std::string("e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"));
@@ -88,6 +95,7 @@ TEST(R5ShaderPack, Sha256MatchesThePublishedVectors)
     CHECK_EQ(sha(std::string(1000000, 'a')), std::string("cdc76e5c9914fb9281a1c7e284d73e67f1809a48a497200e046d39ccc7112cd0"));
 }
 
+// Changing any of the tested shader request inputs invalidates the package lookup key.
 TEST(R5ShaderPack, EveryPartOfTheInputChangesTheKey)
 {
     const pack::Digest base = pack::key(kRequest);
@@ -130,6 +138,7 @@ TEST(R5ShaderPack, EveryPartOfTheInputChangesTheKey)
     differs(request);
 }
 
+// Preserve define order and field boundaries, including the distinction between absent and empty values.
 TEST(R5ShaderPack, DefinesKeepTheirBordersOrderAndAbsence)
 {
     const pack::Define swapped[] = {{"B", "0"}, {"A", "1"}};
@@ -151,6 +160,7 @@ TEST(R5ShaderPack, DefinesKeepTheirBordersOrderAndAbsence)
     }
 }
 
+// Look up bytecode only for an exact request key while retaining the package's compiler metadata.
 TEST(R5ShaderPack, LookupReturnsOnlyTheExactRequest)
 {
     const auto bytes = sample();
@@ -173,12 +183,14 @@ TEST(R5ShaderPack, LookupReturnsOnlyTheExactRequest)
     CHECK(pack::Pack().find(pack::key(kRequest)).empty());
 }
 
+// Refuse serialization of a package with duplicate request keys.
 TEST(R5ShaderPack, TwoEntriesWithOneKeyAreRefused)
 {
     const std::vector<pack::Entry> entries(2, {pack::key(kRequest), {1}});
     CHECK(pack::write(entries, "1").empty());
 }
 
+// Reject truncated or malformed packages before exposing any entries.
 TEST(R5ShaderPack, DamagedFileHasNoEntries)
 {
     const auto good = sample();
@@ -199,6 +211,7 @@ TEST(R5ShaderPack, DamagedFileHasNoEntries)
 }
 
 // The full comparison against the compiler is tools\r5_shaders\make.cmd check.
+// Match each manifest row with the corresponding shipped size and DXBC header.
 TEST(R5ShaderPack, ShippedFileAgreesWithItsList)
 {
     const std::string bytes = file("r5_shaders.bin");
@@ -228,6 +241,7 @@ TEST(R5ShaderPack, ShippedFileAgreesWithItsList)
 }
 
 // The three kinds of fault the first game run found while the offline comparison passed.
+// Check that the supported release switches select built-in shader text without a diagnostic unlock.
 TEST(R5ShaderPack, TheReleaseSwitchesPickBuiltInText)
 {
     const auto release = r5_diag_gate::parse(kRelease);
@@ -265,6 +279,7 @@ TEST(R5ShaderPack, TheReleaseSwitchesPickBuiltInText)
         "r5_deferred", "PSAccum", "ps_5_0"));
 }
 
+// Check that the pack tool and engine use the same source encoding and compile settings.
 TEST(R5ShaderPack, TheToolUsesTheEnginesSettings)
 {
     const std::string make = repoFile("tools/r5_shaders/make.cmd");

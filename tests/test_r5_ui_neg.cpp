@@ -1,8 +1,9 @@
-// 2E UI negative-control tests by Claude Sonnet 5.6.
+
 #include "mini_test.h"
 #include "../ogsr_engine/Include/r5_ui_neg.h"
 
 namespace {
+// Create fixture draws with distinct names so one can be dropped independently.
 std::vector<level_ui::Draw> sample()
 {
     std::vector<level_ui::Draw> draws(3);
@@ -13,6 +14,7 @@ std::vector<level_ui::Draw> sample()
 }
 }
 
+// Without an active negative control, keep all three fixture draws.
 TEST(UiNegative, DefaultKeepsEveryDraw)
 {
     const wchar_t* argv[]{L"x", L"-level_ui"};
@@ -24,6 +26,7 @@ TEST(UiNegative, DefaultKeepsEveryDraw)
     CHECK_EQ(draws.size(), size_t(3));
 }
 
+// Filter out only the widget named by the drop option.
 TEST(UiNegative, DropRemovesOnlyTheNamedWidget)
 {
     const wchar_t* argv[]{L"x", L"-r5_ui_drop", L"UI_Cursor"};
@@ -34,6 +37,7 @@ TEST(UiNegative, DropRemovesOnlyTheNamedWidget)
     CHECK_EQ(draws.size(), size_t(2));
 }
 
+// Parse blank, freeze and no-loading controls together; blanking removes all fixture draws.
 TEST(UiNegative, BlankAndSwitches)
 {
     const wchar_t* argv[]{L"x", L"-r5_ui_blank", L"-r5_ui_freeze", L"-r5_ui_noload"};
@@ -44,6 +48,7 @@ TEST(UiNegative, BlankAndSwitches)
     CHECK_EQ(r5_ui_neg::apply(options, draws), size_t(3));
 }
 
+// Reject drop without its required value.
 TEST(UiNegative, DropNeedsAValue)
 {
     const wchar_t* argv[]{L"x", L"-r5_ui_drop", L"-level_ui"};

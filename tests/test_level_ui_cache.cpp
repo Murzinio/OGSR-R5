@@ -1,4 +1,4 @@
-// Claude Sonnet 5.6 (W2): the UI caches' eviction with small caps (M4 A7, B14).
+
 #include "mini_test.h"
 
 #include "../ogsr_engine/Include/level_ui_cache.h"
@@ -14,6 +14,7 @@ using Images = level_ui_cache::Cache<std::string, Image>;
 
 const auto kUnheld = [](const Image& image) { return image.use_count() == 1; };
 
+// Insert an image under a known name and byte cost.
 bool Add(Images& cache, const std::string& name, std::uint64_t bytes, const Image& image = std::make_shared<int>(0))
 {
     if (!cache.reserve(1, bytes, kUnheld))
@@ -23,6 +24,7 @@ bool Add(Images& cache, const std::string& name, std::uint64_t bytes, const Imag
 }
 } // namespace
 
+// Access refreshes recency; exceeding the entry cap removes the longest-unused image.
 TEST(LevelUiCache, CountCapDropsTheLongestUnused)
 {
     Images cache(2, 1000);
@@ -36,6 +38,7 @@ TEST(LevelUiCache, CountCapDropsTheLongestUnused)
     CHECK_EQ(cache.bytes(), 2u);
 }
 
+// Evict enough images to fit the byte cap and allow an evicted name to be stored again.
 TEST(LevelUiCache, ByteCapDropsUntilItFitsAndRevisitStoresAgain)
 {
     Images cache(10, 100);
@@ -49,6 +52,7 @@ TEST(LevelUiCache, ByteCapDropsUntilItFitsAndRevisitStoresAgain)
     CHECK_EQ(cache.bytes(), 100u);
 }
 
+// Skip entries held by a caller during eviction and refuse an insertion that still cannot fit.
 TEST(LevelUiCache, HeldEntriesStay)
 {
     Images cache(2, 100);
@@ -62,6 +66,7 @@ TEST(LevelUiCache, HeldEntriesStay)
     CHECK(cache.find("held") != nullptr);
 }
 
+// Replacing a save under the same name leaves one entry with the replacement's byte count.
 TEST(LevelUiCache, OverwrittenNameKeepsOneEntry)
 {
     Images cache(2, 100);
@@ -74,6 +79,7 @@ TEST(LevelUiCache, OverwrittenNameKeepsOneEntry)
     CHECK_EQ(cache.bytes(), 60u);
 }
 
+// Discard expired GPU images and refuse a reservation larger than the byte cap.
 TEST(LevelUiCache, ExpiredImagesAreDroppedAndTooLargeIsRefused)
 {
     level_ui_cache::Cache<int, std::weak_ptr<const int>> gpu(4, 100);
@@ -89,6 +95,7 @@ TEST(LevelUiCache, ExpiredImagesAreDroppedAndTooLargeIsRefused)
     CHECK_EQ(gpu.size(), 1u);
 }
 
+// Map a file under SavedGames to its texture name and reject an unrelated screenshot path.
 TEST(LevelUiCache, SaveFileMapsToItsTextureName)
 {
     const std::string root = "d:\\game\\_appdata_\\savedgames\\";
@@ -100,16 +107,19 @@ TEST(LevelUiCache, SaveFileMapsToItsTextureName)
 
 namespace
 {
+// Hold the pixel storage retained by a movie snapshot.
 struct Frame
 {
     std::vector<std::uint8_t> rgba;
 };
 using Store = level_ui_cache::Store<Frame>;
 
+// Allocate a shareable frame with the requested byte size.
 std::shared_ptr<const Frame> MakeFrame(std::size_t bytes)
 {
     return std::make_shared<const Frame>(Frame{std::vector<std::uint8_t>(bytes, 1)});
 }
+// Store a named movie frame with a controlled pixel byte count.
 bool Play(Store& store, const std::string& name, std::size_t bytes)
 {
     return store.setMovie(name, MakeFrame(bytes), bytes);
@@ -117,6 +127,7 @@ bool Play(Store& store, const std::string& name, std::size_t bytes)
 } // namespace
 
 // Many movies one after another at a two-frame budget, none released.
+// Playing a sequence of movies stays within the byte cap and keeps the most recent frames.
 TEST(LevelUiCache, SequentialMoviesStayInsideTheBudget)
 {
     Store store(16, 200);
@@ -135,6 +146,7 @@ TEST(LevelUiCache, SequentialMoviesStayInsideTheBudget)
     CHECK_EQ(store.size(), 1u);
 }
 
+// An outstanding snapshot survives eviction or replacement of other cached frames.
 TEST(LevelUiCache, HeldAndReplacedMovieFramesStay)
 {
     Store store(16, 200);
@@ -150,6 +162,7 @@ TEST(LevelUiCache, HeldAndReplacedMovieFramesStay)
     CHECK(store.movie("held") == pending);
 }
 
+// Destroying a movie removes its cache entry while an outstanding snapshot remains readable.
 TEST(LevelUiCache, DestroyedMovieTextureReleasesItsSnapshot)
 {
     Store store(16, 200);

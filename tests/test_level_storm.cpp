@@ -1,8 +1,9 @@
-// Author: Claude Sonnet 5.6.
+
 #include "mini_test.h"
 
 #include "../ogsr_engine/Include/level_storm.h"
 
+// Appending a quad preserves R4's vertex and index order and offsets the draw into the existing buffer.
 TEST(LevelStorm, QuadFollowsR4VertexAndIndexOrder)
 {
     level_storm::Frame frame;
@@ -24,6 +25,7 @@ TEST(LevelStorm, QuadFollowsR4VertexAndIndexOrder)
     CHECK_EQ(frame.vertices[6].uv[1], 1.f);
 }
 
+// The half-intensity gradient floors to 0x7f per lane, with zero and full intensity at the endpoints.
 TEST(LevelStorm, GradientColorIsR4FlooredByte)
 {
     CHECK_EQ(level_storm::grey(1.f, 1.f), 0xffffffffu);
@@ -31,6 +33,7 @@ TEST(LevelStorm, GradientColorIsR4FlooredByte)
     CHECK_EQ(level_storm::grey(0.f, 1.f), 0u);
 }
 
+// Streak setup carries forward the last shared-buffer value until an update changes it.
 TEST(LevelStorm, StreakSetupIsR4SharedBufferCarryOver)
 {
     level_storm::RainSetup setup;
@@ -44,6 +47,7 @@ TEST(LevelStorm, StreakSetupIsR4SharedBufferCarryOver)
     CHECK_EQ(setup.value[0], .7f);
 }
 
+// Over capacity, trim splash batches first and preserve additive lightning.
 TEST(LevelStorm, TrimDropsSplashBatchesFirstAndKeepsTheBolt)
 {
     using level_storm::Kind;
@@ -71,6 +75,7 @@ TEST(LevelStorm, TrimDropsSplashBatchesFirstAndKeepsTheBolt)
     CHECK_EQ(frame.draws.size(), level_storm::kMaxDraws);
 }
 
+// Round fractional rain quality to the same integer shader choice as R4.
 TEST(LevelStormRain, FractionalQualityPicksR4sShader)
 {
     CHECK_EQ(level_storm::rainQuality(0.f), 0.f);

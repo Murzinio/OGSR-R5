@@ -28,17 +28,19 @@
 
 // Light cones (r2_volumetric_lights): R4's meshes, the slice of a lamp in a later batch, the option-off
 // state, and the native shader against R4's own combine_peak on the software rasterizer.
-// Author: Claude Opus 5.6 (T3 Code)
+
 
 namespace
 {
 using Microsoft::WRL::ComPtr;
 
+// Store the 16 matrix words passed to the shader fixtures.
 struct Matrix
 {
     float m[16]{};
 };
 
+// Compose two transforms in the fixture's matrix layout.
 Matrix multiply(const Matrix& a, const Matrix& b)
 {
     Matrix r;
@@ -53,6 +55,7 @@ Matrix multiply(const Matrix& a, const Matrix& b)
     return r;
 }
 
+// Convert matrix layout for constants that use the opposite orientation.
 Matrix transposed(const Matrix& a)
 {
     Matrix r;
@@ -61,22 +64,28 @@ Matrix transposed(const Matrix& a)
     return r;
 }
 
+// Store a three-component direction or position for the fixture transforms.
 struct Vec
 {
     float x, y, z;
 };
+// Build an axis perpendicular to the two input directions.
 Vec cross(Vec a, Vec b) { return {a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x}; }
+// Project a vector onto another axis for the view transform.
 float dot(Vec a, Vec b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
+// Scale a fixture direction to unit length before building its basis.
 Vec normalized(Vec a)
 {
     const float l = std::sqrt(dot(a, a));
     return {a.x / l, a.y / l, a.z / l};
 }
 
+// Hold the orthogonal light axes shared by the forward and inverse view transforms.
 struct Frame
 {
     Vec right, up, forward;
 };
+// Derive a light basis using world up and a direction that is not parallel to it.
 Frame frameOf(Vec direction)
 {
     const Vec forward = normalized(direction);
@@ -84,6 +93,7 @@ Frame frameOf(Vec direction)
     return {right, cross(forward, right), forward};
 }
 
+// Transform world points into the light's view space.
 Matrix viewMatrix(Vec eye, Vec direction)
 {
     const Frame f = frameOf(direction);
@@ -91,6 +101,7 @@ Matrix viewMatrix(Vec eye, Vec direction)
         -dot(eye, f.right), -dot(eye, f.up), -dot(eye, f.forward), 1}};
 }
 
+// Reconstruct the corresponding light-to-world transform.
 Matrix inverseView(Vec eye, Vec direction)
 {
     const Frame f = frameOf(direction);
@@ -98,12 +109,14 @@ Matrix inverseView(Vec eye, Vec direction)
         eye.x, eye.y, eye.z, 1}};
 }
 
+// Build the perspective transform for the requested light frustum and depth interval.
 Matrix projection(float tanX, float tanY, float zn, float zf)
 {
     return {{1 / tanX, 0, 0, 0, 0, 1 / tanY, 0, 0, 0, 0, zf / (zf - zn), 1, 0, 0, -zn * zf / (zf - zn), 0}};
 }
 
 // R4's texel adjust: a tile of `edge` texels at (x, y) of a map `size` texels wide.
+// Map shadow coordinates into a subrectangle of the R4 atlas.
 Matrix tileAdjust(float edge, float x, float y, float size)
 {
     const float dim = (edge - 2) / size, texel = .5f / size;
@@ -111,6 +124,7 @@ Matrix tileAdjust(float edge, float x, float y, float size)
         dim / 2 + (y + 1) / size + texel, -.00005f, 1}};
 }
 
+// Apply the matrix with an explicit input W and return the resulting XYZ.
 Vec transform(Vec p, const Matrix& m, float w)
 {
     return {p.x * m.m[0] + p.y * m.m[4] + p.z * m.m[8] + w * m.m[12],
@@ -118,6 +132,7 @@ Vec transform(Vec p, const Matrix& m, float w)
         p.x * m.m[2] + p.y * m.m[6] + p.z * m.m[10] + w * m.m[14]};
 }
 
+// Read the fixture's shader or mesh source, returning empty when unavailable.
 std::string readFile(const std::string& path)
 {
     std::ifstream in(path, std::ios::binary);
@@ -125,6 +140,7 @@ std::string readFile(const std::string& path)
 }
 
 // The numbers of one array initializer of an R4 source file.
+// Extract the numeric initializer of the named R4 mesh array.
 std::vector<double> numbers(const std::string& text, const std::string& array)
 {
     std::vector<double> out;
@@ -148,6 +164,7 @@ std::vector<double> numbers(const std::string& text, const std::string& array)
     return out;
 }
 
+// Compare an extracted initializer with every element of the native mesh array.
 template <class T, size_t N>
 bool same(const std::vector<double>& expected, const T (&actual)[N])
 {
@@ -163,6 +180,7 @@ bool same(const std::vector<double>& expected, const T (&actual)[N])
 struct Includes : ID3DInclude
 {
     std::string root;
+    // Supply a copied include buffer and fail when its source is unavailable.
     HRESULT __stdcall Open(D3D_INCLUDE_TYPE, LPCSTR name, LPCVOID, LPCVOID* data, UINT* bytes) override
     {
         const std::string text = readFile(root + name);
@@ -174,6 +192,7 @@ struct Includes : ID3DInclude
         *bytes = UINT(text.size());
         return S_OK;
     }
+    // Release the include buffer allocated for the compiler.
     HRESULT __stdcall Close(LPCVOID data) override
     {
         delete[] static_cast<const char*>(data);
@@ -184,11 +203,13 @@ struct Includes : ID3DInclude
 constexpr UINT kWidth = 96, kHeight = 54;
 constexpr UINT kAtlas = 512, kEdge = 256, kTileX = 130, kTileY = 60, kArrayEdge = 384, kSlices = 3, kSlice = 1;
 
+// Own the D3D11 device and context used for shader comparison and readback.
 struct Gpu
 {
     ComPtr<ID3D11Device> device;
     ComPtr<ID3D11DeviceContext> context;
 
+    // Create the float texture view and initialize every slice.
     ComPtr<ID3D11ShaderResourceView> texture(const std::vector<float>& texels, UINT width, UINT height, UINT slices, UINT channels)
     {
         D3D11_TEXTURE2D_DESC desc{width, height, 1, slices, channels == 1 ? DXGI_FORMAT_R32_FLOAT : DXGI_FORMAT_R32G32B32A32_FLOAT,
@@ -295,6 +316,7 @@ struct Gpu
     }
 };
 
+// Pair a reflected shader constant name with the words to upload.
 struct Named
 {
     std::string name;
@@ -342,6 +364,7 @@ std::vector<std::vector<BYTE>> fill(ID3DBlob* code, const std::vector<Named>& na
     return out;
 }
 
+// Compile one fixture stage, supplying the stock shadow atlas size to R4's include path.
 ComPtr<ID3DBlob> build(const std::string& text, const char* name, ID3DInclude* include, const char* entry, const char* target, UINT flags)
 {
     static const D3D_SHADER_MACRO defines[] = {{"SMAP_size", "512"}, {nullptr, nullptr}};
@@ -351,6 +374,7 @@ ComPtr<ID3DBlob> build(const std::string& text, const char* name, ID3DInclude* i
     return code;
 }
 
+// Expose the matrix words in the form expected by reflected constants.
 std::vector<float> list(const Matrix& m) { return {std::begin(m.m), std::end(m.m)}; }
 
 // One cone drawn by R4's shaders from an atlas tile and by the native ones from an array slice.
@@ -494,6 +518,7 @@ void compareWithR4(bool face, bool occluded)
 }
 } // namespace
 
+// Compare both native volume meshes with the vertex and index arrays in the R4 sources.
 TEST(LevelCone, MeshesAreR4s)
 {
     const std::string spot = readFile(g_repoRoot + "/ogsr_engine/Layers/xrRender/du_cone.cpp");
@@ -504,6 +529,7 @@ TEST(LevelCone, MeshesAreR4s)
     CHECK(same(numbers(face, "du_sphere_part_faces"), level_cone::kFaceIndices));
 }
 
+// Use WARP to compare native and R4 spot and omni-face output with and without occlusion.
 TEST(LevelCone, ShaderMatchesR4)
 {
     for (const bool face : {false, true})
@@ -511,7 +537,8 @@ TEST(LevelCone, ShaderMatchesR4)
             compareWithR4(face, occluded);
 }
 
-// The lamps of a view are drawn into the slices batch by batch; each cone must read its own lamp.
+// Each cone in a later 80-light batch must still read its own volume slice.
+
 TEST(LevelCone, ConesOfLaterBatchesReadTheirOwnSlice)
 {
     for (const uint32_t lamps : {1u, 80u, 81u, 209u, 640u})
@@ -548,6 +575,7 @@ TEST(LevelCone, ConesOfLaterBatchesReadTheirOwnSlice)
     }
 }
 
+// Cone rendering starts disabled. A cone needs positive reach and finite, usable parameters.
 TEST(LevelCone, OffByDefaultAndRefusesBadNumbers)
 {
     const level_local::Stream stream;

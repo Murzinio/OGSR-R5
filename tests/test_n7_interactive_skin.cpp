@@ -1,9 +1,10 @@
-// N7 interactive weight regressions by GPT-6.3 Astra (Codex).
+
 #include "mini_test.h"
 #define LEVEL_SKIN_BRIDGE_CORE_ONLY
 #include "../ogsr_engine/Layers/xrRenderPC_R4/level_skin_bridge.h"
 #undef LEVEL_SKIN_BRIDGE_CORE_ONLY
 
+// Strict packing refuses out-of-range explicit weights; preview preparation clamps only explicit lanes.
 TEST(InteractiveSkin, SaturateExplicitWeightsOnly)
 {
     using namespace level_skin_bridge::core;
@@ -33,6 +34,7 @@ TEST(InteractiveSkin, SaturateExplicitWeightsOnly)
     CHECK(vertex.weights[2] < 0.f);
 }
 
+// Preview preparation repairs tested nonfinite inputs and refuses invalid influence counts.
 TEST(InteractiveSkin, RejectNonFiniteAndInvalidCounts)
 {
     using namespace level_skin_bridge::core;
@@ -51,7 +53,8 @@ TEST(InteractiveSkin, RejectNonFiniteAndInvalidCounts)
     CHECK(!preparePreviewWeights(weights, 5, mask, error));
 }
 
-// M3 (lead items 25/26) by Claude Sonnet 5.6.
+
+// Source weights use R4's clamped byte representation and report which values needed clamping.
 TEST(InteractiveSkin, SourceVertexClampsAsR4Bytes)
 {
     using namespace level_skin_bridge::core;
@@ -90,8 +93,9 @@ TEST(InteractiveSkin, SourceVertexClampsAsR4Bytes)
     CHECK(std::strcmp(error, "skin_residual_range") == 0);
 }
 
-// M3 skin residual limit, by Claude Sonnet 5.6. R4's shader takes the last
+// The R4 shader takes the last
 // weight as 1 - explicit sum over the stored bytes.
+// Keep the R4 residual calculation through the byte-sum limit and classify overflow as a weight refusal.
 TEST(InteractiveSkin, ResidualIsR4sAndOverflowIsAWeightRefusal)
 {
     using namespace level_skin_bridge::core;
@@ -129,7 +133,8 @@ TEST(InteractiveSkin, ResidualIsR4sAndOverflowIsAWeightRefusal)
     CHECK(!isWeightRefusal(nullptr));
 }
 
-// M3 (lead 27), Claude Sonnet 5.6: non-finite weights as R4 stores them.
+
+// Nonfinite explicit source weights become R4 byte zero and leave the full residual weight.
 TEST(InteractiveSkin, NonFiniteWeightsAreR4sByteZero)
 {
     using namespace level_skin_bridge::core;

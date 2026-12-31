@@ -1,10 +1,11 @@
-// World-space UI stream tests by Claude Sonnet 5.6 (Claude Code).
+
 #include <limits>
 #include <string>
 #include "mini_test.h"
 
 #include "../ogsr_engine/Include/level_world_ui.h"
 
+// Accept only complete textured triangles with finite positions and UVs.
 TEST(LevelWorldUi, ValidateRequiresTextureTrianglesAndFiniteValues) {
     level_world_ui::Stream s{};
     s.vertices.resize(3);
@@ -23,6 +24,7 @@ TEST(LevelWorldUi, ValidateRequiresTextureTrianglesAndFiniteValues) {
     CHECK(!level_world_ui::validate(s));
 }
 
+// Drop nonfinite or incomplete triangles from a mixed stream and keep valid triangles drawable.
 TEST(LevelWorldUi, RepairDropsOnlyUndrawableTriangles) {
     level_world_ui::Stream s{};
     s.texture = std::make_shared<level_post_pp::NoiseImage>();
@@ -37,6 +39,7 @@ TEST(LevelWorldUi, RepairDropsOnlyUndrawableTriangles) {
     CHECK(level_world_ui::validate(s));
 }
 
+// Truncate oversized input at the last complete triangle inside the vertex cap.
 TEST(LevelWorldUi, RepairCapsAtWholeTriangles) {
     level_world_ui::Stream s{};
     s.vertices.resize(level_world_ui::kMaxVertices + 8);
@@ -45,6 +48,7 @@ TEST(LevelWorldUi, RepairCapsAtWholeTriangles) {
     CHECK_EQ(r.overCap, level_world_ui::kMaxVertices + 8 - level_world_ui::kMaxVertices / 3 * 3);
 }
 
+// Append compatible streams and leave the destination unchanged after a view or texture mismatch.
 TEST(LevelWorldUi, JoinsOnlyTheSameViewAndTexture) {
     level_world_ui::Stream a{};
     a.texture = std::make_shared<level_post_pp::NoiseImage>();
@@ -60,6 +64,7 @@ TEST(LevelWorldUi, JoinsOnlyTheSameViewAndTexture) {
     CHECK_EQ(a.vertices.size(), std::size_t(6));
 }
 
+// Log each omitted event and increment the running count for its reason.
 TEST(LevelWorldUi, DropLogsEveryEventWithARunningCountPerReason) {
     static std::string last;
     level_world_ui::logLine = [](const char* line) { last = line; };

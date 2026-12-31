@@ -1,9 +1,10 @@
-// R4 placeholder for a missing texture (lead items 25/26), by Claude Sonnet 5.6.
+
 #include "mini_test.h"
 #include "../ogsr_engine/Include/level_texture.h"
 #include <cstring>
 #include <string>
 
+// Use the requested texture when present, fall back to the R4 placeholder when available, and fail if both are missing.
 TEST(TexturePlaceholder, PresentMissingAndNoPlaceholder)
 {
     bool placeholder = true;

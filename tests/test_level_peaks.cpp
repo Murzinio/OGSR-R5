@@ -8,12 +8,15 @@
 #include <vector>
 
 // N8 M4 A11 and A12.
-// Author: Claude Sonnet 5.6 (claude-sonnet-5-6, Claude Code).
+
 namespace {
 std::vector<level_peaks::Row> g_rows;
 bool g_pip = false;
+// Capture emitted peak rows for assertions on demand and view.
 void Collect(const level_peaks::Row& r) { g_rows.push_back(r); }
+// Expose the fixture's renderer PiP flag to the demand collector.
 bool Pip() { return g_pip; }
+// Reset peak state and install the fixture callbacks so each case starts independently.
 void Fresh() {
     level_peaks::configure(&Collect, &Pip);
     level_peaks::flush(true);
@@ -22,6 +25,7 @@ void Fresh() {
 }
 using level_peaks::List;
 
+// Demand at the cap is ordinary; the first value over it produces one immediate over-cap row.
 TEST(LevelPeaks, CapIsNotARefusalAndOneMoreIsLoggedAtOnceOnce) {
     Fresh();
     level_peaks::note(List::rigid, 2048, 4096);
@@ -37,6 +41,7 @@ TEST(LevelPeaks, CapIsNotARefusalAndOneMoreIsLoggedAtOnceOnce) {
     CHECK_EQ(g_rows.size(), 2u);
 }
 
+// Final flush emits independent main and PiP peaks and clears them for the next flush.
 TEST(LevelPeaks, ViewsAreApartAndFinalFlushListsAllThenClears) {
     Fresh();
     level_peaks::note(List::skin, 10, 4096);
@@ -53,6 +58,7 @@ TEST(LevelPeaks, ViewsAreApartAndFinalFlushListsAllThenClears) {
     CHECK_EQ(g_rows.size(), 0u);
 }
 
+// A frame flush emits a new peak only after demand grows by at least a quarter.
 TEST(LevelPeaks, FrameFlushOnlyWhenGrownByAQuarter) {
     Fresh();
     level_peaks::note(List::ui, 100, 4096);
@@ -65,6 +71,7 @@ TEST(LevelPeaks, FrameFlushOnlyWhenGrownByAQuarter) {
     CHECK_EQ(g_rows.size(), 2u);
 }
 
+// Collect setting rows due under the supplied values and retained seen state.
 std::vector<std::string> Due(level_setting_rows::Seen& seen, const level_setting_rows::Silent& s) {
     std::vector<std::string> out;
     level_setting_rows::silent(s, [&](const char* name, bool active, const std::string& value) {
@@ -74,6 +81,7 @@ std::vector<std::string> Due(level_setting_rows::Seen& seen, const level_setting
     return out;
 }
 
+// With compiled defaults, the only setting row is the DLSS quality difference.
 TEST(LevelSettingRows, CompiledDefaultsGiveOnlyDlssQuality) {
     level_setting_rows::Seen seen;
     level_setting_rows::Silent s; // compiled defaults plus a non-native DLSS quality
@@ -84,12 +92,14 @@ TEST(LevelSettingRows, CompiledDefaultsGiveOnlyDlssQuality) {
     CHECK(rows[0] == "r_aa_dlss_quality=0");
 }
 
+// When settings match the release values, no difference rows are due.
 TEST(LevelSettingRows, ReleaseValuesGiveNone) {
     level_setting_rows::Seen seen;
     level_setting_rows::Silent s; // n8.ltx: TAA, DLSS-G off
     CHECK_EQ(Due(seen, s).size(), 0u);
 }
 
+// Distinct settings use distinct rows, and changing one setting only reports that setting again.
 TEST(LevelSettingRows, EveryCommandHasItsOwnRow) {
     level_setting_rows::Seen seen;
     level_setting_rows::Silent s;
@@ -113,6 +123,7 @@ TEST(LevelSettingRows, EveryCommandHasItsOwnRow) {
     CHECK(more[0].rfind("r_aa_fsr3_quality=", 0) == 0);
 }
 
+// A changed value, re-enable or reload makes the setting due again without repeating stable values.
 TEST(LevelSettingRows, ChangedValueOffOnAndReloadAreDueAgain) {
     level_setting_rows::Seen seen;
     level_setting_rows::Silent s;
@@ -129,6 +140,7 @@ TEST(LevelSettingRows, ChangedValueOffOnAndReloadAreDueAgain) {
     CHECK_EQ(Due(seen, s).size(), 1u);
 }
 
+// A HUD-drop difference is suppressed when the raindrop setting is disabled.
 TEST(LevelSettingRows, HudDropsNeedTheRaindropSetting) {
     level_setting_rows::Seen seen;
     level_setting_rows::Silent s;
@@ -136,6 +148,7 @@ TEST(LevelSettingRows, HudDropsNeedTheRaindropSetting) {
     s.hudRaindrops = false;
     CHECK_EQ(Due(seen, s).size(), 0u);
 }
+// Unload reports the level name saved before teardown, then clears it.
 TEST(LevelPeaks, UnloadRowsCarryTheNameTakenWhileTheLevelLived) {
     Fresh();
     char name[] = "l01_escape";
@@ -152,6 +165,7 @@ TEST(LevelPeaks, UnloadRowsCarryTheNameTakenWhileTheLevelLived) {
     CHECK_EQ(std::strcmp(g_rows[0].level, "none"), 0);
 }
 
+// With no sink installed, demand updates emit no rows.
 TEST(LevelPeaks, NoSinkCollectsNothing) {
     Fresh();
     level_peaks::configure(nullptr, &Pip);
@@ -160,6 +174,7 @@ TEST(LevelPeaks, NoSinkCollectsNothing) {
     level_peaks::flush(true);
     CHECK_EQ(g_rows.size(), 0u);
 }
+// Each change to the nondefault bloom speed emits its own row; stable values stay quiet.
 TEST(LevelSettingRows, BloomSpeedChangesGiveARowAgain) {
     level_setting_rows::Seen seen;
     level_setting_rows::Silent s;
@@ -177,6 +192,7 @@ TEST(LevelSettingRows, BloomSpeedChangesGiveARowAgain) {
     CHECK_EQ(Due(seen, s).size(), 1u);
 }
 
+// Main and PiP demand follow the packet view even when the renderer flag disagrees.
 TEST(LevelPeaks, PacketViewBeatsTheRendererFlag) {
     Fresh();
     g_pip = false;
@@ -192,6 +208,7 @@ TEST(LevelPeaks, PacketViewBeatsTheRendererFlag) {
 }
 } // namespace
 
+// The static-view list accepts exactly its capacity and rejects one additional draw.
 TEST(LevelPeaks, StaticViewAcceptsUpToItsCap)
 {
     static_assert(level_peaks::kMaxStaticViewDraws == 8192);

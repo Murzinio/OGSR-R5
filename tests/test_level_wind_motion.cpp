@@ -1,4 +1,4 @@
-// Tests for level_wind_motion.h and level_wind_motion_shader.h. Author: Claude Opus 5.6 (Claude Code)
+
 #include "mini_test.h"
 
 #ifndef NOMINMAX
@@ -18,7 +18,7 @@
 namespace
 {
 using Microsoft::WRL::ComPtr;
-
+// Compile the chosen motion shader variant and report compiler errors at the fixture location.
 ComPtr<ID3DBlob> compile(const std::string& text, const char* entry, const char* profile, const D3D_SHADER_MACRO* defines)
 {
     ComPtr<ID3DBlob> code, errors;
@@ -28,7 +28,7 @@ ComPtr<ID3DBlob> compile(const std::string& text, const char* entry, const char*
         mini::Fail(__FILE__, __LINE__, errors ? static_cast<const char*>(errors->GetBufferPointer()) : "D3DCompile failed");
     return code;
 }
-
+// Return the shader instruction text or an empty string on failure.
 std::string disassemble(ID3DBlob* code)
 {
     ComPtr<ID3DBlob> text;
@@ -36,7 +36,7 @@ std::string disassemble(ID3DBlob* code)
         return {};
     return static_cast<const char*>(text->GetBufferPointer());
 }
-
+// Count nonoverlapping instruction markers in the disassembly.
 std::size_t count(const std::string& text, std::string_view word)
 {
     std::size_t n = 0;
@@ -45,7 +45,7 @@ std::size_t count(const std::string& text, std::string_view word)
     return n;
 }
 } // namespace
-
+// Disassemble grass motion and require both wind samples and both frame-specific bender sets.
 TEST(LevelWindMotion, GrassSamplesTheWindForBothFramesAndReadsBothBenderSets)
 {
     const auto text = level_wind_motion::grassSource();
@@ -57,7 +57,7 @@ TEST(LevelWindMotion, GrassSamplesTheWindForBothFramesAndReadsBothBenderSets)
     CHECK(code.find("cb0[r") != std::string::npos);
     CHECK(code.find("cb2[r") != std::string::npos);
 }
-
+// Disassemble each tree variant and check that branch wind samples and both frame buffers are present as expected.
 TEST(LevelWindMotion, TreesSampleTheWindForBothFrames)
 {
     const auto text = level_wind_motion::treeSource();
@@ -72,7 +72,7 @@ TEST(LevelWindMotion, TreesSampleTheWindForBothFrames)
         CHECK(code.find("cb2[") != std::string::npos);
     }
 }
-
+// Reject previous wind state with nonfinite values in any tested input.
 TEST(LevelWindMotion, RejectsNonFinitePreviousWords)
 {
     level_wind_motion::Previous previous{};

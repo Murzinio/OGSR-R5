@@ -11,10 +11,11 @@
 // Regression controls for the DX12 Opus scope-removal review. Each check
 // fails on the pre-fix tree (1cc44130d) and passes after the fix. The grass
 // check covers the bridge's packing and the capture order around the R4 update.
-// Tests by Muse Wonder (muse-wonder-1.0, T3 Code) and GPT-6.2 Sol (Codex).
+
 
 namespace {
 
+// Read repository text for source order and shader script assertions.
 std::string ReadRepoFile(const char* rel) {
     std::ifstream in(g_repoRoot + "/" + rel, std::ios::binary);
     return std::string(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
@@ -22,6 +23,7 @@ std::string ReadRepoFile(const char* rel) {
 
 } // namespace
 
+// Check source order so an early reset return precedes history capture and reload clears old grass history.
 TEST(R5ScopeRemoval, GrassHistorySnapshotRestoredAfterResetReturn) {
     const std::string src = ReadRepoFile("ogsr_engine/Layers/xrRenderPC_R4/r2_R_calculate.cpp");
     const auto reset = src.find("if (m_bFirstFrameAfterReset)");
@@ -65,7 +67,9 @@ TEST(R5ScopeRemoval, GrassHistorySnapshotRestoredAfterResetReturn) {
     const auto publishHistory = live.find("view.windMotion = previous", copyHistory);
     CHECK(readHistory < copyHistory && copyHistory < publishHistory && publishHistory != std::string::npos);
 
+    // Model the four components copied from a grass bender position or direction.
     struct Vector { float x, y, z, w; };
+    // Provide the fixture layout used to call the meadow bender snapshot helper.
     struct Benders {
         std::uint32_t count;
         Vector pos[64];
@@ -108,6 +112,7 @@ TEST(R5ScopeRemoval, GrassHistorySnapshotRestoredAfterResetReturn) {
             CHECK_EQ(value, 0.f);
 }
 
+// Check source order for joining queued work before list reuse and skipping the LOD job for native meadow.
 TEST(R5ScopeRemoval, LodTaskIsJoinedBeforeReuseAndSkippedForNativeMeadow) {
     const std::string src = ReadRepoFile("ogsr_engine/Layers/xrRenderPC_R4/r2_R_calculate.cpp");
     const auto start = src.find("void render_main::calculate_static()");
@@ -148,6 +153,7 @@ TEST(R5ScopeRemoval, LodTaskIsJoinedBeforeReuseAndSkippedForNativeMeadow) {
     CHECK(unload < unloadSync && unloadSync < loader.find("cleanup_contexts();", unload));
 }
 
+// Match the stock shader-script passes and verify the corresponding base or depth-write classification.
 TEST(R5ScopeRemoval, StockShaderScriptCollector) {
     // The checked-in 034e05a script runs through the two-stage Blender_Compile::r_Pass.
     const std::string script = ReadRepoFile("Game/Resources_SoC_1.0006/gamedata/shaders/r3/3dss.s");
@@ -191,6 +197,7 @@ TEST(R5ScopeRemoval, StockShaderScriptCollector) {
     CHECK(world.find("level_model_surface::worldLensDepth(vs, gs ? gs") != std::string::npos);
 }
 
+// Check source order for the pre-HUD depth snapshot and restoration before deferred consumers read depth.
 TEST(R5ScopeRemoval, DepthRestoreUsesPreHudSnapshotBeforeDeferredConsumers) {
     const std::string live = ReadRepoFile("ogsr_engine/Layers/xrRenderDX10/r5_native_live.h");
     const auto snapshot = live.find("ScopeDepthPass::snapshot(");
@@ -209,6 +216,7 @@ TEST(R5ScopeRemoval, DepthRestoreUsesPreHudSnapshotBeforeDeferredConsumers) {
     CHECK(pack.find("ScopeDepthPass{}.ensurePipeline(device)") != std::string::npos);
 }
 
+// Check that native-only reticle color takes the explicit depth-test omission path.
 TEST(R5ScopeRemoval, NativeColourOmissionIsExplicit) {
     const std::string live = ReadRepoFile("ogsr_engine/Layers/xrRenderDX10/r5_native_live.h");
     CHECK(!live.empty());
