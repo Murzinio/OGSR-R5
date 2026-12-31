@@ -1,9 +1,9 @@
 #pragma once
-// N7 M1 lighting input producer, Vulkan N6 adaptation of the DX12
-// level_lighting_bridge.h at fcef15e26 (DX12 producer by Qwen3.8-Max, OpenAI,
-// T3 Code). Engine-bound half for the opt-in -level_light_inputs switch on the
-// existing hands modes only: the CPU-only Vulkan route (-vk_skin -level_hands)
-// and the matched R4 opaque control (-r4_skin -r4_rigid_control -level_hands).
+// Lighting input producer: the engine-bound half for the opt-in
+// -level_light_inputs switch on the existing hands modes only (adapted from the
+// DX12 level_lighting_bridge.h at fcef15e26): the CPU-only Vulkan route
+// (-vk_skin -level_hands) and the matched R4 opaque control
+// (-r4_skin -r4_rigid_control -level_hands).
 // vk_startup::Select owns the switch and its pairing rules; this header owns
 // the per-run state, the per-view capture and the LEVELLIGHT rows.
 //
@@ -73,24 +73,15 @@
 //
 // The committed stream stays accessible through attach() for the later ABI
 // integration. The input mode alone never changes GPU shading.
-// Author: Mistral Vibe (mistral-large-4-0), engine worker A, Vulkan N7 M1 first
-// slice, 14 December 2026; IGame_Persistent include fix by Gemini 4 Hydrogen (Medium). Contract and DX12 original: Qwen3.8-Max (OpenAI,
-// T3 Code).
-// N7.1 boot fixes by Claude Sonnet 5.5 (Anthropic, claude-sonnet-5-5), 14 December 2026: the
-// boot view's LEVELIVE row + LEVELLIGHTBOOT pair (logBoot), first-main consumption by an
-// accepted unlogged preplay view (consumeFirstMain) and no stale committed stream after a
-// boot (the boot branch of prepare() clears it).
-// N7.2 by Claude Sonnet 5.5 (Anthropic, claude-sonnet-5-5), 14 December 2026: the first stream
-// rejected for its projection logs one bounded, pathless diagnosis row (projectionDiagLine).
 //
-// N71Submit one-use successful-boot receipt, 15 December 2026 (Mistral Vibe, mistral-large-4-0):
-// the deferred submission's sole sanctioned handsFrame boot view is identified by an explicit
-// receipt carrying dev+generation, set only by a successful logBoot() and consumed once by
-// takeBootReceipt(). It is cleared on every ordinary commit (a successful non-boot prepare()),
-// on every generation change (onLevelLoad/onLevelUnload), on every error (fail()) and on
-// consumption, so a stale dev/generation can never survive. cancel() runs after a valid commit
-// before dispatch too and must not discard the receipt or the successful committed packet, so
-// cancel() touches neither.
+// A one-use successful-boot receipt identifies the deferred submission's sole
+// sanctioned handsFrame boot view: an explicit receipt carrying dev+generation,
+// set only by a successful logBoot() and consumed once by takeBootReceipt().
+// It is cleared on every ordinary commit (a successful non-boot prepare()), on
+// every generation change (onLevelLoad/onLevelUnload), on every error (fail())
+// and on consumption, so a stale dev/generation can never survive. cancel()
+// runs after a valid commit before dispatch too and must not discard the
+// receipt or the successful committed packet, so cancel() touches neither.
 
 #include <algorithm>
 #include <cmath>
@@ -115,6 +106,7 @@ namespace vk_lighting_bridge {
 
 using vk_lighting::kMaxLights;
 
+// Per-view lighting capture state: the open view, the committed stream, boot bookkeeping and the one-use boot receipt.
 struct State
 {
     bool failed = false;
@@ -126,15 +118,16 @@ struct State
     level_lighting::Stream committed; // last accepted stream, for attach()
     bool committedValid = false;
     uint32_t committedDev = 0;
-    bool projectionDiagLogged = false; // [N7.2] one diagnosis row per run
-    // [N71Submit] one-use successful-boot receipt: set only by a successful
-    // logBoot(), cleared on every ordinary commit, generation change, error
-    // and consumption. Never read as a heuristic: dev+generation must match.
+    bool projectionDiagLogged = false; // one diagnosis row per run
+    // One-use successful-boot receipt: set only by a successful logBoot(),
+    // cleared on every ordinary commit, generation change, error and consumption.
+    // Never read as a heuristic: dev+generation must match.
     bool bootReceiptValid = false;
     uint32_t bootReceiptDev = 0;
     uint32_t bootReceiptGen = 0;
 };
 
+// The single per-run lighting state.
 inline State& state()
 {
     static State s;
@@ -144,6 +137,7 @@ inline State& state()
 // Armed for the whole run: vk_startup::Select accepted the exact
 // -level_light_inputs switch on a legal hands pairing.
 inline bool armed() { return vk_startup::options.lightInputs; }
+// True when armed and no failure latched; gates every entry point.
 inline bool healthy() { return armed() && !state().failed; }
 
 // One loud LEVELLIGHT error row, then poison: every later prepare() fails, so
@@ -158,7 +152,7 @@ inline void fail(const char* token)
     s.bootView = false;
     s.viewDev = 0;
     s.viewGen = 0;
-    s.bootReceiptValid = false; // [N71Submit] an error clears the boot receipt
+    s.bootReceiptValid = false; // an error clears the boot receipt
     s.bootReceiptDev = 0;
     s.bootReceiptGen = 0;
     Msg("%s", vk_lighting::errorLine(token).c_str());
@@ -216,7 +210,7 @@ inline bool beginView(uint32_t dev, bool pip)
     return true;
 }
 
-// Close the current view without publishing anything. [N71Submit] cancel() also runs
+// Close the current view without publishing anything. cancel() also runs
 // after a valid commit, before dispatch: it must not discard the successful committed
 // packet or the one-use boot receipt, so it touches neither committed* nor
 // bootReceipt*.
@@ -247,11 +241,12 @@ inline void onLevelLoad()
     s.committedValid = false;
     s.committedDev = 0;
     s.committed = level_lighting::Stream{};
-    s.bootReceiptValid = false; // [N71Submit] generation change clears the receipt
+    s.bootReceiptValid = false; // generation change clears the receipt
     s.bootReceiptDev = 0;
     s.bootReceiptGen = 0;
 }
 
+// Drops the open view, the committed stream and the boot receipt on level unload.
 inline void onLevelUnload()
 {
     State& s = state();
@@ -260,7 +255,7 @@ inline void onLevelUnload()
     s.committedValid = false;
     s.committedDev = 0;
     s.committed = level_lighting::Stream{};
-    s.bootReceiptValid = false; // [N71Submit] generation change clears the receipt
+    s.bootReceiptValid = false; // generation change clears the receipt
     s.bootReceiptDev = 0;
     s.bootReceiptGen = 0;
 }
@@ -340,12 +335,12 @@ inline bool prepare(
             affineVpTail(viewProjection), isIdentityProjection(Device.mProject)))
     {
         out = level_lighting::Stream{};
-        // [N7.1] the boot view publishes no stream: nothing from an earlier
+        // the boot view publishes no stream: nothing from an earlier
         // view or generation may stay reachable through attach().
         s.committed = level_lighting::Stream{};
         s.committedValid = false;
         s.committedDev = 0;
-        // [N71Submit] a pending boot invalidates any unconsumed receipt, so a
+        // a pending boot invalidates any unconsumed receipt, so a
         // stale dev/generation can never reach the deferred submission; the
         // successful logBoot() below sets the fresh one.
         s.bootReceiptValid = false;
@@ -543,7 +538,7 @@ inline bool prepare(
     std::string lightError;
     if (!level_lighting::validate(stream, lightError))
     {
-        // [N7.2] First bad projection: say why the boot exception did not apply
+        // First bad projection: say why the boot exception did not apply
         // (actual sector, first-main bookkeeping, generation, play, sampled, VP tail,
         // identity projection and the projection words). Once per run, no paths.
         if (!s.projectionDiagLogged && lightError.compare(0, 11, "projection_") == 0)
@@ -562,7 +557,7 @@ inline bool prepare(
     s.committed = out;
     s.committedValid = true;
     s.committedDev = dev;
-    // [N71Submit] an ordinary commit clears the one-use boot receipt: only a
+    // an ordinary commit clears the one-use boot receipt: only a
     // successful logBoot() may set it.
     s.bootReceiptValid = false;
     s.bootReceiptDev = 0;
@@ -596,7 +591,7 @@ inline bool logAccepted(uint32_t dev, const level_lighting::Stream& stream, bool
     return true;
 }
 
-// [N7.1] The sanctioned boot view: its LEVELIVE view row (built by the caller
+// The sanctioned boot view: its LEVELIVE view row (built by the caller
 // from the real sample with vk_lighting::bootViewLine) immediately followed by
 // LEVELLIGHTBOOT, as one pair; nothing else is logged for this view. Advances
 // the first-main bookkeeping. Returns false (after failing) when no boot view is
@@ -612,7 +607,7 @@ inline bool logBoot(uint32_t dev, const std::string& viewLine)
         return false;
     }
     s.firstMainGenDone = s.viewGen;
-    // [N71Submit] the successful boot sets the one-use receipt for exactly
+    // the successful boot sets the one-use receipt for exactly
     // this dev+generation; only this site may set it.
     s.bootReceiptValid = true;
     s.bootReceiptDev = dev;
@@ -624,14 +619,14 @@ inline bool logBoot(uint32_t dev, const std::string& viewLine)
     return true;
 }
 
-// [N71Submit] True while a successful-boot receipt is pending. The receipt is
+// True while a successful-boot receipt is pending. The receipt is
 // not a heuristic: callers must match dev+generation exactly.
 inline bool hasBootReceipt()
 {
     return state().bootReceiptValid;
 }
 
-// [N71Submit] One-use consumption of the successful-boot receipt. Returns true
+// One-use consumption of the successful-boot receipt. Returns true
 // only when a receipt exists and its dev+generation match exactly; the receipt
 // is dropped either way, so a mismatched (stale) receipt can never be reused.
 inline bool takeBootReceipt(uint32_t dev, uint32_t generation)
@@ -646,7 +641,7 @@ inline bool takeBootReceipt(uint32_t dev, uint32_t generation)
     return match;
 }
 
-// [N7.1] An accepted regular view that logs no lighting row (a preplay view,
+// An accepted regular view that logs no lighting row (a preplay view,
 // play < 0) still ends the generation's boot window: the first accepted main
 // view consumes firstMainGenDone whether or not it is logged, so a later
 // loading-state view can never be taken for the boot view of this generation.

@@ -1,6 +1,5 @@
-// Native Vulkan loading UI. GPT-6.2 Sol (Codex), December 2026.
-// N5.2 per-cycle UI texture cache retirement by Gemini 4 Hydrogen (Medium), December 2026.
-// N6.3 gated flat UI collector path by Gemini 4 Hydrogen (Medium), December 2026.
+// Native Vulkan loading UI: texture search and upload, glyph batching,
+// per-cycle texture retirement and the gated flat UI collector path.
 // DDS path search adapted from GLM-5.3-flash's DX12 CPU loader (5076f741b).
 // Glyph placement and batching adapted from the engine's dxFontRender.
 #include "stdafx.h"
@@ -20,10 +19,12 @@
 #include <unordered_map>
 #include <unordered_set>
 
+// Current engine font scale; glyph quads are scaled by it in both paths.
 extern ENGINE_API Fvector2 g_current_font_scale;
 
 namespace
 {
+// One uploaded UI texture with its extent; an empty handle means unavailable.
 struct UiTexture
 {
     vk_game::Texture handle = 0;
@@ -32,6 +33,7 @@ struct UiTexture
     bool textured = false;
 };
 
+// Lifetime UI counters reported once at teardown.
 struct UiStats
 {
     uint64_t texturedBatches = 0;
@@ -42,6 +44,7 @@ struct UiStats
     uint64_t drawFailures = 0;
 };
 
+// Lifetime counters, the texture cache by use-qualified name, and the flat collector state.
 UiStats stats;
 std::unordered_map<std::string, UiTexture> textures;
 // Only slots that actually had an old DDS. A dialog can keep its shader
@@ -49,6 +52,7 @@ std::unordered_map<std::string, UiTexture> textures;
 std::unordered_set<std::string> retiredSavePictures;
 vk_flat_collect::FlatState flat;
 
+// Lowercases a texture name, unifies slashes, strips image extensions and maps $null to empty.
 std::string NormalizeName(LPCSTR name)
 {
     std::string result = name ? name : "";
@@ -71,6 +75,7 @@ std::string NormalizeName(LPCSTR name)
     return result;
 }
 
+// Searches the level, save and texture paths for name.dds; false when absent.
 bool FindDds(string_path& path, const char* name)
 {
     constexpr LPCSTR search[] = {"$level$", "$game_saves$", "$game_textures$"};
@@ -82,6 +87,7 @@ bool FindDds(string_path& path, const char* name)
     return false;
 }
 
+// Uploads one UI texture (white 1x1 for empty names); empty handle with a VKUI error row on failure.
 UiTexture LoadTexture(const std::string& name, vk_ui::ImageUse use)
 {
     if (name.empty())
@@ -119,6 +125,7 @@ UiTexture LoadTexture(const std::string& name, vk_ui::ImageUse use)
     return {handle, image.width, image.height, true};
 }
 
+// Cached texture by use-qualified name; a missing upload poisons the run.
 UiTexture GetTexture(const std::string& name, vk_ui::ImageUse use)
 {
     if (!vk_game::api)
@@ -138,11 +145,13 @@ UiTexture GetTexture(const std::string& name, vk_ui::ImageUse use)
     return entry->second;
 }
 
+// Swaps an ARGB engine color to RGBA byte order for the vertex.
 uint32_t ToRgba(u32 argb)
 {
     return (argb & 0xff00ff00u) | ((argb & 0x00ff0000u) >> 16) | ((argb & 0x000000ffu) << 16);
 }
 
+// Draws one batch through the game module; counts batches and triangles and poisons the run on failure.
 void Submit(UiTexture texture, const vk_game::Vertex* vertices, uint32_t count, const vk_game::Rect* clip, bool font = false)
 {
     if (!texture.handle || !count || !vk_game::api)
@@ -170,6 +179,7 @@ void Submit(UiTexture texture, const vk_game::Vertex* vertices, uint32_t count, 
         ++stats.scissoredBatches;
 }
 
+// IUIShader holding normalized shader and texture names; the collector path resolves the pixel shader from the material name.
 class VkShader final : public IUIShader
 {
 public:
@@ -187,6 +197,7 @@ public:
     bool initialized = false;
 };
 
+// IUIRender batching transformed vertices for the game module, or forwarding them to the flat collector while tapping.
 class VkUi final : public IUIRender
 {
 public:
@@ -420,6 +431,7 @@ private:
 VkUi ui;
 } // namespace
 
+// IFontRender mirroring dxFontRender layout; draws through the game module or taps glyph quads into the flat collector.
 class VkFontRender final : public IFontRender
 {
 public:
@@ -473,6 +485,7 @@ public:
     }
 
 private:
+    // Taps one font owner's strings into the flat collector; fails the tap when the texture extent is unknown.
     void CollectFont(CGameFont& owner)
     {
         uint32_t texWidth = 0;
@@ -512,6 +525,7 @@ private:
         }
     }
 
+    // Pushes one shadow or main glyph run to the flat collector with scale, interval and gradient handling.
     void CollectFragment(CGameFont& owner, size_t first, size_t last, bool shadow, const char* ps,
         uint32_t texWidth, uint32_t texHeight)
     {
@@ -585,6 +599,7 @@ private:
         level_ui_collect::submit_font(Device.dwWidth, Device.dwHeight, ps, textureName.c_str(), texWidth, texHeight);
     }
 
+    // Renders one shadow or main glyph run into the vertex batch with scale, interval and gradient handling.
     void DrawFragment(UiTexture texture, CGameFont& owner, size_t first, size_t last, bool shadow)
     {
         vertices.clear();
@@ -658,6 +673,7 @@ private:
     std::vector<vk_game::Vertex> vertices;
 };
 
+// Module entry points: renderer, shader and font factories with their destructors and the texture-name query.
 IUIRender* VkUiRender() { return &ui; }
 IUIShader* VkCreateShader() { return xr_new<VkShader>(); }
 IFontRender* VkCreateFont() { return xr_new<VkFontRender>(); }
@@ -665,6 +681,7 @@ const char* VkShaderTexture(const IUIShader* shader) { return static_cast<const 
 void VkDestroyShader(IUIShader* shader) { xr_delete(shader); }
 void VkDestroyFont(IFontRender* font) { xr_delete(font); }
 
+// Retires one save picture by name so a dialog never reuses a stale image; also releases any cached module handle.
 void level_ui_tap::invalidateSave(const char* filename)
 {
     const auto name = NormalizeName(filename);
@@ -683,11 +700,13 @@ void level_ui_tap::invalidateSave(const char* filename)
     }
 }
 
+// Drops flat collector images before the UI textures go.
 void VkClearFlatUiCache()
 {
     flat.Clear();
 }
 
+// Per-cycle UI cache retirement: drops batches, releases every texture and reports the count.
 void VkRetireUiCache()
 {
     ui.DestroyUIGeom();
@@ -709,6 +728,7 @@ void VkRetireUiCache()
     Msg("VKUI level_retire entries=%zu handles=%zu", entryCount, handleCount);
 }
 
+// Full UI teardown: clears caches, releases textures and logs lifetime counters.
 void VkReleaseUi()
 {
     retiredSavePictures.clear();

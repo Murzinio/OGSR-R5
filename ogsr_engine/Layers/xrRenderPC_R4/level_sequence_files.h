@@ -1,9 +1,10 @@
 #pragma once
-// Author: GPT-6.3 Astra (gpt-6.3-astra).
 #include "../../Include/level_sequence_loader.h"
 #include "../../Include/level_texture_choice.h"
 
+// Filesystem lookup of UI texture sequences and mask placeholder choices.
 namespace level_sequence_files {
+// Reads and parses the texture sequence for a key; empty when none is installed.
 inline vk_ui_seq::Sequence read(const std::string& key)
 {
     string_path path{};
@@ -19,6 +20,7 @@ inline vk_ui_seq::Sequence read(const std::string& key)
     return seq;
 }
 
+// Locates a texture across level, saves and game roots; reports the winning source.
 inline level_texture_choice::Choice locate(const std::string& key, string_path& path, bool raw)
 {
     using namespace level_texture_choice;
@@ -28,6 +30,7 @@ inline level_texture_choice::Choice locate(const std::string& key, string_path& 
     }, raw);
 }
 
+// Resolves a texture key to a readable file path, following placeholders.
 inline bool framePath(const std::string& key, string_path& path)
 {
     using namespace level_texture_choice;

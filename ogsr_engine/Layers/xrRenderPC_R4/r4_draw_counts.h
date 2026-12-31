@@ -8,7 +8,6 @@
 // R4DUMP volumetric play=N lights=N counts the accum_volumetric calls that draw (bVolumetric lights).
 // R4DUMP extra play=N faded_portals= hud_sorted= fluid_volumes= counts the portals
 // fade_render draws, the mapHUDSorted entries and the fog volumes that draw.
-// Author: Claude Sonnet 5.6 (claude-sonnet-5-6, Claude Code).
 #pragma once
 
 #include "r4_attachment_dump.h"
@@ -16,37 +15,50 @@
 
 namespace r4counts
 {
+// Counted draw kinds; kinds counts them for the fixed-size counter array.
 enum Kind { forward, wallmarks, emissive, particles, transparent, glass, distortion, water, hud, volumetric, fadedPortals, hudSortedEntries, fluidVolumes, hudEmissive, hudLens, distortLens, kinds };
+// Render list under traversal; selects how each entry is counted.
 enum class List { sorted, hudSorted, emissive, hudEmissiveList, wallmarks, hud, scopeHud };
 
+// Per-kind counters for the current main view; zeroed by flush().
 inline unsigned (&counts())[kinds]
 {
     static unsigned values[kinds]{};
     return values;
 }
+// HUD part names accumulated for the hudparts dump line.
 inline std::string& hudParts()
 {
     static std::string parts;
     return parts;
 }
+// Counting runs only with the dump armed and outside PiP scope rendering.
 inline bool active() { return r4dump::enabled() && !RImplementation.IsRenderingPipScope(); }
+// Adds n to one kind counter; ignored when counting is off.
 inline void add(Kind kind, unsigned n = 1)
 {
     if (active())
         counts()[kind] += n;
 }
+// Counts one volumetric light that draws.
 inline void volumetricLight() { add(volumetric); }
 
+// True when the shader name starts with the prefix; null-safe.
 inline bool prefixed(const char* name, const char* prefix) { return name && !std::strncmp(name, prefix, std::strlen(prefix)); }
+// Water pixel shader by name prefix.
 inline bool isWater(const SPass* pass) { return pass && pass->ps._get() && prefixed(pass->ps->cName.c_str(), "water"); }
+// Glass distortion vertex shader by name.
 inline bool isGlass(const SPass* pass) { return pass && pass->vs._get() && prefixed(pass->vs->cName.c_str(), "model_distort4glass"); }
+// Particle visuals by type.
 inline bool isParticle(const dxRender_Visual* v) { return v && (v->Type == MT_PARTICLE_EFFECT || v->Type == MT_PARTICLE_GROUP); }
 
+// List under traversal; entry() counts against it.
 inline List& current()
 {
     static List list{};
     return list;
 }
+// Counts one traversed render-list entry into the current list's kinds.
 inline void __fastcall entry(u32, const R_dsgraph::mapSorted_T::value_type& item)
 {
     const SPass* pass = item.second.se ? item.second.se->passes[0]._get() : nullptr;
@@ -83,6 +95,7 @@ inline void __fastcall entry(u32, const R_dsgraph::mapSorted_T::value_type& item
         return;
     }
 }
+// Traverses one render list counting every entry; no-op when counting is off.
 inline void list(List kind, R_dsgraph::mapSorted_T& map, u32 context)
 {
     if (!active())
@@ -91,7 +104,7 @@ inline void list(List kind, R_dsgraph::mapSorted_T& map, u32 context)
     map.traverse_left_right(context, entry);
 }
 
-// The priority-1 graph render_forward draws.
+// Counts the priority-1 graph render_forward draws (forward or water).
 inline void forwardGraph(R_dsgraph_structure& graph)
 {
     if (!active())
@@ -104,6 +117,7 @@ inline void forwardGraph(R_dsgraph_structure& graph)
             counts()[isWater(key) ? water : forward] += static_cast<unsigned>(value.items->size());
     }
 }
+// Counts the distortion list draws, lens flags and overlapping particles/glass.
 inline void distortList(R_dsgraph_structure& graph)
 {
     if (!active())
@@ -118,7 +132,7 @@ inline void distortList(R_dsgraph_structure& graph)
         }
 }
 
-// Once per main view, after its last list.
+// Once per main view, after its last list: dumps the R4DUMP lines and zeroes counters.
 inline void flush()
 {
     if (!active())

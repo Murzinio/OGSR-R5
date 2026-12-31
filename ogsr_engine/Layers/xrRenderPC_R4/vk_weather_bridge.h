@@ -1,18 +1,14 @@
 #pragma once
-// N7 M1 isolated engine weather collector (Vulkan side). One new header in
-// the mirrored worker tree; no call sites, no argument parsing, no edits to
-// vk_world.h, shared contracts, startup, GPU or validators - the coordinator
-// arranges integration separately.
+// Isolated engine weather collector (Vulkan side). One header with no call
+// sites, no argument parsing, no edits to vk_world.h, shared contracts,
+// startup, GPU or validators - the coordinator arranges integration separately.
 //
 // Source pin: the weather packet builder and the log grammar are mirrored
-// from the DX12 N7 M1 implementation at dx12-research commit fcef15e26
+// from the DX12 implementation at dx12-research commit fcef15e26
 // (ogsr_engine/Layers/xrRender/dxEnvironmentRender.cpp BuildWeatherStream and
 // ogsr_engine/Layers/xrRenderPC_R4/level_live_bridge.h weather/BRDF rows).
 // Shared contracts Include/level_weather.h, Include/level_lighting.h and
 // level_weather_images.h (VFS-loaded DDS resolver) are reused unchanged.
-// Original credits preserved: DX12 worker D and the DX12 level_live_bridge
-// weather/BRDF rows by Muse Spark (Meta, T3 Code).
-// Vulkan mirror by mistral-large-4-0 (Mistral Vibe, T3 Code).
 //
 // Vulkan rule honored here: the LoadingEnvironment / LoadingDescriptor /
 // LoadingMixer stubs of vk_loading_renderer.h are never downcast and no D3D
@@ -86,7 +82,7 @@ inline bool prepare(uint32_t generation, bool sampled, level_weather::Stream& we
 // <domeVertexCount> <domeIndexCount>. Single spaces; unsigned decimal except
 // lowercase hex8 words and hex16 hashes; absent cloud fields zero. No texture
 // names or pointers are logged. Grammar and order mirrored from the DX12
-// level_live_bridge.h row (Muse Spark, Meta, T3 Code), main views only.
+// level_live_bridge.h row, main views only.
 inline std::string formatWeatherLine(uint32_t dev, const level_weather::Stream& stream) {
     static_assert(sizeof(float) == sizeof(uint32_t), "weather float words require 32-bit float");
     char hex[17];
@@ -180,7 +176,7 @@ inline std::string formatEnvLine(uint32_t dev, const level_weather::Stream& stre
 // LEVELBRDF <dev> <main> <8 lowercase hex8 words: response[4] then sun[4]>.
 // Each word is the float's IEEE bit pattern printed as %08x. One row right
 // after the view's LEVELENV row. Grammar mirrored from the DX12
-// level_live_bridge.h row (Muse Spark, Meta, T3 Code), main views only.
+// level_live_bridge.h row, main views only.
 inline std::string formatBrdfLine(uint32_t dev, const level_lighting::Direct& direct) {
     static_assert(sizeof(float) == sizeof(uint32_t), "direct float words require 32-bit float");
     const float* words[8] = {

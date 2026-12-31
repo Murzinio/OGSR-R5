@@ -1,5 +1,5 @@
 #pragma once
-// N6.2 dynamic skinned-draw producer adapter for -vk_skin (CPU-only Vulkan
+// Dynamic skinned-draw producer adapter for -vk_skin (CPU-only Vulkan
 // route) and -r4_skin (R4 control). Engine-bound half of vk_skin.h and the
 // sibling of cordon_rigid.h: owns the per-run state, the immutable geometry
 // cache, the real current palette read, the view commit with the LEVELSKIN row
@@ -31,11 +31,8 @@
 // the join is the ordering. In the Vulkan route everything runs on the render
 // thread.
 //
-// Ported and adapted from the DX12 N6 M2 producer (level_skin_bridge.h and
-// r__dsgraph_render.cpp at 070a99a90; DeepSeek V4.1 Flash 1017, Muse Spark 1.3,
-// MiMo V2.6 Pro). Author of this adaptation: Claude Sonnet 5.5 (Anthropic,
-// claude-sonnet-5-5), 14 December 2026.
-// AI-Model: Claude Sonnet 5.5 (claude-sonnet-5-5).
+// Ported and adapted from the DX12 producer (level_skin_bridge.h and
+// r__dsgraph_render.cpp at 070a99a90).
 
 #include "../../Include/level_object_lifetime.h"
 #include "../../Include/level_rigid.h"
@@ -62,6 +59,7 @@
 
 namespace cordon_skin
 {
+// Closed view: validated stream plus counters and digests for the rows and attach().
 struct Committed
 {
     bool valid = false;
@@ -72,6 +70,8 @@ struct Committed
     uint64_t keyDigest = 0;
 };
 
+// Per-run producer state: collector, history, geometry cache and the open frame.
+// Lives across frames; onLevelLoad/Unload reset the per-level parts.
 struct State
 {
     bool failed = false;
@@ -86,8 +86,9 @@ struct State
 
 inline State g;
 
-// -vk_skin or -r4_skin. Select() guarantees the matching rigid pairing.
+// True for -vk_skin or -r4_skin. Select() guarantees the matching rigid pairing.
 inline bool armed() { return vk_startup::options.skin && vk_startup::options.rigid; }
+// True when armed and no failure latched; every entry point checks this first.
 inline bool healthy() { return armed() && !g.failed; }
 
 // Sticks on the first failure. Fail closed: the Vulkan frame returns false (the
@@ -120,6 +121,7 @@ inline void onLevelLoad()
     g.committed = Committed{};
 }
 
+// Drops per-level state; safe mid-frame, the open view is abandoned.
 inline void onLevelUnload()
 {
     if (!armed())
@@ -304,7 +306,7 @@ inline const vk_skin::Geometry* geometryFor(const CSkeletonX::SSkinReplica& repl
 // malformed draw reports a specific token instead of only failing
 // level_skin::validate later. `xform` is the object world matrix r_dsgraph
 // inserted: skinning keeps the object world and applies the palette itself.
-// N71Armed / N71Armed2: `dist_sqr` is carried straight from r__dsgraph_build.cpp
+// `dist_sqr` is carried straight from r__dsgraph_build.cpp
 // via cordon_rigid::observe and forwarded to cordon_model::observeSkin.
 inline void observe(IRenderable* root, dxRender_Visual* visual, CSkeletonX* skeleton, const Fmatrix& xform, float ssa, float dist_sqr)
 {
@@ -440,6 +442,7 @@ inline void observe(IRenderable* root, dxRender_Visual* visual, CSkeletonX* skel
     }
 }
 
+// View close outcome: no open view, committed, or failed closed.
 enum class Commit { None, Ok, Failed };
 
 // Closes the skin half of the view after the dynamic job has joined and the

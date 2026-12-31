@@ -1,6 +1,4 @@
-// N6.3 flat UI bridge definitions by Gemini 4 Hydrogen (Medium), December 2026.
-// N6.4 console save thumbnail queue and consumption, and bounded reference UI diagnostics, by
-// Claude Sonnet 5.5 (Anthropic, claude-sonnet-5-5), 14 December 2026.
+// Flat UI bridge definitions: capture, archive, reference diagnostics and the save thumbnail queue.
 // Included ONCE at the end of r4.cpp after stdafx.h, HW and Device are visible.
 
 #include "vk_flat_bridge.h"
@@ -28,11 +26,13 @@
 
 namespace vk_flat_detail
 {
+// Replay fixture sample frames: default, exit-menu and inventory selections, at most kMaxSamples.
 constexpr uint32_t kDefaultSamples[] = {300u, 398u, 399u};
 constexpr uint32_t kExitMenuSamples[] = {300u, 398u, 399u, 400u, 405u};
 constexpr uint32_t kInventorySamples[] = {398u, 405u, 420u, 435u, 450u};
 constexpr uint32_t kMaxSamples = 5u;
 
+// Flat UI capture state: the open frame, archive roots, the save queue and diagnostics.
 struct State
 {
     std::atomic<bool> failed{false};
@@ -52,7 +52,7 @@ struct State
     std::wstring flatRoot;
     std::wstring imagesRoot;
     std::vector<level_ui::Draw> draws;
-    // N6.4: one pending console save name (consumed once on a game world frame), the lazily
+    // One pending console save name (consumed once on a game world frame), the lazily
     // created private OGSR_VK_OUTPUT\thumbnail directory, and the reference UI diagnostic tracker.
     vk_flat_save::Queue save;
     bool thumbReady = false;
@@ -60,12 +60,14 @@ struct State
     vk_flat_diag::Tracker diag;
 };
 
+// The single flat UI capture state.
 inline State& state()
 {
     static State s;
     return s;
 }
 
+// Index of dev in the active sample list, or -1 when not sampled (interactive play archives nothing).
 inline int selectedIndex(uint32_t dev)
 {
     // Samples belong to the replay fixtures; interactive play archives nothing.
@@ -93,6 +95,7 @@ inline int selectedIndex(uint32_t dev)
     return -1;
 }
 
+// Size of the active sample list; zero when archiving is off.
 inline uint32_t selectedCount()
 {
     if (!vk_startup::options.flat || vk_startup::options.interactive)
@@ -104,6 +107,7 @@ inline uint32_t selectedCount()
     return static_cast<uint32_t>(std::size(kDefaultSamples));
 }
 
+// Sticky flat UI failure: drops the open frame, logs once and poisons the run when a module is selected.
 inline void fail(const char* token)
 {
     if (!vk_startup::options.flat)
@@ -127,6 +131,7 @@ inline void fail(const char* token)
         Engine.Event.Defer("KERNEL:quit");
 }
 
+// Opens a UI capture for this device frame; fails closed on any ordering or extent violation.
 inline void beginCapture(bool menu)
 {
     if (!vk_startup::options.flat)
@@ -178,6 +183,7 @@ inline void beginCapture(bool menu)
     s.open.store(true, std::memory_order_release);
 }
 
+// Resolves OGSR_VK_OUTPUT to the world archive root; fails closed when missing or not a directory.
 inline bool ensureWorldRoot()
 {
     State& s = state();
@@ -207,6 +213,7 @@ inline bool ensureWorldRoot()
     return true;
 }
 
+// Creates the flat and images archive directories under the world root, once.
 inline bool ensureFlatRoot()
 {
     State& s = state();
@@ -235,6 +242,7 @@ inline bool ensureFlatRoot()
     return true;
 }
 
+// Writes every byte to path, which must not exist; false on any failure.
 inline bool writeFileExclusive(const std::wstring& path, const void* data, size_t size)
 {
     HANDLE h = CreateFileW(
@@ -262,6 +270,7 @@ inline bool writeFileExclusive(const std::wstring& path, const void* data, size_
     return ok;
 }
 
+// Reads exactly expectedBytes from path; false on any size or read mismatch.
 inline bool readExactFile(const std::wstring& path, size_t expectedBytes, std::vector<uint8_t>& out)
 {
     HANDLE h = CreateFileW(
@@ -297,6 +306,7 @@ inline bool readExactFile(const std::wstring& path, size_t expectedBytes, std::v
     return ok;
 }
 
+// Formats a hash as 16 lowercase hex characters.
 inline std::wstring hashHex16(uint64_t hash)
 {
     char buf[17]{};
@@ -304,6 +314,7 @@ inline std::wstring hashHex16(uint64_t hash)
     return std::wstring(buf, buf + 16);
 }
 
+// Records one draw image under its hash; an identical file is reused, a different one fails closed.
 inline bool recordImage(const std::wstring& path, const level_ui::Image& image)
 {
     HANDLE h = CreateFileW(
@@ -356,6 +367,7 @@ inline bool recordImage(const std::wstring& path, const level_ui::Image& image)
     return true;
 }
 
+// Archives one sampled UI frame (receipt, readbacks and images); false on any failure or duplicate.
 inline bool archiveSample(
     const level_ui::Frame& frame,
     const std::vector<uint8_t>& before,
@@ -413,7 +425,7 @@ inline bool archiveSample(
     return true;
 }
 
-// N6.4: creates `path` (which must not exist) and leaves it only when every byte is written and
+// Creates `path` (which must not exist) and leaves it only when every byte is written and
 // flushed. CREATE_NEW never opens, truncates or replaces an existing file. On any failure the file
 // this call created is marked for deletion through the same handle before it closes, so no partial
 // file survives a failed write. (FILE_FLAG_DELETE_ON_CLOSE cannot be cancelled afterwards, so it is
@@ -457,6 +469,7 @@ inline bool outputConfigured()
     return GetEnvironmentVariableW(L"OGSR_VK_OUTPUT", nullptr, 0) != 0;
 }
 
+// Creates the private thumbnail archive directory under the world root, once.
 inline bool ensureThumbRoot()
 {
     State& s = state();
@@ -475,7 +488,7 @@ inline bool ensureThumbRoot()
     return true;
 }
 
-// N6.4: turns one flat UI frame's synchronous `after` readback (full original extent RGBA8, taken
+// Turns one flat UI frame's synchronous `after` readback (full original extent RGBA8, taken
 // after the UI draws and before any test label) into the game-save picture, exactly like
 // CRender::ScreenshotImpl(SM_FOR_GAMESAVE) in r__screenshot.cpp: DirectXTex Resize to
 // GAMESAVE_SIZE squared, Compress to BC3 (DXT5), SaveToDDSMemory, one mip. Only CPU DirectXTex
@@ -586,12 +599,11 @@ inline bool writeSaveThumbnail(const level_ui::Frame& frame, const std::vector<u
     return true;
 }
 
-// N6.4 reference diagnostics (both the R4 -level_ui path, from finishReference, and the Vulkan
-// -level_ui path, from submitNative; each needs -immersion_reference): a bounded set of per-draw
-// identities for the FIRST captured flat frame (the first game HUD, which may still have
-// registered=1 with the loading screen, typically dev 29) and for the first three changes of
-// load_screen_renderer.b_registered after it (typical save sequence [1,0,1,0]). Reads the already
-// validated frame; nothing is mutated and no existing row, count or sample changes.
+// Bounded read-only identity rows for the first captured flat frame (the first
+// game HUD, which may still have registered=1 with the loading screen) and for
+// the first three changes of load_screen_renderer.b_registered after it. Read
+// from both the R4 reference path and the Vulkan submit path; nothing is mutated
+// and no existing row, count or sample changes.
 inline void logUiDiag(const level_ui::Frame& frame)
 {
     State& s = state();
@@ -625,6 +637,7 @@ inline void logUiDiag(const level_ui::Frame& frame)
 
 namespace level_ui_tap
 {
+// True while a flat capture is open and healthy.
 bool collecting()
 {
     if (!vk_startup::options.flat)
@@ -633,11 +646,13 @@ bool collecting()
     return !s.failed.load(std::memory_order_acquire) && s.open.load(std::memory_order_acquire);
 }
 
+// Forwards a tap failure to the bridge.
 void fail(const char* token)
 {
     vk_flat_detail::fail(token);
 }
 
+// Appends one draw to the open capture; fails closed on a stray or cross-frame submit.
 void submit(level_ui::Draw&& draw)
 {
     if (!vk_startup::options.flat)
@@ -658,16 +673,19 @@ void submit(level_ui::Draw&& draw)
     s.draws.push_back(std::move(draw));
 }
 
+// Opens a game-frame capture.
 void game()
 {
     vk_flat_detail::beginCapture(false);
 }
 
+// Opens a menu-frame capture.
 void menu()
 {
     vk_flat_detail::beginCapture(true);
 }
 
+// True when exit-menu sampling is armed and healthy.
 bool exitMenu()
 {
     if (!vk_startup::options.flat || !vk_startup::options.flatExitMenu)
@@ -678,11 +696,13 @@ bool exitMenu()
 
 namespace vk_flat
 {
+// True when the flat UI collector switch is on.
 bool enabled()
 {
     return vk_startup::options.flat;
 }
 
+// True when a menu capture is open and healthy.
 bool menuOpen()
 {
     if (!vk_startup::options.flat)
@@ -693,6 +713,7 @@ bool menuOpen()
         s.menuFrame;
 }
 
+// True when dev is a sampled frame of the active list.
 bool selected(uint32_t dev)
 {
     if (!vk_startup::options.flat)
@@ -753,6 +774,7 @@ static void marshalFlat(const level_ui::Frame& frame, std::vector<vk_game::FlatI
     }
 }
 
+// Submits the captured UI frame to the module with readback and digest checks; archives samples and consumes the save queue.
 bool submitNative(const vk_game::FlatScene* scene)
 {
     if (!vk_startup::options.flat)
@@ -785,7 +807,7 @@ bool submitNative(const vk_game::FlatScene* scene)
         vk_flat_detail::fail("game_missing_scene");
         return false;
     }
-    // N6.4: a console save is only satisfiable by a game world frame.
+    // A console save is only satisfiable by a game world frame.
     if (s.save.pending() && (s.menuFrame || scene == nullptr))
     {
         vk_flat_detail::fail("save_menu_frame");
@@ -813,7 +835,7 @@ bool submitNative(const vk_game::FlatScene* scene)
     }
     const uint64_t expectedDigest = level_ui::digest(frame);
 
-    // N6.4: same bounded read-only identity rows as finishReference, once per validated frame.
+    // Same bounded read-only identity rows as finishReference, once per validated frame.
     vk_flat_detail::logUiDiag(frame);
 
     if (!vk_game::api || !vk_game::api->flatFrame)
@@ -835,7 +857,7 @@ bool submitNative(const vk_game::FlatScene* scene)
     flatFrame.draws = flatDraws.empty() ? nullptr : flatDraws.data();
     flatFrame.count = static_cast<uint32_t>(flatDraws.size());
 
-    // N6.4: consume the pending console save exactly once, on this accepted game frame. The name
+    // Consume the pending console save exactly once, on this accepted game frame. The name
     // leaves the queue before the submit so no failure path can leave it pending. The save frame
     // uses the existing synchronous sample readback (after the UI, before any label); frame.sample
     // keeps meaning "archived N63 selection" for the log row and the archive.
@@ -894,6 +916,7 @@ bool submitNative(const vk_game::FlatScene* scene)
     return true;
 }
 
+// Takes the open game-frame capture for the backend; false without a valid open frame.
 bool takeCollected(CollectedUi& out)
 {
     if (!vk_startup::options.flat)
@@ -928,6 +951,7 @@ bool takeCollected(CollectedUi& out)
     return true;
 }
 
+// Closes the open capture on the R4 reference path; renders and archives the sample when selected.
 bool finishReference()
 {
     if (!vk_startup::options.flat)
@@ -969,7 +993,7 @@ bool finishReference()
     }
     const uint64_t expectedDigest = level_ui::digest(frame);
 
-    // N6.4: bounded read-only identity rows for the first captured frame and the first three
+    // Bounded read-only identity rows for the first captured frame and the first three
     // loading-screen registration changes; every row, count and sample below is unchanged.
     vk_flat_detail::logUiDiag(frame);
 
@@ -1041,6 +1065,7 @@ bool finishReference()
     return true;
 }
 
+// Queues one console save thumbnail by name; interactive play skips without readback.
 bool queueSave(const char* name)
 {
     if (!vk_startup::options.flat)
@@ -1050,7 +1075,7 @@ bool queueSave(const char* name)
     if (s.failed.load(std::memory_order_acquire))
         return false;
 
-    // The collect route has no readback for the save preview (N8), so interactive play saves
+    // The collect route has no readback for the save preview, so interactive play saves
     // without one: the game shows its placeholder. Replay runs keep the strict path.
     if (level_interactive::enabled())
     {
@@ -1072,6 +1097,7 @@ bool queueSave(const char* name)
     }
 }
 
+// Fails the run when a save is still pending at unload; a later level must not inherit the name.
 void retire()
 {
     if (!vk_startup::options.flat)
@@ -1083,6 +1109,7 @@ void retire()
         vk_flat_detail::fail("save_pending_at_unload");
 }
 
+// Shuts the bridge down: reports a save pending at shutdown and any incomplete sample selection.
 void shutdown()
 {
     if (!vk_startup::options.flat)
@@ -1092,7 +1119,7 @@ void shutdown()
     if (s.shutDown.exchange(true, std::memory_order_acq_rel))
         return;
 
-    // N6.4: a save still pending at shutdown never got its world frame. Sticky run failure; only
+    // A save still pending at shutdown never got its world frame. Sticky run failure; only
     // flags here because the engine is being destroyed (no quit event is useful any more).
     if (s.save.pending() && !s.failed.exchange(true, std::memory_order_acq_rel))
     {

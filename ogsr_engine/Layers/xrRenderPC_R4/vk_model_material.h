@@ -1,5 +1,5 @@
 #pragma once
-// Vulkan native N7 M1 animated model material adapter (engine side, CPU only).
+// Vulkan native animated model material adapter (engine side, CPU only).
 //
 // Thin adapter around the portable core ogsr_engine/Include/level_model_material.h:
 // it reuses vk_static_material::generation().descr (with lifecycle/ready guards,
@@ -28,30 +28,6 @@
 //                                  resolve + vk_model_harvest::buildBinding; returns
 //                                  nullptr on success, else the bounded model_* token
 //
-// Author: Mistral Vibe (mistral-large-4-0), 14 December 2026.
-// Oracle structure: level_model_harvest.h by Muse Spark (Meta, T3 Code), alphaRef/PN
-// words by GLM 5.3 Flash (Z.ai, T3 Code); Vulkan port vk_model_harvest.h by Mistral
-// Vibe (mistral-large-4-0); DX12 oracle pin fcef15e26 (git show fcef15e268de8ea5c455fe10e710f12ca6a77737).
-// VfsDescription / VfsIni reused from vk_static_material.h (N71StaticHook2).
-// Repaired by Gemini 4 Hydrogen (Medium), 14 December 2026: qualify Quality,
-// single VisualShaderRef via dbg_* getters, reuse vk_static_material::generation().descr
-// with ready guards, bounded-token logging only.
-// N71Armed2 (Gemini 4 Hydrogen (Medium), 15 December 2026): add select(bool hud, ...)
-// overload so callers pass actual root->renderable_HUD() as r4.cpp:35.
-// N71Armed3 (Claude Sonnet 5.5, claude-sonnet-5-5, 15 December 2026): removed the
-// select(const dxRender_Visual*, ...) overload (it read the visual's IsHudVisual
-// shader flag, which is not the root flag rimp_select_sh_dynamic receives);
-// buildBinding reports the resolved mode word for the bounded failure row.
-// N71Armed4 (Gemini 4 Hydrogen (Medium), 15 December 2026): forward optional
-// ResolveDiag from resolve/buildBinding for bounded family/class diagnostics.
-// N71Armed5 (Gemini 4 Hydrogen (Medium), 15 December 2026): build immutable
-// generation-owned ClassificationTable at init() and expose thread-safe
-// read-only classifyWorldVisual() for the dynamic job.
-// N71Armed6 (Gemini 4 Hydrogen (Medium), 15 December 2026): verify allowlisted
-// $game_shaders$/r3/*.s scripts once at init() via VfsScriptSource (bounded
-// read + CRLF-normalized FNV64) and feed verified scripts to ClassificationTable
-// and Resolver.
-
 #include <cstdio>
 #include <cstdint>
 #include <memory>
@@ -75,12 +51,15 @@ struct Params {
 
 namespace detail {
 
+// Logs one LEVELMODELMAT error line.
 inline void logError(const char* reason) {
     Msg("LEVELMODELMAT error %s", reason);
 }
 
+// Bounded VFS script reader for the allowlisted r3/*.s classification scripts.
 class VfsScriptSource final : public level_model_material::ScriptSource {
 public:
+    // Reads one script with a size cap and CRLF normalization; never throws.
     level_model_material::ScriptReadStatus readScript(
         const std::string& familyUnderscore, size_t maxBytes, std::string& outBytes) override {
         outBytes.clear();
@@ -118,6 +97,7 @@ public:
 
 } // namespace detail
 
+// One level generation: shaders.ltx, resolver, classification and shader table.
 struct Generation {
     std::unique_ptr<CInifile> shadersLtx;      // shipped shaders.ltx, opened once per generation
     level_model_material::Resolver resolver;    // generation-bound cache (main thread commit only)
@@ -127,6 +107,7 @@ struct Generation {
     bool ready = false;
 };
 
+// Singleton generation; init() rebuilds it, unload() clears it.
 inline Generation& generation() {
     static Generation s_generation;
     return s_generation;

@@ -4,7 +4,6 @@
 // leading mip count for block-compressed images on the armed static path,
 // preserving the exact logical mip data and exposing only the original mips
 // via SRV MostDetailedMip.
-// Author: Gemini 4 Hydrogen (Medium) (Google Antigravity, T3 Code), 14 December 2026.
 
 #include <cstddef>
 #include <cstdint>
@@ -18,6 +17,7 @@
 
 namespace r4surface {
 
+// Planned Texture2D for one decoded image: parent dims, leading offset and mip counts.
 struct UploadLayoutPlan {
     uint32_t textureWidth = 0;
     uint32_t textureHeight = 0;
@@ -27,6 +27,7 @@ struct UploadLayoutPlan {
     bool subblockPromoted = false;
 };
 
+// Packed row layout of one synthesized leading mip for buffer fills.
 struct LeadingMipDimensions {
     uint32_t width = 0;
     uint32_t height = 0;
@@ -34,10 +35,12 @@ struct LeadingMipDimensions {
     uint32_t rows = 0;
 };
 
+// True for block-compressed formats, which need 4x4-aligned uploads.
 inline bool isBlockCompressed(level_texture::Format format) {
     return level_texture::detail::formatCompressed(format);
 }
 
+// Bytes per compressed block; 0 when the format is not block-compressed.
 inline uint32_t blockBytes(level_texture::Format format) {
     return level_texture::detail::formatBlockBytes(format);
 }
@@ -149,6 +152,7 @@ inline bool buildLeadingMipDescriptors(level_texture::Format format, const Uploa
     return true;
 }
 
+// Fills a leading mip by repeating mip 0's first block; content is never sampled directly.
 inline void fillLeadingMipFromFirstBlock(const uint8_t* firstBlock, uint32_t blockSizeBytes,
                                          const LeadingMipDimensions& dims, std::vector<uint8_t>& outBytes) {
     const size_t totalBytes = static_cast<size_t>(dims.rowBytes) * static_cast<size_t>(dims.rows);

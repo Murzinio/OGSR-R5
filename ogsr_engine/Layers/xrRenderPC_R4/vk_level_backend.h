@@ -1,5 +1,4 @@
-// Vulkan implementation of Include/level_backend.h (N7 V3).
-// Author: Claude Sonnet 5.6 (claude-sonnet-5-6, Claude Code)
+// Vulkan implementation of Include/level_backend.h.
 #pragma once
 
 #include "../../Include/vk_frame.h"

@@ -1,4 +1,4 @@
-// Loading-only services. GPT-6.3 Astra (Codex), December 2026.
+// Loading-only services: stub render interfaces that fail loud world draws.
 #pragma once
 #include "../../Include/xrRender/EnvironmentRender.h"
 #include "../../Include/xrRender/LensFlareRender.h"
@@ -16,12 +16,14 @@ namespace
 {
 // Keep CPU weather, menu and game material initialization alive through the load callback.
 // Defer world resources until the corresponding renderer exists. No world pass may execute.
+// Flags a world draw during loading and fails the run; the message names the caller.
 void unexpectedDraw(const char* operation)
 {
     Msg("! R5VK unexpected loading pass %s", operation);
     vk_game::failed = true;
 }
 
+// Debug renderer stub: world draws fail the run, state setters are no-ops.
 // UI teardown always releases dbgShaderWindow, even when no debug frame ran.
 class LoadingDebug final : public IDebugRender
 {
@@ -36,6 +38,7 @@ class LoadingDebug final : public IDebugRender
     void dbg_DrawTRI(Fmatrix&, Fvector&, Fvector&, Fvector&, u32) override { unexpectedDraw(__FUNCTION__); }
 };
 
+// Environment stub: sky/cloud draws fail the run, the rest is a no-op.
 class LoadingEnvironment final : public IEnvironmentRender
 {
     void Copy(IEnvironmentRender&) override {}
@@ -45,6 +48,7 @@ class LoadingEnvironment final : public IEnvironmentRender
     void OnDeviceCreate() override {}
     void OnDeviceDestroy() override {}
 };
+// Environment descriptor stub: every method is a no-op through loading.
 class LoadingDescriptor final : public IEnvDescriptorRender
 {
     void Copy(IEnvDescriptorRender&) override {}
@@ -53,6 +57,7 @@ class LoadingDescriptor final : public IEnvDescriptorRender
     void OnPrepare(CEnvDescriptor&) override {}
     void OnUnload(CEnvDescriptor&) override {}
 };
+// Descriptor mixer stub: every method is a no-op through loading.
 class LoadingMixer final : public IEnvDescriptorMixerRender
 {
     void Copy(IEnvDescriptorMixerRender&) override {}
@@ -60,12 +65,14 @@ class LoadingMixer final : public IEnvDescriptorMixerRender
     void Clear() override {}
     void lerp(IEnvDescriptorRender*, IEnvDescriptorRender*) override {}
 };
+// Flare stub: shader create/destroy are accepted and dropped through loading.
 class LoadingFlare final : public IFlareRender
 {
     void Copy(IFlareRender&) override {}
     void CreateShader(LPCSTR, LPCSTR) override {}
     void DestroyShader() override {}
 };
+// Lens flare stub: renders fail the run, the rest is a no-op.
 class LoadingLens final : public ILensFlareRender
 {
     void Copy(ILensFlareRender&) override {}
@@ -73,17 +80,20 @@ class LoadingLens final : public ILensFlareRender
     void OnDeviceCreate() override {}
     void OnDeviceDestroy() override {}
 };
+// Thunderbolt stub: renders fail the run, the rest is a no-op.
 class LoadingThunder final : public IThunderboltRender
 {
     void Copy(IThunderboltRender&) override {}
     void Render(CBackend&, CEffect_Thunderbolt&) override { unexpectedDraw(__FUNCTION__); }
 };
+// Thunderbolt model stub: create/destroy are accepted and dropped through loading.
 class LoadingThunderDesc final : public IThunderboltDescRender
 {
     void Copy(IThunderboltDescRender&) override {}
     void CreateModel(LPCSTR) override {}
     void DestroyModel() override {}
 };
+// Rain stub: renders fail the run; drop bounds stay empty through loading.
 class LoadingRain final : public IRainRender
 {
     Fsphere bounds{};
@@ -92,6 +102,7 @@ class LoadingRain final : public IRainRender
     void Calculate(CEffect_Rain&) override { unexpectedDraw(__FUNCTION__); }
     const Fsphere& GetDropBounds() const override { return bounds; }
 };
+// Wallmark stub: collects mark names for the world renderer; shader builds fail the run.
 class LoadingMarks final : public IWallMarkArray
 {
     xr_vector<shared_str> names;
@@ -101,6 +112,7 @@ class LoadingMarks final : public IWallMarkArray
     bool empty() override { return names.empty(); }
     wm_shader GenerateWallmark() override { unexpectedDraw(__FUNCTION__); return {}; }
 };
+// Stats stub: every method is a no-op through loading.
 class LoadingStats final : public IStatsRender
 {
     void Copy(IStatsRender&) override {}
@@ -111,6 +123,7 @@ class LoadingStats final : public IStatsRender
 };
 // A tutorial video item over the movie the Vulkan UI decodes (vk_flat_collect.h). Without that movie
 // (never captured, or freed by Clear) it has no texture: CUISequenceVideoItem::OnRender captures again.
+// Tutorial video item over the shared movie player; id 0 means no capture yet.
 class LoadingVideo final : public IUISequenceVideoItem
 {
     uint32_t id = 0;
@@ -125,6 +138,7 @@ class LoadingVideo final : public IUISequenceVideoItem
     void video_Stop() override { player().stop(id); }
 };
 
+// Render target stub: setters are no-ops, size reads follow the device.
 // IGame_Level teardown restores post-processing defaults even before the first world draw.
 class LoadingTarget final : public IRender_Target
 {

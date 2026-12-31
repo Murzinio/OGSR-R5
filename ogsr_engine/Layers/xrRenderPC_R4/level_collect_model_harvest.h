@@ -1,7 +1,7 @@
 // DX12's level_model_harvest.h at d1c6ee9f0 under its own namespace, so R4 and the
-// old Vulkan route keep their harvest. Rename: Claude Sonnet 5.6 (claude-sonnet-5-6).
+// old Vulkan route keep their harvest.
 #pragma once
-// N7 M1 deferred-only animated model harvest (D). SkeletonX-dependent binding
+// Deferred-only animated model harvest (D). SkeletonX-dependent binding
 // builder. Included ONLY by ogsr_engine/Layers/xrRender/r__dsgraph_render.cpp
 // after stdafx.h / r4.h and the bridge headers; never by any bridge header,
 // so the renderer-side producer stays acyclic from r4_R_render.cpp.
@@ -20,9 +20,6 @@
 // list, the CPU vertex replicas and the hemi cube are read, nothing is
 // loaded, bound, uploaded or waited on, and no D3D11 call is made. Single
 // render thread.
-// Model harvest by Muse Spark (Meta, T3 Code); alphaRef harvest and PN
-// words by GLM 5.3 Flash (Z.ai, T3 Code); the rigid HUD equipment gate
-// by GLM 5.3 Flash (Z.ai, T3 Code).
 
 #include "../xrRender/ResourceManager.h"
 #include "../xrRender/SkeletonX.h"
@@ -34,6 +31,7 @@
 
 namespace level_collect_harvest {
 
+// Logs one harvest rejection bounded (strict) or defers it to the interactive caller.
 inline const char* logFail(const char* psName, const char* token) {
     // The interactive caller logs the omission after it has verified
     // and removed the unpaired geometry. Avoid a second row every frame.
@@ -112,11 +110,12 @@ struct RigidPin {
     ref_smem<vertBoned1W> hold;
 };
 
+// Retains the skinned replica block for one cached geometry.
 struct SkinPin {
     CSkeletonX::SSkinReplica replica;
 };
 
-// Interactive world pass isolation by GPT-6.3 Astra (Codex). Decide before
+// Interactive world pass isolation. Decide before
 // either geometry stream appends a draw. Missing PS objects and malformed
 // supported bindings still follow the normal validation path.
 inline bool classifyPass(SPass* pass, const char* name, bool hands, level_model_surface::Mode& mode) {
@@ -125,6 +124,7 @@ inline bool classifyPass(SPass* pass, const char* name, bool hands, level_model_
     return level_model_surface::classify(name, hands, hs && hs->present, ds && ds->present, mode, level_backend::collecting());
 }
 
+// Omits an unsupported world pass from the interactive walk; strict runs fail instead.
 inline bool skipUnsupportedWorldPass(SPass* pass) {
     if (!level_interactive::enabled() || !pass)
         return false;
@@ -254,7 +254,7 @@ inline const char* buildBinding(SPass* pass, CSkeletonX* skeleton, CROS_impl* ro
     uint32_t rows = 0;
     ref_smem<vertBoned1W> rigidHold;
     CSkeletonX::SSkinReplica skinHold{};
-    // N7 M4 primary HUD equipment (B): rigid single parts reach this harvest
+    // Primary HUD equipment (B): rigid single parts reach this harvest
     // through the HUD equipment stream too, so the gate is the skeleton's own
     // render mode; every world caller keeps its exact previous pairing.
     const bool rigid = skeleton->rigidSingle();

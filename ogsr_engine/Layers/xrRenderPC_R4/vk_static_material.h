@@ -1,5 +1,5 @@
 #pragma once
-// Vulkan native N7 M1 static material resolver (engine side, CPU only).
+// Vulkan native static material resolver (engine side, CPU only).
 //
 // Thin adapter around the portable core ogsr_engine/Include/level_static_material.h:
 // it owns one CTextureDescrMngr per generation (Load() over the VFS at level
@@ -49,13 +49,6 @@
 //   validate(live, error)             generation validation after init
 // Every call returns a level_static_material::Status; only Ok writes out.
 //
-// Author: Mistral Vibe (mistral-large-4-0), 14 December 2026 (first version).
-// Repaired and extended by Claude Sonnet 5.5 (claude-sonnet-5-5), 14 December
-// 2026: thin adapter over the core, null-safe description access, shaders.ltx
-// key guards, catalog hook with rollback, file existence gate, LEVELSTATIC
-// markers. N7 M1 static material resolver, Vulkan N7 M1 engine worker.
-// N7.1 tessellation flag source note by Gemini 4 Hydrogen (Medium), 14 December 2026.
-
 #include <cstdint>
 #include <cstdio>
 #include <memory>
@@ -81,6 +74,7 @@ struct Params {
 
 namespace detail {
 
+// Logs one LEVELSTATIC error line with an optional detail tail.
 inline void logError(const char* reason, const std::string& text = std::string()) {
     if (text.empty())
         Msg("LEVELSTATIC error %s", reason);
@@ -88,19 +82,26 @@ inline void logError(const char* reason, const std::string& text = std::string()
         Msg("LEVELSTATIC error %s %s", reason, text.c_str());
 }
 
+// Null-safe shared_str read: a default shared_str has a null c_str.
 // shared_str::c_str() is null for a default shared_str (a texture without a
 // bump has exactly that), so every read goes through data(), which gives "".
 inline std::string text(const shared_str& s) { return std::string(s.data()); }
 
 // DescriptionSource over the generation's CTextureDescrMngr. Keys are
 // interned shared_str exactly like the recorder's lookups.
+// DescriptionSource over the generation's CTextureDescrMngr. Each method forwards
+// one manager query, keyed by the interned texture name.
 class VfsDescription final : public level_static_material::DescriptionSource {
 public:
     explicit VfsDescription(CTextureDescrMngr& mngr) : m_(mngr) {}
 
+    // Bump texture name, or empty when the texture has none.
     std::string bumpName(const std::string& key) override { return text(m_.GetBumpName(shared_str(key.c_str()))); }
+    // Material word for the key.
     float material(const std::string& key) override { return m_.GetMaterial(shared_str(key.c_str())); }
+    // Detail scale for the key.
     float scale(const std::string& key) override { return m_.GetScale(shared_str(key.c_str())); }
+    // Detail texture name; false when the key has none.
     bool detailTexture(const std::string& key, std::string& out) override {
         LPCSTR res = nullptr;
         if (!m_.GetDetailTexture(shared_str(key.c_str()), res) || res == nullptr || res[0] == '\0')
@@ -108,12 +109,14 @@ public:
         out = res;
         return true;
     }
+    // Diffuse/bump usage flags; false unless an association exists.
     void usage(const std::string& key, bool& diffuse, bool& bump) override {
         BOOL d = FALSE, b = FALSE; // the manager only writes them when an association exists
         m_.GetTextureUsage(shared_str(key.c_str()), d, b);
         diffuse = d != FALSE;
         bump = b != FALSE;
     }
+    // True when the key opts into steep parallax.
     bool steepParallax(const std::string& key) override { return m_.UseSteepParallax(shared_str(key.c_str())) != FALSE; }
 
 private:
@@ -121,13 +124,17 @@ private:
 };
 
 // IniSource over the shipped shaders.ltx (CInifile folds section names).
+// Each method forwards one ini query; missing entries read as absent or empty.
 class VfsIni final : public level_static_material::IniSource {
 public:
     explicit VfsIni(const CInifile& ini) : ini_(ini) {}
+    // True when the folded section exists.
     bool hasSection(const std::string& section) override { return ini_.section_exist(section.c_str()) != FALSE; }
+    // True when section and key both exist.
     bool hasKey(const std::string& section, const char* key) override {
         return ini_.section_exist(section.c_str()) && ini_.line_exist(section.c_str(), key);
     }
+    // Key value, or empty when missing.
     std::string value(const std::string& section, const char* key) override {
         LPCSTR v = ini_.r_string(section.c_str(), key);
         return v ? std::string(v) : std::string();
@@ -139,12 +146,14 @@ private:
 
 } // namespace detail
 
+// One level generation: owned description manager plus the resolved entries.
 struct Generation {
     std::unique_ptr<CTextureDescrMngr> descr; // owned per generation, VFS loaded
     level_static_material::Resolver resolver;
     bool ready = false;
 };
 
+// Singleton generation; init() rebuilds it, unload() clears it.
 inline Generation& generation() {
     static Generation s_generation;
     return s_generation;
@@ -242,27 +251,33 @@ inline bool init(const level_reader::Level& level, const Params& params, level_t
     return true;
 }
 
+// True once init() succeeded and before the next unload().
 inline bool ready() { return generation().ready; }
 
+// Disposition of one shader id; Reserved when unknown.
 inline level_static_material::Disposition disposition(uint32_t shaderId) {
     return generation().resolver.disposition(shaderId);
 }
 
+// Picks the quality for one draw by distance and parallax range; see select API.
 inline level_static_material::Status select(uint32_t shaderId, float cdistSq, float radius, float parallaxRange,
                                             bool hud, level_static_material::Quality& out) {
     return generation().resolver.select(shaderId, cdistSq, radius, parallaxRange, hud, out);
 }
 
+// Resolves one accepted draw's gloss binding with live console values.
 inline level_static_material::Status binding(uint32_t shaderId, level_static_material::Quality quality,
                                              const level_static_material::LiveParams& live,
                                              level_gloss::Binding& out) {
     return generation().resolver.binding(shaderId, quality, live, out);
 }
 
+// Shader material word of one quality.
 inline level_static_material::Status material(uint32_t shaderId, level_static_material::Quality quality, float& out) {
     return generation().resolver.material(shaderId, quality, out);
 }
 
+// Revalidates the generation against live console values; false names the drift.
 inline bool validate(const level_static_material::LiveParams& live, std::string& error) {
     return generation().resolver.validate(live, error);
 }

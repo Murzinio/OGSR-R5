@@ -1,7 +1,6 @@
 // DX12's dsgraph collection hooks (d1c6ee9f0, r__dsgraph_render.cpp) as
 // separate entry points, so R4's and the old Vulkan route's graph walks stay
 // untouched. Only the harvest paths are kept: nothing here issues a draw.
-// Adaptation: Claude Sonnet 5.6 (claude-sonnet-5-6, Claude Code)
 #include "stdafx.h"
 #include "level_scope_lens.h"
 #include "../../Include/vk_refused_settings.h"
@@ -27,11 +26,14 @@
 #include "../../xrGame/ImmersionReplay.h"
 #include "../xrRender/FBasicVisual.h"
 #include "HUDInitializer.h"
+// HUD field of view in degrees, from the engine console variable.
 extern float psHUD_FOV;
+// LOD scale for the progressive query, from the engine console variable.
 extern float ps_r__LOD_k;
 
 using namespace R_dsgraph;
 
+// Considers one normal item for the live view; fails closed on a null visual or index overflow.
 void levelLiveConsiderItem(const _NormalItem& item, u32 pass)
 {
     if (!item.pVisual)
@@ -69,6 +71,7 @@ void levelLiveConsiderItem(const _NormalItem& item, u32 pass)
     level_live_bridge::consider(candidate);
 }
 
+// Considers one progressive item with its GLOD range for the live view.
 void levelLiveConsiderProgressive(const _NormalItem& item)
 {
     if (!item.pVisual)
@@ -149,7 +152,7 @@ void levelLiveConsiderTree(u32 context, const _TreeItem& tree, const bool skip_t
     level_live_bridge::considerTree(std::move(candidate), treeWind);
 }
 
-// N7 M1 deferred static material of one pass-0 static group: the L_material
+// Deferred static material of one pass-0 static group: the L_material
 // word this group's own SPass feeds CBackend::apply_lmaterial - the stage-0
 // sbase texture's m_material through the same (m_material+.5f)/4.f mapping,
 // with the pinned exact original-shader overrides: 0.15f for
@@ -238,7 +241,7 @@ float levelLiveStaticMaterial(SPass* pass)
 }
 
 namespace {
-// [N6 M1] -level_rigid producer, one pass-0 dynamic item of the immediate view.
+// Rigid producer, one pass-0 dynamic item of the immediate view.
 // The candidate is classified by the actual visual type and render mode, never
 // by its name. Only the CPU replicas kept by the loader are read: the whole
 // local-space single-bone vertex block and the duplicated u16 index buffer.
@@ -382,7 +385,7 @@ void levelRigidConsiderItem(const _MatrixItem& item, float lod)
     level_rigid_bridge::consider(candidate);
 }
 
-// [N6 M2] -level_skin producer, one pass-0 dynamic item of the immediate view.
+// Skin producer, one pass-0 dynamic item of the immediate view.
 // Offers exactly the non-RM_SINGLE skeletons of the same M1 selection: same
 // type test, same render-mode test, same CPU replicas, and the same index
 // window CSkeletonX::_Render passes for this LOD. RM_SINGLE parts stay with the
@@ -528,9 +531,11 @@ void levelNotDrawn(const char* what, const char* detail)
         Msg("%s", line.c_str());
 }
 
+// Pixel-shader name of a pass for NOT DRAWN lines; "-" when unknown.
 const char* levelPassName(const SPass* pass) { return pass && pass->ps._get() ? pass->ps->cName.c_str() : "-"; }
 } // namespace
 
+// Harvests the static pass-0 groups of the immediate context: live items, foliage, static materials and gloss.
 void R_dsgraph_structure::collect_graph_static()
 {
     R_ASSERT(context_id == CHW::IMM_CTX_ID && phase == CRender::PHASE_NORMAL);
@@ -621,7 +626,7 @@ void R_dsgraph_structure::collect_graph_static()
                     }
 
 
-                    // N7 M1 deferred: one L_material word per draw this group
+                    // Deferred: one L_material word per draw this group
                     // just accepted, only when the accepted range is nonempty
                     // and the -level_deferred arm is live. Read-only SPass
                     // inspection before the native bypass; a failure or a
@@ -634,7 +639,7 @@ void R_dsgraph_structure::collect_graph_static()
                             level_live_bridge::considerStaticMaterial(staticMaterialFirst, material);
                     }
 
-                    // N7 M1 deferred gloss: one gloss binding per draw this
+                    // Deferred gloss: one gloss binding per draw this
                     // group just accepted, from this group's own SPass through
                     // level_gloss_loader::bind, alongside the material words
                     // above. Same arm, same accepted range; an unknown PS, a
@@ -670,7 +675,7 @@ void R_dsgraph_structure::collect_graph_static()
     }
 }
 
-// [N7 M1 D] -level_deferred animated model producer, one accepted dynamic
+// Deferred animated model producer, one accepted dynamic
 // draw. Grown around the rigid/skin consider calls on the actual priority-0
 // pass-0 harvest, after the existing update_smooth and before the native
 // continue: consumes the actual group SPass, the item visual and
@@ -685,6 +690,7 @@ void R_dsgraph_structure::collect_graph_static()
 // the same harvest boundary; PN modes copy it with a row-major Device.mProject
 // into the binding (hands use Device.mProject_hud in their own producer),
 // never a combined VP, and every other mode keeps both words zero.
+// Logs one LEVELMODELPASS row for the failed pass and fails the live view.
 void levelModelFail(SPass* pass, const char* token)
 {
     const SPS* ps = pass ? pass->ps._get() : nullptr;
@@ -712,6 +718,7 @@ void levelModelBindingRejected(const char* family, SPass* pass, const char* erro
         vs ? vs->cName.c_str() : nullptr, ps ? ps->cName.c_str() : nullptr);
 }
 
+// Harvests one accepted dynamic draw into the deferred model bindings; silent unless the deferred arm is live.
 void levelModelConsiderDynamic(SPass* pass, const _MatrixItem& item, size_t rigidBefore, size_t skinBefore,
     float harvestLod)
 {
@@ -780,6 +787,7 @@ void levelModelConsiderDynamic(SPass* pass, const _MatrixItem& item, size_t rigi
         levelModelFail(pass, "model_draw_limit");
 }
 
+// Harvests the dynamic pass-0 items of the immediate context: rigid, skin and deferred model bindings.
 void R_dsgraph_structure::collect_graph_dynamic()
 {
     ZoneScoped;
@@ -852,7 +860,7 @@ void R_dsgraph_structure::collect_graph_dynamic()
 }
 
 namespace {
-// [N6 M3] -level_hands producer, one item of the immediate main mapHUD in its
+// Hands producer, one item of the immediate main mapHUD in its
 // real traverse_left_right order. Only a hardware skinned CSkeletonX part whose
 // IKinematics parent is a live player hand (levelHandSlot slot 1/2 with a
 // nonzero pair lifetime) belongs to the hands stream; every other HUD item,
@@ -880,7 +888,7 @@ bool levelHandsAcceptItem(const R_dsgraph::mapSorted_T::value_type& item)
     const u32 type = V->Type;
     const bool skeletonType = type == MT_SKELETON_GEOMDEF_PM || type == MT_SKELETON_GEOMDEF_ST;
     if (!skeletonType)
-        return false; // no animated arm leaf, nothing of this milestone
+        return false; // no animated arm leaf
     CSkeletonX* skeleton = dynamic_cast<CSkeletonX*>(V);
     if (!skeleton)
     {
@@ -1118,7 +1126,7 @@ bool levelEquipmentFail(const char* token)
     return false;
 }
 
-// [N7 M4] -level_fx primary HUD equipment producer, one item of the same
+// Primary HUD equipment producer, one item of the same
 // immediate main mapHUD in its real traverse_left_right order, visited only
 // when the hands accept above declined the item. The leaf belongs to the
 // equipment stream exactly when its skeleton parent is the registered primary
@@ -1126,8 +1134,7 @@ bool levelEquipmentFail(const char* token)
 // nothing is ever guessed from names, ids, ordinals or draw positions. A
 // registered leaf requires a full-range MT_SKELETON_GEOMDEF_ST at iBase 0,
 // one supported shader pair matching the skin layout and no tessellation.
-// The lens
-// surface of a registered parent (PS 3dss_base, N8) is the
+// The lens surface of a registered parent (PS 3dss_base) is the
 // only ignored leaf during replay. Interactive preview may also omit
 // unsupported passes before they enter the draw and binding streams.
 bool levelEquipmentAcceptItem(const R_dsgraph::mapSorted_T::value_type& item)
@@ -1157,7 +1164,7 @@ bool levelEquipmentAcceptItem(const R_dsgraph::mapSorted_T::value_type& item)
     if (slot != 1u || lifetime == 0)
         return levelEquipmentFail("equipment_identity_malformed");
 
-    // Preview fallback by GPT-6.3 Astra (Codex). Decline the complete
+    // Interactive preview fallback: decline the complete
     // item before lifetime, offer, geometry or binding state changes.
     const auto unsupported = [](level_preview::Issue issue, const char* reason,
                                  const char* vs = nullptr, const char* ps = nullptr) {
@@ -1188,7 +1195,7 @@ bool levelEquipmentAcceptItem(const R_dsgraph::mapSorted_T::value_type& item)
     if (psName == nullptr || *psName == '\0')
         return levelEquipmentFail("equipment_ps_missing");
     if (pipdlssg::scopeLens(psName) == pipdlssg::ScopeLens::hud)
-        return false; // N8 lens surface of a registered parent
+        return false; // lens surface of a registered parent
     const bool rigid = skeleton->rigidSingle();
     const SVS* vs = pass->vs._get();
     const char* vsName = (vs != nullptr && vs->cName.c_str() != nullptr) ? vs->cName.c_str() : nullptr;
@@ -1196,7 +1203,7 @@ bool levelEquipmentAcceptItem(const R_dsgraph::mapSorted_T::value_type& item)
         return levelEquipmentFail("equipment_vs_missing");
     const SHS* hs = pass->hs._get();
     const SDS* ds = pass->ds._get();
-    // OGSR first-person model materials by GPT-6.3 Astra (Codex).
+    // First-person model materials allow one to four weights.
     const unsigned weights = rigid ? 1u : skeleton->skinInfluences();
     if (weights < 1u || weights > 4u)
         return levelEquipmentFail("equipment_influences_unsupported");
@@ -1206,7 +1213,7 @@ bool levelEquipmentAcceptItem(const R_dsgraph::mapSorted_T::value_type& item)
 
     // ST draws the whole part (CSkeletonX_ST::Render). PM draws the slide
     // window CSkeletonX_PM::Render picks for the LOD R4's mapHUD loop passes,
-    // calcLOD(item.first). Author: Claude Sonnet 5.6 (claude-sonnet-5-6).
+    // calcLOD(item.first).
     u32 first = 0, vertices = mesh->vCount, triangles = mesh->dwPrimitives;
     if (progressive)
     {
@@ -1388,7 +1395,7 @@ bool levelEquipmentAcceptItem(const R_dsgraph::mapSorted_T::value_type& item)
 // Native live: the ordinary HUD pass never runs, so the CPU side effect
 // render_item would have produced for a hand item is replayed at the same
 // per-item boundary - the apply_object(main) lighting update only, exactly like
-// the M2 native skin path. No D3D11 call, no state set, no visual Render, and
+// the native skin path. No D3D11 call, no state set, no visual Render, and
 // nothing at all for non-hand items.
 void levelHandsCpuOnly(const R_dsgraph::mapSorted_T::value_type& item)
 {
@@ -1401,7 +1408,7 @@ void levelHandsCpuOnly(const R_dsgraph::mapSorted_T::value_type& item)
     }
 }
 
-// [N7 M1 D] -level_deferred animated hands producer, one accepted main-hand
+// Deferred animated hands producer, one accepted main-hand
 // draw. The accept above already validated the part and appended it to the
 // hands stream, and the CpuOnly replay just ran, so this consumes the real
 // item.second.se pass-0 SPass and item.second.pObject->renderable.pROS with
@@ -1464,7 +1471,7 @@ void levelModelConsiderHands(const R_dsgraph::mapSorted_T::value_type& item)
         levelModelFail(pass, "model_draw_limit");
 }
 
-// [N7 M4] deferred HUD equipment surface producer, one accepted primary
+// Deferred HUD equipment surface producer, one accepted primary
 // attachment draw. The accept above already validated the leaf and appended
 // it to the equipment stream, and the CpuOnly replay just ran, so this
 // consumes the real item.second.se pass-0 SPass and
@@ -1533,7 +1540,7 @@ void levelModelConsiderEquipment(const R_dsgraph::mapSorted_T::value_type& item)
 // A HUD item that neither the hands nor the equipment producer took is left out
 // of the frame: name its mesh once (bounded), so no scored run passes without it.
 // Lens parts have their own `scope` line; a view that already failed is not
-// reported again. Author: Claude Sonnet 5.6 (claude-sonnet-5-6, Claude Code).
+// reported again.
 void levelHudUnclaimed(const R_dsgraph::mapSorted_T::value_type& item)
 {
     if (level_live_bridge::state().failed || level_hands_bridge::failed() || level_skin_bridge::failed() ||
@@ -1550,13 +1557,14 @@ void levelHudUnclaimed(const R_dsgraph::mapSorted_T::value_type& item)
         Msg("R5VK collect NOT DRAWN hud_item_unclaimed %.128s", name);
 }
 
+// Routes one HUD item to the hands, equipment or unclaimed path with the CPU side-effect replay.
 void levelHandsItemNative(u32, const R_dsgraph::mapSorted_T::value_type& item)
 {
     if (!level_hands_bridge::collecting())
         return;
     if (!levelHandsAcceptItem(item))
     {
-        // [N7 M4] primary HUD equipment: a leaf the hands accept declined may
+        // A leaf the hands accept declined may
         // still be a registered attachment child; the equipment producer owns
         // it or fails the view loudly, then replays the same CPU side effect
         // and harvests one Hud binding at the accepted boundary.
@@ -1573,13 +1581,14 @@ void levelHandsItemNative(u32, const R_dsgraph::mapSorted_T::value_type& item)
     }
     level_hud_parts::add(level_hud_parts::collected, item);
     levelHandsCpuOnly(item);
-    // [N7 M1 D] deferred animated models: one binding for this accepted hand
+    // One binding for this accepted hand
     // draw, after the lighting replay above.
     levelModelConsiderHands(item);
 }
 
 } // namespace
 
+// Harvests the main-view HUD map at the end of the dynamic walk, then drops the traversed set.
 void level_hands_bridge::onMainDynamicEnd(R_dsgraph_structure& dsgraph, bool draw)
 {
     if (!level_hands_bridge::enabled())
@@ -1598,7 +1607,7 @@ void level_hands_bridge::onMainDynamicEnd(R_dsgraph_structure& dsgraph, bool dra
     // before any draw and installed in the view by prepare().
     if (!level_hands_bridge::beginMain(Device.dwFrame, &Device.mFullTransform_hud.m[0][0]))
         return;
-    // [N7 M4] primary HUD equipment: the equipment view opens at the same
+    // The equipment view opens at the same
     // boundary only when the exact -level_fx arm is live and this frame will
     // actually carry the shadow/wallmark streams, so no producer work - ROS
     // replay, image resolves, mesh cache entries - is done only to be

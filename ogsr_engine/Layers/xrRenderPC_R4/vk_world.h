@@ -1,24 +1,4 @@
-// Native level lifetime and N3 diagnostic camera. GPT-6.3 Astra (Codex).
-// N4.2 reduced static surfaces by Amazon Ergo 1.0 (Bedrock US),
-// model ID us.amazon.ergo-1.0, provider amazon-bedrock, December 2026.
-// N4.3 instanced foliage by Amazon Ergo 1.0 (model ID: us.amazon.ergo-1.0;
-// provider: amazon-bedrock), 14 December 2026.
-// N4.4 lit atmosphere submission by Amazon Ergo 1.0 (model ID:
-// us.amazon.ergo-1.0; provider: amazon-bedrock), 14 December 2026.
-// AI-Model: Amazon Ergo 1.0 (us.amazon.ergo-1.0; amazon-bedrock).
-// N5.2 in-process save reload lifecycle by Gemini 4 Hydrogen (Medium) (Antigravity), 14 December 2026.
-// N6.1 -vk_rigid dynamic rigid submission by Claude Sonnet 5.5 (Anthropic, claude-sonnet-5-5), 14 December 2026.
-// N6.2 -vk_skin skinned submission after rigid (ABI 9 skinFrame) by Claude Sonnet 5.5 (Anthropic, claude-sonnet-5-5), 14 December 2026.
-// N6.3 -level_hands first-person submission after skin (ABI 10 handsFrame) by Claude Sonnet 5.5 (Anthropic, claude-sonnet-5-5), 14 December 2026.
-// N6.3 -level_ui flat game submission (ABI 11 flatFrame through vk_flat::submitNative) by Claude Sonnet 5.5 (Anthropic, claude-sonnet-5-5), 14 December 2026.
-// N7 M1 -level_light_inputs view cancel after the commit by Mistral Vibe (mistral-large-4-0), 14 December 2026;
-// N7 M1 native CLight_DB load/unload and per-view package clear + sun update by Gemini 4 Hydrogen (Medium), 14 December 2026.
-// N7.1 unload() no longer unloads CLight_DB a second time after a successful unloadVisibility() (partial-load cleanup kept)
-// by Claude Sonnet 5.5 (Anthropic, claude-sonnet-5-5), 14 December 2026.
-// N7.1 fail-closed static gate check on missing catalog by Gemini 4 Hydrogen (Medium), 14 December 2026.
-// N71StaticDraw scoped Vulkan r_dtex_paralax_range right after g_fSCREEN in frame() by Mistral Vibe (mistral-large-4-0), 14 December 2026.
-// N71StaticDraw2 by Gemini 4 Hydrogen (Medium) (Google Antigravity), 14 December 2026: scope r_dtex_paralax_range to staticArmed() and fail closed via failStatic.
-// N71Submit -level_deferred deferredFrame submission on all armed views (one receipt-gated handsFrame boot) by Mistral Vibe (mistral-large-4-0), 15 December 2026.
+// Native level lifetime and diagnostic camera.
 #pragma once
 #include <limits>
 #include <vector>
@@ -30,7 +10,7 @@
 #include "../../Include/level_texture.h"
 #include "../../Include/level_surface.h"
 #include "../../Include/vk_tree_instances.h"
-// A supplies this header; accept either the R4 directory or Include layout.
+// Accept either the R4 directory or the Include layout for this header.
 #if __has_include("vk_level_textures.h")
 #include "vk_level_textures.h"
 #else
@@ -50,11 +30,12 @@
 #include "../../xr_3da/x_ray.h"
 #include "../../xr_3da/IGame_Persistent.h"
 
-// N4.1 engine-side sink for the opted-in -vk_textures stream. The DLL sees
+// Engine-side sink for the opted-in texture stream. The DLL sees
 // only generation-checked primitives and borrowed Mip data; no STL container
-// crosses the module boundary. Amazon Ergo 1.0 (Bedrock US), December 2026.
+// crosses the module boundary.
 namespace vk_world_texture
 {
+// Engine-side texture sink: forwards generation-checked images to the module with readback verification.
 class Sink
 {
     uint32_t generation;
@@ -68,6 +49,7 @@ public:
 
     explicit Sink(uint32_t generation_) : generation(generation_) {}
 
+    // Starts a batch of count images; false when already begun or the module is absent.
     bool begin(uint32_t count, const level_texture::Sampler& sampler)
     {
         if (begun || ended || !vk_game::api || !vk_game::api->textureBegin) return false;
@@ -76,6 +58,7 @@ public:
         return vk_game::api->textureBegin(generation, count, sampler.anisotropy, sampler.mipBias);
     }
 
+    // Uploads one image after readback verification; false on any id, shape or hash mismatch.
     bool upload(const level_texture::Image& image, uint64_t& verifiedHash)
     {
         verifiedHash = 0;
@@ -94,6 +77,7 @@ public:
         return true;
     }
 
+    // Ends the batch; false unless every expected image uploaded and the module accepts.
     bool end()
     {
         if (!begun || ended || uploaded != expected || !vk_game::api || !vk_game::api->textureEnd) return false;
@@ -102,6 +86,7 @@ public:
         return true;
     }
 
+    // True when a full batch began and ended with every image uploaded.
     bool complete() const { return begun && ended && uploaded == expected; }
 
     // Native textures are owned by the DLL; failure/unload cleanup goes
@@ -110,24 +95,25 @@ public:
 };
 }
 
+// Native level lifetime: loads visibility, textures and surfaces, then submits per-view frames to the module.
 class VkLevelWorld
 {
     uint32_t lastGeneration = 0;
     uint32_t resident = 0;
     level_reader::Level level;
-    // N4.3 dense per-visual tree payloads from the original packed `level`
-    // bytes. Kept outside cordon_live::scene so visibility setup/reload cannot
-    // invalidate the borrowed instances used by treeFrame.
+    // Dense per-visual tree payloads from the original packed level bytes. Kept
+    // outside cordon_live::scene so visibility setup/reload cannot invalidate
+    // the borrowed instances used by treeFrame.
     std::vector<level_view::TreeInstance> treeInstances;
     bool visibilityLoaded = false;
     bool reloading = false;
     bool catalogLoaded = false;
     bool surfaceBegun = false;
-    // [N71Submit] reusable owner of the one packed deferred packet. It is
-    // reset after ANY submission attempt, before the borrowed vectors of the
-    // frame go out of scope, so no stale borrow survives a frame.
+    // Reusable owner of the one packed deferred packet. It is reset after ANY
+    // submission attempt, before the borrowed vectors of the frame go out of
+    // scope, so no stale borrow survives a frame.
     vk_deferred::PacketStorage deferredPacket;
-    bool submittingDeferred = false; // [N71Submit] engine reentrancy guard
+    bool submittingDeferred = false; // engine reentrancy guard
 
     // Keep the normal five level progress stages and refresh between long
     // CPU operations. The loading UI advances the engine clock used by HOM.
@@ -138,10 +124,10 @@ class VkLevelWorld
         else pApp->LoadDraw();
     }
 
-    // Let the existing CPU visibility graph consume N1 bounds and ordered
+    // Let the existing CPU visibility graph consume the stored bounds and ordered
     // references. None of these nodes owns a shader, VB, IB or command list.
     // In surface mode the selected list is the reduced static/progressive set;
-    // otherwise the exact N3 normal-only path is unchanged.
+    // otherwise the exact normal-only path is unchanged.
     bool loadVisibility(IReader& stream, const vk_static::Selection& selected,
                         const vk_surface::Selection* surface)
     {
@@ -236,11 +222,11 @@ class VkLevelWorld
         progress("st_loading_sectors_portals");
         renderer.LoadSectors(&stream);
         extern bool RESET_SECTORS_HACK;
-        // [N7.2] An armed -level_light_inputs first load does not force the sector lookup
+        // An armed lighting-input first load does not force the sector lookup
         // here: stock R4 LoadSectors leaves last_sector_id invalid and requests the lookup
         // only from CGamePersistent::OnFrame after precache, so both backends must share the
         // invalid-sector loading view. A reload (no precache request) and every unarmed mode
-        // keep the forced lookup. Claude Sonnet 5.5 (Anthropic, claude-sonnet-5-5), 14 December 2026.
+        // keep the forced lookup.
         if (vk_lighting::forceSectorLookupAtLoad(vk_lighting_bridge::armed(), reloading))
             RESET_SECTORS_HACK = true;
         progress();
@@ -248,14 +234,15 @@ class VkLevelWorld
         if (vk_lighting_bridge::armed())
             renderer.LoadLights(&stream);
         visibilityLoaded = true;
-        cordon_rigid::onLevelLoad(); // [N6.1] new generation, no continuity across levels
+        cordon_rigid::onLevelLoad(); // new generation, no continuity across levels
         return true;
     }
 
+    // Drops visibility, producer history and the CPU graph; unloads lights when the lighting input is armed.
     void unloadVisibility()
     {
         auto& renderer = RImplementation;
-        cordon_rigid::onLevelUnload(); // [N6.1] drop history, mesh cache and any open view
+        cordon_rigid::onLevelUnload(); // drop history, mesh cache and any open view
         if (vk_lighting_bridge::armed())
             renderer.Lights.Unload();
         renderer.HOM.Unload();
@@ -278,6 +265,7 @@ class VkLevelWorld
     }
 
 
+    // Reads one packed level file into memory; false when missing or empty.
     static bool readGeometry(const char* name, std::vector<uint8_t>& bytes)
     {
         IReader* reader = FS.r_open(fsgame::level, name);
@@ -290,6 +278,7 @@ class VkLevelWorld
         return !bytes.empty();
     }
 
+    // Decodes the packed level and tree instances; error carries the short token on failure.
     bool decode(IReader& stream, std::string& error)
     {
         const auto* data = static_cast<const uint8_t*>(stream.begin());
@@ -327,6 +316,7 @@ class VkLevelWorld
     }
 
 public:
+    // Loads the named level: geometry, catalog, textures, surfaces and visibility. False on any failure.
     bool load(IReader& stream, const char* name)
     {
         std::string error;
@@ -365,7 +355,7 @@ public:
         }
         if (surface)
         {
-            // The N1 decode is also the material/geometry catalog source for
+            // The decode is also the material/geometry catalog source for
             // level_surface::resolve. The caller has just verified every
             // retained byte, so native mode may carry verified source hashes.
             if (!level_reader_catalog::populate(level, true, level_catalog::instance(), error))
@@ -517,7 +507,7 @@ public:
         std::memcpy(vp, camera.vp, sizeof(vp));
         if (vk_startup::options.omitDraw)
         {
-            // Fixed independently by projection from the N0 camera and N1 geometry.
+            // Fixed independently by projection from the diagnostic camera pose and decoded geometry.
             constexpr uint32_t omitted = 2700;
             auto& draws = selected.draws;
             const auto it = std::find_if(draws.begin(), draws.end(),
@@ -537,10 +527,11 @@ public:
         return vk_game::api->worldFrame(resident, vp, selected.draws.data(), static_cast<uint32_t>(selected.draws.size()), -2);
     }
 
+    // Runs one device frame: static pass, dynamic harvests and module submission. False when the frame is skipped or fails.
     bool frame()
     {
         if (!resident || !vk_game::api || !visibilityLoaded) return false;
-        // [N6.3] -level_ui: a paused flat menu frame never reaches the world pass.
+        // A paused flat menu frame never reaches the world pass.
         if (vk_flat::menuOpen()) return false;
         auto& renderer = RImplementation;
         // Separate control run. Discard all level-side ownership, then reopen
@@ -559,7 +550,7 @@ public:
             if (!ok || resident != 2) return false;
             Msg("R5VK world reloaded play=10 generation=%u", resident);
         }
-        // [N7 M1] -level_light_inputs: VkLoadingRenderer never calls CRender::Calculate,
+        // VkLoadingRenderer never calls CRender::Calculate,
         // so clear Lights.package and update the adapted sun once per native view here.
         if (vk_lighting_bridge::armed())
         {
@@ -575,7 +566,7 @@ public:
         extern float g_fSCREEN, r_ssaLOD_A, r_ssaLOD_B;
         extern float r_dtex_paralax_range, ps_r2_df_parallax_range;
         g_fSCREEN = float(Device.dwWidth * Device.dwHeight) * _sqr(90.f / Device.fFOV) * (EPS_S + ps_r__LOD);
-        // [N71StaticDraw] scoped Vulkan r_dtex_paralax_range immediately after
+        // Scoped Vulkan r_dtex_paralax_range immediately after
         // g_fSCREEN from CalculateInternal, same formula as r2_R_calculate.cpp,
         // so the armed static selection sees the real parallax range.
         if (cordon_live::staticArmed())
@@ -596,15 +587,15 @@ public:
             return false;
         }
         const bool lit = vk_startup::options.atmosphere;
-        // [N6.1] -vk_rigid: the CPU-only dynamic walk of the same device frame.
+        // The CPU-only dynamic walk of the same device frame.
         // The harvest sits between the static pass (CORDONLIVE) and submission,
         // fails the frame closed on any producer error, and hands the committed
         // canonical stream to rigidFrame as borrowed ABI 8 rows.
         std::vector<vk_game::RigidDraw> rigidDraws;
-        // [N6.2] -vk_skin: the skin half of the same view (opened and committed by
+        // The skin half of the same view (opened and committed by
         // the rigid scope below), submitted after the rigid draws through skinFrame.
         std::vector<vk_game::SkinDraw> skinDraws;
-        // [N6.3] -level_hands: the first-person arm half of the same view, committed
+        // The first-person arm half of the same view, committed
         // right after skin (own history, HUD projection) and submitted after the skin
         // draws through handsFrame. Active empty is a valid hidden-HUD view.
         std::vector<vk_game::SkinDraw> handsDraws;
@@ -624,7 +615,7 @@ public:
                 return false;
             }
             if (cordon_rigid::commit() != cordon_rigid::Commit::Ok) return false;
-            // [N7 M1] -level_light_inputs: close the lighting half of this view
+            // Close the lighting half of this view
             // (a no-op when prepare() inside the commit already closed it).
             vk_lighting_bridge::cancel();
             if (!vk_rigid::marshal(cordon_rigid::g.committed.stream, rigidDraws))
@@ -735,7 +726,7 @@ public:
                 batches.push_back({tree.ordinal, tree.lod, tree.instances.data(),
                     static_cast<uint32_t>(tree.instances.size())});
             }
-            // [N71Submit] one real FlatScene construction shared by the flat UI
+            // One real FlatScene construction shared by the flat UI
             // path and the deferred path on lit+rigid+skin+hands. The N6 sentinel
             // rules stay in vk_rigid::rigidPointer / vk_skin::skinPointer: an
             // active empty stream is a non-null pointer with count 0, never a
@@ -762,7 +753,7 @@ public:
             }
             if (vk_startup::options.flat)
             {
-                // [N6.3] -level_ui: the flat game frame replaces handsFrame. It is the exact hands
+                // The flat game frame replaces handsFrame. It is the exact hands
                 // pairing (Select guarantees it) and submits once, while every borrowed pointer
                 // in flatScene (view, rows, batches, atmosphere, committed hands projection) is valid.
                 if (!fullView) return false;
@@ -770,7 +761,7 @@ public:
             }
             if (fullView)
             {
-                // [N71Submit] -level_deferred: deferredFrame is called synchronously
+                // On -level_deferred: deferredFrame is called synchronously
                 // exactly once instead of handsFrame on every armed view, regular
                 // pre-play views included. The only deferred-route exception is the
                 // real validated loading boot: one handsFrame with the one-use
@@ -896,6 +887,7 @@ public:
             static_cast<uint32_t>(s.draws.size()), cordon_live::capturePlay(s.play));
     }
 
+    // Unloads the world from the module and drops every level-side resource.
     void unload()
     {
         if (resident && (!vk_game::api || !vk_game::api->unloadWorld(resident)))
@@ -913,7 +905,7 @@ public:
             RImplementation.Lights.Unload(); // partial load: lights may exist without visibility
         resident = 0;
         surfaceBegun = false;
-        deferredPacket.reset(); // [N71Submit] drop any packed packet with the level
+        deferredPacket.reset(); // drop any packed packet with the level
         submittingDeferred = false;
         treeInstances.clear();
         level = {};

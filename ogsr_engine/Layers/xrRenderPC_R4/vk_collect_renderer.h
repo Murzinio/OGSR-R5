@@ -1,7 +1,7 @@
-// -vk_collect renderer adapter (N7 V3): DX12's CPU scene collection on the real
+// -vk_collect renderer adapter: DX12's CPU scene collection on the real
 // CRender, with Vulkan's UI, device and present code.
-// Author: Claude Sonnet 5.6 (claude-sonnet-5-6, Claude Code)
 //
+
 // Included only by vk_loading_renderer.h. No D3D device exists on this route:
 // HW.noLegacy (DX12's flag) stays set and device use stops with a named error.
 #pragma once
@@ -15,6 +15,7 @@
 // Set for this route only; device.cpp calls it after the UI of a world frame.
 extern ENGINE_API void (*g_level_collect_flush)();
 
+// Tears down device resources in dxRenderDeviceRender order; safe when never created.
 void VkCollectDeviceDestroy(bool keepTextures)
 {
     if (!g_collectDeviceRender)
@@ -26,6 +27,7 @@ void VkCollectDeviceDestroy(bool keepTextures)
     RImplementation.Vertex.Destroy();
 }
 
+// Deletes the collect device and its resource manager.
 void VkCollectDeviceRelease()
 {
     if (!g_collectDeviceRender)
@@ -34,10 +36,12 @@ void VkCollectDeviceRelease()
     xr_delete(g_collectDeviceRender);
 }
 
+// The collect device's resource manager, or null before create().
 IResourceManager* VkCollectResourceManager() { return g_collectDeviceRender ? g_collectDeviceRender->Resources : nullptr; }
 
 namespace
 {
+// Wallmark array that also keeps picked texture names for the Vulkan shader build.
 // Real wallmark shaders. Physics collide marks travel through a wm_shader, which
 // is a Vulkan UI shader here, so it carries the picked texture name.
 class CollectMarks final : public dxWallMarkArray
@@ -58,6 +62,7 @@ class CollectMarks final : public dxWallMarkArray
         dxWallMarkArray::clear();
         names.clear();
     }
+    // Builds one wallmark shader from a random collected name; empty when none.
     wm_shader GenerateWallmark() override
     {
         wm_shader result;
@@ -70,6 +75,7 @@ class CollectMarks final : public dxWallMarkArray
     }
 };
 
+// Rain stub for the collect route: Calculate/Render never run here.
 // Rain's Calculate runs from CEnvironment inside CRender::Calculate. Rain is
 // not collected, so it stays a quiet stub.
 class CollectRain final : public IRainRender
@@ -81,12 +87,14 @@ class CollectRain final : public IRainRender
     const Fsphere& GetDropBounds() const override { return bounds; }
 };
 
+// Creates the collect route's wallmark and rain implementations.
 class VkCollectFactory final : public VkLoadingFactory
 {
     IWallMarkArray* CreateWallMarkArray() override { return xr_new<CollectMarks>(); }
     IRainRender* CreateRainRender() override { return xr_new<CollectRain>(); }
 };
 
+// Collect-route renderer: DX12 scene collection plus Vulkan UI, device and present.
 class VkCollectRenderer final : public VkLoadingRenderer
 {
     // CPU-only startup. RImplementation.create() is the only creator of Models
@@ -120,6 +128,7 @@ class VkCollectRenderer final : public VkLoadingRenderer
         VkClearFlatUiCache();
         VkReleaseUi();
     }
+    // Loads the level once the game world and Vulkan API are ready; repeats are refused.
     void level_Load(IReader* stream) override
     {
         if (!stream || !stream->length() || !g_pGameLevel || !vk_game::api || vk_game::frameOpen || vk_game::reachedLevel)
@@ -131,6 +140,7 @@ class VkCollectRenderer final : public VkLoadingRenderer
         RImplementation.level_Load(stream);
         vk_game::reachedLevel = true;
     }
+    // Retires flat UI and cache state, then unloads the level.
     void level_Unload() override
     {
         vk_flat::retire();
@@ -149,6 +159,7 @@ class VkCollectRenderer final : public VkLoadingRenderer
     {
         RImplementation.add_Visual(context, root, visual, xform);
     }
+    // Routes a wallmark through the real cached shader picked by texture name; textureless marks are dropped.
     void add_StaticWallmark(const wm_shader& shader, const Fvector& p, float size, CDB::TRI* triangle, Fvector* verts) override
     {
         LPCSTR texture = VkShaderTexture(&*shader);
@@ -174,23 +185,26 @@ class VkCollectRenderer final : public VkLoadingRenderer
     }
     void models_savePrefetch() override { RImplementation.models_savePrefetch(); }
     void models_begin_prefetch1(bool value) override { RImplementation.models_begin_prefetch1(value); }
-    // The paused menu has no world, as on the old route.
+    // The paused menu has no world, as on the old route; otherwise syncs ViewBase for gameplay.
     void Calculate() override
     {
         if (vk_startup::options.flat && IsMainMenuActive()) return;
         RImplementation.Calculate();
         ViewBase = RImplementation.ViewBase; // gameplay reads ::Render->ViewBase
     }
+    // Collects the frame unless the flat main menu has no world to draw.
     void Render() override
     {
         if (vk_startup::options.flat && IsMainMenuActive()) return;
         RImplementation.Render(); // takes its level_backend::collecting() branch
     }
+    // Forwards the camera update, then restores the collector's ViewBase.
     void OnCameraUpdated(bool fromActor) override
     {
         RImplementation.OnCameraUpdated(fromActor); // writes ::Render->ViewBase
         RImplementation.ViewBase = ViewBase;
     }
+    // Starts the frame and resizes a stale render target to the device size.
     void Begin() override
     {
         VkLoadingRenderer::Begin();

@@ -1,5 +1,5 @@
 #pragma once
-// N7 M1 Vulkan-native animated model harvest builder. Reusable counterpart of
+// Vulkan-native animated model harvest builder. Reusable counterpart of
 // the matched DX12 oracle level_model_harvest.h: it takes ALREADY RESOLVED
 // model metadata (mode, normalized per-stage image names, material word,
 // detail scale, parallax height, alpha-test threshold) plus the actual
@@ -14,10 +14,6 @@
 // compareBindings() checks one Vulkan-built binding against the real R4
 // oracle binding word by word: every scalar word, every per-stage image name
 // plus metadata/hash, and the geometry hash.
-// Vulkan model harvest port by Mistral Vibe (mistral-large-4-0), 14 December 2026; oracle structure and
-// ownership by Muse Spark (Meta, T3 Code); alphaRef/PN words by GLM 5.3 Flash (Z.ai, T3 Code).
-// Repaired by Gemini 4 Hydrogen (Medium), 14 December 2026: bitwise float comparison and
-// non-null geometry requirement in compareBindings.
 
 #include <cstdint>
 #include <cstring>
@@ -209,6 +205,7 @@ struct CompareResult {
 
 namespace detail {
 
+// Bitwise float equality; distinguishes -0.0 from +0.0 and NaN payloads.
 inline bool sameFloatBits(float a, float b) {
     uint32_t ba = 0;
     uint32_t bb = 0;
@@ -219,9 +216,11 @@ inline bool sameFloatBits(float a, float b) {
 
 } // namespace detail
 
+// Compares one Vulkan-built binding against the oracle binding; see CompareResult.
 inline CompareResult compareBindings(const level_model_surface::Binding& vk,
     const level_model_surface::Binding& r4) {
     CompareResult result;
+    // Records the first mismatch only; later words still get compared.
     auto fail = [&result](const char* word) {
         if (result.equal) {
             result.equal = false;

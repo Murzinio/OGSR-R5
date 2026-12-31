@@ -1,36 +1,12 @@
 // Ordered static candidates after R4 portal, frustum, HOM and SSA tests.
-// GPT-6.3 Astra (Codex). Pointers only identify nodes within one CPU graph.
-// N4.2 surface progressive guards and absolute IB range by Amazon Ergo 1.0
-// (Bedrock US), model ID us.amazon.ergo-1.0, provider amazon-bedrock,
-// December 2026.
-// N4.3 instanced ST/PM grouping and LEVELTREE receipts by Amazon Ergo 1.0
-// (model ID: us.amazon.ergo-1.0; provider: amazon-bedrock), 14 December 2026.
-// N4.4 atmosphere snapshot, lit-view diagnostics and canonical LEVELSKY /
-// CORDONVP / CORDONGAP / CORDONGAPS rows by Amazon Ergo 1.0 (model ID:
-// us.amazon.ergo-1.0; provider: amazon-bedrock), 14 December 2026.
-// N5.1 extended capturePlay samples for longer wall script by Gemini 4 Hydrogen (Medium), December 2026.
-// N6.2 skin capture selection by Claude Sonnet 5.5 (Anthropic, claude-sonnet-5-5), 14 December 2026.
-// N6.3 hands capture selection by Claude Sonnet 5.5 (Anthropic, claude-sonnet-5-5), 14 December 2026.
-// N6.3 -level_ui flat sample routing by device frame by Claude Sonnet 5.5 (Anthropic, claude-sonnet-5-5), 14 December 2026.
-// N7 M1 the sample keeps its real sector for the LEVELIVE view row of the
-// -level_light_inputs mode (by Mistral Vibe, mistral-large-4-0, engine worker A).
-// N7.1 the sample and finish() keep the native IRender_Sector::sector_id_t width (only the legacy
-// CORDONLIVE %u field is narrowed, explicitly), so the invalid-sector sentinel survives to
-// cordon_rigid.h; by Claude Sonnet 5.5 (Anthropic, claude-sonnet-5-5), 14 December 2026.
-// N71StaticDraw (Mistral Vibe, mistral-large-4-0, 14 December 2026): armed staticInputs only -
-// observe() takes the real dist_sqr from CalcSSA, selects per-draw quality via
-// vk_static_material::select, skips the explicit known extras in both controls, keeps one
-// matched ordered opaque stream with contiguous ordinals, resolves material/gloss/hemi words
-// and logs LEVELSTATIC plus the DX12 LEVELGBMAT/LEVELGBGLOSS/LEVELGBDETAIL/LEVELGBPOM rows
-// (grammars copied from the DX12 level_live_bridge.h at fcef15e26) on sampled main views.
-// N71StaticDraw2 (Gemini 4 Hydrogen (Medium), Google Antigravity, 14 December 2026): fix
-// global externs, dense quality + merged tree instance count, capacity preservation,
-// bitwise sameGloss, matched R4 !native + rimp_select_sh_static + deferred classification
-// verification, bounded per-family diagnostics, failStatic disconnect-before-quit once.
-// N71StaticDraw3 (Gemini 4 Hydrogen (Medium), Google Antigravity, 14 December 2026):
-// restore N6 structural skip before staticAdmit, ExtraFamily::Glass + R4 pass0 usability
-// check, first failure diagnostic (shaderId/visualId/status/indexCount/type, pathless).
-// AI-Model: Amazon Ergo 1.0 (us.amazon.ergo-1.0; amazon-bedrock); Gemini 4 Hydrogen (Medium); Mistral Vibe (mistral-large-4-0); Claude Sonnet 5.5 (claude-sonnet-5-5).
+// Pointers only identify nodes within one CPU graph.
+// Guards: progressive surface ranges and absolute IB ranges; instanced ST/PM
+// grouping with LEVELTREE receipts; atmosphere snapshots with lit-view
+// diagnostics and canonical LEVELSKY/CORDONVP/CORDONGAP/CORDONGAPS rows;
+// extended capturePlay samples; skin/hands capture selection; flat sample
+// routing by device frame; the real sector kept for the LEVELIVE row at
+// native width; armed staticInputs selection logging LEVELSTATIC plus the
+// DX12 GB rows on sampled main views.
 #pragma once
 #include "../../Include/level_foliage.h"
 #include "../../Include/level_live.h"
@@ -48,23 +24,26 @@
 #include <unordered_map>
 
 extern float ps_r__LOD_k;
-extern float r_dtex_paralax_range; // [N71StaticDraw] scoped Vulkan value set in vk_world.h frame()
+extern float r_dtex_paralax_range; // scoped Vulkan value set in vk_world.h frame()
 
 namespace cordon_live
 {
+// One index-buffer window: first index, vertex and triangle counts.
 struct Window { u32 offset, vertices, triangles; };
+// One static candidate: draw plus optional PM windows and tree payload.
 struct Mesh
 {
     level_view::Draw draw{};
     std::vector<Window> windows;
-    bool progressive = false; // N4.2: type 2 must never fall back to the full range
-    // N4.3: stable source identity and one per-visual tree payload. type is the
+    bool progressive = false; // type 2 must never fall back to the full range
+    // Stable source identity and one per-visual tree payload. type is the
     // original fmesh.h visual type; treePm selects the slide-window path.
     u32 type = 0;
     bool tree = false;
     bool treePm = false;
     level_view::TreeInstance treeInstance{};
 };
+// One merged instanced batch: shared identity plus member draws.
 struct TreeGroup
 {
     u32 type = 0;
@@ -73,11 +52,12 @@ struct TreeGroup
     std::vector<Window> windows; // full source window table
     int32_t lod = -1;            // selected PM window, or -1 for ST
     u32 batch = 0;
-    // [N71StaticDraw] armed-only group identity: quality and the shared gloss
+    // Armed-only group identity: quality and the shared gloss
     // binding must match for every merged tree instance.
     level_static_material::Quality quality = level_static_material::Quality::HQ;
     level_gloss::Binding gloss{};
 };
+// One collected main view: draws, trees, digests and the armed static stream.
 struct Sample
 {
     std::vector<level_view::Draw> draws;
@@ -86,7 +66,7 @@ struct Sample
     level_catalog::Fnv1a64 lod, candidates, traversal;
     u32 count{}, progressive{}, empty{}, skipped{}, sectors{}, treeZero{};
     bool invalid{};
-    // [N71StaticDraw] armed-only accepted opaque stream bookkeeping: one
+    // Armed-only accepted opaque stream bookkeeping: one
     // material word, gloss binding, hemi binding and quality per accepted
     // ordinal, plus the per-view stats behind the LEVELSTATIC row.
     cordon_static::Stats staticStats{};
@@ -96,15 +76,16 @@ struct Sample
     std::vector<level_static_material::Quality> staticQuality;
     const char* staticError = nullptr;
     int play = -1;
-    IRender_Sector::sector_id_t sector = 0; // [N7 M1] real sector (native width, N7.1) for the LEVELIVE row
+    IRender_Sector::sector_id_t sector = 0; // real sector (native width) for the LEVELIVE row
     Fmatrix vp{};
-    // N4.4 one per-view environment value snapshot. atmosphereValid is only
+    // One per-view environment value snapshot. atmosphereValid is only
     // meaningful when Scene::atmosphere is active; atmosphereError is a short
     // failure token and never contains a log-marker prefix.
     level_view::Atmosphere atmosphere{};
     std::string atmosphereError;
     bool atmosphereValid = false;
 };
+// Collector state for all views: mesh cache, source flags and the open sample.
 struct Scene
 {
     std::unordered_map<const dxRender_Visual*, u32> ids;
@@ -115,7 +96,7 @@ struct Scene
     bool surface{};
     bool foliage{};
     bool atmosphere{};
-    u8 extraDiagMask = 0; // [N71StaticDraw2] bounded per-family diagnostics once per generation
+    u8 extraDiagMask = 0; // bounded per-family diagnostics once per generation
 };
 inline Scene scene;
 inline bool staticFailed = false;
@@ -124,18 +105,19 @@ inline bool staticDiagLogged = false;
 // on other threads must never append to a main-view record.
 inline thread_local Scene* collecting = nullptr;
 
+// Maps a play index to a captured wall frame, or -1 when not sampled.
 inline int capturePlay(int play)
 {
-    // [N6.3] -level_ui (both backends ask this one function): the sampled frames are DEVICE frame
+    // -level_ui (both backends ask this one function): the sampled frames are DEVICE frame
     // numbers (also before the replay's play counter starts) and the world planes are named
     // f<device frame>. Only the exact selected frames capture; the play argument is ignored.
     if (vk_startup::options.flat)
         return vk_flat::selected(Device.dwFrame) ? static_cast<int>(Device.dwFrame) : -1;
-    // [N6.2] -vk_skin / -r4_skin (both sides ask this one function): the wall
+    // -vk_skin / -r4_skin (both sides ask this one function): the wall
     // route samples the N5 plays plus 251; -skin_actor_route samples only the
     // supplemental actor plays (see vk_skin::capturePlay). Without skin the stock
     // list below is the only selection, unchanged.
-    // [N6.3] -level_hands: exactly the hands list on both backends, and only
+    // -level_hands: exactly the hands list on both backends, and only
     // then (the skin selection below is untouched without the switch).
     if (vk_startup::options.hands)
         return vk_hands::capturePlay(play);
@@ -150,10 +132,9 @@ inline int capturePlay(int play)
     }
 }
 
-// N4.4: one environment value snapshot per view, taken with the same sample
-// that owns s.vp. Field copy and float-bit order follow the DX12 N4 M4
-// level_live_bridge.h at 459263f0c (atmosphere additions by Qwen4 35B-A3B
-// UD-Q6_K_XL, Modal, T3 Code). CurrentEnv is CEnvDescriptorMixer; fogNear /
+// One environment value snapshot per view, taken with the same sample
+// that owns s.vp. Field copy and float-bit order follow the DX12
+// level_live_bridge.h at 459263f0c. CurrentEnv is CEnvDescriptorMixer; fogNear /
 // fogFar come from the mixer and the remaining values from its
 // CEnvDescriptor base. The pointer is never retained. Failure leaves
 // atmosphereValid=false and a short token; the render/reference paths reject
@@ -201,6 +182,7 @@ inline void captureAtmosphere(Sample& s)
     s.atmosphereValid = true;
 }
 
+// Opens one main-view record, keeping mesh storage; call before traversal.
 inline void begin()
 {
     if (scene.meshes.empty()) return;
@@ -234,14 +216,13 @@ inline void begin()
     collecting = &scene;
 }
 
+// Folds one word into the traversal digest.
 inline void word(level_catalog::Fnv1a64& hash, u32 value) { hash.updateBytes(&value, sizeof(value)); }
 
-// [N71StaticDraw] the new active static path starts only with the armed
-// staticInputs switch; every unarmed route below is byte-identical.
+// True only when the armed staticInputs switch selects the static path.
 inline bool staticArmed() { return vk_startup::options.staticInputs; }
 
-// [N71StaticDraw2] fail closed armed only: one pathless error line, defer
-// disconnect before quit, never double-log.
+// Fails the view closed once with a pathless error line; armed only.
 inline void failStatic(const char* token)
 {
     scene.sample.invalid = true;
@@ -274,7 +255,7 @@ inline level_static_material::LiveParams staticLiveParams()
     return live;
 }
 
-// [N71StaticDraw] armed-only per-draw admission by shader id with the real
+// Armed-only per-draw admission by shader id with the real
 // dist_sqr from CalcSSA and the actual visual radius. On the matched R4 route
 // (!collecting->native) a valid shader is required and the actual
 // rimp_select_sh_static PHASE_NORMAL element is compared against E[HQ/LQ];
@@ -352,8 +333,8 @@ inline level_static_material::Status staticAdmit(const dxRender_Visual* visual, 
     return st;
 }
 
-// [N71StaticDraw] exactly one material, gloss, hemi and quality word per
-// accepted ordinal; any failure fails the view closed (armed only).
+// Records one accepted draw's material, gloss, hemi and quality words;
+// exactly one set per ordinal, any failure fails the view closed (armed only).
 inline bool staticRecord(Sample& s, const level_view::Draw& d, level_static_material::Quality q)
 {
     float materialWord = 0.f;
@@ -376,6 +357,7 @@ inline bool staticRecord(Sample& s, const level_view::Draw& d, level_static_mate
     return true;
 }
 
+// Folds one visited sector and frustum mask into the traversal digest.
 inline void visit(u32 sector, u32 frustums)
 {
     if (!collecting) return;
@@ -385,11 +367,13 @@ inline void visit(u32 sector, u32 frustums)
     word(s.traversal, frustums);
 }
 
+// Compares two gloss bindings for tree-group merging; see cordon_static::sameGloss.
 inline bool sameGloss(const level_gloss::Binding& a, const level_gloss::Binding& b)
 {
     return cordon_static::sameGloss(a, b);
 }
 
+// True when a candidate can merge into a group: full identity plus quality and gloss.
 inline bool sameTreeGroup(const TreeGroup& group, const Mesh& mesh, int32_t lod, level_static_material::Quality q,
     const level_gloss::Binding& gloss)
 {
@@ -400,7 +384,7 @@ inline bool sameTreeGroup(const TreeGroup& group, const Mesh& mesh, int32_t lod,
         a.baseVertex != b.baseVertex || a.vertexCount != b.vertexCount ||
         a.firstIndex != b.firstIndex || a.indexCount != b.indexCount)
         return false;
-    // [N71StaticDraw] armed only: quality is part of the group identity and
+    // Armed only: quality is part of the group identity and
     // every shared member must carry the matching gloss binding.
     if (staticArmed() && (group.quality != q || !sameGloss(group.gloss, gloss)))
         return false;
@@ -416,7 +400,7 @@ inline bool sameTreeGroup(const TreeGroup& group, const Mesh& mesh, int32_t lod,
     return true;
 }
 
-// N4.3 tree candidate. Grouping is deliberately on the full source identity
+// Tree candidate. Grouping is deliberately on the full source identity
 // (type, shader, geometry/base spans, all windows and selected LOD), never on
 // the renderer's CRC alone. The first compatible candidate owns the draw and
 // batch; later instances append in encounter order and count as skipped.
@@ -428,7 +412,7 @@ inline bool observeTree(const Mesh& mesh, float ssa, level_view::Draw d, level_s
         s.invalid = true;
         return collecting->native;
     }
-    // [N71StaticDraw] armed only: resolve this candidate's gloss binding once
+    // Armed only: resolve this candidate's gloss binding once
     // for the group identity check and the accepted batch.
     level_gloss::Binding armedGloss{};
     if (staticArmed() && vk_static_material::binding(d.material, q, staticLiveParams(), armedGloss) != level_static_material::Status::Ok)
@@ -539,7 +523,7 @@ inline bool observeTree(const Mesh& mesh, float ssa, level_view::Draw d, level_s
     group.windows = mesh.windows;
     group.lod = selectedLod;
     group.batch = batchIndex;
-    group.quality = q;      // [N71StaticDraw] armed group identity
+    group.quality = q;      // armed group identity
     group.gloss = armedGloss;
     s.treeGroups.push_back(std::move(group));
     // progressive counts issued PM batches only; merged PM candidates were
@@ -549,6 +533,7 @@ inline bool observeTree(const Mesh& mesh, float ssa, level_view::Draw d, level_s
     return collecting->native;
 }
 
+// Observes one visual into the open record; trees, ST and PM take separate paths.
 inline bool observe(const dxRender_Visual* visual, float ssa, float dist_sqr)
 {
     auto& s = collecting->sample;
@@ -561,14 +546,14 @@ inline bool observe(const dxRender_Visual* visual, float ssa, float dist_sqr)
     const auto& mesh = collecting->meshes[found->second];
     ++s.count;
     word(s.candidates, found->second);
-    // N6 structural skip before armed static selection so zero-indexCount
+    // Structural skip before armed static selection so zero-indexCount
     // structural visuals (e.g. MT_LOD) retain their existing skipped count.
     if (!mesh.tree && !mesh.draw.indexCount)
     {
         ++s.skipped;
         return collecting->native;
     }
-    // [N71StaticDraw] armed-only static material gate; unarmed routes never
+    // Armed-only static material gate; unarmed routes never
     // enter this block. Extras are skipped in both controls and counted per
     // family; unsupported/reserved/unknown fail the view closed, armed only.
     level_static_material::Quality armedQuality = level_static_material::Quality::HQ;
@@ -674,7 +659,7 @@ inline bool observe(const dxRender_Visual* visual, float ssa, float dist_sqr)
         d.indexCount = w.triangles * 3;
     }
     d.ordinal = static_cast<u32>(s.draws.size());
-    // [N71StaticDraw] armed only: one material, gloss, hemi and quality word
+    // Armed only: one material, gloss, hemi and quality word
     // per accepted ordinal, before the draw enters the matched stream.
     if (staticArmed() && !staticRecord(s, d, armedQuality))
     {
@@ -686,12 +671,13 @@ inline bool observe(const dxRender_Visual* visual, float ssa, float dist_sqr)
     return collecting->native;
 }
 
+// Validates the record, logs the CORDONLIVE row plus diagnostics, and closes the view.
 inline void finish(IRender_Sector::sector_id_t sector)
 {
     if (!collecting) return;
     collecting = nullptr;
     auto& s = scene.sample;
-    s.sector = sector; // [N7 M1] kept for the LEVELIVE row of the new mode
+    s.sector = sector; // kept for the LEVELIVE row of the new mode
     if (s.treeZero > s.empty || (!scene.foliage && !s.trees.empty()))
         s.invalid = true;
 
@@ -732,11 +718,11 @@ inline void finish(IRender_Sector::sector_id_t sector)
             cordon_static::renumber(s.draws, s.trees); // contiguous ordinals + batch ordinals before CORDONLIVE
     }
     if (s.play < 0 && !s.invalid) return;
-    // [N7.1] the legacy CORDONLIVE %u field keeps its 32-bit text, narrowed explicitly here only.
+    // The legacy CORDONLIVE %u field keeps its 32-bit text, narrowed explicitly here only.
     Msg("CORDONLIVE play=%d dev=%u sector=%u sectors=%u traversal=%016llx candidates=%u visible=%016llx skipped=%u progressive=%u empty=%u lod=%016llx draws=%zu issued=%016llx invalid=%u",
         s.play, Device.dwFrame, static_cast<u32>(sector), s.sectors, s.traversal.state, s.count, s.candidates.state, s.skipped, s.progressive,
         s.empty, s.lod.state, s.draws.size(), level_live::hashDraws(s.draws.data(), s.draws.size()), unsigned(s.invalid));
-    // [N71StaticDraw2] LEVELSTATIC and sampled LEVELGB* rows are logged in
+    // LEVELSTATIC and sampled LEVELGB* rows are logged in
     // cordon_rigid::commit() after vk_lighting_bridge::logAccepted (no boot/preplay GB logs).
     if (scene.foliage && s.play >= 0)
     {
@@ -758,5 +744,6 @@ inline void finish(IRender_Sector::sector_id_t sector)
         Msg("%s", vk_atmosphere::gapLine(Device.dwFrame, row).c_str());
     Msg("%s", vk_atmosphere::gapsLine(Device.dwFrame, static_cast<uint32_t>(gaps.size())).c_str());
 }
+// Renders one reference frame through the normal D3D11 graph for the matched control.
 void referenceFrame();
 }

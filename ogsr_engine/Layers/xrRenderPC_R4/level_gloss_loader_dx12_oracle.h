@@ -1,5 +1,5 @@
 #pragma once
-// N7 M1 static gloss load side (L), R4 side. Included from R4 translation
+// Static gloss load side (L), R4 side. Included from R4 translation
 // units after stdafx.h / r4.h (r4_loader.cpp, level_texture_loader.h); it
 // includes only engine value headers plus the std-only level_gloss.h, so it
 // introduces no static-init dependence and no circular includes.
@@ -26,7 +26,7 @@
 // validateParallax. It never logs and never touches state: every problem
 // fails closed with false. No pointer is ever used as identity; the map is
 // keyed by normalized texture name only.
-// N7 M1 D static detail: load() runs a second scan over the same inventory
+// Detail second scan: load() runs a second scan over the same inventory
 // in the same order (same classifications, priority-0 HQ/LQ E[0]/E[1]
 // pass 0): DetailBump appends pixel stages 3 and 5 in that order, detail
 // Flat (level_gloss::flatDetail) appends pixel stage 1, all other passes
@@ -36,7 +36,7 @@
 // detailCorrection; detail Flat: stage 1 -> detailImage plus the real
 // stage-0 m_detail_scale -> flatDetailScale), never appending, and gates on
 // level_gloss::validateDetail.
-// N7 M1 static parallax (D): load() runs a third scan over the same
+// Parallax third scan: load() runs a third scan over the same
 // inventory in the same order with the same validated classifications: only
 // passes with level_gloss::parallaxFor(ps) != None append pixel stage 2
 // (the height map), with the same dedup, stage safety and poison; every
@@ -46,9 +46,6 @@
 // ps_ssfx_pom xyzw and only under the pinned profile (R2FLAG_STEEP_PARALLAX
 // active, no refine pass), and every bind is gated on
 // level_gloss::validateParallax. No D3D calls anywhere in this file.
-// Static gloss load side by Muse Spark (Meta MSL, T3 Code); static detail by
-// Muse Spark (Meta MSL, T3 Code); static parallax by Muse Spark (Meta MSL,
-// T3 Code).
 
 #include <cmath>
 #include <cstdint>
@@ -63,23 +60,26 @@
 
 namespace level_gloss_loader {
 
+// Load-time gloss map plus ready flag; load() clears it on any failure.
 struct State {
     bool ready = false;
     std::unordered_map<std::string, uint32_t> nameToId;
 };
 
+// Singleton load state; bind() refuses everything until load() sets ready.
 inline State& state() {
     static State s;
     return s;
 }
 
+// Clears the gloss map; call on level unload or failed decode.
 inline void unload() {
     state() = State{};
 }
 
-// ASCII case fold with backslashes kept; a trailing ".dds" never survives,
-// mirroring level_texture_loader::normalizeTextureName so both sides agree
-// on the catalog spelling.
+// Normalizes a texture name for the catalog: ASCII case fold with backslashes
+// kept; a trailing ".dds" never survives, mirroring level_texture_loader so
+// both sides agree on the catalog spelling.
 inline std::string normalizeName(const char* text) {
     std::string name;
     if (text != nullptr)
@@ -94,6 +94,7 @@ inline std::string normalizeName(const char* text) {
 
 namespace detail {
 
+// One pixel-stage lookup outcome; anything but None fails the load or bind.
 enum class StageError { None, Missing, Duplicate, Null, BadName };
 
 // Exactly one non-null texture must sit at the pixel stage: anything else is
@@ -117,6 +118,7 @@ inline StageError findStage(const SPass* pass, uint32_t stage, const CTexture*& 
     return hits == 1 ? StageError::None : StageError::Missing;
 }
 
+// One binding resolution outcome; failStage names the offending stage for Stage/Base.
 enum class ResolveError { None, Stage, Base, Scale, Binding };
 
 // Resolves one recognized pass into a binding. With appendNew, names absent
@@ -289,7 +291,7 @@ inline bool load(const xr_vector<ref_shader>& shaders) {
             }
         }
     }
-    // N7 M1 D second scan: same inventory, same order, same pass filter and
+    // Detail second scan: same inventory, same order, same pass filter and
     // same classifications. DetailBump appends pixel stages 3 and 5 in that
     // order, detail Flat appends pixel stage 1, every other pass appends
     // nothing. Same dedup (shared nameToId/catalog), same stage safety and
@@ -339,7 +341,7 @@ inline bool load(const xr_vector<ref_shader>& shaders) {
             }
         }
     }
-    // N7 M1 static parallax third scan: same inventory, same order, same
+    // Parallax third scan: same inventory, same order, same
     // pass filter and same validated classifications. Only passes with a
     // non-None parallax class append pixel stage 2 (the height map), with
     // the same dedup, stage safety and poison as the scans above; every
@@ -425,7 +427,7 @@ inline bool bind(SPass* pass, level_gloss::Binding& out) {
             return false;
         binding.foliageNormal = found->second;
     }
-    // N7 M1 D: strict live pass lookup for the detail ids, never appended.
+    // Strict live pass lookup for the detail ids, never appended.
     // DetailBump takes stage 3 -> detailImage and stage 5 ->
     // detailCorrection; detail Flat takes stage 1 -> detailImage plus the
     // real stage-0 m_detail_scale -> flatDetailScale. Any lookup failure
@@ -452,7 +454,7 @@ inline bool bind(SPass* pass, level_gloss::Binding& out) {
             return false;
         binding.flatDetailScale = base->m_detail_scale;
     }
-    // N7 M1 static parallax: no texture lookup on disabled paths. None keeps
+    // Static parallax: no texture lookup on disabled paths. None keeps
     // the default words (unused height, zero height/AO) untouched; Classic
     // and Steep resolve the pixel-stage-2 height id through the load-time
     // map, never appending. Classic takes the real ps_r2_df_parallax_h;

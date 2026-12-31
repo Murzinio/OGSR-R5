@@ -1,21 +1,13 @@
 #pragma once
-// N7 M1 armed static per-draw stream helpers (portable core; engine glue lives
+// Armed static per-draw stream helpers (portable core; engine glue lives
 // in cordon_live.h). Selection happens only while
 // vk_startup::options.staticInputs is armed; every unarmed route is untouched.
 //
 // Row grammars are copied faithfully from the DX12 original
 // ogsr_engine/Layers/xrRenderPC_R4/level_live_bridge.h at fcef15e26
-// (LEVELGBMAT / LEVELGBGLOSS / LEVELGBDETAIL / LEVELGBPOM; authors there:
-// Grok 4.7 (Cursor), GLM 5.3 Flash (Z.ai), Muse Spark (Meta MSL, T3 Code)).
+// (LEVELGBMAT / LEVELGBGLOSS / LEVELGBDETAIL / LEVELGBPOM).
 // Cordon inventory gate: 526 opaque + 19 extra + 3 unsupported + reserved,
 // matched on real R4 variants for both qualities.
-// Author of this helper: Mistral Vibe (mistral-large-4-0), engine worker
-// N71StaticDraw, 14 December 2026.
-// Repaired by Gemini 4 Hydrogen (Medium) (Google Antigravity), N71StaticDraw2,
-// 14 December 2026: LEVELGBLEAF grammar, full bitwise sameGloss/digest,
-// def_trans vs def_trans_v distinction.
-// Extended by Gemini 4 Hydrogen (Medium) (Google Antigravity), N71StaticDraw3,
-// 14 December 2026: ExtraFamily::Glass and extra_glass counter in LEVELSTATIC.
 
 #include <cstdint>
 #include <cstdio>
@@ -56,6 +48,7 @@ enum class ExtraFamily : uint32_t
     Glass = 5
 };
 
+// Per-family counters for the known extras; total() sums them for the row.
 struct Extras
 {
     uint32_t water = 0;     // effects\water
@@ -76,8 +69,10 @@ struct Stats
     level_catalog::Fnv1a64 digest;         // over exact material, all gloss and hemi words
 };
 
+// Folds one word into the digest.
 inline void word(level_catalog::Fnv1a64& hash, uint32_t value) { hash.updateBytes(&value, sizeof(value)); }
 
+// Bit-cast float to bits for the digest; distinguishes -0.0 and NaN payloads.
 inline uint32_t floatBits(float value)
 {
     static_assert(sizeof(float) == sizeof(uint32_t), "float word requires 32-bit float");
@@ -209,6 +204,7 @@ inline std::string levelStaticLine(uint32_t dev, int play, const Stats& st, uint
 
 // ---- DX12 row grammars (fcef15e26:level_live_bridge.h), main view only --------
 
+// Appends one float as an 8-hex-digit word for the GB row grammars.
 inline void appendHexWord(std::string& line, float value)
 {
     static_assert(sizeof(float) == sizeof(uint32_t), "float word requires 32-bit float");

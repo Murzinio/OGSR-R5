@@ -2,6 +2,7 @@
 #include <d3d11.h>
 
 namespace r4shadow {
+// One captured R4 draw call: shaders, bound buffers, state and geometry range.
 struct Inputs {
     ID3D11DeviceContext* context;
     ID3D11VertexShader* vs;
@@ -20,6 +21,8 @@ struct Inputs {
     D3D11_VIEWPORT viewport;
     D3D11_RECT scissor;
 };
+// Captures one draw for the shadow proof; false when too small or a check fails.
 bool record(unsigned id, const Inputs& inputs);
+// Marks the probe failed with a logged reason.
 void reject(unsigned id, const char* reason);
 }

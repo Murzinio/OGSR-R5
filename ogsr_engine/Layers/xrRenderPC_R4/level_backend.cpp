@@ -1,5 +1,4 @@
-// Dispatch for Include/level_backend.h (N7 V3).
-// Author: Claude Sonnet 5.6 (claude-sonnet-5-6, Claude Code)
+// Dispatch for Include/level_backend.h; selects the active collection backend.
 #include "stdafx.h"
 #include "../../Include/level_backend.h"
 
@@ -11,6 +10,8 @@ Backend none;
 Backend* selected = &none;
 } // namespace
 
+// Installs the collection backend the renderer draws with; call once before collecting.
 void select(Backend& backend) { selected = &backend; }
+// The installed backend; defaults to an empty one before select() runs.
 Backend& active() { return *selected; }
 } // namespace level_backend
