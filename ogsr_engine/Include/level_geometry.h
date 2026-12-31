@@ -10,7 +10,9 @@
 #include <cstdint>
 
 namespace level_geometry {
+// Invalid-id sentinel for buffer, visual and type fields.
 constexpr uint32_t unknown = 0xFFFFFFFFu;
+// Maximum elements the loader stores per layout.
 constexpr unsigned maxElements = 32;
 
 // Own numbering (not an API enum); the loader maps API values onto it.
@@ -18,21 +20,26 @@ enum ElementType : uint8_t {
     TypeUnknown, Float1, Float2, Float3, Float4, Color4x8, UByte4, Short2, Short4,
     UByte4N, Short2N, Short4N, UShort2N, UShort4N, UDec3, Dec3N, Float16x2, Float16x4
 };
+// Own usage numbering, same loader mapping as ElementType.
 enum ElementUsage : uint8_t {
     UsageUnknown, Position, BlendWeight, BlendIndices, Normal, PointSize, TexCoord,
     Tangent, Binormal, TessFactor, PositionT, Color, Fog, Depth, Sample
 };
+// Short log name for a raw element type value; "unk" when out of range.
 inline const char* typeName(uint8_t t) {
     static const char* const n[] = {"unk", "f1", "f2", "f3", "f4", "c4u8", "u4", "s2", "s4",
         "u4n", "s2n", "s4n", "us2n", "us4n", "udec3", "dec3n", "h2", "h4"};
     return t < sizeof(n) / sizeof(n[0]) ? n[t] : "unk";
 }
+// Short log name for a raw element usage value; "unk" when out of range.
 inline const char* usageName(uint8_t u) {
     static const char* const n[] = {"unk", "pos", "bw", "bi", "nrm", "psz", "tex", "tan", "bin",
         "tess", "post", "col", "fog", "dep", "smp"};
     return u < sizeof(n) / sizeof(n[0]) ? n[u] : "unk";
 }
+// One vertex element: stream, type, usage, method and byte offset.
 struct Element { uint8_t stream, type, usage, usageIndex, method; uint16_t offset; };
+// Stride, counts and the element table; truncated when over maxElements.
 struct VertexLayout {
     uint32_t stride = 0, vertexCount = 0, elementCount = 0;
     bool truncated = false; // more elements than maxElements

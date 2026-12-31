@@ -1,5 +1,5 @@
 #pragma once
-// N4 M4 portable atmosphere validation. Self-contained (C++ standard library +
+// Portable atmosphere validation. Self-contained (C++ standard library +
 // level_view.h only); no D3D/DXGI/Vulkan/engine types appear here. Included
 // separately by the producer, both render adapters and the observer, so every
 // side runs the identical fail-closed check over the same bytes.

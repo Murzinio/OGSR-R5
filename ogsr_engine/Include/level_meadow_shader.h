@@ -1,6 +1,6 @@
 #pragma once
 
-// N7 meadow grass/LOD deferred G-buffer HLSL for the native D3D12 level path.
+// Meadow grass/LOD deferred G-buffer HLSL for the native D3D12 level path.
 //
 // Standalone: C++ standard headers only, no engine or graphics includes.
 // The text is the single source the r5 native meadow pipeline compiles four
@@ -68,6 +68,7 @@ static_assert(offsetof(Constants, anim) == 256, "anim must start at 256");
 static_assert(offsetof(Constants, screen) == 272, "screen must start at 272");
 static_assert(offsetof(Constants, benders) == 288, "benders must start at 288");
 
+// Entry points, profiles and resource names.
 inline constexpr char vsGrassEntry[] = "VSGrass";
 inline constexpr char psGrassEntry[] = "PSGrass";
 inline constexpr char vsLodEntry[] = "VSLod";
@@ -83,6 +84,7 @@ inline constexpr char wavesName[] = "windWaves";
 inline constexpr char samplerName[] = "levelSampler";
 inline constexpr char linearName[] = "linearWrap";
 
+// Grass and LOD shader text.
 inline constexpr char source[] = R"(
 cbuffer MeadowConstants : register(b0)
 {

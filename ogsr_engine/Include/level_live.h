@@ -35,8 +35,11 @@
 
 namespace level_live {
 
+// How many sample frames one list may hold.
 constexpr uint32_t kMaxSampleFrames = 16u;
+// Sample-frame value reserved for no active sample.
 constexpr uint32_t kUnavailablePlay = 0xFFFFFFFFu;
+// Sector value when no sector is known.
 constexpr int64_t kUnknownSector = -1;
 
 // Static world draws use the identity world matrix. The published camera is
@@ -45,6 +48,7 @@ constexpr int64_t kUnknownSector = -1;
 // load generation. submesh and pass stay 0 for this normal family.
 enum class World : uint8_t { StaticIdentity = 0 };
 
+// Object, generation and set for one static draw.
 struct Identity {
     World world = World::StaticIdentity;
     uint32_t object = 0;
@@ -54,6 +58,7 @@ struct Identity {
     level_geometry::GeomSet set = level_geometry::GeomSet::normal;
 };
 
+// One draw under consideration, before selection.
 struct Candidate {
     bool hasBinding = false;
     bool levelStatic = false;
@@ -75,6 +80,7 @@ struct Candidate {
     uint32_t indexCount = 0;
 };
 
+// Whether a candidate was selected, excluded or errored.
 enum class Outcome : uint8_t { Selected, Excluded, Error };
 
 // Level visual type 2. Same numeric value as the engine MT_PROGRESSIVE tag.
@@ -146,6 +152,7 @@ inline bool progressiveWindowIndex(float renderLod, uint32_t windowCount, uint32
     return true;
 }
 
+// Parses a comma-separated frame list; fails closed on bad syntax.
 inline bool parseSampleFrames(const char* text, uint32_t* out, uint32_t capacity, uint32_t& count, std::string& error) {
     count = 0;
     error = "invalid_level_live_frames";
@@ -179,6 +186,7 @@ inline bool parseSampleFrames(const char* text, uint32_t* out, uint32_t capacity
     return true;
 }
 
+// True when a frame list holds a play handle.
 inline bool containsFrame(const uint32_t* frames, uint32_t count, uint32_t play) {
     if (!frames) return false;
     for (uint32_t i = 0; i < count; ++i) {
@@ -187,6 +195,7 @@ inline bool containsFrame(const uint32_t* frames, uint32_t count, uint32_t play)
     return false;
 }
 
+// FNV-1a digest of one draw list.
 inline uint64_t hashDraws(const level_view::Draw* draws, size_t count) {
     level_catalog::Fnv1a64 hash;
     if (!draws) return hash.state;
@@ -206,24 +215,28 @@ inline uint64_t hashDraws(const level_view::Draw* draws, size_t count) {
     return hash.state;
 }
 
+// Appends a decimal word to a line.
 inline void appendU32(std::string& out, uint32_t value) {
     char buf[16];
     std::snprintf(buf, sizeof(buf), "%u", value);
     out += buf;
 }
 
+// Appends a decimal long to a line.
 inline void appendI64(std::string& out, int64_t value) {
     char buf[32];
     std::snprintf(buf, sizeof(buf), "%lld", static_cast<long long>(value));
     out += buf;
 }
 
+// Appends a 16-digit hex digest to a line.
 inline void appendDigest(std::string& out, uint64_t digest) {
     char buf[17];
     std::snprintf(buf, sizeof(buf), "%016llx", static_cast<unsigned long long>(digest));
     out += buf;
 }
 
+// Appends a view-projection as 16 hex words to a line.
 inline void appendVp(std::string& out, const float viewProjection[16]) {
     uint32_t bits[16]{};
     if (viewProjection) std::memcpy(bits, viewProjection, sizeof(bits));
@@ -235,6 +248,7 @@ inline void appendVp(std::string& out, const float viewProjection[16]) {
     }
 }
 
+// One LEVELIVE view line with its digest and projection.
 inline std::string formatViewLine(
     uint32_t dev,
     uint32_t play,
@@ -269,6 +283,7 @@ inline std::string formatViewLine(
     return line;
 }
 
+// Validates the view header for one LEVELIVE line.
 inline bool validateLiveHeader(const level_view::View& view, bool sampled, std::string& error) {
     if (view.width == 0 || view.height == 0) {
         error = "non_positive_dimensions";
@@ -489,6 +504,7 @@ inline Outcome classify(
     return Outcome::Selected;
 }
 
+// Folds one progressive draw into a hash.
 inline void hashProgressiveDraw(level_catalog::Fnv1a64& hash, const ProgressiveDraw& draw) {
     hash.updateU32(draw.visual);
     hash.updateU32(draw.material);
@@ -498,6 +514,7 @@ inline void hashProgressiveDraw(level_catalog::Fnv1a64& hash, const ProgressiveD
     hash.updateU32(draw.indexCount);
 }
 
+// FNV-1a digest of one progressive draw list.
 inline uint64_t hashProgressive(const ProgressiveDraw* draws, size_t count) {
     level_catalog::Fnv1a64 hash;
     if (!draws) return hash.state;
@@ -506,6 +523,7 @@ inline uint64_t hashProgressive(const ProgressiveDraw* draws, size_t count) {
     return hash.state;
 }
 
+// One LEVELLOD line with its digest.
 inline std::string formatLodLine(uint32_t dev, bool pip, uint32_t count, uint64_t digest) {
     std::string line = "LEVELLOD ";
     appendU32(line, dev);

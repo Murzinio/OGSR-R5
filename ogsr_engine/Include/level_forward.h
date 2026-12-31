@@ -1,5 +1,5 @@
 #pragma once
-// N7 M4 portable priority-one normal static forward pass input (-level_fx).
+// Portable priority-one normal static forward pass input (-level_fx).
 // Standalone standard C++20 header (C++ standard library + level_catalog.h /
 // level_texture.h / level_wallmark.h only): no D3D/DXGI/Vulkan/engine types
 // appear here and level_view.h is not included by this header. level_view.h
@@ -61,8 +61,10 @@
 
 namespace level_forward {
 
+// Priority-one shader family selected by the VS/PS pair.
 enum class Kind : uint32_t { Vertex = 1, Water = 2, LightPlane = 3, SelfLight = 4 };
 
+// One selected forward draw: wallmark geometry plus its kind.
 struct Draw {
     level_wallmark::Draw geometry{};
     Kind kind{};
@@ -71,6 +73,7 @@ struct Draw {
     std::array<std::shared_ptr<const level_model_surface::Image>, 4> waterImages{};
 };
 
+// Lights, fog words and draws for one forward view.
 struct Stream {
     bool active = false;
     uint32_t generation = 0;
@@ -88,9 +91,11 @@ struct Stream {
     float skyRotation = 0.f;
 };
 
+// Maximum draws validated in one stream.
 inline constexpr uint32_t kMaxDraws = 4096u;
 constexpr uint32_t kTypeVertex = 0u;
 constexpr uint32_t kTypeProgressive = 2u;
+// Forward vertex stride and element byte offsets.
 constexpr uint32_t kStride = 32u;
 constexpr uint16_t kPositionOffset = 0u;
 constexpr uint16_t kNormalOffset = 12u;
@@ -98,8 +103,10 @@ constexpr uint16_t kTangentOffset = 16u;
 constexpr uint16_t kBinormalOffset = 20u;
 constexpr uint16_t kColorOffset = 24u;
 constexpr uint16_t kUvOffset = 28u;
+// Unit sun-direction length tolerance.
 constexpr float kDirectionTolerance = 0.001f;
 
+// Stream, type, usage and offset one layout slot must match.
 struct ExpectedElement {
     uint8_t stream;
     uint8_t type;
@@ -109,6 +116,7 @@ struct ExpectedElement {
     uint16_t offset;
 };
 
+// Six slots every forward buffer must declare, in order.
 inline constexpr ExpectedElement kElements[6] = {
     {0, level_geometry::Float3, level_geometry::Position, 0, 0, kPositionOffset},
     {0, level_geometry::Color4x8, level_geometry::Normal, 0, 0, kNormalOffset},
@@ -145,6 +153,7 @@ inline bool kindAllowsType(Kind kind, uint32_t type) noexcept {
 
 namespace detail {
 
+// True when the visual buffer carries the forward declaration.
 inline bool layoutForVisual(const level_catalog::Catalog& cat,
                             const level_catalog::VisualEntry& entry) noexcept {
     const level_geometry::GeometryRef& ref = entry.normal.ref;
