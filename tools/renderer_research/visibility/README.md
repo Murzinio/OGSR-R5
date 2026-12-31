@@ -25,7 +25,7 @@ Accept only a completed series with five successful processes, validated
 reports and ten rows in results.csv. Discard partial exports. Check the
 adapter and debug messages in each log. The runner records code and input
 hashes and the checker pins all three files of each game capture against
-the [frozen manifest](../../../docs/renderer/evidence/2026-12-12-visibility.csv).
+the [historical manifest CSV](https://github.com/Murzinio/OGSR-R5/blob/70c6f65feae4c2e9bc2b581af22bc88d80e84de5/docs/renderer/evidence/2026-12-12-visibility.csv) (historical record; not present on the Vulkan pin).
 The shader include must sit beside cull.hlsl.
 
 ## Execution and independent checks
