@@ -5,7 +5,10 @@
 //
 // Author: Claude Opus 5.6 (Claude Code)
 
+#include <algorithm>
 #include <cmath>
+#include <iterator>
+#include <type_traits>
 
 namespace level_wind_motion
 {
@@ -19,6 +22,16 @@ struct Previous
     float anim[3]{};
     float benders[32][4]{};
 };
+
+// Snapshot only the shader-visible grass fields before the next update.
+template <class Current, class History>
+void snapshotBenders(const Current& current, History& history)
+{
+    static_assert(std::extent_v<decltype(current.pos)> == std::extent_v<decltype(history.pos)>);
+    static_assert(std::extent_v<decltype(current.dir)> == std::extent_v<decltype(history.dir)>);
+    std::copy(std::begin(current.pos), std::end(current.pos), std::begin(history.pos));
+    std::copy(std::begin(current.dir), std::end(current.dir), std::begin(history.dir));
+}
 
 inline bool valid(const Previous& previous) noexcept
 {
