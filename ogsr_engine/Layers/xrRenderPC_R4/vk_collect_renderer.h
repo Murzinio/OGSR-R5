@@ -99,7 +99,6 @@ class VkCollectRenderer final : public VkLoadingRenderer
         g_level_collect_flush = &VkFlushCollectFrame;
         HW.noLegacy = true;
         HW.FeatureLevel = D3D_FEATURE_LEVEL_11_0;
-        HW.Caps.Update();
         HW.m_ChainDesc.BufferDesc.Width = Device.dwWidth;
         HW.m_ChainDesc.BufferDesc.Height = Device.dwHeight;
 

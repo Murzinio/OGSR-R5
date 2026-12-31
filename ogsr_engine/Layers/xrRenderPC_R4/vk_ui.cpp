@@ -262,17 +262,6 @@ public:
         }
     }
 
-    void SetAlphaRef(int ref) override
-    {
-        if (level_ui_tap::collecting())
-            return;
-        if (ref > 0 && !reportedAlpha)
-        {
-            Msg("! VKUI unsupported alpha_ref");
-            reportedAlpha = true;
-        }
-    }
-
     void SetScissor(Irect* rect) override
     {
         if (rect)
@@ -424,7 +413,6 @@ private:
     u32 maxVertices = 0;
     u32 pushedVertices = 0;
     bool collectingBatch = false;
-    bool reportedAlpha = false;
     bool reportedPrimitive = false;
 };
 

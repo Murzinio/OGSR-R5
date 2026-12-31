@@ -195,6 +195,23 @@ protected:
         if (vk_startup::options.flat && IsMainMenuActive()) return;
         if (!vk_game::live || !world.frame()) unsupported(__FUNCTION__);
     }
+    // Vulkan uses the flat UI path. A zero tile lets callers fall back to their 2D assets.
+    void ui_model_add_visuals() override {}
+    u32 ui_model_tile_alloc(u32, u32) override { return 0; }
+    u32 ui_model_tile_shared(u64, u32, u32) override { return 0; }
+    u32 ui_model_tile_rekey(u32, u64) override { return 0; }
+    void ui_model_tile_free(u32, bool) override {}
+    bool ui_model_tile_alive(u32) override { return false; }
+    bool ui_model_tile_texture(u32, shared_str&, Frect&) override { return false; }
+    void ui_model_render(u32, const ui_model_view&, IUIModelSource&) override {}
+    void ui_model_get_stats(ui_model_stats& stats) override { stats = {}; }
+    void ui_model_get_tiles(xr_vector<ui_model_tile_info>& tiles) override { tiles.clear(); }
+    void ui_model_invalidate_all() override {}
+    u32 ui_model_evict_cached() override { return 0; }
+    void ui_model_imgui_page(u32, bool, const Fvector2&, const Fvector2&, const Fvector2&, bool) override {}
+    void ui_model_imgui_rig() override {}
+    void ui_model_outline(const Fcolor&, float, float) override {}
+
     void AfterWorldRender() override {}
     void AfterUIRender() override {}
     void SetupDisplayBackbuffer() override {}
