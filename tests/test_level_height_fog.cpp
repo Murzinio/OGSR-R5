@@ -12,12 +12,9 @@
 
 #pragma comment(lib, "d3dcompiler.lib")
 
-// CPU tests for the R4 height-fog resolve: live-flag gating, world-height fog math, and the
-// heightFog flag inside the existing DeferredConstants buffer.
 namespace {
 
-// Fog follows the live R4 flag for a graded main view; any missing requirement opts out.
-TEST(LevelHeightFog, FollowsLiveR4FlagForGradedMainWithExactOptOut) {
+TEST(LevelHeightFog, FollowsLiveR4FlagForGradedMainWithExactOptOut) { // Fog follows the live R4 flag for a graded main view; any missing requirement opts out.
     using namespace level_deferred;
     using level_view::mainParityRequested;
     CHECK(heightFogForView(mainParityRequested(L'\0', true), true, true, true));
@@ -32,8 +29,7 @@ TEST(LevelHeightFog, FollowsLiveR4FlagForGradedMainWithExactOptOut) {
     CHECK_EQ(defaults.pointRaw, 0u);
 }
 
-// The resolve uses world height and changes only the fog lerp; the resolve branch calls N8HeightFog only when the flag is set.
-TEST(LevelHeightFog, ResolveUsesWorldHeightAndChangesOnlyTheFogLerp) {
+TEST(LevelHeightFog, ResolveUsesWorldHeightAndChangesOnlyTheFogLerp) { // The resolve uses world height and changes only the fog lerp; the resolve branch calls N8HeightFog only when the flag is set.
     const std::string_view shader = level_deferred::source;
     const auto fogStart = shader.find("float3 N8HeightFog(");
     const auto resolveStart = shader.find("float4 PSResolve(");
@@ -57,8 +53,7 @@ TEST(LevelHeightFog, ResolveUsesWorldHeightAndChangesOnlyTheFogLerp) {
     CHECK(resolve.find("return float4(scene, 1.0f);") != std::string_view::npos);
 }
 
-// PSResolve compiles strict/O3 and exposes heightFog at its Constants offset, used, in DeferredConstants slot 0.
-TEST(LevelHeightFog, ResolveCompilesWithFlagInExistingConstantBuffer) {
+TEST(LevelHeightFog, ResolveCompilesWithFlagInExistingConstantBuffer) { // PSResolve compiles strict/O3 and exposes heightFog at its Constants offset, used, in DeferredConstants slot 0.
     using Microsoft::WRL::ComPtr;
     const std::string shader = std::string(level_gbuffer::source) + "\n" + level_deferred::source;
     constexpr UINT flags = D3DCOMPILE_ENABLE_STRICTNESS | D3DCOMPILE_OPTIMIZATION_LEVEL3;
