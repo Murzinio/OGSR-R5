@@ -1,7 +1,7 @@
 #pragma once
 
 // Deterministic per-slot seeds for the opt-in -immersion_reference capture path
-// (docs/DX12_NATIVE_PLAN.md N0). The detail decompressor and the visible-slot
+// (https://github.com/Murzinio/OGSR-R5/blob/8dcacd8657a1213a164e18bab9aaa69302b977c0/docs/DX12_NATIVE_PLAN.md N0). The detail decompressor and the visible-slot
 // refresh stagger draw from the calling thread's CRandom, which is seeded from
 // random_device per thread, so two A/A runs grow different grass and refresh
 // different slots per frame. In reference mode each slot instead derives its

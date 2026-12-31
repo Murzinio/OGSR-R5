@@ -44,7 +44,7 @@
 //
 // Shader sources keep their original authors: the imported DX12 N7 M1 headers
 // by Muse Spark 1.3 (T3 Code harness); the SPIR-V build contract and the PN
-// prototype conversion follow docs/renderer/vulkan/N7.md by GPT-6.3 Astra
+// prototype conversion follow https://github.com/Murzinio/OGSR-R5/blob/0d2cff9f89b1e5c98ceb712d85cc23c11b48df30/docs/renderer/vulkan/N7.md by GPT-6.3 Astra
 // (Codex) and compile_deferred.py by GLM 5.3 Flash (Z.ai).
 #ifndef NOMINMAX
 #define NOMINMAX

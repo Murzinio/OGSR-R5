@@ -273,7 +273,7 @@ struct Api
     // stream participates.
     bool (__cdecl* createDeferred)(void* hwnd, Log log, bool validation);
     bool (__cdecl* deferredFrame)(const FlatScene* scene, const DeferredPacket* deferred);
-    // ABI 13 (docs/renderer/vulkan/N7_FRAME_FORMAT.md).
+    // ABI 13 (https://github.com/Murzinio/OGSR-R5/blob/0d2cff9f89b1e5c98ceb712d85cc23c11b48df30/docs/renderer/vulkan/N7_FRAME_FORMAT.md).
     // uploadLevel replaces uploadWorld on the new route. Drawing starts in V2.
     uint64_t frameLayout; // vk_frame::layout of the module build
     bool (__cdecl* uploadLevel)(const vk_frame::LevelBuffers* level);

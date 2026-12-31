@@ -1,6 +1,6 @@
 #pragma once
 // Plain input of the V5 display passes, with the field names of the provisional
-// ABI 14 draft (docs/renderer/vulkan/N7_DISPLAY_FORMAT.md). It is not the ABI:
+// ABI 14 draft (https://github.com/Murzinio/OGSR-R5/blob/0d2cff9f89b1e5c98ceb712d85cc23c11b48df30/docs/renderer/vulkan/N7_DISPLAY_FORMAT.md). It is not the ABI:
 // vk_frame.h stays frozen. Image pointers stand in for the Frame::images indices.
 // Author: Claude Sonnet 5.6 (claude-sonnet-5-6, Claude Code).
 

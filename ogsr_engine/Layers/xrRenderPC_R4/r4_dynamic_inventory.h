@@ -1,6 +1,6 @@
 #pragma once
 // Opt-in -r4_level_inventory side records for actual dynamic submissions
-// (docs/DX12_NATIVE_PLAN.md N0). The 4 R4DRAW graphs (pip/main x static/dynamic)
+// (https://github.com/Murzinio/OGSR-R5/blob/8dcacd8657a1213a164e18bab9aaa69302b977c0/docs/DX12_NATIVE_PLAN.md N0). The 4 R4DRAW graphs (pip/main x static/dynamic)
 // and the 6 R4CAST lists (pip/main x cascade 0..2) keep classifying dynamic draws
 // as fallbacks; DYNINV adds per-submission identity without changing any existing
 // line or classification: view, exact ordinal within the scope or list, visual

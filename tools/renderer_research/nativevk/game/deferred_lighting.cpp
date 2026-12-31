@@ -15,7 +15,7 @@
 // GPT-6.3 Astra (Codex);
 // frozen deferred HLSL by Muse Spark 1.3 (T3 Code harness); SPIR-V generation
 // by compile_deferred.py (GLM-5.3-flash (T3 Code), worker N71Shaders) after
-// the N7 shader-reuse experiment in docs/renderer/vulkan/N7.md; LightTargets,
+// the N7 shader-reuse experiment in https://github.com/Murzinio/OGSR-R5/blob/0d2cff9f89b1e5c98ceb712d85cc23c11b48df30/docs/renderer/vulkan/N7.md; LightTargets,
 // vkwsi, ABI 12 packet, flat UI and buffer helper credits as listed there.
 //
 // DX12 provenance: shape checks, validation order, 288-byte constants fill,

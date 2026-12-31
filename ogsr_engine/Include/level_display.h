@@ -1,6 +1,6 @@
 #pragma once
 // Source values of ABI 14's display section (vk_frame::Display,
-// docs/renderer/vulkan/N7_DISPLAY_FORMAT.md). The collector fills every field;
+// https://github.com/Murzinio/OGSR-R5/blob/0d2cff9f89b1e5c98ceb712d85cc23c11b48df30/docs/renderer/vulkan/N7_DISPLAY_FORMAT.md). The collector fills every field;
 // an unset one makes vk_frame::Storage::pack refuse the frame by name.
 
 #include <array>

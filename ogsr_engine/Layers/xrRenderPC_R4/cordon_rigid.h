@@ -60,7 +60,7 @@
 // same and fixed it with a separate opaque control, c90b0abdc). The matched mode
 // keeps the real R4 priority 0 opaque setup, the real submission, the independent
 // issue observer and the diagnostic pass, but selects the Vulkan task set. See
-// docs/renderer/vulkan/N6-1-rigid-engine.md. Without the flag nothing here runs.
+// https://github.com/Murzinio/OGSR-R5/blob/0d2cff9f89b1e5c98ceb712d85cc23c11b48df30/docs/renderer/vulkan/N6-1-rigid-engine.md. Without the flag nothing here runs.
 // Level light inputs: when the switch is armed, commit() prepares the lighting
 // input stream after the hands half, logs the strict DX12 LEVELIVE view row
 // (real sector, generation, draw count, digest and VP of the same CORDONLIVE
