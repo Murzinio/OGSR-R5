@@ -96,6 +96,7 @@ dxRender_Visual* CModelPool::Instance_Duplicate(dxRender_Visual* V)
 
 dxRender_Visual* CModelPool::Instance_Load(LPCSTR N, BOOL allow_register)
 {
+    // Times one model load for the R5 timing report.
     r5_timing::Span span("model_load", N);
     string_path fn;
     string_path name;

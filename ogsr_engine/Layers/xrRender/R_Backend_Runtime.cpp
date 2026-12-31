@@ -7,6 +7,7 @@
 
 void CBackend::OnFrameEnd()
 {
+    // The R4 path still needs the immediate context cleared.
     if (!HW.nativeOnly)
         HW.get_context(context_id)->ClearState();
 
@@ -17,6 +18,7 @@ void CBackend::OnFrameBegin()
 {
     PGO(Msg("PGO:*****frame[%d]*****", Device.dwFrame));
     Invalidate();
+    // Native-only skips the R4 target restore and zeroes statistics.
     if (HW.nativeOnly)
     {
         Memory.mem_fill(&stat, 0, sizeof(stat));

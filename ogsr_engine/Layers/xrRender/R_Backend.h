@@ -579,10 +579,14 @@ public:
         if (!FAILED(hr))
         {
 #if defined(RENDER) && defined(R_R4) && RENDER == R_R4
+            // Seals the submitted list after a successful Finish.
+            // Seals the submitted list after a successful Finish.
             r4casters::seal(context_id, pCommandList);
 #endif
             HW.get_context(CHW::IMM_CTX_ID)->ExecuteCommandList(pCommandList, false);
 #if defined(RENDER) && defined(R_R4) && RENDER == R_R4
+            // Notes the executed list after ExecuteCommandList.
+            // Notes the executed list after ExecuteCommandList.
             r4casters::executed(context_id, pCommandList);
 #endif
         }
@@ -595,6 +599,8 @@ public:
 
         _RELEASE(pCommandList);
 #if defined(RENDER) && defined(R_R4) && RENDER == R_R4
+        // Releases the list after the command list is freed.
+        // Releases the list after the command list is freed.
         r4casters::release(context_id);
 #endif
 

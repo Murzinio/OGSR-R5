@@ -104,6 +104,7 @@ void CDetail::LoadGeom()
         detail_verts.emplace_back(DetailVertData{vert.P.x, vert.P.y, vert.P.z, vert.u, vert.v, vert.P.y / (bv_bb.max.y - bv_bb.min.y)});
     }
 
+    // No-legacy keeps only the CPU replicas; DetailVb and DetailIb stay null.
     if (!HW.noLegacy)
     {
         D3D11_BUFFER_DESC vbuff_desc{};
