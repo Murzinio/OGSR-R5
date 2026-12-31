@@ -343,7 +343,7 @@ With step 4 dropped as a separate step, the switch to 1920x1080 and the new refe
 | Freezes in DX12 | Freezes during play are fixed within N8. Low frame rate is N9 work, after the migration | 28 December 2026 |
 | Documentation layout | Approved as drafted by GPT-6.3 Astra in `D:/R5Lead/docs-migration/PROPOSAL.md`: one current page per topic, tool notes beside their tools, a size limit on what each role reads at the start, everything else unchanged at the archive tags. Nothing moves before the migration is approved | 29 December 2026 |
 | Code documentation | During the migration, on both branches, by an Astra coordinator with Muse workers: a short description for every function and class, and comments on lines that aren't obvious ([step 6b](#6b-document-the-code)) | 29 December 2026 |
-| Performance work | After the migration: measure first, then Gemini Neon and Astra review the code with the results ([plan](R5_PERFORMANCE_PLAN.md)) | 29 December 2026 |
+| Performance work | After the migration: measure first, then Gemini Neon and Astra review the code with the results ([plan](https://github.com/Murzinio/OGSR-R5/blob/a91eec107ab42059fe6d53d2e6174f0c42716cbf/docs/R5_PERFORMANCE_PLAN.md)) | 29 December 2026 |
 | Combining the renderers | Not during the migration. [Separate work after it](#after-the-migration) | 31 December 2026 |
 | Start of the migration | Approved | 31 December 2026 |
 | Renderer updates for the PiP repository | [Pull requests from `OGSR-R5`](#updates-to-the-pip-repository) | 31 December 2026 |
