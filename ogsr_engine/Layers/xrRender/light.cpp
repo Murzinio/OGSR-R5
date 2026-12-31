@@ -334,6 +334,7 @@ u32 nearest_smap_step(const float size)
 
 u32 light::calc_smap_size() const
 {
+    // Engine-configured shadow-map edge bounds.
     const auto [min_size, max_size] = level_local::configuredEdges(RImplementation.o.lights_smapsize,
         r_lights_smap_min, r_lights_smap_max);
 

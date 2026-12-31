@@ -23,6 +23,7 @@ void dxRenderDeviceRender::Copy(IRenderDeviceRender& _in) { *this = *smart_cast<
 
 namespace
 {
+// Applies the M2B negative-blender and metadata digest options.
 void applyMetadataNegativeAndDigest(CResourceManager& resources)
 {
     const auto log = [](const char* line) { Msg("%s", line); };
@@ -91,10 +92,12 @@ void cpu_startup::createCpuGeometry()
         int(RImplementation.Vertex.Buffer() == nullptr), int(RImplementation.Index.Buffer() == nullptr),
         int(vertexWritable), int(indexWritable));
 }
+// Creates the render targets on demand.
 void cpu_startup::attemptRenderTargets() { RImplementation.create(); }
 
 void dxRenderDeviceRender::OnDeviceCreate()
 {
+    // No-legacy probe: CPU metadata only, no GPU objects.
     if (HW.noLegacy && !HW.nativeOnly)
     {
         createCpuMetadata(*Resources);
@@ -164,6 +167,7 @@ void dxRenderDeviceRender::Destroy()
 
 void dxRenderDeviceRender::Reset(HWND hWnd, u32& dwWidth, u32& dwHeight, float& fWidth_2, float& fHeight_2)
 {
+    // Native-only resets through the native path.
     if (HW.nativeOnly)
     {
         RImplementation.reset_native();
@@ -257,6 +261,7 @@ void dxRenderDeviceRender::Create(HWND hWnd, u32& dwWidth, u32& dwHeight, float&
 #endif
 
     HW.CreateDevice(hWnd);
+    // A stopped probe skips device creation.
     if (r5_audit::stopped())
         return;
 

@@ -5,6 +5,7 @@
 #include "../xrRenderDX10/dx10BufferUtils.h"
 #include "../../Include/r5_audit.h"
 
+// Native-only refuses D3D11 render-target binds; only the pass-through signature is shared.
 void CRenderTarget::u_setrt(CBackend& cmd_list, const ref_rt& _1, const ref_rt& _2, const ref_rt& _3, const ref_rt& _4, ID3DDepthStencilView* zb)
 {
     if (HW.nativeOnly)
@@ -48,6 +49,7 @@ void CRenderTarget::u_setrt(CBackend& cmd_list, const ref_rt& _1, const ref_rt& 
     cmd_list.set_ZB(zb);
 }
 
+// Same refused bind for three targets.
 void CRenderTarget::u_setrt(CBackend& cmd_list, const ref_rt& _1, const ref_rt& _2, const ref_rt& _3, ID3DDepthStencilView* zb)
 {
     if (HW.nativeOnly)
@@ -90,6 +92,7 @@ void CRenderTarget::u_setrt(CBackend& cmd_list, const ref_rt& _1, const ref_rt& 
     cmd_list.set_ZB(zb);
 }
 
+// Same refused bind for two targets.
 void CRenderTarget::u_setrt(CBackend& cmd_list, const ref_rt& _1, const ref_rt& _2, ID3DDepthStencilView* zb)
 {
     if (HW.nativeOnly)
@@ -130,6 +133,7 @@ void CRenderTarget::u_setrt(CBackend& cmd_list, const ref_rt& _1, const ref_rt& 
     cmd_list.set_ZB(zb);
 }
 
+// Same refused bind for raw views.
 void CRenderTarget::u_setrt(CBackend& cmd_list, u32 W, u32 H, ID3DRenderTargetView* _1, ID3DRenderTargetView* _2, ID3DRenderTargetView* _3, ID3DDepthStencilView* zb)
 {
     if (HW.nativeOnly)

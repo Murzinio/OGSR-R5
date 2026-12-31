@@ -49,14 +49,13 @@ public:
     dxEnvironmentRender();
     virtual void Copy(IEnvironmentRender& _in);
 
-    // N7 M1 native weather slice 1 (D). R4-only CPU packet builder for the
+    // Native weather slice 1. R4-only CPU packet builder for the
     // portable weather stream: fills active/time/wind/sky/dome from the live
     // engine state (active mixer slots, real hbox arrays, friend-accessed
     // cloud geometry, R4 world transforms), never boot/legacy/R4 draws and
     // with no GPU calls. Generation is left 0 for the live-bridge caller,
     // which sets it from lighting and validates. Returns false with a token
     // in error on any invalid input; logs nothing.
-    // Worker D (Muse Spark, Meta, T3 Code).
     static bool BuildWeatherStream(CEnvironment& env, level_weather::Stream& stream, std::string& error);
 
     virtual void OnFrame(CEnvironment& env);

@@ -14,6 +14,7 @@
 
 extern bool Is3dssZoomed;
 
+// True when the -r4_pp_trace diagnostic flag is present.
 bool r4_pp_trace_enabled()
 {
     static const bool enabled = []() {
@@ -55,6 +56,7 @@ level_post_dof::Inputs capturePostDof(const CRenderTarget* target, bool pip, int
     return inputs;
 }
 
+// Diagnostic log of the depth-of-field inputs, one row per change.
 void logPostDof(const level_post_dof::Inputs& inputs, bool native, bool pip,
     std::uint32_t frame, int play, bool sampled)
 {

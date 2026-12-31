@@ -46,7 +46,7 @@ void dxUIRender::SetShader(IUIShader& shader)
     }
 
 
-    // N6 M4 D: the backend keeps no readable shader pointer after the bind, and
+    // The backend keeps no readable shader pointer after the bind, and
     // a batch may bind its shader after StartPrimitive (the crosshair does), so
     // snapshot the actual pixel shader identity here. Inert when the opt-in
     // collector is not armed; the snapshot is cleared so it can never go stale.
@@ -79,7 +79,7 @@ void dxUIRender::SetScissor(Irect* rect)
         RCache.StateManager.OverrideScissoring(rect ? true : false, TRUE);
     }
 
-    // N6 M4 D: set_Scissor applies the rectangle and forgets it, so mirror the
+    // set_Scissor applies the rectangle and forgets it, so mirror the
     // exact clip here for the portable stream. Four integers, no allocation.
     if (rect)
         level_ui_collect::set_clip(true, rect->x1, rect->y1, rect->x2, rect->y2);
@@ -115,7 +115,7 @@ void dxUIRender::PushPoint(float x, float y, float z, u32 C, float u, float v)
         ++LIT_pv;
         break;
     case pttTL:
-        // N6 M4 D: mirror the original TL arguments before the mapped write;
+        // Mirror the original TL arguments before the mapped write;
         // FVF::TL::set regenerates z/w, which the portable layout leaves to the
         // vertex shader. Inert unless an armed TL batch is being captured.
         level_ui_collect::push_ui_vertex(x, y, C, u, v);
@@ -134,7 +134,7 @@ void dxUIRender::StartPrimitive(u32 iMaxVerts, ePrimitiveType primType, ePointTy
     PrimitiveType = primType;
     m_PointType = pointType;
 
-    // N6 M4 D: the single collector check of a UI batch; the default path only
+    // The single collector check of a UI batch; the default path only
     // pays one storing call. Unsupported layouts fail loudly once when armed.
     level_ui_collect::Topology topology = level_ui_collect::Topology::None;
     if (primType == ptTriList)
@@ -143,7 +143,7 @@ void dxUIRender::StartPrimitive(u32 iMaxVerts, ePrimitiveType primType, ePointTy
         topology = level_ui_collect::Topology::LineList;
     level_ui_collect::begin_ui(topology, pointType == pttTL);
 
-    // 2E: while the native presenter captures, the UI is capture only. Vertices
+    // While the native presenter captures, the UI is capture only. Vertices
     // go to CPU scratch and nothing is issued to D3D11.
     m_captureOnly = level_ui_tap::collecting();
     m_worldCapture = HW.nativeOnly && !m_captureOnly && pointType == pttLIT;
@@ -245,11 +245,12 @@ void dxUIRender::FlushPrimitive()
     {
         if (!m_captureOnly)
         {
+            // Audits one issued UI draw.
             r5_audit::count(r5_audit::Id::UiDraw);
             RCache.Render(d3dPrimType, vOffset, primCount);
         }
 
-        // N6 M4 D: submit strictly after the real issue, in issue order, with
+        // Submit strictly after the real issue, in issue order, with
         // the vertex count the primitive actually consumed. Only the bound
         // atlas descriptor and the display extent are read; never upload memory.
         if (level_ui_collect::ui_active())
@@ -266,6 +267,7 @@ void dxUIRender::FlushPrimitive()
     m_PointType = pttNone;
 }
 
+// World tracer batch: resolves the cached flare image once, then enqueues one world stream.
 void dxUIRender::submitWorldBatch(std::ptrdiff_t count)
 {
     ShaderElement* const element = m_worldShader ? m_worldShader->E[0]._get() : nullptr;
@@ -313,6 +315,7 @@ void dxUIRender::submitWorldBatch(std::ptrdiff_t count)
     r5::enqueueWorldUi(std::move(stream)); // drops are counted and logged inside
 }
 
+// Native-only records identity for world batches and refuses world transforms while collecting.
 void dxUIRender::CacheSetXformWorld(const Fmatrix& M)
 {
     if (HW.nativeOnly)
@@ -325,6 +328,7 @@ void dxUIRender::CacheSetXformWorld(const Fmatrix& M)
     RCache.set_xform_world(M);
 }
 
+// Native-only refuses cull changes while collecting.
 void dxUIRender::CacheSetCullMode(CullMode m)
 {
     if (HW.nativeOnly)

@@ -73,6 +73,7 @@ r4level::VertexLayout levelInvLayout(const D3DVERTEXELEMENT9* dcl, u32 stride, u
 }
 bool g_m2cProbing = false; // -m2c_catalog: no diagnostics or live bridge
 
+// Publishes one loaded visual's geometry identity to the level catalog.
 void registerLevelVisual(dxRender_Visual* V, u32 index)
 {
     r4level::VisualMeta m;
@@ -87,6 +88,7 @@ void registerLevelVisual(dxRender_Visual* V, u32 index)
     r4level::visual(V, m); // pointer is a lookup key only
 }
 
+// True when the -level_catalog switch is present (cached).
 bool hasLevelCatalogSwitch()
 {
     static bool cached = false;
@@ -111,6 +113,7 @@ bool hasLevelCatalogSwitch()
     return value;
 }
 
+// Reads one SWI chunk into slide windows; malformed data is fatal.
 void readSlideWindows(IReader* reader, u32 visualIndex, const char* tag, std::vector<level_catalog::SlideWindow>& out)
 {
     if (!reader)
@@ -131,6 +134,7 @@ void readSlideWindows(IReader* reader, u32 visualIndex, const char* tag, std::ve
     }
 }
 
+// Registers one catalog visual after cross-checking its level chunk.
 void registerCatalogVisual(dxRender_Visual* V, u32 index, const ogf_header& H, IReader* chunk)
 {
     auto& cat = level_catalog::instance();
@@ -456,7 +460,9 @@ void CRender::level_Load(IReader* fs)
     b_loaded = TRUE;
 }
 
+// Drops the live bridge caches on level unload.
 void CRender::release_live_caches() { level_live_bridge::onLevelUnload(); }
+// Drops the live dynamic caches.
 void CRender::release_dynamic_caches() { level_live_bridge::releaseDynamicCaches(); }
 
 void CRender::level_Unload()

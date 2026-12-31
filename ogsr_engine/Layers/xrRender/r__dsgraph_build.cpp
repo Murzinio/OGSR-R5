@@ -310,6 +310,7 @@ bool RecordDynamic(R_dsgraph_structure& graph, IRenderable* root, dxRender_Visua
 }
 } // namespace
 
+// Records the walk position for the current renderable.
 void R_dsgraph_structure::vis_at(IRender_Sector::sector_id_t sector_id, IRenderable* renderable)
 {
     vis_walk = {};
@@ -501,7 +502,7 @@ void R_dsgraph_structure::r_dsgraph_insert_dynamic(IRenderable* root, dxRender_V
         SPass* pass = sh->passes[iPass]._get();
         mapMatrixItems& matrixItems = map[pass];
 
-        // [N6 M1] A pass group is created together with its first item and only
+        // A pass group is created together with its first item and only
         // emptied when the whole map is cleared after rendering (or in reset()),
         // so an empty list here means this is that first insertion: stamp the
         // stable ordinal (this entry is the last one just added). Local to the

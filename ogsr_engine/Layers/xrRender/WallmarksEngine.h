@@ -81,6 +81,7 @@ public:
         bool skeleton;
         xr_vector<FVF::LIT> verts;
     };
+    // Native path harvest: same culling and ageing, triangles in draw order.
     void Collect(bool age_wallmarks, xr_vector<native_batch>& out);
 
     void Clear();

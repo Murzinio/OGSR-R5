@@ -324,7 +324,7 @@ void CRender::OnFrame()
 {
     ZoneScoped;
 
-    // N7 meadow grass (R4): the native path (which runs with liveStaticMode
+    // Meadow grass (R4): the native path (which runs with liveStaticMode
     // set) feeds the CPU grass harvest, so its async detail calculation runs
     // there only under the exact armed fx/active/deferred flags. Those flags
     // are run-armed, hence also true while loading, preserving the fade

@@ -187,10 +187,9 @@ private:
     ref_rt rt_flares;
     ref_rt rt_fakescope; // crookr
 public:
-    // N7 M4 local lights (D): borrowed fallback accumulators for the CPU-side
+    // Local lights: borrowed fallback accumulators for the CPU-side
     // local-light receiver harvest (level_local_bridge.h). No ownership
     // transfer; the target keeps the shaders alive.
-    // Local getters by Muse Spark 1.3 (Meta, T3 Code).
     const ref_shader& borrowed_accum_point() const { return s_accum_point; }
     const ref_shader& borrowed_accum_spot() const { return s_accum_spot; }
     ref_rt rt_heat;
@@ -237,6 +236,7 @@ public:
 
     void u_compute_texgen_screen(CBackend& cmd_list, Fmatrix& dest);
 
+    // Base targets, null until the targets exist.
     ID3DRenderTargetView* get_base_rt() const { return rt_base.empty() ? nullptr : rt_base[0/*HW.CurrentBackBuffer*/]->pRT; }
     ID3DDepthStencilView* get_base_zb() const { return rt_Base_Depth ? rt_Base_Depth->pZRT[CHW::IMM_CTX_ID] : nullptr; }
 
@@ -245,9 +245,13 @@ public:
     void u_setrt(CBackend& cmd_list, const ref_rt& _1, const ref_rt& _2, ID3DDepthStencilView* zb);
     void u_setrt(CBackend& cmd_list, u32 W, u32 H, ID3DRenderTargetView* _1, ID3DRenderTargetView* _2, ID3DRenderTargetView* _3, ID3DDepthStencilView* zb);
 
+    // Post-process noise rect for this frame's texture size.
     level_post_pp::UvRect advancePostPpNoise(u32 textureWidth, u32 textureHeight);
+    // Post-process settings for this frame's scene size.
     level_post_pp::Settings postPpSettings(u32 sceneWidth, u32 sceneHeight);
+    // Loaded post-process noise image, if any.
     std::shared_ptr<const level_post_pp::NoiseImage> postPpNoise_;
+    // Whether the post-process noise image is loaded.
     bool postPpNoiseLoaded_ = false;
 
     // the clip-space screen triangle with the current element, render targets and viewport (uv 0..1 over the viewport)
@@ -296,6 +300,7 @@ public:
     // bm_cur / bm_old of screenspace_benders_map.h: corner, reference height, 1 / extent (w = 0: that map holds nothing)
     void benders_map_constants(Fvector4& cur, Fvector4& old) const;
     void phase_pp(CBackend& cmd_list);
+    // Captures the current post-process settings.
     level_post_pp::Settings capturePostPp();
     void phase_combine_volumetric(CBackend& cmd_list);
 

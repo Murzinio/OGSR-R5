@@ -270,7 +270,8 @@ public:
     virtual void destroy();
     virtual void reset_begin();
     virtual void reset_end();
-    void reset_native(); // 2G: join CPU workers without destroying native/CPU state
+    void reset_native(); // join CPU workers without destroying native/CPU state
+    // Resizes the native temporal target to the new dimensions.
     void reset_native_dimensions(u32 width, u32 height);
 
     virtual void level_Load(IReader*);
@@ -518,6 +519,7 @@ public:
     void OnDeviceDestroy();
 
     virtual void OnCameraUpdated(bool from_actor);
+    // Last walked camera sector id.
     virtual IRender_Sector::sector_id_t get_camera_sector_id() const override { return last_sector_id; }
 };
 

@@ -90,36 +90,35 @@ public:
     virtual void FillVertices(const Fmatrix& view, CSkeletonWallmark& wm, const Fvector& normal, float size, u16 bone_id) = 0;
 
 
-    // [N6 M1] -level_rigid identity. Read-only, no side effects; published for
+    // -level_rigid identity. Read-only, no side effects; published for
     // the independent R4 observer before the producer exists. rigidBone() is
     // meaningful only for RM_SINGLE and returns 0 otherwise, so a caller can
     // never read the overlapping skinning cache fields through it.
     bool rigidSingle() const { return RenderMode == RM_SINGLE; }
     u32 rigidChild() const { return ChildIDX; }
     u32 rigidBone() const { return RenderMode == RM_SINGLE ? RMS_boneid : 0; }
-    // [N6 M1] CPU replicas for the -level_rigid producer: the whole loaded
+    // CPU replicas for the -level_rigid producer: the whole loaded
     // local-space single-bone vertex block (position and normal live in the
     // records) and the whole u16 index replica built by _DuplicateIndices.
     // The reported sizes are the replica sizes the producer must match against
     // Fvisual::vCount / iCount before it reads a single element. Never a GPU
     // read; null when the visual was not loaded in that mode.
     const vertBoned1W* rigidVertices1W(u32& rows) { rows = Vertices1W.size(); return *Vertices1W; }
-    // [N7 M1 D] -level_deferred model producer ownership: retains (copies the
+    // -level_deferred model producer ownership: retains (copies the
     // reference-counted handle, never the raw pointer) the same whole
     // single-bone vertex block rigidVertices1W reports, so the immutable
     // model geometry cache can never outlive - or alias the address of - a
     // freed replica.
-    // Model ownership by Muse Spark (Meta, T3 Code).
     ref_smem<vertBoned1W> retainRigidVertices1W() const { return Vertices1W; }
     const u16* rigidIndices(u32& count) { count = m_Indices.size(); return *m_Indices; }
-    // [N7 M2 D] -level_sun model shadow producer ownership: retains (copies
+    // -level_sun model shadow producer ownership: retains (copies
     // the reference-counted handle, never the raw pointer) the same whole
     // u16 index replica rigidIndices reports, so the immutable shadow mesh
     // cache can never outlive - or alias the address of - a freed replica.
     ref_smem<u16> retainRigidIndices() const { return m_Indices; }
     CKinematics* rigidParent() const { return Parent; }
 
-    // [N6 M2] -level_skin identity, published before the skin producer exists so
+    // -level_skin identity, published before the skin producer exists so
     // the independent R4 observer can compile against the frozen interface.
     // skinInfluences() is the joint slot count per vertex (1..4) only for the
     // hardware multibone modes RM_SKINNING_1B..4B; every other render mode -
@@ -141,7 +140,7 @@ public:
     }
     u32 skinBones() const { return skinInfluences() != 0 ? RMS_bonecount : 0; }
 
-    // [N6 M2] CPU replica handle for the -level_skin producer. One call retains
+    // CPU replica handle for the -level_skin producer. One call retains
     // the reference-counted shared-memory blocks this part was loaded from, so
     // a producer cache that keeps the handle can never confuse a freed
     // replica's address with a later, unrelated block: real ownership instead
