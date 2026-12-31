@@ -1,9 +1,9 @@
 #pragma once
 
-// r5_native_skin.h — N6 M2 (A): native D3D12 side of the skinned-mesh
+// r5_native_skin.h â€” N6 M2 (A): native D3D12 side of the skinned-mesh
 // diagnostic overlay.
 //
-// Standalone header-only unit. No PCH, no engine includes — only the
+// Standalone header-only unit. No PCH, no engine includes â€” only the
 // Windows SDK, WRL, the C++ standard library, the frozen shared
 // level_skin.h / level_skin_shader.h interfaces and the sibling
 // arena/shader units. C++20, NOMINMAX, namespace r5::native. Single
@@ -18,7 +18,7 @@
 // the 48-byte bone rows the b1 palette upload relies on.
 //
 // N6 M3 hands (A): the first-person hand overlay reuses this pass
-// unchanged — same shared HLSL, same b0/b1 layout and motion diagnostic,
+// unchanged â€” same shared HLSL, same b0/b1 layout and motion diagnostic,
 // same bounded mesh cache and arena discipline, no second PSO or root
 // signature. recordHands() issues a level_skin::Stream of main-view arm
 // draws with the separate ID space kIdHighBitHands (0xE0000000u | cursor)
@@ -63,11 +63,11 @@
 // producer's validated mesh id (draw.mesh, the FNV-1a of the whole
 // immutable payload, already re-checked by level_skin::validate at
 // enqueue) as a bucket filter, then a full payload byte compare
-// against CPU-owned bytes on match — never pointer or hash alone. One
+// against CPU-owned bytes on match â€” never pointer or hash alone. One
 // b0 constant buffer carrying the view projection, the draw
 // world/previous matrices and the MRT id (0xC0000000u | cursor) plus
 // one b1 palette buffer carrying the current then previous bone rows
-// are bound by GPU virtual address — no descriptors — and the draw is
+// are bound by GPU virtual address â€” no descriptors â€” and the draw is
 // issued indexed with (count, first, base 0). Every successfully issued
 // draw appends one
 // IssuedDraw to the caller's vector in issue order; receipt()
@@ -77,7 +77,7 @@
 // The shared fixed-signature PipelineCache represents single-b0 shaders
 // only, while the frozen contract requires b0 (208 bytes) plus b1
 // (12,288 bytes) here, so this pass serializes its own minimal signature
-// with two root CBVs and creates its single PSO directly — same
+// with two root CBVs and creates its single PSO directly â€” same
 // descriptor-free root-CBV discipline, same compile flags (strictness +
 // O3) and same MRT/depth/rasterizer contract as the rigid pass. The
 // vertex shader is shared HLSL; only its reflection is re-checked here.
@@ -268,9 +268,9 @@ public:
             bindings, false);
     }
 
-    // N6 M3 hands issue (A): identical to record() — same HLSL, same b0
+    // N6 M3 hands issue (A): identical to record() â€” same HLSL, same b0
     // constants and b1 palette uploads, same mesh cache and arena budget,
-    // no second PSO in legacy mode — except the MRT id word carries
+    // no second PSO in legacy mode â€” except the MRT id word carries
     // kIdHighBitHands (0xE0000000u | cursor). The caller submits
     // immediately after the world skin pass into the same targets and
     // validates first (level_hands::validate on the owning view, which
@@ -279,7 +279,7 @@ public:
     // exactly like skin. The optional LAST argument selects the same
     // deferred G-buffer pipeline as record() (same pointer contract, same
     // per-mode instances, same neutral calibration); the hands near-range
-    // behavior is unchanged — the projection finiteness gate below stays
+    // behavior is unchanged â€” the projection finiteness gate below stays
     // exactly as it was, and full hands depth-range validation stays with
     // the caller-side level_hands::validate. The deferred rotation columns
     // are only an approximation for HUD normals (see record()). The
@@ -384,9 +384,9 @@ public:
     }
 
     // Serializes issued draws (GPU issue order) to the raw LE file body:
-    // 47 fixed words per draw — ordinal, object, lifetime, modelLo/Hi,
+    // 47 fixed words per draw â€” ordinal, object, lifetime, modelLo/Hi,
     // child, meshLo/Hi, first, count, vertices, influences, boneCount,
-    // history, generation, then world[16] and previous[16] float bits —
+    // history, generation, then world[16] and previous[16] float bits â€”
     // followed by the current palette (boneCount*12 words) and the
     // previous palette (boneCount*12 words). Empty input yields empty
     // output. Throws std::length_error on oversized input, may throw
@@ -559,7 +559,6 @@ public:
             // Without history both clips carry the same jitter.
             if (hud && draw.history && hudJitterNdc)
                 std::memcpy(constants.pad, hudJitterNdc, 2 * sizeof(float));
-            std::memcpy(constants.eyecup, draw.eyecup, sizeof constants.eyecup);
             UploadSlice constantsUpload{};
             hr = arena->constants(&constants, sizeof constants,
                 constantsUpload);
@@ -1119,7 +1118,6 @@ private:
             std::memcpy(deferredConstants.previous, draw.previous,
                 sizeof deferredConstants.previous);
             deferredConstants.id = id;
-            std::memcpy(deferredConstants.eyecup, draw.eyecup, sizeof deferredConstants.eyecup);
             deferredConstants.viewRotation[0][0] = deferredView[0];
             deferredConstants.viewRotation[0][1] = deferredView[4];
             deferredConstants.viewRotation[0][2] = deferredView[8];

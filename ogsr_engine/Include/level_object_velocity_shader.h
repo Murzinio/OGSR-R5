@@ -1,6 +1,6 @@
 #pragma once
 
-// level_object_velocity_shader.h — per-object velocity overlay shader
+// level_object_velocity_shader.h â€” per-object velocity overlay shader
 // (Rest-of-M1, closing the 1C writer gap). One constexpr HLSL source.
 //
 // The camera velocity pass (level_velocity_shader.h) fills the whole
@@ -25,7 +25,6 @@
 // level_skin palettes, current then previous, 384 float4 each.
 // Author: Muse Wonder (muse-wonder-1.0, T3 Code)
 
-#include "level_pip_eyecup_shader.h"
 #include "level_r4_aces_shader.h" // join
 
 #include <cstddef>
@@ -48,14 +47,6 @@ cbuffer ObjectVelocityConstants : register(b0)
 #else
     uint3 pad;
 #endif
-    float4 pip_eyecup_c;
-    float4 pip_eyecup_a;
-    float4 pip_eyecup_s;
-    float4 pip_eyecup_t;
-    float4 pip_eyecup_b;
-    float4 pip_eyecup_d;
-    float4 pip_eyecup_c_old;
-    float4 pip_eyecup_a_old;
 };
 
 cbuffer ObjectVelocityPalettes : register(b1)
@@ -128,17 +119,6 @@ VSOutput VSSkin(float3 position : POSITION0,
     VSOutput output;
     SKIN_PRECISE float4 worldPosition = mul(float4(skinned, 1.0f), world);
     SKIN_PRECISE float4 previousPosition = mul(float4(skinnedPrevious, 1.0f), previous);
-#ifdef HUD_VELOCITY
-    [branch] if (pip_eyecup_active())
-    {
-        float3 grown, q, n;
-        float scale, scaleH, scaleQ;
-        pip_eyecup_eval(worldPosition.xyz, pip_eyecup_c, pip_eyecup_a, grown, scale, scaleH, scaleQ, q, n);
-        worldPosition.xyz = grown;
-        pip_eyecup_eval(previousPosition.xyz, pip_eyecup_c_old, pip_eyecup_a_old, grown, scale, scaleH, scaleQ, q, n);
-        previousPosition.xyz = grown;
-    }
-#endif
     output.curClip = mul(worldPosition, vp);
     output.prevClip = mul(previousPosition, prevVp);
 #ifdef HUD_VELOCITY
@@ -168,7 +148,7 @@ float2 PSMain(VSOutput input) : SV_Target0
     return curNdc - prevNdc;
 }
 )";
-inline constexpr auto sourceJoined = level_r4_aces_shader::join(sourceHead, level_pip_eyecup::source, sourceBody);
+inline constexpr auto sourceJoined = level_r4_aces_shader::join(sourceHead, sourceBody);
 inline constexpr auto& source = sourceJoined.text;
 
 struct Constants
@@ -179,11 +159,10 @@ struct Constants
     float prevVp[16];
     std::uint32_t id;
     std::uint32_t pad[3];
-    float eyecup[8][4]{};
 };
 
-static_assert(sizeof(Constants) == 400,
-    "level_object_velocity::Constants must be 400 bytes");
+static_assert(sizeof(Constants) == 272,
+    "level_object_velocity::Constants must be 272 bytes");
 static_assert(offsetof(Constants, vp) == 0, "vp must start at 0");
 static_assert(offsetof(Constants, world) == 64, "world must start at 64");
 static_assert(offsetof(Constants, previous) == 128, "previous must start at 128");
