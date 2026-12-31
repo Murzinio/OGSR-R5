@@ -1,13 +1,12 @@
 #pragma once
 
-// N7 M4 native dry-weather water shader (VSMain/PSMain, SM5).
+// Native dry-weather water shader (VSMain/PSMain, SM5).
 // Independently implemented from the measured R4 water_regular math with the
 // pinned SSFX_MODEXE sky, quality-1 SSR, cheap fresnel, soft water, specular,
 // reflections and the old sine watermove_tc; no original shader text is copied.
 // Only the pinned dry state (rain == 0) is supported: the rain image (t8) is
 // bound by the pass but never sampled. Row-vector matrices (p * M), no
 // temporal jitter.
-// Author - Claude Sonnet 5.5 (Anthropic).
 
 #include <cstddef>
 #include <cstdint>

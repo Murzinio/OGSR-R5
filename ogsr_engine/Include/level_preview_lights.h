@@ -1,5 +1,4 @@
 #pragma once
-// Interactive local shadow budget by GPT-6.3 Astra (Codex).
 #include "level_lighting.h"
 #include <algorithm>
 #include <cmath>

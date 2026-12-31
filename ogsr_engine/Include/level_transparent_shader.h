@@ -1,6 +1,6 @@
 #pragma once
 
-// N7 M4 native transparent fixed-function shader (level_transparent_shader).
+// Native transparent fixed-function shader (level_transparent_shader).
 // Standalone: C++ standard headers plus level_forward_shader.h only; no D3D,
 // engine, game or asset types. The HLSL text is compiled by the native
 // pipeline with entries VSMain and PSMain, shader model 5.0, strictness plus
@@ -54,6 +54,7 @@
 namespace level_transparent_shader
 {
 
+// Entry points and profiles the native pipeline compiles.
 inline constexpr char vsEntry[] = "VSMain";
 inline constexpr char psEntry[] = "PSMain";
 inline constexpr char vsProfile[] = "vs_5_0";
@@ -66,6 +67,7 @@ inline constexpr char influencesDefine[] = "TRANSPARENT_ONE_BONE";
 // Palette capacity: 384 float4s, three rows per bone, 128 bones.
 inline constexpr std::uint32_t kPaletteRows = 384;
 
+// Transparent vertex/pixel shader; compiled once per family, and per one-bone variant.
 inline constexpr char source[] = R"(
 #ifndef TRANSPARENT_FAMILY
 #define TRANSPARENT_FAMILY 1
@@ -281,6 +283,7 @@ float4 PSMain(VSOutput input) : SV_Target0
 }
 )";
 
+// Transparent constants: 176 forward bytes, then world, view, eyeTime and material (336 bytes).
 struct Constants
 {
     level_forward_shader::Constants forward;

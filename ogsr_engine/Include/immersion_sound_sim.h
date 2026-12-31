@@ -1,14 +1,12 @@
 #pragma once
 
 // Pure logic (std only, no engine, no graphics API) for the deterministic sound event pulse
-// used under -immersion_reference (N0 reproducible R4 reference). The wall-clock emitter path
+// used under -immersion_reference (reproducible R4 reference). The wall-clock emitter path
 // spaces AI notification events by s_f_def_event_pulse plus a shared-RNG draw in [-0.030, +0.030] s
 // (SoundRender_Emitter::Event_Propagade, which runs on the TTAPI second thread, so the draw both
 // varies run to run and perturbs the shared stream). The reference path keeps the same step and
 // the same range but draws the offset from a stable hash of the sound name, the fixed simulation
 // time and the per-emitter pulse ordinal instead of the shared generator.
-//
-// Author: Muse Spark (muse-spark-1.3)
 
 #include <cstddef>
 #include <cstdint>
@@ -31,6 +29,7 @@ inline std::uint64_t ReferenceMix(std::uint64_t hash, std::uint64_t word)
     return hash;
 }
 
+// splitmix64-style avalanche to 64 bits.
 inline std::uint64_t ReferenceAvalanche(std::uint64_t value)
 {
     value += 0x9e3779b97f4a7c15ull;
@@ -63,6 +62,7 @@ inline float ReferencePulseOffsetSec(const char* name, std::size_t name_len, std
     return static_cast<float>((unit * 2.0 - 1.0) * static_cast<double>(PulseHalfRangeSec));
 }
 
+// Reference step: base pulse plus the stable offset.
 inline float ReferencePulseStepSec(const char* name, std::size_t name_len, std::uint32_t sim_ms, std::uint32_t ordinal)
 {
     return PulseSec + ReferencePulseOffsetSec(name, name_len, sim_ms, ordinal);
