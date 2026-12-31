@@ -69,7 +69,7 @@ constexpr float skyEpsilon = 0.001f;
 // R4 HUD depth range multiplier for viewDepth.
 constexpr float hudDepthScale = 50.f;
 
-// True when extents are set and uniforms are finite.
+// True when extents are set, uniforms are finite and the depth projection is nonzero.
 inline bool validShaderInputs(const Inputs& inputs)
 {
     return inputs.screenWidth && inputs.screenHeight && inputs.depthWidth && inputs.depthHeight &&

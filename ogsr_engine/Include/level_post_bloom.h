@@ -43,7 +43,7 @@ struct ImageCorrections
     std::array<float, 3> color{0.5f, 0.5f, 0.5f};
 };
 
-// True when exposure, saturation, gamma and color are finite with positive gamma.
+// True when exposure, saturation, gamma and color are finite, with positive gamma and finite reciprocal.
 inline bool valid(const ImageCorrections& settings)
 {
     return std::isfinite(settings.exposure) && std::isfinite(settings.saturation) &&
@@ -122,7 +122,7 @@ inline constexpr const char* consumeSkipReason(const CombineGates& gates, const 
     return nullptr;
 }
 
-// True for a console or environment source with a positive finite threshold.
+// True for a console or environment source with a positive finite threshold and finite sky intensity.
 inline bool valid(const Settings& settings)
 {
     return (settings.source == SettingsSource::console || settings.source == SettingsSource::environment) &&
