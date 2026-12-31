@@ -1,4 +1,4 @@
-// N6.3 flat UI collector helpers for native Vulkan. Gemini 4 Hydrogen (Medium), December 2026.
+// Flat UI collector helpers for native Vulkan.
 // Resolves recognized R4 UI/font material names to real pixel shader names,
 // reads DDS dimensions without loading-API or D3D uploads, and streams menu
 // movies via CTheoraSurface + level_ui_images:: helpers.
@@ -24,6 +24,7 @@
 
 namespace vk_flat_collect
 {
+// Lowercases a material name and normalizes slashes for table lookup.
 inline std::string NormalizeMaterialName(LPCSTR name)
 {
     std::string result = name ? name : "";
@@ -86,6 +87,7 @@ inline const char* ResolveFontPs(const std::string& shaderName)
     return nullptr;
 }
 
+// Cached DDS dimensions; invalid until a metadata read fills it.
 struct TextureExtent
 {
     uint32_t width = 0;
@@ -93,6 +95,7 @@ struct TextureExtent
     bool valid = false;
 };
 
+// One open menu movie: decoder plus padded and visible extents.
 struct MovieSource
 {
     std::unique_ptr<CTheoraSurface> theora;
@@ -103,6 +106,7 @@ struct MovieSource
     bool failed = false;
 };
 
+// Per-frame flat UI caches: sequences, DDS extents, open movies and the active texture.
 class FlatState
 {
 public:
@@ -130,6 +134,7 @@ public:
     uint32_t submitTextureHeight = 0;
     bool activeReticle = false;
 
+    // Clears the active texture back to the 1x1 default with no reticle.
     void ResetActive()
     {
         activeTextureName.clear();
@@ -140,6 +145,7 @@ public:
         activeReticle = false;
     }
 
+    // Selects the reticle path instead of a texture.
     void SetActiveReticle()
     {
         activeTextureName.clear();
@@ -150,6 +156,7 @@ public:
         activeReticle = true;
     }
 
+    // Selects a texture with its extents; zero extents keep the 1x1 default size.
     void SetActiveTexture(const std::string& name, uint32_t width, uint32_t height)
     {
         activeTextureName = name;
@@ -160,6 +167,7 @@ public:
         activeReticle = false;
     }
 
+    // Reads and caches DDS dimensions without loading the texture; false when missing or bad.
     bool ResolveDdsExtent(const std::string& name, uint32_t& outWidth, uint32_t& outHeight)
     {
         outWidth = 0;
@@ -300,6 +308,7 @@ public:
         return true;
     }
 
+    // Drops one save thumbnail's cached extent and preview.
     void InvalidateSave(const std::string& name)
     {
         ddsExtents.erase(name);
@@ -307,6 +316,7 @@ public:
         vk_flat_save::forgetPreview(images.cache, images.bytes, name);
     }
 
+    // Drops all flat UI caches; call on level unload.
     void Clear()
     {
         ResetActive();
@@ -320,6 +330,7 @@ public:
     }
 
 private:
+    // Loads and normalizes one texture sequence; empty when none is installed.
     static std::optional<vk_ui_seq::Sequence> LoadSequence(const std::string& name)
     {
         string_path path{};

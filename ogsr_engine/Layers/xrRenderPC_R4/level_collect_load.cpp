@@ -1,6 +1,5 @@
-// Level-load hooks of the shared CPU collection (N7 V3). The catalog entry code
+// Level-load hooks of the shared CPU collection. The catalog entry code
 // is DX12's (r4_loader.cpp at d1c6ee9f0).
-// Author: Claude Sonnet 5.6 (claude-sonnet-5-6, Claude Code)
 #include "stdafx.h"
 #include "r4.h"
 
@@ -23,6 +22,7 @@ namespace level_collect_load
 {
 namespace
 {
+// Reads one SWI chunk into slide windows; fails the load on any truncation.
 void readSlideWindows(IReader* reader, u32 visualIndex, const char* tag, std::vector<level_catalog::SlideWindow>& out)
 {
     if (!reader)
@@ -43,6 +43,7 @@ void readSlideWindows(IReader* reader, u32 visualIndex, const char* tag, std::ve
     }
 }
 
+// Registers one visual's geometry refs and LOD windows in the catalog, cross-checked with Fvisual.
 void registerCatalogVisual(dxRender_Visual* V, u32 index, const ogf_header& H, IReader* chunk)
 {
     auto& cat = level_catalog::instance();
@@ -137,6 +138,7 @@ void registerCatalogVisual(dxRender_Visual* V, u32 index, const ogf_header& H, I
 
     if (const auto* f = smart_cast<const Fvisual*>(V))
     {
+        // Fails the load when the catalog ref disagrees with the loaded Fvisual.
         auto checkRef = [&](const char* tag, const level_geometry::GeometryRef& a, const level_geometry::GeometryRef& b) {
             if (a.valid != b.valid || (a.valid && (a.vbId != b.vbId || a.vBase != b.vBase || a.vCount != b.vCount ||
                 a.ibId != b.ibId || a.iBase != b.iBase || a.iCount != b.iCount || a.lodCount != b.lodCount)))

@@ -1,21 +1,11 @@
 #pragma once
-// Vulkan native N4 level texture ingestion (engine-only, CPU decode).
+// Vulkan native level texture ingestion (engine-only, CPU decode).
 //
-// Selectively ported from the DX12 N4 M1/M2/M3 loader
+// Selectively ported from the DX12 loader
 // ogsr_engine/Layers/xrRenderPC_R4/level_texture_loader.h at
-// 459263f0cbea22e2b1a22a2c46e5e92acb09a56c. Original credit:
-// Author: GLM-5.3-flash (T3 Code)
+// 459263f0cbea22e2b1a22a2c46e5e92acb09a56c.
 //
-// Vulkan adaptation and this byline:
-// Author: Amazon Ergo 1.0 (Bedrock US), model ID us.amazon.ergo-1.0,
-// provider amazon-bedrock, 14 December 2026.
-// AI-Model: Amazon Ergo 1.0 (Bedrock US; us.amazon.ergo-1.0; amazon-bedrock).
-//
-// Marker fix byline:
-// Author: Mistral Vibe (mistral-large-4-0.0), 14 December 2026.
-// N7.1 native tessellation flag source and gate diagnostics by Gemini 4 Hydrogen (Medium), 14 December 2026.
-//
-// N4.2 reuses this loader for the R4 control sink as well. The sink declares
+// The R4 control sink reuses this loader as well. The sink declares
 // static constexpr bool nativePath; R4 sets it false so LEVELTEX begin carries
 // native=0, and upload leaves verifiedHash=0, so the image marker keeps '-'
 // for the verified field. Only the native path (readback-verified) fills it;
@@ -23,9 +13,8 @@
 // failLoad() calls the sink's reset(); the native sink reset is a no-op and
 // the R4 sink releases the r4surface factory. No default mode changes.
 //
-// N7 M1 -level_static_inputs (Mistral Vibe, mistral-large-4-0, 14 December
-// 2026): with staticInputs armed, the static material metadata/calibration
-// gate (vk_static_material::init) runs on BOTH backends right after
+// With staticInputs armed, the static material metadata/calibration gate
+// (vk_static_material::init) runs on BOTH backends right after
 // buildSurfaceBindings and before the sink learns the image count, so the
 // resolver's texture names are decoded and uploaded with the stock ones and
 // every previous texture id stays put; init is then validated with the real
@@ -34,8 +23,7 @@
 // generation is unloaded on every failure path and at unload(). The API stays
 // transactional: nothing is committed before sink.begin succeeds. No D3D.
 //
-// N71Armed2 -level_model_inputs (Gemini 4 Hydrogen (Medium), 15 December 2026):
-// when modelInputs is armed (requiring staticInputs), initialise vk_model_material
+// When modelInputs is armed (requiring staticInputs), initialise vk_model_material
 // against the ready static generation after vk_static_material::validate, and
 // release vk_model_material::unload() before vk_static_material::unload() on
 // unload() and every partial/failure path.
@@ -87,6 +75,7 @@ inline bool logError(const char* reason, const std::string& text = std::string()
     return false;
 }
 
+// Lowercases ASCII only; anything else passes through.
 inline std::string toLowerAscii(const std::string& in) {
     std::string out;
     out.reserve(in.size());
@@ -109,6 +98,7 @@ inline std::string normalizeTextureName(const char* begin, const char* end) {
     return name;
 }
 
+// Same-name overload over a null-terminated string.
 inline std::string normalizeTextureName(const char* text) {
     return normalizeTextureName(text, text + std::strlen(text));
 }
@@ -175,10 +165,12 @@ inline level_texture::Format mapFormat(DXGI_FORMAT format) {
 // Missing entries keep the manager's 1.0 default. A malformed association or
 // an unreadable THM override is not allowed to silently change a scale.
 
+// Association scales from the textures LTX files, with per-texture THM overrides applied by descriptionScale().
 struct DescriptionScales {
     std::unordered_map<std::string, float> values;
 };
 
+// Reads detail,scale from every *textures*.ltx [association] in load order; later files overwrite earlier ones.
 inline bool readLtxScales(DescriptionScales& out) {
     FS_FileSet files;
     FS.file_list(files, fsgame::game_textures, FS_ListFiles | FS_RootOnly, "*textures*.ltx");
@@ -288,6 +280,7 @@ inline bool findThmScale(const char* root, const std::string& name, float& scale
     return result == ThmScale::Valid;
 }
 
+// Effective description scale: the LTX value overridden by THM; NaN on a present but unusable THM.
 inline float descriptionScale(const DescriptionScales& scales, const std::string& name) {
     float scale = 1.f;
     const auto found = scales.values.find(name);
@@ -568,7 +561,7 @@ bool load(const level_reader::Level& level, bool surface, bool foliage, Sink& si
         return false;
     }
 
-    // N7 M1 -level_static_inputs gate (both backends share this template): after
+    // The -level_static_inputs gate (both backends share this template): after
     // the surface bindings and BEFORE the sink learns the image count, so the
     // resolver appends its consumed names after the stock inventory and every
     // existing texture id stays put. init() reads the REAL rule flags and

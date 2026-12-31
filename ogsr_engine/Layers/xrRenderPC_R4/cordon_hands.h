@@ -1,5 +1,5 @@
 #pragma once
-// N6.3 first-person hands producer adapter for -vk_skin -level_hands (CPU-only
+// First-person hands producer adapter for -vk_skin -level_hands (CPU-only
 // Vulkan route) and -r4_skin -r4_rigid_control -level_hands (matched R4 control).
 // Engine-bound half of vk_hands.h and the sibling of cordon_skin.h: owns the
 // per-run state, the hand-only HUD list of the Vulkan route, the per-leaf
@@ -49,28 +49,19 @@
 // thread after r_main.wait_dynamic; the join is the ordering. In the Vulkan route
 // everything runs on the render thread.
 //
-// Ported and adapted from the DX12 N6 M3 producer (level_hands_bridge.h and
-// r__dsgraph_render.cpp at 87e2feb47; DeepSeek V4.1 Flash 1017, Muse Spark 1.3,
-// MiMo-V2.6-Pro). Author of this adaptation: Claude Sonnet 5.5 (Anthropic,
-// claude-sonnet-5-5), 14 December 2026.
-// AI-Model: Claude Sonnet 5.5 (claude-sonnet-5-5).
-// N71Armed (Mistral Vibe, mistral-large-4-0, 15 December 2026): listItem passes
-// the real item.second.pObject root and the original item.first key into
-// acceptItem; HUD quality is chosen by root->renderable_HUD(), and
+// Ported and adapted from the DX12 producer (level_hands_bridge.h and
+// r__dsgraph_render.cpp at 87e2feb47).
+//
+// listItem passes the real item.second.pObject root and the original item.first
+// key into acceptItem; HUD quality is chosen by root->renderable_HUD(), and
 // calcLOD(item.first) stays the hands LOD while world draws use calcLOD(ssa).
-// N71Armed2 (Gemini 4 Hydrogen (Medium), 15 December 2026): forward accepted
-// hand leaves with root, item.first, replicaRows and optional R4 SPass* to
-// cordon_model::observeHands.
-// N71Armed3 (Claude Sonnet 5.5, claude-sonnet-5-5, 15 December 2026): acceptItem
-// is the N6 acceptor again, unchanged in logic when -level_model_inputs is off:
-// the registered-hand filter (handSlot) runs first and nothing is admitted or
-// rejected by renderable_HUD() (that flag is already cleared when the hand list
-// is traversed). root and the R4 pass are only read for an accepted leaf of an
-// armed model view; the HUD quality flag comes from the insertion record
-// (cordon_model::noteHudInsert), not from the root at this point.
-// N71Armed6 (Gemini 4 Hydrogen (Medium), 15 December 2026): avoid cascading
-// LEVELHANDS error hands_view_not_open in prepare()/harvestList() when
-// cordon_model is armed and already unhealthy.
+// Accepted hand leaves forward root, item.first, replicaRows and the optional
+// R4 pass to cordon_model::observeHands. acceptItem admits or rejects leaves by
+// the registered-hand filter (handSlot), never by renderable_HUD() (that flag
+// is already cleared when the hand list is traversed); root and the R4 pass are
+// read only for an accepted leaf of an armed model view, and the HUD quality
+// flag comes from the insertion record (cordon_model::noteHudInsert), not from
+// the root at this point.
 
 #include "../../Include/level_hand_identity.h"
 #include "../../Include/vk_hands.h"
@@ -87,6 +78,7 @@ class R_dsgraph_structure;
 
 namespace cordon_hands
 {
+// Closed view: validated hand stream plus projection, counters and digests for rows and attach().
 struct Committed
 {
     bool valid = false;
@@ -99,6 +91,7 @@ struct Committed
     uint64_t keyDigest = 0;
 };
 
+// Per-run producer state: collector, separate HUD history, snapshots and the open view.
 struct State
 {
     bool failed = false;
@@ -116,7 +109,10 @@ inline State g;
 
 // Exact -level_hands on a valid skin pairing. Select() guarantees the pairing,
 // the backend rules and the R4 matched control; nothing here parses the command line.
+// Exact -level_hands on a valid skin pairing. Select() guarantees the pairing,
+// the backend rules and the R4 matched control; nothing here parses the command line.
 inline bool armed() { return vk_startup::options.hands && cordon_skin::armed(); }
+// True when armed and no failure latched; every entry point checks this first.
 inline bool healthy() { return armed() && !g.failed; }
 
 // Sticks on the first failure. Fail closed: the Vulkan frame returns false (the
@@ -162,6 +158,7 @@ inline void onLevelLoad()
     hudList().clear();
 }
 
+// Drops per-level state and the hand list; safe mid-frame, the open view is abandoned.
 inline void onLevelUnload()
 {
     if (!armed())
@@ -427,6 +424,7 @@ inline void insertHud(float key, float ssa, IRenderable* root, dxRender_Visual* 
     hudList().insert_anyway(key, R_dsgraph::_MatrixItemS{.ssa = ssa, .pObject = root, .pVisual = visual, .Matrix = xform, .se = nullptr});
 }
 
+// Offers one hand-list item in raw traversal order; model input is filled later.
 inline void __fastcall listItem(u32, const R_dsgraph::mapSorted_T::value_type& item)
 {
     acceptItem(item.first, item.second.pVisual, item.second.Matrix, item.second.pObject, nullptr);
@@ -449,6 +447,7 @@ inline bool harvestList()
     return !g.failed;
 }
 
+// View close outcome: no open view, committed, or failed closed.
 enum class Commit { None, Ok, Failed };
 
 // Closes the hand half of the view after the skin half finished: own history,

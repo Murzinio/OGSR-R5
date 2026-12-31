@@ -1,5 +1,4 @@
-// Vulkan implementation of Include/level_backend.h (N7 V3).
-// Author: Claude Sonnet 5.6 (claude-sonnet-5-6, Claude Code)
+// Vulkan implementation of Include/level_backend.h.
 #include "stdafx.h"
 #include "vk_level_backend.h"
 #include "level_scope_lens.h"
@@ -38,8 +37,10 @@ extern ENGINE_API bool g_level_collect;
 
 namespace
 {
+// level_backend::Backend over the game module: validates views, packs frames and submits them.
 class VkLevelBackend final : public level_backend::Backend
 {
+    // Staged upload bytes for one vertex-buffer set (normal/alternate).
     struct Set
     {
         std::vector<std::vector<uint8_t>> vertexBytes, indexBytes;
@@ -106,7 +107,7 @@ class VkLevelBackend final : public level_backend::Backend
         return false;
     }
 
-    // R4 effects N7 does not draw (N7_DISPLAY_FORMAT.md), each tested where R4 tests it.
+    // R4 effects this backend does not draw (N7_DISPLAY_FORMAT.md); each is tested where R4 tests it.
     // nullptr: none is on.
     // play: the view's play number, for the scope line of a replay.
     const char* refusedSetting(bool pip, uint32_t play)
@@ -203,7 +204,7 @@ class VkLevelBackend final : public level_backend::Backend
             R_dsgraph_structure& graph = RImplementation.get_imm_context();
             if (graph.PortalTraverser.faded_count() && refuseCondition("faded_portals"))
                 return "faded_portals";
-            // Scopes are outside N7. A replay goes on: the scorer refuses the
+            // Scopes are outside the collected modes. A replay goes on: the scorer refuses the
             // log only if a scored frame has this line.
             if (!graph.mapScopeHUDSorted.empty())
             {
@@ -223,7 +224,7 @@ class VkLevelBackend final : public level_backend::Backend
             return "ssfx_sss";
         if ((RImplementation.levelFogVolumes && on(R3FLAG_VOLUMETRIC_SMOKE)) && refuseCondition("volumetric_smoke"))
             return "volumetric_smoke";
-        // The only shafts N7 has are the OGSE ones.
+        // Of the shaft modes only the OGSE one is drawn.
         if ((!pip && ps_r_sun_shafts && (ps_r_sunshafts_mode & SS_SS_MASK) == SS_SS_MANOWAR) && refuseCondition("sunshafts_manowar"))
             return "sunshafts_manowar";
         // Not refused: the frame is drawn with the old filtering until the level is reloaded.
@@ -270,6 +271,7 @@ class VkLevelBackend final : public level_backend::Backend
         report("dynamic_forward_pass", above, dynamicForwardPass);
     }
 
+    // Logs the accumulated NOT DRAWN names and clears the list.
     void reportNotDrawn()
     {
         for (const auto& [name, count] : notDrawn)
@@ -277,6 +279,7 @@ class VkLevelBackend final : public level_backend::Backend
         notDrawn.clear();
     }
 
+    // Fails the pending view: logs the rejection, records the drop and releases the view. True when the run survives.
     bool reject(const std::string& token, int ordinal = -1)
     {
         rejected = token;
@@ -320,6 +323,7 @@ class VkLevelBackend final : public level_backend::Backend
         pending.view.weather = {};
     }
 
+    // Remembers the last dropped main-view frame for UI-over-black.
     void noteDroppedView()
     {
         if (!pending.view.pip)
@@ -342,6 +346,7 @@ class VkLevelBackend final : public level_backend::Backend
         }
     }
 
+    // Handles a module-skipped frame: late and preplay drops are logged, a lost replay frame ends the process.
     void noteSkippedFrame(const std::string& token)
     {
         const bool comparison = ImmersionReplay::ReferenceActive();
@@ -373,15 +378,18 @@ class VkLevelBackend final : public level_backend::Backend
             lateDrop = true;
     }
 
+    // Backend status: whether the view was dropped, and one-shot late-drop consumption.
     bool dropped() const override { return droppedView; }
     bool takeLateDrop() override { return std::exchange(lateDrop, false); }
 
+    // Counts one dropped preplay view under its token.
     void dropPreplay(const std::string& token)
     {
         ++preplayDropped;
         ++preplayTokens[token];
     }
 
+    // Logs the preplay submit/drop totals once at the first play frame.
     void reportPreplay()
     {
         Msg("R5VK collect preplay submitted=%u dropped=%u tokens=%zu", preplaySubmitted, preplayDropped,
@@ -391,6 +399,7 @@ class VkLevelBackend final : public level_backend::Backend
         loggedPreplay = true;
     }
 
+    // Checks the packed frame against the resident level; false with ordinal and token on mismatch.
     bool validate(uint32_t& ordinal, std::string& token) const
     {
         vk_frame::Result result{};
@@ -421,6 +430,7 @@ class VkLevelBackend final : public level_backend::Backend
             value + 1, ok ? 1u : 0u, dropped.ordinal, dropped.visual);
     }
 
+    // Marshals the pending view into module draws, batches and the flat scene. False when a marshal fails.
     bool buildScene()
     {
         const level_view::View& view = pending.view;
@@ -466,6 +476,7 @@ class VkLevelBackend final : public level_backend::Backend
         return true;
     }
 
+    // Logs the PASS validation row, the device state and the static counts for a captured view.
     void report(const vk_game::FlatFrame* ui)
     {
         const vk_frame::SunShadows* sun = pending.packed.sun;
@@ -486,6 +497,7 @@ class VkLevelBackend final : public level_backend::Backend
         loggedPass = true;
     }
 
+    // Drops per-level state and reports the accumulated NOT DRAWN names.
     void clear()
     {
         reportNotDrawn();
@@ -506,14 +518,17 @@ class VkLevelBackend final : public level_backend::Backend
     }
 
 public:
+    // Resident level identity for the module frame check.
     vk_frame::Resident resident() const
     {
         return {buffers.worldGeneration, textureCount, Device.dwWidth, Device.dwHeight, buffers.bytes ? &buffers : nullptr};
     }
 
+    // Both switches follow g_level_collect: collection and catalog uploads.
     bool collecting() const override { return g_level_collect; }
     bool catalogUploads() const override { return g_level_collect; }
 
+    // Starts a new level generation: resets refusal state and drops per-level data.
     bool levelBegin() override
     {
         vk_refused::terrainHighLoaded = false;
@@ -524,6 +539,7 @@ public:
         return true;
     }
 
+    // Stages one vertex or index buffer and hashes it. False on id, size or alignment mismatch.
     bool levelBuffer(bool alternate, bool index, uint32_t id, const void* data, uint32_t bytes, uint64_t& verifiedHash) override
     {
         Set& set = sets[alternate];
@@ -536,6 +552,7 @@ public:
         return true;
     }
 
+    // Seals both vertex sets, uploads the level to the module and releases the staged bytes. False when the upload fails.
     bool levelEnd() override
     {
         const auto& cat = level_catalog::instance();
@@ -572,6 +589,7 @@ public:
         return true;
     }
 
+    // Unloads the world from the module and drops per-level data.
     bool levelUnload() override
     {
         const bool ok = !moduleHasLevel || (vk_game::api && vk_game::api->unloadWorld(generation));
@@ -581,6 +599,7 @@ public:
         return ok;
     }
 
+    // Starts a texture upload batch of count images with the sampler to use.
     bool textureBegin(uint32_t count, const level_texture::Sampler& sampler) override
     {
         textureCount = count;
@@ -590,7 +609,7 @@ public:
         return !moduleHasLevel || vk_game::api->textureBegin(generation, count, sampler.anisotropy, sampler.mipBias);
     }
 
-    // verifiedHash stays 0 when nothing was uploaded.
+    // Uploads one image to the module. verifiedHash stays 0 when nothing was uploaded.
     bool textureUpload(const level_texture::Image& image, uint64_t& verifiedHash) override
     {
         verifiedHash = 0;
@@ -603,6 +622,7 @@ public:
         return true;
     }
 
+    // Ends the texture batch and forwards the surface bindings when present. False when images are missing.
     bool textureEnd() override
     {
         if (textureUploaded != textureCount)
@@ -621,6 +641,7 @@ public:
             uvOffsets.data(), static_cast<uint32_t>(uvOffsets.size()));
     }
 
+    // Closes the refusal gate and logs every newly refused or restored setting.
     void finishSettings(bool pip, bool terrainOnly = false)
     {
         gate.finish(pip, [](const char* name, bool appeared) {
@@ -722,6 +743,7 @@ public:
         return true;
     }
 
+    // Last rejection token and ordinal for diagnostics.
     void rejectInfo(const char** guard, int* ordinal, long* hr) override
     {
         *guard = rejected.c_str();
@@ -729,6 +751,7 @@ public:
         *hr = 0;
     }
 
+    // Submits the pending view to the module with the frame's UI; drops, skips or poisons per outcome.
     void flush()
     {
         // The game UI capture of this device frame closes here even without a
@@ -865,15 +888,18 @@ public:
     }
 };
 
+// The single level backend instance, installed by VkInstallLevelBackend.
 VkLevelBackend backend;
 } // namespace
 
+// Flushes the pending collect frame, then closes the CRender collection frame.
 void VkFlushCollectFrame()
 {
     backend.flush();
     RImplementation.EndCollectFrame(); // every collect frame, also one without a view
 }
 
+// Module entry points: backend selection, terrain refusal and the resident query.
 void VkInstallLevelBackend() { level_backend::select(backend); }
 void VkRefuseLoadedTerrain(bool pip, uint32_t play) { backend.refuseLoadedTerrain(pip, play); }
 vk_frame::Resident VkLevelResident() { return backend.resident(); }

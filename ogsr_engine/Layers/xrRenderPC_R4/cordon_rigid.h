@@ -1,5 +1,5 @@
 #pragma once
-// N6.1 dynamic rigid producer adapter for -vk_rigid (CPU-only Vulkan route) and
+// Dynamic rigid producer adapter for -vk_rigid (CPU-only Vulkan route) and
 // -r4_rigid (R4 control). Engine-bound half of vk_rigid.h: owns the per-run
 // state, the per-level generation and history, the dynamic harvest hook, the
 // view commit with the LEVELRIGID rows, and the R4 issue comparison.
@@ -33,12 +33,10 @@
 // ordering. The thread_local `collecting` flag keeps shadow and secondary
 // contexts out. In the Vulkan route everything runs on the render thread.
 //
-// Ported and adapted from the DX12 N6 M1 producer (level_rigid_bridge.h and
-// r__dsgraph_render.cpp at 06b78850d; DeepSeek V4.1 Flash, Muse Spark 1.3,
-// MiMo V2.6 Pro). Author of this adaptation: Claude Sonnet 5.5 (Anthropic,
-// claude-sonnet-5-5), 14 December 2026.
+// Ported and adapted from the DX12 producer (level_rigid_bridge.h and
+// r__dsgraph_render.cpp at 06b78850d).
 //
-// N6.2 skin (Claude Sonnet 5.5, claude-sonnet-5-5, 14 December 2026): with -vk_skin /
+// Skin: with -vk_skin /
 // -r4_skin the multi-bone class counted below is also offered, candidate by
 // candidate, to cordon_skin.h from the same Multi branch. The two producers share
 // the view: beginFrame opens both, commit() closes both (rigid first, then skin
@@ -46,15 +44,14 @@
 // LEVELRIGIDKEY and the R4 control also checks the skin issue rows. Without the
 // skin flags nothing in cordon_skin.h runs.
 //
-// N6.3 hands (Claude Sonnet 5.5, claude-sonnet-5-5, 14 December 2026): with
+// Hands: with
 // -level_hands the first-person arm stream is a third half of the same view
 // (cordon_hands.h). beginFrame opens it after skin, commit() closes it right after
 // the skin half with its own history and logs LEVELHANDS directly after LEVELSKIN,
 // and the matched R4 control also compares the really issued hand calls. Without
 // the switch nothing in cordon_hands.h runs.
 //
-// Matched opaque control (-r4_rigid_control, N6.1 follow-up, Claude Sonnet 5.5,
-// 14 December 2026). The ordinary -r4_rigid control runs the whole R4 frame
+// Matched opaque control (-r4_rigid_control). The ordinary -r4_rigid control runs the whole R4 frame
 // (light, shadow and weather work, asynchronous bone and particle jobs, ROS and
 // light tracking, the HUD walk, the PiP lens pass). That workload visits and
 // updates objects the CPU-only Vulkan route never touches and its dynamic walk
@@ -64,37 +61,33 @@
 // keeps the real R4 priority 0 opaque setup, the real submission, the independent
 // issue observer and the diagnostic pass, but selects the Vulkan task set. See
 // docs/renderer/vulkan/N6-1-rigid-engine.md. Without the flag nothing here runs.
-// N7 M1 -level_light_inputs (by Mistral Vibe, mistral-large-4-0, engine worker A,
-// 14 December 2026; pre-play boot gating and control cleanup by Gemini 4 Hydrogen (Medium)): when the switch is armed, commit() prepares the lighting
+// Level light inputs: when the switch is armed, commit() prepares the lighting
 // input stream after the hands half, logs the strict DX12 LEVELIVE view row
 // (real sector, generation, draw count, digest and VP of the same CORDONLIVE
 // sample) immediately before LEVELRIGID on both logs, and the LEVELLIGHT row
 // (plus LEVELLIGHTDATA on every sampled hands play) directly after LEVELHANDS.
 // Without the switch nothing here runs.
-// N7.1 (Claude Sonnet 5.5, claude-sonnet-5-5, 14 December 2026): the LEVELIVE sector keeps the
+// The LEVELIVE sector keeps the
 // native sector_id_t width (the invalid sentinel now maps to -1 through
 // vk_lighting::sectorToSigned), the boot view logs its LEVELIVE view row directly
 // before LEVELLIGHTBOOT (and nothing else), and an unlogged accepted preplay view
 // ends the boot window. Regular play rows and the inactive route are unchanged.
-// N71StaticDraw2 (Gemini 4 Hydrogen (Medium), Google Antigravity, 14 December 2026):
-// log LEVELSTATIC and sampled-only LEVELGBMAT/LEVELGBGLOSS/LEVELGBLEAF/LEVELGBDETAIL/LEVELGBPOM
-// after vk_lighting_bridge::logAccepted in commit() (no boot/preplay GB logs).
-// AI-Model: Claude Sonnet 5.5 (claude-sonnet-5-5); Gemini 4 Hydrogen (Medium).
-// N71Armed (Mistral Vibe, mistral-large-4-0, 15 December 2026): dist_sqr carried
-// straight from r__dsgraph_build.cpp into rigid::observe then skin::observe.
-// N71Armed2 (Gemini 4 Hydrogen (Medium), 15 December 2026): wire cordon_model
-// lifecycle, keyed per-view candidate capture, synchronous commit after join,
-// boot-view exclusion and sampled-only DX12 weather/model logging.
-// N71Armed3 (Claude Sonnet 5.5, claude-sonnet-5-5, 15 December 2026): with
-// -level_model_inputs every failed or abandoned view closes the lighting half
-// (including a view that the matched R4 render site opened after this producer
-// had already failed), the model half drops its pointers and committed view, and
-// the run stops in order (disconnect before quit); without the switch nothing
-// of that runs.
-// N71Armed5 (Gemini 4 Hydrogen (Medium), 15 December 2026): when armed, exclude
-// verified forward world rigid/skin skeleton leaves before N6 collector
-// consideration/history/counters/keyed candidates, and log per-dev excluded
-// counts/digest in order.
+// Static draws: log LEVELSTATIC and sampled-only LEVELGBMAT/LEVELGBGLOSS/
+// LEVELGBLEAF/LEVELGBDETAIL/LEVELGBPOM after vk_lighting_bridge::logAccepted
+// in commit() (no boot/preplay GB logs).
+// Armed model capture: dist_sqr carried straight from r__dsgraph_build.cpp
+// into rigid::observe then skin::observe.
+// Armed model lifecycle: wire cordon_model lifecycle, keyed per-view candidate
+// capture, synchronous commit after join, boot-view exclusion and sampled-only
+// DX12 weather/model logging.
+// Armed model teardown: with -level_model_inputs every failed or abandoned view
+// closes the lighting half (including a view that the matched R4 render site
+// opened after this producer had already failed), the model half drops its
+// pointers and committed view, and the run stops in order (disconnect before
+// quit); without the switch nothing of that runs.
+// Armed model exclusion: when armed, exclude verified forward world rigid/skin
+// skeleton leaves before collector consideration/history/counters/keyed
+// candidates, and log per-dev excluded counts/digest in order.
 
 #include "../../Include/level_object_lifetime.h"
 #include "../../Include/level_rigid.h"
@@ -121,12 +114,13 @@
 #include <utility>
 #include <vector>
 
-// [N7.1] vk_lighting::sectorToSigned compares at the native width of the sector id.
+// vk_lighting::sectorToSigned compares at the native width of the sector id.
 static_assert(IRender_Sector::INVALID_SECTOR_ID == (std::numeric_limits<IRender_Sector::sector_id_t>::max)(),
     "the invalid sector sentinel must be the maximum of its unsigned type");
 
 namespace cordon_rigid
 {
+// Closed view: validated stream plus counters and digest for the rows and attach().
 struct Committed
 {
     bool valid = false;
@@ -136,6 +130,8 @@ struct Committed
     uint64_t digest = 0;
 };
 
+// Per-run producer state: collector, history, mesh cache and the open frame.
+// Lives across frames; onLevelLoad/Unload reset the per-level parts.
 struct State
 {
     bool failed = false;
@@ -153,6 +149,7 @@ inline State g;
 // dynamic list for the main view.
 inline thread_local bool collecting = false;
 
+// True for any rigid mode (-vk_rigid, -r4_rigid, matched control).
 inline bool armed() { return vk_startup::options.rigid; }
 // -r4_rigid: the R4 control (normal D3D11 render, diagnostic pass, observer).
 inline bool control() { return vk_startup::options.rigid && vk_startup::options.liveReference; }
@@ -162,8 +159,10 @@ inline bool vulkan() { return vk_startup::options.rigid && vk_startup::options.w
 // flag comes with -r4_rigid and -immersion_reference; the live reference state
 // is still checked at Render() time (checkMatchedRender) and fails closed.
 inline bool matched() { return vk_startup::options.matchedRigidControl(); }
+// True when armed and no failure latched; every entry point checks this first.
 inline bool healthy() { return armed() && !g.failed; }
 
+// Current sampled play, or -1 outside a recording.
 inline int currentPlay() { return ImmersionReplay::Recording() ? ImmersionReplay::PlayFrameIndex() : -1; }
 
 // Sticks on the first failure. Fail closed: the Vulkan frame returns false
@@ -178,7 +177,7 @@ inline void fail(const char* token)
     g.committed = Committed{};
     if (cordon_skin::armed())
     {
-        // N6.2: one failed view closes both halves; the skin half stays silent
+        // One failed view closes both halves; the skin half stays silent
         // here (its own failure already logged its token).
         cordon_skin::g.collector.cancel();
         cordon_skin::g.frameOpen = false;
@@ -186,22 +185,22 @@ inline void fail(const char* token)
     }
     if (cordon_hands::armed())
     {
-        // N6.3: the hand half of the failed view closes silently too.
+        // The hand half of the failed view closes silently too.
         cordon_hands::g.collector.cancel();
         cordon_hands::g.frameOpen = false;
         cordon_hands::g.prepared = false;
         cordon_hands::g.committed = cordon_hands::Committed{};
     }
     if (vk_lighting_bridge::armed())
-        vk_lighting_bridge::cancel(); // [N7 M1] a failed view closes the lighting half too
+        vk_lighting_bridge::cancel(); // a failed view closes the lighting half too
     if (cordon_model::armed())
         cordon_model::cancel();
     Msg("LEVELIVE error %s", token ? token : "unknown");
     if (cordon_model::armed())
-        cordon_model::requestStop(); // [N71Armed3] orderly disconnect, then quit
+        cordon_model::requestStop(); // orderly disconnect, then quit
 }
 
-// N6.2: the skin half failed on its own (a harvest or commit token, already
+// The skin half failed on its own (a harvest or commit token, already
 // logged by cordon_skin::fail). Closes the rigid half without a second line.
 inline void failFromSkin()
 {
@@ -213,7 +212,7 @@ inline void failFromSkin()
     g.committed = Committed{};
     if (cordon_hands::armed())
     {
-        // N6.3: a skin failure also closes the hand half (it needs the skin stream).
+        // A skin failure also closes the hand half (it needs the skin stream).
         cordon_hands::g.collector.cancel();
         cordon_hands::g.frameOpen = false;
         cordon_hands::g.prepared = false;
@@ -224,11 +223,11 @@ inline void failFromSkin()
     if (cordon_model::armed())
     {
         cordon_model::cancel();
-        cordon_model::requestStop(); // [N71Armed3]
+        cordon_model::requestStop();
     }
 }
 
-// N6.3: the hands half failed on its own (a harvest or commit token, already
+// The hands half failed on its own (a harvest or commit token, already
 // logged by cordon_hands::fail). Closes the rigid and skin halves without a
 // second line.
 inline void failFromHands()
@@ -250,11 +249,11 @@ inline void failFromHands()
     if (cordon_model::armed())
     {
         cordon_model::cancel();
-        cordon_model::requestStop(); // [N71Armed3]
+        cordon_model::requestStop();
     }
 }
 
-// N71Armed2: the model/weather half failed on its own (already logged by
+// The model/weather half failed on its own (already logged by
 // cordon_model::fail). Closes rigid, skin, hands and lighting silently.
 inline void failFromModel()
 {
@@ -279,10 +278,11 @@ inline void failFromModel()
     }
     if (vk_lighting_bridge::armed())
         vk_lighting_bridge::cancel();
-    cordon_model::requestStop(); // [N71Armed3] (no-op unless armed; already requested by the model failure)
+    cordon_model::requestStop(); // no-op unless armed; already requested by the model failure
 }
 
 // Level replacement: one monotonic generation, no wrap, no continuity across it.
+// Resets every armed half; a still-open view fails first.
 inline void onLevelLoad()
 {
     if (!armed())
@@ -301,18 +301,19 @@ inline void onLevelLoad()
     g.history.clear();
     g.cache.clear();
     g.committed = Committed{};
-    cordon_skin::onLevelLoad(); // [N6.2] no history or geometry across levels
+    cordon_skin::onLevelLoad(); // no history or geometry across levels
     if (cordon_skin::armed() && cordon_skin::g.failed)
         failFromSkin();
-    cordon_hands::onLevelLoad(); // [N6.3] no hand continuity across levels
+    cordon_hands::onLevelLoad(); // no hand continuity across levels
     if (cordon_hands::armed() && cordon_hands::g.failed)
         failFromHands();
-    vk_lighting_bridge::onLevelLoad(); // [N7 M1] no lighting continuity across levels
+    vk_lighting_bridge::onLevelLoad(); // no lighting continuity across levels
     cordon_model::onLevelLoad();
     if (cordon_model::armed() && cordon_model::g.failed)
         failFromModel();
 }
 
+// Drops per-level state; safe mid-frame, the open view is abandoned.
 inline void onLevelUnload()
 {
     if (!armed())
@@ -322,9 +323,9 @@ inline void onLevelUnload()
     g.history.clear();
     g.cache.clear();
     g.committed = Committed{};
-    cordon_skin::onLevelUnload(); // [N6.2]
-    cordon_hands::onLevelUnload(); // [N6.3]
-    vk_lighting_bridge::onLevelUnload(); // [N7 M1]
+    cordon_skin::onLevelUnload();
+    cordon_hands::onLevelUnload();
+    vk_lighting_bridge::onLevelUnload();
     cordon_model::onLevelUnload();
 }
 
@@ -354,6 +355,7 @@ inline void markMatchedView()
     Msg("LEVELOPAQUE control=1");
 }
 
+// Opens the rigid half and then the armed skin/hand/model halves with the same generation.
 inline bool beginFrame(uint32_t dev, int play)
 {
     if (!healthy())
@@ -377,14 +379,14 @@ inline bool beginFrame(uint32_t dev, int play)
     g.frameOpen = true;
     g.framePlay = play;
     g.committed.valid = false;
-    // [N6.2] The skin half of the view opens at the same point, with the same
+    // The skin half of the view opens at the same point, with the same
     // generation, before the dynamic graph is entered.
     if (cordon_skin::armed() && !cordon_skin::beginFrame(g.generation, dev, play))
     {
         failFromSkin();
         return false;
     }
-    // [N6.3] The hand half opens right after skin, with the same generation.
+    // The hand half opens right after skin, with the same generation.
     if (cordon_hands::armed() && !cordon_hands::beginFrame(g.generation, dev, play))
     {
         failFromHands();
@@ -399,10 +401,12 @@ inline bool beginFrame(uint32_t dev, int play)
 }
 
 // RAII scope of one main-view dynamic harvest. `enable` is false for shadow
-// contexts, PiP and every non-main walk, which then cost nothing.
+// contexts, PiP and every non-main walk, which then cost nothing. The destructor
+// always ends the view, so an early return still closes every armed half.
 class DynamicScope
 {
 public:
+    // Opens the view when enabled; a disabled scope costs nothing.
     explicit DynamicScope(bool enable)
     {
         if (enable && beginFrame(Device.dwFrame, currentPlay()))
@@ -413,10 +417,14 @@ public:
             on_ = true;
         }
     }
+    // Ends the view; safe to call twice.
     ~DynamicScope() { end(); }
+    // A scope owns one view lifetime; scopes never transfer.
     DynamicScope(const DynamicScope&) = delete;
     DynamicScope& operator=(const DynamicScope&) = delete;
+    // True when the constructor opened a view.
     bool on() const { return on_; }
+    // Closes the view early; the destructor repeats it harmlessly.
     void end()
     {
         if (on_)
@@ -431,6 +439,7 @@ private:
     bool on_ = false;
 };
 
+// Particle visuals are never rigid candidates: their timing differs per route.
 inline bool skipVisualType(u32 type) { return type == MT_PARTICLE_EFFECT || type == MT_PARTICLE_GROUP; }
 
 // One immediate-context dynamic leaf, classified by the actual visual type and
@@ -482,7 +491,7 @@ inline void observe(IRenderable* root, dxRender_Visual* visual, const Fmatrix& x
     {
         candidate.kind = vk_rigid::Kind::Multi;
         g.collector.consider(candidate);
-        // [N6.2] Every multi-bone candidate of the view is also a skin draw.
+        // Every multi-bone candidate of the view is also a skin draw.
         if (cordon_skin::armed())
         {
             cordon_skin::observe(root, visual, skeleton, xform, ssa, dist_sqr);
@@ -627,7 +636,7 @@ inline Commit commit()
 {
     if (!g.frameOpen)
     {
-        // [N71Armed3] A producer that failed earlier in this frame closed its
+        // A producer that failed earlier in this frame closed its
         // view, but the matched R4 render site opens the lighting view after the
         // dynamic job joined, i.e. after that failure: nothing else would ever
         // close it and the next frame would report duplicate_light_view on top of
@@ -655,7 +664,7 @@ inline Commit commit()
     }
     if (cordon_skin::armed())
     {
-        // [N6.2] The skin half closes with the rigid half: canonical sort, then
+        // The skin half closes with the rigid half: canonical sort, then
         // history, then the equality of its draw count with the rigid multi
         // count of this view. Any skin failure fails the whole view, whether it
         // happened in the harvest or here.
@@ -667,7 +676,7 @@ inline Commit commit()
     }
     if (cordon_hands::armed())
     {
-        // [N6.3] The hand half closes directly after skin: own history, the frozen
+        // The hand half closes directly after skin: own history, the frozen
         // validation and the equality of offered and selected leaves. Any hand
         // failure fails the whole view.
         if (cordon_hands::g.failed || cordon_hands::finish() != cordon_hands::Commit::Ok)
@@ -676,16 +685,16 @@ inline Commit commit()
             return Commit::Failed;
         }
     }
-    // [N7 M1] -level_light_inputs: prepare the lighting input stream after the
-    // hands half and before any dispatch, from the live main viewpoint, the
-    // rigid generation and the same CORDONLIVE sample. Any capture error fails
-    // the whole view closed. Without the switch nothing here runs.
+    // Prepare the lighting input stream after the hands half and before any
+    // dispatch, from the live main viewpoint, the rigid generation and the same
+    // CORDONLIVE sample. Any capture error fails the whole view closed. Without
+    // the switch nothing here runs.
     level_lighting::Stream lighting{};
     bool lightingAccepted = false;
     const cordon_live::Sample& liveSample = cordon_live::scene.sample;
     float liveVp[16];
     std::memcpy(liveVp, &liveSample.vp._11, sizeof(liveVp));
-    // [N7.1] full-width comparison: INVALID_SECTOR_ID -> -1, every real id unchanged.
+    // Full-width comparison: INVALID_SECTOR_ID -> -1, every real id unchanged.
     int64_t liveSector = level_live::kUnknownSector;
     const bool sectorOk = vk_lighting::sectorToSigned(liveSample.sector, liveSector);
     const bool sampled = g.framePlay >= 0 && vk_hands::handsSample(g.framePlay);
@@ -733,7 +742,7 @@ inline Commit commit()
     {
         const Committed& c = g.committed;
         if (lightingAccepted)
-            // [N7 M1] the strict DX12 LEVELIVE view row (real sector, generation,
+            // The strict DX12 LEVELIVE view row (real sector, generation,
             // draw count, issued digest and VP of the same CORDONLIVE sample),
             // immediately before LEVELRIGID on nonnegative plays only.
             Msg("%s", level_live::formatViewLine(dev, static_cast<uint32_t>(g.framePlay), false,
@@ -742,12 +751,12 @@ inline Commit commit()
         Msg("%s", vk_rigid::rigidLine(dev, c.counters, vk_rigid::historyCount(c.stream), c.digest).c_str());
         Msg("%s", vk_rigid::keyLine(dev, c.counters.selected, vk_rigid::keyHash(c.stream)).c_str());
         if (cordon_skin::armed())
-            cordon_skin::logRow(); // [N6.2] directly after LEVELRIGIDKEY
+            cordon_skin::logRow(); // directly after LEVELRIGIDKEY
         if (cordon_hands::armed())
-            cordon_hands::logRow(); // [N6.3] directly after LEVELSKIN
+            cordon_hands::logRow(); // directly after LEVELSKIN
         if (lightingAccepted && !vk_lighting_bridge::logAccepted(dev, lighting, sampled))
         {
-            // [N7 M1] LEVELLIGHT directly after LEVELHANDS, plus LEVELLIGHTDATA
+            // LEVELLIGHT directly after LEVELHANDS, plus LEVELLIGHTDATA
             // chunks on the existing vk_hands::handsSample plays.
             fail("light_log_failed");
             return Commit::Failed;
@@ -788,7 +797,7 @@ inline Commit commit()
     {
         if (vk_lighting_bridge::state().bootView)
         {
-            // [N7.1] boot view: exactly its LEVELIVE view row (play UINT32_MAX,
+            // Boot view: exactly its LEVELIVE view row (play UINT32_MAX,
             // sector -1, real generation, size, draws and VP) immediately followed
             // by LEVELLIGHTBOOT; no LEVELRIGID, LEVELSKIN or LEVELHANDS row.
             if (!vk_lighting_bridge::logBoot(dev, vk_lighting::bootViewLine(dev, g.generation,
@@ -799,7 +808,7 @@ inline Commit commit()
             }
         }
         else
-            vk_lighting_bridge::consumeFirstMain(); // [N7.1] accepted, unlogged preplay view
+            vk_lighting_bridge::consumeFirstMain(); // accepted, unlogged preplay view
     }
     vk_lighting_bridge::cancel();
     return Commit::Ok;
@@ -837,13 +846,13 @@ inline Commit commitControl()
     {
         Msg("%s", vk_rigid::issueErrorLine(dev, token).c_str());
         if (cordon_skin::armed())
-            Msg("%s", vk_skin::issueErrorLine(dev, token).c_str()); // [N6.2] DX12 reports both rows
+            Msg("%s", vk_skin::issueErrorLine(dev, token).c_str()); // DX12 reports both rows
         fail(token);
         return Commit::Failed;
     }
     if (cordon_skin::armed())
     {
-        // [N6.2] The skin issue row follows the rigid issue row: every really
+        // The skin issue row follows the rigid issue row: every really
         // issued multi-bone call is one selected skin draw (a verified subset,
         // actual order kept), then one LEVELSKINISSUE row.
         if (cordon_skin::commitIssued(dev, nullptr, observation.skinRows) != cordon_skin::Commit::Ok)
@@ -854,7 +863,7 @@ inline Commit commitControl()
     }
     if (cordon_hands::armed())
     {
-        // [N6.3] The really issued hand calls of the matched control, in the
+        // The really issued hand calls of the matched control, in the
         // order R4 issued them, must be exactly the selected hand stream and the
         // HUD projection (LEVELHANDSISSUE, after LEVELSKINISSUE).
         r4hands::Observation handsObservation;

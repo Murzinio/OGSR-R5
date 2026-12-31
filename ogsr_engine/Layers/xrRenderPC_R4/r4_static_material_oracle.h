@@ -1,5 +1,5 @@
 #pragma once
-// Matched R4 oracle for the Vulkan static material resolver (N7 M1). This
+// Matched R4 oracle for the Vulkan static material resolver. This
 // header is compiled ONLY in R4 diagnostic builds with real renderer types
 // (after stdafx.h / r4.h); the Vulkan resolver itself never includes it. It
 // reuses the DX12 N7 M1 load side vendored verbatim at fcef15e26
@@ -28,13 +28,6 @@
 // oracleLoad() collects the real R4 pass-0 inventory into the texture catalog
 // (level_gloss_loader::load); oracleBind() resolves one live SPass.
 //
-// Author: Mistral Vibe (mistral-large-4-0), 14 December 2026 (first version).
-// Repaired and extended by Claude Sonnet 5.5 (claude-sonnet-5-5), 14 December
-// 2026: sparse stage-set comparison, consumed-index checks, null guards,
-// binding comparison and whole-inventory check.
-// DX12 N7 M1 reference implementation by Muse Spark (Meta MSL, T3 Code),
-// vendored unchanged from fcef15e26.
-
 #if defined(OGSR_R4_STATIC_MATERIAL_ORACLE)
 
 #include <cstdint>
@@ -54,6 +47,7 @@ inline bool oracleLoad(const xr_vector<ref_shader>& shaders) {
     return level_gloss_loader::load(shaders);
 }
 
+// Clears the R4 gloss state; call on level unload or failed decode.
 inline void oracleUnload() { level_gloss_loader::unload(); }
 
 // Real live pass -> Binding (level_gloss_loader::bind). Silent, fail-closed.
@@ -197,6 +191,7 @@ inline bool oracleCheckVariant(const xr_vector<ref_shader>& shaders, uint32_t sh
     return true;
 }
 
+// Names one catalog id for error lines; never fails on unused or range.
 inline std::string oracleName(const std::vector<std::string>& names, uint32_t id) {
     if (id == level_gloss::unused)
         return std::string("<unused>");
@@ -245,6 +240,7 @@ inline bool oracleCompareBinding(const level_gloss::Binding& vk, const std::vect
     return true;
 }
 
+// Whole-inventory comparison tally plus the first error lines.
 struct Report {
     uint32_t checked = 0;          // opaque shader x quality combinations compared
     uint32_t matched = 0;
@@ -253,6 +249,7 @@ struct Report {
     std::vector<std::string> first; // first few error lines, "shader=<id> hq|lq <tag>"
 };
 
+// Records one mismatch line, keeping only the first sixteen.
 inline void oracleNote(Report& report, uint32_t shaderId, level_static_material::Quality q, const std::string& tag) {
     if (report.first.size() < 16)
         report.first.push_back("shader=" + std::to_string(shaderId) +

@@ -1,6 +1,5 @@
 #pragma once
-// Fixed-function state capture for the deferred static sun shadow replay (Phase 3.2).
-// Author: Claude Sonnet 5.5 (claude-sonnet-5-5), 13 December 2026.
+// Fixed-function state capture for the deferred static sun shadow replay.
 //
 // Include after stdafx.h (needs CBackend, HW). Header only, no vcxproj change.
 // Call from CBackend::Render AFTER StateManager.Apply(); it also works before Apply
@@ -16,6 +15,7 @@
 
 namespace r4shadow {
 
+// Effective fixed-function state of one captured sun draw for replay comparison.
 struct State {
     D3D11_RASTERIZER_DESC raster;
     D3D11_DEPTH_STENCIL_DESC depth;
@@ -28,6 +28,7 @@ struct State {
 };
 
 
+// Reads effective state from the recording backend; false for scissored or empty draws.
 inline bool readState(CBackend& cmd, State& out) {
     std::memset(&out, 0, sizeof(out));
     cmd.StateManager.GetEffectiveRasterizerDesc(out.raster);

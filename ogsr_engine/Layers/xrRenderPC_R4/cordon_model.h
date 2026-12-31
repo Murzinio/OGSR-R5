@@ -1,5 +1,5 @@
 #pragma once
-// N71Armed / N71Armed2 / N71Armed3 live model + weather collector gate for the
+// Live model + weather collector gate for the
 // exact opt-in -level_model_inputs on both matched R4 and Vulkan routes (requires
 // an accepted -level_static_inputs, so the inherited live hands routes; never a
 // flat UI menu; no -level_deferred yet).
@@ -29,26 +29,20 @@
 // The HUD *shader* (Hud / HudPN modes) is a different thing: it comes from the
 // resolved shader and the `hands` flag, never from this root flag.
 //
-// N71Armed by Mistral Vibe (mistral-large-4-0), 15 December 2026.
-// N71Armed2 full implementation by Gemini 4 Hydrogen (Medium), 15 December 2026.
-// N71Armed3 (Claude Sonnet 5.5, claude-sonnet-5-5), 15 December 2026: HUD flag
-// captured at insertion, weather + Direct on every non-boot view, hands admission
-// left to the N6 registered-hand filter, one orderly stop path, per-stream
-// diagnostics, no partial committed view on any failure.
-// N71Armed4 (Gemini 4 Hydrogen (Medium), 15 December 2026): pathless bounded
-// LEVELMODELDIAG on first failure (family/class + R4 pass PS/HS/DS/prio/strict/wmark
-// via normalized short token and FNV64) and once-per-family/class LEVELMODELOK
-// positive receipt on live success.
-// N71Armed5 (Gemini 4 Hydrogen (Medium), 15 December 2026): armed-only world
-// forward rigid/skin leaf exclusion via immutable generation lookup, matched R4
-// sh flag + pass confirmation before pmask early return, bounded LEVELMODELSKIP
-// evidence and order-independent per-dev LEVELMODELSKIPCOUNT digest.
-// N71Armed7 (Gemini 4 Hydrogen (Medium), 15 December 2026): call
-// CROS_impl::update_smooth_hemi(root) in validateAndUpdateRos so model
-// collector updates real static sky hemi and local lights without triggering
-// dynamic rqtBoth calc_sun_value -> CCF_Skeleton::_RayQuery -> CalculateBones.
-// Original credits of the reused bridges (Muse Spark, Meta, T3 Code; GLM 5.3
-// Flash, Z.ai, T3 Code; Claude Sonnet 5.5, Anthropic) are preserved in
+// HUD flag captured at insertion, weather + Direct on every non-boot view,
+// hands admission left to the registered-hand filter, one orderly stop path,
+// per-stream diagnostics, no partial committed view on any failure.
+// Pathless bounded LEVELMODELDIAG on first failure (family/class + R4 pass
+// PS/HS/DS/prio/strict/wmark via normalized short token and FNV64) and
+// once-per-family/class LEVELMODELOK positive receipt on live success.
+// Armed-only world forward rigid/skin leaf exclusion via immutable generation
+// lookup, matched R4 sh flag + pass confirmation before pmask early return,
+// bounded LEVELMODELSKIP evidence and order-independent per-dev
+// LEVELMODELSKIPCOUNT digest.
+// Calls CROS_impl::update_smooth_hemi(root) in validateAndUpdateRos so the
+// model collector updates real static sky hemi and local lights without
+// triggering dynamic rqtBoth calc_sun_value -> CCF_Skeleton::_RayQuery ->
+// CalculateBones. Credits of the reused bridges are preserved in
 // level_model_bridge.h / level_model_harvest.h / vk_model_harvest.h /
 // vk_model_material.h / vk_weather_bridge.h.
 
@@ -74,11 +68,13 @@
 #include "vk_model_material.h"
 #include "vk_weather_bridge.h"
 
+// Detail parallax range from the engine console variable of the same name; quality selection reads it at commit.
 extern float r_dtex_paralax_range;
 
 namespace cordon_model
 {
 
+// One observed rigid leaf awaiting commit-time ROS update and binding.
 struct RigidCandidate
 {
     cordon_model_align::RigidKey key{};
@@ -94,6 +90,7 @@ struct RigidCandidate
     int8_t r4Wmark = -1;
 };
 
+// One observed skinned leaf awaiting commit-time ROS update and binding.
 struct SkinCandidate
 {
     cordon_model_align::SkinKey key{};
@@ -109,6 +106,7 @@ struct SkinCandidate
     int8_t r4Wmark = -1;
 };
 
+// One accepted hand leaf with its insertion-time HUD record.
 struct HandsCandidate
 {
     cordon_model_align::SkinKey key{};
@@ -124,6 +122,7 @@ struct HandsCandidate
     int8_t r4Wmark = -1;
 };
 
+// One non-deferred world leaf kept for skip evidence and matched R4 checks.
 struct SkippedWorldLeaf
 {
     IRenderable* root = nullptr;
@@ -138,6 +137,7 @@ struct SkippedWorldLeaf
     int8_t r4Wmark = -1;
 };
 
+// Raw per-view observations; cleared on every commit, cancel and failure.
 struct OpenView
 {
     std::vector<RigidCandidate> rigid;
@@ -162,6 +162,7 @@ struct OpenView
     }
 };
 
+// Closed view: validated model/weather/direct streams for attach() and rows.
 struct Committed
 {
     bool valid = false;
@@ -176,6 +177,7 @@ struct Committed
     level_lighting::Direct direct{};   // explicitly active on every committed (non-boot) view
 };
 
+// Per-run collector state: the open view, the committed view and receipts.
 struct State
 {
     bool failed = false;
@@ -190,17 +192,23 @@ struct State
     std::set<std::string> excludedReceipts;
 };
 
+// The single collector run: open view, committed view, failure latch and one-shot receipts.
 inline State g;
+// True while the dynamic walk is feeding this thread's open view.
 inline thread_local bool collecting = false;
 
+// True for the exact -level_model_inputs opt-in.
 inline bool armed() { return vk_startup::options.modelInputs; }
+// True when armed and no failure latched; every entry point checks this first.
 inline bool healthy() { return armed() && !g.failed; }
 
+// Drops the raw observations, keeping the committed view and receipts.
 inline void clearOpen()
 {
     g.open.clear();
 }
 
+// Drops bridge and weather caches plus the receipts; keeps the committed view.
 inline void clearCaches()
 {
     level_model_bridge::clearCaches();
@@ -212,6 +220,7 @@ inline void clearCaches()
 namespace detail
 {
 
+// Bounded failure evidence for one binding: names plus R4 pass flags.
 struct BindingDiag
 {
     uint32_t shaderId = 0;
@@ -226,6 +235,7 @@ struct BindingDiag
     int8_t r4Wmark = -1;
 };
 
+// FNV-1a 64-bit hash for bounded digests in the diagnostic rows.
 inline uint64_t fnv64(std::string_view s)
 {
     uint64_t h = 14695981039346656037ULL;
@@ -237,6 +247,7 @@ inline uint64_t fnv64(std::string_view s)
     return h;
 }
 
+// Formats a digest as 16 lowercase hex digits.
 inline std::string formatHex64(uint64_t v)
 {
     static constexpr char kHex[] = "0123456789abcdef";
@@ -249,6 +260,7 @@ inline std::string formatHex64(uint64_t v)
     return out;
 }
 
+// Bounded token for a diagnostic row; overlong names keep head and tail with "..".
 inline std::string shortToken(std::string_view s, size_t maxLen)
 {
     if (s.empty())
@@ -269,6 +281,7 @@ inline std::string shortToken(std::string_view s, size_t maxLen)
     return out.empty() ? std::string("-") : out;
 }
 
+// One R4 pass flag for a diagnostic row: "-" when unset, else one digit. The caller owns buf.
 inline const char* flagOrDash(int8_t v, char buf[4])
 {
     if (v < 0)
@@ -278,6 +291,7 @@ inline const char* flagOrDash(int8_t v, char buf[4])
     return buf;
 }
 
+// Emits one LEVELMODELDIAG row for a failed binding: normalized family/class/pixel-shader tokens with FNV64 plus R4 pass flags.
 inline void logDiagOnFail(const BindingDiag* diag)
 {
     const std::string famTok = diag ? shortToken(diag->family, 32) : std::string("-");
@@ -296,6 +310,7 @@ inline void logDiagOnFail(const BindingDiag* diag)
         hsStr, dsStr, prioStr, strictStr, wmarkStr);
 }
 
+// Emits one LEVELMODELOK row per family/class on first live success; later repeats stay silent.
 inline void recordReceipt(const BindingDiag& diag)
 {
     if (diag.family.empty() || diag.scriptClass.empty())
@@ -312,6 +327,7 @@ inline void recordReceipt(const BindingDiag& diag)
         famTok.c_str(), famFnv.c_str(), clsTok.c_str(), diag.modeWord);
 }
 
+// Emits one LEVELMODELSKIP row per excluded family/class/flag triple on first sight; later repeats stay silent.
 inline void recordExcludedReceipt(const std::string& family, const std::string& scriptClass,
                                   int8_t prio, int8_t strict, int8_t wmark)
 {
@@ -375,6 +391,7 @@ inline void failAt(cordon_model_align::StreamKind kind, bool hasOrdinal, uint32_
     requestStop();
 }
 
+// View-level sticky failure with no binding context; drops everything and requests an orderly stop.
 inline void fail(const char* token)
 {
     failAt(cordon_model_align::StreamKind::View, false, 0u, token, 0u, 0u);
@@ -393,6 +410,7 @@ inline void cancel()
     clearCaches();
 }
 
+// Resets the open and committed views on level load; latches a failure if a view is still open.
 inline void onLevelLoad()
 {
     if (!armed())
@@ -407,6 +425,7 @@ inline void onLevelLoad()
     clearCaches();
 }
 
+// Drops the open and committed views on level unload; never latches a failure.
 inline void onLevelUnload()
 {
     if (!armed())
@@ -418,6 +437,7 @@ inline void onLevelUnload()
     clearCaches();
 }
 
+// Opens a view for this generation, device frame and play index; false on a zero generation or an already-open view.
 inline bool beginFrame(uint32_t generation, uint32_t dev, int play)
 {
     if (!healthy())
@@ -442,6 +462,7 @@ inline bool beginFrame(uint32_t generation, uint32_t dev, int play)
     return true;
 }
 
+// Routes one world leaf: deferred path returns true without skipping, anything else is kept as skip evidence with R4-match flags unset. False only when collection is off or after latching a failure.
 inline bool classifyWorldLeaf(IRenderable* root, dxRender_Visual* visual, bool isRigid,
                               uint32_t objectId, uint32_t lifetime, uint64_t modelHash, uint32_t child,
                               bool& outSkip)
@@ -485,6 +506,7 @@ inline bool classifyWorldLeaf(IRenderable* root, dxRender_Visual* visual, bool i
     return true;
 }
 
+// Records one rigid leaf observation; ignored unless a healthy open view is collecting.
 inline void observeRigid(const cordon_model_align::RigidKey& key, IRenderable* root, dxRender_Visual* visual,
                          CSkeletonX* skeleton, float ssa, float dist_sqr, uint32_t replicaRows)
 {
@@ -493,6 +515,7 @@ inline void observeRigid(const cordon_model_align::RigidKey& key, IRenderable* r
     g.open.rigid.push_back(RigidCandidate{key, root, visual, skeleton, nullptr, ssa, dist_sqr, replicaRows});
 }
 
+// Records one skinned leaf observation; ignored unless a healthy open view is collecting.
 inline void observeSkin(const cordon_model_align::SkinKey& key, IRenderable* root, dxRender_Visual* visual,
                         CSkeletonX* skeleton, float ssa, float dist_sqr, uint32_t replicaRows)
 {
@@ -618,6 +641,7 @@ inline void attachR4WorldPass(IRenderable* root, dxRender_Visual* visual, SPass*
     }
 }
 
+// Attaches matched-R4 pass flags to the newest hands observation for this visual.
 inline void attachR4HandsFlags(dxRender_Visual* visual, int8_t prio, int8_t strict, int8_t wmark)
 {
     if (!healthy() || !g.frameOpen)
@@ -635,6 +659,7 @@ inline void attachR4HandsFlags(dxRender_Visual* visual, int8_t prio, int8_t stri
     }
 }
 
+// Drops the warmup boot view without latching a failure; the boot pass never commits.
 inline void discardBootView()
 {
     collecting = false;
@@ -759,6 +784,7 @@ inline bool commit(uint32_t dev, uint32_t generation, int play, bool sampled,
                    bool r4Control)
 {
     using cordon_model_align::StreamKind;
+    // Drops raw open-view pointers on every commit exit, success or failure.
     struct OpenGuard
     {
         ~OpenGuard() { clearOpen(); }
@@ -1003,6 +1029,7 @@ inline const Committed* attach(uint32_t dev, uint32_t generation)
     return &g.committed;
 }
 
+// Emits the LEVELMODELSKIPCOUNT digest row for this device frame and generation; silent without a committed view.
 inline void logExcluded(uint32_t dev, uint32_t generation)
 {
     const Committed* view = attach(dev, generation);

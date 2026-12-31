@@ -2,7 +2,6 @@
 // ABI 14 source values for vk_collect, read where R4 reads them, once per view.
 // Read-only apart from the two steps R4's passes would keep state for
 // (CRenderTarget::collectPostState). Unset values are refused by the packer.
-// Author: Claude Sonnet 5.6 (claude-sonnet-5-6, Claude Code).
 
 #include "../../Include/level_display.h"
 #include "../../Include/level_view.h"
@@ -23,6 +22,7 @@ extern float ps_lens_flare_sun_blend; // xrRender_console.cpp
 
 namespace vk_display
 {
+// Resolves a display texture by name, cutting comma suffixes; null when refused.
 inline level_display::Image image(const char* name, bool expand565 = false)
 {
     string_path fixed;
@@ -33,6 +33,7 @@ inline level_display::Image image(const char* name, bool expand565 = false)
     return level_model_images::resolve(fixed, nullptr, expand565);
 }
 
+// Logs a refused display input once per unique line.
 inline void notDrawn(const char* what, const char* detail)
 {
     const std::string line = vk_not_drawn::line(what, detail);
@@ -40,6 +41,7 @@ inline void notDrawn(const char* what, const char* detail)
         Msg("%s", line.c_str());
 }
 
+// Collects the display source for one view: shafts, flare, sun disc, post chain.
 inline level_display::Source source(const level_view::View& view, CRender& renderer)
 {
     level_display::Source out;
@@ -121,6 +123,7 @@ inline level_display::Source source(const level_view::View& view, CRender& rende
 // The wallmark engine's marks, what R4 draws in CWallmarksEngine::Render(): once
 // per main view, because it also ages and clears them. A shader N7 does not know
 // keeps mode 0, which the packer refuses by name.
+// Collects this frame's wallmark batches once per main view; also ages them.
 inline void runtimeWallmarks(level_wallmark::Stream& out, CRender& renderer)
 {
     if (!renderer.Wallmarks)
@@ -173,6 +176,7 @@ inline void runtimeWallmarks(level_wallmark::Stream& out, CRender& renderer)
 }
 
 // The bullet tracers R4 draws in CLevel::OnRender, over the post-processed image.
+// Flags non-default tracer shaders for the packer.
 inline void tracers(level_display::Source& out)
 {
     if (!g_pGameLevel)
@@ -185,6 +189,7 @@ inline void tracers(level_display::Source& out)
     out.tracerImage = image(texture.c_str());
 }
 
+// Fills one view's display inputs; display, tracers and wallmarks only for main deferred views.
 inline void fill(level_view::View& view, CRender& renderer)
 {
     // Interactive play draws with height fog whatever the setting; the gate names height_fog_off.

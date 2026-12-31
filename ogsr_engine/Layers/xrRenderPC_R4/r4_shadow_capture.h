@@ -4,6 +4,7 @@
 namespace r4shadow {
 namespace {
 using Microsoft::WRL::ComPtr;
+// One shadow probe slot: staged GPU copies plus the frozen draw for comparison.
 struct Probe {
     frozen::Draw draw;
     unsigned ordinal = 0;
@@ -12,10 +13,13 @@ struct Probe {
     ComPtr<ID3D11Texture2D> original, before, after;
     std::string proof;
 };
+// Fixed probe table; ids index into it, see begin().
 std::array<Probe, 64> probes;
+// Throws on a failed capture step; record() converts it into a rejection.
 void check(bool value, const char* message) {
     if (!value) throw std::runtime_error(message);
 }
+// Copies a GPU buffer into a CPU-readable staging buffer.
 void stageBuffer(ID3D11DeviceContext* ctx, ID3D11Device* dev, ID3D11Buffer* src, ComPtr<ID3D11Buffer>& out) {
     D3D11_BUFFER_DESC desc{};
     src->GetDesc(&desc);
@@ -26,6 +30,7 @@ void stageBuffer(ID3D11DeviceContext* ctx, ID3D11Device* dev, ID3D11Buffer* src,
     check(SUCCEEDED(dev->CreateBuffer(&desc, nullptr, &out)), "buffer staging");
     ctx->CopyResource(out.Get(), src);
 }
+// Reads back a tightly packed width*height region through a map; throws on pitch mismatch.
 frozen::Bytes read(ID3D11DeviceContext* ctx, ID3D11Resource* src, size_t width, size_t height) {
     frozen::Bytes out(width * height);
     D3D11_MAPPED_SUBRESOURCE map{};
@@ -37,12 +42,14 @@ frozen::Bytes read(ID3D11DeviceContext* ctx, ID3D11Resource* src, size_t width, 
     check(valid, "row pitch");
     return out;
 }
+// Reads back a whole GPU buffer through a staging copy.
 frozen::Bytes readBuffer(ID3D11DeviceContext* ctx, ID3D11Buffer* src) {
     D3D11_BUFFER_DESC desc{};
     src->GetDesc(&desc);
     return read(ctx, src, desc.ByteWidth, 1);
 }
 }
+// Arms one probe for a frame and view; ignored unless the shadow proof env is set.
 void begin(unsigned id, unsigned frame, bool pip) {
     if (id >= probes.size() || !vkproof::active() || !frozen::enabled() ||
         r4freeze::environment(L"OGSR_VK_SHADOW") != L"1") return;
@@ -52,6 +59,7 @@ void begin(unsigned id, unsigned frame, bool pip) {
     p.draw.frame = frame;
     p.draw.view = pip ? 0 : 1;
 }
+// True when the probe slot is armed and awaiting its draw.
 bool wanted(unsigned id) { return id < probes.size() && probes[id].active; }
 void reject(unsigned id, const char* reason) {
     auto& p = probes[id];
@@ -105,6 +113,7 @@ bool record(unsigned id, const Inputs& in) {
         return true;
     } catch (const std::exception& e) { reject(id,e.what()); return false; }
 }
+// Captures the post-draw depth; rejects probes with no matching recorded draw.
 void after(unsigned id, ID3D11DeviceContext* ctx) {
     auto& p = probes[id];
     if (!p.pending) { reject(id,"unexpected post-draw"); return; }
@@ -112,6 +121,7 @@ void after(unsigned id, ID3D11DeviceContext* ctx) {
     p.pending = false;
     p.copied = true;
 }
+// Writes the frozen draw when depth changed, then frees the probe slot.
 void finish(unsigned id, ID3D11DeviceContext* ctx) {
     if (id >= probes.size()) return;
     auto& p = probes[id];
