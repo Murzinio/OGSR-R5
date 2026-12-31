@@ -1,8 +1,7 @@
 #pragma once
 // Animated UI textures (.seq) for the native Vulkan UI: file format and frame choice, as R4 reads
-// and picks them (CTexture::Load and CTexture::apply_seq, dx10SH_Texture.cpp). Standard library
+// and picks them (CTexture::Load and CTexture::apply_seq, SH_Texture.cpp). Standard library
 // only, covered by tests/test_vk_ui_seq.cpp.
-// Author: Claude Sonnet 5.6 (claude-sonnet-5-6, Claude Code)
 
 #include <cstddef>
 #include <cstdint>
@@ -13,6 +12,7 @@
 
 namespace vk_ui_seq
 {
+// One parsed .seq file: ordered frame names plus the per-frame duration.
 struct Sequence
 {
     bool cycled = false; // first line "cycled": play forward, then backward
