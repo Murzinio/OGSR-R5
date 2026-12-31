@@ -252,7 +252,9 @@ public:
 
     void u_calc_tc_noise(CBackend& cmd_list, Fvector2& p0, Fvector2& p1);
     void u_calc_tc_duality_ss(Fvector2& r0, Fvector2& r1, Fvector2& l0, Fvector2& l1);
+    // Compute the R4 duality coordinates from the collector's explicit output size in pixels.
     void u_calc_tc_duality_ss(float tw, float th, Fvector2& r0, Fvector2& r1, Fvector2& l0, Fvector2& l1);
+    // Advance post noise and compute its coordinates from the allocated noise image size in texels.
     void u_calc_tc_noise(u32 noiseWidth, u32 noiseHeight, Fvector2& p0, Fvector2& p1);
     // The Vulkan collector runs no R4 pass: what phase_luminance and phase_pp would compute and keep, once per main view.
     void collectPostState(level_display::Source& out, u32 noiseWidth, u32 noiseHeight);

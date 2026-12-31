@@ -725,6 +725,7 @@ public:
 
         *ppData = R->pointer();
         *pBytes = R->elapsed();
+        // Trace the requested include, its resolved VFS path and the parent data before the reader closes.
         if (trace) vkproof::includeFile(pFileName, resolved, pParentData, *ppData, *pBytes);
         return D3D_OK;
     }
@@ -897,6 +898,8 @@ HRESULT CRender::shader_compile(LPCSTR name, DWORD const* pSrcData, UINT SrcData
         for (const auto& option : defines)
             if (option.Name) vkproof::define(option.Name, option.Definition);
     }
+    // Associate cached or freshly compiled bytecode with its engine wrapper.
+    // The D3D shader handle is recorded separately and can be shared or absent.
     const auto record = [&](const void* data, size_t size, bool hit) {
         const void* hardware = pTarget[0] == 'v' ? static_cast<void*>(static_cast<SVS*>(result)->sh)
                                                 : pTarget[0] == 'g' ? static_cast<void*>(static_cast<SGS*>(result)->sh)
