@@ -1,6 +1,6 @@
 #pragma once
 
-// N7 M2 C: shared static-depth shadow HLSL for the native D3D12 level path.
+// Shared static-depth shadow HLSL for the native D3D12 level path.
 //
 // Standalone: C++ standard headers only, no engine or graphics includes,
 // no level_shadow.h dependency. The texts below are the single source the
@@ -15,8 +15,6 @@
 // coordinates with no extra bias and no precise; cutout UV is
 // (int2 uv + float2(tangent.w, binormal.w)) / 1024. Original text; no
 // engine shader is quoted here.
-//
-// Author -- Muse Spark 1.3 (T3 Code harness).
 
 #include <cstddef>
 #include <cstdint>
@@ -24,6 +22,7 @@
 namespace level_shadow
 {
 
+// b0 mirror: 68 bytes, transform then threshold.
 struct Constants
 {
     float transform[16]{};

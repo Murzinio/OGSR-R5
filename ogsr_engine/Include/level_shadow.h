@@ -1,7 +1,7 @@
 #pragma once
 
 #include "level_peaks.h"
-// N7 M2 portable shadow caster stream (B). Standalone standard C++20 header
+// Portable shadow caster stream. Standalone standard C++20 header
 // (C++ standard library + level_catalog.h only): no D3D/DXGI/Vulkan/engine
 // types appear here and neither level_view.h nor level_live.h is included by
 // this header. level_view.h includes this header instead and appends one
@@ -73,7 +73,6 @@
 // needs a valid pixel image with threshold in [0,1] and uvOffset 24; Trunk
 // and Still (Opaque) need image UINT32_MAX, alphaRef 0 and uvOffset 0 (the
 // layout still carries the UV, those paths just never consume it).
-// Author: Muse Spark 1.3 (Meta, T3 Code)
 
 #include <cmath>
 #include <cstdint>
@@ -86,8 +85,10 @@
 
 namespace level_shadow {
 
+// Depth family: opaque, or cutout sampling the regular-set UVs.
 enum class Mode : uint32_t { Opaque = 1, Cutout = 2 };
 
+// One static depth draw inside one cascade of one playback view.
 struct Static {
     uint32_t ordinal = 0;
     uint32_t visual = 0;
@@ -108,19 +109,23 @@ struct Static {
     bool lowered = false; // terrain_high caster: R4 shadow_direct_terrain draws it 0.1 lower
 };
 
+// Tree depth family: trunk, still, or alpha-tested branch.
 enum class TreeMode : uint32_t { Trunk = 1, Still = 2, Branch = 3 };
 
+// One 64-byte tree instance row (16 floats).
 struct Instance {
     float data[16]{};
 };
 static_assert(sizeof(Instance) == 64, "tree instance row must be 64 bytes");
 
+// One submitted tree depth draw.
 struct Tree {
     Static draw{};
     TreeMode kind = TreeMode::Trunk;
     std::vector<Instance> instances{};
 };
 
+// Stream wind table plus the waves-image selector.
 struct Wind {
     uint32_t image = UINT32_MAX;
     float direction = 0;
@@ -132,6 +137,7 @@ struct Wind {
     bool none = false;
 };
 
+// One shadow cascade: draws, wind, transforms and sizes.
 struct Cascade {
     float transform[16]{};
     uint32_t treeBatches = 0;
@@ -142,6 +148,7 @@ struct Cascade {
     std::vector<level_shadow_model::Draw> models{};
 };
 
+// One view's submitted shadow draws for one level generation.
 struct Stream {
     bool active = false;
     uint32_t generation = 0;
@@ -153,6 +160,7 @@ struct Stream {
     bool emptyCascades = false;
 };
 
+// Cascade spans, render-lod range, fit tolerance and layout words shared by select and validate.
 constexpr float kCascadeSpans[3] = {25.f, 60.f, 160.f};
 constexpr float kMinRenderLod = 0.01f;
 constexpr float kMaxRenderLod = 1.f;
@@ -348,6 +356,7 @@ inline bool resolveStatic(const level_catalog::Catalog& cat, uint32_t visual, in
     return true;
 }
 
+// Exact word equality of two static draws.
 inline bool sameStatic(const Static& a, const Static& b) noexcept {
     return a.ordinal == b.ordinal && a.visual == b.visual && a.material == b.material && a.vb == b.vb &&
            a.ib == b.ib && a.stride == b.stride && a.baseVertex == b.baseVertex &&
@@ -356,6 +365,7 @@ inline bool sameStatic(const Static& a, const Static& b) noexcept {
            a.alphaRef == b.alphaRef && a.uvOffset == b.uvOffset;
 }
 
+// Finite row-major orthographic fit for one span: column lengths match 2/span.
 inline bool validTransform(const float t[16], float span) noexcept {
     for (int i = 0; i < 16; ++i) {
         if (!std::isfinite(t[i]))
@@ -528,6 +538,7 @@ inline bool selectTree(const level_catalog::Catalog& cat, uint32_t visual, int32
     return true;
 }
 
+// True for a stream that needs no waves image.
 inline bool isDefaultWind(const Wind& w) noexcept {
     if (w.none || w.image != UINT32_MAX || w.direction != 0.f || w.velocity != 0.f)
         return false;
@@ -566,7 +577,6 @@ inline bool validWind(const Wind& w, uint32_t imageCount) noexcept {
 // trees-only, models-only, or a full mixed dense set, and it never checks
 // the orthographic projection: only cat.ready and a finite (not
 // necessarily orthographic) transform are required.
-// Author: Muse Spark 1.3 (Meta, T3 Code)
 inline bool validateDraws(const Cascade& c, const level_catalog::Catalog& cat, uint32_t imageCount,
                           bool inspectModels) noexcept {
     if (!cat.ready)
@@ -723,10 +733,12 @@ inline bool validateStream(const Stream& s, const level_catalog::Catalog& cat, u
 
 } // namespace detail
 
+// Fail-closed whole-stream check with full mesh and alpha rehash.
 inline bool validate(const Stream& s, const level_catalog::Catalog& cat, uint32_t imageCount) noexcept {
     return detail::validateStream(s, cat, imageCount, true);
 }
 
+// Fail-closed whole-stream check over immutable live data; model draws skip the rescans.
 inline bool validatePublished(const Stream& s, const level_catalog::Catalog& cat, uint32_t imageCount) noexcept {
     return detail::validateStream(s, cat, imageCount, false);
 }

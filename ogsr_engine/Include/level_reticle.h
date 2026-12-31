@@ -3,6 +3,10 @@
 #include "shader_stage.h"
 // Portable 3DSS reticle stream and CPU geometry helpers. The stock collector
 // uses the original VS vertices for the native scope-depth pass.
+// The scope draw is native-only: recordReticle returns before composition when
+// native-only is requested (r5_native_live.h), and an inactive stream is
+// skipped; the second view keeps its own targets while the lens samples the
+// fallback scope texture. Invalid streams fail validation.
 
 #include <algorithm>
 #include <array>
@@ -25,6 +29,7 @@ struct ScopeGrade
     float saturation;
 };
 
+// Geometry-branch words: mark cutoff, lens-scale gate, degeneracy floor, rim ratio, bezel width.
 inline constexpr float kMarkedUvXThreshold = 1.5f;
 inline constexpr float kFlagThreshold = 0.5f;
 inline constexpr float kScaleThreshold = 1.001f;
@@ -32,17 +37,20 @@ inline constexpr float kDegenerateUvDet = 1e-8f;
 inline constexpr float kUvToRimRatio = 0.5f / 0.48f;
 inline constexpr float kSusatBezelThick = 0.25f;
 
+// Two floats for UV and clip math.
 struct Vec2 {
     float x = 0.f;
     float y = 0.f;
 };
 
+// Three floats for positions and directions.
 struct Vec3 {
     float x = 0.f;
     float y = 0.f;
     float z = 0.f;
 };
 
+// Four floats for planes, params and homogeneous positions.
 struct Vec4 {
     float x = 0.f;
     float y = 0.f;
@@ -69,12 +77,14 @@ enum class Variant {
     Susat,    // 3dss_reticle_susat.gs
 };
 
+// Per-triangle verdict: dropped, kept, or lens-expanded.
 enum class Outcome {
     Discard,
     Pass,
     Expand,
 };
 
+// Which geometry rule decided the triangle.
 enum class Branch {
     InvalidInput,
     MarkedDiscard,
@@ -98,6 +108,7 @@ struct Params {
     float eyecupFitZ = 0.f;
 };
 
+// One triangle's verdict with its outputs for the caller.
 struct Result {
     Outcome outcome = Outcome::Discard;
     Branch branch = Branch::InvalidInput;
@@ -113,6 +124,7 @@ struct Result {
     Vec3 wPCenter{};
 };
 
+// Accepted/discarded/expanded triangle counts of one list.
 struct BatchStats {
     std::size_t inputTriangles = 0;
     std::size_t discarded = 0;
@@ -130,19 +142,23 @@ struct ClampRect {
     float v1 = -1.f;
 };
 
+// Both lanes are finite.
 inline bool isFiniteVec2(const Vec2& v) {
     return std::isfinite(v.x) && std::isfinite(v.y);
 }
 
+// All three lanes are finite.
 inline bool isFiniteVec3(const Vec3& v) {
     return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z);
 }
 
+// All four lanes are finite.
 inline bool isFiniteVec4(const Vec4& v) {
     return std::isfinite(v.x) && std::isfinite(v.y) &&
            std::isfinite(v.z) && std::isfinite(v.w);
 }
 
+// Every vertex lane is finite.
 inline bool isFiniteVertex(const Vertex& v) {
     return isFiniteVec4(v.hpos) && isFiniteVec2(v.tc0) &&
            isFiniteVec3(v.w_P) && isFiniteVec3(v.w_T) &&
@@ -151,14 +167,17 @@ inline bool isFiniteVertex(const Vertex& v) {
            isFiniteVec3(v.v_B) && isFiniteVec3(v.v_N);
 }
 
+// Clamps to [0,1].
 inline float saturate(float x) {
     return x < 0.f ? 0.f : (x > 1.f ? 1.f : x);
 }
 
+// True for a known geometry variant.
 inline bool validVariant(Variant v) {
     return v == Variant::Standard || v == Variant::Susat;
 }
 
+// Bezel mesh scale for one lens constant K; SUSAT keeps the eyepiece wall.
 inline float computeBezelMeshScale(Variant variant, float K) {
     if (variant == Variant::Susat) {
         // Constant physical wall thickness matching the 1:1 SUSAT eyepiece ring.
@@ -172,6 +191,7 @@ inline float computeBezelMeshScale(Variant variant, float K) {
     return K * (1.f + bezelExtra) * kUvToRimRatio;
 }
 
+// Scales a position about the triangle centre.
 inline Vec3 lerpScale3(const Vec3& center, const Vec3& v, float scale) {
     return Vec3{
         center.x + scale * (v.x - center.x),
@@ -180,6 +200,7 @@ inline Vec3 lerpScale3(const Vec3& center, const Vec3& v, float scale) {
     };
 }
 
+// Scales a homogeneous position about the centre.
 inline Vec4 lerpScale4(const Vec4& center, const Vec4& v, float scale) {
     return Vec4{
         center.x + scale * (v.x - center.x),
@@ -189,6 +210,7 @@ inline Vec4 lerpScale4(const Vec4& center, const Vec4& v, float scale) {
     };
 }
 
+// Barycentric blend of three positions.
 inline Vec3 bary3(float w0, const Vec3& a, float w1, const Vec3& b, float w2, const Vec3& c) {
     return Vec3{
         w0 * a.x + w1 * b.x + w2 * c.x,
@@ -197,6 +219,7 @@ inline Vec3 bary3(float w0, const Vec3& a, float w1, const Vec3& b, float w2, co
     };
 }
 
+// Barycentric blend of three homogeneous positions.
 inline Vec4 bary4(float w0, const Vec4& a, float w1, const Vec4& b, float w2, const Vec4& c) {
     return Vec4{
         w0 * a.x + w1 * b.x + w2 * c.x,
@@ -431,10 +454,12 @@ inline Vec2 clampSampleUv(const ClampRect& rect, Vec2 uv) {
 // Self-contained CPU payload consumed by DX12 composition. No borrowed GPU
 // pointers, no D3D11 readbacks, and no fabricated fallback geometry.
 
+// Stream caps: draws, vertices per draw and visited passes.
 inline constexpr std::size_t kMaxReticleDraws = 64u;
 inline constexpr std::size_t kMaxReticleVerticesPerDraw = 65535u;
 inline constexpr std::size_t kMaxReticleVisits = 256u;
 
+// Which pixel shader a draw needs.
 enum class PsVariant : std::uint8_t {
     Unknown = 0,
     Generic, // 3dss_reticle.ps
@@ -442,12 +467,14 @@ enum class PsVariant : std::uint8_t {
     Susat,   // 3dss_reticle_susat.ps (when t_base contains "susat")
 };
 
+// Where a draw's pixels come from.
 enum class SourceMap : std::uint8_t {
     None = 0,
     ScopeHudSorted2, // E[4] ($user$generic_combine_scope)
     ScopeHudSorted,  // E[2] ($user$generic_combine)
 };
 
+// Why a draw was refused from the stream.
 enum class RejectReason : std::uint8_t {
     None = 0,
     NullVisual,
@@ -465,6 +492,7 @@ enum class RejectReason : std::uint8_t {
     Reentry,
 };
 
+// Row-major 4x4 matrix for the CPU-side transforms.
 struct Mat4 {
     float m[16]{};
 };
@@ -492,6 +520,7 @@ struct R4Globals {
     std::array<Vec4, 8> eyecup{}; // PEC_C .. PEC_P
 };
 
+// One live scope draw: shaders, textures, matrices and the transformed vertices.
 struct Draw {
     std::uint32_t ordinal = 0;
     float sortKey = 0.f;
@@ -523,6 +552,7 @@ struct Draw {
     std::vector<std::pair<std::string, TextureIdentity>> r4Textures{};
 };
 
+// Harvest totals of one collection pass.
 struct Counts {
     std::uint32_t visited = 0;
     std::uint32_t skippedNonReticle = 0;
@@ -566,6 +596,7 @@ struct CoverageEstimate {
     bool hasCoverage = false;
 };
 
+// Live per-view scope export for one level generation, drawn only by the native path.
 struct Stream {
     R4Globals r4{};
     bool active = false;
@@ -594,9 +625,10 @@ struct Stream {
 
 // Whether a frame's rejected draws need a line in the log: only when their number or the last reason
 // differs from the line before. A frame without a rejection writes nothing and changes nothing, so a
-// draw that is rejected in some frames only can't fill the log (lead 499 A).
+// draw that is rejected in some frames only can't fill the log.
 class RejectionLog {
 public:
+    // True when this frame's rejections differ from the last logged line.
     bool shouldLog(const Stream& stream) {
         if (stream.counts.rejected == 0 ||
             (stream.counts.rejected == count_ && stream.lastReject == reason_ && stream.lastRejectDetail == detail_))
@@ -617,6 +649,7 @@ private:
 // including renderer resets within that level.
 class ThermalSightOmissions {
 public:
+    // True once per sight per level when a thermal omission must be logged.
     bool shouldLog(const Stream& stream, bool pupil, std::string_view sight) {
         if (!stream.r4.valid || !stream.exports.valid || pupil || sight.empty() ||
             !(stream.exports.param3.x >= 2.f && stream.exports.markNumber.x < 2.f))
@@ -637,6 +670,7 @@ private:
     std::vector<std::string> sights_;
 };
 
+// Every live export is finite.
 inline bool isFiniteShaderExports(const ShaderExports& e) {
     return isFiniteVec4(e.param1) && isFiniteVec4(e.param2) &&
            isFiniteVec4(e.param3) && isFiniteVec4(e.param4) &&
@@ -652,21 +686,25 @@ inline bool usesR4PixelShader(const Draw& d) {
          d.psName == "3dss_reticle" && d.sBase.name == "crosshair\\crosshair_elcan");
 }
 
+// True when the exports select the thermal sight path.
 inline bool requiresThermal(const ShaderExports& ex) {
     return ex.valid && isFiniteShaderExports(ex) &&
            ex.param3.x >= 2.f && ex.param3.x < 4.f && ex.markNumber.x < 2.f;
 }
 
+// True for the PN23/gauss sights on the generic thermal path.
 inline bool usesThermalPixelShader(const Draw& d, const ShaderExports& ex) {
     return d.gsVariant == Variant::Standard && d.psVariant == PsVariant::Generic &&
            d.psName == "3dss_reticle" && requiresThermal(ex) &&
            (d.sBase.name == "crosshair\\crosshair_pn23" || d.sBase.name == "crosshair\\crosshair_gauss");
 }
 
+// True for a standard-geometry generic-PS draw.
 inline bool isGenericDraw(const Draw& d) {
     return d.gsVariant == Variant::Standard && d.psVariant == PsVariant::Generic;
 }
 
+// IMAGE_TYPE words skipped by the s_inside wall overlay, plus nonzero FFP.
 inline constexpr std::int32_t kReticleTypeAcog = 3;
 inline constexpr std::int32_t kReticleTypeSpecter = 4;
 inline constexpr std::int32_t kReticleTypeScreen = 6;
@@ -679,6 +717,7 @@ inline bool insideSkippedByMode(std::int32_t reticleType, std::int32_t ffp) {
            ffp != 0;
 }
 
+// The texture carries complete immutable pixel data.
 inline bool hasValidTexturePayload(const TextureIdentity& tex) {
     return tex.hasData && tex.ownedPixels && !tex.ownedPixels->empty() &&
            tex.ownedPixels->size() == tex.byteSize &&
@@ -686,10 +725,12 @@ inline bool hasValidTexturePayload(const TextureIdentity& tex) {
            tex.hash != 0u;
 }
 
+// True when the inside overlay has valid pixels on a generic draw.
 inline bool canBindInsideTexture(const Draw& d) {
     return isGenericDraw(d) && hasValidTexturePayload(d.sInside);
 }
 
+// True when the stream holds a non-empty generic triangle list.
 inline bool hasEligibleGenericDraws(const Stream& s) {
     if (!s.active || s.draws.empty()) {
         return false;
@@ -702,6 +743,7 @@ inline bool hasEligibleGenericDraws(const Stream& s) {
     return false;
 }
 
+// CPU-side clip/NDC and pixel coverage of the emitted vertices.
 inline CoverageEstimate estimateCoverage(const std::vector<Vertex>& verts,
                                          std::uint32_t width,
                                          std::uint32_t height) {
@@ -767,6 +809,7 @@ inline CoverageEstimate estimateCoverage(const std::vector<Vertex>& verts,
     return c;
 }
 
+// All sixteen entries are finite.
 inline bool isFiniteMat4(const Mat4& mat) {
     for (float v : mat.m) {
         if (!std::isfinite(v)) {
@@ -776,6 +819,7 @@ inline bool isFiniteMat4(const Mat4& mat) {
     return true;
 }
 
+// Lowercase ASCII copy for texture-name matching.
 inline std::string toLowerAscii(std::string_view s) {
     std::string out;
     out.reserve(s.size());
@@ -803,10 +847,12 @@ inline void classifyShaderByTexture(std::string_view tBase, Variant& gsOut, PsVa
     psOut = isSusat ? PsVariant::Susat : (isPso ? PsVariant::Pso : PsVariant::Generic);
 }
 
+// Geometry shader name for one variant.
 inline const char* expectedGsName(Variant v) {
     return v == Variant::Susat ? "3dss_reticle_susat" : "3dss_reticle";
 }
 
+// Pixel shader name for one pixel variant.
 inline const char* expectedPsName(PsVariant v) {
     switch (v) {
         case PsVariant::Generic: return "3dss_reticle";
@@ -816,6 +862,7 @@ inline const char* expectedPsName(PsVariant v) {
     }
 }
 
+// Stable log name for one rejection reason.
 inline const char* rejectReasonName(RejectReason r) {
     switch (r) {
         case RejectReason::None:                return "none";
@@ -869,6 +916,7 @@ inline bool isBaseVsName(std::string_view vsName) {
            vs[10] >= '0' && vs[10] <= '4';
 }
 
+// True for a stock base or zwrite pass the collector leaves alone.
 inline bool isKnownBaseOrZwritePass(std::string_view vsName,
                                     std::string_view gsName,
                                     std::string_view psName) {
@@ -911,6 +959,7 @@ inline Mat4 mulMat4(const Mat4& a, const Mat4& b) {
 }
 
 // Mirrors HLSL mul(m, float4(p, 1)) under X-Ray's row-major / row-vector layout.
+// Row-vector point transform with implicit w = 1.
 inline Vec4 transformPos4(const Mat4& m, const Vec3& p) {
     return Vec4{
         p.x * m.m[0] + p.y * m.m[4] + p.z * m.m[8]  + m.m[12],
@@ -920,6 +969,7 @@ inline Vec4 transformPos4(const Mat4& m, const Vec3& p) {
     };
 }
 
+// Row-vector point transform dropping w.
 inline Vec3 transformPos3(const Mat4& m, const Vec3& p) {
     return Vec3{
         p.x * m.m[0] + p.y * m.m[4] + p.z * m.m[8]  + m.m[12],
@@ -928,6 +978,7 @@ inline Vec3 transformPos3(const Mat4& m, const Vec3& p) {
     };
 }
 
+// Row-vector direction transform (no translation).
 inline Vec3 transformDir3(const Mat4& m, const Vec3& d) {
     return Vec3{
         d.x * m.m[0] + d.y * m.m[4] + d.z * m.m[8],
@@ -1141,6 +1192,7 @@ inline bool completeCompiledStack(const Stream& stream, std::size_t compiledDraw
         counts.visited == std::uint64_t{counts.skippedNonReticle} + counts.draws;
 }
 
+// Publishes the accepted draws; on hybrid any refusal clears the stream, the count stays.
 inline void publishStream(Stream& s, bool keepAccepted = true) {
     auto drop = [&s](RejectReason reason, const std::string& detail) {
         s.active = false;
@@ -1172,6 +1224,7 @@ inline void publishStream(Stream& s, bool keepAccepted = true) {
     }
 }
 
+// FNV-1a digest of the stream shape and the emitted vertex positions.
 inline std::uint64_t digestStream(const Stream& s) {
     std::uint64_t h = 14695981039346656037ULL;
     auto mixBytes = [&h](const void* data, std::size_t len) {

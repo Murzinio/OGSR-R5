@@ -18,6 +18,7 @@
 
 namespace window_mode
 {
+// True when the -bg_window token is present on the command line.
 inline bool background()
 {
     static const bool enabled = [] {
@@ -35,6 +36,7 @@ inline bool background()
     return enabled;
 }
 
+// Parsed placement: requested once -window_pos or R5_WINDOW_POS is seen, valid only when it parsed.
 struct Position
 {
     bool requested = false;
@@ -43,8 +45,10 @@ struct Position
     int y = 0;
 };
 
+// Wide-string command-line and environment parsing helpers.
 namespace detail
 {
+// Parses one base-10 integer, advancing end past the parsed digits.
 inline bool integer(const wchar_t* text, const wchar_t** end, int& value)
 {
     if (!text || !end)
@@ -59,12 +63,14 @@ inline bool integer(const wchar_t* text, const wchar_t** end, int& value)
     return true;
 }
 
+// True when the whole text is a single integer.
 inline bool whole_integer(const wchar_t* text, int& value)
 {
     const wchar_t* end = nullptr;
     return integer(text, &end, value) && end && *end == 0;
 }
 
+// Parses an x,y pair such as R5_WINDOW_POS=10,20.
 inline bool pair(const wchar_t* text, int& x, int& y)
 {
     if (!text)
@@ -76,6 +82,7 @@ inline bool pair(const wchar_t* text, int& x, int& y)
 }
 } // namespace detail
 
+// Lazily parsed placement; unrequested (hence invalid) unless background mode is on.
 inline const Position& position()
 {
     static const Position parsed = [] {

@@ -1,13 +1,11 @@
 #pragma once
-// N7 M4 transparent reflection cubes v1 (B). Portable, standalone standard
-// C++20 header (standard library + level_texture.h + level_model_assets.h
-// only): six-face cube-map images for cheap transparent reflections. No
-// D3D/DXGI/DirectXTex/engine types appear here; the renderer-side resolver
-// (worker G, level_reflection_images.h) maps decoded DDS cube metadata onto
-// Cube. Hashes are FNV-1a 64-bit over the exact mip-major tight bytes (all
-// six faces at each mip, in increasing mip order),
-// matching level_model_surface::hashBytes.
-// Author: Muse Spark (Meta, T3 Code)
+// Portable, standalone standard C++20 header (standard library +
+// level_texture.h + level_model_assets.h only): six-face cube-map images for
+// cheap transparent reflections. No D3D/DXGI/DirectXTex/engine types appear
+// here; the renderer-side resolver maps decoded DDS cube metadata onto Cube.
+// Hashes are FNV-1a 64-bit over the exact mip-major tight bytes (all six
+// faces at each mip, in increasing mip order), matching
+// level_model_surface::hashBytes.
 
 #include <cstdint>
 #include <string>
@@ -33,6 +31,7 @@ struct Cube {
     std::vector<std::uint8_t> bytes{};
 };
 
+// Cube bounds: edge, levels, count and bytes.
 inline constexpr std::uint32_t maxEdge = 4096;
 inline constexpr std::uint32_t maxLevels = 13; // full chain of a 4096 edge
 inline constexpr std::uint32_t maxCubes = 32;
@@ -40,6 +39,7 @@ inline constexpr std::uint64_t maxCubeBytes = level_model_surface::maxImageBytes
 inline constexpr std::uint64_t maxCacheBytes = 256ULL << 20;
 inline constexpr std::size_t kFaceCount = 6;
 
+// Fail-closed cube check; rehash re-verifies the stored hash.
 inline bool validate(const Cube& cube, bool rehash) noexcept {
     try {
         if (!level_model_surface::validName(cube.name))

@@ -7,6 +7,7 @@
 
 namespace level_static_aref {
 
+// Static aref for main-view deferred graded native draws unless overridden.
 inline constexpr bool enabled(bool pip, bool native, bool deferred, bool graded,
     bool legacy, wchar_t overrideValue, bool live = true, bool synthetic = false) noexcept
 {
@@ -14,11 +15,13 @@ inline constexpr bool enabled(bool pip, bool native, bool deferred, bool graded,
         (live && !synthetic ? overrideValue != L'0' : overrideValue == L'1');
 }
 
+// Finite threshold inside 0..1.
 inline bool validThreshold(float threshold) noexcept
 {
     return std::isfinite(threshold) && threshold >= 0.f && threshold <= 1.f;
 }
 
+// Def_aref diagnostic family check, case-insensitive.
 inline bool candidate(std::string_view family, level_surface::Kind kind) noexcept
 {
     return kind == level_surface::Kind::Diagnostic &&

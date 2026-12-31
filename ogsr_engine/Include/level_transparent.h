@@ -1,5 +1,5 @@
 #pragma once
-// N7 M4 transparent stream contracts (level_transparent). Standalone standard
+// Transparent stream contracts (level_transparent). Standalone standard
 // C++20 header (C++ standard library + level_catalog.h + level_texture.h +
 // level_model_surface.h + level_shadow_model.h + level_reflection.h +
 // level_wallmark.h only): no D3D/DXGI/Vulkan/engine types appear here.
@@ -58,7 +58,6 @@
 // limits. Sharing meshes, images, cubes and normal tables across draws is
 // legal. No allocation, no I/O, no exceptions.
 //
-// Author: Muse Spark (Meta, T3 Code)
 
 #include <cmath>
 #include <cstddef>
@@ -80,7 +79,7 @@ namespace level_transparent {
 // The numeric values are the transparent family words, so they must never
 // change.
 enum class Family : std::uint32_t { Planes = 1, Environment = 2, Diffuse = 3, Collimator = 4, Lightmap = 5, Glass = 6, Scope = 7, DistortColour = 8, DistortMask = 9, DistortMaskAlpha = 10,
-    // M3 HUD sorted pairs (lead item 50). PdaScreen is reserved for the 3D PDA.
+    // HUD sorted pairs. PdaScreen is reserved for the 3D PDA.
     Condition = 11, ExoHealth = 12, LfoDot = 13, ExoScreen = 14, PdaScreen = 15 };
 
 // The families whose pixel stage needs only s_base and the stream words.
@@ -124,6 +123,7 @@ inline bool validateNormals(const Normals& normals, std::size_t rows, bool inspe
     return level_model_surface::hashBytes(normals.rows.data(), rows * sizeof(Normal)) == normals.hash;
 }
 
+// One transparent draw in submission order with its family words and payloads.
 struct Draw {
     std::uint32_t ordinal = 0;
     Family family{};
@@ -144,6 +144,7 @@ struct Draw {
     bool inverseFade = false; // model_distort_inv_0, colour only
 };
 
+// One view's sorted and distort draw lists for one level generation.
 struct Stream {
     bool active = false;
     std::uint32_t generation = 0;
@@ -169,9 +170,10 @@ struct Stream {
     float hudView[16]{};
 };
 
+// HUD depth-range ceiling for the sorted HUD list.
 inline constexpr float kHudMaxDepth = 0.02f;
 
-// Issue order inside one view (M3, Claude Sonnet 5.6). Priority-1 slices (S9)
+// Issue order inside one view. Priority-1 slices (S9)
 // and the sorted phase interleave with particle sprites; only glass (the
 // distortion mask) has to wait for the final sorted flush.
 // Pairs M3 added to classify(); hybrid keeps refusing them (lead 44A).
@@ -187,6 +189,7 @@ inline constexpr bool addedInM3(Family family, std::uint32_t influences) noexcep
 
 inline constexpr bool phaseMayIssue(bool glass, bool sortedFlushed) noexcept { return !glass || sortedFlushed; }
 
+// Draw cap per list, per view.
 inline constexpr std::uint32_t kMaxDraws = 4096u;
 
 // Exact-name classification of one VS/PS pairing for a mesh with the given
@@ -295,6 +298,7 @@ inline bool isScopeReticleDistort(std::string_view vs, std::string_view ps, std:
 
 namespace detail {
 
+// True when the model draw is the untouched default.
 inline bool isDefaultModel(const level_shadow_model::Draw& g) noexcept {
     if (g.ordinal != 0u || g.type != 0u || g.object != 0u || g.child != 0u || g.model != 0u)
         return false;
@@ -315,6 +319,7 @@ inline bool isDefaultModel(const level_shadow_model::Draw& g) noexcept {
     return !g.mesh && g.palette.empty() && !g.alpha && g.alphaRef == 0.f;
 }
 
+// True when the family accepts this mesh influence count.
 inline bool allowedInfluences(Family family, std::uint32_t influences) noexcept {
     switch (family) {
     case Family::Diffuse:
@@ -433,6 +438,7 @@ inline bool validateLightmapDraw(const Draw& d, const level_catalog::Catalog& ca
 
 } // namespace detail
 
+// Fail-closed whole-stream check; inspect=false keeps the per-draw path O(1).
 inline bool validate(const Stream& s, const float* vp, const level_catalog::Catalog& cat,
                      const level_texture::Catalog& textures, bool inspect) noexcept {
     try {

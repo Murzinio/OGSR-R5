@@ -1,6 +1,6 @@
 #pragma once
 
-// N6 M2 (A): shared skin diagnostic shader (native D3D12 + R4 D3D11).
+// Shared skin diagnostic shader (native D3D12 + R4 D3D11).
 // Standalone: C++ standard headers only, no engine or graphics includes.
 // The HLSL text is the single source both backends compile (entries
 // VSMain/PSMain, shader model 5.0, strictness + O3); the C++ Constants
@@ -9,7 +9,7 @@
 // the b1 cbuffer (current[128] then previous[128] bones, 12,288 bytes).
 // Each bone is 3 consecutive float4 rows uploaded exactly as fill_array
 // provides them: xyz dot the input plus w translation. Bone rows come from
-// B's level_skin.h (frozen N6 M2 interface, included unconditionally).
+// level_skin.h (frozen interface, included unconditionally).
 // No HLSL leaks outside the source string: the C++ side is plain
 // standard-layout data. HLSL note: every cbuffer member shares one global
 // scope, and b0 already declares previous (identical to rigid), so the
@@ -31,6 +31,7 @@
 namespace level_skin
 {
 
+// Forward skinned diagnostic shader (entries VSMain/PSMain); the HLSL below is the single source.
 inline constexpr char source[] = R"(
 cbuffer LevelSkinConstants : register(b0)
 {
@@ -151,6 +152,7 @@ PSOutput PSMain(VSOutput input)
 }
 )";
 
+// b0 mirror: view-projection, world, previous and draw id (208 bytes, rigid-compatible).
 struct Constants
 {
     float vp[16];
@@ -166,6 +168,7 @@ static_assert(offsetof(Constants, world) == 64, "world must start at 64");
 static_assert(offsetof(Constants, previous) == 128, "previous must start at 128");
 static_assert(offsetof(Constants, id) == 192, "id must start at 192");
 
+// b1 mirror: current then previous bone palettes, 128 bones each (12,288 bytes).
 struct Palettes
 {
     Bone current[128]{};
@@ -177,8 +180,8 @@ static_assert(sizeof(Palettes) == 12288, "level_skin::Palettes must be 12288 byt
 static_assert(offsetof(Palettes, current) == 0, "current must start at 0");
 static_assert(offsetof(Palettes, previous) == 6144, "previous must start at 6144");
 
-// N7 M1 deferred animated-model G-buffer variant (Worker C; N6 Worker K text
-// kept below for history). Compile ONLY as level_gbuffer::source + "\n" +
+// Deferred animated-model G-buffer variant (earlier draft note kept in the HLSL below).
+// Compile ONLY as level_gbuffer::source + "\n" +
 // level_model_shader::source + "\n" + deferredSource (entries
 // VSDeferred/PSDeferred, shader model 5.0, strictness + O3); never appended
 // to level_skin::source, which redeclares b0 LevelSkinConstants and the
@@ -204,7 +207,7 @@ static_assert(offsetof(Palettes, previous) == 6144, "previous must start at 6144
 // Original N6 Worker K note: three MRTs carried neutral calibration
 // constants ONLY (base RGB 0.5, gloss 0, hemi 0.5, material 0); real
 // per-draw material data arrived with this N7 variant.
-// Author: Muse Spark 1.3 (T3 Code).
+// Deferred variant prologue: the skin constants block, joined with the body below.
 inline constexpr char deferredHead[] = R"(
 cbuffer LevelSkinConstants : register(b0)
 {
@@ -231,6 +234,7 @@ cbuffer LevelSkinPalettes : register(b1)
 };
 
 )";
+// Deferred variant body: vertex through pixel stages, joined with the head above.
 inline constexpr char deferredBody[] = R"(
 struct VSInput
 {
@@ -430,10 +434,12 @@ float2 PSPnVelocity(VSOutput input) : SV_Target0
 }
 #endif
 )";
+// Joined deferred source; deferredSource aliases its text.
 inline constexpr auto deferredJoined =
     level_r4_aces_shader::join(deferredHead, deferredBody);
 inline constexpr auto& deferredSource = deferredJoined.text;
 
+// b0 mirror of the deferred variant: base words plus the view-rotation tail (256 bytes).
 struct DeferredConstants
 {
     float vp[16];
@@ -451,6 +457,7 @@ static_assert(offsetof(DeferredConstants, previous) == 128, "previous must start
 static_assert(offsetof(DeferredConstants, id) == 192, "id must start at 192");
 static_assert(offsetof(DeferredConstants, viewRotation) == 208, "viewRotation must start at 208");
 
+// Velocity-reconstruction constants: previous view-projection tail (320 bytes).
 struct PnVelocityConstants
 {
     DeferredConstants draw;

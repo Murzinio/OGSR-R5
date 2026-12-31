@@ -1,11 +1,11 @@
 #pragma once
 
-// N6 M1 (A): shared rigid-body diagnostic shader (native D3D12 + R4 D3D11).
+// Shared rigid-body diagnostic shader (native D3D12 + R4 D3D11).
 // Standalone: C++ standard headers only, no engine or graphics includes.
 // The HLSL text is the single source both backends compile (entries
 // VSMain/PSMain, shader model 5.0, strictness + O3); the C++ Constants
 // mirror the b0 cbuffer byte for byte (208 bytes).
-// The deferredSource below is the separate N6 G-buffer variant (Worker K):
+// The deferredSource below is the separate G-buffer variant:
 // compile ONLY as level_gbuffer::source + "\n" + deferredSource (entries
 // VSDeferred/PSDeferred, same flags); never appended to source. The C++
 // DeferredConstants mirror its b0 byte for byte (256 bytes).
@@ -16,6 +16,7 @@
 namespace level_rigid
 {
 
+// Forward diagnostic shader (entries VSMain/PSMain); the HLSL below is the single source.
 inline constexpr char source[] = R"(
 cbuffer LevelRigidConstants : register(b0)
 {
@@ -97,6 +98,7 @@ PSOutput PSMain(VSOutput input)
 }
 )";
 
+// b0 mirror: view-projection, world, previous and draw id (208 bytes).
 struct Constants
 {
     float vp[16];
@@ -135,7 +137,7 @@ static_assert(offsetof(Constants, id) == 192, "id must start at 192");
 // Original N6 Worker K note: three MRTs carried neutral calibration
 // constants ONLY (base RGB 0.5, gloss 0, hemi 0.5, material 0); real
 // per-draw material data arrived with this N7 variant.
-// Author: Muse Spark 1.3 (T3 Code).
+// Deferred G-buffer variant; compile only on top of the gbuffer and model sources.
 inline constexpr char deferredSource[] = R"(
 cbuffer LevelRigidConstants : register(b0)
 {
@@ -255,6 +257,7 @@ PSOutput PSDeferred(VSOutput input)
 }
 )";
 
+// b0 mirror of the deferred variant: base words plus the view-rotation tail (256 bytes).
 struct DeferredConstants
 {
     float vp[16];
