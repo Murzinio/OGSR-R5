@@ -2,21 +2,12 @@
 param([Parameter(Mandatory)][string]$Cold, [Parameter(Mandatory)][string]$Warm,
       [Parameter(Mandatory)][string]$Evidence,
       [switch]$Dump,
-      [ValidateSet(101,217,273)][int]$PreciseOffset,
       [string]$Exe='D:/Build/OGSR-vulkan-research/standalone/frozen/Release/frozen11.exe')
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 if ($env:OGSR_COLOUR_DUMP_BASE) { throw 'Unexpected colour dump override' }
 $gs=7276
-if ($PreciseOffset) {
-    $base="D:/Build/OGSR-vulkan-research/precise-$PreciseOffset"
-    if ([IO.Path]::GetFullPath($Cold) -ne [IO.Path]::GetFullPath("$base-cold") -or
-        [IO.Path]::GetFullPath($Warm) -ne [IO.Path]::GetFullPath("$base-warm")) { throw 'Wrong precision capture path' }
-    $gs=7572
-    python -B "$PSScriptRoot/verify_precise.py" $PreciseOffset
-} else {
-    python -B "$PSScriptRoot/verify_linked.py" $Cold $Warm
-}
+python -B "$PSScriptRoot/verify_linked.py" $Cold $Warm
 if ($LASTEXITCODE) { throw 'Linked proof failed' }
 New-Item -ItemType Directory -Path $Evidence | Out-Null
 Get-FileHash $Exe | ConvertTo-Json | Set-Content "$Evidence/binary.json"
