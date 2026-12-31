@@ -1,4 +1,4 @@
-// CPU DDS conversion for Vulkan UI uploads. GPT-6.2 Sol (Codex), December 2026.
+// CPU DDS conversion for Vulkan UI uploads.
 #pragma once
 
 #include <DirectXTex.h>
@@ -8,6 +8,7 @@
 
 namespace vk_ui
 {
+// Decoded UI image: dimensions plus tightly packed RGBA rows.
 struct Image
 {
     uint32_t width = 0;
@@ -15,8 +16,10 @@ struct Image
     std::vector<uint8_t> rgba;
 };
 
+// How the decoded texel is used: full color, font coverage, or font with inverted alpha.
 enum class ImageUse { color, font, inverseAlphaFont };
 
+// Decodes one 2D DDS into tightly packed RGBA. Rejects cubes, arrays and oversized images. Returns the decode status; the image is valid only on success.
 inline HRESULT DecodeDds(const uint8_t* bytes, size_t size, ImageUse use, Image& image)
 {
     DirectX::TexMetadata metadata{};
