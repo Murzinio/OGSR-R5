@@ -8,8 +8,6 @@
 
 #include "FidelityFX/host/ffx_fsr3.h"
 
-#include "pip_tracy_zones.h"
-
 IC bool pred_sp_sort(ISpatial* _1, ISpatial* _2)
 {
     const float d1 = _1->spatial.sphere.P.distance_to_sqr(Device.vCameraPosition);
@@ -170,7 +168,7 @@ void CRender::main_pass_dynamic(R_dsgraph_structure& dsgraph, bool fill_lights)
     std::sort(lstRenderables.begin(), lstRenderables.end(), pred_sp_sort);
 
     // Determine visibility for dynamic part of scene
-    if (dsgraph.phase == PHASE_NORMAL && !m_bRenderingPipScope)
+    if (dsgraph.phase == PHASE_NORMAL)
     {
         // update light-vis for current entity / actor
         CObject* O = g_pGameLevel->CurrentViewEntity();
@@ -256,7 +254,7 @@ void CRender::main_pass_dynamic(R_dsgraph_structure& dsgraph, bool fill_lights)
         }
     }
 
-    if (g_pGameLevel && g_hud && !m_bRenderingPipScope)
+    if (g_pGameLevel && g_hud)
     {
         if (dsgraph.phase == PHASE_NORMAL)
         {
@@ -302,17 +300,13 @@ void CRender::Render()
 
     constexpr float temporalCameraCutDistance = 5.f;
     constexpr float temporalCameraCutDirectionDot = 0.25f;
-    if (m_bRenderingPipScope)
-        ApplyPipScissor(cmd_list, true);
-
-    if (!m_bRenderingPipScope &&
-        (Device.vCameraPosition.distance_to_sqr(Device.vCameraPositionSaved) > _sqr(temporalCameraCutDistance) ||
-         Device.vCameraDirection.dotproduct(Device.vCameraDirectionSaved) < temporalCameraCutDirectionDot))
+    if (Device.vCameraPosition.distance_to_sqr(Device.vCameraPositionSaved) > _sqr(temporalCameraCutDistance) ||
+        Device.vCameraDirection.dotproduct(Device.vCameraDirectionSaved) < temporalCameraCutDirectionDot)
     {
         Target->ResetTemporalHistory();
     }
 
-    if (!m_bRenderingPipScope && (ps_r_pp_aa_mode == DLSS || ps_r_pp_aa_mode == FSR3 || ps_r_pp_aa_mode == TAA || ps_r2_ls_flags.test(R2FLAG_DBG_TAA_JITTER_ENABLE)))
+    if (ps_r_pp_aa_mode == DLSS || ps_r_pp_aa_mode == FSR3 || ps_r_pp_aa_mode == TAA || ps_r2_ls_flags.test(R2FLAG_DBG_TAA_JITTER_ENABLE))
     {
         const u32 renderWidth = Target->GetRenderWidth();
         const u32 renderHeight = Target->GetRenderHeight();
@@ -330,24 +324,16 @@ void CRender::Render()
     }
 
     {
-        RR_PIP_ZONE("rr_sky");
         PIX_EVENT(SKY_RENDER);
 
         cmd_list.ClearZB(Target->get_base_zb(), 1.0f, 0);
 
         const Fcolor color{}; // black
 
-        // PiP: motion vectors written into rt_Velocity are only consumed by TAA/DLSS/FSR3/
-        // DLSS-G, which never run in the scope pass, and the main pass clears and rewrites
-        // rt_Velocity itself. Leave the slot unbound and skip the clear (unbound MRT slots
-        // discard pixel shader writes).
-        const bool pip_mrt_trim = m_bRenderingPipScope && ps_r_3dss_pip_opt_mrt_trim;
-
         cmd_list.ClearRT(Target->rt_Generic_0->pRT, color);
-        if (!pip_mrt_trim)
-            cmd_list.ClearRT(Target->rt_Velocity->pRT, color);
+        cmd_list.ClearRT(Target->rt_Velocity->pRT, color);
 
-        Target->u_setrt(cmd_list, Target->rt_Generic_0, pip_mrt_trim ? ref_rt{} : Target->rt_Velocity, nullptr, nullptr, Target->rt_Base_Depth->pZRT[cmd_list.context_id]);
+        Target->u_setrt(cmd_list, Target->rt_Generic_0, Target->rt_Velocity, nullptr, nullptr, Target->rt_Base_Depth->pZRT[cmd_list.context_id]);
 
         cmd_list.set_CullMode(CULL_NONE);
         cmd_list.set_Stencil(FALSE);
@@ -365,41 +351,30 @@ void CRender::Render()
     // r_main.sync();
     // Main calc end
 
+    Target->phase_scene_prepare();
+
     {
-        RR_PIP_ZONE("rr_gbuffer");
+        PIX_EVENT(DEFER_PART0_SPLIT);
 
-        Target->phase_scene_prepare();
+        r_main.ensure_calculate_static();
+        r_main.wait_static();
 
-        {
-            RR_PIP_GPU_ZONE("rr_gpu_gbuffer");
+        r_main.calculate_dynamic();
 
-            PIX_EVENT(DEFER_PART0_SPLIT);
+        Target->phase_scene_begin(cmd_list);
+        dsgraph.r_dsgraph_render_graph_static(0);
 
-            r_main.ensure_calculate_static();
-            r_main.wait_static();
+        r_main.wait_dynamic();
 
-            r_main.calculate_dynamic();
-
-            Target->phase_scene_begin(cmd_list);
-            dsgraph.r_dsgraph_render_graph_static(0);
-
-            r_main.wait_dynamic();
-
-            dsgraph.r_dsgraph_render_graph_dynamic(0);
-        }
+        dsgraph.r_dsgraph_render_graph_dynamic(0);
     }
 
     // wait light export
-    {
-        RR_PIP_ZONE("rr_light_wait");
-        light_waiter.wait();
-    }
+    light_waiter.wait();
 
     const light_Package& LP_normal = Lights.package;
 
-    if (!m_bRenderingPipScope)
     {
-        RR_PIP_ZONE("rr_occq");
         PIX_EVENT(DEFER_TEST_LIGHT_VIS);
 
         //******* Occlusion testing of volume-limited light-sources
@@ -416,15 +391,13 @@ void CRender::Render()
 
     //******* Main render :: PART-1 (second)
     {
-        RR_PIP_ZONE("rr_scene_part1");
         PIX_EVENT(DEFER_PART1_SPLIT);
 
         // level
         Target->phase_scene_begin(cmd_list);
         dsgraph.r_dsgraph_render_lods();
-        if (Details && (!m_bRenderingPipScope || ps_r_3dss_pip_details))
+        if (Details)
             Details->Render(cmd_list);
-        if (!m_bRenderingPipScope)
         {
             {
                 PIX_EVENT(copy_zbuffer_scope);
@@ -448,40 +421,17 @@ void CRender::Render()
     }
 
     {
-        RR_PIP_ZONE("rr_copy_zbuffer");
         PIX_EVENT(copy_zbuffer);
 
-        // PiP: the copied depth is only read inside the scope pass by the puddle shader
-        // (SSLR, wet weather). Skip when no puddle can draw this pass - same conditions as
-        // the puddle loop in render_forward(). The main pass always needs the copy (TAA /
-        // DLSS / FSR3 input depth, DLSS-G capture), so it is untouched.
-        bool copy_zbuffer_needed = !m_bRenderingPipScope || !ps_r_3dss_pip_opt_skip_dead;
-        if (!copy_zbuffer_needed && ps_r2_ls_flags_ext.test(R2FLAGEXT_SSLR) && !fis_zero(g_pGamePersistent->Environment().wetness_factor))
-        {
-            const Fvector& cam_pos = Device.vCameraPositionSaved;
-            for (const auto& puddle : current_level_puddles)
-            {
-                if (cam_pos.distance_to_sqr(puddle.xform.c) <= PUDDLES_RENDER_RANGE_SQR && ViewBase.testSphere_dirty(puddle.xform.c, puddle.radius))
-                {
-                    copy_zbuffer_needed = true;
-                    break;
-                }
-            }
-        }
-
-        if (copy_zbuffer_needed)
-        {
-            ID3D11Resource* res{};
-            Target->get_base_zb()->GetResource(&res);
-            HW.get_context(cmd_list.context_id)->CopyResource(Target->rt_zbuffer->pSurface, res);
-            _RELEASE(res);
-        }
+        ID3D11Resource* res{};
+        Target->get_base_zb()->GetResource(&res);
+        HW.get_context(cmd_list.context_id)->CopyResource(Target->rt_zbuffer->pSurface, res);
+        _RELEASE(res);
     }
 
     // Wall marks
     if (Wallmarks)
     {
-        RR_PIP_ZONE("rr_wallmarks");
         PIX_EVENT(DEFER_WALLMARKS);
 
         Target->phase_wallmarks(cmd_list);
@@ -489,51 +439,23 @@ void CRender::Render()
     }
 
     {
-        //	Default: independent native r_rain.sync() per pass (4x sharper roof occlusion in PiP, 100% vanilla in main)
-        RR_PIP_ZONE("rr_rain");
+        //	TODO: DX10: Implement DX10 rain.
         PIX_EVENT(DEFER_RAIN);
-        if (!m_bRenderingPipScope && ps_r_3dss_pip_share_rain && m_bPipRainReady)
-        {
-            r_rain.apply_only(cmd_list);
-            m_bPipRainReady = false;
-        }
-        else
-        {
         r_rain.sync();
-            if (m_bRenderingPipScope)
-            {
-                m_bPipRainReady = (ps_r_3dss_pip_share_rain != 0) && r_rain.last_active;
-                ApplyPipScissor(cmd_list, true);
-            }
-        }
     }
 
-    // Directional light - fucking sun (default: independent native r_sun.sync() per pass for rock-solid global lighting)
+    // Directional light - fucking sun
     if (bSUN)
     {
-        RR_PIP_ZONE("rr_sun");
         PIX_EVENT(DEFER_SUN);
         stats.l_visible++;
-        if (!m_bRenderingPipScope && ps_r_3dss_pip_share_sun && m_bPipSunShadowsReady)
-        {
-            r_sun.accumulate_only(cmd_list);
-            r_sun.o.active = false;
-            m_bPipSunShadowsReady = false;
-        }
-        else
         {
             r_sun.sync();
-            if (m_bRenderingPipScope)
-            {
-                m_bPipSunShadowsReady = (ps_r_3dss_pip_share_sun != 0) && r_sun.last_active;
-                ApplyPipScissor(cmd_list, true);
-            }
         }
         Target->accum_direct_blend(cmd_list);
     }
 
     {
-        RR_PIP_ZONE("rr_emissive");
         PIX_EVENT(DEFER_SELF_ILLUM);
         Target->phase_accumulator(cmd_list);
 
@@ -547,7 +469,7 @@ void CRender::Render()
         cmd_list.set_CullMode(CULL_CCW);
         cmd_list.set_ColorWriteEnable();
 
-        if (!m_bRenderingPipScope && ps_r2_ls_flags.test(R2FLAG_SSFX_BLOOM))
+        if (ps_r2_ls_flags.test(R2FLAG_SSFX_BLOOM))
         {
             dsgraph.r_dsgraph_render_emissive(false);
 
@@ -562,8 +484,8 @@ void CRender::Render()
         }
     }
 
-    // Update incremental shadowmap-visibility solver (only in main pass!)
-    if (!m_bRenderingPipScope && !Lights_LastFrame.empty() && !ps_r2_ls_flags_ext.test(R2FLAGEXT_DISABLE_SMAPVIS))
+    // Update incremental shadowmap-visibility solver
+    if (!Lights_LastFrame.empty() && !ps_r2_ls_flags_ext.test(R2FLAGEXT_DISABLE_SMAPVIS))
     {
         ZoneScopedN("Lights_LastFrame/flushoccq");
 
@@ -587,44 +509,28 @@ void CRender::Render()
 
     // Lighting
     {
-        RR_PIP_ZONE("rr_lights");
-        {
-            RR_PIP_GPU_ZONE("rr_gpu_lights");
+        PIX_EVENT(DEFER_LIGHT);
 
-            PIX_EVENT(DEFER_LIGHT);
+        light_Package LP_normal_copy = LP_normal;
 
-            light_Package LP_normal_copy = LP_normal;
+        //LP_normal_copy.vis_update();
+        LP_normal_copy.sort();
 
-            //LP_normal_copy.vis_update();
-            LP_normal_copy.sort();
-
-            Target->phase_accumulator(cmd_list); // init accum here
-            render_lights(LP_normal_copy);
-        }
+        Target->phase_accumulator(cmd_list); // init accum here
+        render_lights(LP_normal_copy);
     }
 
     // Postprocess
     {
-        RR_PIP_ZONE("rr_combine");
         PIX_EVENT(DEFER_COMBINE);
         Target->phase_combine(cmd_list); // calls CRender::render_forward()
     }
 
-    {
-        RR_PIP_ZONE("rr_tail");
+    if (Details)
+        Details->Clear();
 
-        if (Details)
-            Details->Clear();
-
-        // wait occ results for next frame lights (only in main 68-deg pass!)
-        if (!m_bRenderingPipScope)
-        {
-        LP_normal.vis_update();
-        m_bPipScopeReady = false;
-        m_bPipSunShadowsReady = false;
-        m_bPipRainReady = false;
-        }
-    }
+    // wait occ results for next frame lights
+    LP_normal.vis_update();
 
     VERIFY(0 == mapDistort.size());
 }

@@ -59,32 +59,13 @@ class cl_custom_export final : public R_constant_setup
 {
     void setup(CBackend& cmd_list, R_constant* C) override
     {
-        if (is_s3ds_pip_params)
-        {
-            extern float g_3dss_pip_res_scale_eff;
-            extern float g_3dss_pip_lens_scale_eff; // [PiP okular v3] konsola albo config broni, z narastaniem
-            extern bool g_3dss_pip_optical;
-            const float ls = (ps_r_3dss_pip && ps_r_3dss_pip_3d_body) ? clampr(g_3dss_pip_lens_scale_eff, 1.0f, 2.5f) : 1.0f;
-            const Fvector4 val{
-                (ps_r_3dss_pip && ps_r_3dss_pip_3d_body) ? 1.f : 0.f,
-                ps_r_3dss_pip ? (g_3dss_pip_optical ? 2.f : 1.f) : 0.f, // 2 = true optical zoom (GA dynamic zoom): no digital zoom or parallax in the lens shader
-                ps_r_3dss_pip ? g_3dss_pip_res_scale_eff : 1.f,
-                ls
-            };
-            cmd_list.set_c(C, val);
-            return;
-        }
         cmd_list.set_c(C, shader_exports.get_custom_params(key));
     }
 
     shared_str key;
-    bool is_s3ds_pip_params{};
 
 public:
-    cl_custom_export(const shared_str& v)
-        : key(v)
-        , is_s3ds_pip_params(xr_strcmp(v.c_str(), "s3ds_pip_params") == 0)
-    {}
+    cl_custom_export(const shared_str& v) : key(v) {}
 };
 
 
@@ -975,9 +956,7 @@ void CRender::OnCameraUpdated(bool from_actor)
         {
             r_main.wait_static();
 
-            extern bool Is3dssZoomed;
-            extern float g_3dss_pip_fov;
-            if (!ShouldSkipRender() && !(ps_r_3dss_pip && Is3dssZoomed && g_3dss_pip_fov > 1.f))
+            if (!ShouldSkipRender())
             {
                 r_main.init();
                 r_main.calculate_static();
