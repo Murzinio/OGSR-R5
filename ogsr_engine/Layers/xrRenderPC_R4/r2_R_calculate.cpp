@@ -32,12 +32,14 @@ void render_main::calculate_static()
 {
     static_calc_frame = Device.dwFrame;
 
-    static_waiter = TTAPI->submit([] {
+    static_waiter = TTAPI->submit([this] {
         ZoneScoped;
 
         RImplementation.HOM.DispatchRender();
 
         auto& dsgraph_main = RImplementation.get_imm_context();
+        dsgraph_main.lstLODs.clear(); // left over if the last frame did not render (r_dsgraph_render_lods clears it)
+        dsgraph_main.lods_prepared = false;
 
         Device.Statistic->RenderCALC.Begin();
         dsgraph_main.r_pmask(true, true, true); // enable priority "0,1",+ capture wmarks
@@ -47,6 +49,12 @@ void render_main::calculate_static()
         dsgraph_main.marker++;
 
         RImplementation.main_pass_static(dsgraph_main);
+
+        wait_lods();
+
+        // The impostors are only drawn after the G-buffer part 0: prepare them in their own task, so the main thread does not wait for it in
+        // wait_static. Read by the main thread only after wait_static (this task has set it by then) and wait_lods.
+        lods_task = TTAPI->submit([] { RImplementation.get_imm_context().r_dsgraph_prepare_lods(); });
     });
 }
 
@@ -89,11 +97,19 @@ void render_main::wait_dynamic() const
         dynamic_waiter.wait();
 }
 
+void render_main::wait_lods() const
+{
+    if (lods_task.valid())
+        lods_task.wait();
+}
+
 void render_main::sync() const
 {
     // just to be safe
 
     wait_static();
+
+    //wait_lods(); // after wait_static: started by the static task
 
     wait_dynamic();
 }
@@ -436,8 +452,8 @@ void CRender::Calculate()
     if (m_bFirstFrameAfterReset)
         return;
 
-    // R4's snapshot also feeds R5 velocity, which reads the old bender words.
-    level_wind_motion::snapshotBenders(grass_shader_data, grass_shader_data_old);
+    // this frame's benders for the grass and tree shaders (and the same ones last frame)
+    g_pGamePersistent->GrassBendersFrame();
 
     const bool liveStatic = r5::liveStaticMode();
     // N6 M1 opaque control mirrors the native live task selection: no
@@ -589,5 +605,6 @@ void CRender::update_sector(xrXRC& Sectors_xrc, ISpatial* S) const
         const auto& entity_pos = S->spatial_sector_point();
         const auto sector_id = detect_sector(Sectors_xrc, entity_pos);
         S->spatial_updatesector(sector_id);
+        S->spatial.last_sector_check_pos = entity_pos;
     }
 }

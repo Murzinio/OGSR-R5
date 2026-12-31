@@ -257,6 +257,7 @@ void CHW::CreateSwapChain2(HWND hw)
     _RELEASE(swapchain);
 
     R_CHK(m_pSwapChain->SetMaximumFrameLatency(2));
+    m_swapchain_waited = false;
     m_frameLatencyWaitableObject = m_pSwapChain->GetFrameLatencyWaitableObject();
 }
 
@@ -272,9 +273,6 @@ void CHW::CreateDevice(HWND m_hWnd)
 
     //	Warning: Desc.Description is wide string
     Msg("* Selected GPU [vendor:%X]-[device:%X]: %S", Desc.VendorId, Desc.DeviceId, Desc.Description);
-
-    Caps.id_vendor = Desc.VendorId;
-    Caps.id_device = Desc.DeviceId;
 
     const bool UseDXDBG = !!strstr(Core.Params, "-dxdbg");
 
@@ -443,6 +441,7 @@ void CHW::CreateDevice(HWND m_hWnd)
     {
         r5_audit::ToolScope tool("tracy");
         profiler_ctx = TracyD3D11Context(pDevice, pContext);
+        gpu_zones::create();
     }
 
     SetFullscreenState(psDeviceFlags.test(rsFullscreen));
@@ -524,7 +523,10 @@ void CHW::DestroyDevice()
     }
 
     if (!nativeOnly)
+    {
+        gpu_zones::destroy();
         r5::resetYard11();
+    }
     extern unsigned r5TaaPasses, r5OtherPasses;
     Msg("R5AA taa=%u other=%u", r5TaaPasses, r5OtherPasses);
     r5_audit::frameEnd(r5_audit::Phase::Shutdown);
@@ -627,6 +629,12 @@ void CHW::DestroyDevice()
     _SHOW_REF("refCount:m_pSwapChain", m_pSwapChain);
     if (!(usingR5() && r5::gpuMayBeBusy())) // its buffers may still be written
         _RELEASE(m_pSwapChain);
+
+    if (m_frameLatencyWaitableObject)
+    {
+        CloseHandle(m_frameLatencyWaitableObject);
+        m_frameLatencyWaitableObject = nullptr;
+    }
 
     for (auto& id : d3d_contexts_pool)
     {
@@ -785,27 +793,18 @@ bool CHW::ThisInstanceIsGlobal() const
     return this == &HW;
 }
 
-void CHW::WaitOnSwapChain() const 
+void CHW::WaitOnSwapChain()
 { 
-    if (!m_frameLatencyWaitableObject)
+    // https://learn.microsoft.com/en-us/windows/uwp/gaming/reduce-latency-with-dxgi-1-3-swap-chains
+    // Every successful wait takes a present-queue slot and only Present gives it back, so wait at most once per presented frame:
+    // a frame that waited but did not present (window inactive, device lost) would otherwise eat a slot and the next waits would block forever.
+    if (m_swapchain_waited || !m_frameLatencyWaitableObject)
         return;
-    // https://learn.microsoft.com/en-us/windows/win32/api/synchapi/nf-synchapi-waitforsingleobject
 
-    /*
-       [in] dwMilliseconds
+    m_swapchain_waited = true;
 
-       If dwMilliseconds is zero, the function does not enter a wait state if the object is not signaled; it always returns immediately.
-    */
-
-    while (true)
-    {
-        const DWORD status = WaitForSingleObject(m_frameLatencyWaitableObject, 0);
-        if (status == WAIT_OBJECT_0) break;
-        if (status != WAIT_TIMEOUT) FATAL("Frame latency wait failed %lu", GetLastError());
-        // Issue X86 PAUSE or ARM YIELD instruction to reduce contention between
-        // hyper-threads
-        YieldProcessor();
-    }
+    // Blocking wait (no spinning). The timeout only guards against a hung GPU / lost signal
+    WaitForSingleObjectEx(m_frameLatencyWaitableObject, 1000, TRUE);
 }
 
 void CHW::DumpVideoMemoryUsage() const
@@ -1191,6 +1190,7 @@ void CHW::PresentSwapChain(u32 syncInterval, u32 flags)
         }
 #endif
         R_CHK(result);
+        OnPresent();
         r5::LevelLivePresent live{};
         if (r5::takeLivePresent(live))
         {
@@ -1237,7 +1237,8 @@ void CHW::PresentSwapChain(u32 syncInterval, u32 flags)
     }
     {
         r5_audit::PresentScope presenting;
-        R_CHK(m_pSwapChain->Present(syncInterval, flags));
+        CHK_DX(m_pSwapChain->Present(syncInterval, flags));
+        OnPresent();
     }
     level_ui_bridge::bypassPresent();
 }

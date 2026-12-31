@@ -276,6 +276,7 @@ void render_sun::calculate()
 }
 
 namespace { bool r4attach_sun_rendered[R__NUM_SUN_CASCADES] = {}; }
+constexpr const char* gpu_zone_sun[]{"SUN_CASCADE_0", "SUN_CASCADE_1", "SUN_CASCADE_2"};
 
 void render_sun::render()
 {
@@ -295,14 +296,14 @@ void render_sun::render()
 
     // Render shadow-map
     const auto render_cascade = [&](const u32 cascade_ind) {
-        // TracyD3D11Zone(HW.profiler_ctx, "render_sun::render_cascade");
-
         auto& dsgraph = RImplementation.get_context(contexts_ids[cascade_ind]);
 
         const bool bNormal = dsgraph.mapNormalCount > 0 || dsgraph.mapMatrixCount > 0;
         r4attach_sun_rendered[cascade_ind] = bNormal;
         if (bNormal)
         {
+            GPU_ZONE_STR(dsgraph.cmd_list, gpu_zone_sun_cascade, gpu_zone_sun[cascade_ind]);
+
             RImplementation.Target->phase_smap_direct(dsgraph.cmd_list, sun, cascade_ind);
             dsgraph.cmd_list.set_xform_world(Fidentity);
             dsgraph.cmd_list.set_xform_view(Fidentity);
@@ -376,8 +377,6 @@ void render_sun::flush()
 
 void render_sun::accumulate_cascade(u32 cascade_ind)
 {
-    // TracyD3D11Zone(HW.profiler_ctx, "render_sun::accumulate_cascade");
-
     auto& dsgraph = RImplementation.get_context(contexts_ids[cascade_ind]);
     r4casters::accumulation(contexts_ids[cascade_ind]);
 

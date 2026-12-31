@@ -37,4 +37,7 @@ REM Why core.longpaths=true: on long checkout paths the clone silently skipped
 REM two headers (paths over MAX_PATH) and the build failed later.
 git clone -c core.longpaths=true --branch release-FSR3-3.1.2-DX11-Native-API --depth 1 https://github.com/OGSR/FidelityFX-SDK.git 3rd_party\Src\FidelityFX-SDK\FidelityFX-SDK
 
+RD /s /q 3rd_party\Src\tracy\tracy
+git clone --branch master --depth 1 https://github.com/xrSimpAI/tracy.git 3rd_party\Src\tracy\tracy
+
 pause

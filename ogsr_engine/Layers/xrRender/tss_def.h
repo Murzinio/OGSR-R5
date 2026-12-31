@@ -46,7 +46,6 @@ public:
         for (const State& s : States)
             f(s.type, s.v1, s.v2, s.v3);
     }
-    IDirect3DStateBlock9* record();
     void UpdateState(dx10State& state) const;
     void UpdateDesc(D3D_RASTERIZER_DESC& desc) const;
     void UpdateDesc(D3D_DEPTH_STENCIL_DESC& desc) const;

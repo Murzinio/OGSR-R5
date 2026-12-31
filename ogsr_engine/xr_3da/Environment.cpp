@@ -163,8 +163,34 @@ CEnvironment::~CEnvironment()
     destroy_mixer();
 }
 
+// Until 2026-12-15 a descriptor taken out of use here, by a weather effect or by a forced weather (scripts force one each game hour) kept its
+// sky textures for the session: ~18 MB a descriptor, 233 sky textures in the weather configs (agent/engine_REVIEW_memory.md F4)
+void CEnvironment::release(CEnvDescriptor* d)
+{
+    if (d && std::ranges::find(m_released, d) == m_released.end())
+        m_released.push_back(d);
+}
+
+void CEnvironment::unload_released()
+{
+    for (CEnvDescriptor* d : m_released)
+    {
+        const bool in_use = d == Current[0] || d == Current[1] || (b_wfx && (d == wfx_end_desc[0] || d == wfx_end_desc[1]));
+        if (!in_use)
+            d->on_unload();
+    }
+    m_released.clear();
+}
+
 void CEnvironment::Invalidate()
 {
+    release(Current[0]);
+    release(Current[1]);
+    if (b_wfx)
+    {
+        release(wfx_end_desc[0]);
+        release(wfx_end_desc[1]);
+    }
     b_wfx = false;
     Current[0] = nullptr;
     Current[1] = nullptr;
@@ -311,8 +337,11 @@ bool CEnvironment::SetWeatherFX(const shared_str& name)
         // sort wfx envs
         std::sort(CurrentWeather->begin(), CurrentWeather->end(), sort_env_pred);
 
+        release(Current[0]);
+        release(Current[1]);
         Current[0] = C0;
         Current[1] = C1;
+        unload_released();
 #ifdef WEATHER_LOGGING
         Msg("Starting WFX: '%s' - %3.2f sec. GameTime: %3.2f", *name, wfx_time, fGameTime);
         for (EnvIt l_it = CurrentWeather->begin(); l_it != CurrentWeather->end(); l_it++)
@@ -335,6 +364,10 @@ bool CEnvironment::SetWeatherFXFromTime(const shared_str& name, const float time
     if (!res)
         return false;
     wfx_time -= time;
+    // Effect is resumed mid-way (after loading a save): pick its keyframes for the real time,
+    // otherwise the sky would blend from the pre-effect state to whatever keyframe is current.
+    if (time > 0.f)
+        SelectEnvs(CurrentWeather, Current[0], Current[1], fGameTime);
 #ifdef WEATHER_LOGGING
     Msg("Started WFX from time[%3.2f]: '%s' - %3.2f sec", time, *name, wfx_time);
     for (EnvIt l_it = CurrentWeather->begin(); l_it != CurrentWeather->end(); l_it++)
@@ -345,11 +378,18 @@ bool CEnvironment::SetWeatherFXFromTime(const shared_str& name, const float time
 
 void CEnvironment::StopWeatherFX()
 {
+    // wfx_end_desc is only valid while an effect is playing: scripts may call this after a forced SetWeather already dropped the effect.
+    if (!b_wfx)
+        return;
+
     VERIFY(CurrentCycleName.size());
     b_wfx = false;
     SetWeather(CurrentName, false);
+    release(Current[0]);
+    release(Current[1]);
     Current[0] = wfx_end_desc[0];
     Current[1] = wfx_end_desc[1];
+    unload_released();
 #ifdef WEATHER_LOGGING
     Msg("WFX - end. Weather: '%s' Desc: '%s'/'%s' GameTime: %3.2f", CurrentWeatherName.c_str(), Current[0]->m_identifier.c_str(), Current[1]->m_identifier.c_str(), fGameTime);
 #endif
@@ -406,6 +446,7 @@ void CEnvironment::SelectEnvs(float gt)
         VERIFY(!bWFX);
         // first or forced start
         SelectEnvs(CurrentWeather, Current[0], Current[1], gt);
+        unload_released();
         m_last_weather_shift = Device.dwFrame;
         g_pGameLevel->OnChangeCurrentWeather(Current[0]->m_identifier.c_str());
     }
@@ -708,4 +749,57 @@ void CEnvironment::SetWeatherNext(const shared_str& name)
     }
     EnvVec* NextWeather = &it->second;
     SelectEnv(NextWeather, Current[1], fGameTime);
+}
+
+shared_str CEnvironment::GetCurrentEnvCycle(const u32 idx) const
+{
+    const CEnvDescriptor* env = idx < 2 ? Current[idx] : nullptr;
+    if (!env)
+        return {};
+
+    for (const auto& [name, cycle] : WeatherCycles)
+        if (std::find(cycle.begin(), cycle.end(), env) != cycle.end())
+            return name;
+
+    return {};
+}
+
+shared_str CEnvironment::GetCurrentEnvId(const u32 idx) const
+{
+    const CEnvDescriptor* env = idx < 2 ? Current[idx] : nullptr;
+    return env ? env->m_identifier : shared_str{};
+}
+
+bool CEnvironment::RestoreWeatherEnvs(const shared_str& target, const shared_str& cycle0, const shared_str& id0, const shared_str& cycle1, const shared_str& id1)
+{
+    const auto find_env = [this](const shared_str& cycle_name, const shared_str& id) -> CEnvDescriptor* {
+        const auto cycle = WeatherCycles.find(cycle_name);
+        if (cycle == WeatherCycles.end())
+            return nullptr;
+        const auto env = std::find_if(cycle->second.begin(), cycle->second.end(), [&id](const CEnvDescriptor* e) { return e->m_identifier == id; });
+        return env != cycle->second.end() ? *env : nullptr;
+    };
+
+    const auto target_it = WeatherCycles.find(target);
+    CEnvDescriptor* env0 = find_env(cycle0, id0);
+    CEnvDescriptor* env1 = find_env(cycle1, id1);
+    if (target_it == WeatherCycles.end() || !env0 || !env1)
+        return false;
+
+    Invalidate();
+
+    CurrentName = target_it->first;
+    PrevWeatherName = cycle0;
+    CurrentWeatherName = target_it->first;
+    CurrentWeather = &target_it->second;
+
+    Current[0] = env0;
+    Current[1] = env1;
+    env0->on_prepare();
+    env1->on_prepare();
+
+    m_last_weather_shift = Device.dwFrame;
+    g_pGameLevel->OnChangeCurrentWeather(Current[0]->m_identifier.c_str());
+
+    return true;
 }

@@ -6,7 +6,9 @@ Grass history row by GPT-6.2 Sol (Codex, T3 Code), following the restoration by 
 
 This repository holds the original OGSR and the R5 renderers with their tests, tools and documentation. This page lists the deliberate changes to OGSR code or build files that aren't part of a renderer, and general changes that were left out on purpose. Every such change in the code has a short comment that says why it is there.
 
-Add a row in the same commit as the change. Base revision: `034e05a`.
+Add a row in the same commit as the change. Current upstream base: `49d57a775` (original base: `034e05a`).
+
+The three common fixes were carried onto the current upstream base by gpt-6.2-sol (Codex) in `c25b5a6b8`, `1f3572bb8` and `2a70a0083`.
 
 ## Kept
 
