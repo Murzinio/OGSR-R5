@@ -75,6 +75,7 @@
 
 namespace gamevk
 {
+// Owns deferred lighting pipelines and per-slot resources for resolving the recorded G-buffer.
 class DeferredLighting
 {
 public:
@@ -86,7 +87,9 @@ public:
     // created so far before rethrowing. Display pipelines for the swapchain
     // format are built lazily in record() (per-format, cached).
     DeferredLighting(VkPhysicalDevice physical, VkDevice device, vk_game::Log log);
+    // Releases the owned resources after the caller has retired their GPU use.
     ~DeferredLighting();
+    // Keep a single owner for this object's Vulkan resources.
     DeferredLighting(const DeferredLighting&) = delete;
     DeferredLighting& operator=(const DeferredLighting&) = delete;
 

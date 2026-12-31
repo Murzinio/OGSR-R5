@@ -29,6 +29,7 @@ class Textures;
 constexpr uint32_t kGrassDrawId = 0x40000000u; // | batch ordinal
 constexpr uint32_t kLodDrawId = 0x50000000u;   // | LOD group ordinal
 
+// Borrows the grass and impostor inputs used to record the geometry pass.
 struct GrassInputs
 {
     const vk_frame::Meadow* meadow = nullptr;
@@ -47,6 +48,7 @@ struct GrassInputs
     VkCullModeFlags lodCull = VK_CULL_MODE_BACK_BIT;
 };
 
+// Groups the colour and depth attachment views supplied by the caller.
 struct GrassTargets // one extent; colours in COLOR_ATTACHMENT_OPTIMAL, depth in DEPTH_STENCIL_ATTACHMENT_OPTIMAL
 {
     const Target* id = nullptr;
@@ -55,13 +57,16 @@ struct GrassTargets // one extent; colours in COLOR_ATTACHMENT_OPTIMAL, depth in
     const Target* depth = nullptr;
 };
 
+// Owns grass and impostor pipelines and the buffers used during their recording.
 class GrassPass
 {
 public:
     // mipBias: r__tf_mipbias, for smp_linear (the LOD normal/hemi image); R4
     // applies it to every sampler (dx10SamplerStateCache.cpp:33).
     GrassPass(VkPhysicalDevice physical, VkDevice device, float mipBias);
+    // Releases the owned resources after the caller has retired their GPU use.
     ~GrassPass();
+    // Keep a single owner for this object's Vulkan resources.
     GrassPass(const GrassPass&) = delete;
     GrassPass& operator=(const GrassPass&) = delete;
 

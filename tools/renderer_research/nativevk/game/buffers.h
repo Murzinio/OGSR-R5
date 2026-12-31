@@ -9,12 +9,14 @@
 
 namespace gamevk
 {
+// Raises a Vulkan error with the operation name when a checked call fails.
 inline void require(VkResult result, const char* operation)
 {
     if (result != VK_SUCCESS)
         throw std::runtime_error(std::string(operation) + ": " + string_VkResult(result));
 }
 
+// Prefers a compatible memory type with all requested extra flags, then falls back to the first type meeting the required flags.
 inline uint32_t memoryType(const VkPhysicalDeviceMemoryProperties& properties, uint32_t valid,
     VkMemoryPropertyFlags required, VkMemoryPropertyFlags preferred = 0)
 {
@@ -49,13 +51,17 @@ inline uint32_t mappedMemoryType(const VkPhysicalDeviceMemoryProperties& propert
     return memoryType(properties, valid, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT, VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
 }
 
+// Owns a persistently mapped buffer and its allocation. The caller must retire GPU access before replacing or freeing it.
 struct MappedBuffer
 {
+    // Starts with an empty buffer on the supplied device. Destruction clears the allocation.
     explicit MappedBuffer(VkDevice device) : device(device) {}
     ~MappedBuffer() { clear(); }
+    // Keep a single owner for this object's Vulkan resources.
     MappedBuffer(const MappedBuffer&) = delete;
     MappedBuffer& operator=(const MappedBuffer&) = delete;
 
+    // Unmaps and destroys the allocation after its callers have finished using it.
     void clear()
     {
         if (mapped) vkUnmapMemory(device, memory);
@@ -69,6 +75,7 @@ struct MappedBuffer
 
     // cpuReads: the CPU reads this buffer after the GPU wrote it. Every such read
     // follows a wait for that work, a barrier to the host stage and invalidate().
+    // Grows the mapping after callers retire prior access. Allocation failure propagates as an exception.
     void ensure(const VkPhysicalDeviceMemoryProperties& properties, VkDeviceSize bytes, VkBufferUsageFlags usage,
         bool cpuReads = false)
     {
@@ -96,6 +103,7 @@ struct MappedBuffer
         capacity = size;
     }
 
+    // Makes writes to noncoherent mapped memory visible to the device.
     void flush() const
     {
         if (coherent || !memory) return; // ensure(0) allocates nothing
@@ -105,6 +113,7 @@ struct MappedBuffer
         require(vkFlushMappedMemoryRanges(device, 1, &range), "vkFlushMappedMemoryRanges(upload)");
     }
 
+    // Refreshes the CPU mapping for noncoherent memory after the GPU writes have retired.
     void invalidate() const
     {
         if (coherent || !memory) return; // ensure(0) allocates nothing

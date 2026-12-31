@@ -82,6 +82,7 @@ constexpr VkDeviceSize kLightsBytes =
     throw std::runtime_error(message);
 }
 
+// Throws with the lighting validation message when an input contract fails.
 void check(bool ok, const char* message)
 {
     if (!ok)
@@ -101,6 +102,7 @@ struct RebuiltLighting
     level_lighting::Direct direct{};
 };
 
+// Rebuilds the packet lighting values used to construct the resolve constants.
 RebuiltLighting rebuildLighting(const vk_game::DeferredPacket& packet)
 {
     check(packet.generation != 0, "Vulkan DeferredLighting zero packet generation");
@@ -249,6 +251,7 @@ void renderFullscreen(VkCommandBuffer cmd, VkImageView attachment, VkExtent2D ex
 }
 } // namespace
 
+// Owns shared pipelines and separate descriptor and upload storage for each frame slot.
 struct DeferredLighting::State
 {
     // Per retired frame slot: the only mutable resources of this class. The
@@ -256,6 +259,7 @@ struct DeferredLighting::State
     // and descriptor updates below never race an in-flight submission.
     struct Slot
     {
+        // Initializes the upload buffers for one slot on the owning device.
         explicit Slot(VkDevice owner)
             : constants(owner), lights(owner)
         {
@@ -271,6 +275,7 @@ struct DeferredLighting::State
         bool used = false;
     };
 
+    // Constructs independent slot state for each frame in flight.
     template <size_t... I>
     static std::array<Slot, Ui::slotCount> makeSlots(VkDevice device, std::index_sequence<I...>)
     {
@@ -304,6 +309,7 @@ struct DeferredLighting::State
     VkPipeline fogPipeline = VK_NULL_HANDLE;
     std::unordered_map<VkFormat, VkPipeline> displayPipelines;
 
+    // Creates the shared GPU resources and cleans up if construction throws.
     State(VkPhysicalDevice phys, VkDevice dev, vk_game::Log callback)
         : physical(phys), device(dev), log(callback),
         slots(makeSlots(dev, std::make_index_sequence<Ui::slotCount>()))
@@ -324,6 +330,7 @@ struct DeferredLighting::State
         }
     }
 
+    // Destroys the lighting resources after their submitted work has retired.
     ~State()
     {
         // Caller contract: the device is idle for this instance when the last
@@ -331,6 +338,7 @@ struct DeferredLighting::State
         destroyAll();
     }
 
+    // Releases slot and shared resources, including objects created before a failure.
     void destroyAll() noexcept
     {
         for (const auto& entry : displayPipelines)
@@ -403,6 +411,7 @@ struct DeferredLighting::State
         }
     }
 
+    // Creates the layouts, shader modules and pipelines used by deferred lighting.
     void createStatic()
     {
         // Accum pass: b0 constants, id (R32_UINT), albedoGloss, positionData
@@ -532,6 +541,7 @@ struct DeferredLighting::State
         displayFragmentStage = psDisplayStage;
     }
 
+    // Creates a descriptor set layout from the lighting pass's binding table.
     VkDescriptorSetLayout makeSetLayout(const VkDescriptorSetLayoutBinding* bindings, uint32_t count)
     {
         VkDescriptorSetLayoutCreateInfo info{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO};
@@ -543,12 +553,14 @@ struct DeferredLighting::State
         return layout;
     }
 
+    // Uses the size of the fixed binding table as the descriptor count.
     template <size_t N>
     VkDescriptorSetLayout makeSetLayout(const VkDescriptorSetLayoutBinding (&bindings)[N])
     {
         return makeSetLayout(bindings, static_cast<uint32_t>(N));
     }
 
+    // Creates a pipeline layout for one lighting descriptor set.
     VkPipelineLayout makeLayout(VkDescriptorSetLayout setLayout)
     {
         VkPipelineLayoutCreateInfo info{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
@@ -586,6 +598,7 @@ struct DeferredLighting::State
         return info;
     }
 
+    // Writes the image descriptor at the specified lighting binding.
     void write(VkDescriptorSet set, uint32_t binding, VkDescriptorType type,
         const VkDescriptorImageInfo* image)
     {
@@ -598,6 +611,7 @@ struct DeferredLighting::State
         vkUpdateDescriptorSets(device, 1, &write, 0, nullptr);
     }
 
+    // Writes the buffer descriptor at the specified lighting binding.
     void write(VkDescriptorSet set, uint32_t binding, VkDescriptorType type,
         const VkDescriptorBufferInfo* buffer)
     {
@@ -610,6 +624,7 @@ struct DeferredLighting::State
         vkUpdateDescriptorSets(device, 1, &write, 0, nullptr);
     }
 
+    // Prepares the slot's bindings and records the lighting resolve using the frame's recorded attachments.
     void record(const vkwsi::Frame& frame, LightTargets& targets,
         const vk_game::DeferredPacket& packet, const level_view::Atmosphere& atmosphere,
         VkImageView idView, VkImageView environment0, VkImageView environment1,

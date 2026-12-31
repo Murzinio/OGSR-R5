@@ -45,6 +45,7 @@ Target::Target(VkPhysicalDevice physical, VkDevice device, VkFormat format, uint
     }
     catch (...)
     {
+        // Release resources already created before propagating a failed allocation or view creation.
         release();
         throw;
     }

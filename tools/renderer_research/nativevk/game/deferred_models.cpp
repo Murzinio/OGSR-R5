@@ -115,18 +115,21 @@ constexpr VkFormat kDepthFormat = VK_FORMAT_D32_SFLOAT;
     throw std::runtime_error(message);
 }
 
+// Throws with the model pass diagnostic when its contract fails.
 void check(bool ok, const char* message)
 {
     if (!ok)
         fail(message);
 }
 
+// Rejects nonfinite shader constants before copying them into the upload buffer.
 void checkFinite(const float* values, size_t count, const char* message)
 {
     for (size_t i = 0; i < count; ++i)
         check(std::isfinite(values[i]), message);
 }
 
+// Rounds a byte offset up to the requested buffer alignment.
 VkDeviceSize alignUp(VkDeviceSize value, VkDeviceSize alignment)
 {
     return (value + alignment - 1) & ~(alignment - 1);
@@ -206,6 +209,7 @@ struct DynamicOffsetPack
     uint32_t offsets[4] = {};
 };
 
+// Orders dynamic offsets according to the rigid or skinned descriptor layout.
 constexpr DynamicOffsetPack packDynamicOffsets(bool skinFamily, uint32_t b0,
     uint32_t b1, uint32_t b2, uint32_t b3) noexcept
 {
@@ -246,6 +250,7 @@ VkShaderModule createShaderModule(VkDevice device, const uint32_t (&words)[N])
     return module;
 }
 
+// Pairs one shader module and entry point with its Vulkan stage.
 VkPipelineShaderStageCreateInfo shaderStage(VkShaderStageFlagBits stageBit,
     VkShaderModule module, const char* entry)
 {
@@ -282,6 +287,7 @@ void fillB0(uint8_t* dst, const float* vp, const uint32_t* worldWords,
     std::memcpy(dst, &b0, sizeof(b0));
 }
 
+// Writes the model draw's b2 parameters for the selected view and hands mode.
 void fillB2(uint8_t* dst, const vk_game::DeferredModelBinding& binding,
     const float* view, bool hands)
 {
@@ -310,6 +316,7 @@ void fillB2(uint8_t* dst, const vk_game::DeferredModelBinding& binding,
     std::memcpy(dst, &b2, sizeof(b2));
 }
 
+// Writes the model draw's b3 parameters to the upload block.
 void fillB3(uint8_t* dst, const vk_game::DeferredModelBinding& binding)
 {
     ModelPnConstants b3{};
@@ -324,6 +331,7 @@ void fillB3(uint8_t* dst, const vk_game::DeferredModelBinding& binding)
 }
 } // namespace
 
+// Owns model pipelines and per-slot uniforms and descriptors for prepared streams.
 struct DeferredModels::State
 {
     // Per retired frame slot: the only mutable resources of this class. The
@@ -332,6 +340,7 @@ struct DeferredModels::State
     // race an in-flight submission.
     struct Slot
     {
+        // Creates an empty uniform arena for one frame slot.
         explicit Slot(VkDevice owner) : uniforms(owner) {}
 
         MappedBuffer uniforms; // b0/b2/b3 segments, flushed after fill
@@ -345,6 +354,7 @@ struct DeferredModels::State
         uint32_t nextStream = 0; // streams record exactly once, in order
     };
 
+    // Constructs separate uniform and descriptor state for each in-flight slot.
     template <size_t... I>
     static std::array<Slot, Ui::slotCount> makeSlots(VkDevice device, std::index_sequence<I...>)
     {
@@ -376,6 +386,7 @@ struct DeferredModels::State
     VkPipeline n7RigidTriangle = VK_NULL_HANDLE;
     VkPipeline n7SkinTriangle = VK_NULL_HANDLE;
     VkDescriptorPool pools[Ui::slotCount] = {};
+    // Tracks the descriptor and set capacity needed by prepared model streams.
     struct PoolCapacity
     {
         uint32_t sets = 0;
@@ -398,6 +409,7 @@ struct DeferredModels::State
     VkPipeline skinPatch = VK_NULL_HANDLE;
     VkPipeline skinHudFlat = VK_NULL_HANDLE;
 
+    // Builds the model pass against the borrowed sampler and the selected pipeline style.
     State(VkPhysicalDevice phys, VkDevice dev, vk_game::Log callback, VkSampler borrowedSampler,
         const DeferredModelStyle& modelStyle)
         : physical(phys), device(dev), log(callback), sampler(borrowedSampler), style(modelStyle),
@@ -425,6 +437,7 @@ struct DeferredModels::State
         }
     }
 
+    // Releases pass resources after the owner has retired model draws.
     ~State()
     {
         // Caller contract: the device is idle for this instance when the last
@@ -432,6 +445,7 @@ struct DeferredModels::State
         destroyAll();
     }
 
+    // Destroys partially or fully initialized model GPU state.
     void destroyAll() noexcept
     {
         if (rigidTriangle)
@@ -514,6 +528,7 @@ struct DeferredModels::State
 
     // M1 (modes 1-9) and N7 (modes 10-12) shift textures and samplers differently.
     static uint32_t textureBinding(bool n7) { return n7 ? 16u : 4u; }
+    // Selects the sampler binding that matches the selected shader layout.
     static uint32_t samplerBinding(bool n7) { return n7 ? 48u : 16u; }
 
     // Exactly the reflected deferred-model bindings: dynamic constant blocks
@@ -551,6 +566,7 @@ struct DeferredModels::State
         return layout;
     }
 
+    // Creates the pipeline layout for a model descriptor set.
     VkPipelineLayout makeLayout(VkDescriptorSetLayout setLayout)
     {
         VkPipelineLayoutCreateInfo info{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
@@ -714,6 +730,7 @@ struct DeferredModels::State
         return pipeline;
     }
 
+    // Builds shared shaders, layouts and pipeline variants for the model pass.
     void createStatic()
     {
         rigidSetLayout = makeSetLayout(false, false);
@@ -812,6 +829,7 @@ struct DeferredModels::State
         return stages;
     }
 
+    // Prepares draw records for the rigid stream using its resident geometry and material bindings.
     void prepareRigid(const vkwsi::Frame& frame, const vk_game::FlatScene& scene,
         const vk_game::DeferredPacket& packet, const DeferredModelAssets& assets,
         const Stream& stream, PreparedStream& out) const
@@ -1021,6 +1039,7 @@ struct DeferredModels::State
         vkUpdateDescriptorSets(device, count, writes, 0, nullptr);
     }
 
+    // Validates and prepares the draw streams and their slot-local bindings before recording.
     void prepare(const vkwsi::Frame& frame, const vk_game::FlatScene& scene,
         const vk_game::DeferredPacket& packet, const DeferredModelAssets& assets,
         const Stream (&streams)[kStreamCount])
@@ -1201,6 +1220,7 @@ struct DeferredModels::State
         }
     }
 
+    // Records one prepared model stream in its original draw order.
     void record(const vkwsi::Frame& frame, uint32_t stream)
     {
         const VkCommandBuffer cmd = frame.cmd;

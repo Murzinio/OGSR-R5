@@ -103,6 +103,7 @@ static_assert(offsetof(level_surface::DeferredConstants, wetness) == 252,
     throw std::runtime_error(message);
 }
 
+// Throws with the surface validation diagnostic when a contract fails.
 void check(bool ok, const char* message)
 {
     if (!ok)
@@ -151,6 +152,7 @@ struct VertexInputState
     uint32_t attributeCount = 0;
 };
 
+// Builds the vertex bindings and attributes for the selected tree and hemi UV layout.
 constexpr VertexInputState makeVertexInput(bool tree, bool hemiUv)
 {
     VertexInputState state{};
@@ -188,12 +190,14 @@ constexpr VertexInputState makeVertexInput(bool tree, bool hemiUv)
     return state;
 }
 
+// Checks that a vertex binding uses the expected index, stride and rate.
 constexpr bool sameBinding(const VkVertexInputBindingDescription& a,
     uint32_t binding, uint32_t stride, VkVertexInputRate rate)
 {
     return a.binding == binding && a.stride == stride && a.inputRate == rate;
 }
 
+// Checks one vertex attribute against the expected shader location and buffer layout.
 constexpr bool sameAttr(const VkVertexInputAttributeDescription& a,
     uint32_t location, uint32_t binding, VkFormat format, uint32_t offset)
 {
@@ -326,6 +330,7 @@ VkPipeline makeSurfacePipeline(VkDevice device,
 }
 } // namespace
 
+// Owns the level surface pipelines and slot-local draw bindings while borrowing level textures.
 struct DeferredSurface::State
 {
     // Per prepared draw ordinal: the immutable-for-frame descriptor set,
@@ -350,6 +355,7 @@ struct DeferredSurface::State
     // submission.
     struct Slot
     {
+        // Initializes the upload storage for one frame slot.
         explicit Slot(VkDevice owner)
             : constants(owner)
         {
@@ -367,6 +373,7 @@ struct DeferredSurface::State
         bool recorded = false;
     };
 
+    // Constructs independent binding and upload storage for the in-flight slots.
     template <size_t... I>
     static std::array<Slot, Ui::slotCount> makeSlots(VkDevice device, std::index_sequence<I...>)
     {
@@ -411,6 +418,7 @@ struct DeferredSurface::State
     VkShaderModule psArefR4Module = VK_NULL_HANDLE;
     std::array<VkPipeline, 5> r4Pipelines{};
 
+    // Builds the surface pass against the borrowed level textures and material table.
     State(VkPhysicalDevice phys, VkDevice dev, vk_game::Log callback, const Textures& tex,
         uint32_t texCount, const std::vector<level_surface::Binding>& bindingList,
         const std::vector<uint32_t>& offsetList)
@@ -463,6 +471,7 @@ struct DeferredSurface::State
         }
     }
 
+    // Releases the pass after draws using its state have retired.
     ~State()
     {
         // Caller contract: the device is idle for this instance when the
@@ -470,6 +479,7 @@ struct DeferredSurface::State
         destroyAll();
     }
 
+    // Destroys shared and slot-local Vulkan objects, including partially initialized state.
     void destroyAll() noexcept
     {
         if (pipelineUv28Aref)
@@ -564,6 +574,7 @@ struct DeferredSurface::State
         setLayout = VK_NULL_HANDLE;
     }
 
+    // Builds the surface shaders and pipeline variants against their descriptor layouts.
     void createStatic()
     {
         // One shared set layout: the draw constants at binding 0 (vertex and
@@ -855,6 +866,7 @@ struct DeferredSurface::State
         slot.poolCapacity = capacity;
     }
 
+    // Resolves material inputs and prepares constants and descriptors for this frame slot.
     void prepare(const vkwsi::Frame& frame, const vk_game::FlatScene& scene,
         const vk_game::DeferredPacket& packet, const vk_frame::StaticExtra* extra, const vk_frame::Wind* wind)
     {
@@ -1133,6 +1145,7 @@ struct DeferredSurface::State
         }
     }
 
+    // Checks the prepared slot and records the surface draws with their selected geometry streams.
     void record(const vkwsi::Frame& frame, VkBuffer geometry, VkBuffer treeInstances,
         const DeferredSurface::DrawBuffers* rows, uint32_t count, bool r4State)
     {

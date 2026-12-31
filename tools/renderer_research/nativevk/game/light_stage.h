@@ -17,11 +17,15 @@
 
 namespace gamevk
 {
+// Owns the shadow and light accumulation passes for a single frame slot.
 class LightStage
 {
 public:
+    // Initializes the slot's caster and accumulation passes on the supplied device.
     LightStage(VkPhysicalDevice physical, VkDevice device);
+    // Releases the owned resources after the caller has retired their GPU use.
     ~LightStage();
+    // Keep a single owner for this object's Vulkan resources.
     LightStage(const LightStage&) = delete;
     LightStage& operator=(const LightStage&) = delete;
 

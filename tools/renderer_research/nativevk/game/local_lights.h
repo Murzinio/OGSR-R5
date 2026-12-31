@@ -20,6 +20,7 @@ namespace gamevk
 class Target;
 class Textures;
 
+// Borrows the G-buffer, lighting constants and shadow views consumed by the accumulation pass.
 struct LocalLightInputs
 {
     const float* view = nullptr;       // 16 floats, row-major, row vectors
@@ -56,13 +57,16 @@ struct LocalLightInputs
     VkImageView position = VK_NULL_HANDLE;   // RGBA16F: oct normal, view depth, surface word
 };
 
+// Owns the local-light accumulation pipelines and the resources reused by their recorder.
 class LocalLightPass
 {
 public:
     // additive: record() adds to out, which must be in
     // COLOR_ATTACHMENT_OPTIMAL, instead of replacing its content.
     LocalLightPass(VkPhysicalDevice physical, VkDevice device, bool additive = false);
+    // Releases the owned resources after the caller has retired their GPU use.
     ~LocalLightPass();
+    // Keep a single owner for this object's Vulkan resources.
     LocalLightPass(const LocalLightPass&) = delete;
     LocalLightPass& operator=(const LocalLightPass&) = delete;
 

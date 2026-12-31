@@ -9,6 +9,7 @@ namespace gamevk
 {
 namespace
 {
+// Validates and lays out the incoming geometry buffer sets before allocation.
 vk_level::Plan planned(const vk_frame::LevelBuffers& source)
 {
     vk_level::Plan plan;

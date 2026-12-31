@@ -31,6 +31,7 @@ struct Constants
 static_assert(sizeof(Constants) == 800);
 }
 
+// Owns the grass pipelines, descriptors and upload buffers used by one pass.
 struct GrassPass::State
 {
     VkPhysicalDevice physical;
@@ -43,11 +44,13 @@ struct GrassPass::State
     VkPipeline none{}, back{}, lodNone{}, lodBack{};
     MappedBuffer constants, drawIds, vertices, indices, instances, lodVertices, lodIndices;
 
+    // Captures the Vulkan devices used to build grass resources.
     State(VkPhysicalDevice physical, VkDevice device)
         : physical(physical), device(device), constants(device), drawIds(device), vertices(device), indices(device),
           instances(device), lodVertices(device), lodIndices(device)
     {
     }
+    // Destroys grass resources after the caller has retired their submissions.
     ~State()
     {
         if (none) vkDestroyPipeline(device, none, nullptr);
@@ -60,6 +63,7 @@ struct GrassPass::State
         if (linearWrap) vkDestroySampler(device, linearWrap, nullptr);
     }
 
+    // Builds a grass pipeline for the specified face culling mode.
     VkPipeline createPipeline(VkCullModeFlags cull) const
     {
         const VkVertexInputBindingDescription bindings[2]{
@@ -80,6 +84,7 @@ struct GrassPass::State
         return graphicsPipeline(device, desc);
     }
 
+    // Builds the impostor LOD pipeline variant for the specified culling mode.
     VkPipeline createLodPipeline(VkCullModeFlags cull) const
     {
         const VkVertexInputBindingDescription bindings[1]{{0, kLodStride, VK_VERTEX_INPUT_RATE_VERTEX}};
@@ -100,6 +105,7 @@ struct GrassPass::State
         return graphicsPipeline(device, desc);
     }
 
+    // Creates the shared layouts, samplers and shader pipelines using the level's mip bias.
     void create(float mipBias)
     {
         vkGetPhysicalDeviceMemoryProperties(physical, &memory);
@@ -282,6 +288,7 @@ struct GrassPass::State
         vkUpdateDescriptorSets(device, 6, writes.data(), 0, nullptr);
     }
 
+    // Records the grass and impostor batches against the supplied attachments.
     uint32_t record(VkCommandBuffer command, const GrassInputs& in, const GrassTargets& targets, VkAttachmentLoadOp load,
         uint32_t* lodDraws)
     {

@@ -18,6 +18,7 @@ namespace gamevk
 class LevelGpu;
 class Textures;
 
+// Borrows the geometry, material and caster inputs for recording a shadow pass.
 struct CasterInputs
 {
     const vk_frame::Wind* wind = nullptr; // required when a graph has trees
@@ -28,6 +29,7 @@ struct CasterInputs
     const Textures* frameImages = nullptr;   // by Frame::images index; may be null
 };
 
+// Pairs the depth attachment with the information needed to record one shadow target.
 struct CasterTarget
 {
     const vk_frame::CasterGraph* graph;
@@ -37,11 +39,15 @@ struct CasterTarget
     uint32_t edge;
 };
 
+// Owns the pipelines and scratch resources for recording caster depth into one or more targets.
 class CasterRecorder
 {
 public:
+    // Creates a recorder on the supplied Vulkan device.
     CasterRecorder(VkPhysicalDevice physical, VkDevice device);
+    // Releases the owned resources after the caller has retired their GPU use.
     ~CasterRecorder();
+    // Keep a single owner for this object's Vulkan resources.
     CasterRecorder(const CasterRecorder&) = delete;
     CasterRecorder& operator=(const CasterRecorder&) = delete;
 

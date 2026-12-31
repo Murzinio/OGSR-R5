@@ -10,6 +10,7 @@ namespace gamevk
 {
 inline vk_game::Log biasLog = nullptr;
 
+// Logs the sampler bias when the value changes for a pass on the render thread.
 inline void logBias(const char* pass, float mipBias)
 {
     static std::map<std::string, float> logged; // render thread only

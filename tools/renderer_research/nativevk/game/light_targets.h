@@ -82,6 +82,7 @@
 
 namespace gamevk
 {
+// Owns the lighting planes and optional readbacks for one slot and its prepared frame serial.
 class LightTargets
 {
 public:
@@ -100,7 +101,9 @@ public:
     // Throws "Vulkan LightTargets requires a valid device" / "... valid
     // physical device" for null handles, before any Vulkan call is made.
     LightTargets(VkPhysicalDevice physical, VkDevice device, vk_game::Log log);
+    // Releases the owned resources after the caller has retired their GPU use.
     ~LightTargets();
+    // Keep a single owner for this object's Vulkan resources.
     LightTargets(const LightTargets&) = delete;
     LightTargets& operator=(const LightTargets&) = delete;
 
@@ -121,6 +124,7 @@ public:
 
     // True when planes already exist at this exact extent (caller fast path).
     bool matches(uint32_t width, uint32_t height) const;
+    // Reports the allocated plane extent in pixels.
     uint32_t width() const;
     uint32_t height() const;
     // kUnboundSlot until the first successful prepare().
@@ -161,6 +165,7 @@ public:
     // (consecutive clears or load-op writes of the same plane, which dynamic
     // rendering never orders implicitly). Both fail closed before recording.
     void toSampled(VkCommandBuffer cmd, Plane plane);
+    // Transitions the requested plane back to colour attachment access for another pass.
     void toAttachment(VkCommandBuffer cmd, Plane plane);
 
     // Copies the scene plane (the composited sky and clouds) into an image the

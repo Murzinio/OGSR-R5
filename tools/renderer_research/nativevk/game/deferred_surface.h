@@ -68,6 +68,7 @@
 
 namespace gamevk
 {
+// Prepares and records level-surface draws using borrowed terrain textures and slot-local bindings.
 class DeferredSurface
 {
 public:
@@ -100,7 +101,9 @@ public:
         vk_game::Log log, const Textures& textures, uint32_t textureCount,
         const std::vector<level_surface::Binding>& bindings,
         const std::vector<uint32_t>& uvOffsets);
+    // Releases the owned resources after the caller has retired their GPU use.
     ~DeferredSurface();
+    // Keep a single owner for this object's Vulkan resources.
     DeferredSurface(const DeferredSurface&) = delete;
     DeferredSurface& operator=(const DeferredSurface&) = delete;
 

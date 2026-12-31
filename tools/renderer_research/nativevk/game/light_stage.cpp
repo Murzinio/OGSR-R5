@@ -18,6 +18,7 @@ LightStage::~LightStage() = default;
 VkImage LightStage::record(VkCommandBuffer command, const CasterInputs& casters, LocalLightInputs accumulation,
     VkExtent2D extent, const std::function<void(VkCommandBuffer, const Target&)>& emissive)
 {
+    // This slot has retired before entry, so replacing its accumulation image leaves no pending draw using it.
     if (!accum_ || accum_->extent().width != extent.width || accum_->extent().height != extent.height)
     {
         accum_.reset();
@@ -41,6 +42,7 @@ VkImage LightStage::record(VkCommandBuffer command, const CasterInputs& casters,
         local_.record(command, *local, casters, *array_);
         accumulation.shadows = array_->arrayView();
     }
+    // Order writes from the sun pass before the emissive pass even though the image layout stays the same.
     const auto barrier = [&] {
         accum_->transition(command, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
     };
