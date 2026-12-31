@@ -1,5 +1,5 @@
 // Cancelled load: teardown waits for a launched or running collision build only.
-// Author: Claude Sonnet 5.6 (claude-sonnet-5-6, Claude Code).
+
 #include "mini_test.h"
 
 #include "../ogsr_engine/xrCDB/cdb_build_wait.h"
@@ -8,6 +8,7 @@
 #include <stdexcept>
 #include <thread>
 
+// Models without a pending build let teardown return immediately.
 TEST(CdbBuildWait, IdleAndReadyModelsDoNotWait)
 {
     for (std::uint32_t s : {CDB::kModelIdle, CDB::kModelReady})
@@ -18,6 +19,7 @@ TEST(CdbBuildWait, IdleAndReadyModelsDoNotWait)
     }
 }
 
+// The request is observable before worker entry, so teardown still waits for completion.
 TEST(CdbBuildWait, LaunchedBuildIsWaitedForBeforeItsThreadRuns)
 {
     std::atomic<std::uint32_t> status{CDB::kModelIdle};
@@ -36,6 +38,7 @@ TEST(CdbBuildWait, LaunchedBuildIsWaitedForBeforeItsThreadRuns)
     builder.join();
 }
 
+// A thrown launch returns to idle, and the synchronous fallback can claim the build once.
 TEST(CdbBuildWait, FailedLaunchLeavesNothingPendingAndOneBuilderClaims)
 {
     std::atomic<std::uint32_t> status{CDB::kModelIdle};

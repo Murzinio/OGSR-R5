@@ -1,5 +1,5 @@
 // Portable level-reader CPU tests: fixture coverage, decoded fields and corruption.
-// Author: DeepSeek V4.1 Flash (T3 Code) - 13 December 2026.
+
 // Revised by the same author, 13 December 2026: fixture graph order corrected, decoded
 // field assertions added, geom/geomx corruption tested independently.
 //
@@ -101,36 +101,36 @@ constexpr uint8_t kOgfTypeTreePm = 11;     // MT_TREE_PM
 constexpr uint8_t kSentinelStream = 0xFF;
 constexpr uint8_t kSentinelType = 17; // D3DDECLTYPE_UNUSED
 
-void PutU8(Bytes& b, uint8_t v)
+void PutU8(Bytes& b, uint8_t v) // Append one byte to the synthetic input.
 {
     b.push_back(v);
 }
 
-void PutU16(Bytes& b, uint16_t v)
+void PutU16(Bytes& b, uint16_t v) // Append a little-endian 16-bit field.
 {
     b.push_back(static_cast<uint8_t>(v & 0xFFu));
     b.push_back(static_cast<uint8_t>((v >> 8) & 0xFFu));
 }
 
-void PutU32(Bytes& b, uint32_t v)
+void PutU32(Bytes& b, uint32_t v) // Append a little-endian 32-bit field.
 {
     for (unsigned i = 0; i < 4; ++i)
         b.push_back(static_cast<uint8_t>((v >> (8 * i)) & 0xFFu));
 }
 
-void PutF32(Bytes& b, float f)
+void PutF32(Bytes& b, float f) // Serialize the float's exact bits in little-endian order.
 {
     uint32_t bits = 0;
     std::memcpy(&bits, &f, sizeof(bits));
     PutU32(b, bits);
 }
 
-void Append(Bytes& dst, const Bytes& src)
+void Append(Bytes& dst, const Bytes& src) // Copy a child payload into its owning fixture buffer.
 {
     dst.insert(dst.end(), src.begin(), src.end());
 }
 
-Bytes Chunk(uint32_t type, const Bytes& payload)
+Bytes Chunk(uint32_t type, const Bytes& payload) // Wrap one payload in a chunk ID and byte length.
 {
     Bytes b;
     PutU32(b, type);
@@ -139,7 +139,7 @@ Bytes Chunk(uint32_t type, const Bytes& payload)
     return b;
 }
 
-Bytes Chunk(uint32_t type, std::initializer_list<Bytes> parts)
+Bytes Chunk(uint32_t type, std::initializer_list<Bytes> parts) // Concatenate child chunks and wrap them in a parent record.
 {
     Bytes payload;
     for (const Bytes& p : parts)
@@ -148,14 +148,14 @@ Bytes Chunk(uint32_t type, std::initializer_list<Bytes> parts)
 }
 
 // D3D9 declarator type sizes; index = D3DDECLTYPE (0..16). Anything else -> 0.
-uint32_t DeclTypeSize(uint8_t type)
+uint32_t DeclTypeSize(uint8_t type) // Return the fixture element width used to calculate packed stride.
 {
     static const uint8_t kSize[] = {4, 8, 12, 16, 4, 4, 4, 8, 4, 4, 8, 4, 8, 4, 4, 4, 8};
     return type < sizeof(kSize) ? kSize[type] : 0;
 }
 
 // One packed D3DVERTEXELEMENT9: stream, offset, type, method, usage, usage index.
-void PutDeclElement(Bytes& b, uint16_t stream, uint16_t offset, uint8_t type, uint8_t method, uint8_t usage, uint8_t usageIndex)
+void PutDeclElement(Bytes& b, uint16_t stream, uint16_t offset, uint8_t type, uint8_t method, uint8_t usage, uint8_t usageIndex) // Emit the packed D3D declaration fields in on-disk order.
 {
     PutU16(b, stream);
     PutU16(b, offset);
@@ -165,7 +165,7 @@ void PutDeclElement(Bytes& b, uint16_t stream, uint16_t offset, uint8_t type, ui
     PutU8(b, usageIndex);
 }
 
-struct Window
+struct Window // Describe the index offset and triangle and vertex counts of a packed window.
 {
     uint32_t offset = 0;
     uint16_t tris = 0;
@@ -174,7 +174,7 @@ struct Window
 
 // Every knob starts at a value that produces a minimal internally consistent level.
 // A test changes exactly one field so a rejection is attributable to that field.
-struct Spec
+struct Spec // Knobs for a valid synthetic level and one deliberately malformed field at a time.
 {
     // fsL_HEADER (hdrLEVEL).
     uint16_t version = kLevelVersion;
@@ -250,19 +250,19 @@ struct Spec
     uint32_t swiItemCount = 1;
 };
 
-struct Files
+struct Files // Own the level, normal geometry and alternate geometry bytes for one fixture.
 {
     Bytes level;
     Bytes geom;
     Bytes geomx;
 };
 
-uint32_t DeclStride(const Spec& s)
+uint32_t DeclStride(const Spec& s) // Derive stride from the fixture's first two declaration types.
 {
     return 12u + DeclTypeSize(s.decl1Type);
 }
 
-Bytes BuildDecl(const Spec& s)
+Bytes BuildDecl(const Spec& s) // Encode the chosen declaration and its terminator.
 {
     Bytes b;
     PutDeclElement(b, 0, 0, 2, 0, 0, 0); // float3 position at offset 0
@@ -273,7 +273,7 @@ Bytes BuildDecl(const Spec& s)
 
 // Raw ogf_header payload (44 bytes). Every visual stores it inside an OGF_HEADER chunk;
 // the header is never emitted bare in the visuals chunk.
-Bytes BuildOgfHeader(const Spec& s, uint16_t type, uint16_t shader)
+Bytes BuildOgfHeader(const Spec& s, uint16_t type, uint16_t shader) // Emit a visual header with the requested type, shader ID and fixture bounds.
 {
     Bytes b;
     PutU8(b, kOgfFormatVersion);
@@ -290,7 +290,7 @@ Bytes BuildOgfHeader(const Spec& s, uint16_t type, uint16_t shader)
     return b;
 }
 
-Bytes BuildGContainer(uint32_t vb, uint32_t vbase, uint32_t vcount, uint32_t ib, uint32_t ibase, uint32_t icount)
+Bytes BuildGContainer(uint32_t vb, uint32_t vbase, uint32_t vcount, uint32_t ib, uint32_t ibase, uint32_t icount) // Encode the buffer IDs and vertex/index ranges referenced by a visual.
 {
     Bytes p;
     PutU32(p, vb);
@@ -302,7 +302,7 @@ Bytes BuildGContainer(uint32_t vb, uint32_t vbase, uint32_t vcount, uint32_t ib,
     return Chunk(kOgfGContainer, p);
 }
 
-Bytes BuildChildren(uint32_t count, const uint32_t* ids)
+Bytes BuildChildren(uint32_t count, const uint32_t* ids) // Emit the hierarchy's child count and visual IDs.
 {
     Bytes p;
     PutU32(p, count);
@@ -312,7 +312,7 @@ Bytes BuildChildren(uint32_t count, const uint32_t* ids)
 }
 
 // OGF_SWICONTAINER: a single u32 id into the level.geom fsL_SWIS table.
-Bytes BuildSwiContainer(uint32_t id)
+Bytes BuildSwiContainer(uint32_t id) // Emit a visual reference to one global slide-window table.
 {
     Bytes p;
     PutU32(p, id);
@@ -320,7 +320,7 @@ Bytes BuildSwiContainer(uint32_t id)
 }
 
 // u32 window count followed by FSlideWindow records (offset u32, tris u16, verts u16).
-Bytes BuildWindowList(const Spec& s)
+Bytes BuildWindowList(const Spec& s) // Serialize the configured count and per-window offset and sizes.
 {
     Bytes p;
     PutU32(p, s.windowCount);
@@ -334,7 +334,7 @@ Bytes BuildWindowList(const Spec& s)
 }
 
 // OGF_SWIDATA: 16 reserved bytes, then the window count and windows (FProgressive.cpp).
-Bytes BuildSwiData(const Spec& s)
+Bytes BuildSwiData(const Spec& s) // Build an inline window chunk from the fixture's window list.
 {
     Bytes p;
     PutU32(p, 0);
@@ -346,7 +346,7 @@ Bytes BuildSwiData(const Spec& s)
 }
 
 // fsL_SWIS item: 16 reserved bytes, window count, windows (r4_loader.cpp LoadSWIs).
-Bytes BuildSwisItem(const Spec& s)
+Bytes BuildSwisItem(const Spec& s) // Build an entry for the geometry file's global slide-window table.
 {
     Bytes p;
     PutU32(p, 0);
@@ -357,7 +357,7 @@ Bytes BuildSwisItem(const Spec& s)
     return p;
 }
 
-Bytes BuildNormalVisual(const Spec& s)
+Bytes BuildNormalVisual(const Spec& s) // Assemble a normal visual with its packed geometry range.
 {
     Bytes v = Chunk(kOgfHeader, BuildOgfHeader(s, s.normalType, s.normalShader));
     Append(v, BuildGContainer(s.vbId, s.vBase, s.vCount, s.ibId, s.iBase, s.indexCount));
@@ -367,7 +367,7 @@ Bytes BuildNormalVisual(const Spec& s)
 
 // MT_PROGRESSIVE: normal geometry plus inline windows at the visual root; alternate
 // geometry and its own inline windows inside OGF_FASTPATH (FProgressive.cpp:36-60).
-Bytes BuildProgressiveVisual(const Spec& s)
+Bytes BuildProgressiveVisual(const Spec& s) // Assemble a progressive visual with inline window data and optional fast-path data.
 {
     Bytes v = Chunk(kOgfHeader, BuildOgfHeader(s, kOgfTypeProgressive, s.visual2Shader));
     Append(v, BuildGContainer(s.vbId, s.vBase, s.vCount, s.ibId, s.iBase, s.indexCount));
@@ -378,7 +378,7 @@ Bytes BuildProgressiveVisual(const Spec& s)
 }
 
 // MT_TREE_PM: normal geometry plus a global SWI id (FTreeVisual.cpp:287-303).
-Bytes BuildTreePmVisual(const Spec& s)
+Bytes BuildTreePmVisual(const Spec& s) // Assemble a progressive tree with its global window-table reference.
 {
     Bytes v = Chunk(kOgfHeader, BuildOgfHeader(s, kOgfTypeTreePm, s.visual2Shader));
     Append(v, BuildGContainer(s.vbId, s.vBase, s.vCount, s.ibId, s.iBase, s.indexCount));
@@ -386,7 +386,7 @@ Bytes BuildTreePmVisual(const Spec& s)
     return v;
 }
 
-Bytes BuildHierarchyVisual(const Spec& s, uint16_t type, uint32_t count, const uint32_t* ids)
+Bytes BuildHierarchyVisual(const Spec& s, uint16_t type, uint32_t count, const uint32_t* ids) // Assemble a visual whose geometry is supplied through child IDs.
 {
     Bytes v = Chunk(kOgfHeader, BuildOgfHeader(s, type, 0));
     Append(v, BuildChildren(count, ids));
@@ -394,7 +394,7 @@ Bytes BuildHierarchyVisual(const Spec& s, uint16_t type, uint32_t count, const u
 }
 
 // The visual id is the chunk index inside fsL_VISUALS; ids must be dense from 0.
-Bytes BuildVisuals(const Spec& s)
+Bytes BuildVisuals(const Spec& s) // Build the selected visual graph and its numbered chunks.
 {
     Bytes v0 = BuildNormalVisual(s);
     Bytes v1 = BuildHierarchyVisual(s, s.hierarchy1Type, s.childCount1, s.children1);
@@ -403,7 +403,7 @@ Bytes BuildVisuals(const Spec& s)
     return Chunk(kChunkVisuals, {Chunk(0, v0), Chunk(1, v1), Chunk(2, v2), Chunk(3, v3)});
 }
 
-Bytes BuildPortal(const Spec& s)
+Bytes BuildPortal(const Spec& s) // Encode the fixture portal polygon and sector endpoints.
 {
     Bytes p;
     PutU16(p, s.portalFront);
@@ -430,7 +430,7 @@ Bytes BuildPortal(const Spec& s)
 
 // One sector sub-chunk: the chunk id is the sector id (r4_loader.cpp LoadSectors
 // enumerates open_chunk(0), open_chunk(1), ... until a chunk is missing).
-Bytes BuildSector(uint16_t id, uint16_t portal, uint32_t root)
+Bytes BuildSector(uint16_t id, uint16_t portal, uint32_t root) // Encode one sector's root and portal membership.
 {
     Bytes portals;
     PutU16(portals, portal);
@@ -439,7 +439,7 @@ Bytes BuildSector(uint16_t id, uint16_t portal, uint32_t root)
     return Chunk(id, {Chunk(kSectorPortals, portals), Chunk(kSectorRoot, rootId)});
 }
 
-Bytes BuildSectors(const Spec& s)
+Bytes BuildSectors(const Spec& s) // Assemble the numbered sectors, including selected malformed references.
 {
     Bytes sectors;
     for (uint32_t i = 0; i < s.sectorCount; ++i)
@@ -454,7 +454,7 @@ Bytes BuildSectors(const Spec& s)
 // fsL_SHADERS: u32 count, then NUL-terminated entries. Entry 0 is the engine's reserved
 // empty string; other entries are "shader/texture" pairs (CRender::level_Load splits at
 // the first '/').
-Bytes BuildShaders(const Spec& s)
+Bytes BuildShaders(const Spec& s) // Emit the shader table with its reserved empty entry.
 {
     const char* const kEntries[] = {"", "default/stone", "default/tree"};
     Bytes p;
@@ -469,7 +469,7 @@ Bytes BuildShaders(const Spec& s)
     return Chunk(kChunkShaders, p);
 }
 
-Bytes BuildLevel(const Spec& s)
+Bytes BuildLevel(const Spec& s) // Assemble the packed scene chunks consumed by the level reader.
 {
     Bytes level;
 
@@ -488,7 +488,7 @@ Bytes BuildLevel(const Spec& s)
 
 // `seed` makes the vertex payload of level.geom and level.geomx differ, so a decode that
 // reads the wrong file for the alternate set is detectable (see the positive tests).
-Bytes BuildVertexPayload(const Spec& s, uint8_t seed)
+Bytes BuildVertexPayload(const Spec& s, uint8_t seed) // Build the declaration and patterned vertex bytes, with optional truncation.
 {
     const uint32_t stride = DeclStride(s);
     Bytes p;
@@ -501,7 +501,7 @@ Bytes BuildVertexPayload(const Spec& s, uint8_t seed)
     return p;
 }
 
-Bytes BuildIndexPayload(const Spec& s)
+Bytes BuildIndexPayload(const Spec& s) // Build the index chunk with the configured triangle indices.
 {
     Bytes p;
     PutU32(p, 1); // one index buffer
@@ -511,7 +511,7 @@ Bytes BuildIndexPayload(const Spec& s)
     return p;
 }
 
-Bytes BuildSwiPayload(const Spec& s)
+Bytes BuildSwiPayload(const Spec& s) // Assemble the optional global slide-window payload.
 {
     Bytes p;
     PutU32(p, s.swiItemCount);
@@ -532,7 +532,7 @@ Bytes BuildSwiPayload(const Spec& s)
     return p;
 }
 
-Bytes BuildGeometry(const Spec& s, bool withSwis, uint8_t seed)
+Bytes BuildGeometry(const Spec& s, bool withSwis, uint8_t seed) // Assemble the geometry file and optionally include its global windows.
 {
     Bytes g;
     Append(g, Chunk(kChunkVb, BuildVertexPayload(s, seed)));
@@ -542,7 +542,7 @@ Bytes BuildGeometry(const Spec& s, bool withSwis, uint8_t seed)
     return g;
 }
 
-Files Build(const Spec& s)
+Files Build(const Spec& s) // Build the three matching packed files before test-specific byte mutations.
 {
     Files f;
     f.level = BuildLevel(s);
@@ -551,19 +551,19 @@ Files Build(const Spec& s)
     return f;
 }
 
-bool Decode(const Bytes& level, const Bytes& geom, const Bytes& geomx, std::string& error)
+bool Decode(const Bytes& level, const Bytes& geom, const Bytes& geomx, std::string& error) // Decode the supplied byte buffers into temporary result storage.
 {
     level_reader::Level out;
     return level_reader::decode(level, geom, geomx, out, error);
 }
 
-uint32_t LoadU32(const Bytes& b, std::size_t at)
+uint32_t LoadU32(const Bytes& b, std::size_t at) // Read a little-endian field for locating a chunk to corrupt.
 {
     return static_cast<uint32_t>(b[at]) | (static_cast<uint32_t>(b[at + 1]) << 8) |
            (static_cast<uint32_t>(b[at + 2]) << 16) | (static_cast<uint32_t>(b[at + 3]) << 24);
 }
 
-void StoreU16(Bytes& b, std::size_t at, uint16_t v)
+void StoreU16(Bytes& b, std::size_t at, uint16_t v) // Overwrite a little-endian fixture field in place.
 {
     b[at] = static_cast<uint8_t>(v & 0xFFu);
     b[at + 1] = static_cast<uint8_t>(v >> 8);
@@ -571,7 +571,7 @@ void StoreU16(Bytes& b, std::size_t at, uint16_t v)
 
 // Overwrites the first index of the first index buffer in a level.geom/level.geomx image and
 // touches no other byte. Returns false when the image does not have the expected shape.
-bool SetFirstGeometryIndex(Bytes& file, uint16_t value)
+bool SetFirstGeometryIndex(Bytes& file, uint16_t value) // Corrupt the first index in the packed geometry without rebuilding its other chunks.
 {
     std::size_t at = 0;
     while (at + 8 <= file.size())
@@ -591,13 +591,13 @@ bool SetFirstGeometryIndex(Bytes& file, uint16_t value)
     return false;
 }
 
-bool SameIds(const std::vector<uint32_t>& got, std::initializer_list<uint32_t> want)
+bool SameIds(const std::vector<uint32_t>& got, std::initializer_list<uint32_t> want) // Compare decoded IDs with the expected ordered list.
 {
     return got.size() == want.size() && std::equal(got.begin(), got.end(), want.begin());
 }
 
 // Positive helper: accepts with an empty error string; `out` receives the decoded level.
-void CheckAccepted(const char* file, int line, const Files& f, const char* what, level_reader::Level& out)
+void CheckAccepted(const char* file, int line, const Files& f, const char* what, level_reader::Level& out) // Require successful decode and preserve the decoded output for further checks.
 {
     out = level_reader::Level();
     std::string error;
@@ -611,7 +611,7 @@ void CheckAccepted(const char* file, int line, const Files& f, const char* what,
 }
 
 // Negative helper: rejects, and explains the defect in the failure line.
-void CheckRejected(const char* file, int line, const Bytes& level, const Bytes& geom, const Bytes& geomx, const char* what)
+void CheckRejected(const char* file, int line, const Bytes& level, const Bytes& geom, const Bytes& geomx, const char* what) // Require a clean failure from the decoder and report the caller's location.
 {
     std::string error;
     if (Decode(level, geom, geomx, error))
@@ -639,7 +639,7 @@ void CheckRejected(const char* file, int line, const Bytes& level, const Bytes& 
 // Each positive test checks the decoded fields, not just the return code.
 // ---------------------------------------------------------------------------------------------
 
-TEST(LevelReader, AcceptsProgressiveWithInlineWindows)
+TEST(LevelReader, AcceptsProgressiveWithInlineWindows) // The decoder retains inline normal and fast-path windows on a progressive visual.
 {
     Spec s;
     s.progressiveInline = true;
@@ -728,7 +728,7 @@ TEST(LevelReader, AcceptsProgressiveWithInlineWindows)
     CHECK_EQ(level.retainedBytes, static_cast<uint64_t>(152)); // 64+64 vertex, 12+12 index
 }
 
-TEST(LevelReader, AcceptsTreePmWithGlobalSwiTable)
+TEST(LevelReader, AcceptsTreePmWithGlobalSwiTable) // A tree PM visual resolves its window ID from the global SWI chunk.
 {
     Spec s;
     s.progressiveInline = false;
@@ -757,7 +757,7 @@ TEST(LevelReader, AcceptsTreePmWithGlobalSwiTable)
     CHECK_EQ(level.retainedBytes, static_cast<uint64_t>(152));
 }
 
-TEST(LevelReader, AcceptsZeroTriangleWindow)
+TEST(LevelReader, AcceptsZeroTriangleWindow) // A zero-triangle window remains valid alongside a nonempty one.
 {
     Spec s;
     s.windowCount = 2;
@@ -778,7 +778,7 @@ TEST(LevelReader, AcceptsZeroTriangleWindow)
     CHECK_EQ(level.windowRefCount, 4u);
 }
 
-TEST(LevelReader, LevelIsDefaultConstructible)
+TEST(LevelReader, LevelIsDefaultConstructible) // A default level object provides empty output storage for a later decode.
 {
     level_reader::Level implicit;
     level_reader::Level value{};
@@ -789,7 +789,7 @@ TEST(LevelReader, LevelIsDefaultConstructible)
     CHECK_EQ(implicit.sources[0].length, static_cast<uint64_t>(0));
 }
 
-TEST(LevelReader, RejectsEmptyInputs)
+TEST(LevelReader, RejectsEmptyInputs) // Missing packed input fails decoding.
 {
     level_reader::Level level;
     std::string error;
@@ -797,7 +797,7 @@ TEST(LevelReader, RejectsEmptyInputs)
     CHECK(!error.empty());
 }
 
-TEST(LevelReader, ReusesOutputAcrossFailureAndSuccess)
+TEST(LevelReader, ReusesOutputAcrossFailureAndSuccess) // The same output object can decode a clean fixture after a rejected input.
 {
     const Files valid = Build(Spec{});
     Spec bad;
@@ -821,14 +821,14 @@ TEST(LevelReader, ReusesOutputAcrossFailureAndSuccess)
 // Header, shaders, truncation.
 // ---------------------------------------------------------------------------------------------
 
-TEST(LevelReader, RejectsWrongLevelVersion)
+TEST(LevelReader, RejectsWrongLevelVersion) // An unsupported level format version fails header validation.
 {
     Spec s;
     s.version = kLevelVersion - 1;
     EXPECT_REJECT_SPEC(s, "level header version 13");
 }
 
-TEST(LevelReader, RejectsTruncatedLevelFile)
+TEST(LevelReader, RejectsTruncatedLevelFile) // A truncated level chunk fails decoding.
 {
     const Files f = Build(Spec{});
     Bytes level = f.level;
@@ -836,7 +836,7 @@ TEST(LevelReader, RejectsTruncatedLevelFile)
     EXPECT_REJECT_FILES(level, f.geom, f.geomx, "level file truncated");
 }
 
-TEST(LevelReader, RejectsTruncatedGeometryFile)
+TEST(LevelReader, RejectsTruncatedGeometryFile) // Missing bytes in packed geometry fail decoding.
 {
     const Files f = Build(Spec{});
     Bytes geom = f.geom;
@@ -844,13 +844,13 @@ TEST(LevelReader, RejectsTruncatedGeometryFile)
     EXPECT_REJECT_FILES(f.level, geom, f.geomx, "level.geom truncated");
 }
 
-TEST(LevelReader, RejectsEmptyAlternateGeometry)
+TEST(LevelReader, RejectsEmptyAlternateGeometry) // An empty alternate geometry input is rejected.
 {
     const Files f = Build(Spec{});
     EXPECT_REJECT_FILES(f.level, f.geom, Bytes{}, "level.geomx empty");
 }
 
-TEST(LevelReader, RejectsVisualShaderIdOutOfRange)
+TEST(LevelReader, RejectsVisualShaderIdOutOfRange) // Visual shader IDs must index the decoded shader table.
 {
     Spec s;
     s.normalShader = static_cast<uint16_t>(s.shaderCount);
@@ -861,7 +861,7 @@ TEST(LevelReader, RejectsVisualShaderIdOutOfRange)
 // Visual graph.
 // ---------------------------------------------------------------------------------------------
 
-TEST(LevelReader, RejectsBrokenHierarchyChildId)
+TEST(LevelReader, RejectsBrokenHierarchyChildId) // A hierarchy child outside the visual table is rejected.
 {
     Spec s;
     s.childCount1 = 2;
@@ -869,7 +869,7 @@ TEST(LevelReader, RejectsBrokenHierarchyChildId)
     EXPECT_REJECT_SPEC(s, "hierarchy child id 9 beyond 4 visuals");
 }
 
-TEST(LevelReader, RejectsHierarchySelfCycle)
+TEST(LevelReader, RejectsHierarchySelfCycle) // A visual cannot name itself as a hierarchy child.
 {
     Spec s;
     s.childCount1 = 1;
@@ -877,7 +877,7 @@ TEST(LevelReader, RejectsHierarchySelfCycle)
     EXPECT_REJECT_SPEC(s, "visual 1 lists itself as a child");
 }
 
-TEST(LevelReader, RejectsHierarchyTwoNodeCycle)
+TEST(LevelReader, RejectsHierarchyTwoNodeCycle) // Mutual hierarchy references are rejected.
 {
     Spec s;
     s.childCount1 = 1;
@@ -890,7 +890,7 @@ TEST(LevelReader, RejectsHierarchyTwoNodeCycle)
 // The engine creates the child visual while loading the parent, so a link may only name a
 // visual that was loaded earlier (a lower id). The default graph is valid; this changes only
 // visual 1's child from 0 to 2, producing a forward link.
-TEST(LevelReader, RejectsForwardHierarchyLink)
+TEST(LevelReader, RejectsForwardHierarchyLink) // A forward visual hierarchy reference fails the reader's ordering requirement.
 {
     Spec s;
     s.childCount1 = 1;
@@ -902,28 +902,28 @@ TEST(LevelReader, RejectsForwardHierarchyLink)
 // Portals and sectors.
 // ---------------------------------------------------------------------------------------------
 
-TEST(LevelReader, RejectsSectorRootOutOfRange)
+TEST(LevelReader, RejectsSectorRootOutOfRange) // A sector root must identify a valid visual.
 {
     Spec s;
     s.sector0Root = 4;
     EXPECT_REJECT_SPEC(s, "sector root id 4 beyond 4 visuals");
 }
 
-TEST(LevelReader, RejectsSectorPortalOutOfRange)
+TEST(LevelReader, RejectsSectorPortalOutOfRange) // A sector cannot reference a portal outside the portal table.
 {
     Spec s;
     s.sector0Portal = 1;
     EXPECT_REJECT_SPEC(s, "sector portal id 1 beyond 1 portal");
 }
 
-TEST(LevelReader, RejectsPortalSectorOutOfRange)
+TEST(LevelReader, RejectsPortalSectorOutOfRange) // Portal endpoints must name existing sectors.
 {
     Spec s;
     s.portalBack = 2;
     EXPECT_REJECT_SPEC(s, "portal back sector 2 beyond 2 sectors");
 }
 
-TEST(LevelReader, RejectsDuplicateSectorId)
+TEST(LevelReader, RejectsDuplicateSectorId) // The decoder rejects repeated sector identities.
 {
     Spec s;
     s.sectorIds[1] = s.sectorIds[0];
@@ -934,70 +934,70 @@ TEST(LevelReader, RejectsDuplicateSectorId)
 // Vertex declarations and buffer references.
 // ---------------------------------------------------------------------------------------------
 
-TEST(LevelReader, RejectsUnknownDeclType)
+TEST(LevelReader, RejectsUnknownDeclType) // Unknown vertex element types cannot contribute a stride.
 {
     Spec s;
     s.decl1Type = 99;
     EXPECT_REJECT_SPEC(s, "vertex declaration type 99");
 }
 
-TEST(LevelReader, RejectsNonContiguousDeclOffset)
+TEST(LevelReader, RejectsNonContiguousDeclOffset) // The reader rejects holes in the packed vertex declaration.
 {
     Spec s;
     s.decl1Offset = 16;
     EXPECT_REJECT_SPEC(s, "declaration offset 16 after a 12-byte element");
 }
 
-TEST(LevelReader, RejectsUnsupportedDeclStream)
+TEST(LevelReader, RejectsUnsupportedDeclStream) // Vertex elements in unsupported streams are rejected.
 {
     Spec s;
     s.decl1Stream = 1;
     EXPECT_REJECT_SPEC(s, "vertex declaration stream 1");
 }
 
-TEST(LevelReader, RejectsUnsupportedDeclMethod)
+TEST(LevelReader, RejectsUnsupportedDeclMethod) // Nondefault declaration methods are rejected.
 {
     Spec s;
     s.decl1Method = 1;
     EXPECT_REJECT_SPEC(s, "vertex declaration method 1");
 }
 
-TEST(LevelReader, RejectsUnknownDeclUsage)
+TEST(LevelReader, RejectsUnknownDeclUsage) // Unknown vertex usage values fail declaration validation.
 {
     Spec s;
     s.decl1Usage = 14;
     EXPECT_REJECT_SPEC(s, "vertex declaration usage 14");
 }
 
-TEST(LevelReader, RejectsVertexBufferIdOutOfRange)
+TEST(LevelReader, RejectsVertexBufferIdOutOfRange) // A visual cannot select a nonexistent vertex buffer.
 {
     Spec s;
     s.vbId = 1;
     EXPECT_REJECT_SPEC(s, "vertex buffer id 1 beyond 1 buffer");
 }
 
-TEST(LevelReader, RejectsIndexBufferIdOutOfRange)
+TEST(LevelReader, RejectsIndexBufferIdOutOfRange) // A visual cannot select a nonexistent index buffer.
 {
     Spec s;
     s.ibId = 1;
     EXPECT_REJECT_SPEC(s, "index buffer id 1 beyond 1 buffer");
 }
 
-TEST(LevelReader, RejectsVertexRangeOutOfBounds)
+TEST(LevelReader, RejectsVertexRangeOutOfBounds) // The visual's vertex base and count must fit its buffer.
 {
     Spec s;
     s.vBase = 1;
     EXPECT_REJECT_SPEC(s, "vertex range 1+4 beyond 4 vertices");
 }
 
-TEST(LevelReader, RejectsIndexRangeOutOfBounds)
+TEST(LevelReader, RejectsIndexRangeOutOfBounds) // The visual's index base and count must fit its buffer.
 {
     Spec s;
     s.iBase = 1;
     EXPECT_REJECT_SPEC(s, "index range 1+6 beyond 6 indices");
 }
 
-TEST(LevelReader, RejectsIndexBeyondVertexCount)
+TEST(LevelReader, RejectsIndexBeyondVertexCount) // An index outside the visual's vertex range is rejected.
 {
     Spec s;
     s.indices[5] = 4;
@@ -1008,14 +1008,14 @@ TEST(LevelReader, RejectsIndexBeyondVertexCount)
 // Slide windows.
 // ---------------------------------------------------------------------------------------------
 
-TEST(LevelReader, RejectsWindowSpanBeyondVisual)
+TEST(LevelReader, RejectsWindowSpanBeyondVisual) // A slide window's triangle span must remain inside the visual's index range.
 {
     Spec s;
     s.windows[0].tris = 4;
     EXPECT_REJECT_SPEC(s, "window of 4 triangles exceeds 6 indices");
 }
 
-TEST(LevelReader, RejectsWindowVerticesBeyondVisual)
+TEST(LevelReader, RejectsWindowVerticesBeyondVisual) // The window cannot claim more vertices than its visual owns.
 {
     Spec s;
     s.windows[0].verts = 5;
@@ -1025,7 +1025,7 @@ TEST(LevelReader, RejectsWindowVerticesBeyondVisual)
 // The window spans all six indices, so vertex 3 is referenced. It is below the visual
 // vertex count (4) but at the window limit (3), which the engine would reject as a
 // draw beyond SW.num_verts.
-TEST(LevelReader, RejectsWindowIndexBeyondWindowVerts)
+TEST(LevelReader, RejectsWindowIndexBeyondWindowVerts) // Indices in a window must fit that window's vertex count.
 {
     Spec s;
     s.windows[0].verts = 3;
@@ -1036,14 +1036,14 @@ TEST(LevelReader, RejectsWindowIndexBeyondWindowVerts)
 // Geometry bytes and the global SWI table.
 // ---------------------------------------------------------------------------------------------
 
-TEST(LevelReader, RejectsTruncatedVertexData)
+TEST(LevelReader, RejectsTruncatedVertexData) // A vertex buffer with fewer bytes than its declaration requires is rejected.
 {
     Spec s;
     s.vbDataBytes = static_cast<uint32_t>(s.vertexCount) * DeclStride(s) - 1u;
     EXPECT_REJECT_SPEC(s, "vertex data one byte short");
 }
 
-TEST(LevelReader, RejectsCorruptNormalGeomIndex)
+TEST(LevelReader, RejectsCorruptNormalGeomIndex) // An out-of-range index in the normal geometry chunk fails decoding.
 {
     Files f = Build(Spec{});
     if (!SetFirstGeometryIndex(f.geom, 4))
@@ -1054,7 +1054,7 @@ TEST(LevelReader, RejectsCorruptNormalGeomIndex)
     EXPECT_REJECT_FILES(f.level, f.geom, f.geomx, "index 4 in level.geom only, level.geomx untouched");
 }
 
-TEST(LevelReader, RejectsCorruptAlternateGeomxIndex)
+TEST(LevelReader, RejectsCorruptAlternateGeomxIndex) // An out-of-range FASTPATH index fails the alternate geometry decode.
 {
     Files f = Build(Spec{});
     if (!SetFirstGeometryIndex(f.geomx, 4))
@@ -1065,7 +1065,7 @@ TEST(LevelReader, RejectsCorruptAlternateGeomxIndex)
     EXPECT_REJECT_FILES(f.level, f.geom, f.geomx, "index 4 in level.geomx only, level.geom untouched");
 }
 
-TEST(LevelReader, RejectsTreePmWithoutGlobalSwiTable)
+TEST(LevelReader, RejectsTreePmWithoutGlobalSwiTable) // A tree PM referencing a missing global window table is rejected.
 {
     Spec s;
     s.progressiveInline = false;
@@ -1073,7 +1073,7 @@ TEST(LevelReader, RejectsTreePmWithoutGlobalSwiTable)
     EXPECT_REJECT_SPEC(s, "MT_TREE_PM with OGF_SWICONTAINER but no fsL_SWIS table");
 }
 
-TEST(LevelReader, RejectsTreePmSwiIdOutOfRange)
+TEST(LevelReader, RejectsTreePmSwiIdOutOfRange) // A tree PM SWI entry must be within the global table.
 {
     Spec s;
     s.progressiveInline = false;

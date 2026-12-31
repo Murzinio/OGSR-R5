@@ -1,6 +1,6 @@
-// CPU tests for ogsr_engine/Include/level_reader.h (N1: level data without a graphics device).
+// CPU tests for ogsr_engine/Include/level_reader.h (level data without a graphics device).
 //
-// Author: Claude Sonnet 5.5 (claude-sonnet-5-5, Claude Code), 13 December 2026.
+
 //
 // Everything is a synthetic fixture built here; no level asset, public or private, is used.
 // Set LEVEL_READER_FIXTURE_DIR to an existing, empty directory to also write the clean fixture's
@@ -23,19 +23,24 @@ namespace {
 using Bytes = std::vector<uint8_t>;
 using level_reader::Level;
 
+// Append a little-endian 32-bit fixture field.
 void put32(Bytes& b, uint32_t v) {
     for (int i = 0; i < 4; ++i) b.push_back(static_cast<uint8_t>(v >> (8 * i)));
 }
+// Append a little-endian 16-bit fixture field.
 void put16(Bytes& b, uint16_t v) {
     b.push_back(static_cast<uint8_t>(v));
     b.push_back(static_cast<uint8_t>(v >> 8));
 }
+// Write the float's bits in the packed fixture's byte order.
 void putf(Bytes& b, float f) {
     uint32_t w;
     std::memcpy(&w, &f, 4);
     put32(b, w);
 }
+// Append payload bytes to the containing fixture buffer.
 void append(Bytes& b, const Bytes& x) { b.insert(b.end(), x.begin(), x.end()); }
+// Prefix a payload with its packed chunk ID and length.
 Bytes chunk(uint32_t id, const Bytes& payload) {
     Bytes b;
     put32(b, id);
@@ -44,7 +49,9 @@ Bytes chunk(uint32_t id, const Bytes& payload) {
     return b;
 }
 
+// Describe a slide window by index offset, triangle count and vertex count.
 struct Win { uint32_t off; uint16_t tris, verts; };
+// Encode the window table in the packed reader's field order.
 Bytes swiData(const std::vector<Win>& w) {
     Bytes b;
     for (int i = 0; i < 4; ++i) put32(b, 0); // reserved
@@ -52,13 +59,16 @@ Bytes swiData(const std::vector<Win>& w) {
     for (const Win& x : w) { put32(b, x.off); put16(b, x.tris); put16(b, x.verts); }
     return b;
 }
+// Encode the visual's buffer IDs and vertex/index slices.
 Bytes gcontainer(uint32_t vb, uint32_t vBase, uint32_t vCount, uint32_t ib, uint32_t iBase, uint32_t iCount) {
     Bytes b;
     for (uint32_t v : {vb, vBase, vCount, ib, iBase, iCount}) put32(b, v);
     return b;
 }
 
+// Name one fixture vertex element by type and usage.
 struct Decl { uint8_t type, usage; };
+// Encode packed declarations, optionally inserting a deliberate offset error.
 Bytes declBytes(const std::vector<Decl>& d, bool breakOffset = false) {
     Bytes b;
     uint16_t off = 0;
@@ -73,6 +83,7 @@ Bytes declBytes(const std::vector<Decl>& d, bool breakOffset = false) {
     return b;
 }
 
+// Choose which geometry, hierarchy and window records a fixture visual emits.
 struct VisSpec {
     uint32_t type = 0, shader = 1;
     std::vector<uint32_t> children;
@@ -91,6 +102,7 @@ struct VisSpec {
     float box[10] = {-1, -2, -3, 1, 2, 3, 0.5f, 0.25f, 0.125f, 4.0f};
 };
 
+// Own editable inputs for the synthetic level and both geometry files.
 struct Fixture {
     std::vector<std::string> shaders = {"", "default/tex_a", "def_shaders\\def_vertex/tex_b,tex_c"};
     // normal geometry
@@ -103,8 +115,10 @@ struct Fixture {
     uint32_t xvertCount = 4;
     std::vector<uint16_t> xindices = {0, 1, 2, 2, 1, 3};
     std::vector<VisSpec> visuals;
+    // Supply a sector root and its portal IDs.
     struct Sec { uint32_t root; std::vector<uint16_t> portals; };
     std::vector<Sec> sectors;
+    // Supply the two sectors and polygon data for a portal.
     struct Port { uint16_t front, back; uint32_t n; float v[6][3]; };
     std::vector<Port> portals;
     uint16_t xrlc = 14;
@@ -112,6 +126,7 @@ struct Fixture {
     bool omitPortalsChunk = false;
     bool omitSectorPortalList = false;
 
+    // Initialize a valid graph and geometry before each negative case mutates it.
     Fixture() {
         VisSpec v0; // plain mesh with alternate path
         v0.type = 0; v0.shader = 1; v0.hasG = true;
@@ -137,6 +152,7 @@ struct Fixture {
         portals = {p};
     }
 
+    // Serialize normal or alternate geometry, optionally with global slide windows.
     Bytes geomFile(bool alt, bool withSwis, uint32_t extraTrailVb = 0) const {
         Bytes vb;
         put32(vb, 1);
@@ -165,6 +181,7 @@ struct Fixture {
         return f;
     }
 
+    // Serialize one visual with the optional chunks selected by its fixture.
     static Bytes visualBytes(const VisSpec& v) {
         Bytes h;
         h.push_back(v.version); h.push_back(static_cast<uint8_t>(v.type));
@@ -191,6 +208,7 @@ struct Fixture {
         return z;
     }
 
+    // Serialize the scene header, shaders, visuals, portals and sectors.
     Bytes levelFile() const {
         Bytes hdr;
         put16(hdr, xrlc); put16(hdr, 1);
@@ -224,14 +242,18 @@ struct Fixture {
     }
 };
 
+// Keep the three packed byte buffers alive for a decode.
 struct Files { Bytes level, geom, geomx; };
+// Produce the level, normal geometry and fast-path geometry from one fixture.
 Files build(const Fixture& f) { return {f.levelFile(), f.geomFile(false, true), f.geomFile(true, false)}; }
 
+// Build the inputs and pass their byte views to the production reader.
 bool decodeFx(const Fixture& f, Level& L, std::string& err) {
     const Files x = build(f);
     return level_reader::decode(x.level, x.geom, x.geomx, L, err);
 }
 // Decode must fail and name `needle` in the message.
+// Require decode failure with the specified portion of the diagnostic.
 bool rejects(const Fixture& f, const char* needle) {
     Level L;
     std::string err;
@@ -239,6 +261,7 @@ bool rejects(const Fixture& f, const char* needle) {
     if (err.find(needle) == std::string::npos) { std::printf("      message '%s' lacks '%s'\n", err.c_str(), needle); return false; }
     return L.empty();
 }
+// Build collision input with optional bad triangle references or trailing bytes.
 Bytes makeCform(uint32_t ver, uint32_t verts, uint32_t faces, bool badTri = false, uint32_t trailing = 0) {
     Bytes b;
     put32(b, ver); put32(b, verts); put32(b, faces);
@@ -252,6 +275,7 @@ Bytes makeCform(uint32_t ver, uint32_t verts, uint32_t faces, bool badTri = fals
 }
 } // namespace
 
+// Known SHA-256 vectors and one-shot versus incremental hashing agree.
 TEST(LevelReader, Sha256Vectors) {
     CHECK_EQ(level_reader::Sha256::of("", 0), std::string("e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"));
     CHECK_EQ(level_reader::Sha256::of("abc", 3), std::string("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"));
@@ -265,12 +289,14 @@ TEST(LevelReader, Sha256Vectors) {
     CHECK_EQ(s.finish(), level_reader::Sha256::of(big.data(), big.size()));
 }
 
+// The fixture hash matches known FNV-1a vectors.
 TEST(LevelReader, Fnv1aKnownValues) {
     CHECK_EQ(level_reader::hex16(level_reader::Fnv1a64::of("", 0)), std::string("cbf29ce484222325"));
     CHECK_EQ(level_reader::hex16(level_reader::Fnv1a64::of("a", 1)), std::string("af63dc4c8601ec8c"));
     CHECK_EQ(level_reader::hex16(level_reader::Fnv1a64::of("foobar", 6)), std::string("85944171f73967e8"));
 }
 
+// Valid packed input reproduces the fixture's shader, geometry and scene records.
 TEST(LevelReader, DecodesCleanFixture) {
     Fixture fx;
     Level L;
@@ -311,6 +337,7 @@ TEST(LevelReader, DecodesCleanFixture) {
     CHECK(level_reader::verify_retained(L, e2));
 }
 
+// The emitted level catalog follows the expected field and record layout.
 TEST(LevelReader, LevelcatRecordsMatchGrammar) {
     Fixture fx;
     Level L;
@@ -328,6 +355,7 @@ TEST(LevelReader, LevelcatRecordsMatchGrammar) {
     CHECK_EQ(std::string(level_reader::levelcat_unload()), std::string("LEVELCAT unload"));
 }
 
+// The geometry digest agrees with the independent field-by-field fixture calculation.
 TEST(LevelReader, GeometryDigestFollowsContract) {
     // Recompute the geometry digest by hand from the fixture definition (the contract order).
     Fixture fx;
@@ -357,6 +385,7 @@ TEST(LevelReader, GeometryDigestFollowsContract) {
     CHECK_EQ(L.materialsHash, m.state);
 }
 
+// The emitted Vulkan graph record agrees with the independently assembled contract-B fixture.
 TEST(LevelReader, VkgraphFollowsContractB) {
     Fixture fx;
     Level L;
@@ -386,6 +415,7 @@ TEST(LevelReader, VkgraphFollowsContractB) {
     CHECK_EQ(level_reader::vkgraph_line(L), std::string("VKGRAPH visuals=5 children=4 sectors=2 portals=1 graph=") + level_reader::hex16(h.state));
 }
 
+// Changing sectors or portals changes the graph digest.
 TEST(LevelReader, GraphDigestSeesSectorAndPortalChanges) {
     Fixture a, b;
     b.sectors[1].root = 0; // a different, valid root visual
@@ -409,6 +439,7 @@ TEST(LevelReader, GraphDigestSeesSectorAndPortalChanges) {
     CHECK_EQ(la.graphHash, ld.graphHash);
 }
 
+// Decoded geometry remains available after the fixture buffers are destroyed.
 TEST(LevelReader, OwnsItsBytesAfterSourcesAreGone) {
     Fixture fx;
     Files f = build(fx);
@@ -425,6 +456,7 @@ TEST(LevelReader, OwnsItsBytesAfterSourcesAreGone) {
     CHECK(!level_reader::verify_retained(L, e2));
 }
 
+// Decoding identical packed data twice yields equal retained records.
 TEST(LevelReader, RepeatedDecodesAgree) {
     Fixture fx;
     Level a, b;
@@ -439,6 +471,7 @@ TEST(LevelReader, RepeatedDecodesAgree) {
     CHECK(level_reader::compare_levels(a, c) != std::string());
 }
 
+// Decoded source records retain the input sizes and expected digests.
 TEST(LevelReader, SourceDigestsRecorded) {
     Fixture fx;
     const Files f = build(fx);
@@ -452,6 +485,7 @@ TEST(LevelReader, SourceDigestsRecorded) {
 
 // ----- Negative fixtures: ranges and references -------------------------------------------
 
+// Invalid vertex strides or element layouts fail decoding.
 TEST(LevelReader, RejectsBadStrideAndDecl) {
     Fixture a; a.breakDecl = true;
     CHECK(rejects(a, "non-contiguous decl offset"));
@@ -465,6 +499,7 @@ TEST(LevelReader, RejectsBadStrideAndDecl) {
     CHECK(rejects(e, "exceeds maxElements"));
 }
 
+// Indices and geometry slices outside the declared buffers fail decoding.
 TEST(LevelReader, RejectsOutOfRangeIndicesAndRanges) {
     Fixture a; a.indices[5] = 6; // index >= vCount 6
     CHECK(rejects(a, "index >= vCount"));
@@ -490,6 +525,7 @@ TEST(LevelReader, RejectsOutOfRangeIndicesAndRanges) {
     CHECK(rejects(k, "span exceeds visual iCount"));
 }
 
+// References outside their owning tables fail decoding.
 TEST(LevelReader, RejectsBadReferences) {
     Fixture a; a.visuals[0].shader = 3; // shader table has 3 entries
     CHECK(rejects(a, "shaderId 3"));
@@ -530,6 +566,7 @@ TEST(LevelReader, RejectsBadReferences) {
     CHECK(rejects(m, "format version"));
 }
 
+// Two parents can share a child without being rejected as a cycle.
 TEST(LevelReader, AcceptsSharedChildInDag) {
     Fixture fx; // visual 3 and a second parent (visual 4 turned hierarchy) both name child 0
     fx.visuals[4].type = 1; fx.visuals[4].hasChildren = true; fx.visuals[4].children = {0, 3};
@@ -539,6 +576,7 @@ TEST(LevelReader, AcceptsSharedChildInDag) {
     CHECK_EQ(L.childLinkCount, 5u);
 }
 
+// Invalid sector and portal membership is rejected.
 TEST(LevelReader, RejectsBadSectorsAndPortals) {
     Fixture a; a.sectors[0].root = 5;
     CHECK(rejects(a, "root 5 out of range"));
@@ -574,6 +612,7 @@ TEST(LevelReader, RejectsBadSectorsAndPortals) {
     CHECK(rejects(g, "non-finite bounds"));
 }
 
+// Inputs tolerated by the engine decode successfully and keep their warning diagnostics.
 TEST(LevelReader, WarnsButAcceptsEngineTolerated) {
     Fixture fx;
     fx.visuals[0].g[5] = 11; // index count not divisible by 3: the engine tolerates it
@@ -584,6 +623,7 @@ TEST(LevelReader, WarnsButAcceptsEngineTolerated) {
     CHECK_EQ(L.warningSamples.size(), size_t(1));
 }
 
+// The comparison distinguishes matching pass summaries from a modified one.
 TEST(LevelReader, PassSummaryComparison) {
     Fixture fx;
     const Files f = build(fx);
@@ -627,6 +667,7 @@ TEST(LevelReader, PassSummaryComparison) {
     CHECK(!level_reader::compare_summaries(kept, m).empty());
 }
 
+// Malformed chunk containers produce a decode error.
 TEST(LevelReader, RejectsBadContainers) {
     Fixture a; a.xrlc = 13;
     CHECK(rejects(a, "unsupported XRLC version"));
@@ -665,6 +706,7 @@ TEST(LevelReader, RejectsBadContainers) {
     }
 }
 
+// Oversized declared counts fail before the reader allocates based on them.
 TEST(LevelReader, HugeCountsFailWithoutAllocating) {
     Fixture f;
     Files x = build(f);
@@ -684,6 +726,7 @@ TEST(LevelReader, HugeCountsFailWithoutAllocating) {
     CHECK(e.find("shader count") != std::string::npos);
 }
 
+// Short and mutated inputs return a decoder result, and accepted output passes retained-data validation.
 TEST(LevelReader, TruncationAndCorruptionNeverThrowOrLeak) {
     Fixture f;
     const Files base = build(f);
@@ -714,6 +757,7 @@ TEST(LevelReader, TruncationAndCorruptionNeverThrowOrLeak) {
     CHECK(decoded > 0); // harmless mutations (vertex payload bytes) still decode
 }
 
+// The option parser distinguishes valid capture arguments from incomplete or ambiguous input.
 TEST(LevelReader, CommandLineGuards) {
     namespace cli = level_reader::cli;
     CHECK(cli::hasFlag("-vk_level_probe l01_escape", "-vk_level_probe"));
@@ -749,6 +793,7 @@ TEST(LevelReader, CommandLineGuards) {
 // ----- cform ---------------------------------------------------------------------------------
 
 
+// Collision decoding accepts valid triangles and rejects malformed geometry or invalid indices.
 TEST(LevelReader, CformDecode) {
     level_reader::CformInfo c;
     std::string e;
@@ -773,6 +818,7 @@ TEST(LevelReader, CformDecode) {
 
 namespace {
 // Exclusive create: fails if the file exists. Never truncates or replaces anything.
+// Write a fixture output to a new file without overwriting an existing record.
 bool writeNew(const std::string& path, const void* data, size_t n) {
     std::FILE* f = nullptr;
 #ifdef _MSC_VER
@@ -786,6 +832,7 @@ bool writeNew(const std::string& path, const void* data, size_t n) {
 }
 } // namespace
 
+// The optional fixture export writes the bytes used by the independent Python reader.
 TEST(LevelReader, WriteFixtureForPythonCrossCheck) {
     std::string dirStr;
 #ifdef _MSC_VER

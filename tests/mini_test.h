@@ -15,44 +15,44 @@
 
 namespace mini
 {
-struct Case
+struct Case // Registered test name and callable, retained for the process run.
 {
     const char* suite;
     const char* name;
     std::function<void()> fn;
 };
 
-inline std::vector<Case>& Registry()
+inline std::vector<Case>& Registry() // Return the registration list shared by the test translation units.
 {
     static std::vector<Case> r;
     return r;
 }
 
-inline int& CurrentFailures()
+inline int& CurrentFailures() // Return the assertion count for the currently running test.
 {
     static int n = 0;
     return n;
 }
 
-struct Registrar
+struct Registrar // Register a test during static initialization.
 {
-    Registrar(const char* suite, const char* name, std::function<void()> fn) { Registry().push_back({suite, name, std::move(fn)}); }
+    Registrar(const char* suite, const char* name, std::function<void()> fn) { Registry().push_back({suite, name, std::move(fn)}); } // Append the named callable before the runner starts.
 };
 
-inline void Fail(const char* file, int line, const std::string& msg)
+inline void Fail(const char* file, int line, const std::string& msg) // Count and print one assertion failure with its source location.
 {
     ++CurrentFailures();
     std::printf("    FAIL %s:%d: %s\n", file, line, msg.c_str());
 }
 
-inline void FailTest(const std::string& test, const std::string& msg)
+inline void FailTest(const std::string& test, const std::string& msg) // Count and print a failure identified by full test name.
 {
     ++CurrentFailures();
     std::printf("    FAIL %s: %s\n", test.c_str(), msg.c_str());
 }
 
 template <class A, class B>
-std::string Describe(const char* ea, const char* eb, const A& a, const B& b)
+std::string Describe(const char* ea, const char* eb, const A& a, const B& b) // Format the compared expressions and their sampled values.
 {
     std::ostringstream s;
     s << ea << " == " << eb << "  (" << a << " vs " << b << ")";

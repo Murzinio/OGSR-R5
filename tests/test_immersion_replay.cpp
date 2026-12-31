@@ -6,7 +6,7 @@
 
 using namespace immersion_replay;
 
-TEST(ImmersionReplay, ParsesBomCommentsAndEveryCommand)
+TEST(ImmersionReplay, ParsesBomCommentsAndEveryCommand) // The parser accepts a BOM, comments and each replay operation with its original payload.
 {
     std::istringstream input(
         "\xEF\xBB\xBF# sample\r\n"
@@ -51,7 +51,7 @@ TEST(ImmersionReplay, ParsesBomCommentsAndEveryCommand)
     CHECK(script.commands[7].op == Op::Quit);
 }
 
-TEST(ImmersionReplay, RejectsInvalidCommandsAndFixedStep)
+TEST(ImmersionReplay, RejectsInvalidCommandsAndFixedStep) // Malformed commands and invalid fixed steps fail parsing.
 {
     for (const char* text : {
         "wait 10\nfixed_dt 0.02", "fixed_dt nan", "fixed_dt -0.02", "wait -1", "wait 1 trailing",
@@ -66,7 +66,7 @@ TEST(ImmersionReplay, RejectsInvalidCommandsAndFixedStep)
     }
 }
 
-TEST(ImmersionReplay, UsesDefaultSettleAndAllowsRealTime)
+TEST(ImmersionReplay, UsesDefaultSettleAndAllowsRealTime) // A script without explicit settle settings keeps the default and can use real-time playback.
 {
     std::istringstream input("fixed_dt 0\nquit");
     Script script;
@@ -76,7 +76,7 @@ TEST(ImmersionReplay, UsesDefaultSettleAndAllowsRealTime)
     CHECK_EQ(script.fixedDt, 0.0);
 }
 
-TEST(ImmersionReplay, MouseRemaindersSumToExactSignedDelta)
+TEST(ImmersionReplay, MouseRemaindersSumToExactSignedDelta) // Splitting signed mouse motion across frames preserves the exact requested total.
 {
     for (bool smooth : {false, true})
     {
@@ -97,7 +97,7 @@ TEST(ImmersionReplay, MouseRemaindersSumToExactSignedDelta)
     }
 }
 
-TEST(ImmersionReplay, SmoothMouseEasesInAndOut)
+TEST(ImmersionReplay, SmoothMouseEasesInAndOut) // A timed mouse move distributes motion with eased endpoints.
 {
     CHECK_EQ(MousePosition(1000, 25, 100, false), 250);
     CHECK_EQ(MousePosition(1000, 25, 100, true), 156);
@@ -105,7 +105,7 @@ TEST(ImmersionReplay, SmoothMouseEasesInAndOut)
     CHECK_EQ(MousePosition(1000, 75, 100, true), 844);
 }
 
-TEST(ImmersionReplay, StartupKeepsLoadOrStartWhenReplayAppended)
+TEST(ImmersionReplay, StartupKeepsLoadOrStartWhenReplayAppended) // Appending replay switches preserves the original load or start arguments.
 {
     CHECK_EQ(WithoutReplayOption(R"(load "Test save" -immersion_replay "Test Runs\test.imr")"), R"(load "Test save")");
     CHECK_EQ(WithoutReplayOption("start server(single/alife) -immersion_replay test.imr"), "start server(single/alife)");
