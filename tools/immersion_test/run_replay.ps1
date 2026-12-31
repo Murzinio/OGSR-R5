@@ -5,11 +5,8 @@
 .DESCRIPTION
   Copies -Exe into the install as xrEngine_immersion.exe (+ .pdb), copies the scenario, launches the
   game with -immersion_replay, records the client window, and collects the replay CSV and game log.
-  A scenario whose leading cmd lines run "pip_bench replay" also produces <csv base>.bench.csv beside
-  the replay CSV; it is required then (a missing or older-than-this-run file fails the run) and is
-  copied next to the replay CSV in the run folder.
 
-  The install check compares the install's shaders/pip_scopes.ltx with the checkout (-RepoRoot, default
+  The install check compares the install's 3dss shaders with the checkout (-RepoRoot, default
   this script's own) and scans the game log for "Unknown command" lines naming a fork command. Both
   warn, or fail with -StrictInstall (after cleanup). -WhatIf prints the plan and the install check,
   then changes nothing. Shared helpers: tools\common\OgsrTestLaunch.psm1.
@@ -43,10 +40,8 @@ if (-not $Save) {
     $Save = $s.BaseName
 }
 $gameExe = Join-Path $bin 'xrEngine_immersion.exe'; $scenarioName = Split-Path $Scenario -Leaf; $scenarioDest = Join-Path $app "immersion_replay\$scenarioName"
-$wantsBench = Test-OgsrScenarioWantsBench -ScenarioPath $Scenario
-$gameArgs = New-OgsrLaunchLine -Prefix @('-nodlssg', $ExtraArgs, "-immersion_replay immersion_replay\$scenarioName") -Save $Save
+$gameArgs = New-OgsrLaunchLine -Prefix @($ExtraArgs, "-immersion_replay immersion_replay\$scenarioName") -Save $Save
 Write-Host "Copy $Exe -> $gameExe`nCopy $Scenario -> $scenarioDest`nLaunch: $gameExe $gameArgs`nCapture: ffmpeg ddagrab client rectangle at $Fps fps, h264_nvenc cq 23 -> $dest\video.mp4"
-if ($wantsBench) { Write-Host 'Scenario runs pip_bench replay: the <csv base>.bench.csv beside the replay CSV is required and copied to the run folder.' }
 [void](Test-OgsrInstallFiles -Install $Install -RepoRoot $repo -StrictInstall:$StrictInstall)
 if (-not $PSCmdlet.ShouldProcess($Install, 'Launch and record replay')) { return }
 if (Test-Path $dest) { throw "Output already exists: $dest" }
@@ -58,7 +53,7 @@ $start = [DateTimeOffset]::Now; $game = $null
 $config = Join-Path $app 'user_ogsr.ltx'
 $configState = New-OgsrConfigBackup -Path $config -BackupPath (Join-Path $dest 'user_ogsr.ltx.backup')
 $ff = $null; $log = $null; $reason = 'timeout'; $csvPath = $null; $rect = $null; $ffCommand = $null
-$benchCsv = $null; $benchError = $null; $installHits = @()
+$installHits = @()
 try {
     $game = Start-Process $gameExe -ArgumentList $gameArgs -WorkingDirectory $bin -PassThru
     $deadline = [DateTime]::UtcNow.AddSeconds($TimeoutSec)
@@ -99,13 +94,8 @@ try {
     }
     if ($csvPath -and (Test-Path -LiteralPath $csvPath)) {
         Copy-Item -LiteralPath $csvPath -Destination $dest -Force
-        if ($wantsBench) {
-            try { $benchCsv = Get-OgsrBenchCsv -ReplayCsv $csvPath -Since $start.LocalDateTime.AddSeconds(-1); Copy-Item -LiteralPath $benchCsv -Destination $dest -Force }
-            catch { $benchError = $_.Exception.Message }
-        }
     }
-    @{label = $Label; exe = $Exe; exe_sha256 = (Get-FileHash -LiteralPath $Exe -Algorithm SHA256).Hash; scenario = $Scenario; start_time = $start.ToString('o'); exit_reason = $reason; window_rect = $rect; ffmpeg_command = $ffCommand; repo_root = $repo; bench_csv = $benchCsv; install_warnings = $installHits} | ConvertTo-Json -Depth 5 | Set-Content -Encoding utf8 (Join-Path $dest 'meta.json')
+    @{label = $Label; exe = $Exe; exe_sha256 = (Get-FileHash -LiteralPath $Exe -Algorithm SHA256).Hash; scenario = $Scenario; start_time = $start.ToString('o'); exit_reason = $reason; window_rect = $rect; ffmpeg_command = $ffCommand; repo_root = $repo; install_warnings = $installHits} | ConvertTo-Json -Depth 5 | Set-Content -Encoding utf8 (Join-Path $dest 'meta.json')
 }
 if ($StrictInstall -and $installHits.Count) { throw "-StrictInstall: the game log reports Unknown command for $($installHits.Count) fork command line(s); the install belongs to another build. First: $($installHits[0])" }
 if ($reason -ne 'done' -or -not $csvPath -or -not (Test-Path -LiteralPath $csvPath)) { throw "Replay did not produce a CSV: $reason" }
-if ($benchError) { throw $benchError }

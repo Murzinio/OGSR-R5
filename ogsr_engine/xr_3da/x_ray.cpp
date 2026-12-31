@@ -11,6 +11,7 @@
 //-----------------------------------------------------------------------------
 #include "stdafx.h"
 #include "../Include/immersion_replay_script.h"
+#include "../Include/window_mode.h"
 #include "igame_level.h"
 #include "igame_persistent.h"
 #include "xr_input.h"
@@ -30,7 +31,6 @@
 #include "../xrGame/ImmersionReplay.h"
 #include "../Layers/xrRenderPC_R4/vk_flat_bridge.h"
 #include "../Include/vk_game_api.h"
-#include "../Include/window_mode.h"
 #include <shellapi.h>
 #include <optional>
 
@@ -92,7 +92,6 @@ void InitSettings()
     shader_exports.set_custom_params("s3ds_param_2", {});
     shader_exports.set_custom_params("s3ds_param_3", {});
     shader_exports.set_custom_params("s3ds_param_4", {});
-    shader_exports.set_custom_params("s3ds_pip_params", {});
     //
 
     if (pSettings->section_exist("shader_params_export"))
@@ -261,7 +260,7 @@ bool ReadVkLevelCommand(const wchar_t* const* args, int count)
     vkLevelCommand.resize(size);
     return WideCharToMultiByte(CP_ACP, 0, command.c_str(), static_cast<int>(command.size()), vkLevelCommand.data(), size, nullptr, nullptr) == size;
 }
-}
+} // namespace
 
 static bool vkLeftLevel = false; // interactive: a level was played and left for the main menu
 
@@ -708,6 +707,7 @@ int APIENTRY WinMain_impl(HINSTANCE hInstance, HINSTANCE hPrevInstance, char* lp
         }
         return finish(result);
     }
+    // here damn_keys_filter class instanse will be destroyed
 }
 
 int APIENTRY WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, char* lpCmdLine, int nCmdShow)

@@ -3,13 +3,12 @@
 class CLevel;
 class CRandom;
 
-// Implemented on the game thread. fixed_dt fixes the replay clock and the ImmersionMotion
-// integration step at the existing hook sites. Game physics, AI, animation, input settings
+// Implemented on the game thread. fixed_dt fixes the replay clock and the camera/weapon
+// spring integration step at the existing hook sites. Game physics, AI, animation, input settings
 // and camera scheduling still follow the engine clock, so runs are repeatable inputs, not
 // bit-identical simulations. CSV time is elapsed wall time at present.
 //
-// With a leading "cmd pip_bench replay" the PiP bench (pip_bench.cpp) rides on the replay and
-// writes <csv>.bench.csv beside it. fixed_dt makes the injected input identical frame for frame
+// fixed_dt makes the injected input identical frame for frame
 // across runs (every frame consumes exactly fixed_dt of script time, including the first frame
 // after a flash of any length), but it does not make the world identical: physics, animation
 // (zoom transitions), AI, particles and sound follow the real frame time. A run that renders
@@ -21,7 +20,7 @@ class CRandom;
 // level is playable until the replay ends, Device.dwTimeGlobal/fTimeGlobal/dwTimeDelta/fTimeDelta/
 // dwTimeContinual and Device.TimerAsync() advance by exactly fixed_dt per frame; settle and the flash
 // are counted in frames; the main-thread Random generator is reseeded. fTimeDeltaReal stays real so
-// the PiP bench and DLSS keep measuring real frame time. The clock is paused with the game, never
+// frame timing keeps measuring real frame time. The clock is paused with the game, never
 // runs during loading, and continues monotonically from its last value after the run. Details and
 // residual nondeterminism: immersion_sim_clock.h and the launch contract in the commit message.
 // Reference mode: launch flag "-immersion_reference" on top of -immersion_sim and -immersion_replay, with a
@@ -67,7 +66,7 @@ CRandom& CameraRandom();
 u32 ReferenceAlifeObjectBudget();
 void OnPresentedFrame();
 
-// True while the leading cmd lines run (the only place "pip_bench replay" is accepted).
+// True while the leading cmd lines of a script run (before the first recorded frame).
 bool InLeadingCommands();
 // Index of the frame being recorded in the CSV "frame" column, and its 0-based index among the
 // non-flash frames (-1 for flash frames). Valid while Recording().

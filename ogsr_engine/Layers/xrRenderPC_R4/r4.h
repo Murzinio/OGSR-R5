@@ -37,7 +37,6 @@ struct render_main /*: public i_render_phase*/
     void wait_dynamic() const;
 
     void sync() const;
-    void reset_static_frame() { static_calc_frame = 0; }
 
 private:
     std::future<void> static_waiter;
@@ -134,34 +133,11 @@ public:
 
     bool b_loaded{};
     bool m_bFirstFrameAfterReset; // Determines weather the frame is the first after resetting device.
-    bool m_bRenderingPipScope{};
     u32 levelFogVolumes{}; // fog volumes of the level, also when they aren't loaded (no legacy device)
-    bool m_bPipScopeReady{};
-    bool m_bPipScopeTargetWritten{}; // J3: the scope target was written by this PiP pass (copy / direct combine)
-    bool m_bPipSunShadowsReady{};
-    bool m_bPipRainReady{};
-    float m_fPipSavedFov{67.5f};
-    Fmatrix m_mPipSunInvFull{};
-    Fmatrix m_mPipTightSunInvFull{}; // inverse of the tight PiP cull projection (r_3dss_pip_opt_sun_frustum)
-    bool m_bPipTightSunFrustum{}; // item 1 tight path taken this PiP pass (r_3dss_pip_opt_sun_frustum)
-    CFrustum m_PipLightFrustum{}; // scissor-covering frustum for PiP light faces (r_3dss_pip_opt_light_faces)
-    bool m_bPipLightFrustum{}; // m_PipLightFrustum valid (PiP pass running, scissoring on)
-    Irect m_PipScissorRect{};
-    bool IsRenderingPipScope() const { return m_bRenderingPipScope; }
-    bool IsPipScopeReady() const { return m_bPipScopeReady; }
-    void MarkPipScopeTargetWritten() { m_bPipScopeTargetWritten = true; } // J3: called where phase_combine writes the scope target
-    const Fmatrix& GetPipSunInvFull() const { return m_mPipSunInvFull; }
-    const Fmatrix& GetPipTightSunInvFull() const { return m_mPipTightSunInvFull; }
-    bool UsePipTightSunFrustum() const { return m_bPipTightSunFrustum; }
-    // Item 1 (lens_bounds) tight path taken this PiP pass: lens samples stay inside the padded scissor rect.
-    bool IsPipTightLensBounds() const { return m_bPipTightSunFrustum; }
-    const CFrustum& GetPipLightFrustum() const { return m_PipLightFrustum; }
-    bool HasPipLightFrustum() const { return m_bPipLightFrustum; }
-    float GetPipSavedFov() const { return m_fPipSavedFov; }
-    void ApplyPipScissor(CBackend& cmd_list, bool enable) const;
-    void ApplyPipScissorScaled(CBackend& cmd_list, float divisor) const;
-    void CalculateInternal();
-    void RenderPipScopePass();
+    // R5 dormant view contract: no PiP scope pass exists, so the scope view query is
+    // constant false for the live bridges/collectors and R4 diagnostics.
+    bool IsRenderingPipScope() const { return false; }
+    Irect m_PipScissorRect{}; // never written without a scope pass (empty rect)
 
     xr_vector<sun::cascade> m_sun_cascades;
 

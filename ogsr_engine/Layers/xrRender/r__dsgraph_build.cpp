@@ -11,7 +11,6 @@
 #include "flod.h"
 #include "particlegroup.h"
 #include "FTreeVisual.h"
-#include "PipEyecup.h"
 #include "../xrRenderPC_R4/cordon_live.h"
 #include "../xrRenderPC_R4/cordon_rigid.h" // N6.1 dynamic rigid harvest (Claude Sonnet 5.5)
 #include "../../Include/vk_game_api.h"
@@ -288,7 +287,6 @@ void R_dsgraph_structure::r_dsgraph_insert_dynamic(IRenderable* root, dxRender_V
         {
             if (Is3dssZoomed)
             {
-                PipEyecup_OnLensInserted(pVisual, xform); // [PiP eyecup] srodek/os soczewki dla prawdziwej muszli ocznej
                 mapHUD.insert_anyway(EPS, _MatrixItemS({SSA, root, pVisual, xform, &*pVisual->shader->E[0]}));
                 mapScopeHUD.insert_anyway(dist_sqr, _MatrixItemS({SSA, root, pVisual, xform, &*pVisual->shader->E[1]}));
                 // Simp: этот костыль пусть работает только в OGSR GA, там прицелы с ним приемлемо выглядят.

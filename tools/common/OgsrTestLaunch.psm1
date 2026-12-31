@@ -1,7 +1,7 @@
 <#
 .SYNOPSIS
   Shared helpers for the scripts that launch the game against a test install
-  (tools/run_scope_bench.ps1, tools/immersion_test/run_replay.ps1).
+  (tools/immersion_test/run_replay.ps1).
 
 .DESCRIPTION
   Exe + pdb deploy, the "-start server(<save>/single/alife/load) client(localhost)" launch line,
@@ -20,7 +20,7 @@ $script:GamedataRel = 'Game/Resources_SoC_1.0006/gamedata'
 
 # Commands this fork registers. An "Unknown command" log line naming one of these means the
 # install's settings or shaders belong to another build than the exe.
-$script:ForkCommandPattern = 'r_3dss_pip_|g_immersion_|pip_bench_|immersion_replay'
+$script:ForkCommandPattern = '\bimmersion_replay(?:_stop)?\b'
 
 if (-not ('OgsrTestWindow' -as [type])) {
     Add-Type @'
@@ -53,16 +53,14 @@ function Resolve-OgsrRepoRoot {
     return $resolved
 }
 
-# The files an install must carry for the branch under test: shaders/r3/3dss* and pip_* plus config/pip_scopes.ltx.
+# The files an install must carry for the branch under test: the shaders/r3/3dss* files present in the checkout.
 function Get-OgsrBranchInstallFiles {
     [CmdletBinding()]
     param([Parameter(Mandatory)][string]$RepoRoot)
     $source = Join-Path $RepoRoot $script:GamedataRel
     $shaderDir = Join-Path $source 'shaders/r3'
-    $cfg = Join-Path $source 'config/pip_scopes.ltx'
     if (-not (Test-Path -LiteralPath $shaderDir -PathType Container)) { throw "Missing $shaderDir" }
-    if (-not (Test-Path -LiteralPath $cfg -PathType Leaf)) { throw "Missing $cfg" }
-    $files = @(Get-ChildItem -LiteralPath $shaderDir -File -Recurse | Where-Object { $_.Name -like '3dss*' -or $_.Name -like 'pip_*' }) + @(Get-Item -LiteralPath $cfg)
+    $files = @(Get-ChildItem -LiteralPath $shaderDir -File -Recurse | Where-Object { $_.Name -like '3dss*' })
     return @($files | ForEach-Object {
         [pscustomobject]@{ Relative = [IO.Path]::GetRelativePath($source, $_.FullName); Source = $_.FullName }
     })
@@ -89,13 +87,13 @@ function Test-OgsrInstallFiles {
         return $result
     }
     $paths = @($missing | ForEach-Object { "missing: $_" }) + @($different | ForEach-Object { "different: $_" })
-    $result.Message = "Install differs from checkout ${RepoRoot}: $($missing.Count) missing, $($different.Count) different.`n$(($paths | Select-Object -First 10) -join "`n")`nCopy the branch's files into a separate install for this branch (docs/PR_TESTING.md rule 4)."
+    $result.Message = "Install differs from checkout ${RepoRoot}: $($missing.Count) missing, $($different.Count) different.`n$(($paths | Select-Object -First 10) -join "`n")`nCopy the branch's files into a separate install for this branch."
     if ($StrictInstall) { throw $result.Message }
     Write-Warning $result.Message
     return $result
 }
 
-# "Unknown command" lines naming a fork command (r_3dss_pip_*, g_immersion_*, pip_bench_*, immersion_replay).
+# "Unknown command" lines naming a fork command (immersion_replay, immersion_replay_stop).
 function Find-OgsrUnknownCommandLines {
     [CmdletBinding()]
     param([Parameter(Mandatory)][string]$LogPath)
@@ -207,38 +205,9 @@ function Get-OgsrLatestLog {
     return $null
 }
 
-# --- replay scenarios -----------------------------------------------------------------------------------------------
+# --- config backup ------------------------------------------------------------------------------------------------
 
-# True if the .imr scenario's leading cmd lines (before the first command that is not fixed_dt/settle/cmd)
-# run "pip_bench replay": the engine then writes <csv base>.bench.csv beside the replay CSV.
-function Test-OgsrScenarioWantsBench {
-    [CmdletBinding()]
-    param([Parameter(Mandatory)][string]$ScenarioPath)
-    foreach ($raw in [IO.File]::ReadAllLines($ScenarioPath)) {
-        $line = ($raw -replace '#.*$', '').Trim()
-        if (-not $line) { continue }
-        if ($line -match '^cmd\s+pip_bench\s+replay(\s|$)') { return $true }
-        if ($line -notmatch '^(fixed_dt|settle|cmd)(\s|$)') { return $false }
-    }
-    return $false
-}
-
-# Path of the bench CSV beside a replay CSV (foo.csv -> foo.bench.csv). Throws if it is missing or older than
-# Since (a leftover of an earlier run).
-function Get-OgsrBenchCsv {
-    [CmdletBinding()]
-    param([Parameter(Mandatory)][string]$ReplayCsv, [Parameter(Mandatory)][datetime]$Since)
-    $bench = [IO.Path]::ChangeExtension($ReplayCsv, '.bench.csv')
-    if (-not (Test-Path -LiteralPath $bench -PathType Leaf)) { throw "Missing bench CSV beside the replay CSV: $bench" }
-    $item = Get-Item -LiteralPath $bench
-    if ($item.LastWriteTime -lt $Since) { throw "Stale bench CSV (written $($item.LastWriteTime), before this run started $Since): $bench" }
-    return $item.FullName
-}
-
-# --- config backup / cleanup ---------------------------------------------------------------------------------------
-
-# Remembers a config file (existed or not). With -BackupPath the bytes are also copied there (a crashed
-# run leaves the backup on disk); without it they are kept in memory only.
+# Keep a disk backup when BackupPath is supplied, otherwise keep the original bytes in memory.
 function New-OgsrConfigBackup {
     [CmdletBinding()]
     param([Parameter(Mandatory)][string]$Path, [string]$BackupPath)
@@ -275,4 +244,4 @@ function Stop-OgsrProcess {
 
 Export-ModuleMember -Function Resolve-OgsrRepoRoot, Get-OgsrBranchInstallFiles, Test-OgsrInstallFiles,
     Find-OgsrUnknownCommandLines, Write-OgsrInstallLogWarnings, Copy-OgsrExe, New-OgsrLaunchLine,
-    Wait-OgsrStableWindow, Get-OgsrLatestLog, Test-OgsrScenarioWantsBench, Get-OgsrBenchCsv, New-OgsrConfigBackup, Restore-OgsrConfigBackup, Stop-OgsrProcess
+    Wait-OgsrStableWindow, Get-OgsrLatestLog, New-OgsrConfigBackup, Restore-OgsrConfigBackup, Stop-OgsrProcess

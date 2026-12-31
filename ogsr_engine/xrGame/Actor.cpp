@@ -7,7 +7,6 @@
 #endif // DEBUG
 #include "alife_space.h"
 #include "hit.h"
-#include "pip_bench.h"
 #include "PHDestroyable.h"
 #include "Car.h"
 #include "xrserver_objects_alife_monsters.h"
@@ -754,29 +753,15 @@ void CActor::g_Physics(Fvector& _accel, float jump, float dt)
 }
 float g_fov = 67.5f; // 75.0f - SWM
 
-extern int ps_r_3dss_pip;
-float g_3dss_pip_fov{};
-float g_3dss_pip_z_shift{};
-float g_3dss_pip_res_scale_eff{1.f};
-void PipScope_UpdateFrame(CWeapon* w, bool zoomed); // [PiP okular v3] Weapon.cpp
-void PipScope_UpdateZoom(CWeapon* w, bool& zoomed, float& pip_fov); // [PiP okular v4] Weapon.cpp
-float PipScope_ScopeFov(const CWeapon* w, bool* optical); // Weapon.cpp
-extern bool g_3dss_pip_optical;
-
 float CActor::currentFOV()
 {
     const auto pWeapon = smart_cast<CWeapon*>(inventory().ActiveItem());
 
     if (eacFirstEye == cam_active && pWeapon && pWeapon->IsZoomed() && (!pWeapon->UseScopeTexture() || (!pWeapon->IsRotatingToZoom() && pWeapon->UseScopeTexture())))
-    {
-        if (ps_r_3dss_pip && pWeapon->IsScopeAttached() && pWeapon->Is3dssEnabled())
-            return g_fov;
-
         if (Core.Features.test(xrCore::Feature::ogse_wpn_zoom_system))
             return atanf(tanf(g_fov * (0.5f * PI / 180.f)) / pWeapon->GetZoomFactor()) / (0.5f * PI / 180.f);
         else
             return pWeapon->GetZoomFactor() * 0.75f;
-    }
     else
         return g_fov;
 }
@@ -819,8 +804,6 @@ void CActor::UpdateCL()
     }
 
     Is3dssZoomed = false;
-    g_3dss_pip_fov = 0.f;
-    g_3dss_pip_optical = false;
     m_bZoomAimingMode = false;
 
     if (CWeapon* pWeapon = smart_cast<CWeapon*>(inventory().ActiveItem()))
@@ -835,16 +818,8 @@ void CActor::UpdateCL()
 
             m_bZoomAimingMode = true;
 
-            Is3dssZoomed = !pWeapon->IsRotatingToZoom() && pWeapon->IsScopeAttached() && pWeapon->Is3dssEnabled();
-            if (ps_r_3dss_pip && Is3dssZoomed)
-            {
-                g_3dss_pip_fov = PipScope_ScopeFov(pWeapon, &g_3dss_pip_optical);
+            Is3dssZoomed = !pWeapon->IsRotatingToZoom() && pWeapon->Is3dssEnabled();
         }
-        }
-
-        // [PiP okular v4] PiP juz w koncowej fazie przykladania i jeszcze przy opuszczaniu broni
-        if (ps_r_3dss_pip)
-            PipScope_UpdateZoom(pWeapon, Is3dssZoomed, g_3dss_pip_fov);
 
         if (Level().CurrentEntity() && this->ID() == Level().CurrentEntity()->ID())
         {
@@ -873,13 +848,6 @@ void CActor::UpdateCL()
             shader_exports.set_hud_params({});
         }
     }
-
-    // [pip_bench] dev cvar pip_bench_hold_zoom: keep the local actor's weapon zoomed via the normal zoom path
-    PipBench_HoldZoomUpdate(this);
-
-    // [PiP okular v3] skala szkla/lunety z configu broni + plynne narastanie po przylozeniu do oka
-    if (Level().CurrentEntity() && this->ID() == Level().CurrentEntity()->ID())
-        PipScope_UpdateFrame(smart_cast<CWeapon*>(inventory().ActiveItem()), ps_r_3dss_pip && Is3dssZoomed);
 
     UpdateDefferedMessages();
 

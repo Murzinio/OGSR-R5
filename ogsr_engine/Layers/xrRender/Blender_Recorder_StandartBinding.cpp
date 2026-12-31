@@ -8,7 +8,6 @@
 #include "../../xr_3da/environment.h"
 
 #include "dxRenderDeviceRender.h"
-#include "PipEyecup.h"
 
 #include "../../xr_3da/vk_startup.h"
 #include "../../xrGame/ImmersionReplay.h"
@@ -427,25 +426,6 @@ static class cl_hud_params final : public R_constant_setup //--#SM+#--
 {
     void setup(CBackend& cmd_list, R_constant* C) override { cmd_list.set_c(C, shader_exports.get_hud_params()); }
 } binder_hud_params;
-
-// [PiP eyecup] prawdziwa muszla oczna powiekszana razem z soczewka PiP (patrz PipEyecup.h)
-class cl_pip_eyecup final : public R_constant_setup
-{
-    const u32 m_which;
-
-public:
-    explicit cl_pip_eyecup(const u32 which) : m_which(which) {}
-    void setup(CBackend& cmd_list, R_constant* C) override { cmd_list.set_c(C, PipEyecup_GetConstant(m_which)); }
-};
-static cl_pip_eyecup binder_pip_eyecup_c{PEC_C}, binder_pip_eyecup_a{PEC_A}, binder_pip_eyecup_s{PEC_S}, binder_pip_eyecup_t{PEC_T},
-    binder_pip_eyecup_c_old{PEC_C_OLD}, binder_pip_eyecup_a_old{PEC_A_OLD}, binder_pip_eyecup_b{PEC_B}, binder_pip_eyecup_p{PEC_P};
-
-// PiP lens clamp rect (r_3dss_pip_opt_lens_bounds S1): the PiP render-target UV rect
-// rendered this frame, half-texel inset. Lens shaders clamp every PiP sample to it.
-static class cl_pip_lens_clamp final : public R_constant_setup
-{
-    void setup(CBackend& cmd_list, R_constant* C) override { cmd_list.set_c(C, g_pip_lens_clamp_rect_rt); }
-} binder_pip_lens_clamp;
 
 static class cl_ogsr_game_time final : public R_constant_setup
 {
@@ -909,17 +889,6 @@ void CBlender_Compile::SetMapping() const
 
     // misc
     r_Constant("m_hud_params", &binder_hud_params); //--#SM+#--
-
-    // [PiP eyecup]
-    r_Constant("pip_eyecup_c", &binder_pip_eyecup_c);
-    r_Constant("pip_eyecup_a", &binder_pip_eyecup_a);
-    r_Constant("pip_eyecup_s", &binder_pip_eyecup_s);
-    r_Constant("pip_eyecup_t", &binder_pip_eyecup_t);
-    r_Constant("pip_eyecup_c_old", &binder_pip_eyecup_c_old);
-    r_Constant("pip_eyecup_a_old", &binder_pip_eyecup_a_old);
-    r_Constant("pip_eyecup_b", &binder_pip_eyecup_b); // [v2] korpus lunety; pip_eyecup_d ustawia CSkeletonX::_Render
-    r_Constant("pip_eyecup_p", &binder_pip_eyecup_p); // [v3] cien zrenicy
-    r_Constant("pip_lens_clamp_rect", &binder_pip_lens_clamp); // [PiP lens_bounds S1] clamp rect for PiP samples
 
     r_Constant("ogsr_game_time", &binder_ogsr_game_time);
 

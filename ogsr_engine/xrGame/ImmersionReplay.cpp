@@ -6,7 +6,6 @@
 #include "../Include/immersion_replay_script.h"
 #include "../Include/immersion_sim_clock.h"
 #include "../Include/vk_replay_next.h"
-#include "pip_bench.h"
 
 #include "Actor.h"
 #include "HUDManager.h"
@@ -149,7 +148,6 @@ struct Replay
     unsigned settleFrames{}; // sim only
     std::uint64_t readyTick{}; // sim only: clock tick when the level became playable
     std::uint32_t firstSimMs{}; // sim only: clock value at the first presented frame
-    bool benchReplay{};  // a leading "cmd pip_bench replay" asked for the PiP bench
     bool launchReplay{};  // armed from -immersion_replay on the command line
     bool continuation{};  // armed by the one-shot -vk_replay_next handoff
     bool pendingFrame{};
@@ -625,8 +623,6 @@ void DriveSimClock(const Replay& run, bool ready)
 // Returns true when a recorded CSV was closed cleanly.
 bool Finish(bool keepClock = false)
 {
-    // The bench CSV is closed here (or earlier, on the last frame) before the replay reports done.
-    PipBench_ReplayAbort("replay_finished");
     if (!keepClock)
         StopSimClock("replay_finished");
     auto finished = std::move(replay);
@@ -747,7 +743,6 @@ void Arm(fs::path scriptPath, fs::path outputPath = {}, bool fromCommandLine = f
         }
         next->actionIds[i] = action->id;
     }
-    next->benchReplay = HasLeadingPipBenchReplay(next->script);
     if (g_sim_requested)
     {
         // Fail visibly: a replay that was asked to be simulated must not silently run on the real clock.
@@ -992,7 +987,6 @@ void PlayFrame(Replay& run, bool firstPlayedFrame)
             if (!run.frame.marker.empty())
                 run.frame.marker += '+';
             run.frame.marker += command.text;
-            PipBench_ReplayOnMarker(command.text);
             Log("immersion_replay: marker " + command.text + " frame=" + std::to_string(run.frames));
             break;
         case Op::Down:
@@ -1264,7 +1258,6 @@ void OnFrame()
     if (!Device.b_is_Active)
         return;
 
-    PipBench_ReplayOnFrameStart();
     const auto now = Clock::now();
 
     if (!run.csv.is_open())
@@ -1300,28 +1293,12 @@ void OnFrame()
             return;
         if (!OpenCsv(run))
         {
-            PipBench_ReplayAbort("replay_csv_failed");
             StopSimClock("replay_csv_failed");
             replay.reset();
             return;
         }
         if (run.reference)
             AlignReferenceStart();
-        if (run.benchReplay)
-        {
-            const PipBenchReplayInfo info{Utf8(run.scriptPath.stem()), Utf8(run.outputPath), run.script.fixedDt};
-            if (!PipBench_ReplayStart(info))
-            {
-                // No bench, no replay: a replay recorded without its timings is useless.
-                Error("pip_bench replay did not start");
-                run.csv.close();
-                std::error_code removeError;
-                fs::remove(run.outputPath, removeError);
-                StopSimClock("bench_failed");
-                replay.reset();
-                return;
-            }
-        }
     }
     else if (!ready || run.level != &Level() || run.actor != actor)
     {
@@ -1359,7 +1336,6 @@ void OnLevelUnload(CLevel& level)
         Finish();
     else
     {
-        PipBench_ReplayAbort("level_unload"); // armed but not started: drop the bench with the level
         if (!replay->reference)
             StopSimClock("level_unload"); // the load time must never enter the fixed timeline
         replay->level = nullptr;
@@ -1434,11 +1410,7 @@ void OnPresentedFrame()
     const bool quit = run.quitAfterFrame;
     const bool reload = run.reference && !g_reload.issued && ReloadAt() >= 0 && run.playIndex == ReloadAt();
     if (run.finishAfterFrame || !run.csv || (run.route.is_open() && !run.route))
-    {
-        // The bench takes the final frame's sample and closes its CSV before the replay is done.
-        PipBench_ReplayOnLastFrame(run.finishAfterFrame && run.csv);
         Finish();
-    }
     if (quit)
         Console->Execute("quit");
     else if (reload)

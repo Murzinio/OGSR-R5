@@ -75,7 +75,7 @@ void CRender::RenderCollect()
             r_main.calculate_dynamic();
             r_main.wait_dynamic();
             const int play = level_lighting_bridge::renderFrameIndex();
-            VkRefuseLoadedTerrain(m_bRenderingPipScope,
+            VkRefuseLoadedTerrain(IsRenderingPipScope(),
                 play < 0 ? level_live::kUnavailablePlay : static_cast<uint32_t>(play));
             return;
         }
@@ -124,7 +124,7 @@ void CRender::RenderCollect()
         // gate and keep the original no-ExportLights behavior of this mode.
         if (update_sectors_awaiter.valid())
             update_sectors_awaiter.wait();
-        if (level_lighting_bridge::beginLightView(Device.dwFrame, m_bRenderingPipScope, true))
+        if (level_lighting_bridge::beginLightView(Device.dwFrame, IsRenderingPipScope(), true))
             ExportLights();
 
         r_main.calculate_dynamic();
@@ -141,12 +141,12 @@ void CRender::RenderCollect()
         // graph is only entered after the producer opened the view, so a
         // producer that refuses can never fall through to D3D11 here.
         const bool rigidArmed = level_rigid_bridge::native() && level_live_bridge::collecting();
-        if (rigidArmed && level_rigid_bridge::beginView(Device.dwFrame, m_bRenderingPipScope))
+        if (rigidArmed && level_rigid_bridge::beginView(Device.dwFrame, IsRenderingPipScope()))
             dsgraph.collect_graph_dynamic();
 
         // Scope lens entries of this view: the HUD scope list is never harvested; the
         // mapHUD and distortion skips add to these where they happen.
-        if (!m_bRenderingPipScope)
+        if (!IsRenderingPipScope())
         {
             level_scope_lens::hud = level_scope_lens::distort = 0;
             level_hud_parts::collected.clear();
@@ -158,7 +158,7 @@ void CRender::RenderCollect()
         // native path issues no D3D11 call here: it harvests the frame's main
         // mapHUD and replays only the CPU-observable side effects of the hand
         // leaves.
-        if (!m_bRenderingPipScope)
+        if (!IsRenderingPipScope())
             level_hands_bridge::onMainDynamicEnd(dsgraph, false);
 
         // N7 M2 sun (D) SPLIT, late half at the original harvest site: armed
@@ -179,7 +179,7 @@ void CRender::RenderCollect()
             if (level_lighting_bridge::sunArmed(sunPlay))
             {
                 sunArg = &sunInput;
-                if (!splitSun.consume(sunPlay, m_bRenderingPipScope, Device.dwFrame, sunInput))
+                if (!splitSun.consume(sunPlay, IsRenderingPipScope(), Device.dwFrame, sunInput))
                     sunArg = nullptr;
             }
         }
@@ -207,7 +207,7 @@ void CRender::RenderCollect()
             const int emitPlayIdx = level_lighting_bridge::renderFrameIndex();
             const uint32_t emitPlay =
                 emitPlayIdx < 0 ? level_live::kUnavailablePlay : static_cast<uint32_t>(emitPlayIdx);
-            level_emissive_bridge::harvest(dsgraph, sunInput, Device.dwFrame, emitPlay, m_bRenderingPipScope);
+            level_emissive_bridge::harvest(dsgraph, sunInput, Device.dwFrame, emitPlay, IsRenderingPipScope());
         }
         // N7 M4 transparent (D): on the exact -level_fx arm, passively
         // harvest this view's immediate mapSorted and mapDistort in their
@@ -220,7 +220,7 @@ void CRender::RenderCollect()
             const int transPlayIdx = level_lighting_bridge::renderFrameIndex();
             const uint32_t transPlay =
                 transPlayIdx < 0 ? level_live::kUnavailablePlay : static_cast<uint32_t>(transPlayIdx);
-            level_transparent_bridge::harvest(dsgraph, sunInput, Device.dwFrame, transPlay, m_bRenderingPipScope);
+            level_transparent_bridge::harvest(dsgraph, sunInput, Device.dwFrame, transPlay, IsRenderingPipScope());
         }
         // N7 M4 meadow (D): on the exact -level_fx arm, passively harvest
         // this view's live lstLODs plus the sibling grass batches after the
@@ -233,7 +233,7 @@ void CRender::RenderCollect()
             const int meadowPlayIdx = level_lighting_bridge::renderFrameIndex();
             const uint32_t meadowPlay =
                 meadowPlayIdx < 0 ? level_live::kUnavailablePlay : static_cast<uint32_t>(meadowPlayIdx);
-            level_meadow_bridge::harvest(dsgraph, sunInput, Details, Device.dwFrame, meadowPlay, m_bRenderingPipScope);
+            level_meadow_bridge::harvest(dsgraph, sunInput, Details, Device.dwFrame, meadowPlay, IsRenderingPipScope());
         }
         // N7 M4 local lights (D): on the exact -level_fx arm, harvest one
         // volume per shadowed local light of this view after the meadow
@@ -248,7 +248,7 @@ void CRender::RenderCollect()
             const int localPlayIdx = level_lighting_bridge::renderFrameIndex();
             const uint32_t localPlay =
                 localPlayIdx < 0 ? level_live::kUnavailablePlay : static_cast<uint32_t>(localPlayIdx);
-            level_local_bridge::harvest(*this, dsgraph, sunInput, Device.dwFrame, localPlay, m_bRenderingPipScope);
+            level_local_bridge::harvest(*this, dsgraph, sunInput, Device.dwFrame, localPlay, IsRenderingPipScope());
         }
 
         float liveVp[16];
@@ -257,7 +257,7 @@ void CRender::RenderCollect()
         const int64_t liveSector = last_sector_id == IRender_Sector::INVALID_SECTOR_ID
             ? level_live::kUnknownSector
             : static_cast<int64_t>(last_sector_id);
-        level_live_bridge::commit(*this, m_bRenderingPipScope, Device.dwFrame,
+        level_live_bridge::commit(*this, IsRenderingPipScope(), Device.dwFrame,
             Target->GetRenderWidth(), Target->GetRenderHeight(), liveVp, liveSector, sunArg);
         // A live view that bailed before handing the stream over leaves the
         // rigid request closed here; a producer failure keeps it so commit
@@ -272,7 +272,7 @@ void CRender::RenderCollect()
         // Bypass skips phase_combine and scope depth/sorted draws; retire the
         // main-view scope HUD maps after commit (and reticle harvest) so stale
         // entries never cross frames or zoom reentry.
-        if (!m_bRenderingPipScope)
+        if (!IsRenderingPipScope())
         {
             dsgraph.mapScopeHUD.clear();
             dsgraph.mapScopeHUDSorted.clear();

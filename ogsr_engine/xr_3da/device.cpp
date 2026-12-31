@@ -28,10 +28,6 @@
 
 //#define LOG_SECOND_THREAD_STATS
 
-extern void DlssGBridge_WaitBeforeInput();
-void StartVkLevelLoading();
-void FinishVkLevelLoading();
-
 ENGINE_API CRenderDevice Device;
 ENGINE_API CLoadScreenRenderer load_screen_renderer;
 
@@ -44,6 +40,9 @@ u32 g_dwFPSlimit{};
 BOOL g_bLoaded = FALSE;
 
 bool is_editor_active{};
+
+void StartVkLevelLoading();
+void FinishVkLevelLoading();
 
 namespace
 {
@@ -89,7 +88,7 @@ bool UpdateVkLiveSuspension(HWND hwnd, u32 frame)
     }
     return geom.suspended;
 }
-}
+} // namespace
 
 BOOL CRenderDevice::Begin()
 {
@@ -544,10 +543,6 @@ void CRenderDevice::message_loop()
     const auto vkLoadingDone = [] { return vk_game::selected && (vk_game::failed || (vk_game::reachedLevel && !vk_game::live) || vk_game::closing); };
     while (msg.message != WM_QUIT && !vkLoadingDone())
     {
-        // Just-in-time frame pacing & GPU queue cap BEFORE sampling Windows/DirectInput mouse events
-        if (!vk_game::selected)
-            DlssGBridge_WaitBeforeInput();
-
         // Разбираем всю очередь сообщений за кадр, а не по одному - иначе ввод (WM_MOUSEMOVE и т.п.) отстаёт на N кадров
         while (PeekMessage(&msg, nullptr, 0U, 0U, PM_REMOVE))
         {
@@ -649,6 +644,7 @@ void CRenderDevice::Run()
 
     g_vkLiveSuspended = false;
     g_bLoaded = FALSE;
+
     if (vk_game::selected)
     {
         // MessageBox pumps activation events. Wait until rendering and frame jobs are done.

@@ -203,7 +203,7 @@ void R_dsgraph_structure::r_dsgraph_render_graph_dynamic(u32 _priority)
     // harvest is open. The closed observation is compared with the selected
     // stream by cordon_rigid::commitControl. Every other mode takes no branch.
     const bool rigidObserve = _priority == 0 && context_id == CHW::IMM_CTX_ID && phase == CRender::PHASE_NORMAL &&
-                              !RImplementation.m_bRenderingPipScope && cordon_rigid::control() && cordon_rigid::healthy() &&
+                              !RImplementation.IsRenderingPipScope() && cordon_rigid::control() && cordon_rigid::healthy() &&
                               cordon_rigid::g.frameOpen;
     if (rigidObserve)
         r4rigid::begin(Device.dwFrame, false);

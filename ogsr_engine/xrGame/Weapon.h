@@ -278,7 +278,6 @@ public:
     virtual void OnZoomChanged() {}
 
     IC float GetZoomFactor() const { return m_fZoomFactor; }
-    IC bool IsScopeDynamicZoom() const { return m_bScopeDynamicZoom; }
     virtual float CurrentZoomFactor();
 
     //показывает, что оружие находится в соостоянии поворота для приближенного прицеливания
@@ -354,23 +353,6 @@ public:
     {
         UpdateFireDependencies_internal();
         return m_current_firedeps.vLastShootPoint;
-    }
-    // B1: unswayed ballistic ray (defaults to the visible pair when the module is off)
-    IC const Fvector& get_ShotFD()
-    {
-        UpdateFireDependencies_internal();
-        return m_current_firedeps.vShotFD;
-    }
-    IC const Fvector& get_ShotPoint()
-    {
-        UpdateFireDependencies_internal();
-        return m_current_firedeps.vShotPoint;
-    }
-    // B1: whether the clean pair above was actually recovered (false = follows the visible pair)
-    IC bool IsShotClean()
-    {
-        UpdateFireDependencies_internal();
-        return m_current_firedeps.bShotClean;
     }
 
     virtual const Fvector& get_CurrentFirePoint() { return get_LastFP(); }
@@ -559,8 +541,8 @@ protected:
 
 protected:
     virtual size_t GetWeaponTypeForCollision() const override { return CWeaponBase; }
-    virtual Fvector GetPositionForCollision() override { return get_ShotPoint(); }
-    virtual Fvector GetDirectionForCollision() override { return get_ShotFD(); }
+    virtual Fvector GetPositionForCollision() override { return get_LastShootPoint(); }
+    virtual Fvector GetDirectionForCollision() override { return get_LastFD(); }
 
 public:
     virtual void modify_holder_params(float& range, float& fov) const;

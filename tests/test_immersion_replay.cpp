@@ -12,7 +12,7 @@ TEST(ImmersionReplay, ParsesBomCommentsAndEveryCommand)
         "\xEF\xBB\xBF# sample\r\n"
         "fixed_dt 0.016666667\r\n"
         "settle 250\r\n"
-        " cmd cfg_load pip_test # inline comment\r\n"
+        " cmd r_fps_lock fpslock60 # inline comment\r\n"
         " wait 10\r\n"
         " mouse -101 +27 0\r\n"
         " mouse_smooth 30 -9 125\r\n"
@@ -34,7 +34,7 @@ TEST(ImmersionReplay, ParsesBomCommentsAndEveryCommand)
         return;
 
     CHECK(script.commands[0].op == Op::Console);
-    CHECK_EQ(script.commands[0].text, "cfg_load pip_test");
+    CHECK_EQ(script.commands[0].text, "r_fps_lock fpslock60");
     CHECK(script.commands[1].op == Op::Wait);
     CHECK_EQ(script.commands[1].ms, 10u);
     CHECK(script.commands[2].op == Op::Mouse);
