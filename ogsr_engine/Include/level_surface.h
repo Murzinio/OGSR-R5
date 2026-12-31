@@ -1,5 +1,5 @@
 #pragma once
-// Portable, API-independent static level surface bindings (N4 M2). One binding
+// Portable, API-independent static level surface bindings. One binding
 // per level shader id for the reduced surface material profile: Base (plain
 // albedo), Terrain (base + mask + RGBA ground detail channels), Cutout (alpha
 // tested) or Diagnostic (solid magenta reference). images[] hold level_texture
@@ -14,7 +14,7 @@
 // Color4x8 normal/tangent/binormal at 12/16/20, Short2 TEXCOORD0 at 24 or 28;
 // static-tree visuals of type 7/11 resolve only in foliage mode with the
 // tree layout Short4 TEXCOORD0 at 24, reported as uvOffset 24). The catalog
-// foliage flag marks the N4 M3 foliage mode and is stored by the R4 texture
+// foliage flag marks the foliage mode and is stored by the R4 texture
 // loader; it clears with the whole catalog on level unload.
 // Self-contained (standard headers + level_catalog.h / level_texture.h /
 // level_view.h only). No D3D/DXGI/DirectXTex/engine types appear here; actual
@@ -22,7 +22,6 @@
 // catalog is filled by the R4 texture loader only in surface mode and is fully
 // cleared on level unload; bindings are never mutated while ready, so binding
 // pointers stay valid for the level lifetime.
-// Author: GLM-5.3-flash (T3 Code)
 
 #include "level_surface_anim.h"
 #include <cmath>
@@ -35,8 +34,10 @@
 
 namespace level_surface {
 
+// Surface material kind: plain, terrain, cutout or diagnostic reference.
 enum class Kind : uint32_t { Diagnostic = 0, Base = 1, Terrain = 2, Cutout = 3 };
 
+// One material binding: kind, texture ids, scale and alpha cutoff.
 struct Binding {
     Kind kind = Kind::Diagnostic;
     uint32_t images[6]{}; // [0] base, [1] mask, [2..5] detail channels R, G, B, A
@@ -44,19 +45,21 @@ struct Binding {
     float alphaRef = 0.0f;
 };
 
-// Original fmesh.h static-tree visual types (N4 M3; mirror the constants in
+// Original fmesh.h static-tree visual types (mirror the constants in
 // level_foliage.h). A tree draw resolves only in foliage mode and only with
 // the tree layout: position and basis unchanged, Short4 TEXCOORD0 at 24.
 constexpr uint32_t kTreeTypeST = 7u;  // MT_TREE_ST
 constexpr uint32_t kTreeTypePM = 11u; // MT_TREE_PM
 
+// Per-level shared material table, ready after a complete load.
 struct Catalog {
     bool ready = false;
     std::vector<Binding> materials;
-    bool foliage = false; // N4 M3: tree draws (visual types 7/11) resolve with the foliage rules
+    bool foliage = false; // tree draws (visual types 7/11) resolve with the foliage rules
     std::vector<level_surface_anim::Material> animated{}; // Vulkan: .seq materials
 };
 
+// Level-lifetime shared catalog.
 inline Catalog& instance() {
     static Catalog s_catalog;
     return s_catalog;

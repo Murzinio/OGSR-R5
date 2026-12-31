@@ -1,6 +1,6 @@
 // R4's sun gradient and sun disc quads (dxLensFlareRender::Render, bGradient and
 // bSun) as plain data.
-// Author: Claude Sonnet 5.6. std only; the engine and tests/ share it.
+// Std only; the engine and tests/ share it.
 #pragma once
 
 #include "level_post_pp.h"
