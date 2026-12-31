@@ -2,10 +2,12 @@
 #include <iostream>
 #include <stdexcept>
 
+// Fails the test with message when value is false.
 void check(bool value, const char *message) {
   if (!value)
     throw std::runtime_error(message);
 }
+// Passes only when f throws std::runtime_error (unsupported state refused).
 template <class F> void rejects(F f) {
   try {
     f();
@@ -14,6 +16,8 @@ template <class F> void rejects(F f) {
   }
   throw std::runtime_error("unsupported state accepted");
 }
+// CPU test (no device): converts one archived draw's state, checks the
+// fields, then checks that planted invalid states are rejected.
 int wmain(int argc, wchar_t **argv) {
   try {
     check(argc == 2, "expected archive path");

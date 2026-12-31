@@ -4,6 +4,7 @@ namespace {
 namespace fs = std::filesystem;
 constexpr uint32_t w = 2560, h = 1440;
 constexpr size_t bytes = size_t(w) * h * 8;
+// Writes one attachment dump; data must hold exactly one 2560x1440 frame.
 void save(const fs::path &path, const Bytes &data) {
   require(data.size() == bytes, "attachment extent");
   std::ofstream out(path, std::ios::binary);
@@ -11,6 +12,8 @@ void save(const fs::path &path, const Bytes &data) {
   out.write(reinterpret_cast<const char *>(data.data()), bytes);
   out.close();
 }
+// Renders the producer draw, feeds its output to the lens draw and compares
+// both against the frozen attachments.
 void replay(const frozen::Draw &source, const frozen::Draw &lens,
             const fs::path &shaders, std::wstring mode, const fs::path &dump,
             const fs::path &probe) {
@@ -475,6 +478,8 @@ void light(const frozen::Draw &a, const fs::path &shaders, bool skip,
       true);
 }
 } // namespace
+// nativevk_linked: exact replay of the pinned producer/lens draw pair, or of
+// the deferred-light producer alone; modes plant one change to detect.
 int wmain(int argc, wchar_t **argv) {
   try {
     require(argc == 5 || argc == 6, "usage: nativevk_linked draw.bin shaderDir "

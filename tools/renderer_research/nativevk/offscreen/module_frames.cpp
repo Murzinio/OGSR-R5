@@ -34,6 +34,7 @@ namespace
 {
 std::string lines;
 
+// Module log callback: echoes each line and keeps it for logged() checks.
 void __cdecl log(const char* format, ...)
 {
     char text[2048];
@@ -46,9 +47,11 @@ void __cdecl log(const char* format, ...)
     lines += '\n';
 }
 
+// True when the module logged a line containing text.
 bool logged(const char* text) { return lines.find(text) != std::string::npos; }
 
 int failures = 0;
+// Prints one ok/FAIL line and counts failures.
 void check(const std::string& what, bool ok)
 {
     std::printf("%s %s\n", ok ? "ok  " : "FAIL", what.c_str());
@@ -56,6 +59,7 @@ void check(const std::string& what, bool ok)
     failures += !ok;
 }
 
+// One named capture case: its subdirectory index equals capturePlay.
 struct Case
 {
     const char* name;
@@ -66,12 +70,14 @@ constexpr Case cases[] = {{"baseline", scene::Plant::None}, {"static", scene::Pl
     {"tree", scene::Plant::Tree}, {"rigid", scene::Plant::Rigid}, {"skinned", scene::Plant::Skin},
     {"hands", scene::Plant::Hands}, {"light", scene::Plant::Light}, {"weather", scene::Plant::Weather}};
 
+// Whole file as bytes (empty when the file is missing).
 std::vector<char> read(const fs::path& path)
 {
     std::ifstream in(path, std::ios::binary);
     return {std::istreambuf_iterator<char>(in), {}};
 }
 
+// Writes bytes to path, recording a failed check when the write fails.
 void write(const fs::path& path, const void* data, size_t size)
 {
     std::ofstream out(path, std::ios::binary);
@@ -91,6 +97,7 @@ std::map<std::string, std::vector<char>> files(const fs::path& root)
     return out;
 }
 
+// Checks that two directory trees hold the same files byte for byte.
 void compare(const std::string& what, const fs::path& a, const fs::path& b)
 {
     const auto left = files(a), right = files(b);
@@ -156,6 +163,7 @@ bool storedDepth(const Position& p, float k)
     return std::fabs(p.depth - (scene::quadDepth + p.nz * k)) <= 1.f / 128.f;
 }
 
+// The loaded renderer module, its ABI-checked API table and its window.
 struct Module
 {
     const vk_game::Api* api = nullptr;
@@ -180,6 +188,7 @@ struct Module
     }
 };
 
+// Uploads the level's five textures for one generation.
 bool textures(const vk_game::Api& api, const scene::Level& level, uint32_t generation)
 {
     if (!api.textureBegin(generation, scene::textureCount, 1, 0.f))
@@ -196,6 +205,7 @@ bool textures(const vk_game::Api& api, const scene::Level& level, uint32_t gener
     return api.textureEnd(generation);
 }
 
+// Begins the level surface with its bindings and UV offsets.
 bool surface(const vk_game::Api& api, const scene::Level& level, uint32_t generation)
 {
     return api.surfaceBegin(generation, level.bindings.data(), static_cast<uint32_t>(level.bindings.size()),
@@ -207,6 +217,7 @@ bool surface(const vk_game::Api& api, const scene::Level& level, uint32_t genera
 std::set<std::string> claimedPlays;
 std::string currentRoot;
 
+// Records a capture play number; reusing one under a root is a failure.
 void claimPlay(int32_t play)
 {
     if (play >= 0 && !claimedPlays.insert(currentRoot + "/f" + std::to_string(play)).second)
@@ -222,6 +233,7 @@ bool captureRoot(const fs::path& root)
     return SetEnvironmentVariableW(L"OGSR_VK_WORLD_CAPTURE", fs::absolute(root).c_str()) != 0;
 }
 
+// The UI receipt words of the portable form of ui.
 std::vector<uint32_t> receiptOf(const scene::Ui& ui) { return level_ui::receipt(ui.portable()); }
 
 constexpr float fogTestNear = 13.f, fogTestFar = 40.f;
@@ -240,6 +252,7 @@ scene::Options fogOptions(int32_t capturePlay, bool fogged, float nearFog = fogT
     return o;
 }
 
+// Converts FP16 bits to float (same decoding as halfFloat above).
 float halfToFloat(uint16_t h)
 {
     const int exponent = (h >> 10) & 31, mantissa = h & 1023;
@@ -252,7 +265,9 @@ enum class Blend { R4, Skipped, Linear };
 
 // R4's screenspace_fog.h and combine_1 sky blend on the pixels of the z = 10 quads, against the same
 // frame without fog. The view is identity, so view and world coordinates agree.
+// Pixel counts of one fog comparison.
 struct Fog { uint32_t clear = 0, clearChanged = 0, fogged = 0, visible = 0, wrong = 0; };
+// Compares a fogged capture against the unfogged one, per the header note.
 Fog fogCheck(const fs::path& base, const fs::path& fogged, Blend blend = Blend::R4,
     float fogNear = fogTestNear, float fogFar = fogTestFar)
 {
@@ -327,8 +342,11 @@ Fog fogCheck(const fs::path& base, const fs::path& fogged, Blend blend = Blend::
 
 // R4's tree hemisphere code on the gradient quad (trunc(saturate(h) * 255.9),
 // bits 13..20 of position.w). R4 clamps per vertex; the others are planted faults.
+// Hemisphere expectations: R4 per-vertex, none, or the planted per-pixel.
 enum class Hemi { PerVertex, None, PerPixel };
+// Pixel counts of one hemisphere comparison.
 struct HemiCount { uint32_t pixels = 0, wrong = 0; };
+// Scores the captured hemisphere gradient against the expectation how.
 HemiCount hemiCheck(const fs::path& dir, Hemi how)
 {
     HemiCount out;
@@ -364,9 +382,13 @@ HemiCount hemiCheck(const fs::path& dir, Hemi how)
 // R4's light colour: accum_omni_unshadowed.ps takes it raw, accum_base.ps
 // linearises it. The accumulation is the white frame times that factor, so the
 // shadowed lights' part is (with them - point only).
+// Pixel counts of one raw colour comparison.
 struct RawCount { uint32_t pixels = 0, wrong = 0; };
+// Colour factor expectations; the last two are planted faults.
 enum class Factor { R4, AllLinear, AllRaw };
+// Tolerances for the point-light colour check.
 struct PointTolerance { double absolute = 0, relative = 0; uint32_t minControl = 0; };
+// Reads the tolerances, or the built-in defaults when no file is set.
 PointTolerance pointTolerance()
 {
     PointTolerance out;
@@ -387,6 +409,7 @@ PointTolerance pointTolerance()
     }
     return out;
 }
+// Scores captured colour against the R4 factor (or a planted variant).
 RawCount colourCheck(const fs::path& pointWhite, const fs::path& white, const fs::path& got, const float (&colour)[3],
     Factor factor, const PointTolerance& tolerance)
 {
@@ -421,6 +444,7 @@ RawCount colourCheck(const fs::path& pointWhite, const fs::path& white, const fs
     return out;
 }
 
+// Mode old: createDeferred/flatFrame only, works with a base DLL.
 void oldMode(const Module& module, const fs::path& out)
 {
     const vk_game::Api& api = *module.api;
@@ -606,6 +630,7 @@ constexpr const char* planes[] = {"main.id.raw", "main.color.raw", "main.depth.r
 
 // The planes that carry no scene generation.
 // A draw of mesh 0 moved far to the right of the view.
+// Moves an emissive draw off screen by rewriting its transform.
 void offScreen(vk_frame::EmissiveDraw& d, uint32_t image, uint32_t indices)
 {
     for (int i = 0; i < 4; ++i)
@@ -624,6 +649,7 @@ void offScreen(vk_frame::EmissiveDraw& d, uint32_t image, uint32_t indices)
 
 // The accumulation may differ by one half-float step per channel: the split
 // stores the sun before the lights are added.
+// Checks two captures agree within one half-float step per texel.
 void sameWithinHalfStep(const std::string& what, const fs::path& a, const fs::path& b)
 {
     const auto left = read(a / "main.accum.raw"), right = read(b / "main.accum.raw");
@@ -646,6 +672,7 @@ void sameWithinHalfStep(const std::string& what, const fs::path& a, const fs::pa
         check(what + ": " + name, read(a / name) == read(b / name));
 }
 
+// Checks two captures' planes are byte-identical.
 void samePlanes(const std::string& what, const fs::path& a, const fs::path& b)
 {
     for (const char* name : planes)
@@ -655,6 +682,7 @@ void samePlanes(const std::string& what, const fs::path& a, const fs::path& b)
     }
 }
 
+// Submits one frame and checks the status and the log token.
 bool submit(const vk_game::Api& api, const vk_frame::Frame& frame, vk_frame::Status status, const std::string& token,
     const std::string& what, uint32_t section = vk_frame::unused)
 {
@@ -669,6 +697,7 @@ bool submit(const vk_game::Api& api, const vk_frame::Frame& frame, vk_frame::Sta
     return ok;
 }
 
+// Uploads textures and surface, then the level itself, for a generation.
 bool uploadLevel(const vk_game::Api& api, const scene::Level& level, uint32_t generation)
 {
     vk_frame::LevelBuffers buffers{};
@@ -681,7 +710,9 @@ bool uploadLevel(const vk_game::Api& api, const scene::Level& level, uint32_t ge
 // Which pixels of one quad (draw 1 static, 2 static with parallax, 3 tree) the
 // given alphaRef covers. Skips pixels near quad and alpha band edges. Returns
 // the number of pixels that disagree with main.depth.raw.
+// Pixel counts of one alpha-coverage comparison.
 struct Coverage { uint32_t tested = 0, wrong = 0; };
+// Scores alpha coverage of one draw against its reference rule.
 Coverage coverage(const std::vector<char>& depthBytes, uint32_t draw, float alphaRef, bool parallax)
 {
     Coverage out;
@@ -718,6 +749,7 @@ Coverage coverage(const std::vector<char>& depthBytes, uint32_t draw, float alph
 
 // UI pixels: opaque rectangles equal the old route's, pixels outside every UI
 // draw are untouched by the UI.
+// Compares the new route's UI capture with the old route's.
 void checkUi(const fs::path& newDir, const fs::path& oldUi, const std::string& tag)
 {
     const auto before = read(newDir / "before.raw"), after = read(newDir / "after.raw");
@@ -756,6 +788,7 @@ void checkUi(const fs::path& newDir, const fs::path& oldUi, const std::string& t
     check("ui leaves other pixels alone " + tag, outsideWrong == 0);
 }
 
+// Mode new: uploadLevel/submitFrame checked against the old output.
 void newMode(const Module& module, const fs::path& out, const fs::path& old)
 {
     const vk_game::Api& api = *module.api;
@@ -2093,6 +2126,7 @@ void newMode(const Module& module, const fs::path& out, const fs::path& old)
 
 // Out-of-date injection and a real window resize. recording counts submitFrame
 // calls that reach the swapchain.
+// Swapchain resize/present checks against a baseline capture.
 void swapchainMode(const Module& module, const fs::path& out, const fs::path& baselineDir)
 {
     const vk_game::Api& api = *module.api;
@@ -2204,6 +2238,7 @@ void swapchainMode(const Module& module, const fs::path& out, const fs::path& ba
 // the display section with a slow exposure adaptation, so the last one depends
 // on the history. release module: with and without the menu frames it is
 // byte-identical; planted module: a menu path that resets the history differs.
+// Menu-mode UI checks.
 void menuMode(const Module& module, const fs::path& out)
 {
     const vk_game::Api& api = *module.api;
@@ -2308,6 +2343,7 @@ void menuMode(const Module& module, const fs::path& out)
 
 // Without -r5_frame_log: no per-frame row, the first presented frame of each level
 // generation once, and the same planes as the run with the rows.
+// Quiet checks: frames that must produce no capture output.
 void quietMode(const Module& module, const fs::path& out, const fs::path& baseline)
 {
     const vk_game::Api& api = *module.api;
@@ -2356,6 +2392,7 @@ void quietMode(const Module& module, const fs::path& out, const fs::path& baseli
 }
 
 // Planted frames must differ from the baseline in at least one pixel plane.
+// True when two captures' planes differ anywhere.
 bool planesDiffer(const fs::path& a, const fs::path& b)
 {
     for (const char* name : {"main.id.raw", "main.color.raw", "main.depth.raw", "main.albedo.raw", "main.accum.raw",
@@ -2369,6 +2406,7 @@ bool planesDiffer(const fs::path& a, const fs::path& b)
 }
 }
 
+// Entry: dispatches old/compare/new/swapchain/menu/quiet modes.
 int main(int argc, char** argv)
 {
     if (argc > 1 && !std::strcmp(argv[argc - 1], "-bg_window"))

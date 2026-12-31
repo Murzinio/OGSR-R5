@@ -32,10 +32,12 @@ constexpr VkFormat kHalf = VK_FORMAT_R16G16B16A16_SFLOAT, kByte = VK_FORMAT_R8G8
 constexpr int kWidth = display::fixture::width, kHeight = display::fixture::height;
 constexpr VkExtent2D kScreen{kWidth, kHeight};
 
+// Comparison limits for the display passes, loaded from the tolerance file.
 struct Tolerance
 {
     float boundary, halfAbsolute, halfRelative, edge, maxUnscored, minControl;
 };
+// Reads DISPLAY_TOLERANCE; throws when any required key is missing.
 Tolerance loadTolerance()
 {
     std::ifstream file(DISPLAY_TOLERANCE);
@@ -58,6 +60,7 @@ Tolerance loadTolerance()
         get("max_unscored_fraction"), get("min_control_pixels")};
 }
 
+// Converts a value already rounded to half precision to its FP16 bits.
 uint16_t toHalf(float v) // v is already a half value
 {
     const uint16_t sign = v < 0 ? 0x8000 : 0;
@@ -168,12 +171,14 @@ struct Expected
     std::vector<uint8_t> either;
     Image first, second;
 };
+// Expected unorm8 bytes of a shader, plus its unquantised values.
 template <class Shader>
 Expected bytes(int w, int h, Shader&& shader)
 {
     return {display::fullscreen(w, h, Format::unorm8, shader), display::fullscreen(w, h, Format::full, shader), {}};
 }
 
+// Shared pass setup: device, tolerances, display pipelines and verdict.
 struct Harness
 {
     const offscreen::Device& device;
@@ -296,6 +301,7 @@ struct Harness
     offscreen::Outcome outcome() const { return {passed, digest}; }
 };
 
+// Display settings of the fixture inputs, in the module's settings form.
 gamevk::DisplaySettings settings(const display::fixture::Inputs& in)
 {
     const display::Display& d = in.display;
@@ -319,6 +325,7 @@ gamevk::DisplaySettings settings(const display::fixture::Inputs& in)
     return s;
 }
 
+// Pass display_shafts: sun-shaft steps against their CPU expectations.
 offscreen::Outcome shafts(const offscreen::Device& device)
 {
     using namespace display;
@@ -364,6 +371,7 @@ offscreen::Outcome shafts(const offscreen::Device& device)
     return h.outcome();
 }
 
+// Pass display_blur: the two blur directions against the CPU expectation.
 offscreen::Outcome blur(const offscreen::Device& device)
 {
     using namespace display;
@@ -402,6 +410,7 @@ offscreen::Outcome blur(const offscreen::Device& device)
 
 // Black, then the fixture's emissive squares with a value above 1 in the first
 // channel: the target's own format decides what is kept.
+// Draws the emissive fixture quad into target for the bloom pass.
 void drawEmissive(VkCommandBuffer command, const Target& target)
 {
     target.transition(command, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
@@ -427,6 +436,7 @@ void drawEmissive(VkCommandBuffer command, const Target& target)
     target.transition(command, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
 }
 
+// Pass display_bloom: SSFX bloom chain against the CPU expectation.
 offscreen::Outcome bloom(const offscreen::Device& device)
 {
     using namespace display;
@@ -520,6 +530,7 @@ offscreen::Outcome bloom(const offscreen::Device& device)
     return h.outcome();
 }
 
+// Owned wrapping linear sampler for the combine/sprite fixtures.
 struct WrapSampler
 {
     VkDevice device;
@@ -539,6 +550,7 @@ struct WrapSampler
     WrapSampler(const WrapSampler&) = delete;
 };
 
+// Pass display_combine: final combine against the CPU expectation.
 offscreen::Outcome combine(const offscreen::Device& device)
 {
     using namespace display;
@@ -582,6 +594,7 @@ offscreen::Outcome combine(const offscreen::Device& device)
     return h.outcome();
 }
 
+// Pass display_sprite: sun gradient sprite against the CPU expectation.
 offscreen::Outcome sprite(const offscreen::Device& device)
 {
     using namespace display;

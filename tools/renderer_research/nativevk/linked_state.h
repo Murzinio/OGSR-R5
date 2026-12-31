@@ -11,6 +11,7 @@
 #include <vector>
 
 namespace linked {
+// Which of the two pinned draws a conversion is for.
 enum class Role { Producer, Lens };
 
 // One vertex shader input as reflected from the translated SPIR-V (DXC names
@@ -22,6 +23,7 @@ struct Input {
   uint32_t components;
 };
 
+// Reflected vertex inputs of the role's shader, in location order.
 inline const std::vector<Input> &inputs(Role role) {
   // Pinned: translation-linked/{producer,lens}/vs.json.
   static const std::vector<Input> producer = {{"TEXCOORD", 0, 0, 2},
@@ -36,10 +38,12 @@ inline const std::vector<Input> &inputs(Role role) {
 
 namespace detail {
 using opaque::detail::require;
+// Vulkan format plus byte size and component count of a vertex element.
 struct VertexFormat {
   vk::Format format;
   uint32_t bytes, components;
 };
+// Vertex element format conversion; throws on an unsupported DXGI format.
 inline VertexFormat vertexFormat(UINT f) {
   switch (f) {
   case DXGI_FORMAT_R32G32B32A32_FLOAT:
@@ -60,9 +64,11 @@ inline VertexFormat vertexFormat(UINT f) {
     throw std::runtime_error("unsupported vertex format");
   }
 }
+// Case-insensitive semantic name comparison (D3D11 semantics are caseless).
 inline bool sameName(const char *a, const char *b) {
   return _stricmp(a, b) == 0;
 }
+// Blend factor conversion; colour-only factors throw in the alpha channel.
 inline vk::BlendFactor factor(D3D11_BLEND x, bool alpha) {
   switch (x) {
   case D3D11_BLEND_ZERO:
@@ -95,6 +101,7 @@ inline vk::BlendFactor factor(D3D11_BLEND x, bool alpha) {
     throw std::runtime_error("unsupported blend factor");
   }
 }
+// Blend operation conversion; throws on an unknown value.
 inline vk::BlendOp op(D3D11_BLEND_OP x) {
   switch (x) {
   case D3D11_BLEND_OP_ADD:
@@ -135,6 +142,7 @@ inline vk::Format format(DXGI_FORMAT f) {
   }
 }
 
+// Checked view: format, first mip, mip count and texture extent.
 struct View {
   vk::Format format;
   uint32_t baseMip, mipLevels, width, height;
@@ -158,6 +166,8 @@ inline View view(const frozen::Resource &r) {
           t.Height};
 }
 
+// Converted vertex input: binding, fed attributes, unused layout elements
+// and the checked draw ranges.
 struct VertexInput {
   vk::VertexInputBindingDescription binding;
   std::vector<vk::VertexInputAttributeDescription> attributes;
@@ -278,11 +288,13 @@ blend(const frozen::Draw &d) {
 // D3D11 disables depth and stencil when no DSV is bound, whatever the
 // depth-stencil desc says; the pinned draws bind none. Build the pipeline
 // without a depth/stencil attachment format in that case.
+// True when the draw carries any depth target evidence.
 inline bool hasDepth(const frozen::Draw &d) {
   return d.dsv.Format != DXGI_FORMAT_UNKNOWN ||
          d.depthBefore.desc.Format != DXGI_FORMAT_UNKNOWN ||
          !d.depthBefore.data.empty();
 }
+// Depth state, or a disabled state when the draw binds no DSV (see above).
 inline vk::PipelineDepthStencilStateCreateInfo depth(const frozen::Draw &d) {
   if (hasDepth(d))
     return opaque::depth(d);
@@ -291,6 +303,8 @@ inline vk::PipelineDepthStencilStateCreateInfo depth(const frozen::Draw &d) {
   return v;
 }
 
+// Sampler state; MIN_MAG_LINEAR_MIP_POINT becomes linear with nearest mips,
+// matching the pinned draws' filtering.
 inline vk::SamplerCreateInfo sampler(const D3D11_SAMPLER_DESC &d) {
   if (d.Filter != D3D11_FILTER_MIN_MAG_LINEAR_MIP_POINT)
     return opaque::sampler(d);
@@ -311,6 +325,7 @@ struct Pipeline {
   vk::Rect2D scissor;
   vk::Format colour;
 };
+// Assembles the checked pipeline state for one pinned draw.
 inline Pipeline pipeline(const frozen::Draw &d, Role role) {
   detail::require(d.targets.size() == 1 && d.gs.code.empty() == (role == Role::Producer),
                   "unexpected targets or geometry stage");

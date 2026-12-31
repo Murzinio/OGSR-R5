@@ -37,6 +37,7 @@ constexpr float quadLeft[4] = {-16.f, -8.f, 0.f, 8.f}; // plain, cutout, paralla
 constexpr float parallaxHeight = 0.4f;                 // UV shift 0.5 * height * eye
 constexpr float treeBindingRef = 0.1f, cutoutRef = 0.5f;
 
+// 32-byte static vertex: position, packed axes and two UV pairs.
 struct StaticVertex
 {
     float position[3];
@@ -45,6 +46,7 @@ struct StaticVertex
 };
 static_assert(sizeof(StaticVertex) == 32);
 
+// One static vertex facing the camera (see the packed axes in StaticVertex).
 inline StaticVertex vertex(float x, float y, float z, float u, float v)
 {
     // Normal (0,0,-1), tangent (1,0,0), binormal (0,-1,0).
@@ -52,6 +54,7 @@ inline StaticVertex vertex(float x, float y, float z, float u, float v)
         {static_cast<int16_t>(u * 1024.f), static_cast<int16_t>(v * 1024.f), 0, 0}};
 }
 
+// The synthetic level: static and tree geometry, bindings and textures.
 struct Level
 {
     std::vector<StaticVertex> statics, tree;
@@ -117,11 +120,13 @@ struct Level
     Level(const Level&) = delete;
 };
 
+// Which scene element a test perturbs; None keeps the reference scene.
 enum class Plant
 {
     None, Static, Tree, Rigid, Skin, Hands, Light, Weather, Ui
 };
 
+// A 4x4 RGBA8 cube image filled from tint, with its content hash.
 inline level_weather::Image weatherCube(const std::string& name, uint8_t tint)
 {
     level_weather::Image image{};
@@ -136,6 +141,7 @@ inline level_weather::Image weatherCube(const std::string& name, uint8_t tint)
     return image;
 }
 
+// Sky/dome stream over an icosahedron; planted swaps cube names and tints.
 inline level_weather::Stream weatherStream(uint32_t generation, bool planted)
 {
     level_weather::Stream w{};
@@ -168,6 +174,7 @@ inline level_weather::Stream weatherStream(uint32_t generation, bool planted)
     return w;
 }
 
+// Lighting stream: ambient, sun, fog and one point light (planted recolors it).
 inline level_lighting::Stream lightingStream(uint32_t generation, bool planted)
 {
     level_lighting::Stream s{};
@@ -194,6 +201,7 @@ inline level_lighting::Stream lightingStream(uint32_t generation, bool planted)
     return s;
 }
 
+// One model binding: a 4-vertex quad plus one generated image per stage.
 inline level_model_surface::Binding modelBinding(level_model_surface::Mode mode, const std::string& tag, float half)
 {
     level_model_surface::Binding b{};
@@ -233,6 +241,7 @@ inline level_model_surface::Binding modelBinding(level_model_surface::Mode mode,
 
 constexpr float shadowedAt[3] = {-13.f, 5.f, 4.f}; // in front of quad 0
 
+// A shadow-casting spot or omni-face light at shadowedAt, aimed along +z.
 inline level_lighting::Light shadowedLight(bool spot)
 {
     level_lighting::Light light{};
@@ -259,12 +268,14 @@ inline void corner(uint32_t i, float half, float position[3], float normal[3])
     normal[2] = -1.f;
 }
 
+// Identity world matrix translated to (x, y, z).
 inline void place(float world[16], float x, float y, float z)
 {
     std::memcpy(world, identity, sizeof(identity));
     world[12] = x, world[13] = y, world[14] = z;
 }
 
+// Scene switches for Frame: generations, planted faults and mode overrides.
 struct Options
 {
     uint32_t worldGeneration = 1, generation = 101, deviceFrame = 500;

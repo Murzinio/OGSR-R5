@@ -41,6 +41,7 @@ constexpr VkImageLayout kWrite = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
                         kRead = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
                         kDepth = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
 
+// Planted chain faults the pass must detect (see the file header).
 enum class Plant
 {
     None,
@@ -49,6 +50,7 @@ enum class Plant
     OneScene           // F2 reads F1's scene image
 };
 
+// Reads the chain tolerance file; throws unless all seven keys are present.
 std::map<std::string, float> tolerances()
 {
     std::ifstream file(DISPLAY_CHAIN_TOLERANCE);
@@ -66,6 +68,7 @@ std::map<std::string, float> tolerances()
     return values;
 }
 
+// Uploads a CPU image as RGBA8 or FP16, matching its storage format.
 std::unique_ptr<pass_common::Image> upload(const offscreen::Device& device, const Image& image)
 {
     const bool bytes = image.format == Format::unorm8;
@@ -86,6 +89,7 @@ std::unique_ptr<pass_common::Image> upload(const offscreen::Device& device, cons
         uint32_t(image.height), data.data(), data.size());
 }
 
+// Decodes readback bytes (RGBA8 or FP16) into a full-precision CPU image.
 Image decode(const std::vector<uint8_t>& data, int w, int h, VkFormat format)
 {
     const bool bytes = format != VK_FORMAT_R16G16B16A16_SFLOAT;
@@ -208,6 +212,7 @@ struct EmissiveDraws // pointers refer into the object: do not copy
     EmissiveDraws(const EmissiveDraws&) = delete;
 };
 
+// What one chain run produced: frame outputs, exposure scales and stages.
 struct Result
 {
     std::vector<Image> outputs; // F0 to F4, RGBA
@@ -216,6 +221,7 @@ struct Result
     std::vector<uint8_t> raw0; // F0's output as written, BGRA
 };
 
+// Runs the frame sequence of the file header with one planted fault.
 Result run(const offscreen::Device& device, Plant plant)
 {
     display::fixture::Inputs in;
@@ -384,12 +390,14 @@ Result run(const offscreen::Device& device, Plant plant)
     return result;
 }
 
+// CPU expectation of the whole run, plus the kept-history control scale.
 struct Expected
 {
     std::vector<fx::Frame> frames; // F0 to F4
     float keptScale;               // F4's scale had the resize kept the history
 };
 
+// Builds the expected frames and scales with the fixture's history rules.
 Expected expected()
 {
     Expected e;
@@ -408,6 +416,7 @@ Expected expected()
     return e;
 }
 
+// Pass display_chain: scores frames and scales, then the fault controls.
 offscreen::Outcome chainPass(const offscreen::Device& device)
 {
     std::map<std::string, float> t = tolerances();

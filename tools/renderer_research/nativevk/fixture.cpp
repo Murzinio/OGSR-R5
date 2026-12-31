@@ -2,11 +2,13 @@
 #include "replay.h"
 #include "device.h"
 namespace {
+// Uniform block of fixture.vert/fixture.frag: transforms, colour and id.
 struct Constants {
   float world[16], view[16], color[4];
   uint32_t id;
   uint32_t padding[3];
 };
+// Draws the fixture scene repeat times and reads the targets back.
 void drawFixture(const renderer_replay::Scene &scene, unsigned repeat,
                  const std::string &dump, const std::string &fault, bool shifted, bool indexed,
                  Device d, Queue queue, uint32_t family, auto allocate, auto buffer) {
@@ -446,6 +448,7 @@ void drawFixture(const renderer_replay::Scene &scene, unsigned repeat,
   }
   d.waitIdle();
 }
+// Runs drawFixture on a fresh validated device (see withDevice).
 void run(const renderer_replay::Scene &scene, unsigned repeat,
          const std::string &dump, const std::string &fault, bool shifted, bool indexed) {
   withDevice(fault, false, [&](Device d, Queue queue, uint32_t family,
@@ -453,10 +456,13 @@ void run(const renderer_replay::Scene &scene, unsigned repeat,
     drawFixture(scene, repeat, dump, fault, shifted, indexed, d, queue, family, allocate, buffer);
   }, false, indexed);
 }
+// Prints the pass line; reached only when no check above threw.
 void verify(unsigned repeat, size_t frames) {
   std::printf("PASS: %u repetitions, %zu frames\n", repeat, frames);
 }
 } // namespace
+// nativevk_fixture: replays a fixture scene, optionally with one planted
+// fault, and fails when validation or the comparison reports a problem.
 int main(int argc, char **argv) {
   try {
     std::string path, dump, fault;

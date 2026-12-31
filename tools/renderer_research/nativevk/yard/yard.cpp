@@ -11,11 +11,13 @@
 namespace {
 using namespace vkwsi;
 using Log = void (__cdecl*)(const char*, ...);
+// Throws with message when a yard host precondition does not hold.
 void check(bool ok, const char* message) {
     if (!ok) throw std::runtime_error(message);
 }
 bool done;
 unsigned gained, lost;
+// Window procedure: close/Escape ends the run; activation is counted.
 LRESULT CALLBACK yardProc(HWND h, UINT m, WPARAM w, LPARAM l) {
     if (m == WM_CLOSE || (m == WM_KEYDOWN && w == VK_ESCAPE)) { done = true; return 0; }
     if (m == WM_ACTIVATE) {
@@ -28,6 +30,7 @@ LRESULT CALLBACK yardProc(HWND h, UINT m, WPARAM w, LPARAM l) {
     }
     return DefWindowProcA(h,m,w,l);
 }
+// Drains the message queue; WM_QUIT ends the run.
 void pump() {
     MSG msg{};
     while (PeekMessage(&msg, nullptr, 0, 0, PM_REMOVE)) {
@@ -36,6 +39,7 @@ void pump() {
         DispatchMessage(&msg);
     }
 }
+// Installs yardProc on the host window, sizes and shows it; restores on exit.
 struct Window {
     HWND h;
     LONG_PTR old;
@@ -62,6 +66,7 @@ struct Window {
     }
 };
 
+// One frame readback: copies the presented image to a host buffer to save.
 struct Capture {
     VkDevice d;
     VkBuffer b{};
@@ -126,6 +131,8 @@ struct Capture {
 };
 }
 
+// Host entry: presents the yard until closed; -vk_test runs the scripted
+// lifecycle/capture checks, -vk_bench records present intervals instead.
 extern "C" __declspec(dllexport) int __cdecl RunYard(HWND h, const char* command, Log log) noexcept {
     try {
         using namespace vkwsi;

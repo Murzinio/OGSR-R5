@@ -4,10 +4,12 @@
 #include "opaque_state.h"
 #include <filesystem>
 namespace {
+// Throws with why when a frozen-image precondition does not hold.
 void require(bool ok, const char *why) {
   if (!ok)
     throw std::runtime_error(why);
 }
+// Maps the supported DXGI formats to Vulkan; throws on anything else.
 Format formatOf(DXGI_FORMAT f) {
   switch (f) {
   case DXGI_FORMAT_R16G16B16A16_FLOAT:
@@ -37,6 +39,8 @@ constexpr auto packed = depth | stencil;
 constexpr auto readOnly = ImageLayout::eShaderReadOnlyOptimal;
 constexpr auto transfer = ImageLayout::eTransferDstOptimal;
 
+// Barriers t from its tracked layout to next (all commands, full memory
+// access) and records next as the new layout.
 void transition(CommandBuffer cmd, Target &t, ImageAspectFlags aspect,
                 ImageLayout next) {
   ImageMemoryBarrier b;
@@ -53,12 +57,16 @@ void transition(CommandBuffer cmd, Target &t, ImageAspectFlags aspect,
                       b);
   t.layout = next;
 }
+// Whole-extent copy region for one mip (and one array layer by default).
 BufferImageCopy region(ImageAspectFlags aspect, uint32_t mip, uint32_t w,
                        uint32_t h, uint32_t layer = 0) {
   return {0, 0, 0, {aspect, mip, layer, 1}, {0, 0, 0}, {w, h, 1}};
 }
 using Bytes = frozen::Bytes;
 
+// Creates a device-local image from the frozen texture and uploads every
+// mip/layer through upload; depth-stencil data is split per plane first.
+// sampled selects a sampled image, otherwise an attachment at w x h.
 template <class Allocate, class Upload>
 Target uploadImage(Device d, CommandBuffer cmd, Allocate &allocate,
                    Upload &upload, uint32_t w, uint32_t h,
