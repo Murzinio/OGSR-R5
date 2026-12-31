@@ -1,3 +1,6 @@
+// CPU tests for the R4 sun-shaft parameter model: mode decision, tap layout,
+// sky mask, blur passes, final combine, and cascade volume math. No device or game state.
+// The DX file also covers the Manowar variant plus jitter-byte and volume helpers.
 #include "mini_test.h"
 
 #include "../ogsr_engine/Include/level_post_shafts.h"
@@ -6,6 +9,8 @@ namespace
 {
 using namespace level_post_shafts;
 
+// OGSE needs shafts enabled outside thermal mode; heatvision wins, a disabled
+// setting falls back, and a fresh input is unavailable.
 TEST(LevelPostShafts, OgseRequiresR4ShaftsAndNonThermalMode)
 {
     CHECK(r4Decision(false, true, true) == Decision::ogse);
@@ -15,6 +20,7 @@ TEST(LevelPostShafts, OgseRequiresR4ShaftsAndNonThermalMode)
     CHECK(Inputs{}.decision == Decision::unavailable);
 }
 
+// Taps mirror the R4 sample pattern in render pixels; edge taps truncate toward zero.
 TEST(LevelPostShafts, TapsScaleDisplayUVIntoRenderPixels)
 {
     const auto interior = taps(4, 4, {8, 8}, {4, 4});
@@ -29,6 +35,7 @@ TEST(LevelPostShafts, TapsScaleDisplayUVIntoRenderPixels)
     CHECK((bottomRight[1] == std::array{4, 4}));
 }
 
+// Sky reads white with zero alpha; geometry attenuates by packed view depth.
 TEST(LevelPostShafts, SkyIsWhiteAndGeometryAttenuatesUsingPackedViewDepth)
 {
     const auto sky = mask(0.f, -1.f, 0.0009f);
@@ -45,6 +52,7 @@ TEST(LevelPostShafts, SkyIsWhiteAndGeometryAttenuatesUsingPackedViewDepth)
     CHECK_NEAR(far.alpha, 0.999f, 1e-6f);
 }
 
+// The screen sun position comes from the R4 camera via perspective divide, plus the sun angle.
 TEST(LevelPostShafts, BlurProjectsWorldSunUsingR4CameraAndPerspectiveDivide)
 {
     BlurInputs inputs;
@@ -63,6 +71,7 @@ TEST(LevelPostShafts, BlurProjectsWorldSunUsingR4CameraAndPerspectiveDivide)
     CHECK_NEAR(sun.angleCos, 0.8f, 1e-6f);
 }
 
+// Each blur pass keeps intensity/length/radius and tightens the step weight (1, 0.7, 0.3).
 TEST(LevelPostShafts, BlurPassesKeepLiveParamsAndUseR4Steps)
 {
     BlurInputs inputs;
@@ -74,6 +83,7 @@ TEST(LevelPostShafts, BlurPassesKeepLiveParamsAndUseR4Steps)
     CHECK((blurParams(inputs, 2) == std::array{0.83f, 1.2f, 0.3f, 1.4f}));
 }
 
+// Forward blur weights RGB by the taps and keeps only the first tap alpha; back-facing drops all.
 TEST(LevelPostShafts, BlurWeightsRgbAndUsesOnlyFirstTapForAlpha)
 {
     const auto read = [](int, int) { return std::array{0.4f, 0.4f, 0.4f, 0.4f}; };
@@ -88,6 +98,7 @@ TEST(LevelPostShafts, BlurWeightsRgbAndUsesOnlyFirstTapForAlpha)
     CHECK_EQ(unorm8(2.f), 1.f);
 }
 
+// Sample loads truncate toward zero and return zero outside the target.
 TEST(LevelPostShafts, BlurLoadTruncatesTowardZeroAndReturnsZeroOutside)
 {
     const auto read = [](int x, int y) {
@@ -100,6 +111,7 @@ TEST(LevelPostShafts, BlurLoadTruncatesTowardZeroAndReturnsZeroOutside)
     CHECK((left == std::array{66.f / 255.f, 27.f / 255.f, 0.f, 46.f / 255.f}));
 }
 
+// Final taps swizzle the unit sun vector at display scale; a centered sun gives zero offset.
 TEST(LevelPostShafts, FinalTapsSwizzleTheUnitSunVectorAtDisplayScale)
 {
     const auto offset = finalTapOffset(0.25f, 0.25f, {0.625f, 0.75f, 0.f}, {800, 400});
@@ -109,6 +121,7 @@ TEST(LevelPostShafts, FinalTapsSwizzleTheUnitSunVectorAtDisplayScale)
     CHECK(FinalInputs{}.jitterHq == JitterHq::unavailable);
 }
 
+// The three-tap combine weights center/plus/minus and preserves HDR values above one.
 TEST(LevelPostShafts, FinalUsesThreeTapWeightsAndPreservesHdr)
 {
     const std::array scene{0.f, 3.f, 1.f};
@@ -124,6 +137,7 @@ TEST(LevelPostShafts, FinalUsesThreeTapWeightsAndPreservesHdr)
     CHECK((finalPixel(scene, center, plus, minus, sun, 8.f) == std::array{8.f, -3.f, 1.f, 1.f}));
 }
 
+// The blur fade factor accounts for display aspect.
 TEST(LevelPostShafts, BlurFadeUsesDisplayAspect)
 {
     const auto read = [](int, int) { return std::array{1.f, 1.f, 1.f, 0.f}; };
@@ -132,6 +146,7 @@ TEST(LevelPostShafts, BlurFadeUsesDisplayAspect)
 }
 }
 
+// Manowar is its own decision: it needs the mode flag and loses to heatvision or disabled.
 TEST(LevelPostShafts, ManowarModeIsItsOwnDecision)
 {
     CHECK(r4Decision(false, true, false, true) == Decision::manowar);
@@ -140,6 +155,7 @@ TEST(LevelPostShafts, ManowarModeIsItsOwnDecision)
     CHECK(r4Decision(false, true, false) == Decision::otherMode);
 }
 
+// The Manowar mask keeps sky colour with zero alpha and blanks geometry to a soft mask of one.
 TEST(LevelPostShafts, ManowarMaskKeepsOnlyTheSky)
 {
     const auto sky = manowarMask({0.5f, 0.25f, 2.f}, 0.f);
@@ -148,6 +164,7 @@ TEST(LevelPostShafts, ManowarMaskKeepsOnlyTheSky)
     CHECK(wall[0] == 0.f && wall[1] == 0.f && wall[2] == 0.f && wall[3] == 1.f);
 }
 
+// With no rays and no blend the composite leaves the picture unchanged.
 TEST(LevelPostShafts, ManowarWithoutRaysAndBlendLeavesThePicture)
 {
     const auto term = manowarTerm({0.f, 0.f, 0.f, 1.f}, {1.f, 0.8f, 0.6f}, 1.f, 0.01f, 0.3f);
@@ -155,6 +172,7 @@ TEST(LevelPostShafts, ManowarWithoutRaysAndBlendLeavesThePicture)
     CHECK(std::fabs(out[0] - 0.2f) < 1e-4f && std::fabs(out[1] - 0.5f) < 1e-4f && std::fabs(out[2] - 0.8f) < 1e-4f);
 }
 
+// The soft-light composite matches R4 per channel and keeps HDR values above one.
 TEST(LevelPostShafts, ManowarKeepsValuesAboveOneAsR4Does)
 {
     const auto term = manowarTerm({1.f, 1.f, 1.f, 0.f}, {0.8f, 0.5f, 0.33f}, 0.6f * 3.3f, 1.f, 0.6f);
@@ -173,6 +191,7 @@ TEST(LevelPostShafts, ManowarKeepsValuesAboveOneAsR4Does)
     CHECK(above);
 }
 
+// Rays add from the sun colour; a zero sun channel takes the scaled-colour, halved-ray branch.
 TEST(LevelPostShafts, ManowarAddsTheRaysThenSoftLights)
 {
     const auto term = manowarTerm({0.4f, 0.4f, 0.4f, 0.f}, {0.f, 1.f, 0.f}, 0.5f, 0.5f, 1.f);
@@ -183,6 +202,7 @@ TEST(LevelPostShafts, ManowarAddsTheRaysThenSoftLights)
     CHECK(std::fabs(out[0] - 0.2f) < 1e-5f && out[1] == 1.f);
 }
 
+// Jitter bytes read as signed normals: 127 maps to one, 128/129 clamp to minus one.
 TEST(LevelPostShafts, JitterBytesReadAsSignedNormals)
 {
     CHECK(level_post_shafts::snormByte(0) == 0.f);
@@ -193,6 +213,7 @@ TEST(LevelPostShafts, JitterBytesReadAsSignedNormals)
     CHECK(level_post_shafts::snormByte(128) == -1.f); // -128 clamps
 }
 
+// Volume corners map back through the cascade matrix within tolerance.
 TEST(LevelPostShafts, VolumeCornersMapBackThroughTheCascadeMatrix)
 {
     // Row vectors: a rotated, scaled and shifted orthographic view-to-clip matrix.
@@ -210,6 +231,7 @@ TEST(LevelPostShafts, VolumeCornersMapBackThroughTheCascadeMatrix)
         }
 }
 
+// A singular cascade matrix is refused instead of inverted.
 TEST(LevelPostShafts, VolumeCornersRefuseASingularMatrix)
 {
     const float volume[16]{};
@@ -217,6 +239,7 @@ TEST(LevelPostShafts, VolumeCornersRefuseASingularMatrix)
     CHECK(!level_post_shafts::volumeCorners(volume, corners));
 }
 
+// Volume indices stay inside the eight corners.
 TEST(LevelPostShafts, VolumeIndicesStayInsideTheEightCorners)
 {
     for (const std::uint32_t index : level_post_shafts::kVolumeIndices)

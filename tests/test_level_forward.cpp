@@ -18,11 +18,8 @@
 // sunDirection tolerance 0.001, active empty streams, dense ordinals, the 4096
 // cap and every geometry/kind/type/lod field. Synthetic catalogs only; no D3D,
 // device or game state.
-// Tests by DeepSeek V4.1 Flash (OpenCode Go).
 // validateMaterials() water image slots, underground flag and rehash mode,
 // plus skyRotation (exactly 0 disabled, finite active).
-// tests by Claude Haiku 5.5.
-// Progressive vertex-lit regression by GPT-6.3 Astra (Codex).
 
 namespace
 {
@@ -53,6 +50,7 @@ constexpr uint32_t kOrphanShader = 14;
 constexpr uint32_t kAltOnly = 15;
 constexpr uint32_t kProgNoWindows = 16;
 
+// 32-byte forward vertex layout fixture.
 level_geometry::VertexLayout ForwardLayout(uint32_t verts)
 {
     level_geometry::VertexLayout l{};
@@ -68,6 +66,7 @@ level_geometry::VertexLayout ForwardLayout(uint32_t verts)
     return l;
 }
 
+// 24-byte-offset UV variant of the forward layout.
 level_geometry::VertexLayout Uv24Layout(uint32_t verts)
 {
     level_geometry::VertexLayout l = ForwardLayout(verts);
@@ -76,6 +75,7 @@ level_geometry::VertexLayout Uv24Layout(uint32_t verts)
     return l;
 }
 
+// Forward layout variant missing the colour element.
 level_geometry::VertexLayout MissingColorLayout(uint32_t verts)
 {
     level_geometry::VertexLayout l = ForwardLayout(verts);
@@ -84,6 +84,7 @@ level_geometry::VertexLayout MissingColorLayout(uint32_t verts)
     return l;
 }
 
+// Geometry reference over 8 vertices and 12 indices with a LOD count.
 level_geometry::GeometryRef MakeRef(uint32_t vb, uint32_t ib, uint32_t lodCount = 0)
 {
     level_geometry::GeometryRef r{};
@@ -98,11 +99,13 @@ level_geometry::GeometryRef MakeRef(uint32_t vb, uint32_t ib, uint32_t lodCount 
     return r;
 }
 
+// FNV-1a hash over raw bytes.
 uint64_t HashBytes(const std::vector<unsigned char>& bytes)
 {
     return level_catalog::Fnv1a64::hashBytes(bytes.data(), static_cast<uint32_t>(bytes.size()));
 }
 
+// Catalog visual with type, shader, normal, windows, and alternate refs.
 bool AddVisual(Catalog& cat, uint32_t type, uint32_t shader, const level_geometry::GeometryRef& normal,
                const level_catalog::SlideWindow* wins = nullptr, uint32_t winCount = 0,
                const level_geometry::GeometryRef& alternate = {})
@@ -116,6 +119,7 @@ bool AddVisual(Catalog& cat, uint32_t type, uint32_t shader, const level_geometr
     return cat.addVisual(v, wins, winCount, nullptr, 0);
 }
 
+// Fixture catalog: forward, water, slot, and orphan shaders over good and broken layouts.
 bool MakeCatalog(Catalog& cat)
 {
     const std::vector<unsigned char> data32(8 * 32, 0);
@@ -191,6 +195,7 @@ bool MakeCatalog(Catalog& cat)
         cat.finalize();
 }
 
+// Texture catalog with forward families marked ready.
 void MakeTextures(TextureCatalog& tex)
 {
     tex.names = {"forward_base", "forward_bump", "forward_detail"};
@@ -203,6 +208,7 @@ void MakeTextures(TextureCatalog& tex)
     tex.ready = true;
 }
 
+// Poisoned draw: every word set, so selection must overwrite all of it.
 Draw Sentinel()
 {
     Draw d{};
@@ -234,11 +240,13 @@ bool SameGeometry(const level_wallmark::Draw& a, const level_wallmark::Draw& b)
            a.distance2 == b.distance2 && a.lod == b.lod;
 }
 
+// Exact draw equality: geometry plus kind.
 bool SameDraw(const Draw& a, const Draw& b)
 {
     return SameGeometry(a.geometry, b.geometry) && a.kind == b.kind;
 }
 
+// Selected draw or test failure.
 Draw MakeSelected(const Catalog& cat, const TextureCatalog& tex, uint32_t ordinal, uint32_t visual,
                   float renderLod, Kind kind, uint32_t image = kImage)
 {
@@ -248,6 +256,7 @@ Draw MakeSelected(const Catalog& cat, const TextureCatalog& tex, uint32_t ordina
     return d;
 }
 
+// Active generation-7 stream with unit sun and fixed ambient/hemi.
 Stream MakeStream(const std::vector<Draw>& draws)
 {
     Stream s{};
@@ -269,6 +278,7 @@ Stream MakeStream(const std::vector<Draw>& draws)
 
 using ImagePtr = std::shared_ptr<const level_model_surface::Image>;
 
+// Seeded 4x4 RGBA8 image with a hashed payload.
 ImagePtr MakeImage(uint8_t seed, const char* name)
 {
     auto image = std::make_shared<level_model_surface::Image>();
@@ -291,6 +301,7 @@ ImagePtr CloneImage(const ImagePtr& src, Mutate mutate)
     return image;
 }
 
+// Four-image water fixture set.
 std::array<ImagePtr, 4> WaterSet()
 {
     return {MakeImage(1, "forward_normal"), MakeImage(2, "forward_noise"), MakeImage(3, "forward_rain"),
@@ -308,6 +319,7 @@ Stream WaterStream(const Catalog& cat, const TextureCatalog& tex)
 
 } // namespace
 
+// Layouts pin their spans and kinds classify.
 TEST(LevelForward, LayoutAndKinds)
 {
     uint32_t vertexKind = static_cast<uint32_t>(Kind::Vertex);
@@ -374,6 +386,7 @@ TEST(LevelForward, LayoutAndKinds)
     }
 }
 
+// Vertex and water visuals select.
 TEST(LevelForward, SelectAcceptsVertexAndWater)
 {
     Catalog cat;
@@ -409,6 +422,7 @@ TEST(LevelForward, SelectAcceptsVertexAndWater)
     CHECK(vw.kind == Kind::Water);
 }
 
+// Progressive windows select per lod with exact rederivation; tampered index, lod, or water images fail.
 TEST(LevelForward, SelectProgressiveWindowsAndLod)
 {
     Catalog cat;
@@ -443,6 +457,7 @@ TEST(LevelForward, SelectProgressiveWindowsAndLod)
     CHECK(SameDraw(sentinel, Sentinel()));
 }
 
+// Progressive vertex and water draws share geometry; rederived fields and stray water images fail.
 TEST(LevelForward, ProgressiveVertexUsesNormalWindowsAndVertexMaterials)
 {
     Catalog cat;
@@ -470,6 +485,7 @@ TEST(LevelForward, ProgressiveVertexUsesNormalWindowsAndVertexMaterials)
     }
 }
 
+// Light-plane and self-light effects validate; progressive visuals share the slide window.
 TEST(LevelForward, OgsrStaticEffects)
 {
     Catalog cat;
@@ -493,6 +509,7 @@ TEST(LevelForward, OgsrStaticEffects)
     }
 }
 
+// Layout deviations (colour type, extra or missing elements, UV type, swaps, stride) are rejected.
 TEST(LevelForward, SelectRejectsForwardLayoutDeviations)
 {
     Catalog cat;
@@ -511,6 +528,7 @@ TEST(LevelForward, SelectRejectsForwardLayoutDeviations)
     }
 }
 
+// Material, kind, and input errors are rejected.
 TEST(LevelForward, SelectRejectsMaterialKindAndInputErrors)
 {
     Catalog cat;
@@ -565,6 +583,7 @@ TEST(LevelForward, SelectRejectsMaterialKindAndInputErrors)
     CHECK(SameDraw(sentinel, Sentinel()));
 }
 
+// Disabled streams validate only zero and empty.
 TEST(LevelForward, ValidateDisabledStrict)
 {
     Catalog unready;
@@ -592,6 +611,7 @@ TEST(LevelForward, ValidateDisabledStrict)
     CHECK(!level_forward::validate(s, unready, texUnready));
 }
 
+// Active streams check header, catalog, and generation; empty active streams validate.
 TEST(LevelForward, ValidateActiveHeaderAndEmpty)
 {
     Catalog cat;
@@ -636,6 +656,7 @@ TEST(LevelForward, ValidateActiveHeaderAndEmpty)
     CHECK(level_forward::validate(hfOff, cat, tex));
 }
 
+// Sun direction must be unit within 0.001.
 TEST(LevelForward, ValidateSunDirectionUnitTolerance)
 {
     Catalog cat;
@@ -673,6 +694,7 @@ TEST(LevelForward, ValidateSunDirectionUnitTolerance)
     CHECK(level_forward::validate(diagonal, cat, tex));
 }
 
+// Ordinals are dense; the 4096 cap is enforced.
 TEST(LevelForward, ValidateDenseOrdinalsAndCap)
 {
     Catalog cat;
@@ -706,6 +728,7 @@ TEST(LevelForward, ValidateDenseOrdinalsAndCap)
     CHECK(level_forward::validate(atMax, cat, tex));
 }
 
+// Geometry and kind rederive exactly.
 TEST(LevelForward, ValidateRederivesGeometryAndKind)
 {
     Catalog cat;
@@ -766,6 +789,7 @@ TEST(LevelForward, ValidateRederivesGeometryAndKind)
     CHECK(level_forward::validate(waterFull, cat, tex));
 }
 
+// Disabled and vertex-only materials validate without water slots.
 TEST(LevelForward, MaterialsDisabledAndVertexOnly)
 {
     Catalog cat;
@@ -813,6 +837,7 @@ TEST(LevelForward, MaterialsDisabledAndVertexOnly)
     }
 }
 
+// Water draws need all four water image slots.
 TEST(LevelForward, MaterialsWaterSlotsRequired)
 {
     Catalog cat;
@@ -852,6 +877,7 @@ TEST(LevelForward, MaterialsWaterSlotsRequired)
     CHECK(level_forward::validateMaterials(sameBytes, cat, tex, true));
 }
 
+// Corrupt water images fail the rehash.
 TEST(LevelForward, MaterialsCorruptImageRehash)
 {
     Catalog cat;
@@ -913,6 +939,7 @@ TEST(LevelForward, MaterialsCorruptImageRehash)
     }
 }
 
+// Shared images and existing fields validate.
 TEST(LevelForward, MaterialsSharingAndExistingFields)
 {
     Catalog cat;
@@ -971,6 +998,7 @@ TEST(LevelForward, MaterialsSharingAndExistingFields)
     CHECK(!level_forward::validateMaterials(plain, cat, tex, false));
 }
 
+// Sky rotation is exactly 0 when disabled, finite when active.
 TEST(LevelForward, MaterialsSkyRotation)
 {
     Catalog cat;
@@ -1028,7 +1056,7 @@ TEST(LevelForward, MaterialsSkyRotation)
 }
 
 
-// Water pass names (Claude Sonnet 5.6).
+// Water variants take the water kind; mismatched pairs, soft water, and nulls do not.
 TEST(LevelForwardPassKind, WaterVariantsUseWaterKind)
 {
     for (const char* name : {"water_regular", "water_studen", "water_ryaska"})
@@ -1045,6 +1073,7 @@ TEST(LevelForwardPassKind, WaterVariantsUseWaterKind)
 
 // Military's water_ryaska: the script binds water_ryaska1, the level names
 // water_ryska, so the draw's image is not the material's slot 0.
+// A water draw takes the pass base image; out-of-range images and empty materials fail untouched.
 TEST(LevelForward, WaterDrawsThePassBaseImage)
 {
     Catalog cat;
@@ -1068,6 +1097,7 @@ TEST(LevelForward, WaterDrawsThePassBaseImage)
     CHECK(SameDraw(sentinel, Sentinel()));
 }
 
+// Only true water names take their base image from the pass.
 TEST(LevelForwardPassKind, OnlyWaterTakesItsBaseFromThePass)
 {
     CHECK(level_forward::baseFromPass("water_ryaska", "water_ryaska"));

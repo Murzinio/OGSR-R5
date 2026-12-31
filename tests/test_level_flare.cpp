@@ -1,10 +1,12 @@
-// Author: Claude Sonnet 5.6.
+// CPU tests for the R4 flare quad: vertex order and scale (blue channel already 1),
+// negative and NaN channels quantize to zero.
 #include "mini_test.h"
 
 #include "../ogsr_engine/Include/level_flare.h"
 
 #include <limits>
 
+// Corners follow R4 vertex order at 2x scale; colour is gradient times blend, floored to a byte.
 TEST(LevelFlare, QuadFollowsR4VertexOrderAndScale)
 {
     level_flare::Quad quad;
@@ -22,12 +24,14 @@ TEST(LevelFlare, QuadFollowsR4VertexOrderAndScale)
     CHECK_EQ(quad.color[2], 1.f);
 }
 
+// Negative and NaN channels quantize to zero.
 TEST(LevelFlare, NegativeAndNanChannelsAreZero)
 {
     CHECK_EQ(level_flare::quantize(-1.f), 0.f);
     CHECK_EQ(level_flare::quantize(std::numeric_limits<float>::quiet_NaN()), 0.f);
 }
 
+// A light ahead of the camera maps to the frame centre; a light behind returns R4's (-1, -1).
 TEST(LevelFlare, SunUvIsTheAntiSolarPointBehindTheCamera)
 {
     // Row-vector perspective looking down +Z: w = z.
@@ -46,6 +50,7 @@ TEST(LevelFlare, SunUvIsTheAntiSolarPointBehindTheCamera)
     CHECK_EQ(uv[1], -1.f);
 }
 
+// An unlit lens colour or a zero blend keeps the base pass; a lit lens shows.
 TEST(LevelFlare, BlackSunOrZeroBlendKeepsTheBasePass)
 {
     level_flare::Lens lens;
@@ -57,7 +62,7 @@ TEST(LevelFlare, BlackSunOrZeroBlendKeepsTheBasePass)
     CHECK(!level_flare::lensVisible(lens));
 }
 
-// M4 B9: one decode per name, failures included, until the next level.
+// One decode per name, failures included, until the next level: 100 missing lookups decode once, a forget reloads once, and successes stay cached.
 TEST(LevelFlareCache, FailureIsDecodedOnceAndForgottenAtLevelChange)
 {
     level_flare::LoadCache<int> cache;

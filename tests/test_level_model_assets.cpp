@@ -13,7 +13,6 @@
 // strict geometry and image validation (formats, tight mip chains, bounds,
 // hash recompute), vertex and hash mutations, and hash agreement with
 // level_texture::inspect. No D3D/device/game state, no huge allocations.
-// Tests by Muse Spark (Meta, T3 Code).
 
 namespace {
 
@@ -76,6 +75,7 @@ Image MakeImage(const std::string& name, level_texture::Format fmt, std::uint32_
     return img;
 }
 
+// Test geometry with an independent little-endian hash over the vertex stream.
 Geometry MakeGeometry(std::size_t count, float uv0 = 0.25f) {
     Geometry g{};
     g.vertices.resize(count);
@@ -110,6 +110,7 @@ Geometry MakeGeometry(std::size_t count, float uv0 = 0.25f) {
     return g;
 }
 
+// A failed name is reported once and forgotten on reset.
 TEST(ModelAssets, FailedNameIsReportedOnce) {
     level_model_surface::FailedNames failed;
     CHECK(!failed.known("a"));
@@ -121,6 +122,7 @@ TEST(ModelAssets, FailedNameIsReportedOnce) {
     CHECK(!failed.known("a"));
 }
 
+// Constants are pinned.
 TEST(ModelAssets, Constants) {
     static_assert(maxImages == 2048u);
     static_assert(maxGeometries == 4096u);
@@ -135,6 +137,7 @@ TEST(ModelAssets, Constants) {
     static_assert(static_cast<std::uint64_t>(maxVertices) * sizeof(Vertex) <= maxGeometryBytes);
 }
 
+// Hashes match known answers.
 TEST(ModelAssets, HashBytesKnownAnswers) {
     CHECK_EQ(hashBytes(nullptr, 0), kFnvOffsetBasis);
     CHECK_EQ(hashBytes("", 0), kFnvOffsetBasis);
@@ -149,6 +152,7 @@ TEST(ModelAssets, HashBytesKnownAnswers) {
     CHECK(hashBytes(nullptr, 4) != kFnvOffsetBasis);
 }
 
+// Valid names are accepted.
 TEST(ModelAssets, ValidNameAccepts) {
     CHECK(validName("a"));
     CHECK(validName("level\\wall01"));
@@ -158,6 +162,7 @@ TEST(ModelAssets, ValidNameAccepts) {
     CHECK(validName("tex\\" + high));
 }
 
+// Invalid names are rejected.
 TEST(ModelAssets, ValidNameRejects) {
     CHECK(!validName(""));
     CHECK(!validName("UPPER"));
@@ -179,6 +184,7 @@ TEST(ModelAssets, ValidNameRejects) {
     CHECK(!validName(std::string("ok\\") + std::string(253, 'a'))); // 256 total
 }
 
+// Valid geometry validates.
 TEST(ModelAssets, GeometryValid) {
     Geometry g = MakeGeometry(2);
     CHECK(validateGeometry(g, false));
@@ -194,6 +200,7 @@ TEST(ModelAssets, GeometryValid) {
     }
 }
 
+// Bad geometry is rejected.
 TEST(ModelAssets, GeometryRejects) {
     Geometry empty{};
     empty.hash = 1;
@@ -217,6 +224,7 @@ TEST(ModelAssets, GeometryRejects) {
     CHECK(!validateGeometry(inf, false));
 }
 
+// Vertex mutations change the hash.
 TEST(ModelAssets, GeometryVertexMutationChangesHash) {
     Geometry g = MakeGeometry(3);
     const std::uint64_t before = g.hash;
@@ -228,6 +236,7 @@ TEST(ModelAssets, GeometryVertexMutationChangesHash) {
     CHECK(validateGeometry(g, true));
 }
 
+// Small-mip image formats validate.
 TEST(ModelAssets, ImageFormatsSmallMips) {
     const level_texture::Format fmts[] = {level_texture::Format::BC1, level_texture::Format::BC2,
         level_texture::Format::BC3, level_texture::Format::RGBA8, level_texture::Format::BGRA8,
@@ -245,6 +254,7 @@ TEST(ModelAssets, ImageFormatsSmallMips) {
     }
 }
 
+// Bad image formats are rejected.
 TEST(ModelAssets, ImageRejectsFormats) {
     const level_texture::Format bad[] = {level_texture::Format::BC1_SRGB, level_texture::Format::RGBA8_SRGB,
         level_texture::Format::R8, level_texture::Format::Invalid};
@@ -257,6 +267,7 @@ TEST(ModelAssets, ImageRejectsFormats) {
     }
 }
 
+// Out-of-bounds images are rejected.
 TEST(ModelAssets, ImageRejectsBounds) {
     Image zero{};
     zero.name = "tex\\ok";
@@ -297,6 +308,7 @@ TEST(ModelAssets, ImageRejectsBounds) {
     CHECK(!validateImage(past, false));
 }
 
+// Bad names, layouts, and hashes are rejected.
 TEST(ModelAssets, ImageRejectsNameLayoutHash) {
     Image bad = MakeImage("TEX\\UPPER", level_texture::Format::RGBA8, 4, 4, 1, 7);
     CHECK(!validateImage(bad, false));
@@ -319,6 +331,7 @@ TEST(ModelAssets, ImageRejectsNameLayoutHash) {
     CHECK(!validateImage(mut, true));
 }
 
+// Hashes agree with level_texture::inspect.
 TEST(ModelAssets, HashMatchesLevelTextureInspect) {
     // Same tight bytes through level_texture::inspect must hash identically,
     // and inspect keeps working (legacy hash independence).

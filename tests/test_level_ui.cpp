@@ -13,7 +13,7 @@
 #include <vector>
 
 // CPU-only tests for the portable flat UI display pass
-// (ogsr_engine/Include/level_ui.h, frozen N6 M4 interface). Covers the
+// (ogsr_engine/Include/level_ui.h frozen interface). Covers the
 // whole B portable contract without an engine, D3D, device, WARP or game
 // state:
 //  - aggregate zero defaults, the 20-byte Vertex layout and the fixed
@@ -41,7 +41,6 @@
 // The reference receipt words and hashes are recomputed independently of
 // the header in this file; the pinned constants come from an external
 // implementation of the same frozen grammar.
-// Author: MiMo-V2.6-Pro (Xiaomi, T3 Code)
 
 static_assert(std::is_aggregate_v<level_ui::Vertex>, "Vertex must stay an aggregate");
 static_assert(std::is_aggregate_v<level_ui::Image>, "Image must stay an aggregate");
@@ -59,11 +58,13 @@ using level_ui::Vertex;
 
 // --- builders: valid draws, images and frames ---
 
+// UI vertex with a bit-exact colour.
 Vertex MakeVertex(float x, float y, uint32_t color, float u, float v)
 {
     return Vertex{x, y, color, u, v};
 }
 
+// Draw with count placeholder vertices.
 Draw MakeDraw(Role role, const std::string& name, std::shared_ptr<const Image> image, size_t count)
 {
     Draw d{};
@@ -76,11 +77,13 @@ Draw MakeDraw(Role role, const std::string& name, std::shared_ptr<const Image> i
     return d;
 }
 
+// Reticle line-list draw with an even positive vertex count.
 Draw MakeReticleLines(uint32_t lines)
 {
     return MakeDraw(Role::Reticle, std::string(), nullptr, static_cast<size_t>(lines) * 2u);
 }
 
+// Test image with patterned RGBA and a hashed payload.
 std::shared_ptr<Image> MakeImage(uint32_t width, uint32_t height)
 {
     auto image = std::make_shared<Image>();
@@ -93,6 +96,7 @@ std::shared_ptr<Image> MakeImage(uint32_t width, uint32_t height)
     return image;
 }
 
+// 64x48 frame at device frame 1.
 Frame MakeFrame(std::vector<Draw> draws)
 {
     Frame f{};
@@ -108,6 +112,7 @@ Frame MakeFrame(std::vector<Draw> draws)
 constexpr uint64_t kRefOffsetBasis = 0xcbf29ce484222325ULL;
 constexpr uint64_t kRefPrime = 1099511628211ULL;
 
+// Float bits for receipt words.
 uint32_t FloatBits(float v)
 {
     uint32_t bits = 0;
@@ -119,19 +124,23 @@ struct RefHash
 {
     uint64_t state = kRefOffsetBasis;
 
+        // Append one byte to the reference hash input.
     void Byte(uint8_t b)
     {
         state ^= static_cast<uint64_t>(b);
         state *= kRefPrime;
     }
+        // Append one little-endian u32 to the reference hash input.
     void U32(uint32_t v)
     {
         for (int i = 0; i < 4; ++i)
             Byte(static_cast<uint8_t>(v >> (8 * i)));
     }
+        // Append one float as bits to the reference hash input.
     void Float(float f) { U32(FloatBits(f)); }
 };
 
+// Independent name hash reference.
 uint64_t RefNameHash(const std::string& name)
 {
     RefHash h;
@@ -143,6 +152,7 @@ uint64_t RefNameHash(const std::string& name)
 // The frozen 14-word draw header (ordinal, role, shadow 0/1, clip l,t,r,b,
 // name FNV64 lo hi zero for reticle, image width height hash lo hi zero for
 // reticle, vertex count) and 5 bit-exact words per vertex.
+// Independent receipt reference: frozen 14-word headers plus 5 bit-exact words per vertex.
 std::vector<uint32_t> ExpectedReceipt(const Frame& frame)
 {
     std::vector<uint32_t> words;
@@ -273,6 +283,7 @@ Frame MakeKnownFrame()
 #define CHECK_VALID(frame) CHECK(level_ui::validate(frame))
 #define CHECK_INVALID(frame) CHECK(!level_ui::validate(frame))
 
+// The interface types stay aggregates with zero defaults.
 TEST(LevelUi, InterfaceAggregates)
 {
     // Fixed Role values 1..6; read through runtime storage so /W4 does not
@@ -312,6 +323,7 @@ TEST(LevelUi, InterfaceAggregates)
     CHECK(designated.role == Role::Movie);
 }
 
+// Name hashes match the published FNV-1a vectors, counting embedded nuls.
 TEST(LevelUi, HashBytesKnownVectors)
 {
     // Published FNV-1a 64 vectors, plus pinned fixture hashes.
@@ -338,6 +350,7 @@ TEST(LevelUi, HashBytesKnownVectors)
     CHECK(level_ui::hashBytes(pattern.data(), pattern.size() - 1u) != ref.state);
 }
 
+// Frames need a positive device frame and 1..16384 extents; empty frames validate.
 TEST(LevelUi, FrameBoundsAndEmptyFrame)
 {
     // An empty frame is valid; identity bounds still apply to it.
@@ -369,6 +382,7 @@ TEST(LevelUi, FrameBoundsAndEmptyFrame)
     CHECK_INVALID(f);
 }
 
+// The 4096 draw and 262144 vertex limits are enforced.
 TEST(LevelUi, DrawCountAndVertexBudget)
 {
     Frame f = MakeFrame({});
@@ -391,6 +405,7 @@ TEST(LevelUi, DrawCountAndVertexBudget)
     CHECK_INVALID(two);
 }
 
+// Per-role vertex counts: reticle even positive line lists, fonts multiples of 6.
 TEST(LevelUi, RoleVertexCounts)
 {
     const auto image = MakeImage(2u, 2u);
@@ -431,6 +446,7 @@ TEST(LevelUi, RoleVertexCounts)
     }
 }
 
+// Only fonts take the shadow flag.
 TEST(LevelUi, ShadowFontOnly)
 {
     const auto image = MakeImage(2u, 2u);
@@ -456,6 +472,7 @@ TEST(LevelUi, ShadowFontOnly)
     CHECK_INVALID(MakeFrame({std::move(reticle)}));
 }
 
+// Vertices need finite xyuv with bit-exact colours.
 TEST(LevelUi, VertexFiniteArgs)
 {
     const auto image = MakeImage(2u, 2u);
@@ -489,6 +506,7 @@ TEST(LevelUi, VertexFiniteArgs)
     CHECK_VALID(MakeFrame({std::move(d)}));
 }
 
+// The clip rectangle is half-open and pre-clamped, zero area included.
 TEST(LevelUi, ClipHalfOpenClamped)
 {
     const auto image = MakeImage(2u, 2u);
@@ -516,6 +534,7 @@ TEST(LevelUi, ClipHalfOpenClamped)
     CHECK_INVALID(withClip(0, 0, 64, 49));
 }
 
+// Texture names are logical lowercase with backslash separators.
 TEST(LevelUi, TextureNameRules)
 {
     const auto image = MakeImage(2u, 2u);
@@ -538,6 +557,7 @@ TEST(LevelUi, TextureNameRules)
     CHECK_VALID(MakeFrame({MakeReticleLines(1)}));
 }
 
+// Images need exact rgba length within the 128 MiB per-image budget.
 TEST(LevelUi, ImagePayloadRules)
 {
     // Exact length width*height*4 and extent 1..16384.
@@ -581,6 +601,7 @@ TEST(LevelUi, ImagePayloadRules)
     CHECK_INVALID(MakeFrame({MakeDraw(Role::Artwork, "a", nullptr, 3u)}));
 }
 
+// The 256 MiB distinct-by-pointer frame budget is enforced.
 TEST(LevelUi, ImageSizeLimits)
 {
     // Per-image cap: exactly 128 MiB valid, one row more invalid.
@@ -635,6 +656,7 @@ TEST(LevelUi, ImageSizeLimits)
     }
 }
 
+// The receipt matches the literal word-level fixture with bit-exact -0.0f.
 TEST(LevelUi, ReceiptLiteralLayout)
 {
     // Literal words for the pinned single-reticle fixture: 14-word header
@@ -662,6 +684,7 @@ TEST(LevelUi, ReceiptLiteralLayout)
     CHECK_EQ(named[8], 0xcbf29ce4u);
 }
 
+// A three-draw composite matches the independently rebuilt receipt.
 TEST(LevelUi, ReceiptKnownFrameWords)
 {
     const Frame f = MakeKnownFrame();
@@ -700,6 +723,7 @@ TEST(LevelUi, ReceiptKnownFrameWords)
     CHECK_EQ(words[53 + 12], words[24 + 12]);
 }
 
+// The pinned digest matches the external implementation.
 TEST(LevelUi, DigestKnownFrame)
 {
     const Frame f = MakeKnownFrame();
@@ -708,6 +732,7 @@ TEST(LevelUi, DigestKnownFrame)
     CHECK_EQ(level_ui::digest(f), ExpectedDigest(f));
 }
 
+// Digests are sensitive to reordering and single-bit changes.
 TEST(LevelUi, DigestProperties)
 {
     // An empty receipt hashes to the offset basis.
@@ -766,6 +791,7 @@ TEST(LevelUi, DigestProperties)
 }
 
 // Lead 183. Claude Sonnet 5.6 (W4).
+// The cache caps cover plain OGSR: 1024 textures, 768 MiB.
 TEST(LevelUiCache, CapsCoverPlainOgsr) {
     static_assert(level_ui::kMaxCachedTextures == 1024u);
     static_assert(level_ui::kMaxCachedTextureBytes == (768ull << 20));
