@@ -435,6 +435,9 @@ void CRender::Calculate()
     if (m_bFirstFrameAfterReset)
         return;
 
+    std::copy(std::begin(grass_shader_data.pos), std::end(grass_shader_data.pos), std::begin(grass_shader_data_old.pos));
+    std::copy(std::begin(grass_shader_data.dir), std::end(grass_shader_data.dir), std::begin(grass_shader_data_old.dir));
+
     const bool liveStatic = r5::liveStaticMode();
     // N6 M1 opaque control mirrors the native live task selection: no
     // Details, no ExportLights, no rain/environment/shadow workers.
