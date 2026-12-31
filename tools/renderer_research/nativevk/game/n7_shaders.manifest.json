@@ -188,7 +188,7 @@
      "vec4"
     ]
    ],
-   "source_sha256": "a668b739f64ff7148ff4bdb49d52ec88527146e8dea41033b1e4e913842f6383",
+   "source_sha256": "c86f02686088bae53e5b317545ba58b6d476ff01976e0bd5cf0e78aefbfe4d67",
    "spirv_sha256": "6e33779b5e168f7636a53de3d4c47222b3e51fe58eae8217fb6c8192ddd8540e",
    "unit": "bloom_map"
   },
