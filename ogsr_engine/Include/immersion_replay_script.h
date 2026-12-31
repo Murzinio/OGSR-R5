@@ -35,7 +35,7 @@ struct Script
     std::vector<Command> commands;
 };
 
-// Returns the view without leading/trailing ASCII whitespace.
+// Returns the view without leading/trailing space, tab, CR, LF.
 inline std::string_view Trim(std::string_view text)
 {
     const auto first = text.find_first_not_of(" \t\r\n");
@@ -44,7 +44,7 @@ inline std::string_view Trim(std::string_view text)
     return text.substr(first, text.find_last_not_of(" \t\r\n") - first + 1);
 }
 
-// Splits the leading whitespace-delimited word off text; empty when exhausted.
+// Splits the leading space/tab/CR/LF-delimited word off text; empty when exhausted.
 inline std::string_view TakeWord(std::string_view& text)
 {
     text = Trim(text);
