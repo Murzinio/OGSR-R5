@@ -60,6 +60,7 @@ static_assert(offsetof(Constants, color) == 64, "Constants::color offset");
 static_assert(offsetof(Constants, wind) == 68, "Constants::wind offset");
 static_assert(offsetof(Constants, time) == 72, "Constants::time offset");
 
+// Entry points VSSky/PSSky, VSCloud/PSCloud and VSFull/PSFull.
 inline constexpr char source[] = R"(
 cbuffer WeatherConstants : register(b0)
 {
