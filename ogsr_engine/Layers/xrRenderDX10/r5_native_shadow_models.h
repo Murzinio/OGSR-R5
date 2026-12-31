@@ -1,6 +1,6 @@
 #pragma once
 
-// r5_native_shadow_models.h — N7 M2 A model sun-shadow depth recorder.
+// r5_native_shadow_models.h — model sun-shadow depth recorder.
 //
 // Standalone header-only unit. No PCH, no engine includes beyond the
 // level_shadow contract, the landed ShadowModelPipeline, the frame arena
@@ -47,7 +47,6 @@
 // S_OK.
 //
 // Author: Muse Spark 1.3 (Meta, T3 Code).
-// N7 M4 meshViews() by Claude Haiku 5.5 (Anthropic, T3 Code).
 
 #ifndef NOMINMAX
 #define NOMINMAX
@@ -78,6 +77,7 @@
 namespace r5::native
 {
 
+// Records native model casters using generation-bound geometry and the collected shadow view.
 class ShadowModels
 {
 public:
@@ -90,6 +90,7 @@ public:
     static constexpr std::uint32_t kBaseReceiptWords = 65;
     static constexpr std::uint32_t kPaletteReceiptWords = 12;
 
+    // Starts without a bound generation and keeps cached meshes and pipelines under one owner.
     ShadowModels() = default;
     ShadowModels(const ShadowModels&) = delete;
     ShadowModels& operator=(const ShadowModels&) = delete;
@@ -116,6 +117,7 @@ public:
     }
 
 private:
+    // Pins the cached model geometry and its views until the generation's shadow work retires.
     struct Entry
     {
         const level_shadow_model::Mesh* key = nullptr;
@@ -303,7 +305,7 @@ public:
         }
     }
 
-    // N7 M4 public mesh-view lookup for the emissive pass. Returns the
+    // Public mesh-view lookup for the emissive pass. Returns the
     // resident VBV/IBV pair of one immutable mesh (uploaded on first
     // registration, validated then and never again) by the same
     // device/generation pin as record(): a different device or generation

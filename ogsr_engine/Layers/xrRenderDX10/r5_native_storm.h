@@ -91,6 +91,7 @@ float4 PSFlare(V i) : SV_Target
 }
 )";
 
+// Records the collected rain, splash and thunderbolt draws against the native scene and depth inputs.
 class StormPass
 {
 public:
@@ -195,11 +196,13 @@ public:
         return S_OK;
     }
 
+    // Clears device-bound weather-effect resources after their owning frames retire.
     void reset() { *this = StormPass{}; }
 
     // Also used by PuddlePass for its textures and scene copy.
     static constexpr unsigned kSlots = 8;
     using Image = std::shared_ptr<const level_post_pp::NoiseImage>;
+    // Borrows the prepared scene snapshot and cached material image while this pass owns them.
     ID3D12Resource* copyOf(unsigned slot) const noexcept { return snapshots_[slot].Get(); }
     ID3D12Resource* texture(const Image& image) const { return textures_.at(image).texture.Get(); }
 
@@ -208,11 +211,13 @@ private:
     static constexpr UINT kSrvs = 5;
     static constexpr int kKinds = 4;
 
+    // Retains the native texture and its source identity for reuse across effect batches.
     struct Texture
     {
         Microsoft::WRL::ComPtr<ID3D12Resource> texture, upload;
     };
 
+    // Builds the dependency barrier for an image moving between a draw and its scene copy.
     static D3D12_RESOURCE_BARRIER barrier(ID3D12Resource* resource, D3D12_RESOURCE_STATES from,
         D3D12_RESOURCE_STATES to)
     {
@@ -223,6 +228,7 @@ private:
     }
 
 public:
+    // Records a scene copy in a slot-local image and reallocates it when the source extent changes.
     HRESULT snapshot(ID3D12Device* device, ID3D12GraphicsCommandList* list, unsigned slot,
         ID3D12Resource* scene, const D3D12_RESOURCE_DESC& desc)
     {
@@ -338,6 +344,7 @@ public:
     }
 
 private:
+    // Compiles the storm shader variants for one output format and rejects mismatched reuse.
     HRESULT ensure(ID3D12Device* device, DXGI_FORMAT format)
     {
         if (pso_[0])

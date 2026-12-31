@@ -46,6 +46,7 @@ float4 PSMain(float4 hpos : SV_Position) : SV_Target
 }
 )";
 
+// Combines native point and sun volumes into scene colour in the corresponding R4 volumetric combine order.
 class VolumetricCombine
 {
 public:
@@ -96,6 +97,7 @@ public:
         return S_OK;
     }
 
+    // Creates the full-screen combine layout and PSO for a single device on first use.
     HRESULT ensure(ID3D12Device* device)
     {
         if (!device)
@@ -153,6 +155,7 @@ public:
         return S_OK;
     }
 
+    // Drops device-bound combine state after recorded work retires.
     void reset() noexcept
     {
         pso_.Reset();

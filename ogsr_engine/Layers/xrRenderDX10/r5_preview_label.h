@@ -18,6 +18,7 @@ class PreviewLabel
     UINT x_ = 0, y_ = 0;
 
 public:
+    // Rasterizes the preview label once into upload memory, sized in pixels from the output height.
     bool prepare(ID3D12Device* device, ID3D12Resource* output)
     {
         const auto desc = output->GetDesc();
@@ -101,6 +102,7 @@ public:
         return pixels_ != nullptr;
     }
 
+    // Copies the immutable label into the output at its reserved pixel offset while the caller owns copy access.
     void draw(ID3D12GraphicsCommandList* list, ID3D12Resource* output) const
     {
         D3D12_TEXTURE_COPY_LOCATION src{}, dst{};

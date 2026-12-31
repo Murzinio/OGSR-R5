@@ -76,6 +76,7 @@ public:
         return S_OK;
     }
 
+    // Releases the sun-volume accumulation image and its RTV after frame retirement.
     void reset() noexcept
     {
         texture_.Reset();
@@ -84,10 +85,12 @@ public:
         drawn_ = false;
     }
 
+    // Borrows the volume image and its RTV while the target remains allocated.
     ID3D12Resource* texture() const noexcept { return texture_.Get(); }
     D3D12_CPU_DESCRIPTOR_HANDLE rtv() const { return heap_->GetCPUDescriptorHandleForHeapStart(); }
     // The texture holds this frame's sun only when this is set.
     bool drawn() const noexcept { return drawn_; }
+    // Reports the retained accumulation image for the resource lifetime receipt.
     unsigned count() const noexcept { return texture_ ? 1u : 0u; }
 
 private:
@@ -98,6 +101,7 @@ private:
     bool drawn_ = false;
 };
 
+// Records the directional light volume into a separate image for the deferred combine.
 class SunVolumePass
 {
 public:
@@ -236,6 +240,7 @@ public:
         return S_OK;
     }
 
+    // Drops the device pipelines and root layout after the caller retires the volume draws.
     void reset() noexcept
     {
         for (auto& pso : pso_)
@@ -245,6 +250,7 @@ public:
     }
 
 private:
+    // Packs the view and cascade values consumed by one volumetric sun draw.
     struct Constants
     {
         float corners[8][4];

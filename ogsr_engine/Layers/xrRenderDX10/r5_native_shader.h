@@ -80,6 +80,7 @@ struct ShaderBinding
     UINT bytes = 0;
 };
 
+// Collects the reflected stage and binding metadata used to check a shader against its native root layout.
 struct ShaderInfo
 {
     UINT stage = 0;

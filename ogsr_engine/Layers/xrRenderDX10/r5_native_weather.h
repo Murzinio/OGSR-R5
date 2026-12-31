@@ -1,9 +1,8 @@
 #pragma once
 
-// r5_native_weather.h — N7 M1 native weather pass (Worker A).
+// r5_native_weather.h — native weather pass.
 //
 // Author: Muse Spark 1.3 (T3 Code harness).
-// N7 M4 water sky accessor by DeepSeek V4.1 Flash (OpenCode Go).
 //
 // Standalone header-only unit. No PCH, no engine includes — only the
 // Windows SDK, WRL and the C++ standard library, plus the real weather,
@@ -86,6 +85,7 @@
 namespace r5::native
 {
 
+// Records native sky and cloud draws using the same view data collected for R4 environment rendering.
 class WeatherPass
 {
 public:
@@ -110,9 +110,11 @@ public:
     // every record(), never mapped for reading.
     struct Upload
     {
+        // Starts with no device storage and keeps geometry and constants under one frame-slot owner.
         Upload() = default;
         Upload(const Upload&) = delete;
         Upload& operator=(const Upload&) = delete;
+        // Transfers the upload mappings and descriptors to a new slot owner.
         Upload(Upload&& other) noexcept { *this = std::move(other); }
         Upload& operator=(Upload&& other) noexcept
         {
@@ -170,6 +172,7 @@ public:
             }
             return *this;
         }
+        // Unmaps and releases slot-owned upload storage after retirement.
         ~Upload() = default;
 
         // Environment cube for the deferred ambient pass: slot 4+index,
@@ -224,9 +227,11 @@ public:
         ID3D12Device* device_ = nullptr; // creating device; non-owned
     };
 
+    // Starts without device pipelines and keeps the shader state under one pass owner.
     WeatherPass() = default;
     WeatherPass(const WeatherPass&) = delete;
     WeatherPass& operator=(const WeatherPass&) = delete;
+    // Releases the weather pipelines after the renderer has retired their use.
     ~WeatherPass() = default;
 
     // Records the sky (+ optional dome) into scratch and composites it
@@ -521,6 +526,7 @@ private:
 
     struct detail
     {
+        // Builds a whole-resource transition when weather inputs change access.
         static D3D12_RESOURCE_BARRIER transition(ID3D12Resource* resource,
             D3D12_RESOURCE_STATES before, D3D12_RESOURCE_STATES after)
         {
@@ -562,6 +568,7 @@ private:
             { nullptr, 3 /*SAMPLER*/, 1, 1, 0 }, // s1 cloudSamp
         };
 
+        // Finds the expected reflection binding by type and register.
         static const FrozenBinding* find(UINT type, UINT slot) noexcept
         {
             for (const FrozenBinding& frozen : kFrozen)
@@ -651,6 +658,7 @@ private:
             }
         }
 
+        // Checks the shader signature for the required system-value semantic.
         static bool hasSystemValue(ID3D11ShaderReflection* reflection,
             bool input, const char* semantic, UINT semanticIndex) noexcept
         {
@@ -714,6 +722,7 @@ private:
         }
     };
 
+    // Builds the weather pipelines for a single device, retaining them for subsequent views.
     HRESULT ensure(ID3D12Device* device)
     {
         if (device == nullptr)
@@ -782,6 +791,7 @@ private:
             const std::string source(level_weather::source);
             constexpr UINT flags = D3DCOMPILE_ENABLE_STRICTNESS |
                 D3DCOMPILE_OPTIMIZATION_LEVEL3;
+            // Names a weather shader entry, its stage target and the destination bytecode pointer.
             struct Job
             {
                 const char* entry;
@@ -906,6 +916,7 @@ private:
                 }
             }
 
+            // Pairs a compiled shader with the mask of required reflection bindings.
             struct Entry
             {
                 ID3DBlob* code;
@@ -947,6 +958,7 @@ private:
         }
     }
 
+    // Creates the shared root layout for environment constants, images and samplers.
     static HRESULT createRootSignature(ID3D12Device* device,
         Microsoft::WRL::ComPtr<ID3D12RootSignature>& root)
     {
@@ -1028,6 +1040,7 @@ private:
         }
     }
 
+    // Fills common shader and graphics state before selecting the sky, cloud or full-screen variant.
     static void fillDesc(D3D12_GRAPHICS_PIPELINE_STATE_DESC& desc,
         ID3D12RootSignature* root, ID3DBlob* vs, ID3DBlob* ps, bool blend)
     {
@@ -1120,6 +1133,7 @@ private:
         desc.SampleDesc.Count = 1;
     }
 
+    // Creates the graphics PSOs for sky, dome and full-screen weather draws.
     static HRESULT createPipelines(ID3D12Device* device,
         ID3D12RootSignature* root, ID3DBlob* vsSky, ID3DBlob* psSky,
         ID3DBlob* vsCloud, ID3DBlob* psCloud, ID3DBlob* vsFull,
@@ -1375,6 +1389,7 @@ private:
         }
     }
 
+    // Creates the frame-slot SRV heap if it has no usable descriptor storage.
     static HRESULT ensureHeap(ID3D12Device* device, Upload& upload)
     {
         if (upload.srvHeap_ && upload.srvStride_ != 0)
@@ -1406,6 +1421,7 @@ private:
         }
     }
 
+    // Allocates and maps the frame-slot constant buffer for weather draws.
     static HRESULT ensureConstants(ID3D12Device* device, Upload& upload)
     {
         if (upload.constants_)
@@ -1437,6 +1453,7 @@ private:
         }
     }
 
+    // Reuses or grows one upload buffer to hold the requested geometry bytes.
     static HRESULT ensureBuffer(ID3D12Device* device,
         Microsoft::WRL::ComPtr<ID3D12Resource>& buffer, UINT64& bytes,
         UINT64 need, std::vector<Microsoft::WRL::ComPtr<ID3D12Resource>>&
@@ -1476,6 +1493,7 @@ private:
         }
     }
 
+    // Sizes the vertex and index uploads from the collected sky and dome geometry.
     static HRESULT ensureGeometry(ID3D12Device* device,
         const level_weather::Stream& stream, Upload& upload)
     {
@@ -1514,6 +1532,7 @@ private:
         }
     }
 
+    // Locates the CPU-visible descriptor for the selected weather input.
     static D3D12_CPU_DESCRIPTOR_HANDLE heapCpu(Upload& upload, UINT slot)
     {
         D3D12_CPU_DESCRIPTOR_HANDLE handle =
@@ -1523,6 +1542,7 @@ private:
         return handle;
     }
 
+    // Writes the sampling view using the image's resource format and selected view shape.
     static void writeImageSrv(ID3D12Device* device, Upload& upload,
         UINT slot, ID3D12Resource* texture, bool cube)
     {

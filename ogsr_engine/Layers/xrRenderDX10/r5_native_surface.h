@@ -38,6 +38,7 @@
 namespace r5::native
 {
 
+// Records native level surface bindings and draw state for static geometry, trees and sky.
 class LevelSurface
 {
 public:
@@ -78,6 +79,7 @@ public:
         return S_OK;
     }
 
+    // Validates the collected surface binding and selects its native geometry, constants and texture inputs.
     HRESULT bind(ID3D12GraphicsCommandList* list, FrameArena* arena,
         const level_view::View& view,
         const level_view::Draw& draw, const level_view::TreeBatch* tree,
@@ -273,13 +275,13 @@ public:
                 return E_INVALIDARG;
             if (!level_gloss::validateDetail(gloss, glossImageCount))
                 return E_INVALIDARG;
-            // Static parallax (N7 M1 static parallax v1): validateParallax
+            // For static parallax, validateParallax
             // covers the detail contract above plus the parallax class,
             // height image and Classic/Steep words; fail closed per draw.
             if (!level_gloss::validateParallax(gloss, glossImageCount))
                 return E_INVALIDARG;
             glossModeWord = static_cast<std::uint32_t>(gloss.mode);
-            // N7 M1 static detail v1: Flat carries the real stage-1
+            // Flat detail shading carries the real stage-1
             // m_detail_scale in flatDetailScale (0 when plain); every
             // other mode keeps the existing stage-0 scale.
             glossScale = gloss.mode == level_gloss::Mode::Flat
@@ -346,7 +348,7 @@ public:
                 floraGloss = gloss.dry +
                     (gloss.wet - gloss.dry) * view.lighting.wetness;
             }
-            // Static parallax height texture (N7 M1 static parallax v1):
+            // Static parallax height texture:
             // the validated heightImage on Classic/Steep, the valid base
             // texture when the draw needs no height (None always validates
             // heightImage as the unused sentinel).
@@ -572,6 +574,7 @@ public:
         return S_OK;
     }
 
+    // Binds the sky geometry inputs only for a valid lit view with an atmosphere packet.
     HRESULT sky(ID3D12GraphicsCommandList* list, FrameArena* arena,
         const level_view::View& view)
     {
@@ -621,6 +624,7 @@ public:
         return S_OK;
     }
 
+    // Builds the branch wind descriptor input only when the view selected the wind-enabled tree path.
     HRESULT prepareTreeWind(ID3D12Device* device, const level_view::View& view,
         D3D12_GPU_DESCRIPTOR_HANDLE& windTable)
     {
@@ -673,6 +677,7 @@ public:
         return hr;
     }
 
+    // Releases the surface PSOs and root layouts so a new device or sampler profile can prepare again.
     void reset() noexcept
     {
         psos_[0].Reset();
@@ -695,6 +700,7 @@ public:
     }
 
 private:
+    // Compiles one supplied native surface shader source for the requested entry and stage.
     static HRESULT compileEntry(const char* text, SIZE_T bytes,
         const char* entry, const char* target,
         const D3D_SHADER_MACRO* defines,
@@ -715,6 +721,7 @@ private:
         return S_OK;
     }
 
+    // Builds the additional tree wind pipeline variants used by the selected view.
     HRESULT ensurePipWindPipelines(ID3D12Device* device)
     {
         if (pipWindRoot_)
@@ -760,6 +767,7 @@ private:
     // Verified idle only: the next prepare() rebuilds them with the current
     // level sampler; uploaded textures stay.
 public:
+    // Drops pipeline objects and marks the surface recorder uninitialized after partial setup.
     void dropPipelines() noexcept
     {
         root_.Reset();
@@ -772,6 +780,7 @@ public:
     }
 
 private:
+    // Compiles and creates the surface pipelines for the active render profile on first use.
     HRESULT ensurePipelines(ID3D12Device* device, bool deferred)
     {
         if (initialized_)
@@ -880,6 +889,7 @@ private:
         return S_OK;
     }
 
+    // Creates the surface root constants, per-texture tables and sampler layout.
     static HRESULT createRootSignature(ID3D12Device* device, bool deferred, bool pipWind,
         Microsoft::WRL::ComPtr<ID3D12RootSignature>& root)
     {
@@ -1063,6 +1073,7 @@ private:
         return S_OK;
     }
 
+    // Selects the vertex layout, depth and colour target formats for one surface PSO.
     static void fillPipelineDesc(
         D3D12_GRAPHICS_PIPELINE_STATE_DESC& desc,
         ID3D12RootSignature* root, ID3DBlob* vs, ID3DBlob* ps,

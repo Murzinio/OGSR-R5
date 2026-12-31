@@ -1,24 +1,23 @@
 #pragma once
 
-// r5_native_skin.h â€” N6 M2 (A): native D3D12 side of the skinned-mesh
+// Native D3D12 implementation of the skinned mesh
 // diagnostic overlay.
 //
-// Standalone header-only unit. No PCH, no engine includes â€” only the
+// Standalone header-only unit. No PCH or engine includes. It uses only the
 // Windows SDK, WRL, the C++ standard library, the frozen shared
 // level_skin.h / level_skin_shader.h interfaces and the sibling
 // arena/shader units. C++20, NOMINMAX, namespace r5::native. Single
 // render thread; no exceptions escape.
 //
-// The producer's stream type is level_skin::Stream (frozen N6 M2
-// interface, owned by level_skin.h): active, generation, draws[] with
+// The producer submits level_skin::Stream from level_skin.h: active, generation, draws[] with
 // object, lifetime, model, child, mesh, first, count, vertices,
 // influences, boneCount, history, world[16], previous[16], shared
 // immutable geometry and current/previous palettes. Compile-time checks
 // below pin the vertex and matrix ABI the input layout relies on, plus
 // the 48-byte bone rows the b1 palette upload relies on.
 //
-// N6 M3 hands (A): the first-person hand overlay reuses this pass
-// unchanged â€” same shared HLSL, same b0/b1 layout and motion diagnostic,
+// The first-person hand overlay reuses this pass
+// with the same shared HLSL, same b0/b1 layout and motion diagnostic,
 // same bounded mesh cache and arena discipline, no second PSO or root
 // signature. recordHands() issues a level_skin::Stream of main-view arm
 // draws with the separate ID space kIdHighBitHands (0xE0000000u | cursor)
@@ -35,7 +34,7 @@
 // Inactive streams cost no GPU work at all: no pipeline compile, no
 // uploads, no state changes.
 //
-// Deferred G-buffer mode (Worker K): passing a non-null deferredView to
+// Passing a non-null deferredView to
 // record()/recordHands() selects a separate three-target pipeline (same
 // ID R32_UINT, same neutral base/gloss RGBA8, plus the PackPosition
 // RGBA16F plane) with the same position, coverage, ID, depth, real
@@ -46,14 +45,14 @@
 // record() for the pointer contract and the neutral-calibration and HUD
 // limitations.
 //
-// N7 M1 deferred animated models (Worker K): the deferred variant now
-// shades the full model (Worker C deferredSource plus the shared model
+// The deferred variant
+// shades the full model (deferredSource plus the shared model
 // fragment, entries VSDeferred/PSDeferred) and every non-empty deferred
 // record requires the resident ModelCache and exactly one
 // level_model_surface::Binding per draw (hands records validate with the
 // hands pairing and zero the b2 translation). See record()/recordHands()
 // and r5_native_model_bind.h. Legacy paths are untouched.
-// N7 M4 first-person equipment (A) reuses the hands model constants and
+// First-person equipment reuses the hands model constants and
 // viewport with the independent 0xF0000000 ID range.
 // Author: Muse Spark (Meta, T3 Code).
 // Equipment integration by mai-code-2 (GitHub Copilot, T3 Code).
@@ -135,11 +134,12 @@
 namespace r5::native
 {
 
+// Records skinned level and HUD meshes using collected vertex data and frame-local bone palettes.
 class SkinPass
 {
 public:
     static constexpr std::uint32_t kIdHighBit = 0xC0000000u;
-    // N6 M3: separate MRT id space for the hand overlay. Cursor stays
+    // Separate MRT id space for the hand overlay. Cursor stays
     // below kMaxDraws, so (id & 0x1FFFFFFFu) recovers the dense ordinal
     // and the two spaces never collide.
     static constexpr std::uint32_t kIdHighBitHands = 0xE0000000u;
@@ -194,6 +194,7 @@ public:
         Deferred,
     };
 
+    // Starts without pipelines and keeps the mesh and palette cache under one owner.
     SkinPass() = default;
     SkinPass(const SkinPass&) = delete;
     SkinPass& operator=(const SkinPass&) = delete;
@@ -249,7 +250,7 @@ public:
     // nothing. Inactive and empty streams never pin and accept either
     // mode. reset() unpins.
     //
-    // N7 M1 model arguments (appended after deferredView, both default
+    // Model arguments (appended after deferredView, both default
     // null so legacy calls compile unchanged): a non-empty deferred
     // record requires both a resident ModelCache and exactly one Binding
     // per draw (null models/bindings report E_POINTER, size mismatches
@@ -268,7 +269,7 @@ public:
             bindings, false);
     }
 
-    // N6 M3 hands issue (A): identical to record() â€” same HLSL, same b0
+    // Hands use the same record() shaders and b0
     // constants and b1 palette uploads, same mesh cache and arena budget,
     // no second PSO in legacy mode â€” except the MRT id word carries
     // kIdHighBitHands (0xE0000000u | cursor). The caller submits
@@ -348,7 +349,7 @@ public:
         return handsUntil(static_cast<std::uint32_t>(view.hands.draws.size()));
     }
 
-    // N7 M4 equipment (A): first-person equipment is an exact deferred-HUD
+    // First-person equipment uses the deferred HUD
     // variant of the hands path. It uses the same projection, viewport,
     // model constants and a separate ID range, including OGSR model materials.
     HRESULT recordEquipment(ID3D12Device* device,
@@ -591,6 +592,7 @@ public:
         return S_OK;
     }
 
+    // Drains the pass's pending ownership records and drops device-bound state.
     void reset()
     {
         drain();
@@ -749,6 +751,7 @@ private:
         return FAILED(hr) ? hr : (pipeline ? S_OK : E_FAIL);
     }
 
+    // Selects the HUD particle depth and blending variant for the current alpha policy.
     HRESULT selectHudParticle(ID3D12Device* device, ID3D12GraphicsCommandList* list, bool alphaOnly)
     {
         auto& pipeline = alphaOnly ? particleAlphaPso_ : particleHardPso_;
@@ -778,6 +781,7 @@ private:
         return S_OK;
     }
 
+    // Records a contiguous draw range and requires the existing receipt length to match its starting ordinal.
     HRESULT recordImpl(ID3D12Device* device, ID3D12GraphicsCommandList* list,
         FrameArena* arena, const float viewProjection[16],
         const level_skin::Stream& stream, std::vector<IssuedDraw>& issued,
@@ -903,6 +907,7 @@ private:
         return S_OK;
     }
 
+    // Retains the uploaded vertex and index resources for one skinned mesh identity.
     struct CachedMesh
     {
         // The producer's payload identity (FNV-1a over influences, vb/ib
@@ -924,6 +929,7 @@ private:
         std::vector<BYTE> bytes;
     };
 
+    // Reuses an uploaded mesh or allocates and stages its native buffers for this recording.
     HRESULT findOrUpload(ID3D12Device* device, std::uint64_t mesh,
         std::uint32_t influences, const void* vb, std::uint64_t vbBytes,
         const void* ib, std::uint64_t ibBytes,
@@ -1013,6 +1019,7 @@ private:
         return S_OK;
     }
 
+    // Allocates CPU-visible upload memory for the submitted skinned payload.
     static HRESULT createUpload(ID3D12Device* device, std::uint64_t bytes,
         ID3D12Resource** out)
     {
@@ -1031,6 +1038,7 @@ private:
             &desc, D3D12_RESOURCE_STATE_GENERIC_READ, nullptr, IID_PPV_ARGS(out));
     }
 
+    // Binds and issues a validated skinned draw using the next available frame constant slot.
     HRESULT drawOnce(ID3D12Device* device, ID3D12GraphicsCommandList* list,
         FrameArena* arena, const float viewProjection[16],
         const level_skin::Draw& draw, std::uint32_t cursor,
@@ -1315,8 +1323,8 @@ private:
         return S_OK;
     }
 
-    // N7 M1 deferred-model pipeline: compiles the shared model variant
-    // (Worker C sources, VSDeferred/PSDeferred, strictness + O3, CPU
+    // Deferred-model pipeline: compiles the shared model variant
+    // (VSDeferred/PSDeferred, strictness and level-three optimization, CPU
     // reflection validated), builds the model root signature (b0, skin
     // b1, b2, six SRV tables, sampler table, trailing b3 PN constants
     // with hull/domain access) and creates the dedicated triangle PSO
@@ -1438,18 +1446,21 @@ private:
         desc.SampleDesc.Count = 1;
     }
 
+    // Appends a 32-bit field to the draw receipt in little-endian order.
     static void appendLe32(std::string& bytes, std::uint32_t value)
     {
         for (unsigned shift = 0; shift < 32; shift += 8)
             bytes.push_back(static_cast<char>((value >> shift) & 0xffu));
     }
 
+    // Appends both words of a 64-bit draw receipt field.
     static void appendLe64(std::string& bytes, std::uint64_t value)
     {
         appendLe32(bytes, static_cast<std::uint32_t>(value & 0xffffffffull));
         appendLe32(bytes, static_cast<std::uint32_t>((value >> 32) & 0xffffffffull));
     }
 
+    // Serializes a float by its exact bit pattern rather than by a formatted value.
     static void appendBits(std::string& bytes, float value)
     {
         std::uint32_t bits = 0;
@@ -1471,7 +1482,7 @@ private:
     // Owning: CreateGraphicsPipelineState returns a reference. A raw view
     // here leaked it at reset().
     Microsoft::WRL::ComPtr<ID3D12PipelineState> pso_;
-    // N7 M1 deferred-model state: its own root signature and PSO (b0,
+    // Deferred-model state: its own root signature and PSO (b0,
     // skin b1, b2, six SRV tables, sampler table). Released by reset();
     // call after GPU idle, like the mesh cache drain.
     Microsoft::WRL::ComPtr<ID3D12RootSignature> modelRoot_;
@@ -1480,7 +1491,7 @@ private:
     Microsoft::WRL::ComPtr<ID3DBlob> modelHs_;
     Microsoft::WRL::ComPtr<ID3DBlob> modelDs_;
     Microsoft::WRL::ComPtr<ID3D12PipelineState> modelPso_;
-    // N7 M1 PN patch twin: same VS/PS, states and buffers as modelPso_,
+    // PN patch twin: same VS/PS, states and buffers as modelPso_,
     // PATCH topology with the HSModel/DSModel pair. Selected per draw on
     // isPN (world and hands alike); released with the triangle PSO above.
     // Both are owning (CreateGraphicsPipelineState), like the legacy PSO.

@@ -2,7 +2,7 @@
 
 #include "r5_sdr_output.h"
 
-// r5_native_ui.h — native D3D12 flat UI display pass (N6 M4, A).
+// r5_native_ui.h — native D3D12 flat UI display pass.
 //
 // Standalone header-only unit. No PCH, no engine includes — only the
 // Windows SDK, WRL and the C++ standard library, plus the portable
@@ -74,9 +74,12 @@ namespace r5::native
 // static_asserts the match after including this header.
 inline constexpr unsigned kUiSlots = 8;
 
+// Records collected HUD and menu draws directly into native presentation targets.
+// The caller retires the slot before reusing its buffers, descriptors or readbacks.
 class NativeUi
 {
 public:
+    // Starts without GPU resources and keeps each frame-slot allocation under one owner.
     NativeUi() = default;
     NativeUi(const NativeUi&) = delete;
     NativeUi& operator=(const NativeUi&) = delete;
@@ -501,6 +504,7 @@ public:
         broken_ = S_OK;
     }
 
+    // Exposes the first latched UI recording failure to the presenter.
     HRESULT failure() const { return broken_; }
 
 private:
@@ -523,7 +527,7 @@ private:
     static_assert(offsetof(level_ui::Vertex, u) == 12, "TEXCOORD0 must sit at 12");
 
     // The CPU cache owns the image; this entry only watches it, so that cache
-    // can drop it (M4 A7). The key is not reused while the watch exists.
+    // can drop it. The key is not reused while the watch exists.
     struct CacheEntry
     {
         std::weak_ptr<const level_ui::Image> source;
@@ -533,6 +537,7 @@ private:
         std::uint64_t frame = 0; // last frame that bound it
     };
 
+    // Keeps a per-slot movie frame and its uploaded image alive through presentation.
     struct MovieEntry
     {
         const level_ui::Image* key = nullptr;
@@ -542,6 +547,7 @@ private:
         std::uint32_t height = 0;
     };
 
+    // Owns the frame slot's upload data, transient textures and optional before-and-after readbacks.
     struct Slot
     {
         Microsoft::WRL::ComPtr<ID3D12DescriptorHeap> srvHeap;
@@ -564,6 +570,7 @@ private:
         bool sampled = false;
     };
 
+    // Latches the first failed HRESULT so a broken recording cannot be mistaken for success later.
     HRESULT poison(HRESULT hr)
     {
         if (SUCCEEDED(broken_) && FAILED(hr))
@@ -571,6 +578,7 @@ private:
         return FAILED(hr) ? hr : broken_;
     }
 
+    // Unmaps completed readbacks and clears texture references retained only by this slot.
     static void releaseSlotTransients(Slot& s)
     {
         if (s.beforeCpu)
@@ -599,6 +607,7 @@ private:
         s.sampled = false;
     }
 
+    // Builds the UI pipeline for the swap-chain format selected at device creation.
     HRESULT ensurePipeline(ID3D12Device* device, DXGI_FORMAT outputFormat)
     {
         // The swap format is fixed until device teardown.
@@ -724,6 +733,7 @@ private:
         return S_OK;
     }
 
+    // Creates a UI draw PSO for the requested blend policy and captured vertex layout.
     HRESULT makePso(ID3D12Device* device, D3D12_PRIMITIVE_TOPOLOGY_TYPE topology,
         DXGI_FORMAT outputFormat, ID3D12PipelineState** out)
     {
@@ -802,6 +812,7 @@ private:
         return S_OK;
     }
 
+    // Allocates the slot-local descriptor heaps used by one UI recording.
     HRESULT ensureSlotHeaps(ID3D12Device* device, Slot& s)
     {
         if (!s.srvHeap)
@@ -832,6 +843,7 @@ private:
         return S_OK;
     }
 
+    // Creates the neutral texture used when an optional UI image is absent.
     HRESULT ensureDummy(ID3D12Device* device, ID3D12GraphicsCommandList* list)
     {
         if (dummyDone_)
@@ -878,6 +890,7 @@ private:
         return S_OK;
     }
 
+    // Stages a tightly packed RGBA image through an upload copy and retains its transfer resources.
     HRESULT uploadTexture(ID3D12Device* device, ID3D12GraphicsCommandList* list,
         std::uint32_t width, std::uint32_t height, const std::uint8_t* rgba,
         std::size_t size, Microsoft::WRL::ComPtr<ID3D12Resource>& out,
@@ -983,6 +996,7 @@ private:
         return S_OK;
     }
 
+    // Resolves a static UI image through the shared cache or records its upload.
     HRESULT ensureTexture(ID3D12Device* device, ID3D12GraphicsCommandList* list,
         const std::shared_ptr<const level_ui::Image>& image, bool sample, Slot& s,
         Microsoft::WRL::ComPtr<ID3D12Resource>& out)
@@ -1031,6 +1045,7 @@ private:
         out = texture;
         return S_OK;
     }
+    // Reuses a matching movie frame only within the slot that owns its source payload.
     HRESULT ensureMovie(ID3D12Device* device, ID3D12GraphicsCommandList* list,
         const std::shared_ptr<const level_ui::Image>& image, bool sample, Slot& s,
         Microsoft::WRL::ComPtr<ID3D12Resource>& out)
@@ -1080,6 +1095,7 @@ private:
         return S_OK;
     }
 
+    // Packs the frame's draw vertices into one upload buffer after checking their total size.
     HRESULT ensureVertexBuffer(ID3D12Device* device,
         ID3D12GraphicsCommandList* list, const level_ui::Frame& frame, Slot& s)
     {
@@ -1144,6 +1160,7 @@ private:
         return S_OK;
     }
 
+    // Reuses or allocates capture buffers matching the presentation image format and pixel extent.
     HRESULT ensureReadbacks(ID3D12Device* device, Slot& s,
         const D3D12_RESOURCE_DESC& desc)
     {
@@ -1185,6 +1202,7 @@ private:
         return S_OK;
     }
 
+    // Allocates and maps a CPU-visible readback buffer for an aligned texture copy.
     HRESULT makeReadback(ID3D12Device* device,
         const D3D12_PLACED_SUBRESOURCE_FOOTPRINT& footprint, UINT64 bytes,
         Microsoft::WRL::ComPtr<ID3D12Resource>& out, BYTE*& cpuOut)
@@ -1220,6 +1238,7 @@ private:
         return S_OK;
     }
 
+    // Unmaps the before-and-after images before releasing their buffers.
     static void releaseReadbacks(Slot& s)
     {
         if (s.beforeCpu)
@@ -1240,6 +1259,7 @@ private:
         s.afterFootprint = {};
     }
 
+    // Builds the barrier used around an image copy or a change in draw access.
     static D3D12_RESOURCE_BARRIER transition(ID3D12Resource* resource,
         D3D12_RESOURCE_STATES before, D3D12_RESOURCE_STATES after)
     {
@@ -1253,6 +1273,7 @@ private:
         return barrier;
     }
 
+    // Copies the presentation image into the selected capture buffer and restores output access.
     HRESULT copyOutput(ID3D12Device* device, ID3D12GraphicsCommandList* list,
         ID3D12Resource* output, ID3D12Resource* readback,
         const D3D12_PLACED_SUBRESOURCE_FOOTPRINT& footprint)
@@ -1281,6 +1302,7 @@ private:
         return S_OK;
     }
 
+    // Copies padded GPU rows into tight four-byte pixels for the diagnostic image.
     static void copyTight(std::uint8_t* dst, const BYTE* cpu,
         const D3D12_SUBRESOURCE_FOOTPRINT& footprint,
         std::uint32_t width, std::uint32_t height)
@@ -1294,6 +1316,7 @@ private:
         }
     }
 
+    // Returns the GPU descriptor for the requested texture in this slot's bound table.
     D3D12_GPU_DESCRIPTOR_HANDLE srvGpuFor(const Slot& s,
         ID3D12Resource* texture) const
     {
@@ -1310,6 +1333,7 @@ private:
         return gpu; // unreachable: every draw texture was bound above
     }
 
+    // Updates the UI receipt over the supplied bytes in submission order.
     static void fnvAdd(UINT64& h, const void* data, std::size_t size)
     {
         const std::uint8_t* bytes = static_cast<const std::uint8_t*>(data);
@@ -1320,6 +1344,7 @@ private:
         }
     }
 
+    // Adds one 32-bit word to the receipt in little-endian order.
     static void fnvAdd32(UINT64& h, std::uint32_t v)
     {
         const std::uint8_t le[4] = {
@@ -1331,6 +1356,7 @@ private:
         fnvAdd(h, le, sizeof le);
     }
 
+    // Adds the exact floating-point representation to the receipt.
     static void fnvAddFloat(UINT64& h, float v)
     {
         std::uint32_t bits = 0;

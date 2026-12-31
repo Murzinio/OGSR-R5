@@ -3,15 +3,18 @@
 namespace r5::native {
 // The deferred ID is the winner of the same coverage, alpha and depth tests.
 // Resolve it before forward rendering, leaving the cold path's PSOs unchanged.
+// Owns the resolve image and its descriptor heaps for the frame target.
 struct ThermalTarget {
     Microsoft::WRL::ComPtr<ID3D12Resource> image, blur;
     Microsoft::WRL::ComPtr<ID3D12DescriptorHeap> rtv, srv;
     bool valid = false;
 };
 
+// Owns the graphics pipeline that resolves object ids and collected heat into the thermal image.
 struct ThermalResolve {
     Microsoft::WRL::ComPtr<ID3D12RootSignature> root;
     Microsoft::WRL::ComPtr<ID3D12PipelineState> pipeline;
+    // Compiles the heat resolve shader and creates its device pipeline on first use.
     HRESULT prepare(ID3D12Device* device) {
         if (pipeline) return S_OK;
         static constexpr char shader[] = R"(
@@ -62,6 +65,7 @@ float4 PS(float4 p : SV_Position) : SV_Target {
         p.BlendState.RenderTarget[0].RenderTargetWriteMask = D3D12_COLOR_WRITE_ENABLE_ALL;
         return r5_shader::graphicsPipeline(device, &p,IID_PPV_ARGS(&pipeline));
     }
+    // Allocates a frame-slot heat image as needed and records the resolve from the supplied inputs.
     HRESULT record(ID3D12Device* device, ID3D12GraphicsCommandList* list, FrameArena* arena,
         const level_view::View& v, ID3D12Resource* ids, ThermalTarget& t) {
         HRESULT hr = prepare(device);

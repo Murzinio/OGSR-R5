@@ -26,6 +26,7 @@ void configureYard()
     yardActive |= yardTest || yardBench;
 }
 
+// Clears any previous sample path before accepting a requested capture frame.
 void prepareSample()
 {
     samplePath[0] = 0;

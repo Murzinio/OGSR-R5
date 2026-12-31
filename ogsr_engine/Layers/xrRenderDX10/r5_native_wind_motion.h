@@ -32,6 +32,8 @@
 namespace r5::native
 {
 
+// Replays visible grass and trees into the velocity target using current and previous vegetation inputs.
+// Depth equality restricts writes to the pixels those draws own.
 class WindMotion
 {
 public:
@@ -146,6 +148,7 @@ public:
 private:
     enum : UINT { kView, kTreeWind, kPrevious, kWaves };
 
+    // Builds the previous-frame constant binding and wind sampling layouts before creating motion PSOs.
     HRESULT ensure(ID3D12Device* device)
     {
         if (root_)
@@ -208,6 +211,7 @@ private:
         return S_OK;
     }
 
+    // Compiles one synthesized vegetation motion shader entry through the native shader cache.
     static HRESULT compile(const std::string& text, const char* entry, const char* profile,
         const D3D_SHADER_MACRO* defines, Microsoft::WRL::ComPtr<ID3DBlob>& out)
     {
@@ -219,6 +223,7 @@ private:
         return FAILED(hr) ? hr : (out ? S_OK : E_FAIL);
     }
 
+    // Creates the velocity pipeline for the supplied mesh layout and vertex permutation.
     static HRESULT createPso(ID3D12Device* device, ID3D12RootSignature* root, const std::string& text,
         const D3D_SHADER_MACRO* defines, bool tree, Microsoft::WRL::ComPtr<ID3D12PipelineState>& out)
     {

@@ -1,7 +1,7 @@
 #pragma once
 #include "../../Include/r5_diag_gate.h"
 
-// N7 M4 native level wallmarks. Header-only D3D12 pass over the frozen B
+// Native level wallmarks. Header-only D3D12 pass over the collected
 // stream. CPU compile uses strict O3; reflection pins every resource before
 // a PSO is created. Per-target descriptors are retired by the caller's
 // frame ring and are never rewritten while in flight.
@@ -38,18 +38,23 @@
 namespace r5::native
 {
 
+// Records native wallmarks from the collected decals after depth and material inputs are available.
 class WallmarkPass
 {
 public:
+    // Owns the wallmark input table and issued draw receipt for one view.
     class Target
     {
     public:
+        // Starts without descriptors and keeps the prepared wallmark table under one owner.
         Target() = default;
         Target(const Target&) = delete;
         Target& operator=(const Target&) = delete;
+        // Moves the target's descriptor heap and recording bookkeeping.
         Target(Target&& other) noexcept = default;
         Target& operator=(Target&& other) noexcept = default;
 
+        // Drops the descriptor table and clears receipts before rebuilding a view.
         void reset() noexcept
         {
             heap_.Reset();
@@ -58,6 +63,7 @@ public:
             issued_.clear();
         }
 
+        // Validates the incoming stream and writes an id input followed by the draw textures.
         HRESULT prepare(ID3D12Device* device, ID3D12Resource* id,
             const level_wallmark::Stream& stream)
         {
@@ -152,11 +158,13 @@ public:
             return S_OK;
         }
 
+        // Borrows the descriptor heap while the target remains prepared.
         ID3D12DescriptorHeap* heap() const noexcept
         {
             return heap_.Get();
         }
 
+        // Returns the shader-visible descriptor of the id plane in the first table entry.
         D3D12_GPU_DESCRIPTOR_HANDLE id() const noexcept
         {
             D3D12_GPU_DESCRIPTOR_HANDLE handle{};
@@ -165,6 +173,7 @@ public:
             return handle;
         }
 
+        // Returns the per-draw texture descriptor only for an allocated entry in the prepared table.
         D3D12_GPU_DESCRIPTOR_HANDLE texture(std::size_t draw) const noexcept
         {
             D3D12_GPU_DESCRIPTOR_HANDLE handle{};
@@ -187,6 +196,7 @@ public:
             return issued_;
         }
 
+        // Clears old draw receipts before issuing another stream.
         void clearIssued() noexcept
         {
             issued_.clear();
@@ -199,6 +209,7 @@ public:
         std::vector<level_wallmark::Draw> issued_;
     };
 
+    // Builds wallmark pipeline variants using the active native sampler bias.
     HRESULT prepare(ID3D12Device* device)
     {
         if (device == nullptr)
@@ -258,6 +269,7 @@ public:
         return S_OK;
     }
 
+    // Records the validated wallmark stream against the caller's render targets and captures issued draws.
     HRESULT record(ID3D12GraphicsCommandList* list, FrameArena* arena,
         const level_view::View& view, Target& target,
         ID3D12Resource* id, D3D12_CPU_DESCRIPTOR_HANDLE albedoRtv,
@@ -383,6 +395,7 @@ public:
         return S_OK;
     }
 
+    // Serializes the issued wallmark fields for deterministic comparison.
     static std::string receipt(const Target& target)
     {
         std::string bytes;
@@ -411,6 +424,7 @@ public:
         return bytes;
     }
 
+    // Drops graphics objects so a new device or sampler profile can prepare again.
     void reset() noexcept
     {
         psos_[0].Reset();
@@ -424,12 +438,14 @@ public:
     }
 
 private:
+    // Clears partial setup and preserves the failure for the caller.
     HRESULT fail(HRESULT hr) noexcept
     {
         reset();
         return FAILED(hr) ? hr : E_FAIL;
     }
 
+    // Compiles a native wallmark shader stage through the shader cache.
     static HRESULT compileStage(const char* entry, const char* profile,
         Microsoft::WRL::ComPtr<ID3DBlob>& out)
     {
@@ -449,6 +465,7 @@ private:
         return S_OK;
     }
 
+    // Checks the vertex shader inputs and register layout before creating its PSO.
     static HRESULT reflectVertex(ID3DBlob* code)
     {
         if (code == nullptr)
@@ -508,6 +525,7 @@ private:
         return S_OK;
     }
 
+    // Checks the reflected material inputs and the pixel shader output contract.
     static HRESULT reflectPixel(ID3DBlob* code)
     {
         if (code == nullptr)
@@ -559,6 +577,7 @@ private:
             ? S_OK : HRESULT_FROM_WIN32(ERROR_NOT_SUPPORTED);
     }
 
+    // Creates separate root descriptor tables for the id plane and the material texture.
     HRESULT createRoot(ID3D12Device* device)
     {
         D3D12_DESCRIPTOR_RANGE ranges[2]{};
@@ -623,6 +642,7 @@ private:
         return FAILED(hr) || !root_ ? (FAILED(hr) ? hr : E_FAIL) : S_OK;
     }
 
+    // Builds a wallmark PSO for one supported vertex UV byte offset.
     HRESULT createPso(ID3D12Device* device, ID3DBlob* vs,
         ID3DBlob* ps, UINT uvOffset,
         Microsoft::WRL::ComPtr<ID3D12PipelineState>& out)
@@ -699,6 +719,7 @@ private:
             ? (FAILED(hr) ? hr : E_FAIL) : S_OK;
     }
 
+    // Selects the matching PSO for the validated UV byte offset.
     ID3D12PipelineState* psoForUv(std::uint32_t uvOffset) const noexcept
     {
         if (uvOffset == 24u)
@@ -708,6 +729,7 @@ private:
         return nullptr;
     }
 
+    // Builds the barrier used when wallmark inputs change resource access.
     static D3D12_RESOURCE_BARRIER transition(
         ID3D12Resource* resource, D3D12_RESOURCE_STATES before,
         D3D12_RESOURCE_STATES after)

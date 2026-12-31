@@ -1,6 +1,6 @@
 #pragma once
 
-// r5_native_transparent_cache.h — N7 M4 dx12-native transparent cache.
+// r5_native_transparent_cache.h — dx12-native transparent cache.
 //
 // Author: Muse Spark (Meta, Muse Code).
 //
@@ -44,6 +44,7 @@
 namespace r5::native
 {
 
+// Owns resident cube images and normal streams needed by native transparent draws.
 class TransparentCache
 {
 public:
@@ -59,9 +60,11 @@ public:
     // buffers need no staging (UPLOAD heap, filled once at registration).
     struct Upload
     {
+        // Starts without pending transfers and keeps staging resources under one submission owner.
         Upload() = default;
         Upload(const Upload&) = delete;
         Upload& operator=(const Upload&) = delete;
+        // Transfers pending staging resources to the owner that keeps them alive through retirement.
         Upload(Upload&& other) noexcept { *this = std::move(other); }
         Upload& operator=(Upload&& other) noexcept
         {
@@ -72,8 +75,10 @@ public:
             }
             return *this;
         }
+        // Releases the staging allocations after the recorded copies have retired.
         ~Upload() = default;
 
+        // Drops all staging resources held by this transfer batch.
         void reset() noexcept { staging_.clear(); }
 
         // Number of retained staging resources.
@@ -87,9 +92,11 @@ public:
         std::vector<Microsoft::WRL::ComPtr<ID3D12Resource>> staging_;
     };
 
+    // Starts without device storage and keeps resident entries under one cache owner.
     TransparentCache() = default;
     TransparentCache(const TransparentCache&) = delete;
     TransparentCache& operator=(const TransparentCache&) = delete;
+    // Releases cached resources after the renderer has drained their work.
     ~TransparentCache() = default;
 
     // Pins device/generation until reset() and resets the retired slot once
@@ -127,6 +134,7 @@ public:
         }
     }
 
+    // Reuses a cached environment cube or records its upload and retains the staging resources.
     HRESULT cube(ID3D12GraphicsCommandList* list, Upload& slot,
         const std::shared_ptr<const level_reflection::Cube>& source) noexcept
     {
@@ -486,6 +494,7 @@ public:
     }
 
 private:
+    // Pins the source cube and its uploaded GPU image for subsequent transparent draws.
     struct CubeEntry
     {
         const level_reflection::Cube* source = nullptr;
@@ -493,6 +502,7 @@ private:
         Microsoft::WRL::ComPtr<ID3D12Resource> resource;
     };
 
+    // Pins one source normal stream and the native buffer view used when binding it.
     struct NormalsEntry
     {
         const level_transparent::Normals* source = nullptr;
@@ -501,6 +511,7 @@ private:
         D3D12_VERTEX_BUFFER_VIEW view{};
     };
 
+    // Converts supported level image formats to the DXGI formats used by the resident cube.
     static DXGI_FORMAT toDxgi(level_texture::Format format) noexcept
     {
         switch (format)
@@ -540,6 +551,7 @@ private:
         }
     }
 
+    // Builds a whole-resource barrier between upload and draw access.
     static D3D12_RESOURCE_BARRIER transition(ID3D12Resource* resource,
         D3D12_RESOURCE_STATES before, D3D12_RESOURCE_STATES after) noexcept
     {
@@ -553,6 +565,7 @@ private:
         return barrier;
     }
 
+    // Allocates a buffer in the supplied heap type for staging or GPU reads.
     HRESULT createBuffer(D3D12_HEAP_TYPE heapType, UINT64 bytes,
         D3D12_RESOURCE_STATES state, ID3D12Resource** out)
     {
@@ -571,6 +584,7 @@ private:
             &desc, state, nullptr, IID_PPV_ARGS(out));
     }
 
+    // Finds an uploaded cube by retained source identity.
     const CubeEntry* findCube(
         const level_reflection::Cube* source) const noexcept
     {
@@ -582,6 +596,7 @@ private:
         return nullptr;
     }
 
+    // Finds a resident normal stream by retained source identity.
     const NormalsEntry* findNormals(
         const level_transparent::Normals* source) const noexcept
     {
