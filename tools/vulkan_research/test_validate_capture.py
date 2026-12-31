@@ -52,7 +52,9 @@ class MeasuredCaptureTests(unittest.TestCase):
         lines.append(f"immersion_replay: start r4_static.imr csv={self.replay}")
         lines += [f"immersion_replay: marker {marker} frame={index}"
                   for index, marker in enumerate(markers)]
-        lines += [f"immersion_timing: done frames=2 csv={self.timing}",
+        lines += ["[31.12.26 16:04:34.263] [57448] immersion_timing_pacing: "
+                  "present_samples=2 max_fps_lock=0 vsync_frames=0 vulkan_frames=0",
+                  f"immersion_timing: done frames=2 csv={self.timing}",
                   f"immersion_replay: done frames=2 csv={self.replay}"]
         (self.dir / "game.log").write_text("\n".join(lines) + "\n", encoding="utf-8")
 
@@ -71,6 +73,39 @@ class MeasuredCaptureTests(unittest.TestCase):
         self.assertEqual((row["play_frame"], row["zoomed"]), ("1", "0"))
         with self.assertRaisesRegex(ValueError, "engine frame 999"):
             verify_proof.measured_replay_row(self.dir, 999)
+
+    def test_live_capture_and_proof_require_uncapped_pacing(self):
+        log = self.dir / "game.log"
+        dxgi_lines = log.read_text(encoding="utf-8").splitlines()
+        native_lines = [
+            "[31.12.26 16:02:58.869] [95536] R5VK game vkwsi: swapchain "
+            "2560x1440 VK_FORMAT_B8G8R8A8_UNORM VK_PRESENT_MODE_MAILBOX_KHR images=3 retired=0",
+            *(line.replace("vulkan_frames=0", "vulkan_frames=2") for line in dxgi_lines),
+        ]
+        log.write_text("\n".join(native_lines) + "\n", encoding="utf-8")
+        _, _, measured, _ = verify_proof.measured_replay_row(self.dir, 100)
+        self.assertEqual(measured["log"]["pacing"]["vulkan_modes"], ["VK_PRESENT_MODE_MAILBOX_KHR"])
+
+        cases = (
+            ([line for line in dxgi_lines if "immersion_timing_pacing:" not in line],
+             "missing frame pacing evidence"),
+            ([line.replace("max_fps_lock=0", "max_fps_lock=60") for line in dxgi_lines],
+             "FPS lock active"),
+            ([line.replace("vsync_frames=0", "vsync_frames=1") for line in dxgi_lines],
+             "DXGI VSync active"),
+            ([line.replace("present_samples=2", "present_samples=1") for line in dxgi_lines],
+             "sample count does not match"),
+            (native_lines[1:], "missing initial Vulkan present mode evidence"),
+            ([line.replace("VK_PRESENT_MODE_MAILBOX_KHR", "VK_PRESENT_MODE_FIFO_KHR")
+              for line in native_lines], "Vulkan present mode is capped"),
+        )
+        for lines, message in cases:
+            with self.subTest(message=message):
+                log.write_text("\n".join(lines) + "\n", encoding="utf-8")
+                with self.assertRaisesRegex(ValueError, message):
+                    validate_capture.validate_capture(self.dir)
+                with self.assertRaisesRegex(ValueError, message):
+                    verify_proof.measured_replay_row(self.dir, 100)
 
     def test_proof_rejects_ambiguous_csvs(self):
         extra = self.dir / "extra.csv"

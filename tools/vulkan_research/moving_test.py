@@ -98,7 +98,9 @@ class VerifyTests(unittest.TestCase):
                 writer.writerows(rows)
         lines = [f"immersion_replay: start r5_motion.imr csv={self.replay}"]
         lines += [f"immersion_replay: marker {marker} frame={index}" for index, marker in enumerate(markers)]
-        lines += [f"immersion_timing: done frames=2 csv={self.timing}",
+        lines += ["[31.12.26 16:04:34.263] [57448] immersion_timing_pacing: "
+                  "present_samples=2 max_fps_lock=0 vsync_frames=0 vulkan_frames=0",
+                  f"immersion_timing: done frames=2 csv={self.timing}",
                   f"immersion_replay: done frames=2 csv={self.replay}"]
         (d / "game.log").write_text("\n".join(lines) + "\n", encoding="utf-8")
         for i, s in enumerate(moving.SUFFIXES):
@@ -179,6 +181,21 @@ class VerifyTests(unittest.TestCase):
         self.timing.write_bytes(b"")
         with self.assertRaisesRegex(ValueError, "empty CSV"):
             self.verify()
+
+    def test_moving_proof_rejects_missing_or_capped_pacing(self):
+        log = self.dir / "game.log"
+        lines = log.read_text(encoding="utf-8").splitlines()
+        cases = (
+            ([line for line in lines if "immersion_timing_pacing:" not in line],
+             "missing frame pacing evidence"),
+            ([line.replace("max_fps_lock=0", "max_fps_lock=60") for line in lines],
+             "FPS lock active"),
+        )
+        for modified, message in cases:
+            with self.subTest(message=message):
+                log.write_text("\n".join(modified) + "\n", encoding="utf-8")
+                with self.assertRaisesRegex(ValueError, message):
+                    self.verify()
 
     def test_provenance_mismatch(self):
         self.write(prov={"1.pip": provenance(ps="9" * 64)})
