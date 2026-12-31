@@ -656,6 +656,7 @@ public:
             list->SetGraphicsRootDescriptorTable(
                 1, offsetGpu(srvHeap_->GetGPUDescriptorHandleForHeapStart(), srvStride_, descBaseIndex));
 
+            const level_reticle::Draw* d = draws[i];
             list->DrawInstanced(static_cast<UINT>(d->vertices.size()), 1u, drawOffsets[i], 0u);
             const auto& sight = d->sBase.name.empty() ? d->modelName : d->sBase.name;
             if (engineLog && thermalSightOmissions_.shouldLog(stream, false, sight)) {
