@@ -2,10 +2,21 @@ name: Main Workflow
 
 on:
   push:
+    # Documentation-only pushes need no engine build.
+    paths-ignore: ['docs/**', '**/*.md', '.github/workflows/pages.yml']
   pull_request:
   release:
     types:
       - created
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A newer push to the same branch replaces the running build.
+concurrency:
+  group: build-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name != 'release' }}
 
 jobs:
   tests:
@@ -20,6 +31,8 @@ jobs:
 
   build:
     runs-on: windows-2022
+    permissions:
+      contents: write # release upload
     strategy:
       fail-fast: false
       matrix:
@@ -52,6 +65,25 @@ jobs:
         set CONFIGURATION_GA=${{ matrix.Configuration }}
         
         msbuild Engine.sln /t:Rebuild /p:Configuration=${{ matrix.ConfigurationReal }} /p:Platform=${{ matrix.Platform }}
+    # The module checks the hashes of its compiled shaders, so the SDK version must match the one used locally.
+    - name: Vulkan SDK
+      shell: pwsh
+      run: |
+        $version = '1.4.363.0'
+        $setup = "$env:RUNNER_TEMP\vulkansdk.exe"
+        curl.exe -fsSL --retry 3 -o $setup "https://sdk.lunarg.com/sdk/download/$version/windows/vulkansdk-windows-X64-$version.exe"
+        if ($LASTEXITCODE) { throw 'Vulkan SDK download failed' }
+        $p = Start-Process $setup -ArgumentList '--root', "C:\VulkanSDK\$version", '--accept-licenses', '--default-answer', '--confirm-command', 'install' -Wait -PassThru
+        if ($p.ExitCode) { throw "Vulkan SDK setup returned $($p.ExitCode)" }
+        "VULKAN_SDK=C:\VulkanSDK\$version" >> $env:GITHUB_ENV
+    - name: R5 Vulkan module
+      shell: pwsh
+      run: |
+        cmake -S tools/renderer_research -B "$env:RUNNER_TEMP\vk" -A x64 -DRESEARCH_VULKAN=ON
+        if ($LASTEXITCODE) { exit $LASTEXITCODE }
+        cmake --build "$env:RUNNER_TEMP\vk" --config Release --target renderer_r5_vk
+        if ($LASTEXITCODE) { exit $LASTEXITCODE }
+        Copy-Item "$env:RUNNER_TEMP\vk\nativevk\yard\Release\renderer_r5_vk.dll" bin_x64
     - name: Prepare artifacts
       shell: cmd
       run: |
