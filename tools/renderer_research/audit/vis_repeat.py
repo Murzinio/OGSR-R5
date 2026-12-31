@@ -29,6 +29,7 @@ from collections import Counter
 import vis_compare
 
 
+# Order-free value of one view field (sun and local lists are unordered).
 def signature(view, field):
     value = view[field]
     if field == "sun":
@@ -59,6 +60,7 @@ def classify(r4_logs, hybrid_logs):
     return rows, errors
 
 
+# CLI: classify per-field variation across runs; exit 0 all same, 1 varies, 2 bad input.
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--r4", nargs="+", required=True)

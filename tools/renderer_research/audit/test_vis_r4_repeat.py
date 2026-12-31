@@ -25,6 +25,7 @@ HASHES = {"xrEngine.exe": "aa", "b.imr": "bb", "p.ltx": "cc", "all.sav": "dd", "
 class Run:
     """The content of one synthetic run; tests change it before writing."""
 
+    # Lay out one synthetic run for the given renderer.
     def __init__(self, renderer):
         self.renderer, self.args = renderer, R4_ARGS if renderer == "r4" else HY_ARGS
         self.hashes, self.exit, self.route = dict(HASHES), "0", "play_frame\n-1\n0\n1\n2\n"
@@ -33,6 +34,7 @@ class Run:
         self.local = {p: ["0:l0"] for p in PLAYS}
         self.drop, self.extra = (), []
 
+    # Synthetic game.log text of this run.
     def log(self, args, pid):
         p = "[22.12.26 01:00:00.000] [%d] " % pid
         out = [p + 'CommandLine: ["D:\\x\\xrEngine.exe" %s]' % args]
@@ -58,13 +60,16 @@ class Run:
         return "\n".join(l for l in out + self.extra if not any(d in l for d in self.drop)) + "\n"
 
 
+# R4-repeat exception: covered variation versus rejected inputs.
 class RepeatTest(unittest.TestCase):
+    # Create the temp root for the synthetic runs.
     def setUp(self):
         self.root = tempfile.mkdtemp(prefix="vis-r4-repeat-")
         self.addCleanup(shutil.rmtree, self.root)
         self.a, self.b, self.h = Run("r4"), Run("r4"), Run("hybrid")
         self.count = 0
 
+    # Write one synthetic run directory to disk.
     def write(self, run):
         self.count += 1
         d = os.path.join(self.root, "r%d" % self.count)
@@ -79,16 +84,19 @@ class RepeatTest(unittest.TestCase):
                     f.write(text)
         return d
 
+    # Evaluate the synthetic runs; returns the repeat report.
     def judge(self, *r4):
         dirs = [self.write(r) for r in r4 or (self.a, self.b)]
         return vr.evaluate(dirs, self.write(self.h), expect_views=3)
 
+    # Assert evaluation rejects, naming the expected problem.
     def rejected(self, needle, *r4):
         report = self.judge(*r4)
         self.assertEqual(report["verdict"], "REJECTED", report)
         self.assertTrue(any(needle in r for r in report["rejected"]), report["rejected"])
         self.assertEqual(report["covered"], {})
 
+    # Assert one field differs uncovered between the runs.
     def different(self, field):
         report = self.judge()
         self.assertEqual((report["verdict"], report["rejected"]), ("DIFFERENT", []))

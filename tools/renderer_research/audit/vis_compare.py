@@ -49,6 +49,7 @@ ITEM = re.compile(r"R5VIS item play=(\d+) view=(main|pip) graph=(\S+) kind=(stat
 KNOWN_R4_HYBRID = ("dynamic", "sun", "local")
 
 
+# Parse R5VIS view/shadow lines into per-view digest lists; also flag neg=1.
 def parse(text):
     views, negative = {}, False
     for line in text.splitlines():
@@ -79,6 +80,7 @@ def parse(text):
     return views, negative
 
 
+# Renderer family of one log: hybrid when it carries an R5NATIVE line, else r4.
 def renderer(text):
     return "hybrid" if "R5NATIVE active=" in text else "r4"
 
@@ -107,6 +109,7 @@ def compare_items(r4, hybrid):
     return report
 
 
+# Compare two parsed logs view by view; returns counts, errors and differences.
 def compare(r4, hybrid, min_views=1, exact=False, same_renderer=False, expect_views=None):
     common = sorted(set(r4) & set(hybrid))
     differences = []
@@ -141,6 +144,7 @@ def compare(r4, hybrid, min_views=1, exact=False, same_renderer=False, expect_vi
     return report
 
 
+# CLI: compare two logs; exit 0 equal, 1 different, 2 bad input.
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--r4", required=True)

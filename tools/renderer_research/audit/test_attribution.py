@@ -44,6 +44,7 @@ NATIVE = [EV_PRESENT]
 ALLOW = ["--allow-tools", "rtsshooks64.dll:ClearRenderTargetView,nvapi64_impl.dll:CreateBuffer"]
 
 
+# R5AUDIT total fields computed from a synthetic event list.
 def totals(events):
     keys = ("ecl", "lists", "ecl_engine", "ecl_on12", "ecl_untagged", "ecl_foreign", "ecl_tool",
             "d3d11_imm", "d3d11_def", "d3d11_other", "d3d11_dev", "d3d11_exec", "d3d11_finish",
@@ -77,6 +78,7 @@ def totals(events):
     return t
 
 
+# Synthetic R5AUDIT begin/rows/end block for one event set.
 def block(events, rows, mode="hybrid", dropped=0, lost=0, late=0, total_override=None,
           native_end=(544, 544), end=True, late_line=True, begin_v=2, exe=EXE_HASH, world="static",
           executed=None):
@@ -113,6 +115,7 @@ RESOLVED = '  5: 00007ffa`00000000 @!"D3D12Core!CCommandQueue<0>::ExecuteCommand
 APP = "xrEngine!CHW::CreateDevice+0x1 (00007ff6`00000001)"
 
 
+# Synthetic CDB log text matching one R5AUDIT block.
 def cdb(on12=547, engine=544, present=0, extra=(), on12_create=1, create11=(), exit_codes=(0,),
         resolved=True, core=None, tail=((0, 0),), tail_calls=()):
     out = ["0:000> bm ..."] + ([RESOLVED] if resolved else []) + ["R5EXT armed"]
@@ -142,6 +145,7 @@ def cdb_for(events, rows, mode, **kw):
     return cdb(**args)
 
 
+# Write a synthetic log to a temp file; returns its path.
 def files(text):
     path = os.path.join(tempfile.mkdtemp(dir=TMP), "cdb.log")
     with open(path, "w") as f:
@@ -149,7 +153,9 @@ def files(text):
     return ["--reconcile", path, "--exe", EXE]
 
 
+# Base: run the v2 checker on synthetic logs and assert its verdict.
 class V2Case(unittest.TestCase):
+    # Run the checker on one synthetic case; returns its report.
     def check(self, events=HYBRID, rows=HYBRID_ROWS, expect="hybrid", extra=(), cdb_args=None,
               cdb_text=None, inputs=None, **kw):
         mode = kw.pop("mode", expect)
@@ -159,18 +165,21 @@ class V2Case(unittest.TestCase):
         return run_checker(block(events, rows, mode=mode, **kw), expect,
                            extra=inputs + list(extra), sites_only=False)
 
+    # Assert the report accepts.
     def accepted(self, result):
         rc, summary, out = result
         self.assertEqual(rc, 0, out)
         self.assertTrue(summary.startswith("ACCEPT "), summary)
         return summary
 
+    # Assert the report rejects, naming the expected failure token.
     def rejected(self, result, token):
         rc, _, out = result
         self.assertEqual(rc, 1, out)
         self.assertIn(token, out)
 
 
+# Mode acceptance: hybrid, r4 and native claims and their mislabels.
 class V2Test(V2Case):
     def test_hybrid_accepts(self):
         self.accepted(self.check())
@@ -243,6 +252,7 @@ class V2Test(V2Case):
         self.rejected(self.check([EV_ON12, EV_CTX, EV_DEV]), "execute12")
 
 
+# Device-creation and breakpoint-arming attribution rules.
 class CreationAndArmingTest(V2Case):
     def test_unaccounted_device_rejected(self):
         self.rejected(self.check(cdb_args={"create11": (APP,)}), "device11 creations")
@@ -290,6 +300,7 @@ class CreationAndArmingTest(V2Case):
             self.rejected(self.check(cdb_args={"exit_codes": codes}), "engine-exit")
 
 
+# Present-internal D3D12 submission counting.
 class PresentTest(V2Case):
     def test_present_internal_accepts(self):
         self.accepted(self.check(HYBRID + [EV_DXGI]))
@@ -308,6 +319,7 @@ class PresentTest(V2Case):
         self.rejected(self.check(HYBRID + [call]), "unattributed-d3d11")
 
 
+# Present-internal D3D11 calls on the immediate context.
 class PresentInternalD3D11Test(V2Case):
     DRAW = ("d3d11ctx", "DrawInstanced", "game", "imm", "main", "outside", "present-internal", 459, "8200d500")
     VIEW = ("d3d11dev", "CreateRenderTargetView", "game", "dev", "main", "outside", "present-internal",
@@ -342,6 +354,7 @@ class PresentInternalD3D11Test(V2Case):
         self.accepted(self.check(R4 + [query], R4_ROWS, "r4"))
 
 
+# Runtime swapchain submissions, reported apart from engine work.
 class RuntimeSwapchainTest(V2Case):
     QUERY = ("d3d11ctx", "End", "resize", "imm", "main", "outside", "runtime-swapchain", 1, "8201c500")
     CREATE = ("d3d11dev", "CreateQuery", "startup", "dev", "main", "outside", "runtime-swapchain", 9,
@@ -371,7 +384,9 @@ class RuntimeSwapchainTest(V2Case):
         self.rejected(self.check(R4 + [event], R4_ROWS, "r4"), "off the immediate context")
 
 
+# Per-module call allowances: scope, reporting and their limits.
 class AllowanceTest(V2Case):
+    # Run one case as an R4 log with the given extra lines.
     def r4(self, events, extra=ALLOW):
         return self.check(R4 + events, R4_ROWS, "r4", extra=extra)
 
@@ -407,6 +422,7 @@ class AllowanceTest(V2Case):
         self.rejected(self.check(NATIVE + [EV_RTSS], NATIVE_ROWS, "native", extra=ALLOW), "native-claim")
 
 
+# Diagnostic-capture submissions: requested captures reported, others rejected.
 class DiagnosticTest(V2Case):
     def test_requested_capture_reported_separately(self):
         summary = self.accepted(self.check(HYBRID + [EV_DIAG], extra=["--diag", "game/outside"]))
@@ -421,10 +437,12 @@ class DiagnosticTest(V2Case):
             self.rejected(self.check(HYBRID + [event], extra=["--diag", "game/outside"]), "diagnostic")
 
 
+# One synthetic R5AUDIT context event line.
 def ctx_event(slot, context="imm", family="d3d11ctx", count=1, origin="engine", stack="8200aaaa"):
     return (family, slot, "game", context, "main", "outside", origin, count, stack)
 
 
+# Translated (D3D11) work in live worlds: only captures may record it.
 class TranslatedWorkTest(V2Case):
     def test_query_rejected_in_live(self):
         for event in (ctx_event("CreateQuery", "dev", "d3d11dev"), ctx_event("Begin"), ctx_event("End")):
@@ -471,6 +489,7 @@ class TranslatedWorkTest(V2Case):
         self.assertIn("need one R5NATIVE active", out)
 
 
+# Probe stop markers: every probe log is rejected as evidence.
 class ProbeStopTest(unittest.TestCase):
     def test_every_probe_stop_is_rejected(self):
         for stop in ("invalid_flags", "core_init", "cancelled", "allocator_missing", "stage_pair",
@@ -504,10 +523,13 @@ class ProbeStopTest(unittest.TestCase):
             self.assertIn("fatal-scan", out)
 
 
+# External CDB reconciliation against the in-process totals.
 class ReconcileTest(unittest.TestCase):
+    # Create the temp directory for one reconciliation case.
     def setUp(self):
         self.totals = totals(HYBRID)
 
+    # Reconcile one synthetic CDB/log pair; returns the error list.
     def compare(self, text):
         return reconcile.compare(reconcile.parse_cdb(text), self.totals, HYBRID_ROWS)
 

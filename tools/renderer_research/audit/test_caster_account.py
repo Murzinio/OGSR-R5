@@ -20,20 +20,24 @@ P = "[22.12.26 01:00:00.000] [1] "
 LOCAL = "local@1.00,2.00,3.00"
 
 
+# Walk fields of one synthetic item line.
 def walk(reached=1, w="1.0,2.0,3.0", extra=""):
     return " @ ctx=1 sector=2 reached=%d nfr=1 traversed=1 dist=5.00 W=%s%s" % (reached, w, extra)
 
 
+# One synthetic listed-item line.
 def item(graph, obj, reached=1, w="1.0,2.0,3.0", extra="", play=1):
     return (P + "R5VIS item play=%d view=main graph=%s kind=dynamic id=%016x obj=%d name=n%d shader=s"
             % (play, graph, obj, obj, obj) + walk(reached, w, extra))
 
 
+# One synthetic reject item line.
 def reject(graph, obj, why, reached=1, play=1, w="1.0,2.0,3.0"):
     return (P + "R5VIS item play=%d view=main graph=%s kind=reject why=%s obj=%d name=n%d owner=o"
             % (play, graph, why, obj, obj) + walk(reached, w))
 
 
+# Synthetic view/shadow graph lines for one label.
 def shadow(label, objs, statics="0:aa", extra=(), face=None, play=1):
     out = [P + "R5VIS shadow play=%d view=main id=%s n=%d h=%x s=%s d=%d:%x"
            % (play, label, len(objs), sum(objs), statics, len(objs), sum(objs))]
@@ -45,6 +49,7 @@ def shadow(label, objs, statics="0:aa", extra=(), face=None, play=1):
     return out + list(extra)
 
 
+# Assemble synthetic graph lines into one log text.
 def log(*graphs, play=1):
     out = [P + "R5VIS view play=%d frame=8 view=main static=0:aa dynamic=0:bb lights=0:cc particles=0 neg=0" % play]
     for g in graphs:
@@ -52,16 +57,20 @@ def log(*graphs, play=1):
     return "\n".join(out) + "\n"
 
 
+# Run caster_account.account on two synthetic logs.
 def account(a, b):
     return ca.account(ca.parse(a), ca.parse(b))
 
 
+# Item-level classification of one-sided visuals between two logs.
 class AccountTest(unittest.TestCase):
+    # Class names account() assigns to the rows of two synthetic logs.
     def classes(self, a, b):
         rows, _, errors = account(a, b)
         self.assertEqual(errors, [])
         return [(r["side"], r["class"], r["obj"]) for r in rows]
 
+    # Run caster_account.main on two synthetic logs; returns (exit, output).
     def run_main(self, a, b):
         root = tempfile.mkdtemp(prefix="caster-account-")
         self.addCleanup(shutil.rmtree, root)
@@ -149,6 +158,7 @@ class AccountTest(unittest.TestCase):
                          [("7", {"1.0,0.0,0.0": ["sun0"], "2.0,0.0,0.0": ["sun1"]})])
 
 
+# Repeat-run classification shared with vis_repeat's fixtures.
 class RepeatTest(unittest.TestCase):
     def test_classes(self):
         def view(dynamic, particles):

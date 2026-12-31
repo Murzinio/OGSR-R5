@@ -13,6 +13,7 @@ MAPPING = json.loads(Path(__file__).with_name("map.json").read_text(encoding="ut
 DIGEST = "d" * 16
 
 
+# Synthetic R4PASS log text for the given pass scopes.
 def r4_log(scopes):
     lines = ["R4PASS begin play=5 dev=262"]
     for n, (name, kind, draws) in enumerate(scopes):
@@ -45,8 +46,10 @@ COUNTED = [("DEFER_PART0_SPLIT", "dsgraph_render_static", 2), ("dsgraph_render_g
            ("DEFER_PART1_SPLIT", "dsgraph_render_hud", 2)]
 
 
+# Synthetic R4 log with nested pass scopes.
 def nested_log():
     lines, seq = ["R4PASS begin play=5 dev=262"], 1
+    # One synthetic native LEVEL* event row.
     def event(name, kind, draws, start, end):
         lines.append(f"R4PASS evt 0 seq={start}-{end} view=main ctx=9 kind={kind} "
                      f"thr=1 depth=0 draws={draws} incl={draws} {name}")
@@ -69,7 +72,9 @@ def nested_log():
     return "\n".join(lines)
 
 
+# Draw-coverage mapping of synthetic R4 scopes onto native work.
 class CoverageTest(unittest.TestCase):
+    # Create one synthetic dump tree per test.
     def setUp(self):
         self.root = Path(tempfile.mkdtemp())
         self.addCleanup(shutil.rmtree, self.root)
@@ -85,13 +90,16 @@ class CoverageTest(unittest.TestCase):
         self.r4 = nested_log()
         self.rows = list(ROWS)
 
+    # Coverage errors of the synthetic run.
     def errors(self):
         return coverage.check(self.mapping, self.r4, "\n".join(self.rows), self.root, (5,))[0]
 
+    # Assert coverage fails on the synthetic log text.
     def assertFails(self, text):
         errors = self.errors()
         self.assertTrue(any(text in e for e in errors), errors)
 
+    # Synthetic log lines without the given prefix.
     def without(self, prefix):
         self.rows = [r for r in self.rows if not r.startswith(prefix)]
 
@@ -145,6 +153,7 @@ class CoverageTest(unittest.TestCase):
                      for r in self.rows]
         self.assertFails("skin identity")
 
+    # Run one posed-stream case (native versus control draws).
     def pose_case(self, native_objects, control_objects):
         def receipt(objects):
             rows = [[n, obj, 1, 7, 0, 2, 1, 0, 0, 3, 3, 1, 1, 1, 1] + [0] * 32 + [0] * 24

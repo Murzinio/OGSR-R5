@@ -22,6 +22,7 @@ SORTS = [
 ]
 
 
+# Synthetic R4LAYOUT block lines for one play.
 def layout_lines(total=3, strides="32,80", play=80, dev=477):
     nstream = len(strides.split(",")) if strides != "?" else 1
     return [
@@ -33,6 +34,7 @@ def layout_lines(total=3, strides="32,80", play=80, dev=477):
     ]
 
 
+# Synthetic R4PASS block with tree, sort and evt records.
 def block(trees=None, sorts=None, evts=None, ctxdraws=None, play=80, dev=477, layouts=None):
     trees = TREES if trees is None else trees
     sorts = SORTS if sorts is None else sorts
@@ -59,6 +61,7 @@ def block(trees=None, sorts=None, evts=None, ctxdraws=None, play=80, dev=477, la
     return "\n".join(lines) + "\n"
 
 
+# Synthetic block with the strict R4LAYOUT evidence added.
 def strict_block(**kw):
     kw.setdefault("layouts", layout_lines())
     return block(**kw)
@@ -68,6 +71,7 @@ def strict_block(**kw):
 TOL_WITHIN = {"max_abs_key": 2.0, "max_abs_translation_m": 0.25, "max_differing": 1}
 
 
+# Run batch_inventory on synthetic logs; returns its raw report.
 def run_tool_raw(*texts, frames="80", tolerances=None):
     with tempfile.TemporaryDirectory() as td:
         paths = []
@@ -86,11 +90,13 @@ def run_tool_raw(*texts, frames="80", tolerances=None):
         return subprocess.run(cmd, capture_output=True, text=True)
 
 
+# Run batch_inventory and parse its JSON report.
 def run_tool(*texts, frames="80", tolerances=None):
     proc = run_tool_raw(*texts, frames=frames, tolerances=tolerances)
     return proc.returncode, json.loads(proc.stdout)
 
 
+# Copy lines with one token replaced (the mutation under test).
 def mutated(lines, index, old, new):
     out = list(lines)
     assert old in out[index]
@@ -98,6 +104,7 @@ def mutated(lines, index, old, new):
     return out
 
 
+# Well-formed logs accepted, with exact totals and pair identity.
 class ValidTests(unittest.TestCase):
     def test_single_valid_and_totals(self):
         code, report = run_tool(block())
@@ -142,7 +149,9 @@ class ValidTests(unittest.TestCase):
         self.assertEqual(group["differing"], 1)
 
 
+# Malformed or inconsistent records rejected, naming the fault.
 class NegativeTests(unittest.TestCase):
+    # Assert one synthetic log is invalid, naming the expected error.
     def assert_invalid(self, text, needle=None):
         code, report = run_tool(text)
         self.assertNotEqual(code, 0, report)
@@ -255,11 +264,14 @@ class NegativeTests(unittest.TestCase):
         self.assertTrue(any(d["kind"] == "sort_sequence" for d in report["differences"]))
 
 
+# Strict pair mode: tolerance bounds and complete sorted coverage.
 class StrictTests(unittest.TestCase):
+    # Two synthetic logs differing only in continuous sort fields.
     def drift_pair(self):
         other_sorts = mutated(SORTS, 0, "100.5 1.000", "102.5 1.250")
         return strict_block(), strict_block(sorts=other_sorts)
 
+    # Assert a strict report fails, naming the expected error.
     def assert_strict_invalid(self, report, code, needle=None):
         self.assertNotEqual(code, 0, report)
         self.assertFalse(report["valid"])

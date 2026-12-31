@@ -136,7 +136,9 @@ def _cdb_for(ecl, lists, ecl_present):
     return "\n".join(parts) + "\n"
 
 
+# Native claims: the real hybrid fixture accepted only as hybrid.
 class NativeClaimTest(unittest.TestCase):
+    # Load the real hybrid fixture log once for the class.
     @classmethod
     def setUpClass(cls):
         if not os.path.isfile(os.path.join(FIXTURE_DIR, "game.log")):
@@ -151,6 +153,7 @@ class NativeClaimTest(unittest.TestCase):
         cls.lists = int(pairs["lists"])
         cls.ecl_present = int(pairs["ecl_present"])
 
+    # Prepare one temp run directory per test.
     def setUp(self):
         self.tmp = tempfile.mkdtemp(prefix="native-claim-")
         self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
@@ -180,6 +183,7 @@ class NativeClaimTest(unittest.TestCase):
                     "--no-startup", "--exe", exe,
                     "--reconcile", self.cdb]
 
+    # Run r5audit_check on the prepared run; returns its report.
     def run_checker(self):
         p = subprocess.run(self.cmd, capture_output=True, text=True,
                            timeout=300)

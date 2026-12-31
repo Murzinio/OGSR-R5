@@ -56,16 +56,19 @@ def decorate(lines, stamp, tid, noise=NOISE):
     return out
 
 
+# Device frame of one play in the synthetic route.
 def dev_of(play):
     return DEV_BASE + FLASH + play
 
 
+# Torch state the fixture route samples at one play.
 def sample_state(play, variant):
     if variant == "switch_first":
         return 0 if play < 490 else (1 if play < 760 else 0)
     return 0 if play <= 490 else (1 if play < 761 else 0)
 
 
+# Synthetic route rows of the pinned torch fixture.
 def make_route_rows():
     rows = []
     for i in range(FLASH):
@@ -77,6 +80,7 @@ def make_route_rows():
     return rows
 
 
+# Route CSV bytes of synthetic rows.
 def route_csv_bytes(rows):
     buf = io.StringIO()
     writer = csv.writer(buf, lineterminator="\n")
@@ -93,6 +97,7 @@ def route_csv_bytes(rows):
     return buf.getvalue().encode("utf-8")
 
 
+# Synthetic LEVELACTION/LEVELSWITCH/LEVELTORCH lines of one variant.
 def make_log_lines(variant="switch_first", actor=ACTOR, torch=TORCH):
     lines = []
     for p in range(level_action.PLAY_FIRST, level_action.PLAY_LAST + 1):
@@ -110,18 +115,22 @@ def make_log_lines(variant="switch_first", actor=ACTOR, torch=TORCH):
     return lines
 
 
+# Join synthetic lines into one log text.
 def log_text(lines):
     return "\n".join(lines) + "\n"
 
 
+# First synthetic line with the given prefix.
 def find_line(lines, prefix):
     return next(i for i, l in enumerate(lines) if l.startswith(prefix))
 
 
+# Run level_action.verify_log on synthetic lines and rows.
 def run_verify(lines, rows):
     return level_action.verify_log(log_text(lines), rows)
 
 
+# Run level_action.validate on two synthetic logs and routes.
 def run_validate(lines, other_lines, rows, other_rows=None, raw=None, other_raw=None):
     raw = route_csv_bytes(rows) if raw is None else raw
     other_rows = rows if other_rows is None else other_rows
@@ -130,6 +139,7 @@ def run_validate(lines, other_lines, rows, other_rows=None, raw=None, other_raw=
                                  raw, other_raw)
 
 
+# Fixture-conformant logs pass every level_action check.
 class PositiveTests(unittest.TestCase):
     def test_switch_before_sample_passes(self):
         report = run_validate(make_log_lines(), make_log_lines(), make_route_rows())
@@ -179,7 +189,9 @@ class PositiveTests(unittest.TestCase):
         self.assertEqual(report["other_counts"], report["counts"])
 
 
+# Each mutated marker, route or state fails its named check.
 class NegativeTests(unittest.TestCase):
+    # Assert one named check fails after the given mutation.
     def assert_check_fails(self, cid, mutate_log=None, mutate_route=None):
         lines, rows = make_log_lines(), make_route_rows()
         if mutate_log:
@@ -309,6 +321,7 @@ class NegativeTests(unittest.TestCase):
         self.assert_check_fails("state_agreement", fn)
 
 
+# Two logs of one fixture: exact rows and byte-identical routes.
 class PairTests(unittest.TestCase):
     def test_logs_exact(self):
         lines, other = make_log_lines(), make_log_lines()
@@ -349,7 +362,9 @@ class PairTests(unittest.TestCase):
             self.assertFalse(check["ok"], f"{cid} unexpectedly passed")
 
 
+# Command line: exit codes, deterministic report and load errors.
 class CliTests(unittest.TestCase):
+    # Write one synthetic log/route pair into a temp directory.
     def _write_pair(self, td, lines=None, other=None):
         lines = make_log_lines() if lines is None else lines
         other = lines if other is None else other
@@ -408,6 +423,7 @@ class CliTests(unittest.TestCase):
             self.assertEqual(level_action.main(argv), 2)
 
 
+# The pinned cordon-hands fixture and its documented checks.
 class FixtureTests(unittest.TestCase):
     def test_cordon_hands_imr_byte_exact(self):
         data = (HERE / "cordon-hands.imr").read_bytes()

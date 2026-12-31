@@ -28,6 +28,7 @@ COMPAT_OK = [
 ]
 
 
+# Run debug_layer_check.main on synthetic lines; returns (exit, report).
 def run_checker(lines, extra=None):
     tmp = tempfile.mkdtemp(prefix="dbg-layer-")
     log = os.path.join(tmp, "game.log")
@@ -40,6 +41,7 @@ def run_checker(lines, extra=None):
     return p.returncode, p.stdout, tmp
 
 
+# Judge synthetic lines with a synthetic debugger log.
 def judge_with_cdb(cdb_lines, explicit):
     tmp = tempfile.mkdtemp(prefix="dbg-layer-cdb-")
     log = os.path.join(tmp, "game.log")
@@ -54,6 +56,7 @@ def judge_with_cdb(cdb_lines, explicit):
     return p.returncode, p.stdout
 
 
+# Teardown summary and debugger-log gates of the debug-layer checker.
 class TeardownGate(unittest.TestCase):
     live = ("D3D12 WARNING: Live Producer at 0x0000000000000001, Refcount: 1. "
             "[ STATE_CREATION WARNING #0: UNKNOWN]")
@@ -96,7 +99,9 @@ INJECTED = [
 ]
 
 
+# Regressions from review: later clean lines never hide earlier faults.
 class ReviewFindings(unittest.TestCase):
+    # Assert the gate rejects, naming the expected check.
     def rejected(self, extra_lines, want):
         rc, out, _ = run_checker(NATIVE_OK + extra_lines)
         self.assertEqual(rc, 1, out)
@@ -141,6 +146,7 @@ class ReviewFindings(unittest.TestCase):
         self.assertNotIn("no CDB log", out)
 
 
+# Native/compat summary gates: counts, warnings and retained logs.
 class NativeGate(unittest.TestCase):
     def test_clean_native_accepts(self):
         rc, out, _ = run_checker(NATIVE_OK)

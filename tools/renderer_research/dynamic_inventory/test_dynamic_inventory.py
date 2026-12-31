@@ -9,6 +9,7 @@ import unittest
 import dynamic_inventory
 
 
+# FNV digest token of one synthetic model name.
 def dig(model):
     return format(dynamic_inventory.fnv1a(model), '08x')
 
@@ -18,6 +19,7 @@ MODEL_B = 'actors\\beta:2'
 OK_TAIL = '10 2 3 n 0 0 50 100 36 - - - - - ok'
 
 
+# Unknown-valued tail tokens appended to one synthetic record.
 def unk_tail(base, start, count):
     return f'- - - - - - {base} {start} {count} - - - - - unk'
 
@@ -100,10 +102,12 @@ LOG = '\n'.join([
 ]) + '\n'
 
 
+# Analyze the synthetic LOG (or given text) with dynamic_inventory.
 def analyze(text=LOG):
     return dynamic_inventory.analyze(text.splitlines())
 
 
+# Float words of one synthetic matrix with the given translation.
 def matrix_floats(trans=(0.0, 0.0, 0.0), changes=None):
     values = [1.0, 0.0, 0.0, 0.0,
               0.0, 1.0, 0.0, 0.0,
@@ -114,11 +118,13 @@ def matrix_floats(trans=(0.0, 0.0, 0.0), changes=None):
     return values
 
 
+# Hex tokens of float32 words.
 def words_hex(floats):
     words = struct.unpack('<16I', struct.pack('<16f', *floats))
     return [format(w, '08x') for w in words], words
 
 
+# FNV fingerprint token of one synthetic matrix.
 def xfp_hex(words):
     return format(dynamic_inventory.matrix_fingerprint(words), '08x')
 
@@ -192,10 +198,12 @@ def build_strict_log(known_evidence=False, mat_changes=None, drop_keys=(),
     return '\n'.join(out) + '\n'
 
 
+# Analyze one synthetic strict log.
 def analyze_strict(text, **kwargs):
     return dynamic_inventory.analyze(text.splitlines(), **kwargs)
 
 
+# Dynamic-record coverage, digests and tolerance modes.
 class DynamicInventoryTests(unittest.TestCase):
     def test_positive_counts_unknowns_and_digests(self):
         result = analyze()

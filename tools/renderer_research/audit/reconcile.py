@@ -35,6 +35,7 @@ TAIL = re.compile(r"R5TAIL d3d11=(\d+) d3d12=(\d+)$")
 SKIP_MODULES = ("d3d12core", "d3d12sdklayers")  # the runtime and debug-layer wrapper
 
 
+# Calling module of one submission from its stack frames: on12, engine or foreign.
 def _origin(frames):
     for frame in frames:
         module = frame.split("!")[0].split("+")[0].lower()
@@ -48,6 +49,7 @@ def _origin(frames):
     return "unknown"
 
 
+# Parse one CDB log into external submission and device-creation counts.
 def parse_cdb(text):
     text = NOISE.sub("", text.replace("\r\n", "\n"))
     lines = text.split("\n")
@@ -187,6 +189,7 @@ def compare(ext, totals, rows):
     return errors
 
 
+# R5AUDIT total line and site rows of one game log.
 def parse_log(text):
     totals, rows = {}, {}
     for line in text.splitlines():
@@ -199,6 +202,7 @@ def parse_log(text):
     return totals, rows
 
 
+# CLI: reconcile one run; exit 0 equal, 1 mismatch, 2 bad input.
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--cdb", required=True)

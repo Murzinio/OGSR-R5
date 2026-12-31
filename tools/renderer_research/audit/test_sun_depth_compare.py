@@ -15,10 +15,12 @@ import sun_depth_compare as sun
 import vis_compare
 
 
+# Hex float words of one 4x4 matrix for synthetic R4SUN lines.
 def words(m):
     return ",".join("%08x" % struct.unpack("<I", struct.pack("<f", v))[0] for v in np.asarray(m).flatten())
 
 
+# Receiver-flip verdicts of sun_depth_compare on synthetic maps.
 class SunDepth(unittest.TestCase):
     def run_maps(self, caster_depth, z=0.5, fmt="d24_unorm_s8_uint", floor=1, frames=(1,), skip=()):
         """One receiver at depth 0.5 under the map centre; b holds one caster."""
@@ -81,6 +83,7 @@ class SunDepth(unittest.TestCase):
         self.assertEqual(self.run_maps(1.0, frames=(1, 2))[0], 2)
 
 
+# Adjacent identical-hit listing of the sun-depth comparison.
 class Adjacent(unittest.TestCase):
     HIT = ("R5EXT ecl q=01 n=1 tid=%s rsp=02 lists=03 list0=04\nD3D12Core!x\n"
            "d3d11on12!y\nR5EXT end\n")
@@ -99,6 +102,7 @@ class Adjacent(unittest.TestCase):
         self.assertEqual((out["ecl"], out["adjacent_identical"]), (2, []))
 
 
+# Dump provenance: a name suffix is not run identity.
 class Provenance(unittest.TestCase):
     def test_suffix_is_not_identity(self):
         line = "R5VIS item play=1 view=main graph=sun0 kind=dynamic id=ab obj=7 name=x y @ ctx=%d sector=3"

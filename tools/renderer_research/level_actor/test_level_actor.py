@@ -26,6 +26,7 @@ W, H = 8, 4
 SAMPLE_PLAYS = [2, 10, 15, 25]  # before, inside, inside, after (play == dev here)
 
 
+# Prefix one synthetic line with an engine timestamp.
 def ts(msg: str) -> str:
     return f"[13.12.26 22:59:27.251] [95056] {msg}"
 
@@ -56,12 +57,14 @@ def ref_key_digest(rows) -> str:
     return f"{ref_fnv1a64(all_key_words):016x}"
 
 
+# One synthetic .skin draw row.
 def make_draw(ordinal: int, obj: int, bone_count: int = 2, lifetime: int = LIFETIME,
               gen: int = 1) -> tuple[int, ...]:
     head = [ordinal, obj, lifetime, 1, 0, 0, 2, 0, 0, 3, 4, 2, bone_count, 0, gen]
     return tuple(head + [0] * (16 + 16 + 2 * bone_count * 12))
 
 
+# Write synthetic draw rows as one .skin receipt.
 def write_skin(folder: str, rows: list[tuple[int, ...]]) -> None:
     words = [w for row in rows for w in row]
     with open(os.path.join(folder, "main.skin"), "wb") as fh:
@@ -69,6 +72,7 @@ def write_skin(folder: str, rows: list[tuple[int, ...]]) -> None:
     return words
 
 
+# Write synthetic pixel ids as one .id.raw receipt.
 def write_id(folder: str, pixel_ids: list[int]) -> None:
     words = [0] * (W * H)
     for i, pid in enumerate(pixel_ids):
@@ -77,6 +81,7 @@ def write_id(folder: str, pixel_ids: list[int]) -> None:
         fh.write(struct.pack(f"<{len(words)}I", *words))
 
 
+# Lay out one synthetic log and dump tree for the target object.
 def make_scenario(root: str, *, target_rows_inside=True, pixel=True,
                   extra_log: list[str] | None = None,
                   drop_after=False, inside_bones=2, before_target=False,
@@ -129,7 +134,9 @@ def make_scenario(root: str, *, target_rows_inside=True, pixel=True,
     return {"log": log_path, "dump": dump}
 
 
+# Actor add/remove lifecycle validation on synthetic dumps.
 class LevelActorTests(unittest.TestCase):
+    # Run level_actor.main on one synthetic scenario; returns its report.
     def run_cli(self, log, dump, obj=TARGET):
         with tempfile.TemporaryDirectory() as tmp:
             out = os.path.join(tmp, "report.json")

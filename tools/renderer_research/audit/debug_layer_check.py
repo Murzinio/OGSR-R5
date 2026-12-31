@@ -137,6 +137,7 @@ def parse_cdb(path):
     return ["%s %s: %s" % m.groups() for m in map(CDB_RE.search, text.splitlines()) if m]
 
 
+# Total messages in the given severities (default corruption, error, warning).
 def counts(groups, severities=(0, 1, 2)):
     return sum(g["count"] for (prefix, severity, ident), g in groups.items()
                if severity in severities)
@@ -163,9 +164,11 @@ def retain_log(path, directory):
     return os.path.basename(target), digest, None
 
 
+# Apply the debug-layer gate to one parsed run; returns (report, exit code).
 def judge(args, groups, summary, cdb=None):
     checks = []
 
+    # Record one passed gate check.
     def ok(name, detail):
         checks.append({"check": name, "result": "pass", "detail": detail})
 
@@ -308,6 +311,7 @@ def judge(args, groups, summary, cdb=None):
     return report, rc
 
 
+# CLI: parse one run, judge it, optionally retain the log; exit 0/1/2 per the gate.
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--log", required=True, help="game.log of the run")

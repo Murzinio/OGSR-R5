@@ -9,6 +9,7 @@ import unittest
 import vis_compare
 
 
+# Synthetic R5VIS view/shadow lines for one play.
 def log(play=100, static="5:aa", dynamic="2:bb", lights="3:cc", sun="1111", local=("local@1,2,3",), neg=0):
     p = "[22.12.26 01:00:00.000] [1] "
     out = [p + "R5VIS view play=%d frame=%d view=main static=%s dynamic=%s lights=%s particles=4 neg=%d"
@@ -19,11 +20,14 @@ def log(play=100, static="5:aa", dynamic="2:bb", lights="3:cc", sun="1111", loca
     return "\n".join(out) + "\n"
 
 
+# Run vis_compare.compare on two synthetic logs.
 def run(a, b, **kw):
     return vis_compare.compare(vis_compare.parse(a)[0], vis_compare.parse(b)[0], **kw)
 
 
+# Item-level (--items) differences between two logs.
 class ItemsTest(unittest.TestCase):
+    # Synthetic item lines for the named graphs.
     def lines(self, *names, counts="s=1:aa d=2:bb"):
         p = "[22.12.26 01:00:00.000] [1] "
         out = [p + "R5VIS view play=1 frame=8 view=main static=1:a dynamic=0:b lights=0:c particles=0 neg=0",
@@ -66,6 +70,7 @@ class ItemsTest(unittest.TestCase):
         self.assertEqual(verdict(self.lines(), self.lines()), 1)
 
 
+# View-level equality, known gaps and one-sided views.
 class CompareTest(unittest.TestCase):
     def test_equal(self):
         self.assertEqual(run(log(), log())["errors"], [])

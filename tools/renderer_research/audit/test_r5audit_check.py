@@ -84,6 +84,7 @@ def synth(rows, mode="hybrid", end=True, stop=None, prefix=True,
     return "\n".join(L) + "\n"
 
 
+# Run r5audit_check.main on synthetic text; returns (exit, report).
 def run_checker(log_text, expect, route_sha="X", extra=None, renderer=None,
                 cdb_text=None, sites_only=True):
     tmp = tempfile.mkdtemp(prefix="synth-audit-")
@@ -116,11 +117,13 @@ def run_checker(log_text, expect, route_sha="X", extra=None, renderer=None,
     return p.returncode, p.stdout.strip().splitlines()[-1], p.stdout
 
 
+# CDB marker parsing: glued, shared and echoed lines counted once.
 class ReconcileParseTest(unittest.TestCase):
     head = ("R5EXT ecl q=000002c1d2a3b900 n=2 tid=10d9c rsp=000000f5843ff208 "
             "lists=000002c22edd7880 list0=000002c1d73badc0")
     frames = "D3D12Core!CCommandQueue<0>::ExecuteCommandLists\nxrEngine!r5::submit"
 
+    # Parse one synthetic CDB head/end pair with reconcile.parse_cdb.
     def parse(self, head, end):
         return reconcile.parse_cdb("\n".join((head, "Call Site", self.frames, end)))
 
@@ -159,6 +162,7 @@ class ReconcileParseTest(unittest.TestCase):
         self.assertEqual((ext["ecl"], ext["unparsed"]), (0, 1))
 
 
+# Whole-run acceptance and rejection of synthetic R5AUDIT logs.
 class AuditTest(unittest.TestCase):
     def test_good_hybrid_accepts(self):
         rc, summary, _ = run_checker(synth(HYBRID_ROWS), "hybrid")
