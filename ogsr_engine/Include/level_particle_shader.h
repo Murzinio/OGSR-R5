@@ -1,3 +1,5 @@
+// Embedded particle shaders and their root constants: sprite rendering with soft depth fade, gamma
+// encode and decode around transparent draws, distortion sampling and a heat output.
 #pragma once
 
 // Native particle shader.

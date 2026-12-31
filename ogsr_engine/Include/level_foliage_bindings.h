@@ -1,3 +1,5 @@
+// Checks that a foliage draw's actual texture bindings cover the expected stage and texture pairs,
+// rejecting empty texture names and repeated stages.
 #pragma once
 
 #include <algorithm>

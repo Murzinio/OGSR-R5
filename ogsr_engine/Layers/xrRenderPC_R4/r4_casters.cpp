@@ -1,3 +1,5 @@
+// Records shadow caster draws per capture context for the R4 inventory, tracking leaves,
+// submissions and dynamic draws so the frame report can name missing or mismatched casters.
 #ifndef R4CASTERS_CPU_TEST
 #include "stdafx.h"
 #include "r4_snapshot.h"

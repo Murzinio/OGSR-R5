@@ -1,3 +1,6 @@
+// Applies the shared preview draw policy on the render thread: counts omissions per level, logs
+// repeated signatures at a bounded rate, and either drops a faulty draw or fails it through the
+// caller's strict callback.
 #pragma once
 // Interactive draw policy by GPT-6.3 Astra (Codex).
 #include "../../Include/level_preview.h"

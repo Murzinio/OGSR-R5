@@ -1,3 +1,5 @@
+// Captures R4 draw calls frame by frame for inventory and live-observation reports, interning
+// visual and buffer identities and failing closed when a capture table overflows.
 #include "stdafx.h"
 #include "r4_draw_capture.h"
 #include "r4_rigid_issue.h"

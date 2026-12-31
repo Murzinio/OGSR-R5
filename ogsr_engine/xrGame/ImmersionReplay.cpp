@@ -1,3 +1,6 @@
+// Drives armed immersion replays on the game thread: routes script input and inventory actions,
+// publishes the fixed simulation clock when requested, and logs route, torch and inventory
+// evidence per frame.
 // N6.3 -level_ui_inventory input routing and evidence logging by Gemini 4 Hydrogen (Medium), December 2026.
 // N6.4 one-shot -vk_replay_next continuation handoff by Claude Sonnet 5.5 (Anthropic, claude-sonnet-5-5), 14 December 2026.
 #include "stdafx.h"

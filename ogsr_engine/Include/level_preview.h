@@ -1,3 +1,6 @@
+// Shared rules for dropping faulty draws in interactive preview without hiding them in replay:
+// which failures may be omitted, when the last unbound draw may be discarded, and bounded
+// reporting of repeated signatures.
 #pragma once
 #include <cstddef>
 #include <cstdint>

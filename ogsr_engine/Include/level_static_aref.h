@@ -1,3 +1,6 @@
+// Decides whether a static draw may use the deferred alpha-tested path: gates on view mode and
+// overrides, validates thresholds, and matches diagnostic families and shipped pass names before
+// selection.
 #pragma once
 
 #include <algorithm>

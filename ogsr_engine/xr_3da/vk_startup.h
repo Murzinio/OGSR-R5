@@ -1,3 +1,6 @@
+// Creates the engine-facing Vulkan device adapter and loads the native module beside the
+// executable, refusing the planted-fault test build; the caller owns the adapter and the module
+// reference.
 #pragma once
 
 #include "../Include/vk_startup_options.h"

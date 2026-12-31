@@ -1,3 +1,5 @@
+// Chooses the alpha test threshold for picture-in-picture tree draws, using the live captured
+// value only for an ordinal-matched cutout batch and rejecting a threshold outside 0 to 1.
 #pragma once
 
 #include <cmath>

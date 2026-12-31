@@ -1,3 +1,6 @@
+// Embedded bloom shaders assembled from shared grade text: building the bloom image from the
+// blurred scene, mapping it at display resolution, and the downsample and upsample passes between
+// them.
 #pragma once
 
 #include "level_r4_aces_shader.h"

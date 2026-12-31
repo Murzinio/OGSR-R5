@@ -1,3 +1,6 @@
+// Embedded surface shaders for forward, sky and deferred level draws, sharing wind deformation and
+// gloss mode words with the CPU contracts; the deferred sections add parallax, puddle and
+// rain-splash inputs.
 #pragma once
 
 #include <cstddef>
