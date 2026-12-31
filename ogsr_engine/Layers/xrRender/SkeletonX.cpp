@@ -11,6 +11,7 @@
 #include "../../xrCDB/cl_intersect.h"
 
 #if defined(RENDER) && defined(R_R4) && RENDER == R_R4
+#include "../../Include/vk_startup_options.h"
 #include "../xrRenderPC_R4/r4_rigid_issue.h" // N6.2: independent skin palette observer (Claude Sonnet 5.5)
 #endif
 
@@ -43,28 +44,12 @@ void CSkeletonX::_Copy(CSkeletonX* B)
     m_Indices = B->m_Indices;
 }
 
-bool fill_array(Fvector4* bones_array, CKinematics* parent, bool need_old, u32 size)
-{
-    if (!bones_array)
-        return false;
-
-    for (u32 mid = 0; mid < size; mid++)
-    {
-        const Fmatrix& M = (need_old) ? parent->LL_GetTransform_R_old(u16(mid)) : parent->LL_GetTransform_R(u16(mid));
-
-        bones_array->set(M._11, M._21, M._31, M._41);
-        bones_array++;
-        bones_array->set(M._12, M._22, M._32, M._42);
-        bones_array++;
-        bones_array->set(M._13, M._23, M._33, M._43);
-        bones_array++;
-    }
-    return true;
-}
-
 //////////////////////////////////////////////////////////////////////
 void CSkeletonX::_Render(CBackend& cmd_list, ref_geom& hGeom, u32 vCount, u32 iOffset, u32 pCount)
 {
+    if (!visible)
+        return;
+
 #if defined(RENDER) && defined(R_R4) && RENDER == R_R4
     Parent->ReferenceDrawn(RImplementation.get_context(cmd_list.context_id).phase == CRender::PHASE_SMAP ? "r4_shadow" : "r4_main");
 #endif
@@ -94,36 +79,75 @@ void CSkeletonX::_Render(CBackend& cmd_list, ref_geom& hGeom, u32 vCount, u32 iO
     case RM_SKINNING_3B:
     case RM_SKINNING_4B: {
         // transfer matrices
-        const u32 c_bones_array_size = RMS_bonecount * sizeof(Fvector4) * 3;
-        const u32 c_bones_array_size_old = c_bones_array_size;
-
         static const shared_str s_bones_array_const{"sbones_array"}, s_bones_array_const_old{"sbones_array_old"};
 
-        Fvector4* c_bones_array{};
-        Fvector4* c_bones_array_old{};
-        cmd_list.get_ConstantDirect(s_bones_array_const, c_bones_array_size, reinterpret_cast<void**>(&c_bones_array), nullptr, nullptr);
-        cmd_list.get_ConstantDirect(s_bones_array_const_old, c_bones_array_size_old, reinterpret_cast<void**>(&c_bones_array_old), nullptr, nullptr);
+        // The vertices only index BonesUsed: the shader reads the arrays no further than the highest of them, so only that prefix is uploaded
+        // (cbuffers sbones / sbones_old in skin.h, see agent/render_REVIEW_cbuffers.md)
+        u16 max_bone_id{};
+        for (u32 mid = 0; mid < BonesUsed.size(); mid++)
+            max_bone_id = std::max(max_bone_id, BonesUsed[mid]);
+        u32 palette_bones = max_bone_id + 1u;
+#if defined(RENDER) && defined(R_R4) && RENDER == R_R4
+        // R5 reference captures hash the whole palette, including bones absent from this mesh.
+        const bool capture_palette = cmd_list.context_id == CHW::IMM_CTX_ID && vk_startup::options.skin;
+        if (capture_palette)
+            palette_bones = std::max(palette_bones, static_cast<u32>(RMS_bonecount));
+#endif
+        const u32 used_size = palette_bones * 3u * sizeof(Fvector4);
 
-        const bool palette_ok = fill_array(c_bones_array, Parent, false, RMS_bonecount) && fill_array(c_bones_array_old, Parent, true, RMS_bonecount);
-        if (!palette_ok)
+        Fvector4* c_bones_array = static_cast<Fvector4*>(cmd_list.get_ConstantDirectPrefix(s_bones_array_const, used_size));
+        // nullptr in passes without motion vectors (shadow maps, distortion, glass...): their shaders don't declare the previous frame bones
+        Fvector4* c_bones_array_old = static_cast<Fvector4*>(cmd_list.get_ConstantDirectPrefix(s_bones_array_const_old, used_size));
+
+        if (!c_bones_array) [[unlikely]]
         {
             static bool logged{}; // чтоб не спамить в лог по сто раз за кадр.
             if (!logged)
             {
                 logged = true;
-                Msg("!![%s] Can't get/create some bone array for model [%s] with [%u] bones. Most likely, an incorrect shader is assigned there.", __FUNCTION__,
-                    this->Parent->dbg_name.c_str(), RMS_bonecount);
+                Msg("!![%s] Can't get/create bone array for model [%s] with [%u] used bones. Most likely, an incorrect shader is assigned there.", __FUNCTION__,
+                    this->Parent->dbg_name.c_str(), BonesUsed.size());
+            }
+            return;
+        }
+
+#if defined(RENDER) && defined(R_R4) && RENDER == R_R4
+        const u32 rows_to_fill = capture_palette ? palette_bones : static_cast<u32>(BonesUsed.size());
+#else
+        constexpr bool capture_palette = false;
+        const u32 rows_to_fill = static_cast<u32>(BonesUsed.size());
+#endif
+        for (u32 mid = 0; mid < rows_to_fill; mid++)
+        {
+            const u16 bone_id = capture_palette ? static_cast<u16>(mid) : BonesUsed[mid];
+            int i = bone_id * 3;
+
+            const auto& bone = Parent->LL_GetBoneInstance(bone_id);
+
+            const Fmatrix& m = bone.mRenderTransform;
+
+            c_bones_array[i + 0].set(m._11, m._21, m._31, m._41);
+            c_bones_array[i + 1].set(m._12, m._22, m._32, m._42);
+            c_bones_array[i + 2].set(m._13, m._23, m._33, m._43);
+
+            if (c_bones_array_old)
+            {
+                const Fmatrix& m_old = bone.mRenderTransform_old;
+
+                c_bones_array_old[i + 0].set(m_old._11, m_old._21, m_old._31, m_old._41);
+                c_bones_array_old[i + 1].set(m_old._12, m_old._22, m_old._32, m_old._42);
+                c_bones_array_old[i + 2].set(m_old._13, m_old._23, m_old._33, m_old._43);
             }
         }
 #if defined(RENDER) && defined(R_R4) && RENDER == R_R4
         // [N6.2] -r4_skin: hand the actual CPU palette rows to the independent skin
-        // observer immediately after the successful fill_array, before any flush
+        // observer immediately after filling the palette, before any flush
         // (ported from DX12 N6 M2 070a99a90, Muse Spark 1.3; Claude Sonnet 5.5).
         // Immediate context only, so deferred shadow workers never touch observer
         // state; the mapped upload is never read. A failed fill hands nothing over,
         // so the observer closes the view with a palette error instead of hashing
         // stale rows. No-op unless a skin leaf is open (control mode with -r4_skin).
-        if (palette_ok && cmd_list.context_id == CHW::IMM_CTX_ID)
+        if (capture_palette && c_bones_array_old)
             r4rigid::skinPalette(reinterpret_cast<const float*>(c_bones_array), reinterpret_cast<const float*>(c_bones_array_old), RMS_bonecount);
 #endif
 
@@ -309,19 +333,16 @@ void CSkeletonX::_Load(const char* N, IReader* data, u32& dwVertCount)
     }
 }
 
-BOOL CSkeletonX::has_visible_bones()
+bool CSkeletonX::has_visible_bones()
 {
     if (RM_SINGLE == RenderMode)
-    {
         return Parent->LL_GetBoneVisible((u16)RMS_boneid);
-    }
 
     for (u32 it = 0; it < BonesUsed.size(); it++)
         if (Parent->LL_GetBoneVisible(BonesUsed[it]))
-        {
-            return TRUE;
-        }
-    return FALSE;
+            return true;
+
+    return false;
 }
 
 void get_pos_bones(const vertBoned1W& v, Fvector& p, CKinematics* Parent)
@@ -380,6 +401,53 @@ void get_pos_bones(const vertBoned4W& vert, Fvector& p, CKinematics* Parent)
     p.add(P1);
     p.add(P2);
     p.add(P3);
+}
+
+namespace
+{
+bool posed_bone_skipped(CKinematics* K, const xr_vector<bool>* skip, const u16 bone)
+{
+    return !K->LL_GetBoneVisible(bone) || (skip && bone < skip->size() && (*skip)[bone]);
+}
+
+bool posed_vertex_skipped(const vertBoned1W& v, CKinematics* K, const xr_vector<bool>* skip) { return posed_bone_skipped(K, skip, static_cast<u16>(v.matrix)); }
+bool posed_vertex_skipped(const vertBoned2W& v, CKinematics* K, const xr_vector<bool>* skip) { return posed_bone_skipped(K, skip, v.matrix0) || posed_bone_skipped(K, skip, v.matrix1); }
+bool posed_vertex_skipped(const vertBoned3W& v, CKinematics* K, const xr_vector<bool>* skip)
+{
+    return std::any_of(std::begin(v.m), std::end(v.m), [&](const u16 b) { return posed_bone_skipped(K, skip, b); });
+}
+bool posed_vertex_skipped(const vertBoned4W& v, CKinematics* K, const xr_vector<bool>* skip)
+{
+    return std::any_of(std::begin(v.m), std::end(v.m), [&](const u16 b) { return posed_bone_skipped(K, skip, b); });
+}
+
+template <typename T>
+void add_posed_vertices(ref_smem<T>& verts, CKinematics* K, const xr_vector<bool>* skip, Fbox& box)
+{
+    const size_t n = verts.size();
+    for (size_t i = 0; i < n; ++i)
+    {
+        const T& v = verts[i];
+        if (posed_vertex_skipped(v, K, skip))
+            continue;
+        Fvector p;
+        get_pos_bones(v, p, K);
+        box.modify(p);
+    }
+}
+} // namespace
+
+void CSkeletonX::AddPosedBox(Fbox& box, const xr_vector<bool>* skip_bones)
+{
+    switch (RenderMode)
+    {
+    case RM_SINGLE:
+    case RM_SKINNING_1B: add_posed_vertices(Vertices1W, Parent, skip_bones, box); break;
+    case RM_SKINNING_2B: add_posed_vertices(Vertices2W, Parent, skip_bones, box); break;
+    case RM_SKINNING_3B: add_posed_vertices(Vertices3W, Parent, skip_bones, box); break;
+    case RM_SKINNING_4B: add_posed_vertices(Vertices4W, Parent, skip_bones, box); break;
+    default: break;
+    }
 }
 
 //-----------------------------------------------------------------------------------------------------

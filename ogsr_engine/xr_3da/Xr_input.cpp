@@ -26,7 +26,7 @@ CInput::CInput(bool bExclusive, int deviceForInit)
     iCapture(&dummyController);
 
     if (!pDI)
-        CHK_DX(DirectInput8Create(GetModuleHandle(NULL), DIRECTINPUT_VERSION, IID_IDirectInput8, (void**)&pDI, NULL));
+        R_CHK(DirectInput8Create(GetModuleHandle(NULL), DIRECTINPUT_VERSION, IID_IDirectInput8, (void**)&pDI, NULL));
 
     // KEYBOARD
     if (deviceForInit & keyboard_device_key)
