@@ -466,6 +466,8 @@ void CRender::level_Unload()
 
     if (!b_loaded)
         return;
+    // Finish immediate-context LOD preparation before unloading its visuals.
+    r_main.sync();
     if (HW.nativeOnly)
         native_read_ahead::levelUnload();
 

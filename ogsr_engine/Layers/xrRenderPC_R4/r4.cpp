@@ -182,6 +182,8 @@ void CRender::create()
 
 void CRender::destroy()
 {
+    // WM_QUIT can skip level_Unload while a producer still owns the context.
+    r_main.sync();
     if (HW.nativeOnly)
         native_read_ahead::quit();
     if (r_sun.o.active || r_sun.main_task_started || r_sun.draw_task_started)
@@ -219,6 +221,7 @@ extern u32 reset_frame;
 void CRender::reset_begin()
 {
     r_main.sync();
+    level_grass_bridge::clearBenderHistory();
     r_sun.sync();
     r_rain.sync();
 
@@ -269,6 +272,7 @@ void CRender::reset_native()
     // this keeps the CPU catalog, model factory and dimension-only target.
     native_read_ahead::stop("vid_restart");
     r_main.sync();
+    level_grass_bridge::clearBenderHistory();
     r_sun.sync();
     r_rain.sync();
     light_pool.wait_for_tasks();

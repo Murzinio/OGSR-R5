@@ -389,6 +389,8 @@ void CRender::Render()
         r5_timing::Steps step("r_static_wait");
         r_main.ensure_calculate_static();
         r_main.wait_static();
+        // Live static traversal leaves lstLODs in traversal order for meadow.
+        // calculate_static does not start the R4 preparation task in this mode.
 
         // N7 M2 sun (D) SPLIT, early half: on an armed deferred view (loading
         // or playback, boot identity skipped) join the dynamic dependencies

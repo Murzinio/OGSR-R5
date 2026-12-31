@@ -64,6 +64,23 @@ namespace level_grass_bridge
 {
 static_assert(level_meadow::kMaxSetupCount == 16);
 inline level_meadow::NativeBenders previousBenders{};
+inline bool hasBenderHistory = false;
+
+inline void clearBenderHistory() noexcept
+{
+    for (auto& row : previousBenders)
+        std::fill_n(row, std::size(row), 0.f);
+    hasBenderHistory = false;
+}
+
+inline void snapshotBenders() noexcept
+{
+    // After reset or reload, the upstream pack may still contain the last
+    // scene's benders until GrassBendersFrame publishes this scene's first pack.
+    if (hasBenderHistory)
+        level_meadow::packBenders(grass_benders_gpu, previousBenders);
+    hasBenderHistory = true;
+}
 
 // One precise LEVELGRASSREJECT row. The caller poisons the run on false.
 inline void rejectRow(const char* reason, bool pip, std::uint32_t object)
@@ -96,6 +113,7 @@ inline MeshCache& meshCache()
 }
 inline void clear() noexcept
 {
+    clearBenderHistory();
     try
     {
         meshCache() = MeshCache{};

@@ -29,9 +29,15 @@ void render_main::init()
 
 void render_main::calculate_static()
 {
+    // A skipped view can leave its LOD task running. Join it on the caller
+    // before submitting a worker that reuses the list or replaces the future.
+    wait_static();
+    wait_lods();
     static_calc_frame = Device.dwFrame;
 
-    static_waiter = TTAPI->submit([this] {
+    // Native meadow builds its own impostors from the unsorted traversal.
+    const bool prepareR4Lods = !r5::liveStaticMode();
+    static_waiter = TTAPI->submit([this, prepareR4Lods] {
         ZoneScoped;
 
         RImplementation.HOM.DispatchRender();
@@ -49,11 +55,10 @@ void render_main::calculate_static()
 
         RImplementation.main_pass_static(dsgraph_main);
 
-        wait_lods();
-
-        // The impostors are only drawn after the G-buffer part 0: prepare them in their own task, so the main thread does not wait for it in
-        // wait_static. Read by the main thread only after wait_static (this task has set it by then) and wait_lods.
-        lods_task = TTAPI->submit([] { RImplementation.get_imm_context().r_dsgraph_prepare_lods(); });
+        // R4 draws impostors after the first G-buffer pass. Keep its separate
+        // preparation task so it can overlap that pass.
+        if (prepareR4Lods)
+            lods_task = TTAPI->submit([] { RImplementation.get_imm_context().r_dsgraph_prepare_lods(); });
     });
 }
 
@@ -104,12 +109,8 @@ void render_main::wait_lods() const
 
 void render_main::sync() const
 {
-    // just to be safe
-
     wait_static();
-
-    //wait_lods(); // after wait_static: started by the static task
-
+    wait_lods(); // The static task publishes the LOD future.
     wait_dynamic();
 }
 
@@ -452,7 +453,7 @@ void CRender::Calculate()
         return;
 
     // this frame's benders for the grass and tree shaders (and the same ones last frame)
-    level_meadow::packBenders(grass_benders_gpu, level_grass_bridge::previousBenders);
+    level_grass_bridge::snapshotBenders();
     g_pGamePersistent->GrassBendersFrame();
 
     const bool liveStatic = r5::liveStaticMode();

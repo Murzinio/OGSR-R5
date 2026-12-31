@@ -26,17 +26,40 @@ TEST(R5ScopeRemoval, GrassHistorySnapshotRestoredAfterResetReturn) {
     const std::string src = ReadRepoFile("ogsr_engine/Layers/xrRenderPC_R4/r2_R_calculate.cpp");
     const auto reset = src.find("if (m_bFirstFrameAfterReset)");
     const auto earlyReturn = src.find("return;", reset);
-    const auto save = src.find("level_meadow::packBenders(grass_benders_gpu, level_grass_bridge::previousBenders)", earlyReturn);
+    const auto save = src.find("level_grass_bridge::snapshotBenders()", earlyReturn);
     const auto refresh = src.find("g_pGamePersistent->GrassBendersFrame()", reset);
     CHECK(reset < earlyReturn && earlyReturn < save && save < refresh);
     CHECK(refresh != std::string::npos);
 
     const std::string grass = ReadRepoFile("ogsr_engine/Layers/xrRenderPC_R4/level_grass_bridge.h");
+    const auto clearHistory = grass.find("inline void clearBenderHistory()");
+    const auto zeroHistory = grass.find("std::fill_n(row, std::size(row), 0.f)", clearHistory);
+    const auto invalidateHistory = grass.find("hasBenderHistory = false;", clearHistory);
+    const auto snapshot = grass.find("inline void snapshotBenders()");
+    const auto validHistory = grass.find("if (hasBenderHistory)", snapshot);
+    const auto copyPack = grass.find("level_meadow::packBenders(grass_benders_gpu, previousBenders)", snapshot);
+    const auto enableHistory = grass.find("hasBenderHistory = true;", snapshot);
+    CHECK(clearHistory < zeroHistory && zeroHistory < invalidateHistory && invalidateHistory < snapshot);
+    CHECK(snapshot < validHistory && validHistory < copyPack && copyPack < enableHistory);
+    const auto clearCache = grass.find("inline void clear() noexcept");
+    const auto clearCacheHistory = grass.find("clearBenderHistory();", clearCache);
+    CHECK(clearCache < clearCacheHistory && clearCacheHistory != std::string::npos);
+
+    const std::string r4 = ReadRepoFile("ogsr_engine/Layers/xrRenderPC_R4/r4.cpp");
+    const auto nativeReset = r4.find("void CRender::reset_native()");
+    const auto invalidateOnReset = r4.find("level_grass_bridge::clearBenderHistory();", nativeReset);
+    const auto resetExit = r4.find("m_bFirstFrameAfterReset = true;", nativeReset);
+    CHECK(nativeReset < invalidateOnReset && invalidateOnReset < resetExit);
+
     const auto packCurrent = grass.find("level_meadow::packBenders(grass_benders_gpu, benders)");
     const auto publishCurrent = grass.find("std::memcpy(stream.benders, benders, sizeof(stream.benders))");
     CHECK(packCurrent < publishCurrent && publishCurrent != std::string::npos);
 
     const std::string live = ReadRepoFile("ogsr_engine/Layers/xrRenderPC_R4/level_live_bridge.h");
+    const auto unload = live.find("inline void onLevelUnload()");
+    const auto unloadClear = live.find("level_grass_bridge::clear();", unload);
+    CHECK(unload < unloadClear && unloadClear != std::string::npos);
+
     const auto readHistory = live.find("const auto& benders = level_grass_bridge::previousBenders");
     const auto copyHistory = live.find("std::memcpy(previous.benders, benders, sizeof(previous.benders))", readHistory);
     const auto publishHistory = live.find("view.windMotion = previous", copyHistory);
@@ -83,6 +106,46 @@ TEST(R5ScopeRemoval, GrassHistorySnapshotRestoredAfterResetReturn) {
     for (const auto& row : stream.benders)
         for (const float value : row)
             CHECK_EQ(value, 0.f);
+}
+
+TEST(R5ScopeRemoval, LodTaskIsJoinedBeforeReuseAndSkippedForNativeMeadow) {
+    const std::string src = ReadRepoFile("ogsr_engine/Layers/xrRenderPC_R4/r2_R_calculate.cpp");
+    const auto start = src.find("void render_main::calculate_static()");
+    const auto joinStatic = src.find("wait_static();", start);
+    const auto joinLods = src.find("wait_lods();", start);
+    const auto submitStatic = src.find("static_waiter = TTAPI->submit(", start);
+    const auto clearList = src.find("dsgraph_main.lstLODs.clear()", submitStatic);
+    const auto mode = src.find("const bool prepareR4Lods = !r5::liveStaticMode();", start);
+    const auto gate = src.find("if (prepareR4Lods)", clearList);
+    const auto submitLods = src.find("lods_task = TTAPI->submit(", clearList);
+    const auto next = src.find("void render_main::ensure_calculate_static()");
+    CHECK(start < joinStatic && joinStatic < joinLods && joinLods < submitStatic);
+    CHECK(mode < submitStatic && submitStatic < clearList && clearList < gate && gate < submitLods && submitLods < next);
+    CHECK(src.find("wait_lods();", submitStatic) > next);
+
+    const auto sync = src.find("void render_main::sync() const");
+    const auto syncStatic = src.find("wait_static();", sync);
+    const auto syncLods = src.find("wait_lods();", sync);
+    const auto syncDynamic = src.find("wait_dynamic();", sync);
+    CHECK(sync < syncStatic && syncStatic < syncLods && syncLods < syncDynamic && syncDynamic != std::string::npos);
+
+    const std::string render = ReadRepoFile("ogsr_engine/Layers/xrRenderPC_R4/r4_R_render.cpp");
+    const auto live = render.find("if (liveStatic)");
+    const auto wait = render.find("r_main.wait_static();", live);
+    const auto harvest = render.find("level_meadow_bridge::harvest(", live);
+    const auto r4Wait = render.find("r_main.wait_lods();", harvest);
+    const auto r4Draw = render.find("dsgraph.r_dsgraph_render_lods();", harvest);
+    CHECK(live < wait && wait < harvest && harvest < r4Wait && r4Wait < r4Draw && r4Draw != std::string::npos);
+
+    const std::string r4 = ReadRepoFile("ogsr_engine/Layers/xrRenderPC_R4/r4.cpp");
+    const auto destroy = r4.find("void CRender::destroy()");
+    const auto destroySync = r4.find("r_main.sync();", destroy);
+    CHECK(destroy < destroySync && destroySync < r4.find("release_live_caches();", destroy));
+
+    const std::string loader = ReadRepoFile("ogsr_engine/Layers/xrRenderPC_R4/r4_loader.cpp");
+    const auto unload = loader.find("void CRender::level_Unload()");
+    const auto unloadSync = loader.find("r_main.sync();", unload);
+    CHECK(unload < unloadSync && unloadSync < loader.find("cleanup_contexts();", unload));
 }
 
 TEST(R5ScopeRemoval, StockShaderScriptCollector) {
