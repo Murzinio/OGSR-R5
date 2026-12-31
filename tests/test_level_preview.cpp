@@ -1,4 +1,5 @@
-// Interactive draw isolation tests by GPT-6.3 Astra (Codex).
+// CPU tests for the interactive-preview draw isolation: unbound tail discard,
+// optional revalidation, report sampling, and held-equipment materials. No device state.
 #include "mini_test.h"
 #include "../ogsr_engine/Include/level_preview.h"
 #include "../ogsr_engine/Include/level_particles.h"
@@ -8,6 +9,7 @@ namespace {
 using level_preview::discardUnbound;
 using level_preview::validateOptional;
 
+// Discard drops only the unpaired tail and clamps the selected/offered counters.
 TEST(LevelPreview, DiscardOnlyUnpairedTail) {
     std::vector<int> draws{10, 20, 30};
     uint32_t selected = 3, offered = 3;
@@ -22,6 +24,7 @@ TEST(LevelPreview, DiscardOnlyUnpairedTail) {
     CHECK(!discardUnbound(true, draws, 2, selected, offered));
 }
 
+// Rigid classification survives; a counter mismatch rejects the whole list.
 TEST(LevelPreview, PreserveRigidClassificationAndRejectCounterMismatch) {
     std::vector<int> draws{42};
     uint32_t selected = 1, total = 6;
@@ -35,6 +38,7 @@ TEST(LevelPreview, PreserveRigidClassificationAndRejectCounterMismatch) {
     CHECK(!discardUnbound(true, draws, 0, selected, total, 5));
 }
 
+// Revalidation uses the real particle contract and counts checks versus reports.
 TEST(LevelPreview, RevalidateWithRealParticleContract) {
     level_particles::Stream stream{};
     stream.active = true;
@@ -64,6 +68,7 @@ TEST(LevelPreview, RevalidateWithRealParticleContract) {
     CHECK_EQ(calls, 7);
 }
 
+// Valid lists survive; only the rejected family is cleared and reported once.
 TEST(LevelPreview, KeepValidListsAndClearOnlyTheRejectedFamily) {
     std::vector<int> sorted{1, 2}, distortion{3}, other{4};
     int reports = 0;
@@ -78,6 +83,7 @@ TEST(LevelPreview, KeepValidListsAndClearOnlyTheRejectedFamily) {
     CHECK_EQ(other.front(), 4);
 }
 
+// Report sampling is per source: the first two samples log, repeats are rate-limited.
 TEST(LevelPreview, SeparateSourcesAndRateLimitRepeats) {
     level_preview::Reports reports{};
     for (int i = 0; i < 100; ++i) {

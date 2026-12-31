@@ -176,6 +176,7 @@ void ExpectTweakedExcluded(const Catalog& cat, Tweak tweak, Draw& draw, Exclusio
     CHECK(error.empty());
 }
 
+// Valid-by-construction 1280x720 view with a ones view-projection.
 level_view::View MakeGoodView()
 {
     level_view::View v{};
@@ -187,6 +188,7 @@ level_view::View MakeGoodView()
     return v;
 }
 
+// Exact ranges select with ordinal and identity.
 TEST(LevelView, SelectExactRangeAndOrdinal)
 {
     Catalog cat;
@@ -211,6 +213,7 @@ TEST(LevelView, SelectExactRangeAndOrdinal)
     CHECK_EQ(stats.selected, 1u);
 }
 
+// Skipped candidates preserve the ordinal.
 TEST(LevelView, SkippedCandidatesPreserveOrdinal)
 {
     Catalog cat;
@@ -233,6 +236,7 @@ TEST(LevelView, SkippedCandidatesPreserveOrdinal)
     CHECK(error.empty());
 }
 
+// Every exclusion is counted.
 TEST(LevelView, ExclusionCounters)
 {
     Catalog cat;
@@ -263,6 +267,7 @@ TEST(LevelView, ExclusionCounters)
     CHECK(error.empty());
 }
 
+// Wrong visual meta, pass, and topology fail with their strings.
 TEST(LevelView, ErrorWrongVisualMetaPassAndTopology)
 {
     Catalog cat;
@@ -282,6 +287,7 @@ TEST(LevelView, ErrorWrongVisualMetaPassAndTopology)
     CHECK_EQ(stats.selected, 0u);
 }
 
+// Bad geometry refs and LOD paths fail with their strings.
 TEST(LevelView, ErrorGeometryRefAndLodPaths)
 {
     Catalog cat;
@@ -306,6 +312,7 @@ TEST(LevelView, ErrorGeometryRefAndLodPaths)
     CHECK_EQ(stats.selected, 0u);
 }
 
+// Range mismatches fail.
 TEST(LevelView, ErrorRangeMismatches)
 {
     Catalog cat;
@@ -326,6 +333,7 @@ TEST(LevelView, ErrorRangeMismatches)
     CHECK_EQ(stats.selected, 0u);
 }
 
+// Stride, layout, and unready-catalog errors fail.
 TEST(LevelView, ErrorStrideLayoutAndUnreadyCatalog)
 {
     Catalog cat;
@@ -352,6 +360,7 @@ TEST(LevelView, ErrorStrideLayoutAndUnreadyCatalog)
     CHECK_EQ(untouched.ordinal, 0u);
 }
 
+// Incomplete headers and out-of-extent bounds fail.
 TEST(LevelView, ErrorIncompleteAndExtentBounds)
 {
     Draw draw{};
@@ -387,6 +396,7 @@ TEST(LevelView, ErrorIncompleteAndExtentBounds)
     }
 }
 
+// The position stream is Float3 at stream 0 offset 0.
 TEST(LevelView, HasPositionFloat3Stream0Offset0Matrix)
 {
     const level_geometry::VertexLayout good = MakeLayout(4, kStride);
@@ -434,6 +444,7 @@ TEST(LevelView, HasPositionFloat3Stream0Offset0Matrix)
     CHECK(level_view::hasPositionFloat3Stream0Offset0(secondSlot));
 }
 
+// View headers validate on good paths and fail on bad ones.
 TEST(LevelView, ValidateViewHeaderPaths)
 {
     std::string error;

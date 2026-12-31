@@ -18,7 +18,6 @@
 // influence rules, the type 4 and type 5 window rules, WVP, palette and
 // nonfinite checks through level_shadow_model::validateDraw, the true/false
 // rehash split and base image rules. No D3D/device/game state.
-// Tests by Claude Haiku 5.5 (Anthropic, T3 Code).
 
 namespace {
 
@@ -37,6 +36,7 @@ constexpr float kInf = std::numeric_limits<float>::infinity();
 const float kSingleWeight[4] = {1.f, 0.f, 0.f, 0.f};
 const std::uint16_t kZeroJoints[4] = {0, 0, 0, 0};
 
+// Identity matrix fixture.
 void Identity(float (&m)[16]) {
     for (float& v : m)
         v = 0.f;
@@ -63,6 +63,7 @@ float Quant(float w) {
     return std::floor(w * 255.f + 0.5f) / 255.f;
 }
 
+// Rigid quad mesh fixture with UVs and a hashed index buffer.
 std::shared_ptr<Mesh> MakeRigidMesh() {
     auto m = std::make_shared<Mesh>();
     m->influences = 0;
@@ -80,6 +81,7 @@ std::shared_ptr<Mesh> MakeRigidMesh() {
     return m;
 }
 
+// Skinned single-vertex mesh fixture with the given influences.
 std::shared_ptr<Mesh> MakeSkinnedMesh(std::uint32_t influences, const float (&w)[4],
                                       const std::uint16_t (&j)[4]) {
     auto m = std::make_shared<Mesh>();
@@ -103,6 +105,7 @@ std::shared_ptr<Mesh> MakeSkinnedMesh(std::uint32_t influences, const float (&w)
     return m;
 }
 
+// 4x4 RGBA8 lamp image with a hashed payload.
 std::shared_ptr<const Image> MakeImage(const char* name = "level\\lamp") {
     auto img = std::make_shared<Image>();
     img->name = name;
@@ -171,6 +174,7 @@ Draw MakeSkinnedDraw(const std::shared_ptr<Mesh>& mesh, const float (&vp)[16], s
     return d;
 }
 
+// Active generation-7 stream with halved affects.
 Stream MakeStream(std::vector<Draw> draws) {
     Stream s;
     s.active = true;
@@ -189,14 +193,17 @@ Stream Good(const float (&vp)[16]) {
     return MakeStream(std::move(draws));
 }
 
+// Both validation paths agree on the stream.
 bool BothPaths(const Stream& s, const float (&vp)[16]) {
     return validate(s, vp, true) && validate(s, vp, false);
 }
 
+// Neither validation path accepts the stream.
 bool NeitherPath(const Stream& s, const float (&vp)[16]) {
     return !validate(s, vp, true) && !validate(s, vp, false);
 }
 
+// All kinds and modes classify.
 TEST(LevelEmissive, ClassifyAllKindsAndModes) {
     Mode m = Mode::Emissive;
     CHECK(classify("deffer_model_flat_0", "accum_lamp", 0, m));
@@ -209,6 +216,7 @@ TEST(LevelEmissive, ClassifyAllKindsAndModes) {
     CHECK_EQ(static_cast<std::uint32_t>(m), 2u);
 }
 
+// Near misses leave the output untouched.
 TEST(LevelEmissive, ClassifyNearMissesLeaveOutUntouched) {
     // VS name near misses on a rigid mesh: case, suffix, prefix, digit.
     const char* badVs[] = {"deffer_model_flat",   "deffer_model_flat_01", "DEFFER_MODEL_FLAT_0",
@@ -243,6 +251,7 @@ TEST(LevelEmissive, ClassifyNearMissesLeaveOutUntouched) {
     }
 }
 
+// Inactive streams validate.
 TEST(LevelEmissive, ValidateInactive) {
     float vp[16];
     Nonsymmetric(vp);
@@ -268,6 +277,7 @@ TEST(LevelEmissive, ValidateInactive) {
     CHECK(BothPaths(draws, vp));
 }
 
+// Active empty streams validate; bad transforms fail.
 TEST(LevelEmissive, ValidateActiveEmptyAndTransform) {
     float vp[16];
     Nonsymmetric(vp);
@@ -300,6 +310,7 @@ TEST(LevelEmissive, ValidateActiveEmptyAndTransform) {
     }
 }
 
+// Good streams validate with shared images.
 TEST(LevelEmissive, ValidateGoodAndSharing) {
     float vp[16];
     Nonsymmetric(vp);
@@ -314,6 +325,7 @@ TEST(LevelEmissive, ValidateGoodAndSharing) {
 }
 
 // The cigarette tip. By Claude Sonnet 5.6.
+// Tip modes are flat and take no image; mismatched suffixes and shaders fail.
 TEST(LevelEmissive, TipModesAreFlatAndTakeNoImage) {
     for (const char* ps : {"models_light_red", "models_light_low"}) {
         const Mode expected = std::string_view(ps) == "models_light_red" ? Mode::TipRed : Mode::TipLow;
@@ -340,6 +352,7 @@ TEST(LevelEmissive, TipModesAreFlatAndTakeNoImage) {
     CHECK(m == Mode::Lamp);
 }
 
+// HUD draws validate against the HUD matrix with an exact hud count.
 TEST(LevelEmissive, ValidateHudDraws) {
     float vp[16];
     Nonsymmetric(vp);
@@ -361,6 +374,7 @@ TEST(LevelEmissive, ValidateHudDraws) {
     CHECK(!validate(s, vp, false, hud));
 }
 
+// Bounds are enforced.
 TEST(LevelEmissive, ValidateBounds) {
     float vp[16];
     Nonsymmetric(vp);
@@ -379,6 +393,7 @@ TEST(LevelEmissive, ValidateBounds) {
     CHECK(NeitherPath(over, vp));
 }
 
+// Ordinals are enforced.
 TEST(LevelEmissive, ValidateOrdinals) {
     float vp[16];
     Nonsymmetric(vp);
@@ -393,6 +408,7 @@ TEST(LevelEmissive, ValidateOrdinals) {
     CHECK(NeitherPath(swapped, vp));
 }
 
+// Modes are enforced.
 TEST(LevelEmissive, ValidateMode) {
     float vp[16];
     Nonsymmetric(vp);
@@ -407,6 +423,7 @@ TEST(LevelEmissive, ValidateMode) {
     CHECK(NeitherPath(unknown, vp));
 }
 
+// Geometry alpha is enforced.
 TEST(LevelEmissive, ValidateGeometryAlpha) {
     float vp[16];
     Nonsymmetric(vp);
@@ -421,6 +438,7 @@ TEST(LevelEmissive, ValidateGeometryAlpha) {
     CHECK(NeitherPath(ref, vp));
 }
 
+// Influence sets are enforced.
 TEST(LevelEmissive, ValidateInfluences) {
     float vp[16];
     Nonsymmetric(vp);
@@ -438,6 +456,7 @@ TEST(LevelEmissive, ValidateInfluences) {
                     vp));
 }
 
+// ST windows are enforced.
 TEST(LevelEmissive, ValidateStWindow) {
     float vp[16];
     Nonsymmetric(vp);
@@ -474,6 +493,7 @@ TEST(LevelEmissive, ValidateStWindow) {
     CHECK(NeitherPath(type3, vp));
 }
 
+// PM type windows are enforced.
 TEST(LevelEmissive, ValidateTypePmWindow) {
     float vp[16];
     Nonsymmetric(vp);
@@ -505,6 +525,7 @@ TEST(LevelEmissive, ValidateTypePmWindow) {
     CHECK(NeitherPath(more, vp));
 }
 
+// Mesh presence is enforced.
 TEST(LevelEmissive, ValidateMeshPresence) {
     float vp[16];
     Nonsymmetric(vp);
@@ -513,6 +534,7 @@ TEST(LevelEmissive, ValidateMeshPresence) {
     CHECK(NeitherPath(missing, vp));
 }
 
+// WVP, palette, and world are enforced.
 TEST(LevelEmissive, ValidateWvpPaletteAndWorld) {
     float vp[16];
     Nonsymmetric(vp);
@@ -543,6 +565,7 @@ TEST(LevelEmissive, ValidateWvpPaletteAndWorld) {
     CHECK(NeitherPath(Good(vp), other));
 }
 
+// Nonfinite draws fail.
 TEST(LevelEmissive, ValidateNonfiniteDraw) {
     float vp[16];
     Nonsymmetric(vp);
@@ -560,6 +583,7 @@ TEST(LevelEmissive, ValidateNonfiniteDraw) {
     CHECK(NeitherPath(alphaRef, vp));
 }
 
+// The rehash split catches forged payloads.
 TEST(LevelEmissive, ValidateRehashTrueFalse) {
     float vp[16];
     Nonsymmetric(vp);
@@ -582,6 +606,7 @@ TEST(LevelEmissive, ValidateRehashTrueFalse) {
     CHECK(BothPaths(Good(vp), vp));
 }
 
+// Base image rules are enforced.
 TEST(LevelEmissive, ValidateBaseImage) {
     float vp[16];
     Nonsymmetric(vp);

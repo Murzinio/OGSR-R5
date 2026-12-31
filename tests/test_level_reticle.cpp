@@ -8,7 +8,6 @@
 // and ShaderResourceTraits.h stores cName="null", so the bridge passes the
 // literal "null". The LiteralNull* tests below fail on 08a6fd78f and pass
 // after the isNullStageName fix.
-// Author: muse-wonder-1.0 (Muse Code).
 #include "mini_test.h"
 #include "test_env.h"
 
@@ -24,6 +23,7 @@ namespace {
 
 using namespace level_reticle;
 
+// Test vertex on the identity basis with the given UVs.
 Vertex makeVertex(float x, float tcx, float tcy) {
     Vertex v{};
     v.hpos = Vec4{x, x + 1.f, 0.5f, 1.f};
@@ -39,12 +39,14 @@ Vertex makeVertex(float x, float tcx, float tcy) {
     return v;
 }
 
+// Exact vertex equality across all fields.
 bool sameVertex(const Vertex& a, const Vertex& b) {
     return a.hpos.x == b.hpos.x && a.hpos.y == b.hpos.y && a.hpos.z == b.hpos.z &&
            a.hpos.w == b.hpos.w && a.tc0.x == b.tc0.x && a.tc0.y == b.tc0.y &&
            a.w_P.x == b.w_P.x && a.v_P.z == b.v_P.z;
 }
 
+// Read a whole file as a string.
 std::string readFile(const std::filesystem::path& path) {
     std::ifstream in(path, std::ios::binary);
     std::ostringstream ss;
@@ -54,6 +56,7 @@ std::string readFile(const std::filesystem::path& path) {
 
 } // namespace
 
+// The shipped 3dss.s binds every element with two-argument begin calls and no geometry shader.
 TEST(LevelReticle, Shipped3dssBindsVsPsOnlyWithTrueNullGs) {
     const std::filesystem::path r3 =
         std::filesystem::path(g_repoRoot) / "Game" / "Resources_SoC_1.0006" /
@@ -73,6 +76,7 @@ TEST(LevelReticle, Shipped3dssBindsVsPsOnlyWithTrueNullGs) {
     CHECK(std::filesystem::exists(r3 / "3dss_reticle.ps"));
 }
 
+// Base and zwrite passes are known with an empty GS; fork names and mismatches are rejected.
 TEST(LevelReticle, NullGsBaseAndZwritePassesAreKnown) {
     // Ordinary E[0]/E[1] passes as R4 builds them: empty gsName = true null GS.
     CHECK(isKnownBaseOrZwritePass("3dss_base", "", "3dss_base"));
@@ -84,6 +88,7 @@ TEST(LevelReticle, NullGsBaseAndZwritePassesAreKnown) {
     CHECK(!isKnownBaseOrZwritePass("3dss_base", "", "3dss_reticle"));
 }
 
+// The reticle pass is accepted with an empty GS; fork variants are rejected.
 TEST(LevelReticle, NullGsReticlePassIsAcceptedForkVariantsRejected) {
     Variant gs = Variant::Standard;
     PsVariant ps = PsVariant::Unknown;
@@ -98,6 +103,7 @@ TEST(LevelReticle, NullGsReticlePassIsAcceptedForkVariantsRejected) {
     CHECK(!isReticlePass("3dss_reticle_1", "", "3dss_reticle", gs, ps));
 }
 
+// Ordinary geometry passes through unchanged, even under aggressive PiP uniforms.
 TEST(LevelReticle, OrdinaryGeometryPassesThroughUnchanged) {
     // tc0.x > 1.5 marked the fork GS discard; with no GS nothing is dropped,
     // even with the carried pip uniforms at their most aggressive values.
@@ -121,6 +127,7 @@ TEST(LevelReticle, OrdinaryGeometryPassesThroughUnchanged) {
     }
 }
 
+// No bezel expansion happens at lens scale.
 TEST(LevelReticle, NoBezelExpansionAtLensScale) {
     const std::vector<Vertex> in = {
         makeVertex(0.f, 0.f, 0.f),
@@ -140,6 +147,7 @@ TEST(LevelReticle, NoBezelExpansionAtLensScale) {
     }
 }
 
+// A null-GS generic draw validates with matching counts.
 TEST(LevelReticle, ValidateStreamAcceptsNullGsGenericDraw) {
     Stream s{};
     s.active = true;
@@ -176,6 +184,7 @@ TEST(LevelReticle, ValidateStreamAcceptsNullGsGenericDraw) {
 // collector accepted only empty gsName, so every real upstream pass was
 // rejected. These tests fail on 08a6fd78f and pass after the fix.
 
+// Empty and literal null in any case are null stages; real names are not.
 TEST(LevelReticle, IsNullStageNameAcceptsEmptyAndLiteralNull) {
     CHECK(isNullStageName(""));
     CHECK(isNullStageName("null"));
@@ -190,6 +199,7 @@ TEST(LevelReticle, IsNullStageNameAcceptsEmptyAndLiteralNull) {
     CHECK(!isNullStageName("nulls"));
 }
 
+// Base and zwrite passes are known with the literal null GS, case-insensitively; fork names stay rejected.
 TEST(LevelReticle, LiteralNullGsBaseAndZwritePassesAreKnown) {
     // E[0] base pass with literal "null" GS name (as the bridge reads from
     // pass->gs->cName after _CreateGS("null")).
@@ -213,6 +223,7 @@ TEST(LevelReticle, LiteralNullGsBaseAndZwritePassesAreKnown) {
     CHECK(!isKnownBaseOrZwritePass("3dss_base", "null", "3dss_reticle"));
 }
 
+// The reticle pass is accepted with the literal null GS; fork names are rejected.
 TEST(LevelReticle, LiteralNullGsReticlePassIsAcceptedForkNamesRejected) {
     Variant gs = Variant::Standard;
     PsVariant ps = PsVariant::Unknown;
@@ -237,6 +248,7 @@ TEST(LevelReticle, LiteralNullGsReticlePassIsAcceptedForkNamesRejected) {
     CHECK(!isReticlePass("3dss_reticle_4", "null", "3dss_reticle", gs, ps));
 }
 
+// A literal-null-GS draw validates.
 TEST(LevelReticle, ValidateStreamAcceptsLiteralNullGsDraw) {
     // Stream validation must accept a Draw whose gsName is the literal
     // "null" (as harvested from pass->gs->cName after _CreateGS("null")).
@@ -267,6 +279,7 @@ TEST(LevelReticle, ValidateStreamAcceptsLiteralNullGsDraw) {
     CHECK(err.empty());
 }
 
+// A real fork GS name draw is rejected.
 TEST(LevelReticle, ValidateStreamRejectsRealGsForkNameDraw) {
     // A Draw with a real (non-null) GS name must still be rejected by
     // stream validation even after the literal "null" fix.

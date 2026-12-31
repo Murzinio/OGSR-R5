@@ -20,7 +20,6 @@
 // cube, hemi/sun, unused words), the catalog-rederived lightmap draws with
 // the dual-UV layout, and the fast versus rehash split on forged payloads.
 // No D3D/device/game state.
-// Tests by Muse Spark (Meta, T3 Code).
 
 namespace {
 
@@ -44,6 +43,7 @@ constexpr float kInf = std::numeric_limits<float>::infinity();
 const float kSingleWeight[4] = {1.f, 0.f, 0.f, 0.f};
 const std::uint16_t kZeroJoints[4] = {0, 0, 0, 0};
 
+// Identity matrix fixture.
 void Identity(float (&m)[16]) {
     for (float& v : m)
         v = 0.f;
@@ -53,6 +53,7 @@ void Identity(float (&m)[16]) {
     m[15] = 1.f;
 }
 
+// Non-symmetric view-projection fixture with translation.
 void Nonsymmetric(float (&m)[16]) {
     Identity(m);
     m[0] = 2.f;
@@ -63,10 +64,12 @@ void Nonsymmetric(float (&m)[16]) {
     m[14] = 0.5f;
 }
 
+// Reference 8-bit weight quantization.
 float Quant(float w) {
     return std::floor(w * 255.f + 0.5f) / 255.f;
 }
 
+// Rigid quad mesh fixture with UVs and a hashed index buffer.
 std::shared_ptr<Mesh> MakeRigidMesh() {
     auto m = std::make_shared<Mesh>();
     m->influences = 0;
@@ -84,6 +87,7 @@ std::shared_ptr<Mesh> MakeRigidMesh() {
     return m;
 }
 
+// Skinned single-vertex mesh fixture with the given influences.
 std::shared_ptr<Mesh> MakeSkinnedMesh(std::uint32_t influences, const float (&w)[4], const std::uint16_t (&j)[4]) {
     auto m = std::make_shared<Mesh>();
     m->influences = influences;
@@ -106,6 +110,7 @@ std::shared_ptr<Mesh> MakeSkinnedMesh(std::uint32_t influences, const float (&w)
     return m;
 }
 
+// 4x4 RGBA8 lamp image fixture with a hashed payload.
 std::shared_ptr<const Image> MakeImage(const char* name = "level\\lamp") {
     auto img = std::make_shared<Image>();
     img->name = name;
@@ -118,6 +123,7 @@ std::shared_ptr<const Image> MakeImage(const char* name = "level\\lamp") {
     return img;
 }
 
+// Test cube fixture with a hashed payload.
 std::shared_ptr<const Cube> MakeCube(const char* name = "cube\\test") {
     auto cube = std::make_shared<Cube>();
     cube->name = name;
@@ -129,6 +135,7 @@ std::shared_ptr<const Cube> MakeCube(const char* name = "cube\\test") {
     return cube;
 }
 
+// Normal table fixture with hashed rows.
 std::shared_ptr<const Normals> MakeNormals(std::size_t count) {
     auto n = std::make_shared<Normals>();
     n->rows.resize(count);
@@ -175,6 +182,7 @@ Draw MakePlanes(const std::shared_ptr<Mesh>& mesh, const float (&vp)[16], std::u
     return d;
 }
 
+// 32-byte light vertex layout fixture.
 level_geometry::VertexLayout LightLayout(std::uint32_t verts) {
     level_geometry::VertexLayout l{};
     l.stride = 32;
@@ -189,12 +197,14 @@ level_geometry::VertexLayout LightLayout(std::uint32_t verts) {
     return l;
 }
 
+// Single-UV0 layout fixture: wallmark-legal, not a lightmap layout.
 level_geometry::VertexLayout SingleUvLayout(std::uint32_t verts) {
     level_geometry::VertexLayout l = LightLayout(verts);
     l.elementCount = 5; // wallmark-legal single UV0, but not a lightmap layout
     return l;
 }
 
+// Geometry reference over 8 vertices and 12 indices.
 level_geometry::GeometryRef MakeRef(std::uint32_t vb, std::uint32_t ib) {
     level_geometry::GeometryRef r{};
     r.valid = true;
@@ -239,6 +249,7 @@ bool MakeCatalog(Catalog& cat) {
     return cat.finalize();
 }
 
+// Texture catalog fixture with lightmap materials marked ready.
 void MakeTextures(TextureCatalog& tex) {
     tex.names = {"lmap_base", "lmap_hemi", "lmap_light"};
     tex.materials.assign(2, level_texture::Material{});
@@ -264,10 +275,12 @@ bool MakeLightmap(const Catalog& cat, const TextureCatalog& tex, std::uint32_t o
     return true;
 }
 
+// The fast and rehash paths agree on the stream.
 bool BothPaths(const Stream& s, const float (&vp)[16], const Catalog& cat, const TextureCatalog& tex) {
     return validate(s, vp, cat, tex, true) && validate(s, vp, cat, tex, false);
 }
 
+// Neither validation path accepts the stream.
 bool NeitherPath(const Stream& s, const float (&vp)[16], const Catalog& cat, const TextureCatalog& tex) {
     return !validate(s, vp, cat, tex, true) && !validate(s, vp, cat, tex, false);
 }
@@ -315,12 +328,14 @@ Draw MakeGlass(const std::shared_ptr<Mesh>& mesh, const float (&vp)[16], std::ui
     return d;
 }
 
+// Preview screen passes preserve strict classification.
 TEST(LevelTransparent, PreviewScreenPassPreservesStrictClassification) {
     Family f = Family::Glass;
     CHECK(!classify("stub_notransform_t", "stub_default", 0, f));
     CHECK(f == Family::Glass);
 }
 
+// All eleven pairings classify, including the scope collimator.
 TEST(LevelTransparent, ClassifyAllEleven) {
     Family f = Family::Scope;
     CHECK(classify("model_def_lplanes_0", "base_lplanes", 0, f));
@@ -348,6 +363,7 @@ TEST(LevelTransparent, ClassifyAllEleven) {
     CHECK_EQ(static_cast<std::uint32_t>(f), 7u);
 }
 
+// Misses leave the output untouched.
 TEST(LevelTransparent, ClassifyMissesLeaveOutUntouched) {
     const char* badVs[] = {"model_def_lplanes", "model_def_lplanes_00", "MODEL_DEF_LPLANES_0",
                            "model_def_lplanes_0 ", "lmap", "lmapE ", ""};
@@ -382,6 +398,7 @@ TEST(LevelTransparent, ClassifyMissesLeaveOutUntouched) {
     CHECK_EQ(static_cast<std::uint32_t>(f), 2u);
 }
 
+// Good normal counts validate; bad counts fail.
 TEST(LevelTransparent, NormalsGoodAndBadCounts) {
     Normals n{};
     CHECK(!validateNormals(n, 0, true));
@@ -402,6 +419,7 @@ TEST(LevelTransparent, NormalsGoodAndBadCounts) {
     CHECK(!validateNormals(*good, level_model_surface::maxVertices + 1u, false));
 }
 
+// The fast path trusts hashes; rehash catches forged payloads.
 TEST(LevelTransparent, NormalsFastVsRehash) {
     // Nonfinite xyz passes the fast path but fails the rehash.
     auto bad = std::make_shared<Normals>(*MakeNormals(2));
@@ -415,6 +433,7 @@ TEST(LevelTransparent, NormalsFastVsRehash) {
     CHECK(!validateNormals(*forged, 2, true));
 }
 
+// An inactive stream validates on both paths.
 TEST(LevelTransparent, ValidateInactive) {
     float vp[16];
     Nonsymmetric(vp);
@@ -438,6 +457,7 @@ TEST(LevelTransparent, ValidateInactive) {
     CHECK(NeitherPath(draws, vp, cat, tex));
 }
 
+// An active empty stream validates; bad transforms fail.
 TEST(LevelTransparent, ValidateActiveEmptyAndTransform) {
     float vp[16];
     Nonsymmetric(vp);
@@ -467,6 +487,7 @@ TEST(LevelTransparent, ValidateActiveEmptyAndTransform) {
     }
 }
 
+// A good stream validates on both paths.
 TEST(LevelTransparent, ValidateGoodStream) {
     float vp[16];
     Nonsymmetric(vp);
@@ -519,6 +540,7 @@ TEST(LevelTransparent, ValidateGoodStream) {
     CHECK(BothPaths(shared, vp, cat, tex));
 }
 
+// HUD draws validate against the doubled HUD matrix.
 TEST(LevelTransparent, ValidateHudDraws) {
     float vp[16];
     Nonsymmetric(vp);
@@ -551,6 +573,7 @@ TEST(LevelTransparent, ValidateHudDraws) {
     CHECK(!validate(distort, vp, cat, tex, false, hud));
 }
 
+// The 4096 per-list bound is enforced.
 TEST(LevelTransparent, ValidateBounds) {
     float vp[16];
     Nonsymmetric(vp);
@@ -578,6 +601,7 @@ TEST(LevelTransparent, ValidateBounds) {
     CHECK(NeitherPath(d, vp, cat, tex));
 }
 
+// Global ordinal gaps and ordering are enforced.
 TEST(LevelTransparent, ValidateOrdinals) {
     float vp[16];
     Nonsymmetric(vp);
@@ -610,6 +634,7 @@ TEST(LevelTransparent, ValidateOrdinals) {
     CHECK(NeitherPath(modelGap, vp, cat, tex));
 }
 
+// Distance ordering is enforced.
 TEST(LevelTransparent, ValidateDistances) {
     float vp[16];
     Nonsymmetric(vp);
@@ -640,6 +665,7 @@ TEST(LevelTransparent, ValidateDistances) {
     CHECK(NeitherPath(glass, vp, cat, tex));
 }
 
+// Sorted versus distort placement is enforced.
 TEST(LevelTransparent, ValidatePlacement) {
     float vp[16];
     Nonsymmetric(vp);
@@ -658,7 +684,7 @@ TEST(LevelTransparent, ValidatePlacement) {
     planesDistort.sorted.clear();
     planesDistort.distort = {MakePlanes(rigid, vp, 0, 0.f)};
     CHECK(NeitherPath(planesDistort, vp, cat, tex));
-    // Scope classifies for N8 recognition but no list accepts it yet.
+    // Scope classifies but no list accepts it yet.
     Family scope = Family::Planes;
     CHECK(classify("3dss_reticle_0", "3dss_reticle", 0, scope));
     Stream scopeSorted = glassSorted;
@@ -677,6 +703,7 @@ TEST(LevelTransparent, ValidatePlacement) {
     }
 }
 
+// Active single-draw sorted stream fixture.
 Stream SingleDraw(Draw d) {
     Stream s;
     s.active = true;
@@ -686,6 +713,7 @@ Stream SingleDraw(Draw d) {
     return s;
 }
 
+// LOD values must be finite and in range.
 TEST(LevelTransparent, ValidateLod) {
     float vp[16];
     Nonsymmetric(vp);
@@ -708,6 +736,7 @@ TEST(LevelTransparent, ValidateLod) {
     CHECK(NeitherPath(SingleDraw(low), vp, cat, tex));
 }
 
+// Model-mirror rules: ordinal/lod, ST/PM windows, influence sets, and WVP.
 TEST(LevelTransparent, ValidateModelMirror) {
     float vp[16];
     Nonsymmetric(vp);
@@ -784,6 +813,7 @@ TEST(LevelTransparent, ValidateModelMirror) {
     CHECK(NeitherPath(SingleDraw(noBones), vp, cat, tex)); // 1W planes needs palette
 }
 
+// The base fast-versus-rehash split catches forged payloads.
 TEST(LevelTransparent, ValidateBaseFastVsRehash) {
     float vp[16];
     Nonsymmetric(vp);
@@ -814,6 +844,7 @@ TEST(LevelTransparent, ValidateBaseFastVsRehash) {
     CHECK(!validate(ns, vp, cat, tex, true));
 }
 
+// Cubes are required on environment draws and rejected elsewhere; forged bytes split the paths.
 TEST(LevelTransparent, ValidateCube) {
     float vp[16];
     Nonsymmetric(vp);
@@ -850,6 +881,7 @@ TEST(LevelTransparent, ValidateCube) {
     CHECK(NeitherPath(SingleDraw(broken), vp, cat, tex));
 }
 
+// Hemi and sun weights must be finite; every other family needs exact zeros.
 TEST(LevelTransparent, ValidateHemiSun) {
     float vp[16];
     Nonsymmetric(vp);
@@ -877,6 +909,7 @@ TEST(LevelTransparent, ValidateHemiSun) {
     CHECK(NeitherPath(gs, vp, cat, tex));
 }
 
+// Unused words must stay zero.
 TEST(LevelTransparent, ValidateUnusedWords) {
     float vp[16];
     Nonsymmetric(vp);
@@ -894,6 +927,7 @@ TEST(LevelTransparent, ValidateUnusedWords) {
     CHECK(NeitherPath(SingleDraw(lightSet), vp, cat, tex));
 }
 
+// Catalog-rederived lightmap draws with the dual-UV layout validate.
 TEST(LevelTransparent, ValidateLightmap) {
     float vp[16];
     Nonsymmetric(vp);
@@ -962,6 +996,7 @@ TEST(LevelTransparent, ValidateLightmap) {
 // The three scripts: forward_collimator.s srcalpha/invsrcalpha, models_collimator.s and
 // models_collimsight.s srcalpha/one; all zb(true, false). D3D11_BLEND: one 2, srcalpha 5, invsrcalpha 6.
 // By Claude Sonnet 5.6.
+// The pass state maps blend inputs to pass indices.
 TEST(level_transparent, PassStateFromTheBlend)
 {
     using level_transparent::passState;

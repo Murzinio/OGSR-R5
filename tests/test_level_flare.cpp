@@ -1,10 +1,12 @@
-// Author: Claude Sonnet 5.6.
+// CPU tests for the R4 flare quad: vertex order and scale (blue channel already 1),
+// negative and NaN channels quantize to zero.
 #include "mini_test.h"
 
 #include "../ogsr_engine/Include/level_flare.h"
 
 #include <limits>
 
+// Corners follow R4 vertex order at 2x scale; colour is gradient times blend, floored to a byte.
 TEST(LevelFlare, QuadFollowsR4VertexOrderAndScale)
 {
     level_flare::Quad quad;
@@ -22,6 +24,7 @@ TEST(LevelFlare, QuadFollowsR4VertexOrderAndScale)
     CHECK_EQ(quad.color[2], 1.f);
 }
 
+// Negative and NaN channels quantize to zero.
 TEST(LevelFlare, NegativeAndNanChannelsAreZero)
 {
     CHECK_EQ(level_flare::quantize(-1.f), 0.f);
@@ -29,6 +32,7 @@ TEST(LevelFlare, NegativeAndNanChannelsAreZero)
 }
 
 // The disc: radius alone scales it, and only alpha carries the state blend.
+// The sun disc keeps vertex order while radius scales it; only alpha carries the state blend, and the white override forces the colour to 1.
 TEST(LevelFlare, SunDiscQuad)
 {
     level_flare::Quad quad;

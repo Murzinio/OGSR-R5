@@ -16,7 +16,6 @@
 // swapped/malformed receivers, wrong insets, light-frame agreement and the
 // view*receiver=graph*texelAdjust forward relation under a translated and
 // rotated (noncommuting) view. No D3D/device/game state.
-// Author: Muse Spark 1.3 (Meta, T3 Code)
 
 namespace
 {
@@ -31,6 +30,7 @@ struct Mat {
     double m[16]{};
 };
 
+// Row-vector 4x4 multiply chaining inverse-view, light, projection, and texel matrices.
 Mat Mul(const Mat& a, const Mat& b)
 {
     Mat c{};
@@ -64,6 +64,7 @@ Mat RigidView(double angle, double tx, double ty, double tz)
     return v;
 }
 
+// Inverse of a rigid row-vector view: transposed rotation with a negated translated origin.
 Mat InverseRigid(const Mat& v)
 {
     Mat w{};
@@ -120,6 +121,7 @@ Mat LightView(double px, double py, double pz, double dx, double dy, double dz)
     return v;
 }
 
+// Perspective projection with the R4 depth layout ([10]=c, [11]=1).
 Mat Persp(double fov, double zn, double zf)
 {
     const double a = 1.0 / std::tan(fov * 0.5);
@@ -164,12 +166,14 @@ Mat Texel(uint32_t edge, bool shadow)
     return t;
 }
 
+// Narrow a double test matrix into the float volume rows.
 void ToFloat(const Mat& a, float out[16])
 {
     for (int i = 0; i < 16; ++i)
         out[i] = static_cast<float>(a.m[i]);
 }
 
+// Minimal static vertex layout (position, packed tangent/binormal, short UVs) for the catalog fixture.
 level_geometry::VertexLayout StaticLayout(uint32_t verts)
 {
     level_geometry::VertexLayout l{};
@@ -183,6 +187,7 @@ level_geometry::VertexLayout StaticLayout(uint32_t verts)
     return l;
 }
 
+// Minimal catalog fixture: one shadow shader, one 8-vertex buffer, one 12-index buffer, one visual.
 bool MakeCatalog(level_catalog::Catalog& cat, bool native = true)
 {
     const std::vector<unsigned char> vb(8 * 32, 0);
@@ -214,6 +219,7 @@ bool MakeCatalog(level_catalog::Catalog& cat, bool native = true)
     return cat.finalize();
 }
 
+// First spot-cookie texture fixture: lights\\spotcookie as a 4x4 RGBA8 image.
 std::shared_ptr<const level_model_surface::Image> MakeCookie()
 {
     auto img = std::make_shared<level_model_surface::Image>();
@@ -227,6 +233,7 @@ std::shared_ptr<const level_model_surface::Image> MakeCookie()
     return img;
 }
 
+// Second spot-cookie texture fixture: lights\\spotcookie2 with different bytes.
 std::shared_ptr<const level_model_surface::Image> MakeCookie2()
 {
     auto img = std::make_shared<level_model_surface::Image>();
@@ -240,6 +247,7 @@ std::shared_ptr<const level_model_surface::Image> MakeCookie2()
     return img;
 }
 
+// Shared lighting fixture: active generation-7 scene with a rotated, translated view and sun from above.
 Stream BaseLighting()
 {
     Stream s{};
@@ -269,6 +277,7 @@ Stream BaseLighting()
     return s;
 }
 
+// Light fixture with a normalized direction, inverse-square falloff, and full-white colour.
 Light MakeLight(float px, float py, float pz, float dx, float dy, float dz, float range, float cone,
                 Kind kind, uint32_t shadow, float lod)
 {
@@ -290,16 +299,19 @@ Light MakeLight(float px, float py, float pz, float dx, float dy, float dz, floa
     return l;
 }
 
+// Shadow-casting spot fixture (cone 1.047, LOD 0.5).
 Light Spot(float px, float py, float pz, float range = 12.0f)
 {
     return MakeLight(px, py, pz, 0.2f, -0.1f, -1.0f, range, 1.047f, Kind::Spot, 1u, 0.5f);
 }
 
+// Shadow-casting omni-face fixture (cone 2.0, LOD 0.5).
 Light Omni(float px, float py, float pz, float range = 10.0f)
 {
     return MakeLight(px, py, pz, -0.3f, 0.2f, -1.0f, range, 2.0f, Kind::OmniFace, 1u, 0.5f);
 }
 
+// Non-shadow point tail fixture with a zeroed direction.
 Light PointTail()
 {
     Light l = MakeLight(1.0f, 2.0f, 30.0f, 0.0f, 0.0f, 0.0f, 8.0f, 1.0f, Kind::Point, 0u, 1.0f);
@@ -353,6 +365,7 @@ Volume BuildVolume(const Stream& s, size_t idx, float cone, uint32_t edge, bool 
     return vol;
 }
 
+// Valid-by-construction active stream: one BuildVolume volume per shadow light at the given edge.
 level_local::Stream ActiveStream(const Stream& s, const std::vector<float>& cones, uint32_t edge,
                                  bool withDraw = false, const level_catalog::Catalog* cat = nullptr)
 {
@@ -367,12 +380,14 @@ level_local::Stream ActiveStream(const Stream& s, const std::vector<float>& cone
     return out;
 }
 
+// Validation shorthand: level_local::validate with the shared catalog and diagnosis defaults.
 bool Valid(const level_local::Stream& local, const Stream& s, const level_catalog::Catalog& cat,
            bool inspect = true)
 {
     return level_local::validate(local, s, cat, 1, inspect);
 }
 
+// An inactive stream with a spot light still validates.
 TEST(LevelLocal, InactiveValid)
 {
     level_catalog::Catalog cat;
@@ -385,6 +400,7 @@ TEST(LevelLocal, InactiveValid)
     CHECK(Valid(local, off, cat));
 }
 
+// An inactive stream carrying a generation fails validation.
 TEST(LevelLocal, InactiveInvalid)
 {
     level_catalog::Catalog cat;
@@ -418,6 +434,7 @@ TEST(LevelLocal, InactiveInvalid)
     }
 }
 
+// An active stream with only a non-shadow tail light validates empty.
 TEST(LevelLocal, ActiveEmptyValid)
 {
     level_catalog::Catalog cat;
@@ -431,6 +448,7 @@ TEST(LevelLocal, ActiveEmptyValid)
     CHECK(Valid(local, s, cat, false));
 }
 
+// An active spot plus tail validates with a contract-faithful volume.
 TEST(LevelLocal, ActiveSpotValid)
 {
     level_catalog::Catalog cat;
@@ -444,6 +462,7 @@ TEST(LevelLocal, ActiveSpotValid)
     CHECK(Valid(local, s, cat, false));
 }
 
+// A fresh view trails an inactive local stream with generation zero and no volumes.
 TEST(LevelLocal, ViewTrailing)
 {
     level_catalog::Catalog cat;
@@ -459,6 +478,7 @@ TEST(LevelLocal, ViewTrailing)
     CHECK(level_local::validate(v.local, off, cat, 1, true));
 }
 
+// An omni-only active stream validates.
 TEST(LevelLocal, ActiveOmniOnly)
 {
     level_catalog::Catalog cat;
@@ -471,6 +491,7 @@ TEST(LevelLocal, ActiveOmniOnly)
     CHECK(!Valid(local, s, cat));
 }
 
+// Shadow-casting spots form a contiguous shadow==1 prefix with matching ordinals.
 TEST(LevelLocal, PrefixAndOrdinal)
 {
     level_catalog::Catalog cat;
@@ -530,6 +551,7 @@ TEST(LevelLocal, PrefixAndOrdinal)
     }
 }
 
+// Tile edges 1024 and 1536 validate.
 TEST(LevelLocal, EdgeBounds)
 {
     level_catalog::Catalog cat;
@@ -552,6 +574,7 @@ TEST(LevelLocal, EdgeBounds)
 }
 
 // Interactive preset coverage by GPT-6.3 Astra (Codex).
+// Preview tiles 256, 512, and 2048 validate.
 TEST(LevelLocal, PreviewTileBounds)
 {
     level_catalog::Catalog cat;
@@ -577,6 +600,7 @@ TEST(LevelLocal, PreviewTileBounds)
     CHECK(!Valid(empty, s, cat));
 }
 
+// OGSR tile bounds accept the cordon edge range and reject out-of-range tiles; bad option sets are invalid.
 TEST(LevelLocal, OgsrTileBoundsAcceptCordonEdgeAndRejectOutOfRangeTiles)
 {
     level_catalog::Catalog cat;
@@ -606,6 +630,7 @@ TEST(LevelLocal, OgsrTileBoundsAcceptCordonEdgeAndRejectOutOfRangeTiles)
     CHECK(!level_local::Sizes::fromOgsr(2560, 127, 1280).valid());
 }
 
+// A stream with an invalid cookie fails validation.
 TEST(LevelLocal, CookieInvalid)
 {
     level_catalog::Catalog cat;
@@ -632,6 +657,7 @@ TEST(LevelLocal, CookieInvalid)
     }
 }
 
+// A swapped receiver matrix fails validation.
 TEST(LevelLocal, ReceiverSwapped)
 {
     level_catalog::Catalog cat;
@@ -650,6 +676,7 @@ TEST(LevelLocal, ReceiverSwapped)
     CHECK(!Valid(local, s, cat));
 }
 
+// NaN shadow rows, zeroed light maps, and degenerate graph transforms fail validation.
 TEST(LevelLocal, ReceiverMalformed)
 {
     level_catalog::Catalog cat;
@@ -686,6 +713,7 @@ TEST(LevelLocal, ReceiverMalformed)
     }
 }
 
+// A texel matrix missing the half-texel offset or tile placement fails validation.
 TEST(LevelLocal, WrongInset)
 {
     level_catalog::Catalog cat;
@@ -810,6 +838,7 @@ TEST(LevelLocal, WrongFourthColumn)
     CHECK(!Valid(wrong(false), s, cat));
 }
 
+// A negated graph basis or a moved light fails validation against the recorded frame.
 TEST(LevelLocal, LightFrameMismatch)
 {
     level_catalog::Catalog cat;
@@ -833,6 +862,7 @@ TEST(LevelLocal, LightFrameMismatch)
     }
 }
 
+// Volumes with catalog draws validate; the draw caps still bound them.
 TEST(LevelLocal, DrawsAndCaps)
 {
     level_catalog::Catalog cat;
@@ -871,6 +901,7 @@ TEST(LevelLocal, DrawsAndCaps)
     }
 }
 
+// Validation tracks liveness: deactivated scenes, moved generations, zeroed generations, and unready catalogs fail.
 TEST(LevelLocal, Arming)
 {
     level_catalog::Catalog cat;
@@ -901,6 +932,7 @@ TEST(LevelLocal, Arming)
     }
 }
 
+// Native and plain catalogs report their own mode.
 TEST(LevelLocal, NativeCatalog)
 {
     level_catalog::Catalog ready;
@@ -928,6 +960,7 @@ TEST(LevelLocal, NativeCatalog)
     }
 }
 
+// Two spots with two distinct cookies validate.
 TEST(LevelLocal, TwoCookiesValid)
 {
     level_catalog::Catalog cat;
@@ -944,6 +977,7 @@ TEST(LevelLocal, TwoCookiesValid)
     CHECK(Valid(local, s, cat, false));
 }
 
+// A repeated second cookie reuses its slot without reopening it.
 TEST(LevelLocal, TwoCookiesReuse)
 {
     level_catalog::Catalog cat;
@@ -961,6 +995,7 @@ TEST(LevelLocal, TwoCookiesReuse)
     CHECK(Valid(local, s, cat));
 }
 
+// An omni-led prefix still separates the two cookies.
 TEST(LevelLocal, TwoCookiesMixedPrefix)
 {
     level_catalog::Catalog cat;
@@ -989,6 +1024,7 @@ TEST(LevelLocal, TwoCookiesMixedPrefix)
     }
 }
 
+// Malformed second-cookie setups fail validation.
 TEST(LevelLocal, TwoCookiesMalformed)
 {
     level_catalog::Catalog cat;
@@ -1073,6 +1109,7 @@ TEST(LevelLocal, TwoCookiesMalformed)
     }
 }
 
+// Bit 63 is the highest legal cookie bit, probed with a right shift; wider masks fail.
 TEST(LevelLocal, TwoCookiesBit63)
 {
     level_catalog::Catalog cat;
@@ -1102,7 +1139,8 @@ TEST(LevelLocal, TwoCookiesBit63)
     }
 }
 
-// M2: the cap is 80; the mask follows it. Test by Claude Sonnet 5.6.
+// The cap is 80 volumes; the cookie mask follows it.
+// Eighty volumes validate with bit 70 set; neighbouring bits and an 81st volume fail.
 TEST(LevelLocal, EightyVolumesCookieBit70)
 {
     level_catalog::Catalog cat;
@@ -1126,6 +1164,7 @@ TEST(LevelLocal, EightyVolumesCookieBit70)
     CHECK(!Valid(local, many, cat));
 }
 
+// Diagnosis reports the failure reason and resets with the stream.
 TEST(LevelLocal, DiagnosisTokensAndReset)
 {
     level_catalog::Catalog cat;
@@ -1169,6 +1208,7 @@ TEST(LevelLocal, DiagnosisTokensAndReset)
     CHECK_EQ(diag.index, level_local::kNoIndex);
 }
 
+// Same bytes under another name are identical content; publishing the alias as cookie2 is a duplicate.
 TEST(LevelLocal, CookieContentCanonicalization)
 {
     level_catalog::Catalog cat;
@@ -1197,6 +1237,7 @@ TEST(LevelLocal, CookieContentCanonicalization)
     CHECK_EQ(diag.index, level_local::kNoIndex);
 }
 
+// Tampered bytes or metadata under a trusted hash fail closed as a hash collision.
 TEST(LevelLocal, CookieHashCollisionFailsClosed)
 {
     level_catalog::Catalog cat;
@@ -1249,7 +1290,8 @@ TEST(LevelLocal, CookieHashCollisionFailsClosed)
 
 } // namespace
 
-// R04: content equality folds names, and only a third different texture has no slot.
+// Content equality folds names; only a third different texture has no slot.
+// Equal bytes under two names share the first slot with a torch second; a third texture has no slot.
 TEST(LevelLocalCookie, TwoNamesWithEqualBytesPlusATorchAreTwoCookies)
 {
     const auto lamp = MakeCookie();

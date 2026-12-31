@@ -1,5 +1,4 @@
 // R03: the weather image cache evicts the oldest image nobody holds and keeps its bounds.
-// Author: Claude Sonnet 5.6 (claude-sonnet-5-6, Claude Code).
 #include "mini_test.h"
 
 #include "level_image_cache.h"
@@ -10,6 +9,7 @@
 
 using Cache = level_image_cache::Cache<std::string, int>;
 
+// Forty inserts into a 32-slot cache evict the oldest unheld images; the held image and the newest survive.
 TEST(LevelImageCache, FortyNamesInTurnAndAHeldImageSurvives)
 {
     Cache cache(32, 1000);
@@ -22,6 +22,7 @@ TEST(LevelImageCache, FortyNamesInTurnAndAHeldImageSurvives)
     CHECK(cache.find("sky39") != nullptr);
 }
 
+// Both blend sides of the six frame images survive twenty churn inserts; the byte bound holds.
 TEST(LevelImageCache, BothBlendSidesOfTheFrameAreNeverEvicted)
 {
     // Six slots, all of them full: sky, environment and clouds, both sides each.
@@ -38,6 +39,7 @@ TEST(LevelImageCache, BothBlendSidesOfTheFrameAreNeverEvicted)
     CHECK_EQ(cache.bytes(), std::uint64_t(800));
 }
 
+// Insert refuses only when the images in use exceed the bounds; a refusal evicts nothing.
 TEST(LevelImageCache, NullOnlyWhenTheImagesInUseExceedTheBounds)
 {
     Cache cache(2, 100);
@@ -50,6 +52,7 @@ TEST(LevelImageCache, NullOnlyWhenTheImagesInUseExceedTheBounds)
     CHECK(cache.insert("d", 5, 1) == nullptr); // both entries held
 }
 
+// A find refreshes recency: the untouched entry is evicted first.
 TEST(LevelImageCache, LeastRecentlyUsedGoesFirst)
 {
     Cache cache(2, 100);
@@ -62,6 +65,7 @@ TEST(LevelImageCache, LeastRecentlyUsedGoesFirst)
 }
 
 // R15: a missing image is looked up once until the level changes; a found one stays.
+// A missing image is looked up once until the level changes; a found one stays found.
 TEST(LevelImageLookups, FailureRememberedUntilLevelUnload)
 {
     level_image_cache::Lookups<int> lookups;
@@ -86,6 +90,7 @@ TEST(LevelImageLookups, FailureRememberedUntilLevelUnload)
 
 // A dropped view releases its weather stream: with A+B held, C has no room; after the
 // release the next view's B+C fits and A can go.
+// Dropping a held weather stream frees its images for the next view.
 TEST(LevelImageCache, ReleasedWeatherStreamMakesRoom)
 {
     level_image_cache::Cache<std::string, level_weather::Image> cache(32, 256);

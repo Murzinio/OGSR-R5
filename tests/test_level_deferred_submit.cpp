@@ -4,8 +4,7 @@
 
 #include <initializer_list>
 
-// N71Submit -level_deferred startup tests by Mistral Vibe (mistral-large-4-0),
-// 15 December 2026. CPU-only: option pairing rules of vk_startup_options.h.
+// CPU-only: option pairing rules of vk_startup_options.h.
 // No engine build, no D3D/Vulkan, no game state, no standalone main.
 
 namespace
@@ -13,12 +12,14 @@ namespace
 
 using vk_startup::Mode;
 
+// Builds an Options request from an initializer-list argument row.
 vk_startup::Options Select(std::initializer_list<const wchar_t*> args)
 {
     return vk_startup::Select(args.begin(), static_cast<int>(args.size()));
 }
 
 template <size_t N>
+// Builds an Options request from a fixed-size argument array.
 vk_startup::Options Select(const wchar_t* const (&args)[N])
 {
     return vk_startup::Select(args, static_cast<int>(N));
@@ -57,6 +58,7 @@ const wchar_t* kR4Hands[] = {
 
 } // namespace
 
+// The full legal hands route is accepted in game mode with deferred set and every input present.
 TEST(LevelDeferredSubmit, VulkanLiveHandsRouteIsAccepted)
 {
     const auto request = Select(kVkDeferred);
@@ -66,6 +68,7 @@ TEST(LevelDeferredSubmit, VulkanLiveHandsRouteIsAccepted)
     CHECK(request.modelInputs && request.staticInputs && request.lightInputs && request.hands);
 }
 
+// The same route without -level_deferred stays accepted with deferred clear and model inputs set.
 TEST(LevelDeferredSubmit, ModelInputOnlyPathIsUnchanged)
 {
     const auto request = Select(kVkModelOnly);
@@ -75,6 +78,7 @@ TEST(LevelDeferredSubmit, ModelInputOnlyPathIsUnchanged)
     CHECK(request.modelInputs);
 }
 
+// A doubled -level_deferred switch errors into invalid mode with deferred clear.
 TEST(LevelDeferredSubmit, DuplicateRequestIsRejected)
 {
     const auto request = Select({
@@ -90,6 +94,7 @@ TEST(LevelDeferredSubmit, DuplicateRequestIsRejected)
     CHECK(!request.deferred);
 }
 
+// -level_deferred without -level_model_inputs errors into invalid mode.
 TEST(LevelDeferredSubmit, OrphanRequestIsRejected)
 {
     const auto request = Select({
@@ -105,6 +110,7 @@ TEST(LevelDeferredSubmit, OrphanRequestIsRejected)
     CHECK(!request.deferred);
 }
 
+// The R4 control route takes no deferred packet: adding the switch errors into invalid mode.
 TEST(LevelDeferredSubmit, R4ControlRouteIsRejected)
 {
     const auto request = Select({
@@ -120,6 +126,7 @@ TEST(LevelDeferredSubmit, R4ControlRouteIsRejected)
     CHECK(!request.deferred);
 }
 
+// -level_deferred never combines with flat UI: the request errors into invalid mode.
 TEST(LevelDeferredSubmit, FlatUiConflictIsRejected)
 {
     const auto request = Select({
@@ -135,6 +142,7 @@ TEST(LevelDeferredSubmit, FlatUiConflictIsRejected)
     CHECK(!request.deferred);
 }
 
+// -level_deferred never combines with replay continuation: the request errors into invalid mode.
 TEST(LevelDeferredSubmit, ReplayNextConflictIsRejected)
 {
     const auto request = Select({
@@ -150,6 +158,7 @@ TEST(LevelDeferredSubmit, ReplayNextConflictIsRejected)
     CHECK(!request.deferred);
 }
 
+// The legal request stays accepted with -level_deferred first.
 TEST(LevelDeferredSubmit, OrderingDoesNotMatter)
 {
     // The same legal request with -level_deferred first must be accepted too.
@@ -166,6 +175,7 @@ TEST(LevelDeferredSubmit, OrderingDoesNotMatter)
     CHECK(request.deferred);
 }
 
+// The matched R4 control hands route stays accepted with deferred clear and model inputs set.
 TEST(LevelDeferredSubmit, R4HandsWithoutDeferredStaysLegal)
 {
     const auto request = Select(kR4Hands);

@@ -17,7 +17,6 @@
 // and maxJoint staleness) and validateDraw (identity, window, matrix, WVP
 // order and tolerance, palette, alpha and transform rules on both the full
 // inspect path and the O(1) fast path). No D3D/device/game state.
-// Tests by Muse Spark 1.3 (Meta, T3 Code).
 
 namespace {
 
@@ -38,6 +37,7 @@ float Quant(float w) {
     return std::floor(w * 255.f + 0.5f) / 255.f;
 }
 
+// Identity matrix fixture.
 void Identity(float (&m)[16]) {
     for (float& v : m)
         v = 0.f;
@@ -59,6 +59,7 @@ void Nonsymmetric(float (&m)[16]) {
     m[14] = 0.5f;
 }
 
+// Tilted world matrix with translation.
 void TiltedWorld(float (&m)[16]) {
     Identity(m);
     m[0] = 0.f;
@@ -70,6 +71,7 @@ void TiltedWorld(float (&m)[16]) {
     m[14] = 7.f;
 }
 
+// Row-major matrix multiply in double precision.
 void MulRowMajor(const float (&a)[16], const float (&b)[16], float (&out)[16]) {
     for (std::uint32_t e = 0; e < 16u; ++e) {
         const std::uint32_t row = e / 4u;
@@ -81,6 +83,7 @@ void MulRowMajor(const float (&a)[16], const float (&b)[16], float (&out)[16]) {
     }
 }
 
+// Rigid quad mesh with UVs and a hashed index buffer.
 std::shared_ptr<Mesh> MakeRigidMesh() {
     auto m = std::make_shared<Mesh>();
     m->influences = 0;
@@ -98,6 +101,7 @@ std::shared_ptr<Mesh> MakeRigidMesh() {
     return m;
 }
 
+// Skinned single-vertex mesh with the given influences.
 std::shared_ptr<Mesh> MakeSkinnedMesh(std::uint32_t influences, const float (&w)[4],
                                       const std::uint16_t (&j)[4]) {
     auto m = std::make_shared<Mesh>();
@@ -123,6 +127,7 @@ std::shared_ptr<Mesh> MakeSkinnedMesh(std::uint32_t influences, const float (&w)
     return m;
 }
 
+// 4x4 RGBA8 test image with a hashed payload.
 std::shared_ptr<const Image> MakeImage(const char* name = "test\\shadow") {
     auto img = std::make_shared<Image>();
     img->name = name;
@@ -186,19 +191,23 @@ Draw MakeSkinnedDraw(const std::shared_ptr<Mesh>& mesh, const float (&transform)
     return d;
 }
 
+// Both validation paths agree on the draw.
 bool BothPaths(const Draw& d, const float (&transform)[16]) {
     return validateDraw(d, transform, true) && validateDraw(d, transform, false);
 }
 
+// Vertex size in bytes.
 std::size_t VertexBytes(const Vertex& v) {
     return sizeof(v);
 }
 
+// Byte offset of a vertex field.
 std::size_t FieldOffset(const Vertex& v, const void* field) {
     return static_cast<std::size_t>(static_cast<const char*>(field) -
                                     reinterpret_cast<const char*>(const_cast<Vertex*>(&v)));
 }
 
+// The vertex layout is pinned.
 TEST(LevelShadowModel, VertexLayout) {
     Vertex v{};
     CHECK(VertexBytes(v) == 44u);
@@ -208,6 +217,7 @@ TEST(LevelShadowModel, VertexLayout) {
     CHECK(FieldOffset(v, &v.weights[0]) == 28u);
 }
 
+// Mesh hashes are deterministic.
 TEST(LevelShadowModel, MeshHashDeterministic) {
     auto m = MakeRigidMesh();
     CHECK(meshHash(*m) != 0ULL);
@@ -216,6 +226,7 @@ TEST(LevelShadowModel, MeshHashDeterministic) {
     CHECK_EQ(meshHash(*twin), meshHash(*m));
 }
 
+// Mesh mutations change the hash.
 TEST(LevelShadowModel, MeshHashMutation) {
     auto m = MakeRigidMesh();
     const std::uint64_t base = meshHash(*m);
@@ -237,6 +248,7 @@ TEST(LevelShadowModel, MeshHashMutation) {
     CHECK(mutated([](Mesh& c) { c.ib.push_back(0); }));
 }
 
+// Rigid meshes validate.
 TEST(LevelShadowModel, ValidateMeshRigid) {
     auto m = MakeRigidMesh();
     CHECK(validateMesh(*m));
@@ -280,6 +292,7 @@ TEST(LevelShadowModel, ValidateMeshRigid) {
     CHECK(!validateMesh(bad));
 }
 
+// Skinned weight sets validate.
 TEST(LevelShadowModel, ValidateMeshSkinnedWeights) {
     // 1W keeps the single slot as the residual.
     {
@@ -403,6 +416,7 @@ TEST(LevelShadowModel, ValidateMeshSkinnedWeights) {
     }
 }
 
+// Happy draws validate.
 TEST(LevelShadowModel, ValidateDrawHappy) {
     float transform[16];
     Nonsymmetric(transform);
@@ -438,6 +452,7 @@ TEST(LevelShadowModel, ValidateDrawHappy) {
 // The pond view-projection of play 665 (no camera roll): its second column
 // holds denormals, so world*VP products land below FLT_MIN, where a float
 // keeps few significant bits. R4 multiplies these in the same single precision.
+// Denormal WVP products validate; wrong values of that size still fail.
 TEST(LevelShadowModel, ValidateDrawDenormalProducts) {
     const float vp[16] = {
         -0x1.33735ap-1f, -0x1.0afp-137f, -0x1.66fc72p-1f, -0x1.66d638p-1f,
@@ -466,6 +481,7 @@ TEST(LevelShadowModel, ValidateDrawDenormalProducts) {
     }
 }
 
+// Draw type bounds are enforced.
 TEST(LevelShadowModel, ValidateDrawTypeBounds) {
     float transform[16];
     Nonsymmetric(transform);
@@ -483,6 +499,7 @@ TEST(LevelShadowModel, ValidateDrawTypeBounds) {
     }
 }
 
+// Identity WVP draws are rejected.
 TEST(LevelShadowModel, ValidateDrawRejectsIdentity) {
     float transform[16];
     Nonsymmetric(transform);
@@ -508,6 +525,7 @@ TEST(LevelShadowModel, ValidateDrawRejectsIdentity) {
     CHECK(!BothPaths(bad, transform));
 }
 
+// Bad windows are rejected.
 TEST(LevelShadowModel, ValidateDrawRejectsWindow) {
     float transform[16];
     Nonsymmetric(transform);
@@ -539,6 +557,7 @@ TEST(LevelShadowModel, ValidateDrawRejectsWindow) {
     CHECK(BothPaths(bad, transform));
 }
 
+// Bad matrices are rejected.
 TEST(LevelShadowModel, ValidateDrawRejectsMatrices) {
     float transform[16];
     Nonsymmetric(transform);
@@ -561,6 +580,7 @@ TEST(LevelShadowModel, ValidateDrawRejectsMatrices) {
     CHECK(!BothPaths(bad, transform));
 }
 
+// WVP order is enforced.
 TEST(LevelShadowModel, ValidateDrawWvpOrder) {
     float world[16];
     TiltedWorld(world);
@@ -593,6 +613,7 @@ TEST(LevelShadowModel, ValidateDrawWvpOrder) {
     CHECK(!validateDraw(wrong, transform, false));
 }
 
+// Bad palettes are rejected.
 TEST(LevelShadowModel, ValidateDrawRejectsPalette) {
     float transform[16];
     Nonsymmetric(transform);
@@ -634,6 +655,7 @@ TEST(LevelShadowModel, ValidateDrawRejectsPalette) {
     }
 }
 
+// Alpha rules are enforced.
 TEST(LevelShadowModel, ValidateDrawAlpha) {
     float transform[16];
     Nonsymmetric(transform);
@@ -679,6 +701,7 @@ TEST(LevelShadowModel, ValidateDrawAlpha) {
     CHECK(!validateDraw(bad, transform, false));
 }
 
+// Stale meshes fail the fast path.
 TEST(LevelShadowModel, ValidateDrawStaleMeshFastPath) {
     float transform[16];
     Nonsymmetric(transform);
@@ -692,6 +715,7 @@ TEST(LevelShadowModel, ValidateDrawStaleMeshFastPath) {
     CHECK(validateDraw(d, transform, false));
 }
 
+// Bad transforms are rejected.
 TEST(LevelShadowModel, ValidateDrawRejectsTransform) {
     float transform[16];
     Nonsymmetric(transform);
@@ -718,6 +742,7 @@ TEST(LevelShadowModel, ValidateDrawRejectsTransform) {
     CHECK(!validateDraw(good, nan, false));
 }
 
+// Fast-path caps are enforced.
 TEST(LevelShadowModel, ValidateDrawFastPathCaps) {
     float transform[16];
     Nonsymmetric(transform);
@@ -744,6 +769,7 @@ TEST(LevelShadowModel, ValidateDrawFastPathCaps) {
     CHECK(!validateDraw(d3, transform, false));
 }
 
+// Rigid mesh caps are enforced.
 TEST(LevelShadowModel, ValidateMeshRigidCaps) {
     Mesh m;
     m.influences = 0;
