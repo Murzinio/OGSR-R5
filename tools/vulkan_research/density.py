@@ -1,4 +1,4 @@
-"""Summarize paired L064 submission pressure. Budget is 2 ms p95 per view pair."""
+"""Summarize paired L064 submission pressure. Budget is 2 ms p95 per view pair. The capacity diagnostic refers to https://github.com/Murzinio/OGSR-R5/blob/r5-vulkan-n7-freeze-20261231/docs/renderer/vulkan/DENSITY.md."""
 import csv
 import math
 import statistics

@@ -1,6 +1,6 @@
 """Check one R4 Cordon control pair in private run-<tag> directories.
 
-Author: GPT-6.3 Astra (Codex). CPU only. See docs/renderer/vulkan/N0.md.
+Author: GPT-6.3 Astra (Codex). CPU only. See https://github.com/Murzinio/OGSR-R5/blob/r5-vulkan-n7-freeze-20261231/docs/renderer/vulkan/N0.md.
 Image validation is a separate step. Keep the output directory private.
 """
 import argparse
