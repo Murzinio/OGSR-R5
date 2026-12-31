@@ -1,25 +1,17 @@
 #pragma once
 
-// level_post_shader.h — native post chain pass shader (N8 M1 1H-GPU).
-// One constexpr HLSL source string only, no includes.
-//
-// GPU form of level_post.h: one fullscreen triangle (SV_VertexID, no
-// input layout, no depth) with a mode constant selecting the stage —
-// 0 bright-pass (max(v-threshold, 0) per channel), 1 horizontal box
-// blur, 2 vertical box blur (separable pair, edge-clamped, radius 0 is
-// an exact copy), 3 bloom add (t0 + t1 * strength), 4 plain copy. The
-// chain order and skip accounting live on the CPU in level_post::Chain
-// (bloom, blur, SSFX bloom, DOF), exactly as the contract logs them.
-// Scratch targets are FP16, so a highlight above 1.0 survives every
-// stage; nothing in this shader clamps to 1.0 (the RGBA8 write at the
-// end of the chain clamps by format, which is the pre-existing native
-// display boundary, not a chain stage).
-//
-// b0 root constants (8 words): { float threshold; float strength;
-// float radius; uint mode; float invWidth; float invHeight;
-// float pad0; float pad1; }. t0 is the stage input, t1 the blurred
-// bright-pass for the add stage. All reads are Load at mip 0.
-// Author: Muse Wonder (muse-wonder-1.0, T3 Code)
+// GPU form of level_post.h: one fullscreen triangle (SV_VertexID, no input
+// layout, no depth) with a mode constant selecting the stage — 0 bright-pass
+// (max(v-threshold, 0) per channel), 1 horizontal box blur, 2 vertical box
+// blur (separable pair, edge-clamped, radius 0 is an exact copy), 3 bloom add
+// (t0 + t1 * strength), 4 plain copy. Chain order and skip accounting live on
+// the CPU in level_post::Chain, exactly as the contract logs them. Scratch
+// targets are FP16, so a highlight above 1.0 survives every stage; only the
+// final RGBA8 store clamps, which is the display boundary, not a chain stage.
+// b0 root constants (8 words): threshold, strength, radius, mode, invWidth,
+// invHeight and two pads. t0 is the stage input, t1 the blurred bright-pass.
+// All reads are Load at mip 0. The blur stages rebuild the extent from
+// invWidth and invHeight, so the caller must pass the true target size there.
 
 namespace level_post_shader
 {

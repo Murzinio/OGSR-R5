@@ -2,6 +2,10 @@
 
 namespace level_post_shafts_shader
 {
+// Port of the OGSE sunshaft stages (ssss_ogse_mask, ssss_ogse_blur and
+// ssss_ogse_final). VSMain builds UVs from the vertex id; the caller
+// compiles PSMain, PSBlur and PSFinal separately. Depths come from integer
+// loads, so the mask source must stay bound as a readable texture.
 inline constexpr char source[] = R"hlsl(
 // E0 binds Position. E1–E3 bind the previous shafts target.
 Texture2D<float4> source_texture : register(t0);
