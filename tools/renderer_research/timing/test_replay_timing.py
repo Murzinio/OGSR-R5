@@ -78,7 +78,8 @@ def stationary_fixture():
     lines += [f'immersion_replay: flash frame={frame}' for frame in flashes]
     lines += [f'immersion_replay: marker {label} frame={frame}' for label, frame in markers]
     lines.insert(4, 'R4ALIGN start 1253')
-    lines += ['immersion_timing: done frames=656 csv=c:\\replay.timing.csv',
+    lines += ['immersion_timing_pacing: present_samples=656 max_fps_lock=0 vsync_frames=0 vulkan_frames=0',
+              'immersion_timing: done frames=656 csv=c:\\replay.timing.csv',
               'immersion_replay: done frames=656 csv=c:\\replay.csv']
     return lines, timing, replay
 
@@ -132,7 +133,8 @@ def movement_fixture():
     lines = ['immersion_replay: start c:\\move.imr csv=c:\\move.csv']
     lines += [f'immersion_replay: flash frame={frame}' for frame in flashes]
     lines += [f'immersion_replay: marker {label} frame={frame}' for label, frame in markers]
-    lines += [f'immersion_timing: done frames={len(timing)} csv=c:\\move.timing.csv',
+    lines += [f'immersion_timing_pacing: present_samples={len(timing)} max_fps_lock=0 vsync_frames=0 vulkan_frames=0',
+              f'immersion_timing: done frames={len(timing)} csv=c:\\move.timing.csv',
               f'immersion_replay: done frames={len(timing)} csv=c:\\move.csv']
     return lines, timing, replay
 
@@ -155,6 +157,57 @@ def write_fixture(root, stem, lines, timing, replay):
 
 
 class ReplayTimingTests(unittest.TestCase):
+    def test_pacing_evidence_is_required_for_fresh_runs(self):
+        lines, timing, replay = stationary_fixture()
+        proof = "immersion_timing_pacing: present_samples=656 max_fps_lock=0 vsync_frames=0 vulkan_frames=0"
+        self.assertEqual(replay_timing.parse_log_lines(lines)["pacing"]["present_samples"], 656)
+        for replacement, message in (
+            ("", "missing frame pacing evidence"),
+            (proof.replace("max_fps_lock=0", "max_fps_lock=60"), "FPS lock active"),
+            (proof.replace("vsync_frames=0", "vsync_frames=1"), "VSync active"),
+            (proof.replace("present_samples=656", "present_samples=655"), "sample count"),
+            (proof.replace("vulkan_frames=0", "vulkan_frames=1"), "backend counts"),
+            (proof.replace("max_fps_lock=0", "max_fps_lock=off"), "malformed"),
+        ):
+            with self.subTest(replacement=replacement), self.assertRaisesRegex(ValueError, message):
+                replay_timing.parse_log_lines([line.replace(proof, replacement) for line in lines])
+
+        historical = [line.replace(proof, "") for line in lines]
+        with tempfile.TemporaryDirectory() as directory:
+            log, timing_path, replay_path = write_fixture(Path(directory), "replay", historical, timing, replay)
+            with self.assertRaisesRegex(ValueError, "missing frame pacing evidence"):
+                replay_timing.load_run(log, timing_path, replay_path)
+            run = replay_timing.load_run(log, timing_path, replay_path, allow_historical=True)
+            self.assertIsNone(run["log"]["pacing"])
+            with self.assertRaisesRegex(ValueError, "row counts"):
+                replay_timing.validate_records(historical, timing[:-1], replay,
+                                               timing_path, replay_path, allow_historical=True)
+
+        with self.assertRaisesRegex(ValueError, "exactly one immersion_timing_pacing"):
+            replay_timing.parse_log_lines([proof, *lines])
+        with self.assertRaisesRegex(ValueError, "pacing evidence outside"):
+            replay_timing.parse_log_lines([proof, *historical])
+        capped = [line.replace("max_fps_lock=0", "max_fps_lock=60") for line in lines]
+        with self.assertRaisesRegex(ValueError, "FPS lock active"):
+            replay_timing.parse_log_lines(capped, allow_historical=True)
+
+    def test_native_vulkan_requires_actual_swapchain_modes(self):
+        base, *_ = stationary_fixture()
+        lines = [line.replace("vulkan_frames=0", "vulkan_frames=656") for line in base]
+        mailbox = ("R5VK game vkwsi: swapchain 1280x720 VK_FORMAT_B8G8R8A8_UNORM "
+                   "VK_PRESENT_MODE_MAILBOX_KHR images=3 retired=0")
+        fifo = mailbox.replace("MAILBOX", "FIFO")
+        timing_index = next(i for i, line in enumerate(lines) if "immersion_timing: done" in line)
+        self.assertEqual(replay_timing.parse_log_lines([mailbox, *lines])["pacing"]["vulkan_modes"],
+                         ["VK_PRESENT_MODE_MAILBOX_KHR"])
+        for capture, message in (
+            (lines, "missing initial Vulkan present mode"),
+            ([fifo, *lines], "capped or unknown"),
+            ([mailbox, *lines[:timing_index], fifo, *lines[timing_index:]], "capped or unknown"),
+        ):
+            with self.subTest(message=message), self.assertRaisesRegex(ValueError, message):
+                replay_timing.parse_log_lines(capture)
+
     def test_stationary_measured_fixture(self):
         lines, timing, replay = stationary_fixture()
         with tempfile.TemporaryDirectory() as directory:
