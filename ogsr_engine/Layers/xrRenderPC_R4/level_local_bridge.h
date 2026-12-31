@@ -113,6 +113,7 @@ constexpr uint32_t kNoVolume = 0xFFFFFFFFu;
 constexpr uint32_t kDepthScaleBits = 0x3f800054u;
 constexpr uint32_t kDepthBiasBits = 0xb851b717u;
 
+// Expected spot/omni accumulation pixel shader name.
 inline const char* wantPs(bool omni) noexcept
 {
     return omni ? "accum_omni_normal" : "accum_spot_normal";

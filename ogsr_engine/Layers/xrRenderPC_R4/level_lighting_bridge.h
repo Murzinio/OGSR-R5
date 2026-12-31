@@ -147,6 +147,7 @@ constexpr uint32_t kMaxLights = 1024u;
 // Receipt words are logged in contiguous chunks of 16, only the last shorter.
 constexpr size_t kChunkWords = 16u;
 
+// Bridge state: switch arms, view capture and generation guards.
 struct State
 {
     bool parsed = false;
@@ -165,6 +166,7 @@ struct State
     uint32_t firstMainGenDone = 0;     // generation whose first main view was accepted
 };
 
+// The process-wide lighting producer state.
 inline State& state()
 {
     static State s;
@@ -376,6 +378,7 @@ inline bool enabled()
     return state().enabled;
 }
 
+// Armed and not failed.
 inline bool active()
 {
     if (!state().parsed)
@@ -384,6 +387,7 @@ inline bool active()
     return s.enabled && !s.failed;
 }
 
+// True once the run has failed loudly.
 inline bool failed()
 {
     return state().failed;
@@ -526,6 +530,7 @@ inline void onLevelLoad()
     s.firstMainGenDone = 0;
 }
 
+// Cancels the view and resets the first-main marker on unload.
 inline void onLevelUnload()
 {
     State& s = state();

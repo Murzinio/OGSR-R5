@@ -84,6 +84,7 @@ constexpr uint32_t kMaxDraws = 4096u;
 constexpr uint32_t kMaxGeometry = 4096u;
 // Replica bounds mirrored from the level_skin and shadow mesh producers.
 constexpr uint32_t kMaxRows = 65536u;
+// Replica index-count bound mirrored with the row bound.
 constexpr uint32_t kMaxIndices = 3145728u;
 
 // Real replica identity of one rigid single part: the reference-counted
@@ -96,11 +97,13 @@ struct RigidMeshKey
     uint32_t rows = 0;
     uint32_t indexCount = 0;
 
+    // Same blocks and sizes.
     friend bool operator==(const RigidMeshKey&, const RigidMeshKey&) = default;
 };
 
 struct RigidMeshKeyHash
 {
+    // FNV-1a hash of the replica identity words.
     size_t operator()(const RigidMeshKey& key) const
     {
         uint64_t state = 14695981039346656037ull;
@@ -119,6 +122,7 @@ struct RigidMeshKeyHash
     }
 };
 
+// Resident rigid mesh plus its retained pins.
 struct RigidMeshEntry
 {
     std::shared_ptr<const level_skin::Mesh> mesh;
@@ -129,6 +133,7 @@ struct RigidMeshEntry
     ref_smem<u16> holdIndices;
 };
 
+// Bridge state: switch flags, view harvest, stream, history and mesh cache.
 struct State
 {
     bool parsed = false;        // the exact -level_fx pairing was judged once
@@ -145,12 +150,14 @@ struct State
     std::unordered_map<RigidMeshKey, RigidMeshEntry, RigidMeshKeyHash> meshes;
 };
 
+// The process-wide equipment producer state.
 inline State& state()
 {
     static State s;
     return s;
 }
 
+// Resets the view harvest, keeping the switch state and mesh cache.
 inline void clearView(State& s)
 {
     s.stream = level_skin::Stream{};
@@ -163,6 +170,7 @@ inline void clearView(State& s)
     s.viewRequested = false;
 }
 
+// Poisons the run with one LEVELEQUIP error row.
 inline void fail(const char* token)
 {
     State& s = state();
@@ -205,6 +213,7 @@ inline bool enabled()
     return !state().failed;
 }
 
+// True once the run has failed loudly.
 inline bool failed()
 {
     return state().failed;
@@ -244,6 +253,7 @@ inline void onLevelLoad()
     s.meshes.clear();
 }
 
+// Drops the view, history and mesh cache on unload.
 inline void onLevelUnload()
 {
     State& s = state();

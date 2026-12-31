@@ -23,6 +23,7 @@ namespace level_flare_bridge
 {
 namespace detail
 {
+// CLensFlare with its protected state exposed for the gates.
 struct Access : CLensFlare
 {
     using CLensFlare::bRender;
@@ -36,6 +37,7 @@ struct Access : CLensFlare
     using CLensFlare::vecY;
 };
 
+// Decodes one named DDS flare texture into a noise image.
 inline std::shared_ptr<const level_post_pp::NoiseImage> decode(const char* name)
 {    // Weather sections name it like a shader texture list, often with ".tga".
     string_path fixed, path;
@@ -80,12 +82,14 @@ inline std::shared_ptr<const level_post_pp::NoiseImage> decode(const char* name)
     return image;
 }
 
+// Failure-memory lookups shared by one level.
 inline level_image_cache::Lookups<level_post_pp::NoiseImage>& lookups()
 {
     static level_image_cache::Lookups<level_post_pp::NoiseImage> cache;
     return cache;
 }
 
+// Cached load of one flare texture; failures stick until the level changes.
 inline std::shared_ptr<const level_post_pp::NoiseImage> load(const char* name)
 {
     if (!name || !name[0])

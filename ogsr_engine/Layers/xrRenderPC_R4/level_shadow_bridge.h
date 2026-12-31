@@ -111,11 +111,13 @@ namespace level_shadow_bridge
 namespace detail
 {
 
+// Null-safe exact name match.
 inline bool nameEq(const char* a, const char* b) noexcept
 {
     return a != nullptr && b != nullptr && std::strcmp(a, b) == 0;
 }
 
+// VS name of a pass; null when absent or empty.
 inline const char* vsName(const SPass* pass) noexcept
 {
     const SVS* vs = (pass != nullptr) ? pass->vs._get() : nullptr;
@@ -123,6 +125,7 @@ inline const char* vsName(const SPass* pass) noexcept
     return (raw != nullptr && raw[0] != '\0') ? raw : nullptr;
 }
 
+// PS name of a pass; null when absent or empty.
 inline const char* psName(const SPass* pass) noexcept
 {
     const SPS* ps = (pass != nullptr) ? pass->ps._get() : nullptr;

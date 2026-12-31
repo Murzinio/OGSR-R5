@@ -55,12 +55,14 @@
 
 namespace level_model_images {
 
+// Maximum DDS mip levels decoded.
 constexpr std::uint32_t maxLevels = 15;
 // Largest raw DDS accepted before any decode: 128 MiB of payload plus the
 // 4 B magic, the 124 B DDS header and the 20 B DX10 extension.
 constexpr std::size_t maxRawBytes =
     static_cast<std::size_t>(level_model_surface::maxImageBytes) + 148;
 
+// The process-wide model image cache.
 inline State& state() {
     static State s;
     return s;
@@ -253,6 +255,7 @@ inline bool decodeDds(const std::uint8_t* data, std::size_t size, const std::str
     return level_model_surface::validateImage(out, true) || refuse("validate" + shape);
 }
 
+// Reads and decodes one DDS file into an image.
 inline bool readImage(const char* path, const std::string& key, level_model_surface::Image& image,
     std::string* why, bool expand565) {
     IReader* file = FS.r_open(path);

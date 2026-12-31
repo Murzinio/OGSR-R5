@@ -29,6 +29,7 @@
 
 namespace level_model_harvest {
 
+// Logs one bounded LEVELMODELPASS row.
 inline const char* logFail(const char* psName, const char* token) {
     Msg("LEVELMODELPASS %u %.120s %s", Device.dwFrame, psName != nullptr ? psName : "<noname>",
         token != nullptr ? token : "unknown");

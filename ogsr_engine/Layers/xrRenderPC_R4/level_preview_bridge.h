@@ -31,6 +31,7 @@ struct DrawFailure
     const SPass* pass = nullptr;
     const char* source = nullptr;
 
+    // Omits or fails one draw-input failure.
     void operator()(const char* reason) const
     {
         const auto* vs = pass ? pass->vs._get() : nullptr;
