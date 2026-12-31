@@ -18,6 +18,7 @@ TOLERANCE = 0.0001
 _FLOAT32_MAX = 3.4028234663852886e+38
 
 
+# Coerces sequence to count finite floats, else ValueError.
 def _values(sequence, count, name):
     if isinstance(sequence, (str, bytes)):
         raise ValueError(f'{name} requires {count} floats')
@@ -38,6 +39,7 @@ def _values(sequence, count, name):
     return checked
 
 
+# Transforms a point by a row-major row-vector matrix.
 def _transform(point, matrix):
     x, y, z = point
     return (

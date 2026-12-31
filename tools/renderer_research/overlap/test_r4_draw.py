@@ -25,7 +25,9 @@ other noise
 '''
 
 
+# R4DRAW conversion tests.
 class ExportTests(unittest.TestCase):
+    # Consumers and segments differ per scope in the full BLOCK.
     def test_consumers_and_segments(self):
         grouping, overlap = r4_draw.convert(BLOCK.splitlines())
         lines = [line.split() for line in grouping.splitlines()]
@@ -39,6 +41,7 @@ class ExportTests(unittest.TestCase):
         self.assertEqual(result['pairs'][0]['exact_multiset_matches'], 1)
         self.assertEqual(result['pairs'][1]['fallback_counts']['pip'], {'dynamic_object': 1})
 
+    # Error begin, missing end, doubled block and scope swaps raise.
     def test_rejects_bad_blocks(self):
         cases = [
             BLOCK.replace('R4DRAW begin 42', 'R4DRAW error failed'),
@@ -59,6 +62,7 @@ class ExportTests(unittest.TestCase):
             with self.subTest(case=case), self.assertRaises(ValueError):
                 r4_draw.convert(case.splitlines())
 
+    # CLI writes a fresh output directory; invalid input exits nonzero.
     def test_cli_fresh_directory_and_invalid_input(self):
         script = Path(r4_draw.__file__)
         with tempfile.TemporaryDirectory() as temp:

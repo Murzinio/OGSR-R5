@@ -10,11 +10,15 @@ from analyze import analyze
 HERE = Path(__file__).resolve().parent
 
 
+# Loads the example.json fixture (UTF-8 BOM tolerated).
 def example():
     return json.loads((HERE / 'example.json').read_text(encoding='utf-8-sig'))
 
 
+# Pair-analysis tests over the example fixture.
 class OverlapTests(unittest.TestCase):
+    # Duplicates, fallbacks and unmatched objects are counted exactly
+    # (intersection, exact matches, eligible unmatched).
     def test_duplicates_fallbacks_and_unmatched(self):
         data = example()
         original = copy.deepcopy(data)
@@ -25,6 +29,7 @@ class OverlapTests(unittest.TestCase):
         self.assertEqual(counts['fallback_counts'], {'main': {'unsupported': 1}, 'pip': {'unsupported': 1}})
         self.assertEqual(data, original)
 
+    # A second pair (frame 1, object 99) keeps pair boundaries and sums.
     def test_pair_boundaries_and_sums(self):
         data = example()
         other = copy.deepcopy(data['pairs'][0])
@@ -37,12 +42,15 @@ class OverlapTests(unittest.TestCase):
         self.assertEqual(result['totals']['exact_multiset_matches'], 1)
         self.assertEqual(result['totals']['fallback_counts']['main'], {'unsupported': 2})
 
+    # Empty pairs total zero; an emptied view intersects to zero.
     def test_empty(self):
         self.assertEqual(analyze({'pairs': []})['totals']['exact_multiset_matches'], 0)
         data = example()
         data['pairs'][0]['main'].update(expected_submitted=0, records=[])
         self.assertEqual(analyze(data)['pairs'][0]['unique_object_intersection'], 0)
 
+    # Bad inputs (extra field, missing pairs/pip/records, bad counts)
+    # raise ValueError.
     def test_reject_bad_inputs(self):
         mutations = [
             lambda d: d.update(extra=1),
@@ -68,6 +76,7 @@ class OverlapTests(unittest.TestCase):
             with self.subTest(mutation=mutate), self.assertRaises(ValueError):
                 analyze(data)
 
+    # Reusing a pair across pair_ids raises ValueError.
     def test_reuse_across_pairs(self):
         data = example()
         second = copy.deepcopy(data['pairs'][0])
@@ -79,6 +88,7 @@ class OverlapTests(unittest.TestCase):
         second['pass_family'] = 'another'
         self.assertEqual(len(analyze(data)['pairs']), 2)
 
+    # CLI on a duplicate-key JSON file fails via object_pairs_hook.
     def test_cli_and_duplicate_json_key(self):
         import tempfile
         with tempfile.TemporaryDirectory() as tmp:

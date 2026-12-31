@@ -10,6 +10,7 @@ from test_freeze import archive
 from test_issue import issue_fixture
 
 
+# Two-frame motion fixture (frames 42 and 43).
 def fixture(main_only=False):
     first = issue_fixture(main_only=main_only)
     second = first.replace('begin 42', 'begin 43').replace('end 42', 'end 43')
@@ -17,6 +18,7 @@ def fixture(main_only=False):
     if not main_only:
         first = first.replace('R4SNAP matrix P 3f800000', 'R4SNAP matrix P 40400000', 2)
 
+    # Freeze records of one frame; pip row omitted in main-only mode.
     def records(frame):
         pip = '' if main_only else f'R4FREEZE ok {frame} 0 0 0 0 6\n'
         return pip + f'R4FREEZE ok {frame} 1 0 0 0 6\n'
@@ -25,11 +27,14 @@ def fixture(main_only=False):
             + second + 'R4MOTION end 43\n')
 
 
+# The four archives (frames 42/43, views pip/main).
 def archives():
     return [archive(frame=f, view=v) for f in (42, 43) for v in (0, 1)]
 
 
+# Motion history tests.
 class MotionTests(unittest.TestCase):
+    # Valid history: frames [42,43], Wold/Vold match their priors.
     def test_valid_history(self):
         result = motion.analyze(fixture().splitlines(), archives())
         self.assertEqual(result['frames'], [42, 43])
@@ -39,6 +44,7 @@ class MotionTests(unittest.TestCase):
             self.assertFalse(history['Pold_matches_prior_pip_P'])
             self.assertTrue(history['Pold_matches_prior_main_P'])
 
+    # Projection history compares independently of world history.
     def test_projection_history_comparisons_are_independent(self):
         text = fixture().replace('R4SNAP matrix Pold 3f800000',
                                  'R4SNAP matrix Pold 40400000')
@@ -46,12 +52,15 @@ class MotionTests(unittest.TestCase):
             self.assertTrue(history['Pold_matches_prior_pip_P'])
             self.assertFalse(history['Pold_matches_prior_main_P'])
 
+    # Wold and Vold both edited to 40000000 is reported as mismatch.
     def test_history_mismatch_is_reported(self):
         text = fixture().replace('R4SNAP matrix Wold 3f800000', 'R4SNAP matrix Wold 40000000')
         text = text.replace('R4SNAP matrix Vold 3f800000', 'R4SNAP matrix Vold 40000000')
         self.assertFalse(motion.analyze(text.splitlines(), archives())['history']['pip']['Wold_matches_prior_W'])
         self.assertFalse(motion.analyze(text.splitlines(), archives())['history']['main']['Vold_matches_prior_V'])
 
+    # Wrong end frame, missing begin, extra end and flipped freeze
+    # records raise.
     def test_rejections(self):
         good = fixture()
         cases = [good.replace('R4MOTION end 43', 'R4MOTION end 44'),
@@ -72,6 +81,7 @@ class MotionTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 motion.analyze(good.splitlines(), data)
 
+    # CLI validates the fixture with base.bin archives.
     def test_cli(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)

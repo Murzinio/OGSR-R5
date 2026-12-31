@@ -10,6 +10,7 @@ import r4_draw
 import snapshot
 
 
+# Reconstructs selections and slots from the issue ledger.
 def reconstruct(lines, mode, main_only=False):
     lines = list(lines)
     baseline = issue.analyze(lines, mode, main_only)
@@ -80,6 +81,7 @@ def verify(model):
     return expanded
 
 
+# Reconstructs, verifies, then summarizes opaque and shadow leaves.
 def analyze(lines, mode):
     model = reconstruct(lines, mode)
     verify(model)
@@ -96,6 +98,7 @@ def analyze(lines, mode):
                        for r in model['selections']], 'replay_matches': True}
 
 
+# CLI: reconstructs selections for one log in legacy/ordered mode.
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('log', type=Path)

@@ -25,7 +25,9 @@ R4CAST end 42 6
 '''
 
 
+# Caster summary tests.
 class CasterTests(unittest.TestCase):
+    # Counts are (3 eligible, 2 unique static, 1 intersection, 1 unseen).
     def test_counts_and_view_local_identity(self):
         result = casters.analyze((BLOCK + CAST).splitlines())
         first = result['lists'][0]
@@ -35,6 +37,7 @@ class CasterTests(unittest.TestCase):
         self.assertEqual(result['totals']['fallbacks'], {'unsupported': 2})
         self.assertEqual(result['totals']['unique_static_visual_ids'], 3)
 
+    # Bad begin/end frames, missing end and doubled blocks are rejected.
     def test_bad_blocks(self):
         cases = [
             CAST.replace('begin 42', 'begin 43'),
@@ -63,6 +66,7 @@ class CasterTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             casters.analyze((BLOCK + BLOCK + CAST).splitlines())
 
+    # CLI summarizes the fixture capture.
     def test_cli(self):
         with tempfile.TemporaryDirectory() as temp:
             log = Path(temp) / 'game.log'

@@ -9,17 +9,21 @@ import attachments
 from test_issue import issue_fixture
 
 
+# R4ATTACH record lines for every PROFILE (view, role, format).
 def records():
     return [f'R4ATTACH hash 42 {view} {role} {1024 if role.startswith("sun") else 1920} '
             f'{1024 if role.startswith("sun") else 1080} {fmt} 0123456789abcdef'
             for view, role, fmt in attachments.PROFILE]
 
 
+# Full fixture: issue ledger plus the 14 attachment records.
 def fixture(mode='legacy'):
     return issue_fixture(mode) + '\n'.join(records()) + '\n'
 
 
+# Attachment profile tests.
 class AttachmentTests(unittest.TestCase):
+    # Both modes validate: frame 42, 14 attachments, first FNV matches.
     def test_valid_modes_and_output(self):
         for mode in ('legacy', 'ordered'):
             result = attachments.analyze(fixture(mode).splitlines(), mode)
@@ -29,6 +33,8 @@ class AttachmentTests(unittest.TestCase):
             self.assertEqual(result['attachments'][8]['format'], 34)
             self.assertTrue(result['scopes'])
 
+    # Missing, duplicated, reordered, error and truncated records are
+    # rejected.
     def test_rejections(self):
         good = fixture()
         rows = records()
@@ -49,6 +55,7 @@ class AttachmentTests(unittest.TestCase):
             with self.subTest(case=case[-150:]), self.assertRaises(ValueError):
                 attachments.analyze(case.splitlines(), 'legacy')
 
+    # CLI validates the fixture log in legacy mode.
     def test_cli(self):
         with tempfile.TemporaryDirectory() as temp:
             path = Path(temp) / 'log'

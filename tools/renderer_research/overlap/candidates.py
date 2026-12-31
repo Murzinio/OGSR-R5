@@ -10,12 +10,14 @@ import selection
 import snapshot
 
 
+# Decodes big-endian binary32 hex words to floats.
 def floats(words):
     if any(not snapshot.HEX.fullmatch(w) for w in words):
         raise ValueError('malformed binary32 word')
     return [struct.unpack('>f', bytes.fromhex(w))[0] for w in words]
 
 
+# Collects per-scope bounds boxes from renderer log lines.
 def boxes(lines):
     result = {}
     pending = None
@@ -43,6 +45,8 @@ def boxes(lines):
     return result
 
 
+# Freezes candidates: reconstructs the selection, verifies the ledger
+# and gathers reference bounds.
 def freeze(lines):
     lines = list(lines)
     model = selection.reconstruct(lines, 'legacy')
@@ -105,6 +109,7 @@ def verify_geometry(blob, frame, reference):
         for axis, sign in ((0, 1), (0, -1), (1, 1), (1, -1), (2, -1)):
             planes.append([w + sign*x for w, x in zip(columns[3], columns[axis])])
 
+        # Support of a plane over a box: the maximizing corner's value.
         def support(plane, box):
             # One corner maximizes the plane equation over this whole box.
             return plane[3] + sum(plane[i] * box[i + (3 if plane[i] > 0 else 0)]
@@ -116,6 +121,7 @@ def verify_geometry(blob, frame, reference):
             raise ValueError('packed geometry disagrees with corner test for ' + name)
 
 
+# CLI: freezes one log into the destination candidate file.
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('log', type=Path)
