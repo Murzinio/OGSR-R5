@@ -1,5 +1,5 @@
 #pragma once
-// N5 M2: shared LEVELLIFE telemetry formatting for the native live path.
+// Shared LEVELLIFE telemetry formatting for the native live path.
 // Single owner of the line shape so xrRenderPC_R4 (r4_loader.cpp) and
 // xrRenderDX10 (dx10HW.cpp) emit byte-identical markers. Every call is
 // gated on r5::liveStaticMode() here; no new switch, no other mode logs.
