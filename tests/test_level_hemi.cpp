@@ -38,13 +38,14 @@ constexpr uint32_t kMask = 1;
 constexpr uint32_t kLmap = 2;
 constexpr uint32_t kBark = 4;
 
+// Test helper: clears the surface, level and texture catalogs.
 void ResetCatalogs()
 {
     level_surface::instance() = level_surface::Catalog{};
     level_catalog::instance() = level_catalog::Catalog{};
     level_texture::instance() = level_texture::Catalog{};
 }
-
+// Test helper: appends a vertex element and returns its index.
 uint32_t AddElement(VertexLayout& layout, ElementType type, ElementUsage usage, uint8_t usageIndex, uint16_t offset)
 {
     const uint32_t index = layout.elementCount++;
@@ -74,6 +75,7 @@ VertexLayout LightmapLayout(ElementType uv1Type = ElementType::Short2, uint16_t 
     return layout;
 }
 
+// Static layout with a second UV1 element for the alias check.
 VertexLayout LightmapLayoutWithSecondUv1(ElementType uv1Type = ElementType::Short2, uint16_t uv1Offset = 28)
 {
     VertexLayout layout = LightmapLayout(uv1Type, uv1Offset);
@@ -196,6 +198,7 @@ void SetupPlainScene(Kind kind = Kind::Base, uint16_t uv0Offset = 24)
     SetupScene({"base", "mask"}, {{}, {kBase, kMask}}, StaticLayout(uv0Offset), 0, kind);
 }
 
+// Test helper: minimal valid draw with 8 vertices and 12 indices.
 Draw MakeDraw()
 {
     Draw d{};
@@ -212,6 +215,7 @@ Draw MakeDraw()
     return d;
 }
 
+// Test helper: source enum as an integer.
 uint32_t AsUint(Source source)
 {
     return static_cast<uint32_t>(source);

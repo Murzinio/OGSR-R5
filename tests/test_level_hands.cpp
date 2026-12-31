@@ -50,7 +50,7 @@ using level_skin::Stream;
 using level_skin::Vertex;
 
 // --- builders: valid 1W geometry, palettes and hand draws ---
-
+// Valid single-influence geometry with finite positions and unit weights.
 std::shared_ptr<const Mesh> MakeMesh(float bump, uint32_t rows = 3u)
 {
     auto m = std::make_shared<Mesh>();
@@ -72,7 +72,7 @@ std::shared_ptr<const Mesh> MakeMesh(float bump, uint32_t rows = 3u)
     m->ib[2] = rows > 2u ? 2u : 0u;
     return m;
 }
-
+// Identity-ish palette with per-bone translation in row 3.
 std::vector<Bone> MakePalette(uint32_t size, float x)
 {
     std::vector<Bone> palette(size);
@@ -88,7 +88,7 @@ std::vector<Bone> MakePalette(uint32_t size, float x)
     }
     return palette;
 }
-
+// Identity matrix with translation x.
 void MakeMatrix(float m[16], float x)
 {
     for (uint32_t i = 0; i < 16u; ++i)
@@ -99,7 +99,7 @@ void MakeMatrix(float m[16], float x)
     m[12] = x;
     m[15] = 1.0f;
 }
-
+// Hand draw with hashed model/mesh, the given palette, and history off.
 Draw MakeHand(uint32_t slot, uint32_t lifetime, const char* name, uint32_t child,
               const std::shared_ptr<const Mesh>& mesh, uint32_t paletteSize, float x)
 {
@@ -130,7 +130,7 @@ void MakeHudProjection(float p[16])
     p[11] = 1.0f;
     p[14] = -0.005f;
 }
-
+// Identity world view-projection.
 void MakeWorldVp(float p[16])
 {
     for (uint32_t i = 0; i < 16u; ++i)
@@ -140,7 +140,7 @@ void MakeWorldVp(float p[16])
     p[10] = 1.0f;
     p[15] = 1.0f;
 }
-
+// 64x64 view with world VP and active hands at the given generation.
 level_view::View MakeView(uint32_t generation)
 {
     level_view::View v{};
@@ -158,7 +158,7 @@ level_view::View MakeView(uint32_t generation)
     MakeHudProjection(v.handsProjection);
     return v;
 }
-
+// Active stream holding the given draws at the given generation.
 Stream MakeStream(std::vector<Draw> draws, uint32_t generation)
 {
     Stream s;
@@ -169,12 +169,12 @@ Stream MakeStream(std::vector<Draw> draws, uint32_t generation)
 }
 
 // --- failure-path assertions with the exact diagnostic token ---
-
+// Bitwise matrix equality.
 bool SameMatrix(const float a[16], const float b[16])
 {
     return std::memcmp(a, b, 16 * sizeof(float)) == 0;
 }
-
+// Bitwise palette equality.
 bool SamePalette(const std::vector<Bone>& a, const std::vector<Bone>& b)
 {
     if (a.size() != b.size())
@@ -206,14 +206,14 @@ bool SamePalette(const std::vector<Bone>& a, const std::vector<Bone>& b)
 
 constexpr uint64_t kRefOffsetBasis = 14695981039346656037ULL;
 constexpr uint64_t kRefPrime = 1099511628211ULL;
-
+// Bit pattern of a float.
 uint32_t FloatBits(float v)
 {
     uint32_t bits = 0;
     std::memcpy(&bits, &v, sizeof(bits));
     return bits;
 }
-
+// Independent FNV-1a hash over explicit little-endian words.
 struct RefHash
 {
     uint64_t state = kRefOffsetBasis;
@@ -269,7 +269,7 @@ std::vector<uint32_t> ExpectedReceipt(const Stream& s)
     }
     return words;
 }
-
+// FNV digest of the expected receipt words.
 uint64_t ExpectedDigest(const Stream& s)
 {
     RefHash h;

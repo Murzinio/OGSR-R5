@@ -170,7 +170,7 @@ uint64_t Fnv1a64HashBytes(const void* data, size_t size)
     }
     return state;
 }
-
+// Test helper: folds one little-endian word into the FNV-1a hash.
 void Fnv1a64UpdateU32(uint64_t& state, uint32_t v)
 {
     constexpr uint64_t kPrime = 1099511628211ULL;

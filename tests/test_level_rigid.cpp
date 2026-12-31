@@ -29,6 +29,7 @@ using level_rigid::Vertex;
 constexpr uint64_t kRefOffsetBasis = 14695981039346656037ULL;
 constexpr uint64_t kRefPrime = 1099511628211ULL;
 
+// Independent FNV-1a 64 reference over raw bytes.
 uint64_t RefFnv1a64(const void* data, size_t size)
 {
     uint64_t state = kRefOffsetBasis;
@@ -43,6 +44,7 @@ uint64_t RefFnv1a64(const void* data, size_t size)
     return state;
 }
 
+// Independent FNV-1a 64 reference folding in one little-endian word.
 void RefFnv1a64Word(uint64_t& state, uint32_t v)
 {
     for (int i = 0; i < 4; ++i)
@@ -52,6 +54,7 @@ void RefFnv1a64Word(uint64_t& state, uint32_t v)
     }
 }
 
+// Independent digest reference over receipt words.
 uint64_t RefDigest(const std::vector<uint32_t>& words)
 {
     uint64_t state = kRefOffsetBasis;
@@ -60,6 +63,7 @@ uint64_t RefDigest(const std::vector<uint32_t>& words)
     return state;
 }
 
+// Independent mesh hash reference over vertex positions, normals and indices.
 uint64_t RefMeshHash(const Draw& d)
 {
     uint64_t state = kRefOffsetBasis;
@@ -90,6 +94,7 @@ uint64_t RefMeshHash(const Draw& d)
     return state;
 }
 
+// Test helper: bit pattern of a float.
 uint32_t FloatBits(float v)
 {
     uint32_t bits = 0;
@@ -97,11 +102,13 @@ uint32_t FloatBits(float v)
     return bits;
 }
 
+// Test helper: exact bitwise equality of two matrices.
 bool SameMatrix(const float a[16], const float b[16])
 {
     return std::memcmp(a, b, 16 * sizeof(float)) == 0;
 }
 
+// Test helper: matrix with all entries set to x.
 void MakeMatrix(float m[16], float x)
 {
     for (uint32_t i = 0; i < 16u; ++i)
@@ -110,6 +117,7 @@ void MakeMatrix(float m[16], float x)
     m[15] = 1.0f;
 }
 
+// Test helper: vertex with fixed position, normal and zero padding.
 void FillVertex(Vertex& v)
 {
     v.position[0] = 1.0f;
@@ -147,6 +155,7 @@ Draw MakeDraw(uint32_t object, uint32_t lifetime, const char* model, uint32_t ch
     return d;
 }
 
+// Test helper: stream with the given generation, draws and active flag.
 Stream MakeStream(uint32_t generation, std::vector<Draw> draws, bool active)
 {
     Stream s;
