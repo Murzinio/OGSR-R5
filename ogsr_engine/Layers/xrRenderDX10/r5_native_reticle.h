@@ -626,7 +626,10 @@ public:
             cb.screen_res[2] = 1.f / static_cast<float>(width);
             cb.screen_res[3] = 1.f / static_cast<float>(height);
             cb.misc_params[1] = 0.f; // lens mask removed; lens_circle stays zeroed (ABI)
-            cb.misc_params[2] = pipScope ? 1.f : 0.f;
+            // Upstream element_2 always binds s_prev_frame (the main scene
+            // combine), so the scope back image exists without any PiP
+            // target: t_scope falls back to the scene copy below.
+            cb.misc_params[2] = 1.f;
             cb.misc_params[3] = hasBase[i] ? 1.f : 0.f;
             cb.r5_domain[0] = displayExposure;
             // c13 carries the display-domain scope grade for generic draws.
@@ -662,10 +665,11 @@ public:
             srv.Texture2D.MipLevels = baseTexMips[i];
             device->CreateShaderResourceView(baseTexRes[i], &srv, cpuBase);
 
-            // t1 = t_scope (fallback texture if pipScope absent)
-            srv.Format = pipScope ? targetFormat : DXGI_FORMAT_R8G8B8A8_UNORM;
+            // t1 = t_scope: the PiP scope when present, else the main scene
+            // copy as upstream s_prev_frame (element_2 generic combine).
+            srv.Format = targetFormat;
             srv.Texture2D.MipLevels = 1;
-            device->CreateShaderResourceView(pipScope ? pipScope : fallbackTex_.Get(),
+            device->CreateShaderResourceView(pipScope ? pipScope : slot.sceneCopy.Get(),
                 &srv, offsetCpu(cpuBase, srvStride_, 1));
 
             // t2 = t_scene

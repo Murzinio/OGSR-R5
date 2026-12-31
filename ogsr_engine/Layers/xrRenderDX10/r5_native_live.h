@@ -3199,7 +3199,15 @@ private:
         const D3D12_CPU_DESCRIPTOR_HANDLE mainColorRtv = offset(
             slot.rtvHeap->GetCPUDescriptorHandleForHeapStart(),
             slot.rtvStride, 1);
-        const float lensExposure = 0.f;
+        const D3D12_CPU_DESCRIPTOR_HANDLE mainDepthDsv = slot.dsvHeap
+            ? offset(slot.dsvHeap->GetCPUDescriptorHandleForHeapStart(),
+                slot.dsvStride, 0)
+            : D3D12_CPU_DESCRIPTOR_HANDLE{};
+        // The compiled upstream reticle PS is display-domain: it needs the
+        // grade exposure this frame actually uses, as recordLens passed
+        // before the removal. Hardcoding 0 made R4Reticle::usable reject
+        // every draw (no_display_exposure) and fell back to generic.
+        const float lensExposure = main.gradeExposureScale;
         D3D12_RESOURCE_BARRIER thermalBarriers[2]{};
         if (main.thermal.valid)
         {
@@ -3216,7 +3224,10 @@ private:
             mainView->width, mainView->height,
             mainView->reticle, main.color.Get(), mainColorRtv,
             pipScope, pipWidth, pipHeight, pipSampling,
-            lensExposure, scopeGrade(*mainView));
+            lensExposure, scopeGrade(*mainView),
+            (main.depth && slot.dsvHeap) ? mainDepthDsv : D3D12_CPU_DESCRIPTOR_HANDLE{});
+        if (SUCCEEDED(recorded))
+            main.lensExposure = lensExposure;
         if (main.thermal.valid)
         {
             reticle_.thermalInputs({});
