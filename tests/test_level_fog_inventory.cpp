@@ -5,8 +5,11 @@
 
 namespace
 {
+// Append raw fixture bytes without interpreting them.
 void put(std::string& s, const void* p, std::size_t n) { s.append(static_cast<const char*>(p), n); }
+// Append an inventory count in the loader's 32-bit format.
 void putU32(std::string& s, std::uint32_t v) { put(s, &v, sizeof(v)); }
+// Append a profile, transform and obstacle payload in inventory order.
 void putVolume(std::string& s, const char* profile, float x, std::uint32_t obstacles)
 {
     s += profile;
@@ -22,6 +25,7 @@ void putVolume(std::string& s, const char* profile, float x, std::uint32_t obsta
 }
 } // namespace
 
+// Skip each volume's obstacle records so the next profile and transform stay aligned.
 TEST(LevelFogInventory, StepsOverObstaclesToTheNextVolume)
 {
     std::string s;
@@ -37,6 +41,7 @@ TEST(LevelFogInventory, StepsOverObstaclesToTheNextVolume)
     CHECK_EQ(out[2].transform[12], 3.0f);
 }
 
+// A truncated inventory fails parsing but retains every complete volume before the cut.
 TEST(LevelFogInventory, CutFilesKeepOnlyCompleteVolumes)
 {
     std::string s;
@@ -52,6 +57,7 @@ TEST(LevelFogInventory, CutFilesKeepOnlyCompleteVolumes)
     }
 }
 
+// Reject an obstacle count larger than the available record data without emitting the partial volume.
 TEST(LevelFogInventory, HugeObstacleCountIsRejected)
 {
     std::string s;

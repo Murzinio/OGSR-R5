@@ -6,6 +6,7 @@
 #include <vector>
 
 namespace {
+// Run the production validator on a token list and return its diagnostic text.
 std::wstring Why(std::initializer_list<std::wstring_view> args)
 {
     const std::vector<std::wstring_view> list(args);
@@ -13,6 +14,7 @@ std::wstring Why(std::initializer_list<std::wstring_view> args)
 }
 } // namespace
 
+// Return no fault when interactive mode is absent or all required native feature switches are present.
 TEST(LevelInteractiveArgs, AcceptedOrNotAsked)
 {
     CHECK(Why({}).empty());
@@ -20,6 +22,7 @@ TEST(LevelInteractiveArgs, AcceptedOrNotAsked)
     CHECK(Why({L"-n7_interactive", L"-r5_native", L"-level_fx", L"-level_ui"}).empty());
 }
 
+// Report the first repeated, missing or conflicting switch in the interactive argument set.
 TEST(LevelInteractiveArgs, NamesTheFirstFault)
 {
     CHECK(Why({L"-n7_interactive", L"-n7_interactive"}) == L"repeated=-n7_interactive");

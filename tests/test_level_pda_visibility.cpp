@@ -15,7 +15,7 @@
 // dest-alpha-preserving alpha path (exact factors or masked channel), the
 // zero depth write and the non-mutating stencil. One positive and one
 // negative test per gate. No D3D/device/game state.
-// Tests by Muse Spark 1.3 (Meta, T3 Code).
+
 
 namespace {
 
@@ -24,6 +24,7 @@ using namespace level_pda_visibility;
 constexpr float kNaN = std::numeric_limits<float>::quiet_NaN();
 constexpr float kInf = std::numeric_limits<float>::infinity();
 
+// Supply finite stock PDA values with optional effect branches disabled.
 Params GoodParams() {
     Params p{};
     p.pdaX = 0.5f;
@@ -34,6 +35,7 @@ Params GoodParams() {
     return p;
 }
 
+// Supply the stock RGB blend and destination-alpha preservation state.
 BlendProof GoodBlend() {
     BlendProof b{};
     b.blendEnable = true;
@@ -48,6 +50,7 @@ BlendProof GoodBlend() {
     return b;
 }
 
+// Supply read-only depth and a stencil state that leaves stencil values unchanged.
 DepthProof GoodDepth() {
     DepthProof d{};
     d.writeZero = true;
@@ -55,6 +58,7 @@ DepthProof GoodDepth() {
     return d;
 }
 
+// Call the visibility proof with stock defaults for every gate the fixture does not override.
 bool Proven(const Params& p, const BlendProof& b, const DepthProof& d, Reason& out,
     std::string_view vs = kVsName, std::string_view ps = kPsName,
     Skeleton skeleton = Skeleton::kRigidSingle, std::uint32_t influences = 0u,
@@ -66,12 +70,14 @@ bool Proven(const Params& p, const BlendProof& b, const DepthProof& d, Reason& o
 
 using namespace level_pda_visibility;
 
+// The exact stock PDA vertex and pixel shader names qualify for native visibility.
 TEST(LevelPda, PairExactPasses) {
     Reason r = Reason::kNotPdaPair;
     CHECK(Proven(GoodParams(), GoodBlend(), GoodDepth(), r));
     CHECK(r == Reason::kOk);
 }
 
+// Replacing either stage reports kNotPdaPair even when the remaining state qualifies.
 TEST(LevelPda, PairWrongFails) {
     Reason r = Reason::kOk;
     CHECK(!Proven(GoodParams(), GoodBlend(), GoodDepth(), r, "model_def_lq_0", kPsName));
@@ -86,12 +92,14 @@ TEST(LevelPda, PairWrongFails) {
     CHECK(isPdaPair(kVsName, kPsName));
 }
 
+// The stock single rigid draw satisfies the geometry proof.
 TEST(LevelPda, RigidSinglePasses) {
     Reason r = Reason::kOk;
     CHECK(Proven(GoodParams(), GoodBlend(), GoodDepth(), r));
     CHECK(r == Reason::kOk);
 }
 
+// A nonskeleton or non-rigid visual reports kNotRigid even with zero skin influences.
 TEST(LevelPda, NonRigidFails) {
     // Zero influences alone (any non-skeleton visual) must not pass.
     Reason r = Reason::kOk;
@@ -103,6 +111,7 @@ TEST(LevelPda, NonRigidFails) {
     CHECK(r == Reason::kNotRigid);
 }
 
+// A rigid draw without skin influences satisfies the geometry proof.
 TEST(LevelPda, InfluencesZeroPasses) {
     Reason r = Reason::kOk;
     CHECK(Proven(GoodParams(), GoodBlend(), GoodDepth(), r, kVsName, kPsName,
@@ -110,6 +119,7 @@ TEST(LevelPda, InfluencesZeroPasses) {
     CHECK(r == Reason::kOk);
 }
 
+// One or four skin influences report kInfluences even for a rigid visual.
 TEST(LevelPda, InfluencesNonzeroFails) {
     Reason r = Reason::kOk;
     CHECK(!Proven(GoodParams(), GoodBlend(), GoodDepth(), r, kVsName, kPsName,
@@ -120,6 +130,7 @@ TEST(LevelPda, InfluencesNonzeroFails) {
     CHECK(r == Reason::kInfluences);
 }
 
+// A pass without hull or domain stages satisfies the stock-pair proof.
 TEST(LevelPda, HullDomainAbsentPasses) {
     Reason r = Reason::kOk;
     CHECK(Proven(GoodParams(), GoodBlend(), GoodDepth(), r, kVsName, kPsName,
@@ -127,6 +138,7 @@ TEST(LevelPda, HullDomainAbsentPasses) {
     CHECK(r == Reason::kOk);
 }
 
+// A tessellated pass reports kHullDomain even with the stock shader names.
 TEST(LevelPda, HullDomainPresentFails) {
     Reason r = Reason::kOk;
     CHECK(!Proven(GoodParams(), GoodBlend(), GoodDepth(), r, kVsName, kPsName,
@@ -134,6 +146,7 @@ TEST(LevelPda, HullDomainPresentFails) {
     CHECK(r == Reason::kHullDomain);
 }
 
+// Finite PDA parameters satisfy the parameter proof.
 TEST(LevelPda, FiniteParamsPass) {
     Reason r = Reason::kOk;
     Params p = GoodParams();
@@ -144,6 +157,7 @@ TEST(LevelPda, FiniteParamsPass) {
     CHECK(r == Reason::kOk);
 }
 
+// Nonfinite material parameters report kParamsNotFinite before branch evaluation.
 TEST(LevelPda, NonFiniteParamsFail) {
     Reason r = Reason::kOk;
     Params p = GoodParams();
@@ -164,6 +178,7 @@ TEST(LevelPda, NonFiniteParamsFail) {
     CHECK(r == Reason::kParamsNotFinite);
 }
 
+// A zero vision mode leaves the stock visibility path eligible.
 TEST(LevelPda, VisionZeroPasses) {
     Reason r = Reason::kOk;
     Params p = GoodParams();
@@ -172,6 +187,7 @@ TEST(LevelPda, VisionZeroPasses) {
     CHECK(r == Reason::kOk);
 }
 
+// Active vision values report kVisionActive instead of using the stock path.
 TEST(LevelPda, VisionActiveFails) {
     Reason r = Reason::kOk;
     Params p = GoodParams();
@@ -183,6 +199,7 @@ TEST(LevelPda, VisionActiveFails) {
     CHECK(r == Reason::kVisionActive);
 }
 
+// Inactive loading-branch inputs leave both tested parameter sets eligible.
 TEST(LevelPda, LoadingBranchOffPasses) {
     Reason r = Reason::kOk;
     Params p = GoodParams();
@@ -196,6 +213,7 @@ TEST(LevelPda, LoadingBranchOffPasses) {
     CHECK(r == Reason::kOk);
 }
 
+// Inputs that select the loading branch report kLoadingBranch.
 TEST(LevelPda, LoadingBranchOnFails) {
     Reason r = Reason::kOk;
     Params p = GoodParams();
@@ -209,6 +227,7 @@ TEST(LevelPda, LoadingBranchOnFails) {
     CHECK(r == Reason::kLoadingBranch);
 }
 
+// Disabled drop effects leave the stock path eligible.
 TEST(LevelPda, DropsOffPasses) {
     Reason r = Reason::kOk;
     Params p = GoodParams();
@@ -217,6 +236,7 @@ TEST(LevelPda, DropsOffPasses) {
     CHECK(r == Reason::kOk);
 }
 
+// Active drop effects report kDropsActive.
 TEST(LevelPda, DropsOnFails) {
     Reason r = Reason::kOk;
     Params p = GoodParams();
@@ -225,12 +245,14 @@ TEST(LevelPda, DropsOnFails) {
     CHECK(r == Reason::kDropsActive);
 }
 
+// With alpha-to-coverage disabled, the stock blend state qualifies.
 TEST(LevelPda, CoverageOffPasses) {
     Reason r = Reason::kOk;
     CHECK(Proven(GoodParams(), GoodBlend(), GoodDepth(), r));
     CHECK(r == Reason::kOk);
 }
 
+// Enabling alpha-to-coverage reports kCoverage.
 TEST(LevelPda, CoverageOnFails) {
     Reason r = Reason::kOk;
     BlendProof b = GoodBlend();
@@ -239,12 +261,14 @@ TEST(LevelPda, CoverageOnFails) {
     CHECK(r == Reason::kCoverage);
 }
 
+// The stock RGB blend equation qualifies together with the other state proofs.
 TEST(LevelPda, RgbBlendExactPasses) {
     Reason r = Reason::kOk;
     CHECK(Proven(GoodParams(), GoodBlend(), GoodDepth(), r));
     CHECK(r == Reason::kOk);
 }
 
+// Changing the RGB factors or operation reports kRgbBlend.
 TEST(LevelPda, RgbBlendWrongFails) {
     Reason r = Reason::kOk;
     BlendProof b = GoodBlend();
@@ -265,12 +289,14 @@ TEST(LevelPda, RgbBlendWrongFails) {
     CHECK(r == Reason::kRgbBlend);
 }
 
+// The stock alpha blend factors preserve destination alpha and qualify.
 TEST(LevelPda, AlphaFactorsPass) {
     Reason r = Reason::kOk;
     CHECK(Proven(GoodParams(), GoodBlend(), GoodDepth(), r));
     CHECK(r == Reason::kOk);
 }
 
+// With alpha writes masked, the tested alpha factors do not prevent qualification.
 TEST(LevelPda, AlphaMaskedPasses) {
     Reason r = Reason::kOk;
     BlendProof b = GoodBlend();
@@ -282,6 +308,7 @@ TEST(LevelPda, AlphaMaskedPasses) {
     CHECK(r == Reason::kOk);
 }
 
+// An alpha-writing blend that cannot preserve destination alpha reports kAlphaPreserve.
 TEST(LevelPda, AlphaWrongFails) {
     Reason r = Reason::kOk;
     BlendProof b = GoodBlend();
@@ -298,12 +325,14 @@ TEST(LevelPda, AlphaWrongFails) {
     CHECK(r == Reason::kAlphaPreserve);
 }
 
+// The stock depth state qualifies while depth writes are disabled.
 TEST(LevelPda, DepthNoWritePasses) {
     Reason r = Reason::kOk;
     CHECK(Proven(GoodParams(), GoodBlend(), GoodDepth(), r));
     CHECK(r == Reason::kOk);
 }
 
+// Enabling depth writes reports kDepthWrite.
 TEST(LevelPda, DepthWriteFails) {
     Reason r = Reason::kOk;
     DepthProof d = GoodDepth();
@@ -312,12 +341,14 @@ TEST(LevelPda, DepthWriteFails) {
     CHECK(r == Reason::kDepthWrite);
 }
 
+// A stencil state that leaves stencil values unchanged qualifies.
 TEST(LevelPda, StencilCleanPasses) {
     Reason r = Reason::kOk;
     CHECK(Proven(GoodParams(), GoodBlend(), GoodDepth(), r));
     CHECK(r == Reason::kOk);
 }
 
+// A stencil operation that can change the stored value reports kStencilMutates.
 TEST(LevelPda, StencilMutatingFails) {
     Reason r = Reason::kOk;
     DepthProof d = GoodDepth();
@@ -326,6 +357,7 @@ TEST(LevelPda, StencilMutatingFails) {
     CHECK(r == Reason::kStencilMutates);
 }
 
+// Check that diagnostic text is available for every result of the visibility proof.
 TEST(LevelPda, ReasonNamesCoverAll) {
     CHECK(std::string_view(reasonName(Reason::kOk)) == "ok");
     CHECK(std::string_view(reasonName(Reason::kNotRigid)) == "not_rigid");

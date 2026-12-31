@@ -18,13 +18,13 @@
 
 namespace {
 using namespace level_temporal;
-
+// Expand each scalar fixture color to three equal channels.
 std::vector<float> Gray(std::initializer_list<float> v) {
     std::vector<float> out;
     for (float f : v) { out.push_back(f); out.push_back(f); out.push_back(f); }
     return out;
 }
-
+// Bind the current and history buffers to a default temporal input for the requested size.
 Input Base(const std::vector<float>& cur, const std::vector<float>& hist, int w, int h) {
     Input in{};
     in.current = cur.data();
@@ -39,7 +39,7 @@ Input Base(const std::vector<float>& cur, const std::vector<float>& hist, int w,
     in.historyGeneration = 1;
     return in;
 }
-
+// A still, valid history blends each pixel to the expected weighted value.
 TEST(LevelTemporal, StillPixelBlendsHistoryExactly) {
     const auto cur = Gray({10.f, 20.f});
     const auto hist = Gray({10.f, 20.f});
@@ -52,7 +52,7 @@ TEST(LevelTemporal, StillPixelBlendsHistoryExactly) {
     CHECK(std::fabs(out[0] - 10.f) < 1e-5f);
     CHECK(std::fabs(out[3] - 20.f) < 1e-5f);
 }
-
+// Without warm history, copy the current frame and report no history use.
 TEST(LevelTemporal, WarmupFrameReturnsCurrentWithoutHistory) {
     const auto cur = Gray({5.f, 7.f});
     Input in = Base(cur, cur, 2, 1);
@@ -67,7 +67,7 @@ TEST(LevelTemporal, WarmupFrameReturnsCurrentWithoutHistory) {
     CHECK(!used[0] && !used[1]);
     CHECK(std::fabs(out[0] - 5.f) < 1e-5f && std::fabs(out[3] - 7.f) < 1e-5f);
 }
-
+// Map a known pan to its previous pixel, including a pan on the vertical axis.
 TEST(LevelTemporal, PanReprojectsToPreviousPixel) {
     float vel[2] = {0.f, 0.f};
     int px = -1, py = -1;
@@ -82,7 +82,7 @@ TEST(LevelTemporal, PanReprojectsToPreviousPixel) {
     CHECK_EQ(px, 0);
     CHECK_EQ(py, 2);
 }
-
+// During a pan, sample shifted history on interior pixels and keep the current color at the exposed edge.
 TEST(LevelTemporal, PanSamplesShiftedHistory) {
     // History gradient; zero current variation so the clamp keeps history.
     const auto cur = Gray({50.f, 50.f, 50.f, 50.f});
@@ -100,7 +100,7 @@ TEST(LevelTemporal, PanSamplesShiftedHistory) {
     CHECK(!used[0]); // reprojects to x=-1: disoccluded edge falls back
     CHECK(std::fabs(out[0] - 50.f) < 1e-5f);
 }
-
+// Reject history where the old surface is disoccluded and return the current color.
 TEST(LevelTemporal, DisocclusionFallsBackToCurrent) {
     const auto cur = Gray({30.f, 30.f});
     const auto hist = Gray({90.f, 90.f});
@@ -114,7 +114,7 @@ TEST(LevelTemporal, DisocclusionFallsBackToCurrent) {
     CHECK(!used[0] && !used[1]);
     CHECK(std::fabs(out[0] - 30.f) < 1e-5f);
 }
-
+// Reject in-bounds history at HUD/world crossings in both directions while keeping stable neighbors.
 TEST(LevelTemporal, InBoundsHudWorldCrossingsRejectHistoryInBothDirections) {
     const auto cur = Gray({0.f, 8.f, 2.f, 10.f});
     const auto hist = Gray({1.f, 8.f, 2.f, 9.f});
@@ -132,7 +132,7 @@ TEST(LevelTemporal, InBoundsHudWorldCrossingsRejectHistoryInBothDirections) {
     CHECK_EQ(out[3], 8.f); // World at x=1 reprojects to equipment at x=0.
     CHECK_EQ(out[6], 2.f); // Hands at x=2 reproject to world at x=3.
 }
-
+// Matching surface classes retain history and blend to the expected alternating colors.
 TEST(LevelTemporal, StableSurfaceClassesKeepHistory) {
     const auto cur = Gray({0.f, 10.f, 0.f, 10.f, 0.f, 10.f});
     const auto hist = Gray({5.f, 5.f, 5.f, 5.f, 5.f, 5.f});
@@ -150,7 +150,7 @@ TEST(LevelTemporal, StableSurfaceClassesKeepHistory) {
         CHECK(std::fabs(out[i * 3] - (i % 2 == 0 ? 4.625f : 5.375f)) < 1e-5f);
     }
 }
-
+// Use signed NDC jitter differences and zero delta when a jitter sample is absent.
 TEST(LevelTemporal, JitterDeltaUsesNdcSignsAndMagnitude) {
     const Jitter previous{-.25f, -.125f};
     const Jitter current{.25f, .375f};
@@ -162,7 +162,7 @@ TEST(LevelTemporal, JitterDeltaUsesNdcSignsAndMagnitude) {
     CHECK_EQ(missing.x, 0.f);
     CHECK_EQ(missing.y, 0.f);
 }
-
+// Apply jitter compensation to moving world samples while keeping HUD and sky taps stable.
 TEST(LevelTemporal, ResolveCompensatesWorldButPreservesHudAndSky) {
     const auto cur = Gray({1.f, 2.f, 3.f, 4.f, 5.f, 6.f, 7.f, 8.f, 9.f});
     const auto hist = Gray({2.f, 3.f, 4.f, 5.f, 6.f, 7.f, 8.f, 9.f, 8.f});
@@ -204,7 +204,7 @@ TEST(LevelTemporal, ResolveCompensatesWorldButPreservesHudAndSky) {
         in.historyMotionMag = nullptr;
     }
 }
-
+// A zero world velocity keeps the center history tap despite a jitter delta.
 TEST(LevelTemporal, ResolvePreservesZeroWorldVelocity) {
     const auto cur = Gray({1.f, 2.f, 3.f, 4.f, 5.f, 6.f, 7.f, 8.f, 9.f});
     const auto hist = Gray({2.f, 3.f, 4.f, 5.f, 6.f, 7.f, 8.f, 9.f, 8.f});
@@ -220,7 +220,7 @@ TEST(LevelTemporal, ResolvePreservesZeroWorldVelocity) {
     CHECK(resolve(in, out, nullptr, error));
     CHECK_EQ(out[12], 6.f); // Zero motion retains the centre history tap.
 }
-
+// Warm history without surface classifications is refused with temporal_missing_surface.
 TEST(LevelTemporal, WarmHistoryRequiresSurfaceData) {
     const auto cur = Gray({1.f});
     Input in = Base(cur, cur, 1, 1);
@@ -230,7 +230,7 @@ TEST(LevelTemporal, WarmHistoryRequiresSurfaceData) {
     CHECK(!resolve(in, out, nullptr, error));
     CHECK_EQ(error, "temporal_missing_surface");
 }
-
+// Clamp stale history color to the current pixel neighborhood before blending.
 TEST(LevelTemporal, StaleHistoryClampedToNeighbourhood) {
     const auto cur = Gray({10.f, 10.f, 10.f});
     const auto hist = Gray({1000.f, 1000.f, 1000.f});
@@ -241,7 +241,7 @@ TEST(LevelTemporal, StaleHistoryClampedToNeighbourhood) {
     // History clamps to the neighbourhood max (10), so no ghost survives.
     CHECK(std::fabs(out[4] - 10.f) < 1e-5f);
 }
-
+// Refuse history tagged with the wrong jitter phase and report temporal_wrong_jitter_phase.
 TEST(LevelTemporal, WrongJitterPhaseRejected) {
     const auto cur = Gray({1.f});
     Input in = Base(cur, cur, 1, 1);
@@ -252,7 +252,7 @@ TEST(LevelTemporal, WrongJitterPhaseRejected) {
     CHECK(!resolve(in, out.data(), nullptr, error));
     CHECK_EQ(error, "temporal_wrong_jitter_phase");
 }
-
+// Reject history from the previous generation; a warmup after the cut can use current color.
 TEST(LevelTemporal, CutHistoryRejectedByGeneration) {
     const auto cur = Gray({1.f});
     Input in = Base(cur, cur, 1, 1);
@@ -269,7 +269,7 @@ TEST(LevelTemporal, CutHistoryRejectedByGeneration) {
     CHECK(resolve(in, out.data(), nullptr, error));
     CHECK(std::fabs(out[0] - 1.f) < 1e-5f);
 }
-
+// Blend the four known color taps with bilinear weights and retain the expected motion magnitude.
 TEST(LevelTemporal, BilinearHistorySamplesFourKnownTexels) {
     // 3x3 image where current spans [0, 100] so 3x3 clamp never clips history.
     const auto cur = Gray({0.f, 50.f, 100.f,
@@ -305,7 +305,7 @@ TEST(LevelTemporal, BilinearHistorySamplesFourKnownTexels) {
     CHECK(std::fabs(out[12] - expected) < 1e-4f);
     CHECK(std::fabs(outMag[4] - prevMag) < 1e-5f);
 }
-
+// A HUD crossing on any contributing bilinear tap drops history and clears motion output.
 TEST(LevelTemporal, HudCrossingRejectedOnEachOfFourBilinearTaps) {
     const auto cur = Gray({0.f, 0.f, 0.f,
                            0.f, 40.f, 0.f,
@@ -357,7 +357,7 @@ TEST(LevelTemporal, HudCrossingRejectedOnEachOfFourBilinearTaps) {
     CHECK(!used[4]);
     CHECK_EQ(out[12], 40.f);
 }
-
+// Ignore zero-weight taps at the border, but reject subpixel history that extends beyond the picture.
 TEST(LevelTemporal, BorderZeroFractionKeepsHistorySubpixelOobRejects) {
     const auto cur = Gray({10.f, 20.f, 30.f, 40.f});
     const auto hist = Gray({10.f, 20.f, 30.f, 40.f});
@@ -374,7 +374,7 @@ TEST(LevelTemporal, BorderZeroFractionKeepsHistorySubpixelOobRejects) {
     CHECK(resolve(in, out, used, error));
     CHECK(!used[1] && !used[3]);
 }
-
+// Check the bicubic filter at exact and half-texel coordinates with known input colors.
 TEST(LevelTemporal, BicubicFilterCornerCases) {
     // At f = (0, 0), filter returns prev verbatim regardless of neighbours.
     CHECK(std::fabs(smaaBicubicFilter(0.f, 100.f, 0.f, 100.f, 50.f, 17.f, 0.f, 0.f) - 17.f) < 1e-6f);
@@ -385,7 +385,7 @@ TEST(LevelTemporal, BicubicFilterCornerCases) {
     // Flat region preserves prev.
     CHECK(std::fabs(smaaBicubicFilter(7.f, 7.f, 7.f, 7.f, 7.f, 7.f, 0.5f, 0.5f) - 7.f) < 1e-6f);
 }
-
+// At a sky edge, sample velocity from the closest foreground depth at the expected offset.
 TEST(LevelTemporal, ClosestDepthSelectsForegroundVelocityOnSkyEdge) {
     // 3x3: centre (1,1) is sky (id=0, depth=1.0, own velocity=0).
     // Right neighbour (2,1) is closer foliage (id=0x2d55, depth=0.4, vel = 1px right + jitter delta).
@@ -445,7 +445,7 @@ TEST(LevelTemporal, ClosestDepthSelectsForegroundVelocityOnSkyEdge) {
     CHECK(used[4]);
     CHECK(std::fabs(out[4 * 3] - 20.f) < 1e-4f);
 }
-
+// On a camera cut, write current color and retain motion magnitude only for in-frame reprojection.
 TEST(LevelTemporal, CameraCutStoresItsMotionOnlyInsideTheOldPicture) {
     // Two pixels, both moving right by one: the left one comes from outside.
     const auto jump = Gray({.25f, .25f}), next = Gray({.75f, .25f});
@@ -478,7 +478,7 @@ TEST(LevelTemporal, CameraCutStoresItsMotionOnlyInsideTheOldPicture) {
     const std::string_view text(level_temporal_shader::source);
     CHECK(text.find("if (historyValid == 2u)") != std::string_view::npos);
 }
-
+// History weighting stays at its baseline for matching motion and falls as the motion changes.
 TEST(LevelTemporal, MotionMagWeightingAtZeroSmallAndLargeChange) {
     // Zero velocity -> cap 0.925.
     const float v0[2] = {0.f, 0.f};
@@ -499,7 +499,7 @@ TEST(LevelTemporal, MotionMagWeightingAtZeroSmallAndLargeChange) {
     const float mLarge = std::sqrt(5.f * 0.05f);
     CHECK_EQ(computeHistoryWeight(kHistoryWeight, mLarge, 0.f), 0.f);
 }
-
+// Check that the built-in shader source contains the R4 parity filtering and weighting helpers.
 TEST(LevelTemporal, ShaderSourceContainsR4ParityFilter) {
     const std::string_view src(level_temporal_shader::source);
     CHECK(src.find("smaaBicubicFilter") != std::string_view::npos);
@@ -520,7 +520,7 @@ TEST(LevelTemporal, ShaderSourceContainsR4ParityFilter) {
     CHECK(src.find("!isfinite(prevMag) || prevMag < 0.0f") != std::string_view::npos);
     CHECK(src.find("current.a") != std::string_view::npos);
 }
-
+// Use the correct horizontal and vertical fractions on a deliberately asymmetric history pattern.
 TEST(LevelTemporal, BicubicAsymmetricAxisAndFractionPairing) {
     // Distinct cross values (top=10, bottom=90, left=20, right=60, center=50)
     // and asymmetric fractions fx=0.25, fy=0.75 catch swapping (top,bottom)<->(left,right)
@@ -564,7 +564,7 @@ TEST(LevelTemporal, BicubicAsymmetricAxisAndFractionPairing) {
     const float swapped = smaaBicubicFilter(20.f, 60.f, 10.f, 90.f, 50.f, bil, fx, fy);
     CHECK(std::fabs(exact - swapped) > 1.0f);
 }
-
+// Reject taps beyond any border or at extreme velocity and clear the rejected motion output.
 TEST(LevelTemporal, BorderOobAllFourSidesAndHugeVelocity) {
     const auto cur = Gray({10.f, 20.f, 30.f, 40.f});
     const auto hist = Gray({10.f, 20.f, 30.f, 40.f});
@@ -606,7 +606,7 @@ TEST(LevelTemporal, BorderOobAllFourSidesAndHugeVelocity) {
         CHECK_EQ(out[i * 3], cur[i * 3]);
     }
 }
-
+// Check the closest-depth offset for tied candidates, initial depth one and border clamping.
 TEST(LevelTemporal, ClosestDepthTieBreakInitialOneAndBorderClamp) {
     // Initial depth 1.0f: a neighbour at 0.95f beats 1.0f.
     const float d95[9] = {1.f, 1.f, 1.f,
@@ -633,7 +633,7 @@ TEST(LevelTemporal, ClosestDepthTieBreakInitialOneAndBorderClamp) {
     CHECK_EQ(ox, -1);
     CHECK_EQ(oy, -1);
 }
-
+// A nearer HUD neighbor supplies the sampled motion without changing the center's world or sky class.
 TEST(LevelTemporal, WorldAndSkyCentreWithHudClosestNeighbour) {
     // Pins Finding 3 current behaviour (matches unmasked R4 postprocess_taa.ps):
     // When a world/sky pixel (hud=0) sits next to a closer compressed-depth HUD pixel
@@ -687,7 +687,7 @@ TEST(LevelTemporal, WorldAndSkyCentreWithHudClosestNeighbour) {
     CHECK(used[4]);
     CHECK(std::fabs(out[4 * 3] - 20.f) < 1e-4f);
 }
-
+// Read motion history from the nearest previous pixel even while sampling filtered color.
 TEST(LevelTemporal, NonUniformHistoryMotionMagSamplesNearestPrev) {
     // Verify resolve() samples historyMotionMag at nearestPrev (round), not (x,y) or (x0,y0),
     // and verify resolve() uses 0.925f cap and intermediate 0.555f weight directly.
@@ -740,7 +740,7 @@ TEST(LevelTemporal, NonUniformHistoryMotionMagSamplesNearestPrev) {
     CHECK(std::fabs(out[4 * 3] - 5.55f) < 1e-4f);
     (void)cur;
 }
-
+// Invalid reprojection inputs use the current color and clear history use and motion magnitude.
 TEST(LevelTemporal, NonFiniteAndAbsurdInputsDegradeToCurrent) {
     const auto baseCur = Gray({1.f, 2.f, 3.f,
                                4.f, 5.f, 6.f,
@@ -799,7 +799,7 @@ TEST(LevelTemporal, NonFiniteAndAbsurdInputsDegradeToCurrent) {
     auto pmNeg = prevMags; pmNeg[4] = -0.1f;
     checkFallback("pm_neg", baseCur, baseHist, vel, pmNeg);
 }
-
+// Reject reverse HUD crossings and HUD/sky crossings at every contributing history tap.
 TEST(LevelTemporal, HudCrossingRejectedReverseAndSkyAllFourTaps) {
     const auto cur = Gray({0.f, 0.f, 0.f,
                            0.f, 40.f, 0.f,
@@ -842,7 +842,7 @@ TEST(LevelTemporal, HudCrossingRejectedReverseAndSkyAllFourTaps) {
 
 // B1: the display-domain temporal pass and every grade variant compile with both R4 curves,
 // with the engine's compile flags.
-TEST(LevelTemporal, DisplayAndGradeVariantsCompileWithBothCurves)
+TEST(LevelTemporal, DisplayAndGradeVariantsCompileWithBothCurves) // Both tone curves must compile for display and grading.
 {
     const auto compile = [](const std::string& text, const D3D_SHADER_MACRO* defines, const char* entry,
         const char* profile) {

@@ -1,7 +1,8 @@
-// Lead item 257 A. Author: Claude Sonnet 5.6.
+
 #include "mini_test.h"
 #include "../ogsr_engine/Include/level_ambient_seed.h"
 
+// A bare seed selects the default and a decimal seed overrides it. Invalid values leave the last seed intact.
 TEST(LevelAmbientSeed, OnlySeedValuesTurnItOn) {
     uint32_t seed = 7;
     CHECK(level_ambient::parseSwitch("seed", seed));

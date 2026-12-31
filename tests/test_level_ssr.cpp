@@ -1,8 +1,9 @@
-// Reflection pass helpers (level_ssr.h). Author: Claude Opus 5.6.
+
 #include "mini_test.h"
 
 #include "../ogsr_engine/Include/level_ssr.h"
 
+// At each tested divisor, the trace scissor extends at least one bilinear tap beyond each scaled scope edge.
 TEST(LevelSsr, TraceScissorCoversWhatTheCombineReads) {
     const level_ssr::Rect scope{801, 303, 1761, 1141};
     for (const float div : {1.f, 1.5f, 2.f}) {
@@ -15,7 +16,9 @@ TEST(LevelSsr, TraceScissorCoversWhatTheCombineReads) {
     }
 }
 
+// Check exact expanded and clamped trace rectangles at the tested divisors.
 TEST(LevelSsr, TraceScissorExactRectangles) {
+    // Pair a source scope and divisor with the exact expected trace rectangle.
     struct Case { level_ssr::Rect in; float div; level_ssr::Rect out; };
     const level_ssr::Rect full{0, 0, 2560, 1440}, scope{801, 303, 1761, 1141};
     const Case cases[] = {

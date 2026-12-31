@@ -1,5 +1,5 @@
 // Leads 484, 486 and 488: the list of R4 shaders an install can ask for, and the cache file test.
-// Author: Claude Opus 5.6 (claude-opus-5-6).
+
 #include "mini_test.h"
 
 #include "../ogsr_engine/Include/r4_shader_prepare.h"
@@ -20,6 +20,7 @@ namespace prepare = r4_shader_prepare;
 
 namespace
 {
+// Compute the CRC stored beside source and bytecode in cache fixtures.
 std::uint32_t crc(const void* data, std::uint32_t size)
 {
     const auto* p = static_cast<const std::uint8_t*>(data);
@@ -33,6 +34,7 @@ std::uint32_t crc(const void* data, std::uint32_t size)
     return ~out;
 }
 
+// Build a valid cache record before corruption tests change its bytes.
 std::vector<std::uint8_t> cacheFile(std::uint32_t source, const std::vector<std::uint8_t>& code)
 {
     std::vector<std::uint8_t> out(8);
@@ -42,6 +44,7 @@ std::vector<std::uint8_t> cacheFile(std::uint32_t source, const std::vector<std:
     return out;
 }
 
+// Find a job by its shader name, stage extension and skin index.
 bool has(const std::vector<prepare::Job>& jobs, const char* name, const char* ext, int skin)
 {
     return std::any_of(jobs.begin(), jobs.end(),
@@ -49,6 +52,7 @@ bool has(const std::vector<prepare::Job>& jobs, const char* name, const char* ex
 }
 } // namespace
 
+// Schedule the unsuffixed vertex shader and one variant for each supported skin index.
 TEST(R4ShaderPrepare, VertexShadersGetEveryBoneVariant)
 {
     std::vector<prepare::Job> jobs;
@@ -59,6 +63,7 @@ TEST(R4ShaderPrepare, VertexShadersGetEveryBoneVariant)
         CHECK(has(jobs, ("deffer_model_bump-hq_" + std::to_string(skin)).c_str(), "vs", skin));
 }
 
+// Schedule other shader stages once and ignore unrelated filenames.
 TEST(R4ShaderPrepare, OtherStagesOnceAndOtherFilesNever)
 {
     std::vector<prepare::Job> jobs;
@@ -71,6 +76,7 @@ TEST(R4ShaderPrepare, OtherStagesOnceAndOtherFilesNever)
     CHECK(jobs.size() == 5);
 }
 
+// Match the full tessellation variant count and representative names emitted by R4 uber_deffer.
 TEST(R4ShaderPrepare, TessellationNamesAreThoseOfUberDeffer)
 {
     std::vector<prepare::Job> jobs;
@@ -89,6 +95,7 @@ TEST(R4ShaderPrepare, TessellationNamesAreThoseOfUberDeffer)
     CHECK(names.size() == jobs.size());
 }
 
+// Reject truncated or damaged cache records and bytecode built from a different source CRC.
 TEST(R4ShaderPrepare, CutOrChangedCacheFileIsRejected)
 {
     const std::vector<std::uint8_t> code{'D', 'X', 'B', 'C', 1, 2, 3, 4, 5};
@@ -111,12 +118,17 @@ TEST(R4ShaderPrepare, CutOrChangedCacheFileIsRejected)
 // Lead 491 B: a write that fails must leave the old file, no temporary file and no stopped game.
 namespace
 {
+// Own an isolated fixture directory for cache writes and replacements.
 struct Folder
 {
     std::filesystem::path path = std::filesystem::temp_directory_path() / "r4_shader_prepare_test";
+    // Clear any prior output before starting the fixture.
     Folder() { std::filesystem::remove_all(path); }
+    // Remove fixture files when the case ends.
     ~Folder() { std::filesystem::remove_all(path); }
+    // Build a cache path for a shader name and the fixture's fixed profile suffix.
     std::string file(const char* name) const { return (path / name / "main-ps_5_0-8").string(); }
+    // Count written files recursively, including leaked temporary files.
     std::size_t files() const
     {
         std::size_t out = 0;
@@ -126,12 +138,14 @@ struct Folder
     }
 };
 
+// Read cache file bytes for replacement and preservation comparisons.
 std::vector<std::uint8_t> read(const std::string& path)
 {
     std::ifstream in(path, std::ios::binary);
     return {std::istreambuf_iterator<char>(in), {}};
 }
 
+// Write a partial payload and report disk exhaustion.
 std::size_t shortWrite(const void* data, std::size_t size, std::FILE* file)
 {
     std::fwrite(data, 1, size / 2, file);
@@ -139,6 +153,7 @@ std::size_t shortWrite(const void* data, std::size_t size, std::FILE* file)
     return size / 2;
 }
 
+// Simulate a write error other than a full disk.
 std::size_t brokenWrite(const void*, std::size_t, std::FILE*)
 {
     errno = EIO;
@@ -146,6 +161,7 @@ std::size_t brokenWrite(const void*, std::size_t, std::FILE*)
 }
 } // namespace
 
+// Replacing the same cache entry leaves one file containing the newer payload.
 TEST(R4ShaderPrepare, CacheFileIsWrittenAndReplaced)
 {
     const Folder folder;
@@ -158,6 +174,7 @@ TEST(R4ShaderPrepare, CacheFileIsWrittenAndReplaced)
     CHECK(writer.written == 2u && writer.failed == 0u && !writer.full);
 }
 
+// A simulated full disk preserves the old cache entry and stops attempts for the rest of the batch.
 TEST(R4ShaderPrepare, AFullDiskKeepsTheOldFileAndEndsTheBatch)
 {
     const Folder folder;
@@ -174,6 +191,7 @@ TEST(R4ShaderPrepare, AFullDiskKeepsTheOldFileAndEndsTheBatch)
     CHECK(writer.firstPath == path && !writer.firstError.empty());
 }
 
+// Ordinary write failures leave no partial files and allow the next job to be attempted.
 TEST(R4ShaderPrepare, AnotherWriteErrorGoesOnWithTheNextFile)
 {
     const Folder folder;
@@ -193,18 +211,23 @@ TEST(R4ShaderPrepare, AnotherWriteErrorGoesOnWithTheNextFile)
 // Lead 499 A: only calls that reached the compiler are attempts.
 namespace
 {
+// Simulate an include resolver with no available source files.
 struct MissingInclude final : ID3DInclude
 {
+    // Decline every include request.
     HRESULT __stdcall Open(D3D_INCLUDE_TYPE, LPCSTR, LPCVOID, LPCVOID*, UINT*) override { return E_FAIL; }
+    // Accept the close callback without owning an include buffer.
     HRESULT __stdcall Close(LPCVOID) override { return S_OK; }
 };
 
+// Capture a shader preparation result and actual compiler call count.
 struct OneShader
 {
     std::string source;
     unsigned calls = 0; // of the compiler
     prepare::Result result = prepare::Result::Compiled;
 
+    // Resolve one fixture shader using real preprocessing and compilation with a controlled cache result.
     explicit OneShader(const char* text, prepare::Result cache = prepare::Result::NotCompiled) : source(text)
     {
         MissingInclude include;
@@ -224,6 +247,7 @@ struct OneShader
 };
 } // namespace
 
+// A missing include stays unattempted; explicit compiler refusal, success and cache hits retain distinct outcomes.
 TEST(R4ShaderPrepare, AMissingIncludeIsNoAttempt)
 {
     const OneShader missing("#include \"missing.h\"\nfloat4 main() : SV_Target { return 1; }");
@@ -244,6 +268,7 @@ TEST(R4ShaderPrepare, AMissingIncludeIsNoAttempt)
     CHECK(count.cached == 1u && count.kept == 1u);
 }
 
+// Exceptions before the compiler call are unattempted; a compiler-side exception is refused.
 TEST(R4ShaderPrepare, AnExceptionStaysOnItsSideOfTheCompilerCall)
 {
     const auto fail = []() -> bool { throw std::bad_alloc(); };

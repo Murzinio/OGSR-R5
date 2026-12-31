@@ -1,4 +1,4 @@
-// N7 interactive preview light budget tests by GPT-6.3 Astra (Codex).
+
 #include "mini_test.h"
 #include "../ogsr_engine/Include/level_preview_lights.h"
 #include "../ogsr_engine/Include/level_local.h"
@@ -10,20 +10,26 @@ namespace
 using level_lighting::Kind;
 constexpr uint32_t omni = 4, spot = 2;
 
+// Supply the light fields read by the generic preview budget helper.
 struct Candidate
 {
+    // Expose the default shadowed spot type and shadow flag.
     struct { uint32_t type = spot; bool bShadow = true; } flags;
+    // Represent the input position or direction of a fixture light.
     struct Vec { float x, y, z; } position{}, direction{0, 0, 1};
+    // Supply the default white light color for validation.
     struct { float r, g, b; } color{1, 1, 1};
     float range = 10;
 };
 
+// Own stable light candidates and their pointer list for planning and overflow checks.
 struct BudgetFixture
 {
     std::deque<Candidate> storage;
     std::vector<Candidate*> list;
     size_t keep = 0;
 
+    // Append the requested number of shadow-casting spot candidates.
     void spots(size_t n, float range = 10)
     {
         for (size_t i = 0; i < n; ++i)
@@ -34,6 +40,7 @@ struct BudgetFixture
         }
     }
 
+    // Append the six faces of one omni candidate.
     void cube(float range = 10)
     {
         for (auto axis : {Candidate::Vec{1,0,0}, {-1,0,0}, {0,1,0}, {0,-1,0}, {0,0,1}, {0,0,-1}})
@@ -44,12 +51,14 @@ struct BudgetFixture
         }
     }
 
+    // Build the candidate list and retain the prefix count chosen by the shadow budget.
     bool plan(bool preview = true)
     {
         return level_preview_lights::shadowPrefix(list, preview, level_local::kMaxVolumes, omni, spot, keep);
     }
 };
 
+// Build the emitted light row for the requested kind, shadow flag and range.
 level_lighting::Light makeRow(Kind kind, uint32_t shadow, float range)
 {
     level_lighting::Light row{};
@@ -65,6 +74,7 @@ level_lighting::Light makeRow(Kind kind, uint32_t shadow, float range)
 }
 }
 
+// Keep the original shadow allocation at capacity and leave an over-capacity replay untouched.
 TEST(N7LightBudget, NoChangeAtCapacityOrInReplay)
 {
     BudgetFixture f;
@@ -76,6 +86,7 @@ TEST(N7LightBudget, NoChangeAtCapacityOrInReplay)
     CHECK(f.plan() && f.keep == 80);
 }
 
+// When an omni group cannot fit, keep the prefix whole and emit the overflow omni as one unshadowed point light.
 TEST(N7LightBudget, NeverSplitsAnOmniLight)
 {
     BudgetFixture f;
@@ -93,6 +104,7 @@ TEST(N7LightBudget, NeverSplitsAnOmniLight)
     CHECK(f.list.size() == 84 && f.plan() && f.keep == 78);
 }
 
+// Convert a mixed shadow tail to unshadowed rows accepted by the lighting stream validator.
 TEST(N7LightBudget, MixedTailMatchesLightingValidator)
 {
     BudgetFixture f;
@@ -123,6 +135,7 @@ TEST(N7LightBudget, MixedTailMatchesLightingValidator)
 
 // View culling removes cube faces (lead 408), so a face with another source or
 // order starts its own group instead of failing the view.
+// Check exact-fit paths and refuse overflow tails with missing candidates or unsupported shadow and light types.
 TEST(N7LightBudget, RejectUnshadowedMissingAndWrongTypes)
 {
     BudgetFixture f;

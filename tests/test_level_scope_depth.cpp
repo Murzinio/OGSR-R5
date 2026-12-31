@@ -12,11 +12,12 @@
 #pragma comment(lib, "d3dcompiler.lib")
 #endif
 
-// Unscaled coverage tests by Muse Wonder (muse-wonder-1.0, T3 Code).
-// World-depth shader regression by GPT-6.2 Sol (Codex, T3 Code).
+
+
 
 namespace {
 
+// Build an input vertex with known clip coordinates and texture coordinates.
 level_reticle::Vertex MakeVertex(float x, float y, float z, float w, float u, float v) {
     level_reticle::Vertex out{};
     out.hpos = {x, y, z, w};
@@ -28,6 +29,7 @@ level_reticle::Vertex MakeVertex(float x, float y, float z, float w, float u, fl
 
 } // namespace
 
+// Preserve the original clip coordinates even when the draw contains scaled vertices and a scale word.
 TEST(LevelScopeDepth, UnscaledVerbatimEvenWithScaleWord) {
     level_reticle::Stream stream{};
     level_reticle::Draw draw{};
@@ -54,6 +56,7 @@ TEST(LevelScopeDepth, UnscaledVerbatimEvenWithScaleWord) {
     }
 }
 
+// Reject a nonfinite input vertex and leave the depth-restore vertex output empty.
 TEST(LevelScopeDepth, NonFiniteFailsClosed) {
     level_reticle::Stream stream{};
     level_reticle::Draw draw{};
@@ -67,6 +70,7 @@ TEST(LevelScopeDepth, NonFiniteFailsClosed) {
 }
 
 #ifdef _WIN32
+// Inspect the compiled pixel shader for the world-depth texture load and explicit depth output.
 TEST(LevelScopeDepth, PixelShaderWritesLoadedWorldDepth) {
     using Microsoft::WRL::ComPtr;
     using level_scope_depth_shader::source;

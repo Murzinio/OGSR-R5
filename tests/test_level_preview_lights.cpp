@@ -7,24 +7,28 @@
 #include <vector>
 
 // View culling and relevance order of the interactive shadow budget (lead 408).
-// Tests by Claude Sonnet 5.6 (Claude Code).
+
 namespace
 {
 constexpr uint32_t kPoint = 0, kSpot = 1, kOmni = 2;
 
+// Store the coordinates consumed by the generic light helpers.
 struct V
 {
     float x = 0.f, y = 0.f, z = 0.f;
 };
+// Hold the RGB values used in relevance ranking.
 struct C
 {
     float r = 1.f, g = 1.f, b = 1.f;
 };
+// Expose the light type expected by the renderer's preview helpers.
 struct F
 {
     uint32_t type = kPoint;
     bool bShadow = true;
 };
+// Supply the light position, range, color and flags consumed by culling and relevance ranking.
 struct L
 {
     V position, direction{0.f, 0.f, 1.f};
@@ -41,11 +45,13 @@ const pipdlssg::PipFrustumPlane kView[5] = {
     {-kS, 0.f, -kS, 0.f}, {kS, 0.f, -kS, 0.f}, {0.f, -kS, -kS, 0.f}, {0.f, kS, -kS, 0.f}, {0.f, 0.f, -1.f, 0.2f}};
 const float kCamera[3] = {0.f, 0.f, 0.f};
 
+// Check a candidate against the fixture's fixed camera and frustum.
 bool Touches(const L& light)
 {
     return lp::touchesView(light, kPoint, kCamera, kView, 5);
 }
 
+// Construct a light at the requested position, range and type.
 L Lamp(float x, float y, float z, float range, uint32_t type = kPoint)
 {
     L l;
@@ -55,7 +61,8 @@ L Lamp(float x, float y, float z, float range, uint32_t type = kPoint)
     return l;
 }
 
-// The six faces of one point light in export order.
+
+// Build the six faces of a shadowed omni light in export order.
 std::vector<L> Cube(float z, float range)
 {
     const V dirs[6] = {{1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}, {0, 0, 1}, {0, 0, -1}};
@@ -69,6 +76,7 @@ std::vector<L> Cube(float z, float range)
     return faces;
 }
 
+// Create the sortable pointer list without moving the fixture lights.
 std::vector<L*> Pointers(std::vector<L>& lights)
 {
     std::vector<L*> out;
@@ -78,6 +86,7 @@ std::vector<L*> Pointers(std::vector<L>& lights)
 }
 } // namespace
 
+// A point light behind the camera survives only if its range reaches the forward view.
 TEST(LevelPreviewLights, BehindCameraIsCulledOnlyBeyondItsRange)
 {
     CHECK(!Touches(Lamp(0.f, 0.f, -10.f, 6.f)));
@@ -85,6 +94,7 @@ TEST(LevelPreviewLights, BehindCameraIsCulledOnlyBeyondItsRange)
     CHECK(Touches(Lamp(0.f, 0.f, 10.f, 6.f)));
 }
 
+// Keep a light that encloses the eye and an off-axis light with enough range to reach the view.
 TEST(LevelPreviewLights, CameraInsideAndVeryLargeRangeAreKept)
 {
     L spot = Lamp(0.f, 0.f, -3.f, 6.f, kSpot);
@@ -93,6 +103,7 @@ TEST(LevelPreviewLights, CameraInsideAndVeryLargeRangeAreKept)
     CHECK(Touches(Lamp(500.f, 0.f, -500.f, 10000.f)));
 }
 
+// Check borderline sphere and omni-face intersections against the frustum, including a reversed view.
 TEST(LevelPreviewLights, FaceEdgeOnTheFrustumBorder)
 {
     // Point light whose sphere just reaches the right plane (x = z).
@@ -112,6 +123,7 @@ TEST(LevelPreviewLights, FaceEdgeOnTheFrustumBorder)
     CHECK(lp::touchesView(back, kPoint, std::vector<float>{0.f, 0.f, 20.f}.data(), kView, 5));
 }
 
+// Count only surviving faces per omni group and stop before a group that exceeds the budget.
 TEST(LevelPreviewLights, GroupsFollowTheFacesThatRemain)
 {
     auto faces = Cube(5.f, 6.f);
@@ -126,6 +138,7 @@ TEST(LevelPreviewLights, GroupsFollowTheFacesThatRemain)
     CHECK(keep == 5u);
 }
 
+// Rank the nearby small omni ahead of the distant large omni and fill the remaining slot with the spot.
 TEST(LevelPreviewLights, NearSmallLampBeatsFarLargeOne)
 {
     auto far = Cube(40.f, 11.f);
@@ -145,6 +158,7 @@ TEST(LevelPreviewLights, NearSmallLampBeatsFarLargeOne)
     CHECK(list[7] == &all[0]);
 }
 
+// Leave the final slot unused when the next sorted omni group needs more than one slot.
 TEST(LevelPreviewLights, PrefixStopsAtTheFirstGroupThatDoesNotFit)
 {
     auto near = Cube(5.f, 6.f);
@@ -159,6 +173,7 @@ TEST(LevelPreviewLights, PrefixStopsAtTheFirstGroupThatDoesNotFit)
     CHECK(keep == 6u);
 }
 
+// Keep original list order when every shadow group fits.
 TEST(LevelPreviewLights, UnderBudgetOrderIsUntouched)
 {
     std::vector<L> all = {Lamp(0.f, 0.f, 50.f, 20.f, kSpot), Lamp(0.f, 0.f, 1.f, 6.f, kSpot)};
@@ -167,6 +182,7 @@ TEST(LevelPreviewLights, UnderBudgetOrderIsUntouched)
     CHECK(list[0] == &all[0]);
 }
 
+// At the batch ceiling, keep the full prefix of whole omni lights and omit the remaining groups.
 TEST(LevelPreviewLights, CeilingPacksWholeLightsAndCutsTheRest)
 {
     std::vector<L> all;
@@ -184,6 +200,7 @@ TEST(LevelPreviewLights, CeilingPacksWholeLightsAndCutsTheRest)
     CHECK(keep == 18u);
 }
 
+// Leave the list order unchanged while all the lights fit under the ceiling.
 TEST(LevelPreviewLights, BelowTheCeilingTheOrderIsUntouched)
 {
     std::vector<L> all = {Lamp(0.f, 0.f, 50.f, 20.f, kSpot), Lamp(0.f, 0.f, 1.f, 6.f, kSpot)};
@@ -193,10 +210,12 @@ TEST(LevelPreviewLights, BelowTheCeilingTheOrderIsUntouched)
 }
 
 // Review 1c6 finding 2: the same 81 entries in replay, hybrid and native-only play.
+// Only native interactive mode expands the budget and enables relevance; replay leaves the strict count intact.
 TEST(LevelPreviewLights, OnlyNativeInteractivePlayBatches)
 {
     std::vector<L> all(81, Lamp(0.f, 0.f, 5.f, 6.f, kSpot));
     auto list = Pointers(all);
+    // Describe the expected relevance flag and retained count for each render mode.
     const struct { bool interactive, native, relevance; size_t keep; } modes[] = {
         {false, true, false, 81}, {true, false, false, 80}, {true, true, true, 81}};
     for (const auto& mode : modes)
@@ -210,6 +229,7 @@ TEST(LevelPreviewLights, OnlyNativeInteractivePlayBatches)
 }
 
 // Finding 3: a receiver 1.5 cm outside the exact volume still falls inside the occlusion box.
+// Grow the occlusion box to cover receiver offset and include the exact camera-range boundary.
 TEST(LevelPreviewLights, OcclusionBoxCoversTheReceiverOffset)
 {
     L spot = Lamp(0.f, 0.f, 0.f, 10.f, kSpot);
@@ -227,6 +247,7 @@ TEST(LevelPreviewLights, OcclusionBoxCoversTheReceiverOffset)
 }
 
 // Finding 4: the chosen set is the longest relevance prefix that packs in range order.
+// Range ordering cannot displace a light ahead of it in the chosen relevance order.
 TEST(LevelPreviewLights, RangeOrderNeverEvictsAMoreRelevantLight)
 {
     // Limit 80, eight batches: six full ones, then 8 spots + 12 cubes, 13 cubes + 2 spots, one spot.
@@ -266,6 +287,7 @@ TEST(LevelPreviewLights, RangeOrderNeverEvictsAMoreRelevantLight)
 }
 
 // Finding 5: a refused light leaves fewer shadow rows than the source boundary.
+// Append the overflow spot after the already emitted shadow rows.
 TEST(LevelPreviewLights, OverflowSortsAfterTheEmittedShadowRows)
 {
     std::vector<L> all = Cube(5.f, 6.f);

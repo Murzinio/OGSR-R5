@@ -2,12 +2,14 @@
 
 #include "../ogsr_engine/Include/level_wind_scan.h"
 
+// An empty scan requires no wind texture.
 TEST(LevelWindScan, NoBranchShaderNeedsNoWind)
 {
     const level_wind_scan::Scan scan;
     CHECK(scan.none());
 }
 
+// Repeated uses of the same wind image preserve a single unambiguous binding.
 TEST(LevelWindScan, OneImageRepeatedIsAccepted)
 {
     level_wind_scan::Scan scan;
@@ -17,6 +19,7 @@ TEST(LevelWindScan, OneImageRepeatedIsAccepted)
     CHECK(scan.name == "wind\\wind_wave");
 }
 
+// A different second wind image is rejected without replacing the first.
 TEST(LevelWindScan, SecondImageIsAmbiguous)
 {
     level_wind_scan::Scan scan;
@@ -26,6 +29,7 @@ TEST(LevelWindScan, SecondImageIsAmbiguous)
 }
 
 // Wind level, level without, wind level: each load has its own scan.
+// A fresh scan after reload starts empty and can select a different image.
 TEST(LevelWindScan, ReloadCarriesNothingOver)
 {
     level_wind_scan::Scan first;
@@ -38,6 +42,7 @@ TEST(LevelWindScan, ReloadCarriesNothingOver)
     CHECK(!third.none());
 }
 
+// Grass alone selects the stock grass wind image.
 TEST(LevelWindScan, GrassWithoutBranchShaderNamesTheGrassImage)
 {
     level_wind_scan::Scan scan;
@@ -46,6 +51,7 @@ TEST(LevelWindScan, GrassWithoutBranchShaderNamesTheGrassImage)
     CHECK(scan.name == "fx\\wind_wave");
 }
 
+// With neither grass nor a branch shader, no wind image is selected.
 TEST(LevelWindScan, NeitherGrassNorBranchNeedsNoWind)
 {
     level_wind_scan::Scan scan;
@@ -53,6 +59,7 @@ TEST(LevelWindScan, NeitherGrassNorBranchNeedsNoWind)
     CHECK(scan.none());
 }
 
+// When both sources are present, the reflected branch binding takes precedence.
 TEST(LevelWindScan, BranchImageWinsOverGrass)
 {
     level_wind_scan::Scan scan;
@@ -61,6 +68,7 @@ TEST(LevelWindScan, BranchImageWinsOverGrass)
     CHECK(scan.name == "wind\\other");
 }
 
+// Require the exact reflected texture roles and reject duplicates, extras and missing bindings.
 TEST(LevelWindScan, ReflectedBendMapsRequireExactTextureBindings)
 {
     using namespace level_wind_scan;

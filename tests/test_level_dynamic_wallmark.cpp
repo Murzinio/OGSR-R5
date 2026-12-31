@@ -1,9 +1,10 @@
-// Engine wallmark stream tests by Claude Sonnet 5.6 (Claude Code).
+
 #include <limits>
 #include "mini_test.h"
 
 #include "../ogsr_engine/Include/level_dynamic_wallmark.h"
 
+// Accept a contiguous textured triangle stream and reject malformed batch ranges, textures or vertices.
 TEST(LevelDynamicWallmark, ValidateRequiresContiguousTexturedTriangleBatches) {
     level_dynamic_wallmark::Stream s{};
     CHECK(!level_dynamic_wallmark::validate(s));
