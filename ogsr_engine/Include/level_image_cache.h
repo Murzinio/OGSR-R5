@@ -1,8 +1,7 @@
 #pragma once
 // A bounded cache of shared immutable images that evicts the least recently used image nobody
-// else holds (pre-freeze review R03: a weather cycle names more skies than the bounds). An
-// image a view still holds is never evicted. Std only; tests/test_level_image_cache.cpp.
-// Author: Claude Sonnet 5.6 (claude-sonnet-5-6, Claude Code).
+// else holds; a weather cycle can name more skies than the bounds. An image a view still
+// holds is never evicted. Std only; tests/test_level_image_cache.cpp.
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -14,8 +13,10 @@ namespace level_image_cache
 template <class Key, class Value, class Hash = std::hash<Key>> class Cache
 {
 public:
+    // Bounds are entry count and payload bytes.
     Cache(std::size_t maxEntries, std::uint64_t maxBytes) : maxEntries_(maxEntries), maxBytes_(maxBytes) {}
 
+    // The value, marked as used now. Null when the key is not stored.
     std::shared_ptr<const Value> find(const Key& key)
     {
         const auto it = map_.find(key);
@@ -37,8 +38,8 @@ public:
     }
 
     // The cached image, or load(value, bytes) inserted. A key refused for room is not loaded
-    // again until the images in use leave room for its size (REVIEW-2A finding 4). Null with
-    // full = no room; fresh = this call loaded and refused it. Null without full = load failed.
+    // again until the images in use leave room for its size. Null with full = no room;
+    // fresh = this call loaded and refused it. Null without full = load failed.
     template <class Load>
     std::shared_ptr<const Value> resolve(const Key& key, Load&& load, bool* full = nullptr, bool* fresh = nullptr)
     {
@@ -93,8 +94,10 @@ public:
         return shared;
     }
 
+    // Entry count and payload bytes currently stored.
     std::size_t size() const { return map_.size(); }
     std::uint64_t bytes() const { return bytes_; }
+    // Drops every entry.
     void clear()
     {
         map_.clear();
@@ -103,6 +106,7 @@ public:
     }
 
 private:
+    // One cached value with its size and last-use stamp.
     struct Entry
     {
         std::shared_ptr<const Value> value;
@@ -113,8 +117,8 @@ private:
     std::size_t maxEntries_;
     std::uint64_t maxBytes_, bytes_ = 0, clock_ = 0;
 };
-// Lead 390, by Claude Sonnet 5.6: when every image is held and a new one finds no room
-// (full), the slot keeps the last image it showed. Null only if it never had one.
+// When every image is held and a new one finds no room (full), the slot keeps the last
+// image it showed. Null only if it never had one.
 template <class Value>
 std::shared_ptr<const Value> keepLast(std::shared_ptr<const Value>& last, std::shared_ptr<const Value> image, bool full)
 {
@@ -124,7 +128,7 @@ std::shared_ptr<const Value> keepLast(std::shared_ptr<const Value>& last, std::s
         image = last;
     return image;
 }
-// REVIEW-2A finding 3: an optional blend pair (clouds). get(i, full) resolves side i. A side
+// An optional blend pair (clouds). get(i, full) resolves side i. A side
 // with no room and no last image turns the pair off and releases both sides; it never fails.
 // False only when a side is missing or invalid.
 template <class Value, class Get>
