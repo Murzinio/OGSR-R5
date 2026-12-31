@@ -6,6 +6,10 @@ Source: [N4.md](https://github.com/Murzinio/OGSR-R5/blob/0d2cff9f89b1e5c98ceb712
 
 Companion page: [N4.md](N4.md).
 
+Publication integration — GPT-6.2 Sol (Codex) · AI-Model: gpt-6.2-sol
+
+[Phase N4](N4.md) · [Evidence and freeze revisions](../EVIDENCE.md)
+
 ## Parsers and checkers that passed bad input
 - Sample parser ignored a bad marker before a good one and threw on a 5,000-digit LOD → first marker authoritative, bounded numbers.
 - Qwen probe draft used a compile stub, took the FNV for an image ID, requested views before sealing → upload both, verify, seal, then fetch IDs.
@@ -45,3 +49,12 @@ Companion page: [N4.md](N4.md).
 - Arithmetic variant B was compiled offline only, never run.
 - Sky oracle preflight: indoor masks (seven) had no sky grid points; synthetic fixtures show checker orientation and sensitivity only.
 - Independent review did not rebuild the engine or run the game; its Vulkan Python run had 8 skips.
+
+## Evidence the material and foliage tests do not combine
+
+- The texture chain preserves repeated shader slots, validates each mip and accepts the pinned BC1/2/3 and four-channel formats with explicit transfer metadata. A synchronous upload/readback does not establish streaming performance. R4 returns source evidence, so only Vulkan proves texture bytes read from the device. R4 startup with an old module failed closed on ABI size. The loading frame-9 difference came from different intro images, so compare matching intro identity separately.
+- A positive finite terrain scale could be uniformly wrong. The source requires 144 from both THM and LTX. Equal geometry IDs alone can survive missing material rows, and two diagnostic colour targets must carry actual shading rather than reuse IDs. Match all declaration fields, usage-index-zero TEXCOORD packing, and exact nonempty progressive windows. An added reflected member before the output array or a combined sampler initially passed an incomplete checker. Device discard must compile to a device-supported path; shader demotion was rejected on the original device configuration.
+- Ordinary R4 TREEINV includes other passes and cannot predict one reduced static pass. Aggregate range agreement does not identify individual instances in multi-instance batches. The synthetic population is a source-membership control only. Keep actual receipts, multiplicity and original instance order. A checker that included the transform in the matching key rejected valid batches; first-entry-only validation missed duplicate and unrelated entries. The Vulkan pair lacks an independent pass-0 TREEISSUE producer. The selected fused tree and sky operation order is bound to the tested compiler/driver. An offline arithmetic variant and a forced-opaque discard control establish no ordinary R4 equality. A stale incremental object and a staged DLL that lost its sampler change both required separate build/evidence verification.
+- Atmosphere capture tests reject invalid descriptors and values, but indoor masks gave no sky probe points and the tested outdoor views did not include a solar disc. A material-gap validator can accept a run with the wrong sky because its own draw receipts are correct. Both checks are required. The reviewer used saved captures and identified missing evidence locations; the lead verified 74/74 hashes, with witness executables remaining local records.
+
+Source credit — GPT-6.3 Astra (Codex); Amazon Ergo 1.0 Medium, GLM-5.3 Flash, Mistral Large 4, Modal Qwen4 35B-A3B and MAI Code 2 as credited in N4; review by Gemini 4 Neon Medium. [N4.md, lines 37–65](https://github.com/Murzinio/OGSR-R5/blob/r5-vulkan-n7-freeze-20261231/docs/renderer/vulkan/N4.md#L37-L65) [N4.md, lines 92–103](https://github.com/Murzinio/OGSR-R5/blob/r5-vulkan-n7-freeze-20261231/docs/renderer/vulkan/N4.md#L92-L103) [N4.md, lines 110–345](https://github.com/Murzinio/OGSR-R5/blob/r5-vulkan-n7-freeze-20261231/docs/renderer/vulkan/N4.md#L110-L345) [N4.md, lines 352–357](https://github.com/Murzinio/OGSR-R5/blob/r5-vulkan-n7-freeze-20261231/docs/renderer/vulkan/N4.md#L352-L357)
