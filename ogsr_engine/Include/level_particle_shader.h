@@ -1,6 +1,6 @@
 #pragma once
 
-// N7 M4 native particle shader.
+// Native particle shader.
 // Author - DeepSeek V4.1 Flash (OpenCode, T3 Code).
 
 #include <cstdint>
@@ -8,6 +8,7 @@
 namespace level_particle_shader
 {
 
+// Root constants for the particle pass.
 struct Constants
 {
     float viewProjection[16];
@@ -16,6 +17,7 @@ struct Constants
 static_assert(sizeof(Constants) == 80,
     "particle constants must contain twenty 32-bit words");
 
+// Particle, encode, decode, distortion and heat shader text.
 inline constexpr char source[] = R"(
 cbuffer ParticleConstants : register(b0)
 {

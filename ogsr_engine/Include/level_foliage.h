@@ -1,5 +1,5 @@
 #pragma once
-// N4 M3 portable static-tree foliage contract. Self-contained (C++ standard
+// Portable static-tree foliage contract. Self-contained (C++ standard
 // library + level_view.h only); suitable to include independent of any
 // adapter, and shared verbatim by the producer, both render adapters and the
 // R4 issue observer so every side hashes and validates the exact same bytes.
@@ -58,14 +58,17 @@ constexpr uint32_t kTreeVertexStride = 32u;
 // independent.
 class Fnv1a64 {
 public:
+    // Standard FNV-1a 64-bit constants.
     static constexpr uint64_t kOffsetBasis = 14695981039346656037ULL;
     static constexpr uint64_t kPrime = 1099511628211ULL;
 
+    // Folds one byte into the hash.
     void updateByte(uint8_t b) {
         state ^= static_cast<uint64_t>(b);
         state *= kPrime;
     }
 
+    // Folds one word least-significant byte first.
     void updateU32(uint32_t v) {
         updateByte(static_cast<uint8_t>(v & 0xFFu));
         updateByte(static_cast<uint8_t>((v >> 8) & 0xFFu));
@@ -73,6 +76,7 @@ public:
         updateByte(static_cast<uint8_t>((v >> 24) & 0xFFu));
     }
 
+    // Running hash value.
     uint64_t state = kOffsetBasis;
 };
 

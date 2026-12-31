@@ -1,6 +1,6 @@
 #pragma once
 
-// N7 M4 portable emissive / lamp deferred shader (level_emissive_shader).
+// Portable emissive / lamp deferred shader (level_emissive_shader).
 // Standalone: C++ standard headers only, no D3D, engine or graphics types.
 // The HLSL text is compiled by the native pipeline with entries VSMain and
 // PSMain, shader model 5.0, strictness + O3, warnings as errors. The vertex
@@ -36,6 +36,7 @@
 namespace level_emissive_shader
 {
 
+// Entry points and shader-model profiles for the pipeline compiles.
 inline constexpr char vsEntry[] = "VSMain";
 inline constexpr char psEntry[] = "PSMain";
 inline constexpr char psDetectorEntry[] = "PSDetector";
@@ -44,6 +45,7 @@ inline constexpr char psProfile[] = "ps_5_0";
 // Preprocessor switch set to "0" (rigid) or "1" (one bone) per VS compile.
 inline constexpr char influencesDefine[] = "EMISSIVE_ONE_BONE";
 
+// Emissive, lamp and detector shader text.
 inline constexpr char source[] = R"(
 #ifndef EMISSIVE_ONE_BONE
 #define EMISSIVE_ONE_BONE 0
@@ -209,6 +211,7 @@ float4 PSDetector(PSInput input) : SV_Target0
 }
 )";
 
+// b0 constants for the emissive pass.
 struct Constants
 {
     float world[16];
@@ -223,6 +226,7 @@ static_assert(offsetof(Constants, vp) == 64, "vp must start at 64");
 static_assert(offsetof(Constants, mode) == 128, "mode must start at 128");
 static_assert(offsetof(Constants, affects) == 132, "affects must start at 132");
 
+// One-bone palette row count.
 inline constexpr std::uint32_t kPaletteRows = 384;
 
 } // namespace level_emissive_shader

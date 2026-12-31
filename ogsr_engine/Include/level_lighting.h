@@ -1,5 +1,5 @@
 #pragma once
-// N7 M1 portable lighting input stream (B). Self-contained standard C++20
+// Portable lighting input stream. Self-contained standard C++20
 // header (C++ standard library only): no D3D/DXGI/Vulkan/engine types appear
 // here and level_view.h is NOT included by this header. level_view.h includes
 // this header instead and appends one level_lighting::Stream lighting{} at the
@@ -76,6 +76,7 @@
 
 namespace level_lighting {
 
+// Point, spot or omnidirectional-face light.
 enum class Kind : uint32_t { Point = 1, Spot = 2, OmniFace = 3 };
 
 // One 64-byte light row; field order is frozen (it is the receipt order).
@@ -93,6 +94,7 @@ static_assert(offsetof(Light, shadow) == 52, "Light::shadow must sit at offset 5
 static_assert(offsetof(Light, range) == 56, "Light::range must sit at offset 56");
 static_assert(offsetof(Light, lod) == 60, "Light::lod must sit at offset 60");
 
+// One view lighting input for one level generation.
 struct Stream { bool active=false; uint32_t generation=0; float view[16]{}; float projection[16]{}; float ambient[4]{}; float environment[4]{}; float sunColor[4]{}; float sunDirection[4]{}; float fog[4]{}; float rain=0; float wetness=0; float fogDensity=0; uint32_t sunActive=0; std::vector<Light> lights; };
 
 namespace detail {
@@ -100,13 +102,16 @@ namespace detail {
 // FNV-1a 64 over explicit little-endian words; host-endianness independent.
 inline constexpr uint64_t kFnvOffsetBasis = 14695981039346656037ULL; // 0xcbf29ce484222325
 inline constexpr uint64_t kFnvPrime = 1099511628211ULL;
+// Maximum lights validated in one stream.
 inline constexpr size_t kMaxLights = 1024;
 
+// Folds one byte into a hash state.
 inline void fnvByte(uint64_t& state, uint8_t b) {
     state ^= static_cast<uint64_t>(b);
     state *= kFnvPrime;
 }
 
+// Folds one word least-significant byte first.
 inline void fnvU32(uint64_t& state, uint32_t v) {
     fnvByte(state, static_cast<uint8_t>(v & 0xFFu));
     fnvByte(state, static_cast<uint8_t>((v >> 8) & 0xFFu));
@@ -114,6 +119,7 @@ inline void fnvU32(uint64_t& state, uint32_t v) {
     fnvByte(state, static_cast<uint8_t>((v >> 24) & 0xFFu));
 }
 
+// Bit pattern of one float.
 inline uint32_t floatBits(float v) {
     uint32_t bits = 0;
     std::memcpy(&bits, &v, sizeof(bits));
@@ -125,6 +131,7 @@ inline constexpr double kUnitTolerance = 1e-4;
 // Relative tolerance of the invRange2 producer-formula match.
 inline constexpr double kInvRange2RelTolerance = 1e-5;
 
+// True for a unit-length 3-vector within tolerance.
 inline bool unitLength3(const float v[3]) {
     const double x = v[0], y = v[1], z = v[2];
     const double len = std::sqrt(x * x + y * y + z * z);
@@ -151,6 +158,7 @@ inline bool orthonormalAxes(const float m[16]) {
     return true;
 }
 
+// True when all four words are finite.
 inline bool finite4(const float v[4]) {
     for (uint32_t i = 0; i < 4u; ++i) {
         if (!std::isfinite(v[i]))
@@ -159,6 +167,7 @@ inline bool finite4(const float v[4]) {
     return true;
 }
 
+// True when every light scalar is finite.
 inline bool finiteLight(const Light& l) {
     for (uint32_t i = 0; i < 3u; ++i) {
         if (!std::isfinite(l.position[i]) || !std::isfinite(l.direction[i]) || !std::isfinite(l.color[i]))
@@ -345,7 +354,7 @@ inline uint64_t digest(const Stream& s) {
     return state;
 }
 
-// N7 M1 deferred direct light BRDF (D). One view's deferred direct terms:
+// Deferred direct light BRDF. One view's deferred direct terms:
 // response is the live dynamic specular response (x,y) and flora SSS scales
 // (z,w); sun is the UNSCALED environment sun color (xyz, w = 0), never the
 // adapted light color. Additive only: the Stream/receipt contract above is

@@ -1,5 +1,5 @@
 #pragma once
-// N7 M1 deferred-only animated surface assets v1 (B). Portable, standalone
+// Deferred-only animated surface assets v1. Portable, standalone
 // standard C++20 header (standard library + level_texture.h only): decoded
 // model-space surface images and fixed 32-byte animated vertices for the
 // deferred path. No D3D/DXGI/DirectXTex/engine types appear here; the
@@ -51,6 +51,7 @@ struct Image {
     std::vector<std::uint8_t> bytes{};
 };
 
+// Cache caps: entry counts, then tight byte totals.
 inline constexpr std::uint32_t maxImages = 2048;
 inline constexpr std::uint32_t maxGeometries = 4096;
 inline constexpr std::uint32_t maxVertices = 1048576;
@@ -70,10 +71,12 @@ namespace detail {
 
 inline constexpr std::uint64_t kFnvOffsetBasis = 14695981039346656037ULL; // 0xcbf29ce484222325
 inline constexpr std::uint64_t kFnvPrime = 1099511628211ULL;
+// Name, dimension and level limits.
 inline constexpr std::size_t kMaxNameBytes = 255;
 inline constexpr std::uint32_t kMaxDimension = 16384;
 inline constexpr std::uint32_t kMaxLevels = 15;
 
+// True when every vertex float is finite.
 inline bool finiteVertex(const Vertex& v) {
     for (float f : v.uv) {
         if (!std::isfinite(f))
@@ -102,6 +105,7 @@ inline void hashFloatLe(float value, std::uint64_t& state) {
     }
 }
 
+// FNV-1a64 digest of a vertex array.
 inline std::uint64_t hashVerticesLe(const Vertex* vertices, std::size_t count) {
     std::uint64_t state = kFnvOffsetBasis;
     static_assert(sizeof(Vertex) == 8 * sizeof(float), "Vertex must be 8 floats");
@@ -149,6 +153,7 @@ inline bool tightChainBytes(level_texture::Format format, std::uint32_t width, s
     return sum > 0u && sum <= maxImageBytes;
 }
 
+// True for the decodable image formats.
 inline bool allowedFormat(level_texture::Format format) {
     switch (format) {
     case level_texture::Format::BC1:

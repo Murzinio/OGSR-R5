@@ -1,6 +1,6 @@
 #pragma once
 
-// N7 M1 (C): shared deferred-only animated model shading (native D3D12).
+// Shared deferred-only animated model shading (native D3D12).
 // Standalone: C++ standard headers only, no engine or graphics includes.
 // The HLSL text below is the single shared model fragment both the rigid
 // and skin deferred variants prepend AFTER level_gbuffer::source and BEFORE
@@ -27,6 +27,7 @@
 namespace level_model_shader
 {
 
+// Shared model shading fragment the deferred variants prepend.
 inline constexpr char source[] = R"(
 cbuffer LevelModelConstants : register(b2)
 {

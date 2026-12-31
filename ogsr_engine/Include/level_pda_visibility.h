@@ -1,5 +1,5 @@
 #pragma once
-// N7 M4 PDA screen zero-alpha skip contract (level_pda_visibility).
+// PDA screen zero-alpha skip contract (level_pda_visibility).
 // Standalone standard C++20 header (C++ standard library only): no D3D/DXGI/
 // Vulkan/engine types appear here. The R4 transparent harvest owns the live
 // D3D read (SimulatorStates::UpdateDesc into local descriptors, exactly like
@@ -66,6 +66,7 @@ enum class Reason : std::uint32_t {
 
 // Portable blend words mapped by the bridge from the live D3D descriptor.
 enum class BlendArg : std::uint8_t { kZero, kOne, kSrcAlpha, kInvSrcAlpha, kOther };
+// Portable blend equations from the live descriptor.
 enum class BlendOp : std::uint8_t { kAdd, kOther };
 
 // Portable skeleton proof mapped by the bridge from the live visual: only
@@ -75,6 +76,7 @@ enum class BlendOp : std::uint8_t { kAdd, kOther };
 // the harvest's influenceOf.
 enum class Skeleton : std::uint8_t { kRigidSingle, kOther };
 
+// Blend words the bridge captured for one draw.
 struct BlendProof {
     bool blendEnable = false;
     BlendArg src = BlendArg::kOther;
@@ -87,11 +89,13 @@ struct BlendProof {
     std::uint8_t writeMask = 0;
 };
 
+// Depth and stencil words the bridge captured for one draw.
 struct DepthProof {
     bool writeZero = false;
     bool stencilMutates = false;
 };
 
+// Five live words that gate the zero-alpha proof.
 struct Params {
     float pdaX = 0.f;   // get_pda_params().x, feeds m_affects.x
     float pdaY = 0.f;   // get_pda_params().y, feeds m_affects.y
@@ -100,10 +104,12 @@ struct Params {
     float dropsY = 0.f; // ps_ssfx_hud_drops_1.y, drop cover times rain
 };
 
+// True for the exact rigid PDA screen VS/PS pair.
 inline bool isPdaPair(std::string_view vs, std::string_view ps) noexcept {
     return vs == kVsName && ps == kPsName;
 }
 
+// Snake-case token for one failure, for the bridge diagnostic.
 inline const char* reasonName(Reason r) noexcept {
     switch (r) {
     case Reason::kOk: return "ok";

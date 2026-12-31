@@ -1,5 +1,5 @@
 #pragma once
-// Portable, API-independent hemisphere input seam (N7 M1): for one already
+// Portable, API-independent hemisphere input seam: for one already
 // selected static draw, which image feeds the per-pixel hemisphere probe and
 // through which source. resolve() classifies the draw exactly like the
 // original uber_deffer lmap detection does: a draw is lightmapped only when
@@ -28,8 +28,10 @@
 
 namespace level_hemi {
 
+// Where the per-pixel hemi probe image comes from.
 enum class Source : uint32_t { Vertex = 0, Lightmap = 1, Terrain = 2, Tree = 3 };
 
+// Which image feeds the hemi probe, and through which source.
 struct Binding {
     Source source = Source::Vertex;
     uint32_t image = 0;

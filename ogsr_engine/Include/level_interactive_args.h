@@ -1,5 +1,5 @@
 #pragma once
-// Why -n7_interactive is refused (M4 A14), std only. Claude Sonnet 5.6 (W1).
+// Why -n7_interactive is refused, std only.
 
 #include <span>
 #include <string>

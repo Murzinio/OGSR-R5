@@ -20,6 +20,7 @@
 namespace level_gbuffer
 {
 
+// Packing snippet the pass shaders prepend to their own source.
 inline constexpr char source[] = R"(
 // Octahedral encode of a view-space normal into [0,1]^2. Projects onto the
 // octahedron by L1 length, then folds the -z hemisphere.
