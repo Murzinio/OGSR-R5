@@ -65,7 +65,9 @@ struct Ordinals {
     std::atomic<unsigned> frame[kCtxMax];
     std::atomic<unsigned> seq[kCtxMax];
 };
+// Process-wide ordinal counters, one slot per backend context.
 inline Ordinals& ordinals() { static Ordinals o; return o; }
+// Call-order index of the next record on ctx in frame; rolls back to 0 on a new frame.
 inline unsigned nextOrdinal(unsigned ctx, unsigned frame) {
     Ordinals& o = ordinals();
     if (ctx >= kCtxMax) return 0;

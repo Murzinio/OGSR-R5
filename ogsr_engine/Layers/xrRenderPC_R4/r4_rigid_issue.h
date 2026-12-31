@@ -50,6 +50,8 @@ class IRenderable;
 class dxRender_Visual;
 
 namespace r4rigid {
+// One rigid observation row in the DX12 key layout: ordinal, object, lifetime, model low/high,
+// child, bone, first index, index count, vertex bound, then the 16 world floats as bits.
 using Row = std::array<std::uint32_t, 26>;
 
 // One closed view. `failed` carries a short token and no rows are trusted.
@@ -67,13 +69,16 @@ struct Observation {
 void begin(std::uint32_t dev, bool pip);
 // Narrow bracket around one pass0 item.pVisual->Render call, control only.
 void leaf(IRenderable* object, dxRender_Visual* visual);
+// Closes the open rigid leaf.
 void endLeaf();
+// Closes the view and stores the observation for take() (empty on failure, rows untrusted).
 void end();
 // Immediate-context CBackend tap, called after state is applied and before the
 // actual indexed issuance (world is xforms.m_w, 16 floats), plus a confirmation
 // immediately after each real draw. Non-indexed draws confirm through
 // submitted() with no indexed() call.
 void indexed(unsigned baseV, unsigned startI, unsigned indexCount, unsigned countV, unsigned instCount, const float* world);
+// Confirms one real draw after issuance; non-indexed draws confirm here with no indexed() call.
 void submitted();
 // N6.2: immediate-context palette capture from CSkeletonX::_Render, called once
 // per skin leaf immediately after its successful fill_array and before any
@@ -103,7 +108,9 @@ struct Observation {
 void begin(std::uint32_t dev);
 // One hand leaf: brackets the real item.pVisual->Render.
 void leaf(dxRender_Visual* visual);
+// Closes the open hand leaf.
 void endLeaf();
+// Closes the hand view and stores the observation for take() (empty on failure, rows untrusted).
 void end();
 // Backend taps, forwarded from the r4rigid taps (same call sites, same
 // arguments); silent no-ops outside an open hand leaf.

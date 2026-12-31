@@ -32,9 +32,13 @@ class CRandom;
 // Without the flags nothing changes.
 namespace ImmersionReplay
 {
+// Registers the immersion_replay console commands and arms the command-line replay.
 void RegisterCommands();
+// Advances the armed replay and drives the fixed clock; call once per frame on the game thread.
 void OnFrame();
+// Drops level-bound replay state at unload.
 void OnLevelUnload(CLevel& level);
+// True while the current frame is a pre-roll flash frame (not a recorded play frame).
 bool FlashFrame();
 // True while the -immersion_sim fixed clock drives the device time.
 bool SimClockActive();
@@ -61,6 +65,7 @@ unsigned int ReferenceStartCount();
 CRandom& CameraRandom();
 // Objects one ALife level-registry pass may update per call in reference mode (replaces its wall-time budget).
 u32 ReferenceAlifeObjectBudget();
+// Records one presented frame to the CSV and timing outputs.
 void OnPresentedFrame();
 
 // True while the leading cmd lines of a script run (before the first recorded frame).
@@ -77,6 +82,8 @@ int PlayFrameIndex();
 // fixed-step simulation dt. Finish closes it and logs "immersion_timing: done frames=N
 // csv=<path>" only after a successful flush/close, an explicit error otherwise.
 
+// True while a replay is recording frames to CSV.
 bool Recording();
+// Active replay's fixed_dt step in seconds, 0 when no replay is recording.
 float FixedDt();
 } // namespace ImmersionReplay

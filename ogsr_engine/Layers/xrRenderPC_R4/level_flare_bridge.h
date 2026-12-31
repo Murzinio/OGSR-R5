@@ -89,7 +89,7 @@ inline level_image_cache::Lookups<level_post_pp::NoiseImage>& lookups()
     return cache;
 }
 
-// Cached load of one flare texture; failures stick until the level changes.
+// Cached load of one flare texture; failures stick only on the collecting route.
 inline std::shared_ptr<const level_post_pp::NoiseImage> load(const char* name)
 {
     if (!name || !name[0])

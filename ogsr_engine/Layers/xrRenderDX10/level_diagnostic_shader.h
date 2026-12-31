@@ -1,8 +1,12 @@
 #pragma once
 
+// Diagnostic overlay shader: VS transforms by vp and forwards visual/material ids;
+// PS writes id + 1 to R32U and the material id as RGB bytes, so a pixel readback
+// identifies which visual and material own the pixel.
 namespace level_diag
 {
 
+// Complete HLSL source compiled at runtime by the diagnostic overlay.
 inline constexpr char source[] = R"(
 cbuffer LevelConstants : register(b0)
 {

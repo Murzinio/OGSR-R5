@@ -10,6 +10,7 @@
 class CBackend;
 namespace r4snapshot
 {
+// Records one draw's bindings for later replay; returns 0 on capacity exhaustion or an uncapturable context.
 unsigned capture(const CBackend& backend, ID3D11Buffer* vb, ID3D11Buffer* ib,
     ID3D11VertexShader* vs, ID3D11PixelShader* ps, ID3D11GeometryShader* gs,
     unsigned stride, unsigned topology, unsigned baseV, unsigned startI,
@@ -26,9 +27,13 @@ unsigned capture(const CBackend& backend, ID3D11Buffer* vb, ID3D11Buffer* ib,
 // being correct even if other draws intervened. Reset logs R4BIND packet,
 // applied group, skipped group and stress clear totals for nonempty frames.
 bool replay(unsigned handle, unsigned context, ID3D11DeviceContext* device);
+// Records one issue of the captured draw; emit() compares this against the capture to report missing/double/mismatched issues.
 void issued(unsigned handle, unsigned context, bool ordered, unsigned baseV,
     unsigned startI, unsigned count, bool shadow);
+// Reports one captured draw as R4SNAP/R4ISSUE lines bound to its level object, material and pass index.
 void emit(unsigned handle, unsigned object, unsigned material, unsigned passIndex);
+// True while no emit() check has failed; called at frame end just before reset().
 bool complete();
+// Drops all captures and object-id mappings; the next frame starts empty.
 void reset();
 }

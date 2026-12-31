@@ -87,6 +87,7 @@ bool leafNormal;
 const char* errorReason;
 
 void fail(const char* reason);
+// Appends one dynamic-draw identity record from the pending bracket; overflow fails the capture.
 void noteDyn(unsigned baseV, unsigned startI, unsigned indexCount) {
     if (dynCount == r4dyninv::kMaxDraw || !scopeCount) { fail("dyn_overflow"); return; }
     r4dyninv::Entry& e = dynInvs[dynCount++];
@@ -101,12 +102,14 @@ void noteDyn(unsigned baseV, unsigned startI, unsigned indexCount) {
     std::memcpy(e.matrix, dynPending.matrix, sizeof e.matrix);
     e.hasMatrix = dynPending.hasMatrix;
 }
+// Fails the capture with reason (first one wins) and stops all capture state.
 void fail(const char* reason) {
     if (!errorReason) errorReason = reason;
     r4freeze::finish();
     active = inView = inGraph = inLeaf = false;
     done = true;
 }
+// Parses the capture switches once; conflicts and bad offsets fail the capture.
 void init() {
     if (checked) return;
     checked = true;
@@ -162,6 +165,7 @@ void init() {
     inventoryMode = inventory;
     r4level::active = inventory;
 }
+// Appends a record to the open graph; overflow fails the capture.
 void add(const Record& record) {
     if (recordCount == maxRecords) { fail("record_overflow"); return; }
     records[recordCount++] = record;
@@ -184,6 +188,7 @@ uint64_t hashKey(unsigned kind, const Record& r) {
     if (kind == 1) h = mix(mix(mix(h, r.baseV), r.startI), r.indexCount);
     return h;
 }
+// True when two records share an identity key of the given kind.
 bool equalKey(unsigned kind, const Record& a, const Record& b) {
     if (kind == 0) return a.visual == b.visual;
     if (kind == 2 || kind == 4) {
@@ -194,6 +199,7 @@ bool equalKey(unsigned kind, const Record& a, const Record& b) {
         a.stride != b.stride || a.topology != b.topology) return false;
     return kind == 3 || (a.baseV == b.baseV && a.startI == b.startI && a.indexCount == b.indexCount);
 }
+// Returns the frame-local id for the record's kind key, allocating on first use.
 unsigned intern(unsigned kind, unsigned index) {
     unsigned slot = static_cast<unsigned>(hashKey(kind, records[index])) & (tableSize - 1);
     while (tables[kind][slot]) {
@@ -205,6 +211,7 @@ unsigned intern(unsigned kind, unsigned index) {
     ids[kind][index] = ++nextIds[kind];
     return ids[kind][index];
 }
+// Returns the frame-local id for a visual pointer; 0 when unknown or full.
 unsigned internVisual(const void* visual) {
     if (!visual || !visualTableReady) return 0;
     unsigned slot = static_cast<unsigned>(mix(0, ptr(visual))) & (tableSize - 1);
@@ -267,6 +274,7 @@ void exportDynInv() {
     }
     Msg("DYNINV end draw %u %u", captureFrame, dynCount);
 }
+// Emits the R4DRAW block for the captured frame and resets frame state.
 void exportFrame() {
     std::memset(visualKeys, 0, sizeof(visualKeys));
     visualCount = 0;
@@ -499,6 +507,7 @@ std::unordered_map<const void*, VisualMeta> visuals;
 const char* blockKind = "";
 unsigned blockFrame;
 bool requestedCached, requested;
+// True while exact -r4_level_inventory is armed (parsed once).
 bool wantsInventory() {
     if (!requestedCached) {
         requestedCached = true;
@@ -510,6 +519,7 @@ bool wantsInventory() {
     }
     return requested;
 }
+// Logs the registered vertex/index buffers of one set as LEVELINV vb/ib lines.
 void printBuffers(unsigned set) {
     const char tag = set ? 'x' : 'n';
     Msg("LEVELINV buffers %c %u %u", tag, unsigned(vbs[set].size()), unsigned(ibs[set].size()));

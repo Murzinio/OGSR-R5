@@ -44,6 +44,7 @@ static_assert(sizeof(level_skin::Constants) % 16u == 0u, "level_skin::Constants 
 static_assert(sizeof(level_skin::Palettes) == 12288u, "level_skin::Palettes must be 12288 bytes (2*128*3 float4)");
 static_assert(sizeof(level_skin::Palettes) % 16u == 0u, "level_skin::Palettes must be a D3D11 constant buffer");
 
+// Compiled skin diagnostic pipeline: shaders, input layout, the per-draw constant buffer and the bone palette buffer.
 struct Pipeline {
     ComPtr<ID3D11VertexShader> vs;
     ComPtr<ID3D11PixelShader> ps;
@@ -52,6 +53,7 @@ struct Pipeline {
     ComPtr<ID3D11Buffer> paletteBuffer;  // dynamic 12288-byte b1, rewritten per draw
 };
 
+// Checks one cbuffer variable against its expected offset and size; false logs a LEVELDRAW error.
 inline bool checkConstantsVar(
     ID3D11ShaderReflectionConstantBuffer* cb,
     const char* name,
@@ -227,6 +229,7 @@ inline bool validateReflection(ID3DBlob* vsBlob, ID3DBlob* psBlob) {
     return true;
 }
 
+// Compiles the frozen skin shader, validates its reflection contract and creates the pipeline; false logs a LEVELDRAW error.
 inline bool createPipeline(ID3D11Device* device, Pipeline& out) {
     constexpr UINT compileFlags = D3DCOMPILE_ENABLE_STRICTNESS | D3DCOMPILE_OPTIMIZATION_LEVEL3;
     const size_t sourceLen = sizeof(level_skin::source) - 1u;

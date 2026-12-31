@@ -66,6 +66,7 @@ struct Elem {
     uint16_t offset = 0;
 };
 
+// One unique vertex layout seen this frame: content hash plus per-view draw counts.
 struct Layout {
     uint32_t hash = 0;
     uint16_t elemCount = 0;
@@ -78,6 +79,7 @@ struct Layout {
     uint32_t views[3] = {}; // indexed by r4pass view: 0 main, 1 pip, 2 frame
 };
 
+// Whole-frame layout state: unique layouts, forced-stride snapshots per context and unknown-draw totals.
 struct State {
     std::mutex m;
     uint32_t seen = 0;
@@ -90,12 +92,14 @@ struct State {
     bool boundValid[kMaxCtx] = {};
 };
 
+// Process-wide layout state.
 inline State& st()
 {
     static State s;
     return s;
 }
 
+// FNV-1a 32-bit over raw bytes; hash covers layout contents only, never pointers.
 inline uint32_t hashBytes(uint32_t h, const void* data, size_t n)
 {
     const uint8_t* p = static_cast<const uint8_t*>(data);
@@ -247,6 +251,7 @@ inline void totals(uint32_t (&unknownViews)[3], uint32_t& badCtx, uint32_t& seen
     seen = s.seen;
 }
 
+// Calls f on every stored layout under the state lock, in first-seen order.
 template <typename F> inline void visit(F&& f)
 {
     State& s = st();
