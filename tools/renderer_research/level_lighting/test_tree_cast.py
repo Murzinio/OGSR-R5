@@ -29,19 +29,24 @@ STATIC_TAIL = "10 0 3 n 0 0 50 0 12 - - - - - ok"
 ACCUM_SUFFIX = static_cast.ACCUM_SUFFIX
 
 
+# Formats one LEVELINV cast log row.
 def cast_row(view, casc, gen, ordinal, reason, tail):
     return f"LEVELINV cast {view} {casc} {gen} {ordinal} {reason} 0 {tail}"
 
 
+# The instanced row tail: vb base, start, count and 'unk' marker.
 def instanced_tail(vbase, start, count):
     return f"- - - - - - {vbase} {start} {count} - - - - - unk"
 
 
+# Instance matrix rows: 16 floats per instance, seeded values.
 def instance_rows(seed, num):
     return [[float(seed * 64 + num * 16 + slot + 1) for slot in range(16)]
             for _ in range(num)]
 
 
+# Packs one .trees batch (header plus instance rows); returns blob and
+# its FNV digest hex.
 def pack_batch(ordinal, shader, vb, ib, bv, nv, bi, ni, lod, mode, image,
                alpha, uv, kind, rows):
     header = struct.pack("<10Ii7I", ordinal, 5, shader, vb, ib, 32, bv, nv,
@@ -51,6 +56,7 @@ def pack_batch(ordinal, shader, vb, ib, bv, nv, bi, ni, lod, mode, image,
     return header + body, tree_cast._fnv1a32(body)
 
 
+# Formats one TREEINV tree log line for a batch.
 def tree_line(view, dev, ctx, ordinal, kind, vb, ib, vbase, ibase, shader,
               countV, startI, pc, lod, lodCount, swoff, inst, digest,
               name="tree_vis"):
@@ -118,6 +124,7 @@ def world_specs(skip=()):
     return specs
 
 
+# Full reference log text from the world specs.
 def log_text(specs, frame=DEV, dev=DEV, extra_tail=True, mutate=None):
     rows = []
     for view, casc in static_cast.LISTS:
@@ -155,6 +162,7 @@ def log_text(specs, frame=DEV, dev=DEV, extra_tail=True, mutate=None):
     return "\n".join(lines) + "\n"
 
 
+# Writes a complete valid world (reference log, dump, route).
 def write_world(root, play=PLAY, dev=DEV, skip=(), route_pairs=None,
                 mutate=None, drop_blobs=(), extra_root=(), no_blobs=False,
                 corrupt=None, extra_tail=True):
@@ -182,6 +190,7 @@ def write_world(root, play=PLAY, dev=DEV, skip=(), route_pairs=None,
     return ref, dump
 
 
+# Runs tree_cast.main on a world, returning (exit code, report).
 def run_checker(ref, dump, play=PLAY, extra=(), route=None):
     out = ref.parent / "report.json"
     route_path = Path(route) if route is not None else ref.parent / "route.csv"
@@ -191,6 +200,7 @@ def run_checker(ref, dump, play=PLAY, extra=(), route=None):
     return code, json.loads(out.read_text(encoding="utf-8"))
 
 
+# Runs main capturing stderr and SystemExit, returning the exit code.
 def run_cli(args):
     err = io.StringIO()
     with contextlib.redirect_stderr(err):
@@ -201,11 +211,14 @@ def run_cli(args):
     return code, err.getvalue()
 
 
+# Failure codes of a report, in order.
 def codes(report):
     return [failure["code"] for failure in report["failures"]]
 
 
+# Valid-world tests.
 class ValidWorldTest(unittest.TestCase):
+    # The default world validates for its play.
     def test_valid_world(self):
         root = Path(tempfile.mkdtemp(prefix="tree_cast_valid_"))
         ref, dump = write_world(root)
@@ -223,6 +236,7 @@ class ValidWorldTest(unittest.TestCase):
                  for group in report["groups"]}
         self.assertTrue(all(count == 1 for count in kinds.values()))
 
+    # A view/cascade with zero trees validates as an empty group.
     def test_zero_tree_group_is_valid(self):
         root = Path(tempfile.mkdtemp(prefix="tree_cast_zero_"))
         ref, dump = write_world(root, skip=(("main", 2),), extra_tail=False)
@@ -237,7 +251,9 @@ class ValidWorldTest(unittest.TestCase):
         self.assertEqual(report["totals"]["tree_batches"], 5)
 
 
+# Route and play argument tests.
 class InputErrorTest(unittest.TestCase):
+    # A route CSV without the requested play exits as input error.
     def test_route_missing_play(self):
         root = Path(tempfile.mkdtemp(prefix="tree_cast_noroute_"))
         ref, dump = write_world(root, route_pairs=[(PLAY, DEV)])
@@ -246,6 +262,7 @@ class InputErrorTest(unittest.TestCase):
                            "--output", str(root / "r.json")])
         self.assertEqual(code, 2)
 
+    # A non-numeric --play exits as input error.
     def test_bad_play(self):
         root = Path(tempfile.mkdtemp(prefix="tree_cast_badplay_"))
         ref, dump = write_world(root)
@@ -254,6 +271,7 @@ class InputErrorTest(unittest.TestCase):
                            "--output", str(root / "r.json")])
         self.assertEqual(code, 2)
 
+    # A route mapping the play to dev 999 fails as play_not_found.
     def test_play_not_found(self):
         root = Path(tempfile.mkdtemp(prefix="tree_cast_noblock_"))
         ref, dump = write_world(root, route_pairs=[(PLAY, 999)])
@@ -262,8 +280,11 @@ class InputErrorTest(unittest.TestCase):
         self.assertIn("play_not_found", codes(report))
 
 
+# Cast-row gate tests.
 class CastGateTest(unittest.TestCase):
+    # Renumbering a pip cast ordinal 1 to 9 fails the ordinal sequence.
     def test_cast_ordinal_gap(self):
+        # Replaces ordinal 1 with 9 in the pip cast row.
         def mutate(lines):
             return [line.replace("LEVELINV cast pip 0 11 1 instanced",
                                   "LEVELINV cast pip 0 11 9 instanced", 1)
@@ -274,7 +295,9 @@ class CastGateTest(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("cast_ordinal_gap", codes(report))
 
+    # An unknown cast reason ('puzzling') is rejected.
     def test_unknown_cast_reason(self):
+        # Replaces 'instanced' with 'puzzling' in one cast row.
         def mutate(lines):
             out = []
             done = False
@@ -293,8 +316,11 @@ class CastGateTest(unittest.TestCase):
         self.assertIn("unknown_cast_reason", codes(report))
 
 
+# TREEINV grammar tests; helper mutates the first matching tree row.
 class TreeGrammarTest(unittest.TestCase):
+    # Builds a mutation replacing needle in the first TREEINV pip row.
     def _mutate_first_tree(self, root_name, needle, replacement):
+        # Applies the needle replacement once.
         def mutate(lines):
             out = []
             done = False
@@ -310,13 +336,16 @@ class TreeGrammarTest(unittest.TestCase):
         ref, dump = write_world(root, mutate=mutate)
         return run_checker(ref, dump)
 
+    # Selection 'xx' instead of 'pm' fails as malformed_tree_row.
     def test_unknown_selection(self):
         code, report = self._mutate_first_tree("tree_cast_sel_", " 0 pm ",
                                                " 0 xx ")
         self.assertEqual(code, 1)
         self.assertIn("malformed_tree_row", codes(report))
 
+    # An st (static) row carrying a PM lod fails the st/lod rule.
     def test_st_with_pm_lod(self):
+        # Sets the st row's lod field to 2.
         def mutate(lines):
             out = []
             for line in lines:
@@ -333,7 +362,9 @@ class TreeGrammarTest(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("malformed_tree_row", codes(report))
 
+    # PM offset off by one fails the offset check.
     def test_pm_offset_mismatch(self):
+        # Increments the pm row's offset field.
         def mutate(lines):
             out = []
             for line in lines:
@@ -350,7 +381,9 @@ class TreeGrammarTest(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("malformed_tree_row", codes(report))
 
+    # PM lod exactly at the limit passes (boundary is inclusive).
     def test_pm_lod_at_limit(self):
+        # Sets lod equal to the limit field.
         def mutate(lines):
             out = []
             for line in lines:
@@ -367,7 +400,9 @@ class TreeGrammarTest(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("malformed_tree_row", codes(report))
 
+    # PM lod one above the limit fails.
     def test_pm_lod_above_limit(self):
+        # Sets lod to limit + 1.
         def mutate(lines):
             out = []
             for line in lines:
@@ -384,7 +419,9 @@ class TreeGrammarTest(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("malformed_tree_row", codes(report))
 
+    # Rows with garbage/huge frame tokens are ignored, not crashes.
     def test_garbage_frame_tokens_ignored(self):
+        # Appends garbage-frame and 5000-digit-frame tree rows.
         def mutate(lines):
             lines = list(lines)
             lines.append(f"TREEINV tree pip {'9' * 5000} 0 0 st 0 0 1 2 507 "
@@ -398,7 +435,9 @@ class TreeGrammarTest(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertEqual(report["status"], "valid")
 
+    # Deleting pip cascade-0 tree rows fails the tree ordinal sequence.
     def test_tree_ordinal_gap(self):
+        # Drops the pip cascade-0 tree lines.
         def mutate(lines):
             return [line for line in lines
                     if not line.startswith(f"TREEINV tree pip {DEV} 1 0 ")]
@@ -408,7 +447,9 @@ class TreeGrammarTest(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("tree_ordinal_gap", codes(report))
 
+    # Window field +1 on a pip tree row fails the window check.
     def test_window_mismatch(self):
+        # Increments the window field.
         def mutate(lines):
             out = []
             for line in lines:
@@ -426,6 +467,7 @@ class TreeGrammarTest(unittest.TestCase):
         self.assertIn("tree_window_mismatch", codes(report))
 
 
+# Repacks a .trees blob with header field overrides.
 def repack(blob, **overrides):
     header = list(struct.unpack_from("<10Ii7I", blob, 0))
     fields = ("ordinal", "visual", "shader", "vb", "ib", "stride", "bv", "nv",
@@ -436,8 +478,11 @@ def repack(blob, **overrides):
     return struct.pack("<10Ii7I", *header) + blob[72:]
 
 
+# .trees receipt content tests.
 class TreesFileTest(unittest.TestCase):
+    # Doubling pip cascade-0's blob fails the batch count check.
     def test_trees_count_mismatch(self):
+        # Duplicates the blob (two batches in one file).
         def corrupt(blob, view, casc):
             if (view, casc) == ("pip", 0):
                 return blob + blob
@@ -448,7 +493,9 @@ class TreesFileTest(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("trees_count_mismatch", codes(report))
 
+    # Ordinal 999 in main cascade-1 fails the ordinal check.
     def test_trees_ordinal_mismatch(self):
+        # Repacks with ordinal 999.
         def corrupt(blob, view, casc):
             if (view, casc) == ("main", 1):
                 return repack(blob, ordinal=999)
@@ -464,7 +511,9 @@ class TreesFileTest(unittest.TestCase):
         self.assertEqual(group["mismatches"][0]["fields"][0]["field"],
                          "ordinal")
 
+    # One flipped instance byte fails the digest check.
     def test_digest_mismatch(self):
+        # Xors instance byte 0 with 0x40.
         def corrupt(blob, view, casc):
             if (view, casc) == ("pip", 1):
                 rows = bytearray(blob[72:])
@@ -482,7 +531,9 @@ class TreesFileTest(unittest.TestCase):
                   group["mismatches"][0]["fields"]]
         self.assertIn("digest", fields)
 
+    # Stride 16 (must be 32) fails the stride check.
     def test_bad_stride(self):
+        # Repacks with stride 16.
         def corrupt(blob, view, casc):
             if (view, casc) == ("pip", 2):
                 return repack(blob, stride=16)
@@ -493,7 +544,9 @@ class TreesFileTest(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("trees_bad_header", codes(report))
 
+    # Branch words (mode/image/alpha/uv) wrong fail the branch check.
     def test_branch_words_wrong(self):
+        # Repacks with opaque-style words on a branch batch.
         def corrupt(blob, view, casc):
             if (view, casc) == ("main", 0):
                 return repack(blob, mode=1, image=0xFFFFFFFF, alpha=0, uv=0)
@@ -504,7 +557,9 @@ class TreesFileTest(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("trees_bad_header", codes(report))
 
+    # UV 24 on an opaque batch fails the opaque-words check.
     def test_opaque_words_wrong(self):
+        # Repacks with uv 24.
         def corrupt(blob, view, casc):
             if (view, casc) == ("pip", 1):
                 return repack(blob, uv=24)
@@ -515,7 +570,9 @@ class TreesFileTest(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("trees_bad_header", codes(report))
 
+    # A blob truncated by 32 bytes fails.
     def test_truncated(self):
+        # Drops the last 32 bytes.
         def corrupt(blob, view, casc):
             if (view, casc) == ("main", 2):
                 return blob[:-32]
@@ -526,7 +583,9 @@ class TreesFileTest(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("trees_truncated", codes(report))
 
+    # An infinite instance float fails the finiteness check.
     def test_nonfinite(self):
+        # Writes +inf as the first instance float.
         def corrupt(blob, view, casc):
             if (view, casc) == ("pip", 0):
                 rows = bytearray(blob[72:])
@@ -539,6 +598,7 @@ class TreesFileTest(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("trees_nonfinite", codes(report))
 
+    # A missing .trees file fails as trees_missing.
     def test_missing_trees(self):
         root = Path(tempfile.mkdtemp(prefix="tree_cast_missing_"))
         ref, dump = write_world(root, drop_blobs=(("pip", 0),))
@@ -546,6 +606,7 @@ class TreesFileTest(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("trees_missing", codes(report))
 
+    # A duplicate .trees entry fails as trees_duplicate.
     def test_duplicate_trees(self):
         root = Path(tempfile.mkdtemp(prefix="tree_cast_dup_"))
         ref, dump = write_world(root, extra_root=["pip.sun0.trees"])
@@ -553,7 +614,9 @@ class TreesFileTest(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("trees_duplicate", codes(report))
 
+    # An unslid startI (ibase instead of slid start) is rejected.
     def test_unslid_start_rejected(self):
+        # Rewinds header start by 30.
         def corrupt(blob, view, casc):
             if (view, casc) == ("main", 0):
                 header = list(struct.unpack_from("<10Ii7I", blob, 0))
@@ -571,6 +634,7 @@ class TreesFileTest(unittest.TestCase):
                   group["mismatches"][0]["fields"]]
         self.assertIn("firstIndex", fields)
 
+    # Stray batches in a zero-tree group are rejected.
     def test_zero_tree_with_stray_batches(self):
         root = Path(tempfile.mkdtemp(prefix="tree_cast_stray_"))
         ref, dump = write_world(root, skip=(("main", 2),), extra_tail=False)

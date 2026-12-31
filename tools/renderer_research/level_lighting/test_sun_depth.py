@@ -33,6 +33,8 @@ VIEWS = {80: ("main",), 250: ("pip", "main"), 251: ("pip", "main"),
          800: ("main",), 1775: ("main",)}
 
 
+# One edge x edge depth map: CLEAR texels plus the given index/value
+# mutations at the first four texels.
 def depth_pixels(edge, mutations=()):
     pixels = np.full(edge * edge, CLEAR, dtype="<u4")
     pixels[0] = 100
@@ -44,6 +46,7 @@ def depth_pixels(edge, mutations=()):
     return pixels
 
 
+# Formats one LEVELSUN log line for play/view/cascade with 16 matrix words.
 def sun_line(play, view, casc, words=WORDS):
     return (f"12:00:01 ] LEVELSUN {play * 10} {play} {view} {casc} "
             f"7 0 0 0 0 {words}")
@@ -107,6 +110,7 @@ def build_world(root, log_mutate=None, native_mutate=None,
             "reference": ref, "pins": pins_path}
 
 
+# Runs sun_depth.main on the fixture args, returning (exit, report).
 def run_main(args):
     out = args.pop("output")
     argv = ["--dump", str(args["dump"]), "--log", str(args["log"]),
@@ -118,19 +122,24 @@ def run_main(args):
     return code, json.loads(out.read_text(encoding="utf-8"))
 
 
+# Sun-depth checker tests over a synthetic 21-map world.
 class SunDepthTest(unittest.TestCase):
+    # Creates the temporary world root.
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.root = Path(self.tmp.name)
 
+    # Removes the temporary world.
     def tearDown(self):
         self.tmp.cleanup()
 
+    # Builds a world with overrides and points output at report.json.
     def args(self, **over):
         world = build_world(self.root, **over)
         world["output"] = self.root / "report.json"
         return world
 
+    # Identical native/reference maps: exit 0, 21 maps, depth_equal true.
     def test_compared_identical(self):
         code, report = run_main(self.args())
         self.assertEqual(code, 0)
@@ -147,6 +156,8 @@ class SunDepthTest(unittest.TestCase):
                          (80, "main", 0))
         self.assertEqual(len(first["nativeSHA"]), 64)
 
+    # Five mutated texels in pip cascade 0 still compare (exit 0) but
+    # depth_equal turns false with the differences counted.
     def test_compared_with_differences(self):
         mutate = {(250, "pip", 0): [(0, 102), (1, 300), (2, CLEAR),
                                     (3, 397), (4, 500)]}
@@ -161,6 +172,7 @@ class SunDepthTest(unittest.TestCase):
              sums["farther"], sums["maxSharedDelta"]),
             (1, 1, 83, 80, 82, 1, 2, 100))
 
+    # A 3f800001 word in the main cascade-1 matrix fails as matrix_mismatch.
     def test_matrix_mismatch(self):
         bad = " ".join(["3f800001"] + ["3f800000"] * 15)
         code, report = run_main(
@@ -169,18 +181,21 @@ class SunDepthTest(unittest.TestCase):
         self.assertEqual(report["status"], "invalid")
         self.assertEqual(report["failures"][0]["code"], "matrix_mismatch")
 
+    # Dropping native play 251 main cascade 2 fails as native_set_mismatch.
     def test_missing_native(self):
         code, report = run_main(
             self.args(drop_native=[(251, "main", 2)]))
         self.assertEqual(code, 1)
         self.assertEqual(report["failures"][0]["code"], "native_set_mismatch")
 
+    # An extra f80/main.sun9.raw file fails as native_set_mismatch.
     def test_extra_sun_raw(self):
         code, report = run_main(
             self.args(extra_files=[("f80/main.sun9.raw", b"\x00" * 64)]))
         self.assertEqual(code, 1)
         self.assertEqual(report["failures"][0]["code"], "native_set_mismatch")
 
+    # Flipping one byte of a reference raw breaks its pinned SHA check.
     def test_reference_sha(self):
         world = build_world(self.root)
         raw = self.root / "r4dump" / "f80_main_07_sun72_sun0.raw"
@@ -192,6 +207,7 @@ class SunDepthTest(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertEqual(report["failures"][0]["code"], "reference_sha")
 
+    # Renumbering the first LEVELSUN dev 800 to 801 is rejected.
     def test_dev_mismatch(self):
         world = build_world(self.root)
         lines = (self.root / "native_xray.log").read_text(
@@ -204,6 +220,7 @@ class SunDepthTest(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertEqual(report["failures"][0]["code"], "sun_dev_mismatch")
 
+    # Swapping the first two LEVELSUN lines breaks the required sequence.
     def test_sequence(self):
         world = build_world(self.root)
         lines = (self.root / "native_xray.log").read_text(
@@ -216,6 +233,7 @@ class SunDepthTest(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertEqual(report["failures"][0]["code"], "sun_sequence")
 
+    # A nonzero stencil bit (0x01000000) in a native texel is rejected.
     def test_stencil_nonzero(self):
         world = build_world(self.root)
         raw = self.root / "live" / "f80" / "main.sun0.raw"
@@ -228,6 +246,8 @@ class SunDepthTest(unittest.TestCase):
         codes = [f["code"] for f in report["failures"]]
         self.assertIn("stencil_nonzero", codes)
 
+    # An all-CLEAR native map (no sun geometry) fails instead of passing
+    # as trivially equal.
     def test_all_clear_native(self):
         world = build_world(self.root)
         raw = self.root / "live" / "f80" / "main.sun0.raw"
@@ -238,6 +258,8 @@ class SunDepthTest(unittest.TestCase):
         codes = [f["code"] for f in report["failures"]]
         self.assertIn("native_all_clear", codes)
 
+    # Swapping the first two pinned (play, view, cascade) entries fails
+    # as pins_order.
     def test_pins_order(self):
         order = list(sun_depth.EXPECTED)
         order[0], order[1] = order[1], order[0]
@@ -245,6 +267,7 @@ class SunDepthTest(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertEqual(report["failures"][0]["code"], "pins_order")
 
+    # No arguments is a usage error: SystemExit with code 2.
     def test_usage(self):
         with mock.patch.dict(sun_depth.DIMS, TINY_DIMS, clear=True):
             with self.assertRaises(SystemExit) as ctx:

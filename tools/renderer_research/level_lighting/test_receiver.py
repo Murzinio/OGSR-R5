@@ -64,6 +64,7 @@ SWAPPED = ("lit", "lit", "shadow")
 _MAPS = {}
 
 
+# Creates the shared lit/shadow map files (once per module).
 def setUpModule():
     folder = tempfile.mkdtemp(prefix="rcv_maps_")
     _MAPS["dir"] = folder
@@ -76,10 +77,12 @@ def setUpModule():
             _MAPS[(kind, edge)] = path
 
 
+# Removes the shared map directory.
 def tearDownModule():
     shutil.rmtree(_MAPS["dir"], ignore_errors=True)
 
 
+# Values as 8-hex float32 words (test_direct helper).
 def _words(values):
     return [td.HEX8(v) for v in values]
 
@@ -87,6 +90,7 @@ def _words(values):
 SHADOW_W = _words(SHADOW_F)
 
 
+# Receipt words of one play/view with its single light.
 def view_words(play, view):
     pos = [0.1, 0.2 if view == "pip" else 0.0, 1.0]
     light = td.light_words(pos, [0.9, 0.6, 0.45], 0.3, 1, 0, [0.0, 0.0, 0.0],
@@ -94,6 +98,7 @@ def view_words(play, view):
     return td.receipt_words([light])
 
 
+# Native LEVELSUN/LEVELSUNWIND/LEVELRECV rows for one play/view.
 def native_rows(play, view):
     dev = DEV[play]
     rows = [f"LEVELSUN {dev} {play} {view} {c} 1 2 3 4 5 "
@@ -114,10 +119,12 @@ def _sun_triple(play, view, dev=None):
             + " ".join(_words(TRANSFORMS[c])) for c in (0, 1, 2)]
 
 
+# Indices of the LEVELSUN lines in a log line list.
 def _sun_positions(lines):
     return [i for i, line in enumerate(lines) if line.startswith("LEVELSUN ")]
 
 
+# The full native log line list for the fixture plays.
 def log_lines():
     lines = []
     for play in PLAYS:
@@ -135,6 +142,7 @@ def log_lines():
     return lines
 
 
+# The pins document: one R4 map entry per expected sun key.
 def pins_doc():
     maps = []
     for play, view, casc in rc.EXPECTED_SUN:
@@ -143,6 +151,7 @@ def pins_doc():
     return {"R4": {"maps": maps}}
 
 
+# Finds one pin entry by (play, view, cascade) or raises KeyError.
 def _pin(doc, play, view, casc):
     for item in doc["R4"]["maps"]:
         if (item["play"], item["view"], item["cascade"]) == (play, view, casc):
@@ -182,6 +191,7 @@ def view_planes(play, view, accum):
     return planes, np.ones(PIX, dtype="<f4")
 
 
+# Links a shared map file (hard link, copy fallback); never rewrites.
 def _link(src, dst):
     try:
         os.link(src, dst)  # hard link: the shared map files are never rewritten
@@ -196,6 +206,7 @@ def _write(path, data):
     path.write_bytes(data)
 
 
+# Writes one run (log, dump, pins) under root with planted edits.
 def write_run(root, accum=MIXED, maps=MIXED, log_edit=None, pins_edit=None,
               planes_edit=None, dump_edit=None):
     root = Path(root)
@@ -228,16 +239,19 @@ def write_run(root, accum=MIXED, maps=MIXED, log_edit=None, pins_edit=None,
     return log, dump, pins
 
 
+# Runs receiver.analyze on a fresh run and returns its report.
 def run_case(size=SIZE, **kwargs):
     with tempfile.TemporaryDirectory() as tmp:
         log, dump, pins = write_run(Path(tmp), **kwargs)
         return rc.analyze(str(log), str(dump), str(pins), list(FRAMES), list(PIP), size)
 
 
+# Failure codes of a report, in order.
 def codes(report):
     return [entry["code"] for entry in report["failures"]]
 
 
+# Index of the unique line starting with prefix; asserts exactly one.
 def _index(lines, prefix):
     matches = [i for i, line in enumerate(lines) if line.startswith(prefix)]
     if len(matches) != 1:
@@ -249,15 +263,19 @@ PROJ_STREAM = {"projection": PROJ, "sun_direction": [0.0, 0.0, 1.0, 0.0],
                "sun_color": td.SUN_COLOR}
 
 
+# A constant map of one code over edge x edge.
 def _const_map(edge, code):
     return np.broadcast_to(np.int64(code), (edge, edge))
 
 
+# PCF filtering known-answer tests.
 class PcfKnownAnswerTests(unittest.TestCase):
+    # A 4x4 D24 map with texel (0,0) cleared.
     def setUp(self):
         self.map = np.full((4, 4), D24, dtype=np.int64)
         self.map[0, 0] = 0
 
+    # Bilinear PCF at four UV points gives 0, 0.5, 1.0 and 0.75.
     def test_bilinear_known_answers(self):
         cases = [((0.5 / 4, 0.5 / 4), 0.0),   # fx = fy = 0: texel (0,0) only
                  ((1.0 / 4, 0.5 / 4), 0.5),   # tx = 0.5: half of (0,0) and (1,0)
@@ -268,6 +286,7 @@ class PcfKnownAnswerTests(unittest.TestCase):
                 got = rc._pcf_visibility(self.map, np.array(uv), 0.5, 4)
                 self.assertAlmostEqual(got, want, places=12)
 
+    # A tap column of -1 clamps to column 0 instead of wrapping.
     def test_near_border_clamps_to_edge(self):
         zero = np.zeros((4, 4), dtype=np.int64)
         uv = np.array([0.0, 0.5 / 4])  # fx = -0.5: tap column -1
@@ -278,12 +297,14 @@ class PcfKnownAnswerTests(unittest.TestCase):
         white_col0[:, 0] = D24
         self.assertEqual(rc._pcf_visibility(white_col0, uv, 0.5, 4), 1.0)
 
+    # With far=True the same UV gives 0.5 (out-of-range taps are lit).
     def test_far_border_is_white(self):
         zero = np.zeros((4, 4), dtype=np.int64)
         uv = np.array([0.0, 0.5 / 4])
         self.assertAlmostEqual(rc._pcf_visibility(zero, uv, 0.5, 4, far=True), 0.5,
                                places=12)
 
+    # Depth comparison is inclusive: equal passes, +1e-9 fails.
     def test_depth_compare_is_inclusive(self):
         code = D24 // 2
         flat = np.full((4, 4), code, dtype=np.int64)
@@ -291,12 +312,14 @@ class PcfKnownAnswerTests(unittest.TestCase):
         self.assertEqual(rc._pcf_visibility(flat, uv, code / D24, 4), 1.0)
         self.assertEqual(rc._pcf_visibility(flat, uv, code / D24 + 1e-9, 4), 0.0)
 
+    # A 1e308 UV (overflow) fails closed to 0 in both far modes.
     def test_non_finite_uv_fails_closed(self):
         # uv * edge overflows to inf; math.floor(inf) would raise otherwise.
         uv = np.array([1e308, 0.5])
         self.assertEqual(rc._pcf_visibility(self.map, uv, 0.5, 4), 0.0)
         self.assertEqual(rc._pcf_visibility(self.map, uv, 0.5, 4, far=True), 0.0)
 
+    # Smoothstep unit values: 0 below 0, 0.5 at 0.05, 1 at/above 0.1.
     def test_smoothstep_known_values(self):
         s = rc._smoothstep_unit
         self.assertEqual(s(-1.0), 0.0)
@@ -309,6 +332,7 @@ class PcfKnownAnswerTests(unittest.TestCase):
 class ViewVisibilityTests(unittest.TestCase):
     """Direct calls to the replay helper with synthetic arrays."""
 
+    # Visibility of two pixels through the three cascade maps.
     def vis(self, maps, volume=(T_PASS, T_FAIL, IDENT), shadow=None, stream=None):
         gb = np.array([[0.875, 0.875, 0.8, 0.0], [0.875, 0.875, 2.0, 0.0]])
         shadow = shadow or (SHADOW_F, SHADOW_F, SHADOW_F)
@@ -318,35 +342,42 @@ class ViewVisibilityTests(unittest.TestCase):
                                    np.array([1.0, 1.0]), stream or PROJ_STREAM,
                                    vol, shd, maps, np.ones(2), W, H)
 
+    # Maps whose cascade constants are c0/c1/c2 per cascade.
     def maps(self, c0, c1, c2):
         lo = {0: c0, 1: c1, 2: c2}
         return {c: _const_map(rc.DIMS[c], lo[c]) for c in (0, 1, 2)}
 
+    # z 0.8 is shadowed by cascade 0, z 2.0 falls through to cascade 2.
     def test_cascade_select_near_and_far(self):
         # z 0.8 selects cascade 0 (shadowed); z 2.0 falls through to cascade 2.
         got = self.vis(self.maps(0, D24, D24))
         np.testing.assert_array_equal(got, [0.0, 1.0])
 
+    # Cascade 1 decides when cascade 0's clip test fails.
     def test_cascade_one_selected_when_zero_fails(self):
         # Cascade 0 clip fails for z 0.8, cascade 1 passes: only map 1 matters.
         got = self.vis(self.maps(D24, 0, D24), volume=(T_FAIL, T_PASS, IDENT))
         np.testing.assert_array_equal(got, [0.0, 1.0])
 
+    # Cascade 2 decides when both earlier clip tests fail.
     def test_cascade_two_used_when_both_clip_tests_fail(self):
         got = self.vis(self.maps(D24, D24, 0), volume=(T_FAIL, T_FAIL, IDENT))
         np.testing.assert_array_equal(got, [0.0, 0.0])
 
+    # A back-facing sun direction (mask gate) zeroes visibility.
     def test_mask_gate_zeroes_back_facing_sun(self):
         stream = dict(PROJ_STREAM, sun_direction=[0.0, 0.0, -1.0, 0.0])
         got = self.vis(self.maps(D24, D24, D24), stream=stream)
         np.testing.assert_array_equal(got, [0.0, 0.0])
 
+    # A zero w in the shadow matrix fails closed to 0.
     def test_zero_w_fails_closed(self):
         broken = list(SHADOW_F)
         broken[15] = 0.0
         got = self.vis(self.maps(D24, D24, D24), shadow=(broken,) * 3)
         np.testing.assert_array_equal(got, [0.0, 0.0])
 
+    # At the far fade edge (u=0.05) visibility is 0.5 for both pixels.
     def test_far_fade_at_edge(self):
         # u = 0.05: smoothstep(0, 0.1, 0.05) = 0.5, taps in range shadowed,
         # so vis = 1 - fade = 0.5 for both pixels (both cascade 2 here).
@@ -357,11 +388,15 @@ class ViewVisibilityTests(unittest.TestCase):
         np.testing.assert_allclose(got, [0.5, 0.5], atol=1e-12)
 
 
+# Full receiver analysis tests.
 class AnalyzeTests(unittest.TestCase):
+    # Asserts the report is valid with no failures.
     def assert_valid(self, report):
         self.assertEqual(codes(report), [], report["failures"])
         self.assertEqual(report["status"], "valid")
 
+    # The mixed run is valid, covers 3 views and exercises shadowed
+    # positions.
     def test_mixed_run_is_valid_and_exercises_shadow(self):
         rep = run_case()
         self.assert_valid(rep)
@@ -377,41 +412,54 @@ class AnalyzeTests(unittest.TestCase):
         self.assertGreater(t["unshadowed_over_001"], 0)
         self.assertLessEqual(t["max_abs"], rc.DIFF_TOL)
 
+    # An all-shadow run is valid with every position shadowed.
     def test_all_shadow_run_is_valid(self):
         rep = run_case(accum=ALL_SHADOW, maps=ALL_SHADOW)
         self.assert_valid(rep)
         self.assertEqual(rep["totals"]["shadowed"], rep["totals"]["positions"])
         self.assertEqual(rep["totals"]["full"], 0)
 
+    # An all-lit run where shadow was expected fails as
+    # unshadowed_would_pass.
     def test_all_lit_run_flags_unshadowed_would_pass(self):
         rep = run_case(accum=ALL_LIT, maps=ALL_LIT)
         self.assertEqual(codes(rep), ["unshadowed_would_pass"])
 
+    # Accum ignoring shadow (all lit, mixed maps) is a receiver_mismatch.
     def test_accum_ignoring_shadow_mismatches(self):
         rep = run_case(accum=ALL_LIT, maps=MIXED)
         self.assertEqual(rep["status"], "invalid")
         self.assertIn("receiver_mismatch", codes(rep))
 
+    # Accum shadowed where maps are lit is a receiver_mismatch.
     def test_accum_shadowed_where_maps_lit_mismatches(self):
         rep = run_case(accum=ALL_SHADOW, maps=ALL_LIT)
         self.assertIn("receiver_mismatch", codes(rep))
 
+    # Swapped map layouts are a receiver_mismatch.
     def test_swapped_map_layout_mismatches(self):
         rep = run_case(accum=MIXED, maps=SWAPPED)
         self.assertIn("receiver_mismatch", codes(rep))
 
+    # Zeroing a pinned shadow word (0.5 to 0.0) fails as shadow_mismatch.
     def test_shadow_pin_mismatch(self):
+        # Sets the pip cascade-1 shadow word 12 to 0.
         def edit(doc):
             _pin(doc, 250, "pip", 1)["shadow"][12] = "00000000"  # 0.5 -> 0.0
         self.assertIn("shadow_mismatch", codes(run_case(pins_edit=edit)))
 
+    # A pinned dev of 7 for play 80 main fails as sun_dev_mismatch.
     def test_pin_dev_mismatch(self):
+        # Rewrites the pin's dev.
         def edit(doc):
             _pin(doc, 80, "main", 0)["dev"] = 7
         self.assertIn("sun_dev_mismatch", codes(run_case(pins_edit=edit)))
 
+    # Volume words within the tolerance pass, beyond it fail.
     def test_volume_tolerance_boundary(self):
+        # Returns an edit shifting one volume word by delta.
         def edit_by(delta):
+            # Shifts the LEVELRECV volume word by the closure's delta.
             def edit(lines):
                 i = _index(lines, "LEVELRECV 1080 80 main 0 volume ")
                 parts = lines[i].split()
@@ -422,27 +470,35 @@ class AnalyzeTests(unittest.TestCase):
         self.assert_valid(run_case(log_edit=edit_by(1e-6)))
         self.assertIn("volume_mismatch", codes(run_case(log_edit=edit_by(1e-5))))
 
+    # Deleting the cascade-2 shadow LEVELRECV row fails as recv_count.
     def test_recv_missing_row(self):
+        # Deletes the shadow LEVELRECV line.
         def edit(lines):
             del lines[_index(lines, "LEVELRECV 1080 80 main 2 shadow ")]
             return lines
         self.assertIn("recv_count", codes(run_case(log_edit=edit)))
 
+    # Swapping two LEVELRECV rows fails as recv_order.
     def test_recv_order_swapped(self):
+        # Exchanges the volume and next LEVELRECV lines.
         def edit(lines):
             i = _index(lines, "LEVELRECV 1080 80 main 0 volume ")
             lines[i], lines[i + 1] = lines[i + 1], lines[i]
             return lines
         self.assertIn("recv_order", codes(run_case(log_edit=edit)))
 
+    # A LEVELRECV row for unsampled play 251 fails as recv_unexpected.
     def test_recv_on_unsampled_view_rejected(self):
+        # Appends an unsampled LEVELRECV row.
         def edit(lines):
             lines.append("LEVELRECV 9251 251 main 0 volume "
                          + " ".join(_words(TRANSFORMS[0])))
             return lines
         self.assertIn("recv_unexpected", codes(run_case(log_edit=edit)))
 
+    # A zzzzzzzz word in a LEVELRECV row is malformed.
     def test_recv_corrupt_word_is_malformed(self):
+        # Corrupts one LEVELRECV word.
         def edit(lines):
             i = _index(lines, "LEVELRECV 1080 80 main 1 shadow ")
             parts = lines[i].split()
@@ -451,13 +507,17 @@ class AnalyzeTests(unittest.TestCase):
             return lines
         self.assertIn("native_malformed", codes(run_case(log_edit=edit)))
 
+    # Swapping two LEVELSUN rows fails as sun_sequence.
     def test_sun_order_swapped(self):
+        # Exchanges the cascade-0 and cascade-1 LEVELSUN lines.
         def edit(lines):
             i = _index(lines, "LEVELSUN 1080 80 main 0 ")
             lines[i], lines[i + 1] = lines[i + 1], lines[i]
             return lines
         self.assertIn("sun_sequence", codes(run_case(log_edit=edit)))
 
+    # Full unsampled sun triplets before, between and after the sampled
+    # groups (800, 251, 1775) are valid.
     def test_unsampled_sun_triplets_before_between_after_are_valid(self):
         # Unsampled frozen views 800 main (before), 251 main (between the
         # sampled groups) and 1775 main (after) each write a full triple.
@@ -469,13 +529,16 @@ class AnalyzeTests(unittest.TestCase):
             return lines
         self.assert_valid(run_case(log_edit=edit))
 
+    # A two-row partial triplet for play 800 fails as sun_group.
     def test_unsampled_sun_partial_triplet_rejected(self):
+        # Inserts only cascades 0-1 of the play-800 triplet.
         def edit(lines):
             pos = _sun_positions(lines)
             lines[pos[0]:pos[0]] = _sun_triple(800, "main")[:2]
             return lines
         self.assertIn("sun_group", codes(run_case(log_edit=edit)))
 
+    # A triplet split around the first sampled group fails as sun_group.
     def test_unsampled_sun_split_triplet_rejected(self):
         # Cascade 0 before the first sampled group, cascades 1 and 2 after it.
         def edit(lines):
@@ -486,7 +549,9 @@ class AnalyzeTests(unittest.TestCase):
             return lines
         self.assertIn("sun_group", codes(run_case(log_edit=edit)))
 
+    # A triplet mixing dev numbers fails as sun_dev mismatch.
     def test_unsampled_sun_mixed_dev_rejected(self):
+        # Rewrites the triplet's second row to dev 9999.
         def edit(lines):
             pos = _sun_positions(lines)
             triple = _sun_triple(800, "main")
@@ -496,7 +561,9 @@ class AnalyzeTests(unittest.TestCase):
             return lines
         self.assertIn("sun_group", codes(run_case(log_edit=edit)))
 
+    # A triplet with cascades 1 and 2 swapped fails as sun_group.
     def test_unsampled_sun_swapped_cascades_rejected(self):
+        # Emits the triplet in 0,2,1 order.
         def edit(lines):
             pos = _sun_positions(lines)
             triple = _sun_triple(800, "main")
@@ -504,13 +571,17 @@ class AnalyzeTests(unittest.TestCase):
             return lines
         self.assertIn("sun_group", codes(run_case(log_edit=edit)))
 
+    # Duplicating a whole triplet fails as sun_duplicate.
     def test_unsampled_sun_duplicate_triplet_rejected(self):
+        # Inserts the play-800 triplet twice.
         def edit(lines):
             pos = _sun_positions(lines)
             lines[pos[0]:pos[0]] = _sun_triple(800, "main") * 2
             return lines
         self.assertIn("sun_duplicate", codes(run_case(log_edit=edit)))
 
+    # Sun triplets on off-pin views/devices (play 0 dev 397, 800 pip)
+    # are accepted.
     def test_sun_triplets_on_off_pin_views_accepted(self):
         # The native log writes LEVELSUN for every active view, including
         # views outside the frozen table (real replay: dev 397 play 0 main).
@@ -524,7 +595,9 @@ class AnalyzeTests(unittest.TestCase):
         for code in ("sun_unexpected", "sun_group", "sun_duplicate"):
             self.assertNotIn(code, found)
 
+    # The same view under two devs (397, 398) is not a duplicate.
     def test_sun_same_view_other_dev_not_duplicate(self):
+        # Inserts triplets for dev 397 and 398.
         def edit(lines):
             pos = _sun_positions(lines)
             lines[pos[0]:pos[0]] = (_sun_triple(800, "main", dev=397)
@@ -532,20 +605,26 @@ class AnalyzeTests(unittest.TestCase):
             return lines
         self.assertNotIn("sun_duplicate", codes(run_case(log_edit=edit)))
 
+    # Trailing partial triplet rows at the log end fail as sun_group.
     def test_sun_trailing_partial_rows_rejected(self):
+        # Appends two rows of a play-1775 triplet.
         def edit(lines):
             lines.extend(_sun_triple(1775, "main")[:2])
             return lines
         self.assertIn("sun_group", codes(run_case(log_edit=edit)))
 
+    # Changing a LEVELSUN dev 1080 to 1081 fails as sun_dev_mismatch.
     def test_sun_dev_mismatch_in_log(self):
+        # Rewrites the dev field of one LEVELSUN line.
         def edit(lines):
             i = _index(lines, "LEVELSUN 1080 80 main 1 ")
             lines[i] = lines[i].replace("LEVELSUN 1080", "LEVELSUN 1081", 1)
             return lines
         self.assertIn("sun_dev_mismatch", codes(run_case(log_edit=edit)))
 
+    # A +inf LEVELSUN word (7f800000) is malformed.
     def test_sun_nonfinite_word_is_malformed(self):
+        # Sets one matrix word to +infinity bits.
         def edit(lines):
             i = _index(lines, "LEVELSUN 1080 80 main 2 ")
             parts = lines[i].split()
@@ -554,11 +633,14 @@ class AnalyzeTests(unittest.TestCase):
             return lines
         self.assertIn("native_malformed", codes(run_case(log_edit=edit)))
 
+    # Deleting the LEVELSUNWIND row, and renumbering its dev, are rejected.
     def test_wind_missing_and_dev_mismatch(self):
+        # Deletes the LEVELSUNWIND line.
         def missing(lines):
             del lines[_index(lines, "LEVELSUNWIND 1080 80 main ")]
             return lines
 
+        # Rewrites the LEVELSUNWIND dev to 1081.
         def dev(lines):
             i = _index(lines, "LEVELSUNWIND 1080 80 main ")
             lines[i] = lines[i].replace("LEVELSUNWIND 1080", "LEVELSUNWIND 1081", 1)
@@ -566,20 +648,27 @@ class AnalyzeTests(unittest.TestCase):
         self.assertIn("wind_count", codes(run_case(log_edit=missing)))
         self.assertIn("wind_dev_mismatch", codes(run_case(log_edit=dev)))
 
+    # Swapping the first two pin maps fails as pins_order.
     def test_pins_swapped_order_fails(self):
+        # Exchanges pin entries 0 and 1.
         def edit(doc):
             maps = doc["R4"]["maps"]
             maps[0], maps[1] = maps[1], maps[0]
         self.assertIn("pins_order", codes(run_case(pins_edit=edit)))
 
+    # A duplicated pin entry fails as pins_duplicate; a 15-word shadow
+    # fails as pins_malformed.
     def test_pins_duplicate_and_malformed(self):
+        # Copies pin entry 0 over entry 1.
         def dup(doc):
             doc["R4"]["maps"][1] = dict(doc["R4"]["maps"][0])
+        # Truncates a pin's shadow to 15 words.
         def short(doc):
             doc["R4"]["maps"][0]["shadow"] = doc["R4"]["maps"][0]["shadow"][:15]
         self.assertIn("pins_duplicate", codes(run_case(pins_edit=dup)))
         self.assertIn("pins_malformed", codes(run_case(pins_edit=short)))
 
+    # Invalid pins JSON raises InputError from analyze.
     def test_pins_invalid_json_raises_input_error(self):
         with tempfile.TemporaryDirectory() as tmp:
             log, dump, pins = write_run(Path(tmp))
@@ -587,23 +676,30 @@ class AnalyzeTests(unittest.TestCase):
             with self.assertRaises(rc.InputError):
                 rc.analyze(str(log), str(dump), str(pins), FRAMES, PIP, SIZE)
 
+    # Analysing at size (32,64) fails as view_size_mismatch.
     def test_size_mismatch(self):
         self.assertIn("view_size_mismatch", codes(run_case(size=(32, 64))))
 
+    # A missing f250 folder, and stray f999/notes.txt entries, are rejected.
     def test_frame_folder_and_stray_entries(self):
+        # Removes the f250 folder.
         def missing(dump):
             shutil.rmtree(dump / "f250")
 
+        # Adds f999 and notes.txt to the dump.
         def extra(dump):
             (dump / "f999").mkdir()
             (dump / "notes.txt").write_text("x", encoding="utf-8")
         self.assertIn("frame_dir_missing", codes(run_case(dump_edit=missing)))
         self.assertIn("extra_frame", codes(run_case(dump_edit=extra)))
 
+    # A 16-byte sun map, and a stencil high byte in texel 7, are rejected.
     def test_sun_map_length_and_high_byte(self):
+        # Writes a truncated sun map.
         def short(dump):
             _write(dump / "f80" / "main.sun0.raw", b"\0" * 16)
 
+        # Writes a sun map with the stencil bit set.
         def stencil(dump):
             codes_arr = np.zeros(rc.DIMS[0] * rc.DIMS[0], dtype="<u4")
             codes_arr[7] = 0x01000000
@@ -611,23 +707,30 @@ class AnalyzeTests(unittest.TestCase):
         self.assertIn("raw_size_mismatch", codes(run_case(dump_edit=short)))
         self.assertIn("stencil_nonzero", codes(run_case(dump_edit=stencil)))
 
+    # Depths of 1.5 and NaN depths fail as depth_range (and NaN).
     def test_depth_range_and_nan(self):
+        # Writes an all-1.5 depth plane.
         def too_big(dump):
             _write(dump / "f80" / "main.depth.raw", np.full(PIX, 1.5, "<f4").tobytes())
 
+        # Writes an all-NaN depth plane.
         def nan(dump):
             _write(dump / "f250" / "pip.depth.raw", np.full(PIX, np.nan, "<f4").tobytes())
         self.assertIn("depth_range", codes(run_case(dump_edit=too_big)))
         self.assertIn("depth_range", codes(run_case(dump_edit=nan)))
 
+    # A short albedo plane and infinite accum values are rejected.
     def test_plane_length_and_nonfinite_accum(self):
+        # Writes an 8-byte albedo plane.
         def short(dump):
             _write(dump / "f80" / "main.albedo.raw", b"\0" * 8)
 
+        # Sets one accum texel of play 80 main to infinity.
         def inf_accum(play, view, planes):
             if (play, view) == (80, "main"):
                 planes["accum.raw"][3, 0] = np.float16(np.inf)
 
+        # Sets accum alpha of texel (5,3) to 1.0.
         def alpha(play, view, planes):
             if (play, view) == (80, "main"):
                 planes["accum.raw"][5, 3] = np.float16(1.0)
@@ -636,7 +739,9 @@ class AnalyzeTests(unittest.TestCase):
         self.assertIn("accum_alpha_nonzero", codes(run_case(planes_edit=alpha)))
 
 
+# CLI behaviour tests.
 class CliTests(unittest.TestCase):
+    # Builds the CLI argument list with any extra options.
     def _argv(self, log, dump, pins, **extra):
         argv = ["--log", str(log), "--dump", str(dump), "--pins", str(pins),
                 "--frames", "80,250", "--pip", "250", "--size", "64x32"]
@@ -644,12 +749,14 @@ class CliTests(unittest.TestCase):
             argv += [f"--{key}", str(value)]
         return argv
 
+    # Runs receiver.main capturing stdout/stderr; returns all three.
     def _run(self, argv):
         out, err = io.StringIO(), io.StringIO()
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
             code = rc.main(argv)
         return code, out.getvalue(), err.getvalue()
 
+    # A valid run writes the report file and exits 0.
     def test_valid_run_writes_report_and_exits_zero(self):
         with tempfile.TemporaryDirectory() as tmp:
             log, dump, pins = write_run(Path(tmp))
@@ -661,6 +768,7 @@ class CliTests(unittest.TestCase):
             self.assertEqual(report["tool"], rc.TOOL)
             self.assertEqual(report["size"], {"width": W, "height": H, "pixels": PIX})
 
+    # An invalid run (all lit) exits 1 and the report lists the failure.
     def test_invalid_run_exits_one_and_report_lists_failure(self):
         with tempfile.TemporaryDirectory() as tmp:
             log, dump, pins = write_run(Path(tmp), accum=ALL_LIT, maps=ALL_LIT)
@@ -670,6 +778,7 @@ class CliTests(unittest.TestCase):
             report = json.loads(out.read_text(encoding="utf-8"))
             self.assertEqual(codes(report), ["unshadowed_would_pass"])
 
+    # Without --output the report goes to stdout, exit 0.
     def test_stdout_report_when_no_output(self):
         with tempfile.TemporaryDirectory() as tmp:
             log, dump, pins = write_run(Path(tmp))
@@ -677,6 +786,7 @@ class CliTests(unittest.TestCase):
             self.assertEqual(code, 0)
             self.assertEqual(json.loads(out)["status"], "valid")
 
+    # Duplicate/non-numeric frames and other bad arguments exit 2.
     def test_bad_arguments_exit_two(self):
         with tempfile.TemporaryDirectory() as tmp:
             log, dump, pins = write_run(Path(tmp))
@@ -700,10 +810,12 @@ class CliTests(unittest.TestCase):
                     code, _, err = self._run(argv)
                     self.assertEqual(code, 2, err)
 
+    # Missing required arguments exit through argparse SystemExit.
     def test_missing_required_argument_exits_via_argparse(self):
         with self.assertRaises(SystemExit):
             self._run(["--log", "x.log"])
 
+    # --output aliasing the log exits 2 and leaves the log untouched.
     def test_output_aliasing_log_is_refused_and_log_untouched(self):
         with tempfile.TemporaryDirectory() as tmp:
             log, dump, pins = write_run(Path(tmp))
@@ -713,6 +825,7 @@ class CliTests(unittest.TestCase):
             self.assertIn("aliases", err)
             self.assertEqual(log.read_bytes(), before)
 
+    # --output inside the dump root exits 2.
     def test_output_inside_dump_root_is_refused(self):
         with tempfile.TemporaryDirectory() as tmp:
             log, dump, pins = write_run(Path(tmp))
@@ -723,7 +836,10 @@ class CliTests(unittest.TestCase):
             self.assertFalse((dump / "report.json").exists())
 
 
+# Argument parsing tests.
 class ParseTests(unittest.TestCase):
+    # Frames/size parse; empty, double-comma, negative and huge frame
+    # values raise InputError.
     def test_frames_and_size(self):
         self.assertEqual(rc._parse_frames("80, 250", "--frames"), [80, 250])
         self.assertEqual(rc._parse_size("64x32"), (64, 32))
@@ -737,6 +853,7 @@ class ParseTests(unittest.TestCase):
             with self.subTest(size=bad), self.assertRaises(rc.InputError):
                 rc._parse_size(bad)
 
+    # _num returns None for NaN and None, and rounds finite values.
     def test_num_drops_non_finite(self):
         self.assertIsNone(rc._num(float("nan")))
         self.assertIsNone(rc._num(None))

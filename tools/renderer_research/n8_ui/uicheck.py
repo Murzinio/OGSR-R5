@@ -20,6 +20,8 @@ ROW = re.compile(r"\bLEVELUI (\d+) (game|menu) \d+ \d+ (\d+) [0-9a-f]{16} (\d+) 
 LOAD = re.compile(r"\bLEVELUILOAD (\d+)\b")
 
 
+# Collects log failures: LEVELUI errors, an unexpected negative switch,
+# row/issued-count mismatches and missing load evidence.
 def check_log(text, expect_load=False, min_menu=0, min_game=0, negative=False):
     errors = []
     if "LEVELUI error" in text:
@@ -42,6 +44,7 @@ def check_log(text, expect_load=False, min_menu=0, min_game=0, negative=False):
     return errors
 
 
+# Crops image to box, given as fractions of its width and height.
 def crop(image, box):
     w, h = image.size
     x, y, cw, ch = box
@@ -57,10 +60,12 @@ def differing(a, b, level=32):
     return sum(top.histogram()[level + 1:]) / (a.size[0] * a.size[1])
 
 
+# Fraction of pixels brighter than level (0..255) in the greyscale image.
 def lit(image, level=24):
     return sum(image.convert("L").histogram()[level + 1:]) / (image.size[0] * image.size[1])
 
 
+# Loads <folder>/<shot>.png as RGB, or None when the file is absent.
 def load(folder, shot):
     path = Path(folder) / f"{shot}.png"
     return Image.open(path).convert("RGB") if path.is_file() else None
@@ -101,6 +106,8 @@ def check_scenario(spec, r4, r5):
     return failures, unknown
 
 
+# CLI: compares R4/R5 screenshot folders and logs; --negative expects
+# failures, --expect names the checks a negative run must report.
 def main(argv):
     negative = "--negative" in argv
     argv = [a for a in argv if a != "--negative"]

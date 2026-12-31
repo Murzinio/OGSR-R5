@@ -45,14 +45,17 @@ UNIT_DIR = (0.0, -0.6, -0.8)
 FRAMES = [1, 2]
 
 
+# Float32 bits of a value.
 def word(value):
     return struct.unpack("<I", struct.pack("<f", float(value)))[0]
 
 
+# Words as space-separated 8-hex strings.
 def hexwords(words):
     return " ".join(f"{int(item):08x}" for item in words)
 
 
+# View-projection product words (view times projection).
 def vp_words(view=VIEW_MATRIX, projection=PROJECTION):
     out = []
     for i in range(4):
@@ -66,11 +69,13 @@ VP_WORDS = vp_words()
 BOOT_WORDS = [word(value) for value in BOOT_VP]
 
 
+# Inverse range squared: 1/(0.95*range)^2 in float32 steps.
 def inv_range2(rng):
     scaled = inputs.f32(0.95 * inputs.f32(rng))
     return inputs.f32(1.0 / inputs.f32(scaled * scaled))
 
 
+# One light's receipt words with position/direction defaults.
 def light(kind, shadow, rng, color=(1.0, 0.8, 0.6), specular=0.25, lod=None,
           direction=(0.0, 0.0, 0.0), cos_half=0.0, position=(1.0, -2.0, 3.5)):
     if lod is None:
@@ -82,6 +87,7 @@ def light(kind, shadow, rng, color=(1.0, 0.8, 0.6), specular=0.25, lod=None,
     return rows
 
 
+# The standard four lights (spot, two points, one spot).
 def std_lights():
     return [
         light(3, 1, 30.0, lod=0.5, direction=UNIT_DIR, cos_half=1.0),
@@ -91,6 +97,7 @@ def std_lights():
     ]
 
 
+# Receipt words: generation, light count, view, projection, lights.
 def receipt(lights=None, generation=GEN, sun_active=1, rain=0.0, wetness=0.0,
             fog_density=0.001, view=VIEW_MATRIX, projection=PROJECTION):
     if lights is None:
@@ -110,6 +117,7 @@ def receipt(lights=None, generation=GEN, sun_active=1, rain=0.0, wetness=0.0,
     return words
 
 
+# Counts lights by group (shadowed, point, spot) from receipt words.
 def groups_of(words):
     groups = {"shadowed": 0, "point": 0, "spot": 0}
     for index in range(words[1]):
@@ -124,23 +132,28 @@ def groups_of(words):
     return groups
 
 
+# FNV-1a64 digest of the words, as 16 hex digits.
 def digest_hex(words):
     return f"{inputs.fnv1a64_words(words):016x}"
 
 
+# 16-word chunks with offsets of a word list.
 def default_chunks(words):
     return [(offset, words[offset:offset + 16]) for offset in range(0, len(words), 16)]
 
 
+# A LEVELSKIN line with empty digests.
 def skin_line(dev, view):
     return f"LEVELSKIN {dev} {view} 0 0 {EMPTY_DIGEST} {EMPTY_DIGEST}"
 
 
+# A LEVELHANDS line with empty digests and 16 zero words.
 def hands_line(dev):
     return (f"LEVELHANDS {dev} main 0 0 {EMPTY_DIGEST} {EMPTY_DIGEST} "
             + hexwords([0] * 16))
 
 
+# The LEVELLIGHT summary and data-chunk lines of one block.
 def build_light_lines(block, frames):
     dev = block["dev"]
     play = block["play"]
@@ -174,6 +187,7 @@ def build_light_lines(block, frames):
     return lines
 
 
+# Renders full log text from blocks plus extra lines.
 def render_blocks(blocks, frames=FRAMES, extra_lines=(), prefix=True):
     lines = list(extra_lines)
     for block in blocks:
@@ -199,6 +213,7 @@ def render_blocks(blocks, frames=FRAMES, extra_lines=(), prefix=True):
     return "\r\n".join(lines) + "\r\n"
 
 
+# The standard block list: boot view, plays 0-2, pip on play 1.
 def standard_blocks(boot=True):
     return [
         {"dev": 29, "play": U32_MAX, "sector": -1, "boot": boot},
@@ -209,10 +224,12 @@ def standard_blocks(boot=True):
     ]
 
 
+# Sets field of light index's words (offset 58 + 16*index + field).
 def set_light_word(words, index, field, value):
     words[58 + 16 * index + field] = value
 
 
+# Inserts a decorated line after the line containing needle.
 def insert_after(text, needle, line, prefix="[14.12.26 00:00:00.000] [1234] "):
     lines = text.split("\r\n")
     for index, existing in enumerate(lines):
@@ -222,25 +239,31 @@ def insert_after(text, needle, line, prefix="[14.12.26 00:00:00.000] [1234] "):
     raise AssertionError(f"needle {needle!r} not in fixture")
 
 
+# Returns words with light index's colour word (field 8) shifted.
 def recolor(words, index, delta=1):
     out = list(words)
     out[58 + 16 * index + 8] = (out[58 + 16 * index + 8] + delta) & U32_MAX
     return out
 
 
+# Native/control log-pair test harness.
 class Harness(unittest.TestCase):
+    # Creates the temporary log directory.
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory()
         self.dir = Path(self._tmp.name)
 
+    # Removes the temporary directory.
     def tearDown(self):
         self._tmp.cleanup()
 
+    # Writes text to a file in the directory, returning its path.
     def write(self, name, text):
         path = self.dir / name
         path.write_text(text, encoding="utf-8", newline="")
         return path
 
+    # Runs one native/control pair, returning (exit code, report).
     def run_pair(self, native_blocks, control_blocks=None, frames=FRAMES, last=2,
                  native_text=None, control_text=None, extra=()):
         if control_blocks is None:
@@ -262,12 +285,14 @@ class Harness(unittest.TestCase):
         report = json.loads(output.read_text(encoding="utf-8"))
         return code, report
 
+    # Runs a pair expected to pass; returns the report.
     def assert_passes(self, *args, **kwargs):
         code, report = self.run_pair(*args, **kwargs)
         self.assertEqual(code, 0, report["failures"])
         self.assertEqual(report["status"], "valid")
         return report
 
+    # Runs a pair expected to fail with the given code.
     def assert_fails(self, expected, *args, **kwargs):
         code, report = self.run_pair(*args, **kwargs)
         self.assertEqual(code, 1, report)
@@ -289,6 +314,7 @@ class Harness(unittest.TestCase):
 
 # --------------------------------------------------------------------------- positive
 class PositiveTests(Harness):
+    # The standard pair passes: boot agrees, 3 sampled views, lights > 0.
     def test_valid_pair_passes(self):
         report = self.assert_passes(standard_blocks())
         self.assertTrue(report["boot"]["agreement"])
@@ -307,6 +333,7 @@ class PositiveTests(Harness):
         self.assertTrue(sample["ok"])
         self.assertTrue(sample["pair_words"])
 
+    # Without boot, a first perspective view needs no boot exception.
     def test_no_boot_exception_needed_when_first_view_is_perspective(self):
         blocks = standard_blocks(boot=False)
         report = self.assert_passes(blocks)
@@ -314,6 +341,7 @@ class PositiveTests(Harness):
         self.assertIsNone(report["boot"]["control"])
         self.assertFalse(report["boot"]["agreement"])
 
+    # LEVELSKINISSUE/LEVELHANDSISSUE rows are ignored, not failures.
     def test_issue_success_rows_are_ignored(self):
         extra = [
             "LEVELSKINISSUE 30 main 0 cbf29ce484222325",
@@ -322,6 +350,7 @@ class PositiveTests(Harness):
         ]
         self.assert_passes(standard_blocks(), extra=extra)
 
+    # A -0.0 boot VP tail word (0x80000000) counts as numeric zero.
     def test_negative_zero_boot_tail_is_numeric_zero(self):
         blocks = standard_blocks()
         vp = list(BOOT_WORDS)
@@ -329,6 +358,7 @@ class PositiveTests(Harness):
         blocks[0]["vp"] = vp
         self.assert_passes(blocks)
 
+    # Unsampled views need no data: 3 samples, 1 edge view.
     def test_unsampled_views_need_no_data(self):
         report = self.assert_passes(standard_blocks())
         self.assertEqual(len(report["samples"]), 3)
@@ -337,11 +367,13 @@ class PositiveTests(Harness):
 
 # --------------------------------------------------------------------------- boot exception
 class BootTests(Harness):
+    # Boot on the second view fails as boot_not_first.
     def test_boot_on_second_view_rejected(self):
         blocks = standard_blocks(boot=False)
         blocks[1]["boot"] = True
         self.assert_fails("boot_not_first", blocks)
 
+    # Boot on a real play (0) fails as boot_play.
     def test_boot_on_real_play_rejected(self):
         blocks = standard_blocks(boot=False)
         blocks[0]["play"] = 0
@@ -349,16 +381,19 @@ class BootTests(Harness):
         blocks[0]["sector"] = 15
         self.assert_fails("boot_play", blocks, last=2)
 
+    # Boot with a real sector (15) fails as boot_sector.
     def test_boot_with_real_sector_rejected(self):
         blocks = standard_blocks()
         blocks[0]["sector"] = 15
         self.assert_fails("boot_sector", blocks)
 
+    # Boot with a perspective VP fails as boot_vp_tail.
     def test_boot_with_perspective_vp_rejected(self):
         blocks = standard_blocks()
         blocks[0]["vp"] = VP_WORDS
         self.assert_fails("boot_vp_tail", blocks)
 
+    # Boot carrying data chunks fails as data_for_boot.
     def test_boot_with_data_chunks_rejected(self):
         blocks = standard_blocks()
         words = receipt()
@@ -366,6 +401,7 @@ class BootTests(Harness):
         blocks[0]["chunks"] = default_chunks(words)
         self.assert_fails("data_for_boot", blocks)
 
+    # Boot on the pip view fails as boot_view.
     def test_boot_row_on_pip_view_rejected(self):
         blocks = standard_blocks(boot=False)
         blocks[0]["boot"] = True
@@ -373,6 +409,7 @@ class BootTests(Harness):
         blocks[0]["sector"] = -1
         self.assert_fails("boot_view", blocks)
 
+    # LEVELLIGHTBOOT on pip fails as line_malformed.
     def test_boot_pip_token_is_malformed(self):
         blocks = standard_blocks()
         text = render_blocks(blocks).replace("LEVELLIGHTBOOT 29 main",
@@ -380,21 +417,25 @@ class BootTests(Harness):
         self.assert_fails("line_malformed", None, native_text=text,
                           control_text=text, last=2)
 
+    # Boot plus light on one view fails as boot_and_light.
     def test_boot_and_light_on_one_view_rejected(self):
         blocks = standard_blocks()
         blocks[0]["light_after_boot"] = True
         self.assert_fails("boot_and_light", blocks)
 
+    # Two boot rows fail as light_duplicate.
     def test_duplicate_boot_rejected(self):
         blocks = standard_blocks()
         blocks[0]["boot_rows"] = 2
         self.assert_fails("light_duplicate", blocks)
 
+    # Boot on native only fails as boot_agreement.
     def test_boot_only_on_one_side_rejected(self):
         control = standard_blocks(boot=False)
         blocks = standard_blocks()
         self.assert_fails("boot_agreement", blocks, control_blocks=control)
 
+    # A LEVELLIGHTBOOT error row fails as marker_error.
     def test_boot_error_row_rejected(self):
         self.assert_fails("marker_error", standard_blocks(),
                           extra=["LEVELLIGHTBOOT error token"])
@@ -402,11 +443,13 @@ class BootTests(Harness):
 
 # --------------------------------------------------------------------------- summaries
 class SummaryTests(Harness):
+    # A block skipping its summary fails as light_missing.
     def test_missing_summary_rejected(self):
         blocks = standard_blocks()
         blocks[2]["skip_light"] = True
         self.assert_fails("light_missing", blocks)
 
+    # A duplicated sampled summary row is rejected.
     def test_duplicate_summary_rejected(self):
         blocks = self.corrupt_receipt(lambda words: None)
         blocks.append({"dev": 33, "play": 3, "skip_light": False})
@@ -418,23 +461,28 @@ class SummaryTests(Harness):
         self.assert_fails("light_duplicate", None, native_text=text, control_text=text,
                           last=3)
 
+    # Summary before skin fails as row_out_of_order.
     def test_summary_before_skin_rejected(self):
         blocks = standard_blocks()
         blocks[3]["light_before_skin"] = True
         self.assert_fails("row_out_of_order", blocks)
 
+    # Wrong summary group counts (3,1,1) fail as group_count_mismatch.
     def test_wrong_group_counts_rejected(self):
         blocks = self.corrupt_receipt(lambda words: None, summary=(3, 1, 1))
         self.assert_fails("group_count_mismatch", blocks)
 
+    # An empty digest fails as digest_mismatch.
     def test_wrong_digest_rejected(self):
         blocks = self.corrupt_receipt(lambda words: None, digest=EMPTY_DIGEST)
         self.assert_fails("digest_mismatch", blocks)
 
+    # A LEVELLIGHT error row fails as marker_error.
     def test_light_error_row_rejected(self):
         self.assert_fails("marker_error", standard_blocks(),
                           extra=["LEVELLIGHT error digest"])
 
+    # A short LEVELLIGHT summary (1 2) fails as line_malformed.
     def test_malformed_summary_rejected(self):
         blocks = standard_blocks(boot=False)
         text = render_blocks(blocks)
@@ -442,6 +490,8 @@ class SummaryTests(Harness):
         self.assert_fails("line_malformed", None, native_text=text,
                           control_text=text, last=2)
 
+    # A summary for dev 31 inserted after dev 30's view fails as
+    # summary_key_mismatch.
     def test_summary_key_mismatch_rejected(self):
         blocks = standard_blocks(boot=False)
         text = render_blocks(blocks)
@@ -453,7 +503,10 @@ class SummaryTests(Harness):
 
 # --------------------------------------------------------------------------- stream rules
 class StreamTests(Harness):
+    # A direction of length 2 (rehashed) fails stream_invalid/
+    # light_direction_not_unit.
     def test_nonunit_direction_rehashed_rejected(self):
+        # Sets light 3's direction word to 2.0.
         def mutate(words):
             set_light_word(words, 3, 4, word(2.0))
         blocks = self.corrupt_receipt(mutate)
@@ -461,7 +514,9 @@ class StreamTests(Harness):
         self.assertTrue(any("light_direction_not_unit" in failure["detail"]
                             for failure in report["failures"]))
 
+    # Swapped light groups (rehashed) fail light_groups_out_of_order.
     def test_group_order_rehashed_rejected(self):
+        # Exchanges the first two light groups' words.
         def mutate(words):
             words[58:122] = words[74:90] + words[58:74] + words[90:122]
         blocks = self.corrupt_receipt(mutate)
@@ -469,7 +524,9 @@ class StreamTests(Harness):
         self.assertTrue(any("light_groups_out_of_order" in failure["detail"]
                             for failure in report["failures"]))
 
+    # Swapped light ranges fail light_range_increases_in_group.
     def test_range_increase_rehashed_rejected(self):
+        # Exchanges light 1's and light 2's word ranges.
         def mutate(words):
             words[74:90], words[90:106] = words[90:106], words[74:90]
         blocks = self.corrupt_receipt(mutate)
@@ -477,7 +534,9 @@ class StreamTests(Harness):
         self.assertTrue(any("light_range_increases_in_group" in failure["detail"]
                             for failure in report["failures"]))
 
+    # inv_range2 0.01 (rehashed) fails inv_range2_formula_mismatch.
     def test_inv_range2_rehashed_rejected(self):
+        # Sets light 1's inv_range2 to 0.01.
         def mutate(words):
             set_light_word(words, 1, 3, word(inputs.f32(0.01)))
         blocks = self.corrupt_receipt(mutate)
@@ -485,12 +544,14 @@ class StreamTests(Harness):
         self.assertTrue(any("inv_range2_formula_mismatch" in failure["detail"]
                             for failure in report["failures"]))
 
+    # A receipt with generation 2 fails as generation_mismatch.
     def test_stale_generation_rehashed_rejected(self):
         blocks = standard_blocks()
         words = list(receipt(generation=2))
         blocks[3]["words"] = words
         self.assert_fails("generation_mismatch", blocks)
 
+    # A rotated camera VP fails the camera comparison.
     def test_camera_mismatch_rejected(self):
         blocks = standard_blocks()
         rotated = [0.978, 0.0, -0.208, 0.0,
@@ -500,6 +561,7 @@ class StreamTests(Harness):
         blocks[3]["vp"] = vp_words(rotated, PROJECTION)
         self.assert_fails("view_projection_mismatch", blocks)
 
+    # View and projection swapped (same digest) fails the VP product check.
     def test_transposed_project_side_rejected(self):
         # The stream carries view and projection swapped relative to the VP
         # product; the product check must reject it even though the digest and
@@ -510,7 +572,9 @@ class StreamTests(Harness):
         blocks[3]["words"] = words
         self.assert_fails("stream_invalid", blocks)
 
+    # Sun direction (0,-2,0) fails sun_direction_not_unit.
     def test_sun_direction_not_unit_rejected(self):
+        # Sets the sun direction words to (0,-2,0,0).
         def mutate(words):
             words[46:50] = [word(0.0), word(-2.0), word(0.0), word(0.0)]
         blocks = self.corrupt_receipt(mutate)
@@ -518,7 +582,9 @@ class StreamTests(Harness):
         self.assertTrue(any("sun_direction_not_unit" in failure["detail"]
                             for failure in report["failures"]))
 
+    # Point light LOD 0.5 fails point_lod_not_one.
     def test_point_lod_not_one_rejected(self):
+        # Sets light 1's LOD word to 0.5.
         def mutate(words):
             set_light_word(words, 1, 15, word(0.5))
         blocks = self.corrupt_receipt(mutate)
@@ -526,7 +592,9 @@ class StreamTests(Harness):
         self.assertTrue(any("point_lod_not_one" in failure["detail"]
                             for failure in report["failures"]))
 
+    # View word 17 = 2.0 fails view_not_affine.
     def test_wrong_view_tail_rejected(self):
+        # Sets the view matrix tail word to 2.0.
         def mutate(words):
             words[2 + 15] = word(2.0)
         blocks = self.corrupt_receipt(mutate)
@@ -534,6 +602,7 @@ class StreamTests(Harness):
         self.assertTrue(any("view_not_affine" in failure["detail"]
                             for failure in report["failures"]))
 
+    # A light count of 5000 is rejected before allocation.
     def test_oversized_count_rejected_before_allocation(self):
         blocks = standard_blocks()
         words = receipt()[:58]
@@ -549,23 +618,27 @@ class StreamTests(Harness):
 
 # --------------------------------------------------------------------------- chunks
 class ChunkTests(Harness):
+    # Dropping the last data chunk fails as data_total_mismatch.
     def test_missing_last_chunk_rejected(self):
         blocks = self.corrupt_receipt(lambda words: None)
         words = blocks[3]["words"]
         blocks[3]["chunks"] = default_chunks(words)[:-1]
         self.assert_fails("data_total_mismatch", blocks)
 
+    # No data chunks fails as data_missing.
     def test_missing_all_chunks_rejected(self):
         blocks = self.corrupt_receipt(lambda words: None)
         blocks[3]["chunks"] = []
         self.assert_fails("data_missing", blocks)
 
+    # Chunks on an unsampled view fail as data_unexpected.
     def test_chunks_on_unsampled_view_rejected(self):
         blocks = self.corrupt_receipt(lambda words: None)
         words = receipt()
         blocks[1]["chunks"] = default_chunks(words)
         self.assert_fails("data_unexpected", blocks)
 
+    # Chunk 1 claiming offset 32 fails as data_offset.
     def test_wrong_offset_rejected(self):
         blocks = self.corrupt_receipt(lambda words: None)
         words = blocks[3]["words"]
@@ -574,6 +647,7 @@ class ChunkTests(Harness):
         blocks[3]["chunks"] = chunks
         self.assert_fails("data_offset", blocks)
 
+    # A duplicated chunk fails as data_offset.
     def test_duplicate_chunk_rejected(self):
         blocks = self.corrupt_receipt(lambda words: None)
         words = blocks[3]["words"]
@@ -582,6 +656,7 @@ class ChunkTests(Harness):
         blocks[3]["chunks"] = chunks
         self.assert_fails("data_offset", blocks)
 
+    # 15-word mid chunks fail the chunk shape check.
     def test_short_mid_chunk_rejected(self):
         blocks = self.corrupt_receipt(lambda words: None)
         words = blocks[3]["words"]
@@ -591,6 +666,7 @@ class ChunkTests(Harness):
         blocks[3]["chunks"] = chunks
         self.assert_fails("data_short_not_last", blocks)
 
+    # A trailing 4-word chunk after a short one fails data_short_not_last.
     def test_trailing_chunk_after_short_rejected(self):
         blocks = self.corrupt_receipt(lambda words: None)
         words = blocks[3]["words"]
@@ -599,6 +675,7 @@ class ChunkTests(Harness):
         blocks[3]["chunks"] = chunks
         self.assert_fails("data_short_not_last", blocks)
 
+    # A chunk labelled dev 99 fails the chunk key check.
     def test_chunk_key_mismatch_rejected(self):
         blocks = self.corrupt_receipt(lambda words: None)
         words = blocks[3]["words"]
@@ -609,12 +686,14 @@ class ChunkTests(Harness):
         self.assert_fails("data_key_mismatch", None, native_text=text,
                           control_text=text, last=2)
 
+    # A 17-word chunk fails as line_malformed.
     def test_seventeen_word_chunk_rejected(self):
         blocks = self.corrupt_receipt(lambda words: None)
         words = blocks[3]["words"]
         blocks[3]["chunks"] = [(0, words[0:17])]
         self.assert_fails("line_malformed", blocks)
 
+    # Data before its summary fails the order check.
     def test_chunk_before_summary_rejected(self):
         blocks = self.corrupt_receipt(lambda words: None)
         words = blocks[3]["words"]
@@ -630,6 +709,8 @@ class ChunkTests(Harness):
 
 # --------------------------------------------------------------------------- pair
 class PairTests(Harness):
+    # A recoloured light word between runs fails pair_words_mismatch
+    # (samples individually ok).
     def test_rehashed_word_difference_between_runs_rejected(self):
         native = standard_blocks()
         control = standard_blocks()
@@ -637,25 +718,30 @@ class PairTests(Harness):
         report = self.assert_fails("pair_words_mismatch", native, control_blocks=control)
         self.assertTrue(all(sample["ok"] for sample in report["samples"]))
 
+    # A changed unsampled summary digest fails pair_summary_mismatch.
     def test_unsampled_summary_difference_between_runs_rejected(self):
         native = standard_blocks()
         control = standard_blocks()
         control[1]["digest"] = "0123456789abcdef"
         self.assert_fails("pair_summary_mismatch", native, control_blocks=control)
 
+    # Dropping the pip view on control fails pair_view_sequence.
     def test_view_sequence_difference_rejected(self):
         native = standard_blocks()
         control = [block for block in standard_blocks() if block.get("view") != "pip"]
         self.assert_fails("pair_view_sequence", native, control_blocks=control)
 
+    # A gap in main plays fails as main_play_gap.
     def test_main_play_gap_rejected(self):
         self.assert_fails("main_play_gap", standard_blocks(), last=3)
 
+    # Renumbering play 2 to 1 fails as view_order.
     def test_main_play_reorder_rejected(self):
         blocks = standard_blocks()
         blocks[4]["play"] = 1
         self.assert_fails("view_order", blocks)
 
+    # Ending after pip without its main fails as view_order.
     def test_trailing_pip_without_main_rejected(self):
         blocks = standard_blocks()[:3]
         self.assert_fails("view_order", blocks, last=None)
@@ -663,6 +749,7 @@ class PairTests(Harness):
 
 # --------------------------------------------------------------------------- requirements
 class RequirementTests(Harness):
+    # No local lights at all is rejected.
     def test_no_local_lights_rejected(self):
         blocks = [{"dev": 29, "play": U32_MAX, "sector": -1, "boot": True},
                   {"dev": 30, "play": 0, "lights": []},
@@ -671,6 +758,7 @@ class RequirementTests(Harness):
                   {"dev": 32, "play": 2, "lights": []}]
         self.assert_fails("no_local_lights", blocks)
 
+    # Sun inactive everywhere fails as no_active_sun.
     def test_no_active_sun_rejected(self):
         blocks = standard_blocks()
         for block in blocks:
@@ -678,12 +766,14 @@ class RequirementTests(Harness):
                 block["sun_active"] = 0
         self.assert_fails("no_active_sun", blocks)
 
+    # One view with zero lights is valid (samples 4, 4, 0 lights).
     def test_zero_light_view_receipt_is_valid(self):
         blocks = standard_blocks()
         blocks[4]["lights"] = []
         report = self.assert_passes(blocks)
         self.assertEqual([sample["lights"] for sample in report["samples"]], [4, 4, 0])
 
+    # A LEVELHANDSISSUE error row fails as marker_error.
     def test_issue_error_rows_rejected(self):
         self.assert_fails("marker_error", standard_blocks(),
                           extra=["LEVELHANDSISSUE error missing_main"])
@@ -691,10 +781,12 @@ class RequirementTests(Harness):
 
 # --------------------------------------------------------------------------- usage
 class UsageTests(Harness):
+    # Runs inputs.main with stderr muted, returning its exit code.
     def run_argv(self, argv):
         with contextlib.redirect_stderr(io.StringIO()):
             return inputs.main(argv)
 
+    # Empty, duplicate, non-numeric, huge and 17-entry frames exit 2.
     def test_bad_frames_exit_two(self):
         log = self.write("a.log", render_blocks(standard_blocks()))
         for frames in ("", "1,1", "1,x", "4294967295", "1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17"):
@@ -702,6 +794,7 @@ class UsageTests(Harness):
                                   "--frames", frames])
             self.assertEqual(code, 2, frames)
 
+    # last of -1, x and 4294967295 each exit 2.
     def test_bad_last_exit_two(self):
         log = self.write("a.log", render_blocks(standard_blocks()))
         for last in ("-1", "x", "4294967295"):
@@ -709,6 +802,7 @@ class UsageTests(Harness):
                                   "--frames", "1,2", "--last", last])
             self.assertEqual(code, 2, last)
 
+    # A missing --other-log exits 2 through argparse.
     def test_missing_other_log_exit_two(self):
         log = self.write("a.log", render_blocks(standard_blocks()))
         with self.assertRaises(SystemExit) as caught:
@@ -716,6 +810,7 @@ class UsageTests(Harness):
                 inputs.main(["--log", str(log), "--frames", "1,2"])
         self.assertEqual(caught.exception.code, 2)
 
+    # A missing native log file is a failure (exit 1), not usage.
     def test_missing_log_is_a_failure(self):
         log = self.write("a.log", render_blocks(standard_blocks()))
         output = self.dir / "report.json"

@@ -31,15 +31,19 @@ EXPECT_NAME = re.compile(
     r"^(static|tree|model|matrix):(pip|main):([0-2]):(0|[1-9][0-9]*)$")
 
 
+# Command-line usage failure; reported without a traceback.
 class UsageError(Exception):
     pass
 
 
+# ArgumentParser that raises UsageError instead of exiting.
 class Parser(argparse.ArgumentParser):
+    # Turns an argparse error into UsageError.
     def error(self, message):
         raise UsageError(message)
 
 
+# One --expect target: kind, view, cascade and ordinal.
 @dataclass(frozen=True)
 class Expect:
     kind: str
@@ -48,6 +52,7 @@ class Expect:
     ordinal: int
 
 
+# One parsed receipt record: kind, ordinal, words and raw bytes.
 @dataclass(frozen=True)
 class Record:
     kind: str
@@ -56,15 +61,18 @@ class Record:
     raw: bytes
 
 
+# Builds one failure dictionary (code, target, detail).
 def _failure(code, detail, target=None):
     return {"code": code, "target": target, "detail": detail}
 
 
+# True when the lstat entry is a reparse point (link/junction).
 def _reparse(entry):
     return bool(getattr(entry, "st_file_attributes", 0) &
                 getattr(stat, "FILE_ATTRIBUTE_REPARSE_POINT", 0x400))
 
 
+# Requires a real directory (no links); UsageError otherwise.
 def _real_directory(path, label):
     try:
         entry = os.lstat(path)
@@ -79,6 +87,7 @@ def _real_directory(path, label):
     return resolved
 
 
+# (entry, None) for a regular non-link file, else (None, reason).
 def _regular_file(path, maximum):
     try:
         entry = os.lstat(path)
@@ -91,6 +100,8 @@ def _regular_file(path, maximum):
     return entry, None
 
 
+# Reads a size-capped file: (data, entry, problem); data is None
+# when the file is unusable.
 def _read_exact(path, maximum):
     entry, problem = _regular_file(path, maximum)
     if problem is not None:
@@ -104,6 +115,7 @@ def _read_exact(path, maximum):
     return data, entry, None
 
 
+# Parses --expect as kind:view:cascade:ordinal, or None when absent.
 def _parse_expect(raw):
     if raw is None:
         return None
@@ -123,6 +135,7 @@ def _parse_expect(raw):
     return Expect(kind, view, int(cascade), ordinal)
 
 
+# Parses one issued receipt file (64-byte records) into Records.
 def _parse_issued(path, target, failures):
     data, entry, problem = _read_exact(path, MAX_ISSUED_BYTES)
     if problem:
@@ -149,6 +162,7 @@ def _parse_issued(path, target, failures):
     return records
 
 
+# Parses one trees receipt file into Records.
 def _parse_trees(path, target, failures):
     data, _, problem = _read_exact(path, MAX_TREES_BYTES)
     if problem:
@@ -204,6 +218,7 @@ def _parse_trees(path, target, failures):
     return records
 
 
+# Parses one models receipt file into Records.
 def _parse_models(path, target, failures):
     data, _, problem = _read_exact(path, MAX_MODELS_BYTES)
     if problem:
@@ -262,6 +277,7 @@ def _parse_models(path, target, failures):
     return records
 
 
+# Loads one edge x edge float32 raw map; None when unusable.
 def _parse_raw(path, edge, target, failures):
     size = edge * edge * 4
     data, _, problem = _read_exact(path, size)
@@ -280,6 +296,7 @@ def _parse_raw(path, edge, target, failures):
     return data, view
 
 
+# Inventories f250 of one side: expected sun files and records.
 def _inventory(base, failures, side):
     frame = base / "f250"
     try:
@@ -353,6 +370,7 @@ def _inventory(base, failures, side):
     return result
 
 
+# Fails when ordinals within one receipt file are not increasing.
 def _validate_record_order(files, target, side, failures):
     merged = []
     for suffix, records in files.items():
@@ -377,6 +395,7 @@ def _validate_record_order(files, target, side, failures):
             f"{side}/{target}"))
 
 
+# Fails when ordinals across one view/cascade are duplicated.
 def _validate_all_ordinals(inventory, side, failures):
     for (view, cascade), entry in inventory.items():
         ordinals = sorted(
@@ -394,6 +413,7 @@ def _validate_all_ordinals(inventory, side, failures):
                 f"with {len(ordinals)} records", target))
 
 
+# Maps ordinal to record across all receipt files of an entry.
 def _record_map(entry):
     return {
         record.ordinal: record
@@ -402,6 +422,8 @@ def _record_map(entry):
     }
 
 
+# Changed/nearer/farther texel counts between two raw maps; zeroed
+# counts when either side is missing.
 def _raw_metrics(base, candidate, edge):
     if base is None or candidate is None:
         return {
@@ -438,6 +460,8 @@ def _raw_metrics(base, candidate, edge):
     }
 
 
+# Compares baseline and candidate receipts for one map, including
+# the --expect target's behaviour when it names this map.
 def _compare_receipts(baseline, candidate, expected, failures, map_name):
     baseline_records = _record_map(baseline)
     candidate_records = _record_map(candidate)
@@ -494,6 +518,8 @@ def _compare_receipts(baseline, candidate, expected, failures, map_name):
                 "receipt_changed", f"ordinal {ordinal} bytes changed", map_name))
 
 
+# Checks the expected record is the kind it claims (e.g. a static
+# target must be an opaque alternate).
 def _validate_expected_record(record, expected, failures, target):
     if expected.kind == "static":
         if not (record.words[11] == 1 and record.words[12] == 1):
@@ -511,6 +537,7 @@ def _validate_expected_record(record, expected, failures, target):
                 "expect_model_not_skinned", "target must be a skinned model", target))
 
 
+# Checks only the expected map changed, in the expected direction.
 def _check_expect_behavior(metrics, expected, map_name, baseline, candidate,
                            failures):
     changed = metrics["changed"]
@@ -545,6 +572,7 @@ def _check_expect_behavior(metrics, expected, map_name, baseline, candidate,
                 map_name))
 
 
+# Full comparison of baseline vs candidate inventories and maps.
 def analyze(baseline_dir, candidate_dir, expected=None):
     failures = []
     baseline = _inventory(baseline_dir, failures, "baseline")
@@ -604,12 +632,14 @@ def analyze(baseline_dir, candidate_dir, expected=None):
             "failures": failures, "changed": changed, "maps": maps}
 
 
+# Formats an Expect back to kind:view:cascade:ordinal, or None.
 def _expect_string(expected):
     if expected is None:
         return None
     return f"{expected.kind}:{expected.view}:{expected.cascade}:{expected.ordinal}"
 
 
+# Writes the JSON report; False (with an error line) when unwritable.
 def _write_report(path, report):
     text = json.dumps(report, indent=2, allow_nan=False) + "\n"
     try:
@@ -620,6 +650,7 @@ def _write_report(path, report):
     return True
 
 
+# Validates the --output path can be written without clobbering inputs.
 def _check_output_path(output, roots):
     output = Path(output)
     try:
@@ -646,6 +677,7 @@ def _check_output_path(output, roots):
                 raise UsageError(f"--output path check failed: {error}")
 
 
+# Expected file names for every view/cascade and receipt suffix.
 def _expected_names():
     return (
         f"{view}.sun{cascade}.{suffix}"
@@ -654,6 +686,8 @@ def _expected_names():
     )
 
 
+# CLI: validates N7 M3 sun omission or matrix controls between a
+# baseline and a candidate dump.
 def main(argv=None):
     parser = Parser(description="Validate N7 M3 sun omission or matrix controls.")
     parser.add_argument("--baseline", required=True)

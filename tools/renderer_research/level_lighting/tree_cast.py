@@ -86,6 +86,7 @@ KIND_STILL = 2
 KIND_BRANCH = 3
 
 
+# Parses one int32 token; rejects non-numeric and out-of-range text.
 def _s32(token, what):
     if not TREE_S32_RE.fullmatch(token):
         raise ValueError(f"{what} is not an int32: {token!r}")
@@ -508,6 +509,8 @@ def analyze(dump_dir, reference_text, play, device_frame):
             "failures": rep.failures, "groups": groups, "totals": totals}
 
 
+# CLI: checks one play's interleaved tree sun batches (six R4 lists
+# against six native .trees receipts) and prints the verdict.
 def main(argv=None):
     parser = argparse.ArgumentParser(
         description="Offline checker for one play of N7 M2 interleaved tree "
