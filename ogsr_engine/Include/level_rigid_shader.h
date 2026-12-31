@@ -288,51 +288,21 @@ cbuffer LensDraw : register(b0)
 struct Vertex {
     float4 pos : SV_Position;
     float2 uv : TEXCOORD0;
-    nointerpolation float2 coverage : TEXCOORD1;
 };
+// Ordinary main-view depth only: upstream 3dss.s element_0 has no GS stage,
+// so the dropped-scope lens depth passes through unscaled (no centre
+// expansion, no z halving, no lens-hole clip). The hideMarked/holeScale
+// cbuffer words stay for ABI and are no longer read.
 Vertex VSWorldLens(float3 pos : POSITION, float2 uv : TEXCOORD0)
 {
     Vertex v;
     precise float4 worldPos = mul(float4(pos, 1), world);
     v.pos = mul(worldPos, vp);
     v.uv = uv;
-    v.coverage = float2(hideMarked, holeScale);
     return v;
-}
-[maxvertexcount(3)]
-void GSWorldLens(triangle Vertex v[3], inout TriangleStream<Vertex> stream)
-{
-    bool marked = max(max(v[0].uv.x, v[1].uv.x), v[2].uv.x) > 1.5;
-    if (marked && v[0].coverage.x > 0.5)
-        return;
-    float2 u = v[0].uv - 0.5;
-    float2 a = v[1].uv - v[0].uv;
-    float2 b = v[2].uv - v[0].uv;
-    float det = a.x*b.y - a.y*b.x;
-    float scale = v[0].coverage.y;
-    bool expand = !marked && scale > 0 && abs(det) >= 1e-8;
-    float4 center = 0;
-    if (expand)
-    {
-        float w1 = -(u.x*b.y - u.y*b.x) / det;
-        float w2 = -(-u.x*a.y + u.y*a.x) / det;
-        center = (1 - w1 - w2)*v[0].pos + w1*v[1].pos + w2*v[2].pos;
-    }
-    [unroll] for (int i = 0; i < 3; ++i)
-    {
-        Vertex o = v[i];
-        if (expand)
-        {
-            o.pos = center + scale*(o.pos - center);
-            o.pos.z *= 0.5;
-        }
-        stream.Append(o);
-    }
 }
 void PSWorldLens(Vertex v)
 {
-    if (v.coverage.y > 0 && v.uv.x <= 1.5)
-        clip(0.48 - length(v.uv - 0.5));
 }
 )";
 

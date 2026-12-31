@@ -727,13 +727,13 @@ private:
                     "level_rigid_world_lens", nullptr, nullptr, entry, profile,
                     D3DCOMPILE_ENABLE_STRICTNESS | D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, code, &errors);
             };
-            Microsoft::WRL::ComPtr<ID3DBlob> vs, gs, ps;
+            Microsoft::WRL::ComPtr<ID3DBlob> vs, ps;
             HRESULT hr = compile("VSWorldLens", "vs_5_0", &vs);
-            if (SUCCEEDED(hr)) hr = compile("GSWorldLens", "gs_5_0", &gs);
             if (SUCCEEDED(hr)) hr = compile("PSWorldLens", "ps_5_0", &ps);
             if (FAILED(hr)) return hr;
+            // No GS: upstream element_0 is VS+PS only, so the depth PSO
+            // binds no geometry stage and the vertices stay unscaled.
             fillModelPipelineDesc(desc, modelRoot_.Get(), vs.Get(), ps.Get(), input.elements, input.count);
-            desc.GS = {gs->GetBufferPointer(), gs->GetBufferSize()};
             for (auto& rt : desc.BlendState.RenderTarget)
                 rt.RenderTargetWriteMask = 0;
             desc.DepthStencilState.DepthFunc = D3D12_COMPARISON_FUNC_LESS_EQUAL;
