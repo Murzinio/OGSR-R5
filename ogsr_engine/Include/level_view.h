@@ -135,12 +135,9 @@
 // previous transforms plus the NDC velocity rule), so every earlier mode
 // keeps its exact previous bytes. Motion record by Muse Wonder
 // (muse-wonder-1.0, T3 Code).
-// Rest-of-M1 adds the per-view lens and PiP sampling packets:
-// level_lens::Packet lens{} and level_pip::Sampling pipSampling{}
+// Second-view sampling bounds: level_pip::Sampling pipSampling{}
 // appended at the very end of View after motion, filled by the producer
-// only on PiP views (projected lens discs / scissor rect), so every
-// earlier mode keeps its exact previous bytes. Packets by Muse Wonder
-// (muse-wonder-1.0, T3 Code).
+// only on second views (scissor rect).
 
 #include <cmath>
 #include <cstdint>
@@ -153,7 +150,6 @@
 #include "level_emissive.h"
 #include "level_exposure.h"
 #include "level_frame.h"
-#include "level_lens.h"
 #include "level_motion.h"
 #include "level_pip.h"
 #include "level_pip_wind.h"
@@ -226,7 +222,7 @@ struct Ssr { bool active = false; float setup[4]{}; float ssr2[4]{}; float skyCo
     float rain = 0.f; float underground = 0.f; float fogScale = 0.f; float fogBias = 0.f;
     void (*log)(const char*) = nullptr; }; // engine log line
 
-struct View { bool pip; uint32_t frame, play, width, height; float viewProjection[16]; std::vector<Draw> draws; std::wstring directory; std::vector<TreeBatch> trees; bool foliage = false; Atmosphere atmosphere{}; bool lit=false; level_rigid::Stream rigid{}; level_skin::Stream skin{}; level_skin::Stream hands{}; float handsProjection[16]{}; level_lighting::Stream lighting{}; bool deferred=false; std::vector<float> staticMaterial{}; std::vector<level_gloss::Binding> staticGloss{}; level_weather::Stream weather{}; level_lighting::Direct direct{}; level_model_surface::Stream modelSurface{}; level_shadow::Stream shadows{}; level_receiver::Stream receiver{}; level_wallmark::Stream wallmarks{}; level_skin::Stream equipment{}; std::vector<level_model_surface::Binding> equipmentBindings{}; level_particles::Stream particles{}; level_forward::Stream forward{}; level_emissive::Stream emissive{}; level_transparent::Stream transparent{}; level_meadow::Stream meadow{}; level_local::Stream local{}; level_frame::Record frameRecord{}; level_motion::ViewMotion motion{}; level_lens::Packet lens{}; level_pip::Sampling pipSampling{}; float prevHandsProjection[16]{}; float hudJitterNdc[2]{}; level_reticle::Stream reticle{}; level_post_bloom::Settings postBloom{}; level_post_dof::Inputs postDof{}; bool pipWind = false; level_post_bloom::CombineGates postBloomGates{}; std::optional<float> pipTreeAlphaRef{}; std::optional<level_post_bloom::ImageCorrections> imageCorrections{}; std::optional<level_post_pp::Settings> postPp{}; std::optional<level_flare::Quad> flare{}; std::optional<level_flare::Lens> lensFlare{}; std::optional<level_flare::Quad> sunDisc{}; std::shared_ptr<const level_storm::Frame> storm{}; float cas = 0.f; level_post_shafts::Inputs postShafts{}; bool mainWind = false; std::optional<float> mainTreeAlphaRef{}; level_exposure::LiveInputs exposureInputs{}; std::optional<StaticAref> staticAref{}; std::optional<MainParity> mainParity{}; VirtualHeight virtualHeight{}; TerrainPuddles terrainPuddles{}; std::optional<level_wind_motion::Previous> windMotion{}; Ssr ssr{}; };
+struct View { bool pip; uint32_t frame, play, width, height; float viewProjection[16]; std::vector<Draw> draws; std::wstring directory; std::vector<TreeBatch> trees; bool foliage = false; Atmosphere atmosphere{}; bool lit=false; level_rigid::Stream rigid{}; level_skin::Stream skin{}; level_skin::Stream hands{}; float handsProjection[16]{}; level_lighting::Stream lighting{}; bool deferred=false; std::vector<float> staticMaterial{}; std::vector<level_gloss::Binding> staticGloss{}; level_weather::Stream weather{}; level_lighting::Direct direct{}; level_model_surface::Stream modelSurface{}; level_shadow::Stream shadows{}; level_receiver::Stream receiver{}; level_wallmark::Stream wallmarks{}; level_skin::Stream equipment{}; std::vector<level_model_surface::Binding> equipmentBindings{}; level_particles::Stream particles{}; level_forward::Stream forward{}; level_emissive::Stream emissive{}; level_transparent::Stream transparent{}; level_meadow::Stream meadow{}; level_local::Stream local{}; level_frame::Record frameRecord{}; level_motion::ViewMotion motion{}; level_pip::Sampling pipSampling{}; float prevHandsProjection[16]{}; float hudJitterNdc[2]{}; level_reticle::Stream reticle{}; level_post_bloom::Settings postBloom{}; level_post_dof::Inputs postDof{}; bool pipWind = false; level_post_bloom::CombineGates postBloomGates{}; std::optional<float> pipTreeAlphaRef{}; std::optional<level_post_bloom::ImageCorrections> imageCorrections{}; std::optional<level_post_pp::Settings> postPp{}; std::optional<level_flare::Quad> flare{}; std::optional<level_flare::Lens> lensFlare{}; std::optional<level_flare::Quad> sunDisc{}; std::shared_ptr<const level_storm::Frame> storm{}; float cas = 0.f; level_post_shafts::Inputs postShafts{}; bool mainWind = false; std::optional<float> mainTreeAlphaRef{}; level_exposure::LiveInputs exposureInputs{}; std::optional<StaticAref> staticAref{}; std::optional<MainParity> mainParity{}; VirtualHeight virtualHeight{}; TerrainPuddles terrainPuddles{}; std::optional<level_wind_motion::Previous> windMotion{}; Ssr ssr{}; };
 
 inline bool treeWindEnabled(const View& view) noexcept
 {

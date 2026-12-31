@@ -1,9 +1,8 @@
 #pragma once
 
 #include "level_r4_aces_shader.h"
-#include "level_lens_display_shader.h"
 
-// level_grade_shader.h — native presentation grade pass shader
+// level_grade_shader.h â€” native presentation grade pass shader
 // (N8 M1 1I-GPU). Assembles a single HLSL source at compile time.
 //
 // Fullscreen triangle (SV_VertexID, no input layout, no depth) that
@@ -48,9 +47,6 @@ cbuffer GradeConstants : register(b0)
 
 Texture2D<float4> t_scene : register(t0);
 Texture2D<float4> t_bloom : register(t1);
-Texture2D<float4> t_lensBack : register(t2);
-Texture2D<float4> t_lensScope1 : register(t3);
-Texture2D<float4> t_lensScope2 : register(t4);
 #ifdef R5_SHAFTS_TERM
 Texture2D<float4> t_shaftsTerm : register(t6);
 #endif
@@ -72,7 +68,6 @@ SamplerState linearWrap : register(s1);
 
 )",
     level_r4_aces_shader::source,
-    level_lens_display_shader::source,
     R"(
 struct VSOutput
 {
@@ -225,57 +220,15 @@ float3 addShafts(float3 display, int2 pixel)
 #endif
 #endif
 
-#ifdef R5_LENS_DISPLAY
-// Housing and lens edge, as R4's 3DSS pass blends them into the display image:
-// three scene samples below the rim, mapped, times the bezel factor.
-// back = (centre uv, outer radius px, alpha / 2); scope1 = (factor, seam
-// blend); scope2 = glass display colour at the seam.
-float3 lensHousing(float3 mapped, int2 pixel)
-{
-    const float4 back = t_lensBack.Load(int3(pixel, 0));
-    if (!(back.a > 0.0f && back.a <= 0.5f))
-        return mapped;
-    const float4 part = t_lensScope1.Load(int3(pixel, 0));
-    float2 extent;
-    t_scene.GetDimensions(extent.x, extent.y);
-    const float2 offsets[3] = {float2(-0.34f, 1.03f), float2(0.0f, 1.08f), float2(0.34f, 1.03f)};
-    float3 sum = 0.0f;
-    for (int i = 0; i < 3; ++i)
-    {
-        const float2 uv = back.z > 0.0f
-            ? clamp(back.xy + offsets[i] * back.z / extent, 0.002f, 0.998f) : back.xy;
-        const float3 scene = t_scene.SampleLevel(linearClamp, uv, 0).rgb * exposureScale;
-        float3 display = float3(encodeSrgb(displayMap(scene.r)), encodeSrgb(displayMap(scene.g)),
-            encodeSrgb(displayMap(scene.b)));
-        [branch] if (useMainAces != 0u)
-            display = r4MainAcesDisplay(scene, gradeColor, gradeExposure, gradeSaturation);
-#ifdef R5_SHAFTS_TERM
-        display = addShafts(display, int2(uv * extent));
-#endif
-        sum += display;
-    }
-    const float3 bezel = saturate(sum / 3.0f * part.r);
-    const float3 glass = t_lensScope2.Load(int3(pixel, 0)).rgb;
-    // A display value: clamped as R4's UNORM target, and so blend_soft's pow is defined.
-    return saturate(lerp(mapped, lerp(glass, bezel, part.g), 2.0f * back.a));
-}
-#endif
-
 #ifdef R5_GRADE_CAS
 // Native-only (lead item 69): R4 runs CAS (ProcessCAS, postprocess_cas.ps) on the
 // tonemapped display image, before the shafts, lens and bloom blend. The taps
 // are this pass's own display map in float; no 8-bit step and no history write.
 // Added by Claude Sonnet 5.6.
-float3 casTap(int2 p, bool aces, bool glass, int2 limit)
+float3 casTap(int2 p, bool aces, int2 limit)
 {
     p = clamp(p, int2(0, 0), limit);
     float3 rgb = t_scene.Load(int3(p, 0)).rgb;
-    [branch] if (glass)
-    {
-        const float4 back = t_lensBack.Load(int3(p, 0));
-        if (back.a == 1.0f)
-            rgb = back.rgb;
-    }
     rgb = max(rgb * exposureScale, 0.0f);
     float3 display;
     [branch] if (aces)
@@ -292,13 +245,12 @@ float3 casDelta(int2 p, bool aces)
     uint w, h;
     t_scene.GetDimensions(w, h);
     const int2 limit = int2(w, h) - 1;
-    const bool glass = consumeLensLayers != 0u;
-    const float3 a = casTap(p + int2(-1, -1), aces, glass, limit), b = casTap(p + int2(0, -1), aces, glass, limit),
-        c = casTap(p + int2(1, -1), aces, glass, limit);
-    const float3 d = casTap(p + int2(-1, 0), aces, glass, limit), e = casTap(p, aces, glass, limit),
-        f = casTap(p + int2(1, 0), aces, glass, limit);
-    const float3 g = casTap(p + int2(-1, 1), aces, glass, limit), hh = casTap(p + int2(0, 1), aces, glass, limit),
-        i = casTap(p + int2(1, 1), aces, glass, limit);
+    const float3 a = casTap(p + int2(-1, -1), aces, limit), b = casTap(p + int2(0, -1), aces, limit),
+        c = casTap(p + int2(1, -1), aces, limit);
+    const float3 d = casTap(p + int2(-1, 0), aces, limit), e = casTap(p, aces, limit),
+        f = casTap(p + int2(1, 0), aces, limit);
+    const float3 g = casTap(p + int2(-1, 1), aces, limit), hh = casTap(p + int2(0, 1), aces, limit),
+        i = casTap(p + int2(1, 1), aces, limit);
     float3 mnRGB = min(min(min(d, e), min(f, b)), hh);
     mnRGB += min(mnRGB, min(min(a, c), min(g, i)));
     float3 mxRGB = max(max(max(d, e), max(f, b)), hh);
@@ -316,17 +268,8 @@ float4 PSMain(VSOutput input) : SV_Target0
 {
     int2 pixel = int2(input.position.xy);
     float4 c = t_scene.Load(int3(pixel, 0));
-    float3 sceneRgb = c.rgb;
-    bool pureGlass = false;
-    [branch] if (consumeLensLayers != 0u)
-    {
-        const float4 back = t_lensBack.Load(int3(pixel, 0));
-        pureGlass = back.a == 1.0f;
-        if (pureGlass)
-            sceneRgb = back.rgb;
-    }
-    float3 sceneLinear = sceneRgb * exposureScale;
-    const bool mainAces = useMainAces != 0u && !pureGlass;
+    float3 sceneLinear = c.rgb * exposureScale;
+    const bool mainAces = useMainAces != 0u;
     float3 mapped = 0.0f;
     [branch] if (mainAces)
         mapped = r4MainAcesDisplay(sceneLinear, gradeColor, gradeExposure, gradeSaturation);
@@ -338,11 +281,6 @@ float4 PSMain(VSOutput input) : SV_Target0
     [branch] if (mainAces)
         mapped = addShafts(mapped, pixel);
 #endif
-#ifdef R5_LENS_DISPLAY
-    [branch] if (mainAces)
-        mapped = lensHousing(mapped, pixel);
-#endif
-
     [branch] if (consumeBloom != 0u)
     {
         const float4 bloom = t_bloom.SampleLevel(linearClamp, input.position.xy * inverseDisplayExtent, 0);
@@ -361,20 +299,9 @@ float4 PSMain(VSOutput input) : SV_Target0
         mapped = saturate(mapped + casDelta(pixel, false));
 #endif
 #ifdef R5_SHAFTS_TERM
-    // R4 draws the lens after the shafts, so pure glass gets none.
-    [branch] if (!mainAces && !pureGlass)
+    [branch] if (!mainAces)
         mapped = addShafts(mapped, pixel);
 #endif
-#ifdef R5_LENS_DISPLAY
-    [branch] if (!mainAces && !pureGlass)
-        mapped = lensHousing(mapped, pixel);
-#endif
-    [branch] if (pureGlass)
-    {
-        const float4 scope1 = t_lensScope1.Load(int3(pixel, 0));
-        const float4 scope2 = t_lensScope2.Load(int3(pixel, 0));
-        mapped = r5LensOverlays(mapped, scope1, scope2, exposureScale);
-    }
 #ifdef S6_LENS_FLARE
     // combine_2_naa: after blend_soft, before img_corrections.
     mapped += lensFlare(input.position.xy * flareInverseExtent);

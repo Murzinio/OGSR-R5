@@ -46,9 +46,7 @@ public:
     HRESULT recordMap(ID3D12Device* device, ID3D12GraphicsCommandList* list, std::size_t slot,
         level_post_bloom::Extent display, const level_post_bloom::ColorGrade& grade,
         float exposureScale, ID3D12Resource* scene, ID3D12Resource* shaftsTerm = nullptr,
-        ID3D12Resource* lensBack = nullptr, ID3D12Resource* lensScope1 = nullptr,
-        ID3D12Resource* lensScope2 = nullptr, float lensExposure = 0.f,
-        ID3D12Resource* compiledDisplay = nullptr, bool manowar = false)
+        bool manowar = false)
     {
         if (!device || !list || slot >= Slots || !matches(scene, display, kFormat) ||
             !(scene->GetDesc().Flags & D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET))
@@ -68,10 +66,7 @@ public:
         // The target's RTV stays in the plain map heap; only the draw differs.
         Pipeline* drawPipeline = &pipeline;
         UINT srvCount = 1;
-        const bool lensInput = lensBack && lensScope1 && lensScope2;
-        if (compiledDisplay && (!lensInput || !matches(compiledDisplay, display, kFormat)))
-            return E_INVALIDARG;
-        if (shaftsTerm || lensInput)
+        if (shaftsTerm)
         {
             // ss_manowar's term holds two images, one above the other.
             manowar = manowar && shaftsTerm;
@@ -82,25 +77,15 @@ public:
             if (FAILED(hr))
                 return hr;
             drawPipeline = &shaftsPipeline;
-            srvCount = 5;
+            srvCount = 2;
         }
         auto srvCpu = drawPipeline->srvHeap->GetCPUDescriptorHandleForHeapStart();
         srvCpu.ptr += slot * srvCount * drawPipeline->srvStride;
         device->CreateShaderResourceView(scene, nullptr, srvCpu);
-        if (srvCount == 5)
+        if (srvCount == 2)
         {
-            D3D12_SHADER_RESOURCE_VIEW_DESC view{}; // describes the null inputs
-            view.Format = kFormat;
-            view.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
-            view.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
-            view.Texture2D.MipLevels = 1;
-            // Both candidates for t4 are already in PIXEL_SHADER_RESOURCE.
-            for (ID3D12Resource* input : {shaftsTerm, lensBack, lensScope1,
-                compiledDisplay ? compiledDisplay : lensScope2})
-            {
-                srvCpu.ptr += drawPipeline->srvStride;
-                device->CreateShaderResourceView(input, &view, srvCpu);
-            }
+            srvCpu.ptr += drawPipeline->srvStride;
+            device->CreateShaderResourceView(shaftsTerm, nullptr, srvCpu);
         }
         auto srvGpu = drawPipeline->srvHeap->GetGPUDescriptorHandleForHeapStart();
         srvGpu.ptr += slot * srvCount * drawPipeline->srvStride;
@@ -113,8 +98,7 @@ public:
         list->ResourceBarrier(2, barriers);
         const std::array<float, level_post_bloom::mapConstantCount> constants{
             grade.color[0], grade.color[1], grade.color[2], level_post_bloom::displayCurveExposure(grade),
-                grade.saturation, exposureScale,
-            lensExposure, std::bit_cast<float>(compiledDisplay ? 2u : lensInput ? 1u : 0u),
+                grade.saturation, exposureScale, 0.f, 0.f,
         };
         bindPipeline(list, *drawPipeline);
         draw(list, display, constants, srvGpu, rtv);
@@ -532,7 +516,7 @@ private:
             break;
         case Stage::mapShafts:
         case Stage::mapManowar:
-            range.NumDescriptors = 5;
+            range.NumDescriptors = 2;
             constantCount = static_cast<UINT>(level_post_bloom::mapConstantCount);
             break;
         case Stage::build:

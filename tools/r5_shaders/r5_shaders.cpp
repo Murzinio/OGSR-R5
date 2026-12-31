@@ -237,9 +237,7 @@ void runAll(ID3D12Device* device)
         });
     });
     run("temporal", [&] { return live([&](LevelLive& pass) { return pass.ensureTemporal(device); }); });
-    run("exposure", [&] { return live([&](LevelLive& pass) { return pass.ensureExposure(device); }); });
-    run("pip", [&] { return live([&](LevelLive& pass) { return pass.ensurePip(device); }); });
-    run("lens", [&] { return live([&](LevelLive& pass) { return pass.ensureLens(device); }); });
+    run("exposure", [&] { return live([&](LevelLive& pass) { return pass.ensureExposure(device); }); }); }); });
     run("post", [&] { return live([&](LevelLive& pass) { return pass.ensurePost(device); }); });
     run("velocity", [&] { return live([&](LevelLive& pass) { return pass.ensureVelocity(device); }); });
     run("diagnostic", [&] { return live([&](LevelLive& pass) { return pass.ensurePipeline(device); }); });
@@ -249,7 +247,7 @@ void runAll(ID3D12Device* device)
         using Variant = Pass::PipelineVariant;
         auto pass = std::make_unique<Pass>();
         HRESULT hr = S_OK;
-        for (const Variant v : {Variant::Generic, Variant::LensLayers, Variant::LensDisplay, Variant::PsoPupil})
+        for (const Variant v : {Variant::Generic})
             if (SUCCEEDED(hr))
                 hr = pass->ensurePipeline(device, output, v);
         return hr;

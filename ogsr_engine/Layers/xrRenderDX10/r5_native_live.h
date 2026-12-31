@@ -61,10 +61,7 @@
 #include "../../Include/level_frame.h"
 #include "../../Include/level_grade.h"
 #include "../../Include/level_grade_shader.h"
-#include "../../Include/level_lens.h"
-#include "../../Include/level_lens_shader.h"
 #include "../../Include/level_pip.h"
-#include "../../Include/level_pip_shader.h"
 #include "../../Include/level_post.h"
 #include "../../Include/level_post_shader.h"
 #include "../../Include/level_targets.h"
@@ -944,7 +941,7 @@ private:
     {
         skin_.drain();
         gbufferSkin_.drain();
-        // N7 M1 deferred animated models (L): verified idle only â€” reset
+        // N7 M1 deferred animated models (L): verified idle only Ã¢â‚¬â€ reset
         // every slot staging pair plus the resident cache itself.
         for (Slot& slot : slots_)
         {
@@ -1018,7 +1015,7 @@ public:
         resetTargets();
         resetHistory();
         // N7 M1 deferred animated models (L): same idle-owned release as
-        // drain â€” every slot staging pair plus the resident cache.
+        // drain Ã¢â‚¬â€ every slot staging pair plus the resident cache.
         for (Slot& slot : slots_)
         {
             slot.modelUpload.reset();
@@ -1055,22 +1052,8 @@ public:
         recentExposureFolds_.clear();
         if (r5_audit::nativeOnlyRequested() && !legacyN7Mode())
             exposureHistory_ = {}; // hybrid keeps its adapted value
-        pipRoot_.Reset();
-        pipPso_.Reset();
-        pipVs_.Reset();
-        pipPs_.Reset();
-        pipSrvHeap_.Reset();
-        pipRtvHeap_.Reset();
         pipSrvStride_ = 0;
         pipRtvStride_ = 0;
-        lensRoot_.Reset();
-        lensPso_.Reset();
-        lensVs_.Reset();
-        lensPs_.Reset();
-        lensSrvHeap_.Reset();
-        lensRtvHeap_.Reset();
-        lensSrvStride_ = 0;
-        lensRtvStride_ = 0;
         reticle_.reset();
         postRoot_.Reset();
         postPsoFp16_.Reset();
@@ -1201,10 +1184,7 @@ public:
                 if (target.velocityReadback.resource)
                     ++count;
                 if (target.scope)
-                    ++count;
-                if (target.lensScratch)
-                    ++count;
-                count += target.shaftsTerm.Get() != nullptr;
+                    ++count;                count += target.shaftsTerm.Get() != nullptr;
                 count += target.sunVolume.count();
                 if (target.postScratch[0])
                     ++count;
@@ -1416,9 +1396,6 @@ private:
         D3D12_SUBRESOURCE_FOOTPRINT scopeFootprint{};
         // N8 M1 1G: lens composite scratch (main target only), same size
         // as the scene colour; the blend writes here, then copies back.
-        Microsoft::WRL::ComPtr<ID3D12Resource> lensScratch;
-        UINT lensWidth = 0;
-        UINT lensHeight = 0;
         // N8 M1 1H: FP16 post-chain scratch pair (main target only).
         Microsoft::WRL::ComPtr<ID3D12Resource> postScratch[2];
         UINT postWidth = 0;
@@ -1546,12 +1523,12 @@ private:
         ShadowTargets shadowTargets;
         std::vector<std::uint32_t> shadowIssued[3];
         // N7 M2 trees (A+L): flat per-cascade tree receipts next to the
-        // static ones â€” per batch the same 16 words plus kind and
+        // static ones Ã¢â‚¬â€ per batch the same 16 words plus kind and
         // instanceCount, then 16 words per staged instance row. Cleared
         // when ShadowPass records, sampled out to .sun<c>.trees.
         std::vector<std::uint32_t> treeIssued[3];
         // N7 M2 models (L): flat per-cascade model receipts next to the
-        // static/tree ones â€” 65 words plus 12 per palette row per draw.
+        // static/tree ones Ã¢â‚¬â€ 65 words plus 12 per palette row per draw.
         // Cleared when ShadowPass records, sampled out to .sun<c>.models.
         std::vector<std::uint32_t> modelIssued[3];
         // N7 M4 wallmarks (A): fresh SRVs and the dense post-issue receipt,
@@ -2171,28 +2148,6 @@ private:
         if (FAILED(hr))
             return hr;
         failedCall_ = "recordPostShafts", hr = recordPostShafts(device, list, slot, slotIndex);
-        if (FAILED(hr))
-            return hr;
-        // N8 M1 1F: PiP scope copy/resolve into the scope target. No
-        // history input exists on this path, by construction.
-        failedCall_ = "recordPipResolve", hr = recordPipResolve(device, list, slot, slotIndex);
-        if (FAILED(hr))
-            return hr;
-        // N8 M1 1G: lens composite over the main view (PiP frames only).
-        // R4 draws tracers before the lens and bloom while a PiP scope is ready,
-        // so the glass covers them; without one they go on the finished image.
-        if (const auto* view = findView(false); worldUi_ && view && findView(true) &&
-            slot.targets[1].scopeValid && slot.targets[0].color)
-        {
-            // R4 also draws them into the scope image; not drawn natively
-            // (lead item 150, GA track). Counted once per affected frame.
-            level_world_ui::drop("pip_scope_not_drawn", worldUi_->frame, worldUi_->vertices.size());
-            hr = recordWorldUi(list, slot.targets[0], *view, slot.targets[0].color.Get(),
-                worldUiPreLensPass_, slotIndex, "before_lens");
-            if (FAILED(hr))
-                return hr;
-        }
-        failedCall_ = "recordLens", hr = recordLens(device, list, slot, slotIndex);
         if (FAILED(hr))
             return hr;
         // Batch 3: true DX12 generic reticle + glass composition into FP16
@@ -3218,531 +3173,9 @@ private:
     // N8 M1 1F: compile the PiP spatial resolve shader and create its
     // root signature, PSO and per-frame-slot descriptor heaps (one PiP
     // colour SRV and one scope RTV per frame slot). Once; idle reset.
-    HRESULT ensurePip(ID3D12Device* device)
-    {
-        if (pipPso_)
-            return S_OK;
-        constexpr UINT flags =
-            D3DCOMPILE_ENABLE_STRICTNESS | D3DCOMPILE_OPTIMIZATION_LEVEL3;
-        Microsoft::WRL::ComPtr<ID3DBlob> errors;
-        HRESULT hr = r5_shader::compile(level_pip_shader::source,
-            sizeof(level_pip_shader::source) - 1,
-            "level_pip_shader.h", nullptr, nullptr, "VSMain", "vs_5_0",
-            flags, 0, &pipVs_, &errors);
-        if (FAILED(hr) || !pipVs_)
-            return FAILED(hr) ? hr : E_FAIL;
-        errors.Reset();
-        hr = r5_shader::compile(level_pip_shader::source,
-            sizeof(level_pip_shader::source) - 1,
-            "level_pip_shader.h", nullptr, nullptr, "PSMain", "ps_5_0",
-            flags, 0, &pipPs_, &errors);
-        if (FAILED(hr) || !pipPs_)
-            return FAILED(hr) ? hr : E_FAIL;
-
-        D3D12_DESCRIPTOR_RANGE srvRange{};
-        srvRange.RangeType = D3D12_DESCRIPTOR_RANGE_TYPE_SRV;
-        srvRange.NumDescriptors = 1;
-        srvRange.BaseShaderRegister = 0;
-        D3D12_STATIC_SAMPLER_DESC sampler{};
-        sampler.Filter = D3D12_FILTER_MIN_MAG_LINEAR_MIP_POINT;
-        sampler.AddressU = D3D12_TEXTURE_ADDRESS_MODE_CLAMP;
-        sampler.AddressV = D3D12_TEXTURE_ADDRESS_MODE_CLAMP;
-        sampler.AddressW = D3D12_TEXTURE_ADDRESS_MODE_CLAMP;
-        sampler.ShaderRegister = 0;
-        sampler.ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
-        D3D12_ROOT_PARAMETER params[2]{};
-        params[0].ParameterType = D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;
-        params[0].Constants.ShaderRegister = 0;
-        params[0].Constants.Num32BitValues = 8;
-        params[0].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
-        params[1].ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
-        params[1].DescriptorTable.NumDescriptorRanges = 1;
-        params[1].DescriptorTable.pDescriptorRanges = &srvRange;
-        params[1].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
-        D3D12_ROOT_SIGNATURE_DESC rootDesc{};
-        rootDesc.NumParameters = 2;
-        rootDesc.pParameters = params;
-        rootDesc.NumStaticSamplers = 1;
-        rootDesc.pStaticSamplers = &sampler;
-        rootDesc.Flags = D3D12_ROOT_SIGNATURE_FLAG_ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT;
-        Microsoft::WRL::ComPtr<ID3DBlob> rootBlob;
-        errors.Reset();
-        hr = D3D12SerializeRootSignature(&rootDesc,
-            D3D_ROOT_SIGNATURE_VERSION_1, &rootBlob, &errors);
-        if (FAILED(hr))
-            return hr;
-        hr = device->CreateRootSignature(0, rootBlob->GetBufferPointer(),
-            rootBlob->GetBufferSize(), IID_PPV_ARGS(&pipRoot_));
-        if (FAILED(hr))
-            return hr;
-
-        D3D12_DESCRIPTOR_HEAP_DESC heap{};
-        heap.Type = D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;
-        heap.NumDescriptors = kNativeFrameSlots;
-        heap.Flags = D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE;
-        hr = device->CreateDescriptorHeap(&heap, IID_PPV_ARGS(&pipSrvHeap_));
-        if (FAILED(hr))
-            return hr;
-        heap.Type = D3D12_DESCRIPTOR_HEAP_TYPE_RTV;
-        heap.Flags = D3D12_DESCRIPTOR_HEAP_FLAG_NONE;
-        hr = device->CreateDescriptorHeap(&heap, IID_PPV_ARGS(&pipRtvHeap_));
-        if (FAILED(hr))
-            return hr;
-        pipSrvStride_ = device->GetDescriptorHandleIncrementSize(
-            D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
-        pipRtvStride_ = device->GetDescriptorHandleIncrementSize(
-            D3D12_DESCRIPTOR_HEAP_TYPE_RTV);
-        if (pipSrvStride_ == 0 || pipRtvStride_ == 0)
-            return R5_UNEXPECTED;
-
-        D3D12_GRAPHICS_PIPELINE_STATE_DESC desc{};
-        desc.pRootSignature = pipRoot_.Get();
-        desc.VS.pShaderBytecode = pipVs_->GetBufferPointer();
-        desc.VS.BytecodeLength = pipVs_->GetBufferSize();
-        desc.PS.pShaderBytecode = pipPs_->GetBufferPointer();
-        desc.PS.BytecodeLength = pipPs_->GetBufferSize();
-        desc.BlendState.RenderTarget[0].RenderTargetWriteMask =
-            D3D12_COLOR_WRITE_ENABLE_ALL;
-        desc.SampleMask = UINT_MAX;
-        desc.RasterizerState.FillMode = D3D12_FILL_MODE_SOLID;
-        desc.RasterizerState.CullMode = D3D12_CULL_MODE_NONE;
-        desc.RasterizerState.DepthClipEnable = TRUE;
-        desc.DepthStencilState.DepthEnable = FALSE;
-        desc.PrimitiveTopologyType = D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE;
-        desc.NumRenderTargets = 1;
-        desc.RTVFormats[0] = colorFormat();
-        desc.SampleDesc.Count = 1;
-        hr = r5_shader::graphicsPipeline(device, &desc, IID_PPV_ARGS(&pipPso_));
-        return FAILED(hr) ? hr : (pipPso_ ? S_OK : E_FAIL);
-    }
-
-    // N8 M1 1F: fill the PiP scope target from this frame's PiP colour.
-    // Equal sizes copy; differing sizes run the spatial resolve with the
-    // full source rect (the bridge carries no scissor rect yet, so the
-    // contract's clamped bounds are the whole image â€” the deliberate
-    // failure stays the CPU-pinned pip_bad_sampling_bounds until a rect
-    // producer exists). Direct mode is deferred with its tight-lens
-    // state. The scope target is fully overwritten every PiP frame, so
-    // re-entry after exit starts clean by construction.
-    HRESULT recordPipResolve(ID3D12Device* device,
-        ID3D12GraphicsCommandList* list, Slot& slot, unsigned slotIndex)
-    {
-        const level_view::View* pipView = findView(true);
-        if (pipView == nullptr)
-            return S_OK;
-        const level_view::View* mainView = findView(false);
-        Target& pip = slot.targets[1];
-        if (!pip.color)
-            return R5_UNEXPECTED;
-        const UINT dstWidth = mainView ? mainView->width : pipView->width;
-        const UINT dstHeight = mainView ? mainView->height : pipView->height;
-        HRESULT hr = ensurePip(device);
-        if (FAILED(hr))
-            return hr;
-        if (!pip.scope || pip.scopeWidth != dstWidth ||
-            pip.scopeHeight != dstHeight)
-        {
-            pip.scope.Reset();
-            D3D12_HEAP_PROPERTIES heap{};
-            heap.Type = D3D12_HEAP_TYPE_DEFAULT;
-            D3D12_CLEAR_VALUE clear{};
-            clear.Format = colorFormat();
-            const D3D12_RESOURCE_DESC desc = textureDesc(dstWidth, dstHeight,
-                colorFormat(),
-                D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET);
-            hr = createTexture(device, heap, desc,
-                D3D12_RESOURCE_STATE_RENDER_TARGET, &clear, &pip.scope);
-            if (FAILED(hr))
-                return hr;
-            D3D12_RENDER_TARGET_VIEW_DESC rtv{};
-            rtv.Format = colorFormat();
-            rtv.ViewDimension = D3D12_RTV_DIMENSION_TEXTURE2D;
-            device->CreateRenderTargetView(pip.scope.Get(), &rtv,
-                offset(pipRtvHeap_->GetCPUDescriptorHandleForHeapStart(),
-                    pipRtvStride_, slotIndex));
-            pip.scopeWidth = dstWidth;
-            pip.scopeHeight = dstHeight;
-            pip.scopeValid = false;
-            UINT srows = 0;
-            UINT64 sbytes = 0;
-            hr = footprint(device, desc, pip.scopeFootprint, srows, sbytes);
-            if (FAILED(hr) || srows != dstHeight)
-                return FAILED(hr) ? hr : R5_UNEXPECTED;
-            hr = ensureReadbackBpp(device, pip.scopeFootprint,
-                pip.scopeReadback, gradePresentEnabled() ? 8 : 4);
-            if (FAILED(hr))
-                return hr;
-        }
-        // Bounds are validated before ANY branch, Copy included:
-        // an active sampling rect that does not fit the source
-        // fails closed instead of being silently ignored.
-        if (pipView->pipSampling.active &&
-            !level_pip::validRect(pipView->pipSampling.bounds,
-                static_cast<int>(pipView->width),
-                static_cast<int>(pipView->height)))
-            return E_INVALIDARG; // pip_bad_sampling_bounds, at record time
-        const level_pip::Mode mode = level_pip::chooseMode(
-            static_cast<int>(pipView->width), static_cast<int>(pipView->height),
-            static_cast<int>(dstWidth), static_cast<int>(dstHeight), false);
-        if (mode == level_pip::Mode::Copy)
-        {
-            D3D12_RESOURCE_BARRIER toCopy[2] = {
-                transition(pip.color.Get(), D3D12_RESOURCE_STATE_RENDER_TARGET,
-                    D3D12_RESOURCE_STATE_COPY_SOURCE),
-                transition(pip.scope.Get(), D3D12_RESOURCE_STATE_RENDER_TARGET,
-                    D3D12_RESOURCE_STATE_COPY_DEST),
-            };
-            list->ResourceBarrier(2, toCopy);
-            copyTexture(list, pip.scope.Get(), pip.color.Get());
-            D3D12_RESOURCE_BARRIER back[2] = {
-                transition(pip.color.Get(), D3D12_RESOURCE_STATE_COPY_SOURCE,
-                    D3D12_RESOURCE_STATE_RENDER_TARGET),
-                transition(pip.scope.Get(), D3D12_RESOURCE_STATE_COPY_DEST,
-                    D3D12_RESOURCE_STATE_RENDER_TARGET),
-            };
-            list->ResourceBarrier(2, back);
-        }
-        else
-        {
-            D3D12_SHADER_RESOURCE_VIEW_DESC srv{};
-            srv.Format = colorFormat();
-            srv.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
-            srv.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
-            srv.Texture2D.MipLevels = 1;
-            device->CreateShaderResourceView(pip.color.Get(), &srv,
-                offset(pipSrvHeap_->GetCPUDescriptorHandleForHeapStart(),
-                    pipSrvStride_, slotIndex));
-            struct Constants
-            {
-                float invDstWidth;
-                float invDstHeight;
-                float rectX;
-                float rectY;
-                float rectW;
-                float rectH;
-                float pad0;
-                float pad1;
-            };
-            static_assert(sizeof(Constants) == 32);
-            Constants constants{};
-            constants.invDstWidth = 1.f / static_cast<float>(dstWidth);
-            constants.invDstHeight = 1.f / static_cast<float>(dstHeight);
-            // Rest-of-M1: sampling bounds from the PiP view's packet
-            // (the render's own scissor rect, in source pixels). An
-            // active packet outside the source fails at record time
-            // (the GPU form of pip_bad_sampling_bounds); inactive
-            // keeps the whole source, exactly as before.
-            if (pipView->pipSampling.active)
-            {
-                const level_pip::Rect& bounds = pipView->pipSampling.bounds;
-                if (!level_pip::validRect(bounds,
-                        static_cast<int>(pipView->width),
-                        static_cast<int>(pipView->height)))
-                    return E_INVALIDARG;
-                constants.rectX = static_cast<float>(bounds.x) /
-                    static_cast<float>(pipView->width);
-                constants.rectY = static_cast<float>(bounds.y) /
-                    static_cast<float>(pipView->height);
-                constants.rectW = static_cast<float>(bounds.width) /
-                    static_cast<float>(pipView->width);
-                constants.rectH = static_cast<float>(bounds.height) /
-                    static_cast<float>(pipView->height);
-            }
-            else
-            {
-                constants.rectX = 0.f;
-                constants.rectY = 0.f;
-                constants.rectW = 1.f;
-                constants.rectH = 1.f;
-            }
-            D3D12_RESOURCE_BARRIER toSrv = transition(pip.color.Get(),
-                D3D12_RESOURCE_STATE_RENDER_TARGET,
-                D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
-            list->ResourceBarrier(1, &toSrv);
-            ID3D12DescriptorHeap* heaps[] = { pipSrvHeap_.Get() };
-            list->SetDescriptorHeaps(1, heaps);
-            list->SetGraphicsRootSignature(pipRoot_.Get());
-            list->SetPipelineState(pipPso_.Get());
-            list->SetGraphicsRoot32BitConstants(0, 8, &constants, 0);
-            D3D12_GPU_DESCRIPTOR_HANDLE table =
-                pipSrvHeap_->GetGPUDescriptorHandleForHeapStart();
-            table.ptr += static_cast<UINT64>(pipSrvStride_) * slotIndex;
-            list->SetGraphicsRootDescriptorTable(1, table);
-            const D3D12_CPU_DESCRIPTOR_HANDLE scopeRtv = offset(
-                pipRtvHeap_->GetCPUDescriptorHandleForHeapStart(),
-                pipRtvStride_, slotIndex);
-            list->OMSetRenderTargets(1, &scopeRtv, FALSE, nullptr);
-            D3D12_VIEWPORT viewport{};
-            viewport.Width = static_cast<float>(dstWidth);
-            viewport.Height = static_cast<float>(dstHeight);
-            viewport.MaxDepth = 1.f;
-            list->RSSetViewports(1, &viewport);
-            const D3D12_RECT scissor = { 0, 0,
-                static_cast<LONG>(dstWidth), static_cast<LONG>(dstHeight) };
-            list->RSSetScissorRects(1, &scissor);
-            list->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
-            list->DrawInstanced(3, 1, 0, 0);
-            D3D12_RESOURCE_BARRIER back = transition(pip.color.Get(),
-                D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE,
-                D3D12_RESOURCE_STATE_RENDER_TARGET);
-            list->ResourceBarrier(1, &back);
-        }
-        pip.scopeValid = true;
-        return S_OK;
-    }
-
-    // N8 M1 1G: compile the lens composite shader and create its root
-    // signature, PSO and per-frame-slot heaps (scene + scope SRVs, one
-    // scratch RTV per slot). Once; idle reset.
-    HRESULT ensureLens(ID3D12Device* device)
-    {
-        if (lensPso_)
-            return S_OK;
-        constexpr UINT flags =
-            D3DCOMPILE_ENABLE_STRICTNESS | D3DCOMPILE_OPTIMIZATION_LEVEL3;
-        Microsoft::WRL::ComPtr<ID3DBlob> errors;
-        HRESULT hr = r5_shader::compile(level_lens_shader::source,
-            sizeof(level_lens_shader::source) - 1,
-            "level_lens_shader.h", nullptr, nullptr, "VSMain", "vs_5_0",
-            flags, 0, &lensVs_, &errors);
-        if (FAILED(hr) || !lensVs_)
-            return FAILED(hr) ? hr : E_FAIL;
-        errors.Reset();
-        hr = r5_shader::compile(level_lens_shader::source,
-            sizeof(level_lens_shader::source) - 1,
-            "level_lens_shader.h", nullptr, nullptr, "PSMain", "ps_5_0",
-            flags, 0, &lensPs_, &errors);
-        if (FAILED(hr) || !lensPs_)
-            return FAILED(hr) ? hr : E_FAIL;
-
-        D3D12_DESCRIPTOR_RANGE srvRange{};
-        srvRange.RangeType = D3D12_DESCRIPTOR_RANGE_TYPE_SRV;
-        srvRange.NumDescriptors = 2;
-        srvRange.BaseShaderRegister = 0;
-        D3D12_ROOT_PARAMETER params[2]{};
-        params[0].ParameterType = D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;
-        params[0].Constants.ShaderRegister = 0;
-        params[0].Constants.Num32BitValues = 8;
-        params[0].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
-        params[1].ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
-        params[1].DescriptorTable.NumDescriptorRanges = 1;
-        params[1].DescriptorTable.pDescriptorRanges = &srvRange;
-        params[1].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
-        D3D12_ROOT_SIGNATURE_DESC rootDesc{};
-        rootDesc.NumParameters = 2;
-        rootDesc.pParameters = params;
-        rootDesc.Flags = D3D12_ROOT_SIGNATURE_FLAG_ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT;
-        Microsoft::WRL::ComPtr<ID3DBlob> rootBlob;
-        errors.Reset();
-        hr = D3D12SerializeRootSignature(&rootDesc,
-            D3D_ROOT_SIGNATURE_VERSION_1, &rootBlob, &errors);
-        if (FAILED(hr))
-            return hr;
-        hr = device->CreateRootSignature(0, rootBlob->GetBufferPointer(),
-            rootBlob->GetBufferSize(), IID_PPV_ARGS(&lensRoot_));
-        if (FAILED(hr))
-            return hr;
-
-        D3D12_DESCRIPTOR_HEAP_DESC heap{};
-        heap.Type = D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;
-        heap.NumDescriptors = kNativeFrameSlots * 2;
-        heap.Flags = D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE;
-        hr = device->CreateDescriptorHeap(&heap, IID_PPV_ARGS(&lensSrvHeap_));
-        if (FAILED(hr))
-            return hr;
-        heap.Type = D3D12_DESCRIPTOR_HEAP_TYPE_RTV;
-        heap.Flags = D3D12_DESCRIPTOR_HEAP_FLAG_NONE;
-        heap.NumDescriptors = kNativeFrameSlots;
-        hr = device->CreateDescriptorHeap(&heap, IID_PPV_ARGS(&lensRtvHeap_));
-        if (FAILED(hr))
-            return hr;
-        lensSrvStride_ = device->GetDescriptorHandleIncrementSize(
-            D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
-        lensRtvStride_ = device->GetDescriptorHandleIncrementSize(
-            D3D12_DESCRIPTOR_HEAP_TYPE_RTV);
-        if (lensSrvStride_ == 0 || lensRtvStride_ == 0)
-            return R5_UNEXPECTED;
-
-        D3D12_GRAPHICS_PIPELINE_STATE_DESC desc{};
-        desc.pRootSignature = lensRoot_.Get();
-        desc.VS.pShaderBytecode = lensVs_->GetBufferPointer();
-        desc.VS.BytecodeLength = lensVs_->GetBufferSize();
-        desc.PS.pShaderBytecode = lensPs_->GetBufferPointer();
-        desc.PS.BytecodeLength = lensPs_->GetBufferSize();
-        desc.BlendState.RenderTarget[0].RenderTargetWriteMask =
-            D3D12_COLOR_WRITE_ENABLE_ALL;
-        desc.SampleMask = UINT_MAX;
-        desc.RasterizerState.FillMode = D3D12_FILL_MODE_SOLID;
-        desc.RasterizerState.CullMode = D3D12_CULL_MODE_NONE;
-        desc.RasterizerState.DepthClipEnable = TRUE;
-        desc.DepthStencilState.DepthEnable = FALSE;
-        desc.PrimitiveTopologyType = D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE;
-        desc.NumRenderTargets = 1;
-        desc.RTVFormats[0] = colorFormat();
-        desc.SampleDesc.Count = 1;
-        hr = r5_shader::graphicsPipeline(device, &desc, IID_PPV_ARGS(&lensPso_));
-        return FAILED(hr) ? hr : (lensPso_ ? S_OK : E_FAIL);
-    }
-
-    // N8 M1 1G: composite the scope colour into the main view through
-    // the lens circle, after the temporal resolve and the PiP resolve.
-    // Runs only on PiP frames with a valid scope target at main size:
-    // ordinary play is untouched. Rest-of-M1: the circle and eyecup
-    // shade come from the PiP view's lens packet (the bridge producer
-    // projects the real lens discs); hands shade with the surround. An
-    // invalid active packet fails at record time (lens_bad_circle),
-    // never blends.
-    HRESULT recordLens(ID3D12Device* device,
-        ID3D12GraphicsCommandList* list, Slot& slot, unsigned slotIndex)
-    {
-        const level_view::View* pipView = findView(true);
-        const level_view::View* mainView = findView(false);
-        if (pipView == nullptr || mainView == nullptr)
-            return S_OK;
-        // Skip the legacy projected-circle paint when the reticle pass has
-        // eligible draws with the available resolved PiP scope.
-        const bool hasResolvedPipScope = slot.targets[1].scopeValid &&
-            slot.targets[1].scope && pipView->width > 0 && pipView->height > 0;
-        if (mainView->reticle.active &&
-            r5_reticle::hasEligibleReticleDraws(mainView->reticle, hasResolvedPipScope))
-            return S_OK;
-        Target& main = slot.targets[0];
-        Target& pip = slot.targets[1];
-        if (!pip.scopeValid || !pip.scope || !main.color ||
-            pip.scopeWidth != mainView->width ||
-            pip.scopeHeight != mainView->height)
-            return S_OK;
-        // Rest-of-M1: the circle comes from the PiP view's lens packet
-        // (producer-projected discs, scissor-rect fallback). An
-        // inactive packet means no lens composite this frame; an
-        // active but invalid one fails at record time.
-        if (!pipView->lens.active)
-            return S_OK;
-        if (!level_lens::validPacket(pipView->lens))
-            return E_INVALIDARG; // lens_bad_circle, at record time
-        const level_lens::Circle& circle = pipView->lens.circle;
-        HRESULT hr = ensureLens(device);
-        if (FAILED(hr))
-            return hr;
-        if (!main.lensScratch || main.lensWidth != mainView->width ||
-            main.lensHeight != mainView->height)
-        {
-            main.lensScratch.Reset();
-            D3D12_HEAP_PROPERTIES heap{};
-            heap.Type = D3D12_HEAP_TYPE_DEFAULT;
-            D3D12_CLEAR_VALUE clear{};
-            clear.Format = colorFormat();
-            const D3D12_RESOURCE_DESC desc = textureDesc(mainView->width,
-                mainView->height, colorFormat(),
-                D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET);
-            hr = createTexture(device, heap, desc,
-                D3D12_RESOURCE_STATE_RENDER_TARGET, &clear, &main.lensScratch);
-            if (FAILED(hr))
-                return hr;
-            D3D12_RENDER_TARGET_VIEW_DESC rtv{};
-            rtv.Format = colorFormat();
-            rtv.ViewDimension = D3D12_RTV_DIMENSION_TEXTURE2D;
-            device->CreateRenderTargetView(main.lensScratch.Get(), &rtv,
-                offset(lensRtvHeap_->GetCPUDescriptorHandleForHeapStart(),
-                    lensRtvStride_, slotIndex));
-            main.lensWidth = mainView->width;
-            main.lensHeight = mainView->height;
-        }
-        const D3D12_CPU_DESCRIPTOR_HANDLE srvBase = offset(
-            lensSrvHeap_->GetCPUDescriptorHandleForHeapStart(),
-            lensSrvStride_, slotIndex * 2);
-        D3D12_SHADER_RESOURCE_VIEW_DESC srv{};
-        srv.Format = colorFormat();
-        srv.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
-        srv.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
-        srv.Texture2D.MipLevels = 1;
-        device->CreateShaderResourceView(main.color.Get(), &srv, srvBase);
-        device->CreateShaderResourceView(pip.scope.Get(), &srv,
-            offset(srvBase, lensSrvStride_, 1));
-        struct Constants
-        {
-            float centerX;
-            float centerY;
-            float radius;
-            float feather;
-            float aspect;
-            float eyecupShade;
-            float invWidth;
-            float invHeight;
-        };
-        static_assert(sizeof(Constants) == 32);
-        Constants constants{};
-        constants.centerX = circle.centerX;
-        constants.centerY = circle.centerY;
-        constants.radius = circle.radius;
-        constants.feather = circle.feather;
-        constants.aspect = static_cast<float>(mainView->width) /
-            static_cast<float>(mainView->height);
-        constants.eyecupShade = pipView->lens.eyecupShade;
-        constants.invWidth = 1.f / static_cast<float>(mainView->width);
-        constants.invHeight = 1.f / static_cast<float>(mainView->height);
-
-        D3D12_RESOURCE_BARRIER toSrv[2] = {
-            transition(main.color.Get(), D3D12_RESOURCE_STATE_RENDER_TARGET,
-                D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE),
-            transition(pip.scope.Get(), D3D12_RESOURCE_STATE_RENDER_TARGET,
-                D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE),
-        };
-        list->ResourceBarrier(2, toSrv);
-        ID3D12DescriptorHeap* heaps[] = { lensSrvHeap_.Get() };
-        list->SetDescriptorHeaps(1, heaps);
-        list->SetGraphicsRootSignature(lensRoot_.Get());
-        list->SetPipelineState(lensPso_.Get());
-        list->SetGraphicsRoot32BitConstants(0, 8, &constants, 0);
-        D3D12_GPU_DESCRIPTOR_HANDLE table =
-            lensSrvHeap_->GetGPUDescriptorHandleForHeapStart();
-        table.ptr += static_cast<UINT64>(lensSrvStride_) * slotIndex * 2;
-        list->SetGraphicsRootDescriptorTable(1, table);
-        const D3D12_CPU_DESCRIPTOR_HANDLE scratchRtv = offset(
-            lensRtvHeap_->GetCPUDescriptorHandleForHeapStart(),
-            lensRtvStride_, slotIndex);
-        list->OMSetRenderTargets(1, &scratchRtv, FALSE, nullptr);
-        D3D12_VIEWPORT viewport{};
-        viewport.Width = static_cast<float>(mainView->width);
-        viewport.Height = static_cast<float>(mainView->height);
-        viewport.MaxDepth = 1.f;
-        list->RSSetViewports(1, &viewport);
-        const D3D12_RECT scissor = { 0, 0,
-            static_cast<LONG>(mainView->width),
-            static_cast<LONG>(mainView->height) };
-        list->RSSetScissorRects(1, &scissor);
-        list->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
-        list->DrawInstanced(3, 1, 0, 0);
-        D3D12_RESOURCE_BARRIER toCopy[3] = {
-            transition(main.color.Get(), D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE,
-                D3D12_RESOURCE_STATE_COPY_DEST),
-            transition(pip.scope.Get(), D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE,
-                D3D12_RESOURCE_STATE_RENDER_TARGET),
-            transition(main.lensScratch.Get(), D3D12_RESOURCE_STATE_RENDER_TARGET,
-                D3D12_RESOURCE_STATE_COPY_SOURCE),
-        };
-        list->ResourceBarrier(3, toCopy);
-        copyTexture(list, main.color.Get(), main.lensScratch.Get());
-        D3D12_RESOURCE_BARRIER back[2] = {
-            transition(main.color.Get(), D3D12_RESOURCE_STATE_COPY_DEST,
-                D3D12_RESOURCE_STATE_RENDER_TARGET),
-            transition(main.lensScratch.Get(), D3D12_RESOURCE_STATE_COPY_SOURCE,
-                D3D12_RESOURCE_STATE_RENDER_TARGET),
-        };
-        list->ResourceBarrier(2, back);
-        return S_OK;
-    }
-
-    // Batch 3: true DX12 generic 3DSS reticle + glass composition pass into
-    // main.color (FP16 working space post-lens, before recordPost / recordGrade).
-    // Inactive streams and legacy mode are strict no-ops. Uses committed
-    // pipSampling.bounds half-texel clamp when R4's tight clamp is absent, and
-    // applies pipView->lens.circle mask so wrong-mask control (-lwm) affects
-    // the real optical path.
     HRESULT recordReticle(ID3D12Device* device,
         ID3D12GraphicsCommandList* list, Slot& slot, unsigned slotIndex)
     {
-        reticle_.invalidateLensLayers(slotIndex);
         if (!reticle_.engineLog) {
             reticle_.engineLog = [](const char* text) {
                 if (level_flare::sink)
@@ -3759,28 +3192,16 @@ private:
         Target& main = slot.targets[0];
         if (!main.color || !slot.rtvHeap)
             return S_OK;
-        const level_view::View* pipView = findView(true);
+        // The second view keeps its own targets; the scope display resolve is removed,
+        // so the reticle samples the fallback scope texture.
         ID3D12Resource* pipScope = nullptr;
-        UINT pipWidth = 0;
-        UINT pipHeight = 0;
-        level_pip::Sampling pipSampling{};
-        level_lens::Packet lensPacket{};
-        if (pipView != nullptr)
-        {
-            Target& pip = slot.targets[1];
-            if (pip.scopeValid && pip.scope)
-                pipScope = pip.scope.Get();
-            pipWidth = pipView->width;
-            pipHeight = pipView->height;
-            pipSampling = pipView->pipSampling;
-            lensPacket = pipView->lens;
-        }
+        const UINT pipWidth = 0;
+        const UINT pipHeight = 0;
+        const level_pip::Sampling pipSampling{};
         const D3D12_CPU_DESCRIPTOR_HANDLE mainColorRtv = offset(
             slot.rtvHeap->GetCPUDescriptorHandleForHeapStart(),
             slot.rtvStride, 1);
-        // Negative control for the exposure check: the lens at exposure 1.
-        static const bool exposureOne = exactToken(L"-level_lens_exposure_one");
-        const float lensExposure = !lensInDisplay() ? 0.f : exposureOne ? 1.f : main.gradeExposureScale;
+        const float lensExposure = 0.f;
         D3D12_RESOURCE_BARRIER thermalBarriers[2]{};
         if (main.thermal.valid)
         {
@@ -3796,7 +3217,7 @@ private:
         const HRESULT recorded = reticle_.record(device, list, slotIndex, colorFormat(),
             mainView->width, mainView->height,
             mainView->reticle, main.color.Get(), mainColorRtv,
-            pipScope, pipWidth, pipHeight, pipSampling, lensPacket,
+            pipScope, pipWidth, pipHeight, pipSampling,
             lensExposure, scopeGrade(*mainView));
         if (main.thermal.valid)
         {
@@ -3805,16 +3226,7 @@ private:
                 std::swap(barrier.Transition.StateBefore, barrier.Transition.StateAfter);
             list->ResourceBarrier(2, thermalBarriers);
         }
-        if (SUCCEEDED(recorded) && reticle_.lensDisplay(slotIndex))
-            main.lensExposure = lensExposure;
         return recorded;
-    }
-
-    // Native-only: the lens glass terms and housing blend on display values, as R4.
-    static bool lensInDisplay()
-    {
-        static const bool enabled = r5_audit::nativeOnlyRequested() && !exactToken(L"-level_lens_linear");
-        return enabled;
     }
 
     HRESULT copyPostBlurTrace(ID3D12Device* device, ID3D12GraphicsCommandList* list,
@@ -4216,15 +3628,9 @@ private:
         {
             // R4 builds bloom from the image with the lens already in it (lead item 104, part 1).
             // Hybrid keeps its existing back mask for shafts, without display reconstruction.
-            const auto lensInput = r5_audit::nativeOnlyRequested() && main.lensExposure > 0.f &&
-                r5_reticle::lensLayersEnabled() &&
-                r5_reticle::lensTraceMode() == 0 ? reticle_.lensLayers(slotIndex) : r5_reticle::LensLayerInputs{};
             HRESULT hr = postBloom_.recordMap(device, list, slotIndex, display, settings.grade,
                 response.exposureScale, main.color.Get(),
                 main.shaftsTermActive ? main.shaftsTerm.Get() : nullptr,
-                r5_reticle::lensLayersEnabled() && r5_reticle::lensTraceMode() == 0
-                    ? reticle_.lensLayers(slotIndex).back : nullptr,
-                lensInput.scope1, lensInput.scope2, main.lensExposure, lensInput.compiledDisplay,
                 main.shaftsManowar);
             if (FAILED(hr))
                 return hr;
@@ -5610,7 +5016,7 @@ private:
             !postTraceTestEnabled() && !lensFlareOmitted();
         lensFlare = lensFlare && usableImage(device, mainView->lensFlare->noise, ImageUse::blueNoise, mainView->frame);
         HRESULT hr = ensureGrade(device, toPrePp, lensFlare, main.shaftsTermActive,
-            reticle_.lensDisplay(slotIndex), main.gradeCas > 0.f, main.shaftsManowar);
+            false, main.gradeCas > 0.f, main.shaftsManowar);
         if (FAILED(hr))
             return hr;
         if (lensFlare)
@@ -5682,24 +5088,10 @@ private:
         device->CreateShaderResourceView(main.shaftsTermActive ? main.shaftsTerm.Get() : nullptr, &srv,
             offset(srvStart, gradeSrvStride_, srvIndex + kGradeShaftsSrvOffset));
 
-        r5_reticle::LensLayerInputs lensLayers{};
-        if (!r5_reticle::lensLayersEnabled())
-            main.gradeLensLayersSkip = "disabled";
-        else if (postTraceTestEnabled() || r5_reticle::lensTraceMode() != 0)
-            main.gradeLensLayersSkip = "synthetic_trace";
-        else if (!main.postDofSkip)
-            main.gradeLensLayersSkip = "live_dof";
-        else
-        {
-            lensLayers = reticle_.lensLayers(slotIndex);
-            main.gradeLensLayersSkip = lensLayers ? nullptr : "no_valid_layers";
-        }
-        // The housing blend needs the layers even when grade does not consume the glass.
-        const bool housing = reticle_.lensDisplay(slotIndex);
-        const auto bound = housing ? reticle_.lensLayers(slotIndex) : lensLayers;
-        // The producer owns these textures and leaves them in pixel shader resource state.
+        main.gradeLensLayersSkip = "disabled";
+        const bool housing = false;
         const std::array<ID3D12Resource*, r5_reticle::kLensLayerCount> lensResources{
-            bound.back, bound.scope1, bound.scope2};
+            nullptr, nullptr, nullptr};
         for (UINT i = 0; i < r5_reticle::kLensLayerCount; ++i)
             device->CreateShaderResourceView(lensResources[i], &srv,
                 offset(srvStart, gradeSrvStride_, srvIndex + kGradeLensSrvOffset + i));
@@ -7557,7 +6949,7 @@ private:
         // resolve. Stages the spot cookie plus every volume graph's
         // model alpha images in the shared frame-slot ModelCache, then
         // records every volume in order into its ordinal slice via
-        // ShadowPass::recordLocal with the real sun wind â€” even empty
+        // ShadowPass::recordLocal with the real sun wind Ã¢â‚¬â€ even empty
         // graphs, unsampled too (which draws with no receipts). Sampled
         // nonempty views capture into the per-view capture afterwards;
         // the G-buffer binding, viewport/scissor and triangle list are
@@ -8816,8 +8208,8 @@ private:
                     }
                 }
                 // N7 M4 transparent: sampled transparent-active views only.
-                // <view>.trans is exactly 10 LE words per draw â€” the phase
-                // (2 sorted, 3 glass) plus the 9 evidence inputs â€” sorted
+                // <view>.trans is exactly 10 LE words per draw Ã¢â‚¬â€ the phase
+                // (2 sorted, 3 glass) plus the 9 evidence inputs Ã¢â‚¬â€ sorted
                 // draws then distort draws. Reverified word-for-word
                 // against the published packet (an active empty stream
                 // writes an empty file); any mismatch fails the whole
@@ -8839,8 +8231,8 @@ private:
                     }
                 }
                 // N7 M4 meadow: sampled meadow-active views only.
-                // <view>.meadow is exactly 12 LE words per draw â€” LOD
-                // groups then grass batches â€” reverified word-for-word
+                // <view>.meadow is exactly 12 LE words per draw Ã¢â‚¬â€ LOD
+                // groups then grass batches Ã¢â‚¬â€ reverified word-for-word
                 // against the published packet (an active empty stream
                 // writes an empty file); any mismatch fails the whole
                 // bundle before any file is created.
@@ -10209,7 +9601,7 @@ private:
     // indexCount, vertices, lod bits. Model draws take the mesh-relative
     // words from the level_shadow_model packet; Lightmap draws take the
     // absolute level words with the catalog visual type (full 0 or
-    // progressive 2 after a null guard â€” never the shader id in material)
+    // progressive 2 after a null guard Ã¢â‚¬â€ never the shader id in material)
     // and the outer lod bits (never the wallmark window lod). Returns
     // false when a draw cannot be receipted (fail closed).
     static bool appendTransparentWords(std::vector<std::uint32_t>& out,
@@ -10331,7 +9723,7 @@ private:
         out.push_back(static_cast<std::uint32_t>((value >> 32) & 0xFFFFFFFFull));
     }
 
-    // N7 M4 meadow: the exact <view>.meadow words â€” 12 LE words per draw,
+    // N7 M4 meadow: the exact <view>.meadow words Ã¢â‚¬â€ 12 LE words per draw,
     // LOD groups then grass batches, matching the pass receipt layout.
     // Allocation failures propagate to the caller.
     static bool meadowExpect(const level_view::View& view,
@@ -10397,7 +9789,7 @@ private:
         return true;
     }
 
-    // N7 M4 transparent: the exact <view>.trans words â€” phase 2 for every
+    // N7 M4 transparent: the exact <view>.trans words Ã¢â‚¬â€ phase 2 for every
     // sorted draw then phase 3 for every distort draw, each followed by
     // its 9 evidence words. Allocation failures propagate to the caller.
     static bool transparentExpect(const level_view::View& view,
@@ -10908,23 +10300,16 @@ private:
     Microsoft::WRL::ComPtr<ID3D12DescriptorHeap> temporalSrvHeap_;
     UINT temporalSrvStride_ = 0;
     // N8 M1 1F: PiP scope resolve pipeline, root signature and heaps.
-    Microsoft::WRL::ComPtr<ID3D12RootSignature> pipRoot_;
-    Microsoft::WRL::ComPtr<ID3D12PipelineState> pipPso_;
-    Microsoft::WRL::ComPtr<ID3DBlob> pipVs_;
-    Microsoft::WRL::ComPtr<ID3DBlob> pipPs_;
-    Microsoft::WRL::ComPtr<ID3D12DescriptorHeap> pipSrvHeap_;
-    Microsoft::WRL::ComPtr<ID3D12DescriptorHeap> pipRtvHeap_;
+    Microsoft::WRL::ComPtr<ID3D12RootSignature>
+    Microsoft::WRL::ComPtr<ID3DBlob>
+    Microsoft::WRL::ComPtr<ID3DBlob>
+    Microsoft::WRL::ComPtr<ID3D12DescriptorHeap>
+    Microsoft::WRL::ComPtr<ID3D12DescriptorHeap>
     UINT pipSrvStride_ = 0;
     UINT pipRtvStride_ = 0;
     // N8 M1 1G: lens composite pipeline, root signature and heaps.
-    Microsoft::WRL::ComPtr<ID3D12RootSignature> lensRoot_;
-    Microsoft::WRL::ComPtr<ID3D12PipelineState> lensPso_;
-    Microsoft::WRL::ComPtr<ID3DBlob> lensVs_;
-    Microsoft::WRL::ComPtr<ID3DBlob> lensPs_;
-    Microsoft::WRL::ComPtr<ID3D12DescriptorHeap> lensSrvHeap_;
-    Microsoft::WRL::ComPtr<ID3D12DescriptorHeap> lensRtvHeap_;
-    UINT lensSrvStride_ = 0;
-    UINT lensRtvStride_ = 0;
+    UINT
+    UINT
     // Batch 3: true DX12 generic 3DSS reticle + glass composition pass.
     r5_reticle::ReticlePass<kNativeFrameSlots> reticle_;
     ThermalResolve thermalResolve_;

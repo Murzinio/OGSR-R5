@@ -1,6 +1,6 @@
 #pragma once
 #include "../../Include/r5_diag_gate.h"
-// r5_native_reticle.h — Batch 3 first real DX12 generic 3DSS reticle + glass
+// r5_native_reticle.h â€” Batch 3 first real DX12 generic 3DSS reticle + glass
 // composition pass (true post-GS geometry draw into FP16 main target post-lens,
 // before recordPost / recordGrade).
 //
@@ -36,7 +36,6 @@
 #include <d3dcompiler.h>
 #include <wrl/client.h>
 
-#include "../../Include/level_lens.h"
 #include "../../Include/level_pip.h"
 #include "../../Include/level_reticle.h"
 #include "../../Include/level_reticle_shader.h"
@@ -84,46 +83,6 @@ static_assert(sizeof(ReticleConstants) == 256, "ReticleConstants must be 256 byt
 static_assert(offsetof(ReticleConstants, pip_eyecup_p) == 208, "Pupil uniform must match HLSL c13");
 static_assert(offsetof(ReticleConstants, r5_domain) == 224, "Lens domain uniform must match HLSL c14");
 
-// Diagnostic payload for the existing -pbt main.blur.src.raw FP16 readback.
-inline int lensTraceMode() {
-    static const int mode = [] {
-        wchar_t value[2]{};
-        if (r5_diag_gate::envW(L"OGSR_N8_LENS_TRACE", value, 2) != 1 || value[0] < L'1' || value[0] > L'3')
-            return 0;
-
-        int argc = 0;
-        LPWSTR* const argv = r5_diag_gate::argv(&argc);
-        if (!argv)
-            return 0;
-        bool found = false;
-        for (int i = 1; i < argc; ++i) {
-            if (std::wcscmp(argv[i], L"-pbt") == 0) {
-                found = true;
-                break;
-            }
-        }
-        LocalFree(argv);
-        return found ? value[0] - L'0' : 0;
-    }();
-    return mode;
-}
-
-inline bool lensLayersEnabled() {
-    static const bool enabled = [] {
-        wchar_t value[2]{};
-        return !(r5_diag_gate::envW(L"OGSR_N8_LENS_LAYERS", value, 2) == 1 && value[0] == L'0');
-    }();
-    return enabled;
-}
-
-inline bool psoPupilEnabled() {
-    static const bool enabled = [] {
-        wchar_t value[2]{};
-        return r5_diag_gate::envW(L"OGSR_N8_PSO_PUPIL", value, 2) == 1 && value[0] == L'1';
-    }();
-    return enabled;
-}
-
 // Compiled R4 reticles are on by default; OGSR_N8_PSO_PUPIL=0 turns them off.
 inline bool r4ReticleEnabled() {
     static const bool enabled = [] {
@@ -147,12 +106,11 @@ inline bool isR4Draw(const level_reticle::Stream& stream, const level_reticle::D
            (level_reticle::usesR4PixelShader(d) || level_reticle::usesThermalPixelShader(d, stream.exports));
 }
 
-// For recordLens: pass the same resolved PiP scope availability used by recordReticle.
-inline bool hasEligibleReticleDraws(const level_reticle::Stream& stream, bool hasResolvedPipScope) {
+// Generic and R4 reticle draws only; the PiP pupil path is removed.
+inline bool hasEligibleReticleDraws(const level_reticle::Stream& stream, bool) {
     return level_reticle::hasEligibleGenericDraws(stream) ||
         std::any_of(stream.draws.begin(), stream.draws.end(),
-            [&](const level_reticle::Draw& d) { return isR4Draw(stream, d) && !d.vertices.empty(); }) ||
-        (hasResolvedPipScope && psoPupilEnabled() && level_reticle::hasEligiblePsoPupilDraws(stream));
+            [&](const level_reticle::Draw& d) { return isR4Draw(stream, d) && !d.vertices.empty(); });
 }
 
 inline constexpr UINT kLensLayerCount = 3;
@@ -313,7 +271,7 @@ public:
     // Lead 480: the pipelines an aim can ask for. The PSO pupil variant is a diagnostic switch.
     HRESULT preparePipelines(ID3D12Device* device, DXGI_FORMAT targetFormat, unsigned& created) {
         for (const PipelineVariant variant :
-             {PipelineVariant::Generic, PipelineVariant::LensLayers, PipelineVariant::LensDisplay}) {
+             {PipelineVariant::Generic}) {
             const HRESULT hr = ensurePipeline(device, targetFormat, variant);
             if (FAILED(hr))
                 return hr;
@@ -423,7 +381,6 @@ public:
                    UINT pipWidth,
                    UINT pipHeight,
                    const level_pip::Sampling& pipSampling,
-                   const level_lens::Packet& lensPacket,
                    float displayExposure = 0.f, const level_reticle::ScopeGrade* grade = nullptr) {
         invalidateLensLayers(slotIndex);
         if (!stream.active || stream.draws.empty()) {
@@ -436,7 +393,7 @@ public:
             return E_INVALIDARG;
         }
 
-        const bool allowPsoPupil = pipScope && pipWidth > 0 && pipHeight > 0 && psoPupilEnabled();
+        const bool allowPsoPupil = false;
         warmup(device);
         std::vector<const level_reticle::Draw*> r4Draws;
         std::vector<const level_reticle::Draw*> draws;
@@ -449,7 +406,7 @@ public:
             bool fallback = false;
             if (isR4Draw(stream, d) && !d.vertices.empty() && (d.vertices.size() % 3u) == 0u) {
                 const bool thermal = level_reticle::usesThermalPixelShader(d, stream.exports);
-                const char* blocked = thermal && (!grade || !lensLayersEnabled() || !r4AcesOrderEnabled()) ? "no_display_layers" :
+                const char* blocked = thermal && (!grade || !r4AcesOrderEnabled()) ? "no_display_layers" :
                     targetFormat != kLensLayerFormat ? "target_format" :
                     r4Draws.size() >= R4Reticle::kMaxDraws ? "draw_limit" : nullptr;
                 if (r4_.usable(device, stream, d, displayExposure, blocked)) {
@@ -498,24 +455,16 @@ public:
         const level_reticle::ShaderExports& ex = stream.exports;
         const bool hasExports = ex.valid;
         // The native live route uses FP16 only with grade presentation enabled.
-        const bool gradedPip = pipScope && targetFormat == kLensLayerFormat;
-        const int traceMode = gradedPip ? lensTraceMode() : 0;
+        const bool gradedPip = false;
+        const int traceMode = 0;
         const bool hasPsoPupil = firstPsoPupil < draws.size();
         // R4 IT_NONE = 0, RT_ADDITIVE = 7, and ST_NVG_BLUR is settings bit 0.
         // Match the shader's integer truncation before checking that bit.
-        const bool emitLayers = !hasPsoPupil && gradedPip && traceMode == 0 && lensLayersEnabled() &&
-            stream.draws.size() == 1 && !draws.empty() && draws[0]->params.pipParams.y > 0.5f &&
-            hasExports && ex.param3.x == 0.f && ex.param3.y >= 0.f && ex.param3.y < 7.f &&
-            std::fmod(std::trunc(ex.param4.w), 2.f) == 0.f;
-        const PipelineVariant variant = hasPsoPupil ? PipelineVariant::PsoPupil :
-            (!emitLayers ? PipelineVariant::Generic :
-                displayExposure > 0.f ? PipelineVariant::LensDisplay : PipelineVariant::LensLayers);
+        const bool emitLayers = false;
+        const PipelineVariant variant = PipelineVariant::Generic;
         HRESULT hr = ensurePipeline(device, targetFormat, variant);
         if (FAILED(hr)) return hr;
-        if (emitLayers) {
-            hr = ensureLensLayers(device, slot, width, height);
-            if (FAILED(hr)) return hr;
-        }
+
         hr = ensureFallbackTexture(device, list, slot);
         if (FAILED(hr)) return hr;
 
@@ -644,8 +593,7 @@ public:
                 frame.exposure = displayExposure;
                 // The lens layers are free only without a generic draw; a mixed
                 // two-lens stack keeps the old order on both.
-                const bool toLayers = draws.empty() && grade && displayExposure > 0.f &&
-                    lensLayersEnabled() && r4AcesOrderEnabled();
+                const bool toLayers = false;
                 if (toLayers) {
                     hr = ensureLensLayers(device, slot, width, height);
                     if (FAILED(hr)) return hr;
@@ -756,9 +704,7 @@ public:
         list->IASetVertexBuffers(0, 1, &vbv);
         list->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
 
-        const bool lensMaskActive = stream.lensMaskControl &&
-                                    lensPacket.active &&
-                                    level_lens::validPacket(lensPacket);
+        const bool lensMaskActive = false;
         for (std::size_t i = 0; i < draws.size(); ++i) {
             const level_reticle::Draw* d = draws[i];
             ReticleConstants cb{};
