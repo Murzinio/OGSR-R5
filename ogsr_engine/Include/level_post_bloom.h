@@ -5,14 +5,19 @@
 
 #include <string_view>
 
+// CPU side of the R4 bloom build (ogsr_bloom.ps): grade parameters,
+// validation and grading helpers. valid() rejects a non-finite grade
+// before any pass runs; gradeBlack() covers the masked combine input.
 
 namespace level_post_bloom
 {
 using level_post_blur::Extent;
 using level_post_blur::Pixel;
 
+// Bloom settings source; disabled and missingEnvironment skip the stage.
 enum class SettingsSource { disabled, console, environment, missingEnvironment };
 
+// CDL grade inputs shared by the build draw and the grade pass.
 struct ColorGrade
 {
     float exposure = 1.f;
@@ -21,6 +26,7 @@ struct ColorGrade
     bool useAces = false;
 };
 
+// True when every grade channel is finite.
 inline bool valid(const ColorGrade& grade)
 {
     return std::isfinite(grade.exposure) && std::isfinite(grade.saturation) &&
@@ -37,6 +43,7 @@ struct ImageCorrections
     std::array<float, 3> color{0.5f, 0.5f, 0.5f};
 };
 
+// True when exposure, saturation, gamma and color are finite, with positive gamma and finite reciprocal.
 inline bool valid(const ImageCorrections& settings)
 {
     return std::isfinite(settings.exposure) && std::isfinite(settings.saturation) &&
@@ -45,6 +52,7 @@ inline bool valid(const ImageCorrections& settings)
             [](float channel) { return std::isfinite(channel); });
 }
 
+// Live bloom settings for one frame.
 struct Settings
 {
     SettingsSource source = SettingsSource::disabled;
@@ -59,16 +67,20 @@ struct Settings
     ColorGrade grade{};
 };
 
+// Where the display-map response applies relative to the blur.
 enum class ResponseMode { linear, mapAfterBlur, mapBeforeBlur };
 
+// Build response mode plus its exposure scale.
 struct BuildResponse
 {
     ResponseMode mode = ResponseMode::linear;
     float exposureScale = 1.f;
 
+    // True when the build draw applies the display map itself.
     constexpr bool mapsInBuild() const { return mode == ResponseMode::mapAfterBlur; }
 };
 
+// Selects the response mode: 0 linear, 1 after blur, 2 (or live default) before blur.
 inline constexpr ResponseMode parseResponseMode(std::wstring_view value, bool liveDefault)
 {
     if (value == L"0")
@@ -78,6 +90,7 @@ inline constexpr ResponseMode parseResponseMode(std::wstring_view value, bool li
     return value == L"2" || liveDefault ? ResponseMode::mapBeforeBlur : ResponseMode::linear;
 }
 
+// Keeps the requested mode for the main ACES path; fixtures use linear.
 inline constexpr BuildResponse selectBuildResponse(ResponseMode requested, bool gradeMainAces,
     bool syntheticFixture, float appliedScale)
 {
@@ -89,6 +102,7 @@ inline constexpr BuildResponse selectBuildResponse(ResponseMode requested, bool 
 inline constexpr std::size_t buildConstantCount = 12; // Three HLSL cbuffer registers.
 inline constexpr std::size_t mapConstantCount = 8; // Two HLSL cbuffer registers.
 
+// Combine-stage skip inputs: HUD, fake scope and NVG mode.
 struct CombineGates
 {
     float hudX = 0.f;            // m_hud_params.x
@@ -96,6 +110,7 @@ struct CombineGates
     int pnvMode = 0;            // pnv_param_1.z with SSFX_BEEFS_NVG
 };
 
+// First combine skip: an earlier skip, NVG mode, or the fake-scope view.
 inline constexpr const char* consumeSkipReason(const CombineGates& gates, const char* combineSkip)
 {
     if (combineSkip)
@@ -107,6 +122,7 @@ inline constexpr const char* consumeSkipReason(const CombineGates& gates, const 
     return nullptr;
 }
 
+// True for a console or environment source with a positive finite threshold and finite sky intensity.
 inline bool valid(const Settings& settings)
 {
     return (settings.source == SettingsSource::console || settings.source == SettingsSource::environment) &&
@@ -116,16 +132,19 @@ inline bool valid(const Settings& settings)
 
 inline constexpr float skyEpsilon = 0.001f; // R4 common_functions.h SKY_EPS, in view-space Z.
 
+// Half-res build target for the bright pass.
 inline constexpr Extent buildExtent(Extent display)
 {
     return {display.width / 2, display.height / 2};
 }
 
+// True when the dirt-mask path is fully enabled.
 inline constexpr bool maskActive(const Settings& settings)
 {
     return settings.maskEnabled && settings.maskControl;
 }
 
+// Why the combine draw is skipped, or null when it runs.
 inline const char* combineSkipReason(const Settings& settings)
 {
     if (settings.source == SettingsSource::disabled)
@@ -142,8 +161,10 @@ inline const char* combineSkipReason(const Settings& settings)
     return nullptr;
 }
 
+// Six mip steps from half res down to 64ths.
 inline constexpr std::array<std::uint32_t, 6> downsampleDivisors{2, 4, 8, 16, 32, 64};
 
+// One downsample draw: source, destination and blur setup.
 struct DownsamplePass
 {
     Extent sourceExtent;
@@ -151,13 +172,16 @@ struct DownsamplePass
     std::array<float, 4> blurSetup;
 };
 
+// All six downsample draws in order.
 using DownsamplePasses = std::array<DownsamplePass, downsampleDivisors.size()>;
 
+// True when the display fits the 64th-mip chain.
 inline constexpr bool supportsDownsampleExtent(Extent display)
 {
     return display.width >= downsampleDivisors.back() && display.height >= downsampleDivisors.back();
 }
 
+// Builds the six-draw chain, or nullopt for a tiny display or bad radius.
 inline std::optional<DownsamplePasses> makeDownsamplePasses(Extent display, float radius)
 {
     if (!supportsDownsampleExtent(display) || !std::isfinite(radius))
@@ -178,8 +202,10 @@ inline std::optional<DownsamplePasses> makeDownsamplePasses(Extent display, floa
     return passes;
 }
 
+// Five upscale steps from 32nds back to halves.
 inline constexpr std::array<std::uint32_t, 5> upsampleDivisors{32, 16, 8, 4, 2};
 
+// One upscale draw with its downsample and bloom sources.
 struct UpsamplePass
 {
     std::size_t downsampleIndex;
@@ -189,8 +215,10 @@ struct UpsamplePass
     std::array<float, 4> blurSetup;
 };
 
+// All five upscale draws in order.
 using UpsamplePasses = std::array<UpsamplePass, upsampleDivisors.size()>;
 
+// Builds the five-draw chain, or nullopt for a tiny display or bad radius.
 inline std::optional<UpsamplePasses> makeUpsamplePasses(Extent display, float radius)
 {
     if (!supportsDownsampleExtent(display) || !std::isfinite(radius))
@@ -215,14 +243,17 @@ inline std::optional<UpsamplePasses> makeUpsamplePasses(Extent display, float ra
 
 namespace detail
 {
+// Luma weights for the grey mix.
 inline constexpr std::array<float, 3> luminance{0.2125f, 0.7154f, 0.0721f};
 
+// Filmic curve for the legacy tonemap; white normalizes at 11.2.
 inline float unchartedCurve(float x)
 {
     constexpr float A = 0.15f, B = 0.50f, C = 0.10f, D = 0.20f, E = 0.02f, F = 0.30f;
     return (x * (A * x + C * B) + D * E) / (x * (A * x + B) + D * F) - E / F;
 }
 
+// Bilinear sample with edge clamping in texel space.
 inline Pixel sampleLinearClamp(Extent src, std::span<const Pixel> source, float u, float v)
 {
     const float x = std::clamp(u * static_cast<float>(src.width) - 0.5f, 0.f, static_cast<float>(src.width - 1));
@@ -244,12 +275,14 @@ inline Pixel sampleLinearClamp(Extent src, std::span<const Pixel> source, float 
 }
 } // namespace detail
 
+// Pivot-based contrast around middle grey.
 inline float contrast(float channel, float exponent)
 {
     constexpr float mid = 0.18f;
     return std::pow(std::max(0.f, channel), exponent) * mid / std::pow(mid, exponent);
 }
 
+// Log-domain CDL grade with saturation and contrast; ACES wraps an AP0/AP1 round trip.
 inline std::array<float, 3> gradeLmt(std::array<float, 3> rgb, const ColorGrade& grade)
 {
     constexpr float blackOffset = 0.00001525878f;
