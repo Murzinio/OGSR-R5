@@ -1,14 +1,14 @@
 #pragma once
 // Sun shadow-map edge sizes for the native targets and the stream validator.
 // The two near cascades share one edge; supported() accepts only the six
-// sizes the engine shadow-size token allows. An unchanged default marks a
-// disabled stream. Reference captures retain their original dimensions and
+// sizes the engine shadow-size token allows. Disabled streams must keep the
+// default; active streams may use the default sizes too. Reference captures
+// retain their original dimensions and
 // never consume preview-only readbacks.
 #include <cstdint>
 
 namespace level_shadow
 {
-// Near/far cascade edges.
 struct SunSizes
 {
     uint32_t nearEdge = 2048;
@@ -29,7 +29,6 @@ struct SunSizes
 
     // Both edges are token sizes.
     constexpr bool valid() const noexcept { return supported(nearEdge) && supported(farEdge); }
-    // Equal edges compare equal.
     constexpr bool operator==(const SunSizes&) const noexcept = default;
 };
 }
