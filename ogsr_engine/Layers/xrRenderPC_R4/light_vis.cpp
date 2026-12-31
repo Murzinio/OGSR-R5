@@ -8,7 +8,7 @@
 
 namespace
 {
-// -immersion_reference (docs/DX12_NATIVE_PLAN.md) must schedule light
+// -immersion_reference (https://github.com/Murzinio/OGSR-R5/blob/8dcacd8657a1213a164e18bab9aaa69302b977c0/docs/DX12_NATIVE_PLAN.md) must schedule light
 // retests without ::Random, whose stream position depends on unrelated
 // consumers, so that A/A captures test the same lights on the same frames.
 // Uniform over [range_min, range_max), matching ::Random.randI(range_min,

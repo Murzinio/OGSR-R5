@@ -144,7 +144,7 @@ struct Replay
 
 std::unique_ptr<Replay> replay;
 
-// Opt-in route capture (docs/DX12_NATIVE_PLAN.md N0 milestone 2). Not saved to the config; 0 = off.
+// Opt-in route capture (https://github.com/Murzinio/OGSR-R5/blob/8dcacd8657a1213a164e18bab9aaa69302b977c0/docs/DX12_NATIVE_PLAN.md N0 milestone 2). Not saved to the config; 0 = off.
 int g_route_capture = 0;
 
 // Opt-in fixed simulation clock (launch flag -immersion_sim). Process-wide, not per replay, so the
