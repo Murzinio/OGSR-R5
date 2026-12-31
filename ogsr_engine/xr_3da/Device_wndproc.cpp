@@ -1,4 +1,5 @@
 #include "stdafx.h"
+#include "../Include/window_mode.h"
 
 bool CRenderDevice::on_message(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam, LRESULT& result)
 {
@@ -42,7 +43,8 @@ extern LRESULT ImGui_ImplWin32_WndProcHandler(HWND hWnd, UINT msg, WPARAM wParam
 LRESULT CALLBACK WndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
 {
     extern bool is_editor_active;
-    if (is_editor_active && ImGui_ImplWin32_WndProcHandler(hWnd, uMsg, wParam, lParam))
+    if (is_editor_active && !window_mode::background() &&
+        ImGui_ImplWin32_WndProcHandler(hWnd, uMsg, wParam, lParam))
         return true;
 
     LRESULT result;

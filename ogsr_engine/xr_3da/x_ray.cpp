@@ -7,6 +7,7 @@
 //-----------------------------------------------------------------------------
 #include "stdafx.h"
 #include "../Include/immersion_replay_script.h"
+#include "../Include/window_mode.h"
 #include "igame_level.h"
 #include "igame_persistent.h"
 #include "xr_input.h"
@@ -19,6 +20,7 @@
 #include "DiscordRPC.hpp"
 #include "Render.h"
 #include "splash.h"
+#include <optional>
 
 #define CORE_FEATURE_SET(feature, section) Core.Features.set(xrCore::Feature::feature, READ_IF_EXISTS(pSettings, r_bool, section, #feature, false))
 
@@ -426,8 +428,10 @@ int APIENTRY WinMain_impl(HINSTANCE hInstance, HINSTANCE hPrevInstance, char* lp
     }
 
     {
-        damn_keys_filter filter;
-        (void)filter;
+        // Windowed loading does not need to alter system-wide accessibility shortcuts.
+        std::optional<damn_keys_filter> filter;
+        if (!window_mode::background())
+            filter.emplace();
 
         InitEngine();
         InitInput();

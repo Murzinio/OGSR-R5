@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "../xrGame/ImmersionReplay.h"
+#include "../Include/window_mode.h"
 
 #include "x_ray.h"
 #include "render.h"
@@ -409,8 +410,24 @@ void CRenderDevice::message_loop()
     }
 }
 
-void CRenderDevice::ShowMainWindow() const
+void CRenderDevice::ShowMainWindow()
 {
+    if (window_mode::background())
+    {
+        const auto& position = window_mode::position();
+        if (!position.valid || !SetWindowPos(m_hWnd, HWND_NOTOPMOST, position.x, position.y, 0, 0,
+            SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW))
+        {
+            FATAL("bg_window requires a valid window position");
+            return;
+        }
+        if (!b_is_Active)
+        {
+            b_is_Active = TRUE;
+            seqAppActivate.Process(rp_AppActivate);
+        }
+        return;
+    }
     ShowWindow(m_hWnd, SW_SHOWNORMAL);
     SetForegroundWindow(m_hWnd);
 }
@@ -578,7 +595,7 @@ void CRenderDevice::OnWM_Activate(WPARAM wParam, LPARAM lParam)
     const BOOL fMinimized = (BOOL)HIWORD(wParam);
     const BOOL bWndActive = (fActive != WA_INACTIVE) && !fMinimized ? TRUE : FALSE;
 
-    const BOOL isGameActive = (!g_loading_events.empty() || (psDeviceFlags.is(rsAlwaysActive)) || bWndActive) ? TRUE : FALSE;
+    const BOOL isGameActive = (window_mode::background() || !g_loading_events.empty() || psDeviceFlags.is(rsAlwaysActive) || bWndActive) ? TRUE : FALSE;
 
     if (g_bLoaded)
         pInput->clip_cursor(fActive != WA_INACTIVE);
