@@ -1,8 +1,7 @@
 #pragma once
-// N6.4 console save thumbnail: portable state for the opt-in -vk_live + -level_ui path.
+// Console save thumbnail: portable state for the opt-in -vk_live + -level_ui path.
 // Standard library only: no engine, Windows, DirectXTex or Vulkan types, so the rules
 // below are covered by tests/test_vk_flat_save.cpp without a build of the engine.
-// Author: Claude Sonnet 5.5 (Anthropic, claude-sonnet-5-5), 14 December 2026.
 //
 // A genuine console `save` ends in CMainMenu::OnFrame calling Render->Screenshot(
 // SM_FOR_GAMESAVE, <absolute $game_saves$ path ending .dds>). The native Vulkan
@@ -83,6 +82,7 @@ inline bool validPath(const std::string& path)
     return true;
 }
 
+// Queue request outcome.
 enum class Request
 {
     Queued,
@@ -94,6 +94,7 @@ enum class Request
 class Queue
 {
 public:
+    // Queues one name; duplicate or invalid names are refused.
     Request request(const char* name)
     {
         if (has_)
@@ -105,6 +106,7 @@ public:
         ++requested_;
         return Request::Queued;
     }
+    // True while a save is pending.
     bool pending() const { return has_; }
     bool take(std::string& out)
     {
@@ -116,6 +118,7 @@ public:
         ++consumed_;
         return true;
     }
+    // Lifetime queue and consumption counts.
     uint32_t requested() const { return requested_; }
     uint32_t consumed() const { return consumed_; }
 

@@ -1,9 +1,10 @@
-// N0 preview PM diagnostic poses. GPT-6.3 Astra (Codex).
+// Fixed Cordon preview diagnostic poses.
 // Row vectors. Sequential float32 products and additions per DX12 e48720fbe.
 // Fixed Cordon reference only. Never substitute these for the live actor camera.
 #pragma once
 namespace cordon_camera
 {
+// One fixed preview pose: name, play frame and row-major view-projection rows.
 struct Pose { const char* name; unsigned play; float vp[16]; };
 inline constexpr Pose poses[] = {
     {"outdoor", 50, {

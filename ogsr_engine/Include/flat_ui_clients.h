@@ -1,6 +1,5 @@
 // Visits the live seqRender clients in the order CRegistrator::Process would call them, for the Vulkan
 // flat UI path, which does not run seqRender itself. Std only.
-// Author: Claude Sonnet 5.6 (claude-sonnet-5-6)
 #pragma once
 
 #include <cstddef>

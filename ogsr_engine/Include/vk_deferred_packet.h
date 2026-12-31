@@ -1,9 +1,9 @@
 #pragma once
-// N7 M1 deferred packet ABI 12: the borrowed-POD mirror of the deferred main
-// view's N7 streams at the vk_game module boundary. Portable standard C++20
+// Deferred packet ABI 12: the borrowed-POD mirror of the deferred main
+// view's streams at the vk_game module boundary. Portable standard C++20
 // (C++ standard library plus the portable level_*.h contracts only): no
 // D3D/DXGI/Vulkan/engine types appear here. Api::deferredFrame receives one
-// DeferredPacket next to the FlatScene that already carries the complete N6
+// DeferredPacket next to the FlatScene that already carries the complete
 // stream set, so the packet mirrors exactly the level_view.h deferred
 // additions: View.lighting (the 64-byte level_lighting::Light records plus
 // every matrix and parameter word), View.staticMaterial, View.staticGloss
@@ -62,24 +62,8 @@
 // movable: the published packet points into the owner's own arrays, so any
 // copy or move would leave the packet of the new object aliasing the old one.
 //
-// M1 scope: layout and packing only. ABI acceptance and the Vulkan deferred
-// backend are explicitly the next worker's scope.
-// Author: GLM 5.3 Flash (Z.ai, T3 Code), 14 December 2026.
-// ABI 12 correction (per-stream N6 vertex-count validation, null-stream and
-// static material range guards, sampled weather rehash, non-copyable owner,
-// capacity-preserving reset) by Claude Sonnet 5.5 (Anthropic, model ID
-// claude-sonnet-5-5, T3 Code), 14 December 2026, to the brief by GPT-6.3 Astra
-// (Codex). The DeferredPacket layout and vk_game_api.h are unchanged.
-// ABI 12 static hemisphere extension (borrowed View.staticHemi mirror: one
-// const level_hemi::Binding per accepted draw ordinal, the engine-side
-// vk_deferred::resolveHemi catalog resolver and the pack guards) by GLM
-// 5.3 Flash (Z.ai, model ID glm-5.3-flash, T3 Code), 14 December 2026, to
-// the brief by GPT-6.3 Astra (Codex). The DeferredPacket prefix layout and
-// vk_game_api.h are unchanged; the shared level_*.h contracts stay
-// include-path references and are not mirrored here.
-// ABI 12 static hemisphere catalog count agreement (exact
-// level_texture::instance().names.size() check for non-empty scenes in
-// resolveHemi) by Gemini 4 Hydrogen (Medium), 14 December 2026.
+// Scope: layout and packing only. ABI acceptance and the Vulkan deferred
+// backend are separate scope.
 
 #include <cmath>
 #include <cstddef>
@@ -183,7 +167,7 @@ struct DeferredModelBinding
 };
 
 // One deferred main-view packet: borrowed arrays with explicit counts plus
-// the copied scalar words of the active N7 streams. The static material,
+// the copied scalar words of the active streams. The static material,
 // gloss and hemisphere arrays are ordinal-dense over exactly the draw list
 // the scene carries (active-empty keeps count zero with no dereferenced
 // pointer) and the model surface arrays match the scene rigid, skin and
@@ -287,7 +271,7 @@ public:
     // nonzero hemisphere stream requires textureCount > 0); model surface
     // streams of exactly the scene rigid, skin and hands counts with every
     // binding passing
-    // level_model_surface::validateBinding against the same-ordinal N6 draw's
+    // level_model_surface::validateBinding against the same-ordinal draw's
     // vertexCount (see the additional contract below). Returns
     // the packed packet on success; returns nullptr, writes one short
     // failure token into error and leaves the storage safely empty on any
@@ -304,10 +288,10 @@ public:
     // with rehash (level_weather::validate(weather, true)); unsampled views
     // keep the structure-only check. Model images are never rehashed here.
     //
-    // Failure tokens added by this correction: scene_draws_missing,
+    // Failure tokens for the stream guards: scene_draws_missing,
     // scene_rigid_missing, scene_skin_missing, scene_hands_missing,
     // static_material_range and weather_sample_invalid. Failure tokens
-    // added by the static hemisphere extension: static_hemi_count,
+    // for the static hemisphere stream: static_hemi_count,
     // static_hemi_source and static_hemi_image.
     const vk_game::DeferredPacket* pack(
         const level_lighting::Stream& lighting,
@@ -326,11 +310,14 @@ public:
 
     // ABI 13 (vk_frame::Storage): later sections add to the packet's image
     // table, then publishImages points the packet at the final table.
+    // Returns the packet index of one model image, packing it on first use.
     uint32_t modelImage(const std::shared_ptr<const level_model_surface::Image>& image) { return modelSlot(image); }
     // Device.dwTimeContinual of the frame being packed: the clock R4 picks .seq frames by.
     void setTime(uint32_t timeMs) { m_timeMs = timeMs; }
+    // Validates and mirrors one model surface binding into packet form.
     bool modelBinding(const level_model_surface::Binding& binding, bool hands, std::size_t rows,
         vk_game::DeferredModelBinding& out);
+    // Points the packet at the final image table.
     const vk_game::DeferredPacket* publishImages()
     {
         m_packet.modelImages = m_modelImages.data();
@@ -343,12 +330,14 @@ public:
     void reset();
 
 private:
+    // True when a size fits uint32_t.
     static bool fitsU32(std::size_t value) { return value <= std::size_t{0xffffffffu}; }
 
     // Frame-wide per-identity image slots. Every image was already
     // byte-validated (tight size at most 128 MiB) by the stream validators
     // above, so the uint32_t narrowing inside is bounded.
     uint32_t weatherSlot(const std::shared_ptr<const level_weather::Image>& image);
+    // Returns the packet index of one model image, packing it on first use.
     uint32_t modelSlot(const std::shared_ptr<const level_model_surface::Image>& image);
 
     vk_game::DeferredPacket m_packet{};
@@ -482,6 +471,7 @@ inline const vk_game::DeferredPacket* PacketStorage::pack(
 {
     reset();
     error.clear();
+    // Fails the pack with one token, leaving the storage safely empty.
     const auto fail = [&](const char* token) -> const vk_game::DeferredPacket*
     {
         error = token;
@@ -489,7 +479,7 @@ inline const vk_game::DeferredPacket* PacketStorage::pack(
         return nullptr;
     };
 
-    // A packet exists only for an active deferred main view: all three N7
+    // A packet exists only for an active deferred main view: all three
     // streams must be active, then each one is validated frozen-strict.
     if (!lighting.active)
         return fail("lighting_inactive");
@@ -515,7 +505,7 @@ inline const vk_game::DeferredPacket* PacketStorage::pack(
 
     // Per-draw stream lengths: the static material and gloss streams are
     // ordinal-dense over exactly the scene draw list and the model surface
-    // streams mirror the scene N6 counts (all three active-empty forms keep
+    // streams mirror the scene counts (all three active-empty forms keep
     // count zero).
     if (staticMaterial.size() != scene.count)
         return fail("static_material_count");
@@ -607,7 +597,7 @@ inline const vk_game::DeferredPacket* PacketStorage::pack(
         for (std::size_t ordinal = 0; ordinal < source.size(); ++ordinal)
         {
             const level_model_surface::Binding& binding = source[ordinal];
-            // The replica row count is the same-ordinal N6 draw's vertexCount
+            // The replica row count is the same-ordinal draw's vertexCount
             // (the binding geometry must have exactly that many rows) and
             // every other word is checked frozen-strict. The 128 MiB image
             // and 1 Mi-vertex validator bounds keep every narrowing below

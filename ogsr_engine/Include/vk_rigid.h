@@ -1,14 +1,13 @@
 #pragma once
-// N6.1 portable dynamic rigid producer core, shared by the Vulkan route
+// Portable dynamic rigid producer core, shared by the Vulkan route
 // (-vk_rigid) and the R4 control (-r4_rigid). Self-contained: C++ standard
 // library, level_rigid.h and the borrowed-pointer ABI structs of vk_game_api.h
 // only. No D3D, Vulkan or engine types appear here, so the whole accounting,
 // ordering, history and logging contract is unit tested without an engine
 // build (tests/test_vk_rigid.cpp).
 //
-// Ported and adapted from the DX12 N6 M1 producer
-// (ogsr_engine/Layers/xrRenderPC_R4/level_rigid_bridge.h at 06b78850d, authored
-// by DeepSeek V4.1 Flash with the fixes of Muse Spark 1.3 and MiMo V2.6 Pro).
+// Ported and adapted from the DX12 producer
+// (ogsr_engine/Layers/xrRenderPC_R4/level_rigid_bridge.h at 06b78850d).
 // Differences, all deliberate:
 //   * no command-line parsing or logging here: the engine adapter
 //     (cordon_rigid.h) owns the gate, the thread and the Msg calls;
@@ -26,9 +25,6 @@
 //   LEVELRIGIDKEY <dev> main <selected> <hash16>
 //   LEVELRIGIDISSUE <dev> main <issued> <hash16>        (R4 control only)
 // total = selected + multi + other, always.
-//
-// Author: Claude Sonnet 5.5 (Anthropic, claude-sonnet-5-5), 14 December 2026.
-// AI-Model: Claude Sonnet 5.5 (claude-sonnet-5-5).
 
 #include <algorithm>
 #include <array>
@@ -52,6 +48,7 @@ constexpr uint32_t kMaxDraws = 4096u;
 // candidate of the current view may still point at one.
 constexpr size_t kMaxCachedMeshes = 8192u;
 
+// Candidate classification by mesh type.
 enum class Kind : uint8_t
 {
     Other = 0,  // not a skeleton mesh (visual type other than 4/5)
@@ -83,6 +80,7 @@ struct Candidate
     uint64_t meshHash = 0;
 };
 
+// Per-view candidate counters.
 struct Counters
 {
     uint32_t total = 0;
@@ -97,6 +95,7 @@ struct Counters
 class MeshCache
 {
 public:
+    // One cached local mesh with its hash.
     struct Mesh
     {
         std::vector<level_rigid::Vertex> vb;
@@ -123,12 +122,15 @@ public:
         }
         return m;
     }
+    // Drops the whole cache when over the bound.
     void trim()
     {
         if (entries_.size() > kMaxCachedMeshes)
             entries_.clear();
     }
+    // Drops the whole cache unconditionally.
     void clear() { entries_.clear(); }
+    // Cached mesh count.
     size_t size() const { return entries_.size(); }
 
 private:
@@ -162,6 +164,7 @@ public:
         stream_ = level_rigid::Stream{};
         return true;
     }
+    // Open state, device frame, failure token and counters.
     bool open() const { return open_; }
     uint32_t dev() const { return dev_; }
     const char* failure() const { return failed_; }
@@ -183,6 +186,7 @@ public:
             failed_ = token ? token : "unknown";
     }
 
+    // Validates and records one candidate; violations latch via fail().
     void consider(const Candidate& c)
     {
         if (!open_ || failed_)
@@ -297,9 +301,11 @@ private:
 // 16 world floats. The independent R4 observer produces the same rows from the
 // real indexed call; the layout is the DX12 one.
 using KeyRow = std::array<uint32_t, 26>;
+// FNV-1a offset basis and prime.
 constexpr uint64_t kFnvOffset = 14695981039346656037ULL;
 constexpr uint64_t kFnvPrime = 1099511628211ULL;
 
+// Mixes one word into the FNV-1a hash.
 inline void fnvWord(uint64_t& h, uint32_t w)
 {
     for (int i = 0; i < 4; ++i)
@@ -309,6 +315,7 @@ inline void fnvWord(uint64_t& h, uint32_t w)
     }
 }
 
+// Builds the 26-word key row of one draw.
 inline KeyRow keyRow(const level_rigid::Draw& d, uint32_t ordinal)
 {
     KeyRow r{};
@@ -326,6 +333,7 @@ inline KeyRow keyRow(const level_rigid::Draw& d, uint32_t ordinal)
     return r;
 }
 
+// FNV-1a over key rows in order.
 inline uint64_t hashRows(const std::vector<KeyRow>& rows)
 {
     uint64_t h = kFnvOffset;
@@ -335,6 +343,7 @@ inline uint64_t hashRows(const std::vector<KeyRow>& rows)
     return h;
 }
 
+// Digest of the stream's key rows.
 inline uint64_t keyHash(const level_rigid::Stream& stream)
 {
     std::vector<KeyRow> rows;
@@ -345,6 +354,7 @@ inline uint64_t keyHash(const level_rigid::Stream& stream)
     return hashRows(rows);
 }
 
+// Draws with history set.
 inline uint32_t historyCount(const level_rigid::Stream& stream)
 {
     uint32_t n = 0;
@@ -354,6 +364,7 @@ inline uint32_t historyCount(const level_rigid::Stream& stream)
     return n;
 }
 
+// Formats a hash as 16 lowercase hex digits.
 inline std::string hex16(uint64_t value)
 {
     static const char digits[] = "0123456789abcdef";
@@ -366,22 +377,26 @@ inline std::string hex16(uint64_t value)
     return out;
 }
 
+// LEVELRIGID row for the counters, history and digest.
 inline std::string rigidLine(uint32_t dev, const Counters& c, uint32_t history, uint64_t digest)
 {
     return "LEVELRIGID " + std::to_string(dev) + " main " + std::to_string(c.total) + " " + std::to_string(c.selected) +
         " " + std::to_string(c.multi) + " " + std::to_string(c.other) + " " + std::to_string(history) + " " + hex16(digest);
 }
 
+// LEVELRIGIDKEY row for the key digest.
 inline std::string keyLine(uint32_t dev, uint32_t selected, uint64_t hash)
 {
     return "LEVELRIGIDKEY " + std::to_string(dev) + " main " + std::to_string(selected) + " " + hex16(hash);
 }
 
+// LEVELRIGIDISSUE row for the issued count and hash.
 inline std::string issueLine(uint32_t dev, uint32_t issued, uint64_t hash)
 {
     return "LEVELRIGIDISSUE " + std::to_string(dev) + " main " + std::to_string(issued) + " " + hex16(hash);
 }
 
+// LEVELRIGIDISSUE error row for a failed issue check.
 inline std::string issueErrorLine(uint32_t dev, const char* token)
 {
     return "LEVELRIGIDISSUE error " + std::to_string(dev) + " main " + (token ? token : "unknown");
@@ -440,6 +455,7 @@ inline const char* matchIssued(const level_rigid::Stream& selected, const std::v
 // callee must never read (count is 0); it is shared and immutable.
 inline const vk_game::RigidDraw kEmptyRigidSentinel{};
 
+// Non-null draw pointer even for an empty stream.
 inline const vk_game::RigidDraw* rigidPointer(const std::vector<vk_game::RigidDraw>& draws)
 {
     return draws.empty() ? &kEmptyRigidSentinel : draws.data();

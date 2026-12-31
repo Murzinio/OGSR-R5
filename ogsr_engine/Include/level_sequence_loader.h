@@ -1,5 +1,5 @@
 #pragma once
-// Live collector batch and model cache. Author: GPT-6.3 Astra (gpt-6.3-astra).
+// Live collector batch and model cache.
 #include "level_model_assets.h"
 #include "level_surface.h"
 #include <unordered_map>
@@ -58,7 +58,9 @@ bool beginBatch(bool collect, level_texture::Catalog& cat, level_surface::Catalo
 }
 
 namespace level_model_images {
+// Shared decoded model texture image.
 using ImagePtr = std::shared_ptr<const level_model_surface::Image>;
+// Decoded model image cache with placeholders and one-shot fallback warnings.
 struct State {
     std::unordered_map<std::string, ImagePtr> cache;
     std::unordered_map<std::string, ImagePtr> placeholders;

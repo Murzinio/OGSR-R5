@@ -1,8 +1,7 @@
 #pragma once
-// N7 V6: content R4 draws and the Vulkan route leaves out, named once in the log so
+// Content R4 draws and the Vulkan route leaves out, named once in the log so
 // that a scored run is refused (score_v5.py rejects any "NOT DRAWN" line). Std only:
 // the predicates and the line are tested by tests/test_vk_not_drawn.cpp.
-// Author: Claude Sonnet 5.6 (claude-sonnet-5-6, Claude Code).
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
@@ -34,6 +33,7 @@ inline bool filterStale(std::uint32_t loadedAniso, float loadedBias, int current
     return loadedAniso != 0 && (loadedAniso != static_cast<std::uint32_t>(aniso) || loadedBias != currentBias);
 }
 
+// Builds one log line; detail is capped at 96 characters.
 inline std::string line(const char* what, const char* detail)
 {
     std::string text = "R5VK collect NOT DRAWN ";

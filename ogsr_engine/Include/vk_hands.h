@@ -1,5 +1,5 @@
 #pragma once
-// N6.3 portable first-person hands producer core, shared by the Vulkan route
+// Portable first-person hands producer core, shared by the Vulkan route
 // (-vk_skin -level_hands) and the matched R4 control (-r4_skin -r4_rigid_control
 // -level_hands). Self-contained: C++ standard library, level_hands.h,
 // level_live.h (row formatting), level_skin.h and vk_skin.h only. No D3D, Vulkan
@@ -7,10 +7,8 @@
 // stream, own history, exact issue match, exact log rows) is unit tested without
 // an engine build (tests/test_vk_hands.cpp).
 //
-// Ported and adapted from the DX12 N6 M3 producer (level_hands_bridge.h and
-// r__dsgraph_render.cpp at 87e2feb47: DeepSeek V4.1 Flash 1017 for the producer,
-// Muse Spark 1.3 for the identity table and the independent R4 observer,
-// MiMo-V2.6-Pro (Xiaomi, T3 Code) for level_hands.h). Differences, all deliberate:
+// Ported and adapted from the DX12 producer (level_hands_bridge.h and
+// r__dsgraph_render.cpp at 87e2feb47). Differences, all deliberate:
 //   * no command-line parsing or logging here: the engine adapter
 //     (cordon_hands.h) owns the gate, the thread and the Msg calls, and the
 //     switch itself is parsed once by vk_startup::Select;
@@ -31,9 +29,6 @@
 // lowercase hex8 in matrix order, the same grammar as LEVELSKY. selected is the
 // hand draw count of the view (zero on a hidden HUD), history counts the draws
 // that reused the previous world and palette.
-//
-// Author: Claude Sonnet 5.5 (Anthropic, claude-sonnet-5-5), 14 December 2026.
-// AI-Model: Claude Sonnet 5.5 (claude-sonnet-5-5).
 
 #include <cmath>
 #include <cstdint>
@@ -58,6 +53,7 @@ namespace vk_hands
 // selection); with the switch off nothing here is consulted.
 inline constexpr int kSamples[] = {80, 250, 251, 439, 440, 441, 489, 490, 710, 712, 759, 760, 800, 1769, 2125, 2500};
 
+// True when play is a sampled hands frame.
 inline bool handsSample(int play)
 {
     for (int sample : kSamples)
@@ -72,6 +68,7 @@ inline int capturePlay(int play) { return handsSample(play) ? play : -1; }
 
 // ---------------------------------------------------------------------------
 // Row formatting.
+// Appends 16 words as lowercase hex8 separated by spaces.
 inline void appendWords(std::string& out, const uint32_t words[16])
 {
     char hex[9];
@@ -84,11 +81,13 @@ inline void appendWords(std::string& out, const uint32_t words[16])
     }
 }
 
+// Copies a 16-float projection into words.
 inline void projectionWords(const float projection[16], uint32_t words[16])
 {
     std::memcpy(words, projection, 16u * sizeof(uint32_t));
 }
 
+// LEVELHANDS row for the counters, digests and projection.
 inline std::string handsLine(uint32_t dev, uint32_t selected, uint32_t history, uint64_t digest, uint64_t keyDigest, const float projection[16])
 {
     std::string line = "LEVELHANDS ";
@@ -106,6 +105,7 @@ inline std::string handsLine(uint32_t dev, uint32_t selected, uint32_t history, 
     return line;
 }
 
+// LEVELHANDSISSUE row for the issued count, digest and projection.
 inline std::string issueLine(uint32_t dev, uint32_t issued, uint64_t keyDigest, const uint32_t projection[16])
 {
     std::string line = "LEVELHANDSISSUE ";
@@ -119,23 +119,27 @@ inline std::string issueLine(uint32_t dev, uint32_t issued, uint64_t keyDigest, 
     return line;
 }
 
+// LEVELHANDSISSUE error row for a failed issue check.
 inline std::string issueErrorLine(uint32_t dev, const char* token)
 {
     return "LEVELHANDSISSUE error " + std::to_string(dev) + " main " + (token ? token : "unknown");
 }
 
+// LEVELHANDS error row for a control-level failure.
 inline std::string errorLine(const char* token) { return std::string("LEVELHANDS error ") + (token ? token : "unknown"); }
 
 // ---------------------------------------------------------------------------
 // One view's ordered harvest. Not thread safe by itself: the engine adapter
 // serialises a view (the R4 dynamic job opens it, the main thread offers the
 // leaves and closes it after the join).
+// Reuses the skin producer's candidate and counter records.
 using Candidate = vk_skin::Candidate;
 using Counters = vk_skin::Counters;
 
 class Collector
 {
 public:
+    // Opens one view. False when one is already open.
     bool begin(uint32_t generation, uint32_t dev)
     {
         if (open_)
@@ -148,11 +152,13 @@ public:
         stream_ = level_skin::Stream{};
         return true;
     }
+    // Open state, device frame, failure token and counters.
     bool open() const { return open_; }
     uint32_t dev() const { return dev_; }
     const char* failure() const { return failed_; }
     const Counters& counters() const { return counters_; }
 
+    // Drops an open view without publishing anything.
     void cancel()
     {
         open_ = false;

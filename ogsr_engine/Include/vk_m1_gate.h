@@ -1,9 +1,8 @@
 #pragma once
-// Holds the Vulkan N7 M1 draw set while the shared level_*.h headers carry the
+// Holds the Vulkan draw set while the shared level_*.h headers carry the
 // later DX12 variants (imported from d1c6ee9f0). The M1 shaders and hosts do
 // not implement them yet, so they stay unclassified as before. Remove a name
 // when the batch that draws it lands.
-// Author: Claude Sonnet 5.6 (claude-sonnet-5-6, Claude Code).
 
 #include <string_view>
 
@@ -12,6 +11,7 @@
 
 namespace vk_m1 {
 
+// True with the gloss mode unless the shader is a later DX12-only variant.
 inline bool classifyGloss(std::string_view ps, level_gloss::Mode& out) {
     for (std::string_view later : {
              "deffer_base_aref_flat_d", "deffer_base_aref_bump_d-hq", "deffer_base_aref_steep-hq",
@@ -25,6 +25,7 @@ inline bool classifyGloss(std::string_view ps, level_gloss::Mode& out) {
     return level_gloss::classify(ps, out);
 }
 
+// True with the model mode for HUD-range shaders both paths implement.
 inline bool classifyModel(std::string_view ps, bool hands, bool hs, bool ds, level_model_surface::Mode& out) {
     level_model_surface::Mode mode{};
     if (!level_model_surface::classify(ps, hands, hs, ds, mode) || mode > level_model_surface::Mode::HudPN)

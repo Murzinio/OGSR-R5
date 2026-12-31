@@ -2,11 +2,10 @@
 // HLSL of the DX12 distortion combine pass, copied verbatim from
 // ogsr_engine/Layers/xrRenderDX10/r5_native_distortion.h at d1c6ee9f0 so that Vulkan
 // can compile it without the D3D12 recorder.
-// Shader author: DeepSeek V4.1 Flash (OpenCode, T3 Code).
-// Extraction: Claude Sonnet 5.6 (claude-sonnet-5-6, Claude Code).
 
 namespace level_distortion_shader
 {
+// Verbatim HLSL of the DX12 distortion combine pass.
 inline constexpr char source[] = R"(
 cbuffer DistortionConstants : register(b0)
 {

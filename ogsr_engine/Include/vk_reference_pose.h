@@ -1,18 +1,16 @@
 #pragma once
 
-// Pure logic (std only) for the N6.1 reference-only idle crouch choice of
+// Pure logic (std only) for the reference-only idle crouch choice of
 // CStalkerAnimationManager::legs_no_move_animation (xrGame/stalker_animation_legs.cpp).
 //
-// The N6.1 trace showed the first motion-choice difference between the R4 reference and Vulkan at
+// The trace showed the first motion-choice difference between the R4 reference and Vulkan at
 // the random idle pose (cr_idle_0 vs cr_idle_1) after identical earlier events: the ::Random stream
-// position still depends on unrelated consumers. In the matched N6.1 reference runs only, the idle
+// position still depends on unrelated consumers. In the matched reference runs only, the idle
 // bit is therefore a stable hash of the reference seed, a fixed call-site constant, the object ID
 // and the frame, the same scheme as cros_ref_delay in Layers/xrRender/LightTrack.cpp. The engine
 // still performs its one normal ::Random.randI(2) draw so other consumers of the stream see the
 // same sequence as before. Configured (non -1) choices and the default R4 / Vulkan paths are not
 // touched. No object ID, frame, value or pose is special-cased, and the renderer is not an input.
-//
-// Author: Claude Sonnet 5.5 (claude-sonnet-5-5)
 
 #include <cstdint>
 
@@ -21,13 +19,14 @@ namespace vk_reference_pose
 // Fixed call-site constant ("CRID"), analogous to cros_site_* in LightTrack.cpp.
 constexpr std::uint32_t CrouchIdleSite = 0x43524944u;
 
-// True only for the matched N6.1 reference runs: -immersion_reference active AND either the matched
+// True only for the matched reference runs: -immersion_reference active AND either the matched
 // opaque R4 control (-r4_rigid_control) or Vulkan rigid mode, mirroring the join in xr_3da/device.cpp.
 constexpr bool Active(bool referenceActive, bool matchedRigidControl, bool rigid, bool modeIsR4)
 {
     return referenceActive && (matchedRigidControl || (rigid && !modeIsR4));
 }
 
+// One FNV-1a mix step.
 constexpr std::uint64_t Mix(std::uint64_t h, std::uint64_t w)
 {
     h ^= w;
@@ -35,6 +34,7 @@ constexpr std::uint64_t Mix(std::uint64_t h, std::uint64_t w)
     return h;
 }
 
+// Final avalanche mixing a hash to full width.
 constexpr std::uint64_t Avalanche(std::uint64_t z)
 {
     z += 0x9e3779b97f4a7c15ull;

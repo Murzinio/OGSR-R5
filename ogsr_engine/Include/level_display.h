@@ -2,7 +2,6 @@
 // Source values of ABI 14's display section (vk_frame::Display,
 // docs/renderer/vulkan/N7_DISPLAY_FORMAT.md). The collector fills every field;
 // an unset one makes vk_frame::Storage::pack refuse the frame by name.
-// Author: Claude Sonnet 5.6 (claude-sonnet-5-6, Claude Code).
 
 #include <array>
 #include <cstdint>
@@ -18,8 +17,10 @@
 
 namespace level_display
 {
+// Shared texture image for display quads.
 using Image = std::shared_ptr<const level_model_surface::Image>;
 
+// Volumetric shaft parameters.
 struct Shafts { float intensity, length, radius; }; // intensity includes R4's factor 3.3
 // How the sun disc's source shader blends over the sky, chosen by R4's shader name:
 // effects\sun adds with source alpha (effects_sun.s), effects\moon replaces the sky
@@ -36,7 +37,9 @@ inline bool sourceBlend(std::string_view shader, SourceBlend& blend)
     return true;
 }
 // blend: the sun disc only; the gradient keeps Add.
+// Sun disc or gradient quad with its blend rule.
 struct Flare { std::array<float, 16> corners; std::array<float, 4> color; Image image; SourceBlend blend = SourceBlend::Add; }; // null image: unset
+// Post-process final pass state (phase_pp).
 struct Final // phase_pp
 {
     uint32_t color, gray;
@@ -59,6 +62,7 @@ bool placeQuad(std::optional<bool>& draw, std::optional<Flare>& slot, Flare quad
     return placed;
 }
 
+// Everything the display section needs; every field stays unset until resolved.
 struct Source
 {
     // false: R4 draws none this frame. Unset: refused. The values are read only when true.

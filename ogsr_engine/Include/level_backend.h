@@ -1,5 +1,4 @@
-// Backend seam for the CPU scene collection shared with DX12 (N7 V3).
-// Author: Claude Sonnet 5.6 (claude-sonnet-5-6, Claude Code)
+// Backend seam for the CPU scene collection shared with DX12.
 //
 // The imported level_* producers and loaders call these instead of r5::. Calls
 // go to the selected backend; with none selected (R4 and the old Vulkan route)
@@ -15,6 +14,7 @@ class CRenderTarget;
 
 namespace level_backend
 {
+// Engine-side level backend: defaults answer false/empty; the selected backend overrides them.
 class Backend
 {
 public:
@@ -23,10 +23,10 @@ public:
     // Two separate conditions: scene traversal, and catalog plus uploads.
     virtual bool collecting() const { return false; }
     virtual bool catalogUploads() const { return false; }
-    // DX12's frozen N7 regression mode.
+    // DX12's frozen regression mode.
     virtual bool legacyN7Mode() const { return false; }
 
-    // N8 post-processing inputs, read only when wantsPost() is true.
+    // Post-processing inputs, read only when wantsPost() is true.
     virtual bool wantsPost() const { return false; }
     virtual level_post_dof::Inputs postDof(const CRenderTarget*, bool /*pip*/, int /*pnvMode*/) { return {}; }
     virtual level_post_pp::Settings postPp(CRenderTarget*) { return {}; }
@@ -60,9 +60,12 @@ public:
     }
 };
 
+// Installs the level backend every query below reaches.
 void select(Backend& backend);
+// The installed backend.
 Backend& active();
 
+// Free queries forwarding to the installed backend.
 inline bool collecting() { return active().collecting(); }
 inline bool catalogUploads() { return active().catalogUploads(); }
 inline bool legacyN7Mode() { return active().legacyN7Mode(); }

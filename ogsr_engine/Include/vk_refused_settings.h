@@ -1,7 +1,7 @@
 #pragma once
 
 // User settings the Vulkan route refuses by name, and what the interactive preview does with them.
-// Standard library only. Authors: Claude Sonnet 5.6 (claude-sonnet-5-6, Claude Code).
+// Standard library only.
 
 #include <map>
 #include <string>
@@ -16,7 +16,7 @@ inline bool terrainHighLoaded = false;
 
 // A collected pass with a near-terrain parallax shader: the load and the frame ask for none of its
 // stages (the view is refused by name instead), and the level is marked as holding high terrain.
-// levelBegin() clears the mark before the load reaches its passes. Claude Sonnet 5.6 (Claude Code).
+// levelBegin() clears the mark before the load reaches its passes.
 inline bool skipHighTerrain(std::string_view ps, bool collecting)
 {
     if (!collecting || !ps.starts_with("deffer_terrain_high"))
@@ -27,7 +27,7 @@ inline bool skipHighTerrain(std::string_view ps, bool collecting)
 
 // r_terrain_parallax_enable (VF-4): near terrain then needs four height maps and a parallax loop
 // the Vulkan route lacks, so the frame would be drawn flat with the wrong depth. Tested every frame,
-// in replay and interactive runs alike. Drawing it: N8.
+// in replay and interactive runs alike. Nothing here draws it.
 inline const char* terrainSetting(bool terrainParallax, bool highLoaded = false)
 {
     if (terrainParallax)
@@ -48,6 +48,7 @@ template <class Refuse> const char* terrainRefusal(bool terrainParallax, bool hi
 class ChangeLog
 {
 public:
+    // True when the token is new or changed; remembers it.
     bool changed(const std::string& token)
     {
         if (token == last_)
@@ -55,6 +56,7 @@ public:
         last_ = token;
         return true;
     }
+    // Forgets the last token.
     void clear() { last_.clear(); }
 
 private:
@@ -67,6 +69,7 @@ private:
 class Gate
 {
 public:
+    // Opens one view's refusal set for interactive or replay mode.
     void begin(bool interactive)
     {
         interactive_ = interactive;

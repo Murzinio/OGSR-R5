@@ -5,20 +5,19 @@
 // one of the level's intro variants with ::Random before the simulated clock starts, so two otherwise
 // identical runs could show a different variant. The engine keeps the original ::Random draw and, only
 // when the gate is on, replaces its result with this seeded index. Both backends use the same rule.
-//
-// N6.3 loading illustration choice by Claude Sonnet 5.5 (Anthropic, claude-sonnet-5-5), 14 December 2026.
-// AI-Model: Claude Sonnet 5.5 (claude-sonnet-5-5).
 
 #include <cstdint>
 #include <string_view>
 
 namespace level_logo
 {
+// One FNV-1a step: the 32-bit prime multiply.
 inline std::uint32_t Fnv1aByte(std::uint32_t hash, unsigned char byte)
 {
     return (hash ^ byte) * 16777619u;
 }
 
+// FNV-1a over four little-endian bytes.
 inline std::uint32_t Fnv1aU32(std::uint32_t hash, std::uint32_t value)
 {
     for (int i = 0; i < 4; ++i)

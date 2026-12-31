@@ -2,7 +2,6 @@
 // Device-free half of uploadLevel (docs/renderer/vulkan/N7_FRAME_FORMAT.md,
 // "Geometry sets"): checks a LevelBuffers record, lays both sets out for one
 // buffer each and keeps the counts and strides that vk_frame::validate reads.
-// Author: Claude Sonnet 5.6 (claude-sonnet-5-6, Claude Code).
 
 #include <cstdint>
 #include <vector>
@@ -11,15 +10,18 @@
 
 namespace vk_level
 {
+// One buffer range: offset and element count with stride.
 struct Range
 {
     uint32_t offset, count, stride; // bytes, elements, bytes per element
 };
+// Layout of one set: vertex/index ranges plus total bytes.
 struct SetPlan
 {
     std::vector<Range> vertices, indices;
     uint32_t bytes = 0; // 0 for an empty alternate set
 };
+// Both sets' layouts.
 struct Plan
 {
     SetPlan sets[2];
@@ -70,6 +72,7 @@ inline const char* plan(const vk_frame::LevelBuffers* level, Plan& out)
 class Resident
 {
 public:
+    // Copies counts and strides into an owned record with null data pointers.
     Resident(uint32_t worldGeneration, const Plan& plan)
     {
         record_.bytes = sizeof(record_);
@@ -87,6 +90,7 @@ public:
     Resident(const Resident&) = delete;
     Resident& operator=(const Resident&) = delete;
 
+    // The owned record for the upload.
     const vk_frame::LevelBuffers& view() const { return record_; }
 
 private:

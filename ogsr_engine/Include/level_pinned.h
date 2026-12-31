@@ -2,11 +2,11 @@
 // A console setting the Vulkan route has no drawing for: interactive play draws with the value
 // it does have and names the setting once per change (pre-freeze review R01). A replay keeps
 // the strict refusal. Std only; tests/test_level_pinned.cpp.
-// Author: Claude Sonnet 5.6 (claude-sonnet-5-6, Claude Code).
 #include <cstdint>
 
 namespace level_pinned
 {
+// One pinned console value: draws with it in interactive play, replays refuse.
 class Note
 {
 public:
@@ -28,8 +28,7 @@ private:
     bool differed_ = false;
 };
 
-// One line per value of a setting, however many things in however many views it affects:
-// observe() the setting every view, report() answers true once until it changes.
+// One-shot change reporter for a setting: observe() every view, report() answers true once until it changes.
 class PerSetting
 {
 public:

@@ -3,12 +3,12 @@
 // q_N after normalize_safe) and its shader reads 2 * q / 255 - 1 (skin.h). The
 // Vulkan route feeds its float vertices the same values (omission review S06, S07).
 // Std only; tests/test_level_r4_pack.cpp.
-// Author: Claude Sonnet 5.6 (claude-sonnet-5-6, Claude Code).
 #include <cmath>
 #include <limits>
 
 namespace level_r4_pack
 {
+// Quantizes a direction the way R4 stores it (2*q/255-1); safe for in-place use.
 inline void direction(const float (&in)[3], float (&out)[3])
 {
     float n[3]{in[0], in[1], in[2]};
@@ -32,5 +32,6 @@ inline void direction(const float (&in)[3], float (&out)[3])
         out[i] = 2.f * static_cast<float>(q < 0 ? 0 : (q > 255 ? 255 : q)) / 255.f - 1.f;
     }
 }
+// In-place overload over one buffer.
 inline void direction(float (&v)[3]) { direction(v, v); }
 } // namespace level_r4_pack
