@@ -20,7 +20,10 @@ no gap between presented frames over PLAY_GAP, or over RECOVERY from a load or v
 view is dropped on purpose the menu over it is the presented frame); no error line or case-insensitive
 "Unknown command" anywhere up to the end of the log; exactly one "N7OPT done" with no N7OPT line after it, and exit 0.
 --owner: the automatic part of an owner session's verdict. FAIL (exit 1): no line of the renderer, an unclean
-exit, an error line or case-insensitive "Unknown command" except the single verified R4 startup line. OPEN (exit 3, neither pass nor failure: the lead rules
+exit, an error line or case-insensitive "Unknown command" except the single verified R4 startup line. The R4
+renderer line is the genuine D3D11 device teardown ([CHW::DestroyDevice]) of the saved reference run
+(step3-merge-20261231/tmp/real-r4/game.log); the retired -nodlssg/DLSS-G bridge lines are refused, not accepted
+as proof. OPEN (exit 3, neither pass nor failure: the lead rules
 before the session counts): no fault, but a NOT DRAWN name that is not in v6_owner_allowed.txt. PASS (exit 0).
 The session runs without
 -vk_validation: a Vulkan log must say validation=0, "R5VK frame log off" and "upload verify=on", with one
@@ -59,7 +62,16 @@ STOP = re.compile(r'R5VK collect DRAWN AGAIN (\S+)$')
 # A dropped view: the collector's refusal, or the module's. The engine writes a row when the token changes, so a
 # drop stands until the next presented world frame.
 FAIL = re.compile(r'(?:result=FAIL|collect submit dropped) .*token=(\S+) .*fatal=(\d)')
-R4_PROOF = 'using native D3D11 SwapChain'
+# Genuine R4 proof, taken from the saved reference run
+# E:/BzExcluded/R5/R5-Scratch/Vulkan/step3-merge-20261231/tmp/real-r4/game.log: the D3D11
+# device teardown the R4 renderer logs on every clean exit (ogsr_engine/Layers/xrRenderDX10/
+# dx10HW.cpp, CHW::DestroyDevice via _SHOW_REF). The Vulkan module creates no D3D11 device,
+# so no Vulkan log carries this line. The retired -nodlssg line ("Disabled via -nodlssg
+# switch (using native D3D11 SwapChain).") is gone from the engine and proves nothing now.
+R4_PROOF = '[CHW::DestroyDevice]'
+# Log tokens of the removed DLSS-G bridge; the engine no longer emits them, so their
+# presence means the log is not from this build.
+RETIRED_DLSSG = ('DLSS-G', '-nodlssg')
 ERROR = re.compile(r'LEVELIVE error|LEVELUI error(?! incomplete_selection 0 of 3)|! R5VK|fatal=1')
 UNKNOWN = re.compile(r'Unknown command', re.IGNORECASE)
 PLAY_GAP = 3.0   # seconds; the longest gap of the preview runs A and B1 outside a drop or load was 1.7 s
@@ -414,6 +426,9 @@ OWNER_PROOFS = (('R5VK world first presented', re.compile(r'R5VK world first pre
 
 
 # EngineAPI.cpp, R4 only. This command runs before config, even on upstream 034e05a.
+# The run must also show the genuine R4 proof after the config script (the D3D11 device
+# teardown of the saved reference run); the retired -nodlssg switch line is no longer
+# emitted and is not required.
 def verified_startup(log):
     lines=log.splitlines()
     def unique(text):
@@ -426,7 +441,8 @@ def verified_startup(log):
     a=re.fullmatch(prefix+r'Starting INPUT device\.\.\.',lines[n-1])
     b=re.fullmatch(prefix+r'! Unknown command: renderer',lines[n])
     config=next((k for k,s in enumerate(lines) if "Executing config-script" in s),-1)
-    if not a or not b or a[1]!=b[1] or not n<config<unique("Disabled via -nodlssg switch (using native D3D11 SwapChain).") or "R5VK requested=" in log:
+    proof=next((k for k,s in enumerate(lines) if R4_PROOF in s),-1)
+    if not a or not b or a[1]!=b[1] or not n<config<proof or "R5VK requested=" in log:
         raise ValueError("unexpected renderer startup sequence")
     return n
 
@@ -453,6 +469,8 @@ def check_owner(log_text, exit_text, renderer):
         if not any(R4_PROOF in line for line in lines):
             faults.append(f'no "{R4_PROOF}" line')
         faults += [f'Vulkan line: {line.strip()}' for line in lines if 'R5VK ' in line][:3]
+        faults += [f'retired DLSS-G line: {line.strip()}' for line in lines
+                   if any(token in line for token in RETIRED_DLSSG)][:3]
     startup = None
     if renderer == 'R4' and UNKNOWN.search(log_text):
         try:

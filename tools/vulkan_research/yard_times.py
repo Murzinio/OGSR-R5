@@ -22,8 +22,10 @@ def summarize(root):
             info = json.loads((folder / (name + ".json")).read_text())
             log = "\n".join(info["results"])
             require(all(info[k] == pinned[k] for k in ("engine", "dll")), name)
-            require(info["flags"] == "-nodlssg -renderer_r5_vk -r5_yard -vk_bench" +
-                    (" -vk_no_pip" if mode == "main" else ""), name)
+            # Current launchers (run_yard.ps1) record the flags without the retired -nodlssg
+            # switch; the historical yard-t1 runs carry it. Accept both recordings.
+            flags = "-renderer_r5_vk -r5_yard -vk_bench" + (" -vk_no_pip" if mode == "main" else "")
+            require(info["flags"] in (flags, "-nodlssg " + flags), name)
             for marker in ("adapter: NVIDIA GeForce RTX 3090 (queue family 0, validation off)",
                            "1280x720 VK_FORMAT_B8G8R8A8_UNORM VK_PRESENT_MODE_MAILBOX_KHR images=3",
                            "presented 1200 resized 0", "R5VK PASS", "yard exit=0"):

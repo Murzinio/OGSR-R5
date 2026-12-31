@@ -22,7 +22,12 @@ from pathlib import Path
 import level_action
 
 HERE = Path(__file__).resolve().parent
-IMR_SHA256 = "90a97de7300e906f45ee9556bdc6a660dd312432887e0eb91af8b062fc2d8466"
+# Pin over the committed bytes: the file is LF and .gitattributes marks it -text, so a git
+# checkout never converts its line endings. The R5 scope removal dropped the retired
+# `cmd pip_bench replay` line, which changed the digest from the original pin. A locally
+# CRLF-converted copy hashes dcbf334a0b240ad98fba1d364371c9ada6b5350d71d102ce1dfa5abf6b3c6e1b;
+# restore it with `git checkout -- cordon-hands.imr` rather than repinning.
+IMR_SHA256 = "459d175be06f301a73e3048cc2a770be24d3affca45f39ca22f9afdb6917ccd4"
 
 FLASH = 10
 DEV_BASE = 387
@@ -411,6 +416,7 @@ class CliTests(unittest.TestCase):
 class FixtureTests(unittest.TestCase):
     def test_cordon_hands_imr_byte_exact(self):
         data = (HERE / "cordon-hands.imr").read_bytes()
+        self.assertNotIn(b"\r", data, "pinned as committed LF bytes; restore a CRLF copy, do not repin")
         self.assertEqual(hashlib.sha256(data).hexdigest(), IMR_SHA256)
 
     def test_readme_documents_every_check(self):

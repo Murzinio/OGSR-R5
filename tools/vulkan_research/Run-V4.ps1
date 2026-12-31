@@ -52,8 +52,9 @@ if ($Route) {
     $fixture, $digest, $frameList = if ($Route -eq 'stock') {
         "$repo\route\fixtures\cordon.imr", '33F69ACE9F9DD2D8812C87EDDA0719B41174B53FEDF29AB6493FEDD83E56AF71', '250,800,1769'
     } else {
-        # The torch is on for plays 490 through 759.
-        "$repo\level_action\cordon-hands.imr", '90A97DE7300E906F45EE9556BDC6A660DD312432887E0EB91AF8B062FC2D8466', '250,490,710,759'
+        # The torch is on for plays 490 through 759. The digest is over the committed LF
+        # bytes (.gitattributes marks the file -text, so checkouts never convert it).
+        "$repo\level_action\cordon-hands.imr", '459D175BE06F301A73E3048CC2A770BE24D3AFFCA45F39CA22F9AFDB6917CCD4', '250,490,710,759'
     }
     if ((Get-FileHash -LiteralPath $fixture).Hash -ne $digest) { throw "$fixture is not the recorded $Route replay" }
     $Replay = "$($Route[0]).imr" # s.imr, t.imr: the engine command line is close to its limit

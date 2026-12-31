@@ -340,27 +340,34 @@ class Checker(unittest.TestCase):
             code.write_text('1', encoding='utf-8')
             self.assertEqual(check.main(['', str(game), str(code), 'A']), 1)
 
-    def test_r4_startup_command_requires_native_swapchain_and_exact_position(self):
+    def test_r4_startup_command_requires_genuine_proof_and_exact_position(self):
         prefix = '[31.12.26 01:15:37.133] [17792] '
         start = prefix + 'Starting INPUT device...'
         unknown = prefix + '! Unknown command: renderer'
         config = prefix + 'Executing config-script "v4.ltx"...'
-        proof = prefix + 'Disabled via -nodlssg switch (using native D3D11 SwapChain).'
+        # The genuine R4 proof of the saved reference run (real-r4/game.log): the D3D11
+        # device teardown, after the config script. The retired -nodlssg line is refused.
+        proof = prefix + '[CHW::DestroyDevice] refCount of [m_pSwapChain]: [1]'
         good = [start, unknown, config, proof]
         def result(rows, renderer='R4'):
             return check.check_owner('\n'.join(rows), '0', renderer)[1]
         self.assertEqual(result(good), 'PASS')
         for bad in (good + [unknown], [start, config, unknown, proof],
                     [start, unknown, proof, config], [start, unknown, proof],
-                    [start, unknown + '2', config, proof], good[:-1],
+                    [start, unknown, config], [start, unknown + '2', config, proof], good[:-1],
                     [start, unknown.replace('17792', '17793'), config, proof],
-                    good + ['R5VK requested=renderer_r5_vk']):
+                    good + ['R5VK requested=renderer_r5_vk'],
+                    good + [prefix + 'Disabled via -nodlssg switch (using native D3D11 SwapChain).'],
+                    good + [prefix + '* [DLSS-G Bridge] Disabled (using native D3D11 SwapChain).']):
             self.assertEqual(result(bad), 'FAIL', bad)
         self.assertEqual(result(good + OWNER_HEAD + [OWNER_FIRST, OWNER_TAIL], 'Vulkan'), 'FAIL')
 
     def test_owner_session_needs_the_renderer_line_and_a_clean_end(self):
         vulkan = '\n'.join(OWNER_HEAD + [OWNER_FIRST, 'R5VK collect NOT DRAWN scope_lens', OWNER_TAIL])
-        r4 = f'CommandLine: ["xrEngine.exe" -nodlssg]\n* [DLSS-G Bridge] Disabled ({check.R4_PROOF}).'
+        # A genuine R4 fragment as the saved reference run (real-r4/game.log) logs it: no
+        # retired switch on the command line, the D3D11 device teardown at exit.
+        r4 = ('CommandLine: ["xrEngine.exe" -bg_window -immersion_replay p.imr -immersion_sim -immersion_reference]\n'
+              '[31.12.26 16:04:34.788] [57448] [CHW::DestroyDevice] refCount of [m_pSwapChain]: [1]')
 
         def result(text, renderer, code='0'):
             lines, verdict = check.check_owner(text, code, renderer)
@@ -374,7 +381,32 @@ class Checker(unittest.TestCase):
         self.assertFalse(result(vulkan.replace(OWNER_FIRST, ''), 'Vulkan')[0])
         self.assertFalse(result('no renderer line at all', 'R4')[0])
         self.assertFalse(result(r4 + '\nR5VK requested=renderer_r5_vk', 'R4')[0])
+        # The removed DLSS-G bridge log lines are refused, not accepted as R4 proof.
+        for retired in ('* [DLSS-G Bridge] Disabled (using native D3D11 SwapChain).',
+                        'Disabled via -nodlssg switch (using native D3D11 SwapChain).',
+                        'CommandLine: ["xrEngine.exe" -nodlssg]'):
+            self.assertFalse(result(r4 + '\n' + retired, 'R4')[0], retired)
         self.assertIn('OPEN NOT DRAWN new_name', result(vulkan + '\nR5VK collect NOT DRAWN new_name', 'Vulkan')[1])
+
+    # The saved genuine R4 reference run the new proof was read from. Positive control: the
+    # real log passes the R4 owner check; negatives: without the D3D11 teardown, or with a
+    # Vulkan or retired DLSS-G line added, it fails.
+    REAL_R4_LOG = Path('E:/BzExcluded/R5/R5-Scratch/Vulkan/step3-merge-20261231/tmp/real-r4/game.log')
+
+    @unittest.skipUnless(REAL_R4_LOG.is_file(), 'saved genuine R4 reference log not present')
+    def test_saved_real_r4_log_passes_and_its_negatives_fail(self):
+        text = self.REAL_R4_LOG.read_text(encoding='utf-8', errors='replace')
+        lines, verdict = check.check_owner(text, '0', 'R4')
+        self.assertEqual(verdict, 'PASS', '\n'.join(lines))
+        stripped = '\n'.join(line for line in text.splitlines() if 'CHW::Destroy' not in line)
+        self.assertEqual(check.check_owner(stripped, '0', 'R4')[1], 'FAIL')
+        for extra in ('R5VK game device ready extent=1 validation=0',
+                      'R5VK requested=renderer_r5_vk',
+                      '* [DLSS-G Bridge] Disabled (using native D3D11 SwapChain).',
+                      'Disabled via -nodlssg switch (using native D3D11 SwapChain).'):
+            with self.subTest(extra=extra):
+                self.assertEqual(check.check_owner(text + '\n' + extra, '0', 'R4')[1], 'FAIL')
+        self.assertEqual(check.check_owner(text, '1', 'R4')[1], 'FAIL')
 
     def restart_faults(self, *events):
         """events: (seconds after the previous one, text) around one level restart."""

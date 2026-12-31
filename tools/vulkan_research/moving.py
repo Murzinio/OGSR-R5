@@ -34,7 +34,7 @@ OFFSETS = (64, 192)
 SUFFIXES = ("0.pip", "0.main", "1.pip", "1.main")
 HEX64 = re.compile(r"[0-9a-f]{64}")
 RUN_KEYS = ("moving", "ordinal", "offset", "arguments", "exit_code", "imr_sha256", "profile_sha256",
-            "save_sha256", "exe_sha256", "lens_trace", "expect_vs", "expect_ps")
+            "save_sha256", "exe_sha256", "expect_vs", "expect_ps")
 
 
 def require(ok, message):
@@ -46,10 +46,11 @@ def sha(data):
     return hashlib.sha256(data).hexdigest()
 
 
-def expected_arguments(offset, lens_trace=False):
-    """Exact command line run_capture.ps1 -Moving builds; keep in sync with it."""
+def expected_arguments(offset):
+    """Exact command line run_capture.ps1 -Moving builds; keep in sync with it.
+    The -LensTrace option is retired: the engine no longer accepts -r4_lens_trace (removed
+    with the PiP scopes in the R5 scope removal), so the launcher never adds the flag."""
     return ("-r4_stationary -r4_snapshot -r4_freeze -r4_freeze_motion"
-            + (" -r4_lens_trace" if lens_trace else "")
             + f" -r4_draw_capture -r4_draw_offset {offset}"
             + r" -immersion_replay immersion_replay\r5_motion.imr"
             + " -start server(test/single/alife/load) client(localhost)")
@@ -148,8 +149,15 @@ def verify(directory, expect_vs=None, expect_ps=None, digest=DIGEST, require_dig
     ordinal, offset = run["ordinal"], run["offset"]
     require(isinstance(ordinal, int) and not isinstance(ordinal, bool) and ordinal >= 0, "bad ordinal")
     require(offset in OFFSETS, "unsupported offset")
-    require(isinstance(run["lens_trace"], bool), "bad lens_trace")
-    require(run["arguments"] == expected_arguments(offset, run["lens_trace"]), "unexpected arguments")
+    # Historical run.json files record lens_trace and may carry the retired -r4_lens_trace
+    # flag in their arguments; those records stay verifiable. New captures record neither,
+    # and a new record whose arguments carry the dead flag is refused.
+    lens_trace = run.get("lens_trace")
+    require(lens_trace is None or isinstance(lens_trace, bool), "bad lens_trace")
+    want = expected_arguments(offset)
+    if lens_trace:
+        want = want.replace(" -r4_draw_capture", " -r4_lens_trace -r4_draw_capture", 1)
+    require(run["arguments"] == want, "unexpected arguments")
     require(tuple(run[k].lower() for k in ("imr_sha256", "profile_sha256", "save_sha256")) ==
             (IMR_SHA256, PROFILE_SHA256, SAVE_SHA256), "unexpected replay inputs")
     require((run["expect_vs"] or None) == expect_vs and (run["expect_ps"] or None) == expect_ps,

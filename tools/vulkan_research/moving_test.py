@@ -155,9 +155,18 @@ class VerifyTests(unittest.TestCase):
                     self.verify()
 
     def test_lens_trace_arguments(self):
-        self.write(make_run(lens_trace=True, arguments=moving.expected_arguments(64, True)))
-        self.assertIn("-r4_lens_trace", moving.expected_arguments(64, True))
+        # A historical run.json that recorded the retired flag stays verifiable...
+        historical = moving.expected_arguments(64).replace(" -r4_draw_capture",
+                                                           " -r4_lens_trace -r4_draw_capture", 1)
+        self.assertIn("-r4_lens_trace", historical)
+        self.write(make_run(lens_trace=True, arguments=historical))
         self.verify()
+        # ...but the current launcher never produces the dead flag, and a record whose
+        # arguments carry it without the historical lens_trace field is refused.
+        self.assertNotIn("-r4_lens_trace", moving.expected_arguments(64))
+        self.write(make_run(arguments=historical))
+        with self.assertRaisesRegex(ValueError, "unexpected arguments"):
+            self.verify()
 
     def test_file_set(self):
         (self.dir / "extra.bin").write_bytes(b"x")

@@ -94,7 +94,7 @@ python route_validator.py preview.route.csv --profile profiles/cordon-vulkan-n0-
 | Profile key | Meaning |
 | --- | --- |
 | `pip_policy` | Optional. Absent = `required` (frozen full profile, behaviour unchanged). `forbidden` rejects any row with `pip`, `pip_cvar` or `pip_fov` nonzero (error code `pip_active`) and needs `phase_order` without `pip` and `pip.min_entries` = `pip.min_exits` = 0. Other values are a configuration error. |
-| `ads` | Required with `forbidden` or an `ads` phase. An ADS window is a run of non-flash rows with `zoom_factor >= min_zoom_factor` (weapon aim progress 0..1, recorded even with `r_3dss_pip 0`), at least `min_frames` long, with at least `min_off_frames_before` and `min_off_frames_after` rows below the threshold on each side (a route that starts or ends aimed has no ADS entry or exit). `require_zoomed_flag` also requires the `zoomed` column (3D scope attached and enabled) on `min_frames` rows of the window. |
+| `ads` | Required with `forbidden` or an `ads` phase. An ADS window is a run of non-flash rows with `zoom_factor >= min_zoom_factor` (weapon aim progress 0..1, recorded independently of the renderer's PiP state), at least `min_frames` long, with at least `min_off_frames_before` and `min_off_frames_after` rows below the threshold on each side (a route that starts or ends aimed has no ADS entry or exit). `require_zoomed_flag` also requires the `zoomed` column (3D scope attached and enabled) on `min_frames` rows of the window. |
 | `walk.min_cam_path_m` | Optional. The best walk window must move the **camera** at least this far horizontally, so an actor that walks while the view stays put fails. |
 | `phase_order` | `ads` is a valid phase (order checked like the others). |
 
@@ -104,16 +104,15 @@ Everything else is checked as for the full profile: exact row counts, 10 ms cloc
 
 | Setting | Where | Why |
 | --- | --- | --- |
-| `r_3dss_pip 0` | `_appdata_\user_ogsr.ltx` of the preview install (executed at startup, `x_ray.cpp:185-201`; cvar `xrRender_console.cpp:1016`, default 0 at `:92`) | Do not add `cmd r_3dss_pip 0` to the script: it is SHA-pinned. `pip_bench replay` saves and restores the cvar but does not set it (`pip_bench.cpp`, `PipBench_ReplayCommand`). |
-| `g_3d_scopes 1` and the same scoped weapon as the full run | install config and save | `Is3dssZoomed` needs the 3D-scope flag and an attached 3DSS scope (`Actor.cpp:838`, `Weapon.cpp:2104`). It is set in `CActor::UpdateCL`, independent of the renderer and of `r_3dss_pip`, so `zoomed` and `zoom_factor` stay valid with PiP off. Without the scope `zoomed` is 0 and `require_zoomed_flag` fails the ADS check. |
+| PiP columns | automatic | The scope view query is constant false since the R5 scope removal: `WriteRouteSample` is called with pip=false and writes `pip_cvar` 0 and `pip_fov` 0, so every row satisfies `pip_policy` `forbidden`. The retired `r_3dss_pip` cvar and the `pip_bench replay` command are gone from the engine; do not add them to the script (it is SHA-pinned). |
+| `g_3d_scopes 1` and the same scoped weapon as the full run | install config and save | `Is3dssZoomed` needs the 3D-scope flag and an attached 3DSS scope (`Actor.cpp:838`, `Weapon.cpp:2104`). It is set in `CActor::UpdateCL`, independent of the renderer, so `zoomed` and `zoom_factor` stay valid with PiP off. Without the scope `zoomed` is 0 and `require_zoomed_flag` fails the ADS check. |
 | `r_aa_mode st_opt_off` | `user_ogsr.ltx` | The default is DLSS (`xrRender_console.cpp:36`). AA jitter is off. ADS still changes the projection. Whether the Vulkan module registers this command is unverified. |
 | native resolution | same `vid_mode`/window size as the R4 control; no upscaler | `r_aa_dlss_quality` and `r_3dss_scale_factor` only matter when DLSS is on. |
-| frame generation off | automatic | `pip_bench replay` forces `r_dlssg off`, `rs_v_sync 0` and `r_fps_lock nofpslock` after the leading commands and restores them (`pip_bench.cpp`, `PipBench_ReplayStart`). Do not pass `-forcedlssgbridge`. |
+| frame generation off | automatic | The DLSS-G bridge and its `r_dlssg` cvar were removed in the R5 scope removal; there is no frame generation left to disable. Do not pass the retired `-forcedlssgbridge` or `-nodlssg` switches. |
 
 Gotchas:
 
-- With `r_3dss_pip 0` the camera FOV narrows during ADS (`CActor::currentFOV`, `Actor.cpp:770-780`; with PiP on it stays at `g_fov`). `proj0` and `proj5` therefore differ from the full profile during ADS. The view matrices do not. Do not compare a preview CSV with a full-profile CSV.
+- The camera FOV narrows during ADS (`CActor::currentFOV`, `Actor.cpp:756-767`; it stays at `g_fov` when not zoomed). `proj0` and `proj5` therefore differ from a PiP-on recording during ADS. The view matrices do not. Do not compare a preview CSV with a full-profile CSV.
 - `-1` in the `sector` column means the renderer returned no camera sector (`IRender_interface::get_camera_sector_id`, commit `fd293314a`; the base implementation returns invalid). The Vulkan renderer must override it with the sector of its camera, or every non-flash row fails and so does the portal check. Never fill it from the actor.
-- The route writer (`WriteRouteSample`, `ImmersionReplay.cpp`, `e46dd55dc`/`fd293314a`) is now imported on `vulkan-native`. Its `pip_cvar` column reads `ps_r_3dss_pip`; it must link to the real cvar so the column is 0, not uninitialised.
-- `cmd pip_bench replay` logs a warning when the active weapon has no attached 3D scope; treat that line as a failed preview setup.
+- The route writer (`WriteRouteSample`, `ImmersionReplay.cpp`) writes the `pip`, `pip_cvar` and `pip_fov` columns as constants (false, 0, 0) since the R5 scope removal; the retired `ps_r_3dss_pip` cvar is gone, so there is nothing to link.
 - Thresholds under `ads` (0.95 for 30 rows, 30 rows off on each side) come from the script timing (700 ms stationary, 2500 ms ADS hold, 1100 ms release) and were met in preview control PA (239 qualifying rows at play frames 131–369). Keep these thresholds for the holdout.
