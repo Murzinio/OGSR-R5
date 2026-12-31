@@ -38,6 +38,8 @@ W32 = lambda v: struct.unpack("<I", struct.pack("<f", v))[0]
 HEX8 = lambda v: f"{W32(v):08x}"
 
 
+# One light's receipt words: position, inverse range squared, direction,
+# cosine, colour, specular, kind, shadow, range and LOD as float32 bits.
 def light_words(pos, color, spec, kind, shadow, direction, cos_half, lod, rng):
     scaled = F32(0.95 * F32(rng))
     inv = F32(1.0 / F32(scaled * scaled))
@@ -46,6 +48,8 @@ def light_words(pos, color, spec, kind, shadow, direction, cos_half, lod, rng):
                                                     W32(rng), W32(lod)]
 
 
+# Receipt words for a view: header, identity view and the fixed
+# projection, then every light's words.
 def receipt_words(lights, sun_color=SUN_COLOR, sun_dir=SUN_DIR, active=1):
     view = [1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0,
             0.0, 0.0, 0.0, 1.0]
@@ -72,10 +76,12 @@ def view_lights(play, view):
                         [0.0, 0.0, 0.0], 0.0, 1.0, 10.0)]
 
 
+# Receipt words of one play/view from the fixture's light set.
 def view_words(play, view):
     return receipt_words(view_lights(play, view))
 
 
+# FNV-1a64 of the words byte by byte, as 16 hex digits.
 def fnv(words):
     state = 0xCBF29CE484222325
     for word in words:
@@ -85,11 +91,13 @@ def fnv(words):
     return f"{state:016x}"
 
 
+# One LEVELBRDF line from response and sun word lists.
 def brdf_line(dev, view, resp=RESP, sun=SUNU):
     words = [HEX8(v) for v in resp] + [HEX8(v) for v in sun]
     return f"LEVELBRDF {dev} {view} {' '.join(words)}"
 
 
+# Full log text for the fixture frames (pip views only where pinned).
 def log_text(dev_plays=None, mutate=None):
     plays = dev_plays if dev_plays is not None else PLAY_DEV
     lines = []
@@ -112,10 +120,13 @@ def log_text(dev_plays=None, mutate=None):
     return text
 
 
+# Float16 value stored in 16 raw bits.
 def half_bits(bits):
     return np.float16(np.frombuffer(struct.pack("<H", bits), dtype="<f2")[0])
 
 
+# The id/position/albedo/accum planes of the fixture, with the
+# 0x80000001 id at texel 10.
 def plane_bytes(kind, words, mutate_plane=None):
     ids = np.zeros(PIX, dtype="<u4")
     ids[1:] = np.arange(1, PIX, dtype="<u4")
@@ -154,6 +165,7 @@ def plane_bytes(kind, words, mutate_plane=None):
             f"{kind}.accum.raw": acc.tobytes()}
 
 
+# Writes a log/dump pair under root; mutate_log/raw_mutate plant faults.
 def make_pair(root, log_mutate=None, plane_mutate=None, frames=FRAMES,
               pip=PIP, raw_mutate=None):
     (root / "run.log").write_text(log_text(mutate=log_mutate))
@@ -172,6 +184,7 @@ def make_pair(root, log_mutate=None, plane_mutate=None, frames=FRAMES,
     return root / "run.log", dump
 
 
+# Runs direct.analyze on a fresh pair, with optional planted faults.
 def analyze(mutate_log=None, mutate_plane=None, frames=FRAMES, pip=PIP,
             raw_mutate=None):
     with tempfile.TemporaryDirectory() as td:
@@ -182,14 +195,18 @@ def analyze(mutate_log=None, mutate_plane=None, frames=FRAMES, pip=PIP,
                               (W, H))
 
 
+# Failure codes of a report, in order.
 def codes(rep):
     return [entry["code"] for entry in rep["failures"]]
 
 
+# Direct-lighting validation tests.
 class DirectTests(unittest.TestCase):
+    # Asserts the report is valid.
     def assert_valid(self, rep):
         self.assertEqual(rep["status"], "valid", rep["failures"])
 
+    # Asserts the report is invalid and names the given failure code.
     def assert_failed(self, rep, code):
         self.assertEqual(rep["status"], "invalid", rep["failures"])
         self.assertIn(code, codes(rep), rep["failures"])
@@ -209,6 +226,8 @@ class DirectTests(unittest.TestCase):
             self.assertIsNone(view["first_failure"])
             self.assertEqual(view["over_001"], 0)
 
+    # The valid report carries the fixture size and every plane's byte
+    # counts per view.
     def test_positive_report_shape(self):
         rep = analyze()
         self.assert_valid(rep)
@@ -221,6 +240,7 @@ class DirectTests(unittest.TestCase):
 
     # ------------------------------------------------------------------ log side
     def test_missing_brdf(self):
+        # Deletes the LEVELBRDF 101 main line from the log.
         def drop(text):
             lines = text.splitlines()
             for i, line in enumerate(lines):
@@ -230,7 +250,10 @@ class DirectTests(unittest.TestCase):
             return "\n".join(lines) + "\n"
         self.assert_failed(analyze(mutate_log=drop), "brdf_missing")
 
+    # Zeroing the first direct response word (3f733333) fails as
+    # direct_mismatch.
     def test_changed_direct(self):
+        # Replaces the response word 3f733333 with 00000000.
         def flip(text):
             return text.replace("3f733333 3f000000 40800000",
                                 "00000000 3f000000 40800000", 1)
@@ -241,7 +264,9 @@ class DirectTests(unittest.TestCase):
         self.assertGreater(bad["over_001"], 0)
         self.assertIsNotNone(bad["first_failure"])
 
+    # Swapping the two LEVELLIGHTDATA chunks (0 and 16) breaks chunk order.
     def test_ordering_chunks_swapped(self):
+        # Exchanges the chunk-0 and chunk-16 data lines.
         def swap(text):
             lines = text.splitlines()
             data = [i for i, line in enumerate(lines)
@@ -252,29 +277,38 @@ class DirectTests(unittest.TestCase):
             return "\n".join(lines) + "\n"
         self.assert_failed(analyze(mutate_log=swap), "data_offset")
 
+    # Uppercasing a BRDF hex word fails as line_malformed.
     def test_malformed_brdf(self):
+        # Uppercases the first BRDF word.
         def upper(text):
             return text.replace("LEVELBRDF 101 main 3f733333",
                                 "LEVELBRDF 101 main 3F733333", 1)
         self.assert_failed(analyze(mutate_log=upper), "line_malformed")
 
+    # Flipping one bit of receipt word 40 breaks the digest.
     def test_digest_mismatch(self):
         words = view_words(7, "main")
         bad = f"{words[40]:08x}"
         good = f"{(words[40] ^ 0x1):08x}"
 
+        # Replaces word 40 with its value xor 1.
         def flip(text):
             self.assertIn(f" {bad} ", text)
             return text.replace(f" {bad} ", f" {good} ", 1)
         self.assert_failed(analyze(mutate_log=flip), "digest_mismatch")
 
+    # Changing the light summary counts (1 0 0 to 0 1 0) fails as
+    # light_count_mismatch.
     def test_summary_count_mismatch(self):
+        # Rewrites the LEVELLIGHT summary counts.
         def flip(text):
             return text.replace("LEVELLIGHT 101 main 1 0 0",
                                 "LEVELLIGHT 101 main 0 1 0", 1)
         self.assert_failed(analyze(mutate_log=flip), "light_count_mismatch")
 
+    # Duplicating the LEVELBRDF line is rejected.
     def test_duplicate_brdf(self):
+        # Inserts a copy of the LEVELBRDF line after itself.
         def dup(text):
             lines = text.splitlines()
             for i, line in enumerate(lines):
@@ -284,6 +318,7 @@ class DirectTests(unittest.TestCase):
             return "\n".join(lines) + "\n"
         self.assert_failed(analyze(mutate_log=dup), "brdf_duplicate")
 
+    # Sampling an extra pip view on play 8 fails as sampled_order.
     def test_sampled_order_extra_view(self):
         rep = analyze(frames=(7, 8), pip=(7, 8))
         self.assert_failed(rep, "sampled_order")
@@ -317,6 +352,8 @@ class DirectTests(unittest.TestCase):
             for value, want in zip(got, golden):
                 self.assertAlmostEqual(value, want, delta=1e-9)
 
+    # check_direct_words accepts the fixture words, and a response with
+    # z=11 (outside the range) is not good.
     def test_direct_words_boundaries(self):
         good, inactive = direct.check_direct_words(
             [W32(v) for v in RESP] + [W32(v) for v in SUNU])
@@ -336,7 +373,9 @@ class DirectTests(unittest.TestCase):
             [W32(v) for v in RESP] + [W32(0.6), W32(0.27), nan_bits, W32(0.0)])
         self.assertFalse(bad_nan)
 
+    # An all-zero LEVELBRDF (inactive) fails as direct_inactive.
     def test_inactive_brdf_rejected(self):
+        # Zeroes all eight BRDF words.
         def zero(text):
             return text.replace(brdf_line(101, "main"),
                                 f"LEVELBRDF 101 main {' '.join(['00000000'] * 8)}",
@@ -345,25 +384,32 @@ class DirectTests(unittest.TestCase):
 
     # ------------------------------------------------------------------ dump side
     def test_truncated_plane(self):
+        # Truncates f7/main.accum.raw by 8 bytes.
         def cut(root):
             path = root / "dump" / "f7" / "main.accum.raw"
             path.write_bytes(path.read_bytes()[:-8])
         self.assert_failed(analyze(raw_mutate=cut), "raw_size_mismatch")
 
+    # Deleting the f8 dump folder fails as frame_dir_missing.
     def test_missing_view(self):
+        # Removes the f8 directory.
         def drop(root):
             import shutil
             shutil.rmtree(root / "dump" / "f8")
         self.assert_failed(analyze(raw_mutate=drop), "frame_dir_missing")
 
+    # A zeroed accum plane fails as direct_mismatch with over_001 > 0.
     def test_zeroed_accum_fails(self):
+        # Zeroes the whole accum plane.
         def zero(ids, pos, alb, acc):
             acc[:, :] = np.zeros_like(acc)
         rep = analyze(mutate_plane=zero)
         self.assert_failed(rep, "direct_mismatch")
         self.assertGreater(rep["totals"]["over_001"], 0)
 
+    # Copying f8's accum over f7's (stale plane) fails as direct_mismatch.
     def test_view_drift_stale_plane(self):
+        # Overwrites f7's accum with f8's bytes.
         def stale(root):
             src = root / "dump" / "f8" / "main.accum.raw"
             dst = root / "dump" / "f7" / "main.accum.raw"
@@ -375,7 +421,9 @@ class DirectTests(unittest.TestCase):
                if v.get("complete") and v["play"] == 7 and v["view"] == "main"]
         self.assertTrue(bad and bad[0]["over_001"] > 0)
 
+    # Zeroing every plane (no foreground) fails as no_foreground.
     def test_all_background_no_foreground(self):
+        # Zeroes ids, position, albedo and accum.
         def bg(ids, pos, alb, acc):
             ids[:] = np.zeros_like(ids)
             pos[:, :] = np.zeros_like(pos)
@@ -383,19 +431,26 @@ class DirectTests(unittest.TestCase):
             acc[:, :] = np.zeros_like(acc)
         self.assert_failed(analyze(mutate_plane=bg), "no_foreground")
 
+    # A nonzero accum alpha at (5,3) fails as accum_alpha_nonzero.
     def test_accum_alpha_nonzero(self):
+        # Sets accum alpha of texel (5,3) to 1.0.
         def alpha(ids, pos, alb, acc):
             acc[5, 3] = np.float16(1.0)
         self.assert_failed(analyze(mutate_plane=alpha), "accum_alpha_nonzero")
 
+    # An infinite accum value fails as nonfinite_accum.
     def test_nonfinite_accum(self):
+        # Sets one accum texel to infinity.
         def nan(ids, pos, alb, acc):
             acc[6, 0] = np.float16(np.inf)
         self.assert_failed(analyze(mutate_plane=nan), "nonfinite_accum")
 
+    # A predictor returning infinite sun values fails closed instead of
+    # comparing NaN accumulations.
     def test_nonfinite_predicted_fails_closed(self):
         real = direct._predict
 
+        # Wraps direct._predict with infinite sun output.
         def broken(*args, **kwargs):
             sun, local = real(*args, **kwargs)
             sun[:] = np.inf
@@ -412,9 +467,11 @@ class DirectTests(unittest.TestCase):
                 direct._predict = real
         self.assert_failed(rep, "nonfinite_predicted")
 
+    # Scaling specular by pi (wrong specular factor) is detected.
     def test_specular_pi_fails(self):
         words = view_words(7, "main")
 
+        # Recomputes accum with the specular term scaled wrongly.
         def scale(ids, pos, alb, acc):
             gb = pos.astype(np.float64)
             ab = alb.astype(np.float64) / 255.0
@@ -452,6 +509,7 @@ class DirectTests(unittest.TestCase):
                                           "--frames", "7,8", "--pip", "8",
                                           "--size", f"{W}x{H}"]), 1)
 
+    # --pip outside --frames is a usage error (exit 2).
     def test_pip_subset_usage(self):
         self.assertEqual(direct.main(["--log", "x", "--dump", "y",
                                       "--frames", "7", "--pip", "8",

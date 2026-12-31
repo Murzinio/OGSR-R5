@@ -158,6 +158,7 @@ def parse_data_chunk(tokens):
     return row
 
 
+# Reinterprets uint32 words as little-endian float32 values.
 def _f32_words(words):
     return np.array(words, dtype="<u4").view("<f4")
 
@@ -172,6 +173,7 @@ def _pn_factor(lod):
 class Block:
     """One accepted LEVELIVE view row and the rows that follow it."""
 
+    # One LEVELBRDF block: its log row, parsed models per kind and cuts.
     def __init__(self, row, index):
         self.row = row
         self.index = index
@@ -189,6 +191,7 @@ class Block:
         self.pn_seen = False
         self.broken = False
 
+    # Human-readable target name: device, view and play of the row.
     def target(self):
         row = self.row
         return f"dev {row['dev']} {row['view']} (play {row['play']})"
@@ -314,6 +317,8 @@ def scan_log(path, frames, rep, allow_pn):
     return views, models_out, brdfs, cuts, pn, hands, light
 
 
+# Parses one LEVELBRDF row into the block; a malformed row fails the
+# block instead of raising.
 def _accept_brdf(tokens, where, block, frameset, rep):
     try:
         row = direct.parse_brdf_row(tokens)
@@ -341,6 +346,7 @@ def _accept_brdf(tokens, where, block, frameset, rep):
     block.brdf = row
 
 
+# Parses one model row into the block; malformed rows fail the block.
 def _accept_model(tokens, where, block, frameset, rep):
     try:
         row = models.parse_model_row(tokens)
@@ -400,6 +406,7 @@ def _accept_model(tokens, where, block, frameset, rep):
     block.models[kind].append(row)
 
 
+# Parses one cut row into the block; malformed rows fail the block.
 def _accept_cut(tokens, where, block, frameset, rep):
     try:
         row = models.parse_cut_row(tokens)
@@ -439,6 +446,8 @@ def _accept_cut(tokens, where, block, frameset, rep):
     block.cuts.append(row)
 
 
+# Accepts a LEVELMODELPN row, or fails it in the pre-PN control log
+# where PN rows are not allowed yet.
 def _accept_pn(tokens, where, block, frameset, allow_pn, rep):
     if not allow_pn:
         rep.fail("pn_in_control",
@@ -500,6 +509,7 @@ def _accept_pn(tokens, where, block, frameset, allow_pn, rep):
     block.pn.append(row)
 
 
+# Parses one hands row into the block; malformed rows fail the block.
 def _accept_hands(tokens, where, block, rep):
     try:
         row = parse_hands_row(tokens)
@@ -521,6 +531,7 @@ def _accept_hands(tokens, where, block, rep):
     block.hands = row
 
 
+# Parses one data chunk into the block; malformed rows fail the block.
 def _accept_data(tokens, where, block, frameset, rep):
     try:
         row = parse_data_chunk(tokens)
@@ -555,6 +566,8 @@ def _accept_data(tokens, where, block, frameset, rep):
     block.light.extend(row["words"])
 
 
+# Closes a block: requires its BRDF row, then publishes its models;
+# blocks outside the frame set or already broken are dropped.
 def _finalize_block(block, frameset, models_out, brdfs, cuts, pn, hands, light, rep):
     if block.row["play"] not in frameset or block.broken:
         return
@@ -649,6 +662,8 @@ def _pn_masks(pre_ids, post_ids, pn_rows):
                              if row["kind"] == kind})
                for kind in models.KINDS}
 
+    # Boolean mask of ids belonging to one model kind (hands: id >= tag,
+    # other kinds: the kind's tag range).
     def mask_for(ids):
         mask = np.zeros(ids.shape, dtype=bool)
         for index, kind in enumerate(models.KINDS):

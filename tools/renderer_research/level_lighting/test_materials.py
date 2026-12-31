@@ -35,18 +35,22 @@ VP16 = " ".join(["00000000"] * 16)
 PREFIX = "[14.12.26 00:00:00.000] [1234] "
 
 
+# Writes log text as UTF-8 bytes.
 def write_log(path, text):
     Path(path).write_bytes(text.encode("utf-8"))
 
 
+# Reads log bytes back as text.
 def read_log(path):
     return Path(path).read_bytes().decode("utf-8")
 
 
+# Float value as its 8-hex float32 bit pattern.
 def mhex(value):
     return f"{struct.unpack('<I', struct.pack('<f', float(value)))[0]:08x}"
 
 
+# Float value of 16 FP16 bits.
 def half_to_float(bits):
     return struct.unpack("<e", struct.pack("<H", bits))[0]
 
@@ -67,19 +71,23 @@ def half_for_q(q):
     raise AssertionError(f"no half encodes nibble {q}")
 
 
+# R4 material factor quantization: float32 value times 23.25, low 5 bits.
 def factor_q(value):
     m32 = np.float32(value)
     return int(m32 * np.float32(23.25)) & 31
 
 
+# Issued rows as ASCII text, one row per line.
 def issued_bytes(rows):
     return "".join(" ".join(str(v) for v in row) + "\n" for row in rows).encode("ascii")
 
 
+# Writes issued rows to path.
 def write_issued(path, rows):
     Path(path).write_bytes(issued_bytes(rows))
 
 
+# Dense issued rows for the visuals (ordinal, visual, 100+ordinal, ...).
 def issued_rows(visuals):
     rows = []
     for ordinal, visual in enumerate(visuals):
@@ -87,6 +95,8 @@ def issued_rows(visuals):
     return rows
 
 
+# One LEVELLIVE view block, with optional LEVELLIGHT and LEVELGBMAT
+# word chunks of 16.
 def view_block(dev, play, view, draws, digest, words, light=True, gbmat=True):
     lines = [f"LEVELIVE view {dev} {play} {view} 15 7 {W} {H} {draws} {digest} {VP16}"]
     if light:
@@ -99,6 +109,7 @@ def view_block(dev, play, view, draws, digest, words, light=True, gbmat=True):
     return lines
 
 
+# Full log text: every block's lines with the log prefix and CRLF.
 def render_log(blocks, extra=()):
     lines = list(extra)
     for block in blocks:
@@ -106,6 +117,7 @@ def render_log(blocks, extra=()):
     return "".join(PREFIX + line + "\r\n" for line in lines)
 
 
+# Static id raw bytes: 0 first, high_id second, pattern after that.
 def id_bytes(visuals, static="cycle", high_id=0x90000001):
     ids = []
     for i in range(PIX):
@@ -120,6 +132,7 @@ def id_bytes(visuals, static="cycle", high_id=0x90000001):
     return struct.pack(f"<{PIX}I", *ids)
 
 
+# Position raw bytes with the per-visual factor LUT in the halves.
 def position_bytes(visuals, words, mutate_pixel=None, mutate_half=0x3C00):
     lut = {visual: factor_q(words[i % len(words)]) for i, visual in enumerate(visuals)}
     halves = []
@@ -140,6 +153,8 @@ def position_bytes(visuals, words, mutate_pixel=None, mutate_half=0x3C00):
 class Fixture:
     """One valid log+dump pair: play 1 main, play 2 pip+main, three draws."""
 
+    # Builds a complete materials fixture (log, dump, report) in root;
+    # mutate/static select the planted variant.
     def __init__(self, root, visuals=(3, 5, 9), words=(0.5, 1.0, 0.0),
                  mutate=None, static="cycle"):
         self.root = Path(root)
@@ -167,11 +182,14 @@ class Fixture:
         self.report = materials.analyze(str(self.log), str(self.dump), list(FRAMES),
                                         list(PIP), W, H)
 
+    # Failure codes of the fixture's report, in order.
     def codes(self):
         return [failure["code"] for failure in self.report["failures"]]
 
 
+# Materials log/dump validation tests.
 class MaterialsTest(unittest.TestCase):
+    # The default pair validates with three ok samples.
     def test_valid_pair_passes(self):
         with tempfile.TemporaryDirectory() as root:
             fix = Fixture(root)
@@ -183,6 +201,7 @@ class MaterialsTest(unittest.TestCase):
                 self.assertGreater(sample["static_pixels"], 0)
             self.assertEqual(fix.report["parity_claimed"], False)
 
+    # Twenty draws in two GBMAT chunks still validate.
     def test_valid_twenty_draws_two_chunks(self):
         with tempfile.TemporaryDirectory() as root:
             visuals = list(range(20))
@@ -191,6 +210,7 @@ class MaterialsTest(unittest.TestCase):
             self.assertEqual(fix.report["status"], "valid", fix.report["failures"])
             self.assertEqual(fix.report["samples"][0]["draws"], 20)
 
+    # CLI writes the report file and exits 0 on the valid pair.
     def test_cli_exit_zero_and_output_file(self):
         with tempfile.TemporaryDirectory() as root:
             fix = Fixture(root)
@@ -202,6 +222,7 @@ class MaterialsTest(unittest.TestCase):
             import json
             self.assertEqual(json.loads(out.read_text())["status"], "valid")
 
+    # Bad --frames/--pip values exit 2 without validating.
     def test_cli_bad_args_exit_two(self):
         with tempfile.TemporaryDirectory() as root:
             fix = Fixture(root)
@@ -211,6 +232,7 @@ class MaterialsTest(unittest.TestCase):
             self.assertEqual(materials.main(base + ["--frames", "1,2", "--pip", "3"]), 2)
             self.assertEqual(materials.main(base + ["--frames", "1,1"]), 2)
 
+    # A mutated material pixel makes the CLI exit 1.
     def test_cli_invalid_exit_one(self):
         with tempfile.TemporaryDirectory() as root:
             fix = Fixture(root, mutate={"mutate_pixel": 5})
@@ -219,6 +241,7 @@ class MaterialsTest(unittest.TestCase):
                                    "--size", f"{W}x{H}"])
             self.assertEqual(code, 1)
 
+    # Removing the LEVELGBMAT 30 main lines is rejected.
     def test_missing_gbmat_rejected(self):
         with tempfile.TemporaryDirectory() as root:
             fix = Fixture(root)
@@ -228,6 +251,7 @@ class MaterialsTest(unittest.TestCase):
             rep = materials.analyze(str(fix.log), str(fix.dump), [1, 2], [2], W, H)
             self.assertIn("data_missing", [f["code"] for f in rep["failures"]])
 
+    # A GBMAT block for an unsampled play (40/9) is rejected.
     def test_gbmat_on_unsampled_play_rejected(self):
         with tempfile.TemporaryDirectory() as root:
             fix = Fixture(root)
@@ -240,6 +264,7 @@ class MaterialsTest(unittest.TestCase):
             rep = materials.analyze(str(fix.log), str(fix.dump), [1, 2], [2], W, H)
             self.assertIn("data_unexpected", [f["code"] for f in rep["failures"]])
 
+    # GBMAT words before the LEVELLIGHT line are rejected (order matters).
     def test_gbmat_before_light_rejected(self):
         with tempfile.TemporaryDirectory() as root:
             fix = Fixture(root)
@@ -250,6 +275,7 @@ class MaterialsTest(unittest.TestCase):
             rep = materials.analyze(str(fix.log), str(fix.dump), [1, 2], [2], W, H)
             self.assertIn("data_before_summary", [f["code"] for f in rep["failures"]])
 
+    # Removing the LEVELLIGHT 30 main line is rejected.
     def test_light_missing_rejected(self):
         with tempfile.TemporaryDirectory() as root:
             fix = Fixture(root)
@@ -260,6 +286,7 @@ class MaterialsTest(unittest.TestCase):
             codes = [f["code"] for f in rep["failures"]]
             self.assertTrue("data_before_summary" in codes or "light_missing" in codes)
 
+    # Changing a GBMAT chunk offset 16 to 15 is rejected.
     def test_bad_offset_rejected(self):
         with tempfile.TemporaryDirectory() as root:
             visuals = list(range(20))
@@ -269,6 +296,7 @@ class MaterialsTest(unittest.TestCase):
             rep = materials.analyze(str(fix.log), str(fix.dump), [1, 2], [2], W, H)
             self.assertIn("data_offset", [f["code"] for f in rep["failures"]])
 
+    # A short GBMAT chunk that is not the last chunk is rejected.
     def test_short_not_last_rejected(self):
         with tempfile.TemporaryDirectory() as root:
             visuals = list(range(20))
@@ -285,6 +313,7 @@ class MaterialsTest(unittest.TestCase):
             rep = materials.analyze(str(fix.log), str(fix.dump), [1, 2], [2], W, H)
             self.assertIn("data_short_not_last", [f["code"] for f in rep["failures"]])
 
+    # An uppercase hex material word is rejected (canonical lowercase).
     def test_uppercase_word_rejected(self):
         with tempfile.TemporaryDirectory() as root:
             fix = Fixture(root)
@@ -295,11 +324,13 @@ class MaterialsTest(unittest.TestCase):
             codes = [f["code"] for f in rep["failures"]]
             self.assertTrue("line_malformed" in codes or "data_count_mismatch" in codes)
 
+    # Two material words for three draws fail as data_count_mismatch.
     def test_count_mismatch_rejected(self):
         with tempfile.TemporaryDirectory() as root:
             fix = Fixture(root, words=(0.5, 1.0))
             self.assertIn("data_count_mismatch", fix.codes())
 
+    # Rewriting issued row 0 breaks the row digest check.
     def test_digest_mismatch_rejected(self):
         with tempfile.TemporaryDirectory() as root:
             fix = Fixture(root)
@@ -310,6 +341,7 @@ class MaterialsTest(unittest.TestCase):
             self.assertIn("digest_recompute_mismatch",
                           [f["code"] for f in rep["failures"]])
 
+    # Issued rows shortened to two break the receipt count/digest.
     def test_receipt_count_mismatch_rejected(self):
         with tempfile.TemporaryDirectory() as root:
             fix = Fixture(root)
@@ -324,6 +356,7 @@ class MaterialsTest(unittest.TestCase):
             self.assertIn("receipt_count_mismatch",
                           [f["code"] for f in rep["failures"]])
 
+    # A static id pointing past the issued rows (999) is unresolved.
     def test_unresolved_static_id_rejected(self):
         with tempfile.TemporaryDirectory() as root:
             fix = Fixture(root)
@@ -334,6 +367,7 @@ class MaterialsTest(unittest.TestCase):
             self.assertIn("unresolved_static_id",
                           [f["code"] for f in rep["failures"]])
 
+    # Two rows for visual 3 make the visual ambiguous and are rejected.
     def test_ambiguous_visual_rejected(self):
         with tempfile.TemporaryDirectory() as root:
             fix = Fixture(root)
@@ -348,24 +382,28 @@ class MaterialsTest(unittest.TestCase):
             rep = materials.analyze(str(fix.log), str(fix.dump), [1, 2], [2], W, H)
             self.assertIn("ambiguous_visual", [f["code"] for f in rep["failures"]])
 
+    # Mutating pixel 5 fails as corrupt_material.
     def test_corrupt_pixel_rejected(self):
         with tempfile.TemporaryDirectory() as root:
             fix = Fixture(root, mutate={"mutate_pixel": 5})
             self.assertIn("corrupt_material", fix.codes())
             self.assertEqual(fix.report["status"], "invalid")
 
+    # Three equal words (0.5) match after rotation: rotated_words_match.
     def test_rotated_words_match_rejected(self):
         with tempfile.TemporaryDirectory() as root:
             fix = Fixture(root, words=(0.5, 0.5, 0.5))
             self.assertEqual(fix.report["status"], "invalid")
             self.assertIn("rotated_words_match", fix.codes())
 
+    # All-zero material words fail as all_zero_material.
     def test_all_zero_material_rejected(self):
         with tempfile.TemporaryDirectory() as root:
             fix = Fixture(root, words=(0.0, 0.0, 0.0))
             self.assertEqual(fix.report["status"], "invalid")
             self.assertIn("all_zero_material", fix.codes())
 
+    # A NaN factor word (7fc00000) fails as material_nonfinite.
     def test_nonfinite_factor_rejected(self):
         with tempfile.TemporaryDirectory() as root:
             fix = Fixture(root)
@@ -374,6 +412,7 @@ class MaterialsTest(unittest.TestCase):
             rep = materials.analyze(str(fix.log), str(fix.dump), [1, 2], [2], W, H)
             self.assertIn("material_nonfinite", [f["code"] for f in rep["failures"]])
 
+    # A factor of 2.0 (above the allowed range) is rejected.
     def test_out_of_range_factor_rejected(self):
         with tempfile.TemporaryDirectory() as root:
             fix = Fixture(root)
@@ -382,12 +421,14 @@ class MaterialsTest(unittest.TestCase):
             rep = materials.analyze(str(fix.log), str(fix.dump), [1, 2], [2], W, H)
             self.assertIn("material_out_of_range", [f["code"] for f in rep["failures"]])
 
+    # A fixture with no static pixels fails as no_static_pixels.
     def test_no_static_pixels_rejected(self):
         with tempfile.TemporaryDirectory() as root:
             fix = Fixture(root, static="none")
             self.assertEqual(fix.report["status"], "invalid")
             self.assertIn("no_static_pixels", fix.codes())
 
+    # Swapping the first two view blocks breaks the view sequence.
     def test_view_sequence_rejected(self):
         with tempfile.TemporaryDirectory() as root:
             fix = Fixture(root)
@@ -397,6 +438,7 @@ class MaterialsTest(unittest.TestCase):
             codes = [f["code"] for f in rep["failures"]]
             self.assertTrue("pair_view_sequence" in codes or "view_order" in codes)
 
+    # Truncating main.id.raw by 4 bytes breaks the raw size check.
     def test_raw_size_mismatch_rejected(self):
         with tempfile.TemporaryDirectory() as root:
             fix = Fixture(root)
@@ -405,6 +447,7 @@ class MaterialsTest(unittest.TestCase):
             rep = materials.analyze(str(fix.log), str(fix.dump), [1, 2], [2], W, H)
             self.assertIn("raw_size_mismatch", [f["code"] for f in rep["failures"]])
 
+    # Reporting width W+8 in the view line breaks the size check.
     def test_size_mismatch_rejected(self):
         with tempfile.TemporaryDirectory() as root:
             fix = Fixture(root)
@@ -413,6 +456,7 @@ class MaterialsTest(unittest.TestCase):
             rep = materials.analyze(str(fix.log), str(fix.dump), [1, 2], [2], W, H)
             self.assertIn("size_mismatch", [f["code"] for f in rep["failures"]])
 
+    # An appended LEVELGBMAT error row fails as marker_error.
     def test_error_row_rejected(self):
         with tempfile.TemporaryDirectory() as root:
             fix = Fixture(root)
@@ -420,6 +464,7 @@ class MaterialsTest(unittest.TestCase):
             rep = materials.analyze(str(fix.log), str(fix.dump), [1, 2], [2], W, H)
             self.assertIn("marker_error", [f["code"] for f in rep["failures"]])
 
+    # An extra f9 frame directory fails as extra_frame.
     def test_extra_frame_rejected(self):
         with tempfile.TemporaryDirectory() as root:
             fix = Fixture(root)
@@ -427,6 +472,7 @@ class MaterialsTest(unittest.TestCase):
             rep = materials.analyze(str(fix.log), str(fix.dump), [1, 2], [2], W, H)
             self.assertIn("extra_frame", [f["code"] for f in rep["failures"]])
 
+    # CRLF line endings in an issued file are rejected (LF only).
     def test_issued_crlf_rejected(self):
         with tempfile.TemporaryDirectory() as root:
             fix = Fixture(root)
@@ -435,6 +481,7 @@ class MaterialsTest(unittest.TestCase):
             rep = materials.analyze(str(fix.log), str(fix.dump), [1, 2], [2], W, H)
             self.assertIn("issued_malformed", [f["code"] for f in rep["failures"]])
 
+    # An issued row renumbered to ordinal 5 is not dense and is rejected.
     def test_issued_non_dense_rejected(self):
         with tempfile.TemporaryDirectory() as root:
             fix = Fixture(root)
@@ -450,6 +497,7 @@ class MaterialsTest(unittest.TestCase):
             self.assertIn("issued_non_dense_ordinal",
                           [f["code"] for f in rep["failures"]])
 
+    # A symlinked raw file is rejected instead of followed.
     def test_symlink_raw_rejected(self):
         with tempfile.TemporaryDirectory() as root:
             fix = Fixture(root)
