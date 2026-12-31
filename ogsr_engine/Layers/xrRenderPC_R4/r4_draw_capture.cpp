@@ -468,8 +468,9 @@ void begin(unsigned frame, bool pip) {
 void graph(bool dynamic) {
     liveTapGraph(dynamic);
     if (!active) return;
-    if (!inView || inGraph || inLeaf || scopeCount >= 4 ||
-        (scopeCount % 2 != static_cast<unsigned>(dynamic))) { fail("graph_state"); return; }
+    // The main view submits the static graph first and the dynamic graph second.
+    if (!inView || inGraph || inLeaf || scopeCount >= 2 ||
+        scopeCount != static_cast<unsigned>(dynamic)) { fail("graph_state"); return; }
     scopes[scopeCount].first = recordCount;
     ++scopeCount; inGraph = true;
 }

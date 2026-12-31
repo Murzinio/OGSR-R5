@@ -27,6 +27,7 @@ R4 frozen draw cleanup documented by GPT-6.2 Sol (gpt-6.2-sol), 31 December 2026
 | Change | File | Why |
 |---|---|---|
 | R4 frozen draw capture uses the main view | `ogsr_engine/Layers/xrRenderPC_R4/r4_freeze_bridge.cpp`, `ogsr_engine/Layers/xrRenderPC_R4/r4.cpp` | DX12 captures generic indexed draws and the fullscreen lighting draw from the original renderer. The fork's PiP capture and lens shader probes depended on scope passes that were removed. |
+| R4 frozen draw graph bound | `ogsr_engine/Layers/xrRenderPC_R4/r4_draw_capture.cpp` | Accept the main view's static graph followed by its dynamic graph, matching Vulkan. Reject any third graph before indexing the two capture slots. |
 
 ## Left out
 
