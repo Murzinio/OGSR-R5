@@ -27,7 +27,7 @@ static_assert(sizeof(Constants) == 176,
 static_assert(sizeof(Constants) / sizeof(std::uint32_t) == 44,
     "forward root constants must fit in sixty 32-bit words");
 
-// Forward pass shader text.
+// Vertex, plane and preserve passes for the forward path.
 inline constexpr char source[] = R"(
 cbuffer ForwardConstants : register(b0)
 {

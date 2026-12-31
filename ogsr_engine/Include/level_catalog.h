@@ -96,14 +96,14 @@ struct Fnv1a64 {
     }
 };
 
-// One slide-window run into the index buffer.
+// Offset and triangle/vertex counts of one slide window.
 struct SlideWindow {
     uint32_t offset = 0;
     uint16_t num_tris = 0;
     uint16_t num_verts = 0;
 };
 
-// Loader record for one vertex buffer.
+// One vertex buffer with its layout and hashes.
 struct VertexBufferMeta {
     level_geometry::VertexLayout layout{};
     uint32_t byteSize = 0;
@@ -113,7 +113,7 @@ struct VertexBufferMeta {
     bool hasVerifiedHash = false;
 };
 
-// Loader record for one index buffer.
+// One index buffer with its count and hashes.
 struct IndexBufferMeta {
     uint32_t indexCount = 0;
     uint32_t byteSize = 0;
@@ -122,14 +122,14 @@ struct IndexBufferMeta {
     bool hasVerifiedHash = false;
 };
 
-// One draw window into a buffer pair.
+// Buffer reference plus its window range.
 struct GeometryEntry {
     level_geometry::GeometryRef ref{};
     uint32_t windowBegin = 0;
     uint32_t windowCount = 0;
 };
 
-// Loader record for one visual.
+// One visual with its shader and geometry windows.
 struct VisualEntry {
     uint32_t levelIndex = level_geometry::unknown;
     uint32_t type = level_geometry::unknown;
@@ -138,7 +138,7 @@ struct VisualEntry {
     GeometryEntry alternate{};
 };
 
-// The in-memory level catalog.
+// All loader tables for one level, sealed by finalize().
 struct Catalog {
     bool active = false;
     bool nativeMode = false;
@@ -625,7 +625,7 @@ struct Catalog {
     }
 };
 
-// The process-wide catalog singleton.
+// The single catalog shared by producer, adapters and observer.
 inline Catalog& instance() {
     static Catalog s_catalog;
     return s_catalog;

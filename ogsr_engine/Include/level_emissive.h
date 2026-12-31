@@ -80,7 +80,7 @@ inline bool validDetector(const Detector& d) {
     return std::isfinite(d.numbersOn) && std::isfinite(d.number) && std::isfinite(d.time) && d.reserved == 0.f;
 }
 
-// One lamp or emissive draw.
+// One classified draw with its geometry and surface images.
 struct Draw {
     Mode mode{};
     level_shadow_model::Draw geometry{};
@@ -89,7 +89,7 @@ struct Draw {
     std::shared_ptr<const level_model_surface::Image> numbers{}; // Detector3 only
 };
 
-// Lamp and emissive draw stream for one view.
+// Active flag, generation, affects and draws for one view.
 struct Stream {
     bool active = false;
     std::uint32_t generation = 0;
@@ -101,7 +101,7 @@ struct Stream {
 
 inline constexpr float kHudMaxDepth = 0.02f; // R4 rmNear
 
-// Draw cap per stream.
+// Maximum draws validated in one stream.
 inline constexpr std::uint32_t kMaxDraws = 4096u;
 
 // Exact-name classification of one deferred VS/PS pairing for a mesh with
