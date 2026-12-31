@@ -1,5 +1,7 @@
 # R5 DX12 N0: overflow of sections 4 and 5
 
+[Evidence](../EVIDENCE.md)
+
 Author: Claude Sonnet 5.6 (claude-sonnet-5-6), checked by Claude Opus 5.6. 24 December 2026.
 Publication adaptation — GPT-6.2 Sol (Codex) · AI-Model: gpt-6.2-sol
 Source: [N0_CORDON.md](https://github.com/Murzinio/OGSR-R5/blob/8dcacd8657a1213a164e18bab9aaa69302b977c0/docs/renderer/native/N0_CORDON.md) and [DX12_NATIVE_CHECKPOINT.md](https://github.com/Murzinio/OGSR-R5/blob/d1c6ee9f0a0a7d06797d5258eb9e679705209751/docs/DX12_NATIVE_CHECKPOINT.md) at `d1c6ee9f0`.
@@ -33,10 +35,34 @@ Companion page: [N0.md](N0.md).
 ## Further failures (section 5)
 - M/N: two extra draws (744, 156 indices), the crow; fixed by per-object crow flight and animation seeds.
 
-## Added from the keyword pass over [N0_CORDON.md](https://github.com/Murzinio/OGSR-R5/blob/8dcacd8657a1213a164e18bab9aaa69302b977c0/docs/renderer/native/N0_CORDON.md) (line numbers)
+## Additional reference controls
 - Module presence alone cannot prove device creation (33).
 - Shadow totals count submissions, including accumulation and unsupported draws, not unique objects; neither view had native credit (55).
 - The D/E and F/G diagnostic comparisons skipped the slow FNV recheck (68).
 - A transient upload offset can change between runs (70).
 - Sorted items without object or model metadata keep explicit unknowns (126).
 - The 510 dynamic shadow submissions are labelled `missing` because they lack a static leaf (235).
+
+## Rejected R4 controls and capture boundaries
+
+The level-container census covered normal and alternate geometry streams. It did not describe dynamic, particle, detail or UI vertex streams. A shader-table index identified source data without establishing which material permutation bound at submission. [N0 CORDON](https://github.com/Murzinio/OGSR-R5/blob/8dcacd8657a1213a164e18bab9aaa69302b977c0/docs/renderer/native/N0_CORDON.md#L16-L28)
+
+The rejected `6018b0b42` pair counted shadow submissions, including accumulation and unsupported draws, rather than distinct objects. Fallbacks were outside the diagnostic snapshot subset. Neither view earned native coverage. Within each run, main TAA reproduced the saved history and carried frame 250 to 251 byte for byte, even though the two launches disagreed on camera, weather and order. The pair was excluded from tolerance calibration and cross-renderer comparison. [N0 CORDON](https://github.com/Murzinio/OGSR-R5/blob/8dcacd8657a1213a164e18bab9aaa69302b977c0/docs/renderer/native/N0_CORDON.md#L38-L58) · [route manifest](https://github.com/Murzinio/OGSR-R5/blob/8dcacd8657a1213a164e18bab9aaa69302b977c0/docs/renderer/evidence/2026-12-13-n0-route.json)
+
+One fixed-clock pair had only 0.0058 mm of camera separation and crossed the portal on the same play frame, yet failed the dynamic and shadow checks. Both ordered pairs matched main and PiP static graph digests at frame 250 while all 78 image targets differed within each pair. The diagnostic comparison also skipped the slow FNV recheck. Neither pair belongs in tolerance calibration. Disk matches establish known geometry ranges. Instancing, dynamics and accumulation still need independent attribution, with unknown fallbacks kept in order. [N0 CORDON](https://github.com/Murzinio/OGSR-R5/blob/8dcacd8657a1213a164e18bab9aaa69302b977c0/docs/renderer/native/N0_CORDON.md#L59-L71)
+
+The pass trace counts backend render calls at the innermost scope. It excludes clears, copies, dispatches, direct API calls outside the backend and presentation. Deferred CPU recording order may change with scheduling, so cascade execution requires its own ledger. A named scope does not establish that the effect contributed pixels. During the failed F/G phase, main light visibility at frame 80 submitted 2 vs 42 calls. [N0 CORDON](https://github.com/Murzinio/OGSR-R5/blob/8dcacd8657a1213a164e18bab9aaa69302b977c0/docs/renderer/native/N0_CORDON.md#L72-L77)
+
+The ordinary-path smoke proved startup, completion and switch isolation with no diagnostic markers. It set no performance bound. The portable inventory rejected D/E on the main far cascade and F/G on several lists, and expected two deliberately unbound PiP velocity slots. [N0 CORDON](https://github.com/Murzinio/OGSR-R5/blob/8dcacd8657a1213a164e18bab9aaa69302b977c0/docs/renderer/native/N0_CORDON.md#L78-L83)
+
+The K/L level checker passed even though the main far cascade’s missing-leaf stream changed order at index 105. M/N diverged at the same index with two extra 744- and 156-index draws. The exact routes still matched, and only five of 78 raw targets matched between M and N despite smaller depth divergence than F/G. None of those pairs set tolerances. [N0 CORDON](https://github.com/Murzinio/OGSR-R5/blob/8dcacd8657a1213a164e18bab9aaa69302b977c0/docs/renderer/native/N0_CORDON.md#L98-L105) · [shadow controls](https://github.com/Murzinio/OGSR-R5/blob/8dcacd8657a1213a164e18bab9aaa69302b977c0/docs/renderer/evidence/2026-12-13-n0-shadow-controls.json)
+
+The draw-time layout audit counted 222 immediate-context screen draws outside both views. The 28-byte screen layout did not identify particular widgets. Equal strides can represent different layouts, and equivalent normalized `c4u8` inputs can come from different source declarations. Concurrent first-seen layout ordinals could differ, requiring content comparison. [N0 CORDON](https://github.com/Murzinio/OGSR-R5/blob/8dcacd8657a1213a164e18bab9aaa69302b977c0/docs/renderer/native/N0_CORDON.md#L114-L121) · [five-frame inventory](https://github.com/Murzinio/OGSR-R5/blob/8dcacd8657a1213a164e18bab9aaa69302b977c0/docs/renderer/evidence/2026-12-13-n0-layouts.json)
+
+## R4 workload and reproduction
+
+The reference particle seed could be shared by colocated equal effects and was suitable for correctness checking only. Matched recording order still left 14 transform differences in AA/AB and 21 changed main-depth pixels at each of plays 250 and 251 in AC/AD. AA/AB also had a one-code hemisphere-field difference in 459,272 G-buffer pixels, with 476,700 pixels different after UI composition. Neither pair qualified for tolerance calibration. [N0 CORDON](https://github.com/Murzinio/OGSR-R5/blob/8dcacd8657a1213a164e18bab9aaa69302b977c0/docs/renderer/native/N0_CORDON.md#L122-L129) · [four order controls](https://github.com/Murzinio/OGSR-R5/blob/8dcacd8657a1213a164e18bab9aaa69302b977c0/docs/renderer/evidence/2026-12-13-n0-order-controls.json)
+
+Three cross-pairs failed tree order even though pass counts and per-context order matched. Two shader groups exchanged positions. Sorting the emitted rows would have concealed the failure, and image tolerance did not override it. BA/BB additionally changed transforms at fixed identity and order, with attachment displacement of 10.2453 mm on owner 8455 and an unchanged root. The independent-clock launch validated only that clock mode. [N0 CORDON](https://github.com/Murzinio/OGSR-R5/blob/8dcacd8657a1213a164e18bab9aaa69302b977c0/docs/renderer/native/N0_CORDON.md#L144-L157) · [six sound-enabled runs](https://github.com/Murzinio/OGSR-R5/blob/8dcacd8657a1213a164e18bab9aaa69302b977c0/docs/renderer/evidence/2026-12-13-n0-tree-order.json)
+
+The accepted numerical comparison skipped the slower Python checksum loop only after a separate compiled reader verified every unpadded length and FNV-1a checksum. TAA continuity and old-matrix checks were within-launch controls. Raw capture reports are local records, not published. [N0 CORDON](https://github.com/Murzinio/OGSR-R5/blob/8dcacd8657a1213a164e18bab9aaa69302b977c0/docs/renderer/native/N0_CORDON.md#L181-L211) · [pinned inputs](https://github.com/Murzinio/OGSR-R5/blob/8dcacd8657a1213a164e18bab9aaa69302b977c0/docs/renderer/evidence/2026-12-13-n0-inputs.json) · [fixed-clock arguments](https://github.com/Murzinio/OGSR-R5/blob/8dcacd8657a1213a164e18bab9aaa69302b977c0/docs/renderer/evidence/2026-12-13-n0-reference-clock.json)
