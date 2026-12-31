@@ -54,6 +54,7 @@ uint64_t RefImageHash(const Image& img)
     return h;
 }
 
+// Test helper: image with the given id, size, format and mip chain.
 Image MakeImage(uint32_t id, uint32_t w, uint32_t h, Format fmt, std::vector<Mip>&& mips)
 {
     Image img{};
@@ -65,6 +66,7 @@ Image MakeImage(uint32_t id, uint32_t w, uint32_t h, Format fmt, std::vector<Mip
     return img;
 }
 
+// Test helper: mip level with the given size, data and pitches.
 Mip MakeMip(uint32_t w, uint32_t h, const uint8_t* data, size_t rowPitch, size_t slicePitch)
 {
     Mip m{};

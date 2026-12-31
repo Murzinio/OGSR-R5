@@ -26,6 +26,7 @@ using level_lighting::digest;
 constexpr uint64_t kRefOffsetBasis = 14695981039346656037ULL;
 constexpr uint64_t kRefPrime       = 1099511628211ULL;
 
+// Independent FNV-1a64 reference the digests must agree with.
 uint64_t RefFnv1a64(const void* data, size_t size)
 {
     uint64_t state = kRefOffsetBasis;
@@ -41,6 +42,7 @@ uint64_t RefFnv1a64(const void* data, size_t size)
     return state;
 }
 
+// Independent FNV-1a 64 reference folding in one little-endian word.
 inline void RefWord(uint64_t& s, uint32_t w)
 {
     for (int i = 0; i < 4; ++i)
@@ -50,6 +52,7 @@ inline void RefWord(uint64_t& s, uint32_t w)
     }
 }
 
+// Independent digest reference over receipt words.
 uint64_t RefDigest(const std::vector<uint32_t>& w)
 {
     uint64_t s = kRefOffsetBasis;
@@ -60,16 +63,19 @@ uint64_t RefDigest(const std::vector<uint32_t>& w)
     return s;
 }
 
+// Test helper: bit pattern of a float.
 inline uint32_t FB(float v)
 {
     return std::bit_cast<uint32_t>(v);
 }
 
+// Test helper: float with the given bit pattern.
 inline float BF(uint32_t b)
 {
     return std::bit_cast<float>(b);
 }
 
+// Test helper: identity view matrix.
 void MIdentity(float m[16])
 {
     for (int i = 0; i < 16; ++i)
@@ -79,6 +85,7 @@ void MIdentity(float m[16])
     m[0] = m[5] = m[10] = m[15] = 1.0f;
 }
 
+// Test helper: fixed projection matrix (near 1, far 100).
 void MProj(float m[16])
 {
     for (int i = 0; i < 16; ++i)
@@ -92,6 +99,7 @@ void MProj(float m[16])
     m[15] = 0.0f;
 }
 
+// Test helper: white point light with the R4 inverse-range factor.
 Light LPoint(float p[3], float r, uint32_t sh = 0)
 {
     Light L{};
@@ -105,6 +113,7 @@ Light LPoint(float p[3], float r, uint32_t sh = 0)
     return L;
 }
 
+// Test helper: white spot light with a normalized direction.
 Light LSpot(float p[3], float d[3], float r, float ch, uint32_t sh = 0)
 {
     Light L{};
@@ -127,6 +136,7 @@ Light LSpot(float p[3], float d[3], float r, float ch, uint32_t sh = 0)
     return L;
 }
 
+// Test helper: shadowed white omni light with a normalized direction.
 Light LOmni(float p[3], float d[3], float r, float ch)
 {
     Light L{};
@@ -149,6 +159,7 @@ Light LOmni(float p[3], float d[3], float r, float ch)
     return L;
 }
 
+// Test helper: active stream with identity view, fixed projection and unit sun.
 Stream Base(bool act = true, uint32_t gen = 1)
 {
     Stream s{};
@@ -169,6 +180,7 @@ Stream Base(bool act = true, uint32_t gen = 1)
     return s;
 }
 
+// Test helper: the tweak must fail validation.
 template <class F>
 void ExpectBad(F f, const char* d)
 {
@@ -179,6 +191,7 @@ void ExpectBad(F f, const char* d)
     (void)d;
 }
 
+// Test helper: expected receipt words for a stream.
 std::vector<uint32_t> ExpRec(const Stream& s)
 {
     std::vector<uint32_t> w;
@@ -241,18 +254,21 @@ std::vector<uint32_t> ExpRec(const Stream& s)
     return w;
 }
 
+// Test helper: runtime NaN value.
 float RuntimeNaN()
 {
     volatile float x = std::numeric_limits<float>::quiet_NaN();
     return x;
 }
 
+// Test helper: runtime infinity value.
 float RuntimeInf()
 {
     volatile float x = std::numeric_limits<float>::infinity();
     return x;
 }
 
+// Test helper: runtime negative-infinity value.
 float RuntimeNegInf()
 {
     volatile float x = -std::numeric_limits<float>::infinity();
@@ -903,6 +919,7 @@ TEST(LevelLighting, ColorAboveOnePreserved)
     CHECK(validate(s));
 }
 
+// Test helper: default direct light.
 level_lighting::Direct BaseDirect()
 {
     level_lighting::Direct d{};

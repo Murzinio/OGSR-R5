@@ -14,7 +14,7 @@
 
 namespace {
 
-TEST(LevelPointTransfer, DefaultsOnForLiveGradedMainWithExactOptOut) { // Point-raw defaults on; exact opt-out off.
+TEST(LevelPointTransfer, DefaultsOnForLiveGradedMainWithExactOptOut) { // Gated on live graded views; the L'0' token opts out.
     using namespace level_deferred;
     using level_view::mainParityRequested;
     CHECK(pointRawForView(mainParityRequested(L'\0', true), true, true));
