@@ -30,11 +30,14 @@ bool survey = false;
 std::vector<SurveyDraw> observations;
 Microsoft::WRL::ComPtr<ID3D11DeviceContext> surveyContext;
 
+// Releases retained render targets after capture completion or failure.
 void releaseOutputs() {
     for (auto& target : retainedTargets) target.Reset();
     retainedDepth.Reset();
 }
+// Fails the capture with reason, releases outputs and logs R4FREEZE error.
 void error(const char* reason) { done = true; releaseOutputs(); Msg("R4FREEZE error %s", reason); }
+// Reads a wide-char environment variable; empty when absent.
 std::wstring environment(const wchar_t* name) {
     DWORD size = r5_diag_gate::envW(name, nullptr, 0);
     if (!size) return {};
@@ -43,14 +46,17 @@ std::wstring environment(const wchar_t* name) {
     if (!length || length >= size) return {};
     result.resize(length); return result;
 }
+// True for drive-letter or UNC absolute paths.
 bool absolute(const std::wstring& p) {
     return (p.size() >= 3 && ((p[0] >= L'A' && p[0] <= L'Z') || (p[0] >= L'a' && p[0] <= L'z')) && p[1] == L':' && (p[2] == L'\\' || p[2] == L'/')) ||
         (p.size() >= 3 && p[0] == L'\\' && p[1] == L'\\' && p[2] != L'\\');
 }
+// Output path for the next capture, suffixed per capture index after the first.
 std::wstring capturePath() {
     return captured ? path + L"." + std::to_wstring(captured) : path;
 }
 }
+// Strict decimal parse into result; false on empty, non-digit or overflow.
 bool number(const std::wstring& value, unsigned& result) {
     if (value.empty()) return false;
     result = 0;
@@ -60,6 +66,7 @@ bool number(const std::wstring& value, unsigned& result) {
     }
     return true;
 }
+// Retains the first call's render targets and checks later calls bind the same ones.
 bool sameOutputs(ID3D11DeviceContext* context) {
     ID3D11RenderTargetView* raw[D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT]{};
     ID3D11DepthStencilView* depth = nullptr;
@@ -145,7 +152,7 @@ bool before(ID3D11DeviceContext* context, unsigned frame, unsigned ordinal, bool
 }
 void after(ID3D11DeviceContext* context) noexcept {
     if (survey) { context->End(observations.back().query.Get()); return; }
-    struct DrawReset { ~DrawReset() { draw = {}; } } reset;
+    struct DrawReset { ~DrawReset() { draw = {}; } } reset; // clears the pending draw on scope exit
     bool reserved = false;
     std::wstring output;
     try {

@@ -14,6 +14,7 @@
 
 namespace pipdlssg
 {
+// True when the F12 capture should be skipped (no present yet since the reset).
 // Native-only screenshots read the last presented image. Between a resize
 // (vid_restart) and the next present there is none, and the capture returns
 // E_UNEXPECTED. Skip F12 only for this known gap, not an E_UNEXPECTED
@@ -33,15 +34,18 @@ inline bool ExposureAfterReset(bool applied, unsigned sourceFrame, unsigned firs
     return applied && sourceFrame >= firstFrameAfterReset;
 }
 
+// True when the save thumbnail should be skipped (failed capture or no world frame since reset).
 inline bool SkipSaveThumbnail(bool gameSave, long captureResult, bool worldSinceReset = true)
 {
     return gameSave && (captureResult == static_cast<long>(0x8000FFFFu) || (captureResult >= 0 && !worldSinceReset));
 }
 
+// One PiP frustum observation plane (ABCD coefficients).
 struct PipFrustumPlane
 {
     float a = 0.f, b = 0.f, c = 0.f, d = 0.f;
 };
+// True when the console line carries token as a whole word.
 inline bool PipHasCommandToken(const char* line, const char* token)
 {
     if (!line || !token || !*token)

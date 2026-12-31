@@ -45,7 +45,9 @@ namespace r4hands {
 void begin(unsigned dev);
 // Narrow bracket around one hand part's item.pVisual->Render, control only.
 void leaf(dxRender_Visual* visual);
+// Closes the open hand leaf.
 void endLeaf();
+// Closes the view and logs the LEVELHANDSISSUE row (error row on failure, even when empty).
 void end();
 } // namespace r4hands
 
@@ -55,13 +57,16 @@ namespace r4rigid {
 void begin(std::uint32_t dev, bool pip);
 // Narrow bracket around one pass0 item.pVisual->Render call, control only.
 void leaf(IRenderable* object, dxRender_Visual* visual);
+// Closes the open rigid leaf.
 void endLeaf();
+// Closes the view and logs the LEVELRIGIDISSUE row (error row on failure).
 void end();
 // Immediate-context CBackend tap, called after state is applied and before
 // the actual indexed issuance (world is xforms.m_w, 16 floats), plus a
 // confirmation immediately after each real draw. Non-indexed draws confirm
 // through submitted() with no indexed() call.
 void indexed(unsigned baseV, unsigned startI, unsigned indexCount, unsigned countV, unsigned instCount, const float* world);
+// Confirms one real draw after issuance; non-indexed draws confirm here with no indexed() call.
 void submitted();
 // N6 M2 G: immediate-context palette capture from CSkeletonX::_Render,
 // called once per skin leaf immediately after its successful fill_array and

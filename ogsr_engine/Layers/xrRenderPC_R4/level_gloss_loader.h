@@ -130,7 +130,7 @@ inline std::string normalizeName(const char* text) {
 
 namespace detail {
 
-// Single-stage lookup outcome.
+// How a single-stage texture lookup failed.
 enum class StageError { None, Missing, Duplicate, Null, BadName };
 
 // Exactly one non-null texture must sit at the requested stage: anything else is
@@ -209,7 +209,7 @@ inline bool windTextures(const SPass* pass, uint32_t& waveStage, const CTexture*
     return matchesBindings({expected.data(), expectedCount}, {actual.data(), vertexCount});
 }
 
-// Gloss resolve failure class.
+// Which gloss resolve step failed.
 enum class ResolveError { None, Stage, Base, Scale, Binding };
 
 // Resolves one recognized pass into a binding. With appendNew, names absent

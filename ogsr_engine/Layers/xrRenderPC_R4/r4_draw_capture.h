@@ -43,19 +43,30 @@
 struct FloraVertData; // global engine instance payload; first 16 floats observed
 
 namespace r4draw {
+// True while frame is inside the selected capture window (60th main view or seg:still).
 bool selected(unsigned frame);
+// True while the stationary snapshot prerequisite for capture holds.
 bool snapshotEnabled();
 bool levelInventory(); // exact -r4_level_inventory with capture, stationary and snapshot
 void levelSelect(const r4level::Selection& s); // immediate context only
+// Frame-local id for a visual pointer; 0 when the visual was never registered this frame.
 unsigned objectId(const void* visual);
+// Opens a frame capture (pip selects the PiP view, otherwise main).
 void begin(unsigned frame, bool pip);
+// Opens a static (dynamic=false) or dynamic graph inside the open view.
 void graph(bool dynamic);
+// Closes the open graph.
 void endGraph();
+// Opens a visual/pass bracket; normal selects the eligible static path.
 void leaf(const void* visual, const void* pass, unsigned passIndex, bool normal);
+// Attaches the current static leaf's world-space visibility AABB (emitted as R4BOX with -r4_bounds).
 void leafBounds(float minX, float minY, float minZ, float maxX, float maxY, float maxZ);
+// True while -r4_bounds evidence is being collected for the open view.
 bool boundsEnabled();
+// Closes the open leaf bracket.
 void endLeaf();
 void dynamicLeaf(const r4dyninv::Begin& b); // narrow dynamic bracket; no-op unless capturing with -r4_level_inventory
+// Closes the narrow dynamic bracket.
 void endDynamicLeaf();
 // N4 M3 foliage: consume the instanced indexed()+submitted() evidence for the
 // tree draw FTreeVisual::DoRenderInstanced just issued; immediate context
@@ -68,19 +79,32 @@ void treePostRender(unsigned contextId, const void* visual, unsigned type, unsig
 // True only while the foliage issue observer is inside an observed static graph;
 // lets FTreeVisual gate the call-site treeSelection and payload work.
 bool treeIssueActive();
+// Confirms one draw issued inside the open graph.
 void submitted();
+// Records one indexed draw; true when captured. instances counts instanced draws (default non-instanced).
 bool indexed(const void* vb, const void* ib, const void* layout, unsigned stride, unsigned topology,
     unsigned baseV, unsigned startI, unsigned indexCount, bool instanced, unsigned instances = 0);
+// Binds a stationary snapshot handle to the open draw for replay emission.
 void attach(unsigned handle);
+// Exposes the next freezable draw (frame, ordinal, snapshot eligibility); false outside the freeze window.
 bool freezeCandidate(unsigned& frame, unsigned& ordinal, bool& eligible);
+// Arms the lighting-draw capture; immediate=false (or a repeat arm) fails the capture via rejectLight.
 void armLight(bool immediate);
+// Matches the armed lighting draw (triangle list, 3 non-indexed verts); false fails the capture via rejectLight.
 bool lightCandidate(unsigned& frame, unsigned topology, unsigned count, unsigned start, unsigned base, unsigned instances);
+// Drops a still-armed lighting draw and fails the capture via rejectLight.
 void disarmLight();
+// Records one non-indexed draw (always a fallback, never eligible).
 void nonIndexed();
+// Closes the open view; the frame must hold exactly two closed graphs.
 void finish();
+// Abandons the active capture and reports R4DRAW error cancelled.
 void cancel();
+// Closes the frame and emits the R4DRAW block for the main view.
 void endFrame();
+// Drops the one-shot capture and resets counters; the next -r4_draw_capture switch re-arms.
 void shutdown();
+// Replays the captured static draws into outView for level-view filtering; false with outError on mismatch.
 bool collectStaticLevelView(bool pip, level_view::View& outView, unsigned& outSourceCount,
     level_view::ExclusionCounts& outStats, std::string& outError);
 }

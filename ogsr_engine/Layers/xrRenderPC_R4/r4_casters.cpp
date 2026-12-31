@@ -61,12 +61,15 @@ std::atomic<unsigned> dynPoolCount;
 unsigned frame, playCount;
 bool started;
 const char* error;
+// Records the first failure on a context; later failures never overwrite it.
 void fail(Context& c, const char* reason) { if (!c.error) c.error = reason; }
 Context* get(unsigned ctx) { return ctx < contextLimit ? &contexts[ctx] : nullptr; }
+// Appends a record to a context; overflow fails the context instead of truncating.
 void add(Context& c, Record r) {
     if (c.count == recordLimit) { fail(c, "record_overflow"); return; }
     c.records[c.count++] = r;
 }
+// Drops all contexts, the dynamic pool and the frame state; the next prepare starts empty.
 void reset() {
     for (auto& c : contexts) {
         c.count = c.listCount = c.first = c.submissions = c.cascade = c.passIndex = 0;

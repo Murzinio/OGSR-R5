@@ -33,6 +33,7 @@ static_assert(sizeof(level_rigid::Vertex) == 24u, "level_rigid::Vertex must be 2
 static_assert(sizeof(level_rigid::Constants) == 208u, "level_rigid::Constants must be 208 bytes");
 static_assert(sizeof(level_rigid::Constants) % 16u == 0u, "level_rigid::Constants must be a D3D11 constant buffer");
 
+// Compiled rigid diagnostic pipeline: shaders, input layout and the per-draw constant buffer.
 struct Pipeline {
     ComPtr<ID3D11VertexShader> vs;
     ComPtr<ID3D11PixelShader> ps;
@@ -40,6 +41,7 @@ struct Pipeline {
     ComPtr<ID3D11Buffer> constantBuffer; // dynamic 208-byte b0, rewritten per draw
 };
 
+// Checks one cbuffer variable against its expected offset and size; false logs a LEVELDRAW error.
 inline bool checkConstantsVar(
     ID3D11ShaderReflectionConstantBuffer* cb,
     const char* name,
@@ -166,6 +168,7 @@ inline bool validateReflection(ID3DBlob* vsBlob, ID3DBlob* psBlob) {
     return true;
 }
 
+// Compiles the frozen rigid shader, validates its reflection contract and creates the pipeline; false logs a LEVELDRAW error.
 inline bool createPipeline(ID3D11Device* device, Pipeline& out) {
     constexpr UINT compileFlags = D3DCOMPILE_ENABLE_STRICTNESS | D3DCOMPILE_OPTIMIZATION_LEVEL3;
     const size_t sourceLen = sizeof(level_rigid::source) - 1u;

@@ -36,6 +36,7 @@ namespace detail {
 
 using Microsoft::WRL::ComPtr;
 
+// Reserved diagnostic surface store: preallocated textures/views plus the shared sampler.
 struct Factory {
     ID3D11Device* device = nullptr; // borrowed; HW owns the device for the level lifetime
     std::vector<ComPtr<ID3D11Texture2D>> textures;
@@ -46,6 +47,7 @@ struct Factory {
     bool active = false;
 };
 
+// Process-wide surface factory.
 inline Factory& factory() {
     static Factory s_factory;
     return s_factory;
@@ -230,11 +232,13 @@ inline bool active() {
     return detail::factory().active;
 }
 
+// True when the factory is active and every reserved image has been uploaded (draws may bind).
 inline bool complete() {
     const detail::Factory& f = detail::factory();
     return f.active && f.uploaded == f.count;
 }
 
+// Shader view for reserved image id; null when inactive or out of range.
 inline ID3D11ShaderResourceView* srv(uint32_t id) {
     const detail::Factory& f = detail::factory();
     if (!f.active || id >= f.count)
@@ -242,6 +246,7 @@ inline ID3D11ShaderResourceView* srv(uint32_t id) {
     return f.views[id].Get();
 }
 
+// Shared sampler for the reserved images; null when inactive.
 inline ID3D11SamplerState* sampler() {
     const detail::Factory& f = detail::factory();
     return f.active ? f.sampler.Get() : nullptr;

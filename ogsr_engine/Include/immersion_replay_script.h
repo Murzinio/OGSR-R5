@@ -13,8 +13,10 @@
 
 namespace immersion_replay
 {
+// Replay script commands: input actions, mouse moves, markers, console lines and run controls.
 enum class Op { Console, Wait, Mouse, MouseSmooth, Down, Up, Marker, Quit };
 
+// One parsed script command: opcode, source line and per-op payload.
 struct Command
 {
     Op op{};
@@ -25,6 +27,7 @@ struct Command
     unsigned line{};
 };
 
+// One parsed replay script: commands plus fixed-step and marker options.
 struct Script
 {
     double fixedDt{};
@@ -32,6 +35,7 @@ struct Script
     std::vector<Command> commands;
 };
 
+// Returns the view without leading/trailing ASCII whitespace.
 inline std::string_view Trim(std::string_view text)
 {
     const auto first = text.find_first_not_of(" \t\r\n");
@@ -40,6 +44,7 @@ inline std::string_view Trim(std::string_view text)
     return text.substr(first, text.find_last_not_of(" \t\r\n") - first + 1);
 }
 
+// Splits the leading whitespace-delimited word off text; empty when exhausted.
 inline std::string_view TakeWord(std::string_view& text)
 {
     text = Trim(text);
@@ -49,6 +54,7 @@ inline std::string_view TakeWord(std::string_view& text)
     return word;
 }
 
+// Parses a whole number of type T from the leading word; false on empty or trailing text.
 template <class T>
 bool ReadNumber(std::string_view& text, T& value)
 {
@@ -65,6 +71,7 @@ bool ReadNumber(std::string_view& text, T& value)
     return error == std::errc{} && end == word.data() + word.size();
 }
 
+// Parses a script stream into commands; false with error naming the first bad line.
 inline bool ParseScript(std::istream& stream, Script& script, std::string& error)
 {
     bool hasFixedDt = false;
@@ -164,6 +171,7 @@ inline int MousePosition(int total, double elapsedMs, std::uint32_t durationMs, 
     return static_cast<int>(std::lround(static_cast<double>(total) * t));
 }
 
+// Splits one console argument off text ("..." quotes group spaces); false when empty or unterminated.
 // Console paths use whitespace-separated words, with double quotes for embedded spaces.
 inline bool TakeArgument(std::string_view& text, std::string_view& arg)
 {
@@ -206,6 +214,7 @@ inline std::pair<std::size_t, std::size_t> ReplayOptionRange(std::string_view co
     return {std::string_view::npos, std::string_view::npos};
 }
 
+// Returns the command line without the replay option and its file (unchanged when absent).
 inline std::string WithoutReplayOption(std::string_view command)
 {
     // Legacy startup forwards the whole command-line suffix to the console. Remove only

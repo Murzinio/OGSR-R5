@@ -62,6 +62,7 @@ namespace fs = std::filesystem;
 
 constexpr unsigned FlashFrames = 3;
 
+// One recorded frame's accumulated mouse deltas and marker.
 struct Frame
 {
     std::int64_t dx{};
@@ -69,6 +70,7 @@ struct Frame
     std::string marker;
 };
 
+// One pressed action held across frames.
 struct HeldAction
 {
     EGameActions id;
@@ -76,6 +78,7 @@ struct HeldAction
     bool stopSprintOnRelease{};
 };
 
+// Last published route sample, for change detection.
 struct RouteState
 {
     bool valid{};
@@ -85,6 +88,7 @@ struct RouteState
     std::string weather;
 };
 
+// One armed or running replay: script, outputs, playback and clock state.
 struct Replay
 {
     fs::path scriptPath;
@@ -101,6 +105,7 @@ struct Replay
     size_t timingVsyncFrames{};
     bool timingFailed{};
     LARGE_INTEGER timingFrameStart{}; // QPC at the start of the current replay frame
+    // Pending timing row for the frame currently rendering.
     struct TimingPending
     {
         bool valid{};
@@ -156,28 +161,33 @@ std::uint32_t g_rawContinual{};
 std::uint32_t g_lastGlobal{};      // values last written, to rebuild the deltas while continuing
 std::uint32_t g_lastContinual{};
 
+// Console toggle for the opt-in route capture.
 class CCC_RouteCapture final : public CCC_Integer
 {
 public:
     explicit CCC_RouteCapture(LPCSTR name) : CCC_Integer(name, &g_route_capture, 0, 1) { SetCanSave(false); }
 };
 
+// Lossless UTF-8 text of a path, for log lines.
 std::string Utf8(const fs::path& path)
 {
     const auto value = path.u8string();
     return {value.begin(), value.end()};
 }
 
+// Builds a path from console UTF-8 input.
 fs::path ConsolePath(std::string_view path)
 {
     return fs::path(std::u8string(path.begin(), path.end()));
 }
 
+// Logs an immersion_replay error line.
 void Error(const std::string& message)
 {
     Log("immersion_replay: error " + message);
 }
 
+// Releases a held action on the actor, restoring a momentary sprint toggle.
 void Release(CActor& actor, const HeldAction& action)
 {
     actor.IR_OnKeyboardRelease(action.id);
@@ -237,6 +247,7 @@ CTorch* ActorTorch(CActor* actor)
     return actor ? smart_cast<CTorch*>(actor->inventory().ItemFromSlot(TORCH_SLOT)) : nullptr;
 }
 
+// Level-tap field formatters: plain number and 1/0 boolean.
 std::string LevelNum(unsigned value) { return std::to_string(value); }
 std::string LevelBool(bool value) { return std::to_string(value ? 1u : 0u); }
 
@@ -284,6 +295,7 @@ void LogTorchSample(const Replay& run)
         LevelNum(torch->ID()) + ' ' + LevelBool(torch->torch_active()));
 }
 
+// Writes fixed global/continual clock samples into the device time.
 void WriteDeviceClock(const immersion_sim::Sample& global, const immersion_sim::Sample& continual, float fTimeDelta)
 {
     Device.dwTimeGlobal = global.valueMs;
@@ -317,6 +329,7 @@ void ApplyContinued()
     g_lastContinual = continual;
 }
 
+// Starts the fixed simulation clock for the run (reference: constant base from the first frame).
 void StartSimClock(const Replay& run)
 {
     if (run.reference)
@@ -365,6 +378,7 @@ void AlignReferenceStart()
         " ms=" + std::to_string(Device.dwTimeGlobal) + " rng_reseeded=1 physics_remainder_reset=" + (physics ? "1" : "0"));
 }
 
+// Stops the fixed clock, continuing the raw timeline from its last value.
 void StopSimClock(const char* reason)
 {
     if (!g_clock.Fixed())
@@ -439,6 +453,7 @@ void DriveSimClock(const Replay& run, bool ready)
         PublishReferenceSoundTime(global.valueMs);
 }
 
+// Writes one CSV field, quoting when needed.
 void WriteField(std::ostream& out, std::string_view text);
 
 // -r4_stationary (exact token) gates the seg:still alignment publication, as in the removed bench.
@@ -459,6 +474,7 @@ bool StationaryEnabled()
     return enabled;
 }
 
+// True for a well-formed timing segment name.
 bool TimingSegValid(const std::string& name)
 {
     if (name.empty() || name.size() > 32)
@@ -500,6 +516,7 @@ void TimingOnMarker(Replay& run, const std::string& label)
     }
 }
 
+// Appends one timing row for the pending frame sample.
 void TimingWriteRow(Replay& run, u32 engineFrame, float dtS, bool lastSample)
 {
     if (!run.timingPending.valid || !run.timing.is_open())
@@ -544,14 +561,17 @@ void TimingOnSeqFrame()
     run.timingPending = std::move(next);
 }
 
+// seqFrame hook writing one timing row per frame.
 class TimingClient final : public pureFrame
 {
 public:
+    // Forwards the seqFrame tick to the timing writer.
     void OnFrame() override { TimingOnSeqFrame(); }
 };
 TimingClient g_timingClient;
 bool g_timingClientRegistered = false;
 
+// Starts per-frame timing capture for the run.
 void TimingRegister(Replay& run)
 {
     QueryPerformanceCounter(&run.timingFrameStart);
@@ -562,6 +582,7 @@ void TimingRegister(Replay& run)
     }
 }
 
+// Stops per-frame timing capture.
 void TimingUnregister()
 {
     if (g_timingClientRegistered)
@@ -612,6 +633,7 @@ void TimingClose(Replay& run)
         Error("immersion_timing: could not write " + Utf8(run.timingPath));
 }
 
+// Releases held input, closes the outputs and logs the replay summary.
 void Finish()
 {
     StopSimClock("replay_finished");
@@ -638,6 +660,7 @@ void Finish()
     Log("immersion_replay: done frames=" + std::to_string(finished->frames) + " csv=" + Utf8(finished->outputPath));
 }
 
+// Arms a replay from a script file; refuses reference runs not launched from the command line.
 void Arm(fs::path scriptPath, fs::path outputPath = {}, bool fromCommandLine = false)
 {
     if (replay)
@@ -716,6 +739,7 @@ void Arm(fs::path scriptPath, fs::path outputPath = {}, bool fromCommandLine = f
     replay = std::move(next);
 }
 
+// Opens the CSV, route and timing outputs; false leaves the replay disarmed.
 bool OpenCsv(Replay& run)
 {
     std::error_code error;
@@ -839,6 +863,7 @@ void WriteField(std::ostream& out, std::string_view text)
     out << '"';
 }
 
+// Presses or releases a script action on the actor.
 void SetAction(Replay& run, const Command& command, EGameActions id)
 {
     auto found = std::find_if(run.held.begin(), run.held.end(),
@@ -868,6 +893,7 @@ void SetAction(Replay& run, const Command& command, EGameActions id)
     run.held.push_back({id, command.text, sprint && !wasSprinting});
 }
 
+// Advances one mouse command to elapsedMs, moving the actor by the delta since the last call.
 void Mouse(Replay& run, const Command& command, double elapsedMs)
 {
     const bool smooth = command.op == Op::MouseSmooth;
@@ -881,6 +907,7 @@ void Mouse(Replay& run, const Command& command, double elapsedMs)
     run.frame.dy += dy;
 }
 
+// Runs one replay frame's script commands against the frame time budget.
 void PlayFrame(Replay& run, bool firstPlayedFrame)
 {
     // The first non-flash frame consumes no script time, whatever the flash length was (it lasts
@@ -1021,6 +1048,7 @@ void WriteRouteSample(Replay& run, const Frame& frame, bool zoomed, float zoomFa
         LogTorchSample(run);
 }
 
+// Console command arming a replay from a script file.
 class CCC_Replay final : public IConsole_Command
 {
 public:
@@ -1031,6 +1059,7 @@ public:
         SetCanSave(false);
     }
 
+    // Parses "<file> [csv_out]" and arms the replay.
     void Execute(LPCSTR args) override
     {
         std::string_view rest{args};
@@ -1047,6 +1076,7 @@ public:
     }
 };
 
+// Console command finishing the running replay.
 class CCC_ReplayStop final : public IConsole_Command
 {
 public:
@@ -1056,6 +1086,7 @@ public:
         SetCanSave(false);
     }
 
+    // Finishes the running replay.
     void Execute(LPCSTR args) override
     {
         if (*args)
@@ -1065,6 +1096,7 @@ public:
     }
 };
 
+// Arms the command-line replay and latches the sim/reference launch flags.
 void ArmFromCommandLine()
 {
     int count{};
