@@ -26,8 +26,7 @@
 // SDK: D3DVERTEXTEXTURESAMPLER0 is D3DDMAPSAMPLER+1) and must equal the
 // caller-supplied wind image, exactly like the shadow Branch check. Stream
 // scalars copy the live bindings the grass VS/PS binders read: align from
-// ps_ssfx_terrain_grass_align, setup from the real benders_setup word,
-// grass from ps_ssfx_wind_grass, benders from the current
+// ps_ssfx_terrain_grass_align, grass from ps_ssfx_wind_grass, and benders from the current
 // grass_benders_gpu pos/dir (up to 16 pairs) only when SSFX_INTER_GRASS is enabled,
 // alphaRef from ps_r_alphatest_threshold and gloss from the per-binder lerp
 // of ps_ssfx_florafixes_1.x/y by Environment().wetness_factor (rain_params.y).
@@ -62,6 +61,10 @@
 
 namespace level_grass_bridge
 {
+// The native shader indexes direction rows starting at 16, independently of R4's bend map.
+static_assert(level_meadow::kMaxSetupCount == 16);
+static_assert(GRASS_SHADER_DATA_COUNT >= level_meadow::kMaxSetupCount);
+using NativeBenders = float[2 * level_meadow::kMaxSetupCount][4];
 
 // One precise LEVELGRASSREJECT row. The caller poisons the run on false.
 inline void rejectRow(const char* reason, bool pip, std::uint32_t object)
@@ -183,7 +186,7 @@ inline bool harvest(
 {
     static_assert(sizeof(FloraVertData) == sizeof(level_meadow::Instance),
         "grass instance copy must stay 20 floats");
-    static_assert(GRASS_SHADER_DATA_COUNT * 2 == 32, "grass benders carry 32 current rows");
+    static_assert(sizeof(stream.benders) == sizeof(NativeBenders));
     static_assert(level_meadow::kMaxBatchInstances == 8192, "batch chunk must match the flora buffer cap");
 
     try
@@ -247,7 +250,7 @@ inline bool harvest(
         }
 
         // Stream scalars copy the live binder words: align as 0/1, the real
-        // benders_setup word, wind, current benders, alphatest threshold and
+        // bender loop bound, wind, current benders, alphatest threshold and
         // the florafix lerp by wetness (rain_params.y per its binder).
         const float alphaRef = ps_r_alphatest_threshold;
         const float wetness = g_pGamePersistent->Environment().wetness_factor;
@@ -256,7 +259,7 @@ inline bool harvest(
         const float align = ps_ssfx_terrain_grass_align ? 1.f : 0.f;
         const bool interGrass = ps_r2_ls_flags_ext.test(R2FLAGEXT_SSFX_INTER_GRASS);
         // OGSR packs the nearest active benders. The Vulkan shader still accepts 16 pairs.
-        const u32 benderCount = interGrass ? std::min(grass_benders_gpu.count, static_cast<u32>(level_meadow::kMaxSetupCount)) : 0;
+        const u32 benderCount = interGrass ? std::min(grass_benders_gpu.count, level_meadow::kMaxSetupCount) : 0;
         float setup[4] = {ps_ssfx_int_grass_params_1.x, ps_ssfx_int_grass_params_1.y,
             ps_ssfx_int_grass_params_1.z, static_cast<float>(benderCount)};
         if (!std::isfinite(alphaRef) || alphaRef < 0.f || alphaRef > 1.f)
@@ -281,13 +284,13 @@ inline bool harvest(
             rejectRow("scalar_finite", pip, 0);
             return false;
         }
-        float benders[32][4] = {};
+        NativeBenders benders{};
         if (interGrass)
         {
             for (u32 i = 0; i < benderCount; ++i)
             {
                 detail::copy4(benders[i], grass_benders_gpu.pos[i]);
-                detail::copy4(benders[16u + i], grass_benders_gpu.dir[i]);
+                detail::copy4(benders[level_meadow::kMaxSetupCount + i], grass_benders_gpu.dir[i]);
             }
             for (const auto& row : benders)
             {

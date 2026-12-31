@@ -196,7 +196,6 @@ protected:
         if (!vk_game::live || !world.frame()) unsupported(__FUNCTION__);
     }
     // Vulkan uses the flat UI path. A zero tile lets callers fall back to their 2D assets.
-    void ui_model_add_visuals() override {}
     u32 ui_model_tile_alloc(u32, u32) override { return 0; }
     u32 ui_model_tile_shared(u64, u32, u32) override { return 0; }
     u32 ui_model_tile_rekey(u32, u64) override { return 0; }
