@@ -1,4 +1,9 @@
-"""Validate an opt-in R4 lens transition trace from a real replay."""
+"""Validate a recorded R4 lens transition trace (R4LENSTRACE rows) from a replay log.
+
+Historical records only: the opt-in -r4_lens_trace switch and the RenderPipScopePass it
+traced were removed with the PiP scopes in the R5 scope removal, so no new log can contain
+R4LENSTRACE rows. The analyzer is kept to validate the recorded captures (see TRANSITION.md).
+"""
 import argparse
 import json
 import math

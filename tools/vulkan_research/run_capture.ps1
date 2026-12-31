@@ -15,8 +15,7 @@ param(
     [switch]$Twin,
     [ValidateRange(0,65535)][int]$Ordinal = 0,
     [string]$ExpectVs,
-    [string]$ExpectPs,
-    [switch]$LensTrace
+    [string]$ExpectPs
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
@@ -49,7 +48,7 @@ if ($Moving) {
     foreach ($h in @($PSBoundParameters['ExpectVs'], $PSBoundParameters['ExpectPs'])) { if ($null -ne $h -and $h -cnotmatch '^[0-9a-f]{64}$') { throw 'Expected shader hashes must be 64 lowercase hex digits.' } }
     if (-not $outPath.StartsWith($movingRoot + '\', [StringComparison]::OrdinalIgnoreCase)) { throw "Moving output must be under $movingRoot." }
 } else {
-    foreach ($name in 'Ordinal','ExpectVs','ExpectPs','LensTrace') { if ($PSBoundParameters.ContainsKey($name)) { throw "-$name requires -Moving." } }
+    foreach ($name in 'Ordinal','ExpectVs','ExpectPs') { if ($PSBoundParameters.ContainsKey($name)) { throw "-$name requires -Moving." } }
     if ($Offset -eq 64) { throw 'Offset 64 requires -Moving.' }
 }
 $engine = Join-Path $game 'bin_x64\xrEngine.exe'
@@ -86,7 +85,9 @@ if ((Get-PSDrive D).Free -lt 20GB -or (Get-PSDrive E).Free -lt 20GB) { throw 'In
 $arguments = '-r4_stationary -r4_snapshot -r4_freeze -r4_draw_capture -r4_draw_offset 64 -immersion_replay immersion_replay\r4_static.imr -start server(test/single/alife/load) client(localhost)'
 $captureOrdinal = if ($LinkedLens) { 2 } elseif ($Moving) { $Ordinal } else { 0 }
 if ($Moving) {
-    $arguments = '-r4_stationary -r4_snapshot -r4_freeze -r4_freeze_motion' + $(if ($LensTrace) { ' -r4_lens_trace' } else { '' }) +
+    # -LensTrace is retired: the engine no longer accepts -r4_lens_trace (removed with the
+    # PiP scopes), so the launch never adds it. Historical run.json records keep the field.
+    $arguments = '-r4_stationary -r4_snapshot -r4_freeze -r4_freeze_motion' +
         " -r4_draw_capture -r4_draw_offset $Offset -immersion_replay immersion_replay\r5_motion.imr -start server(test/single/alife/load) client(localhost)"
 }
 if ($LinkedLens) {
@@ -259,7 +260,7 @@ python -B "$PSScriptRoot/validate_capture.py" "$outPath" | Out-Null
 if ($LASTEXITCODE) { throw 'Measured replay/timing CSV and log validation failed.' }
 $run = [ordered]@{ mode=$Mode; light=[bool]$Light; shadow=[bool]$Shadow; precise=[bool]$Precise; exe_sha256=$exeHash; profile_sha256=$profileHash; save_sha256=$saveHash; replay_sha256=$replayHash; arguments=$arguments; ordinal=$captureOrdinal; exit_code=$process.ExitCode; cache=$cachePath }
 if ($Twin) { $run.twin = $twinFiles }
-if ($Moving) { $run.moving = $true; $run.offset = $Offset; $run.imr_sha256 = $replayHash; $run.lens_trace = [bool]$LensTrace; $run.expect_vs = $ExpectVs; $run.expect_ps = $ExpectPs }
+if ($Moving) { $run.moving = $true; $run.offset = $Offset; $run.imr_sha256 = $replayHash; $run.expect_vs = $ExpectVs; $run.expect_ps = $ExpectPs }
 $run | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $outPath 'run.json') -Encoding utf8NoBOM
 if ($process.ExitCode -ne 0) { throw "Game exited with code $($process.ExitCode)." }
 if ($Moving) {
