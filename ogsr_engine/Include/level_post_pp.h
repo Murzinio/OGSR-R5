@@ -8,6 +8,11 @@
 #include <memory>
 #include <vector>
 
+// R4 phase_pp packing and UV helpers plus the skip reasons. sceneUvs and
+// noiseUvs build the rects the shader lerps with the half-texel R4 start,
+// and packedColor folds the grey and noise amounts into the vertex alpha
+// the shader unpacks. skipReason reports cmap or a missing fx\\fx_noise2
+// texture before the draw, so the caller can log the skip instead.
 namespace level_post_pp
 {
 inline constexpr char noiseName[] = "fx\\fx_noise2";

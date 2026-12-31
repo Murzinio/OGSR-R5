@@ -1,15 +1,14 @@
 #pragma once
-// Portable post-pass contract (N8 M1 1H). Self-contained (C++ standard
-// library only). Models the enabled R4 post chain as separable CPU passes
+// Portable post-pass contract. Self-contained (C++ standard library only).
+// Models the enabled R4 post chain as separable CPU passes
 // over float RGB images, in the order the combine phase runs them:
 // bloom (phase_bloom inside the PiP branch, "HDR RT invalidated here",
 // ogsr_engine/Layers/xrRenderPC_R4/r4_rendertarget_phase_combine.cpp:242),
 // then after the lens, phase_blur (:417), the SSFX bloom flag-gated pass
 // (:420-421), DOF and LUT (:423-427). Values are linear HDR throughout:
-// nothing in this contract clamps to 1.0, because the N7 HDR readiness
-// rule requires a highlight above 1.0 to survive to display mapping and a
-// deliberately clamped intermediate to fail the comparison
-// (docs/DX12_NATIVE_PLAN.md, HDR readiness at phase review). Conditional
+// nothing in this contract clamps to 1.0, so a highlight above 1.0 survives
+// to display mapping and a deliberately clamped intermediate fails the
+// comparison. Conditional
 // passes that are disabled leave the image untouched and are recorded as
 // skipped, never silently dropped from the log.
 

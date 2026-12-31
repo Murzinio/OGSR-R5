@@ -2,6 +2,11 @@
 
 namespace level_post_pp_shader
 {
+// Port of R4 phase_pp (postprocess.ps, stub_notransform_postpr.vs): tint,
+// grey, noise and double vision. VSMain covers the target with one
+// triangle. The +0.5 quad shift matches the R4 vertex stub, so pixel (0,0)
+// lands on the UV start. With applyPhasePp 0 the stage copies the scene
+// and skips the grade.
 inline constexpr char source[] = R"(
 cbuffer PostPpConstants : register(b0)
 {

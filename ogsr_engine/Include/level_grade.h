@@ -1,18 +1,17 @@
 #pragma once
 // Portable grading, display mapping, encoding and UI order contract
-// (N8 M1 1I). Self-contained (C++ standard library only). Models the end
-// of the measured R4 combine order: the combined scene is graded, display-
-// mapped once and encoded for presentation; HUD/UI is drawn after that,
-// in display space, and is never display-mapped
+// Self-contained (C++ standard library only). Models the end of the
+// measured R4 combine order: the combined scene is graded, then
+// display-mapped once and encoded for presentation; HUD/UI is drawn after
+// that, in display space, and is never display-mapped
 // (ogsr_engine/Layers/xrRenderPC_R4/r4_rendertarget_phase_combine.cpp:
 // phase_lut :427, phase_pp into the base RT :489-493). The order is
 // checked by validateOrder(): a duplicate display map, a UI stage before
 // display mapping, or a grading stage after encoding is rejected, which
 // is the negative control for double mapping and reordered overlays. The
-// N8 HDR readiness rule (docs/DX12_NATIVE_PLAN.md, "N8 temporal state
-// and presentation") additionally requires the presentation format to be
-// selectable independently of the scene format; selectFormats() keeps
-// the two choices separate by construction.
+// presentation format stays selectable independently of the scene format;
+// selectFormats() keeps the two choices separate so an 8-bit presentation
+// target never forces the scene out of FP16.
 
 #include <cmath>
 #include <cstddef>
