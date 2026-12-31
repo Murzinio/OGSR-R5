@@ -64,6 +64,7 @@ FLOAT_RE = re.compile(r"-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][-+]?[0-9]+)?")
 LOG_PREFIX_RE = re.compile(r"\[\d{2}\.\d{2}\.\d{2} \d{2}:\d{2}:\d{2}\.\d{3}\] \[\d+\] ")
 
 
+# First five problems joined, or the good text when there are none.
 def _detail(problems, good):
     if not problems:
         return good
@@ -204,6 +205,7 @@ def verify_log(log_text, route):
         by_dev.setdefault(r["dev"], r)
     checks = []
 
+    # Record one named check with its pass flag and detail.
     def add(cid, ok, detail):
         checks.append({"id": cid, "ok": bool(ok), "detail": detail})
 
@@ -417,6 +419,7 @@ def validate(log_text, other_log_text, route, other_route, route_bytes, other_ro
     }
 
 
+# CLI: verify two logs and routes, write the report; exit 0/1/2 per the checks.
 def main(argv=None):
     parser = argparse.ArgumentParser(
         description="Offline torch interaction and identity verifier for -level_hands logs (stdlib only).")

@@ -72,6 +72,7 @@ SKIN_MAX_BYTES = SKIN_MAX_WORDS * 4
 ID_CHUNK = 4 * 1024 * 1024
 
 
+# FNV-1a 64-bit hash over the low bytes of each word, in order.
 def fnv1a64(words) -> int:
     h = FNV_OFFSET
     for w in words:
@@ -81,10 +82,12 @@ def fnv1a64(words) -> int:
     return h
 
 
+# fnv1a64 as 16 lowercase hex digits.
 def fnv1a64_hex(words) -> str:
     return f"{fnv1a64(words):016x}"
 
 
+# Canonical unsigned decimal uint32 value of a token, or None.
 def canon_u32(tok: str) -> int | None:
     if not CANON_U32.match(tok):
         return None
@@ -92,10 +95,12 @@ def canon_u32(tok: str) -> int | None:
     return v if v <= UINT32_MAX else None
 
 
+# Log line without its engine timestamp/thread prefix.
 def marker(msg: str) -> str:
     return TS_PREFIX.sub("", msg, count=1)
 
 
+# One validation failure; carries the reason the run is rejected.
 class Fail(Exception):
     pass
 
@@ -237,6 +242,7 @@ def scan_target_pixels(path: str, ids: set[int]) -> int:
     return hits
 
 
+# Validate one object's add/remove lifecycle against the sampled dumps.
 def validate(log_path: str, dump_dir: str, target: int) -> dict:
     parsed = parse_log(log_path, target)
     events = parsed["events"]
@@ -378,6 +384,7 @@ def validate(log_path: str, dump_dir: str, target: int) -> dict:
     }
 
 
+# CLI: validate one object; exit 0 pass, 1 failed, 2 bad caller input.
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="LEVELACTOR lifecycle validator")
     parser.add_argument("--log", required=True, help="Engine log file")

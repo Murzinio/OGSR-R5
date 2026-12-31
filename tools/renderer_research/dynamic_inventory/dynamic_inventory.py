@@ -49,6 +49,7 @@ DECIMAL_ID = re.compile(r'^(0|[1-9][0-9]*)$')
 EXACT_TOLERANCES = {'translation_m': 0.0, 'basis_abs': 0.0, 'lod_abs': 0.0}
 
 
+# SHA-256 of the canonical JSON of one entry list (section identity).
 def digest(entries):
     data = json.dumps(entries, separators=(',', ':'), ensure_ascii=True).encode('ascii')
     return hashlib.sha256(data).hexdigest()
@@ -62,6 +63,7 @@ def fnv1a(text):
     return value
 
 
+# FNV-1a 32-bit hash over raw bytes, as in r4_dynamic_inventory.h.
 def fnv1a_bytes(data):
     value = 2166136261
     for byte in data:
@@ -74,10 +76,12 @@ def matrix_fingerprint(words):
     return fnv1a_bytes(struct.pack('<16I', *words))
 
 
+# The 16 matrix words reinterpreted as float32 values.
 def matrix_floats(words):
     return list(struct.unpack('<16f', struct.pack('<16I', *words)))
 
 
+# Validate one tolerances object: exactly the three finite, nonnegative keys.
 def validate_matrix_tolerances(value):
     if not isinstance(value, dict):
         raise ValueError('matrix tolerances must be a JSON object')
@@ -99,6 +103,7 @@ def validate_matrix_tolerances(value):
     return out
 
 
+# Load and validate one matrix-tolerances JSON file.
 def load_matrix_tolerances(path):
     with Path(path).open(encoding='utf-8') as stream_file:
         return validate_matrix_tolerances(json.load(stream_file))
@@ -149,7 +154,9 @@ def validate_object_tolerances(value):
     return out
 
 
+# Parse tolerances JSON, rejecting duplicate keys and NaN/Infinity.
 def _object_tolerances_json(text):
+    # JSON object hook rejecting duplicate tolerance keys.
     def no_duplicates(pairs):
         out = {}
         for key, item in pairs:
@@ -159,6 +166,7 @@ def _object_tolerances_json(text):
             out[key] = item
         return out
 
+    # JSON hook rejecting NaN/Infinity constants.
     def reject_constant(token):
         raise ValueError(f'object tolerances JSON has invalid constant '
                          f'{token!r}; NaN and Infinity are not allowed')
@@ -167,6 +175,7 @@ def _object_tolerances_json(text):
                       parse_constant=reject_constant)
 
 
+# Load and validate one object-tolerances JSON file.
 def load_object_tolerances(path):
     try:
         with Path(path).open(encoding='utf-8') as stream_file:
@@ -179,17 +188,20 @@ def load_object_tolerances(path):
     return validate_object_tolerances(value)
 
 
+# Report form of validated object tolerances, keyed by decimal id.
 def _object_tolerances_report(object_tolerances):
     return {str(key): dict(object_tolerances[key])
             for key in sorted(object_tolerances)}
 
 
+# Unsigned uint32 token; raises ValueError naming the line.
 def num(token, line_no):
     if not token.isdigit() or int(token) > MAX_U32:
         raise ValueError(f'line {line_no}: invalid uint32 {token!r}')
     return int(token)
 
 
+# Finite float token; raises ValueError naming the line.
 def finite_float(token, line_no):
     try:
         value = float(token)
@@ -209,6 +221,7 @@ def hex_or_unknown(token, line_no):
     return token
 
 
+# uint32 value of a token, keeping the literal 'unknown'.
 def uint_or_unknown(token, line_no):
     if token == 'unknown':
         return token
@@ -227,14 +240,18 @@ def records(lines):
         yield line_no, tokens
 
 
+# Sequential reader over one tag's records; running out fails closed.
 class Cursor:
+    # Start at the first record of the stream.
     def __init__(self, rows):
         self.rows = rows
         self.pos = 0
 
+    # Next (line, tokens) without consuming it; (None, None) at the end.
     def peek(self):
         return self.rows[self.pos] if self.pos < len(self.rows) else (None, None)
 
+    # Consume and return the next record; the end of stream fails.
     def take(self, where):
         line_no, tokens = self.peek()
         if tokens is None:
@@ -242,22 +259,25 @@ class Cursor:
         self.pos += 1
         return line_no, tokens
 
+    # Consume one record and check its shape; a mismatch fails.
     def expect(self, where, ok):
         line_no, tokens = self.take(where)
         if not ok(tokens):
             raise ValueError(f'line {line_no}: expected {where}, got {" ".join(tokens)}')
         return line_no, tokens
 
+    # True when every record of the stream was consumed.
     def at_end(self):
         return self.pos >= len(self.rows)
 
 
+# Cursor over the records of one tag, in file order.
 def stream(rows, tag):
     return Cursor([row for row in rows if row[1][0] == tag])
 
 
-# GPT-6.3 Astra (Codex) — preview logs contain only main scopes and cascades.
-# Require explicit opt-in so missing PiP records still fail a full capture.
+# Parse the R4DRAW block; returns (frame, scopes). main_only restricts to
+# the main scopes, for preview logs that carry no PiP records.
 def parse_r4draw(cur, main_only=False):
     line_no, t = cur.expect('R4DRAW begin',
                             lambda t: t[:2] == ['R4DRAW', 'begin'] and len(t) == 3)
@@ -336,6 +356,7 @@ def parse_levelinv_draw(cur, frame, draw_scopes):
         raise ValueError(f'line {line_no}: LEVELINV end draw frame/total mismatch')
 
 
+# Parse the R4CAST block; returns the per-view cascade lists.
 def parse_r4cast(cur, frame, main_only=False):
     line_no, t = cur.expect('R4CAST begin',
                             lambda t: t[:2] == ['R4CAST', 'begin'] and len(t) == 3)
@@ -470,6 +491,7 @@ def parse_castmiss(cur, frame, cast_lists, level_geometry):
     return rows
 
 
+# Parse one DYNINV draw or cast record with its digest checks.
 def parse_dyn_row(row, row_no, kind):
     if kind == 'draw':
         if len(row) != 18 or row[2] not in ('pip', 'main'):
@@ -526,6 +548,7 @@ def parse_dyn_row(row, row_no, kind):
             'trans': trans, 'transToks': list(trans_toks), 'line': row_no}
 
 
+# Parse one DYNINV draw or cast block; duplicate ordinals fail.
 def parse_dyninv(cur, frame, kind):
     line_no, t = cur.expect(f'DYNINV begin {kind}',
                             lambda t: t[:3] == ['DYNINV', 'begin', kind] and len(t) == 5)
@@ -637,6 +660,7 @@ def validate_matrices(dyn_draw, dyn_cast, mat_draw, mat_cast):
             rec['matrixFloats'] = floats
 
 
+# Fail when any record lacks a known object id or model digest.
 def require_full_evidence(dyn_draw, dyn_cast):
     for rec in list(dyn_draw) + list(dyn_cast):
         if rec['object'] == 'unknown' or rec['object'] == UNKNOWN_U32:
@@ -647,6 +671,7 @@ def require_full_evidence(dyn_draw, dyn_cast):
                              'known model digest')
 
 
+# Identity fields of one record (exact in every comparison mode).
 def identity_entry(rec):
     # Literal unknowns stay literal; the model digest token is the canonical
     # model identity (the printed name may be truncated at 63 chars).
@@ -655,11 +680,13 @@ def identity_entry(rec):
             rec['material'], rec['object']]
 
 
+# Transform fields of one record (LOD, fingerprint, translation).
 def transform_entry(rec):
     return [rec['kind'], rec['view'], rec['cascade'], rec['ordinal'],
             rec['lodBits'], rec['xfp'], rec['transToks']]
 
 
+# Per-field count of 'unknown' values in one record list.
 def unknown_counts(rows):
     return {
         'type': sum(1 for r in rows if r['type'] == UNKNOWN_U32),
@@ -670,6 +697,7 @@ def unknown_counts(rows):
     }
 
 
+# Count and identity/transform digests of one record section.
 def section(records_list):
     rows = [r for part in records_list for r in part]
     return {
@@ -680,6 +708,7 @@ def section(records_list):
     }
 
 
+# Validate one frame's records and build the section report.
 def analyze(lines, require_matrices=False, matrix_tolerances=None,
             object_tolerances=None, main_only=False):
     if matrix_tolerances is not None and object_tolerances is not None:
@@ -763,6 +792,7 @@ def analyze(lines, require_matrices=False, matrix_tolerances=None,
                      'without_bit1': len(miss_rows) - len(bit1)},
     }
     if require_matrices:
+        # Pair-comparison entry of one record's matrix words.
         def matrix_entry(rec):
             return {'view': rec['view'], 'cascade': rec['cascade'],
                     'ordinal': rec['ordinal'], 'object': rec['object'],
@@ -779,10 +809,12 @@ def analyze(lines, require_matrices=False, matrix_tolerances=None,
     return result
 
 
+# Float value of one LOD bit pattern.
 def _lod_float(bits):
     return struct.unpack('<f', struct.pack('<I', int(bits, 16)))[0]
 
 
+# Comparison slot key of one entry within its kind.
 def _slot_key(entry, kind):
     if kind == 'draw':
         return ('draw', entry['view'], None)
@@ -823,6 +855,7 @@ def compare_matrices(left, right, matrix_tolerances=None,
     violations = []
     violations_by_object = {}
 
+    # Slot of one key in the pair comparison, creating it on first use.
     def slot_for(key, kind, view, cascade):
         if key not in slots:
             name = f'{kind} {view}' if kind == 'draw' else f'cast {view} {cascade}'
@@ -953,6 +986,7 @@ def compare_matrices(left, right, matrix_tolerances=None,
     return report
 
 
+# Compare two analyzed frames; identity exact, transforms per tolerances.
 def compare(left, right, matrix_tolerances=None, object_tolerances=None):
     if matrix_tolerances is not None and object_tolerances is not None:
         raise ValueError('--matrix-tolerances and --object-tolerances are '
@@ -1025,6 +1059,7 @@ def compare(left, right, matrix_tolerances=None, object_tolerances=None):
     return diffs
 
 
+# CLI: analyze one frame or compare two; exit 0 pass, 1 fail, 2 bad input.
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('log', type=Path)

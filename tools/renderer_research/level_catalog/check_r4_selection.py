@@ -31,10 +31,12 @@ TYPE_SIZES = (
 )
 
 
+# One selection mismatch against the level sources; fails the check.
 class SelectionError(Exception):
     pass
 
 
+# Byte count and SHA-256 of one level file, read in 1 MiB blocks.
 def sha256_file(path: Path):
     digest = hashlib.sha256()
     size = 0
@@ -48,12 +50,14 @@ def sha256_file(path: Path):
     return {"bytes": size, "sha256": digest.hexdigest()}
 
 
+# SHA-256 of the canonical JSON of one value list.
 def stable_hash(values):
     return hashlib.sha256(
         json.dumps(values, separators=(",", ":"), ensure_ascii=True).encode("ascii")
     ).hexdigest()
 
 
+# Shader names of one level from its source shader table.
 def source_shaders(level_dir: Path):
     level = level_catalog.chunk_map(
         (level_dir / "level").read_bytes(), "level"
@@ -74,6 +78,7 @@ def source_shaders(level_dir: Path):
         raise SelectionError("level shader table is not UTF-8") from exc
 
 
+# Portable layout rows of one source buffer (type/usage names).
 def source_layout(buffer):
     result = []
     for stream, raw_type, raw_usage, usage_index, _method, offset in buffer["elems"]:
@@ -90,6 +95,7 @@ def source_layout(buffer):
     return result
 
 
+# Check LEVELINV buffer records against the source buffers.
 def validate_buffer_records(rows, catalog):
     expected = {
         "n": (catalog["n_vbs"], catalog["n_ibs"]),
@@ -170,6 +176,7 @@ def validate_buffer_records(rows, catalog):
     }
 
 
+# Check LEVELINV shader ids and names against the source table.
 def validate_shader_records(rows, shaders):
     used = {}
     for line_no, tokens in rows:
@@ -192,6 +199,7 @@ def validate_shader_records(rows, shaders):
     }
 
 
+# Expected (vb, ib, base, start, count, lod, window) of one visual tail.
 def expected_selection(visual, tail):
     if tail["set"] == "n":
         ref = visual["normal"]
@@ -225,6 +233,7 @@ def expected_selection(visual, tail):
     )
 
 
+# Check every assigned LEVELINV selection against the sources.
 def validate_selection_rows(rows, catalog):
     visuals = catalog["visuals"]
     assigned = {"draw": [], "cast": []}
@@ -311,6 +320,7 @@ def validate_selection_rows(rows, catalog):
     return summary
 
 
+# Summarize unassigned dynamic fallbacks by reason and view.
 def dynamic_summary(inventory_report):
     by_reason = dict(sorted(inventory_report["dynamic_fallbacks"].items()))
     return {
@@ -325,6 +335,7 @@ def dynamic_summary(inventory_report):
     }
 
 
+# Build the selection report for one log and level directory.
 def build_report(log_path: Path, level_dir: Path, main_only: bool):
     source_paths = {
         "level": level_dir / "level",
@@ -378,6 +389,7 @@ def build_report(log_path: Path, level_dir: Path, main_only: bool):
     }
 
 
+# CLI: write the selection report; exit 0 pass, 1 fail.
 def main(argv=None):
     parser = argparse.ArgumentParser(
         description="Validate R4 selections and LEVELINV metadata against level files."
