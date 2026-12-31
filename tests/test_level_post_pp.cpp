@@ -9,6 +9,7 @@ namespace
 {
 using namespace level_post_pp;
 
+// Packed fade colors quantize the blend alpha into the top byte, clamping at both ends.
 TEST(LevelPostPp, PreservesPackedFadeAndQuantizesBlendAlpha)
 {
     CHECK(packedColor(0x00343434u, 0.335474759f) == 0xa9343434u);
@@ -19,6 +20,7 @@ TEST(LevelPostPp, PreservesPackedFadeAndQuantizesBlendAlpha)
     CHECK(packedColor(0x12345678u, -1.f) == 0xff345678u);
 }
 
+// Scene UV endpoints keep the R4 half-texel blur on both views, within one ULP.
 TEST(LevelPostPp, SceneUvEndpointsKeepR4HalfTexelBlurAndDuality)
 {
     const auto trace = sceneUvs(2560.f, 1440.f, 0.f, 0.f, 0.f);
@@ -36,12 +38,14 @@ TEST(LevelPostPp, SceneUvEndpointsKeepR4HalfTexelBlurAndDuality)
     CHECK((offset.left == UvRect{.25f, .5f, 1.125f, 1.25f}));
 }
 
+// Noise UVs use whole tile counts anchored at the seeded texel center.
 TEST(LevelPostPp, NoiseUvUsesWholeTileCountsAndTheSeededTexelCenter)
 {
     const auto uv = noiseUvs(2560, 1440, 256, 256, 91, 84);
     CHECK((uv == UvRect{.357421875f, .330078125f, 11.357421875f, 6.330078125f}));
 }
 
+// A missing noise asset and an enabled color map are reported by name.
 TEST(LevelPostPp, ReportsUnsupportedCmapAndMissingAsset)
 {
     Settings settings{};

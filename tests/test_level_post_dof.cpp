@@ -10,6 +10,7 @@ namespace
 {
 using namespace level_post_dof;
 
+// Every R4 zero check is required: clearing any one component makes the shot eligible.
 TEST(LevelPostDof, EachR4ZeroCheckIsRequired)
 {
     const ZeroChecks all{true, true, true, true};
@@ -22,6 +23,7 @@ TEST(LevelPostDof, EachR4ZeroCheckIsRequired)
     }
 }
 
+// Heat-vision and PiP views take precedence over the parameter checks.
 TEST(LevelPostDof, ThermalAndPipTakePrecedenceOverParameterChecks)
 {
     const ZeroChecks nonzero{false, true, true, true};
@@ -38,6 +40,7 @@ TEST(LevelPostDof, ThermalAndPipTakePrecedenceOverParameterChecks)
     CHECK(Inputs{}.reason == Reason::unavailable);
 }
 
+// HUD projection uncompresses depth from the packed coefficients and clamps it.
 TEST(LevelPostDof, HudProjectionUncompressesAndClampsDepth)
 {
     auto inputs = fixtureInputs(32, 24);
@@ -49,6 +52,8 @@ TEST(LevelPostDof, HudProjectionUncompressesAndClampsDepth)
     CHECK_NEAR(viewDepth(fixtureFarDepth, inputs), 4.f, 1e-5f);
 }
 
+// Display size controls the chromatic offset and tap aspect against an
+// independent raster size.
 TEST(LevelPostDof, DisplayControlsScalarCaAndTapAspectWithIndependentRaster)
 {
     const auto inputs = fixtureInputs(1920, 1080);
@@ -61,6 +66,8 @@ TEST(LevelPostDof, DisplayControlsScalarCaAndTapAspectWithIndependentRaster)
     CHECK_EQ(constants.projectionW, inputs.projection[3]);
 }
 
+// The fixture separates weapon blur from far blur: near weights peak on the
+// weapon depth, in-focus weights vanish, far weights saturate on the sky.
 TEST(LevelPostDof, FixtureSeparatesWeaponAndFarBlur)
 {
     const auto inputs = fixtureInputs(32, 24);
@@ -82,6 +89,7 @@ TEST(LevelPostDof, FixtureSeparatesWeaponAndFarBlur)
     CHECK_EQ(sky.farBlend, 1.f);
 }
 
+// Peripheral vision raises the edge near radius and mixes the second blur in.
 TEST(LevelPostDof, PeripheralControlsNearRadiusAndBlur2Mix)
 {
     auto inputs = fixtureInputs(32, 24);
@@ -97,6 +105,8 @@ TEST(LevelPostDof, PeripheralControlsNearRadiusAndBlur2Mix)
     CHECK_EQ(edge.farBlend, 0.f);
 }
 
+// Zero viewport, zero depth height, infinite params and zero projection depth
+// are all rejected as invalid bindings.
 TEST(LevelPostDof, RejectsInvalidBindings)
 {
     auto inputs = fixtureInputs(0, 24);

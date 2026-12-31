@@ -6,14 +6,15 @@
 #include <string>
 #include <vector>
 
-// CPU tests for the N8 M1 1I grading/display/UI contract: single display
+// CPU tests for the grading/display/UI contract: single display
 // mapping, LUT grading, UI composited after encoding and never mapped,
 // order validation as the negative control, independent format selection,
-// and the N8 HDR readiness trace in SDR.
+// and the HDR readiness trace in SDR.
 
 namespace {
 using namespace level_grade;
 
+// The display map is single and monotonic: strictly increasing and below 1.0.
 TEST(LevelGrade, DisplayMapIsSingleMonotonicMapping) {
     CHECK(std::fabs(displayMap(0.f, 1.f)) < 1e-6f);
     float prev = -1.f;
@@ -30,6 +31,7 @@ TEST(LevelGrade, DisplayMapIsSingleMonotonicMapping) {
     CHECK(std::fabs(displayMap(displayMap(1.f, 1.f), 1.f) - displayMap(1.f, 1.f)) > 0.01f);
 }
 
+// A 2-entry LUT applies identity, then a red/blue swap, exactly.
 TEST(LevelGrade, LutIdentityAndSwap) {
     // 2-entry LUT: identity, then red/blue swapped.
     const int S = 2;
@@ -54,6 +56,8 @@ TEST(LevelGrade, LutIdentityAndSwap) {
     CHECK(std::fabs(out[0]) < 1e-6f && std::fabs(out[2] - 1.f) < 1e-6f);
 }
 
+// Only Grade, DisplayMap, Encode, Ui in order validates; every reorder or
+// repetition is rejected with its named error.
 TEST(LevelGrade, OrderValidationRejectsDoubleMapAndReorderedUi) {
     std::string error;
     CHECK(validateOrder({Stage::Grade, Stage::DisplayMap, Stage::Encode, Stage::Ui}, error));
@@ -72,6 +76,7 @@ TEST(LevelGrade, OrderValidationRejectsDoubleMapAndReorderedUi) {
     CHECK_EQ(error, "grade_ui_before_encode");
 }
 
+// UI composites after encoding and is never tone-mapped, at full and half alpha.
 TEST(LevelGrade, UiPassesThroughUnmappedAfterEncoding) {
     // Scene pixel shaded once; UI pixel lands exactly, never tone-mapped.
     float display[3] = {0.f, 0.f, 0.f};
@@ -92,6 +97,8 @@ TEST(LevelGrade, UiPassesThroughUnmappedAfterEncoding) {
     CHECK(std::fabs(img2[0] - 0.45f) < 1e-6f);
 }
 
+// Scene and presentation formats select independently; an 8-bit or 10-bit scene
+// target is rejected because it cannot carry the HDR chain.
 TEST(LevelGrade, FormatsSelectIndependently) {
     FormatChoice choice;
     std::string error;
@@ -109,6 +116,8 @@ TEST(LevelGrade, FormatsSelectIndependently) {
     CHECK_EQ(error, "grade_scene_format_loses_hdr");
 }
 
+// The identity LUT interpolates the midpoint and clamps HDR input at the domain
+// edge; a size-1 LUT is rejected as bad.
 TEST(LevelGrade, LutDomainAndMidpointPinned) {
     // Identity 2-LUT: midpoint interpolates, HDR input clamps at the LUT
     // domain edge (pinned so widening the domain breaks loudly; the HDR
@@ -131,6 +140,8 @@ TEST(LevelGrade, LutDomainAndMidpointPinned) {
     CHECK_EQ(error, "grade_bad_lut");
 }
 
+// A 4.0 linear highlight survives grade, one display map and sRGB encode inside
+// (0, 1), ordered above the 1.0 highlight.
 TEST(LevelGrade, SdrReadinessTraceOfHdrHighlight) {
     // N8 readiness in SDR: 4.0 linear highlight -> grade -> single display
     // map -> sRGB encode lands in (0,1), ordered above a 1.0 highlight.

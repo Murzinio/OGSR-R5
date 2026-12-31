@@ -11,6 +11,8 @@ namespace
 {
 using namespace level_post_blur;
 
+// Six draws at display size: each pass names its source, destination, extents and
+// R4 params, and native slots index descriptors by image.
 TEST(LevelPostBlur, SixDisplaySizedDrawsWithIndependentInputs)
 {
     constexpr auto passes = makePasses({1919, 1079}, false).value();
@@ -42,6 +44,7 @@ TEST(LevelPostBlur, SixDisplaySizedDrawsWithIndependentInputs)
     }
 }
 
+// PiP and degenerate extents are refused; the 8x8 minimum ends at a 1x1 target.
 TEST(LevelPostBlur, SkipsPipAndRejectsExtentsWithMissingTargets)
 {
     CHECK(!makePasses({1920, 1080}, true));
@@ -54,6 +57,7 @@ TEST(LevelPostBlur, SkipsPipAndRejectsExtentsWithMissingTargets)
     CHECK(referencePass(minimum.front(), {8, 8}, {}, TargetFormat::rgba16Float).empty());
 }
 
+// A flat field keeps its RGB at every scale in both formats and writes opaque alpha.
 TEST(LevelPostBlur, FlatFieldKeepsRgbAtEveryScaleAndWritesOpaqueAlpha)
 {
     constexpr Extent display{19, 17};
@@ -82,6 +86,8 @@ TEST(LevelPostBlur, FlatFieldKeepsRgbAtEveryScaleAndWritesOpaqueAlpha)
     CHECK(std::all_of(source.begin(), source.end(), [&](const Pixel& pixel) { return pixel == flat; }));
 }
 
+// A corner impulse matches the pinned shader recurrence on odd extents, in FP16
+// and in R4 UNORM8.
 TEST(LevelPostBlur, CornerImpulseMatchesSpiralAndClampOnOddExtents)
 {
     constexpr Extent display{19, 17};
@@ -113,6 +119,7 @@ TEST(LevelPostBlur, CornerImpulseMatchesSpiralAndClampOnOddExtents)
     CHECK_NEAR(r4Half.at(1)[0], 15.f / 255.f, 1e-6);
 }
 
+// The eighth pair spreads an impulse across the 2x2 target with pinned values.
 TEST(LevelPostBlur, EighthPairSpreadsAnImpulseAcrossTheTwoByTwoTarget)
 {
     constexpr Extent display{19, 17};
@@ -127,6 +134,8 @@ TEST(LevelPostBlur, EighthPairSpreadsAnImpulseAcrossTheTwoByTwoTarget)
     CHECK_NEAR(second.at(3)[0], 0.00046876, 2e-6);
 }
 
+// A bright highlight reaches the neighbour 32x stronger than a dim one; clamping
+// at the draw boundary loses energy, so the clamp is detectable.
 TEST(LevelPostBlur, HighlightChangesNeighborAndInjectedClampLosesEnergy)
 {
     constexpr Extent display = traceExtent;
@@ -162,6 +171,7 @@ TEST(LevelPostBlur, HighlightChangesNeighborAndInjectedClampLosesEnergy)
     CHECK_NEAR(r4.at(neighbor)[0], 40.f / 255.f, 1e-6);
 }
 
+// Both draws preserve the signed FP16 range, including negatives, at all scales.
 TEST(LevelPostBlur, BothDrawsPreserveSignedFp16RangeAtAllScales)
 {
     constexpr Extent display{19, 17};

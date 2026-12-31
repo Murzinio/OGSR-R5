@@ -2,8 +2,9 @@
 
 #include "../ogsr_engine/Include/level_texture_anim.h"
 
-// Animated level textures. Claude Sonnet 5.6 (W4).
+// Animated (.seq) level textures: a base id redirects to the frame R4 binds at the same time.
 
+// Frame selection follows the sequence clock: 66 ms frames advance 3, 4, 5 and wrap.
 TEST(LevelTextureAnim, BaseFollowsSequenceClock) {
     level_texture::Animations a;
     CHECK(a.add(6, {1, 66, false, {3, 4, 5}}));
@@ -21,6 +22,7 @@ TEST(LevelTextureAnim, BaseFollowsSequenceClock) {
     CHECK_EQ(a.map(99), 99u);
 }
 
+// A cycled animation runs back and forth: 1, 2, 3, 3, 2, 1, 1 over 10 ms steps.
 TEST(LevelTextureAnim, CycledRunsBackAndForth) {
     level_texture::Animations a;
     CHECK(a.add(4, {0, 10, true, {1, 2, 3}}));
@@ -31,6 +33,8 @@ TEST(LevelTextureAnim, CycledRunsBackAndForth) {
     }
 }
 
+// Out-of-range base, zero frame time, and empty or out-of-range frames are refused;
+// a refused add leaves the set unchanged, so lookups stay identity.
 TEST(LevelTextureAnim, BadInputIsRefused) {
     level_texture::Animations a;
     CHECK(!a.add(4, {4, 10, false, {1}}));
@@ -41,6 +45,7 @@ TEST(LevelTextureAnim, BadInputIsRefused) {
     CHECK_EQ(a.map(0), 0u);
 }
 
+// Clearing drops every animation, so lookups become identity again.
 TEST(LevelTextureAnim, ClearRestoresStaticImages) {
     level_texture::Animations a;
     CHECK(a.add(3, {0, 10, false, {1, 2}}));
@@ -50,7 +55,7 @@ TEST(LevelTextureAnim, ClearRestoresStaticImages) {
     CHECK_EQ(a.map(0), 0u);
 }
 
-// Lead item 255. Author: Claude Sonnet 5.6.
+// A sequence animates only if every frame is usable, otherwise the static image stays.
 TEST(LevelTextureAnim, OneBadFrameKeepsTheStaticImage) {
     const std::vector<int> frames{1, 2, 3};
     CHECK(level_texture::allFrames(frames, [](int) { return true; }));

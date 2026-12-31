@@ -14,8 +14,6 @@
 // multiple of 4, six UNORM formats, mip prefixes, face-major totals, hash
 // recompute) and stale-hash rejection. No D3D/device/game state, no huge
 // allocations.
-// Tests by Muse Spark (Meta, T3 Code).
-
 namespace {
 
 using level_reflection::Cube;
@@ -29,7 +27,7 @@ using level_reflection::validate;
 constexpr std::uint64_t kFnvOffsetBasis = 14695981039346656037ULL; // 0xcbf29ce484222325
 constexpr std::uint64_t kFnvPrime = 1099511628211ULL;
 
-// Independent FNV-1a64 reference over a byte sequence.
+// Independent FNV-1a64 reference the stored hash must agree with.
 std::uint64_t RefFnv1a64(const std::uint8_t* data, std::size_t len) {
     std::uint64_t h = kFnvOffsetBasis;
     for (std::size_t i = 0; i < len; ++i) {
@@ -39,13 +37,13 @@ std::uint64_t RefFnv1a64(const std::uint8_t* data, std::size_t len) {
     return h;
 }
 
-// Tight per-face total for one square mip prefix using the header under
-// test; the cube total is six faces.
+// Tight per-face total for one square mip prefix; the cube total is six faces.
 bool FaceBytes(level_texture::Format fmt, std::uint32_t edge, std::uint32_t levels,
     std::uint64_t& perFace) {
     return level_model_surface::detail::tightChainBytes(fmt, edge, edge, levels, perFace);
 }
 
+// Test helper: hashed cube of one fill byte, empty when the face total is invalid.
 Cube MakeCube(const std::string& name, level_texture::Format fmt, std::uint32_t edge,
     std::uint32_t levels, std::uint8_t fill) {
     Cube cube{};
@@ -62,6 +60,7 @@ Cube MakeCube(const std::string& name, level_texture::Format fmt, std::uint32_t 
     return cube;
 }
 
+// Cache limits and face count are pinned; validation never throws.
 TEST(LevelReflection, Constants) {
     static_assert(maxEdge == 4096u);
     static_assert(maxLevels == 13u);
@@ -72,6 +71,8 @@ TEST(LevelReflection, Constants) {
     static_assert(noexcept(validate(std::declval<const Cube&>(), true)));
 }
 
+// Small cubes validate in all six formats; tails, partial prefixes and the hash
+// agree with the independent reference.
 TEST(LevelReflection, PositiveSmallCubes) {
     const level_texture::Format fmts[] = {level_texture::Format::BC1, level_texture::Format::BC2,
         level_texture::Format::BC3, level_texture::Format::RGBA8, level_texture::Format::BGRA8,
@@ -94,6 +95,7 @@ TEST(LevelReflection, PositiveSmallCubes) {
     }
 }
 
+// Full mip chains validate and total exactly six tight faces.
 TEST(LevelReflection, PositiveFullChains) {
     // 8x8 full chain is 4 levels; 64x64 full chain is 7 levels.
     Cube full = MakeCube("env\\full", level_texture::Format::BC1, 8, 4, 0x5A);
@@ -106,6 +108,7 @@ TEST(LevelReflection, PositiveFullChains) {
     CHECK_EQ(full.bytes.size(), static_cast<std::size_t>(perFace * 6u));
 }
 
+// Zero, oversized and non-square edges are rejected.
 TEST(LevelReflection, RejectsEdges) {
     Cube zero = MakeCube("env\\ok", level_texture::Format::RGBA8, 4, 3, 1);
     zero.edge = 0;
@@ -143,6 +146,7 @@ TEST(LevelReflection, RejectsEdges) {
     CHECK(!validate(huge, false));
 }
 
+// Zero, overlong and overfull level counts are rejected.
 TEST(LevelReflection, RejectsLevels) {
     Cube none = MakeCube("env\\ok", level_texture::Format::RGBA8, 4, 3, 1);
     none.levels = 0;
@@ -164,6 +168,7 @@ TEST(LevelReflection, RejectsLevels) {
     CHECK(!validate(past, false));
 }
 
+// Non-UNORM8 formats and the unknown format are rejected.
 TEST(LevelReflection, RejectsFormats) {
     const level_texture::Format bad[] = {level_texture::Format::BC1_SRGB,
         level_texture::Format::BC3_SRGB, level_texture::Format::BC7, level_texture::Format::RGBA8_SRGB,
@@ -186,6 +191,7 @@ TEST(LevelReflection, RejectsFormats) {
     }
 }
 
+// Short, long and face-swapped byte layouts are rejected.
 TEST(LevelReflection, RejectsLayoutAndBytes) {
     // Truncated and extended totals.
     Cube trunc = MakeCube("env\\ok", level_texture::Format::RGBA8, 4, 3, 9);
@@ -216,6 +222,7 @@ TEST(LevelReflection, RejectsLayoutAndBytes) {
     CHECK(!validate(mut, true));
 }
 
+// Empty names, missing separators and wrong roots are rejected.
 TEST(LevelReflection, RejectsNames) {
     CHECK(!level_model_surface::validName(""));
     CHECK(!level_model_surface::validName("ENV\\UPPER"));
@@ -239,6 +246,7 @@ TEST(LevelReflection, RejectsNames) {
     CHECK(!validate(dot, false));
 }
 
+// A hash that no longer matches the bytes is rejected as stale.
 TEST(LevelReflection, StaleHashRejected) {
     Cube cube = MakeCube("env\\stale", level_texture::Format::BGRA8, 8, 2, 0x2A);
     CHECK(validate(cube, true));

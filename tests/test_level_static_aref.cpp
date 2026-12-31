@@ -11,6 +11,7 @@ constexpr auto kFamily = "def_shaders\\def_aref";
 constexpr auto kSteepPs = "deffer_base_lmh_aref_steep-hq";
 using level_surface::Kind;
 
+// Two-draw deferred fixture with the steep detail pass selected as static aref.
 struct StaticArefFixture {
     level_view::View view{};
     bool cutout = false;
@@ -30,6 +31,8 @@ struct StaticArefFixture {
 
 } // namespace
 
+// Static aref defaults on only for an eligible live graded deferred main draw;
+// every ineligible flag combination stays off.
 TEST(LevelStaticAref, DefaultsOnOnlyForEligibleLiveGradedDeferredMain)
 {
     using level_static_aref::enabled;
@@ -52,6 +55,8 @@ TEST(LevelStaticAref, DefaultsOnOnlyForEligibleLiveGradedDeferredMain)
     CHECK(!enabled(false, true, true, true, true, L'1'));
 }
 
+// Only the diagnostic aref family with a known aref pass is a candidate;
+// case-insensitive match, unknown and extra passes rejected.
 TEST(LevelStaticAref, RequiresMatchingDiagnosticFamilyAndKnownArefPass)
 {
     using level_static_aref::candidate;
@@ -68,6 +73,8 @@ TEST(LevelStaticAref, RequiresMatchingDiagnosticFamilyAndKnownArefPass)
     CHECK(confirmedPass("shadow_direct_base_aref").empty());
 }
 
+// Only the marked static draw selects: wrong index, family, kind, mode, PiP or a
+// cleared record all refuse.
 TEST(LevelStaticAref, SelectsOnlyMarkedStaticDraw)
 {
     StaticArefFixture f;
@@ -89,6 +96,7 @@ TEST(LevelStaticAref, SelectsOnlyMarkedStaticDraw)
     CHECK(!f.cutout);
 }
 
+// Flat, classic detail and steep detail passes all select as static cutout.
 TEST(LevelStaticAref, AcceptsFlatClassicDetailAndSteepDetailPasses)
 {
     StaticArefFixture f;
@@ -100,6 +108,7 @@ TEST(LevelStaticAref, AcceptsFlatClassicDetailAndSteepDetailPasses)
     }
 }
 
+// The deferred clip shader source shifts base alpha only under the static flag.
 TEST(LevelStaticAref, DeferredClipUsesShiftedBaseAlphaOnlyWithStaticFlag)
 {
     const std::string_view shader = level_surface::source;
@@ -114,6 +123,8 @@ TEST(LevelStaticAref, DeferredClipUsesShiftedBaseAlphaOnlyWithStaticFlag)
     CHECK(shader.find(cutout) != std::string_view::npos);
 }
 
+// Out-of-range thresholds, a wrong draw ordinal and a missing or renamed pass
+// all refuse; endpoints 0 and 1 accept.
 TEST(LevelStaticAref, RejectsInvalidSnapshotAndDrawOrdinal)
 {
     StaticArefFixture f;
