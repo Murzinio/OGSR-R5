@@ -267,6 +267,11 @@ private:
     bool b_wfx;
 
     CEnvDescriptor* wfx_end_desc[2]{};
+    // Descriptors taken out of use (Invalidate, a weather effect started or stopped) that still hold their sky / clouds textures: unloaded by
+    // unload_released once the next ones are picked, unless picked again. Main thread
+    xr_vector<CEnvDescriptor*> m_released;
+    void release(CEnvDescriptor* d);
+    void unload_released();
 
     shared_str CurrentName;
 
@@ -349,6 +354,12 @@ public:
     const shared_str& GetWeather() const { return CurrentWeatherName; }
     const shared_str& GetPrevWeather() const { return PrevWeatherName; }
     void SetWeatherNext(const shared_str& name);
+
+    // Точное состояние смешивания погоды для сохранений: цикл и ключ текущих дескрипторов Current[0/1].
+    // Во время WFX дескрипторы не принадлежат циклам погоды - имя цикла будет пустым.
+    shared_str GetCurrentEnvCycle(const u32 idx) const;
+    shared_str GetCurrentEnvId(const u32 idx) const;
+    bool RestoreWeatherEnvs(const shared_str& target, const shared_str& cycle0, const shared_str& id0, const shared_str& cycle1, const shared_str& id1);
     void ChangeGameTime(float game_time);
     void SetGameTime(float game_time, float time_factor);
 
