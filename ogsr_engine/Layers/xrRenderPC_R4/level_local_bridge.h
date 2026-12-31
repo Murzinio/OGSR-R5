@@ -459,12 +459,9 @@ inline void harvest(CRender& renderer, R_dsgraph_structure& dsgraph, level_live_
     uint32_t idx = 0;
     try
     {
-        // Pinned R4 accumulation settings: the runtime values the receivers
-        // below are computed from, fail-closed on any deviation.
-        // Native replay runs follow the player's shadow sizes like interactive ones.
-        if (level_interactive::enabled() || r5_options::substitute())
-            out.local.sizes = level_local::optionSizes(RImplementation.o.lights_smapsize,
-                ps_ssfx_shadows.x, ps_ssfx_shadows.y, level_interactive::enabled());
+        // The harvested edge comes from the same upstream allocator as R4.
+        out.local.sizes = level_local::optionSizes(RImplementation.o.lights_smapsize,
+            r_lights_smap_min, r_lights_smap_max);
         if (!out.local.sizes.valid() || RImplementation.o.lights_smapsize != out.local.sizes.atlas)
         {
             rejectRow(dev, play, pip, detail::kNoVolume, "smapsize_unpinned");

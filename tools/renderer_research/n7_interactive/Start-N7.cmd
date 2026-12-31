@@ -34,7 +34,6 @@ if not exist "%cfg%" (
         echo ssfx_shadows_enable off
         echo ssfx_sss_enable off
         echo ssfx_shadow_cascades ^(25, 60, 160^)
-        echo ssfx_shadows ^(1024, 1536, 0^)
         echo bind_console quit kF10
     ) >>"%cfg%" || goto failed
 )

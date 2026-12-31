@@ -69,6 +69,7 @@
 // (false). No allocation, no exceptions.
 // Author: Muse Spark 1.3 (Meta, T3 Code)
 
+#include <algorithm>
 #include <bitset>
 #include <bit>
 #include <cmath>
@@ -104,49 +105,43 @@ inline constexpr uint32_t kAtlasSize = 3072;
 
 // OGSR preview by GPT-6.3 Astra (Codex). R4's atlas determines the
 // projector offset. The independent D3D12 array bounds each light tile.
-inline constexpr uint32_t kPreviewMinEdge = 256;
+inline constexpr uint32_t kNativeMinEdge = 128;
 inline constexpr uint32_t kPreviewMaxEdge = 2048;
-// Lead item 202: the range a player's ssfx_shadows asks for, held inside what
-// the native array has. maximum is already limited by the R4 atlas.
+
 struct Edges {
     uint32_t minimum, maximum;
 };
-constexpr Edges substitutedEdges(uint32_t minimum, uint32_t maximum) noexcept {
-    const uint32_t high = maximum > kPreviewMaxEdge ? kPreviewMaxEdge :
-        maximum < kPreviewMinEdge ? kPreviewMinEdge : maximum;
-    const uint32_t low = minimum < kPreviewMinEdge ? kPreviewMinEdge : minimum;
-    return {low > high ? high : low, high};
+
+// Use the upstream tile bounds for allocation and validation so a legal
+// light edge cannot be rejected by an older native preset.
+constexpr Edges configuredEdges(uint32_t atlas, uint32_t minimum, uint32_t maximum) noexcept {
+    const uint32_t high = std::min(atlas, maximum);
+    return {std::min(minimum, high), high};
 }
 
 struct Sizes {
     uint32_t atlas = kAtlasSize;
     uint32_t array = kMaxEdge;
     uint32_t minimum = kMinEdge;
+    uint32_t maximum = array;
 
     constexpr bool operator==(const Sizes&) const noexcept = default;
     constexpr bool valid() const noexcept {
-        if (minimum == kMinEdge)
-            return *this == Sizes{};
-        return minimum == kPreviewMinEdge && (array == kMaxEdge || array == kPreviewMaxEdge) &&
+        return minimum >= kNativeMinEdge && minimum <= maximum &&
+            maximum <= array && maximum <= atlas &&
+            array == (maximum > kMaxEdge ? kPreviewMaxEdge : kMaxEdge) &&
             (atlas == 2048 || atlas == 2560 || atlas == 3072 || atlas == 4096);
     }
     constexpr bool accepts(uint32_t edge) const noexcept {
-        return edge >= minimum && edge <= array;
+        return edge >= minimum && edge <= maximum && edge <= array;
     }
 };
-// A light keeps its cached edge while the new one is within 1%, so the kept value
-// can lie outside the substituted range (lead item 255).
-constexpr uint32_t clampEdge(uint32_t edge, uint32_t minimum, uint32_t maximum) noexcept {
-    return edge < minimum ? minimum : edge > maximum ? maximum : edge;
-}
-// Sizes for the player's r__smap_lights_size and ssfx_shadows.x/.y (lead items
-// 202, 232). Options inside the reference profile keep it, except in
-// interactive runs, whose lights may cache an edge from an earlier setting.
-constexpr Sizes optionSizes(uint32_t atlas, float minimum, float maximum, bool interactive) noexcept {
-    const bool wide = maximum > static_cast<float>(kMaxEdge);
-    if (!interactive && atlas == kAtlasSize && minimum >= static_cast<float>(kMinEdge) && !wide)
-        return {};
-    return {atlas, wide ? kPreviewMaxEdge : kMaxEdge, kPreviewMinEdge};
+
+// Physical array tiers stay fixed; the accepted tile interval follows the
+// effective settings used by the upstream projected-size allocator.
+constexpr Sizes optionSizes(uint32_t atlas, uint32_t minimum, uint32_t maximum) noexcept {
+    const Edges edges = configuredEdges(atlas, minimum, maximum);
+    return {atlas, edges.maximum > kMaxEdge ? kPreviewMaxEdge : kMaxEdge, edges.minimum, edges.maximum};
 }
 inline constexpr uint64_t kMaxTotalDraws = 65536;
 

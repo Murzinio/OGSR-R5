@@ -828,11 +828,6 @@ inline void logSettingRows(u32 frame)
     setting(ps_r2_ls_depth_bias != r5_options::kDepthBias, "r2_ls_depth_bias", ps_r2_ls_depth_bias, r5_options::kDepthBias);
     setting(flag(R2FLAG_LIGHT_DETAILS), "r2_light_details", 1, 0);
     setting(ps_ssfx_pom_refine != 0, "ssfx_pom_refine", 1, 0); // lead item 255
-    setting(ps_ssfx_shadows.x < static_cast<float>(level_local::kPreviewMinEdge), "ssfx_shadows.x",
-        ps_ssfx_shadows.x, level_local::kPreviewMinEdge);
-    setting(ps_ssfx_shadows.y > static_cast<float>(level_local::kPreviewMaxEdge) &&
-            RImplementation.o.lights_smapsize > level_local::kPreviewMaxEdge,
-        "ssfx_shadows.y", ps_ssfx_shadows.y, level_local::kPreviewMaxEdge);
 
     const auto& sampler = level_texture::instance().sampler;
     limit(ps_r_sun_quality != 0, "local_shadows_ignore_sun_quality");

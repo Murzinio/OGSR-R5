@@ -288,7 +288,8 @@ public:
             return E_INVALIDARG;
         if (generation == 0)
             return E_INVALIDARG;
-        if (edge < level_local::kPreviewMinEdge || edge > level_local::kPreviewMaxEdge)
+        // Upstream permits 128-pixel local tiles; the caller checks the configured range and slice size.
+        if (edge < level_local::kNativeMinEdge || edge > level_local::kPreviewMaxEdge)
             return E_INVALIDARG;
         if (dsv.ptr == 0)
             return E_INVALIDARG;
