@@ -16,6 +16,7 @@ namespace renderer_selection {
 // Canonical native renderer name used on the command line and in R5NATIVE log lines.
 inline constexpr wchar_t kNativeName[] = L"renderer_r5_native";
 
+// Carries the requested renderer and parse errors so the caller can reject conflicting startup options.
 struct Selection
 {
     bool r4 = false;            // -r4 or -renderer renderer_r4
@@ -27,8 +28,10 @@ struct Selection
     bool missing_value = false; // -renderer without a following value
 };
 
+// Folds the ASCII case used by renderer names without locale-dependent conversion.
 inline wchar_t fold(wchar_t c) { return (c >= L'a' && c <= L'z') ? static_cast<wchar_t>(c - 32) : c; }
 
+// Compares complete renderer switch strings using that ASCII fold.
 inline bool iequal(const wchar_t* a, const wchar_t* b)
 {
     // ASCII-only fold: every recognised switch and value is plain ASCII.
@@ -40,6 +43,7 @@ inline bool iequal(const wchar_t* a, const wchar_t* b)
     return *a == *b;
 }
 
+// Tests a renderer-selection prefix without consuming unrelated arguments.
 inline bool istarts(const wchar_t* a, const wchar_t* prefix)
 {
     if (!a || !prefix)

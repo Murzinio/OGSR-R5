@@ -1,5 +1,5 @@
 // Engine (dynamic) wallmarks: CWallmarksEngine's CPU-built triangles for the
-// native D3D12 path. std only. Author: Claude Sonnet 5.6 (Claude Code).
+// native D3D12 path. std only.
 #pragma once
 
 #include "level_world_ui.h"
@@ -16,6 +16,7 @@ using Vertex = level_world_ui::Vertex; // FVF::LIT bytes
 inline constexpr std::size_t kMaxVertices = 262144;
 inline constexpr std::size_t kMaxBatches = 64;
 
+// Describes one decal draw over ranges in the stream's shared geometry and its captured material state.
 struct Batch
 {
     std::uint32_t first = 0;
@@ -27,6 +28,7 @@ struct Batch
     std::shared_ptr<const level_post_pp::NoiseImage> texture;
 };
 
+// Owns one view's dynamic decal geometry and the ordered batch list until native recording.
 struct Stream
 {
     std::uint32_t frame = 0;
@@ -37,6 +39,7 @@ struct Stream
     std::vector<Batch> batches;   // draw order
 };
 
+// Rejects malformed geometry and material ranges before a native draw consumes the stream.
 inline bool validate(const Stream& stream) noexcept
 {
     if (stream.vertices.empty() || stream.vertices.size() > kMaxVertices ||

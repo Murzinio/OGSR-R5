@@ -1,10 +1,8 @@
 #pragma once
-// Leads 470 and 474: the one function every D3DCompile call goes through (same arguments, same
-// result), and the one for pipeline creation. A request found in the built-in shader file returns
+// Native shader compilation uses the same D3DCompile arguments on a cache miss. The graphics PSO
+// wrapper records creation latency. A request found in the built-in shader file returns
 // its bytecode; any other request compiles as before and logs "R5SHADER miss".
-// -r5_diag -r5_shader_off turns the lookup off: that run is the inventory of what 3e compiled.
-// Authors: Claude Sonnet 5.6 (claude-sonnet-5-6), first version of the timers; Claude Opus 5.6
-// (claude-opus-5-6), lookup.
+// -r5_diag -r5_shader_off turns the lookup off: that run is the inventory of what the compiler receives.
 
 #include "r5_diag_gate.h"
 #include "r5_shader_pack.h"
@@ -23,6 +21,7 @@ namespace r5_shader
 {
 inline constexpr wchar_t kResource[] = L"R5_SHADERS";
 
+// Returns the final path component for the source location printed in timing receipts.
 inline const char* fileName(const char* path) noexcept
 {
     const char* name = path;
@@ -37,9 +36,11 @@ inline const char* fileName(const char* path) noexcept
 HRESULT compile(LPCVOID source, SIZE_T bytes, LPCSTR name, const D3D_SHADER_MACRO* defines, ID3DInclude* include,
     LPCSTR entry, LPCSTR target, UINT flags1, UINT flags2, ID3DBlob** code, ID3DBlob** errors,
     const std::source_location site = std::source_location::current()) noexcept;
+// Creates the tool PSO so shader inventory follows the same setup paths as runtime.
 HRESULT graphicsPipeline(ID3D12Device* device, const D3D12_GRAPHICS_PIPELINE_STATE_DESC* desc, REFIID riid,
     void** pipeline, const std::source_location site = std::source_location::current()) noexcept;
 #else
+// Borrows the executable resource for the process lifetime and honors the lookup-off diagnostic.
 inline const r5_shader_pack::Pack& builtIn() noexcept
 {
     static const r5_shader_pack::Pack pack = [] {
@@ -59,6 +60,7 @@ inline const r5_shader_pack::Pack& builtIn() noexcept
     return pack;
 }
 
+// Uses the built-in shader result on an exact cache hit; otherwise forwards to the normal compiler and records the outcome.
 inline HRESULT compile(LPCVOID source, SIZE_T bytes, LPCSTR name, const D3D_SHADER_MACRO* defines,
     ID3DInclude* include, LPCSTR entry, LPCSTR target, UINT flags1, UINT flags2, ID3DBlob** code, ID3DBlob** errors,
     const std::source_location site = std::source_location::current()) noexcept
@@ -116,6 +118,7 @@ inline HRESULT compile(LPCVOID source, SIZE_T bytes, LPCSTR name, const D3D_SHAD
     return hr;
 }
 
+// Creates a graphics PSO through the device and records the elapsed time at the caller's source location.
 inline HRESULT graphicsPipeline(ID3D12Device* device, const D3D12_GRAPHICS_PIPELINE_STATE_DESC* desc, REFIID riid,
     void** pipeline, const std::source_location site = std::source_location::current()) noexcept
 {

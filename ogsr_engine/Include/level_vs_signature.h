@@ -2,7 +2,6 @@
 // Walks the input elements of a vertex shader signature blob, as
 // D3DGetInputSignatureBlob returns it: a DXBC container with one ISGN (or
 // ISG1) chunk. Standard library only.
-// Author: Claude Sonnet 5.6 (Claude Code).
 
 #include <cstddef>
 #include <cstdint>
@@ -14,6 +13,7 @@ namespace level_vs_signature {
 // must supply (system values excluded). False when the blob does not parse;
 // fn may already have run for earlier elements then.
 template <class Fn>
+// Passes borrowed semantic names from the signature bytes to the callback during the scan.
 bool forEachInput(const void* blob, size_t size, Fn&& fn) {
     const uint8_t* bytes = static_cast<const uint8_t*>(blob);
     const auto word = [bytes](size_t at) {

@@ -1,6 +1,6 @@
 #pragma once
-// M4 1c (lead 395): one refused draw, stream or view must not black out interactive play.
-// Pure logic (std only). Author: Claude Sonnet 5.6 (claude-sonnet-5-6).
+// Tracks refusal severity and retry state for the native interactive renderer.
+// Pure logic (std only).
 
 #include <algorithm>
 #include <cstdint>
@@ -8,7 +8,7 @@
 
 namespace level_recover
 {
-// How bad a refusal is (lead 403). content: something native cannot build. view: any other failed
+// Content: a draw or stream native cannot build. View: any other failed
 // check before submission, the default. fatal: device or backend loss, submission, resources,
 // unexpected exceptions, command line; only explicit calls pass it.
 enum class Cause
@@ -18,13 +18,14 @@ enum class Cause
     fatal
 };
 
-// What has happened to the live view.
+// Retains the fatal stop and bounds recoverable view failures per level.
 struct Latch
 {
     static constexpr std::uint32_t maxViews = 5; // view failures retried per level
     bool terminal{}; // fatal: never retried or cleared
     std::uint32_t views{};
 
+    // Latches a terminal native failure that persists across level reloads.
     void fatal() noexcept { terminal = true; }
     // True when the view may be tried again.
     bool lose(Cause cause) noexcept
@@ -35,15 +36,18 @@ struct Latch
             ++views;
         return !terminal && views <= maxViews;
     }
+    // Clears the per-level view failure count while preserving any terminal failure.
     void levelLoaded() noexcept { views = 0; }
 };
 
+// Returns the shared loss state used by collectors and the live bridge.
 inline Latch& latch() noexcept
 {
     static Latch value;
     return value;
 }
 
+// Tracks nested option parsing so refusals there are handled as terminal.
 inline int& parseDepth() noexcept
 {
     static int depth = 0;
@@ -55,6 +59,7 @@ template <class Flag>
 struct ParseGuard
 {
     const Flag& failed;
+    // Tracks a parse scope so a failed parse marks the native view terminal when control leaves it.
     explicit ParseGuard(const Flag& flag) noexcept : failed(flag) { ++parseDepth(); }
     ParseGuard(const ParseGuard&) = delete;
     ~ParseGuard()
@@ -74,6 +79,7 @@ inline DropHook& dropHook() noexcept
     return hook;
 }
 
+// Offers a rejected draw to the configured omission policy.
 inline bool drop(const char* family, const char* reason)
 {
     return dropHook() && dropHook()(family, reason);
@@ -89,6 +95,7 @@ struct Retry
     std::uint32_t waitMs{};
     std::uint32_t losses{};
 
+    // Schedules a retry from the loss time in milliseconds and increases the delay for subsequent losses.
     void lose(std::uint32_t nowMs) noexcept
     {
         waiting = true;
@@ -105,6 +112,7 @@ struct Retry
         waiting = false;
         return true;
     }
+    // Resets retry scheduling to its initial delay after recovery.
     void clear() noexcept
     {
         waiting = false;
@@ -121,10 +129,12 @@ enum class Step : unsigned
     terminal
 };
 
+// Stores the private test faults armed for the current launch and consumes each at most once.
 struct Injection
 {
     unsigned armed{};
 
+    // Parses the opt-in fault list from command-line text.
     static Injection parse(std::string_view commandLine) noexcept
     {
         Injection result;
@@ -147,6 +157,7 @@ struct Injection
         return result;
     }
 
+    // Returns and clears the requested step's armed bit.
     bool take(Step step) noexcept
     {
         const unsigned bit = 1u << static_cast<unsigned>(step);

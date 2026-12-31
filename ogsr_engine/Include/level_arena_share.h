@@ -2,7 +2,7 @@
 
 // Per-frame index of identical constant blocks already written to the upload
 // arena, so one bone palette shared by many submeshes and passes is stored once.
-// Std only (unit tested). Claude Sonnet 5.6 (Claude Code).
+// Std only (unit tested).
 
 #include <cstddef>
 #include <cstdint>
@@ -12,18 +12,22 @@
 
 namespace level_arena_share
 {
+// Maps identical constant payloads to upload slices within one in-flight frame slot.
+// The index owns comparison bytes; the arena owns the referenced GPU storage.
 template <class Slice>
 class Index
 {
 public:
     static constexpr std::size_t kMaxEntries = 1024; // past it, blocks are just not shared
 
+    // Clears old slice lookups before the frame arena rewinds its upload cursor.
     void clear()
     {
         map_.clear();
         entries_ = 0;
     }
 
+    // Checks the full byte range after matching the lookup key. The returned slice is borrowed from the index.
     const Slice* find(const void* data, std::size_t bytes) const
     {
         const auto range = map_.equal_range(hash(data, bytes));
@@ -33,6 +37,7 @@ public:
         return nullptr;
     }
 
+    // Remembers the payload and its arena location until a slot reset, up to 1024 entries.
     void add(const void* data, std::size_t bytes, const Slice& slice)
     {
         if (entries_ >= kMaxEntries)
@@ -42,15 +47,18 @@ public:
         ++entries_;
     }
 
+    // Reports how many candidates the slot currently remembers for sharing.
     std::size_t size() const { return entries_; }
 
 private:
+    // Keeps a byte copy for collision checks and the corresponding borrowed arena location.
     struct Entry
     {
         std::vector<std::uint8_t> data;
         Slice slice;
     };
 
+    // Groups candidate payloads for lookup; find still compares every byte.
     static std::uint64_t hash(const void* data, std::size_t bytes)
     {
         const auto* p = static_cast<const std::uint8_t*>(data);

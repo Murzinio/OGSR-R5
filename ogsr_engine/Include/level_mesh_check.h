@@ -1,10 +1,9 @@
 #pragma once
-// Reuse of whole-mesh checks for published, immutable meshes (LEAD-DECISIONS
-// item 131). Results are bound to the mesh's lifetime through weak_ptr and
+// Reuse whole-mesh checks for published, immutable meshes.
+// Results are bound to the mesh's lifetime through weak_ptr and
 // std::owner_less, never to a bare address: an expired entry keeps its control
 // block alive, so a new mesh at the same address can never match it.
 // Standard library only.
-// Author: Claude Sonnet 5.6
 
 #include <atomic>
 #include <cstddef>
@@ -20,6 +19,7 @@ namespace level_mesh_check {
 // Test flag (-level_live_full_mesh_check): repeat every check on every call.
 inline std::atomic<bool> forceFull{ false };
 
+// Memoizes mesh checks by shared owner and object identity while the published mesh stays immutable.
 template <class Mesh, class Result>
 class Cache {
 public:
@@ -75,6 +75,7 @@ public:
 
 private:
 
+    // Caches one mesh's whole-object result and the index windows already proved in bounds.
     struct Entry {
         const Mesh* mesh = nullptr; // guards against aliasing owners
         bool checked = false;
@@ -82,6 +83,7 @@ private:
         std::set<std::tuple<uint32_t, uint32_t, uint32_t>> windows;
     };
 
+    // Finds or adds an entry under the cache mutex, purging expired owners when its size threshold is reached.
     Entry& entry(const std::shared_ptr<const Mesh>& mesh) {
         auto it = entries_.find(mesh);
         if (it == entries_.end()) {

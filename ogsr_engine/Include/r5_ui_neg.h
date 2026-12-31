@@ -1,5 +1,4 @@
-// Private 2E negative controls for the native UI checker (std only).
-// Author: Claude Sonnet 5.6 (worker E).
+// Private negative controls for the native UI checker (std only).
 #pragma once
 #include <cwchar>
 #include <string>
@@ -7,12 +6,14 @@
 #include "level_ui.h"
 
 namespace r5_ui_neg {
+// Holds opt-in omissions and frozen-input controls for native UI validation.
 struct Options
 {
     std::string drop; // substring of the logical atlas name; draws using it are removed
     bool blank{}; // submit an empty UI frame
     bool freeze{}; // keep the first decoded frame of each movie
     bool noLoading{}; // do not capture the loading screen
+    // Reports whether any UI negative control was armed.
     bool any() const { return !drop.empty() || blank || freeze || noLoading; }
 };
 

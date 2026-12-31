@@ -12,11 +12,13 @@
 
 namespace level_reticle_r4ps {
 
+// Owns a copy of the captured pixel shader bytecode so the later native recorder can reflect it independently.
 struct Blob {
     std::vector<std::uint8_t> bytes;
     std::uint64_t hash = 0;
 };
 
+// Shares captured shaders between R4 compilation and native preparation under a mutex.
 struct Registry {
     std::mutex lock;
     std::map<std::string, std::shared_ptr<const Blob>> shaders;
@@ -28,6 +30,7 @@ inline Registry& registry() {
     return r;
 }
 
+// Copies a caller-owned shader blob into stable storage for registration.
 inline std::shared_ptr<Blob> makeBlob(const void* data, std::size_t size) {
     auto blob = std::make_shared<Blob>();
     const auto* p = static_cast<const std::uint8_t*>(data);
@@ -50,6 +53,7 @@ inline void store(const char* name, const void* data, std::size_t size) {
     ++r.revision;
 }
 
+// Returns shared ownership of the current bytecode for a known stock sight shader.
 inline std::shared_ptr<const Blob> find(const std::string& name) {
     Registry& r = registry();
     std::lock_guard<std::mutex> guard(r.lock);
@@ -57,6 +61,7 @@ inline std::shared_ptr<const Blob> find(const std::string& name) {
     return it == r.shaders.end() ? nullptr : it->second;
 }
 
+// Reports the registry revision used to detect when captured shaders have changed.
 inline std::uint32_t revision() {
     Registry& r = registry();
     std::lock_guard<std::mutex> guard(r.lock);

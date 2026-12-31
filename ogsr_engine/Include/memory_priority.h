@@ -1,7 +1,6 @@
 #pragma once
-// Lead 525: how long Windows keeps the pages a thread reads depends on the thread's memory priority. A
+// How long Windows keeps the pages a thread reads depends on the thread's memory priority. A
 // process started from a tool can have less than normal, and then loses them first when memory is short.
-// Author: Claude Opus 5.6 (claude-opus-5-6).
 
 #include <windows.h>
 
@@ -12,6 +11,7 @@ namespace memory_priority
 class NormalScope
 {
 public:
+    // Raises an eligible calling thread to normal memory priority and remembers the old value only on success.
     NormalScope()
     {
         if (GetThreadInformation(GetCurrentThread(), ThreadMemoryPriority, &old_, sizeof(old_)) && old_.MemoryPriority < MEMORY_PRIORITY_NORMAL)
@@ -20,6 +20,7 @@ public:
             raised_ = SetThreadInformation(GetCurrentThread(), ThreadMemoryPriority, &normal, sizeof(normal)) != FALSE;
         }
     }
+    // Restores the original priority on the same thread if the scope changed it.
     ~NormalScope()
     {
         if (raised_)

@@ -8,7 +8,7 @@
 // origin, the light rows and the shadow receivers are view-space already, and a rigid transform changes
 // neither the lengths nor the angles the shader reads.
 //
-// Standard C++ only. Author: Claude Opus 5.6 (T3 Code).
+// Standard C++ only.
 
 #include <cmath>
 #include <cstdint>
@@ -18,6 +18,7 @@
 
 namespace level_cone {
 
+// Carries a collected light volume's projection and attenuation inputs to the native cone pass.
 struct Cone {
     bool active = false;
     float wvp[16]{};          // volume mesh to clip space, row vectors, without the TAA offset (as R4)
@@ -53,6 +54,8 @@ struct Constants {
 static_assert(sizeof(Constants) == 192, "one cone draw is 192 bytes");
 inline constexpr uint32_t kConstantsStride = 256; // constant buffer alignment
 
+// Packs the view-space lamp, projection and shadow slice into the shader layout.
+// The slice texture uses normalized UVs scaled by the ratio of tile edge to array edge.
 inline Constants constants(const Cone& cone, const float shadow[16], const level_lighting::Light& light,
                            uint32_t slice, uint32_t edge, uint32_t arrayEdge, const float viewTan[2]) noexcept {
     Constants c{};

@@ -1,7 +1,6 @@
 #pragma once
-// Lead 470: timers for first-use work and a report of every gap over 0.1 s between presents.
+// Records first-use work and reports gaps over 0.1 seconds between presents.
 // It measures only; no caller's behaviour depends on it.
-// Authors: Claude Sonnet 5.6 (claude-sonnet-5-6); Claude Opus 5.6 (claude-opus-5-6), play state and totals.
 
 #include <optional>
 
@@ -12,14 +11,16 @@ void frame(unsigned deviceFrame) noexcept;
 // Main thread, after each swapchain present. level: a level is loaded; precache: its warm-up frames
 // left. Play starts at the first present with a level and no warm-up, and ends with the level.
 void presented(unsigned deviceFrame, bool level, unsigned precache) noexcept;
-// Lead 483 B: the loading screen was taken down in this frame. The freeze limits count from the
+// Marks the frame that dismissed the loading screen. The freeze limits count from the
 // present that ends it.
 void loadingScreenStopped(unsigned deviceFrame) noexcept;
 // Read on slow frames only: video memory in use and its budget, in bytes.
 using VideoMemory = bool (*)(unsigned long long& used, unsigned long long& budget);
+// Installs the callback used to sample adapter usage and budget on slow frames.
 void setVideoMemory(VideoMemory read) noexcept;
 // log.cpp: ticks() before taking the log lock, logWritten() after the flush. Writes no log line.
 long long ticks() noexcept;
+// Accumulates the time from the supplied pre-lock tick to the completed log flush.
 void logWritten(long long start) noexcept;
 
 enum class Kind
@@ -32,7 +33,9 @@ enum class Kind
 class Span
 {
 public:
+    // Starts an inclusive timer and captures the category and detail for its eventual receipt.
     Span(const char* category, const char* detail = nullptr, Kind kind = Kind::Cause) noexcept;
+    // Finishes a still-open span once when its scope exits.
     ~Span();
     Span(const Span&) = delete;
     Span& operator=(const Span&) = delete;
@@ -49,7 +52,9 @@ private:
 class Steps
 {
 public:
+    // Starts the first named timing interval for a sequence of engine operations.
     explicit Steps(const char* first) noexcept { next(first); }
+    // Ends the previous interval before opening the next one.
     void next(const char* category) noexcept
     {
         span_.reset();
@@ -68,6 +73,7 @@ struct State
     int main;  // 1 on the thread that calls frame()
     int play;  // 0 not in play, 1 first 5 s of play, 2 later
 };
+// Samples the current frame, thread and play markers for a diagnostic row.
 State state() noexcept;
 // One shader request: found in the built-in file, or compiled.
 void countShader(bool found) noexcept;

@@ -1,5 +1,4 @@
 // World-space UI stream (bullet tracers) for the native D3D12 path. std only.
-// Author: Claude Sonnet 5.6 (Claude Code).
 #pragma once
 
 #include "level_post_pp.h"
@@ -26,6 +25,7 @@ struct Vertex
 static_assert(sizeof(Vertex) == 24 && offsetof(Vertex, color) == 12 && offsetof(Vertex, uv) == 16);
 
 inline constexpr std::size_t kMaxVertices = 65536;
+// Owns a frame's tracer triangles and texture reference until the native scene consumes the matching view.
 struct Stream
 {
     std::uint32_t frame = 0;
@@ -131,6 +131,7 @@ inline const char* inspect(const Stream& stream, Report& report) noexcept
     return nullptr;
 }
 
+// Checks a collected tracer packet using the same inspection as the live bridge.
 inline bool validate(const Stream& stream) noexcept
 {
     Report report;

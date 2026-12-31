@@ -6,9 +6,9 @@
 // shaft part of _display (r3/*.ps), for the native presentation path. R4 reads its tonemapped
 // image; native maps the linear scene here the way the grade pass does, and the grade pass applies
 // the composite (level_post_manowar::composite) from the term written by PSTerm.
-// Author: Claude Sonnet 5.6 (claude-sonnet-5-6)
 namespace level_post_manowar_shader
 {
+// The vertex entry covers one target. PSMask maps linear scene values through the grade curve; blur, generation and PSTerm produce the shaft term for final composition.
 inline constexpr auto sourceStorage = level_r4_aces_shader::join(level_r4_aces_shader::source, R"hlsl(
 // PSMask: t0 = Position, t1 = linear scene. The blurs, the generation and PSTerm: t0 = the previous target.
 Texture2D<float4> source_texture : register(t0);

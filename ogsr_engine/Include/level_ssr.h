@@ -1,4 +1,4 @@
-// Reflection pass helpers without a device. Author: Claude Opus 5.6.
+// Reflection pass helpers without a device.
 #pragma once
 
 #include <algorithm>
@@ -6,6 +6,7 @@
 
 namespace level_ssr
 {
+// Carries the pixel scissor edges for a full-size or reduced reflection target.
 struct Rect
 {
     long left = 0, top = 0, right = 0, bottom = 0;
