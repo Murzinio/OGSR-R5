@@ -1,8 +1,7 @@
 #pragma once
-// Leads 470 and 474: the built-in shader file. Every native shader the renderer can ask for is
+// Format of the built-in shader file. Every native shader the renderer can ask for is
 // compiled offline (tools/r5_shaders) and found here by a hash of the complete compiler input, so a
 // changed source, define, entry, target or flag never finds old bytecode. Standard library only.
-// Author: Claude Opus 5.6 (claude-opus-5-6).
 
 #include <algorithm>
 #include <array>
@@ -19,9 +18,11 @@ namespace r5_shader_pack
 {
 using Digest = std::array<std::uint8_t, 32>;
 
+// Computes the shader cache's SHA-256 digest incrementally over the compiler input bytes.
 class Sha256
 {
 public:
+    // Feeds another byte range into the current digest state.
     void add(const void* data, std::size_t size) noexcept
     {
         const auto* bytes = static_cast<const std::uint8_t*>(data);
@@ -41,6 +42,7 @@ public:
         }
     }
 
+    // Finalizes the digest and returns its bytes in standard SHA-256 order.
     Digest finish() noexcept
     {
         const std::uint64_t bits = total_ * 8;
@@ -59,6 +61,7 @@ public:
     }
 
 private:
+    // Processes the next complete block using the SHA-256 compression function.
     void mix() noexcept
     {
         static constexpr std::uint32_t k[64] = {0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1,
@@ -96,6 +99,7 @@ private:
     std::uint64_t total_ = 0;
 };
 
+// Carries one compiler macro's name and optional value for the request key.
 struct Define
 {
     const char* name;
@@ -147,6 +151,7 @@ inline Digest key(const Request& request) noexcept
     return hash.finish();
 }
 
+// Formats a digest as lowercase hexadecimal for manifests and diagnostics.
 inline std::string hex(const Digest& digest)
 {
     static constexpr char digits[] = "0123456789abcdef";
@@ -165,6 +170,7 @@ inline constexpr std::size_t kCompilerBytes = 32;
 inline constexpr std::size_t kHeaderBytes = sizeof(kMagic) + kCompilerBytes + 8;
 inline constexpr std::size_t kRowBytes = 40;
 
+// Decodes a little-endian 32-bit field from an already checked pack record.
 inline std::uint32_t read32(const std::uint8_t* at) noexcept
 {
     return std::uint32_t{at[0]} | std::uint32_t{at[1]} << 8 | std::uint32_t{at[2]} << 16 | std::uint32_t{at[3]} << 24;
@@ -205,7 +211,9 @@ inline std::vector<std::uint8_t> write(std::vector<Entry> entries, std::string_v
 class Pack
 {
 public:
+    // Starts with an empty pack. The populated form borrows the caller's file bytes for its lifetime.
     Pack() = default;
+    // Validates the header, sorted directory and bytecode spans before enabling lookup.
     explicit Pack(std::span<const std::uint8_t> file) noexcept
     {
         if (file.size() < kHeaderBytes || std::memcmp(file.data(), kMagic, sizeof(kMagic)) != 0)
@@ -227,12 +235,14 @@ public:
         count_ = count;
     }
 
+    // Reports usable entry count. The compiler stamp borrows a null-terminated field from writer-produced bytes.
     std::size_t count() const noexcept { return count_; }
     std::string_view compiler() const noexcept
     {
         return count_ ? std::string_view(reinterpret_cast<const char*>(file_.data()) + sizeof(kMagic)) : std::string_view();
     }
 
+    // Finds exact keyed bytecode in the sorted directory and returns a borrowed view into the pack.
     std::span<const std::uint8_t> find(const Digest& digest) const noexcept
     {
         std::size_t low = 0, high = count_;

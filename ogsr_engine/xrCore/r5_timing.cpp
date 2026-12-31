@@ -1,5 +1,4 @@
-// Lead 470 step 1: see Include/r5_timing.h.
-// Authors: Claude Sonnet 5.6 (claude-sonnet-5-6); Claude Opus 5.6 (claude-opus-5-6), play state and totals.
+// Implements the opt-in timings and present accounting declared in Include/r5_timing.h.
 #include "stdafx.h"
 
 #include "../Include/r5_timing.h"
@@ -16,8 +15,9 @@ namespace
 constexpr double kSlowMs = 100.0;
 constexpr double kLineMs = 5.0;
 constexpr unsigned kTotalEvery = 600; // presents between two total lines
-constexpr double kStartMs = 5000.0; // lead 470 A: limits count from 5 s after the first in-play present
+constexpr double kStartMs = 5000.0; // Slow-present counting starts 5 seconds after the first in-play present.
 
+// Accumulates span durations in milliseconds for a category and execution context.
 struct Total
 {
     const char* category;
@@ -44,7 +44,7 @@ unsigned slowPresents = 0;
 thread_local int causeDepth = 0;
 std::atomic<VideoMemory> videoMemory{nullptr};
 
-// Counters at a present, main thread and process; a slow line shows what the gap added (lead 483 D).
+// Snapshot of thread and process time, I/O and memory counters at a present.
 struct Counters
 {
     unsigned long long threadUser, threadKernel, process, idle, total; // 100 ns
@@ -53,11 +53,13 @@ struct Counters
 };
 Counters lastCounters{};
 
+// Combines the two halves of a Windows time count in 100 ns units.
 unsigned long long value(const FILETIME& time) noexcept
 {
     return (static_cast<unsigned long long>(time.dwHighDateTime) << 32) | time.dwLowDateTime;
 }
 
+// Samples the OS counters used to explain slow gaps between presents.
 Counters counters() noexcept
 {
     Counters out{};
@@ -86,6 +88,7 @@ Counters counters() noexcept
     return out;
 }
 
+// Reads the performance-counter tick used by timing spans.
 long long now() noexcept
 {
     LARGE_INTEGER value;
@@ -93,6 +96,7 @@ long long now() noexcept
     return value.QuadPart;
 }
 
+// Converts a performance-counter interval to milliseconds.
 double msSince(long long start, long long end) noexcept
 {
     static const double scale = [] {
@@ -103,6 +107,7 @@ double msSince(long long start, long long end) noexcept
     return static_cast<double>(end - start) * scale;
 }
 
+// Adds one duration to its category total under the shared lock.
 void add(const char* category, Kind kind, bool main, double ms) noexcept
 {
     for (unsigned i = 0; i < totalCount; ++i)

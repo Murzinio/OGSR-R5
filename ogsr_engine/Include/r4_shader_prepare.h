@@ -1,7 +1,6 @@
 #pragma once
-// Leads 484, 486 and 488: which R4 shaders an install can ask for, and whether a file of the shader
+// Enumerates R4 shader variants an install can request and checks whether a file of the shader
 // cache can be used. Standard library only; tests/test_r4_shader_prepare.cpp.
-// Author: Claude Opus 5.6 (claude-opus-5-6).
 
 #include <cerrno>
 #include <cstdint>
@@ -16,6 +15,7 @@
 
 namespace r4_shader_prepare
 {
+// Describes one R4 prewarm request with its source name, shader stage and variant switches.
 struct Job
 {
     std::string file; // below shaders\r3, no extension, lower case
@@ -25,6 +25,7 @@ struct Job
     std::vector<const char*> options; // extra macros of uber_deffer, all set to 1
 };
 
+// Recognizes the shader file extensions the R4 cache prewarm scans.
 inline bool isStage(std::string_view ext)
 {
     return ext == "vs" || ext == "ps" || ext == "gs" || ext == "hs" || ext == "ds" || ext == "cs";
@@ -122,10 +123,12 @@ void resolve(Result& result, Preprocess&& preprocess, Find&& find, Compile&& com
         result = Result::Compiled;
 }
 
+// Tallies cache hits, retained entries and compilation outcomes for one prewarm batch.
 struct Counts
 {
     unsigned cached{}, kept{}, compiled{}, refused{}, notCompiled{};
 
+    // Adds one job to exactly one outcome bucket.
     void add(Result result)
     {
         ++(result == Result::Cached ? cached : result == Result::Kept ? kept : result == Result::Compiled ? compiled :
@@ -158,10 +161,12 @@ class CacheWriter
 {
 public:
     using Put = std::size_t (*)(const void* data, std::size_t size, std::FILE* file);
+    // Starts a cache write batch with an injectable byte writer for failure tests.
     explicit CacheWriter(Put put = [](const void* data, std::size_t size, std::FILE* file) {
         return std::fwrite(data, 1, size, file);
     }) : put_(put) {}
 
+    // Publishes one cache entry through a temporary file and stops further writes after disk exhaustion.
     bool write(const std::string& path, std::span<const std::uint8_t> bytes)
     {
         if (full)
@@ -194,6 +199,7 @@ public:
     std::string firstPath, firstError;
 
 private:
+    // Writes and closes the temporary payload before replacing the cache entry at its final path.
     int store(const std::string& path, const std::string& temporary, std::span<const std::uint8_t> bytes) const
     {
         std::error_code code;

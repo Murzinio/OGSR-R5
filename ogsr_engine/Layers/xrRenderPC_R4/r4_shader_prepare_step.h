@@ -1,17 +1,13 @@
 #pragma once
-// Leads 484, 486 and 488. In native mode R4's shaders are still compiled, for their constants and input
-// signatures, and the scope pass draws with the sight ones. R4 does that when a model first asks for
-// one, which froze the game for up to 1.7 s. This step compiles all of them into R4's own disk cache
-// while the level loads, inside a settings restart, or in the frame a setting changes shader text.
-// The engine still creates each shader itself, later, from the cache.
+// Warms R4's disk cache for shaders whose metadata the native renderer consumes, including the scope
+// shaders it draws. Level load, restart and shader-affecting option changes can trigger preparation.
+// R4 still creates its own shader objects when requested.
 //
 // The tasks only read finished texts and cache files and call the D3D compiler: no engine state, no
 // CLocatorAPI, no device object. The macros are read once, before the tasks start, and only the main
 // thread writes files, after the last task ended.
-// Every batch logs the frame it ran in, so a checker can tie it to the one change that asked for it
-// (lead 491 A): the change runs in the same frame or the one before.
+// The batch records its frame so the diagnostic can associate it with the triggering setting change.
 // Included once, by r4.cpp after shader_compile.
-// Author: Claude Opus 5.6 (claude-opus-5-6).
 
 #include <psapi.h>
 
@@ -27,6 +23,7 @@ namespace r4_shader_prepare_step
 {
 using Texts = std::unordered_map<std::string, std::string>; // lower-case path below shaders\, no BOM
 
+// Normalizes a shader path for case-insensitive lookup under the shader root.
 inline std::string key(std::string_view path)
 {
     std::string out(path);
@@ -35,6 +32,7 @@ inline std::string key(std::string_view path)
     return out;
 }
 
+// Copies shader sources out of the engine filesystem before job submission.
 inline Texts readTexts()
 {
     Texts out;
@@ -54,13 +52,15 @@ inline Texts readTexts()
     return out;
 }
 
-// The lookup order of `includer`, on the texts in memory.
+// Implements R4's includer search order over the batch's immutable source map.
 class Include final : public ID3DInclude
 {
     const Texts& texts_;
 
 public:
+    // Borrows the source map for the lifetime of the compiler call.
     explicit Include(const Texts& texts) : texts_(texts) {}
+    // Returns a borrowed span, searching the r3 directory first as R4's includer does.
     HRESULT __stdcall Open(D3D10_INCLUDE_TYPE, LPCSTR name, LPCVOID, LPCVOID* data, UINT* bytes) override
     {
         const std::string file = key(name);
@@ -73,11 +73,13 @@ public:
         *bytes = static_cast<UINT>(found->second.size());
         return S_OK;
     }
+    // Accepts the compiler's close notification without freeing the borrowed source.
     HRESULT __stdcall Close(LPCVOID) override { return S_OK; }
 };
 
 using r4_shader_prepare::Result;
 
+// Holds the inputs and result for one shader variant, written by the task that claims it.
 struct Work
 {
     r4_shader_prepare::Job job;
@@ -91,6 +93,7 @@ struct Work
     std::vector<std::uint8_t> code; // compiled, or a cached sight
 };
 
+// Keeps shared compiler settings and shader text alive until the batch finishes.
 struct Settings
 {
     xr_vector<D3D_SHADER_MACRO> defines; // SKIN_NONE; ends with a null entry
@@ -99,6 +102,7 @@ struct Settings
     Texts texts;
 };
 
+// Builds a null-terminated macro list with this variant's shader, skin and shadow-map options.
 inline xr_vector<D3D_SHADER_MACRO> macros(const Work& work, const Settings& settings, const char* smapSize)
 {
     static constexpr const char* skins[] = {"SKIN_0", "SKIN_1", "SKIN_2", "SKIN_3", "SKIN_4"};
@@ -117,6 +121,7 @@ inline xr_vector<D3D_SHADER_MACRO> macros(const Work& work, const Settings& sett
     return out;
 }
 
+// Computes the CRC of preprocessed source for R4 cache validation.
 inline bool preprocess(const Work& work, const Settings& settings, const xr_vector<D3D_SHADER_MACRO>& defines, u32& crc)
 {
     Include include(settings.texts);
@@ -157,13 +162,14 @@ inline Result findCached(Work& work, const Settings& settings)
     return Result::NotCompiled;
 }
 
+// Compiles one R4 variant into a private bytecode buffer and records its duration.
 inline bool compile(Work& work, const Settings& settings, const xr_vector<D3D_SHADER_MACRO>& defines)
 {
     Include include(settings.texts);
     Microsoft::WRL::ComPtr<ID3DBlob> code, errors;
     CTimer timer;
     timer.Start();
-    // Not r5_shader::compile: these are R4's own shaders, counted in the line below, not misses.
+    // Use R4's compiler path so cache preparation is counted separately from native pack misses.
     const HRESULT hr = D3DCompile(work.source->data(), work.source->size(), "", defines.data(), &include, work.entry,
         work.target.c_str(), settings.flags, 0, &code, &errors);
     work.ms = timer.GetElapsed_sec() * 1000.f;
@@ -174,6 +180,7 @@ inline bool compile(Work& work, const Settings& settings, const xr_vector<D3D_SH
     return true;
 }
 
+// Checks the existing cache before compiling a shader variant.
 inline void run(Work& work, const Settings& settings)
 {
     // Built first: when this throws, the compiler was not called and the result is still NotCompiled.
@@ -182,6 +189,7 @@ inline void run(Work& work, const Settings& settings)
         [&] { return findCached(work, settings); }, [&] { return compile(work, settings, defines); });
 }
 
+// Samples the process's committed private bytes for the peak counter.
 inline std::size_t privateBytes()
 {
     PROCESS_MEMORY_COUNTERS_EX memory{sizeof(memory)};
@@ -189,6 +197,7 @@ inline std::size_t privateBytes()
     return memory.PrivateUsage;
 }
 
+// Raises the shared high-water mark without losing a larger concurrent sample.
 inline void raise(std::atomic<std::size_t>& peak, std::size_t value)
 {
     for (std::size_t old = peak.load(); old < value && !peak.compare_exchange_weak(old, value);)
@@ -197,6 +206,7 @@ inline void raise(std::atomic<std::size_t>& peak, std::size_t value)
 // Shared with the tasks: one that starts late finds no work left and only drops its reference.
 struct Batch
 {
+    // Moves the variant list into the batch and initializes one completion count per job.
     explicit Batch(std::vector<Work>&& jobs) : work(std::move(jobs)), left(static_cast<std::ptrdiff_t>(work.size())) {}
 
     ShaderMacroText macroText; // settings.defines points into it
@@ -206,6 +216,7 @@ struct Batch
     std::atomic<std::size_t> peak{0};
     std::latch left;
 
+    // Claims outstanding jobs and signals each result through the latch before the main thread writes cache files.
     void take()
     {
         for (std::size_t i; (i = next.fetch_add(1)) < work.size(); left.count_down())
@@ -226,12 +237,13 @@ struct Batch
 
 // The sight shaders are also drawn with, so their pipelines are built here, in line. The bytecode
 // stays: a new device or a new texture detail bias replaces the prepared objects, and the sights are
-// then built again without a compile (lead 491 E).
+// then built again without a compile.
 struct Sights
 {
     std::map<std::string, std::vector<std::uint8_t>> code;
     unsigned generation = 0; // of the prepared objects these were built for
 
+    // Recreates the native reticle pipelines from retained bytecode for the current preparation generation.
     void build()
     {
         generation = r5::preparedGeneration();
@@ -250,10 +262,11 @@ struct Sights
 };
 } // namespace r4_shader_prepare_step
 
+// Warms the R4 cache after a shader-affecting change and builds the native sight pipelines.
 void CRender::prepareShaders(const char* reason)
 {
     using namespace r4_shader_prepare_step;
-    // -r5_shader_off keeps what 3e did, and without the disk cache there is nothing to prepare.
+    // Skip preparation when disabled or when R4 has no disk cache to populate.
     if (!HW.nativeOnly || !ps_r2_ls_flags_ext.test(R2FLAGEXT_SHADER_CACHE) || r5_shader::builtIn().count() == 0)
         return;
 

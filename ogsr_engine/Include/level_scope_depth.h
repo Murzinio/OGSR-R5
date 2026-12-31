@@ -12,6 +12,7 @@
 namespace level_scope_depth
 {
 
+// Packs the homogeneous clip position produced for each vertex of the scope depth stream.
 struct Vertex
 {
     level_reticle::Vec4 clip;

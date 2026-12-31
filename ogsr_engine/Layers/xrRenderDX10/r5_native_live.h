@@ -1,21 +1,6 @@
 #pragma once
 #include "../../Include/r5_diag_gate.h"
 
-// N7 M1 deferred GPU integration (Worker G) by Muse Spark 1.3 (T3 Code harness).
-// N7 M1 deferred animated models (Worker L) by Muse Spark (Meta, T3 Code).
-// N7 M2 sun shadow integration (Worker L) by Muse Spark 1.3 (T3 Code harness).
-// N7 M2 dynamic shadow models (Worker L) by Muse Spark 1.3 (T3 Code harness).
-// N7 M4 native wallmarks (Worker A) by mai-code-2 (GitHub Copilot, T3 Code).
-// N7 M4 native equipment (Worker A) by mai-code-2 (GitHub Copilot, T3 Code).
-// N7 M4 deferred FX capture (Worker A) by mai-code-2 (GitHub Copilot, T3 Code).
-// N7 M4 live particle integration by DeepSeek V4.1 Flash (OpenCode, T3 Code).
-// N7 M4 distortion mask capture and combine by DeepSeek V4.1 Flash (OpenCode, T3 Code).
-// N7 M4 native Vertex forward pass by DeepSeek V4.1 Flash (OpenCode Go).
-// N7 M4 native Water forward integration by DeepSeek V4.1 Flash (OpenCode Go).
-// N7 M4 emissive integration by Muse Spark 1.3 (T3 Code harness).
-// N7 M4 transparent live/deferred wiring by Muse Spark 1.3 (T3 Code harness).
-// N7 M4 native meadow integration (Worker L) by Muse Spark 1.3 (T3 Code harness).
-// N7 local-light receiver integration (Worker L) by Muse Spark 1.3 (T3 Code harness).
 
 #ifndef NOMINMAX
 #define NOMINMAX
@@ -70,8 +55,7 @@
 #include "../../Include/level_velocity_shader.h"
 #include "../../Include/level_view.h"
 #include "../../Include/r5_audit.h"
-// N6 M3 hands (A): B-owned level_hands.h, landed with the View.hands
-// fields per the frozen n6-m3.txt interface.
+// First-person stream and receipt shared by the collector and recorder.
 #include "../../Include/level_hands.h"
 #include "level_diagnostic_shader.h"
 #include "r5_level_draw.h"
@@ -120,6 +104,8 @@
 namespace r5::native
 {
 
+// Records collected level views on the present thread and owns their frame-slot GPU resources.
+// The presenter waits the slot and any conflicting history fence before recording; this object borrows its command list and arena.
 class LevelLive
 {
 public:
@@ -130,6 +116,7 @@ public:
     static constexpr std::size_t kMaxViewsPerFrame = 2;
     static constexpr std::size_t kMaxDrawsPerView = level_peaks::kMaxStaticViewDraws;
 
+    // Starts with no queued view or device resources. The present bridge keeps a single owner.
     LevelLive() = default;
     LevelLive(const LevelLive&) = delete;
     LevelLive& operator=(const LevelLive&) = delete;
@@ -185,6 +172,7 @@ public:
         return refuse("no_view_for_frame");
     }
 
+    // Discards any unmatched world UI packet and reports why it did not reach presentation.
     void dropQueuedWorldUi(const char* reason)
     {
         if (worldUi_)
@@ -193,6 +181,7 @@ public:
     }
 
     // Arrives before its view; drawn by the view of the same frame.
+    // Queues validated wallmarks for their matching view while no frame is being recorded.
     HRESULT enqueueDynamicWallmarks(level_dynamic_wallmark::Stream&& stream)
     {
         if (FAILED(brokenHr_))
@@ -204,6 +193,7 @@ public:
         return S_OK;
     }
 
+    // Validates and queues one view. A frame accepts a main view alone or a scope view followed by its matching main.
     HRESULT enqueue(const level_view::View& view)
     {
         if (FAILED(brokenHr_))
@@ -240,7 +230,7 @@ public:
             return reject("rigid_validate");
         if (!level_skin::validate(view.skin))
             return reject("skin_validate");
-        // N6 M3: full hands check (reuses level_skin validation plus the
+        // Full hands check (reuses level_skin validation plus the
         // arm-slot, generation and projection rules). Rejects armed PiP;
         // PiP views stay hands-inactive.
         if (!level_hands::validate(view))
@@ -295,7 +285,7 @@ public:
             return reject("meadow_gate");
         if (!localGate(view))
             return reject("local_gate");
-        // N7 M1 deferred direct BRDF (A): every view carries a Direct
+        // Deferred direct BRDF: every view carries a Direct
         // packet validated even when inactive, and the deferred flag must
         // agree with the packet's active flag. Legacy views keep an
         // inactive zero packet.
@@ -303,7 +293,7 @@ public:
             return reject("direct_validate");
         if (view.deferred != view.direct.active)
             return reject("deferred_direct_mismatch");
-        // N7 M1 deferred (G): lit views with a valid active lighting
+        // Deferred: lit views with a valid active lighting
         // stream; rigid and skin active on both views; hands active
         // exactly on the main view; and one shared generation across
         // lighting, rigid and skin (level_hands validation already ties
@@ -354,7 +344,7 @@ public:
                             static_cast<int>(gi));
                 }
             }
-            // N7 M1 native weather (L): the packet rides only on deferred
+            // Native weather: the packet rides only on deferred
             // views and shares the lighting generation when active.
             // Sampled views rehash image bytes.
             if (view.weather.active != view.deferred)
@@ -364,7 +354,7 @@ public:
                 return reject("weather_generation");
             if (!level_weather::validate(view.weather, !view.directory.empty()))
                 return reject("weather_validate");
-            // N7 M1 deferred animated models (L): exactly one binding per
+            // Deferred animated models: exactly one binding per
             // animated draw, validated against the real row count without
             // rehash (hands bindings require hands=true, the rest false).
             if (view.modelSurface.rigid.size() != view.rigid.draws.size() ||
@@ -413,7 +403,7 @@ public:
             // Non-deferred views carry no animated surface bindings.
             return reject("nondeferred_surface");
         }
-        // N7 M2 sun shadows (L): every view validates its caster stream
+        // Sun shadows: every view validates its caster stream
         // against the live catalog; disabled streams stay empty with
         // generation 0 and allocate/record nothing. Active needs deferred
         // lit playback with the lighting generation and shares the sun.
@@ -440,14 +430,14 @@ public:
             {
                 return reject("pair_mismatch");
             }
-            // N7 M1 deferred animated models (L): one staging begin per
+            // Deferred animated models: one staging begin per
             // display frame, so PiP and main share the lighting generation.
             if (first.deferred &&
                 first.lighting.generation != view.lighting.generation)
             {
                 return reject("pair_generation");
             }
-            // N7 M2 sun shadows (L): PiP and main never mix active flags
+            // Sun shadows: PiP and main never mix active flags
             // or generations inside one frame.
             if (first.shadows.active != view.shadows.active)
                 return reject("pair_shadow_active");
@@ -456,7 +446,7 @@ public:
             {
                 return reject("pair_shadow_generation");
             }
-            // N7 M4 wallmarks (A): the producer may enable the stream only
+            // Wallmarks: the producer may enable the stream only
             // for a complete main/PiP pair and both views use one generation.
             if (first.wallmarks.active != view.wallmarks.active)
                 return reject("pair_wallmark_active");
@@ -465,7 +455,7 @@ public:
             {
                 return reject("pair_wallmark_generation");
             }
-            // N7 M4 meadow (L): the producer enables the stream only for
+            // Meadow: the producer enables the stream only for
             // a complete main/PiP pair and both views use one generation.
             // Disabled views carry no further constraint.
             if (first.meadow.active != view.meadow.active)
@@ -475,7 +465,7 @@ public:
             {
                 return reject("pair_meadow_generation");
             }
-            // N7 local (L): the producer enables the stream only for a
+            // Local shadows: the producer enables the stream only for a
             // complete main/PiP pair and both views use one generation.
             if (first.local.active != view.local.active)
                 return reject("pair_local_active");
@@ -496,16 +486,20 @@ public:
         return S_OK;
     }
 
+    // Reports the last rejected guard and ordinal, and any latched recording failure.
     const char* rejectGuard() const { return rejectGuard_; }
     int rejectOrdinal() const { return rejectOrdinal_; }
     HRESULT brokenHr() const { return brokenHr_; }
 
+    // Checks whether the queue contains a complete frame ready to record.
     bool hasMain() const
     {
         return SUCCEEDED(brokenHr_) && !recording_ &&
             pending_.size() != 0 && !pending_.back().pip;
     }
 
+    // Claims the pending views and records them into a slot whose previous fence has retired.
+    // Folds completed exposure samples and marks completed temporal history before any new writes.
     HRESULT record(ID3D12Device* device, ID3D12GraphicsCommandList* list,
         FrameArena* arena, unsigned slot, UINT64 completedFence, DXGI_FORMAT outputFormat)
     {
@@ -529,10 +523,10 @@ public:
         }
         // The chain's format is fixed for this device, including across resize.
         outputFormat_ = outputFormat;
-        // N8 M1 fix F2: fold every exposure reduction whose fence has
+        // Fold every exposure reduction whose fence has
         // retired, in frame order, before any slot is reused below.
         foldExposure(completedFence);
-        // N8 M1 1B: retire history slots whose fence has completed before
+        // Retire history slots whose fence has completed before
         // any slot is cleared or rebound below. A slot still in flight is
         // never freed here, so it cannot be overwritten early.
         historyPool_.retireCompleted(completedFence);
@@ -557,6 +551,7 @@ public:
         return S_OK;
     }
 
+    // Copies the main view's selected colour result into a matching swap-chain image and records optional capture copies.
     HRESULT copyToOutput(ID3D12GraphicsCommandList* list, ID3D12Resource* output)
     {
         if (FAILED(brokenHr_))
@@ -654,6 +649,7 @@ public:
         return S_OK;
     }
 
+    // Checks whether the recorded main view requested a sampled grade image for this device frame.
     bool hasSampledGradeOutput(std::uint32_t deviceFrame) const
     {
         if (!recording_ || !gradePresentEnabled())
@@ -689,6 +685,7 @@ public:
         return S_OK;
     }
 
+    // Publishes upload availability after submission and closes the recording state. Fence ownership is published separately.
     HRESULT commit()
     {
         if (FAILED(brokenHr_))
@@ -714,20 +711,13 @@ public:
         return S_OK;
     }
 
-    // N8 M1 1B: record the history write against the fence that was just
-    // signalled for this submission. Called immediately after Signal (not
-    // from commit, which never sees the fence value), so a later commit
-    // failure cannot leave a GPU-referenced slot looking free. Contents
-    // stay invalid in this increment; 1E marks them valid when it writes
-    // real history.
-    // N8 M1 1D: latest recorded exposure scale per view (exactly 1 until
-    // the first sampled main view folds into the history).
+    // Returns the scale used by the indicated view; it starts at one.
     float exposureScale(level_frame::ViewId view) const
     {
         return exposureScale_[static_cast<std::size_t>(view)];
     }
 
-    // N8 M1 1H: the post chain log of the last recorded frame, in the
+    // The post chain log of the last recorded frame, in the
     // contract's run:/skip: shape (empty before the first frame).
     const std::string& postChainLog() const { return postLog_; }
     // The last record step entered; names the failure when recordFrame fails.
@@ -737,7 +727,7 @@ public:
     // Rendering is unchanged; only the thumbnail gate waits for a newer fold.
     void noteDeviceReset() { resetPending_ = true; }
 
-    // Lead 480: creates every grade and reticle pipeline on an object the renderer never draws with,
+    // Creates every grade and reticle pipeline on an object the renderer never draws with,
     // so the driver has them compiled before the first aim or the first settings change asks for one.
     HRESULT preparePipelines(ID3D12Device* device, DXGI_FORMAT outputFormat, unsigned& created)
     {
@@ -753,7 +743,7 @@ public:
                 return hr;
             ++created;
         }
-        // ss_manowar (lead 560): its passes, bloom map and grade variants, whatever the mode is now.
+        // ss_manowar: its passes, bloom map and grade variants, whatever the mode is now.
         if (const HRESULT hr = sunVolume_.ensure(device); FAILED(hr))
             return hr;
         if (const HRESULT hr = manowar_.ensurePipeline(device); FAILED(hr))
@@ -777,12 +767,13 @@ public:
         return reticle_.preparePipelines(device, colorFormat(), created);
     }
 
+    // Prepares captured stock reticle shader bytecode for the compatibility path.
     HRESULT prepareReticleShader(ID3D12Device* device, const char* name, const void* code, std::size_t bytes)
     {
         return reticle_.prepareR4Shader(device, name, code, bytes);
     }
 
-    // N8 M1 1B: fence value the caller must wait for before record() may
+    // Fence value the caller must wait for before record() may
     // reuse a pending view's history write slot, or 0 when that slot has
     // already retired. Mirrors the NativeFrames::begin wait pattern.
     UINT64 pendingHistoryBusyFence(UINT64 completedFence) const
@@ -801,7 +792,7 @@ public:
         return busy;
     }
 
-    // N8 M1 fix F2: stamp the recording slot's exposure reduction
+    // Stamp the recording slot's exposure reduction
     // with the fence just signalled for this submission.
     HRESULT publishExposure(UINT64 signalled)
     {
@@ -816,6 +807,7 @@ public:
         return S_OK;
     }
 
+    // Associates each history write with the just-signalled submission fence before commit can fail.
     HRESULT publishHistory(UINT64 signalled)
     {
         if (signalled == 0)
@@ -837,6 +829,7 @@ public:
         return S_OK;
     }
 
+    // Tells the presenter whether the committed frame has outputs that require a GPU wait before CPU readback.
     bool needsSampleWait() const
     {
         if (!recording_ && !active_.empty())
@@ -848,6 +841,7 @@ public:
         return false;
     }
 
+    // Writes sampled frame outputs after the caller has waited for their fence, then publishes the receipt.
     HRESULT finishSample()
     {
         if (FAILED(brokenHr_))
@@ -870,6 +864,7 @@ public:
         return S_OK;
     }
 
+    // Publishes a committed frame's receipt without mapping sampled output.
     HRESULT finishUnsampled()
     {
         if (FAILED(brokenHr_))
@@ -894,6 +889,7 @@ public:
         dynamicWallmarks_ = {};
     }
 
+    // Abandons an incomplete frame and clears queued inputs and uploads that were only recorded.
     void abandon()
     {
         pending_.clear();
@@ -908,6 +904,7 @@ public:
         poison(E_ABORT);
     }
 
+    // Retires completed work and releases live resources after the presenter has drained the queue.
     HRESULT drain(UINT64 completed)
     {
         if (completed == UINT64_MAX)
@@ -922,8 +919,8 @@ public:
         return S_OK;
     }
 
-    // Verified idle only: drops every resident GPU cache and staging pair, keeps
-    // targets and temporal history. Everything here is recreated on demand.
+    // Drops resident geometry and effect caches after verified idle.
+    // View targets and temporal history remain allocated.
     HRESULT dropCaches(UINT64 completed)
     {
         if (completed == UINT64_MAX)
@@ -938,11 +935,12 @@ public:
     }
 
 private:
+    // Releases the effect and geometry caches and their slot staging after GPU idle.
     void releaseCaches()
     {
         skin_.drain();
         gbufferSkin_.drain();
-        // N7 M1 deferred animated models (L): verified idle only — reset
+        // Deferred animated models: verified idle only — reset
         // every slot staging pair plus the resident cache itself.
         for (Slot& slot : slots_)
         {
@@ -961,16 +959,17 @@ private:
         meadow_.reset();
         windMotion_.reset();
         water_.reset();
-        // Lead item 202: its sampler follows the level load's anisotropy and mip bias.
+        // Its sampler follows the level load's anisotropy and mip bias.
         dynamicWallmarkPass_.reset();
         dynamicWallmarks_ = {};
         samplerCheck_ = true; // lead item 224
     }
 
-    // Lead items 222/224: these passes bake the level mip bias. Rebuild them only
+    // These passes bake the level mip bias. Rebuild them only
     // when the captured setting changed, so a quickload keeps them. Called by the
     // first record() after releaseCaches(): no live frame is in flight then, and
     // a level load has captured its setting by that time.
+    // Rebuilds passes that depend on the renderer's current mip bias or anisotropy after a sampler change.
     void refreshSamplerPasses()
     {
         samplerCheck_ = false;
@@ -1009,13 +1008,14 @@ private:
 
 public:
 
+    // Returns the recorder to its initial view, target and pipeline state after GPU retirement.
     void reset()
     {
         samplerCheck_ = true;
         builtAnisotropy_ = 0; // never a captured value: forces one rebuild
         resetTargets();
         resetHistory();
-        // N7 M1 deferred animated models (L): same idle-owned release as
+        // Deferred animated models: same idle-owned release as
         // drain — every slot staging pair plus the resident cache.
         for (Slot& slot : slots_)
         {
@@ -1137,6 +1137,7 @@ public:
         latest_ = r5::LevelLivePresent{};
     }
 
+    // Consumes the latest completed presentation receipt once.
     bool takePresent(r5::LevelLivePresent& out)
     {
         if (!latestValid_)
@@ -1146,6 +1147,7 @@ public:
         return true;
     }
 
+    // Checks recorder health and rejects an unpaired or already recording frame before the presenter acquires work.
     HRESULT presentStatus() const
     {
         if (FAILED(brokenHr_))
@@ -1157,6 +1159,7 @@ public:
         return S_OK;
     }
 
+    // Returns the first latched failure for shutdown diagnostics.
     HRESULT failure() const { return brokenHr_; }
 
     // Telemetry accessor for r5_level_upload.h: individual ID/color/depth
@@ -1238,58 +1241,59 @@ public:
             }
             if (slot.outputReadback)
                 ++count;
-            // N7 M1 deferred (G): owned planes plus present readbacks.
+            // Deferred: owned planes plus present readbacks.
             count += slot.targets[0].light.targetCount();
             count += slot.targets[1].light.targetCount();
-            // N7 M2 sun shadows (L): owned depth maps plus readbacks.
+            // Sun shadows: owned depth maps plus readbacks.
             count += slot.targets[0].shadowTargets.targetCount();
             count += slot.targets[1].shadowTargets.targetCount();
             count += slot.targets[0].fxCapture.targetCount();
             count += slot.targets[1].fxCapture.targetCount();
             count += slot.targets[0].emissiveTarget.targetCount();
             count += slot.targets[1].emissiveTarget.targetCount();
-            // N7 M1 deferred animated models (L): per-slot staging.
+            // Deferred animated models: per-slot staging.
             // Descriptor heaps are deliberately not counted.
             count += slot.modelUpload.count();
-            // N7 M4 transparent: per-slot cube staging plus the per-target
+            // Transparent: per-slot cube staging plus the per-target
             // GPU resources (descriptor heaps deliberately not counted).
             count += slot.transparentUpload.count();
             count += slot.targets[0].transparentTarget.count();
             count += slot.targets[1].transparentTarget.count();
-            // N7 M4 meadow: per retired slot/view target (heap plus
+            // Meadow: per retired slot/view target (heap plus
             // upload, owned only after the first non-empty record).
             count += slot.targets[0].meadowTarget.count();
             count += slot.targets[1].meadowTarget.count();
-            // N7 local (L): per retired slot/view capture readback
+            // Local shadows: per retired slot/view capture readback
             // (owned only after the first sampled nonempty prepare).
             count += slot.targets[0].localCapture.count();
             count += slot.targets[1].localCapture.count();
             count += slot.targets[0].cones.count() + slot.targets[1].cones.count();
         }
-        // N8 M1 1B: the six per-view history colour targets, counted once
+        // The six per-view history colour targets, counted once
         // (descriptor heaps deliberately not counted, as elsewhere).
         for (uint32_t v = 0; v < level_targets::kViews; ++v)
             for (uint32_t i = 0; i < level_targets::kSlotsPerView; ++i)
                 if (history_[v][i].color)
                     ++count;
-        // N7 local (L): the one shared depth array, counted once.
+        // Local shadows: the one shared depth array, counted once.
         count += local_.count() + largeLocal_.count();
-        // N7 M2 models (L): one shared shadow-model cache, counted once.
+        // Models: one shared shadow-model cache, counted once.
         count += shadow_.modelCount();
-        // N7 M1 deferred animated models (L): owned geometry plus image
+        // Deferred animated models: owned geometry plus image
         // resources (not heap memory or staging).
         count += models_.count();
-        // N7 M4 transparent: owned cube textures plus normal-set buffers
+        // Transparent: owned cube textures plus normal-set buffers
         // (not staging).
         count += transparent_.count();
-        // N7 M4 meadow: the baked quad IB plus cached mesh VB/IB pairs.
+        // Meadow: the baked quad IB plus cached mesh VB/IB pairs.
         count += meadow_.count();
-        // N7 M4 particles: the shared immutable quad index buffer.
+        // Particles: the shared immutable quad index buffer.
         count += particles_.count();
         return count;
     }
 
 private:
+    // Owns one persistently mapped readback and its padded texture footprint until target replacement.
     struct Readback
     {
         Microsoft::WRL::ComPtr<ID3D12Resource> resource;
@@ -1305,6 +1309,7 @@ private:
     static constexpr UINT kGradeNoiseSrvOffset = kGradeLensSrvOffset + r5_reticle::kLensLayerCount;
     static constexpr UINT kGradeShaftsSrvOffset = kGradeNoiseSrvOffset + 1;
     static constexpr UINT kGradeSrvCount = kGradeShaftsSrvOffset + 1;
+    // Packs the flare position, colour and inverse output extent for the grade shader.
     struct GradeFlareConstants // cbuffer LensFlareConstants
     {
         float sunUv[2];
@@ -1317,6 +1322,7 @@ private:
     };
     static constexpr std::array<const wchar_t*, r5_reticle::kLensLayerCount>
         kGradeLensSuffixes{L".lens.back.raw", L".lens.scope1.raw", L".lens.scope2.raw"};
+    // Packs presentation exposure, image corrections and post-effect selection in the grade shader's layout.
     struct GradeConstants
     {
         float exposureScale;
@@ -1363,7 +1369,7 @@ private:
             L".blur.h4.raw", L".blur.4.raw", L".blur.h8.raw", L".blur.8.raw",
             L".blur.test.src.raw", L".blur.test.h2.raw", L".blur.test.2.raw"};
 
-    // N7 local (L): one volume's sampled receipts from
+    // Local shadows: one volume's sampled receipts from
     // ShadowPass::recordLocal, in volume order. Kept per retired
     // slot/view next to the capture below.
     struct LocalIssuedVolume
@@ -1373,31 +1379,30 @@ private:
         std::vector<std::uint32_t> models;
     };
 
+    // Owns one view's attachments, transient effects and capture storage inside a frame slot.
     struct Target
     {
         ThermalTarget thermal;
         Microsoft::WRL::ComPtr<ID3D12Resource> id;
         Microsoft::WRL::ComPtr<ID3D12Resource> color;
         Microsoft::WRL::ComPtr<ID3D12Resource> depth;
-        // N8 M1 1C: per-view velocity (R16G16_FLOAT, NDC current-previous).
+        // Per-view velocity (R16G16_FLOAT, NDC current-previous).
         // Allocated and cleared on the main view; PiP keeps R4's explicitly
         // unbound velocity, so this resource is never bound for PiP draws.
         Microsoft::WRL::ComPtr<ID3D12Resource> velocity;
-        // Rest-of-M1: sampled readback of the velocity target (main and
+        // Sampled readback of the velocity target (main and
         // PiP targets alike; PiP stays zero, proving it is unbound).
         Readback velocityReadback;
         D3D12_SUBRESOURCE_FOOTPRINT velocityFootprint{};
-        // N8 M1 1F: scope/composite colour (PiP target only), sized to
-        // the main view so the part-6 lens samples it at display size.
+        // Kept for the optional scope capture receipt. The live path
+        // no longer produces a resolved scope colour image.
         Microsoft::WRL::ComPtr<ID3D12Resource> scope;
         UINT scopeWidth = 0;
         UINT scopeHeight = 0;
         bool scopeValid = false;
         Readback scopeReadback;
         D3D12_SUBRESOURCE_FOOTPRINT scopeFootprint{};
-        // N8 M1 1G: lens composite scratch (main target only), same size
-        // as the scene colour; the blend writes here, then copies back.
-        // N8 M1 1H: FP16 post-chain scratch pair (main target only).
+        // Main-view FP16 post intermediates; recording alternates read and write targets.
         Microsoft::WRL::ComPtr<ID3D12Resource> postScratch[2];
         UINT postWidth = 0;
         UINT postHeight = 0;
@@ -1441,7 +1446,7 @@ private:
         const char* postDofSkip = "not_recorded";
         bool postDofDepthReady = false;
         bool postDofFixtureReady = false;
-        // N8 M1 1I: grade-present scratch (main target only); the grade
+        // Grade-present scratch (main target only); the grade
         // draw never binds the swapchain buffer as a render target.
         Microsoft::WRL::ComPtr<ID3D12Resource> gradeScratch;
         UINT gradeWidth = 0;
@@ -1455,6 +1460,7 @@ private:
         Readback prePpReadback;
         bool prePpCaptured = false;
         const char* postPpSkip = nullptr;
+        // Retains the noise source identity, staged upload and GPU texture for a post input.
         struct PostPpNoise
         {
             std::shared_ptr<const level_post_pp::NoiseImage> source;
@@ -1486,29 +1492,29 @@ private:
         std::uint32_t rigidGeneration = 0;
         std::vector<SkinPass::IssuedDraw> issuedSkin;
         std::uint32_t skinGeneration = 0;
-        // N6 M3: main-view first-person hands, same rows as skin. Only
+        // Main-view first-person hands, same rows as skin. Only
         // ever filled on the main target; hands never issue in PiP.
         std::vector<SkinPass::IssuedDraw> issuedHands;
         std::uint32_t handsGeneration = 0;
-        // N7 M4: main-view first-person equipment has an independent
+        // Main-view first-person equipment has an independent
         // post-issue receipt and generation, despite sharing the skin pass.
         std::vector<SkinPass::IssuedDraw> issuedEquipment;
         std::uint32_t equipmentGeneration = 0;
-        // N7 M1 deferred (G): G-buffer planes plus the deferred upload
+        // Deferred: G-buffer planes plus the deferred upload
         // pair, per retired slot AND view. Sized with the target, reset
         // with it, reused only after fence retirement; never released on
         // cancel. The upload outlives its submission by construction.
         LightTargets light;
         DeferredPass::Upload upload;
         FxCapture fxCapture;
-        // N7 M4 particles: per retired target/view vertex upload buffer and
+        // Particles: per retired target/view vertex upload buffer and
         // its Position SRV handle (tail slot of the shared ModelCache heap).
         ParticlePass::Target particleTarget;
         D3D12_GPU_DESCRIPTOR_HANDLE particlePositionSrv{};
-        // N7 M4 distortion: per retired target/view mask, scratch, dedicated
+        // Distortion: per retired target/view mask, scratch, dedicated
         // descriptors and sampled tight RGBA8 readback capture.
         DistortionPass::Target distortionTarget;
-        // N7 M1 native weather (L): one pass plus one upload per retired
+        // Native weather: one pass plus one upload per retired
         // slot AND view. Sized with the target, reset with it, reused only
         // after fence retirement; never released on cancel. The upload
         // outlives its submission by construction. The pass is heap-held:
@@ -1516,45 +1522,45 @@ private:
         // Target non-movable.
         std::unique_ptr<WeatherPass> weatherPass;
         WeatherPass::Upload weatherUpload;
-        // N7 M2 sun shadows (L): one depth-target triple plus the flat
+        // Sun shadows: one depth-target triple plus the flat
         // 16-word-per-draw issued receipts per cascade, per retired slot
         // AND view. Sized with the target, reset with it, reused only
         // after fence retirement; never released on cancel. The upload
-        // outlives its submission by construction. N7 M2 models (L):
+        // Outlives its submission by construction. Model casters use
         // the per-cascade model receipts below share the same lifetime.
         ShadowTargets shadowTargets;
         std::vector<std::uint32_t> shadowIssued[3];
-        // N7 M2 trees (A+L): flat per-cascade tree receipts next to the
+        // Trees: flat per-cascade tree receipts next to the
         // static ones — per batch the same 16 words plus kind and
         // instanceCount, then 16 words per staged instance row. Cleared
         // when ShadowPass records, sampled out to .sun<c>.trees.
         std::vector<std::uint32_t> treeIssued[3];
-        // N7 M2 models (L): flat per-cascade model receipts next to the
+        // Models: flat per-cascade model receipts next to the
         // static/tree ones — 65 words plus 12 per palette row per draw.
         // Cleared when ShadowPass records, sampled out to .sun<c>.models.
         std::vector<std::uint32_t> modelIssued[3];
-        // N7 M4 wallmarks (A): fresh SRVs and the dense post-issue receipt,
+        // Wallmarks: fresh SRVs and the dense post-issue receipt,
         // owned by one retired frame slot and view.
         WallmarkPass::Target wallmarkTarget;
-        // N7 M4 forward: per-view per-retired-slot Vertex receipt rows.
+        // Forward: per-view per-retired-slot Vertex receipt rows.
         ForwardPass::Target forwardTarget;
-        // N7 M4 emissive: per retired target/view bloom target plus the
+        // Emissive: per retired target/view bloom target plus the
         // flat 17-word-per-draw issued receipts (two passes on main, one
         // on PiP). Sized with the target, reset with it, reused only
         // after fence retirement; never released on cancel.
         EmissiveTarget emissiveTarget;
         std::vector<std::uint32_t> emissiveIssued;
-        // N7 M4 transparent: per retired slot/view target. Sized with the
+        // Transparent: per retired slot/view target. Sized with the
         // target, invalidated when inactive, reused only after fence
         // retirement; never released on cancel.
         TransparentPass::Target transparentTarget;
-        // N7 M4 meadow: per retired slot/view target. Invalidated when
+        // Meadow: per retired slot/view target. Invalidated when
         // inactive, recorded during the deferred record when active,
         // reused only after fence retirement; never released on cancel.
         MeadowPass::Target meadowTarget;
         // Moving tree draws of this frame, repeated into the velocity target.
         std::vector<WindMotion::Tree> movingTrees;
-        // N7 local (L): one sampled capture plus one issued receipt per
+        // Local shadows: one sampled capture plus one issued receipt per
         // volume, per retired slot/view. The depth array itself is the
         // one shared LocalTargets below. Invalidated when inactive,
         // recorded during the deferred record when active, reused only
@@ -1567,14 +1573,15 @@ private:
 #endif
     };
 
+    // Owns the main and optional scope targets and shared staging for one native ring slot.
     struct Slot
     {
         Target targets[2];
-        // N7 M1 deferred animated models (L): one staging pair per frame
+        // Deferred animated models: one staging pair per frame
         // slot, not per target: PiP and main share it, begun once per
         // display frame, never reset or begun again between PiP and main.
         ModelCache::Upload modelUpload;
-        // N7 M4 transparent: one cube staging upload per frame slot, not
+        // Transparent: one cube staging upload per frame slot, not
         // per target: PiP and main share it, begun once per display frame
         // next to the model staging above.
         TransparentCache::Upload transparentUpload;
@@ -1586,7 +1593,7 @@ private:
         UINT dsvStride = 0;
     };
 
-    // N8 M1 1B: per-view history colour, keyed by frame % kSlotsPerView
+    // Per-view history colour, keyed by frame % kSlotsPerView
     // (level_frame), NOT by the native frame-ring slot. Lives on LevelLive
     // beside slots_ so ring reuse, scene-target resets and idle drain of
     // scene targets cannot destroy it; it dies only on its own size or
@@ -1601,12 +1608,13 @@ private:
         std::uint32_t generation = 0; // 0 = never bound
         int owner = -1; // level_frame::ViewId index, -2 = stale
         bool inFlight = false;
-        bool contentsValid = false; // 1E sets this when real history lands
+        bool contentsValid = false; // true once a temporal resolve writes this slot
         uint64_t frame = 0;
         level_temporal::Jitter jitterPixels{};
         UINT64 fence = 0; // 0 = no GPU reference
     };
 
+    // Supplies the transform and identifiers for the simple diagnostic level draw.
     struct Constants
     {
         float viewProjection[16];
@@ -1617,6 +1625,7 @@ private:
     };
     static_assert(sizeof(Constants) == 80);
 
+    // Checks view dimensions, draw budgets and the collected geometry and material contract before recording.
     static HRESULT validateView(const level_view::View& view)
     {
         const level_peaks::ViewScope peakView(view.pip);
@@ -1675,7 +1684,7 @@ private:
         return S_OK;
     }
 
-    // N7 M2 sun shadows (L): one gate for every active stream. Recording an
+    // Sun shadows: one gate for every active stream. Recording an
     // active caster set needs deferred lit playback with an active sun and
     // the shadow generation tracking the lighting generation (preplay world
     // frames have no play id); disabled streams skip the gate and record
@@ -1686,6 +1695,7 @@ private:
             view.shadows.generation == view.lighting.generation;
     }
 
+    // Requires the receiver and its cascades to agree on activation and use validated inputs.
     static bool receiverGate(const level_view::View& view) noexcept
     {
         if (!level_receiver::validate(view.receiver) ||
@@ -1697,6 +1707,7 @@ private:
             view.receiver.generation == view.shadows.generation;
     }
 
+    // Allows active wallmarks only with the matching deferred receiver and shadow generation.
     static bool wallmarkGate(const level_view::View& view) noexcept
     {
         return !view.wallmarks.active ||
@@ -1706,6 +1717,7 @@ private:
                     view.shadows.generation);
     }
 
+    // Validates particles and checks that their frame and generation agree with the surrounding deferred streams.
     static bool particleGate(const level_view::View& view) noexcept
     {
         if (!level_particles::validate(view.particles, false))
@@ -1720,12 +1732,13 @@ private:
         return true;
     }
 
+    // Validates the collected forward materials and their matching view inputs.
     static bool forwardGate(const level_view::View& view) noexcept
     {
         return ForwardPass::validateView(view);
     }
 
-    // N7 M4 emissive: the stream is validated (inspect false) on every
+    // Emissive: the stream is validated (inspect false) on every
     // view, inactive too. A real stream needs deferred playback with the
     // forward stream active and the emissive generation matching the
     // forward generation.
@@ -1744,7 +1757,7 @@ private:
             view.emissive.generation == view.forward.generation;
     }
 
-    // N7 M4 transparent: the stream is validated (inspect false) on every
+    // Transparent: the stream is validated (inspect false) on every
     // view, inactive too. A real stream needs deferred playback with the
     // emissive stream active and the transparent generation matching the
     // emissive generation.
@@ -1765,7 +1778,7 @@ private:
             view.transparent.generation == view.emissive.generation;
     }
 
-    // N7 M4 meadow: the stream is validated (inspect false) on every
+    // Meadow: the stream is validated (inspect false) on every
     // view, inactive too. Inactive exactly when the transparent stream
     // is inactive. A real stream needs deferred playback with an active
     // shadow stream (for the wind waves image) and the meadow generation
@@ -1781,7 +1794,7 @@ private:
             view.meadow.generation == view.transparent.generation;
     }
 
-    // N7 local (L): the stream is validated (inspect false) on every
+    // Local shadows: the stream is validated (inspect false) on every
     // view, inactive too. Inactive exactly when the meadow stream is
     // inactive. A real stream needs deferred playback with an active
     // sun-shadow stream sharing its generation (validate already ties
@@ -1801,12 +1814,14 @@ private:
             view.local.generation == view.shadows.generation;
     }
 
+    // Checks the equipment stream and the matching mesh and material bindings.
     static bool equipmentGate(const level_view::View& view)
     {
         // The shared validator checks both activity and every material/mesh pair.
         return level_equipment::validate(view);
     }
 
+    // Records the queued views into separate targets, then produces the main image's temporal and post passes in order.
     HRESULT recordFrame(ID3D12Device* device, ID3D12GraphicsCommandList* list,
         FrameArena* arena, unsigned slotIndex)
     {
@@ -1814,7 +1829,7 @@ private:
         failedCall_ = "recordFrame validation";
         gFailFile = nullptr;
         HRESULT hr = S_OK;
-        // N7 M1 deferred (G): the whole frame shares one deferred flag
+        // Deferred: the whole frame shares one deferred flag
         // (mixed flags are rejected at enqueue). Deferred frames bind the
         // independent G-buffer instance and never touch the boot or
         // diagnostic PSOs below.
@@ -1822,7 +1837,7 @@ private:
         for (const level_view::View& check : active_)
             if (check.deferred != deferred)
                 return E_INVALIDARG;
-        // N7 M2 sun shadows (L): rechecked before record, never mixed
+        // Sun shadows: rechecked before record, never mixed
         // across PiP and main inside one frame.
         for (const level_view::View& check : active_)
         {
@@ -1868,7 +1883,7 @@ private:
             {
                 return E_INVALIDARG;
             }
-            // N7 M4 transparent: the producer enables the stream only for
+            // Transparent: the producer enables the stream only for
             // a complete main/PiP pair and both views use one generation
             // (the shared cache pins it at begin below).
             if (check.transparent.active !=
@@ -1882,7 +1897,7 @@ private:
             {
                 return E_INVALIDARG;
             }
-            // N7 M4 meadow (L): the producer enables the stream only for
+            // Meadow: the producer enables the stream only for
             // a complete main/PiP pair and both views use one generation.
             // Disabled views carry no further constraint.
             if (check.meadow.active !=
@@ -1896,7 +1911,7 @@ private:
             {
                 return E_INVALIDARG;
             }
-            // N7 local (L): the producer enables the stream only for a
+            // Local shadows: the producer enables the stream only for a
             // complete main/PiP pair and both views use one generation.
             if (check.local.active !=
                 active_.front().local.active)
@@ -1977,7 +1992,7 @@ private:
         Slot& slot = slots_[slotIndex];
         if (deferred)
         {
-            // N7 M1 deferred animated models (L): one staging begin per
+            // Deferred animated models: one staging begin per
             // display frame on this slot, after slot setup and before both
             // views, pinned to the real lighting generation. Never begun
             // again between PiP and main; never released on failure (idle
@@ -1988,7 +2003,7 @@ private:
                 slot.modelUpload);
             if (FAILED(hr))
                 return hr;
-            // N7 M4 transparent: one shared-cache begin per display frame
+            // Transparent: one shared-cache begin per display frame
             // on this slot, next to the model begin above and before both
             // views, pinned to the transparent generation (equal across
             // views per the checks above). Skipped when inactive; never
@@ -2028,7 +2043,7 @@ private:
         main.worldUiImage.uploadRecorded = false;
         main.postDofDepthReady = false;
         main.postDofFixtureReady = false;
-        // N8 M1 1B: clear only this frame's history write slot per view,
+        // Clear only this frame's history write slot per view,
         // with a per-view poison colour (main red, PiP green) so a sampled
         // readback can prove one view never writes the other's slot. The
         // other two slots keep their contents. Owner/generation are
@@ -2096,21 +2111,20 @@ private:
             if (FAILED(hr))
                 return hr;
         }
-        // Legacy N7 regression mode bypasses every downstream N8 pass;
-        // the frozen pre-N8 pins were produced without them.
+        // The frozen regression path stops after view recording and skips presentation effects.
         if (!legacyN7Mode())
         {
-        // N8 M1 fix F2: per-frame exposure reduction of the main
+        // Per-frame exposure reduction of the main
         // Scene plane, independent of sampled dumps.
         failedCall_ = "recordExposureReduction", hr = recordExposureReduction(device, list, slot, slotIndex);
         if (FAILED(hr))
             return hr;
-        // N8 M1 1C follow-up: camera velocity from depth, main view
+        // Camera velocity from depth, main view
         // only, before the temporal resolve consumes the target.
         failedCall_ = "recordVelocity", hr = recordVelocity(device, list, slot, slotIndex);
         if (FAILED(hr))
             return hr;
-        // Rest-of-M1: per-object velocity overlay over the camera
+        // Per-object velocity overlay over the camera
         // fill, before the temporal resolve consumes the target.
         failedCall_ = "recordObjectVelocity", hr = recordObjectVelocity(device, list, arena, slot, slotIndex);
         if (FAILED(hr))
@@ -2144,7 +2158,7 @@ private:
             if (main.gradeMainAces && !level_post_bloom::valid(grade))
                 return E_INVALIDARG;
         }
-        // N8 M1 1E: main-view temporal resolve, after every view has
+        // Main-view temporal resolve, after every view has
         // recorded and before the frame is committed. PiP never runs it.
         failedCall_ = "recordTemporal", hr = recordTemporal(device, list, slot, slotIndex);
         if (FAILED(hr))
@@ -2152,8 +2166,8 @@ private:
         failedCall_ = "recordPostShafts", hr = recordPostShafts(device, list, slot, slotIndex);
         if (FAILED(hr))
             return hr;
-        // Batch 3: true DX12 generic reticle + glass composition into FP16
-        // main target post-lens, before recordPost / recordGrade.
+        // The hybrid sight colour composite runs before blur and presentation
+        // grade. Native-only keeps the separately recorded scope depth.
         failedCall_ = "recordReticle", hr = recordReticle(device, list, slot, slotIndex);
         if (FAILED(hr))
             return hr;
@@ -2196,7 +2210,7 @@ private:
             list->ResourceBarrier(1, &barrier);
             main.postSceneCaptured = true;
         }
-        // N8 M1 1I: presentation grade on the main view, opt-in only.
+        // Presentation grade on the main view, opt-in only.
         failedCall_ = "recordGrade", hr = recordGrade(device, list, slot, slotIndex);
         if (FAILED(hr))
             return hr;
@@ -2204,9 +2218,8 @@ private:
         if (FAILED(hr))
             return hr;
         }
-        // Final copy transitions, once per active view, after all N8
-        // draws (and in legacy mode right after the views). Every N8
-        // pass above restores RT/DEPTH_WRITE, which are the declared
+        // Transition once per active view after its last draw. The passes
+        // above restore render-target and depth-write access, which are the declared
         // before-states here; copyToOutput/copyAttachments consume
         // COPY_SOURCE. A pass that fails mid-transition poisons the
         // frame instead of reaching this point.
@@ -2228,6 +2241,7 @@ private:
         return S_OK;
     }
 
+    // Creates the simple nondeferred diagnostic pipeline on demand.
     HRESULT ensurePipeline(ID3D12Device* device)
     {
         if (cache_)
@@ -2269,6 +2283,7 @@ private:
         return FAILED(hr) ? hr : (pso_ ? S_OK : E_FAIL);
     }
 
+    // Fills the diagnostic pipeline's vertex layout and render target and depth state.
     void fillPipelineDesc(D3D12_GRAPHICS_PIPELINE_STATE_DESC& desc) const
     {
         static const D3D12_INPUT_ELEMENT_DESC input[] = {
@@ -2324,7 +2339,7 @@ private:
         level_targets::kViews * level_targets::kSlotsPerView;
     static constexpr UINT kTemporalSrvsPerSlot = 8;
 
-    // N8 M1 1B: create (or rebind on size/generation change) one view's
+    // Create (or rebind on size/generation change) one view's
     // three FP16 history targets and their RTV/SRV descriptors. Rebind
     // refuses while any of the view's slots is still in flight; the caller
     // waits for the busy fence before record, so this fails closed only
@@ -2362,7 +2377,7 @@ private:
         if (first.width == rec.width && first.height == rec.height &&
             first.generation == rec.generation && first.color)
             return S_OK;
-        // N8 M1 fix F3: a same-size generation change (camera cut) can
+        // A same-size generation change (camera cut) can
         // arrive while earlier slots are still in flight. Reallocating
         // would race those submissions, so adopt the new generation on
         // the existing targets and mark every slot's contents invalid;
@@ -2456,16 +2471,17 @@ private:
         return S_OK;
     }
 
-    // N8 M1 1E: compile the temporal resolve shader and create its root
+    // Compile the temporal resolve shader and create its root
     // signature, resolve and scene-copy pipelines, and the per-frame SRV
     // heap. Created once; reset only at idle.
     HRESULT ensureTemporal(ID3D12Device* device)
     {
         if (temporalPsoResolve_)
             return S_OK;
-        // Lead item 74 C: strict native resolves in the display domain. Fixed per run.
+        // Strict native resolves in the display domain. Fixed per run.
         temporalDisplay_ = r5_audit::nativeOnlyRequested() && gradePresentEnabled() &&
             !legacyN7Mode() && !postTraceTestEnabled();
+        // Prepend the same R4 curve only for the display-domain temporal shader.
         std::string temporalSource(level_temporal_shader::source);
         if (temporalDisplay_)
             temporalSource = "#define R5_TAA_DISPLAY\n" + std::string(level_r4_aces_shader::source) + temporalSource;
@@ -2575,7 +2591,7 @@ private:
         return S_OK;
     }
 
-    // N8 M1 1E: resolve the main view into its current FP16 history slot,
+    // Resolve the main view into its current FP16 history slot,
     // then present the resolved colour back into the RGBA8 scene target
     // (copyToOutput copies that target to the swapchain). Deliberate
     // failures at record time: a jitter phase whose offset does not match
@@ -2674,6 +2690,7 @@ private:
         const auto worldJitterDelta = level_temporal::jitterDeltaNdc(
             currentJitter, previousJitter, rec.width, rec.height);
 
+        // Matches the constants for the main temporal resolve, including the previous frame and jitter inputs.
         struct Constants
         {
             float historyWeight;
@@ -2692,7 +2709,7 @@ private:
             float pad;
         };
         static_assert(sizeof(Constants) == 64);
-        // Lead item 69: native-only sharpens in the grade, on display values.
+        // Native-only sharpens in the grade, on display values.
         // Hybrid and runs without the grade keep CAS in the copy below.
         if (mainView->cas > 0.f && r5_audit::nativeOnlyRequested() && gradePresentEnabled() &&
             !legacyN7Mode() && !postTraceTestEnabled())
@@ -2819,7 +2836,7 @@ private:
         return S_OK;
     }
 
-    // N8 M1 fix F2: compile the exposure reduction shader, root, PSO
+    // Compile the exposure reduction shader, root, PSO
     // and per-frame-slot SRV/RTV heaps (one Scene SRV and one 64x64
     // scratch RTV per frame slot). Created once; reset only at idle.
     HRESULT ensureExposure(ID3D12Device* device)
@@ -2912,7 +2929,7 @@ private:
         return FAILED(hr) ? hr : (exposurePso_ ? S_OK : E_FAIL);
     }
 
-    // N8 M1 fix F2: reduce the main view's FP16 Scene plane to a 64x64
+    // Reduce the main view's FP16 Scene plane to a 64x64
     // luminance grid in this frame slot's scratch and copy it to the
     // slot's readback. Runs every deferred main frame; the fold happens
     // after the submission fence retires (foldExposure in record()).
@@ -2973,6 +2990,7 @@ private:
             offset(exposureSrvHeap_->GetCPUDescriptorHandleForHeapStart(),
                 exposureSrvStride_, slotIndex));
 
+        // Packs the dimensions and reduction controls consumed by the exposure shader.
         struct Constants
         {
             uint32_t width;
@@ -3038,6 +3056,7 @@ private:
         return S_OK;
     }
 
+    // Selects the current view's exposure controls only on the supported main deferred grade path.
     static level_exposure::LiveInputs liveExposureInputs(const level_view::View& view)
     {
         if (view.exposureInputs.enabled() && !view.pip && view.deferred &&
@@ -3084,7 +3103,7 @@ private:
         return true;
     }
 
-    // N8 M1 fix F2: fold retired reductions into the main exposure
+    // Fold retired reductions into the main exposure
     // history, oldest frame first. An exposure generation change resets
     // the history (first frame snaps again); PiP never folds.
     void foldExposure(UINT64 completedFence)
@@ -3172,9 +3191,9 @@ private:
         }
     }
 
-    // N8 M1 1F: compile the PiP spatial resolve shader and create its
-    // root signature, PSO and per-frame-slot descriptor heaps (one PiP
-    // colour SRV and one scope RTV per frame slot). Once; idle reset.
+    // Records sight colour for the hybrid live path only. Native-only returns
+    // before inspecting the colour stream; recordDeferredView handles stock
+    // scope depth separately. The removed scope colour resolve leaves no PiP input.
     HRESULT recordReticle(ID3D12Device* device,
         ID3D12GraphicsCommandList* list, Slot& slot, unsigned slotIndex)
     {
@@ -3242,6 +3261,7 @@ private:
         return recorded;
     }
 
+    // Copies the sampled blur image into its readback footprint and restores its recorded access state.
     HRESULT copyPostBlurTrace(ID3D12Device* device, ID3D12GraphicsCommandList* list,
         const BlurPass::Output& image, Readback& readback)
     {
@@ -3268,6 +3288,7 @@ private:
         return S_OK;
     }
 
+    // Records screen-space shaft masks and terms for the main presentation grade, or records why they were skipped.
     HRESULT recordPostShafts(ID3D12Device* device, ID3D12GraphicsCommandList* list,
         Slot& slot, unsigned slotIndex)
     {
@@ -3421,6 +3442,7 @@ private:
         return hr;
     }
 
+    // Records the native Manowar shaft term from the deferred scene and current grade controls.
     HRESULT recordManowar(ID3D12Device* device, ID3D12GraphicsCommandList* list, unsigned slotIndex,
         Target& main, const level_view::View& view, const level_post_shafts::Inputs& inputs)
     {
@@ -3471,6 +3493,7 @@ private:
         return S_OK;
     }
 
+    // Caches the command-line negative control that omits the native shaft term.
     static bool shaftsOmitted()
     {
         static const bool omit = exactToken(L"-level_shafts_omit");
@@ -3539,6 +3562,7 @@ private:
         return S_OK;
     }
 
+    // Builds the shared blur chain needed by the selected effects and records requested trace copies.
     HRESULT recordPostBlur(ID3D12Device* device, ID3D12GraphicsCommandList* list,
         Slot& slot, unsigned slotIndex)
     {
@@ -3592,12 +3616,14 @@ private:
         return S_OK;
     }
 
+    // Checks the opt-in blur trace mode used by sampled post fixtures.
     static bool postBlurTraceEnabled()
     {
         static const bool enabled = exactToken(L"-pbt");
         return enabled;
     }
 
+    // Builds the bloom source with the exposure and grading controls selected for the main view.
     HRESULT recordPostBloomBuild(ID3D12Device* device, ID3D12GraphicsCommandList* list,
         Slot& slot, unsigned slotIndex)
     {
@@ -3639,7 +3665,7 @@ private:
         auto blur2 = postBlur_.output(slotIndex, BlurImage::blur2);
         if (mapBeforeBlur)
         {
-            // R4 builds bloom from the image with the lens already in it (lead item 104, part 1).
+            // R4 builds bloom from the image with the lens already in it.
             // Hybrid keeps its existing back mask for shafts, without display reconstruction.
             HRESULT hr = postBloom_.recordMap(device, list, slotIndex, display, settings.grade,
                 response.exposureScale, main.color.Get(),
@@ -3677,6 +3703,7 @@ private:
         return S_OK;
     }
 
+    // Records the downsample pyramid only after the bloom source is available.
     HRESULT recordPostBloomDownsample(ID3D12Device* device, ID3D12GraphicsCommandList* list,
         Slot& slot, unsigned slotIndex)
     {
@@ -3714,6 +3741,7 @@ private:
         return S_OK;
     }
 
+    // Records the upsample pyramid only after the required downsample images exist.
     HRESULT recordPostBloomUpsample(ID3D12Device* device, ID3D12GraphicsCommandList* list,
         Slot& slot, unsigned slotIndex)
     {
@@ -3747,6 +3775,7 @@ private:
         return S_OK;
     }
 
+    // Combines the completed bloom chain into the term consumed by presentation grade.
     HRESULT recordPostBloomCombine(ID3D12Device* device, ID3D12GraphicsCommandList* list,
         Slot& slot, unsigned slotIndex)
     {
@@ -3781,6 +3810,7 @@ private:
         return S_OK;
     }
 
+    // Explains why the current view cannot use live depth of field.
     static const char* postDofSkipReason(const level_view::View& view)
     {
         using namespace level_post_dof;
@@ -3806,6 +3836,7 @@ private:
         return nullptr;
     }
 
+    // Copies depth for DOF before scope depth writes can change the scene and HUD depth input.
     static HRESULT snapshotPostDofDepth(ID3D12Device* device, ID3D12GraphicsCommandList* list,
         const level_view::View& view, Target& main, const D3D12_CPU_DESCRIPTOR_HANDLE* geometryRtvs,
         D3D12_CPU_DESCRIPTOR_HANDLE dsv)
@@ -3844,6 +3875,7 @@ private:
         return S_OK;
     }
 
+    // Checks the opt-in fixture route for sampled DOF diagnostics.
     static bool postDofFixtureEnabled()
     {
         static const bool enabled = [] {
@@ -3854,6 +3886,7 @@ private:
         return enabled;
     }
 
+    // Applies live depth of field to the main image or records the requested sampled fixture.
     HRESULT recordPostDof(ID3D12Device* device, ID3D12GraphicsCommandList* list,
         Slot& slot, unsigned slotIndex)
     {
@@ -3926,7 +3959,7 @@ private:
         return S_OK;
     }
 
-    // N8 M1 1H: compile the post chain shader and create its root
+    // Compile the post chain shader and create its root
     // signature, both PSOs (FP16 scratch, RGBA8 final copy) and the
     // per-frame-slot heaps (3 SRVs and 2 scratch RTVs per slot).
     HRESULT ensurePost(ID3D12Device* device)
@@ -3980,7 +4013,7 @@ private:
 
         D3D12_DESCRIPTOR_HEAP_DESC heap{};
         heap.Type = D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;
-        // N8 M1 fixes F1/F4: five descriptors per frame slot (colour,
+        // Five descriptors per frame slot (colour,
         // scratch0, scratch1, FP16 Scene, pair filler) so every table
         // offset 0..3 with range 2 stays inside this slot; three per
         // slot let table 2 alias the next slot and overrun the last.
@@ -4029,7 +4062,7 @@ private:
         return FAILED(hr) ? hr : (postPsoCopy_ ? S_OK : E_FAIL);
     }
 
-    // N8 M1 1H: run level_post::Chain on the main view after the lens.
+    // Run level_post::Chain on the main view after the lens.
     // The executed log is kept in postLog_ in the
     // contract's run:/skip: shape, so a skipped pass is accounted for,
     // never invisible. Bad chain parameters fail at record time with
@@ -4095,7 +4128,7 @@ private:
         const D3D12_CPU_DESCRIPTOR_HANDLE srvBase = offset(
             postSrvHeap_->GetCPUDescriptorHandleForHeapStart(),
             postSrvStride_, slotIndex * 5);
-        // N8 M1 fix F1: the bright pass reads the deferred FP16 Scene
+        // The bright pass reads the deferred FP16 Scene
         // plane, so live highlights above 1.0 reach the bloom stages.
         // The RGBA8 colour stays the bloom-add base, preserving the
         // temporal and lens results that live only in that target.
@@ -4129,6 +4162,7 @@ private:
         device->CreateShaderResourceView(main.postScratch[0].Get(), &srv,
             offset(srvBase, postSrvStride_, 4));
 
+        // Packs the inputs for the selected full-screen post shader variant.
         struct Constants
         {
             float threshold;
@@ -4432,6 +4466,7 @@ private:
         return toPrePp ? gradeFp16Pso_ : gradePso_;
     }
 
+    // Builds or reuses the grade PSO matching the destination and compiled effect branches.
     HRESULT ensureGrade(ID3D12Device* device, bool toPrePp, bool lensFlare, bool shafts, bool housing, bool cas,
         bool manowar = false)
     {
@@ -4525,7 +4560,7 @@ private:
         return r5_shader::graphicsPipeline(device, &desc, IID_PPV_ARGS(&pso));
     }
 
-    // Rest-of-M1: opt-in token for the synthetic post trace test
+    // Opt-in token for the synthetic post trace test
     // (-ptt; the long form stays accepted).
     static bool postTraceTestEnabled()
     {
@@ -4535,6 +4570,7 @@ private:
         return enabled;
     }
 
+    // Limits synthetic post tracing to views that request disk samples.
     static bool postTraceFor(const level_view::View& view)
     {
         return postTraceTestEnabled() && !view.directory.empty();
@@ -4556,7 +4592,7 @@ private:
         return found;
     }
 
-    // N8 M1 legacy N7 regression mode (exact token; mirrors
+    // Legacy N7 regression mode (exact token; mirrors
     // r5::legacyN7Mode in level_live_mode.h for the bridge).
     static bool legacyN7Mode()
     {
@@ -4564,7 +4600,7 @@ private:
         return enabled;
     }
 
-    // N8 M1 1I: opt-in token for the grade-present draw (default off, so
+    // Opt-in token for the grade-present draw (default off, so
     // every existing path stays byte-identical).
     static bool gradePresentEnabled()
     {
@@ -4588,6 +4624,7 @@ private:
         return &out;
     }
 
+    // Checks whether the deferred main view supplies the inputs required by the live R4 grade path.
     static bool mainParityFor(const level_view::View& view)
     {
         return !view.pip && view.deferred && view.mainParity.has_value() && gradePresentEnabled() &&
@@ -4595,6 +4632,7 @@ private:
             !postDofFixtureEnabled();
     }
 
+    // Reads a single-character diagnostic override; longer or absent environment values leave it unset.
     static wchar_t mainParityOverride(const wchar_t* name)
     {
         wchar_t value[2]{};
@@ -4609,7 +4647,7 @@ private:
         return level_post_bloom::parseResponseMode(std::wstring_view(&value, 1), liveDefault);
     }
 
-    // N8 M1 FP16 fix: under the grade token the per-view colour hub
+    // FP16 fix: under the grade token the per-view colour hub
     // (and the PiP scope / lens scratch fed from it) stays FP16 linear
     // until recordGrade's single display conversion; without the token
     // every format below is exactly the historical RGBA8.
@@ -4666,6 +4704,7 @@ private:
         return true;
     }
 
+    // Inverts the matrix with pivoted row reduction and reports an unusable pivot before publishing its output.
     static bool invert4x4(const float in[16], float out[16])
     {
         float a[4][8] = {};
@@ -4706,7 +4745,7 @@ private:
         return true;
     }
 
-    // N8 M1 1C follow-up: compile the velocity generation shader and
+    // Compile the velocity generation shader and
     // create its root signature, PSO and per-slot depth/ID SRV heap.
     HRESULT ensureVelocity(ID3D12Device* device)
     {
@@ -4791,13 +4830,14 @@ private:
         return FAILED(hr) ? hr : (velocityPso_ ? S_OK : E_FAIL);
     }
 
-    // N8 M1 1C follow-up: fill the main velocity target with camera
+    // Fill the main velocity target with camera
     // velocity reconstructed from depth. Runs only on deferred frames
     // (the depth there is typeless and can be sampled as R32_FLOAT)
     // with a previous view-projection; every other frame keeps the
     // zero clear from the view record. A singular view-projection
     // fails at record time. Per-object velocity from previous draw
     // transforms is layered over this fill by recordObjectVelocity.
+    // Fills main-view camera motion from depth before dynamic geometry and vegetation overwrite their covered pixels.
     HRESULT recordVelocity(ID3D12Device* device,
         ID3D12GraphicsCommandList* list, Slot& slot, unsigned slotIndex)
     {
@@ -4825,6 +4865,7 @@ private:
         srv.Format = DXGI_FORMAT_R32_UINT;
         device->CreateShaderResourceView(main.id.Get(), &srv,
             offset(srvStart, velocitySrvStride_, 2 * slotIndex + 1));
+        // Matches the camera velocity shader's transform and jitter inputs.
         struct Constants
         {
             float invViewProjection[16];
@@ -4842,7 +4883,7 @@ private:
             sizeof(constants.prevViewProjection));
         constants.invWidth = 1.f / static_cast<float>(mainView->width);
         constants.invHeight = 1.f / static_cast<float>(mainView->height);
-        // Lead item 74: at high zoom the float inverse followed by a float
+        // At high zoom the float inverse followed by a float
         // re-projection is off by up to a pixel in x on a still camera, which
         // moves the history lookup. Strict native passes clip -> previous clip
         // as one matrix computed in double (and identity as the second).
@@ -4894,7 +4935,7 @@ private:
         return S_OK;
     }
 
-    // Rest-of-M1: per-object velocity overlay. Runs on the same gate
+    // Per-object velocity overlay. Runs on the same gate
     // as the camera fill (deferred main view with a previous
     // view-projection): bind the velocity target with the main depth
     // and re-issue the rigid, skin, hands and equipment draws with
@@ -4985,7 +5026,7 @@ private:
         return S_OK;
     }
 
-    // N8 M1 1I: presentation grade on the main view, only under the
+    // Presentation grade on the main view, only under the
     // -level_grade_present token (default off, so every existing path
     // stays byte-identical). The stage order grade -> display map ->
     // encode -> UI is validated before recording; a bad order fails
@@ -5230,6 +5271,7 @@ private:
         return S_OK;
     }
 
+    // Stages a post texture when its source identity changes and reuses the cached native image otherwise.
     HRESULT recordPostPpNoise(ID3D12Device* device, ID3D12GraphicsCommandList* list,
         const std::shared_ptr<const level_post_pp::NoiseImage>& source, Target::PostPpNoise& noise)
     {
@@ -5316,7 +5358,7 @@ private:
         return S_OK;
     }
 
-    // One row for every frame, only with -r5_frame_log (lead 494).
+    // One row for every frame, only with -r5_frame_log.
     template <class... Args>
     static void frameRow(const char* format, Args... args)
     {
@@ -5324,6 +5366,7 @@ private:
             coverageRow(format, args...);
     }
 
+    // Emits a bounded coverage receipt through the live diagnostic sink.
     template <class... Args>
     static void coverageRow(const char* format, Args... args)
     {
@@ -5334,6 +5377,7 @@ private:
         level_flare::sink(line);
     }
 
+    // Resolves the wallmark images and records the collected dynamic decals into the current view.
     HRESULT recordDynamicWallmarks(ID3D12Device* device, ID3D12GraphicsCommandList* list, unsigned slotIndex,
         const level_dynamic_wallmark::Stream& stream, D3D12_CPU_DESCRIPTOR_HANDLE albedo,
         D3D12_CPU_DESCRIPTOR_HANDLE dsv, const D3D12_VIEWPORT& viewport, const D3D12_RECT& scissor)
@@ -5359,6 +5403,7 @@ private:
             albedo, dsv, viewport, scissor, sampler.anisotropy, sampler.mipBias);
     }
 
+    // Records accepted world UI against the main position plane before final presentation treatment.
     HRESULT recordWorldUi(ID3D12GraphicsCommandList* list, Target& main,
         const level_view::View& view, ID3D12Resource* target, WorldUiPass& pass,
         unsigned slotIndex, const char* stage)
@@ -5393,12 +5438,14 @@ private:
         return S_OK;
     }
 
+    // Checks the cached diagnostic flag that omits the sun disc.
     static bool sunDiscOmitted()
     {
         static const bool omit = exactToken(L"-s7omit");
         return omit;
     }
 
+    // Checks the cached diagnostic flag that omits the lens flare quad.
     static bool lensFlareOmitted()
     {
         static const bool omit = exactToken(L"-s6omit");
@@ -5407,7 +5454,7 @@ private:
 
     enum class ImageUse : unsigned { sun, moon, flare, blueNoise, wallmark };
 
-    // Lead item 202: R4 substitutes a placeholder for a missing or unsupported
+    // R4 substitutes a placeholder for a missing or unsupported
     // effect image. Native skips that draw and says so once. Device errors stay errors.
     static bool usableImage(ID3D12Device* device,
         const std::shared_ptr<const level_post_pp::NoiseImage>& image, ImageUse use, std::uint32_t frame)
@@ -5463,6 +5510,7 @@ private:
         return S_OK;
     }
 
+    // Records the final display post-process draw for a main view with a collected R4 post packet.
     HRESULT recordPostPp(ID3D12Device* device, ID3D12GraphicsCommandList* list,
         Slot& slot, unsigned slotIndex)
     {
@@ -5531,6 +5579,7 @@ private:
         return S_OK;
     }
 
+    // Creates or reuses the selected slot's view targets and their descriptor and capture resources.
     HRESULT ensureTargets(ID3D12Device* device, unsigned slotIndex)
     {
         r5_timing::Span span("live_targets");
@@ -5539,7 +5588,7 @@ private:
         {
             D3D12_DESCRIPTOR_HEAP_DESC heap{};
             heap.Type = D3D12_DESCRIPTOR_HEAP_TYPE_RTV;
-            // N8 M1 1C: three RTVs per target (id, color, velocity) x 2 views.
+            // Three RTVs per target (id, color, velocity) x 2 views.
             heap.NumDescriptors = 6;
             HRESULT hr = device->CreateDescriptorHeap(&heap, IID_PPV_ARGS(&slot.rtvHeap));
             if (FAILED(hr))
@@ -5572,7 +5621,7 @@ private:
                 if (FAILED(hr))
                     return hr;
             }
-            // N8 M1 1B: history targets follow the view's frame record,
+            // History targets follow the view's frame record,
             // independent of the scene target's own reset cycle above.
             {
                 HRESULT historyHr = ensureHistory(device, view);
@@ -5592,7 +5641,7 @@ private:
                         return hr;
                 }
             }
-            // N7 M1 deferred (G): G-buffer planes alias the existing ID
+            // Deferred: G-buffer planes alias the existing ID
             // (non-owned) and are ensured only for deferred views.
             if (view.deferred)
             {
@@ -5612,7 +5661,7 @@ private:
                 {
                     target.fxCapture.invalidate();
                 }
-                // N7 M4 emissive: prepare the target against the light
+                // Emissive: prepare the target against the light
                 // Accum on every emissive-active view, sampled or not;
                 // otherwise invalidate the stale target. The issued
                 // receipts are cleared even when the stream is empty.
@@ -5631,17 +5680,17 @@ private:
                     target.emissiveTarget.invalidate();
                 }
                 target.emissiveIssued.clear();
-                // N7 M4 transparent: invalidate the stale per-view target
+                // Transparent: invalidate the stale per-view target
                 // when inactive. Active views are prepared by
                 // TransparentPass::begin during the deferred record below.
                 if (!view.transparent.active)
                     target.transparentTarget.invalidate();
-                // N7 M4 meadow: invalidate the stale per-view target when
+                // Meadow: invalidate the stale per-view target when
                 // inactive. Active views record into the target during
                 // the deferred record below; the pass needs no prepare.
                 if (!view.meadow.active)
                     target.meadowTarget.invalidate();
-                // N7 local (L): the one shared depth array is ensured
+                // Local shadows: the one shared depth array is ensured
                 // only for active nonempty views at retired slot reuse;
                 // the per-view capture is prepared only when sampled and
                 // invalidated otherwise. Stale issued receipts are dropped
@@ -5710,7 +5759,7 @@ private:
                 target.particlePositionSrv = {};
                 target.distortionTarget.invalidate();
             }
-            // N7 M2 sun shadows (L): only active streams allocate, at
+            // Sun shadows: only active streams allocate, at
             // retired slot reuse while no fence references the contents.
             if (view.shadows.active)
             {
@@ -5770,6 +5819,7 @@ private:
         return any ? S_OK : R5_UNEXPECTED;
     }
 
+    // Allocates the ID, colour and depth images for a view at its validated render extent.
     HRESULT createTarget(ID3D12Device* device, Target& target,
         const level_view::View& view)
     {
@@ -5802,7 +5852,7 @@ private:
             D3D12_RESOURCE_STATE_DEPTH_WRITE, &depthClear, &target.depth);
         if (FAILED(hr))
             return hr;
-        // N8 M1 1C: velocity texture, same extent, cleared per main frame.
+        // Velocity texture, same extent, cleared per main frame.
         D3D12_CLEAR_VALUE velocityClear{};
         velocityClear.Format = DXGI_FORMAT_R16G16_FLOAT;
         D3D12_RESOURCE_DESC velocityDesc = textureDesc(view.width, view.height,
@@ -5845,7 +5895,7 @@ private:
         hr = footprint(device, depthDesc, target.depthFootprint, rows, bytes);
         if (FAILED(hr) || rows != view.height)
             return FAILED(hr) ? hr : R5_UNEXPECTED;
-        // Rest-of-M1: FP16 post trace footprint (RGBA16F, 8 bytes/px).
+        // FP16 post trace footprint (RGBA16F, 8 bytes/px).
         const D3D12_RESOURCE_DESC postDesc = textureDesc(view.width, view.height,
             DXGI_FORMAT_R16G16B16A16_FLOAT,
             D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET);
@@ -5859,6 +5909,7 @@ private:
         return S_OK;
     }
 
+    // Ensures the readback set needed by the sampled view's active attachments.
     HRESULT ensureReadbacks(ID3D12Device* device, Target& target)
     {
         HRESULT hr = ensureReadback(device, target.idFootprint,
@@ -5876,11 +5927,12 @@ private:
             target.velocityReadback);
         if (FAILED(hr))
             return hr;
-        // Rest-of-M1: FP16 post trace readback (8 bytes per pixel).
+        // FP16 post trace readback (8 bytes per pixel).
         return ensureReadbackBpp(device, target.postFootprint,
             target.postReadback, 8);
     }
 
+    // Creates a persistently mapped readback for the supplied copy footprint and bytes per pixel.
     HRESULT ensureReadbackBpp(ID3D12Device* device,
         const D3D12_SUBRESOURCE_FOOTPRINT& footprint, Readback& readback,
         UINT bytesPerPixel)
@@ -5911,6 +5963,7 @@ private:
         return S_OK;
     }
 
+    // Creates a four-byte-per-pixel attachment readback with aligned copy rows.
     HRESULT ensureReadback(ID3D12Device* device,
         const D3D12_SUBRESOURCE_FOOTPRINT& footprint, Readback& readback)
     {
@@ -5939,6 +5992,7 @@ private:
         return S_OK;
     }
 
+    // Allocates the slot's final output capture when its required byte range is valid.
     HRESULT ensureOutputReadback(ID3D12Device* device, Slot& slot, Target& main)
     {
         if (slot.outputReadback)
@@ -5961,11 +6015,12 @@ private:
         return S_OK;
     }
 
+    // Selects the deferred record path or draws the nondeferred diagnostic view into its slot target.
     HRESULT recordView(ID3D12Device* device, ID3D12GraphicsCommandList* list,
         FrameArena* arena, const level_view::View& view, Slot& slot,
         std::size_t targetIndex, bool surface)
     {
-        // N7 M1 deferred (G): separate G-buffer record; the old path
+        // Deferred: separate G-buffer record; the old path
         // below is untouched.
         if (view.deferred)
             return recordDeferredView(device, list, arena, view, slot, targetIndex);
@@ -5979,7 +6034,7 @@ private:
         constexpr float zero[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
         list->ClearRenderTargetView(rtv, zero, 0, nullptr);
         list->ClearRenderTargetView(offset(rtv, slot.rtvStride, 1), zero, 0, nullptr);
-        // N8 M1 1C: zero velocity on the main view only (PiP unbound).
+        // Zero velocity on the main view only (PiP unbound).
         if (!view.pip)
             list->ClearRenderTargetView(offset(rtv, slot.rtvStride, 2), zero, 0, nullptr);
         list->ClearDepthStencilView(dsv, D3D12_CLEAR_FLAG_DEPTH, 1.0f, 0, 0, nullptr);
@@ -5991,7 +6046,7 @@ private:
         D3D12_RECT scissor{};
         scissor.right = static_cast<LONG>(view.width);
         scissor.bottom = static_cast<LONG>(view.height);
-        // N8 M1 round 5: the PiP view rasterizes only inside the
+        // The PiP view rasterizes only inside the
         // published sampling bounds, matching R4 ApplyPipScissor for
         // the whole scope Render(). Invalid active bounds fail closed.
         if (view.pip && view.pipSampling.active)
@@ -6170,7 +6225,7 @@ private:
         if (treeIndex != view.trees.size())
             return R5_UNEXPECTED;
 
-        // N6 M1: rigid overlay after all static geometry, before the
+        // Rigid overlay after all static geometry, before the
         // readback transitions below. Restores the caller's root
         // signature and PSO whenever at least one rigid draw changed them.
         bool rigidDrew = false;
@@ -6194,7 +6249,7 @@ private:
             }
         }
 
-        // N6 M2: skin overlay after rigid, before the readback
+        // Skin overlay after rigid, before the readback
         // transitions below. Same restore discipline as rigid: the
         // caller rebinds its own root signature and PSO whenever at
         // least one skin draw changed them.
@@ -6219,7 +6274,7 @@ private:
             }
         }
 
-        // N6 M3: hand overlay immediately after skin into the same ID,
+        // Hand overlay immediately after skin into the same ID,
         // colour and depth targets with depth LESS writes. Main views
         // only when armed; PiP never carries hands (enqueue validation
         // already rejects an armed PiP view, fail closed again here). The
@@ -6265,11 +6320,11 @@ private:
         }
 
         // Attachments stay RT/DEPTH_WRITE here; recordFrame moves them
-        // to COPY_SOURCE once, after every N8 pass, per active view.
+        // to COPY_SOURCE once, after the view and post passes, per active view.
         return S_OK;
     }
 
-    // N7 M1 deferred animated models (L): registers one stream's binding
+    // Deferred animated models: registers one stream's binding
     // geometries plus every non-null image on the recording list into the
     // frame-slot staging. Shared images dedupe inside the cache; failures
     // propagate without releasing anything (idle drain/reset owns that).
@@ -6295,7 +6350,7 @@ private:
         return S_OK;
     }
 
-    // N7 M4 transparent: registers one draw's base image in the shared
+    // Transparent: registers one draw's base image in the shared
     // frame-slot ModelCache staging plus its normal set and (Environment
     // only) reflection cube in the shared TransparentCache. Lightmap
     // draws carry no model payload and stage nothing. Failures propagate
@@ -6329,14 +6384,11 @@ private:
         return S_OK;
     }
 
-    // N7 M1 deferred geometry + lighting (G). Sky first into the Scene
-    // plane as the single RTV (no ID, no depth), then static geometry,
-    // trees, rigid, skin and hands into the existing ID plus the Albedo
-    // and Position planes with the original DSV and the full N6
-    // viewport/scissor, then one shared DeferredPass::record into the
-    // existing color target as the display. All textures stay RT around
-    // the deferred call; capture runs on sampled views only, before the
-    // original COPY_SOURCE transitions below.
+    // Records the view's sky, G-buffer and HUD, then shadows, deferred
+    // lighting and forward effects. Native-only restores stock 3DSS lens
+    // depth after the HUD; the hybrid path uses its retained colour pipeline.
+    // Follow r4_R_render.cpp for the scope depth snapshot and phase_combine
+    // for the receiver and forward ordering. Sampled captures use this view's targets.
     HRESULT recordDeferredView(ID3D12Device* device,
         ID3D12GraphicsCommandList* list, FrameArena* arena,
         const level_view::View& view, Slot& slot, std::size_t targetIndex)
@@ -6399,7 +6451,7 @@ private:
         constexpr float zero[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
         list->ClearRenderTargetView(rtv, zero, 0, nullptr);
         list->ClearRenderTargetView(offset(rtv, slot.rtvStride, 1), zero, 0, nullptr);
-        // N8 M1 1C: zero velocity on the main view only. PiP velocity
+        // Zero velocity on the main view only. PiP velocity
         // stays explicitly unbound (never cleared, never written here).
         if (!view.pip)
             list->ClearRenderTargetView(offset(rtv, slot.rtvStride, 2), zero, 0, nullptr);
@@ -6416,7 +6468,7 @@ private:
         D3D12_RECT scissor{};
         scissor.right = static_cast<LONG>(view.width);
         scissor.bottom = static_cast<LONG>(view.height);
-        // N8 M1 round 5: same PiP scissor rule as recordView; every
+        // Same PiP scissor rule as recordView; every
         // restore below rebinds this rect, and the deferred resolve
         // receives it through setScissorOverride.
         if (view.pip && view.pipSampling.active)
@@ -6445,7 +6497,7 @@ private:
         target.handsGeneration = 0;
         target.issuedEquipment.clear();
         target.equipmentGeneration = 0;
-        // N7 M1 native weather (L): sky plus the optional dome into the
+        // Native weather: sky plus the optional dome into the
         // Accum plane, composited into the Scene plane. Restores the
         // G-buffer heap/root, viewport/scissor and triangle list before
         // geometry: the binds below assume the G-buffer state and never an
@@ -6651,7 +6703,7 @@ private:
                 return restoreHr;
         }
 
-        // N7 M1 deferred animated models (L): register every binding
+        // Deferred animated models: register every binding
         // geometry plus each non-null image on this list into the shared
         // frame-slot staging before the animated draws that look them up.
         HRESULT modelHr = stageModelBindings(list, slot.modelUpload,
@@ -6699,7 +6751,7 @@ private:
                 return restoreHr;
         }
 
-        // N7 M4 meadow (L): after all opaque camera geometry (world skin
+        // Meadow: after all opaque camera geometry (world skin
         // above) and before the PiP/hands viewport below. Stages every
         // base/hemi image in the shared frame-slot ModelCache, then draws
         // LOD quads first and grass batches into the real G-buffer MRT
@@ -6765,6 +6817,8 @@ private:
             }
         }
 
+        // The native-only heat target can still be prepared when the view
+        // requests thermal optics. The later colour pass is hybrid-only.
         auto& heat = target.thermal;
         heat.valid = false;
         heat.blur.Reset();
@@ -6849,11 +6903,11 @@ private:
                 return surfaceHr;
         }
 
-        // N7 M4 native wallmarks (A): after all opaque camera geometry and
+        // Native wallmarks: after all opaque camera geometry and
         // the restored hands viewport, before sun-shader work and lighting.
         // The pass reads the existing R32 ID as PS SRV, writes only Albedo
         // RGB with source-alpha blending, and restores the G-buffer binding.
-        // N8 M3 engine wallmarks: R4 draws them before the level wmarks.
+        // Engine wallmarks: R4 draws them before the level wmarks.
         if (auto& dynamic = dynamicWallmarks_[view.pip ? 1 : 0]; dynamic && dynamic->frame == view.frame)
         {
             failedCall_ = "recordDynamicWallmarks";
@@ -6888,7 +6942,7 @@ private:
                 D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
         }
 
-        // N7 M2 sun shadows (L): after all geometry including models,
+        // Sun shadows: after all geometry including models,
         // before the lighting resolve. Revalidates the stream, draws the
         // three cascades, then restores the G-buffer heap/root plus the
         // full viewport/scissor/topology so the deferred pass below and
@@ -6909,7 +6963,7 @@ private:
                 return E_INVALIDARG;
             if (view.shadows.active)
             {
-                // N7 M2 models (L): stage every shadow-model alpha image
+                // Models: stage every shadow-model alpha image
                 // on this same list into the retired frame slot before
                 // the shadow record, after all camera geometry and
                 // uploads above. Failures propagate without releasing
@@ -6987,7 +7041,7 @@ private:
             list->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
         }
 
-        // N7 local (L): after the sun cascades, before the lighting
+        // Local shadows: after the sun cascades, before the lighting
         // resolve. Stages the spot cookie plus every volume graph's
         // model alpha images in the shared frame-slot ModelCache, then
         // records every volume in order into its ordinal slice via
@@ -7094,7 +7148,7 @@ private:
             localDepth = maps.texture();
         }
 
-        // N7 M4 particles: stage every stream image (including Phase 3)
+        // Particles: stage every stream image (including distortion)
         // through the shared ModelCache once/cached before Resolve binds
         // the Position plane as a readable input.
         if (view.particles.active)
@@ -7110,7 +7164,7 @@ private:
             }
         }
 
-        // N7 M4 water: stage every water image in the shared frame-slot
+        // Water: stage every water image in the shared frame-slot
         // ModelCache upload before the deferred pass records, so t6..t9
         // resolve from registered borrowed resources.
         if (view.forward.active)
@@ -7131,7 +7185,7 @@ private:
             }
         }
 
-        // N7 M4 emissive: stage every base image in the shared
+        // Emissive: stage every base image in the shared
         // frame-slot ModelCache upload before the deferred pass
         // records, so the pass resolves from registered resources. The
         // cache dedupes shared images: no double counting.
@@ -7155,7 +7209,7 @@ private:
             }
         }
 
-        // N7 M4 transparent: stage every sorted and distort draw's base
+        // Transparent: stage every sorted and distort draw's base
         // image through the shared ModelCache plus the normal sets and
         // Environment cubes through the shared TransparentCache, before
         // the deferred pass records (begin resolves from registered
@@ -7227,7 +7281,7 @@ private:
             forwardWater ? target.weatherUpload.sky(0) : nullptr;
         ID3D12Resource* waterSky1 =
             forwardWater ? target.weatherUpload.sky(1) : nullptr;
-        // N7 M4 emissive: the pass records on every emissive-active
+        // Emissive: the pass records on every emissive-active
         // view (sampled or not) inside the deferred pass. Inactive views
         // pass nulls and record nothing; the deferred pass revalidates
         // the stream against forwardView before recording.
@@ -7239,7 +7293,7 @@ private:
             view.emissive.active ? &target.emissiveIssued : nullptr;
         ShadowModels* emissiveMeshes =
             view.emissive.active ? &shadow_.modelCache() : nullptr;
-        // N7 M4 transparent: the pass, per-view target and shared cache
+        // Transparent: the pass, per-view target and shared cache
         // ride the deferred record on every transparent-active view
         // (sampled or not). Inactive views pass nulls and record nothing;
         // the deferred pass revalidates the stream before recording.
@@ -7249,7 +7303,7 @@ private:
             view.transparent.active ? &target.transparentTarget : nullptr;
         const TransparentCache* transparentCache =
             view.transparent.active ? &transparent_ : nullptr;
-        // Rest-of-M1: with the grade token on, the deferred display
+        // With the grade token on, the deferred display
         // writes linear colour and the grade pass applies the single
         // display map; otherwise the provisional SDR map stays, so
         // every frame is mapped exactly once either way.
@@ -7290,11 +7344,11 @@ private:
         bool heightFog = level_deferred::heightFogForView(
             level_view::mainParityRequested(heightFogOverride, liveParity), gradePresentEnabled(), !view.pip,
             !liveParity || view.mainParity->heightFog);
-        // M3: R4 runs the same combine_1 (height fog, gamma-space mix) for
+        // R4 runs the same combine_1 (height fog, gamma-space mix) for
         // the scope view. mainParity is set on the PiP view by the same capture.
         static const bool fogItemsOmitted = exactToken(L"-s0omit"); // both, for base comparisons
         static const bool scopeFogOmitted = fogItemsOmitted || exactToken(L"-s11omit");
-        // Lead 44A: native only; hybrid keeps its M1 output.
+        // Native only; hybrid keeps its compatibility output.
         if (r5_audit::nativeOnlyRequested() && view.pip && !scopeFogOmitted && gradePresentEnabled() && heightFogOverride != L'0' &&
             view.mainParity.has_value() && view.mainParity->heightFog)
         {
@@ -7348,10 +7402,11 @@ private:
         }
 
         // Attachments stay RT/DEPTH_WRITE here; recordFrame moves them
-        // to COPY_SOURCE once, after every N8 pass, per active view.
+        // to COPY_SOURCE once, after the view and post passes, per active view.
         return S_OK;
     }
 
+    // Copies the requested view attachments into readbacks before the caller submits their fence.
     HRESULT copyAttachments(ID3D12GraphicsCommandList* list, Target& target)
     {
         if (!target.idReadback.resource || !target.colorReadback.resource ||
@@ -7365,7 +7420,7 @@ private:
             target.colorReadback.footprint, target.color.Get());
         copyToReadback(list, target.depthReadback.resource.Get(),
             target.depthReadback.footprint, target.depth.Get());
-        // Rest-of-M1: sampled velocity readback. The velocity target
+        // Sampled velocity readback. The velocity target
         // is back in RENDER_TARGET state after the temporal resolve,
         // so it transitions around its own copy like the post trace.
         if (target.velocityReadback.resource && target.velocity)
@@ -7381,7 +7436,7 @@ private:
                 D3D12_RESOURCE_STATE_RENDER_TARGET);
             list->ResourceBarrier(1, &back);
         }
-        // N8 M1 scope audit: sampled scope target (PiP only), in
+        // Scope audit: sampled scope target (PiP only), in
         // RENDER_TARGET state after recordPipResolve.
         if (target.scopeReadback.resource && target.scope &&
             target.scopeValid)
@@ -7397,7 +7452,7 @@ private:
                 D3D12_RESOURCE_STATE_RENDER_TARGET);
             list->ResourceBarrier(1, &back);
         }
-        // Rest-of-M1: sampled FP16 post trace (main target only; the
+        // Sampled FP16 post trace (main target only; the
         // PiP target never allocates post scratch). The scratch is in
         // RENDER_TARGET state after recordPost, unlike the attachments
         // above, so it transitions around its own copy.
@@ -7420,6 +7475,7 @@ private:
         return S_OK;
     }
 
+    // Returns sampled attachments to their expected draw states after the capture copies.
     void restoreAttachments(ID3D12GraphicsCommandList* list)
     {
         D3D12_RESOURCE_BARRIER barriers[6]{};
@@ -7439,6 +7495,7 @@ private:
         list->ResourceBarrier(count, barriers);
     }
 
+    // Borrows the active main or scope packet until the frame is finished or abandoned.
     const level_view::View* findView(bool pip) const
     {
         for (const level_view::View& view : active_)
@@ -7448,6 +7505,7 @@ private:
     }
 
 #if defined(OGSR_PRIVATE_FAULT)
+    // Checks the private negative control that fills scope history with a sentinel.
     static bool historyPoisonArmed()
     {
         static const bool armed = exactToken(L"-level_pip_hpoison");
@@ -7490,6 +7548,7 @@ private:
         return S_OK;
     }
 
+    // Writes the completed history poison capture for the selected diagnostic frame.
     HRESULT writePoisonedHistory()
     {
         if (poisonedHistoryPath_.empty())
@@ -7518,7 +7577,7 @@ private:
         std::vector<std::string> receipts;
         std::vector<std::string> treeReceipts;
         std::vector<std::size_t> pathBases;
-        // Rest-of-M1: per sampled main view, the .post.raw FP16 trace
+        // Per sampled main view, the .post.raw FP16 trace
         // path index (kNoPath when the post chain produced no image).
         std::vector<std::size_t> postFiles;
         std::vector<std::size_t> postPpBases;
@@ -7530,9 +7589,9 @@ private:
         std::vector<std::size_t> postBloomCombineBases;
         std::vector<std::size_t> postShaftsBases;
         std::vector<std::size_t> postDofBases;
-        // Rest-of-M1: per sampled view, the .velocity.raw path index.
+        // Per sampled view, the .velocity.raw path index.
         std::vector<std::size_t> velocityFiles;
-        // N8 M1 scope audit: per sampled PiP view, the .scope.raw
+        // Scope audit: per sampled PiP view, the .scope.raw
         // (scope target, distinct from the final lens image) index.
         std::vector<std::size_t> scopeFiles;
         std::vector<std::size_t> rigidFiles;
@@ -7543,25 +7602,25 @@ private:
         std::vector<std::string> handsReceipts;
         std::vector<std::size_t> equipmentFiles;
         std::vector<std::string> equipmentReceipts;
-        // N7 M4 wallmarks (A): sampled active views only. The file is
+        // Wallmarks: sampled active views only. The file is
         // mandatory and carries an exact 14-word LE receipt per issued draw.
         std::vector<std::size_t> wallmarkFiles;
         std::vector<std::string> wallmarkReceipts;
-        // N7 M4 particles: sampled active views only, tight 8-word LE rows
-        // for the Phase 1/2 draws actually issued; an empty stream writes
+        // Particles: sampled active views only, tight 8-word LE rows
+        // For the scene particle draws actually issued; an empty stream writes
         // an empty file with the same all-or-none rollback.
         std::vector<std::size_t> particlesFiles;
         std::vector<std::string> particlesReceipts;
-        // N7 M4 distortion: sampled active views only, tight RGBA8 mask raw
+        // Distortion: sampled active views only, tight RGBA8 mask raw
         // (clear-only included), same all-or-none rollback as other outputs.
         std::vector<std::size_t> distortionFiles;
         std::vector<std::vector<std::uint8_t>> distortionBytes;
-        // N7 M4 forward: sampled FX views only, tight 14-word LE receipt per
+        // Forward: sampled FX views only, tight 14-word LE receipt per
         // issued Vertex or Water draw in original order; an active empty
         // stream writes an empty file.
         std::vector<std::size_t> forwardFiles;
         std::vector<std::string> forwardReceipts;
-        // N7 M4 emissive: sampled emissive-active views only. .emit is
+        // Emissive: sampled emissive-active views only. .emit is
         // exactly 17 LE words per draw per pass (two passes on main, one
         // on PiP), published even when empty; .emissive.raw is the tight
         // post-emission Accum plane (8 B/px RGBA16F); the main view also
@@ -7570,17 +7629,17 @@ private:
         std::vector<std::size_t> emissiveBases;
         std::vector<std::size_t> emissiveDataBases;
         std::vector<std::vector<std::uint8_t>> emissiveBytes;
-        // N7 M4 transparent: per sampled transparent-active view, the path
+        // Transparent: per sampled transparent-active view, the path
         // index for the single <view>.trans file. Words are reverified
         // against the packet before any file is created, so no byte
         // vectors are needed here.
         std::vector<std::size_t> transparentFiles;
-        // N7 M4 meadow: per sampled meadow-active view, the path index
+        // Meadow: per sampled meadow-active view, the path index
         // for the single <view>.meadow file. Words are reverified
         // against the packet before any file is created, so no byte
         // vectors are needed here.
         std::vector<std::size_t> meadowFiles;
-        // N7 local (L): per sampled local-active view, the path index
+        // Local shadows: per sampled local-active view, the path index
         // for the single <view>.local file plus its built receipt, the
         // base path index for the N <view>.local<ordinal>.raw files (up
         // to 64 per view) and the optional <view>.cookie path plus
@@ -7598,7 +7657,7 @@ private:
         std::vector<std::size_t> localCookie2Bases;
         std::vector<std::vector<std::uint8_t>> localCookie2Bytes;
         std::vector<std::uint8_t> localRaw;
-        // N7 M1 deferred (G): per sampled deferred view, path and byte
+        // Deferred: per sampled deferred view, path and byte
         // bases for the four tight G-buffer planes, in plane order.
         std::vector<std::size_t> gbufferBases;
         std::vector<std::size_t> gbufferDataBases;
@@ -7606,12 +7665,12 @@ private:
         std::vector<std::size_t> fxBases;
         std::vector<std::size_t> fxDataBases;
         std::vector<std::vector<std::uint8_t>> fxBytes;
-        // N7 M2 sun shadows (L): per sampled active view, path and byte
+        // Sun shadows: per sampled active view, path and byte
         // bases for the six files (.sun<c>.raw then .sun<c>.issued).
         std::vector<std::size_t> shadowBases;
         std::vector<std::size_t> shadowDataBases;
         std::vector<std::vector<std::uint8_t>> shadowBytes;
-        // N7 M2 models (L): per sampled active view, path base for the
+        // Models: per sampled active view, path base for the
         // three .sun<c>.models files. The words live in the retired
         // target receipts, so no byte vectors are needed.
         std::vector<std::size_t> modelBases;
@@ -7643,7 +7702,7 @@ private:
                 {
                     treeReceipts.emplace_back();
                 }
-                // Rest-of-M1: trace paths are registered after the
+                // Trace paths are registered after the
                 // foliage slot (the writer below addresses the trees
                 // file as base+4), via absolute path indices.
                 if (!view.pip && slot.targets[0].uiPresentSuffix)
@@ -7772,7 +7831,7 @@ private:
                         paths.push_back(filePath(view.directory, name,
                             L".scope.raw"));
                 }
-                // N6 M1: one raw LE .rigid body per sampled view whose
+                // One raw LE .rigid body per sampled view whose
                 // rigid stream is active, even when it issued nothing.
                 // Inactive views get no file at all (matching R4); the
                 // per-view path index keeps the mixed-view case correct.
@@ -7789,7 +7848,7 @@ private:
                 {
                     rigidReceipts.emplace_back();
                 }
-                // N6 M2: one raw LE .skin body per sampled view whose
+                // One raw LE .skin body per sampled view whose
                 // skin stream is active, even when it issued nothing.
                 // Inactive views get no file at all (matching R4); the
                 // per-view path index keeps the mixed-view case correct.
@@ -7806,7 +7865,7 @@ private:
                 {
                     skinReceipts.emplace_back();
                 }
-                // N6 M3: one raw LE .hands body per sampled main view
+                // One raw LE .hands body per sampled main view
                 // whose hands stream is active, even when it issued
                 // nothing (empty file). Same headerless grammar as .skin
                 // via SkinPass::receipt. Inactive views and PiP never
@@ -7896,7 +7955,7 @@ private:
                 {
                     wallmarkReceipts.emplace_back();
                 }
-                // N7 M1 deferred (G): four tight planes per sampled
+                // Deferred: four tight planes per sampled
                 // deferred view, read post-retire only, never silently
                 // omitted. Albedo is 4 B/px RGBA8; the rest 8 B/px RGBA16F.
                 const bool gbuffer = view.deferred && !view.directory.empty();
@@ -7913,7 +7972,7 @@ private:
                         LightTargets::Plane::Accum, LightTargets::Plane::Scene,
                     };
                     const Target& gtarget = slot.targets[view.pip ? 1 : 0];
-                    // N7 M4 emissive: .accum.raw stays pure pre-emission
+                    // Emissive: .accum.raw stays pure pre-emission
                     // direct (captured before the pass ran); the
                     // post-emission Accum ships as .emissive.raw below.
                     const bool emissiveAccum = view.emissive.active;
@@ -7935,7 +7994,7 @@ private:
                         }
                         gbufferBytes.push_back(std::move(bytes));
                     }
-                    // N7 M1 native weather (L): two tight RGBA16F planes per
+                    // Native weather: two tight RGBA16F planes per
                     // sampled deferred view after .scene.raw, post-sky then
                     // post-cloud, 8 B/px each, never silently omitted.
                     paths.push_back(filePath(view.directory, name, L".sky.raw"));
@@ -7959,7 +8018,7 @@ private:
                         }
                         gbufferBytes.push_back(std::move(weatherBytes));
                     }
-                    // N8 M1 fix F2: exposure folds per frame from
+                    // Exposure folds per frame from
                     // the GPU reduction ring (foldExposure), never
                     // from sampled dumps, so sparse and dense sampling
                     // produce identical scales. PiP never folds.
@@ -8003,14 +8062,14 @@ private:
                         fxBytes.push_back(std::move(bytes));
                     }
                 }
-                // N7 M2 sun shadows (L): three files per cascade, read and
+                // Sun shadows: three files per cascade, read and
                 // size-checked post-fence before any file is created, so a
                 // bad read publishes nothing. Raw is tight extent*extent
                 // LE uint32; issued is exactly 16 LE words per static;
                 // trees is exactly 18 LE words per batch plus 16 LE words
                 // per staged instance (empty when the cascade has no
                 // batches). Sampled-only; earlier modes write nothing.
-                // N7 M2 models (L): one .sun<c>.models file per cascade
+                // Models: one .sun<c>.models file per cascade
                 // after the nine, exactly 65 LE words plus 12 per palette
                 // row per model draw. All .models files are mandatory in
                 // the sampled active shadow profile.
@@ -8184,7 +8243,7 @@ private:
                 {
                     forwardReceipts.emplace_back();
                 }
-                // N7 M4 emissive: sampled emissive-active views only, read
+                // Emissive: sampled emissive-active views only, read
                 // post-fence before any file is created so a bad read
                 // publishes nothing. .emit is validated here (exactly 17
                 // words per draw per pass) and written from the retired
@@ -8249,7 +8308,7 @@ private:
                         emissiveBytes.push_back(std::move(bloom));
                     }
                 }
-                // N7 M4 transparent: sampled transparent-active views only.
+                // Transparent: sampled transparent-active views only.
                 // <view>.trans is exactly 10 LE words per draw — the phase
                 // (2 sorted, 3 glass) plus the 9 evidence inputs — sorted
                 // draws then distort draws. Reverified word-for-word
@@ -8272,7 +8331,7 @@ private:
                         return R5_UNEXPECTED;
                     }
                 }
-                // N7 M4 meadow: sampled meadow-active views only.
+                // Meadow: sampled meadow-active views only.
                 // <view>.meadow is exactly 12 LE words per draw — LOD
                 // groups then grass batches — reverified word-for-word
                 // against the published packet (an active empty stream
@@ -8294,7 +8353,7 @@ private:
                         return R5_UNEXPECTED;
                     }
                 }
-                // N7 local (L): sampled local-active views only.
+                // Local shadows: sampled local-active views only.
                 // <view>.local is the binary LE concatenation per volume
                 // of ordinal, nStaticWords, nTreeWords, nModelWords then
                 // the static/tree/model words exactly as the sun files
@@ -8820,7 +8879,7 @@ private:
                     if (FAILED(hr))
                         break;
                 }
-                // N7 M1 deferred (G): the four planes follow every legacy
+                // Deferred: the four planes follow every legacy
                 // file of the same view, so rollback still deletes in
                 // creation order.
                 if (gbufferBases[i] != kNoPath && gbufferDataBases[i] != kNoPath)
@@ -8846,7 +8905,7 @@ private:
                         gbufferBytes[dbase + 3].size());
                     if (FAILED(hr))
                         break;
-                    // N7 M1 native weather (L): .sky.raw then .weather.raw
+                    // Native weather: .sky.raw then .weather.raw
                     // after .scene.raw, same view, same rollback.
                     hr = writeFileContents(files[gbase + 4],
                         gbufferBytes[dbase + 4].data(),
@@ -8875,9 +8934,9 @@ private:
                     if (FAILED(hr))
                         break;
                 }
-                // N7 M2 sun shadows (L): nine files per sampled active view
+                // Sun shadows: nine files per sampled active view
                 // in creation order, same all-or-none rollback as above.
-                // N7 M2 models (L): three .sun<c>.models files after the
+                // Models: three .sun<c>.models files after the
                 // nine, same rollback; earlier receipts keep their exact
                 // previous bytes and positions.
                 if (shadowBases[i] != kNoPath && shadowDataBases[i] != kNoPath)
@@ -8961,10 +9020,10 @@ private:
                     if (FAILED(hr))
                         break;
                 }
-                // N7 M4 emissive: .emit, .emissive.raw, then the main-view
+                // Emissive: .emit, .emissive.raw, then the main-view
                 // .emissive_bloom.raw, in creation order under the same
                 // rollback as above.
-                // N7 M4 transparent: the reverified issued words, in the
+                // Transparent: the reverified issued words, in the
                 // same all-or-none rollback as above.
                 if (transparentFiles[i] != kNoPath)
                 {
@@ -8985,7 +9044,7 @@ private:
                     if (FAILED(hr))
                         break;
                 }
-                // N7 M4 meadow: the reverified issued words (empty for an
+                // Meadow: the reverified issued words (empty for an
                 // active empty stream), in the same all-or-none rollback
                 // as above.
                 if (meadowFiles[i] != kNoPath)
@@ -9007,7 +9066,7 @@ private:
                     if (FAILED(hr))
                         break;
                 }
-                // N7 local (L): the verified .local receipt, then every
+                // Local shadows: the verified .local receipt, then every
                 // volume raw re-read post-fence into the reused scratch,
                 // then the optional cookie and cookie2, in creation
                 // order under the same all-or-none rollback as above.
@@ -9116,6 +9175,7 @@ private:
         return hr;
     }
 
+    // Writes the bloom source settings and trace status for a sampled main view.
     static HRESULT writePostBloomTrace(HANDLE file, const level_view::View& view, const char* skip,
         const level_post_bloom::BuildResponse& recordedResponse)
     {
@@ -9151,6 +9211,7 @@ private:
         return writeFileContents(file, line, static_cast<std::size_t>(length));
     }
 
+    // Writes the bloom downsample receipt with the selected mode and intermediate extents.
     static HRESULT writePostBloomDownsampleTrace(HANDLE file, const level_view::View& view, const char* skip)
     {
         char receipt[2048];
@@ -9185,6 +9246,7 @@ private:
         return writeFileContents(file, receipt, used);
     }
 
+    // Writes the bloom upsample receipt for the sampled chain or its skip reason.
     static HRESULT writePostBloomUpsampleTrace(HANDLE file, const level_view::View& view, const char* skip)
     {
         char receipt[2048];
@@ -9224,6 +9286,7 @@ private:
         return writeFileContents(file, receipt, used);
     }
 
+    // Writes the bloom combine receipt using the selected inputs and the target's result state.
     static HRESULT writePostBloomCombineTrace(HANDLE file, const level_view::View& view, const Target& target)
     {
         using level_post_bloom::SettingsSource;
@@ -9308,6 +9371,7 @@ private:
         return writeFileContents(file, receipt, static_cast<std::size_t>(length + correctionLength));
     }
 
+    // Writes the measured exposure, applied scale and source frame for a sampled view.
     HRESULT writeExposureTrace(HANDLE file, const level_view::View& view) const
     {
         std::uint32_t sourceFrame = 0, generation = 0;
@@ -9329,6 +9393,7 @@ private:
         return writeFileContents(file, traced.data(), traced.size());
     }
 
+    // Writes the post-process trace with scene controls and the noise image used by the pass.
     static HRESULT writePostPpTrace(HANDLE file, const level_view::View& view, const Target& target)
     {
         const auto& pp = *view.postPp;
@@ -9370,6 +9435,7 @@ private:
         return writeFileContents(file, receipt, static_cast<std::size_t>(length));
     }
 
+    // Writes the shaft mask receipt with its frame parameters and whether it ran.
     static HRESULT writePostShaftsTrace(HANDLE file, const level_view::View& view, const Target& target)
     {
         const auto& inputs = view.postShafts;
@@ -9388,6 +9454,7 @@ private:
         return writeFileContents(file, receipt, static_cast<std::size_t>(length));
     }
 
+    // Writes the shaft blur parameters or the recorded skip reason.
     static HRESULT writePostShaftsBlurTrace(HANDLE file, const level_view::View& view, const Target& target)
     {
         using namespace level_post_shafts;
@@ -9431,6 +9498,7 @@ private:
         return writeFileContents(file, receipt, static_cast<std::size_t>(length));
     }
 
+    // Writes the shaft final-composite inputs and result status.
     static HRESULT writePostShaftsFinalTrace(HANDLE file, const level_view::View& view, const Target& target)
     {
         using namespace level_post_shafts;
@@ -9460,6 +9528,7 @@ private:
         return writeFileContents(file, receipt, static_cast<std::size_t>(length));
     }
 
+    // Writes the live or fixture DOF receipt with the recorded input settings.
     static HRESULT writePostDofTrace(HANDLE file, const level_view::View& view, const Target& target)
     {
         using namespace level_post_dof;
@@ -9512,6 +9581,7 @@ private:
         return writeFileContents(file, receipt, used);
     }
 
+    // Joins the capture directory with its requested output name using a Windows separator.
     static std::wstring filePath(
         const std::wstring& directory, const wchar_t* view, const wchar_t* suffix)
     {
@@ -9523,6 +9593,7 @@ private:
         return path;
     }
 
+    // Serializes the issued level draw ordinals and identity fields in recording order.
     static std::string issuedReceipt(const std::vector<level_view::Draw>& draws)
     {
         std::string text;
@@ -9542,6 +9613,7 @@ private:
         return text;
     }
 
+    // Serializes the issued tree instance rows using their fixed packed layout.
     static std::string treesReceipt(
         const std::vector<level_view::TreeBatch>& trees)
     {
@@ -9584,13 +9656,14 @@ private:
         return receipt;
     }
 
+    // Appends a 32-bit receipt word in little-endian order.
     static void appendLe32(std::string& bytes, std::uint32_t value)
     {
         for (unsigned shift = 0; shift < 32; shift += 8)
             bytes.push_back(static_cast<char>((value >> shift) & 0xffu));
     }
 
-    // N7 local (L): appends one word vector as raw LE bytes.
+    // Local shadows: appends one word vector as raw LE bytes.
     static void appendWords(std::string& bytes,
         const std::vector<std::uint32_t>& words)
     {
@@ -9598,7 +9671,7 @@ private:
             appendLe32(bytes, word);
     }
 
-    // N7 local (L): <4IQ cookie header words into a byte vector.
+    // Local shadows: <4IQ cookie header words into a byte vector.
     static void appendLe32Bytes(std::vector<std::uint8_t>& bytes,
         std::uint32_t value)
     {
@@ -9607,6 +9680,7 @@ private:
                 (value >> shift) & 0xffu));
     }
 
+    // Appends a 64-bit receipt word in little-endian order.
     static void appendLe64Bytes(std::vector<std::uint8_t>& bytes,
         std::uint64_t value)
     {
@@ -9615,7 +9689,7 @@ private:
                 (value >> shift) & 0xffu));
     }
 
-    // N7 local (L): one spot cookie image as <4IQ plus payload bytes
+    // Local shadows: one spot cookie image as <4IQ plus payload bytes
     // (<view>.cookie and <view>.cookie2 share this). False on an
     // empty dimension or payload, failing the whole bundle.
     static bool appendCookieBytes(std::vector<std::uint8_t>& bytes,
@@ -9638,7 +9712,7 @@ private:
         return true;
     }
 
-    // N7 M4 transparent: one 9-word evidence row per draw (no phase word):
+    // Transparent: one 9-word evidence row per draw (no phase word):
     // ordinal, family, type, influences, child-or-visual, firstIndex,
     // indexCount, vertices, lod bits. Model draws take the mesh-relative
     // words from the level_shadow_model packet; Lightmap draws take the
@@ -9695,7 +9769,7 @@ private:
         return true;
     }
 
-    // N7 M4 meadow: FNV-1a 64 over tight little-endian bytes, matching
+    // Meadow: FNV-1a 64 over tight little-endian bytes, matching
     // the pass receipt hashes word for word.
     static void meadowFnvFloat(float value, std::uint64_t& state) noexcept
     {
@@ -9708,6 +9782,7 @@ private:
         }
     }
 
+    // Folds one 32-bit word into the meadow receipt in little-endian byte order.
     static void meadowFnvU32(std::uint32_t value,
         std::uint64_t& state) noexcept
     {
@@ -9718,6 +9793,7 @@ private:
         }
     }
 
+    // Hashes the recorded impostor vertices for comparison with the collected LOD payload.
     static std::uint64_t meadowHashLod(
         const level_meadow::LodVertex* vertices,
         std::size_t count) noexcept
@@ -9745,6 +9821,7 @@ private:
         return state;
     }
 
+    // Hashes the recorded grass instance words without changing their floating-point representation.
     static std::uint64_t meadowHashInstances(
         const level_meadow::Instance* instances,
         std::size_t count) noexcept
@@ -9758,6 +9835,7 @@ private:
         return state;
     }
 
+    // Appends a 64-bit receipt field as low and high words.
     static void meadowPushU64(std::vector<std::uint32_t>& out,
         std::uint64_t value)
     {
@@ -9765,7 +9843,7 @@ private:
         out.push_back(static_cast<std::uint32_t>((value >> 32) & 0xFFFFFFFFull));
     }
 
-    // N7 M4 meadow: the exact <view>.meadow words — 12 LE words per draw,
+    // Meadow: the exact <view>.meadow words — 12 LE words per draw,
     // LOD groups then grass batches, matching the pass receipt layout.
     // Allocation failures propagate to the caller.
     static bool meadowExpect(const level_view::View& view,
@@ -9831,7 +9909,7 @@ private:
         return true;
     }
 
-    // N7 M4 transparent: the exact <view>.trans words — phase 2 for every
+    // Transparent: the exact <view>.trans words — phase 2 for every
     // sorted draw then phase 3 for every distort draw, each followed by
     // its 9 evidence words. Allocation failures propagate to the caller.
     static bool transparentExpect(const level_view::View& view,
@@ -9871,12 +9949,14 @@ private:
         return true;
     }
 
+    // Writes a four-byte-per-pixel capture using the GPU footprint's row pitch.
     static HRESULT writeTexture(HANDLE file, const BYTE* cpu,
         const D3D12_SUBRESOURCE_FOOTPRINT& footprint, UINT width, UINT height)
     {
         return writeTextureBpp(file, cpu, footprint, width, height, 4);
     }
 
+    // Writes tight capture rows and normalizes BGRA colour to RGBA when the format requires it.
     static HRESULT writeTextureBpp(HANDLE file, const BYTE* cpu,
         const D3D12_SUBRESOURCE_FOOTPRINT& footprint, UINT width, UINT height,
         UINT bytesPerPixel)
@@ -9917,6 +9997,7 @@ private:
         return size.QuadPart == static_cast<LONGLONG>(tightRow * height) ? S_OK : E_FAIL;
     }
 
+    // Writes a byte range in bounded Win32 write chunks and fails on a short write.
     static HRESULT writeBytes(HANDLE file, const void* data, std::size_t bytes)
     {
         const BYTE* cursor = static_cast<const BYTE*>(data);
@@ -9934,6 +10015,7 @@ private:
         return S_OK;
     }
 
+    // Writes the full receipt and checks the resulting file length.
     static HRESULT writeFileContents(HANDLE file, const void* data, std::size_t bytes)
     {
         HRESULT hr = writeBytes(file, data, bytes);
@@ -9945,6 +10027,7 @@ private:
         return size.QuadPart == static_cast<LONGLONG>(bytes) ? S_OK : E_FAIL;
     }
 
+    // Builds the ordered draw digest used in the lightweight presentation receipt.
     static UINT64 drawDigest(const std::vector<level_view::Draw>& draws)
     {
         UINT64 hash = 14695981039346656037ull;
@@ -9968,6 +10051,7 @@ private:
         return hash;
     }
 
+    // Publishes the recorded view counts and generation information for the caller to consume once.
     void publishReceipt()
     {
         Slot& slot = slots_[recordingSlot_];
@@ -10010,6 +10094,7 @@ private:
         latestValid_ = mainView != nullptr;
     }
 
+    // Describes a two-dimensional view texture of the requested extent, format and access flags.
     static D3D12_RESOURCE_DESC textureDesc(
         UINT width, UINT height, DXGI_FORMAT format, D3D12_RESOURCE_FLAGS flags)
     {
@@ -10026,6 +10111,7 @@ private:
         return desc;
     }
 
+    // Allocates a committed texture with the supplied initial state and optional clear value.
     static HRESULT createTexture(ID3D12Device* device,
         const D3D12_HEAP_PROPERTIES& heap, const D3D12_RESOURCE_DESC& desc,
         D3D12_RESOURCE_STATES state, const D3D12_CLEAR_VALUE* clear,
@@ -10035,6 +10121,7 @@ private:
             &heap, D3D12_HEAP_FLAG_NONE, &desc, state, clear, IID_PPV_ARGS(out));
     }
 
+    // Allocates a committed transfer buffer on the selected heap.
     static HRESULT createBuffer(ID3D12Device* device, UINT64 bytes,
         D3D12_HEAP_TYPE heapType, D3D12_RESOURCE_STATES state,
         ID3D12Resource** out)
@@ -10054,6 +10141,7 @@ private:
             &heap, D3D12_HEAP_FLAG_NONE, &desc, state, nullptr, IID_PPV_ARGS(out));
     }
 
+    // Queries the aligned copy footprint and total byte range for a texture.
     static HRESULT footprint(ID3D12Device* device, const D3D12_RESOURCE_DESC& desc,
         D3D12_SUBRESOURCE_FOOTPRINT& out, UINT& rows, UINT64& bytes)
     {
@@ -10071,11 +10159,13 @@ private:
         return S_OK;
     }
 
+    // Rounds a byte offset up to the supplied power-of-two alignment.
     static UINT64 align(UINT64 value, UINT64 alignment)
     {
         return (value + alignment - 1) & ~(alignment - 1);
     }
 
+    // Locates a descriptor by adding the device stride for its index.
     static D3D12_CPU_DESCRIPTOR_HANDLE offset(
         D3D12_CPU_DESCRIPTOR_HANDLE base, UINT stride, std::size_t index)
     {
@@ -10083,6 +10173,7 @@ private:
         return base;
     }
 
+    // Builds a whole-resource barrier between recording, sampling and copy states.
     static D3D12_RESOURCE_BARRIER transition(
         ID3D12Resource* resource, D3D12_RESOURCE_STATES before,
         D3D12_RESOURCE_STATES after)
@@ -10096,6 +10187,7 @@ private:
         return barrier;
     }
 
+    // Copies a GPU texture subresource to another GPU texture.
     static void copyTexture(ID3D12GraphicsCommandList* list,
         ID3D12Resource* destination, ID3D12Resource* source)
     {
@@ -10108,6 +10200,7 @@ private:
         list->CopyTextureRegion(&dst, 0, 0, 0, &src, nullptr);
     }
 
+    // Copies a GPU texture into a buffer using its placed readback footprint.
     static void copyToReadback(ID3D12GraphicsCommandList* list, ID3D12Resource* readback,
         const D3D12_SUBRESOURCE_FOOTPRINT& footprint, ID3D12Resource* source)
     {
@@ -10121,6 +10214,7 @@ private:
         list->CopyTextureRegion(&dst, 0, 0, 0, &src, nullptr);
     }
 
+    // Unmaps a readback without declaring CPU writes and drops its allocation.
     void resetReadback(Readback& readback)
     {
         if (readback.cpu && readback.resource)
@@ -10131,6 +10225,7 @@ private:
         readback = Readback{};
     }
 
+    // Releases a retired view's attachments, per-pass data and readback mappings.
     void resetTarget(Target& target)
     {
         target.thermal = {};
@@ -10178,15 +10273,16 @@ private:
         target.emissiveTarget.reset();
         target.transparentTarget.reset();
         target.meadowTarget.reset();
-        // N7 local (L): the per-view capture alongside the target; the
+        // Local shadows: the per-view capture alongside the target; the
         // shared depth array itself is released separately at idle.
         target.localCapture.reset();
         target.cones.reset();
-        // N7 M2 sun shadows (L): idle-owned triple alongside the target.
+        // Sun shadows: idle-owned triple alongside the target.
         target.shadowTargets.reset();
         target = Target{};
     }
 
+    // Unmaps and clears the retired slot's final output readback.
     void resetOutputReadback(Slot& slot)
     {
         if (slot.outputCpu && slot.outputReadback)
@@ -10198,6 +10294,7 @@ private:
         slot.outputReadback.Reset();
     }
 
+    // Converts one IEEE half word to its single-precision value for capture interpretation.
     static float halfToFloat(std::uint16_t h)
     {
         const std::uint32_t sign = static_cast<std::uint32_t>(h & 0x8000u) << 16;
@@ -10215,7 +10312,7 @@ private:
         return out;
     }
 
-    // N8 M1 1B: history release happens only at idle drain/reset, where
+    // History release happens only at idle drain/reset, where
     // no fence can still reference the contents. Both views are
     // invalidated so the next bind starts from a clean generation.
     void resetHistory()
@@ -10235,6 +10332,7 @@ private:
         historySrvStride_ = 0;
     }
 
+    // Releases view targets and pass-owned intermediates after the owning frame slots retire.
     void resetTargets()
     {
         scopeDepth_.reset();
@@ -10256,12 +10354,13 @@ private:
             slot.rtvStride = 0;
             slot.dsvStride = 0;
         }
-        // N7 local (L): the one shared depth array, idle-owned like the
+        // Local shadows: the one shared depth array, idle-owned like the
         // per-target captures above.
         local_.reset();
         largeLocal_.reset();
     }
 
+    // Latches the first failed HRESULT so the presenter cannot keep using partially recorded state.
     HRESULT poison(HRESULT hr)
     {
         if (FAILED(hr) && SUCCEEDED(brokenHr_))
@@ -10269,7 +10368,7 @@ private:
         return hr;
     }
 
-    // N8 M1 GA crash diagnostic: name the first enqueue guard that
+    // GA crash diagnostic: name the first enqueue guard that
     // rejected a view (with the draw ordinal where one applies), so a
     // backend_rejected_* log line identifies the exact check instead
     // of only the downstream Present failure.
@@ -10284,7 +10383,7 @@ private:
     // Only the main view folds exposure. PiP keeps its unity scale.
     level_exposure::RetiredHistory exposureHistory_;
     float exposureScale_[level_targets::kViews] = { 1.f, 1.f };
-    // N8 M1 fix F2: per-frame-slot 64x64 reduction ring. Each deferred
+    // Per-frame-slot 64x64 reduction ring. Each deferred
     // main frame reduces its Scene plane into the recording slot's
     // scratch and readback; entries fold in frame order once their
     // fence retires, independent of sampled dumps.
@@ -10301,6 +10400,7 @@ private:
         level_exposure::LiveInputs inputs{};
     };
     ExposureSlot exposureSlots_[kNativeFrameSlots];
+    // Retains one folded exposure sample and the timing metadata used by the exposure receipt.
     struct ExposureFold
     {
         std::uint32_t frame = 0;
@@ -10322,7 +10422,7 @@ private:
     Microsoft::WRL::ComPtr<ID3D12DescriptorHeap> exposureRtvHeap_;
     UINT exposureSrvStride_ = 0;
     UINT exposureRtvStride_ = 0;
-    // N8 M1 1B: history targets, heaps and the portable ownership pool.
+    // History targets, heaps and the portable ownership pool.
     HistoryTarget history_[level_targets::kViews][level_targets::kSlotsPerView];
     level_targets::Pool historyPool_;
     Microsoft::WRL::ComPtr<ID3D12DescriptorHeap> historyRtvHeap_;
@@ -10333,7 +10433,7 @@ private:
     Microsoft::WRL::ComPtr<ID3D12DescriptorHeap> historySrvHeap_;
     UINT historyRtvStride_ = 0;
     UINT historySrvStride_ = 0;
-    // N8 M1 1E: temporal resolve pipeline, root signature and SRV heap.
+    // Temporal resolve pipeline, root signature and SRV heap.
     Microsoft::WRL::ComPtr<ID3D12RootSignature> temporalRoot_;
     bool temporalDisplay_ = false; // strict native: R4-place resolve (lead item 74 C)
     Microsoft::WRL::ComPtr<ID3D12PipelineState> temporalPsoResolve_;
@@ -10342,7 +10442,7 @@ private:
     Microsoft::WRL::ComPtr<ID3DBlob> temporalPs_;
     Microsoft::WRL::ComPtr<ID3D12DescriptorHeap> temporalSrvHeap_;
     UINT temporalSrvStride_ = 0;
-    // Batch 3: true DX12 generic 3DSS reticle + glass composition pass.
+    // Hybrid sight colour and native deferred scope depth use separate state.
     r5_reticle::ReticlePass<kNativeFrameSlots> reticle_;
     ScopeDepthPass scopeDepth_;
     ThermalResolve thermalResolve_;
@@ -10368,7 +10468,7 @@ private:
     bool exposureApplied_ = false;
     bool resetPending_ = false;
     std::uint32_t firstFrameAfterReset_ = 0;
-    // N8 M1 1H: post chain pipeline, heaps, config and executed log.
+    // Post chain pipeline, heaps, config and executed log.
     Microsoft::WRL::ComPtr<ID3D12RootSignature> postRoot_;
     Microsoft::WRL::ComPtr<ID3D12PipelineState> postPsoFp16_;
     Microsoft::WRL::ComPtr<ID3D12PipelineState> postPsoCopy_;
@@ -10380,7 +10480,7 @@ private:
     UINT postRtvStride_ = 0;
     level_post::Chain postChain_;
     std::string postLog_;
-    // N8 M1 1I: grade-present pipeline and heaps; device remembered
+    // Grade-present pipeline and heaps; device remembered
     // from record() because copyToOutput receives no device.
     Microsoft::WRL::ComPtr<ID3D12RootSignature> gradeRoot_;
     Microsoft::WRL::ComPtr<ID3D12PipelineState> gradePso_;
@@ -10409,7 +10509,7 @@ private:
     UINT gradeSrvStride_ = 0;
     UINT gradeRtvStride_ = 0;
     ID3D12Device* device_ = nullptr;
-    // N8 M1 1C follow-up: velocity generation pipeline and heap.
+    // Velocity generation pipeline and heap.
     Microsoft::WRL::ComPtr<ID3D12RootSignature> velocityRoot_;
     Microsoft::WRL::ComPtr<ID3D12PipelineState> velocityPso_;
     Microsoft::WRL::ComPtr<ID3DBlob> velocityVs_;
@@ -10428,7 +10528,7 @@ private:
     LevelSurface surface_;
     RigidPass rigid_;
     SkinPass skin_;
-    // N7 M1 deferred (G): independent G-buffer instances plus the shared
+    // Deferred: independent G-buffer instances plus the shared
     // lighting pass. Never mixed with the boot or diagnostic PSOs above.
     LevelSurface gbufferSurface_;
     RigidPass gbufferRigid_;
@@ -10440,9 +10540,9 @@ private:
     ForwardPass forward_;
     EmissivePass emissive_;
     WaterPipeline water_;
-    // N7 M2 sun shadows (L): one shared depth pass for all views.
+    // Sun shadows: one shared depth pass for all views.
     ShadowPass shadow_;
-    // N7 local (L): one shared depth array for all views and slots (one
+    // Local shadows: one shared depth array for all views and slots (one
     // direct queue). Pinned device until idle drain/reset; never
     // released on failure.
     // Presets can change while older slots still reference the shared DSVs.
@@ -10452,17 +10552,17 @@ private:
         return stream.sizes.array == level_local::kPreviewMaxEdge ? largeLocal_ : local_;
     }
     LocalTargets local_, largeLocal_;
-    // N7 M1 deferred animated models (L): one resident cache for the
+    // Deferred animated models: one resident cache for the
     // whole frame, staged once per display frame per slot above. Pinned
     // device/generation until idle drain/reset; never released on failure.
     ModelCache models_;
-    // N7 M4 transparent: one shared pass plus one resident cache for the
+    // Transparent: one shared pass plus one resident cache for the
     // whole frame. The cache is begun once per display frame per slot
     // above (pinned device/generation until idle drain/reset, never
     // released on failure); the pass prepares one per-view target.
     TransparentPass transparentPass_;
     TransparentCache transparent_;
-    // N7 M4 meadow: one shared grass pass for the whole frame. The cache
+    // Meadow: one shared grass pass for the whole frame. The cache
     // is the pass itself (immutable VB/IB plus the baked quad IB, pinned
     // device/generation until idle drain/reset, never released on
     // failure); each active view records into its own per-view target.

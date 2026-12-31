@@ -1,6 +1,6 @@
 #pragma once
 #include "../../Include/r5_diag_gate.h"
-// M4 1c recovery policy, native-only interactive play only. Author: Claude Sonnet 5.6 (claude-sonnet-5-6).
+// Recovers from content refusals during interactive native-only rendering.
 // Rows: "R5DROP <frame> draw|stream|view ...". Every one is a fault in a test unless named.
 #include "../../Include/level_preview.h"
 #include "../../Include/level_recover.h"
@@ -11,6 +11,7 @@ namespace level_recover
 // Strict replay and hybrid keep their first refusal.
 inline bool policy() noexcept { return level_interactive::enabled() && level_interactive::nativeOnly(); }
 
+// Consumes the selected injected fault at its matching step when recovery is enabled.
 inline bool inject(Step step) noexcept
 {
     static Injection injection = Injection::parse("-n8_inject=" + r5_diag_gate::after("-n8_inject="));
@@ -31,6 +32,7 @@ inline level_preview::Reports& omissionRows()
     return reports;
 }
 
+// Keeps per-item rejection sampling independent of the omission summary.
 inline level_preview::Reports& detailRows()
 {
     static level_preview::Reports reports;

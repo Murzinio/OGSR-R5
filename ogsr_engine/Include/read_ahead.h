@@ -1,9 +1,8 @@
 #pragma once
-// Lead 507: files read once by a few background threads, so that Windows has them in memory before the
+// Files are read once by a few background threads, so that Windows has them in memory before the
 // game needs them. The bytes are dropped; the caller reads the file again in its own way.
 // The owner hands in finished descriptions. A thread sees only its own copy of one and the reader that
 // open() made for that thread. Standard library only; tests/test_read_ahead.cpp.
-// Author: Claude Opus 5.6 (claude-opus-5-6).
 
 #include <algorithm>
 #include <chrono>
@@ -34,6 +33,7 @@ enum class Added
     Closed
 };
 
+// Carries one snapshot of queue progress with delivered and pending bytes and elapsed milliseconds.
 struct Totals
 {
     unsigned files{}, failed{}, left{}, refused{}, skipped{}; // read, unreadable, not read yet, over the limit, excluded
@@ -79,13 +79,16 @@ public:
     using Work = std::function<void(std::stop_token)>;
     using Launch = std::function<std::jthread(Work)>; // throws when there is no thread; replaced in a test
 
+    // Configures the reader count and per-level byte limit without starting readers until the queue needs them.
     Queue(unsigned threads, std::uint64_t limit, Open open, Launch launch = [](Work work) { return std::jthread(std::move(work)); })
         : threadCount_(threads), limit_(limit), open_(std::move(open)), launch_(std::move(launch))
     {}
+    // Closes the queue and joins any live readers before releasing its shared state.
     ~Queue() { close(); }
     Queue(const Queue&) = delete;
     Queue& operator=(const Queue&) = delete;
 
+    // Checks whether this level has already seen a file name, using the queue lock.
     bool known(const std::string& name) const
     {
         std::scoped_lock guard(lock_);
@@ -176,6 +179,7 @@ public:
         stop();
     }
 
+    // Samples completed work and includes both queued and in-progress files in the remaining totals.
     Totals totals() const
     {
         std::scoped_lock guard(lock_);
@@ -211,6 +215,7 @@ private:
         return false;
     }
 
+    // Runs one reader, moving work under the lock and performing file I/O outside it.
     void run(std::stop_token stop)
     {
         Reader read;

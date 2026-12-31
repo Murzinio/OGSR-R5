@@ -1,5 +1,5 @@
 #pragma once
-// N8 M2 2B: device-free shader metadata helpers. Claude Sonnet 5.6 (Claude Code).
+// Device-free shader metadata helpers.
 // Pure std header so tests/ can exercise it without the engine.
 
 #include <cstdint>
@@ -28,6 +28,7 @@ enum class Pair
     Corrupt // exactly one of the two
 };
 
+// Classifies compiled hull and domain presence together so a partial tessellation pair is rejected.
 inline Pair classifyPair(bool hs, bool ds)
 {
     if (hs != ds)
@@ -35,6 +36,7 @@ inline Pair classifyPair(bool hs, bool ds)
     return hs ? Pair::Tess : Pair::Flat;
 }
 
+// Returns the stable shader-stage classification used by audit receipts.
 inline const char* name(Pair pair)
 {
     switch (pair)

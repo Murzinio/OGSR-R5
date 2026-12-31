@@ -1,6 +1,6 @@
 #pragma once
 #include "../../Include/r5_diag_gate.h"
-// Engine-side adapter for N2 M2/M3 per-view static draw submission.
+// Adapts the finished R4 static graph for per-view diagnostic submission.
 // Included in engine PCH context (r4_R_render.cpp after stdafx.h / r4.h).
 
 #include <cstdint>
@@ -20,6 +20,7 @@ extern ENGINE_API bool g_r5_native;
 
 namespace level_view_bridge {
 
+// Retains diagnostic configuration and stages scope evidence until its matching main view.
 struct State {
     bool parsed = false;
     bool enabled = false;
@@ -38,11 +39,13 @@ struct State {
     level_view::ExclusionCounts pendingPipStats{};
 };
 
+// Returns the shared diagnostic state for the render-thread graph hook.
 inline State& state() {
     static State s;
     return s;
 }
 
+// Parses unsigned decimal ordinals without leading zeroes or overflow.
 inline bool parseCanonicalUint32(const wchar_t* text, uint32_t& out) {
     if (!text || !text[0]) return false;
     if (text[0] == L'0' && text[1] != L'\0') return false;
@@ -57,6 +60,7 @@ inline bool parseCanonicalUint32(const wchar_t* text, uint32_t& out) {
     return true;
 }
 
+// Decodes either a shift or a single draw omission from the diagnostic request.
 inline bool parseFaultArg(const wchar_t* value, r5::LevelDrawFault& out) {
     if (!value || !value[0]) return false;
     if (std::wcscmp(value, L"shift") == 0) {
@@ -74,6 +78,7 @@ inline bool parseFaultArg(const wchar_t* value, r5::LevelDrawFault& out) {
     return false;
 }
 
+// Validates the artifact directory and optional R5-only fault switch once.
 inline void initOnce() {
     State& s = state();
     if (s.parsed) return;
@@ -133,6 +138,7 @@ inline void initOnce() {
     }
 }
 
+// Logs the captured transform as float bits alongside the filter counts and draw ranges.
 inline void logView(
     const level_view::View& view,
     unsigned sourceStaticCount,
@@ -171,6 +177,7 @@ inline void logView(
     Msg("LEVELDRAW end %s %u", tag, static_cast<unsigned>(view.draws.size()));
 }
 
+// Discards staged scope geometry and its filter statistics together.
 inline void clearPendingPip(State& s) {
     s.hasPendingPip = false;
     s.pendingPipView = level_view::View{};
@@ -178,6 +185,7 @@ inline void clearPendingPip(State& s) {
     s.pendingPipStats = level_view::ExclusionCounts{};
 }
 
+// Collects diagnostic draws after the R4 static graph and pairs the scope view with its main view.
 inline void onStaticGraphEnd(
     CRender& renderer,
     bool pip,
@@ -240,9 +248,7 @@ inline void onStaticGraphEnd(
     std::memcpy(view.viewProjection, &fullTransform, sizeof(view.viewProjection));
     view.directory = s.directory;
 
-    // N8 M1 1A: fill the per-view frame record from the same identity the
-    // header already carries. Only viewProjection is available at this
-    // producer; view/projection stay zero until 1C supplies them separately.
+    // Use the captured view identity and combined transform. This hook does not capture separate view and projection matrices.
     view.frameRecord.viewId = level_frame::viewId(pip);
     view.frameRecord.frame = frame;
     view.frameRecord.play = view.play;

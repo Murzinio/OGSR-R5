@@ -1,6 +1,4 @@
-// N8 M4 A12: rows for settings native ignores (leads 350 D, 354; OPTIONS-350) and the
-// once-per-value memory of all R5OMIT setting and limit rows. std only.
-// Author: Claude Sonnet 5.6 (claude-sonnet-5-6, Claude Code).
+// Reports changed or reactivated native settings and limits once per value in the R5OMIT log.
 #pragma once
 
 #include <cstdio>
@@ -13,6 +11,7 @@ namespace level_setting_rows {
 // its value changed. reset() at level load makes every active row due again.
 class Seen {
 public:
+    // Reports a newly active or changed value and forgets inactive rows so a later reactivation is visible.
     bool due(const char* name, bool active, const std::string& value) {
         const auto it = rows.find(name);
         if (!active) {
@@ -25,6 +24,7 @@ public:
         rows[name] = value;
         return true;
     }
+    // Clears remembered values at level load so active settings can be reported again.
     void reset() { rows.clear(); }
 
 private:
@@ -51,14 +51,17 @@ struct Silent {
     float hudDrops1[4] = {3, 1, 1, 50}, hudDrops2[4] = {50, 50, 0.75f, 2};
 };
 
+// Formats a scalar for the omission receipt using the engine's compact numeric style.
 inline std::string text(double a) {
     char b[32];
     std::snprintf(b, sizeof(b), "%g", a);
     return b;
 }
+// Formats the four console values in their declared order for the same receipt.
 inline std::string text4(const float (&v)[4]) {
     return text(v[0]) + "," + text(v[1]) + "," + text(v[2]) + "," + text(v[3]);
 }
+// Compares all four setting components against the supplied compiled defaults.
 inline bool differs(const float (&v)[4], float a, float b, float c, float d) {
     return v[0] != a || v[1] != b || v[2] != c || v[3] != d;
 }

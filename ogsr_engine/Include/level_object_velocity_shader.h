@@ -1,7 +1,6 @@
 #pragma once
 
-// level_object_velocity_shader.h â€” per-object velocity overlay shader
-// (Rest-of-M1, closing the 1C writer gap). One constexpr HLSL source.
+// Per-object velocity overlay shader for the native renderer.
 //
 // The camera velocity pass (level_velocity_shader.h) fills the whole
 // velocity target from depth. This overlay then re-issues only the
@@ -23,7 +22,6 @@
 // b0: row_major vp, world, previous, prevViewProjection, id, pads
 // (272 bytes, mirrored by Constants below). b1 (skin only): the
 // level_skin palettes, current then previous, 384 float4 each.
-// Author: Muse Wonder (muse-wonder-1.0, T3 Code)
 
 #include "level_r4_aces_shader.h" // join
 
@@ -151,6 +149,7 @@ float2 PSMain(VSOutput input) : SV_Target0
 inline constexpr auto sourceJoined = level_r4_aces_shader::join(sourceHead, sourceBody);
 inline constexpr auto& source = sourceJoined.text;
 
+// Matches b0 for the draw transforms and object identifier consumed by the rigid and skinned vertex entries.
 struct Constants
 {
     float vp[16];

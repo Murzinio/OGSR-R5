@@ -50,6 +50,7 @@ inline bool g_haveAfterWait[kRows] = {};
 inline bool g_haveBeforePresent[kRows] = {};
 inline bool g_haveAfterPresent[kRows] = {};
 
+// Reads a CPU performance-counter timestamp, returning zero if unavailable.
 inline unsigned long long qpcNow() noexcept
 {
     LARGE_INTEGER li{};
@@ -58,6 +59,7 @@ inline unsigned long long qpcNow() noexcept
     return static_cast<unsigned long long>(li.QuadPart);
 }
 
+// Reports a timeline error and disarms the current capture.
 inline void fail(const char* reason) noexcept
 {
     ::Msg("R5TIME error %s", reason ? reason : "unknown");
@@ -66,6 +68,7 @@ inline void fail(const char* reason) noexcept
     g_curValid = false;
 }
 
+// Clears CPU sample data and presence flags before the next capture.
 inline void clearRows() noexcept
 {
     for (unsigned i = 0; i < kRows; ++i)
@@ -151,6 +154,7 @@ inline void tryCollect() noexcept
 }
 } // namespace detail
 
+// Releases all query objects and drops the borrowed immediate context.
 inline void reset() noexcept
 {
     for (unsigned i = 0; i < detail::kRows; ++i)
@@ -168,6 +172,7 @@ inline void reset() noexcept
     detail::clearRows();
 }
 
+// Starts the capture at offset zero, opens an active query row or polls completed rows after the window.
 inline void begin(ID3D11Device* device, ID3D11DeviceContext* ctx, unsigned frame, unsigned offset) noexcept
 {
     if (offset == 0)
@@ -247,6 +252,7 @@ inline void begin(ID3D11Device* device, ID3D11DeviceContext* ctx, unsigned frame
         detail::tryCollect();
 }
 
+// Closes the GPU row before the swap-chain wait so wait time is measured only on the CPU.
 inline void beforeWait() noexcept
 {
     if (!detail::g_active || detail::g_reported || !detail::g_curValid || !detail::g_ctx)
@@ -265,6 +271,7 @@ inline void beforeWait() noexcept
     detail::g_ctx->End(detail::g_disjoint[row].Get());
 }
 
+// Records the CPU timestamp on return from the swap-chain wait.
 inline void afterWait() noexcept
 {
     if (!detail::g_active || detail::g_reported || !detail::g_curValid)
@@ -280,6 +287,7 @@ inline void afterWait() noexcept
     }
 }
 
+// Records the CPU timestamp immediately before calling Present.
 inline void beforePresent() noexcept
 {
     if (!detail::g_active || detail::g_reported || !detail::g_curValid)
@@ -295,6 +303,7 @@ inline void beforePresent() noexcept
     }
 }
 
+// Records the CPU timestamp immediately after calling Present.
 inline void afterPresent() noexcept
 {
     if (!detail::g_active || detail::g_reported || !detail::g_curValid)

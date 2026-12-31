@@ -1,11 +1,11 @@
 #pragma once
 #include "../../Include/r5_diag_gate.h"
-// N8 M2 2C: opt-in (-m2c_catalog -m2c_level <folder>) level asset metadata probe
+// Opt-in (-m2c_catalog -m2c_level <folder>) level asset metadata probe
 // for R4, hybrid and no-legacy. Loads the level's shader list, geometry, visuals
 // and textures, plus the material catalog per level shader id and the movie and
 // sequence textures. Unloads them, does it again and compares.
 // -m2c_dump_id <id> logs the full catalog lines of one level shader.
-// Claude Sonnet 5.6 (Claude Code). Included only by r4_loader.cpp.
+// Included only by r4_loader.cpp.
 
 #include "ModelPool.h"
 #include "m2b_digest.h"
@@ -17,6 +17,7 @@
 
 namespace m2c
 {
+// Holds the diagnostic counts, digests and comparison rows for one asset load.
 struct Result
 {
     std::uint64_t textures{shader_stage::kHashSeed}, formats{shader_stage::kHashSeed}, geoms{shader_stage::kHashSeed};
@@ -32,6 +33,7 @@ struct Result
     std::uint64_t ownBytes{shader_stage::kHashSeed};
 };
 
+// Selects deliberate metadata changes on the second load.
 struct Negatives // applied to the reload only
 {
     bool width{}, round{}, constant{}, frame{};
@@ -44,8 +46,10 @@ struct FrameChoice
     u32 first{}, later{};
 };
 
+// Tests an exact command-line switch for the probe.
 inline bool flag(const char* token) { return r5_diag_gate::has(token); }
 
+// Combines texture file metadata with dimensions exposed by the loaded CTexture.
 inline void describeTexture(CTexture& texture, const char* name, bool sequence, texture_meta::Info& info)
 {
     info = {};
@@ -73,6 +77,7 @@ inline void describeTexture(CTexture& texture, const char* name, bool sequence, 
     info.height = texture.get_Height();
 }
 
+// Logs and hashes the textures referenced by level passes, deferring movies to the asset probe.
 inline void digestTextures(const xr_vector<ref_shader>& shaders, Result& out, const Negatives& negative)
 {
     std::map<std::string, CTexture*> textures;
@@ -252,8 +257,7 @@ inline void digestMaterials(const xr_vector<ref_shader>& shaders, const xr_vecto
     }
 }
 
-// Every sequence and movie asset (bounded), plus one synthetic block-compressed
-// header whose size is not a multiple of 4.
+// Hashes the decoded movie frame bytes used for texture-path comparison.
 inline std::uint64_t frameHash(const texture_meta::MovieFrame& frame)
 {
     return shader_stage::hashLine(shader_stage::kHashSeed, std::string_view(reinterpret_cast<const char*>(frame.vuya.data()), frame.vuya.size()));
@@ -333,6 +337,7 @@ inline void unloadChecked(CTexture& texture, const char* name, Result& out)
     }
 }
 
+// Checks sequence timing and movie decode, including unload behavior and optional altered-frame evidence.
 inline void digestAssets(Result& out, const Negatives& negative)
 {
     constexpr u32 kMaxCaptures = 3, kFrameMs = 500;
@@ -473,8 +478,7 @@ inline void digestAssets(Result& out, const Negatives& negative)
 
 #include "m2c_models.h"
 
-// One load of everything level_Load reads that 2C covers. No native upload, no
-// live bridge and no game objects.
+// Loads the R4 level shader, buffer and visual data needed by the diagnostic.
 bool CRender::m2cLoadAssets(m2c::Result& out, const m2c::Negatives& negative)
 {
     auto& cat = level_catalog::instance();
@@ -613,6 +617,7 @@ bool CRender::m2cLoadAssets(m2c::Result& out, const m2c::Negatives& negative)
     return !r5_audit::stopped();
 }
 
+// Releases the probe's level resources before repeating the load.
 void CRender::m2cUnloadAssets()
 {
     for (auto* visual : Visuals)
@@ -642,6 +647,7 @@ void CRender::m2cUnloadAssets()
     level_catalog::instance().clear();
 }
 
+// Runs the selected asset probe twice and reports any difference or asset error.
 void m2c::probeLevelAssets()
 {
     const bool models = flag("-m2c_models"), catalog = flag("-m2c_catalog");

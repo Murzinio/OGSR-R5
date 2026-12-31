@@ -1,6 +1,5 @@
-// Seeded ambient effects, private diagnostic (lead items 257 A, 258 B): env
+// The private ambient-effect seed comes from the environment variable
 // R5_DIAG_AMBIENT=seed or seed:<n>. Pure std, covered by tests/test_level_ambient_seed.cpp.
-// Author: Claude Sonnet 5.6 (Claude Code).
 #pragma once
 
 #include <cstdint>
@@ -10,7 +9,7 @@ namespace level_ambient
 {
 inline constexpr uint32_t kDefaultSeed = 1;
 
-// False leaves the switch off: anything but "seed" or "seed:<decimal>".
+// Accepts seed or seed:<unsigned decimal>. A bare switch selects the default; failure leaves the output untouched.
 inline bool parseSwitch(const char* value, uint32_t& seed) noexcept
 {
     if (!value || std::strncmp(value, "seed", 4) != 0)

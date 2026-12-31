@@ -1,7 +1,7 @@
-// N8 M4 A11 (leads 389, 390): peak demand of every capped draw list, per level and view.
+// Tracks peak demand for capped draw lists per level and view.
 // Demand is noted before the cap is tested, so a refused list is in the table too.
 // No cap is changed here. std only.
-// Author: Claude Sonnet 5.6 (claude-sonnet-5-6, Claude Code).
+
 #pragma once
 
 #include <atomic>
@@ -11,9 +11,9 @@
 #include <string>
 
 namespace level_peaks {
-// Static draws one native view accepts (lead item A11, raised from 4096).
+// Maximum static draws one native view accepts.
 inline constexpr std::size_t kMaxStaticViewDraws = 8192;
-constexpr bool staticViewFits(std::size_t draws) noexcept { return draws <= kMaxStaticViewDraws; }
+constexpr bool staticViewFits(std::size_t draws) noexcept { return draws <= kMaxStaticViewDraws; } // Checks a proposed static draw count against the native view pass budget.
 
 // Row identities: append only, the names are what the tables are keyed by.
 #define LEVEL_PEAK_LISTS(X) \
@@ -37,9 +37,9 @@ inline constexpr const char* kNames[] = {
 #undef LEVEL_PEAK_NAME
 };
 
-// A peak above this is logged at once (lead 389: such a cap is raised in build 2).
+// A peak above this threshold is logged immediately.
 inline constexpr size_t kWatch = 2048;
-
+// Carries one list's measured high-water mark and accepted capacity for the diagnostic sink.
 struct Row {
     const char* list;
     bool pip;
@@ -47,12 +47,12 @@ struct Row {
     bool over, final;
     const char* level;
 };
-
+// Publishes per-list demand and capacity so producer observations can be reported together.
 struct Slot {
     std::atomic<size_t> peak{0}, cap{0}, reported{0};
     std::atomic<bool> watched{false}, refused{false};
 };
-
+// Keeps the current level's peak counters and the callback that consumes changed totals.
 struct State {
     Slot slots[2][static_cast<unsigned>(List::count)];
     void (*sink)(const Row&) = nullptr;
@@ -66,7 +66,7 @@ inline State& state() {
     static State s;
     return s;
 }
-
+// Names the level used by subsequent receipts, defaulting to none for an empty name.
 inline void setLevel(const char* name) {
     state().level = name != nullptr && name[0] != '\0' ? name : "none";
 }
@@ -77,19 +77,19 @@ inline int& viewOverride() {
     static thread_local int v = -1;
     return v;
 }
-struct ViewScope {
+struct ViewScope { // Groups peak observations by the active view and restores the caller's attribution at scope exit.
     int before = viewOverride();
     explicit ViewScope(bool pip) { viewOverride() = pip ? 1 : 0; }
     ~ViewScope() { viewOverride() = before; }
     ViewScope(const ViewScope&) = delete;
     ViewScope& operator=(const ViewScope&) = delete;
 };
-
+// Installs the report sink and the fallback callback for identifying the current view.
 inline void configure(void (*sink)(const Row&), bool (*pip)()) {
     state().sink = sink;
     state().pip = pip;
 }
-
+// Publishes one list's latest counters and remembers the reported peak.
 inline void emit(Slot& slot, unsigned list, bool pip, bool final) {
     const size_t demand = slot.peak.load(), cap = slot.cap.load();
     slot.reported.store(demand);

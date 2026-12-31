@@ -8,6 +8,8 @@
 namespace level_reticle_shader
 {
 
+// VSMain passes the collected clip-space lens geometry to the rasterizer.
+// PSMain reconstructs the projected mark and samples the scene, using the local tangent frame and zoom controls for the lens mapping.
 inline constexpr char body[] = R"(
 cbuffer ReticleConstants : register(b0)
 {

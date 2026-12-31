@@ -6,6 +6,7 @@
 
 namespace
 {
+// Reports the jitter textures bound by the OGSE final sunshaft pass on the immediate context.
 void LogOgseJitterSrvs(u32 contextId, const ref_selement& element)
 {
     using Microsoft::WRL::ComPtr;
@@ -115,6 +116,7 @@ void CRenderTarget::PhaseSSSS(CBackend& cmd_list)
         // ***MASK GENERATION***
         // In this pass generates geometry mask
         RenderScreenTriangle(cmd_list, rt_sunshafts_0, s_ssss_ogse->E[0]);
+        // Capture the main-view intermediates before the next blur pass reuses each target.
         bool dumpPostBounds = false;
         if (!RImplementation.IsRenderingPipScope() && r4dump::selected())
         {

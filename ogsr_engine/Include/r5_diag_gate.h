@@ -5,7 +5,6 @@
 // seen. The process command line and environment are left as they are.
 // Startup hands two parts of the line to the console as text: the whole rest of the line after
 // "-load " (a save name) and the parenthesized "-start " payload. Neither holds switches.
-// Author: Claude Sonnet 5.6 (claude-sonnet-5-6).
 
 #ifndef NOMINMAX
 #define NOMINMAX
@@ -25,7 +24,7 @@
 namespace r5_diag_gate
 {
 inline constexpr std::string_view kDiag = "-r5_diag";
-// Lead 494: the rows written for every frame. A player runs without them: about 20 lines a frame, each
+// The rows written for every frame. A player runs without them: about 20 lines a frame, each
 // flushed to disk on the main thread, which stopped the game for up to 0.8 s and filled 0.9 GB an hour.
 inline constexpr std::string_view kFrameLog = "-r5_frame_log";
 
@@ -50,8 +49,10 @@ inline constexpr std::string_view kTaking[] = {"-load", "-start", "-immersion_re
 inline constexpr std::string_view kStart = "-start ";
 inline constexpr std::string_view kLoad = "-load ";
 
+// Finds the null-terminated startup verb in the legacy command text and returns a borrowed pointer to its occurrence.
 inline const char* startupCommand(const char* params, std::string_view verb) { return std::strstr(params, verb.data()); }
 
+// Converts a diagnostic token to ASCII for switch classification; non-ASCII characters become question marks.
 inline std::string narrow(std::wstring_view text)
 {
     std::string out;
@@ -60,6 +61,7 @@ inline std::string narrow(std::wstring_view text)
     return out;
 }
 
+// Converts already classified ASCII text to the wide representation used in the argument vector.
 inline std::wstring widen(std::string_view text) { return std::wstring(text.begin(), text.end()); }
 
 // Renderer selection and the environment ignore case, so the gate does too.
@@ -72,6 +74,7 @@ inline std::string lower(std::string_view text)
     return out;
 }
 
+// Identifies the command-line switches that require diagnostic opt-in.
 inline bool diagnosticSwitch(std::string_view spelled)
 {
     const std::string folded = lower(spelled);
@@ -95,6 +98,7 @@ inline bool diagnosticSwitch(std::string_view spelled)
     return false;
 }
 
+// Checks the explicit diagnostic allowlist using the same case folding as switch parsing.
 inline bool allowed(std::string_view token)
 {
     const std::string folded = lower(token);
@@ -104,6 +108,7 @@ inline bool allowed(std::string_view token)
     return false;
 }
 
+// Owns the filtered argument list and the diagnostics that were refused for this command line.
 struct Parsed
 {
     bool unlocked{};
@@ -167,6 +172,7 @@ inline std::wstring switchText(std::wstring_view line)
     return out;
 }
 
+// Parses the Windows command line and retains normal startup tokens while filtering gated diagnostics.
 inline Parsed parse(const wchar_t* line)
 {
     Parsed parsed;
@@ -264,6 +270,7 @@ inline std::string after(const Parsed& parsed, std::string_view prefix)
 // to stay on the test monitor.
 inline bool windowVariable(std::string_view name) { return lower(name) == "r5_window_pos"; }
 
+// Recognizes diagnostic environment prefixes apart from window placement.
 inline bool diagnosticVariable(std::string_view name)
 {
     if (windowVariable(name))
@@ -308,12 +315,14 @@ inline const Parsed& process()
     return parsed;
 }
 
+// Queries the cached process arguments using the same flag, value and prefix rules as an explicit parse.
 inline bool has(std::string_view name) { return has(process(), name); }
 inline std::string value(std::string_view name) { return value(process(), name); }
 inline std::string after(std::string_view prefix) { return after(process(), prefix); }
 
 // Error, omission and refusal rows never ask this.
 inline bool frameLog(const Parsed& parsed) { return parsed.unlocked || has(parsed, kFrameLog); }
+// Caches the per-frame logging choice for the process after applying diagnostic gating.
 inline bool frameLog()
 {
     static const bool on = frameLog(process());
@@ -341,6 +350,7 @@ inline wchar_t** argv(const Parsed& parsed, int* count)
     return out;
 }
 
+// Exports the filtered process arguments in a LocalFree-owned Windows argument array.
 inline wchar_t** argv(int* count) { return argv(process(), count); }
 
 // Environment reads: a diagnostic variable looks unset without -r5_diag.
@@ -355,6 +365,7 @@ inline DWORD envW(const wchar_t* name, wchar_t* out, DWORD size)
     return GetEnvironmentVariableW(name, out, size);
 }
 
+// Applies the same diagnostic policy as envW to narrow environment reads.
 inline DWORD envA(const char* name, char* out, DWORD size)
 {
     if (!process().unlocked && diagnosticVariable(name))

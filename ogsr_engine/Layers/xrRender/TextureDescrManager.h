@@ -54,5 +54,6 @@ public:
     BOOL GetDetailTexture(const shared_str& tex_name, LPCSTR& res);
 
     BOOL UseSteepParallax(const shared_str& tex_name);
-    void ListBumped(xr_vector<shared_str>& out) const; // sorted, loaded entries only
+    // Appends loaded texture names with bump maps, then sorts the entire output by name.
+    void ListBumped(xr_vector<shared_str>& out) const;
 };

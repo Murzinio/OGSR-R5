@@ -1,5 +1,5 @@
 // R4's rain streaks, splashes and thunderbolt (CEnvironment::RenderLast) as plain data for
-// the native view. Author: Claude Sonnet 5.6. std only; the engine and tests/ share it.
+// the native view. The renderer and tests share this header.
 #pragma once
 
 #include "level_post_pp.h"
@@ -30,6 +30,7 @@ enum class Kind : std::uint32_t
     Streak    // effects\rain: previous frame's blur and the light accumulator
 };
 
+// References one ordered weather draw and its geometry ranges and per-material inputs in the enclosing frame.
 struct Draw
 {
     Kind kind = Kind::Additive;
@@ -46,6 +47,7 @@ struct RainSetup
 {
     float value[4]{}; // a new constant buffer is zero
 
+    // Keeps the last rain constant write for the next draw, giving the splash value precedence over the streak value.
     void after(bool streaksDrawn, const float rain2[4], bool splashSet, const float rain3[4]) noexcept
     {
         const float* written = splashSet ? rain3 : streaksDrawn ? rain2 : nullptr;
@@ -68,6 +70,7 @@ struct WetConstants
     float range[4]{};        // wet near, wet far (RainFallof), has ripple texture, 0
 };
 
+// Carries one level generation's rain shadow casters, pixel extent and wet-surface inputs.
 struct Wet
 {
     std::uint32_t generation = 0, edge = 0;
@@ -77,6 +80,7 @@ struct Wet
     std::shared_ptr<const level_post_pp::NoiseImage> ripples, waterfall;
 };
 
+// Packs the collected view, lighting and weather values used by the native puddle shaders.
 struct PuddleConstants
 {
     float viewProjection[16]{}; // filled by the pass
@@ -90,6 +94,7 @@ struct PuddleConstants
     float fogParams[4]{};
     float fogColor[4]{}; // rgb, rain density
 };
+// Stores one puddle's transform and wetness-scaled surface height.
 struct Puddle
 {
     float world[16]{};
@@ -103,6 +108,7 @@ struct Puddles
     std::shared_ptr<const level_post_pp::NoiseImage> base, normal;
 };
 
+// Owns the collected rain, puddle and storm inputs for one native view.
 struct Frame
 {
     std::shared_ptr<const Wet> wet;
@@ -126,7 +132,7 @@ inline float rainQuality(float value) noexcept
 
 inline constexpr std::size_t kMaxDraws = 16;
 
-// Lead item 202: above the limit, splash batches go first (last one first), then
+// Above the descriptor limit, splash batches go first (last one first), then
 // whatever is left at the end. Returns how many draws were removed.
 inline std::size_t trim(Frame& frame)
 {
@@ -142,6 +148,7 @@ inline std::size_t trim(Frame& frame)
 // One thunderbolt gradient quad as R4 builds it: two triangles over four
 // vertices with UVs (0,0) (0,1) (1,0) (1,1). axisX = camera right * radius.x,
 // axisY = camera top * -radius.y (both already scaled by lightning_size).
+// Appends a weather quad to the frame and binds the draw's base vertex and index offsets to it.
 inline void appendQuad(Frame& frame, Draw draw, const float center[3], const float axisX[3],
     const float axisY[3], std::uint32_t color)
 {

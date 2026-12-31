@@ -1,7 +1,7 @@
 #pragma once
 // The sun wind scan's decision over one level's branch wind shaders (M4 A2),
 // std only. A level load starts a new Scan: none of the previous level's
-// names or state reach it. Claude Sonnet 5.6 (W1).
+// names or state reach it.
 
 #include <array>
 #include <cstdint>
@@ -30,6 +30,7 @@ inline constexpr BendMap kBendMaps[] = {
     {"s_benders_aux_old", "$user$benders_aux_old"},
 };
 
+// Pairs a reflected register with the exact texture name bound to it.
 struct TextureBinding {
     std::uint32_t stage;
     std::string_view name;
@@ -65,6 +66,7 @@ inline bool matchesBindings(std::span<const TextureBinding> expected, std::span<
     return true;
 }
 
+// Collects the single normalized wave image shared by the level's branch and meadow draws.
 struct Scan
 {
     std::string name{};

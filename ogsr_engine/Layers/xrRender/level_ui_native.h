@@ -2,13 +2,13 @@
 
 // Native-only UI capture helpers. Include after stdafx.h: this header uses the
 // engine's RCache, shader metadata types, Msg and FATAL definitions.
-// Author — Mistral 5 Flash (OpenCode), 22 December 2026.
 
 #include "../../Include/r5_audit.h"
 #include <cstdlib>
 
 namespace level_ui_native
 {
+// Reports an unsupported native UI path with a stack trace and terminates.
 [[noreturn]] inline void unsupported(const char* token)
 {
     r5_audit::emitStopWithStack([](const char* line) { Msg("%s", line); }, token);

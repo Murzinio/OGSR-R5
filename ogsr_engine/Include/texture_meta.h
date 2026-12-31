@@ -1,5 +1,5 @@
 #pragma once
-// N8 M2 2C: device-free texture metadata helpers. Claude Sonnet 5.6 (Claude Code).
+// Device-free texture metadata helpers.
 // Pure std header so tests/ can exercise it without the engine.
 
 #include <cstddef>
@@ -153,6 +153,7 @@ inline const char* sequenceFrameName(const char* name, const Sequence* sequence,
 // path is the resolved .seq file.
 void readSequence(const char* path, Sequence& out);
 
+// Owns one decoded VUYA movie frame with both the allocated image dimensions and displayed frame extent.
 struct MovieFrame
 {
     std::uint32_t width{}, height{}; // allocated atlas, as CTexture reports it
