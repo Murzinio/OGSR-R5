@@ -27,4 +27,4 @@ Colour and IDs must match exactly. Depth must be finite and within absolute erro
 | Alternating textures, all indexable | 4 | 4 | 1 |
 | Alternating depth states | 4 | 4 | 4 |
 
-The [tests](validation_tests.cpp) include both mixed-indexability boundaries and a reorder that leaves counts unchanged. Run `ctest --test-dir $out -C Release -R validation_tests --output-on-failure` after the [clean build](../../../docs/renderer/README.md). These are hand-built inputs. Measuring batching opportunities requires a real ordered draw stream and a complete compatibility key.
+The [tests](validation_tests.cpp) include both mixed-indexability boundaries and a reorder that leaves counts unchanged. Run `ctest --test-dir $out -C Release -R validation_tests --output-on-failure` after the [clean build](https://github.com/Murzinio/OGSR-R5/blob/0d2cff9f89b1e5c98ceb712d85cc23c11b48df30/docs/renderer/README.md). These are hand-built inputs. Measuring batching opportunities requires a real ordered draw stream and a complete compatibility key.

@@ -17,7 +17,7 @@ Author: Claude Sonnet 5.6 (claude-sonnet-5-6, Claude Code)
 
 ## Lit-colour limits
 
-See [N7_V4_LIMITS.md](../../../docs/renderer/vulkan/N7_V4_LIMITS.md) and `tools/vulkan_research/v4_r4_limits.json`.
+See [N7_V4_LIMITS.md](https://github.com/Murzinio/OGSR-R5/blob/0d2cff9f89b1e5c98ceb712d85cc23c11b48df30/docs/renderer/vulkan/N7_V4_LIMITS.md) and `tools/vulkan_research/v4_r4_limits.json`.
 
 ## ABI 14
 

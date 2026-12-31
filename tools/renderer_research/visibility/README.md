@@ -34,7 +34,7 @@ Each lane transforms the eight corners of one world-space box through both
 cameras. Binary32 roundoff can differ from the CPU double-precision result.
 Report a differing decision even at a grazing plane. The tolerance remains
 0.0001 in homogeneous clip coordinates as specified in
-[decision 0017](../../../docs/renderer/decisions/0017-visibility.md).
+[decision 0017](https://github.com/Murzinio/OGSR-R5/blob/8dcacd8657a1213a164e18bab9aaa69302b977c0/docs/renderer/decisions/0017-visibility.md).
 
 A bin spans 64 consecutive candidate indices in one view. A group computes
 two inclusive prefix sums in shared memory. A visible lane writes its ID

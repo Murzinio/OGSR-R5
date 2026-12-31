@@ -20,7 +20,7 @@ if ($LASTEXITCODE) { throw "nativevk_fixture failed ($LASTEXITCODE)" }
 
 ## Paired validation
 
-Use the [standalone build commands](../../../docs/renderer/vulkan/STANDALONE.md) to build the WARP control, fault binary and Vulkan replay together. From the repository root run the following in PowerShell 7. The script acquires the shared lock internally. Do not nest it in another lock.
+Use the [standalone build commands](https://github.com/Murzinio/OGSR-R5/blob/0d2cff9f89b1e5c98ceb712d85cc23c11b48df30/docs/renderer/vulkan/STANDALONE.md) to build the WARP control, fault binary and Vulkan replay together. From the repository root run the following in PowerShell 7. The script acquires the shared lock internally. Do not nest it in another lock.
 
 ~~~powershell
 python -B tools/vulkan_research/test_compare_fixture.py
