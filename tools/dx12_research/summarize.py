@@ -1,5 +1,4 @@
-"""Recompute the evidence in docs/DX12_RENDERER_ASSESSMENT.md from local bench manifests."""
-# Frozen assessment: https://github.com/Murzinio/OGSR-R5/blob/8dcacd8657a1213a164e18bab9aaa69302b977c0/docs/DX12_RENDERER_ASSESSMENT.md
+"""Recompute the evidence in https://github.com/Murzinio/OGSR-R5/blob/8dcacd8657a1213a164e18bab9aaa69302b977c0/docs/DX12_RENDERER_ASSESSMENT.md from local bench manifests."""
 import argparse
 import csv
 import hashlib
