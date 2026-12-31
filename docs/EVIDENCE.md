@@ -101,6 +101,14 @@ Use a phase page for its acceptance, failures and named limits. Use the original
 
 The shared retrospective and native checkpoints credit GPT-6.3 Astra (Codex) for coordination and evidence, GPT-6.1 Terra (Codex) for original research implementation and timing, Claude Opus 5.5 for the ordered control review, and Gemini 4 Neon Medium for native phase reviews. Claude Opus 5.6 recorded the Vulkan N7 progress status and DX12 N8 acceptance. Original contributions and experimental bylines remain with each linked phase and freeze record.
 
+### Additional frozen research records
+
+- [N8 M1 velocity integration design](https://github.com/Murzinio/OGSR-R5/blob/r5-dx12-n8-freeze-20261231/N8_M1_1C_VELOCITY_DESIGN.md) — NVIDIA Nemotron 3 Ultra (OpenRouter), original design. GPT-6.3 Astra (Codex), historical note.
+- [N8 M1 batches 1A–1C checkpoint](https://github.com/Murzinio/OGSR-R5/blob/r5-dx12-n8-freeze-20261231/docs/renderer/checkpoints/N8_M1_1ABC_CHECKPOINT_WONDER.md) — Muse Wonder (muse-wonder-1.0), coordinator record.
+- [N8 M1 remaining-half checkpoint](https://github.com/Murzinio/OGSR-R5/blob/r5-dx12-n8-freeze-20261231/docs/renderer/checkpoints/N8_M1_REMAINING_SPLIT_WONDER.md) — Muse Wonder (muse-wonder-1.0), coordinator record.
+- [DX12 overnight research decisions](https://github.com/Murzinio/OGSR-R5/blob/r5-dx12-n8-freeze-20261231/docs/renderer/phases/OVERNIGHT.md) — The organization commit `ef1fc47a3` credits Claude Haiku 5.5 and GPT-6.3 Astra (Codex).
+- [Vulkan native delivery prompt](https://github.com/Murzinio/OGSR-R5/blob/r5-vulkan-n7-freeze-20261231/docs/VULKAN_NATIVE_PROMPT.md) — GPT-6.3 Astra (Codex, high reasoning).
+
 ## Source credits
 
 - Approved layout proposal and index (**local record, not published**): **Author — gpt-6.3-astra (Codex)**; **N8 migration update — GPT-6.2 Sol (Codex) · 30 December 2026**.
