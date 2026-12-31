@@ -1,8 +1,3 @@
-// CPU tests for the post-bloom chain: pyramid/build/downsample/upsample passes,
-// combine/grade math, ACES curves, and image corrections. No D3D/device/game state.
-// The DX file also covers the ACES-off plain branch.
-#include "mini_test.h"
-// combine/grade math, ACES curves, and image corrections. No D3D/device/game state.
 #include "mini_test.h"
 
 #include "../ogsr_engine/Include/level_grade_shader.h"
@@ -31,8 +26,7 @@ float combinedBlack(const ColorGrade& grade, std::size_t channel)
     return std::pow(boosted / (1.f + boosted), 0.45454545f);
 }
 
-// Pyramid inputs match the screen-vertex signature.
-TEST(LevelPostBloom, PyramidInputsMatchScreenVertexSignature)
+TEST(LevelPostBloom, PyramidInputsMatchScreenVertexSignature) // Pyramid inputs match the screen-vertex signature.
 {
     constexpr std::string_view build{level_post_bloom_shader::source};
     constexpr std::string_view downsample{level_post_bloom_shader::downsample};
@@ -72,8 +66,7 @@ Microsoft::WRL::ComPtr<ID3D11ShaderReflection> compileAndReflect(std::string_vie
     return reflection;
 }
 
-// The main ACES grade shader compiles against the existing root constants.
-TEST(LevelPostBloom, MainAcesGradeCompilesWithExistingRootConstants)
+TEST(LevelPostBloom, MainAcesGradeCompilesWithExistingRootConstants) // The main ACES grade shader compiles against the existing root constants.
 {
     const auto reflection = compileAndReflect(level_grade_shader::source, "level_grade_shader.h");
     if (!reflection)
@@ -94,8 +87,7 @@ TEST(LevelPostBloom, MainAcesGradeCompilesWithExistingRootConstants)
     CHECK((mainAces.uFlags & D3D_SVF_USED) != 0u);
 }
 
-// Response parsing defaults to map-before-blur; bad strings are rejected.
-TEST(LevelPostBloom, BuildResponseDefaultsToMapBeforeBlurForLiveMainAces)
+TEST(LevelPostBloom, BuildResponseDefaultsToMapBeforeBlurForLiveMainAces) // Response parsing defaults to map-before-blur; bad strings are rejected.
 {
     for (const std::wstring_view value : {L"", L"00", L"01", L"02", L"10", L"20", L" 1", L"2 ", L"3"})
     {
@@ -135,8 +127,7 @@ TEST(LevelPostBloom, BuildResponseDefaultsToMapBeforeBlurForLiveMainAces)
     }
 }
 
-// ACES grade inputs validate; nonfinite and out-of-range fail.
-TEST(LevelPostBloom, ValidatesAcesGradeInputs)
+TEST(LevelPostBloom, ValidatesAcesGradeInputs) // ACES grade inputs validate; nonfinite and out-of-range fail.
 {
     ColorGrade grade{0.8f, 0.6f, {0.4f, 0.6f, 0.5f}, true};
     CHECK(valid(grade));
@@ -150,8 +141,7 @@ TEST(LevelPostBloom, ValidatesAcesGradeInputs)
     CHECK(!valid(grade));
 }
 
-// The bloom source map shader compiles and matches root constants.
-TEST(LevelPostBloom, BloomSourceMapCompilesAndMatchesRootConstants)
+TEST(LevelPostBloom, BloomSourceMapCompilesAndMatchesRootConstants) // The bloom source map shader compiles and matches root constants.
 {
     const auto reflection = compileAndReflect(level_post_bloom_shader::map, "level_post_bloom_shader.h",
         level_post_bloom_shader::source);
@@ -183,8 +173,7 @@ TEST(LevelPostBloom, BloomSourceMapCompilesAndMatchesRootConstants)
     CHECK(scene.Type == D3D_SIT_TEXTURE);
 }
 
-// The build response shader compiles and matches root constants.
-TEST(LevelPostBloom, BuildResponseCompilesAndMatchesRootConstants)
+TEST(LevelPostBloom, BuildResponseCompilesAndMatchesRootConstants) // The build response shader compiles and matches root constants.
 {
     const auto reflection = compileAndReflect(level_post_bloom_shader::source, "level_post_bloom_shader.h");
     if (!reflection)
@@ -211,8 +200,7 @@ TEST(LevelPostBloom, BuildResponseCompilesAndMatchesRootConstants)
     }
 }
 
-// Sky applies before pow; emission adds afterward.
-TEST(LevelPostBloom, AppliesSkyBeforePowAndAddsEmissionAfterward)
+TEST(LevelPostBloom, AppliesSkyBeforePowAndAddsEmissionAfterward) // Sky applies before pow; emission adds afterward.
 {
     const Settings settings{SettingsSource::console, 2.f, 7.f, 0.5f};
     const Pixel scene{0.8f, -0.5f, 0.25f, 0.9f};
@@ -229,8 +217,7 @@ TEST(LevelPostBloom, AppliesSkyBeforePowAndAddsEmissionAfterward)
     CHECK_NEAR(geometry[3], sky[3], 1e-6);
 }
 
-// Saturation touches only the build RGB.
-TEST(LevelPostBloom, SaturatesOnlyBuildRgb)
+TEST(LevelPostBloom, SaturatesOnlyBuildRgb) // Saturation touches only the build RGB.
 {
     const Settings settings{SettingsSource::environment, 3.f, 10.f, 0.25f};
     const Pixel scene{2.f, 0.25f, 0.25f, 10.f};
@@ -245,8 +232,7 @@ TEST(LevelPostBloom, SaturatesOnlyBuildRgb)
     CHECK_EQ(geometry[3], 2.5f);
 }
 
-// Emission samples point position Z and bilinear filtering.
-TEST(LevelPostBloom, SamplesPointPositionZAndBilinearEmission)
+TEST(LevelPostBloom, SamplesPointPositionZAndBilinearEmission) // Emission samples point position Z and bilinear filtering.
 {
     constexpr Extent display{5, 3};
     constexpr Extent render{4, 2};
@@ -270,8 +256,7 @@ TEST(LevelPostBloom, SamplesPointPositionZAndBilinearEmission)
     CHECK_EQ(pixels.at(1)[3], 0.25f);
 }
 
-// Linear emission wraps at different input extents.
-TEST(LevelPostBloom, WrapsLinearEmissionAtDifferentInputExtents)
+TEST(LevelPostBloom, WrapsLinearEmissionAtDifferentInputExtents) // Linear emission wraps at different input extents.
 {
     constexpr Extent display{8, 2};
     constexpr Extent render{2, 1};
@@ -285,8 +270,7 @@ TEST(LevelPostBloom, WrapsLinearEmissionAtDifferentInputExtents)
     CHECK_EQ(pixels.at(3)[0], 0.75f);
 }
 
-// Unavailable settings and missing input planes are rejected.
-TEST(LevelPostBloom, RejectsUnavailableSettingsAndMissingInputPlanes)
+TEST(LevelPostBloom, RejectsUnavailableSettingsAndMissingInputPlanes) // Unavailable settings and missing input planes are rejected.
 {
     const Settings settings{SettingsSource::console, 2.f, 1.f, 0.5f};
     const Settings missing{SettingsSource::missingEnvironment};
@@ -301,8 +285,7 @@ TEST(LevelPostBloom, RejectsUnavailableSettingsAndMissingInputPlanes)
     CHECK(referenceBuild({1, 2}, {2, 2}, settings, scene, full, full).empty());
 }
 
-// The downsample chain starts at build size with fractional blur setup.
-TEST(LevelPostBloom, DownsampleChainStartsAtBuildSizeAndUsesFractionalBlurSetup)
+TEST(LevelPostBloom, DownsampleChainStartsAtBuildSizeAndUsesFractionalBlurSetup) // The downsample chain starts at build size with fractional blur setup.
 {
     const auto passes = makeDownsamplePasses({2561, 1440}, 1.7f).value();
     constexpr std::array<std::uint32_t, 6> widths{1280, 640, 320, 160, 80, 40};
@@ -327,8 +310,7 @@ TEST(LevelPostBloom, DownsampleChainStartsAtBuildSizeAndUsesFractionalBlurSetup)
     CHECK(referenceDownsample(passes.front(), {}).empty());
 }
 
-// Same-size impulses use the live radius and clamp.
-TEST(LevelPostBloom, DownsampleSameSizeImpulseUsesLiveRadiusAndClamp)
+TEST(LevelPostBloom, DownsampleSameSizeImpulseUsesLiveRadiusAndClamp) // Same-size impulses use the live radius and clamp.
 {
     const auto wide = makeDownsamplePasses({128, 128}, 2.f).value();
     const auto tight = makeDownsamplePasses({128, 128}, 0.f).value();
@@ -346,8 +328,7 @@ TEST(LevelPostBloom, DownsampleSameSizeImpulseUsesLiveRadiusAndClamp)
     CHECK_EQ(filtered.at(63)[0], 0.f);
 }
 
-// Highlight changes propagate through all six draws.
-TEST(LevelPostBloom, DownsamplePropagatesAnIndependentHighlightChangeThroughAllSixDraws)
+TEST(LevelPostBloom, DownsamplePropagatesAnIndependentHighlightChangeThroughAllSixDraws) // Highlight changes propagate through all six draws.
 {
     const auto passes = makeDownsamplePasses({128, 128}, 0.f).value();
     std::vector<Pixel> base(64 * 64, Pixel{0.25f, 0.5f, 0.f, 1.f});
@@ -368,8 +349,7 @@ TEST(LevelPostBloom, DownsamplePropagatesAnIndependentHighlightChangeThroughAllS
     }
 }
 
-// Odd extents use integer pixel centers with fractional offsets.
-TEST(LevelPostBloom, DownsampleOddExtentUsesIntegerPixelCentersAndFractionalOffsets)
+TEST(LevelPostBloom, DownsampleOddExtentUsesIntegerPixelCentersAndFractionalOffsets) // Odd extents use integer pixel centers with fractional offsets.
 {
     const auto passes = makeDownsamplePasses({129, 65}, 2.f).value();
     std::vector<Pixel> source(64 * 32);
@@ -382,8 +362,7 @@ TEST(LevelPostBloom, DownsampleOddExtentUsesIntegerPixelCentersAndFractionalOffs
     CHECK_EQ(result.at(63)[0], 0.f);
 }
 
-// Upsampling uses R4 bindings and fractional constants for five draws.
-TEST(LevelPostBloom, UpsampleUsesR4BindingsAndFractionalConstantsForFiveDraws)
+TEST(LevelPostBloom, UpsampleUsesR4BindingsAndFractionalConstantsForFiveDraws) // Upsampling uses R4 bindings and fractional constants for five draws.
 {
     const auto passes = makeUpsamplePasses({2561, 1441}, 1.7f).value();
     // R4 pairs: (down64, down64), (down32, up32), (down16, up16),
@@ -414,8 +393,7 @@ TEST(LevelPostBloom, UpsampleUsesR4BindingsAndFractionalConstantsForFiveDraws)
     CHECK(referenceUpsample(passes.front(), {}, {}).empty());
 }
 
-// Upsampling uses nine bloom taps and four axial downsample taps.
-TEST(LevelPostBloom, UpsampleUsesNineBloomTapsAndFourAxialDownsampleTaps)
+TEST(LevelPostBloom, UpsampleUsesNineBloomTapsAndFourAxialDownsampleTaps) // Upsampling uses nine bloom taps and four axial downsample taps.
 {
     const UpsamplePass pass{0, {3, 3}, {3, 3}, {3, 3}, {3.f, 3.f, 0.f, 1.f}};
     std::array<Pixel, 9> bloom;
@@ -436,8 +414,7 @@ TEST(LevelPostBloom, UpsampleUsesNineBloomTapsAndFourAxialDownsampleTaps)
     CHECK_EQ(result.at(4)[3], 0.f);
 }
 
-// Changes propagate from both inputs across the chain.
-TEST(LevelPostBloom, UpsamplePropagatesChangesFromBothInputsAcrossTheChain)
+TEST(LevelPostBloom, UpsamplePropagatesChangesFromBothInputsAcrossTheChain) // Changes propagate from both inputs across the chain.
 {
     const auto downs = makeDownsamplePasses({128, 128}, 0.f).value();
     const auto ups = makeUpsamplePasses({128, 128}, 0.f).value();
@@ -467,8 +444,7 @@ TEST(LevelPostBloom, UpsamplePropagatesChangesFromBothInputsAcrossTheChain)
     }
 }
 
-// Odd upsample extents use integer centers with fractional offsets.
-TEST(LevelPostBloom, UpsampleOddExtentUsesIntegerPixelCentersAndFractionalOffsets)
+TEST(LevelPostBloom, UpsampleOddExtentUsesIntegerPixelCentersAndFractionalOffsets) // Odd upsample extents use integer centers with fractional offsets.
 {
     const auto wide = makeUpsamplePasses({129, 65}, 1.f).value();
     const auto tight = makeUpsamplePasses({129, 65}, 0.f).value();
@@ -490,8 +466,7 @@ TEST(LevelPostBloom, UpsampleOddExtentUsesIntegerPixelCentersAndFractionalOffset
     CHECK_NEAR(unshifted.at(1)[0], 3.f / 13.f, 1e-6);
 }
 
-// Combine offsets use the display screen res with linear clamp.
-TEST(LevelPostBloom, CombineOffsetsUseDisplayScreenResAndLinearClamp)
+TEST(LevelPostBloom, CombineOffsetsUseDisplayScreenResAndLinearClamp) // Combine offsets use the display screen res with linear clamp.
 {
     Settings settings{SettingsSource::console, 2.f, 4.f, 0.5f};
     settings.screenRes = {9, 11};
@@ -518,8 +493,7 @@ TEST(LevelPostBloom, CombineOffsetsUseDisplayScreenResAndLinearClamp)
     CHECK_EQ(combined.at(0)[3], 1.f);
 }
 
-// Combine applies emissive alpha, exposure, vibrance, and soft blend.
-TEST(LevelPostBloom, CombineUsesEmissiveAlphaExposureVibranceAndSoftBlend)
+TEST(LevelPostBloom, CombineUsesEmissiveAlphaExposureVibranceAndSoftBlend) // Combine applies emissive alpha, exposure, vibrance, and soft blend.
 {
     Settings settings{SettingsSource::environment, 2.f, 4.f, 0.5f};
     settings.screenRes = {2, 2};
@@ -552,8 +526,7 @@ TEST(LevelPostBloom, CombineUsesEmissiveAlphaExposureVibranceAndSoftBlend)
     CHECK(referenceCombine({1, 1}, settings, black).at(0)[0] > 0.f);
 }
 
-// Negative ACES-graded black clamps before the fractional power.
-TEST(LevelPostBloom, CombineClampsNegativeAcesGradedBlackBeforeFractionalPower)
+TEST(LevelPostBloom, CombineClampsNegativeAcesGradedBlackBeforeFractionalPower) // Negative ACES-graded black clamps before the fractional power.
 {
     Settings settings{SettingsSource::console, 2.f, 1.f, 0.5f};
     settings.screenRes = {2, 2};
@@ -569,8 +542,7 @@ TEST(LevelPostBloom, CombineClampsNegativeAcesGradedBlackBeforeFractionalPower)
     CHECK_EQ(combined.at(0)[2], 0.f);
 }
 
-// Neutral grades keep black near zero while exposure can lift it.
-TEST(LevelPostBloom, NeutralGradeKeepsBlackNearZeroWhileExposureCanLiftIt)
+TEST(LevelPostBloom, NeutralGradeKeepsBlackNearZeroWhileExposureCanLiftIt) // Neutral grades keep black near zero while exposure can lift it.
 {
     ColorGrade grade{};
     for (const float channel : gradeBlack(grade))
@@ -580,8 +552,7 @@ TEST(LevelPostBloom, NeutralGradeKeepsBlackNearZeroWhileExposureCanLiftIt)
         CHECK(channel > 1e-7f);
 }
 
-// Grade consumption gates on combine2 state.
-TEST(LevelPostBloom, GradeConsumptionUsesCombine2Gates)
+TEST(LevelPostBloom, GradeConsumptionUsesCombine2Gates) // Grade consumption gates on combine2 state.
 {
     CHECK(consumeSkipReason({1.f, 0.f, 0}, nullptr) == nullptr);
     CHECK(consumeSkipReason({0.999f, 0.2f, 0}, nullptr) == nullptr);
@@ -591,8 +562,7 @@ TEST(LevelPostBloom, GradeConsumptionUsesCombine2Gates)
     CHECK_EQ(std::string_view(consumeSkipReason({}, "disabled")), "disabled");
 }
 
-// Grade samples combine RGBA at odd display pixel centers.
-TEST(LevelPostBloom, GradeSamplesCombineRgbaAtOddDisplayPixelCenters)
+TEST(LevelPostBloom, GradeSamplesCombineRgbaAtOddDisplayPixelCenters) // Grade samples combine RGBA at odd display pixel centers.
 {
     const Extent display{5, 3};
     const std::vector<Pixel> scene(display.pixelCount(), Pixel{0.f, 0.f, 0.f, 0.75f});
@@ -612,8 +582,7 @@ TEST(LevelPostBloom, GradeSamplesCombineRgbaAtOddDisplayPixelCenters)
     CHECK_EQ(graded.back()[3], 0.75f);
 }
 
-// Grade adds LMT bloom to the exposed scene before one display map.
-TEST(LevelPostBloom, GradeAddsLmtBloomToExposedSceneBeforeOneDisplayMap)
+TEST(LevelPostBloom, GradeAddsLmtBloomToExposedSceneBeforeOneDisplayMap) // Grade adds LMT bloom to the exposed scene before one display map.
 {
     const Extent display{2, 2};
     const std::vector<Pixel> scene(display.pixelCount(), Pixel{0.25f, -0.5f, 3.f, 1.f});
@@ -640,8 +609,7 @@ TEST(LevelPostBloom, GradeAddsLmtBloomToExposedSceneBeforeOneDisplayMap)
     CHECK(referenceGrade(display, scene, 2.f, {2, 1}, combine, {}).empty());
 }
 
-// Negative ACES sums are guarded before the contrast boost.
-TEST(LevelPostBloom, GradeGuardsNegativeAcesSumBeforeContrastBoost)
+TEST(LevelPostBloom, GradeGuardsNegativeAcesSumBeforeContrastBoost) // Negative ACES sums are guarded before the contrast boost.
 {
     const std::array<Pixel, 4> scene{};
     const std::array<Pixel, 1> combine{};
@@ -652,8 +620,7 @@ TEST(LevelPostBloom, GradeGuardsNegativeAcesSumBeforeContrastBoost)
     CHECK_EQ(shaded[2], 0.f);
 }
 
-// Image corrections match OGSR and GA after display encoding.
-TEST(LevelPostBloom, ImageCorrectionsMatchOGSRAndGAAfterDisplayEncoding)
+TEST(LevelPostBloom, ImageCorrectionsMatchOGSRAndGAAfterDisplayEncoding) // Image corrections match OGSR and GA after display encoding.
 {
     const ImageCorrections ogsr{1.f, 1.f, 1.f, {0.5f, 0.5f, 0.5f}};
     const ImageCorrections ga{1.f, 1.f, 1.3f, {0.5f, 0.515f, 0.5f}};
@@ -680,8 +647,7 @@ TEST(LevelPostBloom, ImageCorrectionsMatchOGSRAndGAAfterDisplayEncoding)
     CHECK_EQ(gaPixel[3], 0.75f);
 }
 
-// Image corrections handle black/white saturation and gamma.
-TEST(LevelPostBloom, ImageCorrectionsHandleBlackWhiteSaturationAndGamma)
+TEST(LevelPostBloom, ImageCorrectionsHandleBlackWhiteSaturationAndGamma) // Image corrections handle black/white saturation and gamma.
 {
     const ImageCorrections ogsr{};
     const std::array<float, 3> black{};
@@ -701,8 +667,7 @@ TEST(LevelPostBloom, ImageCorrectionsHandleBlackWhiteSaturationAndGamma)
     CHECK(correctDisplayRgb(red, oversaturated) == red);
 }
 
-// Invalid corrections leave bloom consumption intact.
-TEST(LevelPostBloom, InvalidImageCorrectionsLeaveBloomConsumptionIntact)
+TEST(LevelPostBloom, InvalidImageCorrectionsLeaveBloomConsumptionIntact) // Invalid corrections leave bloom consumption intact.
 {
     const std::array<Pixel, 1> scene{{{0.25f, 0.04f, 1.5f, 1.f}}};
     const std::array<Pixel, 1> combine{{{0.5f, 0.25f, 0.125f, 1.f}}};
@@ -722,8 +687,7 @@ TEST(LevelPostBloom, InvalidImageCorrectionsLeaveBloomConsumptionIntact)
     CHECK(referenceGrade({1, 1}, scene, 1.f, {1, 1}, combine, {}, invalid) == withBloom);
 }
 
-// Combine skips only the paired mask and rejects missing settings.
-TEST(LevelPostBloom, CombineSkipsOnlyPairedMaskAndRejectsMissingSettings)
+TEST(LevelPostBloom, CombineSkipsOnlyPairedMaskAndRejectsMissingSettings) // Combine skips only the paired mask and rejects missing settings.
 {
     Settings settings{SettingsSource::console, 2.f, 4.f, 0.5f};
     settings.screenRes = {2, 2};
@@ -753,8 +717,7 @@ TEST(LevelPostBloom, CombineSkipsOnlyPairedMaskAndRejectsMissingSettings)
 }
 
 // B1: ssfx_use_aces off. Neutral CDL leaves R4's Reinhard with white 11.2 and a 2.2 encode.
-// The ACES-off curve is R4 plain branch with the exposure flag off.
-TEST(LevelPostBloom, AcesOffCurveIsR4sPlainBranch)
+TEST(LevelPostBloom, AcesOffCurveIsR4sPlainBranch) // The ACES-off curve is R4 plain branch with the exposure flag off.
 {
     level_post_bloom::ColorGrade grade{};
     grade.exposure = 1.f;

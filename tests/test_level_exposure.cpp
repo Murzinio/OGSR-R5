@@ -27,8 +27,7 @@ double r4Target(double measured) {
     return 1.0 / (0.7 * result + 0.30007);
 }
 
-// The log average matches the geometric mean; empty input is zero.
-TEST(LevelExposure, LogAverageMatchesGeometricMean) {
+TEST(LevelExposure, LogAverageMatchesGeometricMean) { // The log average matches the geometric mean; empty input is zero.
     const float kVals[] = {0.0f, 0.02f, 0.5f, 1.0f, 3.0f, 8.0f};
     constexpr size_t kCount = sizeof(kVals) / sizeof(kVals[0]);
     double product = 1.0;
@@ -41,8 +40,7 @@ TEST(LevelExposure, LogAverageMatchesGeometricMean) {
     CHECK_EQ(level_exposure::logAverage(nullptr, 0), 0.f);
 }
 
-// The arithmetic mean matches the R4 reduction; empty input is zero.
-TEST(LevelExposure, ArithmeticMeanMatchesR4Reduction) {
+TEST(LevelExposure, ArithmeticMeanMatchesR4Reduction) { // The arithmetic mean matches the R4 reduction; empty input is zero.
     const float kVals[] = {0.0f, 0.02f, 0.5f, 1.0f, 3.0f, 8.0f};
     constexpr size_t kCount = sizeof(kVals) / sizeof(kVals[0]);
     CHECK_NEAR(level_exposure::arithmeticMean(kVals, kCount),
@@ -50,8 +48,7 @@ TEST(LevelExposure, ArithmeticMeanMatchesR4Reduction) {
     CHECK_EQ(level_exposure::arithmeticMean(kVals, 0), 0.f);
 }
 
-// The first frame scale is the R4 target; black frames hit the scale ceiling.
-TEST(LevelExposure, FirstFrameScaleIsR4Target) {
+TEST(LevelExposure, FirstFrameScaleIsR4Target) { // The first frame scale is the R4 target; black frames hit the scale ceiling.
     History h;
     h.reset(1);
     float out = -1.f;
@@ -66,8 +63,7 @@ TEST(LevelExposure, FirstFrameScaleIsR4Target) {
     CHECK_NEAR(out, 1.0 / 0.30007, 1e-4);
 }
 
-// Repeated brighter measurements converge the scale down monotonically.
-TEST(LevelExposure, RepeatedBrighterMeasuredConvergesScaleDown) {
+TEST(LevelExposure, RepeatedBrighterMeasuredConvergesScaleDown) { // Repeated brighter measurements converge the scale down monotonically.
     History h;
     h.reset(1);
     constexpr float kDt = 1.f / 60.f;
@@ -86,8 +82,7 @@ TEST(LevelExposure, RepeatedBrighterMeasuredConvergesScaleDown) {
     CHECK_NEAR(h.adapted(), r4Target(4.0), 1e-3);
 }
 
-// Reset makes the next update a first frame that snaps to target.
-TEST(LevelExposure, ResetMakesNextUpdateFirstFrame) {
+TEST(LevelExposure, ResetMakesNextUpdateFirstFrame) { // Reset makes the next update a first frame that snaps to target.
     History h;
     h.reset(7);
     float out = 0.f;
@@ -103,8 +98,7 @@ TEST(LevelExposure, ResetMakesNextUpdateFirstFrame) {
     CHECK_NEAR(out, r4Target(5.0), 1e-5);
 }
 
-// Stale generations are rejected with the adapted value unchanged.
-TEST(LevelExposure, StaleGenerationRejectedAdaptedUnchanged) {
+TEST(LevelExposure, StaleGenerationRejectedAdaptedUnchanged) { // Stale generations are rejected with the adapted value unchanged.
     History h;
     h.reset(3);
     float out = -1.f;
@@ -128,8 +122,7 @@ TEST(LevelExposure, StaleGenerationRejectedAdaptedUnchanged) {
     CHECK(!fresh.hasValue());
 }
 
-// Unscaled records are exactly one.
-TEST(LevelExposure, UnscaledRecordsExactlyOne) {
+TEST(LevelExposure, UnscaledRecordsExactlyOne) { // Unscaled records are exactly one.
     History h;
     h.reset(1);
     float out = -1.f;
@@ -150,8 +143,7 @@ TEST(LevelExposure, UnscaledRecordsExactlyOne) {
     CHECK_NEAR(out, 1.f, 1e-3);
 }
 
-// Invalid inputs are rejected.
-TEST(LevelExposure, InvalidInputsRejected) {
+TEST(LevelExposure, InvalidInputsRejected) { // Invalid inputs are rejected.
     History h;
     h.reset(1);
     float out = -1.f;
@@ -176,8 +168,7 @@ TEST(LevelExposure, InvalidInputsRejected) {
     CHECK_NEAR(out, goodOut, 1e-5);
 }
 
-// Bloom luminance samples match the R4 chain.
-TEST(LevelExposure, BloomLuminanceSampleMatchesR4Chain) {
+TEST(LevelExposure, BloomLuminanceSampleMatchesR4Chain) { // Bloom luminance samples match the R4 chain.
     // prevScale 1, linear 1: b = 2/9, quantized 57/255, luminance
     // dot * 9 with weights summing to 1 -> 57/255*9.
     CHECK_NEAR(level_exposure::bloomLuminanceSample(1.f, 1.f, 1.f, 1.f),
@@ -193,8 +184,7 @@ TEST(LevelExposure, BloomLuminanceSampleMatchesR4Chain) {
     CHECK_NEAR(level_exposure::bloomLuminanceSample(100.f, 100.f, 100.f, 1.f), 9.f, 1e-5);
 }
 
-// Live options default on with an exact-zero opt-out.
-TEST(LevelExposure, LiveOptionsDefaultOnWithExactZeroOptOut) {
+TEST(LevelExposure, LiveOptionsDefaultOnWithExactZeroOptOut) { // Live options default on with an exact-zero opt-out.
     using level_exposure::liveOptionEnabled;
     CHECK(liveOptionEnabled(L'\0'));
     CHECK(liveOptionEnabled(L'1'));
@@ -202,8 +192,7 @@ TEST(LevelExposure, LiveOptionsDefaultOnWithExactZeroOptOut) {
     CHECK(!liveOptionEnabled(L'0'));
 }
 
-// Retired options are independent.
-TEST(LevelExposure, RetiredOptionsAreIndependent) {
+TEST(LevelExposure, RetiredOptionsAreIndependent) { // Retired options are independent.
     using namespace level_exposure;
     for (bool useDeviceDt : {false, true}) {
         for (bool resetAtStart : {false, true}) {
@@ -251,8 +240,7 @@ TEST(LevelExposure, RetiredOptionsAreIndependent) {
     }
 }
 
-// Startup reset needs adjacent preplay in the same generation.
-TEST(LevelExposure, StartupResetRequiresAdjacentPreplayInSameGeneration) {
+TEST(LevelExposure, StartupResetRequiresAdjacentPreplayInSameGeneration) { // Startup reset needs adjacent preplay in the same generation.
     using namespace level_exposure;
     const LiveInputs preplay{{}, StartupPhase::preplay};
     const LiveInputs shadowed{{}, StartupPhase::shadowed};
@@ -280,8 +268,7 @@ TEST(LevelExposure, StartupResetRequiresAdjacentPreplayInSameGeneration) {
     CHECK(!timing.startupReset);
 }
 
-// A rejected retired fold cannot consume the startup reset.
-TEST(LevelExposure, RejectedRetiredFoldCannotConsumeStartupReset) {
+TEST(LevelExposure, RejectedRetiredFoldCannotConsumeStartupReset) { // A rejected retired fold cannot consume the startup reset.
     using namespace level_exposure;
     const LiveInputs preplay{0.01f, StartupPhase::preplay};
     const LiveInputs shadowed{0.01f, StartupPhase::shadowed};
@@ -305,8 +292,7 @@ TEST(LevelExposure, RejectedRetiredFoldCannotConsumeStartupReset) {
     CHECK_NEAR(history.adapted(), r4Target(0.2), 1e-5);
 }
 
-// Retired device timing uses finite deltas across gaps.
-TEST(LevelExposure, RetiredDeviceTimingUsesFiniteDeltasAcrossGaps) {
+TEST(LevelExposure, RetiredDeviceTimingUsesFiniteDeltasAcrossGaps) { // Retired device timing uses finite deltas across gaps.
     using namespace level_exposure;
     RetiredHistory history;
     float scale = 0.f;
@@ -334,8 +320,7 @@ TEST(LevelExposure, RetiredDeviceTimingUsesFiniteDeltasAcrossGaps) {
     CHECK(!timing.usedDeviceDt);
 }
 
-// Long menu gaps do not overshoot.
-TEST(LevelExposure, LongMenuGapsDoNotOvershoot) {
+TEST(LevelExposure, LongMenuGapsDoNotOvershoot) { // Long menu gaps do not overshoot.
     using namespace level_exposure;
     for (uint32_t gap : {3600u, 72000u}) {
         for (bool device : {true, false}) {
@@ -361,8 +346,7 @@ TEST(LevelExposure, LongMenuGapsDoNotOvershoot) {
     }
 }
 
-// New generations do not inherit gap weight.
-TEST(LevelExposure, NewGenerationDoesNotInheritGapWeight) {
+TEST(LevelExposure, NewGenerationDoesNotInheritGapWeight) { // New generations do not inherit gap weight.
     using namespace level_exposure;
     RetiredHistory history, fresh;
     FoldTiming timing;
@@ -378,8 +362,7 @@ TEST(LevelExposure, NewGenerationDoesNotInheritGapWeight) {
     CHECK_EQ(history.adapted(), fresh.adapted());
 }
 
-// Nonfinite folds leave the last good sample and recover.
-TEST(LevelExposure, NonFiniteFoldLeavesLastGoodSampleAndRecovers) {
+TEST(LevelExposure, NonFiniteFoldLeavesLastGoodSampleAndRecovers) { // Nonfinite folds leave the last good sample and recover.
     using namespace level_exposure;
     RetiredHistory history;
     FoldTiming timing;
@@ -402,8 +385,7 @@ TEST(LevelExposure, NonFiniteFoldLeavesLastGoodSampleAndRecovers) {
     CHECK(std::isfinite(scale) && scale > prior);
 }
 
-// Consecutive device folds keep the original bits.
-TEST(LevelExposure, ConsecutiveDeviceFoldsKeepOriginalBits) {
+TEST(LevelExposure, ConsecutiveDeviceFoldsKeepOriginalBits) { // Consecutive device folds keep the original bits.
     using namespace level_exposure;
     RetiredHistory history;
     FoldTiming timing;
@@ -438,8 +420,7 @@ struct CutChain {
     level_exposure::RetiredHistory history;
     std::vector<CutFold> folds;
 
-        // One renderer-ordered step: apply the newest old fold, then fold the measurement.
-    float step(uint32_t frame, float measured, uint32_t width = 640) {
+    float step(uint32_t frame, float measured, uint32_t width = 640) { // One renderer-ordered step: apply the newest old fold, then fold the measurement.
         level_frame::Record r;
         std::string error;
         CHECK(seq.begin(level_frame::ViewId::Main, frame, width, 360, r, error));
@@ -454,8 +435,7 @@ struct CutChain {
 };
 } // namespace
 
-// A camera cut with keep adapts on without unity frames or snaps.
-TEST(LevelExposure, CameraCutKeepsAppliedScale) {
+TEST(LevelExposure, CameraCutKeepsAppliedScale) { // A camera cut with keep adapts on without unity frames or snaps.
     CutChain chain;
     chain.seq.keepExposure(true);
     float before = 1.f;
@@ -472,8 +452,7 @@ TEST(LevelExposure, CameraCutKeepsAppliedScale) {
     CHECK(previous > before);
 }
 
-// Reloads and resizes restart from unity and never use an older fold.
-TEST(LevelExposure, ReloadAndResizeNeverUseAnOlderFold) {
+TEST(LevelExposure, ReloadAndResizeNeverUseAnOlderFold) { // Reloads and resizes restart from unity and never use an older fold.
     for (const bool resize : {false, true}) {
         CutChain chain;
         chain.seq.keepExposure(true);
@@ -485,16 +464,15 @@ TEST(LevelExposure, ReloadAndResizeNeverUseAnOlderFold) {
     }
 }
 
-// A camera cut without keep restarts exposure at unity.
-TEST(LevelExposure, CameraCutRestartsExposureWithoutKeep) {
+TEST(LevelExposure, CameraCutRestartsExposureWithoutKeep) { // A camera cut without keep restarts exposure at unity.
     CutChain chain; // hybrid
     for (uint32_t f = 1; f <= 20; ++f) chain.step(f, 0.6f);
     chain.seq.cameraCut(level_frame::ViewId::Main);
     CHECK_EQ(chain.step(21, 0.2f), 1.f);
 }
 
-// R4 param defaults match; tonemap off zeroes the amount.
-TEST(LevelExposure, R4ParamsDefaultsMatchAndTonemapOffZeroesAmount) {
+// Lead item 202. Author: Claude Sonnet 5.6.
+TEST(LevelExposure, R4ParamsDefaultsMatchAndTonemapOffZeroesAmount) { // R4 param defaults match; tonemap off zeroes the amount.
     const Params stock = level_exposure::r4Params(true, 1.f, 0.7f, 1.f, 0.0001f);
     const Params plain;
     CHECK_EQ(stock.middleGray, plain.middleGray);
@@ -504,8 +482,7 @@ TEST(LevelExposure, R4ParamsDefaultsMatchAndTonemapOffZeroesAmount) {
     CHECK_EQ(level_exposure::r4Params(false, 1.f, 0.7f, 1.f, 0.0001f).amount, 0.f);
 }
 
-// Changed settings keep the adapted history, eased not snapped.
-TEST(LevelExposure, ChangedSettingsKeepTheAdaptedHistory) {
+TEST(LevelExposure, ChangedSettingsKeepTheAdaptedHistory) { // Changed settings keep the adapted history, eased not snapped.
     level_exposure::RetiredHistory history;
     level_exposure::LiveInputs input;
     input.startup = level_exposure::StartupPhase::ordinary;
@@ -522,26 +499,25 @@ TEST(LevelExposure, ChangedSettingsKeepTheAdaptedHistory) {
 }
 
 
-// The defaults are read from the console source, so a changed default fails here:
-// at default options the exposure constants are bit-equal.
+// Lead item 265 (replaces the tonemap default-identity game pair): at default
+// options the exposure constants are bit-equal to those before lead item 202
+// point 6. The defaults are read from the console source, so a changed default
+// fails here. Author: Claude Sonnet 5.6.
 namespace {
-// Read the console source file.
-std::string consoleSource() {
+std::string consoleSource() { // Read the console source file.
     std::ifstream file(std::filesystem::path(__FILE__).parent_path() / ".." / "ogsr_engine" / "Layers" / "xrRender" / "xrRender_console.cpp",
         std::ios::binary);
     std::ostringstream text;
     text << file.rdbuf();
     return text.str();
 }
-// Extract a console default value by name.
-float consoleDefault(const std::string& source, const std::string& name) {
+float consoleDefault(const std::string& source, const std::string& name) { // Extract a console default value by name.
     const size_t at = source.find("float " + name + " = ");
     return at == std::string::npos ? -1.f : std::stof(source.substr(at + name.size() + 9));
 }
 } // namespace
 
-// Default options give bit-equal constants from the console source.
-TEST(LevelExposure, DefaultOptionsGiveTheConstantsOfBeforeItem202BitForBit) {
+TEST(LevelExposure, DefaultOptionsGiveTheConstantsOfBeforeItem202BitForBit) { // Default options give bit-equal constants from the console source.
     const std::string source = consoleSource();
     const size_t flags = source.find("ps_r2_ls_flags = {");
     CHECK(flags != std::string::npos);

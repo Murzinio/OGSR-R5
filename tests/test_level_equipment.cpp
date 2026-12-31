@@ -33,7 +33,9 @@
 //  - level_skin::validate(equipment) for immutable mesh rules
 //  - equipment.draws and equipmentBindings equal lengths, empty active legal
 //  - per-draw: object==1, shared nonzero lifetime, material-specific validation
+// OGSR equipment regressions by GPT-6.3 Astra (Codex).
 // No names, counts, hardcoded IDs. No producer/GPU changes.
+// Author: Nemotron 3 Ultra (NVIDIA, T3 Code)
 
 namespace
 {
@@ -54,8 +56,7 @@ constexpr float kInf = std::numeric_limits<float>::infinity();
 
 // --- builders ---
 
-// Rigid single-influence equipment mesh fixture with one triangle.
-std::shared_ptr<const Mesh> MakeEquipmentMesh(uint32_t rows = 3u)
+std::shared_ptr<const Mesh> MakeEquipmentMesh(uint32_t rows = 3u) // Rigid single-influence equipment mesh fixture with one triangle.
 {
     auto m = std::make_shared<Mesh>();
     m->influences = 1u; // rigid single = 1W
@@ -80,8 +81,7 @@ std::shared_ptr<const Mesh> MakeEquipmentMesh(uint32_t rows = 3u)
     return m;
 }
 
-// Bone palette fixture with translated identity rows.
-std::vector<Bone> MakePalette(uint32_t size, float x)
+std::vector<Bone> MakePalette(uint32_t size, float x) // Bone palette fixture with translated identity rows.
 {
     std::vector<Bone> palette(size);
     for (uint32_t b = 0; b < size; ++b)
@@ -97,8 +97,7 @@ std::vector<Bone> MakePalette(uint32_t size, float x)
     return palette;
 }
 
-// Translated identity world matrix fixture.
-void MakeMatrix(float m[16], float x)
+void MakeMatrix(float m[16], float x) // Translated identity world matrix fixture.
 {
     for (uint32_t i = 0; i < 16u; ++i)
         m[i] = 0.0f;
@@ -109,8 +108,7 @@ void MakeMatrix(float m[16], float x)
     m[15] = 1.0f;
 }
 
-// Valid-by-construction equipment draw: primary-slot object, hashed model and mesh, matched palettes.
-Draw MakeEquipmentDraw(uint32_t lifetime, const std::shared_ptr<const Mesh>& mesh,
+Draw MakeEquipmentDraw(uint32_t lifetime, const std::shared_ptr<const Mesh>& mesh, // Valid-by-construction equipment draw: primary-slot object, hashed model and mesh, matched palettes.
                        uint32_t paletteSize, float x)
 {
     Draw d;
@@ -131,8 +129,7 @@ Draw MakeEquipmentDraw(uint32_t lifetime, const std::shared_ptr<const Mesh>& mes
     return d;
 }
 
-// 4x4 RGBA8 test image fixture with a hashed payload.
-std::shared_ptr<const Image> MakeImage(const char* name = "test\\equip")
+std::shared_ptr<const Image> MakeImage(const char* name = "test\\equip") // 4x4 RGBA8 test image fixture with a hashed payload.
 {
     auto img = std::make_shared<Image>();
     img->name = name;
@@ -158,8 +155,7 @@ void SetProjection(float (&out)[16], float scale = 1.f, float wDiv = 1.f, float 
     out[14] = nearPush;
 }
 
-// Two-stage HUD binding fixture with valid UVs, frame, and images.
-Binding MakeHudBinding(std::size_t verts = 4)
+Binding MakeHudBinding(std::size_t verts = 4) // Two-stage HUD binding fixture with valid UVs, frame, and images.
 {
     Binding b;
     b.mode = Mode::Hud;
@@ -190,8 +186,7 @@ Binding MakeHudBinding(std::size_t verts = 4)
     return b;
 }
 
-// Identity world view-projection fixture.
-void MakeWorldVp(float p[16])
+void MakeWorldVp(float p[16]) // Identity world view-projection fixture.
 {
     for (uint32_t i = 0; i < 16u; ++i)
         p[i] = 0.0f;
@@ -201,8 +196,7 @@ void MakeWorldVp(float p[16])
     p[15] = 1.0f;
 }
 
-// HUD projection fixture with a unit w divide and a small near push.
-void MakeHudProjection(float p[16])
+void MakeHudProjection(float p[16]) // HUD projection fixture with a unit w divide and a small near push.
 {
     for (uint32_t i = 0; i < 16u; ++i)
         p[i] = 0.0f;
@@ -210,8 +204,7 @@ void MakeHudProjection(float p[16])
     p[14] = -0.005f;
 }
 
-// Valid-by-construction main view: skin, hands, deferred, shadows, and wallmarks armed at one generation.
-level_view::View MakeBaseView(uint32_t generation)
+level_view::View MakeBaseView(uint32_t generation) // Valid-by-construction main view: skin, hands, deferred, shadows, and wallmarks armed at one generation.
 {
     level_view::View v{};
     v.pip = false;
@@ -273,7 +266,6 @@ level_view::View MakeBaseView(uint32_t generation)
     return v;
 }
 
-// Fail unless validation rejects the view with exactly the expected token.
 #define CHECK_INVALID(view, token)                                              \
     do                                                                          \
     {                                                                           \
@@ -282,23 +274,21 @@ level_view::View MakeBaseView(uint32_t generation)
             mini::Fail(__FILE__, __LINE__, "expected invalid: " token);         \
         else if (!(err_ == (token)))                                            \
             mini::Fail(__FILE__, __LINE__, "expected " token ", got " + err_);  \
-    } while (0)
+    } while (0) // Fail unless validation rejects the view with exactly the expected token.
 
-// Fail unless validation accepts the view.
 #define CHECK_VALID(view)                                                       \
     do                                                                          \
     {                                                                           \
         std::string err_;                                                       \
         if (!level_equipment::validate((view), err_))                           \
             mini::Fail(__FILE__, __LINE__, "expected valid, got " + err_);      \
-    } while (0)
+    } while (0) // Fail unless validation accepts the view.
 
 } // namespace
 
 // --- View fields default ---
 
-// A fresh view carries an inactive, empty equipment stream independent of other streams.
-TEST(LevelEquipment, ViewEquipmentFieldsDefault)
+TEST(LevelEquipment, ViewEquipmentFieldsDefault) // A fresh view carries an inactive, empty equipment stream independent of other streams.
 {
     level_view::View v{};
     CHECK(!v.equipment.active);
@@ -315,8 +305,7 @@ TEST(LevelEquipment, ViewEquipmentFieldsDefault)
 // --- Inactive path ---
 // For inactive path: equipment.active must be false AND (wallmarks.active == false || pip == true)
 
-// An inactive stream validates only empty at generation zero, even with garbage elsewhere.
-TEST(LevelEquipment, InactiveEquipmentValidOnlyAsEmpty)
+TEST(LevelEquipment, InactiveEquipmentValidOnlyAsEmpty) // An inactive stream validates only empty at generation zero, even with garbage elsewhere.
 {
     level_view::View v = MakeBaseView(5u);
     // Make equipment inactive by setting wallmarks inactive
@@ -333,8 +322,7 @@ TEST(LevelEquipment, InactiveEquipmentValidOnlyAsEmpty)
     CHECK_VALID(v); // nothing but equipment stream shape is inspected on this path
 }
 
-// Inactive streams reject generations, draws, and bindings.
-TEST(LevelEquipment, InactiveRejectsGenerationOrDrawsOrBindings)
+TEST(LevelEquipment, InactiveRejectsGenerationOrDrawsOrBindings) // Inactive streams reject generations, draws, and bindings.
 {
     const auto mesh = MakeEquipmentMesh();
     level_view::View v = MakeBaseView(5u);
@@ -353,8 +341,7 @@ TEST(LevelEquipment, InactiveRejectsGenerationOrDrawsOrBindings)
 
 // --- Active path: prerequisites ---
 
-// Active equipment requires the main view, never PiP.
-TEST(LevelEquipment, ActiveRequiresMainNotPip)
+TEST(LevelEquipment, ActiveRequiresMainNotPip) // Active equipment requires the main view, never PiP.
 {
     level_view::View v = MakeBaseView(5u);
     v.equipment.active = true;
@@ -371,8 +358,7 @@ TEST(LevelEquipment, ActiveRequiresMainNotPip)
     CHECK_VALID(v);
 }
 
-// Active equipment requires active wallmarks on the main view.
-TEST(LevelEquipment, ActiveRequiresWallmarksAndNotPip)
+TEST(LevelEquipment, ActiveRequiresWallmarksAndNotPip) // Active equipment requires active wallmarks on the main view.
 {
     level_view::View v = MakeBaseView(5u);
     v.equipment.active = true;
@@ -402,8 +388,7 @@ TEST(LevelEquipment, ActiveRequiresWallmarksAndNotPip)
     CHECK_VALID(v);
 }
 
-// Active equipment requires the deferred route armed.
-TEST(LevelEquipment, ActiveRequiresDeferred)
+TEST(LevelEquipment, ActiveRequiresDeferred) // Active equipment requires the deferred route armed.
 {
     level_view::View v = MakeBaseView(5u);
     v.equipment.active = true;
@@ -414,8 +399,7 @@ TEST(LevelEquipment, ActiveRequiresDeferred)
     CHECK_INVALID(v, "equipment_without_deferred");
 }
 
-// Active equipment requires active shadows.
-TEST(LevelEquipment, ActiveRequiresShadowsActive)
+TEST(LevelEquipment, ActiveRequiresShadowsActive) // Active equipment requires active shadows.
 {
     level_view::View v = MakeBaseView(5u);
     v.equipment.active = true;
@@ -426,8 +410,7 @@ TEST(LevelEquipment, ActiveRequiresShadowsActive)
     CHECK_INVALID(v, "equipment_without_active_shadows");
 }
 
-// Active equipment requires active hands.
-TEST(LevelEquipment, ActiveRequiresHandsActive)
+TEST(LevelEquipment, ActiveRequiresHandsActive) // Active equipment requires active hands.
 {
     level_view::View v = MakeBaseView(5u);
     v.equipment.active = true;
@@ -440,8 +423,7 @@ TEST(LevelEquipment, ActiveRequiresHandsActive)
 
 // --- Shared generation ---
 
-// Active equipment needs one nonzero generation shared with hands, shadows, and wallmarks.
-TEST(LevelEquipment, ActiveRequiresNonzeroMatchingGeneration)
+TEST(LevelEquipment, ActiveRequiresNonzeroMatchingGeneration) // Active equipment needs one nonzero generation shared with hands, shadows, and wallmarks.
 {
     level_view::View v = MakeBaseView(5u);
     v.equipment.active = true;
@@ -466,8 +448,7 @@ TEST(LevelEquipment, ActiveRequiresNonzeroMatchingGeneration)
 
 // --- Hands validation required ---
 
-// A wrong hands projection fails equipment; fixing it validates.
-TEST(LevelEquipment, ActiveRequiresValidHands)
+TEST(LevelEquipment, ActiveRequiresValidHands) // A wrong hands projection fails equipment; fixing it validates.
 {
     const auto mesh = MakeEquipmentMesh(); // 3 vertices
     level_view::View v = MakeBaseView(5u);
@@ -485,8 +466,7 @@ TEST(LevelEquipment, ActiveRequiresValidHands)
 
 // --- Equipment skin stream validation ---
 
-// The equipment stream enforces the skin mesh rules.
-TEST(LevelEquipment, EquipmentStreamValidatesMeshRules)
+TEST(LevelEquipment, EquipmentStreamValidatesMeshRules) // The equipment stream enforces the skin mesh rules.
 {
     level_view::View v = MakeBaseView(5u);
     v.equipment.active = true;
@@ -521,8 +501,7 @@ TEST(LevelEquipment, EquipmentStreamValidatesMeshRules)
 
 // --- Equal lengths ---
 
-// Draws and bindings must match in length.
-TEST(LevelEquipment, ActiveRequiresEqualDrawsAndBindings)
+TEST(LevelEquipment, ActiveRequiresEqualDrawsAndBindings) // Draws and bindings must match in length.
 {
     const auto mesh = MakeEquipmentMesh();
     level_view::View v = MakeBaseView(5u);
@@ -538,8 +517,7 @@ TEST(LevelEquipment, ActiveRequiresEqualDrawsAndBindings)
 
 // --- Empty active legal ---
 
-// Empty draws and bindings validate on the active path.
-TEST(LevelEquipment, ActiveEmptyDrawsAndBindingsValid)
+TEST(LevelEquipment, ActiveEmptyDrawsAndBindingsValid) // Empty draws and bindings validate on the active path.
 {
     level_view::View v = MakeBaseView(5u);
     v.equipment.active = true;
@@ -551,8 +529,7 @@ TEST(LevelEquipment, ActiveEmptyDrawsAndBindingsValid)
 
 // --- Per-draw rules ---
 
-// Every draw must address the primary equipment object.
-TEST(LevelEquipment, PerDrawObjectMustBeOne)
+TEST(LevelEquipment, PerDrawObjectMustBeOne) // Every draw must address the primary equipment object.
 {
     const auto mesh = MakeEquipmentMesh(); // 3 vertices
     level_view::View v = MakeBaseView(5u);
@@ -574,8 +551,7 @@ TEST(LevelEquipment, PerDrawObjectMustBeOne)
     CHECK_VALID(v);
 }
 
-// Draws share one nonzero lifetime across children; zero or mismatched lifetimes fail.
-TEST(LevelEquipment, PerDrawSharedNonzeroLifetime)
+TEST(LevelEquipment, PerDrawSharedNonzeroLifetime) // Draws share one nonzero lifetime across children; zero or mismatched lifetimes fail.
 {
     const auto mesh = MakeEquipmentMesh(); // 3 vertices
     level_view::View v = MakeBaseView(5u);
@@ -602,8 +578,7 @@ TEST(LevelEquipment, PerDrawSharedNonzeroLifetime)
     CHECK_INVALID(v, "equipment_lifetime_mismatch");
 }
 
-// A two-influence mesh validates under HUD and model materials; a parallax binding needs its third image, null geometry fails.
-TEST(LevelEquipment, TwoWeightsValidateUnderHudAndModelMaterials)
+TEST(LevelEquipment, TwoWeightsValidateUnderHudAndModelMaterials) // A two-influence mesh validates under HUD and model materials; a parallax binding needs its third image, null geometry fails.
 {
     level_view::View v = MakeBaseView(5u);
     v.equipment.active = true;
@@ -645,8 +620,7 @@ TEST(LevelEquipment, TwoWeightsValidateUnderHudAndModelMaterials)
     CHECK_INVALID(v, "equipment_stream_invalid");
 }
 
-// Bindings validate as HUD with hands on and rehash off; unsupported modes and missing stages fail.
-TEST(LevelEquipment, PerDrawBindingValidatedAsHudHandsTrueRehashFalse)
+TEST(LevelEquipment, PerDrawBindingValidatedAsHudHandsTrueRehashFalse) // Bindings validate as HUD with hands on and rehash off; unsupported modes and missing stages fail.
 {
     const auto mesh = MakeEquipmentMesh(); // 3 vertices
     level_view::View v = MakeBaseView(5u);
@@ -737,8 +711,7 @@ TEST(LevelEquipment, PerDrawBindingValidatedAsHudHandsTrueRehashFalse)
     CHECK_INVALID(v, "equipment_binding_invalid");
 }
 
-// Sibling draws may share geometry and lifetime under distinct children.
-TEST(LevelEquipment, MultipleDrawsWithSharedGeometryAndLifetime)
+TEST(LevelEquipment, MultipleDrawsWithSharedGeometryAndLifetime) // Sibling draws may share geometry and lifetime under distinct children.
 {
     const auto mesh = MakeEquipmentMesh(); // 3 vertices
     level_view::View v = MakeBaseView(5u);
@@ -755,8 +728,7 @@ TEST(LevelEquipment, MultipleDrawsWithSharedGeometryAndLifetime)
 }
 
 // Preview pair isolation.
-// Preview recognizes only the supported rigid and skin shader pairs.
-TEST(LevelEquipment, PreviewRecognizesOnlyTheSupportedPairs)
+TEST(LevelEquipment, PreviewRecognizesOnlyTheSupportedPairs) // Preview recognizes only the supported rigid and skin shader pairs.
 {
     using level_preview::equipmentShaderIssue;
     constexpr auto rigid = "deffer_model_hud_bump-hq_0";
@@ -776,8 +748,7 @@ TEST(LevelEquipment, PreviewRecognizesOnlyTheSupportedPairs)
     CHECK(!level_preview::canOmit(false, level_preview::Issue::PassLayout));
 }
 
-// OGSR material pairs match the real skin layout; each pair passes only on its own draw index.
-TEST(LevelEquipment, OgsrMaterialPairsMatchTheRealSkinLayout)
+TEST(LevelEquipment, OgsrMaterialPairsMatchTheRealSkinLayout) // OGSR material pairs match the real skin layout; each pair passes only on its own draw index.
 {
     using level_preview::equipmentShaderIssue;
     constexpr auto flat = "deffer_base_flat";
@@ -794,8 +765,7 @@ TEST(LevelEquipment, OgsrMaterialPairsMatchTheRealSkinLayout)
     CHECK(equipmentShaderIssue("deffer_model_hud_bump-hq_2", "deffer_base_hud_bump-hq", false, false, false, 1));
 }
 
-// OGSR flat equipment uses only the base texture, never a second stage.
-TEST(LevelEquipment, OgsrFlatUsesOnlyTheBaseTexture)
+TEST(LevelEquipment, OgsrFlatUsesOnlyTheBaseTexture) // OGSR flat equipment uses only the base texture, never a second stage.
 {
     auto v = MakeBaseView(5u);
     v.equipment.active = true;
@@ -809,8 +779,7 @@ TEST(LevelEquipment, OgsrFlatUsesOnlyTheBaseTexture)
     CHECK_VALID(v);
 }
 
-// A held particle binding validates; infinite fog, NaN hotness, or a wrong layout fail.
-TEST(LevelEquipment, HeldParticleLayoutAndFog)
+TEST(LevelEquipment, HeldParticleLayoutAndFog) // A held particle binding validates; infinite fog, NaN hotness, or a wrong layout fail.
 {
     auto v = MakeBaseView(5u);
     v.equipment.active = true;
@@ -831,8 +800,7 @@ TEST(LevelEquipment, HeldParticleLayoutAndFog)
     CHECK_INVALID(v, "equipment_particle_layout");
 }
 
-// Preview keeps valid siblings in binding order and drops the unrecognized child.
-TEST(LevelEquipment, PreviewKeepsValidSiblingsAndBindingOrder)
+TEST(LevelEquipment, PreviewKeepsValidSiblingsAndBindingOrder) // Preview keeps valid siblings in binding order and drops the unrecognized child.
 {
     auto v = MakeBaseView(5u);
     v.equipment.active = true;
@@ -856,8 +824,7 @@ TEST(LevelEquipment, PreviewKeepsValidSiblingsAndBindingOrder)
     CHECK_INVALID(v, "equipment_draws_bindings_length_mismatch");
 }
 
-// The equipment ID base is a constant expression.
-TEST(LevelEquipment, ConstantValues)
+TEST(LevelEquipment, ConstantValues) // The equipment ID base is a constant expression.
 {
     // Constant expression test - use volatile to avoid C4127
     volatile uint32_t expected = 0xf0000000u;
@@ -866,8 +833,7 @@ TEST(LevelEquipment, ConstantValues)
 
 
 // Equipment history continuity.
-// History resolves only for valid native main views and restarts otherwise.
-TEST(LevelEquipment, HistoryPolicyKeepsOnlyValidNativeMainViews)
+TEST(LevelEquipment, HistoryPolicyKeepsOnlyValidNativeMainViews) // History resolves only for valid native main views and restarts otherwise.
 {
     using level_equipment::historyAction;
     using Action = level_equipment::HistoryAction;
@@ -882,8 +848,7 @@ TEST(LevelEquipment, HistoryPolicyKeepsOnlyValidNativeMainViews)
     CHECK(historyAction(true, true) == Action::Skip);
 }
 
-// History matches draws by key and keeps the current receipt across reorderings.
-TEST(LevelEquipment, HistoryMatchesByDrawKeyAndKeepsCurrentReceipt)
+TEST(LevelEquipment, HistoryMatchesByDrawKeyAndKeepsCurrentReceipt) // History matches draws by key and keeps the current receipt across reorderings.
 {
     const auto mesh = MakeEquipmentMesh();
     auto view = MakeBaseView(5u);
@@ -913,8 +878,7 @@ TEST(LevelEquipment, HistoryMatchesByDrawKeyAndKeepsCurrentReceipt)
     CHECK_EQ(view.equipment.draws[1].previousPalette[0].rows[3], 1.f);
 }
 
-// A switched weapon or a missing draw resets history; the return restores the receipt.
-TEST(LevelEquipment, HistoryResetsAfterSwitchAndMissingDraw)
+TEST(LevelEquipment, HistoryResetsAfterSwitchAndMissingDraw) // A switched weapon or a missing draw resets history; the return restores the receipt.
 {
     const auto mesh = MakeEquipmentMesh();
     level_skin::History history;
@@ -938,8 +902,7 @@ TEST(LevelEquipment, HistoryResetsAfterSwitchAndMissingDraw)
     CHECK_EQ(returned.draws[0].previousPalette[0].rows[3], 4.f);
 }
 
-// A generation gap or an explicit clear resets history.
-TEST(LevelEquipment, HistoryResetsAfterGapGenerationChangeAndClear)
+TEST(LevelEquipment, HistoryResetsAfterGapGenerationChangeAndClear) // A generation gap or an explicit clear resets history.
 {
     const auto mesh = MakeEquipmentMesh();
     level_skin::History history;
