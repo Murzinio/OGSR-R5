@@ -297,7 +297,7 @@ void dxEnvironmentRender::OnDeviceDestroy()
     clouds_geom.destroy();
 }
 
-// N7 M1 native weather slice 1 (D): CPU packet directly from the live engine,
+// Native weather slice 1: CPU packet directly from the live engine,
 // no GPU access. Mirrors the exact words of RenderSky/RenderClouds (world
 // matrices, colour and wind words, cloud skip) with WVP from the R4 backend
 // chain wv.mul_43(Device.mView, world); wvp.mul(Device.mProject, wv); native
@@ -306,7 +306,7 @@ void dxEnvironmentRender::OnDeviceDestroy()
 // clouds_r_textures. The two ambient environment cubes come from the real
 // active mixer sky_r_textures_env slots via G by logical name, independently
 // of sky, on every active view. Generation stays 0: the live-bridge caller
-// sets it from lighting and validates. Worker D (Muse Spark, Meta, T3 Code).
+// sets it from lighting and validates.
 bool dxEnvironmentRender::BuildWeatherStream(CEnvironment& env, level_weather::Stream& stream, std::string& error)
 {
     stream = level_weather::Stream{};

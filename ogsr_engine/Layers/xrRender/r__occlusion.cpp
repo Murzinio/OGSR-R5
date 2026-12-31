@@ -57,6 +57,7 @@ void R_occlusion::occq_begin(u32& ID, const u32 context_id)
         return;
     }
 
+    // Audits one allocated occlusion query.
     r5_audit::count(r5_audit::Id::Occq);
     std::scoped_lock slock(lock);
 
@@ -140,7 +141,7 @@ R_occlusion::occq_result R_occlusion::occq_get(u32& ID)
         ZoneScopedN("occq_get/wait");
 
         hr = GetData(used.at(ID).Q.Get(), &fragments, sizeof(fragments), D3D11_ASYNC_GETDATA_DONOTFLUSH);
-        // -immersion_reference (docs/DX12_NATIVE_PLAN.md N0): the DONOTFLUSH
+        // -immersion_reference (docs/DX12_NATIVE_PLAN.md): the DONOTFLUSH
         // poll above may report a submitted query as not-ready only because the
         // immediate context has not been flushed yet, splitting one frame's
         // result across frames and desynchronizing A/A captures. When the query

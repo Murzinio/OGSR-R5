@@ -78,7 +78,7 @@ bool CResourceManager::EraseBlender(LPCSTR name)
     return true;
 }
 
-// Native OGSR surface metadata from the actual binary library. GPT-6.3 Astra (Codex).
+// Native OGSR surface metadata from the actual binary library.
 bool CResourceManager::DescribeBlender(LPCSTR name, CInifile& ini) const
 {
     const auto it = m_blenders.find(name);
@@ -89,7 +89,7 @@ bool CResourceManager::DescribeBlender(LPCSTR name, CInifile& ini) const
 }
 
 // Both text and binary libraries expose the actual blender class. The same
-// terrain can have different family names in different levels (GPT-6.3 Astra).
+// terrain can have different family names in different levels.
 bool CResourceManager::IsTerrainBlender(LPCSTR name) const
 {
     const auto it = m_blenders.find(name);

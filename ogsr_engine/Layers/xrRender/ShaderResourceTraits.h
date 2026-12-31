@@ -139,6 +139,7 @@ inline T* CResourceManager::CreateShader(const char* name)
 
         // duplicate and zero-terminate
         IReader* file = FS.r_open(cname);
+        // Probe mode: stubs the absent file instead of asserting.
         if (!file && SkipProbeShader(shName, ShaderTypeTraits<T>::GetShaderExt(), "absent"))
         {
             sh->sh = NULL;
@@ -164,6 +165,7 @@ inline T* CResourceManager::CreateShader(const char* name)
 
         FS.r_close(file);
 
+        // Probe mode: stubs the failed compile instead of asserting.
         if (FAILED(_hr) && SkipProbeShader(shName, ShaderTypeTraits<T>::GetShaderExt(), "compile"))
             return sh;
         ASSERT_FMT(!FAILED(_hr), "Can't compile shader [%s] file [%s]", name, cname);

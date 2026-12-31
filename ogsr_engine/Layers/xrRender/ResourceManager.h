@@ -99,7 +99,7 @@ public:
 
     // Serialize a loaded shader family into caller-owned memory without exporting files.
     bool DescribeBlender(LPCSTR name, CInifile& ini) const;
-    // N8 M2 2B metadata digest and its removed-blender negative.
+    // Metadata digest and its removed-blender negative.
     bool HasShader(LPCSTR name);
     void LibraryEntries(xr_vector<std::pair<xr_string, std::pair<u64, u16>>>& out) const;
     bool EraseBlender(LPCSTR name);

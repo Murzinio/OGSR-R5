@@ -40,6 +40,7 @@ void Fvisual::Load(const char* N, IReader* data, u32 dwFlags)
     {
         // verts
         u32 ID = data->r_u32();
+        // Container id kept for the geometry identity.
         const u32 vbContainer = ID;
         vBase = data->r_u32();
         vCount = data->r_u32();
@@ -54,6 +55,7 @@ void Fvisual::Load(const char* N, IReader* data, u32 dwFlags)
 
         // indices
         ID = data->r_u32();
+        // Container id kept for the geometry identity.
         const u32 ibContainer = ID;
         iBase = data->r_u32();
         iCount = data->r_u32();
@@ -66,6 +68,7 @@ void Fvisual::Load(const char* N, IReader* data, u32 dwFlags)
             p_rm_Indices->AddRef();
 
         loaded_v = true;
+        // Publishes the normal geometry identity for the inventory.
         lv_normal.valid = true;
         lv_normal.vbId = vbContainer; lv_normal.ibId = ibContainer;
         lv_normal.vBase = vBase; lv_normal.vCount = vCount; lv_normal.iBase = iBase; lv_normal.iCount = iCount;
@@ -83,6 +86,7 @@ void Fvisual::Load(const char* N, IReader* data, u32 dwFlags)
             ID = def().r_u32();
             m_fast->vBase = def().r_u32();
             m_fast->vCount = def().r_u32();
+            // Publishes the fast container id for the inventory.
             lv_fast.vbId = ID;
 
             VERIFY(NULL == m_fast->p_rm_Vertices);
@@ -96,6 +100,7 @@ void Fvisual::Load(const char* N, IReader* data, u32 dwFlags)
             m_fast->iBase = def().r_u32();
             m_fast->iCount = def().r_u32();
             m_fast->dwPrimitives = m_fast->iCount / 3;
+            // Publishes the fast geometry identity.
             lv_fast.valid = true; lv_fast.ibId = ID;
             lv_fast.vBase = m_fast->vBase; lv_fast.vCount = m_fast->vCount;
             lv_fast.iBase = m_fast->iBase; lv_fast.iCount = m_fast->iCount;
@@ -130,6 +135,7 @@ void Fvisual::Load(const char* N, IReader* data, u32 dwFlags)
                 const u32 vStride = FVF::ComputeVertexSize(fvf);
 
                 VERIFY(NULL == p_rm_Vertices);
+                // No-legacy keeps the vertices in CPU memory; the buffer stays null.
                 if (HW.noLegacy)
                 {
                     const auto* bytes = static_cast<const u8*>(data->pointer());
@@ -157,6 +163,7 @@ void Fvisual::Load(const char* N, IReader* data, u32 dwFlags)
             dwPrimitives = iCount / 3;
 
             VERIFY(NULL == p_rm_Indices);
+            // No-legacy keeps the indices in CPU memory; the buffer stays null.
             if (HW.noLegacy)
             {
                 const auto* bytes = static_cast<const u8*>(data->pointer());
@@ -186,6 +193,7 @@ void Fvisual::Render(CBackend& cmd_list, float, bool use_fast_geo)
     {
 #if defined(RENDER) && defined(R_R4) && RENDER == R_R4
         if (r4level::active)
+            // Reports the selected fast window to the level inventory.
             r4level::select(cmd_list.context_id, r4level::Selection{true, r4level::GeomSet::alternate, -1, 0, 0, 0, 0});
 #endif
         cmd_list.set_Geometry(m_fast->rm_geom);
@@ -196,6 +204,7 @@ void Fvisual::Render(CBackend& cmd_list, float, bool use_fast_geo)
     {
 #if defined(RENDER) && defined(R_R4) && RENDER == R_R4
         if (r4level::active)
+            // Reports the selected window to the level inventory.
             r4level::select(cmd_list.context_id, r4level::Selection{true, r4level::GeomSet::normal, -1, 0, 0, 0, 0});
 #endif
         cmd_list.set_Geometry(rm_geom);
@@ -217,6 +226,7 @@ void Fvisual::Copy(dxRender_Visual* pSrc)
     PCOPY(p_rm_Vertices);
     if (p_rm_Vertices)
         p_rm_Vertices->AddRef();
+    // Copies the CPU replicas.
     PCOPY(cpuVertices);
     PCOPY(cpuIndices);
     PCOPY(vBase);
@@ -230,6 +240,7 @@ void Fvisual::Copy(dxRender_Visual* pSrc)
     PCOPY(dwPrimitives);
 
     PCOPY(m_fast);
+    // Copies the geometry identities.
     PCOPY(lv_normal);
     PCOPY(lv_fast);
 }

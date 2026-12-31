@@ -39,6 +39,7 @@ extern float ps_r__LOD_k;
 using namespace R_dsgraph;
 
 #if defined(RENDER) && defined(R_R4) && RENDER == R_R4
+// Harvests one normal item into the live static stream.
 void levelLiveConsiderItem(const _NormalItem& item, u32 pass)
 {
     if (!item.pVisual)
@@ -76,6 +77,7 @@ void levelLiveConsiderItem(const _NormalItem& item, u32 pass)
     level_live_bridge::consider(candidate);
 }
 
+// Harvests one progressive item into the live LOD stream.
 void levelLiveConsiderProgressive(const _NormalItem& item)
 {
     if (!item.pVisual)
@@ -245,7 +247,7 @@ float levelLiveStaticMaterial(SPass* pass)
 }
 
 namespace {
-// [N6 M1] -level_rigid producer, one pass-0 dynamic item of the immediate view.
+// -level_rigid producer, one pass-0 dynamic item of the immediate view.
 // The candidate is classified by the actual visual type and render mode, never
 // by its name. Only the CPU replicas kept by the loader are read: the whole
 // local-space single-bone vertex block and the duplicated u16 index buffer.
@@ -379,7 +381,7 @@ void levelRigidConsiderItem(const _MatrixItem& item, float lod)
     level_rigid_bridge::consider(candidate);
 }
 
-// [N6 M2] -level_skin producer, one pass-0 dynamic item of the immediate view.
+// -level_skin producer, one pass-0 dynamic item of the immediate view.
 // Offers exactly the non-RM_SINGLE skeletons of the same M1 selection: same
 // type test, same render-mode test, same CPU replicas, and the same index
 // window CSkeletonX::_Render passes for this LOD. RM_SINGLE parts stay with the
@@ -642,7 +644,7 @@ void R_dsgraph_structure::r_dsgraph_render_graph_static(const u32 _priority, con
                     }
 
 
-                    // N7 M1 deferred: one L_material word per draw this group
+                    // Deferred: one L_material word per draw this group
                     // just accepted, only when the accepted range is nonempty
                     // and the -level_deferred arm is live. Read-only SPass
                     // inspection before the native bypass; a failure or a
@@ -655,7 +657,7 @@ void R_dsgraph_structure::r_dsgraph_render_graph_static(const u32 _priority, con
                             level_live_bridge::considerStaticMaterial(staticMaterialFirst, material);
                     }
 
-                    // N7 M1 deferred gloss: one gloss binding per draw this
+                    // Deferred gloss: one gloss binding per draw this
                     // group just accepted, from this group's own SPass through
                     // level_gloss_loader::bind, alongside the material words
                     // above. Same arm, same accepted range; an unknown PS, a
@@ -802,7 +804,7 @@ unsigned gameplayObjectId(IRenderable* p) {
 #endif
 
 #if defined(RENDER) && defined(R_R4) && RENDER == R_R4
-// [N7 M1 D] -level_deferred animated model producer, one accepted dynamic
+// -level_deferred animated model producer, one accepted dynamic
 // draw. Grown around the rigid/skin consider calls on the actual priority-0
 // pass-0 harvest, after the existing update_smooth and before the native
 // continue: consumes the actual group SPass, the item visual and
@@ -825,7 +827,7 @@ void levelModelFail(SPass* pass, const char* token)
     level_live_bridge::fail(token);
 }
 
-// Interactive material fallback by GPT-6.3 Astra (Codex). Geometry is
+// Interactive material fallback. Geometry is
 // collected just before its binding, with no history update until commit.
 // Never pop an earlier draw or continue with an inconsistent counter.
 template<class State>
@@ -844,6 +846,7 @@ void levelModelBindingRejected(const char* family, SPass* pass, const char* erro
         vs ? vs->cName.c_str() : nullptr, ps ? ps->cName.c_str() : nullptr);
 }
 
+// Deferred animated-model consider for one dynamic draw: exactly one accepted rigid or skin draw consumes it.
 void levelModelConsiderDynamic(SPass* pass, const _MatrixItem& item, size_t rigidBefore, size_t skinBefore,
     float harvestLod)
 {
@@ -932,7 +935,7 @@ void levelModelConsiderDynamic(SPass* pass, const _MatrixItem& item, size_t rigi
 void R_dsgraph_structure::r_dsgraph_render_graph_dynamic(u32 _priority)
 {
 #if defined(RENDER) && defined(R_R4) && RENDER == R_R4
-    // [N6 M1] rigid producer. The harvest reads the same sorted list this loop
+    // Rigid producer. The harvest reads the same sorted list this loop
     // renders, in the same order, at priority 0, pass 0, phase NORMAL on the
     // immediate context. Native rigid mode renders nothing here: every D3D11
     // call of this graph, state sets included, is skipped and only the list is
@@ -946,7 +949,7 @@ void R_dsgraph_structure::r_dsgraph_render_graph_dynamic(u32 _priority)
                               level_rigid_bridge::requested();
     const bool nativeRigid = rigidRequest && level_rigid_bridge::native();
     const bool rigidLeaf = rigidRequest && level_rigid_bridge::control();
-    // [N6 M1 pilot] Reference recording: the rigid view (R4 control and
+    // Reference recording: the rigid view (R4 control and
     // native alike) walks the dynamic pass maps in stable first-insertion
     // order instead of SPass* order, so both sides render the same group
     // sequence. Every other mode keeps the map order below.
@@ -1011,7 +1014,7 @@ void R_dsgraph_structure::r_dsgraph_render_graph_dynamic(u32 _priority)
 
                 const mapMatrixItems& items = it.second;
                 // Keep per-object CPU updates even when an interactive material
-                // is outside the native preview. By GPT-6.3 Astra (Codex).
+                // is outside the native preview.
                 bool collectGroup = harvestPass;
 #if defined(RENDER) && defined(R_R4) && RENDER == R_R4
                 if (harvestPass && nativeRigid && level_lighting_bridge::state().deferred &&
@@ -1034,7 +1037,7 @@ void R_dsgraph_structure::r_dsgraph_render_graph_dynamic(u32 _priority)
                     }
 #endif
 #if defined(RENDER) && defined(R_R4) && RENDER == R_R4
-                    // [N6 M2 corrective experiment] The control path below calls
+                    // The control path below calls
                     // CRender::apply_object (r4.h) for this item and every pass;
                     // on a main-phase item that runs CROS_impl::update_smooth(O).
                     // smart_update -> update -> calc_sun_value ->
@@ -1058,7 +1061,7 @@ void R_dsgraph_structure::r_dsgraph_render_graph_dynamic(u32 _priority)
                         }
                     }
 #endif
-                    // [N7 M1 D] deferred animated models: one binding per draw
+                    // Deferred animated models: one binding per draw
                     // the rigid/skin producers just accepted above, after the
                     // existing update_smooth and before the native continue.
                     if (collectGroup)
@@ -1106,7 +1109,7 @@ void R_dsgraph_structure::r_dsgraph_render_graph_dynamic(u32 _priority)
                         else
                             r4casters::dynamicLeaf(context_id, dynBegin);
                     }
-                    // [N6 M1] independent issue observer bracket, pass 0 only.
+                    // Independent issue observer bracket, pass 0 only.
                     if (rigidLeaf)
                         r4rigid::leaf(item.pObject, item.pVisual);
 #endif
@@ -1333,7 +1336,7 @@ void render_large_map(const u32 context_id, mapSortedLarge_T& map)
 #if defined(RENDER) && defined(R_R4) && RENDER == R_R4
 extern bool Is3dssZoomed;
 namespace {
-// [N6 M3] -level_hands producer, one item of the immediate main mapHUD in its
+// -level_hands producer, one item of the immediate main mapHUD in its
 // real traverse_left_right order. Only a hardware skinned CSkeletonX part whose
 // IKinematics parent is a live player hand (levelHandSlot slot 1/2 with a
 // nonzero pair lifetime) belongs to the hands stream; every other HUD item,
@@ -1634,7 +1637,7 @@ bool levelEquipmentFail(const char* token)
     return false;
 }
 
-// [N7 M4] -level_fx primary HUD equipment producer, one item of the same
+// Primary HUD equipment producer, one item of the same
 // immediate main mapHUD in its real traverse_left_right order, visited only
 // when the hands accept above declined the item. The leaf belongs to the
 // equipment stream exactly when its skeleton parent is the registered primary
@@ -1685,7 +1688,7 @@ bool levelEquipmentAcceptItem(const R_dsgraph::mapSorted_T::value_type& item, bo
     if (slot != 1u || lifetime == 0)
         return refuse("equipment_identity_malformed");
 
-    // Preview fallback by GPT-6.3 Astra (Codex). Decline the complete
+    // Preview fallback. Decline the complete
     // item before lifetime, offer, geometry or binding state changes.
     const auto unsupported = [V, &refuse](level_preview::Issue issue, const char* reason,
                                  const char* vs = nullptr, const char* ps = nullptr) {
@@ -1742,7 +1745,7 @@ bool levelEquipmentAcceptItem(const R_dsgraph::mapSorted_T::value_type& item, bo
         return refuse("equipment_vs_missing");
     const SHS* hs = pass->hs._get();
     const SDS* ds = pass->ds._get();
-    // OGSR first-person model materials by GPT-6.3 Astra (Codex).
+    // OGSR first-person model materials.
     const unsigned weights = rigid ? 1u : skeleton->skinInfluences();
     if (weights < 1u || weights > 4u)
         return refuse("equipment_influences_unsupported");
@@ -1981,7 +1984,7 @@ void levelHandsCpuOnly(const R_dsgraph::mapSorted_T::value_type& item)
     }
 }
 
-// [N7 M1 D] -level_deferred animated hands producer, one accepted main-hand
+// -level_deferred animated hands producer, one accepted main-hand
 // draw. The accept above already validated the part and appended it to the
 // hands stream, and the CpuOnly replay just ran, so this consumes the real
 // item.second.se pass-0 SPass and item.second.pObject->renderable.pROS with
@@ -2044,7 +2047,7 @@ void levelModelConsiderHands(const R_dsgraph::mapSorted_T::value_type& item)
         levelModelFail(pass, "model_draw_limit");
 }
 
-// [N7 M4] deferred HUD equipment surface producer, one accepted primary
+// Deferred HUD equipment surface producer, one accepted primary
 // attachment draw. The accept above already validated the leaf and appended
 // it to the equipment stream, and the CpuOnly replay just ran, so this
 // consumes the real item.second.se pass-0 SPass and
@@ -2118,6 +2121,7 @@ void levelModelConsiderEquipment(const R_dsgraph::mapSorted_T::value_type& item)
         level_equipment_bridge::fail("equipment_draw_limit");
 }
 
+// Native hand harvest for one mapHUD item; declined leaves fall through to equipment.
 void levelHandsItemNative(u32, const R_dsgraph::mapSorted_T::value_type& item)
 {
     if (!level_hands_bridge::collecting())
@@ -2131,7 +2135,7 @@ void levelHandsItemNative(u32, const R_dsgraph::mapSorted_T::value_type& item)
             levelHandsCpuOnly(item);
             return;
         }
-        // [N7 M4] primary HUD equipment: a leaf the hands accept declined may
+        // Primary HUD equipment: a leaf the hands accept declined may
         // still be a registered attachment child; the equipment producer owns
         // it or fails the view loudly, then replays the same CPU side effect
         // and harvests one Hud binding at the accepted boundary.
@@ -2146,11 +2150,12 @@ void levelHandsItemNative(u32, const R_dsgraph::mapSorted_T::value_type& item)
         return;
     }
     levelHandsCpuOnly(item);
-    // [N7 M1 D] deferred animated models: one binding for this accepted hand
+    // Deferred animated models: one binding for this accepted hand
     // draw, after the lighting replay above.
     levelModelConsiderHands(item);
 }
 
+// R4 opaque-control hand draw for one mapHUD item inside the frozen r4hands bracket.
 void levelHandsItemDraw(u32 context_id, const R_dsgraph::mapSorted_T::value_type& item)
 {
     if (!level_hands_bridge::collecting())
@@ -2173,6 +2178,7 @@ void levelHandsItemDraw(u32 context_id, const R_dsgraph::mapSorted_T::value_type
 }
 } // namespace
 
+// Closes the main-view hand harvest at the end of dynamic rendering.
 void level_hands_bridge::onMainDynamicEnd(R_dsgraph_structure& dsgraph, bool draw)
 {
     if (!level_hands_bridge::enabled())
@@ -2191,7 +2197,7 @@ void level_hands_bridge::onMainDynamicEnd(R_dsgraph_structure& dsgraph, bool dra
     // before any draw and installed in the view by prepare().
     if (!level_hands_bridge::beginMain(Device.dwFrame, &Device.mFullTransform_hud.m[0][0]))
         return;
-    // [N7 M4] primary HUD equipment: the equipment view opens at the same
+    // Primary HUD equipment: the equipment view opens at the same
     // boundary only when the exact -level_fx arm is live and this frame will
     // actually carry the shadow/wallmark streams, so no producer work - ROS
     // replay, image resolves, mesh cache entries - is done only to be

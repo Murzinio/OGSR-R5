@@ -48,6 +48,7 @@ void _VertexStream::Destroy()
 {
     HW.stats_manager.decrement_stats_vb(pVB);
     _RELEASE(pVB);
+    // Frees the CPU replica, if any.
     xr_free(mCpu);
     _clear();
 }
@@ -89,6 +90,7 @@ void* _VertexStream::Lock(u32 vl_Count, u32 Stride, u32& vOffset)
         mDiscardID++;
 
         if (HW.noLegacy)
+            // The CPU replica stands in for the mapped buffer.
             MappedSubRes.pData = mCpu;
         else
             HW.get_context(CHW::IMM_CTX_ID)->Map(pVB, 0, D3D_MAP_WRITE_DISCARD, 0, &MappedSubRes);
@@ -103,6 +105,7 @@ void* _VertexStream::Lock(u32 vl_Count, u32 Stride, u32& vOffset)
         vOffset = vl_mPosition;
 
         if (HW.noLegacy)
+            // The CPU replica stands in for the mapped buffer.
             MappedSubRes.pData = mCpu;
         else
             HW.get_context(CHW::IMM_CTX_ID)->Map(pVB, 0, D3D_MAP_WRITE_NO_OVERWRITE, 0, &MappedSubRes);
@@ -124,6 +127,8 @@ void _VertexStream::Unlock(u32 Count, u32 Stride)
 #endif
     mPosition += Count * Stride;
 
+    // Nothing to unmap or verify on the CPU path.
+    // Nothing to unmap or verify on the CPU path.
     if (HW.noLegacy)
         return;
 
@@ -194,6 +199,7 @@ void _IndexStream::Destroy()
 {
     HW.stats_manager.decrement_stats_ib(pIB);
     _RELEASE(pIB);
+    // Frees the CPU replica, if any.
     xr_free(mCpu);
     _clear();
 }
@@ -228,6 +234,7 @@ u16* _IndexStream::Lock(u32 Count, u32& vOffset)
 
     const D3D_MAP MapMode = (dwFlags == LOCKFLAGS_APPEND) ? D3D_MAP_WRITE_NO_OVERWRITE : D3D_MAP_WRITE_DISCARD;
     if (HW.noLegacy)
+        // The CPU replica stands in for the mapped buffer.
         MappedSubRes.pData = mCpu;
     else
         HW.get_context(CHW::IMM_CTX_ID)->Map(pIB, 0, MapMode, 0, &MappedSubRes);
@@ -245,6 +252,8 @@ void _IndexStream::Unlock(u32 RealCount)
 {
     PGO(Msg("PGO:IB_UNLOCK:%d", RealCount));
     mPosition += RealCount;
+    // Nothing to unmap or verify on the CPU path.
+    // Nothing to unmap or verify on the CPU path.
     if (HW.noLegacy)
         return;
     VERIFY(pIB);

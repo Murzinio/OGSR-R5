@@ -324,7 +324,7 @@ void CRender::Render()
         }
     } visFlush{*this};
     const bool liveStatic = r5::liveStaticMode();
-    // N6 M1 opaque control (diagnostic only): exact-flag R4 path that issues
+    // Opaque control (diagnostic only): exact-flag R4 path that issues
     // the real priority-0 opaque work and returns before light_waiter.wait().
     // Render-time gate: reports a misconfigured request loudly, once.
     const bool opaqueControl = level_opaque_control::checkRender();
@@ -392,7 +392,7 @@ void CRender::Render()
         // Live static traversal leaves lstLODs in traversal order for meadow.
         // calculate_static does not start the R4 preparation task in this mode.
 
-        // N7 M2 sun (D) SPLIT, early half: on an armed deferred view (loading
+        // Sun SPLIT, early half: on an armed deferred view (loading
         // or playback, boot identity skipped) join the dynamic dependencies
         // as the early72 pilot did, then run the real r_sun.init/calculate
         // once on this thread, never run/sync/render/flush. Loading preplay
@@ -400,7 +400,6 @@ void CRender::Render()
         // calculated contexts alive in splitSun until the original harvest
         // site below. Unarmed runs never enter. No beginGBuffer or camera
         // work moves here.
-        // Split after the early72 pilot by Muse Spark (Meta MSL, T3 Code).
         step.next("r_sun_prepare");
         level_shadow_bridge::SplitSun splitSun(*this, r_sun);
         {
@@ -416,7 +415,7 @@ void CRender::Render()
                 if (update_sectors_awaiter.valid())
                     update_sectors_awaiter.wait();
                 splitSun.prepare(sunPlay);
-                // N7 M4 meadow grass (D): on a loading preplay view under the
+                // Meadow grass: on a loading preplay view under the
                 // exact -level_fx arm, reconcile the sibling's pending async
                 // grass load only - no stream, no harvest. Playback and
                 // unarmed runs never enter.
@@ -431,7 +430,7 @@ void CRender::Render()
         r_main.wait_dynamic();
 
         step.next("r_lights");
-        // N7 M1 lighting: the armed native view exports the real light package
+        // Lighting: the armed native view exports the real light package
         // exactly once per view, synchronously on this thread after the
         // dynamic wait and before the static graph - no new async worker, no
         // D3D11 submission and no occlusion query. The candidates join the
@@ -447,7 +446,7 @@ void CRender::Render()
             dsgraph.r_dsgraph_render_graph_static(0);
         }
 
-        // N6 M1 rigid: the same view also harvests its pass-0 dynamic list in
+        // Rigid: the same view also harvests its pass-0 dynamic list in
         // the original order, without issuing any D3D11 call. The stream joins
         // the view inside level_live_bridge::commit, which dispatches it. The
         // graph is only entered after the producer opened the view, so a
@@ -457,7 +456,7 @@ void CRender::Render()
             dsgraph.r_dsgraph_render_graph_dynamic(0);
 
         step.next("r_hands");
-        // N6 M3 hands: main view only, at the end of that same immediate
+        // Hands: main view only, at the end of that same immediate
         // priority-0 normal dynamic traversal and before the view commit. The
         // native path issues no D3D11 call here: it harvests the frame's main
         // mapHUD and replays only the CPU-observable side effects of the hand
@@ -466,7 +465,7 @@ void CRender::Render()
             level_hands_bridge::onMainDynamicEnd(dsgraph, false);
 
         step.next("r_sun_consume");
-        // N7 M2 sun (D) SPLIT, late half at the original harvest site: armed
+        // Sun SPLIT, late half at the original harvest site: armed
         // playback views consume the early-calculated cascade graphs kept
         // alive in splitSun, walking them exactly like the late harvest did
         // (actual palettes and rigid bone transforms are fetched here, fresh;
@@ -490,7 +489,7 @@ void CRender::Render()
         }
 
         step.next("r_harvest");
-        // N7 M4 fx wallmarks (D): on the exact -level_fx arm, passively
+        // FX wallmarks: on the exact -level_fx arm, passively
         // harvest this view's immediate mapWmark in its real front-to-back
         // order after the sun consume and before this commit - strictly
         // read-only, nothing is cleared or rendered here. The stream joins
@@ -498,7 +497,7 @@ void CRender::Render()
         // enter this gate and keep the original behavior.
         if (level_lighting_bridge::fx() && sunArg != nullptr)
             level_wallmark_bridge::harvest(dsgraph, sunInput);
-        // N8 M3: engine wallmarks, native-only. R4 ages them inside Render,
+        // Engine wallmarks, native-only. R4 ages them inside Render,
         // which this path never reaches.
         if (HW.nativeOnly && Wallmarks)
             level_dynamic_wallmark_bridge::harvest(
@@ -507,7 +506,7 @@ void CRender::Render()
             level_particle_bridge::harvest(dsgraph, sunInput);
         if (level_lighting_bridge::fx() && sunArg != nullptr)
             level_forward_bridge::harvest(dsgraph, sunInput);
-        // N7 M4 emissive (D): on the exact -level_fx arm, passively harvest
+        // Emissive: on the exact -level_fx arm, passively harvest
         // this view's immediate mapEmissive in its real front-to-back order
         // after the forward harvest and before this commit - strictly
         // read-only, nothing is cleared or rendered here. The stream joins
@@ -520,7 +519,7 @@ void CRender::Render()
                 emitPlayIdx < 0 ? level_live::kUnavailablePlay : static_cast<uint32_t>(emitPlayIdx);
             level_emissive_bridge::harvest(dsgraph, sunInput, Device.dwFrame, emitPlay, m_bRenderingPipScope);
         }
-        // N7 M4 transparent (D): on the exact -level_fx arm, passively
+        // Transparent: on the exact -level_fx arm, passively
         // harvest this view's immediate mapSorted and mapDistort in their
         // real render order after the emissive harvest and before this
         // commit - strictly read-only, nothing is cleared or rendered here.
@@ -533,7 +532,7 @@ void CRender::Render()
                 transPlayIdx < 0 ? level_live::kUnavailablePlay : static_cast<uint32_t>(transPlayIdx);
             level_transparent_bridge::harvest(dsgraph, sunInput, Device.dwFrame, transPlay, m_bRenderingPipScope);
         }
-        // N7 M4 meadow (D): on the exact -level_fx arm, passively harvest
+        // Meadow: on the exact -level_fx arm, passively harvest
         // this view's live lstLODs plus the sibling grass batches after the
         // transparent harvest and before this commit - strictly read-only,
         // nothing is cleared or rendered here. The stream joins the view
@@ -556,7 +555,7 @@ void CRender::Render()
                 Device.dwFrame, wetPlay, m_bRenderingPipScope);
         }
         step.next("r_local_lights");
-        // N7 M4 local lights (D): on the exact -level_fx arm, harvest one
+        // Local lights: on the exact -level_fx arm, harvest one
         // volume per shadowed local light of this view after the meadow
         // harvest and before this commit. The harvest calls the CPU light
         // optimization (optimize_smap_size) and the shadow-graph build
@@ -692,7 +691,7 @@ void CRender::Render()
             if (opaqueControl)
             {
                 r_main.wait_dynamic();
-                // N7 M1 lighting: the armed control view exports the real
+                // Lighting: the armed control view exports the real
                 // light package exactly once per view, synchronously after
                 // the dynamic wait and before the static graph, exactly like
                 // the native path - no new async worker, no D3D11 submission
@@ -717,7 +716,7 @@ void CRender::Render()
             const int64_t liveSector = last_sector_id == IRender_Sector::INVALID_SECTOR_ID
                 ? level_live::kUnknownSector
                 : static_cast<int64_t>(last_sector_id);
-            // N6 M1 rigid control: the rigid stream is harvested from the same
+            // Rigid control: the rigid stream is harvested from the same
             // view's dynamic graph, so the live view is committed after it.
             // Without the switch this stays the original order.
             const bool rigidArmed = level_rigid_bridge::control() && level_live_bridge::collecting();
@@ -745,7 +744,7 @@ void CRender::Render()
             if (rigidView)
                 r4rigid::end();
             r4draw::endGraph();
-            // N6 M3 hands: opaque control only, main view only, at the end of
+            // Hands: opaque control only, main view only, at the end of
             // that same immediate priority-0 normal dynamic traversal (after
             // r4rigid::end and r4draw::endGraph) and before the view commit.
             // The real hand leaves of this frame's mapHUD are issued here under

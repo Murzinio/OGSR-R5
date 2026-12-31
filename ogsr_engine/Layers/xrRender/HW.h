@@ -55,6 +55,7 @@ public:
     void ApplyBorderlessFullscreen();
     void ApplyWindowedMode();
 
+    // Immediate-context accessor (defined out of line).
     ID3D11DeviceContext* get_context(u32 context_id) const;
 
     bool ThisInstanceIsGlobal() const;
@@ -63,8 +64,11 @@ public:
     void WaitOnSwapChain();
     void OnPresent() { m_swapchain_waited = false; }
 
+    // Back-buffer surface for the swap-chain handoff.
     HRESULT AcquireBackBufferSurface(ID3D11Texture2D** ppSurface);
+    // Presents the swap chain with the requested sync interval and flags.
     void PresentSwapChain(u32 syncInterval, u32 flags);
+    // Resizes the swap-chain buffers to the given size.
     void ResizeSwapChainBuffers(u32 width, u32 height);
 
 private:

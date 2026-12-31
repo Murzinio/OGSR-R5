@@ -43,6 +43,7 @@ public:
 // Create Quad-IB
 void CRender::CreateQuadIB()
 {
+    // Audits one allocated quad index buffer.
     r5_audit::count(r5_audit::Id::Quad);
     if (HW.noLegacy) // the indices stay in CPU memory (IndexBuffer), QuadIB stays null
         return;
@@ -65,6 +66,8 @@ void CRender::CreateQuadIB()
 void CBackend::OnDeviceCreate()
 {
 #ifdef TRACY_ENABLE
+    // No D3D11 annotation under no-legacy.
+    // No D3D11 annotation under no-legacy.
     if (!HW.noLegacy)
         HW.get_context(context_id)->QueryInterface(IID_PPV_ARGS(&pAnnotation));
 #endif

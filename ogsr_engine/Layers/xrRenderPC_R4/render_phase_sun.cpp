@@ -45,6 +45,7 @@ void render_sun::init()
         ctx_id = RImplementation.alloc_context();
     }
 
+    // Records the cascade contexts for the caster inventory.
     if (r4draw::selected(Device.dwFrame))
         for (unsigned cascade = 0; cascade < R__NUM_SUN_CASCADES; ++cascade)
             r4casters::prepare(Device.dwFrame, RImplementation.IsRenderingPipScope(), cascade, contexts_ids[cascade]);
@@ -247,6 +248,7 @@ void render_sun::calculate()
         {
             dsgraph.phase = CRender::PHASE_SMAP;
             dsgraph.r_pmask(true, false);
+            // Labels the shadow walk for the digest.
             if (visdigest::mode())
                 std::snprintf(dsgraph.vis_shadow.label, sizeof(dsgraph.vis_shadow.label), "sun%u", cascade_ind);
 
@@ -275,6 +277,7 @@ void render_sun::calculate()
     }
 }
 
+// Per-cascade rendered flags for the attachment dumps.
 namespace { bool r4attach_sun_rendered[R__NUM_SUN_CASCADES] = {}; }
 constexpr const char* gpu_zone_sun[]{"SUN_CASCADE_0", "SUN_CASCADE_1", "SUN_CASCADE_2"};
 
@@ -322,6 +325,7 @@ void render_sun::render()
                     RImplementation.Details->Render(dsgraph.cmd_list, true);
                 }
             }
+            // Seals the twin capture after the cascade graph.
             if (twin) r4twin::seal(dsgraph.cmd_list.context_id);
         }
     };
@@ -378,6 +382,7 @@ void render_sun::flush()
 void render_sun::accumulate_cascade(u32 cascade_ind)
 {
     auto& dsgraph = RImplementation.get_context(contexts_ids[cascade_ind]);
+    // Notes the accumulation for the caster inventory.
     r4casters::accumulation(contexts_ids[cascade_ind]);
 
     // copy stats

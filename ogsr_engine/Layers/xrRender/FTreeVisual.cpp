@@ -52,6 +52,7 @@ void FTreeVisual::Load(const char* N, IReader* data, u32 dwFlags)
         p_rm_Vertices = RImplementation.getVB(ID);
         if (p_rm_Vertices) // null under no-legacy
             p_rm_Vertices->AddRef();
+        // Container identity for the tree inventory.
         tree_geom.vbId = ID;
 
         // indices
@@ -72,6 +73,7 @@ void FTreeVisual::Load(const char* N, IReader* data, u32 dwFlags)
         if (p_rm_Indices) // null under no-legacy
             p_rm_Indices->AddRef();
 
+        // Base ranges for the tree inventory.
         tree_geom.valid = true;
         tree_geom.vBase = vBase;
         tree_geom.vCount = vCount;
@@ -230,6 +232,7 @@ void FTreeVisual::DoRenderInstanced(CBackend& cmd_list, const xr_vector<FloraVer
     //Msg("--[%s] rendered [%u] trees", __FUNCTION__, flora_count);
 #if defined(RENDER) && defined(R_R4) && RENDER == R_R4
     if (r4pass::active() && r4level::active)
+        // Observe-only foliage record for the tree inventory.
         treeInvEmit(*this, cmd_list.context_id, data, countV, startI, PC);
 #endif
 }
@@ -260,6 +263,7 @@ void FTreeVisual::Copy(dxRender_Visual* pSrc)
     PCOPY(dwPrimitives);
 
     PCOPY(tree_data);
+    // Copies the container identity.
     PCOPY(tree_geom);
     for (u32 id = 0; id < R__NUM_CONTEXTS; ++id)
         PCOPY(crc[id]);
@@ -322,6 +326,7 @@ void FTreeVisual_PM::Load(const char* N, IReader* data, u32 dwFlags)
 
         pSWI = RImplementation.getSWI(ID);
         if (pSWI)
+            // Selected-window count for the tree inventory.
             tree_geom.lodCount = pSWI->count;
     }
 }

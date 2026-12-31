@@ -901,6 +901,7 @@ void CRenderTarget::DestroyFSR()
 void CRenderTarget::ResetTemporalHistory()
 {
     m_resetTemporalHistory = true;
+    // Native-only keeps no upscaler history.
     if (HW.nativeOnly)
         return;
     NGXWrapper.RequestHistoryReset();
@@ -985,6 +986,7 @@ bool CRenderTarget::PhaseAA(CBackend& cmd_list)
         case SMAA: ProcessSMAA(cmd_list); break;
     }
 
+    // Opt-in attachment dump of the AA output and history.
     const bool dump = r4dump::selected();
     if (dump)
     {

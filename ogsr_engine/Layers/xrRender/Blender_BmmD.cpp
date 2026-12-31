@@ -102,7 +102,7 @@ void CBlender_BmmD::Compile(CBlender_Compile& C)
         string256 mask;
         strconcat(sizeof(mask), mask, C.L_textures[0].c_str(), "_mask");
 
-        // GPT-6.3 Astra (Codex). Native interactive harvest reads pass zero.
+        // Native interactive harvest reads pass zero.
         // Finish it below, once all terrain channels and state are bound.
         // Preserve the original two-pass graph for R4 and reference runs.
         uber_deffer(C, true, "terrain", "terrain_high", false, oT2_Name[0] ? oT2_Name : nullptr, level_interactive::terrainHigh());

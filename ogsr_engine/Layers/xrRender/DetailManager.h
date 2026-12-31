@@ -8,7 +8,7 @@
 #include "detailmodel.h"
 #include "../../Include/level_meadow.h"
 
-// N7 meadow grass CPU harvest (R4-only producer in
+// Meadow grass CPU harvest (R4-only producer in
 // xrRenderPC_R4/level_grass_bridge.h): narrow fence and visibility access
 // for its join/harvest only. Declarations only; no layout change. The
 // forward declaration keeps the global (ECORE_API) class: an elaborated
@@ -170,7 +170,7 @@ public:
     bool need_init{};
 
 public:
-    // N7 meadow join/harvest fence: narrow friend, no layout change.
+    // Meadow join/harvest fence: narrow friend, no layout change.
     friend bool level_grass_bridge::harvest(
         ::CDetailManager* manager, bool pip, std::uint32_t windImage, level_meadow::Stream& stream) noexcept;
     friend bool level_grass_bridge::join(::CDetailManager* manager) noexcept;

@@ -27,13 +27,13 @@ void dxFontRender::RenderFragment(CGameFont& owner, u32& i, bool shadow_mode, fl
 {
     // fill vertices
 
-    // N6 M4 D: one collector check per font batch. Shadow and foreground are
+    // One collector check per font batch. Shadow and foreground are
     // separate fragments and therefore separate portable draws in issue order.
     level_ui_collect::begin_font(shadow_mode);
 
     // lock AGP memory
     u32 vOffset = 0;
-    // 2E: capture only while the native presenter collects (no D3D11 issue).
+    // Capture only while the native presenter collects (no D3D11 issue).
     const bool captureOnly = level_ui_tap::collecting();
     static xr_vector<FVF::TL> scratch;
     FVF::TL* v;
@@ -118,7 +118,7 @@ void dxFontRender::RenderFragment(CGameFont& owner, u32& i, bool shadow_mode, fl
                     const float tu = (l.x / owner.vTS.x);
                     const float tv = (l.y / owner.vTS.y);
 
-                    // N6 M4 D: mirror the exact v->set arguments before the
+                    // Mirror the exact v->set arguments before the
                     // mapped writes; QuadIB order (0,1,2,3,2,1) is applied at
                     // submission. Inert unless the collector is armed.
                     level_ui_collect::push_font_vertex(X, Y2, clr2, tu, tv + owner.fTCHeight);
@@ -159,7 +159,7 @@ void dxFontRender::RenderFragment(CGameFont& owner, u32& i, bool shadow_mode, fl
             RCache.Render(D3DPT_TRIANGLELIST, vOffset, 0, vCount, 0, vCount / 2);
         }
 
-        // N6 M4 D: submit right after the real issue. The font role comes from
+        // Submit right after the real issue. The font role comes from
         // the actual pixel shader of the font element, never from a shader name
         // guess; the atlas is the active texture at issue.
         if (level_ui_collect::font_active())

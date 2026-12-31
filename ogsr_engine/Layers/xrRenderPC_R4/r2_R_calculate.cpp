@@ -442,7 +442,7 @@ void CRender::Calculate()
 
     o.distortion = o.distortion_enabled;
 
-    // N7 M1: armed -level_light_inputs views pin their own sun update here,
+    // Armed -level_light_inputs views pin their own sun update here,
     // exactly once per view and ahead of the early returns, because both the
     // native live and the opaque control mode skip the regular UpdateSun
     // below. The gate is dead for every unarmed run and for the full R4 path,
@@ -457,7 +457,7 @@ void CRender::Calculate()
     g_pGamePersistent->GrassBendersFrame();
 
     const bool liveStatic = r5::liveStaticMode();
-    // N6 M1 opaque control mirrors the native live task selection: no
+    // Opaque control mirrors the native live task selection: no
     // Details, no ExportLights, no rain/environment/shadow workers.
     const bool opaqueControl = level_opaque_control::active();
     if (!liveStatic && !opaqueControl)
