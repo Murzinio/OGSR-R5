@@ -1,8 +1,7 @@
 #pragma once
 // A bounded cache of shared immutable images that evicts the least recently used image nobody
-// else holds (pre-freeze review R03: a weather cycle names more skies than the bounds). An
-// image a view still holds is never evicted. Std only; tests/test_level_image_cache.cpp.
-// Author: Claude Sonnet 5.6 (claude-sonnet-5-6, Claude Code).
+// else holds; a weather cycle can name more skies than the bounds. An image a view still
+// holds is never evicted. Std only; tests/test_level_image_cache.cpp.
 #include <cstddef>
 #include <cstdint>
 #include <iterator>
@@ -17,8 +16,10 @@ namespace level_image_cache
 template <class Key, class Value, class Hash = std::hash<Key>> class Cache
 {
 public:
+    // Bounds are entry count and payload bytes.
     Cache(std::size_t maxEntries, std::uint64_t maxBytes) : maxEntries_(maxEntries), maxBytes_(maxBytes) {}
 
+    // The value, marked as used now. Null when the key is not stored.
     std::shared_ptr<const Value> find(const Key& key)
     {
         const auto it = map_.find(key);
@@ -54,8 +55,10 @@ public:
         return shared;
     }
 
+    // Entry count and payload bytes currently stored.
     std::size_t size() const { return map_.size(); }
     std::uint64_t bytes() const { return bytes_; }
+    // Drops every entry.
     void clear()
     {
         map_.clear();
@@ -63,6 +66,7 @@ public:
     }
 
 private:
+    // One cached value with its size and last-use stamp.
     struct Entry
     {
         std::shared_ptr<const Value> value;
@@ -76,6 +80,7 @@ private:
 template <class Value> class Lookups
 {
 public:
+    // First use loads and remembers the value; a failure is remembered only when asked.
     template <class Load> std::shared_ptr<const Value> get(const std::string& name, bool rememberFailure, Load&& load)
     {
         if (const auto it = map_.find(name); it != map_.end())
@@ -85,6 +90,7 @@ public:
             map_.emplace(name, value);
         return value;
     }
+    // Drops remembered failures so the next lookup retries them.
     void forgetFailures()
     {
         for (auto it = map_.begin(); it != map_.end();)

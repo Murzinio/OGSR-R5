@@ -2,11 +2,11 @@
 // Which file a model or frame texture name loads, as CRender::texture_load decides it
 // (dx10Texture.cpp:25-39). Std only: level_model_images::resolve asks it, and
 // tests/test_level_texture_choice.cpp tests it.
-// Author: Claude Sonnet 5.6 (claude-sonnet-5-6, Claude Code).
 #include <string>
 
 namespace level_texture_choice
 {
+// Where a texture file may live.
 enum class Root { Level, Saves, Textures };
 enum class Source
 {
@@ -15,6 +15,7 @@ enum class Source
     Placeholder,       // load `placeholder` in its place
     PlaceholderMissing // the name is the placeholder itself and has no file
 };
+// What to load for a name.
 struct Choice
 {
     Source source;
