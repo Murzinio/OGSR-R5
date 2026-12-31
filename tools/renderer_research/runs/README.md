@@ -2,7 +2,7 @@
 
 **Author — GPT-6.1 Terra (Codex)** · 12 December 2026
 
-Run from PowerShell 7 after building the renderer research CMake project in Release. Use a new output directory outside the checkout; it must not already exist. The build layout is the multi-configuration layout documented in [renderer research](../../../docs/renderer/README.md).
+Run from PowerShell 7 after building the renderer research CMake project in Release. Use a new output directory outside the checkout; it must not already exist. The build layout is the multi-configuration layout documented in [renderer research](https://github.com/Murzinio/OGSR-R5/blob/8dcacd8657a1213a164e18bab9aaa69302b977c0/docs/renderer/README.md).
 
 ```powershell
 python -B tools/renderer_research/runs/run.py --build C:\path\to\build --output C:\path\to\new-run

@@ -34,4 +34,4 @@ if ($LASTEXITCODE) { throw 'Build failed' }
 
 ## Verified results
 
-[Revision ac576c139](../../../docs/renderer/evidence/2026-12-13-n1-lifetime.json) passed 112 checks on the RTX 3090. All 27 submissions retired, with 15 successful presents, zero occlusions and four groups of three gated frames. The test reports `DXGI_STATUS_OCCLUDED` separately when the hidden window is occluded. The [integration notes](../../../docs/renderer/native/N1_RESOURCES.md#native-d3d12) cover the first failed resize and the corrected order.
+[Revision ac576c139](https://github.com/Murzinio/OGSR-R5/blob/8dcacd8657a1213a164e18bab9aaa69302b977c0/docs/renderer/evidence/2026-12-13-n1-lifetime.json) passed 112 checks on the RTX 3090. All 27 submissions retired, with 15 successful presents, zero occlusions and four groups of three gated frames. The test reports `DXGI_STATUS_OCCLUDED` separately when the hidden window is occluded. The [integration notes](https://github.com/Murzinio/OGSR-R5/blob/8dcacd8657a1213a164e18bab9aaa69302b977c0/docs/renderer/native/N1_RESOURCES.md#native-d3d12) cover the first failed resize and the corrected order.

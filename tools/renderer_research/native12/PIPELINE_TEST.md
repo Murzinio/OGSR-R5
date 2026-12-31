@@ -10,7 +10,7 @@ The test checks binding mismatches on hits and misses, bytecode ownership, seman
 
 ## Reproduction
 
-Use PowerShell 7 with the x64 Visual Studio developer environment. Build from the repository root outside the test lock. Set `$out` to the private directory containing the [verified shader pair](../../../docs/renderer/native/N1_RESOURCES.md#reproducing-the-pipeline-inputs). Use a physical GPU.
+Use PowerShell 7 with the x64 Visual Studio developer environment. Build from the repository root outside the test lock. Set `$out` to the private directory containing the [verified shader pair](https://github.com/Murzinio/OGSR-R5/blob/8dcacd8657a1213a164e18bab9aaa69302b977c0/docs/renderer/native/N1_RESOURCES.md#reproducing-the-pipeline-inputs). Use a physical GPU.
 
 ```powershell
 cl /nologo /W4 /WX /DNOMINMAX /std:c++20 /EHsc /Iogsr_engine\Layers\xrRenderDX10 `
@@ -30,6 +30,6 @@ if ($LASTEXITCODE) { throw 'Build failed' }
 
 ## Verified results
 
-[Revision 9f65727b0](../../../docs/renderer/evidence/2026-12-13-n1-pipeline.json) passed 235 checks on the RTX 3090 with the debug layer enabled. Six draws reused three slots and matched both checked colour targets after retirement. The wrong constant and wrong texel produced the predicted differences. The final printed cache counters reflect a reset followed by one new insertion. Errors, warnings and message loss fail the test.
+[Revision 9f65727b0](https://github.com/Murzinio/OGSR-R5/blob/8dcacd8657a1213a164e18bab9aaa69302b977c0/docs/renderer/evidence/2026-12-13-n1-pipeline.json) passed 235 checks on the RTX 3090 with the debug layer enabled. Six draws reused three slots and matched both checked colour targets after retirement. The wrong constant and wrong texel produced the predicted differences. The final printed cache counters reflect a reset followed by one new insertion. Errors, warnings and message loss fail the test.
 
-The [integration notes](../../../docs/renderer/native/N1_RESOURCES.md#standalone-indexed-draw) cover the invalid inputs rejected in the first attempt and the limits of this comparison.
+The [integration notes](https://github.com/Murzinio/OGSR-R5/blob/8dcacd8657a1213a164e18bab9aaa69302b977c0/docs/renderer/native/N1_RESOURCES.md#standalone-indexed-draw) cover the invalid inputs rejected in the first attempt and the limits of this comparison.
