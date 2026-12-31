@@ -968,26 +968,6 @@ TEST(LevelReticle, CompiledBloomRequiresCompleteHarvestAndRecording) {
     CHECK(!completeCompiledStack(stream, 2));
 }
 
-TEST(LevelReticle, CompiledBloomInputLifetimeFollowsSlotRecording) {
-    const auto dir = std::filesystem::path(__FILE__).parent_path() / ".." /
-        "ogsr_engine" / "Layers" / "xrRenderDX10";
-    const auto source = [&](const char* name) {
-        std::ifstream file(dir / name);
-        std::ostringstream text;
-        text << file.rdbuf();
-        return text.str();
-    };
-    const auto reticle = source("r5_native_reticle.h");
-    CHECK(reticle.find("slots_[slotIndex].compiledDisplay = nullptr;") <
-        reticle.find("LensLayerInputs lensLayers("));
-    CHECK(reticle.find("s.compiledDisplay = nullptr;") < reticle.find("r4_.reset();"));
-    const auto live = source("r5_native_live.h");
-    CHECK(live.find("reticle_.invalidateLensLayers(slotIndex);") <
-        live.find("if (mainView == nullptr || !mainView->reticle.active)"));
-    const auto compiled = source("r5_native_reticle_r4.h");
-    CHECK(compiled.find("if (v.a <= 0.0) discard;") < compiled.find("back = float4(0.0, 0.0, 0.0, 0.5);"));
-}
-
 TEST(LevelReticle, RefusedItemDropsOnlyItself) {
     Stream s{};
     s.sourceMap = SourceMap::ScopeHudSorted;

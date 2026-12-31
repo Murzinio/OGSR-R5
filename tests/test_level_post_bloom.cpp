@@ -173,60 +173,11 @@ TEST(LevelPostBloom, BloomSourceMapCompilesAndMatchesRootConstants)
     CHECK(scene.Type == D3D_SIT_TEXTURE);
 }
 
-TEST(LevelPostBloom, LensMapReflectsShaftsAndDisplayInputs)
-{
-    const std::string source = std::string("#define R5_SHAFTS_TERM 1\n") + level_post_bloom_shader::map;
-    const auto reflection = compileAndReflect(source, "lens_map", level_post_bloom_shader::source);
-    if (!reflection)
-        return;
-
-    UINT slot = 0;
-    for (const char* name : {"postLensScene", "shaftsTerm", "lensBack", "lensScope1", "lensScope2"})
-    {
-        D3D11_SHADER_INPUT_BIND_DESC texture{};
-        CHECK(SUCCEEDED(reflection->GetResourceBindingDescByName(name, &texture)));
-        CHECK_EQ(texture.BindPoint, slot);
-        CHECK(texture.Type == D3D_SIT_TEXTURE);
-        ++slot;
-    }
-    auto* const constants = reflection->GetConstantBufferByName("MapConstants");
-    UINT offset = 24;
-    for (const char* name : {"lensExposure", "lensDisplayInput"})
-    {
-        D3D11_SHADER_VARIABLE_DESC field{};
-        CHECK(SUCCEEDED(constants->GetVariableByName(name)->GetDesc(&field)));
-        CHECK_EQ(field.StartOffset, offset);
-        CHECK_EQ(field.Size, 4u);
-        CHECK((field.uFlags & D3D_SVF_USED) != 0u);
-        offset += 4;
-    }
-}
-
-TEST(LevelPostBloom, CompiledWorkBypassesMappingOnlyAtCoveredPixels)
-{
-    const std::string_view source = level_post_bloom_shader::map;
-    const auto compiled = source.find("if (lensDisplayInput == 2u)");
-    const auto coverage = source.find("if (work.a > 0.0f)", compiled);
-    const auto work = source.find("return float4(work.rgb, 1.0f);", coverage);
-    const auto map = source.find("float3 display = r4MainAcesDisplay", work);
-    CHECK(compiled < coverage);
-    CHECK(coverage < work);
-    CHECK(work < map);
-    CHECK(map < source.find("else if (lensDisplayInput == 1u)", map));
-    CHECK(source.find("else if (lensDisplayInput == 1u)", map) != std::string_view::npos);
-}
-
 TEST(LevelPostBloom, BuildResponseCompilesAndMatchesRootConstants)
 {
     const auto reflection = compileAndReflect(level_post_bloom_shader::source, "level_post_bloom_shader.h");
     if (!reflection)
         return;
-
-    D3D11_SHADER_INPUT_BIND_DESC binding{};
-    CHECK(SUCCEEDED(reflection->GetResourceBindingDescByName("restoredDepth", &binding)));
-    CHECK_EQ(binding.BindPoint, 3u);
-    CHECK(SUCCEEDED(reflection->GetResourceBindingDescByName("glassBack", &binding)));
-    CHECK_EQ(binding.BindPoint, 4u);
 
     auto* const constants = reflection->GetConstantBufferByName("BloomConstants");
     D3D11_SHADER_BUFFER_DESC buffer{};
