@@ -1,17 +1,16 @@
 #pragma once
-// N6 M4 portable flat UI display pass (B). Self-contained C++ standard
+// Portable flat UI display pass. Self-contained C++ standard
 // library only: no D3D/DXGI/engine types, no Windows dependency, no path
 // strings and no GPU handles appear in any portable type here. This header
-// is the frozen interface between the collector (H), the native D3D12
-// display pass (A), the D3D11 reference observer (C), the image resolver
-// (G), the CPU issue mirror (D) and the offline checker (E): exactly one
-// authored Frame per device frame, in actual issue order, validated and
-// serialized here.
+// is the frozen interface between the collector, the native display pass,
+// the D3D11 reference observer, the image resolver, the CPU issue mirror
+// and the offline checker: exactly one authored Frame per device frame, in
+// actual issue order, validated and serialized here.
 //
 // All structures are aggregates with zero defaults, so default
 // construction yields zero/empty members and aggregate initialization
-// stays available. The types describe one strictly opt-in diagnostic flat
-// display pass and change no earlier mode.
+// stays available. The types describe one strictly opt-in flat display
+// pass and change no earlier mode.
 //   Role    the six supported UI contributions with fixed values 1..6;
 //           any other stored value is invalid,
 //   Vertex  the 20-byte raw transformed-lighting args the shaders consume:
@@ -67,7 +66,6 @@
 // serialized little endian, host-endianness independent; an empty receipt
 // hashes to the offset basis 0xcbf29ce484222325. The frame identity and
 // flags are not receipt words; they travel in the log row.
-// Author: MiMo-V2.6-Pro (Xiaomi, T3 Code)
 
 #include <algorithm>
 #include <cmath>
@@ -87,6 +85,7 @@ static_assert(sizeof(Vertex) == 20, "level_ui::Vertex must be 20 bytes");
 // R4 draws the UI with anisotropy 16. A sampler may ask for it only on a device that has the
 // samplerAnisotropy feature enabled.
 struct SamplerAnisotropy { bool enable; float max; };
+// Usable anisotropy: 16 when the device enables the feature, 1 otherwise.
 constexpr SamplerAnisotropy samplerAnisotropy(bool deviceFeature) noexcept
 {
     return deviceFeature ? SamplerAnisotropy{true, 16.f} : SamplerAnisotropy{false, 1.f};
@@ -108,11 +107,13 @@ inline constexpr uint64_t kMaxImageBytes = 128ull * 1024ull * 1024ull;
 inline constexpr uint64_t kMaxFrameImageBytes = 256ull * 1024ull * 1024ull;
 inline constexpr uint64_t kMaxNameBytes = 255;
 
+// Mix one byte into the FNV-1a state.
 inline void fnvByte(uint64_t& state, uint8_t b) {
     state ^= static_cast<uint64_t>(b);
     state *= kFnvPrime;
 }
 
+// Mix one word, least significant byte first, into the FNV-1a state.
 inline void fnvU32(uint64_t& state, uint32_t v) {
     fnvByte(state, static_cast<uint8_t>(v & 0xFFu));
     fnvByte(state, static_cast<uint8_t>((v >> 8) & 0xFFu));
@@ -120,6 +121,7 @@ inline void fnvU32(uint64_t& state, uint32_t v) {
     fnvByte(state, static_cast<uint8_t>((v >> 24) & 0xFFu));
 }
 
+// Bit pattern of a float for receipt words.
 inline uint32_t floatBits(float v) {
     uint32_t bits = 0;
     std::memcpy(&bits, &v, sizeof(bits));
@@ -212,6 +214,7 @@ inline bool validDraw(const Draw& d, uint32_t width, uint32_t height) {
 
 } // namespace detail
 
+// Fail-closed frame check; true only if every rule above holds.
 inline bool validate(const Frame& frame) {
     if (frame.deviceFrame == 0u)
         return false;

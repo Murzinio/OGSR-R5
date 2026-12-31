@@ -1,15 +1,13 @@
 #pragma once
-// N7 M1 native weather slice 1, contract v1 (B). Standalone standard C++20
+// Native weather data, contract v1. Standalone standard C++20
 // header (C++ standard library only): no D3D/DXGI/Vulkan/engine types appear
 // here and level_view.h is NOT included by this header. level_view.h includes
-// this header instead and appends one level_weather::Stream weather{} at the
-// end of level_view::View, so the producer, both render adapters and the
-// observer validate the same words. Additive only: every earlier mode keeps
-// its exact previous bytes. CPU packets from real per-view data only; no
-// imported GPU pixels and no private shader text. No sun disc, lens flares
-// or rain in this slice; environment lighting enters only as the two ambient
-// cube images on Stream.
-// Author: Muse Spark (Meta, T3 Code)
+// this header instead and holds one level_weather::Stream weather{} per View,
+// so the producer, both render adapters and the observer validate the same
+// words. Additive only: every earlier mode keeps its exact previous bytes.
+// CPU packets from real per-view data only; no imported GPU pixels and no
+// private shader text. No sun disc, lens flares or rain here; environment
+// lighting enters only as the two ambient cube images on Stream.
 
 #include <cmath>
 #include <cstddef>
@@ -20,6 +18,7 @@
 
 namespace level_weather {
 
+// Stored texel encodings an Image can carry.
 enum class Format : std::uint32_t { BC1 = 1, BC3 = 2, BGRA8 = 3, RGBA8 = 4, BC2 = 5 };
 
 // Tightly packed untagged texels. Cube array faces +X,-X,+Y,-Y,+Z,-Z,
@@ -78,10 +77,12 @@ inline constexpr std::size_t kMaxNameBytes = 255;
 inline constexpr std::uint32_t kMaxEdge = 4096;
 inline constexpr std::size_t kMaxImageBytes = 134217728ULL; // 128 MiB
 
+// All three values are finite.
 inline bool finite3(const float v[3]) {
     return std::isfinite(v[0]) && std::isfinite(v[1]) && std::isfinite(v[2]);
 }
 
+// All sixteen values are finite.
 inline bool finite16(const float m[16]) {
     for (std::uint32_t i = 0; i < 16u; ++i) {
         if (!std::isfinite(m[i]))
@@ -140,10 +141,12 @@ inline std::size_t extraByteCount(Format format, std::uint32_t edge, bool cube, 
     return total * (cube ? 6u : 1u);
 }
 
+// Neither layer image slot is set.
 inline bool layerImagesEmpty(const Layer& layer) {
     return !layer.images[0] && !layer.images[1];
 }
 
+// No vertices and no indices.
 inline bool layerGeometryEmpty(const Layer& layer) {
     return layer.vertices.empty() && layer.indices.empty();
 }
