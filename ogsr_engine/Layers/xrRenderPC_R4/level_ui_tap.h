@@ -39,6 +39,8 @@ void game();
 // Begin the paused-menu UI capture. Called from CMainMenu::OnRender
 // immediately before DoRenderDialogs().
 void menu();
+// Invalidate the saved thumbnail in the flat and loading UI caches.
+// Submitted slots retain their image references until retirement.
 // The slot's filename including .dds, without its directory.
 void invalidateSave(const char* filename);
 // Exact-parsed -level_ui_exit_menu: true only on an armed valid mode with

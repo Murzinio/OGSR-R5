@@ -209,6 +209,8 @@ public:
     }
 };
 
+// Copy packed level bytes from the VFS before closing the reader.
+// The surface loader supplies an empty destination for each required file.
 bool readLevelFile(const char* name, std::vector<uint8_t>& bytes)
 {
     IReader* reader = FS.r_open(fsgame::level, name);
@@ -275,6 +277,8 @@ bool loadR4Surface(IReader& levelStream)
     return true;
 }
 
+// Rebuild the live reference mesh table from the loaded R4 visuals and their buffer ranges.
+// Reject invalid registrations and a surface capture with no eligible meshes.
 bool registerLiveReference(CRender& renderer, const std::vector<std::string>& family)
 {
     auto& scene = cordon_live::scene;
