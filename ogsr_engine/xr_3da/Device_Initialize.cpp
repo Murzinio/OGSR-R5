@@ -67,8 +67,7 @@ void CRenderDevice::Initialize()
         SetRect(&rc, 0, 0, 640, 480);
         AdjustWindowRect(&rc, m_dwWindowStyle, FALSE);
 
-        // Create the render window. Background mode must already be on the
-        // target monitor before DXGI or any ShowWindow call can make it visible.
+        // Place the background window on the requested monitor before creating a graphics device or showing it.
         const bool backgroundMode = window_mode::background();
         const auto& position = window_mode::position();
         if (backgroundMode && (!position.requested || !position.valid))

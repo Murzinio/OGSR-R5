@@ -42,6 +42,7 @@ BOOL g_bLoaded = FALSE;
 
 bool is_editor_active{};
 
+// The application starts and tears down the level around the native frame loop.
 void StartVkLevelLoading();
 void FinishVkLevelLoading();
 
@@ -49,6 +50,7 @@ namespace
 {
 bool g_vkLiveSuspended = false;
 
+// Carries client dimensions and window state used to decide whether Vulkan can present.
 struct VkWindowGeometry
 {
     bool suspended = false;
@@ -57,6 +59,7 @@ struct VkWindowGeometry
     long height = 0;
 };
 
+// Samples the current Win32 client geometry and minimized state.
 VkWindowGeometry QueryVkLiveWindowGeometry(HWND hwnd)
 {
     VkWindowGeometry geom{};
@@ -74,6 +77,7 @@ VkWindowGeometry QueryVkLiveWindowGeometry(HWND hwnd)
     return geom;
 }
 
+// Updates presentation suspension when the live window becomes unavailable or returns.
 bool UpdateVkLiveSuspension(HWND hwnd, u32 frame)
 {
     const VkWindowGeometry geom = QueryVkLiveWindowGeometry(hwnd);
@@ -389,12 +393,8 @@ void CRenderDevice::on_idle()
             SecondThreadTasksElapsedTime = SecondThreadTasksEndTime - SecondThreadTasksStartTime;
         });
 
-        // N6.1 rigid reference comparison only: seqFrameMT (PHWorld and the net processor) runs on the
-        // worker in parallel with Render, so R4 and Vulkan can sample dynamic poses at different times.
-        // Join the frame awaiter once here so both backends render the post-physics pose. std::future::wait()
-        // does not consume the future: the later awaiter.valid()/wait() stays valid and returns at once.
-        // The job only touches second_tasks from inside itself, so it is complete after this join.
-        // Not taken in normal play: Render then overlaps the worker as before.
+        // Join the frame job before recording the rigid reference view so both renderers see post-physics poses.
+        // Waiting leaves the future valid for the normal end-of-frame join.
         if ((vk_startup::options.pinsReferencePose() || vk_startup::options.matchedRigidControl() || (vk_startup::options.rigid && vk_startup::options.mode != vk_startup::Mode::r4)) && ImmersionReplay::ReferenceActive() && awaiter.valid())
             awaiter.wait();
 
@@ -415,11 +415,8 @@ void CRenderDevice::on_idle()
                     // normal precache countdown and previous camera updates.
                     R_ASSERT(!g_bRendering && !vk_game::frameOpen);
                     g_bRendering = TRUE;
-                    // [N6.3] -level_ui: the Vulkan path bypasses seqRender, so the real UI draws are
-                    // invoked here, once per device frame, and only for flat runs. The capture opens
-                    // before the real HUD (game) or dialog (paused menu) draws and closes at the single
-                    // flat submit: world.frame() submits the game frame, the menu submits here. A menu
-                    // frame never reaches the world pass. Ordinary runs take the unchanged Render().
+                    // Flat capture bypasses seqRender. Run the HUD or paused-menu draws before their single native submit.
+                    // The world pass submits gameplay frames. The menu submits here without entering the world pass.
                     bool flatMenu = false;
                     // -vk_collect: R4's CLevel::OnRender order, Calculate then Render then
                     // the real UI, so replays see the same state at each step.

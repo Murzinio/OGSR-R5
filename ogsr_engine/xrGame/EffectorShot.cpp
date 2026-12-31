@@ -41,6 +41,7 @@ void CWeaponShotEffector::Shot(float angle)
 {
     float OldAngleVert = fAngleVert, OldAngleHorz = fAngleHorz;
 
+    // Use the replay camera stream for recoil variation, independent of world RNG draws.
     fAngleVert += (angle * fAngleVertFrac + ImmersionReplay::CameraRandom().randF(-1, 1) * angle * (1 - fAngleVertFrac));
     //	VERIFY(!fis_zero(fAngleVertMax));
     clamp(fAngleVert, -fAngleVertMax, fAngleVertMax);

@@ -4,6 +4,7 @@
 
 bool CRenderDevice::on_message(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam, LRESULT& result)
 {
+    // Route window resize and close events through the Vulkan device lifecycle.
     if (vk_game::selected && hWnd == m_hWnd)
     {
         switch (uMsg)

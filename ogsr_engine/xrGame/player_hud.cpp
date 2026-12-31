@@ -791,10 +791,7 @@ void player_hud::load(const shared_str& player_hud_sect, bool force)
     m_model_2 = smart_cast<IKinematicsAnimated*>(::Render->model_Create(model_name_2));
     ::Render->shader_option_hud_loading(false);
 
-    // N6.3: publish the two live hand identities with a fresh nonzero pair
-    // lifetime, even if the allocator reused an address. No names or masks:
-    // the actual IRenderVisuals straight from dcast_RenderVisual (ported from
-    // DX12 N6 M3 7a325cf95; port by Claude Sonnet 5.5, claude-sonnet-5-5).
+    // Give the new hand pair a fresh lifetime even when an allocator reuses either visual address.
     levelHandBind(m_model->dcast_RenderVisual(), m_model_2->dcast_RenderVisual());
 
     u16 l_arm = m_model->dcast_PKinematics()->LL_BoneID("l_clavicle");

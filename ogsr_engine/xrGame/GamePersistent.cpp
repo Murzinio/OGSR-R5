@@ -750,6 +750,7 @@ bool CGamePersistent::OnKeyboardPress(int dik)
     return false;
 }
 
+// Samples live Vulkan state and advances the scripted walk after presentation.
 void vk_walk::OnPresentedFrame()
 {
     if (!vk_game::live || ImmersionReplay::Recording())

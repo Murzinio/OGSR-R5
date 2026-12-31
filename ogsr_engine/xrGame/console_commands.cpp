@@ -614,7 +614,7 @@ public:
 
         if (native)
         {
-            // A deferred screenshot would skip the paused menu's UI capture.
+            // Capture the save preview while the paused menu's UI is available.
             Msg("R5VK collect NOT DRAWN save_thumbnail");
             return;
         }

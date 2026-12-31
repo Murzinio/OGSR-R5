@@ -27,8 +27,7 @@
 
 namespace
 {
-// Exact "-r4_hemi_trace" launch token (N0 hemi repeatability trace, as in
-// LightTrack.cpp). Token-exact, not a substring match; parsed once.
+// Caches the exact gait trace switch also used by LightTrack.cpp.
 bool gait_hemi_trace_enabled()
 {
     static const bool enabled = [] {

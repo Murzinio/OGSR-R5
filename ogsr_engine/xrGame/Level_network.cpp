@@ -143,6 +143,7 @@ void CLevel::net_Stop()
         return;
     }
 
+    // Notify replay while the level and its input state still exist.
     ImmersionReplay::OnLevelUnload(*this);
     Msg("- Disconnect");
     bReady = false;
