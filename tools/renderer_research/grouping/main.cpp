@@ -1,3 +1,6 @@
+// renderer_grouping: validate one draw-export stream (consecutive ordinals,
+// per-context segments, fallback boundaries) and print per-segment and
+// total draw/batch/material-run counts from the grouping library.
 #include "validation.h"
 #include <charconv>
 #include <fstream>
@@ -11,19 +14,24 @@
 
 namespace {
 using renderer_validation::DrawState;
+// Segment identity: draws group only within one frame/view/pass.
 struct Context { unsigned frame, view, pass; };
+// True when two contexts name the same segment.
 bool operator==(Context a, Context b) { return a.frame == b.frame && a.view == b.view && a.pass == b.pass; }
+// Parse one unsigned field; any trailing character throws.
 unsigned number(const std::string& s) {
     unsigned n = 0;
     auto r = std::from_chars(s.data(), s.data() + s.size(), n);
     if (s.empty() || r.ec != std::errc{} || r.ptr != s.data() + s.size()) throw std::runtime_error("invalid unsigned integer: " + s);
     return n;
 }
+// Whitespace-split one export line.
 std::vector<std::string> tokens(const std::string& line) {
     std::istringstream in(line); std::vector<std::string> result; std::string s;
     while (in >> s) result.push_back(s);
     return result;
 }
+// Validate the export stream and print segment and total grouping counts.
 void run(std::istream& in) {
     std::string line; unsigned line_no = 0; bool header = false;
     std::uint64_t ordinal = 0, total_d = 0, total_b = 0, total_m = 0, fallback = 0;
@@ -70,6 +78,7 @@ void run(std::istream& in) {
     for (const auto& entry : reasons) std::cout << "fallback reason=" << entry.first << " count=" << entry.second << '\n';
 }
 }
+// Group one export file; exit 0 ok, 1 invalid, 2 usage/open failure.
 int main(int argc, char** argv) {
     if (argc != 2) { std::cerr << "usage: renderer_grouping <export.txt>\n"; return 2; }
     // Binary mode prevents Windows text-mode Ctrl+Z from hiding a malformed suffix.

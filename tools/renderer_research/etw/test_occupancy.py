@@ -1,10 +1,14 @@
+# Offline checks for occupancy.py: scheduler-interval pairing, span parsing
+# and coverage/context accounting on synthetic schedule rows.
 import csv
 import io
 import unittest
 import occupancy as o
 
 
+# Synthetic occupancy checks: pairing rules, span counts and coverage ticks.
 class OccupancyTests(unittest.TestCase):
+    # Spans 1..21 over three runs give 18 any-context and 13 same-context ticks.
     def test_coverage_and_context(self):
         runs = [(0, 10, 7), (10, 15, 8), (17, 30, 7)]
         result = o.report([('pip', 1, 21), ('main', 1, 21)], runs)['0']['pip']
@@ -13,6 +17,7 @@ class OccupancyTests(unittest.TestCase):
         idle = o.report([('pip', 16, 20), ('main', 16, 20)], runs)['0']['pip']
         self.assertEqual(idle['same_context_ticks'], 0)
 
+    # Two well-formed pairs pass; overlapping, unpaired and bad-state rows raise.
     def test_pair_validation(self):
         valid = [(0, 1, 1), (10, 1, 0), (10, 2, 1), (30, 2, 0)]
         self.assertEqual(len(o.intervals(valid, 5, 25)), 2)
@@ -24,13 +29,16 @@ class OccupancyTests(unittest.TestCase):
             with self.subTest(rows=rows), self.assertRaises(ValueError):
                 o.intervals(rows, 5, 25)
 
+    # One leading idle is a boundary; a second leading idle raises.
     def test_leading_idle(self):
         runs = [(2, 1, 1), (30, 1, 0)]
         self.assertEqual(o.intervals([(0, 1, 0)] + runs, 5, 25), [(2, 30, 1)])
         with self.assertRaisesRegex(ValueError, 'idle without preceding running'):
             o.intervals([(0, 1, 0), (1, 1, 0)] + runs, 5, 25)
 
+    # Window [1,4] keeps 2 rows; non-monotone times and two adapters raise.
     def test_schedule_validation(self):
+        # Synthetic schedule CSV stream at the given GPU timestamps and adapters.
         def data(times, adapters=None):
             stream = io.StringIO(newline='')
             writer = csv.writer(stream)
@@ -47,6 +55,7 @@ class OccupancyTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             o.read_schedule(data([2, 3], [1, 2]), 1, 4)
 
+    # 256 synthetic frames give 512 spans; truncated, duplicated and wrong-frequency inputs raise.
     def test_spans_and_missing(self):
         lines = []
         for frame in range(256):

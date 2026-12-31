@@ -1,3 +1,7 @@
+// etl_export: decode one ETW trace (.etl) for one PID into the events CSV
+// verify_cpu.py consumes (Direct3D11/DxgKrnl), optionally writing the
+// DxgKrnl scheduling-log CSV occupancy.py consumes. Fail-closed on
+// non-QPC clocks, lost events and unexpected payload shapes.
 #include <windows.h>
 #include <evntrace.h>
 #include <evntcons.h>
@@ -15,21 +19,26 @@
 namespace {
 const GUID d3d = {0xdb6f6ddb,0xac77,0x4e88,{0x82,0x53,0x81,0x9d,0xf9,0xbb,0xf1,0x40}};
 const GUID dxg = {0x802ec45a,0x1e99,0x4b83,{0x99,0x20,0x87,0xc9,0x82,0x77,0xba,0x9d}};
+// One decoded ETW event in CSV column order.
 struct Row {
     long long qpc; unsigned pid, tid, id, version;
     bool direct;
     uint64_t context = 0, command = 0, packet = 0, dma = 0, queue = 0, fence = 0;
     uint32_t packet_type = 0, sequence = 0;
 };
+// Per-trace state: target PID, decoded rows, first error, schedule sink.
 struct State { unsigned pid; std::vector<Row> rows; std::string error; std::ofstream* schedule = nullptr; };
+// Bounds-checked little-endian cursor over one event payload.
 struct Reader {
     const unsigned char* p; size_t size, offset = 0; bool ok = true;
+    // Read one POD value; running past the payload marks the reader bad.
     template<class T> T get() {
         T value{};
         if (offset > size || sizeof(T) > size - offset) { ok = false; return value; }
         std::memcpy(&value, p + offset, sizeof(T)); offset += sizeof(T); return value;
     }
 };
+// Decode one Direct3D11/DxgKrnl event (or scheduling entry) into State.
 void WINAPI on_event(PEVENT_RECORD e) {
     auto& s = *static_cast<State*>(e->UserContext);
     if (!s.error.empty()) return;
@@ -86,6 +95,7 @@ void WINAPI on_event(PEVENT_RECORD e) {
     s.rows.push_back(row);
 }
 }
+// Export one trace for one PID to events.csv; optional --schedule CSV.
 int wmain(int argc, wchar_t** argv) {
     if (argc != 3 && !(argc == 5 && std::wstring(argv[3]) == L"--schedule")) { std::cerr << "Usage: etl_export <trace.etl> <pid> [--schedule <path>] > events.csv\n"; return 2; }
     wchar_t* end = nullptr; errno = 0;

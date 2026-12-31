@@ -4,7 +4,7 @@
 using namespace renderer_copies;
 static int failures = 0;
 #define CHECK(x) do { if (!(x)) { std::printf("FAIL line %d: %s\n", __LINE__, #x); ++failures; } } while (false)
-int main() {
+int main() {  // Account fixture: 1920x1080 issued/skipped records, every Error branch, and 3840x2160 totals.
     D3D11_TEXTURE2D_DESC d{};
     d.Width = 1920; d.Height = 1080; d.MipLevels = d.ArraySize = 1;
     d.Format = DXGI_FORMAT_R24G8_TYPELESS; d.SampleDesc.Count = 1;
