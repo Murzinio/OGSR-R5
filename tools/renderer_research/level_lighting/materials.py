@@ -89,18 +89,23 @@ class ParseError(ValueError):
     """One malformed row token sequence."""
 
 
+# Collects failures and warnings for the JSON report.
 class Report:
+    # Starts empty: failures and warnings are appended by fail() and warn().
     def __init__(self):
         self.failures = []
         self.warnings = []
 
+    # Records one failure: code, detail and the target it blames.
     def fail(self, code, detail, target=None):
         self.failures.append({"code": code, "target": target, "detail": detail})
 
+    # Records one warning: code, detail and the target it blames.
     def warn(self, code, detail, target=None):
         self.warnings.append({"code": code, "target": target, "detail": detail})
 
 
+# Parses a canonical uint32 token; ParseError on anything else.
 def _u32(token: str, what: str) -> int:
     if not U32_RE.fullmatch(token):
         raise ParseError(f"{what} {token!r} is not a canonical uint32")
@@ -110,30 +115,35 @@ def _u32(token: str, what: str) -> int:
     return value
 
 
+# Checks a lowercase 16-hex token.
 def _hex16(token: str, what: str) -> str:
     if not HEX16_RE.fullmatch(token):
         raise ParseError(f"{what} {token!r} is not lowercase 16-hex")
     return token
 
 
+# Checks a lowercase 8-hex token.
 def _hex8(token: str, what: str) -> str:
     if not HEX8_RE.fullmatch(token):
         raise ParseError(f"{what} {token!r} is not lowercase 8-hex")
     return token
 
 
+# Checks a view token: main or pip.
 def _view_token(token: str, what: str) -> str:
     if token not in VIEW_TOKEN:
         raise ParseError(f"{what} {token!r} is not main|pip")
     return token
 
 
+# Parses a sector token: -1 stays -1, anything else must be a uint32.
 def _sector(token: str) -> int:
     if token == "-1":
         return -1
     return _u32(token, "sector")
 
 
+# Parses one LEVELGBMAT view row into its field map.
 def parse_view_row(tokens):
     if len(tokens) != 27 or tokens[1] != "view":
         raise ParseError(f"view row has {len(tokens)} tokens, expected 27")
@@ -151,6 +161,7 @@ def parse_view_row(tokens):
     }
 
 
+# Parses one LEVELLIGHT light row into its field map.
 def parse_light_row(tokens):
     if len(tokens) != 7:
         raise ParseError(f"light row has {len(tokens)} tokens, expected 7")
@@ -164,6 +175,7 @@ def parse_light_row(tokens):
     }
 
 
+# Parses one LEVELGBMAT material row: view plus a chunk of words.
 def parse_material_row(tokens):
     if not 5 <= len(tokens) <= 4 + CHUNK_WORDS:
         raise ParseError(f"material row carries {len(tokens) - 4} words, "
@@ -177,6 +189,7 @@ def parse_material_row(tokens):
     }
 
 
+# FNV-1a 64-bit hash over the material words, as a hex string.
 def fnv1a64_words(rows) -> str:
     state = FNV_OFFSET
     for row in rows:
@@ -187,6 +200,7 @@ def fnv1a64_words(rows) -> str:
     return f"{state:016x}"
 
 
+# Rounds a finite number for the report; None and non-finite values stay None.
 def _num(value, digits=6):
     if value is None:
         return None
@@ -200,6 +214,7 @@ def _num(value, digits=6):
 class Block:
     """One accepted LEVELIVE view row and the lighting/material rows after it."""
 
+    # One view's material block state while its rows are gathered.
     def __init__(self, row, index):
         self.row = row
         self.index = index
@@ -211,6 +226,7 @@ class Block:
         self.broken = False
         self.data_after_gbmat = False
 
+    # Human label of this block for failure reports.
     def target(self):
         row = self.row
         return f"dev {row['dev']} {row['view']} (play {row['play']})"
@@ -393,6 +409,7 @@ def scan_log(path, frames, rep):
     return views, materials
 
 
+# Closes one sampled view: light presence and material-word checks.
 def _finalize(block, frameset, materials, rep):
     if block.row["play"] not in frameset:
         return
@@ -687,6 +704,7 @@ def _parse_frames(text):
     return out
 
 
+# Parses a WxH size with positive axes within the native bound, or raises InputError.
 def _parse_size(text):
     match = re.match(r"^(\d+)x(\d+)$", text.strip())
     if not match or int(match.group(1)) <= 0 or int(match.group(2)) <= 0:
@@ -699,6 +717,7 @@ def _parse_size(text):
     return width, height
 
 
+# Analyses one log plus dump and builds the material report.
 def analyze(log_path, dump_path, frames, pip, width, height):
     rep = Report()
     views, materials = scan_log(Path(log_path), frames, rep)

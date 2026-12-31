@@ -166,6 +166,7 @@ IDENTICAL_SUFFIXES = ("issued", "trees", "rigid", "skin")
 COMPARED_SUFFIXES = ("position.raw", "accum.raw", "scene.raw", "color.raw")
 
 
+# Float32 value of a 32-bit word, through a one-element array view.
 def _f32(bits: int) -> float:
     return float(np.array([bits & 0xFFFFFFFF], dtype="<u4").view("<f4")[0])
 
@@ -233,6 +234,7 @@ class Block:
     that follow the view's LEVELMODEL rows.
     """
 
+    # One view's model block state while its rows are gathered.
     def __init__(self, row, index):
         self.row = row
         self.index = index
@@ -243,11 +245,13 @@ class Block:
         self.kind_phase = 0
         self.broken = False
 
+    # Human label of this block for failure reports.
     def target(self):
         row = self.row
         return f"dev {row['dev']} {row['view']} (play {row['play']})"
 
 
+# Accepts one geometry row into the geometry table, or records why not.
 def _accept_geom(tokens, where, geoms, rep):
     try:
         row = parse_geom_row(tokens)
@@ -431,6 +435,7 @@ def scan_log(path, frames, rep, profile="default"):
     return views, geoms, models, brdfs, cuts
 
 
+# Accepts one BRDF row into its block, or marks the block broken.
 def _accept_brdf(tokens, where, block, frameset, rep):
     try:
         row = direct.parse_brdf_row(tokens)
@@ -458,6 +463,7 @@ def _accept_brdf(tokens, where, block, frameset, rep):
     block.brdf = row
 
 
+# Accepts one model row into its block, or marks the block broken.
 def _accept_model(tokens, where, block, frameset, geoms, rep):
     try:
         row = parse_model_row(tokens)
@@ -563,6 +569,7 @@ def _accept_cut(tokens, where, block, frameset, rep):
     block.cuts.append(row)
 
 
+# Closes one sampled view: BRDF, model and cut checks.
 def _finalize_block(block, frameset, models, brdfs, cuts, rep):
     if block.row["play"] not in frameset or block.broken:
         return

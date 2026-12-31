@@ -54,6 +54,7 @@ EXPECTED_DUMP_FILES = frozenset(
 )
 
 
+# One parsed LEVELDRAW draw row, compared as a tuple against the R4 snapshot.
 @dataclass
 class DrawRecord:
     ordinal: int
@@ -67,6 +68,7 @@ class DrawRecord:
     first_index: int
     index_count: int
 
+    # The row as a plain tuple, in field order, for exact comparison.
     def as_tuple(self) -> tuple[int, ...]:
         return (
             self.ordinal,
@@ -82,6 +84,7 @@ class DrawRecord:
         )
 
 
+# One view's LEVELDRAW summary from the log: frame, play, size and draw counts.
 @dataclass
 class LevelDrawView:
     view: str
@@ -98,6 +101,7 @@ class LevelDrawView:
     ended: bool = False
 
 
+# One row of the R4 inventory the LEVELDRAW draws are reconciled against.
 @dataclass
 class InvDrawRow:
     view: str
@@ -122,6 +126,7 @@ class InvDrawRow:
     range_tok: str
 
 
+# Everything parsed from one run; errors accumulate here instead of raising.
 @dataclass
 class ParsedRun:
     log_path: str
@@ -140,12 +145,14 @@ class ParsedRun:
     output_meta: dict[str, dict[str, Any]] = field(default_factory=dict)
 
 
+# Parses a canonical unsigned token, or None when it is not one.
 def parse_uint(tok: str) -> int | None:
     if not UINT_RE.match(tok):
         return None
     return int(tok)
 
 
+# Parses an unsigned token or a dash; the flag says whether the token was well-formed.
 def parse_uint_or_dash(tok: str) -> tuple[bool, int | None]:
     if tok == "-":
         return True, None
@@ -155,6 +162,7 @@ def parse_uint_or_dash(tok: str) -> tuple[bool, int | None]:
     return True, v
 
 
+# Decodes 16 hex words into a 4x4 float32 matrix, or None on any bad word.
 def hex_words_to_f32_matrix(words: list[str]) -> np.ndarray | None:
     if len(words) != 16:
         return None
@@ -166,12 +174,14 @@ def hex_words_to_f32_matrix(words: list[str]) -> np.ndarray | None:
     return np.array(vals, dtype=np.float32).reshape(4, 4)
 
 
+# Strips the timestamp/thread log prefix, leaving the payload.
 def strip_log_prefix(line: str) -> str:
     line = line.rstrip("\r\n")
     m = LOG_PREFIX_RE.match(line)
     return m.group(1) if m else line
 
 
+# Parses one LEVELDRAW_FILTER line into its view and count map, or None.
 def parse_filter_line(payload: str) -> tuple[str, dict[str, int]] | None:
     parts = payload.split()
     if len(parts) != 11 or parts[1] not in EXPECTED_VIEWS:
@@ -199,6 +209,7 @@ def parse_filter_line(payload: str) -> tuple[str, dict[str, int]] | None:
     return view, parsed
 
 
+# lstat that rejects symlinks; returns the stat or an error label, never follows the link.
 def lstat_regular_file(path: Path) -> tuple[os.stat_result | None, str | None]:
     try:
         st = os.lstat(path)
@@ -211,6 +222,7 @@ def lstat_regular_file(path: Path) -> tuple[os.stat_result | None, str | None]:
     return st, None
 
 
+# Parses and validates the whole engine log into run, appending errors instead of raising.
 def parse_and_validate_log(log_path: Path, expected_play: int, run: ParsedRun) -> None:
     _, stat_err = lstat_regular_file(log_path)
     if stat_err == "symlink":
@@ -777,6 +789,7 @@ def parse_and_validate_log(log_path: Path, expected_play: int, run: ParsedRun) -
                     break
 
 
+# Reads one view's receipt rows; None (with an error recorded) when it cannot be trusted.
 def parse_receipt(path: Path, view: str, run: ParsedRun) -> list[tuple[int, ...]] | None:
     st, stat_err = lstat_regular_file(path)
     if stat_err == "symlink":
@@ -831,6 +844,7 @@ def parse_receipt(path: Path, view: str, run: ParsedRun) -> list[tuple[int, ...]
     return rows
 
 
+# Validates the dump directory against the parsed log: file set, sizes and image contents.
 def validate_dump(dump_path: Path, run: ParsedRun) -> None:
     try:
         dst = os.lstat(dump_path)
@@ -997,6 +1011,7 @@ def validate_dump(dump_path: Path, run: ParsedRun) -> None:
         run.output_meta[vname] = meta
 
 
+# Compares two parsed runs exactly and reports per-view pixel differences.
 def compare_pair(a: ParsedRun, b: ParsedRun) -> dict[str, Any]:
     pair_errors: list[str] = []
     vp_exact: dict[str, bool] = {}
@@ -1095,6 +1110,7 @@ def compare_pair(a: ParsedRun, b: ParsedRun) -> dict[str, Any]:
     }
 
 
+# Serialises one run's diagnostic views for the JSON report.
 def serialize_run(run: ParsedRun) -> dict[str, Any]:
     diag: dict[str, Any] = {}
     for vname, ldv in run.leveldraw_views.items():
@@ -1125,6 +1141,7 @@ def serialize_run(run: ParsedRun) -> dict[str, Any]:
     }
 
 
+# Entry point: validates one run, or a pair, and writes the JSON report.
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Validate N2 M2/M3/M4 level diagnostic logs and dumps.")
     parser.add_argument("--log", required=True, help="Primary engine log file")

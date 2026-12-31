@@ -18,14 +18,17 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import level_draw  # noqa: E402
 
 
+# Float32 value as its 8-digit hex bits, for building fixture log words.
 def f32_to_hex(val: float) -> str:
     return f"{struct.unpack('>I', struct.pack('>f', val))[0]:08x}"
 
 
+# Matrix as hex words in row-major float32 order.
 def mat_to_hex_words(mat: np.ndarray) -> list[str]:
     return [f32_to_hex(float(x)) for x in mat.astype(np.float32).ravel()]
 
 
+# Builds a synthetic log plus dump that the validator must accept; returns both paths.
 def build_synthetic_fixture(root: Path, name: str = "run") -> tuple[Path, Path]:
     log_path = root / f"{name}.log"
     dump_dir = root / f"{name}_dump"
@@ -143,7 +146,9 @@ def build_synthetic_fixture(root: Path, name: str = "run") -> tuple[Path, Path]:
     return log_path, dump_dir
 
 
+# End-to-end tests of level_draw over synthetic fixtures, including planted faults.
 class TestLevelDraw(unittest.TestCase):
+    # Runs level_draw.main in a temp dir and returns its exit code and parsed JSON.
     def run_cli(self, args: list[str]) -> tuple[int, dict]:
         with tempfile.TemporaryDirectory() as tmp:
             out_json = Path(tmp) / "out.json"
@@ -151,6 +156,7 @@ class TestLevelDraw(unittest.TestCase):
             data = json.loads(out_json.read_text(encoding="utf-8"))
             return rc, data
 
+    # The unmodified synthetic fixture passes with rc 0 and one selected pip draw.
     def test_single_positive(self):
         with tempfile.TemporaryDirectory() as tmp:
             log_p, dump_p = build_synthetic_fixture(Path(tmp))
@@ -160,6 +166,7 @@ class TestLevelDraw(unittest.TestCase):
             self.assertEqual(data["primary"]["diagnostic"]["pip"]["selected_count"], 1)
             self.assertEqual(data["primary"]["diagnostic"]["main"]["selected_count"], 2)
 
+    # Two identical fixtures pass as a pair with exact VP bits and image bytes.
     def test_pair_positive(self):
         with tempfile.TemporaryDirectory() as tmp:
             log_a, dump_a = build_synthetic_fixture(Path(tmp), "a")
@@ -178,6 +185,7 @@ class TestLevelDraw(unittest.TestCase):
             self.assertTrue(data["pair_comparison"]["vp_exact_bits_match"]["pip"])
             self.assertTrue(data["pair_comparison"]["images"]["main"]["depth"]["exact_bytes"])
 
+    # An injected LEVELDRAW_FAULT or LEVELDRAW error marker makes the run fail.
     def test_leveldraw_fault_and_error_fail(self):
         for marker in ("LEVELDRAW_FAULT injected_test", "LEVELDRAW error r4diag_test"):
             with tempfile.TemporaryDirectory() as tmp:
@@ -188,6 +196,7 @@ class TestLevelDraw(unittest.TestCase):
                 self.assertNotEqual(rc, 0)
                 self.assertFalse(data["ok"])
 
+    # Swapping the pip and main LEVELDRAW blocks fails with invalid_leveldraw_view_order.
     def test_wrong_view_order_fails(self):
         with tempfile.TemporaryDirectory() as tmp:
             log_p, dump_p = build_synthetic_fixture(Path(tmp))
@@ -202,6 +211,7 @@ class TestLevelDraw(unittest.TestCase):
             self.assertNotEqual(rc, 0)
             self.assertTrue(any("invalid_leveldraw_view_order" in e for e in data["errors"]))
 
+    # Changing one pip VP word to 1.5001 fails with vp_matrix_mismatch_pip.
     def test_vp_mismatch_fails(self):
         with tempfile.TemporaryDirectory() as tmp:
             log_p, dump_p = build_synthetic_fixture(Path(tmp))
@@ -213,6 +223,7 @@ class TestLevelDraw(unittest.TestCase):
             self.assertNotEqual(rc, 0)
             self.assertTrue(any("vp_matrix_mismatch_pip" in e for e in data["errors"]))
 
+    # A non-identity R4SNAP W word (3f800000 to 40000000) fails with W_not_identity.
     def test_w_not_identity_fails(self):
         with tempfile.TemporaryDirectory() as tmp:
             log_p, dump_p = build_synthetic_fixture(Path(tmp))
@@ -223,6 +234,7 @@ class TestLevelDraw(unittest.TestCase):
             self.assertNotEqual(rc, 0)
             self.assertTrue(any("W_not_identity" in e for e in data["errors"]))
 
+    # An unbound pip id (9999), an empty foreground and bad depth each fail their check.
     def test_unbound_id_empty_fg_and_bad_depth_fail(self):
         with tempfile.TemporaryDirectory() as tmp:
             log_p, dump_p = build_synthetic_fixture(Path(tmp))
@@ -255,6 +267,7 @@ class TestLevelDraw(unittest.TestCase):
             self.assertNotEqual(rc, 0)
             self.assertTrue(any("out_of_range_depth_main" in e for e in data["errors"]))
 
+    # An extra dump file, then a missing one, each fail with extra/missing dump errors.
     def test_extra_or_missing_dump_file_fails(self):
         with tempfile.TemporaryDirectory() as tmp:
             log_p, dump_p = build_synthetic_fixture(Path(tmp))
@@ -269,6 +282,7 @@ class TestLevelDraw(unittest.TestCase):
             self.assertNotEqual(rc, 0)
             self.assertTrue(any("missing_dump_files" in e for e in data["errors"]))
 
+    # A truncated main receipt still reports the pair's changed pixels.
     def test_pair_reports_changed_pixels_even_with_failing_receipt(self):
         with tempfile.TemporaryDirectory() as tmp:
             log_a, dump_a = build_synthetic_fixture(Path(tmp), "a")
@@ -306,6 +320,7 @@ class TestLevelDraw(unittest.TestCase):
             self.assertEqual(imgs["color"]["changed_pixels"], 1)
             self.assertEqual(imgs["depth"]["changed_pixels"], 1)
 
+    # vertexCount 50 to 995 (past the 1000-vertex buffer) fails out-of-bounds and in pair.
     def test_vertex_count_oob_and_pair_mismatch_fail(self):
         with tempfile.TemporaryDirectory() as tmp:
             log_p, dump_p = build_synthetic_fixture(Path(tmp))
@@ -339,6 +354,7 @@ class TestLevelDraw(unittest.TestCase):
             self.assertNotEqual(rc, 0)
             self.assertTrue(any("pair_draws_mismatch_pip" in e for e in data["errors"]))
 
+    # shader=1 to shader=2 fails the filter sum; a second R4SNAP V row also fails.
     def test_filter_mismatch_and_multiple_r4snap_v_fail(self):
         with tempfile.TemporaryDirectory() as tmp:
             log_p, dump_p = build_synthetic_fixture(Path(tmp))
@@ -358,6 +374,7 @@ class TestLevelDraw(unittest.TestCase):
             self.assertNotEqual(rc, 0)
             self.assertTrue(any("r4snap_pip_V_unique_count:2" in e for e in data["errors"]))
 
+    # The same wrong material colour in both pair runs still fails (not masked by pairing).
     def test_shared_wrong_material_color_and_bg_depth_fail_in_pair(self):
         # Matching wrong images in both runs must fail (formerly passed in pair mode).
         with tempfile.TemporaryDirectory() as tmp:
@@ -402,6 +419,7 @@ class TestLevelDraw(unittest.TestCase):
             self.assertTrue(any("bg_depth_not_one_pip" in e for e in data["errors"]))
             self.assertTrue(any("fg_depth_is_one_pip" in e for e in data["errors"]))
 
+    # A 16777216 visual id overflows the 24-bit material field and fails.
     def test_material_24bit_visual_overflow_and_conflicting_mapping_fail(self):
         with tempfile.TemporaryDirectory() as tmp:
             log_p, dump_p = build_synthetic_fixture(Path(tmp))
@@ -431,6 +449,7 @@ class TestLevelDraw(unittest.TestCase):
             self.assertNotEqual(rc, 0)
             self.assertTrue(any("conflicting_visual_material_main:300(10!=11)" in e for e in data["errors"]))
 
+    # A 0xFFFFFFFF id and non-finite depth fail cleanly and the report stays valid JSON.
     def test_untrusted_huge_id_and_nonfinite_depth_valid_json(self):
         with tempfile.TemporaryDirectory() as tmp:
             log_p, dump_p = build_synthetic_fixture(Path(tmp))
@@ -446,6 +465,7 @@ class TestLevelDraw(unittest.TestCase):
             rc = level_draw.main(["--log", str(log_p), "--dump", str(dump_p), "--play", "250", "--output", str(out_json)])
             self.assertNotEqual(rc, 0)
 
+            # Refuses a non-finite JSON constant token while loading the report.
             def reject_const(tok: str):
                 raise ValueError(f"Invalid JSON constant: {tok}")
 
@@ -453,6 +473,7 @@ class TestLevelDraw(unittest.TestCase):
             self.assertTrue(any("unbound_id_pip" in e for e in data["errors"]))
             self.assertTrue(any("nonfinite_depth_main" in e for e in data["errors"]))
 
+    # A pair differing in dimensions, dev frame or input VP bits is rejected per view.
     def test_pair_rejects_diff_dims_dev_frames_and_input_vp_bits(self):
         # Differing dimensions
         with tempfile.TemporaryDirectory() as tmp:
@@ -490,6 +511,7 @@ class TestLevelDraw(unittest.TestCase):
             self.assertNotEqual(rc, 0)
             self.assertTrue(any("pair_r4snap_v_bits_mismatch_pip" in e for e in data["errors"]))
 
+    # Missing LEVELDRAW_FILTER fails; filter order, reconcile and pair agreement pass.
     def test_leveldraw_filter_required_order_reconcile_and_pair_agree(self):
         # Missing LEVELDRAW_FILTER
         with tempfile.TemporaryDirectory() as tmp:
@@ -544,6 +566,7 @@ class TestLevelDraw(unittest.TestCase):
             self.assertNotEqual(rc, 0)
             self.assertTrue(any("pair_filter_mismatch_pip" in e for e in data["errors"]))
 
+    # Symlinked log/dump inputs are rejected without being read; raw sizes are checked first.
     def test_symlinks_rejected_without_reading_and_raw_size_checked_before_read(self):
         with tempfile.TemporaryDirectory() as tmp:
             tmp_p = Path(tmp)
@@ -572,6 +595,7 @@ class TestLevelDraw(unittest.TestCase):
             bad_raw.write_bytes(b"\x00")
             orig_read_bytes = Path.read_bytes
 
+            # Fails the test if a wrong-sized raw file is ever read.
             def guarded_read_bytes(self_path: Path) -> bytes:
                 if self_path.name == "pip.color.raw":
                     raise AssertionError("read_bytes must not be called on wrong-sized raw file")

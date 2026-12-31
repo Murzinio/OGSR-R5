@@ -5,19 +5,24 @@
 #include <cstdio>
 #include <string>
 #include <vector>
+// Collected Msg() output lines, asserted exactly by main().
 std::vector<std::string> lines;
+// vsnprintf-formats one caster log line into the collected lines.
 void Msg(const char* fmt, ...) {
     char buf[512]; va_list args; va_start(args, fmt);
     std::vsnprintf(buf, sizeof(buf), fmt, args); va_end(args); lines.emplace_back(buf);
 }
 namespace r4draw { unsigned objectId(const void* p) { return p == reinterpret_cast<void*>(1) ? 42 : 0; } }
+// Issues one full caster sequence for a context: prepare, leaf, draws, seal, optional play, release.
 const void* ptr(unsigned n) { return reinterpret_cast<void*>(static_cast<uintptr_t>(n)); }
 void capture(unsigned ctx, bool pip, unsigned cascade, unsigned token, bool play = true) {
     using namespace r4casters;
     prepare(7, pip, cascade, ctx);
     leaf(ctx, ptr(1), ptr(2), 3, true);
     submitted(ctx); indexed(ctx, ptr(4), ptr(5), ptr(6), 32, 4, 0, 9, 12, false);
+    // Runs the caster sequence three times across two contexts.
     endLeaf(ctx);
+    // Checks the happy path, then each error path (play count, seal state, overflow, frame, order), by exact lines.
     accumulation(ctx); submitted(ctx); nonIndexed(ctx);
     seal(ctx, ptr(token)); if (play) executed(ctx, ptr(token)); release(ctx);
 }

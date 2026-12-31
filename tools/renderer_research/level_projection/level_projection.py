@@ -67,16 +67,19 @@ class LevelDataError(Exception):
     """Raised when level / geom / route / receipt structure is unusable."""
 
 
+# One vertex buffer: its stride and the compact position copy; the rest is decoded on demand.
 @dataclass
 class VertexBuffer:
     stride: int
     positions: np.ndarray  # (vertex_count, 3) float32, compact copy
 
+    # Vertex count from the position array's first axis.
     @property
     def vertex_count(self) -> int:
         return int(self.positions.shape[0])
 
 
+# The loaded level: shader and visual tables plus decoded vertex/index buffers.
 @dataclass
 class LevelModel:
     shaders: list[bytes]
@@ -85,6 +88,7 @@ class LevelModel:
     index_buffers: list[np.ndarray]  # u16 arrays
 
 
+# One issued draw row resolved against the level model.
 @dataclass
 class Draw:
     ordinal: int
@@ -99,6 +103,7 @@ class Draw:
     index_count: int
 
 
+# Result of one sampled play: ok flag plus issued-line and draw counters.
 @dataclass
 class SampleResult:
     play: int
@@ -122,6 +127,7 @@ class SampleResult:
 # Chunk / level parsing
 # ---------------------------------------------------------------------------
 
+# Splits a chunked file into chunk id to bytes; truncated or duplicate chunks raise.
 def read_chunks(data: bytes, what: str) -> dict[int, bytes]:
     out: dict[int, bytes] = {}
     i = 0
@@ -141,6 +147,7 @@ def read_chunks(data: bytes, what: str) -> dict[int, bytes]:
     return out
 
 
+# Decodes the vertex-buffer chunk: declarations, strides and position copies.
 def parse_vertex_buffers(data: bytes) -> list[VertexBuffer]:
     # Chunk 9 of level.geom: u32 buffer count, then per buffer a D3D9-style
     # vertex declaration (8 byte elements, stream byte 255 ends it), a u32
@@ -181,6 +188,7 @@ def parse_vertex_buffers(data: bytes) -> list[VertexBuffer]:
     return buffers
 
 
+# Decodes the index-buffer chunk into per-buffer index arrays.
 def parse_index_buffers(data: bytes) -> list[np.ndarray]:
     buffers: list[np.ndarray] = []
     if len(data) < 4:
@@ -202,6 +210,7 @@ def parse_index_buffers(data: bytes) -> list[np.ndarray]:
     return buffers
 
 
+# Loads level and level.geom; missing chunks or reads raise LevelDataError.
 def load_level(level_dir: Path) -> LevelModel:
     try:
         level_bytes = (level_dir / "level").read_bytes()
@@ -240,6 +249,7 @@ def load_level(level_dir: Path) -> LevelModel:
 # Receipt / route parsing
 # ---------------------------------------------------------------------------
 
+# Reads one issued-draw receipt; empty, CRLF or unterminated files raise.
 def parse_receipt(path: Path) -> list[list[int]]:
     try:
         raw = path.read_bytes()
@@ -274,6 +284,7 @@ def parse_receipt(path: Path) -> list[list[int]]:
     return rows
 
 
+# Parses the sampled-frames list; duplicates and bad tokens raise.
 def parse_frames(spec: str) -> list[int]:
     frames: list[int] = []
     for token in spec.split(","):
@@ -289,6 +300,7 @@ def parse_frames(spec: str) -> list[int]:
     return frames
 
 
+# Reads one 4x4 matrix from route columns by prefix; bad or non-finite values raise.
 def parse_matrix(row: list[str], header: list[str], prefix: str) -> np.ndarray:
     values = []
     for i in range(16):
@@ -369,6 +381,7 @@ def load_route_cameras(path: Path, frames: list[int]) -> dict[int, np.ndarray]:
 # Draw resolution against the level sources
 # ---------------------------------------------------------------------------
 
+# Resolves one draw row to its visual entry, or returns why it cannot be used.
 def resolve_draw(model: LevelModel, row: list[int]) -> tuple[Draw | None, str | None]:
     ordinal, visual, material, vb, ib, stride, base_vertex, vertex_count, first_index, index_count = row
     entry = model.visuals.get(visual)
@@ -431,6 +444,7 @@ def resolve_draw(model: LevelModel, row: list[int]) -> tuple[Draw | None, str | 
 # Sparse pixel-centre oracle (N2 homogeneous barycentric method)
 # ---------------------------------------------------------------------------
 
+# Sample-grid axes inside the render size; too-small sizes raise.
 def grid_axes(width: int, height: int) -> tuple[list[int], list[int]]:
     xs = list(range(GRID_STEP // 2, width, GRID_STEP))
     ys = list(range(GRID_STEP // 2, height, GRID_STEP))
@@ -559,6 +573,7 @@ def oracle_points(
 # Sample processing
 # ---------------------------------------------------------------------------
 
+# Projects all draws to clip space and returns triangles with their draw ids.
 def project_draws(model: LevelModel, draws: list[Draw], vp: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     positions: list[np.ndarray] = []
     ids: list[np.ndarray] = []
@@ -573,6 +588,7 @@ def project_draws(model: LevelModel, draws: list[Draw], vp: np.ndarray) -> tuple
     return hom.reshape(-1, 3, 4), tri_ids
 
 
+# Checks one sampled play's receipts against geometry and camera; returns its result.
 def process_sample(play: int, dump_dir: Path, model: LevelModel, vp: np.ndarray | None,
                    width: int, height: int) -> SampleResult:
     res = SampleResult(play=play)
@@ -633,6 +649,7 @@ def process_sample(play: int, dump_dir: Path, model: LevelModel, vp: np.ndarray 
     id_raw = np.fromfile(id_path, dtype="<u4").reshape(height, width)
     depth_raw = np.fromfile(depth_path, dtype="<f4").reshape(height, width)
 
+    # The value when finite, else None, for report fields.
     def finite_or_none(value: float) -> float | None:
         return value if np.isfinite(value) else None
 
@@ -687,6 +704,7 @@ def process_sample(play: int, dump_dir: Path, model: LevelModel, vp: np.ndarray 
 # Report / CLI
 # ---------------------------------------------------------------------------
 
+# One sample result as its JSON dictionary.
 def sample_report(res: SampleResult) -> dict:
     return {
         "play": res.play,
@@ -708,6 +726,7 @@ def sample_report(res: SampleResult) -> dict:
     }
 
 
+# Entry point: checks the samples, writes the JSON report and returns the exit code.
 def run(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog=TOOL_NAME,
@@ -724,6 +743,7 @@ def run(argv: list[str] | None = None) -> int:
 
     output_path = Path(args.output)
 
+    # Writes the report file and finishes with the run's exit code.
     def finish(report: dict, code: int) -> int:
         try:
             with output_path.open("w", encoding="utf-8", newline="\n") as handle:
@@ -781,6 +801,7 @@ def run(argv: list[str] | None = None) -> int:
     return finish(report, 0 if ok else 1)
 
 
+# Runs the checker with the process arguments.
 def main() -> int:
     return run()
 

@@ -108,14 +108,18 @@ class InputError(Exception):
     """Bad caller input (CLI arguments). Exit code 2."""
 
 
+# Collects failures and warnings for the JSON report.
 class Report:
+    # Starts empty: failures and warnings are appended by fail() and warn().
     def __init__(self):
         self.failures = []
         self.warnings = []
 
+    # Records one failure: code, detail and the target it blames.
     def fail(self, code, detail, target=None):
         self.failures.append({"code": code, "target": target, "detail": detail})
 
+    # Records one warning: code, detail and the target it blames.
     def warn(self, code, detail, target=None):
         self.warnings.append({"code": code, "target": target, "detail": detail})
 
@@ -141,6 +145,7 @@ def _parse_frames(text, what):
     return out
 
 
+# Parses a WxH size with positive axes within the native bound, or raises InputError.
 def _parse_size(text):
     import re
     match = re.match(r"^(\d+)x(\d+)$", text.strip())
@@ -215,6 +220,7 @@ def _read_exact(path, name, want_bytes, rep, target, cap=None):
     return data
 
 
+# Length of the common prefix of two sequences.
 def _common_prefix(left, right):
     count = 0
     for a, b in zip(left, right):
@@ -234,6 +240,7 @@ def _expected_names(view, weather=False):
     return names
 
 
+# File names the control run must carry for one view, plus main.hands on main.
 def _expected_control_names(view):
     names = [f"{view}.{suffix}" for suffix in COMMON_SUFFIXES]
     if view == "main":
@@ -321,10 +328,12 @@ def _folder_views(root, play, views, deferred_expected, rep, weather=False):
             for view in views}
 
 
+# SHA-256 hex of data bytes; hashes dump data, never this source file.
 def _sha256_hex(data):
     return hashlib.sha256(data).hexdigest()
 
 
+# Rounds a finite number for the report; None and non-finite values stay None.
 def _num(value, digits=6):
     if value is None:
         return None
@@ -931,6 +940,7 @@ def analyze(dump_dir, control_dir, frames, pip_frames, size, weather=False):
     }
 
 
+# Entry point: validates one deferred dump against its control and prints the report.
 def main(argv=None):
     ap = argparse.ArgumentParser(
         description="Independent CPU validation of the N7 M1 deferred-lighting planes: "

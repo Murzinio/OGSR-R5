@@ -18,11 +18,13 @@ DRAW_SCOPES = [('pip', 'static'), ('pip', 'dynamic'), ('main', 'static'), ('main
 CAST_LISTS = [('pip', 0), ('pip', 1), ('pip', 2), ('main', 0), ('main', 1), ('main', 2)]
 
 
+# SHA-256 of the canonical JSON of entries; hashes data, never this source file.
 def digest(entries):
     data = json.dumps(entries, separators=(',', ':'), ensure_ascii=True).encode('ascii')
     return hashlib.sha256(data).hexdigest()
 
 
+# Parses a uint32 token (or dash when allowed); raises with the line number on a bad token.
 def num(token, line_no, allow_dash=False):
     if allow_dash and token == '-':
         return None
@@ -68,6 +70,7 @@ def parse_tail(tokens, line_no):
     return tail
 
 
+# Parses a vertex-layout token; truncated layouts are refused, never compared partially.
 def parse_layout(token, line_no):
     if token.endswith(';truncated'):
         # A truncated description cannot be compared exactly; refuse it rather
@@ -109,14 +112,18 @@ def shader_entries(shaders):
     return [[shader_id, shaders[shader_id]] for shader_id in sorted(shaders)]
 
 
+# Forward cursor over tokenised log rows; take/expect raise on truncation or mismatch.
 class Cursor:
+    # Stores the tokenised rows and starts at the first one.
     def __init__(self, stream):
         self.rows = list(stream)
         self.pos = 0
 
+    # Current row without consuming it, or (None, None) at the end.
     def peek(self):
         return self.rows[self.pos] if self.pos < len(self.rows) else (None, None)
 
+    # Consumes the current row; raises when the log ended early.
     def take(self, where):
         line_no, tokens = self.peek()
         if tokens is None:
@@ -124,16 +131,19 @@ class Cursor:
         self.pos += 1
         return line_no, tokens
 
+    # Consumes a row and checks it; raises naming the expected record on mismatch.
     def expect(self, where, ok):
         line_no, tokens = self.take(where)
         if not ok(tokens):
             raise ValueError(f'line {line_no}: expected {where}, got {" ".join(tokens)}')
         return line_no, tokens
 
+    # True when every row has been consumed.
     def at_end(self):
         return self.pos >= len(self.rows)
 
 
+# Parses the R4DRAW frame header and its per-view scope rows.
 def parse_r4draw(cur):
     line_no, t = cur.expect('R4DRAW begin', lambda t: t[:2] == ['R4DRAW', 'begin'] and (len(t) == 3 or t[3:] == ['main']))
     frame = num(t[2], line_no)
@@ -167,6 +177,7 @@ def parse_r4draw(cur):
     return frame, scopes
 
 
+# Collects buffer and shader rows until the LEVELINV end of one block.
 def parse_buffers(cur, kind):
     buffers = {}
     shaders = {}
@@ -232,6 +243,7 @@ def parse_buffers(cur, kind):
     return shaders, buffers
 
 
+# Checks one draw tail: bad ranges and out-of-level visuals are refused.
 def validate_tail(tail, buffers, line_no, visual_count=None):
     if tail['range'] == 'bad':
         raise ValueError(f'line {line_no}: range reported bad')
@@ -270,6 +282,7 @@ def validate_tail(tail, buffers, line_no, visual_count=None):
             raise ValueError(f'line {line_no}: empty LOD window')
 
 
+# Identity used for ordering digests; unknown rows contribute only their fallback reason.
 def identity_entry(reason, tail):
     # Unknown rows contribute only their explicit fallback reason: raw offsets of
     # transient/dynamic buffers (e.g. accumulation ring) identify nothing durable.
@@ -280,6 +293,7 @@ def identity_entry(reason, tail):
             tail['lodCount'], tail['winOff'], tail['winVerts'], tail['winTris'], 'ok']
 
 
+# Parses one LEVELINV draw block and its draws into buffers_out.
 def parse_levelinv_draw(cur, frame, draw_scopes, buffers_out):
     line_no, t = cur.expect('LEVELINV begin draw',
                             lambda t: t[:3] == ['LEVELINV', 'begin', 'draw'] and len(t) == 5)
@@ -334,6 +348,7 @@ def parse_levelinv_draw(cur, frame, draw_scopes, buffers_out):
     return views, shaders, visual_count
 
 
+# Parses one R4CAST block belonging to the same frame.
 def parse_r4cast(cur, frame, main_only=False):
     line_no, t = cur.expect('R4CAST begin', lambda t: t[:2] == ['R4CAST', 'begin'] and (len(t) == 3 or t[3:] == ['main']))
     if num(t[2], line_no) != frame:
@@ -371,6 +386,7 @@ def parse_r4cast(cur, frame, main_only=False):
     return lists
 
 
+# Parses one LEVELINV cast block and reconciles it with the draw side.
 def parse_levelinv_cast(cur, frame, cast_lists, buffers, draw_shaders, draw_visual_count):
     line_no, t = cur.expect('LEVELINV begin cast',
                             lambda t: t[:3] == ['LEVELINV', 'begin', 'cast'] and len(t) == 5)
@@ -431,6 +447,7 @@ def parse_levelinv_cast(cur, frame, cast_lists, buffers, draw_shaders, draw_visu
     return cascades, merged_shaders
 
 
+# Counts entries per non-ok fallback reason.
 def fallback_counts(entries):
     counts = {}
     for entry in entries:
@@ -439,6 +456,7 @@ def fallback_counts(entries):
     return counts
 
 
+# Analyses one log into the inventory summary; raises when no records are found.
 def analyze(lines):
     cur = Cursor(records(lines))
     if cur.at_end():
@@ -495,6 +513,7 @@ def analyze(lines):
                         for gset, book in buffers.items()}}
 
 
+# Lists the differences between two inventory summaries, in a fixed order.
 def compare(left, right):
     diffs = []
     if left.get('frame') != right.get('frame'):
@@ -527,6 +546,7 @@ def compare(left, right):
     return diffs
 
 
+# Entry point: analyses one log, or a pair with --pair, and prints the JSON summary.
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('log', type=Path)

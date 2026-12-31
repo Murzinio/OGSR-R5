@@ -92,14 +92,17 @@ def _is_int(x):
     return type(x) is int
 
 
+# True for a real int/float that is finite; bools and NaN are not numbers here.
 def _is_finite_num(x):
     return type(x) in (int, float) and math.isfinite(x)
 
 
+# True when a stat describes a symlink or a Windows reparse point.
 def _is_link(st):
     return stat.S_ISLNK(st.st_mode) or bool(getattr(st, "st_file_attributes", 0) & 0x400)
 
 
+# Rounds a finite number for the report; None and non-finite values stay None.
 def _r(x, nd=6):
     if x is None:
         return None
@@ -109,6 +112,7 @@ def _r(x, nd=6):
     return round(v, nd)
 
 
+# FNV-1a 64-bit hash of data bytes.
 def fnv1a64(data: bytes) -> int:
     h = 0xCBF29CE484222325
     p = 0x100000001B3
@@ -118,7 +122,9 @@ def fnv1a64(data: bytes) -> int:
     return h
 
 
+# json.loads that refuses duplicate keys and non-finite constants.
 def strict_loads(line: str):
+    # Builds an object refusing duplicate keys.
     def pairs(items):
         d = {}
         for k, v in items:
@@ -127,20 +133,25 @@ def strict_loads(line: str):
             d[k] = v
         return d
 
+    # Refuses a non-finite JSON constant (NaN or Infinity).
     def const(c):
         raise ValueError("non-finite JSON constant " + c)
 
     return json.loads(line, object_pairs_hook=pairs, parse_constant=const)
 
 
+# Collects failures and warnings for the JSON report.
 class Report:
+    # Starts empty: failures and warnings are appended by fail() and warn().
     def __init__(self):
         self.failures = []
         self.warnings = []
 
+    # Records one failure: code, detail and the target it blames.
     def fail(self, code, detail, target=None):
         self.failures.append({"code": code, "target": target, "detail": detail})
 
+    # Records one warning: code, detail and the target it blames.
     def warn(self, code, detail, target=None):
         self.warnings.append({"code": code, "target": target, "detail": detail})
 
@@ -333,6 +344,7 @@ def _validate_dump_record(r, frames):
     return p
 
 
+# Validates one error record against schema 1; returns its problems.
 def _validate_error_record(r, frames):
     if set(r) != ERROR_KEYS:
         return [f"error record keys differ from schema 1 ({sorted(set(r) ^ ERROR_KEYS)})"]
@@ -349,6 +361,7 @@ def _validate_error_record(r, frames):
     return p
 
 
+# Validates one run header record against schema 1.
 def _validate_run(h, frames, rep):
     if set(h) != RUN_KEYS:
         rep.fail("header_invalid", f"run record keys differ from schema 1 ({sorted(set(h) ^ RUN_KEYS)})")
@@ -582,20 +595,24 @@ def _rng(a):
     return {"min": _r(np.min(a)), "max": _r(np.max(a))}
 
 
+# Non-empty bins of a value histogram, as a JSON object.
 def _hist(arr, bins):
     cnt = np.bincount(arr, minlength=bins)
     return {str(int(i)): int(c) for i, c in enumerate(cnt) if c}
 
 
+# The 5x5 sample grid positions inside a plane.
 def _grid(w, h, k=5):
     return [(w * (i + 1) // (k + 1), h * (j + 1) // (k + 1)) for j in range(k) for i in range(k)]
 
 
+# Report metadata of one verified plane, with its hashes.
 def _plane_meta(rec, sha):
     return {"file": rec["file"], "format": rec["format"], "byte_size": rec["byte_size"],
             "fnv1a64": rec["fnv1a64"], "raw_verified": True, "sha256": sha}
 
 
+# Summarises the decoded position plane and counts its non-finite parts.
 def summarize_position(xy, z, bits, fg, pixels, rep, vtag):
     fin = np.isfinite(xy) & (np.isfinite(z)[:, None])
     bad_xy = int((~fin[:, 0]).sum() + (~fin[:, 1]).sum())
@@ -668,6 +685,7 @@ def summarize_position(xy, z, bits, fg, pixels, rep, vtag):
     return out, (xy, z, bits, normals, hemi_code, mtl_code)
 
 
+# Sampled position values on the grid, or an empty list when undecodable.
 def position_samples(decoded, w, h):
     if decoded is None:
         return []
@@ -685,6 +703,7 @@ def position_samples(decoded, w, h):
     return samples
 
 
+# Summarises colour codes: per-channel ranges and the gloss range.
 def summarize_color(codes):
     return {"pixels": int(codes.shape[0]),
             "codes": {n: {"min": int(codes[:, i].min()), "max": int(codes[:, i].max())}
@@ -693,6 +712,7 @@ def summarize_color(codes):
             "gloss": _rng(codes[:, 3].astype(np.float64) / 255.0)}
 
 
+# Sampled colour values on the grid.
 def color_samples(codes, w, h):
     out = []
     for x, y in _grid(w, h):
@@ -703,6 +723,7 @@ def color_samples(codes, w, h):
     return out
 
 
+# Summarises depth codes: foreground ratio, range and far-pixel count.
 def summarize_depth(depth_code, stencil, foreground, pixels):
     fg_n = int(foreground.sum())
     return {"pixels": int(pixels),
@@ -713,6 +734,7 @@ def summarize_depth(depth_code, stencil, foreground, pixels):
             "stencil_histogram": _hist(stencil, 256)}
 
 
+# Sampled depth values on the grid.
 def depth_samples(depth_code, stencil, foreground, w, h):
     out = []
     for x, y in _grid(w, h):
@@ -835,6 +857,7 @@ def _parse_int_list(text, what):
     return out
 
 
+# Parses a WxH size with positive axes, or raises InputError.
 def _parse_size(text):
     m = re.match(r"^(\d+)x(\d+)$", text.strip())
     if not m or int(m.group(1)) <= 0 or int(m.group(2)) <= 0:
@@ -842,6 +865,7 @@ def _parse_size(text):
     return int(m.group(1)), int(m.group(2))
 
 
+# Entry point: validates and decodes one G-buffer dump and prints the report.
 def main(argv=None):
     ap = argparse.ArgumentParser(description="Independent CPU validation and decode of R4 G-buffer "
                                              "attachment planes in one schema-1 dump directory.")

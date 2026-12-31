@@ -246,7 +246,9 @@ LEVELPATH_RE = re.compile(
 LEVELOPAQUE_RE = re.compile(r"^LEVELOPAQUE control=1$")
 
 
+# The startup validation report: mode flags plus collected errors and counters.
 class Report:
+    # Stores the validation mode and its require flags; errors start empty.
     def __init__(self, mode: str, log: str, exit_code: int, debug_flag: bool,
                  require_memory: bool = False, require_pipeline: bool = False,
                  require_path: str | None = None, live_control: bool = False,
@@ -274,9 +276,11 @@ class Report:
         # Well-formed LEVELIVE present receipts (live mode only, else None).
         self.live_present_count = None
 
+    # Records one validation error message.
     def fail(self, message: str) -> None:
         self.errors.append(message)
 
+    # The report as its JSON dictionary, including tool, mode, errors and counters.
     def to_dict(self) -> dict:
         return {
             "tool": TOOL,
@@ -346,6 +350,7 @@ def singleton(report: Report, by_kind: dict, kind: str, label: str):
     return entries[0] if entries else None
 
 
+# Checks the R5DEBUG counts against the mode's expectations.
 def check_debug_counts(report: Report, enabled, errors, warnings, label: str) -> None:
     report.debug_info = {
         "enabled": bool(int(enabled)),
@@ -376,6 +381,7 @@ def reconcile_debug_counts(report: Report, label: str, summary_errors: int,
         )
 
 
+# Checks named log lines appear in the required order; reports the first inversion.
 def order_check(report: Report, named_lines: dict, sequence: list[str]) -> None:
     present = [(name, named_lines[name]) for name in sequence if named_lines.get(name) is not None]
     for (left_name, left_line), (right_name, right_line) in zip(present, present[1:]):
@@ -554,6 +560,7 @@ def check_levelpath(report: Report, by_kind: dict, named: dict) -> None:
         )
 
 
+# Validates one startup log under the selected mode and require flags.
 def validate(mode: str, lines: list[str], exit_code: int, debug_flag: bool, log_name: str,
              require_memory: bool = False, require_pipeline: bool = False,
              require_path: str | None = None, live_control: bool = False,
@@ -1028,6 +1035,7 @@ def validate(mode: str, lines: list[str], exit_code: int, debug_flag: bool, log_
     return report
 
 
+# Entry point: validates one startup log and prints (and optionally writes) the report.
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(
         description="Fail-closed validator for R4 / R5-compat / R5-native / N3-live startup logs."

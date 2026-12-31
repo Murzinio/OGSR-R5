@@ -125,12 +125,14 @@ def _fnv1a64(data):
     return digest
 
 
+# Parses an 8-hex token to its integer value; ValueError otherwise.
 def _hex8(token, what):
     if not HEX8_RE.fullmatch(token or ""):
         raise ValueError(f"{what} is not 8 lowercase hex digits: {token!r}")
     return int(token, 16)
 
 
+# Float32 value of a 32-bit word.
 def _f32(word):
     return struct.unpack("<f", struct.pack("<I", word))[0]
 
@@ -822,6 +824,7 @@ def analyze(dump_dir, native_text, reference_text, play, device_frame):
             "overlap": {"overall": overall, "groups": overlap_groups}}
 
 
+# Entry point: checks one play's model casters against receipts and prints the report.
 def main(argv=None):
     parser = argparse.ArgumentParser(
         description="Offline checker for one play of N7 M2 dynamic model sun "

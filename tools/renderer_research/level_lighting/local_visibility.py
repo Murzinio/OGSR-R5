@@ -76,18 +76,21 @@ def _u32_token(token, what):
     return value
 
 
+# Checks a lowercase 8-hex token; ValueError on anything else.
 def _hex8_token(token):
     if not HEX8_RE.fullmatch(token):
         raise ValueError(f"{token!r} is not lowercase 8-hex")
     return token
 
 
+# Checks a lowercase 16-hex token; ValueError on anything else.
 def _hex16_token(token):
     if len(token) != 16 or any(c not in "0123456789abcdef" for c in token):
         raise ValueError(f"{token!r} is not lowercase 16-hex")
     return token
 
 
+# Decodes hex words to finite float32 values; refuses non-finite words.
 def _float_words(tokens, what):
     words = []
     for token in tokens:
@@ -163,6 +166,7 @@ def parse_mat_row(tokens):
             "which": which, "words": words}
 
 
+# Log payload after the timestamp/thread prefix, or the line itself.
 def _log_body(line):
     match = PREFIX_RE.match(line)
     return line[match.end():] if match else line
@@ -452,6 +456,7 @@ def _layout_size(format_name, width, height, levels):
     return total
 
 
+# True when a mip chain's dimensions and level count stay within bounds.
 def _chain_valid(format_name, width, height, levels):
     if width < 1 or width > MAX_DIM or height < 1 or height > MAX_DIM:
         return False
@@ -753,6 +758,7 @@ def volume_scales(shadow, lmap, tile, edge, empty, cookie_rgb, p4):
 def callback_for(scales):
     """direct._predict light_scale over the shadowed prefix; lights past the
     prefix (unshadowed) keep the exact factor 1."""
+    # Per-pixel shadow scale lookup by light index; 1.0 outside the table.
     def scale(light_index, pixel_inds):
         if 0 <= light_index < len(scales):
             return scales[light_index][pixel_inds]
