@@ -1,6 +1,6 @@
 #pragma once
 
-// N7 M1 (C): deferred-only animated-model PN-triangle tessellation (native D3D12).
+// Deferred-only animated-model PN-triangle tessellation (native D3D12).
 // Standalone: C++ standard headers only, no engine or graphics includes.
 // The HLSL text below is the single shared hull/domain pair for the rigid
 // and skin deferred variants. It is appended AFTER the existing
@@ -39,6 +39,7 @@
 namespace level_model_pn
 {
 
+// Hull and domain tessellation text the deferred variants append.
 inline constexpr char source[] = R"(
 cbuffer LevelModelPN : register(b3)
 {

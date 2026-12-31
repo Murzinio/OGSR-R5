@@ -1,5 +1,5 @@
 #pragma once
-// N7 M4 portable lamp and emissive deferred stream (level_emissive). Standalone
+// Portable lamp and emissive deferred stream (level_emissive). Standalone
 // standard C++20 header (C++ standard library + level_shadow_model.h only): no
 // D3D/DXGI/Vulkan/engine types appear here. Every Draw reuses the complete
 // level_shadow_model::Draw geometry packet (world, any supplied transform
@@ -54,6 +54,7 @@ enum class Mode : std::uint32_t {
     Detector3 = 4, // models_detector_3.ps: elite detector screen
 };
 
+// Artefact and anomaly slot count in one detector bank.
 inline constexpr std::uint32_t kDetectorPoints = 24u;
 
 // The exact bytes of the detector pixel constant buffer (b2). Points are the
@@ -68,6 +69,7 @@ struct Detector {
 };
 static_assert(sizeof(Detector) == 400, "level_emissive::Detector must be 400 bytes");
 
+// True when every detector word is finite with a zero reserved word.
 inline bool validDetector(const Detector& d) {
     for (std::uint32_t i = 0; i < kDetectorPoints; ++i) {
         for (std::uint32_t k = 0; k < 2u; ++k) {
@@ -78,6 +80,7 @@ inline bool validDetector(const Detector& d) {
     return std::isfinite(d.numbersOn) && std::isfinite(d.number) && std::isfinite(d.time) && d.reserved == 0.f;
 }
 
+// One lamp or emissive draw.
 struct Draw {
     Mode mode{};
     level_shadow_model::Draw geometry{};
@@ -86,6 +89,7 @@ struct Draw {
     std::shared_ptr<const level_model_surface::Image> numbers{}; // Detector3 only
 };
 
+// Lamp and emissive draw stream for one view.
 struct Stream {
     bool active = false;
     std::uint32_t generation = 0;
@@ -97,6 +101,7 @@ struct Stream {
 
 inline constexpr float kHudMaxDepth = 0.02f; // R4 rmNear
 
+// Draw cap per stream.
 inline constexpr std::uint32_t kMaxDraws = 4096u;
 
 // Exact-name classification of one deferred VS/PS pairing for a mesh with
@@ -124,6 +129,7 @@ inline bool classify(std::string_view vs, std::string_view ps, std::uint32_t inf
     return true;
 }
 
+// Fail-closed validation of a whole stream.
 inline bool validate(const Stream& stream, const float viewProjection[16], bool inspect = true) {
     if (!stream.active)
         return stream.generation == 0u && stream.affects == 0.f && stream.draws.empty();

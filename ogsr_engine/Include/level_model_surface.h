@@ -1,6 +1,6 @@
 #pragma once
 #include <array>
-// N7 M1 deferred-only animated surface bindings v1 (B). Portable,
+// Deferred-only animated surface bindings v1. Portable,
 // standalone standard C++20 header (standard library + level_model_assets.h
 // only): classification of the exact deferred animated PS variant names,
 // per-slot texture stage counts and fail-closed validation of one Binding
@@ -65,11 +65,13 @@ enum class Mode : std::uint32_t {
 // World lenses are rigid. The HUD base/Z-write pair has its own projection
 // and stencil lifecycle and never enters this gate. Stock 3dss.s element_0
 // binds only VS+PS. A compiled fork geometry stage changes the coverage.
+// True for the rigid world-lens depth pairing.
 constexpr bool worldLensDepth(std::string_view vs, std::string_view gs, std::string_view ps,
     bool tessellated) noexcept {
     return !tessellated && vs == "3dss_base_0" && shader_stage::absentName(gs) && ps == "3dss_base";
 }
 
+// True for the HUD particle modes.
 constexpr bool hudParticle(Mode mode) noexcept {
     return mode == Mode::HudParticleHard || mode == Mode::HudParticleAlpha;
 }
@@ -126,6 +128,7 @@ struct HeatTable
     std::array<std::uint32_t, 8> ranges{};
     std::vector<std::array<float, 2>> values;
 
+    // Appends one heat lane for a binding list.
     void append(unsigned lane, const std::vector<Binding>& bindings)
     {
         ranges[lane] = static_cast<std::uint32_t>(values.size());

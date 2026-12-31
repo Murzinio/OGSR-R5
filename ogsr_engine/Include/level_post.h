@@ -95,22 +95,14 @@ inline bool bloom(const Image& in, int width, int height, float threshold,
 // appends one log line per pass: "run:<name>" or "skip:<name>", so a
 // conditional skip is accounted for, not invisible.
 struct Chain {
-// R4 phase_bloom switch.
     bool useBloom = true;
-// R4 phase_blur switch.
     bool useBlur = true;
-// R4 SSFX bloom flag switch.
     bool useSsfxBloom = false;
-// R4 DOF-and-LUT section switch (box-blur stand-in).
     bool useDofBlur = true;
 
-// Bright-pass threshold.
     float bloomThreshold = 1.f;
-// Box-blur radius for the bloom pair.
     int bloomRadius = 1;
-// Bloom add strength.
     float bloomStrength = 0.5f;
-// Box-blur radius for the blur and DOF passes.
     int blurRadius = 1;
 
 // Applies the enabled passes in order, logging run/skip per pass.

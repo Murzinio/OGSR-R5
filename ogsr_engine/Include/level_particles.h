@@ -1,5 +1,5 @@
 #pragma once
-// N7 M4 portable particle stream API (C++20, stdlib + level_model_assets.h only).
+// Portable particle stream API (C++20, stdlib + level_model_assets.h only).
 // No D3D/DXGI/engine types. Producers fill Stream; consumers validate/consume.
 // Frozen std-only C++20 API in namespace level_particles.
 // Author: Nemotron 3 Ultra (NVIDIA, T3 Code).
@@ -16,7 +16,9 @@
 
 namespace level_particles {
 
+// Particle phase.
 enum class Phase : uint32_t { Additive = 1, Sorted = 2, Distortion = 3 };
+// Particle blend mode.
 enum class Blend : uint32_t { Add = 1, AlphaAdd = 2, Alpha = 3 };
 // Particle definitions with culling enabled (R4: CULL_CCW culls back faces, CULL_CW front faces).
 enum class Cull : uint32_t { None = 0, Back = 1, Front = 2 };
@@ -32,6 +34,7 @@ static_assert(offsetof(Vertex, position) == 0, "position must sit at byte 0");
 static_assert(offsetof(Vertex, color) == 12, "color must sit at byte 12");
 static_assert(offsetof(Vertex, uv) == 16, "uv must sit at byte 16");
 
+// One particle draw.
 struct Draw {
     Phase phase{};
     Blend blend{};
@@ -43,6 +46,7 @@ struct Draw {
     bool hud = false;
 };
 
+// Particle draw stream for one view.
 struct Stream {
     bool active = false;
     uint32_t generation = 0;
@@ -55,6 +59,7 @@ struct Stream {
 // R4 draws HUD-mode particles with the viewport depth range [0, kHudMaxDepth].
 inline constexpr float kHudMaxDepth = 0.02f;
 
+// True when any draw is HUD-mode.
 inline bool hasHud(const Stream& stream) {
     for (const Draw& d : stream.draws)
         if (d.hud)

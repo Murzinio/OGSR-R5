@@ -1,6 +1,6 @@
 #pragma once
 
-// N7 M4 native priority-one Vertex forward pass shader.
+// Native priority-one Vertex forward pass shader.
 // Independently implemented from the measured R4 vert/vert math; no original
 // shader text is copied.
 // Author - DeepSeek V4.1 Flash (OpenCode Go).
@@ -10,6 +10,7 @@
 namespace level_forward_shader
 {
 
+// Root constants for the forward pass.
 struct Constants
 {
     float viewProjection[16];
@@ -26,6 +27,7 @@ static_assert(sizeof(Constants) == 176,
 static_assert(sizeof(Constants) / sizeof(std::uint32_t) == 44,
     "forward root constants must fit in sixty 32-bit words");
 
+// Forward pass shader text.
 inline constexpr char source[] = R"(
 cbuffer ForwardConstants : register(b0)
 {
