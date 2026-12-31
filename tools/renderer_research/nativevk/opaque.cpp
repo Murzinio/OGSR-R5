@@ -1,6 +1,8 @@
 #include "frozen_image.h"
 #include "lifetime.h"
 namespace {
+// Replays one frozen opaque, PiP or shadow draw and compares every target;
+// with stress, repeats fresh-resource cycles for the lifetime measurements.
 void replay(const frozen::Draw &a, const std::string &dir, bool skip,
             const std::filesystem::path &dumpOut, unsigned stress = 0) {
   const bool shadow = a.targets.empty();
@@ -298,6 +300,7 @@ void replay(const frozen::Draw &a, const std::string &dir, bool skip,
 }
 } // namespace
 #ifndef R5_VK_TWIN
+// nativevk_opaque: exact replay of one frozen draw; --stress repeats it.
 int wmain(int argc, wchar_t **argv) {
   try {
     require(argc == 5 || argc == 7,
@@ -336,6 +339,7 @@ int wmain(int argc, wchar_t **argv) {
 #include <wincrypt.h>
 #pragma comment(lib, "crypt32.lib")
 namespace {
+// Lowercase hex SHA-256 of shader code bytes, via the Windows CNG helper.
 std::string codeHash(const Bytes& data) {
   BYTE digest[32];
   DWORD size = sizeof digest;
@@ -349,6 +353,8 @@ std::string codeHash(const Bytes& data) {
   return hex;
 }
 }
+// Twin-DLL entry: replays only the pinned terrain draws (shader hashes
+// checked) and reports the outcome into message; 0 means exact.
 extern "C" __declspec(dllexport) int __cdecl ReplayTerrain(const wchar_t* archive,
     const wchar_t* root, char* message, unsigned capacity) noexcept {
   try {

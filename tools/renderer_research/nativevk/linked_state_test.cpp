@@ -4,10 +4,12 @@
 #include <iostream>
 #include <stdexcept>
 
+// Fails the test with message when value is false.
 void check(bool value, const char *message) {
   if (!value)
     throw std::runtime_error(message);
 }
+// Passes only when f throws std::runtime_error; what names the planted fault.
 template <class F> void rejects(F f, const char *what) {
   try {
     f();
@@ -16,6 +18,8 @@ template <class F> void rejects(F f, const char *what) {
   }
   throw std::runtime_error(std::string("accepted: ") + what);
 }
+// CPU test (no device): converts the producer and lens archives, checks
+// layout, blend, sampler and view fields, then the rejection controls.
 int wmain(int argc, wchar_t **argv) {
   try {
     check(argc == 3, "expected producer and lens archive paths");

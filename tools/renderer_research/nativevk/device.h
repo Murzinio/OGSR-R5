@@ -13,6 +13,7 @@
 using namespace vk;
 namespace {
 std::atomic<unsigned> errors{0};
+// Validation callback: counts warning/error messages in errors and echoes them.
 VKAPI_ATTR VkBool32 VKAPI_CALL
 report(VkDebugUtilsMessageSeverityFlagBitsEXT severity,
        VkDebugUtilsMessageTypeFlagsEXT,
@@ -22,6 +23,7 @@ report(VkDebugUtilsMessageSeverityFlagBitsEXT severity,
   std::fprintf(stderr, "validation: %s\n", data->pMessage);
   return VK_FALSE;
 }
+// Loads a SPIR-V file (size must be a nonzero multiple of 4) as a shader module.
 UniqueShaderModule shader(Device d, const std::string &path) {
   std::ifstream in(path, std::ios::binary | std::ios::ate);
   auto n = in.tellg();
@@ -33,16 +35,21 @@ UniqueShaderModule shader(Device d, const std::string &path) {
     throw std::runtime_error("shader read failed");
   return d.createShaderModuleUnique(ShaderModuleCreateInfo({}, words));
 }
+// Host-visible buffer with its backing memory, owned as a pair.
 struct Buffer {
   UniqueDeviceMemory memory;
   UniqueBuffer buffer;
 };
+// Image, view and backing memory; layout tracks the last recorded transition.
 struct Target {
   UniqueDeviceMemory memory;
   UniqueImage image;
   UniqueImageView view;
   ImageLayout layout = ImageLayout::eUndefined;
 };
+// Creates a validated Vulkan 1.3 device (dynamic rendering, synchronization
+// validation) and runs work on its graphics queue. fault "validation-error"
+// injects one message first. Throws when no suitable device or feature exists.
 template <class F>
 void withDevice(const std::string &fault, bool opaqueDraw, F work, bool geometry = false, bool indexedMaterials = false) {
   const char *layers[] = {"VK_LAYER_KHRONOS_validation"};

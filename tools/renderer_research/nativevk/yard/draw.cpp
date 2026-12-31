@@ -19,6 +19,7 @@
 namespace yardvk {
 namespace {
 
+// Throws with the failing call name and result code when r is not success.
 void check(VkResult r, const char *what) {
   if (r != VK_SUCCESS)
     throw std::runtime_error(std::string("yardvk: ") + what + " failed (" + std::to_string(r) + ")");
@@ -28,6 +29,7 @@ constexpr VkFormat kDepthFormat = VK_FORMAT_D32_SFLOAT;
 constexpr float kClear[4] = {0.65f, 0.73f, 0.78f, 1.0f};
 constexpr float kOutline[4] = {1.0f, 0.82f, 0.05f, 1.0f};
 
+// Pixel rectangle of the main view or the picture-in-picture inset.
 struct Rect {
   int32_t x, y;
   uint32_t w, h;
@@ -35,6 +37,7 @@ struct Rect {
 
 } // namespace
 
+// Owned Vulkan objects of Draw; destroyed in reverse creation order.
 struct Draw::Impl {
   VkDevice dev = VK_NULL_HANDLE;
   VkExtent2D extent{};
@@ -63,6 +66,7 @@ struct Draw::Impl {
     vkFreeMemory(dev, bufferMem, nullptr);
   }
 
+  // First memory type in bits with the wanted flags, else the fallback set.
   static uint32_t memoryType(VkPhysicalDevice phys, uint32_t bits, VkMemoryPropertyFlags want,
                              VkMemoryPropertyFlags fallback) {
     VkPhysicalDeviceMemoryProperties p;
@@ -74,6 +78,7 @@ struct Draw::Impl {
     throw std::runtime_error("yardvk: no suitable memory type");
   }
 
+  // Creates a shader module from SPIR-V words.
   VkShaderModule module(const uint32_t *words, size_t count) {
     VkShaderModuleCreateInfo ci{VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO};
     ci.codeSize = count * 4;
@@ -83,6 +88,7 @@ struct Draw::Impl {
     return out;
   }
 
+  // Creates the mesh buffer, depth image and pipeline for one extent/format.
   void init(VkPhysicalDevice phys, VkDevice d, VkFormat colorFormat, VkExtent2D ext) {
     if (!ext.width || !ext.height)
       throw std::runtime_error("yardvk: extent too small");
@@ -210,6 +216,7 @@ struct Draw::Impl {
   }
 
   // Negative-height viewport (Y flip, core in 1.1) + scissor over `r`, own camera.
+  // Binds the pipeline and draws the yard into rect r for one frame.
   void drawScene(VkCommandBuffer cmd, const Rect &r, unsigned frame, float aspect) const {
     const VkViewport vpt{static_cast<float>(r.x), static_cast<float>(r.y) + static_cast<float>(r.h),
                          static_cast<float>(r.w), -static_cast<float>(r.h), 0.0f, 1.0f};
@@ -223,6 +230,7 @@ struct Draw::Impl {
 
   static VkClearRect clearRect(const Rect &r) { return {{{r.x, r.y}, {r.w, r.h}}, 0, 1}; }
 
+  // Clears the colour attachment inside rect r to c.
   void clearColor(VkCommandBuffer cmd, const Rect &r, const float c[4]) const {
     VkClearAttachment a{};
     a.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
@@ -232,6 +240,7 @@ struct Draw::Impl {
     vkCmdClearAttachments(cmd, 1, &a, 1, &cr);
   }
 
+  // Records the whole scene pass (contract in draw.h), plus the inset.
   void record(VkCommandBuffer cmd, VkImageView target, unsigned frame, bool pip) const {
     // Shared depth: order against earlier depth writes (WAW) of previous frames.
     // oldLayout UNDEFINED is valid: contents are cleared below, never read across frames.

@@ -17,6 +17,7 @@ namespace
 {
 std::string lines;
 
+// Module log callback: echoes each line and keeps it for logged() checks.
 void __cdecl log(const char* format, ...)
 {
     char text[2048];
@@ -29,9 +30,11 @@ void __cdecl log(const char* format, ...)
     lines += '\n';
 }
 
+// True when the module logged a line containing text.
 bool logged(const char* text) { return lines.find(text) != std::string::npos; }
 
 int failures = 0;
+// Prints one ok/FAIL line and counts failures.
 void check(const char* what, bool ok)
 {
     std::printf("%s %s\n", ok ? "ok  " : "FAIL", what);
@@ -40,6 +43,8 @@ void check(const char* what, bool ok)
 }
 }
 
+// Entry: checks the module ABI, then runs the two sessions described at
+// the top of this file against a never-shown window.
 int main(int argc, char** argv)
 {
     if (argc > 1 && !std::strcmp(argv[argc - 1], "-bg_window"))

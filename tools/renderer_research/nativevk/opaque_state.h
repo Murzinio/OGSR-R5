@@ -6,10 +6,12 @@
 
 namespace opaque {
 namespace detail {
+// Throws with message when a state conversion precondition does not hold.
 inline void require(bool ok, const char *message) {
   if (!ok)
     throw std::runtime_error(message);
 }
+// D3D11 comparison function to Vulkan; throws on an unknown value.
 inline vk::CompareOp compare(D3D11_COMPARISON_FUNC x) {
   switch (x) {
   case D3D11_COMPARISON_NEVER:
@@ -32,6 +34,7 @@ inline vk::CompareOp compare(D3D11_COMPARISON_FUNC x) {
     throw std::runtime_error("unsupported comparison function");
   }
 }
+// D3D11 stencil operation to Vulkan; throws on an unknown value.
 inline vk::StencilOp stencil(D3D11_STENCIL_OP x) {
   switch (x) {
   case D3D11_STENCIL_OP_KEEP:
@@ -54,6 +57,7 @@ inline vk::StencilOp stencil(D3D11_STENCIL_OP x) {
     throw std::runtime_error("unsupported stencil operation");
   }
 }
+// One stencil face: operations from f, masks and reference from the draw.
 inline vk::StencilOpState face(const D3D11_DEPTH_STENCILOP_DESC &f,
                                const frozen::Draw &d) {
   vk::StencilOpState s{};
@@ -66,6 +70,7 @@ inline vk::StencilOpState face(const D3D11_DEPTH_STENCILOP_DESC &f,
   s.reference = d.reference;
   return s;
 }
+// D3D11 address mode to Vulkan; wrap/mirror/clamp only, else throws.
 inline vk::SamplerAddressMode address(D3D11_TEXTURE_ADDRESS_MODE x) {
   switch (x) {
   case D3D11_TEXTURE_ADDRESS_WRAP:
@@ -79,6 +84,7 @@ inline vk::SamplerAddressMode address(D3D11_TEXTURE_ADDRESS_MODE x) {
   }
 }
 } // namespace detail
+// Raster state of the draw; solid fill, no bias or multisample, else throws.
 inline vk::PipelineRasterizationStateCreateInfo raster(const frozen::Draw &d) {
   auto &r = d.raster;
   detail::require(r.FillMode == D3D11_FILL_SOLID, "unsupported fill mode");
@@ -112,6 +118,7 @@ inline vk::PipelineRasterizationStateCreateInfo raster(const frozen::Draw &d) {
   v.lineWidth = 1;
   return v;
 }
+// Depth/stencil state of the draw; depth writes only when enabled and ALL.
 inline vk::PipelineDepthStencilStateCreateInfo depth(const frozen::Draw &d) {
   const auto &z = d.depth;
   detail::require(z.DepthWriteMask == D3D11_DEPTH_WRITE_MASK_ZERO ||
@@ -129,6 +136,7 @@ inline vk::PipelineDepthStencilStateCreateInfo depth(const frozen::Draw &d) {
   v.maxDepthBounds = 1;
   return v;
 }
+// Per-target blend state; blending must be off (write mask only), else throws.
 inline std::vector<vk::PipelineColorBlendAttachmentState>
 blend(const frozen::Draw &d) {
   detail::require(d.targets.size() <= 8 && !d.blend.AlphaToCoverageEnable,
@@ -145,6 +153,7 @@ blend(const frozen::Draw &d) {
   }
   return out;
 }
+// Viewport with the D3D11 Y flip (height negated); validates ranges first.
 inline vk::Viewport viewport(const frozen::Draw &d) {
   const auto &v = d.viewport;
   detail::require(std::isfinite(v.TopLeftX) && std::isfinite(v.TopLeftY) &&
@@ -157,6 +166,7 @@ inline vk::Viewport viewport(const frozen::Draw &d) {
   return vk::Viewport(v.TopLeftX, v.TopLeftY + v.Height, v.Width, -v.Height,
                       v.MinDepth, v.MaxDepth);
 }
+// Scissor rect, or the maximum extent when scissoring is disabled.
 inline vk::Rect2D scissor(const frozen::Draw &d) {
   if (!d.raster.ScissorEnable)
     return vk::Rect2D({0, 0}, {D3D11_REQ_TEXTURE2D_U_OR_V_DIMENSION,
@@ -170,6 +180,7 @@ inline vk::Rect2D scissor(const frozen::Draw &d) {
       {static_cast<uint32_t>(static_cast<int64_t>(r.right) - r.left),
        static_cast<uint32_t>(static_cast<int64_t>(r.bottom) - r.top)});
 }
+// Sampler state; point, linear and anisotropic filters only, else throws.
 inline vk::SamplerCreateInfo sampler(const D3D11_SAMPLER_DESC &d) {
   vk::SamplerCreateInfo v{};
   switch (d.Filter) {

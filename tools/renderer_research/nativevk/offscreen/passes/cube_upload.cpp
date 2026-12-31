@@ -18,6 +18,7 @@ namespace
 {
 using level_texture::Format;
 
+// One synthetic mip chain plus the image descriptor that refers into it.
 struct Chain
 {
     std::vector<std::vector<uint8_t>> mips; // padded, per mip
@@ -56,6 +57,7 @@ Chain chain(uint32_t id, Format format, uint32_t edge, uint32_t faceCount, const
     return out;
 }
 
+// True when uploadCube refuses the image shape with std::runtime_error.
 bool rejected(gamevk::Textures& textures, const level_texture::Image& image)
 {
     try
@@ -69,6 +71,7 @@ bool rejected(gamevk::Textures& textures, const level_texture::Image& image)
     return false;
 }
 
+// The cube_upload pass itself (see the file header for what is checked).
 offscreen::Outcome run(const offscreen::Device& device)
 {
     constexpr uint32_t order[6]{0, 1, 2, 3, 4, 5}, swapped[6]{0, 1, 3, 2, 4, 5};

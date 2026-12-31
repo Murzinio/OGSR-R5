@@ -15,6 +15,7 @@
 
 namespace display
 {
+// One texel: four channels with component access by index.
 struct F4
 {
     float x = 0, y = 0, z = 0, w = 0;
@@ -23,6 +24,7 @@ struct F4
 };
 inline F4 operator+(F4 a, F4 b) { return {a.x + b.x, a.y + b.y, a.z + b.z, a.w + b.w}; }
 inline F4 operator*(F4 a, float s) { return {a.x * s, a.y * s, a.z * s, a.w * s}; }
+// Three channels, as used by the colour transforms below.
 struct F3
 {
     float x = 0, y = 0, z = 0;
@@ -32,6 +34,7 @@ struct F3
 enum class Format { unorm8, half, full };
 
 inline float saturate(float v) { return v > 0.f ? (v < 1.f ? v : 1.f) : 0.f; } // NaN -> 0
+// Rounds to the nearest representable half value, clamped to half range.
 inline float roundHalf(float v)
 {
     if (v == 0.f || !std::isfinite(v))
@@ -42,6 +45,7 @@ inline float roundHalf(float v)
     const float r = std::ldexp(std::nearbyint(std::ldexp(v, -step)), step);
     return std::clamp(r, -65504.f, 65504.f);
 }
+// The value a write to a target of this format stores.
 inline float convert(float v, Format format)
 {
     if (format == Format::unorm8)
@@ -49,6 +53,7 @@ inline float convert(float v, Format format)
     return format == Format::half ? roundHalf(v) : v;
 }
 
+// CPU image: tightly packed texels with shader-like load/sample helpers.
 struct Image
 {
     int width = 0, height = 0;
@@ -88,6 +93,7 @@ struct Image
     }
 };
 
+// Runs a per-pixel shader callable over a new image of the given format.
 template <class Shader>
 Image fullscreen(int width, int height, Format format, Shader&& shader)
 {

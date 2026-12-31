@@ -19,6 +19,7 @@ constexpr int width = 320, height = 180, smallWidth = 256, smallHeight = 144;
 constexpr uint32_t postColor = 0x40906070u, postGray = 0x80502010u;
 constexpr float postBrightness[3]{.02f, -.01f, .03f};
 constexpr float postNoise[4]{.34375f, .21875f, 20.34375f, 12.21875f}; // u0 v0 u1 v1
+// The two phase_pp texture-coordinate bases (half-texel offset, small duality).
 inline void postBase(int w, int h, float (&base0)[4], float (&base1)[4]) // half pixel, small duality
 {
     const float u = .5f / w, v = .5f / h, du = .03f, dv = .02f;
@@ -27,6 +28,7 @@ inline void postBase(int w, int h, float (&base0)[4], float (&base1)[4]) // half
     std::copy(b, b + 4, base1);
 }
 
+// Block scene scaled by level, as the frame's lit image.
 inline Image scene(int w, int h, float level)
 {
     Image image = display::fixture::blocks(w, h, 12, 1, .9f, Format::half);
@@ -54,12 +56,14 @@ inline Image position(int w, int h)
         }
     return image;
 }
+// The phase_pp noise texture.
 inline Image grain() { return display::fixture::blocks(16, 16, 1, 21, .8f, Format::unorm8); }
 
 // The emissive quad: NDC x -.5 to -.25, y .2 to .6 at depth .5. The depth
 // buffer holds 1, and .25 left of x = .3125 * width, which hides that part.
 constexpr float emissiveLeft = -.5f, emissiveRight = -.25f, emissiveBottom = .2f, emissiveTop = .6f;
 constexpr uint8_t emissiveTexel[4]{200, 120, 60, 255};
+// Expected emissive image: the quad texel inside its NDC box, else black.
 inline Image emissive(int w, int h)
 {
     Image image(w, h, Format::unorm8);
@@ -87,6 +91,7 @@ struct History
     int current = 1;
 };
 
+// Every stage image of one expected frame, plus its exposure scale.
 struct Frame
 {
     Image emissive, toned, shafted, blurH, blurV, bloom, combined, output; // output: RGBA8

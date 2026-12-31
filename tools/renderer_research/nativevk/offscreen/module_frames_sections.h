@@ -38,6 +38,7 @@ struct Images
     }
 };
 
+// One square RGBA8 model image descriptor over caller-owned texels.
 inline vk_game::DeferredModelImage rgba(const char* name, const std::vector<uint8_t>& texels, uint32_t edge)
 {
     const uint32_t bytes = static_cast<uint32_t>(texels.size());
@@ -90,6 +91,7 @@ struct Meadow // the distant-grass fixture: LOD quads and grass
     }
 };
 
+// The equipment fixture: rebases its bindings onto the frame's image table.
 struct Equipment
 {
     equipment_fixture::Scene fixture;

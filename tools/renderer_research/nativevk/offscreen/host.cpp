@@ -19,6 +19,7 @@ std::vector<Pass>& passes()
     return registry;
 }
 
+// FNV-1a 64 over bytes, continuing from seed (see host.h).
 uint64_t hash(const void* data, size_t bytes, uint64_t seed)
 {
     const auto* p = static_cast<const unsigned char*>(data);
@@ -27,6 +28,8 @@ uint64_t hash(const void* data, size_t bytes, uint64_t seed)
     return seed;
 }
 
+// Copies the target to a host buffer (layout restored afterwards) and
+// returns its tightly packed texels; throws on an unsupported format.
 std::vector<uint8_t> readback(const Device& device, const gamevk::Target& target, VkImageLayout layout)
 {
     uint32_t texel = 0;
@@ -69,6 +72,7 @@ std::vector<uint8_t> readback(const Device& device, const gamevk::Target& target
     return {buffer.mapped, buffer.mapped + bytes};
 }
 
+// Writes bytes to out/name when an output directory is set (see host.h).
 void write(const Device& device, const std::string& name, const void* data, size_t bytes)
 {
     if (device.out.empty())
@@ -79,6 +83,8 @@ void write(const Device& device, const std::string& name, const void* data, size
         throw std::runtime_error("cannot write " + name);
 }
 
+// Records into a fresh one-time command buffer, submits and waits; on
+// failure waits for the device before rethrowing (see host.h).
 void Device::submit(const std::function<void(VkCommandBuffer)>& record) const
 {
     using gamevk::require;
@@ -116,6 +122,8 @@ void Device::submit(const std::function<void(VkCommandBuffer)>& record) const
 }
 }
 
+// n7_offscreen entry: runs the named passes (all when none are named) on
+// one validated device and fails on any failed pass or validation message.
 int main(int argc, char** argv)
 {
     std::filesystem::path out;

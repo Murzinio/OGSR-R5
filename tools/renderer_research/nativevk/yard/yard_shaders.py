@@ -48,6 +48,7 @@ MUL_NEW = "o.clip  = i.pos.x * pc.r0 + i.pos.y * pc.r1 + i.pos.z * pc.r2 + pc.r3
 
 
 
+# Locates a tool: explicit path, then hint dirs, then PATH; exits if absent.
 def find_tool(name, explicit, hint_dirs):
     if explicit:
         return explicit
@@ -63,6 +64,7 @@ def find_tool(name, explicit, hint_dirs):
     return p
 
 
+# Runs a command, exiting with its output when it fails.
 def run(cmd):
     r = subprocess.run(cmd, capture_output=True, text=True)
     if r.returncode != 0:
@@ -70,6 +72,7 @@ def run(cmd):
     return r.stderr
 
 
+# Returns the HLSL inside the header's R"HLSL( ... )HLSL" raw string.
 def extract_hlsl(path):
     text = open(path, encoding="utf-8").read()
     m = re.search(r'R"HLSL\((.*?)\)HLSL"', text, re.S)
@@ -78,6 +81,7 @@ def extract_hlsl(path):
     return m.group(1)
 
 
+# Applies the cbuffer/push-constant rewrite; exits when patterns drifted.
 def rewrite(hlsl):
     hlsl, n1 = CBUFFER_OLD.subn(lambda _: CBUFFER_NEW, hlsl)
     if n1 != 1 or MUL_OLD not in hlsl:
@@ -86,6 +90,7 @@ def rewrite(hlsl):
     return hlsl  # Keep the shared pixel shader, including SV_Position.w.
 
 
+# Reads a SPIR-V file as little-endian words, checking magic and length.
 def read_words(path):
     data = open(path, "rb").read()
     if len(data) < 20 or len(data) % 4 or data[:4] != b"\x03\x02\x23\x07":
@@ -93,6 +98,7 @@ def read_words(path):
     return [int.from_bytes(data[i:i + 4], "little") for i in range(0, len(data), 4)]
 
 
+# Formats words as one C++ constexpr array declaration, 8 words a line.
 def array(name, words):
     lines = []
     for i in range(0, len(words), 8):
@@ -100,6 +106,7 @@ def array(name, words):
     return f"inline constexpr std::uint32_t {name}[{len(words)}] = {{\n" + "\n".join(lines) + "\n};\n"
 
 
+# CLI entry: extract, rewrite, compile both stages, validate, emit header.
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--header", required=True)

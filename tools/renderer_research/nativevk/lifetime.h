@@ -38,6 +38,7 @@ inline int64_t now() { // monotonic: QueryPerformanceCounter
   QueryPerformanceCounter(&t);
   return t.QuadPart;
 }
+// QueryPerformanceCounter ticks per second, for ms().
 inline int64_t frequency() {
   LARGE_INTEGER f;
   QueryPerformanceFrequency(&f);
@@ -63,6 +64,8 @@ struct Gpu {
   bool available = false;
   uint64_t local = 0, nonlocal = 0;
 };
+// Calls f once for the DXGI adapter whose LUID matches, if it can report
+// video memory; silently does nothing when DXGI or the adapter is unavailable.
 template <class F> inline void eachAdapter(LUID luid, F f) {
   IDXGIFactory1 *factory = nullptr;
   if (FAILED(CreateDXGIFactory1(__uuidof(IDXGIFactory1),
@@ -95,6 +98,7 @@ template <class F> inline void eachAdapter(LUID luid, F f) {
   }
   factory->Release();
 }
+// Current local/non-local video memory of the adapter, or unavailable.
 inline Gpu gpuMemory(LUID luid) {
   Gpu g;
   eachAdapter(luid, [&](const DXGI_ADAPTER_DESC1 &, uint64_t l, uint64_t n) {
@@ -105,6 +109,7 @@ inline Gpu gpuMemory(LUID luid) {
   return g;
 }
 
+// Serialized size of the pipeline cache, in bytes.
 inline size_t cacheBytes(vk::Device d, vk::PipelineCache c) {
   return d.getPipelineCacheData(c).size();
 }
@@ -118,12 +123,14 @@ struct Cycle {
   unsigned errors = 0; // cumulative validation errors seen so far
 };
 
+// Median of a copy of the samples (mean of the middle pair when even).
 inline double median(std::vector<double> v) {
   std::sort(v.begin(), v.end());
   const size_t n = v.size();
   return n % 2 ? v[n / 2] : 0.5 * (v[n / 2 - 1] + v[n / 2]);
 }
 
+// Collects per-cycle measurements, prints each as CSV, then summarizes.
 class Series {
   std::vector<Cycle> rows;
   static constexpr double mib = 1024.0 * 1024.0;

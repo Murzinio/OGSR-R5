@@ -51,12 +51,15 @@ struct Outcome
 // Report lines go to stdout and must be the same on every run.
 using Run = Outcome (*)(const Device&);
 
+// One named pass entry point, registered before main runs.
 struct Pass
 {
     const char* name;
     Run run;
 };
+// The pass registry, filled by Register during static initialization.
 std::vector<Pass>& passes();
+// Registers a pass on construction; used through HOST_PASS below.
 struct Register
 {
     Register(const char* name, Run run) { passes().push_back({name, run}); }
