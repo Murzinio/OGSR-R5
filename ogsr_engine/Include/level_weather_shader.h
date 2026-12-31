@@ -1,8 +1,6 @@
 #pragma once
 
-// N7 M1 native weather shaders (Worker A).
-//
-// Author: Muse Spark 1.3 (T3 Code harness).
+// Native weather shaders.
 //
 // Standalone HLSL + C++ mirror (C++ standard library only): no
 // D3D/DXGI/Vulkan/engine types appear here. r5_native_weather.h compiles

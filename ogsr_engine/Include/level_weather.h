@@ -1,5 +1,5 @@
 #pragma once
-// N7 M1 native weather slice 1, contract v1 (B). Standalone standard C++20
+// Native weather slice 1, contract v1. Standalone standard C++20
 // header (C++ standard library only): no D3D/DXGI/Vulkan/engine types appear
 // here and level_view.h is NOT included by this header. level_view.h includes
 // this header instead and appends one level_weather::Stream weather{} at the
@@ -9,7 +9,6 @@
 // imported GPU pixels and no private shader text. No sun disc, lens flares
 // or rain in this slice; environment lighting enters only as the two ambient
 // cube images on Stream.
-// Author: Muse Spark (Meta, T3 Code)
 
 #include <cmath>
 #include <cstddef>
@@ -20,6 +19,7 @@
 
 namespace level_weather {
 
+// Stored texel encodings an Image can carry.
 enum class Format : std::uint32_t { BC1 = 1, BC3 = 2, BGRA8 = 3, RGBA8 = 4, BC2 = 5 };
 
 // Tightly packed untagged mip0 only. Cube array faces +X,-X,+Y,-Y,+Z,-Z,
