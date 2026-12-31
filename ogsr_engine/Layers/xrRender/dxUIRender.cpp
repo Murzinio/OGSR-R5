@@ -31,7 +31,7 @@ void dxUIRender::SetShader(IUIShader& shader)
     // a 3D model tile's outline for this draw (also when the shader stayed the same: the binders only run on a constant table change)
     CUIModels::apply_outline(RCache);
 
-    // N6 M4 D: the backend keeps no readable shader pointer after the bind, and
+    // The backend keeps no readable shader pointer after the bind, and
     // a batch may bind its shader after StartPrimitive (the crosshair does), so
     // snapshot the actual pixel shader identity here. Inert when the opt-in
     // collector is not armed; the snapshot is cleared so it can never go stale.
@@ -61,7 +61,7 @@ void dxUIRender::SetScissor(Irect* rect)
     RCache.set_Scissor(rect);
     RCache.StateManager.OverrideScissoring(rect ? true : false, TRUE);
 
-    // N6 M4 D: set_Scissor applies the rectangle and forgets it, so mirror the
+    // set_Scissor applies the rectangle and forgets it, so mirror the
     // exact clip here for the portable stream. Four integers, no allocation.
     if (rect)
         level_ui_collect::set_clip(true, rect->x1, rect->y1, rect->x2, rect->y2);
@@ -97,7 +97,7 @@ void dxUIRender::PushPoint(float x, float y, float z, u32 C, float u, float v)
         ++LIT_pv;
         break;
     case pttTL:
-        // N6 M4 D: mirror the original TL arguments before the mapped write;
+        // Mirror the original TL arguments before the mapped write;
         // FVF::TL::set regenerates z/w, which the portable layout leaves to the
         // vertex shader. Inert unless an armed TL batch is being captured.
         level_ui_collect::push_ui_vertex(x, y, C, u, v);
@@ -116,7 +116,7 @@ void dxUIRender::StartPrimitive(u32 iMaxVerts, ePrimitiveType primType, ePointTy
     PrimitiveType = primType;
     m_PointType = pointType;
 
-    // N6 M4 D: the single collector check of a UI batch; the default path only
+    // The single collector check of a UI batch; the default path only
     // pays one storing call. Unsupported layouts fail loudly once when armed.
     level_ui_collect::Topology topology = level_ui_collect::Topology::None;
     if (primType == ptTriList)
@@ -189,7 +189,7 @@ void dxUIRender::FlushPrimitive()
     {
         RCache.Render(d3dPrimType, vOffset, primCount);
 
-        // N6 M4 D: submit strictly after the real issue, in issue order, with
+        // Submit strictly after the real issue, in issue order, with
         // the vertex count the primitive actually consumed. Only the bound
         // atlas descriptor and the display extent are read; never upload memory.
         if (level_ui_collect::ui_active())

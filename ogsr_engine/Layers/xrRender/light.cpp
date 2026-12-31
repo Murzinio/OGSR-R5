@@ -334,6 +334,8 @@ u32 nearest_smap_step(const float size)
 }
 } // namespace
 
+// This light's shadow-map edge from its projected diameter: keeps the cached step while it stays within hysteresis,
+// else the nearest step clamped to the engine bounds.
 u32 light::calc_smap_size() const
 {
     const u32 max_size = std::min(RImplementation.o.lights_smapsize, static_cast<u32>(r_lights_smap_max));

@@ -43,6 +43,7 @@ protected:
     u16 RenderMode{};
     u16 ChildIDX;
 
+    // _Render kill-switch, written by set_simple_visible.
     bool visible = true;
 
     // render-mode specifics
@@ -106,13 +107,15 @@ public:
     // before it reads a single element. Never a GPU read; null when the visual
     // was not loaded in that mode.
     const vertBoned1W* rigidVertices1W(u32& rows) { rows = Vertices1W.size(); return *Vertices1W; }
-    // [N7 M1 D] -level_deferred model producer ownership: retains (copies the
+    // -level_deferred model producer ownership: retains (copies the
     // reference-counted handle, never the raw pointer) the same whole
     // single-bone vertex block rigidVertices1W reports, so the immutable
     // model geometry cache can never outlive - or alias the address of - a
     // freed replica.
-    // Model ownership by Muse Spark (Meta, T3 Code).
     ref_smem<vertBoned1W> retainRigidVertices1W() const { return Vertices1W; }
+    // -r4_skin producer ownership: retains (copies the reference-counted handle, never the raw pointer) the same whole
+    // u16 index replica rigidIndices reports, so the immutable skin mesh cache can never outlive - or alias the address of - a
+    // freed replica.
     ref_smem<u16> retainRigidIndices() const { return m_Indices; }
     const u16* rigidIndices(u32& count) { count = m_Indices.size(); return *m_Indices; }
     CKinematics* rigidParent() const { return Parent; }
@@ -165,14 +168,18 @@ public:
         ref_smem<u16> holdIndices;
     };
     bool skinReplica(SSkinReplica& out);
+    // True when the drawn bone, or any influencing bone, is visible on the parent kinematics.
     bool has_visible_bones();
 
     // the vertices' box in the pose the bones have now (skinned on the CPU from the vertex copy, model space): vertices of a hidden bone or of
     // one flagged in skip_bones left out. 3D models in UI frame still icons by it (an idle motion moves the mesh off its bind-pose box)
     void AddPosedBox(Fbox& box, const xr_vector<bool>* skip_bones);
 
+	// Sets whether _Render draws this part.
 	ICF void set_simple_visible(bool val) { visible = val; }
+    // True when _Render draws this part.
     ICF bool get_simple_visible() const { return visible; }
+    // True when the bone drives this part: the single bone id for RM_SINGLE, the first listed influence otherwise.
     ICF bool uses_bone(u16 bone_id) const
     {
         if (RM_SINGLE == RenderMode)

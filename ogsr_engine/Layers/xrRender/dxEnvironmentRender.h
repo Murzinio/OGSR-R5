@@ -50,7 +50,7 @@ public:
     virtual void Copy(IEnvironmentRender& _in);
 
     // N7 M1 isolated weather collector (Vulkan mirror of the DX12 N7 M1
-    // slice 1 (D) BuildWeatherStream, source pin dx12-research fcef15e26).
+    // slice 1 BuildWeatherStream, source pin dx12-research fcef15e26).
     // R4-only CPU packet builder for the portable weather stream: fills
     // active/time/wind/sky/dome from the live engine state. The Vulkan build
     // never downcasts the LoadingMixer stub: sky, environment (small cubes)

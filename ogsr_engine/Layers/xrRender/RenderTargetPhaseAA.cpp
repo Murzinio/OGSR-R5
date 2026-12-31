@@ -978,6 +978,7 @@ bool CRenderTarget::PhaseAA(CBackend& cmd_list)
         case SMAA: ProcessSMAA(cmd_list); break;
     }
 
+    // Opt-in attachment dump of the AA output and history.
     const bool dump = r4dump::selected();
     if (dump)
     {

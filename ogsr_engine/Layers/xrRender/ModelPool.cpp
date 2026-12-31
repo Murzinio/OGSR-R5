@@ -299,7 +299,7 @@ namespace
 {
 // R4 has already loaded the HUD models on the prefetch list with the flag off.
 // The Vulkan route has no prefetch, so it clears the flag for their first load,
-// children included. Author: Claude Sonnet 5.6 (claude-sonnet-5-6).
+// children included.
 bool loadsAsPrefetched(const char* low_name)
 {
     if (!vk_game::selected || !g_prefetch || !::Render->shader_option_hud_loading())
@@ -347,6 +347,7 @@ dxRender_Visual* CModelPool::Create(const char* name, IReader* data)
             const bool prefetch = Device.dwPrecacheFrame > 0;
 
             // 2. If not found
+            // Prefetch-list HUD models borrow the ordinary material for this load.
             const bool as_prefetched = loadsAsPrefetched(low_name);
             if (as_prefetched)
             {

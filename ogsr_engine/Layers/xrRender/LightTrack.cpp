@@ -1,8 +1,8 @@
 // LightTrack.cpp: implementation of the CROS_impl class.
 //
-// N71Armed7 (Gemini 4 Hydrogen (Medium), 15 December 2026): thread trace_sun
-// through update_smooth -> smart_update -> update so update_smooth_hemi skips
-// calc_sun_value (rqtBoth) without altering any existing caller or game policy.
+// Thread trace_sun through update_smooth -> smart_update -> update so
+// update_smooth_hemi skips calc_sun_value (rqtBoth) without altering any
+// existing caller or game policy.
 //////////////////////////////////////////////////////////////////////
 
 #include "stdafx.h"
@@ -16,7 +16,7 @@
 
 namespace
 {
-// -immersion_reference (docs/DX12_NATIVE_PLAN.md N0) isolates the LightTrack
+// -immersion_reference (docs/DX12_NATIVE_PLAN.md) isolates the LightTrack
 // retest schedule and sun countdown from ::Random, whose stream position depends
 // on unrelated consumers, so A/A captures sample the same objects on the same
 // frames. Uniform over [range_min, range_max), matching
@@ -61,7 +61,7 @@ constexpr u32 cros_site_moved = 2;
 constexpr u32 cros_site_idle = 3;
 constexpr u32 cros_site_sun = 4;
 
-// Exact "-r4_hemi_trace" launch token (N0 hemi repeatability trace). Token-exact,
+// Exact "-r4_hemi_trace" launch token (hemi repeatability trace). Token-exact,
 // not a substring match, so longer flags sharing the prefix do not enable it.
 // Parsed once; read-only afterwards, so the per-update gate stays cheap.
 bool cros_hemi_trace_enabled()
@@ -176,6 +176,7 @@ inline void CROS_impl::accum_hemi(float* hemi_cube, const Fvector3& dir, const f
 }
 
 //////////////////////////////////////////////////////////////////////////
+// trace_sun=false skips the sun recompute for collect callers.
 void CROS_impl::update(IRenderable* O, bool trace_sun)
 {
     ZoneScoped;
@@ -311,7 +312,7 @@ void CROS_impl::update(IRenderable* O, bool trace_sun)
     update_smooth();
     approximate = accum;
 
-    // -r4_hemi_trace (docs/DX12_NATIVE_PLAN.md N0): opt-in per-update trace of the
+    // -r4_hemi_trace (docs/DX12_NATIVE_PLAN.md): opt-in per-update trace of the
     // view-entity hemi sample. Gated by the exact flag token plus ReferenceActive()
     // and the CurrentViewEntity() identity, so the off-path cost is two cheap
     // checks. Reads state only; rendering and light state are untouched.
@@ -341,6 +342,7 @@ constexpr s32 s_iUTPosChangedMax = 6;
 constexpr s32 s_iUTIdleMin = 1000;
 constexpr s32 s_iUTIdleMax = 2000;
 
+// Threads trace_sun through to the per-tick update.
 void CROS_impl::smart_update(IRenderable* O, bool trace_sun)
 {
     if (!O || !O->renderable.visual)
@@ -390,6 +392,7 @@ void CROS_impl::smart_update(IRenderable* O, bool trace_sun)
 extern float ps_r2_lt_smooth;
 
 // hemi & sun: update and smooth
+// Threads trace_sun through to the per-tick smoothing.
 void CROS_impl::update_smooth(IRenderable* O, bool trace_sun)
 {
     u32 expected_frame = dwFrameSmooth.load();
