@@ -1,6 +1,5 @@
 // Bounded, self-driving WSI lifecycle test. Never simulates external input: it only resizes,
 // minimizes, restores, activates and destroys windows that it created itself.
-// Author: Claude Sonnet 5.5 (Claude Code), 13 December 2026.
 #include "vkwsi.h"
 #include "vkwsi_context.h"
 
@@ -27,6 +26,7 @@ Clock::time_point g_start = Clock::now();
 FILE *g_logFile = nullptr;
 std::mutex g_logMutex;
 
+// Writes one timestamped line to stdout and the optional log file.
 void logLine(const std::string &s) {
   const long ms = static_cast<long>(std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - g_start).count());
   std::lock_guard<std::mutex> lk(g_logMutex);
@@ -37,6 +37,7 @@ void logLine(const std::string &s) {
     std::fflush(g_logFile);
   }
 }
+// Formats and writes one timestamped log line.
 void logf(const char *fmt, ...) {
   char buf[1024];
   va_list ap;
@@ -46,6 +47,7 @@ void logf(const char *fmt, ...) {
   logLine(buf);
 }
 
+// Command-line run settings; parse() fills them, phases only read them.
 struct Args {
   int frames = 60;
   int timeoutMs = 60000;
@@ -58,6 +60,7 @@ struct Args {
   std::string logPath;
 };
 
+// Prints the option summary to stdout.
 void usage() {
   std::puts(
       "vkwsi_test [options]   (bounded automatic run; exit 0 pass, 1 fail, 2 usage, 3 environment unavailable)\n"
@@ -74,9 +77,11 @@ void usage() {
       "  --log PATH            also write the log to PATH\n");
 }
 
+// Parses argv into Args; false means usage was printed and the caller exits 2.
 bool parse(int argc, char **argv, Args &a) {
   for (int i = 1; i < argc; ++i) {
     const std::string k = argv[i];
+    // Takes the next argument as this option's value; null when none is left.
     auto val = [&]() -> const char * { return i + 1 < argc ? argv[++i] : nullptr; };
     const char *v = nullptr;
     if (k == "--frames" && (v = val())) a.frames = std::clamp(std::atoi(v), 10, 2000);
@@ -106,7 +111,9 @@ bool parse(int argc, char **argv, Args &a) {
 
 // ------------------------------------------------------------------ watchdog
 std::atomic<long> g_deadlineMs{60000};
+// Thrown when the soft deadline passes; run() reports it as a failed check.
 struct SoftTimeout {};
+// Throws SoftTimeout once the run exceeds its soft deadline.
 void checkDeadline() {
   const long ms = static_cast<long>(std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - g_start).count());
   if (ms > g_deadlineMs.load()) throw SoftTimeout{};
@@ -115,6 +122,7 @@ void checkDeadline() {
 // ------------------------------------------------------------------ windows
 const wchar_t *kClass = L"vkwsi_test_window";
 
+// One test window with counters for the messages wndProc observes.
 struct Win {
   HWND h = nullptr;
   const char *name = "";
@@ -122,6 +130,7 @@ struct Win {
   int sizeMinimized = 0, sizeRestored = 0, sizeOther = 0, close = 0;
 };
 
+// Counts activate/focus/size/close messages; eats WM_CLOSE so only the test destroys windows.
 LRESULT CALLBACK wndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
   if (m == WM_NCCREATE) SetWindowLongPtrW(h, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(reinterpret_cast<CREATESTRUCTW *>(l)->lpCreateParams));
   Win *win = reinterpret_cast<Win *>(GetWindowLongPtrW(h, GWLP_USERDATA));
@@ -144,6 +153,7 @@ LRESULT CALLBACK wndProc(HWND h, UINT m, WPARAM w, LPARAM l) {
   return DefWindowProcW(h, m, w, l);
 }
 
+// Registers the single window class used by every test window.
 void registerClass() {
   WNDCLASSEXW wc{sizeof wc};
   wc.lpfnWndProc = wndProc;
@@ -154,6 +164,7 @@ void registerClass() {
 }
 
 constexpr DWORD kStyle = WS_OVERLAPPEDWINDOW;
+// Creates a window with the given client size; false when creation fails.
 bool makeWindow(Win &w, const wchar_t *title, int x, int y, int cw, int ch, int show) {
   RECT r{0, 0, cw, ch};
   AdjustWindowRect(&r, kStyle, FALSE);
@@ -162,16 +173,19 @@ bool makeWindow(Win &w, const wchar_t *title, int x, int y, int cw, int ch, int 
   ShowWindow(w.h, show);  // SW_SHOWNOACTIVATE for the main window: do not steal focus at startup
   return true;
 }
+// Reads the current client area size; callers compare it with the swapchain extent.
 VkExtent2D clientSize(HWND h) {
   RECT r{};
   GetClientRect(h, &r);
   return {static_cast<uint32_t>(r.right - r.left), static_cast<uint32_t>(r.bottom - r.top)};
 }
+// Resizes a window to the given client size without moving or activating it.
 void setClientSize(HWND h, int cw, int ch) {
   RECT r{0, 0, cw, ch};
   AdjustWindowRect(&r, kStyle, FALSE);
   SetWindowPos(h, nullptr, 0, 0, r.right - r.left, r.bottom - r.top, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
 }
+// Dispatches all pending window messages; throws on soft timeout.
 void pump() {
   checkDeadline();
   MSG m;
@@ -180,6 +194,7 @@ void pump() {
     DispatchMessageW(&m);
   }
 }
+// Pumps messages for the given time so the OS delivers pending size/focus events.
 void pumpFor(int ms) {
   const auto end = Clock::now() + std::chrono::milliseconds(ms);
   while (Clock::now() < end) { pump(); Sleep(2); }
@@ -187,6 +202,7 @@ void pumpFor(int ms) {
 
 // ------------------------------------------------------------------ checks
 int g_checksPassed = 0, g_checksFailed = 0;
+// Records one named check outcome; failures set the final exit code to 1.
 void check(bool ok, const char *fmt, ...) {
   char buf[512];
   va_list ap;
@@ -198,8 +214,10 @@ void check(bool ok, const char *fmt, ...) {
 }
 
 // ------------------------------------------------------------------ drawing
+// Linear RGB triple for the test pattern fills.
 struct Color { float r, g, b; };
 
+// Fills one clamped rectangle of the current frame image with a solid color.
 void clearRect(VkCommandBuffer cmd, VkExtent2D ext, int x, int y, int w, int h, Color c) {
   x = std::clamp(x, 0, static_cast<int>(ext.width) - 1);
   y = std::clamp(y, 0, static_cast<int>(ext.height) - 1);
@@ -246,6 +264,7 @@ void drawPattern(const Frame &f, Color base, uint64_t tick) {
   vkCmdEndRendering(f.cmd);
 }
 
+// Per-loop frame tally; fatal stops the loop and fails the phase.
 struct RunStats {
   int presented = 0, minimized = 0, notReady = 0, outOfDate = 0, suboptimal = 0;
   bool fatal = false;
@@ -253,6 +272,7 @@ struct RunStats {
 };
 
 uint64_t g_tick = 0;
+// Presents up to want frames or until maxMs passes; Minimized/NotReady never fail here.
 RunStats renderFrames(Presenter &p, int want, int maxMs, Color base) {
   RunStats s;
   const auto end = Clock::now() + std::chrono::milliseconds(maxMs);
@@ -275,6 +295,7 @@ RunStats renderFrames(Presenter &p, int want, int maxMs, Color base) {
   return s;
 }
 
+// Logs one full presenter counter snapshot under the given tag.
 void logStats(const char *tag, const Presenter &p) {
   const Stats &s = p.stats();
   logf("STATS %s begun=%llu presented=%llu acquire=%llu acqOOD=%llu acqSub=%llu presOOD=%llu presSub=%llu extentRecreate=%llu requested=%llu "
@@ -287,6 +308,7 @@ void logStats(const char *tag, const Presenter &p) {
        (unsigned long long)s.injectedAcquireOutOfDate, (unsigned long long)s.injectedPresentOutOfDate);
 }
 
+// Fills CreateInfo from the test context, window and args with logging enabled.
 CreateInfo makeCreateInfo(const Context &ctx, HWND h, const Args &a) {
   CreateInfo ci;
   ci.instance = ctx.instance;
@@ -300,14 +322,17 @@ CreateInfo makeCreateInfo(const Context &ctx, HWND h, const Args &a) {
   return ci;
 }
 
+// Logs one call outcome as status plus Vulkan code and step name.
 void logResult(const char *what, const Result &r) {
   logf("%s -> %s vk=%s where=%s", what, toString(r.status), string_VkResult(r.vk), r.where);
 }
 
 // ------------------------------------------------------------------ phases
+// One background color per phase so a watcher can tell phases apart.
 const Color kSteady{0.05f, 0.15f, 0.35f}, kResize{0.05f, 0.30f, 0.10f}, kOod{0.40f, 0.25f, 0.00f},
     kRestore{0.30f, 0.05f, 0.30f}, kFocus{0.25f, 0.25f, 0.05f}, kRetire{0.05f, 0.30f, 0.30f}, kAgain{0.20f, 0.20f, 0.20f};
 
+// Rejects null and destroyed windows; a latched failure must persist on the next call.
 void phaseErrorCreate(const Context &ctx, const Args &a) {
   logf("PHASE error-create");
   {
@@ -330,6 +355,7 @@ void phaseErrorCreate(const Context &ctx, const Args &a) {
   }
 }
 
+// Presents frames without changes; no swapchain rebuild may happen here.
 void phaseSteady(Presenter &p, Win &main, const Args &a) {
   logf("PHASE steady frames=%d", a.frames);
   logf("swapchain %ux%u format=%s mode=%s images=%u framesInFlight=%u", p.extent().width, p.extent().height,
@@ -343,6 +369,7 @@ void phaseSteady(Presenter &p, Win &main, const Args &a) {
         p.extent().width, p.extent().height, c.width, c.height);
 }
 
+// Steps through fixed and rapid resizes; the swapchain must track the client size.
 void phaseResize(Presenter &p, Win &main) {
   logf("PHASE resize");
   const Stats base = p.stats();
@@ -383,6 +410,7 @@ void phaseResize(Presenter &p, Win &main) {
        (unsigned long long)now.acquireSuboptimal, (unsigned long long)now.presentSuboptimal);
 }
 
+// Injects acquire and present out-of-date; each must rebuild once and keep presenting.
 void phaseOutOfDate(Presenter &p) {
   logf("PHASE out-of-date (injected; real driver events are counted in resize/focus)");
   Stats a = p.stats();
@@ -402,6 +430,7 @@ void phaseOutOfDate(Presenter &p) {
   check(!p.failed(), "out-of-date is not latched as an error");
 }
 
+// Minimizes the window; beginFrame must report Minimized without touching the driver.
 void phaseMinimize(Presenter &p, Win &main) {
   logf("PHASE minimize/restore");
   const int minBefore = main.sizeMinimized, resBefore = main.sizeRestored;
@@ -433,6 +462,7 @@ void phaseMinimize(Presenter &p, Win &main) {
   check(main.sizeMinimized > minBefore, "WM_SIZE(SIZE_MINIMIZED) observed");
 }
 
+// Covers the main window with an owned peer and refocuses; presenting must continue.
 void phaseFocus(Presenter &p, Win &main, const Args &a) {
   logf("PHASE focus loss/recovery with own second window");
   Win peer;
@@ -469,6 +499,7 @@ void phaseFocus(Presenter &p, Win &main, const Args &a) {
   check(!s.fatal && s.presented == 10, "peer destroyed: %d/10 frames presented", s.presented);
 }
 
+// Retires swapchains repeatedly; at most one retired chain may stay alive.
 void phaseRetire(Presenter &p) {
   logf("PHASE retirement");
   const uint64_t created0 = p.stats().swapchainsCreated, destroyed0 = p.stats().swapchainsDestroyed;
@@ -496,6 +527,7 @@ void phaseRetire(Presenter &p) {
   check(s.swapchainsDestroyed > destroyed0 && !p.failed(), "retired swapchains were destroyed while running");
 }
 
+// Destroys with a frame in flight, re-checks empty state, then re-creates on the same HWND.
 void phaseShutdownAndReuse(Context &ctx, Presenter &p, Win &main, const Args &a) {
   logf("PHASE shutdown");
   renderFrames(p, 2, 2000, kAgain);
@@ -513,6 +545,7 @@ void phaseShutdownAndReuse(Context &ctx, Presenter &p, Win &main, const Args &a)
   check(!s.fatal && s.presented == 15, "re-created presenter: %d/15 frames", s.presented);
 }
 
+// Destroys the HWND under the presenter; the error latches identically on repeat calls.
 void phaseWindowLost(Presenter &p, Win &main) {
   logf("PHASE window-lost (error propagation)");
   DestroyWindow(main.h);
@@ -527,6 +560,7 @@ void phaseWindowLost(Presenter &p, Win &main) {
 }
 
 // ------------------------------------------------------------------ fault runs (must exit 1)
+// Runs one negative control; returns the process exit code for that fault.
 int runFault(const Args &a, Context &ctx) {
   logf("FAULT %s: negative control, expecting a failing exit", a.fault.c_str());
   if (a.fault == "validation") {
@@ -550,6 +584,7 @@ int runFault(const Args &a, Context &ctx) {
   return r.fatal() ? 1 : 0;
 }
 
+// Builds the context, runs every phase in order and folds validation errors into the exit code.
 int run(const Args &a) {
   Context ctx;
   Context::Options co;
@@ -613,6 +648,7 @@ int run(const Args &a) {
 }
 }  // namespace
 
+// Entry point: parses args, starts the hang watchdog and runs the selected mode.
 int main(int argc, char **argv) {
   SetProcessDPIAware();
   Args a;

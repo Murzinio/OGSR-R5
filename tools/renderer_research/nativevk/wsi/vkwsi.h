@@ -1,5 +1,4 @@
-// Native Vulkan Win32 WSI lifecycle (Phase 4B, diagnostic).
-// Author: Claude Sonnet 5.5 (Claude Code), 13 December 2026.
+// Native Vulkan Win32 WSI lifecycle (diagnostic).
 //
 // vkwsi::Presenter owns the surface, swapchain, per-frame sync objects and command
 // buffers for ONE HWND. It borrows an existing instance/device/queue, so a game can
@@ -26,6 +25,7 @@
 
 namespace vkwsi {
 
+// Outcome of a present or begin call. Fatal values latch the presenter until destroy.
 enum class Status {
   Ok,          // frame acquired / presented
   Suboptimal,  // presented, swapchain will be recreated on the next beginFrame
@@ -37,8 +37,10 @@ enum class Status {
   ExtentChanged,  // nothing acquired: the swapchain is not the size the caller expected
 };
 
+// Names a Status for logs. Never fails.
 const char *toString(Status s);
 
+// Call outcome. vk/where name the failing Vulkan step; fatal() latches the presenter.
 struct Result {
   Status status = Status::Ok;
   VkResult vk = VK_SUCCESS;     // the failing Vulkan call result, if any
@@ -46,6 +48,7 @@ struct Result {
   bool fatal() const { return status == Status::WindowLost || status == Status::Error; }
 };
 
+// Lifetime counters for frames, swapchains, skips and injected faults.
 struct Stats {
   uint64_t framesBegun = 0, framesPresented = 0;
   uint64_t acquireCalls = 0, acquireOutOfDate = 0, acquireSuboptimal = 0;
@@ -56,6 +59,7 @@ struct Stats {
   uint64_t injectedAcquireOutOfDate = 0, injectedPresentOutOfDate = 0;
 };
 
+// Borrowed handles and limits for create(). The caller keeps owning every handle.
 struct CreateInfo {
   VkInstance instance = VK_NULL_HANDLE;
   VkPhysicalDevice physical = VK_NULL_HANDLE;
@@ -88,12 +92,17 @@ struct Frame {
   uint64_t serial = 0;
 };
 
+// Which driver call the test hook reports as out-of-date without calling the driver.
 enum class Inject { Acquire, Present };
 
+// One-window swapchain owner. Borrows the device/queue; serializes queue use via queueMutex.
 class Presenter {
 public:
+  // Leaves the object empty; create() does the work.
   Presenter() = default;
+  // Tears down via destroy(); the borrowed device must still be valid.
   ~Presenter() { destroy(); }
+  // A presenter owns one HWND lifetime; handles never transfer.
   Presenter(const Presenter &) = delete;
   Presenter &operator=(const Presenter &) = delete;
 
@@ -104,31 +113,46 @@ public:
   // but the device must still be valid.
   void destroy();
 
+  // Acquires an image and begins its command buffer. Waits on the slot fence first.
   // With expected, a swapchain of another size is not acquired from (ExtentChanged).
   Result beginFrame(Frame &out, const VkExtent2D *expected = nullptr);
+  // Ends the command buffer, submits it and presents. The slot stays GPU-owned till its fence.
   Result endFrame(const Frame &frame);
 
+  // Forces a swapchain rebuild on the next beginFrame.
   void requestRecreate() { needsRecreate_ = true; ++stats_.requestedRecreate; }
   // Test hook: the next acquire/present is reported as VK_ERROR_OUT_OF_DATE_KHR
   // without calling the driver.
   void injectOutOfDate(Inject where) { (where == Inject::Acquire ? injectAcquire_ : injectPresent_) = true; }
 
+  // True once create() succeeds and before destroy() runs.
   bool created() const { return device_ != VK_NULL_HANDLE; }
+  // True once a fatal Status latches; only destroy() clears it.
   bool failed() const { return failed_; }
+  // The latched fatal result; valid only when failed() is true.
   const Result &failure() const { return failure_; }
+  // Human-readable text of the last failure; empty when healthy.
   const std::string &lastError() const { return lastError_; }
+  // Lifetime counters; safe to read any time.
   const Stats &stats() const { return stats_; }
+  // Current swapchain extent and format.
   VkExtent2D extent() const { return cur_.extent; }
   VkFormat format() const { return cur_.format; }
+  // Active present mode; falls back to FIFO when the request is unsupported.
   VkPresentModeKHR presentMode() const { return mode_; }
+  // Image count of the current swapchain; 0 when none exists yet.
   uint32_t imageCount() const { return static_cast<uint32_t>(cur_.images.size()); }
+  // In-flight frame slot count chosen at create(); 1..4.
   uint32_t framesInFlight() const { return frames_; }
   // Current swapchain (0/1) + retired swapchains not yet destroyed.
   uint32_t liveSwapchains() const { return (cur_.handle ? 1u : 0u) + static_cast<uint32_t>(retired_.size()); }
+  // Retired swapchains still waiting for queued presents to drain.
   uint32_t retiredSwapchains() const { return static_cast<uint32_t>(retired_.size()); }
+  // The owned window; null after the window is lost.
   HWND hwnd() const { return hwnd_; }
 
 private:
+  // One swapchain with its images, views and per-image present semaphores.
   struct SwapchainRes {
     VkSwapchainKHR handle = VK_NULL_HANDLE;
     std::vector<VkImage> images;
@@ -138,19 +162,28 @@ private:
     VkFormat format = VK_FORMAT_UNDEFINED;
     uint32_t presentsSinceRetire = 0;
   };
+  // One in-flight frame: fence plus acquire semaphore plus command buffer.
   struct Slot {
     VkFence fence = VK_NULL_HANDLE;
     VkSemaphore acquire = VK_NULL_HANDLE;
     VkCommandBuffer cmd = VK_NULL_HANDLE;
   };
 
+  // Builds a Result, logs it unless it is a routine Minimized/NotReady.
   Result make(Status s, VkResult vk, const char *where, const std::string &detail);
+  // Builds a Result and latches it as the presenter failure.
   Result fatal(Status s, VkResult vk, const char *where, const std::string &detail);
+  // Maps a Vulkan error to WindowLost or Error and latches it.
   Result fatalVk(VkResult vk, const char *where);
+  // Forwards a message to the optional create-time log callback.
   void say(const std::string &s) const { if (log_) log_(s); }
+  // Builds the swapchain for the current surface size; Minimized when size is zero.
   Result createSwapchain();
+  // Destroys one swapchain with its views and semaphores.
   void destroyResources(SwapchainRes &r);
+  // Destroys retired swapchains once their presents drained; force skips the wait count.
   void collectRetired(bool force);
+  // Holds the shared queue mutex when the host application shares this queue.
   std::unique_lock<std::mutex> lockQueue() const;
 
   VkInstance instance_ = VK_NULL_HANDLE;

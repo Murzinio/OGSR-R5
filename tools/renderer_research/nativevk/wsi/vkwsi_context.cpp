@@ -1,8 +1,4 @@
-// Author: Claude Sonnet 5.5 (Claude Code), 13 December 2026.
-// N4.1 optional native texture features by Amazon Ergo 1.0 (Bedrock US).
-// N6.3 opt-in Bresenham line rasterization by Gemini 4 Hydrogen (Medium), December 2026.
-// N7.1 opt-in core tessellationShader for the deferred PN path by GLM 5.3 Flash (Z.ai), 14 December 2026.
-// N7.1 Patch 3 opt-in maintenance4 confirmation for the deferred PN path by GLM 5.3 Flash (Z.ai), 14 December 2026.
+// vkwsi::Context implementation; the contract lives in vkwsi_context.h.
 #include "vkwsi_context.h"
 
 #include "message_class.h"
@@ -17,6 +13,7 @@ namespace vkwsi {
 namespace {
 constexpr const char *kLayer = "VK_LAYER_KHRONOS_validation";
 
+// Forwards one debug message to Context::onMessage; never aborts the call.
 VKAPI_ATTR VkBool32 VKAPI_CALL messageCallback(VkDebugUtilsMessageSeverityFlagBitsEXT sev,
                                                VkDebugUtilsMessageTypeFlagsEXT type,
                                                const VkDebugUtilsMessengerCallbackDataEXT *data, void *user) {
@@ -24,9 +21,11 @@ VKAPI_ATTR VkBool32 VKAPI_CALL messageCallback(VkDebugUtilsMessageSeverityFlagBi
   return VK_FALSE;
 }
 
+// True when an extension list contains the named extension.
 bool hasName(const std::vector<VkExtensionProperties> &v, const char *name) {
   return std::any_of(v.begin(), v.end(), [&](const VkExtensionProperties &p) { return !std::strcmp(p.extensionName, name); });
 }
+// Formats a Vulkan packed version as major.minor.patch for logs.
 std::string versionString(uint32_t v) {
   return std::to_string(VK_VERSION_MAJOR(v)) + "." + std::to_string(VK_VERSION_MINOR(v)) + "." + std::to_string(VK_VERSION_PATCH(v));
 }
@@ -61,6 +60,7 @@ bool Context::create(const Options &o) {
   bresenhamLines = false;
   tessellationShader = false;
   maintenance4 = false;
+  // Forwards to the optional log callback; silent when none is set.
   auto log = [&](const std::string &s) { if (opts_.log) opts_.log(s); };
 
   uint32_t apiVersion = VK_API_VERSION_1_0;
@@ -145,6 +145,7 @@ bool Context::create(const Options &o) {
   for (size_t i = 0; i < gpus.size(); ++i) {
     VkPhysicalDeviceProperties props{};
     vkGetPhysicalDeviceProperties(gpus[i], &props);
+    // Logs why one GPU is skipped and moves on to the next candidate.
     auto reject = [&](const char *why) { log("gpu " + std::to_string(i) + " " + props.deviceName + ": rejected, " + why); };
     if (opts_.gpu >= 0 && static_cast<int>(i) != opts_.gpu) { reject("not selected"); continue; }
     if (props.apiVersion < VK_API_VERSION_1_3) { reject("api < 1.3"); continue; }
@@ -158,13 +159,13 @@ bool Context::create(const Options &o) {
     f2.pNext = &f13;
     vkGetPhysicalDeviceFeatures2(gpus[i], &f2);
     if (!f13.dynamicRendering || !f13.synchronization2) { reject("dynamicRendering/synchronization2 missing"); continue; }
-    // N7: the sun's blocker search loads outside the shadow map and relies on
+    // The sun's blocker search loads outside the shadow map and relies on
     // D3D's rule that such a read returns 0.
     if (!f13.robustImageAccess) { reject("robustImageAccess missing"); continue; }
     // The flat HUD material writes gloss 0 through its own blend state.
     if (!f2.features.independentBlend) { reject("independentBlend missing"); continue; }
     if (opts_.tessellationShader) {
-      // N7.1: reject adapters without the core tessellationShader feature or
+      // Reject adapters without the core tessellationShader feature or
       // the patch/control limits the deferred PN path needs (3 control points,
       // tessellation generation levels up to 8).
       VkPhysicalDeviceFeatures feats{};
@@ -204,11 +205,11 @@ bool Context::create(const Options &o) {
   enabled.independentBlend = VK_TRUE; // selection rejected adapters without it
   if (available.samplerAnisotropy) enabled.samplerAnisotropy = VK_TRUE;
   if (available.textureCompressionBC) enabled.textureCompressionBC = VK_TRUE;
-  // N7.1: core tessellationShader only on opt-in; selection already rejected
+  // Core tessellationShader only on opt-in; selection already rejected
   // adapters without the feature or the needed patch/control limits.
   if (o.tessellationShader) enabled.tessellationShader = VK_TRUE;
 
-  // N7.1 Patch 3: maintenance4 relaxes the HS->DS interface vector-size
+  // maintenance4 relaxes the HS->DS interface vector-size
   // match behind the deferred PN "Location 11 output discarded" performance
   // warnings. Enabled only when the tessellation opt-in is requested AND the
   // selected adapter supports it; never a device selection requirement.

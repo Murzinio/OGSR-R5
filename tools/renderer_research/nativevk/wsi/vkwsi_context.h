@@ -1,10 +1,5 @@
 // Standalone instance/device bootstrap with validation + synchronization validation.
 // Only for the diagnostic executable; a game passes its own handles to vkwsi::Presenter.
-// Author: Claude Sonnet 5.5 (Claude Code), 13 December 2026.
-// N4.1 optional native texture features by Amazon Ergo 1.0 (Bedrock US).
-// N6.3 opt-in Bresenham line rasterization by Gemini 4 Hydrogen (Medium), December 2026.
-// N7.1 opt-in core tessellationShader for the deferred PN path by GLM 5.3 Flash (Z.ai), 14 December 2026.
-// N7.1 Patch 3 opt-in maintenance4 confirmation for the deferred PN path by GLM 5.3 Flash (Z.ai), 14 December 2026.
 #pragma once
 #ifndef NOMINMAX
 #define NOMINMAX
@@ -25,13 +20,16 @@
 
 namespace vkwsi {
 
+// Test-only Vulkan bootstrap: instance, GPU, device and queue, plus a validation
+// messenger only when validation is enabled (default on, optional).
 class Context {
 public:
+  // create() inputs; each opt-in either enables the feature or falls back per field.
   struct Options {
     bool validation = true;  // layer + synchronization validation; create() fails if missing
     int gpu = -1;            // physical device index, -1 = best suitable
     bool bresenhamLines = false;  // opt-in VK_EXT_line_rasterization bresenhamLines (falls back if unsupported)
-    // N7.1: opt-in core tessellationShader for the deferred PN path. When set,
+    // Opt-in core tessellationShader for the deferred PN path. When set,
     // adapters without the feature or without the needed patch/control limits
     // (maxTessellationPatchSize >= 3, maxTessellationGenerationLevel >= 8) are
     // rejected during selection and create() fails if none remains.
@@ -43,12 +41,17 @@ public:
     std::function<void(const std::string &)> log;
   };
 
+  // Releases the device then the messenger and instance; safe on a failed create().
   ~Context() { destroy(); }
+  // Picks a GPU and creates instance, device and queue, plus the validation messenger
+  // only when enabled; without it the run is reported UNVALIDATED. Fails closed.
   bool create(const Options &o);
+  // Idempotent; device wait idle runs first so in-flight work drains.
   void destroy();
   // Deterministic negative control: feeds one synthetic error through the message callback.
   void injectValidationMessage();
 
+  // The last create() failure text; empty when healthy.
   const std::string &error() const { return error_; }
   // true when create() failed because Vulkan, the layer, a GPU or a feature is missing
   bool environmentUnavailable() const { return unavailable_; }
@@ -60,21 +63,21 @@ public:
   uint32_t family = 0;
   std::string adapter;
   bool validationActive = false;
-  // N4.1: true only when the corresponding feature/queue capability was
-  // available, requested at device creation and confirmed on the selected
-  // physical device/queue. textureBegin requires all three.
+  // True only when the feature/queue capability was available, requested at
+  // device creation and confirmed on the selected physical device/queue.
+  // textureBegin requires all three.
   bool samplerAnisotropy = false;
   bool textureCompressionBC = false;
   bool computeQueue = false;
-  // N6.3: true only when Options::bresenhamLines was requested and the line
+  // True only when Options::bresenhamLines was requested and the line
   // rasterization extension + bresenhamLines feature were confirmed and enabled.
   bool bresenhamLines = false;
-  // N7.1: true only when Options::tessellationShader was requested and the
+  // True only when Options::tessellationShader was requested and the
   // core tessellationShader feature plus the needed patch/control limits
   // were confirmed on the selected physical device and enabled at device
   // creation. Reset by destroy().
   bool tessellationShader = false;
-  // N7.1 Patch 3: true only when Options::tessellationShader was requested
+  // True only when Options::tessellationShader was requested
   // and the Vulkan 1.3 maintenance4 feature was available on the selected
   // physical device and enabled at device creation (it relaxes the HS->DS
   // interface vector-size match behind the deferred PN Location 11
@@ -87,10 +90,12 @@ public:
   std::atomic<unsigned> validationErrors{0}, validationWarnings{0}, otherWarnings{0}, expectedWarnings{0},
       loaderWarnings{0};
 
+  // Counts one validation message via message_class.h; runs on the validation thread.
   void onMessage(VkDebugUtilsMessageSeverityFlagBitsEXT sev, VkDebugUtilsMessageTypeFlagsEXT type, const char *id,
                  const char *msg);
 
 private:
+  // Records the error, tears down and reports failure. unavailable marks a missing driver/GPU.
   bool fail(const std::string &e, bool unavailable);
   Options opts_;
   VkDebugUtilsMessengerEXT messenger_ = VK_NULL_HANDLE;

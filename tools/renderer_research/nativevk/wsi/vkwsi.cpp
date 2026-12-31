@@ -1,4 +1,4 @@
-// Author: Claude Sonnet 5.5 (Claude Code), 13 December 2026.
+// vkwsi::Presenter implementation; the contract lives in vkwsi.h.
 #include "vkwsi.h"
 
 #include <vulkan/vk_enum_string_helper.h>
@@ -23,8 +23,10 @@ const char *toString(Status s) {
 }
 
 namespace {
+// Sentinel surface size meaning the extent comes from the window client area.
 constexpr uint32_t kAnyExtent = 0xFFFFFFFFu;
 
+// Records one image layout transition covering a single color mip level.
 void barrier(VkCommandBuffer cmd, VkImage image, VkImageLayout from, VkImageLayout to,
              VkPipelineStageFlags2 srcStage, VkAccessFlags2 srcAccess,
              VkPipelineStageFlags2 dstStage, VkAccessFlags2 dstAccess) {
@@ -370,6 +372,7 @@ Result Presenter::beginFrame(Frame &out, const VkExtent2D *expected) {
     if (r.status != Status::Ok) return r;
   }
 
+  // True when the caller asked for a size the swapchain does not have.
   const auto otherSize = [&] {
     return expected && (cur_.extent.width != expected->width || cur_.extent.height != expected->height);
   };

@@ -1,5 +1,4 @@
 // How vkwsi::Context counts a debug utils message. No device and no loader needed.
-// Author: Claude Sonnet 5.6 (claude-sonnet-5-6, Claude Code).
 #pragma once
 #include <vulkan/vulkan.h>
 
@@ -7,6 +6,7 @@
 
 namespace vkwsi {
 
+// Bucket for one validation message. Ignored never reaches the counters.
 enum class MessageClass {
   Error,     // any ERROR
   Warning,   // WARNING of a counted type
@@ -17,13 +17,16 @@ enum class MessageClass {
 };
 
 // Expected: a vertex output, at any location and component, that the fragment shader does not read.
+// Pure string scan; safe on any null-terminated message.
 inline bool unreadVertexOutput(const char *msg) {
+  // Consumes the expected literal; false leaves the cursor where it was.
   const auto skip = [&msg](const char *text) {
     const size_t n = std::strlen(text);
     if (std::strncmp(msg, text, n)) return false;
     msg += n;
     return true;
   };
+  // Consumes one run of decimal digits; false when the next char is not a digit.
   const auto number = [&msg] {
     const size_t n = std::strspn(msg, "0123456789");
     msg += n;
@@ -40,6 +43,8 @@ inline bool unreadVertexOutput(const char *msg) {
 inline constexpr const char *kLoaderMessageId = "Loader Message";
 inline constexpr const char *kLayerNaming = "does not conform to naming standard (Policy #LLP_LAYER_3)";
 
+// Sorts one message: errors first, then the two known-benign patterns,
+// then counted WARNING types, everything else as Other, below WARNING as Ignored.
 inline MessageClass classify(VkDebugUtilsMessageSeverityFlagBitsEXT sev, VkDebugUtilsMessageTypeFlagsEXT type,
                              const char *id, const char *msg, bool countPerformanceWarnings) {
   if (sev & VK_DEBUG_UTILS_MESSAGE_SEVERITY_ERROR_BIT_EXT) return MessageClass::Error;
