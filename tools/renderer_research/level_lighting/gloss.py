@@ -137,16 +137,19 @@ RECEIPT_SUFFIXES = ("trees", "rigid", "skin")
 U32_MAX_CHECK = 0xFFFFFFFF
 
 
+# Float32 value of a 32-bit word.
 def _f32(bits: int) -> float:
     return struct.unpack("<f", struct.pack("<I", bits & U32_MAX_CHECK))[0]
 
 
+# Checks a lowercase 16-hex token.
 def _hex16(token: str, what: str) -> str:
     if not HEX16_RE.fullmatch(token):
         raise ParseError(f"{what} {token!r} is not lowercase 16-hex")
     return token
 
 
+# Parses a canonical decimal token within a ceiling.
 def _canonical(token: str, what: str, ceiling: int) -> int:
     if not U32_RE.fullmatch(token):
         raise ParseError(f"{what} {token!r} is not a canonical decimal")
@@ -156,6 +159,7 @@ def _canonical(token: str, what: str, ceiling: int) -> int:
     return value
 
 
+# Parses a plain finite decimal token to float.
 def _decimal(token: str, what: str) -> float:
     if not DEC_RE.fullmatch(token):
         raise ParseError(f"{what} {token!r} is not a plain decimal float")
@@ -207,12 +211,14 @@ def parse_lightdata_row(tokens):
     }
 
 
+# Parses the LEVELTEX begin row; fields are keyed, so order is fixed by name.
 def parse_tex_begin(tokens):
     # LEVELTEX begin native=<u32> shaders=<u32> textures=<u32> aniso=<u32>
     # bias=<decimal>: the row's format string carries the field names.
     if len(tokens) != 7:
         raise ParseError(f"tex begin row has {len(tokens)} tokens, expected 7")
 
+    # Value of one key= token; ParseError when the token carries another key.
     def keyed(token, key, what):
         if not token.startswith(key + "="):
             raise ParseError(f"{what} expects {key}=..., got {token!r}")
@@ -227,6 +233,7 @@ def parse_tex_begin(tokens):
     }
 
 
+# Parses one LEVELTEX image row; the name may span tokens, fields anchor at both ends.
 def parse_tex_image(tokens):
     # LEVELTEX image <id> <name...> <format> <w> <h> <mips> <bytes> <src> <ver>:
     # the name is one or more tokens (engine texture names may contain spaces),
@@ -256,6 +263,7 @@ def parse_tex_image(tokens):
     }
 
 
+# Parses the LEVELTEX ready row: counts, total mips and bytes.
 def parse_tex_ready(tokens):
     if len(tokens) != 5:
         raise ParseError(f"tex ready row has {len(tokens)} tokens, expected 5")
@@ -266,6 +274,7 @@ def parse_tex_ready(tokens):
     }
 
 
+# Parses the LEVELTEX unload row.
 def parse_tex_unload(tokens):
     if len(tokens) != 3:
         raise ParseError(f"tex unload row has {len(tokens)} tokens, expected 3")
@@ -276,6 +285,7 @@ def parse_tex_unload(tokens):
 class Block:
     """One accepted LEVELIVE view row and the data rows after it."""
 
+    # One view's gloss block state while its rows are gathered.
     def __init__(self, row, index):
         self.row = row
         self.index = index
@@ -292,6 +302,7 @@ class Block:
         self.last_gloss_records = None
         self.broken = False
 
+    # Human label of this block for failure reports.
     def target(self):
         row = self.row
         return f"dev {row['dev']} {row['view']} (play {row['play']})"
@@ -618,6 +629,7 @@ def _scan_tex(tokens, where, lineno, tex, phase, rep):
     return 3
 
 
+# Closes the texture catalog: begin/ready presence and count checks.
 def _finalize_tex(tex, rep):
     if tex.pop("broken", False):
         return
@@ -651,6 +663,7 @@ def _finalize_tex(tex, rep):
                  "log")
 
 
+# Gathers one LEVELLIGHTDATA row into its block, or marks the block broken.
 def _gather_lightdata(tokens, block, rep, where):
     try:
         row = parse_lightdata_row(tokens)
@@ -679,6 +692,7 @@ def _gather_lightdata(tokens, block, rep, where):
     block.light_last_len = len(row["words"])
 
 
+# Closes one sampled view: light presence, gloss bindings and pixel checks.
 def _finalize(block, frameset, materials, gloss, lights, rep):
     if block.row["play"] not in frameset:
         return

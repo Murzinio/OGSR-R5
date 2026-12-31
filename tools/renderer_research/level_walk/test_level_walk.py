@@ -29,6 +29,7 @@ RETREAT_END = (-169.937744, -19.9730415, -132.582504)
 DIR = (0.000670734968, 0.0, 0.999999762)
 
 
+# Actor position at a play: interpolated from START to LANDMARK over 1342 plays.
 def _pos(play):
     if play <= 1342:
         t = play / 1342.0
@@ -53,10 +54,12 @@ def _pos(play):
     return RETREAT_END
 
 
+# Sector at a play: 15, then 4 from 1769, then 3 from 1972.
 def _sector(play):
     return 15 if play < 1769 else (4 if play < 1972 else 3)
 
 
+# Actor state at a play: 1 in the push/retreat windows, else 0 or 2.
 def _state(play):
     if 1900 <= play <= 2299:
         return 1
@@ -65,10 +68,12 @@ def _state(play):
     return 0
 
 
+# Segment marker at a play: seg:push at 1900, seg:retreat at 2340, else empty.
 def _marker(play):
     return {1900: "seg:push", 2340: "seg:retreat"}.get(play, "")
 
 
+# Wall-ray distances at doorway and push plays; empty elsewhere.
 def _rays(play):
     if play == 1769:
         return {"ray_left": "0.692611814", "ray_right": "0.367385954"}
@@ -77,6 +82,7 @@ def _rays(play):
     return {}
 
 
+# One route row (flash row when play is negative) from the synthetic path.
 def make_row(route_idx, play):
     flash = 1 if play < 0 else 0
     x, y, z = START if play < 0 else _pos(play)
@@ -99,6 +105,7 @@ def make_row(route_idx, play):
     return row
 
 
+# The full synthetic route: 10 flash rows plus 2551 play rows, as (rows, raw).
 def make_route():
     rows = [make_row(i, -1) for i in range(10)] + [make_row(10 + p, p) for p in range(2551)]
     buf = io.StringIO()
@@ -108,6 +115,7 @@ def make_route():
     return rows, buf.getvalue().encode("utf-8")
 
 
+# Deep-copies rows, applies the mutation and returns them.
 def mutate(rows, fn):
     import copy
     rows = copy.deepcopy(rows)
@@ -115,7 +123,9 @@ def mutate(rows, fn):
     return rows
 
 
+# The synthetic route must pass every check.
 class PositiveTest(unittest.TestCase):
+    # The unmodified synthetic route passes all checks with no failures.
     def test_synthetic_route_passes_all(self):
         rows, raw = make_route()
         report = level_walk.validate(rows, raw, raw)
@@ -125,7 +135,9 @@ class PositiveTest(unittest.TestCase):
         self.assertEqual(report["summary"]["total"], 13)
 
 
+# Each single mutation must fail exactly its named check.
 class NegativeTests(unittest.TestCase):
+    # Mutates the route and asserts only check cid fails.
     def assert_check_fails(self, cid, fn):
         rows, raw = make_route()
         rows = mutate(rows, fn)
@@ -134,60 +146,77 @@ class NegativeTests(unittest.TestCase):
         self.assertFalse(check["ok"], f"{cid} unexpectedly passed")
         self.assertFalse(report["ok"])
 
+    # Deleting flash row 5 fails flash_rows.
     def test_flash_count(self):
         self.assert_check_fails("flash_rows", lambda r: r.__delitem__(5))
 
+    # Play frame of row 11 set to 5 fails play_frames_order.
     def test_play_order(self):
         self.assert_check_fails("play_frames_order", lambda r: r[11].__setitem__("play_frame", "5"))
 
+    # Dev frame of row 100 set to 9999 fails continuous_dev_no_cuts.
     def test_dev_cut(self):
         self.assert_check_fails("continuous_dev_no_cuts", lambda r: r[100].__setitem__("dev_frame", "9999"))
 
+    # Level of row 500 set to l02_garbage fails level.
     def test_level(self):
         self.assert_check_fails("level", lambda r: r[500].__setitem__("level", "l02_garbage"))
 
+    # actor_x of row 500 set to nan fails finite_motion_rays.
     def test_nonfinite(self):
         self.assert_check_fails("finite_motion_rays", lambda r: r[500].__setitem__("actor_x", "nan"))
 
+    # One extra trailing newline in the raw bytes fails the byte-identity check.
     def test_bytes_differ(self):
         rows, raw = make_route()
         report = level_walk.validate(rows, raw, raw + b"\n")
         check = next(c for c in report["checks"] if c["id"] == "route_bytes_identical")
         self.assertFalse(check["ok"])
 
+    # Sector of play 500 set to 7 fails sector_transitions.
     def test_sector_extra_transition(self):
         self.assert_check_fails("sector_transitions", lambda r: r[10 + 500].__setitem__("sector", "7"))
 
+    # Moving play 1342's actor to (-148.5, -145.8) fails the landmark distance check.
     def test_landmark_too_close(self):
+        # Places the actor at the too-close landmark position.
         def fn(r):
             row = r[10 + 1342]
             row["actor_x"], row["actor_z"] = repr(-148.5), repr(-145.8)
         self.assert_check_fails("landmark_displacement", fn)
 
+    # Clearing ray_left at the doorway play 1769 fails doorway_widths_1769.
     def test_doorway_missing_ray(self):
         self.assert_check_fails("doorway_widths_1769",
                                 lambda r: r[10 + 1769].__setitem__("ray_left", ""))
 
+    # State of play 2000 set to 0 (push not held) fails push_forward_held.
     def test_push_not_held(self):
         self.assert_check_fails("push_forward_held",
                                 lambda r: r[10 + 2000].__setitem__("state", "0"))
 
+    # Freezing the actor through the push window (plays 1900-2125) fails travel.
     def test_push_no_travel(self):
+        # Pins every push-window row to the same actor position.
         def fn(r):
             for p in range(1900, 2126):
                 r[10 + p]["actor_x"], r[10 + p]["actor_z"] = repr(-169.943558), repr(-134.558167)
         self.assert_check_fails("push_travel_then_stop", fn)
 
+    # ray_fwd of play 2200 set to 0.9 fails push_wall_ray.
     def test_push_ray_out_of_range(self):
         self.assert_check_fails("push_wall_ray",
                                 lambda r: r[10 + 2200].__setitem__("ray_fwd", "0.9"))
 
+    # State of play 2400 set to 0 (no retreat) fails retreat.
     def test_retreat_missing(self):
         self.assert_check_fails("retreat",
                                 lambda r: r[10 + 2400].__setitem__("state", "0"))
 
 
+# CLI exit codes and the written report file.
 class CliTest(unittest.TestCase):
+    # The good route exits 0 with a report; a mutated copy exits 1.
     def test_exit_codes_and_report(self):
         rows, raw = make_route()
         with tempfile.TemporaryDirectory() as td:

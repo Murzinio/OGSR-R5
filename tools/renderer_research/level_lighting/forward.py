@@ -114,6 +114,7 @@ def _reject_constant(name):
     raise ValueError(f"non-finite JSON constant {name!r}")
 
 
+# Reads a size-capped JSON file; InputError when unreadable or too large.
 def _load_json(path, what):
     try:
         raw = Path(path).read_bytes()
@@ -130,12 +131,14 @@ def _load_json(path, what):
     return doc
 
 
+# Returns a required key of a JSON object, or raises InputError naming it.
 def _require(doc, key, what):
     if key not in doc:
         raise InputError(f"{what} is missing key {key!r}")
     return doc[key]
 
 
+# Checks an integer JSON value within bounds; bools are not integers here.
 def _int(value, what, low=0, high=U32_MAX):
     if isinstance(value, bool) or not isinstance(value, int):
         raise InputError(f"{what} {value!r} is not an integer")
@@ -144,36 +147,42 @@ def _int(value, what, low=0, high=U32_MAX):
     return value
 
 
+# Checks a non-empty string JSON value.
 def _text(value, what):
     if not isinstance(value, str) or not value:
         raise InputError(f"{what} {value!r} is not a non-empty string")
     return value
 
 
+# Checks a view JSON value: main or pip.
 def _view(value, what):
     if value not in VIEWS:
         raise InputError(f"{what} {value!r} is not main|pip")
     return value
 
 
+# Checks a lowercase 64-hex SHA-256 JSON value.
 def _sha(value, what):
     if not isinstance(value, str) or not SHA256_RE.fullmatch(value):
         raise InputError(f"{what} {value!r} is not a lowercase 64-hex SHA-256")
     return value
 
 
+# Checks a 64-hex digest JSON value and lowercases it.
 def _hex64(value, what):
     if not isinstance(value, str) or not HEX64_ANY_RE.fullmatch(value):
         raise InputError(f"{what} {value!r} is not a 64-hex digest")
     return value.lower()
 
 
+# Checks a lowercase 16-hex digest JSON value.
 def _hex16(value, what):
     if not isinstance(value, str) or not HEX16_RE.fullmatch(value):
         raise InputError(f"{what} {value!r} is not a lowercase 16-hex digest")
     return value
 
 
+# Parses a canonical uint32 token; ParseError on anything else.
 def _u32_token(token, what):
     if not U32_RE.fullmatch(token):
         raise ParseError(f"{what} {token!r} is not a canonical uint32")
@@ -183,6 +192,7 @@ def _u32_token(token, what):
     return value
 
 
+# Parses a canonical int32 token; -0 and out-of-range values are refused.
 def _i32_token(token, what):
     if not I32_RE.fullmatch(token):
         raise ParseError(f"{what} {token!r} is not a canonical int32")
@@ -194,28 +204,33 @@ def _i32_token(token, what):
     return value
 
 
+# Checks a lowercase 8-hex token.
 def _hex8_token(token, what):
     if not HEX8_RE.fullmatch(token):
         raise ParseError(f"{what} {token!r} is not lowercase 8-hex")
     return token
 
 
+# Checks a lowercase 16-hex token.
 def _hex16_token(token, what):
     if not HEX16_RE.fullmatch(token):
         raise ParseError(f"{what} {token!r} is not lowercase 16-hex")
     return token
 
 
+# Checks a view token: main or pip.
 def _view_token(token, what):
     if token not in VIEWS:
         raise ParseError(f"{what} {token!r} is not main|pip")
     return token
 
 
+# True when a hex word decodes to a finite float32.
 def _finite_word(token):
     return math.isfinite(struct.unpack("<f", struct.pack("<I", int(token, 16)))[0])
 
 
+# Packs one draw row into its 56-byte little-endian record for hashing.
 def pack_row(row):
     return struct.pack(
         "<13Ii",
@@ -226,6 +241,7 @@ def pack_row(row):
     )
 
 
+# SHA-256 over the packed draw rows, in order.
 def _sha_rows(rows):
     digest = hashlib.sha256()
     for row in rows:
@@ -233,10 +249,13 @@ def _sha_rows(rows):
     return digest.hexdigest()
 
 
+# Collects failures for the JSON report.
 class Report:
+    # Starts with an empty failure list.
     def __init__(self):
         self.failures = []
 
+    # Records one failure: code, detail and the target it blames.
     def fail(self, code, detail, target=None):
         self.failures.append({"code": code, "target": target, "detail": detail})
 
@@ -312,6 +331,7 @@ def load_forward_pins(path):
     return {"views": views, "route": route, "executable": executable}
 
 
+# Loads and checks the frozen water pins against the forward header.
 def load_water_pins(path, forward):
     doc = _load_json(path, "water pins")
     _text(_require(doc, "algorithm", "water pins"), "water pins algorithm")
@@ -424,6 +444,7 @@ def parse_forward_row(tokens):
     }
 
 
+# Parses one LEVELFORWARDDRAW row into its field map.
 def parse_draw_row(tokens):
     if len(tokens) != 4 + len(FIELDS):
         raise ParseError(f"draw row has {len(tokens)} tokens, expected "
@@ -442,6 +463,7 @@ def parse_draw_row(tokens):
     return row
 
 
+# Parses one LEVELWATER row, including its 0/1 underground flag.
 def parse_water_row(tokens):
     if len(tokens) != 6:
         raise ParseError(f"water row has {len(tokens)} tokens, expected 6")
@@ -457,6 +479,7 @@ def parse_water_row(tokens):
     }
 
 
+# Parses one LEVELWATERDRAW row into its field map.
 def parse_water_draw_row(tokens):
     if len(tokens) != 9:
         raise ParseError(f"water draw row has {len(tokens)} tokens, expected 9")
@@ -472,6 +495,7 @@ def parse_water_draw_row(tokens):
     }
 
 
+# Parses one LEVELWATERSKY row into its field map.
 def parse_water_sky_row(tokens):
     if len(tokens) != 5:
         raise ParseError(f"water sky row has {len(tokens)} tokens, expected 5")
@@ -492,6 +516,7 @@ PARSERS = {
 }
 
 
+# Scans the log once, grouping forward and water rows per view.
 def scan_log(path, report):
     rows = []
     try:
@@ -544,6 +569,7 @@ def _first_difference(left, right):
     return limit
 
 
+# Checks one view block: row order, pins, receipts and the water chain.
 def check_view(index, block, forward, water, slot_hashes, dump_dir, vertex_only,
                report):
     target = f"view {index}: dev {forward['dev']} {forward['view']} (play {forward['play']})"
@@ -853,6 +879,7 @@ def _resolve(path):
         raise InputError(f"cannot resolve {path}: {error}")
 
 
+# Receipt paths expected in the dump for the checked views.
 def expected_receipts(dump_dir, views):
     return [str(Path(dump_dir) / f"f{item['play']}" / f"{item['view']}.forward")
             for item in views]
@@ -900,6 +927,7 @@ def check_output_alias(output, log, pins, water_pins, dump_dir, receipts):
                 pass
 
 
+# Entry point: validates forward and water rows against pins and dump, prints the report.
 def main(argv=None):
     parser = argparse.ArgumentParser(
         description="Validate the N7 M4 priority-one static forward and water input "

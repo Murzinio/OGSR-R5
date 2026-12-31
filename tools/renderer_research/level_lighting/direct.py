@@ -113,6 +113,7 @@ def _parse_frames(text, what):
     return out
 
 
+# Parses a WxH size with positive axes within the native bound, or raises InputError.
 def _parse_size(text):
     import re
     match = re.match(r"^(\d+)x(\d+)$", text.strip())
@@ -126,6 +127,7 @@ def _parse_size(text):
     return width, height
 
 
+# Expected (play, view) order: pip before main on pip plays, main otherwise.
 def _expected_views(frames, pip_frames):
     # Pip precedes main within a play: the engine commits the scope view
     # first, mirroring deferred.py and the inputs.py pip-pending rule.
@@ -133,6 +135,7 @@ def _expected_views(frames, pip_frames):
             for view in (("pip", "main") if play in pip_frames else ("main",))]
 
 
+# Rounds a finite number for the report; None and non-finite values stay None.
 def _num(value, digits=6):
     if value is None:
         return None
@@ -195,6 +198,7 @@ def check_direct_words(words):
 class Sample:
     """One sampled LEVELIVE view and the direct rows that follow it."""
 
+    # One sampled view's direct-lighting row plus its parse state.
     def __init__(self, row, lineno):
         self.row = row
         self.lineno = lineno
@@ -211,6 +215,7 @@ class Sample:
         self.brdf = None
         self.brdf_lineno = None
 
+    # Human label of this sample for failure reports.
     def target(self):
         return f"dev {self.row['dev']} {self.view} (play {self.play})"
 
@@ -468,18 +473,22 @@ def _vlength(x):
     return np.sqrt((x * x).sum(-1))
 
 
+# Normalises vectors along the last axis, with a floor against division by zero.
 def _vunit(x):
     return x / np.maximum(_vlength(x)[..., None], 1e-6)
 
 
+# Dot product along the last axis.
 def _vdot(a, b):
     return (a * b).sum(-1)
 
 
+# Clamps values into [0, 1].
 def _vsat(x):
     return np.clip(x, 0.0, 1.0)
 
 
+# Cube face index of a direction: dominant axis times two plus its sign.
 def _vface(d):
     axis = np.abs(d).argmax(-1)
     sign = np.take_along_axis(d, np.asarray(axis)[..., None], -1)[..., 0] < 0
@@ -850,6 +859,7 @@ def analyze(log_path, dump_dir, frames, pip_frames, size):
     }
 
 
+# Entry point: replays the direct lighting of one log plus dump and prints the report.
 def main(argv=None):
     ap = argparse.ArgumentParser(
         description="Independent CPU replay of the N7 M1 deferred direct lighting: "

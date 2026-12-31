@@ -56,7 +56,9 @@ LEVELINV end cast 7 4
 '''
 
 
+# Tests of the LEVELINV/R4DRAW/R4CAST inventory parser over synthetic logs.
 class LevelInventoryTests(unittest.TestCase):
+    # A main-only capture (begin/end markers rewritten) analyses with one submitted view.
     def test_main_view_capture(self):
         log = ('R4DRAW begin 7 main\n' + LOG[LOG.index('R4DRAW scope main static'):])
         log = log.replace('R4DRAW end 7 4', 'R4DRAW end 7 1')
@@ -73,6 +75,7 @@ class LevelInventoryTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 level_inventory.analyze(bad.splitlines())
 
+    # The synthetic log gives frame 7, submitted [2, 1], the unsupported fallback and hashes.
     def test_positive_counts_hashes_and_unknown(self):
         result = level_inventory.analyze(LOG.splitlines())
         self.assertEqual(result['frame'], 7)
@@ -88,12 +91,14 @@ class LevelInventoryTests(unittest.TestCase):
         self.assertEqual(first['unknown'], 2)
         self.assertEqual(result['buffers'], {'n': {'vb': 1, 'ib': 1}, 'x': {'vb': 1, 'ib': 1}})
 
+    # Changing transient unknown-row offsets (18/0 to 999/12345) leaves the identity equal.
     def test_unknown_transient_offsets_do_not_change_identity(self):
         changed = LOG.replace('- - - - - - 18 0 6 - - - - - unk', '- - - - - - 999 12345 6 - - - - - unk')
         self.assertNotEqual(changed, LOG)
         self.assertEqual(level_inventory.analyze(LOG.splitlines())['cascades'],
                          level_inventory.analyze(changed.splitlines())['cascades'])
 
+    # Identical logs compare clean; reordering the R4CAST fallbacks is reported as a difference.
     def test_pair_positive_and_negative(self):
         self.assertEqual(level_inventory.compare(level_inventory.analyze(LOG.splitlines()),
                                                  level_inventory.analyze(LOG.splitlines())), [])
@@ -107,6 +112,7 @@ class LevelInventoryTests(unittest.TestCase):
                                         level_inventory.analyze(reordered.splitlines()))
         self.assertTrue(any('order_sha256' in d for d in diffs), diffs)
 
+    # A wrong shader name in both blocks stays single-log consistent but differs in pair.
     def test_shader_name_pair_and_cross_block(self):
         name = 'def_shaders\\def_vertex\\mtl\\synthetic'
         # Wrong name in both blocks: single log is internally consistent, pair must differ.
@@ -123,6 +129,7 @@ class LevelInventoryTests(unittest.TestCase):
             level_inventory.analyze(LOG.replace(
                 f'LEVELINV shader 3 {name}\nLEVELINV end cast', 'LEVELINV end cast').splitlines())
 
+    # Buffer changes (vb 100 to 101, layout tags, ib 10000 to 10001) and truncation are caught.
     def test_buffer_exactness_pair_and_truncated(self):
         base = level_inventory.analyze(LOG.splitlines())
         cases = [
@@ -146,6 +153,7 @@ class LevelInventoryTests(unittest.TestCase):
                 'LEVELINV vb n 0 100 32 ' + LAYOUT,
                 'LEVELINV vb n 0 100 32 ' + LAYOUT + ';truncated').splitlines())
 
+    # A level id at the visual count (100) is refused; it must stay below it.
     def test_visual_count_and_level_id(self):
         # Known level id must be < visual count (100 here).
         bad_level = LOG.replace('LEVELINV draw pip 0 1 ok 0 ' + OK_NO_LOD,
@@ -163,6 +171,7 @@ class LevelInventoryTests(unittest.TestCase):
                                         level_inventory.analyze(other.splitlines()))
         self.assertTrue(any('visual count' in d for d in diffs), diffs)
 
+    # Rewriting every frame marker 7 to 8 makes the pair report frame differs.
     def test_pair_frame_mismatch(self):
         other = LOG
         for prefix in ('R4DRAW begin 7', 'R4DRAW end 7', 'LEVELINV begin draw 7',
@@ -174,6 +183,7 @@ class LevelInventoryTests(unittest.TestCase):
                                         level_inventory.analyze(other.splitlines()))
         self.assertIn('frame differs', diffs)
 
+    # Moving the dynamic fallback from pip to main changes the per-view fallback counts.
     def test_dynamic_fallback_moved_across_views(self):
         moved = LOG.replace('R4DRAW scope pip dynamic 1\nR4DRAW fallback dynamic\n'
                             'R4DRAW scope main static 1',
@@ -189,6 +199,7 @@ class LevelInventoryTests(unittest.TestCase):
         diffs = level_inventory.compare(base, other)
         self.assertTrue(any('dynamic' in d for d in diffs), diffs)
 
+    # Truncated cast, missing end rows and wrong counts/reasons are all rejected.
     def test_bad_logs_rejected(self):
         truncated_cast = '\n'.join(LOG.splitlines()[:-1]) + '\n'
         cases = [
@@ -219,6 +230,7 @@ class LevelInventoryTests(unittest.TestCase):
             with self.subTest(case=case[:80]), self.assertRaises(ValueError):
                 level_inventory.analyze(case.splitlines())
 
+    # The CLI exits 0 on the good log (frame 7 in JSON) and non-zero in pair mode on a bad one.
     def test_cli_and_pair_exit_codes(self):
         with tempfile.TemporaryDirectory() as temp:
             log = Path(temp) / 'game.log'

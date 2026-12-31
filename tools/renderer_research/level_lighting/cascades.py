@@ -110,14 +110,17 @@ def _is_int(x):
     return type(x) is int
 
 
+# True for a real int/float that is finite; bools and NaN are not numbers here.
 def _is_finite_num(x):
     return type(x) in (int, float) and math.isfinite(x)
 
 
+# True when a stat describes a symlink or a Windows reparse point.
 def _is_link(st):
     return stat.S_ISLNK(st.st_mode) or bool(getattr(st, "st_file_attributes", 0) & 0x400)
 
 
+# Rounds a finite number for the report; None and non-finite values stay None.
 def _r(x, nd=6):
     if x is None:
         return None
@@ -127,15 +130,19 @@ def _r(x, nd=6):
     return round(v, nd)
 
 
+# Collects failures, warnings and tolerated errors for the JSON report.
 class Report:
+    # Starts empty: failures, warnings and tolerated errors are appended below.
     def __init__(self):
         self.failures = []
         self.warnings = []
         self.tolerated_errors = []
 
+    # Records one failure: code, detail and the target it blames.
     def fail(self, code, detail, target=None):
         self.failures.append({"code": code, "target": target, "detail": detail})
 
+    # Records one warning: code, detail and the target it blames.
     def warn(self, code, detail, target=None):
         self.warnings.append({"code": code, "target": target, "detail": detail})
 
@@ -219,6 +226,7 @@ def _tolerated_error(r, frames, pip_frames):
             and r["reason"] == "velocity_unbound_pip" and r["detail"] == "")
 
 
+# Validates one error record against schema 1 and the frame lists.
 def _validate_error_record(r, frames, pip_frames, rep, where, err_seen):
     if set(r) != ERROR_KEYS:
         rep.fail("error_record_invalid", f"{where}: error record keys differ from schema 1 "
@@ -250,6 +258,7 @@ def _validate_error_record(r, frames, pip_frames, rep, where, err_seen):
         rep.tolerated_errors.append(r["play_frame"])
 
 
+# Validates one run header record against schema 1.
 def _validate_run(h, frames, rep):
     if set(h) != RUN_KEYS:
         rep.fail("header_invalid", f"run record keys differ from schema 1 ({sorted(set(h) ^ RUN_KEYS)})")
@@ -481,6 +490,7 @@ def depth24_hash(depth_code) -> str:
     return f"{fnv1a64(depth_code.astype('<u4', copy=False).tobytes()):016x}"
 
 
+# Summarises one cascade plane: non-clear and stencil counts plus the raw hashes.
 def summarize_plane(rec, sha, depth_code, stencil, pixels):
     nonclear = depth_code != np.uint32(CLEAR_CODE)
     nc = int(nonclear.sum())
@@ -711,6 +721,7 @@ def _parse_int_list(text, what):
     return out
 
 
+# Parses a WxH size with positive axes, or raises InputError.
 def _parse_size(text):
     m = re.match(r"^(\d+)x(\d+)$", text.strip())
     if not m or int(m.group(1)) <= 0 or int(m.group(2)) <= 0:
@@ -718,6 +729,7 @@ def _parse_size(text):
     return int(m.group(1)), int(m.group(2))
 
 
+# Entry point: checks one cascade dump, or two with --other, and prints the report.
 def main(argv=None):
     ap = argparse.ArgumentParser(description="Offline CPU checker for R4 sun72 shadow-cascade planes "
                                              "(stage sun72, roles sun0/sun1/sun2) in one schema-1 "

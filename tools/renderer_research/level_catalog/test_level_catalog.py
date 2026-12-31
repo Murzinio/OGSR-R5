@@ -13,10 +13,12 @@ _PRIVATE_ENV = os.environ.get("LEVEL_CATALOG_DIR", "").strip()
 PRIVATE_DIR = Path(_PRIVATE_ENV) if _PRIVATE_ENV else None
 
 
+# One level-file chunk: type and length header plus payload.
 def chunk(ty, payload):
     return struct.pack("<II", ty, len(payload)) + payload
 
 
+# Vertex declaration bytes from (stream, offset, type, method, usage, index) rows.
 def decl(elems, sentinel=(0xFF, 0, 17, 0, 0, 0)):
     out = b""
     for stream, offset, typ, method, usage, usage_index in elems:
@@ -29,6 +31,7 @@ def decl(elems, sentinel=(0xFF, 0, 17, 0, 0, 0)):
 VB_ELEMS = [(0, 0, 2, 0, 0, 0), (0, 12, 4, 0, 3, 0)]  # FLOAT3 pos + D3DCOLOR normal, stride 16
 
 
+# Synthetic level.geom bytes: one VB (4 vertices) and one IB with the given indices.
 def geom_bytes(with_swi, ib_indices=(0, 1, 2, 1, 2, 3), wins=((0, 2, 4),), vb_elems=VB_ELEMS):
     vb = struct.pack("<I", 1) + decl(vb_elems) + struct.pack("<I", 4) + bytes(range(64))
     ib = struct.pack("<I", 1) + struct.pack("<I", len(ib_indices)) + struct.pack(f"<{len(ib_indices)}H", *ib_indices)
@@ -39,16 +42,19 @@ def geom_bytes(with_swi, ib_indices=(0, 1, 2, 1, 2, 3), wins=((0, 2, 4),), vb_el
     return out
 
 
+# One visual chunk: 8-byte header (type, shader) plus extra chunks.
 def visual(index_type_shader, extra):
     typ, shader = index_type_shader
     hdr = bytes([4, typ, shader & 0xFF, shader >> 8, 0, 0, 0, 0])
     return chunk(1, hdr) + extra
 
 
+# An OGF_GCONTAINER chunk from vb/vbase/vcount/ib/ibase/icount.
 def gcontainer(vb, vbase, vcount, ib, ibase, icount):
     return chunk(lc.OGF_GCONTAINER, struct.pack("<6I", vb, vbase, vcount, ib, ibase, icount))
 
 
+# Synthetic level bytes: two shaders and two visuals (one with a fastpath container).
 def level_bytes():
     shaders = chunk(lc.FS_L_SHADERS, struct.pack("<I", 2) + b"shader_a\0\0")
     v0 = visual((0, 1), gcontainer(0, 0, 4, 0, 0, 6)
@@ -59,12 +65,14 @@ def level_bytes():
     return shaders + visuals
 
 
+# Writes level, level.geom and level.geomx into one directory.
 def make_sources(d):
     (d / "level").write_bytes(level_bytes())
     (d / "level.geom").write_bytes(geom_bytes(True))
     (d / "level.geomx").write_bytes(geom_bytes(False))
 
 
+# The buffer log lines the synthetic sources must produce, in order.
 def expected_buffers(mode):
     parsed_elems = [(s, t, u, ui, m, o) for s, o, t, m, u, ui in VB_ELEMS]
     nvb_layout = lc.layout_hash(parsed_elems)
@@ -80,6 +88,7 @@ def expected_buffers(mode):
     ]
 
 
+# Writes a synthetic LEVELCAT log (optionally mutated) and returns its path.
 def make_log(d, mode, ready, mutate=None, raw=False):
     lines = [f"LEVELCAT begin native={'1' if mode == 'native' else '0'}"]
     lines += expected_buffers(mode)
@@ -96,6 +105,7 @@ def make_log(d, mode, ready, mutate=None, raw=False):
     return p
 
 
+# The LEVELCAT ready line matching the synthetic sources (windows=1).
 def ready_line():
     materials = lc.fnv1a64(b"shader_a\x00\x00")
     geometry = lc.geometry_digest(lc.parse_level_sources(SRC))[0]
@@ -106,6 +116,7 @@ def ready_line():
 SRC = None  # filled in setUpModule
 
 
+# Builds the shared synthetic sources once for the whole module.
 def setUpModule():
     global SRC
     tmp = tempfile.TemporaryDirectory()
@@ -114,6 +125,7 @@ def setUpModule():
     setUpModule.tmp = tmp
 
 
+# Runs the catalog CLI and returns (exit code, stdout, stderr).
 def run_cli(log, mode, level_dir=None, out=None):
     argv = ["--log", str(log), "--level-dir", str(level_dir or SRC), "--mode", mode]
     if out:
@@ -125,27 +137,34 @@ def run_cli(log, mode, level_dir=None, out=None):
     return rc, out_buf.getvalue(), err_buf.getvalue()
 
 
+# Synthetic LEVELCAT logs checked against synthetic level sources.
 class SyntheticTests(unittest.TestCase):
+    # The native synthetic log passes with OK and windows=1.
     def test_native_pass(self):
         rc, out, err = run_cli(make_log(SRC, "native", ready_line()), "native")
         self.assertEqual(rc, 0, err or out)
         self.assertIn("OK", out)
         self.assertIn("windows=1", out)
 
+    # The r4 synthetic log passes in r4 mode.
     def test_r4_pass(self):
         rc, out, err = run_cli(make_log(SRC, "r4", ready_line()), "r4")
         self.assertEqual(rc, 0, err or out)
 
+    # A log without timestamp prefixes (raw lines) also passes.
     def test_raw_lines_pass(self):
         rc, out, err = run_cli(make_log(SRC, "native", ready_line(), raw=True), "native")
         self.assertEqual(rc, 0, err or out)
 
+    # LEVELCAT tokens embedded in other log lines are ignored; the run still passes.
     def test_embedded_token_ignored(self):
+        # Adds a note line mentioning LEVELCAT and a trailing begin lookalike.
         def mut(ls):
             return ["note: ignoring LEVELCAT error in path"] + ls + ["info: saw LEVELCAT begin native=0"]
         rc, out, err = run_cli(make_log(SRC, "native", ready_line(), mut), "native")
         self.assertEqual(rc, 0, err or out)
 
+    # The JSON output file carries the parsed counts (visuals=2).
     def test_output_json(self):
         out_path = SRC / "report.json"
         rc, _, err = run_cli(make_log(SRC, "native", ready_line()), "native", out=out_path)
@@ -153,6 +172,7 @@ class SyntheticTests(unittest.TestCase):
         rep = json.loads(out_path.read_text())
         self.assertEqual(rep["visuals"], 2)
 
+    # Asserts a mutated log fails with rc 1 (and the given stderr text when set).
     def expect_fail(self, mode, mutate, expected_err=None):
         log = make_log(SRC, mode, ready_line(), mutate)
         rc, _, err = run_cli(log, mode)
@@ -160,16 +180,21 @@ class SyntheticTests(unittest.TestCase):
         if expected_err:
             self.assertIn(expected_err, err)
 
+    # Duplicating the first buffer line fails.
     def test_duplicate_buffer_fails(self):
         self.expect_fail("native", lambda ls: ls[:1] + [ls[1]] + ls[1:])
 
+    # Swapping the first two buffer lines fails.
     def test_reorder_fails(self):
         self.expect_fail("native", lambda ls: ls[:1] + [ls[2], ls[1]] + ls[3:])
 
+    # Dropping the last log line fails.
     def test_truncated_fails(self):
         self.expect_fail("native", lambda ls: ls[:-1])
 
+    # Zeroing the source hash word of the first buffer line fails.
     def test_bad_src_hash_fails(self):
+        # Sets word 8 (source hash) of the first buffer line to zeros.
         def mut(ls):
             t = ls[1].split()
             t[8] = "0" * 16
@@ -177,7 +202,9 @@ class SyntheticTests(unittest.TestCase):
             return ls
         self.expect_fail("native", mut, "srcHash mismatch")
 
+    # In r4 mode the verified word must stay a dash; a hex value fails.
     def test_r4_verified_must_be_dash(self):
+        # Sets word 9 (verified hash) of the first buffer line to zeros.
         def mut(ls):
             t = ls[1].split()
             t[9] = "0" * 16
@@ -185,7 +212,9 @@ class SyntheticTests(unittest.TestCase):
             return ls
         self.expect_fail("r4", mut, "verifiedHash must be '-'")
 
+    # In native mode the verified word must be hex; a dash fails.
     def test_native_verified_must_be_hex(self):
+        # Sets word 9 (verified hash) of the first buffer line to a dash.
         def mut(ls):
             t = ls[1].split()
             t[9] = "-"
@@ -193,7 +222,9 @@ class SyntheticTests(unittest.TestCase):
             return ls
         self.expect_fail("native", mut, "verifiedHash mismatch")
 
+    # The verified hash must equal the source hash; a readback hash fails.
     def test_native_verified_must_equal_src(self):
+        # Sets word 9 to the FNV of different bytes (b'readback').
         def mut(ls):
             t = ls[1].split()
             t[9] = lc.fnv1a64(b"readback")
@@ -201,28 +232,35 @@ class SyntheticTests(unittest.TestCase):
             return ls
         self.expect_fail("native", mut, "verifiedHash mismatch")
 
+    # An r4-built log checked in native mode fails.
     def test_wrong_mode_flag_fails(self):
         rc, _, _ = run_cli(make_log(SRC, "r4", ready_line()), "native")
         self.assertEqual(rc, 1)
 
+    # ready windows=4 against the sources' 1 fails with ready windows mismatch.
     def test_ready_mismatch_fails(self):
         bad_ready = ready_line().replace("windows=1", "windows=4")
         self.expect_fail("native", lambda ls: [bad_ready if "ready" in l else l for l in ls], "ready windows mismatch")
 
+    # A duplicated shaders= key in the ready line fails.
     def test_duplicate_ready_key_fails(self):
         bad_ready = ready_line().replace("shaders=2 visuals=2", "shaders=2 shaders=2")
         self.expect_fail("native", lambda ls: [bad_ready if "ready" in l else l for l in ls])
 
+    # shaders=+2 (signed count) in the ready line fails as malformed.
     def test_malformed_ready_key_fails(self):
         bad_ready = ready_line().replace("shaders=2", "shaders=+2")
         self.expect_fail("native", lambda ls: [bad_ready if "ready" in l else l for l in ls])
 
+    # Junk after LEVELCAT unload fails with malformed unload.
     def test_junk_on_unload_fails(self):
         self.expect_fail("native", lambda ls: ls[:-1] + ["LEVELCAT unload extra"], "malformed unload")
 
+    # A begin marker after unload fails.
     def test_marker_after_unload_fails(self):
         self.expect_fail("native", lambda ls: ls + ["LEVELCAT begin native=1"])
 
+    # A non-window index past the index count (4 in a 4-index buffer) raises CatalogError.
     def test_nonwindow_index_oob_fails(self):
         with tempfile.TemporaryDirectory() as td:
             d = Path(td)
@@ -235,6 +273,7 @@ class SyntheticTests(unittest.TestCase):
             with self.assertRaises(lc.CatalogError):
                 lc.check_ranges(cat)
 
+    # A window whose index count exceeds the visual's icount raises CatalogError.
     def test_window_exceeds_visual_icount_fails(self):
         with tempfile.TemporaryDirectory() as td:
             d = Path(td)
@@ -247,6 +286,7 @@ class SyntheticTests(unittest.TestCase):
             with self.assertRaises(lc.CatalogError):
                 lc.check_ranges(cat)
 
+    # A window whose vertex count exceeds the VB's vcount raises CatalogError.
     def test_window_nvert_exceeds_vcount_fails(self):
         with tempfile.TemporaryDirectory() as td:
             d = Path(td)
@@ -259,6 +299,7 @@ class SyntheticTests(unittest.TestCase):
             with self.assertRaises(lc.CatalogError):
                 lc.check_ranges(cat)
 
+    # A window index past the window's own vertex count raises CatalogError.
     def test_window_index_exceeds_nvert_fails(self):
         with tempfile.TemporaryDirectory() as td:
             d = Path(td)
@@ -271,6 +312,7 @@ class SyntheticTests(unittest.TestCase):
             with self.assertRaises(lc.CatalogError):
                 lc.check_ranges(cat)
 
+    # A zero-triangle window is kept: both windows are counted (windows=2).
     def test_zero_tri_window_preserved(self):
         with tempfile.TemporaryDirectory() as td:
             d = Path(td)
@@ -285,6 +327,7 @@ class SyntheticTests(unittest.TestCase):
             self.assertEqual(windows, 2)
             self.assertEqual(zero_tri, 1)
 
+    # Shader count 2 with only one NUL-terminated name raises CatalogError.
     def test_shader_count_nul_mismatch_fails(self):
         with tempfile.TemporaryDirectory() as td:
             d = Path(td)
@@ -296,6 +339,7 @@ class SyntheticTests(unittest.TestCase):
             with self.assertRaises(lc.CatalogError):
                 lc.parse_level_sources(d)
 
+    # A visual naming shader 1 in a one-shader catalog raises CatalogError.
     def test_visual_shader_id_oob_fails(self):
         with tempfile.TemporaryDirectory() as td:
             d = Path(td)
@@ -308,6 +352,7 @@ class SyntheticTests(unittest.TestCase):
             with self.assertRaises(lc.CatalogError):
                 lc.check_ranges(cat)
 
+    # Declaration violations (non-zero stream, method and friends) raise CatalogError.
     def test_decl_violations_fail(self):
         bad_cases = [
             ([(1, 0, 2, 0, 0, 0)], (0xFF, 0, 17, 0, 0, 0)),      # non-zero stream
@@ -323,6 +368,7 @@ class SyntheticTests(unittest.TestCase):
             with self.assertRaises(lc.CatalogError):
                 lc.parse_decl(buf, 0)
 
+    # Malformed chunks and ambiguous fastpath/windows payloads raise CatalogError.
     def test_bad_chunks_and_ambiguity_fail(self):
         swi_payload = struct.pack("<5I", 0, 0, 0, 0, 1) + struct.pack("<IHH", 0, 2, 4)
         bad_visuals = [
@@ -340,7 +386,9 @@ class SyntheticTests(unittest.TestCase):
             lc.iter_chunks(chunk(lc.COMPRESS_MARK | lc.FS_L_VB, b""), "compressed")
 
 
+# Checks against the private real level sources when they are provided.
 class PrivateSourceTests(unittest.TestCase):
+    # The private sources parse to 549 shaders and 16513 visuals (skipped when absent).
     def test_cordon_parse(self):
         if PRIVATE_DIR is None or not all((PRIVATE_DIR / n).is_file() for n in ("level", "level.geom", "level.geomx")):
             self.skipTest("LEVEL_CATALOG_DIR not set or private level sources not present")

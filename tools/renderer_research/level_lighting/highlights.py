@@ -49,14 +49,17 @@ class InputError(Exception):
     """Bad caller input (CLI arguments or witness specification). Exit code 2."""
 
 
+# Rejects a non-finite JSON literal in the witnesses file.
 def _reject_constant(name):
     raise InputError(f"witness JSON contains the non-finite literal {name}")
 
 
+# True for an int that is not a bool.
 def _is_int(value):
     return isinstance(value, int) and not isinstance(value, bool)
 
 
+# True for an int/float that is not a bool.
 def _is_number(value):
     return isinstance(value, (int, float)) and not isinstance(value, bool)
 
@@ -167,6 +170,7 @@ def load_witnesses(path):
     return parse_spec(data)
 
 
+# Checks the dump directory exists and is not a symlink; raises InputError otherwise.
 def check_dump_dir(dump_dir):
     try:
         entry = os.lstat(dump_dir)
@@ -178,6 +182,7 @@ def check_dump_dir(dump_dir):
         raise InputError(f"dump path {dump_dir} is not a directory")
 
 
+# Path of one play's frame directory inside the dump.
 def frame_dir(dump_dir, play):
     return os.path.join(dump_dir, "f" + str(play))
 
@@ -200,6 +205,7 @@ def collect_files(spec, dump_dir):
     return files
 
 
+# Checks one dump file's size and link status; raises InputError otherwise.
 def check_dump_file(path, expected_bytes, label):
     try:
         entry = os.lstat(path)
@@ -315,6 +321,7 @@ def analyze(spec, dump_dir):
     }
 
 
+# Entry point: checks the witness planes of one dump and prints the report.
 def main(argv=None):
     parser = argparse.ArgumentParser(
         description="Witness-only HDR-readiness checker for the N7 lighting "

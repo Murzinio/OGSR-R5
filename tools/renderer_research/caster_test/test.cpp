@@ -5,13 +5,18 @@
 #include <cstdio>
 #include <string>
 #include <vector>
+// Collected Msg() output lines, asserted exactly by main().
 std::vector<std::string> lines;
+// Formats one caster message with vsnprintf and appends it to the collected lines.
 void Msg(const char* fmt, ...) {
     char buf[512]; va_list args; va_start(args, fmt);
     std::vsnprintf(buf, sizeof(buf), fmt, args); va_end(args); lines.emplace_back(buf);
 }
+// Test double for the renderer's draw-id lookup: the leaf pointer (void*)1 maps to id 42, all else to 0.
 namespace r4draw { unsigned objectId(const void* p) { return p == reinterpret_cast<void*>(1) ? 42 : 0; } }
+// An opaque test pointer made from a small integer; the casters never dereference it.
 const void* ptr(unsigned n) { return reinterpret_cast<void*>(static_cast<uintptr_t>(n)); }
+// Issues one full caster sequence for a context: prepare, leaf, draws, seal, optional play, release.
 void capture(unsigned ctx, bool pip, unsigned cascade, unsigned token, bool play = true) {
     using namespace r4casters;
     prepare(7, pip, cascade, ctx);
@@ -21,7 +26,10 @@ void capture(unsigned ctx, bool pip, unsigned cascade, unsigned token, bool play
     accumulation(ctx); submitted(ctx); nonIndexed(ctx);
     seal(ctx, ptr(token)); if (play) executed(ctx, ptr(token)); release(ctx);
 }
+// Runs the caster sequence three times across two contexts (ctx alternates 0, 1, 0; cascades 0, 1, 2).
 void three() { for (unsigned i = 0; i < 3; ++i) capture(i % 2, false, i, 100 + i); }
+// Checks the happy path, then each error path (play count, seal state, overflow, frame, order) by exact
+// collected lines, plus a silent shutdown.
 int main() {
     using namespace r4casters;
     three(); endFrame();

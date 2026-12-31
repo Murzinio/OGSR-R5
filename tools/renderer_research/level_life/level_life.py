@@ -169,6 +169,7 @@ LEVELLOCAL_RE = re.compile(
 )
 
 
+# Strips the timestamp/thread log prefix, leaving the payload.
 def strip_log_prefix(line: str) -> str:
     line = line.rstrip("\r\n")
     m = LOG_PREFIX_RE.match(line)
@@ -183,6 +184,7 @@ def parse_uint64(tok: str) -> int | None:
     return v if v <= UINT64_MAX else None
 
 
+# One parsed LEVELLIFE row: its kind, integer fields and source line.
 @dataclass
 class LifeRow:
     kind: str
@@ -190,6 +192,7 @@ class LifeRow:
     lineno: int
 
 
+# Everything parsed from one log: errors, life rows and the ordered event list.
 @dataclass
 class ParsedLog:
     errors: list[str] = field(default_factory=list)
@@ -203,6 +206,7 @@ class ParsedLog:
     msgs: dict[int, str] = field(default_factory=dict)  # lineno -> stripped message
 
 
+# Parses the log lines into a ParsedLog; problems are collected, not raised.
 def parse_log(lines: list[str]) -> ParsedLog:
     run = ParsedLog()
     for lineno, raw in enumerate(lines, 1):
@@ -306,13 +310,16 @@ def check_lifecycle_sequence(
     ev = run.events
     i = 0
 
+    # Records a sequence error and reports True so the caller can stop the check.
     def bad(msg: str) -> bool:
         errors.append(msg)
         return True
 
+    # Next event without consuming it, or None past the end.
     def peek():
         return ev[i] if i < len(ev) else None
 
+    # Consumes and returns the next event.
     def take():
         nonlocal i
         e = ev[i]
@@ -402,6 +409,7 @@ def check_lifecycle_sequence(
         bad(f"sequence: unexpected extra lifecycle event {k} at line {n} after R5NATIVE end")
 
 
+# Validates one parsed log under the selected profile flags and returns the report.
 def validate(run: ParsedLog, cycles: int, resizes: list[tuple[int, int]],
              gloss: bool = False, detail: bool = False, parallax: bool = False, wind: bool = False,
              local: bool = False, ogsr_local: bool = False, ogsr: bool = False) -> dict[str, Any]:
@@ -428,6 +436,7 @@ def validate(run: ParsedLog, cycles: int, resizes: list[tuple[int, int]],
         "fail_closed": True,
     }
 
+    # Records one validation error message.
     def fail(msg: str) -> None:
         errors.append(msg)
 
@@ -756,6 +765,7 @@ def validate(run: ParsedLog, cycles: int, resizes: list[tuple[int, int]],
     return report
 
 
+# Parses the --resizes WxH list; an empty spec gives no resizes, a bad entry raises.
 def parse_resizes(spec: str | None) -> list[tuple[int, int]]:
     if not spec:
         return []
@@ -768,6 +778,7 @@ def parse_resizes(spec: str | None) -> list[tuple[int, int]]:
     return out
 
 
+# Entry point: validates one level-life log and prints (and optionally writes) the report.
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(
         description="Fail-closed validator for N5 LEVELLIFE level-life logs."
