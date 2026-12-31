@@ -77,7 +77,7 @@ from compile_surface import (array, block_struct, canonical, check_entry,
 
 # Frozen N7 M1 HLSL: verbatim copies of the fcef15e26 import, so the M1 modules
 # stay byte-identical while ogsr_engine/Include carries the later N7 sources
-# that compile_n7.py builds (Claude Sonnet 5.6).
+# that compile_n7.py builds.
 INCLUDE_DIR = Path(__file__).resolve().parent / "m1_hlsl"
 
 RAW_SOURCE = re.compile(r'= R"\((.*?)\)";', re.S)
@@ -125,6 +125,7 @@ DOMAIN_MODES = (("Triangles", ()),)
 FRAGMENT_MODES = (("OriginUpperLeft", ()),)
 
 
+# The pinned reflection contract of one SPIR-V module: execution model, modes, capabilities, kill count, descriptors, interfaces and blocks.
 class Module:
     def __init__(self, model, modes, caps, kills, desc, inputs, outputs,
                  in_builtins, out_builtins, blocks):
@@ -157,6 +158,7 @@ DS_PATCH_INPUTS = {0: "vec3", 4: "vec3", 5: "vec3", 6: "vec3", 7: "vec3",
                    16: "vec3[3]"}
 
 
+# Builds a Module contract row for the CONTRACTS table from the raw pinned words.
 def _module(model, modes, caps, kills, desc, inputs, outputs,
             in_builtins, out_builtins, blocks):
     return Module(model, modes, caps, kills, desc, inputs, outputs,
@@ -311,7 +313,7 @@ FAMILIES = (
      ("gbuffer", "surface"), ("VSMain",)),
     ("surfaceAref", "aref", "#define LEVEL_SURFACE_DEFERRED 1\n",
      ("gbuffer", "surface"), ("PSMain",)),
-    # Submit-route variants with R4's stored-depth offset (Claude Sonnet 5.6).
+    # Submit-route variants with R4's stored-depth offset.
     ("surfaceR4", "", "#define LEVEL_SURFACE_DEFERRED 1\n#define LEVEL_SURFACE_R4_DEPTH 1\n",
      ("gbuffer", "surface"), ("PSMain",)),
     ("surfaceArefR4", "aref", "#define LEVEL_SURFACE_DEFERRED 1\n#define LEVEL_SURFACE_R4_DEPTH 1\n",
@@ -330,6 +332,7 @@ MEMBER_BYTES = {"mat4": 64, "vec4": 16, "vec3": 12, "vec2": 8, "uvec3": 12,
                 "ivec2": 8, "float32": 4, "uint32": 4, "int32": 4}
 
 
+# Byte size of a cbuffer member kind; runtime arrays contribute 0 (the range size is the bound size).
 def member_bytes(kind):
     match = re.fullmatch(r"(\w+)\[(\d+)\]", kind)
     if match:
@@ -339,6 +342,7 @@ def member_bytes(kind):
     return MEMBER_BYTES[kind]
 
 
+# The constant value behind an id, or None when the id is not a plain integer constant.
 def constant_uint(table, const_id):
     entry = table.get(const_id)
     if not entry or entry[0] != "Constant" or len(entry[1]) < 2:
@@ -349,6 +353,7 @@ def constant_uint(table, const_id):
         return None
 
 
+# Extracts the raw HLSL literal from an m1_hlsl header, joining adjacent raw-string seams; fails on missing or unjoined literals.
 def header_source(name):
     path = INCLUDE_DIR / f"level_{name}_shader.h"
     if not path.is_file():
@@ -397,6 +402,7 @@ def aref_source(body):
     return body.replace(M1_CUTOUT_CLIP, AREF_CUTOUT_CLIP)
 
 
+# The sorted execution modes declared for one entry point in the disassembly.
 def execution_modes(disassembly, entry_id):
     found = []
     for _, opcode, operands in parse_lines(disassembly):
@@ -405,6 +411,7 @@ def execution_modes(disassembly, entry_id):
     return tuple(sorted(found))
 
 
+# Canonical interface type name behind a (possibly pointer, possibly arrayed) type id.
 def interface_type(table, type_id):
     pointer = table.get(type_id)
     if pointer and pointer[0] == "TypePointer":
@@ -421,6 +428,7 @@ def interface_type(table, type_id):
     return canonical(type_id, table)
 
 
+# Classifies one descriptor variable (cbuffer, storage, sampler, or dimensioned sampled image) for contract comparison.
 def descriptor_kind(name, var, table, storage):
     pointer = table.get(table[var][1][0])
     if not pointer or pointer[0] != "TypePointer":
@@ -447,6 +455,7 @@ def descriptor_kind(name, var, table, storage):
     raise SystemExit(f"compile_deferred: {name} descriptor {var} is not a cbuffer, storage buffer, image or sampler")
 
 
+# Requires set-0 unique descriptor bindings of the pinned kinds, then checks every pinned block's member offsets, matrix layout and total size.
 def check_descriptors(name, contract, table, decorations, members, variables):
     allowed = ("Input", "Output", "Function", "Uniform", "StorageBuffer",
                "UniformConstant")
@@ -497,10 +506,12 @@ def check_descriptors(name, contract, table, decorations, members, variables):
                              f"size {total} differs from the pinned {size}")
 
 
+# The decorations of one struct member, or an empty map when the member carries none.
 def decorations_member(members, struct_id, index):
     return members.get((struct_id, str(index)), {})
 
 
+# Canonical block member type name, expanding fixed arrays to element[count] and runtime arrays to element[].
 def member_kind(table, member_id):
     entry = table.get(member_id)
     if not entry:
@@ -516,6 +527,7 @@ def member_kind(table, member_id):
     return canonical(member_id, table)
 
 
+# Maps each descriptor binding to its uniform/storage-buffer variable for block checks.
 def variables_by_binding(table, decorations, variables):
     found = {}
     for var, (_, storage) in variables.items():
@@ -526,6 +538,7 @@ def variables_by_binding(table, decorations, variables):
     return found
 
 
+# Requires the location map of one storage class to equal the pinned map, rejecting duplicates and undecorated variables.
 def check_interface(name, variables, decorations, table, storage, expected, label):
     found = {}
     for var, (type_id, var_storage) in variables.items():
@@ -544,6 +557,7 @@ def check_interface(name, variables, decorations, table, storage, expected, labe
         raise SystemExit(f"compile_deferred: {name} {label} {found} differ from the pinned {expected}")
 
 
+# Requires the builtin map of one storage class to equal the pinned map.
 def check_builtins(name, variables, decorations, table, storage, expected, label):
     found = {}
     for var, (type_id, var_storage) in variables.items():
@@ -557,6 +571,7 @@ def check_builtins(name, variables, decorations, table, storage, expected, label
                          f"differ from the pinned {expected}")
 
 
+# Checks one disassembled module against its contract: entry, execution modes, no demote, capabilities, OpKill count, descriptors, interfaces and builtins.
 def check_module(name, entry_name, disassembly, contract):
     table, decorations, members, variables, entries, modes, contractions, \
         kills, demotes, capabilities = collect(disassembly)
@@ -586,6 +601,7 @@ def check_module(name, entry_name, disassembly, contract):
                    contract.out_builtins, "output")
 
 
+# Composes every family HLSL (with PN and aref variants), compiles each entry with DXC, validates and contract-checks the SPIR-V, returning the word arrays.
 def build(dxc, spirv_val, spirv_dis, work_dir):
     expected_names = {label + entry for label, _, _, _, entries in FAMILIES
                       for entry in entries}
@@ -618,6 +634,7 @@ def build(dxc, spirv_val, spirv_dis, work_dir):
     return arrays
 
 
+# Builds all 22 M1 deferred modules into gamevk::deferred_spv, writing the header atomically via a temp file (stale output removed first).
 def main():
     parser = argparse.ArgumentParser(
         description="Compile the deferred level shaders to an embedded SPIR-V header.")

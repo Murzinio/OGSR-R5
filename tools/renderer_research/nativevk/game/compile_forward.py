@@ -17,6 +17,7 @@ from compile_surface import run, sdk_tool
 ENTRIES = ("VSVertex", "PSVertex", "VSPlane", "PSPlane", "VSWater", "PSWater")
 
 
+# Compiles the six forward.hlsl entry points with the N7 DXC flags, validates each module and emits the forward_spv.h word arrays.
 def main():
     header = Path(sys.argv[1])
     source = Path(__file__).with_name("forward.hlsl")

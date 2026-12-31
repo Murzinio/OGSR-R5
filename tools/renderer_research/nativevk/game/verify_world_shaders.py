@@ -7,6 +7,7 @@ import sys
 import tempfile
 
 
+# Regenerates the world header from the tracked sources and requires byte equality with the built header, then proves each mutation control is rejected.
 def verify(sdk, built):
     src = Path(__file__).parent.resolve()
     with tempfile.TemporaryDirectory() as work:

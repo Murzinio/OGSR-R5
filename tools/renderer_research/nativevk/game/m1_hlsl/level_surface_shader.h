@@ -19,6 +19,7 @@ static_assert(static_cast<std::uint32_t>(level_gloss::Mode::DetailBump) == 5u);
 static_assert(static_cast<std::uint32_t>(level_gloss::Mode::Terrain) == 6u);
 static_assert(static_cast<std::uint32_t>(level_gloss::Mode::TerrainFlat) == 7u);
 
+// Static-surface body, forward and deferred (LEVEL_SURFACE_DEFERRED): VSMain/VSTree/PSMain plus the VSSky/PSSky pair; normal/parallax/height sampling, hemisphere pick and MRT packing.
 inline constexpr char source[] = R"(
 cbuffer LevelConstants : register(b0)
 {
@@ -732,6 +733,7 @@ PSSky(VSSkyOutput input)
 }
 )";
 
+// Forward-mode b0 mirror: 176 bytes (viewProjection, visual/material/kind, scale/alphaRef/lit, atmosphere).
 struct alignas(16) Constants
 {
     float viewProjection[16];

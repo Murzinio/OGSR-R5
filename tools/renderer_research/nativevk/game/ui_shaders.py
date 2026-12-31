@@ -9,10 +9,12 @@ import subprocess
 import tempfile
 
 
+# Runs one SDK tool and returns its stdout, raising on a non-zero exit.
 def output(*args):
     return subprocess.check_output(args, text=True)
 
 
+# The (location, type) set of one reflection category, requiring distinct non-array locations.
 def variables(reflection, category):
     entries = reflection[category]
     if len({x["location"] for x in entries}) != len(entries) or any("array" in x for x in entries):
@@ -20,6 +22,7 @@ def variables(reflection, category):
     return {(entry["location"], entry["type"]) for entry in entries}
 
 
+# Requires the UI pipeline contract: vk_game::Vertex inputs, shared varyings, one color output, a single vec2 push scale and set-0 sampler only.
 def check_interface(vertex, fragment):
     if variables(vertex, "inputs") != {(0, "vec2"), (1, "vec2"), (2, "vec4")}:
         raise ValueError("UI vertex inputs differ from vk_game::Vertex")
@@ -42,6 +45,7 @@ def check_interface(vertex, fragment):
             raise ValueError(f"unexpected UI shader resources: {sorted(unexpected)}")
 
 
+# Formats one compiled module as a uint32 word array for the generated header.
 def array(name, path):
     data = path.read_bytes()
     words = struct.unpack(f"<{len(data) // 4}I", data)
@@ -49,6 +53,7 @@ def array(name, path):
     return f"inline constexpr std::uint32_t {name}[] = {{\n" + "\n".join(lines) + "\n};\n"
 
 
+# Requires the world pipeline contract: float3 in, uvec2 across, diagnostic attachments out, the engine push block and no descriptors.
 def check_world(vertex, fragment):
     if variables(vertex, "inputs") != {(0, "vec3")}:
         raise ValueError("world requires float3 position")
@@ -68,6 +73,7 @@ def check_world(vertex, fragment):
         raise ValueError("unexpected fragment constants")
 
 
+# Compiles both stages with glslc, validates with spirv-val, checks the UI (or world) reflection contract and writes the gamevk header atomically.
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("glslc", "validate", "reflect", "vertex", "fragment", "out"):

@@ -14,12 +14,11 @@
 // nonzero and the word carries the guard/sign bits described below.
 // Magnitudes are ignored (only direction is encoded); no colour clamping is
 // applied anywhere here.
-//
-// Author -- Muse Spark 1.3 (T3 Code harness).
 
 namespace level_gbuffer
 {
 
+// Standalone SM5 G-buffer packing snippet (no entry points): prepended by later shaders, never compiled alone.
 inline constexpr char source[] = R"(
 // Octahedral encode of a view-space normal into [0,1]^2. Projects onto the
 // octahedron by L1 length, then folds the -z hemisphere.

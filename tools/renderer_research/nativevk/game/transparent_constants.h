@@ -1,7 +1,6 @@
 #pragma once
 // What the transparent pass reads from a view, without Vulkan, so CPU tests
 // cover it. Constants as r5_native_forward.h at d1c6ee9f0 fills them.
-// Author: Claude Sonnet 5.6 (claude-sonnet-5-6, Claude Code).
 
 #include <cstring>
 

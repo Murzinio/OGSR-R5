@@ -13,7 +13,6 @@
 // (r4_rendertarget_phase_combine.cpp:191,214; dx10StateUtils.cpp:119-120).
 // Depth is tested LESS_EQUAL. A draw with vk_frame::kHudState uses the viewport
 // depth range 0..hudDepth of the given extent and restores 0..1.
-// Author: Claude Sonnet 5.6 (claude-sonnet-5-6, Claude Code).
 
 #include <vulkan/vulkan.h>
 

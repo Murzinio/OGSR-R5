@@ -1,7 +1,6 @@
-// GPT-6.2 Sol (Codex), December 2026.
-// Test label hook (OGSR_VK_TEST_LABEL) by glm-5.3-flash (Z.ai, T3 Code sub-agent), 13 December 2026.
-// Slot claim gap predicate (N5.2) by Gemini 4 Hydrogen (Medium), December 2026.
-// N5.2 bounded per-cycle UI retirement by Gemini 4 Hydrogen (Medium), December 2026.
+// Test label hook (OGSR_VK_TEST_LABEL), compiled in only with the define.
+// Slot claim gap predicate (N5.2).
+// N5.2 bounded per-cycle UI retirement.
 #include "ui.h"
 #include "level_ui.h"
 
@@ -49,6 +48,7 @@ static_assert(sizeof(vk_game::Vertex) == 20 && std::endian::native == std::endia
 // Shared by consecutive sessions so an old engine handle cannot name a new texture.
 uint64_t nextGeneration = 1;
 
+// Sampler, descriptor layout and per-format graphics pipelines; destroyed with the Ui state.
 struct Pipeline
 {
     Pipeline(VkDevice device, bool anisotropy) : device(device), anisotropy(anisotropy) {}
@@ -61,6 +61,7 @@ struct Pipeline
         if (sampler) vkDestroySampler(device, sampler, nullptr);
     }
 
+    // Creates the sampler (R4's anisotropy-16 convention), the set-0 combined-sampler layout and the push-scale pipeline layout.
     void create()
     {
         VkSamplerCreateInfo samplerInfo{VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO};
@@ -91,6 +92,7 @@ struct Pipeline
         require(vkCreatePipelineLayout(device, &info, nullptr, &layout), "vkCreatePipelineLayout(UI)");
     }
 
+    // Returns the cached pipeline for the swapchain format, creating the triangle-list alpha-blend pipeline on first use.
     VkPipeline get(VkFormat format)
     {
         auto [entry, added] = formats.try_emplace(format, VK_NULL_HANDLE);
@@ -187,6 +189,7 @@ struct Pipeline
     std::unordered_map<VkFormat, VkPipeline> formats;
 };
 
+// Lifetime counters for the shutdown audit: created/destroyed/released handles and live/peak bytes.
 struct TextureStats
 {
     uint64_t created = 0;
@@ -196,6 +199,7 @@ struct TextureStats
     uint64_t peakBytes = 0;
 };
 
+// One device-local RGBA8 texture; destruction retires its stats share.
 struct Image
 {
     explicit Image(VkDevice device) : device(device) {}
@@ -253,6 +257,7 @@ struct Image
     std::vector<uint8_t> pending;
 };
 
+// Records one color-aspect image layout transition with explicit stage/access scopes.
 void imageBarrier(VkCommandBuffer cmd, VkImage image, VkImageLayout oldLayout, VkImageLayout newLayout,
     VkPipelineStageFlags2 src, VkAccessFlags2 srcAccess, VkPipelineStageFlags2 dst, VkAccessFlags2 dstAccess)
 {
@@ -273,6 +278,7 @@ void imageBarrier(VkCommandBuffer cmd, VkImage image, VkImageLayout oldLayout, V
     vkCmdPipelineBarrier2(cmd, &dependency);
 }
 
+// Clamps the draw clip to the extent (null means fullscreen); an empty result draws nothing.
 VkRect2D clipRect(const vk_game::Rect* clip, VkExtent2D extent)
 {
     if (!clip) return {{0, 0}, extent};
@@ -283,12 +289,14 @@ VkRect2D clipRect(const vk_game::Rect* clip, VkExtent2D extent)
     return {{left, top}, {static_cast<uint32_t>(right - left), static_cast<uint32_t>(bottom - top)}};
 }
 
+// Optional readback target from the environment: an absolute fresh .ppm path and a 1-based UI frame index.
 struct CaptureRequest
 {
     std::filesystem::path path;
     uint64_t target = 1;
 };
 
+// Reads OGSR_VK_GAME_CAPTURE(_FRAME) or returns an empty request; malformed values throw before any recording.
 CaptureRequest captureRequest()
 {
     CaptureRequest capture;
@@ -317,6 +325,7 @@ CaptureRequest captureRequest()
     return capture;
 }
 
+// A queued readback copy: extent, format swap flag, whether it was presented, and the UI frame index.
 struct Readback
 {
     VkExtent2D extent{};
@@ -325,6 +334,7 @@ struct Readback
     uint64_t uiIndex = 0;
 };
 
+// One presenter frame slot: upload/readback buffers, claimed serial, descriptor pool and this frame's textures.
 struct Slot
 {
     explicit Slot(VkDevice device) : device(device), upload(device), readback(device) {}
@@ -339,6 +349,7 @@ struct Slot
         return true;
     }
 
+    // (Re)allocates the pool (minimum 64 sets) and writes one combined-sampler set per texture; empty texture lists skip.
     void prepareDescriptors(VkDescriptorSetLayout descriptorLayout, VkSampler sampler)
     {
         if (textures.empty()) return;
@@ -389,6 +400,7 @@ struct Slot
     std::vector<VkDescriptorSet> sets;
 };
 
+// One recorded draw range: scissor, vertex range and descriptor set index.
 struct Batch
 {
     VkRect2D scissor{};
@@ -397,12 +409,14 @@ struct Batch
     uint32_t descriptor = 0;
 };
 
+// One handle-table slot: the image and the generation the next handle must carry.
 struct TextureEntry
 {
     std::shared_ptr<Image> image;
     uint32_t generation = 0;
 };
 
+// Handle words: low 32 bits carry index+1 (0 stays null), high 32 bits the generation that retires stale handles.
 uint32_t handleIndex(vk_game::Texture handle)
 {
     return static_cast<uint32_t>(handle) - 1;
@@ -441,6 +455,7 @@ struct Ui::State
             log("R5VK game UI bindings reflected vertex=xy,uv,rgba fragment=set0/binding0 combinedSampler dynamicScissor=1");
     }
 
+    // Returns the image only when index and generation both match; anything else is a stale handle.
     std::shared_ptr<Image> lookup(vk_game::Texture handle) const
     {
         const uint32_t index = handleIndex(handle);
@@ -482,6 +497,7 @@ struct Ui::State
         return makeHandle(index, generation);
     }
 
+    // Counts and logs (first 8) a stale draw/release handle, returning draw-failure false.
     bool rejectHandle(vk_game::Texture handle)
     {
         ++staleRejected;
@@ -594,6 +610,7 @@ struct Ui::State
         return passed;
     }
 
+    // Stages vertices and pending texture pixels in the upload buffer, copies textures to SHADER_READ_ONLY_OPTIMAL, then flushes host writes.
     void recordUpload(const vkwsi::Frame& frame, Slot& slot)
     {
         VkDeviceSize total = vertices.size() * sizeof(vk_game::Vertex);
@@ -633,6 +650,7 @@ struct Ui::State
         vertexUploadBytes += vertexBytes;
     }
 
+    // On the target UI frame with a user draw, copies the presented image to the readback buffer with a host-read barrier; other formats throw.
     void recordReadback(const vkwsi::Frame& frame, Slot& slot)
     {
         if (!hasUserDraw || captureConfig.path.empty() || captureQueued || uiFrames < captureConfig.target) return;
@@ -670,6 +688,7 @@ struct Ui::State
         slot.capture = Readback{frame.extent, bgra, false, uiFrames};
     }
 
+    // Writes the presented capture as an exclusive-create PPM with an FNV digest; unpresented captures are dropped.
     void finishReadback(Slot& slot, uint32_t slotIndex)
     {
         if (!slot.capture) return;
@@ -764,6 +783,7 @@ struct Ui::State
         active = nullptr;
     }
 
+    // Tracks submitted slots and arms the capture write once a capture frame presents successfully.
     void onSubmitted(VkResult result, const vkwsi::Frame& frame)
     {
         Slot& slot = slots[frame.slot];

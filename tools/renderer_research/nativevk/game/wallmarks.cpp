@@ -1,4 +1,3 @@
-// Author: Claude Sonnet 5.6 (claude-sonnet-5-6, Claude Code).
 #include "wallmarks.h"
 #include "bias_log.h"
 

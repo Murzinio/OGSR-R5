@@ -45,10 +45,12 @@ FRAGMENT_CONTRACTIONS = 12
 FRAGMENT_FMIX = 0
 
 
+# Occurrences of one SPIR-V opcode, for structural gate counts.
 def opcode_count(disassembly, target_opcode):
     return sum(1 for _, opcode, _ in parse_lines(disassembly) if opcode == target_opcode)
 
 
+# Count of each GLSL.std.450 extended instruction used, for math-presence checks.
 def extinst_counts(disassembly):
     counts = {}
     for _, opcode, operands in parse_lines(disassembly):
@@ -57,6 +59,7 @@ def extinst_counts(disassembly):
     return counts
 
 
+# The constant value behind an id, or None when the id is not a plain integer constant.
 def constant_uint(table, const_id):
     entry = table.get(const_id)
     if not entry or entry[0] != "Constant" or len(entry[1]) < 2:
@@ -67,6 +70,7 @@ def constant_uint(table, const_id):
         return None
 
 
+# Requires interface inputs/outputs and the stage's UBO bindings (0+1 vertex, 0 fragment); returns binding-to-variable map.
 def check_resources(stage, table, decorations, variables):
     allowed = ("Input", "Output", "Uniform", "Function")
     for var, (type_id, storage) in variables.items():
@@ -94,6 +98,7 @@ def check_resources(stage, table, decorations, variables):
     return by_binding
 
 
+# Resolves a UBO variable to its Block-decorated struct id and entry, failing on malformed variables.
 def ubo_struct(stage, var, table, decorations):
     pointer = table.get(table[var][1][0])
     if not pointer or pointer[0] != "TypePointer":
@@ -105,6 +110,7 @@ def ubo_struct(stage, var, table, decorations):
     return struct_id, structure
 
 
+# Requires the 208-byte SkinConstants UBO with column-major mat4s at MatrixStride 16.
 def check_constants_ubo(stage, var, table, decorations, members):
     struct_id, structure = ubo_struct(stage, var, table, decorations)
     found = []
@@ -120,6 +126,7 @@ def check_constants_ubo(stage, var, table, decorations, members):
             raise SystemExit(f"compile_skin: {stage} UBO matrix member {mat_index} must be column major with MatrixStride 16, got {matrix}")
 
 
+# Requires the 12288-byte SkinPalettes UBO: two vec4[384] arrays at offsets 0 and 6144 with ArrayStride 16.
 def check_palettes_ubo(stage, var, table, decorations, members):
     struct_id, structure = ubo_struct(stage, var, table, decorations)
     found = []
@@ -139,6 +146,7 @@ def check_palettes_ubo(stage, var, table, decorations, members):
         raise SystemExit(f"compile_skin: {stage} SkinPalettes members {found} differ from the 12288-byte contract")
 
 
+# Requires locations 1/2 to store composites with float-1 alpha and location 0 (id) to store a non-constant.
 def check_fragment_outputs(table, variables, decorations, disassembly):
     stores = {}
     for _, opcode, operands in parse_lines(disassembly):
@@ -165,6 +173,7 @@ def check_fragment_outputs(table, variables, decorations, disassembly):
                 raise SystemExit("compile_skin: fragment output location 0 (id) must not be constant")
 
 
+# Checks one skin stage: entries, interfaces, exact structural op/extinst counts, no kill/demote, outputs, then both UBOs.
 def check_module(stage, disassembly):
     table, decorations, members, variables, entries, modes, contractions, kills, demotes, capabilities = collect(disassembly)
     if stage == "vertex":
@@ -203,6 +212,7 @@ def check_module(stage, disassembly):
         check_palettes_ubo(stage, by_binding["1"], table, decorations, members)
 
 
+# Compiles the skinned diagnostic stages, validates and contract-checks each module, then writes the gamevk::skin_spv header (stale output removed first).
 def main():
     parser = argparse.ArgumentParser(description="Compile skin.vert/skin.frag to an embedded SPIR-V header.")
     parser.add_argument("out", type=Path, help="output header path (game_skin_spv.h)")

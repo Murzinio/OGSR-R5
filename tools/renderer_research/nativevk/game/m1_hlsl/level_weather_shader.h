@@ -2,8 +2,6 @@
 
 // N7 M1 native weather shaders (Worker A).
 //
-// Author: Muse Spark 1.3 (T3 Code harness).
-//
 // Standalone HLSL + C++ mirror (C++ standard library only): no
 // D3D/DXGI/Vulkan/engine types appear here. r5_native_weather.h compiles
 // this source strict + O3 for all six entry points (VSSky/PSSky,
@@ -62,6 +60,7 @@ static_assert(offsetof(Constants, color) == 64, "Constants::color offset");
 static_assert(offsetof(Constants, wind) == 68, "Constants::wind offset");
 static_assert(offsetof(Constants, time) == 72, "Constants::time offset");
 
+// Standalone SM5 sky/dome/composite snippet (entries VSSky/PSSky, VSCloud/PSCloud, VSFull/PSFull): compiled as one unit, never split.
 inline constexpr char source[] = R"(
 cbuffer WeatherConstants : register(b0)
 {

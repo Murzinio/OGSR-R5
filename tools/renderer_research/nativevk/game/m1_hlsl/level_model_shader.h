@@ -18,8 +18,6 @@
 // the hemi data, XYZ of modelTranslation carries deferredView[12..14]
 // (zero on hands); every w is zero except modelPositive.w, which carries
 // binding.alphaRef (Aref cutout threshold, exact 0 on non-Aref modes).
-//
-// Author: Muse Spark 1.3 (T3 Code).
 
 #include <cstddef>
 #include <cstdint>
@@ -27,6 +25,7 @@
 namespace level_model_shader
 {
 
+// Shared model fragment (no entry points): b2 LevelModelConstants, six pixel-only textures and the ModelShadePixel body the rigid/skin deferred variants prepend.
 inline constexpr char source[] = R"(
 cbuffer LevelModelConstants : register(b2)
 {

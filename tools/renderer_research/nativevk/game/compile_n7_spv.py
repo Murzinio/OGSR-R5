@@ -18,6 +18,7 @@ import sys
 HERE = Path(__file__).resolve().parent
 
 
+# Runs compile_n7.py into the work dir, then embeds every manifest-listed SPIR-V module as an n7_spv word array in one header.
 def main():
     header, work = Path(sys.argv[1]), Path(sys.argv[2])
     subprocess.run([sys.executable, "-B", str(HERE / "compile_n7.py"), str(work)], check=True)
