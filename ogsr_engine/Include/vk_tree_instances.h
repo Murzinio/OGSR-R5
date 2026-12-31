@@ -1,21 +1,15 @@
 #pragma once
-// Portable, opt-in reader for the per-visual ST/PM tree-instance payloads (N4 M3).
+// Portable, opt-in reader for the per-visual ST/PM tree-instance payloads.
 //
-// Author: Amazon Ergo 1.0 (model ID: us.amazon.ergo-1.0; provider: amazon-bedrock),
-// 14 December 2026.
-// AI-Model: Amazon Ergo 1.0 (us.amazon.ergo-1.0, amazon-bedrock).
-//
-// Original credits preserved:
+// Provenance:
 //  - Level chunk grammar, strict chunk walking and the little-endian scalar helpers are reused
-//    from ogsr_engine/Include/level_reader.h, authored by Claude Sonnet 5.5 (claude-sonnet-5-5,
-//    Claude Code), whose own provenance credits remain in that file.
+//    from ogsr_engine/Include/level_reader.h, whose own provenance credits remain in that file.
 //  - OGF_TREEDEF2's 104-byte layout and the scale/bias order are from
-//    ogsr_engine/Layers/xrRender/FTreeVisual.cpp:79-123 (X-Ray/OGSR authors; Simp's five-channel
-//    tree data): a 64-byte Fmatrix, then two 20-byte _5color records (rgb, hemi, sun). The hemi
-//    words are halved and then multiplied by ps_r__Tree_SBC * 1.3333, and the emitted rows are
-//    the matrix columns (translation included) followed by two vertex dequantization scales and
-//    the corrected scale/bias hemi pair.
-//  - level_view::TreeInstance is the N4 M3 portable payload type from level_view.h / level_foliage.h.
+//    ogsr_engine/Layers/xrRender/FTreeVisual.cpp:79-123: a 64-byte Fmatrix, then two 20-byte
+//    _5color records (rgb, hemi, sun). The hemi words are halved and then multiplied by
+//    ps_r__Tree_SBC * 1.3333, and the emitted rows are the matrix columns (translation included)
+//    followed by two vertex dequantization scales and the corrected scale/bias hemi pair.
+//  - level_view::TreeInstance is the portable payload type from level_view.h / level_foliage.h.
 //
 // This is a separate std-only opt-in reader: it does not modify level_reader.h, its fixtures or
 // the engine integration. It consumes the raw `level` bytes again because level_reader::Level
@@ -48,6 +42,7 @@ constexpr float kTreeTile = 16.f;
 constexpr float kTreeQuant = 32768.f / kTreeTile;
 constexpr float kTreeVertexScale = 1.f / kTreeQuant;
 
+// Decodes one 104-byte OGF_TREEDEF2 record into a tree instance row.
 inline bool decodeTreeDef(const level_reader::detail::Span& data, uint32_t visualId,
                           level_view::TreeInstance& out, std::string& error) {
     using level_reader::detail::fail;
@@ -86,6 +81,7 @@ inline bool decodeTreeDef(const level_reader::detail::Span& data, uint32_t visua
     return true;
 }
 
+// Decodes per-visual tree instances, cross-checked against the retained level.
 inline bool decodeImpl(const std::vector<uint8_t>& levelBytes, const level_reader::Level& level,
                        std::vector<level_view::TreeInstance>& instances, std::string& error) {
     using namespace level_reader::detail;
