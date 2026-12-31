@@ -46,6 +46,7 @@ def parse_r4(text):
     return plays
 
 
+# LEVEL* rows of one log grouped by tag, each as split fields.
 def parse_rows(text):
     rows = collections.defaultdict(list)
     for line in text.splitlines():
@@ -54,18 +55,22 @@ def parse_rows(text):
     return rows
 
 
+# Line count of one receipt file (its issued-draw count).
 def line_count(path):
     return len(path.read_bytes().splitlines())
 
 
 def native_counts(rows, directory, dev, play, view, errors):
     """Counts for one view of one play. A missing source fails closed."""
+    # Rows of one tag for this device frame, play and view.
     def select(tag):
         return [r for r in rows.get(tag, []) if r[:3] == [str(dev), str(play), view]]
 
+    # Rows of one tag keyed by device frame and view only.
     def keyed(tag):  # rows keyed by device frame and view only
         return [r for r in rows.get(tag, []) if r[:2] == [str(dev), view]]
 
+    # The one row of a tag as an int field; a missing or duplicate row fails.
     def single(tag, index, select=select):
         found = select(tag)
         if len(found) != 1:
@@ -134,6 +139,7 @@ def native_counts(rows, directory, dev, play, view, errors):
     return counts
 
 
+# Case-sensitive glob match of one R4 scope key against a mapping pattern.
 def matches(key, pattern):
     return fnmatch.fnmatchcase(key, pattern)
 
@@ -156,6 +162,7 @@ def draw_keys(path, kind):
     return keys
 
 
+# True when every needle key occurs in the haystack in order.
 def subsequence(needle, hay):
     it = iter(hay)
     return all(key in it for key in needle)
@@ -168,6 +175,7 @@ def check_identity(control, rows, dev, play, view, errors, notes, receipts):
     bones at different moments, so where a digest differs and both receipts are
     given, every control draw must still be issued natively, in order.
     """
+    # Rows of one tag for one device frame and view, without the key fields.
     def pick(source, tag):
         return [r[2:] for r in source.get(tag, []) if r[:2] == [str(dev), view]]
 
@@ -255,6 +263,7 @@ def check(mapping, r4_text, run_log, dump, plays=PLAYS, control_text=None, contr
     return errors, table
 
 
+# Check one view of one play: counts, pass outputs and unmapped scopes.
 def check_view(mapping, keys, control, rows, directory, dev, play, view, errors, table, identity, notes, receipts):
     native = native_counts(rows, directory, dev, play, view, errors)
     if identity:
@@ -262,6 +271,7 @@ def check_view(mapping, keys, control, rows, directory, dev, play, view, errors,
     claimed = {}
     where = f"p{play} {view}"
 
+    # Claim each unclaimed R4 scope key matching a rule; returns its draw total.
     def claim(patterns, rule):
         total = 0
         for key, draws in keys.items():
@@ -309,6 +319,7 @@ def check_view(mapping, keys, control, rows, directory, dev, play, view, errors,
             errors.append(f"{where}: {kind} {key} has {draws} draws")
 
 
+# CLI: map one native run against the R4 inventory; exit 0 pass, 1 fail.
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--r4", type=Path, required=True, help="R4 game.log with R4PASS blocks")

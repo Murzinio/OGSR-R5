@@ -28,6 +28,7 @@ COMPAT_OK = [
 ]
 
 
+# Run debug_layer_check.main on synthetic lines; returns (exit, report).
 def run_checker(lines, extra=None):
     tmp = tempfile.mkdtemp(prefix="dbg-layer-")
     log = os.path.join(tmp, "game.log")
@@ -40,6 +41,7 @@ def run_checker(lines, extra=None):
     return p.returncode, p.stdout, tmp
 
 
+# Judge synthetic lines with a synthetic debugger log.
 def judge_with_cdb(cdb_lines, explicit):
     tmp = tempfile.mkdtemp(prefix="dbg-layer-cdb-")
     log = os.path.join(tmp, "game.log")
@@ -54,34 +56,41 @@ def judge_with_cdb(cdb_lines, explicit):
     return p.returncode, p.stdout
 
 
+# Teardown summary and debugger-log gates of the debug-layer checker.
 class TeardownGate(unittest.TestCase):
     live = ("D3D12 WARNING: Live Producer at 0x0000000000000001, Refcount: 1. "
             "[ STATE_CREATION WARNING #0: UNKNOWN]")
 
+    # A debugger log with clean exit and zero tail calls accepts.
     def test_clean_cdb_accepts(self):
         rc, out = judge_with_cdb(["R5EXT exit=0", "R5TAIL d3d11=0 d3d12=0"], False)
         self.assertEqual(rc, 0, out)
 
+    # A live-object CDB line rejects via the sibling default and an explicit --cdb alike.
     def test_cdb_warning_rejected_sibling_and_explicit(self):
         for explicit in (False, True):
             rc, out = judge_with_cdb(["R5EXT exit=0", self.live], explicit)
             self.assertEqual(rc, 1, out)
             self.assertIn("cdb", out)
 
+    # A DXGI ERROR glued onto an R5AUDIT line still rejects (unanchored match).
     def test_glued_dxgi_error_rejected(self):
         rc, out = judge_with_cdb(["R5AUDIT late count=0DXGI ERROR: something"], False)
         self.assertEqual(rc, 1, out)
 
+    # The native fixture without its last teardown line rejects.
     def test_missing_teardown_rejected(self):
         rc, out, _ = run_checker(NATIVE_OK[:-1])
         self.assertEqual(rc, 1, out)
         self.assertIn("teardown", out)
 
+    # teardown refs=1 warnings=2 (live objects remain) rejects.
     def test_live_teardown_rejected(self):
         rc, out, _ = run_checker(NATIVE_OK[:-1] + [
             "R5NATIVE teardown complete=1 refs=1 errors=0 warnings=2"])
         self.assertEqual(rc, 1, out)
 
+    # A native claim backed only by an R5DEBUG compat summary rejects.
     def test_compat_summary_cannot_serve_a_native_claim(self):
         rc, out, _ = run_checker([NATIVE_OK[0]] + COMPAT_OK)
         self.assertEqual(rc, 1, out)
@@ -96,33 +105,40 @@ INJECTED = [
 ]
 
 
+# Regressions from review: later clean lines never hide earlier faults.
 class ReviewFindings(unittest.TestCase):
+    # Assert the gate rejects, naming the expected check.
     def rejected(self, extra_lines, want):
         rc, out, _ = run_checker(NATIVE_OK + extra_lines)
         self.assertEqual(rc, 1, out)
         self.assertIn(want, out)
 
+    # A clean teardown after a live one still rejects: two teardown lines.
     def test_later_clean_teardown_does_not_hide_a_live_one(self):
         rc, out, _ = run_checker(NATIVE_OK[:-1] + [
             "R5NATIVE teardown complete=1 refs=1 errors=0 warnings=0", NATIVE_OK[-1]])
         self.assertEqual(rc, 1, out)
         self.assertIn("2 teardown lines", out)
 
+    # A clean summary after an errors=3 summary rejects: two summary lines.
     def test_later_clean_summary_does_not_hide_errors(self):
         rc, out, _ = run_checker(
             ["R5NATIVE debug=1 errors=3 warnings=0"] + NATIVE_OK)
         self.assertEqual(rc, 1, out)
         self.assertIn("2 debug summary lines", out)
 
+    # One severity-1 teardown message (id 55) rejects the run.
     def test_teardown_message_rejected(self):
         self.rejected(["R5NINFO teardown severity=1 id=55 live object"],
                       "1 teardown messages")
 
+    # The real injected-warning shape passes as NEGATIVE-OK without a CDB log.
     def test_negative_real_shape_behaves(self):
         rc, out, _ = run_checker(INJECTED, extra=["--negative", "--inject", "9001"])
         self.assertEqual(rc, 0, out)
         self.assertIn("NEGATIVE-OK (no CDB log: exit-time live objects not checked)", out)
 
+    # Injected warning plus a teardown/error/other warning fails the negative.
     def test_negative_with_a_real_error_fails(self):
         for bad in ("R5NINFO teardown severity=1 id=55 live object",
                     "R5NINFO severity=1 id=4189 hazard",
@@ -132,6 +148,7 @@ class ReviewFindings(unittest.TestCase):
             self.assertEqual(rc, 1, bad + out)
             self.assertIn("NEGATIVE-FAIL", out)
 
+    # Acceptance without a CDB log says exit-time objects were not checked.
     def test_accept_without_cdb_says_so(self):
         rc, out, _ = run_checker(NATIVE_OK)
         self.assertEqual(rc, 0, out)
@@ -141,22 +158,27 @@ class ReviewFindings(unittest.TestCase):
         self.assertNotIn("no CDB log", out)
 
 
+# Native/compat summary gates: counts, warnings and retained logs.
 class NativeGate(unittest.TestCase):
+    # The clean native fixture accepts.
     def test_clean_native_accepts(self):
         rc, out, _ = run_checker(NATIVE_OK)
         self.assertEqual(rc, 0, out)
         self.assertIn("ACCEPT", out)
 
+    # The clean compat (R5DEBUG) fixture accepts.
     def test_clean_compat_accepts(self):
         rc, out, _ = run_checker(COMPAT_OK)
         self.assertEqual(rc, 0, out)
         self.assertIn("ACCEPT", out)
 
+    # A log with no debug summary rejects as not retained.
     def test_no_summary_rejected(self):
         rc, out, _ = run_checker(NATIVE_OK[:1] + NATIVE_OK[2:])
         self.assertEqual(rc, 1)
         self.assertIn("log was not retained", out)
 
+    # debug=0 (layer inactive) rejects even with zero counts.
     def test_debug_disabled_rejected(self):
         rc, out, _ = run_checker(
             ["R5NATIVE debug=0 errors=0 warnings=0",
@@ -164,6 +186,7 @@ class NativeGate(unittest.TestCase):
         self.assertEqual(rc, 1)
         self.assertIn("not active", out)
 
+    # One severity-1 id 4189 hazard rejects with its summary agreeing.
     def test_error_rejected(self):
         rc, out, _ = run_checker(
             ["R5NINFO severity=1 id=4189 resource state hazard",
@@ -172,6 +195,7 @@ class NativeGate(unittest.TestCase):
         self.assertEqual(rc, 1)
         self.assertIn("ERROR id=4189", out)
 
+    # One severity-2 id 820 warning rejects; no suppression path exists.
     def test_warning_rejected_without_suppression(self):
         rc, out, _ = run_checker(
             ["R5NINFO severity=2 id=820 stale descriptor heap",
@@ -180,6 +204,7 @@ class NativeGate(unittest.TestCase):
         self.assertEqual(rc, 1)
         self.assertIn("WARNING id=820", out)
 
+    # The declared warning in the summary still fails the gate.
     def test_any_warning_fails_even_declared(self):
         # the brief forbids suppression: there is no --suppress option
         rc, out, _ = run_checker(
@@ -189,6 +214,7 @@ class NativeGate(unittest.TestCase):
         self.assertEqual(rc, 1)
         self.assertIn("WARNING id=820", out)
 
+    # Summary warnings=0 while the log holds one warning rejects.
     def test_lying_summary_rejected(self):
         rc, out, _ = run_checker(
             ["R5NINFO severity=2 id=820 stale descriptor heap",
@@ -197,6 +223,7 @@ class NativeGate(unittest.TestCase):
         self.assertEqual(rc, 1)
         self.assertIn("summary warnings=0, log has 1", out)
 
+    # discarded=12 in the diagnostics line rejects the run.
     def test_discarded_rejected(self):
         rc, out, _ = run_checker(
             ["R5NATIVE error=diagnostics hr=0x887a0000 errors=0 warnings=0 "
@@ -205,6 +232,7 @@ class NativeGate(unittest.TestCase):
         self.assertEqual(rc, 1)
         self.assertIn("discarded", out)
 
+    # diagnostics hr=0x887a0000 with zero discards still rejects.
     def test_diagnostics_failure_rejected(self):
         rc, out, _ = run_checker(
             ["R5NATIVE error=diagnostics hr=0x887a0000 errors=0 warnings=0 "
@@ -213,6 +241,7 @@ class NativeGate(unittest.TestCase):
         self.assertEqual(rc, 1)
         self.assertIn("FAILED hr=0x887a0000", out)
 
+    # Messages group by (prefix, severity, id): id 820 counts 2 under R5NINFO.
     def test_grouping_by_id_and_prefix(self):
         rc, out, _ = run_checker(
             ["R5NINFO severity=2 id=820 a",
@@ -228,6 +257,7 @@ class NativeGate(unittest.TestCase):
         self.assertIn('"prefix": "R5INFO"', out)
         self.assertIn('"count": 2', out)
 
+    # --retain copies game.log under debug-layer/ with its .sha256 manifest.
     def test_retain_copies_log_with_hash(self):
         tmp = tempfile.mkdtemp(prefix="dbg-ev-")
         rc, out, _ = run_checker(NATIVE_OK,
@@ -238,6 +268,7 @@ class NativeGate(unittest.TestCase):
         with open(kept + ".sha256", "r", encoding="utf-8") as f:
             self.assertIn("game.log", f.read())
 
+    # Injected id 9001 warning detected once: NEGATIVE-OK.
     def test_injected_negative_behaves(self):
         rc, out, _ = run_checker(
             ["R5NINFO severity=2 id=9001 injected warning",
@@ -249,18 +280,21 @@ class NativeGate(unittest.TestCase):
         self.assertIn("NEGATIVE-OK", out)
         self.assertIn("injected WARNING id=9001 detected", out)
 
+    # A clean run under --negative fails: the injection was not detected.
     def test_negative_without_injection_fails(self):
         rc, out, _ = run_checker(NATIVE_OK,
                                  extra=["--negative", "--inject", "9001"])
         self.assertEqual(rc, 1)
         self.assertIn("not detected", out)
 
+    # Negative mode on a passing gate fails (detection would be unproven).
     def test_negative_that_passes_gate_fails(self):
         # the injected warning is missing AND the gate passes: detection broken
         rc, out, _ = run_checker(NATIVE_OK,
                                  extra=["--negative", "--inject", "9001"])
         self.assertIn("not detected", out)
 
+    # A retain path blocked by a file fails the negative run.
     def test_negative_retain_failure_rejected(self):
         tmp = tempfile.mkdtemp(prefix="dbg-ev2-")
         blocker = os.path.join(tmp, "blocker")

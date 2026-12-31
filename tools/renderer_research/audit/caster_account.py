@@ -72,7 +72,9 @@ FIELD = re.compile(r"(\w+)=(.*?)(?= \w+=|$)")
 ACCOUNTED = ("unreached_both", "lister_unreached")
 
 
+# One view or shadow graph: header counts plus its listed, rejected and omitted visuals.
 class Graph:
+    # Store the header fields; listed/order/walks collect the graph's item rows.
     def __init__(self, label, statics, dynamics, digest):
         self.label, self.statics, self.dynamics, self.digest = label, statics, dynamics, digest
         self.listed = {"static": Counter(), "dynamic": Counter()}
@@ -82,10 +84,12 @@ class Graph:
         self.face = {}     # the "R5VIS face" row, when the log has one
         self.omits = []    # "R5VIS omit" rows
 
+    # Header count of one kind (static or dynamic) parsed from its count:digest field.
     def count(self, kind):
         return int((self.statics if kind == "static" else self.dynamics).split(":")[0])
 
 
+# key=value fields of one item or face payload as a dict.
 def fields(text):
     return dict(FIELD.findall(text or ""))
 
@@ -138,11 +142,13 @@ def parse(text):
     return views
 
 
+# (play, view) keys that carry at least one listed or rejected item.
 def item_plays(views):
     return {key for key, graphs in views.items()
             if any(g.listed["static"] or g.listed["dynamic"] or g.rejects for g in graphs)}
 
 
+# Face id of a graph, or empty when the log has no face row for it.
 def face_of(graph):
     face = graph.face.get("face", "-")
     return "" if face == "-" else face
@@ -153,6 +159,7 @@ def pair(a, b):
     # Face ids are used only when both sides of the view carry them.
     faces = any(face_of(g) for g in a) and any(face_of(g) for g in b)
 
+    # Group one side's graphs by pairing key (face id or static list).
     def group(graphs):
         out = {}
         for g in graphs:
@@ -310,6 +317,7 @@ def account(a, b):
     return rows, notes, errors
 
 
+# Per-play and total counts split into accounted and unexplained classes.
 def summarize(rows, notes):
     table, totals, current = Counter(), Counter(), Counter()
     for r in rows:
@@ -366,6 +374,7 @@ def graph_level(a, b):
     return dict(sorted(out.items()))
 
 
+# CLI: compare two logs, print the JSON report; exit 0 equal, 1 different, 2 unjudgeable.
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--a", required=True, help="R4 game.log")

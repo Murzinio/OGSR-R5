@@ -9,6 +9,7 @@ import unittest
 import vis_compare
 
 
+# Synthetic R5VIS view/shadow lines for one play.
 def log(play=100, static="5:aa", dynamic="2:bb", lights="3:cc", sun="1111", local=("local@1,2,3",), neg=0):
     p = "[22.12.26 01:00:00.000] [1] "
     out = [p + "R5VIS view play=%d frame=%d view=main static=%s dynamic=%s lights=%s particles=4 neg=%d"
@@ -19,11 +20,14 @@ def log(play=100, static="5:aa", dynamic="2:bb", lights="3:cc", sun="1111", loca
     return "\n".join(out) + "\n"
 
 
+# Run vis_compare.compare on two synthetic logs.
 def run(a, b, **kw):
     return vis_compare.compare(vis_compare.parse(a)[0], vis_compare.parse(b)[0], **kw)
 
 
+# Item-level (--items) differences between two logs.
 class ItemsTest(unittest.TestCase):
+    # Synthetic item lines for the named graphs.
     def lines(self, *names, counts="s=1:aa d=2:bb"):
         p = "[22.12.26 01:00:00.000] [1] "
         out = [p + "R5VIS view play=1 frame=8 view=main static=1:a dynamic=0:b lights=0:c particles=0 neg=0",
@@ -31,6 +35,7 @@ class ItemsTest(unittest.TestCase):
         out += [p + "R5VIS item play=1 view=main graph=sun0 kind=dynamic id=%s obj=7 name=x y" % n for n in names]
         return "\n".join(out)
 
+    # aa/bb/bb against bb/cc: one graph, r4_only aa+bb and hybrid_only cc by id.
     def test_named_difference(self):
         report = vis_compare.compare_items(vis_compare.items(self.lines("aa", "bb", "bb")),
                                            vis_compare.items(self.lines("bb", "cc")))
@@ -39,10 +44,12 @@ class ItemsTest(unittest.TestCase):
         self.assertEqual([r.split()[1] for r in report[0]["r4_only"]], ["id=aa", "id=bb"])
         self.assertEqual([r.split()[1] for r in report[0]["hybrid_only"]], ["id=cc"])
 
+    # Changed sun counts surface the old d=2:bb digest in the difference row.
     def test_static_dynamic_counts_reported(self):
         report = run(self.lines(), self.lines(counts="s=1:aa d=1:cc"))
         self.assertIn("d=2:bb", report["differences"][0]["r4"]["sun0"][0])
 
+    # CLI --items: any item difference or a side without item lines fails the run.
     def test_items_difference_or_absence_fails_the_run(self):
         import io
         import os
@@ -50,6 +57,7 @@ class ItemsTest(unittest.TestCase):
         from contextlib import redirect_stdout
         folder = tempfile.mkdtemp()
 
+        # Run vis_compare.main --items on two log texts; returns its exit code.
         def verdict(a, b):
             paths = []
             for name, text in (("a.log", a), ("b.log", b)):
@@ -66,10 +74,13 @@ class ItemsTest(unittest.TestCase):
         self.assertEqual(verdict(self.lines(), self.lines()), 1)
 
 
+# View-level equality, known gaps and one-sided views.
 class CompareTest(unittest.TestCase):
+    # Identical synthetic logs produce no errors.
     def test_equal(self):
         self.assertEqual(run(log(), log())["errors"], [])
 
+    # Mutating static, dynamic, lights or sun alone reports exactly that field.
     def test_each_field_difference_reported(self):
         for field, change in (("static", {"static": "4:ab"}), ("dynamic", {"dynamic": "2:bc"}),
                               ("lights", {"lights": "3:cd"}), ("sun", {"sun": "1112"})):
@@ -77,15 +88,18 @@ class CompareTest(unittest.TestCase):
             self.assertEqual([d["field"] for d in report["differences"]], [field])
             self.assertTrue(report["errors"])
 
+    # Extra hybrid local graphs pass; a missing one fails (multiset subset rule).
     def test_hybrid_may_shadow_more_local_lights_but_not_fewer(self):
         more = ("local@1,2,3", "local@4,5,6")
         self.assertEqual(run(log(), log(local=more))["errors"], [])
         self.assertTrue(run(log(local=more), log())["errors"])
 
+    # particles=4 against 5 reports only the particles field.
     def test_particle_count_difference_fails(self):
         report = run(log(), log().replace("particles=4", "particles=5"))
         self.assertEqual([d["field"] for d in report["differences"]], ["particles"])
 
+    # Reordering sun0/sun1 lines passes; reordering within sun1 fails.
     def test_sun_order_across_cascades_ignored_within_cascade_kept(self):
         p = "[22.12.26 01:00:00.000] [1] R5VIS shadow play=100 view=main id=%s n=1 h=%s\n"
         head = log().splitlines(True)[0]  # the view line only
@@ -93,33 +107,39 @@ class CompareTest(unittest.TestCase):
         self.assertEqual(run(head + first + second + third, head + second + third + first)["errors"], [])
         self.assertTrue(run(head + first + second + third, head + first + third + second)["errors"])
 
+    # Swapped local graphs pass by default and fail under exact ordering.
     def test_exact_keeps_local_order(self):
         ordered = ("local@1,2,3", "local@4,5,6")
         swapped = log(local=tuple(reversed(ordered)))
         self.assertEqual(run(log(local=ordered), swapped)["errors"], [])
         self.assertTrue(run(log(local=ordered), swapped, exact=True)["errors"])
 
+    # A play-2 view on one side passes across renderers, fails same-renderer.
     def test_same_renderer_needs_every_view_on_both_sides(self):
         two = log(play=1) + log(play=2)
         self.assertEqual(run(two, log(play=1))["errors"], [])
         self.assertTrue(run(two, log(play=1), same_renderer=True)["errors"])
 
+    # A sun change lands in known_inherited; a static change in unexpected.
     def test_known_gap_reported_apart_from_unexpected(self):
         report = run(log(), log(sun="1112", static="4:ab"))
         self.assertEqual(report["known_inherited"], {"sun": 1})
         self.assertEqual(report["unexpected"], {"static": 1})
         self.assertTrue(report["errors"])
 
+    # Extra local graphs fail under exact; identical logs still pass.
     def test_exact_rejects_extra_local_graphs(self):
         more = ("local@1,2,3", "local@4,5,6")
         self.assertTrue(run(log(), log(local=more), exact=True)["errors"])
         self.assertEqual(run(log(), log(), exact=True)["errors"], [])
 
+    # Disjoint plays, empty logs and min_views=2 with one view all fail.
     def test_no_common_view_fails(self):
         self.assertTrue(run(log(play=1), log(play=2))["errors"])
         self.assertTrue(run("", "")["errors"])
         self.assertTrue(run(log(), log(), min_views=2)["errors"])
 
+    # neg=1 marks the run negative and its changed statics still differ.
     def test_negative_run_is_flagged_and_differs(self):
         views, negative = vis_compare.parse(log(static="4:ff", neg=1))
         self.assertTrue(negative)

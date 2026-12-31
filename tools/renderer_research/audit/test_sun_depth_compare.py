@@ -15,10 +15,12 @@ import sun_depth_compare as sun
 import vis_compare
 
 
+# Hex float words of one 4x4 matrix for synthetic R4SUN lines.
 def words(m):
     return ",".join("%08x" % struct.unpack("<I", struct.pack("<f", v))[0] for v in np.asarray(m).flatten())
 
 
+# Receiver-flip verdicts of sun_depth_compare on synthetic maps.
 class SunDepth(unittest.TestCase):
     def run_maps(self, caster_depth, z=0.5, fmt="d24_unorm_s8_uint", floor=1, frames=(1,), skip=()):
         """One receiver at depth 0.5 under the map centre; b holds one caster."""
@@ -57,34 +59,41 @@ class SunDepth(unittest.TestCase):
             text = out.getvalue()
             return code, json.loads(text)["cascades"] if text.startswith("{") else text
 
+    # Depth 0.25 against receiver 0.5: one differing texel flips the finest cascade only.
     def test_caster_above_receiver_flips_it(self):
         code, rows = self.run_maps(0.25)
         self.assertEqual(code, 1)
         self.assertEqual((rows[0]["texels_differ"], rows[0]["flipped_footprint_finest"]), (1, 1))
         self.assertEqual(rows[1]["flipped_footprint_finest"], 0)  # sun0 already holds it
 
+    # Depth 0.75 behind the receiver: the differing texel flips nothing, exit 0.
     def test_caster_below_receiver_is_redundant(self):
         code, rows = self.run_maps(0.75)
         self.assertEqual(code, 0)
         self.assertEqual((rows[0]["texels_differ"], rows[0]["flipped_footprint"]), (1, 0))
 
+    # z=0 reads as sky, leaving zero receivers inside: exit 2, no verdict.
     def test_no_receivers_is_not_a_pass(self):
         code, rows = self.run_maps(0.25, z=0.0)  # read as sky: none left
         self.assertEqual((code, rows[0]["receivers_inside"]), (2, 0))
 
+    # Receiver floor 2 with one receiver: exit 2 instead of a verdict.
     def test_too_few_receivers_is_not_a_pass(self):
         self.assertEqual(self.run_maps(1.0, floor=2)[0], 2)
 
+    # r32_float format, a skipped cascade and an extra frame each exit 2.
     def test_wrong_format_missing_cascade_or_missing_play_fail(self):
         self.assertEqual(self.run_maps(1.0, fmt="r32_float")[0], 2)
         self.assertEqual(self.run_maps(1.0, skip=(1,))[0], 2)
         self.assertEqual(self.run_maps(1.0, frames=(1, 2))[0], 2)
 
 
+# Adjacent identical-hit listing of the sun-depth comparison.
 class Adjacent(unittest.TestCase):
     HIT = ("R5EXT ecl q=01 n=1 tid=%s rsp=02 lists=03 list0=04\nD3D12Core!x\n"
            "d3d11on12!y\nR5EXT end\n")
 
+    # Two identical adjacent CDB hits count twice and are listed; the ecl total still mismatches.
     def test_identical_hits_are_listed_and_still_counted(self):
         text = self.HIT % "a" + "(1.b): Unknown exception - code e24c4a02 (first chance)\n" + self.HIT % "a"
         out = reconcile.parse_cdb(text)
@@ -94,12 +103,15 @@ class Adjacent(unittest.TestCase):
         errors = reconcile.compare(out, {"ecl": 1, "lists": 1, "ecl_on12": 1}, {})
         self.assertTrue(any(e.startswith("ecl:") for e in errors))
 
+    # Identical hits on different threads are not adjacent-identical listings.
     def test_different_thread_is_not_listed(self):
         out = reconcile.parse_cdb(self.HIT % "a" + self.HIT % "b")
         self.assertEqual((out["ecl"], out["adjacent_identical"]), (2, []))
 
 
+# Dump provenance: a name suffix is not run identity.
 class Provenance(unittest.TestCase):
+    # Item lines differing only in ctx suffix are the same visual; reject lines list nothing.
     def test_suffix_is_not_identity(self):
         line = "R5VIS item play=1 view=main graph=sun0 kind=dynamic id=ab obj=7 name=x y @ ctx=%d sector=3"
         a, b = vis_compare.items(line % 0), vis_compare.items(line % 4)

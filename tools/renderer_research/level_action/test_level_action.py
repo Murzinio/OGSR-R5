@@ -56,16 +56,19 @@ def decorate(lines, stamp, tid, noise=NOISE):
     return out
 
 
+# Device frame of one play in the synthetic route.
 def dev_of(play):
     return DEV_BASE + FLASH + play
 
 
+# Torch state the fixture route samples at one play.
 def sample_state(play, variant):
     if variant == "switch_first":
         return 0 if play < 490 else (1 if play < 760 else 0)
     return 0 if play <= 490 else (1 if play < 761 else 0)
 
 
+# Synthetic route rows of the pinned torch fixture.
 def make_route_rows():
     rows = []
     for i in range(FLASH):
@@ -77,6 +80,7 @@ def make_route_rows():
     return rows
 
 
+# Route CSV bytes of synthetic rows.
 def route_csv_bytes(rows):
     buf = io.StringIO()
     writer = csv.writer(buf, lineterminator="\n")
@@ -93,6 +97,7 @@ def route_csv_bytes(rows):
     return buf.getvalue().encode("utf-8")
 
 
+# Synthetic LEVELACTION/LEVELSWITCH/LEVELTORCH lines of one variant.
 def make_log_lines(variant="switch_first", actor=ACTOR, torch=TORCH):
     lines = []
     for p in range(level_action.PLAY_FIRST, level_action.PLAY_LAST + 1):
@@ -110,18 +115,22 @@ def make_log_lines(variant="switch_first", actor=ACTOR, torch=TORCH):
     return lines
 
 
+# Join synthetic lines into one log text.
 def log_text(lines):
     return "\n".join(lines) + "\n"
 
 
+# First synthetic line with the given prefix.
 def find_line(lines, prefix):
     return next(i for i, l in enumerate(lines) if l.startswith(prefix))
 
 
+# Run level_action.verify_log on synthetic lines and rows.
 def run_verify(lines, rows):
     return level_action.verify_log(log_text(lines), rows)
 
 
+# Run level_action.validate on two synthetic logs and routes.
 def run_validate(lines, other_lines, rows, other_rows=None, raw=None, other_raw=None):
     raw = route_csv_bytes(rows) if raw is None else raw
     other_rows = rows if other_rows is None else other_rows
@@ -130,7 +139,9 @@ def run_validate(lines, other_lines, rows, other_rows=None, raw=None, other_raw=
                                  raw, other_raw)
 
 
+# Fixture-conformant logs pass every level_action check.
 class PositiveTests(unittest.TestCase):
+    # The default fixture (switch before sample) passes all 34 checks.
     def test_switch_before_sample_passes(self):
         report = run_validate(make_log_lines(), make_log_lines(), make_route_rows())
         failed = [c["id"] for c in report["checks"] if not c["ok"]]
@@ -138,6 +149,7 @@ class PositiveTests(unittest.TestCase):
         self.assertTrue(report["ok"])
         self.assertEqual(report["summary"]["total"], 34)
 
+    # Sample-first ordering passes: the new state is due next frame.
     def test_sample_before_switch_same_frame_passes(self):
         # The toggle after the frame was sampled is legal; the new state must appear next frame.
         lines = make_log_lines("sample_first")
@@ -145,6 +157,7 @@ class PositiveTests(unittest.TestCase):
         failed = [c["id"] for c in report["checks"] if not c["ok"]]
         self.assertEqual(failed, [], f"unexpected failures: {failed}")
 
+    # Actor id 0 is a valid identity; both logs' counts agree.
     def test_actor_id_zero_is_valid(self):
         lines = make_log_lines(actor=0)
         report = run_validate(lines, lines, make_route_rows())
@@ -152,6 +165,7 @@ class PositiveTests(unittest.TestCase):
         self.assertEqual(failed, [], f"unexpected failures: {failed}")
         self.assertEqual(report["counts"], report["other_counts"])
 
+    # LEVELACTOR/LEVELIVE/ISSUE rows inserted as noise change no verdict.
     def test_noise_rows_are_ignored(self):
         # LEVELACTOR, LEVELIVE, ISSUE and other renderer rows are noise, not markers.
         lines = make_log_lines()
@@ -161,12 +175,14 @@ class PositiveTests(unittest.TestCase):
         failed = [c["id"] for c in report["checks"] if not c["ok"]]
         self.assertEqual(failed, [], f"unexpected failures: {failed}")
 
+    # Timestamp/thread decoration on every line parses and passes.
     def test_engine_decoration_with_noise_passes(self):
         lines = decorate(make_log_lines(), "14.12.26 00:26:05.166", 36280)
         report = run_validate(lines, lines, make_route_rows())
         failed = [c["id"] for c in report["checks"] if not c["ok"]]
         self.assertEqual(failed, [], f"unexpected failures: {failed}")
 
+    # Report: presses 440/710, switches 490/760, 50 frames = 500.0 ms, 2551 samples.
     def test_report_latency_frames_ms_and_counts(self):
         report = run_validate(make_log_lines(), make_log_lines(), make_route_rows())
         self.assertEqual([s["press_play"] for s in report["switches"]], [440, 710])
@@ -179,7 +195,9 @@ class PositiveTests(unittest.TestCase):
         self.assertEqual(report["other_counts"], report["counts"])
 
 
+# Each mutated marker, route or state fails its named check.
 class NegativeTests(unittest.TestCase):
+    # Assert one named check fails after the given mutation.
     def assert_check_fails(self, cid, mutate_log=None, mutate_route=None):
         lines, rows = make_log_lines(), make_route_rows()
         if mutate_log:
@@ -190,126 +208,167 @@ class NegativeTests(unittest.TestCase):
         check = next(c for c in report["checks"] if c["id"] == cid)
         self.assertFalse(check["ok"], f"{cid} unexpectedly passed")
 
+    # A LEVELSWITCHX row inside the marker namespace fails marker_grammar.
     def test_unknown_marker(self):
         # Unknown rows inside the three kinds' namespaces fail; unrelated rows are noise.
         self.assert_check_fails("marker_grammar", lambda l: l.insert(5, "LEVELSWITCHX 1 2 3 4 5 6 7"))
 
+    # Double spacing inside a LEVELACTION row fails marker_grammar.
     def test_malformed_marker(self):
+        # Apply this case's single mutation to the synthetic log lines or route rows.
         def fn(l):
             i = find_line(l, f"LEVELACTION {dev_of(440)} 440 down")
             l[i] = l[i].replace(" down ", " down  ")
         self.assert_check_fails("marker_grammar", fn)
 
+    # A leading-zero dev number fails the canonical-number grammar.
     def test_noncanonical_number(self):
+        # Apply this case's single mutation to the synthetic log lines or route rows.
         def fn(l):
             i = find_line(l, f"LEVELACTION {dev_of(440)} 440 down")
             l[i] = l[i].replace(f"{dev_of(440)} ", f"0{dev_of(440)} ", 1)
         self.assert_check_fails("marker_grammar", fn)
 
+    # An inserted LEVELTORCH error row fails no_torch_error_rows.
     def test_torch_error_row(self):
         self.assert_check_fails(
             "no_torch_error_rows",
             lambda l: l.insert(find_line(l, f"LEVELTORCH {dev_of(50)} 50"),
                                f"LEVELTORCH error {dev_of(50)} 50 {ACTOR} absent"))
 
+    # Duplicating the 440 down row fails no_duplicate_rows.
     def test_duplicate_row(self):
+        # Apply this case's single mutation to the synthetic log lines or route rows.
         def fn(l):
             i = find_line(l, f"LEVELACTION {dev_of(440)} 440 down")
             l.insert(i + 1, l[i])
         self.assert_check_fails("no_duplicate_rows", fn)
 
+    # Swapping the dev 300/301 samples fails event_order.
     def test_event_order_regression(self):
+        # Apply this case's single mutation to the synthetic log lines or route rows.
         def fn(l):
             a = find_line(l, f"LEVELTORCH {dev_of(300)} 300")
             b = find_line(l, f"LEVELTORCH {dev_of(301)} 301")
             l[a], l[b] = l[b], l[a]
         self.assert_check_fails("event_order", fn)
 
+    # Removing one route row fails route_frames (plays must be 0..2550).
     def test_route_gap(self):
         self.assert_check_fails("route_frames",
                                 mutate_route=lambda r: r.pop(FLASH + 100))
 
+    # script_t_ms 4990.0 at play 500 breaks the 10 ms cadence.
     def test_route_cadence(self):
+        # Apply this case's single mutation to the synthetic log lines or route rows.
         def fn(r):
             r[FLASH + 500]["t"] = 4990.0
         self.assert_check_fails("route_cadence", mutate_route=fn)
 
+    # One route row at level l02_garbage fails level_lifetime.
     def test_level_lifetime(self):
+        # Apply this case's single mutation to the synthetic log lines or route rows.
         def fn(r):
             r[FLASH + 300]["level"] = "l02_garbage"
         self.assert_check_fails("level_lifetime", mutate_route=fn)
 
+    # A sample claiming play 441 at dev 440 fails event_route_mapping.
     def test_dev_play_mismatch(self):
+        # Apply this case's single mutation to the synthetic log lines or route rows.
         def fn(l):
             i = find_line(l, f"LEVELTORCH {dev_of(440)} 440")
             l[i] = l[i].replace(f"{dev_of(440)} 440 ", f"{dev_of(440)} 441 ", 1)
         self.assert_check_fails("event_route_mapping", fn)
 
+    # Torch id +1 on one row fails the single identity_pair rule.
     def test_identity_pair(self):
+        # Apply this case's single mutation to the synthetic log lines or route rows.
         def fn(l):
             i = find_line(l, f"LEVELTORCH {dev_of(1000)} 1000")
             l[i] = l[i].replace(f" {ACTOR} {TORCH} ", f" {ACTOR} {TORCH + 1} ", 1)
         self.assert_check_fails("identity_pair", fn)
 
+    # An extra down action at play 800 fails the exact action fixture.
     def test_action_extra(self):
+        # Apply this case's single mutation to the synthetic log lines or route rows.
         def fn(l):
             i = find_line(l, f"LEVELTORCH {dev_of(800)} 800")
             l.insert(i, f"LEVELACTION {dev_of(800)} 800 down {ACTOR} {TORCH} 0")
         self.assert_check_fails("action_fixture", fn)
 
+    # Deleting the 710 down action fails the exact action fixture.
     def test_action_missing(self):
+        # Apply this case's single mutation to the synthetic log lines or route rows.
         def fn(l):
             del l[find_line(l, f"LEVELACTION {dev_of(710)} 710 down")]
         self.assert_check_fails("action_fixture", fn)
 
+    # Deleting the 490 switch leaves its press unmatched (switch_causal).
     def test_switch_unmatched(self):
+        # Apply this case's single mutation to the synthetic log lines or route rows.
         def fn(l):
             del l[find_line(l, f"LEVELSWITCH {dev_of(490)}")]
         self.assert_check_fails("switch_causal", fn)
 
+    # An extra switch at play 900 has no press and fails switch_causal.
     def test_switch_gratuitous(self):
+        # Apply this case's single mutation to the synthetic log lines or route rows.
         def fn(l):
             i = find_line(l, f"LEVELTORCH {dev_of(900)} 900")
             l.insert(i + 1, f"LEVELSWITCH {dev_of(900)} {ACTOR} {TORCH} 0 1 1 1")
         self.assert_check_fails("switch_causal", fn)
 
+    # Moving the first switch to dev 491 breaks the 50-tick timing.
     def test_switch_timing(self):
+        # Apply this case's single mutation to the synthetic log lines or route rows.
         def fn(l):
             i = find_line(l, f"LEVELSWITCH {dev_of(490)}")
             l[i] = f"LEVELSWITCH {dev_of(491)} {ACTOR} {TORCH} 0 1 1 1"
         self.assert_check_fails("switch_timing", fn)
 
+    # spot 0 against new state 1 fails switch_state_fields.
     def test_switch_spot_mismatch(self):
+        # Apply this case's single mutation to the synthetic log lines or route rows.
         def fn(l):
             i = find_line(l, f"LEVELSWITCH {dev_of(490)}")
             l[i] = f"LEVELSWITCH {dev_of(490)} {ACTOR} {TORCH} 0 1 0 1"
         self.assert_check_fails("switch_state_fields", fn)
 
+    # A 760 switch claiming 1 -> 1 fails switch_state_fields.
     def test_switch_no_state_change(self):
+        # Apply this case's single mutation to the synthetic log lines or route rows.
         def fn(l):
             i = find_line(l, f"LEVELSWITCH {dev_of(760)}")
             l[i] = f"LEVELSWITCH {dev_of(760)} {ACTOR} {TORCH} 1 1 1 1"
         self.assert_check_fails("switch_state_fields", fn)
 
+    # The 442 up row claiming onBefore 1 fails on_before_prior_state.
     def test_on_before_wrong(self):
+        # Apply this case's single mutation to the synthetic log lines or route rows.
         def fn(l):
             i = find_line(l, f"LEVELACTION {dev_of(442)} 442 up")
             l[i] = f"LEVELACTION {dev_of(442)} 442 up {ACTOR} {TORCH} 1"
         self.assert_check_fails("on_before_prior_state", fn)
 
+    # Deleting the play-1000 sample fails sample_completeness.
     def test_missing_sample(self):
+        # Apply this case's single mutation to the synthetic log lines or route rows.
         def fn(l):
             del l[find_line(l, f"LEVELTORCH {dev_of(1000)} 1000")]
         self.assert_check_fails("sample_completeness", fn)
 
+    # The play-1000 sample claiming on=1 fails state_agreement.
     def test_wrong_state(self):
+        # Apply this case's single mutation to the synthetic log lines or route rows.
         def fn(l):
             i = find_line(l, f"LEVELTORCH {dev_of(1000)} 1000")
             l[i] = f"LEVELTORCH {dev_of(1000)} 1000 {ACTOR} {TORCH} 1"
         self.assert_check_fails("state_agreement", fn)
 
 
+# Two logs of one fixture: exact rows and byte-identical routes.
 class PairTests(unittest.TestCase):
+    # One differing sample row in the second log fails pair.logs_exact.
     def test_logs_exact(self):
         lines, other = make_log_lines(), make_log_lines()
         i = find_line(other, f"LEVELTORCH {dev_of(1000)} 1000")
@@ -318,6 +377,7 @@ class PairTests(unittest.TestCase):
         check = next(c for c in report["checks"] if c["id"] == "pair.logs_exact")
         self.assertFalse(check["ok"])
 
+    # Different decoration and noise rows still compare exact on markers.
     def test_logs_exact_ignores_decoration_and_noise(self):
         # Only the three marker kinds are compared, modulo the engine log decoration.
         a = decorate(make_log_lines(), "14.12.26 00:26:05.166", 36280)
@@ -327,6 +387,7 @@ class PairTests(unittest.TestCase):
         failed = [c["id"] for c in report["checks"] if not c["ok"]]
         self.assertEqual(failed, [], f"unexpected failures: {failed}")
 
+    # One trailing newline of route difference fails pair.routes_byte_identical.
     def test_routes_byte_identical(self):
         rows = make_route_rows()
         raw = route_csv_bytes(rows)
@@ -335,6 +396,7 @@ class PairTests(unittest.TestCase):
         check = next(c for c in report["checks"] if c["id"] == "pair.routes_byte_identical")
         self.assertFalse(check["ok"])
 
+    # Both logs wrong the same way pass the pair check and fail state_agreement.
     def test_matching_wrong_data_still_fails(self):
         # Both logs and both routes agree with each other but not with the fixture.
         lines = make_log_lines()
@@ -349,7 +411,9 @@ class PairTests(unittest.TestCase):
             self.assertFalse(check["ok"], f"{cid} unexpectedly passed")
 
 
+# Command line: exit codes, deterministic report and load errors.
 class CliTests(unittest.TestCase):
+    # Write one synthetic log/route pair into a temp directory.
     def _write_pair(self, td, lines=None, other=None):
         lines = make_log_lines() if lines is None else lines
         other = lines if other is None else other
@@ -364,6 +428,7 @@ class CliTests(unittest.TestCase):
             paths[name] = path
         return paths
 
+    # CLI exits 0 twice with byte-identical reports; latencies 50 frames/500 ms.
     def test_exit_codes_and_deterministic_report(self):
         with tempfile.TemporaryDirectory() as td:
             p = self._write_pair(td)
@@ -383,11 +448,13 @@ class CliTests(unittest.TestCase):
                     "--other-route", p["other_route"], "--output", out]
             self.assertEqual(level_action.main(argv), 1)
 
+    # No arguments exit 2 through argparse.
     def test_usage_error(self):
         with self.assertRaises(SystemExit) as ctx:
             level_action.main([])
         self.assertEqual(ctx.exception.code, 2)
 
+    # Missing and malformed route files exit 2 as load errors.
     def test_load_errors(self):
         with tempfile.TemporaryDirectory() as td:
             out = os.path.join(td, "report.json")
@@ -408,11 +475,14 @@ class CliTests(unittest.TestCase):
             self.assertEqual(level_action.main(argv), 2)
 
 
+# The pinned cordon-hands fixture and its documented checks.
 class FixtureTests(unittest.TestCase):
+    # The pinned cordon-hands.imr matches its recorded SHA-256 exactly.
     def test_cordon_hands_imr_byte_exact(self):
         data = (HERE / "cordon-hands.imr").read_bytes()
         self.assertEqual(hashlib.sha256(data).hexdigest(), IMR_SHA256)
 
+    # Every check id in the report appears in the README.
     def test_readme_documents_every_check(self):
         readme = (HERE / "README.md").read_text(encoding="utf-8")
         rows = make_route_rows()

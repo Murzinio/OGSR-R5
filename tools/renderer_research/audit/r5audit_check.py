@@ -120,19 +120,23 @@ FATAL_RES = [
 ]
 
 
+# Record one failed check and its failure line.
 def fail(checks, failures, name, detail):
     checks.append({"check": name, "result": "fail", "detail": detail})
     failures.append("%s: %s" % (name, detail))
 
 
+# Record one passed check.
 def ok(checks, name, detail=""):
     checks.append({"check": name, "result": "pass", "detail": detail})
 
 
+# Record one skipped check (not evidence either way).
 def skip(checks, name, detail=""):
     checks.append({"check": name, "result": "skip", "detail": detail})
 
 
+# Read one input file as text, replacing undecodable bytes.
 def read_text(path):
     with open(path, "rb") as f:
         return f.read().decode("utf-8", errors="replace")
@@ -158,6 +162,7 @@ def run_startup(log, exit_code, mode_args, tmpdir):
     return report, None
 
 
+# CLI: validate one R5AUDIT run; exit 0 accept, 1 reject, 2 bad input.
 def main(argv=None):
     ap = argparse.ArgumentParser(description="R5AUDIT control checker")
     ap.add_argument("--log", required=True)
@@ -740,6 +745,7 @@ def note_external(external, args, kind, name, slot, count):
     return one["allowed"]
 
 
+# Check the begin line's exe hash against the --exe binary's SHA-256.
 def check_exe(args, checks, failures, lines, begins):
     if args.exe is None or not os.path.isfile(args.exe):
         fail(checks, failures, "exe", "--exe must name the executable that ran")
@@ -754,6 +760,7 @@ def check_exe(args, checks, failures, lines, begins):
         ok(checks, "exe", digest)
 
 
+# Schema-v2 attribution: reconcile in-process rows with the CDB totals.
 def check_v2(args, checks, failures, mode, rows, events, totals_hits, totals,
              hooks_hits, lates, stack_ids, ends, injected, external, diagnostic, present):
     before = len(failures)
@@ -922,6 +929,7 @@ def check_v2(args, checks, failures, mode, rows, events, totals_hits, totals,
            (sums["ecl"], sums["d3d11_imm"], sums["d3d11_def"], sums["d3d11_dev"]))
 
 
+# Write the JSON report and print the verdict line.
 def emit(args, report, rc):
     out = json.dumps(report, indent=2)
     if args.output:

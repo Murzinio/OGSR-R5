@@ -32,6 +32,7 @@
 
 using Microsoft::WRL::ComPtr;
 
+// Print one audit line to stdout (the emit callback r5_audit expects).
 static void line(const char* text) { std::printf("%s\n", text); }
 
 // Kept alive for the tail cases.
@@ -53,7 +54,9 @@ static void callCoreCreate()
     {
     }
 }
+// Tail cases: one hooked call after the late line, from an atexit handler.
 static void tailD3D11() { g_tailContext->ClearState(); }
+// Tail case: one D3D12 submission after the late line, from an atexit handler.
 static void tailD3D12()
 {
     ID3D12CommandList* lists[] = {g_tailList};
@@ -62,6 +65,8 @@ static void tailD3D12()
 
 #define CHECK(x) do { const HRESULT hr_ = (x); if (FAILED(hr_)) { std::printf("FAIL 0x%08x %s\n", unsigned(hr_), #x); return 1; } } while (0)
 
+// Run the audit library on a WARP device (hybrid D3D11On12 or plain r4),
+// print the R5AUDIT block, and apply any requested tail/core negative cases.
 int main(int argc, char** argv)
 {
     const bool hybrid = argc > 1 && std::strcmp(argv[1], "hybrid") == 0;

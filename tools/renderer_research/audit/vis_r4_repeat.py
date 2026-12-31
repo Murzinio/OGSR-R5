@@ -64,6 +64,7 @@ DIRECTORY_FLAGS = ("-r4_attach_dump_dir", "-level_live_dir", "-level_ui_dir")
 NEGATIVE_FLAGS = ("-r5_somit", "-r5_vis_digest_neg")
 
 
+# One rejected run input; carries the reason no judgement is possible.
 class Rejected(Exception):
     pass
 
@@ -79,6 +80,7 @@ def split_args(text):
     return [(flag, tuple(values)) for flag, values in out]
 
 
+# Launch flags with capture-directory values masked, for R4-to-R4 equality.
 def repeat_key(args):
     return [(f, ("<dir>",) if f in DIRECTORY_FLAGS else v) for f, v in args]
 
@@ -89,10 +91,12 @@ def shared_key(args):
             if not (f in ("-r4", "-r5_native", "-r5_native_only") or f.startswith(("-r4_attach_dump_", "-level_")))]
 
 
+# Hex SHA-256 of one run input's bytes.
 def sha256(data):
     return hashlib.sha256(data).hexdigest()
 
 
+# Read one run-directory file; a missing file rejects the run.
 def read(run, name):
     try:
         with open(os.path.join(run, name), "rb") as f:
@@ -143,10 +147,12 @@ def load(run):
     return r
 
 
+# Set of launch flags of one run.
 def flags(r):
     return {f for f, _ in r["args"]}
 
 
+# Per-run row rules: views, face rows, item counts and no negative controls.
 def check_rows(r, expect_views):
     bad = r["problems"].append
     for flag in NEGATIVE_FLAGS:
@@ -272,6 +278,7 @@ def judge(r4, hybrid, raw, apply_exception):
     return out
 
 
+# Judge one hybrid run against the R4 runs; returns the full report dict.
 def evaluate(r4_dirs, hybrid_dir, expect_views=288):
     r4 = [load(run) for run in r4_dirs]
     hybrid = load(hybrid_dir)
@@ -301,6 +308,7 @@ def evaluate(r4_dirs, hybrid_dir, expect_views=288):
             "uncovered": dict(sorted(Counter(r["field"] for r in uncovered).items())), "rows": rows}
 
 
+# CLI: run the exact gate per R4 run, then the repeat judgement; exit 0/1/2.
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--r4", nargs="+", required=True, help="R4 run directories, at least two")

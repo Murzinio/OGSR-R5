@@ -42,6 +42,7 @@ DEPTH_MAX = float((1 << 24) - 1)
 R4SUN = re.compile(r"R4SUN play=(\d+) view=(main|pip) cascade=(\d) combine=([0-9a-f,]+) camview=([0-9a-f,]+)")
 
 
+# One 4x4 float64 matrix from 16 comma-separated hex float words (row vectors).
 def matrix(words):
     values = [struct.unpack("<f", struct.pack("<I", int(w, 16)))[0] for w in words.split(",")]
     return np.array(values, dtype=np.float64).reshape(4, 4)
@@ -85,6 +86,7 @@ def depth_codes(path, record, hybrid=False):
     return (codes & 0xFFFFFF).reshape(edge, edge)
 
 
+# World-space receiver positions of one play from its gbuffer dump.
 def receivers(folder, record, camview):
     if record["format"] != "r16g16b16a16_float":
         raise ValueError("position format %s" % record["format"])
@@ -134,6 +136,7 @@ def compare(a, b, world, combine, radius, margin, taken):
     return result, taken | inside
 
 
+# CLI: compare two runs' sun maps; exit 0 none disagree, 1 some do, 2 no verdict.
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--a", required=True)
