@@ -12,9 +12,9 @@
 
 ## Renderer design
 
-- DX12 device, resource and submission design — `docs/dx12/DESIGN.md`.
-- Vulkan collection, submission and presentation design — `docs/vulkan/DESIGN.md`.
-- Vulkan frame and display layouts — `docs/vulkan/FORMATS.md`.
+- [DX12 device, resource and submission design](https://github.com/Murzinio/OGSR-R5/blob/dx12-n7-interactive/docs/dx12/DESIGN.md).
+- [Vulkan collection, submission and presentation design](https://github.com/Murzinio/OGSR-R5/blob/vulkan-native/docs/vulkan/DESIGN.md).
+- [Vulkan frame and display layouts](https://github.com/Murzinio/OGSR-R5/blob/vulkan-native/docs/vulkan/FORMATS.md).
 
 ## Renderer history
 
