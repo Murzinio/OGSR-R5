@@ -117,7 +117,7 @@ std::uint32_t StateDigest(const Generator& generator)
     return digest.value;
 }
 
-// True for the exact fixed step the reference accepts.
+// True within one nanosecond of the fixed reference step (tolerance 1e-9).
 inline bool IsReferenceStep(double dtSec) { return std::fabs(dtSec - ReferenceDt) < 1e-9; }
 
 // What the command line asked for. Matching is exact and case-sensitive, like the engine flags.

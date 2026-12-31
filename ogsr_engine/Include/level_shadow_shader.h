@@ -1,6 +1,6 @@
 #pragma once
 
-// Shared static-depth shadow HLSL for the native D3D12 level path.
+// Static sun-shadow depth HLSL: world-transform vertex pass, optional aref cutout.
 //
 // Standalone: C++ standard headers only, no engine or graphics includes,
 // no level_shadow.h dependency. The texts below are the single source the
