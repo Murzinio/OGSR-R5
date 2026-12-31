@@ -26,6 +26,7 @@ namespace
 {
 // Interactive Vulkan uses R4's borderless placement. CW_USEDEFAULT belongs
 // to the initial 640x480 window and would clip a desktop-sized client.
+// Moves or resizes the engine window without activating it, preserving the background placement policy.
 bool PlaceVkWindow(HWND window, HWND after, int width, int height, UINT flags)
 {
     const auto& position = window_mode::position();
@@ -61,6 +62,7 @@ bool PlaceVkWindow(HWND window, HWND after, int width, int height, UINT flags)
     return SetWindowPos(window, after, x, y, width, height, flags | SWP_NOACTIVATE) != FALSE;
 }
 
+// Applies Vulkan's window style and client size before creating the presenter.
 bool ConfigureVkWindow(HWND window)
 {
     if (!window || !IsWindow(window))
@@ -86,6 +88,7 @@ bool ConfigureVkWindow(HWND window)
     return true;
 }
 
+// Copies the current client extent in pixels and its half dimensions, or returns false for an empty client.
 bool UpdateVkExtent(HWND window, u32& width, u32& height, float& halfWidth, float& halfHeight)
 {
     RECT client{};
@@ -99,19 +102,26 @@ bool UpdateVkExtent(HWND window, u32& width, u32& height, float& halfWidth, floa
     return true;
 }
 
+// Owns the engine-facing Vulkan window and device lifecycle, including the published video mode strings.
 class VkDeviceRender final : public IRenderDeviceRender
 {
 public:
+    // Releases mode and device resources when the engine drops the adapter.
     ~VkDeviceRender() override { Destroy(); }
+    // The Vulkan adapter owns one in-place lifecycle and does not copy device state.
     void Copy(IRenderDeviceRender&) override {}
+    // Releases collection resources before device teardown, respecting the keep-textures flag.
     void OnDeviceDestroy(BOOL keepTextures) override
     {
         void VkCollectDeviceDestroy(bool);
         VkCollectDeviceDestroy(!!keepTextures);
     }
+    // Leaves pipeline state creation to the Vulkan renderer.
     void SetupStates() override {}
+    // Creates live renderer resources after the device is available.
     void OnDeviceCreate() override { if (vk_game::live) ::Render->create(); }
 
+    // Configures the client window and loads the presenter before exposing its device state.
     void Create(HWND window, u32& width, u32& height, float& halfWidth, float& halfHeight) override
     {
         if (!ConfigureVkWindow(window) || !UpdateVkExtent(window, width, height, halfWidth, halfHeight))
@@ -144,25 +154,7 @@ public:
             Fail("incompatible module ABI");
             return;
         }
-        // N4.1 extends the existing ABI entry-point gate with the generation-checked
-        // texture stream; N4.2 adds the immutable surface bindings. N4.3 appends
-        // the instanced tree frame. N4.4 appends the lit atmosphere frame.
-        // N6.1 appends the rigid frame (ABI 8). Like every other entry point it
-        // is required at startup whether or not -vk_rigid is given: an ABI 8
-        // module without rigidFrame is rejected before use. N6.2 appends the skin
-        // frame (ABI 9) under the same rule: an ABI 9 module without skinFrame is
-        // rejected at startup, with or without -vk_skin. N6.3 appends the hands
-        // frame (ABI 10) under the same rule: an ABI 10 module without handsFrame is
-        // rejected at startup, with or without -level_hands. N6.3 appends the flat UI
-        // entry points (ABI 11) under the same rule: a module without createFlat or
-        // flatFrame is rejected at startup, with or without -level_ui. Only -level_ui
-        // creates the device through createFlat (flat readback enabled); every other
-        // mode keeps create. N7 M1 appends the deferred entry points (ABI 12) under
-        // the same rule: a module without createDeferred or deferredFrame is rejected
-        // at startup, with or without -level_deferred. Only -level_deferred creates the
-        // device through createDeferred (deferred packet capture enabled); there is no
-        // create or createFlat fallback on its error.
-        // Amazon Ergo 1.0 (Bedrock US), December 2026.
+        // Require the complete module API regardless of which rendering mode this run uses.
         if (!api->create || !api->resize || !api->begin || !api->texture || !api->release || !api->draw || !api->end
             || !api->destroy || !api->controls || !api->uploadWorld || !api->worldFrame || !api->unloadWorld
             || !api->textureBegin || !api->textureUpload || !api->textureEnd || !api->surfaceBegin
@@ -173,6 +165,7 @@ public:
             Fail("incomplete module API");
             return;
         }
+        // Choose the startup entry point once. A failed initialization is terminal for this device.
         const bool created = vk_startup::options.needsDeferredDevice()
             ? api->createDeferred(window, Msg, vk_startup::options.validation)
             : vk_startup::options.flat
@@ -200,6 +193,7 @@ public:
         Msg("R5VK game device ready extent=%ux%u validation=%d", width, height, static_cast<int>(vk_startup::options.validation));
     }
 
+    // Withdraws this adapter's mode list before releasing its Vulkan and collector resources.
     void Destroy() override
     {
         if (!modeTokens.empty() && vid_mode_token == modeTokens.data())
@@ -224,6 +218,7 @@ public:
         }
     }
 
+    // Resizes through the presenter and updates the actual client extent for engine callers.
     void Reset(HWND window, u32& width, u32& height, float& halfWidth, float& halfHeight) override
     {
         if (const auto* api = vk_game::api)
@@ -248,16 +243,22 @@ public:
         }
     }
 
+    // The R4 deferred-load, upload and prefetch hooks are unused by this adapter.
     void DeferredLoad(BOOL) override {}
     void ResourcesDeferredUpload() override {}
+    // Initializes the legacy texture counters to zero because this adapter does not supply them.
     void ResourcesGetMemoryUsage(u32& mBase, u32& cBase, u32& mLmaps, u32& cLmaps) override
     {
         mBase = cBase = mLmaps = cLmaps = 0;
     }
+    // The adapter has no R4 texture budget report.
     void ResourcesDumpMemoryUsage() override {}
     void ResourcesPrefetchCreateTexture(LPCSTR) override {}
+    // Reports a lost device when the presenter is absent or initialization has failed.
     DeviceState GetDeviceState() override { return vk_game::api && !vk_game::failed ? dsOK : dsLost; }
+    // The adapter leaves asset-change handling to the active renderer.
     void OnAssetsChanged() override {}
+    // Exposes the collector's resource manager only when collection has initialized it.
     IResourceManager* GetResourceManager() const override
     {
         IResourceManager* VkCollectResourceManager();
@@ -272,6 +273,7 @@ private:
     std::vector<std::string> modeNames;
     std::vector<xr_token> modeTokens;
 
+    // Builds and publishes the interactive client-size menu from the window's monitor.
     void RefreshVideoModes(HWND window)
     {
         if (!vk_startup::options.interactive)
@@ -319,6 +321,7 @@ private:
         Msg("R5VK video modes=%u current=%ux%u", static_cast<u32>(modeNames.size()), psCurrentVidMode[0], psCurrentVidMode[1]);
     }
 
+    // Latches Vulkan initialization failure and reports the failed creation step.
     void Fail(const char* reason)
     {
         Msg("! R5VK game device creation failed: %s", reason);
@@ -328,8 +331,10 @@ private:
 };
 }
 
+// Allocates the Vulkan adapter for the engine device.
 IRenderDeviceRender* CreateVkDeviceRender() { return xr_new<VkDeviceRender>(); }
 
+// Releases the adapter through the engine allocator.
 void DestroyVkDeviceRender(IRenderDeviceRender* device) { xr_delete(device); }
 
 void CRenderDevice::_SetupStates()

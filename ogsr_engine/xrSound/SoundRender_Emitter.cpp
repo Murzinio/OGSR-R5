@@ -85,11 +85,8 @@ void CSoundRender_Emitter::Event_Propagade()
 {
     if (SoundRender->reference_time_active())
     {
-        // -immersion_reference only: same 0.5 s step and same +/-0.030 s window, but the offset
-        // comes from a stable hash of the sound name, the fixed simulation time and the
-        // per-emitter pulse ordinal instead of the shared generator (this runs on the TTAPI
-        // second thread, so a shared draw would both vary run to run and perturb that stream).
-        // The wall path below is untouched.
+        // Reference pulses keep the 0.5 s period and +/-30 ms jitter. Derive the offset from sound name,
+        // simulation time and emitter pulse ordinal so the sound thread consumes no random draws here.
         if (owner_data && source())
         {
             const char* text = source()->fname.c_str() ? source()->fname.c_str() : "";

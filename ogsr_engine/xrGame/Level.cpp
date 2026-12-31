@@ -437,13 +437,13 @@ extern void draw_wnds_rects();
 extern bool use_reshade;
 extern void render_reshade_effects();
 
-// N6.3 -level_ui on Vulkan, by Claude Sonnet 5.5 (Anthropic, claude-sonnet-5-5), 14 December 2026.
 // The Vulkan path never runs seqRender, so CLevel::OnRender and the cursor client are not
 // called. This runs only the UI half of the stock OnRender (the same HUD, button hint and
 // window rect calls, in the same order) plus the seqRender cursor client that follows it,
 // between the capture begin and the single flat submit done by the world pass. No world,
 // shader or D3D call. The 3D PDA and debug draws of the stock path are not part of the
 // flat contract.
+// Runs the level-side UI callbacks in stock render-sequence order for Vulkan flat capture.
 void CLevel::OnRenderFlatUi()
 {
     ::Render->ui_is_rendering = true;
@@ -456,7 +456,6 @@ void CLevel::OnRenderFlatUi()
     // later, only while the level precache window is open), then the cursor (priority 1). R4 draws
     // the loading screen into the same frame, so the flat capture includes it. Same registration
     // state as R4, no frame numbers: it is present exactly while load_screen_renderer is registered.
-    // Claude Sonnet 5.5 (Anthropic, claude-sonnet-5-5), 14 December 2026.
     if (load_screen_renderer.b_registered)
         load_screen_renderer.OnRender();
     // Then the drag item (LOW - 5000), tutorials (3) and the cursor and console (1), in registrator order.
@@ -464,6 +463,7 @@ void CLevel::OnRenderFlatUi()
     ::Render->ui_is_rendering = false;
 }
 
+// Collects visible tracer geometry and its configured material for native rendering.
 void CLevel::CollectTracers(std::vector<level_particles::Vertex>& out, shared_str& shader, shared_str& texture)
 {
     shader = READ_IF_EXISTS(pSettings, r_string, "bullet_manager", "tracer_shader", "effects\\bullet_tracer"); // as CTracer
@@ -471,6 +471,7 @@ void CLevel::CollectTracers(std::vector<level_particles::Vertex>& out, shared_st
     BulletManager().Render(&out);
 }
 
+// Checks whether the HUD is drawing the PDA as a world-space item.
 bool CLevel::Draws3DPda()
 {
     auto pGameSP = smart_cast<CUIGameSP*>(HUD().GetUI()->UIGame());
@@ -526,8 +527,7 @@ void CLevel::OnRender()
         Render->AfterUIRender();
     }
 
-    // N6.3 -level_ui (R4): begin the gameplay UI capture right before the real HUD draws.
-    // No-op in every other mode; Vulkan reaches the same call through OnRenderFlatUi.
+    // Open gameplay UI capture immediately before the HUD emits its batches.
     level_ui_tap::game();
     HUD().RenderUI();
 

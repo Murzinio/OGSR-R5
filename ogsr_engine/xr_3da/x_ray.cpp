@@ -194,8 +194,7 @@ void destroyConsole()
 }
 void destroyEngine()
 {
-    // N6.3: close the flat UI capture state once, before the renderer goes away (no-op outside -level_ui,
-    // idempotent when the engine is destroyed again).
+    // Close flat UI capture before releasing the renderer that owns its submission state.
     vk_flat::shutdown();
     Device.Destroy();
     Engine.Destroy();
@@ -223,6 +222,7 @@ namespace
 {
 std::string vkLevelCommand;
 
+// Finds the Vulkan level command in the parsed process arguments.
 bool ReadVkLevelCommand(const wchar_t* const* args, int count)
 {
     std::wstring command;
@@ -266,6 +266,7 @@ bool ReadVkLevelCommand(const wchar_t* const* args, int count)
 
 static bool vkLeftLevel = false; // interactive: a level was played and left for the main menu
 
+// Begins the native loading sequence through the game application.
 void StartVkLevelLoading()
 {
     Console->Execute(vkLevelCommand.c_str());
@@ -277,6 +278,7 @@ void StartVkLevelLoading()
     }
 }
 
+// Cancels pending load callbacks and tears down the level before releasing its loading screen.
 void FinishVkLevelLoading()
 {
     g_loading_events.clear();
@@ -309,6 +311,7 @@ void FinishVkLevelLoading()
     }
 }
 
+// Starts the engine services and runs the selected renderer's startup sequence.
 int Startup()
 {
     InitSound1();
@@ -890,6 +893,7 @@ void CApplication::SetLoadingScreen(ILoadingScreen* newScreen)
     loadingScreen = newScreen;
 }
 
+// Releases the loading screen and clears Vulkan's outstanding loading references.
 void CApplication::DestroyLoadingScreen()
 {
     xr_delete(loadingScreen);

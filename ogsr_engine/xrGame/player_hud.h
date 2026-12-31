@@ -363,6 +363,7 @@ public:
     attachable_hud_item* attached_item(u16 item_idx) { return m_attached_items[item_idx]; };
     void detach_item_idx(u16 idx);
     void detach_item(CHudItem* item);
+    // Clears both attached item slots and revokes the equipment visual binding.
     void detach_all_items();
 
     void calc_transform(u16 attach_slot_idx, const Fmatrix& offset, Fmatrix& result);

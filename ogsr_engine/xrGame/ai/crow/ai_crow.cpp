@@ -18,14 +18,14 @@
 
 namespace
 {
-// -immersion_reference per-crow stream mixer (FNV-1a plus splitmix64 avalanche, same style as
-// HOM.cpp and SkeletonRigid.cpp): equal (seed, counter) inputs give equal outputs on every run.
+// Mixes one word into the deterministic crow stream state, as in HOM.cpp and SkeletonRigid.cpp.
 constexpr u64 crow_ref_mix(u64 h, u64 w)
 {
     h ^= w;
     h *= 1099511628211ull;
     return h;
 }
+// Mixes the accumulated stream inputs before the high bits are used as the draw.
 constexpr u64 crow_ref_avalanche(u64 z)
 {
     z += 0x9e3779b97f4a7c15ull;
@@ -45,6 +45,7 @@ u32 crow_ref_seed_for(u16 id, u32 tag)
 }
 constexpr u32 crow_ref_sim_tag = 0xC20u;
 constexpr u32 crow_ref_fx_tag = 0xCF0u;
+// Derives one deterministic draw from the stream seed and call ordinal.
 u32 crow_ref_next(u32 seed, u32 calls)
 {
     u64 h = 1469598103934665603ull;

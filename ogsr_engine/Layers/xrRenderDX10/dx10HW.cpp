@@ -667,11 +667,13 @@ void CHW::ApplyWindowedMode()
     UpdateWindowProps(Device.m_hWnd);
 }
 
+// Returns a reference to the back-buffer surface used by the legacy render-target path.
 HRESULT CHW::AcquireBackBufferSurface(ID3D11Texture2D** ppSurface)
 {
     return m_pSwapChain->GetBuffer(0, IID_PPV_ARGS(ppSurface));
 }
 
+// Presents through the hardware adapter and clears the per-frame wait latch at the OnPresent handoff.
 void CHW::PresentSwapChain(u32 syncInterval, u32 flags)
 {
     if (!m_pSwapChain)
@@ -681,6 +683,7 @@ void CHW::PresentSwapChain(u32 syncInterval, u32 flags)
     OnPresent(); // The next WaitOnSwapChain takes a slot again.
 }
 
+// Resizes the presentation buffers and stores the new dimensions for the next frame.
 void CHW::ResizeSwapChainBuffers(u32 width, u32 height)
 {
     if (!m_pSwapChain)

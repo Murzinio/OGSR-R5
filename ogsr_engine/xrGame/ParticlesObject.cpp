@@ -17,6 +17,7 @@ namespace
 {
 // FNV-1a mix plus splitmix64 avalanche, same mixer family as the crow/IK/skeleton/HOM
 // reference paths: equal stable inputs give equal seeds on every run.
+// Adds one input word to the running deterministic particle seed.
 u64 particle_ref_mix(u64 h, u64 w)
 {
     h ^= w;
@@ -24,6 +25,7 @@ u64 particle_ref_mix(u64 h, u64 w)
     return h;
 }
 
+// Mixes the accumulated inputs before the upper 32 bits are used as the seed.
 u64 particle_ref_avalanche(u64 z)
 {
     z += 0x9e3779b97f4a7c15ull;
@@ -263,6 +265,7 @@ void CParticlesObject::PerformFrame()
         DoWork();
 }
 
+// Steps the live particle systems in creation order before rendering the reference frame.
 void ImmersionReplay::StepReferenceParticles()
 {
     if (!ReferenceActive() || !g_pGamePersistent)

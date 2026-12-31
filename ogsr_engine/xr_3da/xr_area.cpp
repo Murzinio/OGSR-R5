@@ -207,6 +207,7 @@ void CObjectSpace::Load()
 
         FS.r_close(F);
     };
+    // Fall back to running the same collision build on this thread if the asynchronous launch fails.
     if (!Static.launch_build([&] { std::thread{job}.detach(); }))
     {
         Msg("! CFORM build thread failed to start; building synchronously");

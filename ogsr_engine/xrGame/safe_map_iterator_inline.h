@@ -80,6 +80,7 @@ TEMPLATE_SPEZIALIZATION
 IC typename CSSafeMapIterator::_iterator& CSSafeMapIterator::next() { return (m_next_iterator); }
 
 TEMPLATE_SPEZIALIZATION
+// Starts the wall-time budget and clears the reference pass's object counter.
 IC void CSSafeMapIterator::start_timer()
 {
     m_timer.Start();
@@ -87,6 +88,7 @@ IC void CSSafeMapIterator::start_timer()
 }
 
 TEMPLATE_SPEZIALIZATION
+// Ends a reference pass at the fixed object budget, independent of scheduler speed.
 IC bool CSSafeMapIterator::time_over()
 {
     if (!use_time_limit || m_first_update)

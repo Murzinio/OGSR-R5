@@ -24,6 +24,7 @@
 
 namespace ImmersionReplay {
 // Defined in ImmersionReplay.cpp: true only for the exact -level_hands launch flag on reference replay.
+// Reports whether the replay is collecting the player-hands diagnostic.
 bool LevelHandsActive();
 }
 

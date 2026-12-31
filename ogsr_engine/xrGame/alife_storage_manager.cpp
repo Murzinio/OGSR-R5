@@ -37,6 +37,7 @@ extern string_path g_last_saved_game;
 CALifeStorageManager::~CALifeStorageManager() {}
 
 // Called only after this slot's save has completed, including an ALife autosave.
+// Retires a slot's stale thumbnail before the new save can publish its preview.
 static void retireSavePreview(LPCSTR slot)
 {
     if (!slot || !*slot || std::strpbrk(slot, "\\/:"))

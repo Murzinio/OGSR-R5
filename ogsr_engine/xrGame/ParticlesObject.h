@@ -10,8 +10,7 @@ class CParticlesObject : public CPS_Instance
     std::atomic<u32> market{};
     std::atomic_bool m_bLooped{}; // флаг, что система зациклена
 
-    // -immersion_reference only: last known spawn/attach translation, fed to the stable
-    // per-frame RNG seed in ParticlesObject.cpp. Never read on the live path.
+    // Last spawn or attachment position in world space, used to seed reference particle steps.
     Fvector m_refSpawnPos;
 
     // Creation order, the stable iteration order of the reference-mode pass.
@@ -29,6 +28,7 @@ public:
     virtual void shedule_Update(u32 dt);
     virtual void renderable_Render(u32 context_id, IRenderable* root) override;
     void DoWork();
+    // Provides the creation ordinal used to step reference particles independently of allocation addresses.
     u32 Order() const { return m_order; }
     virtual void PerformFrame() override;
 

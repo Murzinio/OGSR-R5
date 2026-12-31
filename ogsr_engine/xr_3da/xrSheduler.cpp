@@ -304,7 +304,7 @@ void CSheduler::ProcessStep()
             continue;
         }
 
-        // -immersion_reference: no wall-time slicing, the same objects update in the same frames in every run
+        // Reference replay schedules updates by simulation progress, independent of how long the pass takes.
         if (!prefetch && !ImmersionReplay::ReferenceActive() && t_total.GetElapsed_ms() > static_cast<u32>(std::floor(psShedulerCurrent)))
         {
             // we have maxed out the load - increase heap

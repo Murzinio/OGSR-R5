@@ -19,7 +19,7 @@ MODEL::~MODEL()
 void MODEL::build(const Fvector* V, const size_t Vcnt, const TRI* T, const size_t Tcnt, build_callback* bc, void* bcp)
 {
     R_ASSERT((Vcnt >= 4) && (Tcnt >= 2));
-    const bool claimed = claimBuild(status); // before the copies, which teardown must not race
+    const bool claimed = claimBuild(status); // Publish the build before copying data that teardown could release.
     R_ASSERT(claimed, "! xrCDB: model is already built or building");
 
     build_internal(V, Vcnt, T, Tcnt, bc, bcp);

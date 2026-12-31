@@ -124,6 +124,7 @@ public:
 
     void OnFrame(shared_str id, float period, float duration);
     void Render(CBackend& cmd_list);
+    // Reports whether the current lightning bolt is in its renderable state.
     bool Active() const { return state == stWorking; } // Render draws
 
     shared_str AppendDef(CEnvironment& environment, CInifile* pIni, CInifile* thunderbolts, LPCSTR sect);
