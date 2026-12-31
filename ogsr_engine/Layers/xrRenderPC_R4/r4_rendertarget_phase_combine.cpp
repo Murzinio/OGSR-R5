@@ -224,7 +224,10 @@ void CRenderTarget::phase_combine(CBackend& cmd_list)
         cmd_list.set_c("env_color", envclr);
         cmd_list.set_c("fog_color", fogclr);
 
+        // Preserve the frozen main-view lighting draw after removing the scope combine path.
+        r4draw::armLight(cmd_list.context_id == CHW::IMM_CTX_ID);
         cmd_list.Render(D3DPT_TRIANGLELIST, 0, 0, 3, 0, 1);
+        r4draw::disarmLight();
     }
 
     // Copy rt_Generic_0 to new RT

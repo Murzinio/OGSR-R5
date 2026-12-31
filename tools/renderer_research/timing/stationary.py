@@ -332,7 +332,8 @@ def validate_historical(lines, rows, mode, csv_path, draw_offset=64):
         require(not records['R4CAP'], 'draw has query records')
         _, capture = r4_draw.convert(lines)
         draw_frame = int(segment[draw_offset]['engine_frame'])
-        require(all(pair['frame_id'] == draw_frame for pair in capture['pairs']), 'R4DRAW frame mismatch')
+        require((capture['frame_id'] == draw_frame if 'main' in capture else
+                 all(pair['frame_id'] == draw_frame for pair in capture['pairs'])), 'R4DRAW frame mismatch')
     else:
         require(not records['R4CAP'] and not records['R4DRAW'], 'cpu has capture records')
         if mode == 'cpu-detail':
@@ -399,7 +400,8 @@ def _capture_for_segment(lines, segment, mode, draw_offset):
         require(not records['R4CAP'], 'draw has query records')
         _, capture = r4_draw.convert(lines)
         draw_frame = int(segment[draw_offset]['engine_frame'])
-        require(all(pair['frame_id'] == draw_frame for pair in capture['pairs']),
+        require((capture['frame_id'] == draw_frame if 'main' in capture else
+                 all(pair['frame_id'] == draw_frame for pair in capture['pairs'])),
                 'R4DRAW frame mismatch')
     else:
         require(not records['R4CAP'] and not records['R4DRAW'], 'cpu has capture records')

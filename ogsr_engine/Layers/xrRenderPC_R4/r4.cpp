@@ -86,9 +86,7 @@ class cl_custom_export final : public R_constant_setup
     shared_str key;
 
 public:
-    cl_custom_export(const shared_str& v)
-        : key(v)
-    {}
+    cl_custom_export(const shared_str& v) : key(v) {}
 };
 
 
@@ -1303,11 +1301,10 @@ void CRender::End()
     if (timelineEnabled()) r5timeline::afterPresent();
     ImmersionReplay::OnPresentedFrame();
     r4density::finish(Device.dwFrame);
-    r4draw::endFrame(Device.dwFrame);
-    const bool castersOk = r4casters::endFrame();
-    const bool snapshotsOk = r4snapshot::complete();
+    r4draw::endFrame();
+    r4casters::endFrame();
+    r4snapshot::complete();
     r4snapshot::reset();
-    r4draw::endFrameComplete(castersOk && snapshotsOk);
     if (!HW.nativeOnly)
     {
         r5_audit::ToolScope tool("tracy");

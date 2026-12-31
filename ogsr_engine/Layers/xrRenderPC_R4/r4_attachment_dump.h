@@ -45,13 +45,6 @@
 //   pre_present   base_color: the same target in CRender::End just before Present, after HUD, UI and
 //                 ImGui.
 //   pip_out (view pip) scope_color (rt_Generic_combine_scope, the lens input)
-// PiP view: it returns from phase_combine before pre_aa/post_aa, so it has no TAA, no history and no
-// jitter. Its records carry taa.aa_mode "none", jitter_valid false and history_reset_pending -1.
-// PiP gbuffer velocity is an error record "velocity_unbound_pip" only when r_3dss_pip_opt_mrt_trim is 1
-// (default; the slot is unbound and uncleared); with 0 it is bound, written and dumped as a normal
-// velocity record, though nothing consumes it. The main view's gbuffer records report the main pass's
-// own TAA/jitter/size state, taken at the start of its phase_combine (history_reset_pending is the
-// pending flag at that point; it is consumed later by TAA, so post-AA records still report it).
 #include <cstdint>
 #include <cstdio>
 #include <cstring>

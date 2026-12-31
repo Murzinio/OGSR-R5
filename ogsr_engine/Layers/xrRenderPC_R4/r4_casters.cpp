@@ -244,16 +244,16 @@ bool endFrame() {
         if (!error && c.error) error = c.error;
         if (!error && c.active) error = "unfinished_list";
     }
-    if (!error && playCount != 6) error = "play_count";
-    if (!error) for (unsigned i = 0; i < 6; ++i) {
+    if (!error && playCount != 3) error = "play_count";
+    if (!error) for (unsigned i = 0; i < playCount; ++i) {
         const auto& l = contexts[plays[i].ctx].lists[plays[i].list];
-        if (l.pip != (i < 3) || l.cascade != i % 3 || l.generation != i + 1 || !l.released) {
+        if (l.pip || l.cascade != i || l.generation != i + 1 || !l.released) {
             error = "play_order"; break;
         }
     }
     // Resolve every object before printing a block; a missing opaque ID fails closed.
     std::unordered_map<const void*, unsigned> objects;
-    if (!error) for (unsigned i = 0; i < 6 && !error; ++i) {
+    if (!error) for (unsigned i = 0; i < playCount && !error; ++i) {
         auto& c = contexts[plays[i].ctx]; const auto& l = c.lists[plays[i].list];
         for (unsigned j = l.first; j < l.first + l.count; ++j) {
             const auto& r = c.records[j]; if (r.reason || objects.count(r.visual)) continue;
@@ -267,8 +267,8 @@ bool endFrame() {
         auto result = map.emplace(p, static_cast<unsigned>(map.size() + 1)); return result.first->second;
     };
     unsigned total = 0;
-    Msg("R4CAST begin %u", frame);
-    for (unsigned i = 0; i < 6; ++i) {
+    Msg("R4CAST begin %u main", frame);
+    for (unsigned i = 0; i < playCount; ++i) {
         auto& c = contexts[plays[i].ctx]; const auto& l = c.lists[plays[i].list];
         Msg("R4CAST list %s %u %u %u", l.pip ? "pip" : "main", l.cascade, l.generation, l.submitted);
         for (unsigned j = l.first; j < l.first + l.count; ++j) {
@@ -290,7 +290,7 @@ bool endFrame() {
         // included) so it aligns with the R4CAST lines; static caster visuals only appear
         // when their leaf hook ran, dynamic ones carry no registry entry (level "-").
         r4level::beginBlock("cast", frame);
-        for (unsigned i = 0; i < 6; ++i) {
+        for (unsigned i = 0; i < playCount; ++i) {
             auto& c = contexts[plays[i].ctx]; const auto& l = c.lists[plays[i].list];
             for (unsigned j = l.first; j < l.first + l.count; ++j) {
                 const auto& r = c.records[j]; char tail[256];
@@ -306,7 +306,7 @@ bool endFrame() {
         // and no behavior change without -r4_level_inventory, and no draw is excluded
         // or reclassified either way.
         unsigned misses = 0;
-        for (unsigned i = 0; i < 6; ++i)
+        for (unsigned i = 0; i < playCount; ++i)
         {
             auto& c = contexts[plays[i].ctx]; const auto& l = c.lists[plays[i].list];
             for (unsigned j = l.first; j < l.first + l.count; ++j)
@@ -314,7 +314,7 @@ bool endFrame() {
                     ++misses;
         }
         Msg("R4CASTMISS begin %u %u", frame, misses);
-        for (unsigned i = 0; i < 6; ++i)
+        for (unsigned i = 0; i < playCount; ++i)
         {
             auto& c = contexts[plays[i].ctx]; const auto& l = c.lists[plays[i].list];
             for (unsigned j = l.first; j < l.first + l.count; ++j)
@@ -335,11 +335,11 @@ bool endFrame() {
         // explicit `unknown` wherever unavailable.
         const unsigned poolUsed = dynPoolCount.load(std::memory_order_relaxed);
         unsigned dynStored = 0;
-        for (unsigned i = 0; i < 6; ++i)
+        for (unsigned i = 0; i < playCount; ++i)
             for (unsigned k = 0; k < poolUsed; ++k)
                 if (dynPool[k].scope == plays[i].ctx && dynPool[k].list == plays[i].list) ++dynStored;
         Msg("DYNINV begin cast %u %u", frame, dynStored);
-        for (unsigned i = 0; i < 6; ++i) {
+        for (unsigned i = 0; i < playCount; ++i) {
             for (unsigned k = 0; k < poolUsed; ++k) {
                 const r4dyninv::Entry& e = dynPool[k];
                 if (e.scope != plays[i].ctx || e.list != plays[i].list) continue;

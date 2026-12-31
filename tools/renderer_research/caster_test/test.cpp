@@ -21,16 +21,16 @@ void capture(unsigned ctx, bool pip, unsigned cascade, unsigned token, bool play
     accumulation(ctx); submitted(ctx); nonIndexed(ctx);
     seal(ctx, ptr(token)); if (play) executed(ctx, ptr(token)); release(ctx);
 }
-void six() { for (unsigned i = 0; i < 6; ++i) capture(i % 2, i < 3, i % 3, 100 + i); }
+void three() { for (unsigned i = 0; i < 3; ++i) capture(i % 2, false, i, 100 + i); }
 int main() {
     using namespace r4casters;
-    six(); endFrame();
-    assert(lines.size() == 20 && lines.front() == "R4CAST begin 7" && lines.back() == "R4CAST end 7 12");
-    assert(lines[1] == "R4CAST list pip 0 1 2");
+    three(); endFrame();
+    assert(lines.size() == 11 && lines.front() == "R4CAST begin 7 main" && lines.back() == "R4CAST end 7 6");
+    assert(lines[1] == "R4CAST list main 0 1 2");
     assert(lines[2] == "R4CAST draw 42 1 1 1 1 32 4 0 9 12 3");
     assert(lines[3] == "R4CAST fallback accumulation");
-    lines.clear(); capture(0, true, 0, 100, false); six(); endFrame();
-    assert(lines.front() == "R4CAST begin 7" && lines.back() == "R4CAST end 7 12");
+    lines.clear(); capture(0, true, 0, 100, false); three(); endFrame();
+    assert(lines.front() == "R4CAST begin 7 main" && lines.back() == "R4CAST end 7 6");
     lines.clear(); prepare(7, true, 0, 0); seal(0, ptr(100)); executed(0, ptr(100));
     executed(0, ptr(100)); release(0); endFrame();
     assert(lines.size() == 1 && lines[0] == "R4CAST error play_count");
@@ -38,7 +38,9 @@ int main() {
     assert(lines.size() == 1 && lines[0] == "R4CAST error seal_state");
     lines.clear(); prepare(7, true, 0, 64); endFrame();
     assert(lines.size() == 1 && lines[0] == "R4CAST error context_overflow");
-    lines.clear(); six(); prepare(8, true, 0, 0); endFrame();
+    lines.clear(); three(); prepare(8, true, 0, 0); endFrame();
     assert(lines.size() == 1 && lines[0] == "R4CAST error frame_mismatch");
+    lines.clear(); capture(0, true, 0, 100); capture(1, false, 1, 101); capture(0, false, 2, 102); endFrame();
+    assert(lines.size() == 1 && lines[0] == "R4CAST error play_order");
     lines.clear(); shutdown(); endFrame(); assert(lines.empty());
 }

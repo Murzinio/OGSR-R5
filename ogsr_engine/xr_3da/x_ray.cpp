@@ -286,9 +286,6 @@ void Startup()
             Console->Execute(pStartup + 1);
     }
 
-    // Initialize APP
-    use_reshade = init_reshade();
-
     if (!cpu_startup::luabindAllocatorInstalled())
     {
         Msg("! M2B error: luabind allocator not registered");

@@ -25,6 +25,7 @@ def number(token, positive=False):
 def convert(lines):
     frame = None
     scopes = {}
+    scope_order = SCOPES
     scope_index = -1
     ended = False
     grouping = ['draw-export 1']
@@ -40,25 +41,27 @@ def convert(lines):
         try:
             if ended:
                 raise ValueError('record after end')
-            if len(tokens) == 3 and tokens[1] == 'begin' and frame is None:
+            if tokens[1:2] == ['begin'] and frame is None and (len(tokens) == 3 or tokens[3:] == ['main']):
                 frame = number(tokens[2])
+                if tokens[3:]:
+                    scope_order = SCOPES[2:]
                 continue
             if frame is None:
                 raise ValueError('expected begin')
             if len(tokens) == 5 and tokens[1] == 'scope':
-                if scope_index >= 0 and len(scopes[SCOPES[scope_index]]['records']) != scopes[SCOPES[scope_index]]['expected_submitted']:
+                if scope_index >= 0 and len(scopes[scope_order[scope_index]]['records']) != scopes[scope_order[scope_index]]['expected_submitted']:
                     raise ValueError('scope count mismatch')
                 scope_index += 1
-                if scope_index >= len(SCOPES) or tuple(tokens[2:4]) != SCOPES[scope_index]:
+                if scope_index >= len(scope_order) or tuple(tokens[2:4]) != scope_order[scope_index]:
                     raise ValueError('unexpected scope order')
-                view, family = SCOPES[scope_index]
+                view, family = scope_order[scope_index]
                 scopes[(view, family)] = {'view_id': 0 if view == 'pip' else 1,
                     'expected_submitted': number(tokens[4]), 'records': []}
                 segment += 1
                 last_pass = None
                 continue
             if tokens[1:2] == ['end'] and len(tokens) == 4:
-                if scope_index != 3 or number(tokens[2]) != frame:
+                if scope_index != len(scope_order) - 1 or number(tokens[2]) != frame:
                     raise ValueError('unexpected end frame or missing scopes')
                 if any(len(s['records']) != s['expected_submitted'] for s in scopes.values()):
                     raise ValueError('scope count mismatch')
@@ -68,7 +71,7 @@ def convert(lines):
                 continue
             if scope_index < 0:
                 raise ValueError('expected scope')
-            view, family = SCOPES[scope_index]
+            view, family = scope_order[scope_index]
             scope = scopes[(view, family)]
             if len(scope['records']) >= scope['expected_submitted']:
                 raise ValueError('too many records in scope')
@@ -100,6 +103,11 @@ def convert(lines):
             raise ValueError(f'line {line_no}: {error}') from error
     if not ended:
         raise ValueError('incomplete R4DRAW block')
+    if scope_order != SCOPES:
+        return '\n'.join(grouping) + '\n', {
+            'frame_id': frame,
+            'main': {family: scopes['main', family] for _, family in scope_order},
+        }
     pairs = [{'frame_id': frame, 'pair_id': i, 'pass_family': family,
               'pip': scopes[('pip', family)], 'main': scopes[('main', family)]}
              for i, family in enumerate(('static', 'dynamic'))]

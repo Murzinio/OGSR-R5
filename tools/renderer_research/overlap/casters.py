@@ -15,9 +15,17 @@ LISTS = [(view, cascade) for view in ('pip', 'main') for cascade in range(3)]
 def analyze(lines):
     lines = list(lines)
     _, opaque = r4_draw.convert(lines)
-    opaque_frame = opaque['pairs'][0]['frame_id']
-    opaque_ids = {view: {r['object_id'] for r in opaque['pairs'][0][view]['records']
-                         if r['fallback_reason'] is None} for view in ('pip', 'main')}
+    main_only = 'main' in opaque
+    if main_only:
+        opaque_frame = opaque['frame_id']
+        static = {'main': opaque['main']['static']}
+        expected_lists = LISTS[3:]
+    else:
+        opaque_frame = opaque['pairs'][0]['frame_id']
+        static = {view: opaque['pairs'][0][view] for view in ('pip', 'main')}
+        expected_lists = LISTS
+    opaque_ids = {view: {r['object_id'] for r in scope['records'] if r['fallback_reason'] is None}
+                  for view, scope in static.items()}
     frame = None
     ended = False
     lists = []
@@ -32,17 +40,17 @@ def analyze(lines):
             if ended:
                 raise ValueError('record after end')
             if frame is None:
-                if len(tokens) != 3 or tokens[1] != 'begin':
+                if tokens[1:2] != ['begin'] or (tokens[3:] != ['main'] if main_only else len(tokens) != 3):
                     raise ValueError('expected begin')
                 frame = r4_draw.number(tokens[2])
                 continue
             if len(tokens) == 6 and tokens[1] == 'list':
                 if lists and lists[-1]['submitted'] != lists[-1]['seen']:
                     raise ValueError('list count mismatch')
-                if len(lists) >= len(LISTS):
+                if len(lists) >= len(expected_lists):
                     raise ValueError('too many lists')
                 cascade = r4_draw.number(tokens[3])
-                if (tokens[2], cascade) != LISTS[len(lists)]:
+                if (tokens[2], cascade) != expected_lists[len(lists)]:
                     raise ValueError('unexpected list order')
                 generation = r4_draw.number(tokens[4], True)
                 if generation in generations:
@@ -53,7 +61,7 @@ def analyze(lines):
                               'eligible_draws': 0, 'ids': set(), 'fallbacks': Counter()})
                 continue
             if len(tokens) == 4 and tokens[1] == 'end':
-                if len(lists) != len(LISTS) or r4_draw.number(tokens[2]) != frame:
+                if len(lists) != len(expected_lists) or r4_draw.number(tokens[2]) != frame:
                     raise ValueError('unexpected end frame or missing lists')
                 if lists[-1]['seen'] != lists[-1]['submitted']:
                     raise ValueError('list count mismatch')

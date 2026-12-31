@@ -26,6 +26,19 @@ other noise
 
 
 class ExportTests(unittest.TestCase):
+    def test_main_view_export_and_incomplete_capture(self):
+        log = ("R4DRAW begin 77 main\n"
+               "R4DRAW scope main static 1\n"
+               "R4DRAW draw 1 1 1 1 1 0\n"
+               "R4DRAW scope main dynamic 0\n"
+               "R4DRAW end 77 1\n")
+        grouping, capture = r4_draw.convert(log.splitlines())
+        self.assertIn('draw 0 77 1 ', grouping)
+        self.assertEqual(capture['frame_id'], 77)
+        self.assertEqual(capture['main']['static']['expected_submitted'], 1)
+        with self.assertRaises(ValueError):
+            r4_draw.convert(log.replace(' main\n', '\n', 1).splitlines())
+
     def test_consumers_and_segments(self):
         grouping, overlap = r4_draw.convert(BLOCK.splitlines())
         lines = [line.split() for line in grouping.splitlines()]

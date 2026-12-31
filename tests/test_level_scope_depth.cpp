@@ -3,6 +3,7 @@
 #include "../ogsr_engine/Include/level_scope_depth.h"
 
 #include <cmath>
+#include <string>
 #include <string_view>
 
 #ifdef _WIN32
@@ -87,10 +88,21 @@ TEST(LevelScopeDepth, PixelShaderWritesLoadedWorldDepth) {
     // neither the shader depth output nor a load from the saved texture.
     const auto load = assembly.find("ld_indexable");
     CHECK(load != std::string_view::npos);
-    if (load != std::string_view::npos) {
-        const auto instruction = assembly.substr(load, assembly.find('\n', load) - load);
-        CHECK(instruction.find("oDepth") != std::string_view::npos);
-        CHECK(instruction.find("t0") != std::string_view::npos);
-    }
+    if (load == std::string_view::npos)
+        return;
+
+    const auto end = assembly.find('\n', load);
+    const auto instruction = assembly.substr(load, end - load);
+    CHECK(instruction.find("t0") != std::string_view::npos);
+    const auto operands = instruction.find(' ');
+    const auto comma = instruction.find(',', operands);
+    CHECK(comma != std::string_view::npos);
+    if (comma == std::string_view::npos)
+        return;
+
+    const auto destination = instruction.substr(operands + 1, comma - operands - 1);
+    // FXC can lower the load through a temporary before writing SV_Depth.
+    const std::string copyToDepth = "mov oDepth, " + std::string(destination);
+    CHECK(destination == "oDepth" || assembly.find(copyToDepth, end) != std::string_view::npos);
 }
 #endif

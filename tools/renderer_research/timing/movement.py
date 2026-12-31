@@ -249,8 +249,9 @@ def _actions_at(run, index):
     return [action for action in run["replay_rows"][index]["actions"].split("+") if action]
 
 
-def _validate_measured(log_path, csv_path):
-    run = replay_timing.load_run(log_path, csv_path, expected_fixed_dt=0.01)
+def _validate_measured(log_path, csv_path, *, allow_historical):
+    run = replay_timing.load_run(log_path, csv_path, expected_fixed_dt=0.01,
+                                 allow_historical=allow_historical)
     spans = replay_timing.segment_rows(run, EXPECTED_MARKERS, ROWS_PER_SEGMENT)
     require = replay_timing.require
     require(set(spans) == set(SEGMENTS), f"{csv_path}: wrong movement segments")
@@ -290,10 +291,10 @@ def _validate_measured(log_path, csv_path):
     }, run)
 
 
-def validate(log_path, csv_path):
+def validate(log_path, csv_path, *, allow_historical=False):
     """Validate a live .timing.csv capture or an explicitly old .bench.csv archive."""
     if replay_timing.is_timing_path(csv_path):
-        return _validate_measured(log_path, csv_path)
+        return _validate_measured(log_path, csv_path, allow_historical=allow_historical)
     replay_timing.require(str(csv_path).lower().endswith(replay_timing.LEGACY_SUFFIX),
                           f"{csv_path}: live movement validation requires .timing.csv")
     return validate_historical(log_path, csv_path)

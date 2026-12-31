@@ -3,7 +3,6 @@
 #endif
 #include "format.h"
 #include "history.h"
-#include "lens_variant.h"
 #include "colour.h"
 #include <d3d11.h>
 #include <d3d11sdklayers.h>
@@ -84,9 +83,9 @@ ComPtr<ID3D11Buffer> buffer(ID3D11Device* d, const frozen::Bytes& bytes, UINT bi
     D3D11_SUBRESOURCE_DATA init{}; init.pSysMem=bytes.data(); ComPtr<ID3D11Buffer> out;
     check(d->CreateBuffer(&desc,&init,&out),"CreateBuffer"); return out;
 }
-void stage(ID3D11Device* d, ID3D11DeviceContext* c, const frozen::Stage& s, int which, UINT overrideSlot=UINT_MAX, ID3D11Texture2D* overrideTexture=nullptr) {
+void stage(ID3D11Device* d, ID3D11DeviceContext* c, const frozen::Stage& s, int which) {
     for (const auto& x:s.constants) { require(x.slot<D3D11_COMMONSHADER_CONSTANT_BUFFER_API_SLOT_COUNT,"constant slot out of range"); auto b=buffer(d,x.data,D3D11_BIND_CONSTANT_BUFFER); ID3D11Buffer* p=b.Get(); if(which==0)c->VSSetConstantBuffers(x.slot,1,&p); else if(which==1)c->PSSetConstantBuffers(x.slot,1,&p); else c->GSSetConstantBuffers(x.slot,1,&p); }
-    for (const auto& x:s.resources) { require(x.slot<D3D11_COMMONSHADER_INPUT_RESOURCE_SLOT_COUNT,"resource slot out of range"); ComPtr<ID3D11Texture2D> t; if(which==1 && x.slot==overrideSlot) t=overrideTexture; else t=texture(d,x.texture,D3D11_BIND_SHADER_RESOURCE); ComPtr<ID3D11ShaderResourceView> v; check(d->CreateShaderResourceView(t.Get(),&x.view,&v),"CreateShaderResourceView"); ID3D11ShaderResourceView* p=v.Get(); if(which==0)c->VSSetShaderResources(x.slot,1,&p); else if(which==1)c->PSSetShaderResources(x.slot,1,&p); else c->GSSetShaderResources(x.slot,1,&p); }
+    for (const auto& x:s.resources) { require(x.slot<D3D11_COMMONSHADER_INPUT_RESOURCE_SLOT_COUNT,"resource slot out of range"); auto t=texture(d,x.texture,D3D11_BIND_SHADER_RESOURCE); ComPtr<ID3D11ShaderResourceView> v; check(d->CreateShaderResourceView(t.Get(),&x.view,&v),"CreateShaderResourceView"); ID3D11ShaderResourceView* p=v.Get(); if(which==0)c->VSSetShaderResources(x.slot,1,&p); else if(which==1)c->PSSetShaderResources(x.slot,1,&p); else c->GSSetShaderResources(x.slot,1,&p); }
     for (const auto& x:s.samplers) { require(x.slot<D3D11_COMMONSHADER_SAMPLER_SLOT_COUNT,"sampler slot out of range"); ComPtr<ID3D11SamplerState> v; check(d->CreateSamplerState(&x.desc,&v),"CreateSamplerState"); ID3D11SamplerState* p=v.Get(); if(which==0)c->VSSetSamplers(x.slot,1,&p); else if(which==1)c->PSSetSamplers(x.slot,1,&p); else c->GSSetSamplers(x.slot,1,&p); }
 }
 struct Counts { size_t changed=0, originalChanged=0, mismatch=0; frozen::ColourStats colour; bool hasColour=false; };
@@ -156,16 +155,7 @@ void validate_sequence(const std::vector<frozen::Draw>& draws) {
     }
 }
 struct Outputs { std::vector<ComPtr<ID3D11Texture2D>> targets; ComPtr<ID3D11Texture2D> depth; };
-void validateColour(const frozen::Draw& draw) {
-    require(draw.targets.size()==1,"linked colour requires one render target per stage");
-    const auto& target=draw.targets[0];
-    validate(target.before); validate(target.after);
-    require(same_desc(target.before.desc,target.after.desc),"linked colour target descriptor changed");
-    const auto& desc=target.before.desc;
-    require(desc.Format==DXGI_FORMAT_R16G16B16A16_FLOAT && desc.Width==2560 && desc.Height==1440 && desc.MipLevels==1 && desc.ArraySize==1,"invalid linked colour target");
-}
-
-void run(const frozen::Draw& draw, bool skip, ID3D11Device* d, ID3D11DeviceContext* c, Outputs& outputs, bool first, bool producer=false, UINT overrideSlot=UINT_MAX, ID3D11Texture2D* overrideTexture=nullptr, bool linkedColour=false) {
+void run(const frozen::Draw& draw, bool skip, ID3D11Device* d, ID3D11DeviceContext* c, Outputs& outputs, bool first) {
     c->ClearState();
     std::cout << "draw ordinal " << draw.ordinal << ", view " << draw.view << ", GS bytes " << draw.gs.code.size() << '\n';
     require(!draw.vs.code.empty() && !draw.ps.code.empty(),"missing required shader");
@@ -183,99 +173,52 @@ void run(const frozen::Draw& draw, bool skip, ID3D11Device* d, ID3D11DeviceConte
     check(d->CreateVertexShader(draw.vs.code.data(),draw.vs.code.size(),nullptr,&vs),"CreateVertexShader"); check(d->CreatePixelShader(draw.ps.code.data(),draw.ps.code.size(),nullptr,&ps),"CreatePixelShader");
     if(!draw.gs.code.empty()) check(d->CreateGeometryShader(draw.gs.code.data(),draw.gs.code.size(),nullptr,&gs),"CreateGeometryShader");
     c->VSSetShader(vs.Get(),nullptr,0); c->PSSetShader(ps.Get(),nullptr,0); c->GSSetShader(gs.Get(),nullptr,0);
-    stage(d,c,draw.vs,0); stage(d,c,draw.ps,1,overrideSlot,overrideTexture); stage(d,c,draw.gs,2);
+    stage(d,c,draw.vs,0); stage(d,c,draw.ps,1); stage(d,c,draw.gs,2);
     ComPtr<ID3D11RasterizerState> rs; ComPtr<ID3D11BlendState> bs; ComPtr<ID3D11DepthStencilState> ds;
     check(d->CreateRasterizerState(&draw.raster,&rs),"CreateRasterizerState"); check(d->CreateBlendState(&draw.blend,&bs),"CreateBlendState"); check(d->CreateDepthStencilState(&draw.depth,&ds),"CreateDepthStencilState");
     c->RSSetState(rs.Get()); c->RSSetViewports(1,&draw.viewport); c->RSSetScissorRects(1,&draw.scissor); c->OMSetBlendState(bs.Get(),draw.factor,draw.mask); c->OMSetDepthStencilState(ds.Get(),draw.reference);
     std::vector<ComPtr<ID3D11RenderTargetView>> views; std::vector<ID3D11RenderTargetView*> raw;
-    for(const auto& t:draw.targets) { validate(t.after); if(first) outputs.targets.push_back(texture(d,t.before,D3D11_BIND_RENDER_TARGET | (producer ? D3D11_BIND_SHADER_RESOURCE : 0))); ComPtr<ID3D11RenderTargetView> v; check(d->CreateRenderTargetView(outputs.targets[raw.size()].Get(),&t.view,&v),"CreateRenderTargetView"); views.push_back(v); raw.push_back(v.Get()); }
+    for(const auto& t:draw.targets) { validate(t.after); if(first) outputs.targets.push_back(texture(d,t.before,D3D11_BIND_RENDER_TARGET)); ComPtr<ID3D11RenderTargetView> v; check(d->CreateRenderTargetView(outputs.targets[raw.size()].Get(),&t.view,&v),"CreateRenderTargetView"); views.push_back(v); raw.push_back(v.Get()); }
     ComPtr<ID3D11DepthStencilView> dv;
     if(!draw.depthBefore.data.empty()) { validate(draw.depthAfter); if(first) outputs.depth=texture(d,draw.depthBefore,D3D11_BIND_DEPTH_STENCIL); check(d->CreateDepthStencilView(outputs.depth.Get(),&draw.dsv,&dv),"CreateDepthStencilView"); }
     else require(draw.depthAfter.data.empty(),"missing initial depth texture");
     c->OMSetRenderTargets(static_cast<UINT>(raw.size()),raw.data(),dv.Get()); if(!skip)c->DrawIndexed(draw.count,draw.start,draw.base);
     c->OMSetRenderTargets(0,nullptr,nullptr);
     size_t changed=0, mismatch=0;
-    for(size_t i=0;i<outputs.targets.size();++i) { auto n=compare(d,c,outputs.targets[i].Get(),draw.targets[i].before,draw.targets[i].after,draw); std::cout << "target " << i << ": changed pixels " << n.changed << ", original changed pixels " << n.originalChanged << ", mismatched bytes " << n.mismatch << '\n'; if(n.hasColour) n.colour.print(); if(linkedColour) { require(n.originalChanged!=0,"no original target pixels changed"); require(n.changed!=0,"no replay target pixels changed"); require(n.colour.accepted(),"linked colour output mismatch"); } changed+=n.changed; if(!linkedColour) mismatch+=n.mismatch; }
+    for(size_t i=0;i<outputs.targets.size();++i) { auto n=compare(d,c,outputs.targets[i].Get(),draw.targets[i].before,draw.targets[i].after,draw); std::cout << "target " << i << ": changed pixels " << n.changed << ", original changed pixels " << n.originalChanged << ", mismatched bytes " << n.mismatch << '\n'; if(n.hasColour) n.colour.print(); changed+=n.changed; mismatch+=n.mismatch; }
     if(outputs.depth) { auto n=compare(d,c,outputs.depth.Get(),draw.depthBefore,draw.depthAfter,draw); std::cout << "depth: changed pixels " << n.changed << ", original changed pixels " << n.originalChanged << ", mismatched bytes " << n.mismatch << '\n'; if(n.hasColour) n.colour.print(); changed+=n.changed; mismatch+=n.mismatch; }
     require(changed!=0,"no output pixels changed"); require(mismatch==0,"output mismatch");
 }
 }
 int wmain(int argc, wchar_t** argv) {
-    const wchar_t* variant = nullptr;
-    std::vector<const wchar_t*> paths; const wchar_t* sourcePath=nullptr;
-    bool skip=false, history=false, poison=false, slotSet=false, linkedColour=false, lensOnly=false, valid=argc>=2; UINT slot=0;
-    if(valid) paths.push_back(argv[1]);
-    if(valid && std::wstring(argv[1]).rfind(L"--",0)==0) valid=false;
-    for(int i=2;valid && i<argc;++i) {
-        std::wstring arg=argv[i];
-        if (arg == L"--lens-ps") {
-            if (variant || i+1 >= argc || std::wstring(argv[i+1]).rfind(L"--",0)==0) valid=false;
-            else variant=argv[++i];
-            continue;
-        }
-        if(arg==L"--next") {
-            if(++i>=argc || std::wstring(argv[i]).rfind(L"--",0)==0 || paths.size()>=8) valid=false;
+    std::vector<const wchar_t*> paths;
+    bool skip = false, history = false;
+    bool valid = argc >= 2 && std::wstring(argv[1]).rfind(L"--", 0) != 0;
+    if (valid) paths.push_back(argv[1]);
+    for (int i = 2; valid && i < argc; ++i) {
+        const std::wstring arg = argv[i];
+        if (arg == L"--next") {
+            if (++i >= argc || std::wstring(argv[i]).rfind(L"--", 0) == 0 || paths.size() >= 8) valid = false;
             else paths.push_back(argv[i]);
-        } else if(arg==L"--source" && !sourcePath) {
-            if(++i>=argc || std::wstring(argv[i]).rfind(L"--",0)==0) valid=false;
-            else sourcePath=argv[i];
-        } else if(arg==L"--slot" && !slotSet) {
-            if(++i>=argc) valid=false;
-            else {
-                std::wstring value=argv[i];
-                if(value.empty() || value.find_first_not_of(L"0123456789")!=std::wstring::npos) valid=false;
-                else try { auto n=std::stoull(value); if(n>=D3D11_COMMONSHADER_INPUT_RESOURCE_SLOT_COUNT) valid=false; else { slot=static_cast<UINT>(n); slotSet=true; } } catch(const std::exception&) { valid=false; }
-            }
-        } else if(arg==L"--linked-colour" && !linkedColour) linkedColour=true;
-        else if(arg==L"--lens-colour" && !lensOnly) lensOnly=true;
-        else if(arg==L"--skip-draw" && !skip && !history && !poison) skip=true;
-        else if(arg==L"--current-as-history" && !history && !skip && !poison) history=true;
-        else if(arg==L"--poison-source" && !poison && !skip && !history) poison=true;
-        else valid=false;
+        } else if (arg == L"--skip-draw" && !skip && !history) skip = true;
+        else if (arg == L"--current-as-history" && !history && !skip) history = true;
+        else valid = false;
     }
-    if(lensOnly && (sourcePath || linkedColour || paths.size()!=1 || history)) valid=false;
-    if (variant && (!linkedColour || poison || skip)) valid=false;
-    if((sourcePath!=nullptr)!=slotSet || (sourcePath && (paths.size()!=1 || history)) || (poison && !sourcePath) || (linkedColour && !sourcePath)) valid=false;
-    if(!valid) { std::wcerr << L"usage: replay11 <lens> --lens-colour [--skip-draw] | replay11 <file> [--next <file> ...] [--skip-draw | --current-as-history] | replay11 <lens> --source <file> --slot <N> [--poison-source | --skip-draw] [--linked-colour [--lens-ps <donor>]]\n"; return 2; }
+    if (!valid) {
+        std::wcerr << L"usage: frozen11 <file> [--next <file> ...] [--skip-draw | --current-as-history]\n";
+        return 2;
+    }
     ComPtr<ID3D11InfoQueue> queue; int result=1;
     try {
         std::vector<frozen::Draw> draws; for(auto path:paths) draws.push_back(frozen::read(path));
-        if (variant) frozen::substitute_lens(draws.front(), frozen::read(variant));
         validate_sequence(draws);
-        frozen::Draw source;
-        if(sourcePath) {
-            source=frozen::read(sourcePath); const auto& lens=draws[0];
-            require(source.frame==lens.frame && source.view==0 && lens.view==1,"source and lens frame or view mismatch");
-            require(source.ordinal==UINT_MAX-2 && lens.ordinal==UINT_MAX-1,"invalid source or lens ordinal");
-            require(source.targets.size()==1,"source must have one render target");
-            if(linkedColour) { validateColour(source); validateColour(lens); }
-            require(!lens.gs.code.empty(),"lens geometry shader required");
-            const frozen::Resource* selected=nullptr;
-            for(const auto& resource:lens.ps.resources) if(resource.slot==slot) { require(!selected,"duplicate lens resource slot"); selected=&resource; }
-            require(selected!=nullptr,"lens PS resource slot missing");
-            validate(source.targets[0].before); validate(source.targets[0].after);
-            require(same_desc(source.targets[0].before.desc,source.targets[0].after.desc),"source target descriptor changed");
-            continuity(source.targets[0].after,selected->texture);
-        }
-        if(lensOnly) {
-            const auto& lens=draws.front();
-            require(lens.view==1 && lens.ordinal==UINT_MAX-1 && !lens.gs.code.empty(),"standalone lens archive required");
-            validateColour(lens);
-        }
         if(history) for(auto& draw:draws) frozen::current_as_history(draw);
         ComPtr<ID3D11Device> device; ComPtr<ID3D11DeviceContext> context;
         check(D3D11CreateDevice(nullptr,D3D_DRIVER_TYPE_HARDWARE,nullptr,D3D11_CREATE_DEVICE_DEBUG,nullptr,0,D3D11_SDK_VERSION,&device,nullptr,&context),"D3D11CreateDevice");
         check(device.As(&queue),"ID3D11InfoQueue required");
         Outputs outputs;
-        if(sourcePath) {
-            Outputs produced; run(source,false,device.Get(),context.Get(),produced,true,true,UINT_MAX,nullptr,linkedColour);
-            if(poison) {
-                ComPtr<ID3D11RenderTargetView> view;
-                check(device->CreateRenderTargetView(produced.targets[0].Get(),&source.targets[0].view,&view),"Create poison RTV");
-                const FLOAT magenta[4]={1.f,0.f,1.f,1.f}; context->ClearRenderTargetView(view.Get(),magenta);
-            }
-            run(draws[0],skip,device.Get(),context.Get(),outputs,true,false,slot,produced.targets[0].Get(),linkedColour);
-        } else for(size_t i=0;i<draws.size();++i) run(draws[i],skip && i+1==draws.size(),device.Get(),context.Get(),outputs,i==0,false,UINT_MAX,nullptr,lensOnly);
+        for (size_t i = 0; i < draws.size(); ++i)
+            run(draws[i], skip && i + 1 == draws.size(), device.Get(), context.Get(), outputs, i == 0);
         result=0;
     } catch(const std::exception& e) { std::cerr << "replay failed: " << e.what() << '\n'; }
     if(queue) try { debug(queue.Get()); } catch(const std::exception& e) { std::cerr << e.what() << '\n'; result=1; }

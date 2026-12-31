@@ -14,6 +14,7 @@
 #include "xr_level_controller.h"
 #include "GamePersistent.h"
 #include "../xr_3da/Environment.h"
+#include "../xr_3da/IGame_Persistent.h"
 #include "../xr_3da/CameraBase.h"
 #include "../xr_3da/XR_IOConsole.h"
 #include "../xr_3da/xr_ioc_cmd.h"
@@ -95,6 +96,9 @@ struct Replay
     std::ofstream timing;     // sibling <stem>.timing.csv, genuine measured frame times
     fs::path timingPath;
     size_t timingRows{};
+    size_t timingPresentSamples{};
+    u32 timingMaxFpsLock{};
+    size_t timingVsyncFrames{};
     bool timingFailed{};
     LARGE_INTEGER timingFrameStart{}; // QPC at the start of the current replay frame
     struct TimingPending
@@ -597,7 +601,13 @@ void TimingClose(Replay& run)
     run.timing.close();
     const bool closed = static_cast<bool>(run.timing);
     if (flushed && closed && !run.timingFailed)
+    {
+        Log("immersion_timing_pacing: present_samples=" + std::to_string(run.timingPresentSamples)
+            + " max_fps_lock=" + std::to_string(run.timingMaxFpsLock)
+            + " vsync_frames=" + std::to_string(run.timingVsyncFrames)
+            + " vulkan_frames=0");
         Log("immersion_timing: done frames=" + std::to_string(run.timingRows) + " csv=" + Utf8(run.timingPath));
+    }
     else
         Error("immersion_timing: could not write " + Utf8(run.timingPath));
 }
@@ -1247,6 +1257,17 @@ void OnPresentedFrame()
         Error("replay actor changed before present");
         Finish();
         return;
+    }
+
+    // Sample at the present callback so replay commands can change pacing on any frame.
+    // CRender::End uses a 60 FPS menu override. Paused frames return above.
+    if (run.timing.is_open())
+    {
+        ++run.timingPresentSamples;
+        const u32 fpsLock = IsMainMenuActive() ? 60u : g_dwFPSlimit;
+        run.timingMaxFpsLock = std::max(run.timingMaxFpsLock, fpsLock);
+        if (psDeviceFlags.test(rsVSync))
+            ++run.timingVsyncFrames;
     }
 
     const auto now = Clock::now();

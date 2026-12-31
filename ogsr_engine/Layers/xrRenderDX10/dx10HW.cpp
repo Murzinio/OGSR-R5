@@ -396,6 +396,13 @@ void CHW::CreateDevice(HWND m_hWnd)
     }
 
     CreateSwapChain2(m_hWnd);
+
+    //// https://habr.com/ru/post/308980/
+    //IDXGIDevice1* pDeviceDXGI = nullptr;
+    //R_CHK(pDevice->QueryInterface(IID_PPV_ARGS(&pDeviceDXGI)));
+    //R_CHK(pDeviceDXGI->SetMaximumFrameLatency(1));
+    //_RELEASE(pDeviceDXGI);
+
     if (nativeOnly)
     {
         Msg("R5NATIVE active=renderer_r5_native api=d3d12 mode=native partial=0 d11on12=0 world=static present=direct vendor=%04x device=%04x size=%ux%u",

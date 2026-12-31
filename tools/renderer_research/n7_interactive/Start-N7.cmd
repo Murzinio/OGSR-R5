@@ -35,10 +35,6 @@ if not exist "%cfg%" (
         echo ssfx_sss_enable off
         echo ssfx_shadow_cascades ^(25, 60, 160^)
         echo ssfx_shadows ^(1024, 1536, 0^)
-        echo r_3dss_pip_share_sun 0
-        echo r_3dss_pip_details 1
-        echo r_3dss_pip_res_scale 1.
-        echo r_3dss_pip_smaa 0
         echo bind_console quit kF10
     ) >>"%cfg%" || goto failed
 )
