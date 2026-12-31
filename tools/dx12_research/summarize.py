@@ -7,10 +7,12 @@ from pathlib import Path
 from statistics import mean, median
 
 
+# Recompute one bench manifest's frame, Tracy CPU and GPU-zone evidence; print it.
 def summarize(manifest):
     meta = json.loads(manifest.read_text(encoding="utf-8-sig"))
     print(manifest.stem, "exe", meta["exe_hash"][:16])
 
+    # Lines of one manifest-referenced export, preferring a sibling copy; prints its hash.
     def lines(key):
         # Prefer sibling exports when a whole run has been copied to another machine.
         path = manifest.parent / meta[key].replace("\\", "/").split("/")[-1]

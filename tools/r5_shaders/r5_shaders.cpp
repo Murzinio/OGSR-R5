@@ -10,7 +10,7 @@
 // Behind these, make.cmd passes the switches of the packaged start command: the passes read them
 // from the command line and some of them change shader text.
 //
-// Exit code 0 = good, 1 = difference or failure. Author: Claude Opus 5.6 (claude-opus-5-6).
+// Exit code 0 = good, 1 = difference or failure.
 
 #ifndef NOMINMAX
 #define NOMINMAX
@@ -113,6 +113,7 @@ void log(const char*) noexcept {}
 
 namespace
 {
+// One compiled engine object: bytecode plus its D3D11 reflection.
 struct Shader
 {
     std::vector<std::uint8_t> code;
@@ -131,6 +132,7 @@ double pipelineMs = 0.0, slowestMs = 0.0;
 std::string slowest;
 bool printPipelines = false;
 
+// Milliseconds elapsed since a steady-clock mark.
 double msSince(std::chrono::steady_clock::time_point start)
 {
     return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
@@ -139,6 +141,7 @@ double msSince(std::chrono::steady_clock::time_point start)
 
 namespace r5_shader
 {
+// Compile one entry point of a Recipe source with fxc.
 HRESULT compile(LPCVOID source, SIZE_T bytes, LPCSTR name, const D3D_SHADER_MACRO* defines, ID3DInclude* include,
     LPCSTR entry, LPCSTR target, UINT flags1, UINT flags2, ID3DBlob** code, ID3DBlob** errors,
     const std::source_location site) noexcept
@@ -170,6 +173,7 @@ HRESULT compile(LPCVOID source, SIZE_T bytes, LPCSTR name, const D3D_SHADER_MACR
     return hr;
 }
 
+// Create one graphics PSO from a desc; returns the creation HRESULT.
 HRESULT graphicsPipeline(ID3D12Device* device, const D3D12_GRAPHICS_PIPELINE_STATE_DESC* desc, REFIID riid,
     void** pipeline, const std::source_location site) noexcept
 {
@@ -196,6 +200,7 @@ HRESULT graphicsPipeline(ID3D12Device* device, const D3D12_GRAPHICS_PIPELINE_STA
 namespace
 {
 template <class Run>
+// Run one named pipeline case, recording its timing and failure.
 void run(const char* name, Run body)
 {
     family = name;
@@ -380,6 +385,7 @@ ComPtr<ID3D12Device> makeDevice(bool software)
     return device;
 }
 
+// Version banner of this compiler for the build log.
 std::string compilerVersion()
 {
     wchar_t path[MAX_PATH]{};
@@ -398,6 +404,7 @@ std::string compilerVersion()
     return text;
 }
 
+// Read one engine source file; a missing file fails the build.
 std::string readText(const std::filesystem::path& path)
 {
     std::ifstream in(path, std::ios::binary);
@@ -474,6 +481,7 @@ bool sitesCovered(const std::filesystem::path& root)
     return good && found >= sites.size() && found > 0;
 }
 
+// Build the shader pack and write its .bin.
 int make(const char* file, const char* list, const char* root)
 {
     std::vector<r5_shader_pack::Entry> entries;
@@ -503,6 +511,7 @@ int make(const char* file, const char* list, const char* root)
     return 0;
 }
 
+// Rebuild in memory and compare the .bin byte for byte.
 int check(const char* file, const char* root)
 {
     const std::string bytes = readText(file);
@@ -527,6 +536,7 @@ int check(const char* file, const char* root)
 }
 } // namespace
 
+// Dispatch make/check; exit 0 good, 1 difference or failure.
 int main(int argc, char** argv)
 {
     const std::string mode = argc > 1 ? argv[1] : "";

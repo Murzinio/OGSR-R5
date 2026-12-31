@@ -79,6 +79,7 @@ UINT crc32Bytes(const void* data, size_t size) noexcept
     return crc ^ 0xFFFFFFFFu;
 }
 
+// fxc profile string for one stage index.
 std::string stageProfile(UINT stage)
 {
     switch (stage)
@@ -92,6 +93,7 @@ std::string stageProfile(UINT stage)
     }
 }
 
+// Map one stage suffix to its index; false when unknown.
 bool stageFromExtension(const std::string& ext, UINT& stage)
 {
     if (ext == "ps") { stage = 0; return true; }
@@ -102,6 +104,7 @@ bool stageFromExtension(const std::string& ext, UINT& stage)
     return false;
 }
 
+// Escape one string for JSON output.
 std::string escapeJson(const std::string& s)
 {
     std::string out;
@@ -158,6 +161,7 @@ bool parseEntryName(const std::string& file, std::string& entry, std::string& ta
     return true;
 }
 
+// One compiled entry: stage, roots, I/O registers and bytecode sizes/hashes.
 struct EntryResult
 {
     std::string path; // shaders_cache-relative, forward slashes
@@ -171,6 +175,7 @@ struct EntryResult
     r5n::ShaderInfo info;
 };
 
+// Compile one entry file and record its reflection facts.
 EntryResult checkEntry(const std::string& relPath, const fs::path& file)
 {
     EntryResult result;
@@ -265,6 +270,7 @@ EntryResult checkEntry(const std::string& relPath, const fs::path& file)
     return result;
 }
 
+// Write the entries as one JSON array.
 void emitJson(const std::vector<EntryResult>& entries, std::ostream& out)
 {
     size_t okCount = 0;
@@ -300,6 +306,7 @@ void emitJson(const std::vector<EntryResult>& entries, std::ostream& out)
         << ",\"failed\":" << (entries.size() - okCount) << "}}\n";
 }
 
+// Write the entries as TSV rows in the receipt column order.
 void emitTsv(const std::vector<EntryResult>& entries, std::ostream& out)
 {
     out << "path\tstage\tindex\tname\ttype\tslot\tcount\tdimension\tbytes\tok\terror\n";
@@ -353,6 +360,7 @@ const char kCsSrc[] = "RWStructuredBuffer<float> outBuf : register(u0);\n"
                       "[numthreads(1, 1, 1)]\n"
                       "void main(uint3 id : SV_DispatchThreadID) { outBuf[id.x] = 1.0; }\n";
 
+// RAII COM blob release.
 struct Blob
 {
     Microsoft::WRL::ComPtr<ID3DBlob> keep;
@@ -361,6 +369,7 @@ struct Blob
     bool valid = false;
 };
 
+// Compile one embedded source string for target 'main'.
 Blob compile(const char* src, const char* target)
 {
     Blob blob;
@@ -382,6 +391,7 @@ Blob compile(const char* src, const char* target)
     return blob;
 }
 
+// Find one named binding in reflected shader info, or nullptr.
 const r5n::ShaderBinding* findBinding(const r5n::ShaderInfo& info, const char* name)
 {
     for (const r5n::ShaderBinding& b : info.bindings)
@@ -392,6 +402,7 @@ const r5n::ShaderBinding* findBinding(const r5n::ShaderInfo& info, const char* n
     return nullptr;
 }
 
+// Self-test: crc/parse helpers plus one embedded-source compile, no disk.
 int runSelfTest()
 {
     int passed = 0;
@@ -514,6 +525,7 @@ int runSelfTest()
     return failed == 0 ? 0 : 1;
 }
 
+// Scan every entry under one source root in the given output format.
 int runScan(const fs::path& root, const std::string& format)
 {
     std::error_code ec;
@@ -638,6 +650,7 @@ int run(int argc, char** argv)
 }
 } // namespace
 
+// Run the shader check; exit code is the accumulated problem count result.
 int main(int argc, char** argv)
 {
     try

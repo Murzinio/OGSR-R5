@@ -50,6 +50,7 @@ _reconcile_module = None
 _exe_sha = None
 
 
+# Record one PASS/FAIL gate line; failures accumulate for the exit code.
 def need(ok, what):
     line = ('PASS ' if ok else 'FAIL ') + what
     print(line)
@@ -58,15 +59,18 @@ def need(ok, what):
         bad.append(what)
 
 
+# Record one informational line in the verdict file.
 def note(what):
     print(what)
     OUT.append(what)
 
 
+# Directory of one numbered run under the runs root.
 def run_dir(run):
     return f'{R}/{p}{run}'
 
 
+# Text of one run file (game.log by default); empty when unreadable.
 def read(run, name='game.log'):
     try:
         with open(f'{run_dir(run)}/{name}', errors='replace') as f:
@@ -75,6 +79,7 @@ def read(run, name='game.log'):
         return ''
 
 
+# SHA-256 hex of one file, read in 1 MiB blocks.
 def sha(path):
     digest = hashlib.sha256()
     with open(path, 'rb') as f:
@@ -83,6 +88,7 @@ def sha(path):
     return digest.hexdigest()
 
 
+# SHA-256 of the candidate exe, computed once.
 def candidate_sha():
     global _exe_sha
     if _exe_sha is None:
@@ -90,6 +96,7 @@ def candidate_sha():
     return _exe_sha
 
 
+# The run's single .route.csv path, or None when not exactly one.
 def route(run):
     try:
         found = sorted(n for n in os.listdir(run_dir(run)) if n.endswith('.route.csv'))
@@ -98,6 +105,7 @@ def route(run):
     return f'{run_dir(run)}/{found[0]}' if len(found) == 1 else None
 
 
+# Run one tool for a run, retaining its output beside the log; returns (rc, text).
 def run_command(run, tag, cmd):
     try:
         completed = subprocess.run(cmd, capture_output=True, text=True)
@@ -114,6 +122,7 @@ def run_command(run, tag, cmd):
     return rc, out
 
 
+# First JSON object in one tool's output, or None.
 def report_from(out):
     try:
         value = json.JSONDecoder().raw_decode(out[out.index('{'):])[0]
@@ -122,6 +131,7 @@ def report_from(out):
         return None
 
 
+# Run one audit/debug tool and judge its verdict against the expected one.
 def run_tool(run, tool, args, tag, expected, needle=''):
     log = f'{run_dir(run)}/game.log'
     rc, out = run_command(run, tag, [sys.executable, '-B', tool, '--log', log] + args)
@@ -143,6 +153,7 @@ def run_tool(run, tool, args, tag, expected, needle=''):
     return report
 
 
+# r5audit_check arguments for one run: exe, route and CDB (or exit file).
 def audit_args(run, expect, reconcile=True):
     args = ['--expect', expect, '--exe', EXE]
     route_path = route(run)
@@ -155,6 +166,7 @@ def audit_args(run, expect, reconcile=True):
     return args
 
 
+# Load reconcile.py once from the audit tool directory.
 def reconcile_module():
     global _reconcile_module
     if _reconcile_module is None:
@@ -168,6 +180,7 @@ def reconcile_module():
     return _reconcile_module
 
 
+# Gate: hashes.json names xrEngine.exe with the candidate's SHA-256.
 def check_exe_record(run):
     try:
         records = json.loads(read(run, 'hashes.json'))
@@ -181,6 +194,7 @@ def check_exe_record(run):
     need(ok, f'{p}{run} staged exe identity')
 
 
+# Gate: stable foreground owner, no focus change, window on the direct monitor.
 def check_window(run, require_window=True):
     lines = read(run, 'window.txt').splitlines()
     before = next((line for line in lines if line.startswith('foreground_before=')), '')
@@ -200,12 +214,14 @@ def check_window(run, require_window=True):
         note(f'WINDOW {p}{run}: ' + ' | '.join(lines[:20]))
 
 
+# Gate: launch_mode.txt states the expected interactive/nofocus modes.
 def check_launch_mode(run, interactive, reset):
     expected = f'interactive={interactive} nofocus_reset={reset}'
     need(read(run, 'launch_mode.txt').strip() == expected,
          f'{p}{run} launch mode {expected}')
 
 
+# Gate: supplemental CDB shows zero creations, clean exit and zero tail.
 def check_supplemental_cdb(run):
     try:
         ext = reconcile_module().parse_cdb(read(run, 'cdb.log'))
@@ -220,6 +236,7 @@ def check_supplemental_cdb(run):
     need(ok, f'{p}{run} supplemental CDB zero-create/clean-exit/tail (not full audit reconciliation)')
 
 
+# Gate: close.txt records wm_close_sent=True (shutdown evidence only).
 def check_close(run):
     text = read(run, 'close.txt')
     match = re.search(r'wm_close_sent=(\S+) at=([0-9.]+)s', text)
@@ -227,6 +244,7 @@ def check_close(run):
          f'{p}{run} WM_CLOSE requested before exit (shutdown only)')
 
 
+# Gate: interactive arguments carry no immersion flag; native UI rows present.
 def check_interactive(run):
     args = read(run, 'args.txt')
     log = read(run)
@@ -237,6 +255,7 @@ def check_interactive(run):
          f'{p}{run} native interactive UI rows (supplemental, no frozen-route claim)')
 
 
+# Gate: pinned no-focus replay identity, then the level_life resize judge passes.
 def check_lifecycle(run):
     fixture = f'{run_dir(run)}/n5-nofocus-window.imr'
     try:
@@ -258,6 +277,7 @@ def check_lifecycle(run):
          f'{p}{run} level_life console resize/reset pairs (supplemental route)')
 
 
+# Gate: the old probe stopped before any native activation lines.
 def check_old_probe(run):
     log = read(run)
     need('R5AUDIT stop ' in log and 'R5NATIVE active=' not in log
@@ -265,6 +285,7 @@ def check_old_probe(run):
          f'{p}{run} old -r5_no_legacy probe stopped before native activation (exit code not used)')
 
 
+# Run the real visibility comparator (288 views); verdict recorded, not gated.
 def check_visibility():
     rc, out = run_command('8', 'visibility', [
         sys.executable, '-B', VIS,
@@ -283,6 +304,7 @@ def check_visibility():
     note('NOTE paired R4-repeat/omission visibility and full-profile image checks remain separate')
 
 
+# Judge the 11-case matrix run set; exit 0 when every gate passes.
 def main():
     exe_sha = None
     try:

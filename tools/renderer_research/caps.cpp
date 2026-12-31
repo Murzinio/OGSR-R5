@@ -11,6 +11,7 @@
 
 using Microsoft::WRL::ComPtr;
 
+// Print one LUID as 16 lowercase hex characters.
 static void id(const void* ptr)
 {
     const auto* bytes = static_cast<const unsigned char*>(ptr);
@@ -18,6 +19,7 @@ static void id(const void* ptr)
         printf("%02x", bytes[i]);
 }
 
+// Census every non-software DXGI adapter's D3D12 feature tiers.
 static void directx()
 {
     ComPtr<IDXGIFactory1> factory;
@@ -64,6 +66,7 @@ static void directx()
     }
 }
 
+// Print one Vulkan device's identity, version and feature census (1.2+ only).
 static void vulkan(VkPhysicalDevice gpu)
 {
     VkPhysicalDeviceIDProperties ids{};
@@ -133,6 +136,7 @@ static void vulkan(VkPhysicalDevice gpu)
            ray.rayQuery, rate.attachmentFragmentShadingRate, dgc.deviceGeneratedCommands, heap.descriptorHeap);
 }
 
+// Run the DX12 census, then the Vulkan census on every physical device.
 int main()
 {
     directx();

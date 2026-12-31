@@ -12,11 +12,13 @@ FIELDS = 'qpc,pid,tid,provider,event_id,version,context,command_list,packet_type
 TOKEN = re.compile(r'(?<!\w)(R4SUN|R4CAS)(?=\s|$)')
 
 
+# Raise ValueError with the message when the condition does not hold.
 def require(condition, message):
     if not condition:
         raise ValueError(message)
 
 
+# Unsigned 64-bit decimal value of one field; anything else raises.
 def uint(value):
     require(bool(re.fullmatch(r'[0-9]+', value)), 'invalid unsigned integer: ' + value)
     n = int(value)
@@ -24,6 +26,7 @@ def uint(value):
     return n
 
 
+# Parse 512 R4SUN/R4CAS groups in frame/view order into cascade intervals.
 def cascades(lines, frequency):
     records = []
     for line in lines:
@@ -52,6 +55,7 @@ def cascades(lines, frequency):
     return result
 
 
+# Read the ETW CSV: known providers/events only, QPC monotone, per-event fields.
 def read_events(stream, pid):
     reader = csv.DictReader(stream, strict=True)
     require(reader.fieldnames == FIELDS, 'unexpected CSV header')
@@ -72,6 +76,7 @@ def read_events(stream, pid):
     return rows
 
 
+# Match every cascade to exactly one adjacent Direct3D11 event pair; count fences.
 def verify(records, rows, pid):
     direct = [(i, row) for i, row in enumerate(rows) if row[3] == 'Direct3D11']
     times = [row[0] for _, row in direct]
@@ -115,6 +120,7 @@ def verify(records, rows, pid):
     return {'qualified': True, 'cascades_by_view': dict(counts), 'queue_fence_keys': dict(notifications)}
 
 
+# CLI: correlate one log with one ETW CSV; exit 0 qualified, 1 otherwise.
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('log', type=Path)

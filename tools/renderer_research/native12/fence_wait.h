@@ -6,7 +6,9 @@
 #include <stdexcept>
 
 namespace native12 {
+// Fence retirement outcome: work done, device removed, or still in flight.
 enum class Retirement { complete, removed, pending };
+// Classify from completed value, target and removal: sentinel/removal wins.
 constexpr Retirement classify(std::uint64_t completed, std::uint64_t target, bool removed) {
     return completed == UINT64_MAX || removed ? Retirement::removed
            : completed >= target              ? Retirement::complete
@@ -21,6 +23,7 @@ static_assert(classify(4, 5, true) == Retirement::removed, "confirmed removal pe
 // Keep the retirement decision in one place: CPU fakes inject failures into this
 // same flow, while the public entry point below retains the D3D12 interface.
 template <typename Operations>
+// Signal, wait if needed, then fail hard on pending, throw on removal/failure.
 inline void retire_impl(Operations &ops, UINT64 value) {
     HRESULT operation = ops.signal(value);
     const char *stage = "Signal";
@@ -54,6 +57,7 @@ inline void retire_impl(Operations &ops, UINT64 value) {
         throw std::runtime_error("D3D12 fence operation failed");
     }
 }
+// Retire one real D3D12 fence value (30 s wait) through retire_impl.
 inline void retire(ID3D12CommandQueue *queue, ID3D12Fence *fence, ID3D12Device *device, HANDLE event,
                    UINT64 value) {
     struct Operations {
@@ -61,10 +65,15 @@ inline void retire(ID3D12CommandQueue *queue, ID3D12Fence *fence, ID3D12Device *
         ID3D12Fence *fence;
         ID3D12Device *device;
         HANDLE event;
+        // Queue Signal of the fence to the target value.
         HRESULT signal(UINT64 value) { return queue->Signal(fence, value); }
+        // Current completed fence value.
         UINT64 completed() { return fence->GetCompletedValue(); }
+        // Register the event for the target value.
         HRESULT register_event(UINT64 value) { return fence->SetEventOnCompletion(value, event); }
+        // Wait up to 30 s for the completion event.
         DWORD wait() { return WaitForSingleObject(event, 30000); }
+        // Device-removed reason, S_OK while the device lives.
         HRESULT removal_reason() { return device->GetDeviceRemovedReason(); }
     } ops{queue, fence, device, event};
     retire_impl(ops, value);
