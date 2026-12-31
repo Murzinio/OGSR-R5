@@ -1,4 +1,4 @@
-// Author: Claude Sonnet 5.5 (claude-sonnet-5-5)
+
 #include "mini_test.h"
 
 #include "../ogsr_engine/Include/immersion_replay_script.h"
@@ -12,6 +12,7 @@
 
 using namespace immersion_sim;
 
+// Settle and flash intervals become whole frame counts at the selected fixed step.
 TEST(ImmersionSimClock, FramesAreCountedNotTimed)
 {
     CHECK_EQ(SettleFrames(3000, 0.01), 300u);
@@ -22,6 +23,7 @@ TEST(ImmersionSimClock, FramesAreCountedNotTimed)
     CHECK_EQ(FlashFramesFor(0.0), 3u);
 }
 
+// Fixed ticks publish the same exact deltas despite changes in raw wall time.
 TEST(ImmersionSimClock, TicksAreExactAndIndependentOfRawClock)
 {
     Clock clock;
@@ -36,6 +38,7 @@ TEST(ImmersionSimClock, TicksAreExactAndIndependentOfRawClock)
     CHECK_EQ(clock.ticks(), std::uint64_t{1000});
 }
 
+// Fractional steps accumulate without rounding every frame to a whole millisecond.
 TEST(ImmersionSimClock, NonIntegerStepDoesNotDrift)
 {
     Clock clock;
@@ -51,6 +54,7 @@ TEST(ImmersionSimClock, NonIntegerStepDoesNotDrift)
     CHECK_EQ(sum, 100000u);
 }
 
+// Holding the clock keeps its value fixed and publishes no frame delta.
 TEST(ImmersionSimClock, HoldFreezesValueAndDelta)
 {
     Clock clock;
@@ -63,6 +67,7 @@ TEST(ImmersionSimClock, HoldFreezesValueAndDelta)
     CHECK_EQ(clock.ticks(), std::uint64_t{1});
 }
 
+// Stopping a fixed clock ahead of wall time keeps the next value from going backward.
 TEST(ImmersionSimClock, StopContinuesWithoutBackwardsJumpWhenSimRanFast)
 {
     Clock clock;
@@ -76,6 +81,7 @@ TEST(ImmersionSimClock, StopContinuesWithoutBackwardsJumpWhenSimRanFast)
     CHECK_EQ(clock.Adjust(3016), last + 16u);
 }
 
+// Stopping a fixed clock behind wall time avoids an immediate forward jump.
 TEST(ImmersionSimClock, StopContinuesWithoutForwardJumpWhenSimRanSlow)
 {
     Clock clock;
@@ -87,6 +93,7 @@ TEST(ImmersionSimClock, StopContinuesWithoutForwardJumpWhenSimRanSlow)
     CHECK(clock.Adjust(9100) > clock.Adjust(9000));
 }
 
+// A later fixed run starts from the adjusted clock left by the previous run.
 TEST(ImmersionSimClock, SecondRunStartsFromAdjustedValue)
 {
     Clock clock;
@@ -99,6 +106,7 @@ TEST(ImmersionSimClock, SecondRunStartsFromAdjustedValue)
     CHECK_EQ(s.deltaMs, 10u);
 }
 
+// Fixed ticks keep their delta when the unsigned millisecond clock wraps.
 TEST(ImmersionSimClock, ModuloWraparound)
 {
     Clock clock;
@@ -109,6 +117,7 @@ TEST(ImmersionSimClock, ModuloWraparound)
     CHECK_EQ(clock.Adjust(0xFFFFFFF0u), s.valueMs);
 }
 
+// Stopping fixed playback leaves the clock alone when fixed mode is inactive.
 TEST(ImmersionSimClock, StopOnlyAppliesToFixed)
 {
     Clock clock;
@@ -118,6 +127,7 @@ TEST(ImmersionSimClock, StopOnlyAppliesToFixed)
 }
 
 // The step the engine feeds to the clock is the script's fixed_dt, parsed the way ImmersionReplay parses it.
+// The parsed script step controls the frame clock.
 TEST(ImmersionSimClock, ScriptFixedDtDrivesTheClock)
 {
     std::istringstream input("fixed_dt 0.02\nsettle 1000\nwait 100\n");
@@ -137,6 +147,7 @@ TEST(ImmersionSimClock, ScriptFixedDtDrivesTheClock)
 
 // Reference mode: the timeline starts at a constant, never at a raw reading, so two runs that loaded for different
 // wall times show the same values from the first frame (N0 A/A pair: dev_time_ms 11590 vs 8423 before this).
+// Different raw start times produce the same initial reference clock values.
 TEST(ImmersionSimClock, ReferenceStartIgnoresTheRawClock)
 {
     Clock a, b;
@@ -158,6 +169,7 @@ TEST(ImmersionSimClock, ReferenceStartIgnoresTheRawClock)
     CHECK_EQ(c.Tick().valueMs, ReferenceBaseMs + 10u);
 }
 
+// The return to wall-clock timing preserves continuity after reference playback.
 TEST(ImmersionSimClock, ReferenceClockContinuesMonotonicallyAfterTheRun)
 {
     Clock clock;
@@ -172,6 +184,7 @@ TEST(ImmersionSimClock, ReferenceClockContinuesMonotonicallyAfterTheRun)
     CHECK_EQ(clock.Adjust(raw + 16), last.valueMs + 16u);
 }
 
+// The reference gate accepts 10 ms and rejects 20 ms, 60 Hz and zero steps.
 TEST(ImmersionSimClock, ReferenceStepIsExactlyTenMilliseconds)
 {
     CHECK(IsReferenceStep(0.01));
@@ -182,6 +195,7 @@ TEST(ImmersionSimClock, ReferenceStepIsExactlyTenMilliseconds)
     CHECK_EQ(SettleFrames(3000, ReferenceDt), 300u);
 }
 
+// Only exact switches arm reference mode, which requires simulation and replay together.
 TEST(ImmersionSimClock, LaunchParsingIsExactAndReferenceNeedsSimAndReplay)
 {
     using Args = std::vector<std::string_view>;
@@ -224,6 +238,7 @@ static_assert(ReferenceAlifeObjectBudget > 0u && ReferenceBaseMs > 0u, "referenc
 // at 1119 from the entropy shuffle, growing to cm drift and a one-frame portal shift).
 // This pins the contract the engine relies on: the same seed reproduces the same order for the
 // same row count (any thread, any run), and a single row stays the identity.
+// Reseeding QuickStep gives the same constraint shuffle for repeated passes.
 TEST(ImmersionSimClock, ReferenceQuickStepSeedFixesShuffleOrder)
 {
     // Nonzero/distinct is enforced by static_assert above (CHECK on a constant trips C4127).

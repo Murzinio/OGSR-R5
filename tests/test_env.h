@@ -2,5 +2,5 @@
 
 #include <string>
 
-// Repo root, set from --root in main.cpp. Tests that read shipped files (config, docs) build paths from it.
+// Repository root passed by the runner. File-backed fixtures resolve shipped data from this path.
 extern std::string g_repoRoot;

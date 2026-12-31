@@ -26,6 +26,7 @@ using level_receiver::kShadowScaleTolerance;
 
 constexpr float kEps = 1e-5f;
 
+// Clear a receiver stream for the inactive-packet checks.
 void Zero(Stream& s)
 {
     s = Stream{};
@@ -36,6 +37,7 @@ void Zero(Stream& s)
             s.volume[c][i] = s.shadow[c][i] = 0.f;
 }
 
+// Construct an axis-aligned orthographic fixture at the requested span.
 void Ortho(float* t, float span)
 {
     for (int i = 0; i < 16; ++i)
@@ -52,6 +54,7 @@ void Ortho(float* t, float span)
 // Column-0/column-1 basis rotated 90 degrees about Y (x/z swap) with an
 // unequal third-column scale: row lengths differ from 2/span, so a
 // row-based check would wrongly reject it.
+// Construct an orthographic fixture with rotated axes and independent depth scale.
 void RotatedOrtho(float* t, float span, float zScale)
 {
     for (int i = 0; i < 16; ++i)
@@ -63,12 +66,14 @@ void RotatedOrtho(float* t, float span, float zScale)
     t[15] = 1.f;
 }
 
+// Fill the three clip matrices with the fixture's cascade spans.
 void MakeValidClip(float t[3][16])
 {
     for (int c = 0; c < 3; ++c)
         Ortho(t[c], kCascadeSpans[c]);
 }
 
+// Derive the valid shadow basis from the three clip matrices.
 void MakeValidShadow(const float clip[3][16], float shadow[3][16])
 {
     for (int c = 0; c < 3; ++c) {
@@ -88,6 +93,7 @@ void MakeValidShadow(const float clip[3][16], float shadow[3][16])
     }
 }
 
+// Build an active receiver with the metadata and matrices required by validation.
 Stream MakeValidStream()
 {
     Stream s{};
@@ -98,6 +104,7 @@ Stream MakeValidStream()
     return s;
 }
 
+// Expose receiver validation as a boolean for positive and mutated fixtures.
 bool ValidateOk(const Stream& s)
 {
     return level_receiver::validate(s);
@@ -105,6 +112,7 @@ bool ValidateOk(const Stream& s)
 
 } // namespace
 
+// An empty inactive receiver passes, while any residual metadata or matrix data fails.
 TEST(LevelReceiver, ValidateInactive)
 {
     Stream s{};
@@ -122,11 +130,13 @@ TEST(LevelReceiver, ValidateInactive)
     CHECK(!ValidateOk(s));
 }
 
+// A complete receiver packet with a valid generation and three cascades passes.
 TEST(LevelReceiver, ValidateActiveHappy)
 {
     CHECK(ValidateOk(MakeValidStream()));
 }
 
+// Generation zero is reserved and rejected for an active receiver.
 TEST(LevelReceiver, ValidateActiveGenerationZero)
 {
     Stream s = MakeValidStream();
@@ -134,6 +144,7 @@ TEST(LevelReceiver, ValidateActiveGenerationZero)
     CHECK(!ValidateOk(s));
 }
 
+// The validator accepts the expected cascade transform and rejects incompatible fits.
 TEST(LevelReceiver, ValidateMatrixFits)
 {
     for (int c = 0; c < 3; ++c) {
@@ -153,6 +164,7 @@ TEST(LevelReceiver, ValidateMatrixFits)
     }
 }
 
+// Perspective terms and non-finite elements fail clip-matrix validation.
 TEST(LevelReceiver, ValidateAffineAndFiniteness)
 {
     const float nan = std::numeric_limits<float>::quiet_NaN();
@@ -189,6 +201,7 @@ TEST(LevelReceiver, ValidateAffineAndFiniteness)
     }
 }
 
+// Incorrect clip-axis scale is rejected.
 TEST(LevelReceiver, ValidateColumnLengths)
 {
     for (int c = 0; c < 3; ++c) {
@@ -203,6 +216,7 @@ TEST(LevelReceiver, ValidateColumnLengths)
     }
 }
 
+// A degenerate clip depth axis is rejected.
 TEST(LevelReceiver, ValidateThirdColumnNonzero)
 {
     for (int c = 0; c < 3; ++c) {
@@ -216,6 +230,7 @@ TEST(LevelReceiver, ValidateThirdColumnNonzero)
     }
 }
 
+// Skewed clip axes fail the orthogonality check.
 TEST(LevelReceiver, ValidateOrthogonality)
 {
     for (int c = 0; c < 3; ++c) {
@@ -237,6 +252,7 @@ TEST(LevelReceiver, ValidateOrthogonality)
     }
 }
 
+// Orthogonality uses normalized directions so unequal axis scales do not hide skew.
 TEST(LevelReceiver, ValidateOrthogonalityNormalizedCosine)
 {
     // Near-parallel far case: raw dot < 0.001 but cosine > 0.001
@@ -271,6 +287,7 @@ TEST(LevelReceiver, ValidateOrthogonalityNormalizedCosine)
     }
 }
 
+// The shadow basis must match the scaled clip basis.
 TEST(LevelReceiver, ValidateShadowUpper3x3ExactScaled)
 {
     for (int c = 0; c < 3; ++c) {
@@ -315,6 +332,7 @@ TEST(LevelReceiver, ValidateShadowUpper3x3ExactScaled)
     }
 }
 
+// A valid shadow translation can differ from the clip translation.
 TEST(LevelReceiver, ValidateShadowTranslationsNotEquated)
 {
     // Shadow translations can differ from clip (far TSM) - should still validate
@@ -327,6 +345,7 @@ TEST(LevelReceiver, ValidateShadowTranslationsNotEquated)
     CHECK(ValidateOk(s));
 }
 
+// Non-affine or non-finite shadow matrices are rejected.
 TEST(LevelReceiver, ValidateShadowAffineAndFinite)
 {
     const float nan = std::numeric_limits<float>::quiet_NaN();
@@ -353,6 +372,7 @@ TEST(LevelReceiver, ValidateShadowAffineAndFinite)
     }
 }
 
+// A valid packet fails validation when individual required fields are corrupted.
 TEST(LevelReceiver, MutateEachGate)
 {
     Stream base = MakeValidStream();
@@ -381,6 +401,7 @@ TEST(LevelReceiver, MutateEachGate)
     }
 }
 
+// Rotated cascade axes with a different depth scale still form a valid receiver.
 TEST(LevelReceiver, RotatedUnevenZ)
 {
     // Test rotated basis with uneven Z scale (as in level_shadow tests)
@@ -400,6 +421,7 @@ TEST(LevelReceiver, RotatedUnevenZ)
     }
 }
 
+// A bad value in any cascade rejects the whole receiver.
 TEST(LevelReceiver, AllThreeCascades)
 {
     // Ensure all three cascades are independently validated
@@ -424,7 +446,7 @@ TEST(LevelReceiver, AllThreeCascades)
     CHECK(!ValidateOk(s));
 }
 
-// N7 interactive sun quality regression by GPT-6.3 Astra (Codex).
+// Qualities 0 through 4 select the expected tap counts; invalid or stale quality values fail.
 TEST(LevelReceiver, NativeSunQuality)
 {
     constexpr uint32_t taps[]{1, 8, 12, 20, 32};

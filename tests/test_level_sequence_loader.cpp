@@ -1,4 +1,4 @@
-// Author: GPT-6.3 Astra (gpt-6.3-astra).
+
 #include "../ogsr_engine/Include/level_sequence_loader.h"
 #include "../ogsr_engine/Include/level_texture_choice.h"
 #include "../ogsr_engine/Include/vk_deferred_packet.h"
@@ -7,7 +7,7 @@
 #include <fstream>
 
 namespace {
-vk_ui_seq::Sequence parseSeq(const std::string& text)
+vk_ui_seq::Sequence parseSeq(const std::string& text) // Parse fixture sequence text and count any parse failure before returning the result.
 {
     vk_ui_seq::Sequence seq;
     CHECK(vk_ui_seq::parse(text, seq));
@@ -16,7 +16,7 @@ vk_ui_seq::Sequence parseSeq(const std::string& text)
 
 // Engine PCH and FS are unavailable in the portable runner. Pin the calls as well
 // as exercising the actual batch/cache implementations with in-memory DDS inputs.
-std::string engineSource(const char* file)
+std::string engineSource(const char* file) // Read the named R4 source file for the static caller-order checks.
 {
     std::ifstream in(std::filesystem::path(__FILE__).parent_path() / "../ogsr_engine/Layers/xrRenderPC_R4" / file);
     CHECK(in.good());
@@ -24,7 +24,7 @@ std::string engineSource(const char* file)
 }
 }
 
-TEST(LevelSequenceLoader, LiveBatchToDraw)
+TEST(LevelSequenceLoader, LiveBatchToDraw) // The deferred batch resolves the logical sequence and selects usable images as the frame advances.
 {
     const auto source = engineSource("level_texture_loader.h");
     CHECK(source.find("level_gloss_loader::load(") < source.find("beginBatch("));
@@ -62,7 +62,7 @@ TEST(LevelSequenceLoader, LiveBatchToDraw)
     }
 }
 
-TEST(LevelSequenceLoader, AllCorruptWithoutBase)
+TEST(LevelSequenceLoader, AllCorruptWithoutBase) // When every sequence frame is corrupt and no base exists, stage only the placeholder and keep the animation table empty.
 {
     level_texture::Catalog cat;
     cat.names = {"fire"};
@@ -77,7 +77,7 @@ TEST(LevelSequenceLoader, AllCorruptWithoutBase)
     CHECK(surf.animated.empty());
 }
 
-TEST(LevelSequenceLoader, RawFramesDoNotResolveLogicalSequences)
+TEST(LevelSequenceLoader, RawFramesDoNotResolveLogicalSequences) // A raw frame lookup leaves logical sequence handling to the collector path.
 {
     CHECK(engineSource("level_model_images.h").find("resolveLogical(") != std::string::npos);
     using namespace level_model_images;
@@ -112,7 +112,7 @@ TEST(LevelSequenceLoader, RawFramesDoNotResolveLogicalSequences)
     }
 }
 
-TEST(LevelSequenceLoader, RejectWholeSetBeforeCommit)
+TEST(LevelSequenceLoader, RejectWholeSetBeforeCommit) // Invalid sequence inputs fall back before a partial set can be committed.
 {
     using namespace level_model_images;
     for (int mode : {0, 1, 2}) {
@@ -137,7 +137,7 @@ TEST(LevelSequenceLoader, RejectWholeSetBeforeCommit)
     }
 }
 
-TEST(LevelSequenceLoader, OnlyPlainImageDrawn)
+TEST(LevelSequenceLoader, OnlyPlainImageDrawn) // The draw usage check reports the first unused sequence image when only the plain image was drawn.
 {
     const std::string_view names[]{"plain", "a@seq@fire", "b@seq@fire"};
     CHECK_EQ(level_model_surface::firstStrayImage(3, [&](size_t i) { return names[i]; },
