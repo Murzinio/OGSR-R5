@@ -413,7 +413,6 @@ bool sitesCovered(const std::filesystem::path& root)
         unsigned calls;
     };
     static const std::map<std::string, Reason> excluded = {
-        {"dx11_dlssg_bridge.cpp", {"DLSS-G bridge, D3D11 only", 1}},
         {"imgui_impl_dx11.cpp", {"in-game editor, stops native-only", 2}},
         {"r5_compose.cpp", {"hybrid composition, not native-only", 2}},
         {"r5_yard11.cpp", {"diagnostic scene", 2}},
