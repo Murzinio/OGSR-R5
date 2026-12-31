@@ -204,16 +204,14 @@ void CGamePersistent::OnGameEnd()
 
 namespace
 {
-// Lead items 257 A and 258 B, private diagnostic (Claude Sonnet 5.6): env
-// R5_DIAG_AMBIENT=seed or seed:<n> draws the ambient-effect choice and its period
-// from a seeded generator, the same on both renderers. The shared stream is drawn
-// as before and then left alone. Default off.
+// R5_DIAG_AMBIENT=seed or seed:<n> enables stable effect and period picks while preserving the shared RNG stream.
 struct AmbientSeed
 {
     bool on{};
     u32 seed{};
     u32 picks{};
 };
+// Reads the diagnostic switch once and retains the seed state between ambient effects.
 AmbientSeed& ambientSeed()
 {
     static AmbientSeed state = [] {
@@ -229,6 +227,7 @@ AmbientSeed& ambientSeed()
 }
 // Replaces a pick made from the shared stream. Includes the choice between the two
 // weather descriptors, which is a random draw too.
+// Overrides this ambient pick using a local deterministic seed and restores the caller's RNG state.
 void seedAmbient(CEnvironment& environment, CEnvAmbient*& ambient, CEnvAmbient::SEffect*& effect, u32& period, bool shoc)
 {
     AmbientSeed& s = ambientSeed();
@@ -243,6 +242,7 @@ void seedAmbient(CEnvironment& environment, CEnvAmbient*& ambient, CEnvAmbient::
     period = shoc ? ambient->get_rnd_effect_time_shoc() : ambient->get_rnd_effect_time();
     Random = saved;
 }
+// Logs the selected effect with the simulation time and device frame.
 void logAmbient(const CEnvAmbient::SEffect& effect)
 {
     if (ambientSeed().on)

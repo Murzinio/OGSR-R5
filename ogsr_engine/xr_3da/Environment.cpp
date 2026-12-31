@@ -79,10 +79,7 @@ CEnvironment::CEnvironment()
     CopyMemory(&CloudsIndices.front(), indices, CloudsIndices.size() * sizeof(u16));
 
     // perlin noise
-    // Reference mode (opt-in -immersion_reference): the constructor runs before the
-    // reference clock reseeds the main Random stream, so a Random seed would leak wall
-    // time into the wind gust factor. Use a constant seed instead; the default path is
-    // unchanged.
+    // The reference clock has not seeded the main RNG yet. Use a fixed seed for the initial wind gusts.
     PerlinNoise1D = xr_new<CPerlinNoise1D>(ImmersionReplay::ReferenceActive() ? static_cast<int>(immersion_sim::Seed & 0xFFFFu)
                                                                               : Random.randI(0, 0xFFFF));
     PerlinNoise1D->SetOctaves(2);

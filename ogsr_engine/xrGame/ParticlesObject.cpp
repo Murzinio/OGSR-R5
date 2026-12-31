@@ -16,6 +16,7 @@ namespace
 {
 // FNV-1a mix plus splitmix64 avalanche, same mixer family as the crow/IK/skeleton/HOM
 // reference paths: equal stable inputs give equal seeds on every run.
+// Adds one input word to the running deterministic particle seed.
 u64 particle_ref_mix(u64 h, u64 w)
 {
     h ^= w;
@@ -23,6 +24,7 @@ u64 particle_ref_mix(u64 h, u64 w)
     return h;
 }
 
+// Mixes the accumulated inputs before the upper 32 bits are used as the seed.
 u64 particle_ref_avalanche(u64 z)
 {
     z += 0x9e3779b97f4a7c15ull;
@@ -64,6 +66,7 @@ u32 particle_reference_seed(const char* name, u32 name_len, const Fvector& spawn
 class CParticleReferenceRng
 {
 public:
+    // Saves the calling thread's random stream before installing the reference seed.
     explicit CParticleReferenceRng(u32 seed) : m_active(ImmersionReplay::ReferenceActive())
     {
         if (m_active)
@@ -72,6 +75,7 @@ public:
             Random.seed(seed);
         }
     }
+    // Restores the saved stream before the next particle system or unrelated task runs.
     ~CParticleReferenceRng()
     {
         if (m_active)

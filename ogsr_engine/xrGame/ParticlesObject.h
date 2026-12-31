@@ -10,8 +10,7 @@ class CParticlesObject : public CPS_Instance
     std::atomic<u32> market{};
     std::atomic_bool m_bLooped{}; // флаг, что система зациклена
 
-    // -immersion_reference only: last known spawn/attach translation, fed to the stable
-    // per-frame RNG seed in ParticlesObject.cpp. Never read on the live path.
+    // Last spawn or attachment position in world space, used to seed reference particle steps.
     Fvector m_refSpawnPos;
 
     void Init(LPCSTR p_name, IRender_Sector::sector_id_t sector_id, BOOL bAutoRemove);

@@ -273,6 +273,7 @@ bool rigidGateOn = false;
 bool skinGateOn = false;
 std::mutex lifetimeMutex;
 
+// Parses the lifetime-tracking flags before a level starts registering objects.
 void rigidEnsureGate()
 {
     std::call_once(rigidGateFlag, [] {
@@ -297,6 +298,7 @@ u32 rigidGeneration[rigidMaxID]{};
 const CObject* rigidOwner[rigidMaxID]{};
 bool rigidExhausted[rigidMaxID]{};
 
+// Clears rigid object generation tracking for the level being released.
 void rigidClear()
 {
     std::memset(rigidGeneration, 0, sizeof(rigidGeneration));
@@ -305,6 +307,7 @@ void rigidClear()
 }
 } // namespace
 
+// Returns the current object generation used to distinguish recycled network IDs.
 unsigned int levelObjectLifetime(const CObject* object)
 {
     if (!object)
@@ -342,6 +345,7 @@ std::mutex handsMutex;
 const void* handsVisual[2]{};
 unsigned handsLifetime = 0;
 
+// Initializes the opt-in table for live hand visual identities.
 void handsEnsureGate()
 {
     std::call_once(handsGateFlag, [] {
@@ -359,6 +363,7 @@ void handsEnsureGate()
 }
 } // namespace
 
+// Looks up a hand visual's slot and its current pair lifetime.
 unsigned levelHandSlot(const void* renderVisual, unsigned& lifetime)
 {
     lifetime = 0;
@@ -379,6 +384,7 @@ unsigned levelHandSlot(const void* renderVisual, unsigned& lifetime)
     return 0;
 }
 
+// Publishes both live hand visuals under a fresh shared lifetime.
 unsigned levelHandBind(const void* hand1, const void* hand2)
 {
     handsEnsureGate();
@@ -404,6 +410,7 @@ unsigned levelHandBind(const void* hand1, const void* hand2)
     return handsLifetime;
 }
 
+// Clears the slot matching a departing visual so later harvest cannot use its stale identity.
 void levelHandUnbind(const void* renderVisual)
 {
     if (!renderVisual)
@@ -428,6 +435,7 @@ const void* equipmentVisual{};
 unsigned equipmentCounter = 0;
 char equipmentSection[128]{"-"};
 
+// Initializes the opt-in equipment identity tracking before binding or lookup.
 void equipmentEnsureGate()
 {
     std::call_once(equipmentGateFlag, [] {
@@ -445,6 +453,7 @@ void equipmentEnsureGate()
 }
 } // namespace
 
+// Returns the equipment slot and generation for a matching visual.
 unsigned levelEquipmentSlot(const void* renderVisual, unsigned& lifetime)
 {
     lifetime = 0;
@@ -460,12 +469,14 @@ unsigned levelEquipmentSlot(const void* renderVisual, unsigned& lifetime)
     return 1;
 }
 
+// Copies the bound equipment's section name into caller-owned storage.
 void levelEquipmentSection(char* out, unsigned size)
 {
     std::lock_guard<std::mutex> lock(equipmentMutex);
     strncpy_s(out, size, equipmentSection, _TRUNCATE);
 }
 
+// Publishes the visual under a new equipment generation.
 unsigned levelEquipmentBind(const void* renderVisual, const char* section)
 {
     equipmentEnsureGate();
@@ -490,12 +501,14 @@ unsigned levelEquipmentBind(const void* renderVisual, const char* section)
     return equipmentCounter;
 }
 
+// Reports whether equipment identity tracking is active.
 bool levelEquipmentEnabled()
 {
     equipmentEnsureGate();
     return equipmentGateOn;
 }
 
+// Revokes the equipment binding only when the departing visual matches.
 void levelEquipmentUnbind(const void* renderVisual)
 {
     if (!renderVisual)
@@ -508,6 +521,7 @@ void levelEquipmentUnbind(const void* renderVisual)
         equipmentVisual = nullptr;
 }
 
+// Clears the current equipment binding during teardown.
 void levelEquipmentUnbind()
 {
     equipmentEnsureGate();
@@ -558,6 +572,7 @@ void CObjectList::net_Register(CObject* O)
 void CObjectList::net_Unregister(CObject* O)
 {
     const u16 id = O->ID();
+    // Register lifetime tracking only for valid network IDs.
     if (id < 0xffff) // demo_spectator can have 0xffff
     {
         bool logRemove = false;
@@ -685,6 +700,7 @@ void CObjectList::o_crow(CObject* O)
 void CObjectList::Load()
 {
     R_ASSERT(objects_active.empty() && destroy_queue.empty() && objects_sleeping.empty());
+    // Parse the tracking gate before the first level can register objects.
     rigidEnsureGate(); // once-only parse, so the per-level clear below is meaningful from the first level
     if (rigidGateParsed) // generations are scoped to each level; untouched when never parsed
     {

@@ -215,6 +215,7 @@ public:
     virtual void level_Load(IReader*) = 0;
     virtual void level_Unload() = 0;
     // The world objects are about to be recreated on the same level.
+    // Lets level teardown drop renderer caches that retain live dynamic object data.
     virtual void release_dynamic_caches() {}
 
     void shader_option_skinning(s32 mode);
@@ -340,9 +341,7 @@ public:
 
     virtual void OnCameraUpdated(bool from_actor) = 0;
 
-    // Sector the renderer last detected for the main camera, or IRender_Sector::INVALID_SECTOR_ID when it has
-    // none (not detected yet, level unloaded, sectors disabled, or a backend without sectors).
-    // API independent diagnostics hook; it never infers a sector from a position.
+    // Returns the last main-camera sector detected by the renderer, or INVALID_SECTOR_ID when unavailable.
     virtual IRender_Sector::sector_id_t get_camera_sector_id() const { return IRender_Sector::INVALID_SECTOR_ID; }
 
     // Constructor/destructor

@@ -305,8 +305,7 @@ void CMainMenu::OnRender()
 
  //   if (!OnRenderPPUI_query())
     {
-        // N6 M4 level_ui: begin the paused-menu UI capture. D submits the
-        // dialog and font batches; the capture closes at CHW::Present.
+        // Open the paused-menu capture before dialog and font batches are submitted.
         level_ui_tap::menu();
         DoRenderDialogs();
         UI()->RenderFont();
@@ -315,11 +314,7 @@ void CMainMenu::OnRender()
 
     ::Render->ui_is_rendering = false;
 
-    // N6 M4 level_ui: optional auto-quit for the paused-menu test. Counts
-    // real menu frames (armed mode with the exact -level_ui_exit_menu
-    // opt-in, active menu over a live level, open menu capture) and queues
-    // Console->Execute("quit") at the end of the sixth one; any
-    // interruption resets the count.
+    // Quit after six consecutive captured menu frames over a live level when the diagnostic opts in.
     static unsigned levelUiMenuFrames = 0;
     if (level_ui_tap::exitMenu() && level_ui_tap::collecting() && IsActive() && g_pGameLevel) {
         if (++levelUiMenuFrames == 6)

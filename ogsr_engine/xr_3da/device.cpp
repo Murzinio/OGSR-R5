@@ -463,6 +463,7 @@ void CRenderDevice::ShowMainWindow()
     if (window_mode::background())
     {
         const BOOL wasActive = b_is_Active;
+        // Keep background rendering active even while Windows focus belongs to another window.
         b_is_Active = TRUE; // rendering continues while another window has focus
         if (!wasActive)
             seqAppActivate.Process(rp_AppActivate);

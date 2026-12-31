@@ -83,7 +83,7 @@ void CALifeStorageManager::save(LPCSTR save_name, bool update_name)
     writer->w_u32(source_count);
     writer->w(dest_data, dest_count);
     xr_free(dest_data);
-    // w_close has no result. Check this writer, not a possibly older file in the slot.
+    // Confirm this writer's flush and byte count before publishing native save completion.
     const bool native = r5_audit::nativeOnlyRequested();
     const bool written = !native || (writer->valid() && writer->flush() == 0 &&
         writer->tell() == 3 * sizeof(u32) + dest_count);
