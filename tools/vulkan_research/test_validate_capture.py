@@ -21,7 +21,7 @@ class MeasuredCaptureTests(unittest.TestCase):
         self.dir = Path(self.temp.name)
         self.write()
 
-    def write(self):
+    def write(self, sim=(), engine_base=100):
         stem = "r4_static_20261231_000000"
         self.replay = self.dir / f"{stem}.csv"
         self.timing = self.dir / f"{stem}.timing.csv"
@@ -30,7 +30,7 @@ class MeasuredCaptureTests(unittest.TestCase):
         replay_rows = []
         for index, marker in enumerate(markers):
             timing_rows.append({
-                "engine_frame": str(100 + index), "replay_frame": str(index),
+                "engine_frame": str(engine_base + index), "replay_frame": str(index),
                 "play_frame": str(index), "frame_ms": str(10 + index),
                 "seg_name": "still" if index == 0 else "", "marker": marker,
                 "flash": "0", "zoomed": "1" if index == 0 else "0",
@@ -48,17 +48,18 @@ class MeasuredCaptureTests(unittest.TestCase):
                 writer = csv.DictWriter(stream, fieldnames=columns, lineterminator="\n")
                 writer.writeheader()
                 writer.writerows(rows)
-        lines = [f"immersion_replay: start r4_static.imr csv={self.replay}"]
+        lines = list(sim)
+        lines.append(f"immersion_replay: start r4_static.imr csv={self.replay}")
         lines += [f"immersion_replay: marker {marker} frame={index}"
                   for index, marker in enumerate(markers)]
         lines += [f"immersion_timing: done frames=2 csv={self.timing}",
                   f"immersion_replay: done frames=2 csv={self.replay}"]
         (self.dir / "game.log").write_text("\n".join(lines) + "\n", encoding="utf-8")
 
-    def reset(self):
+    def reset(self, sim=(), engine_base=100):
         for path in self.dir.iterdir():
             path.unlink()
-        self.write()
+        self.write(sim, engine_base)
 
     def test_fixed_vulkan_schema_and_proof_row(self):
         measured = validate_capture.validate_capture(self.dir)
@@ -108,6 +109,45 @@ class MeasuredCaptureTests(unittest.TestCase):
                 mutate()
                 with self.assertRaisesRegex(ValueError, message):
                     validate_capture.validate_capture(self.dir)
+
+    SIM_REFERENCE_START = ("immersion_sim: reference start tick=359 dev_frame={0} "
+                           "ms=13590 rng_reseeded=1 physics_remainder_reset=1")
+
+    def test_reference_run_matches_first_engine_frame(self):
+        self.reset(sim=[self.SIM_REFERENCE_START.format(100)])
+        measured = validate_capture.validate_capture(self.dir)
+        self.assertEqual(len(measured["timing_rows"]), 2)
+
+    def test_swapped_timing_csv_rejected(self):
+        # Foreign timing bytes (engine frames shifted, as when another run's timing
+        # CSV is copied over this one) must not validate against this run's log.
+        self.reset(sim=[self.SIM_REFERENCE_START.format(100)], engine_base=102)
+        with self.assertRaisesRegex(ValueError,
+                                    "reference start dev_frame=100 does not match "
+                                    "first timing engine_frame=102"):
+            validate_capture.validate_capture(self.dir)
+
+    def test_reference_start_log_mismatch_rejected(self):
+        self.reset(sim=[self.SIM_REFERENCE_START.format(387)])
+        with self.assertRaisesRegex(ValueError, "reference start dev_frame=387"):
+            validate_capture.validate_capture(self.dir)
+
+    def test_malformed_reference_start_rejected(self):
+        self.reset(sim=["immersion_sim: reference start tick=359 dev_frame=100"])
+        with self.assertRaisesRegex(ValueError, "malformed immersion_sim reference start line"):
+            validate_capture.validate_capture(self.dir)
+
+    def test_duplicate_reference_start_rejected(self):
+        self.reset(sim=[self.SIM_REFERENCE_START.format(100)] * 2)
+        with self.assertRaisesRegex(ValueError, "exactly one immersion_sim reference start line"):
+            validate_capture.validate_capture(self.dir)
+
+    def test_non_reference_sim_run_supported(self):
+        self.reset(sim=["immersion_sim: requested (fixed simulation clock for replays with fixed_dt)",
+                        "immersion_sim: clock start base_ms=10000 dt=0.010000 settle_frames=300 "
+                        "flash_frames=10 seed=1372635404"])
+        measured = validate_capture.validate_capture(self.dir)
+        self.assertEqual(len(measured["timing_rows"]), 2)
 
     def test_measured_proof_cannot_match_historical_pin(self):
         measured = {"stages": [], "cold": {"measured_timing": True}, "warm": {}}

@@ -10,6 +10,7 @@ import unittest
 from unittest import mock
 
 import moving
+import verify_proof
 
 VS = "a" * 64
 PS = "b" * 64
@@ -30,6 +31,33 @@ def make_run(**changes):
                profile_sha256=moving.PROFILE_SHA256, save_sha256=moving.SAVE_SHA256, exe_sha256="f" * 64)
     run.update(changes)
     return run
+
+
+@contextlib.contextmanager
+def isolated_compiler(drift=False):
+    """Fixture compiler binaries and pin, so tests never read the system D3D compiler.
+
+    moving.verify pins sha256(verify_proof.COMPILER/FXC) against the opaque_proof.json
+    next to moving.py, and the installed system compiler drifts independently of that
+    pin. Patch the compiler paths and the pin location to fixtures; drift=True makes
+    the fixture pin disagree with the fixture compiler on purpose.
+    """
+    with tempfile.TemporaryDirectory() as raw:
+        fixture = Path(raw)
+        compiler = fixture / "d3dcompiler_47.dll"
+        fxc = fixture / "fxc.exe"
+        compiler.write_bytes(b"fixture d3dcompiler_47.dll\n")
+        fxc.write_bytes(b"fixture fxc.exe\n")
+        pin = {"compiler": hashlib.sha256(compiler.read_bytes()).hexdigest(),
+               "fxc": hashlib.sha256(fxc.read_bytes()).hexdigest(),
+               "stages": []}
+        if drift:
+            pin["compiler"] = "0" * 64
+        (fixture / "opaque_proof.json").write_text(json.dumps(pin), encoding="utf-8")
+        with mock.patch.object(verify_proof, "COMPILER", compiler), \
+                mock.patch.object(verify_proof, "FXC", fxc), \
+                mock.patch.object(moving, "__file__", str(fixture / "moving.py")):
+            yield
 
 
 class VerifyTests(unittest.TestCase):
@@ -183,12 +211,24 @@ class VerifyTests(unittest.TestCase):
             exe = Path(self.temp.name + ".digest.exe")
             exe.write_bytes(b"")
             self.addCleanup(exe.unlink)
-            with mock.patch.object(moving, "digest_pair", return_value=(VS, PS)):
-                with self.assertRaisesRegex(ValueError, "unknown cache mode"):
-                    moving.verify(self.dir, digest=exe)
-            with mock.patch.object(moving, "digest_pair", return_value=(VS, "0" * 64)):
-                with self.assertRaisesRegex(ValueError, "differ from provenance"):
-                    moving.verify(self.dir, digest=exe)
+            with isolated_compiler():
+                with mock.patch.object(moving, "digest_pair", return_value=(VS, PS)):
+                    with self.assertRaisesRegex(ValueError, "unknown cache mode"):
+                        moving.verify(self.dir, digest=exe)
+                with mock.patch.object(moving, "digest_pair", return_value=(VS, "0" * 64)):
+                    with self.assertRaisesRegex(ValueError, "differ from provenance"):
+                        moving.verify(self.dir, digest=exe)
+
+    def test_compiler_drift_rejected(self):
+        """A compiler that drifts from the pin is rejected, whatever the system has installed."""
+        with mock.patch.object(moving.motion, "analyze", self.report()):
+            exe = Path(self.temp.name + ".digest.exe")
+            exe.write_bytes(b"")
+            self.addCleanup(exe.unlink)
+            with isolated_compiler(drift=True):
+                with mock.patch.object(moving, "digest_pair", return_value=(VS, PS)):
+                    with self.assertRaisesRegex(ValueError, "compiler drift"):
+                        moving.verify(self.dir, digest=exe)
 
     def test_cli_error_is_nonzero(self):
         with contextlib.redirect_stderr(io.StringIO()) as err:
