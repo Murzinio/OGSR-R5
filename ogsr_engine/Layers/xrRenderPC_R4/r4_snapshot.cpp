@@ -1,3 +1,5 @@
+// Records R4 draw bindings and matrices into snapshot packets that can be replayed at the original
+// call site, with opt-in ordering, compaction and rebinding modes.
 #include "stdafx.h"
 #include "../../Include/r5_diag_gate.h"
 #include "r4_snapshot.h"

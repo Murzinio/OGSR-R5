@@ -1,3 +1,5 @@
+// Queues complete and live level views for the native DX12 backend, with an optional single-draw
+// fault for diagnostics and receipts that report why a live view was rejected.
 #pragma once
 
 #include <cstdint>

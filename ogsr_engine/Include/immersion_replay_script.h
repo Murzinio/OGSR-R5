@@ -1,3 +1,5 @@
+// Parser for immersion replay scripts: reads console, wait, mouse, marker and quit commands with
+// optional fixed-step timing, and a parse failure names the first bad line.
 #pragma once
 
 #include <algorithm>

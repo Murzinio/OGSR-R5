@@ -1,3 +1,6 @@
+// Records collected level views into DX12 frame slots on the present thread, validating every
+// queued stream before recording and owning the slot resources and exposure history until the
+// presenter releases them.
 #pragma once
 #include "../../Include/r5_diag_gate.h"
 

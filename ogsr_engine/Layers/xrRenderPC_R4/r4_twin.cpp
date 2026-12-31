@@ -1,3 +1,5 @@
+// Clones the bound R4 attachments, mirrors each draw into them and compares the twin against the
+// original after submission, with opt-in shadow caster faults as negative controls.
 #include "stdafx.h"
 #include "../../Include/r5_diag_gate.h"
 #include "r4_twin.h"

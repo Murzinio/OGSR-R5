@@ -1,3 +1,6 @@
+// Groups, culls and orders preview lights before rendering: point-light faces stay in export
+// order, lights wholly outside the view are dropped, and interactive play receives the configured
+// batching budget.
 #pragma once
 #include "level_lighting.h"
 #include "pip_dlssg_math.h"

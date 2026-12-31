@@ -1,3 +1,5 @@
+// Registers collected level textures with the DX12 backend in one sealed batch, uploads each image
+// with its verified hash, and advances the shared animation clock for later lookups.
 #pragma once
 
 #include "../../Include/level_texture.h"

@@ -1,3 +1,5 @@
+// Freezes one eligible R4 draw into the reserved archive output, retaining its render targets
+// until the write finishes and surveying occlusion in a separate discovery mode.
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif

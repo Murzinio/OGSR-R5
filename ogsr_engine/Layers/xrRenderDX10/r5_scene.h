@@ -1,3 +1,5 @@
+// Declares the diagnostic yard scene drawn through D3D11 for renderer tests, together with its
+// launch-mode switches, frame counter and sample capture path.
 #pragma once
 #include <d3d11.h>
 

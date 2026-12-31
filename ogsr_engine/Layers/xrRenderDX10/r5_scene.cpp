@@ -1,3 +1,5 @@
+// Parses the diagnostic yard switches from the launch arguments and chooses the capture file for
+// the configured sample frames of a test run.
 #include "r5_scene.h"
 #include "../../Include/r5_diag_gate.h"
 #include <shellapi.h>

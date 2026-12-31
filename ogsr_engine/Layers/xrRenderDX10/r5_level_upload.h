@@ -1,3 +1,5 @@
+// Registers one native level generation with the DX12 backend: uploads geometry buffers, seals the
+// generation, waits before unloading, and reports resource counts and arena peaks for the load.
 #pragma once
 
 #include <cstdint>

@@ -1,3 +1,5 @@
+// Classifies shipped tree vertex shaders into still, trunk and branch wind families and validates
+// each binding's variant, constant layout and wave data before a tree draw uses it.
 #pragma once
 
 #include <cstdint>

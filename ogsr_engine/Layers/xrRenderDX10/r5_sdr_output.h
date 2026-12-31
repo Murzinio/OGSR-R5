@@ -1,3 +1,5 @@
+// Converts native SDR output rows for presentation and capture: accepts only the two 8-bit
+// swap-chain formats and restores logical RGBA order when the surface stores BGRA.
 #pragma once
 
 #include <dxgiformat.h>
