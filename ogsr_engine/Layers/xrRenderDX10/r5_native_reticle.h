@@ -290,9 +290,6 @@ public:
         fallbackTex_.Reset();
         rootSig_.Reset();
         pso_.Reset();
-        depthRoot_.Reset();
-        depthPso_.Reset();
-        depthVs_.Reset();
         psoFormat_ = DXGI_FORMAT_UNKNOWN;
         vs_.Reset();
         ps_.Reset();
@@ -333,8 +330,7 @@ public:
                    UINT pipWidth,
                    UINT pipHeight,
                    const level_pip::Sampling& /*pipSampling: PiP resolve removed*/,
-                   float displayExposure = 0.f, const level_reticle::ScopeGrade* grade = nullptr,
-                   D3D12_CPU_DESCRIPTOR_HANDLE mainDepthDsv = {}) {
+                   float displayExposure = 0.f, const level_reticle::ScopeGrade* grade = nullptr) {
         if (!stream.active || stream.draws.empty()) {
             return S_OK;
         }
@@ -699,26 +695,6 @@ public:
             }
         }
 
-        // Ordinary (non-PiP) zwrite depth: upstream element_1 writes the
-        // scope mesh depth at its unscaled clip position (zb(false,true)).
-        // The harvested main-view vertices are already unscaled, so a
-        // depth-only draw of the same VB restores that depth for later
-        // HUD occlusion. No PiP scaled glass expansion is applied.
-        if (mainDepthDsv.ptr != 0) {
-            const HRESULT depthHr = ensureDepthPipeline(device);
-            if (FAILED(depthHr)) return depthHr;
-            list->SetGraphicsRootSignature(depthRoot_.Get());
-            list->SetPipelineState(depthPso_.Get());
-            list->OMSetRenderTargets(0, nullptr, FALSE, &mainDepthDsv);
-            list->RSSetViewports(1, &vp);
-            list->RSSetScissorRects(1, &sc);
-            list->IASetVertexBuffers(0, 1, &vbv);
-            list->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
-            for (std::size_t i = 0; i < draws.size(); ++i) {
-                list->DrawInstanced(static_cast<UINT>(draws[i]->vertices.size()), 1u, drawOffsets[i], 0u);
-            }
-        }
-
         // Restore pip.scope to RENDER_TARGET (main.color is already RENDER_TARGET).
         if (pipScope) {
             const D3D12_RESOURCE_BARRIER restore = barrierTransition(
@@ -768,58 +744,6 @@ private:
 
     Microsoft::WRL::ComPtr<ID3D12PipelineState>& pipelineFor(PipelineVariant) {
         return pso_;
-    }
-
-    // Depth-only zwrite PSO: upstream element_1 (zb(false,true)) writes the
-    // unscaled VS clip depth with no colour and no PS. Null PS is valid in
-    // D3D12 for a depth-only pipeline.
-    HRESULT ensureDepthPipeline(ID3D12Device* device) {
-        if (depthPso_)
-            return S_OK;
-        if (!depthVs_) {
-            static constexpr char kDepthSource[] = R"(
-struct VIn { float4 hpos : POSITION0; };
-float4 VSZWrite(VIn i) : SV_Position { return i.hpos; }
-)";
-            Microsoft::WRL::ComPtr<ID3DBlob> errors;
-            const HRESULT hr = r5_shader::compile(kDepthSource, sizeof(kDepthSource) - 1,
-                "r5_reticle_zwrite", nullptr, nullptr, "VSZWrite", "vs_5_0",
-                D3DCOMPILE_ENABLE_STRICTNESS | D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &depthVs_, &errors);
-            if (FAILED(hr) || !depthVs_)
-                return FAILED(hr) ? hr : E_FAIL;
-        }
-        if (!depthRoot_) {
-            D3D12_ROOT_SIGNATURE_DESC rootDesc{};
-            rootDesc.Flags = D3D12_ROOT_SIGNATURE_FLAG_ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT;
-            Microsoft::WRL::ComPtr<ID3DBlob> blob;
-            Microsoft::WRL::ComPtr<ID3DBlob> err;
-            HRESULT hr = D3D12SerializeRootSignature(&rootDesc,
-                D3D_ROOT_SIGNATURE_VERSION_1, &blob, &err);
-            if (FAILED(hr)) return hr;
-            hr = device->CreateRootSignature(0, blob->GetBufferPointer(),
-                blob->GetBufferSize(), IID_PPV_ARGS(&depthRoot_));
-            if (FAILED(hr)) return hr;
-        }
-        static constexpr D3D12_INPUT_ELEMENT_DESC kDepthLayout[] = {
-            { "POSITION", 0, DXGI_FORMAT_R32G32B32A32_FLOAT, 0, offsetof(GpuVertex, hpos), D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0 },
-        };
-        D3D12_GRAPHICS_PIPELINE_STATE_DESC desc{};
-        desc.pRootSignature = depthRoot_.Get();
-        desc.InputLayout = { kDepthLayout, static_cast<UINT>(std::size(kDepthLayout)) };
-        desc.VS = { depthVs_->GetBufferPointer(), depthVs_->GetBufferSize() };
-        desc.SampleMask = UINT_MAX;
-        desc.RasterizerState.FillMode = D3D12_FILL_MODE_SOLID;
-        desc.RasterizerState.CullMode = D3D12_CULL_MODE_BACK;
-        desc.RasterizerState.DepthClipEnable = TRUE;
-        desc.DepthStencilState.DepthEnable = TRUE;
-        desc.DepthStencilState.DepthWriteMask = D3D12_DEPTH_WRITE_MASK_ALL;
-        desc.DepthStencilState.DepthFunc = D3D12_COMPARISON_FUNC_ALWAYS;
-        desc.PrimitiveTopologyType = D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE;
-        desc.NumRenderTargets = 0;
-        desc.DSVFormat = DXGI_FORMAT_D32_FLOAT;
-        desc.SampleDesc.Count = 1;
-        const HRESULT hr = r5_shader::graphicsPipeline(device, &desc, IID_PPV_ARGS(&depthPso_));
-        return FAILED(hr) ? hr : (depthPso_ ? S_OK : E_FAIL);
     }
 
     HRESULT ensurePipeline(ID3D12Device* device, DXGI_FORMAT targetFormat, PipelineVariant) {
@@ -1243,9 +1167,6 @@ float4 VSZWrite(VIn i) : SV_Position { return i.hpos; }
     Microsoft::WRL::ComPtr<ID3D12Resource> fallbackTex_;
     Microsoft::WRL::ComPtr<ID3D12RootSignature> rootSig_;
     Microsoft::WRL::ComPtr<ID3D12PipelineState> pso_;
-    Microsoft::WRL::ComPtr<ID3D12RootSignature> depthRoot_;
-    Microsoft::WRL::ComPtr<ID3D12PipelineState> depthPso_;
-    Microsoft::WRL::ComPtr<ID3DBlob> depthVs_;
     DXGI_FORMAT psoFormat_ = DXGI_FORMAT_UNKNOWN;
     Microsoft::WRL::ComPtr<ID3DBlob> vs_;
     Microsoft::WRL::ComPtr<ID3DBlob> ps_;

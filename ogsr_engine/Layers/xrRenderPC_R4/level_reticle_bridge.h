@@ -57,6 +57,7 @@ struct State {
     uint32_t diagGeneration = 0;
     std::vector<std::string> seenDiagKeys{};
     level_reticle::RejectionLog rejections{};
+    bool nativeColourOmissionLogged = false;
 };
 
 inline constexpr std::size_t kMaxDiagEntriesPerGeneration = 64u;
@@ -76,6 +77,7 @@ inline void resetGuards() {
     s.diagGeneration = 0;
     s.seenDiagKeys.clear();
     s.rejections = {};
+    s.nativeColourOmissionLogged = false;
 }
 
 inline void logDiagOnce(uint32_t generation,
@@ -368,7 +370,8 @@ inline void harvestItem(level_reticle::Stream& stream,
         stream.sourceMap == level_reticle::SourceMap::ScopeHudSorted2 ? 4u : 2u;
     const char* slotLabel = "unslotted";
     ElementSlot slot = ElementSlot::Unslotted;
-    if (const Shader* visualShader = item.pVisual->shader._get()) {
+    const Shader* visualShader = item.pVisual->shader._get();
+    if (visualShader) {
         if (item.se == visualShader->E[0]._get()) {
             slot = ElementSlot::Base0;
             slotLabel = "E[0]";
@@ -391,8 +394,8 @@ inline void harvestItem(level_reticle::Stream& stream,
         return;
     }
     const SPass* pass = item.se->passes[0]._get();
-    // Upstream 3dss.s binds only VS+PS (no GS stage), so a missing GS is
-    // the real reticle/base pass and must not reject the draw.
+    // Stock VS/PS passes can carry a "null" GS wrapper. Keep its name
+    // so the classifier can distinguish the wrapper from a fork stage.
     if (!pass || !pass->vs._get() || !pass->ps._get()) {
         if (slot == ElementSlot::Base0 || slot == ElementSlot::ZWrite1) {
             ++stream.counts.skippedNonReticle;
@@ -458,6 +461,32 @@ inline void harvestItem(level_reticle::Stream& stream,
         logDiagOnce(stream.generation, stream.frame, stream.play,
                     "reject", "reticle_shader_mismatch", slotLabel, modelRaw, vsName, gsName, psName);
         return;
+    }
+
+    if (HW.nativeOnly) {
+        // E[0] marks the same visual's coverage that E[1] restores. Both
+        // base VS and reticle VS project the same skinned position.
+        const auto stockDepthElement = [&](std::size_t index, std::string_view expectedPs) {
+            const ShaderElement* element = visualShader ? visualShader->E[index]._get() : nullptr;
+            const SPass* depthPass = element && element->passes.size() == 1u
+                ? element->passes[0]._get() : nullptr;
+            if (!depthPass || !depthPass->vs._get() || !depthPass->ps._get() ||
+                shader_stage::present(depthPass->hs._get()) || shader_stage::present(depthPass->ds._get()))
+                return false;
+            const char* vs = depthPass->vs->cName.c_str();
+            const char* gs = depthPass->gs._get() ? depthPass->gs->cName.c_str() : nullptr;
+            const char* ps = depthPass->ps->cName.c_str();
+            return vs && ps && ps == expectedPs &&
+                level_reticle::isKnownBaseOrZwritePass(vs, gs ? gs : "", ps) &&
+                std::string_view(vs).substr(std::string_view("3dss_base").size()) ==
+                    vsName.substr(std::string_view("3dss_reticle").size());
+        };
+        if (!stockDepthElement(0, "3dss_base") || !stockDepthElement(1, "3dss_zwrite")) {
+            recordReject(stream, level_reticle::RejectReason::ShaderMismatch, "missing_stock_depth_pair");
+            logDiagOnce(stream.generation, stream.frame, stream.play,
+                        "reject", "missing_stock_depth_pair", slotLabel, modelRaw, vsName, gsName, psName);
+            return;
+        }
     }
 
     level_peaks::note(level_peaks::List::reticle, stream.draws.size() + 1, level_reticle::kMaxReticleDraws);
@@ -663,7 +692,8 @@ inline void harvestItem(level_reticle::Stream& stream,
         inputVerts.push_back(vtx);
     }
 
-    // Transform through the exact portable mirror of 3dss_reticle.gs / 3dss_reticle_susat.gs.
+    // Use the stock defaults for the portable transform so it preserves
+    // the VS output for both reticle colour and the base/Z-write geometry.
     level_reticle::Params params{};
     params.variant = gsVariant;
     params.pipParams = pipParams;
@@ -884,6 +914,11 @@ inline void harvestMain(CRender& renderer, level_view::View& view, uint32_t gene
     st.lastGeneration = generation;
 
     level_reticle::publishStream(stream, HW.nativeOnly);
+    if (HW.nativeOnly && !st.nativeColourOmissionLogged) {
+        st.nativeColourOmissionLogged = true;
+        Msg("! LEVELRETICLE NOT DRAWN native_3dss_colour_requires_depth_test gen=%u frame=%u accepted_depth_draws=%u",
+            stream.generation, stream.frame, stream.counts.draws);
+    }
 
     logSummary(stream);
     view.reticle = std::move(stream);

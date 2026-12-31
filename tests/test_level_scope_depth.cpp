@@ -3,11 +3,16 @@
 #include "../ogsr_engine/Include/level_scope_depth.h"
 
 #include <cmath>
+#include <string_view>
 
-// Ordinary (non-PiP) zwrite depth must be unscaled: upstream 3dss.s has no
-// GS stage, so the builder emits the VS clip positions verbatim even when
-// the draw still carries a PiP-era scale word. Tests by Muse Wonder
-// (muse-wonder-1.0, T3 Code).
+#ifdef _WIN32
+#include <d3dcompiler.h>
+#include <wrl/client.h>
+#pragma comment(lib, "d3dcompiler.lib")
+#endif
+
+// Unscaled coverage tests by Muse Wonder (muse-wonder-1.0, T3 Code).
+// World-depth shader regression by GPT-6.2 Sol (Codex, T3 Code).
 
 namespace {
 
@@ -31,6 +36,9 @@ TEST(LevelScopeDepth, UnscaledVerbatimEvenWithScaleWord) {
         MakeVertex( 0.5f, -0.5f, 0.50f, 1.f, 1.f, 0.f),
         MakeVertex( 0.0f,  0.5f, 0.75f, 1.f, 2.0f, 1.f), // marked body vertex
     };
+    draw.vertices = draw.inputVertices;
+    for (auto& vertex : draw.vertices)
+        vertex.hpos.x *= 2.f;
     stream.draws.push_back(draw);
 
     std::vector<level_scope_depth::Vertex> out;
@@ -39,12 +47,10 @@ TEST(LevelScopeDepth, UnscaledVerbatimEvenWithScaleWord) {
     for (std::size_t i = 0; i < 3; ++i) {
         CHECK(out[i].clip.x == draw.inputVertices[i].hpos.x);
         CHECK(out[i].clip.y == draw.inputVertices[i].hpos.y);
-        // No expansion and no z halving: depth is the real VS depth.
+        // Retain clip Z for clipping. The PS supplies the actual write depth.
         CHECK(out[i].clip.z == draw.inputVertices[i].hpos.z);
         CHECK(out[i].clip.w == draw.inputVertices[i].hpos.w);
-        CHECK(out[i].uv.x == draw.inputVertices[i].tc0.x);
     }
-    CHECK(level_scope_depth::isMarked(draw.inputVertices.data()));
 }
 
 TEST(LevelScopeDepth, NonFiniteFailsClosed) {
@@ -58,3 +64,33 @@ TEST(LevelScopeDepth, NonFiniteFailsClosed) {
     CHECK(!level_scope_depth::buildVertices(stream, out));
     CHECK(out.empty());
 }
+
+#ifdef _WIN32
+TEST(LevelScopeDepth, PixelShaderWritesLoadedWorldDepth) {
+    using Microsoft::WRL::ComPtr;
+    using level_scope_depth_shader::source;
+    ComPtr<ID3DBlob> code, disassembly;
+    const HRESULT compiled = D3DCompile(source, sizeof(source) - 1, "scope_depth", nullptr, nullptr,
+        "PSMain", "ps_5_0", D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &code, nullptr);
+    CHECK(SUCCEEDED(compiled));
+    if (FAILED(compiled))
+        return;
+
+    const HRESULT decoded = D3DDisassemble(code->GetBufferPointer(), code->GetBufferSize(), 0, nullptr, &disassembly);
+    CHECK(SUCCEEDED(decoded));
+    if (FAILED(decoded))
+        return;
+
+    const std::string_view assembly(static_cast<const char*>(disassembly->GetBufferPointer()),
+        disassembly->GetBufferSize());
+    // The texture load must supply oDepth. Fixed-function mesh depth has
+    // neither the shader depth output nor a load from the saved texture.
+    const auto load = assembly.find("ld_indexable");
+    CHECK(load != std::string_view::npos);
+    if (load != std::string_view::npos) {
+        const auto instruction = assembly.substr(load, assembly.find('\n', load) - load);
+        CHECK(instruction.find("oDepth") != std::string_view::npos);
+        CHECK(instruction.find("t0") != std::string_view::npos);
+    }
+}
+#endif

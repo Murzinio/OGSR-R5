@@ -79,6 +79,7 @@
 #include "r5_native_arena.h"
 #include "r5_native_deferred.h"
 #include "r5_native_reticle.h"
+#include "r5_native_scope_depth.h"
 #include "r5_native_thermal.h"
 #include "r5_native_post_blur.h"
 #include "r5_native_post_shafts.h"
@@ -1206,6 +1207,7 @@ public:
                 for (const auto& readback : target.postShaftsFinalReadbacks)
                     count += readback.resource.Get() != nullptr;
                 count += target.postDofDepth.Get() != nullptr;
+                count += target.scopeWorldDepth.Get() != nullptr;
                 for (const auto& readback : target.postDofReadbacks)
                     count += readback.resource.Get() != nullptr;
                 count += target.postDofFixtureReadback.resource.Get() != nullptr;
@@ -1433,6 +1435,7 @@ private:
         std::array<Readback, kPostShaftsFinalSuffixes.size()> postShaftsFinalReadbacks;
         const char* postShaftsFinalSkip = "not_recorded";
         Microsoft::WRL::ComPtr<ID3D12Resource> postDofDepth;
+        Microsoft::WRL::ComPtr<ID3D12Resource> scopeWorldDepth;
         std::array<Readback, kPostDofSuffixes.size()> postDofReadbacks;
         Readback postDofFixtureReadback;
         const char* postDofSkip = "not_recorded";
@@ -3175,6 +3178,11 @@ private:
     HRESULT recordReticle(ID3D12Device* device,
         ID3D12GraphicsCommandList* list, Slot& slot, unsigned slotIndex)
     {
+        // Stock E[2]/E[4] depth-test against the HUD and restored world.
+        // The native colour PSOs have no DSV. Keep the separately restored
+        // depth and leave the inaccurate colour composite out of native-only.
+        if (r5_audit::nativeOnlyRequested())
+            return S_OK;
         if (!reticle_.engineLog) {
             reticle_.engineLog = [](const char* text) {
                 if (level_flare::sink)
@@ -3200,10 +3208,6 @@ private:
         const D3D12_CPU_DESCRIPTOR_HANDLE mainColorRtv = offset(
             slot.rtvHeap->GetCPUDescriptorHandleForHeapStart(),
             slot.rtvStride, 1);
-        const D3D12_CPU_DESCRIPTOR_HANDLE mainDepthDsv = slot.dsvHeap
-            ? offset(slot.dsvHeap->GetCPUDescriptorHandleForHeapStart(),
-                slot.dsvStride, 0)
-            : D3D12_CPU_DESCRIPTOR_HANDLE{};
         // The compiled upstream reticle PS is display-domain: it needs the
         // grade exposure this frame actually uses, as recordLens passed
         // before the removal. Hardcoding 0 made R4Reticle::usable reject
@@ -3225,8 +3229,7 @@ private:
             mainView->width, mainView->height,
             mainView->reticle, main.color.Get(), mainColorRtv,
             pipScope, pipWidth, pipHeight, pipSampling,
-            lensExposure, scopeGrade(*mainView),
-            (main.depth && slot.dsvHeap) ? mainDepthDsv : D3D12_CPU_DESCRIPTOR_HANDLE{});
+            lensExposure, scopeGrade(*mainView));
         if (SUCCEEDED(recorded))
             main.lensExposure = lensExposure;
         if (main.thermal.valid)
@@ -6744,8 +6747,24 @@ private:
             list->OMSetRenderTargets(3, geometryRtvs, FALSE, &dsv);
         }
 
-        // R4 copies world depth after LOD/detail geometry and before the
-        // compressed main HUD draws. The companion PiP view has its own DSV.
+        std::vector<level_scope_depth::Vertex> scopeDepthVertices;
+        if (!view.pip && view.reticle.active)
+        {
+            std::string reticleError;
+            if (!level_reticle::validateStream(view.reticle, reticleError) ||
+                !level_scope_depth::buildVertices(view.reticle, scopeDepthVertices))
+                return E_INVALIDARG;
+            if (!scopeDepthVertices.empty())
+            {
+                // Match R4's rt_tempzb copy after LOD/detail and before HUD.
+                const HRESULT snapshotHr = ScopeDepthPass::snapshot(
+                    device, list, target.depth.Get(), target.scopeWorldDepth);
+                if (FAILED(snapshotHr))
+                    return snapshotHr;
+                list->OMSetRenderTargets(3, geometryRtvs, FALSE, &dsv);
+            }
+        }
+
         auto& heat = target.thermal;
         heat.valid = false;
         heat.blur.Reset();
@@ -6815,6 +6834,20 @@ private:
         if (const HRESULT depthHr = snapshotPostDofDepth(device, list, view, target, geometryRtvs, dsv);
             FAILED(depthHr))
             return depthHr;
+
+        if (!scopeDepthVertices.empty())
+        {
+            // DOF keeps its post-HUD depth copy. Deferred consumers see the
+            // pre-HUD world depth restored through the unscaled glass mesh.
+            const HRESULT restoreHr = scopeDepth_.record(device, list, *arena,
+                target.scopeWorldDepth.Get(), dsv, viewport, scissor, scopeDepthVertices);
+            if (FAILED(restoreHr))
+                return restoreHr;
+            list->OMSetRenderTargets(3, geometryRtvs, FALSE, &dsv);
+            const HRESULT surfaceHr = gbufferSurface_.prepare(device, list, true);
+            if (FAILED(surfaceHr))
+                return surfaceHr;
+        }
 
         // N7 M4 native wallmarks (A): after all opaque camera geometry and
         // the restored hands viewport, before sun-shader work and lighting.
@@ -10204,6 +10237,7 @@ private:
 
     void resetTargets()
     {
+        scopeDepth_.reset();
         thermalResolve_ = {};
         previousDisplayBlur_.Reset();
         postBlur_.reset();
@@ -10310,6 +10344,7 @@ private:
     UINT temporalSrvStride_ = 0;
     // Batch 3: true DX12 generic 3DSS reticle + glass composition pass.
     r5_reticle::ReticlePass<kNativeFrameSlots> reticle_;
+    ScopeDepthPass scopeDepth_;
     ThermalResolve thermalResolve_;
     Microsoft::WRL::ComPtr<ID3D12Resource> previousDisplayBlur_;
     BlurPass postBlur_;

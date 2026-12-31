@@ -317,68 +317,34 @@ TEST(LevelReticle, IsReticlePassAcceptsValidPairsAndRejectsMismatches) {
     CHECK(!isReticleVsName("3dss_base"));
     CHECK(!isReticleVsName("3dss_base_0"));
 
-    CHECK(isReticlePass("3dss_reticle", "3dss_reticle", "3dss_reticle", gs, ps));
-    CHECK(gs == Variant::Standard);
-    CHECK(ps == PsVariant::Generic);
-
-    CHECK(isReticlePass("3dss_reticle_0", "3dss_reticle", "3dss_reticle", gs, ps));
-    CHECK(gs == Variant::Standard);
-    CHECK(ps == PsVariant::Generic);
-
-    CHECK(isReticlePass("3dss_reticle", "3dss_reticle", "3dss_reticle_pso", gs, ps));
-    CHECK(gs == Variant::Standard);
-    CHECK(ps == PsVariant::Pso);
-
-    CHECK(isReticlePass("3dss_reticle_0", "3dss_reticle", "3dss_reticle_pso", gs, ps));
-    CHECK(gs == Variant::Standard);
-    CHECK(ps == PsVariant::Pso);
-
-    CHECK(isReticlePass("3dss_reticle", "3dss_reticle_susat", "3dss_reticle_susat", gs, ps));
-    CHECK(gs == Variant::Susat);
-    CHECK(ps == PsVariant::Susat);
-
-    CHECK(isReticlePass("3DSS_RETICLE_0", "3dss_reticle_susat", "3dss_reticle_susat", gs, ps));
-    CHECK(gs == Variant::Susat);
-    CHECK(ps == PsVariant::Susat);
-
-    // Non-reticle, skinned VS, suffixed GS/PS, or mismatched GS/PS pairings rejected.
-    CHECK(!isReticlePass("3dss_base", "3dss_base", "3dss_base", gs, ps));
-    CHECK(!isReticlePass("3dss_base_0", "3dss_base", "3dss_zwrite", gs, ps));
-    CHECK(isReticlePass("3dss_reticle_1", "3dss_reticle", "3dss_reticle", gs, ps));
-    CHECK(!isReticlePass("3dss_reticle_5", "3dss_reticle", "3dss_reticle", gs, ps));
-    CHECK(!isReticlePass("3dss_reticle_", "3dss_reticle", "3dss_reticle_pso", gs, ps));
-    CHECK(!isReticlePass("3dss_reticle_0", "3dss_reticle_0", "3dss_reticle", gs, ps));
-    CHECK(!isReticlePass("3dss_reticle_0", "3dss_reticle", "3dss_reticle_0", gs, ps));
-    CHECK(!isReticlePass("3dss_reticle", "3dss_reticle_susat", "3dss_reticle", gs, ps));
-    CHECK(!isReticlePass("3dss_reticle", "3dss_reticle", "3dss_reticle_susat", gs, ps));
-    CHECK(!isReticlePass("3dss_reticle", "3dss_reticle", "unknown_ps", gs, ps));
-}
-
-TEST(LevelReticle, UpstreamNullGsPassesAccepted) {
-    Variant gs = Variant::Standard;
-    PsVariant ps = PsVariant::Unknown;
-    // Real upstream OGSR 034e05a 3dss.s names: VS+PS only, no GS stage.
     CHECK(isReticlePass("3dss_reticle", "", "3dss_reticle", gs, ps));
     CHECK(gs == Variant::Standard);
     CHECK(ps == PsVariant::Generic);
-    CHECK(isReticlePass("3dss_reticle_0", "", "3dss_reticle", gs, ps));
-    CHECK(isReticlePass("3dss_reticle_1", "", "3dss_reticle", gs, ps));
+    CHECK(isReticlePass("3dss_reticle_0", "null", "3dss_reticle", gs, ps));
+    CHECK(isReticlePass("3DSS_RETICLE_1", "null", "3dss_reticle", gs, ps));
+    CHECK(isReticlePass("3dss_reticle_4", "null", "3dss_reticle", gs, ps));
+
+    CHECK(!isReticlePass("3dss_base_0", "null", "3dss_zwrite", gs, ps));
+    CHECK(!isReticlePass("3dss_reticle_5", "null", "3dss_reticle", gs, ps));
+    CHECK(!isReticlePass("3dss_reticle_0", "3dss_reticle", "3dss_reticle", gs, ps));
+    CHECK(!isReticlePass("3dss_reticle_0", "3dss_reticle_susat", "3dss_reticle_susat", gs, ps));
     CHECK(!isReticlePass("3dss_reticle_0", "unknown_gs", "3dss_reticle", gs, ps));
-    CHECK(!isReticlePass("3dss_reticle_0", "", "3dss_reticle_susat", gs, ps));
-    CHECK(isKnownBaseOrZwritePass("3dss_base_0", "", "3dss_zwrite"));
-    CHECK(isKnownBaseOrZwritePass("3dss_base_0", "", "3dss_base"));
+    CHECK(!isReticlePass("3dss_reticle_0", "null", "3dss_reticle_pso", gs, ps));
+    CHECK(!isReticlePass("3dss_reticle_0", "null", "3dss_reticle_susat", gs, ps));
+    CHECK(!isReticlePass("3dss_reticle_0", "null", "3dss_reticle_0", gs, ps));
 }
 
 TEST(LevelReticle, KnownBaseAndZwritePassClassification) {
-    CHECK(isKnownBaseOrZwritePass("3dss_base", "3dss_base", "3dss_base"));
-    CHECK(isKnownBaseOrZwritePass("3dss_base_0", "3dss_base", "3dss_base"));
-    CHECK(isKnownBaseOrZwritePass("3dss_base_0", "3dss_base", "3dss_zwrite"));
-    CHECK(isKnownBaseOrZwritePass("3DSS_BASE_4", "3dss_base", "3dss_zwrite"));
+    CHECK(isKnownBaseOrZwritePass("3dss_base", "", "3dss_base"));
+    CHECK(isKnownBaseOrZwritePass("3dss_base_0", "null", "3dss_base"));
+    CHECK(isKnownBaseOrZwritePass("3dss_base_0", "null", "3dss_zwrite"));
+    CHECK(isKnownBaseOrZwritePass("3DSS_BASE_4", "null", "3dss_zwrite"));
 
-    CHECK(!isKnownBaseOrZwritePass("3dss_base_5", "3dss_base", "3dss_base"));
-    CHECK(!isKnownBaseOrZwritePass("3dss_base_0", "3dss_base_0", "3dss_base"));
-    CHECK(!isKnownBaseOrZwritePass("3dss_base_0", "3dss_base", "3dss_reticle"));
-    CHECK(!isKnownBaseOrZwritePass("3dss_reticle_0", "3dss_reticle", "3dss_reticle"));
+    CHECK(!isKnownBaseOrZwritePass("3dss_base_5", "null", "3dss_base"));
+    CHECK(!isKnownBaseOrZwritePass("3dss_base_0", "3dss_base", "3dss_base"));
+    CHECK(!isKnownBaseOrZwritePass("3dss_base_0", "3dss_base", "3dss_zwrite"));
+    CHECK(!isKnownBaseOrZwritePass("3dss_base_0", "null", "3dss_reticle"));
+    CHECK(!isKnownBaseOrZwritePass("3dss_reticle_0", "null", "3dss_reticle"));
 }
 
 TEST(LevelReticle, BuildVertexFromRigidMatchesReticleVs) {
@@ -434,7 +400,7 @@ TEST(LevelReticle, StreamValidationAndDigestEnforceInvariants) {
     d.modelHash = 0x123456789ABCDEF0ULL;
     d.modelName = "wpn_ak74_hud";
     d.vsName = "3dss_reticle";
-    d.gsName = "3dss_reticle";
+    d.gsName = "null";
     d.psName = "3dss_reticle";
     d.gsVariant = Variant::Standard;
     d.psVariant = PsVariant::Generic;
@@ -543,7 +509,7 @@ TEST(LevelReticle, ShaderExportsValidation) {
     Draw d{};
     d.ordinal = 0;
     d.vsName = "3dss_reticle_0";
-    d.gsName = "3dss_reticle";
+    d.gsName = "null";
     d.psName = "3dss_reticle";
     d.gsVariant = Variant::Standard;
     d.psVariant = PsVariant::Generic;
@@ -651,7 +617,7 @@ TEST(LevelReticle, InsideBindingValidationAndSkipRules) {
     d.modelHash = 0x1122334455667788ULL;
     d.modelName = "wpn_ak74_hud";
     d.vsName = "3dss_reticle_0";
-    d.gsName = "3dss_reticle";
+    d.gsName = "null";
     d.psName = "3dss_reticle";
     d.gsVariant = Variant::Standard;
     d.psVariant = PsVariant::Generic;
@@ -980,7 +946,7 @@ TEST(LevelReticle, RefusedItemDropsOnlyItself) {
     s.sourceMap = SourceMap::ScopeHudSorted;
     Draw& d = s.draws.emplace_back();
     d.vsName = "3dss_reticle_0";
-    d.gsName = "3dss_reticle";
+    d.gsName = "null";
     d.psName = "3dss_reticle";
     d.psVariant = PsVariant::Generic;
     s.counts.draws = 1u;

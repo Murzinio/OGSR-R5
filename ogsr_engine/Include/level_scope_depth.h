@@ -1,13 +1,8 @@
 #pragma once
 
-// Ordinary (non-PiP) 3dss zwrite depth vertices, restored after the scope
-// removal deleted the PiP scaled variant. Upstream OGSR 034e05a 3dss.s
-// element_1 (3dss_base/3dss_zwrite, zb(false,true)) writes the scope mesh
-// depth at its real, unscaled clip position: there is no geometry stage in
-// upstream 3dss.s, so no lens expansion and no depth halving ever applies
-// on the main view. This builder therefore emits the harvested VS output
-// verbatim; the PiP scaled glass expansion stays removed with the PiP
-// scope depth pass.
+// Stock 3dss_zwrite uses the VS clip position for coverage and loads the
+// saved world depth at that raster pixel. 3dss_base.vs and 3dss_reticle.vs
+// both use the same skinned position and unjittered m_WVP.
 
 #include "level_reticle.h"
 
@@ -20,56 +15,49 @@ namespace level_scope_depth
 struct Vertex
 {
     level_reticle::Vec4 clip;
-    level_reticle::Vec2 uv;
 };
 
-inline bool isMarked(const level_reticle::Vertex* in)
-{
-    return in[0].tc0.x > level_reticle::kMarkedUvXThreshold ||
-        in[1].tc0.x > level_reticle::kMarkedUvXThreshold ||
-        in[2].tc0.x > level_reticle::kMarkedUvXThreshold;
-}
-
-// One unscaled triangle: clip and uv pass through exactly as the upstream
-// VS produced them (no centre expansion, no z scaling).
-inline std::array<Vertex, 3> unscaledTriangle(const level_reticle::Vertex* in)
-{
-    return std::array<Vertex, 3>{{
-        {in[0].hpos, in[0].tc0},
-        {in[1].hpos, in[1].tc0},
-        {in[2].hpos, in[2].tc0}
-    }};
-}
-
-// Builds the zwrite depth vertex list for a validated main-view stream.
-// Every harvested triangle (glass and marked body alike) writes depth, as
-// upstream element_1 draws the whole mesh. False on non-finite input.
+// The caller checks the stock E[0]/E[1] pair before publishing a draw.
+// Use the original VS vertices even if a colour path changes its geometry.
 inline bool buildVertices(const level_reticle::Stream& stream, std::vector<Vertex>& out)
 {
     out.clear();
     for (const auto& draw : stream.draws)
     {
-        const auto& input = draw.inputVertices.empty() ? draw.vertices : draw.inputVertices;
+        const auto& input = draw.inputVertices;
         if ((input.size() % 3u) != 0u)
         {
             out.clear();
             return false;
         }
-        for (std::size_t i = 0; i < input.size(); i += 3)
+        for (const auto& v : input)
         {
-            const auto tri = unscaledTriangle(input.data() + i);
-            for (const Vertex& v : tri)
+            if (!level_reticle::isFiniteVec4(v.hpos))
             {
-                if (!level_reticle::isFiniteVec4(v.clip) || !level_reticle::isFiniteVec2(v.uv))
-                {
-                    out.clear();
-                    return false;
-                }
+                out.clear();
+                return false;
             }
-            out.insert(out.end(), tri.begin(), tri.end());
+            out.push_back({v.hpos});
         }
     }
     return true;
 }
 
 } // namespace level_scope_depth
+
+namespace level_scope_depth_shader
+{
+inline constexpr char source[] = R"hlsl(
+Texture2D<float> worldDepth : register(t0);
+
+float4 VSMain(float4 clip : POSITION) : SV_Position
+{
+    return clip;
+}
+
+float PSMain(float4 pixel : SV_Position) : SV_Depth
+{
+    return worldDepth.Load(int3(int2(pixel.xy), 0));
+}
+)hlsl";
+} // namespace level_scope_depth_shader

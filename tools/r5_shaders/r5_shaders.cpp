@@ -253,6 +253,7 @@ void runAll(ID3D12Device* device)
         return hr;
     });
     run("reticle_r4", [&] { return std::make_unique<R4Reticle>()->ensureShared(device); });
+    run("scope_depth", [&] { return ScopeDepthPass{}.ensurePipeline(device); });
     run("thermal", [&] { ThermalResolve resolve; return resolve.prepare(device); });
     run("deferred", [&] { return std::make_unique<DeferredPass>()->ensure(device); });
     run("weather", [&] { return std::make_unique<WeatherPass>()->ensure(device); });

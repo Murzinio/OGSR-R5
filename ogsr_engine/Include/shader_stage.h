@@ -15,6 +15,12 @@ inline bool present(const T* stage)
     return stage != nullptr && stage->present;
 }
 
+// The stock Blender_Compile::r_Pass asks for _CreateGS("null").
+constexpr bool absentName(std::string_view name) noexcept
+{
+    return name.empty() || name == "null";
+}
+
 enum class Pair
 {
     Flat, // neither hull nor domain

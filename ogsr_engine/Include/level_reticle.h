@@ -1,4 +1,6 @@
 #pragma once
+
+#include "shader_stage.h"
 // Portable 3DSS reticle geometry transform and tight PiP UV clamp contract
 // (Batch 3 first slice). Self-contained (C++ standard library only).
 // Mirrors the exact R4 geometry shaders and helper headers:
@@ -870,9 +872,7 @@ inline bool reticleVsMatches(std::string_view vsName, std::uint32_t influences) 
     return vsName.size() == 14u && vsName.back() == static_cast<char>('0' + influences);
 }
 
-// Known E[0] / E[1] passes from 3dss.s:
-//   element_0: vs="3dss_base[_0.._4]", gs="3dss_base", ps="3dss_base"
-//   element_1: vs="3dss_base[_0.._4]", gs="3dss_base", ps="3dss_zwrite"
+// Stock 3dss.s uses the same VS and no GS in E[0] and E[1].
 inline bool isBaseVsName(std::string_view vsName) {
     const std::string vs = toLowerAscii(vsName);
     if (vs == "3dss_base") {
@@ -886,55 +886,25 @@ inline bool isBaseVsName(std::string_view vsName) {
 inline bool isKnownBaseOrZwritePass(std::string_view vsName,
                                     std::string_view gsName,
                                     std::string_view psName) {
-    if (!isBaseVsName(vsName)) {
-        return false;
-    }
-    const std::string gs = toLowerAscii(gsName);
-    // Upstream 3dss.s element_0/element_1 bind only VS+PS (no GS stage), so
-    // an empty GS name is the real upstream pass; the fork GS name stays
-    // accepted for passes that still carry one.
-    if (!gs.empty() && gs != "3dss_base") {
+    if (!isBaseVsName(vsName) || !shader_stage::absentName(toLowerAscii(gsName))) {
         return false;
     }
     const std::string ps = toLowerAscii(psName);
     return ps == "3dss_base" || ps == "3dss_zwrite";
 }
 
-// Validates that an SPass's VS/GS/PS resource names are a legitimate rigid
-// 3dss_reticle pass from 3dss.s (including DX10/R4 "_0" RM_SINGLE VS suffix).
+// Stock E[2]/E[4] bind the same VS/PS pair with no geometry stage.
 inline bool isReticlePass(std::string_view vsName,
                           std::string_view gsName,
                           std::string_view psName,
                           Variant& gsOut,
                           PsVariant& psOut) {
-    if (!isReticleVsName(vsName)) {
+    if (!isReticleVsName(vsName) || !shader_stage::absentName(toLowerAscii(gsName)) ||
+        toLowerAscii(psName) != "3dss_reticle") {
         return false;
     }
-    const std::string gs = toLowerAscii(gsName);
-    const std::string ps = toLowerAscii(psName);
-    // Upstream 3dss.s models_scope_reticle binds only VS+PS (no GS stage),
-    // so an empty GS name is the real upstream reticle pass and selects the
-    // Standard variant; fork GS names stay accepted for carried passes.
-    if (gs.empty() || gs == "3dss_reticle") {
-        gsOut = Variant::Standard;
-    } else if (gs == "3dss_reticle_susat") {
-        gsOut = Variant::Susat;
-    } else {
-        return false;
-    }
-    if (ps == "3dss_reticle_susat") {
-        psOut = PsVariant::Susat;
-    } else if (ps == "3dss_reticle_pso") {
-        psOut = PsVariant::Pso;
-    } else if (ps == "3dss_reticle") {
-        psOut = PsVariant::Generic;
-    } else {
-        return false;
-    }
-    // GS and PS must agree on SUSAT vs non-SUSAT.
-    if ((gsOut == Variant::Susat) != (psOut == PsVariant::Susat)) {
-        return false;
-    }
+    gsOut = Variant::Standard;
+    psOut = PsVariant::Generic;
     return true;
 }
 
