@@ -1260,6 +1260,7 @@ static void ImGui_ImplWin32_ShowWindow(ImGuiViewport* viewport)
         ::SetWindowLongPtr(vd->Hwnd, GWLP_HWNDPARENT, (LONG_PTR)nullptr);
 
     if (window_mode::background())
+        // Show background viewports without taking keyboard focus from another window.
         ::ShowWindow(vd->Hwnd, SW_SHOWNOACTIVATE);
     else if (viewport->Flags & ImGuiViewportFlags_NoFocusOnAppearing)
         ::ShowWindow(vd->Hwnd, SW_SHOWNA);

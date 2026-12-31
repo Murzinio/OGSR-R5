@@ -72,6 +72,7 @@ void CUICursor::UpdateCursorPosition(const int _dx, const int _dy)
     const u32 screen_size_x = GetSystemMetrics(SM_CXSCREEN);
     const u32 screen_size_y = GetSystemMetrics(SM_CYSCREEN);
 
+    // Keep cursor rendering independent of the OS cursor when the window runs in the background.
     const bool m_b_use_win_cursor = !window_mode::background() &&
         (screen_size_y >= Device.dwHeight && screen_size_x >= Device.dwWidth);
 

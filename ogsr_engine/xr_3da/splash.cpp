@@ -64,7 +64,7 @@ static HWND logoOwnerWindow = nullptr;
 void ShowSplash(HINSTANCE hInstance)
 {
     if (window_mode::background())
-        return; // no splash window may appear on or activate another monitor
+        return; // Background runs must not show or activate a splash window.
     WNDCLASS wc = {0};
     wc.lpfnWndProc = DefWindowProc;
     wc.hInstance = hInstance;

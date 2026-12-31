@@ -72,9 +72,9 @@ CInput::~CInput(void)
 //-----------------------------------------------------------------------------
 HRESULT CInput::CreateInputDevice(LPDIRECTINPUTDEVICE8* device, GUID guidDevice, const DIDATAFORMAT* pdidDataFormat, u32 dwFlags, u32 buf_size) const
 {
-    // GPT-6.3 Astra (Codex). A sleeping wireless mouse can leave Windows
-    // without a registered mouse at startup. Check in Release too.
-    // OGSR ignores this error in Release and then uses a null device.
+    // A sleeping wireless mouse can leave no registered device at startup.
+    // Handle CreateDevice failure in Release before any code can dereference
+    // the absent DirectInput mouse device.
     const HRESULT created = pDI->CreateDevice(guidDevice, device, nullptr);
     if (created == DIERR_DEVICENOTREG && IsEqualGUID(guidDevice, GUID_SysMouse))
     {

@@ -103,6 +103,7 @@ void CEffectorZoomInertion::CalcNextPoint()
     //	m_fEpsilon = 2*m_fFloatSpeed;
 
     float half_disp_radius = m_fDispRadius / 2.f;
+    // Draw both zoom drift coordinates from the replay camera stream.
     m_vTargetPoint.x = ImmersionReplay::CameraRandom().randF(-half_disp_radius, half_disp_radius);
     m_vTargetPoint.y = ImmersionReplay::CameraRandom().randF(-half_disp_radius, half_disp_radius);
 

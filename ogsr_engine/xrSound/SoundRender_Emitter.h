@@ -58,7 +58,7 @@ public:
     float fTimeStarted; // time of "Start"
     float fTimeToStop; // time to "Stop"
     float fTimeToPropagade;
-    u32 m_referencePulse{}; // -immersion_reference only: per-emitter event pulse ordinal
+    u32 m_referencePulse{}; // Supplies a distinct jitter input when pulse times repeat during reference replay.
     float fTimeToRewind; // --#SM+#--
 
     u32 marker;

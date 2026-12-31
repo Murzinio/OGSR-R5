@@ -22,14 +22,14 @@
 
 namespace
 {
-// -immersion_reference per-crow stream mixer (FNV-1a plus splitmix64 avalanche, same style as
-// HOM.cpp and SkeletonRigid.cpp): equal (seed, counter) inputs give equal outputs on every run.
+// Mixes one word into the deterministic crow stream state, as in HOM.cpp and SkeletonRigid.cpp.
 constexpr u64 crow_ref_mix(u64 h, u64 w)
 {
     h ^= w;
     h *= 1099511628211ull;
     return h;
 }
+// Mixes the accumulated stream inputs before the high bits are used as the draw.
 constexpr u64 crow_ref_avalanche(u64 z)
 {
     z += 0x9e3779b97f4a7c15ull;
@@ -49,6 +49,7 @@ u32 crow_ref_seed_for(u16 id, u32 tag)
 }
 constexpr u32 crow_ref_sim_tag = 0xC20u;
 constexpr u32 crow_ref_fx_tag = 0xCF0u;
+// Derives one deterministic draw from the stream seed and call ordinal.
 u32 crow_ref_next(u32 seed, u32 calls)
 {
     u64 h = 1469598103934665603ull;
@@ -57,12 +58,10 @@ u32 crow_ref_next(u32 seed, u32 calls)
     return static_cast<u32>(crow_ref_avalanche(h) >> 32);
 }
 
-// -r5_crow. Normally a crow flies from whichever renderable_Render reaches it
-// first, or from its scheduled update when none does, so what each renderer
-// admits changes where the crow is. Under this switch one step per device frame
-// flies every living crow instead. Claude Sonnet 5.6 (claude-sonnet-5-6).
+// The -r5_crow diagnostic moves flight updates ahead of view traversal so render admission cannot change crow positions.
 xr_vector<CAI_Crow*> r5_crows; // spawned crows; main thread only
 
+// Caches the launch switches and checks whether reference replay is currently active.
 bool r5_crow_active()
 {
     static const bool asked = r5_diag_gate::has("-r5_crow") &&

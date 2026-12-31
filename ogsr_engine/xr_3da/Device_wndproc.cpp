@@ -35,6 +35,7 @@ bool CRenderDevice::on_message(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lPara
 
     return (false);
 }
+// Identifies the Win32 input messages suppressed before forwarding to the editor overlay.
 static bool is_input_message(UINT msg)
 {
     return msg == WM_INPUT || (msg >= WM_KEYFIRST && msg <= WM_KEYLAST) || (msg >= WM_MOUSEFIRST && msg <= WM_MOUSELAST) ||

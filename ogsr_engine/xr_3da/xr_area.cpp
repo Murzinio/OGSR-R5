@@ -189,6 +189,7 @@ int CObjectSpace::GetNearest(xr_vector<CObject*>& q_nearest, ICollisionForm* obj
 //----------------------------------------------------------------------
 static void build_callback(Fvector* V, const size_t Vcnt, CDB::TRI* T, const size_t Tcnt, void* params) { g_pGameLevel->Load_GameSpecific_CFORM(T, Tcnt); }
 
+// Takes ownership of the collision reader and closes it after the asynchronous or inline build.
 void CObjectSpace::StartStaticBuild(IReader* reader, const hdrCFORM& H, bool notifyGame)
 {
     const auto job = [H, this, reader, notifyGame]() {
@@ -200,6 +201,7 @@ void CObjectSpace::StartStaticBuild(IReader* reader, const hdrCFORM& H, bool not
         IReader* done = reader;
         FS.r_close(done);
     };
+    // Fall back to running the same collision build on this thread if the asynchronous launch fails.
     if (!Static.launch_build([&] { std::thread{job}.detach(); }))
     {
         Msg("! CFORM build thread failed to start; building synchronously");
@@ -207,6 +209,7 @@ void CObjectSpace::StartStaticBuild(IReader* reader, const hdrCFORM& H, bool not
     }
 }
 
+// Opens the level collision form and reads its header for the static build.
 static IReader* open_cform(hdrCFORM& H)
 {
     IReader* F = FS.r_open(fsgame::level, fsgame::level_files::level_cform);
@@ -218,6 +221,7 @@ static IReader* open_cform(hdrCFORM& H)
     return F;
 }
 
+// Starts and abandons a real collision build without attaching it to the active level.
 void CObjectSpace::CancelPendingLoadCheck()
 {
     // Real level collision, built as a load would, then abandoned at once. The

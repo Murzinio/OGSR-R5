@@ -213,11 +213,13 @@ void execUserScript()
 
 namespace m2c
 {
+// Runs the opt-in asset metadata probe wired through the R4 level loader.
 void probeLevelAssets(); // xrRender_R4: r4_loader.cpp
 }
 
 static bool g_cpuStartupFailed = false;
 
+// Unwinds the services already started when the diagnostic stops startup early.
 static void destroyStoppedStartup()
 {
     HideSplash();
@@ -230,6 +232,7 @@ static void destroyStoppedStartup()
 
 // -r5_no_legacy after device-free metadata: object factory, game script VM and
 // CPU geometry services, then stop at the next later-batch dependency.
+// Runs the game factory diagnostic without a legacy render device.
 static void runNoLegacyFactory()
 {
     if (r5_audit::stopped())
@@ -299,7 +302,7 @@ void Startup()
     }
 
     Device.Create();
-    // N8 M2 2C: opt-in (-m2c_catalog) level asset metadata probe; a no-op without the flag.
+    // Probe asset metadata here while startup owns the loader and no level is running.
     if (Device.b_is_Ready && !r5_audit::stopped())
         m2c::probeLevelAssets();
     if (r5_audit::noLegacyRequested() && !r5_audit::nativeOnlyRequested() && Device.b_is_Ready)
@@ -463,6 +466,7 @@ struct damn_keys_filter
 };
 
 // M4 C1: one row per switch or variable the gate hides. Nothing is changed in the process.
+// Records the selected R5 startup diagnostics before loading a level.
 static void logR5Diagnostics()
 {
     const r5_diag_gate::Parsed& parsed = r5_diag_gate::process();
@@ -945,7 +949,7 @@ void CApplication::load_draw_internal() const
     if (use_reshade)
         render_reshade_effects();
 
-    // 2E: capture the loading screen for the native presenter.
+    // Open the native UI capture before emitting the loading screen.
     level_ui_tap::loading();
 
     loadingScreen->Update(load_stage, max_load_stage);

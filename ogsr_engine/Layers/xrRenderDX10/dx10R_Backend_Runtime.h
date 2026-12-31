@@ -336,9 +336,7 @@ IC void CBackend::Render(D3DPRIMITIVETYPE T, u32 baseV, u32 startV, u32 countV, 
     // Classify and capture after all state and constants are applied, but before
     // issuance. The packet belongs to this context and this exact invocation.
     const bool shadow = context_id != CHW::IMM_CTX_ID;
-    // N6 M1 G: independent rigid observer tap with the actual indexed range
-    // and world matrix. No-op unless a rigid leaf window is open (R4 control
-    // only); deferred contexts never observe.
+    // Pass the actual indexed range and world matrix to the R4 observer during an open immediate-context rigid leaf.
     if (!shadow)
         r4rigid::indexed(baseV, startI, iIndexCount, countV, inst_cnt, &xforms.m_w.m[0][0]);
     const bool eligible = !shadow

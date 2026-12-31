@@ -83,6 +83,7 @@ void CRT::create(LPCSTR Name, u32 w, u32 h, DXGI_FORMAT f, u32 SampleCount /*= 1
             /*u32 idx;
             char const* str = strrchr(Name, '_');
             sscanf(++str, "%u", &idx);*/
+            // Use the hardware adapter's back buffer so the R5 surface follows the active swap-chain path.
             R_CHK(HW.AcquireBackBufferSurface(&pSurface));
         }
     }

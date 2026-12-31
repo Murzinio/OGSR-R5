@@ -437,6 +437,7 @@ void CLevel::OnRender()
 {
     inherited::OnRender();
 
+    // Updates the optional crow diagnostic from the game frame callback.
     void R5CrowStep(); // ai/crow/ai_crow.cpp; inert without -r5_crow
     R5CrowStep();
 
@@ -490,8 +491,7 @@ void CLevel::OnRender()
         Render->AfterUIRender();
     }
 
-    // N6 M4 level_ui: begin the gameplay UI capture. No captures before this
-    // hook, so inactive or no-world prelevel loading collects nothing.
+    // Open gameplay UI capture immediately before the HUD emits its batches.
     level_ui_tap::game();
     HUD().RenderUI();
 

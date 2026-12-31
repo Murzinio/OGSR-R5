@@ -1293,6 +1293,7 @@ void CHudItem::CWeaponBobbing::Update(Fmatrix& m, Fmatrix& m2)
 
         // mmccxvii: Тряска рук при воздействии контролера
         if (ControllerCondition)
+            // Use the camera stream for the random sign and magnitude of recoil sway during replay.
             _sinA *= ImmersionReplay::CameraRandom().randF(-1.0f, 1.0f);
 
         float _cosA = _cos(ST) * A * fReminderFactor;

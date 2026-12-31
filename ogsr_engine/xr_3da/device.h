@@ -215,6 +215,7 @@ public:
     std::atomic<bool> bSimAsyncFixed{};  // TimerAsync() returns dwSimAsyncValue
     std::atomic<u32> dwSimAsyncValue{};
     std::atomic<u32> dwSimAsyncAdjust{}; // added to the raw reading (modulo 2^32) after the fixed clock ends
+    // Returns simulation milliseconds while the replay clock is fixed, or adjusted global timer milliseconds afterward.
     u32 TimerAsync()
     {
         return bSimAsyncFixed.load(std::memory_order_acquire) ? dwSimAsyncValue.load(std::memory_order_relaxed)
@@ -225,9 +226,11 @@ public:
     // Creation & Destroying
     void ConnectToRender();
     void Create(void);
+    // Shows the engine window using the selected activation and background policy.
     void ShowMainWindow();
     void Run(void);
     void Destroy(void);
+    // Releases services initialized by CPU-only startup when no graphics device exists.
     void DestroyCpuOnly(); // -r5_no_legacy teardown
     void Reset(bool precache = true);
 

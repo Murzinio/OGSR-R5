@@ -61,7 +61,7 @@ SState* CResourceManager::_CreateState(SimulatorStates& state_code)
     // Create New
     v_states.push_back(xr_new<SState>());
     v_states.back()->dwFlags |= xr_resource_flagged::RF_REGISTERED;
-    // No-legacy keeps the state words only; D3D11 state objects are later work.
+    // Preserve pass state words for CPU consumers without creating D3D11 state objects.
     v_states.back()->state = HW.noLegacy ? nullptr : ID3DState::Create(state_code);
     v_states.back()->state_code = state_code;
     return v_states.back();

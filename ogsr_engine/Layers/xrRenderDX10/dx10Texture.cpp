@@ -45,8 +45,10 @@ namespace texture_meta
 {
 static bool g_roundingDisabled = false;
 
+// Controls the diagnostic bypass of compressed-dimension rounding for metadata reads.
 void setRoundingDisabled(bool disabled) { g_roundingDisabled = disabled; }
 
+// Reads DDS metadata through the same file resolution as the legacy loader.
 bool read(const char* name, Info& out)
 {
     out = {};
@@ -63,6 +65,7 @@ bool read(const char* name, Info& out)
     return ok;
 }
 
+// Parses DDS metadata from CPU bytes. Only 2D textures populate dimensions and mip counts.
 bool readMemory(const void* data, std::size_t size, Info& out)
 {
     out = {};

@@ -35,6 +35,7 @@ public:
     bool load(LPCSTR save_name = 0);
     void save(LPCSTR save_name = 0, bool update_name = true);
     void save(NET_Packet& net_packet);
+    // Returns the number of saves confirmed by the native save path for this storage manager.
     u32 completed_saves() const { return m_completed_saves; }
     IC LPCSTR save_name(BOOL bLoaded);
 };

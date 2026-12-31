@@ -29,9 +29,7 @@ CEngineAPI::~CEngineAPI()
 
 ENGINE_API int g_current_renderer = 0;
 
-// Native hybrid marker: -r5_native or -renderer renderer_r5_native. Native
-// keeps g_current_renderer at 5 so the existing renderer console service
-// keeps working; this flag selects the native device path instead.
+// Selects the native device path while renderer number 5 remains the public R5 identifier.
 ENGINE_API bool g_r5_native = false;
 
 //ENGINE_API bool is_enough_address_space_available()

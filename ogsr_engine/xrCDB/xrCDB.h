@@ -63,13 +63,14 @@ public:
     MODEL() = default;
     ~MODEL();
 
-    // Launches the thread that will call build(). False: the launch threw and
-    // nothing is pending; the caller may build synchronously.
+    // Publishes a pending build before launching its thread so teardown waits even before build() starts.
+    // Returns false if launch fails and the caller must build inline.
     template <class Launch>
     bool launch_build(Launch&& launch)
     {
         return launchPendingBuild(status, launch);
     }
+    // Reports a queued or active build so callers can avoid reading incomplete model data.
     bool build_pending() const { return S_READY != status && S_INIT != status; }
 
     IC Fvector* get_verts() { return verts; }

@@ -82,6 +82,7 @@ void CRenderDevice::Create()
     PreCache(0, false, false);
 }
 
+// Tears down CPU startup services after the no-device diagnostic path.
 void CRenderDevice::DestroyCpuOnly()
 {
     b_is_Ready = FALSE; // resource teardown requires a not-ready device

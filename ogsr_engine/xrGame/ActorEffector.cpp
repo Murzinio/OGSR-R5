@@ -336,6 +336,7 @@ CControllerPsyHitCamEffector::CControllerPsyHitCamEffector(ECamEffectorType type
     m_dest_fov = dest_fov;
     m_time_total = time;
     m_time_current = 0;
+    // Keep camera perturbations on the replay camera stream so they do not depend on world RNG consumption.
     m_dangle_target.set(angle_normalize(ImmersionReplay::CameraRandom().randFs(DELTA_ANGLE_X)), angle_normalize(ImmersionReplay::CameraRandom().randFs(DELTA_ANGLE_Y)),
                         angle_normalize(ImmersionReplay::CameraRandom().randFs(DELTA_ANGLE_Z)));
 

@@ -1576,11 +1576,13 @@ public:
 };
 
 // Both the console and cfg_load use Execute. These draws bind legacy line shaders.
+// Wraps console debug commands that require legacy renderer services.
 template <class Base>
 class CCC_LegacyDebug : public Base
 {
 public:
     using Base::Base;
+    // Guards access to the legacy command before forwarding its argument.
     void Execute(LPCSTR args) override
     {
         if (!r5_audit::nativeOnlyRequested())

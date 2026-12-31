@@ -22,7 +22,7 @@ protected:
     _iterator m_next_iterator;
     CTimer m_timer;
     float m_max_process_time;
-    u32 m_reference_budget_used{}; // -immersion_reference: objects updated in this pass (replaces the timer)
+    u32 m_reference_budget_used{}; // Objects updated in the current reference pass.
     bool m_first_update;
 
 protected:

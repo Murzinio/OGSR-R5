@@ -43,8 +43,7 @@ void CSoundRender_Core::update(const Fvector& P, const Fvector& D, const Fvector
         const u32 refMs = reference_time_ms();
         if (!m_referenceWasActive)
         {
-            // Queued emitters do not imply a running timeline. Before the first update the
-            // constructor's fTimer_Value can still be PC uptime, too large for precise 10 ms ticks.
+            // Start the first reference update at the fixed base even when emitters were queued earlier.
             const bool resume = m_referenceHasUpdated && !s_emitters.empty();
             m_referenceAccumSec = resume ? fTimer_Value : static_cast<float>(immersion_sim::ReferenceBaseMs) / 1000.f;
             m_referenceLastMs = refMs;

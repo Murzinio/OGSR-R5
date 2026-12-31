@@ -14,8 +14,7 @@
 
 #include "StateManager/dx10ShaderResourceStateCache.h"
 
-// N6 M4 worker G: -level_ui movie snapshot staging (after PCH, like every
-// other include here). level_ui_tap.h is worker H's published tap API.
+// Movie textures use this tap to publish CPU snapshots for UI capture.
 #include "../xrRenderPC_R4/level_ui_tap.h"
 #include "../xrRenderPC_R4/level_ui_images.h"
 #include "../../Include/r5_timing.h"
@@ -230,9 +229,7 @@ void CTexture::apply_theora(CBackend& cmd_list, u32 dwStage)
     const bool updated = pTheora->Update(m_play_time != 0xFFFFFFFF ? m_play_time : Device.dwTimeContinual);
     if (level_ui_tap::collecting() && (updated || level_ui_images::movieDropped(cName.c_str())))
     {
-        // 2E: decode on the CPU only. The native presenter owns the pixels, so
-        // the D3D11 movie texture is not mapped. R4/hybrid keeps the upload
-        // below; an updated world movie in native-only stops with its stack.
+        // Native UI consumes CPU movie frames directly. Updated world movies still require the legacy upload path.
         std::vector<uint8_t> vuya;
         if (!level_ui_images::stageMovieFrame(pTheora->Width(false), pTheora->Height(false), pTheora->Width(true),
                 pTheora->Height(true), [this](u32* dst, u32 pad, int& pos) { pTheora->DecompressFrame(dst, pad, pos); }, vuya))
@@ -366,6 +363,7 @@ void CTexture::Preload(const char* Name)
 
 namespace texture_meta
 {
+// Reads frame names and timing from the sequence file without creating texture views.
 void readSequence(const char* path, Sequence& out)
 {
     out = {};
@@ -391,6 +389,7 @@ void readSequence(const char* path, Sequence& out)
     FS.r_close(file);
 }
 
+// Decodes a non-looping Theora frame at the requested millisecond offset into owned UI staging.
 bool decodeMovieFrame(const char* path, std::uint32_t timeMs, MovieFrame& out)
 {
     out = {};
@@ -431,7 +430,7 @@ void CTexture::Load(const char* Name)
 
     if (HW.noLegacy)
     {
-        // N8 M2 2C: names, dimensions and playback state, no resource or view.
+        // Retain texture dimensions and playback metadata without allocating a legacy view.
         const bool special = 0 == _stricmp(Name, "$null") || nullptr != strstr(Name, "$user$");
         string_path fn;
         const bool movie = !special && FS.exist(fn, fsgame::game_textures, Name, ".ogm");
@@ -673,8 +672,7 @@ void CTexture::Load(const char* Name)
                 {
                     seqDATA.push_back(pSurface);
 
-                    // Preserve the DDS identity alongside each loaded frame for native UI.
-                    // By GPT-6.3 Astra (Codex).
+                    // Keep the DDS name alongside each loaded view so UI capture can identify the bound frame.
                     m_seqSRView.emplace_back();
                     m_seqSRView.back().name = buffer;
                     HW.pDevice->CreateShaderResourceView(pSurface, nullptr, &m_seqSRView.back().view);
