@@ -1,12 +1,7 @@
-// CPU-only synthetic tests for ogsr_engine/Include/vk_tree_instances.h (N4 M3).
-//
-// Author: Amazon Ergo 1.0 (model ID: us.amazon.ergo-1.0; provider: amazon-bedrock),
-// 14 December 2026.
-// AI-Model: Amazon Ergo 1.0 (us.amazon.ergo-1.0, amazon-bedrock).
-//
-// Every fixture is a synthetic level built in memory. No private game input, graphics device,
-// GPU, WARP, benchmark, window focus or installed asset is used. The expected tree payload is
-// computed independently from the FTreeVisual.cpp:79-123 layout and operation order.
+// Synthetic in-memory levels for vk_tree_instances.h: TREEDEF2 decode, matrix column mapping, scale/bias
+// law, dense zero entries for non-trees and fail-closed malformed inputs. No private game input, graphics
+// device, GPU, WARP, benchmark, window focus or installed asset; the expected payload is computed
+// independently from the FTreeVisual.cpp:79-123 layout and operation order.
 
 #include "mini_test.h"
 
@@ -61,6 +56,7 @@ struct VisSpec {
     float tree[26] = {};
 };
 
+// Identity Fmatrix with c_scale.hemi 1.0 (word 19) and c_bias.hemi 0.5 (word 24): the default tree constants.
 void defaultTree(VisSpec& v) {
     for (float& f : v.tree) f = 0.0f;
     v.tree[0] = v.tree[5] = v.tree[10] = v.tree[15] = 1.0f; // identity Fmatrix
@@ -103,6 +99,7 @@ Bytes visualBytes(const VisSpec& v) {
     return z;
 }
 
+// Two shaders, one POSITION-only VB/IB pair with optional slide windows, and four visuals: plain, ST with one TREEDEF2, PM with swi 0, empty.
 struct Fixture {
     std::vector<std::string> shaders = {"", "flora\\trunk_wave/tex"};
     std::vector<VisSpec> visuals;
@@ -202,6 +199,7 @@ bool allZero(const TreeInstance& t) {
     return true;
 }
 
+// Decodes tree instances from the fixture level against a retained Level; decodeFx decodes the level itself first.
 bool decodeTrees(const Fixture& fx, const Level& L, std::vector<TreeInstance>& out, std::string& err) {
     const Bytes level = fx.levelFile();
     return vk_trees::decode(level, L, out, err);
@@ -209,6 +207,7 @@ bool decodeTrees(const Fixture& fx, const Level& L, std::vector<TreeInstance>& o
 
 } // namespace
 
+// ST and PM visuals decode dense in chunk order; non-trees decode to all-zero entries and the output is replaced, not appended.
 TEST(VkTreeInstances, DecodesDenseStAndPm) {
     Fixture fx;
     Level L;
@@ -228,6 +227,7 @@ TEST(VkTreeInstances, DecodesDenseStAndPm) {
     CHECK(!allZero(out[2]));
 }
 
+// Columns map with scale 1/2048 and scale/bias follow the FTreeVisual.cpp:100-110 law (halve, then 1.5 * 1.3333).
 TEST(VkTreeInstances, MapsMatrixColumnsAndScaleBiasOrder) {
     Fixture fx;
     for (int i = 0; i < 26; ++i) fx.visuals[1].tree[i] = static_cast<float>(i) + 0.25f;
@@ -258,6 +258,7 @@ TEST(VkTreeInstances, MapsMatrixColumnsAndScaleBiasOrder) {
     CHECK_EQ(out[2].data[15], expectedBias);
 }
 
+// With no tree visuals every entry is dense and all-zero.
 TEST(VkTreeInstances, NonTreeVisualsHaveDenseZeroEntries) {
     Fixture fx;
     for (VisSpec& v : fx.visuals) {
@@ -274,6 +275,7 @@ TEST(VkTreeInstances, NonTreeVisualsHaveDenseZeroEntries) {
     for (const TreeInstance& t : out) CHECK(allZero(t));
 }
 
+// ST and PM visuals without TREEDEF2 fail with a non-empty error and empty output.
 TEST(VkTreeInstances, RejectsMissingTreeInfoForBothTreeTypes) {
     Fixture base;
     Level L;
@@ -289,6 +291,7 @@ TEST(VkTreeInstances, RejectsMissingTreeInfoForBothTreeTypes) {
     }
 }
 
+// Two TREEDEF2 chunks on one tree visual fail with empty output.
 TEST(VkTreeInstances, RejectsDuplicateTreeInfo) {
     Fixture base;
     Level L;
@@ -303,6 +306,7 @@ TEST(VkTreeInstances, RejectsDuplicateTreeInfo) {
     }
 }
 
+// TREEDEF2 sizes 0, 1, 103, 105, 108 and 208 (104 expected) all fail with empty output.
 TEST(VkTreeInstances, RejectsEveryWrongTreeInfoSize) {
     Fixture base;
     Level L;
@@ -317,6 +321,7 @@ TEST(VkTreeInstances, RejectsEveryWrongTreeInfoSize) {
     }
 }
 
+// NaN or infinity in any of the 26 tree floats fails with empty output.
 TEST(VkTreeInstances, RejectsNonFiniteAnyTreeInfoFloat) {
     Fixture base;
     Level L;
@@ -334,6 +339,7 @@ TEST(VkTreeInstances, RejectsNonFiniteAnyTreeInfoFloat) {
     }
 }
 
+// float-max inputs still produce finite outputs: the scale law cannot overflow.
 TEST(VkTreeInstances, FiniteLargeValuesStillProduceFiniteOutput) {
     Fixture fx;
     for (float& f : fx.visuals[1].tree) f = std::numeric_limits<float>::max();
@@ -345,6 +351,7 @@ TEST(VkTreeInstances, FiniteLargeValuesStillProduceFiniteOutput) {
     for (const float f : out[1].data) CHECK(std::isfinite(f));
 }
 
+// Five chunks against four retained visuals (and vice versa) fail with empty output.
 TEST(VkTreeInstances, RejectsVisualCountMismatch) {
     Fixture base;
     Level L;
@@ -366,6 +373,7 @@ TEST(VkTreeInstances, RejectsVisualCountMismatch) {
     }
 }
 
+// Duplicate chunk id, out-of-range id and a retained visual whose id changed all fail with empty output.
 TEST(VkTreeInstances, RejectsVisualIdMismatch) {
     Fixture base;
     Level L;
@@ -394,6 +402,7 @@ TEST(VkTreeInstances, RejectsVisualIdMismatch) {
     }
 }
 
+// A changed visual type or shader against the retained level fails with empty output.
 TEST(VkTreeInstances, RejectsTypeAndShaderMismatchWithRetainedLevel) {
     Fixture base;
     Level L;
@@ -415,6 +424,7 @@ TEST(VkTreeInstances, RejectsTypeAndShaderMismatchWithRetainedLevel) {
     }
 }
 
+// Empty, visual-less, trailing-byte and truncated levels all fail with empty output.
 TEST(VkTreeInstances, RejectsMalformedLevelContainer) {
     Fixture base;
     Level L;
@@ -449,6 +459,7 @@ TEST(VkTreeInstances, RejectsMalformedLevelContainer) {
     }
 }
 
+// Malformed-looking TREEDEF2 on non-tree visuals is ignored: the engine only reads it for ST/PM.
 TEST(VkTreeInstances, IgnoresTreeChunksOnNonTreeVisuals) {
     Fixture base;
     Level L;
@@ -469,6 +480,7 @@ TEST(VkTreeInstances, IgnoresTreeChunksOnNonTreeVisuals) {
     CHECK(allZero(out[3]));
 }
 
+// A failed decode clears a previously non-empty output and names OGF_TREEDEF2 in the error.
 TEST(VkTreeInstances, FailureClearsPreviouslyNonEmptyOutput) {
     Fixture base;
     Level L;

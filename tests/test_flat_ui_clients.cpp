@@ -1,4 +1,4 @@
-// Author: Claude Sonnet 5.6 (claude-sonnet-5-6)
+// Flat UI client order: registrator order, then the registrator's own sort (priority high to low, removed entries last), verified against R4's call sites.
 #include "mini_test.h"
 #include "test_env.h"
 
@@ -39,6 +39,7 @@ bool InOrder(const std::string& text, std::initializer_list<const char*> parts)
 }
 } // namespace
 
+// VisitLive visits in registrator order and skips removed (-1) entries.
 TEST(FlatUiClients, VisitsInRegistratorOrderAndSkipsRemoved)
 {
     const std::vector<Entry> entries{{1, 5}, {2, -1}, {3, 3}, {4, 3}};
@@ -47,6 +48,7 @@ TEST(FlatUiClients, VisitsInRegistratorOrderAndSkipsRemoved)
     CHECK(seen == (std::vector<int>{1, 3, 4}));
 }
 
+// After the registrator's own sort, drag item draws before tutorials and cursor, matching R4's order.
 TEST(FlatUiClients, DragItemDrawsBeforeTutorialsAndCursorAsInR4)
 {
     constexpr int low = 0x11111111; // REG_PRIORITY_LOW
@@ -66,6 +68,7 @@ TEST(FlatUiClients, DragItemDrawsBeforeTutorialsAndCursorAsInR4)
     CHECK(seen == (std::vector<int>{Drag, Tutorial, Cursor, Console}));
 }
 
+// Level.cpp OnRenderFlatUi and MainMenu RenderFlatMenu call RenderFlatSeqClients after their own UI draws (source-text check).
 TEST(FlatUiClients, FlatPathsCallTheClientsAfterTheUi)
 {
     CHECK(InOrder(Body("/ogsr_engine/xrGame/Level.cpp", "void CLevel::OnRenderFlatUi()"),

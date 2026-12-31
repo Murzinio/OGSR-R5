@@ -5,21 +5,20 @@
 #include <set>
 #include <string>
 
-// N6.3 loading illustration choice by Claude Sonnet 5.5 (Anthropic, claude-sonnet-5-5), 14 December 2026.
-// AI-Model: Claude Sonnet 5.5 (claude-sonnet-5-5).
-// C4129 fix in GateOffPassesTheDrawThrough by Gemini 4 Hydrogen (Medium) (Google), 14 December 2026.
-
+// Loading illustration choice: deterministic, case-insensitive, in-bounds reference index from seed and level name.
 namespace
 {
 constexpr std::uint32_t kSeed = immersion_sim::Seed;
 }
 
+// Gate off passes the draw through unchanged for every drawn index.
 TEST(LevelLogo, GateOffPassesTheDrawThrough)
 {
     for (int drawn = 0; drawn < 12; ++drawn)
         CHECK_EQ(level_logo::Choose(false, drawn, kSeed, "l01_escape", 12), drawn);
 }
 
+// With no variants the draw passes through, whatever it is.
 TEST(LevelLogo, NoVariantsPassesTheDrawThrough)
 {
     CHECK_EQ(level_logo::Choose(true, 0, kSeed, "l01_escape", 0), 0);
@@ -28,11 +27,13 @@ TEST(LevelLogo, NoVariantsPassesTheDrawThrough)
     CHECK_EQ(level_logo::ReferenceIndex(kSeed, "l01_escape", 0), 0u);
 }
 
+// One variant is always index zero.
 TEST(LevelLogo, SingleVariantIsIndexZero)
 {
     CHECK_EQ(level_logo::Choose(true, 0, kSeed, "l01_escape", 1), 0);
 }
 
+// The index stays in [0, count) for counts 1..40 and 50 seeds.
 TEST(LevelLogo, IndexStaysInBounds)
 {
     for (int count = 1; count <= 40; ++count)
@@ -43,6 +44,7 @@ TEST(LevelLogo, IndexStaysInBounds)
         }
 }
 
+// Gate on ignores the draw: every drawn index maps to the same reference pick.
 TEST(LevelLogo, GateOnIgnoresTheDraw)
 {
     const int expected = level_logo::Choose(true, 0, kSeed, "l01_escape", 10);
@@ -50,12 +52,14 @@ TEST(LevelLogo, GateOnIgnoresTheDraw)
         CHECK_EQ(level_logo::Choose(true, drawn, kSeed, "l01_escape", 10), expected);
 }
 
+// The reference index is deterministic and level-name case-insensitive.
 TEST(LevelLogo, DeterministicAndCaseInsensitiveName)
 {
     CHECK_EQ(level_logo::ReferenceIndex(kSeed, "l01_escape", 10), level_logo::ReferenceIndex(kSeed, "l01_escape", 10));
     CHECK_EQ(level_logo::ReferenceIndex(kSeed, "L01_Escape", 10), level_logo::ReferenceIndex(kSeed, "l01_escape", 10));
 }
 
+// The index varies with both level name and seed (over 3 distinct values each across 40 samples).
 TEST(LevelLogo, VariesWithNameAndSeed)
 {
     std::set<std::uint32_t> byName;

@@ -1,7 +1,4 @@
-// CPU checks of the offscreen emissive fixture: the frame data is legal, the
-// expected image covers every path and every planted fault changes it by more
-// than the tolerance. No device.
-// Author: Claude Sonnet 5.6 (claude-sonnet-5-6, Claude Code).
+// Offscreen emissive fixture: legal frame data, an expected image covering every path, and every planted fault past the tolerance. No device.
 #include "mini_test.h"
 #include "test_env.h"
 
@@ -11,6 +8,7 @@
 
 using namespace emissive_fixture;
 
+// The fixture scene passes the module's own emissive frame checks.
 TEST(VkEmissive, FrameDataIsLegal)
 {
     Scene scene;
@@ -27,6 +25,7 @@ TEST(VkEmissive, FrameDataIsLegal)
         std::printf("    token %s\n", result.token);
 }
 
+// Over 2000 pixels covered within the unscored budget; every control moves past minControlPixels.
 TEST(VkEmissive, ExpectedAndPlantedFaults)
 {
     Tolerance t;

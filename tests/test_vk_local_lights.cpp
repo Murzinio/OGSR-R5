@@ -1,7 +1,4 @@
-// CPU checks of the offscreen local-light fixture: the frame data is legal, the
-// expected image exercises every path and every planted fault changes it by more
-// than the tolerance. No device.
-// Author: Claude Sonnet 5.6 (claude-sonnet-5-6, Claude Code).
+// Offscreen local-light fixture: legal frame data, an expected image exercising every path, and every planted fault past the tolerance. No device.
 #include "mini_test.h"
 #include "test_env.h"
 
@@ -36,6 +33,7 @@ const Fixture& fixture()
 }
 }
 
+// Every volume's clip shape, texel adjust, forward and light frame validate; the light stream validates.
 TEST(VkLocalLights, FrameDataIsLegal)
 {
     const Fixture& f = fixture();
@@ -64,6 +62,7 @@ TEST(VkLocalLights, FrameDataIsLegal)
 }
 
 // The records the shadow pass draws pass the module's own graph checks.
+// Every volume's shadow caster graph passes the module's own graph checks.
 TEST(VkLocalLights, CasterGraphsAreLegal)
 {
     const Fixture& f = fixture();
@@ -80,6 +79,7 @@ TEST(VkLocalLights, CasterGraphsAreLegal)
         std::printf("    token %s\n", result.token);
 }
 
+// Exactly the empty volume covers nothing; every other volume covers at least 50x its unscored pixels.
 TEST(VkLocalLights, ShadowLayers)
 {
     const Fixture& f = fixture();
@@ -97,6 +97,7 @@ TEST(VkLocalLights, ShadowLayers)
     }
 }
 
+// Over a third of the scored pixels are lit within the unscored budget; every shadow and light control moves past minControlPixels.
 TEST(VkLocalLights, ExpectedImageAndPlantedFaults)
 {
     const Fixture& f = fixture();

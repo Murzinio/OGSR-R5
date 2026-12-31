@@ -1,5 +1,4 @@
-// The module's scalar check against the engine's validateBinding, all 13 modes.
-// Author: Claude Sonnet 5.6 (claude-sonnet-5-6, Claude Code).
+// Module scalar check against the engine's validateBinding across all 13 material modes, hands and non-hands.
 #include "mini_test.h"
 #include "../tools/renderer_research/nativevk/game/model_binding_check.h"
 
@@ -67,6 +66,7 @@ vk_game::DeferredModelBinding words(const Binding& b)
 }
 }
 
+// Module and engine agree on every field, value (incl. infinities and NaN) and hands flag; some values reject, never all or none.
 TEST(VkModelBinding, AnswersAsValidateBindingForAllModes)
 {
     const float values[] = {-1.f, -0.f, 0.f, 0.05f, 0.09f, 0.15f, 0.5f, 0.51f, 1.f, 1.01f, 1.34f, 4.f,

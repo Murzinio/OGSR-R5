@@ -1,11 +1,12 @@
-// Author: Claude Sonnet 5.6 (claude-sonnet-5-6, Claude Code)
-// The planted-fault switch of the test-only Vulkan module (game/planted.h).
+// Planted-fault switch of the test-only Vulkan module (game/planted.h): OGSR_VK_V5_FAULT
+// names the fault, OGSR_VK_V5_FAULT_FROM gates it on the captured play.
 #include "mini_test.h"
 
 #include "../tools/renderer_research/nativevk/game/planted.h"
 
 namespace planted = gamevk::planted;
 
+// The named fault fires only once the capture play reaches the FROM gate; junk gates never fire.
 TEST(VkPlanted, FaultFromACapturedPlay)
 {
     SetEnvironmentVariableA("OGSR_VK_V5_FAULT", "no_water");

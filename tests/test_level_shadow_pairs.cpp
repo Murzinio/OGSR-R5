@@ -4,7 +4,6 @@
 #include <cstdint>
 
 // Producer-name contract shared by sun and local classification; this does not assert asset coverage.
-// GPT-6.1 Terra (Codex), 30 December 2026.
 namespace
 {
 using level_shadow_pairs::Kind;
@@ -30,6 +29,7 @@ constexpr Expected pairs[] = {
 };
 }
 
+// Every listed vs/ps pair classifies to its kind and weights; cross-family pixels and the local flags classify Unknown.
 TEST(LevelShadowPairs, ProducerPairsAndCrossFamilyPixels)
 {
     const char* pixels[] = {"dumb", "shadow_direct_base", "shadow_direct_base_aref"};
@@ -49,6 +49,7 @@ TEST(LevelShadowPairs, ProducerPairsAndCrossFamilyPixels)
     }
 }
 
+// Malformed vertex/pixel names, unknown pixels and nulls all classify Unknown.
 TEST(LevelShadowPairs, RejectsUnsupportedAndMalformedNames)
 {
     const char* vertices[] = {"", "unknown", "shadow_direct_model", "shadow_direct_model_aref",

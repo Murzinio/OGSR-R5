@@ -1,5 +1,4 @@
-// The transparent pass's frame reading, and the interleave fixture, without a
-// GPU. Author: Claude Sonnet 5.6 (claude-sonnet-5-6, Claude Code).
+// Transparent pass frame reading and the interleave fixture, without a GPU.
 #include "mini_test.h"
 
 #include "../tools/renderer_research/nativevk/game/transparent_constants.h"
@@ -10,6 +9,7 @@
 namespace gt = gamevk::transparent;
 namespace ix = interleave_fixture;
 
+// eyeFromView inverts the rotation and translation for a camera at (2, 3, 5).
 TEST(VkTransparent, EyeComesFromTheViewMatrix)
 {
     // Rotation a quarter turn about y, camera at (2, 3, 5).
@@ -23,6 +23,7 @@ TEST(VkTransparent, EyeComesFromTheViewMatrix)
         CHECK_NEAR(got[c], eye[c], 1e-6);
 }
 
+// A missing wallmarks section is legal; the eye-time z word carries -view[14].
 TEST(VkTransparent, AFrameWithoutWallmarksGivesConstants)
 {
     glass_fixture::Scene scene;
@@ -33,6 +34,7 @@ TEST(VkTransparent, AFrameWithoutWallmarksGivesConstants)
     CHECK_EQ(c.eyeTime[2], -4.f);
 }
 
+// missingSection names the first absent pass section, here "forward".
 TEST(VkTransparent, AMissingSectionIsNamed)
 {
     glass_fixture::Scene scene;
@@ -40,6 +42,7 @@ TEST(VkTransparent, AMissingSectionIsNamed)
     CHECK_EQ(std::string(gt::missingSection(scene.view)), std::string("forward"));
 }
 
+// Reversed draw lists move both the scene and mask tiles past 4x tolerance, never onto it.
 TEST(VkInterleave, ReversedListsChangeBothTilesPastTheTolerance)
 {
     const auto want = ix::expected(), bad = ix::expected(true);
@@ -58,6 +61,7 @@ TEST(VkInterleave, ReversedListsChangeBothTilesPastTheTolerance)
     }
 }
 
+// The interleave scene holds exactly the diffuse draw (family 3) and the glass draw (family 6).
 TEST(VkInterleave, TheTwoDrawsAreTheDiffuseAndTheGlass)
 {
     const ix::Scene scene;

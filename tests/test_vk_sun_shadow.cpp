@@ -1,7 +1,4 @@
-// The offscreen sun shadow fixture, checked without a device: its records pass
-// vk_frame's caster checks and the CPU expectation reacts to every negative
-// control that the GPU run scores.
-// Author: Claude Sonnet 5.6 (claude-sonnet-5-6, Claude Code).
+// Offscreen sun shadow fixture without a device: records pass vk_frame's caster checks and the CPU expectation reacts to every negative control the GPU run scores.
 #include "mini_test.h"
 #include "test_env.h"
 
@@ -22,6 +19,7 @@ sun_fixture::Tolerance tolerance()
 }
 } // namespace
 
+// Every control's meshes and caster graphs validate; failures name the control and token via mini::FailTest.
 TEST(VkSunShadow, FixtureGraphsPassTheFrameChecks)
 {
     for (uint32_t c = 0; c < static_cast<uint32_t>(Control::Count); ++c)
@@ -53,6 +51,7 @@ TEST(VkSunShadow, FixtureGraphsPassTheFrameChecks)
     }
 }
 
+// Over 40000 pixels covered per cascade within the unscored budget; every control moves past minControlPixels or fails the test by name.
 TEST(VkSunShadow, ExpectationDetectsEveryControl)
 {
     const sun_fixture::Tolerance limits = tolerance();

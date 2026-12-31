@@ -1,7 +1,5 @@
-// CPU checks of the LOD quad / grass mipmap fixture: the committed tolerances,
-// legal meadow data and what the expectation covers. The planted faults are
-// checked by the device run. No device.
-// Author: Claude Sonnet 5.6 (claude-sonnet-5-6, Claude Code).
+// LOD quad / grass mipmap fixture: committed tolerances, legal meadow data and what the
+// expectation covers. Planted faults are checked by the device run. No device.
 #include "mini_test.h"
 #include "test_env.h"
 
@@ -14,6 +12,7 @@ namespace
 using namespace grass_distant_fixture;
 }
 
+// The expectation covers lod, grass and earlier geometry above the committed pixel minimums; an emptied plane set leaves over 4000 LOD pixels unresolved.
 TEST(VkGrassDistant, ExpectationCoversLodGrassAndEarlierGeometry)
 {
     Tolerance t;

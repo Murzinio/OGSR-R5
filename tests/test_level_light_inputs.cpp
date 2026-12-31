@@ -7,15 +7,9 @@
 #include <initializer_list>
 #include <string>
 
-// N7 M1 first slice (-level_light_inputs) startup and row tests by Mistral
-// Vibe (mistral-large-4-0), engine worker A, 14 December 2026; MSVC test fixes
-// by Gemini 4 Hydrogen (Medium), 14 December 2026; N7.1 boot sector and boot
-// view row cases by Claude Sonnet 5.5 (Anthropic, claude-sonnet-5-5),
-// 14 December 2026; N7.2 loading-site sector reset rule and projection diagnosis row cases
-// by Claude Sonnet 5.5 (claude-sonnet-5-5), 14 December 2026. CPU-only: option
-// pairing rules of vk_startup_options.h and the LEVELLIGHT / LEVELLIGHTDATA /
-// LEVELLIGHTBOOT row grammar of vk_lighting.h over the stock fcef15e26
-// level_lighting.h stream. No engine build, no D3D/Vulkan, no game state.
+// -level_light_inputs startup option pairing and the LEVELLIGHT/LEVELLIGHTDATA/LEVELLIGHTBOOT
+// row grammar (vk_lighting.h) over the stock level_lighting.h stream, incl. boot sector mapping,
+// boot-view rows and the projection diagnosis row. CPU-only: no engine build, no D3D/Vulkan, no game state.
 
 namespace
 {
@@ -112,6 +106,7 @@ level_lighting::Stream sampleStream()
 
 } // namespace
 
+// A full Vulkan hands+light request is accepted in game mode with lightInputs set.
 TEST(LevelLightInputsStartup, VulkanHandsRequestIsAccepted)
 {
     const auto request = Select(kVkHands);
@@ -121,6 +116,7 @@ TEST(LevelLightInputsStartup, VulkanHandsRequestIsAccepted)
     CHECK(request.lightInputs);
 }
 
+// The matched R4 control hands+light request is accepted with matchedRigidControl.
 TEST(LevelLightInputsStartup, MatchedR4ControlRequestIsAccepted)
 {
     const auto request = Select(kR4Hands);
@@ -130,6 +126,7 @@ TEST(LevelLightInputsStartup, MatchedR4ControlRequestIsAccepted)
     CHECK(request.matchedRigidControl());
 }
 
+// Orphan (no hands), duplicate switch, missing replay and duplicate reference each invalidate the request.
 TEST(LevelLightInputsStartup, RejectsOrphanDuplicateAndMissingReplayTokens)
 {
     // Orphan: no -level_hands.
@@ -174,6 +171,7 @@ TEST(LevelLightInputsStartup, RejectsOrphanDuplicateAndMissingReplayTokens)
     }
 }
 
+// Hands without the light switch stays accepted with lightInputs off.
 TEST(LevelLightInputsStartup, HandsWithoutLightInputsStaysUnchanged)
 {
     std::initializer_list<const wchar_t*> args = {L"-renderer_r5_vk", L"-start", L"server(escape)",
@@ -185,6 +183,7 @@ TEST(LevelLightInputsStartup, HandsWithoutLightInputsStaysUnchanged)
     CHECK(!request.lightInputs);
 }
 
+// LEVELLIGHT summary row: point/spot/shadowed counts plus the 16-hex level_lighting::digest; the digest field is hex only.
 TEST(LevelLightInputsRows, SummaryCountsAndDigest)
 {
     const level_lighting::Stream s = sampleStream();
@@ -205,6 +204,7 @@ TEST(LevelLightInputsRows, SummaryCountsAndDigest)
     CHECK(line.substr(prefix.size()) == expected);
 }
 
+// LEVELLIGHTDATA rows are contiguous 1..16-word chunks with running offsets covering all 106 words.
 TEST(LevelLightInputsRows, ReceiptChunksAreContiguous16WordRows)
 {
     const level_lighting::Stream s = sampleStream();
@@ -226,6 +226,7 @@ TEST(LevelLightInputsRows, ReceiptChunksAreContiguous16WordRows)
     CHECK(total == words);
 }
 
+// LEVELLIGHTBOOT and error rows match their exact strings, with "unknown" for a null token.
 TEST(LevelLightInputsRows, BootAndErrorRows)
 {
     CHECK(vk_lighting::bootLine(9) == "LEVELLIGHTBOOT 9 main");
@@ -235,6 +236,7 @@ TEST(LevelLightInputsRows, BootAndErrorRows)
 
 // ---- N7.1 boot fixes (Claude Sonnet 5.5, claude-sonnet-5-5, 14 December 2026) ----
 
+// The native-width invalid sector maps to -1, equal to kUnknownSector, at every width.
 TEST(LevelLightInputsBoot, NativeInvalidSectorMapsToMinusOne)
 {
     int64_t out = 123;
@@ -250,6 +252,7 @@ TEST(LevelLightInputsBoot, NativeInvalidSectorMapsToMinusOne)
     CHECK(out == -1);
 }
 
+// Valid sector ids pass through; a sentinel narrowed to 32 bits stays 4294967295 (the logged-bug value, not -1).
 TEST(LevelLightInputsBoot, ValidSectorIdsKeepTheirValue)
 {
     const uint64_t ids[] = {0u, 1u, 17u, 4096u, 0xFFFFFFFEull, 0xFFFFFFFFull, 0x100000000ull,
@@ -267,6 +270,7 @@ TEST(LevelLightInputsBoot, ValidSectorIdsKeepTheirValue)
     CHECK(out == 4294967295ll);
 }
 
+// Sector ids above int64 max fail closed and leave the output untouched.
 TEST(LevelLightInputsBoot, UnrepresentableSectorFailsClosed)
 {
     int64_t out = 5;
@@ -274,6 +278,7 @@ TEST(LevelLightInputsBoot, UnrepresentableSectorFailsClosed)
     CHECK(!vk_lighting::sectorToSigned(UINT64_MAX - 1u, out));
 }
 
+// Only the first main view of generation 1 with an unavailable play, unknown sector, unsampled affine perspective view qualifies; the narrowed sentinel does not.
 TEST(LevelLightInputsBoot, BootPredicateAcceptsOnlyTheLoadingView)
 {
     int64_t sector = 0;
@@ -297,6 +302,7 @@ TEST(LevelLightInputsBoot, BootPredicateAcceptsOnlyTheLoadingView)
     CHECK(!vk_lighting::bootCandidate(0, 1, play, narrowed, false, true, true));
 }
 
+// The boot view row equals formatViewLine with play UINT32_MAX and sector -1: 27 tokens, the draws digest and the VP tail hex words.
 TEST(LevelLightInputsBoot, BootViewRowMatchesTheStrictViewGrammar)
 {
     level_view::Draw draws[2]{};
@@ -332,6 +338,7 @@ TEST(LevelLightInputsBoot, BootViewRowMatchesTheStrictViewGrammar)
     CHECK(vk_lighting::bootLine(29) == "LEVELLIGHTBOOT 29 main");
 }
 
+// Unarmed routes keep the forced load-time lookup; armed first load leaves it to R4, armed reload keeps the gameplay sector.
 TEST(LevelLightInputsBoot, ArmedFirstLoadLeavesTheSectorLookupToR4)
 {
     // Default (unarmed) routes keep the forced lookup at load, first load or reload.
@@ -343,6 +350,7 @@ TEST(LevelLightInputsBoot, ArmedFirstLoadLeavesTheSectorLookupToR4)
     CHECK(vk_lighting::forceSectorLookupAtLoad(true, true));
 }
 
+// The projection diagnosis row stays under 400 chars, pathless and drive-free, names the token and the single unmet boot condition, and is never a LEVELLIGHT row.
 TEST(LevelLightInputsBoot, ProjectionDiagnosisRowIsBoundedAndPathless)
 {
     float identity[16] = {
