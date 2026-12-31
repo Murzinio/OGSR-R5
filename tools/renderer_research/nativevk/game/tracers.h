@@ -14,6 +14,7 @@ namespace gamevk
 {
 class Textures;
 
+// Borrows the tracer vertices, camera transforms and attachments consumed during recording.
 struct TracerInputs
 {
     const vk_frame::TracerBatch* batch = nullptr;
@@ -25,11 +26,15 @@ struct TracerInputs
     VkExtent2D extent{};
 };
 
+// Records additive tracers over the final image before UI using this slot's upload.
 class TracerPass
 {
 public:
+    // Creates the pipeline and upload owner for one slot.
     TracerPass(VkPhysicalDevice physical, VkDevice device);
+    // Releases tracer resources after the slot's submission retires.
     ~TracerPass();
+    // Keep one owner for the pipeline and upload storage.
     TracerPass(const TracerPass&) = delete;
     TracerPass& operator=(const TracerPass&) = delete;
 

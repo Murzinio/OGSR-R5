@@ -12,6 +12,7 @@
 
 namespace gamevk
 {
+// Values captured for the view that supplies the display passes.
 struct DisplaySettings
 {
     float shaftIntensity, shaftLength, shaftRadius; // SunShafts
@@ -25,6 +26,7 @@ struct DisplaySettings
     float viewProjection[16], eye[3], eyeDirection[3];
 };
 
+// Borrows the image and sampler and carries the projected flare quad parameters.
 struct DisplaySprite
 {
     float corners[4][4];
@@ -33,12 +35,15 @@ struct DisplaySprite
     VkSampler sampler; // smp_base with the engine's anisotropy and mip bias
 };
 
+// Records individual display draws with shared pipelines and retired slot-local descriptors.
 class DisplayPasses
 {
 public:
     // slots: descriptor pools and constants for frames in flight; pipelines are shared.
     DisplayPasses(VkPhysicalDevice physical, VkDevice device, uint32_t slots = 1);
+    // Destroys display resources after no submission still uses them.
     ~DisplayPasses();
+    // Keep one owner for the Vulkan pass resources.
     DisplayPasses(const DisplayPasses&) = delete;
     DisplayPasses& operator=(const DisplayPasses&) = delete;
 
@@ -46,24 +51,30 @@ public:
     // descriptors and constants. The slot must be idle.
     void reset(uint32_t slot = 0);
 
+    // Builds the sun-shaft mask from the view-space position buffer.
     void shaftMask(VkCommandBuffer command, const DisplaySettings& s, VkImageView position, VkExtent2D render,
         const Target& out);
-    // sampleSize: 1.0, 0.7, 0.3 for the three passes.
+    // Filters the preceding shaft image. sampleSize is 1.0, 0.7 or 0.3 for the three passes.
     void shaftBlur(VkCommandBuffer command, const DisplaySettings& s, float sampleSize, VkImageView source,
         const Target& out);
+    // Composites the filtered shafts into a separate scene target.
     void shaftFinal(VkCommandBuffer command, const DisplaySettings& s, VkImageView shafts, VkImageView scene,
         const Target& out);
     // One SSFX_Blur draw; screen is the display size.
     void blur(VkCommandBuffer command, VkExtent2D screen, VkImageView source, const Target& out);
+    // Seeds the bloom pyramid from the blurred, emissive and position inputs.
     void bloomBuild(VkCommandBuffer command, const DisplaySettings& s, VkImageView blur2, VkImageView emissive,
         VkImageView position, const Target& out);
-    // scale: the R4 SampleScale of the target (2 to 64).
+    // Downsamples one bloom level. scale is the R4 SampleScale of the target (2 to 64).
     void bloomDown(VkCommandBuffer command, const DisplaySettings& s, VkExtent2D screen, uint32_t scale,
         VkImageView source, const Target& out);
+    // Upsamples a bloom level and combines it with the matching downsample image.
     void bloomUp(VkCommandBuffer command, const DisplaySettings& s, VkExtent2D screen, uint32_t scale,
         VkImageView bloom, VkImageView down, const Target& out);
+    // Produces the bloom image read by the final combine.
     void bloomCombine(VkCommandBuffer command, const DisplaySettings& s, VkExtent2D screen, VkImageView up2,
         const Target& out);
+    // Combines the encoded scene, bloom and noise with the view's grading.
     void combine(VkCommandBuffer command, const DisplaySettings& s, VkImageView scene, VkImageView bloom,
         VkImageView noise, VkSampler noiseSampler, const Target& out);
     // Blends over target, which must hold the combine's image.

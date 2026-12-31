@@ -17,13 +17,17 @@
 
 namespace gamevk
 {
+// Resolves a distortion mask over the scene using the position buffer to guard displacement.
 class Distortion
 {
 public:
     // cull: R4's state is the default; other values only serve the test.
+    // Builds the resolve pipeline for the supplied output format and culling state.
     Distortion(VkPhysicalDevice physical, VkDevice device, VkFormat output,
         VkCullModeFlags cull = VK_CULL_MODE_BACK_BIT);
+    // Releases the pipeline and bindings after their submission retires.
     ~Distortion();
+    // Keep a single owner for the uniform and its Vulkan bindings.
     Distortion(const Distortion&) = delete;
     Distortion& operator=(const Distortion&) = delete;
 

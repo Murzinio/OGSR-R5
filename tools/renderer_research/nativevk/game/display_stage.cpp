@@ -27,6 +27,7 @@ constexpr auto kColor = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
 constexpr auto kRead = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
 constexpr auto kSource = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
 
+// Records an image barrier between display rendering and capture or sampling.
 void layout(VkCommandBuffer command, VkImage image, VkImageLayout from, VkImageLayout to)
 {
     VkImageMemoryBarrier2 change{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2};
@@ -49,6 +50,7 @@ constexpr const char* kNames[dumpCount] = {"main.scene.encoded.raw", "main.displ
     "main.display.combined.raw", "main.display.output.raw", "main.display.presented.raw", "main.exposure.raw"};
 }
 
+// Owns a slot's forward and display staging passes and the optional capture buffer.
 struct DisplayStage::State
 {
     VkPhysicalDevice physical;
@@ -61,6 +63,7 @@ struct DisplayStage::State
     VkExtent2D extent{};
     bool captured = false;
 
+    // Creates the slot passes and caches the memory properties needed for captures.
     State(VkPhysicalDevice physical, VkDevice device, float mipBias)
         : physical(physical), device(device), encode(physical, device, VK_FORMAT_R16G16B16A16_SFLOAT),
           second(physical, device, mipBias), tracers(physical, device),
@@ -69,11 +72,13 @@ struct DisplayStage::State
         vkGetPhysicalDeviceMemoryProperties(physical, &memory);
     }
 
+    // Calculates the tightly packed byte count for one captured image or scalar.
     VkDeviceSize bytes(uint32_t dump) const
     {
         const VkDeviceSize pixels = VkDeviceSize(extent.width) * extent.height;
         return dump == Exposure ? 4 : dump <= Combined ? pixels * 8 : pixels * 4;
     }
+    // Locates a capture's byte range within the slot's shared readback buffer.
     VkDeviceSize offset(uint32_t dump) const
     {
         VkDeviceSize at = 0;

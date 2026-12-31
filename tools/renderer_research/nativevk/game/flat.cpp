@@ -33,6 +33,7 @@ constexpr size_t kMaxRetainedCacheBytes = 128ull * 1024ull * 1024ull;
 constexpr size_t kMaxRetainedCacheEntries = 512;
 static_assert(Ui::slotCount == 2, "Vulkan Flat UI pass requires Ui::slotCount == 2");
 
+// Matches the push constants consumed by the flat HUD shaders.
 struct PushConstants
 {
     float invSize[2];
@@ -43,11 +44,13 @@ struct PushConstants
 static_assert(sizeof(level_ui::Vertex) == 20 && std::endian::native == std::endian::little);
 static_assert(sizeof(PushConstants) == 16);
 
+// Checks that capture conversion supports the frame's swapchain format.
 bool isSupportedSwapFormat(VkFormat format) noexcept
 {
     return format == VK_FORMAT_B8G8R8A8_UNORM || format == VK_FORMAT_R8G8B8A8_UNORM;
 }
 
+// Records an image barrier with the caller-supplied access and layout transitions.
 void imageBarrier(VkCommandBuffer cmd, VkImage image, VkImageLayout oldLayout, VkImageLayout newLayout,
     VkPipelineStageFlags2 srcStage, VkAccessFlags2 srcAccess, VkPipelineStageFlags2 dstStage, VkAccessFlags2 dstAccess)
 {
@@ -69,6 +72,7 @@ void imageBarrier(VkCommandBuffer cmd, VkImage image, VkImageLayout oldLayout, V
     vkCmdPipelineBarrier2(cmd, &dependency);
 }
 
+// Makes the transfer results visible to host reads after the caller waits for the submission.
 void bufferHostReadBarrier(VkCommandBuffer cmd, VkBuffer buffer)
 {
     VkBufferMemoryBarrier2 barrier{VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER_2};
@@ -87,6 +91,7 @@ void bufferHostReadBarrier(VkCommandBuffer cmd, VkBuffer buffer)
     vkCmdPipelineBarrier2(cmd, &dependency);
 }
 
+// Copies the presented extent to a tightly packed capture buffer.
 void copySwapchainToBuffer(VkCommandBuffer cmd, VkImage image, VkExtent2D extent, VkBuffer dstBuffer,
     VkPipelineStageFlags2 restoreStage, VkAccessFlags2 restoreAccess)
 {
@@ -106,6 +111,7 @@ void copySwapchainToBuffer(VkCommandBuffer cmd, VkImage image, VkExtent2D extent
     bufferHostReadBarrier(cmd, dstBuffer);
 }
 
+// Clears the supplied attachment to opaque black for the UI-only route.
 void clearOpaqueBlack(VkCommandBuffer cmd, VkImageView view, VkExtent2D extent)
 {
     VkRenderingAttachmentInfo color{VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO};
@@ -127,6 +133,7 @@ void clearOpaqueBlack(VkCommandBuffer cmd, VkImageView view, VkExtent2D extent)
     vkCmdEndRendering(cmd);
 }
 
+// Copies a capture to RGBA order and swaps red and blue for BGRA input.
 void convertToCanonicalRgba(const uint8_t* src, VkFormat format, VkExtent2D extent, std::vector<uint8_t>& out)
 {
     const size_t pixelCount = static_cast<size_t>(extent.width) * extent.height;
@@ -148,6 +155,7 @@ void convertToCanonicalRgba(const uint8_t* src, VkFormat format, VkExtent2D exte
     }
 }
 
+// Adds a draw's ordered identity, clip, image and vertices to the UI receipt.
 void feedDrawReceipt(uint64_t& digestState, uint32_t ordinal, const level_ui::Draw& d)
 {
     const bool reticle = d.role == level_ui::Role::Reticle;
@@ -179,10 +187,13 @@ void feedDrawReceipt(uint64_t& digestState, uint32_t ordinal, const level_ui::Dr
     }
 }
 
+// Owns the flat shader pipelines and sampler and caches variants by output format and topology.
 struct Pipeline
 {
+    // Stores the device and optional raster and sampler features for pipeline creation.
     Pipeline(VkDevice device, bool bresenhamLines, bool anisotropy)
         : device(device), bresenhamLines(bresenhamLines), anisotropy(anisotropy) {}
+    // Releases the cached layouts, pipelines and sampler after their submitted use retires.
     ~Pipeline()
     {
         for (const auto& entry : pipelines)
@@ -194,6 +205,7 @@ struct Pipeline
     Pipeline(const Pipeline&) = delete;
     Pipeline& operator=(const Pipeline&) = delete;
 
+    // Creates the descriptor and pipeline layouts and the shared UI sampler.
     void create()
     {
         VkSamplerCreateInfo samplerInfo{VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO};
@@ -228,18 +240,21 @@ struct Pipeline
         require(vkCreatePipelineLayout(device, &layoutInfo, nullptr, &layout), "vkCreatePipelineLayout(Flat)");
     }
 
+    // Finds or builds a pipeline for the swapchain format and triangle or line topology.
     VkPipeline get(VkFormat format, bool lineList)
     {
         const uint64_t key = (static_cast<uint64_t>(static_cast<uint32_t>(format)) << 1) | (lineList ? 1ull : 0ull);
         auto [entry, added] = pipelines.try_emplace(key, VK_NULL_HANDLE);
         if (!added) return entry->second;
 
+        // Owns a temporary shader module until pipeline creation completes.
         struct Shader
         {
             VkDevice device;
     bool bresenhamLines = false;
             VkShaderModule module = VK_NULL_HANDLE;
             ~Shader() { if (module) vkDestroyShaderModule(device, module, nullptr); }
+            // Creates a shader module from the supplied SPIR-V words.
             void create(const uint32_t* words, size_t bytes)
             {
                 VkShaderModuleCreateInfo info{VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO};
@@ -340,9 +355,12 @@ struct Pipeline
     std::unordered_map<uint64_t, VkPipeline> pipelines;
 };
 
+// Owns one sampled UI image, its memory and its view.
 struct GpuImage
 {
+    // Starts with an empty image owner on the supplied device.
     explicit GpuImage(VkDevice device) : device(device) {}
+    // Releases the image resources once no frame or cache entry holds the owner.
     ~GpuImage()
     {
         if (view) vkDestroyImageView(device, view, nullptr);
@@ -352,6 +370,7 @@ struct GpuImage
     GpuImage(const GpuImage&) = delete;
     GpuImage& operator=(const GpuImage&) = delete;
 
+    // Allocates the sampled image and view for the specified UI dimensions.
     void create(const VkPhysicalDeviceMemoryProperties& properties, VkExtent2D dimensions)
     {
         extent = dimensions;
@@ -391,6 +410,7 @@ struct GpuImage
     bool uploaded = false;
 };
 
+// Remembers the frame serial, extent and format needed to validate a pending capture.
 struct SampleState
 {
     uint64_t serial = 0;
@@ -398,9 +418,12 @@ struct SampleState
     VkFormat format = VK_FORMAT_UNDEFINED;
 };
 
+// Owns upload and capture buffers and keeps referenced images alive for one slot.
 struct Slot
 {
+    // Initializes the mapped buffer owners without allocating backing storage.
     explicit Slot(VkDevice device) : device(device), upload(device), beforeReadback(device), afterReadback(device) {}
+    // Releases the descriptor pool after the slot's work has retired.
     ~Slot()
     {
         if (pool) vkDestroyDescriptorPool(device, pool, nullptr);
@@ -408,6 +431,7 @@ struct Slot
     Slot(const Slot&) = delete;
     Slot& operator=(const Slot&) = delete;
 
+    // Builds this retired slot's descriptors from the prepared draw images.
     void prepareDescriptors(VkDescriptorSetLayout descriptorLayout, VkSampler sampler,
         const std::vector<std::shared_ptr<GpuImage>>& images)
     {
@@ -463,6 +487,7 @@ struct Slot
     std::vector<VkDescriptorSet> sets;
 };
 
+// Retains bytes for exact cache comparisons and the corresponding sampled image.
 struct CacheEntry
 {
     uint32_t width = 0;
@@ -474,6 +499,7 @@ struct CacheEntry
     uint64_t lastUsedSerial = 0;
 };
 
+// Pairs a new image with the pixel span to copy into the slot upload.
 struct PendingUpload
 {
     std::shared_ptr<GpuImage> gpu;
@@ -481,6 +507,7 @@ struct PendingUpload
     size_t bytes = 0;
 };
 
+// Stores the prepared buffer and binding information for one ordered UI draw.
 struct PreparedDraw
 {
     uint32_t firstVertex = 0;
@@ -490,8 +517,10 @@ struct PreparedDraw
 };
 } // namespace
 
+// Owns flat UI pipeline state, per-slot staging and a cache of reusable sampled images.
 struct Flat::State
 {
+    // Initializes the pipelines and white fallback image using the enabled device features.
     State(VkPhysicalDevice physical, VkDevice device, vk_game::Log log, bool bresenhamLines, bool anisotropy)
         : device(device), log(log), pipeline(device, bresenhamLines, anisotropy),
           slots{{Slot(device), Slot(device)}}
@@ -515,6 +544,7 @@ struct Flat::State
         whiteDummy->create(memory, {1, 1});
     }
 
+    // Resolves a cache hit by image identity or exact bytes before allocating a new sampled image.
     std::shared_ptr<GpuImage> acquireTexture(const std::shared_ptr<const level_ui::Image>& src, uint64_t serial)
     {
         const auto [beginIt, endIt] = cacheByHash.equal_range(src->hash);
@@ -571,6 +601,7 @@ struct Flat::State
         return gpu;
     }
 
+    // Evicts cache entries to meet the byte and entry budgets, protecting entries used by the requested serial.
     void evictCache(std::optional<uint64_t> preserveSerial)
     {
         while ((retainedCacheBytes > kMaxRetainedCacheBytes || cacheLru.size() > kMaxRetainedCacheEntries) &&
@@ -594,6 +625,7 @@ struct Flat::State
         }
     }
 
+    // Validates and records the UI frame using the retired slot's descriptor and upload storage.
     void record(const vkwsi::Frame& frame, const level_ui::Frame& ui, level_ui::Result& result)
     {
         if (!isSupportedSwapFormat(frame.format))
@@ -812,6 +844,7 @@ struct Flat::State
         }
     }
 
+    // Checks the capture identity, then invalidates and copies the before and after readbacks.
     void finishAfterWait(const vkwsi::Frame& frame, level_ui::Result& result)
     {
         if (frame.slot >= slots.size())

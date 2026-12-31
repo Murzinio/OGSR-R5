@@ -15,12 +15,14 @@ namespace gamevk
 namespace
 {
 constexpr VkFormat kOutput[1]{VK_FORMAT_B8G8R8A8_UNORM};
+// Matches the view projection and depth reconstruction inputs passed to the tracer shader.
 struct Push
 {
     float viewProjection[16], depth[4];
 };
 }
 
+// Owns the tracer pipeline, bindings and vertex upload for one frame slot.
 struct TracerPass::State
 {
     VkDevice device;
@@ -32,7 +34,9 @@ struct TracerPass::State
     VkPipeline pipeline{};
     MappedBuffer vertices;
 
+    // Initializes the vertex buffer owner on the supplied device.
     explicit State(VkDevice device) : device(device), vertices(device) {}
+    // Releases tracer state after its prior recording has retired.
     ~State()
     {
         if (pipeline) vkDestroyPipeline(device, pipeline, nullptr);

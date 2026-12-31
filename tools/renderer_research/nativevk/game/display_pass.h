@@ -14,12 +14,16 @@
 
 namespace gamevk
 {
+// Records one full-screen display draw with an owned pipeline and per-set constant storage.
 class DisplayPass
 {
 public:
+    // Creates the pipeline and bindings for the output format and requested number of sets.
     DisplayPass(VkPhysicalDevice physical, VkDevice device, const Shader& vertex, const Shader& pixel,
         VkFormat output, uint32_t images, uint32_t samplers, uint32_t constantBytes, uint32_t sets = 1);
+    // Releases Vulkan resources after the owner has retired submissions using them.
     ~DisplayPass();
+    // Keep one owner for this pass's Vulkan objects.
     DisplayPass(const DisplayPass&) = delete;
     DisplayPass& operator=(const DisplayPass&) = delete;
 

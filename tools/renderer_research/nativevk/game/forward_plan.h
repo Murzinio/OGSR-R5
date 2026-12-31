@@ -10,6 +10,7 @@
 
 namespace forward_plan
 {
+// Matches the forward shader's uniform layout for transforms, fog, lighting and screen size.
 struct Constants // forward.hlsl's cbuffer
 {
     float viewProjection[16], view[16], projection[16];
@@ -19,6 +20,7 @@ struct Constants // forward.hlsl's cbuffer
 static_assert(sizeof(Constants) == 352);
 
 // view and projection are row-major for row vectors; view is rigid.
+// Builds the forward constants from the packet and the current view, following R4's fog and camera binders.
 inline Constants constants(const vk_frame::Forward& f, const level_view::Atmosphere& a, const float* view,
     const float* projection, float time, float rain, float skyBlend, uint32_t width, uint32_t height)
 {

@@ -15,6 +15,7 @@
 
 namespace gamevk
 {
+// Carries the engine-computed UVs and colour controls for the final R4 postprocess draw.
 struct PhasePpInputs // FinalPass of the draft, without the image index
 {
     uint32_t color, gray; // vertex colours, alpha: noise and grey amount
@@ -22,6 +23,7 @@ struct PhasePpInputs // FinalPass of the draft, without the image index
     float base0[4], base1[4], noise[4]; // u0 v0 u1 v1
 };
 
+// Records the final scene conversion with the bound scene and noise images.
 class PhasePp
 {
 public:
@@ -29,7 +31,9 @@ public:
     PhasePp(VkPhysicalDevice physical, VkDevice device, float mipBias,
         VkSamplerAddressMode noiseAddress = VK_SAMPLER_ADDRESS_MODE_REPEAT,
         VkFormat output = VK_FORMAT_R8G8B8A8_UNORM, uint32_t sets = 1);
+    // Releases the pass and samplers after pending submissions retire.
     ~PhasePp();
+    // Keep one owner for the postprocess Vulkan resources.
     PhasePp(const PhasePp&) = delete;
     PhasePp& operator=(const PhasePp&) = delete;
 

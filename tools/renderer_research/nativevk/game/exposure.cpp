@@ -13,8 +13,10 @@ constexpr VkImageLayout kWrite = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
                         kRead = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
 }
 
+// Owns the exposure passes, intermediate targets and both scale images.
 struct Exposure::State
 {
+    // Creates the small luminance targets and separates scene bindings by slot.
     State(VkPhysicalDevice physical, VkDevice device, const ExposureFaults& faults, uint32_t slots)
         : device(device), faults(faults), slots(slots),
           bloomImage(physical, device, faults.wideBloom ? VK_FORMAT_R16G16B16A16_SFLOAT : VK_FORMAT_R8G8B8A8_UNORM,
@@ -33,6 +35,7 @@ struct Exposure::State
               VK_FORMAT_R32_SFLOAT, 2, 1, 16, 2)
     {
     }
+    // Releases exposure resources after all slots referencing the history retire.
     ~State()
     {
         if (sampler)
