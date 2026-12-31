@@ -2,9 +2,13 @@
 
 namespace level_post_blur_shader
 {
-// Ordinary ogsr_blur.ps path. The filter and noise are from screenspace_common.h
-// and screenspace_common_noise.h. SV_Position gives the viewport UV used by
-// ogsr_blur.vs at each destination pixel center.
+// Port of ogsr_blur.ps (ogsr_blur.vs) using screenspace_common.h and
+// screenspace_common_noise.h. VSMain covers the destination with one
+// triangle. PSMain derives UVs from pixel centers and the integer
+// destination dimensions. SSFX_gradient_noise_IGN varies the starting
+// radius across the image. SSFX_Blur rotates 16 offsets measured in
+// source texels with the R4 screenspace filter. The final conversion
+// keeps floats, clamps, or rounds to 8-bit steps per the output target.
 inline constexpr char source[] = R"(
 cbuffer BlurConstants : register(b0)
 {

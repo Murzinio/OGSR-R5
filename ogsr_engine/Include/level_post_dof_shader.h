@@ -2,7 +2,10 @@
 
 namespace level_post_dof_shader
 {
-// ogsr_dof.ps and screenspace_dof.h on the native FP16 post route.
+// Port of ogsr_dof.ps (screenspace_dof.h) on the FP16 post route. VSMain
+// covers the target with one triangle. PSMain mixes the sharp scene with
+// the pre-blurred image plus a chromatic far blur driven by device depth.
+// Depth is point-sampled, so the caller must bind it without filtering.
 inline constexpr char source[] = R"(
 cbuffer DofConstants : register(b0)
 {
