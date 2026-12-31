@@ -118,7 +118,7 @@ class R5PairsTests(unittest.TestCase):
         original = path.read_text(encoding='utf-8')
         self.restore([path])
         for changes in ({'id': '1a'}, {'exit': 1}, {'pressure': '1'}, {'revision': 'g' * 40},
-                        {'exe_sha256': '0' * 64}, {'profile_sha256': '0' * 64}, {'args': '-nodlssg'},
+                        {'exe_sha256': '0' * 64}, {'profile_sha256': '0' * 64}, {'args': ''},
                         {'csv': '../bench.csv'}, {'log_sha256': '0' * 64}, {'csv_sha256': '0' * 64},
                         {'started': '2026-12-13T00:00:02Z', 'ended': '2026-12-13T00:00:01Z'},
                         {'started': '2026-12-13T00:00:03Z'}):

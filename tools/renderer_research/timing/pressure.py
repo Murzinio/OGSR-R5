@@ -57,7 +57,9 @@ def analyze(root):
         start, end = map(series.timestamp, (meta['started'], meta['ended']))
         require(start < end and (previous is None or start >= previous), 'wrong run order')
         previous = end
-        require(meta['args'] == '-nodlssg' + ('' if clean else ' -r4_stationary') + overhead.TAIL, 'unexpected flags')
+        expected = ('' if clean else '-r4_stationary') + overhead.TAIL
+        historical = '-nodlssg' + ('' if clean else ' -r4_stationary') + overhead.TAIL
+        require(meta['args'] in (expected.lstrip(), historical), 'unexpected flags')
         require(meta['pressure'] in (None, '') if clean else meta['pressure'] == key[1], 'wrong pressure')
         current = {k:meta[k] for k in ('profile_sha256','save_sha256','imr_sha256','content_sha256')}
         require(all(series.HEX.fullmatch(v) for v in current.values()), 'invalid hash')

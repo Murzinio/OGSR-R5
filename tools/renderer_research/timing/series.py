@@ -104,7 +104,8 @@ def _analyze_archive(directory, measured=False):
         command = meta.get('command')
         require(isinstance(command, str), f'{run_id}: invalid command')
         tokens = command.split()
-        require(tokens.count('-nodlssg') == tokens.count('-r4_stationary') == 1, f'{run_id}: missing or duplicate required flags')
+        # -nodlssg is gone from live launches; historical archives carry it once.
+        require(tokens.count('-nodlssg') <= 1 and tokens.count('-r4_stationary') == 1, f'{run_id}: missing or duplicate required flags')
         actual = [token for token in tokens if token in FLAGS]
         require(set(actual) == EXPECTED[run_id[-1]] and len(actual) == len(set(actual)), f'{run_id}: invalid mode flags')
         base = tuple(token for token in tokens if token not in FLAGS)

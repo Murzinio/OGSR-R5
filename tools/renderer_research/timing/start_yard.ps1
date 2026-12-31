@@ -28,7 +28,7 @@ foreach ($path in @($bin,$install,$userProfile,(Split-Path $userProfile))) {
     try {
         [IO.File]::Copy($inputProfile,$userProfile,$true)
         $scene = if ($SelfTest) { "-r5_yard_test" } else { "-r5_yard" }
-        $params = @{FilePath=$launch; WorkingDirectory=$bin; ArgumentList="-nodlssg $scene -$Renderer"; PassThru=$true}
+        $params = @{FilePath=$launch; WorkingDirectory=$bin; ArgumentList="$scene -$Renderer"; PassThru=$true}
         if ($SelfTest) { $params.WindowStyle='Hidden' }
         $child = Start-Process @params
         if ($SelfTest -and -not $child.WaitForExit(90000)) {

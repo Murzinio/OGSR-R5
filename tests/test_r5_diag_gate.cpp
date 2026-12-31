@@ -17,10 +17,10 @@ Parsed line(const wchar_t* text) { return parse((std::wstring(L"x.exe ") + text)
 
 TEST(R5DiagGate, ReleaseSwitchesAreSeenAndDiagnosticsAreNot)
 {
-    const Parsed p = line(L"-r5_native_only -r5_native -level_live -nodlssg -r5_fault=draw -level_live_dir \"a b\" -ptt");
+    const Parsed p = line(L"-r5_native_only -r5_native -level_live -nosound -r5_fault=draw -level_live_dir \"a b\" -ptt");
     CHECK(has(p, "-r5_native_only"));
     CHECK(has(p, "-level_live"));
-    CHECK(has(p, "-nodlssg"));
+    CHECK(has(p, "-nosound"));
     CHECK(!has(p, "-ptt"));
     CHECK(!has(p, "-level_live_dir"));
     CHECK(after(p, "-r5_fault=").empty());
@@ -69,7 +69,7 @@ TEST(R5DiagGate, EscapedQuotesFollowWindows)
 TEST(R5DiagGate, AMissingValueIsEmpty)
 {
     CHECK(value(line(L"-ltx"), "-ltx").empty());
-    CHECK(value(line(L"-nodlssg -fsltx"), "-fsltx").empty());
+    CHECK(value(line(L"-nosound -fsltx"), "-fsltx").empty());
     CHECK(value(line(L"-r5_diag -m2c_level"), "-m2c_level").empty());
     CHECK(value(line(L"-r5_diag -m2c_level l01"), "-m2c_level") == "l01");
 }
@@ -91,7 +91,7 @@ TEST(R5DiagGate, SwitchesWithoutAFamilyPrefixAndAnyCaseAreGated)
     for (const char* name : {"-pbd", "-ptt", "-lwm", "-s0omit", "-s11omit", "-vhomit", "-r4_capture",
              "-m2b_digest", "-m2c_neg_vb", "-m3_omit_dynwm", "-R5_Timeline"})
         CHECK(diagnosticSwitch(name));
-    for (const char* name : {"-ltx", "-nodlssg", "-nosound", "-r4", "-r5", "-somit", "-immersion_replay",
+    for (const char* name : {"-ltx", "-nosound", "-r4", "-r5", "-somit", "-immersion_replay",
              "-bg_window", "-start"})
         CHECK(!diagnosticSwitch(name));
     CHECK(has(line(L"-R5_NATIVE"), "-R5_NATIVE"));

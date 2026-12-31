@@ -25,9 +25,14 @@ import series
 
 ORDER = ('0a 0r 1a 1b 1r 2r 2b 2a 3b 3a 3r 4r 4a 4b 5a 5r 5b').split()
 WARMUPS = {'0a', '0r'}
-ARGS = {'a': '-nodlssg -r5_yard_bench -r4',
-        'b': '-nodlssg -r5_yard_bench -r4',
-        'r': '-nodlssg -r5_yard_bench -r5'}
+# Current launchers no longer pass the removed -nodlssg switch; archives
+# recorded while it existed carry it, and both forms stay valid.
+ARGS = {'a': '-r5_yard_bench -r4',
+        'b': '-r5_yard_bench -r4',
+        'r': '-r5_yard_bench -r5'}
+HISTORICAL_ARGS = {'a': '-nodlssg -r5_yard_bench -r4',
+                   'b': '-nodlssg -r5_yard_bench -r4',
+                   'r': '-nodlssg -r5_yard_bench -r5'}
 EXPECTED_RENDERER = {'a': 'renderer_r4', 'b': 'renderer_r4', 'r': 'renderer_r5'}
 EXPECTED_API = {'a': 4, 'b': 4, 'r': 5}
 METRICS = ('mean_ms', 'p50_ms', 'p95_ms', 'p99_ms')
@@ -141,7 +146,7 @@ def analyze(directory):
         start, end = series.timestamp(meta.get('started')), series.timestamp(meta.get('ended'))
         series.require(start < end and (previous_end is None or start >= previous_end), f'{run_id}: runs overlap or are out of order')
         previous_end = end
-        series.require(meta.get('args') == ARGS[run_id[-1]], f'{run_id}: incorrect args')
+        series.require(meta.get('args') in (ARGS[run_id[-1]], HISTORICAL_ARGS[run_id[-1]]), f'{run_id}: incorrect args')
         log = folder / 'game.log'
         series.require(log.is_file(), f'{run_id}: missing game.log')
         series.require(series.digest(log) == meta['log_sha256'].lower(), f'{run_id}: file hash mismatch')

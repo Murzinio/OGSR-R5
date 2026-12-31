@@ -17,7 +17,7 @@ class SeriesTests(unittest.TestCase):
         for index, run_id in enumerate(series.ORDER):
             mode = run_id[-1]
             flags = ' '.join(sorted(series.EXPECTED[mode]))
-            meta = {'revision': 'a' * 40, 'mode': run_id, 'command': f'-nodlssg -r4_stationary {flags} -start test',
+            meta = {'revision': 'a' * 40, 'mode': run_id, 'command': f'-r4_stationary {flags} -start test',
                     **{name: 'b' * 64 for name in ('exe', 'profile', 'save', 'scenario')},
                     'start': (start + timedelta(seconds=index * 2)).isoformat(),
                     'end': (start + timedelta(seconds=index * 2 + 1)).isoformat(), 'exit': 0}
@@ -55,7 +55,7 @@ class SeriesTests(unittest.TestCase):
         original = path.read_text(encoding='utf-8')
         for changes in ({'mode': '1a'}, {'exit': True}, {'exe': 'f' * 64}, {'revision': 'bad'},
                         {'start': '2026-12-12T00:00:00+00:00'}, {'start': '2026-12-12T00:00:02'},
-                        {'command': '-nodlssg -r4_stationary -r4_cpu -start test'}):
+                        {'command': '-r4_stationary -r4_cpu -start test'}):
             with self.subTest(changes=changes):
                 self.change('1b', **changes)
                 with self.assertRaises(ValueError):

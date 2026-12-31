@@ -1282,7 +1282,7 @@ void CRender::End()
         if (r4dump::selected())
         {
             r4dump::noteMainIfUnset(Target->GetRenderWidth(), Target->GetRenderHeight(), Target->GetDisplayWidth(), Target->GetDisplayHeight());
-            r4dump::baseRt(CHW::IMM_CTX_ID, "pre_present", "base_color", Target->get_base_rt(), false);
+            r4dump::rtv(CHW::IMM_CTX_ID, "pre_present", "base_color", Target->get_base_rt(), false);
         }
         r4pass::endFrame();
 

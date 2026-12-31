@@ -54,7 +54,7 @@ std::string repoFile(const char* name)
 std::string file(const char* name) { return repoFile((std::string("ogsr_engine/xr_3da/") + name).c_str()); }
 
 // The switches of the packaged start command (release/flags.txt).
-constexpr const wchar_t* kRelease = L"xrEngine.exe -ltx p.ltx -nodlssg -r5_native_only -r5_native -level_live -level_live_no_import "
+constexpr const wchar_t* kRelease = L"xrEngine.exe -ltx p.ltx -r5_native_only -r5_native -level_live -level_live_no_import "
     L"-level_grade_present -level_materials -level_surface -level_foliage -level_atmosphere -level_rigid -level_skin "
     L"-level_light_inputs -level_hands -level_deferred -level_sun -level_fx -level_ui -n7_interactive "
     L"-start server(all/single/alife/load) client(localhost)";

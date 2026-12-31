@@ -34,8 +34,6 @@ private:
 // Current values of the silent commands. The defaults below are the compiled ones
 // (xrRender_console.cpp); enum tests are made by the caller.
 struct Silent {
-    bool dlssg = false;            // r_dlssg is not off
-    const char* dlssgMode = "2x";  // its console token
     bool sunDetails = false;       // r2_sun_details
     float grassShadows[4] = {0, 0, 50, 0};
     float bloomThreshold = 1e-5f, bloomThresholdDefault = 1e-5f;
@@ -68,7 +66,6 @@ inline bool differs(const float (&v)[4], float a, float b, float c, float d) {
 // row(command, active, value): one call per command, always, so an inactive one is forgotten.
 template <class Row>
 void silent(const Silent& s, Row&& row) {
-    row("r_dlssg", s.dlssg, std::string(s.dlssgMode));
     row("r2_sun_details", s.sunDetails, std::string("on"));
     row("ssfx_grass_shadows", differs(s.grassShadows, 0, 0, 50, 0), text4(s.grassShadows));
     row("r2_ls_bloom_threshold", s.bloomThreshold != s.bloomThresholdDefault, text(s.bloomThreshold));

@@ -55,7 +55,7 @@ function Names([string]$dir, [string]$filter) {
 function Arguments([string]$id) {
     $mode = $id.Substring($id.Length - 1)
     $extra = switch ($mode) { 'd' { ' -r4_stationary' } 'q' { ' -r4_stationary -r4_capture -r4_capture_pip_window' } 's' { ' -r4_stationary -r4_capture -r4_capture_pip_window -r4_gap -r4_sun' } default { '' } }
-    '-nodlssg' + $extra + ' -immersion_replay immersion_replay\r4_static.imr -start server(test/single/alife/load) client(localhost)'
+    ($extra + ' -immersion_replay immersion_replay\r4_static.imr -start server(test/single/alife/load) client(localhost)').TrimStart()
 }
 $gamePath = Full $Game; $cleanPath = Full $CleanExe; $hookPath = Full $HookExe; $outputPath = Full $Output
 $order = '0a 0c 1a 1b 1c 1d 1q 1s 2s 2q 2d 2c 2b 2a 3c 3a 3s 3q 3b 3d 4d 4b 4q 4s 4a 4c 5b 5q 5a 5c 5d 5s'.Split(' ')

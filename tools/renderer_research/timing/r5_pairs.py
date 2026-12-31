@@ -36,8 +36,12 @@ WARMUPS = {'0a', '0r'}
 TAA_ORDER = ('0s 0a 0r 1s 1a 1b 1r 2r 2b 2a 2s 3b 3s 3r 3a 4r 4a 4s 4b 5a 5r 5b 5s').split()
 TAA_WARMUPS = {'0s', '0a', '0r'}
 TAIL = r' -immersion_replay immersion_replay\r4_static.imr -start server(test/single/alife/load) client(localhost)'
-ARGS = {'a': '-nodlssg' + TAIL, 'b': '-nodlssg' + TAIL, 'r': '-nodlssg -r5' + TAIL}
-TAA_ARGS = {'s': '-nodlssg' + TAIL, 'a': '-nodlssg' + TAIL, 'b': '-nodlssg' + TAIL, 'r': '-nodlssg -r5' + TAIL}
+# Current launchers no longer pass the removed -nodlssg switch; archives
+# recorded while it existed carry it, and both forms stay valid.
+ARGS = {'a': TAIL.lstrip(), 'b': TAIL.lstrip(), 'r': '-r5' + TAIL}
+TAA_ARGS = {'s': TAIL.lstrip(), 'a': TAIL.lstrip(), 'b': TAIL.lstrip(), 'r': '-r5' + TAIL}
+HISTORICAL_ARGS = {'a': '-nodlssg' + TAIL, 'b': '-nodlssg' + TAIL, 'r': '-nodlssg -r5' + TAIL}
+HISTORICAL_TAA_ARGS = {'s': '-nodlssg' + TAIL, 'a': '-nodlssg' + TAIL, 'b': '-nodlssg' + TAIL, 'r': '-nodlssg -r5' + TAIL}
 EXPECTED_RENDERER = {'a': 'renderer_r4', 'b': 'renderer_r4', 'r': 'renderer_r5'}
 TAA_RENDERER = {'s': 'renderer_r4', 'a': 'renderer_r4', 'b': 'renderer_r4', 'r': 'renderer_r5'}
 SHADER_SLOTS = ('vs', 'gs', 'ps')
@@ -130,10 +134,12 @@ def analyze(directory, matched_taa=False, segment=None):
     order = TAA_ORDER if matched_taa else ORDER
     warmups = TAA_WARMUPS if matched_taa else WARMUPS
     expected_args = TAA_ARGS if matched_taa else ARGS
+    historical_args = HISTORICAL_TAA_ARGS if matched_taa else HISTORICAL_ARGS
     if segment is not None:
         import movement
         series.require(matched_taa and segment in ('off','zoom','walk'), 'invalid movement mode')
         expected_args = {arm: arg.replace('r4_static.imr','r5_motion.imr') for arm,arg in expected_args.items()}
+        historical_args = {arm: arg.replace('r4_static.imr','r5_motion.imr') for arm,arg in historical_args.items()}
         imr_hash = series.digest(Path(__file__).with_name('r5_motion.imr'))
     shaders = shader_digests(directory) if matched_taa else None
     runs, common, build, adapter, previous_end = {}, None, None, None, None
@@ -159,7 +165,7 @@ def analyze(directory, matched_taa=False, segment=None):
         start, end = series.timestamp(meta.get('started')), series.timestamp(meta.get('ended'))
         series.require(start < end and (previous_end is None or start >= previous_end), f'{run_id}: runs overlap or are out of order')
         previous_end = end
-        series.require(meta.get('args') == expected_args[run_id[-1]], f'{run_id}: incorrect args')
+        series.require(meta.get('args') in (expected_args[run_id[-1]], historical_args[run_id[-1]]), f'{run_id}: incorrect args')
         if matched_taa:
             variant = 'stock' if run_id[-1] == 's' else 'precise'
             claimed = meta.get('shaders')

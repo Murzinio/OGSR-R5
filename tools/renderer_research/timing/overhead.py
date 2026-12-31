@@ -23,6 +23,15 @@ COMPARISONS = {'B-A': ('b', 'a'), 'C-A': ('c', 'a'), 'D-C': ('d', 'c'),
                'Q-D': ('q', 'd'), 'S-Q': ('s', 'q')}
 
 
+def expected_args(arm):
+    """Args the current launcher records; historical archives carry -nodlssg."""
+    return (FLAGS[arm] + TAIL).lstrip()
+
+
+def historical_args(arm):
+    return '-nodlssg' + FLAGS[arm] + TAIL
+
+
 def stats(values):
     series.require(len(values) == 256 and all(type(x) in (int, float) and math.isfinite(x) and x > 0 for x in values), 'invalid matched frame times')
     ordered = sorted(values)
@@ -58,7 +67,7 @@ def analyze(directory):
         start, end = series.timestamp(meta.get('started')), series.timestamp(meta.get('ended'))
         series.require(start < end and (previous_end is None or start >= previous_end), f'{run_id}: runs overlap or are out of order')
         previous_end = end
-        series.require(meta.get('args') == '-nodlssg' + FLAGS[arm] + TAIL, f'{run_id}: incorrect args')
+        series.require(meta.get('args') in (expected_args(arm), historical_args(arm)), f'{run_id}: incorrect args')
         name = meta.get('csv')
         series.require(isinstance(name, str) and name not in ('', '.', '..', 'game.log', 'run.json') and ntpath.basename(name) == name and '/' not in name and ':' not in name, f'{run_id}: invalid CSV basename')
         measured = replay_timing.is_timing_path(name) or 'replay_csv' in meta

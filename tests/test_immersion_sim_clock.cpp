@@ -187,7 +187,7 @@ TEST(ImmersionSimClock, ReferenceStepIsExactlyTenMilliseconds)
 TEST(ImmersionSimClock, LaunchParsingIsExactAndReferenceNeedsSimAndReplay)
 {
     using Args = std::vector<std::string_view>;
-    const auto none = ParseLaunch(Args{"-nodlssg", "-start", "server(test/single/alife/load)"});
+    const auto none = ParseLaunch(Args{"-nosound", "-start", "server(test/single/alife/load)"});
     CHECK(!none.sim && !none.reference && !none.replay);
     CHECK(!none.referenceReady());
     CHECK(none.referenceProblem() == nullptr);

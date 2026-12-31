@@ -47,7 +47,7 @@ function Arguments([string]$id) {
     $render = if ($id.EndsWith('r')) { '-r5' } else { '-r4' }
     $yard = if ($Mode -eq 'test') { '-r5_yard_test' } else { '-r5_yard_bench' }
     $dbg = if ($DebugLayer) { ' -dxdbg' } else { '' }
-    "-nodlssg $yard $render$dbg"
+    "$yard $render$dbg"
 }
 
 if ($DebugLayer -and $Mode -ne 'test') { throw '-DebugLayer is only supported in test mode.' }

@@ -380,7 +380,7 @@ class ReplayTimingTests(unittest.TestCase):
                     'replay_csv': replay_path.name,
                     'replay_csv_sha256': hashlib.sha256(replay_path.read_bytes()).hexdigest(),
                     'log_sha256': hashlib.sha256(log.read_bytes()).hexdigest(),
-                    'args': '-nodlssg' + overhead.FLAGS[arm] + overhead.TAIL,
+                    'args': overhead.expected_args(arm),
                     'started': (start + timedelta(seconds=index * 2)).isoformat(),
                     'ended': (start + timedelta(seconds=index * 2 + 1)).isoformat(), 'exit': 0,
                 }
@@ -404,7 +404,7 @@ class ReplayTimingTests(unittest.TestCase):
                 meta = {
                     'revision': 'a' * 40, 'exe': 'b' * 64, 'save': 'c' * 64,
                     'scenario': 'd' * 64, 'profile': 'e' * 64 if arm == 'a' else inline_hash,
-                    'mode': run_id, 'exit': 0, 'command': '-nodlssg -r4_stationary',
+                    'mode': run_id, 'exit': 0, 'command': '-r4_stationary',
                     'start': (start + timedelta(seconds=index * 2)).isoformat(),
                     'end': (start + timedelta(seconds=index * 2 + 1)).isoformat(),
                 }
@@ -428,7 +428,7 @@ class ReplayTimingTests(unittest.TestCase):
                 flags = ' '.join(sorted(series.EXPECTED[mode]))
                 meta = {
                     'revision': 'a' * 40, 'mode': run_id,
-                    'command': f'-nodlssg -r4_stationary {flags} -start test',
+                    'command': f'-r4_stationary {flags} -start test',
                     **{name: 'b' * 64 for name in ('exe', 'profile', 'save', 'scenario')},
                     'start': (start + timedelta(seconds=index * 2)).isoformat(),
                     'end': (start + timedelta(seconds=index * 2 + 1)).isoformat(),

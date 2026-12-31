@@ -27,7 +27,8 @@ def check(root, debug=False):
         run = json.loads((path/'run.json').read_text(encoding='utf-8-sig'), object_pairs_hook=series.unique_json)
         log = path/'game.log'
         require(run['exit'] == 0 and run['id'] == arm and run['log_sha256'] == series.digest(log), 'wrong run identity')
-        require(run['args'] == f'-nodlssg -r5_yard_test -r{code}' + (' -dxdbg' if debug else ''), 'wrong switches')
+        expected = f'-r5_yard_test -r{code}' + (' -dxdbg' if debug else '')
+        require(run['args'] in (expected, '-nodlssg ' + expected), 'wrong switches')
         lines = log.read_text(encoding='utf-8-sig',errors='replace').splitlines()
         def one(prefix):
             hits = [line[line.index(prefix):].strip() for line in lines if prefix in line]

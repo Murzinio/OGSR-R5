@@ -45,7 +45,7 @@ if not exist "%cfg%" (
 )
 cd bin_x64 || goto failed
 echo N7 interactive Cordon preview. F10 quits without saving.
-.\xrEngine-N7.exe -ltx n7_interactive.ltx -nodlssg -r5_native -n7_interactive -level_live -level_live_no_import -level_materials -level_surface -level_foliage -level_atmosphere -level_rigid -level_skin -level_light_inputs -level_hands -level_deferred -level_sun -level_fx -level_ui -start server(test/single/alife/load) client(localhost)
+.\xrEngine-N7.exe -ltx n7_interactive.ltx -r5_native -n7_interactive -level_live -level_live_no_import -level_materials -level_surface -level_foliage -level_atmosphere -level_rigid -level_skin -level_light_inputs -level_hands -level_deferred -level_sun -level_fx -level_ui -start server(test/single/alife/load) client(localhost)
 if errorlevel 1 goto failed
 popd
 exit /b 0

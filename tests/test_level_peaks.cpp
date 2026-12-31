@@ -74,14 +74,14 @@ std::vector<std::string> Due(level_setting_rows::Seen& seen, const level_setting
     return out;
 }
 
-TEST(LevelSettingRows, CompiledDefaultsGiveOnlyFrameGeneration) {
+TEST(LevelSettingRows, CompiledDefaultsGiveOnlyDlssQuality) {
     level_setting_rows::Seen seen;
-    level_setting_rows::Silent s; // compiled defaults: DLSS, DLAA, DLSS-G 2x
-    s.dlssg = true;
+    level_setting_rows::Silent s; // compiled defaults plus a non-native DLSS quality
     s.dlssSelected = true;
+    s.dlssQualityNative = false;
     const auto rows = Due(seen, s);
     CHECK_EQ(rows.size(), 1u);
-    CHECK(rows[0] == "r_dlssg=2x");
+    CHECK(rows[0] == "r_aa_dlss_quality=0");
 }
 
 TEST(LevelSettingRows, ReleaseValuesGiveNone) {
@@ -93,7 +93,9 @@ TEST(LevelSettingRows, ReleaseValuesGiveNone) {
 TEST(LevelSettingRows, EveryCommandHasItsOwnRow) {
     level_setting_rows::Seen seen;
     level_setting_rows::Silent s;
-    s.dlssg = s.sunDetails = s.smapLowLod = s.wireframe = s.tessellation = true;
+    s.sunDetails = s.smapLowLod = s.wireframe = s.tessellation = true;
+    s.fsr3Selected = true;
+    s.fsr3QualityNative = false;
     s.grassShadows[0] = 2;
     s.bloomThreshold = 1;
     s.bloomSpeed = 50;
@@ -105,8 +107,7 @@ TEST(LevelSettingRows, EveryCommandHasItsOwnRow) {
     s.hudDrops1[0] = 5;
     s.hudDrops2[0] = 5;
     CHECK_EQ(Due(seen, s).size(), 15u);
-    s.fsr3Selected = true;
-    s.fsr3QualityNative = false;
+    s.fsr3Quality = 1;
     const auto more = Due(seen, s);
     CHECK_EQ(more.size(), 1u);
     CHECK(more[0].rfind("r_aa_fsr3_quality=", 0) == 0);
@@ -159,19 +160,18 @@ TEST(LevelPeaks, NoSinkCollectsNothing) {
     level_peaks::flush(true);
     CHECK_EQ(g_rows.size(), 0u);
 }
-TEST(LevelSettingRows, DlssgModeChangesGiveARowAgain) {
+TEST(LevelSettingRows, BloomSpeedChangesGiveARowAgain) {
     level_setting_rows::Seen seen;
     level_setting_rows::Silent s;
-    s.dlssg = true;
+    s.bloomSpeed = 50;
     CHECK_EQ(Due(seen, s).size(), 1u);
-    s.dlssgMode = "3x";
-    CHECK(Due(seen, s) == std::vector<std::string>{"r_dlssg=3x"});
-    s.dlssgMode = "4x";
-    CHECK(Due(seen, s) == std::vector<std::string>{"r_dlssg=4x"});
-    s.dlssg = false;
+    s.bloomSpeed = 75;
+    CHECK(Due(seen, s) == std::vector<std::string>{"r2_ls_bloom_speed=75"});
+    s.bloomSpeed = 25;
+    CHECK(Due(seen, s) == std::vector<std::string>{"r2_ls_bloom_speed=25"});
+    s.bloomSpeed = 100; // the compiled default: the row goes inactive
     CHECK_EQ(Due(seen, s).size(), 0u);
-    s.dlssg = true;
-    s.dlssgMode = "2x";
+    s.bloomSpeed = 50;
     CHECK_EQ(Due(seen, s).size(), 1u);
     seen.reset(); // a reload
     CHECK_EQ(Due(seen, s).size(), 1u);

@@ -43,7 +43,7 @@
 //                 before flares, HUD and UI. Not rt_Postprocess_0. Invalid with -r4_final, which redirects
 //                 phase_pp output to a mirror target.
 //   pre_present   base_color: the same target in CRender::End just before Present, after HUD, UI and
-//                 ImGui. Not captured when the DLSS-G bridge is active (error dlssg_bridge_base_rt).
+//                 ImGui.
 //   pip_out (view pip) scope_color (rt_Generic_combine_scope, the lens input)
 // PiP view: it returns from phase_combine before pre_aa/post_aa, so it has no TAA, no history and no
 // jitter. Its records carry taa.aa_mode "none", jitter_valid false and history_reset_pending -1.
@@ -296,7 +296,6 @@ inline void rtv(u32 contextId, const char* stage, const char* role, ID3D11Render
     dump(contextId, stage, role, res, pip, vd.Format);
     if (res) res->Release();
 }
-// Same, but records an error instead of reading a bridge-owned shared back buffer.
 // Sun cascade depth (one single-slice map per cascade), on the immediate
 // context after its list executed. The R4SUN log line carries the matrices
 // (row-vector, 16 floats as hex words) the depth compare tool needs.
@@ -318,10 +317,6 @@ inline void sunDepth(ID3D11View* view, unsigned cascade, bool pip, const float* 
         }
     Msg("R4SUN play=%d view=%s cascade=%u combine=%s camview=%s", state().curPlay, pip ? "pip" : "main",
         cascade, words[0], words[1]);
-}
-inline void baseRt(u32 contextId, const char* stage, const char* role, ID3D11RenderTargetView* view, bool bridgeActive) {
-    if (bridgeActive) { errorRecord(stage, role, false, "dlssg_bridge_base_rt"); return; }
-    rtv(contextId, stage, role, view, false);
 }
 template <class RT>
 inline void rt(u32 contextId, const char* stage, const char* role, const RT& target, bool pip) {

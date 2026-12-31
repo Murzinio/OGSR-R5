@@ -17,8 +17,8 @@ import vis_r4_repeat as vr
 
 PLAYS = (0, 1, 2)
 TAIL = "-r5_vis_ids 1 -immersion_replay b.imr -start server(all) client(localhost)"
-R4_ARGS = "-ltx p.ltx -nodlssg -r4 -r4_attach_dump_frames 1 -r4_attach_dump_dir {d} " + TAIL
-HY_ARGS = "-ltx p.ltx -nodlssg -r5_native -level_live -level_live_dir {d} " + TAIL
+R4_ARGS = "-ltx p.ltx -r4 -r4_attach_dump_frames 1 -r4_attach_dump_dir {d} " + TAIL
+HY_ARGS = "-ltx p.ltx -r5_native -level_live -level_live_dir {d} " + TAIL
 HASHES = {"xrEngine.exe": "aa", "b.imr": "bb", "p.ltx": "cc", "all.sav": "dd", "vis_prefetch.ltx": "ee"}
 
 
@@ -120,7 +120,7 @@ class RepeatTest(unittest.TestCase):
 
     def test_native_only_does_not_admit_other_flags(self):
         self.native()
-        self.h.args = self.h.args.replace("-nodlssg", "-nodlssg -r5_somethingelse")
+        self.h.args = self.h.args.replace(" -r5_native ", " -r5_native -r5_somethingelse ")
         self.rejected("other shared flags")
 
     # accepted
@@ -230,13 +230,13 @@ class RepeatTest(unittest.TestCase):
         self.rejected("other flags")
 
     def test_other_shared_flag(self):
-        self.h.args = HY_ARGS.replace("-nodlssg ", "")
+        self.h.args = HY_ARGS.replace("-ltx p.ltx ", "")
         self.rejected("other shared flags")
 
     def test_args_not_of_this_log(self):
         d = self.write(self.b)
         with open(os.path.join(d, "args.txt"), "w", encoding="utf-8") as f:
-            f.write("-ltx p.ltx -r4")
+            f.write("-ltx q.ltx -r4")
         report = vr.evaluate([self.write(self.a), d], self.write(self.h), expect_views=3)
         self.assertTrue(any("CommandLine" in r for r in report["rejected"]))
 

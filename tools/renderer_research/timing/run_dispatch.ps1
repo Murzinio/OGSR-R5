@@ -85,7 +85,7 @@ $inline = $encoding.GetBytes([regex]::Replace($text, $pattern, '${1}off'))
 $inlineHash = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($inline)).ToLowerInvariant()
 $order = '0s 0i 1a 1b 2b 2a 3a 3b 4b 4a 5a 5b'.Split(' ')
 $flags = if ($Mode -eq 'cpu-detail') { '-r4_cpu -r4_cpu_detail' } else { '' }
-$command = "-nodlssg -r4_stationary $flags -immersion_replay immersion_replay\r4_static.imr -start server(test/single/alife/load) client(localhost)"
+$command = "-r4_stationary $flags -immersion_replay immersion_replay\r4_static.imr -start server(test/single/alife/load) client(localhost)"
 if (-not $Execute) {
     Write-Host "Dry run: output $outputPath; executable $($inputs[$engine]); content $contentHash; inline $inlineHash"
     foreach ($id in $order) { Write-Host "$id $command" }

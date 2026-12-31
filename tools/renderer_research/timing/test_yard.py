@@ -139,7 +139,7 @@ class YardTests(unittest.TestCase):
         self.restore([path])
         for changes in ({'id': '1a'}, {'exit': 1}, {'exit': '0'}, {'revision': 'g' * 40},
                         {'exe_sha256': '0' * 64}, {'profile_sha256': '0' * 64}, {'log_sha256': '0' * 64},
-                        {'args': '-nodlssg'}, {'started': '2026-12-13T00:00:02Z', 'ended': '2026-12-13T00:00:01Z'},
+                        {'args': ''}, {'started': '2026-12-13T00:00:02Z', 'ended': '2026-12-13T00:00:01Z'},
                         {'started': '2026-12-13T00:00:03Z'}):
             with self.subTest(changes=changes):
                 meta = json.loads(original)

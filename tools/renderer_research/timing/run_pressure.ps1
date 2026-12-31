@@ -55,7 +55,7 @@ function Names([string]$dir, [string]$filter) {
 }
 function Arguments([string]$id) {
     $extra = if ($id[1] -in 'a','b') { '' } else { ' -r4_stationary' }
-    "-nodlssg$extra -immersion_replay immersion_replay\r4_static.imr -start server(test/single/alife/load) client(localhost)"
+    ($extra + ' -immersion_replay immersion_replay\r4_static.imr -start server(test/single/alife/load) client(localhost)').TrimStart()
 }
 $gamePath = Full $Game; $cleanPath = Full $CleanExe; $hookPath = Full $HookExe; $outputPath = Full $Output
 $order = '0a 01 1a 11 12 14 18 1b 2b 28 24 22 21 2a 32 34 3a 3b 38 31 41 48 4b 4a 44 42 54 52 5b 51 5a 58'.Split(' ')

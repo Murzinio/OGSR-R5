@@ -72,7 +72,7 @@ function Arguments([string]$id) {
     $extra = if ($id.EndsWith('r')) { ' -r5' } else { '' }
     if ($Timeline) { $extra += ' -r4_stationary -r5_timeline' }
     if ($DebugLayer) { $extra += ' -dxdbg' }
-    '-nodlssg' + $extra + ' -immersion_replay immersion_replay\' + $replayName + ' -start server(test/single/alife/load) client(localhost)'
+    ($extra + ' -immersion_replay immersion_replay\' + $replayName + ' -start server(test/single/alife/load) client(localhost)').TrimStart()
 }
 if (($AExe -and -not $ARevision) -or ((-not $AExe) -and $ARevision)) { throw 'A exe and revision must be given together.' }
 if (($BExe -and -not $BRevision) -or ((-not $BExe) -and $BRevision)) { throw 'B exe and revision must be given together.' }
