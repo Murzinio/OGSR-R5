@@ -2,6 +2,12 @@
 
 Author — mistral-5-0-flash (Mistral Vibe)
 
+## Now and next
+
+Finish the migration first. Vulkan N8 checks remain open, and neither native renderer has 3D scopes. After migration, run the first full 1920x1080 test with the DX12 HDR check.
+
+Two later efforts both wait for the owner's approval, and their order is open: combining the shared parts of both renderers, and performance work for DX12 N9 and Vulkan N10.
+
 See the [R5 dashboard](https://murzinio.github.io/OGSR-R5/) for current status and its [published data](https://github.com/Murzinio/OGSR-R5/blob/81de1561a2ec5637af4ebcc6d99289dce6dd8ea0/docs/dashboard/progress.json) for the phase record.
 
 ## Vulkan N8 · First native level
@@ -13,13 +19,13 @@ The four open checks below are copied verbatim from [VULKAN_NATIVE_PROGRESS.md a
 - [ ] Pass paired routes, manual play, real application switching, resize, save reload, clean exit and separate R4 recovery.
 - [ ] Publish the build identity, launch instructions, pass inventory, comparisons and supported configuration.
 
-The source wording is intentionally verbatim, including `PiP`. The [migration plan](https://github.com/Murzinio/OGSR-R5/blob/f621ff1c62941638bb402f153f13edbac52519b4/docs/R5_MIGRATION_PLAN.md#L107-L115) requires: `Reword Vulkan's N8 criteria from PiP to the second camera before Vulkan N8 starts.` The approved replacement is a small test-only second camera with separate visibility, history and exposure; switching it off must remove its work. Real scope tests stay in the PiP repository. Implementation is deferred, stays on separate per-renderer refs and is not part of the migration pins; it is unshipped at the inspected pins.
+The source wording is intentionally verbatim, including `PiP`. The [migration plan](https://github.com/Murzinio/OGSR-R5/blob/66a2d7097dcd62c5fb6d64c4e2c82eec475d0440/docs/R5_MIGRATION_PLAN.md#L111-L117) requires: `Reword Vulkan's N8 criteria from PiP to the second camera before Vulkan N8 starts.` The approved replacement is a small test-only second camera with separate visibility, history and exposure; switching it off must remove its work. Real scope tests stay in the PiP repository. Implementation is deferred, stays on separate per-renderer refs and is not part of the migration pins; it is unshipped at the inspected pins.
 
 The complete agreed Cordon profile and the HDR readiness check are required. Owner approval is still a separate prerequisite. [Frozen N8 gate](https://github.com/Murzinio/OGSR-R5/blob/0d2cff9f89b1e5c98ceb712d85cc23c11b48df30/docs/VULKAN_NATIVE_PROGRESS.md#L97-L105). Future local CPU, WARP/GPU and Cordon work must follow the separate execution and queued-AgentMutex rules in [TEST.md](TEST.md).
 
 ## Other owner-approval boundaries
 
-- DX12's accepted N8 scope results remain a record of the old repository, as stated in the [migration plan](https://github.com/Murzinio/OGSR-R5/blob/f621ff1c62941638bb402f153f13edbac52519b4/docs/R5_MIGRATION_PLAN.md#L113-L115). Use the live dashboard for current state rather than copying its totals here.
+- DX12's accepted N8 scope results remain a record of the old repository, as stated in the [migration plan](https://github.com/Murzinio/OGSR-R5/blob/33a51cd47a319d6c946d40403a7876a454ee3c3f/docs/R5_MIGRATION_PLAN.md#L111-L117). Use the live dashboard for current state rather than copying its totals here.
 - Post-parity HDR is planned separately on [DX12](https://github.com/Murzinio/OGSR-R5/blob/f621ff1c62941638bb402f153f13edbac52519b4/docs/DX12_HDR_PROGRESS.md) and [Vulkan](https://github.com/Murzinio/OGSR-R5/blob/ab47c22eaf33b4f5fd408c6d61c2dd58b151f09b/docs/VULKAN_HDR_PROGRESS.md). Both start only after the owner accepts gameplay and SDR visual parity and approves HDR work. Each supported mode needs independent review; no delivered HDR support is claimed. See [ARCHITECTURE.md](ARCHITECTURE.md#colour-and-hdr-boundaries) for colour, format and memory limits.
 - Durable renderer, build and historical test limits are kept in [ARCHITECTURE.md](ARCHITECTURE.md), [BUILD.md](BUILD.md) and [TEST.md](TEST.md), with exact published source links.
 
