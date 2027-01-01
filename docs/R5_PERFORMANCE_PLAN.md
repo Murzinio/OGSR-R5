@@ -152,7 +152,7 @@ The work fills the four existing N9 milestones. A milestone can close with a neg
 
 ### After the focused fixes: the structure
 
-Raised by the owner on 1 January 2027, to be decided with the profile after the focused fixes. Nothing here is started. In the village the main thread of DX12 is busy for almost the whole frame, so a better structure can help. Proposed order:
+Raised by the owner on 1 January 2027, to be decided with the profile after the focused fixes. Nothing here is started. Details, reasons and risks: [notes on the structure](RENDERER_STRUCTURE_NOTES.md). In the village the main thread of DX12 is busy for almost the whole frame, so a better structure can help. Proposed order:
 
 1. **Keep the scene instead of rebuilding it.** Today every frame collects all visible objects, copies them into plain lists, checks them and turns them into draws. A kept scene holds one entry per object with its mesh, material and ready draw state; a frame only updates what moved and what is visible.
 2. **Prepare in parallel on the pool the engine has** (`TTAPI`, `xrCore/xrCore.cpp:104`). R4 already prepares and records its sun shadow maps and lamp shadows on pools (`render_phase_sun.cpp:266`, `:339`; `r2_R_lights.cpp:97`, `:122`). R5 runs these steps one after another on the main thread (`r4_R_render.cpp:402-520`). A small fixed graph of 10 to 20 tasks per frame: visibility, then static, models, sun maps, lamps, grass and effects side by side, then recording.
@@ -278,7 +278,7 @@ Approved by the owner on 1 January 2027.
 | | K. Passes slower than in R4, and candidate 9, if the GPU limits it | by pass | Claude Sonnet 5.6 high |
 | | L. Stutter fix | by cause | by cause |
 
-- At most three workers change code at the same time, each in files of their own. One worker at a time tests on the PC, through the shared lock.
+- Several workers change code at the same time, each on a branch of its own; the owner asked on 1 January 2027 for as much in parallel as makes sense. Nobody builds during the speed runs. One worker at a time tests on the PC, through the shared lock.
 - Every finished change gets one review by GPT-6.3 Astra. After a first failure the task goes to Sonnet 5.6 high, after the second to Opus 5.6 medium, after the third the Tech Lead decides.
 - The Tech Lead writes no code, checks the results, updates the [tracker](https://murzinio.github.io/OGSR-R5/n9.html) after each step and asks the owner only in the cases named under [Rounds](#rounds).
 - One full set of 12 runs takes about one and a half to two hours of the PC: each start holds about eight minutes of test, plus loading.

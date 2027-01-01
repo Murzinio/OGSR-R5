@@ -1,9 +1,9 @@
 {
   "byline": "Written by Claude Opus 5.6 (claude-opus-5-6), Tech Lead",
-  "updated": "2027-01-01 23:45",
+  "updated": "2027-01-01 23:47",
   "title": "R5 DX12 N9: performance",
   "plan": "https://github.com/Murzinio/OGSR-R5/blob/main/docs/R5_PERFORMANCE_PLAN.md",
-  "now": "The GPU timers are finished and reviewed. Tracy zones are being built, the test script is ready for the 12 runs, which start when nobody builds any more. Trial runs, not a verdict, average fps of R5 DX12 against R4: Default 78 / 256 standing, 112 / 289 walking, 14 / 153 in the fight; Extreme 71 / 156, 80 / 173, 13 / 113.",
+  "now": "Four fixes are being built on separate branches, Tracy zones are nearly done, and the 12 runs follow after that. Two workers check the notes for a faster renderer structure. Trial runs, not a verdict, average fps of R5 DX12 against R4: Default 78 / 256 standing, 112 / 289 walking, 14 / 153 in the fight; Extreme 71 / 156, 80 / 173, 13 / 113.",
   "owner": "Nothing right now.",
   "goal": "R5 DX12 within 10 % of R4 on Cordon, with the same picture, and without the 35 to 45 ms stutter.",
   "results": {
@@ -199,14 +199,15 @@
         },
         {
           "name": "I. Less setup per draw and in the shadow passes (5, 6)",
-          "state": "waiting",
+          "state": "running",
           "who": "Claude Sonnet 5.6 high",
-          "note": "If the CPU limits quiet Cordon."
+          "note": "Being built on a separate branch."
         },
         {
           "name": "J. Remove leftover test work, free unused shadow memory, faster lookup of skinned meshes (7, 8, 4)",
-          "state": "waiting",
-          "who": "Claude Sonnet 5.6 low"
+          "state": "running",
+          "who": "Claude Sonnet 5.6 low",
+          "note": "Being built on a separate branch."
         },
         {
           "name": "K. GPU passes slower than in R4: tonemap once, post effects, lamp masks (22, 23, 9)",
@@ -230,6 +231,11 @@
       "id": "6",
       "name": "Renderer structure and new ways to draw (M3)",
       "tasks": [
+        {
+          "name": "Notes and design for the structure",
+          "state": "running",
+          "who": "Claude Opus 5.6, Claude Sonnet 5.6 high"
+        },
         {
           "name": "Keep the scene between frames, prepare and record on several threads",
           "state": "waiting",
@@ -318,6 +324,10 @@
     {
       "date": "2027-01-01",
       "text": "Owner: work in rounds. Profile, fix, profile again, instead of one list for everything ahead."
+    },
+    {
+      "date": "2027-01-01",
+      "text": "Notes on a faster renderer structure written. More workers started: draw setup, leftovers, and two that check the structure notes in the source."
     }
   ]
 }
