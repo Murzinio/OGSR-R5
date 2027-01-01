@@ -1,9 +1,9 @@
 {
   "byline": "Written by Claude Opus 5.6 (claude-opus-5-6), Tech Lead",
-  "updated": "2027-01-01 22:27",
+  "updated": "2027-01-01 22:41",
   "title": "R5 DX12 N9: performance",
   "plan": "https://github.com/Murzinio/OGSR-R5/blob/main/docs/R5_PERFORMANCE_PLAN.md",
-  "now": "The GPU timers are being built and the test script is being finished. First trial pair at Extreme, not a verdict: R5 DX12 reached 46 % of R4's fps standing and walking, and 11 % in the fight.",
+  "now": "The GPU timers work and are in review. The test script is being finished. First trial pair at Extreme, not a verdict: R5 DX12 reached 46 % of R4's fps standing and walking, and 11 % in the fight.",
   "owner": "Nothing right now. Next: the ranked list of fixes, after the measurements.",
   "goal": "R5 DX12 within 10 % of R4 on Cordon, with the same picture, and without the 35 to 45 ms stutter.",
   "results": {
@@ -93,8 +93,9 @@
         },
         {
           "name": "A. GPU pass timers and the parts of the CPU work",
-          "state": "running",
-          "who": "Claude Sonnet 5.6 high"
+          "state": "done",
+          "who": "Claude Sonnet 5.6 high",
+          "note": "Works, the passes add up to 99.6 % of the GPU frame. In review."
         },
         {
           "name": "B. Tracy zones and markers",
@@ -115,7 +116,7 @@
         },
         {
           "name": "Review of the code",
-          "state": "waiting",
+          "state": "running",
           "who": "GPT-6.3 Astra"
         }
       ]
@@ -274,6 +275,10 @@
     {
       "date": "2027-01-01",
       "text": "First trial pair with the test script, Extreme, average fps R4 / DX12: standing 156 / 71, walking 173 / 80, fight 113 / 13. The fight is changed so that both renderers get the same number of deaths."
+    },
+    {
+      "date": "2027-01-01",
+      "text": "Task A finished: GPU pass timers and the parts of the CPU work."
     }
   ]
 }
