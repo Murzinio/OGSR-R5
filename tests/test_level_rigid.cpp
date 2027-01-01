@@ -2,6 +2,7 @@
 #include "side.h"
 
 #include "../ogsr_engine/Include/level_rigid.h"
+#include "../ogsr_engine/Include/level_rigid_store.h"
 
 #include <cstddef>
 #include <cstdint>
@@ -802,6 +803,114 @@ TEST(LevelRigid, PerDrawRulesRefuseAfterACachedSuccess)
     CHECK(refused([](Draw& d) { d.first = 1u; }));
     CHECK(refused([](Draw& d) { d.world[15] = 0.0f; }));
     CHECK(refused([](Draw& d) { d.geometry.reset(); }));
+}
+
+// --- producer mesh store (level_rigid_store.h) ---
+
+// Stands for the reference-counted handle of a source block.
+using FakeHold = std::shared_ptr<int>;
+using Store = level_rigid_store::Store<FakeHold, FakeHold>;
+
+std::shared_ptr<const Mesh> StoredMesh() { return OneTriangle(); }
+
+// The same source gives back the same mesh object with its hash.
+TEST(LevelRigidStore, HitReturnsTheSameMesh)
+{
+    Store store;
+    const FakeHold v = std::make_shared<int>(0), i = std::make_shared<int>(0);
+    const level_rigid_store::Key key{v.get(), i.get(), 1, 3};
+    CHECK(store.find(key) == nullptr);
+    const auto mesh = StoredMesh();
+    CHECK_EQ(store.insert(key, mesh, 77, v, i).entries, 0u);
+    const Store::Entry* found = store.find(key);
+    CHECK(found != nullptr);
+    CHECK(found->mesh.get() == mesh.get());
+    CHECK_EQ(found->hash, 77ull);
+    CHECK_EQ(store.size(), 1u);
+    CHECK_EQ(store.bytes(), static_cast<uint64_t>(sizeof(Vertex) + 3 * sizeof(uint16_t)));
+    CHECK_EQ(v.use_count(), 2);
+    CHECK_EQ(i.use_count(), 2);
+}
+
+// Any differing part of the key is another mesh.
+TEST(LevelRigidStore, AnyKeyPartDiffersIsAMiss)
+{
+    Store store;
+    const FakeHold v = std::make_shared<int>(0), i = std::make_shared<int>(0), other = std::make_shared<int>(0);
+    store.insert({v.get(), i.get(), 1, 3}, StoredMesh(), 1, v, i);
+    CHECK(store.find({other.get(), i.get(), 1, 3}) == nullptr);
+    CHECK(store.find({v.get(), other.get(), 1, 3}) == nullptr);
+    CHECK(store.find({v.get(), i.get(), 2, 3}) == nullptr);
+    CHECK(store.find({v.get(), i.get(), 1, 6}) == nullptr);
+    CHECK(store.find({v.get(), i.get(), 1, 3}) != nullptr);
+}
+
+// Clear releases meshes and handles; a stream keeps its mesh.
+TEST(LevelRigidStore, ClearReleasesHandlesAndStreamsStayValid)
+{
+    const FullCheck cached(false);
+    Store store;
+    const FakeHold v = std::make_shared<int>(0), i = std::make_shared<int>(0);
+    const level_rigid_store::Key key{v.get(), i.get(), 1, 3};
+    Stream s;
+    {
+        const auto mesh = OneTriangle();
+        store.insert(key, mesh, level_rigid::meshHash(*mesh), v, i);
+        s = MutableStream(mesh);
+    }
+    const level_rigid_store::Dropped dropped = store.clear();
+    CHECK_EQ(dropped.entries, 1u);
+    CHECK_EQ(dropped.bytes, static_cast<uint64_t>(sizeof(Vertex) + 3 * sizeof(uint16_t)));
+    CHECK_EQ(store.size(), 0u);
+    CHECK_EQ(store.bytes(), 0ull);
+    CHECK_EQ(v.use_count(), 1);
+    CHECK_EQ(i.use_count(), 1);
+    CHECK(store.find(key) == nullptr);
+    CHECK(level_rigid::validate(s));
+    CHECK_EQ(store.clear().entries, 0u);
+}
+
+// A full store is cleared before the next insert, by entries and by bytes.
+TEST(LevelRigidStore, CapReleasesTheHandles)
+{
+    const FakeHold a = std::make_shared<int>(0), b = std::make_shared<int>(0), c = std::make_shared<int>(0);
+    const uint64_t one = sizeof(Vertex) + 3 * sizeof(uint16_t);
+    Store byEntries(2, 1000);
+    CHECK_EQ(byEntries.insert({a.get(), a.get(), 1, 3}, StoredMesh(), 1, a, a).entries, 0u);
+    CHECK_EQ(byEntries.insert({b.get(), b.get(), 1, 3}, StoredMesh(), 2, b, b).entries, 0u);
+    CHECK_EQ(byEntries.insert({c.get(), c.get(), 1, 3}, StoredMesh(), 3, c, c).entries, 2u);
+    CHECK_EQ(byEntries.size(), 1u);
+    CHECK_EQ(a.use_count(), 1);
+    CHECK_EQ(b.use_count(), 1);
+    CHECK_EQ(c.use_count(), 3);
+    byEntries.clear();
+
+    Store byBytes(16, 2 * one - 1);
+    byBytes.insert({a.get(), a.get(), 1, 3}, StoredMesh(), 1, a, a);
+    CHECK_EQ(byBytes.insert({b.get(), b.get(), 1, 3}, StoredMesh(), 2, b, b).bytes, one);
+    CHECK_EQ(byBytes.size(), 1u);
+    CHECK_EQ(byBytes.bytes(), one);
+    CHECK_EQ(a.use_count(), 1);
+}
+
+// The full check's byte comparison sees any difference.
+TEST(LevelRigidStore, SameBytesSeesAnyDifference)
+{
+    const Mesh a = *OneTriangle();
+    CHECK(level_rigid_store::sameBytes(a, a));
+    Mesh b = a;
+    b.vb[0].normal[2] = -1.0f;
+    CHECK(!level_rigid_store::sameBytes(a, b));
+    b = a;
+    b.ib[2] = 1;
+    CHECK(!level_rigid_store::sameBytes(a, b));
+    b = a;
+    b.ib.push_back(0);
+    CHECK(!level_rigid_store::sameBytes(a, b));
+    b = a;
+    b.vb.push_back(b.vb[0]);
+    CHECK(!level_rigid_store::sameBytes(a, b));
+    CHECK(level_rigid_store::sameBytes(Mesh{}, Mesh{}));
 }
 
 // An active empty stream resets continuity as occlusion.

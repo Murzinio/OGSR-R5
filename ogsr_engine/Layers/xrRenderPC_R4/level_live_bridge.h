@@ -421,6 +421,8 @@ inline void lose(const char* token, level_recover::Cause cause) {
     // N7 M4 primary HUD equipment (B): the same poison drops the equipment
     // scratch and every cached rigid mesh with its retained replica pins.
     level_equipment_bridge::clearCaches();
+    // N9: the rigid producer's shared meshes and their pins.
+    level_rigid_bridge::clearCaches();
     // N7 M4 transparent (D): a poisoned run drops every cached normal table
     // with its retained replica pins and every cached reflection cube too.
     level_transparent_bridge::clearCaches();

@@ -354,9 +354,9 @@ void levelRigidConsiderItem(const _MatrixItem& item, float lod)
         level_rigid_bridge::refuse("rigid_index_replica_mismatch");
         return;
     }
-    candidate.vb = vertices;
+    candidate.vertexBlock = skeleton->retainRigidVertices1W();
     candidate.vbRows = rows;
-    candidate.ib = index;
+    candidate.indexBlock = skeleton->retainRigidIndices();
     candidate.ibCount = indices;
 
     if (type == MT_SKELETON_GEOMDEF_PM)
