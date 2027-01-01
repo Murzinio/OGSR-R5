@@ -16,7 +16,7 @@ R5 is an unofficial OGSR Engine fork for S.T.A.L.K.E.R.: Shadow of Chernobyl. It
 | **Still missing** | Ambient occlusion, fog volumes, motion blur, night vision, HDR output, upscalers | Rain, lightning, volumetric light, anti-aliasing, ambient occlusion, F12 screenshots, save pictures |
 | **Download** | [31 December 2026](https://github.com/Murzinio/OGSR-R5/releases/tag/r5-dx12-20261231) | [31 December 2026](https://github.com/Murzinio/OGSR-R5/releases/tag/r5-vulkan-20261231) |
 
-Both cover **Cordon only** and don’t draw OGSR’s own 3D scopes yet. Speeds are from one test PC (RTX 3090), measured before the move to this repository. The states and downloads above are those of the two separate builds of 31 December. The source of both is now [one tree](../docs/ARCHITECTURE.md) with one executable; checking that combined build is [still in progress](../docs/COMBINE_PLAN.md) and it has no release yet. Making both faster comes after that.
+Both cover **Cordon only** and don’t draw OGSR’s own 3D scopes yet. Speeds are from one test PC (RTX 3090), measured before the move to this repository. The states and downloads above are those of the two separate builds of 31 December. The source of both is now [one tree](../docs/ARCHITECTURE.md) with one executable. That build is [checked and played](../docs/COMBINE_PLAN.md#result), but it has no release yet. Making both faster comes next.
 
 [Full status, limits and test gaps](https://murzinio.github.io/OGSR-R5/) · [Documentation](../docs/INDEX.md) · [Roadmap](../docs/ROADMAP.md)
 
@@ -43,8 +43,8 @@ The list comes from commit messages and file credits. It covers the whole histor
 
 | Branch | What it contains |
 | --- | --- |
-| [main](https://github.com/Murzinio/OGSR-R5/tree/main) | Project branch. The combined source becomes `main` after the owner's playtest |
-| [combine](https://github.com/Murzinio/OGSR-R5/tree/combine) | R4, R5 DX12 and R5 Vulkan in one tree, until it becomes `main` |
+| [main](https://github.com/Murzinio/OGSR-R5/tree/main) | R4, R5 DX12 and R5 Vulkan in one tree. Work continues here |
+| [combine](https://github.com/Murzinio/OGSR-R5/tree/combine) | History: where the renderers were combined, now part of `main` |
 | [dx12-n7-interactive](https://github.com/Murzinio/OGSR-R5/tree/dx12-n7-interactive) | History: the separate R5 DX12 tree |
 | [vulkan-native](https://github.com/Murzinio/OGSR-R5/tree/vulkan-native) | History: the separate R5 Vulkan tree |
 | [r5-strip](https://github.com/Murzinio/OGSR-R5/tree/r5-strip) | History: cleaned OGSR base the two renderer branches started from |

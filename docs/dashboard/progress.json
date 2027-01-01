@@ -4,7 +4,7 @@
   "archive": "https://murzinio.github.io/ogsr-dx12-research/",
   "migration": "https://github.com/Murzinio/OGSR-R5/blob/a3745afcca914064afa3a0dd939c37e4f0853518/docs/R5_MIGRATION_PLAN.md",
   "intro": "R5 adds two native graphics renderers to OGSR for S.T.A.L.K.E.R.: Shadow of Chernobyl: Direct3D 12 and Vulkan. OGSR’s Direct3D 11 renderer, R4, is the default and the reference for comparisons.",
-  "next": "The move to this repository is finished. Both renderers run on current OGSR here, and the owner played both builds. Now the two renderers are being combined, so that they share their common code. The result gets a short test at 1920x1080 and a performance recording. After that, both get faster.",
+  "next": "The move to this repository is finished. R4, R5 DX12 and R5 Vulkan are now combined in one program and share their common code. The result was tested at 1920x1080, and the owner played it. Next come faster rebuilds for development and a speed recording. After that, both renderers get faster.",
   "shared": {
     "text": "Cordon is the only level covered by these results. Neither renderer draws OGSR’s own 3D scopes natively. DX12’s earlier Gunslinger scope results apply to the old fork.",
     "sources": [

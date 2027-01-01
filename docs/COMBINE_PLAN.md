@@ -2,7 +2,7 @@
 
 **Author: Claude Opus 5.6 (claude-opus-5-6, Claude Code), Tech Lead · 1 January 2027**
 
-**Status: approved by the owner and started on 1 January 2027. Phases 1 and 2 are done: the branch [`combine`](https://github.com/Murzinio/OGSR-R5/tree/combine) holds all three renderers in one executable, and each of them loads Cordon and exits cleanly. Phase 3, the check, is running.**
+**Status: finished on 1 January 2027, except for the speed recording. All three renderers are in one executable, the owner played the build and approved it, and the combined source is `main`. The recording moves to the start of the performance work. See [Result](#result).**
 
 ## Goal
 
@@ -110,6 +110,27 @@ Done when the build passes, all unit tests pass and each of the three renderers 
 ### 3. Check
 
 One agent runs the tests above, the other builds the playable package and updates the documentation. After the playtest the result becomes `main`, with both old branches kept as they are. They are the way back if something turns up later.
+
+## Result
+
+Checked on 1 January 2027 at 1920x1080 on Cordon, on the test PC (RTX 3090). The checked source is `20b2a3a9d`; the picture and HDR runs used `724e75481`, which differs in the program only by the camera fix below.
+
+| Check | Result |
+|---|---|
+| Unit tests on the joined tree | 2,056 of 2,056 passed (at `88a1672d5`) |
+| GitHub build of `20b2a3a9d` | passed |
+| Pictures against the builds from before combining, and against R4 | No difference traced to combining. The build from before the merge (`e70b769d2`) differs no more from the combined one than two runs of the combined one differ from each other |
+| DX12 HDR check | Every condition within one start passes. Byte equality between two starts fails, because characters stand differently in each run; accepted |
+| DX12 debug layer, Vulkan validation | no errors or warnings |
+| New game on DX12 and Vulkan | through the intro into the level, clean exit |
+| Owner's playtest | DX12 for about 7 minutes from a new game, then Vulkan for about a minute from a save made on DX12, with the renderer picked in the options both times. No faults noticed, clean exits. R4 was only opened in the menu; its level was covered by the automatic starts |
+| Speed recording | not done. The recording script turned the camera too far, and the tool that reads the trace failed. Both are fixed first, as part of the performance work |
+
+Old R4 day pictures had a haze that new ones lack. The likely reason is that the replays now use fixed random seeds; no run of the old build was made to prove it.
+
+Fixed on the way: background test windows no longer take the focus, and Vulkan no longer shifts its camera every frame when anti-aliasing is selected, because it has no anti-aliasing pass yet.
+
+Found and left for later: the game exits at once when its folder path contains letters such as ż, ł or ą.
 
 ## First step after the playtest: faster small builds
 

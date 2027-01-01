@@ -4,9 +4,15 @@ Author — mistral-5-0-flash (Mistral Vibe) · "Now and next" updated by Claude 
 
 ## Now and next
 
-The migration to this repository was [closed on 1 January 2027](https://github.com/Murzinio/OGSR-R5/blob/a3745afcca914064afa3a0dd939c37e4f0853518/docs/R5_MIGRATION_PLAN.md). Still open from it: the first test at 1920x1080, which also covers the DX12 HDR check. Vulkan N8 checks remain open, and neither native renderer has 3D scopes.
+The migration to this repository was [closed on 1 January 2027](https://github.com/Murzinio/OGSR-R5/blob/a3745afcca914064afa3a0dd939c37e4f0853518/docs/R5_MIGRATION_PLAN.md). The first test at 1920x1080 and the DX12 HDR check that were left from it are [done](COMBINE_PLAN.md#result). Vulkan N8 checks remain open, and neither native renderer has 3D scopes.
 
-On 1 January 2027 the owner approved this order: combining the shared parts of both renderers, with a short test at 1920x1080 and a performance recording of the result, then performance work for DX12 N9 and Vulkan N10. Phases, staffing and estimate are in the [plan](COMBINE_PLAN.md). The owner gave the go on the same day, and phase 1 is running.
+The renderers were [combined](COMBINE_PLAN.md) on the same day: R4, R5 DX12 and R5 Vulkan are in one executable on `main`, and the owner played and approved it. Next, in this order:
+
+1. A Development build configuration for quick rebuilds ([details](COMBINE_PLAN.md#first-step-after-the-playtest-faster-small-builds)).
+2. A speed recording of all three renderers.
+3. Performance work for DX12 N9 and Vulkan N10.
+
+Known fault to fix: the game doesn't start from a folder path with letters such as ż, ł or ą.
 
 See the [R5 dashboard](https://murzinio.github.io/OGSR-R5/) for current status and its [published data](https://github.com/Murzinio/OGSR-R5/blob/81de1561a2ec5637af4ebcc6d99289dce6dd8ea0/docs/dashboard/progress.json) for the phase record.
 
