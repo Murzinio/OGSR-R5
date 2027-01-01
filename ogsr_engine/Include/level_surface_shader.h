@@ -430,7 +430,9 @@ float4 SurfaceAlbedo(float2 texcoord)
     }
     else if (kind == 3u)
     {
+#ifndef LEVEL_SURFACE_OPAQUE
         clip(base.a - alphaRef);
+#endif
     }
     return color;
 }
@@ -694,7 +696,11 @@ R"(
         float coverage = albedo.a;
         [branch] if (staticArefFinalUv == 0.0f)
             coverage = baseTexture.Sample(smp_base, input.texcoord).a;
+        // LEVEL_SURFACE_OPAQUE: the variant for draws whose kind is not 3. Without a discard in
+        // the shader the GPU writes depth before it shades the pixel.
+#ifndef LEVEL_SURFACE_OPAQUE
         clip(coverage - alphaRef);
+#endif
     }
     else if (glossMode == 7u)
     {

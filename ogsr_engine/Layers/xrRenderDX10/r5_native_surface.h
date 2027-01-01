@@ -427,8 +427,11 @@ public:
                 return hr;
         }
 
-        ID3D12PipelineState* pso = tree != nullptr ? psos_[2].Get() :
-            (uvOffset == 24u ? psos_[0].Get() : psos_[1].Get());
+        const std::size_t layout = tree != nullptr ? 2u : (uvOffset == 24u ? 0u : 1u);
+        // The shader clips exactly where the constants say Cutout (bindingKind or staticCutout).
+        const bool alphaTest = staticCutout || binding->kind == level_surface::Kind::Cutout;
+        ID3D12PipelineState* pso = deferred_ && !alphaTest && drawSetup(level_draw_setup::kOpaque) ?
+            opaquePsos_[layout].Get() : psos_[layout].Get();
         ID3D12RootSignature* root = root_.Get();
         const auto windVariant = level_view::treeWindEnabled(view) && tree != nullptr ?
             tree->wind.variant : level_pip_wind::Variant::Still;
@@ -609,6 +612,8 @@ public:
         psos_[1].Reset();
         psos_[2].Reset();
         psos_[3].Reset();
+        for (auto& pso : opaquePsos_)
+            pso.Reset();
         root_.Reset();
         pipWindPsos_[0].Reset();
         pipWindPsos_[1].Reset();
@@ -856,6 +861,8 @@ public:
         root_.Reset();
         for (auto& pso : psos_)
             pso.Reset();
+        for (auto& pso : opaquePsos_)
+            pso.Reset();
         pipWindRoot_.Reset();
         for (auto& pso : pipWindPsos_)
             pso.Reset();
@@ -956,6 +963,31 @@ private:
                 return FAILED(hr) ? hr : E_FAIL;
         }
 
+        // The G-buffer pipelines again with the pixel shader that has no alpha test.
+        Microsoft::WRL::ComPtr<ID3D12PipelineState> opaque[3];
+        if (deferred)
+        {
+            const D3D_SHADER_MACRO opaqueDefines[] = {
+                { "LEVEL_SURFACE_DEFERRED", "1" },
+                { "LEVEL_SURFACE_OPAQUE", "1" },
+                { nullptr, nullptr },
+            };
+            Microsoft::WRL::ComPtr<ID3DBlob> psOpaque;
+            hr = compileEntry(text, bytes, "PSMain", "ps_5_0", opaqueDefines, psOpaque);
+            if (FAILED(hr))
+                return hr;
+            for (std::size_t i = 0; i < 3; ++i)
+            {
+                D3D12_GRAPHICS_PIPELINE_STATE_DESC desc{};
+                ID3DBlob* vsBlob = i == 0 ? vs.Get() : (i == 1 ? vsUv28.Get() : vsTree.Get());
+                fillPipelineDesc(desc, root.Get(), vsBlob, psOpaque.Get(), i == 0 ? 24u : 28u,
+                    i == 2, false, true);
+                hr = r5_shader::graphicsPipeline(device, &desc, IID_PPV_ARGS(&opaque[i]));
+                if (FAILED(hr) || !opaque[i])
+                    return FAILED(hr) ? hr : E_FAIL;
+            }
+        }
+
         vs_ = std::move(vs);
         vsUv28_ = std::move(vsUv28);
         vsTree_ = std::move(vsTree);
@@ -967,6 +999,8 @@ private:
         psos_[1] = std::move(psos[1]);
         psos_[2] = std::move(psos[2]);
         psos_[3] = std::move(psos[3]);
+        for (std::size_t i = 0; i < 3; ++i)
+            opaquePsos_[i] = std::move(opaque[i]);
         deferred_ = deferred;
         initialized_ = true;
         return S_OK;
@@ -1337,6 +1371,8 @@ private:
 
     Microsoft::WRL::ComPtr<ID3D12RootSignature> root_;
     Microsoft::WRL::ComPtr<ID3D12PipelineState> psos_[4];
+    // Deferred only: uv24, uv28 and tree with the pixel shader without an alpha test.
+    Microsoft::WRL::ComPtr<ID3D12PipelineState> opaquePsos_[3];
     Microsoft::WRL::ComPtr<ID3D12RootSignature> pipWindRoot_;
     Microsoft::WRL::ComPtr<ID3D12PipelineState> pipWindPsos_[2];
     Microsoft::WRL::ComPtr<ID3DBlob> vs_;
