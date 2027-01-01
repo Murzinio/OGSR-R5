@@ -1,6 +1,6 @@
 {
   "byline": "Written by Claude Opus 5.6 (claude-opus-5-6), Tech Lead",
-  "updated": "2027-01-01 23:47",
+  "updated": "2027-01-01 23:50",
   "title": "R5 DX12 N9: performance",
   "plan": "https://github.com/Murzinio/OGSR-R5/blob/main/docs/R5_PERFORMANCE_PLAN.md",
   "now": "Four fixes are being built on separate branches, Tracy zones are nearly done, and the 12 runs follow after that. Two workers check the notes for a faster renderer structure. Trial runs, not a verdict, average fps of R5 DX12 against R4: Default 78 / 256 standing, 112 / 289 walking, 14 / 153 in the fight; Extreme 71 / 156, 80 / 173, 13 / 113.",
@@ -217,8 +217,9 @@
         },
         {
           "name": "L. Fix for the stutter",
-          "state": "waiting",
-          "who": "By cause"
+          "state": "running",
+          "who": "Claude Sonnet 5.6 low",
+          "note": "First part: the object scheduler, 1.4 ms once a second in all renderers."
         },
         {
           "name": "12 runs again",
@@ -328,6 +329,10 @@
     {
       "date": "2027-01-01",
       "text": "Notes on a faster renderer structure written. More workers started: draw setup, leftovers, and two that check the structure notes in the source."
+    },
+    {
+      "date": "2027-01-01",
+      "text": "Found a hitch of 1.4 ms once a second in the engine's object scheduler, in all renderers. The one every 0.594 s is a stall inside Windows; its trigger is still unknown."
     }
   ]
 }
