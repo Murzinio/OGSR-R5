@@ -1,8 +1,8 @@
-# Plan: short test, then one code base for both renderers
+# Plan: one code base for both renderers
 
 **Author: Claude Opus 5.6 (claude-opus-5-6, Claude Code), Tech Lead · 1 January 2027**
 
-**Status: order approved by the owner on 1 January 2027, no phase started.** The start of phases 1 and 2, and later the start of the combining itself, each need the owner's go.
+**Status: order approved by the owner on 1 January 2027, no phase started.** The start needs the owner's go.
 
 ## Goal
 
@@ -18,11 +18,11 @@ Not part of this: new features, other levels, speed work, and shared views for e
 
 ## Decided order
 
-1. Short test at 1920x1080 with the DX12 HDR check, together with a short performance recording.
-2. Combine the renderers.
+1. Reference pictures of today's builds at 1920x1080.
+2. Combine the renderers, then check the result, including the DX12 HDR check and a short performance recording.
 3. Performance, for both renderers together (DX12 N9 and Vulkan N10).
 
-Combining comes before performance because most known speed candidates sit in the shared code. Otherwise each one is built and tested twice. The test comes first because its results are what the combined build is compared with.
+Combining comes before performance because most known speed candidates sit in the shared code. Otherwise each one is built and tested twice. The pictures come first because the combined build is compared with them.
 
 ## Size today
 
@@ -36,84 +36,76 @@ Trial merge of `dx12-n7-interactive` and `vulkan-native` on 1 January 2027, igno
 | Common render code | 28 | 1,974 / 324 |
 | All conflicts, including headers and engine files | 268 | |
 
+Only 127 of the 268 files have real changes on both sides, 89 of them in the engine. In about 20 engine files both sides changed a lot. In most others one side has only a few lines of its own.
+
 In most shared files the DX12 version is newer and larger. Vulkan is ahead in start-up, replay, window handling and exit. So the base is DX12's branch, and Vulkan's GPU part and those engine areas move onto it. Vulkan already has a clean boundary between collection and drawing (`level_backend.h`). DX12 doesn't use it yet.
 
 ## Phases
 
-Times are working time for AI agents, including builds and reviews. See [Estimate](#estimate).
+Times are working time for AI agents, including builds and reviews.
 
-| Phase | Result | Parallel agents | Time | Game time |
+| Phase | Result | Parallel agents | Time | Game starts |
 | --- | --- | --- | --- | --- |
-| 1. Short test and recording | Reference pictures, HDR answer, first cost split | 2 | 2–3 h | about 1 h |
-| 2. Fresh comparison | A decision for every differing file, final estimate | 3 | 2–3 h, during phase 1 | none |
-| **Owner: go for combining** | | | | |
-| 3. Make the branches alike | Smaller, safer merge | 4 | 5–8 h | under 1 h |
-| 4. Merge | One build with three renderers | 5 | 8–14 h | about 1 h |
-| 5. Proof | Same results as phase 1, playable build | 2 | 2–3 h | about 1 h |
+| 1. Make the branches alike, take reference pictures | Smaller, safer merge | 5 | 3–5 h | 8 |
+| 2. Merge and get it running | One build with three renderers | 5 | 3–6 h | 3 |
+| 3. Check | Same pictures as before, playable build | 2 | 1–2 h | 13 |
 | **Owner: playtest, then it becomes `main`** | | | | |
 
-### 1. Short test and recording
+About 24 game starts, or 1.5 hours, in total.
 
-The owner cut this phase on 1 January 2027: 6 to 8 hours of testing isn't needed. Both builds were played that day, and the merged build only has to match them.
+### Tests
 
-About 16 game starts at 1920x1080:
+The owner asked on 1 January 2027 for the 20 % of tests that give 80 % of the information.
 
-| Runs | Starts |
-| --- | --- |
-| Pictures: day, night and shooting on R4, DX12 and Vulkan | 9 |
-| DX12 HDR check, with its existing four runs | 4 |
-| Recording: standing still, then walking through the village, on R4, DX12 and Vulkan | 3 |
+| Test | When | Starts |
+| --- | --- | --- |
+| Shooting by day and a night view, on R4, DX12 and Vulkan | Phase 1, today's builds | 6 |
+| One view on DX12 and Vulkan, after all changes of phase 1 | End of phase 1 | 2 |
+| Each renderer loads Cordon and exits cleanly | End of phase 2 | 3 |
+| The same six pictures, with the debug checks on for DX12 and Vulkan | Phase 3 | 6 |
+| DX12 HDR check | Phase 3 | 4 |
+| Performance recording: standing still, then walking through the village | Phase 3 | 3 |
 
-One agent prepares the launchers, the other the recorder. The pictures are compared side by side by eye and kept as the reference for phase 5.
+Each picture is compared with the same renderer's picture from before. A difference gets a second run before anyone looks for a bug. The unit tests run with every build and don't need the game.
 
-Left out: scoring against R4 with its helper runs, the lamp and evening views, a second set at 2560x1440, and separate play and debug runs. So this phase gives no new measured proof that the picture matches R4 at 1920x1080.
+Left out:
 
-Found bugs are fixed here only if they would spoil the comparison. The rest goes on a list.
+- scores against R4, and the lamp, evening and plain day views. So there is no new measured proof that the picture matches R4 at 1920x1080;
+- a game run after each single change in phase 1. One run covers them all, and only a difference leads to more;
+- scripted saving, options and resizing. The owner's playtest covers them;
+- a recording of today's builds. If the combined build looks slow, the old builds are measured then.
 
-### 2. Fresh comparison
+### 1. Make the branches alike, take reference pictures
 
-Update of the comparison from 23 December, without the game. Three readers: start-up and engine files; scene collection and shared headers; tools, tests and GPU-side files.
-
-Each differing file gets one line: which version wins, or what has to be written by hand, and who does it. This includes files that Git would merge without a conflict although both sides changed them, and fixes that exist on one side only.
-
-**Gate:** the owner gets the test results, the cost split and the final estimate, and decides about combining.
-
-### 3. Make the branches alike
-
-Both branches still build and can be tested separately, so a mistake is easy to find. From here until the end of phase 5 there is no other work on either branch.
+Both branches still build and can be tested separately, so a mistake is easy to find. From here until the playtest there is no other work on either branch. The pictures use builds of today's branches and run while the code work goes on.
 
 | Agent | Work | Check |
 | --- | --- | --- |
-| A | Vulkan: remove the old drawing route, about 7,600 lines | Build, unit tests, one view unchanged |
-| B | DX12: use the `level_backend.h` boundary, without changing behaviour | Collected scene data identical before and after |
-| C | Carry one-sided fixes to the other side | Unit tests, one view per renderer |
+| A | Vulkan: remove the old drawing route, about 7,600 lines | Build, unit tests |
+| B | DX12: use the `level_backend.h` boundary, without changing behaviour | Collected scene data identical before and after, from the run at the end of the phase |
+| C | Shared headers: one version on both branches, including fixes that only one side has | Build, unit tests |
 | D | One version of the tools and unit tests | All unit tests on both branches |
+| E | Launchers and the six reference pictures | Pictures complete and readable |
 
-### 4. Merge
+There is no separate comparison phase. Each agent decides about its own files and writes one line per file: which version won, or that it was combined by hand.
 
-One real merge commit, so the history of both branches stays. Each agent owns a fixed list of files, and nobody edits a file of another agent.
+### 2. Merge and get it running
+
+One real merge commit, so the history of both branches stays. Each agent owns a fixed list of files, and nobody edits a file of another agent. The list includes files that Git merges without a conflict although both sides changed them. Those are read by hand.
 
 | Agent | Work | Difficulty |
 | --- | --- | --- |
 | A | Start-up: renderer choice, options, memory setup, running without a D3D11 device, exit | Hardest |
-| B | One scene collection for both backends | Hard |
+| B | One scene collection for both backends | Hardest |
 | C | HUD and menu capture, switches, observers | Medium |
 | D | Build files, GPU-side files and small engine files | Medium |
-| E | Tools, tests, documentation, code index | Simple |
+| E | Remaining tools and tests, documentation, code index | Simple |
 
 Done when the build passes, all unit tests pass and each of the three renderers loads Cordon and exits cleanly.
 
-### 5. Proof
+### 3. Check
 
-About 16 game starts:
-
-- pictures of the same three views on all three renderers, each compared with the same renderer's phase 1 picture;
-- DX12 HDR check as in phase 1;
-- load, save, resize and exit once per renderer, with the debug checks on for DX12 and Vulkan. The recorded route runs on the same build, and its frame times must not be clearly worse than in phase 1.
-
-A difference gets a second run before anyone looks for a bug.
-
-Then one playable package for the owner. After the playtest the result becomes `main`, with both old branches kept as they are. They are the way back if something turns up later.
+One agent runs the tests above, the other builds the playable package and updates the documentation. The review runs at the same time. After the playtest the result becomes `main`, with both old branches kept as they are. They are the way back if something turns up later.
 
 ## Who does what
 
@@ -141,27 +133,27 @@ The two hardest tasks are the start-up merge and the one scene collection. They 
 
 A failure means the task's own check doesn't pass or the review finds that the task isn't solved. A busy test lock, a usage limit or small review remarks don't count.
 
-The 16 worker tasks split into 11 for Claude and 5 for Codex. Codex gets the recorder (phase 1), the comparison of tools and GPU-side files (phase 2), the DX12 boundary (phase 3), the HUD and menu merge (phase 4) and half of the proof (phase 5).
+The 12 worker tasks split into 8 for Claude and 4 for Codex. Codex gets the reference pictures and the DX12 boundary (phase 1), the HUD and menu merge (phase 2) and the test runs (phase 3). If Claude reaches the owner's pause at 80 % of the week, Codex takes over waiting tasks until the reset.
 
-One review per finished phase, plus one each for the start-up merge and the scene collection. Five agents is the useful limit: more would share files, and builds and game runs on one PC already have to queue.
+One review after phase 1 and one of the merged build, with extra attention to the start-up and the scene collection. Five agents is the useful limit: more would share files, and builds and game runs on one PC already have to queue.
 
 ## Estimate
 
-**About 17 to 28 hours of working time in total, so about 2 days with nights used and quick answers at the two gates.** Phases 1 and 2 run together and take about 3 hours.
+**About 7 to 13 hours from start to a playable build.** The merge itself takes most of it, not the tests.
 
-What it's based on: bringing DX12's scene collection into Vulkan took about 23 hours in December, including review. Merging current OGSR into all branches took about one hour. A Cordon start takes 3 to 4 minutes.
+What it's based on: the sorted conflict list above, and December's work. Bringing DX12's scene collection into Vulkan took about 23 hours then, as new code and with far more testing. Merging current OGSR into all branches took about one hour. A Cordon start takes 3 to 4 minutes.
 
-The estimate is least certain for the start-up merge, because both branches changed the same places in different ways. Phase 2 replaces this estimate with one based on the file list.
+The start-up merge is the least certain part, because both branches changed the same places in different ways. If it fails twice, add several hours.
 
 ## Risks
 
 | Risk | Answer |
 | --- | --- |
-| Git merges a file silently and wrongly | Phase 2 lists files changed on both sides. They are read by hand |
-| A bug could come from either branch or from the merge | Phase 3 makes the branches alike while they can still be tested separately |
-| R4 changes by accident | R4 is compared in phase 5 like the other two |
+| Git merges a file silently and wrongly | The file lists include files changed on both sides. They are read by hand |
+| A bug could come from either branch or from the merge | Phase 1 makes the branches alike while they can still be tested separately |
+| R4 changes by accident | R4 is compared in phase 3 like the other two |
 | The merge takes much longer than planned | `main` and both branches stay untouched until the playtest. Work can stop at any phase |
 
 ## After combining
 
-Performance work follows the [performance plan](https://github.com/Murzinio/OGSR-R5/blob/a3745afcca914064afa3a0dd939c37e4f0853518/docs/R5_PERFORMANCE_PLAN.md), now for both renderers at once. The recording from phase 1 is its first data, not a replacement for its full measurement. Its time gets estimated after that recording. The open Vulkan N8 checks, including the second test camera, are then done on the combined code.
+Performance work follows the [performance plan](https://github.com/Murzinio/OGSR-R5/blob/a3745afcca914064afa3a0dd939c37e4f0853518/docs/R5_PERFORMANCE_PLAN.md), now for both renderers at once. The recording from phase 3 is its first data, not a replacement for its full measurement. Its time gets estimated after that recording. The open Vulkan N8 checks, including the second test camera, are then done on the combined code.
