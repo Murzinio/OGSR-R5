@@ -2,7 +2,7 @@
 
 **Author: Claude Opus 5.6 (claude-opus-5-6, Claude Code), Tech Lead · 1 January 2027**
 
-**Status: approved by the owner and started on 1 January 2027. Phase 1 is done. Phase 2 is running: all engine code is merged and builds, fixes from the reviews are going in.**
+**Status: approved by the owner and started on 1 January 2027. Phases 1 and 2 are done: the branch [`combine`](https://github.com/Murzinio/OGSR-R5/tree/combine) holds all three renderers in one executable, and each of them loads Cordon and exits cleanly. Phase 3, the check, is running.**
 
 ## Goal
 
