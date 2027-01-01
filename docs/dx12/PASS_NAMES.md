@@ -41,6 +41,8 @@ The R5 names are those of the [GPU pass timers](GPU_TIMERS.md#gpu-passes) (`ogsr
 
 ## DX12 work without a separate R4 partner
 
+`post_display`: one draw that stores the display image of the colour hub for `post_shafts`, `post_bloom` and `post_grade` ([GPU timers](GPU_TIMERS.md#stored-display-images)). R4's image is already a display image, so it has no such pass.
+
 `velocity`: camera and object motion vectors. R4 binds its velocity target during sky and G-buffer rendering (`R4/r4_R_render.cpp:677`, `R4/r4_rendertarget_phase_scene.cpp:32`). DX12 fills camera motion in a pass of its own and draws active rigid, skinned, hands and equipment models, and optionally moving grass and trees, again with the previous frame's data (`xrRenderDX10/r5_native_live.h:2126`, `:2131`, `:4940`). Include this cost in the gap.
 
 ## R4 passes without an R5 name

@@ -367,6 +367,14 @@ float3 sceneOfDisplay(float3 d)
     }
     return x / max(exposureScale, 1e-6f);
 }
+
+// The stored display image of the resolved hub (level_post_store.h): the value the grade, the bloom
+// map and the ss_manowar mask each computed themselves, with the hub's alpha. Only with R4's ACES.
+float4 PSDisplayHub(VSOutput input) : SV_Target0
+{
+    const float4 c = t_current.Load(int3(int2(input.position.xy), 0));
+    return float4(r4MainAcesDisplay(c.rgb * exposureScale, gradeColor, gradeExposure, gradeSaturation), c.a);
+}
 #endif
 
 ResolveOutput PSMain(VSOutput input)

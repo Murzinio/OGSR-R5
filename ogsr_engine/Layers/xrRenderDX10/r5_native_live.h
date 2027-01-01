@@ -53,6 +53,7 @@
 #include "../../Include/level_pip.h"
 #include "../../Include/level_post.h"
 #include "../../Include/level_post_shader.h"
+#include "../../Include/level_post_store.h"
 #include "../../Include/level_targets.h"
 #include "../../Include/level_temporal.h"
 #include "../../Include/level_temporal_shader.h"
@@ -778,6 +779,8 @@ public:
                 return hr;
             ++created;
         }
+        if (const HRESULT hr = ensureStoredGrades(device, false, created); FAILED(hr))
+            return hr;
         // Else first asked for when r2_volumetric_lights is switched on.
         HRESULT conesHr = ConePass().ensure(device);
         if (SUCCEEDED(conesHr))
@@ -1020,6 +1023,8 @@ private:
             pso.Reset();
         for (auto& pso : gradeManowarPso_)
             pso.Reset();
+        for (auto& pso : gradeStoredPso_)
+            pso.Reset();
         for (auto& flare : gradeHousingPso_)
             for (auto& shafts : flare)
                 for (auto& pso : shafts)
@@ -1055,6 +1060,9 @@ public:
         temporalRoot_.Reset();
         temporalPsoResolve_.Reset();
         temporalPsoCopy_.Reset();
+        temporalPsoHub_.Reset();
+        storeRtvHeap_.Reset();
+        storeRtvStride_ = 0;
         temporalVs_.Reset();
         temporalPs_.Reset();
         temporalSrvHeap_.Reset();
@@ -1115,6 +1123,10 @@ public:
         for (auto& ps : gradeManowarPs_)
             ps.Reset();
         for (auto& pso : gradeManowarPso_)
+            pso.Reset();
+        for (auto& ps : gradeStoredPs_)
+            ps.Reset();
+        for (auto& pso : gradeStoredPso_)
             pso.Reset();
         for (UINT flare = 0; flare < 2; ++flare)
             for (UINT shafts = 0; shafts < 2; ++shafts)
@@ -1236,6 +1248,7 @@ public:
                 count += target.postDofFixtureReadback.resource.Get() != nullptr;
                 count += target.gradeScratch.Get() != nullptr;
                 count += target.prePp.Get() != nullptr;
+                count += target.displayStore.Get() != nullptr;
                 count += target.prePpReadback.resource.Get() != nullptr;
                 for (const auto& readback : target.gradeLensReadbacks)
                     count += readback.resource.Get() != nullptr;
@@ -1472,6 +1485,10 @@ private:
         UINT gradeWidth = 0;
         UINT gradeHeight = 0;
         Microsoft::WRL::ComPtr<ID3D12Resource> prePp;
+        // Display images stored for the post chain (level_post_store.h); rests in PSR.
+        Microsoft::WRL::ComPtr<ID3D12Resource> displayStore;
+        // Set while displayStore holds this frame's display image of the resolved hub.
+        std::optional<level_post_store::Look> storedHub;
         Microsoft::WRL::ComPtr<ID3D12Resource> shaftsTerm;
         bool shaftsTermActive = false;
         bool shaftsManowar = false; // the term is ss_manowar's two images
@@ -2220,6 +2237,10 @@ private:
             hr = timed(r5_gpu::Pass::post_temporal, [&] { return recordTemporal(device, list, slot, slotIndex); });
         if (FAILED(hr))
             return hr;
+        // The resolved hub's display image for the passes below, each of which computed it itself.
+        failedCall_ = "recordDisplayHub", hr = recordDisplayHub(device, list, slot, slotIndex);
+        if (FAILED(hr))
+            return hr;
         failedCall_ = "recordPostShafts",
             hr = timed(r5_gpu::Pass::post_shafts, [&] { return recordPostShafts(device, list, slot, slotIndex); });
         if (FAILED(hr))
@@ -2404,6 +2425,26 @@ private:
         desc.DSVFormat = DXGI_FORMAT_D32_FLOAT;
         desc.SampleDesc.Count = 1;
     }
+
+    // The constants of level_temporal_shader.h: the resolve, its copy and the stored display images.
+    struct TemporalConstants
+    {
+        float historyWeight;
+        uint32_t historyValid;
+        uint32_t width;
+        uint32_t height;
+        level_temporal::Jitter worldJitterDeltaNdc;
+        uint32_t depthValid;
+        float casIntensity;
+        // Display-domain resolve only (first 8 dwords are the shared part).
+        float exposureScale;
+        uint32_t mainAces;
+        float gradeExposure;
+        float gradeSaturation;
+        float gradeColor[3];
+        float pad;
+    };
+    static_assert(sizeof(TemporalConstants) == 64);
 
     static constexpr uint32_t kHistoryColorRtvs =
         level_targets::kViews * level_targets::kSlotsPerView;
@@ -2615,6 +2656,15 @@ private:
             D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
         if (temporalSrvStride_ == 0)
             return R5_UNEXPECTED;
+        // Null views until the first write: the stored display image is drawn with only t0 bound.
+        D3D12_SHADER_RESOURCE_VIEW_DESC none{};
+        none.Format = DXGI_FORMAT_R16G16B16A16_FLOAT;
+        none.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
+        none.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
+        none.Texture2D.MipLevels = 1;
+        for (UINT i = 0; i < heap.NumDescriptors; ++i)
+            device->CreateShaderResourceView(nullptr, &none,
+                offset(temporalSrvHeap_->GetCPUDescriptorHandleForHeapStart(), temporalSrvStride_, i));
 
         D3D12_GRAPHICS_PIPELINE_STATE_DESC desc{};
         desc.pRootSignature = temporalRoot_.Get();
@@ -2658,6 +2708,180 @@ private:
             IID_PPV_ARGS(&temporalPsoCopy_));
         if (FAILED(hr))
             return hr;
+        return temporalDisplay_ ? ensureDisplayStorePipelines(device, temporalSource, desc) : S_OK;
+    }
+
+    // The draws into the stored display image (level_post_store.h): the temporal shader's own display
+    // map, so the same constants give the same values. desc is the copy's, with the FP16 output.
+    HRESULT ensureDisplayStorePipelines(ID3D12Device* device, const std::string& temporalSource,
+        D3D12_GRAPHICS_PIPELINE_STATE_DESC desc)
+    {
+        Microsoft::WRL::ComPtr<ID3DBlob> ps, errors;
+        HRESULT hr = r5_shader::compile(temporalSource.data(), temporalSource.size(),
+            "level_temporal_shader.h", nullptr, nullptr, "PSDisplayHub", "ps_5_0",
+            D3DCOMPILE_ENABLE_STRICTNESS | D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &ps, &errors);
+        if (FAILED(hr) || !ps)
+            return FAILED(hr) ? hr : E_FAIL;
+        desc.PS = {ps->GetBufferPointer(), ps->GetBufferSize()};
+        desc.RTVFormats[0] = DXGI_FORMAT_R16G16B16A16_FLOAT;
+        hr = r5_shader::graphicsPipeline(device, &desc, IID_PPV_ARGS(&temporalPsoHub_));
+        if (FAILED(hr))
+            return hr;
+        D3D12_DESCRIPTOR_HEAP_DESC heap{};
+        heap.Type = D3D12_DESCRIPTOR_HEAP_TYPE_RTV;
+        heap.NumDescriptors = kNativeFrameSlots;
+        hr = device->CreateDescriptorHeap(&heap, IID_PPV_ARGS(&storeRtvHeap_));
+        if (FAILED(hr))
+            return hr;
+        storeRtvStride_ = device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_RTV);
+        return storeRtvStride_ ? S_OK : R5_UNEXPECTED;
+    }
+
+    // The store of one frame slot, in the main view's size. The slot has retired before it is replaced.
+    HRESULT ensureDisplayStore(ID3D12Device* device, Target& main, unsigned slotIndex, UINT width, UINT height)
+    {
+        if (main.displayStore)
+        {
+            const auto desc = main.displayStore->GetDesc();
+            if (desc.Width == width && desc.Height == height)
+                return S_OK;
+            main.displayStore.Reset();
+        }
+        D3D12_HEAP_PROPERTIES heap{};
+        heap.Type = D3D12_HEAP_TYPE_DEFAULT;
+        const auto desc = textureDesc(width, height, DXGI_FORMAT_R16G16B16A16_FLOAT,
+            D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET);
+        const HRESULT hr = createTexture(device, heap, desc,
+            D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, nullptr, &main.displayStore);
+        if (FAILED(hr))
+            return hr;
+        main.displayStore->SetName(L"display store");
+        device->CreateRenderTargetView(main.displayStore.Get(), nullptr,
+            offset(storeRtvHeap_->GetCPUDescriptorHandleForHeapStart(), storeRtvStride_, slotIndex));
+        return S_OK;
+    }
+
+    // One full-screen draw into the store. The caller has bound the temporal root signature, the
+    // slot's table and the constants.
+    void drawDisplayStore(ID3D12GraphicsCommandList* list, Target& main, unsigned slotIndex,
+        ID3D12PipelineState* pso, UINT width, UINT height)
+    {
+        auto barrier = transition(main.displayStore.Get(), D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE,
+            D3D12_RESOURCE_STATE_RENDER_TARGET);
+        list->ResourceBarrier(1, &barrier);
+        const auto rtv = offset(storeRtvHeap_->GetCPUDescriptorHandleForHeapStart(), storeRtvStride_, slotIndex);
+        list->OMSetRenderTargets(1, &rtv, FALSE, nullptr);
+        const D3D12_VIEWPORT viewport{0.f, 0.f, static_cast<float>(width), static_cast<float>(height), 0.f, 1.f};
+        const D3D12_RECT scissor{0, 0, static_cast<LONG>(width), static_cast<LONG>(height)};
+        list->RSSetViewports(1, &viewport);
+        list->RSSetScissorRects(1, &scissor);
+        list->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+        list->SetPipelineState(pso);
+        list->DrawInstanced(3, 1, 0, 0);
+        std::swap(barrier.Transition.StateBefore, barrier.Transition.StateAfter);
+        list->ResourceBarrier(1, &barrier);
+    }
+
+    // The off switches of the stored display images; diagnostic, so all on without -r5_diag.
+    static const level_post_store::Switches& storeSwitches()
+    {
+        static const level_post_store::Switches on = [] {
+            level_post_store::Switches value;
+            value.temporal = !exactToken(level_post_store::kTemporalOff);
+            value.grade = !exactToken(level_post_store::kGradeOff);
+            value.manowar = !exactToken(level_post_store::kManowarOff);
+            return value;
+        }();
+        return on;
+    }
+
+    // Native only with the grade: the frames whose temporal resolve works on display values.
+    static bool displayRoute()
+    {
+        return r5_audit::nativeOnlyRequested() && gradePresentEnabled() && !legacyN7Mode() &&
+            !postTraceTestEnabled();
+    }
+
+    // The grade values of the main view, as recordGrade picks them.
+    static const level_post_bloom::ColorGrade& mainGradeFor(const level_view::View& view, const Target& main)
+    {
+        return main.gradeMainAces && mainParityFor(view) ? view.mainParity->grade : view.postBloom.grade;
+    }
+
+    // The constants of R4's display map with these grade values.
+    static level_post_store::Look displayLook(const level_post_bloom::ColorGrade& grade, float exposureScale)
+    {
+        return {exposureScale, level_post_bloom::displayCurveExposure(grade), grade.saturation,
+            {grade.color[0], grade.color[1], grade.color[2]}};
+    }
+
+    // Draws the display image of the resolved hub once, for the passes that mapped it themselves.
+    // Does nothing when no pass of this frame can read it.
+    HRESULT recordDisplayHub(ID3D12Device* device, ID3D12GraphicsCommandList* list, Slot& slot, unsigned slotIndex)
+    {
+        Target& main = slot.targets[0];
+        main.storedHub.reset();
+        const level_view::View* view = findView(false);
+        if (!view)
+            return S_OK;
+        level_post_store::Frame frame{};
+        frame.displayRoute = displayRoute();
+        frame.mainAces = main.gradeMainAces;
+        frame.depthOfField = !postDofSkipReason(*view);
+        if (!level_post_store::storeHub(storeSwitches(), frame))
+            return S_OK;
+        if (!main.color)
+            return R5_UNEXPECTED;
+        HRESULT hr = ensureTemporal(device);
+        if (SUCCEEDED(hr) && !temporalDisplay_)
+            hr = R5_UNEXPECTED;
+        if (SUCCEEDED(hr))
+            hr = ensureDisplayStore(device, main, slotIndex, view->width, view->height);
+        if (FAILED(hr))
+            return hr;
+
+        const auto look = displayLook(mainGradeFor(*view, main), main.gradeExposureScale);
+        TemporalConstants constants{};
+        constants.width = view->width;
+        constants.height = view->height;
+        constants.exposureScale = look.exposureScale;
+        constants.mainAces = 1u;
+        constants.gradeExposure = look.curveExposure;
+        constants.gradeSaturation = look.saturation;
+        std::copy(std::begin(look.color), std::end(look.color), constants.gradeColor);
+        D3D12_SHADER_RESOURCE_VIEW_DESC srv{};
+        srv.Format = colorFormat();
+        srv.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
+        srv.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
+        srv.Texture2D.MipLevels = 1;
+        device->CreateShaderResourceView(main.color.Get(), &srv,
+            offset(temporalSrvHeap_->GetCPUDescriptorHandleForHeapStart(), temporalSrvStride_,
+                slotIndex * kTemporalSrvsPerSlot));
+
+        const PassScope pass(list, r5_gpu::Pass::post_display);
+        auto barrier = transition(main.color.Get(), D3D12_RESOURCE_STATE_RENDER_TARGET,
+            D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+        list->ResourceBarrier(1, &barrier);
+        ID3D12DescriptorHeap* heaps[] = { temporalSrvHeap_.Get() };
+        list->SetDescriptorHeaps(1, heaps);
+        list->SetGraphicsRootSignature(temporalRoot_.Get());
+        list->SetGraphicsRoot32BitConstants(0, 16, &constants, 0);
+        D3D12_GPU_DESCRIPTOR_HANDLE table = temporalSrvHeap_->GetGPUDescriptorHandleForHeapStart();
+        table.ptr += static_cast<UINT64>(temporalSrvStride_) * slotIndex * kTemporalSrvsPerSlot;
+        list->SetGraphicsRootDescriptorTable(1, table);
+        drawDisplayStore(list, main, slotIndex, temporalPsoHub_.Get(), view->width, view->height);
+        std::swap(barrier.Transition.StateBefore, barrier.Transition.StateAfter);
+        list->ResourceBarrier(1, &barrier);
+        main.storedHub = look;
+
+        static bool logged = false;
+        if (!logged)
+        {
+            logged = true;
+            coverageRow("R5STORE first=hub frame=%u temporal=%d grade=%d manowar=%d", view->frame,
+                storeSwitches().temporal, storeSwitches().grade, storeSwitches().manowar);
+        }
+        frameRow("R5STORE %u %u main hub=1", view->frame, view->play);
         return S_OK;
     }
 
@@ -2760,31 +2984,12 @@ private:
         const auto worldJitterDelta = level_temporal::jitterDeltaNdc(
             currentJitter, previousJitter, rec.width, rec.height);
 
-        // Matches the constants for the main temporal resolve, including the previous frame and jitter inputs.
-        struct Constants
-        {
-            float historyWeight;
-            uint32_t historyValid;
-            uint32_t width;
-            uint32_t height;
-            level_temporal::Jitter worldJitterDeltaNdc;
-            uint32_t depthValid;
-            float casIntensity;
-            // Display-domain resolve only (first 8 dwords are the shared part).
-            float exposureScale;
-            uint32_t mainAces;
-            float gradeExposure;
-            float gradeSaturation;
-            float gradeColor[3];
-            float pad;
-        };
-        static_assert(sizeof(Constants) == 64);
         // Native-only sharpens in the grade, on display values.
         // Hybrid and runs without the grade keep CAS in the copy below.
         if (mainView->cas > 0.f && r5_audit::nativeOnlyRequested() && gradePresentEnabled() &&
             !legacyN7Mode() && !postTraceTestEnabled())
             slot.targets[0].gradeCas = mainView->cas;
-        Constants constants{level_temporal::kHistoryWeight,
+        TemporalConstants constants{level_temporal::kHistoryWeight,
             useHistory ? 1u : (rec.cameraCut && temporalDisplay_ ? 2u : 0u), rec.width, rec.height, worldJitterDelta,
             hasDepthSrv ? 1u : 0u, slot.targets[0].gradeCas > 0.f ? 0.f : mainView->cas};
         if (temporalDisplay_)
@@ -3509,6 +3714,9 @@ private:
             hr = ensureManowarTerm(device, main, view);
         for (unsigned i = 0; i < 16 && SUCCEEDED(hr); ++i)
             hr = ensureGrade(device, (i & 1) != 0, (i & 2) != 0, true, (i & 4) != 0, (i & 8) != 0, true);
+        unsigned created = 0;
+        if (SUCCEEDED(hr))
+            hr = ensureStoredGrades(device, true, created);
         return hr;
     }
 
@@ -3737,10 +3945,13 @@ private:
         {
             // R4 builds bloom from the image with the lens already in it.
             // Hybrid keeps its existing back mask for shafts, without display reconstruction.
+            // The stored hub holds this map's own image of it when the constants are the same.
+            const bool stored = storeSwitches().grade && main.storedHub &&
+                *main.storedHub == displayLook(settings.grade, response.exposureScale);
             HRESULT hr = postBloom_.recordMap(device, list, slotIndex, display, settings.grade,
-                response.exposureScale, main.color.Get(),
+                response.exposureScale, stored ? main.displayStore.Get() : main.color.Get(),
                 main.shaftsTermActive ? main.shaftsTerm.Get() : nullptr,
-                main.shaftsManowar);
+                main.shaftsManowar, stored);
             if (FAILED(hr))
                 return hr;
             hr = postBlur_.recordBloomBlur2(device, list, slotIndex, postBloom_.mapOutput(slotIndex), display);
@@ -4519,8 +4730,10 @@ private:
     }
 
     Microsoft::WRL::ComPtr<ID3D12PipelineState>& gradePsoFor(bool toPrePp, bool lensFlare, bool shafts, bool housing,
-        bool cas, bool manowar = false)
+        bool cas, bool manowar = false, bool stored = false)
     {
+        if (stored)
+            return gradeStoredPso_[storedGradeShader(lensFlare, shafts, cas, manowar) + 12 * toPrePp];
         if (shafts && manowar)
             return gradeManowarPso_[lensFlare + 2 * housing + 4 * cas + 8 * toPrePp];
         if (cas)
@@ -4536,20 +4749,67 @@ private:
         return toPrePp ? gradeFp16Pso_ : gradePso_;
     }
 
+    // The shader of a grade variant that reads the stored hub: flare, no/OGSE/manowar shafts, CAS.
+    static unsigned storedGradeShader(bool lensFlare, bool shafts, bool cas, bool manowar)
+    {
+        return lensFlare + 2 * (shafts ? (manowar ? 2 : 1) : 0) + 6 * cas;
+    }
+
+    // Every grade variant that reads the stored hub; manowarOnly: those with its term.
+    HRESULT ensureStoredGrades(ID3D12Device* device, bool manowarOnly, unsigned& created)
+    {
+        for (unsigned i = 0; i < 24; ++i)
+        {
+            const bool toPrePp = i >= 12;
+            const unsigned shader = i % 12, kind = (shader >> 1) % 3;
+            if (manowarOnly && kind != 2)
+                continue;
+            const HRESULT hr = ensureGrade(device, toPrePp, (shader & 1) != 0, kind != 0, false, shader >= 6,
+                kind == 2, true);
+            if (FAILED(hr))
+                return hr;
+            ++created;
+        }
+        return S_OK;
+    }
+
     // Builds or reuses the grade PSO matching the destination and compiled effect branches.
     HRESULT ensureGrade(ID3D12Device* device, bool toPrePp, bool lensFlare, bool shafts, bool housing, bool cas,
-        bool manowar = false)
+        bool manowar = false, bool stored = false)
     {
         manowar = manowar && shafts;
-        auto& pso = gradePsoFor(toPrePp, lensFlare, shafts, housing, cas, manowar);
+        if (stored && housing)
+            return E_INVALIDARG; // no such variant; the lens housing is not drawn
+        auto& pso = gradePsoFor(toPrePp, lensFlare, shafts, housing, cas, manowar, stored);
         if (pso)
             return S_OK;
         HRESULT hr = ensureGradeBindings(device);
         if (FAILED(hr))
             return hr;
+        auto& storedPs = gradeStoredPs_[storedGradeShader(lensFlare, shafts, cas, manowar)];
+        if (stored && !storedPs)
+        {
+            std::vector<D3D_SHADER_MACRO> defines{{"R5_SCENE_DISPLAY", "1"}};
+            if (shafts)
+                defines.push_back({"R5_SHAFTS_TERM", "1"});
+            if (manowar)
+                defines.push_back({"R5_SHAFTS_MANOWAR", "1"});
+            if (cas)
+                defines.push_back({"R5_GRADE_CAS", "1"});
+            if (lensFlare)
+                defines.push_back({"S6_LENS_FLARE", "1"});
+            defines.push_back({nullptr, nullptr});
+            Microsoft::WRL::ComPtr<ID3DBlob> errors;
+            hr = r5_shader::compile(level_grade_shader::source, sizeof(level_grade_shader::source) - 1,
+                "level_grade_shader.h", defines.data(), nullptr, "PSMain", "ps_5_0",
+                D3DCOMPILE_ENABLE_STRICTNESS | D3DCOMPILE_OPTIMIZATION_LEVEL3 | D3DCOMPILE_WARNINGS_ARE_ERRORS,
+                0, &storedPs, &errors);
+            if (FAILED(hr) || !storedPs)
+                return FAILED(hr) ? hr : E_FAIL;
+        }
         // ss_manowar's own variants: the other shaders stay as they are.
         auto& manowarPs = gradeManowarPs_[lensFlare + 2 * housing + 4 * cas];
-        if (manowar && !manowarPs)
+        if (!stored && manowar && !manowarPs)
         {
             std::vector<D3D_SHADER_MACRO> defines{{"R5_SHAFTS_TERM", "1"}, {"R5_SHAFTS_MANOWAR", "1"}};
             if (cas)
@@ -4569,7 +4829,7 @@ private:
         }
         // CAS variants compile on first use; hybrid and r_aa_cas 0 keep the original shaders.
         auto& casPs = gradeCasPs_[lensFlare + 2 * shafts + 4 * housing];
-        if (!manowar && cas && !casPs)
+        if (!stored && !manowar && cas && !casPs)
         {
             std::vector<D3D_SHADER_MACRO> casDefines{{"R5_GRADE_CAS", "1"}};
             if (housing)
@@ -4588,7 +4848,7 @@ private:
                 return FAILED(hr) ? hr : E_FAIL;
         }
         // Lens housing variants compile on first use, so hybrid never compiles them.
-        if (!manowar && !cas && housing && !gradeHousingPs_[lensFlare][shafts])
+        if (!stored && !manowar && !cas && housing && !gradeHousingPs_[lensFlare][shafts])
         {
             std::vector<D3D_SHADER_MACRO> housingDefines{{"R5_LENS_DISPLAY", "1"}};
             if (lensFlare)
@@ -4609,7 +4869,8 @@ private:
         desc.pRootSignature = gradeRoot_.Get();
         desc.VS.pShaderBytecode = gradeVs_->GetBufferPointer();
         desc.VS.BytecodeLength = gradeVs_->GetBufferSize();
-        ID3DBlob* const pixelShader = manowar ? manowarPs.Get()
+        ID3DBlob* const pixelShader = stored ? storedPs.Get()
+            : manowar ? manowarPs.Get()
             : cas ? casPs.Get()
             : housing ? gradeHousingPs_[lensFlare][shafts].Get()
             : lensFlare ? (shafts ? gradeFlareShaftsPs_.Get() : gradeFlarePs_.Get())
@@ -5139,8 +5400,11 @@ private:
             (mainView->postBloomGates.hudX < 1.f || mainView->postBloomGates.fakeScopeRadius <= 0.f) &&
             !postTraceTestEnabled() && !lensFlareOmitted();
         lensFlare = lensFlare && usableImage(device, mainView->lensFlare->noise, ImageUse::blueNoise, mainView->frame);
+        // Pixel and CAS taps from the stored hub. Depth of field has rewritten the hub when it ran.
+        const bool stored = storeSwitches().grade && main.storedHub && main.gradeMainAces && main.postDofSkip &&
+            *main.storedHub == displayLook(mainGradeFor(*mainView, main), main.gradeExposureScale);
         HRESULT hr = ensureGrade(device, toPrePp, lensFlare, main.shaftsTermActive,
-            false, main.gradeCas > 0.f, main.shaftsManowar);
+            false, main.gradeCas > 0.f, main.shaftsManowar, stored);
         if (FAILED(hr))
             return hr;
         if (lensFlare)
@@ -5199,7 +5463,8 @@ private:
         srv.Texture2D.MipLevels = 1;
         const UINT srvIndex = slotIndex * kGradeSrvCount;
         const auto srvStart = gradeSrvHeap_->GetCPUDescriptorHandleForHeapStart();
-        device->CreateShaderResourceView(main.color.Get(), &srv, offset(srvStart, gradeSrvStride_, srvIndex));
+        device->CreateShaderResourceView(stored ? main.displayStore.Get() : main.color.Get(), &srv,
+            offset(srvStart, gradeSrvStride_, srvIndex));
 
         main.gradeBloomSkip = postTraceFor(*mainView) ? "v15_trace" :
             level_post_bloom::consumeSkipReason(mainView->postBloomGates, main.postBloomCombineSkip);
@@ -5286,7 +5551,7 @@ private:
         list->SetDescriptorHeaps(1, heaps);
         list->SetGraphicsRootSignature(gradeRoot_.Get());
         list->SetPipelineState(gradePsoFor(toPrePp, lensFlare, main.shaftsTermActive, housing, main.gradeCas > 0.f,
-            main.shaftsManowar).Get());
+            main.shaftsManowar, stored).Get());
         list->SetGraphicsRoot32BitConstants(0, kGradeConstantCount, &constants, 0);
         if (lensFlare)
         {
@@ -10525,6 +10790,10 @@ private:
     bool temporalDisplay_ = false; // strict native: R4-place resolve (lead item 74 C)
     Microsoft::WRL::ComPtr<ID3D12PipelineState> temporalPsoResolve_;
     Microsoft::WRL::ComPtr<ID3D12PipelineState> temporalPsoCopy_;
+    // The stored display images (level_post_store.h).
+    Microsoft::WRL::ComPtr<ID3D12PipelineState> temporalPsoHub_;
+    Microsoft::WRL::ComPtr<ID3D12DescriptorHeap> storeRtvHeap_;
+    UINT storeRtvStride_ = 0;
     Microsoft::WRL::ComPtr<ID3DBlob> temporalVs_;
     Microsoft::WRL::ComPtr<ID3DBlob> temporalPs_;
     Microsoft::WRL::ComPtr<ID3D12DescriptorHeap> temporalSrvHeap_;
@@ -10589,6 +10858,8 @@ private:
     Microsoft::WRL::ComPtr<ID3D12PipelineState> gradeCasPso_[16]; // + 8 toPrePp
     Microsoft::WRL::ComPtr<ID3DBlob> gradeManowarPs_[8];             // flare + 2 housing + 4 cas
     Microsoft::WRL::ComPtr<ID3D12PipelineState> gradeManowarPso_[16]; // + 8 toPrePp
+    Microsoft::WRL::ComPtr<ID3DBlob> gradeStoredPs_[12];             // storedGradeShader
+    Microsoft::WRL::ComPtr<ID3D12PipelineState> gradeStoredPso_[24]; // + 12 toPrePp
     Microsoft::WRL::ComPtr<ID3DBlob> gradeHousingPs_[2][2];      // [flare][shafts]
     Microsoft::WRL::ComPtr<ID3D12PipelineState> gradeHousingPso_[2][2][2]; // [flare][shafts][toPrePp]
     Microsoft::WRL::ComPtr<ID3D12DescriptorHeap> gradeSrvHeap_;

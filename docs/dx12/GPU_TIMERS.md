@@ -94,6 +94,7 @@ The names are in [r5_gpu_passes.h](../../ogsr_engine/Include/r5_gpu_passes.h), f
 | `post_exposure` | Exposure measurement |
 | `velocity` | Camera and object motion vectors |
 | `post_temporal` | Temporal resolve (TAA or upscaler) |
+| `post_display` | The [stored display image](#stored-display-images) of the resolved colour hub, read by the sun shafts, the bloom map and the grade |
 | `post_shafts` | Screen-space sun shafts |
 | `lens` | Scope reticle, thermal image, lens flare quad |
 | `post_blur` | Display blur |
@@ -102,6 +103,16 @@ The names are in [r5_gpu_passes.h](../../ogsr_engine/Include/r5_gpu_passes.h), f
 | `post_grade` | Colour grade and post-process, shader lens flare included |
 | `final_copy` | Copy to the back buffer and the kept copy of the last frame |
 | `ui` | HUD and menu, world tracers, 3D PDA screen, preview label |
+
+## Stored display images
+
+R5 DX12 native keeps a linear FP16 colour hub, and the passes after the temporal resolve used to apply R4's display transform to it themselves, at every pixel and CAS tap. One full-screen draw now stores that image (`post_display`), and the readers load it. It is the same maths on the same inputs; only the FP16 rounding of the stored value differs. The decisions are in [level_post_store.h](../../ogsr_engine/Include/level_post_store.h).
+
+| Off switch (needs `-r5_diag`) | What it turns off | Pass that changes |
+|---|---|---|
+| `-r5_no_stored_grade` | The grade's pixel and nine CAS taps, and the bloom map, read the stored image | `post_grade`, `post_bloom`, `post_display` |
+
+Frames without R4's ACES on the native display route, and frames with depth of field (which rewrites the hub before the grade), take the old path. One FP16 target per frame slot is added (28.1 MiB each at 2560x1440, three slots).
 
 ## How the passes add up
 
