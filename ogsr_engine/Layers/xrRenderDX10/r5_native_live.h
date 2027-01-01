@@ -47,6 +47,7 @@
 #include "../../Include/level_peaks.h"
 #include "../../Include/level_exposure.h"
 #include "../../Include/level_exposure_shader.h"
+#include "../../Include/r5_post_fixes.h"
 #include "../../Include/level_frame.h"
 #include "../../Include/level_grade.h"
 #include "../../Include/level_grade_shader.h"
@@ -499,6 +500,8 @@ public:
         {
             r5_timing::Part part(r5_csv::Cpu::submit_copy, csvView);
             pending_.push_back(view);
+            // Read here, on the main thread: the recording only sees this copy.
+            pendingPostFixes_ = r5_post_fixes::read();
         }
         catch (...)
         {
@@ -564,6 +567,7 @@ public:
         if (samplerCheck_)
             refreshSamplerPasses();
         active_.swap(pending_);
+        activePostFixes_ = pendingPostFixes_;
         recording_ = true;
         const HRESULT hr = recordFrame(device, list, arena, slot);
         if (FAILED(hr))
@@ -2812,20 +2816,6 @@ private:
         list->ResourceBarrier(1, &barrier);
     }
 
-    // The off switches of the stored display images; diagnostic, so all on without -r5_diag.
-    static const level_post_store::Switches& storeSwitches()
-    {
-        static const level_post_store::Switches on = [] {
-            level_post_store::Switches value;
-            value.temporal = !exactToken(level_post_store::kTemporalOff);
-            value.grade = !exactToken(level_post_store::kGradeOff);
-            value.manowar = !exactToken(level_post_store::kManowarOff);
-            return value;
-        }();
-        return on;
-    }
-
-    // Native only with the grade: the frames whose temporal resolve works on display values.
     static bool displayRoute()
     {
         return r5_audit::nativeOnlyRequested() && gradePresentEnabled() && !legacyN7Mode() &&
@@ -2860,7 +2850,7 @@ private:
         frame.depthOfField = !postDofSkipReason(*view);
         frame.manowar = view->deferred && view->postShafts.decision == level_post_shafts::Decision::manowar &&
             !shaftsOmitted();
-        if (!level_post_store::storeHub(storeSwitches(), frame))
+        if (!level_post_store::storeHub(activePostFixes_.store, frame))
             return S_OK;
         if (!main.color)
             return R5_UNEXPECTED;
@@ -2911,7 +2901,7 @@ private:
         {
             logged = true;
             coverageRow("R5STORE first=hub frame=%u temporal=%d grade=%d manowar=%d", view->frame,
-                storeSwitches().temporal, storeSwitches().grade, storeSwitches().manowar);
+                activePostFixes_.store.temporal, activePostFixes_.store.grade, activePostFixes_.store.manowar);
         }
         frameRow("R5STORE %u %u main hub=1", view->frame, view->play);
         return S_OK;
@@ -2974,7 +2964,7 @@ private:
         if (FAILED(hr))
             return hr;
         // The resolve's 3x3 of display values, drawn once per pixel instead of nine times.
-        const bool storedTaps = level_post_store::storeTemporal(storeSwitches(), temporalDisplay_, useHistory);
+        const bool storedTaps = level_post_store::storeTemporal(activePostFixes_.store, temporalDisplay_, useHistory);
         if (storedTaps && FAILED(hr = ensureDisplayStore(device, main, slotIndex, rec.width, rec.height)))
             return hr;
 
@@ -3331,7 +3321,7 @@ private:
             if (FAILED(hr))
                 return hr;
         }
-        static const bool twoDraws = !exactToken(level_exposure::kTwoDrawOff);
+        const bool twoDraws = activePostFixes_.twoDrawExposure;
         constexpr UINT kBlockEdge = level_exposure::kGrid * level_exposure::kBlocks;
         if (twoDraws && !entry.blocks)
         {
@@ -3696,6 +3686,8 @@ private:
         auto& main = slot.targets[0];
         main.shaftsTermActive = false;
         main.shaftsManowar = false;
+        postShafts_.setEightBit(eightBitShafts());
+        manowar_.setEightBit(eightBitShafts());
         const auto& inputs = view->postShafts;
         if (inputs.manowarSelected && view->deferred && r5_audit::nativeOnlyRequested())
         {
@@ -3866,7 +3858,7 @@ private:
             look.gradeSaturation = grade.saturation;
         }
         // The mask reads the stored display image when it was made from these same grade values.
-        const bool stored = storeSwitches().manowar && main.storedHub && main.gradeMainAces &&
+        const bool stored = activePostFixes_.store.manowar && main.storedHub && main.gradeMainAces &&
             *main.storedHub == displayLook(grade, main.gradeExposureScale);
         ID3D12Resource* term = nullptr;
         HRESULT hr = manowar_.record(device, list, slotIndex, main.light, main.color.Get(),
@@ -3993,7 +3985,7 @@ private:
         const bool trace = postBlurTraceEnabled() && !view->directory.empty();
         auto& captures = main.postBlurReadbacks;
         HRESULT hr;
-        if (!level_post_blur::chainNeeded(lazyBlurEnabled(), blurReaders(*view, main, trace)))
+        if (!level_post_blur::chainNeeded(activePostFixes_.lazyBlur, blurReaders(*view, main, trace)))
         {
             static bool logged = false;
             if (!logged)
@@ -4042,17 +4034,11 @@ private:
         return S_OK;
     }
 
-    // RGBA8 sun-shaft targets and the term without a copy (level_post_shafts.h).
-    static bool eightBitShafts()
+    // RGBA8 sun-shaft targets and the term without a copy (level_post_shafts.h). A blur trace keeps
+    // the FP16 route its captures expect.
+    bool eightBitShafts() const
     {
-        static const bool enabled = !exactToken(level_post_shafts::kUnormOff) && !postBlurTraceEnabled();
-        return enabled;
-    }
-
-    static bool lazyBlurEnabled()
-    {
-        static const bool enabled = !exactToken(level_post_blur::kLazyOff);
-        return enabled;
+        return activePostFixes_.shaftsUnorm && !postBlurTraceEnabled();
     }
 
     // The readers of this frame's linear blur chain (level_post_blur.h).
@@ -4123,7 +4109,7 @@ private:
             // R4 builds bloom from the image with the lens already in it.
             // Hybrid keeps its existing back mask for shafts, without display reconstruction.
             // The stored hub holds this map's own image of it when the constants are the same.
-            const bool stored = storeSwitches().grade && main.storedHub &&
+            const bool stored = activePostFixes_.store.grade && main.storedHub &&
                 *main.storedHub == displayLook(settings.grade, response.exposureScale);
             HRESULT hr = postBloom_.recordMap(device, list, slotIndex, display, settings.grade,
                 response.exposureScale, stored ? main.displayStore.Get() : main.color.Get(),
@@ -5578,7 +5564,7 @@ private:
             !postTraceTestEnabled() && !lensFlareOmitted();
         lensFlare = lensFlare && usableImage(device, mainView->lensFlare->noise, ImageUse::blueNoise, mainView->frame);
         // Pixel and CAS taps from the stored hub. Depth of field has rewritten the hub when it ran.
-        const bool stored = storeSwitches().grade && main.storedHub && main.gradeMainAces && main.postDofSkip &&
+        const bool stored = activePostFixes_.store.grade && main.storedHub && main.gradeMainAces && main.postDofSkip &&
             *main.storedHub == displayLook(mainGradeFor(*mainView, main), main.gradeExposureScale);
         HRESULT hr = ensureGrade(device, toPrePp, lensFlare, main.shaftsTermActive,
             false, main.gradeCas > 0.f, main.shaftsManowar, stored);
@@ -10987,8 +10973,11 @@ private:
     BlurPass postBlur_;
     BloomPass postBloom_;
     DofPass postDof_;
-    ShaftsPass postShafts_{eightBitShafts()};
-    PostManowarPass<kNativeFrameSlots> manowar_{eightBitShafts()};
+    ShaftsPass postShafts_;
+    PostManowarPass<kNativeFrameSlots> manowar_;
+    // The post pass repairs of the views queued and of the views being recorded (r5_post_fixes.h).
+    r5_post_fixes::Switches pendingPostFixes_;
+    r5_post_fixes::Switches activePostFixes_;
     SunVolumePass sunVolume_;
     PostPpPass<kNativeFrameSlots> postPp_;
     FlarePass flare_;

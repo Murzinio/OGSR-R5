@@ -18,8 +18,9 @@ public:
     using Image = typename PostBlurPass<Slots>::Output;
     static constexpr auto kFormat = PostBlurPass<Slots>::kFormat;
 
-    // eightBit: the mask and blur targets are RGBA8 as R4's; their shaders already round to 1/255.
-    explicit PostShaftsPass(bool eightBit = true) : eightBit_(eightBit) {}
+    // The mask and blur targets as RGBA8, as R4's; their shaders already round to 1/255. May change
+    // between frames: a slot's targets are made again in the new format when the slot comes round.
+    void setEightBit(bool eightBit) { eightBit_ = eightBit; }
 
     // Builds the light mask from the position plane using the current view's shaft inputs.
     HRESULT recordMask(ID3D12Device* device, ID3D12GraphicsCommandList* list, std::size_t slot,
@@ -49,7 +50,7 @@ public:
             return hr;
 
         const auto constants = level_post_shafts::renderRes(render);
-        output = draw(list, slot, 0, display, pipeline_.mask.Get(), light.srvHeap(), positionSrv,
+        output = draw(list, slot, 0, display, pipeline_.mask[eightBit_].Get(), light.srvHeap(), positionSrv,
             position, constants.data(), static_cast<UINT>(constants.size()));
         return S_OK;
     }
@@ -64,7 +65,7 @@ public:
         const BlurConstants constants{level_post_shafts::renderRes(inputs.display),
             blur.eyePosition, blur.eyeDirection, blur.sunDirection, blur.viewProjection,
             level_post_shafts::blurParams(blur, pass)};
-        return draw(list, slot, 1 - src, inputs.display, pipeline_.blur.Get(), pipeline_.srvs.Get(), srv,
+        return draw(list, slot, 1 - src, inputs.display, pipeline_.blur[eightBit_].Get(), pipeline_.srvs.Get(), srv,
             targets_[slot][src].Get(), &constants, kBlurDwords);
     }
 
@@ -198,7 +199,7 @@ private:
     struct Pipeline
     {
         Microsoft::WRL::ComPtr<ID3D12RootSignature> root;
-        Microsoft::WRL::ComPtr<ID3D12PipelineState> mask, blur, final;
+        Microsoft::WRL::ComPtr<ID3D12PipelineState> mask[2], blur[2], final; // [1]: RGBA8 targets
         Microsoft::WRL::ComPtr<ID3D12DescriptorHeap> rtvs, srvs;
         UINT rtvStride = 0, srvStride = 0;
     };
@@ -293,7 +294,8 @@ private:
         if (target)
         {
             const auto desc = target->GetDesc();
-            if (desc.Width == extent.width && desc.Height == extent.height)
+            if (desc.Width == extent.width && desc.Height == extent.height &&
+                desc.Format == (image == kFinal ? kFormat : targetFormat()))
                 return S_OK;
         }
         D3D12_HEAP_PROPERTIES heap{};
@@ -326,7 +328,7 @@ private:
     // Builds the mask, blur and composite pipelines on first use.
     HRESULT ensurePipeline(ID3D12Device* device)
     {
-        if (pipeline_.mask)
+        if (pipeline_.final)
             return S_OK;
         using Microsoft::WRL::ComPtr;
         constexpr auto& shader = level_post_shafts_shader::source;
@@ -404,15 +406,19 @@ private:
         pso.DepthStencilState.DepthFunc = D3D12_COMPARISON_FUNC_ALWAYS;
         pso.PrimitiveTopologyType = D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE;
         pso.NumRenderTargets = 1;
-        pso.RTVFormats[0] = targetFormat();
         pso.SampleDesc.Count = 1;
-        hr = r5_shader::graphicsPipeline(device, &pso, IID_PPV_ARGS(&pipeline.mask));
-        if (FAILED(hr))
-            return hr;
-        pso.PS = {blur->GetBufferPointer(), blur->GetBufferSize()};
-        hr = r5_shader::graphicsPipeline(device, &pso, IID_PPV_ARGS(&pipeline.blur));
-        if (FAILED(hr))
-            return hr;
+        for (int eight = 0; eight < 2; ++eight)
+        {
+            pso.RTVFormats[0] = eight ? DXGI_FORMAT_R8G8B8A8_UNORM : kFormat;
+            pso.PS = {mask->GetBufferPointer(), mask->GetBufferSize()};
+            hr = r5_shader::graphicsPipeline(device, &pso, IID_PPV_ARGS(&pipeline.mask[eight]));
+            if (FAILED(hr))
+                return hr;
+            pso.PS = {blur->GetBufferPointer(), blur->GetBufferSize()};
+            hr = r5_shader::graphicsPipeline(device, &pso, IID_PPV_ARGS(&pipeline.blur[eight]));
+            if (FAILED(hr))
+                return hr;
+        }
 
         pso.PS = {final->GetBufferPointer(), final->GetBufferSize()};
         pso.RTVFormats[0] = kFormat;
@@ -440,7 +446,7 @@ private:
 
     DXGI_FORMAT targetFormat() const { return eightBit_ ? DXGI_FORMAT_R8G8B8A8_UNORM : kFormat; }
 
-    bool eightBit_ = true;
+    bool eightBit_ = false;
     std::array<std::array<Microsoft::WRL::ComPtr<ID3D12Resource>, kImages>, Slots> targets_{};
     Pipeline pipeline_{};
 };

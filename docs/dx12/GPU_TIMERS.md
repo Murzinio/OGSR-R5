@@ -108,6 +108,8 @@ The names are in [r5_gpu_passes.h](../../ogsr_engine/Include/r5_gpu_passes.h), f
 
 R5 DX12 native keeps a linear FP16 colour hub, and the passes after the temporal resolve used to apply R4's display transform to it themselves, at every pixel and CAS tap. One full-screen draw now stores that image (`post_display`), and the readers load it. It is the same maths on the same inputs; only the FP16 rounding of the stored value differs. The decisions are in [level_post_store.h](../../ogsr_engine/Include/level_post_store.h).
 
+Each switch also has a console variable for use while the game runs, registered with `-r5_diag` only: `r5_stored_grade`, `r5_stored_temporal`, `r5_stored_manowar`, `r5_lazy_blur`, `r5_shafts_unorm`, `r5_two_draw_exposure` (1 = on).
+
 | Off switch (needs `-r5_diag`) | What it turns off | Pass that changes |
 |---|---|---|
 | `-r5_no_stored_grade` | The grade's pixel and nine CAS taps, and the bloom map, read the stored image | `post_grade`, `post_bloom`, `post_display` |

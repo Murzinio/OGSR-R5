@@ -2,6 +2,7 @@
 
 #include "xrRender_console.h"
 #include "dxRenderDeviceRender.h"
+#include "../../Include/r5_post_fixes.h"
 #include <..\NVIDIA_DLSS\DLSS\include\nvsdk_ngx.h>
 
 u32 r2_SmapCascade0Size{2048}, /*r2_SmapCascade1Size{1536},*/ r2_SmapCascade2Size{1024};
@@ -1080,6 +1081,22 @@ void xrRender_initconsole()
     CMD4(CCC_Float, "r__dyn_opt_dist", &ps_r__opt_dist, 100.0f, 1000.0f);
 
     CMD4(CCC_Float, "r_aa_cas", &ps_r_cas, 0.0f, 1.0f);
+
+    // N9 K: the DX12 post pass repairs, switchable while the game runs for measurements; never saved.
+    if (r5_diag_gate::has(r5_diag_gate::kDiag))
+    {
+        const auto add = [](CCC_Integer& command) {
+            command.SetCanSave(false);
+            Console->AddCommand(&command);
+        };
+        static CCC_Integer temporal("r5_stored_temporal", &r5_post_fixes::storedTemporal, 0, 1);
+        static CCC_Integer grade("r5_stored_grade", &r5_post_fixes::storedGrade, 0, 1);
+        static CCC_Integer manowar("r5_stored_manowar", &r5_post_fixes::storedManowar, 0, 1);
+        static CCC_Integer blur("r5_lazy_blur", &r5_post_fixes::lazyBlur, 0, 1);
+        static CCC_Integer unorm("r5_shafts_unorm", &r5_post_fixes::shaftsUnorm, 0, 1);
+        static CCC_Integer exposure("r5_two_draw_exposure", &r5_post_fixes::twoDrawExposure, 0, 1);
+        add(temporal), add(grade), add(manowar), add(blur), add(unorm), add(exposure);
+    }
 
     CMD4(CCC_Float, "r_alphatest_threshold", &ps_r_alphatest_threshold, 0.0f, 1.0f);
 

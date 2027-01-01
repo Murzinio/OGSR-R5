@@ -20,8 +20,9 @@ public:
     static constexpr DXGI_FORMAT kFormat = DXGI_FORMAT_R16G16B16A16_FLOAT;
     static constexpr UINT kDraws = 5;
 
-    // eightBit: the mask and generation targets are RGBA8 as R4's; their shaders already round to 1/255.
-    explicit PostManowarPass(bool eightBit = true) : eightBit_(eightBit) {}
+    // The mask and generation targets as RGBA8, as R4's; their shaders already round to 1/255. May
+    // change between frames: a slot's targets are made again in the new format when it comes round.
+    void setEightBit(bool eightBit) { eightBit_ = eightBit; }
 
     // The grade values the mask needs to show the sky as the grade will.
     struct Look
@@ -93,19 +94,19 @@ public:
             transition(scene, D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE)};
         const UINT barrierCount = stored ? 1u : 2u;
         list->ResourceBarrier(barrierCount, inputBarriers);
-        draw(list, slot, kMask, display, stored ? pipeline_.maskStored.Get() : pipeline_.mask.Get(), nullptr,
+        draw(list, slot, kMask, display, stored ? pipeline_.maskStored[eightBit_].Get() : pipeline_.mask[eightBit_].Get(), nullptr,
             gpuSrv(slot, kPositionSrv), constants);
         for (auto& barrier : inputBarriers)
             std::swap(barrier.Transition.StateBefore, barrier.Transition.StateAfter);
         list->ResourceBarrier(barrierCount, inputBarriers);
 
-        draw(list, slot, kSmoothed, display, pipeline_.blur.Get(), targets_[slot][kMask].Get(),
+        draw(list, slot, kSmoothed, display, pipeline_.blur[eightBit_].Get(), targets_[slot][kMask].Get(),
             gpuSrv(slot, kMask), constants);
         constants.params = {manowar.step0, manowar.radius, 0.f, 0.f};
-        draw(list, slot, kPass0, display, pipeline_.generate.Get(), targets_[slot][kSmoothed].Get(),
+        draw(list, slot, kPass0, display, pipeline_.generate[eightBit_].Get(), targets_[slot][kSmoothed].Get(),
             gpuSrv(slot, kSmoothed), constants);
         constants.params = {manowar.step1, manowar.radius, 0.f, 0.f};
-        draw(list, slot, kSmoothed, display, pipeline_.generate.Get(), targets_[slot][kPass0].Get(),
+        draw(list, slot, kSmoothed, display, pipeline_.generate[eightBit_].Get(), targets_[slot][kPass0].Get(),
             gpuSrv(slot, kPass0), constants);
         constants.params = {blur.intensity, manowar.blend, 0.f, 0.f};
         draw(list, slot, kTerm, {render.width, render.height * 2}, pipeline_.term.Get(),
@@ -162,7 +163,7 @@ public:
     // Builds the full-screen mask and composite variants and allocates their descriptor heaps.
     HRESULT ensurePipeline(ID3D12Device* device)
     {
-        if (pipeline_.mask)
+        if (pipeline_.term)
             return S_OK;
         using Microsoft::WRL::ComPtr;
         constexpr auto& shader = level_post_manowar_shader::source;
@@ -245,17 +246,22 @@ public:
         pso.NumRenderTargets = 1;
         pso.RTVFormats[0] = kFormat;
         pso.SampleDesc.Count = 1;
-        const std::pair<ID3DBlob*, ComPtr<ID3D12PipelineState>*> stages[] = {{mask.Get(), &pipeline.mask},
-            {maskStored.Get(), &pipeline.maskStored},
-            {blur.Get(), &pipeline.blur}, {generate.Get(), &pipeline.generate}, {term.Get(), &pipeline.term}};
-        for (const auto& [ps, target] : stages)
-        {
+        const auto make = [&](ID3DBlob* ps, DXGI_FORMAT format, ComPtr<ID3D12PipelineState>& target) {
             pso.PS = {ps->GetBufferPointer(), ps->GetBufferSize()};
-            pso.RTVFormats[0] = target == &pipeline.term ? kFormat : targetFormat();
-            hr = r5_shader::graphicsPipeline(device, &pso, IID_PPV_ARGS(target->GetAddressOf()));
-            if (FAILED(hr))
+            pso.RTVFormats[0] = format;
+            return r5_shader::graphicsPipeline(device, &pso, IID_PPV_ARGS(target.GetAddressOf()));
+        };
+        for (int eight = 0; eight < 2; ++eight)
+        {
+            const DXGI_FORMAT format = eight ? DXGI_FORMAT_R8G8B8A8_UNORM : kFormat;
+            if (FAILED(hr = make(mask.Get(), format, pipeline.mask[eight])) ||
+                FAILED(hr = make(maskStored.Get(), format, pipeline.maskStored[eight])) ||
+                FAILED(hr = make(blur.Get(), format, pipeline.blur[eight])) ||
+                FAILED(hr = make(generate.Get(), format, pipeline.generate[eight])))
                 return hr;
         }
+        if (FAILED(hr = make(term.Get(), kFormat, pipeline.term)))
+            return hr;
 
         D3D12_DESCRIPTOR_HEAP_DESC heap{};
         heap.Type = D3D12_DESCRIPTOR_HEAP_TYPE_RTV;
@@ -293,7 +299,8 @@ private:
     struct Pipeline
     {
         Microsoft::WRL::ComPtr<ID3D12RootSignature> root;
-        Microsoft::WRL::ComPtr<ID3D12PipelineState> mask, maskStored, blur, generate, term;
+        // [1]: for RGBA8 targets.
+        Microsoft::WRL::ComPtr<ID3D12PipelineState> mask[2], maskStored[2], blur[2], generate[2], term;
         Microsoft::WRL::ComPtr<ID3D12DescriptorHeap> rtvs, srvs;
         UINT rtvStride = 0, srvStride = 0;
     };
@@ -386,7 +393,8 @@ private:
         if (target)
         {
             const auto desc = target->GetDesc();
-            if (desc.Width == extent.width && desc.Height == extent.height)
+            if (desc.Width == extent.width && desc.Height == extent.height &&
+                desc.Format == (image == kTerm ? kFormat : targetFormat()))
                 return S_OK;
         }
         D3D12_HEAP_PROPERTIES heap{};
@@ -416,7 +424,7 @@ private:
 
     DXGI_FORMAT targetFormat() const { return eightBit_ ? DXGI_FORMAT_R8G8B8A8_UNORM : kFormat; }
 
-    bool eightBit_ = true;
+    bool eightBit_ = false;
     std::array<std::array<Microsoft::WRL::ComPtr<ID3D12Resource>, kImages>, Slots> targets_{};
     Pipeline pipeline_{};
 };
