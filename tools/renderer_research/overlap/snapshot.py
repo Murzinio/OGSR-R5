@@ -18,6 +18,7 @@ FIELDS = ('object', 'material', 'passindex', 'vb', 'ib', 'layout', 'vs', 'ps', '
           'count', 'vertexcount', 'vb_bytes', 'ib_bytes')
 
 
+# Groups snapshot records by scope over the casters summary.
 def analyze(lines):
     lines = list(lines)
     baseline = casters.analyze(lines)
@@ -148,6 +149,7 @@ def analyze(lines):
     return {'frame': baseline['frame'], 'scopes': rows, 'casters': baseline}
 
 
+# CLI: summarizes snapshot groups for one log.
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('log', type=Path)

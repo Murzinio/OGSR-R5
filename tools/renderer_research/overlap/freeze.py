@@ -19,6 +19,8 @@ DRAW = struct.Struct('<IIIIIi')
 LIMIT = 1 << 30
 
 
+# Validates one frozen draw archive; light/pip/lens modes are mutually
+# exclusive and lens must be a uint32.
 def analyze(lines, archive, light=False, pip=False, lens=None, source=None):
     if (light and pip) or (lens is not None and (light or pip)):
         raise ValueError('capture modes are incompatible')
@@ -113,6 +115,8 @@ def analyze(lines, archive, light=False, pip=False, lens=None, source=None):
     return result
 
 
+# Validates a linked capture: exactly two freeze markers and the lens
+# rows between them.
 def analyze_linked(lines, archive, source, lens, links):
     freezes = [(i, line[m.start():].split()) for i, line in enumerate(lines)
                if (m := MARKER.search(line))]
@@ -169,6 +173,7 @@ def analyze_range(lines, archives, pip=False):
     return {'draws': draws}
 
 
+# CLI: validates one frozen archive against a legacy capture.
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('log', type=Path)

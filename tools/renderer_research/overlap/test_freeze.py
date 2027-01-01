@@ -11,16 +11,20 @@ import freeze
 from test_issue import issue_fixture
 
 
+# Packs one FROZEN11 archive (frame/view/ordinal/count/start/base).
 def archive(frame=42, view=1, ordinal=0, count=6, start=0, base=0):
     payload = struct.pack('<IIIIIi', frame, view, ordinal, count, start, base)
     return struct.pack('<8sIQI', b'FROZEN11', 1, len(payload), 0) + payload
 
 
+# Fixture log: issue lines plus one freeze record.
 def log(record='R4FREEZE ok 42 1 0 0 0 6'):
     return issue_fixture() + record + '\n'
 
 
+# Frozen archive validation tests.
 class FreezeTests(unittest.TestCase):
+    # Light capture: ordinal 4294967295 with count 3 validates.
     def test_light_capture(self):
         text = issue_fixture() + 'R4LIGHT begin 42\nR4FREEZE ok 42 1 4294967295 0 0 3\nR4LIGHT end 42\n'
         data = archive(ordinal=4294967295, count=3)
@@ -42,6 +46,7 @@ class FreezeTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             freeze.analyze(text.splitlines(), archive(ordinal=4294967295, count=3, frame=43), light=True)
 
+    # Lens capture: ordinal 4294967294, start 7, base -2 validates.
     def test_lens_capture(self):
         text = (issue_fixture() + 'R4LENSISSUE begin 42 3 128\n'
                 'R4FREEZE ok 42 1 4294967294 -2 7 12\nR4LENSISSUE end 42\n')
@@ -70,6 +75,7 @@ class FreezeTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             freeze.analyze(text.splitlines(), archive(ordinal=4294967294, count=12, start=7, base=-2, frame=43), lens=3)
 
+    # Linked lens capture (two freezes plus R4LINK) validates.
     def test_linked_lens_capture(self):
         source_record = 'R4FREEZE ok 42 0 4294967293 -1 4 9\n'
         begin = 'R4LENSISSUE begin 42 3 128\n'
@@ -108,6 +114,7 @@ class FreezeTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             freeze.analyze((log() + link).splitlines(), archive())
 
+    # Linked lens CLI validates log, lens and source files.
     def test_linked_lens_cli(self):
         with tempfile.TemporaryDirectory() as temp:
             lp, ap, sp = [Path(temp) / name for name in ('log', 'lens', 'source')]
@@ -123,6 +130,7 @@ class FreezeTests(unittest.TestCase):
             self.assertEqual(json.loads(run.stdout)['slot'], 4)
             self.assertNotEqual(subprocess.run(cmd + ['--source', str(sp)], capture_output=True).returncode, 0)
 
+    # Lens CLI validates a single lens capture.
     def test_lens_cli(self):
         with tempfile.TemporaryDirectory() as temp:
             lp, ap = Path(temp) / 'log', Path(temp) / 'draw'
@@ -138,12 +146,14 @@ class FreezeTests(unittest.TestCase):
             for value in ('-1', '4294967296', 'abc'):
                 self.assertNotEqual(subprocess.run(cmd[:-1] + [value], capture_output=True).returncode, 0)
 
+    # The base capture is (frame 42, ordinal 0, object 1, material 3).
     def test_valid(self):
         result = freeze.analyze(log().splitlines(), archive())
         self.assertEqual((result['frame'], result['ordinal'], result['object'], result['material']), (42, 0, 1, 3))
         self.assertEqual(result['issue_args']['count'], 6)
         self.assertEqual(len(result['archive_sha256']), 64)
 
+    # Error/wrong-frame/wrong-view/huge-count records are rejected.
     def test_log_rejections(self):
         records = ['R4FREEZE error failed', 'R4FREEZE ok 43 1 0 0 0 6',
                    'R4FREEZE ok 42 0 0 0 0 6', 'R4FREEZE ok 42 1 1 0 0 6',
@@ -157,6 +167,7 @@ class FreezeTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 freeze.analyze(text.splitlines(), archive())
 
+    # Fallback rows count towards the draw ordinal.
     def test_fallback_counts_towards_ordinal(self):
         text = log('R4FREEZE ok 42 1 1 0 0 6')
         marker = '* R4DRAW scope main static 1'
@@ -166,6 +177,7 @@ class FreezeTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             freeze.analyze(text.replace('ok 42 1 1', 'ok 42 1 0').splitlines(), archive())
 
+    # Truncated/extended/bad-magic/wrong-field archives are rejected.
     def test_archive_rejections(self):
         good = archive()
         for data in [good[:-1], good + b'x', b'BADMAGIC' + good[8:],
@@ -175,6 +187,7 @@ class FreezeTests(unittest.TestCase):
             with self.subTest(data=data), self.assertRaises(ValueError):
                 freeze.analyze(log().splitlines(), data)
 
+    # Pip range of two archives validates with ordinals 0 and 1.
     def test_pip_and_ordered_range(self):
         text = issue_fixture() + 'R4FREEZE ok 42 0 0 0 0 6\nR4FREEZE ok 42 0 1 0 0 6\n'
         data = [archive(view=0), archive(view=0, ordinal=1)]
@@ -202,6 +215,7 @@ class FreezeTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             freeze.analyze(fallback.splitlines(), archive(view=0, ordinal=2), pip=True)
 
+    # Range CLI validates two archives.
     def test_range_cli(self):
         with tempfile.TemporaryDirectory() as temp:
             lp, a, b = [Path(temp) / name for name in ('log', 'first', 'second')]
@@ -218,6 +232,7 @@ class FreezeTests(unittest.TestCase):
                 self.assertNotEqual(run.returncode, 0)
                 self.assertFalse(run.stdout)
 
+    # CLI validates the base capture.
     def test_cli(self):
         with tempfile.TemporaryDirectory() as temp:
             lp, ap = Path(temp) / 'game.log', Path(temp) / 'draw.bin'

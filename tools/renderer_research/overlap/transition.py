@@ -10,6 +10,7 @@ RECORD = re.compile(r'(?<!\w)R4LENSTRACE\s+(.*)')
 UINT = re.compile(r'\d+\Z')
 
 
+# Collects transition records from log lines.
 def analyze(lines):
     records = []
     for number, line in enumerate(lines, 1):
@@ -61,6 +62,7 @@ def analyze(lines):
             'sequence': sequence, 'records': records}
 
 
+# CLI: prints the transition records of one log as JSON.
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('log', type=Path)

@@ -8,6 +8,7 @@ import candidates
 import freeze
 
 
+# Encodes the opaque static scope's slots with candidate bounds.
 def encode(data, reference, draws, view):
     camera = data['views'][view]
     slots = next(row['slots'] for row in camera['scopes']
@@ -29,6 +30,7 @@ def encode(data, reference, draws, view):
     return ('\n'.join(lines) + '\n').encode('ascii')
 
 
+# CLI: encodes slots from one log into the output file.
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('log', type=Path)

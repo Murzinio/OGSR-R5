@@ -12,6 +12,7 @@ import snapshot
 FALLBACKS = {'dynamic', 'instanced', 'missing', 'unsupported', 'nonindexed'}
 
 
+# Checks twin fallbacks against the attachment ledger scopes.
 def analyze(lines, mode='ordered', *, caster_test=None):
     lines = list(lines)
     ledger = attachments.analyze(lines, mode)
@@ -85,6 +86,7 @@ def analyze(lines, mode='ordered', *, caster_test=None):
     return {**ledger, 'twins': rows}
 
 
+# CLI: validates one twin capture log.
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('log', type=Path)

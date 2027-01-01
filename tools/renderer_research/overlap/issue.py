@@ -9,11 +9,14 @@ import r4_draw
 import snapshot
 
 
+# SHA-256 of the canonical JSON of entries.
 def digest(entries):
     data = json.dumps(entries, separators=(',', ':'), ensure_ascii=True).encode('ascii')
     return hashlib.sha256(data).hexdigest()
 
 
+# Builds the issue ledger in legacy/ordered mode; R4ATTACH lines are
+# excluded from the issue stream.
 def analyze(lines, mode):
     if mode not in ('legacy', 'ordered'):
         raise ValueError('invalid issue mode')
@@ -88,6 +91,7 @@ def analyze(lines, mode):
     return {'frame': baseline['frame'], 'mode': mode, 'views': views, 'scopes': rows}
 
 
+# CLI: builds the issue ledger for one log.
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('log', type=Path)

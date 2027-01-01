@@ -2,7 +2,10 @@ import unittest
 from indirect_report import verify_commands
 
 
+# Indirect draw command tests.
 class Commands(unittest.TestCase):
+    # Two draws (count 8, start 2, base -1) produce the exact header and
+    # row lines.
     def test_commands(self):
         draws = [dict(frame=20, ordinal=i, object=i+10, issue_args=dict(count=8, start=2, base=-1)) for i in range(2)]
         header = 'indirect draws=2 frame=20'

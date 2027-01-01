@@ -5,6 +5,7 @@ import sys
 import coverage_range
 
 
+# Checks indirect draw commands against the expected sequence.
 def verify_commands(text, draws, skip):
     if not draws:
         raise ValueError('empty draw sequence')
@@ -19,6 +20,7 @@ def verify_commands(text, draws, skip):
         raise ValueError('indirect arguments or counts do not match the issue ledger')
 
 
+# Verifies the coverage report and every prefix draw-count file.
 def verify(prefix):
     report = coverage_range.verify(prefix)
     draws = json.loads(Path(f'{prefix}.json').read_text())['draws']

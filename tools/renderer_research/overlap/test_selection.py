@@ -10,7 +10,9 @@ import selection
 from test_issue import issue_fixture
 
 
+# Selection reconstruction tests.
 class SelectionTests(unittest.TestCase):
+    # Both modes replay exactly; shadow-only candidates contain leaf 9.
     def test_replay_and_shadow_only(self):
         for mode in ('legacy', 'ordered'):
             model = selection.reconstruct(issue_fixture(mode).splitlines(), mode)
@@ -19,6 +21,7 @@ class SelectionTests(unittest.TestCase):
             self.assertEqual(selection.analyze(issue_fixture(mode).splitlines(), mode)['shadow_only_candidates'], 1)
             self.assertEqual(len(model['selections']), 10)
 
+    # Omissions, reordering and stale history are detected.
     def test_detects_omissions_order_and_stale_history(self):
         model = selection.reconstruct(issue_fixture().splitlines(), 'legacy')
         cases = []
@@ -38,6 +41,7 @@ class SelectionTests(unittest.TestCase):
             with self.subTest(case=cases.index(bad)), self.assertRaises(ValueError):
                 selection.verify(bad)
 
+    # Projection is view-specific while history stays shared.
     def test_view_specific_projection_and_shared_history(self):
         log = issue_fixture()
         marker = '* R4DRAW scope main static'
@@ -56,6 +60,7 @@ class SelectionTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             selection.verify(bad)
 
+    # CLI validates; a non-log input file exits nonzero.
     def test_cli_and_invalid_input(self):
         with tempfile.TemporaryDirectory() as temp:
             path = Path(temp) / 'log'
@@ -69,6 +74,7 @@ class SelectionTests(unittest.TestCase):
             self.assertNotEqual(result.returncode, 0)
             self.assertFalse(result.stdout)
 
+    # Available GA captures (when present locally) reconstruct cleanly.
     def test_available_ga_captures(self):
         root = Path('E:/Build/r4-p2-ordered-32347e706')
         found = False

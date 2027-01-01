@@ -8,6 +8,7 @@ IDENTITY = ' '.join('3f800000' if i % 5 == 0 else '00000000' for i in range(16))
 BOX = '* R4BOX 1 00000000 00000000 00000000 3f800000 3f800000 3f800000'
 
 
+# Issue fixture plus BOX bounds on draws and trimmed matrices.
 def fixture():
     lines = []
     for line in issue_fixture().splitlines():
@@ -19,7 +20,9 @@ def fixture():
     return lines
 
 
+# Candidate freezing tests.
 class CandidateTests(unittest.TestCase):
+    # A duplicate leaf preserves passes/fallbacks; pip oracle sees leaf 1.
     def test_duplicate_leaf_preserves_passes_and_fallbacks(self):
         data, oracle = candidates.freeze(fixture())
         self.assertEqual(len(data['candidates']), 1)
@@ -29,6 +32,8 @@ class CandidateTests(unittest.TestCase):
         self.assertEqual(static['slots'][2], {'fallback': 'unavailable'})
         self.assertEqual(dynamic['slots'], [{'fallback': 'dynamic_object'}])
 
+    # Changing a submission matrix word (41200000) does not change the
+    # geometry oracle.
     def test_geometry_independent_of_submission(self):
         lines = fixture()
         start = next(i for i, line in enumerate(lines) if 'scope main static' in line)
@@ -41,12 +46,14 @@ class CandidateTests(unittest.TestCase):
         self.assertEqual(oracle['main']['rejected_submissions'], [1])
         self.assertEqual(oracle['pip']['visible'], [1])
 
+    # Empty, duplicated, renumbered and corrupted BOX lines raise.
     def test_reject_bad_bounds(self):
         for replacement in ['', BOX + '\n' + BOX, BOX.replace('BOX 1', 'BOX 2'),
                             BOX[:-8] + '40000000', BOX[:-8] + 'ffffffff', BOX[:-1]]:
             with self.subTest(replacement=replacement), self.assertRaises(ValueError):
                 candidates.freeze('\n'.join(fixture()).replace(BOX, replacement, 1).splitlines())
 
+    # Camera matrices W/V/P with 40000000 (inconsistent) raise.
     def test_inconsistent_camera_and_nonstatic_world(self):
         for name in ('W', 'V', 'P'):
             line = 'R4SNAP matrix ' + name + ' ' + IDENTITY
@@ -55,6 +62,7 @@ class CandidateTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 candidates.freeze(lines)
 
+    # Packed geometry has no submission bits: R5VS header and trailer.
     def test_geometry_has_no_submission_bits(self):
         import struct
         data, _ = candidates.freeze(fixture())
@@ -64,6 +72,7 @@ class CandidateTests(unittest.TestCase):
         data['views']['main']['scopes'].clear()
         self.assertEqual(candidates.geometry(data), raw)
 
+    # Geometry cross-check passes, then fails on truncated bytes.
     def test_packed_geometry_cross_check(self):
         import struct
         data, oracle = candidates.freeze(fixture())

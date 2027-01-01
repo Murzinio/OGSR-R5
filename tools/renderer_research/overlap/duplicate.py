@@ -16,6 +16,7 @@ AGE_VARIANTS = ('live', 'early', 'live2', 'ps', 'live3', 't0', 't1', 't2', 't3',
 SPLIT_CONTROLS = ('live', 'live2', 'live3', 'live4')
 
 
+# Validates duplicate/probe evidence in live/skip/probe/split/age mode.
 def analyze(lines, archive, source, lens, mode):
     if mode not in ('live', 'skip', 'probe', 'split', 'age'):
         raise ValueError('invalid mode')
@@ -89,6 +90,7 @@ def analyze(lines, archive, source, lens, mode):
     return result
 
 
+# CLI: validates one linked-lens capture against its archive.
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('log', type=Path)
