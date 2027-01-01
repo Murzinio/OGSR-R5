@@ -23,6 +23,7 @@ W, H = 4, 3
 FRAMES = [5, 9]
 
 
+# Deterministic pseudo-random raw bytes for one format (finite floats only).
 def rng_bytes(fmt, seed):
     r = np.random.default_rng(seed)
     n = W * H
@@ -58,6 +59,7 @@ TARGETS = [
 NA = ("pip", "gbuffer", "velocity")
 
 
+# One TAA jitter record (mode taa, phase 3.0 by default).
 def taa(mode="taa", phase=3.0):
     return {"aa_mode": mode, "jitter_valid": True, "jitter_px": [0.25, -0.25], "jitter_ndc": [0.01, -0.02], "jitter_phase": phase}
 
@@ -93,6 +95,7 @@ def write_dump(d, seed=1, mutate=None):
             m.write((r if isinstance(r, str) else json.dumps(r)) + "\n")
 
 
+# Default expectation: all TARGETS plus the velocity NA target.
 def expectation():
     t = [{"view": v, "stage": s, "role": r, "format": fm} for v, s, r, fm in TARGETS]
     t.append({"view": NA[0], "stage": NA[1], "role": NA[2], "not_applicable": "velocity_unbound_pip"})
@@ -118,19 +121,24 @@ def full_tolerances(bound=0.0):
             for v, s, r, fm in TARGETS}
 
 
+# First non-error record for one frame/role (and view when given).
 def find(lines, f, role, view=None):
     return next(r for r in lines if isinstance(r, dict) and r.get("kind") != "error" and r.get("play_frame") == f
                 and r.get("role") == role and (view is None or r.get("view") == view))
 
 
+# Temp-dir pair runner shared by the attachment test classes.
 class Base(unittest.TestCase):
+    # Create the temp root for one test.
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.root = Path(self.tmp.name)
 
+    # Remove the temp root.
     def tearDown(self):
         self.tmp.cleanup()
 
+    # Write both dump dirs (with mutations) and compare them.
     def run_pair(self, mut_a=None, mut_b=None, seed_b=1, expect=None, **kw):
         for n in ("a", "b"):
             shutil.rmtree(self.root / n, ignore_errors=True)
@@ -139,19 +147,24 @@ class Base(unittest.TestCase):
         ex = ac.load_expectation(self._expect_file(expect or expectation()))
         return ac.compare(self.root / "a", self.root / "b", ex, **kw)
 
+    # Write one expectation object to expect.json; returns its path.
     def _expect_file(self, ex):
         p = self.root / "expect.json"
         p.write_text(json.dumps(ex))
         return p
 
+    # Failure codes of one report as a set.
     def codes(self, rep):
         return {f["code"] for f in rep["failures"]}
 
 
+# Identical pairs: measured, raw-identical, zero error on every format.
 class Identity(Base):
+    # fnv1a64 of 'a' equals the known FNV-1a64 test vector.
     def test_fnv_vector(self):
         self.assertEqual(ac.fnv1a64(b"a"), 0xAF63DC4C8601EC8C)
 
+    # Identical dumps measure with zero max_abs on all targets and formats.
     def test_identity_all_formats(self):
         rep = self.run_pair()
         self.assertEqual(rep["failures"], [])
@@ -171,7 +184,9 @@ class Identity(Base):
         d = next(t for t in rep["targets"] if t["target"] == "f5/main/gbuffer/depth")
         self.assertEqual(set(d["groups"]), {"depth", "stencil"})
 
+    # One code step at pixel 0/r gives max_abs 1/255 on f5/main/gbuffer/color.
     def test_known_difference_rgba8(self):
+        # Apply this case's one-byte mutation and refresh the record FNV.
         def corrupt(lines, files):
             name = find(lines, 5, "color")["file"]
             b = bytearray(files[name])
@@ -191,7 +206,9 @@ class Identity(Base):
         self.assertAlmostEqual(a["mae"], (1 / 255.0) / (W * H * 4))
         self.assertEqual(a["max_abs_at"], {"x": 0, "y": 0, "component": "r"})
 
+    # Stencil bit flips measure; X24 padding byte flips stay out of metrics.
     def test_depth_stencil_split_and_padding(self):
+        # Apply this case's one-byte mutation and refresh the record FNV.
         def corrupt(lines, files):
             rec = find(lines, 5, "depth32")
             b = bytearray(files[rec["file"]])
@@ -210,7 +227,9 @@ class Identity(Base):
         self.assertEqual((nn["name"], nn["pixels_differing"], nn["excluded_from_metrics"]), ("padding_bits_8_31", 2, True))
         self.assertTrue(nn["rationale"])
 
+    # Phase 4.0/px [0.5,0.5] on B reports delta 1.0 without failing.
     def test_jitter_phase_reported_not_failed(self):
+        # Set this case's jitter mutation on the dump records.
         def phase(lines, files):
             for r in lines:
                 if isinstance(r, dict) and r.get("kind") == "dump":
@@ -224,14 +243,18 @@ class Identity(Base):
         self.assertEqual(t["jitter_px"]["delta_b_minus_a"], [0.25, 0.75])
         self.assertTrue(any(w["code"] == "jitter_phase_differs" for w in rep["warnings"]))
 
+    # Phase 7.0 under require_same_phase fails jitter_phase_differs, status invalid.
     def test_require_same_phase(self):
+        # Set this case's jitter mutation on the dump records.
         def phase(lines, files):
             find(lines, 5, "color")["taa"]["jitter_phase"] = 7.0
         rep = self.run_pair(mut_b=phase, require_same_phase=True)
         self.assertEqual(rep["status"], "invalid")
         self.assertIn("jitter_phase_differs", self.codes(rep))
 
+    # A caller max_abs bound of 1/255 gates a 4-code difference.
     def test_gate_only_with_caller_bounds(self):
+        # Apply this case's one-byte mutation and refresh the record FNV.
         def corrupt(lines, files):
             rec = find(lines, 5, "color")
             b = bytearray(files[rec["file"]])
@@ -251,10 +274,13 @@ class Identity(Base):
         self.assertFalse(rep["parity_claimed"])
 
 
+# Full-gate mode: complete tolerance coverage required, no partial pass.
 class FullGate(Base):
+    # Run one pair under require_full_gate with the given tolerances.
     def run_full(self, tol, mut_b=None, **kw):
         return self.run_pair(mut_b=mut_b, tolerances=tol, require_full_gate=True, **kw)
 
+    # Zero bounds plus raw-identical on identical dumps pass the full gate.
     def test_full_passes_identical_with_zero_bounds(self):
         tol = full_tolerances(0.0)
         tol["main/gbuffer/color"]["require_raw_identical"] = True
@@ -268,11 +294,13 @@ class FullGate(Base):
         for t in rep["targets"]:
             self.assertEqual(t["gate"]["status"], "evaluated")
 
+    # Full gate without tolerances fails full_gate_invalid.
     def test_full_requires_tolerances(self):
         rep = self.run_full(None)
         self.assertEqual(rep["status"], "gate_failed")
         self.assertIn("full_gate_invalid", self.codes(rep))
 
+    # Missing pip target and bonus/velocity/short keys fail full_gate_incomplete.
     def test_full_rejects_missing_and_extra_target_keys(self):
         tol = full_tolerances()
         del tol["pip/pip_out/scope_color"]
@@ -287,6 +315,7 @@ class FullGate(Base):
             self.assertEqual(rep["status"], "gate_failed", extra)
             self.assertIn("full_gate_incomplete", self.codes(rep), extra)
 
+    # Deleting stencil or adding a depth group fails full_gate_incomplete.
     def test_full_rejects_missing_and_extra_groups(self):
         tol = full_tolerances()
         del tol["main/gbuffer/depth"]["groups"]["stencil"]
@@ -300,6 +329,7 @@ class FullGate(Base):
         self.assertEqual(rep["status"], "gate_failed")
         self.assertIn("full_gate_incomplete", self.codes(rep))
 
+    # Dropping p99 from an exact target fails full_gate_invalid.
     def test_full_requires_all_four_metrics_even_for_exact_targets(self):
         tol = full_tolerances()
         tol["main/gbuffer/color"]["require_raw_identical"] = True
@@ -308,31 +338,41 @@ class FullGate(Base):
         self.assertEqual(rep["status"], "gate_failed")
         self.assertIn("full_gate_invalid", self.codes(rep))
 
+    # Empty/extra/nonfinite/negative/bool bounds each fail the full gate.
     def test_full_rejects_empty_extra_and_nonfinite_bounds(self):
+        # Empty the color bounds of the main color target.
         def empty_bound(t):
             t["main/gbuffer/color"]["groups"]["color"] = {}
 
+        # Empty the groups of the main color target.
         def empty_groups(t):
             t["main/gbuffer/color"]["groups"] = {}
 
+        # Reduce the main color target to require_raw_identical only.
         def exact_only(t):
             t["main/gbuffer/color"] = {"require_raw_identical": True}
 
+        # Add an rms metric the gate does not know.
         def extra_metric(t):
             t["main/gbuffer/color"]["groups"]["color"]["rms"] = 1.0
 
+        # Add a surprise key to the main color entry.
         def extra_entry_key(t):
             t["main/gbuffer/color"]["surprise"] = True
 
+        # Set the mae bound to +inf.
         def inf_bound(t):
             t["main/gbuffer/color"]["groups"]["color"]["mae"] = float("inf")
 
+        # Set the mae bound to NaN.
         def nan_bound(t):
             t["main/gbuffer/color"]["groups"]["color"]["mae"] = float("nan")
 
+        # Set the mae bound to -1.0.
         def negative_bound(t):
             t["main/gbuffer/color"]["groups"]["color"]["mae"] = -1.0
 
+        # Set the mae bound to True (bool is not a number).
         def bool_bound(t):
             t["main/gbuffer/color"]["groups"]["color"]["mae"] = True
 
@@ -347,12 +387,15 @@ class FullGate(Base):
             self.assertEqual(rep["status"], "gate_failed", name)
             self.assertIn("full_gate_invalid", self.codes(rep), name)
 
+    # Full gate with thr=0.5 fails full_gate_invalid (exact counting required).
     def test_full_requires_zero_change_threshold(self):
         rep = self.run_full(full_tolerances(), thr=0.5)
         self.assertEqual(rep["status"], "gate_failed")
         self.assertIn("full_gate_invalid", self.codes(rep))
 
+    # Phase 7.0 fails under the full gate's forced same-phase rule.
     def test_full_forces_same_phase(self):
+        # Set this case's jitter mutation on the dump records.
         def phase(lines, files):
             find(lines, 5, "color")["taa"]["jitter_phase"] = 7.0
         rep = self.run_full(full_tolerances(), mut_b=phase)
@@ -360,7 +403,9 @@ class FullGate(Base):
         self.assertIn("jitter_phase_differs", self.codes(rep))
         self.assertTrue(rep["inputs"]["require_same_phase"])
 
+    # One differing byte under zero bounds is gate_failed, never partial.
     def test_full_metric_exceeded_is_gate_failed_not_partial_pass(self):
+        # Apply this case's one-byte mutation and refresh the record FNV.
         def corrupt(lines, files):
             rec = find(lines, 5, "color")
             b = bytearray(files[rec["file"]])
@@ -371,6 +416,7 @@ class FullGate(Base):
         self.assertEqual(rep["status"], "gate_failed")
         self.assertIn("tolerance_exceeded", self.codes(rep))
 
+    # Default mode still gates partially with a single-metric tolerance.
     def test_partial_default_unchanged(self):
         # Without require_full_gate a single-target/single-metric tolerance still gates partially.
         tol = {"main/gbuffer/color": {"groups": {"color": {"max_abs": 1.0}}}}
@@ -379,14 +425,19 @@ class FullGate(Base):
         self.assertFalse(rep["inputs"]["require_full_gate"])
 
 
+# Structural mutations must fail with their specific codes.
 class Negative(Base):
+    # Removing the f9 position record fails missing_record on either side.
     def test_missing_record_a_and_b(self):
+        # Remove this case's one record.
         def drop(lines, files):
             lines.remove(find(lines, 9, "position"))
         self.assertIn("missing_record", self.codes(self.run_pair(mut_b=drop)))
         self.assertIn("missing_record", self.codes(self.run_pair(mut_a=drop)))
 
+    # A bonus role record fails extra_record.
     def test_extra_record(self):
+        # Add this case's extra record or stray file.
         def add(lines, files):
             r = copy.deepcopy(find(lines, 5, "color"))
             r["role"] = "bonus"
@@ -396,21 +447,27 @@ class Negative(Base):
             lines.append(r)
         self.assertIn("extra_record", self.codes(self.run_pair(mut_b=add)))
 
+    # A stray.raw in the dump dir fails extra_file.
     def test_extra_file(self):
+        # Add this case's extra record or stray file.
         def add(lines, files):
             files["stray.raw"] = b"x"
         self.assertIn("extra_file", self.codes(self.run_pair(mut_b=add)))
 
+    # Duplicating the f5 color record fails duplicate_record.
     def test_duplicate(self):
+        # Duplicate the f5 color record.
         def dup(lines, files):
             lines.append(copy.deepcopy(find(lines, 5, "color")))
         self.assertIn("duplicate_record", self.codes(self.run_pair(mut_a=dup)))
 
+    # Expecting r16_float and swapping velocity to it fail wrong_format.
     def test_wrong_format_vs_expectation_and_between_sides(self):
         ex = expectation()
         ex["targets"][0]["format"] = "r16_float"
         self.assertIn("wrong_format", self.codes(self.run_pair(expect=ex)))
 
+        # Rewrite velocity as r16_float with matching size and FNV.
         def swap(lines, files):
             r = find(lines, 5, "velocity")
             r.update({"format": "r16_float", "bytes_per_pixel": 2, "components": 1, "component_bits": "16", "byte_size": W * H * 2})
@@ -422,12 +479,16 @@ class Negative(Base):
             t.pop("format", None)
         self.assertIn("wrong_format", self.codes(self.run_pair(mut_b=swap, expect=ex)))
 
+    # bytes_per_pixel 8 on an rgba8 record fails dump_record_invalid.
     def test_inconsistent_format_fields(self):
+        # Corrupt one format field of the f5 color record.
         def bad(lines, files):
             find(lines, 5, "color")["bytes_per_pixel"] = 8
         self.assertIn("dump_record_invalid", self.codes(self.run_pair(mut_b=bad)))
 
+    # Replacing a dump with a byte_budget error fails unexpected_error.
     def test_unexpected_error_record(self):
+        # Replace this case's dump/NA record with an error record.
         def err(lines, files):
             lines.remove(find(lines, 5, "color"))
             lines.append({"kind": "error", "play_frame": 5, "view": "main", "stage": "gbuffer", "role": "color",
@@ -435,16 +496,21 @@ class Negative(Base):
         c = self.codes(self.run_pair(mut_b=err))
         self.assertIn("unexpected_error", c)
 
+    # NA reason 'map' on the pip error fails unexpected_error.
     def test_other_pip_error_not_accepted_as_na(self):
+        # Replace this case's dump/NA record with an error record.
         def err(lines, files):
             next(r for r in lines if r.get("kind") == "error" and r["play_frame"] == 5)["reason"] = "map"
         self.assertIn("unexpected_error", self.codes(self.run_pair(mut_b=err)))
 
+    # Dropping the NA error fails missing_record; dumping it fails not_applicable_has_dump.
     def test_na_missing_or_dumped(self):
+        # Remove this case's one record.
         def drop(lines, files):
             lines.remove(next(r for r in lines if r.get("kind") == "error" and r["play_frame"] == 5))
         self.assertIn("missing_record", self.codes(self.run_pair(mut_b=drop)))
 
+        # Turn the NA pip velocity target into a real dump record.
         def dump(lines, files):
             r = copy.deepcopy(find(lines, 5, "color"))
             r["view"], r["stage"], r["role"] = "pip", "gbuffer", "velocity"
@@ -455,6 +521,7 @@ class Negative(Base):
         # the error record already owns the key, so the dump is a duplicate; either code is a failure
         self.assertTrue({"duplicate_record", "not_applicable_has_dump"} & self.codes(self.run_pair(mut_b=dump)))
 
+    # NA reason 'map' or a main-view NA target raises ExpectError.
     def test_na_reason_must_be_the_specific_one(self):
         ex = expectation()
         ex["targets"][-1]["not_applicable"] = "map"
@@ -465,17 +532,21 @@ class Negative(Base):
         with self.assertRaises(ac.ExpectError):
             ac.load_expectation(self._expect_file(ex))
 
+    # Last-byte file cut fails file_truncated; cut manifest JSON fails manifest_bad_json.
     def test_truncated_file_and_manifest(self):
+        # Cut the last byte of the f5 color raw file.
         def trunc(lines, files):
             n = find(lines, 5, "color")["file"]
             files[n] = files[n][:-1]
         self.assertIn("file_truncated", self.codes(self.run_pair(mut_b=trunc)))
 
+        # Cut the last manifest line's JSON short.
         def cut(lines, files):
             lines[-1] = json.dumps(lines[-1])[:-10]
         c = self.codes(self.run_pair(mut_b=cut))
         self.assertIn("manifest_bad_json", c)
 
+    # Stripping the manifest's final newline fails manifest_truncated.
     def test_manifest_without_final_newline(self):
         write_dump(self.root / "a", 1)
         write_dump(self.root / "b", 1)
@@ -484,7 +555,9 @@ class Negative(Base):
         ex = ac.load_expectation(self._expect_file(expectation()))
         self.assertIn("manifest_truncated", self.codes(ac.compare(self.root / "a", self.root / "b", ex)))
 
+    # Byte 2 flip fails fnv_mismatch; check_fnv=False measures instead.
     def test_fnv_corruption_detected_unless_skipped(self):
+        # Flip byte 2 of the f9 color file without refreshing its FNV.
         def flip(lines, files):
             n = find(lines, 9, "color")["file"]
             b = bytearray(files[n])
@@ -495,8 +568,10 @@ class Negative(Base):
         self.assertEqual(rep["status"], "measured")
         self.assertFalse(rep["inputs"]["fnv_checked"])
 
+    # NaN/+inf/-inf half patterns (0x7E00/0x7C00/0xFC00) fail nonfinite_float.
     def test_nonfinite_float16(self):
         for bits in (0x7E00, 0x7C00, 0xFC00):  # NaN, +inf, -inf
+            # Write one nonfinite half pattern into the position file.
             def nan(lines, files, bits=bits):
                 r = find(lines, 5, "position")
                 b = bytearray(files[r["file"]])
@@ -508,7 +583,9 @@ class Negative(Base):
             t = next(t for t in rep["targets"] if t["target"] == "f5/main/gbuffer/position")
             self.assertIsNone(t["groups"])
 
+    # R11 inf and float32 NaN patterns fail nonfinite_float.
     def test_nonfinite_r11g11b10_float32_depth(self):
+        # Write an exponent-31 R11 pattern into aa_output.
         def inf11(lines, files):
             r = find(lines, 5, "aa_output")
             b = bytearray(files[r["file"]])
@@ -517,6 +594,7 @@ class Negative(Base):
             r["fnv1a64"] = f"{ac.fnv1a64(bytes(b)):016x}"
         self.assertIn("nonfinite_float", self.codes(self.run_pair(mut_b=inf11)))
 
+        # Write a 0x7FC00000 NaN into the depth32 file.
         def nan32(lines, files):
             r = find(lines, 5, "depth32")
             b = bytearray(files[r["file"]])
@@ -525,26 +603,34 @@ class Negative(Base):
             r["fnv1a64"] = f"{ac.fnv1a64(bytes(b)):016x}"
         self.assertIn("nonfinite_float", self.codes(self.run_pair(mut_b=nan32)))
 
+    # NaN literal and duplicate JSON keys fail manifest_bad_json.
     def test_nan_literal_and_duplicate_key_in_manifest(self):
+        # Append a NaN-literal error record line.
         def lit(lines, files):
             lines.append('{"kind":"error","play_frame":NaN}')
         self.assertIn("manifest_bad_json", self.codes(self.run_pair(mut_b=lit)))
 
+        # Append a duplicate-kind dump record line.
         def dupkey(lines, files):
             lines.append('{"kind":"dump","kind":"dump"}')
         self.assertIn("manifest_bad_json", self.codes(self.run_pair(mut_b=dupkey)))
 
+    # jitter_phase 1e999 (Infinity in JSON) fails manifest_bad_json.
     def test_nonfinite_jitter(self):
+        # Set jitter_phase to 1e999 on the f5 color record.
         def jit(lines, files):
             find(lines, 5, "color")["taa"]["jitter_phase"] = 1e999   # serialised as Infinity
         self.assertIn("manifest_bad_json", self.codes(self.run_pair(mut_b=jit)))
 
+    # ../, drive, subdir and ..-suffix file names fail dump_record_invalid.
     def test_path_escape(self):
         for bad in ("../evil.raw", "C:/evil.raw", "sub/x.raw", "f5_main_00_gbuffer_color.raw/../../x"):
+            # Point the f5 color record at this case's escaping path.
             def esc(lines, files, bad=bad):
                 find(lines, 5, "color")["file"] = bad
             self.assertIn("dump_record_invalid", self.codes(self.run_pair(mut_b=esc)), bad)
 
+    # A raw file replaced by an outside symlink fails path_outside_dir.
     @unittest.skipUnless(hasattr(os, "symlink"), "no symlink")
     def test_symlink_raw_rejected(self):
         write_dump(self.root / "a", 1)
@@ -560,43 +646,56 @@ class Negative(Base):
         ex = ac.load_expectation(self._expect_file(expectation()))
         self.assertIn("path_outside_dir", self.codes(ac.compare(self.root / "a", self.root / "b", ex)))
 
+    # dlss mode, reset 1 and render_size+1 fail their incompatible codes.
     def test_incompatible_aa_reset_size(self):
+        # Set aa_mode dlss on the f5 color record.
         def aa(lines, files):
             find(lines, 5, "color")["taa"]["aa_mode"] = "dlss"
         self.assertIn("incompatible_aa", self.codes(self.run_pair(mut_b=aa)))
 
+        # Set history_reset_pending 1 on the f5 color record.
         def reset(lines, files):
             find(lines, 5, "color")["history_reset_pending"] = 1
         self.assertIn("incompatible_reset_state", self.codes(self.run_pair(mut_b=reset)))
 
+        # Grow render_size width by one on the f5 color record.
         def size(lines, files):
             find(lines, 5, "color")["render_size"] = [W + 1, H]
         self.assertIn("incompatible_size", self.codes(self.run_pair(mut_b=size)))
 
+        # Set aa_mode 'unknown' on the f5 color record.
         def unknown(lines, files):
             find(lines, 5, "color")["taa"]["aa_mode"] = "unknown"
         self.assertIn("dump_record_invalid", self.codes(self.run_pair(mut_b=unknown)))
 
+    # Header frames [5] fails frame_list_mismatch; dropping frame 9 fails missing_record.
     def test_frame_list_mismatch_and_missing_frames(self):
+        # Replace the header frame list with [5].
         def frames(lines, files):
             lines[0]["frames"] = [5]
         self.assertIn("frame_list_mismatch", self.codes(self.run_pair(mut_b=frames)))
 
+        # Remove every frame-9 record.
         def drop_frame(lines, files):
             for r in [r for r in lines if isinstance(r, dict) and r.get("play_frame") == 9]:
                 lines.remove(r)
         self.assertIn("missing_record", self.codes(self.run_pair(mut_b=drop_frame)))
 
+    # A surprise record key fails dump_record_invalid; a second header fails manifest_extra_header.
     def test_extra_key_and_second_header(self):
+        # Add a surprise key to the f5 color record.
         def key(lines, files):
             find(lines, 5, "color")["surprise"] = 1
         self.assertIn("dump_record_invalid", self.codes(self.run_pair(mut_b=key)))
 
+        # Insert a copy of the run header at line 3.
         def hdr(lines, files):
             lines.insert(3, copy.deepcopy(lines[0]))
         self.assertIn("manifest_extra_header", self.codes(self.run_pair(mut_b=hdr)))
 
+    # seq 7 with renamed file fails seq_mismatch.
     def test_seq_mismatch(self):
+        # Renumber the f5 color record and file from 00 to 07.
         def seq(lines, files):
             r = find(lines, 5, "color")
             r["seq"] = 7
@@ -604,7 +703,9 @@ class Negative(Base):
             r["file"] = r["file"].replace("_00_", "_07_")
         self.assertIn("seq_mismatch", self.codes(self.run_pair(mut_b=seq)))
 
+    # array_slice0 fails unless the target allows it; allowed passes clean.
     def test_array_slice0_rejected_unless_allowed(self):
+        # Set array_slice0 on the f5 color record.
         def arr(lines, files):
             find(lines, 5, "color")["array_slice0"] = True
         self.assertIn("array_slice0", self.codes(self.run_pair(mut_a=arr, mut_b=arr)))
@@ -613,6 +714,7 @@ class Negative(Base):
         rep = self.run_pair(mut_a=arr, mut_b=arr, expect=ex)
         self.assertEqual(rep["failures"], [])
 
+    # Target frames [99] and a duplicated target raise ExpectError.
     def test_bad_expectation(self):
         ex = expectation()
         ex["targets"][0]["frames"] = [99]
@@ -623,17 +725,21 @@ class Negative(Base):
         with self.assertRaises(ac.ExpectError):
             ac.load_expectation(self._expect_file(ex))
 
+    # Comparing against a nonexistent dir fails dir_missing.
     def test_missing_dir(self):
         write_dump(self.root / "a", 1)
         ex = ac.load_expectation(self._expect_file(expectation()))
         self.assertIn("dir_missing", self.codes(ac.compare(self.root / "a", self.root / "nope", ex)))
 
 
+# Command-line exit codes and report shape.
 class Cli(Base):
+    # Run attachment_compare.py on the prepared pair; returns the process.
     def _run(self, *extra):
         return subprocess.run([sys.executable, "-B", str(Path(ac.__file__)), "--a", str(self.root / "a"), "--b", str(self.root / "b"),
                                "--expect", str(self.root / "expect.json"), *extra], capture_output=True, text=True)
 
+    # CLI: 0/measured on identical dumps, 1 after truncating one raw file.
     def test_exit_codes(self):
         write_dump(self.root / "a", 1)
         write_dump(self.root / "b", 1)
@@ -651,6 +757,7 @@ class Cli(Base):
         bad.write_text("{}")
         self.assertEqual(self._run().returncode, 2)
 
+    # CLI full gate passes with complete zero-bound tolerances.
     def test_require_full_gate_cli(self):
         write_dump(self.root / "a", 1)
         write_dump(self.root / "b", 1)

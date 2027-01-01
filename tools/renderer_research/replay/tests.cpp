@@ -1,10 +1,14 @@
+// Replay decode checks on the example fixture, including stale-history
+// and ambiguous-identity rejections.
 #include "replay.h"
 #include <algorithm>
 #include <fstream>
 #include <iostream>
 #include <stdexcept>
 
+// Throw with the message when one replay expectation fails.
 void require(bool ok, const char* message) { if(!ok) throw std::runtime_error(message); }
+// Decode/metadata on the example; stale, ambiguous and missing history rejected.
 int main() {
     try {
         std::ifstream input(FIXTURE_EXAMPLE); require(bool(input), "open example");

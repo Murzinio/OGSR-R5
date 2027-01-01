@@ -19,9 +19,13 @@
 
 using Microsoft::WRL::ComPtr;
 namespace {
+// Throw with the text when one replay expectation fails.
 void require(bool ok, const char* text) { if (!ok) throw std::runtime_error(text); }
+// Throw with text + HRESULT when a D3D12 call failed.
 void check(HRESULT hr, const char* text) { if (FAILED(hr)) throw std::runtime_error(std::string(text) + " HRESULT " + std::to_string(static_cast<unsigned long>(hr))); }
+// RAII fence event handle.
 struct Event { HANDLE value = CreateEventW(nullptr, FALSE, FALSE, nullptr); ~Event() { if (value) CloseHandle(value); } };
+// Create one upload-heap buffer holding the given bytes.
 ComPtr<ID3D12Resource> buffer(ID3D12Device* device, const frozen::Bytes& data) {
     require(!data.empty() && data.size() <= UINT_MAX, "invalid geometry buffer size");
     D3D12_HEAP_PROPERTIES heap{}; heap.Type = D3D12_HEAP_TYPE_UPLOAD; heap.CreationNodeMask = heap.VisibleNodeMask = 1;
@@ -29,6 +33,7 @@ ComPtr<ID3D12Resource> buffer(ID3D12Device* device, const frozen::Bytes& data) {
     ComPtr<ID3D12Resource> result; check(device->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &desc, D3D12_RESOURCE_STATE_GENERIC_READ, nullptr, IID_PPV_ARGS(&result)), "create geometry buffer");
     void* mapped = nullptr; D3D12_RANGE read{0, 0}; check(result->Map(0, &read, &mapped), "map geometry buffer"); std::memcpy(mapped, data.data(), data.size()); result->Unmap(0, nullptr); return result;
 }
+// Require the draw's VB/IB/index-range geometry shape.
 void geometry(const frozen::Draw& d) {
     require(d.indexFormat == DXGI_FORMAT_R16_UINT || d.indexFormat == DXGI_FORMAT_R32_UINT, "invalid index format");
     const size_t unit = d.indexFormat == DXGI_FORMAT_R16_UINT ? 2 : 4;
@@ -53,11 +58,13 @@ D3D12_DEPTH_STENCIL_VIEW_DESC dsv(const frozen::Draw& d) {
     else if (d.dsv.ViewDimension == D3D11_DSV_DIMENSION_TEXTURE2DARRAY) { v.ViewDimension = D3D12_DSV_DIMENSION_TEXTURE2DARRAY; auto a = d.dsv.Texture2DArray; require(a.MipSlice < d.depthBefore.desc.MipLevels && a.ArraySize && a.FirstArraySlice < d.depthBefore.desc.ArraySize && a.ArraySize <= d.depthBefore.desc.ArraySize - a.FirstArraySlice, "invalid DSV array"); v.Texture2DArray.MipSlice = a.MipSlice; v.Texture2DArray.FirstArraySlice = a.FirstArraySlice; v.Texture2DArray.ArraySize = a.ArraySize; }
     else throw std::runtime_error("unsupported DSV dimension"); return v;
 }
+// Print stored debug messages; true when any error was stored.
 bool debug(ID3D12InfoQueue* q) {
     bool bad = false;
     for (UINT64 i = 0; i < q->GetNumStoredMessagesAllowedByRetrievalFilter(); ++i) { SIZE_T n = 0; check(q->GetMessage(i, nullptr, &n), "debug message size"); std::vector<char> storage(n); auto m = reinterpret_cast<D3D12_MESSAGE*>(storage.data()); check(q->GetMessage(i, m, &n), "debug message"); if (m->Severity <= D3D12_MESSAGE_SEVERITY_WARNING) { std::cerr << "D3D12 " << (m->Severity == D3D12_MESSAGE_SEVERITY_WARNING ? "warning: " : "error: ") << m->pDescription << '\n'; if (m->Severity != D3D12_MESSAGE_SEVERITY_WARNING) bad = true; } }
     return bad;
 }
+// Require the stationary-velocity profile shape of one draw.
 void stationaryProfile(const frozen::Draw& d) {
     require(d.view == 1 && d.ordinal != UINT_MAX && d.targets.size() == 4, "stationary velocity requires main opaque draw with four targets");
     require(d.viewport.TopLeftX == 0 && d.viewport.TopLeftY == 0 && d.viewport.Width == 2560 && d.viewport.Height == 1440 && d.viewport.MinDepth == 0 && d.viewport.MaxDepth == 1, "stationary velocity requires full viewport");
@@ -72,12 +79,14 @@ void stationaryProfile(const frozen::Draw& d) {
     }
     require(texture(d.depthBefore, DXGI_FORMAT_R24G8_TYPELESS) && texture(d.depthAfter, DXGI_FORMAT_R24G8_TYPELESS) && d.dsv.Format == DXGI_FORMAT_D24_UNORM_S8_UINT && d.dsv.ViewDimension == D3D11_DSV_DIMENSION_TEXTURE2D && d.dsv.Texture2D.MipSlice == 0 && d.dsv.Flags == 0, "stationary velocity depth profile mismatch");
 }
+// True when two captured textures agree (desc and bytes).
 bool sameTexture(const frozen::Texture& a, const frozen::Texture& b) {
     const auto& x = a.desc; const auto& y = b.desc;
     return x.Width == y.Width && x.Height == y.Height && x.MipLevels == y.MipLevels && x.ArraySize == y.ArraySize &&
         x.Format == y.Format && x.SampleDesc.Count == y.SampleDesc.Count && x.SampleDesc.Quality == y.SampleDesc.Quality &&
         x.Usage == y.Usage && x.BindFlags == y.BindFlags && x.CPUAccessFlags == y.CPUAccessFlags && x.MiscFlags == y.MiscFlags;
 }
+// True when two RTV descs agree field by field.
 bool sameRtv(const D3D11_RENDER_TARGET_VIEW_DESC& a, const D3D11_RENDER_TARGET_VIEW_DESC& b) {
     if (a.Format != b.Format || a.ViewDimension != b.ViewDimension) return false;
     if (a.ViewDimension == D3D11_RTV_DIMENSION_TEXTURE2D) return a.Texture2D.MipSlice == b.Texture2D.MipSlice;
@@ -85,6 +94,7 @@ bool sameRtv(const D3D11_RENDER_TARGET_VIEW_DESC& a, const D3D11_RENDER_TARGET_V
         a.Texture2DArray.FirstArraySlice == b.Texture2DArray.FirstArraySlice && a.Texture2DArray.ArraySize == b.Texture2DArray.ArraySize;
     return false;
 }
+// True when two DSV descs agree field by field.
 bool sameDsv(const D3D11_DEPTH_STENCIL_VIEW_DESC& a, const D3D11_DEPTH_STENCIL_VIEW_DESC& b) {
     if (a.Format != b.Format || a.ViewDimension != b.ViewDimension || a.Flags != b.Flags) return false;
     if (a.ViewDimension == D3D11_DSV_DIMENSION_TEXTURE2D) return a.Texture2D.MipSlice == b.Texture2D.MipSlice;
@@ -217,6 +227,7 @@ void run(const std::vector<frozen::Draw>& draws, bool skip, bool stationaryVeloc
     std::cout << "iterations completed=" << completed << "/" << repeat << " final fence=" << serial << '\n';
 }
 }
+// Replay captured draws on D3D12 (WARP default); exit 0 clean.
 int wmain(int argc, wchar_t** argv) {
     bool gbv = false, skip = false, history = false, stationaryVelocity = false, movingVelocity = false;
     bool valid = argc >= 2 && std::wstring(argv[1]).rfind(L"--", 0) != 0;

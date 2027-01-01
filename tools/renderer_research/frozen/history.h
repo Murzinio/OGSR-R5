@@ -1,3 +1,5 @@
+// Copy the current WVP matrix over WVP_old in a captured VS constant
+// buffer, located strictly through shader reflection.
 #pragma once
 
 #include "format.h"
@@ -9,6 +11,7 @@
 #include <stdexcept>
 
 namespace frozen {
+// Copy m_WVP over m_WVP_old in the VS constants; reflection-checked, must differ.
 inline void current_as_history(Draw& draw) {
     auto require = [](bool ok, const char* message) { if (!ok) throw std::runtime_error(message); };
     Microsoft::WRL::ComPtr<ID3D11ShaderReflection> reflection;

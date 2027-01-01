@@ -20,8 +20,11 @@
 #pragma comment(lib, "d3d11.lib")
 using Microsoft::WRL::ComPtr;
 namespace {
+// Throw with the message when one replay expectation fails.
 void require(bool ok, const char* message) { if (!ok) throw std::runtime_error(message); }
+// Throw with message + HRESULT when a D3D11 call failed.
 void check(HRESULT hr, const char* message) { if (FAILED(hr)) throw std::runtime_error(std::string(message) + " HRESULT " + std::to_string(static_cast<unsigned long>(hr))); }
+// Row layout of one texture level (BC blocks counted in 4x4 units).
 struct Layout { size_t row, rows, unit; bool bc; };
 Layout layout(DXGI_FORMAT f, UINT w, UINT h) {
     size_t bytes = 0; bool bc = false;
@@ -55,6 +58,7 @@ Layout layout(DXGI_FORMAT f, UINT w, UINT h) {
     require(columns <= UINT_MAX / bytes && rows <= SIZE_MAX / (columns*bytes), "texture size overflow");
     return {columns*bytes, rows, bytes, bc};
 }
+// Require a well-formed single-sample texture (format, mips, sizes).
 void validate(const frozen::Texture& t) {
     auto& d=t.desc;
     require(d.Width && d.Height && d.MipLevels && d.MipLevels <= 32 && d.ArraySize && d.SampleDesc.Count==1 && d.SampleDesc.Quality==0, "invalid or multisampled texture");
@@ -64,6 +68,7 @@ void validate(const frozen::Texture& t) {
         require(t.data[static_cast<size_t>(a)*d.MipLevels+m].size()==l.row*l.rows, "texture data length mismatch");
     }
 }
+// Create one D3D11 texture from captured bytes (immutable).
 ComPtr<ID3D11Texture2D> texture(ID3D11Device* d, const frozen::Texture& t, UINT bind) {
     validate(t); auto desc=t.desc;
     desc.Usage=D3D11_USAGE_DEFAULT; desc.BindFlags=bind; desc.CPUAccessFlags=0;
@@ -76,6 +81,7 @@ ComPtr<ID3D11Texture2D> texture(ID3D11Device* d, const frozen::Texture& t, UINT 
     }
     ComPtr<ID3D11Texture2D> out; check(d->CreateTexture2D(&desc,init.data(),&out),"CreateTexture2D"); return out;
 }
+// Create one immutable D3D11 buffer from captured bytes.
 ComPtr<ID3D11Buffer> buffer(ID3D11Device* d, const frozen::Bytes& bytes, UINT bind) {
     require(!bytes.empty() && bytes.size()<=UINT_MAX, "invalid buffer length");
     if (bind==D3D11_BIND_CONSTANT_BUFFER) require(bytes.size()%16==0 && bytes.size()<=D3D11_REQ_CONSTANT_BUFFER_ELEMENT_COUNT*16, "invalid constant buffer length");
@@ -83,11 +89,13 @@ ComPtr<ID3D11Buffer> buffer(ID3D11Device* d, const frozen::Bytes& bytes, UINT bi
     D3D11_SUBRESOURCE_DATA init{}; init.pSysMem=bytes.data(); ComPtr<ID3D11Buffer> out;
     check(d->CreateBuffer(&desc,&init,&out),"CreateBuffer"); return out;
 }
+// Bind one captured stage (shader, buffers, SRVs, samplers).
 void stage(ID3D11Device* d, ID3D11DeviceContext* c, const frozen::Stage& s, int which) {
     for (const auto& x:s.constants) { require(x.slot<D3D11_COMMONSHADER_CONSTANT_BUFFER_API_SLOT_COUNT,"constant slot out of range"); auto b=buffer(d,x.data,D3D11_BIND_CONSTANT_BUFFER); ID3D11Buffer* p=b.Get(); if(which==0)c->VSSetConstantBuffers(x.slot,1,&p); else if(which==1)c->PSSetConstantBuffers(x.slot,1,&p); else c->GSSetConstantBuffers(x.slot,1,&p); }
     for (const auto& x:s.resources) { require(x.slot<D3D11_COMMONSHADER_INPUT_RESOURCE_SLOT_COUNT,"resource slot out of range"); auto t=texture(d,x.texture,D3D11_BIND_SHADER_RESOURCE); ComPtr<ID3D11ShaderResourceView> v; check(d->CreateShaderResourceView(t.Get(),&x.view,&v),"CreateShaderResourceView"); ID3D11ShaderResourceView* p=v.Get(); if(which==0)c->VSSetShaderResources(x.slot,1,&p); else if(which==1)c->PSSetShaderResources(x.slot,1,&p); else c->GSSetShaderResources(x.slot,1,&p); }
     for (const auto& x:s.samplers) { require(x.slot<D3D11_COMMONSHADER_SAMPLER_SLOT_COUNT,"sampler slot out of range"); ComPtr<ID3D11SamplerState> v; check(d->CreateSamplerState(&x.desc,&v),"CreateSamplerState"); ID3D11SamplerState* p=v.Get(); if(which==0)c->VSSetSamplers(x.slot,1,&p); else if(which==1)c->PSSetSamplers(x.slot,1,&p); else c->GSSetSamplers(x.slot,1,&p); }
 }
+// Per-output change/mismatch counts plus colour statistics.
 struct Counts { size_t changed=0, originalChanged=0, mismatch=0; frozen::ColourStats colour; bool hasColour=false; };
 Counts compare(ID3D11Device* d, ID3D11DeviceContext* c, ID3D11Texture2D* source, const frozen::Texture& before, const frozen::Texture& after, const frozen::Draw& draw) {
     validate(before); validate(after);
@@ -110,20 +118,24 @@ Counts compare(ID3D11Device* d, ID3D11DeviceContext* c, ID3D11Texture2D* source,
     dump.finish();
     return counts;
 }
+// Print stored debug-layer messages.
 void debug(ID3D11InfoQueue* q) {
     bool bad=false; for(UINT64 i=0;i<q->GetNumStoredMessagesAllowedByRetrievalFilter();++i) { SIZE_T n=0; check(q->GetMessage(i,nullptr,&n),"GetMessage size"); std::vector<char> storage(n); auto m=reinterpret_cast<D3D11_MESSAGE*>(storage.data()); check(q->GetMessage(i,m,&n),"GetMessage"); if(m->Severity==D3D11_MESSAGE_SEVERITY_CORRUPTION || m->Severity==D3D11_MESSAGE_SEVERITY_ERROR) { std::cerr << "D3D11 error: " << m->pDescription << '\n'; bad=true; } }
     require(!bad,"D3D11 debug errors");
 }
+// True when two texture descs agree field by field.
 bool same_desc(const D3D11_TEXTURE2D_DESC& a, const D3D11_TEXTURE2D_DESC& b) {
     return a.Width==b.Width && a.Height==b.Height && a.MipLevels==b.MipLevels && a.ArraySize==b.ArraySize && a.Format==b.Format &&
         a.SampleDesc.Count==b.SampleDesc.Count && a.SampleDesc.Quality==b.SampleDesc.Quality && a.Usage==b.Usage &&
         a.BindFlags==b.BindFlags && a.CPUAccessFlags==b.CPUAccessFlags && a.MiscFlags==b.MiscFlags;
 }
+// Require frame-to-frame texture continuity where the profile demands it.
 void continuity(const frozen::Texture& a, const frozen::Texture& b) {
     validate(a); validate(b);
     require(same_desc(a.desc,b.desc),"sequence texture descriptor changed");
     require(a.data==b.data,"sequence output bytes are discontinuous");
 }
+// Require the captured draw sequence shape (frames, views, ordinals).
 void validate_sequence(const std::vector<frozen::Draw>& draws) {
     if(draws.size()==1) return;
     for(size_t i=0;i<draws.size();++i) {
@@ -154,7 +166,9 @@ void validate_sequence(const std::vector<frozen::Draw>& draws) {
         }
     }
 }
+// Reusable D3D11 output textures (targets plus depth) across draws.
 struct Outputs { std::vector<ComPtr<ID3D11Texture2D>> targets; ComPtr<ID3D11Texture2D> depth; };
+// Replay one captured draw and compare its outputs.
 void run(const frozen::Draw& draw, bool skip, ID3D11Device* d, ID3D11DeviceContext* c, Outputs& outputs, bool first) {
     c->ClearState();
     std::cout << "draw ordinal " << draw.ordinal << ", view " << draw.view << ", GS bytes " << draw.gs.code.size() << '\n';
@@ -190,6 +204,7 @@ void run(const frozen::Draw& draw, bool skip, ID3D11Device* d, ID3D11DeviceConte
     require(changed!=0,"no output pixels changed"); require(mismatch==0,"output mismatch");
 }
 }
+// Replay captured draws on D3D11; exit 0 on a clean comparison.
 int wmain(int argc, wchar_t** argv) {
     std::vector<const wchar_t*> paths;
     bool skip = false, history = false;

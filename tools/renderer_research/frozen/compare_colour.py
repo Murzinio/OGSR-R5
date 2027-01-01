@@ -11,14 +11,17 @@ PIXEL = struct.Struct('<8H')
 CHANNELS = 'RGBA'
 
 
+# Order-preserving integer view of one binary16 pattern (ULP distance).
 def ordered(bits):
     return 0x8000 - (bits & 0x7fff) if bits & 0x8000 else 0x8000 + bits
 
 
+# True when a binary16 exponent is not the inf/NaN exponent 31.
 def finite(bits):
     return bits & 0x7c00 != 0x7c00
 
 
+# Compare two 2560x1440 dumps against their embedded originals; exact size required.
 def compare(path11, path12):
     for path in (path11, path12):
         if os.path.getsize(path) != SIZE:
@@ -68,6 +71,7 @@ def compare(path11, path12):
     print('Outliers coincide in x/y/channel/value: ' + ('yes' if not (only11 or only12 or different_value) else 'no'))
 
 
+# CLI: compare two dumps; exit 0 compared, 1 on error.
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('dump11')

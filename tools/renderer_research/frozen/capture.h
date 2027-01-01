@@ -9,5 +9,6 @@ namespace frozen {
 // are rejected. Readback is synchronous and limited to 256 MiB per resource.
 // Bindings must remain unchanged between capture, DrawIndexed and after.
 bool capture(ID3D11DeviceContext*, UINT count, UINT start, INT base, Draw&, std::string& error);
+// Capture the same draw's after-targets; bindings must be unchanged.
 bool after(ID3D11DeviceContext*, Draw&, std::string& error);
 }

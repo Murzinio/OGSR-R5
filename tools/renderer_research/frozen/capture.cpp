@@ -1,3 +1,5 @@
+// D3D11 frozen-draw capture: read back the bound VB/IB, shaders, states,
+// viewports and targets of one immediate-context draw (see capture.h).
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
@@ -11,6 +13,7 @@ using Microsoft::WRL::ComPtr;
 namespace frozen {
 namespace {
 constexpr size_t limit = 256u * 1024u * 1024u;
+// Record one capture error; always returns false.
 bool fail(std::string& e, const char* s) { e = s; return false; }
 
 // Returns bytes per pixel, or bytes per 4x4 block for BC formats.
@@ -41,6 +44,7 @@ bool formatSize(DXGI_FORMAT f, size_t& n, bool& bc) {
     default: return false;
     }
 }
+// Read one buffer back through staging (256 MiB cap).
 bool buffer(ID3D11DeviceContext* c, ID3D11Buffer* src, Bytes& out, std::string& e) {
     if (!src) return fail(e, "missing buffer");
     D3D11_BUFFER_DESC d{}; src->GetDesc(&d);
@@ -52,6 +56,7 @@ bool buffer(ID3D11DeviceContext* c, ID3D11Buffer* src, Bytes& out, std::string& 
     if (FAILED(c->Map(staging.Get(),0,D3D11_MAP_READ,0,&m))) return fail(e,"buffer readback failed");
     out.assign(static_cast<const unsigned char*>(m.pData),static_cast<const unsigned char*>(m.pData)+d.ByteWidth); c->Unmap(staging.Get(),0); return true;
 }
+// Read one Texture2D (all mips/slices) back through staging.
 bool texture(ID3D11DeviceContext* c, ID3D11Resource* resource, Texture& out, std::string& e) {
     ComPtr<ID3D11Texture2D> src;
     if (!resource || FAILED(resource->QueryInterface(IID_PPV_ARGS(&src)))) return fail(e,"only Texture2D resources are supported");
@@ -83,12 +88,14 @@ bool texture(ID3D11DeviceContext* c, ID3D11Resource* resource, Texture& out, std
 }
 
 template<typename T, size_t N> void release(T* (&p)[N]) { for (auto* x:p) if (x) x->Release(); }
+// Bound CB/SRV/sampler arrays of one stage; releases them on destruction.
 struct Bindings {
     ID3D11Buffer* cb[D3D11_COMMONSHADER_CONSTANT_BUFFER_API_SLOT_COUNT]{};
     ID3D11ShaderResourceView* srv[D3D11_COMMONSHADER_INPUT_RESOURCE_SLOT_COUNT]{};
     ID3D11SamplerState* samp[D3D11_COMMONSHADER_SAMPLER_SLOT_COUNT]{};
     ~Bindings() { release(cb); release(srv); release(samp); }
 };
+// Capture one stage's code, constants, resources and samplers.
 bool stage(ID3D11DeviceContext* c, ID3D11DeviceChild* shaderObject, Bindings& b, Stage& s, std::string& e) {
     s={}; if (!shaderObject) return true;
     if (!shader(shaderObject,s.code) || s.code.empty()) return fail(e,"shader bytecode metadata unavailable");
@@ -99,6 +106,7 @@ bool stage(ID3D11DeviceContext* c, ID3D11DeviceChild* shaderObject, Bindings& b,
 }
 #define GET_BINDINGS(P, b) c->P##GetConstantBuffers(0,_countof(b.cb),b.cb); c->P##GetShaderResources(0,_countof(b.srv),b.srv); c->P##GetSamplers(0,_countof(b.samp),b.samp)
 
+// Capture render/depth targets before (post=false) or after the draw.
 bool outputs(ID3D11DeviceContext* c, Draw& d, bool post, std::string& e) {
     ID3D11RenderTargetView* raw[D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT]{}; ComPtr<ID3D11DepthStencilView> depth;
     c->OMGetRenderTargets(_countof(raw),raw,&depth); struct Guard { ID3D11RenderTargetView** p; ~Guard(){ for (unsigned i=0;i<D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT;++i) if(p[i]) p[i]->Release(); } } guard{raw};
@@ -122,6 +130,7 @@ bool outputs(ID3D11DeviceContext* c, Draw& d, bool post, std::string& e) {
     return true;
 }
 }
+// Capture one immediate-context draw fully; unsupported state fails.
 bool capture(ID3D11DeviceContext* c, UINT count, UINT start, INT base, Draw& result, std::string& e) {
     e.clear(); if(!c || c->GetType()!=D3D11_DEVICE_CONTEXT_IMMEDIATE) return fail(e,"an immediate context is required");
     Draw d{}; d.frame=result.frame; d.view=result.view; d.ordinal=result.ordinal; d.count=count; d.start=start; d.base=base;
@@ -163,6 +172,7 @@ bool capture(ID3D11DeviceContext* c, UINT count, UINT start, INT base, Draw& res
     D3D11_RECT rect[D3D11_VIEWPORT_AND_SCISSORRECT_OBJECT_COUNT_PER_PIPELINE]{}; n=_countof(rect); c->RSGetScissorRects(&n,rect); if(d.raster.ScissorEnable && n!=1) return fail(e,"exactly one enabled scissor required"); if(d.raster.ScissorEnable) d.scissor=rect[0];
     if(!outputs(c,d,false,e)) return false; result=std::move(d); return true;
 }
+// Capture the after-targets of a captured draw; bindings must match.
 bool after(ID3D11DeviceContext* c, Draw& d, std::string& e) {
     e.clear(); if(!c || c->GetType()!=D3D11_DEVICE_CONTEXT_IMMEDIATE) return fail(e,"an immediate context is required");
     return outputs(c,d,true,e);

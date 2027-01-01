@@ -1,3 +1,5 @@
+// renderer_fixture text format: strict token records (fixture/viewport/
+// resources/mesh/materials/frames/passes/draws) with fail-closed validation.
 #include "fixture.h"
 #include <algorithm>
 #include <cmath>
@@ -11,23 +13,29 @@
 namespace renderer_fixture {
 namespace {
 [[noreturn]] void fail(const std::string& s) { throw std::runtime_error("fixture: " + s); }
+// True for one fixture token (letters, digits, _-. and non-empty).
 bool token(const std::string& s) {
     return !s.empty() && std::all_of(s.begin(), s.end(), [](unsigned char c) {
         return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
             (c >= '0' && c <= '9') || c == '_' || c == '-' || c == '.';
     });
 }
+// Parse one strict integer field; throws on junk or trailing text.
 int integer(const std::string& s) {
     std::istringstream in(s); in.imbue(std::locale::classic()); int x; char c;
     if (!(in >> x) || (in >> c)) fail("invalid integer: " + s); return x;
 }
+// Parse one finite float field; throws on junk or non-finite values.
 float number(const std::string& s) {
     std::istringstream in(s); in.imbue(std::locale::classic()); float x; char c;
     if (!(in >> x) || (in >> c) || !std::isfinite(x)) fail("invalid number: " + s); return x;
 }
+// Require one record to carry exactly n fields.
 void count(const Record& r, size_t n) { if (r.fields.size() != n) fail("wrong field count in " + r.kind); }
+// Require fields [first,last) to parse as finite numbers.
 void numeric(const Record& r, size_t first, size_t last) { for (size_t i = first; i < last; ++i) number(r.fields[i]); }
 }
+// Validate the whole fixture grammar and cross-references; throws.
 void validate(const Fixture& f) {
     if (f.records.empty() || f.records.size() > 4096) fail("invalid record count");
     size_t pos = 0;
@@ -105,6 +113,7 @@ void validate(const Fixture& f) {
     }
     take("end",0); if(pos!=f.records.size()) fail("trailing records");
 }
+// Read token records (16 MiB / 4096-record cap), then validate.
 Fixture read(std::istream& input) {
     Fixture f; std::string line; size_t bytes=0;
     while(std::getline(input,line)) {
@@ -115,6 +124,7 @@ Fixture read(std::istream& input) {
     }
     if(input.bad()) fail("input failure"); validate(f); return f;
 }
+// Validate, then write records space-joined, one per line.
 void write(std::ostream& output, const Fixture& f) {
     validate(f);
     for(const auto& r:f.records) { output<<r.kind; for(const auto& t:r.fields) output<<' '<<t; output<<'\n'; }

@@ -1,3 +1,5 @@
+// Indirect slot manifest checks: strict parse, ordinal matching and
+// read-back row validation (GPU paths exercised via valid fixtures).
 #include "indirect12.h"
 
 #include <cstring>
@@ -8,11 +10,13 @@
 namespace
 {
 int failures = 0;
+// Report PASS/FAIL for one named indirect check and count failures.
 void check(bool ok, const char* name)
 {
     std::cout << (ok ? "PASS " : "FAIL ") << name << '\n';
     if (!ok) ++failures;
 }
+// Require parse_indirect to throw on one malformed manifest.
 void expect_throw(const std::string& text, const char* name)
 {
     bool threw = false;
@@ -20,6 +24,7 @@ void expect_throw(const std::string& text, const char* name)
     catch (const std::runtime_error&) { threw = true; }
     check(threw, name);
 }
+// The valid frame-893 two-draw slot manifest used by the checks.
 std::string valid_file()
 {
     return "R5SLOTS 1 893 2\n"
@@ -30,6 +35,7 @@ std::string valid_file()
 }
 }
 
+// Parse/match the valid manifest; malformed variants rejected; rows validated.
 int main()
 {
     try

@@ -1,3 +1,4 @@
+// Frozen format round trip plus truncation/corruption rejections.
 #include "format.h"
 #include <cstdio>
 #include <cstring>
@@ -6,8 +7,10 @@
 
 namespace
 {
+// Throw when one format expectation fails.
 void check(bool value) { if (!value) throw std::runtime_error("format test failed"); }
 const wchar_t* path = L"frozen_format_test.tmp";
+// Read the temp capture file fully.
 std::vector<unsigned char> load()
 {
     FILE* f = nullptr; check(_wfopen_s(&f, path, L"rb") == 0 && f);
@@ -15,17 +18,20 @@ std::vector<unsigned char> load()
     std::rewind(f); std::vector<unsigned char> data(static_cast<size_t>(n));
     check(std::fread(data.data(), 1, data.size(), f) == data.size()); check(std::fclose(f) == 0); return data;
 }
+// Write the temp capture file.
 void save(const std::vector<unsigned char>& data)
 {
     FILE* f = nullptr; check(_wfopen_s(&f, path, L"wb") == 0 && f);
     check(std::fwrite(data.data(), 1, data.size(), f) == data.size()); check(std::fclose(f) == 0);
 }
+// Require frozen::read to reject one corrupted file.
 void rejected(const std::vector<unsigned char>& data)
 {
     save(data); bool failed = false;
     try { (void)frozen::read(path); } catch (const std::runtime_error&) { failed = true; }
     check(failed);
 }
+// Recompute the payload checksum after a corruption.
 void rehash(std::vector<unsigned char>& data)
 {
     unsigned hash = 2166136261u;
@@ -33,6 +39,7 @@ void rehash(std::vector<unsigned char>& data)
     std::memcpy(data.data() + 20, &hash, sizeof(hash));
 }
 }
+// Round trip one draw; truncations and corruptions (incl. rehashed) rejected.
 int main()
 {
     try

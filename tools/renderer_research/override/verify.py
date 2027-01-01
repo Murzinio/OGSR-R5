@@ -10,6 +10,7 @@ import snapshot
 import twin
 
 
+# Validate marker rows (pip then main, frame of the twin ledger) against RT1 area.
 def analyze(lines, absent=False):
     lines = list(lines)
     ledger = twin.analyze(lines)
@@ -39,6 +40,7 @@ def analyze(lines, absent=False):
     return {**ledger, 'markers': rows}
 
 
+# CLI: validate one log; exit 0 valid, 1 on error.
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('log', type=Path)

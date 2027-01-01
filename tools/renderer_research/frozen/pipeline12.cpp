@@ -11,12 +11,17 @@ namespace frozen
 {
 namespace
 {
+// Throw with the text when one pipeline expectation fails.
 void require(bool ok, const char* text) { if (!ok) throw std::runtime_error(text); }
+// Throw with text + HRESULT when a D3D12 call failed.
 void check(HRESULT hr, const char* text) { if (FAILED(hr)) throw std::runtime_error(std::string(text) + " HRESULT " + std::to_string(static_cast<unsigned long>(hr))); }
+// CPU handle of descriptor i in a heap.
 D3D12_CPU_DESCRIPTOR_HANDLE cpu(ID3D12DescriptorHeap* h, UINT step, UINT i)
 { auto p=h->GetCPUDescriptorHandleForHeapStart(); p.ptr+=static_cast<SIZE_T>(step)*i; return p; }
+// GPU handle of descriptor i in a heap.
 D3D12_GPU_DESCRIPTOR_HANDLE gpu(ID3D12DescriptorHeap* h, UINT step, UINT i)
 { auto p=h->GetGPUDescriptorHandleForHeapStart(); p.ptr+=static_cast<UINT64>(step)*i; return p; }
+// Map one D3D11 SRV dimension to D3D12; others throw.
 D3D12_SRV_DIMENSION dimension(D3D11_SRV_DIMENSION d)
 {
     switch (d) {
@@ -40,6 +45,7 @@ D3D12_SHADER_RESOURCE_VIEW_DESC srv(const D3D11_SHADER_RESOURCE_VIEW_DESC& v)
     }
     return d;
 }
+// Map one D3D11 topology to a D3D12 topology type; others throw.
 D3D12_PRIMITIVE_TOPOLOGY_TYPE topology(D3D11_PRIMITIVE_TOPOLOGY t)
 {
     switch (t) {
@@ -52,6 +58,7 @@ D3D12_PRIMITIVE_TOPOLOGY_TYPE topology(D3D11_PRIMITIVE_TOPOLOGY t)
     }
 }
 }
+// Build the root/PSO/heaps for one draw and bind them on the list.
 void Pipeline::bind(Transfers& t, const Draw& d, ID3D12Resource* psOverride, UINT psSlot, LONGLONG* psoTicks)
 {
     require(t.device && t.list && !root && !pso, "invalid transfers or pipeline already used");
