@@ -1,6 +1,9 @@
 #include "stdafx.h"
 #include "../Include/r5_diag_gate.h"
 #include "../Include/level_ambient_seed.h"
+#include "../Include/vk_game_api.h"
+#include "../Include/vk_walk_telemetry.h"
+#include "ImmersionReplay.h"
 #include "gamepersistent.h"
 #include "../xr_3da/fmesh.h"
 #include "..\xr_3da\XR_IOConsole.h"
@@ -525,7 +528,8 @@ void CGamePersistent::WeathersUpdate()
 
 void CGamePersistent::start_logo_intro()
 {
-    if (!strstr(Core.Params, "-intro"))
+    // Vulkan skips the logo videos: before the menu is on it draws no frame, so they would never end.
+    if (!strstr(Core.Params, "-intro") || vk_game::selected)
     {
         m_intro_event = 0;
         Console->Show();
@@ -606,7 +610,7 @@ void CGamePersistent::OnFrame()
 
     if (Device.dwPrecacheFrame == 0 && load_screen_renderer.b_registered && !GameAutopaused)
     {
-        if (psActorFlags.test(AF_KEYPRESS_ON_START))
+        if (psActorFlags.test(AF_KEYPRESS_ON_START) && !vk_game::live)
         {
             Device.Pause(TRUE, TRUE, TRUE, "AUTOPAUSE_START");
             pApp->LoadForceFinish();
@@ -790,7 +794,8 @@ void CGamePersistent::LoadTitle(const char* str)
     pApp->SetLoadStageTitle(tittle);
     pApp->LoadStage();
 
-    Discord.Update(tittle);
+    if (!vk_game::selected)
+        Discord.Update(tittle);
 }
 
 void CGamePersistent::SetTip() 
@@ -813,4 +818,60 @@ bool CGamePersistent::OnKeyboardPress(int dik)
     }
 
     return false;
+}
+
+// Samples live Vulkan state and advances the scripted walk after presentation.
+void vk_walk::OnPresentedFrame()
+{
+    if (!vk_game::live || ImmersionReplay::Recording())
+        return;
+
+    Sample s{};
+    s.dev = Device.dwFrame;
+    s.paused = Device.Paused() != FALSE;
+    s.precache = Device.dwPrecacheFrame;
+
+    CActor* actor = g_pGameLevel ? smart_cast<CActor*>(Level().CurrentControlEntity()) : nullptr;
+    s.hasActor = actor != nullptr;
+    s.alive = actor && actor->g_Alive();
+    s.ready = g_pGameLevel && g_pGameLevel->bReady && !s.paused && s.precache == 0 && !load_screen_renderer.b_registered && s.hasActor;
+
+    const auto rawSector = ::Render ? ::Render->get_camera_sector_id() : IRender_Sector::INVALID_SECTOR_ID;
+    s.sector = rawSector == IRender_Sector::INVALID_SECTOR_ID ? -1 : static_cast<int32_t>(rawSector);
+
+    if (actor)
+    {
+        s.mstate = actor->get_state();
+        const Fvector pos = actor->Position();
+        s.actorPos[0] = pos.x;
+        s.actorPos[1] = pos.y;
+        s.actorPos[2] = pos.z;
+    }
+
+    s.camPos[0] = Device.vCameraPosition.x;
+    s.camPos[1] = Device.vCameraPosition.y;
+    s.camPos[2] = Device.vCameraPosition.z;
+    s.camDir[0] = Device.vCameraDirection.x;
+    s.camDir[1] = Device.vCameraDirection.y;
+    s.camDir[2] = Device.vCameraDirection.z;
+
+    if (g_pGameLevel && g_pGameLevel->bReady && finiteVec3(s.camPos) && finiteVec3(s.camDir))
+    {
+        Fvector dir = Device.vCameraDirection;
+        const float lenSq = dir.square_magnitude();
+        if (lenSq > 1e-12f)
+        {
+            dir.div(_sqrt(lenSq));
+            collide::rq_result hit{};
+            constexpr float maxRange = 500.0f;
+            if (Level().ObjectSpace.RayPick(Device.vCameraPosition, dir, maxRange, collide::rqtStatic, hit, actor))
+            {
+                s.hasRange = true;
+                s.forwardRange = hit.range;
+            }
+        }
+    }
+
+    const std::string line = formatLine(s);
+    Msg("%s", line.c_str());
 }

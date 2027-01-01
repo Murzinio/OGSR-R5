@@ -38,6 +38,8 @@ void CBackend::OnFrameBegin()
 
 void CBackend::Invalidate()
 {
+    // Proof slots reset with the cached state.
+    proof_invalidate();
     pRT[0] = nullptr;
     pRT[1] = nullptr;
     pRT[2] = nullptr;

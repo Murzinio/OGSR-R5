@@ -7,6 +7,8 @@
 class ENGINE_API CGameFont
 {
     friend class dxFontRender;
+    // Allows Vulkan text capture to read the font state used for glyph placement.
+    friend class VkFontRender;
 
 public:
     enum EAligment

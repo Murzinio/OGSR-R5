@@ -2,7 +2,8 @@
 // Backend seam for the CPU scene collection shared with DX12.
 //
 // The imported level_* producers and loaders call these instead of r5::. Calls
-// go to the selected backend. The fallback handles calls before selection.
+// go to the selected backend. The fallback answers calls with no backend
+// selected (plain R4): every query is false and nothing else here is reached.
 #pragma once
 
 #include <cstdint>
@@ -24,6 +25,9 @@ public:
     // Two separate conditions: scene traversal, and catalog plus uploads.
     virtual bool collecting() const { return false; }
     virtual bool catalogUploads() const { return false; }
+    // True only for the Vulkan backend. collecting() is true for DX12 and Vulkan;
+    // this one selects Vulkan's collection rules in code the two share.
+    virtual bool vulkan() const { return false; }
     // DX12's frozen regression mode.
     virtual bool legacyN7Mode() const { return false; }
 
@@ -72,6 +76,7 @@ Backend& active();
 // Free queries forwarding to the installed backend.
 inline bool collecting() { return active().collecting(); }
 inline bool catalogUploads() { return active().catalogUploads(); }
+inline bool vulkan() { return active().vulkan(); }
 inline bool legacyN7Mode() { return active().legacyN7Mode(); }
 inline bool wantsPost() { return active().wantsPost(); }
 inline level_post_dof::Inputs postDof(const CRenderTarget* target, bool pip, int pnvMode) { return active().postDof(target, pip, pnvMode); }

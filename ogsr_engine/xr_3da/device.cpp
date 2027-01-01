@@ -1,8 +1,19 @@
+// N5.2 in-process save reload lifecycle by Gemini 4 Hydrogen (Medium) (Antigravity), 14 December 2026.
+// N5.3 minimized window suspension by Gemini 4 Hydrogen Medium (Antigravity), 14 December 2026.
+// N6.1 pose-timing join for rigid reference comparisons by Claude Sonnet 5.5 (Anthropic, claude-sonnet-5-5), 14 December 2026.
+// N6.3 -level_ui Vulkan flat UI frame (real HUD / paused menu draws before the single flat submit) by Claude Sonnet 5.5 (Anthropic, claude-sonnet-5-5), 14 December 2026.
 #include "stdafx.h"
 #include "../Include/r5_diag_gate.h"
 #include "../Include/r5_audit.h"
 #include "../Include/window_mode.h"
 #include "../xrGame/ImmersionReplay.h"
+#include "../xrGame/ReferenceRng.h"
+#include "../Include/immersion_sim_clock.h"
+#include "../Include/vk_game_api.h"
+#include "../Include/vk_walk_telemetry.h"
+#include "vk_startup.h"
+#include "../Include/renderer_setting.h"
+#include "../Layers/xrRenderPC_R4/vk_flat_bridge.h"
 
 #include "x_ray.h"
 #include "render.h"
@@ -35,6 +46,59 @@ BOOL g_bLoaded = FALSE;
 
 bool is_editor_active{};
 
+// The application starts and tears down the level around the native frame loop.
+void StartVkLevelLoading();
+void FinishVkLevelLoading();
+
+namespace
+{
+bool g_vkLiveSuspended = false;
+
+// Carries client dimensions and window state used to decide whether Vulkan can present.
+struct VkWindowGeometry
+{
+    bool suspended = false;
+    bool iconic = false;
+    long width = 0;
+    long height = 0;
+};
+
+// Samples the current Win32 client geometry and minimized state.
+VkWindowGeometry QueryVkLiveWindowGeometry(HWND hwnd)
+{
+    VkWindowGeometry geom{};
+    if (!vk_game::live || !hwnd || !IsWindow(hwnd))
+        return geom;
+
+    geom.iconic = IsIconic(hwnd) != FALSE;
+    RECT client{};
+    if (GetClientRect(hwnd, &client))
+    {
+        geom.width = client.right - client.left;
+        geom.height = client.bottom - client.top;
+    }
+    geom.suspended = geom.iconic || geom.width <= 0 || geom.height <= 0;
+    return geom;
+}
+
+// Updates presentation suspension when the live window becomes unavailable or returns.
+bool UpdateVkLiveSuspension(HWND hwnd, u32 frame)
+{
+    const VkWindowGeometry geom = QueryVkLiveWindowGeometry(hwnd);
+    if (geom.suspended != g_vkLiveSuspended)
+    {
+        g_vkLiveSuspended = geom.suspended;
+        Msg("R5VK live %s frame=%u iconic=%d client=%ldx%ld",
+            geom.suspended ? "suspended" : "resumed",
+            frame,
+            geom.iconic ? 1 : 0,
+            geom.width,
+            geom.height);
+    }
+    return geom.suspended;
+}
+} // namespace
+
 BOOL CRenderDevice::Begin()
 {
     switch (m_pRender->GetDeviceState())
@@ -57,6 +121,8 @@ BOOL CRenderDevice::Begin()
 
     
     ::Render->Begin();
+    if (vk_game::selected && !vk_game::frameOpen)
+        return FALSE;
 
     R_ASSERT(g_bRendering == FALSE, "Something Strange");
 
@@ -66,6 +132,8 @@ BOOL CRenderDevice::Begin()
 }
 
 void CRenderDevice::Clear() { ::Render->Clear(); }
+
+extern ENGINE_API void (*g_level_collect_flush)();
 
 void CRenderDevice::End()
 {
@@ -100,7 +168,7 @@ void CRenderDevice::End()
 
     extern BOOL g_appLoaded;
 
-    if (g_appLoaded && is_editor_active)
+    if (!vk_game::selected && g_appLoaded && is_editor_active)
     {
         if (r5_audit::nativeOnlyRequested())
         {
@@ -113,7 +181,9 @@ void CRenderDevice::End()
         ImGui_ImplDX11_RenderDrawData(ImGui::GetDrawData());
     }
 
-    ::Render->End();
+    // A live world pass already submitted and presented its own frame.
+    if (!vk_game::live || vk_game::frameOpen)
+        ::Render->End();
 
     vCameraPositionSaved = vCameraPosition;
     vCameraDirectionSaved = vCameraDirection;
@@ -221,6 +291,20 @@ struct _SoundRender : public pureFrame
 } g_sound_render;
 */
 
+// Ends one of on_idle's own frames. A start by the saved renderer setting counts as good once such a frame
+// shows the main menu or a level with loading over. Loading screens don't count: LoadDraw ends its frames
+// itself, and the precache frames and the "press any key" screen still have the loading screen's state.
+static void endPlayerFrame(CRenderDevice& device)
+{
+    // Asked before End(), which counts the precache frames down.
+    const bool loaded = renderer_setting::unproven() && !device.dwPrecacheFrame &&
+        !load_screen_renderer.b_registered && g_loading_events.empty();
+    device.End();
+    if (loaded && !vk_game::failed && !r5_audit::stopped() &&
+        (IsMainMenuActive() || (g_pGameLevel && g_pGameLevel->bReady)))
+        renderer_setting::startedWell();
+}
+
 void CRenderDevice::on_idle()
 {
     r5_timing::frame(dwFrame); // loading frames have no FrameMove
@@ -235,13 +319,16 @@ void CRenderDevice::on_idle()
     }
 #endif
 
-    is_editor_active = CImGuiEditor::Get().IsEditorShouldOpen();
+    is_editor_active = !vk_game::selected && CImGuiEditor::Get().IsEditorShouldOpen();
 
     if (!b_is_Ready)
     {
         Sleep(100);
         return;
     }
+
+    if (UpdateVkLiveSuspension(m_hWnd, dwFrame))
+        return;
 
     if (!g_loading_events.empty())
     {
@@ -250,6 +337,13 @@ void CRenderDevice::on_idle()
 
         pApp->LoadDraw();
 
+        return;
+    }
+
+    if (vk_game::selected && !vk_game::live)
+    {
+        Msg("! R5VK game loading events finished before Render->level_Load");
+        vk_game::failed = true;
         return;
     }
 
@@ -283,6 +377,8 @@ void CRenderDevice::on_idle()
             r5_timing::Span span("frame_move", nullptr, r5_timing::Kind::Phase);
             FrameMove();
         }
+        ImmersionReplay::StepReferenceSkeletons(); // bones before the particles that follow them
+        ImmersionReplay::StepReferenceParticles(); // after the game update, before any render work
 
         if (!g_loading_events.empty()) // that is to avoid loading screen flickering
         {
@@ -315,7 +411,11 @@ void CRenderDevice::on_idle()
                 auto size = seqParallel.size();
                 while (size > 0)
                 {
-                    seqParallel.front()();
+                    {
+                        // Reference replay: which worker runs this task varies, so each entry draws from a per tick stream.
+                        const CReferenceRng ref_rng(immersion_sim::ReferenceSeqParallelSeed + ImmersionReplay::ReferenceTick());
+                        seqParallel.front()();
+                    }
                     seqParallel.pop_front();
 
                     size--;
@@ -333,12 +433,18 @@ void CRenderDevice::on_idle()
                 ZoneScopedN("seqFrameMT");
                 r5_timing::Span span("frame_mt", nullptr, r5_timing::Kind::Phase);
 
+                const CReferenceRng ref_rng(immersion_sim::ReferenceSeqFrameSeed + ImmersionReplay::ReferenceTick());
                 seqFrameMT.Process(rp_Frame); // only PHWorld and NetProcessor
             }
 
             const auto SecondThreadTasksEndTime = std::chrono::high_resolution_clock::now();
             SecondThreadTasksElapsedTime = SecondThreadTasksEndTime - SecondThreadTasksStartTime;
         });
+
+        // Join the frame job before recording the rigid reference view so both renderers see post-physics poses.
+        // Waiting leaves the future valid for the normal end-of-frame join.
+        if ((vk_startup::options.pinsReferencePose() || vk_startup::options.matchedRigidControl() || (vk_startup::options.rigid && vk_startup::options.mode != vk_startup::Mode::r4)) && ImmersionReplay::ReferenceActive() && awaiter.valid())
+            awaiter.wait();
 
         Statistic->RenderTOTAL_Real.FrameStart();
         Statistic->RenderTOTAL_Real.Begin();
@@ -347,11 +453,63 @@ void CRenderDevice::on_idle()
         {
             ZoneScopedN("DoRender");
 
-            const bool begun = [this] {
-                r5_timing::Span span("begin", nullptr, r5_timing::Kind::Phase);
-                return !!Begin();
-            }();
-            if (begun)
+            if (vk_game::live)
+            {
+                if (!vk_game::failed && !vk_game::closing && g_loading_events.empty() &&
+                    (vk_game::reachedLevel || (vk_startup::options.interactive && !g_pGameLevel && IsMainMenuActive()))
+                    && !UpdateVkLiveSuspension(m_hWnd, dwFrame))
+                {
+                    // N3 submits one static pass on the actor camera. Keep the
+                    // normal precache countdown and previous camera updates.
+                    R_ASSERT(!g_bRendering && !vk_game::frameOpen);
+                    g_bRendering = TRUE;
+                    // Flat capture bypasses seqRender. Run the HUD or paused-menu draws before their single native submit.
+                    // The world pass submits gameplay frames. The menu submits here without entering the world pass.
+                    bool flatMenu = false;
+                    // -vk_collect: R4's CLevel::OnRender order, Calculate then Render then
+                    // the real UI, so replays see the same state at each step.
+                    const bool collect = vk_startup::options.collect && !(vk_startup::options.flat && IsMainMenuActive());
+                    if (collect)
+                    {
+                        ::Render->Calculate();
+                        if (!vk_game::failed)
+                            ::Render->Render();
+                    }
+                    if (vk_startup::options.flat && !vk_game::failed)
+                    {
+                        flatMenu = IsMainMenuActive();
+                        if (flatMenu)
+                        {
+                            g_pGamePersistent->m_pMainMenu->RenderFlatMenu();
+                            if (!vk_flat::submitNative(nullptr))
+                                vk_game::failed = true;
+                        }
+                        else if (g_pGameLevel)
+                            g_pGameLevel->OnRenderFlatUi();
+                        else
+                        {
+                            Msg("LEVELUI error missing_level");
+                            vk_game::failed = true;
+                        }
+                    }
+                    if (!collect && !flatMenu && !vk_game::failed)
+                        ::Render->Render();
+                    if (collect && g_level_collect_flush)
+                        g_level_collect_flush(); // the collected frame plus its UI
+                    if (!vk_game::failed)
+                    {
+                        ImmersionReplay::OnPresentedFrame();
+                        if (vk_startup::options.walk)
+                            vk_walk::OnPresentedFrame();
+                    }
+                    endPlayerFrame(*this);
+                }
+            }
+            else if (const bool begun = [this] {
+                         r5_timing::Span span("begin", nullptr, r5_timing::Kind::Phase);
+                         return !!Begin();
+                     }();
+                     begun)
             {
                 {
                     ZoneScopedN("Render process");
@@ -367,7 +525,7 @@ void CRenderDevice::on_idle()
                 {
                     ZoneScopedN("DoRender End");
                     r5_timing::Span span("present", nullptr, r5_timing::Kind::Phase);
-                    End();
+                    endPlayerFrame(*this);
                 }
             }
         }
@@ -438,7 +596,8 @@ void CRenderDevice::message_loop()
 {
     MSG msg{};
 
-    while (msg.message != WM_QUIT)
+    const auto vkLoadingDone = [] { return vk_game::selected && (vk_game::failed || (vk_game::reachedLevel && !vk_game::live) || vk_game::closing); };
+    while (msg.message != WM_QUIT && !vkLoadingDone())
     {
         r5_timing::Span messages("messages", nullptr, r5_timing::Kind::Phase);
         // Разбираем всю очередь сообщений за кадр, а не по одному - иначе ввод (WM_MOUSEMOVE и т.п.) отстаёт на N кадров
@@ -451,10 +610,20 @@ void CRenderDevice::message_loop()
                 break;
         }
 
-        if (msg.message == WM_QUIT) break;
         messages.stop();
-        extern bool RunR5YardFrame();
-        if (!RunR5YardFrame()) on_idle();
+        if (!vk_game::selected)
+        {
+            if (msg.message == WM_QUIT)
+                break;
+            extern bool RunR5YardFrame();
+            if (!RunR5YardFrame())
+                on_idle();
+        }
+        else if (msg.message != WM_QUIT && !vkLoadingDone())
+            on_idle();
+
+        if (g_vkLiveSuspended && msg.message != WM_QUIT && !vkLoadingDone())
+            MsgWaitForMultipleObjectsEx(0, nullptr, 100, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
     }
 }
 
@@ -473,8 +642,12 @@ void CRenderDevice::ShowMainWindow()
             FATAL("bg_window requires -window_pos x y or R5_WINDOW_POS=x,y");
             return;
         }
-        SetWindowPos(m_hWnd, HWND_NOTOPMOST, position.x, position.y, 0, 0,
-            SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+        if (!SetWindowPos(m_hWnd, HWND_NOTOPMOST, position.x, position.y, 0, 0,
+                SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE))
+        {
+            FATAL("bg_window requires a valid window position");
+            return;
+        }
         ShowWindow(m_hWnd, SW_SHOWNOACTIVATE);
         return;
     }
@@ -515,16 +688,43 @@ void CRenderDevice::Run()
 
     ShowMainWindow();
 
-    pInput->clip_cursor(true);
+    if (vk_game::selected)
+    {
+        if (!vk_game::failed && !vk_game::closing)
+        {
+            // N5.1: allow normal keyboard/mouse player control when live without immersion replay flags.
+            if (vk_game::live && !ImmersionReplay::ReferenceActive() && !strstr(Core.Params, "-immersion_") && !strstr(Core.Params, "-bg_window"))
+                pInput->clip_cursor(true);
+            // Reference replay: R4 starts the simulated clock in the first FrameMove, before the
+            // start command runs. Here the level starts before any FrameMove, so the server latched
+            // game time on the wall clock and the jump to the clock base added about 100 game seconds
+            // (another sun direction). No level exists yet: the clock starts and holds, without a tick.
+            if (vk_startup::options.collect && ImmersionReplay::ReferenceActive())
+                ImmersionReplay::OnFrame();
+            StartVkLevelLoading();
+        }
+    }
+    else
+        pInput->clip_cursor(true);
 
     Memory.mem_compact();
 
     g_bLoaded = TRUE;
+    g_vkLiveSuspended = false;
 
     message_loop();
 
+    g_vkLiveSuspended = false;
     g_bLoaded = FALSE;
 
+    if (vk_game::selected)
+    {
+        // MessageBox pumps activation events. Wait until rendering and frame jobs are done.
+        if (vk_game::failed && vk_startup::collectionError[0] && !window_mode::background() &&
+            GetForegroundWindow() == m_hWnd)
+            MessageBoxA(m_hWnd, vk_startup::collectionError, "Vulkan rendering error", MB_OK | MB_ICONERROR);
+        FinishVkLevelLoading();
+    }
     seqAppEnd.Process(rp_AppEnd);
 }
 
@@ -649,7 +849,9 @@ void CRenderDevice::OnWM_Activate(WPARAM wParam, LPARAM lParam)
     const BOOL isGameActive = window_mode::background() ? TRUE :
         ((!g_loading_events.empty() || (psDeviceFlags.is(rsAlwaysActive)) || bWndActive) ? TRUE : FALSE);
 
-    if (g_bLoaded && !window_mode::background())
+    // A Vulkan run clips the cursor only in live play without a replay or recording.
+    if (g_bLoaded && !window_mode::background() &&
+        (!vk_game::selected || (vk_game::live && !ImmersionReplay::ReferenceActive() && !ImmersionReplay::Recording() && !strstr(Core.Params, "-immersion_"))))
         pInput->clip_cursor(fActive != WA_INACTIVE);
 
     if (isGameActive != b_is_Active)

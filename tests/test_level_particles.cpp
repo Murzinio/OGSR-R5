@@ -156,7 +156,7 @@ TEST(LevelParticles, OnlySingleTextureXaddCanOmitUnboundDistortion) {
 
 #if R5T_VULKAN
 // Clamp addressing is reported when either axis clamps.
-TEST(LevelParticles, ClampAddressingIsReportedOnEitherAxis) {
+VK_TEST(LevelParticles, ClampAddressingIsReportedOnEitherAxis) {
     using level_preview::particleSpriteClamped;
     CHECK(particleSpriteClamped(3, 3));
     CHECK(particleSpriteClamped(3, 1));
@@ -609,7 +609,7 @@ TEST(LevelParticles, EmptyDrawsValid) {
 #if R5T_VULKAN
 // By Claude Sonnet 5.6.
 // The particle draw state maps flags to state indices.
-TEST(level_particles, DrawState)
+VK_TEST(level_particles, DrawState)
 {
     using level_particles::drawState;
     CHECK(drawState(false, false, false, false) == 1u);

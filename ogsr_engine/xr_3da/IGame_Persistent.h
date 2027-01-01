@@ -178,6 +178,8 @@ public:
     virtual void Activate(bool bActive) = 0;
     virtual bool IsActive() = 0;
     virtual bool CanSkipSceneRendering() = 0;
+    // Runs the paused-menu UI and following clients for Vulkan flat capture outside seqRender.
+    virtual void RenderFlatMenu() {}
     virtual void DestroyInternal(bool bForce) = 0;
 
     virtual void Screenshot(IRender_interface::ScreenshotMode mode = IRender_interface::SM_NORMAL, LPCSTR name = nullptr) = 0;

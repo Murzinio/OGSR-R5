@@ -11,7 +11,7 @@ using Pool = vk_image_pool::Pool<int>;
 std::shared_ptr<void> image() { return std::make_shared<int>(0); }
 
 // An image with no live users stays findable; unknown keys stay missing.
-TEST(VkImagePool, AnImageThatLeftEverySetIsFoundAgain) {
+VK_TEST(VkImagePool, AnImageThatLeftEverySetIsFoundAgain) {
     Pool pool;
     {
         const auto held = image();
@@ -24,7 +24,7 @@ TEST(VkImagePool, AnImageThatLeftEverySetIsFoundAgain) {
 }
 
 // Over the cap the oldest unused entry is dropped first; a reused entry is newest.
-TEST(VkImagePool, OverTheCapTheOldestUnusedGoesFirst) {
+VK_TEST(VkImagePool, OverTheCapTheOldestUnusedGoesFirst) {
     Pool pool;
     for (int key = 1; key <= 3; ++key)
         pool.use(key, 10, image());
@@ -42,7 +42,7 @@ TEST(VkImagePool, OverTheCapTheOldestUnusedGoesFirst) {
 }
 
 // Held images survive the trim even over the cap; only unheld bytes count as dropped.
-TEST(VkImagePool, AHeldImageIsNeverDropped) {
+VK_TEST(VkImagePool, AHeldImageIsNeverDropped) {
     Pool pool;
     const auto first = image(), second = image();
     pool.use(1, 10, first);
@@ -56,7 +56,7 @@ TEST(VkImagePool, AHeldImageIsNeverDropped) {
 }
 
 // Peak bytes/images persist across trims; destroying the pool releases the weak handle.
-TEST(VkImagePool, ThePeakIsKeptAndALevelEndFreesEverything) {
+VK_TEST(VkImagePool, ThePeakIsKeptAndALevelEndFreesEverything) {
     Pool pool;
     std::weak_ptr<void> watch;
     {

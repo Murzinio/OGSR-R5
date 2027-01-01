@@ -42,6 +42,7 @@
 //
 // Authors: DeepSeek V4.1 Flash (deepseek)
 
+#include "../../Include/vk_frame_log.h"
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -56,7 +57,8 @@
 #include "../../xr_3da/bone.h" // vertBoned1W rows of the CPU replicas
 #include "level_skin_bridge.h" // N6 M2 skin producer of the same view
 
-extern ENGINE_API bool g_r5_native;
+#include "../../Include/level_backend.h"
+#include "../../Include/level_r4_pack.h"
 extern ENGINE_API int g_current_renderer;
 
 namespace level_rigid_bridge
@@ -230,12 +232,12 @@ inline void initOnce()
         fail("level_rigid_requires_atmosphere");
         return;
     }
-    if (sawLive && !g_r5_native)
+    if (sawLive && !level_backend::catalogUploads())
     {
         fail("level_rigid_requires_r5");
         return;
     }
-    if (sawControl && (g_r5_native || g_current_renderer == 5))
+    if (sawControl && (level_backend::catalogUploads() || g_current_renderer == 5))
     {
         fail("level_rigid_control_requires_r4");
         return;
@@ -500,6 +502,8 @@ inline void consider(const Candidate& c)
         draw.vb[row].normal[0] = src.N.x;
         draw.vb[row].normal[1] = src.N.y;
         draw.vb[row].normal[2] = src.N.z;
+        if (level_backend::vulkan())
+            level_r4_pack::direction(draw.vb[row].normal);
     }
     draw.ib.assign(c.ib, c.ib + c.ibCount);
     draw.mesh = level_rigid::meshHash(draw);
@@ -679,7 +683,7 @@ inline void logAccepted(uint32_t dev, bool pip, const level_rigid::Stream& rigid
     State& s = state();
     if (s.failed)
         return;
-    if (r5_diag_gate::frameLog())
+    if (level_backend::vulkan() ? vk_frame_log::on() : r5_diag_gate::frameLog())
     {
         uint32_t historyCount = 0;
         for (const level_rigid::Draw& d : rigid.draws)

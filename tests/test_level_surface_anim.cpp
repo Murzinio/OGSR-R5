@@ -66,14 +66,14 @@ std::shared_ptr<const level_model_surface::Image> image(const char* name)
 } // namespace
 
 // Frame lines name textures with normalized separators.
-TEST(LevelSurfaceAnim, FrameLinesNameTextures)
+VK_TEST(LevelSurfaceAnim, FrameLinesNameTextures)
 {
     CHECK_EQ(vk_ui_seq::textureName("fx\\FX_Fire1_01.tga"), std::string("fx\\fx_fire1_01"));
     CHECK_EQ(vk_ui_seq::textureName("water/water_dudv_0"), std::string("water\\water_dudv_0"));
 }
 
 // Each sequence frame adds one material row; a second add is refused.
-TEST(LevelSurfaceAnim, AddsOneRowPerFrame)
+VK_TEST(LevelSurfaceAnim, AddsOneRowPerFrame)
 {
     Fixture f("10\na\nb\nc\n");
     CHECK_EQ(f.materials.size(), size_t(6));
@@ -85,7 +85,7 @@ TEST(LevelSurfaceAnim, AddsOneRowPerFrame)
 }
 
 // Frame selection follows time and wraps past the end.
-TEST(LevelSurfaceAnim, SelectsByTimeAndWraps)
+VK_TEST(LevelSurfaceAnim, SelectsByTimeAndWraps)
 {
     const Fixture f("10\na\nb\nc\n");
     CHECK(f.at(0) == (std::array<uint32_t, 5>{3u, 20u, 20u, 2u, 7u}));
@@ -95,7 +95,7 @@ TEST(LevelSurfaceAnim, SelectsByTimeAndWraps)
 }
 
 // A cycled sequence runs 3, 4, 5, 5, 4, 3, 3 over 100 ms steps.
-TEST(LevelSurfaceAnim, PingPongs)
+VK_TEST(LevelSurfaceAnim, PingPongs)
 {
     const Fixture f("cycled\n10\na\nb\nc\n");
     const uint32_t expected[]{3u, 4u, 5u, 5u, 4u, 3u, 3u};
@@ -104,7 +104,7 @@ TEST(LevelSurfaceAnim, PingPongs)
 }
 
 // The packet holds every frame and names the current one.
-TEST(LevelSurfaceAnim, PacketHoldsEveryFrameAndNamesTheCurrentOne)
+VK_TEST(LevelSurfaceAnim, PacketHoldsEveryFrameAndNamesTheCurrentOne)
 {
     auto animation = std::make_shared<level_model_surface::Animation>();
     CHECK(vk_ui_seq::parse("10\na\nb\nc\n", animation->sequence));
@@ -127,7 +127,7 @@ TEST(LevelSurfaceAnim, PacketHoldsEveryFrameAndNamesTheCurrentOne)
 }
 
 // An unreferenced frame of an undrawn sequence is rejected.
-TEST(LevelSurfaceAnim, UnreferencedFrameOfAnUndrawnSequenceIsRejected)
+VK_TEST(LevelSurfaceAnim, UnreferencedFrameOfAnUndrawnSequenceIsRejected)
 {
     const std::vector<std::string> names{"a@seq@s", "b@seq@s", "c@seq@t", "d@seq@t", "p"};
     const auto stray = [&](const std::vector<int>& referenced) {

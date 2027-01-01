@@ -7,7 +7,7 @@
 #include "level_r4_pack.h"
 
 // An axis normal packs to R4's bytes; a zero component reads back as -1/255.
-TEST(LevelR4Pack, AxisNormalGivesR4sBytes)
+VK_TEST(LevelR4Pack, AxisNormalGivesR4sBytes)
 {
     float n[3]{0.f, 0.f, 3.f}; // normalized first
     level_r4_pack::direction(n);
@@ -20,7 +20,7 @@ TEST(LevelR4Pack, AxisNormalGivesR4sBytes)
 }
 
 // A zero vector packs every component to the zero byte.
-TEST(LevelR4Pack, ZeroStaysZeroBeforePacking)
+VK_TEST(LevelR4Pack, ZeroStaysZeroBeforePacking)
 {
     float n[3]{};
     level_r4_pack::direction(n);
@@ -30,7 +30,7 @@ TEST(LevelR4Pack, ZeroStaysZeroBeforePacking)
 
 // The harvest packs a degenerate tangent pair too: each vector by itself, from the source values.
 // Degenerate tangent pairs pack per-vector: zero to the zero byte, near-zero above FLT_MIN normalized, denormals kept, (2,3,6)/7 to bytes 163/182/236.
-TEST(LevelR4Pack, DegenerateTangentInputsGiveR4sBytes)
+VK_TEST(LevelR4Pack, DegenerateTangentInputsGiveR4sBytes)
 {
     const float zeroByte = 2.f * 127.f / 255.f - 1.f;
     const float zero[3]{};
@@ -59,7 +59,7 @@ TEST(LevelR4Pack, DegenerateTangentInputsGiveR4sBytes)
 
 // R14: a nonfinite normal never reaches the integer conversion; it stays for the validator.
 // NaN and infinity never reach the integer conversion; they pass through for the validator.
-TEST(LevelR4Pack, NonfiniteIsLeftForTheValidator)
+VK_TEST(LevelR4Pack, NonfiniteIsLeftForTheValidator)
 {
     float n[3]{std::nanf(""), 0.f, 1.f};
     level_r4_pack::direction(n);

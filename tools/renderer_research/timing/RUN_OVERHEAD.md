@@ -1,6 +1,8 @@
 # Overhead series runner
 
-Author: GPT-6.1-Terra
+Author: GPT-6.1-Terra; retirement note: claude-sonnet-5-6
+
+**Retired.** `run_overhead.ps1` now refuses to run: no engine code reads the q and s arm switches. The text below and `overhead.py` apply to archived series.
 
 `run_overhead.ps1` prepares a fixed serial overhead series. It defaults to a read-only dry run; it hashes the inputs and prints every command. Supply PowerShell 7, a disposable game install, two built executables outside the install, their full 40-hex source revisions, and a fresh output path whose parent exists:
 

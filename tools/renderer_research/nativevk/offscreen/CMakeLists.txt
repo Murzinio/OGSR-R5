@@ -8,7 +8,7 @@ file(GLOB pass_sources CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/passes/*.c
 # Every pinned N7 module, for any pass: #include "n7_spv.h".
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
 set(n7_spv "${CMAKE_CURRENT_BINARY_DIR}/n7_spv.h")
-file(GLOB n7_hlsl "${engine_include}/level_*_shader.h")
+file(GLOB n7_hlsl "${engine_include}/level_*_shader.h" "${game_root}/n7_hlsl/level_*_shader.h")
 add_custom_command(OUTPUT "${n7_spv}"
     COMMAND "${Python3_EXECUTABLE}" -B compile_n7_spv.py "${n7_spv}" "${CMAKE_CURRENT_BINARY_DIR}/n7_spv"
     WORKING_DIRECTORY "${game_root}"

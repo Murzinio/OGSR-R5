@@ -9,7 +9,7 @@
 #include <initializer_list>
 
 // Plain files parse with trimmed names and 10 ms frames (100 ms each); CYCLED files set the flag with 33 ms frames.
-TEST(VkUiSeq, ParsesPlainAndCycledFiles)
+VK_TEST(VkUiSeq, ParsesPlainAndCycledFiles)
 {
     vk_ui_seq::Sequence s;
     CHECK(vk_ui_seq::parse("10\r\n ui\\a \r\n\r\nui\\b\r\n", s));
@@ -24,7 +24,7 @@ TEST(VkUiSeq, ParsesPlainAndCycledFiles)
 }
 
 // Empty, bad-header, bad-rate and frameless inputs all refuse to parse.
-TEST(VkUiSeq, RejectsMalformedFiles)
+VK_TEST(VkUiSeq, RejectsMalformedFiles)
 {
     vk_ui_seq::Sequence s;
     for (const char* text : {"", "cycled\n", "0\na\n", "-5\na\n", "fast\na\n", "1001\na\n", "10\n", "10\n  \n", "cycled\na\n"})
@@ -32,7 +32,7 @@ TEST(VkUiSeq, RejectsMalformedFiles)
 }
 
 // Frame index advances at each 100 ms boundary and wraps after the last frame.
-TEST(VkUiSeq, PicksFramesAtBoundariesAndWraps)
+VK_TEST(VkUiSeq, PicksFramesAtBoundariesAndWraps)
 {
     vk_ui_seq::Sequence s;
     CHECK(vk_ui_seq::parse("10\na\nb\nc\n", s));
@@ -44,7 +44,7 @@ TEST(VkUiSeq, PicksFramesAtBoundariesAndWraps)
 }
 
 // Cycled playback goes forward then back: 0,1,2,2,1,0,0,1.
-TEST(VkUiSeq, CycledGoesForwardThenBack)
+VK_TEST(VkUiSeq, CycledGoesForwardThenBack)
 {
     vk_ui_seq::Sequence s;
     CHECK(vk_ui_seq::parse("cycled\n10\na\nb\nc\n", s));
@@ -54,7 +54,7 @@ TEST(VkUiSeq, CycledGoesForwardThenBack)
 }
 
 // A sequence beats DDS but loses to .ogm/.avi movies.
-TEST(VkUiSeq, SequenceWinsOverDdsButNotOverMovies)
+VK_TEST(VkUiSeq, SequenceWinsOverDdsButNotOverMovies)
 {
     const auto uses = [](std::initializer_list<std::string_view> files) {
         return vk_ui_seq::usesSequence(

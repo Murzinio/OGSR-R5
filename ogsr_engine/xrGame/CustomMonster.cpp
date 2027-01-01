@@ -50,6 +50,8 @@
 #ifdef DEBUG
 #include "debug_renderer.h"
 #endif
+#include "ReferenceRng.h"
+#include "../Include/immersion_sim_clock.h"
 
 extern int g_AI_inactive_time;
 
@@ -567,7 +569,16 @@ void CCustomMonster::eye_pp_s2()
     u32 dwTime = Level().timeServer();
     u32 dwDT = dwTime - eye_pp_timestamp;
     eye_pp_timestamp = dwTime;
-    Device.add_to_awaiters(TTAPI->submit([=]() { feel_vision_update(this, eye_matrix.c, float(dwDT) / 1000.f, memory().visual().transparency_threshold()); }));
+    const auto vision = [=]() {
+        // Key vision draws by the reference tick and monster ID so other work cannot shift this query's RNG.
+        const CReferenceRng ref_rng(immersion_sim::ReferenceVisionSeed + ImmersionReplay::ReferenceTick() + ID());
+        feel_vision_update(this, eye_matrix.c, float(dwDT) / 1000.f, memory().visual().transparency_threshold());
+    };
+    // Run reference vision at this point in the simulation. The normal end-of-frame join does not fix when the job reads world state.
+    if (ImmersionReplay::ReferenceActive())
+        RunReferenceInline(vision);
+    else
+        Device.add_to_awaiters(TTAPI->submit(vision));
     Device.Statistic->AI_Vis_RayTests.End();
 }
 

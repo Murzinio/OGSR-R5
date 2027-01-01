@@ -69,8 +69,8 @@
 // otherwise, the cascade's real bias as the z translation) applied to that
 // combine, then mInvView, and on the far cascade the TSM bias translation along
 // L_dir. Rows are copied through the live matrix words only: no D3D call, no
-// state change, no readback. Strict replay (not -r5_native_only, whose replays
-// follow the player's options) pins these before init: sun quality,
+    // state change, no readback. Strict replay (not -r5_native_only, whose replays
+    // follow the player's options) pins these before init: sun quality,
 // SSFX_SHADOWS, SSFX_SSS and non-unit sun depth scales fail closed. The
 // receiver is filled on the armed playback path only, never unarmed or loading,
 // with generation = stream.generation; validate() runs at the producer and
@@ -90,6 +90,7 @@
 #include <vector>
 
 #include "../../Include/level_receiver.h" // N7 M4 C level receiver stream
+#include "../../Include/level_shadow_pairs.h"
 #include "../../Include/level_shadow.h"
 #include "../../Include/level_shadow_layout.h" // N7 M2 D pending-singleton layout proof
 #include "../../Include/level_texture.h"
@@ -101,11 +102,11 @@
 #include "level_gloss_loader.h"
 #include "level_lighting_bridge.h"
 #include "level_interactive.h"
+#include "level_pin_setting.h"
 #include "level_live_bridge.h"
 #include <mutex>
 #include <set>
 #include <string>
-
 #include "level_shadow_model_bridge.h" // N7 M2 D dynamic model draws
 
 // ps_r__LOD_k lives in xrRender_console.cpp, declared per-TU like the
@@ -153,24 +154,15 @@ inline bool isTreeVs(const char* vsn) noexcept
 // (wind plus alpha test, cutout). Any other pair is rejected, never
 // defaulted; the caller already rejected passes with a real hull or domain
 // stage before any leaf or batch is read.
-inline bool treeKind(const char* vsn, const char* psn, level_shadow::TreeMode& kind) noexcept
+inline bool treeKind(level_shadow_pairs::Kind pair, level_shadow::TreeMode& kind) noexcept
 {
-    if (nameEq(vsn, "shadow_direct_tree") && nameEq(psn, "shadow_direct_base"))
+    switch (pair)
     {
-        kind = level_shadow::TreeMode::Trunk;
-        return true;
+    case level_shadow_pairs::Kind::Trunk: kind = level_shadow::TreeMode::Trunk; return true;
+    case level_shadow_pairs::Kind::Still: kind = level_shadow::TreeMode::Still; return true;
+    case level_shadow_pairs::Kind::Branch: kind = level_shadow::TreeMode::Branch; return true;
+    default: return false;
     }
-    if (nameEq(vsn, "shadow_direct_tree_s") && nameEq(psn, "shadow_direct_base"))
-    {
-        kind = level_shadow::TreeMode::Still;
-        return true;
-    }
-    if (nameEq(vsn, "shadow_direct_tree_aref") && nameEq(psn, "shadow_direct_base_aref"))
-    {
-        kind = level_shadow::TreeMode::Branch;
-        return true;
-    }
-    return false;
 }
 
 // Gameplay object id for shadow model draws: the same smart_cast<CObject*>
@@ -310,11 +302,15 @@ inline bool collectShadowGraph(R_dsgraph_structure& graph, uint32_t contextId, c
         const SDS* ds = grp.pass->ds._get();
         const bool realHs = (hs != nullptr) && (hs->present);
         const bool realDs = (ds != nullptr) && (ds->present);
-        const bool opaquePair = detail::nameEq(vsn, "shadow_direct_base") && detail::nameEq(psn, "dumb");
-        const bool terrainPair = detail::nameEq(vsn, "shadow_direct_terrain") &&
-            detail::nameEq(psn, "shadow_direct_base");
-        const bool cutoutPair = detail::nameEq(vsn, "shadow_direct_base_aref") &&
-            detail::nameEq(psn, "shadow_direct_base_aref");
+        // One classification for both renderers. DX12 matches tree batches by shader name only;
+        // Vulkan also refuses a pair with a hull or domain stage.
+        const auto pair = level_shadow_pairs::classify(
+            vsn, psn, level_backend::vulkan() && realHs, level_backend::vulkan() && realDs);
+        const bool opaquePair = pair.kind == level_shadow_pairs::Kind::Opaque;
+        const bool cutoutPair = pair.kind == level_shadow_pairs::Kind::Cutout;
+        // DX12 draws terrain_high casters. Vulkan never submits them and refuses the view.
+        const bool terrainPair =
+            pair.kind == level_shadow_pairs::Kind::TerrainParallax && !level_backend::vulkan();
 
         for (const R_dsgraph::_NormalItem& leaf : leaves)
         {
@@ -329,12 +325,12 @@ inline bool collectShadowGraph(R_dsgraph_structure& graph, uint32_t contextId, c
                 reject(vsn, psn, UINT32_MAX, realHs ? "hs_present" : "ds_present");
                 return false;
             }
-            // Casters R4 cannot draw are counted, like pending singletons.
-            if (detail::r4DrawsNothing(cat, live, *grp.pass, leaf))
-            {
-                ++pendingCount;
-                return true;
-            }
+                // Casters R4 cannot draw are counted, like pending singletons (DX12 only).
+                if (!level_backend::vulkan() && detail::r4DrawsNothing(cat, live, *grp.pass, leaf))
+                {
+                    ++pendingCount;
+                    return true;
+                }
             // Pending singletons first, by VS family: unbatched
             // tree-shader leaves never dispatch as ordinary types.
             // Only the exact proven non-submission signature stays
@@ -371,9 +367,9 @@ inline bool collectShadowGraph(R_dsgraph_structure& graph, uint32_t contextId, c
                     return false;
                 }
                 ++pendingCount;
-                return true;
-            }
-            if (!opaquePair && !terrainPair && !cutoutPair)
+                    return true;
+                }
+                if (!opaquePair && !terrainPair && !cutoutPair)
             {
                 reject(vsn, psn, UINT32_MAX, "unknown_pair");
                 return false;
@@ -428,10 +424,10 @@ inline bool collectShadowGraph(R_dsgraph_structure& graph, uint32_t contextId, c
                 reject(vsn, psn, binding.visual, "select_failed");
                 return false;
             }
-            drawn.lowered = terrainPair && level_interactive::nativeOnly();
-            kc.statics.push_back(drawn);
-            ++ordinal;
-                        return true;
+                drawn.lowered = terrainPair && level_interactive::nativeOnly();
+                kc.statics.push_back(drawn);
+                ++ordinal;
+                return true;
             };
             if (!one() && !dropCaster())
                 return false;
@@ -447,7 +443,7 @@ inline bool collectShadowGraph(R_dsgraph_structure& graph, uint32_t contextId, c
                 continue;
             const auto oneTree = [&]() -> bool {
             level_shadow::TreeMode kind = level_shadow::TreeMode::Trunk;
-            if (!detail::treeKind(vsn, psn, kind))
+            if (!detail::treeKind(pair.kind, kind))
             {
                 reject(vsn, psn, UINT32_MAX, "unknown_tree_pair");
                 return false;
@@ -573,10 +569,21 @@ inline bool collectShadowGraph(R_dsgraph_structure& graph, uint32_t contextId, c
                 image = idOut;
                 alphaRef = level_gloss::alphaRef(ps_r_alphatest_threshold);
                 // Resolve the waves and the exact bend-map bindings reflected by this shadow VS.
-                const CTexture* waves = nullptr;
                 uint32_t waveStage = UINT32_MAX;
-                size_t vertexCount = 0;
-                if (!level_gloss_loader::detail::windTextures(grp.pass, waveStage, waves, vertexCount))
+                bool windProven = false;
+                if (level_backend::vulkan())
+                {
+                    level_gloss_loader::detail::FoliageWind wind;
+                    windProven = level_gloss_loader::detail::foliageWind(grp.pass, wind);
+                    waveStage = wind.wavesStage;
+                }
+                else
+                {
+                    const CTexture* waves = nullptr;
+                    size_t vertexCount = 0;
+                    windProven = level_gloss_loader::detail::windTextures(grp.pass, waveStage, waves, vertexCount);
+                }
+                if (!windProven)
                 {
                     reject(vsn, psn, treeBinding.visual, "branch_wind_missing");
                     return false;
@@ -766,6 +773,9 @@ public:
                 if (!sun_.o.active || sun_.sun == nullptr)
                 {
                     sun_.o.active = false;
+                    // Vulkan at night: init allocated no context and there is nothing to walk.
+                    if (level_backend::vulkan())
+                        return true;
                     level_live_bridge::fail("shadow_sun_inactive");
                     return false;
                 }
@@ -824,10 +834,24 @@ public:
         const bool ssfx = ps_r2_ls_flags.test(R2FLAGEXT_SSFX_SHADOWS);
         const bool sss = ps_r2_ls_flags.test(R2FLAGEXT_SSFX_SSS);
         quality_ = ps_r_sun_quality;
+        if (level_backend::vulkan())
+        {
+            static level_pinned::Note nearScaleNote, farScaleNote;
+            const bool nearPinned = level_pin::use(nearScaleNote, "r2_sun_depth_near_scale",
+                ps_r2_sun_depth_near_scale, ps_r2_sun_depth_near_scale != 1.f);
+            const bool farPinned = level_pin::use(farScaleNote, "r2_sun_depth_far_scale",
+                ps_r2_sun_depth_far_scale, ps_r2_sun_depth_far_scale != 1.f);
+            nearScale_ = nearPinned ? 1.f : ps_r2_sun_depth_near_scale;
+            farScale_ = farPinned ? 1.f : ps_r2_sun_depth_far_scale;
+        }
+        else
+        {
+            nearScale_ = r5_options::pick(ps_r2_sun_depth_near_scale, 1.f);
+            farScale_ = r5_options::pick(ps_r2_sun_depth_far_scale, 1.f);
+        }
         if (!level_receiver::sunSamples(quality_) ||
             (!preview && (quality_ || ssfx || sss)) ||
-            r5_options::pick(ps_r2_sun_depth_near_scale, 1.f) != 1.f ||
-            r5_options::pick(ps_r2_sun_depth_far_scale, 1.f) != 1.f)
+            nearScale_ != 1.f || farScale_ != 1.f)
         {
             level_live_bridge::fail("shadow_stock_unpinned");
             return false;
@@ -843,12 +867,20 @@ public:
                 lastOptions = options;
             }
         }
+        inactive_ = false;
         try
         {
             sun_.init();
             if (!sun_.o.active || sun_.sun == nullptr)
             {
                 sun_.o.active = false;
+                // Vulkan at night: init allocated no context. consume() still publishes
+                // the generation and wind, so the other harvests run.
+                if (level_backend::vulkan())
+                {
+                    inactive_ = true;
+                    return true;
+                }
                 level_live_bridge::fail("shadow_sun_inactive");
                 return false;
             }
@@ -883,7 +915,7 @@ public:
         // Fail closed when the early half never armed this playback view (or
         // already poisoned): never walk without prepared graphs and never
         // release contexts twice.
-        if (!kept_ || !haveContexts_)
+        if (!inactive_ && (!kept_ || !haveContexts_))
         {
             releaseSun();
             level_live_bridge::fail("shadow_not_prepared");
@@ -942,8 +974,7 @@ private:
 
         for (uint32_t c = 0; c < R__NUM_SUN_CASCADES; ++c)
         {
-            const float fRange = r5_options::pick(
-                (c == 0u) ? ps_r2_sun_depth_near_scale : ps_r2_sun_depth_far_scale, 1.f);
+            const float fRange = (c == 0u) ? nearScale_ : farScale_;
             const float fBias = sun_.m_sun_cascades[c].bias;
             const Fmatrix m_TexelAdjust = {0.5f, 0.0f, 0.0f, 0.0f, 0.0f, -0.5f, 0.0f, 0.0f,
                 0.0f, 0.0f, fRange, 0.0f, 0.5f, 0.5f, fBias, 1.0f};
@@ -1048,7 +1079,7 @@ private:
             stream.wind.setup[3] = ps_ssfx_wind_trees.w;
         }
 
-        for (uint32_t c = 0; c < 3u; ++c)
+        for (uint32_t c = 0; c < 3u && !inactive_; ++c)
         {
             level_shadow::Cascade& kc = stream.cascades[c];
             R_dsgraph_structure& graph = renderer.get_context(sun.contexts_ids[c]);
@@ -1065,7 +1096,7 @@ private:
         // adapted sun, filled after the genuine cascades were calculated and
         // before the release, generation = stream.generation.
         level_receiver::Stream receiver{};
-        if (!fillReceiver(stream.generation, receiver))
+        if (!inactive_ && !fillReceiver(stream.generation, receiver))
         {
             releaseSun();
             level_live_bridge::fail("shadow_receiver_invalid");
@@ -1078,6 +1109,7 @@ private:
         out.pending[1] = pending[1];
         out.pending[2] = pending[2];
         out.receiver = receiver;
+        out.inactive = inactive_;
         return true;
     }
     catch (...)
@@ -1092,8 +1124,10 @@ private:
     render_sun& sun_;
     level_shadow::SunSizes sizes_{};
     uint32_t quality_ = 0;
+    float nearScale_ = 1.f, farScale_ = 1.f; // the depth scales fill() uses
     bool haveContexts_ = false;
     bool kept_ = false;
+    bool inactive_ = false; // this view has no sun; prepare() set it
 }; // class SplitSun
 
 } // namespace level_shadow_bridge

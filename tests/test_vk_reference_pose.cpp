@@ -17,7 +17,7 @@ constexpr std::uint32_t Seed = immersion_sim::Seed;
 }
 
 // Only the matched opaque R4 control and Vulkan rigid are active; ordinary R4, rigid without control and missing references are not.
-TEST(VkReferencePose, GateRequiresReferenceAndMatchedOrVulkanRigid)
+VK_TEST(VkReferencePose, GateRequiresReferenceAndMatchedOrVulkanRigid)
 {
     //            reference matched rigid  modeIsR4
     CHECK(Active(true, true, true, true));    // matched opaque R4 control
@@ -31,7 +31,7 @@ TEST(VkReferencePose, GateRequiresReferenceAndMatchedOrVulkanRigid)
 }
 
 // The idle bit is pure over 64x64 id/frame inputs and a volatile id (kept out of constant folding).
-TEST(VkReferencePose, ChoiceIsReproducible)
+VK_TEST(VkReferencePose, ChoiceIsReproducible)
 {
     for (std::uint32_t id = 0; id < 64; ++id)
         for (std::uint32_t frame = 0; frame < 64; ++frame)
@@ -41,7 +41,7 @@ TEST(VkReferencePose, ChoiceIsReproducible)
 }
 
 // Every object sees both values over 200 frames, one frame splits across ids, and ones stay within 45-55%.
-TEST(VkReferencePose, BothValuesAcrossIdsAndFrames)
+VK_TEST(VkReferencePose, BothValuesAcrossIdsAndFrames)
 {
     int ones = 0, total = 0;
     bool idZero = false, idOne = false;
@@ -65,7 +65,7 @@ TEST(VkReferencePose, BothValuesAcrossIdsAndFrames)
 }
 
 // Id, frame, site and seed each change the hash (nonzero differences over 256 samples).
-TEST(VkReferencePose, InputsChangeTheHash)
+VK_TEST(VkReferencePose, InputsChangeTheHash)
 {
     int idDiff = 0, frameDiff = 0, siteDiff = 0, seedDiff = 0;
     for (std::uint32_t i = 0; i < 256; ++i)
@@ -79,7 +79,7 @@ TEST(VkReferencePose, InputsChangeTheHash)
 }
 
 // A configured 0/1 survives drawn/active combinations unchanged.
-TEST(VkReferencePose, ConfiguredChoiceIsKeptOnEveryPath)
+VK_TEST(VkReferencePose, ConfiguredChoiceIsKeptOnEveryPath)
 {
     for (int cfg = 0; cfg <= 1; ++cfg)
         for (int drawn = 0; drawn <= 1; ++drawn)
@@ -88,7 +88,7 @@ TEST(VkReferencePose, ConfiguredChoiceIsKeptOnEveryPath)
 }
 
 // Default R4, reference-without-match, R4-rigid-without-control and Vulkan-rigid-without-reference all keep the drawn value.
-TEST(VkReferencePose, OrdinaryAndNonMatchedModesKeepTheDrawnValue)
+VK_TEST(VkReferencePose, OrdinaryAndNonMatchedModesKeepTheDrawnValue)
 {
     for (std::uint32_t id = 1; id < 50; ++id)
         for (std::uint32_t frame = 0; frame < 50; ++frame)
@@ -102,7 +102,7 @@ TEST(VkReferencePose, OrdinaryAndNonMatchedModesKeepTheDrawnValue)
 }
 
 // R4 control and Vulkan rigid agree on the seeded bit for every id/frame regardless of the random draw.
-TEST(VkReferencePose, MatchedModesIgnoreTheRandomDrawAndTheRenderer)
+VK_TEST(VkReferencePose, MatchedModesIgnoreTheRandomDrawAndTheRenderer)
 {
     // R4 control and Vulkan rigid pass different gate inputs but get the same bit for the same
     // seed/ID/frame, whatever the (stream-dependent) draw was.

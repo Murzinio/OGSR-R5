@@ -1,4 +1,5 @@
 #include "stdafx.h"
+#include "r4_draw_counts.h"
 #include "../xrRender/du_cone.h"
 #include "../../Include/r5_diag_gate.h"
 
@@ -161,6 +162,7 @@ void CRenderTarget::accum_volumetric(CBackend& cmd_list, light* L)
     //if (falloff <= 0.f)
     //    return;
 
+    r4counts::volumetricLight();
     // To compare with native's list (R5CONE, level_local_bridge.h).
     static const bool logged = r5_diag_gate::has("-r5_cone_log");
     if (logged)

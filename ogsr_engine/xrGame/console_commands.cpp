@@ -33,6 +33,8 @@
 #include "MainMenu.h"
 #include "../Include/r5_audit.h"
 #include "../Layers/xrRenderPC_R4/level_ui_tap.h"
+#include "../Include/vk_game_api.h"
+#include "../xr_3da/vk_startup.h"
 #include "saved_game_wrapper.h"
 #include "level_graph.h"
 #include "cameralook.h"
@@ -565,7 +567,9 @@ public:
         timer.Start();
 #endif
         // The local server handles M_SAVE_GAME synchronously, including quicksaves.
-        const bool native = r5_audit::nativeOnlyRequested();
+        const bool vkNative = vk_game::live && vk_startup::options.collect && vk_startup::options.interactive;
+        const bool dxNative = r5_audit::nativeOnlyRequested();
+        const bool native = vkNative || dxNative;
         const auto* storage = native ? ai().get_alife() : nullptr;
         const u32 before = storage ? storage->completed_saves() : 0;
         if (!xr_strlen(S))
@@ -612,9 +616,15 @@ public:
         strconcat(sizeof(save_name), save_name, *CStringTable().translate("st_game_saved"), ": ", S);
         _s->wnd()->SetText(save_name);
 
+        if (vkNative)
+        {
+            // Capture the save preview while the paused menu's UI is available.
+            Msg("R5VK collect NOT DRAWN save_thumbnail");
+            return;
+        }
         strcat_s(S, ".dds");
         FS.update_path(S1, "$game_saves$", S);
-        if (native)
+        if (dxNative)
         {
             // The deferred replacement may be skipped after a device reset.
             FS.file_delete(S1);

@@ -3,8 +3,8 @@ set(yard_root "${CMAKE_CURRENT_SOURCE_DIR}/../../../../ogsr_engine/Layers/xrRend
 set(spv "${CMAKE_CURRENT_BINARY_DIR}/yard_spv.h")
 add_custom_command(OUTPUT "${spv}"
     COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/yard_shaders.py"
-            --header "${yard_root}/r5_yard.h" --out "${spv}"
-    DEPENDS yard_shaders.py "${yard_root}/r5_yard.h" VERBATIM)
+            --header "${CMAKE_CURRENT_SOURCE_DIR}/vk_r5_yard.h" --out "${spv}"
+    DEPENDS yard_shaders.py "${CMAKE_CURRENT_SOURCE_DIR}/vk_r5_yard.h" VERBATIM)
 set(game_root "${CMAKE_CURRENT_SOURCE_DIR}/../game")
 set(engine_include "${CMAKE_CURRENT_SOURCE_DIR}/../../../../ogsr_engine/Include")
 set(game_spv "${CMAKE_CURRENT_BINARY_DIR}/game_ui_spv.h")
@@ -102,7 +102,7 @@ add_custom_command(OUTPUT "${deferred_spv}"
 # N71Host2 attribution fix by Gemini 4 Hydrogen (Medium).
 # The pinned N7 modules (model modes 10-12; tree wind and the light passes).
 set(n7_spv "${CMAKE_CURRENT_BINARY_DIR}/n7_spv.h")
-file(GLOB n7_hlsl "${engine_include}/level_*_shader.h")
+file(GLOB n7_hlsl "${engine_include}/level_*_shader.h" "${game_root}/n7_hlsl/level_*_shader.h")
 add_custom_command(OUTPUT "${n7_spv}"
     COMMAND "${Python3_EXECUTABLE}" -B compile_n7_spv.py "${n7_spv}" "${CMAKE_CURRENT_BINARY_DIR}/n7_spv"
     WORKING_DIRECTORY "${game_root}"

@@ -7,7 +7,7 @@
 #include "level_pinned.h"
 
 // A replay pins nothing and logs nothing.
-TEST(LevelPinned, ReplayNeverPinsNorLogs)
+VK_TEST(LevelPinned, ReplayNeverPinsNorLogs)
 {
     level_pinned::Note note;
     int lines = 0;
@@ -16,7 +16,7 @@ TEST(LevelPinned, ReplayNeverPinsNorLogs)
 }
 
 // One log line per value change: repeats, undos and re-sets each log exactly once.
-TEST(LevelPinned, OneLinePerChange)
+VK_TEST(LevelPinned, OneLinePerChange)
 {
     level_pinned::Note note;
     int lines = 0;
@@ -34,7 +34,7 @@ TEST(LevelPinned, OneLinePerChange)
 
 // One line per setting value, however many lights are clamped in however many views.
 // Per-setting reports collapse any number of lights and views to one line per value.
-TEST(LevelPinned, PerSettingReportsOncePerValue)
+VK_TEST(LevelPinned, PerSettingReportsOncePerValue)
 {
     level_pinned::PerSetting note;
     int lines = 0;
@@ -50,7 +50,7 @@ TEST(LevelPinned, PerSettingReportsOncePerValue)
 
 // The third cookie as the local harvest drives it: A+B+C, A+B, A+B+D names two.
 // A third cookie re-logs after a clean view: A+B+C, A+B, A+B+D names two.
-TEST(LevelPinned, ThirdCookieIsNamedAgainAfterACleanView)
+VK_TEST(LevelPinned, ThirdCookieIsNamedAgainAfterACleanView)
 {
     level_pinned::Note note;
     int lines = 0;

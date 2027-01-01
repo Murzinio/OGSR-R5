@@ -129,12 +129,19 @@ void logPostDof(const level_post_dof::Inputs& inputs, bool native, bool pip,
 }
 } // namespace level_live_bridge
 
+#include <cstring>
+
+#include "r4_draw_capture.h"
+#include "r4_attachment_dump.h"
+#include "r4_draw_counts.h"
+
 void CRenderTarget::phase_combine(CBackend& cmd_list)
 {
     ZoneScoped;
     const bool dofSample = r4dump::selected();
     if (dofSample)
     {
+        r4dump::logDisplayInputs(shader_exports.get_dof_params());
         const bool dumpPip = RImplementation.IsRenderingPipScope();
         const u32 dumpCtx = cmd_list.context_id;
         // Snapshot this view's sizes and TAA/jitter state before the first record. The pending history
@@ -275,6 +282,9 @@ void CRenderTarget::phase_combine(CBackend& cmd_list)
         cmd_list.set_Stencil(FALSE);
         cmd_list.set_ColorWriteEnable();
 
+        if (r4dump::selected())
+            r4dump::rt(cmd_list.context_id, "pre_forward", "scene_color", rt_Generic_0, false);
+
         RImplementation.render_forward();
     }
 
@@ -298,6 +308,7 @@ void CRenderTarget::phase_combine(CBackend& cmd_list)
             cmd_list.set_CullMode(CULL_CCW);
             cmd_list.set_Stencil(FALSE);
             cmd_list.set_ColorWriteEnable();
+            r4counts::distortList(dsgraph);
             dsgraph.r_dsgraph_render_distort();
         }
 
@@ -315,6 +326,12 @@ void CRenderTarget::phase_combine(CBackend& cmd_list)
     }
 
     {
+        if (r4dump::selected())
+        {
+            r4dump::rt(cmd_list.context_id, "pre_tonemap", "scene_color", rt_Generic_0, false);
+            r4dump::rt(cmd_list.context_id, "pre_tonemap", "exposure", rt_LUM_pool[1], false);
+            r4dump::logTonemap();
+        }
         PIX_EVENT(combine_tonemap);
         RenderScreenTriangle(cmd_list, rt_Generic_scene_scratch, s_combine->E[2]);
         HW.get_context(cmd_list.context_id)->CopyResource(rt_Generic_0->pSurface, rt_Generic_scene_scratch->pSurface);
@@ -487,6 +504,8 @@ void CRenderTarget::phase_combine(CBackend& cmd_list)
 
         HW.get_context(cmd_list.context_id)->CopyResource(rt_Postprocess_0->pSurface, rt_Generic_combine->pSurface);
     }
+
+    r4counts::flush();
 
     {
         PIX_EVENT(RenderFlares);
@@ -748,4 +767,5 @@ void CRenderTarget::render_flare(CBackend& cmd_list, light* L)
 
 
     cmd_list.Render(D3DPT_TRIANGLELIST, VS_Offset, 0, 4, 0, 2);
+    r4dump::lampFlare();
 }

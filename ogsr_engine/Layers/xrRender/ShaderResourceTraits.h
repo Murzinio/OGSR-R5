@@ -1,6 +1,7 @@
 #pragma once
 
 #include "ResourceManager.h"
+#include "../../../tools/vulkan_research/proof.h"
 
 template <typename T>
 struct ShaderTypeTraits;
@@ -160,6 +161,8 @@ inline T* CResourceManager::CreateShader(const char* name)
             Flags |= D3DCOMPILE_SKIP_OPTIMIZATION;
         }
 
+        // Records the compiled geometry source for the Vulkan proof.
+        if (vkproof::active() && c_target[0] == 'g') vkproof::source(cname);
         // Compile
         HRESULT const _hr = RImplementation.shader_compile(name, (DWORD const*)file->pointer(), file->elapsed(), c_entry, c_target, Flags, (void*&)sh);
 
@@ -182,6 +185,8 @@ inline void CResourceManager::DestroyShader(const T* sh)
     if (0 == (sh->dwFlags & xr_resource_flagged::RF_REGISTERED))
         return;
 
+    // Drops the destroyed shader from the Vulkan proof.
+    if (vkproof::active()) vkproof::forget(sh);
     LPSTR N = LPSTR(*sh->cName);
     auto I = sh_map.find(N);
 

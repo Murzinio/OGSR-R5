@@ -16,7 +16,7 @@ using namespace grass_distant_fixture;
 }
 
 // The expectation covers lod, grass and earlier geometry above the committed pixel minimums; an emptied plane set leaves over 4000 LOD pixels unresolved.
-TEST(VkGrassDistant, ExpectationCoversLodGrassAndEarlierGeometry)
+VK_TEST(VkGrassDistant, ExpectationCoversLodGrassAndEarlierGeometry)
 {
     Tolerance t;
     CHECK(load(g_repoRoot + "/tools/renderer_research/nativevk/offscreen/passes/grass_distant_tolerance.txt", t));

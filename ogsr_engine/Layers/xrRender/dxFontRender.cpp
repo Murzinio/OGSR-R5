@@ -1,4 +1,5 @@
 #include "stdafx.h"
+#include "../../Include/vk_game_api.h"
 #include "dxFontRender.h"
 
 #include "level_ui_collect.h"
@@ -34,7 +35,7 @@ void dxFontRender::RenderFragment(CGameFont& owner, u32& i, bool shadow_mode, fl
     // lock AGP memory
     u32 vOffset = 0;
     // Capture only while the native presenter collects (no D3D11 issue).
-    const bool captureOnly = level_ui_tap::collecting();
+    const bool captureOnly = !vk_game::selected && level_ui_tap::collecting();
     static xr_vector<FVF::TL> scratch;
     FVF::TL* v;
     if (captureOnly)
@@ -178,7 +179,7 @@ void dxFontRender::RenderFragment(CGameFont& owner, u32& i, bool shadow_mode, fl
                 }
             }
             level_ui_collect::submit_font(Device.dwWidth, Device.dwHeight, ps,
-                texture ? texture->GetUiImageName() : nullptr, texture ? texture->get_Width() : 0,
+                texture ? (vk_game::selected ? texture->GetName() : texture->GetUiImageName()) : nullptr, texture ? texture->get_Width() : 0,
                 texture ? texture->get_Height() : 0);
         }
     }

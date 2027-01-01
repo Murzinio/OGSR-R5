@@ -12,7 +12,7 @@ using pipdlssg::hudPartListed;
 using pipdlssg::hudPartsField;
 
 // Only exact shader names classify: prefixes, suffixes and null never match.
-TEST(ScopeLens, ExactShaderNamesOnly)
+VK_TEST(ScopeLens, ExactShaderNamesOnly)
 {
     CHECK(scopeLens("3dss_lplanes") == ScopeLens::none);
     CHECK(scopeLens("3dss_base") == ScopeLens::hud);
@@ -24,7 +24,7 @@ TEST(ScopeLens, ExactShaderNamesOnly)
 }
 
 // None is always listed, hud only when Vulkan does not skip it.
-TEST(ScopeLens, HudPartsLeaveOutWhatVulkanSkips)
+VK_TEST(ScopeLens, HudPartsLeaveOutWhatVulkanSkips)
 {
     CHECK(hudPartListed(ScopeLens::none, false));
     CHECK(!hudPartListed(ScopeLens::hud, false));
@@ -33,7 +33,7 @@ TEST(ScopeLens, HudPartsLeaveOutWhatVulkanSkips)
 }
 
 // A 3500-char HUD list passes through, 3501 becomes TOO_LONG.
-TEST(ScopeLens, HudPartsFieldRefusesAListTooLongForTheLog)
+VK_TEST(ScopeLens, HudPartsFieldRefusesAListTooLongForTheLog)
 {
     CHECK_EQ(std::string(hudPartsField(std::string(3500, 'a'))).size(), size_t(3500));
     CHECK_EQ(std::string(hudPartsField(std::string(3501, 'a'))), std::string("TOO_LONG"));

@@ -342,7 +342,7 @@ TEST(LevelTransparent, PreviewScreenPassPreservesStrictClassification) {
 
 #if R5T_VULKAN
 // All eleven pairings classify, including the scope collimator.
-TEST(LevelTransparent, ClassifyAllEleven) {
+VK_TEST(LevelTransparent, ClassifyAllEleven) {
     Family f = Family::Scope;
     CHECK(classify("model_def_lplanes_0", "base_lplanes", 0, f));
     CHECK_EQ(static_cast<std::uint32_t>(f), 1u);
@@ -613,7 +613,7 @@ TEST(LevelTransparent, ValidateGoodStream) {
 }
 #if R5T_VULKAN
 // HUD draws validate against the doubled HUD matrix.
-TEST(LevelTransparent, ValidateHudDraws) {
+VK_TEST(LevelTransparent, ValidateHudDraws) {
     float vp[16];
     Nonsymmetric(vp);
     float hud[16];
@@ -1208,7 +1208,7 @@ TEST(LevelTransparent, M3SightPairs) {
 // models_collimsight.s srcalpha/one; all zb(true, false). D3D11_BLEND: one 2, srcalpha 5, invsrcalpha 6.
 // By Claude Sonnet 5.6.
 // The pass state maps blend inputs to pass indices.
-TEST(level_transparent, PassStateFromTheBlend)
+VK_TEST(level_transparent, PassStateFromTheBlend)
 {
     using level_transparent::passState;
     CHECK(passState(true, true, 5, 6, false) == 1u); // forward_collimator
@@ -1424,5 +1424,158 @@ TEST(LevelTransparent, FallbackCoversEveryList) {
         CHECK(reports == 1);
         CHECK(target[list]->empty());
     }
+}
+#endif
+
+// Vulkan's form of the cases above that expect other values under its rules (combine-vulkan).
+#if R5T_VULKAN
+// Misses leave the output untouched.
+VK_TEST(LevelTransparent, ClassifyMissesLeaveOutUntouchedVulkan) {
+    const char* badVs[] = {"model_def_lplanes", "model_def_lplanes_00", "MODEL_DEF_LPLANES_0",
+                           "model_def_lplanes_0 ", "lmap", "lmapE ", ""};
+    for (const char* vs : badVs) {
+        Family f = Family::Planes;
+        CHECK(!classify(vs, "base_lplanes", 0, f));
+        CHECK_EQ(static_cast<std::uint32_t>(f), 1u);
+    }
+    const char* badPs[] = {"base_lplane", "BASE_LPLANES", "base_lplanes ", "particle_distor", ""};
+    for (const char* ps : badPs) {
+        Family f = Family::Glass;
+        CHECK(!classify("model_distort4glass_0", ps, 0, f));
+        CHECK_EQ(static_cast<std::uint32_t>(f), 6u);
+    }
+    // Suffix must equal influences: each VS pairs only with its own count.
+    Family f = Family::Environment;
+    CHECK(!classify("model_env_lq_0", "model_env_lq", 1, f));
+    CHECK(!classify("model_env_lq_1", "model_env_lq", 0, f));
+    CHECK(!classify("model_def_lplanes_1", "models_collimsight", 0, f));
+    CHECK(!classify("model_def_lplanes_0", "models_collimsight", 1, f));
+    CHECK(!classify("model_def_lplanes_1", "base_lplanes", 0, f));
+    CHECK(!classify("model_def_lplanes_1", "base_lplanes", 2, f));
+    CHECK(!classify("model_def_lplanes_0", "base_lplanes", 1, f));
+    CHECK(!classify("model_distort4glass_1", "particle_distort", 0, f));
+    CHECK(!classify("3dss_reticle_0", "3dss_reticle", 1, f));
+    CHECK(!classify("lmapE", "lmapE", 1, f));
+    CHECK_EQ(static_cast<std::uint32_t>(f), 2u);
+    // Cross-family VS/PS swaps never match.
+    CHECK(!classify("model_env_lq_0", "base_lplanes", 0, f));
+    CHECK(!classify("model_def_lplanes_0", "model_env_lq", 0, f));
+    CHECK(!classify("lmapE", "model_env_lq", 0, f));
+    CHECK_EQ(static_cast<std::uint32_t>(f), 2u);
+}
+
+// Sorted versus distort placement is enforced.
+VK_TEST(LevelTransparent, ValidatePlacementVulkan) {
+    float vp[16];
+    Nonsymmetric(vp);
+    Catalog cat;
+    CHECK(MakeCatalog(cat));
+    TextureCatalog tex;
+    MakeTextures(tex);
+    auto rigid = MakeRigidMesh();
+    Stream glassSorted;
+    glassSorted.active = true;
+    glassSorted.generation = 1u;
+    glassSorted.affects = 0.5f;
+    glassSorted.sorted = {MakeGlass(rigid, vp, 0)};
+    CHECK(NeitherPath(glassSorted, vp, cat, tex));
+    Stream planesDistort = glassSorted;
+    planesDistort.sorted.clear();
+    planesDistort.distort = {MakePlanes(rigid, vp, 0, 0.f)};
+    CHECK(NeitherPath(planesDistort, vp, cat, tex));
+    // Scope classifies but no list accepts it yet.
+    Family scope = Family::Planes;
+    CHECK(classify("3dss_reticle_0", "3dss_reticle", 0, scope));
+    Stream scopeSorted = glassSorted;
+    scopeSorted.sorted = {MakePlanes(rigid, vp, 0, 1.f)};
+    scopeSorted.sorted[0].family = Family::Scope;
+    CHECK(NeitherPath(scopeSorted, vp, cat, tex));
+    Stream scopeDistort = glassSorted;
+    scopeDistort.distort = {MakeGlass(rigid, vp, 0)};
+    scopeDistort.distort[0].family = Family::Scope;
+    CHECK(NeitherPath(scopeDistort, vp, cat, tex));
+    for (std::uint32_t raw : {0u, 8u}) {
+        Stream unknown = glassSorted;
+        unknown.sorted = {MakePlanes(rigid, vp, 0, 1.f)};
+        unknown.sorted[0].family = static_cast<Family>(raw);
+        CHECK(NeitherPath(unknown, vp, cat, tex));
+    }
+}
+
+// Model-mirror rules: ordinal/lod, ST/PM windows, influence sets, and WVP.
+VK_TEST(LevelTransparent, ValidateModelMirrorVulkan) {
+    float vp[16];
+    Nonsymmetric(vp);
+    Catalog cat;
+    TextureCatalog tex;
+    auto rigid = MakeRigidMesh();
+    auto skin1 = MakeSkinnedMesh(1, kSingleWeight, kZeroJoints);
+    // No cutout alpha image and an exactly zero threshold.
+    Draw cutout = MakePlanes(rigid, vp, 0, 1.f);
+    cutout.model.alpha = MakeImage("level\\cutout");
+    CHECK(NeitherPath(SingleDraw(cutout), vp, cat, tex));
+    Draw ref = MakePlanes(rigid, vp, 0, 1.f);
+    ref.model.alphaRef = 0.5f;
+    CHECK(NeitherPath(SingleDraw(ref), vp, cat, tex));
+    // The mesh must be present with a family-allowed influence count.
+    Draw missing = MakePlanes(rigid, vp, 0, 1.f);
+    missing.model.mesh.reset();
+    missing.normals.reset();
+    CHECK(NeitherPath(SingleDraw(missing), vp, cat, tex));
+    // One-weight planes is valid with its real one-bone palette.
+    Draw planesOne = MakePlanes(skin1, vp, 0, 1.f);
+    FillSkinnedModel(planesOne, skin1, vp);
+    planesOne.normals = MakeNormals(skin1->vb.size());
+    CHECK(BothPaths(SingleDraw(planesOne), vp, cat, tex));
+    const float q1 = Quant(0.4f);
+    const float wPlanes2[4] = {1.f - q1, q1, 0.f, 0.f};
+    auto skinPlanes2 = MakeSkinnedMesh(2, wPlanes2, kZeroJoints);
+    Draw planesTwo = MakePlanes(skinPlanes2, vp, 0, 1.f);
+    FillSkinnedModel(planesTwo, skinPlanes2, vp);
+    planesTwo.normals = MakeNormals(skinPlanes2->vb.size());
+    CHECK(NeitherPath(SingleDraw(planesTwo), vp, cat, tex)); // planes allows 0..1 only
+    Draw diffuseOne = MakePlanes(skin1, vp, 0, 1.f);
+    diffuseOne.family = Family::Diffuse;
+    diffuseOne.hemi = 0.25f;
+    diffuseOne.sun = 0.5f;
+    FillSkinnedModel(diffuseOne, skin1, vp);
+    diffuseOne.normals = MakeNormals(skin1->vb.size());
+    CHECK(NeitherPath(SingleDraw(diffuseOne), vp, cat, tex)); // diffuse stays rigid
+    Draw collimatorRigid = MakePlanes(rigid, vp, 0, 1.f);
+    collimatorRigid.family = Family::Collimator;
+    CHECK(BothPaths(SingleDraw(collimatorRigid), vp, cat, tex)); // model_def_lplanes_0
+    const float q = Quant(0.4f);
+    const float w2[4] = {1.f - q, q, 0.f, 0.f};
+    auto skin2 = MakeSkinnedMesh(2, w2, kZeroJoints);
+    Draw envTwo = MakeEnvironment(rigid, vp, 0, 1.f);
+    FillSkinnedModel(envTwo, skin2, vp);
+    envTwo.normals = MakeNormals(skin2->vb.size());
+    CHECK(level_shadow_model::validateDraw(envTwo.model, vp, true));
+    CHECK(NeitherPath(SingleDraw(envTwo), vp, cat, tex)); // header allows 0..1
+    // ST covers the whole mesh; PM accepts a real partial window.
+    Draw partial = MakePlanes(rigid, vp, 0, 1.f);
+    partial.model.type = 5;
+    partial.model.count = 3;
+    CHECK(level_shadow_model::validateDraw(partial.model, vp, true));
+    CHECK(NeitherPath(SingleDraw(partial), vp, cat, tex));
+    Draw pm = MakePlanes(rigid, vp, 0, 1.f);
+    pm.model.first = 3;
+    pm.model.count = 3;
+    CHECK(BothPaths(SingleDraw(pm), vp, cat, tex));
+    Draw type3 = MakePlanes(rigid, vp, 0, 1.f);
+    type3.model.type = 3;
+    CHECK(NeitherPath(SingleDraw(type3), vp, cat, tex));
+    Draw wvp = MakePlanes(rigid, vp, 0, 1.f);
+    wvp.model.wvp[5] += 0.5f;
+    CHECK(NeitherPath(SingleDraw(wvp), vp, cat, tex));
+    Draw rigidPalette = MakePlanes(rigid, vp, 0, 1.f);
+    Bone b{};
+    rigidPalette.model.palette.push_back(b);
+    CHECK(NeitherPath(SingleDraw(rigidPalette), vp, cat, tex));
+    Draw noBones = MakePlanes(skin1, vp, 0, 1.f);
+    FillSkinnedModel(noBones, skin1, vp);
+    noBones.normals = MakeNormals(skin1->vb.size());
+    noBones.model.palette.clear();
+    CHECK(NeitherPath(SingleDraw(noBones), vp, cat, tex)); // 1W planes needs palette
 }
 #endif

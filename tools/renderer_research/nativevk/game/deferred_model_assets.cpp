@@ -422,7 +422,7 @@ struct DeferredModelAssets::State
         // Capacity is reserved once so publish can never throw after GPU
         // objects were created (both counts are frozen level limits; at most
         // one exact-sized arena is created per new-geometry prepare burst).
-        images.reserve(level_model_surface::maxImages);
+        images.reserve(level_model_surface::imageLimit());
         geometries.reserve(level_model_surface::maxGeometries);
         arenas.reserve(level_model_surface::maxGeometries);
         imageIdSlots.assign(kImageMapSlots, kInvalidIndex);
@@ -514,7 +514,7 @@ struct DeferredModelAssets::State
             "Vulkan DeferredModelAssets missing skin draws");
         check(scene.hands != nullptr || scene.handCount == 0,
             "Vulkan DeferredModelAssets missing hands draws");
-        check(packet.modelImageCount <= level_model_surface::maxImages,
+        check(packet.modelImageCount <= level_model_surface::imageLimit(),
             "Vulkan DeferredModelAssets model image count exceeds the level limit");
         check(packet.modelImages != nullptr || packet.modelImageCount == 0,
             "Vulkan DeferredModelAssets missing model images");
@@ -584,7 +584,7 @@ struct DeferredModelAssets::State
                     "Vulkan DeferredModelAssets model image texel hash drift");
             }
         }
-        check(imageShapes.size() <= level_model_surface::maxImages,
+        check(imageShapes.size() <= level_model_surface::imageLimit(),
             "Vulkan DeferredModelAssets unique image count exceeds the level limit");
         check(imageBytes <= level_model_surface::maxTextureBytes,
             "Vulkan DeferredModelAssets image bytes exceed the level budget");

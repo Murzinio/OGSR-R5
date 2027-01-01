@@ -51,7 +51,7 @@ bool FlatOff(const vk_startup::Options& o) { return !o.flat && !o.flatExitMenu &
 }
 
 // Exact flat requests pass on both backends with hands/skin/rigid, and menu/inventory variants set their own flag; switch order does not matter.
-TEST(VkFlatStartup, ExactRequestIsAcceptedOnBothBackends)
+VK_TEST(VkFlatStartup, ExactRequestIsAcceptedOnBothBackends)
 {
     const auto vk = Vk({});
     CHECK(vk.error == nullptr && vk.mode == Mode::game);
@@ -76,7 +76,7 @@ TEST(VkFlatStartup, ExactRequestIsAcceptedOnBothBackends)
 }
 
 // Duplicate UI switches, mixed menu/inventory, orphaned route flags and bare switches all fail invalid with hands/skin/rigid cleared.
-TEST(VkFlatStartup, DuplicatesOrphansAndMixedRoutesFailLoudly)
+VK_TEST(VkFlatStartup, DuplicatesOrphansAndMixedRoutesFailLoudly)
 {
     for (const auto& o : {Vk({L"-level_ui"}), R4({L"-level_ui"}), Vk({L"-level_ui_exit_menu", L"-level_ui_exit_menu"}),
              Vk({L"-level_ui_inventory", L"-level_ui_inventory"}), R4({L"-level_ui_exit_menu", L"-level_ui_exit_menu"}),
@@ -99,7 +99,7 @@ TEST(VkFlatStartup, DuplicatesOrphansAndMixedRoutesFailLoudly)
 }
 
 // Flat UI needs paired hands and the full reference replay triple exactly once (missing, duplicated or actor-route hands all fail).
-TEST(VkFlatStartup, RequiresHandsAndTheExactReferenceReplay)
+VK_TEST(VkFlatStartup, RequiresHandsAndTheExactReferenceReplay)
 {
     // No hands pairing.
     CHECK(SelectV(Join({kVkBase, {L"-vk_rigid", L"-vk_skin"}, kReplay, {L"-level_ui"}})).mode == Mode::invalid);
@@ -133,7 +133,7 @@ TEST(VkFlatStartup, RequiresHandsAndTheExactReferenceReplay)
 }
 
 // Mixed backend chains, missing live pairing and walk telemetry never fall back; a rejected request leaves no flat flag behind.
-TEST(VkFlatStartup, MixedBackendsAndRejectedModesNeverFallBack)
+VK_TEST(VkFlatStartup, MixedBackendsAndRejectedModesNeverFallBack)
 {
     // Vulkan chain with the R4 control, or the R4 chain with the Vulkan skin.
     CHECK(Vk({L"-r4_rigid_control"}).mode == Mode::invalid);
@@ -154,7 +154,7 @@ TEST(VkFlatStartup, MixedBackendsAndRejectedModesNeverFallBack)
 }
 
 // Non-flat modes and lookalike spellings never set a flat flag, and flat UI never changes the other flags of an accepted run.
-TEST(VkFlatStartup, OrdinaryModesAndLookalikesAreUnchanged)
+VK_TEST(VkFlatStartup, OrdinaryModesAndLookalikesAreUnchanged)
 {
     CHECK(FlatOff(vk_startup::Select(nullptr, 0)));
     CHECK(FlatOff(SelectV(Join({kVkBase, kVkHands}))));
@@ -199,7 +199,7 @@ std::string Error(const vk_startup::Options& o) { return o.error ? o.error : "";
 }
 
 // The complete play line is accepted with interactive, flat and collect set, and the interactive scanner agrees.
-TEST(VkInteractive, Accepted)
+VK_TEST(VkInteractive, Accepted)
 {
     const auto o = Play({});
     CHECK(!o.error && o.interactive && o.flat && o.collect);
@@ -207,7 +207,7 @@ TEST(VkInteractive, Accepted)
 }
 
 // Immersion switches, duplicates, missing renderer/live/UI/collect and replay-only switches each fail with their exact message.
-TEST(VkInteractive, Rejected)
+VK_TEST(VkInteractive, Rejected)
 {
     CHECK(Error(Play({L"-immersion_reference"})) == "-n7_interactive cannot be combined with -immersion_* switches");
     CHECK(Error(Play({L"-immersion_sim"})) == "-n7_interactive cannot be combined with -immersion_* switches");
@@ -223,7 +223,7 @@ TEST(VkInteractive, Rejected)
 }
 
 // Without the switch the flat UI falls back to the replay rule; interactive stays off.
-TEST(VkInteractive, WithoutTheSwitchNothingChanges)
+VK_TEST(VkInteractive, WithoutTheSwitchNothingChanges)
 {
     CHECK(Error(Play({}, L"-n7_interactive")) == "flat UI requires exactly one -immersion_reference");
     CHECK(!Play({}, L"-n7_interactive").interactive);

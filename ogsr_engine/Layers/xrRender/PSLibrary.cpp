@@ -1,4 +1,6 @@
 #include "stdafx.h"
+#include "../../Include/level_backend.h"
+#include "../../Include/vk_game_api.h"
 
 #include "PSLibrary.h"
 #include "ParticleEffect.h"
@@ -25,8 +27,10 @@ void CPSLibrary::LoadAll()
         }
     }
 
-    for (auto& pair : m_PEDs)
-        pair.second->CreateShader();
+    // Live Vulkan uses the particle definitions without instantiating legacy particle shaders.
+    if (!vk_game::live || level_backend::collecting())
+        for (auto& pair : m_PEDs)
+            pair.second->CreateShader();
 }
 
 void CPSLibrary::ExportAllAsNew()

@@ -21,7 +21,7 @@ const gx::Pixel& centre(const std::vector<gx::Pixel>& image, uint32_t tile)
 }
 
 // Tile-centre fade, additive blend, culled/occluded/empty tiles and the transparent environment base all match hand arithmetic.
-TEST(VkGlass, ExpectedValuesMatchHandArithmetic)
+VK_TEST(VkGlass, ExpectedValuesMatchHandArithmetic)
 {
     const auto image = gx::expected();
     // Planes at the tile centre: fade = z / |p| with p = corner-interpolated,
@@ -42,7 +42,7 @@ TEST(VkGlass, ExpectedValuesMatchHandArithmetic)
 }
 
 // Every corner reflection has one dominant axis (1.2x the next): no sample sits on a cube face edge.
-TEST(VkGlass, ReflectionsStayClearOfCubeFaceEdges)
+VK_TEST(VkGlass, ReflectionsStayClearOfCubeFaceEdges)
 {
     for (const uint32_t tile : {2u, 5u, 14u})
         for (const auto& corner : gx::corners(tile, false))
@@ -55,7 +55,7 @@ TEST(VkGlass, ReflectionsStayClearOfCubeFaceEdges)
 }
 
 // Each fault moves a tile well past 4x tolerance or not at all, so the predicted tile set never depends on GPU rounding.
-TEST(VkGlass, NoPlantedFaultSitsOnTheTolerance)
+VK_TEST(VkGlass, NoPlantedFaultSitsOnTheTolerance)
 {
     const auto want = gx::expected();
     for (const gx::Fault fault : {gx::Fault::CullNone, gx::Fault::SortedReversed, gx::Fault::NoFog, gx::Fault::WorldFog})
@@ -81,7 +81,7 @@ TEST(VkGlass, NoPlantedFaultSitsOnTheTolerance)
 }
 
 // CullNone, SortedReversed, NoFog and WorldFog each move their exact tiles (0x95ac for fog); None moves nothing.
-TEST(VkGlass, EveryPlantedFaultIsDetectable)
+VK_TEST(VkGlass, EveryPlantedFaultIsDetectable)
 {
     const auto want = gx::expected();
     CHECK_EQ(gx::differingTiles(want, gx::expected(gx::Fault::None)), 0u);
@@ -95,7 +95,7 @@ TEST(VkGlass, EveryPlantedFaultIsDetectable)
 }
 
 // Mask 127 is the zero offset, 255 shifts 1.606 pixels; every sample point stays strictly inside its texel.
-TEST(VkDistortion, ExpectedValuesMatchHandArithmetic)
+VK_TEST(VkDistortion, ExpectedValuesMatchHandArithmetic)
 {
     // Mask 127 is no offset; 255 is +128/255 * 3.2 = 1.606 pixels.
     CHECK(dx::expected(3, 3) == dx::sceneTexel(3, 3));
@@ -109,7 +109,7 @@ TEST(VkDistortion, ExpectedValuesMatchHandArithmetic)
 }
 
 // NoDepthTest moves pixels, CullFront moves every pixel, and the counts are exact (356 for NoDepthTest).
-TEST(VkDistortion, EveryPlantedFaultIsDetectable)
+VK_TEST(VkDistortion, EveryPlantedFaultIsDetectable)
 {
     CHECK_EQ(dx::differingPixels(dx::Fault::None), 0u);
     CHECK(dx::differingPixels(dx::Fault::NoDepthTest) > 0u);
@@ -118,7 +118,7 @@ TEST(VkDistortion, EveryPlantedFaultIsDetectable)
 }
 
 // The harness uploads the fixture's level through vk_level::plan with no error.
-TEST(VkGlass, FixtureLevelIsAcceptedByTheUploadPlan)
+VK_TEST(VkGlass, FixtureLevelIsAcceptedByTheUploadPlan)
 {
     const gx::Scene scene;
     vk_level::Plan plan;

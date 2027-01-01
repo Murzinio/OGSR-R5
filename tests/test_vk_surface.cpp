@@ -229,7 +229,7 @@ bool prepare(Fixture& fixture)
 } // namespace
 
 // UVs resolve to 24, 28 and unsupported 0; 4 draws selected (terrain/buildings/cutouts/diagnostic/structural each 1, 3 unsupported: tree, empty progressive, bad layout) with windows on the progressive entry and Base binding at uv 28.
-TEST(VkSurface, SelectsNormalAndProgressiveStaticDrawsIncludingCutouts)
+VK_TEST(VkSurface, SelectsNormalAndProgressiveStaticDrawsIncludingCutouts)
 {
     CatalogScope scope;
     Fixture fixture;
@@ -277,7 +277,7 @@ TEST(VkSurface, SelectsNormalAndProgressiveStaticDrawsIncludingCutouts)
 }
 
 // A catalog view shorter than the widened absolute window end (iBase + offset + 3*numTris) fails naming the range; the runtime observer repeats this guard.
-TEST(VkSurface, RejectsProgressiveWindowsOutsideTheWidenedAbsoluteIndexRange)
+VK_TEST(VkSurface, RejectsProgressiveWindowsOutsideTheWidenedAbsoluteIndexRange)
 {
     CatalogScope scope;
     Fixture fixture;
@@ -298,7 +298,7 @@ TEST(VkSurface, RejectsProgressiveWindowsOutsideTheWidenedAbsoluteIndexRange)
 }
 
 // Slide windows on a normal visual are ignored: the full 12-index range draws with no windows.
-TEST(VkSurface, NormalVisualWithSlideWindowsKeepsItsFullRange)
+VK_TEST(VkSurface, NormalVisualWithSlideWindowsKeepsItsFullRange)
 {
     CatalogScope scope;
     Fixture fixture;
@@ -325,7 +325,7 @@ TEST(VkSurface, NormalVisualWithSlideWindowsKeepsItsFullRange)
 }
 
 // A zero-triangle progressive window registers with one window and zero indices drawn.
-TEST(VkSurface, ZeroTriangleProgressiveWindowIsRegisteredButNotDrawn)
+VK_TEST(VkSurface, ZeroTriangleProgressiveWindowIsRegisteredButNotDrawn)
 {
     CatalogScope scope;
     Fixture fixture;
@@ -353,7 +353,7 @@ TEST(VkSurface, ZeroTriangleProgressiveWindowIsRegisteredButNotDrawn)
 }
 
 // Both cordon Short2 tails (24/28) are canonical; a 7th element, a Short4 tail, a swapped tail and the tree layout itself give uv 0, and a Short2 tree tail is not a tree layout.
-TEST(VkSurface, CanonicalLayoutsAcceptBothCordonTailsAndRejectOthers)
+VK_TEST(VkSurface, CanonicalLayoutsAcceptBothCordonTailsAndRejectOthers)
 {
     Fixture fixture;
     const level_geometry::VertexLayout uv24 =
@@ -386,7 +386,7 @@ TEST(VkSurface, CanonicalLayoutsAcceptBothCordonTailsAndRejectOthers)
 }
 
 // A catalog window wider than the retained range fails naming "catalog window".
-TEST(VkSurface, RejectsCatalogWindowMismatch)
+VK_TEST(VkSurface, RejectsCatalogWindowMismatch)
 {
     CatalogScope scope;
     Fixture fixture;
@@ -401,7 +401,7 @@ TEST(VkSurface, RejectsCatalogWindowMismatch)
 }
 
 // With foliage on and a canonical tree VB, ST and PM visuals register (6 entries, tree uv tag on the fourth) with windows on the PM entry.
-TEST(VkSurface, FoliageRegistersStAndPmWithCanonicalTreeLayout)
+VK_TEST(VkSurface, FoliageRegistersStAndPmWithCanonicalTreeLayout)
 {
     CatalogScope scope;
     Fixture fixture;
@@ -446,7 +446,7 @@ TEST(VkSurface, FoliageRegistersStAndPmWithCanonicalTreeLayout)
 }
 
 // A Short2 tree tail is rejected naming "canonical Short4" instead of silently skipping the visual.
-TEST(VkSurface, FoliageRejectsNonCanonicalTreeLayoutInsteadOfSkipping)
+VK_TEST(VkSurface, FoliageRejectsNonCanonicalTreeLayoutInsteadOfSkipping)
 {
     CatalogScope scope;
     Fixture fixture;
@@ -465,7 +465,7 @@ TEST(VkSurface, FoliageRejectsNonCanonicalTreeLayoutInsteadOfSkipping)
 }
 
 // A PM window widened past the absolute index end (iBase 0 + 8 + 6 > iCount 12) fails naming the range.
-TEST(VkSurface, FoliageRejectsPmWindowBeyondTheWidenedAbsoluteIndexRange)
+VK_TEST(VkSurface, FoliageRejectsPmWindowBeyondTheWidenedAbsoluteIndexRange)
 {
     CatalogScope scope;
     Fixture fixture;

@@ -279,7 +279,7 @@ Bytes makeCform(uint32_t ver, uint32_t verts, uint32_t faces, bool badTri = fals
 } // namespace
 
 // Known SHA-256 vectors and one-shot versus incremental hashing agree.
-TEST(LevelReader, Sha256Vectors) {
+VK_TEST(LevelReader, Sha256Vectors) {
     CHECK_EQ(level_reader::Sha256::of("", 0), std::string("e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"));
     CHECK_EQ(level_reader::Sha256::of("abc", 3), std::string("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"));
     const std::string two = "abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq";
@@ -293,14 +293,14 @@ TEST(LevelReader, Sha256Vectors) {
 }
 
 // The fixture hash matches known FNV-1a vectors.
-TEST(LevelReader, Fnv1aKnownValues) {
+VK_TEST(LevelReader, Fnv1aKnownValues) {
     CHECK_EQ(level_reader::hex16(level_reader::Fnv1a64::of("", 0)), std::string("cbf29ce484222325"));
     CHECK_EQ(level_reader::hex16(level_reader::Fnv1a64::of("a", 1)), std::string("af63dc4c8601ec8c"));
     CHECK_EQ(level_reader::hex16(level_reader::Fnv1a64::of("foobar", 6)), std::string("85944171f73967e8"));
 }
 
 // Valid packed input reproduces the fixture's shader, geometry and scene records.
-TEST(LevelReader, DecodesCleanFixture) {
+VK_TEST(LevelReader, DecodesCleanFixture) {
     Fixture fx;
     Level L;
     std::string err;
@@ -341,7 +341,7 @@ TEST(LevelReader, DecodesCleanFixture) {
 }
 
 // The emitted level catalog follows the expected field and record layout.
-TEST(LevelReader, LevelcatRecordsMatchGrammar) {
+VK_TEST(LevelReader, LevelcatRecordsMatchGrammar) {
     Fixture fx;
     Level L;
     std::string err;
@@ -359,7 +359,7 @@ TEST(LevelReader, LevelcatRecordsMatchGrammar) {
 }
 
 // The geometry digest agrees with the independent field-by-field fixture calculation.
-TEST(LevelReader, GeometryDigestFollowsContract) {
+VK_TEST(LevelReader, GeometryDigestFollowsContract) {
     // Recompute the geometry digest by hand from the fixture definition (the contract order).
     Fixture fx;
     Level L;
@@ -389,7 +389,7 @@ TEST(LevelReader, GeometryDigestFollowsContract) {
 }
 
 // The emitted Vulkan graph record agrees with the independently assembled contract-B fixture.
-TEST(LevelReader, VkgraphFollowsContractB) {
+VK_TEST(LevelReader, VkgraphFollowsContractB) {
     Fixture fx;
     Level L;
     std::string err;
@@ -419,7 +419,7 @@ TEST(LevelReader, VkgraphFollowsContractB) {
 }
 
 // Changing sectors or portals changes the graph digest.
-TEST(LevelReader, GraphDigestSeesSectorAndPortalChanges) {
+VK_TEST(LevelReader, GraphDigestSeesSectorAndPortalChanges) {
     Fixture a, b;
     b.sectors[1].root = 0; // a different, valid root visual
     Level la, lb;
@@ -443,7 +443,7 @@ TEST(LevelReader, GraphDigestSeesSectorAndPortalChanges) {
 }
 
 // Decoded geometry remains available after the fixture buffers are destroyed.
-TEST(LevelReader, OwnsItsBytesAfterSourcesAreGone) {
+VK_TEST(LevelReader, OwnsItsBytesAfterSourcesAreGone) {
     Fixture fx;
     Files f = build(fx);
     Level L;
@@ -460,7 +460,7 @@ TEST(LevelReader, OwnsItsBytesAfterSourcesAreGone) {
 }
 
 // Decoding identical packed data twice yields equal retained records.
-TEST(LevelReader, RepeatedDecodesAgree) {
+VK_TEST(LevelReader, RepeatedDecodesAgree) {
     Fixture fx;
     Level a, b;
     std::string e;
@@ -475,7 +475,7 @@ TEST(LevelReader, RepeatedDecodesAgree) {
 }
 
 // Decoded source records retain the input sizes and expected digests.
-TEST(LevelReader, SourceDigestsRecorded) {
+VK_TEST(LevelReader, SourceDigestsRecorded) {
     Fixture fx;
     const Files f = build(fx);
     Level L;
@@ -489,7 +489,7 @@ TEST(LevelReader, SourceDigestsRecorded) {
 // ----- Negative fixtures: ranges and references -------------------------------------------
 
 // Invalid vertex strides or element layouts fail decoding.
-TEST(LevelReader, RejectsBadStrideAndDecl) {
+VK_TEST(LevelReader, RejectsBadStrideAndDecl) {
     Fixture a; a.breakDecl = true;
     CHECK(rejects(a, "non-contiguous decl offset"));
     Fixture b; b.decl = {{17, 0}}; // D3DDECLTYPE_UNUSED is not an element type
@@ -503,7 +503,7 @@ TEST(LevelReader, RejectsBadStrideAndDecl) {
 }
 
 // Indices and geometry slices outside the declared buffers fail decoding.
-TEST(LevelReader, RejectsOutOfRangeIndicesAndRanges) {
+VK_TEST(LevelReader, RejectsOutOfRangeIndicesAndRanges) {
     Fixture a; a.indices[5] = 6; // index >= vCount 6
     CHECK(rejects(a, "index >= vCount"));
     Fixture b; b.visuals[0].g[2] = 7; // vBase+vCount > vertex count
@@ -529,7 +529,7 @@ TEST(LevelReader, RejectsOutOfRangeIndicesAndRanges) {
 }
 
 // References outside their owning tables fail decoding.
-TEST(LevelReader, RejectsBadReferences) {
+VK_TEST(LevelReader, RejectsBadReferences) {
     Fixture a; a.visuals[0].shader = 3; // shader table has 3 entries
     CHECK(rejects(a, "shaderId 3"));
     Fixture b; b.visuals[2].swiId = 1;
@@ -570,7 +570,7 @@ TEST(LevelReader, RejectsBadReferences) {
 }
 
 // Two parents can share a child without being rejected as a cycle.
-TEST(LevelReader, AcceptsSharedChildInDag) {
+VK_TEST(LevelReader, AcceptsSharedChildInDag) {
     Fixture fx; // visual 3 and a second parent (visual 4 turned hierarchy) both name child 0
     fx.visuals[4].type = 1; fx.visuals[4].hasChildren = true; fx.visuals[4].children = {0, 3};
     Level L;
@@ -580,7 +580,7 @@ TEST(LevelReader, AcceptsSharedChildInDag) {
 }
 
 // Invalid sector and portal membership is rejected.
-TEST(LevelReader, RejectsBadSectorsAndPortals) {
+VK_TEST(LevelReader, RejectsBadSectorsAndPortals) {
     Fixture a; a.sectors[0].root = 5;
     CHECK(rejects(a, "root 5 out of range"));
     Fixture b; b.sectors[0].portals = {1};
@@ -616,7 +616,7 @@ TEST(LevelReader, RejectsBadSectorsAndPortals) {
 }
 
 // Inputs tolerated by the engine decode successfully and keep their warning diagnostics.
-TEST(LevelReader, WarnsButAcceptsEngineTolerated) {
+VK_TEST(LevelReader, WarnsButAcceptsEngineTolerated) {
     Fixture fx;
     fx.visuals[0].g[5] = 11; // index count not divisible by 3: the engine tolerates it
     Level L;
@@ -627,7 +627,7 @@ TEST(LevelReader, WarnsButAcceptsEngineTolerated) {
 }
 
 // The comparison distinguishes matching pass summaries from a modified one.
-TEST(LevelReader, PassSummaryComparison) {
+VK_TEST(LevelReader, PassSummaryComparison) {
     Fixture fx;
     const Files f = build(fx);
     Level a, b;
@@ -671,7 +671,7 @@ TEST(LevelReader, PassSummaryComparison) {
 }
 
 // Malformed chunk containers produce a decode error.
-TEST(LevelReader, RejectsBadContainers) {
+VK_TEST(LevelReader, RejectsBadContainers) {
     Fixture a; a.xrlc = 13;
     CHECK(rejects(a, "unsupported XRLC version"));
     Fixture b; b.shaders[1] = "noslash";
@@ -710,7 +710,7 @@ TEST(LevelReader, RejectsBadContainers) {
 }
 
 // Oversized declared counts fail before the reader allocates based on them.
-TEST(LevelReader, HugeCountsFailWithoutAllocating) {
+VK_TEST(LevelReader, HugeCountsFailWithoutAllocating) {
     Fixture f;
     Files x = build(f);
     // VB count 0xFFFFFFFF in a tiny chunk, IB count likewise.
@@ -730,7 +730,7 @@ TEST(LevelReader, HugeCountsFailWithoutAllocating) {
 }
 
 // Short and mutated inputs return a decoder result, and accepted output passes retained-data validation.
-TEST(LevelReader, TruncationAndCorruptionNeverThrowOrLeak) {
+VK_TEST(LevelReader, TruncationAndCorruptionNeverThrowOrLeak) {
     Fixture f;
     const Files base = build(f);
     int decoded = 0, rejected = 0;
@@ -761,7 +761,7 @@ TEST(LevelReader, TruncationAndCorruptionNeverThrowOrLeak) {
 }
 
 // The option parser distinguishes valid capture arguments from incomplete or ambiguous input.
-TEST(LevelReader, CommandLineGuards) {
+VK_TEST(LevelReader, CommandLineGuards) {
     namespace cli = level_reader::cli;
     CHECK(cli::hasFlag("-vk_level_probe l01_escape", "-vk_level_probe"));
     CHECK(!cli::hasFlag("-vk_level_probe_dump", "-vk_level_probe")); // whole tokens only
@@ -797,7 +797,7 @@ TEST(LevelReader, CommandLineGuards) {
 
 
 // Collision decoding accepts valid triangles and rejects malformed geometry or invalid indices.
-TEST(LevelReader, CformDecode) {
+VK_TEST(LevelReader, CformDecode) {
     level_reader::CformInfo c;
     std::string e;
     CHECK(level_reader::decode_cform(makeCform(4, 5, 3), c, e));
@@ -836,7 +836,7 @@ bool writeNew(const std::string& path, const void* data, size_t n) {
 } // namespace
 
 // The optional fixture export writes the bytes used by the independent Python reader.
-TEST(LevelReader, WriteFixtureForPythonCrossCheck) {
+VK_TEST(LevelReader, WriteFixtureForPythonCrossCheck) {
     std::string dirStr;
 #ifdef _MSC_VER
     char* env = nullptr;

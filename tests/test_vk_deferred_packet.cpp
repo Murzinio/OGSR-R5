@@ -488,7 +488,7 @@ const vk_game::DeferredPacket* packInput(
 } // namespace
 
 // Every ABI struct is standard-layout with the exact published size and member offsets, so the CPU marshal matches the engine-side layout word for word.
-TEST(VkDeferredPacket, LayoutOffsets)
+VK_TEST(VkDeferredPacket, LayoutOffsets)
 {
     using namespace vk_game;
     CHECK(frozen(std::is_standard_layout_v<DeferredWeatherImage>));
@@ -594,7 +594,7 @@ TEST(VkDeferredPacket, LayoutOffsets)
 }
 
 // A full legitimate input packs: every stream matches its source arrays, per-binding fields roundtrip, and unused image slots carry the sentinel.
-TEST(VkDeferredPacket, PopulatedRoundtrip)
+VK_TEST(VkDeferredPacket, PopulatedRoundtrip)
 {
     PackInput in = makeInput(false);
     vk_deferred::PacketStorage storage;
@@ -727,7 +727,7 @@ TEST(VkDeferredPacket, PopulatedRoundtrip)
 }
 
 // Two different image objects with identical bytes collapse to one packet entry while the environment keeps its own index alias.
-TEST(VkDeferredPacket, WeatherIdentityReuse)
+VK_TEST(VkDeferredPacket, WeatherIdentityReuse)
 {
     PackInput in = makeInput(false);
     in.weather.environment[1] = std::make_shared<const level_weather::Image>(makeCube("sky\\morning"));
@@ -748,7 +748,7 @@ TEST(VkDeferredPacket, WeatherIdentityReuse)
 }
 
 // A shared image pointer and a distinct twin with identical bytes produce one shared entry plus one twin entry (10 entries from 14 slots).
-TEST(VkDeferredPacket, ModelIdentityReuse)
+VK_TEST(VkDeferredPacket, ModelIdentityReuse)
 {
     PackInput in = makeInput(false, 3, 2, 1, 1);
     auto shared = in.modelSurface.rigid[0].images[0];
@@ -772,7 +772,7 @@ TEST(VkDeferredPacket, ModelIdentityReuse)
 }
 
 // A 440-binding input grown past initial capacity keeps every binding-to-image-index mapping valid while the metadata arrays grow.
-TEST(VkDeferredPacket, MetadataGrowthRoundtrip)
+VK_TEST(VkDeferredPacket, MetadataGrowthRoundtrip)
 {
     PackInput in = makeInput(false, 3, 200, 200, 40);
     std::vector<std::shared_ptr<const level_model_surface::Image>> pool;
@@ -835,7 +835,7 @@ TEST(VkDeferredPacket, MetadataGrowthRoundtrip)
 }
 
 // Default-constructed lighting, weather and direct streams are rejected with their exact tokens and leave the packet zeroed.
-TEST(VkDeferredPacket, DefaultStreamsFailClosed)
+VK_TEST(VkDeferredPacket, DefaultStreamsFailClosed)
 {
     vk_deferred::PacketStorage storage;
     std::string error;
@@ -858,7 +858,7 @@ TEST(VkDeferredPacket, DefaultStreamsFailClosed)
 }
 
 // Zero generation, a mismatched inv_range2 formula, generation disagreement, cloud-flagged weather and an invalid direct sun response pass their exact tokens through.
-TEST(VkDeferredPacket, ValidatorTokensPassThrough)
+VK_TEST(VkDeferredPacket, ValidatorTokensPassThrough)
 {
     vk_deferred::PacketStorage storage;
     std::string error;
@@ -894,7 +894,7 @@ TEST(VkDeferredPacket, ValidatorTokensPassThrough)
 }
 
 // Short static streams, count disagreements, out-of-range gloss bindings, a NaN material word and invalid model fields each return their own token.
-TEST(VkDeferredPacket, CountAndBindingGuards)
+VK_TEST(VkDeferredPacket, CountAndBindingGuards)
 {
     vk_deferred::PacketStorage storage;
     std::string error;
@@ -955,7 +955,7 @@ TEST(VkDeferredPacket, CountAndBindingGuards)
 }
 
 // A rejected pack leaves the packet zeroed, and the same storage packs cleanly once the input is fixed.
-TEST(VkDeferredPacket, FailureLeavesCleanState)
+VK_TEST(VkDeferredPacket, FailureLeavesCleanState)
 {
     vk_deferred::PacketStorage storage;
     std::string error;
@@ -972,7 +972,7 @@ TEST(VkDeferredPacket, FailureLeavesCleanState)
 }
 
 // Active streams with zero draws and zero animated records pack to an accepted empty packet with null stream pointers.
-TEST(VkDeferredPacket, ActiveEmpty)
+VK_TEST(VkDeferredPacket, ActiveEmpty)
 {
     PackInput in = makeInput(false, 0u, 0u, 0u, 0u);
     in.lighting.lights.clear();
@@ -1000,7 +1000,7 @@ TEST(VkDeferredPacket, ActiveEmpty)
 }
 
 // A cloudy input packs its dome vertices, wind word and two flat cloud tiles alongside the sky pair (4 entries from 8 slots).
-TEST(VkDeferredPacket, WeatherCloudsRoundtrip)
+VK_TEST(VkDeferredPacket, WeatherCloudsRoundtrip)
 {
     PackInput in = makeInput(true);
     vk_deferred::PacketStorage storage;
@@ -1028,7 +1028,7 @@ TEST(VkDeferredPacket, WeatherCloudsRoundtrip)
 }
 
 // reset() zeroes the packet, and a repack restores the same image count, stream counts and packet address.
-TEST(VkDeferredPacket, ResetAndRepack)
+VK_TEST(VkDeferredPacket, ResetAndRepack)
 {
     vk_deferred::PacketStorage storage;
     std::string error;
@@ -1048,7 +1048,7 @@ TEST(VkDeferredPacket, ResetAndRepack)
 }
 
 // The API mirror holds: version 17 (V6 HUD plus sun disc), deferred functions after flatFrame in declaration order, and the all-bits image sentinel.
-TEST(VkDeferredPacket, AbiTwelveMirror)
+VK_TEST(VkDeferredPacket, AbiTwelveMirror)
 {
     CHECK_EQ(frozen(vk_game::version), 17u); // 17: V6 HUD (15) and the sun disc (16)
     CHECK(frozen(offsetof(vk_game::Api, createDeferred)) > frozen(offsetof(vk_game::Api, flatFrame)));
@@ -1145,7 +1145,7 @@ PackInput makeDistinctRows()
 } // namespace
 
 // The owner is default-constructible and destructible but neither copyable nor movable, while the ABI records stay trivially copyable plain data.
-TEST(VkDeferredPacket, StorageIsNotCopyableOrMovable)
+VK_TEST(VkDeferredPacket, StorageIsNotCopyableOrMovable)
 {
     using vk_deferred::PacketStorage;
     CHECK(frozen(std::is_default_constructible_v<PacketStorage>));
@@ -1164,7 +1164,7 @@ TEST(VkDeferredPacket, StorageIsNotCopyableOrMovable)
 }
 
 // Two storages own separate metadata arrays (borrowed source arrays stay shared by design), and resetting one leaves the other intact.
-TEST(VkDeferredPacket, IndependentStoragesDoNotAlias)
+VK_TEST(VkDeferredPacket, IndependentStoragesDoNotAlias)
 {
     PackInput in = makeInput(true, 3u, 2u, 2u, 2u);
     vk_deferred::PacketStorage a;
@@ -1193,7 +1193,7 @@ TEST(VkDeferredPacket, IndependentStoragesDoNotAlias)
 }
 
 // The packet borrows the caller's vectors by pointer: a later caller-side edit is visible through the packed record.
-TEST(VkDeferredPacket, BorrowsCallerData)
+VK_TEST(VkDeferredPacket, BorrowsCallerData)
 {
     PackInput in = makeInput(false);
     vk_deferred::PacketStorage storage;
@@ -1210,7 +1210,7 @@ TEST(VkDeferredPacket, BorrowsCallerData)
 }
 
 // The SceneBundle fixture rebinds its scene pointers into its own vectors on copy and move (a deliberately nulled pointer stays null) and packs after each.
-TEST(VkDeferredPacket, FixtureRecordsStayBoundAcrossGrowthCopyAndMove)
+VK_TEST(VkDeferredPacket, FixtureRecordsStayBoundAcrossGrowthCopyAndMove)
 {
     PackInput in = makeInput(false, 3u, 2u, 2u, 2u);
     CHECK_EQ(in.scene.scene.draws, in.scene.draws.data());
@@ -1265,7 +1265,7 @@ TEST(VkDeferredPacket, FixtureRecordsStayBoundAcrossGrowthCopyAndMove)
 }
 
 // Growing the scene vectors past reallocation still publishes rebased pointers, and a single wrong record deep in the grown stream is rejected.
-TEST(VkDeferredPacket, NativeRecordGrowthKeepsPairing)
+VK_TEST(VkDeferredPacket, NativeRecordGrowthKeepsPairing)
 {
     PackInput in = makeInput(false, 3u, 1u, 1u, 1u);
     const vk_game::RigidDraw* before = in.scene.rigid.data();
@@ -1296,7 +1296,7 @@ TEST(VkDeferredPacket, NativeRecordGrowthKeepsPairing)
 }
 
 // Every record must equal its own binding's row count: off-by-one, zero, max, swapped ordinals, cross-stream borrowing and a wrong count token each fail.
-TEST(VkDeferredPacket, PerStreamVertexCountsMatchSameOrdinal)
+VK_TEST(VkDeferredPacket, PerStreamVertexCountsMatchSameOrdinal)
 {
     vk_deferred::PacketStorage storage;
     PackInput in = makeDistinctRows();
@@ -1346,7 +1346,7 @@ TEST(VkDeferredPacket, PerStreamVertexCountsMatchSameOrdinal)
 }
 
 // The binding's own geometry decides: a 5-row replica is rejected until the scene record is synced to 5.
-TEST(VkDeferredPacket, GeometryRowsFollowRealBinding)
+VK_TEST(VkDeferredPacket, GeometryRowsFollowRealBinding)
 {
     // The packer validates the binding's own geometry against the scene
     // record, so a binding whose replica really has a different size than its
@@ -1362,7 +1362,7 @@ TEST(VkDeferredPacket, GeometryRowsFollowRealBinding)
 }
 
 // Each nulled scene array is rejected with its own token when its count is nonzero, and a missing array never masks a count disagreement.
-TEST(VkDeferredPacket, NullSceneStreamsFailWhenCountIsNonzero)
+VK_TEST(VkDeferredPacket, NullSceneStreamsFailWhenCountIsNonzero)
 {
     vk_deferred::PacketStorage storage;
     PackInput in = makeInput(false, 3u, 1u, 1u, 1u);
@@ -1399,7 +1399,7 @@ TEST(VkDeferredPacket, NullSceneStreamsFailWhenCountIsNonzero)
 }
 
 // All 256 count/null-pointer combinations: rejected with the first violated stream's token exactly when a nonzero count lost its array.
-TEST(VkDeferredPacket, SceneArrayPresenceMatrix)
+VK_TEST(VkDeferredPacket, SceneArrayPresenceMatrix)
 {
     // Every combination of which scene counts are nonzero and which scene
     // arrays are null: rejected exactly when a nonzero count lost its array
@@ -1448,7 +1448,7 @@ TEST(VkDeferredPacket, SceneArrayPresenceMatrix)
 }
 
 // Material words accept [0, 4/3] inclusive and reject negatives, overshoots and the next float past the edge, each in every slot; non-finite words get their own token.
-TEST(VkDeferredPacket, StaticMaterialRange)
+VK_TEST(VkDeferredPacket, StaticMaterialRange)
 {
     vk_deferred::PacketStorage storage;
     const float maxWord = 4.0f / 3.0f;
@@ -1485,7 +1485,7 @@ TEST(VkDeferredPacket, StaticMaterialRange)
 }
 
 // A weather image's extra mip level travels with it: level count, byte count and pointer all pack, while the sibling image keeps a null mips pointer.
-TEST(VkDeferredPacket, WeatherMipLevelsArePacked)
+VK_TEST(VkDeferredPacket, WeatherMipLevelsArePacked)
 {
     PackInput in = makeInput(true);
     level_weather::Image cloud = makeFlat("sky\\cloud_mips");
@@ -1503,7 +1503,7 @@ TEST(VkDeferredPacket, WeatherMipLevelsArePacked)
 }
 
 // Valid hashes pass on every capture view; a stale (flipped-hash) image passes structure-only validation on unsampled views and fails with the sample token on sampled ones.
-TEST(VkDeferredPacket, SampledWeatherRehash)
+VK_TEST(VkDeferredPacket, SampledWeatherRehash)
 {
     vk_deferred::PacketStorage storage;
     const int32_t sampled[] = {0, 1, 80, std::numeric_limits<int32_t>::max()};
@@ -1589,7 +1589,7 @@ TEST(VkDeferredPacket, SampledWeatherRehash)
 }
 
 // A stale model hash is never rehashed: the pack accepts it on every view kind and publishes the stale hash verbatim.
-TEST(VkDeferredPacket, ModelImageHashesAreNotRehashed)
+VK_TEST(VkDeferredPacket, ModelImageHashesAreNotRehashed)
 {
     // The model hash rules are unchanged: validateBinding runs with
     // rehash=false on every view kind, sampled or not.
@@ -1607,7 +1607,7 @@ TEST(VkDeferredPacket, ModelImageHashesAreNotRehashed)
 }
 
 // The empty active packet is accepted on unsampled and sampled views alike, as are draws-without-models and models-without-draws.
-TEST(VkDeferredPacket, ActiveEmptyStaysAcceptedOnEveryViewKind)
+VK_TEST(VkDeferredPacket, ActiveEmptyStaysAcceptedOnEveryViewKind)
 {
     vk_deferred::PacketStorage storage;
     for (int32_t play : {-1, 0, 80})
@@ -1642,7 +1642,7 @@ TEST(VkDeferredPacket, ActiveEmptyStaysAcceptedOnEveryViewKind)
 }
 
 // reset() keeps the metadata capacity (decoy allocations prove no reallocation luck), every failure kind recovers into the same arrays, and alternating frames never leak state.
-TEST(VkDeferredPacket, ResetKeepsCapacityAndRecoversFromEveryFailure)
+VK_TEST(VkDeferredPacket, ResetKeepsCapacityAndRecoversFromEveryFailure)
 {
     vk_deferred::PacketStorage storage;
     PackInput in = makeInput(false, 3u, 200u, 200u, 40u);
@@ -2039,7 +2039,7 @@ HemiFixture makeHemiFixture()
 } // namespace
 
 // The legitimate synthetic stream packs verbatim: entry i carries dense ordinal i with alternating Vertex/Lightmap source under the texture count.
-TEST(VkDeferredPacket, StaticHemiRoundtrip)
+VK_TEST(VkDeferredPacket, StaticHemiRoundtrip)
 {
     PackInput in = makeInput(false);
     CHECK_EQ(in.staticHemi.size(), std::size_t(3u));
@@ -2064,7 +2064,7 @@ TEST(VkDeferredPacket, StaticHemiRoundtrip)
 }
 
 // A stream longer, shorter or stray-nonempty against the scene fails closed, while a single-draw dense stream follows scene.count changes.
-TEST(VkDeferredPacket, StaticHemiCountDense)
+VK_TEST(VkDeferredPacket, StaticHemiCountDense)
 {
     vk_deferred::PacketStorage storage;
     // The stream is ordinal-dense over exactly the scene draw list: any
@@ -2087,7 +2087,7 @@ TEST(VkDeferredPacket, StaticHemiCountDense)
 }
 
 // Only the four defined Source words pass; all four pack on every entry when used.
-TEST(VkDeferredPacket, StaticHemiSourceEnum)
+VK_TEST(VkDeferredPacket, StaticHemiSourceEnum)
 {
     vk_deferred::PacketStorage storage;
     // Only the four defined level_hemi::Source words pass.
@@ -2108,7 +2108,7 @@ TEST(VkDeferredPacket, StaticHemiSourceEnum)
 }
 
 // Every texture id below the resolved count passes while at-count, beyond and sentinel ids fail; an empty draw list packs against a zero catalog.
-TEST(VkDeferredPacket, StaticHemiImageRange)
+VK_TEST(VkDeferredPacket, StaticHemiImageRange)
 {
     vk_deferred::PacketStorage storage;
     // Every texture id must fall below the resolved level texture count.
@@ -2145,7 +2145,7 @@ TEST(VkDeferredPacket, StaticHemiImageRange)
 }
 
 // A nonempty stream publishes a live pointer, while an empty one publishes the null active-empty form even with reserved capacity.
-TEST(VkDeferredPacket, StaticHemiNullOnlyWhenEmpty)
+VK_TEST(VkDeferredPacket, StaticHemiNullOnlyWhenEmpty)
 {
     vk_deferred::PacketStorage storage;
     PackInput in = makeInput(false, 1u, 0u, 0u, 0u);
@@ -2163,7 +2163,7 @@ TEST(VkDeferredPacket, StaticHemiNullOnlyWhenEmpty)
 }
 
 // The four-class fixture resolves lightmap/tree/terrain/vertex in draw order with stable reruns and proven ordinal==index mapping.
-TEST(VkDeferredPacket, ResolveHemiWholeValidFixture)
+VK_TEST(VkDeferredPacket, ResolveHemiWholeValidFixture)
 {
     const HemiFixture fixture = makeHemiFixture();
     CHECK_EQ(fixture.scene.count, 4u);
@@ -2196,7 +2196,7 @@ TEST(VkDeferredPacket, ResolveHemiWholeValidFixture)
 }
 
 // A zero-count scene resolves to an empty vector under any catalog or draws-pointer state.
-TEST(VkDeferredPacket, ResolveHemiEmptyScene)
+VK_TEST(VkDeferredPacket, ResolveHemiEmptyScene)
 {
     resetHemiCatalogs();
     // The empty draw list is legal regardless of catalog or texture count
@@ -2213,7 +2213,7 @@ TEST(VkDeferredPacket, ResolveHemiEmptyScene)
 }
 
 // A nonzero draw list without a draws array and a first entry with a wrong ordinal are rejected with the caller's vector untouched.
-TEST(VkDeferredPacket, ResolveHemiSceneGuards)
+VK_TEST(VkDeferredPacket, ResolveHemiSceneGuards)
 {
     resetHemiCatalogs();
     const std::vector<level_hemi::Binding> before{{level_hemi::Source::Tree, 0x7fu}};
@@ -2238,7 +2238,7 @@ TEST(VkDeferredPacket, ResolveHemiSceneGuards)
 }
 
 // After a resolving control, every level_hemi rejection shape (duplicate/misplaced/mistyped/missing UV1, lightmap conflicts, catalog disagreement, unready catalogs) propagates one token with output untouched.
-TEST(VkDeferredPacket, ResolveHemiRejectsLeaveOutputUntouched)
+VK_TEST(VkDeferredPacket, ResolveHemiRejectsLeaveOutputUntouched)
 {
     const std::vector<level_hemi::Binding> before{{level_hemi::Source::Tree, 0x7fu},
         {level_hemi::Source::Terrain, 0x2au}};
@@ -2301,7 +2301,7 @@ TEST(VkDeferredPacket, ResolveHemiRejectsLeaveOutputUntouched)
 }
 
 // The resolver output must equal the exact catalog size: smaller, larger and at-image-but-mismatched counts fail with their own tokens.
-TEST(VkDeferredPacket, ResolveHemiTextureCountAgreement)
+VK_TEST(VkDeferredPacket, ResolveHemiTextureCountAgreement)
 {
     // The resolver output must agree with the exact level texture catalog
     // size for non-empty scenes: a 3-entry catalog accepts only textureCount == 3.
@@ -2342,7 +2342,7 @@ TEST(VkDeferredPacket, ResolveHemiTextureCountAgreement)
 }
 
 // Engine-shaped end to end: the resolver output packs directly, and a narrower count fails at pack time with the hemisphere token.
-TEST(VkDeferredPacket, PackConsumesResolvedHemi)
+VK_TEST(VkDeferredPacket, PackConsumesResolvedHemi)
 {
     // Engine-shaped end to end: resolve over the real fixture catalogs, then
     // pack the resolver output; the pack keeps the same texture count rule.

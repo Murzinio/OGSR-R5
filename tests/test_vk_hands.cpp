@@ -252,7 +252,7 @@ std::vector<IssueRow> ObservedRows(const level_skin::Stream& s)
 // Startup option.
 
 // -level_hands is opt-in and pairs with skin on both backends; order of switches does not matter.
-TEST(VkHands, OptionIsOptInAndPairsWithSkin)
+VK_TEST(VkHands, OptionIsOptInAndPairsWithSkin)
 {
     CHECK(!Select({}).hands);
     CHECK(!Vk({L"-vk_rigid", L"-vk_skin"}).hands);
@@ -272,7 +272,7 @@ TEST(VkHands, OptionIsOptInAndPairsWithSkin)
 }
 
 // Duplicates, orphans, mixed skin backends and the actor route with hands are all invalid.
-TEST(VkHands, OptionRejectsDuplicateOrphanAndMixedRequests)
+VK_TEST(VkHands, OptionRejectsDuplicateOrphanAndMixedRequests)
 {
     // Duplicate.
     const auto dup = Vk({L"-vk_rigid", L"-vk_skin", L"-level_hands", L"-level_hands"});
@@ -312,7 +312,7 @@ TEST(VkHands, OptionRejectsDuplicateOrphanAndMixedRequests)
 }
 
 // Lookalike switches never enable hands; earlier modes and flags are unchanged with or without it.
-TEST(VkHands, OptionPreservesOrdinaryR4AndEveryEarlierMode)
+VK_TEST(VkHands, OptionPreservesOrdinaryR4AndEveryEarlierMode)
 {
     // Lookalikes are not the switch: the command line is parsed exactly.
     CHECK(!Vk({L"-vk_rigid", L"-vk_skin", L"-level_hands2"}).hands);
@@ -347,7 +347,7 @@ TEST(VkHands, OptionPreservesOrdinaryR4AndEveryEarlierMode)
 // Capture selection.
 
 // The capture list is exactly these 16 plays (with a compile-time count pin); wall and actor lists do not leak in.
-TEST(VkHands, CaptureListIsTheExactSixteenSamples)
+VK_TEST(VkHands, CaptureListIsTheExactSixteenSamples)
 {
     const std::set<int> expected = {80, 250, 251, 439, 440, 441, 489, 490, 710, 712, 759, 760, 800, 1769, 2125, 2500};
     CHECK_EQ(expected.size(), size_t(16));
@@ -368,7 +368,7 @@ TEST(VkHands, CaptureListIsTheExactSixteenSamples)
 // Harvest.
 
 // The harvest keeps offered order (slots 2,1,2 with mixed children); rows follow offer order and the digest agrees.
-TEST(VkHands, HarvestKeepsTheTraversalOrderAndNeverSorts)
+VK_TEST(VkHands, HarvestKeepsTheTraversalOrderAndNeverSorts)
 {
     Fixture f;
     Collector col;
@@ -396,7 +396,7 @@ TEST(VkHands, HarvestKeepsTheTraversalOrderAndNeverSorts)
 }
 
 // An empty active view is valid and hashes to the offset basis; it still marshals through the ABI 10 sentinel rule.
-TEST(VkHands, EmptyActiveViewIsValidAndHashesToTheOffsetBasis)
+VK_TEST(VkHands, EmptyActiveViewIsValidAndHashesToTheOffsetBasis)
 {
     Collector col;
     level_skin::History history;
@@ -415,7 +415,7 @@ TEST(VkHands, EmptyActiveViewIsValidAndHashesToTheOffsetBasis)
 }
 
 // Slots are 1 or 2; every malformed field names its exact hands_* token.
-TEST(VkHands, SlotIdentityIsOneOrTwoAndEveryMalformedLeafReportsItsToken)
+VK_TEST(VkHands, SlotIdentityIsOneOrTwoAndEveryMalformedLeafReportsItsToken)
 {
     Fixture f;
     Collector col;
@@ -476,7 +476,7 @@ TEST(VkHands, SlotIdentityIsOneOrTwoAndEveryMalformedLeafReportsItsToken)
 }
 
 // A duplicate key fails the view and publishes no history; the first failure sticks and the view reopens afterwards.
-TEST(VkHands, DuplicateKeyAndStickyFailureFailTheViewAndPublishNoHistory)
+VK_TEST(VkHands, DuplicateKeyAndStickyFailureFailTheViewAndPublishNoHistory)
 {
     Fixture f;
     Collector col;
@@ -505,7 +505,7 @@ TEST(VkHands, DuplicateKeyAndStickyFailureFailTheViewAndPublishNoHistory)
 }
 
 // Generation zero fails closed; 4096 draws is the frozen limit and the 4097th fails before growing.
-TEST(VkHands, GenerationZeroAndTheDrawLimitFailClosed)
+VK_TEST(VkHands, GenerationZeroAndTheDrawLimitFailClosed)
 {
     Fixture f;
     Collector col;
@@ -534,7 +534,7 @@ TEST(VkHands, GenerationZeroAndTheDrawLimitFailClosed)
 // History: separate instance, consecutive frames, exact resets.
 
 // Consecutive frames reuse world and palette bit for bit; hidden frames, gaps, repeats and the unrelated skin-world history break continuity.
-TEST(VkHands, HistoryReusesWorldAndPaletteOnlyOnConsecutiveFramesWithTheSameKey)
+VK_TEST(VkHands, HistoryReusesWorldAndPaletteOnlyOnConsecutiveFramesWithTheSameKey)
 {
     Fixture f;
     Collector col;
@@ -572,7 +572,7 @@ TEST(VkHands, HistoryReusesWorldAndPaletteOnlyOnConsecutiveFramesWithTheSameKey)
 }
 
 // Any key change (lifetime, slot, child, model, bones, mesh) resets continuity; clear() and generation regression reject.
-TEST(VkHands, AnyKeyChangeResetsContinuityAndANewPairLifetimeNeverLeaks)
+VK_TEST(VkHands, AnyKeyChangeResetsContinuityAndANewPairLifetimeNeverLeaks)
 {
     Fixture f;
     Fixture other(0.5f, 11);
@@ -608,7 +608,7 @@ TEST(VkHands, AnyKeyChangeResetsContinuityAndANewPairLifetimeNeverLeaks)
 // The frozen view validation seam.
 
 // The frozen HUD projection and pair/slot lifetime rules validate; depth range, zero words and world-VP mismatches each name their token (-0.0f stays numeric zero).
-TEST(VkHands, ValidationUsesTheFrozenProjectionAndPairLifetimeRules)
+VK_TEST(VkHands, ValidationUsesTheFrozenProjectionAndPairLifetimeRules)
 {
     Fixture f;
     Collector col;
@@ -667,7 +667,7 @@ TEST(VkHands, ValidationUsesTheFrozenProjectionAndPairLifetimeRules)
 // Log rows.
 
 // LEVELHANDS/LEVELHANDSISSUE rows match their exact formats: 7 separators before the projection and 15 inside its 16 hex words.
-TEST(VkHands, LogRowsHaveTheExactFormats)
+VK_TEST(VkHands, LogRowsHaveTheExactFormats)
 {
     float proj[16];
     HudProjection(proj);
@@ -703,7 +703,7 @@ TEST(VkHands, LogRowsHaveTheExactFormats)
 // R4 issue match: exact ordered equality plus the projection.
 
 // Only the whole ordered stream with the exact projection verifies; every field, count, order, ordinal and projection bit has its own token.
-TEST(VkHands, IssueMatchAcceptsOnlyTheWholeOrderedStreamAndItsProjection)
+VK_TEST(VkHands, IssueMatchAcceptsOnlyTheWholeOrderedStreamAndItsProjection)
 {
     Fixture f;
     Collector col;
@@ -789,7 +789,7 @@ TEST(VkHands, IssueMatchAcceptsOnlyTheWholeOrderedStreamAndItsProjection)
 }
 
 // An empty issue verifies against an empty stream with the offset-basis hash, but the projection bits are still checked.
-TEST(VkHands, EmptyIssueMatchesAnEmptyStreamAndStillChecksTheProjection)
+VK_TEST(VkHands, EmptyIssueMatchesAnEmptyStreamAndStillChecksTheProjection)
 {
     Collector col;
     level_skin::History history;
@@ -816,7 +816,7 @@ TEST(VkHands, EmptyIssueMatchesAnEmptyStreamAndStillChecksTheProjection)
 // ABI 10: the hand stream goes through the skin marshaller unchanged.
 
 // Hands marshal to ABI 10 skin draws in order: word 0 ordinal, 1 arm slot, 2 lifetime, 12 bone count, with borrowed vertex and palette storage.
-TEST(VkHands, MarshalsTheHandStreamAsAbiSkinDrawsInOrder)
+VK_TEST(VkHands, MarshalsTheHandStreamAsAbiSkinDrawsInOrder)
 {
     Fixture f;
     Collector col;

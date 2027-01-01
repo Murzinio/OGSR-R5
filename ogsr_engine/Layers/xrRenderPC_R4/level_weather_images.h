@@ -13,7 +13,7 @@
 // Only the five typeless-free UNORM formats of level_weather::Format are
 // accepted (BC1/BC2/BC3_UNORM, R8G8B8A8_UNORM, B8G8R8A8_UNORM); every other
 // format, including every _SRGB spelling, fails closed. No conversion or
-// decompression is ever applied: mip0 bytes move row by row from the
+// decompression is ever applied: the bytes move row by row from the
 // DirectX::ScratchImage into the tight level_weather::Image layout (cube
 // faces +X,-X,+Y,-Y,+Z,-Z in DDS file order, no flipping).
 //
@@ -21,18 +21,22 @@
 // of DDS header before any decode, then GetMetadataFromDDSMemory gates
 // dimensions, arrays, mips, format and cube-vs-2D before LoadFromDDSMemory
 // runs, then per-face pitches/dimensions are checked against ComputePitch
-// before the single tight allocation. OGSR DDS files may contain additional
-// mips. Only mip zero goes into the weather packet. GPT-6.3 Astra (Codex).
-// The FNV-1a64 hash covers the raw tight bytes only; validateImage(true)
+// before the tight allocations. OGSR DDS files may contain additional mips
+// (GPT-6.3 Astra, Codex): mip zero goes into Image::bytes. For Vulkan every
+// further level of the file goes into Image::mips (Claude Sonnet 5.6); DX12
+// uses mip zero only.
+// The FNV-1a64 hash covers the mip0 bytes only; validateImage(true)
 // is the last gate, so the returned image always rehashes clean.
 //
 // State is a shared static inline cache keyed by normalized name and cube
-// (64 entries, 256 MiB of tight bytes combined, no single image above
+// (64 entries on DX12, 32 on Vulkan, 256 MiB of tight bytes combined, no single image above
 // 128 MiB). Room is made by evicting the least recently used image no view holds
 // (level_image_cache.h, from the Vulkan branch's 7fb16cbf3); if the images in use
-// leave none, resolve() returns nullptr and resolveSlot() keeps the slot's last
-// image; clouds with no last image stay off (resolveClouds). A refused file is not
-// read again until there is room for it. No default image. clear() drops everything on load/unload/failure.
+// leave none, resolve() returns nullptr. On DX12 resolveSlot() keeps the slot's
+// last image and clouds with no last image stay off (resolveClouds); Vulkan calls
+// resolve() only, so a miss fails the view there. A refused file is not read
+// again until there is room for it. No default image. clear() drops everything on
+// load/unload/failure.
 // Author: Muse Spark (Meta, T3 Code)
 
 #include <cstddef>
@@ -41,17 +45,19 @@
 #include <memory>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 #include <DirectXTex.h>
 
+#include "../../Include/level_backend.h"
 #include "../../Include/level_image_cache.h"
 #include "../../Include/level_weather.h"
 
 namespace level_weather_images {
 
-// Cache caps: entry count, then tight byte totals.
-constexpr std::size_t maxEntries = 64;
+// Cache caps: entry count of each backend, then tight byte totals.
+inline std::size_t maxEntries() { return level_backend::vulkan() ? 32 : 64; }
 constexpr std::uint64_t maxTotalBytes = std::uint64_t(256) * 1024 * 1024;
 constexpr std::uint64_t maxImageBytes = std::uint64_t(128) * 1024 * 1024;
 // Largest raw DDS accepted before any decode: 128 MiB of payload plus the
@@ -76,12 +82,13 @@ struct KeyHash {
     }
 };
 
-// Resolver cache, sticky slot images and log counter.
+// Resolver cache, sticky slot images, log counter and the once-per-cube limit set.
 struct State {
-    level_image_cache::Cache<Key, level_weather::Image, KeyHash> cache{maxEntries, maxTotalBytes};
+    level_image_cache::Cache<Key, level_weather::Image, KeyHash> cache{maxEntries(), maxTotalBytes};
     std::shared_ptr<const level_weather::Image> last[4];
     std::shared_ptr<const level_weather::Image> lastClouds[2];
     unsigned logged = 0;
+    std::unordered_set<std::string> reportedCubes; // Vulkan: N7LIMIT env_cube_mips, once until clear()
 };
 
 // The process-wide resolver cache.
@@ -195,6 +202,28 @@ inline bool decodeDds(const std::uint8_t* data, std::size_t size, bool cube, con
         dst += expSlice;
     }
 
+    out.extraLevels = 0;
+    out.mips.clear();
+    if (level_backend::vulkan()) {
+        out.extraLevels = static_cast<std::uint32_t>(meta.mipLevels - 1);
+        for (std::size_t item = 0; item < faces; ++item) {
+            for (std::size_t level = 1; level < meta.mipLevels; ++level) {
+                const std::size_t side = edge >> level;
+                const DirectX::Image* img = scratch.GetImage(level, item, 0);
+                std::size_t row = 0, slice = 0;
+                if (!img || !img->pixels || img->width != side || img->height != side ||
+                    FAILED(DirectX::ComputePitch(meta.format, side, side, row, slice)) || img->rowPitch < row ||
+                    img->slicePitch < slice)
+                    return false;
+                const std::size_t lines = compressed ? (side + 3u) / 4u : side;
+                const std::size_t at = out.mips.size();
+                out.mips.resize(at + slice);
+                for (std::size_t r = 0; r < lines; ++r)
+                    std::memcpy(out.mips.data() + at + r * row, img->pixels + r * img->rowPitch, row);
+            }
+        }
+    }
+
     out.name = name;
     out.format = format;
     out.size = static_cast<std::uint32_t>(edge);
@@ -240,10 +269,15 @@ inline std::shared_ptr<const level_weather::Image> resolve(const char* name, boo
         FS.r_close(file);
         if (!ok)
             return false;
-        bytes = image.bytes.size();
+        bytes = image.bytes.size() + image.mips.size();
         return true;
     };
-    return s.cache.resolve(Key{key, cube}, load, full, fresh);
+    auto shared = s.cache.resolve(Key{key, cube}, load, full, fresh);
+    // Named Vulkan limit, once per cube (the cache): R4 samples every level the file holds for
+    // its environment cube (ambient, reflections); Vulkan samples mip 0 there. Fix: N8.
+    if (shared && cube && key.ends_with("#small") && shared->extraLevels > 0 && s.reportedCubes.insert(key).second)
+        Msg("N7LIMIT env_cube_mips %.200s levels=%u (ambient and reflections read mip 0; R4 differs)", key.c_str(), shared->extraLevels + 1);
+    return shared;
 }
 
 // One rejection row per refused load, at most 32 per level.

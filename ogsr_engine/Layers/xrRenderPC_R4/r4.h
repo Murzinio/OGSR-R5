@@ -1,4 +1,5 @@
 #pragma once
+// Old Vulkan drawing route removed here by Claude Sonnet 5.6 (claude-sonnet-5-6), 1 January 2027.
 
 #include "../xrRender/r__dsgraph_structure.h"
 #include "../xrRender/r__occlusion.h"
@@ -144,6 +145,10 @@ public:
 
     bool b_loaded{};
     bool m_bFirstFrameAfterReset; // Determines weather the frame is the first after resetting device.
+    u32 levelFogVolumes{}; // fog volumes of the level, also when they aren't loaded (no legacy device)
+    // R5 dormant view contract: no PiP scope pass exists, so the scope view query is
+    // constant false for the live bridges/collectors and R4 diagnostics.
+    Irect m_PipScissorRect{}; // never written without a scope pass (empty rect)
 
     xr_vector<sun::cascade> m_sun_cascades;
 
@@ -159,6 +164,7 @@ private:
     void LoadBuffers(CStreamReader* fs, BOOL _alternative);
     void LoadVisuals(IReader* fs);
     void LoadLights(IReader* fs);
+    friend class VkLevelWorld; // CPU sector graph and CDB, no hardware buffers
     void LoadSectors(IReader* fs);
     void LoadSWIs(CStreamReader* fs);
     void Load3DFluid();
@@ -179,6 +185,10 @@ public:
 public:
     void main_pass_static(R_dsgraph_structure& dsgraph);
     void main_pass_dynamic(R_dsgraph_structure& dsgraph, bool fill_lights);
+    // -vk_collect adapter: collide marks arrive as a shader name, not a dxUIShader.
+    void addStaticWallmarkShader(ref_shader& S, const Fvector& P, float s, CDB::TRI* T, Fvector* V) { add_StaticWallmark(S, P, s, T, V); }
+    void RenderCollect(); // -vk_collect branch of Render (level_collect_render.cpp)
+    void EndCollectFrame(); // the context cleanup of End(), which live Vulkan frames never reach
 
     void render_forward();
 
@@ -266,7 +276,7 @@ public:
 
     // Loading / Unloading
     virtual void create();
-    void createOptions(); // device-free half of create()
+    void createOptions(); // device-free half of create(): shader options and custom constants
     virtual void destroy();
     virtual void reset_begin();
     virtual void reset_end();

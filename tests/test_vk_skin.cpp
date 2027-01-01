@@ -196,7 +196,7 @@ IssueRow Observed(const level_skin::Draw& d, uint32_t ordinal) { return vk_skin:
 // Options and capture selection.
 
 // Skin is opt-in and needs its own backend's rigid pair; the actor route is an exact opt-in on top of skin.
-TEST(VkSkin, OptionsAreOptInAndNeedTheirOwnRigidPair)
+VK_TEST(VkSkin, OptionsAreOptInAndNeedTheirOwnRigidPair)
 {
     CHECK(!Select({}).skin && !Select({}).skinActorRoute);
 
@@ -239,7 +239,7 @@ TEST(VkSkin, OptionsAreOptInAndNeedTheirOwnRigidPair)
 }
 
 // Skin without its own rigid, mixed backends, duplicates and lookalike switches all fail; a rejection clears every flag.
-TEST(VkSkin, OptionsRejectMissingPairsMixedBackendsAndDuplicates)
+VK_TEST(VkSkin, OptionsRejectMissingPairsMixedBackendsAndDuplicates)
 {
     const std::initializer_list<const wchar_t*> vkBase = {L"-renderer_r5_vk", L"-vk_controls", L"-vk_world", L"-vk_live",
         L"-vk_textures", L"-vk_surface", L"-vk_foliage", L"-vk_atmosphere", L"-load", L"save"};
@@ -284,7 +284,7 @@ TEST(VkSkin, OptionsRejectMissingPairsMixedBackendsAndDuplicates)
 }
 
 // The matched control keeps working with skin and earlier modes are unchanged by it.
-TEST(VkSkin, MatchedControlAndEveryEarlierModeKeepWorkingWithSkin)
+VK_TEST(VkSkin, MatchedControlAndEveryEarlierModeKeepWorkingWithSkin)
 {
     const std::initializer_list<const wchar_t*> r4Base = {L"-r4_rigid", L"-r4_skin", L"-r4_atmosphere", L"-r4_foliage",
         L"-r4_surface", L"-r4_live_world", L"-start", L"server(escape)", L"-immersion_sim", L"-immersion_reference",
@@ -309,7 +309,7 @@ TEST(VkSkin, MatchedControlAndEveryEarlierModeKeepWorkingWithSkin)
 }
 
 // Wall (15+251) and actor (16) capture lists over plays -5..2999; the actor route replaces the wall list instead of unioning it.
-TEST(VkSkin, CaptureSelectionSplitsTheWallAndActorRoutes)
+VK_TEST(VkSkin, CaptureSelectionSplitsTheWallAndActorRoutes)
 {
     // The N5 wall samples of cordon_live::capturePlay, pinned independently.
     const std::set<int> n5 = {50, 250, 800, 1600, 1760, 1768, 1769, 1770, 1775, 1900, 1972, 2050, 2125, 2299, 2500};
@@ -346,7 +346,7 @@ TEST(VkSkin, CaptureSelectionSplitsTheWallAndActorRoutes)
 // Packing core.
 
 // 1W/2W/3W/4W packing keeps the FSkinned slot layout with R4's clamped byte and unrepaired residuals; failures name their rule.
-TEST(VkSkin, PackingKeepsTheFSkinnedWeightLayoutAndNeverRepairsTheResidual)
+VK_TEST(VkSkin, PackingKeepsTheFSkinnedWeightLayoutAndNeverRepairsTheResidual)
 {
     const float pos[3] = {1, 2, 3};
     const float nrm[3] = {0, 0, 2}; // normalized then quantized
@@ -429,7 +429,7 @@ TEST(VkSkin, PackingKeepsTheFSkinnedWeightLayoutAndNeverRepairsTheResidual)
 // Immutable geometry cache.
 
 // The inserted entry owns the replica handle and carries the mesh hash and joint bound; any key part that differs is a miss.
-TEST(VkSkin, GeometryCacheOwnsItsBlocksAndComputesHashAndJointBound)
+VK_TEST(VkSkin, GeometryCacheOwnsItsBlocksAndComputesHashAndJointBound)
 {
     GeometryCache cache;
     const auto mesh = MakeMesh();
@@ -472,7 +472,7 @@ TEST(VkSkin, GeometryCacheOwnsItsBlocksAndComputesHashAndJointBound)
 }
 
 // The cache holds kMaxGeometry entries; the next insert fails but replacing an existing key still works.
-TEST(VkSkin, GeometryCacheIsBoundedAndFailsClosedWhenFull)
+VK_TEST(VkSkin, GeometryCacheIsBoundedAndFailsClosedWhenFull)
 {
     GeometryCache cache;
     const auto mesh = MakeMesh();
@@ -489,7 +489,7 @@ TEST(VkSkin, GeometryCacheIsBoundedAndFailsClosedWhenFull)
 // Collector.
 
 // Every offered candidate is selected and builds one validated draw sharing the immutable geometry and its hash.
-TEST(VkSkin, CountsEveryOfferedCandidateAndBuildsOneDrawEach)
+VK_TEST(VkSkin, CountsEveryOfferedCandidateAndBuildsOneDrawEach)
 {
     Fixture f;
     level_skin::History history;
@@ -507,7 +507,7 @@ TEST(VkSkin, CountsEveryOfferedCandidateAndBuildsOneDrawEach)
 }
 
 // An empty active view is valid with empty receipt; digest, key digest and key hash are the offset basis.
-TEST(VkSkin, EmptyActiveViewIsValidAndHashesToTheOffsetBasis)
+VK_TEST(VkSkin, EmptyActiveViewIsValidAndHashesToTheOffsetBasis)
 {
     level_skin::History history;
     Collector col;
@@ -522,7 +522,7 @@ TEST(VkSkin, EmptyActiveViewIsValidAndHashesToTheOffsetBasis)
 }
 
 // Forward and reversed traversal digest identically because sorting precedes history; history counts follow on the next frame.
-TEST(VkSkin, CanonicalOrderIgnoresTraversalOrderAndHistoryFollowsIt)
+VK_TEST(VkSkin, CanonicalOrderIgnoresTraversalOrderAndHistoryFollowsIt)
 {
     Fixture f;
     const std::vector<Candidate> forward = {Skin(f.geometry, "a:0", 3, 1, 0, 1), Skin(f.geometry, "a:1", 3, 1, 1, 2),
@@ -553,7 +553,7 @@ TEST(VkSkin, CanonicalOrderIgnoresTraversalOrderAndHistoryFollowsIt)
 }
 
 // A duplicate identity fails closed with an inactive view; the rejected frame never becomes history.
-TEST(VkSkin, DuplicateIdentityFailsClosedWithoutPublishingHistory)
+VK_TEST(VkSkin, DuplicateIdentityFailsClosedWithoutPublishingHistory)
 {
     Fixture f;
     level_skin::History history;
@@ -569,7 +569,7 @@ TEST(VkSkin, DuplicateIdentityFailsClosedWithoutPublishingHistory)
 }
 
 // Every malformed field (model, object, child, influences, bones, geometry, ranges, joints, NaN/inf) fails with its exact token.
-TEST(VkSkin, MalformedCandidatesReportExactTokens)
+VK_TEST(VkSkin, MalformedCandidatesReportExactTokens)
 {
     Fixture f;
     auto expect = [&](const char* token, auto&& mutate) {
@@ -607,7 +607,7 @@ TEST(VkSkin, MalformedCandidatesReportExactTokens)
 }
 
 // The first failure sticks and later candidates are ignored; a closed view reports skin_view_not_open; cancel clears.
-TEST(VkSkin, FailureIsStickyAndTheViewCanBeReopenedAfterwards)
+VK_TEST(VkSkin, FailureIsStickyAndTheViewCanBeReopenedAfterwards)
 {
     Fixture f;
     level_skin::History history;
@@ -632,7 +632,7 @@ TEST(VkSkin, FailureIsStickyAndTheViewCanBeReopenedAfterwards)
 }
 
 // Consecutive frames reuse world and palette bit for bit; gaps, size/lifetime/mesh changes, generations and repeats break continuity.
-TEST(VkSkin, HistoryReusesTheCurrentWorldAndPaletteOnlyOnConsecutiveFramesWithTheSameKey)
+VK_TEST(VkSkin, HistoryReusesTheCurrentWorldAndPaletteOnlyOnConsecutiveFramesWithTheSameKey)
 {
     Fixture f;
     level_skin::History history;
@@ -683,7 +683,7 @@ TEST(VkSkin, HistoryReusesTheCurrentWorldAndPaletteOnlyOnConsecutiveFramesWithTh
 }
 
 // Mutating the shared immutable copy breaks the recorded mesh hash, failing the view inactive.
-TEST(VkSkin, AMutatedGeometryFailsTheViewThroughTheMeshHash)
+VK_TEST(VkSkin, AMutatedGeometryFailsTheViewThroughTheMeshHash)
 {
     Fixture f;
     level_skin::History history;
@@ -697,7 +697,7 @@ TEST(VkSkin, AMutatedGeometryFailsTheViewThroughTheMeshHash)
 }
 
 // kMaxDraws + 1 candidates fail with "skin_draw_limit" and the count stays at the limit.
-TEST(VkSkin, DrawLimitFailsBeforeGrowingWithoutBound)
+VK_TEST(VkSkin, DrawLimitFailsBeforeGrowingWithoutBound)
 {
     Fixture f;
     level_skin::History history;
@@ -715,7 +715,7 @@ TEST(VkSkin, DrawLimitFailsBeforeGrowingWithoutBound)
 // Keys, rows and log lines.
 
 // keyHash equals the frozen digest and the independent FNV over the frozen words (11 head + 16 world + boneCount*12 palette); a 0.001f palette change changes it.
-TEST(VkSkin, KeyHashMatchesTheFrozenDigestAndTheIndependentReference)
+VK_TEST(VkSkin, KeyHashMatchesTheFrozenDigestAndTheIndependentReference)
 {
     Fixture f;
     level_skin::History history;
@@ -738,7 +738,7 @@ TEST(VkSkin, KeyHashMatchesTheFrozenDigestAndTheIndependentReference)
 }
 
 // LEVELSKIN / LEVELSKINISSUE / error rows match their exact formats, with "unknown" for a null token.
-TEST(VkSkin, LogRowsHaveTheExactFormats)
+VK_TEST(VkSkin, LogRowsHaveTheExactFormats)
 {
     CHECK_EQ(vk_skin::skinLine(1234, 17, 9, 0x0123456789abcdefULL, 0xfedcba9876543210ULL),
         std::string("LEVELSKIN 1234 main 17 9 0123456789abcdef fedcba9876543210"));
@@ -769,7 +769,7 @@ struct IssueFixture
 } // namespace
 
 // The whole selection verifies with the selection hash; R4's two-row pass-0 subset verifies with its own hash; nothing issued verifies to the offset basis.
-TEST(VkSkin, IssueMatchAcceptsTheWholeSelectionAndAnyVerifiedSubset)
+VK_TEST(VkSkin, IssueMatchAcceptsTheWholeSelectionAndAnyVerifiedSubset)
 {
     IssueFixture fx;
     CHECK(fx.r.error == nullptr && fx.r.stream.draws.size() == 4u);
@@ -795,7 +795,7 @@ TEST(VkSkin, IssueMatchAcceptsTheWholeSelectionAndAnyVerifiedSubset)
 }
 
 // Same rows in another order verify but hash differently: the issue digest follows the issued order, never sorted.
-TEST(VkSkin, ActualIssueOrderIsHashedAsIssuedAndNeverSorted)
+VK_TEST(VkSkin, ActualIssueOrderIsHashedAsIssuedAndNeverSorted)
 {
     IssueFixture fx;
     std::vector<IssueRow> canonical, swapped;
@@ -827,7 +827,7 @@ TEST(VkSkin, ActualIssueOrderIsHashedAsIssuedAndNeverSorted)
 }
 
 // Every mismatch class (ordinal, unmatched object/lifetime/model/child, duplicate, range, influences, bone count, world, palette, stale palette) fails with its own token.
-TEST(VkSkin, IssueMatchRejectsEveryMismatchWithItsOwnToken)
+VK_TEST(VkSkin, IssueMatchRejectsEveryMismatchWithItsOwnToken)
 {
     IssueFixture fx;
     auto base = [&]() {
@@ -869,7 +869,7 @@ TEST(VkSkin, IssueMatchRejectsEveryMismatchWithItsOwnToken)
 }
 
 // A selection with a duplicated draw fails with "issue_selection_duplicate".
-TEST(VkSkin, IssueMatchRejectsASelectionWithADuplicateIdentity)
+VK_TEST(VkSkin, IssueMatchRejectsASelectionWithADuplicateIdentity)
 {
     IssueFixture fx;
     level_skin::Stream broken = fx.r.stream;
@@ -882,7 +882,7 @@ TEST(VkSkin, IssueMatchRejectsASelectionWithADuplicateIdentity)
 // ABI 9.
 
 // ABI 9 marshal: 47-word prefix equals the receipt (ordinal, influences, bone count, generation, world and previous matrices), palettes and vertices are borrowed pointers; offsets reconcile exactly.
-TEST(VkSkin, MarshalsAbi9SkinDrawsFromTheReceiptPrefix)
+VK_TEST(VkSkin, MarshalsAbi9SkinDrawsFromTheReceiptPrefix)
 {
     IssueFixture fx;
     std::vector<vk_game::SkinDraw> out;
@@ -921,7 +921,7 @@ TEST(VkSkin, MarshalsAbi9SkinDrawsFromTheReceiptPrefix)
 }
 
 // An empty active view marshals to the non-null zeroed sentinel; a non-empty view keeps its own storage (skin == nullptr stays inactive).
-TEST(VkSkin, ActiveEmptyViewPassesANonNullSentinelWithCountZero)
+VK_TEST(VkSkin, ActiveEmptyViewPassesANonNullSentinelWithCountZero)
 {
     std::vector<vk_game::SkinDraw> none;
     const vk_game::SkinDraw* p = vk_skin::skinPointer(none);
@@ -938,7 +938,7 @@ TEST(VkSkin, ActiveEmptyViewPassesANonNullSentinelWithCountZero)
 }
 
 // Inactive, hashed-wrong, oversized VBO and empty-draw streams all refuse to marshal.
-TEST(VkSkin, MarshalRefusesInactiveOrInvalidStreams)
+VK_TEST(VkSkin, MarshalRefusesInactiveOrInvalidStreams)
 {
     IssueFixture fx;
     std::vector<vk_game::SkinDraw> out;

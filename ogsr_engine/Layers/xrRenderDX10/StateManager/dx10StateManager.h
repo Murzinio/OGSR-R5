@@ -34,6 +34,16 @@ public:
 
     void EnableScissoring(BOOL bEnable = TRUE);
 
+    // Copies the pending, bound or default state for capture without creating D3D11 objects.
+    void GetEffectiveRasterizerDesc(D3D_RASTERIZER_DESC& out) const;
+    void GetEffectiveDepthStencilDesc(D3D_DEPTH_STENCIL_DESC& out) const;
+    void GetEffectiveBlendDesc(D3D_BLEND_DESC& out) const;
+    // Returns the stencil reference and sample mask that Apply() uses with the captured state.
+    UINT GetStencilRef() const { return m_uiStencilRef; }
+    UINT GetSampleMask() const { return m_uiSampleMask; }
+    //	Apply() always passes a zero blend factor (constexpr in Apply); no cached value exists.
+    static void GetBlendFactor(FLOAT out[4]) { out[0] = out[1] = out[2] = out[3] = 0.f; }
+
     //	Functions which override value even if new state was set up.
     //	Reset value to current state's value if override is disabled.
     void OverrideScissoring(bool bOverride = true, BOOL bValue = TRUE);

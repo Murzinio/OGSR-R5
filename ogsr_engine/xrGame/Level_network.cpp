@@ -1,4 +1,5 @@
 #include "stdafx.h"
+#include "../Include/vk_game_api.h"
 #include "ImmersionReplay.h"
 #include "Level.h"
 #include "Level_Bullet_Manager.h"
@@ -129,6 +130,19 @@ extern void show_animation_stats();
 
 void CLevel::net_Stop()
 {
+    if (vk_game::selected && !bReady)
+    {
+        // The level has no spawned client objects or captured input at this boundary.
+        IPureClient::Disconnect();
+        if (Server)
+        {
+            Server->Disconnect();
+            xr_delete(Server);
+        }
+        Msg("R5VK game released pre-spawn level connection");
+        return;
+    }
+
     // Notify replay while the level and its input state still exist.
     ImmersionReplay::OnLevelUnload(*this);
     Msg("- Disconnect");

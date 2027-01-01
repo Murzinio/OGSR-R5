@@ -110,7 +110,7 @@ level_lighting::Stream sampleStream()
 } // namespace
 
 // A full Vulkan hands+light request is accepted in game mode with lightInputs set.
-TEST(LevelLightInputsStartup, VulkanHandsRequestIsAccepted)
+VK_TEST(LevelLightInputsStartup, VulkanHandsRequestIsAccepted)
 {
     const auto request = Select(kVkHands);
     CHECK(request.error == nullptr);
@@ -120,7 +120,7 @@ TEST(LevelLightInputsStartup, VulkanHandsRequestIsAccepted)
 }
 
 // The matched R4 control hands+light request is accepted with matchedRigidControl.
-TEST(LevelLightInputsStartup, MatchedR4ControlRequestIsAccepted)
+VK_TEST(LevelLightInputsStartup, MatchedR4ControlRequestIsAccepted)
 {
     const auto request = Select(kR4Hands);
     CHECK(request.error == nullptr);
@@ -130,7 +130,7 @@ TEST(LevelLightInputsStartup, MatchedR4ControlRequestIsAccepted)
 }
 
 // Orphan (no hands), duplicate switch, missing replay and duplicate reference each invalidate the request.
-TEST(LevelLightInputsStartup, RejectsOrphanDuplicateAndMissingReplayTokens)
+VK_TEST(LevelLightInputsStartup, RejectsOrphanDuplicateAndMissingReplayTokens)
 {
     // Orphan: no -level_hands.
     {
@@ -175,7 +175,7 @@ TEST(LevelLightInputsStartup, RejectsOrphanDuplicateAndMissingReplayTokens)
 }
 
 // Hands without the light switch stays accepted with lightInputs off.
-TEST(LevelLightInputsStartup, HandsWithoutLightInputsStaysUnchanged)
+VK_TEST(LevelLightInputsStartup, HandsWithoutLightInputsStaysUnchanged)
 {
     std::initializer_list<const wchar_t*> args = {L"-renderer_r5_vk", L"-start", L"server(escape)",
         L"-vk_live", L"-vk_world", L"-vk_textures", L"-vk_surface", L"-vk_foliage",
@@ -187,7 +187,7 @@ TEST(LevelLightInputsStartup, HandsWithoutLightInputsStaysUnchanged)
 }
 
 // LEVELLIGHT summary row: point/spot/shadowed counts plus the 16-hex level_lighting::digest; the digest field is hex only.
-TEST(LevelLightInputsRows, SummaryCountsAndDigest)
+VK_TEST(LevelLightInputsRows, SummaryCountsAndDigest)
 {
     const level_lighting::Stream s = sampleStream();
     CHECK(level_lighting::validate(s));
@@ -208,7 +208,7 @@ TEST(LevelLightInputsRows, SummaryCountsAndDigest)
 }
 
 // LEVELLIGHTDATA rows are contiguous 1..16-word chunks with running offsets covering all 106 words.
-TEST(LevelLightInputsRows, ReceiptChunksAreContiguous16WordRows)
+VK_TEST(LevelLightInputsRows, ReceiptChunksAreContiguous16WordRows)
 {
     const level_lighting::Stream s = sampleStream();
     const auto lines = vk_lighting::dataLines(3, s);
@@ -230,7 +230,7 @@ TEST(LevelLightInputsRows, ReceiptChunksAreContiguous16WordRows)
 }
 
 // LEVELLIGHTBOOT and error rows match their exact strings, with "unknown" for a null token.
-TEST(LevelLightInputsRows, BootAndErrorRows)
+VK_TEST(LevelLightInputsRows, BootAndErrorRows)
 {
     CHECK(vk_lighting::bootLine(9) == "LEVELLIGHTBOOT 9 main");
     CHECK(vk_lighting::errorLine("null_sun") == "LEVELLIGHT error null_sun");
@@ -240,7 +240,7 @@ TEST(LevelLightInputsRows, BootAndErrorRows)
 // ---- N7.1 boot fixes (Claude Sonnet 5.5, claude-sonnet-5-5, 14 December 2026) ----
 
 // The native-width invalid sector maps to -1, equal to kUnknownSector, at every width.
-TEST(LevelLightInputsBoot, NativeInvalidSectorMapsToMinusOne)
+VK_TEST(LevelLightInputsBoot, NativeInvalidSectorMapsToMinusOne)
 {
     int64_t out = 123;
     CHECK(vk_lighting::sectorToSigned(UINT64_MAX, out));
@@ -256,7 +256,7 @@ TEST(LevelLightInputsBoot, NativeInvalidSectorMapsToMinusOne)
 }
 
 // Valid sector ids pass through; a sentinel narrowed to 32 bits stays 4294967295 (the logged-bug value, not -1).
-TEST(LevelLightInputsBoot, ValidSectorIdsKeepTheirValue)
+VK_TEST(LevelLightInputsBoot, ValidSectorIdsKeepTheirValue)
 {
     const uint64_t ids[] = {0u, 1u, 17u, 4096u, 0xFFFFFFFEull, 0xFFFFFFFFull, 0x100000000ull,
         static_cast<uint64_t>(INT64_MAX)};
@@ -274,7 +274,7 @@ TEST(LevelLightInputsBoot, ValidSectorIdsKeepTheirValue)
 }
 
 // Sector ids above int64 max fail closed and leave the output untouched.
-TEST(LevelLightInputsBoot, UnrepresentableSectorFailsClosed)
+VK_TEST(LevelLightInputsBoot, UnrepresentableSectorFailsClosed)
 {
     int64_t out = 5;
     CHECK(!vk_lighting::sectorToSigned(static_cast<uint64_t>(INT64_MAX) + 1u, out));
@@ -282,7 +282,7 @@ TEST(LevelLightInputsBoot, UnrepresentableSectorFailsClosed)
 }
 
 // Only the first main view of generation 1 with an unavailable play, unknown sector, unsampled affine perspective view qualifies; the narrowed sentinel does not.
-TEST(LevelLightInputsBoot, BootPredicateAcceptsOnlyTheLoadingView)
+VK_TEST(LevelLightInputsBoot, BootPredicateAcceptsOnlyTheLoadingView)
 {
     int64_t sector = 0;
     CHECK(vk_lighting::sectorToSigned(UINT64_MAX, sector)); // INVALID_SECTOR_ID at native width
@@ -306,7 +306,7 @@ TEST(LevelLightInputsBoot, BootPredicateAcceptsOnlyTheLoadingView)
 }
 
 // The boot view row equals formatViewLine with play UINT32_MAX and sector -1: 27 tokens, the draws digest and the VP tail hex words.
-TEST(LevelLightInputsBoot, BootViewRowMatchesTheStrictViewGrammar)
+VK_TEST(LevelLightInputsBoot, BootViewRowMatchesTheStrictViewGrammar)
 {
     level_view::Draw draws[2]{};
     draws[0].visual = 3;
@@ -342,7 +342,7 @@ TEST(LevelLightInputsBoot, BootViewRowMatchesTheStrictViewGrammar)
 }
 
 // Unarmed routes keep the forced load-time lookup; armed first load leaves it to R4, armed reload keeps the gameplay sector.
-TEST(LevelLightInputsBoot, ArmedFirstLoadLeavesTheSectorLookupToR4)
+VK_TEST(LevelLightInputsBoot, ArmedFirstLoadLeavesTheSectorLookupToR4)
 {
     // Default (unarmed) routes keep the forced lookup at load, first load or reload.
     CHECK(vk_lighting::forceSectorLookupAtLoad(false, false));
@@ -354,7 +354,7 @@ TEST(LevelLightInputsBoot, ArmedFirstLoadLeavesTheSectorLookupToR4)
 }
 
 // The projection diagnosis row stays under 400 chars, pathless and drive-free, names the token and the single unmet boot condition, and is never a LEVELLIGHT row.
-TEST(LevelLightInputsBoot, ProjectionDiagnosisRowIsBoundedAndPathless)
+VK_TEST(LevelLightInputsBoot, ProjectionDiagnosisRowIsBoundedAndPathless)
 {
     float identity[16] = {
         1.0f, 0.0f, 0.0f, 0.0f,

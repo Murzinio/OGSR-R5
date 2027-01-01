@@ -74,7 +74,7 @@ TEST(LevelImageCache, LeastRecentlyUsedGoesFirst)
 #if R5T_VULKAN
 // R15: a missing image is looked up once until the level changes; a found one stays.
 // A missing image is looked up once until the level changes; a found one stays found.
-TEST(LevelImageLookups, FailureRememberedUntilLevelUnload)
+VK_TEST(LevelImageLookups, FailureRememberedUntilLevelUnload)
 {
     level_image_cache::Lookups<int> lookups;
     int missing = 0, found = 0;
@@ -115,7 +115,7 @@ TEST(LevelImageCache, AllHeldKeepsTheLastImage)
 // A dropped view releases its weather stream: with A+B held, C has no room; after the
 // release the next view's B+C fits and A can go.
 // Dropping a held weather stream frees its images for the next view.
-TEST(LevelImageCache, ReleasedWeatherStreamMakesRoom)
+VK_TEST(LevelImageCache, ReleasedWeatherStreamMakesRoom)
 {
     level_image_cache::Cache<std::string, level_weather::Image> cache(32, 256);
     level_weather::Stream pending;

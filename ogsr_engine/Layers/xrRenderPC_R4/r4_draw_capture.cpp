@@ -1,3 +1,4 @@
+// Old Vulkan drawing route removed here by Claude Sonnet 5.6 (claude-sonnet-5-6), 1 January 2027.
 // Captures R4 draw calls frame by frame for inventory and live-observation reports, interning
 // visual and buffer identities and failing closed when a capture table overflows.
 #include "stdafx.h"
@@ -244,9 +245,11 @@ const void* visualKeys[tableSize];
 unsigned visualIds[tableSize], visualCount;
 bool visualTableReady;
 bool checked, enabled, done, active, inView, inGraph, inLeaf, stationaryMode, snapshotMode;
-bool lightMode, lightArmed, lightIssued;
+bool lightMode, lightArmed, lightIssued, motionMode, motionPending;
+bool legacyMainOnlyFlag;
 bool boundsMode, leafHasBox;
 float leafBox[6];
+unsigned motionFrame;
 unsigned mainCount, captureFrame, scopeCount, recordCount;
 unsigned drawOffset = 64;
 const void *leafVisual, *leafPass;
@@ -286,17 +289,20 @@ void init() {
     int argc = 0;
     auto argv = r5_diag_gate::argv(&argc);
     if (!argv) { fail("arguments"); return; }
-    bool capture = false, conflict = false, offsetSeen = false, invalid = false, snapshot = false, light = false, retired = false, bounds = false, inventory = false;
+    bool capture = false, conflict = false, offsetSeen = false, invalid = false, snapshot = false, light = false, retiredMode = false, motion = false, ordered = false, bounds = false, inventory = false;
     for (int i = 1; i < argc; ++i) {
         if (std::wcscmp(argv[i], L"-r4_draw_capture") == 0) capture = true;
+        else if (std::wcscmp(argv[i], L"-r4_main_only") == 0) legacyMainOnlyFlag = true;
         else if (std::wcscmp(argv[i], L"-r4_bounds") == 0) bounds = true;
         else if (std::wcscmp(argv[i], L"-r4_level_inventory") == 0) inventory = true;
         else if (std::wcscmp(argv[i], L"-r4_snapshot") == 0) snapshot = true;
-        else if (std::wcscmp(argv[i], L"-r4_freeze_motion") == 0) retired = true;
+        else if (std::wcscmp(argv[i], L"-r4_freeze_motion") == 0) motion = true;
+        else if (std::wcscmp(argv[i], L"-r4_ordered") == 0) ordered = true;
         else if (std::wcscmp(argv[i], L"-r4_freeze_light") == 0) light = true;
-        else if (std::wcscmp(argv[i], L"-r4_freeze_pip") == 0) retired = true;
-        else if (std::wcscmp(argv[i], L"-r4_freeze_lens") == 0) retired = true;
-        else if (std::wcscmp(argv[i], L"-r4_freeze_link") == 0) retired = true;
+        // Reject old scope requests so a main-view archive cannot be mistaken for their evidence.
+        else if (std::wcscmp(argv[i], L"-r4_freeze_pip") == 0 ||
+            std::wcscmp(argv[i], L"-r4_freeze_lens") == 0 ||
+            std::wcscmp(argv[i], L"-r4_freeze_link") == 0) retiredMode = true;
         else if (std::wcscmp(argv[i], L"-r4_capture") == 0) conflict = true;
         else if (std::wcscmp(argv[i], L"-r4_stationary") == 0) stationaryMode = true;
         else if (std::wcscmp(argv[i], L"-r4_draw_offset") == 0) {
@@ -314,10 +320,14 @@ void init() {
         }
     }
     LocalFree(argv);
-    if (retired) { fail("scope_capture_retired"); return; }
-    lightMode = light;
-    r4freeze::configure(capture && stationaryMode && snapshot && !conflict && !invalid, light);
+    lightMode = light; motionMode = motion;
+    r4freeze::configure(capture && stationaryMode && snapshot && !conflict && !invalid && !(motion && ordered), light, motion, retiredMode);
+    if (retiredMode) { fail("retired_scope_capture"); return; }
+    if (motion && (!capture || !stationaryMode || !snapshot || conflict || invalid || ordered || light)) { fail("motion_configuration"); return; }
     if (invalid || (offsetSeen && (!capture || !stationaryMode))) { fail("draw_offset"); return; }
+    if (legacyMainOnlyFlag && (!capture || !inventory || !snapshot || !stationaryMode || !ordered || motion || light)) {
+        fail("main_only_configuration"); return;
+    }
     if (!capture) { if (inventory) fail("level_inventory_configuration"); return; }
     if (conflict) { fail("capture_conflict"); return; }
     enabled = true;
@@ -472,7 +482,7 @@ void exportFrame() {
 bool selected(unsigned frame) {
     init();
     return enabled && !done && stationaryMode && r4_stationary::startFrame &&
-        frame == r4_stationary::startFrame + drawOffset;
+        (frame == r4_stationary::startFrame + drawOffset || (motionMode && frame == r4_stationary::startFrame + drawOffset + 1));
 }
 bool snapshotEnabled() { return snapshotMode; }
 bool levelInventory() { init(); return inventoryMode; }
@@ -481,15 +491,17 @@ unsigned objectId(const void* visual) { return internVisual(visual); }
 void begin(unsigned frame, bool pip) {
     liveTapBegin(frame, pip);
     init();
-    // The scope pass was removed. Capture only the main view's two graphs.
     if (!enabled || done || pip) return;
     if (active) { fail("interrupted_frame"); return; }
     if (stationaryMode) {
-        if (!selected(frame)) return;
+        if (!r4_stationary::startFrame || frame != r4_stationary::startFrame + drawOffset + (motionMode && motionFrame ? 1 : 0)) return;
     } else if (++mainCount < 60) return;
+    // OGSR submits one main view, so start directly at its static graph.
     active = inView = true;
-    captureFrame = frame; scopeCount = recordCount = 0;
+    lightArmed = lightIssued = false;
+    captureFrame = frame; scopeCount = 0; recordCount = 0;
     dynCount = 0; dynOpen = false;
+    if (motionMode && !motionFrame) { motionFrame = frame; Msg("R4MOTION begin %u", frame); }
     std::memset(scopes, 0, sizeof(scopes));
 }
 void graph(bool dynamic) {
@@ -635,24 +647,33 @@ void cancel() {
     liveTapCancel();
     if (active) fail("cancelled");
 }
-void endFrame() {
+void endFrame(unsigned frame) {
+    if (stationaryMode && enabled && !done && r4_stationary::startFrame && frame >= r4_stationary::startFrame + drawOffset + (motionFrame ? 1 : 0) && !active) fail(motionMode ? "motion_missing_frame" : "missing_frame");
     if (active) {
         if (inView || inGraph || inLeaf || scopeCount != 2) fail("interrupted_frame");
         else {
-            r4freeze::finish();
-            exportFrame();
-            active = false;
-            done = true;
+            const bool freezeOk = r4freeze::finish(!motionMode || captureFrame != motionFrame);
+            exportFrame(); active = false;
+            if (motionMode) { if (!freezeOk) fail("motion_capture"); else motionPending = true; }
+            else done = true;
         }
     }
     if (errorReason) { Msg("R4DRAW error %s", errorReason); errorReason = nullptr; }
 }
+void endFrameComplete(bool castersOk) {
+    if (!motionPending) return;
+    motionPending = false;
+    if (!castersOk) { fail("motion_casters"); return; }
+    if (captureFrame == motionFrame + 1) { Msg("R4MOTION end %u", captureFrame); done = true; }
+}
 void shutdown() {
     if (active) fail("interrupted_frame");
+    else if (enabled && !done) fail("missing_frame");
     if (errorReason) Msg("R4DRAW error %s", errorReason);
     checked = enabled = done = active = inView = inGraph = inLeaf = false;
     stationaryMode = snapshotMode = lightMode = lightArmed = lightIssued = false;
-    boundsMode = leafHasBox = inventoryMode = false;
+    motionMode = motionPending = false; motionFrame = 0;
+    legacyMainOnlyFlag = boundsMode = leafHasBox = inventoryMode = false;
     r4level::active = false;
     visualTableReady = false;
     drawOffset = 64;
@@ -1765,7 +1786,7 @@ void armLight(bool immediate) {}
 bool lightCandidate(unsigned&, unsigned, unsigned, unsigned, unsigned, unsigned) { return false; }
 void disarmLight() {}
 void attach(unsigned) {}
-void nonIndexed() {} void finish() {} void cancel() {} void endFrame() {} void shutdown() {}
+void nonIndexed() {} void finish() {} void cancel() {} void endFrame(unsigned) {} void endFrameComplete(bool) {} void shutdown() {}
 bool collectStaticLevelView(bool, level_view::View& outView, unsigned& outSourceCount,
     level_view::ExclusionCounts& outStats, std::string& outError) {
     outView.draws.clear();

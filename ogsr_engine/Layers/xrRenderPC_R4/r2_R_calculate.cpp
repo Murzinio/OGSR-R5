@@ -1,9 +1,11 @@
+// Old Vulkan drawing route removed here by Claude Sonnet 5.6 (claude-sonnet-5-6), 1 January 2027.
 #include "stdafx.h"
 // Collection backend boundary: gpt-6.2-sol.
 #include "../../Include/level_backend.h"
 #include "../../Include/r5_diag_gate.h"
 #include "../xrRender/r5_options.h"
 #include "../../Include/r5_audit.h"
+#include "../../xrGame/ImmersionReplay.h"
 #include "../../xr_3da/ps_instance.h"
 #include "../../xr_3da/customhud.h"
 #include "../xrRender/FBasicVisual.h"
@@ -39,7 +41,8 @@ void render_main::calculate_static()
 
     // Native meadow builds its own impostors from the unsorted traversal.
     const bool prepareR4Lods = !level_backend::collecting();
-    static_waiter = TTAPI->submit([this, prepareR4Lods] {
+    const bool prepareVulkanLods = level_backend::vulkan();
+    static_waiter = TTAPI->submit([this, prepareR4Lods, prepareVulkanLods] {
         ZoneScoped;
 
         RImplementation.HOM.DispatchRender();
@@ -58,8 +61,11 @@ void render_main::calculate_static()
         RImplementation.main_pass_static(dsgraph_main);
 
         // R4 draws impostors after the first G-buffer pass. Keep its separate
-        // preparation task so it can overlap that pass.
+        // preparation task so it can overlap that pass. Vulkan's meadow harvest
+        // reads the sorted impostor list too, so it prepares it the same way.
         if (prepareR4Lods)
+            lods_task = TTAPI->submit([] { RImplementation.get_imm_context().r_dsgraph_prepare_lods(); });
+        else if (prepareVulkanLods)
             lods_task = TTAPI->submit([] { RImplementation.get_imm_context().r_dsgraph_prepare_lods(); });
     });
 }
@@ -103,6 +109,7 @@ void render_main::wait_dynamic() const
         dynamic_waiter.wait();
 }
 
+// Joins the LOD preparation task.
 void render_main::wait_lods() const
 {
     if (lods_task.valid())
@@ -407,6 +414,44 @@ void CRender::UpdateSectors()
     }
 }
 
+// -vk_collect: the module draws at the client size, so the CPU-only render target and the
+// device dimensions follow a resized window before the frame is calculated.
+static void followClientSize(CRenderTarget& target)
+{
+    // Test only: OGSR_VK_RESIZE_AT=<play> shrinks the window once to three quarters.
+    static const int resizeAt = [] {
+        char value[16]{};
+        const DWORD length = GetEnvironmentVariableA("OGSR_VK_RESIZE_AT", value, sizeof(value));
+        return length > 0 && length < sizeof(value) ? atoi(value) : -1;
+    }();
+    static bool resized = false;
+    if (!resized && resizeAt >= 0 && ImmersionReplay::PlayFrameIndex() == resizeAt)
+    {
+        resized = true;
+        Msg("TEST resize at play=%d", resizeAt);
+        SetWindowPos(Device.m_hWnd, nullptr, 0, 0, Device.dwWidth * 3 / 4, Device.dwHeight * 3 / 4,
+            SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+    }
+
+    RECT client{};
+    if (!GetClientRect(Device.m_hWnd, &client) || client.right <= 0 || client.bottom <= 0)
+        return; // minimised
+    const u32 width = client.right, height = client.bottom;
+    if (width == target.GetDisplayWidth() && height == target.GetDisplayHeight())
+        return;
+    Msg("R5VK resize targets %ux%u -> %ux%u", target.GetDisplayWidth(), target.GetDisplayHeight(), width, height);
+    // A console reset already notified listeners. A window resize has not.
+    const bool deviceChanged = Device.dwWidth != width || Device.dwHeight != height;
+    Device.dwWidth = width;
+    Device.dwHeight = height;
+    Device.fWidth_2 = static_cast<float>(width) / 2.f;
+    Device.fHeight_2 = static_cast<float>(height) / 2.f;
+    target.SetTemporalRenderSize(width, height, width, height);
+    target.reset_target_dimensions();
+    if (deviceChanged)
+        Device.seqResolutionChanged.Process(rp_ScreenResolutionChanged);
+}
+
 void CRender::Calculate()
 {
     // M4 1c: a lost view is tried again between frames, never in the middle of one.
@@ -414,6 +459,9 @@ void CRender::Calculate()
         level_live_bridge::pollRecovery();
     if (!g_pGameLevel)
         return;
+
+    if (level_backend::vulkan())
+        followClientSize(*Target);
 
     ui_is_rendering = false;
 
@@ -455,7 +503,8 @@ void CRender::Calculate()
         return;
 
     // this frame's benders for the grass and tree shaders (and the same ones last frame)
-    level_grass_bridge::snapshotBenders();
+    if (HW.nativeOnly) // only DX12's wind motion reads them
+        level_grass_bridge::snapshotBenders();
     g_pGamePersistent->GrassBendersFrame();
 
     const bool liveStatic = level_backend::collecting();

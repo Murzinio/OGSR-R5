@@ -22,7 +22,7 @@ fx::Tolerance tolerance()
 }
 
 // Eye position, the fog plane through the view axis (1 at fog_near, 0 at fog_far) and the sun/hemi/rain flag words.
-TEST(VkForward, ConstantsEyeFogAndFlags)
+VK_TEST(VkForward, ConstantsEyeFogAndFlags)
 {
     fx::Scene s;
     fx::build(s);
@@ -50,7 +50,7 @@ TEST(VkForward, ConstantsEyeFogAndFlags)
 
 // Water, vertex and plane coverage exceed the committed minimums with finite colours; every planted scene-data fault moves at least minControlPixels.
 // Pipeline cull and depth faults remain for the GPU run.
-TEST(VkForward, FixtureCoversEveryKindAndItsFaults)
+VK_TEST(VkForward, FixtureCoversEveryKindAndItsFaults)
 {
     const fx::Tolerance t = tolerance();
     fx::Scene nominal;

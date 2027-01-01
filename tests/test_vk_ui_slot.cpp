@@ -16,7 +16,7 @@ constexpr uint64_t kMaxSerial = std::numeric_limits<uint64_t>::max();
 }
 
 // Zero slots never claim; serial 0 claims only as the first serial with slots available.
-TEST(VkUiSlot, RejectsZeroSlotCountAndHandlesZeroSerial)
+VK_TEST(VkUiSlot, RejectsZeroSlotCountAndHandlesZeroSerial)
 {
     CHECK(!vk_ui_slot::canClaimSlot(std::nullopt, 0, 0));
     CHECK(!vk_ui_slot::canClaimSlot(0, 2, 0));
@@ -26,7 +26,7 @@ TEST(VkUiSlot, RejectsZeroSlotCountAndHandlesZeroSerial)
 }
 
 // Duplicates (incl. the max-serial control and premature reuse), regressions and 64-bit wraparound all fail.
-TEST(VkUiSlot, RejectsDuplicateAndRegressionAndWrap)
+VK_TEST(VkUiSlot, RejectsDuplicateAndRegressionAndWrap)
 {
     // Duplicate serials (including active-slot premature reuse control)
     CHECK(!vk_ui_slot::canClaimSlot(26, 26, 2));
@@ -45,7 +45,7 @@ TEST(VkUiSlot, RejectsDuplicateAndRegressionAndWrap)
 }
 
 // 2/3/1-slot rotations accept multiples of the count and reject wrong parity.
-TEST(VkUiSlot, AcceptsMultiplesAndRejectsWrongParityForSkippedSlots)
+VK_TEST(VkUiSlot, AcceptsMultiplesAndRejectsWrongParityForSkippedSlots)
 {
     // 2-slot rotation
     CHECK(vk_ui_slot::canClaimSlot(2, 4, 2));
@@ -68,7 +68,7 @@ TEST(VkUiSlot, AcceptsMultiplesAndRejectsWrongParityForSkippedSlots)
 }
 
 // Near-max serials advance without overflow; exactly the non-advancing max claims fail.
-TEST(VkUiSlot, HandlesHugeSerialValuesWithoutOverflow)
+VK_TEST(VkUiSlot, HandlesHugeSerialValuesWithoutOverflow)
 {
     CHECK(vk_ui_slot::canClaimSlot(std::nullopt, kMaxSerial, 2));
     CHECK(vk_ui_slot::canClaimSlot(0, kMaxSerial - 1, 2));
@@ -78,7 +78,7 @@ TEST(VkUiSlot, HandlesHugeSerialValuesWithoutOverflow)
 }
 
 // A reload pilot (UI 0..27), a world pass consuming presenter serials 28..213, then UI serials 214/215 resume with slot parity; duplicate and wrong-slot reuse still fail.
-TEST(VkUiSlot, ReloadPilotUiWorldUiTransition)
+VK_TEST(VkUiSlot, ReloadPilotUiWorldUiTransition)
 {
     constexpr uint32_t kSlotCount = 2;
     std::optional<uint64_t> slots[kSlotCount];

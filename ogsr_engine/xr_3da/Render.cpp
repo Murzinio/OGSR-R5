@@ -3,6 +3,14 @@
 
 IRender_interface::~IRender_interface(){};
 
+// The default route queries the R4 target for the immediate context. Vulkan overrides it with its own view size.
+Ivector2 IRender_interface::get_view_extent()
+{
+    auto& commands = get_imm_command_list();
+    auto* target = getTarget();
+    return {static_cast<int>(target->get_width(commands)), static_cast<int>(target->get_height(commands))};
+}
+
 // ENGINE_API	IRender_interface*	Render		= NULL;
 
 // resources

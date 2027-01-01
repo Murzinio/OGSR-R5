@@ -7,6 +7,8 @@
 // R5_WINDOW_POS=x,y. Position is ignored unless background mode is enabled.
 // Why: automated tests and benches must run on a shared PC without stealing
 // focus or input from the desktop.
+// The gate parses the line by the selected renderer's rule, so a Vulkan run also sees
+// both switches after -load, and the first reader (the splash) may ask at any time.
 // Author — Mistral 5 Flash (OpenCode), 23 December 2026.
 
 #include <windows.h>

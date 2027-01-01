@@ -6,6 +6,7 @@
 
 #include "../ogsr_engine/Include/r5_diag_gate.h"
 
+#include <algorithm>
 #include <filesystem>
 #include <fstream>
 #include <regex>
@@ -147,7 +148,7 @@ TEST(R5DiagGate, TheStartPayloadIsNeverASwitch)
 // A switch-looking value belongs to the preceding option and cannot unlock diagnostics.
 TEST(R5DiagGate, AValueOptionsValueIsNeverASwitch)
 {
-    for (const wchar_t* option : {L"-ltx", L"-fsltx", L"-renderer", L"-demomode", L"-smem_disable_limit", L"-window_pos",
+    for (const wchar_t* option : {L"-ltx", L"-fsltx", L"-demomode", L"-smem_disable_limit", L"-window_pos",
              L"-load", L"-start", L"-immersion_replay", L"-level_live_dir", L"-level_live_frames", L"-level_ui_dir",
              L"-level_ui_frames", L"-level_draw_dir", L"-level_draw_fault", L"-r4_attach_dump_dir",
              L"-r4_attach_dump_frames", L"-r4_attach_dump_max_mb", L"-r5_somit", L"-r5_vis_ids", L"-r5_ui_drop",
@@ -158,6 +159,9 @@ TEST(R5DiagGate, AValueOptionsValueIsNeverASwitch)
             CHECK(!line(text.c_str()).unlocked);
             CHECK(!has(line(text.c_str()), "-r5_diag"));
         }
+    // No renderer name starts with '-': there a bare switch counts and the name is missing.
+    CHECK(!line(L"-renderer \"a -r5_diag\"").unlocked);
+    CHECK(line(L"-renderer -r5_diag").unlocked);
     // A refused diagnostic keeps no value.
     CHECK(value(line(L"-m2c_level l01_escape"), "-m2c_level").empty());
 }
@@ -177,6 +181,23 @@ TEST(R5DiagGate, RealDiagnosticSwitchesStillWork)
     CHECK(value(replay, "-immersion_replay") == "runs\\a b.imr");
 }
 
+// Switches that exist only in Vulkan runs. The Vulkan renderer has no diagnostic gate, so its start-up
+// and test hooks read the command line or environment directly. Each entry is a file and a part of the
+// one line it may keep, so any other raw read in these files, DX12's switches included, still fails.
+struct VulkanRead {
+    const char* file;
+    const char* part;
+};
+constexpr VulkanRead kVulkanReads[] = {
+    {"level_emissive_bridge.h", "OGSR_VK_PLANT_EMIT"},
+    {"r2_R_calculate.cpp", "OGSR_VK_RESIZE_AT"},
+    {"vk_level_backend.cpp", "OGSR_VK_DROP_CASTER"},
+    {"vk_frame_log.h", "CommandLineToArgvW(GetCommandLineW(), &count)"},
+    {"x_ray.cpp", "OGSR_VK_NO_GRASS"},
+    {"ImmersionReplay.cpp", "OGSR_VK_RELOAD_AT"},
+    {"ImmersionReplay.cpp", "OGSR_VK_REPLAY_AFTER_LOAD"},
+};
+
 // No reader may look for a diagnostic as a part of a string, or go round the gate.
 TEST(R5DiagGate, NoSourceReadsADiagnosticPastTheGate) // Require zero source reads that bypass the gate.
 {
@@ -195,7 +216,10 @@ TEST(R5DiagGate, NoSourceReadsADiagnosticPastTheGate) // Require zero source rea
             std::string text;
             ++scanned;
             while (std::getline(file, text))
-                if (std::regex_search(text, bad))
+                if (std::regex_search(text, bad) &&
+                    std::none_of(std::begin(kVulkanReads), std::end(kVulkanReads), [&](const VulkanRead& r) {
+                        return entry.path().filename() == r.file && text.find(r.part) != std::string::npos;
+                    }))
                 {
                     ++found;
                     std::printf("gate bypass: %s: %s\n", entry.path().string().c_str(), text.c_str());

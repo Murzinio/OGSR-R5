@@ -13,5 +13,6 @@ The harness supplies `Msg` and `r4draw::objectId`. It checks ordered export, acc
 
 The wiring must expose `unsigned r4draw::objectId(const void*)`, retain the opaque capture's object mapping until this ledger has exported, and call `r4draw::endFrame()` first. Prepare only selected contexts; use their existing synchronization before controlling-thread operations and before endFrame. Seal only after successful Finish, call executed for every actual Execute, then release when the list is released. Missing Finish must still be surfaced by ending the frame with the prepared context active. A released, unexecuted list is permitted, but cannot substitute for any of the six required plays. Maximums are 64 context indices, 16 lists and 8192 draw calls per context per captured frame, and 16 executions. Any limit or invalid state suppresses the complete block and emits `R4CAST error`.
 
-`test.cpp` matches the R5 DX12 ledger (`R4CAST begin N main`, `endFrame()`). On a tree with the Vulkan ledger
-(`endFrame(bool mainOnly)`), compile `test_vulkan.cpp` instead. Added by claude-sonnet-5-6.
+The engine has both ledgers. `test.cpp` checks the three-list one (`R4CAST begin N main`, `endFrame()`), which the
+engine's R4 path uses. `test_vulkan.cpp` checks the six-list validator (`endFrame(false)`) and compiles the same way
+(replace `test.cpp` with `test_vulkan.cpp`). Added by claude-sonnet-5-6.

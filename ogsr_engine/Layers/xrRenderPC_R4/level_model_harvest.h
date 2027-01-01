@@ -1,8 +1,8 @@
 #pragma once
 // N7 M1 deferred-only animated model harvest (D). SkeletonX-dependent binding
-// builder. Included ONLY by ogsr_engine/Layers/xrRender/r__dsgraph_render.cpp
-// after stdafx.h / r4.h and the bridge headers; never by any bridge header,
-// so the renderer-side producer stays acyclic from r4_R_render.cpp.
+// builder for DX12. Included ONLY by level_collect_dsgraph.cpp after stdafx.h,
+// r4.h and the bridge headers; never by any bridge header, so the renderer-side
+// producer stays acyclic from r4_R_render.cpp.
 //
 // buildBinding turns one accepted animated draw - the actual priority-0
 // pass-0 SPass, the visual's CSkeletonX and the item's live CROS_impl - into

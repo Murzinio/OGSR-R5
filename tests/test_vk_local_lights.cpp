@@ -37,7 +37,7 @@ const Fixture& fixture()
 }
 
 // Every volume's clip shape, texel adjust, forward and light frame validate; the light stream validates.
-TEST(VkLocalLights, FrameDataIsLegal)
+VK_TEST(VkLocalLights, FrameDataIsLegal)
 {
     const Fixture& f = fixture();
     CHECK(f.loaded);
@@ -66,7 +66,7 @@ TEST(VkLocalLights, FrameDataIsLegal)
 
 // The records the shadow pass draws pass the module's own graph checks.
 // Every volume's shadow caster graph passes the module's own graph checks.
-TEST(VkLocalLights, CasterGraphsAreLegal)
+VK_TEST(VkLocalLights, CasterGraphsAreLegal)
 {
     const Fixture& f = fixture();
     vk_frame::Frame frame{};
@@ -83,7 +83,7 @@ TEST(VkLocalLights, CasterGraphsAreLegal)
 }
 
 // Exactly the empty volume covers nothing; every other volume covers at least 50x its unscored pixels.
-TEST(VkLocalLights, ShadowLayers)
+VK_TEST(VkLocalLights, ShadowLayers)
 {
     const Fixture& f = fixture();
     for (uint32_t v = 0; v < kVolumes; ++v)
@@ -101,7 +101,7 @@ TEST(VkLocalLights, ShadowLayers)
 }
 
 // Over a third of the scored pixels are lit within the unscored budget; every shadow and light control moves past minControlPixels.
-TEST(VkLocalLights, ExpectedImageAndPlantedFaults)
+VK_TEST(VkLocalLights, ExpectedImageAndPlantedFaults)
 {
     const Fixture& f = fixture();
     const LightImage base = expectedLight(f.scene, f.shadows, Control::None, f.tolerance);

@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #include "dx10SamplerStateCache.h"
 #include "../../../Include/r5_audit.h"
+#include "../../../Include/vk_game_api.h"
 #include "../dx10StateUtils.h"
 #include <comdef.h> // for _com_error
 
@@ -22,6 +23,10 @@ dx10SamplerStateCache::~dx10SamplerStateCache() { ClearStateArray(); }
 
 dx10SamplerStateCache::SHandle dx10SamplerStateCache::GetStateHandle(D3D_SAMPLER_DESC& desc)
 {
+    // vk_collect never applies a sampler; shader compile only records the slot.
+    if (HW.noLegacy && vk_game::selected)
+        return static_cast<SHandle>(hInvalidHandle);
+
     dx10StateUtils::ValidateState(desc);
 
     const u32 xxh = dx10StateUtils::GetHash(desc);

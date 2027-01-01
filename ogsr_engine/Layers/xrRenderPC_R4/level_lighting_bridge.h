@@ -16,14 +16,15 @@
 // falling back silently. Without the switch nothing in this file runs and no
 // unarmed mode, byte, draw order or validator changes.
 //
-// Per armed view (main and PiP), CRender::Render calls beginLightView() right
-// after r_main.wait_dynamic() and before the static graph; when it returns
-// true the CRender member site runs the REAL ExportLights() exactly once for
-// that view, synchronously on the render thread. No new async worker is
-// created and no D3D11 submission or occlusion query is issued: ExportLights
-// only walks the spatial space and fills Lights.package, and by the call site
-// every calculation worker (static, dynamic, update_sectors) has been joined,
-// so the capture runs race-free in the immediate context. The regular light
+// DX12: per armed view (main and PiP), CRender::Render calls beginLightView() right
+// after r_main.wait_dynamic() and before the static graph. Vulkan: the collector
+// calls it after the sector update and before r_main.calculate_dynamic() (its
+// matched R4 control: after wait_dynamic). When it returns true the CRender member
+// site runs the REAL ExportLights() exactly once for that view, synchronously
+// on the render thread. No new async worker is created and no D3D11 submission
+// or occlusion query is issued: ExportLights only walks the spatial space and
+// fills Lights.package, and no sector or dynamic walk runs beside it, so the
+// capture runs race-free in the immediate context. The regular light
 // tail (vis_prepare, occq, accumulation) stays skipped in both modes, so the
 // package is the live candidate list BEFORE any GPU occlusion; nothing here
 // claims or fabricates visibility.
@@ -115,6 +116,7 @@
 // GLM 5.3 Flash (Z.ai, T3 Code); N7 M4 fx arm by GLM 5.3 Flash (Z.ai,
 // T3 Code)
 
+#include "../../Include/vk_frame_log.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -128,11 +130,14 @@
 #include <shellapi.h>
 #include "level_recover_bridge.h"
 #include "level_interactive.h"
+#include "../../Include/level_backend.h"
+#include "../../xr_3da/vk_startup.h"
 
 #include "../../Include/level_lighting.h"
 #include "../../Include/level_preview_lights.h"
 #include "../../Include/level_live.h"
 #include "../../Include/level_view.h"
+#include "../../Include/vk_not_drawn.h"
 #include "../../xrGame/ImmersionReplay.h"
 #include "../../xr_3da/IGame_Persistent.h"
 #include "level_hands_bridge.h"
@@ -422,8 +427,11 @@ inline bool isIdentityProjection(const Fmatrix& m);
 
 // A replay's frames before the route starts have no play index, but they show the
 // world: arm them like any other, or they present an unshadowed scene without
-// emissive, particles and the other harvests. Precache and the identity camera
-// stay unarmed, the same rule as renderFrameIndex() in interactive play.
+// emissive, particles and the other harvests. The identity camera stays
+// unarmed. Precache: DX12 and plain R4 leave it unarmed, the same rule as
+// renderFrameIndex() in interactive play; Vulkan and its R4 control arm it,
+// because R4 renders those frames with their shadows and they lead into the
+// exposure history.
 inline bool sunArmed(uint32_t play)
 {
     if (!state().parsed)
@@ -431,7 +439,8 @@ inline bool sunArmed(uint32_t play)
     const State& s = state();
     return s.sun && s.enabled && !s.failed && s.deferred &&
         (play != level_live::kUnavailablePlay ||
-            (!Device.dwPrecacheFrame && !isIdentityProjection(Device.mProject)));
+            ((vk_startup::options.pinsReferencePose() || !Device.dwPrecacheFrame) &&
+                !isIdentityProjection(Device.mProject)));
 }
 
 // True from beginLightView until prepare, cancel, failure or unload: this
@@ -466,8 +475,9 @@ inline void updateSun(CRender& renderer, bool liveStatic, bool opaqueControl)
     renderer.Lights.UpdateSun();
 }
 
-// Opens one view at its render site (after r_main.wait_dynamic(), before the
-// static graph). Returns true only when the caller - a CRender member, since
+// Opens one view at its render site (DX12: after r_main.wait_dynamic(), before the
+// static graph; Vulkan: before r_main.calculate_dynamic()).
+// Returns true only when the caller - a CRender member, since
 // ExportLights is protected - must run the real ExportLights() now. The
 // reference replay must be active at render time, exactly like the hands
 // producer's own draw-site check.
@@ -557,8 +567,9 @@ inline bool isIdentityProjection(const Fmatrix& m)
         m._41 == 0.0f && m._42 == 0.0f && m._43 == 0.0f && m._44 == 1.0f;
 }
 
-// Only the renderer needs a view identifier. Precache and the initial
-// identity camera keep the existing loading path, with no sun or FX packets.
+// Only the renderer needs a view identifier: precache and the initial identity
+// camera have none and keep the existing loading path. Whether they carry sun
+// and FX packets is sunArmed()'s call.
 inline int renderFrameIndex()
 {
     if (!level_interactive::enabled())
@@ -583,7 +594,7 @@ inline level_preview_lights::Budget lightBudget()
 }
 
 // chosen is the boundary viewLights() reported.
-inline bool shadowPrefix(const light_Package& sorted, size_t& keep, size_t chosen)
+inline bool shadowPrefix(const light_Package& sorted, size_t& keep, size_t chosen = static_cast<size_t>(-1))
 {
     if (!level_preview_lights::shadowPrefix(sorted.v_shadowed, level_interactive::enabled(),
             level_local::kMaxVolumes, IRender_Light::OMNIPART, IRender_Light::SPOT, keep, lightBudget().batches))
@@ -739,7 +750,7 @@ inline bool prepare(
         return false;
     }
     CEnvDescriptorMixer& envdesc = *g_pGamePersistent->Environment().CurrentEnv;
-    const float minamb = ps_pnv_mode == 1 ? 0.005f : 0.001f;
+    const float minamb = level_interactive::packedPnvMode(ps_pnv_mode, level_backend::vulkan()) == 1 ? 0.005f : 0.001f;
     Fvector4 ambclr = {std::max(envdesc.ambient.x * 2, minamb), std::max(envdesc.ambient.y * 2, minamb), std::max(envdesc.ambient.z * 2, minamb), 0};
     ambclr.mul(ps_r2_sun_lumscale_amb);
 
@@ -876,6 +887,18 @@ inline bool prepare(
         out.specular = u_diffuse2s(clr.x, clr.y, clr.z);
         out.kind = kind;
         out.shadow = shadow;
+        if (level_backend::vulkan())
+        {
+            const auto notDrawn = [](const char* what, const char* detail) {
+                const std::string line = vk_not_drawn::line(what, detail);
+                if (vk_not_drawn::firstTime(line))
+                    Msg("%s", line.c_str());
+            };
+            if (vk_not_drawn::unshadowedSpot(kind == level_lighting::Kind::Spot, shadow, clr.x, clr.y, clr.z))
+                notDrawn("spot_cookie_unshadowed", L->s_spot ? "custom texture" : "lights\\lights_spot01");
+            if (vk_not_drawn::localSoftShadow(ps_r_sun_quality, shadow))
+                notDrawn("local_soft_shadow", "sun quality above low");
+        }
         stream.lights.push_back(out);
     };
 
@@ -1028,7 +1051,7 @@ inline void logAccepted(uint32_t dev, bool pip, const level_lighting::Stream& st
         Msg("%s", line.c_str());
         return;
     }
-    if (r5_diag_gate::frameLog())
+        if (level_backend::vulkan() ? vk_frame_log::on() : r5_diag_gate::frameLog())
         Msg("%s", formatLine(dev, pip, stream).c_str());
     if (sampled)
         logReceipt(dev, pip, stream);

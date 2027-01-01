@@ -390,3 +390,21 @@ TEST(ModelAssets, HashMatchesLevelTextureInspect) {
 }
 
 } // namespace
+
+// Vulkan's form of the cases above that expect other values under its rules (combine-vulkan).
+#if R5T_VULKAN
+// Constants are pinned.
+VK_TEST(ModelAssets, ConstantsVulkan) {
+    CHECK_EQ(level_model_surface::imageLimit(), 512u); // maxImages is the store size of the tree, not the limit.
+    static_assert(maxGeometries == 4096u);
+    static_assert(maxVertices == 1048576u);
+    static_assert(maxImageBytes == (128ULL << 20));
+    static_assert(maxTextureBytes == (768ULL << 20));
+    static_assert(maxGeometryBytes == (256ULL << 20));
+    static_assert(sizeof(Vertex) == 32u);
+    static_assert(offsetof(Vertex, uv) == 0u);
+    static_assert(offsetof(Vertex, tangent) == 8u);
+    static_assert(offsetof(Vertex, binormal) == 20u);
+    static_assert(static_cast<std::uint64_t>(maxVertices) * sizeof(Vertex) <= maxGeometryBytes);
+}
+#endif

@@ -8,7 +8,11 @@
 
 #include "stdafx.h"
 #include "../Include/r5_audit.h"
+#include "../Include/vk_game_api.h"
+#include "../xr_3da/vk_startup.h"
+#include "../Layers/xrRenderPC_R4/level_ui_tap.h"
 
+#include <cstring>
 #include <zstd.h>
 
 #include "alife_storage_manager.h"
@@ -32,6 +36,43 @@ using namespace ALife;
 extern string_path g_last_saved_game;
 
 CALifeStorageManager::~CALifeStorageManager() {}
+
+// Called only after this slot's save has completed, including an ALife autosave.
+// Retires a slot's stale thumbnail before the new save can publish its preview.
+static void retireSavePreview(LPCSTR slot)
+{
+    if (!slot || !*slot || std::strpbrk(slot, "\\/:"))
+        return;
+    string_path filename, path;
+    strconcat(sizeof(filename), filename, slot, ".dds");
+    FS.update_path(path, "$game_saves$", filename);
+    const DWORD attributes = GetFileAttributesA(path);
+    if (attributes == INVALID_FILE_ATTRIBUTES && !FS.exist(path))
+        return;
+    if (attributes != INVALID_FILE_ATTRIBUTES && (attributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)))
+    {
+        Msg("! R5VK unexpected save picture path: %s", path);
+        return;
+    }
+    FS.file_delete(path);
+    level_ui_tap::invalidateSave(filename);
+    // The VFS forgets the entry even when _unlink fails. Retry only an
+    // ordinary file in this slot, restoring its attributes on failure.
+    const DWORD remaining = GetFileAttributesA(path);
+    if (remaining == INVALID_FILE_ATTRIBUTES)
+        return;
+    if (!(remaining & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)))
+    {
+        const DWORD writable = remaining & ~FILE_ATTRIBUTE_READONLY;
+        const bool changed = (remaining & FILE_ATTRIBUTE_READONLY) &&
+            SetFileAttributesA(path, writable ? writable : FILE_ATTRIBUTE_NORMAL);
+        if (DeleteFileA(path))
+            return;
+        if (changed)
+            SetFileAttributesA(path, remaining);
+    }
+    Msg("! R5VK stale save picture on disk: %s", path);
+}
 
 void CALifeStorageManager::save(LPCSTR save_name, bool update_name)
 {
@@ -83,8 +124,10 @@ void CALifeStorageManager::save(LPCSTR save_name, bool update_name)
     writer->w_u32(source_count);
     writer->w(dest_data, dest_count);
     xr_free(dest_data);
-    // Confirm this writer's flush and byte count before publishing native save completion.
-    const bool native = r5_audit::nativeOnlyRequested();
+    // w_close has no result. Check this writer, not a possibly older file in the slot, and
+    // confirm its flush and byte count before publishing native (DX12) or Vulkan save completion.
+    const bool native = r5_audit::nativeOnlyRequested() ||
+        (vk_game::live && vk_startup::options.collect && vk_startup::options.interactive);
     const bool written = !native || (writer->valid() && writer->flush() == 0 &&
         writer->tell() == 3 * sizeof(u32) + dest_count);
     FS.w_close(writer);
@@ -95,7 +138,11 @@ void CALifeStorageManager::save(LPCSTR save_name, bool update_name)
         return;
     }
     if (native)
+    {
+        if (vk_game::selected)
+            retireSavePreview(save_name);
         ++m_completed_saves;
+    }
 #ifdef DEBUG
     Msg("* Game %s is successfully saved to file '%s' (%d bytes compressed to %d)", m_save_name, temp, source_count, dest_count + 4);
 #else // DEBUG

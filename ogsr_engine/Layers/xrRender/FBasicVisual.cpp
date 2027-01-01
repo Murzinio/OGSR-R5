@@ -3,6 +3,9 @@
 //////////////////////////////////////////////////////////////////////
 
 #include "stdafx.h"
+#include "../../Include/level_backend.h"
+#include "../../Include/vk_game_api.h"
+#include "../../xr_3da/vk_startup.h" // N7 M1 -level_static_inputs dbg_* clone gate (Mistral Vibe, mistral-large-4-0)
 
 
 #include "../../xr_3da/render.h"
@@ -146,7 +149,8 @@ void dxRender_Visual::Load(const char* N, IReader* data, u32)
 
         if (hdr.shader_id)
         {
-            shader = ::RImplementation.getShader(hdr.shader_id);
+            // The native-only visual retains its shader ID without creating a legacy shader wrapper.
+            if (!vk_game::live || level_backend::collecting()) shader = ::RImplementation.getShader(hdr.shader_id);
             dbg_shader_id = hdr.shader_id;
         }
 
@@ -169,7 +173,7 @@ void dxRender_Visual::Load(const char* N, IReader* data, u32)
         }
         dbg_texture_name = fnT;
         dbg_shader_name = fnS;
-        shader = GetCachedModelShader(fnS, fnT);
+        if (!vk_game::live || level_backend::collecting()) shader = GetCachedModelShader(fnS, fnT);
     }
 }
 
@@ -181,6 +185,13 @@ void dxRender_Visual::Copy(dxRender_Visual* pFrom)
     PCOPY(vis);
     PCOPY(dbg_name);
     PCOPY(IsHudVisual);
+    // Static-input capture needs the source shader ID or replacement shader and textures on cloned visuals.
+    if (vk_startup::options.staticInputs)
+    {
+        PCOPY(dbg_shader_name);
+        PCOPY(dbg_texture_name);
+        PCOPY(dbg_shader_id);
+    }
 }
 
 void dxRender_Visual::MarkAsHot(bool is_hot)

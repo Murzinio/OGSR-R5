@@ -1,6 +1,8 @@
 # Sun dispatch runner
 
-Author: gpt-6.1-terra
+Author: gpt-6.1-terra; retirement and gate note: claude-sonnet-5-6
+
+`-Mode cpu-detail` is retired and refused: no engine code reads its switches. `control` passes `-r5_diag`, which also adds frame logging, so do not compare it with older captures.
 
 PowerShell 7: `./tools/renderer_research/timing/run_dispatch.ps1 -Game <disposable-install> -Output <new-directory> -Revision <40-hex-revision> -ExeHash <64-hex-SHA256> -Mode control` (or `cpu-detail`). The default is read-only dry run; add `-Execute` to run. The output parent must exist outside the installation and the installation must contain `.r4-disposable`. Stop all xrEngine processes first. The runner uses the installed executable as-is and rejects a hash mismatch. Optionally pass `-ExpectedContentHash <64-hex-SHA256>` to reject a content mismatch before launch; the revision is a caller-supplied label, not independently verified.
 

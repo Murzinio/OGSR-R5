@@ -25,7 +25,7 @@ struct Selection
     bool yard = false;          // any -r5_yard* switch (rail yard test/bench modes)
     bool timeline = false;      // -r5_timeline switch
     bool invalid = false;       // unknown -renderer value
-    bool missing_value = false; // -renderer without a following value
+    bool missing_value = false; // -renderer without a following name (the end or a switch)
 };
 
 // Folds the ASCII case used by renderer names without locale-dependent conversion.
@@ -76,9 +76,14 @@ inline Selection parse(const wchar_t* const* argv, int count)
             sel.yard = true;
         else if (iequal(arg, L"-renderer"))
         {
-            if (++i >= count || !argv[i])
+            // A switch is no name: it is left for the next round.
+            if (i + 1 >= count || !argv[i + 1] || argv[i + 1][0] == L'-')
+            {
                 sel.missing_value = true;
-            else if (iequal(argv[i], kNativeName))
+                continue;
+            }
+            ++i;
+            if (iequal(argv[i], kNativeName))
                 sel.native = true;
             else if (iequal(argv[i], L"renderer_r5"))
                 sel.r5 = true;
@@ -110,6 +115,31 @@ inline bool is_conflict(const Selection& sel)
 // g_current_renderer value for a validated selection: native shares 5 with
 // compat so the existing console services keep working.
 inline int renderer_number(const Selection& sel) { return (sel.r5 || sel.native) ? 5 : 4; }
+
+// Why a selection is refused, for the log and the player; nullptr for a usable one.
+inline const char* refusal(const Selection& sel)
+{
+    if (sel.missing_value)
+        return "-renderer needs renderer_r4, renderer_r5 or renderer_r5_native";
+    if (sel.invalid)
+        return "unknown renderer name after -renderer";
+    return is_conflict(sel) ? "conflicting renderer selections" : nullptr;
+}
+
+// True when the arguments ask for the Vulkan renderer or its level probe (exact spelling).
+inline bool asks_vulkan(const wchar_t* const* argv, int count)
+{
+    const auto equal = [](const wchar_t* a, const wchar_t* b) {
+        for (; *a && *a == *b; ++a, ++b)
+            ;
+        return *a == *b;
+    };
+    for (int i = 0; i < count; ++i)
+        if (argv[i] && (equal(argv[i], L"-renderer_r5_vk") || equal(argv[i], L"-vk_level_probe") ||
+                equal(argv[i], L"-vk_level_probe_dump")))
+            return true;
+    return false;
+}
 
 // Narrow requested name for the startup marker (Msg %s).
 inline const char* requested_name(const Selection& sel)

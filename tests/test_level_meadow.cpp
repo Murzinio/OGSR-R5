@@ -473,7 +473,7 @@ TEST(LevelMeadowStream, LodGroups) {
 
 #if R5T_VULKAN
 // Foliage textures require the exact reflected bindings: order-free but stage- and name-exact.
-TEST(LevelMeadow, FoliageTexturesRequireTheExactReflectedBindings)
+VK_TEST(LevelMeadow, FoliageTexturesRequireTheExactReflectedBindings)
 {
     using level_foliage_bindings::Binding;
     using level_foliage_bindings::matches;

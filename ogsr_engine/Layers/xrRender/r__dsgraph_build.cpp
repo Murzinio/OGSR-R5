@@ -1,3 +1,4 @@
+// Old Vulkan drawing route removed here by Claude Sonnet 5.6 (claude-sonnet-5-6), 1 January 2027.
 #include "stdafx.h"
 
 #include "../../xr_3da/fmesh.h"
@@ -7,6 +8,7 @@
 
 #include "fhierrarhyvisual.h"
 #include "../../xrGame/ImmersionReplay.h"
+#include "../../xr_3da/vk_startup.h"
 #include "SkeletonCustom.h"
 #include "flod.h"
 #include "particlegroup.h"
@@ -398,6 +400,7 @@ void R_dsgraph_structure::r_dsgraph_insert_dynamic(IRenderable* root, dxRender_V
 
     // Select shader
     ShaderElement* sh = RImplementation.rimp_select_sh_dynamic(pVisual, dist_sqr, is_ui || (root ? root->renderable_HUD() : false), phase);
+
     if (nullptr == sh)
         return;
     if (!pmask[sh->flags.iPriority / 2])
@@ -1010,8 +1013,18 @@ void R_dsgraph_structure::build_subspace(const IRender_Sector::sector_id_t& star
                     continue;
                 }
 
+                // Vulkan's reference replay (-vk_collect and its R4 control): r_frustums of a sector this pass's traversal did
+                // not reach (or of any sector, in a pass without traversal) were left by whichever pass traversed it last, so
+                // the answer depends on pass order. Such an object is tested against this pass's own frustum. r_sectors is
+                // checked as well: each traverser counts its own markers, so a leftover stamp of another one can be equal.
+                const bool leftover = ImmersionReplay::ReferenceActive() && vk_startup::options.pinsReferencePose() &&
+                    (start_sector_id == IRender_Sector::INVALID_SECTOR_ID || PortalTraverser.marker() != sector->r_marker ||
+                        std::find(PortalTraverser.r_sectors.begin(), PortalTraverser.r_sectors.end(), sector) == PortalTraverser.r_sectors.end());
+                const std::span<const CFrustum> views = leftover ? std::span<const CFrustum>(&frustum, 1)
+                                                                 : std::span<const CFrustum>(sector->r_frustums.data(), sector->r_frustums.size());
+
                 bool walked = false; // -r5_vis_ids only
-                for (auto& view : sector->r_frustums)
+                for (const auto& view : views)
                 {
                     if (!view.testSphere_dirty(spatial->spatial.sphere.P, spatial->spatial.sphere.R))
                         continue;

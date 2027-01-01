@@ -15,14 +15,14 @@ constexpr std::uint32_t kSeed = immersion_sim::Seed;
 }
 
 // Gate off passes the draw through unchanged for every drawn index.
-TEST(LevelLogo, GateOffPassesTheDrawThrough)
+VK_TEST(LevelLogo, GateOffPassesTheDrawThrough)
 {
     for (int drawn = 0; drawn < 12; ++drawn)
         CHECK_EQ(level_logo::Choose(false, drawn, kSeed, "l01_escape", 12), drawn);
 }
 
 // With no variants the draw passes through, whatever it is.
-TEST(LevelLogo, NoVariantsPassesTheDrawThrough)
+VK_TEST(LevelLogo, NoVariantsPassesTheDrawThrough)
 {
     CHECK_EQ(level_logo::Choose(true, 0, kSeed, "l01_escape", 0), 0);
     CHECK_EQ(level_logo::Choose(true, 7, kSeed, "l01_escape", 0), 7);
@@ -31,13 +31,13 @@ TEST(LevelLogo, NoVariantsPassesTheDrawThrough)
 }
 
 // One variant is always index zero.
-TEST(LevelLogo, SingleVariantIsIndexZero)
+VK_TEST(LevelLogo, SingleVariantIsIndexZero)
 {
     CHECK_EQ(level_logo::Choose(true, 0, kSeed, "l01_escape", 1), 0);
 }
 
 // The index stays in [0, count) for counts 1..40 and 50 seeds.
-TEST(LevelLogo, IndexStaysInBounds)
+VK_TEST(LevelLogo, IndexStaysInBounds)
 {
     for (int count = 1; count <= 40; ++count)
         for (std::uint32_t seed = 0; seed < 50; ++seed)
@@ -48,7 +48,7 @@ TEST(LevelLogo, IndexStaysInBounds)
 }
 
 // Gate on ignores the draw: every drawn index maps to the same reference pick.
-TEST(LevelLogo, GateOnIgnoresTheDraw)
+VK_TEST(LevelLogo, GateOnIgnoresTheDraw)
 {
     const int expected = level_logo::Choose(true, 0, kSeed, "l01_escape", 10);
     for (int drawn = 0; drawn < 10; ++drawn)
@@ -56,14 +56,14 @@ TEST(LevelLogo, GateOnIgnoresTheDraw)
 }
 
 // The reference index is deterministic and level-name case-insensitive.
-TEST(LevelLogo, DeterministicAndCaseInsensitiveName)
+VK_TEST(LevelLogo, DeterministicAndCaseInsensitiveName)
 {
     CHECK_EQ(level_logo::ReferenceIndex(kSeed, "l01_escape", 10), level_logo::ReferenceIndex(kSeed, "l01_escape", 10));
     CHECK_EQ(level_logo::ReferenceIndex(kSeed, "L01_Escape", 10), level_logo::ReferenceIndex(kSeed, "l01_escape", 10));
 }
 
 // The index varies with both level name and seed (over 3 distinct values each across 40 samples).
-TEST(LevelLogo, VariesWithNameAndSeed)
+VK_TEST(LevelLogo, VariesWithNameAndSeed)
 {
     std::set<std::uint32_t> byName;
     for (int i = 0; i < 40; ++i)

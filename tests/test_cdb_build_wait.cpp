@@ -12,7 +12,7 @@
 
 #if R5T_VULKAN
 // Models without a pending build let teardown return immediately.
-TEST(CdbBuildWait, IdleAndReadyModelsDoNotWait)
+VK_TEST(CdbBuildWait, IdleAndReadyModelsDoNotWait)
 {
     for (std::uint32_t s : {CDB::kModelIdle, CDB::kModelReady})
     {
@@ -26,7 +26,7 @@ TEST(CdbBuildWait, IdleAndReadyModelsDoNotWait)
 
 #if R5T_VULKAN
 // The request is observable before worker entry, so teardown still waits for completion.
-TEST(CdbBuildWait, LaunchedBuildIsWaitedForBeforeItsThreadRuns)
+VK_TEST(CdbBuildWait, LaunchedBuildIsWaitedForBeforeItsThreadRuns)
 {
     std::atomic<std::uint32_t> status{CDB::kModelIdle};
     std::atomic<bool> built{false};
@@ -57,7 +57,7 @@ TEST(CdbBuildWait, UnstartedAndFinishedModelsReturn) {
 
 #if R5T_VULKAN
 // A thrown launch returns to idle, and the synchronous fallback can claim the build once.
-TEST(CdbBuildWait, FailedLaunchLeavesNothingPendingAndOneBuilderClaims)
+VK_TEST(CdbBuildWait, FailedLaunchLeavesNothingPendingAndOneBuilderClaims)
 {
     std::atomic<std::uint32_t> status{CDB::kModelIdle};
     CHECK(!CDB::launchPendingBuild(status, [] { throw std::runtime_error("no thread"); }));

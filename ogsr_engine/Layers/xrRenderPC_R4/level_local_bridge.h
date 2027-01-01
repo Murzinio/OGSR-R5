@@ -64,11 +64,14 @@
 // by Muse Code powered by muse-ember-1.0 (Meta, T3 Code).
 
 #include <algorithm>
+#include <bit>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <functional>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -76,6 +79,8 @@
 #include "../../Include/r5_diag_gate.h"
 #include "level_interactive.h"
 #include "../xrRender/r5_options.h"
+#include "level_pin_setting.h"
+#include "../../Include/level_backend.h"
 #include "../xrRender/light_package.h"
 #include "../xrRender/r__dsgraph_structure.h"
 #include "level_lighting_bridge.h"
@@ -113,7 +118,9 @@ inline void rejectRow(uint32_t dev, uint32_t play, bool pip, uint32_t idx, const
         refusedLight() = "light";
         return;
     }
-    if (cause == level_recover::Cause::content)
+    if (level_backend::vulkan())
+        level_live_bridge::fail("local_harvest_failed");
+    else if (cause == level_recover::Cause::content)
         level_live_bridge::refuseView("local_harvest_failed");
     else if (cause == level_recover::Cause::fatal)
         level_live_bridge::fatal("local_harvest_failed");
@@ -127,6 +134,10 @@ namespace detail
 // Volume index used before any candidate exists (settings pins, empty
 // package): explicit, never confused with a real ordinal.
 constexpr uint32_t kNoVolume = 0xFFFFFFFFu;
+
+// r2_ls_depth_scale and r2_ls_depth_bias as the receivers are computed from them.
+constexpr uint32_t kDepthScaleBits = 0x3f800054u;
+constexpr uint32_t kDepthBiasBits = 0xb851b717u;
 
 // Expected spot/omni accumulation pixel shader name.
 inline const char* wantPs(bool omni) noexcept
@@ -187,9 +198,10 @@ inline void addCone(light* L, uint32_t idx, uint32_t dev, bool pip, level_local:
 // One shadowed candidate in sorted order: validate its live shader and pixel
 // stages, walk its graph on a fresh context and append the volume. False on
 // the first invalid input with exactly one reject row; the caller stops.
+// thirdCookie: the lowest hash of this view's cookie names beyond two, 0 without one.
 inline bool considerLight(light* L, uint32_t idx, CRender& renderer, level_local::Stream& stream,
     uint32_t dev, uint32_t play, bool pip, uint32_t windImage,
-    std::shared_ptr<const level_model_surface::Image>* aliasMemo = nullptr)
+    std::shared_ptr<const level_model_surface::Image>* aliasMemo = nullptr, uint64_t* thirdCookie = nullptr)
 {
     char why[128]{};
     auto reject = [&](const char* token, const char* extra) -> bool {
@@ -322,7 +334,7 @@ inline bool considerLight(light* L, uint32_t idx, CRender& renderer, level_local
             return reject("cookie_missing", got[2]);
         if (!level_model_surface::validateImage(*image, false))
             return reject("cookie_invalid", got[2]);
-        if (idx >= level_local::kMaxTotalVolumes)
+        if (idx >= (level_backend::vulkan() ? level_local::kMaxVolumes : level_local::kMaxTotalVolumes))
             return reject("cookie_mismatch", got[2]);
         // One texture under different names resolves to distinct shared images
         // with identical content: canonicalize onto cookie by full content
@@ -331,19 +343,46 @@ inline bool considerLight(light* L, uint32_t idx, CRender& renderer, level_local
         // aliasMemo holds the one proven alias of this view, so repeats of
         // its pointer skip the full byte compare; it dies with this harvest,
         // never across frames.
-        const level_local::CookieSlot slot =
-            level_local::placeCookie(stream, image, static_cast<uint32_t>(idx), aliasMemo);
-        if (slot == level_local::CookieSlot::collision)
-            return reject("cookie_hash_collision", got[2]);
-        if (slot == level_local::CookieSlot::third) {
-            // Interactive play draws this light with the first cookie, as
-            // Vulkan does; replays stay strict.
-            if (!level_local::substituteThirdCookie(level_interactive::enabled(), HW.nativeOnly))
-                return reject("cookie_mismatch", got[2]);
-            static bool thirdLogged = false;
-            if (!thirdLogged)
-                Msg("R5OMIT %u spot_cookie not_drawn=third_cookie name=%s", Device.dwFrame, got[2]);
-            thirdLogged = true;
+        if (level_backend::vulkan())
+        {
+            switch (level_local::placeCookie(stream.cookie, stream.cookie2, image, aliasMemo)) {
+            case level_local::CookieSlot::first:
+                break;
+            case level_local::CookieSlot::second:
+                stream.cookie2Mask.set(idx);
+                break;
+            case level_local::CookieSlot::collision:
+                return reject("cookie_hash_collision", got[2]);
+            case level_local::CookieSlot::third: {
+                // Interactive play draws this lamp with the first cookie; a replay refuses.
+                if (!level_pin::allowed())
+                    return reject("cookie_mismatch", got[2]);
+                if (thirdCookie) // named once the whole view is known
+                {
+                    const uint64_t name = std::hash<std::string_view>{}(got[2] ? got[2] : "") | 1u;
+                    if (!*thirdCookie || name < *thirdCookie)
+                        *thirdCookie = name;
+                }
+                break;
+            }
+            }
+        }
+        else
+        {
+            const level_local::CookieSlot slot =
+                level_local::placeCookie(stream, image, static_cast<uint32_t>(idx), aliasMemo);
+            if (slot == level_local::CookieSlot::collision)
+                return reject("cookie_hash_collision", got[2]);
+            if (slot == level_local::CookieSlot::third) {
+                // Interactive play draws this light with the first cookie, as
+                // Vulkan does; replays stay strict.
+                if (!level_local::substituteThirdCookie(level_interactive::enabled(), HW.nativeOnly))
+                    return reject("cookie_mismatch", got[2]);
+                static bool thirdLogged = false;
+                if (!thirdLogged)
+                    Msg("R5OMIT %u spot_cookie not_drawn=third_cookie name=%s", Device.dwFrame, got[2]);
+                thirdLogged = true;
+            }
         }
     }
 
@@ -374,8 +413,11 @@ inline bool considerLight(light* L, uint32_t idx, CRender& renderer, level_local
     // texel shift. Lmap keeps the R4 half-texel atlas shift. All words memcpy.
     Fmatrix m_Shadow, m_Lmap;
     {
-        const float depthScale = r5_options::pick(ps_r2_ls_depth_scale, r5_options::kDepthScale);
-        const float depthBias = r5_options::pick(ps_r2_ls_depth_bias, r5_options::kDepthBias);
+        // Vulkan: the harvest accepts only the pinned words, or draws with them (level_pin).
+        const float depthScale = level_backend::vulkan() ? std::bit_cast<float>(detail::kDepthScaleBits)
+            : r5_options::pick(ps_r2_ls_depth_scale, r5_options::kDepthScale);
+        const float depthBias = level_backend::vulkan() ? std::bit_cast<float>(detail::kDepthBiasBits)
+            : r5_options::pick(ps_r2_ls_depth_bias, r5_options::kDepthBias);
         const float edgeF = static_cast<float>(edge);
         const float shadowTexel = .5f / edgeF;
         const float shadowDim = (edgeF - 2.f) / edgeF;
@@ -461,14 +503,19 @@ inline void harvest(CRender& renderer, R_dsgraph_structure& dsgraph, level_live_
     try
     {
         // The harvested edge comes from the same upstream allocator as R4.
-        out.local.sizes = level_local::optionSizes(RImplementation.o.lights_smapsize,
-            r_lights_smap_min, r_lights_smap_max);
-        if (!out.local.sizes.valid() || RImplementation.o.lights_smapsize != out.local.sizes.atlas)
+        // Vulkan: match light::calc_smap_size() in every route. The Vulkan array uses
+        // the effective maximum, while projector offsets use the R4 atlas.
+        out.local.sizes = level_backend::vulkan()
+            ? level_local::Sizes::fromOgsr(RImplementation.o.lights_smapsize,
+                  static_cast<u32>(r_lights_smap_min), static_cast<u32>(r_lights_smap_max))
+            : level_local::optionSizes(RImplementation.o.lights_smapsize, r_lights_smap_min, r_lights_smap_max);
+        if (!out.local.sizes.valid() ||
+            (!level_backend::vulkan() && RImplementation.o.lights_smapsize != out.local.sizes.atlas))
         {
             rejectRow(dev, play, pip, detail::kNoVolume, "smapsize_unpinned");
             return;
         }
-        out.local.cones = ps_r2_ls_flags.test(R2FLAG_VOLUMETRIC_LIGHTS);
+        out.local.cones = !level_backend::vulkan() && ps_r2_ls_flags.test(R2FLAG_VOLUMETRIC_LIGHTS);
         if (out.local.cones)
         {
             // R4 pos_decompression_params.
@@ -477,8 +524,10 @@ inline void harvest(CRender& renderer, R_dsgraph_structure& dsgraph, level_live_
         }
         // Cull pin (blender_deffer_flat.cpp, Blender_BmmD.cpp SE_R2_SHADOW_LIGHTS):
         // SMAP_2SIDE on, SMAP_LIGHTS_2SIDE off.
+        // Vulkan interactive play: vk_display_collect.h pins the two cull flags and names them.
         if (!r5_options::substitute() &&
-            (!ps_r2_ls_flags.test(R2FLAG_SMAP_2SIDE) || ps_r2_ls_flags.test(R2FLAG_SMAP_LIGHTS_2SIDE)))
+            (!ps_r2_ls_flags.test(R2FLAG_SMAP_2SIDE) || ps_r2_ls_flags.test(R2FLAG_SMAP_LIGHTS_2SIDE)) &&
+            !level_pin::allowed())
         {
             rejectRow(dev, play, pip, detail::kNoVolume, "culling_unpinned");
             return;
@@ -493,17 +542,23 @@ inline void harvest(CRender& renderer, R_dsgraph_structure& dsgraph, level_live_
         const float pinnedBias = r5_options::pick(ps_r2_ls_depth_bias, r5_options::kDepthBias);
         std::memcpy(&scaleBits, &pinnedScale, sizeof(scaleBits));
         std::memcpy(&biasBits, &pinnedBias, sizeof(biasBits));
-        if (scaleBits != 0x3f800054u)
+        static level_pinned::Note scaleNote, biasNote, detailsNote;
+        const bool scalePinned = level_pin::use(scaleNote, "r2_ls_depth_scale", scaleBits,
+            scaleBits != detail::kDepthScaleBits);
+        const bool biasPinned = level_pin::use(biasNote, "r2_ls_depth_bias", biasBits,
+            biasBits != detail::kDepthBiasBits);
+        if (scaleBits != detail::kDepthScaleBits && !scalePinned)
         {
             rejectRow(dev, play, pip, detail::kNoVolume, "depth_scale_unpinned");
             return;
         }
-        if (biasBits != 0xb851b717u)
+        if (biasBits != detail::kDepthBiasBits && !biasPinned)
         {
             rejectRow(dev, play, pip, detail::kNoVolume, "depth_bias_unpinned");
             return;
         }
-        if (!r5_options::substitute() && ps_r2_ls_flags.test(R2FLAG_LIGHT_DETAILS))
+        const bool details = ps_r2_ls_flags.test(R2FLAG_LIGHT_DETAILS) != FALSE;
+        if (!r5_options::substitute() && !level_pin::use(detailsNote, "r2_light_details", details, details) && details)
         {
             rejectRow(dev, play, pip, detail::kNoVolume, "light_details_enabled");
             return;
@@ -540,13 +595,15 @@ inline void harvest(CRender& renderer, R_dsgraph_structure& dsgraph, level_live_
         // repeats, and no reference retained past this harvest.
         std::shared_ptr<const level_model_surface::Image> aliasMemo;
         size_t groupFirst = 0;
+        uint64_t thirdCookie = 0; // Vulkan interactive play only
         const bool complete = level_preview_lights::harvestLights(sorted.v_shadowed, IRender_Light::OMNIPART,
             [&](light* L) {
                 refusedLight() = nullptr;
-                if (considerLight(L, idx, renderer, out.local, dev, play, pip, windImage, &aliasMemo))
+                if (considerLight(L, idx, renderer, out.local, dev, play, pip, windImage, &aliasMemo, &thirdCookie))
                 {
                     ++idx;
-                    level_local::joinFace(out.local.volumes, groupFirst);
+                    if (!level_backend::vulkan())
+                        level_local::joinFace(out.local.volumes, groupFirst);
                     return level_preview_lights::LightResult::kept;
                 }
                 return refusedLight() ? level_preview_lights::LightResult::refused
@@ -567,6 +624,9 @@ inline void harvest(CRender& renderer, R_dsgraph_structure& dsgraph, level_live_
             [](const light* L) { level_recover::droppedLights().push_back(L); });
         if (!complete)
             return;
+        // Every view, clean ones included, so a cookie that returns is named again.
+        static level_pinned::Note thirdNote[2];
+        level_pin::use(thirdNote[pip ? 1 : 0], "local_light_cookie", thirdCookie, thirdCookie != 0);
         static size_t batched[2] = {};
         const size_t drawn = out.local.volumes.size();
         if (drawn != batched[pip ? 1 : 0] && (drawn > level_local::kMaxVolumes || batched[pip ? 1 : 0] > level_local::kMaxVolumes))

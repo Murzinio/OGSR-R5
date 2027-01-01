@@ -488,6 +488,10 @@
     </ClCompile>
     <ClCompile Include="r4.cpp" />
     <ClCompile Include="r4_imgui.cpp" />
+    <ClCompile Include="level_collect_dsgraph.cpp" />
+    <ClCompile Include="level_collect_load.cpp" />
+    <ClCompile Include="level_collect_render.cpp" />
+    <ClCompile Include="vk_level_backend.cpp" />
     <ClCompile Include="r4_ui_models.cpp" />
     <!-- Collection backend boundary: gpt-6.2-sol. -->
     <ClCompile Include="level_backend.cpp" />
@@ -522,6 +526,19 @@
       <PrecompiledHeader Condition="'$(Configuration)|$(Platform)'=='Release|x64'">Create</PrecompiledHeader>
     </ClCompile>
     <ClCompile Include="xrRender_R4.cpp" />
+    <ClCompile Include="vk_ui.cpp" />
+    <ClInclude Include="r4_rigid.h" />
+    <ClInclude Include="r4_skin.h" />
+    <ClInclude Include="vk_flat_bridge.h" />
+    <ClInclude Include="vk_flat_bridge.inl" />
+    <ClInclude Include="vk_flat_collect.h" />
+    <ClInclude Include="vk_loading_renderer.h" />
+    <ClInclude Include="vk_collect_renderer.h" />
+    <ClInclude Include="vk_level_backend.h" />
+    <ClInclude Include="level_collect_load.h" />
+    <ClInclude Include="vk_loading_services.h" />
+    <ClInclude Include="vk_ui.h" />
+    <ClInclude Include="vk_ui_dds.h" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\xrCDB\xrCDB.vcxproj">

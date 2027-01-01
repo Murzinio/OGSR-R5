@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #include "resource.h"
 #include "../Include/window_mode.h"
+#include "vk_startup.h"
 #include <winternl.h>
 
 static void LogOsVersion()
@@ -77,7 +78,8 @@ void CRenderDevice::Initialize()
         }
         const int initialX = backgroundMode && position.valid ? position.x : CW_USEDEFAULT;
         const int initialY = backgroundMode && position.valid ? position.y : CW_USEDEFAULT;
-        m_hWnd = CreateWindowEx(backgroundMode ? 0 : WS_EX_TOPMOST,
+        // Without WS_EX_NOACTIVATE, Windows hands the focus to the test window when the user minimises another one.
+        m_hWnd = CreateWindowEx(backgroundMode ? WS_EX_NOACTIVATE : WS_EX_TOPMOST,
             wndclass, "OGSR Engine", m_dwWindowStyle,
             initialX, initialY, (rc.right - rc.left), (rc.bottom - rc.top), 0L, 0, hInstance, 0L);
         gGameWindow = m_hWnd;

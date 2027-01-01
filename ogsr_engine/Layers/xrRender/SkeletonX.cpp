@@ -1,3 +1,4 @@
+// Old Vulkan drawing route removed here by Claude Sonnet 5.6 (claude-sonnet-5-6), 1 January 2027.
 // SkeletonX.cpp: implementation of the CSkeletonX class.
 //
 //////////////////////////////////////////////////////////////////////
@@ -50,6 +51,9 @@ void CSkeletonX::_Render(CBackend& cmd_list, ref_geom& hGeom, u32 vCount, u32 iO
     if (!visible)
         return;
 
+#if defined(RENDER) && defined(R_R4) && RENDER == R_R4
+    Parent->ReferenceDrawn(RImplementation.get_context(cmd_list.context_id).phase == CRender::PHASE_SMAP ? "r4_shadow" : "r4_main");
+#endif
     Parent->StoreVisualMatrix(cmd_list.xforms.m_w);
     cmd_list.set_xform_world_old(Parent->mOldWorldMartrix);
 
@@ -103,7 +107,7 @@ void CSkeletonX::_Render(CBackend& cmd_list, ref_geom& hGeom, u32 vCount, u32 iO
 
         for (u32 mid = 0; mid < BonesUsed.size(); mid++)
         {
-            u16 bone_id = BonesUsed[mid];
+            const u16 bone_id = BonesUsed[mid];
             int i = bone_id * 3;
 
             const auto& bone = Parent->LL_GetBoneInstance(bone_id);

@@ -472,7 +472,8 @@ void CAI_Crow::UpdateCL()
 }
 void CAI_Crow::renderable_Render(u32 context_id, IRenderable* root)
 {
-    if (o_workload_rframe != Device.dwFrame && !r5_step_owned())
+    // Reference mode: being rendered does not move the crow; shedule_Update does (or r5_step when the diagnostic owns it).
+    if (!ImmersionReplay::ReferenceUpdatesAll() && o_workload_rframe != Device.dwFrame && !r5_step_owned())
     {
         // CAI_Crow::renderable_Render вызывается только для ВИДИМЫХ В ЭТОМ КАДРЕ объектов --#SM+#--
         // из-за этого вороны, видимые в мире, но не видимые в зуме, замедляются - fDeltaTime для кадров линзы не учитывается
@@ -542,7 +543,7 @@ void CAI_Crow::shedule_Update(u32 DT)
     m_Sounds.m_idle.SetPosition(Position());
 
     // work
-    if (r5_step_owned() || o_workload_rframe >= (Device.dwFrame - 2)) //--#SM+#--
+    if (r5_step_owned() || (!ImmersionReplay::ReferenceUpdatesAll() && o_workload_rframe >= (Device.dwFrame - 2))) //--#SM+#--
         ;
     else
         UpdateWorkload(fDT);

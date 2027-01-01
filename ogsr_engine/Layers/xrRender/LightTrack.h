@@ -83,10 +83,14 @@ public:
     float get_luminocity_hemi() override { return hemi_smooth; }
     const float* get_luminocity_hemi_cube() override { return hemi_cube_smooth; }
 
-    void update(IRenderable* O);
+    // Refreshes lighting samples under the frame guard. Collection can skip the dynamic sun trace.
+    void update(IRenderable* O, bool trace_sun = true);
 
     // that is for render only
-    void update_smooth(IRenderable* O = nullptr);
+    // Advances smoothed lighting, with the same optional sun trace as update().
+    void update_smooth(IRenderable* O = nullptr, bool trace_sun = true);
+    // Updates smoothed hemisphere lighting for model collection without tracing the dynamic sun.
+    void update_smooth_hemi(IRenderable* O) { update_smooth(O, false); }
 
     ICF float get_hemi()
     {
@@ -122,5 +126,6 @@ private:
     void prepare_lights(const Fvector& position, IRenderable* O);
 
     //	Updates only if makes a desizion that update is necessary
-    void smart_update(IRenderable* O);
+    // Refreshes the cached light sample when its scheduled update is due.
+    void smart_update(IRenderable* O, bool trace_sun = true);
 };

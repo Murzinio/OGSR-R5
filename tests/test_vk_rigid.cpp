@@ -150,7 +150,7 @@ std::vector<uint32_t> RefKeyWords(const Stream& s)
 } // namespace
 
 // Two singles selected, two multis and three others: 7 offered reconciles with the draw count.
-TEST(VkRigid, ClassifiesAndAccountsEveryCandidate)
+VK_TEST(VkRigid, ClassifiesAndAccountsEveryCandidate)
 {
     Collector col;
     History h;
@@ -170,7 +170,7 @@ TEST(VkRigid, ClassifiesAndAccountsEveryCandidate)
 }
 
 // An empty active view is valid with an empty receipt and the FNV offset-basis digest.
-TEST(VkRigid, EmptyActiveViewIsValidAndZeroByteReceipt)
+VK_TEST(VkRigid, EmptyActiveViewIsValidAndZeroByteReceipt)
 {
     Collector col;
     History h;
@@ -184,7 +184,7 @@ TEST(VkRigid, EmptyActiveViewIsValidAndZeroByteReceipt)
 }
 
 // Forward, reversed and rotated traversal give identical digests and key hashes in ascending (object, lifetime, model, child) order.
-TEST(VkRigid, CanonicalOrderIgnoresTraversalOrder)
+VK_TEST(VkRigid, CanonicalOrderIgnoresTraversalOrder)
 {
     const Mesh a = MakeMesh(), b = MakeMesh(2.0f);
     const std::vector<Candidate> forward = {
@@ -211,7 +211,7 @@ TEST(VkRigid, CanonicalOrderIgnoresTraversalOrder)
 }
 
 // A duplicate identity fails closed and publishes nothing: the next frame has no history.
-TEST(VkRigid, DuplicateIdentityFailsClosedWithoutPublishingHistory)
+VK_TEST(VkRigid, DuplicateIdentityFailsClosedWithoutPublishingHistory)
 {
     Collector col;
     History h;
@@ -226,7 +226,7 @@ TEST(VkRigid, DuplicateIdentityFailsClosedWithoutPublishingHistory)
 }
 
 // Every malformed field (model, ids, ranges, bones, replica, NaN world) fails with its exact token and no draws.
-TEST(VkRigid, MalformedSelectedPartsReportExactTokens)
+VK_TEST(VkRigid, MalformedSelectedPartsReportExactTokens)
 {
     const Mesh mesh = MakeMesh();
     auto expect = [&](Candidate c, const char* token) {
@@ -275,7 +275,7 @@ TEST(VkRigid, MalformedSelectedPartsReportExactTokens)
 }
 
 // The first failure sticks and later candidates are ignored; finish closes the view even on failure and a new one reopens.
-TEST(VkRigid, FailureIsStickyAndTheViewCanBeReopenedAfterwards)
+VK_TEST(VkRigid, FailureIsStickyAndTheViewCanBeReopenedAfterwards)
 {
     Collector col;
     History h;
@@ -298,7 +298,7 @@ TEST(VkRigid, FailureIsStickyAndTheViewCanBeReopenedAfterwards)
 }
 
 // 0.25 m motion per device frame carries the bit-exact previous world; a skipped frame or a new lifetime restarts continuity.
-TEST(VkRigid, HistoryNeedsConsecutiveDeviceFramesAndTheSameKey)
+VK_TEST(VkRigid, HistoryNeedsConsecutiveDeviceFramesAndTheSameKey)
 {
     Collector col;
     History h;
@@ -340,7 +340,7 @@ TEST(VkRigid, HistoryNeedsConsecutiveDeviceFramesAndTheSameKey)
 }
 
 // Narrowing the index window keeps history under the same mesh; a shifted mesh under the same identity is a new part.
-TEST(VkRigid, ProgressiveWindowSwitchKeepsContinuityWhenTheWholeMeshIsUnchanged)
+VK_TEST(VkRigid, ProgressiveWindowSwitchKeepsContinuityWhenTheWholeMeshIsUnchanged)
 {
     Collector col;
     History h;
@@ -365,7 +365,7 @@ TEST(VkRigid, ProgressiveWindowSwitchKeepsContinuityWhenTheWholeMeshIsUnchanged)
 }
 
 // A new generation or a clear drops continuity; a stale generation or a non-increasing device frame is rejected and publishes nothing.
-TEST(VkRigid, GenerationChangeAndClearDropContinuity)
+VK_TEST(VkRigid, GenerationChangeAndClearDropContinuity)
 {
     Collector col;
     History h;
@@ -386,7 +386,7 @@ TEST(VkRigid, GenerationChangeAndClearDropContinuity)
 }
 
 // keyHash equals the independent FNV reference; LEVELRIGID/KEY/ISSUE rows match their exact formats; the empty hash is the offset basis.
-TEST(VkRigid, KeyHashAndRowsMatchTheIndependentReference)
+VK_TEST(VkRigid, KeyHashAndRowsMatchTheIndependentReference)
 {
     Collector col;
     History h;
@@ -409,7 +409,7 @@ TEST(VkRigid, KeyHashAndRowsMatchTheIndependentReference)
 }
 
 // The whole selection verifies; R4's subset verifies with its own hash; one-bit world changes, range/bone edits, duplicates and bad ordinals each name their token.
-TEST(VkRigid, IssueMatchRequiresExactRowsAndIsOrderedByIssue)
+VK_TEST(VkRigid, IssueMatchRequiresExactRowsAndIsOrderedByIssue)
 {
     Collector col;
     History h;
@@ -453,7 +453,7 @@ TEST(VkRigid, IssueMatchRequiresExactRowsAndIsOrderedByIssue)
 }
 
 // R4's address-map order verifies with a different hash equal to the independent reference over the issued words; a repeated call is a duplicate.
-TEST(VkRigid, ActualIssueOrderIsHashedAsIssuedAndStillVerifies)
+VK_TEST(VkRigid, ActualIssueOrderIsHashedAsIssuedAndStillVerifies)
 {
     Collector col;
     History h;
@@ -491,7 +491,7 @@ TEST(VkRigid, ActualIssueOrderIsHashedAsIssuedAndStillVerifies)
 }
 
 // Swapped calls with corrected ordinals verify but hash differently; stale ordinals and unmatched calls fail with their tokens.
-TEST(VkRigid, ReorderingTwoLegitimateCallsChangesTheIssueHashButNotTheVerdict)
+VK_TEST(VkRigid, ReorderingTwoLegitimateCallsChangesTheIssueHashButNotTheVerdict)
 {
     Collector col;
     History h;
@@ -521,7 +521,7 @@ TEST(VkRigid, ReorderingTwoLegitimateCallsChangesTheIssueHashButNotTheVerdict)
 }
 
 // An empty active view marshals to the non-null zeroed sentinel (rigid == nullptr means inactive); a non-empty view keeps its own storage.
-TEST(VkRigid, ActiveEmptyViewPassesANonNullSentinelWithCountZero)
+VK_TEST(VkRigid, ActiveEmptyViewPassesANonNullSentinelWithCountZero)
 {
     // ABI 8: rigid == nullptr means inactive, so an empty active view must give
     // rigidFrame a non-null pointer with count 0.
@@ -555,7 +555,7 @@ TEST(VkRigid, ActiveEmptyViewPassesANonNullSentinelWithCountZero)
 }
 
 // The 46-word receipt marshals to ABI 8 draws with dense ordinals, history and generation words, and vertex/index views into the draw replicas; inactive, hash-broken and oversized streams refuse.
-TEST(VkRigid, MarshalsAbi8RigidDrawsFromTheReceipt)
+VK_TEST(VkRigid, MarshalsAbi8RigidDrawsFromTheReceipt)
 {
     Collector col;
     History h;
@@ -598,7 +598,7 @@ TEST(VkRigid, MarshalsAbi8RigidDrawsFromTheReceipt)
 }
 
 // A reused address with different content is a miss, identical content a hit, and a changed index buffer rehashes; a wrong precomputed hash fails the view closed.
-TEST(VkRigid, MeshCacheNeverAliasesAReusedAddress)
+VK_TEST(VkRigid, MeshCacheNeverAliasesAReusedAddress)
 {
     vk_rigid::MeshCache cache;
     const Mesh a = MakeMesh(), b = MakeMesh(5.0f);
@@ -642,7 +642,7 @@ TEST(VkRigid, MeshCacheNeverAliasesAReusedAddress)
 }
 
 // kMaxDraws candidates are accepted and the next one fails before growing; finish reports the failure with no draws.
-TEST(VkRigid, DrawLimitFailsBeforeGrowingWithoutBound)
+VK_TEST(VkRigid, DrawLimitFailsBeforeGrowingWithoutBound)
 {
     Collector col;
     History h;

@@ -25,11 +25,13 @@ import series
 
 ORDER = ('0a 0r 1a 1b 1r 2r 2b 2a 3b 3a 3r 4r 4a 4b 5a 5r 5b').split()
 WARMUPS = {'0a', '0r'}
-# Current launchers no longer pass the removed -nodlssg switch; archives
-# recorded while it existed carry it, and both forms stay valid.
+# Current launchers pass -r5_diag, which the engine needs to see the yard switch and
+# which also adds frame logging. Older archives (ARGS without it, and HISTORICAL_ARGS
+# with the removed -nodlssg) stay valid, but one series never mixes gated and ungated.
 ARGS = {'a': '-r5_yard_bench -r4',
         'b': '-r5_yard_bench -r4',
         'r': '-r5_yard_bench -r5'}
+GATED_ARGS = {arm: '-r5_diag ' + args for arm, args in ARGS.items()}
 HISTORICAL_ARGS = {'a': '-nodlssg -r5_yard_bench -r4',
                    'b': '-nodlssg -r5_yard_bench -r4',
                    'r': '-nodlssg -r5_yard_bench -r5'}
@@ -129,6 +131,7 @@ def analyze(directory):
     directory = Path(directory)
     series.require(directory.is_dir(), 'yard series directory missing')
     runs, common, build, adapter, previous_end = {}, None, None, None, None
+    first_gated = None
     for run_id in ORDER:
         folder = directory / run_id
         meta = json.loads((folder / 'run.json').read_text(encoding='utf-8-sig'), object_pairs_hook=series.unique_json)
@@ -149,7 +152,10 @@ def analyze(directory):
         start, end = series.timestamp(meta.get('started')), series.timestamp(meta.get('ended'))
         series.require(start < end and (previous_end is None or start >= previous_end), f'{run_id}: runs overlap or are out of order')
         previous_end = end
-        series.require(meta.get('args') in (ARGS[run_id[-1]], HISTORICAL_ARGS[run_id[-1]]), f'{run_id}: incorrect args')
+        gated = meta.get('args') == GATED_ARGS[run_id[-1]]
+        series.require(gated or meta.get('args') in (ARGS[run_id[-1]], HISTORICAL_ARGS[run_id[-1]]), f'{run_id}: incorrect args')
+        first_gated = gated if first_gated is None else first_gated
+        series.require(gated == first_gated, f'{run_id}: mixed -r5_diag')
         log = folder / 'game.log'
         series.require(log.is_file(), f'{run_id}: missing game.log')
         series.require(series.digest(log) == meta['log_sha256'].lower(), f'{run_id}: file hash mismatch')

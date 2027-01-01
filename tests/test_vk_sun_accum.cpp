@@ -11,7 +11,7 @@
 #include "../tools/renderer_research/nativevk/offscreen/passes/sun_accum_fixture.h"
 
 // Wrong cascade, missing sun shadow and GBuffer depth each move past the control minimum at qualities 0 and 4.
-TEST(VkSunAccum, ExpectationDetectsTheFaults)
+VK_TEST(VkSunAccum, ExpectationDetectsTheFaults)
 {
     local_fixture::Tolerance t;
     CHECK(local_fixture::load(g_repoRoot + "/tools/renderer_research/nativevk/offscreen/passes/local_lights_tolerance.txt",

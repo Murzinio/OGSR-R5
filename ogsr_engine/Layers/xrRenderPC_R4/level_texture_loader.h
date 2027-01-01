@@ -71,11 +71,12 @@
 #include "../xrRender/ResourceManager.h"
 #include "../xrRender/dxRenderDeviceRender.h"
 #include "../xrRenderDX10/r5_texture_upload.h"
+#include "../../Include/level_backend.h"
+#include "level_sequence_files.h"
 #include "level_gloss_loader.h"
 #include "level_lighting_bridge.h"
 #include "r4_surface_textures.h"
 
-extern ENGINE_API bool g_r5_native;
 extern ENGINE_API int g_current_renderer;
 
 namespace level_texture_loader {
@@ -137,10 +138,10 @@ inline void initOnce() {
 
     if (!materials)
         return;
-    if (g_r5_native && live && !control) {
+    if (level_backend::catalogUploads() && live && !control) {
         s.native = true;
         s.enabled = true;
-    } else if (!g_r5_native && g_current_renderer != 5 && control && catalog && !live) {
+    } else if (!level_backend::catalogUploads() && g_current_renderer != 5 && control && catalog && !live) {
         s.enabled = true;
     }
     s.surface = surface;
@@ -216,6 +217,7 @@ inline bool buildSurfaceBindings(const std::vector<std::string>& shaders) {
     level_surface::Catalog& surf = level_surface::instance();
     surf.ready = false;
     surf.materials.clear();
+    surf.animated.clear();
     surf.foliage = foliageActive();
 
     string_path path{};
@@ -390,6 +392,77 @@ inline level_texture::Format mapFormat(DXGI_FORMAT format) {
     }
 }
 
+// One decoded texture with its hash and byte count.
+struct Decoded {
+    DirectX::ScratchImage scratch;
+    level_texture::Image image;
+    uint64_t bytes = 0, sourceHash = 0;
+};
+
+template<class Fail>
+// Decodes one DDS file into the shared scratch image.
+inline bool decode(const char* path, const std::string& name, Decoded& decoded, Fail fail) {
+    IReader* file = FS.r_open(path);
+    if (!file) {
+        fail("open_failed", "name=" + name);
+        return false;
+    }
+
+    // Same exact library call and flags as CRender::texture_load; decoded
+    // metadata is kept as-is (no compressed rounding, no sRGB inference).
+    DirectX::TexMetadata meta{};
+    auto& scratch = decoded.scratch;
+    const HRESULT hr = DirectX::LoadFromDDSMemory(reinterpret_cast<const uint8_t*>(file->pointer()),
+        file->length(), DirectX::DDS_FLAGS_PERMISSIVE, &meta, scratch);
+    if (FAILED(hr)) {
+        FS.r_close(file);
+        fail("decode_failed", "name=" + name + " hr=" + std::to_string(static_cast<long long>(hr)));
+        return false;
+    }
+
+    // Nonzero 2D only, exactly one slice, bounded dimensions.
+    auto& image = decoded.image;
+    if (meta.dimension != DirectX::TEX_DIMENSION_TEXTURE2D || meta.arraySize != 1 || meta.depth != 1 ||
+        meta.width == 0 || meta.height == 0 || meta.width > level_texture::maxDimension ||
+        meta.height > level_texture::maxDimension || meta.mipLevels == 0 ||
+        scratch.GetImageCount() != meta.mipLevels) {
+        FS.r_close(file);
+        fail("bad_shape", "name=" + name);
+        return false;
+    }
+    image.width = static_cast<uint32_t>(meta.width);
+    image.height = static_cast<uint32_t>(meta.height);
+    image.format = mapFormat(meta.format);
+    if (image.format == level_texture::Format::Invalid) {
+        FS.r_close(file);
+        fail("bad_format",
+            "name=" + name + " format=" + std::to_string(static_cast<uint32_t>(meta.format)));
+        return false;
+    }
+    image.mips.reserve(meta.mipLevels);
+    for (size_t i = 0; i < scratch.GetImageCount(); ++i) {
+        const DirectX::Image& src = scratch.GetImages()[i];
+        level_texture::Mip mip{};
+        mip.width = static_cast<uint32_t>(src.width);
+        mip.height = static_cast<uint32_t>(src.height);
+        mip.data = src.pixels;
+        mip.rowPitch = src.rowPitch;
+        mip.slicePitch = src.slicePitch;
+        image.mips.push_back(mip);
+    }
+
+    auto& bytes = decoded.bytes;
+    auto& sourceHash = decoded.sourceHash;
+    if (!level_texture::inspect(image, bytes, sourceHash)) {
+        FS.r_close(file);
+        fail("inspect_failed", "name=" + name);
+        return false;
+    }
+
+    FS.r_close(file);
+    return true;
+}
+
 // Called from CRender::level_Load just after the LEVELCAT ready block; the
 // level catalog shader table is complete by then. The live shader objects
 // arrive explicitly from r4_loader.cpp (CRender::Shaders) for the gloss
@@ -508,7 +581,8 @@ inline void load(const xr_vector<ref_shader>& renderShaders) {
     // Animated (.seq) names: R4 (CTexture::apply_seq) shows the sequence, not the static file. The frames join
     // the image list and are uploaded once; lookups of the base id are redirected per frame. Native only.
     std::vector<level_texture::Animation> animations;
-    if (s.native && level_interactive::nativeOnly()) { // hybrid keeps the static image (lead item 255)
+    // Vulkan keeps its sequences per material (beginBatch below).
+    if (s.native && !level_backend::vulkan() && level_interactive::nativeOnly()) { // hybrid keeps the static image (lead item 255)
         std::unordered_map<std::string, uint32_t> ids;
         const uint32_t named = static_cast<uint32_t>(cat.names.size());
         for (uint32_t id = 0; id < named; ++id)
@@ -573,18 +647,30 @@ inline void load(const xr_vector<ref_shader>& renderShaders) {
         }
     }
 
-    Msg("LEVELTEX begin native=%u shaders=%u textures=%u aniso=%u bias=%g",
-        s.native ? 1u : 0u,
-        static_cast<uint32_t>(shaders.size()),
-        static_cast<uint32_t>(cat.names.size()),
-        sampler.anisotropy,
-        sampler.mipBias);
-
-    if (s.native && !cat.names.empty() && !level_backend::textureBegin(static_cast<uint32_t>(cat.names.size()), sampler)) {
+    auto& surf = level_surface::instance();
+    std::unordered_map<uint32_t, std::shared_ptr<Decoded>> staged;
+    const auto frame = [](const std::string& name) -> std::shared_ptr<Decoded> {
+        string_path path{};
+        auto result = std::make_shared<Decoded>();
+        if (!level_sequence_files::framePath(name, path) ||
+            !decode(path, name, *result, [](const char*, const std::string&) {}))
+            return {};
+        return result;
+    };
+    if (!beginBatch(s.native && s.surface && level_backend::vulkan(), cat, surf, staged,
+            level_sequence_files::read, frame, [&](uint32_t count) {
+                Msg("LEVELTEX begin native=%u shaders=%u textures=%u aniso=%u bias=%g",
+                    s.native ? 1u : 0u, static_cast<uint32_t>(shaders.size()), count, sampler.anisotropy, sampler.mipBias);
+                return !s.native || !count || level_backend::textureBegin(count, sampler);
+            })) {
         level_recover::latch().fatal();
         fail("begin_failed", "");
         return;
     }
+    for (const auto& entry : surf.animated)
+        Msg("LEVELTEX sequence material=%u name=[%s] frames=%u ms=%u cycled=%u", entry.material,
+            cat.names[entry.image].c_str(), static_cast<unsigned>(entry.images.size()), entry.sequence.msPerFrame,
+            entry.sequence.cycled ? 1u : 0u);
     for (const level_texture::Animation& animation : animations) {
         if (!level_backend::textureSequence(animation)) {
             level_recover::latch().fatal();
@@ -606,79 +692,32 @@ inline void load(const xr_vector<ref_shader>& renderShaders) {
     uint64_t totalMips = 0;
     for (uint32_t id = 0; id < cat.names.size() && !failed; ++id) {
         const std::string& name = cat.names[id];
-        string_path path{};
-        bool placeholder = false;
-        const std::string fileName = level_texture::textureFileName(name, [&](const char* n) {
-            return FS.exist(path, "$level$", n, ".dds") || FS.exist(path, "$game_saves$", n, ".dds") ||
-                FS.exist(path, "$game_textures$", n, ".dds");
-        }, placeholder);
-        if (fileName.empty() || (placeholder && !level_interactive::nativeOnly())) {
-            fail("missing_file", "name=" + name);
-            break;
+        Decoded ordinary;
+        auto found = staged.find(id);
+        if (found == staged.end()) {
+            string_path path{};
+            bool placeholder = false;
+            const std::string fileName = level_texture::textureFileName(name, [&](const char* n) {
+                return FS.exist(path, "$level$", n, ".dds") || FS.exist(path, "$game_saves$", n, ".dds") ||
+                    FS.exist(path, "$game_textures$", n, ".dds");
+            }, placeholder);
+            if (fileName.empty() || (placeholder && !level_interactive::nativeOnly())) {
+                fail("missing_file", "name=" + name);
+                break;
+            }
+            if (placeholder) {
+                static std::unordered_set<std::string> reported;
+                if (reported.insert(name).second)
+                    Msg("! Can't find texture [%s]", name.c_str());
+            }
+            if (!decode(path, name, ordinary, fail))
+                break;
         }
-        if (placeholder) {
-            static std::unordered_set<std::string> reported;
-            if (reported.insert(name).second)
-                Msg("! Can't find texture [%s]", name.c_str());
-        }
-        IReader* file = FS.r_open(path);
-        if (!file) {
-            fail("open_failed", "name=" + name);
-            break;
-        }
-
-        // Same exact library call and flags as CRender::texture_load; decoded
-        // metadata is kept as-is (no compressed rounding, no sRGB inference).
-        DirectX::TexMetadata meta{};
-        DirectX::ScratchImage scratch{};
-        const HRESULT hr = DirectX::LoadFromDDSMemory(reinterpret_cast<const uint8_t*>(file->pointer()),
-            file->length(), DirectX::DDS_FLAGS_PERMISSIVE, &meta, scratch);
-        if (FAILED(hr)) {
-            FS.r_close(file);
-            fail("decode_failed", "name=" + name + " hr=" + std::to_string(static_cast<long long>(hr)));
-            break;
-        }
-
-        // Nonzero 2D only, exactly one slice, bounded dimensions.
-        level_texture::Image image{};
+        auto& decoded = found == staged.end() ? ordinary : *found->second;
+        auto& image = decoded.image;
         image.id = id;
-        if (meta.dimension != DirectX::TEX_DIMENSION_TEXTURE2D || meta.arraySize != 1 || meta.depth != 1 ||
-            meta.width == 0 || meta.height == 0 || meta.width > level_texture::maxDimension ||
-            meta.height > level_texture::maxDimension || meta.mipLevels == 0 ||
-            scratch.GetImageCount() != meta.mipLevels) {
-            FS.r_close(file);
-            fail("bad_shape", "name=" + name);
-            break;
-        }
-        image.width = static_cast<uint32_t>(meta.width);
-        image.height = static_cast<uint32_t>(meta.height);
-        image.format = mapFormat(meta.format);
-        if (image.format == level_texture::Format::Invalid) {
-            FS.r_close(file);
-            fail("bad_format",
-                "name=" + name + " format=" + std::to_string(static_cast<uint32_t>(meta.format)));
-            break;
-        }
-        image.mips.reserve(meta.mipLevels);
-        for (size_t i = 0; i < scratch.GetImageCount(); ++i) {
-            const DirectX::Image& src = scratch.GetImages()[i];
-            level_texture::Mip mip{};
-            mip.width = static_cast<uint32_t>(src.width);
-            mip.height = static_cast<uint32_t>(src.height);
-            mip.data = src.pixels;
-            mip.rowPitch = src.rowPitch;
-            mip.slicePitch = src.slicePitch;
-            image.mips.push_back(mip);
-        }
-
-        uint64_t bytes = 0;
-        uint64_t sourceHash = 0;
-        if (!level_texture::inspect(image, bytes, sourceHash)) {
-            FS.r_close(file);
-            fail("inspect_failed", "name=" + name);
-            break;
-        }
-
+        const auto bytes = decoded.bytes;
+        const auto sourceHash = decoded.sourceHash;
         char sourceHex[17];
         char verifiedHex[17] = "-";
         level_catalog::Fnv1a64::formatHex(sourceHash, sourceHex, sizeof(sourceHex));
@@ -687,7 +726,6 @@ inline void load(const xr_vector<ref_shader>& renderShaders) {
             // when the scope ends.
             uint64_t verifiedHash = 0;
             if (!level_backend::textureUpload(image, verifiedHash)) {
-                FS.r_close(file);
                 level_recover::latch().fatal();
                 fail("upload_failed", "name=" + name);
                 break;
@@ -697,7 +735,6 @@ inline void load(const xr_vector<ref_shader>& renderShaders) {
             // Control surface: same decode loop, independent control textures
             // built from the decoded mips by the control texture factory.
             if (!r4surface::upload(image)) {
-                FS.r_close(file);
                 level_recover::latch().fatal();
                 fail("upload_failed", "name=" + name);
                 break;
@@ -710,8 +747,6 @@ inline void load(const xr_vector<ref_shader>& renderShaders) {
             verifiedHex);
         totalBytes += bytes;
         totalMips += image.mips.size();
-
-        FS.r_close(file);
     }
     if (failed)
         return;
@@ -730,7 +765,7 @@ inline void load(const xr_vector<ref_shader>& renderShaders) {
     // order documents the bindings the adapters resolve against.
     if (surfaceActive()) {
         level_surface::instance().ready = true;
-        for (uint32_t shaderId = 1; shaderId < level_surface::instance().materials.size(); ++shaderId) {
+        for (uint32_t shaderId = 1; shaderId < shaders.size(); ++shaderId) {
             const level_surface::Binding& b = level_surface::instance().materials[shaderId];
             Msg("LEVELMAT bind %u %u %u %u %u %u %u %u %.9g %.9g", shaderId,
                 static_cast<uint32_t>(b.kind), b.images[0], b.images[1], b.images[2], b.images[3],

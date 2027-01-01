@@ -43,6 +43,7 @@
 
 #include "../../Include/level_ui.h"
 #include "../../Include/level_ui_cache.h"
+#include "../../Include/vk_game_api.h"
 
 namespace level_ui_images {
 
@@ -183,6 +184,8 @@ inline std::shared_ptr<const level_ui::Image> resolve(const std::string& name, l
     if (!FS.exist(path, "$level$", key.c_str(), ".dds") &&
         !FS.exist(path, "$game_saves$", key.c_str(), ".dds") &&
         !FS.exist(path, "$game_textures$", key.c_str(), ".dds")) {
+        if (vk_game::selected)
+            return nullptr;
         // A missing file draws the engine's placeholder, as the texture
         // loader does (dx10Texture.cpp); the caller's size is the placeholder's.
         // A file that exists and is corrupt or mis-sized is still refused.
@@ -287,7 +290,10 @@ inline void invalidateSave(const char* path) {
         return;
     string_path root{};
     FS.update_path(root, "$game_saves$", "");
-    const std::string name = level_ui_cache::saveImageName<std::string>(path, root);
+    const std::string filename(path);
+    const std::string name = filename.find_first_of("/\\:") == std::string::npos
+        ? normalizeName(filename)
+        : level_ui_cache::saveImageName<std::string>(filename, root);
     if (!name.empty())
         state().store.eraseImage(name);
 }

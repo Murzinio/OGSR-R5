@@ -11,6 +11,7 @@
 // Corrections (coord-model-fixes.md): Gemini 4 Hydrogen (Medium), 15 December
 // 2026.
 
+#include "level_rules.h"
 #include "../renderer_research/nativevk/game/deferred_model_assets.cpp"
 
 #include <cmath>
@@ -141,6 +142,7 @@ using gamevk::testTightChain;
 // Runs scalar, mode, image, mip-chain, replica, alias, and frozen differential checks and returns 0 only when the failure count is zero.
 int main()
 {
+    level_rules::select(true); // Vulkan's rules; this tree starts with DX12's
     // ---- Sentinel and stage counts the residency relies on. ----
     expect(vk_game::deferredImageUnused == 0xffffffffu, "sentinel");
     expect(stages(static_cast<uint32_t>(level_model_surface::Mode::Flat)) == 1u, "Flat stages");

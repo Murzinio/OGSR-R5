@@ -70,7 +70,7 @@ vk_game::DeferredModelBinding words(const Binding& b)
 }
 
 // Module and engine agree on every field, value (incl. infinities and NaN) and hands flag; some values reject, never all or none.
-TEST(VkModelBinding, AnswersAsValidateBindingForAllModes)
+VK_TEST(VkModelBinding, AnswersAsValidateBindingForAllModes)
 {
     const float values[] = {-1.f, -0.f, 0.f, 0.05f, 0.09f, 0.15f, 0.5f, 0.51f, 1.f, 1.01f, 1.34f, 4.f,
         std::numeric_limits<float>::infinity(), std::numeric_limits<float>::quiet_NaN()};

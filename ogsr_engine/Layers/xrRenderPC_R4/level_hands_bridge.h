@@ -63,6 +63,8 @@
 //
 // Author: DeepSeek V4.1 Flash 1017 (deepseek)
 
+#include "../../Include/vk_frame_log.h"
+#include "../../Include/level_backend.h"
 #include <cstdint>
 #include <cstring>
 #include <cwchar>
@@ -495,7 +497,7 @@ inline void logAccepted(uint32_t dev, bool pip, const level_skin::Stream& hands,
             ++history;
     }
     const uint32_t selected = static_cast<uint32_t>(hands.draws.size());
-    if (r5_diag_gate::frameLog())
+    if (level_backend::vulkan() ? vk_frame_log::on() : r5_diag_gate::frameLog())
         Msg("%s", formatLine(dev, selected, history, level_skin::digest(hands), level_skin::keyDigest(hands), projection).c_str());
     s.stream = level_skin::Stream{};
     s.offered = 0;

@@ -600,7 +600,7 @@ TEST(LevelWeather, NoHugeAllocations)
 #if R5T_VULKAN
 // Claude Sonnet 5.6: the further mip levels of a weather image.
 // Extra level byte counts round blocks up; overruns are SIZE_MAX.
-TEST(LevelWeather, ExtraLevelByteCounts)
+VK_TEST(LevelWeather, ExtraLevelByteCounts)
 {
     using level_weather::detail::extraByteCount;
     CHECK(extraByteCount(level_weather::Format::RGBA8, 4, false, 0) == 0u);
@@ -613,7 +613,7 @@ TEST(LevelWeather, ExtraLevelByteCounts)
     CHECK(extraByteCount(level_weather::Format::RGBA8, 4, false, 40) == SIZE_MAX);
 }
 // The mip chain must match its level count; the hash covers level 0 only.
-TEST(LevelWeather, MipChainMustMatchItsLevelCount)
+VK_TEST(LevelWeather, MipChainMustMatchItsLevelCount)
 {
     level_weather::Image image{};
     image.name = "sky\\mips";

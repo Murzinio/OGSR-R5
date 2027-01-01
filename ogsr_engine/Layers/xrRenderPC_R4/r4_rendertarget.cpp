@@ -4,6 +4,7 @@
 #include "../xrRender/dxRenderDeviceRender.h"
 #include "../xrRenderDX10/dx10BufferUtils.h"
 #include "../../Include/r5_audit.h"
+#include "../../Include/vk_game_api.h"
 
 // Native-only refuses D3D11 render-target binds; only the pass-through signature is shared.
 void CRenderTarget::u_setrt(CBackend& cmd_list, const ref_rt& _1, const ref_rt& _2, const ref_rt& _3, const ref_rt& _4, ID3DDepthStencilView* zb)
@@ -234,11 +235,12 @@ CRenderTarget::CRenderTarget()
     // param_color_add		= color_rgba(0,0,0,			0);
     param_color_add.set(0.0f, 0.0f, 0.0f);
 
-    if (HW.nativeOnly)
+    if (HW.nativeOnly || vk_game::selected)
     {
-        // Native live owns all GPU targets in r5::native::LevelLive. This
-        // object supplies only the CPU dimensions/settings used by traversal
-        // and the portable post-input capture; it owns no D3D11 resource.
+        // Native DX12 live owns all GPU targets in r5::native::LevelLive, and the Vulkan
+        // module owns its own. This object supplies only the CPU dimensions/settings used
+        // by traversal, the post-input capture and the two accumulation shaders that the
+        // local-light producer reads; it owns no D3D11 resource.
         reset_target_dimensions();
         dwLightMarkerID = 0;
         m_bHasActiveVolumetric = false;
@@ -597,7 +599,7 @@ CRenderTarget::CRenderTarget()
 
 CRenderTarget::~CRenderTarget()
 {
-    if (HW.nativeOnly)
+    if (HW.nativeOnly || vk_game::selected)
         return;
     t_LUM_src->surface_set(nullptr);
     t_LUM_dest->surface_set(nullptr);

@@ -4,6 +4,7 @@
 
 #include "../../Include/texture_meta.h"
 #include "../../Include/r5_audit.h"
+#include "../../Include/vk_game_api.h"
 
 void fix_texture_name(const char* fn)
 {
@@ -89,6 +90,10 @@ bool readMemory(const void* data, std::size_t size, Info& out)
 
 ID3DBaseTexture* CRender::texture_load(LPCSTR fRName, u32& ret_msize)
 {
+    // Vulkan reads texture metadata only, never the D3D11 texture loader.
+    if (HW.noLegacy && vk_game::selected)
+        FATAL("R5VK vk_collect: D3D device use: texture load");
+
     if (HW.nativeOnly)
     {
         r5_audit::emitStopWithStack([](const char* line) { Msg("%s", line); }, "legacy_texture");

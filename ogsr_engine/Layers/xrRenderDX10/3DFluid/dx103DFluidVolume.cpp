@@ -5,6 +5,7 @@
 #include "dx103DFluidVolume.h"
 
 #include "dx103DFluidManager.h"
+#include "../../xrRenderPC_R4/r4_draw_counts.h"
 
 dx103DFluidVolume::dx103DFluidVolume() {}
 
@@ -44,6 +45,9 @@ void dx103DFluidVolume::Render(CBackend& cmd_list, float, bool) // LOD - Level O
 {
     if (!ps_r2_ls_flags.test(R3FLAG_VOLUMETRIC_SMOKE))
         return;
+
+    // Count one enabled fluid volume before its internal rendering passes.
+    r4counts::add(r4counts::fluidVolumes);
 
     //	Render debug box
     //	Do it BEFORE update since update resets shaders and other pipeline settings

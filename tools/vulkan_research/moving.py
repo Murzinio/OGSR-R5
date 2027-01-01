@@ -53,7 +53,7 @@ def expected_arguments(offset):
     """Exact command line run_capture.ps1 -Moving builds; keep in sync with it.
     The -LensTrace option is retired: the engine no longer accepts -r4_lens_trace (removed
     with the PiP scopes in the R5 scope removal), so the launcher never adds the flag."""
-    return ("-r4_stationary -r4_snapshot -r4_freeze -r4_freeze_motion"
+    return ("-r5_diag -r4_stationary -r4_snapshot -r4_freeze -r4_freeze_motion"
             + f" -r4_draw_capture -r4_draw_offset {offset}"
             + r" -immersion_replay immersion_replay\r5_motion.imr"
             + " -start server(test/single/alife/load) client(localhost)")
@@ -160,7 +160,9 @@ def verify(directory, expect_vs=None, expect_ps=None, digest=DIGEST, require_dig
     want = expected_arguments(offset)
     if lens_trace:
         want = want.replace(" -r4_draw_capture", " -r4_lens_trace -r4_draw_capture", 1)
-    require(run["arguments"] == want, "unexpected arguments")
+    # Records made before the Vulkan and DX12 trees were joined have no -r5_diag: R4 and Vulkan
+    # then had no diagnostic gate. A run without it in the joined engine captures nothing.
+    require(run["arguments"] in (want, want.removeprefix("-r5_diag ")), "unexpected arguments")
     require(tuple(run[k].lower() for k in ("imr_sha256", "profile_sha256", "save_sha256")) ==
             (IMR_SHA256, PROFILE_SHA256, SAVE_SHA256), "unexpected replay inputs")
     require((run["expect_vs"] or None) == expect_vs and (run["expect_ps"] or None) == expect_ps,

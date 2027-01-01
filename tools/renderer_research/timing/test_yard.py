@@ -178,6 +178,19 @@ class YardTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 yard.analyze(self.root)
 
+    # A series captured with -r5_diag passes; one that mixes gated and ungated runs does not.
+    def test_diag_gate(self):
+        paths = [self.root / run_id / 'run.json' for run_id in yard.ORDER]
+        self.restore(paths)
+        for count, path in enumerate(paths, 1):
+            meta = json.loads(path.read_text(encoding='utf-8'))
+            meta['args'] = yard.GATED_ARGS[meta['id'][-1]]
+            path.write_text(json.dumps(meta), encoding='utf-8')
+            if count == 1:
+                with self.assertRaises(ValueError):
+                    yard.analyze(self.root)
+        yard.analyze(self.root)
+
     # Log marker mutations (missing/dup/wrong) are rejected per case.
     def test_marker_rejections(self):
         cases = {

@@ -558,8 +558,11 @@ inline bool isDefaultWind(const Wind& w) noexcept {
 }
 
 // A real waves image, or a level that needs none (no image, none set). An
-// unset image without none is a missing wind and fails.
+// unset image without none is a missing wind and fails. Vulkan always uploads the
+// waves image, so its rules refuse none.
 inline bool validWind(const Wind& w, uint32_t imageCount) noexcept {
+    if (w.none && level_rules::vulkan())
+        return false;
     if ((w.none ? w.image != UINT32_MAX : w.image >= imageCount) || !std::isfinite(w.direction) ||
         !std::isfinite(w.velocity))
         return false;
@@ -723,8 +726,8 @@ inline bool validateStream(const Stream& s, const level_catalog::Catalog& cat, u
         const Cascade& c = s.cascades[ci];
         if (!detail::validTransform(c.transform, kCascadeSpans[ci]))
             return false;
-        // A cascade with no caster is a cleared map, as R4 draws it (native-only).
-        if (c.statics.empty() && !s.emptyCascades)
+        // A cascade with no caster is a cleared map, as R4 draws it (native-only, never Vulkan).
+        if (c.statics.empty() && (!s.emptyCascades || level_rules::vulkan()))
             return false;
         // A branch crown samples the waves image.
         if (branchWithoutWind(c, s.wind))

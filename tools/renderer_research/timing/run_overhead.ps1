@@ -8,6 +8,7 @@ param(
     [Parameter(Mandatory)][string]$Output,
     [switch]$Execute
 )
+throw 'This series is retired: no engine code reads the q and s arm switches (-r4_capture_pip_window, -r4_gap, -r4_sun).'
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 

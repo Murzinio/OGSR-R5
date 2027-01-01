@@ -642,7 +642,7 @@ void CheckRejected(const char* file, int line, const Bytes& level, const Bytes& 
 // Each positive test checks the decoded fields, not just the return code.
 // ---------------------------------------------------------------------------------------------
 
-TEST(LevelReader, AcceptsProgressiveWithInlineWindows) // The decoder retains inline normal and fast-path windows on a progressive visual.
+VK_TEST(LevelReader, AcceptsProgressiveWithInlineWindows) // The decoder retains inline normal and fast-path windows on a progressive visual.
 {
     Spec s;
     s.progressiveInline = true;
@@ -731,7 +731,7 @@ TEST(LevelReader, AcceptsProgressiveWithInlineWindows) // The decoder retains in
     CHECK_EQ(level.retainedBytes, static_cast<uint64_t>(152)); // 64+64 vertex, 12+12 index
 }
 
-TEST(LevelReader, AcceptsTreePmWithGlobalSwiTable) // A tree PM visual resolves its window ID from the global SWI chunk.
+VK_TEST(LevelReader, AcceptsTreePmWithGlobalSwiTable) // A tree PM visual resolves its window ID from the global SWI chunk.
 {
     Spec s;
     s.progressiveInline = false;
@@ -760,7 +760,7 @@ TEST(LevelReader, AcceptsTreePmWithGlobalSwiTable) // A tree PM visual resolves 
     CHECK_EQ(level.retainedBytes, static_cast<uint64_t>(152));
 }
 
-TEST(LevelReader, AcceptsZeroTriangleWindow) // A zero-triangle window remains valid alongside a nonempty one.
+VK_TEST(LevelReader, AcceptsZeroTriangleWindow) // A zero-triangle window remains valid alongside a nonempty one.
 {
     Spec s;
     s.windowCount = 2;
@@ -781,7 +781,7 @@ TEST(LevelReader, AcceptsZeroTriangleWindow) // A zero-triangle window remains v
     CHECK_EQ(level.windowRefCount, 4u);
 }
 
-TEST(LevelReader, LevelIsDefaultConstructible) // A default level object provides empty output storage for a later decode.
+VK_TEST(LevelReader, LevelIsDefaultConstructible) // A default level object provides empty output storage for a later decode.
 {
     level_reader::Level implicit;
     level_reader::Level value{};
@@ -792,7 +792,7 @@ TEST(LevelReader, LevelIsDefaultConstructible) // A default level object provide
     CHECK_EQ(implicit.sources[0].length, static_cast<uint64_t>(0));
 }
 
-TEST(LevelReader, RejectsEmptyInputs) // Missing packed input fails decoding.
+VK_TEST(LevelReader, RejectsEmptyInputs) // Missing packed input fails decoding.
 {
     level_reader::Level level;
     std::string error;
@@ -800,7 +800,7 @@ TEST(LevelReader, RejectsEmptyInputs) // Missing packed input fails decoding.
     CHECK(!error.empty());
 }
 
-TEST(LevelReader, ReusesOutputAcrossFailureAndSuccess) // The same output object can decode a clean fixture after a rejected input.
+VK_TEST(LevelReader, ReusesOutputAcrossFailureAndSuccess) // The same output object can decode a clean fixture after a rejected input.
 {
     const Files valid = Build(Spec{});
     Spec bad;
@@ -824,14 +824,14 @@ TEST(LevelReader, ReusesOutputAcrossFailureAndSuccess) // The same output object
 // Header, shaders, truncation.
 // ---------------------------------------------------------------------------------------------
 
-TEST(LevelReader, RejectsWrongLevelVersion) // An unsupported level format version fails header validation.
+VK_TEST(LevelReader, RejectsWrongLevelVersion) // An unsupported level format version fails header validation.
 {
     Spec s;
     s.version = kLevelVersion - 1;
     EXPECT_REJECT_SPEC(s, "level header version 13");
 }
 
-TEST(LevelReader, RejectsTruncatedLevelFile) // A truncated level chunk fails decoding.
+VK_TEST(LevelReader, RejectsTruncatedLevelFile) // A truncated level chunk fails decoding.
 {
     const Files f = Build(Spec{});
     Bytes level = f.level;
@@ -839,7 +839,7 @@ TEST(LevelReader, RejectsTruncatedLevelFile) // A truncated level chunk fails de
     EXPECT_REJECT_FILES(level, f.geom, f.geomx, "level file truncated");
 }
 
-TEST(LevelReader, RejectsTruncatedGeometryFile) // Missing bytes in packed geometry fail decoding.
+VK_TEST(LevelReader, RejectsTruncatedGeometryFile) // Missing bytes in packed geometry fail decoding.
 {
     const Files f = Build(Spec{});
     Bytes geom = f.geom;
@@ -847,13 +847,13 @@ TEST(LevelReader, RejectsTruncatedGeometryFile) // Missing bytes in packed geome
     EXPECT_REJECT_FILES(f.level, geom, f.geomx, "level.geom truncated");
 }
 
-TEST(LevelReader, RejectsEmptyAlternateGeometry) // An empty alternate geometry input is rejected.
+VK_TEST(LevelReader, RejectsEmptyAlternateGeometry) // An empty alternate geometry input is rejected.
 {
     const Files f = Build(Spec{});
     EXPECT_REJECT_FILES(f.level, f.geom, Bytes{}, "level.geomx empty");
 }
 
-TEST(LevelReader, RejectsVisualShaderIdOutOfRange) // Visual shader IDs must index the decoded shader table.
+VK_TEST(LevelReader, RejectsVisualShaderIdOutOfRange) // Visual shader IDs must index the decoded shader table.
 {
     Spec s;
     s.normalShader = static_cast<uint16_t>(s.shaderCount);
@@ -864,7 +864,7 @@ TEST(LevelReader, RejectsVisualShaderIdOutOfRange) // Visual shader IDs must ind
 // Visual graph.
 // ---------------------------------------------------------------------------------------------
 
-TEST(LevelReader, RejectsBrokenHierarchyChildId) // A hierarchy child outside the visual table is rejected.
+VK_TEST(LevelReader, RejectsBrokenHierarchyChildId) // A hierarchy child outside the visual table is rejected.
 {
     Spec s;
     s.childCount1 = 2;
@@ -872,7 +872,7 @@ TEST(LevelReader, RejectsBrokenHierarchyChildId) // A hierarchy child outside th
     EXPECT_REJECT_SPEC(s, "hierarchy child id 9 beyond 4 visuals");
 }
 
-TEST(LevelReader, RejectsHierarchySelfCycle) // A visual cannot name itself as a hierarchy child.
+VK_TEST(LevelReader, RejectsHierarchySelfCycle) // A visual cannot name itself as a hierarchy child.
 {
     Spec s;
     s.childCount1 = 1;
@@ -880,7 +880,7 @@ TEST(LevelReader, RejectsHierarchySelfCycle) // A visual cannot name itself as a
     EXPECT_REJECT_SPEC(s, "visual 1 lists itself as a child");
 }
 
-TEST(LevelReader, RejectsHierarchyTwoNodeCycle) // Mutual hierarchy references are rejected.
+VK_TEST(LevelReader, RejectsHierarchyTwoNodeCycle) // Mutual hierarchy references are rejected.
 {
     Spec s;
     s.childCount1 = 1;
@@ -893,7 +893,7 @@ TEST(LevelReader, RejectsHierarchyTwoNodeCycle) // Mutual hierarchy references a
 // The engine creates the child visual while loading the parent, so a link may only name a
 // visual that was loaded earlier (a lower id). The default graph is valid; this changes only
 // visual 1's child from 0 to 2, producing a forward link.
-TEST(LevelReader, RejectsForwardHierarchyLink) // A forward visual hierarchy reference fails the reader's ordering requirement.
+VK_TEST(LevelReader, RejectsForwardHierarchyLink) // A forward visual hierarchy reference fails the reader's ordering requirement.
 {
     Spec s;
     s.childCount1 = 1;
@@ -905,28 +905,28 @@ TEST(LevelReader, RejectsForwardHierarchyLink) // A forward visual hierarchy ref
 // Portals and sectors.
 // ---------------------------------------------------------------------------------------------
 
-TEST(LevelReader, RejectsSectorRootOutOfRange) // A sector root must identify a valid visual.
+VK_TEST(LevelReader, RejectsSectorRootOutOfRange) // A sector root must identify a valid visual.
 {
     Spec s;
     s.sector0Root = 4;
     EXPECT_REJECT_SPEC(s, "sector root id 4 beyond 4 visuals");
 }
 
-TEST(LevelReader, RejectsSectorPortalOutOfRange) // A sector cannot reference a portal outside the portal table.
+VK_TEST(LevelReader, RejectsSectorPortalOutOfRange) // A sector cannot reference a portal outside the portal table.
 {
     Spec s;
     s.sector0Portal = 1;
     EXPECT_REJECT_SPEC(s, "sector portal id 1 beyond 1 portal");
 }
 
-TEST(LevelReader, RejectsPortalSectorOutOfRange) // Portal endpoints must name existing sectors.
+VK_TEST(LevelReader, RejectsPortalSectorOutOfRange) // Portal endpoints must name existing sectors.
 {
     Spec s;
     s.portalBack = 2;
     EXPECT_REJECT_SPEC(s, "portal back sector 2 beyond 2 sectors");
 }
 
-TEST(LevelReader, RejectsDuplicateSectorId) // The decoder rejects repeated sector identities.
+VK_TEST(LevelReader, RejectsDuplicateSectorId) // The decoder rejects repeated sector identities.
 {
     Spec s;
     s.sectorIds[1] = s.sectorIds[0];
@@ -937,70 +937,70 @@ TEST(LevelReader, RejectsDuplicateSectorId) // The decoder rejects repeated sect
 // Vertex declarations and buffer references.
 // ---------------------------------------------------------------------------------------------
 
-TEST(LevelReader, RejectsUnknownDeclType) // Unknown vertex element types cannot contribute a stride.
+VK_TEST(LevelReader, RejectsUnknownDeclType) // Unknown vertex element types cannot contribute a stride.
 {
     Spec s;
     s.decl1Type = 99;
     EXPECT_REJECT_SPEC(s, "vertex declaration type 99");
 }
 
-TEST(LevelReader, RejectsNonContiguousDeclOffset) // The reader rejects holes in the packed vertex declaration.
+VK_TEST(LevelReader, RejectsNonContiguousDeclOffset) // The reader rejects holes in the packed vertex declaration.
 {
     Spec s;
     s.decl1Offset = 16;
     EXPECT_REJECT_SPEC(s, "declaration offset 16 after a 12-byte element");
 }
 
-TEST(LevelReader, RejectsUnsupportedDeclStream) // Vertex elements in unsupported streams are rejected.
+VK_TEST(LevelReader, RejectsUnsupportedDeclStream) // Vertex elements in unsupported streams are rejected.
 {
     Spec s;
     s.decl1Stream = 1;
     EXPECT_REJECT_SPEC(s, "vertex declaration stream 1");
 }
 
-TEST(LevelReader, RejectsUnsupportedDeclMethod) // Nondefault declaration methods are rejected.
+VK_TEST(LevelReader, RejectsUnsupportedDeclMethod) // Nondefault declaration methods are rejected.
 {
     Spec s;
     s.decl1Method = 1;
     EXPECT_REJECT_SPEC(s, "vertex declaration method 1");
 }
 
-TEST(LevelReader, RejectsUnknownDeclUsage) // Unknown vertex usage values fail declaration validation.
+VK_TEST(LevelReader, RejectsUnknownDeclUsage) // Unknown vertex usage values fail declaration validation.
 {
     Spec s;
     s.decl1Usage = 14;
     EXPECT_REJECT_SPEC(s, "vertex declaration usage 14");
 }
 
-TEST(LevelReader, RejectsVertexBufferIdOutOfRange) // A visual cannot select a nonexistent vertex buffer.
+VK_TEST(LevelReader, RejectsVertexBufferIdOutOfRange) // A visual cannot select a nonexistent vertex buffer.
 {
     Spec s;
     s.vbId = 1;
     EXPECT_REJECT_SPEC(s, "vertex buffer id 1 beyond 1 buffer");
 }
 
-TEST(LevelReader, RejectsIndexBufferIdOutOfRange) // A visual cannot select a nonexistent index buffer.
+VK_TEST(LevelReader, RejectsIndexBufferIdOutOfRange) // A visual cannot select a nonexistent index buffer.
 {
     Spec s;
     s.ibId = 1;
     EXPECT_REJECT_SPEC(s, "index buffer id 1 beyond 1 buffer");
 }
 
-TEST(LevelReader, RejectsVertexRangeOutOfBounds) // The visual's vertex base and count must fit its buffer.
+VK_TEST(LevelReader, RejectsVertexRangeOutOfBounds) // The visual's vertex base and count must fit its buffer.
 {
     Spec s;
     s.vBase = 1;
     EXPECT_REJECT_SPEC(s, "vertex range 1+4 beyond 4 vertices");
 }
 
-TEST(LevelReader, RejectsIndexRangeOutOfBounds) // The visual's index base and count must fit its buffer.
+VK_TEST(LevelReader, RejectsIndexRangeOutOfBounds) // The visual's index base and count must fit its buffer.
 {
     Spec s;
     s.iBase = 1;
     EXPECT_REJECT_SPEC(s, "index range 1+6 beyond 6 indices");
 }
 
-TEST(LevelReader, RejectsIndexBeyondVertexCount) // An index outside the visual's vertex range is rejected.
+VK_TEST(LevelReader, RejectsIndexBeyondVertexCount) // An index outside the visual's vertex range is rejected.
 {
     Spec s;
     s.indices[5] = 4;
@@ -1011,14 +1011,14 @@ TEST(LevelReader, RejectsIndexBeyondVertexCount) // An index outside the visual'
 // Slide windows.
 // ---------------------------------------------------------------------------------------------
 
-TEST(LevelReader, RejectsWindowSpanBeyondVisual) // A slide window's triangle span must remain inside the visual's index range.
+VK_TEST(LevelReader, RejectsWindowSpanBeyondVisual) // A slide window's triangle span must remain inside the visual's index range.
 {
     Spec s;
     s.windows[0].tris = 4;
     EXPECT_REJECT_SPEC(s, "window of 4 triangles exceeds 6 indices");
 }
 
-TEST(LevelReader, RejectsWindowVerticesBeyondVisual) // The window cannot claim more vertices than its visual owns.
+VK_TEST(LevelReader, RejectsWindowVerticesBeyondVisual) // The window cannot claim more vertices than its visual owns.
 {
     Spec s;
     s.windows[0].verts = 5;
@@ -1028,7 +1028,7 @@ TEST(LevelReader, RejectsWindowVerticesBeyondVisual) // The window cannot claim 
 // The window spans all six indices, so vertex 3 is referenced. It is below the visual
 // vertex count (4) but at the window limit (3), which the engine would reject as a
 // draw beyond SW.num_verts.
-TEST(LevelReader, RejectsWindowIndexBeyondWindowVerts) // Indices in a window must fit that window's vertex count.
+VK_TEST(LevelReader, RejectsWindowIndexBeyondWindowVerts) // Indices in a window must fit that window's vertex count.
 {
     Spec s;
     s.windows[0].verts = 3;
@@ -1039,14 +1039,14 @@ TEST(LevelReader, RejectsWindowIndexBeyondWindowVerts) // Indices in a window mu
 // Geometry bytes and the global SWI table.
 // ---------------------------------------------------------------------------------------------
 
-TEST(LevelReader, RejectsTruncatedVertexData) // A vertex buffer with fewer bytes than its declaration requires is rejected.
+VK_TEST(LevelReader, RejectsTruncatedVertexData) // A vertex buffer with fewer bytes than its declaration requires is rejected.
 {
     Spec s;
     s.vbDataBytes = static_cast<uint32_t>(s.vertexCount) * DeclStride(s) - 1u;
     EXPECT_REJECT_SPEC(s, "vertex data one byte short");
 }
 
-TEST(LevelReader, RejectsCorruptNormalGeomIndex) // An out-of-range index in the normal geometry chunk fails decoding.
+VK_TEST(LevelReader, RejectsCorruptNormalGeomIndex) // An out-of-range index in the normal geometry chunk fails decoding.
 {
     Files f = Build(Spec{});
     if (!SetFirstGeometryIndex(f.geom, 4))
@@ -1057,7 +1057,7 @@ TEST(LevelReader, RejectsCorruptNormalGeomIndex) // An out-of-range index in the
     EXPECT_REJECT_FILES(f.level, f.geom, f.geomx, "index 4 in level.geom only, level.geomx untouched");
 }
 
-TEST(LevelReader, RejectsCorruptAlternateGeomxIndex) // An out-of-range FASTPATH index fails the alternate geometry decode.
+VK_TEST(LevelReader, RejectsCorruptAlternateGeomxIndex) // An out-of-range FASTPATH index fails the alternate geometry decode.
 {
     Files f = Build(Spec{});
     if (!SetFirstGeometryIndex(f.geomx, 4))
@@ -1068,7 +1068,7 @@ TEST(LevelReader, RejectsCorruptAlternateGeomxIndex) // An out-of-range FASTPATH
     EXPECT_REJECT_FILES(f.level, f.geom, f.geomx, "index 4 in level.geomx only, level.geom untouched");
 }
 
-TEST(LevelReader, RejectsTreePmWithoutGlobalSwiTable) // A tree PM referencing a missing global window table is rejected.
+VK_TEST(LevelReader, RejectsTreePmWithoutGlobalSwiTable) // A tree PM referencing a missing global window table is rejected.
 {
     Spec s;
     s.progressiveInline = false;
@@ -1076,7 +1076,7 @@ TEST(LevelReader, RejectsTreePmWithoutGlobalSwiTable) // A tree PM referencing a
     EXPECT_REJECT_SPEC(s, "MT_TREE_PM with OGF_SWICONTAINER but no fsL_SWIS table");
 }
 
-TEST(LevelReader, RejectsTreePmSwiIdOutOfRange) // A tree PM SWI entry must be within the global table.
+VK_TEST(LevelReader, RejectsTreePmSwiIdOutOfRange) // A tree PM SWI entry must be within the global table.
 {
     Spec s;
     s.progressiveInline = false;

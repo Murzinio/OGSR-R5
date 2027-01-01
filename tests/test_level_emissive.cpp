@@ -329,7 +329,7 @@ TEST(LevelEmissive, ValidateGoodAndSharing) {
 #if R5T_VULKAN
 // The cigarette tip. By Claude Sonnet 5.6.
 // Tip modes are flat and take no image; mismatched suffixes and shaders fail.
-TEST(LevelEmissive, TipModesAreFlatAndTakeNoImage) {
+VK_TEST(LevelEmissive, TipModesAreFlatAndTakeNoImage) {
     for (const char* ps : {"models_light_red", "models_light_low"}) {
         const Mode expected = std::string_view(ps) == "models_light_red" ? Mode::TipRed : Mode::TipLow;
         Mode m = Mode::Lamp;
@@ -355,7 +355,7 @@ TEST(LevelEmissive, TipModesAreFlatAndTakeNoImage) {
     CHECK(m == Mode::Lamp);
 }
 // HUD draws validate against the HUD matrix with an exact hud count.
-TEST(LevelEmissive, ValidateHudDraws) {
+VK_TEST(LevelEmissive, ValidateHudDraws) {
     float vp[16];
     Nonsymmetric(vp);
     float hud[16];
@@ -750,5 +750,41 @@ TEST(LevelEmissive, DetectorClassifyAndValidate) {
     Stream extra = s;
     extra.draws[0].mode = Mode::Emissive;
     CHECK(NeitherPath(extra, vp));
+}
+#endif
+
+// Vulkan's form of the cases above that expect other values under its rules (combine-vulkan).
+#if R5T_VULKAN
+// Modes are enforced.
+VK_TEST(LevelEmissive, ValidateModeVulkan) {
+    float vp[16];
+    Nonsymmetric(vp);
+    Stream unknown = Good(vp);
+    unknown.draws[0].mode = Mode{};
+    CHECK(NeitherPath(unknown, vp));
+    unknown = Good(vp);
+    unknown.draws[1].mode = static_cast<Mode>(0u);
+    CHECK(NeitherPath(unknown, vp));
+    unknown = Good(vp);
+    unknown.draws[1].mode = static_cast<Mode>(5u);
+    CHECK(NeitherPath(unknown, vp));
+}
+
+// Influence sets are enforced.
+VK_TEST(LevelEmissive, ValidateInfluencesVulkan) {
+    float vp[16];
+    Nonsymmetric(vp);
+    // Two-influence mesh: validateDraw accepts it, so the rejection below is
+    // this header's influence rule.
+    const float q = Quant(0.4f);
+    const float w[4] = {1.f - q, q, 0.f, 0.f};
+    auto two = MakeSkinnedMesh(2, w, kZeroJoints);
+    Draw d = MakeSkinnedDraw(two, vp, 0, Mode::Emissive, MakeImage());
+    CHECK(level_shadow_model::validateDraw(d.geometry, vp, true));
+    CHECK(level_shadow_model::validateDraw(d.geometry, vp, false));
+    CHECK(NeitherPath(MakeStream({d}), vp));
+    CHECK(BothPaths(MakeStream({MakeSkinnedDraw(MakeSkinnedMesh(1, kSingleWeight, kZeroJoints), vp, 0,
+                                                Mode::Emissive, MakeImage())}),
+                    vp));
 }
 #endif

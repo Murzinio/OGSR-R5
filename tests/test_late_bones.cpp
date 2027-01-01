@@ -10,7 +10,7 @@
 #include <cstring>
 
 // A recalculation with no same-frame draw after it reports nothing.
-TEST(LateBones, CalcBeforeDrawIsSilent)
+VK_TEST(LateBones, CalcBeforeDrawIsSilent)
 {
     pipdlssg::LateBoneMark mark;
     CHECK(mark.Recalculated(0) == nullptr);
@@ -20,7 +20,7 @@ TEST(LateBones, CalcBeforeDrawIsSilent)
 }
 
 // A recalculation after a same-frame draw names the last drawn pass once; a draw from another pass re-arms it.
-TEST(LateBones, CalcAfterDrawInSameFrameNamesPassOnce)
+VK_TEST(LateBones, CalcAfterDrawInSameFrameNamesPassOnce)
 {
     pipdlssg::LateBoneMark mark;
     mark.Drawn(31, "r4_shadow");

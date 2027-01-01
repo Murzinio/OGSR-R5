@@ -1,4 +1,5 @@
 #include "stdafx.h"
+#include "../../Include/vk_game_api.h"
 
 
 #include "ResourceManager.h"
@@ -58,6 +59,8 @@ void* _VertexStream::Lock(u32 vl_Count, u32 Stride, u32& vOffset)
     D3D11_MAPPED_SUBRESOURCE MappedSubRes;
     if (HW.noLegacy && !mCpu) // no storage: stop rather than hand out a near-null pointer
     {
+        if (vk_game::selected)
+            FATAL("R5VK vk_collect: dynamic stream locked without storage");
         r5_audit::emitStop([](const char* line) { Msg("%s", line); }, "stream_unallocated");
         FATAL("No-legacy dynamic stream locked without storage");
     }
@@ -208,6 +211,8 @@ u16* _IndexStream::Lock(u32 Count, u32& vOffset)
     D3D11_MAPPED_SUBRESOURCE MappedSubRes;
     if (HW.noLegacy && !mCpu) // no storage: stop rather than hand out a near-null pointer
     {
+        if (vk_game::selected)
+            FATAL("R5VK vk_collect: dynamic stream locked without storage");
         r5_audit::emitStop([](const char* line) { Msg("%s", line); }, "stream_unallocated");
         FATAL("No-legacy dynamic stream locked without storage");
     }

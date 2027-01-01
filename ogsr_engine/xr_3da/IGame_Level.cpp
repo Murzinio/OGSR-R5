@@ -1,4 +1,5 @@
 #include "stdafx.h"
+#include "../Include/vk_game_api.h"
 #include "igame_level.h"
 #include "igame_persistent.h"
 
@@ -78,27 +79,78 @@ BOOL IGame_Level::Load(u32 dwNum)
     // Initialize level data
     string_path temp;
     if (!FS.exist(temp, fsgame::level, fsgame::level_files::level_ltx))
+    {
+        if (vk_game::selected)
+        {
+            Msg("! R5VK game level configuration unavailable");
+            vk_game::failed = true;
+            return FALSE;
+        }
         FATAL("Can't find level configuration file '%s'.", temp);
+    }
     pLevel = xr_new<CInifile>(temp);
 
     // Open
     g_pGamePersistent->LoadTitle("st_opening_stream");
     IReader* LL_Stream = FS.r_open(fsgame::level, fsgame::level_files::level);
+    if (vk_game::selected && !LL_Stream)
+    {
+        Msg("! R5VK game level stream unavailable");
+        vk_game::failed = true;
+        return FALSE;
+    }
     IReader& fs = *LL_Stream;
 
     // Header
-    hdrLEVEL H;
-    fs.r_chunk_safe(fsL_HEADER, &H, sizeof(H));
-    R_ASSERT(XRCL_PRODUCTION_VERSION == H.XRLC_version, "Incompatible level version.");
+    hdrLEVEL H{};
+    if (vk_game::selected)
+    {
+        // Leave the zero-initialized header invalid when the complete version record is unavailable.
+        if (fs.find_chunk(fsL_HEADER) == sizeof(H))
+            fs.r(&H, sizeof(H));
+        if (H.XRLC_version != XRCL_PRODUCTION_VERSION)
+        {
+            FS.r_close(LL_Stream);
+            Msg("! R5VK game missing or incompatible level header");
+            vk_game::failed = true;
+            return FALSE;
+        }
+    }
+    else
+    {
+        fs.r_chunk_safe(fsL_HEADER, &H, sizeof(H));
+        R_ASSERT(XRCL_PRODUCTION_VERSION == H.XRLC_version, "Incompatible level version.");
+    }
 
     // CForms
     g_pGamePersistent->LoadTitle("st_loading_cform");
     ObjectSpace.Load();
 
-    if (!g_hud)
+    if ((!vk_game::selected || vk_game::live) && !g_hud)
         g_hud = (CCustomHUD*)NEW_INSTANCE(CLSID_HUDMANAGER);
 
-    Render->level_Load(LL_Stream);
+    if (vk_game::selected)
+    {
+        if (!vk_game::failed)
+            Render->level_Load(LL_Stream);
+        if (!vk_game::reachedLevel || vk_game::failed)
+        {
+            FS.r_close(LL_Stream);
+            Msg("! R5VK game renderer did not complete level_Load");
+            vk_game::failed = true;
+            return FALSE;
+        }
+        // The startup probe ends after renderer load, before creating live level objects.
+        if (!vk_game::live)
+        {
+            FS.r_close(LL_Stream);
+            Msg("R5VK game deliberate stop boundary=Render->level_Load");
+            return TRUE;
+        }
+        Msg("R5VK live entering object creation");
+    }
+    else
+        Render->level_Load(LL_Stream);
     //  Msg						("* S-CREATE: %f ms, %d times",tscreate.result,tscreate.count);
 
     // Objects

@@ -38,22 +38,48 @@ bool SimClockActive();
 // True when the launch asked for -immersion_reference and it was not refused. Valid from the first
 // call, before any replay is armed, and callable from any thread.
 bool ReferenceActive();
+// Reference mode: once per clock tick, computes every object's skeleton and then places the held items, on the
+// main thread before any render work, so no render worker decides when a pose is sampled. A no-op otherwise.
+void StepReferenceSkeletons();
+// Reference mode: object updates do not depend on the crow list or on what was rendered.
+bool ReferenceUpdatesAll();
+// Reference mode: steps every live particle system, whatever its visibility. A no-op otherwise.
+void StepReferenceParticles();
+// Test only: true once the OGSR_VK_RELOAD_AT load was issued.
+bool ReloadIssued();
+// The time input of every reference-mode seed. Device.dwTimeGlobal, not
+// Device.dwFrame: under the fixed clock it matches between two runs, while the
+// frame number depends on how long each renderer's boot took.
+unsigned int ReferenceTick();
+// How many reference starts happened; a consumer resets its own reference stream when it changes.
+unsigned int ReferenceStartCount();
+// Changes at every reference clock start and recording start; reference rain resets itself when it does.
+u32 ReferenceRainGeneration();
 // Generator for camera effects (zoom sway, shot kick, psy shake): the main-thread ::Random unless
 // ReferenceActive(), then a dedicated fixed-seed stream that the rest of the game cannot disturb.
 CRandom& CameraRandom();
-// Changes at every reference clock start and recording start; reference rain resets itself when it does.
-u32 ReferenceRainGeneration();
 // Objects one ALife level-registry pass may update per call in reference mode (replaces its wall-time budget).
 u32 ReferenceAlifeObjectBudget();
 // Records one presented frame to the CSV and timing outputs.
 void OnPresentedFrame();
 
+// True while the leading cmd lines of a script run (before the first recorded frame).
+bool InLeadingCommands();
 // Index of the frame being recorded in the CSV "frame" column, and its 0-based index among the
 // non-flash frames (-1 for flash frames). Valid while Recording().
 unsigned FrameIndex();
 // Index of the current frame among the non-flash frames (-1 for flash frames).
 int PlayFrameIndex();
 
+// Timing producer: every recording also writes <stem>.timing.csv beside the replay CSV
+// (and .route.csv), header engine_frame,replay_frame,play_frame,frame_ms,seg_name,marker,
+// flash,zoomed,last_sample. frame_ms is the genuine measured frame time (previous frame's
+// fTimeDeltaReal; the final row's QPC span through present, last_sample=1), never the
+// fixed-step simulation dt. Finish closes it and logs "immersion_timing: done frames=N
+// csv=<path>" only after a successful flush/close, an explicit error otherwise.
+
 // True while a replay is recording frames to CSV.
 bool Recording();
+// Active replay's fixed_dt step in seconds, 0 when no replay is recording.
+float FixedDt();
 } // namespace ImmersionReplay

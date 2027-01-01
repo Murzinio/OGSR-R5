@@ -1,5 +1,8 @@
 // LightTrack.cpp: implementation of the CROS_impl class.
 //
+// Thread trace_sun through update_smooth -> smart_update -> update so
+// update_smooth_hemi skips calc_sun_value (rqtBoth) without altering any
+// existing caller or game policy.
 //////////////////////////////////////////////////////////////////////
 
 #include "stdafx.h"
@@ -165,7 +168,8 @@ inline void CROS_impl::accum_hemi(float* hemi_cube, const Fvector3& dir, const f
 }
 
 //////////////////////////////////////////////////////////////////////////
-void CROS_impl::update(IRenderable* O)
+// trace_sun=false skips the sun recompute for collect callers.
+void CROS_impl::update(IRenderable* O, bool trace_sun)
 {
     ZoneScoped;
 
@@ -218,7 +222,8 @@ void CROS_impl::update(IRenderable* O)
     }
 
     const bool bFirstTime = (0 == result_count);
-    calc_sun_value(position, _object);
+    if (trace_sun)
+        calc_sun_value(position, _object);
     calc_sky_hemi_value(position, _object);
 
     prepare_lights(position, O);
@@ -329,7 +334,8 @@ constexpr s32 s_iUTPosChangedMax = 6;
 constexpr s32 s_iUTIdleMin = 1000;
 constexpr s32 s_iUTIdleMax = 2000;
 
-void CROS_impl::smart_update(IRenderable* O)
+// Threads trace_sun through to the per-tick update.
+void CROS_impl::smart_update(IRenderable* O, bool trace_sun)
 {
     if (!O || !O->renderable.visual)
         return;
@@ -347,15 +353,15 @@ void CROS_impl::smart_update(IRenderable* O)
 
     if (ticks_to_update <= 0)
     {
-        update(O);
+        update(O, trace_sun);
         last_position = position;
 
         if (result_count < lt_hemisamples)
-            ticks_to_update = cros_tick_delay(obj_id, Device.dwFrame, cros_site_first, s_iUTFirstTimeMin, s_iUTFirstTimeMax + 1);
+            ticks_to_update = cros_tick_delay(obj_id, ImmersionReplay::ReferenceTick(), cros_site_first, s_iUTFirstTimeMin, s_iUTFirstTimeMax + 1);
         else if (sky_rays_uptodate < lt_hemisamples)
-            ticks_to_update = cros_tick_delay(obj_id, Device.dwFrame, cros_site_moved, s_iUTPosChangedMin, s_iUTPosChangedMax + 1);
+            ticks_to_update = cros_tick_delay(obj_id, ImmersionReplay::ReferenceTick(), cros_site_moved, s_iUTPosChangedMin, s_iUTPosChangedMax + 1);
         else
-            ticks_to_update = cros_tick_delay(obj_id, Device.dwFrame, cros_site_idle, s_iUTIdleMin, s_iUTIdleMax + 1);
+            ticks_to_update = cros_tick_delay(obj_id, ImmersionReplay::ReferenceTick(), cros_site_idle, s_iUTIdleMin, s_iUTIdleMax + 1);
     }
     else
     {
@@ -363,13 +369,13 @@ void CROS_impl::smart_update(IRenderable* O)
         {
             sky_rays_uptodate = 0;
 
-            update(O);
+            update(O, trace_sun);
             last_position = position;
 
             if (result_count < lt_hemisamples)
-                ticks_to_update = cros_tick_delay(obj_id, Device.dwFrame, cros_site_first, s_iUTFirstTimeMin, s_iUTFirstTimeMax + 1);
+                ticks_to_update = cros_tick_delay(obj_id, ImmersionReplay::ReferenceTick(), cros_site_first, s_iUTFirstTimeMin, s_iUTFirstTimeMax + 1);
             else
-                ticks_to_update = cros_tick_delay(obj_id, Device.dwFrame, cros_site_moved, s_iUTPosChangedMin, s_iUTPosChangedMax + 1);
+                ticks_to_update = cros_tick_delay(obj_id, ImmersionReplay::ReferenceTick(), cros_site_moved, s_iUTPosChangedMin, s_iUTPosChangedMax + 1);
         }
     }
 }
@@ -378,14 +384,15 @@ void CROS_impl::smart_update(IRenderable* O)
 extern float ps_r2_lt_smooth;
 
 // hemi & sun: update and smooth
-void CROS_impl::update_smooth(IRenderable* O)
+// Threads trace_sun through to the per-tick smoothing.
+void CROS_impl::update_smooth(IRenderable* O, bool trace_sun)
 {
     u32 expected_frame = dwFrameSmooth.load();
 
     if (!dwFrameSmooth.compare_exchange_strong(expected_frame, Device.dwFrame) || expected_frame == Device.dwFrame)
         return;
 
-    smart_update(O);
+    smart_update(O, trace_sun);
 
     float l_f = Device.fTimeDelta * ps_r2_lt_smooth;
     clamp(l_f, 0.f, 1.f);
@@ -407,7 +414,7 @@ void CROS_impl::calc_sun_value(const Fvector& position, const CObject* _object)
     {
         if (--result_sun < 0)
         {
-            result_sun += cros_tick_delay(_object ? _object->ID() : 0, Device.dwFrame, cros_site_sun, lt_hemisamples / 4, lt_hemisamples / 2);
+            result_sun += cros_tick_delay(_object ? _object->ID() : 0, ImmersionReplay::ReferenceTick(), cros_site_sun, lt_hemisamples / 4, lt_hemisamples / 2);
             Fvector direction;
             direction.set(sun->direction).invert().normalize();
             sun_value = !(g_pGameLevel->ObjectSpace.RayTest(position, direction, 500.f, collide::rqtBoth, &cache_sun, _object)) ? 1.f : 0.f;

@@ -3,12 +3,12 @@
 //////////////////////////////////////////////////////////////////////
 
 #include "stdafx.h"
-#include "../Include/r5_diag_gate.h"
 #include "EngineAPI.h"
-#include <shellapi.h>
 #include "xr_ioconsole.h"
 #include "xr_ioc_cmd.h"
-#include "../Include/renderer_selection.h"
+#include "../Include/level_rules.h"
+#include "../Include/vk_game_api.h"
+#include "vk_startup.h"
 
 //////////////////////////////////////////////////////////////////////
 // Construction/Destruction
@@ -28,6 +28,8 @@ CEngineAPI::~CEngineAPI()
 }
 
 ENGINE_API int g_current_renderer = 0;
+ENGINE_API bool g_level_collect = false; // Collects the scene through the R4 CPU path for Vulkan diagnostics.
+ENGINE_API void (*g_level_collect_flush)() = nullptr; // submits the collected frame after its UI
 
 // Selects the native device path while renderer number 5 remains the public R5 identifier.
 ENGINE_API bool g_r5_native = false;
@@ -50,26 +52,32 @@ void xrFactory_Destroy(DLL_Pure* O);
 void CEngineAPI::Initialize()
 {
     void AttachRender();
-    AttachRender();
-    // Select before CHW creates a device. R4 and R5 share the engine services
-    // registered by AttachRender. The swap chain cannot change API mid-game.
-    int argc = 0;
-    auto args = r5_diag_gate::argv(&argc);
-    R_ASSERT(args);
-    namespace rs = renderer_selection;
-    const rs::Selection sel = rs::parse(args + 1, argc - 1);
-    LocalFree(args);
-    if (sel.missing_value) FATAL("Expected renderer_r4, renderer_r5 or renderer_r5_native");
-    if (sel.invalid) FATAL("Unknown renderer selection");
-    if (rs::is_conflict(sel)) FATAL("Conflicting renderer selections");
-    // Native keeps g_current_renderer at 5 so the existing renderer console
-    // service keeps working; g_r5_native selects the native device path.
-    g_r5_native = sel.native;
-    g_current_renderer = rs::renderer_number(sel);
-    if (g_r5_native)
-        Msg("R5NATIVE requested=renderer_r5_native");
+    // The renderer was joined from the command line in WinMain (vk_startup::Join).
+    // Select before CHW creates a device. The swap chain cannot change API mid-game.
+    if (vk_game::selected)
+    {
+        level_rules::select(true); // before any level data is read
+        void AttachVkRender();
+        AttachVkRender();
+        g_current_renderer = 5;
+        Msg("R5VK requested=renderer_r5_vk mode=game");
+    }
     else
-        Msg("R5START requested=%s", rs::requested_name(sel));
+    {
+        // R4 and DX12 share the engine services registered by AttachRender.
+        AttachRender();
+        namespace rs = renderer_selection;
+        const rs::Selection& sel = vk_startup::selection;
+        R_ASSERT(!rs::is_conflict(sel)); // WinMain refused these before any system setting changed
+        // Native keeps g_current_renderer at 5 so the existing renderer console
+        // service keeps working; g_r5_native selects the native device path.
+        g_r5_native = sel.native;
+        g_current_renderer = rs::renderer_number(sel);
+        if (g_r5_native)
+            Msg("R5NATIVE requested=renderer_r5_native");
+        else
+            Msg("R5START requested=%s", rs::requested_name(sel));
+    }
 
     Device.ConnectToRender();
 

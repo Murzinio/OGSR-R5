@@ -9,11 +9,7 @@
 #include <string>
 #include <vector>
 
-#if __has_include("r5_yard.h")
-#include "r5_yard.h"
-#else
-#include "../../../../ogsr_engine/Layers/xrRenderDX10/r5_yard.h"
-#endif
+#include "vk_r5_yard.h" // Vulkan's camera and shader; DX12's r5_yard.h differs
 #include "yard_spv.h"
 
 namespace yardvk {

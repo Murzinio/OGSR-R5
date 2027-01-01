@@ -27,7 +27,7 @@ vk_startup::Options Select(std::initializer_list<const wchar_t*> args)
 }
 
 // Empty, explicit -r4 and lookalike spills stay on the R4 path with surface/atmosphere off.
-TEST(VkStartup, LeavesDefaultAndExplicitR4OnTheExistingPath)
+VK_TEST(VkStartup, LeavesDefaultAndExplicitR4OnTheExistingPath)
 {
     CHECK(Select({}).mode == Mode::r4);
     CHECK(Select({L"-r4", L"-start", L"server(escape)"}).mode == Mode::r4);
@@ -38,7 +38,7 @@ TEST(VkStartup, LeavesDefaultAndExplicitR4OnTheExistingPath)
 }
 
 // The Vulkan renderer with start/load enters game mode with controls, validation and startup-only flags.
-TEST(VkStartup, ExplicitGameSelectionAllowsNormalStartup)
+VK_TEST(VkStartup, ExplicitGameSelectionAllowsNormalStartup)
 {
     const auto request = Select({L"-renderer_r5_vk", L"-start", L"server(escape)", L"-vk_controls", L"-vk_validation"});
     CHECK(request.mode == Mode::game);
@@ -51,7 +51,7 @@ TEST(VkStartup, ExplicitGameSelectionAllowsNormalStartup)
 }
 
 // -r5_yard needs the Vulkan renderer to enter yard mode; every partial or mixed yard line is invalid.
-TEST(VkStartup, YardRemainsAnExplicitIndependentMode)
+VK_TEST(VkStartup, YardRemainsAnExplicitIndependentMode)
 {
     CHECK(Select({L"-r5_yard", L"-renderer_r5_vk", L"-vk_validation", L"-vk_test"}).mode == Mode::yard);
     CHECK(Select({L"-r5_yard"}).mode == Mode::invalid);
@@ -61,7 +61,7 @@ TEST(VkStartup, YardRemainsAnExplicitIndependentMode)
 }
 
 // R4/native/r5/yard mixed with Vulkan, or lone Vulkan-only switches, all fail before device creation.
-TEST(VkStartup, MixedRendererSelectionsFailBeforeDeviceCreation)
+VK_TEST(VkStartup, MixedRendererSelectionsFailBeforeDeviceCreation)
 {
     CHECK(Select({L"-r4", L"-renderer_r5_vk"}).mode == Mode::invalid);
     CHECK(Select({L"-renderer_r5_vk", L"-renderer", L"renderer_r4"}).mode == Mode::invalid);
@@ -72,7 +72,7 @@ TEST(VkStartup, MixedRendererSelectionsFailBeforeDeviceCreation)
 }
 
 // The probe is headless by itself; mixing it with a renderer, yard or start is invalid.
-TEST(VkStartup, ProbeRemainsHeadlessAndRejectsMixedStartup)
+VK_TEST(VkStartup, ProbeRemainsHeadlessAndRejectsMixedStartup)
 {
     CHECK(Select({L"-vk_level_probe", L"escape", L"-vk_level_probe_dump"}).mode == Mode::probe);
     CHECK(Select({L"-vk_level_probe_dump"}).mode == Mode::probe);
@@ -82,7 +82,7 @@ TEST(VkStartup, ProbeRemainsHeadlessAndRejectsMixedStartup)
 }
 
 // The world diagnostic needs the Vulkan level load; startup-only, yard and renderer-less requests are invalid.
-TEST(VkStartup, WorldDiagnosticRequiresVulkanLevel)
+VK_TEST(VkStartup, WorldDiagnosticRequiresVulkanLevel)
 {
     CHECK(!Select({L"-renderer_r5_vk", L"-load", L"test"}).world);
     CHECK(Select({L"-renderer_r5_vk", L"-load", L"test", L"-vk_world"}).world);
@@ -92,7 +92,7 @@ TEST(VkStartup, WorldDiagnosticRequiresVulkanLevel)
 }
 
 // World reference and doorway/indoor cameras are explicit: R4 gives reference pose 1, Vulkan world gives pose 2.
-TEST(VkStartup, WorldReferenceAndCamerasAreExplicit)
+VK_TEST(VkStartup, WorldReferenceAndCamerasAreExplicit)
 {
     CHECK(Select({L"-world_indoor", L"-start"}).mode == Mode::invalid);
     CHECK(Select({L"-r4_world", L"-renderer_r5_vk", L"-load"}).mode == Mode::invalid);
@@ -104,7 +104,7 @@ TEST(VkStartup, WorldReferenceAndCamerasAreExplicit)
 }
 
 // World omit/shift faults are invalid alone; with controls they set omitDraw/shiftTransform in game mode.
-TEST(VkStartup, WorldFaultsRequireControlsAndFixedOutdoorPose)
+VK_TEST(VkStartup, WorldFaultsRequireControlsAndFixedOutdoorPose)
 {
     CHECK(Select({L"-vk_world_omit"}).mode == Mode::invalid);
     CHECK(Select({L"-renderer_r5_vk", L"-vk_world", L"-vk_world_shift", L"-load"}).mode == Mode::invalid);
@@ -117,7 +117,7 @@ TEST(VkStartup, WorldFaultsRequireControlsAndFixedOutdoorPose)
 }
 
 // Live without the world/reload chain is invalid; the full chain enters game mode with live+reload; r4_live_world sets the reference.
-TEST(VkStartup, LiveRouteAndReloadAreExplicit)
+VK_TEST(VkStartup, LiveRouteAndReloadAreExplicit)
 {
     CHECK(Select({L"-vk_live"}).mode == Mode::invalid);
     CHECK(Select({L"-renderer_r5_vk", L"-vk_world", L"-vk_live", L"-world_indoor", L"-load"}).mode == Mode::invalid);
@@ -130,7 +130,7 @@ TEST(VkStartup, LiveRouteAndReloadAreExplicit)
 }
 
 // Textures are off by default and need the world pair; fixed/default/live variants set pose and live flags; every partial line is invalid.
-TEST(VkStartup, TexturesAreAnExplicitWorldOptIn)
+VK_TEST(VkStartup, TexturesAreAnExplicitWorldOptIn)
 {
     CHECK(!Select({}).textures);
     CHECK(!Select({L"-r4", L"-start", L"server(escape)"}).textures);
@@ -160,7 +160,7 @@ TEST(VkStartup, TexturesAreAnExplicitWorldOptIn)
 }
 
 // Surface needs the full live+textures world pair; the accepted line sets every flag except liveReference.
-TEST(VkStartup, VulkanSurfaceNeedsTheFullLiveTexturePair)
+VK_TEST(VkStartup, VulkanSurfaceNeedsTheFullLiveTexturePair)
 {
     CHECK(!Select({L"-vk_surface"}).surface);
     CHECK(Select({L"-vk_surface"}).mode == Mode::invalid);
@@ -177,7 +177,7 @@ TEST(VkStartup, VulkanSurfaceNeedsTheFullLiveTexturePair)
 }
 
 // R4 surface needs the live reference: other backends, Vulkan mixes and DLL pairs fail; the accepted line sets liveReference without world/textures/live/foliage.
-TEST(VkStartup, R4SurfaceNeedsLiveReferenceAndStaysOffTheDll)
+VK_TEST(VkStartup, R4SurfaceNeedsLiveReferenceAndStaysOffTheDll)
 {
     CHECK(!Select({L"-r4_surface"}).surface);
     CHECK(Select({L"-r4_surface"}).mode == Mode::invalid);
@@ -203,7 +203,7 @@ TEST(VkStartup, R4SurfaceNeedsLiveReferenceAndStaysOffTheDll)
 }
 
 // Foliage needs its own backend's surface+live pair and rejects every mixed-backend combination.
-TEST(VkStartup, FoliageRequiresItsOwnSurfaceAndRejectsMixedBackends)
+VK_TEST(VkStartup, FoliageRequiresItsOwnSurfaceAndRejectsMixedBackends)
 {
     CHECK(!Select({}).foliage);
     CHECK(Select({L"-vk_foliage"}).mode == Mode::invalid);
@@ -230,7 +230,7 @@ TEST(VkStartup, FoliageRequiresItsOwnSurfaceAndRejectsMixedBackends)
 }
 
 // Atmosphere needs its own backend's full chain; cross-backend mixes fail.
-TEST(VkStartup, AtmosphereRequiresItsOwnFoliagePair)
+VK_TEST(VkStartup, AtmosphereRequiresItsOwnFoliagePair)
 {
     CHECK(!Select({L"-vk_atmosphere"}).atmosphere);
     CHECK(Select({L"-vk_atmosphere"}).mode == Mode::invalid);
@@ -259,7 +259,7 @@ TEST(VkStartup, AtmosphereRequiresItsOwnFoliagePair)
 }
 
 // Duplicate or cross-backend atmosphere switches are invalid.
-TEST(VkStartup, AtmosphereRejectsDuplicatesAndMixedBackends)
+VK_TEST(VkStartup, AtmosphereRejectsDuplicatesAndMixedBackends)
 {
     CHECK(Select({L"-vk_atmosphere", L"-vk_atmosphere"}).mode == Mode::invalid);
     CHECK(Select({L"-r4_atmosphere", L"-r4_atmosphere"}).mode == Mode::invalid);
@@ -275,7 +275,7 @@ TEST(VkStartup, AtmosphereRejectsDuplicatesAndMixedBackends)
 }
 
 // Rigid needs its own backend's full chain and never falls back; narrower chains, order variants aside, are invalid while switch order itself does not matter.
-TEST(VkStartup, RigidRequiresItsOwnAtmospherePairAndStaysOptIn)
+VK_TEST(VkStartup, RigidRequiresItsOwnAtmospherePairAndStaysOptIn)
 {
     CHECK(!Select({}).rigid);
     CHECK(!Select({L"-renderer_r5_vk", L"-vk_controls", L"-vk_world", L"-vk_live", L"-vk_textures", L"-vk_surface",
@@ -309,7 +309,7 @@ TEST(VkStartup, RigidRequiresItsOwnAtmospherePairAndStaysOptIn)
 }
 
 // Duplicates, cross-backend mixes, the DX12 switch and lookalike spellings never enable rigid; a rejected request clears every flag.
-TEST(VkStartup, RigidRejectsMixedBackendsDuplicatesAndLookalikes)
+VK_TEST(VkStartup, RigidRejectsMixedBackendsDuplicatesAndLookalikes)
 {
     const std::initializer_list<const wchar_t*> vkBase = {L"-renderer_r5_vk", L"-vk_controls", L"-vk_world", L"-vk_live",
         L"-vk_textures", L"-vk_surface", L"-vk_foliage", L"-vk_atmosphere", L"-load", L"save"};
@@ -342,7 +342,7 @@ TEST(VkStartup, RigidRejectsMixedBackendsDuplicatesAndLookalikes)
 }
 
 // The matched control needs the exact reference triple plus -r4_rigid anywhere in the line; without both it stays ordinary, duplicates/partials/mixes/Vulkan lines fail, and rejection clears every flag.
-TEST(VkStartup, MatchedRigidControlNeedsRigidAndReferenceAndStaysOptIn)
+VK_TEST(VkStartup, MatchedRigidControlNeedsRigidAndReferenceAndStaysOptIn)
 {
     const std::initializer_list<const wchar_t*> r4Base = {L"-r4_rigid", L"-r4_atmosphere", L"-r4_foliage", L"-r4_surface",
         L"-r4_live_world", L"-start", L"server(escape)"};
@@ -410,7 +410,7 @@ TEST(VkStartup, MatchedRigidControlNeedsRigidAndReferenceAndStaysOptIn)
 }
 
 // The atmosphere capture pads to zero and the sky/view-projection rows print canonical hex words in order; a NaN view fails with its token.
-TEST(VkAtmosphere, SkyAndVpRowsUseCanonicalBitsAndOrder)
+VK_TEST(VkAtmosphere, SkyAndVpRowsUseCanonicalBitsAndOrder)
 {
     vk_atmosphere::Source source;
     source.sky[0] = 0.5f; source.sky[1] = 0.6f; source.sky[2] = 0.7f;
@@ -443,7 +443,7 @@ TEST(VkAtmosphere, SkyAndVpRowsUseCanonicalBitsAndOrder)
 }
 
 // fogFar at or below fogNear fails closed with its token and zeroes the output.
-TEST(VkAtmosphere, InvalidEnvironmentFailsClosedAndClearsOutput)
+VK_TEST(VkAtmosphere, InvalidEnvironmentFailsClosedAndClearsOutput)
 {
     vk_atmosphere::Source source;
     source.sky[0] = source.sky[1] = source.sky[2] = 0.5f;
@@ -464,7 +464,7 @@ TEST(VkAtmosphere, InvalidEnvironmentFailsClosedAndClearsOutput)
 }
 
 // Only diagnostic visuals produce gap rows with exact ordinals and gap/gaps lines; all-base kinds give none; out-of-bounds/swapped/kind-broken catalogs fail with their tokens.
-TEST(VkAtmosphere, DiagnosticRowsUseSealedSurfaceAndVisualShaderBounds)
+VK_TEST(VkAtmosphere, DiagnosticRowsUseSealedSurfaceAndVisualShaderBounds)
 {
     level_surface::Catalog surface;
     surface.ready = true;
@@ -524,7 +524,7 @@ TEST(VkAtmosphere, DiagnosticRowsUseSealedSurfaceAndVisualShaderBounds)
 }
 
 // Walk telemetry needs the live world chain; lone switches and immersion pairs are invalid; the full line enters game mode with every flag.
-TEST(VkStartup, WalkTelemetryRequiresLiveAndRejectsImmersion)
+VK_TEST(VkStartup, WalkTelemetryRequiresLiveAndRejectsImmersion)
 {
     CHECK(!Select({}).walk);
     CHECK(!Select({L"-r4", L"-start", L"server(escape)"}).walk);
@@ -545,7 +545,7 @@ TEST(VkStartup, WalkTelemetryRequiresLiveAndRejectsImmersion)
 }
 
 // -r4_still_wind needs the reference run with the pose switch; Vulkan mixes fail; without pose it is invalid and off.
-TEST(VkStartup, StillWindNeedsTheReferenceRunAndThePoseSwitch)
+VK_TEST(VkStartup, StillWindNeedsTheReferenceRunAndThePoseSwitch)
 {
     const auto on = Select({L"-immersion_reference", L"-r4_reference_pose", L"-r4_still_wind", L"-load", L"save"});
     CHECK(on.r4StillWind);
@@ -560,7 +560,7 @@ TEST(VkStartup, StillWindNeedsTheReferenceRunAndThePoseSwitch)
 }
 
 // -r4_no_grass needs the reference run with the pose switch and leaves still-wind off; Vulkan mixes fail.
-TEST(VkStartup, NoGrassNeedsTheReferenceRunAndThePoseSwitch)
+VK_TEST(VkStartup, NoGrassNeedsTheReferenceRunAndThePoseSwitch)
 {
     const auto on = Select({L"-immersion_reference", L"-r4_reference_pose", L"-r4_no_grass", L"-load", L"save"});
     CHECK(on.r4NoGrass);
@@ -576,7 +576,7 @@ TEST(VkStartup, NoGrassNeedsTheReferenceRunAndThePoseSwitch)
 }
 
 // -r4_no_emissive needs the reference run with the pose switch and leaves still-wind off; Vulkan mixes fail.
-TEST(VkStartup, NoEmissiveNeedsTheReferenceRunAndThePoseSwitch)
+VK_TEST(VkStartup, NoEmissiveNeedsTheReferenceRunAndThePoseSwitch)
 {
     const auto on = Select({L"-immersion_reference", L"-r4_reference_pose", L"-r4_no_emissive", L"-load", L"save"});
     CHECK(on.r4NoEmissive);
@@ -592,7 +592,7 @@ TEST(VkStartup, NoEmissiveNeedsTheReferenceRunAndThePoseSwitch)
 }
 
 // -vk_collect needs the live world route without old-route switches and pins the reference pose; DX12 chain tokens pass through selecting no old feature.
-TEST(VkStartup, CollectNeedsTheLiveWorldRouteAndNoOldRouteSwitch)
+VK_TEST(VkStartup, CollectNeedsTheLiveWorldRouteAndNoOldRouteSwitch)
 {
     const auto live = Select({L"-renderer_r5_vk", L"-vk_live", L"-vk_world", L"-vk_collect", L"-start", L"server(escape)"});
     CHECK(live.mode == Mode::game);
@@ -619,7 +619,7 @@ TEST(VkStartup, CollectNeedsTheLiveWorldRouteAndNoOldRouteSwitch)
 }
 
 // TestSwitches picks the three OGSR_* names, uppercases OGSR_VK ones, marks empty/bad values, and ignores non-OGSR entries.
-TEST(VkStartup, TestSwitchesNamesEveryOgsrVariable)
+VK_TEST(VkStartup, TestSwitchesNamesEveryOgsrVariable)
 {
     const wchar_t block[] = L"=C:=C:\\x\0OGSR=1\0ogsr_vk_no_grass=1\0OGSR_VK_OUTPUT=D:\\a b\0PATH=OGSR_X=1\0OGSR_R4_WORLD_CAPTURE=\u0105\0";
     const auto found = vk_startup::TestSwitches(block);

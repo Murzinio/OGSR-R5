@@ -7,7 +7,8 @@ December 2026). The shader sources are the eight imported DX12 N7 M1 headers
 docs/renderer/vulkan/N7.md (GPT-6.3 Astra (Codex)).
 
 Runs compile_deferred.py (dxc, spirv-val, spirv-dis reflection) against
-copies of the eight ogsr_engine/Include/level_*_shader.h headers, byte-compares
+copies of the eight nativevk/game/m1_hlsl/level_*_shader.h headers (the inputs
+compile_deferred.py reads), byte-compares
 the fresh header with the built one to fail closed on a stale header, checks
 determinism in a second scratch directory, asserts the 22 module arrays in
 experiment order with the byte-identical rigid/skin PN pair, pins exact source
@@ -190,16 +191,13 @@ def array_bytes(header_text, name):
     return b"".join(word.to_bytes(4, "little") for word in words)
 
 
-# Copies only the two build scripts and eight pinned headers into an isolated scratch tree and returns the script directory.
-def scratch_copy(root, game, include):
+# Copies only the two build scripts and their m1_hlsl headers into an isolated scratch tree and returns the script directory.
+def scratch_copy(root, game):
     copied = root / "tools" / "renderer_research" / "nativevk" / "game"
-    copied_include = root / "ogsr_engine" / "Include"
     copied.mkdir(parents=True)
-    copied_include.mkdir(parents=True)
     for name in SCRIPTS:
         shutil.copy(game / name, copied / name)
-    for name in HEADERS:
-        shutil.copy(include / name, copied_include / name)
+    shutil.copytree(game / "m1_hlsl", copied / "m1_hlsl")
     return copied
 
 
@@ -207,13 +205,12 @@ def scratch_copy(root, game, include):
 def verify(built):
     tools = Path(__file__).resolve().parents[1]
     game = tools / "renderer_research" / "nativevk" / "game"
-    include = tools.parent / "ogsr_engine" / "Include"
     built_bytes = built.read_bytes()
     header_sha = hashlib.sha256(built_bytes).hexdigest()
     with tempfile.TemporaryDirectory(prefix="ogsr-deferred-verify-") as work:
         root = Path(work)
         header = root / "game_deferred_spv.h"
-        copied = scratch_copy(root, game, include)
+        copied = scratch_copy(root, game)
         command = [sys.executable, "-B", str(copied / "compile_deferred.py"), str(header)]
         subprocess.run(command, check=True)
         if header.read_bytes() != built_bytes:
@@ -222,7 +219,7 @@ def verify(built):
 
         with tempfile.TemporaryDirectory(prefix="ogsr-deferred-second-") as second:
             second_root = Path(second)
-            second_copied = scratch_copy(second_root, game, include)
+            second_copied = scratch_copy(second_root, game)
             second_header = second_root / "game_deferred_spv.h"
             subprocess.run([sys.executable, "-B", str(second_copied / "compile_deferred.py"),
                             str(second_header)], check=True)
@@ -241,7 +238,7 @@ def verify(built):
         print("PASS 22 arrays in experiment order, PN pair byte-identical")
 
         for name in HEADERS:
-            source = (root / "ogsr_engine" / "Include" / name).read_text(encoding="utf-8")
+            source = (copied / "m1_hlsl" / name).read_text(encoding="utf-8")
             for line in PINS.get(name, ()):
                 if line not in source:
                     raise ValueError(f"{name} lost a pinned line: {line}")
@@ -249,10 +246,12 @@ def verify(built):
 
         for label, name, old, new, expected in CONTROLS:
             if name in SCRIPTS:
-                target = root / "tools" / "renderer_research" / "nativevk" / "game" / name
+                target = copied / name
             else:
-                target = root / "ogsr_engine" / "Include" / name
+                target = copied / "m1_hlsl" / name
             original = target.read_text(encoding="utf-8")
+            if old not in original:
+                raise ValueError(f"{label} control text is absent from {name}")
             target.write_text(original.replace(old, new), encoding="utf-8")
             header.write_bytes(b"stale")
             run = subprocess.run(command, capture_output=True, text=True)

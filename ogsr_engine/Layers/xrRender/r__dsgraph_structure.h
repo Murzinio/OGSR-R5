@@ -140,6 +140,10 @@ public:
     void r_dsgraph_insert_static(dxRender_Visual* pVisual);
     void r_dsgraph_insert_dynamic(IRenderable* root, dxRender_Visual* pVisual, Fmatrix& xform, Fvector& center);
 
+    // -vk_collect: harvest-only walks (level_collect_dsgraph.cpp).
+    // Collection walks of a native view, shared by R5 DX12 and R5 Vulkan (level_collect_dsgraph.cpp).
+    void collect_graph_static();
+    void collect_graph_dynamic();
     void r_dsgraph_render_graph_static(const u32 _priority, const bool skip_tree_branches = false);
     void r_dsgraph_render_graph_dynamic(u32 _priority);
 
@@ -164,3 +168,11 @@ extern float r_ssaDISCARD;
 extern float r_ssaGLOD_start, r_ssaGLOD_end;
 
 ICF float calcLOD(const float ssa) { return _sqrt(clampr((ssa - r_ssaGLOD_end) / (r_ssaGLOD_start - r_ssaGLOD_end), 0.01f, 1.f)); }
+
+// Harvest hooks of level_collect_dsgraph.cpp that R4's control draw loops call too.
+void levelCollectStaticGroup(
+    u32 context_id, SPass* pass, const R_dsgraph::mapNormalItems& items, bool skip_tree_branches, bool native);
+void levelCollectDynamicItem(SPass* pass, R_dsgraph::_MatrixItem& item, bool collectGroup, bool native);
+bool levelHandsAcceptItem(const R_dsgraph::mapSorted_T::value_type& item, bool* omitted = nullptr);
+// R4 control hand draws (r__dsgraph_render.cpp).
+void levelHandsDrawControl(R_dsgraph_structure& dsgraph);

@@ -20,9 +20,9 @@
 // this view's immediate mapEmissive is walked in its real front-to-back
 // order exactly like r__dsgraph_render.cpp:2118 sees it - but strictly
 // read-only. The map is neither cleared nor rendered; the later
-// r_dsgraph_render_emissive pass keeps its original bytes. A nonempty
-// mapHUDEmissive rejects the view loudly pending proof (never silently
-// skipped). The walk mirrors the wallmark in-order pass over the public
+// r_dsgraph_render_emissive pass keeps its original bytes. mapHUDEmissive is
+// walked the same way after it, with Device.mFullTransform_hud (DX12: native-only,
+// flagged per draw; Vulkan: counted in Stream::hudCount). The walk mirrors the wallmark in-order pass over the public
 // begin() node tree as a bounded local iterative pass (a local LIFO stack,
 // no recursion, no global or static scratch of any kind) and is guarded by
 // a catch-all that poisons instead of propagating. Visits are bounded by
@@ -59,6 +59,8 @@
 #include <algorithm>
 #include <memory>
 #include <string>
+#include <unordered_set>
+#include "../../Include/level_backend.h"
 #include <vector>
 
 #include "../../Include/level_emissive.h"
@@ -80,6 +82,28 @@ inline void failRow(const char* token)
 {
     Msg("LEVELEMIT error %s", token ? token : "unknown");
     level_live_bridge::fail("emissive_harvest_failed");
+}
+
+// Test only: OGSR_VK_PLANT_EMIT=always|reload replaces every pixel shader name with an
+// unknown one, always or only after the OGSR_VK_RELOAD_AT load was issued.
+inline bool plantUnknownPair()
+{
+    static const int mode = [] {
+        char value[16]{};
+        const DWORD length = GetEnvironmentVariableA("OGSR_VK_PLANT_EMIT", value, sizeof(value));
+        if (length == 0 || length >= sizeof(value))
+            return 0;
+        return std::strcmp(value, "always") == 0 ? 1 : std::strcmp(value, "reload") == 0 ? 2 : 0;
+    }();
+    return mode == 1 || (mode == 2 && ImmersionReplay::ReloadIssued());
+}
+
+// Interactive only: one visible line per skipped shader name (render thread only).
+inline void notDrawn(const char* psn)
+{
+    static std::unordered_set<std::string> seen;
+    if (seen.size() < 64u && seen.emplace(psn).second)
+        Msg("R5VK collect NOT DRAWN %.64s", psn);
 }
 
 // One mapEmissive item, visited in the real front-to-back order. Every
@@ -162,6 +186,8 @@ inline void considerEmissiveItem(level_emissive::Stream& stream, float sortKey,
         reject(vsn, psn, "pass_shader_missing");
         return;
     }
+    if (level_backend::vulkan() && plantUnknownPair())
+        psn = "ogsr_planted_unknown";
     // A real hull or domain stage never belongs to a deferred flat pair.
     const SHS* hs = pass->hs._get();
     const SDS* ds = pass->ds._get();
@@ -195,23 +221,34 @@ inline void considerEmissiveItem(level_emissive::Stream& stream, float sortKey,
         }
     }
     level_emissive::Mode mode{};
-    if (!level_emissive::classify(vsn, psn, influences, mode) ||
-        (!HW.nativeOnly && (influences > 1u || mode == level_emissive::Mode::Red ||
+    if (!level_emissive::classify(vsn, psn, influences, mode, level_backend::vulkan()) ||
+        (!HW.nativeOnly && !level_backend::vulkan() && (influences > 1u || mode == level_emissive::Mode::Red ||
             mode == level_emissive::Mode::Detector3)))
     {
         if (!level_preview::omit(level_preview::Issue::Shader, "emissive", "unknown_pair", vsn, psn))
             reject(vsn, psn, "unknown_pair");
+        else if (level_backend::vulkan())
+            notDrawn(psn);
         return;
     }
     // Proof negative: -m3_omit_detector leaves the screen dots and numbers out.
     static const bool omitDetector = r5_diag_gate::has("-m3_omit_detector");
-    if (mode == level_emissive::Mode::Detector3 && omitDetector)
+    if (!level_backend::vulkan() && mode == level_emissive::Mode::Detector3 && omitDetector)
         return;
     level_shadow_model::Draw geometry{};
     if (!level_shadow_model_bridge::buildGeometryDraw(item, item.Matrix, liveVp,
             static_cast<uint32_t>(stream.draws.size()), calcLOD(sortKey), object, vsn, psn,
             influences, reject, geometry))
         return;
+    // Vulkan: the flat cigarette tip modes carry a constant colour and no image.
+    if (level_backend::vulkan() && level_emissive::flat(mode))
+    {
+        level_emissive::Draw draw{};
+        draw.mode = mode;
+        draw.geometry = std::move(geometry);
+        stream.draws.push_back(std::move(draw));
+        return;
+    }
     // Sole genuine pixel-stage-0 image: exactly one texture entry at stage
     // 0, resolved through the shared model image cache and validated
     // without a per-draw rehash.
@@ -221,7 +258,7 @@ inline void considerEmissiveItem(level_emissive::Stream& stream, float sortKey,
     const bool red = mode == level_emissive::Mode::Red;
     // The detector screen binds two images: its base and the numbers atlas,
     // told apart by name (stage order follows shader reflection).
-    const bool detector = mode == level_emissive::Mode::Detector3;
+    const bool detector = !level_backend::vulkan() && mode == level_emissive::Mode::Detector3;
     const CTexture* numbersTex = nullptr;
     const CTexture* tex = nullptr;
     if (detector)
@@ -352,7 +389,7 @@ inline void harvest(R_dsgraph_structure& dsgraph, level_live_bridge::SunInput& o
         return;
     }
     // Hybrid keeps M1: no HUD emissive. Native-only draws it below.
-    if (!HW.nativeOnly && !dsgraph.mapHUDEmissive.empty() &&
+    if (!HW.nativeOnly && !level_backend::vulkan() && !dsgraph.mapHUDEmissive.empty() &&
         !level_preview::omit(level_preview::Issue::Projection, "emissive", "emit_hud_nonempty"))
     {
         failRow("emit_hud_nonempty");
@@ -378,20 +415,23 @@ inline void harvest(R_dsgraph_structure& dsgraph, level_live_bridge::SunInput& o
     static_assert(sizeof(liveVp) == sizeof(Device.mFullTransform), "live VP must copy the full camera matrix");
     std::memcpy(&liveVp, &Device.mFullTransform, sizeof(liveVp));
 
-    try
-    {
+    // HUD draws carry the HUD transform, as R4's CHUDTransformHelper sets it.
+    Fmatrix hudVp;
+    std::memcpy(&hudVp, &Device.mFullTransform_hud, sizeof(hudVp));
+
+    // One bounded in-order walk; the draw cap covers both maps together.
+    uint32_t visits = 0;
+    auto walk = [&](auto& map, const Fmatrix& vp, bool hud) {
         std::vector<const R_dsgraph::mapSorted_T::value_type*> stack;
         stack.reserve(64);
-        const R_dsgraph::mapSorted_T::value_type* current =
-            dsgraph.mapEmissive.empty() ? nullptr : dsgraph.mapEmissive.begin();
-        uint32_t visits = 0;
+        const R_dsgraph::mapSorted_T::value_type* current = map.empty() ? nullptr : map.begin();
         while ((current != nullptr || !stack.empty()) && !level_live_bridge::state().failed)
         {
             level_peaks::note(level_peaks::List::emissive_visit, visits + 1, level_emissive::kMaxDraws);
             if (visits >= level_emissive::kMaxDraws)
             {
                 failRow("emit_traverse_limit");
-                break;
+                return;
             }
             while (current != nullptr)
             {
@@ -409,45 +449,34 @@ inline void harvest(R_dsgraph_structure& dsgraph, level_live_bridge::SunInput& o
             }
             current = stack.back();
             stack.pop_back();
-            considerEmissiveItem(out.emissive, current->first, current->second, liveVp, dev, play, pip);
+            considerEmissiveItem(out.emissive, current->first, current->second, vp, dev, play, pip, hud);
             ++visits;
             current = current->right;
         }
+    };
+
+    try
+    {
+        walk(dsgraph.mapEmissive, liveVp, false);
+        const std::size_t worldDraws = out.emissive.draws.size();
+        if (level_backend::vulkan())
+        {
+            walk(dsgraph.mapHUDEmissive, hudVp, false);
+            out.emissive.hudCount = static_cast<uint32_t>(out.emissive.draws.size() - worldDraws);
+        }
         // R4 r_dsgraph_render_emissive: the HUD list follows the world list with
         // CHUDTransformHelper(setup, hud_zero_pos) and rmNear.
-        if (HW.nativeOnly && !dsgraph.mapHUDEmissive.empty() && !level_live_bridge::state().failed)
+        else if (HW.nativeOnly && !dsgraph.mapHUDEmissive.empty() && !level_live_bridge::state().failed)
         {
-            Fmatrix hudVp = Device.mFullTransform_hud;
             std::memcpy(out.emissive.hudViewProjection, &hudVp, sizeof(hudVp));
-            stack.clear();
-            current = dsgraph.mapHUDEmissive.begin();
-            uint32_t hudVisits = 0;
-            const std::size_t worldDraws = out.emissive.draws.size();
-            while ((current != nullptr || !stack.empty()) && !level_live_bridge::state().failed)
-            {
-                while (current != nullptr)
-                {
-                    level_peaks::note(level_peaks::List::emissive_visit, stack.size() + hudVisits + visits + 1, level_emissive::kMaxDraws);
-                    if (stack.size() + hudVisits + visits >= level_emissive::kMaxDraws)
-                    {
-                        failRow("emit_traverse_limit");
-                        return;
-                    }
-                    stack.push_back(current);
-                    current = current->left;
-                }
-                current = stack.back();
-                stack.pop_back();
-                considerEmissiveItem(out.emissive, current->first, current->second, hudVp, dev, play, pip, true);
-                ++hudVisits;
-                current = current->right;
-            }
+            const uint32_t worldVisits = visits;
+            walk(dsgraph.mapHUDEmissive, hudVp, true);
             static std::size_t hudLogged = SIZE_MAX;
             if (hudLogged != out.emissive.draws.size() - worldDraws)
             {
                 hudLogged = out.emissive.draws.size() - worldDraws;
                 Msg("LEVELHUDEMIT %u %u %s draws=%u items=%u", dev, play, pip ? "pip" : "main",
-                    static_cast<uint32_t>(hudLogged), hudVisits);
+                    static_cast<uint32_t>(hudLogged), visits - worldVisits);
             }
         }
     }

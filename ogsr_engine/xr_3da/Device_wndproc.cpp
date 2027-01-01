@@ -1,8 +1,31 @@
 #include "stdafx.h"
+#include "../Include/vk_game_api.h"
 #include "../Include/window_mode.h"
 
 bool CRenderDevice::on_message(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam, LRESULT& result)
 {
+    // Route window resize and close events through the Vulkan device lifecycle.
+    if (vk_game::selected && hWnd == m_hWnd)
+    {
+        switch (uMsg)
+        {
+        case WM_SYSKEYDOWN:
+        case WM_SYSCOMMAND:
+            return false;
+        case WM_SIZE:
+            if (const auto* api = vk_game::api; api && wParam != SIZE_MINIMIZED)
+                api->resize();
+            return false;
+        case WM_CLOSE:
+            vk_game::closing = true;
+            PostQuitMessage(0);
+            result = 0;
+            return true;
+        default:
+            break;
+        }
+    }
+
     switch (uMsg)
     {
     case WM_SYSKEYDOWN: {
@@ -51,7 +74,8 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam)
 {
     extern bool is_editor_active;
     // -bg_window: the editor overlay must not see live mouse or keyboard messages either.
-    if (is_editor_active && !(window_mode::background() && is_input_message(uMsg)) && ImGui_ImplWin32_WndProcHandler(hWnd, uMsg, wParam, lParam))
+    if (!vk_game::selected && is_editor_active && !(window_mode::background() && is_input_message(uMsg)) &&
+        ImGui_ImplWin32_WndProcHandler(hWnd, uMsg, wParam, lParam))
         return true;
 
     LRESULT result;

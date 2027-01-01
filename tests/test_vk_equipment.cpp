@@ -24,7 +24,7 @@ Tolerance tolerance()
 }
 
 // The fixture scene passes the module's own equipment frame check; the failure token prints for diagnosis.
-TEST(VkEquipment, FrameDataIsLegal)
+VK_TEST(VkEquipment, FrameDataIsLegal)
 {
     Scene scene;
     build(scene);
@@ -41,7 +41,7 @@ TEST(VkEquipment, FrameDataIsLegal)
 }
 
 // Draw rows pack apart (4 vertices / 6 indices each) with 16/4-byte alignment; the second draw's palette starts at its own 12288-byte window.
-TEST(VkEquipment, UploadPlanKeepsDrawsApart)
+VK_TEST(VkEquipment, UploadPlanKeepsDrawsApart)
 {
     Scene scene;
     build(scene);
@@ -59,7 +59,7 @@ TEST(VkEquipment, UploadPlanKeepsDrawsApart)
 }
 
 // The palette block holds current then previous bones (6 KB each): bone 1 row 0 w shifted, the 42.0f previous value lands at +6144, padding stays zero.
-TEST(VkEquipment, PaletteHoldsCurrentThenPreviousBones)
+VK_TEST(VkEquipment, PaletteHoldsCurrentThenPreviousBones)
 {
     Scene scene;
     build(scene);
@@ -79,7 +79,7 @@ TEST(VkEquipment, PaletteHoldsCurrentThenPreviousBones)
 }
 
 // Four of five draws cover over 500 pixels each with valid id-base words; the back face covers nothing, within the unscored budget.
-TEST(VkEquipment, ExpectationCoversEveryDrawButTheBackFace)
+VK_TEST(VkEquipment, ExpectationCoversEveryDrawButTheBackFace)
 {
     Scene scene;
     build(scene);
@@ -100,7 +100,7 @@ TEST(VkEquipment, ExpectationCoversEveryDrawButTheBackFace)
 }
 
 // Every control changes the image past its own control minimum.
-TEST(VkEquipment, EveryFaultChangesTheImage)
+VK_TEST(VkEquipment, EveryFaultChangesTheImage)
 {
     Scene scene;
     build(scene);
@@ -115,7 +115,7 @@ TEST(VkEquipment, EveryFaultChangesTheImage)
 }
 
 // The HUD draw accepts exactly 2 bones; 3 and 4 fail the equipment frame check.
-TEST(VkEquipment, HudFrameRefusesThreeAndFourBones)
+VK_TEST(VkEquipment, HudFrameRefusesThreeAndFourBones)
 {
     for (const uint32_t bones : {2u, 3u, 4u})
     {

@@ -65,6 +65,12 @@ void CRender::CreateQuadIB()
 // Device dependance
 void CBackend::OnDeviceCreate()
 {
+    if (HW.noLegacy) // no annotation, debug draw or instanced flora buffers
+    {
+        Invalidate();
+        return;
+    }
+
 #ifdef TRACY_ENABLE
     // No D3D11 annotation under no-legacy.
     if (!HW.noLegacy)

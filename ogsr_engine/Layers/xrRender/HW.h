@@ -32,7 +32,7 @@ public:
     static constexpr auto INVALID_CONTEXT_ID = static_cast<u32>(-1);
 
     ID3D11Device* pDevice = nullptr; // render device
-    bool noLegacy = false; // no D3D11 object exists (probe or native-only)
+    bool noLegacy = false; // no D3D11 object exists (probe, native-only or -vk_collect)
     bool nativeOnly = false; // -r5_native_only: real D3D12 cutover, not the CPU probe
 
     IDXGIFactory1* m_pFactory = nullptr;
@@ -55,7 +55,7 @@ public:
     void ApplyBorderlessFullscreen();
     void ApplyWindowedMode();
 
-    // Borrows the D3D11 context for a backend context id, immediate or deferred; native-only callers are rejected.
+    // Borrows the D3D11 context for a backend context id, immediate or deferred; native-only and Vulkan callers are rejected.
     ID3D11DeviceContext* get_context(u32 context_id) const;
 
     bool ThisInstanceIsGlobal() const;

@@ -2578,7 +2578,7 @@ TEST(LevelLocal, CookieHashCollisionFailsClosed)
 #if R5T_VULKAN
 // Content equality folds names; only a third different texture has no slot.
 // Equal bytes under two names share the first slot with a torch second; a third texture has no slot.
-TEST(LevelLocalCookie, TwoNamesWithEqualBytesPlusATorchAreTwoCookies)
+VK_TEST(LevelLocalCookie, TwoNamesWithEqualBytesPlusATorchAreTwoCookies)
 {
     const auto lamp = MakeCookie();
     auto copy = std::make_shared<level_model_surface::Image>(*lamp);
@@ -2726,5 +2726,90 @@ TEST(LevelLocal, ThirdCookieSubstitutionNeedsNativeOnlyInteractivePlay)
     static_assert(!level_local::substituteThirdCookie(true, false));
     static_assert(!level_local::substituteThirdCookie(false, true));
     static_assert(!level_local::substituteThirdCookie(false, false));
+}
+#endif
+
+// Vulkan's form of the cases above that expect other values under its rules (combine-vulkan).
+#if R5T_VULKAN
+// Interactive preset coverage by GPT-6.3 Astra (Codex).
+// Preview tiles 256, 512, and 2048 validate.
+VK_TEST(LevelLocal, PreviewTileBoundsVulkan)
+{
+    level_catalog::Catalog cat;
+    CHECK(MakeCatalog(cat));
+    Stream s = BaseLighting();
+    s.lights.push_back(Spot(5.0f, -3.0f, 20.0f));
+    for (uint32_t edge : {256u, 512u, 2048u})
+    {
+        auto local = ActiveStream(s, {1.047f}, edge);
+        local.cookie = MakeCookie();
+        CHECK(!Valid(local, s, cat));
+        local.sizes = {3072, 2048, 256};
+        CHECK(Valid(local, s, cat));
+        local.sizes.array = 1536;
+        CHECK(Valid(local, s, cat) == (edge <= 1536));
+        local.sizes.array = 4096;
+        CHECK(!Valid(local, s, cat));
+        local.sizes = {0, 2048, 256};
+        CHECK(!Valid(local, s, cat));
+    }
+    level_local::Stream empty{};
+    empty.sizes = {2048, 1536, 256};
+    CHECK(!Valid(empty, s, cat));
+}
+
+// OGSR tile bounds accept the cordon edge range and reject out-of-range tiles; bad option sets are invalid.
+VK_TEST(LevelLocal, OgsrTileBoundsAcceptCordonEdgeAndRejectOutOfRangeTiles)
+{
+    level_catalog::Catalog cat;
+    CHECK(MakeCatalog(cat));
+    Stream s = BaseLighting();
+    s.lights.push_back(Spot(5.0f, -3.0f, 20.0f));
+    const auto sizes = level_local::Sizes::fromOgsr(3072, 128, 1280);
+    CHECK(sizes.valid());
+    CHECK_EQ(sizes.atlas, 3072u);
+    CHECK_EQ(sizes.array, 1280u);
+    CHECK_EQ(sizes.minimum, 128u);
+
+    for (uint32_t edge : {127u, 128u, 384u, 1280u, 1281u})
+    {
+        auto local = ActiveStream(s, {1.047f}, edge);
+        local.cookie = MakeCookie();
+        local.sizes = sizes;
+        CHECK(Valid(local, s, cat) == (edge >= 128u && edge <= 1280u));
+    }
+
+    const auto changed = level_local::Sizes::fromOgsr(2560, 400, 1800);
+    CHECK(changed.valid());
+    CHECK(!changed.accepts(384));
+    CHECK(changed.accepts(1800));
+    CHECK(!changed.accepts(1801));
+    CHECK(!level_local::Sizes::fromOgsr(2560, 128, 2049).valid());
+    CHECK(!level_local::Sizes::fromOgsr(2560, 127, 1280).valid());
+}
+
+// The cap is 80 volumes; the cookie mask follows it.
+// Eighty volumes validate with bit 70 set; neighbouring bits and an 81st volume fail.
+VK_TEST(LevelLocal, EightyVolumesCookieBit70)
+{
+    level_catalog::Catalog cat;
+    CHECK(MakeCatalog(cat));
+    Stream many = BaseLighting();
+    for (int i = 0; i < 80; ++i)
+        many.lights.push_back(Spot(1.0f + static_cast<float>(i), -3.0f, 20.0f));
+    std::vector<float> cones(80, 1.047f);
+    level_local::Stream local = ActiveStream(many, cones, 1024);
+    local.cookie = MakeCookie();
+    local.cookie2 = MakeCookie2();
+    local.cookie2Mask.set(70);
+    CHECK_EQ(local.volumes.size(), static_cast<size_t>(80));
+    CHECK(Valid(local, many, cat));
+    CHECK(level_local::secondCookie(local.cookie2Mask, 70));
+    CHECK(!level_local::secondCookie(local.cookie2Mask, 6));
+    CHECK(!level_local::secondCookie(local.cookie2Mask, 80));
+    CHECK_EQ(level_local::maskLow(local.cookie2Mask), 0ULL);
+    CHECK_EQ(level_local::maskHigh(local.cookie2Mask), 1ULL << 6);
+    local.volumes.push_back(local.volumes.back());
+    CHECK(!Valid(local, many, cat));
 }
 #endif

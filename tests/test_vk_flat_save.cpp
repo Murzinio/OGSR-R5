@@ -71,7 +71,7 @@ level_ui::Frame frameOf(std::vector<level_ui::Draw> draws)
 } // namespace
 
 // Forgetting a preview frees its bytes but a live draw keeps the image; re-forgetting changes nothing.
-TEST(VkFlatSave, ForgetOnlyOverwrittenPreviewWhileDrawRetainsImage)
+VK_TEST(VkFlatSave, ForgetOnlyOverwrittenPreviewWhileDrawRetainsImage)
 {
     auto preview = std::make_shared<level_ui::Image>();
     preview->rgba.resize(16);
@@ -91,7 +91,7 @@ TEST(VkFlatSave, ForgetOnlyOverwrittenPreviewWhileDrawRetainsImage)
 }
 
 // Windows, drive-relative and UNC .dds paths are accepted.
-TEST(VkFlatSave, AcceptsRealisticSavePaths)
+VK_TEST(VkFlatSave, AcceptsRealisticSavePaths)
 {
     CHECK(vk_flat_save::validPath(kSave));
     CHECK(vk_flat_save::validPath("D:/saves/a.DDS"));
@@ -99,7 +99,7 @@ TEST(VkFlatSave, AcceptsRealisticSavePaths)
 }
 
 // Relative, drive-relative, wrong-extension, empty-name, parent, stream, wildcard, control-char, device-namespace and overlong paths all refuse.
-TEST(VkFlatSave, RejectsUnsafePaths)
+VK_TEST(VkFlatSave, RejectsUnsafePaths)
 {
     CHECK(!vk_flat_save::validPath(""));
     CHECK(!vk_flat_save::validPath("slot.dds"));                  // relative
@@ -116,7 +116,7 @@ TEST(VkFlatSave, RejectsUnsafePaths)
 }
 
 // The queue takes one request (duplicates rejected), hands it out once, then accepts a later save.
-TEST(VkFlatSave, QueueIsOneShotAndRejectsDuplicates)
+VK_TEST(VkFlatSave, QueueIsOneShotAndRejectsDuplicates)
 {
     vk_flat_save::Queue q;
     std::string out;
@@ -136,7 +136,7 @@ TEST(VkFlatSave, QueueIsOneShotAndRejectsDuplicates)
 }
 
 // Null and relative paths are invalid and queue nothing.
-TEST(VkFlatSave, InvalidRequestDoesNotQueue)
+VK_TEST(VkFlatSave, InvalidRequestDoesNotQueue)
 {
     vk_flat_save::Queue q;
     CHECK(q.request(nullptr) == vk_flat_save::Request::Invalid);
@@ -146,7 +146,7 @@ TEST(VkFlatSave, InvalidRequestDoesNotQueue)
 }
 
 // Zero/oversized extents fail; 1080p gives the byte count; the opaque copy forces alpha to 0xFF without touching the source, and archive 398 is d398.rgba.
-TEST(VkFlatSave, SourceExtentAndOpaqueCopy)
+VK_TEST(VkFlatSave, SourceExtentAndOpaqueCopy)
 {
     size_t bytes = 99;
     CHECK(!vk_flat_save::sourceBytes(0, 10, bytes));
@@ -165,7 +165,7 @@ TEST(VkFlatSave, SourceExtentAndOpaqueCopy)
 }
 
 // The first captured frame logs even when still registered; 3 transitions then cap at 3 transitions and 4 logs.
-TEST(VkFlatDiag, LogsFirstCapturedFrameEvenWhenRegistered)
+VK_TEST(VkFlatDiag, LogsFirstCapturedFrameEvenWhenRegistered)
 {
     vk_flat_diag::Tracker t;
     CHECK(t.observe(true));   // first captured frame (loading screen still registered): logs
@@ -181,7 +181,7 @@ TEST(VkFlatDiag, LogsFirstCapturedFrameEvenWhenRegistered)
 }
 
 // A typical alternating save sequence logs all four frames.
-TEST(VkFlatDiag, TypicalSaveSequenceLogsAllFour)
+VK_TEST(VkFlatDiag, TypicalSaveSequenceLogsAllFour)
 {
     vk_flat_diag::Tracker t;
     CHECK(t.observe(true));
@@ -193,7 +193,7 @@ TEST(VkFlatDiag, TypicalSaveSequenceLogsAllFour)
 }
 
 // An already-unregistered first frame still logs once; 20 alternating observes add 3 more for 4 total.
-TEST(VkFlatDiag, WarmBaselineLogsOnceAndIsBounded)
+VK_TEST(VkFlatDiag, WarmBaselineLogsOnceAndIsBounded)
 {
     vk_flat_diag::Tracker t;
     CHECK(t.observe(false)); // first captured frame is already unregistered
@@ -206,7 +206,7 @@ TEST(VkFlatDiag, WarmBaselineLogsOnceAndIsBounded)
 }
 
 // Reference rows carry ordinal, frame digest, name and image hashes; reticles hash zero; repeats reproduce; 130 draws cap at 128 rows; empty frames give zero rows.
-TEST(VkFlatDiag, RowsMatchReceiptAndStayBounded)
+VK_TEST(VkFlatDiag, RowsMatchReceiptAndStayBounded)
 {
     const level_ui::Frame one = frameOf({artwork("ui\\a", 7)});
     std::vector<vk_flat_diag::Row> rows;
@@ -248,7 +248,7 @@ TEST(VkFlatDiag, RowsMatchReceiptAndStayBounded)
 }
 
 // An incomplete selection needs a requested archive with draws remaining and no prior failure report.
-TEST(VkFlatDiag, IncompleteSelectionNeedsARequestedArchive)
+VK_TEST(VkFlatDiag, IncompleteSelectionNeedsARequestedArchive)
 {
     using vk_flat_diag::incompleteSelection;
     CHECK(incompleteSelection(false, true, 0, 3));

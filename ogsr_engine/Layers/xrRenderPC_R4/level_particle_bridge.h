@@ -11,8 +11,12 @@
 #include <cstdint>
 #include <cstring>
 #include <memory>
+#include <string>
+#include <unordered_set>
 #include <vector>
 
+#include "../../Include/level_backend.h"
+#include "../../xr_3da/xr_object.h" // section name of a skipped distortion object
 #include "../../Include/level_particles.h"
 #include "../xrRender/FVF.h"
 #include "../xrRender/ParticleEffect.h"
@@ -154,6 +158,51 @@ inline bool depthForParticle(const SPass& pass)
         desc.DepthWriteMask == D3D_DEPTH_WRITE_MASK_ZERO;
 }
 
+// True when the sprite texture uses clamped addressing.
+inline bool clampedSprite(const SPass& pass)
+{
+    const ref_constant constant = pass.constants._get() ? pass.constants->get("smp_base") : ref_constant{};
+    if (!constant || !pass.state._get())
+        return false;
+    const int slot = static_cast<int>(constant->samp.index) - static_cast<int>(CTexture::rstPixel);
+    if (slot < 0 || slot >= D3D_COMMONSHADER_SAMPLER_SLOT_COUNT)
+        return false;
+    D3D_SAMPLER_DESC samplers[D3D_COMMONSHADER_SAMPLER_SLOT_COUNT];
+    bool used[D3D_COMMONSHADER_SAMPLER_SLOT_COUNT]{};
+    for (auto& desc : samplers)
+        dx10StateUtils::ResetDescription(desc);
+    pass.state->state_code.UpdateDesc(samplers, used, CTexture::rstPixel);
+    return used[slot] && level_preview::particleSpriteClamped(samplers[slot].AddressU, samplers[slot].AddressV);
+}
+
+// Named report only: the draw is still captured. The module draws the clamp.
+inline void reportClampedSprite(const SPass& pass, const char* effect)
+{
+    if (level_backend::collecting() || !clampedSprite(pass))
+        return;
+    static level_preview::Reports reports;
+    const char* source = effect ? effect : "-";
+    if (const auto count = reports.sample("particle", "particle_clamp_unsupported",
+            pass.vs->cName.c_str(), pass.ps->cName.c_str(), source))
+        Msg("N7APPROX %u particle particle_clamp_unsupported %s %s bucket=%u source=%.80s", Device.dwFrame,
+            pass.vs->cName.c_str(), pass.ps->cName.c_str(), count, source);
+}
+
+// Distortion materials are N8 (named gap), so each object left out is named once
+// by its section (render thread only, bounded): the transparent walk calls this
+// after an unknown pair was omitted (interactive only), the colour walk below for
+// a distortion artefact's priority-1 pass (electra4, models\xdistortcolor). Author: Claude Sonnet 5.6 (claude-sonnet-5-6, Claude Code).
+inline void distortionNotDrawn(IRenderable* owner, const char* vsn)
+{
+    if (!level_backend::vulkan() || std::strncmp(vsn, "model_distort", 13) != 0)
+        return;
+    const CObject* object = owner ? smart_cast<CObject*>(owner) : nullptr;
+    const char* name = object && object->cNameSect().c_str() ? object->cNameSect().c_str() : vsn;
+    static std::unordered_set<std::string> seen;
+    if (seen.size() < 64u && seen.emplace(name).second)
+        Msg("R5VK collect NOT DRAWN %.64s", name);
+}
+
 // Expands one accepted sprite effect into the particle stream.
 inline void considerParticle(
     level_particles::Stream& stream,
@@ -199,8 +248,9 @@ inline void considerParticle(
     }
     if (effect->m_Def == nullptr || !effect->m_Def->m_Flags.is(PS::CPEDef::dfSprite))
         return;
+    // The Vulkan module draws HUD and culled particles.
     const bool hud = effect->GetHudMode() != FALSE;
-    if (hud && !r5_audit::nativeOnlyRequested())
+    if (hud && !level_backend::vulkan() && !r5_audit::nativeOnlyRequested())
     {
         // visitOrdinal still consumes this slot. Never use the world projection for a HUD sprite.
         level_preview::unsupported(level_preview::Issue::Projection, "particle", "particle_hud_unsupported", failRow);
@@ -292,6 +342,7 @@ inline void considerParticle(
         return;
     }
 
+    reportClampedSprite(*pass, effect->m_Def->Name());
     std::vector<FVF::LIT> source(static_cast<size_t>(count) * 4u);
     ParticleRenderStream(*effect, particles, source.data(), 0, count);
 
@@ -299,12 +350,22 @@ inline void considerParticle(
     draw.phase = phase;
     draw.blend = blend;
     // Same choice as CParticleEffect::Render.
-    if (effect->m_Def->m_Flags.is(PS::CPEDef::dfCulling))
+    if (!level_backend::vulkan() && effect->m_Def->m_Flags.is(PS::CPEDef::dfCulling))
         draw.cull = effect->m_Def->m_Flags.is(PS::CPEDef::dfCullCCW)
             ? level_particles::Cull::Back : level_particles::Cull::Front;
     draw.ordinal = ordinal;
     draw.image = image;
-    if (hud)
+    if (level_backend::vulkan())
+    {
+        draw.state = level_particles::drawState(effect->m_Def->m_Flags.is(PS::CPEDef::dfCulling),
+            effect->m_Def->m_Flags.is(PS::CPEDef::dfCullCCW), clampedSprite(*pass), effect->GetHudMode());
+        if (effect->GetHudMode() && !stream.vkHudViewProjection)
+        {
+            auto& matrix = stream.vkHudViewProjection.emplace();
+            std::memcpy(matrix.data(), &Device.mFullTransform_hud2, sizeof(float) * 16);
+        }
+    }
+    else if (hud)
     {
         // Same matrix as R4: CHUDTransformHelper::SetHUDMode with hud_zero_pos false.
         static_assert(sizeof(stream.hudViewProjection) == sizeof(Fmatrix), "Fmatrix size mismatch");
@@ -373,8 +434,12 @@ inline void harvest(R_dsgraph_structure& dsgraph, level_live_bridge::SunInput& o
                 failRow("particle_additive_group_invalid");
                 return;
             }
+            const SPass* drawPass = group.first;
+            const char* vsn = drawPass && drawPass->vs._get() ? drawPass->vs->cName.c_str() : nullptr;
             for (const auto& item : *group.second.items)
             {
+                if (level_backend::vulkan() && vsn && item.pVisual && item.pVisual->Type != MT_PARTICLE_EFFECT)
+                    distortionNotDrawn(item.pObject, vsn);
                 visitOrdinal(ordinal, [&] {
                     considerParticle(out.particles, level_particles::Phase::Additive,
                         ordinal, group.first, item.pVisual, totalQuads);

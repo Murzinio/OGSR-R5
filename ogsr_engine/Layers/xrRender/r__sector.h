@@ -143,6 +143,8 @@ public:
     void traverse(IRender_Sector* start, CFrustum& F, const Fvector& vBase, const Fmatrix& mXFORM, const u32 options);
 
     void fade_render(CBackend& cmd_list);
+    // Counts faded portals in the current traversal so native collection can detect that unsupported case.
+    size_t faded_count() const { return f_portals.size(); }
 
 #ifdef DEBUG
     void dbg_draw();

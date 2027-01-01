@@ -17,6 +17,10 @@
 #include "missile.h"
 #include "inventory.h"
 #include "stalker_animation_manager_impl.h"
+#include "ImmersionReplay.h"
+#include "../Include/immersion_sim_clock.h"
+#include "../Include/vk_reference_pose.h"
+#include "../xr_3da/vk_startup.h"
 
 const float right_forward_angle = PI_DIV_4;
 const float left_forward_angle = PI_DIV_4;
@@ -209,7 +213,16 @@ MotionID CStalkerAnimationManager::legs_no_move_animation()
     {
         m_no_move_actual = true;
         if (m_crouch_state_config == -1)
-            m_crouch_state = ::Random.randI(2);
+        {
+            // The normal draw always happens so other ::Random consumers see the same stream.
+            const int drawn = ::Random.randI(2);
+            // Matched pose controls use a stable crouch choice keyed by object and replay tick.
+            const bool pose_active = vk_reference_pose::Active(ImmersionReplay::ReferenceActive(), vk_startup::options.matchedRigidControl(),
+                                                               vk_startup::options.rigid, vk_startup::options.mode == vk_startup::Mode::r4) ||
+                (ImmersionReplay::ReferenceActive() && vk_startup::options.pinsReferencePose());
+            m_crouch_state = vk_reference_pose::ResolveCrouchState(m_crouch_state_config, drawn, pose_active, immersion_sim::Seed, object().ID(),
+                ImmersionReplay::ReferenceActive() ? ImmersionReplay::ReferenceTick() : Device.dwFrame);
+        }
         else
             m_crouch_state = m_crouch_state_config;
     }

@@ -1,3 +1,4 @@
+// Old Vulkan drawing route removed here by Claude Sonnet 5.6 (claude-sonnet-5-6), 1 January 2027.
 #include "stdafx.h"
 // Collection backend boundary: gpt-6.2-sol.
 #include "../../Include/level_backend.h"
@@ -30,6 +31,10 @@
 #include "r4_attachment.h"
 #include "r4_twin.h"
 #include "r4_density.h"
+#include "../../xr_3da/vk_startup.h"
+#include "../../xrGame/ImmersionReplay.h"
+// N7 M1 -level_light_inputs beginView/ExportLights/cancel wiring on both diagnostic paths by Mistral Vibe (mistral-large-4-0), 14 December 2026;
+// matched R4 premature cancel removal by Gemini 4 Hydrogen (Medium), 14 December 2026.
 #include "r4_pass_inventory_frame.h"
 #include "../../xr_3da/igame_persistent.h"
 #include "../xrRender/FBasicVisual.h"
@@ -39,6 +44,8 @@
 #include "../xrRender/QueryHelper.h"
 
 #include "FidelityFX/host/ffx_fsr3.h"
+
+#include "r4_draw_counts.h"
 
 IC bool pred_sp_sort(ISpatial* _1, ISpatial* _2)
 {
@@ -312,6 +319,13 @@ void CRender::main_pass_dynamic(R_dsgraph_structure& dsgraph, bool fill_lights)
 
 void CRender::Render()
 {
+    // Vulkan collects its CPU scene on its own path (level_collect_render.cpp).
+    if (level_backend::vulkan())
+    {
+        RenderCollect();
+        return;
+    }
+
     const r5_audit::ViewScope auditView(m_bRenderingPipScope ? r5_audit::View::Pip : r5_audit::View::Main);
     struct VisFlush // every exit of a rendered view writes its -r5_vis_digest lines
     {
@@ -687,6 +701,10 @@ void CRender::Render()
             PIX_EVENT(DEFER_PART0_SPLIT);
             r_main.ensure_calculate_static();
             r_main.wait_static();
+            // Vulkan's reference replay control only: the walk changes muzzle lights that the
+            // export task copies, so finish the export first.
+            if (vk_startup::options.pinsReferencePose() && ImmersionReplay::ReferenceActive() && light_waiter.valid())
+                light_waiter.wait();
             r_main.calculate_dynamic();
             // Opaque control settles the dynamic list BEFORE the static graph
             // (native live order); the full control waits after it instead.
@@ -841,6 +859,8 @@ void CRender::Render()
             copy_scene_depth(Target->rt_tempzb);
         }
 
+        r4counts::list(r4counts::List::hud, dsgraph.mapHUD, dsgraph.context_id);
+        r4counts::list(r4counts::List::scopeHud, dsgraph.mapScopeHUD, dsgraph.context_id);
         dsgraph.r_dsgraph_render_hud();
 
         // Snapshot scene+HUD depth for DOF. Same enable check as phase_dof.
@@ -899,18 +919,30 @@ void CRender::Render()
         cmd_list.set_CullMode(CULL_CCW);
         cmd_list.set_ColorWriteEnable();
 
+        r4counts::list(r4counts::List::emissive, dsgraph.mapEmissive, dsgraph.context_id);
+        r4counts::list(r4counts::List::hudEmissiveList, dsgraph.mapHUDEmissive, dsgraph.context_id);
+
+        // -r4_no_emissive: same targets and clears, no emissive draws.
+        const bool noEmissive = vk_startup::options.r4NoEmissive;
         if (ps_r2_ls_flags.test(R2FLAG_SSFX_BLOOM))
         {
-            dsgraph.r_dsgraph_render_emissive(false);
+            if (!noEmissive)
+                dsgraph.r_dsgraph_render_emissive(false);
 
             // Render Emissive on `rt_ssfx_bloom_emissive`
             cmd_list.ClearRT(Target->rt_ssfx_bloom_emissive->pRT, {}); // black
             Target->u_setrt(cmd_list, Target->rt_ssfx_bloom_emissive, nullptr, nullptr, nullptr, Target->rt_Base_Depth->pZRT[cmd_list.context_id]);
-            dsgraph.r_dsgraph_render_emissive(true);
+            if (!noEmissive)
+                dsgraph.r_dsgraph_render_emissive(true);
         }
-        else
+        else if (!noEmissive)
         {
             dsgraph.r_dsgraph_render_emissive(true);
+        }
+        if (noEmissive)
+        {
+            dsgraph.mapEmissive.clear();
+            dsgraph.mapHUDEmissive.clear();
         }
     }
 
@@ -1006,7 +1038,11 @@ void CRender::render_forward()
             }
         }
 
+        r4counts::forwardGraph(dsgraph);
+        r4counts::list(r4counts::List::sorted, dsgraph.mapSorted, dsgraph.context_id);
+        r4counts::list(r4counts::List::hudSorted, dsgraph.mapHUDSorted, dsgraph.context_id);
         dsgraph.r_dsgraph_render_graph(1); // normal level, secondary priority
+        r4counts::add(r4counts::fadedPortals, static_cast<unsigned>(dsgraph.PortalTraverser.faded_count()));
         dsgraph.PortalTraverser.fade_render(cmd_list); // faded-portals
         dsgraph.r_dsgraph_render_sorted(); // strict-sorted geoms
     }

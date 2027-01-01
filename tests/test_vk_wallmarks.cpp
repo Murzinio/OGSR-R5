@@ -12,7 +12,7 @@
 using namespace wallmark_fixture;
 
 // The fixture scene passes the module's own wallmark frame check; the failure token prints for diagnosis.
-TEST(VkWallmarks, FrameDataIsLegal)
+VK_TEST(VkWallmarks, FrameDataIsLegal)
 {
     Scene scene;
     build(scene);
@@ -26,7 +26,7 @@ TEST(VkWallmarks, FrameDataIsLegal)
 }
 
 // Over 2000 pixels changed within the unscored budget; the unplanted albedo differs by nothing and every control moves past its minimum.
-TEST(VkWallmarks, ExpectedAndPlantedFaults)
+VK_TEST(VkWallmarks, ExpectedAndPlantedFaults)
 {
     Tolerance t;
     CHECK(load(g_repoRoot + "/tools/renderer_research/nativevk/offscreen/passes/wallmarks_tolerance.txt", t));

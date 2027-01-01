@@ -1,6 +1,9 @@
 // SkeletonX.h: interface for the CSkeletonX class.
 //
 //////////////////////////////////////////////////////////////////////
+// N6.1 accessors/hooks by Claude Sonnet 5.5 (Anthropic, claude-sonnet-5-5), 14 December 2026, ported from DX12 N6 M1 06b78850d.
+// N6.2 skin accessors and replica handle by Claude Sonnet 5.5 (Anthropic, claude-sonnet-5-5), 14 December 2026, ported from DX12 N6 M2 070a99a90.
+// N7 M1 retainRigidVertices1W() ownership accessor ported from DX12 fcef15e26 by Mistral Vibe (mistral-large-4-0), 14 December 2026.
 #pragma once
 
 #include "SkeletonCustom.h"
@@ -40,6 +43,7 @@ protected:
     u16 RenderMode{};
     u16 ChildIDX;
 
+    // _Render kill-switch, written by set_simple_visible.
     bool visible = true;
 
     // render-mode specifics
@@ -90,14 +94,15 @@ public:
     virtual void FillVertices(const Fmatrix& view, CSkeletonWallmark& wm, const Fvector& normal, float size, u16 bone_id) = 0;
 
 
-    // -level_rigid identity. Read-only, no side effects; published for
+    // -level_rigid (DX12) and -vk_rigid / -r4_rigid identity (ported from DX12 N6 M1 06b78850d).
+    // Read-only, no side effects; published for
     // the independent R4 observer before the producer exists. rigidBone() is
     // meaningful only for RM_SINGLE and returns 0 otherwise, so a caller can
     // never read the overlapping skinning cache fields through it.
     bool rigidSingle() const { return RenderMode == RM_SINGLE; }
     u32 rigidChild() const { return ChildIDX; }
     u32 rigidBone() const { return RenderMode == RM_SINGLE ? RMS_boneid : 0; }
-    // CPU replicas for the -level_rigid producer: the whole loaded
+    // CPU replicas for the rigid producers: the whole loaded
     // local-space single-bone vertex block (position and normal live in the
     // records) and the whole u16 index replica built by _DuplicateIndices.
     // The reported sizes are the replica sizes the producer must match against
@@ -111,15 +116,16 @@ public:
     // freed replica.
     ref_smem<vertBoned1W> retainRigidVertices1W() const { return Vertices1W; }
     const u16* rigidIndices(u32& count) { count = m_Indices.size(); return *m_Indices; }
-    // -level_sun model shadow producer ownership: retains (copies
+    // -level_sun model shadow and -r4_skin producer ownership: retains (copies
     // the reference-counted handle, never the raw pointer) the same whole
-    // u16 index replica rigidIndices reports, so the immutable shadow mesh
+    // u16 index replica rigidIndices reports, so the immutable shadow or skin mesh
     // cache can never outlive - or alias the address of - a freed replica.
     ref_smem<u16> retainRigidIndices() const { return m_Indices; }
     CKinematics* rigidParent() const { return Parent; }
 
-    // -level_skin identity, published before the skin producer exists so
-    // the independent R4 observer can compile against the frozen interface.
+    // -level_skin and -vk_skin / -r4_skin identity and CPU replica handle
+    // (DX12 N6 M2 070a99a90, DeepSeek V4.1 Flash 1017 and Muse Spark 1.3).
+    // Published for the skin producers and the independent R4 observer.
     // skinInfluences() is the joint slot count per vertex (1..4) only for the
     // hardware multibone modes RM_SKINNING_1B..4B; every other render mode -
     // RM_SINGLE and the software fallback included - reports zero, so a caller
@@ -140,7 +146,7 @@ public:
     }
     u32 skinBones() const { return skinInfluences() != 0 ? RMS_bonecount : 0; }
 
-    // CPU replica handle for the -level_skin producer. One call retains
+    // CPU replica handle for the skin producers. One call retains
     // the reference-counted shared-memory blocks this part was loaded from, so
     // a producer cache that keeps the handle can never confuse a freed
     // replica's address with a later, unrelated block: real ownership instead
@@ -165,14 +171,18 @@ public:
         ref_smem<u16> holdIndices;
     };
     bool skinReplica(SSkinReplica& out);
+    // True when the drawn bone, or any influencing bone, is visible on the parent kinematics.
     bool has_visible_bones();
 
     // the vertices' box in the pose the bones have now (skinned on the CPU from the vertex copy, model space): vertices of a hidden bone or of
     // one flagged in skip_bones left out. 3D models in UI frame still icons by it (an idle motion moves the mesh off its bind-pose box)
     void AddPosedBox(Fbox& box, const xr_vector<bool>* skip_bones);
 
+	// Sets whether _Render draws this part.
 	ICF void set_simple_visible(bool val) { visible = val; }
+    // True when _Render draws this part.
     ICF bool get_simple_visible() const { return visible; }
+    // True when the bone drives this part: the single bone id for RM_SINGLE, the first listed influence otherwise.
     ICF bool uses_bone(u16 bone_id) const
     {
         if (RM_SINGLE == RenderMode)

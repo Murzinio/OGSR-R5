@@ -243,7 +243,7 @@ void expectReject(Tweak tweak, const char* needle = nullptr) {
 }
 
 // Three draws in source order (terrain 1, buildings 2, structural 2, unsupported 14); exact stride/base/counts/indices per draw; the level is not mutated.
-TEST(VkStaticDraws, SelectsOpaqueStaticInSourceOrderAndAccountsEveryVisual) {
+VK_TEST(VkStaticDraws, SelectsOpaqueStaticInSourceOrderAndAccountsEveryVisual) {
     Fixture f;
     const Level before = f.L;
     Selection out;
@@ -290,7 +290,7 @@ TEST(VkStaticDraws, SelectsOpaqueStaticInSourceOrderAndAccountsEveryVisual) {
 }
 
 // A cutout reclassification drops one draw and keeps ordinals dense in source order.
-TEST(VkStaticDraws, SkippedVisualsKeepSourceOrderAndOrdinalsDense) {
+VK_TEST(VkStaticDraws, SkippedVisualsKeepSourceOrderAndOrdinalsDense) {
     Fixture f;
     f.L.visuals[1].shaderId = 4; // Cordon terrain visual becomes cutout: unsupported
     Selection out;
@@ -308,7 +308,7 @@ TEST(VkStaticDraws, SkippedVisualsKeepSourceOrderAndOrdinalsDense) {
 }
 
 // A valid non-POSITION0 layout is unsupported, not fatal.
-TEST(VkStaticDraws, ValidButIncompatibleLayoutsAreUnsupportedNotFatal) {
+VK_TEST(VkStaticDraws, ValidButIncompatibleLayoutsAreUnsupportedNotFatal) {
     Fixture f;
     f.L.visuals[1].normal.ref.vbId = 1; // Cordon terrain on a valid non-POSITION0 layout
     Selection out;
@@ -324,7 +324,7 @@ TEST(VkStaticDraws, ValidButIncompatibleLayoutsAreUnsupportedNotFatal) {
 }
 
 // An empty level fails and zeroes the output, including preset counters.
-TEST(VkStaticDraws, EmptyLevelFailsClosed) {
+VK_TEST(VkStaticDraws, EmptyLevelFailsClosed) {
     Level empty;
     Selection out;
     out.unsupported = 3;
@@ -336,14 +336,14 @@ TEST(VkStaticDraws, EmptyLevelFailsClosed) {
 }
 
 // Bad visual id, out-of-range type and unknown shader each fail with their token.
-TEST(VkStaticDraws, RejectsVisualIdentityAndMaterialIds) {
+VK_TEST(VkStaticDraws, RejectsVisualIdentityAndMaterialIds) {
     expectReject([](Level& L) { L.visuals[1].id = 99; }, "source position");
     expectReject([](Level& L) { L.visuals[1].type = level_reader::kTypeMax + 1u; }, "invalid visual type");
     expectReject([](Level& L) { L.visuals[1].shaderId = 999; }, "shader id");
 }
 
 // Bad VB/IB ids, overflowing vertex/index bases, zero/non-triangular counts each fail with their token.
-TEST(VkStaticDraws, RejectsBufferIdsAndRanges) {
+VK_TEST(VkStaticDraws, RejectsBufferIdsAndRanges) {
     expectReject([](Level& L) { L.visuals[0].normal.ref.vbId = 9; }, "vertex buffer id");
     expectReject([](Level& L) { L.visuals[0].normal.ref.ibId = 9; }, "index buffer id");
     expectReject([](Level& L) { L.visuals[0].normal.ref.vBase = 12; }, "vertex range");
@@ -356,13 +356,13 @@ TEST(VkStaticDraws, RejectsBufferIdsAndRanges) {
 }
 
 // A local index at or past vCount fails naming "local index".
-TEST(VkStaticDraws, RejectsLocalIndexOutsideVisualRange) {
+VK_TEST(VkStaticDraws, RejectsLocalIndexOutsideVisualRange) {
     // Visual 0 draws indices [3, 9), and its local indices must be < vCount == 6.
     expectReject([](Level& L) { L.normalIbs[0].indices[4] = 6; }, "local index");
 }
 
 // Short/long buffers, element overfill, non-contiguous offsets, unknown type/usage, nonzero stream and stride mismatch each fail with their token.
-TEST(VkStaticDraws, RejectsInconsistentBuffersAndLayouts) {
+VK_TEST(VkStaticDraws, RejectsInconsistentBuffersAndLayouts) {
     expectReject([](Level& L) { L.normalVbs[0].bytes.pop_back(); }, "vertex buffer size");
     expectReject([](Level& L) { L.normalIbs[0].indexCount = 19; }, "index buffer size");
     expectReject([](Level& L) { L.normalVbs[0].elements.resize(level_geometry::maxElements + 1u); },
@@ -375,7 +375,7 @@ TEST(VkStaticDraws, RejectsInconsistentBuffersAndLayouts) {
 }
 
 // A corrupt last visual fails the whole selection with cleared output, naming "visual 2".
-TEST(VkStaticDraws, LateFailureClearsWholeOutput) {
+VK_TEST(VkStaticDraws, LateFailureClearsWholeOutput) {
     Fixture f;
     f.L.visuals[2].normal.ref.ibId = 7; // corrupt the last selected visual
     Selection out;

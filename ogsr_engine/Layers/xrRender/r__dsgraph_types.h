@@ -116,7 +116,8 @@ public:
     mapMatrixDirect* items{};
     // Rigid reference ordering only: stable first-insertion ordinal of
     // this pass entry in its current map (map.size()-1 at creation). Read by
-    // the rigid+reference dynamic traversal, unused by every other mode.
+    // the rigid+reference dynamic traversal (DX12) and the collection walk
+    // under a reference replay (Vulkan), unused by every other mode.
     u32 refOrder{};
 
     mapMatrixItems() { items = xr_new<mapMatrixDirect>(); }

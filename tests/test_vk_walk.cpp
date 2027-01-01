@@ -10,7 +10,7 @@
 // Walk telemetry formatting and finiteness: finite samples format the canonical VKWALK row; missing actors, NaN and negative ranges fail finite with none-markers.
 
 // A finite sample formats the exact canonical VKWALK row byte for byte.
-TEST(VkWalk, FiniteSampleFormatsCanonicalRow)
+VK_TEST(VkWalk, FiniteSampleFormatsCanonicalRow)
 {
     vk_walk::Sample s{};
     s.dev = 42u;
@@ -39,7 +39,7 @@ TEST(VkWalk, FiniteSampleFormatsCanonicalRow)
 }
 
 // A missing actor, NaN coordinates and a negative range each fail finite and print none-markers.
-TEST(VkWalk, RejectsMissingActorAndNonFiniteCoordinates)
+VK_TEST(VkWalk, RejectsMissingActorAndNonFiniteCoordinates)
 {
     vk_walk::Sample s{};
     s.dev = 7u;

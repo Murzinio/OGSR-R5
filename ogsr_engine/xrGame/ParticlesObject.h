@@ -13,6 +13,9 @@ class CParticlesObject : public CPS_Instance
     // Last spawn or attachment position in world space, used to seed reference particle steps.
     Fvector m_refSpawnPos;
 
+    // Creation order, the stable iteration order of the reference-mode pass.
+    u32 m_order{};
+
     void Init(LPCSTR p_name, IRender_Sector::sector_id_t sector_id, BOOL bAutoRemove);
     void UpdateSpatial();
 
@@ -25,6 +28,8 @@ public:
     virtual void shedule_Update(u32 dt);
     virtual void renderable_Render(u32 context_id, IRenderable* root) override;
     void DoWork();
+    // Provides the creation ordinal used to step reference particles independently of allocation addresses.
+    u32 Order() const { return m_order; }
     virtual void PerformFrame() override;
 
     Fvector& Position();

@@ -8,6 +8,7 @@ param(
     [ValidatePattern('^[0-9a-fA-F]{64}$')][string]$ExpectedContentHash,
     [switch]$Execute
 )
+if ($Mode -eq 'cpu-detail') { throw 'Mode cpu-detail is retired: no engine code reads -r4_cpu or -r4_cpu_detail.' }
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 function Full([string]$path) { [IO.Path]::GetFullPath($path).TrimEnd('\') }
@@ -84,8 +85,9 @@ if ($matches.Count -ne 1 -or [regex]::Matches($text, $pattern).Count -ne 1) { th
 $inline = $encoding.GetBytes([regex]::Replace($text, $pattern, '${1}off'))
 $inlineHash = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($inline)).ToLowerInvariant()
 $order = '0s 0i 1a 1b 2b 2a 3a 3b 4b 4a 5a 5b'.Split(' ')
-$flags = if ($Mode -eq 'cpu-detail') { '-r4_cpu -r4_cpu_detail' } else { '' }
-$command = "-r4_stationary $flags -immersion_replay immersion_replay\r4_static.imr -start server(test/single/alife/load) client(localhost)"
+# The engine ignores diagnostic switches without -r5_diag, which also adds frame logging:
+# do not compare these timings with captures made without it.
+$command = "-r5_diag -r4_stationary -immersion_replay immersion_replay\r4_static.imr -start server(test/single/alife/load) client(localhost)"
 if (-not $Execute) {
     Write-Host "Dry run: output $outputPath; executable $($inputs[$engine]); content $contentHash; inline $inlineHash"
     foreach ($id in $order) { Write-Host "$id $command" }

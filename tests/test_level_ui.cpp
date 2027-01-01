@@ -795,7 +795,7 @@ TEST(LevelUi, DigestProperties)
 #if R5T_VULKAN
 // R11: anisotropy is asked for only with the device feature.
 // Sampler anisotropy follows the device feature: 16x on, 1x off.
-TEST(LevelUi, AnisotropyFollowsTheDeviceFeature)
+VK_TEST(LevelUi, AnisotropyFollowsTheDeviceFeature)
 {
     for (bool feature : {true, false})
     {

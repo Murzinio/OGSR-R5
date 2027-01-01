@@ -27,7 +27,7 @@ std::string engineSource(const char* file) // Read the named R4 source file for 
 }
 }
 
-TEST(LevelSequenceLoader, LiveBatchToDraw) // The deferred batch resolves the logical sequence and selects usable images as the frame advances.
+VK_TEST(LevelSequenceLoader, LiveBatchToDraw) // The deferred batch resolves the logical sequence and selects usable images as the frame advances.
 {
     const auto source = engineSource("level_texture_loader.h");
     CHECK(source.find("level_gloss_loader::load(") < source.find("beginBatch("));
@@ -65,7 +65,7 @@ TEST(LevelSequenceLoader, LiveBatchToDraw) // The deferred batch resolves the lo
     }
 }
 
-TEST(LevelSequenceLoader, AllCorruptWithoutBase) // When every sequence frame is corrupt and no base exists, stage only the placeholder and keep the animation table empty.
+VK_TEST(LevelSequenceLoader, AllCorruptWithoutBase) // When every sequence frame is corrupt and no base exists, stage only the placeholder and keep the animation table empty.
 {
     level_texture::Catalog cat;
     cat.names = {"fire"};
@@ -80,7 +80,7 @@ TEST(LevelSequenceLoader, AllCorruptWithoutBase) // When every sequence frame is
     CHECK(surf.animated.empty());
 }
 
-TEST(LevelSequenceLoader, RawFramesDoNotResolveLogicalSequences) // A raw frame lookup leaves logical sequence handling to the collector path.
+VK_TEST(LevelSequenceLoader, RawFramesDoNotResolveLogicalSequences) // A raw frame lookup leaves logical sequence handling to the collector path.
 {
     CHECK(engineSource("level_model_images.h").find("resolveLogical(") != std::string::npos);
     using namespace level_model_images;
@@ -115,7 +115,7 @@ TEST(LevelSequenceLoader, RawFramesDoNotResolveLogicalSequences) // A raw frame 
     }
 }
 
-TEST(LevelSequenceLoader, RejectWholeSetBeforeCommit) // Invalid sequence inputs fall back before a partial set can be committed.
+VK_TEST(LevelSequenceLoader, RejectWholeSetBeforeCommit) // Invalid sequence inputs fall back before a partial set can be committed.
 {
     using namespace level_model_images;
     for (int mode : {0, 1, 2}) {
@@ -140,7 +140,7 @@ TEST(LevelSequenceLoader, RejectWholeSetBeforeCommit) // Invalid sequence inputs
     }
 }
 
-TEST(LevelSequenceLoader, OnlyPlainImageDrawn) // The draw usage check reports the first unused sequence image when only the plain image was drawn.
+VK_TEST(LevelSequenceLoader, OnlyPlainImageDrawn) // The draw usage check reports the first unused sequence image when only the plain image was drawn.
 {
     const std::string_view names[]{"plain", "a@seq@fire", "b@seq@fire"};
     CHECK_EQ(level_model_surface::firstStrayImage(3, [&](size_t i) { return names[i]; },

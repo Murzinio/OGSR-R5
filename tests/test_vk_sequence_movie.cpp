@@ -33,7 +33,7 @@ using Player = vk_sequence_movie::Player<Movie>;
 } // namespace
 
 // Capture/start/sync/stop/release cycle: position tracks the sound clock, a silent non-looped item ends, release hands back the movie.
-TEST(vk_sequence_movie, starts_syncs_and_ends)
+VK_TEST(vk_sequence_movie, starts_syncs_and_ends)
 {
     Player player;
     Movie movie, menu;
@@ -63,7 +63,7 @@ TEST(vk_sequence_movie, starts_syncs_and_ends)
 }
 
 // A capture with no movie behind it releases cleanly with nothing outstanding.
-TEST(vk_sequence_movie, needs_a_movie_shader)
+VK_TEST(vk_sequence_movie, needs_a_movie_shader)
 {
     Player player;
     uint32_t item = player.capture();
@@ -74,7 +74,7 @@ TEST(vk_sequence_movie, needs_a_movie_shader)
 }
 
 // Clearing mid-play drops the movie (freed memory is never touched); replays on the dead handle stay silent.
-TEST(vk_sequence_movie, clear_during_play_leaves_no_movie)
+VK_TEST(vk_sequence_movie, clear_during_play_leaves_no_movie)
 {
     Player player;
     Movie movie;
@@ -96,7 +96,7 @@ TEST(vk_sequence_movie, clear_during_play_leaves_no_movie)
 }
 
 // A reloaded movie at the same address gets a new handle; the old number is dead.
-TEST(vk_sequence_movie, old_number_is_rejected_by_a_new_movie_at_the_same_address)
+VK_TEST(vk_sequence_movie, old_number_is_rejected_by_a_new_movie_at_the_same_address)
 {
     Player player;
     Movie movie;
@@ -114,7 +114,7 @@ TEST(vk_sequence_movie, old_number_is_rejected_by_a_new_movie_at_the_same_addres
 }
 
 // Two finished videos both reload; a third take finds nothing left.
-TEST(vk_sequence_movie, two_finished_videos_are_both_reloaded)
+VK_TEST(vk_sequence_movie, two_finished_videos_are_both_reloaded)
 {
     Player player;
     Movie first, second;

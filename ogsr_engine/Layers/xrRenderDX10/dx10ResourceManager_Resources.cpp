@@ -1,4 +1,5 @@
 #include "stdafx.h"
+#include "../../../tools/vulkan_research/proof.h"
 
 #include "../../xr_3da/render.h"
 
@@ -169,6 +170,7 @@ SVS* CResourceManager::_CreateVS(LPCSTR _name)
             Flags |= D3DCOMPILE_SKIP_OPTIMIZATION;
         }
 
+        if (vkproof::active()) vkproof::source(cname);
         HRESULT const _hr = RImplementation.shader_compile(name, reinterpret_cast<DWORD const*>(strbuf.data()), static_cast<UINT>(strbuf.size()), c_entry, c_target, Flags, (void*&)_vs);
 
         FS.r_close(file);
@@ -182,6 +184,7 @@ SVS* CResourceManager::_CreateVS(LPCSTR _name)
 }
 void CResourceManager::_DeleteVS(const SVS* vs)
 {
+    if (vkproof::active()) vkproof::forget(vs);
     if (0 == (vs->dwFlags & xr_resource_flagged::RF_REGISTERED))
         return;
 
@@ -266,6 +269,7 @@ SPS* CResourceManager::_CreatePS(LPCSTR _name)
             Flags |= D3DCOMPILE_SKIP_OPTIMIZATION;
         }
 
+        if (vkproof::active()) vkproof::source(cname);
         HRESULT const _hr = RImplementation.shader_compile(name, reinterpret_cast<DWORD const*>(strbuf.data()), static_cast<UINT>(strbuf.size()), c_entry, c_target, Flags, (void*&)_ps);
 
         FS.r_close(file);
@@ -279,6 +283,7 @@ SPS* CResourceManager::_CreatePS(LPCSTR _name)
 }
 void CResourceManager::_DeletePS(const SPS* ps)
 {
+    if (vkproof::active()) vkproof::forget(ps);
     if (0 == (ps->dwFlags & xr_resource_flagged::RF_REGISTERED))
         return;
     const LPSTR N = LPSTR(*ps->cName);
@@ -394,14 +399,14 @@ void CResourceManager::DBG_VerifyGeoms()
 
 SGeometry* CResourceManager::CreateGeom(const D3DVERTEXELEMENT9* decl, ID3DVertexBuffer* vb, ID3DIndexBuffer* ib)
 {
-    // No-legacy has no D3D11 buffers; geometry keeps the declaration and stride.
+    // Without D3D11 (DX12 no-legacy, Vulkan) geometry keeps the declaration and stride.
     R_ASSERT(decl && (vb || HW.noLegacy));
 
     SDeclaration* dcl = _CreateDecl(decl);
     const u32 vb_stride = FVF::ComputeVertexSize(decl, 0);
 
     // ***** first pass - search already loaded shader
-    // Without buffers (no-legacy only; vb is never null otherwise) there is
+    // Without buffers (no-legacy and Vulkan only; vb is never null otherwise) there is
     // nothing to tell geometries apart, so each request stays distinct.
     if (vb || ib)
     {

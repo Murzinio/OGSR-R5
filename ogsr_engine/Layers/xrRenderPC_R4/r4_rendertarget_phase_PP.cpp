@@ -1,8 +1,11 @@
 #include "stdafx.h"
 
 #include "r4_rendertarget.h"
+#include "../../Include/level_display.h"
 #include "r4_twin.h"
 #include "r4_attachment_dump.h"
+#include "../../xrGame/ImmersionReplay.h"
+#include "../../Include/immersion_sim_clock.h"
 
 #include <algorithm>
 #include <DirectXTex.h>
@@ -59,13 +62,28 @@ level_post_pp::UvRect CRenderTarget::advancePostPpNoise(u32 textureWidth, u32 te
     const u32 th = iCeil(float(textureHeight) * param_noise_scale + EPS_S);
     VERIFY(tw && th, "Noise scale can't be zero in any way");
 
-    // Both renderers call this at the single main-view PP site. The clock
-    // uses the same two global RNG draws only when it rolls over.
+    // All renderers call this at the single main-view PP site. The clock
+    // uses the same two RNG draws only when it rolls over.
+    // Reference mode: the shift comes from a private stream, reset with the timer at reference start, so the
+    // renderer never advances the gameplay ::Random and reference runs refresh in the same frames.
+    CRandom* noise = &::Random;
+    if (ImmersionReplay::ReferenceActive())
+    {
+        if (im_noise_reference != ImmersionReplay::ReferenceStartCount())
+        {
+            im_noise_reference = ImmersionReplay::ReferenceStartCount();
+            im_noise_random.seed(immersion_sim::ReferenceNoiseSeed);
+            im_noise_time = 0.f;
+        }
+        noise = &im_noise_random;
+    }
+
+    // calculate shift from FPSes
     im_noise_time -= Device.fTimeDelta;
     if (im_noise_time < 0)
     {
-        im_noise_shift_w = ::Random.randI(tw ? tw : 1);
-        im_noise_shift_h = ::Random.randI(th ? th : 1);
+        im_noise_shift_w = noise->randI(tw ? tw : 1);
+        im_noise_shift_h = noise->randI(th ? th : 1);
         const float fps_time = 1 / param_noise_fps;
         while (im_noise_time < 0)
             im_noise_time += fps_time;
@@ -193,4 +211,23 @@ void CRenderTarget::phase_pp(CBackend& cmd_list)
     cmd_list.set_Geometry(g_postprocess);
     r4final::begin(cmd_list, get_base_rt(), Device.dwFrame);
     cmd_list.Render(D3DPT_TRIANGLELIST, Offset, 0, 4, 0, 2);
+}
+
+void CRenderTarget::collectPostState(level_display::Source& out, u32 noiseWidth, u32 noiseHeight)
+{
+    // phase_bloom's luminance step (r4_rendertarget_phase_luminance.cpp:161).
+    f_luminance_adapt = .9f * f_luminance_adapt + .1f * Device.fTimeDelta * ps_r2_tonemap_adaptation;
+    const float amount = ps_r2_ls_flags.test(R2FLAG_TONEMAP) ? ps_r2_tonemap_amount : 0;
+    Fvector3 gray{1.f, 0.f, 1.f};
+    gray.lerp(Fvector3{1.f, 0.f, 1.f}, Fvector3{ps_r2_tonemap_middlegray, 1.f, ps_r2_tonemap_low_lum}, amount);
+    out.middleGray = {gray.x, gray.y, gray.z, f_luminance_adapt};
+
+    // phase_pp: the target is the display-sized base RT.
+    const auto settings = postPpSettings(Device.dwWidth, Device.dwHeight);
+    const auto n = advancePostPpNoise(noiseWidth, noiseHeight);
+    const auto& r = settings.scene.right;
+    const auto& l = settings.scene.left;
+    out.final = level_display::Final{settings.color, settings.grayColor,
+        {settings.brightness[0], settings.brightness[1], settings.brightness[2]}, {r[0], r[1], r[2], r[3]},
+        {l[0], l[1], l[2], l[3]}, {n[0], n[1], n[2], n[3]}};
 }

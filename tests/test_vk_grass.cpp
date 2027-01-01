@@ -22,7 +22,7 @@ Tolerance tolerance()
 }
 
 // The fixture meadow and wind pass the module's own meadow and wind frame checks.
-TEST(VkGrass, FrameDataIsLegal)
+VK_TEST(VkGrass, FrameDataIsLegal)
 {
     Scene scene;
     build(scene);
@@ -40,7 +40,7 @@ TEST(VkGrass, FrameDataIsLegal)
 }
 
 // Over 2000 pixels covered within the unscored budget; the unculled wound decal and the 0.75/0.15 slope surface each exceed the control minimum.
-TEST(VkGrass, ExpectedImage)
+VK_TEST(VkGrass, ExpectedImage)
 {
     const Tolerance t = tolerance();
     Scene scene;
@@ -62,7 +62,7 @@ TEST(VkGrass, ExpectedImage)
 }
 
 // Every control moves past minControlPixels; BackCull is scored against the back-culled expectation.
-TEST(VkGrass, PlantedFaultsAreDetectable)
+VK_TEST(VkGrass, PlantedFaultsAreDetectable)
 {
     const Tolerance t = tolerance();
     Scene scene;

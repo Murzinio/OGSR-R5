@@ -1,4 +1,7 @@
 #include "stdafx.h"
+#include "../Include/vk_game_api.h"
+#include "../xrGame/ImmersionReplay.h"
+#include "vk_startup.h"
 
 #include "../Include/xrRender/DrawUtils.h"
 #include "render.h"
@@ -8,11 +11,13 @@
 
 void CRenderDevice::_Destroy(BOOL bKeepTextures)
 {
-    DU->OnDeviceDestroy();
+    if (!vk_game::selected)
+        DU->OnDeviceDestroy();
 
     // before destroy
     b_is_Ready = FALSE;
-    Statistic->OnDeviceDestroy();
+    if (!vk_game::selected)
+        Statistic->OnDeviceDestroy();
     ::Render->destroy();
     m_pRender->OnDeviceDestroy(bKeepTextures);
 
@@ -26,9 +31,10 @@ void CRenderDevice::Destroy(void)
 
     ZoneScoped;
 
-    Log("Destroying Direct3D...");
+    Log(vk_game::selected ? "Destroying Vulkan..." : "Destroying Direct3D...");
 
-    pInput->clip_cursor(false);
+    if (pInput)
+        pInput->clip_cursor(false);
 
     _Destroy(FALSE);
 
@@ -60,6 +66,22 @@ extern void unregister_reshade();
 void CRenderDevice::Reset(bool precache)
 {
     ZoneScoped;
+
+    if (vk_game::live && vk_startup::options.collect)
+    {
+        // Resize the live Vulkan swap chain without resetting the actor projection or starting the R4 precache camera sweep.
+        const u32 oldWidth = dwWidth, oldHeight = dwHeight;
+        m_pRender->Reset(m_hWnd, dwWidth, dwHeight, fWidth_2, fHeight_2);
+        seqDeviceReset.Process(rp_DeviceReset);
+        if (oldWidth != dwWidth || oldHeight != dwHeight)
+        {
+            seqResolutionChanged.Process(rp_ScreenResolutionChanged);
+            if (GetForegroundWindow() == m_hWnd && !ImmersionReplay::ReferenceActive() &&
+                !strstr(Core.Params, "-immersion_") && !strstr(Core.Params, "-bg_window"))
+                pInput->clip_cursor(true);
+        }
+        return;
+    }
 
     if (use_reshade) // отключим решейд если он был
         unregister_reshade();

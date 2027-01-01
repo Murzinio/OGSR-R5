@@ -1,6 +1,6 @@
 #include "StdAfx.h"
 #include "player_hud.h"
-#include "../Include/level_hand_identity.h"
+#include "../Include/level_hand_identity.h" // N6.3: hand slot/lifetime publish + revoke
 #include "physic_item.h"
 #include "actor.h"
 #include "ActorEffector.h"

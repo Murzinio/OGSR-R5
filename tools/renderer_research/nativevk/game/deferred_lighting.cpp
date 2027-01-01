@@ -42,7 +42,7 @@
 
 #include "buffers.h"
 #include "game_deferred_spv.h"
-#include "level_deferred_shader.h"
+#include "n7_hlsl/level_deferred_shader.h"
 #include "n7_spv.h"
 #include "ui.h"
 

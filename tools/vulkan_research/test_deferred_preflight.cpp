@@ -58,6 +58,7 @@
 #define VK_USE_PLATFORM_WIN32_KHR
 #endif
 
+#include "level_rules.h"
 #include "deferred_lighting.h"
 #include "deferred_weather.h"
 
@@ -973,6 +974,7 @@ void lightingCases()
 // Runs all five CPU preflight groups, prints FAIL and returns 1 on exceptions, otherwise prints the pass line and returns 0.
 int main()
 {
+    level_rules::select(true); // Vulkan's rules; this tree starts with DX12's
     try
     {
         acceptCases();

@@ -7,7 +7,7 @@
 
 #include "buffers.h"
 #include "draw_common.h"
-#include "level_deferred_shader.h"
+#include "../../game/n7_hlsl/level_deferred_shader.h"
 #include "n7_spv.h"
 #include "prefill.h"
 

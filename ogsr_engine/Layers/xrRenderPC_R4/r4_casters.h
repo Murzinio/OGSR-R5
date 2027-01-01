@@ -35,12 +35,13 @@ void levelSelect(unsigned ctx, const r4level::Selection& s); // -r4_level_invent
 void nonIndexed(unsigned ctx);
 // Closes the record range on ctx into the shadow list token; submissions must balance.
 void seal(unsigned ctx, const void* list);
-// Queues the sealed list token for playback; endFrame expects three main-view lists, cascades 0..2 in order.
+// Queues the sealed list token for playback; play order is pip/main x cascade 0..2.
 void executed(unsigned ctx, const void* list);
 // Marks the sealed list token released; the context may be prepared again afterwards.
 void release(unsigned ctx);
-// Validates play order and emits the R4CAST block; false reports R4CAST error and resets.
+// Validates play order and emits the R4CAST block; mainOnly skips the three pip lists. False reports R4CAST error and resets.
 bool endFrame();
+bool endFrame(bool mainOnly);
 // Drops all contexts and the dynamic pool; the capture must be idle.
 void shutdown();
 }

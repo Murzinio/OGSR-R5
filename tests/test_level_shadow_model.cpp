@@ -585,7 +585,7 @@ TEST(LevelShadowModel, ValidateDrawHappy) {
 // holds denormals, so world*VP products land below FLT_MIN, where a float
 // keeps few significant bits. R4 multiplies these in the same single precision.
 // Denormal WVP products validate; wrong values of that size still fail.
-TEST(LevelShadowModel, ValidateDrawDenormalProducts) {
+VK_TEST(LevelShadowModel, ValidateDrawDenormalProducts) {
     const float vp[16] = {
         -0x1.33735ap-1f, -0x1.0afp-137f, -0x1.66fc72p-1f, -0x1.66d638p-1f,
         -0x1.a5p-138f, 0x1.7f218ap+0f, 0.f, 0.f,
@@ -1064,5 +1064,132 @@ TEST(LevelShadowModel, ForcedFullCheckRescansTheWindow) {
     level_mesh_check::forceFull = true;
     CHECK(!validateDraw(d, transform, false));
     level_mesh_check::forceFull = false;
+}
+#endif
+
+// Vulkan's form of the cases above that expect other values under its rules (combine-vulkan).
+#if R5T_VULKAN
+// Skinned weight sets validate.
+VK_TEST(LevelShadowModel, ValidateMeshSkinnedWeightsVulkan) {
+    // 1W keeps the single slot as the residual.
+    {
+        const float w[4] = {1.f, 0.f, 0.f, 0.f};
+        const std::uint16_t j[4] = {0, 0, 0, 0};
+        CHECK(validateMesh(*MakeSkinnedMesh(1, w, j)));
+    }
+    // 2W stores the residual first: [1 - q(w), q(w)].
+    {
+        const float q = Quant(0.25f);
+        const float w[4] = {1.f - q, q, 0.f, 0.f};
+        const std::uint16_t j[4] = {5, 2, 0, 0};
+        auto m = MakeSkinnedMesh(2, w, j);
+        CHECK_EQ(m->maxJoint, 5u);
+        CHECK(validateMesh(*m));
+    }
+    // 3W and 4W store the explicit weights then the residual last.
+    {
+        const float q0 = Quant(0.2f);
+        const float q1 = Quant(0.3f);
+        const float w[4] = {q0, q1, (1.f - q0) - q1, 0.f};
+        const std::uint16_t j[4] = {1, 7, 3, 0};
+        auto m = MakeSkinnedMesh(3, w, j);
+        CHECK_EQ(m->maxJoint, 7u);
+        CHECK(validateMesh(*m));
+    }
+    {
+        const float q0 = Quant(0.1f);
+        const float q1 = Quant(0.2f);
+        const float q2 = Quant(0.3f);
+        const float w[4] = {q0, q1, q2, ((1.f - q0) - q1) - q2};
+        const std::uint16_t j[4] = {0, 4, 2, 9};
+        auto m = MakeSkinnedMesh(4, w, j);
+        CHECK_EQ(m->maxJoint, 9u);
+        CHECK(validateMesh(*m));
+    }
+    // A nonzero unused lane fails.
+    {
+        const float q = Quant(0.25f);
+        const float w[4] = {1.f - q, q, 0.f, 0.5f};
+        const std::uint16_t j[4] = {0, 0, 0, 0};
+        auto m = MakeSkinnedMesh(2, w, j);
+        m->hash = meshHash(*m);
+        CHECK(!validateMesh(*m));
+    }
+    // An explicit weight outside [0, 1] fails.
+    {
+        const float w[4] = {0.4f, 1.5f, 0.f, 0.f};
+        const std::uint16_t j[4] = {0, 0, 0, 0};
+        auto m = MakeSkinnedMesh(2, w, j);
+        m->hash = meshHash(*m);
+        CHECK(!validateMesh(*m));
+    }
+    // Weights that do not sum to 1 fail.
+    {
+        const float w[4] = {0.5f, 0.f, 0.f, 0.f};
+        const std::uint16_t j[4] = {0, 0, 0, 0};
+        auto m = MakeSkinnedMesh(1, w, j);
+        m->hash = meshHash(*m);
+        CHECK(!validateMesh(*m));
+    }
+    // A residual below -1/255 is valid: R4 clamps each stored weight to [0,1]
+    // and uses whatever the subtraction leaves.
+    {
+        const float w[4] = {0.6f, 0.6f, 1.f - 0.6f - 0.6f, 0.f};
+        const std::uint16_t j[4] = {0, 0, 0, 0};
+        auto m = MakeSkinnedMesh(3, w, j);
+        m->hash = meshHash(*m);
+        CHECK(validateMesh(*m));
+    }
+    // The stored residual must reproduce the sequential float32
+    // 1-minus-explicitWeights reconstruction within 1e-5: the skin-legal
+    // two-0.5-weights 3W case with its -1/255 residual is rejected here.
+    {
+        const float w[4] = {0.5f, 0.5f, -1.f / 255.f, 0.f};
+        const std::uint16_t j[4] = {0, 0, 0, 0};
+        auto m = MakeSkinnedMesh(3, w, j);
+        m->hash = meshHash(*m);
+        CHECK(!validateMesh(*m));
+    }
+    // A residual drifted by 1e-3 fails while the exact value passes.
+    {
+        const float q = Quant(0.4f);
+        float w[4] = {1.f - q, q, 0.f, 0.f};
+        const std::uint16_t j[4] = {0, 0, 0, 0};
+        auto good = MakeSkinnedMesh(2, w, j);
+        CHECK(validateMesh(*good));
+        w[0] += 1e-3f;
+        auto drifted = MakeSkinnedMesh(2, w, j);
+        drifted->hash = meshHash(*drifted);
+        CHECK(!validateMesh(*drifted));
+    }
+    // Used joint ids must stay below 128.
+    {
+        const float q = Quant(0.25f);
+        const float w[4] = {1.f - q, q, 0.f, 0.f};
+        const std::uint16_t j[4] = {128, 0, 0, 0};
+        auto m = MakeSkinnedMesh(2, w, j);
+        m->hash = meshHash(*m);
+        CHECK(!validateMesh(*m));
+    }
+    // A non-finite uv fails even though the skin payload is finite.
+    {
+        const float q = Quant(0.25f);
+        const float w[4] = {1.f - q, q, 0.f, 0.f};
+        const std::uint16_t j[4] = {0, 0, 0, 0};
+        auto m = MakeSkinnedMesh(2, w, j);
+        m->vb[0].uv[1] = kNaN;
+        m->hash = meshHash(*m);
+        CHECK(!validateMesh(*m));
+    }
+    // A stale cached maxJoint fails with a matching hash.
+    {
+        const float q = Quant(0.25f);
+        const float w[4] = {1.f - q, q, 0.f, 0.f};
+        const std::uint16_t j[4] = {5, 2, 0, 0};
+        auto m = MakeSkinnedMesh(2, w, j);
+        m->maxJoint = 2;
+        m->hash = meshHash(*m);
+        CHECK(!validateMesh(*m));
+    }
 }
 #endif

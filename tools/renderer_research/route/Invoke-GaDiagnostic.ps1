@@ -91,7 +91,7 @@ function Get-LaunchArguments([string]$scratch) {
     $sample = Join-Path $scratch 'l'
     $uiSample = Join-Path $scratch 'u'
     if ($length -ne 'full') { $replay = Join-Path $scratch 'c.imr' }
-    $flags = "-r5_native -level_live -level_live_no_import -level_live_dir $sample -level_live_frames $Frames -level_materials -level_surface -level_foliage -level_atmosphere -level_rigid -level_skin -level_light_inputs -level_hands -level_deferred -level_sun -level_fx -level_grade_present -level_ui -level_ui_dir $uiSample -level_ui_frames 30"
+    $flags = "-r5_diag -r5_native -level_live -level_live_no_import -level_live_dir $sample -level_live_frames $Frames -level_materials -level_surface -level_foliage -level_atmosphere -level_rigid -level_skin -level_light_inputs -level_hands -level_deferred -level_sun -level_fx -level_grade_present -level_ui -level_ui_dir $uiSample -level_ui_frames 30"
     if ($DxDbg) { $flags = "$flags -dxdbg" }
     $argLine = "$flags -immersion_sim -immersion_reference -immersion_replay $replay -start server(test/single/alife/load) client(localhost)"
     return $argLine

@@ -1177,6 +1177,7 @@
     <ClInclude Include="hud_item_object.h" />
     <ClInclude Include="HudItem.h" />
     <ClInclude Include="ImmersionReplay.h" />
+    <ClInclude Include="ReferenceRng.h" />
     <ClInclude Include="HudSound.h" />
     <CustomBuildStep Include="Explosive.h">
       <ExcludedFromBuild>true</ExcludedFromBuild>

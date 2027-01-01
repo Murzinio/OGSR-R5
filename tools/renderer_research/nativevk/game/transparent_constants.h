@@ -4,7 +4,7 @@
 
 #include <cstring>
 
-#include "../../../../ogsr_engine/Include/level_transparent_shader.h"
+#include "n7_hlsl/level_transparent_shader.h"
 #include "../../../../ogsr_engine/Include/vk_frame.h"
 
 namespace gamevk::transparent

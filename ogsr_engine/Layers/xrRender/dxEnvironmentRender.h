@@ -49,13 +49,14 @@ public:
     dxEnvironmentRender();
     virtual void Copy(IEnvironmentRender& _in);
 
-    // Native weather slice 1. R4-only CPU packet builder for the
-    // portable weather stream: fills active/time/wind/sky/dome from the live
-    // engine state (active mixer slots, real hbox arrays, friend-accessed
-    // cloud geometry, R4 world transforms), never boot/legacy/R4 draws and
-    // with no GPU calls. Generation is left 0 for the live-bridge caller,
-    // which sets it from lighting and validates. Returns false with a token
+    // Native weather slice 1. CPU packet builder for the portable weather stream:
+    // fills active/time/wind/sky/dome from the live engine state (active mixer slots
+    // for DX12, the descriptor pair env.Current[0]/[1] for Vulkan, whose mixer is a
+    // stub), with no GPU calls and no boot/legacy/R4 draws. Generation is left 0 for
+    // the caller, which sets it from lighting and validates. Returns false with a token
     // in error on any invalid input; logs nothing.
+    // DX12 worker D (Muse Spark, Meta, T3 Code); Vulkan mirror by
+    // mistral-large-4-0 (Mistral Vibe, T3 Code).
     static bool BuildWeatherStream(CEnvironment& env, level_weather::Stream& stream, std::string& error);
 
     virtual void OnFrame(CEnvironment& env);

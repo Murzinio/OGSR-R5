@@ -1,5 +1,5 @@
 #pragma once
-// N8 M2 2B: early cancel of a collision model. Guard after Vulkan 1780ac22b.
+// Early cancel of a collision model (N8 M2 2B; N7 F4). Guard after Vulkan 1780ac22b.
 // Claude Sonnet 5.6 (Claude Code). Pure std so tests/ can exercise it.
 
 #include <atomic>

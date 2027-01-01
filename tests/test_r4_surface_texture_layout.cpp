@@ -20,7 +20,7 @@ using level_texture::Image;
 using level_texture::Mip;
 
 // An armed 1x1 BC1 promotes to 4x4 with 2 leading mips; the leading descriptors and the filled first block match byte for byte.
-TEST(R4SurfaceLayout, Bc1_1x1_ArmedPromotesTo4x4)
+VK_TEST(R4SurfaceLayout, Bc1_1x1_ArmedPromotesTo4x4)
 {
     const std::array<uint8_t, 8> block = {0x11, 0x22, 0x33, 0x44, 0xaa, 0xbb, 0xcc, 0xdd};
     Image img;
@@ -58,7 +58,7 @@ TEST(R4SurfaceLayout, Bc1_1x1_ArmedPromotesTo4x4)
 }
 
 // An armed 2x2 BC3 with two mips promotes to 4x4 with 1 leading mip and 3 total.
-TEST(R4SurfaceLayout, Bc3_2x2_TwoMips_ArmedPromotesTo4x4)
+VK_TEST(R4SurfaceLayout, Bc3_2x2_TwoMips_ArmedPromotesTo4x4)
 {
     const std::array<uint8_t, 16> mip0 = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16};
     const std::array<uint8_t, 16> mip1 = {16, 15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1};
@@ -81,7 +81,7 @@ TEST(R4SurfaceLayout, Bc3_2x2_TwoMips_ArmedPromotesTo4x4)
 }
 
 // Non-square BC1 shapes promote to 4x8 with duplicated first-block rows; 2x4 needs no leading mips.
-TEST(R4SurfaceLayout, Bc1_1x2_And_2x4_Shapes)
+VK_TEST(R4SurfaceLayout, Bc1_1x2_And_2x4_Shapes)
 {
     const std::array<uint8_t, 8> blk = {0, 1, 2, 3, 4, 5, 6, 7};
     {
@@ -126,7 +126,7 @@ TEST(R4SurfaceLayout, Bc1_1x2_And_2x4_Shapes)
 }
 
 // Unarmed planning rejects subblock BC but accepts a legal 4x4 with no promotion.
-TEST(R4SurfaceLayout, UnarmedRejectsSubblockBcAndAllowsLegal)
+VK_TEST(R4SurfaceLayout, UnarmedRejectsSubblockBcAndAllowsLegal)
 {
     const std::array<uint8_t, 8> blk = {0, 1, 2, 3, 4, 5, 6, 7};
     Image sub;
@@ -151,7 +151,7 @@ TEST(R4SurfaceLayout, UnarmedRejectsSubblockBcAndAllowsLegal)
 }
 
 // Non-BC 1x1 is never promoted: one logical and one total mip at native size.
-TEST(R4SurfaceLayout, NonBc_1x1_NeverPromoted)
+VK_TEST(R4SurfaceLayout, NonBc_1x1_NeverPromoted)
 {
     const std::array<uint8_t, 4> px = {255, 128, 64, 255};
     Image img;
@@ -171,7 +171,7 @@ TEST(R4SurfaceLayout, NonBc_1x1_NeverPromoted)
 }
 
 // Empty mips, zero width, invalid format, null data, bad pitch/slice/chain and overlong chains all reject.
-TEST(R4SurfaceLayout, RejectsInvalidInputs)
+VK_TEST(R4SurfaceLayout, RejectsInvalidInputs)
 {
     const std::array<uint8_t, 16> data = {};
     r4surface::UploadLayoutPlan plan{};

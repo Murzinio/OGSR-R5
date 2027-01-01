@@ -187,6 +187,7 @@
 // Water rows by Claude Haiku 5.5
 
 #include <bit>
+#include "../../Include/vk_frame_log.h"
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
@@ -241,6 +242,7 @@
 #include "../xrRender/dxEnvironmentRender.h"
 #include "../xrRender/xrRender_console.h"
 #include "level_grass_bridge.h" // N7 M4 D sibling grass producer
+#include "vk_display_collect.h"
 #include "level_reticle_bridge.h" // Live per-view 3DSS reticle export for DX12 composition
 
 extern ENGINE_API bool g_r5_native;
@@ -306,6 +308,9 @@ level_post_dof::Inputs capturePostDof(const CRenderTarget* target, bool pip, int
 void logPostDof(const level_post_dof::Inputs& inputs, bool native, bool pip,
     std::uint32_t frame, int play, bool sampled);
 
+// True when per-frame rows are written; each renderer has its own switch.
+inline bool frameRows() { return level_backend::vulkan() ? vk_frame_log::on() : r5_diag_gate::frameLog(); }
+
 // Live binding of one visual for one generation.
 struct Binding {
     uint32_t visual = 0;
@@ -323,6 +328,7 @@ struct State {
     bool native = false;
     bool gradePresent = false;
     bool failed = false;
+    char firstFailure[128]{};
     bool collecting = false;
     bool open = false;
     bool rootCreated = false;
@@ -399,6 +405,7 @@ inline void lose(const char* token, level_recover::Cause cause) {
     if (s.failed) return;
     const bool again = level_recover::latch().lose(cause) && level_recover::policy();
     s.failed = true;
+    std::snprintf(s.firstFailure, sizeof(s.firstFailure), "%s", token ? token : "unknown");
     s.collecting = false;
     // N7 M1 weather (D): any poisoned run drops the shared weather image
     // cache too, so a failed view never leaves stale sky/cloud bytes behind.
@@ -420,10 +427,15 @@ inline void lose(const char* token, level_recover::Cause cause) {
     // N7 M4 meadow grass (D): the same poison drops the sibling grass cache too.
     level_grass_bridge::clear();
     level_reticle_bridge::onFailure();
-    r5::discardOrphanLiveViews();
+    if (!level_backend::vulkan())
+        r5::discardOrphanLiveViews();
     // Anything but refused content keeps its error row, retried or not.
     if (cause != level_recover::Cause::content || !again)
         Msg("LEVELIVE error %s", token ? token : "unknown");
+    // Vulkan: any terminal harvest error in a reference replay ends the process now with a
+    // failure code: the run is invalid, and after a load nothing else would end it.
+    if (level_backend::vulkan() && ImmersionReplay::ReferenceActive())
+        TerminateProcess(GetCurrentProcess(), 3);
     if (again) {
         retry().lose(Device.dwTimeContinual);
         Msg("R5DROP %u view family=live reason=%s retry_ms=%u count=%u", Device.dwFrame,
@@ -632,7 +644,8 @@ inline void initOnce() {
         if (sawDir || sawFrames) fail("level_live_args_require_mode");
         return;
     }
-    if (live && !g_r5_native) {
+    // Vulkan has no g_r5_native; its collecting() says the collector runs.
+    if (live && !(level_backend::vulkan() ? level_backend::collecting() : g_r5_native)) {
         fail("level_live_requires_r5");
         return;
     }
@@ -1158,19 +1171,29 @@ inline level_pip_wind::Binding captureTreeWind(const SPass* pass) {
         vs->constants.get("ssfx_wind_anim")._get() &&
         vs->constants.get("ssfx_wsetup_trees")._get();
     if (binding.variant == level_pip_wind::Variant::Branch) {
-        const auto waves = vs->constants.get("s_waves");
-        if (waves._get() && waves->destination == RC_dest_sampler &&
-            waves->type == RC_dx10texture &&
-            waves->samp.index >= static_cast<uint32_t>(CTexture::rstVertex) &&
-            waves->samp.index < static_cast<uint32_t>(CTexture::rstGeometry)) {
-            binding.wavesStage = waves->samp.index;
-            const CTexture* texture = nullptr;
-            using namespace level_gloss_loader::detail;
-            if (findStage(pass, binding.wavesStage, texture) == StageError::None &&
-                texture->cName.c_str()) {
+        using namespace level_gloss_loader::detail;
+        const CTexture* texture = nullptr;
+        if (level_backend::vulkan()) {
+            FoliageWind wind;
+            if (foliageWind(pass, wind) && findStage(pass, wind.wavesStage, texture) == StageError::None) {
+                binding.wavesStage = wind.wavesStage;
                 binding.wavesName = level_gloss_loader::normalizeName(texture->cName.c_str());
                 if (!appendImageName(binding.wavesName, false, binding.wavesImage))
                     binding.wavesImage = level_pip_wind::unused;
+            }
+        } else {
+            const auto waves = vs->constants.get("s_waves");
+            if (waves._get() && waves->destination == RC_dest_sampler &&
+                waves->type == RC_dx10texture &&
+                waves->samp.index >= static_cast<uint32_t>(CTexture::rstVertex) &&
+                waves->samp.index < static_cast<uint32_t>(CTexture::rstGeometry)) {
+                binding.wavesStage = waves->samp.index;
+                if (findStage(pass, binding.wavesStage, texture) == StageError::None &&
+                    texture->cName.c_str()) {
+                    binding.wavesName = level_gloss_loader::normalizeName(texture->cName.c_str());
+                    if (!appendImageName(binding.wavesName, false, binding.wavesImage))
+                        binding.wavesImage = level_pip_wind::unused;
+                }
             }
         }
     }
@@ -1534,7 +1557,7 @@ inline void logTreeWind(const level_view::View& view, const level_view::TreeBatc
         binding.vertexShader.empty() ? "missing" : binding.vertexShader.c_str(),
         level_pip_wind::variantName(binding.variant), static_cast<unsigned>(binding.currentConstants),
         binding.wavesStage, binding.wavesName.empty() ? "none" : binding.wavesName.c_str(),
-        binding.wavesImage, view.shadows.wind.image, status);
+        binding.wavesImage, level_view::frameWind(view).image, status);
 }
 
 // True when the foliage trace override is set.
@@ -1575,7 +1598,7 @@ inline void logMainFoliage(const level_view::View& view) {
             view.mainWind ? level_pip_wind::variantName(wind.variant) : "off",
             static_cast<unsigned>(wind.currentConstants), wind.wavesStage,
             wind.wavesName.empty() ? "none" : wind.wavesName.c_str(),
-            wind.wavesImage, view.shadows.wind.image, static_cast<unsigned>(cutout),
+            wind.wavesImage, level_view::frameWind(view).image, static_cast<unsigned>(cutout),
             static_cast<unsigned>(cutout && view.mainTreeAlphaRef.has_value()),
             surface->alphaRef, *alphaRef);
     }
@@ -2017,6 +2040,9 @@ struct SunInput {
     // N7 M4 local lights: one volume per shadowed local light of the same
     // view, harvested after the meadow stream by level_local_bridge.h.
     level_local::Stream local{};
+    // No sun this view: the stream carries only generation and wind for the
+    // harvests, its cascades and the receiver stay empty.
+    bool inactive = false;
 };
 
 // N7 M2 sun rows (D): after a successful enqueue, an armed playback view
@@ -2044,7 +2070,7 @@ inline void logSunAccepted(
     const level_local::Stream& local,
     const level_skin::Stream& equipment,
     bool sampled) {
-    for (uint32_t c = 0; r5_diag_gate::frameLog() && c < 3u; ++c) {
+    for (uint32_t c = 0; frameRows() && c < 3u; ++c) {
         const level_shadow::Cascade& cascade = stream.cascades[c];
         std::string line = "LEVELSUN ";
         level_live::appendU32(line, dev);
@@ -2765,7 +2791,8 @@ inline void logSunAccepted(
             Msg("LEVELEQUIPITEM frame=%u %s", Device.dwFrame, row.c_str());
         }
     }
-    // Upload arena high-water: one row per new page or each further MiB.
+    // Upload arena high-water: one row per new page or each further MiB. DX12 only.
+    if (!level_backend::vulkan())
     {
         static unsigned long long loggedBytes = 0;
         static unsigned loggedPages = 0;
@@ -3070,37 +3097,46 @@ inline void commit(
     uint32_t sunPending[3] = {};
     if (sunArmed) {
         if (sunShadow->stream.active &&
-            (!view.deferred || !view.lighting.active || view.lighting.sunActive != 1u ||
+            (!view.deferred || !view.lighting.active || view.lighting.sunActive != (sunShadow->inactive ? 0u : 1u) ||
                 sunShadow->stream.generation != view.lighting.generation)) {
             fail("shadow_generation_mismatch");
             return;
         }
         const uint32_t imageCount = static_cast<uint32_t>(level_texture::instance().names.size());
-        // N7 M2 sun shadows (D): committed streams were fully rehashed at
-        // publication, so the per-frame commit check takes the published
-        // O(1) model path over the same words.
-        if (!level_shadow::validatePublished(sunShadow->stream, level_catalog::instance(), imageCount)) {
-            fail("shadow_validation_failed");
-            return;
+        const uint32_t shadowGeneration = sunShadow->stream.generation;
+        if (sunShadow->inactive) {
+            if (!level_shadow::validWind(sunShadow->stream.wind, imageCount)) {
+                fail("shadow_validation_failed");
+                return;
+            }
+            view.inactiveSunWind = sunShadow->stream.wind;
+        } else {
+            // N7 M2 sun shadows (D): committed streams were fully rehashed at
+            // publication, so the per-frame commit check takes the published
+            // O(1) model path over the same words.
+            if (!level_shadow::validatePublished(sunShadow->stream, level_catalog::instance(), imageCount)) {
+                fail("shadow_validation_failed");
+                return;
+            }
+            sunPending[0] = sunShadow->pending[0];
+            sunPending[1] = sunShadow->pending[1];
+            sunPending[2] = sunShadow->pending[2];
+            view.shadows = std::move(sunShadow->stream);
+            // N7 M4 level receiver (C): the receiver stream of the same view must be
+            // active, carry the stream and lighting generation and pass the portable
+            // validation - the producer already proved all three on its own words -
+            // before it joins the view next to the shadow stream. A missing or
+            // mismatched receiver poisons the commit before any enqueue.
+            if (!sunShadow->receiver.active ||
+                sunShadow->receiver.generation == 0 ||
+                sunShadow->receiver.generation != view.shadows.generation ||
+                sunShadow->receiver.generation != view.lighting.generation ||
+                !level_receiver::validate(sunShadow->receiver)) {
+                fail("receiver_validation_failed");
+                return;
+            }
+            view.receiver = sunShadow->receiver;
         }
-        sunPending[0] = sunShadow->pending[0];
-        sunPending[1] = sunShadow->pending[1];
-        sunPending[2] = sunShadow->pending[2];
-        view.shadows = std::move(sunShadow->stream);
-        // N7 M4 level receiver (C): the receiver stream of the same view must be
-        // active, carry the stream and lighting generation and pass the portable
-        // validation - the producer already proved all three on its own words -
-        // before it joins the view next to the shadow stream. A missing or
-        // mismatched receiver poisons the commit before any enqueue.
-        if (!sunShadow->receiver.active ||
-            sunShadow->receiver.generation == 0 ||
-            sunShadow->receiver.generation != view.shadows.generation ||
-            sunShadow->receiver.generation != view.lighting.generation ||
-            !level_receiver::validate(sunShadow->receiver)) {
-            fail("receiver_validation_failed");
-            return;
-        }
-        view.receiver = sunShadow->receiver;
         // N7 M4 fx wallmarks (D): with the exact -level_fx arm live, the
         // passive mapWmark harvest of the same view joins level_view::View::
         // wallmarks next to the receiver: active, the shadow generation,
@@ -3113,7 +3149,7 @@ inline void commit(
                 fail("wallmark_stream_inactive");
                 return;
             }
-            if (sunShadow->wallmarks.generation != view.shadows.generation) {
+            if (sunShadow->wallmarks.generation != shadowGeneration) {
                 fail("wallmark_generation_mismatch");
                 return;
             }
@@ -3175,12 +3211,18 @@ inline void commit(
                 fail("transparent_generation_mismatch");
                 return;
             }
-            if (!level_transparent::withDrawLists(sunShadow->transparent, [&](auto&... lists) {
-                    return checkEffect("transparent", [&] {
-                        return level_transparent::validate(sunShadow->transparent, view.viewProjection,
-                            level_catalog::instance(), level_texture::instance(), false);
-                    }, lists...);
-                })) {
+            const bool transparentValid = level_backend::vulkan()
+                ? checkEffect("transparent", [&] {
+                      return level_transparent::validate(sunShadow->transparent, view.viewProjection,
+                          level_catalog::instance(), level_texture::instance(), false, view.handsProjection);
+                  }, sunShadow->transparent.sorted, sunShadow->transparent.distort)
+                : level_transparent::withDrawLists(sunShadow->transparent, [&](auto&... lists) {
+                      return checkEffect("transparent", [&] {
+                          return level_transparent::validate(sunShadow->transparent, view.viewProjection,
+                              level_catalog::instance(), level_texture::instance(), false);
+                      }, lists...);
+                  });
+            if (!transparentValid) {
                 fail("transparent_validation_failed");
                 return;
             }
@@ -3377,7 +3419,13 @@ inline void commit(
                 return;
             }
             if (!checkEffect("emissive", [&] {
-                    return level_emissive::validate(sunShadow->emissive, view.viewProjection, false);
+                    if (!level_backend::vulkan())
+                        return level_emissive::validate(sunShadow->emissive, view.viewProjection, false);
+                    // An interactive omit clears the draws; the HUD count goes with them.
+                    if (sunShadow->emissive.draws.empty())
+                        sunShadow->emissive.hudCount = 0;
+                    return level_emissive::validate(sunShadow->emissive, view.viewProjection, false,
+                        view.handsProjection, true);
                 }, sunShadow->emissive.draws)) {
                 fail("emissive_validation_failed");
                 return;
@@ -3411,15 +3459,16 @@ inline void commit(
             level_lighting_bridge::sunArmed(play));
     if (level_view::treeWindEnabled(view)) {
         const uint32_t imageCount = static_cast<uint32_t>(level_texture::instance().names.size());
-        const bool currentWind = view.shadows.active &&
-            level_shadow::validWind(view.shadows.wind, imageCount);
+        const level_shadow::Wind& frameWind = level_view::frameWind(view);
+        const bool currentWind = (view.shadows.active || view.inactiveSunWind) &&
+            level_shadow::validWind(frameWind, imageCount);
         for (const auto& tree : view.trees) {
             if (tree.ordinal >= view.draws.size() || view.draws[tree.ordinal].ordinal != tree.ordinal) {
                 fail(view.pip ? "pip_wind_tree_ordinal" : "main_wind_tree_ordinal");
                 return;
             }
             if (const char* error = level_pip_wind::bindingError(
-                    tree.wind, currentWind, view.shadows.wind.image)) {
+                    tree.wind, currentWind, frameWind.image)) {
                 logTreeWind(view, tree, view.draws[tree.ordinal].visual, error);
                 fail(view.pip ? error : "main_wind_binding");
                 return;
@@ -3559,11 +3608,17 @@ inline void commit(
         s.frameSequencer.cut(level_frame::ViewId::Pip);
         s.sequencerBridgeGeneration = s.generation;
     }
+    // A view submitted earlier was dropped at presentation: its history is not one.
+    if (level_backend::takeLateDrop()) {
+        s.frameSequencer.cut(level_frame::ViewId::Main);
+        s.frameSequencer.cut(level_frame::ViewId::Pip);
+        s.hasPrevViewProjection[0] = s.hasPrevViewProjection[1] = false;
+    }
     // N8 M1 fix F3: camera-cut invalidation on the native path, using
     // the same thresholds as the R4 temporal-history reset that the
     // native branch returns before reaching (r4_R_render.cpp:528).
     // A cut bumps the main generation (history invalid, phase reset)
-    // and, outside strict native, drops the previous view-projection, so
+    // and drops the previous view-projection (DX12 strict native keeps it), so
     // velocity starts from the zero-motion path instead of blending across.
     // R4's luminance adapts on through a cut, so native exposure does too.
     s.frameSequencer.keepExposure(HW.nativeOnly && !level_backend::legacyN7Mode());
@@ -3575,7 +3630,10 @@ inline void commit(
     if (!pip &&
         (Device.vCameraPosition.distance_to_sqr(Device.vCameraPositionSaved) > 25.f ||
          Device.vCameraDirection.dotproduct(Device.vCameraDirectionSaved) < 0.25f)) {
-        s.frameSequencer.cameraCut(level_frame::ViewId::Main);
+        if (level_backend::vulkan())
+            s.frameSequencer.cut(level_frame::ViewId::Main);
+        else
+            s.frameSequencer.cameraCut(level_frame::ViewId::Main);
         // Native keeps the real motion of the cut frame: its resolve stores the
         // magnitude (level_temporal::Input::cameraCut) and drops the history itself.
         if (!HW.nativeOnly || level_backend::legacyN7Mode())
@@ -3645,7 +3703,7 @@ inline void commit(
     // N7 M4 primary HUD equipment (B): the frozen portable validator gates
     // the published view before dispatch on every mode; the inactive path
     // is the cheap empty check every earlier run already satisfies.
-    if (!level_equipment::validate(view)) {
+    if (!level_equipment::validate(view, level_backend::vulkan())) {
         level_equipment_bridge::fail("equipment_view_validation_failed");
         fail("equipment_view_validation_failed");
         return;
@@ -3669,15 +3727,18 @@ inline void commit(
         level_frame::jitterClip(view.viewProjection, jx, jy);
         if (view.lighting.active)
             level_frame::jitterClip(view.lighting.projection, jx, jy);
-        // R4's HUD shaders jitter the raster and take velocity from the clips
-        // before jitter: every HUD raster matrix moves, prevHandsProjection
-        // stays unjittered and the HUD velocity writer removes this offset.
-        level_frame::jitterClip(view.handsProjection, jx, jy);
-        level_frame::jitterClip(view.emissive.hudViewProjection, jx, jy);
-        level_frame::jitterClip(view.transparent.hudViewProjection, jx, jy);
-        level_frame::jitterClip(view.particles.hudViewProjection, jx, jy);
-        view.hudJitterNdc[0] = jx;
-        view.hudJitterNdc[1] = jy;
+        // Vulkan keeps its HUD matrices unjittered.
+        if (!level_backend::vulkan()) {
+            // R4's HUD shaders jitter the raster and take velocity from the clips
+            // before jitter: every HUD raster matrix moves, prevHandsProjection
+            // stays unjittered and the HUD velocity writer removes this offset.
+            level_frame::jitterClip(view.handsProjection, jx, jy);
+            level_frame::jitterClip(view.emissive.hudViewProjection, jx, jy);
+            level_frame::jitterClip(view.transparent.hudViewProjection, jx, jy);
+            level_frame::jitterClip(view.particles.hudViewProjection, jx, jy);
+            view.hudJitterNdc[0] = jx;
+            view.hudJitterNdc[1] = jy;
+        }
         // The emissive/transparent gates recompute world * VP in
         // double and compare against each draw's stored wvp within
         // 1e-5. Patching the stored float wvp with the float clip
@@ -3696,19 +3757,31 @@ inline void commit(
                     wvp[row * 4 + col] = static_cast<float>(sum);
                 }
         };
-        for (auto& draw : view.emissive.draws)
-            recomputeWvp(draw.geometry.wvp, draw.geometry.world,
-                draw.hud ? view.emissive.hudViewProjection : view.viewProjection);
-        for (auto& draw : view.transparent.hud)
-            recomputeWvp(draw.model.wvp, draw.model.world, view.transparent.hudViewProjection);
-        for (auto& draw : view.transparent.sorted)
-            recomputeWvp(draw.model.wvp, draw.model.world, view.viewProjection);
-        for (auto& draw : view.transparent.distort)
-            recomputeWvp(draw.model.wvp, draw.model.world, view.viewProjection);
-        // S9: the priority list passes the same world * VP gate.
-        for (auto& draw : view.transparent.priority)
-            recomputeWvp(draw.model.wvp, draw.model.world, view.viewProjection);
-        if (r5_diag_gate::frameLog())
+        if (level_backend::vulkan()) {
+            // HUD draws (the last hudCount) keep their HUD-transform wvp.
+            for (size_t i = 0; i + view.emissive.hudCount < view.emissive.draws.size(); ++i)
+                recomputeWvp(view.emissive.draws[i].geometry.wvp, view.emissive.draws[i].geometry.world,
+                    view.viewProjection);
+            for (auto& draw : view.transparent.sorted)
+                if (!(draw.state & level_transparent::kHudState)) // HUD draws keep their HUD-transform wvp
+                    recomputeWvp(draw.model.wvp, draw.model.world, view.viewProjection);
+            for (auto& draw : view.transparent.distort)
+                recomputeWvp(draw.model.wvp, draw.model.world, view.viewProjection);
+        } else {
+            for (auto& draw : view.emissive.draws)
+                recomputeWvp(draw.geometry.wvp, draw.geometry.world,
+                    draw.hud ? view.emissive.hudViewProjection : view.viewProjection);
+            for (auto& draw : view.transparent.hud)
+                recomputeWvp(draw.model.wvp, draw.model.world, view.transparent.hudViewProjection);
+            for (auto& draw : view.transparent.sorted)
+                recomputeWvp(draw.model.wvp, draw.model.world, view.viewProjection);
+            for (auto& draw : view.transparent.distort)
+                recomputeWvp(draw.model.wvp, draw.model.world, view.viewProjection);
+            // S9: the priority list passes the same world * VP gate.
+            for (auto& draw : view.transparent.priority)
+                recomputeWvp(draw.model.wvp, draw.model.world, view.viewProjection);
+        }
+        if (frameRows())
             Msg("LEVELFRAME frame=%u play=%u view=main gen=%u phase=%u period=%u "
             "jx=%.6f jy=%.6f px=%.6f py=%.6f hist=%d prev=%d aa=%d",
             view.frameRecord.frame, view.frameRecord.play,
@@ -3742,6 +3815,27 @@ inline void commit(
         s.hasPrevViewProjection[vi] = true;
     }
 
+    // Rest-of-M1 (Vulkan): second-view sampling producer. The sampling bounds are
+    // the second view render's own scissor rect. Main views keep the
+    // packet inactive, exactly as before.
+    if (pip && level_backend::vulkan()) {
+        const Irect& rect = renderer.m_PipScissorRect;
+        if (rect.x2 > rect.x1 && rect.y2 > rect.y1 &&
+            rect.x1 >= 0 && rect.y1 >= 0 &&
+            rect.x2 <= static_cast<int>(view.width) &&
+            rect.y2 <= static_cast<int>(view.height)) {
+            view.pipSampling.active = true;
+            view.pipSampling.bounds.x = rect.x1;
+            view.pipSampling.bounds.y = rect.y1;
+            view.pipSampling.bounds.width = rect.x2 - rect.x1;
+            view.pipSampling.bounds.height = rect.y2 - rect.y1;
+        }
+        if (vk_frame_log::on())
+            Msg("LEVELPIP frame=%u play=%u active=%d rect=%d,%d %dx%d",
+                view.frame, view.play, view.pipSampling.active ? 1 : 0,
+                view.pipSampling.bounds.x, view.pipSampling.bounds.y,
+                view.pipSampling.bounds.width, view.pipSampling.bounds.height);
+    }
 
     // Live per-view 3DSS reticle draw export (main view only, inactive in legacy/unzoomed).
     if (!pip) {
@@ -3773,7 +3867,7 @@ inline void commit(
 #endif
     if (s.native) {
         if (level_backend::wantsPost())
-            view.postDof = level_backend::postDof(renderer.Target, pip, ps_pnv_mode);
+            view.postDof = level_backend::postDof(renderer.Target, pip, level_interactive::packedPnvMode(ps_pnv_mode, level_backend::vulkan()));
         // -s0omit: every effect that changes each frame, for comparisons with the old base.
         static const bool virtualHeightOmitted = r5_diag_gate::has("-vhomit") ||
             r5_diag_gate::has("-s0omit");
@@ -3868,22 +3962,22 @@ inline void commit(
             }
         }
         if (!pip) {
-            view.postBloomGates = {shader_exports.get_hud_params().x, scope_fake_radius, ps_pnv_mode};
+            view.postBloomGates = {shader_exports.get_hud_params().x, scope_fake_radius, level_interactive::packedPnvMode(ps_pnv_mode, level_backend::vulkan())};
             if (s.gradePresent && !level_backend::legacyN7Mode()) {
                 static const bool syntheticPost = r5_diag_gate::has("-level_post_trace_test") ||
                     r5_diag_gate::has("-ptt");
                 if (auto* target = renderer.Target) {
-                    const bool heatvision = level_post_dof::isHeatvision(ps_pnv_mode);
+                    const bool heatvision = level_post_dof::isHeatvision(level_interactive::packedPnvMode(ps_pnv_mode, level_backend::vulkan()));
                     auto& shafts = view.postShafts;
                     shafts.display = {target->GetDisplayWidth(), target->GetDisplayHeight()};
-                    shafts.manowarSelected = (ps_r_sunshafts_mode & SS_SS_MASK) == SS_SS_MANOWAR;
+                    shafts.manowarSelected = !level_backend::vulkan() && (ps_r_sunshafts_mode & SS_SS_MASK) == SS_SS_MANOWAR;
                     if (heatvision || !ps_r_sun_shafts ||
                         (g_pGamePersistent && g_pGamePersistent->Environment().CurrentEnv &&
                          renderer.Lights.sun_adapted._get())) {
                         shafts.decision = level_post_shafts::r4Decision(heatvision,
                             !heatvision && target->need_to_render_sunshafts(),
                             (ps_r_sunshafts_mode & SS_SS_MASK) == SS_SS_OGSE,
-                            (ps_r_sunshafts_mode & SS_SS_MASK) == SS_SS_MANOWAR);
+                            !level_backend::vulkan() && (ps_r_sunshafts_mode & SS_SS_MASK) == SS_SS_MANOWAR);
                     }
                     if (HW.nativeOnly && ps_r_sun_shafts && (ps_r_sunshafts_mode & SS_VOLUMETRIC) != 0) {
                         // R4 accum_direct_volumetric and its far cascade inputs.
@@ -3932,7 +4026,8 @@ inline void commit(
                                 const auto textures = resources->FindTexture("$user$jitter_hq");
                                 const auto* texture = textures.empty()
                                     ? nullptr : static_cast<const CTexture*>(textures.front());
-                                shafts.final.jitterHq = texture && texture->get_SRView()
+                                // Vulkan creates no D3D views; R4 would bind the null one and read 0 there too.
+                                shafts.final.jitterHq = texture && !level_backend::vulkan() && texture->get_SRView()
                                     ? level_post_shafts::JitterHq::bound : level_post_shafts::JitterHq::nullSrv;
                             }
                         }
@@ -3965,7 +4060,9 @@ inline void commit(
                 {
                     if (level_backend::wantsPost())
                         view.postPp = level_backend::postPp(renderer.Target);
-                    view.flare = level_flare_bridge::capture(view.frame, view.play, view.pip);
+                    // Vulkan captures its flare in vk_display::fill.
+                    if (!level_backend::vulkan())
+                        view.flare = level_flare_bridge::capture(view.frame, view.play, view.pip);
                     // M3 S6/S7 are native only: hybrid keeps its M1 output.
                     if (HW.nativeOnly)
                     {
@@ -4015,8 +4112,8 @@ inline void commit(
             view.postBloom.screenRes = renderer.Target
                 ? level_post_bloom::Extent{renderer.Target->GetDisplayWidth(), renderer.Target->GetDisplayHeight()}
                 : level_post_bloom::Extent{Device.dwWidth, Device.dwHeight};
-            view.postBloom.maskEnabled = ps_r2_ls_flags_ext.test(R2FLAGEXT_MASK);
-            view.postBloom.maskControl = ps_r2_ls_flags_ext.test(R2FLAGEXT_MASK_CONTROL);
+            view.postBloom.maskEnabled = !level_interactive::omitsViewEffects(level_backend::vulkan()) && ps_r2_ls_flags_ext.test(R2FLAGEXT_MASK);
+            view.postBloom.maskControl = !level_interactive::omitsViewEffects(level_backend::vulkan()) && ps_r2_ls_flags_ext.test(R2FLAGEXT_MASK_CONTROL);
             view.postBloom.grade = grade;
         }
         level_backend::textureTime(Device.dwTimeContinual); // animated level textures: the frame R4 binds this frame
@@ -4028,6 +4125,8 @@ inline void commit(
             fatal("injected_terminal");
             return;
         }
+        if (level_backend::vulkan())
+            vk_display::fill(view, renderer);
         if (!level_backend::submit(view)) {
             const char* guard = "";
             int ordinal = -1;
@@ -4038,13 +4137,21 @@ inline void commit(
                 view.frame, view.play, pip ? "pip" : "main",
                 guard && guard[0] ? guard : "none", ordinal,
                 static_cast<unsigned long>(hr));
-            fatal(FAILED(hr) ? "backend_broken" : pip ? "backend_rejected_pip" : "backend_rejected_main");
+            if (level_backend::vulkan())
+                fail(pip ? "backend_rejected_pip" : "backend_rejected_main");
+            else
+                fatal(FAILED(hr) ? "backend_broken" : pip ? "backend_rejected_pip" : "backend_rejected_main");
             return;
         }
         // N8 M1 1D: only an actually enqueued view arms its history for
         // the next frame; a skipped present must never commit.
-        s.frameSequencer.commitPresented(level_frame::viewId(pip),
-            view.frameRecord.aaEnabled);
+        // A dropped view (Vulkan) commits no history: the next one starts afresh.
+        if (level_backend::dropped()) {
+            s.frameSequencer.cut(level_frame::viewId(pip));
+            s.hasPrevViewProjection[pip ? 1 : 0] = false;
+        } else
+            s.frameSequencer.commitPresented(level_frame::viewId(pip),
+                view.frameRecord.aaEnabled);
         if (level_backend::wantsPost() && !s.root.empty())
             level_backend::logPostDof(view.postDof, pip, frame, playIdx, sampled);
     } else if (sampled) {
@@ -4059,7 +4166,7 @@ inline void commit(
             view.wallmarks, view.particles, view.forward, view.emissive, view.transparent,
             view.meadow, view.local, view.equipment, sampled);
 
-    if (r5_diag_gate::frameLog()) {
+    if (frameRows()) {
         const std::string line = level_live::formatViewLine(
             view.frame, view.play, view.pip, sector, s.generation, view.width, view.height,
             view.draws.data(), view.draws.size(), view.viewProjection);
@@ -4068,14 +4175,14 @@ inline void commit(
             view.frame, view.pip, s.progressiveCount, s.progressive.state);
         Msg("%s", lodLine.c_str());
     }
-    if (s.foliageActive && r5_diag_gate::frameLog())
+    if (s.foliageActive && frameRows())
         Msg("%s", formatTreeLine(view.frame, view.pip, s.zeroTriangles, view.trees).c_str());
     if (view.pipWind && sampled)
         for (const auto& tree : view.trees)
             logTreeWind(view, tree, view.draws[tree.ordinal].visual, "accepted");
     if (!view.pip && sampled && (view.mainWind || view.mainTreeAlphaRef || traceMainFoliage()))
         logMainFoliage(view);
-    if (s.atmosphereActive && r5_diag_gate::frameLog())
+    if (s.atmosphereActive && frameRows())
         Msg("%s", formatSkyLine(view.frame, view.pip, view.atmosphere).c_str());
     // N6 M1: accepted-view rows follow the view's LEVELSKY row exactly.
     if (rigid)

@@ -7,6 +7,7 @@
 #include "../../xrGame/ImmersionReplay.h"
 #include "../../Include/immersion_sim_clock.h"
 #include "detail_reference_rng.h"
+#include "../../Include/level_backend.h"
 
 //--------------------------------------------------- Decompression
 constexpr int magic4x4[4][4] = {{0, 14, 3, 13}, {11, 5, 8, 6}, {12, 2, 15, 1}, {7, 9, 4, 10}};
@@ -501,11 +502,11 @@ void CDetailManager::StartCalculationAsync()
         async_started = true;
     }
 
-    // Reference replay only. UpdateVisibleM uses the
+    // Reference replay and Vulkan collection. UpdateVisibleM uses the
     // saved camera and the previous HOM. Finish that read before actor camera
     // publication can start clearing and rebuilding the HOM for this frame.
     // Leave async_started set until Render or the native harvest consumes it.
-    if (ImmersionReplay::ReferenceActive() && awaiter.valid())
+    if ((level_backend::vulkan() || ImmersionReplay::ReferenceActive()) && awaiter.valid())
         awaiter.wait();
 
     check_lock.unlock();

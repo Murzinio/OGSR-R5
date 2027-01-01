@@ -75,7 +75,7 @@ const float kSizes[][2] = {{2560, 1440}, {2560, 1600}, {1600, 1200}};
 }
 
 // The module matches R4 at 16:9, 16:10 and 4:3, for whole-number, mirrored and in-triangle UVs.
-TEST(UiHudScope, MatchesR4AtThreeAspects)
+VK_TEST(UiHudScope, MatchesR4AtThreeAspects)
 {
     for (const auto& size : kSizes)
         CHECK(Mismatches(size[0], size[1], hs::Fault::none) == 0);
@@ -86,7 +86,7 @@ TEST(UiHudScope, MatchesR4AtThreeAspects)
 }
 
 // Each planted fault (remap, clamp, half pixel, swap, at two aspects) produces mismatches.
-TEST(UiHudScope, PlantedFaultsAreSeen)
+VK_TEST(UiHudScope, PlantedFaultsAreSeen)
 {
     CHECK(Mismatches(2560, 1440, hs::Fault::no_remap) > 0);
     CHECK(Mismatches(2560, 1440, hs::Fault::clamp) > 0);
@@ -97,7 +97,7 @@ TEST(UiHudScope, PlantedFaultsAreSeen)
 }
 
 // Squeeze to 16:10 shifts x by half a pixel and swaps red and blue (0x80112233 becomes 0x80332211).
-TEST(UiHudScope, HalfPixelAndColourSwap)
+VK_TEST(UiHudScope, HalfPixelAndColourSwap)
 {
     std::vector<Vertex> list = {{10.f, 20.f, 0x80112233u, 0.4f, 0.f}, {30.f, 20.f, 0x80112233u, 0.6f, 0.f},
         {10.f, 40.f, 0x80112233u, 0.4f, 1.f}};
@@ -109,7 +109,7 @@ TEST(UiHudScope, HalfPixelAndColourSwap)
 }
 
 // Cut triangles have positive area within u [0,1], preserve the full quad area, and share diagonal points bit for bit.
-TEST(UiHudScope, CutsAreSharedAndHaveArea)
+VK_TEST(UiHudScope, CutsAreSharedAndHaveArea)
 {
     std::vector<Vertex> list = Quad(2560, 1440);
     CHECK(hs::apply(list, 1440.f / 2560.f) == nullptr);
@@ -136,7 +136,7 @@ TEST(UiHudScope, CutsAreSharedAndHaveArea)
 }
 
 // An out-of-range v refuses by name (ui_hud_scope_v) and leaves the batch untouched.
-TEST(UiHudScope, RefusesByNameAndKeepsTheBatch)
+VK_TEST(UiHudScope, RefusesByNameAndKeepsTheBatch)
 {
     std::vector<Vertex> list = Quad(2560, 1440);
     list[2].v = 1.25f;

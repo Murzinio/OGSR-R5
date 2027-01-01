@@ -203,6 +203,12 @@ public:
     virtual void OnEvent(EVENT E, u64 P1, u64 P2);
     virtual void OnFrame(void);
     virtual void OnRender();
+    // Appends tracer geometry and reports the configured shader and texture for native rendering.
+    void CollectTracers(std::vector<level_particles::Vertex>& out, shared_str& shader, shared_str& texture) override;
+    // Checks the current actor, PDA mode and menu visibility before requesting the 3D PDA draw.
+    bool Draws3DPda() override;
+    // Runs the level UI callbacks in stock sequence order for Vulkan flat capture.
+    void OnRenderFlatUi() override;
     void cl_Process_Event(u16 dest, u16 type, NET_Packet& P);
     void cl_Process_Spawn(NET_Packet& P);
     void ProcessGameEvents();

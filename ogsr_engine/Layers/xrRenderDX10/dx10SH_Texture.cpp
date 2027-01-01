@@ -1,5 +1,6 @@
 #include "stdafx.h"
 #include "../../Include/r5_audit.h"
+#include "../../Include/vk_game_api.h"
 #include "../../Include/texture_meta.h"
 
 
@@ -193,7 +194,7 @@ void CTexture::Apply(CBackend& cmd_list, u32 dwStage) const
 {
     // Native presenters consume the CPU image/metadata captured by the bind
     // above. Never turn a null native view into pending D3D11 device state.
-    if (HW.nativeOnly)
+    if (HW.nativeOnly || (vk_game::selected && HW.noLegacy))
         return;
 
     if (dwStage < rstVertex) //	Pixel shader stage resources
@@ -227,7 +228,9 @@ void CTexture::Apply(CBackend& cmd_list, u32 dwStage) const
 void CTexture::apply_theora(CBackend& cmd_list, u32 dwStage)
 {
     const bool updated = pTheora->Update(m_play_time != 0xFFFFFFFF ? m_play_time : Device.dwTimeContinual);
-    if (level_ui_tap::collecting() && (updated || level_ui_images::movieDropped(cName.c_str())))
+    const bool vulkan = vk_game::selected;
+    const bool capturingUi = level_ui_tap::collecting();
+    if (!vulkan && capturingUi && (updated || level_ui_images::movieDropped(cName.c_str())))
     {
         // Native UI consumes CPU movie frames directly. Updated world movies still require the legacy upload path.
         std::vector<uint8_t> vuya;
@@ -258,12 +261,54 @@ void CTexture::apply_theora(CBackend& cmd_list, u32 dwStage)
         // R_CHK(T2D->LockRect(0,&R,&rect,0));
 
         R_CHK(HW.get_context(cmd_list.context_id)->Map(T2D, 0, D3D_MAP_WRITE_DISCARD, 0, &mapData));
-        R_ASSERT(mapData.RowPitch == int(_w * 4));
-        int _pos = 0;
-        pTheora->DecompressFrame((u32*)mapData.pData, _w - pTheora->Width(true), _pos);
-        VERIFY(u32(_pos) == pTheora->Height(true) * _w);
+        bool movieSnapshotFailed = false;
+        if (vulkan && capturingUi)
+        {
+            // Write-only map: the actual pitch may exceed the tight row size, only a
+            // pitch smaller than one row is unsafe. This guard must hold in release
+            // builds (VERIFY alone disappears there), so check explicitly and Unmap
+            // before failing.
+            const size_t rowBytes = size_t(_w) * 4;
+            if (size_t(mapData.RowPitch) < rowBytes)
+            {
+                HW.get_context(cmd_list.context_id)->Unmap(T2D, 0);
+                FATAL("LEVELUI error movie_pitch name=%s", cName.c_str());
+            }
+            // Decode once into zero-filled CPU staging for both the snapshot and the write-only upload.
+            // Keep the full padded atlas, including its trailing rows, and give the decoder's alpha pass
+            // one extra u32 before copying the atlas to the mapped texture row by row.
+            const u32 _h = pTheora->Height(false);
+            std::vector<uint8_t> vuya;
+            if (!level_ui_images::stageMovieFrame(_w, _h, pTheora->Width(true), pTheora->Height(true),
+                    [this](u32* dst, u32 pad, int& pos) { pTheora->DecompressFrame(dst, pad, pos); }, vuya))
+            {
+                HW.get_context(cmd_list.context_id)->Unmap(T2D, 0);
+                FATAL("LEVELUI error movie_stage name=%s", cName.c_str());
+            }
+            // Count guard before the copy: the staged atlas must carry exactly
+            // _h rows of rowBytes, otherwise the pitch-correct copy would read
+            // past the staging buffer.
+            if (vuya.size() != rowBytes * size_t(_h))
+            {
+                HW.get_context(cmd_list.context_id)->Unmap(T2D, 0);
+                FATAL("LEVELUI error movie_count name=%s", cName.c_str());
+            }
+            for (u32 y = 0; y < _h; ++y)
+                CopyMemory(static_cast<BYTE*>(mapData.pData) + size_t(y) * mapData.RowPitch,
+                    vuya.data() + y * rowBytes, rowBytes);
+            movieSnapshotFailed = !level_ui_images::noteMovieFrame(cName.c_str(), _w, _h, vuya);
+        }
+        else
+        {
+            R_ASSERT(mapData.RowPitch == int(_w * 4));
+            int _pos = 0;
+            pTheora->DecompressFrame((u32*)mapData.pData, _w - pTheora->Width(true), _pos);
+            VERIFY(u32(_pos) == pTheora->Height(true) * _w);
+        }
         // R_CHK				(T2D->UnlockRect(0));
         HW.get_context(cmd_list.context_id)->Unmap(T2D, 0);
+        if (movieSnapshotFailed)
+            FATAL("LEVELUI error movie_snapshot name=%s", cName.c_str());
     }
     // CHK_DX(HW.pDevice->SetTexture(dwStage,pSurface));
     Apply(cmd_list, dwStage);
@@ -428,7 +473,7 @@ void CTexture::Load(const char* Name)
     }
     r5_timing::Span span("texture_load", Name);
 
-    if (HW.noLegacy)
+    if (HW.noLegacy && !vk_game::selected)
     {
         // Retain texture dimensions and playback metadata without allocating a legacy view.
         const bool special = 0 == _stricmp(Name, "$null") || nullptr != strstr(Name, "$user$");
@@ -523,6 +568,18 @@ void CTexture::Load(const char* Name)
         }
 
         PostLoad();
+        return;
+    }
+
+    if (vk_game::selected && HW.noLegacy)
+    {
+        // vk_collect: names and texture descriptions only, no resource or view.
+        // Game code reloads textures (weapon bullet textures), so no stop here.
+        flags.bLoaded = true;
+        loadedName = Name;
+        flags.memUsage = 0;
+        if (0 != _stricmp(Name, "$null") && nullptr == strstr(Name, "$user$"))
+            Preload(Name);
         return;
     }
 

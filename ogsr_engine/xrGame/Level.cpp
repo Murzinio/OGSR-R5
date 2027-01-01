@@ -1,4 +1,5 @@
 #include "stdafx.h"
+#include "../Include/vk_game_api.h"
 #include "ImmersionReplay.h"
 #include "../xr_3da/fdemorecord.h"
 #include "../xr_3da/fdemoplay.h"
@@ -17,6 +18,7 @@
 #include "Physics.h"
 #include "ShootingObject.h"
 #include "Level_Bullet_Manager.h"
+#include "../Include/level_particles.h"
 #include "script_engine.h"
 #include "infoportion.h"
 #include "patrol_path_storage.h"
@@ -57,6 +59,7 @@
 #include "../Include/r5_timing.h"
 #include "ui/UIPDAWnd.h"
 #include "ui/UIBtnHint.h"
+#include "../Layers/xrRenderPC_R4/level_ui_tap.h"
 
 #include "embedded_editor/embedded_editor_main.h"
 #include "..\xr_3da\xr_ioc_cmd.h"
@@ -127,8 +130,11 @@ CLevel::CLevel()
 
     m_is_removing_objects = false;
 
-    g_player_hud = xr_new<player_hud>();
-    g_player_hud->load_default();
+    if (!vk_game::selected || vk_game::live)
+    {
+        g_player_hud = xr_new<player_hud>();
+        g_player_hud->load_default();
+    }
 }
 
 CLevel::~CLevel()
@@ -433,6 +439,49 @@ extern void draw_wnds_rects();
 extern bool use_reshade;
 extern void render_reshade_effects();
 
+// The Vulkan path never runs seqRender, so CLevel::OnRender and the cursor client are not
+// called. This runs only the UI half of the stock OnRender (the same HUD, button hint and
+// window rect calls, in the same order) plus the seqRender cursor client that follows it,
+// between the capture begin and the single flat submit done by the world pass. No world,
+// shader or D3D call. The 3D PDA and debug draws of the stock path are not part of the
+// flat contract.
+// Runs the level-side UI callbacks in stock render-sequence order for Vulkan flat capture.
+void CLevel::OnRenderFlatUi()
+{
+    ::Render->ui_is_rendering = true;
+    level_ui_tap::game();
+    HUD().RenderUI();
+    if (g_btnHint)
+        g_btnHint->OnRender();
+    draw_wnds_rects();
+    // Stock seqRender order: CLevel::OnRender (NORMAL), then CLoadScreenRenderer (NORMAL, added
+    // later, only while the level precache window is open), then the cursor (priority 1). R4 draws
+    // the loading screen into the same frame, so the flat capture includes it. Same registration
+    // state as R4, no frame numbers: it is present exactly while load_screen_renderer is registered.
+    if (load_screen_renderer.b_registered)
+        load_screen_renderer.OnRender();
+    // Then the drag item (LOW - 5000), tutorials (3) and the cursor and console (1), in registrator order.
+    RenderFlatSeqClients();
+    ::Render->ui_is_rendering = false;
+}
+
+// Collects visible tracer geometry and its configured material for native rendering.
+void CLevel::CollectTracers(std::vector<level_particles::Vertex>& out, shared_str& shader, shared_str& texture)
+{
+    shader = READ_IF_EXISTS(pSettings, r_string, "bullet_manager", "tracer_shader", "effects\\bullet_tracer"); // as CTracer
+    texture = READ_IF_EXISTS(pSettings, r_string, "bullet_manager", "tracer_texture", "fx\\fx_tracer");
+    BulletManager().Render(&out);
+}
+
+// Checks whether the HUD is drawing the PDA as a world-space item.
+bool CLevel::Draws3DPda()
+{
+    auto pGameSP = smart_cast<CUIGameSP*>(HUD().GetUI()->UIGame());
+    auto pActor = smart_cast<CActor*>(Level().CurrentEntity());
+    CPda* Pda = pActor ? pActor->GetPDA() : nullptr;
+    return Pda && Pda->Is3DPDA() && psActorFlags.test(AF_3D_PDA) && pGameSP && pGameSP->PdaMenu->IsShown();
+}
+
 void CLevel::OnRender()
 {
     inherited::OnRender();
@@ -458,9 +507,7 @@ void CLevel::OnRender()
         render_reshade_effects();
 
     auto pGameSP = smart_cast<CUIGameSP*>(HUD().GetUI()->UIGame());
-    auto pActor = smart_cast<CActor*>(Level().CurrentEntity());
-    CPda* Pda = pActor ? pActor->GetPDA() : nullptr;
-    const bool need_pda_render = Pda && Pda->Is3DPDA() && psActorFlags.test(AF_3D_PDA) && pGameSP->PdaMenu->IsShown();
+    const bool need_pda_render = Draws3DPda();
 
     if (need_pda_render)
     {

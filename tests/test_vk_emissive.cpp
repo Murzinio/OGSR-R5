@@ -12,7 +12,7 @@
 using namespace emissive_fixture;
 
 // The fixture scene passes the module's own emissive frame checks.
-TEST(VkEmissive, FrameDataIsLegal)
+VK_TEST(VkEmissive, FrameDataIsLegal)
 {
     Scene scene;
     build(scene);
@@ -29,7 +29,7 @@ TEST(VkEmissive, FrameDataIsLegal)
 }
 
 // Over 2000 pixels covered within the unscored budget; every control moves past minControlPixels.
-TEST(VkEmissive, ExpectedAndPlantedFaults)
+VK_TEST(VkEmissive, ExpectedAndPlantedFaults)
 {
     Tolerance t;
     CHECK(load(g_repoRoot + "/tools/renderer_research/nativevk/offscreen/passes/emissive_tolerance.txt", t));

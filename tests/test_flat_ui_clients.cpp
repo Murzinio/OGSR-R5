@@ -43,7 +43,7 @@ bool InOrder(const std::string& text, std::initializer_list<const char*> parts)
 } // namespace
 
 // VisitLive visits in registrator order and skips removed (-1) entries.
-TEST(FlatUiClients, VisitsInRegistratorOrderAndSkipsRemoved)
+VK_TEST(FlatUiClients, VisitsInRegistratorOrderAndSkipsRemoved)
 {
     const std::vector<Entry> entries{{1, 5}, {2, -1}, {3, 3}, {4, 3}};
     std::vector<int> seen;
@@ -52,7 +52,7 @@ TEST(FlatUiClients, VisitsInRegistratorOrderAndSkipsRemoved)
 }
 
 // After the registrator's own sort, drag item draws before tutorials and cursor, matching R4's order.
-TEST(FlatUiClients, DragItemDrawsBeforeTutorialsAndCursorAsInR4)
+VK_TEST(FlatUiClients, DragItemDrawsBeforeTutorialsAndCursorAsInR4)
 {
     constexpr int low = 0x11111111; // REG_PRIORITY_LOW
     enum
@@ -72,7 +72,7 @@ TEST(FlatUiClients, DragItemDrawsBeforeTutorialsAndCursorAsInR4)
 }
 
 // Level.cpp OnRenderFlatUi and MainMenu RenderFlatMenu call RenderFlatSeqClients after their own UI draws (source-text check).
-TEST(FlatUiClients, FlatPathsCallTheClientsAfterTheUi)
+VK_TEST(FlatUiClients, FlatPathsCallTheClientsAfterTheUi)
 {
     CHECK(InOrder(Body("/ogsr_engine/xrGame/Level.cpp", "void CLevel::OnRenderFlatUi()"),
         {"HUD().RenderUI();", "g_btnHint->OnRender();", "load_screen_renderer.OnRender();", "RenderFlatSeqClients();"}));

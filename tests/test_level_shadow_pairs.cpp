@@ -33,7 +33,7 @@ constexpr Expected pairs[] = {
 }
 
 // Every listed vs/ps pair classifies to its kind and weights; cross-family pixels and the local flags classify Unknown.
-TEST(LevelShadowPairs, ProducerPairsAndCrossFamilyPixels)
+VK_TEST(LevelShadowPairs, ProducerPairsAndCrossFamilyPixels)
 {
     const char* pixels[] = {"dumb", "shadow_direct_base", "shadow_direct_base_aref"};
     for (const auto& expected : pairs)
@@ -53,7 +53,7 @@ TEST(LevelShadowPairs, ProducerPairsAndCrossFamilyPixels)
 }
 
 // Malformed vertex/pixel names, unknown pixels and nulls all classify Unknown.
-TEST(LevelShadowPairs, RejectsUnsupportedAndMalformedNames)
+VK_TEST(LevelShadowPairs, RejectsUnsupportedAndMalformedNames)
 {
     const char* vertices[] = {"", "unknown", "shadow_direct_model", "shadow_direct_model_aref",
         "shadow_direct_model_5", "shadow_direct_model_aref_5", "shadow_direct_model_00",

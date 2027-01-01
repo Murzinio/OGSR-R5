@@ -594,7 +594,7 @@ void caseInputs(const Case& c, ShaderEntry& e, BlenderScript& s, FakeDescription
 // ---- names and helpers ---------------------------------------------------------------
 
 // Quality selection matches the R4 rule.
-TEST(LevelStaticMaterialResolver, QualitySelectionMatchesR4Rule)
+VK_TEST(LevelStaticMaterialResolver, QualitySelectionMatchesR4Rule)
 {
     // sqrt(cdist_sq) - R < range -> HQ, else LQ; HUD always HQ.
     CHECK(selectQuality(100.f, 5.f, 60.f, false) == Quality::HQ);   // 10-5=5 < 60
@@ -605,7 +605,7 @@ TEST(LevelStaticMaterialResolver, QualitySelectionMatchesR4Rule)
 }
 
 // Checked quality rejects non-finite input.
-TEST(LevelStaticMaterialResolver, CheckedQualityRejectsNonFiniteInput)
+VK_TEST(LevelStaticMaterialResolver, CheckedQualityRejectsNonFiniteInput)
 {
     Quality q = Quality::LQ;
     CHECK(selectQualityChecked(100.f, 5.f, 60.f, false, q) && q == Quality::HQ);
@@ -621,7 +621,7 @@ TEST(LevelStaticMaterialResolver, CheckedQualityRejectsNonFiniteInput)
 }
 
 // Name helpers match the engine rules.
-TEST(LevelStaticMaterialResolver, NameHelpersMatchTheEngineRules)
+VK_TEST(LevelStaticMaterialResolver, NameHelpersMatchTheEngineRules)
 {
     CHECK_EQ(fixTextureName("tex\\a.TGA"), std::string("tex\\a"));
     CHECK_EQ(fixTextureName("tex\\a.dds"), std::string("tex\\a"));
@@ -643,7 +643,7 @@ TEST(LevelStaticMaterialResolver, NameHelpersMatchTheEngineRules)
 }
 
 // Shader tables split into stock and level sections.
-TEST(LevelStaticMaterialResolver, ShaderTableSplitting)
+VK_TEST(LevelStaticMaterialResolver, ShaderTableSplitting)
 {
     ShaderEntry e;
     std::string err;
@@ -661,7 +661,7 @@ TEST(LevelStaticMaterialResolver, ShaderTableSplitting)
 }
 
 // Blender classes map to the documented ids.
-TEST(LevelStaticMaterialResolver, BlenderClassMapping)
+VK_TEST(LevelStaticMaterialResolver, BlenderClassMapping)
 {
     CHECK(blenderClassFromName("LM") == BlenderClass::Flat);
     CHECK(blenderClassFromName("V") == BlenderClass::Flat);
@@ -676,7 +676,7 @@ TEST(LevelStaticMaterialResolver, BlenderClassMapping)
 }
 
 // Extras are exactly the four named families, no more.
-TEST(LevelStaticMaterialResolver, ExtrasAreExactlyTheFourNamedFamilies)
+VK_TEST(LevelStaticMaterialResolver, ExtrasAreExactlyTheFourNamedFamilies)
 {
     CHECK(classifyExtra("effects\\water") == Extra::Water);
     CHECK(classifyExtra("def_shaders\\def_trans") == Extra::Transparent);
@@ -698,7 +698,7 @@ TEST(LevelStaticMaterialResolver, ExtrasAreExactlyTheFourNamedFamilies)
 // ---- layout table -----------------------------------------------------------------------
 
 // Layout covers exactly the classified names.
-TEST(LevelStaticMaterialResolver, LayoutCoversExactlyTheClassifiedNames)
+VK_TEST(LevelStaticMaterialResolver, LayoutCoversExactlyTheClassifiedNames)
 {
     static_assert(sizeof(kClassified) / sizeof(kClassified[0]) == 23, "23 classified gloss PS names");
     static_assert(sizeof(kLayouts) / sizeof(kLayouts[0]) == 23, "one layout per classified name");
@@ -727,7 +727,7 @@ TEST(LevelStaticMaterialResolver, LayoutCoversExactlyTheClassifiedNames)
 }
 
 // Layout agrees with gloss stages for every mode.
-TEST(LevelStaticMaterialResolver, LayoutAgreesWithGlossStagesForEveryMode)
+VK_TEST(LevelStaticMaterialResolver, LayoutAgreesWithGlossStagesForEveryMode)
 {
     // For every classified name the consumed indices of the contract exist in
     // the reflected layout with the expected resource: this ties the pinned
@@ -787,7 +787,7 @@ TEST(LevelStaticMaterialResolver, LayoutAgreesWithGlossStagesForEveryMode)
 // ---- golden variants ------------------------------------------------------------------
 
 // Every classified name resolves with its sparse stages.
-TEST(LevelStaticMaterialResolver, EveryClassifiedNameResolvesWithItsSparseStages)
+VK_TEST(LevelStaticMaterialResolver, EveryClassifiedNameResolvesWithItsSparseStages)
 {
     std::set<std::string> seen;
     for (const Case& c : kCases)
@@ -811,7 +811,7 @@ TEST(LevelStaticMaterialResolver, EveryClassifiedNameResolvesWithItsSparseStages
 }
 
 // Terrain HQ and LQ resolve with their stages and flags.
-TEST(LevelStaticMaterialResolver, TerrainHqAndLqStagesAndFlags)
+VK_TEST(LevelStaticMaterialResolver, TerrainHqAndLqStagesAndFlags)
 {
     FakeDescription d;
     TexRec t;
@@ -853,7 +853,7 @@ TEST(LevelStaticMaterialResolver, TerrainHqAndLqStagesAndFlags)
 }
 
 // A terrain parallax flag and lmap stay unclassified, never flat.
-TEST(LevelStaticMaterialResolver, TerrainParallaxFlagAndLmapAreUnclassifiedNotFlat)
+VK_TEST(LevelStaticMaterialResolver, TerrainParallaxFlagAndLmapAreUnclassifiedNotFlat)
 {
     FakeDescription d;
     TexRec t;
@@ -880,7 +880,7 @@ TEST(LevelStaticMaterialResolver, TerrainParallaxFlagAndLmapAreUnclassifiedNotFl
 }
 
 // Detail-bump off folds into diffuse.
-TEST(LevelStaticMaterialResolver, DetailBumpFlagOffFoldsIntoDiffuse)
+VK_TEST(LevelStaticMaterialResolver, DetailBumpFlagOffFoldsIntoDiffuse)
 {
     // R2FLAG_DETAIL_BUMP off: bDetail_Bump folds into bDetail_Diffuse, so HQ
     // takes the _d variant, never _db, and the s_detailBump pair is not built.
@@ -902,7 +902,7 @@ TEST(LevelStaticMaterialResolver, DetailBumpFlagOffFoldsIntoDiffuse)
 }
 
 // LQ never uses detail or steep passes.
-TEST(LevelStaticMaterialResolver, LqNeverUsesDetailOrSteep)
+VK_TEST(LevelStaticMaterialResolver, LqNeverUsesDetailOrSteep)
 {
     FakeDescription d = descOf(true, D, true, true, true, true);
     Variant lq;
@@ -915,7 +915,7 @@ TEST(LevelStaticMaterialResolver, LqNeverUsesDetailOrSteep)
 }
 
 // Steep passes only resolve for blenders that allow them.
-TEST(LevelStaticMaterialResolver, SteepOnlyForBlendersThatAllowIt)
+VK_TEST(LevelStaticMaterialResolver, SteepOnlyForBlendersThatAllowIt)
 {
     // CBlender_Tree and CBlender_BmmD never enable steep parallax; flat/aref do.
     FakeDescription d = descOf(true, "", false, false, true);
@@ -932,7 +932,7 @@ TEST(LevelStaticMaterialResolver, SteepOnlyForBlendersThatAllowIt)
 }
 
 // Base resolution follows the recorder, not just the first texture.
-TEST(LevelStaticMaterialResolver, BaseResolutionFollowsTheRecorderNotOnlyTheFirstTexture)
+VK_TEST(LevelStaticMaterialResolver, BaseResolutionFollowsTheRecorderNotOnlyTheFirstTexture)
 {
     // base_name $base1 steers the detail/usage/steep lookups to the second
     // texture of the list while s_base (material, scale, bump) stays list[0].
@@ -970,7 +970,7 @@ TEST(LevelStaticMaterialResolver, BaseResolutionFollowsTheRecorderNotOnlyTheFirs
 }
 
 // Description keys are lowercase and extension-free.
-TEST(LevelStaticMaterialResolver, DescriptionKeysAreLowerCaseExtensionFree)
+VK_TEST(LevelStaticMaterialResolver, DescriptionKeysAreLowerCaseExtensionFree)
 {
     // _ParseList lower-cases and fix_texture_name's the list, so the lookup
     // key is "wood\planks" even for "Wood\Planks.DDS" in the level table.
@@ -986,7 +986,7 @@ TEST(LevelStaticMaterialResolver, DescriptionKeysAreLowerCaseExtensionFree)
 }
 
 // Stage names never reach the catalog as placeholders.
-TEST(LevelStaticMaterialResolver, StageNamesNeverReachTheCatalogAsPlaceholders)
+VK_TEST(LevelStaticMaterialResolver, StageNamesNeverReachTheCatalogAsPlaceholders)
 {
     // LQ flat has no bump: the engine would make "#" and "" textures; the
     // reflected layout of the flat PS holds none of them.
@@ -1014,7 +1014,7 @@ TEST(LevelStaticMaterialResolver, StageNamesNeverReachTheCatalogAsPlaceholders)
 // ---- material word ------------------------------------------------------------------
 
 // Shader material words round-trip exactly.
-TEST(LevelStaticMaterialResolver, ShaderMaterialWords)
+VK_TEST(LevelStaticMaterialResolver, ShaderMaterialWords)
 {
     FakeDescription d = descOf(true);
     Variant v;
@@ -1042,7 +1042,7 @@ TEST(LevelStaticMaterialResolver, ShaderMaterialWords)
 // ---- bad input controls on resolveVariant ----------------------------------------------
 
 // Bad input is rejected without touching the output variant.
-TEST(LevelStaticMaterialResolver, ResolveVariantRejectsBadInputWithoutTouchingOut)
+VK_TEST(LevelStaticMaterialResolver, ResolveVariantRejectsBadInputWithoutTouchingOut)
 {
     FakeDescription d = descOf(true);
     Variant keep;
@@ -1087,7 +1087,7 @@ TEST(LevelStaticMaterialResolver, ResolveVariantRejectsBadInputWithoutTouchingOu
 }
 
 // Unknown pixel shader names stay unclassified.
-TEST(LevelStaticMaterialResolver, UnknownPsNamesStayUnclassified)
+VK_TEST(LevelStaticMaterialResolver, UnknownPsNamesStayUnclassified)
 {
     // aref + detail flat is a real compiled PS name that the gloss contract
     // does not know: it must come back unclassified, never as flat.
@@ -1115,7 +1115,7 @@ TEST(LevelStaticMaterialResolver, UnknownPsNamesStayUnclassified)
 // ---- binding templates, live parameters, oracle cross-check -----------------------------------
 
 // Templates match the oracle bind rule for every mode.
-TEST(LevelStaticMaterialResolver, TemplatesMatchTheOracleBindRuleForEveryMode)
+VK_TEST(LevelStaticMaterialResolver, TemplatesMatchTheOracleBindRuleForEveryMode)
 {
     // For every golden case: assign catalog ids by name, build the template,
     // make the live binding and compare it field by field with the local
@@ -1172,7 +1172,7 @@ TEST(LevelStaticMaterialResolver, TemplatesMatchTheOracleBindRuleForEveryMode)
 }
 
 // The terrain template uses normals and the real scale.
-TEST(LevelStaticMaterialResolver, TerrainTemplateUsesNormalsAndRealScale)
+VK_TEST(LevelStaticMaterialResolver, TerrainTemplateUsesNormalsAndRealScale)
 {
     FakeDescription d;
     TexRec t;
@@ -1209,7 +1209,7 @@ TEST(LevelStaticMaterialResolver, TerrainTemplateUsesNormalsAndRealScale)
 }
 
 // Flat, detail and detail-bump extras appear in the template.
-TEST(LevelStaticMaterialResolver, FlatDetailAndDetailBumpExtrasInTheTemplate)
+VK_TEST(LevelStaticMaterialResolver, FlatDetailAndDetailBumpExtrasInTheTemplate)
 {
     // Flat detail: detailImage = stage 1, flatDetailScale = the real base scale.
     FakeDescription d = descOf(false, D, true);
@@ -1242,7 +1242,7 @@ TEST(LevelStaticMaterialResolver, FlatDetailAndDetailBumpExtrasInTheTemplate)
 }
 
 // Live parameters flow into the binding.
-TEST(LevelStaticMaterialResolver, LiveParametersFlowIntoTheBinding)
+VK_TEST(LevelStaticMaterialResolver, LiveParametersFlowIntoTheBinding)
 {
     BlenderScript tree = script("D_TREE");
     tree.alphaBlend = true;
@@ -1313,7 +1313,7 @@ TEST(LevelStaticMaterialResolver, LiveParametersFlowIntoTheBinding)
 }
 
 // Binding ids stay within the image count.
-TEST(LevelStaticMaterialResolver, ImageCountGuardsBindingIds)
+VK_TEST(LevelStaticMaterialResolver, ImageCountGuardsBindingIds)
 {
     FakeDescription d = descOf(true);
     Variant v;
@@ -1392,7 +1392,7 @@ std::vector<std::string> cordonTable()
 } // namespace
 
 // Every Cordon family resolves or is explicitly classified.
-TEST(LevelStaticMaterialResolver, CordonFamiliesAreAllResolvedOrExplicitlyClassified)
+VK_TEST(LevelStaticMaterialResolver, CordonFamiliesAreAllResolvedOrExplicitlyClassified)
 {
     FakeIni ini(kCordonLtx);
     LtxScripts scripts(ini);
@@ -1495,7 +1495,7 @@ TEST(LevelStaticMaterialResolver, CordonFamiliesAreAllResolvedOrExplicitlyClassi
 }
 
 // Cordon opaque families resolve to the expected pixel shader names.
-TEST(LevelStaticMaterialResolver, CordonOpaqueFamiliesGetTheExpectedPsNames)
+VK_TEST(LevelStaticMaterialResolver, CordonOpaqueFamiliesGetTheExpectedPsNames)
 {
     FakeIni ini(kCordonLtx);
     LtxScripts scripts(ini);
@@ -1532,7 +1532,7 @@ TEST(LevelStaticMaterialResolver, CordonOpaqueFamiliesGetTheExpectedPsNames)
 }
 
 // Runtime queries work by shader id and disposition.
-TEST(LevelStaticMaterialResolver, RuntimeQueriesByShaderIdAndDisposition)
+VK_TEST(LevelStaticMaterialResolver, RuntimeQueriesByShaderIdAndDisposition)
 {
     FakeIni ini(kCordonLtx);
     LtxScripts scripts(ini);
@@ -1572,7 +1572,7 @@ TEST(LevelStaticMaterialResolver, RuntimeQueriesByShaderIdAndDisposition)
 }
 
 // Validation reports steep configuration problems.
-TEST(LevelStaticMaterialResolver, ValidateReportsSteepConfigurationProblems)
+VK_TEST(LevelStaticMaterialResolver, ValidateReportsSteepConfigurationProblems)
 {
     FakeIni ini(kCordonLtx);
     LtxScripts scripts(ini);
@@ -1595,7 +1595,7 @@ TEST(LevelStaticMaterialResolver, ValidateReportsSteepConfigurationProblems)
 // ---- ltx script reading ------------------------------------------------------------------------
 
 // LTX scripts read the same keys the blenders read.
-TEST(LevelStaticMaterialResolver, LtxScriptsReadTheKeysTheBlendersRead)
+VK_TEST(LevelStaticMaterialResolver, LtxScriptsReadTheKeysTheBlendersRead)
 {
     FakeIni ini(kCordonLtx);
     LtxScripts scripts(ini);
@@ -1655,7 +1655,7 @@ struct SmallScripts final : ScriptSource
 } // namespace
 
 // Catalog append keeps stock ids and adds only required names.
-TEST(LevelStaticMaterialResolver, CatalogAppendKeepsStockIdsAndAddsOnlyRequiredNames)
+VK_TEST(LevelStaticMaterialResolver, CatalogAppendKeepsStockIdsAndAddsOnlyRequiredNames)
 {
     // Two shaders: a bumped HQ+LQ one and a plain flat one. Only the bump
     // normal and the height map (bump#) are required; the base, detail-less
@@ -1696,7 +1696,7 @@ TEST(LevelStaticMaterialResolver, CatalogAppendKeepsStockIdsAndAddsOnlyRequiredN
 }
 
 // Catalog append order follows the DX12 loader scans.
-TEST(LevelStaticMaterialResolver, CatalogAppendOrderFollowsTheDx12LoaderScans)
+VK_TEST(LevelStaticMaterialResolver, CatalogAppendOrderFollowsTheDx12LoaderScans)
 {
     // Shader 1: DetailBump HQ (gloss 1,4 then detail 3,5 then height 2);
     // shader 2: foliage HQ / plain bump LQ. Scan order: all gloss, all detail,
@@ -1731,7 +1731,7 @@ TEST(LevelStaticMaterialResolver, CatalogAppendOrderFollowsTheDx12LoaderScans)
 }
 
 // Every append failure rolls the catalog back.
-TEST(LevelStaticMaterialResolver, CatalogRollbackOnEveryFailure)
+VK_TEST(LevelStaticMaterialResolver, CatalogRollbackOnEveryFailure)
 {
     FakeDescription d = descOf(true);
     SmallScripts scripts;
@@ -1791,7 +1791,7 @@ TEST(LevelStaticMaterialResolver, CatalogRollbackOnEveryFailure)
 }
 
 // Unsupported entries never append names.
-TEST(LevelStaticMaterialResolver, UnsupportedEntriesNeverAppendNames)
+VK_TEST(LevelStaticMaterialResolver, UnsupportedEntriesNeverAppendNames)
 {
     // An unknown PS variant, a missing section and a class the deferred path
     // does not handle must not add a single catalog name.
@@ -1819,7 +1819,7 @@ TEST(LevelStaticMaterialResolver, UnsupportedEntriesNeverAppendNames)
 }
 
 // Extra names must match their section.
-TEST(LevelStaticMaterialResolver, ExtraNamesMustMatchTheirSection)
+VK_TEST(LevelStaticMaterialResolver, ExtraNamesMustMatchTheirSection)
 {
     // A section that is not what the extra name claims is Unsupported, not Extra.
     FakeScripts scripts;
@@ -1845,7 +1845,7 @@ TEST(LevelStaticMaterialResolver, ExtraNamesMustMatchTheirSection)
 }
 
 // Mixed case and extensions normalize before lookup.
-TEST(LevelStaticMaterialResolver, MixedCaseAndExtensionsAreNormalizedBeforeLookup)
+VK_TEST(LevelStaticMaterialResolver, MixedCaseAndExtensionsAreNormalizedBeforeLookup)
 {
     // The level table spells names in mixed case/with extensions; descriptions
     // are keyed lower case and the catalog spelling is normalized.
@@ -1863,7 +1863,7 @@ TEST(LevelStaticMaterialResolver, MixedCaseAndExtensionsAreNormalizedBeforeLooku
 }
 
 // The glass extra requires the exact real flags.
-TEST(LevelStaticMaterialResolver, GlassExtraRequiresExactRealFlags)
+VK_TEST(LevelStaticMaterialResolver, GlassExtraRequiresExactRealFlags)
 {
     const char* validGlassLtx = R"LTX(
 [glass]
@@ -1917,7 +1917,7 @@ z_write = false
 }
 
 // Glass near misses stay unsupported.
-TEST(LevelStaticMaterialResolver, GlassNearMissesStayUnsupported)
+VK_TEST(LevelStaticMaterialResolver, GlassNearMissesStayUnsupported)
 {
     const char* ltx = R"LTX(
 [glass_custom]

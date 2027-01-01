@@ -14,7 +14,7 @@
 
 // VF-4 refusal decision and the V6 sorting of refused settings.
 
-TEST(VkRefusedSettings, TerrainParallaxIsRefusedByName) // Refuses by name (plain or reload variant); off passes null.
+VK_TEST(VkRefusedSettings, TerrainParallaxIsRefusedByName) // Refuses by name (plain or reload variant); off passes null.
 {
     CHECK(vk_refused::terrainSetting(false) == nullptr);
     const char* name = vk_refused::terrainSetting(true);
@@ -40,7 +40,7 @@ std::string backendSource() // Reads the refusedSetting..reportNotDrawn span of 
 }
 
 // The C3 names in C3's order: a replay returns the first one that is on, every name behind its refuseCondition, and the gate refuses all without dropping.
-TEST(VkRefusedSettings, ReplayRefusesEveryNameAsBefore)
+VK_TEST(VkRefusedSettings, ReplayRefusesEveryNameAsBefore)
 {
     const std::vector<std::string> c3 = {"wetness", "hud_rain_drops", "depth_of_field", "ssfx_lut", "visor", "gas_mask",
         "night_vision", "heat_vision", "rain_drops", "motion_blur", "sky_debanding", "indirect_light", "terrain_parallax",
@@ -73,7 +73,7 @@ TEST(VkRefusedSettings, ReplayRefusesEveryNameAsBefore)
     CHECK(gate.dropName() == nullptr);
 }
 
-TEST(VkRefusedSettings, PreviewDropsOnlyMarkedNames) // Marked drops surface via dropName; unmarked refusals and re-begin clear it.
+VK_TEST(VkRefusedSettings, PreviewDropsOnlyMarkedNames) // Marked drops surface via dropName; unmarked refusals and re-begin clear it.
 {
     vk_refused::Gate gate;
     gate.begin(true);
@@ -87,7 +87,7 @@ TEST(VkRefusedSettings, PreviewDropsOnlyMarkedNames) // Marked drops surface via
     CHECK(gate.dropName() == nullptr);
 }
 
-TEST(VkRefusedSettings, NamesAreLoggedOnAppearAndStop) // Appear/stop lines log once; PiP shares names without repeats, closed lenses log stops.
+VK_TEST(VkRefusedSettings, NamesAreLoggedOnAppearAndStop) // Appear/stop lines log once; PiP shares names without repeats, closed lenses log stops.
 {
     vk_refused::Gate gate;
     std::string log;
@@ -114,7 +114,7 @@ TEST(VkRefusedSettings, NamesAreLoggedOnAppearAndStop) // Appear/stop lines log 
 }
 
 // Only loaded high terrain drops the preview's view (plain or reload name); a replay refuses either way, plain scenes never drop.
-TEST(VkRefusedSettings, TerrainDropsOnlyWithHighTerrainLoaded)
+VK_TEST(VkRefusedSettings, TerrainDropsOnlyWithHighTerrainLoaded)
 {
     const auto run = [](bool interactive, bool parallax, bool high, std::string& drop) {
         vk_refused::Gate gate;
@@ -136,7 +136,7 @@ TEST(VkRefusedSettings, TerrainDropsOnlyWithHighTerrainLoaded)
     CHECK_EQ(run(false, false, false, drop), std::string());
 }
 
-TEST(VkRefusedSettings, EarlyTerrainDropDoesNotRetireUnevaluatedSettings) // An early terrain drop retires only evaluated settings; unevaluated ones log their stop on the next view.
+VK_TEST(VkRefusedSettings, EarlyTerrainDropDoesNotRetireUnevaluatedSettings) // An early terrain drop retires only evaluated settings; unevaluated ones log their stop on the next view.
 {
     vk_refused::Gate gate;
     std::string log;
@@ -161,7 +161,7 @@ TEST(VkRefusedSettings, EarlyTerrainDropDoesNotRetireUnevaluatedSettings) // An 
     CHECK(log == "-terrain_parallax_reload -anti_aliasing ");
 }
 
-TEST(VkRefusedSettings, FailureRowOnePerChange) // A change row fires once per value; a drawn view (clear) re-arms it.
+VK_TEST(VkRefusedSettings, FailureRowOnePerChange) // A change row fires once per value; a drawn view (clear) re-arms it.
 {
     vk_refused::ChangeLog rows;
     CHECK(rows.changed("terrain_parallax"));
@@ -172,7 +172,7 @@ TEST(VkRefusedSettings, FailureRowOnePerChange) // A change row fires once per v
 }
 
 // The filter-change line keeps its own memory, cleared when a level loads; it never falls under the per-name cap.
-TEST(VkRefusedSettings, FilterRowIsNotUnderTheLineCap)
+VK_TEST(VkRefusedSettings, FilterRowIsNotUnderTheLineCap)
 {
     for (int i = 0; i < 100; ++i)
         vk_not_drawn::firstTime("synthetic " + std::to_string(i));
@@ -185,7 +185,7 @@ TEST(VkRefusedSettings, FilterRowIsNotUnderTheLineCap)
 }
 
 // Filter change, back to the level's value, and the same change again warn twice with the NOT DRAWN line.
-TEST(VkRefusedSettings, FilterWarningRearmsAtTheLevelsValue)
+VK_TEST(VkRefusedSettings, FilterWarningRearmsAtTheLevelsValue)
 {
     vk_refused::ChangeLog row;
     std::string line;
@@ -198,7 +198,7 @@ TEST(VkRefusedSettings, FilterWarningRearmsAtTheLevelsValue)
 
 // High-terrain skip marks the level on a true high-terrain load; other shaders pass and the mark persists.
 // The engine order (levelBegin clears, then the load asks) is made by hand here.
-TEST(VkRefused, HighTerrainPassIsSkippedAndMarksTheLevel) // High-terrain shaders skip only after a true load; the mark clears on levelBegin.
+VK_TEST(VkRefused, HighTerrainPassIsSkippedAndMarksTheLevel) // High-terrain shaders skip only after a true load; the mark clears on levelBegin.
 {
     vk_refused::terrainHighLoaded = true;
     vk_refused::terrainHighLoaded = false; // levelBegin()

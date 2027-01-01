@@ -107,8 +107,10 @@ ICF void CBackend::set_Format(SDeclaration* _decl)
     }
 }
 
-ICF void CBackend::set_PS(ID3DPixelShader* _ps, LPCSTR _n)
+// Clear captured pixel-shader wrapper metadata when the caller binds the raw shader directly.
+ICF void CBackend::set_PS(ID3DPixelShader* _ps, LPCSTR _n, bool wrapper_selected)
 {
+    if (!wrapper_selected) proof_select('p', nullptr, nullptr);
     if (ps != _ps)
     {
         PGO(Msg("PGO:Pshader:%x", _ps));
@@ -123,8 +125,10 @@ ICF void CBackend::set_PS(ID3DPixelShader* _ps, LPCSTR _n)
     }
 }
 
-ICF void CBackend::set_GS(ID3DGeometryShader* _gs, LPCSTR _n)
+// Clear captured geometry-shader wrapper metadata when the caller binds the raw shader directly.
+ICF void CBackend::set_GS(ID3DGeometryShader* _gs, LPCSTR _n, bool wrapper_selected)
 {
+    if (!wrapper_selected) proof_select('g', nullptr, nullptr);
     if (gs != _gs)
     {
         PGO(Msg("PGO:Gshader:%x", _ps));
@@ -184,8 +188,10 @@ ICF void CBackend::set_CS(ID3D11ComputeShader* _cs, LPCSTR _n)
     }
 }
 
-ICF void CBackend::set_VS(ID3DVertexShader* _vs, LPCSTR _n)
+// Clear captured vertex-shader wrapper metadata when the caller binds the raw shader directly.
+ICF void CBackend::set_VS(ID3DVertexShader* _vs, LPCSTR _n, bool wrapper_selected)
 {
+    if (!wrapper_selected) proof_select('v', nullptr, nullptr);
     if (vs != _vs)
     {
         PGO(Msg("PGO:Vshader:%x", _vs));
@@ -202,8 +208,9 @@ ICF void CBackend::set_VS(ID3DVertexShader* _vs, LPCSTR _n)
 
 ICF void CBackend::set_VS(const ref_vs& _vs)
 {
+    proof_select('v', &*_vs, _vs->sh);
     m_pInputSignature = _vs->signature->signature;
-    set_VS(_vs->sh, _vs->cName.c_str());
+    set_VS(_vs->sh, _vs->cName.c_str(), true);
 }
 
 ICF bool CBackend::is_TessEnabled() const { return HW.FeatureLevel >= D3D_FEATURE_LEVEL_11_0 && (ds != nullptr || hs != nullptr); }
@@ -404,6 +411,9 @@ IC void CBackend::Render(D3DPRIMITIVETYPE T, u32 baseV, u32 startV, u32 countV, 
         ? r4freeze::before(HW.get_context(context_id), freezeFrame, ~0u, true, iIndexCount, startI, static_cast<int>(baseV), true)
         : freezeScope && r4freeze::before(HW.get_context(context_id), freezeFrame,
             freezeOrdinal, freezeEligible, iIndexCount, startI, static_cast<int>(baseV));
+    const bool shadowCopy = shadow && eligible && !gs && !hs && !ds && vs && ps &&
+        Topology == D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST && r4shadow::wanted(context_id) &&
+        r4shadow::before(*this, vb, ib, vb_stride, vs, ps, iIndexCount, startI, static_cast<int>(baseV));
     const bool replayed = !freezing && eligible && r4snapshot::replay(packet, context_id, HW.get_context(context_id));
     if (!replayed)
 #endif
@@ -422,6 +432,7 @@ IC void CBackend::Render(D3DPRIMITIVETYPE T, u32 baseV, u32 startV, u32 countV, 
 #if defined(RENDER) && defined(R_R4) && RENDER == R_R4
     // Pressure copies are separate from logical draw and twin counts.
     if (!inst_cnt) r4density::extra(HW.get_context(context_id), iIndexCount, startI, baseV);
+    if (shadowCopy) r4shadow::after(context_id, HW.get_context(context_id));
     // Independent counts reflect calls actually issued, including fallbacks.
     if (shadow) r4casters::submitted(context_id);
     else { r4draw::submitted(); r4rigid::submitted(); } // N6 M1 G: confirm the actual indexed draw above
@@ -561,6 +572,7 @@ IC void CBackend::set_Scissor(Irect* R)
 
 IC void CBackend::SetViewport(const D3D_VIEWPORT& viewport) const
 {
+    recordedViewport = viewport;
     HW.get_context(context_id)->RSSetViewports(1, &viewport);
 }
 

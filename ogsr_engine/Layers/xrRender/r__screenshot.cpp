@@ -17,11 +17,6 @@ extern bool use_reshade;
 extern void get_screenshot_width_and_height(uint32_t* out_width, uint32_t* out_height);
 extern void capture_screenshot(uint8_t* pixels);
 
-void level_ui_tap::invalidateSave(const char* path)
-{
-    level_ui_images::invalidateSave(path);
-}
-
 void CRender::ScreenshotImpl(ScreenshotMode mode, LPCSTR name)
 {
     ScratchImage SImage{};
@@ -147,7 +142,7 @@ void CRender::ScreenshotImpl(ScreenshotMode mode, LPCSTR name)
                     fs->w(SavedBlob.GetBufferPointer(), SavedBlob.GetBufferSize());
                     FS.w_close(fs);
                     // Evict the cached thumbnail after the replacement file is closed.
-                    level_ui_images::invalidateSave(name);
+                    level_ui_tap::invalidateSave(name);
                 }
             }
         }

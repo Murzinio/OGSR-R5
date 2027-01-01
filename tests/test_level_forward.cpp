@@ -1136,3 +1136,25 @@ TEST(LevelForwardPassKind, OnlyWaterTakesItsBaseFromThePass)
     CHECK(!level_forward::baseFromPass(nullptr, nullptr));
 }
 #endif
+
+// Vulkan's form of the cases above that expect other values under its rules (combine-vulkan).
+#if R5T_VULKAN
+// Light-plane and self-light effects validate; progressive visuals are rejected on this route.
+VK_TEST(LevelForward, OgsrStaticEffectsVulkan)
+{
+    Catalog cat;
+    CHECK(MakeCatalog(cat));
+    TextureCatalog tex;
+    MakeTextures(tex);
+    for (Kind kind : {Kind::LightPlane, Kind::SelfLight})
+    {
+        Draw draw = MakeSelected(cat, tex, 0, kVtx, 0.5f, kind);
+        CHECK(draw.kind == kind);
+        CHECK(level_forward::validateMaterials(MakeStream({draw}), cat, tex, true));
+        CHECK(!level_forward::select(cat, tex, 0, kWaterProg, kImage, 0.5f, kind, draw));
+        CHECK(draw.geometry.visual == kVtx);
+        draw.waterImages[0] = MakeImage(1, "unexpected");
+        CHECK(!level_forward::validateMaterials(MakeStream({draw}), cat, tex, true));
+    }
+}
+#endif

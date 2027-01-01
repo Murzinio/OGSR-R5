@@ -30,6 +30,7 @@
 #include "../../Include/level_rigid.h"
 #include "../../Include/r5_diag_gate.h"
 #include "../../Include/level_view.h"
+#include "../../Include/vk_frame_log.h"
 #include "../../xr_3da/xr_object.h" // CObject for readObjectId (acyclic; cannot include level_shadow_bridge.h)
 #include "../xrRender/FBasicVisual.h"
 #include "../xrRender/FVisual.h"
@@ -534,6 +535,7 @@ inline void harvestItem(level_reticle::Stream& stream,
         return;
     }
 
+    const bool vk = level_backend::vulkan();
     const bool rigid = skeleton->rigidSingle();
     if (!rigid && !HW.nativeOnly) {
         recordReject(stream, level_reticle::RejectReason::UnsupportedSkinMode, "not_rigid_single");
@@ -619,11 +621,14 @@ inline void harvestItem(level_reticle::Stream& stream,
                     "warn", insideErr.c_str(), slotLabel, modelRaw, vsName, gsName, psName, rawInsideName);
     }
 
+    if (vk)
+        parent->ReferenceDrawn("vk_reticle");
+
     // Verify 3dss.s shader selection consistency (diagnostic evidence only; never overrides SPass).
     level_reticle::Variant expGs = level_reticle::Variant::Standard;
     level_reticle::PsVariant expPs = level_reticle::PsVariant::Generic;
     level_reticle::classifyShaderByTexture(rawTexName, expGs, expPs);
-    if (expGs != gsVariant || expPs != psVariant) {
+    if (!vk && (expGs != gsVariant || expPs != psVariant)) {
         Msg("LEVELRETICLE warn shader_tex_mismatch frame=%u tex=%s gs=%s(exp=%s) ps=%s(exp=%s)",
             stream.frame, rawTexName.c_str(),
             gsRaw ? gsRaw : "", level_reticle::expectedGsName(expGs),
@@ -668,7 +673,9 @@ inline void harvestItem(level_reticle::Stream& stream,
         // R4 draws from D3DCOLOR vertex data: normalized, truncated to a byte,
         // unpacked as 2*q/255-1. The truncation bias turns the lens tangent frame
         // by about .007, which shifts the scope image through V_tangent.
-        const auto asR4 = [](const Fvector& v) {
+        const auto asR4 = [vk](const Fvector& v) {
+            if (vk)
+                return level_reticle::Vec3{v.x, v.y, v.z};
             float n[3] = {v.x, v.y, v.z};
             level_skin_bridge::core::normalizeSafe(n);
             for (float& c : n)
@@ -778,7 +785,7 @@ inline void logSummary(const level_reticle::Stream& s) {
         Msg("! LEVELRETICLE rejected=%u draws=%u reason=%s:%s frame=%u play=%u gen=%u", s.counts.rejected,
             s.counts.draws, level_reticle::rejectReasonName(s.lastReject), s.lastRejectDetail.c_str(), s.frame, s.play,
             s.generation);
-    if (!r5_diag_gate::frameLog())
+    if (!(level_backend::vulkan() ? vk_frame_log::on() : r5_diag_gate::frameLog()))
         return;
     const char* src = s.sourceMap == level_reticle::SourceMap::ScopeHudSorted2
                           ? "mapScopeHUDSorted2"

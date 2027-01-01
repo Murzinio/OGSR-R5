@@ -3,6 +3,7 @@
 
 #include "stdafx.h"
 #include "../../Include/r5_diag_gate.h"
+#include "../../Include/vk_game_api.h"
 
 #include "../xrRender/HW.h"
 #include "../../xr_3da/XR_IOConsole.h"
@@ -39,7 +40,8 @@
 extern ENGINE_API int g_current_renderer;
 extern ENGINE_API bool g_r5_native;
 // The renderer number selects the R5 presenter. The separate native flag distinguishes its D3D12 paths.
-static bool usingR5() { return g_current_renderer == 5; }
+// Vulkan is renderer 5 too and has no D3D12 presenter.
+static bool usingR5() { return g_current_renderer == 5 && !vk_game::selected; }
 static bool usingNative() { return g_r5_native; }
 // Releases a swap chain that was kept because the GPU might still write it.
 static void releaseWhenIdle(r5::TeardownStatus& teardown, IDXGISwapChain2*& swapchain)
@@ -115,18 +117,55 @@ void fill_vid_mode_list(CHW* _hw);
 void free_vid_mode_list();
 
 // Shares one UI capture bridge between the game callbacks, draw collector and presenter.
+// Vulkan definitions: vk_flat_bridge.inl (capture) and vk_ui.cpp (save pictures).
+namespace vk_ui_tap_backend {
+bool collecting();
+void fail(const char* token);
+void submit(level_ui::Draw&& draw);
+void game();
+void menu();
+void invalidateSave(const char* path);
+bool exitMenu();
+}
+// One definition per tap function; each passes the call to the selected renderer.
 namespace level_ui_tap {
-bool collecting() { return level_ui_bridge::captureOpen(); }
-void fail(const char* token) { level_ui_bridge::fail(token ? token : "unknown"); }
-void game() { level_ui_bridge::beginFrame(false); }
-void pda() { level_ui_bridge::beginPda(); }
-void pdaEnd() { level_ui_bridge::endPda(); }
-void menu() { level_ui_bridge::beginFrame(true); }
-void loading() { level_ui_bridge::beginLoading(); }
-void overlay() { level_ui_bridge::beginOverlay(); }
-bool freezeMovies() { return level_ui_bridge::freezeMovies(); }
-void submit(level_ui::Draw&& draw) { level_ui_bridge::submitDraw(std::move(draw)); }
-bool exitMenu() { return level_ui_bridge::exitMenuOptIn(); }
+bool collecting() { return vk_game::selected ? vk_ui_tap_backend::collecting() : level_ui_bridge::captureOpen(); }
+void fail(const char* token) {
+    if (vk_game::selected)
+        vk_ui_tap_backend::fail(token ? token : "unknown");
+    else
+        level_ui_bridge::fail(token ? token : "unknown");
+}
+void submit(level_ui::Draw&& draw) {
+    if (vk_game::selected)
+        vk_ui_tap_backend::submit(std::move(draw));
+    else
+        level_ui_bridge::submitDraw(std::move(draw));
+}
+void game() {
+    if (vk_game::selected)
+        vk_ui_tap_backend::game();
+    else
+        level_ui_bridge::beginFrame(false);
+}
+void menu() {
+    if (vk_game::selected)
+        vk_ui_tap_backend::menu();
+    else
+        level_ui_bridge::beginFrame(true);
+}
+void loading() { if (!vk_game::selected) level_ui_bridge::beginLoading(); }
+void overlay() { if (!vk_game::selected) level_ui_bridge::beginOverlay(); }
+void pda() { if (!vk_game::selected) level_ui_bridge::beginPda(); }
+void pdaEnd() { if (!vk_game::selected) level_ui_bridge::endPda(); }
+bool freezeMovies() { return !vk_game::selected && level_ui_bridge::freezeMovies(); }
+bool exitMenu() { return vk_game::selected ? vk_ui_tap_backend::exitMenu() : level_ui_bridge::exitMenuOptIn(); }
+void invalidateSave(const char* path) {
+    if (vk_game::selected)
+        vk_ui_tap_backend::invalidateSave(path);
+    else
+        level_ui_images::invalidateSave(path);
+}
 } // namespace level_ui_tap
 
 CHW HW;
@@ -209,6 +248,11 @@ void CHW::DestroyD3D()
 
 void CHW::CreateSwapChain2(HWND hw)
 {
+    if (vk_game::selected)
+    {
+        Msg("! R5VK forbidden D3D path %s", __FUNCTION__);
+        std::abort();
+    }
     // Set up the presentation parameters
     DXGI_SWAP_CHAIN_DESC1 desc{};
 
@@ -264,6 +308,11 @@ void CHW::CreateSwapChain2(HWND hw)
 
 void CHW::CreateDevice(HWND m_hWnd)
 {
+    if (vk_game::selected)
+    {
+        Msg("! R5VK forbidden D3D path %s", __FUNCTION__);
+        std::abort();
+    }
     CreateD3D();
 
     // Display the name of video board
@@ -785,6 +834,9 @@ ID3D11DeviceContext* CHW::get_context(u32 context_id) const
         FATAL("R5 native-only: unsupported D3D11 context caller");
         return nullptr;
     }
+    // vk_collect has no D3D contexts; fail loudly instead of indexing the pool.
+    if (noLegacy && vk_game::selected)
+        FATAL("R5VK vk_collect: D3D device use: context");
     return d3d_contexts_pool[context_id];
 }
 

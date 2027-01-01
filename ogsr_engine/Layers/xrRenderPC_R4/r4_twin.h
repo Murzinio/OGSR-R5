@@ -73,3 +73,17 @@ void compare();
 // Drops the capture state; the next begin re-arms.
 void reset();
 }
+
+namespace r4shadow {
+// Opens a sun-depth proof probe for context on frame (pip view); needs OGSR_VK_SHADOW=1 with vkproof and frozen active.
+void begin(unsigned context, unsigned frame, bool pip);
+// True while context holds an armed probe waiting for its draw.
+bool wanted(unsigned context);
+// Records the draw's depth-buffer proof when it qualifies (large dumb-stage depth-only draw); false skips or rejects.
+bool before(CBackend&, ID3D11Buffer* vb, ID3D11Buffer* ib, unsigned stride, ID3D11VertexShader* vs,
+            ID3D11PixelShader* ps, unsigned count, unsigned start, int base);
+// Copies the post-draw depth target; the draw must have been recorded by before.
+void after(unsigned context, ID3D11DeviceContext*);
+// Compares pre/post depth, writes the proof files and reports R4SHADOW ok or error; ends the probe.
+void finish(unsigned context, ID3D11DeviceContext*);
+}

@@ -196,6 +196,13 @@ class VerifyTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     self.verify()
 
+    # The launcher opens the diagnostic gate; records from before the trees were joined have no -r5_diag.
+    def test_diag_switch_arguments(self):
+        want = moving.expected_arguments(64)
+        self.assertTrue(want.startswith("-r5_diag "))
+        self.write(make_run(arguments=want.removeprefix("-r5_diag ")))
+        self.verify()
+
     # Keeps historical lens_trace=true records verifiable but refuses the retired flag when the current record lacks that field.
     def test_lens_trace_arguments(self):
         # A historical run.json that recorded the retired flag stays verifiable...

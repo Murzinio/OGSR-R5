@@ -42,7 +42,7 @@ uint32_t detected(fx::Fault fault)
 }
 
 // Per-tile scene colours (add, alpha-add, alpha, sky, contrast, wrapped red) match hand arithmetic; five tiles stay undrawn.
-TEST(VkParticles, ExpectedColoursMatchHandArithmetic)
+VK_TEST(VkParticles, ExpectedColoursMatchHandArithmetic)
 {
     CHECK(scene(0, 1.05f, 0.7007843f, 0.8001961f));       // add
     CHECK(scene(1, 0.466f, 0.5542118f, 0.7635529f));      // alpha-add, a = 0.48 * 0.5625
@@ -56,7 +56,7 @@ TEST(VkParticles, ExpectedColoursMatchHandArithmetic)
 }
 
 // The four mask spot-checks match hand arithmetic exactly.
-TEST(VkParticles, ExpectedMaskMatchesHandArithmetic)
+VK_TEST(VkParticles, ExpectedMaskMatchesHandArithmetic)
 {
     CHECK(mask(13, 141, 112, 20, 112));
     CHECK(mask(15, 141, 112, 20, 112));
@@ -65,7 +65,7 @@ TEST(VkParticles, ExpectedMaskMatchesHandArithmetic)
 }
 
 // Linearised, SortedReversed, NoFog, NoSoft and CullBack each move their tiles; tile 13 is mask-only.
-TEST(VkParticles, EveryPlantedFaultIsDetectable)
+VK_TEST(VkParticles, EveryPlantedFaultIsDetectable)
 {
     CHECK_EQ(detected(fx::Fault::None), 0u);
     CHECK(detected(fx::Fault::Linearised) & (1u << 2));
@@ -77,7 +77,7 @@ TEST(VkParticles, EveryPlantedFaultIsDetectable)
 }
 
 // Reversed sprites wind counter-clockwise (positive cross product, y up) and the rest clockwise.
-TEST(VkParticles, ReversedSpritesAreBackFaces)
+VK_TEST(VkParticles, ReversedSpritesAreBackFaces)
 {
     const fx::Scene s;
     for (size_t i = 0; i < s.particles.size(); ++i)
@@ -91,7 +91,7 @@ TEST(VkParticles, ReversedSpritesAreBackFaces)
 }
 
 // Particle counts reconcile across the three pass lists; every draw is exactly one of additive/alpha with a quad vertex count and a valid image.
-TEST(VkParticles, FixtureObeysTheFrameRules)
+VK_TEST(VkParticles, FixtureObeysTheFrameRules)
 {
     const fx::Scene s;
     CHECK_EQ(s.blended.particleCount, s.blended.additive.count + s.blended.sorted.count + s.blended.distort.count);
@@ -107,7 +107,7 @@ TEST(VkParticles, FixtureObeysTheFrameRules)
 }
 
 // Each fault moves a tile well past 1.5x colour tolerance or stays under half of it, never onto it, or GPU rounding would decide the tile set.
-TEST(VkParticles, NoPlantedFaultSitsOnTheTolerance)
+VK_TEST(VkParticles, NoPlantedFaultSitsOnTheTolerance)
 {
     for (const fx::Fault fault : {fx::Fault::Linearised, fx::Fault::SortedReversed, fx::Fault::NoFog, fx::Fault::NoSoft,
              fx::Fault::CullBack})

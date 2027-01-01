@@ -87,6 +87,9 @@
 //
 // Transparent producer by Muse Spark 1.3 (Meta, T3 Code).
 
+#include "level_scope_lens.h"
+#include "../../xr_3da/xr_object.h" // section name of a skipped distortion object
+#include <unordered_set>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
@@ -109,6 +112,9 @@
 #include "level_preview_bridge.h"
 #include "level_live_bridge.h"
 #include "level_model_images.h"
+#include "level_particle_bridge.h" // distortionNotDrawn
+#include "../../Include/level_backend.h"
+#include "../../Include/level_r4_pack.h"
 #include "level_reflection_images.h"
 #include "level_shadow_bridge.h"
 #include "level_shadow_model_bridge.h"
@@ -295,6 +301,9 @@ inline bool normalsFor(const std::shared_ptr<const level_shadow_model::Mesh>& me
     default:
         return reject(nullptr, nullptr, "mode_unsupported");
     }
+    if (level_backend::vulkan())
+        for (auto& row : built->rows)
+            level_r4_pack::direction(row.xyz);
     static_assert(sizeof(level_transparent::Normal) == 12, "normal row must stay 12 bytes");
     built->hash = level_model_surface::hashBytes(built->rows.data(), static_cast<size_t>(bytes));
     if (!level_transparent::validateNormals(*built, rows, true))
@@ -419,7 +428,7 @@ inline bool trySkipPda(const SPass* pass, dxRender_Visual* visual, const char* v
         provenZero(std::string_view(vsn), std::string_view(psn), skeleton, influences, false,
             params, proof, depthProof, reason))
     {
-        if (r5_diag_gate::frameLog())
+        if (level_backend::vulkan() || r5_diag_gate::frameLog())
             Msg("LEVELZPDA %u %u %s %u %u %08x %08x %08x %08x %08x", dev, play,
             pip ? "pip" : "main", phase, ordinal, pdaFloatBits(params.pdaX),
             pdaFloatBits(params.pdaY), pdaFloatBits(params.vision),
@@ -473,6 +482,24 @@ inline bool r4LayoutImpossible(const SPass* pass, dxRender_Visual* visual)
 }
 
 } // namespace detail
+
+// Packed blend/depth words for one pass; zero when unsupported.
+inline std::uint32_t passBlendState(const SPass* pass)
+{
+    if (!pass || !pass->state._get())
+        return 0;
+    D3D_BLEND_DESC blend;
+    D3D_DEPTH_STENCIL_DESC depth;
+    dx10StateUtils::ResetDescription(blend);
+    dx10StateUtils::ResetDescription(depth);
+    pass->state->state_code.UpdateDesc(blend);
+    pass->state->state_code.UpdateDesc(depth);
+    const auto& rt = blend.RenderTarget[0];
+    if (blend.AlphaToCoverageEnable || !depth.DepthEnable || depth.DepthFunc != D3D_COMPARISON_LESS_EQUAL)
+        return 0;
+    return level_transparent::passState(rt.BlendEnable != 0, rt.BlendOp == D3D_BLEND_OP_ADD, rt.SrcBlend,
+        rt.DestBlend, depth.DepthWriteMask != D3D_DEPTH_WRITE_MASK_ZERO);
+}
 
 // One accepted model draw on either list. Geometry reuses
 // level_shadow_model_bridge::buildGeometryDraw with the item's real world
@@ -581,6 +608,8 @@ inline bool considerModelDraw(level_transparent::Draw& draw, const Item& item, c
     draw.cube = std::move(cube);
     draw.hemi = hemi;
     draw.sun = sun;
+    if (level_backend::vulkan())
+        draw.state = passBlendState(pass);
     return true;
 }
 
@@ -676,6 +705,8 @@ inline bool considerLightmapDraw(level_transparent::Draw& draw, const R_dsgraph:
     draw.level = level;
     draw.hemiImage = ids[1];
     draw.lightImage = ids[2];
+    if (level_backend::vulkan())
+        draw.state = passBlendState(pass);
     return true;
 }
 
@@ -770,8 +801,9 @@ inline void considerSortedNode(level_transparent::Stream& stream, float key,
         return;
     }
     level_transparent::Family family{};
+    const bool vk = level_backend::vulkan();
     const bool known = level_transparent::classify(vsn, psn, influences, family) &&
-        (HW.nativeOnly || !level_transparent::addedInM3(family, influences));
+        (vk || HW.nativeOnly || !level_transparent::addedInM3(family, influences));
     if (hud && (!known || family == level_transparent::Family::Lightmap ||
             family == level_transparent::Family::Glass || family == level_transparent::Family::Scope ||
             family == level_transparent::Family::DistortMask))
@@ -789,7 +821,10 @@ inline void considerSortedNode(level_transparent::Stream& stream, float key,
     if (!known)
     {
         if (level_preview::omit(level_preview::Issue::Shader, "sorted", "unknown_pair", vsn, psn))
+        {
+            level_particle_bridge::distortionNotDrawn(item.pObject, vsn);
             return;
+        }
         reject(vsn, psn, "unknown_pair");
         return;
     }
@@ -905,11 +940,15 @@ inline void considerDistortItem(level_transparent::Stream& stream, const SPass* 
         return;
     }
     level_transparent::Family family{};
+    const bool vk = level_backend::vulkan();
     if (!level_transparent::classify(vsn, psn, influences, family) ||
-        (!HW.nativeOnly && level_transparent::addedInM3(family, influences)))
+        (!vk && !HW.nativeOnly && level_transparent::addedInM3(family, influences)))
     {
         if (level_preview::omit(level_preview::Issue::Shader, "distort", "unknown_pair", vsn, psn))
+        {
+            level_particle_bridge::distortionNotDrawn(item.pObject, vsn);
             return;
+        }
         reject(vsn, psn, "unknown_pair");
         return;
     }
@@ -926,7 +965,11 @@ inline void considerDistortItem(level_transparent::Stream& stream, const SPass* 
         return;
     }
     if (family == level_transparent::Family::Scope)
+    {
+        if (vk)
+            level_scope_lens::distort += pipdlssg::scopeLens(psn) == pipdlssg::ScopeLens::distort;
         return;
+    }
     if (family == level_transparent::Family::Lightmap)
     {
         if (!level_preview::omit(level_preview::Issue::PassLayout, "transparent", "lightmap_sorted_only", vsn, psn))
@@ -1056,41 +1099,44 @@ inline void harvest(R_dsgraph_structure& dsgraph, level_live_bridge::SunInput& o
         return;
     }
     out.transparent.affects = affects;
+    if (!level_backend::vulkan())
     {
-        const Fvector& pda = shader_exports.get_pda_params();
-        out.transparent.pdaAffects[0] = pda.x;
-        // cl_pda_params: m_affects = (x, y, screen vision, z); the screen alpha is m_affects.z.
-        out.transparent.pdaAffects[2] = shader_exports.get_pda_screen_vision();
-        // Emission glitches and the loading picture of models_pda_screen.ps are not drawn.
-        static bool logged = false;
-        if (!logged && pda.x >= 0.08f)
         {
-            logged = true;
-            Msg("R5OMIT %u pda_screen_glitch affects=%f", Device.dwFrame, pda.x);
+            const Fvector& pda = shader_exports.get_pda_params();
+            out.transparent.pdaAffects[0] = pda.x;
+            // cl_pda_params: m_affects = (x, y, screen vision, z); the screen alpha is m_affects.z.
+            out.transparent.pdaAffects[2] = shader_exports.get_pda_screen_vision();
+            // Emission glitches and the loading picture of models_pda_screen.ps are not drawn.
+            static bool logged = false;
+            if (!logged && pda.x >= 0.08f)
+            {
+                logged = true;
+                Msg("R5OMIT %u pda_screen_glitch affects=%f", Device.dwFrame, pda.x);
+            }
         }
-    }
-    // The words R4's cl_actor_params, cl_pda_params, cl_hud_params and
-    // ssfx_hud_drops_1 setups write for the sight pairs.
-    {
-        const auto& actor = shader_exports.get_actor_params();
-        const auto& pda = shader_exports.get_pda_params();
-        const auto& hud = shader_exports.get_hud_params();
-        const float words[4][4] = {
-            {actor.x, actor.y, actor.z, g_pGamePersistent->Environment().USED_COP_WEATHER ? 1.f : 0.f},
-            {pda.x, pda.y, shader_exports.get_pda_screen_vision(), pda.z},
-            {hud.x, hud.y, hud.z, hud.w},
-            {ps_ssfx_hud_drops_1.x, ps_ssfx_hud_drops_1.y, ps_ssfx_hud_drops_2.x, ps_ssfx_hud_drops_1.w}};
-        for (const auto& row : words)
-            for (const float word : row)
-                if (!std::isfinite(word))
-                {
-                    failRow("trans_sight_words_not_finite");
-                    return;
-                }
-        std::memcpy(out.transparent.actorParams, words[0], sizeof(words[0]));
-        std::memcpy(out.transparent.affectParams, words[1], sizeof(words[1]));
-        std::memcpy(out.transparent.hudParams, words[2], sizeof(words[2]));
-        std::memcpy(out.transparent.hudDrops, words[3], sizeof(words[3]));
+        // The words R4's cl_actor_params, cl_pda_params, cl_hud_params and
+        // ssfx_hud_drops_1 setups write for the sight pairs.
+        {
+            const auto& actor = shader_exports.get_actor_params();
+            const auto& pda = shader_exports.get_pda_params();
+            const auto& hud = shader_exports.get_hud_params();
+            const float words[4][4] = {
+                {actor.x, actor.y, actor.z, g_pGamePersistent->Environment().USED_COP_WEATHER ? 1.f : 0.f},
+                {pda.x, pda.y, shader_exports.get_pda_screen_vision(), pda.z},
+                {hud.x, hud.y, hud.z, hud.w},
+                {ps_ssfx_hud_drops_1.x, ps_ssfx_hud_drops_1.y, ps_ssfx_hud_drops_2.x, ps_ssfx_hud_drops_1.w}};
+            for (const auto& row : words)
+                for (const float word : row)
+                    if (!std::isfinite(word))
+                    {
+                        failRow("trans_sight_words_not_finite");
+                        return;
+                    }
+            std::memcpy(out.transparent.actorParams, words[0], sizeof(words[0]));
+            std::memcpy(out.transparent.affectParams, words[1], sizeof(words[1]));
+            std::memcpy(out.transparent.hudParams, words[2], sizeof(words[2]));
+            std::memcpy(out.transparent.hudDrops, words[3], sizeof(words[3]));
+        }
     }
 
     // Current full transform: bitwise the live viewProjection the commit
@@ -1142,6 +1188,54 @@ inline void harvest(R_dsgraph_structure& dsgraph, level_live_bridge::SunInput& o
         }
         if (level_live_bridge::state().failed)
             return;
+        // mapHUDSorted, which R4 draws after mapSorted under the HUD
+        // transform: the same walk, its entries last and marked kHudState.
+        if (level_backend::vulkan() && !pip && !dsgraph.mapHUDSorted.empty())
+        {
+            Fmatrix hudVp;
+            std::memcpy(&hudVp, &Device.mFullTransform_hud, sizeof(hudVp));
+            current = dsgraph.mapHUDSorted.begin();
+        while ((current != nullptr || !stack.empty()) && !level_live_bridge::state().failed)
+        {
+            while (current != nullptr)
+            {
+                    if (ordinal >= level_transparent::kMaxDraws ||
+                        stack.size() >= level_transparent::kMaxDraws - ordinal)
+                    {
+                        failRow("sorted_traverse_limit");
+                    return;
+                }
+                stack.push_back(current);
+                current = current->right;
+            }
+            current = stack.back();
+            stack.pop_back();
+                const dxRender_Visual* visual = current->second.pVisual;
+                // HUD particles have no route yet; never skip them silently.
+                if (visual != nullptr &&
+                    (visual->Type == MT_PARTICLE_EFFECT || visual->Type == MT_PARTICLE_GROUP))
+                {
+                    failRow("hud_sorted_particle");
+                    return;
+                }
+                const size_t before = out.transparent.sorted.size();
+                considerSortedNode(out.transparent, current->first, current->second, hudVp, ordinal, dev, play, pip, mainPass);
+                if (out.transparent.sorted.size() != before)
+                {
+                    level_transparent::Draw& draw = out.transparent.sorted.back();
+                    if (draw.family == level_transparent::Family::Lightmap)
+                    {
+                        failRow("hud_sorted_lightmap");
+                        return;
+                    }
+                    draw.state |= level_transparent::kHudState;
+                }
+                ++ordinal;
+                current = current->left;
+            }
+            if (level_live_bridge::state().failed)
+                return;
+        }
         // M3 S9: the same walk and ordinals as level_particle_bridge.h.
         static const bool priorityOmitted = r5_diag_gate::has("-s9omit");
         uint32_t priorityOrdinal = 0;

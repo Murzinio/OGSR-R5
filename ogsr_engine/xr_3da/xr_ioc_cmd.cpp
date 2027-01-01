@@ -10,6 +10,7 @@
 #include "SkeletonMotions.h"
 #include "IGame_Persistent.h"
 #include "LightAnimLibrary.h"
+#include "../Include/renderer_setting.h"
 #include "IInputReceiver.h"
 
 int psLUA_GCSTEP{128}; // 10;
@@ -383,6 +384,13 @@ public:
     virtual void Execute(LPCSTR args) { Sound->_restart(); }
 };
 
+// The saved renderer choice (renderer_setting.h), in the order of its values. The second list is for an
+// install without the Vulkan module.
+constexpr xr_token RendererToken[] = {{renderer_setting::kNames[0], 0}, {renderer_setting::kNames[1], 1},
+    {renderer_setting::kNames[2], 2}, {nullptr, 0}};
+constexpr xr_token RendererNoVulkanToken[] = {
+    {renderer_setting::kNames[0], 0}, {renderer_setting::kNames[1], 1}, {nullptr, 0}};
+
 constexpr xr_token FpsLockToken[] = {
     {"nofpslock", 0},
     {"fpslock60", 60},
@@ -532,6 +540,9 @@ void CCC_Register()
 
     // Render device states
     CMD3(CCC_Mask, "rs_always_active", &psDeviceFlags, rsAlwaysActive);
+    // Takes effect at the next start; nothing changes in the running game.
+    CMD3(CCC_Token, "renderer", &renderer_setting::consoleChoice,
+        renderer_setting::vulkanModulePresent() ? RendererToken : RendererNoVulkanToken);
     CMD3(CCC_Token, "r_fps_lock", &g_dwFPSlimit, FpsLockToken);
     CMD3(CCC_Token, "r_mm_fps_lock", &g_dwMMenuFPSlimit, MMenuFpsLockToken);
 

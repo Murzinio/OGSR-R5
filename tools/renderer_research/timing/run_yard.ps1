@@ -43,11 +43,13 @@ function Hash([string]$path) { (Get-FileHash -LiteralPath $path -Algorithm SHA25
 function Names([string]$dir, [string]$filter) {
     @(Get-ChildItem -LiteralPath $dir -File -Filter $filter | ForEach-Object { $_.Name })
 }
+# The engine ignores diagnostic switches without -r5_diag, which also adds frame logging:
+# do not compare these timings with captures made without it.
 function Arguments([string]$id) {
     $render = if ($id.EndsWith('r')) { '-r5' } else { '-r4' }
     $yard = if ($Mode -eq 'test') { '-r5_yard_test' } else { '-r5_yard_bench' }
     $dbg = if ($DebugLayer) { ' -dxdbg' } else { '' }
-    "$yard $render$dbg"
+    "-r5_diag $yard $render$dbg"
 }
 
 if ($DebugLayer -and $Mode -ne 'test') { throw '-DebugLayer is only supported in test mode.' }

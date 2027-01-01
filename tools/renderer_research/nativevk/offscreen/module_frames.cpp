@@ -9,6 +9,7 @@
 //                                          against the old output
 // outdir must not exist yet.
 // Author: Claude Sonnet 5.6 (claude-sonnet-5-6, Claude Code).
+#include "level_rules.h"
 #include <windows.h>
 
 #include <algorithm>
@@ -2409,6 +2410,7 @@ bool planesDiffer(const fs::path& a, const fs::path& b)
 // Entry: dispatches old/compare/new/swapchain/menu/quiet modes.
 int main(int argc, char** argv)
 {
+    level_rules::select(true); // Vulkan's rules; this tree starts with DX12's
     if (argc > 1 && !std::strcmp(argv[argc - 1], "-bg_window"))
         --argc;
     // -r5_frame_log is for the module, which reads the process command line; it is not a host argument.

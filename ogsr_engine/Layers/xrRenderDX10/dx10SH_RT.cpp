@@ -4,6 +4,7 @@
 #include "../xrRender/ResourceManager.h"
 #include "../xrRender/dxRenderDeviceRender.h"
 #include "../../Include/r5_audit.h"
+#include "../../Include/vk_game_api.h"
 
 CRT::~CRT()
 {
@@ -23,6 +24,8 @@ void CRT::create(LPCSTR Name, u32 w, u32 h, DXGI_FORMAT f, u32 SampleCount /*= 1
         FATAL("R5 native-only: unsupported D3D11 render-target creation");
     }
 
+    if (HW.noLegacy && vk_game::selected)
+        FATAL("R5VK vk_collect: D3D device use: render target");
     R_ASSERT(HW.pDevice && Name && Name[0] && w && h);
     _order = CPU::GetCLK(); // Device.GetTimerGlobal()->GetElapsed_clk();
 

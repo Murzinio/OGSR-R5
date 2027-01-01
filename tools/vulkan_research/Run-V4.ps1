@@ -186,7 +186,7 @@ foreach ($name in $Only) {
     else {
         $game = "$Play\bin_x64\xrEngine.exe"
         $argLine = "-ltx v4.ltx -bg_window -immersion_sim -immersion_reference -immersion_replay $Replay " +
-            "-r4_reference_pose $(if ($NoGrass) { '-r4_no_grass ' })-r4_attach_dump_frames $Frames -r4_attach_dump_dir $outDir\dump -start $Start"
+            "-r5_diag -r4_reference_pose $(if ($NoGrass) { '-r4_no_grass ' })-r4_attach_dump_frames $Frames -r4_attach_dump_dir $outDir\dump -start $Start"
         if ($argLine.Length + $game.Length + 3 -ge 511) { throw 'argument line too long' }
         if ($DryRun) { "${name}: $argLine"; continue }
         . "$archive\movewin.ps1"

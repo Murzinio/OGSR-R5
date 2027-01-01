@@ -52,7 +52,7 @@ void levelSelect(const r4level::Selection& s); // immediate context only
 // Frame-local id for a visual pointer, allocated on first use; 0 for null or when the table is unavailable or full.
 unsigned objectId(const void* visual);
 // Opens a frame capture (pip selects the PiP view, otherwise main).
-void begin(unsigned frame, bool pip);
+void begin(unsigned frame, bool pip = false);
 // Opens a static (dynamic=false) or dynamic graph inside the open view.
 void graph(bool dynamic);
 // Closes the open graph.
@@ -100,8 +100,10 @@ void nonIndexed();
 void finish();
 // Abandons the active capture and reports R4DRAW error cancelled.
 void cancel();
-// Closes the frame and emits the R4DRAW block for the main view.
-void endFrame();
+// Closes the frame and emits the R4DRAW block; motion mode additionally arms endFrameComplete for the second frame.
+void endFrame(unsigned frame);
+// Completes the two-frame motion capture once the caster lists validate; false castersOk fails with motion_casters.
+void endFrameComplete(bool castersOk);
 // Drops the one-shot capture and resets counters; the next -r4_draw_capture switch re-arms.
 void shutdown();
 // Replays the captured static draws into outView for level-view filtering; false with outError on mismatch.

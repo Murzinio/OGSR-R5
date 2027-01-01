@@ -581,7 +581,7 @@ TEST(LevelEquipment, PerDrawSharedNonzeroLifetime) // Draws share one nonzero li
 }
 
 #if R5T_VULKAN
-TEST(LevelEquipment, TwoWeightsRequireAnOrdinaryModelMaterial) // A two-influence mesh is rejected with a HUD material and accepted with a complete Classic model material; a parallax binding needs its third image and null geometry fails.
+VK_TEST(LevelEquipment, TwoWeightsRequireAnOrdinaryModelMaterial) // A two-influence mesh is rejected with a HUD material and accepted with a complete Classic model material; a parallax binding needs its third image and null geometry fails.
 {
     level_view::View v = MakeBaseView(5u);
     v.equipment.active = true;
@@ -1084,7 +1084,7 @@ TEST(LevelEquipment, HistoryResetsAfterGapGenerationChangeAndClear) // A generat
 }
 #if R5T_VULKAN
 // The collector PM slide window bounds.
-TEST(LevelEquipment, SlideWindowBounds) // The slide window accepts in-range starts and rejects zero, overrun, or overflowing windows.
+VK_TEST(LevelEquipment, SlideWindowBounds) // The slide window accepts in-range starts and rejects zero, overrun, or overflowing windows.
 {
     CHECK(level_equipment::windowValid(4, 3, 2, 8, 9));
     CHECK(!level_equipment::windowValid(0, 0, 1, 8, 9));
@@ -1092,5 +1092,115 @@ TEST(LevelEquipment, SlideWindowBounds) // The slide window accepts in-range sta
     CHECK(!level_equipment::windowValid(4, 0, 0, 8, 9));
     CHECK(!level_equipment::windowValid(4, 6, 2, 8, 9));
     CHECK(!level_equipment::windowValid(4, 0xFFFFFFFFu, 0x55555556u, 8, 9));
+}
+#endif
+
+// Vulkan's form of the cases above that expect other values under its rules (combine-vulkan).
+#if R5T_VULKAN
+VK_TEST(LevelEquipment, PerDrawBindingValidatedAsHudHandsTrueRehashFalseVulkan) // Bindings validate as HUD with hands on and rehash off; unsupported modes and missing stages fail.
+{
+    const auto mesh = MakeEquipmentMesh(); // 3 vertices
+    level_view::View v = MakeBaseView(5u);
+    v.equipment.active = true;
+    v.equipment.generation = 5u;
+    v.equipment.draws.push_back(MakeEquipmentDraw(7u, mesh, 1u, 1.0f));
+    Binding b = MakeHudBinding(3);
+    b.mode = Mode::Aref;
+    v.equipmentBindings.push_back(b);
+    CHECK_INVALID(v, "equipment_binding_mode_unsupported");
+    // Wrong hands flag
+    b = MakeHudBinding(3);
+    b.mode = Mode::Hud;
+    v.equipmentBindings[0] = b;
+    // The binding itself is valid Hud, but validateBinding called with hands=true
+    // should accept it. Let's test a binding that fails only with hands=true.
+    // Actually, Mode::Hud requires hands=true, so this should pass.
+    // Test a binding that would fail: wrong stage count (e.g., missing image)
+    b = MakeHudBinding(3);
+    b.images[1].reset(); // Hud needs 2 stages
+    v.equipmentBindings[0] = b;
+    CHECK_INVALID(v, "equipment_binding_invalid");
+    // Valid Hud binding
+    b = MakeHudBinding(3);
+    v.equipmentBindings[0] = b;
+    CHECK_VALID(v);
+    // Nonfinite material fails
+    b = MakeHudBinding(3);
+    b.material = kNaN;
+    v.equipmentBindings[0] = b;
+    CHECK_INVALID(v, "equipment_binding_invalid");
+    // Material out of range
+    b = MakeHudBinding(3);
+    b.material = 1.5f;
+    v.equipmentBindings[0] = b;
+    CHECK_INVALID(v, "equipment_binding_invalid");
+    // Nonfinite hemisphere
+    b = MakeHudBinding(3);
+    b.positive[0] = kInf;
+    v.equipmentBindings[0] = b;
+    CHECK_INVALID(v, "equipment_binding_invalid");
+    // Nonfinite tess words on non-PN mode should be exactly zero
+    b = MakeHudBinding(3);
+    b.tessLod = 0.5f;
+    v.equipmentBindings[0] = b;
+    CHECK_INVALID(v, "equipment_binding_invalid");
+    b = MakeHudBinding(3);
+    b.tessProjection[0] = 1.f;
+    v.equipmentBindings[0] = b;
+    CHECK_INVALID(v, "equipment_binding_invalid");
+    // AlphaRef must be exactly zero on non-Aref
+    b = MakeHudBinding(3);
+    b.alphaRef = 0.5f;
+    v.equipmentBindings[0] = b;
+    CHECK_INVALID(v, "equipment_binding_invalid");
+    // Scale and parallax must be exactly zero on Hud
+    b = MakeHudBinding(3);
+    b.scale = 0.5f;
+    v.equipmentBindings[0] = b;
+    CHECK_INVALID(v, "equipment_binding_invalid");
+    b = MakeHudBinding(3);
+    b.parallax = 0.25f;
+    v.equipmentBindings[0] = b;
+    CHECK_INVALID(v, "equipment_binding_invalid");
+    // Image slots: Hud uses 2, null in range fails, present past range fails
+    b = MakeHudBinding(3);
+    b.images[0].reset();
+    v.equipmentBindings[0] = b;
+    CHECK_INVALID(v, "equipment_binding_invalid");
+    b = MakeHudBinding(3);
+    b.images[2] = MakeImage("test\\spill");
+    v.equipmentBindings[0] = b;
+    CHECK_INVALID(v, "equipment_binding_invalid");
+    // Replica rows mismatch
+    b = MakeHudBinding(4); // 4 vertices vs draw's 3
+    v.equipmentBindings[0] = b;
+    CHECK_INVALID(v, "equipment_binding_invalid");
+    // Fix: make binding with 3 vertices
+    b = MakeHudBinding(3);
+    v.equipmentBindings[0] = b;
+    CHECK_VALID(v);
+    // Geometry hash zero fails
+    b = MakeHudBinding(3);
+    auto geo = std::make_shared<Geometry>(*b.geometry);
+    geo->hash = 0u;
+    b.geometry = geo;
+    v.equipmentBindings[0] = b;
+    CHECK_INVALID(v, "equipment_binding_invalid");
+}
+
+VK_TEST(LevelEquipment, OgsrMaterialPairsMatchTheRealSkinLayoutVulkan) // Material pairs match the real skin layout; each pair requires its matching bone-influence count.
+{
+    using level_preview::equipmentShaderIssue;
+    constexpr auto flat = "deffer_base_flat";
+    constexpr auto bump = "deffer_base_bump-hq";
+    CHECK(!equipmentShaderIssue("deffer_model_flat_0", flat, true, false, false));
+    CHECK(!equipmentShaderIssue("deffer_model_bump-hq_1", bump, false, false, false, 1));
+    CHECK(!equipmentShaderIssue("deffer_model_bump-hq_2", bump, false, false, false, 2));
+    CHECK(equipmentShaderIssue("deffer_model_bump-hq_2", bump, false, false, false, 1));
+    CHECK(equipmentShaderIssue("deffer_model_flat_0", bump, true, false, false));
+    CHECK(equipmentShaderIssue("deffer_model_flat_0", flat, true, true, false));
+    CHECK(equipmentShaderIssue("deffer_model_flat_0", flat, false, false, false, 0));
+    CHECK(equipmentShaderIssue("deffer_model_flat_5", flat, false, false, false, 5));
+    CHECK(equipmentShaderIssue("deffer_model_hud_bump-hq_2", "deffer_base_hud_bump-hq", false, false, false, 2));
 }
 #endif

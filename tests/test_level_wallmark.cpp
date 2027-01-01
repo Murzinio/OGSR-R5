@@ -1258,7 +1258,7 @@ TEST(level_wallmark, RederivesImageAndGeometryExactly)
 #if R5T_VULKAN
 // effects_wallmarkblend, mult and set.s. By Claude Sonnet 5.6.
 // The wallmark pass mode maps state inputs to pass indices.
-TEST(level_wallmark, PassModeFromTheState)
+VK_TEST(level_wallmark, PassModeFromTheState)
 {
     using level_wallmark::passMode;
     CHECK(passMode(true, true, 5, 6, false) == 1u);
@@ -1271,7 +1271,7 @@ TEST(level_wallmark, PassModeFromTheState)
 }
 // Runtime marks. By Claude Sonnet 5.6.
 // Runtime modes map shader names to indices; flush triggers before the vertex cap.
-TEST(level_wallmark, RuntimeModeAndFlush)
+VK_TEST(level_wallmark, RuntimeModeAndFlush)
 {
     using level_wallmark::runtimeMode;
     CHECK(runtimeMode("effects_wallmark", 2, 7) == 2u);

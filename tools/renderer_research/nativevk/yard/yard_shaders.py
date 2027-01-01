@@ -1,16 +1,16 @@
 #!/usr/bin/env python3
 """Offline SPIR-V generator for the Vulkan rail-yard draw (yardvk::Draw).
 
-Extracts the HLSL from r5_yard.h (yard::shader, R"HLSL( ... )HLSL"), rewrites the
+Extracts the HLSL from vk_r5_yard.h (yard::shader, R"HLSL( ... )HLSL"), rewrites the
 single cbuffer into a Vulkan push-constant block, compiles VSMain/PSMain with
 DXC (-spirv, Vulkan 1.3), validates both modules with spirv-val and writes an
 embeddable C++ header (uint32_t arrays). Nothing is read at runtime.
 
 CLI:
-  python yard_shaders.py --header <r5_yard.h> --out <build>/yard_spv.h
+  python yard_shaders.py --header <vk_r5_yard.h> --out <build>/yard_spv.h
          [--dxc PATH] [--spirv-val PATH] [--spirv-dis PATH]
 
-  --header    r5_yard.h (ogsr_engine/Layers/xrRenderDX10/r5_yard.h)
+  --header    vk_r5_yard.h (Vulkan's copy, next to this script)
   --out       output header; parent directories are created
   --dxc       default: $VULKAN_SDK/Bin/dxc, else dxc on PATH
   --spirv-val default: next to dxc, else on PATH (validation is mandatory)

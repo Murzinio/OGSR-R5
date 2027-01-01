@@ -1,7 +1,9 @@
+// Old Vulkan drawing route removed here by Claude Sonnet 5.6 (claude-sonnet-5-6), 1 January 2027.
 #include "stdafx.h"
 // Collection backend boundary: gpt-6.2-sol.
 #include "../../Include/level_backend.h"
 #include "../../Include/r5_diag_gate.h"
+#include "../../../tools/vulkan_research/proof.h"
 #include "../../xrGame/ImmersionReplay.h"
 #include "r4.h"
 #include "../../../tools/renderer_research/frozen/metadata.h"
@@ -11,11 +13,13 @@
 #include "r4_attachment_dump.h"
 #include "r4_pass_inventory_frame.h"
 #include "r4_twin.h"
+#include "vk_flat_bridge.h" // N6.3 -level_ui tap finish (Claude Sonnet 5.5, 14 December 2026)
 #include "r4_casters.h"
 #include "../../Include/r4_stationary.h"
 #include "../../Include/r5_audit.h"
 #include "r5_timeline.h"
 #include <shellapi.h>
+#include "level_collect_load.h"
 #include "../xrRender/fbasicvisual.h"
 #include "../../xr_3da/CustomHUD.h"
 #include "../../xr_3da/igame_persistent.h"
@@ -134,10 +138,13 @@ void CRender::createOptions()
 void CRender::create()
 {
     // gpt-6.2-sol: install before renderer setup can reach the collectors.
-    selectDx12LevelBackend();
+    // The Vulkan renderer installs its backend before it calls create().
+    if (!level_backend::vulkan())
+        selectDx12LevelBackend();
     // M4 A14: a refused -n7_interactive says which switch stops it.
-    if (const std::wstring why = level_interactive::refusal(); !why.empty())
-        Msg("! R5INTERACTIVE refused %ls", why.c_str());
+    if (!level_backend::vulkan())
+        if (const std::wstring why = level_interactive::refusal(); !why.empty())
+            Msg("! R5INTERACTIVE refused %ls", why.c_str());
 
     level_gloss::nativeRanges = HW.nativeOnly;
     if (HW.nativeOnly)
@@ -156,12 +163,11 @@ void CRender::create()
         Msg("R5NATIVE render_targets=native cpu_models=1");
         return;
     }
-    if (HW.noLegacy) // the earlier CPU probe stops before any target is created
+    if (HW.noLegacy && !level_backend::vulkan()) // the earlier CPU probe stops before any target is created
     {
         r5_audit::emitStop([](const char* line) { Msg("%s", line); }, "render_target");
         return;
     }
-
     particles_pool.init();
     light_pool.init();
     r_sun.sun_cascade_pool.init();
@@ -169,6 +175,17 @@ void CRender::create()
     Device.seqFrame.Add(this, REG_PRIORITY_HIGH + 10000);
 
     createOptions();
+
+    if (level_backend::vulkan())
+    {
+        // vk_collect: Vulkan owns the GPU targets. Keep the CPU pools, the model
+        // factory, the shader library and a dimension-only Target.
+        Target = xr_new<CRenderTarget>();
+        Models = xr_new<CModelPool>();
+        PSLibrary.OnCreate();
+        Msg("R5VK collect CPU renderer ready");
+        return;
+    }
 
     Target = xr_new<CRenderTarget>(); // Main target
 
@@ -186,7 +203,8 @@ void CRender::create()
 
 void CRender::destroy()
 {
-    // WM_QUIT can skip level_Unload while a producer still owns the context.
+    // WM_QUIT can skip level_Unload while a producer still owns the context, and a
+    // skipped frame can leave a worker holding the immediate graph at exit.
     r_main.sync();
     if (HW.nativeOnly)
         native_read_ahead::quit();
@@ -200,6 +218,11 @@ void CRender::destroy()
 #ifdef DX10_FLUID_ENABLE
     FluidManager.Destroy();
 #endif
+
+    // A quit can reach destroy() with the level still loaded (no level_Unload):
+    // release it while xrCore is alive. unload() is a no-op once the catalog is clear.
+    if (level_backend::vulkan() && level_backend::catalogUploads())
+        level_collect_load::unload();
 
     lstRenderables.clear();
     lstLights.clear();
@@ -333,10 +356,13 @@ void CRender::OnFrame()
     // there only under the exact armed fx/active/deferred flags. Those flags
     // are run-armed, hence also true while loading, preserving the fade
     // history the first playback harvest joins. Other modes keep the
-    // original calculation; control stays excluded.
-    if (Details && !level_opaque_control::active() &&
-        (!level_backend::collecting() || (level_lighting_bridge::fx() && level_lighting_bridge::active() &&
-                                      level_lighting_bridge::state().deferred)))
+    // original calculation; control stays excluded. Vulkan calculates whenever
+    // details exist, also in collection runs without -level_fx.
+    if (Details &&
+        (level_backend::vulkan() ||
+            (!level_opaque_control::active() &&
+                (!level_backend::collecting() || (level_lighting_bridge::fx() && level_lighting_bridge::active() &&
+                                              level_lighting_bridge::state().deferred)))))
     {
         Details->StartCalculationAsync();
     }
@@ -494,7 +520,7 @@ void CRender::add_StaticWallmark(ref_shader& S, const Fvector& P, float s, CDB::
 void CRender::add_StaticWallmark(IWallMarkArray* pArray, const Fvector& P, float s, CDB::TRI* T, Fvector* V)
 {
     dxWallMarkArray* pWMA = smart_cast<dxWallMarkArray*>(pArray);
-    ref_shader* pShader = pWMA->dxGenerateWallmark();
+    ref_shader* pShader = pWMA->dxGenerateWallmark(P);
     if (pShader)
         add_StaticWallmark(*pShader, P, s, T, V);
 }
@@ -515,7 +541,7 @@ void CRender::add_SkeletonWallmark(Fmatrix* xf, CKinematics* obj, ref_shader& sh
 void CRender::add_SkeletonWallmark(Fmatrix* xf, IKinematics* obj, IWallMarkArray* pArray, Fvector& start, Fvector& dir, float size)
 {
     dxWallMarkArray* pWMA = smart_cast<dxWallMarkArray*>(pArray);
-    ref_shader* pShader = pWMA->dxGenerateWallmark();
+    ref_shader* pShader = pWMA->dxGenerateWallmark(start);
     if (pShader)
         add_SkeletonWallmark(xf, smart_cast<CKinematics*>(obj), *pShader, start, dir, size);
 }
@@ -788,14 +814,18 @@ class includer final : public ID3DInclude
     IReader* R{};
 
 public:
+    bool trace = false;
+
     HRESULT __stdcall Open(D3D10_INCLUDE_TYPE IncludeType, LPCSTR pFileName, LPCVOID pParentData, LPCVOID* ppData, UINT* pBytes) override
     {
         string_path pname;
         strconcat(sizeof(pname), pname, RImplementation.getShaderPath(), pFileName);
+        LPCSTR resolved = pname;
         R = FS.r_open(fsgame::game_shaders, pname);
         if (!R)
         {
             // possibly in shared directory or somewhere else - open directly
+            resolved = pFileName;
             R = FS.r_open(fsgame::game_shaders, pFileName);
             if (!R)
                 return E_FAIL;
@@ -805,6 +835,8 @@ public:
 
         *ppData = R->pointer();
         *pBytes = R->elapsed();
+        // Trace the requested include, its resolved VFS path and the parent data before the reader closes.
+        if (trace) vkproof::includeFile(pFileName, resolved, pParentData, *ppData, *pBytes);
         return D3D_OK;
     }
 
@@ -980,6 +1012,21 @@ HRESULT CRender::shader_compile(LPCSTR name, DWORD const* pSrcData, UINT SrcData
     FS.update_path(file_name, fsgame::app_data_root, file);
 
     includer Includer;
+    Includer.trace = vkproof::active() && (pTarget[0] == 'v' || pTarget[0] == 'p' || pTarget[0] == 'g');
+    if (Includer.trace)
+    {
+        vkproof::begin(name, pFunctionName, pTarget, Flags, pSrcData, SrcDataLen);
+        for (const auto& option : defines)
+            if (option.Name) vkproof::define(option.Name, option.Definition);
+    }
+    // Associate cached or freshly compiled bytecode with its engine wrapper.
+    // The D3D shader handle is recorded separately and can be shared or absent.
+    const auto record = [&](const void* data, size_t size, bool hit) {
+        const void* hardware = pTarget[0] == 'v' ? static_cast<void*>(static_cast<SVS*>(result)->sh)
+                                                : pTarget[0] == 'g' ? static_cast<void*>(static_cast<SGS*>(result)->sh)
+                                                : static_cast<void*>(static_cast<SPS*>(result)->sh);
+        vkproof::compiled(result, hardware, data, size, hit);
+    };
     LPD3DBLOB pShaderBuf{};
     LPD3DBLOB pErrorBuf{};
     HRESULT _result{E_FAIL};
@@ -990,7 +1037,10 @@ HRESULT CRender::shader_compile(LPCSTR name, DWORD const* pSrcData, UINT SrcData
         r5_timing::Span span("r4_preprocess", name);
         _result = D3DPreprocess(pSrcData, SrcDataLen, "", defines.data(), &Includer, &pShaderBuf, &pErrorBuf);
         if (SUCCEEDED(_result))
+        {
             crc = crc32(pShaderBuf->GetBufferPointer(), static_cast<u32>(pShaderBuf->GetBufferSize()));
+            if (Includer.trace) vkproof::preprocessed(pShaderBuf->GetBufferPointer(), pShaderBuf->GetBufferSize());
+        }
         else
             Msg("!![%s] D3DPreprocess for [%s] failed with error: [%s]", __FUNCTION__, file_name, Debug.DXerror2string(_result));
         span.stop();
@@ -1011,7 +1061,10 @@ HRESULT CRender::shader_compile(LPCSTR name, DWORD const* pSrcData, UINT SrcData
                 if (SUCCEEDED(_result) && crc_read != crc32(fp->pointer(), fp->elapsed()))
                     _result = E_FAIL;
                 if (SUCCEEDED(_result))
+                {
                     _result = create_shader(pTarget, (DWORD*)fp->pointer(), fp->elapsed(), file_name, result, o.disasm);
+                    if (Includer.trace && SUCCEEDED(_result)) record(fp->pointer(), fp->elapsed(), true);
+                }
             }
             else
                 _result = E_FAIL;
@@ -1041,6 +1094,7 @@ HRESULT CRender::shader_compile(LPCSTR name, DWORD const* pSrcData, UINT SrcData
                 FS.w_close(fp);
             }
             _result = create_shader(pTarget, (DWORD*)pShaderBuf->GetBufferPointer(), static_cast<u32>(pShaderBuf->GetBufferSize()), file_name, result, o.disasm);
+            if (Includer.trace && SUCCEEDED(_result)) record(pShaderBuf->GetBufferPointer(), pShaderBuf->GetBufferSize(), false);
         }
     }
 
@@ -1187,7 +1241,6 @@ void CRender::Clear()
 void CRender::End()
 {
     r_main.sync();
-
     // DoAsyncScreenshot();
 
     if (!HW.nativeOnly)
@@ -1280,10 +1333,11 @@ void CRender::End()
     if (timelineEnabled()) r5timeline::afterPresent();
     ImmersionReplay::OnPresentedFrame();
     r4density::finish(Device.dwFrame);
-    r4draw::endFrame();
-    r4casters::endFrame();
-    r4snapshot::complete();
+    r4draw::endFrame(Device.dwFrame);
+    const bool castersOk = r4casters::endFrame();
+    const bool snapshotsOk = r4snapshot::complete();
     r4snapshot::reset();
+    r4draw::endFrameComplete(castersOk && snapshotsOk); // only the two-frame motion capture acts on it
     if (!HW.nativeOnly)
     {
         r5_audit::ToolScope tool("tracy");
@@ -1303,3 +1357,7 @@ void CRender::End()
         HW.WaitOnSwapChain();
     }
 }
+
+// N6.3 -level_ui flat UI bridge (R4 tap state, level_ui_tap definitions, Vulkan native submit) by Claude Sonnet 5.5 (Anthropic, claude-sonnet-5-5), 14 December 2026.
+// Included once, last: it needs stdafx.h, HW and Device from this translation unit.
+#include "vk_flat_bridge.inl"

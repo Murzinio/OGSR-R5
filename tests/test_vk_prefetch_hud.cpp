@@ -20,28 +20,28 @@ bool rule(bool vulkan, bool prefetch, bool hud, const char* model) {
 }
 
 // Listed and inherited models (any case, with or without .ogf) load without the flag.
-TEST(VkPrefetchHud, ListedAndInheritedModelsLoadWithoutTheFlag) {
+VK_TEST(VkPrefetchHud, ListedAndInheritedModelsLoadWithoutTheFlag) {
     CHECK(rule(true, true, true, "weapons\\ak74\\wpn_ak74_hud"));
     CHECK(rule(true, true, true, "Weapons\\AK74\\WPN_AK74_HUD"));
     CHECK(rule(true, true, true, "actors\\stalker.ogf"));
 }
 
 // Unlisted suffixes, non-HUD models and hands keep the flag.
-TEST(VkPrefetchHud, OtherModelsKeepTheFlag) {
+VK_TEST(VkPrefetchHud, OtherModelsKeepTheFlag) {
     CHECK(!rule(true, true, true, "weapons\\ak74\\wpn_ak74_hud_2"));
     CHECK(!rule(true, true, true, "weapons\\ak74\\wpn_ak74"));
     CHECK(!rule(true, true, true, "weapons\\hands\\wpn_hand_01"));
 }
 
 // A key written with an extension matches nothing: R4 finds no "<key>.ogf" and prefetches nothing.
-TEST(VkPrefetchHud, AKeyWrittenWithAnExtensionMatchesNothing) {
+VK_TEST(VkPrefetchHud, AKeyWrittenWithAnExtensionMatchesNothing) {
     CHECK(!rule(true, true, true, "weapons\\val\\wpn_val_hud"));
     CHECK(!rule(true, true, true, "Weapons\\Val\\WPN_VAL_HUD"));
     CHECK(!rule(true, true, true, "weapons\\val\\wpn_val_hud.ogf"));
 }
 
 // Without prefetch, without HUD load or off the Vulkan route, nothing changes.
-TEST(VkPrefetchHud, NoPrefetchNoHudLoadOrR4RouteChangesNothing) {
+VK_TEST(VkPrefetchHud, NoPrefetchNoHudLoadOrR4RouteChangesNothing) {
     CHECK(!rule(true, false, true, "weapons\\ak74\\wpn_ak74_hud"));
     CHECK(!rule(true, true, false, "weapons\\ak74\\wpn_ak74_hud"));
     CHECK(!rule(false, true, true, "weapons\\ak74\\wpn_ak74_hud"));

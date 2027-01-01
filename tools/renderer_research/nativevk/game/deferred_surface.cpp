@@ -42,7 +42,7 @@
 #include "game_deferred_spv.h"
 #include "level_atmosphere.h"
 #include "level_gloss.h"
-#include "level_surface_shader.h"
+#include "n7_hlsl/level_surface_shader.h"
 #include "ui.h"
 
 #include <array>

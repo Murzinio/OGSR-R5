@@ -1,4 +1,6 @@
 #include "StdAfx.h"
+#include "../../Include/level_backend.h"
+#include "../../Include/vk_game_api.h"
 #include "light.h"
 #include "../../Include/level_local.h"
 
@@ -76,6 +78,7 @@ light::~light()
 
 void light::set_texture(LPCSTR name)
 {
+    if (vk_game::live && !level_backend::collecting()) return;
     ZoneScoped;
 
     if ((nullptr == name) || (0 == name[0]))
@@ -332,6 +335,8 @@ u32 nearest_smap_step(const float size)
 }
 } // namespace
 
+// This light's shadow-map edge from its projected diameter: keeps the cached step while it stays within hysteresis,
+// else the nearest step clamped to the engine bounds.
 u32 light::calc_smap_size() const
 {
     // Engine-configured shadow-map edge bounds.

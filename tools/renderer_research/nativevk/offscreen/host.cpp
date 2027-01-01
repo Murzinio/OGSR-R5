@@ -1,5 +1,6 @@
 // n7_offscreen [--out <directory>] [pass name...]
 // Author: Claude Sonnet 5.6 (claude-sonnet-5-6, Claude Code).
+#include "level_rules.h"
 #include "host.h"
 
 #include "buffers.h"
@@ -126,6 +127,7 @@ void Device::submit(const std::function<void(VkCommandBuffer)>& record) const
 // one validated device and fails on any failed pass or validation message.
 int main(int argc, char** argv)
 {
+    level_rules::select(true); // Vulkan's rules; this tree starts with DX12's
     std::filesystem::path out;
     std::vector<std::string> names;
     for (int i = 1; i < argc; ++i)

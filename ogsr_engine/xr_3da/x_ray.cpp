@@ -1,15 +1,22 @@
+// Old Vulkan drawing route removed here by Claude Sonnet 5.6 (claude-sonnet-5-6), 1 January 2027.
 //-----------------------------------------------------------------------------
 // File: x_ray.cpp
 //
 // Programmers:
 //	Oles		- Oles Shishkovtsov
 //	AlexMX		- Alexander Maksimchuk
+// N5.2 in-process save reload lifecycle by Gemini 4 Hydrogen (Medium) (Antigravity), 14 December 2026.
+// N6.3 -level_ui flat UI shutdown at clean close by Claude Sonnet 5.5 (Anthropic, claude-sonnet-5-5), 14 December 2026.
+// N6.3 Vulkan quit: close the active main menu before the level is destroyed, by Claude Sonnet 5.5 (Anthropic, claude-sonnet-5-5), 14 December 2026.
+// N6.3 deterministic loading illustration in the flat UI reference run, by Claude Sonnet 5.5 (Anthropic, claude-sonnet-5-5), 14 December 2026.
 //-----------------------------------------------------------------------------
 #include "stdafx.h"
 #include "../Include/renderer_selection.h"
 #include "../Include/r5_diag_gate.h"
 #include "../Include/window_mode.h"
+#include <algorithm>
 #include <optional>
+#include <string_view>
 #include "../Include/r5_audit.h"
 #include "../Include/cpu_startup.h"
 #include "../Include/shader_stage.h"
@@ -30,6 +37,14 @@
 #include "Render.h"
 #include "splash.h"
 #include "../Layers/xrRenderPC_R4/level_ui_tap.h"
+#include "vk_level_probe.h"
+#include "vk_startup.h"
+#include "../Include/level_logo_choice.h"
+#include "../Include/immersion_sim_clock.h"
+#include "../xrGame/ImmersionReplay.h"
+#include "../Layers/xrRenderPC_R4/vk_flat_bridge.h"
+#include "../Include/vk_game_api.h"
+#include "renderer_setting_start.h"
 
 #define CORE_FEATURE_SET(feature, section) Core.Features.set(xrCore::Feature::feature, READ_IF_EXISTS(pSettings, r_bool, section, #feature, false))
 
@@ -189,6 +204,8 @@ void destroyConsole()
 }
 void destroyEngine()
 {
+    // Close flat UI capture before releasing the renderer that owns its submission state.
+    vk_flat::shutdown();
     Device.Destroy();
     Engine.Destroy();
 }
@@ -267,26 +284,145 @@ static void runNoLegacyFactory()
     }
 }
 
-void Startup()
+namespace
+{
+std::string vkLevelCommand;
+
+// Finds the Vulkan level command in the parsed process arguments.
+bool ReadVkLevelCommand(const wchar_t* const* args, int count)
+{
+    std::wstring command;
+    for (int i = 0; i < count; ++i)
+    {
+        const std::wstring_view arg = args[i];
+        if (arg != L"-start" && arg != L"-load")
+            continue;
+        if (!command.empty() || i + 1 == count || !args[i + 1][0] || args[i + 1][0] == L'-')
+            return false;
+
+        const bool start = arg == L"-start";
+        std::wstring value = args[++i];
+        while (i + 1 < count && args[i + 1][0] != L'-')
+        {
+            value += L' ';
+            value += args[++i];
+        }
+        if (start)
+        {
+            const auto open = value.find(L'(');
+            const auto close = value.find(L')');
+            if (open == std::wstring::npos || close == std::wstring::npos || close <= open + 1
+                || value.find(L'/', open + 1) >= close)
+                return false;
+        }
+        command = start ? L"start " : L"load ";
+        command += value;
+    }
+    if (command.empty())
+        return false;
+
+    const int size = WideCharToMultiByte(CP_ACP, 0, command.c_str(), static_cast<int>(command.size()), nullptr, 0, nullptr, nullptr);
+    if (!size)
+        return false;
+
+    vkLevelCommand.resize(size);
+    return WideCharToMultiByte(CP_ACP, 0, command.c_str(), static_cast<int>(command.size()), vkLevelCommand.data(), size, nullptr, nullptr) == size;
+}
+} // namespace
+
+static bool vkLeftLevel = false; // interactive: a level was played and left for the main menu
+
+// Begins the native loading sequence through the game application.
+void StartVkLevelLoading()
+{
+    if (vkLevelCommand.empty()) // a start at the main menu, which the game opens itself
+    {
+        vkLeftLevel = true; // quitting from there is no failed load
+        return;
+    }
+    Console->Execute(vkLevelCommand.c_str());
+    Engine.Event.OnFrame();
+    if (!vk_game::closing && !vk_game::failed && g_loading_events.empty())
+    {
+        Msg("! R5VK startup command did not start a level");
+        vk_game::failed = true;
+    }
+}
+
+// Cancels pending load callbacks and tears down the level before releasing its loading screen.
+void FinishVkLevelLoading()
+{
+    g_loading_events.clear();
+    // The R4 disconnect handler runs "main_menu off" while the level and the Lua state are still
+    // alive (KERNEL:disconnect, above). The Vulkan path returns from that handler early and ends
+    // the level here, so the active menu would otherwise survive ai().unload() (script engine
+    // restart inside ~CLevel) and be closed later from CGamePersistent::OnAppEnd against a dialog
+    // that no longer exists. Close it now, in the same order as R4: deactivate (restores pause,
+    // input capture and the level's frame/render registration), then drop the dialog while the
+    // script engine that owns its class is still live.
+    if (g_pGamePersistent && g_pGamePersistent->m_pMainMenu && g_pGamePersistent->m_pMainMenu->IsActive())
+    {
+        g_pGamePersistent->m_pMainMenu->Activate(false);
+        g_pGamePersistent->m_pMainMenu->DestroyInternal(true);
+    }
+    if (g_pGameLevel)
+    {
+        g_pGameLevel->net_Stop();
+        xr_delete(g_pGameLevel);
+        g_pGamePersistent->Disconnect();
+    }
+    pApp->DestroyLoadingScreen();
+
+    if (vk_game::closing)
+        Msg(vk_game::reachedLevel ? "R5VK game closing" : "R5VK game loading canceled");
+    else if (!vk_game::reachedLevel && !vk_game::failed && !vkLeftLevel)
+    {
+        Msg("! R5VK game loading exited before Render->level_Load");
+        vk_game::failed = true;
+    }
+}
+
+// Starts the engine services and runs the selected renderer's startup sequence.
+// Returns the exit code of a Vulkan run; R4 and DX12 report failure through
+// g_cpuStartupFailed and r5_audit::stopped().
+int Startup()
+{
 {
     // CPU startup owns the luabind allocator, before any script VM exists.
     if (!r5_diag_gate::has("-m2b_neg_alloc"))
         cpu_startup::installLuabindAllocator();
     InitSound1();
     execUserScript();
+    // Every run names its test switches; the scorers require these lines.
+    if (wchar_t* block = GetEnvironmentStringsW())
+    {
+        const auto switches = vk_startup::TestSwitches(block);
+        FreeEnvironmentStringsW(block);
+        Msg("Test switches count=%u", static_cast<u32>(switches.size()));
+        for (const std::string& line : switches)
+            Msg("Test switch %s", line.c_str());
+    }
+    // After the user script, so no ltx line can set the flag again.
+    wchar_t noGrass[2]{};
+    if (vk_startup::options.collect && GetEnvironmentVariableW(L"OGSR_VK_NO_GRASS", noGrass, 2) == 1 && noGrass[0] == L'1')
+        vk_startup::options.r4NoGrass = true;
+    if (vk_startup::options.r4NoGrass)
+    {
+        psDeviceFlags.set(rsDetails, FALSE);
+        Msg("R4 no_grass on: rsDetails cleared");
+    }
+    if (vk_startup::options.r4NoEmissive)
+        Msg("R4 no_emissive on: emissive passes skipped");
     InitSound2();
 
-    // ...command line for auto start
-    const auto startupParams = immersion_replay::WithoutReplayOption(Core.Params);
+    // The Vulkan load command runs after the game app services have started.
+    if (!vk_game::selected)
     {
-        LPCSTR pStartup = r5_diag_gate::startupCommand(startupParams.c_str(), r5_diag_gate::kStart);
-        if (pStartup)
-            Console->Execute(pStartup + 1);
-    }
-    {
-        LPCSTR pStartup = r5_diag_gate::startupCommand(startupParams.c_str(), r5_diag_gate::kLoad);
-        if (pStartup)
-            Console->Execute(pStartup + 1);
+        const auto startupParams = immersion_replay::WithoutReplayOption(Core.Params);
+        if (LPCSTR start = r5_diag_gate::startupCommand(startupParams.c_str(), r5_diag_gate::kStart))
+            Console->Execute(start + 1);
+        if (LPCSTR load = r5_diag_gate::startupCommand(startupParams.c_str(), r5_diag_gate::kLoad))
+            Console->Execute(load + 1);
     }
 
     if (!cpu_startup::luabindAllocatorInstalled())
@@ -296,12 +432,28 @@ void Startup()
         if (r5_audit::noLegacyRequested())
             r5_audit::emitStop([](const char* line) { Msg("%s", line); }, "allocator_missing");
         destroyStoppedStartup();
-        return;
+        return 3;
     }
 
+    if (vk_game::selected)
+        Msg("R5VK game ReShade disabled");
+
     Device.Create();
+    if (vk_game::selected && (vk_game::failed || vk_startup::options.startupOnly))
+    {
+        if (!vk_game::failed)
+            Msg("R5VK game deliberate stop boundary=Device.Create startup_only=%d", static_cast<int>(vk_startup::options.startupOnly));
+
+        destroyConsole();
+        destroyEngine();
+        destroyInput();
+        destroySound();
+        destroySettings();
+        return vk_game::failed ? 3 : 0;
+    }
+
     // Probe asset metadata here while startup owns the loader and no level is running.
-    if (Device.b_is_Ready && !r5_audit::stopped())
+    if (!vk_game::selected && Device.b_is_Ready && !r5_audit::stopped())
         m2c::probeLevelAssets();
     if (r5_audit::noLegacyRequested() && !r5_audit::nativeOnlyRequested() && Device.b_is_Ready)
     {
@@ -311,7 +463,8 @@ void Startup()
     if (r5_audit::stopped())
     {
         destroyStoppedStartup();
-        return;
+        return 0;
+    }
     }
     LALib.OnCreate();
     pApp = xr_new<CApplication>();
@@ -319,26 +472,28 @@ void Startup()
     g_SpatialSpace = xr_new<ISpatial_DB>();
     g_SpatialSpacePhysic = xr_new<ISpatial_DB>();
 
-    Discord.Init();
-
-	// Reshade
-#pragma todo("Simp: нужен вообще этот решейд???")
-    use_reshade = init_reshade();
-    if (use_reshade)
-        Msg("--[ReShade]: Loaded compatibility addon");
-    else
-        Msg("!![ReShade]: ReShade not installed or version too old - didn't load compatibility addon");
+    if (!vk_game::selected)
+    {
+        Discord.Init();
+        use_reshade = init_reshade();
+        if (use_reshade)
+            Msg("--[ReShade]: Loaded compatibility addon");
+        else
+            Msg("!![ReShade]: ReShade not installed or version too old - didn't load compatibility addon");
+    }
 
     // Main cycle
     Memory.mem_usage();
 
-    Device.Run();
+    saveRendererFallback();
 
-	// Reshade
+    if (!vk_game::selected || !vk_game::failed)
+        Device.Run();
+
     if (use_reshade)
         unregister_reshade();
-
-    Discord.Destroy();
+    if (!vk_game::selected)
+        Discord.Destroy();
 
     // Destroy APP
     xr_delete(g_SpatialSpacePhysic);
@@ -346,6 +501,17 @@ void Startup()
     xr_delete(g_pGamePersistent);
     xr_delete(pApp);
     Engine.Event.Dump();
+
+    if (vk_game::selected)
+    {
+        destroyConsole();
+        destroyEngine();
+        destroyInput();
+        destroySound();
+        LALib.OnDestroy();
+        destroySettings();
+        return vk_game::failed ? 3 : 0;
+    }
 
     // Destroying
     destroyInput();
@@ -359,6 +525,7 @@ void Startup()
     destroySound();
 
     destroyEngine();
+    return 0;
 }
 
 constexpr auto dwStickyKeysStructSize = sizeof(STICKYKEYS);
@@ -480,8 +647,8 @@ static void logR5Diagnostics()
     FreeEnvironmentStringsW(block);
     if (window)
         Msg("%s", r5_diag_gate::kWindowRow);
-    if (!parsed.unlocked)
-        for (const std::wstring& name : names)
+    for (const std::wstring& name : names)
+        if (r5_diag_gate::hidden(parsed, r5_diag_gate::narrow(name)))
             Msg("%s", r5_diag_gate::row(r5_diag_gate::narrow(name)).c_str());
 }
 
@@ -525,47 +692,166 @@ int APIENTRY WinMain_impl(HINSTANCE hInstance, HINSTANCE hPrevInstance, char* lp
         strcpy_s(fsgame, name.c_str());
 
     Core._initialize("xray", NULL, TRUE, fsgame[0] ? fsgame : NULL);
+    chooseSavedRenderer(); // may add switches, so it comes before anything reads them
     logR5Diagnostics();
 
-    // Reject before damn_keys_filter: quick_exit avoids static destruction of the
-    // uninitialized renderer; safe as Msg flushed and no OS settings changed yet.
+    // The one place that decides the renderer. It comes before any system setting changes
+    // (damn_keys_filter), before the audit hook and before any D3D or Vulkan device. quick_exit
+    // avoids static destruction of the uninitialized renderer; safe as Msg flushed.
+    using vk_startup::Mode;
+    const auto refuse = [&]
     {
-        int sel_argc = 0;
-        auto sel_argv = r5_diag_gate::argv(&sel_argc);
-        R_ASSERT(sel_argv);
+        HideSplash();
+        Core._destroy();
+        if (hCheckPresenceMutex != INVALID_HANDLE_VALUE)
+            CloseHandle(hCheckPresenceMutex);
+        std::quick_exit(EXIT_FAILURE);
+    };
+    const auto typedArgs = r5_diag_gate::arguments(r5_diag_gate::process().typed);
+    const int typedCount = static_cast<int>(typedArgs.size());
+    {
         namespace rs = renderer_selection;
-        const rs::Selection sel = rs::parse(sel_argv + 1, sel_argc - 1);
-        LocalFree(sel_argv);
-        if (sel.native && (sel.invalid || sel.missing_value || rs::is_conflict(sel)))
+        const auto gatedArgs = r5_diag_gate::arguments(r5_diag_gate::process().argv);
+        const rs::Selection sel = rs::parse(gatedArgs.data(), static_cast<int>(gatedArgs.size()));
+        vk_startup::selection = sel; // R4 or DX12 as asked; CEngineAPI reads it
+        const char* const refusal = rs::refusal(sel);
+        if (refusal && !rs::asks_vulkan(typedArgs.data(), typedCount))
         {
-            Msg("R5NATIVE error=selection_conflict");
-            HideSplash();
-            Core._destroy();
-            if (hCheckPresenceMutex != INVALID_HANDLE_VALUE)
-                CloseHandle(hCheckPresenceMutex);
-            std::quick_exit(EXIT_FAILURE);
+            if (sel.native)
+                Msg("R5NATIVE error=selection_conflict");
+            Msg("! Startup refused: %s", refusal);
+            HideSplash(); // topmost: it would cover the message
+            if (!sel.native && !window_mode::background())
+                MessageBoxA(nullptr, refusal, "Renderer selection", MB_OK | MB_ICONERROR);
+            refuse();
         }
-        r5_audit::installD3D12(); // -r5_audit only: hook queues before any exists
-        if (r5_audit::noLegacyRequested() || r5_audit::nativeOnlyRequested())
+
+        if (r5_diag_gate::process().typed.empty())
         {
-            const bool selectionOk = sel.native && !sel.r4 && !sel.r5 && !sel.yard &&
-                !sel.timeline && !sel.invalid && !sel.missing_value && !rs::is_conflict(sel);
-            const bool valid = r5_audit::nativeOnlyRequested()
-                ? r5_audit::nativeOnlyFlagsValid(selectionOk)
-                : r5_audit::noLegacyFlagsValid(selectionOk);
-            if (!valid)
+            vk_startup::options.mode = Mode::invalid;
+            vk_startup::options.error = "could not parse command line";
+        }
+        else
+            vk_startup::options = vk_startup::Join(sel, typedArgs.data(), typedCount);
+        const bool menuStart = vk_startup::options.interactive &&
+            std::none_of(typedArgs.begin(), typedArgs.end(),
+                [](std::wstring_view arg) { return arg == L"-start" || arg == L"-load"; });
+        if (vk_startup::options.mode == Mode::game && !vk_startup::options.startupOnly && !menuStart &&
+            !ReadVkLevelCommand(typedArgs.data(), typedCount))
+        {
+            vk_startup::options.mode = Mode::invalid;
+            vk_startup::options.error = "Vulkan game startup requires one -start server(...) or -load <save>";
+        }
+        // The option parser still accepts the switches of the removed old drawing route (it is shared with
+        // tests); refuse them here so that such a launch cannot silently draw nothing. Claude Sonnet 5.6.
+        const auto& o = vk_startup::options;
+        const bool oldVulkan = o.mode == Mode::game && !o.startupOnly && !o.collect && (o.live || o.world || o.flat);
+        const bool oldControl = o.mode == Mode::r4 &&
+            (o.reference || o.liveReference || o.surface || o.foliage || o.atmosphere || o.rigid || o.skin || o.hands ||
+             o.lightInputs || o.staticInputs || o.modelInputs || o.deferred || o.flat);
+        if (o.mode != Mode::invalid && (oldVulkan || oldControl))
+        {
+            vk_startup::options.mode = Mode::invalid;
+            vk_startup::options.error = "the old Vulkan drawing route and its R4 controls were removed; use -vk_live -vk_world -vk_collect";
+        }
+
+        // R4 and DX12 only: the audit creates a D3D12 device. Join refused it for Vulkan.
+        if (vk_startup::options.mode == Mode::r4)
+        {
+            r5_audit::installD3D12(); // -r5_audit only: hook queues before any exists
+            if (r5_audit::noLegacyRequested() || r5_audit::nativeOnlyRequested())
             {
-                r5_audit::emitStop([](const char* line) { Msg("%s", line); }, "invalid_flags");
-                HideSplash();
-                Core._destroy();
-                if (hCheckPresenceMutex != INVALID_HANDLE_VALUE)
-                    CloseHandle(hCheckPresenceMutex);
-                std::quick_exit(EXIT_FAILURE);
+                const bool selectionOk = sel.native; // conflicts were refused above
+                const bool valid = r5_audit::nativeOnlyRequested()
+                    ? r5_audit::nativeOnlyFlagsValid(selectionOk)
+                    : r5_audit::noLegacyFlagsValid(selectionOk);
+                if (!valid)
+                {
+                    r5_audit::emitStop([](const char* line) { Msg("%s", line); }, "invalid_flags");
+                    refuse();
+                }
             }
         }
     }
 
     InitSettings();
+    const auto finish = [&](int result)
+    {
+        Core._destroy();
+        if (hCheckPresenceMutex != INVALID_HANDLE_VALUE)
+            CloseHandle(hCheckPresenceMutex);
+        return result;
+    };
+    const auto destroyStartupWindow = []
+    {
+        if (IsWindow(Device.m_hWnd))
+            DestroyWindow(Device.m_hWnd);
+        Device.m_hWnd = nullptr;
+        gGameWindow = nullptr;
+        HideSplash();
+    };
+
+    const auto mode = vk_startup::options.mode;
+    if (mode == Mode::probe || mode == Mode::yard || mode == Mode::invalid)
+    {
+        // Statically linked R4 objects need factory pointers during CRT teardown.
+        void AttachRenderInterfaces();
+        AttachRenderInterfaces();
+
+        const auto asked = [&](std::wstring_view name)
+        { return std::find(typedArgs.begin(), typedArgs.end(), name) != typedArgs.end(); };
+        int result = 2;
+        if (mode == Mode::probe)
+        {
+            HideSplash();
+            result = vk_level_probe::Run(lpCmdLine);
+            Msg("LEVELPROBE exit=%d", result);
+        }
+        else if (mode == Mode::yard)
+        {
+            Device.Initialize();
+            HideSplash();
+            result = 3;
+            if (!Device.m_hWnd)
+                Msg("! R5VK yard engine window unavailable");
+            else if (const auto module = vk_startup::LoadModule())
+            {
+                using Run = int (__cdecl*)(HWND, const char*, void (__cdecl*)(const char*, ...));
+                const auto run = reinterpret_cast<Run>(GetProcAddress(module, "RunYard"));
+                if (run)
+                    result = run(Device.m_hWnd, lpCmdLine, Msg);
+                else
+                    Msg("! R5VK RunYard export unavailable win32=%lu", GetLastError());
+                if (!FreeLibrary(module))
+                {
+                    Msg("! R5VK yard module unload failed win32=%lu", GetLastError());
+                    result = 3;
+                }
+            }
+            Msg("R5VK yard exit=%d", result);
+        }
+        else if (asked(L"-vk_level_probe") || asked(L"-vk_level_probe_dump"))
+        {
+            Msg("! LEVELPROBE error %s", vk_startup::options.error);
+            Msg("LEVELPROBE exit=%d", result);
+        }
+        else
+        {
+            Msg("! R5VK startup rejected: %s", vk_startup::options.error);
+            Msg("R5VK startup exit=%d", result);
+        }
+
+        destroyStartupWindow();
+        destroySettings();
+        return finish(result);
+    }
+
+    vk_game::selected = mode == Mode::game;
+    vk_game::live = vk_game::selected && vk_startup::options.live;
+    {
+        extern ENGINE_API bool g_level_collect;
+        g_level_collect = vk_game::live && vk_startup::options.collect;
+    }
 
     // Adjust player & computer name for Asian
     if (pSettings->line_exist("string_table", "no_native_input"))
@@ -576,25 +862,39 @@ int APIENTRY WinMain_impl(HINSTANCE hInstance, HINSTANCE hPrevInstance, char* lp
 
     {
         std::optional<damn_keys_filter> filter;
-        if (!window_mode::background())
+        if (!vk_game::selected && !window_mode::background())
             filter.emplace();
 
         InitEngine();
+        if (vk_game::selected && !Device.m_hWnd)
+        {
+            void AttachRenderInterfaces();
+            AttachRenderInterfaces();
+            vk_game::failed = true;
+            Msg("! R5VK game engine window unavailable");
+            Engine.Destroy();
+            destroySettings();
+            destroyStartupWindow();
+            Msg("R5VK game exit=3");
+            return finish(3);
+        }
+
         InitInput();
         InitConsole();
 
         Engine.External.Initialize();
         Console->Execute("stat_memory");
-        Startup();
+        const int result = Startup();
         r5_audit::emitLate([](const char* line) { Msg("%s", line); });
-        Core._destroy();
-
-        if (!strstr(lpCmdLine, "-multi_instances")) // Delete application presence mutex
-            CloseHandle(hCheckPresenceMutex);
+        if (vk_game::selected)
+        {
+            destroyStartupWindow();
+            Msg("R5VK game exit=%d", result);
+            return finish(result);
+        }
+        return finish(r5_audit::stopped() || g_cpuStartupFailed ? EXIT_FAILURE : 0);
     }
     // here damn_keys_filter class instanse will be destroyed
-
-    return r5_audit::stopped() || g_cpuStartupFailed ? EXIT_FAILURE : 0;
 }
 
 int APIENTRY WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, char* lpCmdLine, int nCmdShow)
@@ -624,12 +924,15 @@ CApplication::CApplication() : loadingScreen(nullptr)
     // Register us
     Device.seqFrame.Add(this, REG_PRIORITY_HIGH + 1000);
 
-    Console->Show();
+    if (!vk_game::selected)
+        Console->Show();
 }
 
 CApplication::~CApplication()
 {
     Console->Hide();
+    for (auto& level : Levels)
+        xr_free(level.folder);
 
     Device.seqFrame.Remove(this);
 
@@ -643,22 +946,29 @@ void CApplication::OnEvent(EVENT E, u64 P1, u64 P2)
 {
     if (E == eQuit)
     {
+        if (vk_game::selected)
+            vk_game::closing = true;
         PostQuitMessage(0);
-
-        for (auto& Level : Levels)
-        {
-            xr_free(Level.folder);
-        }
     }
     else if (E == eStart)
     {
         LPSTR op_server = LPSTR(P1);
         LPSTR op_client = LPSTR(P2);
+        if (vk_game::selected && (g_pGameLevel || vk_game::failed || vk_game::closing))
+        {
+            xr_free(op_server);
+            xr_free(op_client);
+            return;
+        }
+        if (vk_game::live)
+            Msg("R5VK live start frame=%u", Device.dwFrame);
+
         R_ASSERT(0 == g_pGameLevel);
         R_ASSERT(g_pGamePersistent);
 
         {
-            Console->Execute("main_menu off");
+            if (!vk_game::selected || vk_startup::options.interactive) // interactive may load from the menu
+                Console->Execute("main_menu off");
             Console->Hide();
             
             g_pGamePersistent->PreStart(op_server);
@@ -675,9 +985,27 @@ void CApplication::OnEvent(EVENT E, u64 P1, u64 P2)
     }
     else if (E == eDisconnect)
     {
+        const bool vkLiveReload = vk_game::selected && vk_game::live && !vk_game::failed && !vk_game::closing &&
+            (Engine.Event.Peek("KERNEL:start") || vk_startup::options.interactive);
+        if (vk_game::selected && !vkLiveReload)
+        {
+            vk_game::closing = true;
+            PostQuitMessage(0);
+            return;
+        }
+        if (vkLiveReload)
+        {
+            Msg("R5VK live disconnect pending_start=1 frame=%u", Device.dwFrame);
+            if (load_screen_renderer.b_registered)
+                load_screen_renderer.stop();
+            else
+                DestroyLoadingScreen();
+            Device.PreCache(0, false, false);
+        }
         if (g_pGameLevel)
         {
-            Console->Execute("main_menu off");
+            if (!vk_game::selected || vk_startup::options.interactive)
+                Console->Execute("main_menu off");
             Console->Hide();
 
             g_pGameLevel->net_Stop();
@@ -685,13 +1013,22 @@ void CApplication::OnEvent(EVENT E, u64 P1, u64 P2)
 
             Console->Show();
 
-            if ((FALSE == Engine.Event.Peek("KERNEL:quit")) && (FALSE == Engine.Event.Peek("KERNEL:start")))
+            if (!vk_game::selected && (FALSE == Engine.Event.Peek("KERNEL:quit")) && (FALSE == Engine.Event.Peek("KERNEL:start")))
             {
                 Console->Execute("main_menu on");
             }
         }
 
         g_pGamePersistent->Disconnect();
+        if (vkLiveReload)
+            vk_game::reachedLevel = false;
+        // Interactive play may leave to the main menu, as in R4; other Vulkan runs close above.
+        if (vkLiveReload && vk_startup::options.interactive && !Engine.Event.Peek("KERNEL:start") &&
+            !Engine.Event.Peek("KERNEL:quit"))
+        {
+            vkLeftLevel = true;
+            Console->Execute("main_menu on");
+        }
     }
 }
 
@@ -739,11 +1076,21 @@ void CApplication::SetLoadingScreen(ILoadingScreen* newScreen)
     loadingScreen = newScreen;
 }
 
-void CApplication::DestroyLoadingScreen() { xr_delete(loadingScreen); }
+// Releases the loading screen and clears Vulkan's outstanding loading references.
+void CApplication::DestroyLoadingScreen()
+{
+    xr_delete(loadingScreen);
+    if (vk_game::selected)
+        ll_dwReference = 0;
+}
 
 void CApplication::LoadDraw() const
 {
-    if (g_appLoaded)
+    // on_idle requests a final loading draw after the level callback. The
+    // fixed-camera diagnostic already presented the world in that callback.
+    if (vk_game::selected && vk_startup::options.world && !vk_game::live && vk_game::reachedLevel)
+        return;
+    if (g_appLoaded || (vk_game::selected && (vk_game::failed || vk_game::closing || !loadingScreen)))
         return;
     Device.dwFrame += 1;
 
@@ -821,6 +1168,14 @@ void CApplication::Level_Scan()
     Levels.clear();
 
     xr_vector<char*>* folder = FS.file_list_open("$game_levels$", FS_ListFolders | FS_RootOnly);
+    if (vk_game::selected && (!folder || folder->empty()))
+    {
+        Msg("! R5VK game did not find any level folders");
+        vk_game::failed = true;
+        if (folder)
+            FS.file_list_close(folder);
+        return;
+    }
     R_ASSERT(folder && folder->size());
 
     for (auto& i : *folder)
@@ -897,7 +1252,14 @@ void CApplication::Level_Set(u32 L)
 
     if (count)
     {
-        const int curr = ::Random.randI(count);
+        int curr = ::Random.randI(count); // always drawn, so the RNG stream is unchanged
+        // Flat UI reference run only: the draw happens before the simulated clock starts, so replace its result
+        // with a seeded index (same rule for R4 and Vulkan).
+        if (vk_startup::options.flat && ImmersionReplay::ReferenceActive())
+        {
+            curr = level_logo::Choose(true, curr, immersion_sim::Seed, level_name, count);
+            Msg("LEVELUILOGO choices=%u index=%u", static_cast<u32>(count), static_cast<u32>(curr)); // index is 0-based
+        }
         generate_logo_path(path, level_name, curr);
     }
     else if (!validate_logo_path(path, level_name))

@@ -577,7 +577,7 @@ struct Faults
 } // namespace
 
 // The full fixture packs and validates: every section is present and the packed sections exclude only display, which the packer never sources.
-TEST(VkFrame, CompleteFramePasses)
+VK_TEST(VkFrame, CompleteFramePasses)
 {
     Fixture f;
     const vk_frame::Frame* frame = f.pack();
@@ -593,7 +593,7 @@ TEST(VkFrame, CompleteFramePasses)
 }
 
 // The submitted view drops unarmed sections yet still validates, while the full packed view stays untouched.
-TEST(VkFrame, SubmittedViewDropsSectionsAndStillPasses)
+VK_TEST(VkFrame, SubmittedViewDropsSectionsAndStillPasses)
 {
     Fixture f;
     const vk_frame::Frame* frame = f.pack();
@@ -622,7 +622,7 @@ TEST(VkFrame, SubmittedViewDropsSectionsAndStillPasses)
 }
 
 // Active-but-empty sections pack and validate, as does a sun-plus-local-only subset with zero cascade orders.
-TEST(VkFrame, ActiveEmptyAndSunLocalOnlyPass)
+VK_TEST(VkFrame, ActiveEmptyAndSunLocalOnlyPass)
 {
     Fixture empty(false);
     empty.view.lighting.lights = {makePoint(), makeSpot()};
@@ -644,7 +644,7 @@ TEST(VkFrame, ActiveEmptyAndSunLocalOnlyPass)
 }
 
 // Every packed value equals its source (generations, wind, caster graphs, images, meadow, equipment, emissive, forward, blended, deferred table); old-route foliageGloss and wetness stay zero.
-TEST(VkFrame, PackingCopiesEveryValue)
+VK_TEST(VkFrame, PackingCopiesEveryValue)
 {
     Fixture f;
     const vk_frame::Frame* frame = f.pack();
@@ -795,7 +795,7 @@ TEST(VkFrame, PackingCopiesEveryValue)
 }
 
 // M2: 80 shadow volumes pack with the second cookie on volume 70 (beyond bit 63); an 81st volume fails local_volume_limit.
-TEST(VkFrame, VolumesBeyond64KeepTheirCookie)
+VK_TEST(VkFrame, VolumesBeyond64KeepTheirCookie)
 {
     Fixture f;
     const level_local::Volume first = f.view.local.volumes[0];
@@ -829,7 +829,7 @@ TEST(VkFrame, VolumesBeyond64KeepTheirCookie)
 }
 
 // Sorted, distort and additive lists merge in ordinal order with exact word strings; swapping two source ordinals re-merges accordingly.
-TEST(VkFrame, BlendedListsMergeByOrdinal)
+VK_TEST(VkFrame, BlendedListsMergeByOrdinal)
 {
     Fixture f;
     const vk_frame::Frame* frame = f.pack();
@@ -857,7 +857,7 @@ TEST(VkFrame, BlendedListsMergeByOrdinal)
 }
 
 // Each header, generation, reserved and state fault returns its token and restores clean; an undersized result and a world-generation mismatch report their status codes.
-TEST(VkFrame, HeaderAndGenerationFaults)
+VK_TEST(VkFrame, HeaderAndGenerationFaults)
 {
     Fixture f;
     const vk_frame::Frame* frame = f.pack();
@@ -909,7 +909,7 @@ TEST(VkFrame, HeaderAndGenerationFaults)
 }
 
 // A meadow generation mismatch fails with generation_mismatch_meadow and a PiP view fails with view_pip at pack time.
-TEST(VkFrame, PackerRejectsMismatchedStreamGeneration)
+VK_TEST(VkFrame, PackerRejectsMismatchedStreamGeneration)
 {
     Fixture f;
     std::string error;
@@ -924,7 +924,7 @@ TEST(VkFrame, PackerRejectsMismatchedStreamGeneration)
 }
 
 // Nulled arrays, out-of-range image and mesh indices, wrong sets/buffers/strides/UV offsets and out-of-range vertex/index bases each return their token.
-TEST(VkFrame, PointerImageAndGeometryFaults)
+VK_TEST(VkFrame, PointerImageAndGeometryFaults)
 {
     Fixture f;
     const vk_frame::Frame* frame = f.pack();
@@ -973,7 +973,7 @@ TEST(VkFrame, PointerImageAndGeometryFaults)
 }
 
 // Ordinal duplicates, gaps and reversals, NaN matrices, a missing palette, cookie/light and view count/kind faults each return their token.
-TEST(VkFrame, OrderMathAndSectionFaults)
+VK_TEST(VkFrame, OrderMathAndSectionFaults)
 {
     Fixture f;
     const vk_frame::Frame* frame = f.pack();
@@ -1037,7 +1037,7 @@ struct DisplayFixture
 } // namespace
 
 // The display section validates active and empty; exposure, grading, bloom, blur, gray, direction, flags, image and sun-disc fields fault with their tokens.
-TEST(VkFrame, DisplaySectionActiveInactiveAndWrong)
+VK_TEST(VkFrame, DisplaySectionActiveInactiveAndWrong)
 {
     Fixture f;
     const vk_frame::Frame* packed = f.pack();
@@ -1096,7 +1096,7 @@ TEST(VkFrame, DisplaySectionActiveInactiveAndWrong)
 }
 
 // ABI 14 corrections over the historical list: wallmark modes 1-3 pass (0/4 fail), transparent state bits, additive particle HUD-matrix rules and Result::section bit indices.
-TEST(VkFrame, Abi14Corrections)
+VK_TEST(VkFrame, Abi14Corrections)
 {
     Fixture f;
     const vk_frame::Frame* frame = f.pack();
@@ -1157,7 +1157,7 @@ TEST(VkFrame, Abi14Corrections)
 
 // Runtime wallmarks, tracers and HUD emissive draws.
 // A runtime wallmark batch and a HUD emissive draw pack with their values; bad mode/cull/blood/counts fault and an unknown shader is refused at pack.
-TEST(VkFrame, RuntimeMarksTracersAndHudEmissive)
+VK_TEST(VkFrame, RuntimeMarksTracersAndHudEmissive)
 {
     std::string error;
     const std::vector<level_particles::Vertex> triangle(3);
@@ -1206,7 +1206,7 @@ TEST(VkFrame, RuntimeMarksTracersAndHudEmissive)
 
 // The cigarette tip: flat emissive draws carry no image.
 // TipRed and TipLow pack with a null image; a set image fails with emissive_flat_image.
-TEST(VkFrame, FlatEmissiveTakesNoImage)
+VK_TEST(VkFrame, FlatEmissiveTakesNoImage)
 {
     for (const level_emissive::Mode mode : {level_emissive::Mode::TipRed, level_emissive::Mode::TipLow})
     {
@@ -1231,7 +1231,7 @@ TEST(VkFrame, FlatEmissiveTakesNoImage)
 }
 
 // Each unset source optional (height fog, two-sided flags, wallmark mode, transparent/particle states, HUD matrix) is refused with its token at pack.
-TEST(VkFrame, PackerRefusesUnsetSourceValues)
+VK_TEST(VkFrame, PackerRefusesUnsetSourceValues)
 {
     const auto refuses = [](auto&& unset, const char* token) {
         Fixture f;
@@ -1251,7 +1251,7 @@ TEST(VkFrame, PackerRefusesUnsetSourceValues)
 }
 
 // The environment mesh sorts last; a HUD near draw with a matching matrix passes, lightmap-HUD and distort-HUD fail, and an unordered HUD particle fails.
-TEST(VkFrame, HudSortedGeometry)
+VK_TEST(VkFrame, HudSortedGeometry)
 {
     Fixture f;
     // The environment mesh goes last: p0 p2 lightmap3 environment5.
@@ -1286,7 +1286,7 @@ TEST(VkFrame, HudSortedGeometry)
 // The pond view-projection of LevelShadowModel.ValidateDrawDenormalProducts as
 // the hands projection of a HUD draw: projects() allows the same underflow.
 // Denormal view-projection products validate over 64 rotations; a 1e-40 deviation is still refused.
-TEST(VkFrame, HudWvpDenormalProducts)
+VK_TEST(VkFrame, HudWvpDenormalProducts)
 {
     const float vp[16] = {
         -0x1.33735ap-1f, -0x1.0afp-137f, -0x1.66fc72p-1f, -0x1.66d638p-1f,
@@ -1330,7 +1330,7 @@ TEST(VkFrame, HudWvpDenormalProducts)
 }
 
 // Non-default source values (fog off, flipped two-sided flags, wallmark modes, transparent state, HUD matrix) are carried into the packed frame.
-TEST(VkFrame, PackerCarriesSourceValues)
+VK_TEST(VkFrame, PackerCarriesSourceValues)
 {
     Fixture f;
     f.view.heightFog = false, f.view.shadows.twoSided = false, f.view.local.twoSided = true;
@@ -1339,7 +1339,7 @@ TEST(VkFrame, PackerCarriesSourceValues)
     f.view.particles.draws[3].state = 3u | 4u | 8u; // additive: no HUD order rule
     std::array<float, 16> matrix{};
     matrix[0] = 5.f;
-    f.view.particles.hudViewProjection = matrix;
+    f.view.particles.vkHudViewProjection = matrix;
     const vk_frame::Frame* frame = f.pack();
     CHECK(frame != nullptr);
     if (!frame)
@@ -1386,7 +1386,7 @@ level_display::Source displaySource()
 } // namespace
 
 // Display source fields (shafts, flare, moon-blend sun disc, final, bloom, flags) copy into the frame; cleared optionals pack as null.
-TEST(VkFrame, PackerCarriesTheDisplaySource)
+VK_TEST(VkFrame, PackerCarriesTheDisplaySource)
 {
     Fixture f;
     f.view.display = displaySource();
@@ -1430,7 +1430,7 @@ TEST(VkFrame, PackerCarriesTheDisplaySource)
 }
 
 // The sun shader blends additively and the moon replaces; unknown and empty names resolve to nothing.
-TEST(VkFrame, SunSourceBlendFollowsTheShaderName)
+VK_TEST(VkFrame, SunSourceBlendFollowsTheShaderName)
 {
     level_display::SourceBlend blend = level_display::SourceBlend::Replace;
     CHECK(level_display::sourceBlend("effects\\sun", blend) && blend == level_display::SourceBlend::Add);
@@ -1441,7 +1441,7 @@ TEST(VkFrame, SunSourceBlendFollowsTheShaderName)
 
 // C5-02. The resolver stands for level_model_images::resolve (texture, R4's placeholder, null).
 // A present texture draws the disc, a missing texture falls back to the placeholder, and both missing leaves it out while the frame still packs.
-TEST(VkFrame, SunDiscWithoutItsTextureNeverRefusesTheFrame)
+VK_TEST(VkFrame, SunDiscWithoutItsTextureNeverRefusesTheFrame)
 {
     const auto run = [](const level_display::Image& resolved, const char* drawn) {
         Fixture f;
@@ -1468,7 +1468,7 @@ TEST(VkFrame, SunDiscWithoutItsTextureNeverRefusesTheFrame)
 }
 
 // Every unset display field is refused with its token through the UNSET macro, plus the flare and sun-disc image cases.
-TEST(VkFrame, PackerRefusesUnsetDisplayValues)
+VK_TEST(VkFrame, PackerRefusesUnsetDisplayValues)
 {
     const auto refuses = [](auto&& unset, const char* token) {
         Fixture f;
@@ -1489,7 +1489,7 @@ TEST(VkFrame, PackerRefusesUnsetDisplayValues)
 }
 
 // A third light carrying a shadow flag fails with local_shadow_prefix; with the flag cleared the frame validates.
-TEST(VkFrame, ShadowFlagAfterPrefixIsRejected)
+VK_TEST(VkFrame, ShadowFlagAfterPrefixIsRejected)
 {
     Fixture f;
     const vk_frame::Frame* frame = f.pack();
@@ -1504,7 +1504,7 @@ TEST(VkFrame, ShadowFlagAfterPrefixIsRejected)
 }
 
 // Repacking returns the same frame with byte-identical contents; reset zeroes the version, counts and table pointers.
-TEST(VkFrame, RepeatedPackingIsIdenticalAndResetLeavesNothing)
+VK_TEST(VkFrame, RepeatedPackingIsIdenticalAndResetLeavesNothing)
 {
     Fixture f;
     const vk_frame::Frame* frame = f.pack();
@@ -1536,7 +1536,7 @@ TEST(VkFrame, RepeatedPackingIsIdenticalAndResetLeavesNothing)
 }
 
 // Empty streams pass the source check; activating wallmarks without data fails with source_wallmarks_invalid.
-TEST(VkFrame, SourceValidatorsRejectBadStreams)
+VK_TEST(VkFrame, SourceValidatorsRejectBadStreams)
 {
     Fixture f(false);
     f.view.shadows = {}, f.view.receiver = {}, f.view.local = {}, f.view.meadow = {}, f.view.equipment = {};
@@ -1551,7 +1551,7 @@ TEST(VkFrame, SourceValidatorsRejectBadStreams)
 }
 
 // Carried model-binding, gloss, hemisphere, light, weather, UI and image-record faults each return their own token.
-TEST(VkFrame, CarriedRecordFaults)
+VK_TEST(VkFrame, CarriedRecordFaults)
 {
     Fixture f;
     const vk_frame::Frame* frame = f.pack();
@@ -1637,7 +1637,7 @@ TEST(VkFrame, CarriedRecordFaults)
 }
 
 // A local-less cloudless frame packs; light shadow words, unexpected dome images, wind and dome geometry faults each return their token.
-TEST(VkFrame, ShadowWordWithoutLocalAndDomeWithoutClouds)
+VK_TEST(VkFrame, ShadowWordWithoutLocalAndDomeWithoutClouds)
 {
     Fixture f;
     f.view.local = {};
@@ -1657,7 +1657,7 @@ TEST(VkFrame, ShadowWordWithoutLocalAndDomeWithoutClouds)
 }
 
 // FlatDetail, ArefFoliage and ColorClassic copy foliageGloss, wetness and scale into the packed binding (only ArefFoliage carries nonzero words).
-TEST(VkFrame, ModelModesTenToTwelveCopyFoliageWords)
+VK_TEST(VkFrame, ModelModesTenToTwelveCopyFoliageWords)
 {
     using level_model_surface::Mode;
     for (const Mode mode : {Mode::FlatDetail, Mode::ArefFoliage, Mode::ColorClassic})
@@ -1683,7 +1683,7 @@ TEST(VkFrame, ModelModesTenToTwelveCopyFoliageWords)
 
 // R10: influence counts the recorder cannot draw are rejected before any image is acquired.
 // Zero and five equipment influences and three emissive mesh influences fail before any image is acquired.
-TEST(VkFrame, InfluenceCountsOutsideThePipelines)
+VK_TEST(VkFrame, InfluenceCountsOutsideThePipelines)
 {
     Fixture f;
     const vk_frame::Frame* frame = f.pack();

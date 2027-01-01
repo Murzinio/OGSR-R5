@@ -11,7 +11,7 @@ namespace ux = particle_uv_fixture;
 // Affine sampling of the quad's uv at the four samples lands on the texel the
 // fixture states, for the plain quad and for each mirrored one.
 // Affine sampling of the quad at the four sample points lands on the stated texel, for the plain quad and each mirror.
-TEST(VkParticleUv, QuadCoordinatesGiveTheStatedTexels)
+VK_TEST(VkParticleUv, QuadCoordinatesGiveTheStatedTexels)
 {
     for (const ux::Fault fault : {ux::Fault::None, ux::Fault::MirroredU, ux::Fault::MirroredV})
     {
@@ -33,7 +33,7 @@ TEST(VkParticleUv, QuadCoordinatesGiveTheStatedTexels)
 }
 
 // Every mirror changes every sample: no orientation fault is invisible.
-TEST(VkParticleUv, EveryMirrorChangesEverySample)
+VK_TEST(VkParticleUv, EveryMirrorChangesEverySample)
 {
     for (const ux::Fault fault : {ux::Fault::MirroredU, ux::Fault::MirroredV})
         for (uint32_t i = 0; i < 4; ++i)

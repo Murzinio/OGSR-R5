@@ -52,6 +52,7 @@ def analyze(root):
                 replay_timing.require_historical_metrics(
                     ('counted', 'pip_ran', 'R4DENSITY fork pressure counters'))
     runs, builds, identity, previous = {}, {}, None, None
+    first_gated = None
     for key in ORDER:
         folder = root / key
         meta = json.loads((folder/'run.json').read_text(encoding='utf-8-sig'), object_pairs_hook=series.unique_json)
@@ -60,9 +61,14 @@ def analyze(root):
         start, end = map(series.timestamp, (meta['started'], meta['ended']))
         require(start < end and (previous is None or start >= previous), 'wrong run order')
         previous = end
-        expected = ('' if clean else '-r4_stationary') + overhead.TAIL
+        gated = '-r5_diag' + ('' if clean else ' -r4_stationary') + overhead.TAIL
+        # Forms recorded before the diagnostic gate.
+        ungated = ('' if clean else '-r4_stationary') + overhead.TAIL
         historical = '-nodlssg' + ('' if clean else ' -r4_stationary') + overhead.TAIL
-        require(meta['args'] in (expected.lstrip(), historical), 'unexpected flags')
+        require(meta['args'] in (gated, ungated.lstrip(), historical), 'unexpected flags')
+        # The gate adds frame logging, so one series is all gated or all not.
+        first_gated = meta['args'] == gated if first_gated is None else first_gated
+        require((meta['args'] == gated) == first_gated, 'mixed -r5_diag')
         require(meta['pressure'] in (None, '') if clean else meta['pressure'] == key[1], 'wrong pressure')
         current = {k:meta[k] for k in ('profile_sha256','save_sha256','imr_sha256','content_sha256')}
         require(all(series.HEX.fullmatch(v) for v in current.values()), 'invalid hash')

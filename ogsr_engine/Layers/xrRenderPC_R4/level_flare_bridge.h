@@ -3,7 +3,10 @@
 // its gates on the same CLensFlare state.
 #pragma once
 
+#include "../../Include/vk_frame_log.h"
+#include "../../Include/level_backend.h"
 #include "../../Include/level_flare.h"
+#include "../../Include/level_image_cache.h"
 #include "../../Include/r5_diag_gate.h"
 #include "../../xr_3da/IGame_Persistent.h"
 #include "../../xr_3da/Environment.h"
@@ -50,8 +53,9 @@ inline std::shared_ptr<const level_post_pp::NoiseImage> decode(const char* name)
     if (!FS.exist(path, "$level$", fixed, ".dds") && !FS.exist(path, "$game_saves$", fixed, ".dds") &&
         !FS.exist(path, "$game_textures$", fixed, ".dds"))
     {
+        // Vulkan's failure memory is per level (lookups below), so it logs each lookup.
         static std::set<std::string> reported;
-        if (reported.insert(name).second)
+        if (level_backend::vulkan() || reported.insert(name).second)
             Msg("! LEVELFLARE texture not found: name=[%s] looked_up=[%s]", name, fixed);
         return {};
     }
@@ -86,11 +90,21 @@ inline std::shared_ptr<const level_post_pp::NoiseImage> decode(const char* name)
     return image;
 }
 
-// Shared-cache load of one flare texture; empty name loads nothing.
+// Failure-memory lookups shared by one level.
+inline level_image_cache::Lookups<level_post_pp::NoiseImage>& lookups()
+{
+    static level_image_cache::Lookups<level_post_pp::NoiseImage> cache;
+    return cache;
+}
+
+// Shared-cache load of one flare texture; empty name loads nothing. Vulkan remembers a
+// failure until the level changes (lookups); DX12 keeps level_flare::sharedCache.
 inline std::shared_ptr<const level_post_pp::NoiseImage> load(const char* name)
 {
     if (!name || !name[0])
         return {};
+    if (level_backend::vulkan())
+        return lookups().get(name, true, [name] { return decode(name); });
     return level_flare::sharedCache<level_post_pp::NoiseImage>().get(name, [name] { return decode(name); });
 }
 
@@ -194,13 +208,51 @@ inline std::optional<level_flare::Quad> capture(u32 dev, u32 play, bool pip)
             level_flare::build(quad, light, axisX, axisY, gradient.fRadius, owner.fGradientValue,
                 env.CurrentEnv->far_plane * 0.75f, color, owner.m_StateBlend);
             quad.texture = detail::load(gradient.texture.c_str());
-            // A missing image keeps the quad: the record step skips it and names it.
+            // A missing image keeps the quad: the record step names it and skips the draw
+            // (DX12) or fails closed (Vulkan).
             reason = quad.texture ? "draw" : "texture_missing";
             result = std::move(quad);
         }
     }
-    if (r5_diag_gate::frameLog())
+    if (level_backend::vulkan() ? vk_frame_log::on() : r5_diag_gate::frameLog())
         Msg("LEVELFLARE %u %u %s draws=%u reason=%s", dev, play, pip ? "pip" : "main", result ? 1u : 0u, reason);
+    return result;
+}
+
+// R4's sun disc: dxEnvironmentRender::RenderSky draws it with bSun only, so the
+// gates are bRender, m_Current, flSource and a texture; neither fBlend nor the
+// gradient value matters. Every call logs one LEVELSUNDISC row.
+inline std::optional<level_flare::Quad> captureSunDisc(u32 dev, u32 play, bool pip)
+{
+    std::optional<level_flare::Quad> result;
+    const char* reason = "no_flare";
+    auto& env = g_pGamePersistent->Environment();
+    if (CLensFlare* flare = env.eff_LensFlare)
+    {
+        auto& owner = *static_cast<detail::Access*>(flare);
+        if (!owner.bRender || !owner.m_Current)
+            reason = "not_rendering";
+        else if (!owner.m_Current->m_Flags.is(CLensFlareDescriptor::flSource))
+            reason = "no_source";
+        else if (!owner.m_Current->m_Source.texture.size())
+            reason = "no_texture";
+        else
+        {
+            const auto& source = owner.m_Current->m_Source;
+            level_flare::Quad quad;
+            const float light[3] = {owner.vecLight.x, owner.vecLight.y, owner.vecLight.z};
+            const float axisX[3] = {owner.vecX.x, owner.vecX.y, owner.vecX.z};
+            const float axisY[3] = {owner.vecY.x, owner.vecY.y, owner.vecY.z};
+            const float color[4] = {owner.LightColor.r, owner.LightColor.g, owner.LightColor.b, owner.LightColor.a};
+            level_flare::buildSource(quad, light, axisX, axisY, source.fRadius, env.CurrentEnv->far_plane * 0.75f,
+                color, source.ignore_color != FALSE, owner.m_StateBlend);
+            quad.texture = detail::load(source.texture.c_str());
+            reason = quad.texture ? "draw" : "texture_missing";
+            result = std::move(quad);
+        }
+    }
+    if (vk_frame_log::on())
+        Msg("LEVELSUNDISC %u %u %s draws=%u reason=%s", dev, play, pip ? "pip" : "main", result ? 1u : 0u, reason);
     return result;
 }
 } // namespace level_flare_bridge

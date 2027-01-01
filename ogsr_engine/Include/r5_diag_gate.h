@@ -5,11 +5,15 @@
 // seen. The process command line and environment are left as they are.
 // Startup hands two parts of the line to the console as text: the whole rest of the line after
 // "-load " (a save name) and the parenthesized "-start " payload. Neither holds switches.
+// That is the rule of R4 and R5 DX12. R5 Vulkan ends the save name at the next switch and reads the
+// switches after it, so the renderer is chosen first (loadRule) and the line is parsed by its rule.
+// The choice depends on the command line alone: every reader gets the same one, however early it asks.
 
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
 #include "immersion_replay_script.h"
+#include "renderer_selection.h"
 
 #include <windows.h>
 #include <shellapi.h>
@@ -34,7 +38,21 @@ inline constexpr std::string_view kAllowed[] = {kDiag, kFrameLog, "-r5_native_on
     "-level_atmosphere", "-level_rigid", "-level_skin", "-level_light_inputs", "-level_hands", "-level_deferred",
     "-level_sun", "-level_fx", "-level_ui", "-n7_interactive"};
 
-// Ordinary options and how many following tokens are their values, whatever those look like.
+// The Vulkan renderer has no -r5_diag: its branch read these from the raw command line, in code it
+// shares with R5 DX12. They are seen on a Vulkan line only; R4 and DX12 still need -r5_diag.
+// -level_live_control, -level_opaque_control and -level_catalog belong to the R4 control run. They
+// are here so that the bridges still refuse them aloud.
+inline constexpr std::string_view kAllowedVulkan[] = {"-level_live_dir", "-level_live_frames",
+    "-level_post_trace_test", "-ptt", "-lwm", "-level_fault", "-r4_hemi_trace", "-r5_vis_digest", "-r5_vis_digest_neg",
+    "-r5_vis_ids", "-r5_sfresh", "-r5_somit", "-level_live_control", "-level_opaque_control", "-level_catalog"};
+
+// The same for the variables of the shared live bridge.
+inline constexpr std::string_view kVulkanVariables[] = {"ogsr_n8_static_aref", "ogsr_n8_static_trace",
+    "ogsr_n8_pip_wind", "ogsr_n8_main_wind", "ogsr_n8_pip_cutout", "ogsr_n8_main_cutout", "ogsr_n8_exposure_dt",
+    "ogsr_n8_exposure_start"};
+
+// Ordinary options and how many following tokens are their values, whatever those look like. Only
+// -renderer differs: no renderer name starts with '-', so a switch after it means the name is missing.
 inline constexpr std::pair<std::string_view, int> kValued[] = {{"-ltx", 1}, {"-fsltx", 1}, {"-renderer", 1},
     {"-demomode", 1}, {"-smem_disable_limit", 1}, {"-window_pos", 2}};
 
@@ -99,12 +117,16 @@ inline bool diagnosticSwitch(std::string_view spelled)
 }
 
 // Checks the explicit diagnostic allowlist using the same case folding as switch parsing.
-inline bool allowed(std::string_view token)
+inline bool allowed(std::string_view token, bool vulkan = false)
 {
     const std::string folded = lower(token);
     for (const std::string_view name : kAllowed)
         if (folded == name)
             return true;
+    if (vulkan)
+        for (const std::string_view name : kAllowedVulkan)
+            if (folded == name)
+                return true;
     return false;
 }
 
@@ -112,7 +134,11 @@ inline bool allowed(std::string_view token)
 struct Parsed
 {
     bool unlocked{};
+    bool vulkan{}; // parsed by Vulkan's rule
     std::vector<std::wstring> argv; // what readers may see; [0] is the program
+    // Every argument, diagnostics included, with the same values set aside. Only for Vulkan's
+    // options, which have no diagnostic gate, and for refusing a renderer's foreign switches.
+    std::vector<std::wstring> typed;
     std::vector<std::pair<std::string, std::wstring>> values; // ordinary option -> its real value
     std::vector<std::string> ignored; // refused switches, one row each
 };
@@ -127,8 +153,9 @@ inline std::wstring shown(const std::wstring& value)
 
 // The line without the text the console gets: the save name after "-load " and the inside of the
 // "-start " payload (and of its client() group). Commands are found as startup finds them, without
-// the replay option; that option itself is kept wherever it stands.
-inline std::wstring switchText(std::wstring_view line)
+// the replay option; that option itself is kept wherever it stands. dropSave = false keeps what
+// follows "-load ".
+inline std::wstring switchText(std::wstring_view line, bool dropSave = true)
 {
     std::string seen = narrow(line); // one character for one: positions hold for both
     const auto [from, to] = immersion_replay::ReplayOptionRange(seen);
@@ -156,7 +183,7 @@ inline std::wstring switchText(std::wstring_view line)
             if (at == std::string::npos || seen.compare(at, 7, "client(") != 0)
                 break;
         }
-    const auto load = seen.find(kLoad);
+    const auto load = dropSave ? seen.find(kLoad) : std::string::npos;
     if (load != std::string::npos)
         for (std::size_t i = load + kLoad.size(); i < seen.size(); ++i)
             drop[i] = true;
@@ -172,12 +199,21 @@ inline std::wstring switchText(std::wstring_view line)
     return out;
 }
 
+// What follows -load and -start.
+enum class LoadRule
+{
+    wholeSuffix, // R4, R5 DX12: the whole rest of the line is the save name
+    nextSwitch, // R5 Vulkan: the name ends at the next switch, and the switches after it count
+};
+
 // Parses the Windows command line and retains normal startup tokens while filtering gated diagnostics.
-inline Parsed parse(const wchar_t* line)
+inline Parsed parse(const wchar_t* line, LoadRule rule = LoadRule::wholeSuffix)
 {
     Parsed parsed;
     int count = 0;
-    wchar_t** const raw = CommandLineToArgvW(switchText(line).c_str(), &count);
+    const bool nextSwitch = rule == LoadRule::nextSwitch;
+    parsed.vulkan = nextSwitch;
+    wchar_t** const raw = CommandLineToArgvW(nextSwitch ? line : switchText(line).c_str(), &count);
     if (!raw)
         return parsed;
     // reserved[i] holds the index of the option whose value token i is; 0 for none.
@@ -187,6 +223,8 @@ inline Parsed parse(const wchar_t* line)
         if (reserved[i])
             continue;
         const std::string name = lower(narrow(raw[i]));
+        if (name == "-renderer" && i + 1 < count && raw[i + 1][0] == L'-')
+            continue; // the name is missing; the switch counts
         for (const auto& [option, arity] : kValued)
             if (name == option)
                 for (int k = 1; k <= arity && i + k < count; ++k)
@@ -197,12 +235,19 @@ inline Parsed parse(const wchar_t* line)
                 }
         for (const std::string_view option : kTaking)
             if (name == option && i + 1 < count)
+            {
+                // By Vulkan's rule a switch right after -load or -start means the level is missing.
+                if (nextSwitch && (name == "-load" || name == "-start") && raw[i + 1][0] == L'-')
+                    continue;
                 reserved[i + 1] = i;
+            }
     }
     for (int i = 1; i < count; ++i)
         parsed.unlocked = parsed.unlocked || (!reserved[i] && narrow(raw[i]) == kDiag);
     if (count > 0)
         parsed.argv.emplace_back(raw[0]);
+    for (int i = 0; i < count; ++i)
+        parsed.typed.push_back(reserved[i] ? shown(raw[i]) : std::wstring(raw[i]));
     for (int i = 1; i < count; ++i)
     {
         if (reserved[i])
@@ -211,7 +256,7 @@ inline Parsed parse(const wchar_t* line)
             continue;
         }
         const std::string token = narrow(raw[i]);
-        if (parsed.unlocked || !diagnosticSwitch(token) || allowed(token))
+        if (parsed.unlocked || !diagnosticSwitch(token) || allowed(token, parsed.vulkan))
         {
             parsed.argv.emplace_back(raw[i]);
             continue;
@@ -303,17 +348,63 @@ inline std::vector<std::wstring> diagnosticVariables(const wchar_t* block, bool*
     return names;
 }
 
+// True when a reader sees the variable as unset on this command line.
+inline bool hidden(const Parsed& parsed, std::string_view name)
+{
+    if (parsed.unlocked || !diagnosticVariable(name))
+        return false;
+    if (parsed.vulkan)
+        for (const std::string_view open : kVulkanVariables)
+            if (lower(name) == open)
+                return false;
+    return true;
+}
+
 inline constexpr const char* kWindowRow = "R5DIAG allowed=R5_WINDOW_POS window placement only";
 
 // One log row per ignored switch or variable.
 inline std::string row(std::string_view name) { return "R5DIAG ignored=" + std::string(name) + " needs=-r5_diag"; }
 
-// The process's own command line, parsed once.
-inline const Parsed& process()
+// A list of Parsed without the program name, as the option parsers take it. Borrows the list.
+inline std::vector<const wchar_t*> arguments(const std::vector<std::wstring>& list)
 {
-    static const Parsed parsed = parse(GetCommandLineW());
+    std::vector<const wchar_t*> out;
+    for (std::size_t i = 1; i < list.size(); ++i)
+        out.push_back(list[i].c_str());
+    return out;
+}
+
+// Chooses the rule by the renderer the line asks for. A renderer named before -load decides. With
+// none there, -renderer_r5_vk after the save name still selects Vulkan, as its branch always did;
+// behind an R4 or DX12 switch the same text belongs to the save name.
+inline LoadRule loadRule(const wchar_t* line)
+{
+    const auto asksVulkan = [](const Parsed& parsed) {
+        const auto args = arguments(parsed.typed);
+        return renderer_selection::asks_vulkan(args.data(), static_cast<int>(args.size()));
+    };
+    const Parsed before = parse(line, LoadRule::wholeSuffix);
+    if (asksVulkan(before))
+        return LoadRule::nextSwitch;
+    const auto args = arguments(before.argv);
+    const auto other = renderer_selection::parse(args.data(), static_cast<int>(args.size()));
+    if (other.r4 || other.r5 || other.native)
+        return LoadRule::wholeSuffix;
+    return asksVulkan(parse(switchText(line, false).c_str(), LoadRule::nextSwitch)) ? LoadRule::nextSwitch
+                                                                                    : LoadRule::wholeSuffix;
+}
+
+// The process's own command line, parsed once by the rule of its renderer.
+inline Parsed& processStorage()
+{
+    static Parsed parsed = parse(GetCommandLineW(), loadRule(GetCommandLineW()));
     return parsed;
 }
+inline const Parsed& process() { return processStorage(); }
+
+// For the saved renderer setting only: it adds its switches in WinMain, after the save folder is known
+// and before any reader has asked for a switch it could add.
+inline void reparse(const wchar_t* line) { processStorage() = parse(line, loadRule(line)); }
 
 // Queries the cached process arguments using the same flag, value and prefix rules as an explicit parse.
 inline bool has(std::string_view name) { return has(process(), name); }
@@ -353,10 +444,10 @@ inline wchar_t** argv(const Parsed& parsed, int* count)
 // Exports the filtered process arguments in a LocalFree-owned Windows argument array.
 inline wchar_t** argv(int* count) { return argv(process(), count); }
 
-// Environment reads: a diagnostic variable looks unset without -r5_diag.
+// Environment reads: a hidden variable looks unset.
 inline DWORD envW(const wchar_t* name, wchar_t* out, DWORD size)
 {
-    if (!process().unlocked && diagnosticVariable(narrow(name)))
+    if (hidden(process(), narrow(name)))
     {
         if (out && size)
             out[0] = L'\0';
@@ -368,7 +459,7 @@ inline DWORD envW(const wchar_t* name, wchar_t* out, DWORD size)
 // Applies the same diagnostic policy as envW to narrow environment reads.
 inline DWORD envA(const char* name, char* out, DWORD size)
 {
-    if (!process().unlocked && diagnosticVariable(name))
+    if (hidden(process(), name))
     {
         if (out && size)
             out[0] = '\0';

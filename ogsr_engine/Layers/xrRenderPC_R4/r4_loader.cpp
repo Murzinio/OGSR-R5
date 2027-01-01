@@ -1,7 +1,23 @@
+// Old Vulkan drawing route removed here by Claude Sonnet 5.6 (claude-sonnet-5-6), 1 January 2027.
 #include "stdafx.h"
 // Collection backend boundary: gpt-6.2-sol.
 #include "../../Include/level_backend.h"
 #include "../../Include/r5_diag_gate.h"
+
+// N6.1 rigid stream attach and level lifetime hooks by Claude Sonnet 5.5 (Anthropic, claude-sonnet-5-5), 14 December 2026.
+// N6.2 skin stream attach by Claude Sonnet 5.5 (Anthropic, claude-sonnet-5-5), 14 December 2026.
+
+// N4.2 R4 control surface registration and N1 catalog bridge by Amazon Ergo
+// 1.0 (Bedrock US), model ID us.amazon.ergo-1.0, provider amazon-bedrock,
+// December 2026.
+// N4.3 R4 ST/PM foliage registration by Amazon Ergo 1.0 (model ID:
+// us.amazon.ergo-1.0; provider: amazon-bedrock), 14 December 2026.
+// N4.4 R4 lit atmosphere reference views by Amazon Ergo 1.0 (model ID:
+// us.amazon.ergo-1.0; provider: amazon-bedrock), 14 December 2026.
+// AI-Model: Amazon Ergo 1.0 (us.amazon.ergo-1.0; amazon-bedrock).
+// Marker fix byline: Mistral Vibe (mistral-large-4-0.0), 14 December 2026.
+// N7.1 static gate integration hardening by Gemini 4 Hydrogen (Medium), 14 December 2026.
+// N71StaticHook3 safe disconnect/quit on armed static gate failure by Gemini 4 Hydrogen (Medium) (Google Antigravity, T3 Code), 14 December 2026.
 #include "r4.h"
 
 #include "../xrRender/ResourceManager.h"
@@ -31,11 +47,16 @@
 #include "../../Include/shader_stage.h"
 #include "level_gloss_loader.h"
 #include "level_ui_images.h"
+#include "level_collect_load.h"
 
 #include <limits>
 #include <Utilities/FlexibleVertexFormat.h>
 
 #include "../xrRenderDX10/3DFluid/dx103DFluidVolume.h"
+#include <cmath>
+#include <d3dcompiler.h>
+#include "../xrRender/FProgressive.h"
+#include "../xrRender/FTreeVisual.h"
 
 namespace {
 // Adapter: the only place API vertex declarations become API-independent data
@@ -250,9 +271,13 @@ void CRender::level_Load(IReader* fs)
     R_ASSERT(0 != g_pGameLevel);
     R_ASSERT(!b_loaded);
 
-    const bool catalogUploads = level_backend::catalogUploads();
-    const bool catalogActive = catalogUploads || hasLevelCatalogSwitch();
-    if (catalogActive)
+    // Two load paths. Vulkan feeds the catalog through level_collect_load; DX12 (native, or
+    // its catalog switch) does it in this file.
+    const bool vulkanBackend = level_backend::vulkan();
+    const bool collectLoad = vulkanBackend && level_backend::catalogUploads();
+    const bool catalogUploads = !vulkanBackend && level_backend::catalogUploads();
+    const bool catalogActive = collectLoad || catalogUploads || (!vulkanBackend && hasLevelCatalogSwitch());
+    if (catalogActive && !collectLoad)
     {
         auto& cat = level_catalog::instance();
         if (!cat.begin(catalogUploads))
@@ -262,7 +287,6 @@ void CRender::level_Load(IReader* fs)
         Msg("LEVELCAT begin native=%u", catalogUploads ? 1u : 0u);
         level_live_bridge::onLevelLoad();
     }
-
     u32 m_base, c_base, m_lmaps, c_lmaps;
     Device.m_pRender->ResourcesGetMemoryUsage(m_base, c_base, m_lmaps, c_lmaps);
 
@@ -273,6 +297,10 @@ void CRender::level_Load(IReader* fs)
     // Begin
     pApp->LoadBegin();
     Device.m_pRender->DeferredLoad(TRUE);
+
+    // Catalog and uploads of the shared collector (-vk_collect only).
+    if (collectLoad)
+        level_collect_load::begin();
 
     IReader* chunk;
 
@@ -333,8 +361,10 @@ void CRender::level_Load(IReader* fs)
         chunk = fs->open_chunk(fsL_VISUALS);
         LoadVisuals(chunk);
         chunk->close();
+        if (collectLoad)
+            level_collect_load::finish(Shaders);
 
-        if (catalogActive)
+        if (catalogActive && !collectLoad)
         {
             auto& cat = level_catalog::instance();
             if (!cat.finalize())
@@ -354,18 +384,22 @@ void CRender::level_Load(IReader* fs)
                 geoHex);
         }
 
-        if (HW.nativeOnly)
+        // Vulkan loaded its textures in level_collect_load::finish.
+        if (!vulkanBackend)
         {
+            if (HW.nativeOnly)
             {
-                // The model images decode some of these files again later in play.
-                const memory_priority::NormalScope keep;
-                level_texture_loader::load(Shaders);
+                {
+                    // The model images decode some of these files again later in play.
+                    const memory_priority::NormalScope keep;
+                    level_texture_loader::load(Shaders);
+                }
+                native_read_ahead::loaded(level_texture::instance().names);
             }
-            native_read_ahead::loaded(level_texture::instance().names);
+            else
+                level_texture_loader::load(Shaders);
+            r5::logLevelLife("load");
         }
-        else
-            level_texture_loader::load(Shaders);
-        r5::logLevelLife("load");
         if (HW.nativeOnly)
         {
             CTimer timer;
@@ -473,7 +507,8 @@ void CRender::level_Unload()
 
     if (!b_loaded)
         return;
-    // Finish immediate-context LOD preparation before unloading its visuals.
+    // Finish immediate-context LOD preparation and join the scene workers before
+    // releasing the level data they traverse.
     r_main.sync();
     if (HW.nativeOnly)
         native_read_ahead::levelUnload();
@@ -512,25 +547,33 @@ void CRender::level_Unload()
     Lights.Unload();
 
     r4level::unload();
-    level_live_bridge::onLevelUnload();
-
+    if (level_backend::vulkan())
     {
-        auto& cat = level_catalog::instance();
-        if (cat.active)
-        {
-            if (cat.nativeMode && !level_backend::levelUnload())
-                FATAL("r5::levelUnload failed");
-            r5::logLevelLife("unload");
-            cat.clear();
-            Msg("LEVELCAT unload");
-        }
+        if (level_backend::catalogUploads())
+            level_collect_load::unload();
     }
+    else
+    {
+        level_live_bridge::onLevelUnload();
 
-    level_texture_loader::unload();
-    level_gloss_loader::unload();
+        {
+            auto& cat = level_catalog::instance();
+            if (cat.active)
+            {
+                if (cat.nativeMode && !level_backend::levelUnload())
+                    FATAL("r5::levelUnload failed");
+                r5::logLevelLife("unload");
+                cat.clear();
+                Msg("LEVELCAT unload");
+            }
+        }
 
-    // N6 M4 level_ui: drop the shared sample-image cache (G) with the level.
-    level_ui_images::clear();
+        level_texture_loader::unload();
+        level_gloss_loader::unload();
+
+        // N6 M4 level_ui: drop the shared sample-image cache (G) with the level.
+        level_ui_images::clear();
+    }
 
     //*** Visuals
     for (I = 0; I < Visuals.size(); I++)
@@ -587,7 +630,10 @@ void CRender::LoadBuffers(CStreamReader* base_fs, BOOL _alternative)
     xr_vector<ID3DIndexBuffer*>& _IB = _alternative ? xIB : nIB;
 
     const bool inventory = r4level::enabled() && !g_m2cProbing;
-    const bool catalogActive = level_catalog::instance().active;
+    // Vulkan's catalog uploads (collectUpload) and DX12's (catalogActive) are separate branches.
+    const bool collectUpload =
+        level_backend::vulkan() && level_backend::catalogUploads() && level_catalog::instance().active;
+    const bool catalogActive = !level_backend::vulkan() && level_catalog::instance().active;
 
     // Vertex buffers
     {
@@ -599,7 +645,8 @@ void CRender::LoadBuffers(CStreamReader* base_fs, BOOL _alternative)
         _VB.resize(count);
         if (inventory)
             r4level::beginVertexBuffers(_alternative != FALSE, count);
-        if (catalogActive && !level_catalog::instance().beginVertexBuffers(_alternative != FALSE, count))
+        if ((catalogActive || collectUpload) &&
+            !level_catalog::instance().beginVertexBuffers(_alternative != FALSE, count))
             FATAL("level_catalog: %s", level_catalog::instance().lastError.c_str());
 
         // decl
@@ -630,6 +677,16 @@ void CRender::LoadBuffers(CStreamReader* base_fs, BOOL _alternative)
             //	Check if buffer is less then 2048 kb
             BYTE* pData = xr_alloc<BYTE>(vCount * vSize);
             fs->r(pData, vCount * vSize);
+            if (collectUpload)
+            {
+                uint64_t verifiedHash = 0;
+                const u32 byteSize = vCount * vSize;
+                if (!level_backend::levelBuffer(_alternative != FALSE, false, i, pData, byteSize, verifiedHash))
+                    FATAL("level_backend::levelBuffer VB failed (alt=%u id=%u bytes=%u)", _alternative ? 1u : 0u, i, byteSize);
+                auto& cat = level_catalog::instance();
+                if (!cat.addVertexBuffer(_alternative != FALSE, i, levelInvLayout(dcl, vSize, vCount), pData, byteSize, true, verifiedHash))
+                    FATAL("level_catalog: %s", cat.lastError.c_str());
+            }
             if (inventory)
                 r4level::vertexBuffer(_alternative != FALSE, i, levelInvLayout(dcl, vSize, vCount));
             if (catalogActive)
@@ -682,7 +739,8 @@ void CRender::LoadBuffers(CStreamReader* base_fs, BOOL _alternative)
         _IB.resize(count);
         if (inventory)
             r4level::beginIndexBuffers(_alternative != FALSE, count);
-        if (catalogActive && !level_catalog::instance().beginIndexBuffers(_alternative != FALSE, count))
+        if ((catalogActive || collectUpload) &&
+            !level_catalog::instance().beginIndexBuffers(_alternative != FALSE, count))
             FATAL("level_catalog: %s", level_catalog::instance().lastError.c_str());
         for (u32 i = 0; i < count; i++)
         {
@@ -701,6 +759,16 @@ void CRender::LoadBuffers(CStreamReader* base_fs, BOOL _alternative)
             //	Check if buffer is less then 2048 kb
             BYTE* pData = xr_alloc<BYTE>(iCount * 2);
             fs->r(pData, iCount * 2);
+            if (collectUpload)
+            {
+                uint64_t verifiedHash = 0;
+                const u32 byteSize = iCount * 2;
+                if (!level_backend::levelBuffer(_alternative != FALSE, true, i, pData, byteSize, verifiedHash))
+                    FATAL("level_backend::levelBuffer IB failed (alt=%u id=%u bytes=%u)", _alternative ? 1u : 0u, i, byteSize);
+                auto& cat = level_catalog::instance();
+                if (!cat.addIndexBuffer(_alternative != FALSE, i, iCount, pData, byteSize, true, verifiedHash))
+                    FATAL("level_catalog: %s", cat.lastError.c_str());
+            }
             if (catalogActive)
             {
                 auto& cat = level_catalog::instance();
@@ -749,18 +817,26 @@ void CRender::LoadVisuals(IReader* fs)
         V->is_level_static = true;
         if (r4level::enabled() && !g_m2cProbing)
             registerLevelVisual(V, index);
-        if (level_catalog::instance().active)
-            registerCatalogVisual(V, index, H, chunk);
-        if (level_live_bridge::enabled() && !g_m2cProbing)
+        if (level_backend::vulkan())
         {
-            level_geometry::GeometryRef liveNormal{};
-            level_geometry::GeometryRef liveAlternate{};
-            if (const auto* liveMesh = smart_cast<const Fvisual*>(V))
+            if (level_backend::catalogUploads() && level_catalog::instance().active)
+                level_collect_load::visual(V, index, H, chunk);
+        }
+        else
+        {
+            if (level_catalog::instance().active)
+                registerCatalogVisual(V, index, H, chunk);
+            if (level_live_bridge::enabled() && !g_m2cProbing)
             {
-                liveNormal = liveMesh->lv_normal;
-                liveAlternate = liveMesh->lv_fast;
+                level_geometry::GeometryRef liveNormal{};
+                level_geometry::GeometryRef liveAlternate{};
+                if (const auto* liveMesh = smart_cast<const Fvisual*>(V))
+                {
+                    liveNormal = liveMesh->lv_normal;
+                    liveAlternate = liveMesh->lv_fast;
+                }
+                level_live_bridge::noteVisual(V, index, V->Type, V->getLevelShaderId(), liveNormal, liveAlternate);
             }
-            level_live_bridge::noteVisual(V, index, V->Type, V->getLevelShaderId(), liveNormal, liveAlternate);
         }
 
         Visuals.push_back(V);
@@ -943,6 +1019,31 @@ void CRender::LoadSWIs(CStreamReader* base_fs)
 
 void CRender::Load3DFluid()
 {
+    levelFogVolumes = 0;
+    if (level_backend::vulkan())
+    {
+        // Fluid volumes are D3D11 simulations and aren't collected. Vulkan only needs their
+        // number, to refuse volumetric smoke. DX12 names each omitted volume below.
+        string_path name;
+        if (FS.exist(name, fsgame::level, fsgame::level_files::level_fog_vol))
+        {
+            IReader* file = FS.r_open(name);
+            bool truncated = !file || file->elapsed() < static_cast<int>(sizeof(u16));
+            if (!truncated && file->r_u16() == 3)
+            {
+                truncated = file->elapsed() < static_cast<int>(sizeof(u32));
+                if (!truncated)
+                    levelFogVolumes = file->r_u32();
+            }
+            if (truncated)
+                Msg("! R5 level fog_volumes file is truncated [%s]", name);
+            if (file)
+                FS.r_close(file);
+        }
+        Msg("R5 level fog_volumes=%u", levelFogVolumes);
+        return;
+    }
+
     if (!ps_r2_ls_flags.test(R3FLAG_VOLUMETRIC_SMOKE))
         return;
 

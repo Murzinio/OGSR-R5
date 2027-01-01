@@ -55,13 +55,14 @@
 #ifndef VK_USE_PLATFORM_WIN32_KHR
 #define VK_USE_PLATFORM_WIN32_KHR
 #endif
+#include "level_rules.h"
 #include "vkwsi_context.h"
 #include "game_deferred_spv.h"
 
 #include <vulkan/vk_enum_string_helper.h>
 
-#include "level_rigid_shader.h"
-#include "level_skin_shader.h"
+#include "../renderer_research/nativevk/game/n7_hlsl/level_rigid_shader.h" // Vulkan's text
+#include "../renderer_research/nativevk/game/n7_hlsl/level_skin_shader.h" // Vulkan's text
 
 #include <array>
 #include <cmath>
@@ -1331,6 +1332,7 @@ bool planesEqual(const RunResult& a, const RunResult& b, const std::string& name
 // Checks opt-in/feature gates, runs rigid/skin factor and cull controls, verifies validation counters, and returns nonzero on any failure.
 int main(int argc, char** argv)
 {
+    level_rules::select(true); // Vulkan's rules; this tree starts with DX12's
     std::setvbuf(stdout, nullptr, _IONBF, 0);
     std::setvbuf(stderr, nullptr, _IONBF, 0);
     std::cout << std::unitbuf;

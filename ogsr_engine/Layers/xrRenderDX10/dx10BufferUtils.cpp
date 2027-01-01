@@ -1,4 +1,5 @@
 #include "stdafx.h"
+#include "../../Include/vk_game_api.h"
 #include "dx10BufferUtils.h"
 #include "../../Include/r5_audit.h"
 
@@ -20,6 +21,8 @@ static bool refuseLegacyBuffer()
 
 HRESULT IC CreateBuffer(ID3DBuffer** ppBuffer, const void* pData, UINT DataSize, bool bImmutable, bool bIndexBuffer)
 {
+    if (HW.noLegacy && vk_game::selected)
+        FATAL("R5VK vk_collect: D3D device use: buffer");
     if (refuseLegacyBuffer())
         return E_FAIL;
 
@@ -45,6 +48,8 @@ HRESULT CreateIndexBuffer(ID3DIndexBuffer** ppBuffer, const void* pData, UINT Da
 
 HRESULT CreateConstantBuffer(ID3DBuffer** ppBuffer, UINT DataSize)
 {
+    if (HW.noLegacy && vk_game::selected)
+        FATAL("R5VK vk_collect: D3D device use: constant buffer");
     if (refuseLegacyBuffer())
         return E_FAIL;
 

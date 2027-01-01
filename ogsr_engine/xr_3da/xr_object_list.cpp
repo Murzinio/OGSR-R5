@@ -10,6 +10,7 @@
 #include "NET_Server_Trash/net_utils.h"
 #include "../Include/level_object_lifetime.h"
 #include "../Include/level_hand_identity.h"
+#include "../Include/vk_game_api.h"
 
 #include <cwchar>
 #include <cstring>
@@ -17,6 +18,7 @@
 #include <shellapi.h>
 
 #include "CustomHUD.h"
+#include "../xrGame/ImmersionReplay.h"
 
 class fClassEQ
 {
@@ -189,9 +191,26 @@ void CObjectList::Update(bool bForce)
         Device.Statistic->UpdateClient_active = objects_active.size();
         Device.Statistic->UpdateClient_total = objects_active.size() + objects_sleeping.size();
 
-        for (auto* obj_dup : bForce ? objects_active : primary_crows) // bForce только при удалении уровня
+        if (!bForce && ImmersionReplay::ReferenceUpdatesAll())
         {
-            SingleUpdate(obj_dup);
+            // Reference mode: which objects were rendered (the crow list) decides nothing. Every active object
+            // updates each tick, in object id order; SingleUpdate still updates a parent first.
+            for (auto* obj : primary_crows)
+            {
+                obj->IAmNotACrowAnyMore();
+                obj->dwFrame_AsCrow = (u32)-1;
+            }
+            xr_vector<CObject*> all(objects_active.begin(), objects_active.end());
+            std::sort(all.begin(), all.end(), [](const CObject* a, const CObject* b) { return a->ID() < b->ID(); });
+            for (auto* obj : all)
+                SingleUpdate(obj);
+        }
+        else
+        {
+            for (auto* obj_dup : bForce ? objects_active : primary_crows) // bForce только при удалении уровня
+            {
+                SingleUpdate(obj_dup);
+            }
         }
 
         Device.Statistic->UpdateClient.End();
@@ -565,7 +584,7 @@ void CObjectList::net_Register(CObject* O)
 
     map_NETID[id] = O;
 
-    if (logAdd && r5_diag_gate::frameLog())
+    if (logAdd && (vk_game::selected || r5_diag_gate::frameLog()))
         Msg("LEVELACTOR %u add %u %u", Device.dwFrame, static_cast<unsigned>(id), addLifetime);
 }
 
@@ -575,6 +594,7 @@ void CObjectList::net_Unregister(CObject* O)
     // Register lifetime tracking only for valid network IDs.
     if (id < 0xffff) // demo_spectator can have 0xffff
     {
+        rigidEnsureGate();
         bool logRemove = false;
         u32 removeLifetime = 0;
         if (rigidGateOn)
@@ -593,7 +613,7 @@ void CObjectList::net_Unregister(CObject* O)
         else if (rigidOwner[id] == O)
             rigidOwner[id] = nullptr;
         map_NETID[id] = nullptr;
-        if (logRemove && r5_diag_gate::frameLog())
+        if (logRemove && (vk_game::selected || r5_diag_gate::frameLog()))
             Msg("LEVELACTOR %u remove %u %u", Device.dwFrame, static_cast<unsigned>(id), removeLifetime);
     }
 }

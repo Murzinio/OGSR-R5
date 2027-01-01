@@ -1516,6 +1516,32 @@ TEST(LevelShadow, ValidateNoWindNeeded)
     }
 }
 
+// Vulkan's rules know neither exception: a stream that DX12 accepts because of its flags is refused.
+TEST(LevelShadow, VulkanRulesRefuseNoWindAndEmptyCascades)
+{
+    struct Rules // Restore the rules of this tree for the tests that follow.
+    {
+        bool before = level_rules::vulkan();
+        ~Rules() { level_rules::select(before); }
+    } rules;
+    Catalog cat;
+    CHECK(MakeCatalog(cat));
+    Stream empty = MakeValidStream(cat);
+    empty.emptyCascades = true;
+    empty.cascades[1].statics.clear();
+    empty.cascades[1].trees.clear();
+    empty.cascades[1].treeBatches = 0;
+    empty.cascades[1].treeInstances = 0;
+    for (const bool vulkan : {false, true}) {
+        level_rules::select(vulkan);
+        CHECK(ValidateOk(MakeValidStream(cat), cat));
+        CHECK(ValidateOk(MakeNoWindStream(cat), cat) == !vulkan);
+        CHECK(level_shadow::validatePublished(MakeNoWindStream(cat), cat, kImageCount) == !vulkan);
+        CHECK(ValidateOk(empty, cat) == !vulkan);
+        CHECK(level_shadow::validatePublished(empty, cat, kImageCount) == !vulkan);
+    }
+}
+
 // Empty sun cascades validate only with the flag set; hybrid keeps the sun-only rule.
 TEST(LevelShadow, ValidateEmptySunCascades)
 {
@@ -3614,5 +3640,43 @@ TEST(LevelShadowM4, BranchWithoutWindIsRefusedOnlyWithNoneSet)
     CHECK(level_shadow::branchWithoutWind(c, wind));
     wind.none = false;
     CHECK(!level_shadow::branchWithoutWind(c, wind));
+}
+#endif
+
+// Vulkan's form of the cases above that expect other values under its rules (combine-vulkan).
+#if R5T_VULKAN
+// A trees-only draw graph validates.
+VK_TEST(LevelShadow, ValidateDrawsTreesOnlyVulkan)
+{
+    Catalog cat;
+    CHECK(MakeCatalog(cat));
+    Cascade c{};
+    Ortho(c.transform, level_shadow::kCascadeSpans[0]);
+    c.treeBatches = 2;
+    c.treeInstances = 2;
+    c.trees.push_back(MakeTree(cat, 7, -1, TreeMode::Trunk, kSentinelImage, 0, 0, 1));
+    c.trees.push_back(MakeTree(cat, 7, -1, TreeMode::Trunk, kSentinelImage, 0, 1, 1));
+    CHECK(ValidateDrawsOk(c, cat));
+    // The sun path still rejects a cascade with no statics.
+    Stream s = MakeValidStream(cat);
+    s.cascades[0] = c;
+    CHECK(!ValidateOk(s, cat));
+}
+
+// A models-only draw graph validates.
+VK_TEST(LevelShadow, ValidateDrawsModelsOnlyVulkan)
+{
+    Catalog cat;
+    CHECK(MakeCatalog(cat));
+    Cascade c{};
+    Ortho(c.transform, level_shadow::kCascadeSpans[0]);
+    auto mesh = MakeModelMesh();
+    c.models.push_back(MakeModelDraw(mesh, c.transform, 0));
+    c.models.push_back(MakeModelDraw(mesh, c.transform, 1));
+    c.dynamic = 2;
+    CHECK(ValidateDrawsOk(c, cat));
+    Stream s = MakeValidStream(cat);
+    s.cascades[0] = c;
+    CHECK(!ValidateOk(s, cat));
 }
 #endif

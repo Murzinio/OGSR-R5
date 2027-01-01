@@ -11,7 +11,7 @@
 #include "../tools/renderer_research/nativevk/offscreen/passes/sun_chain_fixture.h"
 
 // Every cascade is shadowed above the control minimums and the cleared control differs by as much; an empty caster set scores nothing.
-TEST(VkSunChain, ExpectationShadowsEveryCascade)
+VK_TEST(VkSunChain, ExpectationShadowsEveryCascade)
 {
     const std::string passes = g_repoRoot + "/tools/renderer_research/nativevk/offscreen/passes/";
     local_fixture::Tolerance light;

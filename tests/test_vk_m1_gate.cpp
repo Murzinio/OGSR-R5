@@ -8,7 +8,7 @@
 #include "../ogsr_engine/Include/vk_m1_gate.h"
 
 // The gate keeps base_aref_bump-hq as Foliage and refuses steep variants, including one the engine classifier accepts.
-TEST(VkM1Gate, GlossKeepsTheM1Set) {
+VK_TEST(VkM1Gate, GlossKeepsTheM1Set) {
     level_gloss::Mode mode = level_gloss::Mode::Flat;
     CHECK(vk_m1::classifyGloss("deffer_base_aref_bump-hq", mode));
     CHECK(mode == level_gloss::Mode::Foliage);
@@ -18,7 +18,7 @@ TEST(VkM1Gate, GlossKeepsTheM1Set) {
 }
 
 // Later model modes (flat_d, aref_bump-hq, bump_d-hq) classify on the engine but fail the M1 gate, leaving the mode Flat.
-TEST(VkM1Gate, ModelRejectsLaterModes) {
+VK_TEST(VkM1Gate, ModelRejectsLaterModes) {
     level_model_surface::Mode mode = level_model_surface::Mode::Flat;
     CHECK(vk_m1::classifyModel("deffer_base_bump", false, false, false, mode));
     for (const char* later : {"deffer_base_flat_d", "deffer_base_aref_bump-hq", "deffer_base_bump_d-hq"}) {

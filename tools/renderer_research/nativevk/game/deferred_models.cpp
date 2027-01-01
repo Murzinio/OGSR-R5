@@ -42,9 +42,9 @@
 #include "n7_spv.h"
 #include "level_model_surface.h"
 #include "level_rigid.h"
-#include "level_rigid_shader.h"
+#include "n7_hlsl/level_rigid_shader.h"
 #include "level_skin.h"
-#include "level_skin_shader.h"
+#include "n7_hlsl/level_skin_shader.h"
 #include "ui.h"
 
 #include <algorithm>

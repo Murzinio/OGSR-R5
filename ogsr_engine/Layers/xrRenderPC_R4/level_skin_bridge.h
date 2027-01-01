@@ -69,6 +69,7 @@
 //
 // Authors: DeepSeek V4.1 Flash 1017 (deepseek)
 
+#include "../../Include/vk_frame_log.h"
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -91,6 +92,7 @@
 #ifndef LEVEL_SKIN_BRIDGE_CORE_ONLY
 #include <shellapi.h>
 
+#include "../../Include/level_backend.h"
 #include "../xrRender/SkeletonX.h"
 #include "level_interactive.h"
 #endif
@@ -117,12 +119,13 @@ constexpr uint32_t kMaxRows = 65536u;
 namespace core
 {
 
-// u8(clampr(iFloor(w * 255.f + .5f), 0, 255)) of the vertHW setters, without
-// the clamp: the producer already rejected a source weight outside [0,1], and
-// w == 1 quantizes to 255 exactly.
+// u8(clampr(iFloor(w * 255.f + .5f), 0, 255)) of the vertHW setters, as the
+// float the shader reads. R4 clamps stored weights outside [0,1]; the clamp is
+// done in float so a huge finite value never reaches the int conversion.
 inline float quantizeWeight(float w)
 {
-    return static_cast<float>(static_cast<int>(std::floor(w * 255.f + 0.5f))) / 255.f;
+    const float scaled = std::floor(w * 255.f + 0.5f);
+    return static_cast<float>(static_cast<int>(scaled < 0.f ? 0.f : (scaled > 255.f ? 255.f : scaled))) / 255.f;
 }
 
 // u8(clampr(iFloor((v + 1.f) * 127.5f), 0, 255)) of q_N.
@@ -182,11 +185,22 @@ inline bool preparePreviewWeights(float (&weights)[4], uint32_t influences,
     return true;
 }
 
+// Lowest residual packVertex accepts. Vulkan: what quantized weights in [0,1]
+// can leave, 1 minus one, two or three of them; R4's shader uses a negative
+// residual as it is. DX12: one byte step.
+inline float residualFloor(uint32_t influences, bool vkWeights)
+{
+    if (!vkWeights)
+        return -1.f / 255.f - 1e-5f;
+    return (influences > 2u ? 2.f - static_cast<float>(influences) : 0.f) - 1e-5f;
+}
+
 // One portable vertex row from one source row. influences is the number of
 // joint slots (1..4); explicitWeights holds the influences-1 stored source
 // weights (2W: the weight of slot 1, 3W/4W: w[0..n-2]). Validates the source
-// data and the reconstructed residual, never repairs it: a negative residual
-// inside the frozen bound is kept bitwise. error names the failing rule and is
+// data and the reconstructed residual; a negative residual inside the bound is
+// kept bitwise. DX12 refuses a stored weight outside [0,1]; vkWeights (Vulkan)
+// clamps it like R4 instead. error names the failing rule and is
 // never null on failure.
 inline bool packVertex(
     const float position[3],
@@ -195,7 +209,8 @@ inline bool packVertex(
     const float explicitWeights[4],
     uint32_t influences,
     level_skin::Vertex& out,
-    const char*& error)
+    const char*& error,
+    bool vkWeights = false)
 {
     error = nullptr;
     out = level_skin::Vertex{};
@@ -247,7 +262,7 @@ inline bool packVertex(
                 error = "skin_weight_not_finite";
                 return false;
             }
-            if (w < 0.f || w > 1.f)
+            if (!vkWeights && (w < 0.f || w > 1.f))
             {
                 error = "skin_weight_out_of_range";
                 return false;
@@ -260,7 +275,7 @@ inline bool packVertex(
             // residual, exactly the shader's lerp(m0_0, m0_1, w).
             const float q = quantizeWeight(explicitWeights[0]);
             const float residual = 1.f - q;
-            if (residual < -1.f / 255.f - 1e-5f || residual > 1.00001f)
+            if (residual < residualFloor(influences, vkWeights) || residual > 1.00001f)
             {
                 error = "skin_residual_range";
                 return false;
@@ -282,7 +297,7 @@ inline bool packVertex(
                 out.weights[i] = q;
                 residual -= q;
             }
-            if (residual < -1.f / 255.f - 1e-5f || residual > 1.00001f)
+            if (residual < residualFloor(influences, vkWeights) || residual > 1.00001f)
             {
                 error = "skin_residual_range";
                 return false;
@@ -637,6 +652,8 @@ inline bool beginView(uint32_t dev, bool pip)
 // uploads. False on a non-finite row.
 inline bool fillPalette(CKinematics* parent, uint32_t boneCount, std::vector<level_skin::Bone>& out)
 {
+    if (level_backend::vulkan())
+        parent->ReferenceDrawn("vk_skin");
     out.assign(boneCount, level_skin::Bone{});
     for (uint32_t mid = 0; mid < boneCount; ++mid)
     {
@@ -732,6 +749,8 @@ inline bool packRow(const CSkeletonX::SSkinReplica& replica, uint32_t row, uint3
         break;
     }
     }
+    if (level_backend::vulkan())
+        return core::packVertex(position, normal, joints, weights, influences, out, error, true);
     uint32_t changed = 0;
     const bool packed = core::packSourceVertex(position, normal, joints, weights, influences, changed, out, error);
     if (nonFinite && (changed >> 4u))
@@ -754,6 +773,41 @@ inline void reportNonFinite(const char* model)
     const std::lock_guard<std::mutex> lock(mutex);
     if (logged.insert(model ? model : "-").second)
         Msg("R5SKINNAN %u weight_not_finite stored=0 name=%s", Device.dwFrame, model ? model : "-");
+}
+
+// Weight clamp report by Claude Sonnet 5.6: once per model, how many vertices
+// of a mesh store weights outside [0,1], which R4 and packVertex clamp.
+inline void reportClampedWeights(const CSkeletonX::SSkinReplica& replica, uint32_t influences, const char* model)
+{
+    if (influences < 2u || influences > 4u)
+        return;
+    uint32_t affected = 0;
+    float low = 0.f, high = 1.f;
+    for (uint32_t row = 0; row < replica.rows; ++row)
+    {
+        float w[3] = {0.f, 0.f, 0.f};
+        if (influences == 2u)
+            w[0] = static_cast<const vertBoned2W*>(replica.vertices)[row].w;
+        else if (influences == 3u)
+            std::memcpy(w, static_cast<const vertBoned3W*>(replica.vertices)[row].w, 2u * sizeof(float));
+        else
+            std::memcpy(w, static_cast<const vertBoned4W*>(replica.vertices)[row].w, sizeof(w));
+        bool outside = false;
+        for (uint32_t i = 0; i + 1u < influences; ++i)
+        {
+            outside = outside || w[i] < 0.f || w[i] > 1.f;
+            low = w[i] < low ? w[i] : low;
+            high = w[i] > high ? w[i] : high;
+        }
+        affected += outside ? 1u : 0u;
+    }
+    if (affected == 0u)
+        return;
+    static std::set<std::string> reported;
+    const char* name = model ? model : "-";
+    if (reported.insert(name).second)
+        Msg("N7SKINCLAMP model=[%s] influences=%u vertices=%u/%u min=%.9g max=%.9g", name, influences, affected,
+            replica.rows, low, high);
 }
 
 // Resolves (or builds once) the immutable geometry of one replica in the one
@@ -821,6 +875,8 @@ inline const GeometryEntry* geometryForHands(const Candidate& c, const char*& ou
 
     if (nonFinite)
         reportNonFinite(c.model);
+    if (level_backend::vulkan())
+        reportClampedWeights(c.replica, c.influences, c.model);
     entry.geometry = mesh;
     entry.mesh = level_skin::meshHash(*mesh);
     entry.maxJoint = maxJoint;
@@ -828,10 +884,10 @@ inline const GeometryEntry* geometryForHands(const Candidate& c, const char*& ou
     return &inserted.first->second;
 }
 
-// True when the refused model is to be omitted; logs it once by name.
+// True when DX12 omits the refused model; logs it once by name. Vulkan never does.
 inline bool omitRefused(const char* model, const char* error)
 {
-    if (!core::isWeightRefusal(error))
+    if (level_backend::vulkan() || !core::isWeightRefusal(error))
         return false;
     static std::mutex mutex;
     static std::set<std::string> logged;
@@ -1132,7 +1188,7 @@ inline void logAccepted(uint32_t dev, bool pip, const level_skin::Stream& skin)
         if (d.history)
             ++history;
     }
-    if (r5_diag_gate::frameLog())
+    if (level_backend::vulkan() ? vk_frame_log::on() : r5_diag_gate::frameLog())
         Msg("%s", formatLine(dev, pip, s.selected, history, level_skin::digest(skin), level_skin::keyDigest(skin)).c_str());
     s.stream = level_skin::Stream{};
     s.offered = 0;

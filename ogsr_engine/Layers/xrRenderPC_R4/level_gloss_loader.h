@@ -58,21 +58,28 @@
 // Muse Spark (Meta MSL, T3 Code); static parallax by Muse Spark (Meta MSL,
 // T3 Code); sun wind by Muse Spark (Meta MSL, T3 Code).
 
+#include <array>
 #include <cmath>
 #include <cstdint>
 #include <iterator>
+#include <utility>
 #include <string>
 #include <unordered_map>
 
+#include "../../Include/level_backend.h"
 #include "../../Include/level_forward.h"
 #include "../../Include/level_gloss.h"
+#include "../../Include/level_foliage_bindings.h"
 #include "../../Include/level_texture.h"
 #include "../../Include/level_wind_scan.h"
+#include "../../Include/vk_refused_settings.h"
+#include "../../Include/level_shadow_pairs.h"
 #include "../xrRender/ResourceManager.h"
 #include "../xrRender/xrRender_console.h"
 #include "level_lighting_bridge.h"
 #include "level_interactive.h"
 #include "../xrRender/r5_options.h"
+#include "level_pin_setting.h"
 #include "r2_types.h"
 
 namespace level_gloss_loader {
@@ -106,6 +113,12 @@ struct State {
 inline State& state() {
     static State s;
     return s;
+}
+
+// Whether near terrain takes its terrain_high variant: Vulkan asks for it in the
+// preview only, DX12 also in its native-only replay.
+inline bool highTerrainVariants() {
+    return level_backend::vulkan() ? level_interactive::enabled() : level_interactive::terrainHigh();
 }
 
 // Drops the gloss name map and wind state.
@@ -207,6 +220,69 @@ inline bool windTextures(const SPass* pass, uint32_t& waveStage, const CTexture*
         actual[vertexCount++] = {entry.first, texture->cName.c_str()};
     }
     return matchesBindings({expected.data(), expectedCount}, {actual.data(), vertexCount});
+}
+
+// Match the reflected slots rather than assuming FXC puts waves first.
+inline bool textureStage(const ref_constant& resource, uint32_t first, uint32_t end, uint32_t& stage)
+{
+    if (!resource._get() || resource->destination != RC_dest_sampler ||
+        resource->type != RC_dx10texture || resource->samp.index < first || resource->samp.index >= end)
+        return false;
+    stage = resource->samp.index;
+    return true;
+}
+
+// Waves stage and binding count of one foliage pass.
+struct FoliageWind
+{
+    uint32_t wavesStage = 0;
+    size_t bindingCount = 0;
+};
+
+// Proves the vertex foliage wind block of one pass.
+inline bool foliageWind(const SPass* pass, FoliageWind& wind)
+{
+    if (!pass || !pass->vs._get() || !pass->T._get())
+        return false;
+
+    // Grass and branch shaders can reflect current and/or previous bend-map
+    // resources, depending on the compiled variant. Native still samples waves.
+    constexpr std::pair<const char*, const char*> resources[] = {
+        {"s_waves", "fx\\wind_wave"},
+        {"s_benders", "$user$benders"},
+        {"s_benders_aux", "$user$benders_aux"},
+        {"s_benders_old", "$user$benders_old"},
+        {"s_benders_aux_old", "$user$benders_aux_old"},
+    };
+    constexpr uint32_t first = CTexture::rstVertex;
+    constexpr uint32_t end = CTexture::rstGeometry;
+    std::array<level_foliage_bindings::Binding, std::size(resources)> expected{}, actual{};
+    size_t count = 0;
+    for (const auto& [resourceName, textureName] : resources)
+    {
+        const auto resource = pass->vs->constants.get(resourceName);
+        if (!resource._get() && count != 0)
+            continue;
+        uint32_t stage = 0;
+        if (!textureStage(resource, first, end, stage))
+            return false;
+        expected[count++] = {stage, textureName};
+    }
+
+    size_t actualCount = 0;
+    for (const auto& entry : *pass->T)
+    {
+        if (entry.first < first || entry.first >= end)
+            continue;
+        const CTexture* texture = entry.second._get();
+        if (actualCount == actual.size() || !texture || !texture->cName.c_str())
+            return false;
+        actual[actualCount++] = {entry.first, texture->cName.c_str()};
+    }
+    if (!level_foliage_bindings::matches({expected.data(), count}, {actual.data(), actualCount}))
+        return false;
+    wind = {expected[0].stage, count};
+    return true;
 }
 
 // Which gloss resolve step failed.
@@ -393,6 +469,22 @@ inline bool load(const xr_vector<ref_shader>& shaders) {
         if (!holder._get())
             continue;
         const Shader* shader = holder._get();
+        // The shadow pass can be visible even when the HQ surface isn't. Its
+        // VS shifts the caster down by 0.1, so it cannot use ordinary depth.
+        // Identify the loaded variant before a sun or local graph is walked.
+        if (level_backend::vulkan() && !vk_refused::terrainHighLoaded) {
+            for (const auto e : {SE_R2_SHADOW, SE_R2_SHADOW_LIGHTS}) {
+                const ref_selement& shadow = shader->E[e];
+                if (!shadow._get() || shadow->passes.empty())
+                    continue;
+                const SPass* p = shadow->passes[0]._get();
+                if (p && p->vs._get() && p->ps._get() &&
+                    level_shadow_pairs::classify(p->vs->cName.c_str(), p->ps->cName.c_str(),
+                        p->hs._get() && p->hs->present, p->ds._get() && p->ds->present).kind ==
+                        level_shadow_pairs::Kind::TerrainParallax)
+                    vk_refused::terrainHighLoaded = true;
+            }
+        }
         for (uint32_t e = 0; e < 2; ++e) {
             const ref_selement& element = shader->E[e];
             if (!element._get())
@@ -407,7 +499,9 @@ inline bool load(const xr_vector<ref_shader>& shaders) {
             const SPass* pass = passHolder._get();
             if (!pass->ps._get() || pass->ps->cName.c_str() == nullptr)
                 continue;
-            const auto* variant = level_gloss::findVariant(pass->ps->cName.c_str(), level_interactive::terrainHigh());
+            if (vk_refused::skipHighTerrain(pass->ps->cName.c_str(), level_backend::vulkan()))
+                continue;
+            const auto* variant = level_gloss::findVariant(pass->ps->cName.c_str(), highTerrainVariants());
             if (!variant)
                 continue;
             const auto mode = variant->mode;
@@ -465,7 +559,9 @@ inline bool load(const xr_vector<ref_shader>& shaders) {
             const SPass* pass = passHolder._get();
             if (!pass->ps._get() || pass->ps->cName.c_str() == nullptr)
                 continue;
-            const auto* variant = level_gloss::findVariant(pass->ps->cName.c_str(), level_interactive::terrainHigh());
+            if (vk_refused::skipHighTerrain(pass->ps->cName.c_str(), level_backend::vulkan()))
+                continue;
+            const auto* variant = level_gloss::findVariant(pass->ps->cName.c_str(), highTerrainVariants());
             if (!variant)
                 continue;
             const auto mode = variant->mode;
@@ -516,7 +612,9 @@ inline bool load(const xr_vector<ref_shader>& shaders) {
             const SPass* pass = passHolder._get();
             if (!pass->ps._get() || pass->ps->cName.c_str() == nullptr)
                 continue;
-            const auto* variant = level_gloss::findVariant(pass->ps->cName.c_str(), level_interactive::terrainHigh());
+            if (vk_refused::skipHighTerrain(pass->ps->cName.c_str(), level_backend::vulkan()))
+                continue;
+            const auto* variant = level_gloss::findVariant(pass->ps->cName.c_str(), highTerrainVariants());
             if (!variant)
                 continue;
             if (variant->parallax == level_gloss::Parallax::None)
@@ -563,10 +661,20 @@ inline bool load(const xr_vector<ref_shader>& shaders) {
                 continue;
             if (std::strcmp(pass->vs->cName.c_str(), kSunWindBranchVs) != 0)
                 continue;
+            // Vulkan's proof also names the waves image it expects (level_foliage_bindings).
             const CTexture* wave = nullptr;
             uint32_t waveStage = UINT32_MAX;
-            size_t vertexCount = 0;
-            if (!detail::windTextures(pass, waveStage, wave, vertexCount)) {
+            bool proven = false;
+            if (level_backend::vulkan()) {
+                detail::FoliageWind foliage;
+                proven = detail::foliageWind(pass, foliage) &&
+                    detail::findStage(pass, foliage.wavesStage, wave) == detail::StageError::None;
+                waveStage = foliage.wavesStage;
+            } else {
+                size_t vertexCount = 0;
+                proven = detail::windTextures(pass, waveStage, wave, vertexCount);
+            }
+            if (!proven) {
                 s = State{};
                 Msg("LEVELTEX error gloss_bad_wind_stage shader=%u stage=%u", shaderId, waveStage);
                 return false;
@@ -622,9 +730,10 @@ inline bool load(const xr_vector<ref_shader>& shaders) {
         s.windArmed = true;
         }
     }
-    if (!detail::appendImageName("fx\\puddles_perlin", true, s.puddlePerlin) ||
+    // Terrain puddles are drawn by DX12 only.
+    if (!level_backend::vulkan() && (!detail::appendImageName("fx\\puddles_perlin", true, s.puddlePerlin) ||
         !detail::appendImageName("fx\\water_normal", true, s.puddleNormal) ||
-        !detail::appendImageName("fx\\water_sbumpvolume", true, s.puddleSplash)) {
+        !detail::appendImageName("fx\\water_sbumpvolume", true, s.puddleSplash))) {
         s = State{};
         Msg("LEVELTEX error gloss_bad_puddles");
         return false;
@@ -652,7 +761,7 @@ inline bool bind(SPass* pass, level_gloss::Binding& out) {
     if (!pass->ps._get() || pass->ps->cName.c_str() == nullptr)
         return false;
     // Resolve the three static material decisions once per live group.
-    const auto* variant = level_gloss::findVariant(pass->ps->cName.c_str(), level_interactive::terrainHigh());
+    const auto* variant = level_gloss::findVariant(pass->ps->cName.c_str(), highTerrainVariants());
     if (!variant)
         return false;
     const auto mode = variant->mode;
@@ -726,10 +835,20 @@ inline bool bind(SPass* pass, level_gloss::Binding& out) {
         if (binding.parallax == level_gloss::Parallax::Classic) {
             binding.parallaxHeight = ps_r2_df_parallax_h;
         } else {
-            if (!ps_r2_ls_flags.test(R2FLAG_STEEP_PARALLAX) || r5_options::pick<BOOL>(ps_ssfx_pom_refine, FALSE))
+            static level_pinned::Note refineNote, samplesNote, rangeNote;
+            const bool refinePinned = level_pin::use(refineNote, "ssfx_pom_refine", ps_ssfx_pom_refine,
+                ps_ssfx_pom_refine != 0);
+            const bool refine = level_backend::vulkan() ? ps_ssfx_pom_refine && !refinePinned
+                                                        : r5_options::pick<BOOL>(ps_ssfx_pom_refine, FALSE) != FALSE;
+            if (!ps_r2_ls_flags.test(R2FLAG_STEEP_PARALLAX) || refine)
                 return false;
             binding.pom[0] = ps_ssfx_pom.x;
             binding.pom[1] = ps_ssfx_pom.y;
+            // The console allows 0 for the sample count and the range; the binding does not.
+            if (level_pin::use(samplesNote, "ssfx_pom_samples", ps_ssfx_pom.x, ps_ssfx_pom.x < 1.f))
+                binding.pom[0] = 1.f;
+            if (level_pin::use(rangeNote, "ssfx_pom_range", ps_ssfx_pom.y, !(ps_ssfx_pom.y > 0.f)))
+                binding.pom[1] = 1.f;
             binding.pom[2] = ps_ssfx_pom.z;
             binding.pom[3] = ps_ssfx_pom.w;
         }

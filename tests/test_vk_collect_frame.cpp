@@ -9,7 +9,7 @@
 #include <memory>
 
 // Dropping a static closes the ordinal gap across statics, trees and models; an empty cascade drops nothing.
-TEST(VkCollect, DropCasterClosesTheOrdinalGapAndRemovesOneRecord)
+VK_TEST(VkCollect, DropCasterClosesTheOrdinalGapAndRemovesOneRecord)
 {
     level_shadow::Cascade cascade;
     level_shadow::Static first{}, second{};
@@ -35,7 +35,7 @@ TEST(VkCollect, DropCasterClosesTheOrdinalGapAndRemovesOneRecord)
 }
 
 // Drop kinds parse (:offview/:cutout/:visual=N/:tree=N, unknown otherwise); visual and tree drops remove the named caster and renumber the rest; Any/Offview/Cutout pick the first matching static.
-TEST(VkCollect, DropCasterPicksOffviewAndCutoutCasters)
+VK_TEST(VkCollect, DropCasterPicksOffviewAndCutoutCasters)
 {
     using Kind = vk_collect::DropKind;
     CHECK(vk_collect::dropKind("") == Kind::Any);
@@ -98,7 +98,7 @@ TEST(VkCollect, DropCasterPicksOffviewAndCutoutCasters)
 }
 
 // Caster words follow the receipt layout: lod/alternate/mode words, tree mesh/index/vertex triplets, model bone counts, influences and the mesh hash tail.
-TEST(VkCollect, CasterWordsUseTheReceiptLayout)
+VK_TEST(VkCollect, CasterWordsUseTheReceiptLayout)
 {
     const vk_frame::LevelDraw level{1, 2, 3, 1, 4, 5, 32, 6, 7, 8, 9, -1, 24, 10, 0.5f, 2};
     float instance[16]{};
@@ -136,7 +136,7 @@ TEST(VkCollect, CasterWordsUseTheReceiptLayout)
 }
 
 // Known wind variants map to 1/2/3 (unknown 0); a cutout view yields per-draw cutout/alphaRef/wind extras.
-TEST(VkCollect, StaticExtraMapsWindAndAlphaTest)
+VK_TEST(VkCollect, StaticExtraMapsWindAndAlphaTest)
 {
     CHECK_EQ(vk_collect::windKind(level_pip_wind::Variant::Trunk), 1u);
     CHECK_EQ(vk_collect::windKind(level_pip_wind::Variant::Still), 2u);
@@ -169,7 +169,7 @@ TEST(VkCollect, StaticExtraMapsWindAndAlphaTest)
 }
 
 // The inactive sun wind overrides the view wind; the frame wind carries image, direction, velocity, anim and setup.
-TEST(VkCollect, InactiveSunKeepsTheViewWind)
+VK_TEST(VkCollect, InactiveSunKeepsTheViewWind)
 {
     level_view::View view{};
     view.shadows.wind.image = 1;
@@ -189,7 +189,7 @@ TEST(VkCollect, InactiveSunKeepsTheViewWind)
 }
 
 // writeLightCapture writes the R5LT file (magic, view, projection, rows) and removes it after verification.
-TEST(VkCollect, LightCaptureHoldsTheSubmittedRows)
+VK_TEST(VkCollect, LightCaptureHoldsTheSubmittedRows)
 {
     level_lighting::Light rows[2]{};
     rows[1].position[0] = 3.f;
@@ -218,7 +218,7 @@ TEST(VkCollect, LightCaptureHoldsTheSubmittedRows)
 }
 
 // Only a rejected loading view drops the submit; failed statuses, real plays and forced replays pass, as do plays and non-extent resizes.
-TEST(VkCollect, OnlyARejectedLoadingViewIsDropped)
+VK_TEST(VkCollect, OnlyARejectedLoadingViewIsDropped)
 {
     const auto rejected = static_cast<uint32_t>(vk_frame::Status::Rejected);
     const auto failed = static_cast<uint32_t>(vk_frame::Status::Failed);
@@ -238,7 +238,7 @@ TEST(VkCollect, OnlyARejectedLoadingViewIsDropped)
 
 // R05: a skipped submit is a late drop in play, fatal only for a reference play frame.
 // A skipped submit is a late drop in play, fatal only for a reference play frame; preplay skips are not fatal.
-TEST(VkCollectFrame, SkippedSubmit)
+VK_TEST(VkCollectFrame, SkippedSubmit)
 {
     using vk_collect::SkippedFrame;
     CHECK(vk_collect::skippedFrame(level_live::kUnavailablePlay, false) == SkippedFrame::lateDrop);

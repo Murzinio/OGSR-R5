@@ -218,6 +218,12 @@ protected:
     virtual void UpdateXForm();
 
 public:
+    // Refreshes the item transform before reference skeleton stepping and particle attachment sampling.
+    void ReferenceUpdateXForm() { UpdateXForm(); }
+
+protected:
+
+public:
     virtual BOOL net_Spawn(CSE_Abstract* DC);
     virtual void net_Destroy();
     virtual void reload(LPCSTR section);

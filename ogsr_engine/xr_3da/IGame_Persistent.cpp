@@ -1,6 +1,8 @@
 #include "stdafx.h"
+#include "../Include/vk_game_api.h"
 
 #include "IGame_Persistent.h"
+#include "../xrGame/ImmersionReplay.h"
 #include "environment.h"
 #include "x_ray.h"
 #include "IGame_Level.h"
@@ -105,6 +107,12 @@ void IGame_Persistent::OnGameStart()
 {
     LoadTitle("st_prefetching_objects");
 
+    // Skip legacy world-model prefetch when Vulkan owns startup.
+    if (vk_game::selected)
+    {
+        Msg("R5VK deferring world object and model prefetch");
+        return;
+    }
     if (!g_prefetch)
         return;
 
@@ -279,7 +287,12 @@ void IGame_Persistent::GrassBendersUpdate(const u16 id, size_t& data_idx, u32& d
 
     ZoneScoped;
 
-    if (Device.dwFrame < data_frame)
+    // Reference replay checks on every call so a random frame delay inherited from loading cannot shift the update.
+    const bool reference = ImmersionReplay::ReferenceActive();
+    if (reference && data_idx && !GrassBenderFind(data_idx, id))
+        data_idx = 0; // an explosion took the slot
+
+    if (!reference && Device.dwFrame < data_frame)
     {
         // Just update position if not NULL
         if (data_idx)
@@ -298,7 +311,7 @@ void IGame_Persistent::GrassBendersUpdate(const u16 id, size_t& data_idx, u32& d
     }
 
     // Wait some random frames to split the checks
-    data_frame = Device.dwFrame + Random.randI(10, 35);
+    data_frame = reference ? Device.dwFrame : Device.dwFrame + Random.randI(10, 35);
     // Check Distance
     if (position.distance_to_xz_sqr(Device.vCameraPosition) > ps_ssfx_grass_interactive.z)
     {

@@ -73,7 +73,9 @@ function Arguments([string]$id) {
     $extra = if ($id.EndsWith('r')) { ' -r5' } else { '' }
     if ($Timeline) { $extra += ' -r4_stationary -r5_timeline' }
     if ($DebugLayer) { $extra += ' -dxdbg' }
-    ($extra + ' -bg_window -immersion_replay immersion_replay\' + $replayName + ' -start server(test/single/alife/load) client(localhost)').TrimStart()
+    $line = ($extra + ' -bg_window -immersion_replay immersion_replay\' + $replayName + ' -start server(test/single/alife/load) client(localhost)').TrimStart()
+    # The timeline switches need -r5_diag, on every arm because it also adds frame logging.
+    if ($Timeline) { "-r5_diag $line" } else { $line }
 }
 if (($AExe -and -not $ARevision) -or ((-not $AExe) -and $ARevision)) { throw 'A exe and revision must be given together.' }
 if (($BExe -and -not $BRevision) -or ((-not $BExe) -and $BRevision)) { throw 'B exe and revision must be given together.' }

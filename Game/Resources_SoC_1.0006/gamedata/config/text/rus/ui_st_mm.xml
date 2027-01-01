@@ -567,7 +567,13 @@
 		<text>Ул. полное освещение (DX10)</text>
 	</string>
 	<string id="renderer_r4">
-		<text>Ул. полное освещение (DX11)</text>
+		<text>R4 (DX11)</text>
+	</string>
+	<string id="renderer_r5_native">
+		<text>R5 DX12</text>
+	</string>
+	<string id="renderer_r5_vk">
+		<text>R5 Vulkan</text>
 	</string>
 
 	<string id="ui_mm_r2_actor_shadow">

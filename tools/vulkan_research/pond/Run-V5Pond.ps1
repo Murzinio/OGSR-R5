@@ -22,7 +22,7 @@ $game = "$Play\bin_x64\xrEngine.exe"
 $save = "$Play\_appdata_\savedgames\test.sav"
 $override = "$Play\gamedata\scripts\bind_stalker.script"
 $argLine = "-ltx v4.ltx -bg_window -immersion_sim -immersion_reference -immersion_replay p.imr " +
-    "-r4_reference_pose -r4_no_grass -r4_attach_dump_frames 200,700 -r4_attach_dump_dir $OutDir\dump " +
+    "-r5_diag -r4_reference_pose -r4_no_grass -r4_attach_dump_frames 200,700 -r4_attach_dump_dir $OutDir\dump " +
     "-start server(test/single/alife/load) client(localhost)"
 if ($argLine.Length + $game.Length + 3 -ge 511) { throw 'argument line too long' }
 if ($DryRun) { "monitor=$Monitor"; $argLine; return }

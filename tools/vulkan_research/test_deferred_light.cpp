@@ -95,6 +95,7 @@
 #define VK_USE_PLATFORM_WIN32_KHR
 #endif
 
+#include "level_rules.h"
 #include "deferred_lighting.h"
 #include "deferred_weather.h"
 #include "light_targets.h"
@@ -2878,6 +2879,7 @@ void require(bool ok, const std::string& message)
 // Validates device features/formats, runs CPU mirrors and twelve epochs with negative/recovery cases, checks cross-frame bytes and corruption probes, and fails on validation diagnostics.
 int main(int argc, char** argv)
 {
+    level_rules::select(true); // Vulkan's rules; this tree starts with DX12's
     std::filesystem::path dumpRoot;
     for (int i = 1; i < argc; ++i)
     {

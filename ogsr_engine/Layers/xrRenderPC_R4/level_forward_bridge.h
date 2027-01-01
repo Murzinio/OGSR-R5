@@ -65,6 +65,8 @@
 #include "../../Include/level_forward.h"
 #include "../../Include/level_texture.h"
 #include "../../Include/level_view.h"
+#include "../../Include/level_backend.h"
+#include "../../Include/vk_not_drawn.h"
 #include "../xrRender/FBasicVisual.h"
 #include "../xrRender/r__dsgraph_structure.h"
 #include "../xrRenderDX10/dx10StateUtils.h"
@@ -72,6 +74,7 @@
 #include "level_live_bridge.h"
 #include "level_preview_bridge.h"
 #include "level_model_images.h"
+#include "level_pin_setting.h"
 
 // ps_r__LOD_k lives in xrRender_console.cpp, declared per-TU like the shadow
 // bridge and dsgraph translation units; the formula mirrors the R4 issue path.
@@ -89,8 +92,13 @@ inline void failRow(const char* token)
     level_live_bridge::fail("forward_harvest_failed");
 }
 
-// The portable pair classification used below.
-using level_forward::passKind;
+// The portable pair classification (level_forward::passKind); Vulkan keeps water_regular as its only water.
+inline bool forwardKind(const char* vs, const char* ps, level_forward::Kind& out)
+{
+    if (!level_forward::passKind(vs, ps, out))
+        return false;
+    return out != level_forward::Kind::Water || !level_backend::vulkan() || std::strcmp(vs, "water_regular") == 0;
+}
 
 // True when a real hull or domain stage is present.
 inline bool liveHullOrDomain(const SPass& pass)
@@ -344,7 +352,7 @@ inline void considerItem(level_forward::Stream& stream, const SPass* pass, const
         return;
     }
     level_forward::Kind kind{};
-    if (!passKind(vs->cName.c_str(), ps->cName.c_str(), kind))
+    if (!forwardKind(vs->cName.c_str(), ps->cName.c_str(), kind))
     {
         level_preview::unsupported(level_preview::Issue::Shader, "forward", "forward_pass_shader_pair_unsupported", failRow, vs->cName.c_str(), ps->cName.c_str());
         return;
@@ -490,7 +498,7 @@ inline void harvest(R_dsgraph_structure& dsgraph, level_live_bridge::SunInput& o
     out.forward.sunDirection[0] = env.sun_dir.x;
     out.forward.sunDirection[1] = env.sun_dir.y;
     out.forward.sunDirection[2] = env.sun_dir.z;
-    out.forward.heightFog = ps_r2_ls_flags.test(R2FLAG_SSFX_HEIGHT_FOG);
+    out.forward.heightFog = level_pin::allowed() || ps_r2_ls_flags.test(R2FLAG_SSFX_HEIGHT_FOG);
     out.forward.underground = ps_ssfx_is_underground != 0;
     out.forward.skyRotation = env.sky_rotation;
 
@@ -534,6 +542,15 @@ inline void harvest(R_dsgraph_structure& dsgraph, level_live_bridge::SunInput& o
 
         for (const Group* group : groups)
         {
+            if (level_backend::vulkan() && group->second.trees &&
+                vk_not_drawn::forwardTrees(group->second.trees->size()))
+            {
+                const SPass* pass = group->first;
+                const std::string line = vk_not_drawn::line("forward_trees",
+                    pass && pass->ps._get() ? pass->ps->cName.c_str() : "-");
+                if (vk_not_drawn::firstTime(line))
+                    Msg("%s", line.c_str());
+            }
             if (group->second.items->empty())
                 continue;
             std::vector<const R_dsgraph::_NormalItem*> items;

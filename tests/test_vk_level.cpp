@@ -40,7 +40,7 @@ struct Sources
 } // namespace
 
 // Two vertex sources and one index source per set lay out at 32/40 bytes with stride 2, 48 bytes per set.
-TEST(VkLevel, LaysOutBothSetsOnFourByteOffsets)
+VK_TEST(VkLevel, LaysOutBothSetsOnFourByteOffsets)
 {
     Sources s;
     vk_level::Plan plan;
@@ -56,7 +56,7 @@ TEST(VkLevel, LaysOutBothSetsOnFourByteOffsets)
 }
 
 // The alternate set may be empty only with both counts zero; a half-empty set names level_set1_sources.
-TEST(VkLevel, AlternateSetMayBeEmptyOnlyWithBothCountsZero)
+VK_TEST(VkLevel, AlternateSetMayBeEmptyOnlyWithBothCountsZero)
 {
     Sources s;
     s.level.sets[1] = {};
@@ -68,7 +68,7 @@ TEST(VkLevel, AlternateSetMayBeEmptyOnlyWithBothCountsZero)
 }
 
 // Every malformed field (bytes, generation, set sources, vertex data/count/stride incl. 2 GB+ overflow, index data, null level) fails with its exact token.
-TEST(VkLevel, RejectsBadRecords)
+VK_TEST(VkLevel, RejectsBadRecords)
 {
     const auto expect = [](const char* token, auto change) {
         Sources s;
@@ -93,7 +93,7 @@ TEST(VkLevel, RejectsBadRecords)
 }
 
 // The resident keeps generation, counts and strides after the source is zeroed; data pointers stay null.
-TEST(VkLevel, ResidentKeepsCountsAndStridesWithoutData)
+VK_TEST(VkLevel, ResidentKeepsCountsAndStridesWithoutData)
 {
     Sources s;
     s.level.sets[1] = {};

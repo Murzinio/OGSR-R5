@@ -25,14 +25,14 @@ level_texture_choice::Choice choose(const std::string& key, const std::set<std::
 } // namespace
 
 // A file in any root (level, saves, textures) loads from the file.
-TEST(LevelTextureChoice, FileInAnyRootIsLoaded)
+VK_TEST(LevelTextureChoice, FileInAnyRootIsLoaded)
 {
     for (const char* file : {"level:fx\\fx_moon.dds", "saves:fx\\fx_moon.dds", "textures:fx\\fx_moon.dds"})
         CHECK(choose("fx\\fx_moon", {file}).source == Source::File);
 }
 
 // A missing name takes the placeholder; bump maps only count in $game_textures$.
-TEST(LevelTextureChoice, MissingNameTakesThePlaceholder)
+VK_TEST(LevelTextureChoice, MissingNameTakesThePlaceholder)
 {
     const auto choice = choose("fx\\gone", {});
     CHECK(choice.source == Source::Placeholder);
@@ -46,7 +46,7 @@ TEST(LevelTextureChoice, MissingNameTakesThePlaceholder)
 }
 
 // Missing placeholders and non-DDS played names are refused by category.
-TEST(LevelTextureChoice, MissingPlaceholderAndPlayedNamesAreRefused)
+VK_TEST(LevelTextureChoice, MissingPlaceholderAndPlayedNamesAreRefused)
 {
     CHECK(choose("ed\\ed_not_existing_texture", {}).source == Source::PlaceholderMissing);
     CHECK(choose("ed\\ed_dummy_bump", {}).source == Source::PlaceholderMissing);

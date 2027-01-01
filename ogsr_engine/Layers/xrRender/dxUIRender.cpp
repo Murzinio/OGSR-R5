@@ -1,4 +1,5 @@
 #include "stdafx.h"
+#include "../../Include/vk_game_api.h"
 #include "../../Include/r5_diag_gate.h"
 #include "dxUIRender.h"
 
@@ -145,7 +146,7 @@ void dxUIRender::StartPrimitive(u32 iMaxVerts, ePrimitiveType primType, ePointTy
 
     // While the native presenter captures, the UI is capture only. Vertices
     // go to CPU scratch and nothing is issued to D3D11.
-    m_captureOnly = level_ui_tap::collecting();
+    m_captureOnly = !vk_game::selected && level_ui_tap::collecting();
     m_worldCapture = HW.nativeOnly && !m_captureOnly && pointType == pttLIT;
     m_worldShader = nullptr;
     if (m_captureOnly || m_worldCapture)
@@ -213,7 +214,7 @@ void dxUIRender::FlushPrimitive()
     switch (PrimitiveType)
     {
     case ptTriStrip:
-        primCount = (u32)(p_cnt - 2);
+        primCount = p_cnt > 2 ? u32(p_cnt - 2) : 0;
         d3dPrimType = D3DPT_TRIANGLESTRIP;
         break;
     case ptTriList:
@@ -221,7 +222,7 @@ void dxUIRender::FlushPrimitive()
         d3dPrimType = D3DPT_TRIANGLELIST;
         break;
     case ptLineStrip:
-        primCount = (u32)(p_cnt - 1);
+        primCount = p_cnt > 1 ? u32(p_cnt - 1) : 0;
         d3dPrimType = D3DPT_LINESTRIP;
         break;
     case ptLineList:
@@ -258,7 +259,7 @@ void dxUIRender::FlushPrimitive()
             CTexture* texture = RCache.get_ActiveTexture(0);
             const u32 drawn = (PrimitiveType == ptTriList) ? primCount * 3 : primCount * 2;
             level_ui_collect::submit_ui(Device.dwWidth, Device.dwHeight, drawn,
-                texture ? texture->GetUiImageName() : nullptr, texture ? texture->get_Width() : 0,
+                texture ? (vk_game::selected ? texture->GetName() : texture->GetUiImageName()) : nullptr, texture ? texture->get_Width() : 0,
                 texture ? texture->get_Height() : 0);
         }
     }

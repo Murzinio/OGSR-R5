@@ -31,7 +31,11 @@ def check(root, debug=False):
         log = path/'game.log'
         require(run['exit'] == 0 and run['id'] == arm and run['log_sha256'] == series.digest(log), 'wrong run identity')
         expected = f'-r5_yard_test -r{code}' + (' -dxdbg' if debug else '')
-        require(run['args'] in (expected, '-nodlssg ' + expected), 'wrong switches')
+        gated = run['args'] == '-r5_diag ' + expected
+        require(gated or run['args'] in (expected, '-nodlssg ' + expected), 'wrong switches')
+        # The gate adds frame logging, so both arms are gated or neither.
+        require(not captures or gated == first_gated, 'mixed -r5_diag')
+        first_gated = gated
         lines = log.read_text(encoding='utf-8-sig',errors='replace').splitlines()
         # The one log line carrying this prefix; requires exactly one hit.
         def one(prefix):

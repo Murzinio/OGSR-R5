@@ -13,7 +13,7 @@ namespace gt = gamevk::transparent;
 namespace ix = interleave_fixture;
 
 // eyeFromView inverts the rotation and translation for a camera at (2, 3, 5).
-TEST(VkTransparent, EyeComesFromTheViewMatrix)
+VK_TEST(VkTransparent, EyeComesFromTheViewMatrix)
 {
     // Rotation a quarter turn about y, camera at (2, 3, 5).
     float view[16]{0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 0, 0, 0, 0, 1};
@@ -27,7 +27,7 @@ TEST(VkTransparent, EyeComesFromTheViewMatrix)
 }
 
 // A missing wallmarks section is legal; the eye-time z word carries -view[14].
-TEST(VkTransparent, AFrameWithoutWallmarksGivesConstants)
+VK_TEST(VkTransparent, AFrameWithoutWallmarksGivesConstants)
 {
     glass_fixture::Scene scene;
     scene.deferred.view[14] = 4.f;
@@ -38,7 +38,7 @@ TEST(VkTransparent, AFrameWithoutWallmarksGivesConstants)
 }
 
 // missingSection names the first absent pass section, here "forward".
-TEST(VkTransparent, AMissingSectionIsNamed)
+VK_TEST(VkTransparent, AMissingSectionIsNamed)
 {
     glass_fixture::Scene scene;
     scene.view.forward = nullptr;
@@ -46,7 +46,7 @@ TEST(VkTransparent, AMissingSectionIsNamed)
 }
 
 // Reversed draw lists move both the scene and mask tiles past 4x tolerance, never onto it.
-TEST(VkInterleave, ReversedListsChangeBothTilesPastTheTolerance)
+VK_TEST(VkInterleave, ReversedListsChangeBothTilesPastTheTolerance)
 {
     const auto want = ix::expected(), bad = ix::expected(true);
     CHECK_EQ(glass_fixture::differingTiles(want, bad), (1u << ix::kSceneTile) | (1u << ix::kMaskTile));
@@ -65,7 +65,7 @@ TEST(VkInterleave, ReversedListsChangeBothTilesPastTheTolerance)
 }
 
 // The interleave scene holds exactly the diffuse draw (family 3) and the glass draw (family 6).
-TEST(VkInterleave, TheTwoDrawsAreTheDiffuseAndTheGlass)
+VK_TEST(VkInterleave, TheTwoDrawsAreTheDiffuseAndTheGlass)
 {
     const ix::Scene scene;
     CHECK_EQ(scene.draws[0].family, 3u);

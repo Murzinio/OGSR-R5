@@ -21,8 +21,8 @@
 //
 // Vulkan rules (level_rules.h): the HUD draws are the sorted list's tail with
 // state bit 9 (kHudState), checked against hudProjection and never Lightmap,
-// with their own nonincreasing distance2; the priority and hud lists are not
-// read, and classify() accepts only families 1..7 with at most one influence.
+// with their own nonincreasing distance2; the priority and hud lists must be
+// empty, as no Vulkan pass draws them, and classify() accepts only families 1..7 with at most one influence.
 //
 // classify() matches the exact VS and PS names per family, case sensitively,
 // with no prefix fallback, and requires the mesh influence count to equal
@@ -494,6 +494,9 @@ inline bool validateLightmapDraw(const Draw& d, const level_catalog::Catalog& ca
 inline bool validateVulkan(const Stream& s, const float* vp, const level_catalog::Catalog& cat,
                            const level_texture::Catalog& textures, bool inspect, const float* hudProjection) noexcept {
     try {
+        // No Vulkan pass draws these two lists: refuse them, active or not, so no draw is lost in silence.
+        if (!s.priority.empty() || !s.hud.empty())
+            return false;
         if (!s.active)
             return s.generation == 0u && s.affects == 0.f && s.sorted.empty() && s.distort.empty();
         if (s.generation == 0u || !std::isfinite(s.affects))

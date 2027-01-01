@@ -53,6 +53,7 @@
 
 #include "level_recover_bridge.h"
 #include "../../Include/level_gloss.h"
+#include "../../Include/level_backend.h"
 #include <cmath>
 #include <cstdint>
 #include <cstring>
@@ -64,6 +65,7 @@
 #include "../../Include/level_peaks.h"
 #include "../../xr_3da/fmesh.h" // MT_SKELETON_GEOMDEF_PM/ST
 #include "../../Include/level_rigid.h" // modelHash over the exact debug name
+#include "../../Include/level_shadow_pairs.h"
 #include "../../Include/level_shadow.h" // Cascade the draws join
 #include "../../Include/level_shadow_model.h" // Draw/Mesh/validateMesh
 #include "../xrRender/FBasicVisual.h" // dxRender_Visual
@@ -348,6 +350,8 @@ inline bool buildGeometryDraw(const Item& item, const Fmatrix& objectMatrix, con
         const uint32_t bone = skeleton->rigidBone();
         if (bone >= parent->LL_BoneCount())
             return reject(vsn, psn, "bone_out_of_range");
+        if (level_backend::vulkan())
+            parent->ReferenceDrawn("vk_shadow");
         worldF.mul_43(objectMatrix, parent->LL_GetTransform_R(static_cast<u16>(bone)));
     }
     else
@@ -506,6 +510,8 @@ inline bool buildGeometryDraw(const Item& item, const Fmatrix& objectMatrix, con
         built->hash = level_shadow_model::meshHash(*built);
         if (!level_shadow_model::validateMesh(*built))
             return reject(vsn, psn, "mesh_invalid");
+        if (level_backend::vulkan() && influences != 0u)
+            level_skin_bridge::reportClampedWeights(pin.skin, influences, modelName.c_str());
         GeometryEntry entry;
         entry.mesh = built;
         entry.pin = std::move(pin);
@@ -593,16 +599,27 @@ inline bool consider(SPass* pass, const R_dsgraph::_MatrixItem& item, float lod,
         return reject(vsn, psn, "ds_present");
     bool cutout = false;
     uint32_t suffix = 0;
-    if (!detail::splitModelVs(vsn, cutout, suffix))
-        return reject(vsn, psn, "unknown_pair");
-    if (cutout)
+    if (level_backend::vulkan())
     {
-        if (!detail::nameEq(psn, "shadow_direct_base_aref"))
+        const auto pair = level_shadow_pairs::classify(vsn, psn, false, false);
+        cutout = pair.kind == level_shadow_pairs::Kind::ModelCutout;
+        if (!cutout && pair.kind != level_shadow_pairs::Kind::Model)
             return reject(vsn, psn, "unknown_pair");
+        suffix = pair.weights;
     }
-    else if (!detail::nameEq(psn, "dumb"))
+    else
     {
-        return reject(vsn, psn, "unknown_pair");
+        if (!detail::splitModelVs(vsn, cutout, suffix))
+            return reject(vsn, psn, "unknown_pair");
+        if (cutout)
+        {
+            if (!detail::nameEq(psn, "shadow_direct_base_aref"))
+                return reject(vsn, psn, "unknown_pair");
+        }
+        else if (!detail::nameEq(psn, "dumb"))
+        {
+            return reject(vsn, psn, "unknown_pair");
+        }
     }
 
     level_shadow_model::Draw drawn{};

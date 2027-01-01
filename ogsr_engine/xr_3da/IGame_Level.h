@@ -15,6 +15,11 @@ class ENGINE_API Sound;
 }
 
 //-----------------------------------------------------------------------------------------------------------
+namespace level_particles
+{
+struct Vertex;
+}
+
 class ENGINE_API IGame_Level : public DLL_Pure, public IInputReceiver, public pureRender, public pureFrame, public IEventReceiver
 {
 protected:
@@ -70,6 +75,12 @@ public:
 
     virtual void OnFrame(void);
     virtual void OnRender(void);
+    // Runs the gameplay UI callbacks for Vulkan flat capture, which bypasses seqRender.
+    virtual void OnRenderFlatUi() {}
+    // Reports whether the current HUD will draw the 3D PDA over this frame.
+    virtual bool Draws3DPda() { return false; }
+    // Collects the visible tracer triangle list in world space and reports its shader and texture names.
+    virtual void CollectTracers(std::vector<level_particles::Vertex>&, shared_str& /*shader*/, shared_str& /*texture*/) {}
 
     // Main interface
     CObject* CurrentEntity(void) const { return pCurrentEntity; }

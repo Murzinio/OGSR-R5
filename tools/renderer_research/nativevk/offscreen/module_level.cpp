@@ -2,6 +2,7 @@
 // uploadLevel entry point, a rejected second upload and a clean unload. It
 // creates a GPU device and a window that is never shown.
 // Author: Claude Sonnet 5.6 (claude-sonnet-5-6, Claude Code).
+#include "level_rules.h"
 #include <windows.h>
 
 #include <cstdarg>
@@ -47,6 +48,7 @@ void check(const char* what, bool ok)
 // the top of this file against a never-shown window.
 int main(int argc, char** argv)
 {
+    level_rules::select(true); // Vulkan's rules; this tree starts with DX12's
     if (argc > 1 && !std::strcmp(argv[argc - 1], "-bg_window"))
         --argc;
     if (argc != 2)

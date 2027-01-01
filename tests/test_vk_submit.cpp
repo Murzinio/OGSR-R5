@@ -31,7 +31,7 @@ std::string validate(const scene::Level& level, const vk_frame::Frame& frame)
 }
 
 // Every planted variant (through Weather) builds an error-free frame that validates.
-TEST(VkSubmit, SyntheticFramesPassFrameValidation)
+VK_TEST(VkSubmit, SyntheticFramesPassFrameValidation)
 {
     const scene::Level level;
     for (int plant = 0; plant <= static_cast<int>(scene::Plant::Weather); ++plant)
@@ -45,7 +45,7 @@ TEST(VkSubmit, SyntheticFramesPassFrameValidation)
 }
 
 // A UI frame with unused tables validates.
-TEST(VkSubmit, SyntheticUiAndUnusedTablesPassFrameValidation)
+VK_TEST(VkSubmit, SyntheticUiAndUnusedTablesPassFrameValidation)
 {
     const scene::Level level;
     scene::Frame frame(level, scene::Options{});
@@ -57,7 +57,7 @@ TEST(VkSubmit, SyntheticUiAndUnusedTablesPassFrameValidation)
 }
 
 // The synthetic UI converts to a portable frame with a non-empty receipt.
-TEST(VkSubmit, SyntheticUiIsPortable)
+VK_TEST(VkSubmit, SyntheticUiIsPortable)
 {
     const scene::Ui ui(501, false);
     CHECK(level_ui::validate(ui.portable()));
@@ -65,7 +65,7 @@ TEST(VkSubmit, SyntheticUiIsPortable)
 }
 
 // Meadow, equipment, wallmark, meadow+wallmark and glow (shown and hidden) sections all validate.
-TEST(VkSubmit, SyntheticSectionFramesPassFrameValidation)
+VK_TEST(VkSubmit, SyntheticSectionFramesPassFrameValidation)
 {
     const scene::Level level;
     scene::Options options;
@@ -107,7 +107,7 @@ TEST(VkSubmit, SyntheticSectionFramesPassFrameValidation)
 }
 
 // Sunny glow and section-less frames validate; a meadow without wind fails "meadow_needs_wind": the checks only the GPU run would otherwise find.
-TEST(VkSubmit, SyntheticSunnySectionFrames)
+VK_TEST(VkSubmit, SyntheticSunnySectionFrames)
 {
     const scene::Level level;
     const scene::Options options;
@@ -143,7 +143,7 @@ TEST(VkSubmit, SyntheticSunnySectionFrames)
 }
 
 // Compact keeps only binding-named images: the scene's own images first, exact kImages count, and hashes reconcile through the remap.
-TEST(VkSubmit, CompactKeepsOnlyNamedImages)
+VK_TEST(VkSubmit, CompactKeepsOnlyNamedImages)
 {
     const scene::Level level;
     scene::Options options;
@@ -171,7 +171,7 @@ TEST(VkSubmit, CompactKeepsOnlyNamedImages)
 }
 
 // Forward (2 incl. the additive particle), water 1, particles 2, transparent 1, glass 2, distortion 3 (glass too).
-TEST(VkSubmit, CountsForwardAndBlendedDraws)
+VK_TEST(VkSubmit, CountsForwardAndBlendedDraws)
 {
     vk_frame::ForwardDraw draws[2]{};
     draws[1].level.mode = static_cast<uint32_t>(level_forward::Kind::Water);
@@ -205,7 +205,7 @@ TEST(VkSubmit, CountsForwardAndBlendedDraws)
 }
 
 // Every undrawn state names its token and section bit: forward/blend without display (7), unknown section (10), fog off, wallmark modes 2/3 (3), two-sided local (2), PiP view.
-TEST(VkSubmit, NamesWhatIsNotDrawn)
+VK_TEST(VkSubmit, NamesWhatIsNotDrawn)
 {
     const scene::Level level;
     scene::Frame frame(level, scene::Options{});
@@ -249,7 +249,7 @@ TEST(VkSubmit, NamesWhatIsNotDrawn)
 }
 
 // A shadowed light without a volume fails with its ordinal; the cookie cap (3 live of 4) fails at the fourth.
-TEST(VkSubmit, ChecksShadowedLightsAndCookies)
+VK_TEST(VkSubmit, ChecksShadowedLightsAndCookies)
 {
     level_lighting::Light lights[2]{};
     vk_game::DeferredPacket packet{};
@@ -270,7 +270,7 @@ TEST(VkSubmit, ChecksShadowedLightsAndCookies)
 }
 
 // An alphaRef of 1.5 fails "static_extra_alpha_ref" with its ordinal; 0.5 passes.
-TEST(VkSubmit, ChecksStaticCutout)
+VK_TEST(VkSubmit, ChecksStaticCutout)
 {
     const scene::Level level;
     scene::Frame frame(level, scene::Options{});
@@ -285,7 +285,7 @@ TEST(VkSubmit, ChecksStaticCutout)
 }
 
 // Compact drops unused model images: the count shrinks and surviving hashes reconcile through the shifted bindings.
-TEST(VkSubmit, DropsUnusedModelImages)
+VK_TEST(VkSubmit, DropsUnusedModelImages)
 {
     const scene::Level level;
     const scene::Frame frame(level, scene::Options{});

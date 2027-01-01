@@ -10,6 +10,10 @@ class CUIMessageBoxEx;
 #include "UIDialogHolder.h"
 #include "ui/UIWndCallback.h"
 #include "ui_base.h"
+#include "UICursor.h"
+
+// Runs the UI clients that follow the menu in the stock render sequence.
+void RenderFlatSeqClients(); // MainMenu.cpp
 
 class CMainMenu : public IMainMenu, public IInputReceiver, public pureRender, public CDialogHolder, public CUIWndCallback, public CDeviceResetNotifier
 {
@@ -62,6 +66,12 @@ public:
     void OnRenderPPUI_PP();
 
     virtual void OnRender();
+    // Draws the paused menu and subsequent UI clients in registration order for Vulkan flat capture.
+    void RenderFlatMenu() override
+    {
+        OnRender();
+        RenderFlatSeqClients();
+    }
     virtual void OnFrame(void);
     virtual void StartStopMenu(CUIDialogWnd* pDialog, bool bDoHideIndicators);
     virtual bool UseIndicators() { return false; }

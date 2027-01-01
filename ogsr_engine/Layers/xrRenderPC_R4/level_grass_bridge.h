@@ -43,6 +43,7 @@
 // Hull/domain empty-wrapper fix by Muse Code powered by muse-ember-1.0 (T3 Code harness).
 
 #include "level_recover_bridge.h"
+#include "../../Include/level_backend.h"
 #include "../../Include/level_peaks.h"
 #include "../../Include/level_gloss.h"
 #include <array>
@@ -54,15 +55,19 @@
 #include <mutex>
 #include <vector>
 
+#include "../../xr_3da/vk_startup.h"
 #include "../../Include/level_meadow.h"
 #include "../xrRender/DetailManager.h"
 #include "../xrRender/Shader.h"
 #include "level_gloss_loader.h"
 #include "level_model_images.h"
+#include "level_pin_setting.h"
 
 namespace level_grass_bridge
 {
+// The native shader indexes direction rows starting at 16, independently of R4's bend map.
 static_assert(level_meadow::kMaxSetupCount == 16);
+static_assert(GRASS_SHADER_DATA_COUNT >= level_meadow::kMaxSetupCount);
 // Previous bender pack and its validity flag.
 inline level_meadow::NativeBenders previousBenders{};
 inline bool hasBenderHistory = false;
@@ -231,6 +236,11 @@ inline bool harvest(
 
     try
     {
+        if (manager == nullptr && level_backend::vulkan())
+        {
+            rejectRow("null_manager", pip, 0);
+            return false;
+        }
         if (!stream.active || stream.generation == 0u)
         {
             rejectRow("inactive_stream", pip, 0);
@@ -238,18 +248,42 @@ inline bool harvest(
         }
         // Real CDetailManager::Render guards: no details, no database, the
         // detail toggle off or a skipped render never harvest.
-        if (manager != nullptr && RImplementation.Details != nullptr && RImplementation.Details != manager)
+        if (level_backend::vulkan() ? RImplementation.Details == nullptr || RImplementation.Details != manager
+                : manager != nullptr && RImplementation.Details != nullptr && RImplementation.Details != manager)
         {
             rejectRow("no_details", pip, 0);
             return false;
         }
-        const char* empty = nullptr;
-        if (manager == nullptr || RImplementation.Details == nullptr)
-            empty = "no_manager";
-        else if (manager->dtFS == nullptr)
-            empty = "no_level_details";
-        else if (!psDeviceFlags.is(rsDetails))
-            empty = "details_off";
+        const char* empty = nullptr; // DX12: why R4 draws no grass
+        bool noGrass = false; // Vulkan: the same, without the log row
+        if (level_backend::vulkan())
+        {
+            // A level without level.details: interactive play draws no grass, as R4 does.
+            const bool noDb = manager->dtFS == nullptr;
+            if (noDb && !level_pin::allowed())
+            {
+                rejectRow("no_db", pip, 0);
+                return false;
+            }
+            // -r4_no_grass keeps the stream scalars and collects no batches, as R4 draws none.
+            // Interactive play follows rs_detail off as R4 does: no grass, nothing left out.
+            noGrass =
+                noDb || (!psDeviceFlags.is(rsDetails) && (vk_startup::options.r4NoGrass || level_pin::allowed()));
+            if (!psDeviceFlags.is(rsDetails) && !noGrass)
+            {
+                rejectRow("details_disabled", pip, 0);
+                return false;
+            }
+        }
+        else
+        {
+            if (manager == nullptr || RImplementation.Details == nullptr)
+                empty = "no_manager";
+            else if (manager->dtFS == nullptr)
+                empty = "no_level_details";
+            else if (!psDeviceFlags.is(rsDetails))
+                empty = "details_off";
+        }
         if (CRender::ShouldSkipRender())
         {
             rejectRow("skip_render", pip, 0);
@@ -286,8 +320,12 @@ inline bool harvest(
         const float align = ps_ssfx_terrain_grass_align ? 1.f : 0.f;
         const bool interGrass = ps_r2_ls_flags_ext.test(R2FLAGEXT_SSFX_INTER_GRASS);
         const float benderWord = interGrass ? ps_ssfx_grass_interactive.y : 0.f;
+        // Vulkan: OGSR packs the nearest active benders. Its shader still accepts 16 pairs.
+        const u32 benderCount = level_backend::vulkan() && interGrass
+            ? std::min(grass_benders_gpu.count, level_meadow::kMaxSetupCount) : 0;
         float setup[4] = {ps_ssfx_int_grass_params_1.x, ps_ssfx_int_grass_params_1.y,
-            ps_ssfx_int_grass_params_1.z, std::min(level_meadow::benderCount(benderWord), static_cast<float>(level_meadow::kMaxSetupCount))};
+            ps_ssfx_int_grass_params_1.z, level_backend::vulkan() ? static_cast<float>(benderCount)
+                : std::min(level_meadow::benderCount(benderWord), static_cast<float>(level_meadow::kMaxSetupCount))};
         if (!std::isfinite(alphaRef) || alphaRef < 0.f || alphaRef > 1.f)
         {
             rejectRow("alpharef_range", pip, 0);
@@ -318,7 +356,16 @@ inline bool harvest(
         level_meadow::NativeBenders benders{};
         if (interGrass)
         {
-            level_meadow::packBenders(grass_benders_gpu, benders);
+            if (level_backend::vulkan())
+            {
+                for (u32 i = 0; i < benderCount; ++i)
+                {
+                    detail::copy4(benders[i], grass_benders_gpu.pos[i]);
+                    detail::copy4(benders[level_meadow::kMaxSetupCount + i], grass_benders_gpu.dir[i]);
+                }
+            }
+            else
+                level_meadow::packBenders(grass_benders_gpu, benders);
             for (const auto& row : benders)
             {
                 if (!detail::finite4(row))
@@ -342,6 +389,8 @@ inline bool harvest(
                 Msg("LEVELGRASSEMPTY %s reason=%s count=%llu", pip ? "pip" : "main", empty, emptyViews);
             return true;
         }
+        if (noGrass)
+            return true;
 
 
         // Pass-0 VS/PS names must equal the measured live grass pair exactly
@@ -393,20 +442,28 @@ inline bool harvest(
             uint32_t waveStage = UINT32_MAX;
             size_t vertexCount = 0;
             using namespace level_gloss_loader::detail;
+            // Vulkan proves the reflected foliage block and s_base.
+            FoliageWind wind;
+            uint32_t baseStage = 0;
             // Bindings are validated against the R4 pass, but native grass
             // still uses its own 16-pair benders and base-only shading.
-            if (!windTextures(pass, waveStage, waves, vertexCount) ||
-                (vertexCount != 1 && vertexCount != 1 + std::size(level_wind_scan::kBendMaps)) ||
-                level_gloss_loader::normalizeName(waves->cName.c_str()) != level_wind_scan::kGrassWaves)
+            if (level_backend::vulkan() ? !foliageWind(pass, wind)
+                    : !windTextures(pass, waveStage, waves, vertexCount) ||
+                        (vertexCount != 1 && vertexCount != 1 + std::size(level_wind_scan::kBendMaps)) ||
+                        level_gloss_loader::normalizeName(waves->cName.c_str()) != level_wind_scan::kGrassWaves)
             {
                 refused = "wind_stage";
                 rejectRow("wind_stage", pip, objectId);
                 return false;
             }
+            if (level_backend::vulkan())
+                waveStage = wind.wavesStage;
             const CTexture* baseTex = nullptr;
-            if (level_gloss_loader::detail::findStage(pass, 0, baseTex) !=
-                    level_gloss_loader::detail::StageError::None ||
-                baseTex == nullptr)
+            if (level_backend::vulkan()
+                    ? !pass->ps._get() ||
+                        !textureStage(pass->ps->constants.get("s_base"), 0, CTexture::rstVertex, baseStage) ||
+                        findStage(pass, baseStage, baseTex) != StageError::None
+                    : findStage(pass, 0, baseTex) != StageError::None || baseTex == nullptr)
             {
                 refused = "base_stage";
                 rejectRow("base_stage", pip, objectId);
@@ -419,44 +476,7 @@ inline bool harvest(
                 rejectRow("base_name", pip, objectId);
                 return false;
             }
-            // The bumped variant can add only the material's declared bump
-            // pair. Reflection omits s_bumpX when the pixel shader does not read it.
-            const auto& pixelConstants = pass->ps->constants;
-            constexpr uint32_t vertexStart = CTexture::rstVertex;
-            const auto bumpStage = reflectedTextureStage(pixelConstants, "s_bump", 0, vertexStart);
-            const auto bumpXStage = reflectedTextureStage(pixelConstants, "s_bumpX", 0, vertexStart);
-            constexpr auto absent = UINT32_MAX;
-            if ((bumpStage != absent && bumpStage >= vertexStart) ||
-                (bumpXStage != absent && (bumpXStage >= vertexStart || bumpStage == absent)))
-            {
-                refused = "bump_stage";
-                rejectRow("bump_stage", pip, objectId);
-                return false;
-            }
-            const auto matchesBump = [&](uint32_t stage, const char* suffix) {
-                if (stage == absent)
-                    return true;
-                const CTexture* texture = nullptr;
-                return findStage(pass, stage, texture) == StageError::None && texture->cName.c_str() &&
-                    std::string(texture->cName.c_str()) == std::string(baseRaw) + suffix;
-            };
-            const size_t pixelCount = 1u + (bumpStage != absent) + (bumpXStage != absent);
-            if (textures->size() != vertexCount + pixelCount ||
-                (bumpStage != absent && bumpStage == 0) ||
-                (bumpXStage != absent && (bumpXStage == 0 || bumpXStage == bumpStage)) ||
-                !matchesBump(bumpStage, "_bump") || !matchesBump(bumpXStage, "_bump#"))
-            {
-                refused = "material_textures";
-                rejectRow("material_textures", pip, objectId);
-                return false;
-            }
-            std::shared_ptr<const level_meadow::Image> base = level_model_images::resolve(baseRaw);
-            if (!base)
-            {
-                refused = "base_unmapped";
-                rejectRow("base_unmapped", pip, objectId);
-                return false;
-            }
+            std::shared_ptr<const level_meadow::Image> base;
             // Resolved only when an instance survives culling and fade: an object
             // that draws nothing asks for no waves image.
             bool wavesChecked = false;
@@ -476,6 +496,91 @@ inline bool harvest(
                 wavesChecked = true;
                 return true;
             };
+            if (level_backend::vulkan())
+            {
+                base = level_model_images::resolve(baseRaw);
+                if (!base)
+                {
+                    refused = "base_unmapped";
+                    rejectRow("base_unmapped", pip, objectId);
+                    return false;
+                }
+                // Bumped grass reflects the normal map and, with parallax, its height map.
+                // Check the Lua blender's texture names before using the native base-only shader.
+                const auto bump = pass->ps->constants.get("s_bump");
+                const auto bumpX = pass->ps->constants.get("s_bumpX");
+                const bool bumped = bump._get() != nullptr;
+                const bool parallax = bumpX._get() != nullptr;
+                if (bumped || parallax)
+                {
+                    const std::string baseName = level_gloss_loader::normalizeName(baseRaw);
+                    uint32_t bumpStage = 0, bumpXStage = 0;
+                    const CTexture* bumpTex = nullptr;
+                    const CTexture* bumpXTex = nullptr;
+                    if (!textureStage(bump, 0, CTexture::rstVertex, bumpStage) || bumpStage == baseStage ||
+                        findStage(pass, bumpStage, bumpTex) != StageError::None || !bumpTex->cName.c_str() ||
+                        level_gloss_loader::normalizeName(bumpTex->cName.c_str()) != baseName + "_bump" ||
+                        (parallax && (!textureStage(bumpX, 0, CTexture::rstVertex, bumpXStage) ||
+                            bumpXStage == baseStage || bumpXStage == bumpStage ||
+                            findStage(pass, bumpXStage, bumpXTex) != StageError::None || !bumpXTex->cName.c_str() ||
+                            level_gloss_loader::normalizeName(bumpXTex->cName.c_str()) != baseName + "_bump#")))
+                    {
+                        refused = "bump_bindings";
+                        rejectRow("bump_bindings", pip, objectId);
+                        return false;
+                    }
+                }
+                if (pass->T->size() != wind.bindingCount + 1u + bumped + parallax)
+                {
+                    refused = "unexpected_textures";
+                    rejectRow("unexpected_textures", pip, objectId);
+                    return false;
+                }
+                // Vulkan checks the waves image before culling.
+                if (!checkWaves())
+                    return false;
+            }
+            else
+            {
+                // The bumped variant can add only the material's declared bump
+                // pair. Reflection omits s_bumpX when the pixel shader does not read it.
+                const auto& pixelConstants = pass->ps->constants;
+                constexpr uint32_t vertexStart = CTexture::rstVertex;
+                const auto bumpStage = reflectedTextureStage(pixelConstants, "s_bump", 0, vertexStart);
+                const auto bumpXStage = reflectedTextureStage(pixelConstants, "s_bumpX", 0, vertexStart);
+                constexpr auto absent = UINT32_MAX;
+                if ((bumpStage != absent && bumpStage >= vertexStart) ||
+                    (bumpXStage != absent && (bumpXStage >= vertexStart || bumpStage == absent)))
+                {
+                    refused = "bump_stage";
+                    rejectRow("bump_stage", pip, objectId);
+                    return false;
+                }
+                const auto matchesBump = [&](uint32_t stage, const char* suffix) {
+                    if (stage == absent)
+                        return true;
+                    const CTexture* texture = nullptr;
+                    return findStage(pass, stage, texture) == StageError::None && texture->cName.c_str() &&
+                        std::string(texture->cName.c_str()) == std::string(baseRaw) + suffix;
+                };
+                const size_t pixelCount = 1u + (bumpStage != absent) + (bumpXStage != absent);
+                if (textures->size() != vertexCount + pixelCount ||
+                    (bumpStage != absent && bumpStage == 0) ||
+                    (bumpXStage != absent && (bumpXStage == 0 || bumpXStage == bumpStage)) ||
+                    !matchesBump(bumpStage, "_bump") || !matchesBump(bumpXStage, "_bump#"))
+                {
+                    refused = "material_textures";
+                    rejectRow("material_textures", pip, objectId);
+                    return false;
+                }
+                base = level_model_images::resolve(baseRaw);
+                if (!base)
+                {
+                    refused = "base_unmapped";
+                    rejectRow("base_unmapped", pip, objectId);
+                    return false;
+                }
+            }
 
             // Immutable mesh replica: the exact CDetail::LoadGeom vertex
             // calculation plus the u16 indices, validated fully once and

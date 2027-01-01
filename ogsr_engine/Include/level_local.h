@@ -142,17 +142,23 @@ struct Sizes {
     }
 
     constexpr bool operator==(const Sizes&) const noexcept = default;
+    // Vulkan has no separate maximum: its array edge is the largest tile, so maximum is never read.
+    bool isDefault() const noexcept {
+        if (level_rules::vulkan())
+            return atlas == kAtlasSize && array == kMaxEdge && minimum == kMinEdge;
+        return *this == Sizes{};
+    }
     bool valid() const noexcept {
         if (level_rules::vulkan())
-            return *this == Sizes{} || (minimum >= kNativeMinEdge && minimum <= 512 && array >= 512 &&
+            return isDefault() || (minimum >= kNativeMinEdge && minimum <= 512 && array >= 512 &&
                 array <= kPreviewMaxEdge && (atlas == 2048 || atlas == 2560 || atlas == 3072 || atlas == 4096));
         return minimum >= kNativeMinEdge && minimum <= maximum &&
             maximum <= array && maximum <= atlas &&
             array == (maximum > kMaxEdge ? kPreviewMaxEdge : kMaxEdge) &&
             (atlas == 2048 || atlas == 2560 || atlas == 3072 || atlas == 4096);
     }
-    constexpr bool accepts(uint32_t edge) const noexcept {
-        return edge >= minimum && edge <= maximum && edge <= array;
+    bool accepts(uint32_t edge) const noexcept {
+        return edge >= minimum && edge <= array && (level_rules::vulkan() || edge <= maximum);
     }
 };
 
@@ -521,7 +527,7 @@ inline bool validate(const Stream& s, const level_lighting::Stream& lights,
         diag.index = index;
         return false;
     };
-    if (!s.sizes.valid() || (!s.active && s.sizes != Sizes{}))
+    if (!s.sizes.valid() || (!s.active && !s.sizes.isDefault()))
         return fail("invalid_shadow_sizes", kNoIndex);
     if (!s.active) {
         if (s.generation != 0u)

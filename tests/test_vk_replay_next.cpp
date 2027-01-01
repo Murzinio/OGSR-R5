@@ -39,7 +39,7 @@ vk_startup::Options R4(std::initializer_list<const wchar_t*> extra) { return Sel
 }
 
 // Off by default on flat Vulkan and empty startup lines; both base lines parse clean.
-TEST(VkReplayNext, OffByDefaultAndBaseLinesStayValid)
+VK_TEST(VkReplayNext, OffByDefaultAndBaseLinesStayValid)
 {
     CHECK(Vk({L"-level_ui"}).replayNext.empty());
     CHECK(Vk({L"-level_ui"}).error == nullptr);
@@ -47,7 +47,7 @@ TEST(VkReplayNext, OffByDefaultAndBaseLinesStayValid)
 }
 
 // The exact flat-reference request is accepted in game mode; R4 and live-less Vulkan reject it, order-independently.
-TEST(VkReplayNext, ExactRequestOnFlatReferenceIsAccepted)
+VK_TEST(VkReplayNext, ExactRequestOnFlatReferenceIsAccepted)
 {
     const auto vk = Vk({L"-level_ui", L"-vk_replay_next", kNext});
     CHECK(vk.error == nullptr);
@@ -70,7 +70,7 @@ TEST(VkReplayNext, ExactRequestOnFlatReferenceIsAccepted)
 }
 
 // Duplicates, missing values, switch-as-value, empty values, orphans and mixed routes each fail in invalid mode with no path.
-TEST(VkReplayNext, DuplicateMissingAndOrphanFailLoudly)
+VK_TEST(VkReplayNext, DuplicateMissingAndOrphanFailLoudly)
 {
     CHECK(Vk({L"-level_ui", L"-vk_replay_next", kNext, L"-vk_replay_next", kNext}).error != nullptr);
     CHECK(Vk({L"-level_ui", L"-vk_replay_next"}).error != nullptr);                    // missing value at the end
@@ -86,7 +86,7 @@ TEST(VkReplayNext, DuplicateMissingAndOrphanFailLoudly)
 }
 
 // Traversals, absolute/drive paths, bad extensions, spaces, long paths and non-ASCII fail; simple relative .imr paths pass.
-TEST(VkReplayNext, UnsafeValuesAreRejected)
+VK_TEST(VkReplayNext, UnsafeValuesAreRejected)
 {
     for (const wchar_t* value : {L"..\\x.imr", L"a\\..\\b.imr", L"..\\..\\x.imr", L"\\abs.imr", L"/abs.imr", L"C:\\x.imr",
              L"C:x.imr", L"a\\\\b.imr", L".imr", L"x.IMR", L"x.imr ", L"x.txt", L"x", L"a b.imr", L"a\\.\\b.imr",
@@ -100,7 +100,7 @@ TEST(VkReplayNext, UnsafeValuesAreRejected)
 }
 
 // SafeRelativeImr and ValueProblem accept only safe relative .imr paths with exact values.
-TEST(VkReplayNext, PathPredicate)
+VK_TEST(VkReplayNext, PathPredicate)
 {
     using vk_replay_next::SafeRelativeImr;
     CHECK(SafeRelativeImr("immersion_replay\\n64-reloaded.imr"));
@@ -114,7 +114,7 @@ TEST(VkReplayNext, PathPredicate)
 }
 
 // ExactArgument is byte-exact: case, separators, suffixes and empties all mismatch.
-TEST(VkReplayNext, ExactArgumentIsCaseSensitive)
+VK_TEST(VkReplayNext, ExactArgumentIsCaseSensitive)
 {
     using vk_replay_next::ExactArgument;
     CHECK(ExactArgument("immersion_replay\\n64-reloaded.imr", "immersion_replay\\n64-reloaded.imr"));
@@ -141,7 +141,7 @@ vk_replay_next::ArmState GoodArm()
 }
 
 // The stop gate needs every flag and refuses consumed, chained-continuation and mid-script states.
-TEST(VkReplayNext, StopGateRequiresEveryPrerequisite)
+VK_TEST(VkReplayNext, StopGateRequiresEveryPrerequisite)
 {
     CHECK(vk_replay_next::StopRefusal(GoodStop()) == nullptr);
     { auto s = GoodStop(); s.enabled = false; CHECK(vk_replay_next::StopRefusal(s) != nullptr); }
@@ -157,7 +157,7 @@ TEST(VkReplayNext, StopGateRequiresEveryPrerequisite)
 }
 
 // The arm gate needs the exact pending handoff: latched, reference, path, disconnect/start pending, and no output yet.
-TEST(VkReplayNext, ArmGateRequiresExactPendingHandoff)
+VK_TEST(VkReplayNext, ArmGateRequiresExactPendingHandoff)
 {
     CHECK(vk_replay_next::ArmRefusal(GoodArm()) == nullptr);
     { auto s = GoodArm(); s.latched = false; CHECK(vk_replay_next::ArmRefusal(s) != nullptr); }

@@ -8,6 +8,11 @@ class BendersMapResources;
 
 static void dummy() {}
 
+namespace level_display
+{
+struct Source;
+}
+
 class CRenderTarget : public IRender_Target
 {
 private:
@@ -21,6 +26,7 @@ private:
     bool m_resetTemporalHistory{true};
     u32 dwAccumulatorClearMark;
     u32 dwFlareClearMark;
+    // Bend-map resources, null until InitBendersMap runs.
     BendersMapResources* m_benders{};
 
 public:
@@ -147,7 +153,7 @@ private:
     ref_geom g_bloom_build;
     ref_geom g_bloom_filter;
     ref_shader s_bloom;
-    float f_bloom_factor;
+    float f_bloom_factor{0.5f};
 
     ref_shader s_ssfx_bloom;
     ref_shader s_ssfx_bloom_lens;
@@ -156,7 +162,7 @@ private:
 
     // Luminance
     ref_shader s_luminance;
-    float f_luminance_adapt;
+    float f_luminance_adapt{0.5f}; // the Vulkan collector reads it; the R4 constructor path sets the same value
 
     // ScreenTriangle
     ref_geom TriangleGeom;
@@ -201,6 +207,8 @@ private:
     float im_noise_time;
     u32 im_noise_shift_w;
     u32 im_noise_shift_h;
+    CRandom im_noise_random;      // reference mode only
+    u32 im_noise_reference{~0u}; // reference start the stream was reset for
 
     float param_blur;
     float param_gray;
@@ -257,6 +265,8 @@ public:
     // the clip-space screen triangle with the current element, render targets and viewport (uv 0..1 over the viewport)
     void DrawScreenTriangle(CBackend& cmd_list);
 
+    // The Vulkan collector runs no R4 pass: what phase_luminance and phase_pp would compute and keep, once per main view.
+    void collectPostState(level_display::Source& out, u32 noiseWidth, u32 noiseHeight);
 
     bool u_need_CM() const;
 
@@ -266,8 +276,10 @@ public:
     void phase_wallmarks(CBackend& cmd_list);
     // only sun && rain
     void phase_smap_direct(CBackend& cmd_list, light* L, u32 sub_phase);
+    // Binds the spot shadow slice and clears its depth.
     void phase_smap_spot_clear(CBackend& cmd_list);
     void phase_smap_spot(CBackend& cmd_list, light* L) const;
+    // Restores depth bias overridden for the spot pass.
     void phase_smap_spot_end(CBackend& cmd_list) const;
     void phase_accumulator(CBackend& cmd_list);
     void phase_vol_accumulator(CBackend& cmd_list, bool cascade);
@@ -296,6 +308,7 @@ public:
     void phase_luminance(CBackend& cmd_list);
     void phase_combine(CBackend& cmd_list);
     void phase_benders_map(CBackend& cmd_list); // bend map fill (render_PLAN_bend_map.md B2), before the G-buffer
+    // Debug overlay for the bend map, issued from phase_combine.
     void phase_benders_map_debug(CBackend& cmd_list);
     // bm_cur / bm_old of screenspace_benders_map.h: corner, reference height, 1 / extent (w = 0: that map holds nothing)
     void benders_map_constants(Fvector4& cur, Fvector4& old) const;
@@ -391,7 +404,9 @@ private:
 
     bool reset_3dss_rendertarget(const bool need_reset = false);
 
+    // Creates the bend-map resources.
     void InitBendersMap();
+    // Releases the bend-map resources.
     void DestroyBendersMap();
 
     void ProcessCAS(CBackend& cmd_list);

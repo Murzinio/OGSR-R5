@@ -36,7 +36,7 @@ TEST(LevelFlare, NegativeAndNanChannelsAreZero)
 #if R5T_VULKAN
 // The disc: radius alone scales it, and only alpha carries the state blend.
 // The sun disc keeps vertex order while radius scales it; only alpha carries the state blend, and the white override forces the colour to 1.
-TEST(LevelFlare, SunDiscQuad)
+VK_TEST(LevelFlare, SunDiscQuad)
 {
     level_flare::Quad quad;
     const float light[3] = {10.f, 20.f, 30.f}, axisX[3] = {1.f, 0.f, 0.f}, axisY[3] = {0.f, 1.f, 0.f};

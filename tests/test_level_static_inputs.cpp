@@ -65,7 +65,7 @@ vk_startup::Options withExtra(const wchar_t* const (&base)[N],
 } // namespace
 
 // The gate is off by default, including on narrower valid routes.
-TEST(LevelStaticInputs, OffByDefaultAndOnEveryNarrowerRoute)
+VK_TEST(LevelStaticInputs, OffByDefaultAndOnEveryNarrowerRoute)
 {
     CHECK(!Select({}).staticInputs);
     CHECK(!Select({L"-r4", L"-start", L"server(escape)"}).staticInputs);
@@ -76,7 +76,7 @@ TEST(LevelStaticInputs, OffByDefaultAndOnEveryNarrowerRoute)
 }
 
 // The gate accepts on Vulkan hands and matched R4 requests.
-TEST(LevelStaticInputs, AcceptedOnVulkanHandsAndMatchedR4)
+VK_TEST(LevelStaticInputs, AcceptedOnVulkanHandsAndMatchedR4)
 {
     const auto vk = withExtra(kVkHands, {L"-level_static_inputs"});
     CHECK(vk.mode == Mode::game);
@@ -90,7 +90,7 @@ TEST(LevelStaticInputs, AcceptedOnVulkanHandsAndMatchedR4)
 }
 
 // Orphan and narrower requests fail closed with an error.
-TEST(LevelStaticInputs, OrphanAndNarrowerRequestsFailClosed)
+VK_TEST(LevelStaticInputs, OrphanAndNarrowerRequestsFailClosed)
 {
     const auto orphan = Select({L"-level_static_inputs"});
     CHECK(orphan.mode == Mode::invalid && !orphan.staticInputs);
@@ -110,7 +110,7 @@ TEST(LevelStaticInputs, OrphanAndNarrowerRequestsFailClosed)
 }
 
 // Duplicates and flat-menu combinations are rejected with an error.
-TEST(LevelStaticInputs, DuplicateAndFlatMenuRejectedClearly)
+VK_TEST(LevelStaticInputs, DuplicateAndFlatMenuRejectedClearly)
 {
     const auto dup = withExtra(kVkHands,
         {L"-level_static_inputs", L"-level_static_inputs"});
@@ -124,7 +124,7 @@ TEST(LevelStaticInputs, DuplicateAndFlatMenuRejectedClearly)
 }
 
 // Only the exact case-sensitive token opts in; lookalikes are ignored.
-TEST(LevelStaticInputs, ExactCaseSensitiveTokenOnly)
+VK_TEST(LevelStaticInputs, ExactCaseSensitiveTokenOnly)
 {
     const auto lookalikes = withExtra(kVkHands,
         {L"-level_static_input", L"-LEVEL_STATIC_INPUTS", L"-level_static_inputs2"});

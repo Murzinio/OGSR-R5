@@ -141,7 +141,7 @@ void typicalDescr(MapDescr& d) {
 }
 
 // All nine detail modes resolve.
-TEST(ModelMaterial, AllNineModesResolve) {
+VK_TEST(ModelMaterial, AllNineModesResolve) {
     MapIni ini;
     MapDescr d;
     typicalDescr(d);
@@ -284,7 +284,7 @@ TEST(ModelMaterial, AllNineModesResolve) {
 }
 
 // HUD is always HQ; otherwise near is HQ and far is LQ, boundary included.
-TEST(ModelMaterial, HqLqSelection) {
+VK_TEST(ModelMaterial, HqLqSelection) {
     // rimp_select_sh_dynamic PHASE_NORMAL: hud always HQ; else sqrt(cdist)-R < range.
     Quality q;
     CHECK(selectQualityChecked(0.f, 1.f, 50.f, true, q));
@@ -302,7 +302,7 @@ TEST(ModelMaterial, HqLqSelection) {
 }
 
 // Missing textures, pairs and recorder violations fail closed with named errors.
-TEST(ModelMaterial, FailClosedPaths) {
+VK_TEST(ModelMaterial, FailClosedPaths) {
     MapIni ini;
     ini.modelSection("deffer_model");
     MapDescr d;
@@ -430,7 +430,7 @@ TEST(ModelMaterial, FailClosedPaths) {
 }
 
 // Shader ids are stable and cached per rule flags.
-TEST(ModelMaterial, ShaderIdAndCache) {
+VK_TEST(ModelMaterial, ShaderIdAndCache) {
     MapIni ini;
     ini.modelSection("deffer_model");
     MapDescr d;
@@ -549,7 +549,7 @@ TEST(ModelMaterial, ShaderIdAndCache) {
 }
 
 // Detail and bump flags fold into the mode selection.
-TEST(ModelMaterial, DetailBumpFlagFold) {
+VK_TEST(ModelMaterial, DetailBumpFlagFold) {
     // R2FLAG_DETAIL_BUMP off folds detail bump into diffuse, so the name becomes
     // deffer_base_bump_d-hq, which is not classified: fail closed instead of
     // silently degrading to Classic.
@@ -573,7 +573,7 @@ TEST(ModelMaterial, DetailBumpFlagFold) {
 }
 
 // Shipped MODEL INI sections validate field by field, strictly.
-TEST(ModelMaterial, ShippedIniGrammarValidation) {
+VK_TEST(ModelMaterial, ShippedIniGrammarValidation) {
     MapDescr d;
     typicalDescr(d);
     Resolver r;
@@ -691,7 +691,7 @@ TEST(ModelMaterial, ShippedIniGrammarValidation) {
 }
 
 // MODELEbB opaque and forward paths follow the detail/tess/name/role policy.
-TEST(ModelMaterial, ModelEbBOpaqueForwardAndPolicy) {
+VK_TEST(ModelMaterial, ModelEbBOpaqueForwardAndPolicy) {
     MapIni ini;
     ini.ebbSection("models\\weapons");
     ini.ebbSection("models\\antigas_glass", false, false, "act\\act_glass_universal", "sky\\sky_5_cube");
@@ -817,7 +817,7 @@ TEST(ModelMaterial, ModelEbBOpaqueForwardAndPolicy) {
 }
 
 // Priorities and the classification table agree.
-TEST(ModelMaterial, PriorityAndClassificationTable) {
+VK_TEST(ModelMaterial, PriorityAndClassificationTable) {
     std::string err;
 
     // Priority triplet validation on MODEL and MODELEbB.
@@ -1084,7 +1084,7 @@ const char* kCollimatorLf =
     "end\n";
 
 // Script priority overrides bump and excludes sorted2 models.
-TEST(LevelModelMaterial, ScriptPriorityOverridesBumpAndExcludesSorted2) {
+VK_TEST(LevelModelMaterial, ScriptPriorityOverridesBumpAndExcludesSorted2) {
     MapIni ini;
     // INI says models\selflight is MODEL (which with bump .thm would produce Bump/mode=4).
     ini.modelSection("models_selflight");
@@ -1165,7 +1165,7 @@ TEST(LevelModelMaterial, ScriptPriorityOverridesBumpAndExcludesSorted2) {
 }
 
 // Negative script cases fail closed.
-TEST(LevelModelMaterial, ScriptNegativesFailClosed) {
+VK_TEST(LevelModelMaterial, ScriptNegativesFailClosed) {
     MapIni ini;
     ini.modelSection("models_selflight");
     std::string err;
@@ -1215,7 +1215,7 @@ TEST(LevelModelMaterial, ScriptNegativesFailClosed) {
 }
 
 // Shipped scripts resolve through the portable root.
-TEST(LevelModelMaterial, PinnedShippedScriptsViaRoot) {
+VK_TEST(LevelModelMaterial, PinnedShippedScriptsViaRoot) {
     const std::filesystem::path r3Dir =
         std::filesystem::path(g_repoRoot) / "Game" / "Resources_SoC_1.0006" / "gamedata" / "shaders" / "r3";
     if (!std::filesystem::exists(r3Dir / "models_selflight.s"))

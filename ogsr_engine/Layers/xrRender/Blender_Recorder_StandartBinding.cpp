@@ -9,6 +9,25 @@
 
 #include "dxRenderDeviceRender.h"
 
+#include "../../xr_3da/vk_startup.h"
+#include "../../xrGame/ImmersionReplay.h"
+
+// Freezes wind shader inputs during an opted-in R4 reference replay. Collection and caster streams keep the live environment values.
+static bool still_wind()
+{
+    if (!vk_startup::options.r4StillWind)
+        return false;
+    const bool active = ImmersionReplay::ReferenceActive();
+    static bool logged = false;
+    if (!logged)
+    {
+        logged = true;
+        Msg(active ? "R4 still_wind on: shader wind velocity and ssfx_wsetup_trees are zero" :
+                     "! R4 still_wind ignored: the immersion reference replay is not active");
+    }
+    return active;
+}
+
 // -- capture R_constant !!!
 #define BIND_DECLARE(xf) \
     static class cl_xform_##xf final : public R_constant_setup_cap \
@@ -168,7 +187,7 @@ static class cl_wind_params : public R_constant_setup
         if (marker != Device.dwFrame)
         {
             const CEnvDescriptor& E = *g_pGamePersistent->Environment().CurrentEnv;
-            result.set(E.wind_direction, E.wind_velocity, 0.0f, 0.0f);
+            result.set(E.wind_direction, still_wind() ? 0.0f : E.wind_velocity, 0.0f, 0.0f);
 
             marker = Device.dwFrame;
         }
@@ -186,7 +205,7 @@ static class cl_wind_params_old : public R_constant_setup
         if (marker != Device.dwFrame)
         {
             const CEnvDescriptor& E = *g_pGamePersistent->Environment().CurrentEnv;
-            result.set(E.wind_direction_old, E.wind_velocity_old, 0.0f, 0.0f);
+            result.set(E.wind_direction_old, still_wind() ? 0.0f : E.wind_velocity_old, 0.0f, 0.0f);
 
             marker = Device.dwFrame;
         }
@@ -608,7 +627,10 @@ static class ssfx_wind_grass final : public R_constant_setup
 
 static class ssfx_wind_trees final : public R_constant_setup
 {
-    void setup(CBackend& cmd_list, R_constant* C) override { cmd_list.set_c(C, ps_ssfx_wind_trees); }
+    void setup(CBackend& cmd_list, R_constant* C) override
+    {
+        cmd_list.set_c(C, still_wind() ? Fvector4{0.f, 0.f, 0.f, 0.f} : ps_ssfx_wind_trees);
+    }
 } ssfx_wind_trees;
 
 static class ssfx_wind_anim : public R_constant_setup

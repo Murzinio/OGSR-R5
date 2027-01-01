@@ -8,6 +8,8 @@
 #define PGO(a)
 #endif
 
+#include "../../../tools/vulkan_research/bound.h"
+
 #include "r_DStreams.h"
 #include "r_constants_cache.h"
 #include "r_backend_xform.h"
@@ -256,8 +258,29 @@ public:
     IC void set_Pass(SPass* P);
     void set_Pass(const ref_pass& P) { set_Pass(&*P); }
 
-    ICF void set_PS(const ref_ps& _ps) { set_PS(_ps->sh, _ps->cName.c_str()); }
-    ICF void set_GS(const ref_gs& _gs) { set_GS(_gs->sh, _gs->cName.c_str()); }
+    // Shader provenance selection: immediate context -> thread_local slot (original behaviour),
+    // deferred context -> its own slot. No-op unless OGSR_VK_PROOF=1.
+    ICF void proof_select(char stage, const void* wrapper, const void* hardware) const
+    {
+        if (context_id == CHW::IMM_CTX_ID) vkproof::select(stage, wrapper, hardware);
+        else vkproof::select(context_id, stage, wrapper, hardware);
+    }
+    ICF void proof_invalidate() const
+    {
+        if (context_id == CHW::IMM_CTX_ID) vkproof::invalidate();
+        else vkproof::invalidate(context_id);
+    }
+
+    ICF void set_PS(const ref_ps& _ps)
+    {
+        proof_select('p', &*_ps, _ps->sh);
+        set_PS(_ps->sh, _ps->cName.c_str(), true);
+    }
+    ICF void set_GS(const ref_gs& _gs)
+    {
+        proof_select('g', &*_gs, _gs->sh);
+        set_GS(_gs->sh, _gs->cName.c_str(), true);
+    }
     ICF void set_HS(const ref_hs& _hs) { set_HS(_hs->sh, _hs->cName.c_str()); }
     ICF void set_DS(const ref_ds& _ds) { set_DS(_ds->sh, _ds->cName.c_str()); }
     ICF void set_CS(const ref_cs& _cs) { set_CS(_cs->sh, _cs->cName.c_str()); }
@@ -277,15 +300,18 @@ public:
     ID3DVertexBuffer* GetFloraVbuff(u32& size);
 
 protected:
-    ICF void set_VS(ID3DVertexShader* _vs, LPCSTR _n = nullptr);
-    ICF void set_GS(ID3DGeometryShader* _gs, LPCSTR _n = nullptr);
+    // wrapper_selected skips the provenance lookup when the wrapper chose already.
+    ICF void set_VS(ID3DVertexShader* _vs, LPCSTR _n = nullptr, bool wrapper_selected = false);
+    // wrapper_selected skips the provenance lookup when the wrapper chose already.
+    ICF void set_GS(ID3DGeometryShader* _gs, LPCSTR _n = nullptr, bool wrapper_selected = false);
     ICF void set_HS(ID3D11HullShader* _hs, LPCSTR _n = nullptr);
     ICF void set_DS(ID3D11DomainShader* _ds, LPCSTR _n = nullptr);
     ICF void set_CS(ID3D11ComputeShader* _cs, LPCSTR _n = nullptr);
 
 public:
 
-    ICF void set_PS(ID3DPixelShader* _ps, LPCSTR _n = nullptr);
+    // wrapper_selected skips the provenance lookup when the wrapper chose already.
+    ICF void set_PS(ID3DPixelShader* _ps, LPCSTR _n = nullptr, bool wrapper_selected = false);
 
     ICF void set_Vertices(ID3DVertexBuffer* _vb, u32 _vb_stride);
     ICF void set_Vertices_Forced(const u32 count, ID3DVertexBuffer* const* _vb, const u32* _vb_stride, const u32* iOffset);
@@ -305,6 +331,8 @@ public:
 
     IC void set_Scissor(Irect* rect = nullptr);
 
+    // Last set viewport, read by the R4 shadow-state harvest.
+    mutable D3D_VIEWPORT recordedViewport{};
     IC void SetViewport(const D3D_VIEWPORT& viewport) const;
 
     float o_hemi;
@@ -583,6 +611,9 @@ public:
             r4casters::seal(context_id, pCommandList);
 #endif
             HW.get_context(CHW::IMM_CTX_ID)->ExecuteCommandList(pCommandList, false);
+            // The immediate proof slot resets on submit.
+            vkproof::invalidate();
+            vkproof::invalidate(context_id); // the deferred context is reset by FinishCommandList(false)
 #if defined(RENDER) && defined(R_R4) && RENDER == R_R4
             // Notes the executed list after ExecuteCommandList.
             r4casters::executed(context_id, pCommandList);

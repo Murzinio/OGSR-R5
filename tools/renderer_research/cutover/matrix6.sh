@@ -22,7 +22,8 @@ cd D:/N8M2 || exit 1
 source D:/N8M2/retry.sh
 WIN=$(cygpath -w "$C")
 SYM="$WIN;srv*D:\\N8M2\\sym*https://msdl.microsoft.com/download/symbols"
-BG='-bg_window'
+# -r5_diag: the engine ignores the audit, digest and injection switches without it.
+BG='-bg_window -r5_diag'
 N="$BG -r5_native_only -r5_native -level_live -level_live_no_import"
 NUI="$N -n7_interactive -level_grade_present -level_materials -level_surface -level_foliage -level_atmosphere -level_rigid -level_skin -level_light_inputs -level_hands -level_deferred -level_sun -level_fx -level_ui"
 AUD='-r5_audit'

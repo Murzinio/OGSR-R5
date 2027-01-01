@@ -80,12 +80,12 @@ $baseline = Get-Content 'E:/Build/r4-p3-freeze-8a0cc05c7-0/LN64/run.json' -Raw |
 if ($profileHash -ne $baseline.profile_sha256 -or $saveHash -ne $baseline.save_sha256 -or $replayHash -ne $(if ($Moving) { $imrPinned } else { $baseline.imr_sha256 })) { throw 'Unexpected stationary inputs' }
 if ((Get-PSDrive D).Free -lt 20GB -or (Get-PSDrive E).Free -lt 20GB) { throw 'Insufficient capture reserve' }
 [IO.Directory]::CreateDirectory($outPath) | Out-Null
-$arguments = '-r4_stationary -r4_snapshot -r4_freeze -r4_draw_capture -r4_draw_offset 64 -immersion_replay immersion_replay\r4_static.imr -start server(test/single/alife/load) client(localhost)'
+$arguments = '-r5_diag -r4_stationary -r4_snapshot -r4_freeze -r4_draw_capture -r4_draw_offset 64 -immersion_replay immersion_replay\r4_static.imr -start server(test/single/alife/load) client(localhost)'
 $captureOrdinal = if ($Moving) { $Ordinal } else { 0 }
 if ($Moving) {
     # -LensTrace is retired: the engine no longer accepts -r4_lens_trace (removed with the
     # PiP scopes), so the launch never adds it. Historical run.json records keep the field.
-    $arguments = '-r4_stationary -r4_snapshot -r4_freeze -r4_freeze_motion' +
+    $arguments = '-r5_diag -r4_stationary -r4_snapshot -r4_freeze -r4_freeze_motion' +
         " -r4_draw_capture -r4_draw_offset $Offset -immersion_replay immersion_replay\r5_motion.imr -start server(test/single/alife/load) client(localhost)"
 }
 if ($Light) {

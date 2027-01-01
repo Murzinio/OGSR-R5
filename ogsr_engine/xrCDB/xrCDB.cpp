@@ -43,7 +43,6 @@ void MODEL::build_internal(const Fvector* V, const size_t Vcnt, const TRI* T, co
         bc(verts, Vcnt, tris, Tcnt, bcp);
 
     // Release data pointers
-    status = S_BUILD;
     MeshInterface* mif = xr_new<MeshInterface>();
     mif->SetNbTriangles(tris_count);
     mif->SetNbVertices(verts_count);

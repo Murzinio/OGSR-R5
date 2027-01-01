@@ -62,6 +62,7 @@
 
 #include "level_recover_bridge.h"
 #include "../../Include/level_peaks.h"
+#include "../../Include/level_backend.h"
 #include "../../Include/level_meadow.h"
 #include "../xrRender/FBasicVisual.h"
 #include "../xrRender/FLOD.h"
@@ -98,7 +99,10 @@ inline void rejectRow(uint32_t dev, uint32_t play, bool pip, const char* vsn,
         Msg("LEVELMEADOWREJECT %u %u %s %.64s %.64s %u %s", dev, play, pip ? "pip" : "main",
         vsn != nullptr ? vsn : "null", psn != nullptr ? psn : "null", item,
         reason != nullptr ? reason : "unknown");
-    level_live_bridge::refuseView("meadow_harvest_failed");
+    if (level_backend::vulkan())
+        level_live_bridge::fail("meadow_harvest_failed");
+    else
+        level_live_bridge::refuseView("meadow_harvest_failed");
 }
 
 namespace detail
@@ -337,10 +341,15 @@ inline bool buildLods(const R_dsgraph_structure& dsgraph, level_meadow::Stream& 
             if (P.pVisual == nullptr)
                 continue;
             // R4 draws nothing for it either, so no omission row.
-            if (!level_meadow::lodDraws(P.ssa))
+            if (!level_backend::vulkan() && !level_meadow::lodDraws(P.ssa))
             {
                 ++skipped;
                 continue;
+            }
+            if (level_backend::vulkan() && !std::isfinite(P.ssa))
+            {
+                rejectRow(dev, play, pip, nullptr, nullptr, ordinal, "bad_ssa");
+                return false;
             }
             if (P.pVisual->shader._get() == nullptr)
             {
@@ -504,7 +513,7 @@ inline void harvest(R_dsgraph_structure& dsgraph, level_live_bridge::SunInput& o
         level_grass_bridge::threw() = false;
         if (!level_grass_bridge::harvest(details, pip, out.stream.wind.image, out.meadow))
         {
-            if (level_grass_bridge::threw())
+            if (level_grass_bridge::threw() || level_backend::vulkan())
                 failRow("meadow_grass_rejected");
             else
                 level_live_bridge::refuseView("meadow_harvest_failed");

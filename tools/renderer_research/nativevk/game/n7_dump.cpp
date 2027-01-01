@@ -1,24 +1,27 @@
 // Writes the composed N7 HLSL units of the imported level_*_shader.h headers, so
 // compile_n7.py feeds dxc the same bytes the headers give a C++ host.
+// n7_hlsl/ holds Vulkan's text of the headers where DX12's text in ogsr_engine/Include
+// differs (DX12's shader pack and Vulkan's manifest are pinned to different text).
 
+#include "level_rules.h"
 #include "level_shadow_shader.h"
 #include "level_shadow_tree_shader.h"
 #include "level_shadow_model_shader.h"
 #include "level_gbuffer_shader.h"
-#include "level_deferred_shader.h"
+#include "n7_hlsl/level_deferred_shader.h"
 #include "level_weather_shader.h"
-#include "level_surface_shader.h"
-#include "level_model_shader.h"
-#include "level_rigid_shader.h"
-#include "level_skin_shader.h"
+#include "n7_hlsl/level_surface_shader.h"
+#include "n7_hlsl/level_model_shader.h"
+#include "n7_hlsl/level_rigid_shader.h"
+#include "n7_hlsl/level_skin_shader.h"
 #include "level_model_pn_shader.h"
-#include "level_wallmark_shader.h"
+#include "n7_hlsl/level_wallmark_shader.h"
 #include "level_meadow_shader.h"
-#include "level_water_shader.h"
-#include "level_emissive_shader.h"
-#include "level_particle_shader.h"
+#include "n7_hlsl/level_water_shader.h"
+#include "n7_hlsl/level_emissive_shader.h"
+#include "n7_hlsl/level_particle_shader.h"
 #include "level_forward_shader.h"
-#include "level_transparent_shader.h"
+#include "n7_hlsl/level_transparent_shader.h"
 #include "level_distortion_shader.h"
 #include "level_flare_shader.h"
 #include "level_post_shader.h"
@@ -26,8 +29,8 @@
 #include "level_post_dof_shader.h"
 #include "level_post_pp_shader.h"
 #include "level_post_shafts_shader.h"
-#include "level_post_bloom_shader.h"
-#include "level_display_shader.h"
+#include "n7_hlsl/level_post_bloom_shader.h"
+#include "n7_hlsl/level_display_shader.h"
 
 #include <fstream>
 #include <string>
@@ -35,6 +38,7 @@
 // Writes one .hlsl unit per embedded header into the output directory.
 // Exit 2 on a missing directory argument, 1 on a write failure, else 0.
 int main(int argc, char** argv) {
+    level_rules::select(true); // Vulkan's rules; this tree starts with DX12's
     if (argc != 2) return 2;
     const std::string g = std::string(level_gbuffer::source) + "\n";
     const auto put = [&](const char* name, const std::string& text) {

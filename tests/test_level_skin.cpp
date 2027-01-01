@@ -8,6 +8,15 @@
 #if R5T_DX12
 #include "../ogsr_engine/Include/level_object_velocity_shader.h"
 #endif
+#if R5T_VULKAN
+// Vulkan's shader text has the same names as DX12's above, so it is read into its own namespace.
+namespace vk_text {
+namespace level_skin {
+using namespace ::level_skin;
+}
+#include "../tools/renderer_research/nativevk/game/n7_hlsl/level_skin_shader.h"
+} // namespace vk_text
+#endif
 
 #include <d3dcompiler.h>
 #include <d3d11shader.h>
@@ -2559,6 +2568,150 @@ TEST(LevelSkin, PnHandsVelocityStagesShareDeferredGeometry) // The PN/hands velo
 {
     using Microsoft::WRL::ComPtr;
     const std::string source = level_skin::pnVelocitySource();
+    constexpr UINT flags = D3DCOMPILE_ENABLE_STRICTNESS | D3DCOMPILE_OPTIMIZATION_LEVEL3;
+    const auto reflect = [&](const char* entry, const char* profile) {
+        ComPtr<ID3DBlob> code, errors;
+        const HRESULT compiled = D3DCompile(source.data(), source.size(), "level_skin_pn_velocity",
+            nullptr, nullptr, entry, profile, flags, 0, &code, &errors);
+        if (FAILED(compiled))
+            mini::Fail(__FILE__, __LINE__, errors ? static_cast<const char*>(errors->GetBufferPointer()) :
+                "D3DCompile failed");
+        ComPtr<ID3D11ShaderReflection> reflection;
+        if (SUCCEEDED(compiled))
+            CHECK(SUCCEEDED(D3DReflect(code->GetBufferPointer(), code->GetBufferSize(),
+                IID_PPV_ARGS(reflection.GetAddressOf()))));
+        return reflection;
+    };
+    const auto vs = reflect("VSDeferred", "vs_5_0");
+    const auto hs = reflect("HSModel", "hs_5_0");
+    const auto ds = reflect("DSModel", "ds_5_0");
+    const auto ps = reflect("PSPnVelocity", "ps_5_0");
+    if (!vs || !hs || !ds || !ps)
+        return;
+
+    D3D11_SHADER_VARIABLE_DESC previous{};
+    CHECK(SUCCEEDED(vs->GetConstantBufferByName("LevelSkinConstants")
+        ->GetVariableByName("prevHudVp")->GetDesc(&previous)));
+    CHECK_EQ(previous.StartOffset, offsetof(level_skin::PnVelocityConstants, previousVp));
+    CHECK_EQ(previous.Size, sizeof(level_skin::PnVelocityConstants::previousVp));
+
+    for (auto* stage : {hs.Get(), ds.Get()})
+    {
+        D3D11_SHADER_INPUT_BIND_DESC pn{};
+        CHECK(SUCCEEDED(stage->GetResourceBindingDescByName("LevelModelPN", &pn)));
+        CHECK_EQ(pn.BindPoint, 3u);
+        D3D11_SHADER_DESC desc{};
+        CHECK(SUCCEEDED(stage->GetDesc(&desc)));
+        CHECK_EQ(desc.BoundResources, 1u);
+    }
+
+    D3D11_SHADER_DESC desc{};
+    CHECK(SUCCEEDED(ps->GetDesc(&desc)));
+    CHECK_EQ(desc.BoundResources, 0u);
+    CHECK_EQ(desc.OutputParameters, 1u);
+    D3D11_SIGNATURE_PARAMETER_DESC target{};
+    CHECK(SUCCEEDED(ps->GetOutputParameterDesc(0, &target)));
+    CHECK_EQ(target.SystemValueType, D3D_NAME_TARGET);
+    CHECK_EQ(target.Mask, 3u);
+}
+#endif
+
+// Vulkan's form of the cases above that expect other values under its rules (combine-vulkan).
+#if R5T_VULKAN
+VK_TEST(LevelSkin, Residual2WFirstVulkan) // A 2W residual lands in the first slot quantized to 128/255.
+{
+    // 2W = [1 - q(w), q(w)]: the residual comes first, the quantized source
+    // weight second.
+    const auto mesh = MakeMesh(2u, 1u, 4u, {0.5f}, 3u);
+    const Vertex& v = mesh->vb[0];
+    const float q = Quantize(0.5f);
+    CHECK_EQ(q, static_cast<float>(128) / 255.0f);
+    CHECK_NEAR(v.weights[0], 1.0f - q, 1e-7);
+    CHECK_NEAR(v.weights[1], q, 1e-7);
+    CHECK(v.weights[0] < v.weights[1]);
+    CHECK_EQ(v.weights[2], 0.0f);
+    CHECK_EQ(v.weights[3], 0.0f);
+    CHECK_NEAR(static_cast<double>(v.weights[0]) + static_cast<double>(v.weights[1]), 1.0, 1e-5);
+
+    Draw d = MakeDrawOn(mesh, 1u, 2u, "mat", 3u, 0u, 3u, 4u, 1.0f, 1.0f, false);
+    CHECK(level_skin::validate(MakeStream(1u, {d}, true)));
+
+    // Two 0.9 sources on 3W leave a residual far below -1/255; R4 draws it.
+    const auto low = MakeMesh(3u, 1u, 4u, {0.9f, 0.9f}, 3u);
+    CHECK(low->vb[0].weights[2] < -1.0f / 255.0f - 1e-5f);
+    Draw lowDraw = MakeDrawOn(low, 1u, 2u, "mat", 3u, 0u, 3u, 4u, 1.0f, 1.0f, false);
+    CHECK(level_skin::validate(MakeStream(1u, {lowDraw}, true)));
+}
+
+VK_TEST(LevelSkin, ImmutableMeshTamperingVulkan) // Two draws share one immutable mesh; in-place tampering is caught for every draw by the stored hash, and restoring restores identity.
+{
+    // Two draws of one local visual share the immutable mesh.
+    const auto mesh = MakeMesh(2u, 2u, 4u, {0.5f}, 6u);
+    Draw a = MakeDrawOn(mesh, 1u, 2u, "mat", 3u, 0u, 6u, 4u, 1.0f, 1.0f, false);
+    Draw b = MakeDrawOn(mesh, 1u, 2u, "mat", 4u, 0u, 3u, 4u, 1.0f, 1.0f, false);
+    CHECK(level_skin::validate(MakeStream(1u, {a, b}, true)));
+
+    // Tampering behind the const pointer must be caught by the stored mesh
+    // hash for every draw that trusted the shared payload.
+    Mesh& runtime = *const_cast<Mesh*>(mesh.get());
+    const float original = runtime.vb[1].weights[0];
+    runtime.vb[1].weights[0] = 0.25f;
+    CHECK(!level_skin::validate(MakeStream(1u, {a}, true)));
+    CHECK(!level_skin::validate(MakeStream(1u, {b}, true)));
+
+    // Restoring the original payload restores the identity.
+    runtime.vb[1].weights[0] = original;
+    CHECK(level_skin::validate(MakeStream(1u, {a, b}, true)));
+
+    // Null geometry cannot be hashed and is rejected.
+    Draw nullGeometry = BaseDraw();
+    nullGeometry.geometry.reset();
+    CHECK(!level_skin::validate(MakeStream(1u, {nullGeometry}, true)));
+}
+
+VK_TEST(LevelSkin, GeometryWindowBoundsVulkan) // Empty, overrun, or unaligned windows and bad indices fail.
+{
+    // vertices must be 1..65536 and no larger than the mesh row count.
+    ExpectInvalidDraw([](Draw& d) { d.vertices = 0u; });
+    ExpectInvalidDraw([](Draw& d) { d.vertices = static_cast<uint32_t>(d.geometry->vb.size()) + 1u; });
+
+    // count must be a positive multiple of three that fits the index buffer.
+    ExpectInvalidDraw([](Draw& d) { d.count = 0u; });
+    ExpectInvalidDraw([](Draw& d) { d.count = 2u; });
+    ExpectInvalidDraw([](Draw& d) { d.first = 1u; });
+
+    // Every selected index must be below vertices.
+    Draw badIndex = BaseDraw();
+    MutateMesh(badIndex, [](Mesh& m) { m.ib[0] = 2; });
+    CHECK(!level_skin::validate(MakeStream(1u, {badIndex}, true)));
+
+    // A window inside a larger whole mesh is fine, even with extra rows.
+    const auto mesh = MakeMesh(2u, 4u, 4u, {0.5f}, 12u);
+    Draw window = MakeDrawOn(mesh, 1u, 2u, "mat", 3u, 3u, 6u, 4u, 1.0f, 1.0f, false);
+    CHECK(level_skin::validate(MakeStream(1u, {window}, true)));
+    Draw pastEnd = window;
+    pastEnd.first = 6u;
+    pastEnd.count = 9u;
+    CHECK(!level_skin::validate(MakeStream(1u, {pastEnd}, true)));
+
+    // Row/hash identity covers the whole mesh, not only the selected window:
+    // a row outside both windows is still hashed, so mutating it without
+    // re-hashing invalidates every draw of that mesh.
+    Draw whole = MakeDrawOn(mesh, 1u, 2u, "mat", 3u, 0u, 3u, 4u, 1.0f, 1.0f, false);
+    CHECK_EQ(whole.mesh, level_skin::meshHash(*mesh));
+    Mesh& behindWindow = *const_cast<Mesh*>(mesh.get());
+    behindWindow.vb[3].position[0] = 42.0f;
+    CHECK(!level_skin::validate(MakeStream(1u, {whole}, true)));
+    CHECK(!level_skin::validate(MakeStream(1u, {window}, true)));
+    behindWindow.vb[3].position[0] = 4.0f; // row 3 => position x = row + 1
+    CHECK(level_skin::validate(MakeStream(1u, {whole}, true)));
+    CHECK(level_skin::validate(MakeStream(1u, {window}, true)));
+}
+
+VK_TEST(LevelSkin, PnHandsVelocityStagesShareDeferredGeometryVulkan) // The PN/hands velocity stages share deferred geometry with no extra pixel-shader resources.
+{
+    using Microsoft::WRL::ComPtr;
+    const std::string source = vk_text::level_skin::pnVelocitySource();
     constexpr UINT flags = D3DCOMPILE_ENABLE_STRICTNESS | D3DCOMPILE_OPTIMIZATION_LEVEL3;
     const auto reflect = [&](const char* entry, const char* profile) {
         ComPtr<ID3DBlob> code, errors;

@@ -5,9 +5,11 @@
 
 #include "../../xr_3da/environment.h"
 #include "../../Layers/xrRender/ResourceManager.h"
+#include "../../Include/level_backend.h"
 #include "../xrRenderPC_R4/level_weather_images.h"
 
 #include "../../xr_3da/xr_efflensflare.h"
+
 
 //////////////////////////////////////////////////////////////////////////
 // half box def
@@ -301,12 +303,21 @@ void dxEnvironmentRender::OnDeviceDestroy()
 // no GPU access. Mirrors the exact words of RenderSky/RenderClouds (world
 // matrices, colour and wind words, cloud skip) with WVP from the R4 backend
 // chain wv.mul_43(Device.mView, world); wvp.mul(Device.mProject, wv); native
-// has no jitter. Sky images come from the real active mixer sky_r_textures
-// slots via G (never the small env cubes); clouds likewise from
-// clouds_r_textures. The two ambient environment cubes come from the real
-// active mixer sky_r_textures_env slots via G by logical name, independently
-// of sky, on every active view. Generation stays 0: the live-bridge caller
-// sets it from lighting and validates.
+// has no jitter. Two name sources:
+// DX12: sky images come from the real active mixer sky_r_textures slots via G
+// (never the small env cubes); clouds likewise from clouds_r_textures. The two
+// ambient environment cubes come from the real active mixer sky_r_textures_env
+// slots via G by logical name, independently of sky, on every active view.
+// Vulkan: never touches the descriptor-mixer render object (a LoadingMixer stub
+// there): sky, environment (small cubes) and cloud logical names come in mixer
+// slot order (A then B, exactly dxEnvDescriptorMixerRender::lerp) from the real
+// CEnvironment descriptor pair env.Current[0]/env.Current[1], and are resolved
+// from the VFS by level_weather_images::resolve.
+// Cloud geometry is read through the existing CEnvironment friendship, never
+// re-derived. Generation stays 0: the caller (level_live_bridge or
+// vk_weather_bridge) sets it from lighting and validates.
+// DX12 worker D (Muse Spark, Meta, T3 Code); Vulkan mirror by
+// mistral-large-4-0 (Mistral Vibe, T3 Code).
 bool dxEnvironmentRender::BuildWeatherStream(CEnvironment& env, level_weather::Stream& stream, std::string& error)
 {
     stream = level_weather::Stream{};
@@ -317,12 +328,30 @@ bool dxEnvironmentRender::BuildWeatherStream(CEnvironment& env, level_weather::S
         error = "null_environment";
         return false;
     }
-    if (!desc->m_pDescriptorMixer)
+    const bool vulkan = level_backend::vulkan();
+    dxEnvDescriptorMixerRender* mixRen = nullptr;
+    // The live descriptor pair behind the mixer, in mixer slot order.
+    const CEnvDescriptor* pair[2] = {env.Current[0], env.Current[1]};
+    if (vulkan)
     {
-        error = "null_mixer";
-        return false;
+        for (const CEnvDescriptor* d : pair)
+        {
+            if (!d)
+            {
+                error = "null_descriptor_pair";
+                return false;
+            }
+        }
     }
-    dxEnvDescriptorMixerRender& mixRen = *smart_cast<dxEnvDescriptorMixerRender*>(&*desc->m_pDescriptorMixer);
+    else
+    {
+        if (!desc->m_pDescriptorMixer)
+        {
+            error = "null_mixer";
+            return false;
+        }
+        mixRen = smart_cast<dxEnvDescriptorMixerRender*>(&*desc->m_pDescriptorMixer);
+    }
 
     // Sky world: same local matrix as RenderSky, without touching its static
     // per-pass history (no draw behavior change).
@@ -343,26 +372,32 @@ bool dxEnvironmentRender::BuildWeatherStream(CEnvironment& env, level_weather::S
     std::memcpy(sky.wvp, &wvp, sizeof(sky.wvp));
     sky.color = skyColor;
 
-    if (mixRen.sky_r_textures.size() != 2)
+    if (!vulkan && mixRen->sky_r_textures.size() != 2)
     {
         error = "sky_slot_count";
         return false;
     }
     for (u32 i = 0; i < 2; ++i)
     {
-        const ref_texture& slot = mixRen.sky_r_textures[i].second;
-        if (slot == nullptr)
+        const char* name = nullptr;
+        if (vulkan)
+            name = pair[i]->sky_texture_name.c_str();
+        else
         {
-            error = "sky_texture_null";
-            return false;
+            const ref_texture& slot = mixRen->sky_r_textures[i].second;
+            if (slot == nullptr)
+            {
+                error = "sky_texture_null";
+                return false;
+            }
+            name = slot->GetName();
         }
-        const char* name = slot->GetName();
         if (!name || !*name)
         {
             error = "sky_texture_name_empty";
             return false;
         }
-        auto image = level_weather_images::resolveSlot(i, name, true);
+        auto image = vulkan ? level_weather_images::resolve(name, true) : level_weather_images::resolveSlot(i, name, true);
         if (!image)
         {
             error = "sky_image_resolve_failed";
@@ -388,26 +423,32 @@ bool dxEnvironmentRender::BuildWeatherStream(CEnvironment& env, level_weather::S
     // sky by logical name only - never inferred from the sky slots and never
     // surface_get. Present with or without clouds, hence before the
     // no-clouds return.
-    if (mixRen.sky_r_textures_env.size() != 2)
+    if (!vulkan && mixRen->sky_r_textures_env.size() != 2)
     {
         error = "env_slot_count";
         return false;
     }
     for (u32 i = 0; i < 2; ++i)
     {
-        const ref_texture& slot = mixRen.sky_r_textures_env[i].second;
-        if (slot == nullptr)
+        const char* name = nullptr;
+        if (vulkan)
+            name = pair[i]->sky_texture_env_name.c_str();
+        else
         {
-            error = "env_texture_null";
-            return false;
+            const ref_texture& slot = mixRen->sky_r_textures_env[i].second;
+            if (slot == nullptr)
+            {
+                error = "env_texture_null";
+                return false;
+            }
+            name = slot->GetName();
         }
-        const char* name = slot->GetName();
         if (!name || !*name)
         {
             error = "env_texture_name_empty";
             return false;
         }
-        auto image = level_weather_images::resolveSlot(2 + i, name, true);
+        auto image = vulkan ? level_weather_images::resolve(name, true) : level_weather_images::resolveSlot(2 + i, name, true);
         if (!image)
         {
             error = "env_image_resolve_failed";
@@ -448,7 +489,7 @@ bool dxEnvironmentRender::BuildWeatherStream(CEnvironment& env, level_weather::S
     std::memcpy(dome.wvp, &cwvp, sizeof(dome.wvp));
     dome.color = C1;
 
-    if (mixRen.clouds_r_textures.size() != 2)
+    if (!vulkan && mixRen->clouds_r_textures.size() != 2)
     {
         error = "cloud_slot_count";
         return false;
@@ -456,13 +497,19 @@ bool dxEnvironmentRender::BuildWeatherStream(CEnvironment& env, level_weather::S
     const char* cloudNames[2]{};
     for (u32 i = 0; i < 2; ++i)
     {
-        const ref_texture& slot = mixRen.clouds_r_textures[i].second;
-        if (slot == nullptr)
+        const char* name = nullptr;
+        if (vulkan)
+            name = pair[i]->clouds_texture_name.c_str();
+        else
         {
-            error = "cloud_texture_null";
-            return false;
+            const ref_texture& slot = mixRen->clouds_r_textures[i].second;
+            if (slot == nullptr)
+            {
+                error = "cloud_texture_null";
+                return false;
+            }
+            name = slot->GetName();
         }
-        const char* name = slot->GetName();
         if (!name || !*name)
         {
             error = "cloud_texture_name_empty";
@@ -470,14 +517,30 @@ bool dxEnvironmentRender::BuildWeatherStream(CEnvironment& env, level_weather::S
         }
         cloudNames[i] = name;
     }
-    bool cloudsOff = false;
-    if (!level_weather_images::resolveClouds(cloudNames, dome.images, cloudsOff))
+    if (vulkan)
     {
-        error = "cloud_image_resolve_failed";
-        return false;
+        for (u32 i = 0; i < 2; ++i)
+        {
+            auto image = level_weather_images::resolve(cloudNames[i], false);
+            if (!image)
+            {
+                error = "cloud_image_resolve_failed";
+                return false;
+            }
+            dome.images[i] = std::move(image);
+        }
     }
-    if (cloudsOff)
-        return true; // no room for the first pair: draw the sky without clouds
+    else
+    {
+        bool cloudsOff = false;
+        if (!level_weather_images::resolveClouds(cloudNames, dome.images, cloudsOff))
+        {
+            error = "cloud_image_resolve_failed";
+            return false;
+        }
+        if (cloudsOff)
+            return true; // no room for the first pair: draw the sky without clouds
+    }
 
     // Friend access: CEnvironment names dxEnvironmentRender a friend, so the
     // live cloud geometry is read directly, never re-derived or re-uploaded.

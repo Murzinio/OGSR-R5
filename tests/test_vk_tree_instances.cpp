@@ -211,7 +211,7 @@ bool decodeTrees(const Fixture& fx, const Level& L, std::vector<TreeInstance>& o
 } // namespace
 
 // ST and PM visuals decode dense in chunk order; non-trees decode to all-zero entries and the output is replaced, not appended.
-TEST(VkTreeInstances, DecodesDenseStAndPm) {
+VK_TEST(VkTreeInstances, DecodesDenseStAndPm) {
     Fixture fx;
     Level L;
     std::string err;
@@ -231,7 +231,7 @@ TEST(VkTreeInstances, DecodesDenseStAndPm) {
 }
 
 // Columns map with scale 1/2048 and scale/bias follow the FTreeVisual.cpp:100-110 law (halve, then 1.5 * 1.3333).
-TEST(VkTreeInstances, MapsMatrixColumnsAndScaleBiasOrder) {
+VK_TEST(VkTreeInstances, MapsMatrixColumnsAndScaleBiasOrder) {
     Fixture fx;
     for (int i = 0; i < 26; ++i) fx.visuals[1].tree[i] = static_cast<float>(i) + 0.25f;
     fx.visuals[2].tree[19] = 0.75f;
@@ -262,7 +262,7 @@ TEST(VkTreeInstances, MapsMatrixColumnsAndScaleBiasOrder) {
 }
 
 // With no tree visuals every entry is dense and all-zero.
-TEST(VkTreeInstances, NonTreeVisualsHaveDenseZeroEntries) {
+VK_TEST(VkTreeInstances, NonTreeVisualsHaveDenseZeroEntries) {
     Fixture fx;
     for (VisSpec& v : fx.visuals) {
         v.type = 0;
@@ -279,7 +279,7 @@ TEST(VkTreeInstances, NonTreeVisualsHaveDenseZeroEntries) {
 }
 
 // ST and PM visuals without TREEDEF2 fail with a non-empty error and empty output.
-TEST(VkTreeInstances, RejectsMissingTreeInfoForBothTreeTypes) {
+VK_TEST(VkTreeInstances, RejectsMissingTreeInfoForBothTreeTypes) {
     Fixture base;
     Level L;
     std::string err;
@@ -295,7 +295,7 @@ TEST(VkTreeInstances, RejectsMissingTreeInfoForBothTreeTypes) {
 }
 
 // Two TREEDEF2 chunks on one tree visual fail with empty output.
-TEST(VkTreeInstances, RejectsDuplicateTreeInfo) {
+VK_TEST(VkTreeInstances, RejectsDuplicateTreeInfo) {
     Fixture base;
     Level L;
     std::string err;
@@ -310,7 +310,7 @@ TEST(VkTreeInstances, RejectsDuplicateTreeInfo) {
 }
 
 // TREEDEF2 sizes 0, 1, 103, 105, 108 and 208 (104 expected) all fail with empty output.
-TEST(VkTreeInstances, RejectsEveryWrongTreeInfoSize) {
+VK_TEST(VkTreeInstances, RejectsEveryWrongTreeInfoSize) {
     Fixture base;
     Level L;
     std::string err;
@@ -325,7 +325,7 @@ TEST(VkTreeInstances, RejectsEveryWrongTreeInfoSize) {
 }
 
 // NaN or infinity in any of the 26 tree floats fails with empty output.
-TEST(VkTreeInstances, RejectsNonFiniteAnyTreeInfoFloat) {
+VK_TEST(VkTreeInstances, RejectsNonFiniteAnyTreeInfoFloat) {
     Fixture base;
     Level L;
     std::string err;
@@ -343,7 +343,7 @@ TEST(VkTreeInstances, RejectsNonFiniteAnyTreeInfoFloat) {
 }
 
 // float-max inputs still produce finite outputs: the scale law cannot overflow.
-TEST(VkTreeInstances, FiniteLargeValuesStillProduceFiniteOutput) {
+VK_TEST(VkTreeInstances, FiniteLargeValuesStillProduceFiniteOutput) {
     Fixture fx;
     for (float& f : fx.visuals[1].tree) f = std::numeric_limits<float>::max();
     Level L;
@@ -355,7 +355,7 @@ TEST(VkTreeInstances, FiniteLargeValuesStillProduceFiniteOutput) {
 }
 
 // Five chunks against four retained visuals (and vice versa) fail with empty output.
-TEST(VkTreeInstances, RejectsVisualCountMismatch) {
+VK_TEST(VkTreeInstances, RejectsVisualCountMismatch) {
     Fixture base;
     Level L;
     std::string err;
@@ -377,7 +377,7 @@ TEST(VkTreeInstances, RejectsVisualCountMismatch) {
 }
 
 // Duplicate chunk id, out-of-range id and a retained visual whose id changed all fail with empty output.
-TEST(VkTreeInstances, RejectsVisualIdMismatch) {
+VK_TEST(VkTreeInstances, RejectsVisualIdMismatch) {
     Fixture base;
     Level L;
     std::string err;
@@ -406,7 +406,7 @@ TEST(VkTreeInstances, RejectsVisualIdMismatch) {
 }
 
 // A changed visual type or shader against the retained level fails with empty output.
-TEST(VkTreeInstances, RejectsTypeAndShaderMismatchWithRetainedLevel) {
+VK_TEST(VkTreeInstances, RejectsTypeAndShaderMismatchWithRetainedLevel) {
     Fixture base;
     Level L;
     std::string err;
@@ -428,7 +428,7 @@ TEST(VkTreeInstances, RejectsTypeAndShaderMismatchWithRetainedLevel) {
 }
 
 // Empty, visual-less, trailing-byte and truncated levels all fail with empty output.
-TEST(VkTreeInstances, RejectsMalformedLevelContainer) {
+VK_TEST(VkTreeInstances, RejectsMalformedLevelContainer) {
     Fixture base;
     Level L;
     std::string err;
@@ -463,7 +463,7 @@ TEST(VkTreeInstances, RejectsMalformedLevelContainer) {
 }
 
 // Malformed-looking TREEDEF2 on non-tree visuals is ignored: the engine only reads it for ST/PM.
-TEST(VkTreeInstances, IgnoresTreeChunksOnNonTreeVisuals) {
+VK_TEST(VkTreeInstances, IgnoresTreeChunksOnNonTreeVisuals) {
     Fixture base;
     Level L;
     std::string err;
@@ -484,7 +484,7 @@ TEST(VkTreeInstances, IgnoresTreeChunksOnNonTreeVisuals) {
 }
 
 // A failed decode clears a previously non-empty output and names OGF_TREEDEF2 in the error.
-TEST(VkTreeInstances, FailureClearsPreviouslyNonEmptyOutput) {
+VK_TEST(VkTreeInstances, FailureClearsPreviouslyNonEmptyOutput) {
     Fixture base;
     Level L;
     std::string err;
