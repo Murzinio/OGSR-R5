@@ -232,6 +232,21 @@ public:
             list->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
             DrawState state;
             state.begin(drawSetup(level_draw_setup::kDelta), split);
+            const bool sharePose = drawSetup(level_draw_setup::kPose);
+            if (sharePose)
+            {
+                // The longest pose of each skeleton first, so that its other submeshes bind it.
+                const auto bones = [](const level_shadow_model::Draw& draw) -> std::size_t {
+                    return draw.palette.size();
+                };
+                for (const std::size_t i : level_pose_share::longest(draws, 0, draws.size(), bones))
+                {
+                    UploadSlice written{};
+                    hr = pose(arena, draws[i], written);
+                    if (FAILED(hr))
+                        return hr;
+                }
+            }
 
             for (const level_shadow_model::Draw& draw : draws)
             {
@@ -256,18 +271,27 @@ public:
                 // palette upload. Rigid draws bind no b1 at all.
                 if (entry.influences != 0)
                 {
-                    const std::uint64_t palBytes =
-                        static_cast<std::uint64_t>(draw.palette.size()) * 48ULL;
                     UploadSlice staged{};
-                    hr = arena->upload(kPaletteBytes, 256, staged);
-                    if (FAILED(hr))
-                        return hr;
-                    if (staged.cpu == nullptr)
-                        return R5_UNEXPECTED;
-                    std::memcpy(staged.cpu, draw.palette.data(),
-                        static_cast<std::size_t>(palBytes));
-                    std::memset(staged.cpu + static_cast<std::size_t>(palBytes), 0,
-                        static_cast<std::size_t>(kPaletteBytes - palBytes));
+                    if (sharePose && !draw.palette.empty())
+                    {
+                        hr = pose(arena, draw, staged);
+                        if (FAILED(hr))
+                            return hr;
+                    }
+                    else
+                    {
+                        const std::uint64_t palBytes =
+                            static_cast<std::uint64_t>(draw.palette.size()) * 48ULL;
+                        hr = arena->upload(kPaletteBytes, 256, staged);
+                        if (FAILED(hr))
+                            return hr;
+                        if (staged.cpu == nullptr)
+                            return R5_UNEXPECTED;
+                        std::memcpy(staged.cpu, draw.palette.data(),
+                            static_cast<std::size_t>(palBytes));
+                        std::memset(staged.cpu + static_cast<std::size_t>(palBytes), 0,
+                            static_cast<std::size_t>(kPaletteBytes - palBytes));
+                    }
                     list->SetGraphicsRootConstantBufferView(
                         ShadowModelPipeline::kRootPalette, staged.gpu);
                 }
@@ -364,6 +388,14 @@ public:
     }
 
 private:
+    // The block of one draw's current pose, shared with the camera draws of the frame.
+    static HRESULT pose(FrameArena* arena, const level_shadow_model::Draw& draw, UploadSlice& out)
+    {
+        static_assert(FrameArena::kPoseBlock == kPaletteBytes, "one b1 block");
+        return arena->pose(level_pose_share::skeleton(draw.object, draw.model), draw.palette.data(),
+            nullptr, draw.palette.size() * sizeof(level_skin::Bone), out);
+    }
+
     // Returns the resident slot for one immutable mesh, uploading its
     // whole VB and IB on first registration. Runs inside record's guard;
     // allocation failures propagate to its catch clauses.

@@ -24,7 +24,8 @@ inline void latchDrawSetup() noexcept
 {
     static const unsigned offByLine = (r5_diag_gate::has("-r5_no_draw_prepare") ? level_draw_setup::kPrepared : 0u) |
         (r5_diag_gate::has("-r5_no_draw_delta") ? level_draw_setup::kDelta : 0u) |
-        (r5_diag_gate::has("-r5_no_shadow_constants") ? level_draw_setup::kCasters : 0u);
+        (r5_diag_gate::has("-r5_no_shadow_constants") ? level_draw_setup::kCasters : 0u) |
+        (r5_diag_gate::has("-r5_no_pose_share") ? level_draw_setup::kPose : 0u);
     static const bool cycle = r5_diag_gate::has("-r5_draw_setup_cycle");
     unsigned mask = ~0u;
     if (cycle)
@@ -44,6 +45,7 @@ inline void latchDrawSetup() noexcept
 // What the draws of one run left on the command list, so that the next one sets only what differs.
 // With the delta path off every call goes to the list, in the same order.
 // Only valid while nothing else records on the list: begin() at the start of each run.
+// List is ID3D12GraphicsCommandList; the unit tests pass one that notes the calls.
 class DrawState
 {
 public:
@@ -68,7 +70,8 @@ public:
     }
 
     // The 17 words of a shadow caster at root parameter 0: the matrix, then the alpha threshold.
-    void casterConstants(ID3D12GraphicsCommandList* list, const std::uint32_t (&words)[17]) noexcept
+    template <class List>
+    void casterConstants(List* list, const std::uint32_t (&words)[17]) noexcept
     {
         if (!split_)
         {
@@ -89,7 +92,8 @@ public:
         }
     }
 
-    void root(ID3D12GraphicsCommandList* list, ID3D12RootSignature* root) noexcept
+    template <class List>
+    void root(List* list, ID3D12RootSignature* root) noexcept
     {
         if (delta_ && root_ == root)
             return;
@@ -98,7 +102,8 @@ public:
         forgetRootArguments();
     }
 
-    void pipeline(ID3D12GraphicsCommandList* list, ID3D12PipelineState* pso) noexcept
+    template <class List>
+    void pipeline(List* list, ID3D12PipelineState* pso) noexcept
     {
         if (delta_ && pso_ == pso)
             return;
@@ -106,7 +111,8 @@ public:
         pso_ = pso;
     }
 
-    void table(ID3D12GraphicsCommandList* list, UINT parameter, D3D12_GPU_DESCRIPTOR_HANDLE handle) noexcept
+    template <class List>
+    void table(List* list, UINT parameter, D3D12_GPU_DESCRIPTOR_HANDLE handle) noexcept
     {
         if (delta_ && parameter < kTables)
         {
@@ -118,7 +124,8 @@ public:
     }
 
     // Root constants from offset 0, at most kWords of them.
-    void constants(ID3D12GraphicsCommandList* list, UINT parameter, UINT count, const void* data) noexcept
+    template <class List>
+    void constants(List* list, UINT parameter, UINT count, const void* data) noexcept
     {
         if (delta_ && count <= kWords)
         {
@@ -136,7 +143,8 @@ public:
     }
 
     // Slots 0 and, with count 2, 1.
-    void vertexBuffers(ID3D12GraphicsCommandList* list, UINT count, const D3D12_VERTEX_BUFFER_VIEW* views) noexcept
+    template <class List>
+    void vertexBuffers(List* list, UINT count, const D3D12_VERTEX_BUFFER_VIEW* views) noexcept
     {
         if (delta_)
         {
@@ -149,7 +157,8 @@ public:
         list->IASetVertexBuffers(0, count, views);
     }
 
-    void indexBuffer(ID3D12GraphicsCommandList* list, const D3D12_INDEX_BUFFER_VIEW& view) noexcept
+    template <class List>
+    void indexBuffer(List* list, const D3D12_INDEX_BUFFER_VIEW& view) noexcept
     {
         if (delta_)
         {

@@ -124,6 +124,7 @@
 #include "../../Include/level_skin.h"
 #include "../../Include/level_skin_shader.h"
 #include "r5_native_arena.h"
+#include "r5_native_draw_setup.h"
 #include "r5_native_pipeline.h"
 #include "r5_native_model_bind.h"
 #include "r5_native_shader.h"
@@ -565,13 +566,8 @@ public:
                 constantsUpload);
             if (FAILED(hr))
                 return hr;
-            level_skin::Palettes palettes{};
-            std::memcpy(palettes.current, draw.palette.data(),
-                boneCount * sizeof(level_skin::Bone));
-            std::memcpy(palettes.previous, draw.previousPalette.data(),
-                boneCount * sizeof(level_skin::Bone));
             UploadSlice paletteUpload{};
-            hr = arena->constantsShared(&palettes, sizeof palettes, paletteUpload);
+            hr = palettes(arena, draw, paletteUpload);
             if (FAILED(hr))
                 return hr;
             list->SetGraphicsRootConstantBufferView(0, constantsUpload.gpu);
@@ -781,6 +777,52 @@ private:
         return S_OK;
     }
 
+    static_assert(sizeof(level_skin::Palettes) == 2 * FrameArena::kPoseBlock,
+        "the history rows follow the current block at kPoseBlock");
+
+    // The b1 block of one draw: both palettes, validated to hold the same 1..128 bones.
+    static HRESULT palettes(FrameArena* arena, const level_skin::Draw& draw, UploadSlice& out)
+    {
+        const std::size_t size = draw.palette.size() * sizeof(level_skin::Bone);
+        if (drawSetup(level_draw_setup::kPose))
+        {
+            return arena->pose(level_pose_share::skeleton(draw.object, draw.model), draw.palette.data(),
+                draw.previousPalette.data(), size, out);
+        }
+        level_skin::Palettes both{};
+        std::memcpy(both.current, draw.palette.data(), size);
+        std::memcpy(both.previous, draw.previousPalette.data(), size);
+        return arena->constantsShared(&both, sizeof both, out);
+    }
+
+    // Writes every skeleton's longest pose of the range first, so that its other submeshes bind it.
+    // A draw that the loop would reject is left to the loop.
+    static HRESULT primePoses(FrameArena* arena, const level_skin::Stream& stream, std::size_t first,
+        std::size_t end)
+    {
+        if (!drawSetup(level_draw_setup::kPose))
+            return S_OK;
+        try
+        {
+            const auto bones = [](const level_skin::Draw& draw) -> std::size_t {
+                const std::size_t count = draw.palette.size();
+                return count <= kMaxBones && draw.previousPalette.size() == count ? count : 0;
+            };
+            for (const std::size_t i : level_pose_share::longest(stream.draws, first, end, bones))
+            {
+                UploadSlice written{};
+                const HRESULT hr = palettes(arena, stream.draws[i], written);
+                if (FAILED(hr))
+                    return hr;
+            }
+        }
+        catch (...)
+        {
+            return E_OUTOFMEMORY;
+        }
+        return S_OK;
+    }
+
     // Records a contiguous draw range and requires the existing receipt length to match its starting ordinal.
     HRESULT recordImpl(ID3D12Device* device, ID3D12GraphicsCommandList* list,
         FrameArena* arena, const float viewProjection[16],
@@ -871,6 +913,9 @@ private:
         // here. The cache still verifies every lookup with a full
         // payload byte compare, so a hash match can never alias a
         // different payload.
+        hr = primePoses(arena, stream, first, end);
+        if (FAILED(hr))
+            return hr;
         std::uint32_t cursor = first;
         for (; cursor < end && cursor < stream.draws.size(); ++cursor)
         {
@@ -1158,15 +1203,10 @@ private:
             hr = arena->constants(&constants, sizeof constants,
                 constantsUpload);
         }
-        level_skin::Palettes palettes{};
-        std::memcpy(palettes.current, draw.palette.data(),
-            boneCount * sizeof(level_skin::Bone));
-        std::memcpy(palettes.previous, draw.previousPalette.data(),
-            boneCount * sizeof(level_skin::Bone));
         if (FAILED(hr))
             return hr;
         UploadSlice paletteUpload{};
-        hr = arena->constantsShared(&palettes, sizeof palettes, paletteUpload);
+        hr = palettes(arena, draw, paletteUpload);
         if (FAILED(hr))
             return hr;
 
