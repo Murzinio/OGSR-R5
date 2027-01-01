@@ -1,4 +1,5 @@
 #include "stdafx.h"
+#include "../../Include/r5_ui_fixes.h"
 
 #include "xrRender_console.h"
 #include "dxRenderDeviceRender.h"
@@ -1105,6 +1106,14 @@ void xrRender_initconsole()
     CMD4(CCC_Vector3, "r_ui3d_ambient", &ps_r_ui3d_ambient, (Fvector3{0.f, 0.f, 0.f}), (Fvector3{4.f, 4.f, 4.f}));
     CMD4(CCC_Float, "r_ui3d_exposure", &ps_r_ui3d_exposure, 0.1f, 8.f);
     CMD4(CCC_Float, "r_ui3d_mipbias", &ps_r_ui3d_mipbias, -3.f, 3.f);
+
+    // N9 repairs, switchable while the game runs for measurements; never saved to user.ltx.
+    if (r5_diag_gate::has(r5_diag_gate::kDiag))
+    {
+        static CCC_Integer uiArena("r5_ui_arena", &r5_ui_fixes::arenaSetting, 0, 1);
+        uiArena.SetCanSave(false);
+        Console->AddCommand(&uiArena);
+    }
 
 #ifdef TRACY_ENABLE
     CMD2(CCC_Bool, "r_old_gpu_profiler_enable", &old_gpu_profiler_enable);

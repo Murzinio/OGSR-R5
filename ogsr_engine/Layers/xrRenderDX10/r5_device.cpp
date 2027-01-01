@@ -1693,7 +1693,8 @@ HRESULT present(IDXGISwapChain3* swapchain, unsigned syncInterval,
         HRESULT drawn;
         {
             r5_timing::CsvPhase uiTime("present_ui");
-            drawn = pass_.render(g.device12.Get(), g.list.Get(), target, index, frame, result, clear);
+            drawn = pass_.render(g.device12.Get(), g.list.Get(), target, index, frame, result, clear,
+                useNative ? g.probe.arenaFor(nativeSlot) : nullptr);
         }
         composeTime.emplace("present_compose");
         return drawn;

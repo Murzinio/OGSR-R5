@@ -65,6 +65,7 @@
 #include "../../Include/level_ui.h"
 #include "../../Include/level_recover.h"
 #include "../../Include/r5_timing.h"
+#include "../../Include/r5_ui_fixes.h"
 #include "../../Include/r5_ui_neg.h"
 #include "../../xrGame/ImmersionReplay.h"
 #include "../xrRenderDX10/r5_device.h"
@@ -517,6 +518,7 @@ inline HRESULT present(IDXGISwapChain3* chain, unsigned syncInterval, unsigned p
     r5_ui_neg::apply(s.neg, s.draws);
     s.pendingFrame.draws = std::move(s.draws);
     s.draws.clear();
+    s.pendingFrame.frameArena = r5_ui_fixes::arena();
     s.pendingResult = level_ui::Result{};
     const level_ui::Frame* pda = nullptr;
     if (s.pdaDev == Device.dwFrame) {
@@ -524,6 +526,7 @@ inline HRESULT present(IDXGISwapChain3* chain, unsigned syncInterval, unsigned p
         s.pdaFrame.deviceFrame = Device.dwFrame;
         s.pdaFrame.width = Device.dwWidth;
         s.pdaFrame.height = Device.dwHeight;
+        s.pdaFrame.frameArena = s.pendingFrame.frameArena;
         s.pdaFrame.draws = std::move(s.pdaDraws);
         s.pdaDraws.clear();
         pda = &s.pdaFrame;
