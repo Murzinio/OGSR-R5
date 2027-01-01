@@ -1,9 +1,9 @@
 {
   "byline": "Written by Claude Opus 5.6 (claude-opus-5-6), Tech Lead",
-  "updated": "2027-01-01 21:48",
+  "updated": "2027-01-01 22:27",
   "title": "R5 DX12 N9: performance",
   "plan": "https://github.com/Murzinio/OGSR-R5/blob/main/docs/R5_PERFORMANCE_PLAN.md",
-  "now": "The plan is approved. GPU timers, equal settings for R4 and DX12, and the test script are being built. No performance change has started.",
+  "now": "The GPU timers are being built and the test script is being finished. First trial pair at Extreme, not a verdict: R5 DX12 reached 46 % of R4's fps standing and walking, and 11 % in the fight.",
   "owner": "Nothing right now. Next: the ranked list of fixes, after the measurements.",
   "goal": "R5 DX12 within 10 % of R4 on Cordon, with the same picture, and without the 35 to 45 ms stutter.",
   "results": {
@@ -87,8 +87,9 @@
         },
         {
           "name": "Repair the recording script",
-          "state": "running",
-          "who": "Claude Sonnet 5.6 low"
+          "state": "done",
+          "who": "Claude Sonnet 5.6 low",
+          "note": "Repaired offline. A new recording has not been made yet."
         },
         {
           "name": "A. GPU pass timers and the parts of the CPU work",
@@ -108,9 +109,9 @@
         },
         {
           "name": "D. One test script for standing, walking and the fight",
-          "state": "waiting",
+          "state": "running",
           "who": "Claude Sonnet 5.6 low",
-          "note": "Same worker as the recording script, follows directly."
+          "note": "Works for R4 and DX12. Now: a fight with equal load, sunny weather, a recording that sometimes stopped."
         },
         {
           "name": "Review of the code",
@@ -269,6 +270,10 @@
     {
       "date": "2027-01-01",
       "text": "Task C finished: settings files for equal work and the table of pass names."
+    },
+    {
+      "date": "2027-01-01",
+      "text": "First trial pair with the test script, Extreme, average fps R4 / DX12: standing 156 / 71, walking 173 / 80, fight 113 / 13. The fight is changed so that both renderers get the same number of deaths."
     }
   ]
 }
