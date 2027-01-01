@@ -6,6 +6,7 @@
 #include "../xrRenderDX10/r5_device.h"
 #include "../../Include/r5_audit.h"
 #include "../../Include/pip_dlssg_math.h"
+#include "../../Include/present_copy.h"
 #include "../xrRenderPC_R4/level_ui_images.h"
 #include "../xrRenderPC_R4/level_ui_tap.h"
 #include "../../Include/r5_timing.h"
@@ -181,6 +182,15 @@ void CRender::ScreenshotImpl(ScreenshotMode mode, LPCSTR name)
 
 void CRender::Screenshot(ScreenshotMode mode, LPCSTR name)
 {
+    // Native-only keeps no copy of a finished picture until one is asked for: run after the next present.
+    if (HW.nativeOnly && present_copy::state().mustWait())
+    {
+        present_copy::state().waiting.push_back(
+            [this, mode, named = name != nullptr, kept = std::string(name ? name : "")] {
+                Screenshot(mode, named ? kept.c_str() : nullptr);
+            });
+        return;
+    }
     r5_timing::Span span("screenshot", name);
     ScreenshotImpl(mode, name);
 }

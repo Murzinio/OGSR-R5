@@ -19,6 +19,7 @@
 #include "ui/UIGameTutorial.h"
 #include "../Include/flat_ui_clients.h"
 #include "../Include/vk_game_api.h"
+#include "../Include/present_copy.h"
 #include "../xr_3da/vk_startup.h"
 
 extern bool b_shniaganeed_pp;
@@ -446,6 +447,8 @@ void CMainMenu::Screenshot(IRender_interface::ScreenshotMode mode, LPCSTR name)
             Device.seqRender.Add(g_pGameLevel);
         };
         m_screenshotFrame = Device.dwFrame + 1;
+        // The picture is taken after the next two presents; R5 keeps a copy of them.
+        present_copy::state().expect();
         m_Flags.set(flRestoreConsole, Console->bVisible);
         Console->Hide();
     }
