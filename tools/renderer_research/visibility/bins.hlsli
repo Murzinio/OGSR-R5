@@ -4,6 +4,7 @@
 RWStructuredBuffer<uint> bins : register(u1);
 groupshared uint2 ranks[64];
 
+// Prefix-sums both visibility flags across 64 lanes, then writes ordered IDs and counts to the group's two bins.
 void writeBins(uint group, uint lane, uint leafID, uint2 flags)
 {
     ranks[lane] = flags;

@@ -1,3 +1,4 @@
+# Tests for timing/series.py: synthetic per-mode archives checked for metadata, timestamps, binding and validator dispatch.
 import csv
 from datetime import datetime, timedelta, timezone
 import json
@@ -8,7 +9,9 @@ from unittest.mock import patch
 import series
 from test_stationary import fixture, queries, cpu_detail
 
+# Build isolated series archives and exercise analysis and rejection paths.
 class SeriesTests(unittest.TestCase):
+    # Creates each ordered run with mode-specific logs, CSV frame times and timestamped metadata.
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
@@ -33,15 +36,18 @@ class SeriesTests(unittest.TestCase):
                 writer.writeheader()
                 writer.writerows(rows)
 
+    # Writes one run's JSON metadata into the temporary archive.
     def write_meta(self, run_id, meta):
         (self.directory / f'{run_id}.json').write_text(json.dumps(meta), encoding='utf-8')
 
+    # Updates selected metadata fields for a rejection case.
     def change(self, run_id, **changes):
         path = self.directory / f'{run_id}.json'
         meta = json.loads(path.read_text(encoding='utf-8'))
         meta.update(changes)
         self.write_meta(run_id, meta)
 
+    # Checks qualified 256/400-row reports and B-A, Q-(A+B)/2 and D-(A+B)/2 block deltas.
     def test_complete_series(self):
         report = series.analyze(self.directory)
         self.assertTrue(report['qualified'])
@@ -50,6 +56,7 @@ class SeriesTests(unittest.TestCase):
         self.assertEqual(report['blocks'][0]['matched_256']['mean_ms'], {'B-A': 2, 'Q-(A+B)/2': 3, 'D-(A+B)/2': 4})
         self.assertEqual(report['summary']['full_segment']['p95_ms']['B-A'], {'median': 2, 'min': 2, 'max': 2})
 
+    # Rejects wrong mode, exit, executable/revision, timestamps, command and duplicate JSON keys.
     def test_metadata_rejections(self):
         path = self.directory / '1b.json'
         original = path.read_text(encoding='utf-8')
@@ -65,12 +72,14 @@ class SeriesTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             series.analyze(self.directory)
 
+    # Checks 100-ns timestamp ordering and equivalent offset/UTC representations.
     def test_timestamp_precision_and_offsets(self):
         self.assertLess(series.timestamp('2026-12-12T01:00:00.0000001+01:00'),
                         series.timestamp('2026-12-12T00:00:00.0000002Z'))
         self.assertEqual(series.timestamp('2026-12-12T01:00:00+01:00'),
                          series.timestamp('2026-12-12T00:00:00Z'))
 
+    # Rejects changed CSV/alignment records, duplicate logs and a missing bound bench CSV.
     def test_archives_revalidated_and_bound(self):
         log = self.directory / '1a-game.log'
         original = log.read_text(encoding='utf-8')
@@ -89,6 +98,7 @@ class SeriesTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             series.analyze(self.directory)
 
+    # Checks every run uses its mapped stationary mode and the logged sample.bench.csv path.
     def test_mode_validation_called(self):
         with patch.object(series.stationary, 'validate', wraps=series.stationary.validate) as validate:
             series.analyze(self.directory)

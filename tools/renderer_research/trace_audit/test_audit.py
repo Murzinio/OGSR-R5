@@ -1,3 +1,4 @@
+# Tests for trace_audit/audit.py: synthetic Perfetto-style zone CSVs checked against the audit and timing summary.
 import csv
 from pathlib import Path
 import tempfile
@@ -8,16 +9,20 @@ import unittest
 from audit import audit, timing_summary, HEADER
 
 
+# One synthetic trace zone row [name, source, start, duration].
 def zone(name, start, end):
     return [name, "source", str(start), str(end - start)]
 
 
+# The three rr_gpu scene zones (gbuffer, lights, combine) of one render.
 def scene(prefix, start):
     return [zone(prefix + "rr_gpu_" + name, start + offset, start + offset + 2)
             for name, offset in (("gbuffer", 1), ("lights", 4), ("combine", 7))]
 
 
+# Trace-audit fixtures validated end to end.
 class AuditTests(unittest.TestCase):
+    # Runs the audit on rows in a temp CSV; returns its counts tuple.
     def run_audit(self, rows, timings=False):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "trace.csv"
@@ -27,13 +32,16 @@ class AuditTests(unittest.TestCase):
                 writer.writerows(rows)
             return audit(path, timings=timings)
 
+    # The base scene: main render zones plus the pip render and its scene zones.
     def base(self):
         return ([zone("Render", 0, 10)] + scene("", 0)
                 + [zone("pip_render", 20, 30), zone("Render", 20, 30)] + scene("pip_", 20))
 
+    # Reversed (unsorted) rows still audit equal-edge renders correctly.
     def test_equal_edges_and_unsorted_rows(self):
         self.assertEqual(self.run_audit(list(reversed(self.base()))), (1, 1, 0))
 
+    # Counts pre-PiP missing lights and rejects a later incomplete main render.
     def test_startup_missing_lights(self):
         rows = self.base()
         rows = [r for r in rows if r[0] != "rr_gpu_lights"]
@@ -42,10 +50,12 @@ class AuditTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.run_audit(rows)
 
+    # Missing lights without any PiP render is an error, not a silent pass.
     def test_missing_lights_without_pip_is_not_before_first_pip(self):
         with self.assertRaises(ValueError):
             self.run_audit([zone("Render", 0, 10)] + [r for r in scene("", 0) if r[0] != "rr_gpu_lights"])
 
+    # Timing populations with incomplete/unordered views are summarised or rejected.
     def test_timing_populations_incomplete_and_unordered(self):
         rows = [zone("Render", 0, 10_000_000)] + [r for r in scene("", 0) if r[0] != "rr_gpu_lights"]
         rows += [zone("Render", 20_000_000, 30_000_000),
@@ -66,6 +76,7 @@ class AuditTests(unittest.TestCase):
         self.assertEqual(pip["gap_ms"], (0, 0, 0, 0))
         self.assertEqual(pip["gap_share"], 0)
 
+    # Nearest-rank percentiles and the slowest-tie break match hand-built samples.
     def test_nearest_rank_and_slowest_ties(self):
         samples = [(i, i * 1_000_000, i * 10_000) for i in range(1, 21)]
         samples += [(21, 20_000_000, 999_000)]
@@ -79,6 +90,7 @@ class AuditTests(unittest.TestCase):
         self.assertEqual(tie["slow_gap_ms"], 1)
         self.assertIsNone(timing_summary([]))
 
+    # CLI runs with optional timings; an empty timing population is reported, not fatal.
     def test_cli_optional_timings_and_empty_population(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "trace.csv"
@@ -94,6 +106,7 @@ class AuditTests(unittest.TestCase):
             self.assertIn("PiP: no complete views", timed.stdout)
             self.assertIn("gap share of aggregate Render time=", timed.stdout)
 
+    # Rejects duplicate/orphan/mixed or overlapping zones, missing wrappers, malformed rows, zero durations, and wrong ordering.
     def test_invalid_cases(self):
         base = self.base()
         cases = {

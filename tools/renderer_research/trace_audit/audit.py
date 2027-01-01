@@ -12,6 +12,7 @@ INNER = {f"{prefix}rr_gpu_{part}" for prefix in ("", "pip_")
 NAMES = INNER | {"Render", "pip_render"}
 
 
+# Assigns trace events to renders and writes the audit result for one CSV.
 def audit(path, timings=False):
     events = {name: [] for name in NAMES}
     with open(path, encoding="utf-8-sig", newline="") as stream:
@@ -41,6 +42,7 @@ def audit(path, timings=False):
     starts = [event[0] for event in renders]
     buckets = [[] for _ in renders]
 
+    # Assigns each event of this name to its containing render (bisect on render starts).
     def assign(event, name):
         index = bisect.bisect_right(starts, event[0]) - 1
         if index < 0 or event[1] > renders[index][1]:
@@ -99,6 +101,7 @@ def timing_summary(samples):
     if not samples:
         return None
     count = len(samples)
+    # Mean and nearest-rank p50/p95/p99 of samples, in milliseconds.
     def stats(values):
         values = sorted(values)
         return (sum(values) / count / 1e6,
@@ -115,6 +118,7 @@ def timing_summary(samples):
     }
 
 
+# Prints one timing distribution line, or that the view population is incomplete.
 def print_timings(label, samples):
     summary = timing_summary(samples)
     if summary is None:
@@ -129,6 +133,7 @@ def print_timings(label, samples):
           f"mean Render={summary['slow_render_ms']:.6f} ms")
 
 
+# Audits each supplied trace CSV, optionally prints timing distributions and returns whether any input failed.
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--timings", action="store_true", help="report timing distributions for complete views")

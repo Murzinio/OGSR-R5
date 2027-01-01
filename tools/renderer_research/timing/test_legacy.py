@@ -1,3 +1,4 @@
+# Tests for timing/legacy.py: synthetic legacy logs and bench CSVs checked against validate().
 import csv
 from pathlib import Path
 import subprocess
@@ -9,7 +10,9 @@ import legacy
 from test_stationary import fixture
 
 
+# Legacy log/CSV fixtures validated end to end.
 class LegacyTests(unittest.TestCase):
+    # Creates the per-test temp directory and writes the fixture.
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
@@ -21,6 +24,7 @@ class LegacyTests(unittest.TestCase):
             row.pop('engine_frame')
         self.write()
 
+    # Writes the current log lines and CSV rows into the temp files.
     def write(self):
         self.log.write_text('\n'.join(self.lines), encoding='utf-8')
         with self.csv.open('w', encoding='utf-8', newline='') as stream:
@@ -28,6 +32,7 @@ class LegacyTests(unittest.TestCase):
             writer.writeheader()
             writer.writerows(self.rows)
 
+    # The valid fixture (frame_ms 12.5 at row 64) returns [12.5, then 255x 10.0]; archived passes too.
     def test_valid_and_archived(self):
         self.rows[64]['frame_ms'] = '12.5'
         self.write()
@@ -37,6 +42,7 @@ class LegacyTests(unittest.TestCase):
         self.write()
         self.assertEqual(len(legacy.validate(self.log, self.csv)), 256)
 
+    # Invalid rows/lifecycle fields (nan, counted=0, wrong frames/markers) are rejected.
     def test_invalid_rows_and_lifecycle(self):
         changes = [('frame_ms', 'nan'), ('counted', '0'), ('play_frame', '315'),
                    ('replay_frame', '9999'), ('snap_ok', '0'), ('marker', 'other')]
@@ -53,6 +59,7 @@ class LegacyTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             legacy.validate(self.log, self.csv)
 
+    # Path/CLI handling: another CSV name is refused and main() reports as expected.
     def test_path_and_cli(self):
         other = self.directory / 'other.csv'
         other.write_bytes(self.csv.read_bytes())
