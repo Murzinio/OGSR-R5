@@ -18,15 +18,19 @@ The R5 names are those of the [performance plan](../R5_PERFORMANCE_PLAN.md#timer
 | `sun_volumetric` | `accum_direct_volumetric` | `R4/r4_rendertarget_accum_direct.cpp:242` | Only with the volumetric sun-shaft modes |
 | `resolve` | `combine_1` | `R4/r4_rendertarget_phase_combine.cpp:178` | Deferred result, fog and ambient |
 | `forward` | `render_forward` with `dsgraph_render_sorted` | `R4/r4_rendertarget_phase_combine.cpp:277`; `XR/r__dsgraph_render.cpp:724` | Also rain streaks, puddles, particles |
-| `post_temporal` | `TAA`, `CAS` | `XR/RenderTargetPhaseAA.cpp:19`, `:617` | R4 runs it after tonemapping, DX12 before the grade |
-| `post_bloom` | `phase_bloom`, `phase_ssfx_bloom` | `R4/r4_rendertarget_phase_bloom.cpp:18`, `:99` | |
-| `post_exposure` | inside `phase_bloom` (`phase_luminance`) | `R4/r4_rendertarget_phase_bloom.cpp:88` | No own scope in R4 |
+| `post_temporal` | `TAA` | `XR/RenderTargetPhaseAA.cpp:19` | R4 runs it after tonemapping, DX12 before the grade |
+| `post_bloom` | `phase_ssfx_bloom` | `R4/r4_rendertarget_phase_bloom.cpp:99` | |
+| `post_exposure` | `phase_bloom`, with `phase_luminance` inside it | `R4/r4_rendertarget_phase_bloom.cpp:18`, `:88` | With SSFX bloom on, `phase_bloom` still draws its threshold pass; don't count it under `post_bloom` too |
 | `post_shafts` | `phase_ss_ss` → `phase_SS_SS_MANOWAR` or `phase_SS_SS_OGSE` | `R4/r4_rendertarget_phase_combine.cpp:417`; `XR/RenderTargetPhaseSSSS.cpp:91`, `:114` | |
-| `post_grade` | `combine_tonemap`, `PHASE_BLUR`, `phase_DOF`, `phase_LUT`, `combine_2`, `phase_pp` | `R4/r4_rendertarget_phase_combine.cpp:335`, `:481`, `:520`; `XR/rendertarget_phase_blur.cpp:5`; `XR/rendertarget_phase_dof.cpp:9`; `R4/r4_rendertarget_phase_lut.cpp:8` | DX12 may time the blur and depth of field apart |
-| `lens` | `RenderFlares`; the lens part of `phase_ssfx_bloom` | `R4/r4_rendertarget_phase_combine.cpp:511` | `RenderFlares` drew nothing indoors |
+| `post_grade` | `CAS` (`XR/RenderTargetPhaseAA.cpp:617`) when the DX12 grade does the sharpening (`xrRenderDX10/r5_native_live.h:2714`), `combine_tonemap`, `PHASE_BLUR`, `phase_DOF`, `phase_LUT`, `combine_2`, `phase_pp` | `R4/r4_rendertarget_phase_combine.cpp:335`, `:481`, `:520`; `XR/rendertarget_phase_blur.cpp:5`; `XR/rendertarget_phase_dof.cpp:9`; `R4/r4_rendertarget_phase_lut.cpp:8` | DX12 may time the blur and depth of field apart |
+| `lens` | `phase_3DSSReticle` (scope lens, only with scope HUD geometry); `RenderFlares` (with these settings the environment gradient) | `R4/r4_rendertarget_phase_combine.cpp:427`, `:511` | `RenderFlares` drew nothing indoors |
 | `ui` | `dsgraph_render_hud_ui` (3D screens) and the 2D draws outside every scope | `XR/r__dsgraph_render.cpp:686`; view `frame` in the inventory | R4's 2D UI has no scope |
 | `final_copy` | none | | R4 writes the back buffer in `phase_pp` and presents it |
 | `frame` | none (`CRender_Render` covers the scene only) | `R4/r4_R_render.cpp:360` | UI and present are outside it |
+
+## DX12 work without a separate R4 partner
+
+Camera and object velocity. R4 binds its velocity target during sky and G-buffer rendering (`R4/r4_R_render.cpp:677`, `R4/r4_rendertarget_phase_scene.cpp:32`). DX12 fills camera motion in a pass of its own and draws active rigid, skinned, hands and equipment models, and optionally moving grass and trees, again with the previous frame's data (`xrRenderDX10/r5_native_live.h:2126`, `:2131`, `:4940`). Include this cost in the gap.
 
 ## R4 passes without an R5 name
 
@@ -43,6 +47,6 @@ The R5 names are those of the [performance plan](../R5_PERFORMANCE_PLAN.md#timer
 | `dsgraph_render_emissive` (`DEFER_SELF_ILLUM`) | `XR/r__dsgraph_render.cpp:776` | DX12 draws glowing materials |
 | `PHASE_SSR_BLUR` | `R4/r4_rendertarget_phase_combine.cpp:247` | Wet surfaces only |
 | `render_distort_objects`, `combine_distort` | `R4/r4_rendertarget_phase_combine.cpp:305`, `:316` | Only with distortion particles |
-| `phase_3DSSReticle`, `phase_heatvision`, `phase_nightvision`, `phase_gasmask_dudv`, `phase_rain_drops`, `SMAA`, `DLSS`, `FSR` | `R4/r4_rendertarget_phase_combine.cpp:427`; `XR/rendertarget_phase_*.cpp`, `XR/RenderTargetPhaseAA.cpp` | Off with the equal settings |
+| `phase_heatvision`, `phase_nightvision`, `phase_gasmask_dudv`, `phase_rain_drops`, `SMAA`, `DLSS`, `FSR` | `XR/rendertarget_phase_*.cpp`, `XR/RenderTargetPhaseAA.cpp` | Off with the equal settings |
 | Fluid passes (`render_fluid` and others) | `xrRenderDX10/3DFluid/dx103DFluidManager.cpp:632` | Off with the equal settings |
 | 3D item icons (`ui3d_*`) | `R4/r4_ui_models.cpp:635` | Inventory screen only |

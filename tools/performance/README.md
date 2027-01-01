@@ -11,7 +11,7 @@ All four set 2560x1440, windowed, V-sync off, no frame limit (`r_fps_lock nofpsl
 
 ## Applying a file
 
-No typing in the console is needed. Make the run's config from a base config that holds the key bindings, add the settings file at the end (later lines win), and start with `-ltx`:
+No typing in the console is needed. Use only binding commands in the base config, and rebuild the run's config from it for each start: the game writes the config back, and a setting these files don't name would otherwise carry over. Add the settings file at the end (later lines win) and start with `-ltx`:
 
 ```powershell
 (Get-Content base.ltx) + (Get-Content tools/performance/extreme_equal.ltx) | Set-Content _appdata_/R5.ltx
@@ -44,11 +44,17 @@ Paths are under `ogsr_engine/`. "Registration" lines are in `Layers/xrRender/xrR
 
 Also set, because the presets leave them to the config: detail density, radius and scale, saturation and flora values (Extreme), shadow map sizes, anisotropy, mip bias, LOD and field of view.
 
+`rs_detail` (grass on or off) is registered in Debug builds only (`xr_3da/xr_ioc_cmd.cpp:535`), so the files can't set it and a config can't change it in Release. It is on by default (`xr_3da/defines.cpp:11`).
+
+## Differences left in on purpose
+
+**Hidden lamps.** R4 skips lamps that a GPU occlusion query found hidden (`r2_R_lights.cpp:142`, `:329`). DX12 uses the view frustum and the CPU occlusion map only (`level_lighting_bridge.h:606`), so it draws more where lamps are hidden and looks slower there. `r_occ_enable off` would remove the difference (`Layers/xrRender/r__occlusion.cpp`, `Layers/xrRenderPC_R4/light_vis.cpp`). All four files keep it `on`: this is an optimisation that DX12 lacks, not an effect, so it belongs in the gap. The number of lamps each renderer draws is recorded in the run outdoors. GPU lamp rejection is a possible DX12 improvement. The indoor proof view had equal lamp counts.
+
 ## Differences no setting removes
 
 | Difference | Who does more work | Effect on the comparison |
 |---|---|---|
-| R4 skips lamps that a GPU occlusion query found hidden (`r2_R_lights.cpp:142`, `:329`). DX12 uses the view frustum and the CPU occlusion map only (`level_lighting_bridge.h:606`) | DX12, where lamps are hidden | DX12 looks slower. Equal lamp counts in the test view |
+| Velocity. R4 binds its velocity target while it draws the sky and the G-buffer (`r4_R_render.cpp:677`, `r4_rendertarget_phase_scene.cpp:32`). DX12 fills camera motion afterwards and draws the active rigid, skinned, hands and equipment models again with the previous frame's data, and moving grass and trees when there is wind motion (`r5_native_live.h:2126`, `:2131`, `recordObjectVelocity` from line 4940) | DX12 | DX12 looks slower. It belongs in the gap. Equal static draw counts don't show this work |
 | DX12 copies every finished picture (`r5_device.cpp`, plan candidate 7) | DX12 | DX12 looks slower. Our own waste, part of what N9 removes |
 | DX12 hashes and copies rigid meshes several times (plan candidates 1 and 2) | DX12, CPU | Same |
 | R4 draws a bend map pass (`phase_benders_map`); DX12 bends grass in its vertex shader | R4 one small pass | Negligible |
