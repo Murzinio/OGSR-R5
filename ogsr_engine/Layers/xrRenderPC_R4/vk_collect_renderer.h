@@ -1,3 +1,4 @@
+// Old Vulkan drawing route removed here by Claude Sonnet 5.6 (claude-sonnet-5-6), 1 January 2027.
 // -vk_collect renderer adapter: DX12's CPU scene collection on the real
 // CRender, with Vulkan's UI, device and present code.
 //
@@ -183,7 +184,7 @@ class VkCollectRenderer final : public VkLoadingRenderer
     }
     void models_savePrefetch() override { RImplementation.models_savePrefetch(); }
     void models_begin_prefetch1(bool value) override { RImplementation.models_begin_prefetch1(value); }
-    // The paused menu has no world, as on the old route; otherwise syncs ViewBase for gameplay.
+    // The paused menu has no world; otherwise syncs ViewBase for gameplay.
     void Calculate() override
     {
         if (vk_startup::options.flat && IsMainMenuActive()) return;

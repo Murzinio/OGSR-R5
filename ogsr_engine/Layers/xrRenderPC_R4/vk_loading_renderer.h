@@ -1,9 +1,13 @@
+// Old Vulkan drawing route removed here by Claude Sonnet 5.6 (claude-sonnet-5-6), 1 January 2027.
 // GPU ownership lives in renderer_r5_vk.dll. This adapter implements only the loading subset:
 // stub factories plus a loading-only renderer the -vk_collect adapter extends.
 #pragma once
 #include "../../Include/vk_game_api.h"
 #include "vk_loading_services.h"
-#include "vk_world.h"
+#include "../../xr_3da/vk_startup.h"
+#include "../../xr_3da/x_ray.h"
+#include "../../xr_3da/IGame_Persistent.h"
+#include "vk_flat_bridge.h"
 
 IRenderDeviceRender* CreateVkDeviceRender();
 void DestroyVkDeviceRender(IRenderDeviceRender*);
@@ -45,7 +49,7 @@ class VkLoadingFactory : public IRenderFactory
 };
 
 // Loading-only renderer: eligible live model calls forward to RImplementation;
-// level load, world render and frame begin/end drive the module, and game-save
+// level load and frame begin/end drive the module, and game-save
 // screenshots queue flat readback. Other operations fail or remain no-ops/zero queries.
 class VkLoadingRenderer : public IRender_interface
 {
@@ -81,7 +85,6 @@ protected:
     }
     void reset_begin() override {}
     void reset_end() override {}
-    VkLevelWorld world;
     // Loads the level once the game world and Vulkan API are ready; repeats are refused.
     void level_Load(IReader* stream) override
     {
@@ -91,14 +94,9 @@ protected:
             return;
         }
         Msg("R5VK level_Load level=%s bytes=%u frame=%u", g_pGameLevel->name().c_str(), stream->length(), Device.dwFrame);
-        if (vk_startup::options.world && !world.load(*stream, g_pGameLevel->name().c_str()))
-        {
-            vk_game::failed = true;
-            return;
-        }
         vk_game::reachedLevel = true;
     }
-    // Retires flat UI and cache state, then unloads the world.
+    // Retires flat UI and cache state.
     void level_Unload() override
     {
         if (vk_game::live)
@@ -106,7 +104,6 @@ protected:
             vk_flat::retire(); // a save still pending here can never be satisfied
             VkRetireUiCache();
         }
-        world.unload();
         Msg("R5VK level_Unload frame=%u", Device.dwFrame);
     }
     HRESULT shader_compile(LPCSTR, const DWORD*, UINT, LPCSTR, LPCSTR, DWORD, void*&) override
@@ -125,19 +122,7 @@ protected:
     LoadingTarget target;
     IRender_Target* getTarget() override { return &target; }
     Ivector2 get_view_extent() override { return Ivector2().set(int(Device.dwWidth), int(Device.dwHeight)); }
-    // Forwards to the real collector only inside the main view's rigid CPU dynamic walk.
-    void add_Visual(u32 context, IRenderable* root, IRenderVisual* visual, Fmatrix& xform) override
-    {
-        // -vk_rigid: only inside the main view's CPU dynamic walk, where
-        // it reaches the same add_leafs_dynamic as R4 and ends at the rigid
-        // harvest before any shader lookup. Anywhere else it stays unsupported.
-        if (vk_game::live && cordon_rigid::collecting)
-        {
-            RImplementation.add_Visual(context, root, visual, xform);
-            return;
-        }
-        unsupported(__FUNCTION__);
-    }
+    void add_Visual(u32, IRenderable*, IRenderVisual*, Fmatrix&) override { unsupported(__FUNCTION__); }
     void add_StaticWallmark(const wm_shader&, const Fvector&, float, CDB::TRI*, Fvector*) override { unsupported(__FUNCTION__); }
     void add_StaticWallmark(IWallMarkArray*, const Fvector&, float, CDB::TRI*, Fvector*) override { unsupported(__FUNCTION__); }
     void add_SkeletonWallmark(Fmatrix*, IKinematics*, IWallMarkArray*, Fvector&, Fvector&, float) override { unsupported(__FUNCTION__); }
@@ -198,7 +183,7 @@ protected:
     void Render() override
     {
         if (vk_startup::options.flat && IsMainMenuActive()) return;
-        if (!vk_game::live || !world.frame()) unsupported(__FUNCTION__);
+        unsupported(__FUNCTION__);
     }
     // Vulkan uses the flat UI path. A zero tile lets callers fall back to their 2D assets.
     u32 ui_model_tile_alloc(u32, u32) override { return 0; }
@@ -285,7 +270,7 @@ protected:
     // Refreshes the gameplay frustum from the device transform for live IK updates.
     void OnCameraUpdated(bool) override
     {
-        // Keep the active IRender_interface gameplay frustum current for IK updates (vk_world.h updates RImplementation.ViewBase).
+        // Keep the active IRender_interface gameplay frustum current for IK updates.
         if (vk_game::live) ViewBase.CreateFromMatrix(Device.mFullTransform, FRUSTUM_P_LRTB + FRUSTUM_P_FAR);
     }
     void CaptureMainRTTexture() override { unsupported(__FUNCTION__); }

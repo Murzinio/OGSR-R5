@@ -1,3 +1,4 @@
+// Old Vulkan drawing route removed here by Claude Sonnet 5.6 (claude-sonnet-5-6), 1 January 2027.
 //-----------------------------------------------------------------------------
 // File: x_ray.cpp
 //
@@ -602,6 +603,18 @@ int APIENTRY WinMain_impl(HINSTANCE hInstance, HINSTANCE hPrevInstance, char* lp
         {
             vk_startup::options.mode = Mode::invalid;
             vk_startup::options.error = "Vulkan game startup requires one -start server(...) or -load <save>";
+        }
+        // The option parser still accepts the switches of the removed old drawing route (it is shared with
+        // tests); refuse them here so that such a launch cannot silently draw nothing. Claude Sonnet 5.6.
+        const auto& o = vk_startup::options;
+        const bool oldVulkan = o.mode == Mode::game && !o.startupOnly && !o.collect && (o.live || o.world || o.flat);
+        const bool oldControl = o.mode == Mode::r4 &&
+            (o.reference || o.liveReference || o.surface || o.foliage || o.atmosphere || o.rigid || o.skin || o.hands ||
+             o.lightInputs || o.staticInputs || o.modelInputs || o.deferred || o.flat);
+        if (o.mode != Mode::invalid && (oldVulkan || oldControl))
+        {
+            vk_startup::options.mode = Mode::invalid;
+            vk_startup::options.error = "the old Vulkan drawing route and its R4 controls were removed; use -vk_live -vk_world -vk_collect";
         }
         LocalFree(args);
     }

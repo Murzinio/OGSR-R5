@@ -1,3 +1,4 @@
+// Old Vulkan drawing route removed here by Claude Sonnet 5.6 (claude-sonnet-5-6), 1 January 2027.
 // SkeletonX.cpp: implementation of the CSkeletonX class.
 //
 //////////////////////////////////////////////////////////////////////
@@ -9,11 +10,6 @@
 #include "SkeletonCustom.h"
 #include "../../xr_3da/fmesh.h"
 #include "../../xrCDB/cl_intersect.h"
-
-#if defined(RENDER) && defined(R_R4) && RENDER == R_R4
-#include "../../xr_3da/vk_startup.h"
-#include "../xrRenderPC_R4/r4_rigid_issue.h" // N6.2: independent skin palette observer (Claude Sonnet 5.5)
-#endif
 
 //////////////////////////////////////////////////////////////////////
 // Body Part
@@ -86,14 +82,7 @@ void CSkeletonX::_Render(CBackend& cmd_list, ref_geom& hGeom, u32 vCount, u32 iO
         u16 max_bone_id{};
         for (u32 mid = 0; mid < BonesUsed.size(); mid++)
             max_bone_id = std::max(max_bone_id, BonesUsed[mid]);
-        u32 palette_bones = max_bone_id + 1u;
-#if defined(RENDER) && defined(R_R4) && RENDER == R_R4
-        // R5 reference captures hash the whole palette, including bones absent from this mesh.
-        const bool capture_palette = cmd_list.context_id == CHW::IMM_CTX_ID && vk_startup::options.skin;
-        if (capture_palette)
-            palette_bones = std::max(palette_bones, static_cast<u32>(RMS_bonecount));
-#endif
-        const u32 used_size = palette_bones * 3u * sizeof(Fvector4);
+        const u32 used_size = (max_bone_id + 1u) * 3u * sizeof(Fvector4);
 
         Fvector4* c_bones_array = static_cast<Fvector4*>(cmd_list.get_ConstantDirectPrefix(s_bones_array_const, used_size));
         // nullptr in passes without motion vectors (shadow maps, distortion, glass...): their shaders don't declare the previous frame bones
@@ -111,15 +100,9 @@ void CSkeletonX::_Render(CBackend& cmd_list, ref_geom& hGeom, u32 vCount, u32 iO
             return;
         }
 
-#if defined(RENDER) && defined(R_R4) && RENDER == R_R4
-        const u32 rows_to_fill = capture_palette ? palette_bones : static_cast<u32>(BonesUsed.size());
-#else
-        constexpr bool capture_palette = false;
-        const u32 rows_to_fill = static_cast<u32>(BonesUsed.size());
-#endif
-        for (u32 mid = 0; mid < rows_to_fill; mid++)
+        for (u32 mid = 0; mid < BonesUsed.size(); mid++)
         {
-            const u16 bone_id = capture_palette ? static_cast<u16>(mid) : BonesUsed[mid];
+            const u16 bone_id = BonesUsed[mid];
             int i = bone_id * 3;
 
             const auto& bone = Parent->LL_GetBoneInstance(bone_id);
@@ -139,17 +122,6 @@ void CSkeletonX::_Render(CBackend& cmd_list, ref_geom& hGeom, u32 vCount, u32 iO
                 c_bones_array_old[i + 2].set(m_old._13, m_old._23, m_old._33, m_old._43);
             }
         }
-#if defined(RENDER) && defined(R_R4) && RENDER == R_R4
-        // [N6.2] -r4_skin: hand the actual CPU palette rows to the independent skin
-        // observer immediately after filling the palette, before any flush
-        // (ported from DX12 N6 M2 070a99a90, Muse Spark 1.3; Claude Sonnet 5.5).
-        // Immediate context only, so deferred shadow workers never touch observer
-        // state; the mapped upload is never read. A failed fill hands nothing over,
-        // so the observer closes the view with a palette error instead of hashing
-        // stale rows. No-op unless a skin leaf is open (control mode with -r4_skin).
-        if (capture_palette && c_bones_array_old)
-            r4rigid::skinPalette(reinterpret_cast<const float*>(c_bones_array), reinterpret_cast<const float*>(c_bones_array_old), RMS_bonecount);
-#endif
 
         // render
         cmd_list.set_Geometry(hGeom);

@@ -1,3 +1,4 @@
+// Old Vulkan drawing route removed here by Claude Sonnet 5.6 (claude-sonnet-5-6), 1 January 2027.
 #include "stdafx.h"
 
 #if defined(RENDER) && defined(R_R4) && RENDER == R_R4
@@ -5,7 +6,6 @@
 #include "../xrRenderPC_R4/r4_casters.h"
 #include "../../xr_3da/xr_object.h" // CObject::ID for DYNINV, same as LightTrack
 #include "../xrRenderPC_R4/r4_pass_inventory.h" // R4SORTINV view + draw totals
-#include "../xrRenderPC_R4/cordon_rigid.h" // N6.1 independent rigid issue observer (Claude Sonnet 5.5)
 #include <cstdio>
 #include <cstring>
 #endif
@@ -187,20 +187,6 @@ unsigned gameplayObjectId(IRenderable* p) {
 
 void R_dsgraph_structure::r_dsgraph_render_graph_dynamic(u32 _priority)
 {
-#if defined(RENDER) && defined(R_R4) && RENDER == R_R4
-    // [N6.1] -r4_rigid independent observer: bracket the real pass-0 leaves of
-    // the main view's immediate priority-0 graph, only on a frame whose dynamic
-    // harvest is open. The closed observation is compared with the selected
-    // stream by cordon_rigid::commitControl. Every other mode takes no branch.
-    const bool rigidObserve = _priority == 0 && context_id == CHW::IMM_CTX_ID && phase == CRender::PHASE_NORMAL &&
-                              !RImplementation.IsRenderingPipScope() && cordon_rigid::control() && cordon_rigid::healthy() &&
-                              cordon_rigid::g.frameOpen;
-    if (rigidObserve)
-        r4rigid::begin(Device.dwFrame, false);
-#else
-    constexpr bool rigidObserve = false;
-#endif
-
     // **************************************************** MATRIX
     // Perform sorting based on ScreenSpaceArea
     // Sorting by SSA and changes minimizations
@@ -255,15 +241,7 @@ void R_dsgraph_structure::r_dsgraph_render_graph_dynamic(u32 _priority)
                     }
 
                     cmd_list.set_xform_world(item.Matrix);
-#if defined(RENDER) && defined(R_R4) && RENDER == R_R4
-                    // [N6.1] In -r4_rigid_control (matched()), skip CROS_impl::update_smooth
-                    // (main_pass = false) so RayTest cannot invalidate/recalculate skeletons,
-                    // while keeping hotness and ROS material/hemi updates. (Gemini 4 Hydrogen (Medium))
-                    const bool applyMainPass = (phase == CRender::PHASE_NORMAL) && !cordon_rigid::matched();
-                    RImplementation.apply_object(cmd_list, item.pObject, applyMainPass);
-#else
                     RImplementation.apply_object(cmd_list, item.pObject, phase == CRender::PHASE_NORMAL);
-#endif
                     cmd_list.apply_lmaterial();
 
                     const float lod = calcLOD(item.ssa);
@@ -293,16 +271,8 @@ void R_dsgraph_structure::r_dsgraph_render_graph_dynamic(u32 _priority)
                             r4casters::dynamicLeaf(context_id, dynBegin);
                     }
 #endif
-#if defined(RENDER) && defined(R_R4) && RENDER == R_R4
-                    // [N6.1] pass 0 only, like the harvest.
-                    const bool rigidLeaf = rigidObserve && iPass == 0;
-                    if (rigidLeaf)
-                        r4rigid::leaf(item.pObject, item.pVisual);
-#endif
                     item.pVisual->Render(cmd_list, lod, phase != CRender::PHASE_NORMAL);
 #if defined(RENDER) && defined(R_R4) && RENDER == R_R4
-                    if (rigidLeaf)
-                        r4rigid::endLeaf();
                     if (dynInv) {
                         if (context_id == CHW::IMM_CTX_ID)
                             r4draw::endDynamicLeaf();
@@ -322,11 +292,6 @@ void R_dsgraph_structure::r_dsgraph_render_graph_dynamic(u32 _priority)
             map.clear();
         }
     }
-
-#if defined(RENDER) && defined(R_R4) && RENDER == R_R4
-    if (rigidObserve)
-        r4rigid::end();
-#endif
 
     Device.Statistic->RenderDUMP.End();
 }
@@ -499,104 +464,6 @@ void render_large_map(const u32 context_id, mapSortedLarge_T& map)
     map.clear();
 }
 } // namespace
-
-#if defined(RENDER) && defined(R_R4) && RENDER == R_R4
-namespace {
-// [N6.3] -level_hands (matched R4 control): one item of the immediate main mapHUD
-// in its real traverse_left_right order. Only a registered arm leaf (see
-// cordon_hands::acceptItem) is packed into the hands stream and rendered; every
-// other HUD item, attached weapon parts included, is excluded from this pass:
-// never packed and never drawn. The render itself is render_item with the same
-// element, world matrix, lmaterial and calcLOD(item.first), except that the ROS
-// main-pass update is off (apply_object(..., false)) like the rest of the matched
-// control, so no RayTest can invalidate a skeleton between the poses the producer
-// read and the poses the draw uses. The r4hands bracket surrounds exactly the
-// real visual Render.
-void __fastcall levelHandsItemDraw(u32 context_id, const R_dsgraph::mapSorted_T::value_type& item)
-{
-    if (!cordon_hands::collecting())
-        return;
-    dxRender_Visual* V = item.second.pVisual;
-    // [N71Armed3] -level_model_inputs only: pass 0 of the element the real HUD
-    // insertion stored for this item (never the world pass); without the switch
-    // the acceptor is called exactly as in N6.
-    SPass* r4Pass = nullptr;
-    if (cordon_model::armed() && item.second.se && !item.second.se->passes.empty())
-        r4Pass = item.second.se->passes[0]._get();
-    if (!cordon_hands::acceptItem(item.first, V, item.second.Matrix, item.second.pObject, r4Pass))
-        return;
-    if (cordon_model::armed() && item.second.se)
-        cordon_model::attachR4HandsFlags(
-            V,
-            static_cast<int8_t>(item.second.se->flags.iPriority),
-            static_cast<int8_t>(item.second.se->flags.bStrictB2F ? 1 : 0),
-            static_cast<int8_t>(item.second.se->flags.bWmark ? 1 : 0));
-
-    auto& dsgraph = RImplementation.get_context(context_id);
-    dsgraph.cmd_list.set_Element(item.second.se);
-    dsgraph.cmd_list.set_xform_world(item.second.Matrix);
-    RImplementation.apply_object(dsgraph.cmd_list, item.second.pObject, false);
-    dsgraph.cmd_list.apply_lmaterial();
-    const float lod = calcLOD(item.first);
-    dsgraph.cmd_list.lod.set_lod(lod);
-    r4hands::leaf(V);
-    V->Render(dsgraph.cmd_list, lod, false);
-    r4hands::endLeaf();
-}
-
-// An arm leaf that the real insertion routed to the strict back-to-front HUD map
-// instead of mapHUD would be silently absent from the stream: fail closed.
-void __fastcall levelHandsStray(u32, const R_dsgraph::mapSorted_T::value_type& item)
-{
-    unsigned lifetime = 0;
-    CSkeletonX* skeleton = nullptr;
-    CKinematics* parent = nullptr;
-    if (cordon_hands::handSlot(item.second.pVisual, lifetime, skeleton, parent) != 0)
-        cordon_hands::fail("hands_leaf_outside_hud_map");
-}
-} // namespace
-
-void cordon_hands::onMainDynamicEnd(R_dsgraph_structure& dsgraph)
-{
-    if (!armed() || g.failed)
-        return;
-    if (dsgraph.context_id != CHW::IMM_CTX_ID)
-    {
-        fail("hands_non_immediate_context");
-        return;
-    }
-    // R4 control is a reference-replay diagnostic: the real hand draws and the
-    // observer row exist only inside an active reference replay. Checked here at
-    // the first actual render, never at init, because the replay state is not
-    // final when the command line is first read.
-    if (!ImmersionReplay::ReferenceActive())
-    {
-        fail("hands_requires_reference");
-        return;
-    }
-    // The projection is the frame's real HUD transform, bit for bit, taken before
-    // any draw and installed in the committed view.
-    if (!prepare())
-        return;
-
-    CBackend& cmd_list = dsgraph.cmd_list;
-    {
-        CHUDTransformHelper initializer(cmd_list, true, true);
-        RImplementation.rmNear(cmd_list);
-        r4hands::begin(Device.dwFrame);
-        dsgraph.mapHUD.traverse_left_right(dsgraph.context_id, levelHandsItemDraw);
-        r4hands::end();
-        RImplementation.rmNormal(cmd_list);
-    }
-    dsgraph.mapHUDSorted.traverse_left_right(dsgraph.context_id, levelHandsStray);
-    // Consumption: the matched control returns before the ordinary HUD pass, so
-    // this mode owns the HUD set of the frame. The traversed map was this frame's
-    // complete set (created every frame, no differencing) and is dropped here,
-    // never re-read as stale data. No depth is cleared and the original viewport
-    // and pipeline are restored above.
-    dsgraph.mapHUD.clear();
-}
-#endif
 
 //////////////////////////////////////////////////////////////////////////
 // HUD render

@@ -1,4 +1,5 @@
 #pragma once
+// Old Vulkan drawing route removed here by Claude Sonnet 5.6 (claude-sonnet-5-6), 1 January 2027.
 
 #include "StateManager/dx10StateManager.h"
 #include "StateManager/dx10ShaderResourceStateCache.h"
@@ -6,7 +7,6 @@
 #if defined(RENDER) && defined(R_R4) && RENDER == R_R4
 #include "../../../tools/renderer_research/frozen/metadata.h"
 #include "../xrRenderPC_R4/r4_draw_capture.h"
-#include "../xrRenderPC_R4/r4_rigid_issue.h" // N6.1 independent rigid issue observer tap (Claude Sonnet 5.5)
 #include "../xrRenderPC_R4/r4_freeze_bridge.h"
 #include "../xrRenderPC_R4/r4_casters.h"
 #include "../xrRenderPC_R4/r4_snapshot.h"
@@ -341,9 +341,6 @@ IC void CBackend::Render(D3DPRIMITIVETYPE T, u32 baseV, u32 startV, u32 countV, 
     // Classify and capture after all state and constants are applied, but before
     // issuance. The packet belongs to this context and this exact invocation.
     const bool shadow = context_id != CHW::IMM_CTX_ID;
-    // Pass the actual indexed range and world matrix to the R4 observer during an open immediate-context rigid leaf.
-    if (!shadow)
-        r4rigid::indexed(baseV, startI, iIndexCount, countV, inst_cnt, &xforms.m_w.m[0][0]);
     const bool eligible = !shadow
         ? r4draw::indexed(vb, ib, m_pInputLayout, vb_stride, unsigned(Topology), baseV, startI, iIndexCount, inst_cnt > 0)
         : r4casters::indexed(context_id, vb, ib, m_pInputLayout, vb_stride, unsigned(Topology), baseV, startI, iIndexCount, inst_cnt > 0);
@@ -402,7 +399,7 @@ IC void CBackend::Render(D3DPRIMITIVETYPE T, u32 baseV, u32 startV, u32 countV, 
     if (shadowCopy) r4shadow::after(context_id, HW.get_context(context_id));
     // Independent counts reflect calls actually issued, including fallbacks.
     if (shadow) r4casters::submitted(context_id);
-    else { r4draw::submitted(); r4rigid::submitted(); } // N6.1: confirm the actual indexed draw above
+    else r4draw::submitted();
     r4pass::draw(context_id);
     r4layout_note_draw(decl, vb_stride, need_reset_vertbuf, context_id);
 #endif
@@ -454,7 +451,6 @@ IC void CBackend::Render(D3DPRIMITIVETYPE T, u32 startV, u32 PC)
     if (context_id == CHW::IMM_CTX_ID)
     {
         r4draw::submitted();
-        r4rigid::submitted(); // N6.1: fail closed on unexpected non-indexed draws inside rigid leaves
         r4draw::nonIndexed();
     }
     else
@@ -499,7 +495,6 @@ IC void CBackend::Render(const u32 Vcount)
     if (context_id == CHW::IMM_CTX_ID)
     {
         r4draw::submitted();
-        r4rigid::submitted(); // N6.1: fail closed on unexpected non-indexed draws inside rigid leaves
         r4draw::nonIndexed();
     }
     else

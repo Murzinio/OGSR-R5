@@ -1,5 +1,5 @@
-// N6.1 main_pass_dynamic_cpu declaration by Claude Sonnet 5.5 (Anthropic, claude-sonnet-5-5), 14 December 2026.
 #pragma once
+// Old Vulkan drawing route removed here by Claude Sonnet 5.6 (claude-sonnet-5-6), 1 January 2027.
 
 #include "../xrRender/r__dsgraph_structure.h"
 #include "../xrRender/r__occlusion.h"
@@ -173,9 +173,6 @@ public:
 public:
     void main_pass_static(R_dsgraph_structure& dsgraph);
     void main_pass_dynamic(R_dsgraph_structure& dsgraph, bool fill_lights);
-    // [N6.1] CPU-only dynamic walk of the Vulkan route (-vk_rigid): the candidate
-    // rules of main_pass_dynamic without lights, ROS, HUD, workers or any D3D.
-    bool main_pass_dynamic_cpu(R_dsgraph_structure& dsgraph);
     void createOptions(); // shader options and custom constants, no GPU object
     // -vk_collect adapter: collide marks arrive as a shader name, not a dxUIShader.
     void addStaticWallmarkShader(ref_shader& S, const Fvector& P, float s, CDB::TRI* T, Fvector* V) { add_StaticWallmark(S, P, s, T, V); }

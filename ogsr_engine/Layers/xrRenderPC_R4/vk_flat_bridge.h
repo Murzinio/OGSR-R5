@@ -1,4 +1,5 @@
 #pragma once
+// Old Vulkan drawing route removed here by Claude Sonnet 5.6 (claude-sonnet-5-6), 1 January 2027.
 // Flat UI bridge: native game UI capture handed to the Vulkan collector.
 
 #include <cstdint>
@@ -23,8 +24,6 @@ bool selected(uint32_t dev);
 // Closes this frame's UI capture and submits it with the scene (null for a menu).
 // True when flat is off; false on capture, validation, submit or archive failure.
 bool submitNative(const vk_game::FlatScene* scene);
-// Closes the open capture on the R4 reference path; renders and archives the sample when selected.
-bool finishReference();
 // -vk_collect: the game UI of this device frame for Input::ui instead of flatFrame.
 // flat borrows from the other members; keep the object until the frame is submitted.
 struct CollectedUi

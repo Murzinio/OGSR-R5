@@ -1,10 +1,9 @@
+// Old Vulkan drawing route removed here by Claude Sonnet 5.6 (claude-sonnet-5-6), 1 January 2027.
 #include "stdafx.h"
 #include "../../xrGame/ImmersionReplay.h"
 #include "../../xr_3da/ps_instance.h"
-#include "../../xr_3da/vk_startup.h" // N6.1 -r4_rigid_control task selection (Claude Sonnet 5.5)
 #include "../../Include/level_backend.h"
 #include "level_collect_load.h"
-#include "vk_lighting_bridge.h" // [N7 M1] -level_light_inputs pinned sun gate (Mistral Vibe, mistral-large-4-0, 14 December 2026)
 #include "../../xr_3da/customhud.h"
 #include "../xrRender/FBasicVisual.h"
 #include "../../xr_3da/XR_IOConsole.h"
@@ -469,15 +468,6 @@ void CRender::Calculate()
 
     o.distortion = o.distortion_enabled;
 
-    // [N7 M1] -level_light_inputs: an armed diagnostic view pins its own sun
-    // update exactly once per view here, ahead of the early returns, because the
-    // diagnostic modes skip the regular CLight_DB::UpdateSun() below. The gate
-    // is dead for every unarmed run and for the full R4 path, which keeps its
-    // original call untouched. No D3D is involved: UpdateSun only adapts the
-    // CPU light database.
-    const bool nativeLightSite = vk_startup::options.rigid && vk_startup::options.world;
-    vk_lighting_bridge::updateSun(*this, nativeLightSite, vk_startup::options.matchedRigidControl());
-
     // -vk_collect: the task selection of DX12's liveStatic path. RenderCollect
     // runs r_sun and ExportLights itself, and no D3D11 shadow or rain work may start.
     const bool collect = level_backend::collecting();
@@ -490,15 +480,7 @@ void CRender::Calculate()
     // this frame's benders for the grass and tree shaders (and the same ones last frame)
     g_pGamePersistent->GrassBendersFrame();
 
-    // [N6.1] -r4_rigid_control: the matched control schedules only what the
-    // CPU-only Vulkan route does (a synchronous sector update inside the dynamic
-    // walk). No sun, light export, weather or shadow workers and no asynchronous
-    // bone or particle jobs: the bones are computed by the main walk itself.
-    const bool matchedControl = vk_startup::options.matchedRigidControl();
-
-
-    //
-    if (!collect && !matchedControl && !(vk_lighting_bridge::armed() && nativeLightSite))
+    if (!collect)
         Lights.UpdateSun();
 
     // Clear selection
@@ -509,16 +491,9 @@ void CRender::Calculate()
         return;
     }
 
-    if (!matchedControl)
-    {
-        calculate_particles_async();
-        calculate_bones_async();
-    }
+    calculate_particles_async();
+    calculate_bones_async();
 
-    // Matched control: no sector job. The dynamic walk updates the sectors itself,
-    // after the static pass, exactly like the Vulkan walk (main_pass_dynamic_cpu).
-    if (matchedControl)
-        return;
     update_sectors_awaiter = TTAPI->submit([this] { UpdateSectors(); });
     if (collect)
         return;

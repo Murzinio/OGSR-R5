@@ -1,3 +1,4 @@
+// Old Vulkan drawing route removed here by Claude Sonnet 5.6 (claude-sonnet-5-6), 1 January 2027.
 // Flat UI bridge definitions: capture, archive, reference diagnostics and the save thumbnail queue.
 // Included ONCE at the end of r4.cpp after stdafx.h, HW and Device are visible.
 
@@ -21,7 +22,6 @@
 #include "../../xr_3da/vk_startup.h"
 #include "level_ui_images.h"
 #include "level_ui_tap.h"
-#include "r4_ui.h"
 #include "level_interactive.h"
 
 namespace vk_flat_detail
@@ -264,42 +264,6 @@ inline bool writeFileExclusive(const std::wstring& path, const void* data, size_
         }
         ptr += written;
         remaining -= written;
-    }
-
-    CloseHandle(h);
-    return ok;
-}
-
-// Reads exactly expectedBytes from path; false on any size or read mismatch.
-inline bool readExactFile(const std::wstring& path, size_t expectedBytes, std::vector<uint8_t>& out)
-{
-    HANDLE h = CreateFileW(
-        path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
-    if (h == INVALID_HANDLE_VALUE)
-        return false;
-
-    LARGE_INTEGER fileSize{};
-    if (!GetFileSizeEx(h, &fileSize) || fileSize.QuadPart != static_cast<LONGLONG>(expectedBytes))
-    {
-        CloseHandle(h);
-        return false;
-    }
-
-    out.resize(expectedBytes);
-    uint8_t* ptr = out.data();
-    size_t remaining = expectedBytes;
-    bool ok = true;
-    while (remaining > 0)
-    {
-        const DWORD chunk = remaining > 0x40000000u ? 0x40000000u : static_cast<DWORD>(remaining);
-        DWORD got = 0;
-        if (!ReadFile(h, ptr, chunk, &got, nullptr) || got != chunk)
-        {
-            ok = false;
-            break;
-        }
-        ptr += got;
-        remaining -= got;
     }
 
     CloseHandle(h);
@@ -835,7 +799,7 @@ bool submitNative(const vk_game::FlatScene* scene)
     }
     const uint64_t expectedDigest = level_ui::digest(frame);
 
-    // Same bounded read-only identity rows as finishReference, once per validated frame.
+    // Bounded read-only identity rows, once per validated frame.
     vk_flat_detail::logUiDiag(frame);
 
     if (!vk_game::api || !vk_game::api->flatFrame)
@@ -948,120 +912,6 @@ bool takeCollected(CollectedUi& out)
     out.flat.height = out.frame.height;
     out.flat.draws = out.draws.empty() ? nullptr : out.draws.data();
     out.flat.count = static_cast<uint32_t>(out.draws.size());
-    return true;
-}
-
-// Closes the open capture on the R4 reference path; renders and archives the sample when selected.
-bool finishReference()
-{
-    if (!vk_startup::options.flat)
-        return true;
-
-    vk_flat_detail::State& s = vk_flat_detail::state();
-    if (s.failed.load(std::memory_order_acquire))
-    {
-        s.open.store(false, std::memory_order_release);
-        s.draws.clear();
-        return false;
-    }
-    if (!s.open.load(std::memory_order_acquire))
-        return true;
-
-    s.open.store(false, std::memory_order_release);
-    std::vector<level_ui::Draw> draws = std::move(s.draws);
-    s.draws.clear();
-
-    if (Device.dwFrame != s.openDev || Device.dwWidth != s.openWidth || Device.dwHeight != s.openHeight)
-    {
-        vk_flat_detail::fail("device_frame_changed");
-        return false;
-    }
-
-    level_ui::Frame frame{};
-    frame.deviceFrame = s.openDev;
-    frame.width = s.openWidth;
-    frame.height = s.openHeight;
-    frame.menu = s.menuFrame;
-    frame.sample = selected(s.openDev);
-    s.archiveRequested = true;
-    frame.draws = std::move(draws);
-
-    if (!level_ui::validate(frame))
-    {
-        vk_flat_detail::fail("frame_validate_failed");
-        return false;
-    }
-    const uint64_t expectedDigest = level_ui::digest(frame);
-
-    // Bounded read-only identity rows for the first captured frame and the first three
-    // loading-screen registration changes; every row, count and sample below is unchanged.
-    vk_flat_detail::logUiDiag(frame);
-
-    if (frame.sample)
-    {
-        const size_t pixelBytes = static_cast<size_t>(frame.width) * frame.height * 4u;
-        std::vector<uint8_t> before;
-        if (frame.menu)
-        {
-            before.assign(pixelBytes, 0u);
-            for (size_t i = 3; i < pixelBytes; i += 4)
-                before[i] = 0xFFu;
-        }
-        else
-        {
-            if (!vk_flat_detail::ensureWorldRoot())
-                return false;
-            const std::wstring colorPath =
-                vk_flat_detail::state().worldRoot + L"\\f" + std::to_wstring(frame.deviceFrame) + L"\\main.color.raw";
-            if (!vk_flat_detail::readExactFile(colorPath, pixelBytes, before))
-            {
-                vk_flat_detail::fail("r4_before_read_failed");
-                return false;
-            }
-        }
-
-        level_ui::Result refResult{};
-        if (!r4diag::ui::render(frame, before, refResult))
-        {
-            vk_flat_detail::fail("reference_failed");
-            return false;
-        }
-        if (refResult.issued != static_cast<uint32_t>(frame.draws.size()) || refResult.digest != expectedDigest)
-        {
-            vk_flat_detail::fail("reference_mismatch");
-            return false;
-        }
-        if (refResult.before.size() != pixelBytes || refResult.after.size() != pixelBytes)
-        {
-            vk_flat_detail::fail("sample_size_mismatch");
-            return false;
-        }
-        if (!vk_flat_detail::archiveSample(frame, refResult.before, refResult.after))
-            return false;
-
-        Msg("LEVELUITAP %u %s %u %u %u %016llx %u",
-            frame.deviceFrame,
-            frame.menu ? "menu" : "game",
-            frame.width,
-            frame.height,
-            static_cast<uint32_t>(frame.draws.size()),
-            static_cast<unsigned long long>(expectedDigest),
-            1u);
-        Msg("LEVELUIREF %u %u %016llx",
-            frame.deviceFrame,
-            refResult.issued,
-            static_cast<unsigned long long>(refResult.digest));
-        return true;
-    }
-
-    Msg("LEVELUITAP %u %s %u %u %u %016llx %u",
-        frame.deviceFrame,
-        frame.menu ? "menu" : "game",
-        frame.width,
-        frame.height,
-        static_cast<uint32_t>(frame.draws.size()),
-        static_cast<unsigned long long>(expectedDigest),
-        0u);
     return true;
 }
 
