@@ -127,6 +127,7 @@
 
 #include "r5_native_forward.h"
 #include "r5_native_fx_capture.h"
+#include "r5_native_gpu_scene.h"
 #include "r5_native_light_targets.h"
 #include "r5_native_models.h"
 #include "r5_native_particles.h"
@@ -608,6 +609,7 @@ public:
             {
                 return E_INVALIDARG;
             }
+            targets.clearStandIn();
             const D3D12_CPU_DESCRIPTOR_HANDLE accumRtv =
                 targets.rtv(LightTargets::Plane::Accum);
             const D3D12_CPU_DESCRIPTOR_HANDLE sceneRtv =
@@ -1209,10 +1211,21 @@ public:
                     !transparentStream->distort.empty();
                 if (distortionIssued != 0 || glassDrew)
                 {
+                    const bool standIn = gpu_scene::on(r5_gpu_scene::kDistortionSwap);
                     distHr = distortionPass->combine(list, *distortionTarget,
-                        scene, position);
+                        scene, position, standIn);
                     if (FAILED(distHr))
                         return distHr;
+                    if (standIn)
+                    {
+                        // From here the combined image is the scene: nothing is copied back.
+                        distHr = targets.standIn(device, distortionTarget->scratchTexture());
+                        if (FAILED(distHr))
+                            return distHr;
+                        scene = targets.texture(LightTargets::Plane::Scene);
+                        if (fxCapture != nullptr)
+                            fxCapture->retarget(scene);
+                    }
                 }
                 // Both transparent phases flushed above (sorted in record,
                 // glass in recordDistortion); a live target must report
@@ -1260,7 +1273,7 @@ public:
                 upload.lights_->GetGPUVirtualAddress());
             list->SetGraphicsRootShaderResourceView(4,
                 upload.lights_->GetGPUVirtualAddress() + kLightsBytes);
-            list->SetGraphicsRootDescriptorTable(2, targets.srv(0));
+            list->SetGraphicsRootDescriptorTable(2, targets.displaySrv());
             list->OMSetRenderTargets(1, &displayRtv, FALSE, nullptr);
             list->DrawInstanced(3, 1, 0, 0);
 

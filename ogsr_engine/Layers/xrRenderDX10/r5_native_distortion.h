@@ -793,9 +793,11 @@ public:
     }
 
     // Exact R4 distortion combine: mask + Position -> Scene through the full
-    // RGBA16F scratch, copied back into Scene. Scene enters/exits RT.
+    // RGBA16F scratch, copied back into Scene. Scene enters/exits RT. With keepResult nothing is
+    // copied: the result stays in target.scratchTexture(), in RT like Scene, and is the scene the
+    // caller goes on with.
     HRESULT combine(ID3D12GraphicsCommandList* list, Target& target,
-        ID3D12Resource* scene, ID3D12Resource* position) noexcept
+        ID3D12Resource* scene, ID3D12Resource* position, bool keepResult = false) noexcept
     {
         if (list == nullptr || scene == nullptr || position == nullptr)
             return E_INVALIDARG;
@@ -859,6 +861,17 @@ public:
                 D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
             list->OMSetRenderTargets(1, &scratchRtv, FALSE, nullptr);
             list->DrawInstanced(3, 1, 0, 0);
+
+            if (keepResult)
+            {
+                const D3D12_RESOURCE_BARRIER back[2] = {
+                    Target::transition(scene, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE,
+                        D3D12_RESOURCE_STATE_RENDER_TARGET),
+                    Target::transition(target.maskTexture(), D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE,
+                        D3D12_RESOURCE_STATE_RENDER_TARGET)};
+                list->ResourceBarrier(2, back);
+                return S_OK;
+            }
 
             D3D12_RESOURCE_BARRIER after[3]{};
             after[0] = Target::transition(target.scratchTexture(),

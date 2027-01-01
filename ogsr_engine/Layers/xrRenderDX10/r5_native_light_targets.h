@@ -113,6 +113,7 @@ public:
                 footprints_[i] = other.footprints_[i];
                 readbackBytes_[i] = other.readbackBytes_[i];
             }
+            standIn_ = std::move(other.standIn_);
             skyCopy_ = std::move(other.skyCopy_);
             rtvHeap_ = std::move(other.rtvHeap_);
             srvHeap_ = std::move(other.srvHeap_);
@@ -153,6 +154,7 @@ public:
         // retained: only a resize or reset() releases them.
         captured_ = false;
         sampled_ = false;
+        standIn_.Reset(); // a stand-in lasts until its slot is used again
         if (device == nullptr || id == nullptr)
             return E_INVALIDARG;
         if (width == 0 || height == 0 || width > kMaxDimension ||
@@ -237,9 +239,47 @@ public:
     // Rests in PIXEL_SHADER_RESOURCE between recordings.
     ID3D12Resource* skyCopy() const { return skyCopy_.Get(); }
 
+    // From here another image is the Scene, until clearStandIn() or the next ensure(): texture(Scene)
+    // and rtv(Scene) give it, and displaySrv() has it at the scene's place. It must have the Scene's
+    // size and format and be in the state the Scene is in.
+    HRESULT standIn(ID3D12Device* device, ID3D12Resource* scene)
+    {
+        const unsigned index = static_cast<unsigned>(Plane::Scene);
+        if (device == nullptr || scene == nullptr || !sized_ || !rtvHeap_ || !srvHeap_)
+            return R5_UNEXPECTED;
+        const D3D12_RESOURCE_DESC desc = scene->GetDesc();
+        if (desc.Width != width_ || desc.Height != height_ || desc.Format != planeFormat(index))
+            return E_INVALIDARG;
+        D3D12_RENDER_TARGET_VIEW_DESC target{};
+        target.Format = desc.Format;
+        target.ViewDimension = D3D12_RTV_DIMENSION_TEXTURE2D;
+        D3D12_CPU_DESCRIPTOR_HANDLE rtvSlot = rtvHeap_->GetCPUDescriptorHandleForHeapStart();
+        rtvSlot.ptr += static_cast<SIZE_T>(rtvStride_) * kPlaneCount;
+        device->CreateRenderTargetView(scene, &target, rtvSlot);
+        // Only the display draw reads this slot, and it is recorded after this.
+        D3D12_CPU_DESCRIPTOR_HANDLE srvSlot = srvHeap_->GetCPUDescriptorHandleForHeapStart();
+        srvSlot.ptr += static_cast<SIZE_T>(srvStride_) * (kSrvCount + 1u + index);
+        device->CreateShaderResourceView(scene, nullptr, srvSlot);
+        standIn_ = scene;
+        return S_OK;
+    }
+    void clearStandIn() { standIn_.Reset(); }
+
+    // The table of srv(0) for the display draw, which reads the scene: with a stand-in, the second
+    // table, which is empty but for it.
+    D3D12_GPU_DESCRIPTOR_HANDLE displaySrv() const
+    {
+        D3D12_GPU_DESCRIPTOR_HANDLE handle = srv(0);
+        if (standIn_ && handle.ptr != 0)
+            handle.ptr += static_cast<ULONGLONG>(srvStride_) * kSrvCount;
+        return handle;
+    }
+
     // Returns a borrowed texture for a valid G-buffer or lighting plane.
     ID3D12Resource* texture(Plane plane) const
     {
+        if (plane == Plane::Scene && standIn_)
+            return standIn_.Get();
         const unsigned index = static_cast<unsigned>(plane);
         if (index >= kPlaneCount)
             return nullptr;
@@ -254,7 +294,8 @@ public:
             return D3D12_CPU_DESCRIPTOR_HANDLE{};
         D3D12_CPU_DESCRIPTOR_HANDLE handle =
             rtvHeap_->GetCPUDescriptorHandleForHeapStart();
-        handle.ptr += static_cast<SIZE_T>(rtvStride_ * index);
+        handle.ptr += static_cast<SIZE_T>(rtvStride_ *
+            (plane == Plane::Scene && standIn_ ? kPlaneCount : index));
         return handle;
     }
 
@@ -314,18 +355,18 @@ public:
 
         D3D12_RESOURCE_BARRIER enter[kPlaneCount]{};
         for (unsigned i = 0; i < kPlaneCount; ++i)
-            enter[i] = transition(textures_[i].Get(),
+            enter[i] = transition(texture(static_cast<Plane>(i)),
                 D3D12_RESOURCE_STATE_RENDER_TARGET,
                 D3D12_RESOURCE_STATE_COPY_SOURCE);
         list->ResourceBarrier(kPlaneCount, enter);
 
         for (unsigned i = 0; i < kPlaneCount; ++i)
             copyToReadback(list, readbacks_[i].Get(), footprints_[i],
-                textures_[i].Get());
+                texture(static_cast<Plane>(i)));
 
         D3D12_RESOURCE_BARRIER leave[kPlaneCount]{};
         for (unsigned i = 0; i < kPlaneCount; ++i)
-            leave[i] = transition(textures_[i].Get(),
+            leave[i] = transition(texture(static_cast<Plane>(i)),
                 D3D12_RESOURCE_STATE_COPY_SOURCE,
                 D3D12_RESOURCE_STATE_RENDER_TARGET);
         list->ResourceBarrier(kPlaneCount, leave);
@@ -523,7 +564,7 @@ private:
     {
         D3D12_DESCRIPTOR_HEAP_DESC rtvDesc{};
         rtvDesc.Type = D3D12_DESCRIPTOR_HEAP_TYPE_RTV;
-        rtvDesc.NumDescriptors = kPlaneCount;
+        rtvDesc.NumDescriptors = kPlaneCount + 1u; // the last: a stand-in scene
         HRESULT hr = device->CreateDescriptorHeap(&rtvDesc,
             IID_PPV_ARGS(&rtvHeap_));
         if (FAILED(hr) || !rtvHeap_)
@@ -531,7 +572,7 @@ private:
 
         D3D12_DESCRIPTOR_HEAP_DESC srvDesc{};
         srvDesc.Type = D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;
-        srvDesc.NumDescriptors = kSrvCount;
+        srvDesc.NumDescriptors = 2u * kSrvCount; // the second table: displaySrv()
         srvDesc.Flags = D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE;
         hr = device->CreateDescriptorHeap(&srvDesc, IID_PPV_ARGS(&srvHeap_));
         if (FAILED(hr) || !srvHeap_)
@@ -651,6 +692,11 @@ private:
             srvStride_ * kLocalCookie2Srv);
         device->CreateShaderResourceView(nullptr, &nullCookie,
             localCookie2);
+        // The second table of displaySrv(): empty; standIn() writes the scene's place.
+        D3D12_CPU_DESCRIPTOR_HANDLE second = srvBase;
+        second.ptr += static_cast<SIZE_T>(srvStride_) * kSrvCount;
+        for (unsigned i = 0; i < kSrvCount; ++i, second.ptr += srvStride_)
+            device->CreateShaderResourceView(nullptr, &nullCookie, second);
     }
 
     // Rebinds the external id input without recreating the owned lighting images.
@@ -737,6 +783,7 @@ private:
             footprints_[i] = D3D12_SUBRESOURCE_FOOTPRINT{};
             readbackBytes_[i] = 0;
         }
+        standIn_.Reset();
         skyCopy_.Reset();
         rtvHeap_.Reset();
         srvHeap_.Reset();
@@ -758,6 +805,7 @@ private:
 
     Microsoft::WRL::ComPtr<ID3D12Resource> textures_[kPlaneCount];
     Microsoft::WRL::ComPtr<ID3D12Resource> skyCopy_;
+    Microsoft::WRL::ComPtr<ID3D12Resource> standIn_; // see standIn()
     Microsoft::WRL::ComPtr<ID3D12Resource> readbacks_[kPlaneCount];
     Microsoft::WRL::ComPtr<ID3D12DescriptorHeap> rtvHeap_;
     Microsoft::WRL::ComPtr<ID3D12DescriptorHeap> srvHeap_;

@@ -13,12 +13,14 @@ enum Item : unsigned
 {
     kStencilClear = 1u << 0, // shadow maps: depth and stencil cleared together
     kForwardSwap = 1u << 1, // forward drawing: gamma conversions without the two full-screen copies
+    kDistortionSwap = 1u << 2, // distortion: the combined image is not copied back into the scene
 };
-inline constexpr unsigned kItemCount = 2;
+inline constexpr unsigned kItemCount = 3;
 inline constexpr unsigned kAll = (1u << kItemCount) - 1u;
 
 // The off switch of each item, in bit order.
-inline constexpr const char* kOffSwitches[kItemCount] = {"-r5_no_stencil_clear", "-r5_no_forward_swap"};
+inline constexpr const char* kOffSwitches[kItemCount] = {"-r5_no_stencil_clear", "-r5_no_forward_swap",
+    "-r5_no_distortion_swap"};
 inline constexpr const char* kCycleSwitch = "-r5_gpu_scene_cycle";
 
 // Frames of one block of the cycle.
