@@ -31,7 +31,7 @@ Builds stay outside AgentMutex. Executing the produced tests can require the loc
 
 ## Vulkan module
 
-`Engine.sln` has no Vulkan project. The module is a separate CMake target. It needs CMake, Python 3 and the Vulkan SDK `1.4.363.0` (the version CI installs), with `VULKAN_SDK` set.
+`Engine.sln` has no Vulkan project. The module is a separate CMake target. It needs CMake (3.21 or later for Visual Studio 2022), Python 3.10 or later (the shader generators fail on older versions, even if CMake configures) and the Vulkan SDK `1.4.363.0` (the version CI installs), with `VULKAN_SDK` set.
 
 ```powershell
 cmake -S tools/renderer_research -B "$Build\vk" -A x64 -DRESEARCH_VULKAN=ON
@@ -61,11 +61,11 @@ tools\r5_shaders\make.cmd
 tools\r5_shaders\make.cmd check
 ```
 
-The default mode writes both files. `check` recompiles and compares them, and fails on any difference. It also checks the R4 shader files: a skinned model must get the same bytes from every stage but the vertex shader. Both need MSVC only. The separate `pipelines` mode times pipeline creation on a real GPU and is not a CPU check; queue it through AgentMutex ([make.cmd](../tools/r5_shaders/make.cmd)).
+The default mode writes both files. `check` recompiles the shaders and compares them with `r5_shaders.bin` (every shader and the count), checks that the shader call sites are covered, and fails on any difference. It does not read `r5_shaders.txt`; regenerate and review the listing separately. It also checks the R4 shader files: a skinned model must get the same bytes from every stage but the vertex shader. Both need MSVC only. The separate `pipelines` mode times pipeline creation on a real GPU and is not a CPU check; queue it through AgentMutex ([make.cmd](../tools/r5_shaders/make.cmd)).
 
 ## Standalone research builds
 
-The research build needs CMake 3.20 or newer, Visual Studio 2022 Desktop C++ x64 and a Windows SDK. Python 3.10 or newer enables the registered Python tests ([DX12 CMake](https://github.com/Murzinio/OGSR-R5/blob/f621ff1c62941638bb402f153f13edbac52519b4/tools/renderer_research/CMakeLists.txt), [Vulkan CMake](https://github.com/Murzinio/OGSR-R5/blob/ab47c22eaf33b4f5fd408c6d61c2dd58b151f09b/tools/renderer_research/CMakeLists.txt)). Build outside AgentMutex.
+The research build needs CMake 3.20 or newer (3.21 for the Visual Studio 17 2022 generator used below), Visual Studio 2022 Desktop C++ x64 and a Windows SDK. Python 3.10 or newer enables the registered Python tests ([DX12 CMake](https://github.com/Murzinio/OGSR-R5/blob/f621ff1c62941638bb402f153f13edbac52519b4/tools/renderer_research/CMakeLists.txt), [Vulkan CMake](https://github.com/Murzinio/OGSR-R5/blob/ab47c22eaf33b4f5fd408c6d61c2dd58b151f09b/tools/renderer_research/CMakeLists.txt)). Build outside AgentMutex.
 
 Build the CPU-only fixture, replay and validation targets:
 

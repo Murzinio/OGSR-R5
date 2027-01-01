@@ -8,7 +8,8 @@ The tools of both R5 renderers are in one [tools](../tools) directory, at the pa
 
 Changes since the audited revisions:
 
-- R4 launchers and the DX12 timing, yard and GA launchers pass `-r5_diag`.
+- R4 launchers and the DX12 timing, yard and GA launchers pass `-r5_diag` where they use diagnostic switches. [run_r5.ps1](../tools/renderer_research/timing/run_r5.ps1) adds it only with `-Timeline`.
+- Not every comparison launcher passes `-r4`. The saved renderer setting does not apply to a command line with test or diagnostic switches.
 - [run_overhead.ps1](../tools/renderer_research/timing/run_overhead.ps1) is retired and stops at once. [run_dispatch.ps1](../tools/renderer_research/timing/run_dispatch.ps1) refuses `-Mode cpu-detail`.
 - [make.cmd](../tools/r5_shaders/make.cmd) `check` verifies the DX12 shader pack, and [run_tests.cmd](../tests/run_tests.cmd) runs the one unit suite ([Build](BUILD.md), [Test](TEST.md)).
 

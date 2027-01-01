@@ -21,15 +21,15 @@ The renderer is chosen once, at start. Asking for two renderers stops with an er
 | R5 DX12, translated (D3D11On12) | `-r5` or `-renderer renderer_r5` | as above |
 | R5 Vulkan | `-renderer_r5_vk` | module `renderer_r5_vk.dll`, sources in `tools/renderer_research/nativevk` |
 
-With no renderer switch, the saved `renderer` setting (console command and video options, `ogsr_engine/Include/renderer_setting.h`) decides, else R4. Comparison launchers pass `-r4` so the setting cannot change them.
+With no renderer switch, the saved `renderer` setting (console command and video options, `ogsr_engine/Include/renderer_setting.h`) decides, else R4. The setting is ignored when the command line names a renderer or carries a test or diagnostic switch (`-r5_*`, `-r4_*`, `-level_*`, `-vk_*`, `-immersion_*` and others, but not `-r5_frame_log` alone), so a comparison launcher that has such a switch is not affected by it even without `-r4`.
 
-Vulkan gameplay also needs `-start server(...)` or `-load <save>`; [Start-VulkanCollect.ps1](tools/vulkan_research/Start-VulkanCollect.ps1) shows the full switch list of a collected run. On R4 and DX12, diagnostic switches (`-r4_*`, `-r5_*`, `-level_*` outside the release list) are ignored without `-r5_diag`, except the R4 comparison options `-r4_reference_pose`, `-r4_still_wind`, `-r4_no_grass` and `-r4_no_emissive`, which the start-up reads from the ungated command line. Vulkan has no such gate for its own `-vk_*` switches, and `r5_diag_gate.h` lists the shared diagnostics a Vulkan run sees without it. Selection is in `ogsr_engine/Include/renderer_selection.h` and `vk_startup_options.h`.
+A Vulkan game start needs `-start server(...)` or `-load <save>`, except with `-n7_interactive` and neither of them, which opens the main menu (the saved Vulkan choice does this). [Start-VulkanCollect.ps1](tools/vulkan_research/Start-VulkanCollect.ps1) shows the full switch list of a collected run. On R4 and DX12 the renderers do not see diagnostic switches (`-r4_*`, `-r5_*`, `-level_*` outside the release list) without `-r5_diag`. Start-up is different: it reads the Vulkan and R4 comparison options from the ungated command line. So `-r4_reference_pose`, `-r4_still_wind`, `-r4_no_grass` and `-r4_no_emissive` work without `-r5_diag`, and a switch of the removed Vulkan R4 controls, such as `-r4_world`, stops the start. Vulkan has no such gate for its own `-vk_*` switches, and `r5_diag_gate.h` lists the shared diagnostics a Vulkan run sees without it. Selection is in `ogsr_engine/Include/renderer_selection.h` and `vk_startup_options.h`.
 
 ## Rules for the joined code
 
 One scene collection feeds both R5 renderers; their GPU code is never shared. [Architecture](docs/ARCHITECTURE.md#one-tree-three-renderers) lists the files.
 
-- `level_backend::collecting()` is true for both R5 backends, `level_backend::vulkan()` only for Vulkan. A test of `g_current_renderer == 5` that leads to D3D12 code must also exclude Vulkan (`!vk_game::selected`).
+- `level_backend::collecting()` is true only while an R5 backend collects the scene (native DX12 with `-level_live`, Vulkan with `-vk_live -vk_collect`), not merely because R5 is selected. `level_backend::vulkan()` is true once Vulkan's backend is installed. A test of `g_current_renderer == 5` that leads to D3D12 code must also exclude Vulkan (`!vk_game::selected`).
 - A unit test case that checks Vulkan behaviour is declared with `VK_TEST` (`tests/side.h`).
 - The engine build does not build `renderer_r5_vk.dll`. Keep the module and the engine from matching revisions.
 

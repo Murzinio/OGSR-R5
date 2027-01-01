@@ -59,11 +59,11 @@ The list comes from commit messages and file credits. It covers the whole histor
 
 The launchers set all the switches a renderer needs and start on Cordon. The switches are listed in the `.cmd` files.
 
-**In a build from the combined source:** pick R4 (DX11), R5 DX12 or R5 Vulkan in the video options' Render list, or with the console command `renderer`. The choice applies at the next start. R4 is the default, a renderer named on the command line wins, and R5 Vulkan is offered only when `renderer_r5_vk.dll` is beside the executable. If the chosen renderer does not reach the main menu or a level, the next start uses R4.
+**In a build from the combined source:** pick R4 (DX11), R5 DX12 or R5 Vulkan in the video options' Render list, or with the console command `renderer`. The choice applies at the next start. R4 is the default, a renderer named on the command line wins, and R5 Vulkan is offered only when `renderer_r5_vk.dll` is beside the executable. If a start by a saved R5 choice does not reach the main menu or a level, the next start by that same choice uses R4 and saves R4. A renderer named on the command line has no such fallback.
 
 ## Build from source
 
-Follow the OGSR build instructions below for the engine. For R5 Vulkan, also install Python 3, CMake and the Vulkan SDK 1.4.363.0, set `VULKAN_SDK` to its install directory, and build the matching module beside the x64 Release engine:
+Follow the OGSR build instructions below for the engine. For R5 Vulkan, also install Python 3.10 or newer, CMake 3.21 or newer and the Vulkan SDK 1.4.363.0, set `VULKAN_SDK` to its install directory, and build the matching module beside the x64 Release engine:
 
 ```powershell
 cmake -S tools/renderer_research -B build-vk -A x64 -DRESEARCH_VULKAN=ON

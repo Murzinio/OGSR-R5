@@ -29,9 +29,9 @@ The frame sequence around the shared harvest is not one function. DX12 takes the
 
 | Query | Meaning |
 | --- | --- |
-| `collecting()` | An R5 renderer is collecting the scene (DX12 or Vulkan). |
+| `collecting()` | An R5 backend is collecting the scene. DX12: native (`g_r5_native`) with `-level_live`. Vulkan: `-vk_live` with `-vk_collect`. Selecting R5 alone is not enough. |
 | `vulkan()` | Only Vulkan. Shared code uses it where the two behave differently. |
-| `catalogUploads()` | DX12's native path wants the level catalog and uploads. |
+| `catalogUploads()` | The level catalog and uploads are wanted. DX12: whenever native. Vulkan: the same condition as `collecting()`. |
 | `legacyN7Mode()` | DX12's frozen regression mode. |
 
 ## Rules that differ
@@ -53,7 +53,8 @@ The console command `renderer` and the video options' Render list hold `renderer
 - A saved R5 choice adds the renderer's full play switches, not the bare renderer switch.
 - A command line that names a renderer, or asks for a diagnostic, replay, yard or probe mode, wins. `-r5_frame_log` alone does not count.
 - Vulkan is offered only when `renderer_r5_vk.dll` is beside the executable.
-- A start by the saved choice leaves `renderer_start.txt` in the save folder until a frame of the main menu or a ready level has been shown. If the file is still there at the next start, or the Vulkan module is gone, that start uses R4, says so, and saves `renderer_r4`.
+- A start by a saved R5 choice leaves `renderer_start.txt` in the save folder until a frame of the main menu or a ready level has been shown. A start with a renderer from the command line neither writes nor reads it.
+- A later start by the setting gives up the saved renderer if the file names the same renderer as the saved choice, or if the saved choice is Vulkan and the module is gone. That start uses R4, says so, and saves `renderer_r4`.
 
 ## R5 DX12
 
