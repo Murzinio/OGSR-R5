@@ -246,6 +246,7 @@ def _canonical_uint32(token, label, i, field):
     return value
 
 
+# True when the 32-bit word is a finite float32.
 def _f32_bits_finite(word):
     return bool(np.isfinite(struct.unpack("<f", struct.pack("<I", word))[0]))
 
@@ -1186,6 +1187,7 @@ def verify(raw, r4, vk, actor=False):
     )
 
 
+# CLI entry: prints the skin verdict as JSON (actor route with --actor); a ValueError or OSError is scrubbed of paths and reported as FAIL with exit 1.
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("raw", type=Path,

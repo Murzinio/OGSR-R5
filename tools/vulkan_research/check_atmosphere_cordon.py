@@ -149,6 +149,7 @@ def sky_probe(color_bytes, id_arr, vp, vals, label):
                 sky_pixels=int(np.count_nonzero(~fg)))
 
 
+# Runs every atmosphere gate on the pair: route parity, stream agreement, tree rows and the sky-background checks; a drift or mismatch raises.
 def verify(raw, r4, vk):
     require(len({p.resolve() for p in (r4, vk)}) == 2, "two distinct run folders required")
     (reference, report_r4, rows_r4, summary_r4) = read_run(r4, "r4")
@@ -217,6 +218,7 @@ def verify(raw, r4, vk):
                 samples=samples, **pm)
 
 
+# CLI entry: prints the pair verdict as JSON for raw, R4 and Vulkan folders.
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("raw", type=Path, help="raw level dir (level, level.geom, level.geomx, pinned shaders.ltx)")

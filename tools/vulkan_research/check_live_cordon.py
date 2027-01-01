@@ -57,12 +57,14 @@ def records(text, rows, frame_count=1901, sector_fn=None, pin_sector=True):
     return out
 
 
+# Requires the two frame streams to agree field by field over frame_count frames.
 def agreement(actual, reference, frame_count=1901):
     require(len(actual) == len(reference) == frame_count, "frame count")
     for a, b in zip(actual, reference):
         require(a == b, f"play {a['play']} differs in {[k for k in FIELDS if a[k] != b[k]]}")
 
 
+# Checks the live GPU log: startup, validation layer, staged/retired generations, source identity and a balanced present/teardown.
 def check_gpu(text, frames, reload, frame_count=1901):
     require("R5VK live entering object creation" in text and "R5VK game exit=0" in text
             and "slots=2 validation=1" in text and "R5VK game validation layer VK_LAYER_KHRONOS_validation" in text,
@@ -101,6 +103,7 @@ def check_gpu(text, frames, reload, frame_count=1901):
                 validation_errors=0, validation_warnings=0)
 
 
+# Reads one run folder (log, route and frames) and validates the route unless validate_route is off; a replay failure raises.
 def read_run(folder, role, frame_count=1901, completed_frames=None, samples=SAMPLES,
              validate_route=True, sector_fn=None, pin_sector=True):
     if completed_frames is None:
@@ -134,6 +137,7 @@ def read_run(folder, role, frame_count=1901, completed_frames=None, samples=SAMP
     return frames, report, rows, summary
 
 
+# Builds the valid packed draw ranges from the raw level, including progressive tree windows.
 def catalog_ranges(raw):
     fixed, _, _ = expected(raw)
     valid = {row[1:] for row in fixed}
@@ -154,6 +158,7 @@ def catalog_ranges(raw):
     return valid, progressive
 
 
+# Checks issued rows against the valid ranges: count, membership, progressive count and the issued digest.
 def check_rows(rows, d, valid, progressive):
     require(len(rows) == d["draws"], "issued count")
     require(all(row[1:] in valid for row in rows), "not a packed draw/window")
@@ -162,6 +167,7 @@ def check_rows(rows, d, valid, progressive):
     require(digest == d["issued"], "issued digest")
 
 
+# Checks the sampled captures of every folder: the capture set, issued rows and cross-folder reference equality.
 def check_samples(raw, folders, streams, samples=SAMPLES):
     valid, progressive = catalog_ranges(raw)
     seen, changes, samples_out = {}, defaultdict(set), {}
@@ -195,6 +201,7 @@ def check_samples(raw, folders, streams, samples=SAMPLES):
                 example_ranges=sorted(changes[variable[0]]))
 
 
+# Verifies four runs (R4, Vulkan and the two reload runs): distinct folders and logs, route parity and stream agreement.
 def verify(raw, folders):
     runs = [read_run(p, role) for p, role in zip(folders, ("r4", "vk", "reload", "reload"))]
     require(len(set(p.resolve() for p in folders)) == len(runs) == 4 and

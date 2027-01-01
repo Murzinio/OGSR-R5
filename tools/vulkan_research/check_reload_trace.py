@@ -137,11 +137,13 @@ class ValidationReport:
     device_wait_idle_count: int
     errors: tuple[str, ...]
 
+    # True when no validation errors were recorded.
     @property
     def ok(self) -> bool:
         return not self.errors
 
 
+# Extracts the result token from one API-dump record, or None when it has none.
 def _extract_result(rec: bytes) -> str | None:
     m = _RET_RESULT_RE.search(rec)
     return m.group(1).decode("ascii") if m else None
@@ -691,6 +693,7 @@ def format_report(report: ValidationReport) -> str:
     return "\n".join(lines)
 
 
+# CLI entry: validates one api-dump trace, prints the report and returns 0 only when it is ok (2 when the trace is missing).
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description="Validate Vulkan reload API-dump trace for surface descriptor pool and image lifetimes."

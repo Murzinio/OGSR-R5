@@ -45,6 +45,7 @@ def square(mask, limit):
     total = np.zeros((mask.shape[0] + 1, mask.shape[1] + 1), np.int64)
     total[1:, 1:] = mask.cumsum(0).cumsum(1)
 
+    # Finds the first n-by-n all-ones square in the enclosing mask, or None.
     def find(n):
         full = total[n:, n:] - total[:-n, n:] - total[n:, :-n] + total[:-n, :-n] == n * n
         ys, xs = np.nonzero(full)
@@ -66,6 +67,7 @@ def evaluate(still, wind, trees, sunless, limits):
     classes = s.classify(still, still, wind, trees, sunless)
     far64 = ~within(trees, 64)
 
+    # Runs one wind comparison: bad-pixel masks per test and class, split by changed and near-tree pixels.
     def run(other):
         d = s.differences(still, other, limits)
         bad = np.logical_or.reduce([d[c] for c in s.CRITERIA])
@@ -74,6 +76,7 @@ def evaluate(still, wind, trees, sunless, limits):
         masks = {1: bad & far64, 2: bad & ~changed & ~near}
         return {(t, n): m & classes[n] for t, m in masks.items() for n in CLASSES}, near
 
+    # Counts bad pixels of one class as a ratio; passes only with a non-empty class at or below MAX_RATIO.
     def numbers(mask, name):
         pixels, count = int(classes[name].sum()), int(mask.sum())
         ratio = count / pixels if pixels else 0.0
@@ -126,6 +129,7 @@ def residual_ids(vk, masks, shape):
     return out
 
 
+# CLI entry: evaluates still/wind/sunless/Vulkan captures at frame 250 and writes the report to --out.
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     for flag in ("--still", "--wind", "--sunless", "--vk", "--out"):

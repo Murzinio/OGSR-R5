@@ -8,6 +8,7 @@ import re
 import sys
 
 
+# Checks a full-gate report: clean status at the same jitter phase, 78 unique paired targets and only the two known PiP velocity exclusions.
 def verify(report):
     if (report['mode'] != 'full_gate_by_caller_tolerances' or
             report['status'] != 'gate_passed' or report['failures'] or

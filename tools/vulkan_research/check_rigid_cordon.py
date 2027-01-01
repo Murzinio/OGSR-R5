@@ -342,6 +342,7 @@ def rigid_key_hash(rows):
     return fnv_words(projection)
 
 
+# True when the 32-bit word is a finite float32.
 def _f32_bits_finite(word):
     return math.isfinite(struct.unpack("<f", struct.pack("<I", word))[0])
 
@@ -771,6 +772,7 @@ def require_pathless(obj, where="report"):
             require_pathless(value, f"{where}[{n}]")
 
 
+# CLI entry: prints the rigid verdict as JSON; a ValueError or OSError is scrubbed of paths and reported as FAIL with exit 1.
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("raw", type=Path,

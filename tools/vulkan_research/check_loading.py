@@ -6,11 +6,13 @@ from pathlib import Path
 import re
 
 
+# Raises ValueError with reason unless condition holds.
 def require(condition, reason):
     if not condition:
         raise ValueError(reason)
 
 
+# Validates one P6 capture against its marker: header shape, FNV hash and a non-uniform pixel count that must match.
 def capture(path, marker):
     frame, slot, width, height, digest, count = marker
     data = path.read_bytes()
@@ -27,6 +29,7 @@ def capture(path, marker):
                 rgb_fnv=digest, nonuniform=changed, sha256=hashlib.sha256(data).hexdigest())
 
 
+# Checks a loading run: exit/restoration, no failure or R4 markers, only allowed overlay warnings, and the window/close behaviour.
 def check(folder):
     record = json.loads((folder / "run.json").read_bytes())
     require(record["exit"] == 0 and record["restored"] is True, "exit or restoration")
@@ -64,6 +67,7 @@ def check(folder):
         require(marker in text[pos:], "missing or unordered " + marker)
         pos = text.index(marker, pos) + len(marker)
 
+    # Parses the single counter line for prefix from the enclosing log text into a name-to-int dict.
     def counters(prefix):
         line, = re.findall(re.escape(prefix) + r"([^\r\n]+)", text)
         return {k: int(v) for k, v in re.findall(r"(\w+)=(\d+)\b", line)}

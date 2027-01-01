@@ -58,17 +58,20 @@ ALLOWED_WARN_RE = re.compile(
 )
 
 
+# Raises ValueError with reason unless condition holds.
 def require(condition, reason):
     if not condition:
         raise ValueError(reason)
 
 
+# Parses the single counter line for prefix into a name-to-int dict; a missing or repeated line raises.
 def _counters(prefix, text):
     matches = re.findall(re.escape(prefix) + r"([^\r\n]+)", text)
     require(len(matches) == 1, f"expected exactly 1 line for {prefix!r}, got {len(matches)}")
     return {k: int(v) for k, v in re.findall(r"(\w+)=(\d+)\b", matches[0])}
 
 
+# Validates run.json: exit/restoration, the pinned reload fixture hashes and the -vk_controls flag.
 def _check_run_json(run_dir):
     record = json.loads((run_dir / "run.json").read_bytes())
     require(record.get("exit") == 0 and record.get("restored") is True, "run.json exit or restored")
@@ -86,6 +89,7 @@ def _check_run_json(run_dir):
     return record, True
 
 
+# Checks the startup marker order and rejects fatal, R4 or unexpected validation markers in the log.
 def _check_startup_and_fatal(text):
     require(not FORBIDDEN_LOG_RE.search(text), "fatal, R4, or validation/teardown failure in game.log")
     warnings = re.findall(r"R5VK game validation warning: (.*)", text)
@@ -112,6 +116,7 @@ def _check_startup_and_fatal(text):
     return pos, len(warnings)
 
 
+# Requires the three controls markers in the log when controls are enabled.
 def _check_controls(text, controls_enabled):
     if not controls_enabled:
         return
@@ -123,6 +128,7 @@ def _check_controls(text, controls_enabled):
         require(marker in text, f"missing control marker {marker!r}")
 
 
+# Checks the three ordered generation cycles: staged worlds, stale rejection and texture/surface readiness per generation.
 def _check_generations(text, start_pos):
     require(len(re.findall(r"R5VK live start frame=", text)) == 3, "expected 3 R5VK live start lines")
     pos = start_pos
@@ -172,6 +178,7 @@ def _check_generations(text, start_pos):
     return pos
 
 
+# Checks the world census lines of all three cycles against the pinned geometry, materials and graph hashes.
 def _check_census(text):
     src_re = re.compile(
         r"R5VK world source geometry=([0-9a-f]+) materials=([0-9a-f]+) graph=([0-9a-f]+) retained=(\d+) warnings=(\d+)"
@@ -245,6 +252,7 @@ def _check_census(text):
     }
 
 
+# Checks recorded and presented serials per generation: equal sequences with no gaps.
 def _check_serials(text, ui_presented, total_presented):
     rec = {1: [], 2: [], 3: []}
     pres = {1: [], 2: [], 3: []}
@@ -279,6 +287,7 @@ def _check_serials(text, ui_presented, total_presented):
     return {"world_presents": world_count, "ui_gaps": [gap0, gap1, gap2, gap3], **cycles_info}
 
 
+# Checks the three route.csv files: sector/level on every row, contiguous play frames and monotonic dev frames.
 def _check_routes(run_dir):
     csvs = sorted(run_dir.glob("*.route.csv"))
     require(len(csvs) == 3, f"expected 3 *.route.csv files, got {len(csvs)}")
@@ -316,6 +325,7 @@ def _check_routes(run_dir):
     return route_summary
 
 
+# Runs every reload-cycle check on one run directory and returns the report.
 def check(run_dir):
     run_dir = Path(run_dir)
     _record, controls_enabled = _check_run_json(run_dir)
@@ -376,6 +386,7 @@ def check(run_dir):
     }
 
 
+# CLI entry: prints the reload-cycle report as JSON for one run directory.
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("run_dir", type=Path)

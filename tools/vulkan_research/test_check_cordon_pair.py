@@ -7,7 +7,9 @@ import unittest
 from check_cordon_pair import restrict_exceptions
 
 
+# Animated-slot exception controls: only the named slot may differ between the pair.
 class AnimatedSlots(unittest.TestCase):
+    # Builds a one-line DYNINV log and a spec exempting draw/main/0/71 for object 8485.
     def setUp(self):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
@@ -19,13 +21,16 @@ class AnimatedSlots(unittest.TestCase):
         self.a = {'matrices': {'draw': slots, 'cast': []}}
         self.b = copy.deepcopy(self.a)
 
+    # Runs restrict_exceptions on the fixture pair (the upstream validator does the numeric checks).
     def verify(self):
         restrict_exceptions([self.log], {'first': self.a, 'second': self.b}, self.spec)
 
+    # A word change inside the exempted slot 71 is allowed.
     def test_allowed_slot(self):
         self.b['matrices']['draw'][0]['words'][0] = 1
         self.verify()  # numeric checks are the upstream validator's job
 
+    # The sibling slot 15 has no allowance: a lodBits or word change there must be rejected as non-exempt.
     def test_sibling_has_no_allowance(self):
         for key, value in [('lodBits', '00000001'), ('words', [1])]:
             self.b = copy.deepcopy(self.a)
@@ -33,11 +38,13 @@ class AnimatedSlots(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'non-exempt'):
                 self.verify()
 
+    # A changed model hash in the exception spec must be rejected as a model-or-slot error.
     def test_model_changed(self):
         self.spec['exceptions']['draw/main/0/71'][1] = 'deadbeef'
         with self.assertRaisesRegex(ValueError, 'model or slot'):
             self.verify()
 
+    # An empty log (the exempted slot missing) must be rejected as a model-or-slot error.
     def test_missing_slot(self):
         self.log.write_text('')
         with self.assertRaisesRegex(ValueError, 'model or slot'):

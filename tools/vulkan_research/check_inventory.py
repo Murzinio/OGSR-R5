@@ -104,6 +104,7 @@ DONE_RE = re.compile(rf"immersion_replay: done frames=({UINT}) ")
 REQUIRED_ROUTE_COLUMNS = ["play_frame", "flash", "marker", "script_t_ms", "dev_frame", "level"]
 
 
+# FNV-1a 64-bit hash of data.
 def fnv1a64(data: bytes) -> int:
     h = FNV_OFFSET
     for b in data:
@@ -111,18 +112,22 @@ def fnv1a64(data: bytes) -> int:
     return h
 
 
+# Formats value as 16 lowercase hex digits, masked to 64 bits.
 def hex16(value: int) -> str:
     return f"{value & MASK64:016x}"
 
 
+# Short receipt digest of data: the FNV-1a 64-bit hash as hex16.
 def receipt_digest(data: bytes) -> str:
     return hex16(fnv1a64(data))
 
 
+# SHA-256 hex digest of data.
 def sha256_hex(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
+# Summarises problems for a report line, truncating after five; returns good when there are none.
 def _detail(problems: list[str], good: str) -> str:
     if not problems:
         return good
@@ -132,6 +137,7 @@ def _detail(problems: list[str], good: str) -> str:
     return head
 
 
+# Reads path, refusing a missing file or one over cap bytes; the cap keeps a stray large file out of the report.
 def _read_bounded(path: Path, cap: int, label: str) -> bytes:
     if not path.is_file():
         raise ValueError(f"{label}: missing file")
@@ -141,6 +147,7 @@ def _read_bounded(path: Path, cap: int, label: str) -> bytes:
     return path.read_bytes()
 
 
+# Deep-copies a report value with local paths and forbidden tokens redacted, so reports stay pathless.
 def _sanitize_value(val, forbidden_tokens: tuple[str, ...]):
     if isinstance(val, dict):
         return {k: _sanitize_value(v, forbidden_tokens) for k, v in val.items()}
@@ -207,6 +214,7 @@ def parse_receipt(data: bytes):
     return draws, problems
 
 
+# Validates one run.json (exit, expected, restored, no window error); returns ok, detail and the file hash.
 def _check_run_json(run_dir: Path, side: str) -> tuple[bool, str, str]:
     try:
         raw = _read_bounded(run_dir / "run.json", MAX_RUN_JSON_BYTES, f"{side}.run.json")
@@ -240,6 +248,7 @@ def _check_run_json(run_dir: Path, side: str) -> tuple[bool, str, str]:
     return True, f"{side} run.json ok", sha256_hex(raw)
 
 
+# Loads the single route.csv of a run and validates its columns and rows; a missing, repeated or malformed file raises.
 def _load_route(run_dir: Path, side: str):
     matches = sorted(run_dir.glob("*.route.csv"))
     if len(matches) != 1:
@@ -284,6 +293,7 @@ def _load_route(run_dir: Path, side: str):
     return rows, raw
 
 
+# Parses inventory, Cordon and UI marker rows out of one game.log, collecting grammar errors per marker family.
 def _parse_log(text: str, side: str):
     inv_rows = []
     inv_errors = []
@@ -452,6 +462,7 @@ def _parse_log(text: str, side: str):
     }
 
 
+# Verifies one run side (run.json, log, route and markers) and records each result through add; returns the parsed side or None.
 def _verify_side(run_dir: Path, side: str, add):
     rj_ok, rj_detail, rj_sha = _check_run_json(run_dir, side)
     add(f"run_json.{side}", rj_ok, rj_detail)
@@ -735,9 +746,11 @@ def _verify_side(run_dir: Path, side: str, add):
     }
 
 
+# Verifies both sides and their LEVELUILOGO agreement; ok only when every recorded check passed.
 def verify(r4_dir: Path, vk_dir: Path) -> dict:
     checks = []
 
+    # Appends one named check result (id, ok, detail) to the report list.
     def add(cid: str, ok: bool, detail: str):
         checks.append({"id": cid, "ok": bool(ok), "detail": detail})
 
@@ -826,6 +839,7 @@ def verify(r4_dir: Path, vk_dir: Path) -> dict:
     return _sanitize_value(report, forbidden)
 
 
+# CLI entry: prints the report as JSON and returns 0 only when it is ok.
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description="Verify paired R4 vs Vulkan N6.3 inventory UI interaction runs.")
     parser.add_argument("r4_run", type=Path, help="R4 run directory")

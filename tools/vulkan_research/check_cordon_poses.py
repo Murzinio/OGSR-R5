@@ -31,6 +31,7 @@ def shader_clip(xyz, matrix):
     return acc.astype(np.float64)
 
 
+# Recomputes shader-side sample points in the DX12 oracle triangle order and requires a foreground winner at each point.
 def shader_points(model, draws, matrix, ids, xs, ys, points):
     # Use the same positions and triangle order as the unmodified DX12 oracle.
     pieces = []
@@ -62,6 +63,7 @@ def shader_points(model, draws, matrix, ids, xs, ys, points):
         point["shader_depth"] = float(depths[winner])
 
 
+# Builds the CPU reference points from the resolved rows and cross-checks them against the shader points; an empty reference raises.
 def reference_points(model, rows, matrix):
     # Rows were independently resolved by check_static_world.expected for all
     # supported families. The original DX12 CLI filters to default/ only.
@@ -75,6 +77,7 @@ def reference_points(model, rows, matrix):
     return points
 
 
+# Compares captured depth at the points with shader and float64 depths; a shader error past DEPTH_ATOL raises.
 def check_depth(points, depth, *, offset=0.0):
     actual = np.asarray([depth[p["y"], p["x"]] for p in points], dtype=np.float64)
     ideal = np.abs(actual - [p["depth"] for p in points])
@@ -84,6 +87,7 @@ def check_depth(points, depth, *, offset=0.0):
                 float64_exceedances=int(np.count_nonzero(ideal > projection.DEPTH_ATOL)))
 
 
+# Checks one pose on both backends: completed runs, the right camera mode per backend and no R4 diagnostic errors.
 def check_pair(pose, vk_dir, r4_dir, rows, meta, points):
     probes = []
     results = {}
@@ -129,6 +133,7 @@ def check_pair(pose, vk_dir, r4_dir, rows, meta, points):
     return dict(pose=pose, play=POSES[pose], **results, comparison=comparison)
 
 
+# CLI entry: checks outdoor, doorway and indoor pairs in order; a pinned route hash and distinct pose pixels are required.
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("raw", type=Path)

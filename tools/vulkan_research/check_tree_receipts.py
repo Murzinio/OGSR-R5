@@ -112,14 +112,17 @@ UINT32_MAX = 0xFFFFFFFF
 class _Run:
     """Duck-typed stand-in for level_live.ParsedRun (errors sink only)."""
 
+    # Initialises the error collector a receipt check appends to.
     def __init__(self) -> None:
         self.errors: list[str] = []
 
 
+# Returns a ValueError carrying token, the failure form every receipt check raises.
 def _fail(token: str) -> ValueError:
     return ValueError(token)
 
 
+# Splits buf into (type, payload) chunks; a truncated header or chunk raises.
 def _iter_chunks(buf: bytes, what: str):
     i = 0
     out = []
@@ -135,6 +138,7 @@ def _iter_chunks(buf: bytes, what: str):
     return out
 
 
+# Maps chunk types to payloads; a duplicate chunk type raises.
 def _chunk_map(buf: bytes, what: str) -> dict[int, bytes]:
     m: dict[int, bytes] = {}
     for ty, payload in _iter_chunks(buf, what):
@@ -144,6 +148,7 @@ def _chunk_map(buf: bytes, what: str) -> dict[int, bytes]:
     return m
 
 
+# Converts x to a float32 scalar.
 def _f32(x) -> np.float32:
     return np.float32(x)
 
@@ -294,6 +299,7 @@ def source_groups(model: dict) -> tuple[dict, dict]:
     return visual_group, groups
 
 
+# Interprets an unsigned 32-bit LOD as signed.
 def _signed_lod(bits: int) -> int:
     return bits - (1 << 32) if bits >= (1 << 31) else bits
 

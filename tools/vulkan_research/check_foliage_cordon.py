@@ -361,10 +361,12 @@ def check_samples(raw, folders, streams, trees, kind_of_shader, atmosphere=False
 class _Sink:
     """Duck-typed errors sink for level_live.parse_trees_binary."""
 
+    # Initialises the error collector a foliage check appends to.
     def __init__(self):
         self.errors = []
 
 
+# Runs the foliage gates on the pair: route parity, tree rows and per-frame tree invariants on both streams; a drift raises.
 def verify(raw, r4, vk, atmosphere=False):
     require(len({p.resolve() for p in (r4, vk)}) == 2, "two distinct run folders required")
     (reference, report_r4, rows_r4, summary_r4) = read_run(r4, "r4")
@@ -395,6 +397,7 @@ def verify(raw, r4, vk, atmosphere=False):
                 leveltree_rows=len(trees_vk), samples=samples, **pm)
 
 
+# CLI entry: prints the pair verdict as JSON for raw, R4 and Vulkan folders.
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("raw", type=Path, help="raw level dir (level, level.geom, level.geomx, pinned shaders.ltx)")

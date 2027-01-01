@@ -186,12 +186,14 @@ def expand_spans(spans):
     return draws
 
 
+# Collects the observed (visual, play, ordinal) draws from all groups.
 def observed_draws(groups):
     return {(visual, play, ordinal)
             for play, group in enumerate(groups)
             for ordinal, visual, _material in group["rows"]}
 
 
+# Requires the span encoding to rebuild the observed draws exactly; a lossy span raises.
 def verify_lossless(groups):
     require(expand_spans(build_spans(groups)) == observed_draws(groups),
             "lossless span reconstruction failed")
@@ -241,6 +243,7 @@ def sample_issued(folder, play, label):
     return run, trees_path.read_bytes()
 
 
+# Keeps only rows whose shader is a diagnostic material.
 def diagnostic_filter(rows, kind_of_shader):
     return [(row[0], row[1], row[2]) for row in rows
             if kind_of_shader.get(row[2]) == level_texture.KIND_DIAGNOSTIC]
@@ -271,10 +274,12 @@ def check_sample_play(folders, play, group_rows, frame, kind_of_shader, valid, p
     return {"gap_rows": len(filtered), "rows": [list(row) for row in filtered], **side_info}
 
 
+# Canonical JSON bytes of payload (sorted keys, compact, no NaN), the form every digest here uses.
 def canonical_bytes(payload):
     return json.dumps(payload, sort_keys=True, separators=(",", ":"), allow_nan=False).encode("utf-8")
 
 
+# SHA-256 over the canonical per-play group rows.
 def stream_digest(groups):
     digest = hashlib.sha256()
     for play, group in enumerate(groups):
@@ -315,11 +320,13 @@ def assemble_report(model, groups, samples, runs, bind_rows, bind_kinds):
             "runs": runs}
 
 
+# Stamps the report with its aggregate SHA-256 over the canonical form and returns it.
 def finalize_report(report):
     report["aggregate_sha256"] = hashlib.sha256(canonical_bytes(report)).hexdigest()
     return report
 
 
+# Verifies the pair: stream agreement, LEVELMAT binds equal on both sides and in agreement with the raw diagnostic model.
 def verify(raw, r4, vk):
     require(len({p.resolve() for p in (r4, vk)}) == 2, "two distinct run folders required")
     reference, _report_r4, _rows_r4, summary_r4 = read_run(r4, "r4")
@@ -359,6 +366,7 @@ def verify(raw, r4, vk):
     return finalize_report(report)
 
 
+# CLI entry: prints the pair verdict as JSON for raw, R4 and Vulkan folders.
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("raw", type=Path, help="raw level dir (level, level.geom, level.geomx, pinned shaders.ltx)")
