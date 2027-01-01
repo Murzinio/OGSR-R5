@@ -50,7 +50,8 @@ namespace r5_csv
     X(rigid_draws) \
     X(rigid_meshes) \
     X(rigid_hashed_bytes) \
-    X(rigid_copied_bytes)
+    X(rigid_copied_bytes) \
+    X(lamp_faces_empty)
 
 // The engine's phase spans of the whole frame, in milliseconds.
 #define R5_CSV_PHASES(X) \

@@ -183,6 +183,13 @@ struct Volume {
     level_cone::Cone cone{};
 };
 
+// A face without a single caster. The light pass never reads its map: its light row says there is no
+// geometry, and the face adds no light, as R4 drops such a face.
+inline bool drawsNothing(const level_shadow::Cascade& graph) noexcept {
+    return graph.statics.empty() && graph.trees.empty() && graph.models.empty() && graph.treeBatches == 0 &&
+        graph.dynamic == 0;
+}
+
 // Called after a face of the light whose first volume is `first` was added.
 inline void joinFace(std::vector<Volume>& volumes, size_t first) noexcept {
     if (volumes.size() > first + 1)
@@ -205,6 +212,8 @@ struct Stream {
     bool cones = false;
     float coneTan[2]{}; // tangents of half the view's horizontal and vertical angle
     std::optional<bool> twoSided{}; // Vulkan: unset until read
+    // R5 DX12: don't draw the maps of faces without a caster (r5_lamp_fixes.h).
+    bool skipEmptyMaps = false;
 };
 
 // Batches of the shadow volumes of a view. Batch k draws volumes and light rows

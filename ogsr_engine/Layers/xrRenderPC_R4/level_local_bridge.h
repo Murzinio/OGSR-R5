@@ -77,6 +77,7 @@
 
 #include "../../Include/level_local.h"
 #include "../../Include/r5_diag_gate.h"
+#include "../../Include/r5_lamp_fixes.h"
 #include "level_interactive.h"
 #include "../xrRender/r5_options.h"
 #include "level_pin_setting.h"
@@ -459,6 +460,8 @@ inline bool considerLight(light* L, uint32_t idx, CRender& renderer, level_local
     volume.ordinal = idx;
     volume.edge = edge;
     volume.graph = std::move(cascade);
+    if (r5_timing::csvOn() && level_local::drawsNothing(volume.graph))
+        r5_timing::csvCount(csvView, r5_csv::Count::lamp_faces_empty, 1);
     static_assert(sizeof(volume.shadow) == sizeof(m_Shadow), "shadow receiver must copy 16 words");
     static_assert(sizeof(volume.lmap) == sizeof(m_Lmap), "lmap receiver must copy 16 words");
     std::memcpy(volume.shadow, &m_Shadow, sizeof(volume.shadow));
@@ -505,6 +508,7 @@ inline void harvest(CRender& renderer, R_dsgraph_structure& dsgraph, level_live_
     out.local = level_local::Stream{};
     out.local.active = true;
     out.local.generation = out.meadow.generation;
+    out.local.skipEmptyMaps = !level_backend::vulkan() && r5_lamp_fixes::read().emptySkip;
 
     // Genuine wind image of this view, exactly like the sun stream binds it.
     const uint32_t windImage = out.stream.wind.image;

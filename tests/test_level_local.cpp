@@ -390,6 +390,24 @@ bool Valid(const level_local::Stream& local, const Stream& s, const level_catalo
     return level_local::validate(local, s, cat, 1, inspect);
 }
 
+// A face draws nothing only without any caster: statics, trees, moving models.
+TEST(LevelLocal, FaceWithoutCasterDrawsNothing)
+{
+    level_shadow::Cascade graph{};
+    CHECK(level_local::drawsNothing(graph));
+    graph.statics.emplace_back();
+    CHECK(!level_local::drawsNothing(graph));
+    graph.statics.clear();
+    graph.treeBatches = 1;
+    CHECK(!level_local::drawsNothing(graph));
+    graph.treeBatches = 0;
+    graph.dynamic = 1;
+    CHECK(!level_local::drawsNothing(graph));
+    graph.dynamic = 0;
+    graph.models.emplace_back();
+    CHECK(!level_local::drawsNothing(graph));
+}
+
 // Two distinct cookies and their aliases share slots; a third different texture has no slot.
 // Aliases reuse their cookie slot with a memo update; equal hash with other content is a collision.
 TEST(LevelLocal, CookieSlotsAliasesAndThird)

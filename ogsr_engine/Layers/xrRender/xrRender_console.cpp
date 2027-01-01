@@ -2,6 +2,7 @@
 
 #include "xrRender_console.h"
 #include "dxRenderDeviceRender.h"
+#include "../../Include/r5_lamp_fixes.h"
 #include <..\NVIDIA_DLSS\DLSS\include\nvsdk_ngx.h>
 
 u32 r2_SmapCascade0Size{2048}, /*r2_SmapCascade1Size{1536},*/ r2_SmapCascade2Size{1024};
@@ -852,6 +853,13 @@ void xrRender_initconsole()
     CMD4(CCC_Integer, "r__smap_lights_min", &r_lights_smap_min, 128, 512);
     // максимальный размер smap лампочки, когда она близко к актору
     CMD4(CCC_Integer, "r__smap_lights_max", &r_lights_smap_max, 512, 2048);
+    // N9 lamp repairs, switchable while the game runs for measurements; never saved to user.ltx.
+    if (r5_diag_gate::has(r5_diag_gate::kDiag))
+    {
+        static CCC_Integer lampEmptySkip("r5_lamp_empty_skip", &r5_lamp_fixes::emptySkip, 0, 1);
+        lampEmptySkip.SetCanSave(false);
+        Console->AddCommand(&lampEmptySkip);
+    }
 
     CMD3(CCC_Mask64, "r_smap_2side", &ps_r2_ls_flags, R2FLAG_SMAP_2SIDE);
     CMD3(CCC_Mask64, "r_smap_lights_2side", &ps_r2_ls_flags, R2FLAG_SMAP_LIGHTS_2SIDE);
