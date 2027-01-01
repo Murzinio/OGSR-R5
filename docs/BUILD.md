@@ -39,9 +39,9 @@ Builds stay outside AgentMutex. Executing the produced tests can require the loc
 msbuild Engine.sln -m -nologo -v:m -p:Configuration=Development -p:Platform=x64 -nr:false
 ```
 
-It has the defines, static runtime and optimisation options of Release, but no `/GL` or link-time code generation and it links incrementally ([OgsrDevelopment.targets](../OgsrDevelopment.targets)). The output is `bin_x64_dev`, with its own intermediate, library and LuaJIT folders; the first build compiles everything. Copy `renderer_r5_vk.dll` into `bin_x64_dev` yourself to use Vulkan. The build information holds the date and "Development" in place of the time, and is rewritten only when it changes.
+It has the defines, static runtime and optimisation options of Release, but no `/GL` or link-time code generation and it links incrementally ([OgsrDevelopment.targets](../OgsrDevelopment.targets)). The output is `bin_x64_dev`, with its own intermediate, library and LuaJIT folders; the first build compiles everything. Don't build both configurations at the same time in one checkout: LuaJIT's temporary files and the build information header are shared. After a change to LuaJIT sources, delete `ogsr_engine/LuaJIT/bin_dev`, because the finished library is reused. Copy `renderer_r5_vk.dll` into `bin_x64_dev` yourself to use Vulkan. The build information holds the date and "Development" in place of the time, and is rewritten only when it changes.
 
-**Do not use it for speed numbers, comparison pictures or packages.** Use Release for those. A Development build has not been run in the game.
+**Do not use it for speed numbers, comparison pictures or packages.** Use Release for those. On 1 January 2027 a Development build loaded Cordon and exited cleanly with R4, R5 DX12 and R5 Vulkan.
 
 A new project in `Engine.sln` needs a `Development|x64` configuration, and its Release conditions must test `$(OgsrBaseConfig)`, not `$(Configuration)`.
 

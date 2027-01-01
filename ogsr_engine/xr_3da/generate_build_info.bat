@@ -3,7 +3,7 @@ rem "Development" argument: no time of day, and the header is rewritten only whe
 rem so that resource.rc and the link are not redone by every build. Without it the behaviour is unchanged.
 set OUT=ogsr_build_info.hpp
 if "%~1"=="Development" set OUT=ogsr_build_info.tmp
-type nul > %OUT%
+type nul > %OUT% || exit /b 1
 for /f %%a in ('powershell -NoProfile -Command "Get-Date -Format dd.MM.yyyy_HH:mm:ss"') do set datetime=%%a
 set BUILD_DATE=%datetime:~0,10%
 set BUILD_TIME=%datetime:~11%
