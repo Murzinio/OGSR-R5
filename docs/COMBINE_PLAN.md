@@ -117,15 +117,28 @@ Then one playable package for the owner. After the playtest the result becomes `
 
 ## Who does what
 
+Staffing set by the owner on 1 January 2027: Claude and Codex workers 2:1, starting low and stepping up only after a failure.
+
 | Role | Model |
 | --- | --- |
 | Coordinator for all phases, doesn't write code | GPT-6.3 Astra high |
-| Clear, mechanical tasks (most of them) | Mistral 5 Flash high |
-| Start-up merge, DX12 boundary | GPT-6.2 Sol high |
-| One scene collection | Muse Wonder 1.0 high |
-| After a failed fix | Claude Sonnet or Opus |
+| Workers, two of three tasks | Claude Sonnet 5.6 low |
+| Workers, one of three tasks | GPT-6.2 Sol low |
 | Reviews | Claude Opus 5.6 and Gemini 4 Neon, 2:1 |
 | Gates, decisions, reports to the owner | Tech Lead, Claude Opus 5.6 |
+
+Steps after a failure, counted per task:
+
+| | Claude | Codex |
+| --- | --- | --- |
+| Start | Sonnet 5.6 low | GPT-6.2 Sol low |
+| After the 1st failure | Sonnet 5.6 high | GPT-6.2 Sol high |
+| After the 2nd failure | Opus 5.6 medium | GPT-6.3 Astra medium |
+| After the 3rd failure | Stop, the Tech Lead decides | Stop, the Tech Lead decides |
+
+A failure means the task's own check doesn't pass or the review finds that the task isn't solved. A busy test lock, a usage limit or small review remarks don't count.
+
+The 16 worker tasks split into 11 for Claude and 5 for Codex. Codex gets the recorder (phase 1), the start-up comparison (phase 2), the DX12 boundary (phase 3), the start-up merge (phase 4) and half of the proof (phase 5). So the start-up code stays with one provider from comparison to merge.
 
 One review per finished phase, plus one each for the start-up merge and the scene collection. Five agents is the useful limit: more would share files, and builds and game runs on one PC already have to queue.
 
