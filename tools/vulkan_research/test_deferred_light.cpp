@@ -185,6 +185,7 @@ uint16_t halfFromFloat(float value)
     return static_cast<uint16_t>(sign | (half + increment));
 }
 
+// Decodes binary16 normals, subnormals, infinities, and NaN to float, preserving the sign and canonicalizing NaN.
 float floatFromHalf(uint16_t h)
 {
     const uint32_t sign = static_cast<uint32_t>(h & 0x8000u) << 16;
@@ -221,6 +222,7 @@ float halfUlp(float value)
 
 unsigned g_selfChecks = 0;
 
+// Counts each conversion assertion and throws when the encoded bits differ from the expected binary16 pattern.
 void checkHalf(uint16_t actual, uint16_t expected, float value)
 {
     ++g_selfChecks;
@@ -228,6 +230,7 @@ void checkHalf(uint16_t actual, uint16_t expected, float value)
         throw std::runtime_error("half encoder self-check failed for value " + std::to_string(value));
 }
 
+// Pins 12 encoder cases covering normal, negative, maximum finite, subnormal, and infinite values before GPU comparisons.
 void selfCheckHalfEncoder()
 {
     checkHalf(halfFromFloat(0.0f), 0x0000u, 0.0f);
@@ -259,6 +262,7 @@ uint32_t packSurfaceCodes(uint32_t hemi8, uint32_t material5)
     return packed;
 }
 
+// Clamps hemisphere to 0..1, truncates the 255.9 hemisphere and 31-step material codes, and returns the guard word as a float.
 float packSurface(float hemi, float material)
 {
     const float clamped = std::fmin(std::fmax(hemi, 0.0f), 1.0f);
@@ -301,6 +305,7 @@ void encodeNormalOct(float nx, float ny, float nz, float& ex, float& ey)
     ey = y * 0.5f + 0.5f;
 }
 
+// Requires one explicit packed word plus all 8192 hemisphere/material combinations to survive binary16 round trips and decode within 1e-6, then checks two octahedral folds.
 void selfCheckPackMirrors()
 {
     // Explicit code (hemi8=128, material=0; note trunc(0.5f * 255.9f) == 127,
@@ -372,26 +377,41 @@ struct V3
     float z = 0.0f;
 };
 
+// Constructs a three-component float vector for the independent shader-math models.
 inline V3 v3(float x, float y, float z) { return V3{x, y, z}; }
+// Adds two vectors independently per component.
 inline V3 operator+(const V3& a, const V3& b) { return v3(a.x + b.x, a.y + b.y, a.z + b.z); }
+// Subtracts the right vector from the left independently per component.
 inline V3 operator-(const V3& a, const V3& b) { return v3(a.x - b.x, a.y - b.y, a.z - b.z); }
+// Multiplies two vectors independently per component.
 inline V3 operator*(const V3& a, const V3& b) { return v3(a.x * b.x, a.y * b.y, a.z * b.z); }
+// Scales each vector component by the supplied float.
 inline V3 operator*(const V3& a, float s) { return v3(a.x * s, a.y * s, a.z * s); }
+// Delegates scalar-first multiplication to the vector-first scale overload.
 inline V3 operator*(float s, const V3& a) { return a * s; }
+// Returns the three-component dot product used by the CPU lighting models.
 inline float dot3(const V3& a, const V3& b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
+// Returns the Euclidean length of a three-component vector.
 inline float length3(const V3& a) { return std::sqrt(dot3(a, a)); }
+// Clamps one float to the inclusive 0..1 range.
 inline float saturate1(float v) { return std::fmin(std::fmax(v, 0.0f), 1.0f); }
+// Clamps each vector component independently to 0..1.
 inline V3 saturate3(const V3& a) { return v3(saturate1(a.x), saturate1(a.y), saturate1(a.z)); }
+// Selects the larger of two vectors independently per component.
 inline V3 max3(const V3& a, const V3& b)
 {
     return v3(std::fmax(a.x, b.x), std::fmax(a.y, b.y), std::fmax(a.z, b.z));
 }
+// Linearly interpolates each vector component from a to b by t without clamping.
 inline V3 lerp3(const V3& a, const V3& b, float t)
 {
     return v3(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, a.z + (b.z - a.z) * t);
 }
+// Linearly interpolates one float from a to b by t without clamping.
 inline float lerp1(float a, float b, float t) { return a + (b - a) * t; }
+// Raises a nonnegative-clamped base to the requested exponent for the frozen shader formulas.
 inline float powSafe(float base, float exponent) { return std::pow(std::fmax(base, 0.0f), exponent); }
+// Scales a vector by the reciprocal of its length, flooring the divisor at 1e-6 to avoid division by zero.
 inline V3 safeNorm(const V3& v)
 {
     const float len = length3(v);
@@ -418,6 +438,7 @@ inline V3 linearize(const V3& c)
 {
     return v3(powSafe(c.x, 2.2f), powSafe(c.y, 2.2f), powSafe(c.z, 2.2f));
 }
+// Saturates each channel and applies the frozen 1/2.2 power encode rather than piecewise sRGB.
 inline V3 toSdr(const V3& c)
 {
     return v3(powSafe(saturate1(c.x), 0.45454545f), powSafe(saturate1(c.y), 0.45454545f),
@@ -445,6 +466,7 @@ inline V3 reconstructViewPos(float px, float py, float depth, const float projec
     return v3(xv, yv, depth);
 }
 
+// Writes the row-vector perspective with near 1, far 40, clip.w from view z, and zero out[15].
 void fillFrozenProjection(float out[16])
 {
     for (uint32_t i = 0; i < 16u; ++i)
@@ -471,6 +493,7 @@ inline V3 softLight(const V3& base, float blend)
     return lerp3(lite, dark, step);
 }
 
+// Weights luminance 0.2125/0.7154/0.0721 and moves the soft-light blend 10% from 0.5 toward 1-luminance.
 inline V3 boostAlbedo(const V3& c)
 {
     const float lum = dot3(c, v3(0.2125f, 0.7154f, 0.0721f));
@@ -478,6 +501,7 @@ inline V3 boostAlbedo(const V3& c)
     return softLight(c, lift);
 }
 
+// Applies a hard gate above m=0.751 and a soft gloss-alpha band with a 1e-6 denominator floor.
 inline float metalness(float glossAlpha, float m)
 {
     const float softBand = std::fmax(0.0f, m * 4.0f - 0.5f) / 4.0f;
@@ -487,6 +511,7 @@ inline float metalness(float glossAlpha, float m)
     return gate * saturate1((glossAlpha - (edge - soft)) / std::fmax(2.0f * soft, 1e-6f));
 }
 
+// Boosts albedo, builds a luminance-dependent screen/metal tint, linearizes both, and saturates their metal-weighted blend.
 inline V3 pbrAlbedo(const V3& rgb, float metal)
 {
     const V3 boosted = boostAlbedo(rgb);
@@ -499,6 +524,7 @@ inline V3 pbrAlbedo(const V3& rgb, float metal)
     return saturate3(lerp3(linearize(boosted), metalTint, metal));
 }
 
+// Derives dielectric F0 from 0.01 and a material/gloss exponent, then blends toward linearized boosted tint by metalness.
 inline V3 pbrF0(const V3& rgb, float glossAlpha, float m, float metal)
 {
     const float mat = saturate1(m * 1.425f);
@@ -509,6 +535,7 @@ inline V3 pbrF0(const V3& rgb, float glossAlpha, float m, float metal)
     return saturate3(lerp3(diel, tint, metal));
 }
 
+// Reduces the gloss exponent by up to 0.25 for metalness, applies the sun-width sharpness floor of 0.001, and saturates the squared roughness.
 inline float pbrRough(float glossAlpha, float metal, float sunW)
 {
     const float gloss = powSafe(glossAlpha, 1.0f - metal * 0.25f);
@@ -517,6 +544,7 @@ inline float pbrRough(float glossAlpha, float metal, float sunW)
     return saturate1(rough * rough);
 }
 
+// Blends two frozen roughness/view-angle polynomials, including a fifth-power 1-nDotV term, for environment diffuse response.
 inline float envBurley(float rough, float nDotV)
 {
     const float missing = std::fmax(1.0f - nDotV, 0.0f);
@@ -525,6 +553,7 @@ inline float envBurley(float rough, float nDotV)
     return lerp1(d0, d1, rough);
 }
 
+// Computes the frozen environment GGX scale and bias from roughness and nDotV using the pinned polynomial and exponential lump.
 inline void envScaleBias(float rough, float nDotV, float& scaleX, float& biasY)
 {
     const float rx = rough * -1.0f + 1.0f;
@@ -536,6 +565,7 @@ inline void envScaleBias(float rough, float nDotV, float& scaleX, float& biasY)
     biasY = 1.04f * lump + rw;
 }
 
+// Scales F0 and a 50x-saturated F90 by the environment scale/bias pair.
 inline V3 envGGX(const V3& f0, float rough, float nDotV)
 {
     const V3 f90 = saturate3(v3(50.0f * f0.x, 50.0f * f0.y, 50.0f * f0.z));
@@ -545,11 +575,13 @@ inline V3 envGGX(const V3& f0, float rough, float nDotV)
     return f0 * abx + v3(aby * f90.x, aby * f90.y, aby * f90.z);
 }
 
+// Interpolates F0 to F90 by the fifth power of saturated 1-vDotH.
 inline float schlick1(float f0, float f90, float vDotH)
 {
     return lerp1(f0, f90, powSafe(saturate1(1.0f - vDotH), 5.0f));
 }
 
+// Combines light and view Schlick scatter with roughness-dependent F90 and divides their product by pi.
 inline float directBurley(float nDotL, float nDotV, float vDotH, float rough)
 {
     const float fd90 = 0.5f + 2.0f * vDotH * vDotH * rough;
@@ -558,12 +590,14 @@ inline float directBurley(float nDotL, float nDotV, float vDotH, float rough)
     return (lightScatter * viewScatter) / kPi;
 }
 
+// Evaluates the GGX distribution with a pi-scaled denominator floored at pi*1e-12.
 inline float directDggx(float nDotH, float a2)
 {
     const float denom = (nDotH * a2 - nDotH) * nDotH + 1.0f;
     return a2 / std::fmax(kPi * denom * denom, kPi * 1e-12f);
 }
 
+// Returns half the reciprocal of the joint Smith visibility denominator, or zero when that denominator is not positive.
 inline float directVisJoint(float nDotL, float nDotV, float a)
 {
     const float visV = nDotL * (nDotV * (1.0f - a) + a);
@@ -572,6 +606,7 @@ inline float directVisJoint(float nDotL, float nDotV, float a)
     return (denom > 0.0f) ? 0.5f / denom : 0.0f;
 }
 
+// Combines GGX distribution, joint visibility, and fifth-power Schlick Fresnel with a 50x-saturated F90.
 inline V3 directSpecGgx(float nDotL, float nDotH, float nDotV, float vDotH, const V3& f0,
     float rough)
 {
@@ -649,6 +684,7 @@ inline V3 dominantDir(const V3& n, const V3& refl, float rough)
     return lerp3(n, refl, pull);
 }
 
+// Reflects the incident vector around the normal using the frozen doubled-dot product formula.
 inline V3 reflectHlsl(const V3& i, const V3& n)
 {
     return v3(i.x - n.x * (2.0f * dot3(n, i)), i.y - n.y * (2.0f * dot3(n, i)),
@@ -715,6 +751,7 @@ struct RegionSpec
     float word = 0.0f; // packed hemisphere/material guard word
 };
 
+// Stores the half-open lit and zero-depth foreground rectangles derived from each epoch extent.
 struct EpochRects
 {
     uint32_t ax0 = 0;
@@ -727,6 +764,7 @@ struct EpochRects
     uint32_t by1 = 0;
 };
 
+// Uses integer fractions to place the lit rectangle at 1/8..5/8 width and the zero-depth rectangle at 3/4..full width, both at 1/5..7/10 height.
 EpochRects epochRects(uint32_t width, uint32_t height)
 {
     EpochRects rects;
@@ -741,6 +779,7 @@ EpochRects epochRects(uint32_t width, uint32_t height)
     return rects;
 }
 
+// Defines id 0 with nonzero 0.5 depth clear, opaque dark-blue albedo, zero encoded normal/depth, and zero surface word.
 RegionSpec skyRegion()
 {
     RegionSpec region;
@@ -757,6 +796,7 @@ RegionSpec skyRegion()
     return region;
 }
 
+// Defines id 1 with 0.5 depth clear, alpha-128 albedo, a -Z octahedral normal, position depth 6, and hemisphere input 0.5 with material zero.
 RegionSpec litRegion()
 {
     RegionSpec region;
@@ -772,6 +812,7 @@ RegionSpec litRegion()
     return region;
 }
 
+// Defines id 2 with a distinct folded normal and zero position depth to exercise the discard gate, plus alpha-200 albedo.
 RegionSpec zeroDepthRegion()
 {
     RegionSpec region;
@@ -787,6 +828,7 @@ RegionSpec zeroDepthRegion()
     return region;
 }
 
+// Packs encoded X/Y, position depth, and surface word into four little-endian binary16 channels.
 void positionBytesOf(const RegionSpec& region, uint8_t out[8])
 {
     const uint16_t halves[4] = {halfFromFloat(region.encX), halfFromFloat(region.encY),
@@ -798,6 +840,7 @@ void positionBytesOf(const RegionSpec& region, uint8_t out[8])
     }
 }
 
+// Writes the region id as four little-endian bytes.
 void idBytesOf(uint32_t id, uint8_t out[4])
 {
     out[0] = static_cast<uint8_t>(id & 0xFFu);
@@ -815,6 +858,7 @@ void idBytesOf(uint32_t id, uint8_t out[4])
 namespace
 {
 
+// Owns an image name and byte vector while its descriptor borrows pointers into both.
 struct WeatherImageFixture
 {
     std::string name;
@@ -822,6 +866,7 @@ struct WeatherImageFixture
     vk_game::DeferredWeatherImage desc{};
 };
 
+// Builds an opaque 64x64 six-face RGBA8 cube, then points its descriptor at owned storage and hashes all 98304 bytes.
 WeatherImageFixture makeSolidCube(const char* name, uint8_t r, uint8_t g, uint8_t b)
 {
     WeatherImageFixture image;
@@ -845,6 +890,7 @@ WeatherImageFixture makeSolidCube(const char* name, uint8_t r, uint8_t g, uint8_
     return image;
 }
 
+// Builds a 64x64 RGBA8 cloud image with supplied alpha and binds a descriptor to its owned bytes and recomputed hash.
 WeatherImageFixture makeSolid2D(const char* name, uint8_t r, uint8_t g, uint8_t b, uint8_t a)
 {
     WeatherImageFixture image;
@@ -902,6 +948,7 @@ struct PacketFixture
     float domeTintA = 0.0f;
     bool clouds = false;
 
+    // Rebuilds borrowed packet pointers and copies scalar state from fixture storage, clears unused geometry streams, and enforces the 656-byte ABI without rehashing.
     void reseat()
     {
         imageDescs.clear();
@@ -964,6 +1011,7 @@ struct PacketFixture
         packet.modelImageCount = 0u;
     }
 
+    // Recomputes every image hash from current bytes before reseating all packet pointers.
     void rebuild()
     {
         for (WeatherImageFixture& image : images)
@@ -972,6 +1020,7 @@ struct PacketFixture
     }
 };
 
+// Writes a sixteen-word identity matrix with ones only at indices 0, 5, 10, and 15.
 void fillIdentityWvp(float out[16])
 {
     for (uint32_t i = 0; i < 16u; ++i)
@@ -994,6 +1043,7 @@ void fillDomeWvp(float out[16])
     out[15] = 1.0f;
 }
 
+// Activates generation 1 with identity view, near-1/far-40 projection, fixed ambient/environment/sun/fog, direct response, and fog endpoints 2/40.
 void fillFrozenLighting(PacketFixture& fixture)
 {
     level_lighting::Stream& stream = fixture.lighting;
@@ -1035,6 +1085,7 @@ void fillFrozenLighting(PacketFixture& fixture)
     fixture.atmosphere.fogFar = kFogFar;
 }
 
+// Builds a point light with range 4, 0.95-scaled inverse-square attenuation, color (3,2.4,1.8), specular 0.25, and LOD 1.
 level_lighting::Light makePointLight(const V3& position)
 {
     level_lighting::Light light{};
@@ -1072,6 +1123,7 @@ V3 pointLightPosition(uint32_t width, uint32_t height)
     return v3(center.x, center.y, center.z - 3.0f);
 }
 
+// Refreshes CPU color/alpha models from current image bytes, zeroing cloud inputs when disabled and unpacking sky/dome tint words low byte first.
 void rebuildFixtureModels(PacketFixture& fixture)
 {
     const auto rgbOf = [](const std::vector<uint8_t>& bytes) {
@@ -1208,6 +1260,7 @@ PacketFixture cloneFixture(const PacketFixture& source)
 namespace
 {
 
+// Stores one frame identity, six raw target plane buffers, id/clean captures, and canonical RGBA display bytes after readback.
 struct DrainedFrame
 {
     vkwsi::Frame frame{};
@@ -1218,12 +1271,14 @@ struct DrainedFrame
     std::vector<uint8_t> display; // canonical RGBA8 (BGRA converted)
 };
 
+// Round-trips each vector component through binary16 to model stored GPU precision.
 inline V3 half3(const V3& v)
 {
     return v3(floatFromHalf(halfFromFloat(v.x)), floatFromHalf(halfFromFloat(v.y)),
         floatFromHalf(halfFromFloat(v.z)));
 }
 
+// Round-trips one float through binary16 to model stored GPU precision.
 inline float half1(float v) { return floatFromHalf(halfFromFloat(v)); }
 
 // Exact CPU mirror of level_gbuffer::DecodeNormal on the stored half values.
@@ -1239,6 +1294,7 @@ inline V3 decodeNormalCpu(float encX, float encY)
     return n * (1.0f / std::sqrt(dot3(n, n)));
 }
 
+// Reads three little-endian binary16 channels at an eight-byte pixel offset and converts them to float.
 inline V3 readStoredHalf3At(const std::vector<uint8_t>& plane, size_t pixel)
 {
     const size_t offset = pixel * 8u;
@@ -1250,6 +1306,7 @@ inline V3 readStoredHalf3At(const std::vector<uint8_t>& plane, size_t pixel)
     return v3(readChannel(0u), readChannel(1u), readChannel(2u));
 }
 
+// Overwrites one little-endian binary16 channel at a pixel's eight-byte stride.
 inline void writeHalfAt(std::vector<uint8_t>& plane, size_t pixel, uint32_t channel, uint16_t bits)
 {
     const size_t offset = pixel * 8u + channel * 2u;
@@ -1257,12 +1314,14 @@ inline void writeHalfAt(std::vector<uint8_t>& plane, size_t pixel, uint32_t chan
     plane[offset + 1u] = static_cast<uint8_t>((bits >> 8) & 0xFFu);
 }
 
+// Blends the two sky cubes by tint alpha and multiplies the result by tint RGB scaled 1.7.
 inline V3 computeSkyModel(const PacketFixture& fixture)
 {
     const V3 mixed = lerp3(fixture.skyCube0, fixture.skyCube1, fixture.skyTintA);
     return mixed * (fixture.skyTint * 1.7f);
 }
 
+// Sums both cloud samples, applies dome tint/alpha, and composites over stored sky using the resulting cloud alpha.
 inline void computeCloudBlendPixel(const PacketFixture& fixture, const V3& skyStored,
     V3& outWeather, float& outWeatherAlpha)
 {
@@ -1274,12 +1333,14 @@ inline void computeCloudBlendPixel(const PacketFixture& fixture, const V3& skySt
     outWeatherAlpha = cloudAlpha;
 }
 
+// Linearizes stored weather RGB with the frozen 2.2 power for non-lit scene pixels.
 inline V3 computeCompositePixel(const V3& weatherStored)
 {
     return v3(powSafe(weatherStored.x, 2.2f), powSafe(weatherStored.y, 2.2f),
         powSafe(weatherStored.z, 2.2f));
 }
 
+// Reconstructs the lit pixel, adds ambient to stored accumulator, optionally returns the ambient term, and applies linear fog between the fixture endpoints.
 inline V3 computeSceneLitPixel(uint32_t x, uint32_t y, uint32_t width, uint32_t height,
     const RegionSpec& region, const PacketFixture& fixture, const V3& accumStored,
     V3* outHemi = nullptr)
@@ -1319,6 +1380,7 @@ inline V3 computeSceneLitPixel(uint32_t x, uint32_t y, uint32_t width, uint32_t 
     return lerp3(scene, fogColor, fogF);
 }
 
+// Decodes one stored binary16 channel and rejects NaN or infinity with pixel/channel context.
 bool readFiniteHalfAt(const char* what, size_t pixel, uint32_t channel,
     const std::vector<uint8_t>& plane, float& out, std::string& err)
 {
@@ -1335,6 +1397,7 @@ bool readFiniteHalfAt(const char* what, size_t pixel, uint32_t channel,
     return true;
 }
 
+// Requires finite expected and actual values and allows at most two binary16 ULPs of difference at the expected scale.
 bool nearHalfAt(const char* what, size_t pixel, uint32_t channel,
     const std::vector<uint8_t>& plane, float expected, std::string& err)
 {
@@ -1355,6 +1418,7 @@ bool nearHalfAt(const char* what, size_t pixel, uint32_t channel,
     return false;
 }
 
+// Accepts only positive or negative binary16 zero bits for an exact-zero channel.
 bool expectZeroHalfAt(const char* what, size_t pixel, uint32_t channel,
     const std::vector<uint8_t>& plane, std::string& err)
 {
@@ -1369,6 +1433,7 @@ bool expectZeroHalfAt(const char* what, size_t pixel, uint32_t channel,
     return false;
 }
 
+// Accepts only binary16 bits 0x3C00 for an exact 1.0 channel.
 bool expectOneHalfAt(const char* what, size_t pixel, uint32_t channel,
     const std::vector<uint8_t>& plane, std::string& err)
 {
@@ -1413,6 +1478,7 @@ bool expectUnormAt(const char* what, size_t pixel, uint32_t channel,
     return false;
 }
 
+// Compares a counted byte region and records the first mismatching offset with actual and expected values.
 void expectBytes(const char* what, const uint8_t* actual, const uint8_t* expected, size_t bytes,
     std::string& err)
 {
@@ -1427,6 +1493,7 @@ void expectBytes(const char* what, const uint8_t* actual, const uint8_t* expecte
     }
 }
 
+// Maps pixel coordinates to lit id 1 inside the first half-open rectangle, zero-depth id 2 inside the second, and sky id 0 elsewhere.
 uint32_t regionAt(uint32_t x, uint32_t y, const EpochRects& rects)
 {
     if (x >= rects.ax0 && x < rects.ax1 && y >= rects.ay0 && y < rects.ay1)
@@ -1769,6 +1836,7 @@ bool verifyFrame(const char* name, const PacketFixture& fixture, const DrainedFr
     return true;
 }
 
+// Creates a raw dump with exclusive write mode and rejects open, short-write, or close failures.
 void writeNew(const std::filesystem::path& path, const void* data, size_t bytes)
 {
     FILE* file = nullptr;
@@ -1780,6 +1848,7 @@ void writeNew(const std::filesystem::path& path, const void* data, size_t bytes)
         throw std::runtime_error("incomplete raw dump file: " + path.string());
 }
 
+// Appends one 32-bit word to a byte vector in little-endian order.
 void appendLeU32(std::vector<uint8_t>& out, uint32_t word)
 {
     out.push_back(static_cast<uint8_t>(word & 0xFFu));
@@ -1788,6 +1857,7 @@ void appendLeU32(std::vector<uint8_t>& out, uint32_t word)
     out.push_back(static_cast<uint8_t>((word >> 24) & 0xFFu));
 }
 
+// Reinterprets a float's exact 32-bit representation without numeric conversion.
 uint32_t bitsOf(float value)
 {
     uint32_t bits = 0;
@@ -1837,6 +1907,7 @@ void dumpFrame(const std::filesystem::path& root, const DrainedFrame& got,
 namespace
 {
 
+// Formats a null-checked printf-style message into a 1024-byte buffer and prefixes it with [light].
 void __cdecl logCallback(const char* fmt, ...)
 {
     if (!fmt)
@@ -1849,12 +1920,14 @@ void __cdecl logCallback(const char* fmt, ...)
     std::cout << "[light] " << buf.data() << "\n";
 }
 
+// Throws runtime_error with the operation and string_VkResult when a Vulkan call fails.
 void vkRequire(VkResult res, const char* op)
 {
     if (res != VK_SUCCESS)
         throw std::runtime_error(std::string(op) + ": " + string_VkResult(res));
 }
 
+// Returns the first allowed memory type containing every requested property flag, or throws if none matches.
 uint32_t findMemoryType(VkPhysicalDevice physical, uint32_t typeBits, VkMemoryPropertyFlags wanted)
 {
     VkPhysicalDeviceMemoryProperties props{};
@@ -1869,6 +1942,7 @@ uint32_t findMemoryType(VkPhysicalDevice physical, uint32_t typeBits, VkMemoryPr
     throw std::runtime_error("no matching Vulkan memory type");
 }
 
+// Requires runtime_error with exactly the expected message and reports a missing exception or mismatched runtime_error text.
 template <typename Fn>
 void mustThrow(Fn&& fn, const char* message)
 {
@@ -1886,6 +1960,7 @@ void mustThrow(Fn&& fn, const char* message)
     throw std::runtime_error(std::string("guard did not throw: ") + message);
 }
 
+// Holds one harness image's view, image, and device-memory handles for explicit ordered cleanup.
 struct PlaneRaii
 {
     VkImage image = VK_NULL_HANDLE;
@@ -1893,6 +1968,7 @@ struct PlaneRaii
     VkImageView view = VK_NULL_HANDLE;
 };
 
+// Holds a transfer-destination buffer, its memory, and the persistent host mapping used for readback.
 struct HostStage
 {
     VkBuffer buffer = VK_NULL_HANDLE;
@@ -1904,6 +1980,7 @@ PlaneRaii createPlane(vkwsi::Context& ctx, VkFormat format, uint32_t width, uint
     VkImageUsageFlags usage, VkImageAspectFlags aspect);
 void destroyPlane(VkDevice device, PlaneRaii& plane);
 
+// Creates a single-sample optimal image, binds device-local memory, creates a one-level view, and destroys partial resources on failure.
 PlaneRaii createPlane(vkwsi::Context& ctx, VkFormat format, uint32_t width, uint32_t height,
     VkImageUsageFlags usage, VkImageAspectFlags aspect)
 {
@@ -1947,6 +2024,7 @@ PlaneRaii createPlane(vkwsi::Context& ctx, VkFormat format, uint32_t width, uint
     }
 }
 
+// Destroys view, image, and memory when present, then resets all three handles.
 void destroyPlane(VkDevice device, PlaneRaii& plane)
 {
     if (plane.view != VK_NULL_HANDLE)
@@ -1961,6 +2039,7 @@ void destroyPlane(VkDevice device, PlaneRaii& plane)
 HostStage createStage(vkwsi::Context& ctx, VkDeviceSize bytes);
 void destroyStage(VkDevice device, HostStage& stage);
 
+// Creates a transfer-destination buffer with host-visible coherent memory, maps the requested byte range, and cleans up on failure.
 HostStage createStage(vkwsi::Context& ctx, VkDeviceSize bytes)
 {
     HostStage stage;
@@ -1992,6 +2071,7 @@ HostStage createStage(vkwsi::Context& ctx, VkDeviceSize bytes)
     }
 }
 
+// Destroys the staging buffer, unmaps and frees its memory when present, then resets the mapping and handles.
 void destroyStage(VkDevice device, HostStage& stage)
 {
     if (stage.buffer != VK_NULL_HANDLE)
@@ -2026,9 +2106,11 @@ struct ExtentKit
     bool cleanArmed = false;
     bool rgbaArmed = false;
     bool bgraArmed = false;
+    // Returns the extent's texel count as size_t for readback sizing.
     size_t pixels() const { return static_cast<size_t>(width) * height; }
 };
 
+// Records one single-level image layout/access transition with ignored queue-family indices and caller-supplied stage masks.
 void imageBarrier(VkCommandBuffer cmd, VkImage image, VkImageAspectFlags aspect,
     VkImageLayout oldLayout, VkImageLayout newLayout, VkPipelineStageFlags2 srcStage,
     VkAccessFlags2 srcAccess, VkPipelineStageFlags2 dstStage, VkAccessFlags2 dstAccess)
@@ -2050,6 +2132,7 @@ void imageBarrier(VkCommandBuffer cmd, VkImage image, VkImageAspectFlags aspect,
     vkCmdPipelineBarrier2(cmd, &dep);
 }
 
+// Defines an epoch's slot, extent, sampling/presentation choices, fixture, and optional fail-closed negative probes.
 struct EpochPlan
 {
     const char* name = "";
@@ -2068,9 +2151,11 @@ struct EpochPlan
     bool probeSerialRepeat = false;
 };
 
+// Owns two fenced target slots, weather/lighting recorders, and extent-keyed plane/readback kits.
 class Harness
 {
 public:
+    // Initializes all harness resources and destroys partial state before rethrowing any construction failure.
     explicit Harness(vkwsi::Context& ctx) : ctx_(ctx)
     {
         try
@@ -2083,12 +2168,15 @@ public:
             throw;
         }
     }
+    // Releases all harness resources through destroy().
     ~Harness() { destroy(); }
     Harness(const Harness&) = delete;
     Harness& operator=(const Harness&) = delete;
 
+    // Provides mutable access to one slot's target planes and epoch state.
     gamevk::LightTargets& targets(uint32_t slot) { return *slots_[slot].targets; }
 
+    // Returns an existing extent-keyed kit or creates all five planes and four readback stages, cleaning up partial creation on failure.
     ExtentKit& kit(uint32_t width, uint32_t height)
     {
         const uint64_t key = (static_cast<uint64_t>(width) << 32u) | height;
@@ -2286,6 +2374,7 @@ public:
         return out;
     }
 
+    // Waits for device idle, then destroys slots, recorders, every extent kit, and the command pool before clearing owned state.
     void destroy()
     {
         if (ctx_.device != VK_NULL_HANDLE)
@@ -2320,6 +2409,7 @@ public:
     }
 
 private:
+    // Holds one slot's command buffer, fence, and owned LightTargets instance.
     struct SlotRun
     {
         VkCommandBuffer cmd = VK_NULL_HANDLE;
@@ -2327,6 +2417,7 @@ private:
         std::unique_ptr<gamevk::LightTargets> targets;
     };
 
+    // Creates two command buffers with signaled fences and targets, plus weather sampling at anisotropy 16/bias -0.5 and the lighting recorder.
     void init()
     {
         VkCommandPoolCreateInfo poolInfo{VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO};
@@ -2362,6 +2453,7 @@ private:
         lighting_ = std::make_unique<gamevk::DeferredLighting>(ctx_.physical, ctx_.device, logCallback);
     }
 
+    // Transitions each harness plane from undefined on first use and records same-layout write-after-write ordering on every reuse.
     void armKit(ExtentKit& kit, VkCommandBuffer cmd)
     {
         // First use transitions from UNDEFINED; every later epoch records the
@@ -2429,6 +2521,7 @@ private:
         }
     }
 
+    // Clears three color attachments over the requested rectangle and optionally clears depth in the same dynamic-rendering scope.
     static void clearScope(VkCommandBuffer cmd, VkOffset2D offset, VkExtent2D extent,
         const VkImageView views[3], const VkClearValue clears[3], VkImageView depthView,
         const VkClearValue* depthClear)
@@ -2463,6 +2556,7 @@ private:
         vkCmdEndRendering(cmd);
     }
 
+    // Clears full-frame sky, lit foreground, and zero-depth foreground regions with explicit barriers between overlapping writes.
     void recordGBuffer(VkCommandBuffer cmd, ExtentKit& kit, const EpochPlan& plan,
         gamevk::LightTargets* targets)
     {
@@ -2529,6 +2623,7 @@ private:
             nullptr);
     }
 
+    // Transitions one plane to transfer-source, copies its full extent to a staged buffer, and returns it to color-attachment layout.
     static void copyPlaneExtent(VkCommandBuffer cmd, const PlaneRaii& plane,
         VkImageAspectFlags aspect, VkImageLayout currentLayout, const HostStage& stage,
         uint32_t width, uint32_t height)
@@ -2552,6 +2647,7 @@ private:
             VK_ACCESS_2_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT);
     }
 
+    // Copies id, clean, and the selected RGBA or BGRA presentation plane into their extent-matched readback buffers.
     void stageHarnessPlanes(ExtentKit& kit, VkCommandBuffer cmd, bool bgra)
     {
         const uint32_t width = kit.width;
@@ -2586,6 +2682,7 @@ private:
 namespace
 {
 
+// Requires equal sizes and bytes for all six raw planes plus id, clean color, and canonical display captures.
 bool planesIdentical(const DrainedFrame& a, const DrainedFrame& b, std::string& err)
 {
     static const char* kNames[gamevk::LightTargets::rawCount] = {"position", "albedo", "accum",
@@ -2619,11 +2716,13 @@ bool planesIdentical(const DrainedFrame& a, const DrainedFrame& b, std::string& 
     return true;
 }
 
+// Returns true only for equal-length buffers whose contents differ.
 bool planeHasByteDifference(const std::vector<uint8_t>& a, const std::vector<uint8_t>& b)
 {
     return a.size() == b.size() && std::memcmp(a.data(), b.data(), a.size()) != 0;
 }
 
+// Compares every pixel outside the lit rectangle at the supplied byte stride and ignores all lit-rect bytes.
 bool identicalOutsideLitRect(const std::vector<uint8_t>& a, const std::vector<uint8_t>& b,
     uint32_t width, uint32_t height, size_t bytesPerPixel, const EpochRects& rects)
 {
@@ -2641,6 +2740,7 @@ bool identicalOutsideLitRect(const std::vector<uint8_t>& a, const std::vector<ui
     return true;
 }
 
+// Overwrites the first three binary16 channels of one pixel from a float vector.
 void writeHalf3At(std::vector<uint8_t>& plane, size_t pixel, const V3& v)
 {
     writeHalfAt(plane, pixel, 0u, halfFromFloat(v.x));
@@ -2648,6 +2748,7 @@ void writeHalf3At(std::vector<uint8_t>& plane, size_t pixel, const V3& v)
     writeHalfAt(plane, pixel, 2u, halfFromFloat(v.z));
 }
 
+// Recomputes clean and presented RGB from stored scene using the SDR model and forces both alpha bytes to 255.
 void syncDisplayPixel(DrainedFrame& frame, size_t pixel)
 {
     const V3 sdr = toSdr(readStoredHalf3At(frame.raw[3], pixel));
@@ -2662,6 +2763,7 @@ void syncDisplayPixel(DrainedFrame& frame, size_t pixel)
     frame.display[pixel * 4u + 3u] = 255u;
 }
 
+// Requires verification to reject a mutated frame and checks that the error names the expected upstream stage.
 void expectRejectedAt(const char* probeName, const PacketFixture& fixture,
     const DrainedFrame& mutated, const char* expectedStage)
 {
@@ -2678,6 +2780,7 @@ void expectRejectedAt(const char* probeName, const PacketFixture& fixture,
     }
 }
 
+// Injects sky/weather/accumulator/scene corruption with consistent downstream adjustments, plus NaN and infinity cases, to prove first-bad-pass rejection.
 void verifyUpstreamCorruptionProbes(const DrainedFrame& goodFrame, const PacketFixture& fixture)
 {
     const uint32_t width = goodFrame.frame.extent.width;
@@ -2763,6 +2866,7 @@ void verifyUpstreamCorruptionProbes(const DrainedFrame& goodFrame, const PacketF
     }
 }
 
+// Throws runtime_error with the supplied message whenever a required condition is false.
 void require(bool ok, const std::string& message)
 {
     if (!ok)
@@ -2771,6 +2875,7 @@ void require(bool ok, const std::string& message)
 
 } // namespace
 
+// Validates device features/formats, runs CPU mirrors and twelve epochs with negative/recovery cases, checks cross-frame bytes and corruption probes, and fails on validation diagnostics.
 int main(int argc, char** argv)
 {
     std::filesystem::path dumpRoot;
