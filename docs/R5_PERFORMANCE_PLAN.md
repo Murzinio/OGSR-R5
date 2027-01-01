@@ -4,7 +4,7 @@
 
 Reviewed by Claude Fable 5.2 (claude-fable-5-2) on 1 January 2027; most of its replacement texts are used here. The research behind the experiments is by GPT-6.3 Astra, Claude Opus 5.6 and Gemini 4 Neon. See [Research](#research).
 
-**Status: planning, no performance change started.** This is DX12 N9, now on the combined code. The start needs the owner's approval. Scope is Cordon. Progress: [tracker](https://murzinio.github.io/OGSR-R5/n9.html).
+**Status: approved by the owner on 1 January 2027. Timers and test tools are being built, no performance change started.** This is DX12 N9, now on the combined code. Scope is Cordon. Progress: [tracker](https://murzinio.github.io/OGSR-R5/n9.html).
 
 ## Decisions of 1 January 2027
 
@@ -17,16 +17,17 @@ By the owner:
 5. The 10 % applies to average fps, to the 95th percentile frame time (p95) and to the 1 % low (the slowest 1 % of frames), on the same route with the same settings.
 6. It is measured at the Default and the Extreme preset.
 7. The stutter of 35 to 45 ms about every 0.6 s belongs to the first goal. R4 shows hitches too, so being close to R4 doesn't solve it: it gets its own search and its own fix.
-8. A fight counts as a separate test next to standing and walking. The test is the scripted five-minute fight, ten against ten.
+8. A fight counts as a separate test next to standing and walking. The test is the scripted five-minute fight, ten against ten. Since the first trial deaths and replacements follow a timetable: in the December fight the renderer with more fps got more deaths and so more bodies to draw (122 on R4, 65 on DX12), which made the two fights different work.
 9. The research findings are part of this plan: see the [candidate list](#candidates-from-the-research).
+10. The plan and the split of the work are approved. The next fixed point is the ranked list before M2.
+11. Tests run at 2560x1440.
+12. The R4 that counts runs without the effects DX12 can't draw yet, see "Same work" below.
 
 ## Goal
 
 Lower frame times in R5 DX12 on Cordon and remove visible stutter, without changing the picture. The picture of DX12 before a change is the reference for the picture (the N8 picture gates). R4 is the reference for speed only. The first target is to get within 10 % of R4 on the same PC. The December numbers below put DX12 at about two to three times R4's median, so this is a large step; it is checked again after M1, when the gap is measured on the combined build.
 
-**Same work.** R5 DX12 doesn't draw everything R4 draws: see the ["not drawn" list of N8](dx12/N8.md). Extreme switches two of these on in R4 (`r2_ssao st_ssdo`, `r4_enable_tessellation on`). For the goal, R4 runs with every effect from that list switched off that has a console setting, and the settings file of each run is kept with the result. One more R4 run per preset with the untouched preset shows what these effects cost. It is reported next to the goal and doesn't count for it.
-
-Which R4 counts is proposed here and waits for the owner.
+**Same work.** R5 DX12 doesn't draw everything R4 draws: see the ["not drawn" list of N8](dx12/N8.md). Extreme switches tessellation on in R4 (`r4_enable_tessellation on`). Its `r2_ssao st_ssdo` has no effect: the console command doesn't know this value (`xrRender_console.cpp:108-112`), so ambient occlusion keeps its earlier setting, normally off. The [settings files for the runs](../tools/performance/README.md) hold the whole list. R4 keeps its skipping of hidden lamps (`r_occ_enable on`): that is an optimisation DX12 lacks, not an effect, so it belongs in the gap. For the goal, R4 runs with every effect from that list switched off that has a console setting, and the settings file of each run is kept with the result. One more R4 run per preset with the untouched preset shows what these effects cost. It is reported next to the goal and doesn't count for it.
 
 ### How the 10 % is decided
 
@@ -36,7 +37,7 @@ Which R4 counts is proposed here and waits for the owner.
 - **Cells:** standing, walking and the fight, each at Default and Extreme. The goal is reached when all three numbers pass in all six cells.
 - **Reference:** R4 from the same commit, in the same session, with the same save, route, resolution and render size, and the same settings apart from the switched-off effects above. Never the December numbers.
 - **Runs:** three pairs, started alternately (R4, DX12, DX12, R4, R4, DX12). The first 30 s after loading don't count. A cell passes when the median of the three ratios passes and no pair is worse than 15 %. If two runs of one renderer differ by more than 5 %, the cell is undecided and gets two more pairs, once.
-- **Void run:** frame limit or V-sync on (`r_fps_lock` must be 0), other CPU or GPU load during the run, a wrong end position, or a fight whose logged counts (stalkers alive, bodies, dropped weapons, each minute) differ by more than 10 % from its pair.
+- **Void run:** frame limit or V-sync on (`r_fps_lock` must be `nofpslock`; the game ignores `0`), active settings that differ from the settings file, other programs using more than 2 CPU cores during the run or more than 1 core apart within a pair, other GPU load, a wrong end position, or a fight whose logged counts (stalkers alive, bodies, dropped weapons, each minute) differ by more than 10 % from its pair.
 
 ## What is known
 
@@ -98,6 +99,7 @@ The Tech Lead read the DX12 report and the study of *GPU Zen 2* in full on 1 Jan
 | 18 | One set of render targets instead of three | Memory is short. Saves about 394 MiB at 2560x1440 (calculated), little or no frame time | Histories keep their copies. [Source](https://github.com/Murzinio/OGSR-R5/blob/r5-dx12-n8-freeze-20261231/docs/renderer/optimization/DX12.md#g4a-collapse-per-slot-gpu-only-transient-targets) | Idea |
 | 19 | Fewer or better barriers, memory aliasing | The recording shows waits between passes, or memory is short after 18 | Published gains range from almost nothing to 3 ms, and some cases got slower. [Source](https://github.com/Murzinio/OGSR-R5/blob/r5-dx12-n8-freeze-20261231/docs/renderer/optimization/DX12.md#production-barrier-evidence-why-gains-are-workload-dependent) | No |
 | 20 | Compute work on a second queue | Last. A pass must first be faster as compute on the normal queue | DX12 R5 has no compute pass today. [Source](https://github.com/Murzinio/OGSR-R5/blob/r5-dx12-n8-freeze-20261231/docs/renderer/optimization/DX12.md#g7-async-compute-last-priority) | No |
+| 21 | Skip lamps that are hidden, with their shadows | Outdoors, DX12 draws more lamps than R4 in the same view | Not from the research: found when the settings were compared. R4 asks the GPU whether a lamp is visible (`r2_R_lights.cpp:142`, `:329`), DX12 uses only the view and the CPU's map of hidden areas (`level_lighting_bridge.h:606`). A lamp that comes into view must not appear late | Idea |
 
 **Not in N9:**
 
@@ -171,7 +173,7 @@ Fix the save, route, time of day, settings and build for each scene, on Cordon o
 1. Before the comparison runs, list what each renderer draws in the pinned scenes: views, sun and lamp shadow sizes, number of lamps, grass density, post effects, render size. Take it from R4's pass list (`-r4_pass_inventory`) and the DX12 frame rows of one frame per scene. Done when every difference is removed by a setting or written into the run record.
 2. Use the [timers and zones](#timers-and-zones-first) for the GPU passes and the parts of `r_commit`.
 3. Record frame times of Vulkan on the same route too, in one start without further analysis, and only if Vulkan passes its checks on that route; otherwise note that no baseline exists. They show what a change in shared code does to Vulkan.
-4. One start covers one renderer at one preset: load, 30 s that don't count, stand 60 s, walk the village route, then the five-minute fight, with a marker at every change. R4 and DX12, Default and Extreme, three pairs in alternating order, V-sync off, `r_fps_lock 0`. That is 12 starts. The same 12 are repeated at the end of M2 and in M4. Recorder and Tracy runs come on top, one per renderer and preset, and never supply frame times. Each run records resolution, render size, present mode and other load on the PC.
+4. One start covers one renderer at one preset: load, 30 s that don't count, stand 60 s, walk the village route three times, then the five-minute fight, with a marker at every change. R4 and DX12, Default and Extreme, three pairs in alternating order, V-sync off, `r_fps_lock nofpslock`. That is 12 starts. The same 12 are repeated at the end of M2 and in M4. Recorder and Tracy runs come on top, one per renderer and preset, and never supply frame times. Each run records resolution, render size, present mode and other load on the PC.
 5. Take frame times from runs without the recorder. Use recordings only for shares and causes. Never time a run with a frozen clock when judging a cache.
 6. **The stutter, on R4 and DX12, same place, standing still.** First, from the all-frame rows: all frame times, and the distances between frames of 20 ms and more, before looking for 592 ms. Second, for ten such frames per renderer: which phase holds the extra time. Third, one recorder trace of 30 s per renderer for the thread, the wait or the other program behind it. Add one run in the main menu and one with every polling tool on the PC closed, the run script's own sampler included. The result is one of: outside the game, game or engine code shared with R4, renderer, not found.
 7. **What limits the quiet frame:** stand still at 2560x1440 and at 1280x720 on each renderer. If the frame time changes by less than the run spread, the CPU limits it.
@@ -230,7 +232,7 @@ Repeat the M1 runs, compare with R4 of the same build, and let the owner play it
 
 ### Who does what
 
-Proposed on 1 January 2027, waits for the owner's approval together with the plan.
+Approved by the owner on 1 January 2027.
 
 | Step | Task | Files | Model |
 |---|---|---|---|
@@ -251,8 +253,8 @@ Proposed on 1 January 2027, waits for the owner's approval together with the pla
 
 - At most three workers change code at the same time, each in files of their own. One worker at a time tests on the PC, through the shared lock.
 - Every finished change gets one review by GPT-6.3 Astra. After a first failure the task goes to Sonnet 5.6 high, after the second to Opus 5.6 medium, after the third the Tech Lead decides.
-- The Tech Lead writes no code, checks the results, updates the [tracker](https://murzinio.github.io/OGSR-R5/n9.html) after each step and asks the owner at the two fixed points: before the start and after the ranked list.
-- One full set of 12 runs takes about one and a half to two hours of the PC: each start holds about seven minutes of test, plus loading.
+- The Tech Lead writes no code, checks the results, updates the [tracker](https://murzinio.github.io/OGSR-R5/n9.html) after each step and asks the owner again after the ranked list.
+- One full set of 12 runs takes about one and a half to two hours of the PC: each start holds about eight minutes of test, plus loading.
 
 ### Traps from the book studies
 
@@ -329,6 +331,4 @@ The logs, hashes and memory records of the two long fights (local records `z_lon
 | Question | When |
 |---|---|
 | Is 10 % of R4 the final target | Owner, now tentative; again after M1 |
-| Resolution: 2560x1440 is proposed, like the December numbers | Owner |
-| R4 with the effects switched off that DX12 can't draw yet: is that the R4 that counts? Proposed: yes | Owner |
 | Hardware counters (cache misses, branches) through Windows Performance Recorder; AMD uProf only if that isn't enough | Only if samples don't explain a hotspot |
