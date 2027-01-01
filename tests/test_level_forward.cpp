@@ -1,3 +1,5 @@
+// Cases under R5T_DX12 / R5T_VULKAN (side.h) come from that side's copy. Combined by claude-sonnet-5-6.
+#include "side.h"
 #include "mini_test.h"
 
 #include "../ogsr_engine/Include/level_forward.h"
@@ -485,6 +487,7 @@ TEST(LevelForward, ProgressiveVertexUsesNormalWindowsAndVertexMaterials)
     }
 }
 
+#if R5T_DX12
 // Light-plane and self-light effects validate; progressive visuals share the slide window.
 TEST(LevelForward, OgsrStaticEffects)
 {
@@ -508,6 +511,26 @@ TEST(LevelForward, OgsrStaticEffects)
         CHECK(!level_forward::validateMaterials(MakeStream({draw}), cat, tex, true));
     }
 }
+#else
+// Light-plane and self-light effects validate; progressive visuals are rejected on this route.
+TEST(LevelForward, OgsrStaticEffects)
+{
+    Catalog cat;
+    CHECK(MakeCatalog(cat));
+    TextureCatalog tex;
+    MakeTextures(tex);
+    for (Kind kind : {Kind::LightPlane, Kind::SelfLight})
+    {
+        Draw draw = MakeSelected(cat, tex, 0, kVtx, 0.5f, kind);
+        CHECK(draw.kind == kind);
+        CHECK(level_forward::validateMaterials(MakeStream({draw}), cat, tex, true));
+        CHECK(!level_forward::select(cat, tex, 0, kWaterProg, kImage, 0.5f, kind, draw));
+        CHECK(draw.geometry.visual == kVtx);
+        draw.waterImages[0] = MakeImage(1, "unexpected");
+        CHECK(!level_forward::validateMaterials(MakeStream({draw}), cat, tex, true));
+    }
+}
+#endif
 
 // Layout deviations (colour type, extra or missing elements, UV type, swaps, stride) are rejected.
 TEST(LevelForward, SelectRejectsForwardLayoutDeviations)
@@ -1056,6 +1079,7 @@ TEST(LevelForward, MaterialsSkyRotation)
 }
 
 
+#if R5T_DX12
 // Water variants take the water kind; mismatched pairs, soft water, and nulls do not.
 TEST(LevelForwardPassKind, WaterVariantsUseWaterKind)
 {
@@ -1070,7 +1094,9 @@ TEST(LevelForwardPassKind, WaterVariantsUseWaterKind)
     CHECK(!level_forward::passKind("water_soft", "water_soft", kind));
     CHECK(!level_forward::passKind(nullptr, "vert", kind));
 }
+#endif
 
+#if R5T_DX12
 // Military's water_ryaska: the script binds water_ryaska1, the level names
 // water_ryska, so the draw's image is not the material's slot 0.
 // A water draw takes the pass base image; out-of-range images and empty materials fail untouched.
@@ -1096,7 +1122,9 @@ TEST(LevelForward, WaterDrawsThePassBaseImage)
     CHECK(!level_forward::select(cat, tex, 0, kEmptyMaterial, kOtherImage, 0.5f, Kind::Water, sentinel));
     CHECK(SameDraw(sentinel, Sentinel()));
 }
+#endif
 
+#if R5T_DX12
 // Only true water names take their base image from the pass.
 TEST(LevelForwardPassKind, OnlyWaterTakesItsBaseFromThePass)
 {
@@ -1107,3 +1135,4 @@ TEST(LevelForwardPassKind, OnlyWaterTakesItsBaseFromThePass)
     CHECK(!level_forward::baseFromPass("water_soft", "water_soft"));
     CHECK(!level_forward::baseFromPass(nullptr, nullptr));
 }
+#endif

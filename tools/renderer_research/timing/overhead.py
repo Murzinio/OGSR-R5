@@ -1,3 +1,4 @@
+# Combined from the DX12 and Vulkan copies by claude-sonnet-5-6.
 """Validate and summarize the fixed instrumentation-overhead series."""
 import argparse
 import csv
@@ -74,6 +75,8 @@ def analyze(directory):
         name = meta.get('csv')
         series.require(isinstance(name, str) and name not in ('', '.', '..', 'game.log', 'run.json') and ntpath.basename(name) == name and '/' not in name and ':' not in name, f'{run_id}: invalid CSV basename')
         measured = replay_timing.is_timing_path(name) or 'replay_csv' in meta
+        if measured:
+            series.require('-nodlssg' not in meta['args'].split(), f'{run_id}: retired -nodlssg in a measured capture')
         series.require(not measured or replay_timing.is_timing_path(name), f'{run_id}: measured csv must be .timing.csv')
         replay_name = meta.get('replay_csv') if measured else None
         if measured:

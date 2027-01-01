@@ -1,3 +1,6 @@
+// Needs R5 DX12 headers or sources (side.h); empty on a tree without them. Gate by claude-sonnet-5-6.
+#include "side.h"
+#if R5T_DX12
 #include "mini_test.h"
 
 #include "../ogsr_engine/Include/level_texture_anim.h"
@@ -61,3 +64,4 @@ TEST(LevelTextureAnim, OneBadFrameKeepsTheStaticImage) {
     CHECK(level_texture::allFrames(frames, [](int) { return true; }));
     CHECK(!level_texture::allFrames(frames, [](int f) { return f != 3; }));
 }
+#endif

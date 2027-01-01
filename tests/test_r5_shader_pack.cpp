@@ -1,3 +1,6 @@
+// Needs R5 DX12 headers or sources (side.h); empty on a tree without them. Gate by claude-sonnet-5-6.
+#include "side.h"
+#if R5T_DX12
 // Built-in shader file, leads 470 and 474: hash, key and lookup.
 
 #include "mini_test.h"
@@ -298,3 +301,4 @@ TEST(R5ShaderPack, TheToolUsesTheEnginesSettings)
         CHECK_EQ(r5_diag_gate::has(tool, name), r5_diag_gate::has(release, name));
     CHECK(tool.ignored.empty());
 }
+#endif

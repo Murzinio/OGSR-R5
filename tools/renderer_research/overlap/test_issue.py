@@ -1,3 +1,4 @@
+# Combined from the DX12 and Vulkan copies by claude-sonnet-5-6.
 # Tests R4ISSUE ledger construction and analysis in legacy and ordered modes, checking counts, digests, matrix history, ignored attachment rows, malformed records, and CLI output.
 import json
 from pathlib import Path
@@ -12,7 +13,7 @@ from test_snapshot import fixture
 
 
 # Issue fixture derived from the base fixture's lines.
-def issue_fixture(mode='legacy'):
+def issue_fixture(mode='legacy', main_only=False):
     out = []
     expected = None
     kind = None
@@ -28,7 +29,15 @@ def issue_fixture(mode='legacy'):
             kind = 'shadow'
         if t[:3] == ['R4SNAP', 'matrix', 'Pold'] or (kind == 'shadow' and t[:3] == ['R4SNAP', 'matrix', 'P']):
             out.append('R4ISSUE ' + mode + ' ' + ' '.join(map(str, expected + [int(kind == 'shadow')])))
-    return '\n'.join(out) + '\n'
+    first = '\n'.join(out) + '\n'
+    if main_only:
+        first = first[:first.index('* R4DRAW scope pip')] + first[first.index('* R4DRAW scope main'):]
+        first = first[:first.index('R4CAST list pip')] + first[first.index('R4CAST list main'):]
+        first = first.replace('R4DRAW end 42 5', 'R4DRAW end 42 1').replace('R4CAST end 42 6', 'R4CAST end 42 1')
+        for cascade in range(3):
+            first = first.replace(f'R4CAST list main {cascade} {cascade + 4}',
+                                  f'R4CAST list main {cascade} {cascade + 1}')
+    return first
 
 
 # Issue ledger tests.
@@ -43,6 +52,20 @@ class IssueTests(unittest.TestCase):
             self.assertEqual(result['scopes'][4]['fallbacks'], {'unsupported': 1})
             self.assertEqual(len(result['scopes'][4]['order_sha256']), 64)
             self.assertIsNone(result['scopes'][4]['history_sha256'])
+
+    # Main-only mode requires the exact view and cascade set.
+    def test_main_only_requires_exact_view_and_cascade_set(self):
+        full = issue_fixture('ordered')
+        preview = full[:full.index('* R4DRAW scope pip')] + full[full.index('* R4DRAW scope main'):]
+        preview = preview[:preview.index('R4CAST list pip')] + preview[preview.index('R4CAST list main'):]
+        preview = preview.replace('R4DRAW end 42 5', 'R4DRAW end 42 1').replace('R4CAST end 42 6', 'R4CAST end 42 1')
+        report = issue.analyze(preview.splitlines(), 'ordered', main_only=True)
+        self.assertEqual([r['view'] for r in report['views']], ['main'])
+        self.assertEqual(len(report['scopes']), 5)
+        for text, flag in [(full, True), (preview, False),
+                           (preview.replace('R4CAST list main 2 6 0', ''), True)]:
+            with self.assertRaises(ValueError):
+                issue.analyze(text.splitlines(), 'ordered', main_only=flag)
 
     # Deleted/duplicated/edited issue and matrix lines raise.
     def test_rejections(self):

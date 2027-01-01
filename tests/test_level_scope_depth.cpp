@@ -1,3 +1,6 @@
+// Needs R5 DX12 headers or sources (side.h); empty on a tree without them. Gate by claude-sonnet-5-6.
+#include "side.h"
+#if R5T_DX12
 #include "mini_test.h"
 
 #include "../ogsr_engine/Include/level_scope_depth.h"
@@ -109,4 +112,5 @@ TEST(LevelScopeDepth, PixelShaderWritesLoadedWorldDepth) {
     const std::string copyToDepth = "mov oDepth, " + std::string(destination);
     CHECK(destination == "oDepth" || assembly.find(copyToDepth, end) != std::string_view::npos);
 }
+#endif
 #endif

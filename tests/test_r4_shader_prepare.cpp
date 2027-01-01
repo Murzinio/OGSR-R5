@@ -1,3 +1,6 @@
+// Needs R5 DX12 headers or sources (side.h); empty on a tree without them. Gate by claude-sonnet-5-6.
+#include "side.h"
+#if R5T_DX12
 // Leads 484, 486 and 488: the list of R4 shaders an install can ask for, and the cache file test.
 
 #include "mini_test.h"
@@ -289,3 +292,4 @@ TEST(R4ShaderPrepare, AnExceptionStaysOnItsSideOfTheCompilerCall)
     CHECK(run(yes, []() -> prepare::Result { throw std::bad_alloc(); }, yes) == prepare::Result::NotCompiled);
     CHECK(run(yes, none, fail) == prepare::Result::Refused);
 }
+#endif

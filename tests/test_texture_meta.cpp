@@ -1,3 +1,6 @@
+// Needs R5 DX12 headers or sources (side.h); empty on a tree without them. Gate by claude-sonnet-5-6.
+#include "side.h"
+#if R5T_DX12
 #include "mini_test.h"
 
 #include "../ogsr_engine/Include/shader_stage.h"
@@ -163,3 +166,4 @@ TEST(TextureMeta, ModelSequenceStagesDdsNamesAndRollsBackLateFailure) {
     CHECK(cache.names.size() == 4 && cache.bytes == 16);
     CHECK(cache.names[1] == "fire_00" && cache.names[2] == "fire_01" && cache.names[3] == "fire_02");
 }
+#endif

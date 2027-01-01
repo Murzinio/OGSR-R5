@@ -1,10 +1,14 @@
+// Cases under R5T_DX12 / R5T_VULKAN (side.h) come from that side's copy. Combined by claude-sonnet-5-6.
+#include "side.h"
 
 #include "mini_test.h"
 
 #include "../ogsr_engine/Include/immersion_replay_script.h"
 #include "../ogsr_engine/Include/immersion_sim_clock.h"
+#if R5T_DX12
 #include <random>
 #include <thread>
+#endif
 
 #include <algorithm>
 #include <numeric>
@@ -257,6 +261,7 @@ TEST(ImmersionSimClock, ReferenceQuickStepSeedFixesShuffleOrder)
     CHECK(shuffled(64) == shuffled(64));
 }
 
+#if R5T_DX12
 namespace
 {
 thread_local std::mt19937 g_threadStream{77u};
@@ -283,7 +288,9 @@ struct RainRig
     }
 };
 } // namespace
+#endif
 
+#if R5T_DX12
 // Reference rain continues across workers and weather changes, restores thread RNGs and reseeds on replay reset.
 TEST(ImmersionSimClock, ReferenceRainStreamContinuesAcrossCallsAndThreads)
 {
@@ -321,7 +328,9 @@ TEST(ImmersionSimClock, ReferenceRainStreamContinuesAcrossCallsAndThreads)
     expected.seed(immersion_sim::ReferenceRainSeed);
     step(1.f, 511, false, false);
 }
+#endif
 
+#if R5T_DX12
 // Matching rain generators hash equally and advancing one changes its state digest.
 TEST(ImmersionSimClock, ReferenceRainDigestFollowsTheWholeState)
 {
@@ -332,3 +341,4 @@ TEST(ImmersionSimClock, ReferenceRainDigestFollowsTheWholeState)
     static_assert(immersion_sim::ReferenceRainSeed != immersion_sim::Seed);
     static_assert(immersion_sim::ReferenceRainSeed != immersion_sim::ReferenceCameraSeed);
 }
+#endif

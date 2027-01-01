@@ -1,3 +1,5 @@
+// Cases under R5T_DX12 / R5T_VULKAN (side.h) come from that side's copy. Combined by claude-sonnet-5-6.
+#include "side.h"
 #include <cstring>
 #include <filesystem>
 #include <fstream>
@@ -5,7 +7,9 @@
 #include "mini_test.h"
 
 #include "../ogsr_engine/Include/level_exposure.h"
+#if R5T_DX12
 #include "../ogsr_engine/Include/level_frame.h"
+#endif
 
 #include <cmath>
 #include <limits>
@@ -405,6 +409,7 @@ TEST(LevelExposure, ConsecutiveDeviceFoldsKeepOriginalBits) { // Consecutive dev
 
 } // namespace
 
+#if R5T_DX12
 namespace {
 struct CutFold {
     uint32_t frame = 0;
@@ -412,7 +417,9 @@ struct CutFold {
     float scale = 1.f;
     bool valid = false;
 };
+#endif
 
+#if R5T_DX12
 // The renderer's order: each frame applies the newest fold at least three
 // frames old, then its own measurement is folded.
 struct CutChain {
@@ -434,7 +441,9 @@ struct CutChain {
     }
 };
 } // namespace
+#endif
 
+#if R5T_DX12
 TEST(LevelExposure, CameraCutKeepsAppliedScale) { // A camera cut with keep adapts on without unity frames or snaps.
     CutChain chain;
     chain.seq.keepExposure(true);
@@ -451,7 +460,9 @@ TEST(LevelExposure, CameraCutKeepsAppliedScale) { // A camera cut with keep adap
     }
     CHECK(previous > before);
 }
+#endif
 
+#if R5T_DX12
 TEST(LevelExposure, ReloadAndResizeNeverUseAnOlderFold) { // Reloads and resizes restart from unity and never use an older fold.
     for (const bool resize : {false, true}) {
         CutChain chain;
@@ -463,13 +474,16 @@ TEST(LevelExposure, ReloadAndResizeNeverUseAnOlderFold) { // Reloads and resizes
         CHECK(std::fabs(chain.step(24, 0.2f, width) - level_exposure::targetScale(0.2f, {})) < 1e-5f);
     }
 }
+#endif
 
+#if R5T_DX12
 TEST(LevelExposure, CameraCutRestartsExposureWithoutKeep) { // A camera cut without keep restarts exposure at unity.
     CutChain chain; // hybrid
     for (uint32_t f = 1; f <= 20; ++f) chain.step(f, 0.6f);
     chain.seq.cameraCut(level_frame::ViewId::Main);
     CHECK_EQ(chain.step(21, 0.2f), 1.f);
 }
+#endif
 
 // Lead item 202. Author: Claude Sonnet 5.6.
 TEST(LevelExposure, R4ParamsDefaultsMatchAndTonemapOffZeroesAmount) { // R4 param defaults match; tonemap off zeroes the amount.

@@ -1,4 +1,8 @@
+// Cases under R5T_DX12 / R5T_VULKAN (side.h) come from that side's copy. Combined by claude-sonnet-5-6.
+#include "side.h"
+#if R5T_DX12
 #include <limits>
+#endif
 #include "mini_test.h"
 
 #include "../ogsr_engine/Include/level_particles.h"
@@ -150,6 +154,16 @@ TEST(LevelParticles, OnlySingleTextureXaddCanOmitUnboundDistortion) {
     CHECK(!optionalParticleDistortion(true, shader, sprite, 1, 0, true));
 }
 
+#if R5T_VULKAN
+// Clamp addressing is reported when either axis clamps.
+TEST(LevelParticles, ClampAddressingIsReportedOnEitherAxis) {
+    using level_preview::particleSpriteClamped;
+    CHECK(particleSpriteClamped(3, 3));
+    CHECK(particleSpriteClamped(3, 1));
+    CHECK(particleSpriteClamped(1, 3));
+    CHECK(!particleSpriteClamped(1, 1));
+}
+#endif
 // Distortion gaps keep the sprite and the later mask ordinal.
 TEST(LevelParticles, DistortionGapKeepsSpriteAndLaterMaskOrdinal) {
     auto img = std::make_shared<const Image>(MakeTinyImage("particles\\gap"));
@@ -290,6 +304,7 @@ TEST(LevelParticles, ValidateAcceptsMultiPhaseStream) {
     CHECK(validate(s, true));
 }
 
+#if R5T_DX12
 // None, back, and front cull modes validate; unknown modes fail.
 TEST(LevelParticles, ValidateChecksCullMode) {
     auto img = std::make_shared<const Image>(MakeTinyImage("particles\\cull"));
@@ -302,6 +317,7 @@ TEST(LevelParticles, ValidateChecksCullMode) {
     d.cull = static_cast<level_particles::Cull>(3);
     CHECK(!validate(MakeStream({d}), false));
 }
+#endif
 
 // Repeated images are permitted.
 TEST(LevelParticles, ValidateAcceptsRepeatedImages) {
@@ -590,6 +606,21 @@ TEST(LevelParticles, EmptyDrawsValid) {
 
 } // namespace
 
+#if R5T_VULKAN
+// By Claude Sonnet 5.6.
+// The particle draw state maps flags to state indices.
+TEST(level_particles, DrawState)
+{
+    using level_particles::drawState;
+    CHECK(drawState(false, false, false, false) == 1u);
+    CHECK(drawState(false, true, false, false) == 1u);
+    CHECK(drawState(true, true, false, false) == 2u);
+    CHECK(drawState(true, false, false, false) == 3u);
+    CHECK(drawState(false, false, true, false) == 5u);
+    CHECK(drawState(true, true, true, true) == 14u);
+}
+#endif
+#if R5T_DX12
 // HUD-mode sprites by Claude Sonnet 5.6 (Claude Code).
 // HUD draws need exactly one finite HUD matrix; non-HUD streams and cleared draws fail.
 TEST(LevelParticles, HudMatrixRequiredExactlyForHudDraws) {
@@ -610,7 +641,9 @@ TEST(LevelParticles, HudMatrixRequiredExactlyForHudDraws) {
     s.draws.clear();
     CHECK(!level_particles::validate(s));
 }
+#endif
 
+#if R5T_DX12
 // Cleared HUD payloads are contained and reported once; matrix and liveness residue still fail.
 TEST(LevelParticles, ClearedHudPayloadIsContained) {
     for (const bool hud : {false, true}) {
@@ -641,3 +674,4 @@ TEST(LevelParticles, ClearedHudPayloadIsContained) {
     s.hudViewProjection[3] = std::numeric_limits<float>::quiet_NaN();
     CHECK(!level_particles::validate(s));
 }
+#endif

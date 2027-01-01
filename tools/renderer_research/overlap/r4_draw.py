@@ -1,3 +1,4 @@
+# Combined from the DX12 and Vulkan copies by claude-sonnet-5-6.
 """Convert one diagnostic R4DRAW log block into offline research inputs."""
 import argparse
 import json
@@ -24,10 +25,12 @@ def number(token, positive=False):
 
 
 # Converts R4DRAW log lines into the draw/scope structure.
-def convert(lines):
+def convert(lines, main_only=False):
+    expected = SCOPES[2:] if main_only else SCOPES
     frame = None
     scopes = {}
-    scope_order = SCOPES
+    scope_order = expected
+    tagged = False  # header ends in "main" (R5 DX12 preview capture)
     scope_index = -1
     ended = False
     grouping = ['draw-export 1']
@@ -46,6 +49,7 @@ def convert(lines):
             if tokens[1:2] == ['begin'] and frame is None and (len(tokens) == 3 or tokens[3:] == ['main']):
                 frame = number(tokens[2])
                 if tokens[3:]:
+                    tagged = True
                     scope_order = SCOPES[2:]
                 continue
             if frame is None:
@@ -105,13 +109,13 @@ def convert(lines):
             raise ValueError(f'line {line_no}: {error}') from error
     if not ended:
         raise ValueError('incomplete R4DRAW block')
-    if scope_order != SCOPES:
+    if tagged:
         return '\n'.join(grouping) + '\n', {
             'frame_id': frame,
             'main': {family: scopes['main', family] for _, family in scope_order},
         }
     pairs = [{'frame_id': frame, 'pair_id': i, 'pass_family': family,
-              'pip': scopes[('pip', family)], 'main': scopes[('main', family)]}
+              **{v: scopes[(v, family)] for v in (('main',) if main_only else ('pip', 'main'))}}
              for i, family in enumerate(('static', 'dynamic'))]
     return '\n'.join(grouping) + '\n', {'pairs': pairs}
 

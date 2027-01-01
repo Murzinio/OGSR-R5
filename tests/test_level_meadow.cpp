@@ -1,6 +1,11 @@
+// Cases under R5T_DX12 / R5T_VULKAN (side.h) come from that side's copy. Combined by claude-sonnet-5-6.
+#include "side.h"
 #include "mini_test.h"
 
 #include "../ogsr_engine/Include/level_meadow.h"
+#if R5T_VULKAN
+#include "../ogsr_engine/Include/level_foliage_bindings.h"
+#endif
 
 #include <cstddef>
 #include <cstdint>
@@ -466,6 +471,39 @@ TEST(LevelMeadowStream, LodGroups) {
     CHECK(!level_meadow::validate(tooMuch, false));
 }
 
+#if R5T_VULKAN
+// Foliage textures require the exact reflected bindings: order-free but stage- and name-exact.
+TEST(LevelMeadow, FoliageTexturesRequireTheExactReflectedBindings)
+{
+    using level_foliage_bindings::Binding;
+    using level_foliage_bindings::matches;
+    const Binding waves{260, "fx\\wind_wave"};
+    const Binding current{257, "$user$benders"};
+    const Binding aux{258, "$user$benders_aux"};
+    const Binding previous{259, "$user$benders_old"};
+    const Binding auxPrevious{261, "$user$benders_aux_old"};
+
+    const Binding grass[]{waves, current, aux, previous, auxPrevious};
+    const Binding reordered[]{aux, current, waves, auxPrevious, previous};
+    const Binding wrongStage[]{aux, current, {264, waves.texture}, auxPrevious, previous};
+    const Binding wrongTexture[]{aux, current, waves, {261, "$user$other"}, previous};
+    const Binding duplicate[]{aux, current, waves, auxPrevious, auxPrevious};
+    const Binding extra[]{aux, current, waves, auxPrevious, previous, {262, "$user$other"}};
+
+    CHECK(matches(grass, reordered));
+    CHECK(!matches(grass, wrongStage));
+    CHECK(!matches(grass, wrongTexture));
+    CHECK(!matches(grass, duplicate));
+    CHECK(!matches(grass, extra));
+
+    const Binding branch[]{waves, current, aux};
+    const Binding withoutBendMap[]{waves};
+    CHECK(matches(branch, branch));
+    CHECK(matches(withoutBendMap, withoutBendMap));
+    CHECK(!matches(grass, branch));
+}
+#endif
+#if R5T_DX12
 // The bender count matches the R4 visit loop, clamped at 16.
 TEST(LevelMeadowStream, BenderCountIsTheNumberOfBendersR4sLoopVisits) {
     for (float y : {0.0f, 0.5f, 1.0f, 8.0f, 8.5f, 15.999f, 16.0f}) {
@@ -475,7 +513,9 @@ TEST(LevelMeadowStream, BenderCountIsTheNumberOfBendersR4sLoopVisits) {
         CHECK_EQ(level_meadow::benderCount(y), static_cast<float>(visited));
     }
 }
+#endif
 
+#if R5T_DX12
 // Nonfinite screen sizes draw nothing.
 TEST(LevelMeadow, LodWithNonFiniteScreenSizeDrawsNothing)
 {
@@ -485,7 +525,9 @@ TEST(LevelMeadow, LodWithNonFiniteScreenSizeDrawsNothing)
     CHECK(!level_meadow::lodDraws(std::numeric_limits<float>::infinity()));
     CHECK(!level_meadow::lodDraws(-std::numeric_limits<float>::infinity()));
 }
+#endif
 
+#if R5T_DX12
 // LOD skips report growth and reloads after a level load.
 TEST(LevelMeadow, LodSkipsReportOnGrowthAndAgainAfterALevelLoad)
 {
@@ -497,3 +539,4 @@ TEST(LevelMeadow, LodSkipsReportOnGrowthAndAgainAfterALevelLoad)
     CHECK(!skips.note(1, 1));
     CHECK(skips.note(2, 1));
 }
+#endif

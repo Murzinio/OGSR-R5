@@ -52,10 +52,12 @@ bytes on the same outputs that changed during normal replay.
     if (Get-Process xrEngine,frozen11,frozen12 -ErrorAction SilentlyContinue) { throw 'Renderer already running' }
     foreach ($api in 11,12) {
         $exe = "$b/frozen/Release/frozen$api.exe"
-        & $exe $archive
-        if ($LASTEXITCODE) { throw "Replay failed on $api" }
-        & $exe $archive --skip-draw
-        if ($LASTEXITCODE -ne 1) { throw "Unexpected fault exit on $api" }
+        $options = @(if ($skip) { '--skip-draw' })
+        & "$HOME/.t3/projects/t3-setup/test-lock/Invoke-TestLock.ps1" -Owner "OGSR R5 / frozen$api" -WaitSeconds 600 -Run {
+            if (Get-Process xrEngine,frozen11,frozen12 -ErrorAction SilentlyContinue) { throw 'Renderer already running' }
+            & $exe $archive @options
+            if ($LASTEXITCODE -ne [int]$skip) { throw "Unexpected exit on $api" }
+        }
     }
 }
 ~~~
@@ -391,3 +393,5 @@ positive range contains visible leaves by construction. The separate
 [visibility diagnostic](../visibility/README.md) exercises geometric
 rejection and variable counts. Neither test establishes a throughput
 advantage for batched commands.
+
+*Combined from the DX12 and Vulkan copies by claude-sonnet-5-6.*

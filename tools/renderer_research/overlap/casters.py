@@ -1,3 +1,4 @@
+# Combined from the DX12 and Vulkan copies by claude-sonnet-5-6.
 """Summarize one aligned R4DRAW and R4CAST diagnostic capture."""
 import argparse
 from collections import Counter
@@ -13,18 +14,18 @@ LISTS = [(view, cascade) for view in ('pip', 'main') for cascade in range(3)]
 
 
 # Summarizes the aligned R4DRAW/R4CAST capture (main-only aware).
-def analyze(lines):
+def analyze(lines, main_only=False):
     lines = list(lines)
-    _, opaque = r4_draw.convert(lines)
-    main_only = 'main' in opaque
-    if main_only:
+    # Preview captures tagged "main" in the log use the DX12 layout; main_only opts in for untagged logs.
+    _, opaque = r4_draw.convert(lines, main_only)
+    tagged = 'main' in opaque
+    if tagged:
         opaque_frame = opaque['frame_id']
         static = {'main': opaque['main']['static']}
-        expected_lists = LISTS[3:]
     else:
         opaque_frame = opaque['pairs'][0]['frame_id']
-        static = {view: opaque['pairs'][0][view] for view in ('pip', 'main')}
-        expected_lists = LISTS
+        static = {view: opaque['pairs'][0][view] for view in (('main',) if main_only else ('pip', 'main'))}
+    expected_lists = LISTS[3:] if tagged or main_only else LISTS
     opaque_ids = {view: {r['object_id'] for r in scope['records'] if r['fallback_reason'] is None}
                   for view, scope in static.items()}
     frame = None
@@ -41,7 +42,7 @@ def analyze(lines):
             if ended:
                 raise ValueError('record after end')
             if frame is None:
-                if tokens[1:2] != ['begin'] or (tokens[3:] != ['main'] if main_only else len(tokens) != 3):
+                if tokens[1:2] != ['begin'] or (tokens[3:] != ['main'] if tagged else len(tokens) != 3):
                     raise ValueError('expected begin')
                 frame = r4_draw.number(tokens[2])
                 continue
@@ -120,10 +121,11 @@ def analyze(lines):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('log', type=Path)
+    parser.add_argument('--main-only', action='store_true', help='Require only main-view scopes and three main cascades')
     args = parser.parse_args(argv)
     try:
         with args.log.open(encoding='utf-8') as stream:
-            result = analyze(stream)
+            result = analyze(stream, args.main_only)
         print(json.dumps(result, indent=2))
     except (OSError, UnicodeError, ValueError) as error:
         print(f'error: {error}', file=sys.stderr)

@@ -1,7 +1,15 @@
+// Cases under R5T_DX12 / R5T_VULKAN (side.h) come from that side's copy. Combined by claude-sonnet-5-6.
+#include "side.h"
 // R03: the weather image cache evicts the oldest image nobody holds and keeps its bounds.
 #include "mini_test.h"
 
+#if R5T_VULKAN
+#include "level_image_cache.h"
+#include "level_weather.h"
+#endif
+#if R5T_DX12
 #include "../ogsr_engine/Include/level_image_cache.h"
+#endif
 
 #include <string>
 #include <vector>
@@ -63,6 +71,32 @@ TEST(LevelImageCache, LeastRecentlyUsedGoesFirst)
     CHECK(cache.find("b") == nullptr);
 }
 
+#if R5T_VULKAN
+// R15: a missing image is looked up once until the level changes; a found one stays.
+// A missing image is looked up once until the level changes; a found one stays found.
+TEST(LevelImageLookups, FailureRememberedUntilLevelUnload)
+{
+    level_image_cache::Lookups<int> lookups;
+    int missing = 0, found = 0;
+    const auto none = [&] { ++missing; return std::shared_ptr<const int>(); };
+    const auto one = [&] { ++found; return std::make_shared<const int>(1); };
+    for (int i = 0; i < 10; ++i)
+    {
+        CHECK(lookups.get("gone", true, none) == nullptr);
+        CHECK(lookups.get("here", true, one) != nullptr);
+    }
+    CHECK_EQ(missing, 1);
+    lookups.forgetFailures();
+    lookups.get("gone", true, none);
+    lookups.get("here", true, one);
+    CHECK_EQ(missing, 2);
+    CHECK_EQ(found, 1);
+    lookups.get("other", false, none);
+    lookups.get("other", false, none);
+    CHECK_EQ(missing, 4);
+}
+#endif
+#if R5T_DX12
 // Every image held with no room for the next sky: the slot keeps the last image, and a missing file stays missing.
 TEST(LevelImageCache, AllHeldKeepsTheLastImage)
 {
@@ -75,7 +109,27 @@ TEST(LevelImageCache, AllHeldKeepsTheLastImage)
     std::shared_ptr<const int> never;
     CHECK(level_image_cache::keepLast(never, std::shared_ptr<const int>(), true) == nullptr);
 }
+#endif
 
+#if R5T_VULKAN
+// A dropped view releases its weather stream: with A+B held, C has no room; after the
+// release the next view's B+C fits and A can go.
+// Dropping a held weather stream frees its images for the next view.
+TEST(LevelImageCache, ReleasedWeatherStreamMakesRoom)
+{
+    level_image_cache::Cache<std::string, level_weather::Image> cache(32, 256);
+    level_weather::Stream pending;
+    pending.sky.images[0] = cache.insert("a", {}, 96);
+    pending.sky.images[1] = cache.insert("b", {}, 96);
+    const auto next = cache.find("b");
+    CHECK(cache.insert("c", {}, 96) == nullptr);
+    pending = {};
+    CHECK(cache.insert("c", {}, 96) != nullptr);
+    CHECK(cache.find("a") == nullptr);
+    CHECK(cache.find("b") == next);
+}
+#endif
+#if R5T_DX12
 // REVIEW-2A findings 3 and 4: held 96+96 sky and 24+24 environment (byte units = MiB), a 64 MiB
 // cloud image. Clouds stay off, the file is decoded once over many views, and release recovers.
 // A cloud pair without room stays off and decodes once over 100 views; releasing the skies fits the pair without extra decodes.
@@ -120,7 +174,9 @@ TEST(LevelImageCache, FirstCloudPairWithoutRoomStaysOffDecodesOnceAndRecovers)
     CHECK(view());
     CHECK_EQ(decodes, 3);
 }
+#endif
 
+#if R5T_DX12
 // Two refused names in turn are each decoded once; clearing the cache lets them resolve.
 TEST(LevelImageCache, TwoRefusedNamesInTurnAreEachDecodedOnce)
 {
@@ -139,7 +195,9 @@ TEST(LevelImageCache, TwoRefusedNamesInTurnAreEachDecodedOnce)
     cache.clear();
     CHECK(cache.resolve("c", load) != nullptr);
 }
+#endif
 
+#if R5T_DX12
 // optionalPair keeps the last pair when the getter fails full, and reports failure on a missing file.
 TEST(LevelImageCache, OptionalPairKeepsTheLastPairAndFailsOnAMissingFile)
 {
@@ -150,3 +208,4 @@ TEST(LevelImageCache, OptionalPairKeepsTheLastPairAndFailsOnAMissingFile)
     CHECK(out[0] == last[0] && out[1] == last[1]);
     CHECK(!level_image_cache::optionalPair(last, out, [](int, bool&) { return std::shared_ptr<const int>(); }, off));
 }
+#endif

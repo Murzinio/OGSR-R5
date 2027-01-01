@@ -1,3 +1,4 @@
+# Combined from the DX12 and Vulkan copies by claude-sonnet-5-6.
 """Validate DYNINV dynamic records in one frame of R4DRAW/R4CAST/LEVELINV logs.
 
 DYNINV draw rows must cover, in submitted order, every ``dynamic`` fallback
@@ -276,13 +277,15 @@ def stream(rows, tag):
     return Cursor([row for row in rows if row[1][0] == tag])
 
 
-# Parse the R4DRAW block; returns (frame, scopes) with entries in order.
-def parse_r4draw(cur):
+# Parse the R4DRAW block; returns (frame, scopes). main_only restricts to
+# the main scopes, for preview logs that carry no PiP records.
+def parse_r4draw(cur, main_only=False):
     line_no, t = cur.expect('R4DRAW begin',
                             lambda t: t[:2] == ['R4DRAW', 'begin'] and (len(t) == 3 or t[3:] == ['main']))
     frame = num(t[2], line_no)
     scopes = []
-    for view, kind in (DRAW_SCOPES[2:] if t[3:] == ['main'] else DRAW_SCOPES):
+    main_only = main_only or t[3:] == ['main']
+    for view, kind in (DRAW_SCOPES[2:] if main_only else DRAW_SCOPES):
         line_no, t = cur.expect(f'R4DRAW scope {view} {kind}',
                                 lambda t: t[:4] == ['R4DRAW', 'scope', view, kind]
                                 and len(t) == 5)
@@ -356,12 +359,12 @@ def parse_levelinv_draw(cur, frame, draw_scopes):
 
 
 # Parse the R4CAST block; returns the per-view cascade lists.
-def parse_r4cast(cur, frame, main_only=False):
+def parse_r4cast(cur, frame, main_only=False, tagged=None):
     line_no, t = cur.expect('R4CAST begin',
                             lambda t: t[:2] == ['R4CAST', 'begin'] and (len(t) == 3 or t[3:] == ['main']))
     if num(t[2], line_no) != frame:
         raise ValueError(f'line {line_no}: R4CAST frame mismatch')
-    if (t[3:] == ['main']) != main_only:
+    if (t[3:] == ['main']) != (main_only if tagged is None else tagged):
         raise ValueError(f'line {line_no}: R4DRAW and R4CAST view sets differ')
     lists = []
     for view, cascade in (CAST_LISTS[3:] if main_only else CAST_LISTS):
@@ -711,7 +714,7 @@ def section(records_list):
 
 # Validate one frame's records and build the section report.
 def analyze(lines, require_matrices=False, matrix_tolerances=None,
-            object_tolerances=None):
+            object_tolerances=None, main_only=False):
     if matrix_tolerances is not None and object_tolerances is not None:
         raise ValueError('--matrix-tolerances and --object-tolerances are '
                          'mutually exclusive')
@@ -725,10 +728,11 @@ def analyze(lines, require_matrices=False, matrix_tolerances=None,
     rows_all = list(records(lines))
     if not rows_all:
         raise ValueError('no R4DRAW/R4CAST/LEVELINV/DYNINV records found')
-    frame, draw_scopes = parse_r4draw(stream(rows_all, 'R4DRAW'))
+    frame, draw_scopes = parse_r4draw(stream(rows_all, 'R4DRAW'), main_only)
     level_cur = stream(rows_all, 'LEVELINV')
     parse_levelinv_draw(level_cur, frame, draw_scopes)
-    cast_lists = parse_r4cast(stream(rows_all, 'R4CAST'), frame, len(draw_scopes) == 2)
+    tagged = any(t[:2] == ['R4DRAW', 'begin'] and t[3:] == ['main'] for _, t in rows_all)
+    cast_lists = parse_r4cast(stream(rows_all, 'R4CAST'), frame, len(draw_scopes) == 2, tagged)
     level_geometry = parse_levelinv_cast(level_cur, frame, cast_lists)
     miss_rows = parse_castmiss(stream(rows_all, 'R4CASTMISS'), frame,
                                cast_lists, level_geometry)
@@ -1084,6 +1088,7 @@ def main(argv=None):
                              'exclusive with --matrix-tolerances, implies '
                              '--require-matrices, and requires bit-exact '
                              'matrices for objects absent from the file')
+    parser.add_argument('--main-only', action='store_true', help='require one main view and its three shadow cascades')
     args = parser.parse_args(argv)
     try:
         if args.matrix_tolerances is not None \
@@ -1095,13 +1100,13 @@ def main(argv=None):
         object_tolerances = load_object_tolerances(args.object_tolerances) \
             if args.object_tolerances is not None else None
         with args.log.open(encoding='utf-8') as stream_file:
-            result = analyze(stream_file, require_matrices=args.require_matrices,
+            result = analyze(stream_file, main_only=args.main_only, require_matrices=args.require_matrices,
                              matrix_tolerances=tolerances,
                              object_tolerances=object_tolerances)
         report = result
         if args.pair is not None:
             with args.pair.open(encoding='utf-8') as stream_file:
-                other = analyze(stream_file,
+                other = analyze(stream_file, main_only=args.main_only,
                                 require_matrices=args.require_matrices,
                                 matrix_tolerances=tolerances,
                                 object_tolerances=object_tolerances)

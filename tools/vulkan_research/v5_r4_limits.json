@@ -1,0 +1,168 @@
+{
+ "author": "Claude Sonnet 5.6 (claude-sonnet-5-6, Claude Code)",
+ "status": "approved",
+ "approver": "Vulkan lead (Claude Opus 5.6)",
+ "note": "Nothing is loosened after a Vulkan frame is scored.",
+ "first_frame": 800,
+ "bad_pixel": {
+  "rgb_255": 6
+ },
+ "stages": ["encoded", "toned", "combined", "output", "presented"],
+ "max_bad_ratio": {
+  "frame": 0.02,
+  "opaque": 0.02,
+  "unlit": 0.02,
+  "trees": 0.05,
+  "grass": 0.05,
+  "sky": 0.02,
+  "water": 0.02,
+  "weapon": 0.02,
+  "local_lit": 0.02,
+  "effects": 0.02,
+  "fire_effects": 0.02,
+  "ui": 0.02
+ },
+ "max_bias_255": 2,
+ "r4_repeat_max_bad_ratio": 0.001,
+ "exposure": {
+  "max_relative": 0.01,
+  "r4_repeat_max_relative": 0.002
+ },
+ "weapon": {
+  "max_depth": 0.02,
+  "max_coverage_mismatch": 0.001
+ },
+ "tiles": {
+  "size": 64,
+  "bad_share": 0.5,
+  "max_tiles": 0
+ },
+ "min_frame_gate_pixels": 1000,
+ "fault": {
+  "min_good_to_bad": 200,
+  "min_good_to_bad_per_bad_to_good": 20
+ },
+ "viewpoints": {
+  "stock": {
+   "frames": [800, 1769],
+   "min_class_pixels": {
+    "opaque": 20000,
+    "unlit": 20000,
+    "trees": 20000,
+    "grass": 20000,
+    "sky": 20000,
+    "weapon": 20000,
+    "ui": 20000
+   },
+   "faults": {
+    "blend_linear": {
+     "stage": "encoded"
+    },
+    "encode_twice": {
+     "stage": "encoded"
+    },
+    "no_grass": {
+     "stage": "encoded"
+    },
+    "weapon_full_depth": {
+     "stage": "encoded"
+    },
+    "exposure_110": {
+     "stage": "toned"
+    },
+    "no_bloom": {
+     "stage": "combined"
+    }
+   },
+   "control": true
+  },
+  "torch": {
+   "frames": [800, 1200],
+   "min_class_pixels": {
+    "opaque": 20000,
+    "unlit": 20000,
+    "sky": 20000,
+    "weapon": 20000,
+    "local_lit": 20000,
+    "ui": 20000
+   },
+   "faults": {}
+  },
+  "pond": {
+   "r4_empty_entries": {"900": {"raw": {"forward": 6, "wallmarks": 1, "emissive": 6, "particles": 12, "transparent": 8, "glass": 0, "distortion": 2, "water": 3, "hud": 10}, "empty": {"forward": 0, "wallmarks": 0, "emissive": 0, "particles": 3, "transparent": 0, "glass": 0, "distortion": 0, "water": 0, "hud": 0}}, "1100": {"raw": {"forward": 6, "wallmarks": 1, "emissive": 6, "particles": 12, "transparent": 8, "glass": 0, "distortion": 2, "water": 3, "hud": 10}, "empty": {"forward": 0, "wallmarks": 0, "emissive": 0, "particles": 3, "transparent": 0, "glass": 0, "distortion": 0, "water": 0, "hud": 0}}},
+   "frames": [900, 1100],
+   "min_class_pixels": {
+    "sky": 20000,
+    "water": 20000
+   },
+   "faults": {
+    "no_water": {
+     "stage": "encoded"
+    }
+   },
+   "control": true
+  },
+  "fire": {
+   "frames": [410, 490],
+   "before_exposure_settles": true,
+   "stages": ["encoded"],
+   "box": [1330, 360, 1730, 560],
+   "min_class_pixels": {
+    "local_lit": 300,
+    "fire_effects": 400
+   },
+   "faults": {
+    "no_particles": {
+     "stage": "encoded"
+    }
+   },
+   "control": true
+  },
+  "shots": {
+   "r4_empty_entries": {"998": {"raw": {"forward": 26, "wallmarks": 7, "emissive": 6, "particles": 15, "transparent": 13, "glass": 0, "distortion": 5, "water": 3, "hud": 10}, "empty": {"forward": 5, "wallmarks": 0, "emissive": 0, "particles": 1, "transparent": 0, "glass": 0, "distortion": 0, "water": 0, "hud": 0}}, "1004": {"raw": {"forward": 31, "wallmarks": 7, "emissive": 7, "particles": 20, "transparent": 13, "glass": 0, "distortion": 7, "water": 3, "hud": 10}, "empty": {"forward": 5, "wallmarks": 0, "emissive": 0, "particles": 2, "transparent": 0, "glass": 0, "distortion": 0, "water": 0, "hud": 0}}},
+   "frames": [
+    998,
+    1004
+   ],
+   "min_class_pixels": {
+    "effects": 100000,
+    "weapon": 20000,
+    "sky": 20000,
+    "unlit": 20000,
+    "ui": 20000
+   },
+   "faults": {
+    "no_particles": {
+     "stage": "encoded"
+    }
+   },
+   "control": true
+  },
+  "sun": {
+   "frames": [
+    900,
+    1100
+   ],
+   "min_class_pixels": {
+    "opaque": 20000,
+    "unlit": 20000,
+    "grass": 20000,
+    "sky": 20000,
+    "weapon": 20000,
+    "ui": 20000
+   },
+   "faults": {
+    "no_shafts": {
+     "stage": "combined"
+    },
+    "no_sprite": {
+     "stage": "output"
+    }
+   },
+   "control": true
+  }
+ },
+ "release_module_sha256": "f624583e42315b0323fcdf52f4be672058f14871b4f684bd2039fe018ff61d27",
+ "release_exe_sha256": "4536dca808a6677f930e3ea7a0a5969649b52907459ebe2fa68fc93bf4afc6c4",
+ "reused_r4_exe_sha256": "05045cd951a48ba348fa055d3528089d70a6f4411484f23a84df7738e8740ef9"
+}

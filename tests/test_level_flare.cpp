@@ -1,3 +1,5 @@
+// Cases under R5T_DX12 / R5T_VULKAN (side.h) come from that side's copy. Combined by claude-sonnet-5-6.
+#include "side.h"
 // CPU tests for the R4 flare quad: vertex order and scale (blue channel already 1),
 // negative and NaN channels quantize to zero.
 #include "mini_test.h"
@@ -31,6 +33,30 @@ TEST(LevelFlare, NegativeAndNanChannelsAreZero)
     CHECK_EQ(level_flare::quantize(std::numeric_limits<float>::quiet_NaN()), 0.f);
 }
 
+#if R5T_VULKAN
+// The disc: radius alone scales it, and only alpha carries the state blend.
+// The sun disc keeps vertex order while radius scales it; only alpha carries the state blend, and the white override forces the colour to 1.
+TEST(LevelFlare, SunDiscQuad)
+{
+    level_flare::Quad quad;
+    const float light[3] = {10.f, 20.f, 30.f}, axisX[3] = {1.f, 0.f, 0.f}, axisY[3] = {0.f, 1.f, 0.f};
+    const float color[4] = {.5f, .25f, 2.f, 1.f};
+    level_flare::buildSource(quad, light, axisX, axisY, .5f, 8.f, color, false, .5f);
+    CHECK_NEAR(quad.corners[0][0], 14.f, 1e-6f);
+    CHECK_NEAR(quad.corners[0][1], 16.f, 1e-6f);
+    CHECK_NEAR(quad.corners[3][0], 6.f, 1e-6f);
+    CHECK_NEAR(quad.corners[3][1], 24.f, 1e-6f);
+    CHECK_EQ(quad.color[0], 127.f / 255.f);
+    CHECK_EQ(quad.color[1], 63.f / 255.f);
+    CHECK_EQ(quad.color[2], 1.f);
+    CHECK_EQ(quad.color[3], 127.f / 255.f);
+    level_flare::buildSource(quad, light, axisX, axisY, .5f, 8.f, color, true, .5f);
+    CHECK_EQ(quad.color[0], 1.f);
+    CHECK_EQ(quad.color[2], 1.f);
+    CHECK_EQ(quad.color[3], 127.f / 255.f);
+}
+#endif
+#if R5T_DX12
 // A light ahead of the camera maps to the frame centre; a light behind returns R4's (-1, -1).
 TEST(LevelFlare, SunUvIsTheAntiSolarPointBehindTheCamera)
 {
@@ -49,7 +75,9 @@ TEST(LevelFlare, SunUvIsTheAntiSolarPointBehindTheCamera)
     CHECK_EQ(uv[0], -1.f);
     CHECK_EQ(uv[1], -1.f);
 }
+#endif
 
+#if R5T_DX12
 // An unlit lens colour or a zero blend keeps the base pass; a lit lens shows.
 TEST(LevelFlare, BlackSunOrZeroBlendKeepsTheBasePass)
 {
@@ -61,7 +89,9 @@ TEST(LevelFlare, BlackSunOrZeroBlendKeepsTheBasePass)
     lens.blend = 0.f;
     CHECK(!level_flare::lensVisible(lens));
 }
+#endif
 
+#if R5T_DX12
 // One decode per name, failures included, until the next level: 100 missing lookups decode once, a forget reloads once, and successes stay cached.
 TEST(LevelFlareCache, FailureIsDecodedOnceAndForgottenAtLevelChange)
 {
@@ -82,3 +112,4 @@ TEST(LevelFlareCache, FailureIsDecodedOnceAndForgottenAtLevelChange)
     CHECK(cache.get("fx\\missing", load) != nullptr);
     CHECK_EQ(decodes, 2);
 }
+#endif

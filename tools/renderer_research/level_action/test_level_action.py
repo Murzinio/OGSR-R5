@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Combined from the DX12 and Vulkan copies by claude-sonnet-5-6.
 """Synthetic unit tests for level_action.py (N6 M3). All fixtures generated in memory.
 
 Author: MiMo-V2.6-Pro (Xiaomi, T3 Code); route script `cordon-hands.imr` by GPT-6.3 Astra (Codex).
@@ -480,6 +481,7 @@ class FixtureTests(unittest.TestCase):
     # The pinned cordon-hands.imr matches its recorded SHA-256 exactly.
     def test_cordon_hands_imr_byte_exact(self):
         data = (HERE / "cordon-hands.imr").read_bytes()
+        self.assertNotIn(b"\r", data, "pinned as committed LF bytes; restore a CRLF copy, do not repin")
         self.assertEqual(hashlib.sha256(data).hexdigest(), IMR_SHA256)
 
     # Every check id in the report appears in the README.

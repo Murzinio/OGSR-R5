@@ -1,3 +1,6 @@
+// Needs R5 DX12 headers or sources (side.h); empty on a tree without them. Gate by claude-sonnet-5-6.
+#include "side.h"
+#if R5T_DX12
 
 #include "mini_test.h"
 #include "../ogsr_engine/Include/level_texture.h"
@@ -18,3 +21,4 @@ TEST(TexturePlaceholder, PresentMissingAndNoPlaceholder)
     CHECK(level_texture::textureFileName("wpn\\a", none, placeholder).empty());
     CHECK(!placeholder);
 }
+#endif

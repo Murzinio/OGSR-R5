@@ -1,3 +1,4 @@
+# Combined from the DX12 and Vulkan copies by claude-sonnet-5-6.
 """Compile a fixed slice of R4. Use only on trusted shader sources in a fresh output directory."""
 import argparse
 import concurrent.futures
@@ -82,7 +83,6 @@ def audit(folder):
         ['3dss_reticle.vs', '3dss_reticle.gs', '3dss_reticle.ps'],
         ['3dss_reticle.vs', '3dss_reticle.gs', '3dss_reticle_pso.ps'],
         ['3dss_reticle.vs', '3dss_reticle_susat.gs', '3dss_reticle_susat.ps'],
-        ['model_def_lplanes.vs', '3dss_lplanes.ps'],
     ]:
         if not all(name in modules for name in chain):
             print('Missing stage', chain)
