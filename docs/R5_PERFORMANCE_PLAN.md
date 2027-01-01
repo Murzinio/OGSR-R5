@@ -128,6 +128,22 @@ The Tech Lead read the DX12 report and the study of *GPU Zen 2* in full on 1 Jan
 | 28 | Distortion without copying the picture back | One copy of 29.5 MB. 0.05 to 0.1 ms | `distortion` falls, every reader gets the right picture |
 | 29 | Animated models and grass meshes in graphics memory | The GPU reads their vertices from upload memory in every pass. Little in the village, more in a fight | `gbuffer_models`, `velocity` and the sun passes fall in the fight |
 
+**The fight.** Study by Claude Opus 5.6 as a separate worker, 2 January 2027, from the trial runs and the source. One run per preset, phases known only for frames over 100 ms.
+
+- Each death adds 0.9 ms per frame in DX12 and 0.04 ms in R4. Nearly all of it is the five checksums over the meshes of the dropped weapons (an AK-74 has 97 KB, the second weapon 82 KB). With 97 bodies that is 19.4 MB, five times per frame. Calculated and measured cost agree.
+- 20 living stalkers add 27 to 30 ms before anybody dies: about half checksums, the rest probably lamps, because each muzzle flash is a light with six shadow maps.
+- R4 draws the same bodies. It keeps the meshes in graphics memory and never looks at their bytes again.
+- Estimated for the fixes in work: 30 fps after candidates 1 and 2 alone, about 40 fps after all of them (today 14). Needed: 7.3 ms on average. The further list below ends at about 9 ms on paper.
+
+| No. | Candidate, by expected effect in the fight | What is known |
+|---|---|---|
+| 30 | All model meshes in graphics memory, found by pointer: rigid (3), skinned (4 and 29), shadow meshes | 1.5 to 3 ms CPU. The GPU reads the vertices over PCIe today, calculated 3 to 6 ms |
+| 31 | Drop lamp faces that light nothing, as R4 does: first faces without any object in them | R4: `r2_R_lights.cpp:55`; DX12 keeps them (`level_local_bridge.h:457`). 2.5 to 3 ms together with hidden faces |
+| 32 | Keep what lies still: bodies and weapons that didn't move keep their bones, material and shadow entry | 2 to 4 ms |
+| 33 | Don't check the drawn indices again for every shadow view | `level_shadow_model_bridge.h:525`. 0.4 to 0.7 ms |
+
+Sun and lamp lists on the thread pool (structure notes, step 2) save another 3.5 to 4.5 ms there, the render thread about 6.
+
 ### Measuring traps from the research
 
 - A GPU timer marks when earlier work has finished, so passes that overlap can't simply be added up. Always compare with the time of the whole frame.

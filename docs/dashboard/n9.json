@@ -1,6 +1,6 @@
 {
   "byline": "Written by Claude Opus 5.6 (claude-opus-5-6), Tech Lead",
-  "updated": "2027-01-02 00:24",
+  "updated": "2027-01-02 00:26",
   "title": "R5 DX12 N9: performance",
   "plan": "https://github.com/Murzinio/OGSR-R5/blob/main/docs/R5_PERFORMANCE_PLAN.md",
   "now": "Nine branches with fixes are being built at the same time. Four short speed runs are next in the test queue. Trial runs, not a verdict, average fps of R5 DX12 against R4: Default 78 / 256 standing, 112 / 289 walking, 14 / 153 in the fight; Extreme 71 / 156, 80 / 173, 13 / 113.",
@@ -212,7 +212,7 @@
           "note": "Being built on a separate branch."
         },
         {
-          "name": "J. Remove leftover test work, free unused shadow memory, faster lookup of skinned meshes (7, 8, 4)",
+          "name": "J. Remove leftover test work, free unused shadow memory (7, 8)",
           "state": "running",
           "who": "Claude Sonnet 5.6 low",
           "note": "Being built on a separate branch."
@@ -236,13 +236,19 @@
           "note": "Being built on a separate branch."
         },
         {
-          "name": "O. Less GPU work for forward drawing, distortion, motion and lamp shadow maps (24, 25, 27, 28, 29)",
+          "name": "O. Less GPU work for forward drawing, distortion, motion and lamp shadow maps (24, 25, 27, 28)",
           "state": "running",
           "who": "Claude Sonnet 5.6 high",
           "note": "Being built on a separate branch."
         },
         {
           "name": "Q. Lamp masks: each pixel checks only nearby lamps (9)",
+          "state": "running",
+          "who": "Claude Sonnet 5.6 high",
+          "note": "Being built on a separate branch."
+        },
+        {
+          "name": "W. All model meshes in graphics memory, found by pointer (30)",
           "state": "running",
           "who": "Claude Sonnet 5.6 high",
           "note": "Being built on a separate branch."
@@ -261,8 +267,9 @@
         },
         {
           "name": "Study of the fight, the largest gap",
-          "state": "running",
-          "who": "Claude Opus 5.6 high"
+          "state": "done",
+          "who": "Claude Opus 5.6 high",
+          "note": "Each death costs 0.9 ms per frame in DX12, 0.04 in R4. Dropped weapons are checked five times per frame."
         },
         {
           "name": "All fixes in one build, switched off and on inside one start",
@@ -399,6 +406,10 @@
     {
       "date": "2027-01-02",
       "text": "Render thread designed. It comes after the graphics card fixes, because it only helps when the GPU is fast enough."
+    },
+    {
+      "date": "2027-01-02",
+      "text": "The fight is explained: dropped weapons and their repeated checks. Expected 30 fps after the mesh fix alone, about 40 after all fixes in work, 14 today."
     }
   ]
 }
