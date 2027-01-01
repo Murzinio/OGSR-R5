@@ -1,6 +1,6 @@
 {
   "byline": "Written by Claude Opus 5.6 (claude-opus-5-6), Tech Lead",
-  "updated": "2027-01-01 21:34",
+  "updated": "2027-01-01 21:44",
   "title": "R5 DX12 N9: performance",
   "plan": "https://github.com/Murzinio/OGSR-R5/blob/main/docs/R5_PERFORMANCE_PLAN.md",
   "now": "The plan is approved. GPU timers, equal settings for R4 and DX12, and the test script are being built. No performance change has started.",
@@ -103,7 +103,8 @@
         {
           "name": "C. Equal work for R4 and DX12: settings and pass names",
           "state": "running",
-          "who": "Claude Sonnet 5.6 low"
+          "who": "Claude Sonnet 5.6 low, GPT-6.3 Astra",
+          "note": "Settings and pass table are written and checked in the game at Extreme. The review is running."
         },
         {
           "name": "D. One test script for standing, walking and the fight",
