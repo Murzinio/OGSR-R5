@@ -1002,7 +1002,7 @@ public:
         return true;
     }
 
-    // Serializes deterministic draw data for comparison with the issued receipts.
+    // Serializes the issued draws into deterministic rows for receipt comparison.
     static std::string receipt(const Target& target)
     {
         std::string bytes;

@@ -55,7 +55,7 @@ public:
     void ApplyBorderlessFullscreen();
     void ApplyWindowedMode();
 
-    // Immediate-context accessor (defined out of line).
+    // Borrows the D3D11 context for a backend context id, immediate or deferred; native-only callers are rejected.
     ID3D11DeviceContext* get_context(u32 context_id) const;
 
     bool ThisInstanceIsGlobal() const;

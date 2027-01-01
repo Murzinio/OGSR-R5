@@ -43,12 +43,6 @@ size_t groupSize(const List& lights, size_t i, uint32_t omni)
     return count;
 }
 
-// Exact view culling and relevance order.
-// False only when the light's volume lies wholly outside one frustum plane
-// (CFrustum convention: outside where n.p + d > 0), so dropping it cannot
-// change a visible pixel. The volume is a sphere for point lights and wide
-// cones, else the square pyramid around the cone out to the range. A light
-// whose range reaches the camera is always kept (near HUD geometry).
 // Frustum-plane slack in metres; the camera inside the range keeps the light without any test.
 constexpr float kCullMargin = 0.1f;
 
@@ -102,7 +96,7 @@ float distanceTo(const Light& light, const float camera[3])
 }
 
 template<class Light>
-// True when some culling-volume point survives every frustum plane.
+// True when the camera is in range or no single plane has the whole culling volume outside.
 bool touchesView(const Light& light, uint32_t point, const float camera[3],
     const pipdlssg::PipFrustumPlane* planes, int planeCount)
 {

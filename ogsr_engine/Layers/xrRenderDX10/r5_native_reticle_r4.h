@@ -384,7 +384,7 @@ private:
         UINT width = 0, height = 0, pipWidth = 0, pipHeight = 0;
     };
 
-    // Emits a bounded diagnostic line using the current frame's log callback.
+    // Emits a bounded diagnostic line through the configured log callback.
     void emit(const char* fmt, ...) const {
         char buf[768]{};
         va_list args;

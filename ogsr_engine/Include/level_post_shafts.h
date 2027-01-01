@@ -76,7 +76,7 @@ struct FinalInputs
 };
 
 // ss_manowar (r_SunShafts_Radius and _Blend, the two sample steps, the weather's raw intensity).
-// DX-only mode state: mrmnwar and volumetric-sun inputs.
+// DX-only mode state: manowar sun-shaft inputs.
 struct ManowarInputs
 {
     float radius = 0.f, blend = 0.f, step0 = 0.f, step1 = 0.f, sunShaftsIntensity = 0.f;
@@ -94,8 +94,7 @@ struct VolumetricInputs
     float fogNear = 0.f, fogFar = 0.f;
 };
 
-// Expands an R4 SNORM jitter byte to [-1, 1].
-// A byte of a SNORM texture, as the sampler reads it (R4's jitter0).
+// Expands an R4 SNORM jitter byte to [-1, 1] as the sampler reads it.
 constexpr float snormByte(std::uint8_t byte)
 {
     const int value = byte > 127 ? static_cast<int>(byte) - 256 : static_cast<int>(byte);

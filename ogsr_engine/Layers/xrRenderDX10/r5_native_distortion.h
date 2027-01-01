@@ -416,7 +416,7 @@ public:
     private:
         friend class DistortionPass;
 
-        // Checks that the supplied scene image supports the pass's expected shape and state use.
+        // Checks the scene image's extent, single-sample FP16 shape and render-target/shader-resource flags.
         static bool validSceneTexture(ID3D12Resource* texture, UINT width,
             UINT height) noexcept
         {

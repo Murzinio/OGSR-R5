@@ -154,7 +154,7 @@ struct CachedTexture {
     UINT mipLevels = 1;
 };
 
-// Owns upload mappings, scene copy and receipts for one in-flight frame slot.
+// Owns upload mappings, scene copy and staging resources for one in-flight frame slot.
 struct SlotState {
     Microsoft::WRL::ComPtr<ID3D12Resource> vb;
     UINT vbCapacityBytes = 0;

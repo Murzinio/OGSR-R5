@@ -1658,9 +1658,9 @@ private:
         return S_OK;
     }
 
-    // Compile each entry with strict checks and level-three optimization using the
-    // declarations and constants first, this unit prepends the shared
-    // G-buffer packing math.
+    // Compiles each entry with strict checks and level-three optimization.
+    // The source prepends the shared G-buffer declarations and constants to
+    // the deferred shader source, with an optional native-only self-lit define.
     static HRESULT compile(Microsoft::WRL::ComPtr<ID3DBlob>& vs,
         Microsoft::WRL::ComPtr<ID3DBlob>& psAccum,
         Microsoft::WRL::ComPtr<ID3DBlob>& psResolve,
@@ -2310,9 +2310,7 @@ private:
             targets.srvCpu(LightTargets::kCameraDepthSrv));
     }
 
-    // Local depth array: the caller-owned profile-sized R24G8_TYPELESS
-    // Texture2DArray of 64 single-mip depth slices, slice i backing t5
-    // candidate i. Mirrors the ModelCache image mapping for the cookie.
+    // Maps a level texture format to the DXGI format required for a local cookie.
     static DXGI_FORMAT toLocalDxgi(level_texture::Format format) noexcept
     {
         switch (format)
@@ -2334,7 +2332,9 @@ private:
         }
     }
 
-    // Checks the local shadow array's dimensions and format before it is read by deferred lighting.
+    // Checks the caller-owned profile-sized R24G8_TYPELESS depth array before deferred lighting:
+    // level_local::kMaxVolumes (80) single-mip slices at arrayEdge; requires depth-stencil
+    // and shader-resource access for the t12 view.
     static HRESULT validateLocalDepth(ID3D12Resource* depth, UINT arrayEdge) noexcept
     {
         if (depth == nullptr)

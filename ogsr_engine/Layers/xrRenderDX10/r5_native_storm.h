@@ -211,7 +211,7 @@ private:
     static constexpr UINT kSrvs = 5;
     static constexpr int kKinds = 4;
 
-    // Retains the native texture and its source identity for reuse across effect batches.
+    // Owns the sampled texture and the staging upload that populated it.
     struct Texture
     {
         Microsoft::WRL::ComPtr<ID3D12Resource> texture, upload;

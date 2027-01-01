@@ -3,10 +3,10 @@
 #include "shader_stage.h"
 // Portable 3DSS reticle stream and CPU geometry helpers. The stock collector
 // uses the original VS vertices for the native scope-depth pass.
-// The scope draw is native-only: recordReticle returns before composition when
-// native-only is requested (r5_native_live.h), and an inactive stream is
-// skipped; the second view keeps its own targets while the lens samples the
-// fallback scope texture. Invalid streams fail validation.
+// The sight colour draw is hybrid-only: native-only recordReticle returns
+// before composition, while recordDeferredView draws the stock scope depth.
+// An inactive stream is skipped; the second view keeps its own targets and
+// the lens samples the fallback scope texture. Invalid streams fail validation.
 
 #include <algorithm>
 #include <array>
@@ -596,7 +596,7 @@ struct CoverageEstimate {
     bool hasCoverage = false;
 };
 
-// Live per-view scope export for one level generation, drawn only by the native path.
+// Live per-view scope export for one level generation; its colour draw runs on the hybrid path only.
 struct Stream {
     R4Globals r4{};
     bool active = false;
