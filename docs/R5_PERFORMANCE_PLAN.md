@@ -23,6 +23,7 @@ By the owner:
 11. Tests run at 2560x1440.
 12. The R4 that counts runs without the effects DX12 can't draw yet, see "Same work" below.
 13. The work goes in rounds: profile, fix, profile again. Not everything has to be estimated ahead. See [Rounds](#rounds).
+14. First parity with R4 (2 January 2027), by removing our own waste. Going beyond it comes after that, with what only DX12 offers: cheap prepared draws, recording on several threads, a render thread, later perhaps compute work on a second queue and draw lists built by the GPU.
 
 ## Goal
 
