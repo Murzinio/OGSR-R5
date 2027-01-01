@@ -1575,8 +1575,7 @@ public:
     }
 };
 
-// Both the console and cfg_load use Execute. These draws bind legacy line shaders.
-// Wraps console debug commands that require legacy renderer services.
+// Wraps console debug commands that require legacy renderer services; console and cfg_load both call Execute.
 template <class Base>
 class CCC_LegacyDebug : public Base
 {

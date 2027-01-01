@@ -230,8 +230,6 @@ static void destroyStoppedStartup()
     destroyEngine();
 }
 
-// -r5_no_legacy after device-free metadata: object factory, game script VM and
-// CPU geometry services, then stop at the next later-batch dependency.
 // Runs the game factory diagnostic without a legacy render device.
 static void runNoLegacyFactory()
 {

@@ -67,7 +67,6 @@ void CBackend::OnDeviceCreate()
 {
 #ifdef TRACY_ENABLE
     // No D3D11 annotation under no-legacy.
-    // No D3D11 annotation under no-legacy.
     if (!HW.noLegacy)
         HW.get_context(context_id)->QueryInterface(IID_PPV_ARGS(&pAnnotation));
 #endif

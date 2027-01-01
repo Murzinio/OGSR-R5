@@ -128,7 +128,6 @@ void _VertexStream::Unlock(u32 Count, u32 Stride)
     mPosition += Count * Stride;
 
     // Nothing to unmap or verify on the CPU path.
-    // Nothing to unmap or verify on the CPU path.
     if (HW.noLegacy)
         return;
 
@@ -252,7 +251,6 @@ void _IndexStream::Unlock(u32 RealCount)
 {
     PGO(Msg("PGO:IB_UNLOCK:%d", RealCount));
     mPosition += RealCount;
-    // Nothing to unmap or verify on the CPU path.
     // Nothing to unmap or verify on the CPU path.
     if (HW.noLegacy)
         return;

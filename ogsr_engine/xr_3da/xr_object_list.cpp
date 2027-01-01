@@ -476,7 +476,7 @@ void levelEquipmentSection(char* out, unsigned size)
     strncpy_s(out, size, equipmentSection, _TRUNCATE);
 }
 
-// Publishes the visual under a new equipment generation.
+// Publishes the visual and section; advances the equipment generation only when the visual changes.
 unsigned levelEquipmentBind(const void* renderVisual, const char* section)
 {
     equipmentEnsureGate();

@@ -107,7 +107,7 @@ inline bool validProjection(const float p[16], const float worldVP[16], std::str
 
 } // namespace detail
 
-// Validates the hands stream of one view, with and without the failure name.
+// Validates the hands stream of one view and records the failure name.
 inline bool validate(const level_view::View& view, std::string& error) {
     const level_skin::Stream& s = view.hands;
     if (!s.active) {
@@ -168,6 +168,7 @@ inline bool validate(const level_view::View& view, std::string& error) {
     return true;
 }
 
+// Validates the hands stream without reporting the failure name.
 inline bool validate(const level_view::View& view) {
     std::string error;
     return validate(view, error);

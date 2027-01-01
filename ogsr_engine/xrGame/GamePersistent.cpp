@@ -225,9 +225,7 @@ AmbientSeed& ambientSeed()
     }();
     return state;
 }
-// Replaces a pick made from the shared stream. Includes the choice between the two
-// weather descriptors, which is a random draw too.
-// Overrides this ambient pick using a local deterministic seed and restores the caller's RNG state.
+// When enabled, overrides the shared-stream ambient pick with a local deterministic seed and restores the caller's RNG state.
 void seedAmbient(CEnvironment& environment, CEnvAmbient*& ambient, CEnvAmbient::SEffect*& effect, u32& period, bool shoc)
 {
     AmbientSeed& s = ambientSeed();
