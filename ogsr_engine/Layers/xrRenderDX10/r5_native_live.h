@@ -83,6 +83,7 @@
 #include "r5_native_forward.h"
 #include "r5_native_fx_capture.h"
 #include "r5_native_frames.h"
+#include "r5_native_gpu_scene.h"
 #include "r5_native_level.h"
 #include "r5_native_light_targets.h"
 #include "r5_native_local_targets.h"
@@ -2135,6 +2136,7 @@ private:
                 return E_INVALIDARG;
             }
             const std::size_t targetIndex = view.pip ? 1 : 0;
+            gpu_scene::latch(view.frame);
 #if defined(OGSR_N7_SHADOW_CONTROLS)
             ShadowControl& control = slot.targets[targetIndex].shadowControl;
             control = {};
