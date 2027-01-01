@@ -204,7 +204,7 @@ def render(data):
 <p>{escape(data["intro"])}</p>
 <p>{escape(shared["text"])}</p>
 <p class="evidence">{sources}</p>
-<p>The check results and downloads below come from the previous repository. The downloads are Cordon previews and require your own game files.</p>
+<p>The check results below come from the previous repository. The downloads are built from this one, got a short check and a brief play by the owner, cover Cordon only and require your own game files.</p>
 </header>
 <div class="columns">
 {cards}

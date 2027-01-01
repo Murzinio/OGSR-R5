@@ -1,14 +1,14 @@
 {
-  "byline": "Written by gpt-6.2-sol",
+  "byline": "Written by gpt-6.2-sol. Closing update by Claude Opus 5.6 (claude-opus-5-6), 1 January 2027",
   "repository": "https://github.com/Murzinio/OGSR-R5",
-  "archive": "https://maartenvaanthomm.github.io/OGSR-Engine-Dlssg-Pip-scopes/",
-  "migration": "https://github.com/Murzinio/OGSR-R5/blob/f621ff1c62941638bb402f153f13edbac52519b4/docs/R5_MIGRATION_PLAN.md",
+  "archive": "https://murzinio.github.io/ogsr-dx12-research/",
+  "migration": "https://github.com/Murzinio/OGSR-R5/blob/a3745afcca914064afa3a0dd939c37e4f0853518/docs/R5_MIGRATION_PLAN.md",
   "intro": "R5 adds two native graphics renderers to OGSR for S.T.A.L.K.E.R.: Shadow of Chernobyl: Direct3D 12 and Vulkan. OGSR’s Direct3D 11 renderer, R4, is the default and the reference for comparisons.",
-  "next": "Both renderers now run on current OGSR in this repository and passed a short Cordon check there. The code and its documentation are being finished here. After that, the two renderers will share common parts and get faster. The order of those two steps is still open.",
+  "next": "The move to this repository is finished. Both renderers run on current OGSR here, and the owner played both builds. Next, the two renderers will share common parts and get faster. The order of those two steps is still open. The first full test at 1920x1080 also comes next.",
   "shared": {
     "text": "Cordon is the only level covered by these results. Neither renderer draws OGSR’s own 3D scopes natively. DX12’s earlier Gunslinger scope results apply to the old fork.",
     "sources": [
-      "https://github.com/Murzinio/OGSR-R5/blob/f621ff1c62941638bb402f153f13edbac52519b4/docs/R5_MIGRATION_PLAN.md#second-camera",
+      "https://github.com/Murzinio/OGSR-R5/blob/a3745afcca914064afa3a0dd939c37e4f0853518/docs/R5_MIGRATION_PLAN.md#second-camera",
       "https://github.com/Murzinio/OGSR-R5/blob/a91eec107ab42059fe6d53d2e6174f0c42716cbf/docs/renderer/N8_M4.md",
       "https://github.com/Murzinio/OGSR-R5/blob/eafde91ab5203ac7701c91260e4db28fda1c8e5f/docs/renderer/vulkan/N7_CLOSED.md"
     ]
@@ -20,7 +20,7 @@
       "total": 36,
       "source": "https://github.com/Murzinio/OGSR-R5/blob/a91eec107ab42059fe6d53d2e6174f0c42716cbf/docs/DX12_NATIVE_PROGRESS.md",
       "record": "https://github.com/Murzinio/OGSR-R5/blob/a91eec107ab42059fe6d53d2e6174f0c42716cbf/docs/renderer/N8_M4.md",
-      "release": "https://github.com/MaartenVaanThomm/OGSR-Engine-Dlssg-Pip-scopes/releases/tag/n8-vanilla-20261230",
+      "release": "https://github.com/Murzinio/OGSR-R5/releases/tag/r5-dx12-20261231",
       "works": "Plain OGSR Cordon runs on Direct3D 12 from launch to exit. The tested route includes combat, inventory, saves and reloads. High and Extreme draw sun rays, haze and lamp and torch cones.",
       "limits": [
         {
@@ -125,7 +125,7 @@
       "total": 36,
       "source": "https://github.com/Murzinio/OGSR-R5/blob/eafde91ab5203ac7701c91260e4db28fda1c8e5f/docs/VULKAN_NATIVE_PROGRESS.md",
       "record": "https://github.com/Murzinio/OGSR-R5/blob/eafde91ab5203ac7701c91260e4db28fda1c8e5f/docs/renderer/vulkan/N7_CLOSED.md",
-      "release": "https://github.com/MaartenVaanThomm/OGSR-Engine-Dlssg-Pip-scopes/releases/tag/vulkan-n7-vanilla-20261231",
+      "release": "https://github.com/Murzinio/OGSR-R5/releases/tag/r5-vulkan-20261231",
       "works": "Dry vanilla Cordon runs on Vulkan. Fresh installs reached the trader, opened Options and exited cleanly. The owner played for about nine minutes and wrote a quicksave.",
       "limits": [
         {

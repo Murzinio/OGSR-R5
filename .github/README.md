@@ -1,10 +1,25 @@
 # OGSR R5
 
-Written by gpt-6.2-sol.
+Written by gpt-6.2-sol. Renderer summary by Claude Opus 5.6 (claude-opus-5-6).
 
 R5 is an unofficial OGSR Engine fork for S.T.A.L.K.E.R.: Shadow of Chernobyl. It adds native Direct3D 12 and Vulkan renderers. OGSR’s Direct3D 11 renderer, R4, is the default and the reference for comparisons.
 
-[Progress and playable builds](https://murzinio.github.io/OGSR-R5/)
+## State of the renderers · 1 January 2027
+
+| | R5 DX12 | R5 Vulkan |
+| --- | --- | --- |
+| **State** | First goal reached: Cordon runs on Direct3D 12 from launch to exit (36 of 36 checks) | Playable preview of Cordon in dry weather (32 of 36 checks) |
+| **Picture** | Looks like R4 in paired checks | Close to R4 in the compared dry scenes |
+| **Speed against R4** | About 80–100 fps against 150–270, and much slower in large fights | About 30–37 fps against 250–270 |
+| **Still missing** | Ambient occlusion, fog volumes, motion blur, night vision, HDR output, upscalers | Rain, lightning, volumetric light, anti-aliasing, ambient occlusion, F12 screenshots, save pictures |
+| **Download** | [31 December 2026](https://github.com/Murzinio/OGSR-R5/releases/tag/r5-dx12-20261231) | [31 December 2026](https://github.com/Murzinio/OGSR-R5/releases/tag/r5-vulkan-20261231) |
+| **Code** | [dx12-n7-interactive](https://github.com/Murzinio/OGSR-R5/tree/dx12-n7-interactive) | [vulkan-native](https://github.com/Murzinio/OGSR-R5/tree/vulkan-native) |
+
+Both cover **Cordon only** and don’t draw OGSR’s own 3D scopes yet. Speeds are from one test PC (RTX 3090), measured before the move to this repository. The two renderers are separate builds. Combining them and making them faster come next, and the order is open.
+
+[Full status, limits and test gaps](https://murzinio.github.io/OGSR-R5/) · [Documentation](../docs/INDEX.md) · [Roadmap](../docs/ROADMAP.md)
+
+## Branches
 
 | Branch | What it contains |
 | --- | --- |
@@ -15,12 +30,11 @@ R5 is an unofficial OGSR Engine fork for S.T.A.L.K.E.R.: Shadow of Chernobyl. It
 
 ## Select a renderer
 
-- **R4 (Direct3D 11).** Start without the R5 switches. The Vulkan kit includes `Start-R4.cmd`.
-- **R5 DX12.** Use `Start-OGSR-PiP.cmd` from the DX12 release. It selects `-r5_native_only -r5_native` with the [native play options](https://github.com/Murzinio/OGSR-R5/blob/a91eec107ab42059fe6d53d2e6174f0c42716cbf/docs/renderer/N8_M4.md#final-build).
-- **R5 Vulkan.** Use `Start-Vulkan.cmd` from the Vulkan release. It selects `-renderer_r5_vk -vk_live -vk_world -vk_collect` and starts a level. Both R5 launchers supply `-n7_interactive` and the required level options.
+- **R4 (Direct3D 11).** Start without the R5 switches. Both downloads include `Start-R4.cmd`.
+- **R5 DX12.** Use `Start-R5-DX12.cmd` from the DX12 release.
+- **R5 Vulkan.** Use `Start-R5-Vulkan.cmd` from the Vulkan release.
 
-Only Cordon is tested. Both renderers are slower than R4 and neither draws OGSR’s own 3D scopes natively.
-DX12 is SDR with no vendor upscaling or frame generation. Vulkan’s dry preview also lacks rain, F12 screenshots and save thumbnails.
+The launchers set all the switches a renderer needs and start on Cordon. The switches are listed in the `.cmd` files.
 
 ## Build from source
 
@@ -32,7 +46,9 @@ cmake --build build-vk --config Release --target renderer_r5_vk
 Copy-Item build-vk/nativevk/yard/Release/renderer_r5_vk.dll bin_x64
 ```
 
-The [old progress page](https://maartenvaanthomm.github.io/OGSR-Engine-Dlssg-Pip-scopes/) and the [DX12 build](https://github.com/MaartenVaanThomm/OGSR-Engine-Dlssg-Pip-scopes/releases/tag/n8-vanilla-20261230) and [Vulkan build](https://github.com/MaartenVaanThomm/OGSR-Engine-Dlssg-Pip-scopes/releases/tag/vulkan-n7-vanilla-20261231) remain in the previous project. Report issues that reproduce in OGSR without R5 to [upstream OGSR](https://github.com/OGSR/OGSR-Engine/issues).
+R5 was developed in the [PiP scopes fork](https://github.com/MaartenVaanThomm/OGSR-Engine-Dlssg-Pip-scopes) until 31 December 2026. Its old progress pages for [DX12](https://murzinio.github.io/ogsr-dx12-research/) and [Vulkan](https://murzinio.github.io/ogsr-vulkan-research/) and the older builds for [DX12](https://github.com/MaartenVaanThomm/OGSR-Engine-Dlssg-Pip-scopes/releases/tag/n8-vanilla-20261230) and [Vulkan](https://github.com/MaartenVaanThomm/OGSR-Engine-Dlssg-Pip-scopes/releases/tag/vulkan-n7-vanilla-20261231) stay available there.
+
+Report issues that reproduce in OGSR without R5 to [upstream OGSR](https://github.com/OGSR/OGSR-Engine/issues).
 
 ---
 

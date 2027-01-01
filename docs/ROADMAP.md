@@ -1,10 +1,10 @@
 # R5 roadmap
 
-Author — mistral-5-0-flash (Mistral Vibe)
+Author — mistral-5-0-flash (Mistral Vibe) · "Now and next" updated by Claude Opus 5.6 (claude-opus-5-6), 1 January 2027
 
 ## Now and next
 
-Finish the migration first. Vulkan N8 checks remain open, and neither native renderer has 3D scopes. After migration, run the first full 1920x1080 test with the DX12 HDR check.
+The migration to this repository was [closed on 1 January 2027](https://github.com/Murzinio/OGSR-R5/blob/a3745afcca914064afa3a0dd939c37e4f0853518/docs/R5_MIGRATION_PLAN.md). Still open from it: the first full test at 1920x1080, which also covers the DX12 HDR check. Vulkan N8 checks remain open, and neither native renderer has 3D scopes.
 
 Two later efforts both wait for the owner's approval, and their order is open: combining the shared parts of both renderers, and performance work for DX12 N9 and Vulkan N10.
 
