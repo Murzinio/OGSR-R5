@@ -113,7 +113,7 @@ One agent runs the tests above, the other builds the playable package and update
 
 ## Who does what
 
-Staffing set by the owner on 1 January 2027: Claude and Codex workers 2:1, starting low and stepping up only after a failure.
+Staffing set by the owner on 1 January 2027: Claude and Codex workers 2:1, starting low and stepping up only after a failure. Changed by the owner later that day, during phase 2: only Claude workers from then on. Reviews of their code stay with Astra.
 
 | Role | Model |
 | --- | --- |
