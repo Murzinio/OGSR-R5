@@ -1,3 +1,5 @@
+// Cases under R5T_DX12 / R5T_VULKAN (side.h) come from that side's copy. Combined by claude-sonnet-5-6.
+#include "side.h"
 #include "mini_test.h"
 
 #include "../ogsr_engine/Include/level_view.h"
@@ -507,3 +509,29 @@ TEST(LevelView, ValidateViewHeaderPaths)
     }
 }
 } // namespace
+
+#if R5T_DX12
+namespace {
+// Scene effects ride the scope view in native only; main and hybrid routes differ.
+TEST(LevelView, ScopeViewCarriesSceneEffectsInNativeOnly)
+{
+    CHECK(level_view::sceneEffectsCapturedForPip(true, true, true, false));
+    CHECK(!level_view::sceneEffectsCapturedForPip(false, true, true, false)); // main has its own path
+    CHECK(!level_view::sceneEffectsCapturedForPip(true, false, true, false)); // hybrid unchanged
+    CHECK(!level_view::sceneEffectsCapturedForPip(true, true, false, false));
+    CHECK(!level_view::sceneEffectsCapturedForPip(true, true, true, true));
+}
+#endif
+
+#if R5T_DX12
+// Height-fog parity rides the scope view in native only.
+TEST(LevelView, ScopeViewCarriesHeightFogParityInNativeOnly)
+{
+    CHECK(level_view::parityCapturedForView(true, true, true, false));
+    CHECK(level_view::parityCapturedForView(false, false, true, false));
+    CHECK(!level_view::parityCapturedForView(true, false, true, false)); // hybrid unchanged
+    CHECK(!level_view::parityCapturedForView(true, true, false, false));
+    CHECK(!level_view::parityCapturedForView(false, true, true, true));
+}
+} // namespace
+#endif

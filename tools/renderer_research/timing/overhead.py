@@ -1,3 +1,4 @@
+# Combined from the DX12 and Vulkan copies by claude-sonnet-5-6.
 """Validate and summarize the fixed instrumentation-overhead series."""
 import argparse
 import csv
@@ -21,6 +22,16 @@ TAIL = r' -immersion_replay immersion_replay\r4_static.imr -start server(test/si
 METRICS = ('mean_ms', 'p50_ms', 'p95_ms', 'p99_ms')
 COMPARISONS = {'B-A': ('b', 'a'), 'C-A': ('c', 'a'), 'D-C': ('d', 'c'),
                'Q-D': ('q', 'd'), 'S-Q': ('s', 'q')}
+
+
+def expected_args(arm):
+    """Args the current launcher records; historical archives carry -nodlssg."""
+    return (FLAGS[arm] + TAIL).lstrip()
+
+
+# Historical command-line argument tail for an arm (renderer flags, no DLSSG).
+def historical_args(arm):
+    return '-nodlssg' + FLAGS[arm] + TAIL
 
 
 # Validates exactly 256 positive finite matched frame times; returns their statistics.
@@ -60,11 +71,10 @@ def analyze(directory):
         start, end = series.timestamp(meta.get('started')), series.timestamp(meta.get('ended'))
         series.require(start < end and (previous_end is None or start >= previous_end), f'{run_id}: runs overlap or are out of order')
         previous_end = end
+        series.require(meta.get('args') in (expected_args(arm), historical_args(arm)), f'{run_id}: incorrect args')
         name = meta.get('csv')
         series.require(isinstance(name, str) and name not in ('', '.', '..', 'game.log', 'run.json') and ntpath.basename(name) == name and '/' not in name and ':' not in name, f'{run_id}: invalid CSV basename')
         measured = replay_timing.is_timing_path(name) or 'replay_csv' in meta
-        expected_args = (FLAGS[arm] + TAIL).lstrip() if measured else '-nodlssg' + FLAGS[arm] + TAIL
-        series.require(meta.get('args') == expected_args, f'{run_id}: incorrect args')
         if measured:
             series.require('-nodlssg' not in meta['args'].split(), f'{run_id}: retired -nodlssg in a measured capture')
         series.require(not measured or replay_timing.is_timing_path(name), f'{run_id}: measured csv must be .timing.csv')

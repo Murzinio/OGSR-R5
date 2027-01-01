@@ -1,3 +1,6 @@
+// Needs R5 Vulkan headers or sources (side.h); empty on a tree without them. Gate by claude-sonnet-5-6.
+#include "side.h"
+#if R5T_VULKAN
 // Named NOT DRAWN omission-review lines of the Vulkan route: later passes, forward trees, non-skeletal leaves, unshadowed spots, softness, texture staleness.
 #include "mini_test.h"
 
@@ -63,3 +66,4 @@ TEST(VkNotDrawn, LineIsRefusedByTheScorerAndReportedOnce)
     CHECK(vk_not_drawn::firstTime(text));
     CHECK(!vk_not_drawn::firstTime(text));
 }
+#endif

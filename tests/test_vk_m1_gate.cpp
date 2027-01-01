@@ -1,3 +1,6 @@
+// Needs R5 Vulkan headers or sources (side.h); empty on a tree without them. Gate by claude-sonnet-5-6.
+#include "side.h"
+#if R5T_VULKAN
 // M1 gate: variants imported with the later level_*.h headers stay out of the Vulkan M1 draw set.
 
 #include "mini_test.h"
@@ -25,3 +28,4 @@ TEST(VkM1Gate, ModelRejectsLaterModes) {
         CHECK(mode == level_model_surface::Mode::Flat);
     }
 }
+#endif

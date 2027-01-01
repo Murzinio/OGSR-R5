@@ -1,3 +1,4 @@
+# Combined from the DX12 and Vulkan copies by claude-sonnet-5-6.
 """Validate LEVELINV draw/caster inventories against the R4DRAW/R4CAST streams."""
 import argparse
 import hashlib
@@ -143,10 +144,13 @@ class Cursor:
         return self.pos >= len(self.rows)
 
 
-# GPT-6.3 Astra (Codex) — preview logs contain only main scopes and cascades.
-# Require explicit opt-in so missing PiP records still fail a full capture.
+# Parses the R4DRAW frame header and its per-view scope rows.
+# Preview logs hold only main scopes: either the header ends in "main" (R5 DX12 capture)
+# or the caller opts in with main_only, so missing PiP records still fail a full capture.
 def parse_r4draw(cur, main_only=False):
-    line_no, t = cur.expect('R4DRAW begin', lambda t: t[:2] == ['R4DRAW', 'begin'] and len(t) == 3)
+    line_no, t = cur.expect('R4DRAW begin', lambda t: t[:2] == ['R4DRAW', 'begin'] and (len(t) == 3 or t[3:] == ['main']))
+    cur.tagged = t[3:] == ['main']
+    main_only = main_only or cur.tagged
     frame = num(t[2], line_no)
     scopes = []
     for view, kind in (DRAW_SCOPES[2:] if main_only else DRAW_SCOPES):
@@ -303,7 +307,7 @@ def parse_levelinv_draw(cur, frame, draw_scopes, buffers_out):
     visual_count = num(t[4], line_no)
     if not visual_count:
         raise ValueError(f'line {line_no}: LEVELINV draw visual count must be nonzero')
-    static = [s for s in draw_scopes if s['kind'] == 'static']
+    static = [scope for scope in draw_scopes if scope['kind'] == 'static']
     views = {}
     for scope in static:
         entries = []
@@ -351,9 +355,11 @@ def parse_levelinv_draw(cur, frame, draw_scopes, buffers_out):
 
 # Parses one R4CAST block belonging to the same frame.
 def parse_r4cast(cur, frame, main_only=False):
-    line_no, t = cur.expect('R4CAST begin', lambda t: t[:2] == ['R4CAST', 'begin'] and len(t) == 3)
+    line_no, t = cur.expect('R4CAST begin', lambda t: t[:2] == ['R4CAST', 'begin'] and (len(t) == 3 or t[3:] == ['main']))
     if num(t[2], line_no) != frame:
         raise ValueError(f'line {line_no}: R4CAST frame mismatch')
+    if (t[3:] == ['main']) != getattr(cur, 'tagged', False):
+        raise ValueError(f'line {line_no}: R4DRAW and R4CAST view sets differ')
     lists = []
     for view, cascade in (CAST_LISTS[3:] if main_only else CAST_LISTS):
         line_no, t = cur.expect(f'R4CAST list {view} {cascade}',
@@ -463,7 +469,7 @@ def analyze(lines, main_only=False):
     frame, draw_scopes = parse_r4draw(cur, main_only)
     buffers = {}
     draw_views, draw_shaders, visual_count = parse_levelinv_draw(cur, frame, draw_scopes, buffers)
-    cast_lists = parse_r4cast(cur, frame, main_only)
+    cast_lists = parse_r4cast(cur, frame, len(draw_scopes) == 2)
     cast_views, shaders = parse_levelinv_cast(cur, frame, cast_lists, buffers,
                                               draw_shaders, visual_count)
     if not cur.at_end():
@@ -486,17 +492,18 @@ def analyze(lines, main_only=False):
         dynamic_views[scope['view']] = reasons
 
     views = []
-    for view in (('main',) if main_only else ('pip', 'main')):
+    for scope in (scope for scope in draw_scopes if scope['kind'] == 'static'):
+        view = scope['view']
         entries = draw_views[view]
         views.append({'view': view,
-                      'submitted': draw_scopes[0]['submitted'] if view == 'pip' else draw_scopes[-2]['submitted'],
+                      'submitted': scope['submitted'],
                       'fallbacks': fallback_counts(entries),
                       'unknown': sum(1 for e in entries if e['tail']['range'] == 'unk'),
                       'order_sha256': digest([identity_entry(e['reason'], e['tail']) for e in entries])})
     cascades = []
-    for view, cascade in (CAST_LISTS[3:] if main_only else CAST_LISTS):
+    for lst in cast_lists:
+        view, cascade = lst['view'], lst['cascade']
         entries = cast_views[(view, cascade)]
-        lst = next(x for x in cast_lists if x['view'] == view and x['cascade'] == cascade)
         cascades.append({'view': view, 'cascade': cascade, 'generation': lst['generation'],
                          'submitted': lst['submitted'], 'fallbacks': fallback_counts(entries),
                          'unknown': sum(1 for e in entries if e['tail']['range'] == 'unk'),
@@ -528,7 +535,7 @@ def compare(left, right):
         if a != b:
             diffs.append(f'dynamic fallback sequence for view {view} differs')
     if len(left['views']) != len(right['views']) or len(left['cascades']) != len(right['cascades']):
-        diffs.append('view or cascade count differs')
+        diffs.append('capture view sets differ')
     for a, b in zip(left['views'], right['views']):
         for key in ('view', 'submitted', 'fallbacks', 'unknown', 'order_sha256'):
             if a[key] != b[key]:

@@ -1,4 +1,5 @@
-# Tests two-frame R4MOTION history validation with full and main-only fixtures, comparing world and projection matrices independently and rejecting broken frames and freeze records.
+# Combined from the DX12 and Vulkan copies by claude-sonnet-5-6.
+# Tests two-frame R4MOTION history validation, comparing world and projection matrices independently and rejecting broken frames, freeze records, and CLI inputs.
 import json
 from pathlib import Path
 import subprocess

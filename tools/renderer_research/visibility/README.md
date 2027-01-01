@@ -14,11 +14,11 @@ GPU lock separately for each executable invocation. The lock path can be
 specified with -Lock for another installation.
 
 ~~~powershell
-$build = 'E:/Build/r5-link-check'
+$build = '<assigned scratch>/r5-link-check'
 cmake -S tools/renderer_research -B $build -G 'Visual Studio 17 2022' -A x64
 cmake --build $build --config Release --target visibility11 visibility_geometry_test
 ctest --test-dir $build -C Release -R 'visibility_geometry_test|overlap_python_tests' --output-on-failure
-& ./tools/renderer_research/visibility/run.ps1 -Exe "$build/visibility/Release/visibility11.exe" -Output "E:/Build/visibility-$(New-Guid)" -CaptureRoot E:/Build/r4-p4-bounds-d09e35240
+& ./tools/renderer_research/visibility/run.ps1 -Exe "$build/visibility/Release/visibility11.exe" -Output "<assigned scratch>/visibility-$(New-Guid)" -CaptureRoot "<retained bounds archive>"
 ~~~
 
 Accept only a completed series with five successful processes, validated
@@ -73,3 +73,34 @@ scope, slot index, route and packet with its recorded history. This checks
 classification and establishes the expected ordering for later indirect
 work. It cannot verify shader use of history, occlusion, shadow membership,
 draw execution, or frame time.
+
+## D3D12 indexed diagnostic
+
+Build the sibling target `visibility12` and use the same runner with
+`-Indirect` and a fresh output directory. Provide its executable via
+`-Exe`. For one case run the following under the shared GPU lock.
+
+~~~powershell
+visibility12.exe geometry.bin cull.hlsl indirect.hlsl [--omit]
+~~~
+
+The first dispatch uses the D3D11 shader unchanged. A second dispatch
+emits 64 indexed argument records and one count per bin. Unused records
+must be all zero. The first fence allows inspection before executing
+potentially invalid arguments. On the next command list each bin feeds
+one counted ExecuteIndirect call, even if its count is zero. The vertex
+shader decodes the rank from a sequential index buffer at start index
+3 × rank. With one instance per draw, the earlier instance-ID approach
+left slot 1 empty in the hardware control. Read back the entire integer
+target after the second fence, including the zero padding. A single
+`PIX GROUP VIEW COUNT [ID ...]` record per bin follows the bin block.
+Use `compute.py --indirect` to check the pixels, ordered bins, masks and
+original slot routes. Suppressing the first nonempty bin with `--omit`
+must cause a pixel mismatch and exit 1 with a clean debug queue.
+
+This deliberately synchronizes between compute and rasterization.
+It tests the command stream, including IDs for geometric positives
+without real draw slots. It cannot provide frame timing. Real draws
+use the [frozen range test](../frozen/INDIRECT.md).
+
+*Combined from the DX12 and Vulkan copies by claude-sonnet-5-6.*

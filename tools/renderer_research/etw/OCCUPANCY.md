@@ -32,4 +32,4 @@ Both logs were supplied as previously qualified stationary sun captures. Results
 | mapped-20261212160158 | +10000 | PiP | 0.968581 / 0.964439 | 237 / 237 |
 | mapped-20261212160158 | +10000 | main | 0.868623 / 0.862664 | 162 / 162 |
 
-Inputs are `E:/Gry/OGSR-R4-smoke-1797084300128/{run}/schedule.csv` and the corresponding `0s-*.log`. Run the command above to obtain integer tick sums and full precision.
+Inputs are `<saved run>/schedule.csv` and the corresponding `0s-*.log`. Run the command above to obtain integer tick sums and full precision.

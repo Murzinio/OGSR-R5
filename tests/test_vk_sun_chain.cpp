@@ -1,3 +1,6 @@
+// Needs R5 Vulkan headers or sources (side.h); empty on a tree without them. Gate by claude-sonnet-5-6.
+#include "side.h"
+#if R5T_VULKAN
 // sun_chain fixture: enough is scored, all three cascades carry shadows, and casters that draw nothing are detected.
 #include "mini_test.h"
 #include "test_env.h"
@@ -38,3 +41,4 @@ TEST(VkSunChain, ExpectationShadowsEveryCascade)
         CHECK(local_fixture::differing(good.image, lit.image.rgb.data(), light) >= light.minControlPixels);
     }
 }
+#endif

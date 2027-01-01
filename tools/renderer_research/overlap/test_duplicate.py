@@ -1,4 +1,4 @@
-# Tests duplicate and probe evidence in live, skip, probe, and split modes, checking control ordering, comparisons, malformed inputs, and CLI validation.
+# Tests duplicate and probe evidence in live, skip, probe, split, and age modes, checking control ordering, comparisons, stale records, malformed inputs, and CLI validation.
 import json
 from pathlib import Path
 import subprocess
@@ -65,6 +65,19 @@ class DuplicateTests(unittest.TestCase):
     def test_split_rejects_missing_vs(self):
         with self.assertRaises(ValueError):
             self.check(fixture(SPLIT.replace('R4PROBE vs 42 100 0 0\n', '')), 'split')
+
+    # Age mode orders live/early/live2/ps/live3/t0/t2/live4 probes.
+    def test_age(self):
+        names = 'live early live2 ps live3 t0 t2 live4'.split()
+        rows = ['R4ABSENT t1 42', 'R4ABSENT t3 42', 'R4ABSENT t4 42']
+        rows += [f'R4PROBE {name} 42 100 0 0' for name in names]
+        report = self.check(fixture('\n'.join(rows)), 'age')
+        self.assertEqual(report['absent'], ['t1', 't3', 't4'])
+        self.assertTrue(report['controls_exact'])
+        for bad in (rows[1:], rows + rows[:1], rows[:-1], [rows[0] + '0'] + rows[1:],
+                    rows + ['R4ABSENT early 42'], rows + ['R4ABSENT t0 42']):
+            with self.assertRaises(ValueError):
+                self.check(fixture('\n'.join(bad)), 'age')
 
     # Mutated frame/count/path values in each mode raise ValueError.
     def test_reject_invalid(self):

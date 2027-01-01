@@ -1,3 +1,6 @@
+// Needs R5 Vulkan headers or sources (side.h); empty on a tree without them. Gate by claude-sonnet-5-6.
+#include "side.h"
+#if R5T_VULKAN
 // Module scalar check against the engine's validateBinding across all 13 material modes, hands and non-hands.
 #include "mini_test.h"
 #include "../tools/renderer_research/nativevk/game/model_binding_check.h"
@@ -107,3 +110,4 @@ TEST(VkModelBinding, AnswersAsValidateBindingForAllModes)
     CHECK(different == 0);
     CHECK(rejected > 0 && rejected < cases);
 }
+#endif

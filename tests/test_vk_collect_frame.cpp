@@ -1,3 +1,6 @@
+// Needs R5 Vulkan headers or sources (side.h); empty on a tree without them. Gate by claude-sonnet-5-6.
+#include "side.h"
+#if R5T_VULKAN
 // -vk_collect engine helpers: static extras, caster words, the removed-caster control and the load/replay/submit gates.
 #include "mini_test.h"
 #include "../ogsr_engine/Include/vk_collect_frame.h"
@@ -243,4 +246,4 @@ TEST(VkCollectFrame, SkippedSubmit)
     CHECK(vk_collect::skippedFrame(level_live::kUnavailablePlay, true) == SkippedFrame::preplay);
     CHECK(vk_collect::skippedFrame(250, true) == SkippedFrame::fatal);
 }
-
+#endif

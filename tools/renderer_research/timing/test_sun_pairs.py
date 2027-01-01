@@ -67,7 +67,7 @@ class SyntheticDetailTests(unittest.TestCase):
                 arm = run_id[-1]
                 meta = {'revision': 'a'*40, 'exe': 'b'*64, 'save': 'c'*64, 'scenario': 'd'*64,
                         'profile': 'e'*64 if arm == 'a' else inline_hash, 'mode': run_id, 'exit': 0,
-                        'command': '-nodlssg -r4_stationary -r4_cpu -r4_cpu_detail',
+                        'command': '-r4_stationary -r4_cpu -r4_cpu_detail',
                         'start': (start + timedelta(seconds=i*2)).isoformat(),
                         'end': (start + timedelta(seconds=i*2+1)).isoformat()}
                 (root / f'{run_id}.json').write_text(json.dumps(meta), encoding='utf-8')

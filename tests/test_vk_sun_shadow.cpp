@@ -1,3 +1,6 @@
+// Needs R5 Vulkan headers or sources (side.h); empty on a tree without them. Gate by claude-sonnet-5-6.
+#include "side.h"
+#if R5T_VULKAN
 // Offscreen sun shadow fixture without a device: records pass vk_frame's caster checks and the CPU expectation reacts to every negative control the GPU run scores.
 #include "mini_test.h"
 #include "test_env.h"
@@ -74,3 +77,4 @@ TEST(VkSunShadow, ExpectationDetectsEveryControl)
         }
     }
 }
+#endif

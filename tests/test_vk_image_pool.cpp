@@ -1,3 +1,6 @@
+// Needs R5 Vulkan headers or sources (side.h); empty on a tree without them. Gate by claude-sonnet-5-6.
+#include "side.h"
+#if R5T_VULKAN
 // Retained light-image pool: reuse, the 768 MB cap and what may be dropped.
 #include "mini_test.h"
 #include "../ogsr_engine/Include/vk_image_pool.h"
@@ -75,3 +78,4 @@ TEST(VkImagePool, ThePeakIsKeptAndALevelEndFreesEverything) {
 // The 768 MB cap is pinned at compile time: raising vk_image_pool::capBytes breaks the build here.
 static_assert(vk_image_pool::capBytes == 768ULL * 1024 * 1024);
 } // namespace
+#endif

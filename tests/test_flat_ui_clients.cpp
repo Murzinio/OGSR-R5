@@ -1,3 +1,6 @@
+// Needs R5 Vulkan headers or sources (side.h); empty on a tree without them. Gate by claude-sonnet-5-6.
+#include "side.h"
+#if R5T_VULKAN
 // Flat UI client order: registrator order, then the registrator's own sort (priority high to low, removed entries last), verified against R4's call sites.
 #include "mini_test.h"
 #include "test_env.h"
@@ -76,3 +79,4 @@ TEST(FlatUiClients, FlatPathsCallTheClientsAfterTheUi)
     CHECK(InOrder(Body("/ogsr_engine/xrGame/MainMenu.h", "void RenderFlatMenu() override"),
         {"OnRender();", "RenderFlatSeqClients();"}));
 }
+#endif

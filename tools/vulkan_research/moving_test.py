@@ -96,7 +96,7 @@ class VerifyTests(unittest.TestCase):
                 "actions": "", "marker": marker,
             })
         for path, columns, rows in ((self.timing, moving.replay_timing.TIMING_COLUMNS, timing_rows),
-                                    (self.replay, moving.replay_timing.REPLAY_COLUMNS, replay_rows)):
+                                    (self.replay, moving.replay_timing.VULKAN_REPLAY_COLUMNS, replay_rows)):
             with path.open("w", encoding="utf-8", newline="") as stream:
                 writer = csv.DictWriter(stream, fieldnames=columns)
                 writer.writeheader()

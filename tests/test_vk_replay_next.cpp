@@ -1,3 +1,6 @@
+// Needs R5 Vulkan headers or sources (side.h); empty on a tree without them. Gate by claude-sonnet-5-6.
+#include "side.h"
+#if R5T_VULKAN
 #include "mini_test.h"
 #include "../ogsr_engine/Include/vk_startup_options.h"
 #include "../ogsr_engine/Include/vk_replay_next.h"
@@ -167,3 +170,4 @@ TEST(VkReplayNext, ArmGateRequiresExactPendingHandoff)
     { auto s = GoodArm(); s.disconnectPending = false; CHECK(vk_replay_next::ArmRefusal(s) != nullptr); }
     { auto s = GoodArm(); s.startPending = false; CHECK(vk_replay_next::ArmRefusal(s) != nullptr); }
 }
+#endif

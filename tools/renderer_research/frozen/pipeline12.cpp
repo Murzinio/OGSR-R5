@@ -1,4 +1,4 @@
-// Builds and binds the D3D12 pipeline for one frozen draw, translating shader stages, descriptors, samplers, input layout, and render state while rejecting unsupported or invalid inputs.
+// Builds and binds the D3D12 pipeline for one frozen draw, translating shader stages, descriptors, samplers, input layout, and render state, with optional pixel-shader override and PSO timing.
 #include "pipeline12.h"
 #include "transfer12.h"
 #include <algorithm>
@@ -60,7 +60,7 @@ D3D12_PRIMITIVE_TOPOLOGY_TYPE topology(D3D11_PRIMITIVE_TOPOLOGY t)
 }
 }
 // Build the root/PSO/heaps for one draw and bind them on the list.
-void Pipeline::bind(Transfers& t, const Draw& d)
+void Pipeline::bind(Transfers& t, const Draw& d, ID3D12Resource* psOverride, UINT psSlot, LONGLONG* psoTicks)
 {
     require(t.device && t.list && !root && !pso, "invalid transfers or pipeline already used");
     require(!d.vs.code.empty() && !d.ps.code.empty(), "missing required shader");
@@ -99,7 +99,7 @@ void Pipeline::bind(Transfers& t, const Draw& d)
             void* p=nullptr; D3D12_RANGE read{0,0}; check(b->Map(0,&read,&p),"map constant buffer"); std::memset(p,0,size); std::memcpy(p,c.data.data(),c.data.size()); b->Unmap(0,nullptr);
             D3D12_CONSTANT_BUFFER_VIEW_DESC cb{b->GetGPUVirtualAddress(),size}; t.device->CreateConstantBufferView(&cb,cpu(views.Get(),vi,i*142+c.slot)); constants.push_back(b);
         }
-        for(const auto& r:stages[i]->resources) { require(r.slot<128,"SRV slot out of range"); auto v=srv(r.view); auto resource=t.upload(r.texture,D3D12_RESOURCE_FLAG_NONE,D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE|D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE); require(resource.Get()!=nullptr,"texture upload failed"); t.keep.push_back(resource); t.device->CreateShaderResourceView(resource.Get(),&v,cpu(views.Get(),vi,i*142+14+r.slot)); }
+        for(const auto& r:stages[i]->resources) { require(r.slot<128,"SRV slot out of range"); auto v=srv(r.view); Gpu resource; if (i==1 && psOverride && r.slot==psSlot) resource=psOverride; else resource=t.upload(r.texture,D3D12_RESOURCE_FLAG_NONE,D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE|D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE); require(resource.Get()!=nullptr,"texture upload failed"); t.keep.push_back(resource); t.device->CreateShaderResourceView(resource.Get(),&v,cpu(views.Get(),vi,i*142+14+r.slot)); }
         for(const auto& s:stages[i]->samplers) { require(s.slot<16,"sampler slot out of range"); const auto& a=s.desc; D3D12_SAMPLER_DESC b{}; b.Filter=static_cast<D3D12_FILTER>(a.Filter); b.AddressU=static_cast<D3D12_TEXTURE_ADDRESS_MODE>(a.AddressU); b.AddressV=static_cast<D3D12_TEXTURE_ADDRESS_MODE>(a.AddressV); b.AddressW=static_cast<D3D12_TEXTURE_ADDRESS_MODE>(a.AddressW); b.MipLODBias=a.MipLODBias; b.MaxAnisotropy=a.MaxAnisotropy; b.ComparisonFunc=static_cast<D3D12_COMPARISON_FUNC>(a.ComparisonFunc); std::copy(a.BorderColor,a.BorderColor+4,b.BorderColor); b.MinLOD=a.MinLOD; b.MaxLOD=a.MaxLOD; t.device->CreateSampler(&b,cpu(samplers.Get(),si,i*16+s.slot)); }
     }
     std::vector<D3D12_INPUT_ELEMENT_DESC> input; for(const auto& e:d.elements) { require(std::memchr(e.name,0,sizeof(e.name)) && e.slot==0,"invalid input element"); input.push_back({e.name,e.semanticIndex,static_cast<DXGI_FORMAT>(e.format),e.slot,e.offset,static_cast<D3D12_INPUT_CLASSIFICATION>(e.classification),e.step}); }
@@ -117,7 +117,14 @@ void Pipeline::bind(Transfers& t, const Draw& d)
     p.NumRenderTargets=static_cast<UINT>(d.targets.size()); for(UINT i=0;i<p.NumRenderTargets;++i) p.RTVFormats[i]=d.targets[i].view.Format; p.DSVFormat=d.depthBefore.data.empty()?DXGI_FORMAT_UNKNOWN:d.dsv.Format;
     // Frozen textures are single-sampled; all bound outputs must agree.
     p.SampleDesc={1,0}; for(const auto& target:d.targets) require(target.before.desc.SampleDesc.Count==1 && target.before.desc.SampleDesc.Quality==0,"multisampled target unsupported"); if(!d.depthBefore.data.empty()) require(d.depthBefore.desc.SampleDesc.Count==1 && d.depthBefore.desc.SampleDesc.Quality==0,"multisampled depth unsupported");
-    check(t.device->CreateGraphicsPipelineState(&p,IID_PPV_ARGS(&pso)),"create graphics pipeline");
+    LARGE_INTEGER start{}, end{};
+    if (psoTicks) require(QueryPerformanceCounter(&start) != 0, "QueryPerformanceCounter start failed");
+    const HRESULT psoResult = t.device->CreateGraphicsPipelineState(&p,IID_PPV_ARGS(&pso));
+    if (psoTicks) {
+        require(QueryPerformanceCounter(&end) != 0 && end.QuadPart >= start.QuadPart, "QueryPerformanceCounter end failed");
+        *psoTicks = end.QuadPart - start.QuadPart;
+    }
+    check(psoResult,"create graphics pipeline");
     t.list->SetGraphicsRootSignature(root.Get()); t.list->SetPipelineState(pso.Get()); ID3D12DescriptorHeap* heaps[]={views.Get(),samplers.Get()}; t.list->SetDescriptorHeaps(2,heaps);
     for(UINT i=0;i<3;++i) { t.list->SetGraphicsRootDescriptorTable(i*2,gpu(views.Get(),vi,i*142)); t.list->SetGraphicsRootDescriptorTable(i*2+1,gpu(samplers.Get(),si,i*16)); }
     t.list->OMSetBlendFactor(d.factor); t.list->OMSetStencilRef(d.reference); D3D12_VIEWPORT vp{d.viewport.TopLeftX,d.viewport.TopLeftY,d.viewport.Width,d.viewport.Height,d.viewport.MinDepth,d.viewport.MaxDepth}; t.list->RSSetViewports(1,&vp);

@@ -1,3 +1,4 @@
+# Combined from the DX12 and Vulkan copies by claude-sonnet-5-6.
 """Validate and summarize a complete stationary timing series.
 
 Measured archives require normal and ``.timing.csv`` CSVs and report excluded
@@ -111,11 +112,11 @@ def _analyze_archive(directory, measured=False):
         command = meta.get('command')
         require(isinstance(command, str), f'{run_id}: invalid command')
         tokens = command.split()
-        require(tokens.count('-r4_stationary') == 1, f'{run_id}: missing or duplicate required flags')
+        # -nodlssg is gone from live launches: a measured capture must not carry it,
+        # a historical archive carries it at most once.
+        require(tokens.count('-r4_stationary') == 1 and tokens.count('-nodlssg') <= 1, f'{run_id}: missing or duplicate required flags')
         if measured:
             require('-nodlssg' not in tokens, f'{run_id}: retired -nodlssg in a measured capture')
-        else:
-            require(tokens.count('-nodlssg') == 1, f'{run_id}: historical command lost its recorded flags')
         actual = [token for token in tokens if token in FLAGS]
         require(set(actual) == EXPECTED[run_id[-1]] and len(actual) == len(set(actual)), f'{run_id}: invalid mode flags')
         base = tuple(token for token in tokens if token not in FLAGS)

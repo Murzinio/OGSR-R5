@@ -1,3 +1,6 @@
+// Needs R5 Vulkan headers or sources (side.h); empty on a tree without them. Gate by claude-sonnet-5-6.
+#include "side.h"
+#if R5T_VULKAN
 #include "mini_test.h"
 
 #include "../ogsr_engine/Include/vk_hands.h"
@@ -834,3 +837,4 @@ TEST(VkHands, MarshalsTheHandStreamAsAbiSkinDrawsInOrder)
     CHECK(draws[0].vertices == r.stream.draws[0].geometry->vb.data());
     CHECK(vk_skin::skinPointer(draws) == draws.data());
 }
+#endif

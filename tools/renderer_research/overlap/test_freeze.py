@@ -1,4 +1,5 @@
-# Tests FROZEN11 archive and R4FREEZE log validation for base, main-only, light, lens, linked-lens, and pip-range captures, including malformed inputs, fallback ordinals, and CLI checks.
+# Combined from the DX12 and Vulkan copies by claude-sonnet-5-6.
+# Tests FROZEN11 archive and R4FREEZE log validation for base, light, lens, linked-lens, and pip-range captures, including malformed inputs, fallback ordinals, and CLI checks.
 import hashlib
 import json
 from pathlib import Path

@@ -1,3 +1,6 @@
+// Needs R5 Vulkan headers or sources (side.h); empty on a tree without them. Gate by claude-sonnet-5-6.
+#include "side.h"
+#if R5T_VULKAN
 // UI animation sequence files: parsing, frame picking with wrap, ping-pong cycling, and sequence-vs-DDS/movie precedence.
 #include "../ogsr_engine/Include/vk_ui_seq.h"
 #include "mini_test.h"
@@ -63,3 +66,4 @@ TEST(VkUiSeq, SequenceWinsOverDdsButNotOverMovies)
     CHECK(!uses({".ogm", ".seq", ".dds"}));
     CHECK(!uses({".avi", ".seq"}));
 }
+#endif

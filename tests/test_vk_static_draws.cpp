@@ -1,3 +1,6 @@
+// Needs R5 Vulkan headers or sources (side.h); empty on a tree without them. Gate by claude-sonnet-5-6.
+#include "side.h"
+#if R5T_VULKAN
 // vk_static_draws.h selection over synthetic in-memory levels: 19 visuals (3 selected, hierarchy/LOD, 14 unsupported),
 // opaque selection in source order, unsupported-not-fatal layouts, fail-closed identity/buffer/layout checks and late-failure cleanup.
 
@@ -388,3 +391,4 @@ TEST(VkStaticDraws, LateFailureClearsWholeOutput) {
 }
 
 } // namespace
+#endif

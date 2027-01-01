@@ -1,4 +1,4 @@
-# Tests R4TWIN attachment fallback matching, checking twin counts, record mutations, fallback ledgers, and CLI validation.
+# Tests R4TWIN attachment fallback matching and R4CASTTEST playback controls, checking twin counts, record mutations, required shadow playback rows, and CLI validation.
 import json
 from pathlib import Path
 import subprocess
@@ -76,6 +76,24 @@ class TwinTests(unittest.TestCase):
             run = subprocess.run(cmd, capture_output=True, text=True)
             self.assertNotEqual(run.returncode, 0)
             self.assertEqual(run.stdout, '')
+
+
+# Caster playback control tests.
+class CasterControls(unittest.TestCase):
+    # Every shadow scope requires its R4CASTTEST playback row.
+    def test_require_every_playback(self):
+        base, rows = fixture()
+        lines = (base + '\n'.join(rows)).splitlines()
+        controls = [f"R4CASTTEST 42 {s['view']} {s['scope']} normal {s['snapshots']}"
+                    for s in twin.analyze(lines)['scopes'] if s['kind'] == 'shadow']
+        twin.analyze(lines + controls, caster_test='normal')
+        for bad in (controls[:-1], controls[::-1], controls * 2,
+                    [controls[0] + '0', *controls[1:]]):
+            with self.assertRaises(ValueError):
+                twin.analyze(lines + bad, caster_test='normal')
+        for mode in ('skip', 'matrix'):
+            with self.assertRaisesRegex(ValueError, 'no effect'):
+                twin.analyze(lines + [r.replace('normal', mode) for r in controls], caster_test=mode)
 
 
 if __name__ == '__main__':

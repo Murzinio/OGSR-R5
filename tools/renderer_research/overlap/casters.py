@@ -1,3 +1,4 @@
+# Combined from the DX12 and Vulkan copies by claude-sonnet-5-6.
 """Summarize one aligned R4DRAW and R4CAST diagnostic capture."""
 import argparse
 from collections import Counter
@@ -14,12 +15,19 @@ LISTS = [(view, cascade) for view in ('pip', 'main') for cascade in range(3)]
 
 # Summarizes the aligned R4DRAW/R4CAST capture (main-only aware).
 def analyze(lines, main_only=False):
-    expected = LISTS[3:] if main_only else LISTS
     lines = list(lines)
+    # Preview captures tagged "main" in the log use the DX12 layout; main_only opts in for untagged logs.
     _, opaque = r4_draw.convert(lines, main_only)
-    opaque_frame = opaque['pairs'][0]['frame_id']
-    opaque_ids = {view: {r['object_id'] for r in opaque['pairs'][0][view]['records']
-                         if r['fallback_reason'] is None} for view in (('main',) if main_only else ('pip', 'main'))}
+    tagged = 'main' in opaque
+    if tagged:
+        opaque_frame = opaque['frame_id']
+        static = {'main': opaque['main']['static']}
+    else:
+        opaque_frame = opaque['pairs'][0]['frame_id']
+        static = {view: opaque['pairs'][0][view] for view in (('main',) if main_only else ('pip', 'main'))}
+    expected_lists = LISTS[3:] if tagged or main_only else LISTS
+    opaque_ids = {view: {r['object_id'] for r in scope['records'] if r['fallback_reason'] is None}
+                  for view, scope in static.items()}
     frame = None
     ended = False
     lists = []
@@ -34,17 +42,17 @@ def analyze(lines, main_only=False):
             if ended:
                 raise ValueError('record after end')
             if frame is None:
-                if len(tokens) != 3 or tokens[1] != 'begin':
+                if tokens[1:2] != ['begin'] or (tokens[3:] != ['main'] if tagged else len(tokens) != 3):
                     raise ValueError('expected begin')
                 frame = r4_draw.number(tokens[2])
                 continue
             if len(tokens) == 6 and tokens[1] == 'list':
                 if lists and lists[-1]['submitted'] != lists[-1]['seen']:
                     raise ValueError('list count mismatch')
-                if len(lists) >= len(expected):
+                if len(lists) >= len(expected_lists):
                     raise ValueError('too many lists')
                 cascade = r4_draw.number(tokens[3])
-                if (tokens[2], cascade) != expected[len(lists)]:
+                if (tokens[2], cascade) != expected_lists[len(lists)]:
                     raise ValueError('unexpected list order')
                 generation = r4_draw.number(tokens[4], True)
                 if generation in generations:
@@ -55,7 +63,7 @@ def analyze(lines, main_only=False):
                               'eligible_draws': 0, 'ids': set(), 'fallbacks': Counter()})
                 continue
             if len(tokens) == 4 and tokens[1] == 'end':
-                if len(lists) != len(expected) or r4_draw.number(tokens[2]) != frame:
+                if len(lists) != len(expected_lists) or r4_draw.number(tokens[2]) != frame:
                     raise ValueError('unexpected end frame or missing lists')
                 if lists[-1]['seen'] != lists[-1]['submitted']:
                     raise ValueError('list count mismatch')

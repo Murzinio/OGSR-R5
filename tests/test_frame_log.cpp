@@ -1,3 +1,6 @@
+// Needs R5 Vulkan headers or sources (side.h); empty on a tree without them. Gate by claude-sonnet-5-6.
+#include "side.h"
+#if R5T_VULKAN
 // Frame-log opt-in: -r5_frame_log and -vk_validation enable it; any longer,
 // bare or suffixed switch (-r5_frame_logger, -r5_frame_log=0, -vk_validation_off,
 // r5_frame_log) stays off. Exact match only, no prefix rule.
@@ -26,3 +29,4 @@ TEST(FrameLog, OffWithoutEitherAndOnLongerSwitches)
     CHECK(!requested(L"-vk_validation_off"));
     CHECK(!requested(L"r5_frame_log"));
 }
+#endif

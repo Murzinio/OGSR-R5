@@ -1,3 +1,6 @@
+// Needs R5 Vulkan headers or sources (side.h); empty on a tree without them. Gate by claude-sonnet-5-6.
+#include "side.h"
+#if R5T_VULKAN
 #include "mini_test.h"
 #include "../ogsr_engine/Include/vk_startup_options.h"
 #include "../ogsr_engine/Include/vk_atmosphere_log.h"
@@ -626,3 +629,4 @@ TEST(VkStartup, TestSwitchesNamesEveryOgsrVariable)
     CHECK_EQ(found[2], std::string("OGSR_R4_WORLD_CAPTURE=?"));
     CHECK(vk_startup::TestSwitches(L"\0").empty());
 }
+#endif

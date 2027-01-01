@@ -1,3 +1,5 @@
+// Cases under R5T_DX12 / R5T_VULKAN (side.h) come from that side's copy. Combined by claude-sonnet-5-6.
+#include "side.h"
 #include "mini_test.h"
 
 #include "../ogsr_engine/Include/level_emissive.h"
@@ -324,6 +326,7 @@ TEST(LevelEmissive, ValidateGoodAndSharing) {
     CHECK(BothPaths(shared, vp));
 }
 
+#if R5T_VULKAN
 // The cigarette tip. By Claude Sonnet 5.6.
 // Tip modes are flat and take no image; mismatched suffixes and shaders fail.
 TEST(LevelEmissive, TipModesAreFlatAndTakeNoImage) {
@@ -351,7 +354,6 @@ TEST(LevelEmissive, TipModesAreFlatAndTakeNoImage) {
     CHECK(!classify("shadow_direct_model_0", "models_selflight_det", 0, m));
     CHECK(m == Mode::Lamp);
 }
-
 // HUD draws validate against the HUD matrix with an exact hud count.
 TEST(LevelEmissive, ValidateHudDraws) {
     float vp[16];
@@ -373,7 +375,7 @@ TEST(LevelEmissive, ValidateHudDraws) {
     s.hudCount = 3; // more than the draws
     CHECK(!validate(s, vp, false, hud));
 }
-
+#endif
 // Bounds are enforced.
 TEST(LevelEmissive, ValidateBounds) {
     float vp[16];
@@ -408,6 +410,22 @@ TEST(LevelEmissive, ValidateOrdinals) {
     CHECK(NeitherPath(swapped, vp));
 }
 
+#if R5T_DX12
+// Modes are enforced.
+TEST(LevelEmissive, ValidateMode) {
+    float vp[16];
+    Nonsymmetric(vp);
+    Stream unknown = Good(vp);
+    unknown.draws[0].mode = Mode{};
+    CHECK(NeitherPath(unknown, vp));
+    unknown = Good(vp);
+    unknown.draws[1].mode = static_cast<Mode>(0u);
+    CHECK(NeitherPath(unknown, vp));
+    unknown = Good(vp);
+    unknown.draws[1].mode = static_cast<Mode>(4u);
+    CHECK(NeitherPath(unknown, vp));
+}
+#else
 // Modes are enforced.
 TEST(LevelEmissive, ValidateMode) {
     float vp[16];
@@ -422,6 +440,7 @@ TEST(LevelEmissive, ValidateMode) {
     unknown.draws[1].mode = static_cast<Mode>(5u);
     CHECK(NeitherPath(unknown, vp));
 }
+#endif
 
 // Geometry alpha is enforced.
 TEST(LevelEmissive, ValidateGeometryAlpha) {
@@ -438,6 +457,29 @@ TEST(LevelEmissive, ValidateGeometryAlpha) {
     CHECK(NeitherPath(ref, vp));
 }
 
+#if R5T_DX12
+// Influence sets are enforced.
+TEST(LevelEmissive, ValidateInfluences) {
+    float vp[16];
+    Nonsymmetric(vp);
+    // Weighted HUD lamps are skinned with every influence.
+    const float q = Quant(0.4f);
+    const float w[4] = {1.f - q, q, 0.f, 0.f};
+    auto two = MakeSkinnedMesh(2, w, kZeroJoints);
+    Draw d = MakeSkinnedDraw(two, vp, 0, Mode::Emissive, MakeImage());
+    CHECK(level_shadow_model::validateDraw(d.geometry, vp, true));
+    CHECK(level_shadow_model::validateDraw(d.geometry, vp, false));
+    CHECK(BothPaths(MakeStream({d}), vp));
+    Draw five = d;
+    auto meshFive = std::make_shared<level_shadow_model::Mesh>(*d.geometry.mesh);
+    meshFive->influences = 5;
+    five.geometry.mesh = meshFive;
+    CHECK(NeitherPath(MakeStream({five}), vp));
+    CHECK(BothPaths(MakeStream({MakeSkinnedDraw(MakeSkinnedMesh(1, kSingleWeight, kZeroJoints), vp, 0,
+                                                Mode::Emissive, MakeImage())}),
+                    vp));
+}
+#else
 // Influence sets are enforced.
 TEST(LevelEmissive, ValidateInfluences) {
     float vp[16];
@@ -455,6 +497,7 @@ TEST(LevelEmissive, ValidateInfluences) {
                                                 Mode::Emissive, MakeImage())}),
                     vp));
 }
+#endif
 
 // ST windows are enforced.
 TEST(LevelEmissive, ValidateStWindow) {
@@ -634,3 +677,78 @@ TEST(LevelEmissive, ValidateBaseImage) {
 }
 
 } // namespace
+
+#if R5T_DX12
+// Skinned flat and direct pairs classify red per influence; pixel shaders keep their own vertex shaders.
+TEST(LevelEmissive, SkinnedLayoutsAndLightRed) {
+    Mode m{};
+    for (std::uint32_t n = 0; n <= 4u; ++n) {
+        const std::string flat = "deffer_model_flat_" + std::to_string(n);
+        const std::string direct = "shadow_direct_model_" + std::to_string(n);
+        CHECK(classify(flat, "accum_emissivel", n, m));
+        CHECK(classify(direct, "models_light_red", n, m));
+        CHECK(m == Mode::Red);
+        // Negatives: each pixel shader keeps its own vertex shader.
+        CHECK(!classify(flat, "models_light_red", n, m));
+        CHECK(!classify(direct, "accum_emissivel", n, m));
+        CHECK(!classify(direct, "models_detector_3", n, m));
+    }
+    CHECK(!classify("deffer_model_flat_5", "accum_lamp", 5u, m));
+    CHECK(!classify("deffer_model_flat_2", "accum_lamp", 3u, m));
+}
+#endif
+
+#if R5T_DX12
+// HUD emissive parts (mapHUDEmissive) are checked against the HUD matrices.
+// HUD draws validate against the HUD view-projection.
+TEST(LevelEmissive, HudDrawsUseTheHudViewProjection) {
+    float vp[16];
+    Nonsymmetric(vp);
+    float hudVp[16];
+    for (std::uint32_t i = 0; i < 16u; ++i)
+        hudVp[i] = vp[i] * 2.f;
+    Stream s = MakeStream({MakeRigidDraw(MakeRigidMesh(), hudVp, 0, Mode::Lamp, MakeImage())});
+    s.draws[0].hud = true;
+    for (std::uint32_t i = 0; i < 16u; ++i)
+        s.hudViewProjection[i] = hudVp[i];
+    CHECK(BothPaths(s, vp));
+    s.draws[0].hud = false;
+    CHECK(NeitherPath(s, vp));
+}
+#endif
+
+#if R5T_DX12
+// Detector screens classify and validate with artefact and anomaly data.
+TEST(LevelEmissive, DetectorClassifyAndValidate) {
+    Mode m = Mode::Lamp;
+    CHECK(classify("deffer_model_flat_0", "models_detector_3", 0, m));
+    CHECK(m == Mode::Detector3);
+    CHECK(!classify("shadow_direct_model_0", "models_detector_3", 0, m));
+    CHECK(!classify("deffer_model_flat_0", "models_detector_3_base", 0, m));
+
+    float vp[16];
+    Identity(vp);
+    std::vector<Draw> draws;
+    draws.push_back(MakeRigidDraw(MakeRigidMesh(), vp, 0, Mode::Detector3, MakeImage("wpn\\screen")));
+    draws.back().numbers = MakeImage("ogse\\effects\\detector_upgrade");
+    Stream s = MakeStream(std::move(draws));
+    s.detector.artefacts[0][0] = 1.f;
+    CHECK(BothPaths(s, vp));
+
+    Stream missing = s;
+    missing.draws[0].numbers.reset();
+    CHECK(NeitherPath(missing, vp));
+
+    Stream bad = s;
+    bad.detector.anomalies[23][1] = kNaN;
+    CHECK(NeitherPath(bad, vp));
+    bad = s;
+    bad.detector.time = kInf;
+    CHECK(NeitherPath(bad, vp));
+
+    // A second image on any other mode is refused.
+    Stream extra = s;
+    extra.draws[0].mode = Mode::Emissive;
+    CHECK(NeitherPath(extra, vp));
+}
+#endif

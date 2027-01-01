@@ -1,3 +1,6 @@
+// Needs R5 Vulkan headers or sources (side.h); empty on a tree without them. Gate by claude-sonnet-5-6.
+#include "side.h"
+#if R5T_VULKAN
 // Frame format tests: the historical ABI 13 acceptance list of
 // https://github.com/Murzinio/OGSR-R5/blob/0d2cff9f89b1e5c98ceb712d85cc23c11b48df30/docs/renderer/vulkan/N7_FRAME_FORMAT.md, plus the ABI 14 corrections and the live ABI 17 (vk_game::version) rules. CPU only, synthetic data.
 #include "mini_test.h"
@@ -1693,4 +1696,4 @@ TEST(VkFrame, InfluenceCountsOutsideThePipelines)
     fault(mut(v.equipment->draws[0].words[11]), 5u, "equipment_influences");
     fault(mut(frame->meshes[v.emissive->draws[0].model.mesh].influences), 3u, "emissive_influences");
 }
-
+#endif

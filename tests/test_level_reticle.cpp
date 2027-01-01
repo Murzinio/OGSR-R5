@@ -1,311 +1,1017 @@
-// Original 3DSS reticle pass contract (upstream 034e05a): 3dss.s binds every
-// element with the two-argument shader:begin(vs, ps), so the geometry shader
-// is a true null and ordinary geometry passes through with no expansion.
-// Regression control: on 39f4f1a9d the collector demanded the removed fork GS
-// names, so the null-GS checks below fail there and pass after the fix.
-// Second regression control: on 08a6fd78f the collector accepted only an
-// empty gsName, but upstream Blender_Recorder_R2.cpp creates _CreateGS("null")
-// and ShaderResourceTraits.h stores cName="null", so the bridge passes the
-// literal "null". The LiteralNull* tests below fail on 08a6fd78f and pass
-// after the isNullStageName fix.
+// The two renderers' reticle tests share no base, so each side keeps its file. Split by claude-sonnet-5-6.
+#include "side.h"
+#if R5T_DX12
 #include "mini_test.h"
-#include "test_env.h"
 
-#include "level_reticle.h"
+#include "../ogsr_engine/Include/level_reticle.h"
+#include "../ogsr_engine/Include/level_reticle_shader.h"
 
-#include <filesystem>
-#include <fstream>
-#include <sstream>
+#include <array>
+#include <cmath>
+#include <limits>
 #include <string>
+#include <string_view>
 #include <vector>
 
-namespace {
+#include <d3dcompiler.h>
+#include <d3d11shader.h>
+#include <wrl/client.h>
 
+#pragma comment(lib, "d3dcompiler.lib")
+
+// CPU tests for the Batch 3 first slice reticle geometry contract:
+// exact R4 3dss_reticle.gs / 3dss_reticle_susat.gs branches, attribute
+// preservation, bezel expansion, degenerate UV handling,
+// off-centre shifted zoom/reentry, invalid inputs, and half-texel UV bounds.
+
+namespace {
 using namespace level_reticle;
 
-// Test vertex on the identity basis with the given UVs.
-Vertex makeVertex(float x, float tcx, float tcy) {
-    Vertex v{};
-    v.hpos = Vec4{x, x + 1.f, 0.5f, 1.f};
-    v.tc0 = Vec2{tcx, tcy};
-    v.w_P = Vec3{x, 0.f, 0.f};
-    v.w_T = Vec3{1.f, 0.f, 0.f};
-    v.w_B = Vec3{0.f, 1.f, 0.f};
-    v.w_N = Vec3{0.f, 0.f, 1.f};
-    v.v_P = Vec3{x, 0.f, -1.f};
-    v.v_T = Vec3{1.f, 0.f, 0.f};
-    v.v_B = Vec3{0.f, 1.f, 0.f};
-    v.v_N = Vec3{0.f, 0.f, 1.f};
-    return v;
+Vertex makeVertex(float u, float v, float hx, float hy, float hz, float hw, // Test vertex with UVs, clip/world/view positions, and a tag.
+                  float vx, float vy, float vz,
+                  float wx, float wy, float wz,
+                  float tag) {
+    Vertex vert{};
+    vert.hpos = Vec4{hx, hy, hz, hw};
+    vert.tc0 = Vec2{u, v};
+    vert.w_P = Vec3{wx, wy, wz};
+    vert.w_T = Vec3{1.f + tag, 0.f, 0.f};
+    vert.w_B = Vec3{0.f, 1.f + tag, 0.f};
+    vert.w_N = Vec3{0.f, 0.f, 1.f + tag};
+    vert.v_P = Vec3{vx, vy, vz};
+    vert.v_T = Vec3{0.f, 1.f, tag};
+    vert.v_B = Vec3{tag, 0.f, 1.f};
+    vert.v_N = Vec3{1.f, tag, 0.f};
+    return vert;
 }
 
-// Exact vertex equality across all fields.
-bool sameVertex(const Vertex& a, const Vertex& b) {
-    return a.hpos.x == b.hpos.x && a.hpos.y == b.hpos.y && a.hpos.z == b.hpos.z &&
-           a.hpos.w == b.hpos.w && a.tc0.x == b.tc0.x && a.tc0.y == b.tc0.y &&
-           a.w_P.x == b.w_P.x && a.v_P.z == b.v_P.z;
+std::array<Vertex, 3> makeStandardTri() { // Standard triangle fixture shared by the geometry tests.
+    // Non-degenerate triangle containing UV (0.5, 0.5) off-centre.
+    return {
+        makeVertex(0.1f, 0.2f, -0.4f, -0.3f, 0.5f, 1.f, -0.04f, -0.03f, 0.20f, 10.f, 20.f, 30.f, 0.1f),
+        makeVertex(0.9f, 0.2f,  0.4f, -0.3f, 0.6f, 1.2f,  0.04f, -0.03f, 0.21f, 11.f, 20.f, 30.5f, 0.2f),
+        makeVertex(0.3f, 0.9f, -0.2f,  0.4f, 0.7f, 1.4f, -0.02f,  0.04f, 0.22f, 10.25f, 21.f, 31.f, 0.3f),
+    };
 }
 
-// Read a whole file as a string.
-std::string readFile(const std::filesystem::path& path) {
-    std::ifstream in(path, std::ios::binary);
-    std::ostringstream ss;
-    ss << in.rdbuf();
-    return ss.str();
+void checkPreservedAttributes(const Vertex& in, const Vertex& out) { // Fail unless the transform preserved the vertex attributes.
+    CHECK_NEAR(out.tc0.x, in.tc0.x, 0.0);
+    CHECK_NEAR(out.tc0.y, in.tc0.y, 0.0);
+    CHECK_NEAR(out.w_T.x, in.w_T.x, 0.0);
+    CHECK_NEAR(out.w_T.y, in.w_T.y, 0.0);
+    CHECK_NEAR(out.w_T.z, in.w_T.z, 0.0);
+    CHECK_NEAR(out.w_B.x, in.w_B.x, 0.0);
+    CHECK_NEAR(out.w_B.y, in.w_B.y, 0.0);
+    CHECK_NEAR(out.w_B.z, in.w_B.z, 0.0);
+    CHECK_NEAR(out.w_N.x, in.w_N.x, 0.0);
+    CHECK_NEAR(out.w_N.y, in.w_N.y, 0.0);
+    CHECK_NEAR(out.w_N.z, in.w_N.z, 0.0);
+    CHECK_NEAR(out.v_T.x, in.v_T.x, 0.0);
+    CHECK_NEAR(out.v_T.y, in.v_T.y, 0.0);
+    CHECK_NEAR(out.v_T.z, in.v_T.z, 0.0);
+    CHECK_NEAR(out.v_B.x, in.v_B.x, 0.0);
+    CHECK_NEAR(out.v_B.y, in.v_B.y, 0.0);
+    CHECK_NEAR(out.v_B.z, in.v_B.z, 0.0);
+    CHECK_NEAR(out.v_N.x, in.v_N.x, 0.0);
+    CHECK_NEAR(out.v_N.y, in.v_N.y, 0.0);
+    CHECK_NEAR(out.v_N.z, in.v_N.z, 0.0);
 }
 
-} // namespace
+TEST(LevelReticle, AnyMarkedVertexDiscardsOrPassesBeforeScaleAndDegenerateUv) { // Marked vertices discard or pass before scale; degenerate UVs pass through.
+    // Degenerate UV AND scale enabled, yet vertex 2 alone has tc0.x > 1.5.
+    std::array<Vertex, 3> tri = makeStandardTri();
+    tri[1].tc0 = tri[0].tc0;
+    tri[2].tc0 = Vec2{1.51f, 0.9f};
 
-// The shipped 3dss.s binds every element with two-argument begin calls and no geometry shader.
-TEST(LevelReticle, Shipped3dssBindsVsPsOnlyWithTrueNullGs) {
-    const std::filesystem::path r3 =
-        std::filesystem::path(g_repoRoot) / "Game" / "Resources_SoC_1.0006" /
-        "gamedata" / "shaders" / "r3";
-    const std::string s = readFile(r3 / "3dss.s");
-    CHECK(!s.empty());
-    // Two-argument begins: VS/PS only, no geometry shader is ever bound.
-    CHECK(s.find("shader:begin(\"3dss_base\",\"3dss_base\")") != std::string::npos);
-    CHECK(s.find("shader:begin(\"3dss_base\",\"3dss_zwrite\")") != std::string::npos);
-    CHECK(s.find("shader:begin(\"3dss_reticle\", \"3dss_reticle\")") != std::string::npos);
-    // No fork geometry/variant shader files exist in the original tree.
-    CHECK(!std::filesystem::exists(r3 / "3dss_reticle.gs"));
-    CHECK(!std::filesystem::exists(r3 / "3dss_reticle_susat.gs"));
-    CHECK(!std::filesystem::exists(r3 / "3dss_reticle_susat.ps"));
-    CHECK(!std::filesystem::exists(r3 / "3dss_reticle_pso.ps"));
-    CHECK(std::filesystem::exists(r3 / "3dss_reticle.vs"));
-    CHECK(std::filesystem::exists(r3 / "3dss_reticle.ps"));
+    std::string error;
+    Result r{};
+
+    Params discardParams{};
+    discardParams.pipParams = Vec4{1.f, 1.f, 0.f, 1.5f};
+    CHECK(transformTriangle(tri, discardParams, r, error));
+    CHECK(r.outcome == Outcome::Discard);
+    CHECK(r.branch == Branch::MarkedDiscard);
+
+    // Same triangle with pipParams.x <= 0.5 passes through untouched.
+    Params passParams{};
+    passParams.pipParams = Vec4{0.5f, 1.f, 0.f, 1.5f};
+    CHECK(transformTriangle(tri, passParams, r, error));
+    CHECK(r.outcome == Outcome::Pass);
+    CHECK(r.branch == Branch::MarkedPass);
+    CHECK_NEAR(r.meshScale, 1.0, 1e-6);
+    CHECK_NEAR(r.out[2].hpos.x, tri[2].hpos.x, 0.0);
+    CHECK_NEAR(r.out[2].v_P.z, tri[2].v_P.z, 0.0);
+    CHECK_NEAR(r.out[2].w_P.x, tri[2].w_P.x, 0.0);
+    checkPreservedAttributes(tri[2], r.out[2]);
+
+    // Exactly 1.5 is NOT marked (strict > 1.5).
+    tri = makeStandardTri();
+    tri[0].tc0.x = 1.5f;
+    CHECK(transformTriangle(tri, discardParams, r, error));
+    CHECK(r.outcome == Outcome::Expand);
 }
 
-// Base and zwrite passes are known with an empty GS; fork names and mismatches are rejected.
-TEST(LevelReticle, NullGsBaseAndZwritePassesAreKnown) {
-    // Ordinary E[0]/E[1] passes as R4 builds them: empty gsName = true null GS.
-    CHECK(isKnownBaseOrZwritePass("3dss_base", "", "3dss_base"));
-    CHECK(isKnownBaseOrZwritePass("3dss_base_0", "", "3dss_zwrite"));
-    CHECK(isKnownBaseOrZwritePass("3dss_base_4", "", "3dss_base"));
-    // A named geometry shader is not the original pass.
-    CHECK(!isKnownBaseOrZwritePass("3dss_base", "3dss_base", "3dss_base"));
-    CHECK(!isKnownBaseOrZwritePass("3dss_reticle", "", "3dss_base"));
-    CHECK(!isKnownBaseOrZwritePass("3dss_base", "", "3dss_reticle"));
+TEST(LevelReticle, ScaleDisabledOrAtOrBelowThresholdPassesThrough) { // Disabled, unity, or sub-threshold scales pass through.
+    const auto tri = makeStandardTri();
+    std::string error;
+    Result r{};
+
+    // y <= 0.5 disables scaling even with w > 1.001.
+    Params disabled{};
+    disabled.pipParams = Vec4{0.f, 0.5f, 0.f, 1.8f};
+    CHECK(transformTriangle(tri, disabled, r, error));
+    CHECK(r.outcome == Outcome::Pass);
+    CHECK(r.branch == Branch::ScaleDisabledOrUnity);
+    CHECK_NEAR(r.scaleK, 1.0, 1e-6);
+    CHECK_NEAR(r.meshScale, 1.0, 1e-6);
+    CHECK_NEAR(r.out[0].hpos.x, tri[0].hpos.x, 0.0);
+
+    // w == 1.001 does not exceed threshold (> 1.001).
+    Params unity{};
+    unity.pipParams = Vec4{0.f, 1.f, 0.f, 1.001f};
+    CHECK(transformTriangle(tri, unity, r, error));
+    CHECK(r.outcome == Outcome::Pass);
+    CHECK(r.branch == Branch::ScaleDisabledOrUnity);
+    CHECK_NEAR(r.out[1].w_P.y, tri[1].w_P.y, 0.0);
 }
 
-// The reticle pass is accepted with an empty GS; fork variants are rejected.
-TEST(LevelReticle, NullGsReticlePassIsAcceptedForkVariantsRejected) {
+TEST(LevelReticle, DegenerateUvPassesThroughWithoutNaN) { // Collinear (zero-determinant) UVs pass through without NaN.
+    std::array<Vertex, 3> tri = makeStandardTri();
+    tri[0].tc0 = Vec2{0.2f, 0.2f};
+    tri[1].tc0 = Vec2{0.4f, 0.4f};
+    tri[2].tc0 = Vec2{0.6f, 0.6f}; // collinear -> det == 0
+
+    Params params{};
+    params.pipParams = Vec4{0.f, 1.f, 0.f, 1.4f};
+    std::string error;
+    Result r{};
+    CHECK(transformTriangle(tri, params, r, error));
+    CHECK(r.outcome == Outcome::Pass);
+    CHECK(r.branch == Branch::DegenerateUv);
+    CHECK(std::fabs(r.detUv) < kDegenerateUvDet);
+    for (std::size_t i = 0; i < 3; ++i) {
+        CHECK_NEAR(r.out[i].hpos.x, tri[i].hpos.x, 0.0);
+        CHECK_NEAR(r.out[i].v_P.x, tri[i].v_P.x, 0.0);
+        CHECK_NEAR(r.out[i].w_P.z, tri[i].w_P.z, 0.0);
+        checkPreservedAttributes(tri[i], r.out[i]);
+    }
+}
+
+TEST(LevelReticle, StandardAndSusatBezelExpansionMatchExactR4Math) { // Standard and SUSAT bezel expansion match the exact R4 math.
+    const auto tri = makeStandardTri();
+    std::string error;
+    Result rStd{}, rSusat{};
+
+    const float K = 1.425f;
+    Params pStd{};
+    pStd.variant = Variant::Standard;
+    pStd.pipParams = Vec4{0.f, 1.f, 0.f, K};
+    pStd.eyecupCW = 1.0f; // inactive (<= 1.001)
+
+    Params pSusat = pStd;
+    pSusat.variant = Variant::Susat;
+
+    CHECK(transformTriangle(tri, pStd, rStd, error));
+    CHECK(transformTriangle(tri, pSusat, rSusat, error));
+    CHECK(rStd.outcome == Outcome::Expand);
+    CHECK(rStd.branch == Branch::ExpandBezel);
+    CHECK(rSusat.outcome == Outcome::Expand);
+    CHECK(rSusat.branch == Branch::ExpandBezel);
+
+    // Expected Standard S_mesh: rim_t = 1, hard_t = (1.425-1.35)/0.15 = 0.5,
+    // bezel_extra = (0.09 + 0.04 * 0.5) * 1.0 = 0.11.
+    const float expectedStd = K * (1.f + 0.11f) * (0.5f / 0.48f);
+    // Expected SUSAT S_mesh: rim_t = 1, bezel_extra = 0.25 / K -> K + 0.25.
+    const float expectedSusat = (K + 0.25f) * (0.5f / 0.48f);
+
+    CHECK_NEAR(rStd.meshScale, expectedStd, 1e-5);
+    CHECK_NEAR(rSusat.meshScale, expectedSusat, 1e-5);
+    CHECK(std::fabs(rStd.meshScale - rSusat.meshScale) > 0.05f);
+
+    // Barycentric UV centre reconstructs (0.5, 0.5).
+    const float recU = rStd.w0 * tri[0].tc0.x + rStd.w1 * tri[1].tc0.x + rStd.w2 * tri[2].tc0.x;
+    const float recV = rStd.w0 * tri[0].tc0.y + rStd.w1 * tri[1].tc0.y + rStd.w2 * tri[2].tc0.y;
+    CHECK_NEAR(recU, 0.5, 1e-6);
+    CHECK_NEAR(recV, 0.5, 1e-6);
+
+    // Verify transformed clip/view/world positions and preserved attributes.
+    for (std::size_t i = 0; i < 3; ++i) {
+        CHECK_NEAR(rStd.out[i].hpos.x,
+                   rStd.hposCenter.x + expectedStd * (tri[i].hpos.x - rStd.hposCenter.x), 1e-5);
+        CHECK_NEAR(rStd.out[i].hpos.w,
+                   rStd.hposCenter.w + expectedStd * (tri[i].hpos.w - rStd.hposCenter.w), 1e-5);
+        CHECK_NEAR(rStd.out[i].v_P.z,
+                   rStd.vPCenter.z + expectedStd * (tri[i].v_P.z - rStd.vPCenter.z), 1e-5);
+        CHECK_NEAR(rStd.out[i].w_P.x,
+                   rStd.wPCenter.x + expectedStd * (tri[i].w_P.x - rStd.wPCenter.x), 1e-5);
+        checkPreservedAttributes(tri[i], rStd.out[i]);
+        checkPreservedAttributes(tri[i], rSusat.out[i]);
+    }
+}
+
+TEST(LevelReticle, BatchTransformCountsAndOmitsDiscarded) { // Batch transforms count kept, passed, and discarded triangles.
+    const auto keepTri = makeStandardTri();
+    auto discardTri = makeStandardTri();
+    discardTri[0].tc0.x = 2.0f;
+    auto passTri = makeStandardTri();
+    passTri[1].tc0 = passTri[0].tc0; // degenerate UV
+
+    std::vector<Vertex> input;
+    input.insert(input.end(), keepTri.begin(), keepTri.end());
+    input.insert(input.end(), discardTri.begin(), discardTri.end());
+    input.insert(input.end(), passTri.begin(), passTri.end());
+
+    Params params{};
+    params.pipParams = Vec4{1.f, 1.f, 0.f, 1.25f};
+    std::vector<Vertex> output;
+    BatchStats stats{};
+    std::string error;
+
+    CHECK(transformTriangles(input.data(), input.size(), params, output, stats, error));
+    CHECK_EQ(stats.inputTriangles, static_cast<std::size_t>(3));
+    CHECK_EQ(stats.expanded, static_cast<std::size_t>(1));
+    CHECK_EQ(stats.discarded, static_cast<std::size_t>(1));
+    CHECK_EQ(stats.passed, static_cast<std::size_t>(1));
+    CHECK_EQ(stats.emittedVertices, static_cast<std::size_t>(6));
+    CHECK_EQ(output.size(), static_cast<std::size_t>(6));
+}
+
+TEST(LevelReticle, InvalidDataAndWrongVariantRejected) { // Nonfinite data and wrong variants are rejected.
+    const auto tri = makeStandardTri();
+    std::string error;
+    Result r{};
+    const float nan = std::numeric_limits<float>::quiet_NaN();
+
+    // Unknown variant.
+    Params badVar{};
+    badVar.variant = static_cast<Variant>(99);
+    CHECK(!transformTriangle(tri, badVar, r, error));
+    CHECK_EQ(error, "reticle_bad_variant");
+
+    // Non-finite params.
+    Params badParams{};
+    badParams.pipParams = Vec4{0.f, 1.f, 0.f, nan};
+    CHECK(!transformTriangle(tri, badParams, r, error));
+    CHECK_EQ(error, "reticle_non_finite_params");
+
+    // Non-finite vertex attribute.
+    auto badTri = tri;
+    badTri[2].w_N.z = nan;
+    Params ok{};
+    ok.pipParams = Vec4{0.f, 1.f, 0.f, 1.2f};
+    CHECK(!transformTriangle(badTri, ok, r, error));
+    CHECK_EQ(error, "reticle_non_finite_vertex");
+
+    // Bad triangle count in batch API.
+    std::vector<Vertex> out;
+    BatchStats stats{};
+    CHECK(!transformTriangles(tri.data(), 2, ok, out, stats, error));
+    CHECK_EQ(error, "reticle_bad_triangle_count");
+    CHECK(!transformTriangles(nullptr, 3, ok, out, stats, error));
+    CHECK_EQ(error, "reticle_null_input");
+}
+
+TEST(LevelReticle, ShaderClassificationMatches3dssScriptVerbatim) { // Shader classification matches the 3dss script verbatim.
+    Variant gs = Variant::Susat;
+    PsVariant ps = PsVariant::Unknown;
+
+    // crosshair/crosshair_pso1sn contains "pso1sn", NOT "3dss_pso" -> Generic PS.
+    classifyShaderByTexture("crosshair/crosshair_pso1sn", gs, ps);
+    CHECK(gs == Variant::Standard);
+    CHECK(ps == PsVariant::Generic);
+    CHECK_EQ(std::string(expectedGsName(gs)), "3dss_reticle");
+    CHECK_EQ(std::string(expectedPsName(ps)), "3dss_reticle");
+
+    // Only "3dss_pso" selects the PSO pixel shader.
+    classifyShaderByTexture("crosshair\\3DSS_PSO_1", gs, ps);
+    CHECK(gs == Variant::Standard);
+    CHECK(ps == PsVariant::Pso);
+    CHECK_EQ(std::string(expectedPsName(ps)), "3dss_reticle_pso");
+
+    // "susat" selects both SUSAT GS and PS.
+    classifyShaderByTexture("wpn\\Susat_Cross", gs, ps);
+    CHECK(gs == Variant::Susat);
+    CHECK(ps == PsVariant::Susat);
+    CHECK_EQ(std::string(expectedGsName(gs)), "3dss_reticle_susat");
+    CHECK_EQ(std::string(expectedPsName(ps)), "3dss_reticle_susat");
+}
+
+TEST(LevelReticle, IsReticlePassAcceptsValidPairsAndRejectsMismatches) { // Valid reticle pairs are accepted; mismatches are rejected.
     Variant gs = Variant::Standard;
     PsVariant ps = PsVariant::Unknown;
+
+    // Non-skinned (SKIN_NONE) and rigid single-bone (RM_SINGLE -> "_0") VS names.
+    CHECK(isReticleVsName("3dss_reticle"));
+    CHECK(isReticleVsName("3dss_reticle_0"));
+    CHECK(isReticleVsName("3DSS_RETICLE_0"));
+
+    // Skinned layouts are accepted; other suffixes are not.
+    CHECK(isReticleVsName("3dss_reticle_1"));
+    CHECK(isReticleVsName("3dss_reticle_4"));
+    CHECK(!isReticleVsName("3dss_reticle_5"));
+    CHECK(!isReticleVsName("3dss_reticle_00"));
+    CHECK(!isReticleVsName("3dss_reticle_"));
+    CHECK(!isReticleVsName("3dss_reticle_extra"));
+    CHECK(!isReticleVsName("3dss_base"));
+    CHECK(!isReticleVsName("3dss_base_0"));
+
     CHECK(isReticlePass("3dss_reticle", "", "3dss_reticle", gs, ps));
     CHECK(gs == Variant::Standard);
     CHECK(ps == PsVariant::Generic);
-    CHECK(isReticlePass("3dss_reticle_0", "", "3dss_reticle", gs, ps));
-    // Fork-only forms the removed GS mirror demanded.
-    CHECK(!isReticlePass("3dss_reticle", "3dss_reticle", "3dss_reticle", gs, ps));
-    CHECK(!isReticlePass("3dss_reticle", "3dss_reticle_susat", "3dss_reticle_susat", gs, ps));
-    CHECK(!isReticlePass("3dss_reticle", "", "3dss_reticle_pso", gs, ps));
-    CHECK(!isReticlePass("3dss_reticle_1", "", "3dss_reticle", gs, ps));
-}
-
-// Ordinary geometry passes through unchanged, even under aggressive PiP uniforms.
-TEST(LevelReticle, OrdinaryGeometryPassesThroughUnchanged) {
-    // tc0.x > 1.5 marked the fork GS discard; with no GS nothing is dropped,
-    // even with the carried pip uniforms at their most aggressive values.
-    const std::vector<Vertex> in = {
-        makeVertex(0.f, 2.0f, 0.f),
-        makeVertex(1.f, 0.f, 0.f),
-        makeVertex(2.f, 0.f, 1.f),
-    };
-    Params params{};
-    params.pipParams = Vec4{1.f, 1.f, 0.f, 2.f};
-    std::vector<Vertex> out;
-    BatchStats stats{};
-    std::string err;
-    CHECK(transformTriangles(in.data(), in.size(), params, out, stats, err));
-    CHECK_EQ(out.size(), 3u);
-    CHECK_EQ(stats.passed, 1u);
-    CHECK_EQ(stats.discarded, 0u);
-    CHECK_EQ(stats.expanded, 0u);
-    for (std::size_t i = 0; i < in.size(); ++i) {
-        CHECK(sameVertex(out[i], in[i]));
-    }
-}
-
-// No bezel expansion happens at lens scale.
-TEST(LevelReticle, NoBezelExpansionAtLensScale) {
-    const std::vector<Vertex> in = {
-        makeVertex(0.f, 0.f, 0.f),
-        makeVertex(3.f, 1.f, 0.f),
-        makeVertex(6.f, 0.f, 1.f),
-    };
-    Params params{};
-    params.pipParams = Vec4{0.f, 1.f, 0.f, 2.f};
-    std::vector<Vertex> out;
-    BatchStats stats{};
-    std::string err;
-    CHECK(transformTriangles(in.data(), in.size(), params, out, stats, err));
-    CHECK_EQ(out.size(), 3u);
-    CHECK_EQ(stats.expanded, 0u);
-    for (std::size_t i = 0; i < in.size(); ++i) {
-        CHECK(sameVertex(out[i], in[i]));
-    }
-}
-
-// A null-GS generic draw validates with matching counts.
-TEST(LevelReticle, ValidateStreamAcceptsNullGsGenericDraw) {
-    Stream s{};
-    s.active = true;
-    s.sourceMap = SourceMap::ScopeHudSorted;
-    s.pipParams = Vec4{0.f, 0.f, 1.f, 1.f};
-    Draw d{};
-    d.ordinal = 0;
-    d.vsName = "3dss_reticle_0";
-    d.gsName = ""; // true null geometry shader
-    d.psName = "3dss_reticle";
-    d.gsVariant = Variant::Standard;
-    d.psVariant = PsVariant::Generic;
-    d.inputVertices = {makeVertex(0.f, 0.f, 0.f), makeVertex(1.f, 1.f, 0.f),
-                       makeVertex(2.f, 0.f, 1.f)};
-    d.vertices = d.inputVertices;
-    d.stats.inputTriangles = 1;
-    d.stats.passed = 1;
-    d.stats.emittedVertices = 3;
-    s.draws.push_back(d);
-    s.counts.draws = 1;
-    s.counts.inputTriangles = 1;
-    s.counts.passedTriangles = 1;
-    s.counts.emittedVertices = 3;
-    std::string err;
-    CHECK(validateStream(s, err));
-    CHECK(err.empty());
-}
-
-// Regression tests for the literal "null" GS name. Upstream
-// Blender_Recorder_R2.cpp r_Pass calls _CreateGS("null"), and
-// ShaderResourceTraits.h CreateShader stores cName="null" with sh=NULL for
-// that literal. The bridge reads pass->gs->cName.c_str(), so the collector
-// receives the string "null", not an empty string. On 08a6fd78f the
-// collector accepted only empty gsName, so every real upstream pass was
-// rejected. These tests fail on 08a6fd78f and pass after the fix.
-
-// Empty and literal null in any case are null stages; real names are not.
-TEST(LevelReticle, IsNullStageNameAcceptsEmptyAndLiteralNull) {
-    CHECK(isNullStageName(""));
-    CHECK(isNullStageName("null"));
-    CHECK(isNullStageName("NULL"));
-    CHECK(isNullStageName("Null"));
-    CHECK(isNullStageName("nUlL"));
-    // Real shader names are not null stages.
-    CHECK(!isNullStageName("3dss_reticle"));
-    CHECK(!isNullStageName("3dss_base"));
-    CHECK(!isNullStageName("3dss_reticle_susat"));
-    CHECK(!isNullStageName("null gs"));
-    CHECK(!isNullStageName("nulls"));
-}
-
-// Base and zwrite passes are known with the literal null GS, case-insensitively; fork names stay rejected.
-TEST(LevelReticle, LiteralNullGsBaseAndZwritePassesAreKnown) {
-    // E[0] base pass with literal "null" GS name (as the bridge reads from
-    // pass->gs->cName after _CreateGS("null")).
-    CHECK(isKnownBaseOrZwritePass("3dss_base", "null", "3dss_base"));
-    CHECK(isKnownBaseOrZwritePass("3dss_base_0", "null", "3dss_base"));
-    CHECK(isKnownBaseOrZwritePass("3dss_base_4", "null", "3dss_base"));
-    // E[1] zwrite pass with literal "null" GS name.
-    CHECK(isKnownBaseOrZwritePass("3dss_base", "null", "3dss_zwrite"));
-    CHECK(isKnownBaseOrZwritePass("3dss_base_0", "null", "3dss_zwrite"));
-    CHECK(isKnownBaseOrZwritePass("3dss_base_4", "null", "3dss_zwrite"));
-    // Case-insensitive "null" also accepted (ShaderResourceTraits uses
-    // _stricmp for the null check).
-    CHECK(isKnownBaseOrZwritePass("3dss_base", "NULL", "3dss_base"));
-    CHECK(isKnownBaseOrZwritePass("3dss_base", "Null", "3dss_zwrite"));
-    // Real GS fork names are still rejected even with the fix.
-    CHECK(!isKnownBaseOrZwritePass("3dss_base", "3dss_base", "3dss_base"));
-    CHECK(!isKnownBaseOrZwritePass("3dss_base", "3dss_reticle", "3dss_base"));
-    CHECK(!isKnownBaseOrZwritePass("3dss_base", "3dss_reticle_susat", "3dss_base"));
-    // Wrong VS/PS combinations are still rejected.
-    CHECK(!isKnownBaseOrZwritePass("3dss_reticle", "null", "3dss_base"));
-    CHECK(!isKnownBaseOrZwritePass("3dss_base", "null", "3dss_reticle"));
-}
-
-// The reticle pass is accepted with the literal null GS; fork names are rejected.
-TEST(LevelReticle, LiteralNullGsReticlePassIsAcceptedForkNamesRejected) {
-    Variant gs = Variant::Standard;
-    PsVariant ps = PsVariant::Unknown;
-    // E[2]/E[4] reticle pass with literal "null" GS name.
-    CHECK(isReticlePass("3dss_reticle", "null", "3dss_reticle", gs, ps));
-    CHECK(gs == Variant::Standard);
-    CHECK(ps == PsVariant::Generic);
     CHECK(isReticlePass("3dss_reticle_0", "null", "3dss_reticle", gs, ps));
-    CHECK(gs == Variant::Standard);
-    CHECK(ps == PsVariant::Generic);
-    // Case-insensitive "null" also accepted.
-    CHECK(isReticlePass("3dss_reticle", "NULL", "3dss_reticle", gs, ps));
-    CHECK(isReticlePass("3dss_reticle", "Null", "3dss_reticle", gs, ps));
-    // Real GS fork names are still rejected even with the fix.
-    CHECK(!isReticlePass("3dss_reticle", "3dss_reticle", "3dss_reticle", gs, ps));
-    CHECK(!isReticlePass("3dss_reticle", "3dss_reticle_susat", "3dss_reticle_susat", gs, ps));
-    CHECK(!isReticlePass("3dss_reticle", "3dss_base", "3dss_reticle", gs, ps));
-    // Fork-only PS names and skinned VS suffixes are still rejected.
-    CHECK(!isReticlePass("3dss_reticle", "null", "3dss_reticle_pso", gs, ps));
-    CHECK(!isReticlePass("3dss_reticle", "null", "3dss_reticle_susat", gs, ps));
-    CHECK(!isReticlePass("3dss_reticle_1", "null", "3dss_reticle", gs, ps));
-    CHECK(!isReticlePass("3dss_reticle_4", "null", "3dss_reticle", gs, ps));
+    CHECK(isReticlePass("3DSS_RETICLE_1", "null", "3dss_reticle", gs, ps));
+    CHECK(isReticlePass("3dss_reticle_4", "null", "3dss_reticle", gs, ps));
+
+    CHECK(!isReticlePass("3dss_base_0", "null", "3dss_zwrite", gs, ps));
+    CHECK(!isReticlePass("3dss_reticle_5", "null", "3dss_reticle", gs, ps));
+    CHECK(!isReticlePass("3dss_reticle_0", "3dss_reticle", "3dss_reticle", gs, ps));
+    CHECK(!isReticlePass("3dss_reticle_0", "3dss_reticle_susat", "3dss_reticle_susat", gs, ps));
+    CHECK(!isReticlePass("3dss_reticle_0", "unknown_gs", "3dss_reticle", gs, ps));
+    CHECK(!isReticlePass("3dss_reticle_0", "null", "3dss_reticle_pso", gs, ps));
+    CHECK(!isReticlePass("3dss_reticle_0", "null", "3dss_reticle_susat", gs, ps));
+    CHECK(!isReticlePass("3dss_reticle_0", "null", "3dss_reticle_0", gs, ps));
 }
 
-// A literal-null-GS draw validates.
-TEST(LevelReticle, ValidateStreamAcceptsLiteralNullGsDraw) {
-    // Stream validation must accept a Draw whose gsName is the literal
-    // "null" (as harvested from pass->gs->cName after _CreateGS("null")).
+TEST(LevelReticle, KnownBaseAndZwritePassClassification) { // Base and zwrite passes classify by name with null or empty GS.
+    CHECK(isKnownBaseOrZwritePass("3dss_base", "", "3dss_base"));
+    CHECK(isKnownBaseOrZwritePass("3dss_base_0", "null", "3dss_base"));
+    CHECK(isKnownBaseOrZwritePass("3dss_base_0", "null", "3dss_zwrite"));
+    CHECK(isKnownBaseOrZwritePass("3DSS_BASE_4", "null", "3dss_zwrite"));
+
+    CHECK(!isKnownBaseOrZwritePass("3dss_base_5", "null", "3dss_base"));
+    CHECK(!isKnownBaseOrZwritePass("3dss_base_0", "3dss_base", "3dss_base"));
+    CHECK(!isKnownBaseOrZwritePass("3dss_base_0", "3dss_base", "3dss_zwrite"));
+    CHECK(!isKnownBaseOrZwritePass("3dss_base_0", "null", "3dss_reticle"));
+    CHECK(!isKnownBaseOrZwritePass("3dss_reticle_0", "null", "3dss_reticle"));
+}
+
+TEST(LevelReticle, BuildVertexFromRigidMatchesReticleVs) { // The rigid vertex build matches the reticle vertex shader math.
+    Mat4 world{};
+    world.m[0] = 1.f; world.m[5] = 1.f; world.m[10] = 1.f; world.m[15] = 1.f;
+    world.m[12] = 2.f; world.m[13] = 3.f; world.m[14] = 4.f;
+
+    Mat4 wv{};
+    wv.m[0] = 2.f; wv.m[5] = 2.f; wv.m[10] = 2.f; wv.m[15] = 1.f;
+    wv.m[12] = -1.f; wv.m[13] = 0.5f; wv.m[14] = 5.f;
+
+    Mat4 wvp{};
+    wvp.m[0] = 1.f; wvp.m[5] = 1.f; wvp.m[10] = 0.5f; wvp.m[11] = 1.f;
+    wvp.m[14] = 1.f; wvp.m[15] = 2.f;
+
+    const Vertex v = buildVertexFromRigid(
+        Vec3{1.f, 2.f, 3.f},
+        Vec3{0.f, 1.f, 0.f},
+        Vec3{1.f, 0.f, 0.f},
+        Vec3{0.f, 0.f, 1.f},
+        Vec2{0.25f, 0.75f},
+        world, wv, wvp);
+
+    CHECK_NEAR(v.tc0.x, 0.25, 1e-6);
+    CHECK_NEAR(v.tc0.y, 0.75, 1e-6);
+    CHECK_NEAR(v.w_P.x, 3.0, 1e-6);
+    CHECK_NEAR(v.w_P.y, 5.0, 1e-6);
+    CHECK_NEAR(v.w_P.z, 7.0, 1e-6);
+    CHECK_NEAR(v.w_N.y, 1.0, 1e-6);
+    CHECK_NEAR(v.v_P.x, 1.0, 1e-6);
+    CHECK_NEAR(v.v_P.y, 4.5, 1e-6);
+    CHECK_NEAR(v.v_P.z, 11.0, 1e-6);
+    CHECK_NEAR(v.v_T.x, 2.0, 1e-6);
+    CHECK_NEAR(v.hpos.x, 1.0, 1e-6);
+    CHECK_NEAR(v.hpos.y, 2.0, 1e-6);
+    CHECK_NEAR(v.hpos.z, 2.5, 1e-6);
+    CHECK_NEAR(v.hpos.w, 5.0, 1e-6);
+}
+
+TEST(LevelReticle, StreamValidationAndDigestEnforceInvariants) { // Stream validation and digests enforce the stream invariants.
+    std::string error;
+
+    // Inactive empty stream is valid.
     Stream s{};
-    s.active = true;
-    s.sourceMap = SourceMap::ScopeHudSorted2;
-    s.pipParams = Vec4{0.f, 0.f, 1.f, 1.f};
+    CHECK(validateStream(s, error));
+
+    // Build a valid active stream with one draw and owned texture payload.
+    const auto tri = makeStandardTri();
     Draw d{};
     d.ordinal = 0;
-    d.vsName = "3dss_reticle_0";
-    d.gsName = "null"; // literal null GS name from cName
+    d.sortKey = 1.5f;
+    d.influences = 0;
+    d.modelHash = 0x123456789ABCDEF0ULL;
+    d.modelName = "wpn_ak74_hud";
+    d.vsName = "3dss_reticle";
+    d.gsName = "null";
     d.psName = "3dss_reticle";
     d.gsVariant = Variant::Standard;
     d.psVariant = PsVariant::Generic;
-    d.inputVertices = {makeVertex(0.f, 0.f, 0.f), makeVertex(1.f, 1.f, 0.f),
-                       makeVertex(2.f, 0.f, 1.f)};
-    d.vertices = d.inputVertices;
-    d.stats.inputTriangles = 1;
-    d.stats.passed = 1;
-    d.stats.emittedVertices = 3;
-    s.draws.push_back(d);
+    d.world.m[0] = d.world.m[5] = d.world.m[10] = d.world.m[15] = 1.f;
+    d.view = d.world;
+    d.projection = d.world;
+    d.wv = d.world;
+    d.wvp = d.world;
+    d.inputVertices.assign(tri.begin(), tri.end());
+    d.params.variant = Variant::Standard;
+    d.params.pipParams = Vec4{1.f, 1.f, 1.f, 1.3f};
+    CHECK(transformTriangles(d.inputVertices.data(), d.inputVertices.size(),
+                             d.params, d.vertices, d.stats, error));
+
+    auto pixels = std::make_shared<std::vector<std::uint8_t>>(std::size_t{16}, std::uint8_t{0xAB});
+    d.sBase.name = "crosshair\\crosshair_pso1sn";
+    d.sBase.hash = 0xFEEDFACECAFEBABEULL;
+    d.sBase.width = 2;
+    d.sBase.height = 2;
+    d.sBase.mipCount = 1;
+    d.sBase.format = 4;
+    d.sBase.byteSize = 16;
+    d.sBase.hasData = true;
+    d.sBase.ownedPixels = pixels;
+
+    s.active = true;
+    s.frame = 42;
+    s.play = 10;
+    s.generation = 1;
+    s.sourceMap = SourceMap::ScopeHudSorted2;
+    s.upscaled = true;
+    s.clampActive = true;
+    s.clampRect = insetHalfTexelClampRect(1024, 1024, 0.25f, 0.25f, 0.75f, 0.75f);
+    s.pipParams = d.params.pipParams;
     s.counts.draws = 1;
-    s.counts.inputTriangles = 1;
-    s.counts.passedTriangles = 1;
-    s.counts.emittedVertices = 3;
-    std::string err;
-    CHECK(validateStream(s, err));
-    CHECK(err.empty());
+    s.counts.inputTriangles = static_cast<std::uint32_t>(d.stats.inputTriangles);
+    s.counts.discardedTriangles = static_cast<std::uint32_t>(d.stats.discarded);
+    s.counts.passedTriangles = static_cast<std::uint32_t>(d.stats.passed);
+    s.counts.expandedTriangles = static_cast<std::uint32_t>(d.stats.expanded);
+    s.counts.emittedVertices = static_cast<std::uint32_t>(d.stats.emittedVertices);
+    s.counts.texturedDraws = 1;
+    s.draws.push_back(d);
+
+    CHECK(validateStream(s, error));
+    const std::uint64_t digest1 = digestStream(s);
+    CHECK(digest1 != 0ULL);
+
+    // Changing texture hash changes digest.
+    s.draws[0].sBase.hash ^= 1ULL;
+    CHECK(digestStream(s) != digest1);
+    s.draws[0].sBase.hash ^= 1ULL;
+
+    // Rigid RM_SINGLE "_0" VS name is accepted in stream validation.
+    s.draws[0].vsName = "3dss_reticle_0";
+    CHECK(validateStream(s, error));
+
+    // A skin suffix that does not match the captured layout is rejected.
+    s.draws[0].vsName = "3dss_reticle_1";
+    CHECK(!validateStream(s, error));
+    CHECK_EQ(error, "reticle_unsupported_influences");
+    s.draws[0].vsName = "3dss_reticle";
+
+    // Variant / shader-name mismatch rejected in stream validation.
+    s.draws[0].psName = "3dss_reticle_pso";
+    CHECK(!validateStream(s, error));
+    CHECK_EQ(error, "reticle_bad_pass_names");
+    s.draws[0].psName = "3dss_reticle";
+
+    // Bad clamp rect rejected.
+    const ClampRect savedClamp = s.clampRect;
+    s.clampRect = ClampRect{0.8f, 0.2f, 0.2f, 0.8f};
+    CHECK(!validateStream(s, error));
+    CHECK_EQ(error, "reticle_invalid_clamp_rect");
+    s.clampRect = savedClamp;
+
+    // Bad texture payload byte size rejected.
+    s.draws[0].sBase.byteSize = 32;
+    CHECK(!validateStream(s, error));
+    CHECK_EQ(error, "reticle_bad_texture_payload");
+    s.draws[0].sBase.byteSize = 16;
+
+    // Inactive stream with draws rejected.
+    s.active = false;
+    CHECK(!validateStream(s, error));
+    CHECK_EQ(error, "reticle_inactive_with_draws");
 }
 
-// A real fork GS name draw is rejected.
-TEST(LevelReticle, ValidateStreamRejectsRealGsForkNameDraw) {
-    // A Draw with a real (non-null) GS name must still be rejected by
-    // stream validation even after the literal "null" fix.
+TEST(LevelReticle, ShaderExportsValidation) { // Shader export parameters validate in range.
+    ShaderExports ex{};
+    ex.param1 = Vec4{2.0f, 1.5f, 1.2f, 0.0f};
+    ex.param2 = Vec4{0.1f, 0.0f, 0.0f, 1.5f};
+    ex.param3 = Vec4{0.0f, 0.0f, 0.1f, 0.2f};
+    ex.param4 = Vec4{1.0f, 1.0f, 1.0f, 6.0f};
+    ex.markNumber = Vec4{0.0f, 0.0f, 0.075f, 0.0f};
+    ex.markColor = Vec4{1.0f, 0.2f, 0.2f, 1.0f};
+    ex.hudParams = Vec4{1.0f, 55.0f, 0.0f, 20.0f};
+    ex.fov = 67.5f;
+    ex.valid = true;
+    CHECK(isFiniteShaderExports(ex));
+
+    ex.fov = std::numeric_limits<float>::quiet_NaN();
+    CHECK(!isFiniteShaderExports(ex));
+
+    // ValidateStream rejects non-finite active exports.
     Stream s{};
-    s.active = true;
-    s.sourceMap = SourceMap::ScopeHudSorted2;
-    s.pipParams = Vec4{0.f, 0.f, 1.f, 1.f};
     Draw d{};
     d.ordinal = 0;
     d.vsName = "3dss_reticle_0";
-    d.gsName = "3dss_reticle_susat"; // real fork GS name
+    d.gsName = "null";
     d.psName = "3dss_reticle";
     d.gsVariant = Variant::Standard;
     d.psVariant = PsVariant::Generic;
-    d.inputVertices = {makeVertex(0.f, 0.f, 0.f), makeVertex(1.f, 1.f, 0.f),
-                       makeVertex(2.f, 0.f, 1.f)};
-    d.vertices = d.inputVertices;
-    d.stats.inputTriangles = 1;
-    d.stats.passed = 1;
-    d.stats.emittedVertices = 3;
-    s.draws.push_back(d);
+    d.world.m[0] = d.world.m[5] = d.world.m[10] = d.world.m[15] = 1.f;
+    d.view = d.world;
+    d.projection = d.world;
+    d.wv = d.world;
+    d.wvp = d.world;
+    s.active = true;
+    s.frame = 250;
+    s.play = 250;
+    s.generation = 1;
+    s.sourceMap = SourceMap::ScopeHudSorted2;
     s.counts.draws = 1;
-    s.counts.inputTriangles = 1;
-    s.counts.passedTriangles = 1;
-    s.counts.emittedVertices = 3;
+    s.draws.push_back(d);
+    s.exports = ex;
     std::string err;
     CHECK(!validateStream(s, err));
-    CHECK(!err.empty());
+    CHECK_EQ(err, "reticle_non_finite_shader_exports");
+
+    s.exports.fov = 67.5f;
+    CHECK(validateStream(s, err));
 }
+
+TEST(LevelReticle, GenericDrawClassification) { // Generic draws classify by variant, not by reticle names.
+    Draw d{};
+    d.gsVariant = Variant::Standard;
+    d.psVariant = PsVariant::Generic;
+    CHECK(isGenericDraw(d));
+    d.psName = "3dss_reticle";
+    d.sBase.name = "crosshair\\crosshair_pso1sn";
+    CHECK(!usesR4PixelShader(d));
+    d.sBase.name = "crosshair\\crosshair_elcan";
+    CHECK(usesR4PixelShader(d));
+    d.gsVariant = Variant::Susat;
+    CHECK(!usesR4PixelShader(d));
+    d.gsVariant = Variant::Standard;
+
+    d.psVariant = PsVariant::Pso;
+    CHECK(!isGenericDraw(d));
+
+    d.gsVariant = Variant::Susat;
+    d.psVariant = PsVariant::Susat;
+    CHECK(!isGenericDraw(d));
+
+    Stream s{};
+    CHECK(!s.lensMaskControl);
+    CHECK(!hasEligibleGenericDraws(s));
+
+    s.active = true;
+    d.gsVariant = Variant::Standard;
+    d.psVariant = PsVariant::Pso;
+    const auto tri = makeStandardTri();
+    d.vertices.assign(tri.begin(), tri.end());
+    s.draws.push_back(d);
+    CHECK(!hasEligibleGenericDraws(s));
+
+    // Generic draw without vertices is not eligible.
+    s.draws[0].psVariant = PsVariant::Generic;
+    s.draws[0].vertices.clear();
+    CHECK(!hasEligibleGenericDraws(s));
+
+    // Generic draw with a full triangle is eligible.
+    s.draws[0].vertices.assign(tri.begin(), tri.end());
+    CHECK(hasEligibleGenericDraws(s));
+
+    // Inactive stream is never eligible even with valid generic draws.
+    s.active = false;
+    CHECK(!hasEligibleGenericDraws(s));
+}
+
+TEST(LevelReticle, CoverageEstimate) { // Coverage estimation counts triangles in front of the camera and bounds them in NDC and pixels.
+    std::vector<Vertex> verts;
+    // Valid triangle covering NDC [-0.5..0.5, -0.5..0.5]
+    verts.push_back(makeVertex(0.f, 0.f, -0.5f, -0.5f, 0.5f, 1.f, 0.f, 0.f, 0.2f, 0.f, 0.f, 0.f, 0.f));
+    verts.push_back(makeVertex(1.f, 0.f,  0.5f, -0.5f, 0.5f, 1.f, 0.f, 0.f, 0.2f, 0.f, 0.f, 0.f, 0.f));
+    verts.push_back(makeVertex(0.f, 1.f,  0.0f,  0.5f, 0.5f, 1.f, 0.f, 0.f, 0.2f, 0.f, 0.f, 0.f, 0.f));
+    // Behind-camera triangle (w <= 0) should be skipped
+    verts.push_back(makeVertex(0.f, 0.f, -1.0f, -1.0f, 0.5f, -1.f, 0.f, 0.f, 0.2f, 0.f, 0.f, 0.f, 0.f));
+    verts.push_back(makeVertex(1.f, 0.f,  1.0f, -1.0f, 0.5f, -1.f, 0.f, 0.f, 0.2f, 0.f, 0.f, 0.f, 0.f));
+    verts.push_back(makeVertex(0.f, 1.f,  0.0f,  1.0f, 0.5f, -1.f, 0.f, 0.f, 0.2f, 0.f, 0.f, 0.f, 0.f));
+
+    const CoverageEstimate c = estimateCoverage(verts, 1920u, 1080u);
+    CHECK(c.hasCoverage);
+    CHECK_EQ(c.totalTriangles, 2u);
+    CHECK_EQ(c.validTriangles, 1u);
+    CHECK_NEAR(c.minNdcX, -0.5f, 1e-6f);
+    CHECK_NEAR(c.maxNdcX,  0.5f, 1e-6f);
+    CHECK_NEAR(c.minNdcY, -0.5f, 1e-6f);
+    CHECK_NEAR(c.maxNdcY,  0.5f, 1e-6f);
+    CHECK_EQ(c.minPxX, 480u);
+    CHECK_EQ(c.maxPxX, 1440u);
+    CHECK_EQ(c.minPxY, 270u);
+    CHECK_EQ(c.maxPxY, 810u);
+}
+
+TEST(LevelReticle, InsideBindingValidationAndSkipRules) { // Inside bindings validate; skip rules drop the rest.
+    std::string error;
+    const auto tri = makeStandardTri();
+
+    Draw d{};
+    d.ordinal = 0;
+    d.sortKey = 1.0f;
+    d.influences = 0;
+    d.modelHash = 0x1122334455667788ULL;
+    d.modelName = "wpn_ak74_hud";
+    d.vsName = "3dss_reticle_0";
+    d.gsName = "null";
+    d.psName = "3dss_reticle";
+    d.gsVariant = Variant::Standard;
+    d.psVariant = PsVariant::Generic;
+    d.world.m[0] = d.world.m[5] = d.world.m[10] = d.world.m[15] = 1.f;
+    d.view = d.world;
+    d.projection = d.world;
+    d.wv = d.world;
+    d.wvp = d.world;
+    d.inputVertices.assign(tri.begin(), tri.end());
+    d.params.variant = Variant::Standard;
+    d.params.pipParams = Vec4{1.f, 1.f, 1.f, 1.3f};
+    CHECK(transformTriangles(d.inputVertices.data(), d.inputVertices.size(),
+                             d.params, d.vertices, d.stats, error));
+
+    auto basePixels = std::make_shared<std::vector<std::uint8_t>>(std::size_t{16}, std::uint8_t{0xAA});
+    d.sBase.name = "crosshair\\crosshair_pso1sn";
+    d.sBase.hash = 0x1234000000000001ULL;
+    d.sBase.width = 2;
+    d.sBase.height = 2;
+    d.sBase.mipCount = 1;
+    d.sBase.format = 4;
+    d.sBase.byteSize = 16;
+    d.sBase.hasData = true;
+    d.sBase.ownedPixels = basePixels;
+
+    auto insidePixels = std::make_shared<std::vector<std::uint8_t>>(std::size_t{16}, std::uint8_t{0x80});
+    d.sInside.name = "shaders\\scope_utility\\inside";
+    d.sInside.hash = 0xABCDEF0000000002ULL;
+    d.sInside.width = 4;
+    d.sInside.height = 4;
+    d.sInside.mipCount = 1;
+    d.sInside.format = 2; // BC3
+    d.sInside.byteSize = 16;
+    d.sInside.hasData = true;
+    d.sInside.ownedPixels = insidePixels;
+
+    Stream s{};
+    s.active = true;
+    s.frame = 250;
+    s.play = 250;
+    s.generation = 1;
+    s.sourceMap = SourceMap::ScopeHudSorted2;
+    s.upscaled = true;
+    s.pipParams = d.params.pipParams;
+    s.counts.draws = 1;
+    s.counts.inputTriangles = static_cast<std::uint32_t>(d.stats.inputTriangles);
+    s.counts.discardedTriangles = static_cast<std::uint32_t>(d.stats.discarded);
+    s.counts.passedTriangles = static_cast<std::uint32_t>(d.stats.passed);
+    s.counts.expandedTriangles = static_cast<std::uint32_t>(d.stats.expanded);
+    s.counts.emittedVertices = static_cast<std::uint32_t>(d.stats.emittedVertices);
+    s.counts.texturedDraws = 1;
+    s.counts.insideDraws = 1;
+    s.draws.push_back(d);
+
+    // Positive: valid s_inside binding passes validation and updates digest.
+    CHECK(hasValidTexturePayload(s.draws[0].sInside));
+    CHECK(canBindInsideTexture(s.draws[0]));
+    CHECK(validateStream(s, error));
+    const std::uint64_t digestWithInside = digestStream(s);
+    s.draws[0].sInside.hash ^= 1ULL;
+    CHECK(digestStream(s) != digestWithInside);
+    s.draws[0].sInside.hash ^= 1ULL;
+
+    // Negative: non-generic variants cannot bind s_inside on the generic DX12 path.
+    Draw pso = s.draws[0];
+    pso.psVariant = PsVariant::Pso;
+    CHECK(!canBindInsideTexture(pso));
+    Draw susat = s.draws[0];
+    susat.gsVariant = Variant::Susat;
+    susat.psVariant = PsVariant::Susat;
+    CHECK(!canBindInsideTexture(susat));
+
+    // Negative: invalid s_inside payloads fail validation cleanly.
+    const TextureIdentity savedInside = s.draws[0].sInside;
+    s.draws[0].sInside.ownedPixels.reset();
+    CHECK(!hasValidTexturePayload(s.draws[0].sInside));
+    CHECK(!validateStream(s, error));
+    CHECK_EQ(error, "reticle_bad_inside_payload");
+
+    s.draws[0].sInside = savedInside;
+    s.draws[0].sInside.byteSize = 32;
+    CHECK(!hasValidTexturePayload(s.draws[0].sInside));
+    CHECK(!validateStream(s, error));
+    CHECK_EQ(error, "reticle_bad_inside_payload");
+
+    s.draws[0].sInside = savedInside;
+    s.draws[0].sInside.mipCount = 0;
+    CHECK(!hasValidTexturePayload(s.draws[0].sInside));
+    CHECK(!validateStream(s, error));
+    CHECK_EQ(error, "reticle_bad_inside_payload");
+
+    s.draws[0].sInside = savedInside;
+    s.draws[0].sInside.width = 0;
+    CHECK(!validateStream(s, error));
+    CHECK_EQ(error, "reticle_bad_inside_payload");
+
+    s.draws[0].sInside = savedInside;
+    s.draws[0].sInside.hash = 0;
+    CHECK(!validateStream(s, error));
+    CHECK_EQ(error, "reticle_bad_inside_payload");
+
+    // Negative: insideDraws count mismatch fails validation.
+    s.draws[0].sInside = savedInside;
+    s.counts.insideDraws = 0;
+    CHECK(!validateStream(s, error));
+    CHECK_EQ(error, "reticle_counts_mismatch");
+
+    s.counts.insideDraws = 1;
+    s.draws[0].sInside = TextureIdentity{};
+    CHECK(!validateStream(s, error));
+    CHECK_EQ(error, "reticle_counts_mismatch");
+
+    // Positive: unbound s_inside (no substitute) is valid when insideDraws == 0.
+    s.counts.insideDraws = 0;
+    CHECK(!canBindInsideTexture(s.draws[0]));
+    CHECK(validateStream(s, error));
+
+    // R4 conditional skip rules (3dss_reticle.ps:802).
+    // Play 250/251: p1.w (FFP)=0, p3.y (RETICLE_TYPE)=0 (RT_NONE) -> active even with black mark_color.
+    CHECK(!insideSkippedByMode(0, 0));
+    CHECK(!insideSkippedByMode(1, 0)); // RT_LED
+    CHECK(!insideSkippedByMode(2, 0)); // RT_LED_MASKED
+    CHECK(!insideSkippedByMode(5, 0)); // RT_GIPERON
+    CHECK(!insideSkippedByMode(7, 0)); // RT_ADDITIVE
+    CHECK(insideSkippedByMode(3, 0));  // RT_ACOG
+    CHECK(insideSkippedByMode(4, 0));  // RT_SPECTER
+    CHECK(insideSkippedByMode(6, 0));  // RT_SCREEN
+    CHECK(insideSkippedByMode(0, 1));  // FFP != 0
+}
+
+TEST(LevelReticle, ShaderOmitsForkOpticalEffects) { // The fork optical effects are absent from the shader source.
+    const std::string_view src = level_reticle_shader::source;
+    for (const char* removed : {"PIP_GLASS_", "PIP_MIRROR_", "PIP_TUBE_", "pip_thick_glass_sample",
+             "pip_mirror_response", "pip_tube_wall_reflection", "sample_real_housing_light",
+             "render_pip_bezel", "bezel_blend", "trace_bevel", "trace_fold", "trace_layers"}) {
+        CHECK(src.find(removed) == std::string_view::npos);
+    }
+}
+
+TEST(LevelReticle, ShaderOmitsForkOpticalInputs) { // The fork optical inputs are absent from the shader source.
+    const std::string_view src = level_reticle_shader::source;
+    for (const char* removed : {"s3ds_pip_params", "pip_lens_clamp_rect", "pip_prev_sample",
+             "lens_circle_mask", "mark_number.w", "misc_params.y", "misc_params2.y"}) {
+        CHECK(src.find(removed) == std::string_view::npos);
+    }
+}
+
+TEST(LevelReticle, ShaderPreservesOrdinaryZoomAndBackImage) { // Ordinary zoom and back-image code survives in the shader source.
+    const std::string_view src = level_reticle_shader::source;
+    CHECK(src.find("IMAGE_PROJECT *= zoom_part;") != std::string_view::npos);
+    CHECK(src.find("current_zoom : 1.0f") != std::string_view::npos);
+    CHECK(src.find("reticle_lens_tc = project_uv(lens_tc, V_tangent.xy") != std::string_view::npos);
+    const auto aspect = src.find("vt_scaled.x = vt_scaled.x * screen_res.z * screen_res.y;");
+    const auto shift = src.find("scope_tc += vt_scaled * shift;", aspect);
+    CHECK(aspect != std::string_view::npos);
+    CHECK(shift != std::string_view::npos);
+    CHECK(src.find("t_scope.SampleLevel(smp_rtlinear, saturate(scope_tc), 0.0f)", shift) != std::string_view::npos);
+    CHECK(src.find("t_scene.SampleLevel(smp_rtlinear, saturate(screen_tc), 0.0f)") != std::string_view::npos);
+}
+
+TEST(LevelReticle, ShaderSourceContract) { // The shader source keeps its entry points and helpers without 1e-12f literals.
+    const std::string_view src = level_reticle_shader::source;
+    CHECK(src.find("PSInput VSMain(VSInput input)") != std::string_view::npos);
+    CHECK(src.find("float4 PSMain(PSInput I) : SV_Target0") != std::string_view::npos);
+    CHECK(src.find("cotangent_frame_dd") != std::string_view::npos);
+    CHECK(src.find("1e-12f") == std::string_view::npos);
+    CHECK(src.find("1e-36f") != std::string_view::npos);
+    CHECK(src.find("t_base.SampleGrad") != std::string_view::npos);
+    CHECK(src.find("clamp((reticle_lens_tc - 0.5f) * 0.62f + 0.5f, 0.0f, 1.0f)") != std::string_view::npos);
+    CHECK(src.find("mark_color.rgb * inside_tex.r, inside_tex.a") != std::string_view::npos);
+    CHECK(src.find("rgba_blend(final_scope_2, inside)") != std::string_view::npos);
+    CHECK(src.find("tonemap(") == std::string_view::npos);
+}
+
+TEST(LevelReticle, CompiledShaderKeepsBindingsAndIgnoresReservedSlots) { // The compiled shader keeps its bindings and ignores reserved slots.
+    using Microsoft::WRL::ComPtr;
+    constexpr auto& source = level_reticle_shader::source;
+    constexpr UINT flags = D3DCOMPILE_ENABLE_STRICTNESS | D3DCOMPILE_OPTIMIZATION_LEVEL3;
+    ComPtr<ID3DBlob> pixel, vertex, errors;
+    const auto compile = [&](const char* entry, const char* profile, ComPtr<ID3DBlob>& code) {
+        errors.Reset();
+        const HRESULT hr = D3DCompile(source, sizeof(source) - 1, "level_reticle_shader.h",
+            nullptr, nullptr, entry, profile, flags, 0, code.GetAddressOf(), errors.GetAddressOf());
+        if (FAILED(hr)) {
+            mini::Fail(__FILE__, __LINE__, errors ? static_cast<const char*>(errors->GetBufferPointer()) :
+                "D3DCompile failed");
+        }
+        return SUCCEEDED(hr);
+    };
+    if (!compile("VSMain", "vs_5_0", vertex) || !compile("PSMain", "ps_5_0", pixel))
+        return;
+
+    ComPtr<ID3D11ShaderReflection> reflection;
+    const HRESULT reflected = D3DReflect(pixel->GetBufferPointer(), pixel->GetBufferSize(),
+        IID_PPV_ARGS(reflection.GetAddressOf()));
+    CHECK(SUCCEEDED(reflected));
+    if (FAILED(reflected))
+        return;
+
+    const std::array textures = {"t_base", "t_scope", "t_scene", "t_inside"};
+    for (UINT i = 0; i < static_cast<UINT>(textures.size()); ++i) {
+        D3D11_SHADER_INPUT_BIND_DESC binding{};
+        CHECK(SUCCEEDED(reflection->GetResourceBindingDescByName(textures[i], &binding)));
+        CHECK(binding.Type == D3D_SIT_TEXTURE);
+        CHECK_EQ(binding.BindPoint, i);
+    }
+
+    auto* constants = reflection->GetConstantBufferByName("ReticleConstants");
+    const std::array slots = {"s3ds_param_1", "s3ds_param_2", "s3ds_param_3", "s3ds_param_4",
+        "reserved_c4", "mark_number", "mark_color", "m_hud_params", "reserved_c8",
+        "screen_res", "reserved_c10", "misc_params", "misc_params2"};
+    D3D11_SHADER_BUFFER_DESC buffer{};
+    CHECK(SUCCEEDED(constants->GetDesc(&buffer)));
+    CHECK_EQ(buffer.Variables, static_cast<UINT>(slots.size()));
+    for (UINT i = 0; i < static_cast<UINT>(slots.size()); ++i) {
+        D3D11_SHADER_VARIABLE_DESC variable{};
+        CHECK(SUCCEEDED(constants->GetVariableByName(slots[i])->GetDesc(&variable)));
+        CHECK_EQ(variable.StartOffset, i * 16u);
+        CHECK_EQ((variable.uFlags & D3D_SVF_USED) != 0u, i != 4u && i != 8u && i != 10u);
+    }
+}
+} // namespace
+
+TEST(LevelReticle, SkinnedSuffixMustMatchGeometry) { // Skinned suffixes must match the geometry influences.
+    CHECK(reticleVsMatches("3dss_reticle", 0u));
+    CHECK(reticleVsMatches("3dss_reticle_0", 0u));
+    CHECK(reticleVsMatches("3dss_reticle_2", 2u));
+    CHECK(!reticleVsMatches("3dss_reticle_2", 0u));
+    CHECK(!reticleVsMatches("3dss_reticle_0", 2u));
+    CHECK(!reticleVsMatches("3dss_reticle_1", 2u));
+    CHECK(!reticleVsMatches("3dss_reticle_5", 5u));
+}
+
+TEST(LevelReticle, SkinReticleVertexBlendsBonesAndRejectsBadJoint) { // Skinned reticle vertices blend two bones; bad joints are rejected.
+    struct Vertex_ { float position[3]; float normal[3]; std::uint16_t joints[4]; float weights[4]; };
+    struct Bone_ { float rows[12]; };
+    const Bone_ palette[2] = {
+        {{1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0}},
+        {{0, -1, 0, 4, 1, 0, 0, 0, 0, 0, 1, 0}}, // 90 degrees about z, moved +4 in x
+    };
+    Vertex_ v{{2, 0, 0}, {1, 0, 0}, {0, 1, 0, 0}, {0.5f, 0.5f, 0, 0}};
+    Vec3 P{}, N{}, T{0, 1, 0}, B{0, 0, 1};
+    CHECK(skinReticleVertex(v, palette, 2u, P, N, T, B));
+    CHECK_EQ(P.x, 3.f);
+    CHECK_EQ(P.y, 1.f);
+    CHECK_EQ(N.x, 0.5f);
+    CHECK_EQ(N.y, 0.5f);
+    CHECK_EQ(T.x, -0.5f); // directions take no translation
+    CHECK_EQ(T.y, 0.5f);
+    CHECK_EQ(B.z, 1.f);
+    v.joints[1] = 2u;
+    CHECK(!skinReticleVertex(v, palette, 2u, P, N, T, B));
+    // A zero-weight slot is never read.
+    v.weights[0] = 1.f;
+    v.weights[1] = 0.f;
+    CHECK(skinReticleVertex(v, palette, 2u, P, N, T, B));
+    CHECK_EQ(P.x, 2.f);
+}
+
+TEST(LevelReticle, ThermalOmissionsLogEachGenericSightOncePerLevel) { // Each generic sight logs its thermal omission once per level.
+    ThermalSightOmissions omissions;
+    Stream stream{};
+    stream.generation = 1;
+    stream.exports.param3.x = 2.f;
+    stream.exports.markNumber.x = 1.f;
+    CHECK(!omissions.shouldLog(stream, false, "sight_a")); // hybrid or invalid exports
+    stream.r4.valid = true;
+    CHECK(!omissions.shouldLog(stream, false, "sight_a"));
+    stream.exports.valid = true;
+    CHECK(!omissions.shouldLog(stream, true, "sight_a")); // pupil path
+    stream.exports.param3.x = 1.f;
+    CHECK(!omissions.shouldLog(stream, false, "sight_a")); // ordinary sight
+    stream.exports.param3.x = 2.f;
+    stream.exports.markNumber.x = 2.f;
+    CHECK(!omissions.shouldLog(stream, false, "sight_a")); // alternate mark mode
+    stream.exports.markNumber.x = 1.f;
+    CHECK(omissions.shouldLog(stream, false, "sight_a"));
+    ++stream.frame;
+    CHECK(!omissions.shouldLog(stream, false, "sight_a"));
+    CHECK(omissions.shouldLog(stream, false, "sight_b"));
+    ++stream.generation;
+    CHECK(omissions.shouldLog(stream, false, "sight_a"));
+}
+
+TEST(LevelReticle, ThermalOmissionSightHistoryIsBounded) { // Thermal omission history is bounded.
+    ThermalSightOmissions omissions;
+    Stream stream{};
+    stream.r4.valid = true;
+    stream.exports.valid = true;
+    stream.exports.param3.x = 2.f;
+    CHECK(!omissions.shouldLog(stream, false, ""));
+    for (std::size_t i = 0; i < kMaxReticleDraws; ++i)
+        CHECK(omissions.shouldLog(stream, false, std::to_string(i)));
+    CHECK(!omissions.shouldLog(stream, false, "overflow"));
+    CHECK(!omissions.shouldLog(stream, false, "0"));
+    ++stream.generation;
+    CHECK(omissions.shouldLog(stream, false, "overflow"));
+}
+
+TEST(LevelReticle, CompiledBloomRequiresCompleteHarvestAndRecording) { // The compiled R4 bloom stack is complete only when every harvested draw was recorded, with no refusal or unaccounted visit.
+    Stream stream{};
+    stream.active = true;
+    stream.r4.valid = true;
+    stream.draws.resize(2);
+    stream.counts.visited = 3;
+    stream.counts.skippedNonReticle = 1;
+    stream.counts.draws = 2;
+    CHECK(completeCompiledStack(stream, 2));
+    CHECK(!completeCompiledStack(stream, 1)); // generic fallback or omitted at record
+    CHECK(!completeCompiledStack(stream, 0));
+
+    ++stream.counts.visited;
+    CHECK(!completeCompiledStack(stream, 2)); // unaccounted item at harvest
+    --stream.counts.visited;
+    ++stream.counts.rejected;
+    CHECK(!completeCompiledStack(stream, 2));
+    --stream.counts.rejected;
+    --stream.counts.draws;
+    CHECK(!completeCompiledStack(stream, 2));
+    stream = {};
+    CHECK(!completeCompiledStack(stream, 2));
+}
+
+TEST(LevelReticle, RefusedItemDropsOnlyItself) { // A refused item drops only itself; an invalid accepted draw clears the stream.
+    Stream s{};
+    s.sourceMap = SourceMap::ScopeHudSorted;
+    Draw& d = s.draws.emplace_back();
+    d.vsName = "3dss_reticle_0";
+    d.gsName = "null";
+    d.psName = "3dss_reticle";
+    d.psVariant = PsVariant::Generic;
+    s.counts.draws = 1u;
+    s.counts.rejected = 1u; // the other item of this frame was refused
+    publishStream(s);
+    CHECK(s.active);
+    CHECK_EQ(s.draws.size(), std::size_t{1});
+    CHECK_EQ(s.counts.rejected, 1u);
+
+    // Negative: an invalid accepted draw still clears the stream.
+    s.draws[0].influences = 2u; // suffix _0 does not match
+    publishStream(s);
+    CHECK(!s.active);
+    CHECK(s.draws.empty());
+    CHECK_EQ(s.lastRejectDetail, std::string("reticle_unsupported_influences"));
+
+    // Only refused items: inactive, no extra reject.
+    Stream only{};
+    only.counts.rejected = 1u;
+    publishStream(only);
+    CHECK(!only.active);
+    CHECK_EQ(only.counts.rejected, 1u);
+    // No item accepted and none refused: the missing element is reported.
+    Stream none{};
+    publishStream(none);
+    CHECK_EQ(none.counts.rejected, 1u);
+}
+
+// Lead 44A: hybrid keeps M1, where one refused item cleared the whole stream.
+TEST(LevelReticle, HybridRefusalClearsTheStream) { // A hybrid refusal clears the stream and keeps the rejection detail.
+    Stream s{};
+    s.sourceMap = SourceMap::ScopeHudSorted;
+    Draw& d = s.draws.emplace_back();
+    d.vsName = "3dss_reticle_0";
+    s.counts.draws = 1u;
+    s.counts.rejected = 1u;
+    s.lastRejectDetail = "not_rigid_single";
+    publishStream(s, false);
+    CHECK(!s.active);
+    CHECK(s.draws.empty());
+    CHECK_EQ(s.counts.rejected, 1u);
+    CHECK_EQ(s.lastRejectDetail, std::string("not_rigid_single"));
+}
+
+// A rejected sight draw is written without -r5_frame_log, but not in every frame.
+TEST(LevelReticle, RejectionIsLoggedWhenItsCountOrReasonChanges) { // Rejections log when the count or reason changes, once per frame.
+    level_reticle::RejectionLog log;
+    level_reticle::Stream s;
+    CHECK(!log.shouldLog(s));
+    s.counts.rejected = 1;
+    s.lastReject = level_reticle::RejectReason::MissingTexture;
+    s.lastRejectDetail = "a";
+    CHECK(log.shouldLog(s));
+    s.frame = 2;
+    CHECK(!log.shouldLog(s));
+    s.counts.rejected = 2;
+    CHECK(log.shouldLog(s));
+    s.lastRejectDetail = "b";
+    CHECK(log.shouldLog(s));
+    s.lastReject = level_reticle::RejectReason::BadGeometry;
+    CHECK(log.shouldLog(s));
+    CHECK(!log.shouldLog(s));
+    // Rejected in every second frame: one line.
+    const level_reticle::Stream good;
+    for (int i = 0; i < 10; ++i) {
+        CHECK(!log.shouldLog(good));
+        CHECK(!log.shouldLog(s));
+    }
+}
+#endif

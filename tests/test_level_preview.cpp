@@ -1,5 +1,9 @@
+// Cases under R5T_DX12 / R5T_VULKAN (side.h) come from that side's copy. Combined by claude-sonnet-5-6.
+#include "side.h"
 // CPU tests for the interactive-preview draw isolation: unbound tail discard,
 // optional revalidation, report sampling, and held-equipment materials. No device state.
+// The DX file also covers held-artefact colour, HUD equipment materials,
+// and the M3 native-only first-person pairs.
 #include "mini_test.h"
 #include "../ogsr_engine/Include/level_preview.h"
 #include "../ogsr_engine/Include/level_particles.h"
@@ -94,3 +98,58 @@ TEST(LevelPreview, SeparateSourcesAndRateLimitRepeats) {
     }
 }
 }
+
+#if R5T_DX12
+// A held artefact passes only on its own shader pair and bone-influence count; every accepted pair follows that rule.
+TEST(LevelPreview, HeldArtefactColourPasses) {
+    using level_preview::equipmentShaderIssue;
+    CHECK(!equipmentShaderIssue("model_distort_1", "particle_hard", false, false, false, 1));
+    CHECK(!equipmentShaderIssue("model_distort_2", "particle_alphaonly", false, false, false, 2));
+    CHECK(equipmentShaderIssue("model_distort_1", "particle_hard", false, false, false, 2));
+    CHECK(equipmentShaderIssue("model_distort_2", "particle_alphaonly", true, false, false, 2));
+    CHECK(equipmentShaderIssue("model_distort_2", "particle_distort", false, false, false, 2));
+    CHECK(equipmentShaderIssue("model_distort_inv_0", "particle_hard", true, false, false));
+    CHECK(level_preview::equipmentAddedInM3("particle_hard", false, 1));
+    CHECK(level_preview::equipmentAddedInM3("particle_alphaonly", false, 2));
+}
+#endif
+
+#if R5T_DX12
+// HUD equipment pairs validate across material variants while mismatched shaders, flags or bone-influence counts fail.
+TEST(LevelPreview, HudEquipmentMaterialsAndSkinLayouts) {
+    using level_preview::equipmentShaderIssue;
+    struct Pair { const char* vs; const char* ps; };
+    const Pair pairs[] = {
+        {"deffer_model_hud_bump-hq_", "deffer_base_hud_bump-hq"},
+        {"deffer_model_hud_bump-hq_", "deffer_base_hud_aref_bump-hq"},
+        {"deffer_model_hud_flat_", "deffer_base_hud_flat"},
+        {"deffer_model_hud_flat_", "deffer_base_hud_aref_flat"},
+        {"deffer_model_flat_", "models_compscreen"},
+    };
+    for (const Pair& pair : pairs) {
+        CHECK(!equipmentShaderIssue(std::string(pair.vs) + "0", pair.ps, true, false, false));
+        for (unsigned n = 1; n <= 4; ++n)
+            CHECK(!equipmentShaderIssue(std::string(pair.vs) + std::to_string(n), pair.ps, false, false, false, n));
+        CHECK(equipmentShaderIssue(std::string(pair.vs) + "5", pair.ps, false, false, false, 5u));
+        CHECK(equipmentShaderIssue(std::string(pair.vs) + "1", pair.ps, false, false, false, 2u));
+        CHECK(equipmentShaderIssue(std::string(pair.vs) + "2", pair.ps, false, true, false, 2u));
+    }
+    CHECK(equipmentShaderIssue("deffer_model_hud_flat_1", "deffer_base_hud_bump-hq", false, false, false, 1u));
+    CHECK(equipmentShaderIssue("deffer_model_hud_flat_1", "models_compscreen", false, false, false, 1u));
+}
+#endif
+
+#if R5T_DX12
+// The M3 first-person pairs are native only.
+// The test marks the M3 pairs so the live code can route them without drawing them here.
+TEST(LevelPreview, M3EquipmentPairsAreMarked)
+{
+    CHECK(level_preview::equipmentAddedInM3("models_compscreen", true, 1u) != nullptr);
+    CHECK(level_preview::equipmentAddedInM3("models_compscreen", false, 1u) != nullptr);
+    CHECK(level_preview::equipmentAddedInM3("deffer_base_hud_flat", true, 1u) != nullptr);
+    CHECK(level_preview::equipmentAddedInM3("deffer_base_hud_aref_bump-hq", true, 1u) != nullptr);
+    CHECK(level_preview::equipmentAddedInM3("deffer_base_hud_bump-hq", false, 2u) != nullptr);
+    CHECK(level_preview::equipmentAddedInM3("deffer_base_hud_bump-hq", false, 1u) == nullptr);
+    CHECK(level_preview::equipmentAddedInM3("deffer_base_bump-hq", false, 4u) == nullptr);
+}
+#endif

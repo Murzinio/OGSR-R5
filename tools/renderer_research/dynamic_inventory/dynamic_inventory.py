@@ -1,3 +1,4 @@
+# Combined from the DX12 and Vulkan copies by claude-sonnet-5-6.
 """Validate DYNINV dynamic records in one frame of R4DRAW/R4CAST/LEVELINV logs.
 
 DYNINV draw rows must cover, in submitted order, every ``dynamic`` fallback
@@ -280,9 +281,10 @@ def stream(rows, tag):
 # the main scopes, for preview logs that carry no PiP records.
 def parse_r4draw(cur, main_only=False):
     line_no, t = cur.expect('R4DRAW begin',
-                            lambda t: t[:2] == ['R4DRAW', 'begin'] and len(t) == 3)
+                            lambda t: t[:2] == ['R4DRAW', 'begin'] and (len(t) == 3 or t[3:] == ['main']))
     frame = num(t[2], line_no)
     scopes = []
+    main_only = main_only or t[3:] == ['main']
     for view, kind in (DRAW_SCOPES[2:] if main_only else DRAW_SCOPES):
         line_no, t = cur.expect(f'R4DRAW scope {view} {kind}',
                                 lambda t: t[:4] == ['R4DRAW', 'scope', view, kind]
@@ -327,7 +329,7 @@ def parse_levelinv_draw(cur, frame, draw_scopes):
                             lambda t: t[:3] == ['LEVELINV', 'begin', 'draw'] and len(t) == 5)
     if num(t[3], line_no) != frame or not num(t[4], line_no):
         raise ValueError(f'line {line_no}: LEVELINV draw frame/visual-count mismatch')
-    static = [s for s in draw_scopes if s['kind'] == 'static']
+    static = [scope for scope in draw_scopes if scope['kind'] == 'static']
     for scope in static:
         for ordinal, (kind, value) in enumerate(scope['entries']):
             row_no, row = cur.take('LEVELINV draw row')
@@ -357,11 +359,13 @@ def parse_levelinv_draw(cur, frame, draw_scopes):
 
 
 # Parse the R4CAST block; returns the per-view cascade lists.
-def parse_r4cast(cur, frame, main_only=False):
+def parse_r4cast(cur, frame, main_only=False, tagged=None):
     line_no, t = cur.expect('R4CAST begin',
-                            lambda t: t[:2] == ['R4CAST', 'begin'] and len(t) == 3)
+                            lambda t: t[:2] == ['R4CAST', 'begin'] and (len(t) == 3 or t[3:] == ['main']))
     if num(t[2], line_no) != frame:
         raise ValueError(f'line {line_no}: R4CAST frame mismatch')
+    if (t[3:] == ['main']) != (main_only if tagged is None else tagged):
+        raise ValueError(f'line {line_no}: R4DRAW and R4CAST view sets differ')
     lists = []
     for view, cascade in (CAST_LISTS[3:] if main_only else CAST_LISTS):
         line_no, t = cur.expect(f'R4CAST list {view} {cascade}',
@@ -727,7 +731,8 @@ def analyze(lines, require_matrices=False, matrix_tolerances=None,
     frame, draw_scopes = parse_r4draw(stream(rows_all, 'R4DRAW'), main_only)
     level_cur = stream(rows_all, 'LEVELINV')
     parse_levelinv_draw(level_cur, frame, draw_scopes)
-    cast_lists = parse_r4cast(stream(rows_all, 'R4CAST'), frame, main_only)
+    tagged = any(t[:2] == ['R4DRAW', 'begin'] and t[3:] == ['main'] for _, t in rows_all)
+    cast_lists = parse_r4cast(stream(rows_all, 'R4CAST'), frame, len(draw_scopes) == 2, tagged)
     level_geometry = parse_levelinv_cast(level_cur, frame, cast_lists)
     miss_rows = parse_castmiss(stream(rows_all, 'R4CASTMISS'), frame,
                                cast_lists, level_geometry)
@@ -773,10 +778,12 @@ def analyze(lines, require_matrices=False, matrix_tolerances=None,
         require_full_evidence(dyn_draw, dyn_cast)
 
     draw_sections = {}
-    for view in (('main',) if main_only else ('pip', 'main')):
+    for scope in (scope for scope in draw_scopes if scope['kind'] == 'dynamic'):
+        view = scope['view']
         draw_sections[view] = section([[r for r in dyn_draw if r['view'] == view]])
     cast_sections = []
-    for view, cascade in (CAST_LISTS[3:] if main_only else CAST_LISTS):
+    for capture in cast_lists:
+        view, cascade = capture['view'], capture['cascade']
         part = section([[r for r in dyn_cast
                          if r['view'] == view and r['cascade'] == cascade]])
         part['view'], part['cascade'] = view, cascade
@@ -1010,9 +1017,10 @@ def compare(left, right, matrix_tolerances=None, object_tolerances=None):
                 diffs.append(f'{name} {key} differs')
         if left[name]['unknowns'] != right[name]['unknowns']:
             diffs.append(f'{name} unknown identity counts differ')
-    if left['draw_views'].keys() != right['draw_views'].keys() or len(left['cast_cascades']) != len(right['cast_cascades']):
-        return diffs + ['view or cascade count differs']
-    for view in left['draw_views']:
+    if (left['draw_views'].keys() != right['draw_views'].keys() or
+            len(left['cast_cascades']) != len(right['cast_cascades'])):
+        diffs.append('capture view sets differ')
+    for view in left['draw_views'].keys() & right['draw_views'].keys():
         for key in keys:
             if left['draw_views'][view][key] != right['draw_views'][view][key]:
                 diffs.append(f'draw {view} {key} differs')

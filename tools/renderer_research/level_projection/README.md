@@ -8,7 +8,7 @@ dependencies, no engine build, no game or GPU run, and no dependence on LEVELIVE
 other engine logs. It re-derives everything from the dump, the route CSV and the
 level sources, so it is an independent witness next to the
 [log-based N3 validator](../level_live/level_live.py) contract and the
-[N2 geometry notes](https://github.com/Murzinio/OGSR-R5/blob/87e2feb47e53f2dd1ee76c7f49d7e8080d97552f/docs/renderer/N2_GEOMETRY.md).
+[N2 geometry notes](https://github.com/Murzinio/OGSR-R5/blob/8dcacd8657a1213a164e18bab9aaa69302b977c0/docs/renderer/native/N2_GEOMETRY.md).
 
 ```powershell
 py -3.11 -B tools/renderer_research/level_projection/level_projection.py --level-dir <level-dir> --route <run.route.csv> --dump <dump-root> --frames 250,800 --output <report.json>

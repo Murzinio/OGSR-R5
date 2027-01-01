@@ -1,3 +1,6 @@
+// Needs R5 Vulkan headers or sources (side.h); empty on a tree without them. Gate by claude-sonnet-5-6.
+#include "side.h"
+#if R5T_VULKAN
 // HUD models loading with the ordinary material on the Vulkan route: listed and inherited keys match case-insensitively, everything else keeps the flag.
 #include "mini_test.h"
 #include "../ogsr_engine/Include/vk_prefetch_hud.h"
@@ -44,3 +47,4 @@ TEST(VkPrefetchHud, NoPrefetchNoHudLoadOrR4RouteChangesNothing) {
     CHECK(!rule(false, true, true, "weapons\\ak74\\wpn_ak74_hud"));
 }
 } // namespace
+#endif

@@ -1,3 +1,5 @@
+// Cases under R5T_DX12 / R5T_VULKAN (side.h) come from that side's copy. Combined by claude-sonnet-5-6.
+#include "side.h"
 #include "mini_test.h"
 
 #include "../ogsr_engine/Include/level_deferred_shader.h"
@@ -92,3 +94,13 @@ TEST(LevelHeightFog, ResolveCompilesWithFlagInExistingConstantBuffer) { // PSRes
 }
 
 } // namespace
+
+#if R5T_DX12
+// R4 combine_1 alpha is fog cubed, blended over the sky copy in gamma space.
+TEST(LevelHeightFog, ResolveBlendsIntoSkyByFogCubed) {
+    const std::string_view shader = level_deferred::source;
+    CHECK(shader.find("Texture2D<float4> gSkyCopy : register(t16);") != std::string_view::npos);
+    CHECK(shader.find("float toSky = saturate(pow(fogF, 3.0f));") != std::string_view::npos);
+    CHECK(shader.find("if (skyBlend == 1u)") != std::string_view::npos);
+}
+#endif

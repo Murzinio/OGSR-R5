@@ -1,3 +1,6 @@
+// Needs R5 Vulkan headers or sources (side.h); empty on a tree without them. Gate by claude-sonnet-5-6.
+#include "side.h"
+#if R5T_VULKAN
 
 #include "../ogsr_engine/Include/level_sequence_loader.h"
 #include "../ogsr_engine/Include/level_texture_choice.h"
@@ -143,3 +146,4 @@ TEST(LevelSequenceLoader, OnlyPlainImageDrawn) // The draw usage check reports t
     CHECK_EQ(level_model_surface::firstStrayImage(3, [&](size_t i) { return names[i]; },
         [](size_t i) { return i == 0; }), size_t(1));
 }
+#endif

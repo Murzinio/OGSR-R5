@@ -22,7 +22,8 @@ struct Transfers
     // Queue one output's readback against its before/after textures.
     void readback(ID3D12Resource*, D3D12_RESOURCE_STATES current, const Texture& before, const Texture& after, const std::string& name);
     // Compare all read-back outputs (colour/velocity gates; throws on failure).
-    void compare(bool stationaryVelocity = false);
+    void compare(bool stationaryVelocity = false, std::vector<unsigned char>* previousVelocity = nullptr,
+        bool movingVelocity = false, const Draw* linkedColour = nullptr);
 
     // One read-back output: GPU buffer, textures, name and footprints.
     struct Output

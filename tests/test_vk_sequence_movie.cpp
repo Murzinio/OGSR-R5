@@ -1,3 +1,6 @@
+// Needs R5 Vulkan headers or sources (side.h); empty on a tree without them. Gate by claude-sonnet-5-6.
+#include "side.h"
+#if R5T_VULKAN
 // Sequence movie player: capture/start/sync/stop/release over a CTheoraSurface-shaped fake; stale handles, cleared movies and reloads behave.
 #include "mini_test.h"
 
@@ -125,3 +128,4 @@ TEST(vk_sequence_movie, two_finished_videos_are_both_reloaded)
     CHECK(player.takeReleased(&second));
     CHECK(!player.takeReleased(&first));
 }
+#endif

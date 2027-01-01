@@ -1,3 +1,6 @@
+// Needs R5 Vulkan headers or sources (side.h); empty on a tree without them. Gate by claude-sonnet-5-6.
+#include "side.h"
+#if R5T_VULKAN
 #include "mini_test.h"
 
 #include "../ogsr_engine/Include/vk_deferred_packet.h"
@@ -2371,3 +2374,4 @@ TEST(VkDeferredPacket, PackConsumesResolvedHemi)
     narrow.staticGloss = std::move(flatGloss);
     CHECK(rejects(storage, narrow, "static_hemi_image"));
 }
+#endif

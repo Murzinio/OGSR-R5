@@ -1,3 +1,6 @@
+// Needs R5 Vulkan headers or sources (side.h); empty on a tree without them. Gate by claude-sonnet-5-6.
+#include "side.h"
+#if R5T_VULKAN
 // Orientation fixture quad and its planted faults, without a GPU.
 #include "mini_test.h"
 
@@ -36,3 +39,4 @@ TEST(VkParticleUv, EveryMirrorChangesEverySample)
         for (uint32_t i = 0; i < 4; ++i)
             CHECK(ux::expected(i, fault) != ux::expected(i));
 }
+#endif

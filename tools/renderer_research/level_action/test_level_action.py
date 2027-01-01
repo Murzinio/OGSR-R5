@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Combined from the DX12 and Vulkan copies by claude-sonnet-5-6.
 """Synthetic unit tests for level_action.py (N6 M3). All fixtures generated in memory.
 
 Author: MiMo-V2.6-Pro (Xiaomi, T3 Code); route script `cordon-hands.imr` by GPT-6.3 Astra (Codex).
@@ -22,11 +23,6 @@ from pathlib import Path
 import level_action
 
 HERE = Path(__file__).resolve().parent
-# Pin over the committed bytes: the file is LF and .gitattributes marks it -text, so a git
-# checkout never converts its line endings. The R5 scope removal dropped the retired
-# `cmd pip_bench replay` line, which changed the digest from the original pin. A locally
-# CRLF-converted copy hashes dcbf334a0b240ad98fba1d364371c9ada6b5350d71d102ce1dfa5abf6b3c6e1b;
-# restore it with `git checkout -- cordon-hands.imr` rather than repinning.
 IMR_SHA256 = "459d175be06f301a73e3048cc2a770be24d3affca45f39ca22f9afdb6917ccd4"
 
 FLASH = 10

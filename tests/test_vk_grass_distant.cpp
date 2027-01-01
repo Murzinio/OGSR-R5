@@ -1,3 +1,6 @@
+// Needs R5 Vulkan headers or sources (side.h); empty on a tree without them. Gate by claude-sonnet-5-6.
+#include "side.h"
+#if R5T_VULKAN
 // LOD quad / grass mipmap fixture: committed tolerances, legal meadow data and what the
 // expectation covers. Planted faults are checked by the device run. No device.
 #include "mini_test.h"
@@ -34,3 +37,4 @@ TEST(VkGrassDistant, ExpectationCoversLodGrassAndEarlierGeometry)
     empty.id.assign(empty.id.size(), 0);
     CHECK(unresolvedLod(want.g, empty) > 4000);
 }
+#endif
