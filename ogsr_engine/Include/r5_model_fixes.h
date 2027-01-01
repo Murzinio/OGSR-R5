@@ -14,6 +14,7 @@ namespace r5_model_fixes
 inline int rigidResident = 1; // r5_rigid_resident
 inline int skinResident = 1;  // r5_skin_resident
 inline int shadowResident = 1; // r5_shadow_resident
+inline int grassResident = 1;  // r5_grass_resident
 
 // The repairs of one frame.
 struct Switches
@@ -21,6 +22,7 @@ struct Switches
     bool rigidResident = false;
     bool skinResident = false;
     bool shadowResident = false;
+    bool grassResident = false;
 };
 
 inline Switches read()
@@ -28,10 +30,12 @@ inline Switches read()
     static const bool noRigid = r5_diag_gate::has("-r5_no_rigid_resident");
     static const bool noSkin = r5_diag_gate::has("-r5_no_skin_resident");
     static const bool noShadow = r5_diag_gate::has("-r5_no_shadow_resident");
+    static const bool noGrass = r5_diag_gate::has("-r5_no_grass_resident");
     Switches out;
     out.rigidResident = !noRigid && rigidResident != 0;
     out.skinResident = !noSkin && skinResident != 0;
     out.shadowResident = !noShadow && shadowResident != 0;
+    out.grassResident = !noGrass && grassResident != 0;
     return out;
 }
 } // namespace r5_model_fixes

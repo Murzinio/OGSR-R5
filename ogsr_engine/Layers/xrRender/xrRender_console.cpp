@@ -1119,6 +1119,9 @@ void xrRender_initconsole()
         static CCC_Integer shadowResident("r5_shadow_resident", &r5_model_fixes::shadowResident, 0, 1);
         shadowResident.SetCanSave(false);
         Console->AddCommand(&shadowResident);
+        static CCC_Integer grassResident("r5_grass_resident", &r5_model_fixes::grassResident, 0, 1);
+        grassResident.SetCanSave(false);
+        Console->AddCommand(&grassResident);
     }
 
 #ifdef TRACY_ENABLE
