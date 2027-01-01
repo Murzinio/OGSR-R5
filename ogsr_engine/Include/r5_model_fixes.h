@@ -15,6 +15,7 @@ inline int rigidResident = 1; // r5_rigid_resident
 inline int skinResident = 1;  // r5_skin_resident
 inline int shadowResident = 1; // r5_shadow_resident
 inline int grassResident = 1;  // r5_grass_resident
+inline int indexWindows = 1;   // r5_index_window_cache
 
 // The repairs of one frame.
 struct Switches
@@ -37,5 +38,12 @@ inline Switches read()
     out.shadowResident = !noShadow && shadowResident != 0;
     out.grassResident = !noGrass && grassResident != 0;
     return out;
+}
+
+// The shadow harvest's drawn index windows are remembered per mesh. Main thread.
+inline bool indexWindowCache()
+{
+    static const bool off = r5_diag_gate::has("-r5_no_index_window_cache");
+    return !off && indexWindows != 0;
 }
 } // namespace r5_model_fixes

@@ -68,6 +68,7 @@
 #include "../../Include/level_shadow_pairs.h"
 #include "../../Include/level_shadow.h" // Cascade the draws join
 #include "../../Include/level_shadow_model.h" // Draw/Mesh/validateMesh
+#include "../../Include/r5_model_fixes.h"
 #include "../xrRender/FBasicVisual.h" // dxRender_Visual
 #include "../xrRender/FSkinned.h" // CSkeletonX_PM::rigidWindow
 #include "../xrRender/FVisual.h" // Fvisual replica extents
@@ -522,12 +523,19 @@ inline bool buildGeometryDraw(const Item& item, const Fmatrix& objectMatrix, con
     }
     if (geometry == nullptr)
         return reject(vsn, psn, "mesh_missing");
-    // Selected window, checked once per draw against the immutable mesh.
-    for (uint32_t i = 0; i < count; ++i)
+    // Selected window (the indices of the detail level in use) against the immutable mesh. Every
+    // sun map and lamp face that sees a caster asks again, so the answer is kept with the check
+    // that the draw validation makes (level_mesh_check.h; Vulkan and the full check scan).
+    bool below = true;
+    if (r5_model_fixes::indexWindowCache())
+        below = level_shadow_model::detail::indexCache().indicesBelow(geometry, first, count, vertices);
+    else
     {
-        if (static_cast<uint32_t>(geometry->ib[static_cast<size_t>(first) + i]) >= vertices)
-            return reject(vsn, psn, "index_window");
+        for (uint32_t i = 0; below && i < count; ++i)
+            below = static_cast<uint32_t>(geometry->ib[static_cast<size_t>(first) + i]) < vertices;
     }
+    if (!below)
+        return reject(vsn, psn, "index_window");
 
     std::vector<level_skin::Bone> palette;
     if (influences != 0u)
