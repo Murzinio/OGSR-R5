@@ -16,11 +16,13 @@ MATRIX = [float(i + 1) for i in range(16)]
 W_BASE = np.float16(np.array([0x40000000 | (100 << 13) | (3 << 21) | 0x04000000], "<u4").view("<f4")[0])
 
 
+# Writes a raw NumPy plane after creating its parent dump directory.
 def plane(path, array):
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_bytes(array.tobytes())
 
 
+# Builds the 8×4 position/albedo fixture with tree, unlit, opaque, and sky columns plus packed hemisphere/material data.
 def gbuffer(depth=None, albedo=100):
     position = np.zeros((H, W, 4), "<f2")
     position[..., 0:2] = 0.5
@@ -32,12 +34,14 @@ def gbuffer(depth=None, albedo=100):
     return position, np.full((H, W, 4), albedo, "u1")
 
 
+# Creates executable, replay, LTX, and save hash entries for a synthetic run.
 def hashes(run, ltx="L"):
     run.mkdir(parents=True, exist_ok=True)
     entries = [{"Path": f"x\\a.{e}", "Hash": ltx if e == "ltx" else e} for e in ("exe", "imr", "ltx", "sav")]
     (run / "hashes.json").write_text(json.dumps(entries))
 
 
+# Writes late-bone arming, switch count, and supplied test-switch lines to a run log.
 def switches(run, found):
     lines = ["x N7LATEBONES armed", f"x Test switches count={len(found)}"] + [f"x Test switch {k}={v}" for k, v in found.items()]
     run.mkdir(parents=True, exist_ok=True)
@@ -47,11 +51,13 @@ def switches(run, found):
 VK = {"OGSR_VK_NO_GRASS": "1", "OGSR_VK_WORLD_CAPTURE": "D:\\o\\a run\\m"}
 
 
+# Appends the frame-250 wind vector 1,2 used by the R4 and Vulkan fixtures.
 def wind_line(run):
     with (run / "game.log").open("a") as log:
         log.write("x R4DUMP wind play=250 v=1,2\n")
 
 
+# Builds an R4 run with hashes, switches, three dumped planes, frame-250 manifest entries, and wind logging.
 def r4(run, position, color, scene=0.5, matrix=MATRIX, aa="none", ltx="L"):
     hashes(run, ltx)
     switches(run, {})
@@ -69,6 +75,7 @@ def r4(run, position, color, scene=0.5, matrix=MATRIX, aa="none", ltx="L"):
     wind_line(run)
 
 
+# Builds the matching Vulkan run with IDs, position/albedo, issue and tree data, view-projection, switches, and wind.
 def vk(run, position, color, matrix=MATRIX):
     hashes(run)
     switches(run, VK)
@@ -84,7 +91,9 @@ def vk(run, position, color, matrix=MATRIX):
     wind_line(run)
 
 
+# Tests revision-3 R4/Vulkan scoring gates on an 8×4 synthetic frame-250 fixture.
 class Score(unittest.TestCase):
+    # Creates temporary limits and still, wind, sunless, grass, and Vulkan runs with minimum class sizes 8/16/4.
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
@@ -112,6 +121,7 @@ class Score(unittest.TestCase):
         self.addCleanup(setattr, s, "GRASS_MIN_PIXELS", previous_grass)
         s.GRASS_MIN_PIXELS = H
 
+    # Invokes the scorer with all default runs except an optional dropped flag and captures exit code, report, and stderr.
     def run_score(self, *extra, drop=None):
         r = self.root
         args = []
@@ -126,6 +136,7 @@ class Score(unittest.TestCase):
         self.stderr = err.getvalue()
         return code, json.loads((r / "out.json").read_text()) if code != 2 else None
 
+    # Mutates a fresh Vulkan position/albedo pair through change, rewrites the run, and returns the scoring result.
     def vk_with(self, change):
         position, color = gbuffer()
         color = self.wind.copy()
@@ -133,6 +144,7 @@ class Score(unittest.TestCase):
         vk(self.root / "vk", position, color)
         return self.run_score()
 
+    # Rejects missing, disabled, unrequested, or control-run Vulkan switches and logs without the required test-switch inventory.
     def test_test_switches_must_be_the_controls(self):
         vk_run = self.root / "vk"
         for found, message in (({}, "OGSR_VK_NO_GRASS is not set"),
@@ -151,6 +163,7 @@ class Score(unittest.TestCase):
         self.assertEqual(self.run_score()[0], 2)
         self.assertIn("does not list the test switches", self.stderr)
 
+    # Allows late-bone activity at frame 999 but refuses it at scored frame 250 or without an armed watch.
     def test_late_bone_calc_on_a_scored_frame_is_refused(self):
         for name in ("still", "vk"):
             path = self.root / name / "game.log"
@@ -165,6 +178,7 @@ class Score(unittest.TestCase):
             self.assertIn("no late bone watch", self.stderr)
             path.write_text(kept)
 
+    # Requires the grass run to change eight tree pixels and fails when it matches the still run or is omitted.
     def test_grass_run_must_differ_from_the_still_run(self):
         self.assertEqual(self.run_score()[1]["frames"]["250"]["grass_pixels"], H)
         self.assertEqual(self.run_score(drop="--grass-on")[0], 2)
@@ -174,12 +188,14 @@ class Score(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("grass run differs", report["failures"][0])
 
+    # Pins the approved V3 approver, 1%/1%/3% bad ratios, and 20,000-pixel minima for opaque/unlit/trees.
     def test_approved_limits(self):
         limits = json.loads(Path(s.__file__).with_name("v3_r4_limits.json").read_text())
         self.assertEqual(limits["approver"], "Vulkan lead (Claude Opus 5.6)")
         self.assertEqual(limits["max_bad_ratio"], {"opaque": 0.01, "unlit": 0.01, "trees": 0.03})
         self.assertEqual(limits["min_class_pixels"], {"trees": 20000, "opaque": 20000, "unlit": 20000})
 
+    # Expects sky/trees/unlit/opaque counts 4/8/4/16 and equal 0.5 planted-fault values on the matching fixture.
     def test_classes_pass_and_planted_fault(self):
         code, report = self.run_score()
         self.assertEqual(code, 0, report or self.stderr)
@@ -187,6 +203,7 @@ class Score(unittest.TestCase):
         self.assertEqual({k: v["pixels"] for k, v in classes.items()}, {"sky": 4, "trees": 8, "unlit": 4, "opaque": 16})
         self.assertEqual(report["planted"], {"r4": 0.5, "vk": 0.5})
 
+    # Revision 2 fails a still-colored Vulkan run with 0.5 tree error and a negative 0.5 planted-fault delta.
     def test_still_vulkan_fails_revision_2(self):
         position, color = gbuffer()
         vk(self.root / "vk", position, color)
@@ -195,6 +212,7 @@ class Score(unittest.TestCase):
         self.assertEqual(report["failures"], ["frame 250 Vulkan trees: 0.50000",
                                               "planted fault (vk): tree pixels only -0.50000 worse"])
 
+    # Revision 2 passes the wind run even though the still-based revision-1 comparison exceeds the tree limit and lacks the planted increase.
     def test_wind_vulkan_fails_revision_1(self):
         code, report = self.run_score()
         self.assertEqual(code, 0, report or self.stderr)
@@ -203,12 +221,14 @@ class Score(unittest.TestCase):
         self.assertLess(entry["vk_wind"]["trees"]["bad_ratio"] - entry["vk_still"]["trees"]["bad_ratio"],
                         self.limits["planted_min_increase"])  # revision 1's planted fault
 
+    # Fails R4-only scoring when wind-b reverts to still colors, producing a 0.5 frame-250 tree ratio.
     def test_wind_repeat_is_gated(self):
         position, color = gbuffer()
         r4(self.root / "wind-b", position, color)
         code, report = self.run_score("--r4-only")
         self.assertEqual((code, report["failures"]), (1, ["frame 250 R4 wind repeat trees: 0.50000"]))
 
+    # Refuses changed or missing frame-250 wind vectors and any still-wind shade marker in repeated runs.
     def test_wind_values_must_match(self):
         for name in ("vk", "wind", "wind-b"):
             path = self.root / name / "game.log"
@@ -226,7 +246,9 @@ class Score(unittest.TestCase):
             self.assertIn("ran with -r4_still_wind", self.stderr)
             path.write_text(kept)
 
+    # Plants one opaque pixel for albedo, alpha, depth, normal, hemisphere, or material and requires bad=1 with criterion ratio 1/16.
     def test_each_criterion_counts(self):
+        # Returns a Vulkan mutation that sets one position channel at pixel (0,3) to the supplied value.
         def pixel(channel, value):
             return lambda position, color: position.__setitem__((0, 3, channel), value)
 
@@ -246,6 +268,7 @@ class Score(unittest.TestCase):
                 opaque = report["frames"]["250"]["vk_wind"]["opaque"]
                 self.assertEqual((code, opaque["bad"], opaque[criterion]), (1, 1, 1 / 16))
 
+    # Counts one bad opaque pixel when geometry depth is zero in column 3 or nonzero in sky column 7 on only one side.
     def test_geometry_on_one_side_is_bad_in_a_gated_class(self):
         for column, depth in ((3, 0), (7, 10)):
             with self.subTest(column=column):
@@ -253,6 +276,7 @@ class Score(unittest.TestCase):
                 opaque = report["frames"]["250"]["vk_wind"]["opaque"]
                 self.assertEqual((code, opaque["bad"], opaque["coverage"] > 0), (1, 1, True))
 
+    # Treats NaN or infinity in position channels 0–2 as bad on either geometry or sky, including matching R4 repeats.
     def test_non_finite_depth_or_normal_is_bad_on_either_side(self):
         for channel in (0, 1, 2):
             for value in (np.nan, np.inf):
@@ -268,6 +292,7 @@ class Score(unittest.TestCase):
         code, report = self.run_score()
         self.assertEqual((code, report["frames"]["250"]["r4_repeat"]["opaque"]["bad"]), (1, 1))
 
+    # Raises unlit minimum to 100 and removes wind differences, yielding exactly two R4-only failures for class size and missed planted fault.
     def test_minimum_pixels_and_missed_planted_fault(self):
         self.limits["min_class_pixels"]["unlit"] = 100
         s.LIMITS.write_text(json.dumps(self.limits))
@@ -278,6 +303,7 @@ class Score(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertEqual(len(report["failures"]), 2, report["failures"])
 
+    # Ignores deliberately different Vulkan albedo in R4-only mode and omits vk_still from the frame report.
     def test_r4_only_does_not_score_vulkan_colour(self):
         position, color = gbuffer(albedo=200)
         vk(self.root / "vk", position, color)
@@ -285,6 +311,7 @@ class Score(unittest.TestCase):
         self.assertEqual(code, 0, report or self.stderr)
         self.assertNotIn("vk_still", report["frames"]["250"])
 
+    # Checks missing required runs, a moved view-projection, truncated position data, TAA, and a mismatched LTX are refused.
     def test_refusals(self):
         position, color = gbuffer()
         for flag in ("--still", "--still-b", "--wind", "--wind-b", "--sunless", "--vk"):

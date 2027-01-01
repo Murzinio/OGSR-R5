@@ -8,6 +8,7 @@ from opaque_ledger import digest
 import twin
 
 
+# Verifies the seven archived twin runs against ledger hashes and checks normal cascades plus all six deliberate F64 shadow faults.
 def audit(archive):
     with (ROOT / 'docs/renderer/evidence/2026-12-12-twin.csv').open(encoding='utf-8-sig') as file:
         rows = list(csv.DictReader(file))

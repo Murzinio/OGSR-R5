@@ -30,6 +30,7 @@ PINS = {"accum_base_sha256": "aa", "accum_base_fixed_sha256": "bb",
 HELPER_TEXT = "helper"
 
 
+# Builds accum_base and three shadow-blob hash entries using shipped or corrected pins and uppercase blob hashes.
 def shader_entries(fixed):
     mark = "_fixed" if fixed else ""
     out = [{"Path": "D:\\p\\gamedata\\shaders\\r3\\accum_base.ps", "Hash": PINS[f"accum_base{mark}_sha256"]}]
@@ -37,13 +38,16 @@ def shader_entries(fixed):
                   for n, h in PINS[f"shadow_blob{mark}_sha256"].items()]
 
 
+# Replaces a run’s accum/shadow hash entries with the shipped or corrected shader set.
 def set_entries(run, fixed):
     path = run / "hashes.json"
     kept = [e for e in json.loads(path.read_text()) if "accum" not in e["Path"]]
     path.write_text(json.dumps(kept + shader_entries(fixed)))
 
 
+# Tests corrected-weapon scoring against fixed and shipped R4 references on the two synthetic corrected frames.
 class R4Fixed(rules.Rules):
+    # Patches corrected day frames, builds and seals r4-fixed, darkens shipped weapon rows, and installs shader/helper pins.
     def setUp(self):
         super().setUp()
         for target, name, value in ((s, "CORRECTED_VIEW", "day"), (s, "CORRECTED_FRAMES", CORRECTED),
@@ -81,6 +85,7 @@ class R4Fixed(rules.Rules):
         with patch.object(v6_seal, "write", lambda r, l=None, **_: write(r, l, helpers=[self.helper])):
             ORIGINAL_SEAL(run, launcher, after_the_fact)
 
+    # Rewrites selected rows in an R4 run’s float dump stages for the corrected frames.
     def dump(self, run, rows, value, frames=CORRECTED, stages=FLOAT_STAGES):
         for frame in frames:
             for stage in stages:
@@ -89,10 +94,12 @@ class R4Fixed(rules.Rules):
                 data[rows] = value
                 path.write_bytes(data.tobytes())
 
+    # Applies the same row/value mutation to vk, vk-b, and shared capture files.
     def vulkan(self, rows, value, frames=CORRECTED, file="main.scene.encoded.raw"):
         for run in ("vk", "vk-b", "shared"):
             self.change(run, file, rows, value, frames)
 
+    # Adds the sealed r4-fixed run to day blind records unless the caller supplies a replacement runs map.
     def blind_record(self, scored="day", **change):
         path = Path(super().blind_record(scored, **change))
         if scored == "day" and "runs" not in change:
@@ -102,9 +109,11 @@ class R4Fixed(rules.Rules):
             path.write_text(json.dumps(record))
         return str(path)
 
+    # Invokes scoring with --r4-fixed and any additional arguments.
     def fixed(self, *extra):
         return self.score("--r4-fixed", str(self.root / FIXED), *extra)
 
+    # Reports AS-SHIPPED FAIL with 0.25 weapon bad ratio on both corrected frames while corrected-reference Vulkan weapon error stays zero.
     def test_passes_and_states_the_score_as_shipped(self):
         report = self.passes(self.fixed)
         got = report["r4_as_shipped"]
@@ -117,11 +126,13 @@ class R4Fixed(rules.Rules):
         self.assertEqual(report["r4_with_one_corrected_line"]["frames"], CORRECTED)
         self.assertEqual(report["frames"][str(CORRECTED[0])]["vk"]["encoded"]["weapon"]["bad_ratio"], 0)
 
+    # Fails the corrected-frame weapon gate when 16 of 512 weapon pixels change in Vulkan.
     def test_three_percent_on_the_weapon_still_fails(self):
         self.vulkan(THREE_PERCENT, 0.7)
         report = self.failed(f"frame {CORRECTED[0]} Vulkan encoded weapon", self.fixed)
         self.assertEqual(report["status"], "gate_failed")
 
+    # Matches fixed and Vulkan opaque pixels to show the guard rejects non-weapon differences; disabling it exposes the ordinary opaque gate.
     def test_outside_the_weapon_the_reference_stays_r4_as_shipped(self):
         frame = CORRECTED[0]
         self.vulkan(OPAQUE, 0.7, [frame])
@@ -130,6 +141,7 @@ class R4Fixed(rules.Rules):
         with patch.object(s, "corrected_guard", lambda *args: None):
             self.failed(f"frame {frame} Vulkan encoded opaque", self.fixed)
 
+    # Requires blend_linear detection against shipped R4 as well as corrected R4 when the fault touches darkened weapon pixels.
     def test_the_fault_must_be_found_against_both(self):
         # The planted fault only on the pixels R4 as shipped darkens: found against the corrected line only.
         self.change("shared", "main.scene.encoded.raw", np.s_[48:50], 0.5, CORRECTED)
@@ -140,6 +152,7 @@ class R4Fixed(rules.Rules):
         self.assertEqual(got["against_r4_as_shipped"]["good_to_bad"], 0)
         self.assertFalse([f for f in report["failures"] if "against R4 with one corrected line" in f])
 
+    # Refuses a corrected run whose frame-1200 g-buffer depth changes one weapon pixel’s mask.
     def test_weapon_masks_must_be_equal(self):
         path = self.root / FIXED / "dump" / f"f{CORRECTED[0]}_gbuffer_depth.raw"
         data = np.frombuffer(path.read_bytes(), "<u4").reshape(base.N, base.N).copy()
@@ -147,6 +160,7 @@ class R4Fixed(rules.Rules):
         path.write_bytes(data.tobytes())
         self.refused("weapon mask of r4-fixed differs", self.fixed)
 
+    # Requires --r4-fixed and limits corrected_weapon_frames to the signed day pair, rejecting subsets, extra frames, or other views.
     def test_the_run_is_required_and_only_where_signed(self):
         self.refused("needs --r4-fixed", self.score)
         limits = json.loads(s.LIMITS.read_text())
@@ -159,13 +173,16 @@ class R4Fixed(rules.Rules):
         s.LIMITS.write_text(json.dumps(limits))
         self.refused("corrected_weapon_frames may only be", self.fixed)
 
+    # Refuses corrected scoring when day has no corrected_weapon_frames entry.
     def test_no_key_no_run(self):
         limits = json.loads(s.LIMITS.read_text())
         limits["viewpoints"]["day"].pop("corrected_weapon_frames")
         s.LIMITS.write_text(json.dumps(limits))
         self.refused("correct no weapon frame", self.fixed)
 
+    # Requires the day blind record to contain r4-fixed before corrected scoring can read it.
     def test_the_blind_record_holds_the_run(self):
+        # Builds blind scoring arguments after removing r4-fixed from the day runs map.
         def without():
             path = Path(self.blind_record())
             record = json.loads(path.read_text())
@@ -177,6 +194,7 @@ class R4Fixed(rules.Rules):
                                   faults=(), control=False, viewpoint="day")
         self.refused("blind record day: want the runs", without)
 
+    # Refuses shipped pins on r4-fixed and corrected pins on r4-a or Vulkan, enforcing role-specific shader hashes.
     def test_each_role_has_its_shader(self):
         for name, fixed, word in ((FIXED, False, "r4-fixed: /gamedata/shaders/r3/accum_base.ps is not the pinned"),
                                   ("r4-a", True, "is not the pinned shipped one"),
@@ -187,6 +205,7 @@ class R4Fixed(rules.Rules):
                 self.refused(word, self.fixed)
                 (self.root / name / "hashes.json").write_text(old)
 
+    # Refuses a zero launcher hash for the seal helper before corrected scoring.
     def test_the_helper_is_pinned(self):
         limits = json.loads(s.LIMITS.read_text())
         limits["launcher_sha256"][v6_seal.HELPER] = "0"
@@ -206,12 +225,14 @@ class Guard(unittest.TestCase):
     LIMITS = {"weapon": {"max_depth": 0.02}, "bad_pixel": {"rgb_255": 6},
               "exposure": {"r4_repeat_max_relative": 0.002}}
 
+    # Creates an 8×8 temporary guard fixture with weapon rows 0–1 and outside pixel (5,3).
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)
         self.stages = list(s.STAGES)
 
+    # Builds depth/position/exposure plus every scorer stage in 8-bit output/presented or half-float form.
     def planes(self):
         n = self.N
         depth = np.full((n, n), 0xFFFFFF // 2, "<u4")
@@ -244,25 +265,31 @@ class Guard(unittest.TestCase):
         weapon = s.r4_depth(runs["r4-a"], records["r4-a"], frame) <= 0.02
         s.corrected_guard(runs, records, frame, self.stages, weapon, frame == 995, self.LIMITS)
 
+    # Asserts corrected_guard raises s.Bad matching word for the supplied mutation.
     def refused(self, word, *args, **kwargs):
         with self.assertRaisesRegex(s.Bad, word):
             self.guard(*args, **kwargs)
 
+    # Returns the stage/role key used by scorer manifests for a named stage.
     def stage(self, name):
         return s.STAGES[name][:2]
 
+    # Accepts identical shipped and fixed planes at both uncorrected frame 800 and corrected frame 995.
     def test_equal_runs_pass(self):
         self.guard(800)
         self.guard(995)
 
+    # At corrected frame 995, rejects an outside-weapon encoded delta of 0.51/255 and accepts 0.49/255.
     def test_a_encoded_over_the_bound_at_a_corrected_frame(self):
         self.refused("pixels of encoded outside the bound", 995, self.stage("encoded"), value=0.51 / 255)
         self.guard(995, self.stage("encoded"), value=0.49 / 255)
 
+    # Requires exact encoded equality at frame 800 for both outside and weapon pixels, even for a 0.01/255 delta.
     def test_b_encoded_not_exact_at_another_frame(self):
         self.refused("encoded are not exact", 800, self.stage("encoded"), value=0.01 / 255)
         self.refused("encoded are not exact", 800, self.stage("encoded"), at=self.WEAPON_AT, value=0.01 / 255)
 
+    # At output/presented, rejects a two-level change at frames 800/995 but allows one; at corrected-frame toned/combined, enforces the 1/255 bound.
     def test_c_late_stage_two_levels(self):
         for stage in ("output", "presented"):
             for frame in (800, 995):
@@ -272,6 +299,7 @@ class Guard(unittest.TestCase):
             self.refused(f"pixels of {stage}", 995, self.stage(stage), value=1.002 / 255)
             self.guard(995, self.stage(stage), value=0.999 / 255)
 
+    # Rejects frame-800 fixed exposure 1.0021/0.9979 and accepts 1.0019/0.9981 around the 0.002 relative bound.
     def test_d_exposure(self):
         key = ("pre_tonemap", "exposure")
         for value in (1.0021, 0.9979):
@@ -279,15 +307,19 @@ class Guard(unittest.TestCase):
         for value in (1.0019, 0.9981):
             self.guard(800, key, value=value)
 
+    # Refuses a corrected-frame depth change that alters the fixed run’s weapon mask.
     def test_e_weapon_mask(self):
         self.refused("weapon mask of r4-fixed differs", 995, ("gbuffer", "depth"), value=1000)
 
+    # Refuses any corrected-frame g-buffer depth change, even one integer step.
     def test_f_depth(self):
         self.refused("gbuffer depth", 995, ("gbuffer", "depth"), value=0xFFFFFF // 2 + 1)
 
+    # Refuses a corrected-frame g-buffer position change from 5 to 5.01.
     def test_g_position(self):
         self.refused("gbuffer position", 995, ("gbuffer", "position"), value=5.01)
 
+    # Allows large encoded/output changes at weapon pixel (0,3) only on corrected frame 995, not frame 800.
     def test_the_weapon_is_free_only_at_a_corrected_frame(self):
         for stage, value in (("encoded", 1.0), ("output", 200)):
             self.guard(995, self.stage(stage), at=self.WEAPON_AT, value=value)
@@ -298,6 +330,7 @@ class Guard(unittest.TestCase):
 class Shaders(unittest.TestCase):
     """check_run.py, as the launcher runs it on each run."""
 
+    # Creates temporary role-check limits with corrected shots frames 995/1005 and an uncorrected lamp view.
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
@@ -305,13 +338,16 @@ class Shaders(unittest.TestCase):
         self.limits = {"r4_fixed": PINS, "viewpoints": {"shots": {"corrected_weapon_frames": [995, 1005]},
                                                         "lamp": {}}}
 
+    # Writes the supplied shader hash entries to the temporary run’s hashes.json.
     def entries(self, entries):
         (self.run_dir / "hashes.json").write_text(json.dumps(entries))
 
+    # Asserts check_role raises check_run.Refused matching word for a view and role.
     def refused(self, word, view, role):
         with self.assertRaisesRegex(check_run.Refused, word):
             check_run.check_role(self.run_dir, self.limits, view, role)
 
+    # Accepts corrected pins only for r4-fixed and shipped pins only for r4-a in shots.
     def test_fixed_and_shipped(self):
         self.entries(shader_entries(True))
         check_run.check_role(self.run_dir, self.limits, "shots", FIXED)
@@ -320,12 +356,14 @@ class Shaders(unittest.TestCase):
         check_run.check_role(self.run_dir, self.limits, "shots", "r4-a")
         self.refused("corrected", "shots", FIXED)
 
+    # Refuses r4-fixed in lamp both without and with corrected_weapon_frames because the role is shots-only.
     def test_fixed_is_a_shots_role(self):
         self.entries(shader_entries(True))
         self.refused("exists only for shots", "lamp", FIXED)
         self.limits["viewpoints"]["lamp"]["corrected_weapon_frames"] = [995, 1005]
         self.refused("exists only for shots", "lamp", FIXED)
 
+    # Requires each accum/shadow shader entry exactly once, rejecting all four single omissions and one duplicate.
     def test_every_entry_once(self):
         for i in range(4):
             entries = shader_entries(False)
@@ -335,6 +373,7 @@ class Shaders(unittest.TestCase):
         self.entries(shader_entries(False) + shader_entries(False)[:1])
         self.refused("has 2 entries", "shots", "r4-a")
 
+    # Requires corrected shadow pins to exist and corrected accum_base hash to differ from shipped.
     def test_pins_must_exist_and_differ(self):
         self.entries(shader_entries(False))
         self.limits["r4_fixed"] = {**PINS, "shadow_blob_fixed_sha256": {}}
@@ -347,15 +386,18 @@ class Summary(unittest.TestCase):
     """v6_freeze.py summary: a missing score against R4 as shipped is an error."""
     LIMITS = {"stages": ["encoded"], "viewpoints": {"shots": {"corrected_weapon_frames": [995, 1005]}, "day": {}}}
 
+    # Builds a shots report with AS-SHIPPED FAIL and 0.0276 weapon bad ratio at frames 995 and 1005.
     def report(self):
         row = {"encoded": {"verdict": "AS-SHIPPED FAIL", "weapon_bad_ratio": 0.0276}}
         return {"viewpoint": "shots", "r4_as_shipped": {"verdict": "AS-SHIPPED FAIL",
                                                         "frames": {"995": row, "1005": dict(row)}}}
 
+    # Carries the shots AS-SHIPPED FAIL verdict into the freeze summary beside a day report lacking that section.
     def test_stated_beside_the_result(self):
         got = v6_freeze.as_shipped([self.report(), {"viewpoint": "day"}], self.LIMITS)
         self.assertEqual(got["r4_as_shipped"]["shots"]["verdict"], "AS-SHIPPED FAIL")
 
+    # Raises missing-or-incomplete for an absent as-shipped section, frame, stage, or verdict.
     def test_missing_is_an_error(self):
         for change in (lambda r: r.pop("r4_as_shipped"), lambda r: r["r4_as_shipped"]["frames"].pop("995"),
                        lambda r: r["r4_as_shipped"]["frames"]["1005"].pop("encoded"),

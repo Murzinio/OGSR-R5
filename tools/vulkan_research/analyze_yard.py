@@ -6,7 +6,9 @@ from pathlib import Path
 import numpy as np
 
 
+# Validates repeat stability, inset bounds/alpha, and camera discrimination across main, PiP, repeat, and moved yard captures.
 def analyze(folder):
+    # Loads one 1280×720 BGRA yard capture from the supplied folder.
     def read(name):
         return np.fromfile(folder / (name + ".bgra"), np.uint8).reshape(720, 1280, 4)
     main, pip, repeat, moved = map(read, ("main", "pip", "repeat", "moved"))
@@ -23,6 +25,7 @@ def analyze(folder):
     inner = pip[13:364, 643:1267, :3].astype(float)
     yy = ((np.arange(351) + .5) * 720 / 351).astype(int)
     xx = ((np.arange(624) + .5) * 1280 / 624).astype(int)
+    # Measures mean absolute RGB error after mapping inset pixel centers to nearest full-frame centers.
     def distance(image):
         return float(np.abs(inner - image[yy[:, None], xx, :3]).mean())
     if not distance(moved) < distance(main) or len(np.unique(inner.reshape(-1, 3), axis=0)) < 32:
@@ -31,6 +34,7 @@ def analyze(folder):
                 mean_absolute_rgb_120=distance(moved), mean_absolute_rgb_0=distance(main))
 
 
+# Verifies pinned R4/R5 reference runs and log hashes, then compares the moved Vulkan capture with each RGBA reference.
 def cross_api(folder, reference):
     vk = np.fromfile(folder / "moved.bgra", np.uint8).reshape(720, 1280, 4)[:, :, [2, 1, 0, 3]]
     result = {}

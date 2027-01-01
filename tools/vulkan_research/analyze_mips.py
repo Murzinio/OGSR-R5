@@ -4,7 +4,9 @@ from pathlib import Path
 import numpy as np
 
 
+# Checks mip-ID tags inside stencil coverage across implicit, coarse, and level cases and reports ref/Vk channel deltas.
 def check(folder):
+    # Loads one 2560×1440 byte RGBA image from a case and role within the probe folder.
     def load(case, target, suffix):
         return np.fromfile(folder / case / f"{target}.{suffix}", dtype="u1").reshape(1440, 2560, 4)
 

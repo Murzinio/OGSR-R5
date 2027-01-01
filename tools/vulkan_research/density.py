@@ -5,6 +5,7 @@ import statistics
 import sys
 from pathlib import Path
 
+# Validates complete positive timing series and checks that the last all-block p95 capacities within 2000 µs are direct 32 and counted 8/64.
 def summarize(path, split):
     with path.open() as stream:
         rows = list(csv.DictReader(stream))

@@ -35,22 +35,27 @@ def planes():
     return depth, position, ids, colour
 
 
+# Builds the 64×64 byte presented frame with a two-row, eight-column white UI block at rows 60–61.
 def presented():
     out = np.full((N, N, 4), 128, "u1")
     out[60:62, 40:48] = 255  # UI
     return out
 
 
+# Writes an array as raw bytes after creating its parent directory.
 def put(path, array):
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_bytes(array.tobytes())
 
 
+# Creates one generation-1 presented log line per serial from zero to count−1.
 def presented_lines(count):
     return [f"x R5VK world presented generation=1 serial={i}" for i in range(count)]
 
 
+# Tests each V5 scoring gate independently on synthetic 64×64 runs at frames 800 and 1769.
 class Score(unittest.TestCase):
+    # Builds approved temporary limits, matching R4/Vulkan/control runs, and planted blend_linear/exposure_110 faults with one-pixel class minima.
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
@@ -78,12 +83,14 @@ class Score(unittest.TestCase):
         self.change("blend_linear", "main.scene.encoded.raw", slice(48, 56))
         self.change("exposure_110", "main.display.toned.raw", slice(48, 56))
 
+    # Writes exe/replay/LTX/save/script hashes and an optional renderer module hash for a run.
     def hashes(self, run, module=None):
         hashes = [{"Path": f"x.{k}", "Hash": k} for k in ("exe", "imr", "ltx", "sav", "script")]
         if module:
             hashes.append({"Path": "renderer_r5_vk.dll", "Hash": module})
         (run / "hashes.json").write_text(json.dumps(hashes))
 
+    # Creates shared run metadata and per-frame wind, draw, lens, lighting, weather, replay, command-line, validation, and presentation logs.
     def common(self, name, switches=None, module=None, frames=FRAMES):
         run = self.root / name
         run.mkdir(exist_ok=True)
@@ -110,6 +117,7 @@ class Score(unittest.TestCase):
         (run / "game.log").write_text("\n".join(lines) + "\n")
         return run
 
+    # Builds R4 dump planes and manifests for each frame, with nograss depth and sunless color variants plus a 16-pixel effects patch.
     def r4(self, name, frames=FRAMES):
         run = self.common(name, frames=frames)
         depth, position, _, colour = planes()
@@ -123,6 +131,7 @@ class Score(unittest.TestCase):
         before[48:50, :8] = 0.2  # effects: 16 px of opaque
         rows = []
         for frame in frames:
+            # Writes one named dump plane and appends its frame/stage/role, format, dimensions, and identity matrix to the manifest.
             def add(stage, role, form, array):
                 file = f"f{frame}_{stage}_{role}.raw"
                 put(run / "dump" / file, array)
@@ -141,6 +150,7 @@ class Score(unittest.TestCase):
             add("pre_present", "base_color", "r8g8b8a8_unorm", presented())
         (run / "dump" / "manifest.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows))
 
+    # Builds Vulkan captures with world-capture switches, late-bone/capture logs, matrices, lights, G-buffer, scene, output, and presented planes.
     def vk(self, name, switches=None, module=RELEASE, frames=FRAMES):
         run = self.common(name, {"OGSR_VK_WORLD_CAPTURE": "c", **(switches or {})}, module, frames)
         with (run / "game.log").open("a") as log:
@@ -163,6 +173,7 @@ class Score(unittest.TestCase):
             put(folder / "main.display.output.raw", np.full((N, N, 4), 128, "u1"))
             put(folder / "main.display.presented.raw", presented())  # grey: BGRA equals RGBA
 
+    # Rewrites selected half-float rows in a Vulkan capture file to value for the chosen frames.
     def change(self, run, file, rows, value=0.7, frames=FRAMES):
         for frame in frames:
             path = self.root / run / "m" / f"f{frame}" / file
@@ -170,6 +181,7 @@ class Score(unittest.TestCase):
             data[rows] = value
             path.write_bytes(data.tobytes())
 
+    # Adjusts replay completion and presented serial lines in every log to the selected viewpoint’s frame count.
     def normalise(self, viewpoint):
         # The fixtures are written with the stock replay's length; give them the scored viewpoint's.
         for log in self.root.glob("*/game.log"):
@@ -181,6 +193,7 @@ class Score(unittest.TestCase):
                 text += presented_lines(count)
             log.write_text("\n".join(text) + "\n")
 
+    # Normalizes logs, invokes V5 scoring with selectable viewpoint/control/fault runs, and returns the exit code with JSON or stderr.
     def run_score(self, *extra, faults=FAULTS, viewpoint="stock", control=True):
         self.normalise(viewpoint)
         args = ["--viewpoint", viewpoint]
@@ -196,12 +209,14 @@ class Score(unittest.TestCase):
             code = s.main(args + list(extra))
         return code, json.loads(out.getvalue()) if out.getvalue() else err.getvalue()
 
+    # Asserts scoring exits 1 with a failure containing word and returns the report.
     def failed(self, word, **how):
         code, report = self.run_score(**how)
         self.assertEqual(code, 1, report)
         self.assertTrue(any(word in f for f in report["failures"]), report["failures"])
         return report
 
+    # Passes the matching fixture and requires class totals of 1024 grass/weapon/unlit and 2048 trees across two frames.
     def test_match_passes_with_every_class(self):
         code, report = self.run_score()
         self.assertEqual(code, 0, report["failures"] if code == 1 else report)
@@ -210,10 +225,12 @@ class Score(unittest.TestCase):
         self.assertEqual(report["class_pixels"]["unlit"], 2 * 8 * N)
         self.assertEqual(report["class_pixels"]["trees"], 2 * 16 * N)
 
+    # Returns incomplete exit 3 naming exposure_110 when only blend_linear is supplied.
     def test_missing_fault_run_is_incomplete(self):
         code, report = self.run_score(faults=("blend_linear",))
         self.assertEqual((code, report["not_run"]), (3, ["exposure_110"]))
 
+    # Plants the same opaque change in encoded and combined planes and requires each stage’s Vulkan gate to fail independently.
     def test_each_stage_is_gated(self):
         for file, stage in (("main.scene.encoded.raw", "encoded"), ("main.display.combined.raw", "combined")):
             self.setUp()
@@ -221,11 +238,13 @@ class Score(unittest.TestCase):
                 self.change(run, file, slice(48, 56))
             self.failed(f"Vulkan {stage} opaque")
 
+    # Fails the encoded sky gate after changing rows 0–15 in both Vulkan runs.
     def test_sky_is_gated(self):
         for run in ("vk", "vk-b"):
             self.change(run, "main.scene.encoded.raw", slice(0, 16))
         self.failed("Vulkan encoded sky")
 
+    # Fails weapon coverage when eight columns of weapon rows use depth 0.9 instead of 0.01 in both frames.
     def test_weapon_coverage(self):
         for run in ("vk", "vk-b"):
             for frame in FRAMES:
@@ -235,29 +254,35 @@ class Score(unittest.TestCase):
                 path.write_bytes(depth.tobytes())
         self.failed("weapon coverage")
 
+    # Fails the exposure gate when both Vulkan runs report 1.02 at frame 800 instead of 1.0.
     def test_exposure(self):
         for run in ("vk", "vk-b"):
             put(self.root / run / "m" / "f800" / "main.exposure.raw", np.array([1.02], "<f4"))
         self.failed("exposure 1.0")
 
+    # Rejects a blend_linear fault whose planted pixels remain 0.5 because it produces no detectable change.
     def test_fault_that_changes_nothing_is_not_detected(self):
         self.change("blend_linear", "main.scene.encoded.raw", slice(48, 56), 0.5)
         self.failed("fault blend_linear not detected")
 
+    # Rejects an exposure_110 fault planted in encoded color because it appears before the required toned stage.
     def test_fault_that_shows_before_its_stage_fails(self):
         self.change("exposure_110", "main.scene.encoded.raw", slice(48, 56))
         self.failed("before toned")
 
+    # Fails repeat validation after a 0.501 one-row change in vk-b’s encoded plane.
     def test_vulkan_repeat(self):
         self.change("vk-b", "main.scene.encoded.raw", slice(0, 1), 0.501)
         self.failed("Vulkan repeat differs")
 
+    # Blocks Vulkan scoring when r4-b’s frame-800 pre-tonemap plane is replaced with 0.7.
     def test_r4_repeat_blocks_the_vulkan_score(self):
         path = self.root / "r4-b" / "dump" / "f800_pre_tonemap_scene_color.raw"
         path.write_bytes(np.full((N, N, 4), 0.7, "<f2").tobytes())
         report = self.failed("R4 repeat encoded")
         self.assertFalse(report["vulkan_scored"])
 
+    # Refuses dropped_sections=0x180 with exit 2 because every captured section must be present.
     def test_dropped_section_is_refused(self):
         log = self.root / "vk" / "game.log"
         log.write_text(log.read_text().replace("dropped_sections=0x0", "dropped_sections=0x180"))
@@ -265,6 +290,7 @@ class Score(unittest.TestCase):
         self.assertEqual(code, 2)
         self.assertIn("every section", message)
 
+    # Refuses proposed limits with exit 2 and a not-approved diagnostic.
     def test_unapproved_limits_are_refused(self):
         limits = json.loads(s.LIMITS.read_text())
         limits["status"] = "proposed"
@@ -273,6 +299,7 @@ class Score(unittest.TestCase):
         self.assertEqual(code, 2)
         self.assertIn("not approved", message)
 
+    # Applies the same capture mutation to vk, vk-b, and control for the selected rows, value, and frames.
     def both(self, file, rows, value=0.7, frames=FRAMES):
         for run in ("vk", "vk-b", "control"):
             self.change(run, file, rows, value, frames)
@@ -285,6 +312,7 @@ class Score(unittest.TestCase):
         self.assertEqual(code, 2, text)
         self.assertIn("vk: the log says", text)
 
+    # Rebuilds all runs at frame 490 and configures the fire box with a 16-pixel fire_effects minimum and no faults.
     def fire(self):
         for name in ("r4-a", "r4-b", "sunless", "nograss"):
             self.r4(name, [490])
@@ -296,6 +324,7 @@ class Score(unittest.TestCase):
         s.LIMITS.write_text(json.dumps(limits))
         return {"viewpoint": "fire", "faults": ()}
 
+    # Fails the 16-pixel fire_effects class when pre-forward particles are absent while keeping the whole-frame bad ratio below 0.02.
     def test_fire_missing_particles_fails_on_the_effects_pixels(self):
         how = self.fire()
         self.assertEqual(self.run_score(**how)[0], 0)
@@ -304,11 +333,13 @@ class Score(unittest.TestCase):
         report = self.failed("Vulkan encoded fire_effects", **how)
         self.assertLess(report["frames"]["490"]["vk"]["encoded"]["frame"]["bad_ratio"], 0.02)
 
+    # Proves frame 490 still gates ordinary classes by planting a tree-row change in all Vulkan/control runs.
     def test_fire_gates_all_classes(self):
         how = self.fire()
         self.both("main.scene.encoded.raw", slice(16, 32), frames=[490])
         self.failed("Vulkan encoded trees", **how)
 
+    # Raises min_frame_gate_pixels to 100 and still fails the 16-pixel effects patch at frame 800.
     def test_effects_gated_at_any_size(self):  # 2
         limits = json.loads(s.LIMITS.read_text())
         limits["min_frame_gate_pixels"] = 100
@@ -316,6 +347,7 @@ class Score(unittest.TestCase):
         self.both("main.scene.encoded.raw", (slice(48, 50), slice(0, 8)), 0.2)
         self.failed("frame 800 Vulkan encoded effects")
 
+    # Suppresses the per-frame opaque gate with a million-pixel threshold but catches the same change in the all-frame pool.
     def test_pooled_gate_catches_small_classes(self):  # 4
         limits = json.loads(s.LIMITS.read_text())
         limits["min_frame_gate_pixels"] = 10 ** 6
@@ -324,6 +356,7 @@ class Score(unittest.TestCase):
         report = self.failed("all frames vk encoded opaque")
         self.assertFalse(any(f.startswith("frame 800 Vulkan encoded opaque") for f in report["failures"]))
 
+    # Refuses wrong release/test module combinations, then verifies release-DLL reuse reporting and a missing module hash.
     def test_module_hashes(self):  # 5
         for run, module, word in (("vk", TEST, "not the frozen release"), ("vk-b", "other", "not the frozen release"),
                                   ("blend_linear", "other", "different modules"),
@@ -341,6 +374,7 @@ class Score(unittest.TestCase):
         self.hashes(self.root / "vk")
         self.assertIn("lacks the module DLL", self.run_score()[1])
 
+    # Requires the release DLL for fault-no_grass and rejects a test-DLL grassless run in check_modules.
     def test_no_grass_needs_the_release_dll(self):  # 5
         runs = {n: self.root / n for n in ("vk", "control")}
         limits = {"release_module_sha256": RELEASE}
@@ -348,12 +382,14 @@ class Score(unittest.TestCase):
         with self.assertRaisesRegex(s.Bad, "fault-no_grass: the module is not"):
             s.check_modules({**runs, "fault-no_grass": self.root / "grassless"}, limits)
 
+    # Marks a missing control incomplete and fails a control whose encoded pixel differs without a fault.
     def test_control_run(self):  # 6
         code, report = self.run_score(control=False)
         self.assertEqual((code, report["not_run"]), (3, ["control"]))
         self.change("control", "main.scene.encoded.raw", slice(0, 1), 0.501)
         self.failed("without a fault differs")
 
+    # Reports glass as not covered, fails a particles 3→2 mismatch, and refuses logs without drawcounts.
     def test_draw_counts(self):  # 7
         code, report = self.run_score()
         self.assertEqual(report["not_covered"], ["glass"])
@@ -363,6 +399,7 @@ class Score(unittest.TestCase):
         log.write_text(log.read_text().replace("drawcounts", "nocounts"))
         self.assertEqual(self.run_score()[0], 2)
 
+    # Removes the white UI block from presented planes and fails only the presented UI comparison, not output.
     def test_ui_is_compared_on_the_presented_stage(self):  # 8
         for run in ("vk", "vk-b", "control"):
             for frame in FRAMES:
@@ -370,6 +407,7 @@ class Score(unittest.TestCase):
         report = self.failed("Vulkan presented ui")
         self.assertFalse(any("output" in f for f in report["failures"]))
 
+    # Uses a screen-covering triangle at depth 0.5 to gate 7168 water pixels over two frames and detects an opaque-row change as water.
     def test_pond_water_raster(self):  # 9
         frames = [900, 1100]
         for name in ("r4-a", "r4-b", "sunless", "nograss"):
@@ -391,6 +429,7 @@ class Score(unittest.TestCase):
         code, report = self.run_score(*extra, **how)
         self.assertTrue(any("Vulkan encoded water" in f for f in report["failures"]), report["failures"])
 
+    # Checks every committed V5 viewpoint appears in both scorer source and Run-V5.ps1 with a launcher variable assignment.
     def test_every_viewpoint_of_the_limits_can_be_run_and_scored(self):
         here = Path(__file__).parent
         views = json.loads((here / "v5_r4_limits.json").read_text())["viewpoints"]
@@ -401,6 +440,7 @@ class Score(unittest.TestCase):
             self.assertIn(f"'{name}'", launcher)
             self.assertRegex(launcher, rf"(?m)(^|; )\s*{name}\s*= \"")
 
+    # Refuses a Vulkan placement-script hash that differs from every other run.
     def test_placement_script_must_be_the_same_in_every_run(self):
         path = self.root / "vk" / "hashes.json"
         path.write_text(path.read_text().replace('"script"}', '"other"}'))
@@ -408,6 +448,7 @@ class Score(unittest.TestCase):
         self.assertEqual(code, 2)
         self.assertIn("placement script", message)
 
+    # Refuses negative exit codes and missing exit.txt in both R4-b and Vulkan runs.
     def test_exit_code_is_required(self):
         for run in ("r4-b", "vk"):
             self.setUp()
@@ -418,6 +459,7 @@ class Score(unittest.TestCase):
             (self.root / run / "exit.txt").unlink()
             self.assertIn("no exit.txt", self.run_score()[1])
 
+    # Refuses an R4-b log containing a particles NOT DRAWN record.
     def test_not_drawn_is_refused(self):
         with (self.root / "r4-b" / "game.log").open("a") as log:
             log.write("x R5VK particles NOT DRAWN: 3\n")
@@ -425,6 +467,7 @@ class Score(unittest.TestCase):
         self.assertEqual(code, 2)
         self.assertIn("NOT DRAWN", message)
 
+    # Refuses the unclaimed HUD item record naming weapons\pm\wpn_pm_hud.
     def test_unclaimed_hud_item_is_refused(self):
         log = self.root / "vk" / "game.log"
         log.write_text(log.read_text() + "x R5VK collect NOT DRAWN hud_item_unclaimed weapons\\pm\\wpn_pm_hud\n")
@@ -432,6 +475,7 @@ class Score(unittest.TestCase):
         self.assertEqual(code, 2)
         self.assertIn("hud_item_unclaimed", message)
 
+    # Refuses dynamic_forward and dynamic_forward_pass NOT DRAWN records on both scored frame 800 and unscored frame 123.
     def test_dynamic_forward_not_drawn_is_refused(self):
         # The C5 guard's lines, on a scored frame and on another one.
         log = self.root / "vk" / "game.log"
@@ -444,6 +488,7 @@ class Score(unittest.TestCase):
                     self.assertEqual(code, 2, message)
                     self.assertIn(token, message)
 
+    # Ignores scope NOT DRAWN at frame 123 but refuses the same record at scored frame 800.
     def test_scope_not_drawn_only_counts_on_scored_frames(self):
         log = self.root / "vk" / "game.log"
         text = log.read_text()
@@ -452,6 +497,7 @@ class Score(unittest.TestCase):
         log.write_text(text + "x NOT DRAWN scope play=800\n")
         self.assertEqual(self.run_score()[0], 2)
 
+    # Builds eye-facing normals and one point light, requires a partial local_lit class, then fails it after changing encoded rows 16–63.
     def test_local_lit_in_the_scorer(self):  # 9
         for name in ("r4-a", "r4-b", "sunless", "nograss", "vk", "vk-b"):
             run = self.root / name
@@ -487,6 +533,7 @@ class Score(unittest.TestCase):
 class Scout(Score):
     """scout_v5.py on the same synthetic R4 runs."""
 
+    # Reports 4096 noshafts combined changes but zero output changes, 16 effects/UI pixels, and the expected volumetric/HUD/rain summaries.
     def test_scout(self):
         import scout_v5
 
@@ -512,6 +559,7 @@ class Scout(Score):
         self.assertEqual(stock["flags"], ["play 800: volumetric_lights=1", "play 1769: rain=0.5"])
 
 
+    # Splits frame-1769 emissive total 3 into world 2 and HUD 1 while frame 800 remains unknown.
     def test_hud_emissive_is_counted_apart(self):
         import scout_v5
 

@@ -4,7 +4,9 @@ from pathlib import Path
 import numpy as np
 
 
+# Validates the 128×256 gradient-cell grid and returns reference and Vulkan mip-tag tables for comparison.
 def grid(root):
+    # Loads a named 2560×1440 RGBA probe image from the grid directory using the requested dtype.
     def image(n, role, dtype="u1"):
         return np.fromfile(root / "grid" / f"{n}.{role}", dtype=dtype).reshape(1440, 2560, 4)
 

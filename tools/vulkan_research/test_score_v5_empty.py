@@ -13,32 +13,39 @@ RAW = {k: 0 if k == "glass" else 3 for k in s.KINDS}  # the fixture's R4 counts
 NOTHING = {k: 1 if k in ("particles", "transparent") else 0 for k in s.KINDS}
 
 
+# Tests measured R4 empty-entry tables and their interaction with lens exclusions.
 class Empty(base.Score):
     lines = amend.Amendment.lines
 
+    # Replaces the stock viewpoint’s per-frame raw/empty draw-count table in temporary limits.
     def table(self, value):
         limits = json.loads(s.LIMITS.read_text())
         limits["viewpoints"]["stock"]["r4_empty_entries"] = value
         s.LIMITS.write_text(json.dumps(limits))
 
+    # Installs a complete raw/empty table and adjusts Vulkan particle/transparent counts with optional overrides.
     def filled(self, **vk):
         self.table({str(f): {"raw": RAW, "empty": NOTHING} for f in base.FRAMES})
         for run in ("vk", "vk-b", "control", *base.FAULTS):
             self.lines(run, **{"particles": 2, "transparent": 2, **vk})
 
+    # Accepts Vulkan counts after measured empty R4 entries are removed from the comparison.
     def test_entries_that_draw_nothing_are_taken_out_of_r4(self):
         self.filled()
         code, report = self.run_score()
         self.assertEqual(code, 0, report["failures"] if code == 1 else report)
 
+    # Fails when Vulkan particles are one draw below the table-adjusted expectation.
     def test_vulkan_one_draw_short_fails(self):
         self.filled(particles=1)
         self.failed("draw counts of vk differ")
 
+    # Fails when Vulkan particles are one draw above the table-adjusted expectation.
     def test_vulkan_one_draw_too_many_fails(self):
         self.filled(particles=3)
         self.failed("draw counts of vk differ")
 
+    # Fails raw R4 table validation before Vulkan scoring when both R4 logs exceed the measured particle count.
     def test_raw_r4_count_that_differs_from_the_table_fails(self):
         self.filled(particles=3)
         for run in ("r4-a", "r4-b"):  # one more entry on both sides: equal after the table, not the table's lists
@@ -47,6 +54,7 @@ class Empty(base.Score):
         self.assertFalse(any("draw counts of" in f for f in report["failures"]), report["failures"])
         self.assertFalse(report["vulkan_scored"])
 
+    # Refuses double subtraction when HUD or distortion is marked both as a lens entry and an empty entry.
     def test_lens_and_empty_entries_of_one_kind_are_refused(self):
         for lens, kind in (("hud_lens", "hud"), ("distort_lens", "distortion")):
             with self.subTest(kind=kind):
@@ -58,6 +66,7 @@ class Empty(base.Score):
                 self.assertEqual(code, 2, message)
                 self.assertIn("taken out twice", message)
 
+    # Refuses missing, partial, wrongly keyed, negative, or over-empty tables with the specific validation diagnostic.
     def test_an_unfilled_or_malformed_table_is_refused(self):
         row = {"raw": RAW, "empty": NOTHING}
         full = {str(f): row for f in base.FRAMES}
@@ -73,6 +82,7 @@ class Empty(base.Score):
                 self.assertEqual(code, 2, message)
                 self.assertIn(word, message)
 
+    # Requires empty-entry tables only for pond and shots and validates any table that has already been filled.
     def test_the_committed_limits_wait_for_the_measurement(self):
         views = json.loads(Path(__file__).with_name("v5_r4_limits.json").read_text())["viewpoints"]
         self.assertEqual({n for n, v in views.items() if "r4_empty_entries" in v}, {"pond", "shots"})

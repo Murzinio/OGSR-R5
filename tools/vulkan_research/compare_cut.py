@@ -27,6 +27,7 @@ FULL = {"fire": HERE.parent / "renderer_research/level_action/cordon-hands.imr",
         "torch": HERE / "v5/torch-hold.imr", "shots": HERE / "v5/shots-v5.imr"}
 
 
+# Compares full and short R4 replays frame by frame across wind, matrices, draw counts, stage classes, pooling, and exposure limits.
 def compare_runs(view_name, full, short, limits):
     view = limits["viewpoints"][view_name]
     stages, frames = view.get("stages", limits["stages"]), view["frames"]
@@ -83,6 +84,7 @@ def compare_runs(view_name, full, short, limits):
     return failures, bad_total
 
 
+# Validates pinned executables, scripts, saves and replay lengths, then returns 0/1/3 for pass/gate failure/unchecked bad pixels and 2 for refusal.
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--viewpoint", required=True, choices=sorted(FULL))
