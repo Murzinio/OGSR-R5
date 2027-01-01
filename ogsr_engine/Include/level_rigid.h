@@ -27,8 +27,13 @@
 // ib.size(), every selected index < vertices, finite vertex data and both
 // matrices, affine row-major [3,7,11,15] = 0,0,0,1 on both matrices, and a
 // no-history draw keeps previous bitwise identical to world. No duplicate
-// (object,lifetime,model,child) tuple in a view. The only global state is the
-// count of mesh bytes hashed, read by the frame CSV.
+// (object,lifetime,model,child) tuple in a view.
+//
+// The hash, the finite vertex rule and the index scans of a mesh run once per
+// published mesh object (level_mesh_check.h); every other rule runs for every
+// draw on every call. Vulkan and -level_live_full_mesh_check check everything
+// on every call. The global state is that check cache and the count of mesh
+// bytes hashed, read by the frame CSV.
 //
 // History::resolve accepts an active stream with valid current data and
 // overwrites history and previous per draw, independently per view (pip
@@ -58,7 +63,10 @@
 #include <cstring>
 #include <memory>
 #include <string>
+#include <unordered_map>
 #include <vector>
+
+#include "level_mesh_check.h"
 
 namespace level_rigid {
 
@@ -172,22 +180,44 @@ inline uint64_t modelHash(const char* name) {
 
 namespace detail {
 
+// One pass over an immutable mesh: the whole-payload hash and the finite
+// vertex rule.
+struct MeshCheck { uint64_t hash = 0; bool finite = false; };
+
+inline MeshCheck checkMesh(const Mesh& m) {
+    MeshCheck c;
+    c.hash = level_rigid::meshHash(m);
+    for (const Vertex& v : m.vb) {
+        for (uint32_t i = 0; i < 3u; ++i) {
+            if (!std::isfinite(v.position[i]) || !std::isfinite(v.normal[i]))
+                return c;
+        }
+    }
+    c.finite = true;
+    return c;
+}
+
+// Published-mesh check cache for the validate pass.
+inline level_mesh_check::Cache<Mesh, MeshCheck>& meshCache() {
+    static level_mesh_check::Cache<Mesh, MeshCheck> cache;
+    return cache;
+}
+
 // Per-draw structural rules. The previous-matrix rules (finite, affine,
 // bitwise identity with world when history is false) only apply when
 // checkPreviousRules is set: History::resolve overwrites history and previous,
-// so its current-data check never looks at their input values.
-inline bool validDraw(const Draw& d, bool checkPreviousRules) {
+// so its current-data check never looks at their input values. The referenced
+// mesh must be non-null; the caller resolves the shared mesh check.
+inline bool validDraw(const Draw& d, bool checkPreviousRules, const MeshCheck& g) {
     if (d.object >= 65535u || d.child >= 65535u || d.bone >= 65535u)
         return false;
     if (d.lifetime == 0u)
         return false;
     if (d.model == 0ull)
         return false;
-    if (d.geometry == nullptr)
+    if (d.mesh != g.hash || !g.finite)
         return false;
     const Mesh& geometry = *d.geometry;
-    if (d.mesh != level_rigid::meshHash(geometry))
-        return false;
     if (d.vertices == 0u || geometry.vb.size() > kMaxVertices ||
         static_cast<uint64_t>(d.vertices) > static_cast<uint64_t>(geometry.vb.size()))
         return false;
@@ -196,16 +226,8 @@ inline bool validDraw(const Draw& d, bool checkPreviousRules) {
     if (static_cast<uint64_t>(d.first) + static_cast<uint64_t>(d.count) >
         static_cast<uint64_t>(geometry.ib.size()))
         return false;
-    for (uint32_t i = 0; i < d.count; ++i) {
-        if (static_cast<uint32_t>(geometry.ib[static_cast<size_t>(d.first) + i]) >= d.vertices)
-            return false;
-    }
-    for (const Vertex& v : geometry.vb) {
-        for (uint32_t i = 0; i < 3u; ++i) {
-            if (!std::isfinite(v.position[i]) || !std::isfinite(v.normal[i]))
-                return false;
-        }
-    }
+    if (!meshCache().indicesBelow(d.geometry, d.first, d.count, d.vertices))
+        return false;
     if (!finiteMatrix(d.world) || !affineMatrix(d.world))
         return false;
     if (checkPreviousRules) {
@@ -225,8 +247,17 @@ inline bool validateImpl(const Stream& s, bool checkPreviousRules) {
         return false;
     if (s.draws.size() > kMaxDraws)
         return false;
+    // This per-pass map avoids taking the cache's lock for every draw, and
+    // keeps the forced full check at once per mesh per pass.
+    std::unordered_map<const Mesh*, MeshCheck> checked;
     for (const Draw& d : s.draws) {
-        if (!validDraw(d, checkPreviousRules))
+        const Mesh* geometry = d.geometry.get();
+        if (geometry == nullptr)
+            return false;
+        auto it = checked.find(geometry);
+        if (it == checked.end())
+            it = checked.emplace(geometry, meshCache().result(d.geometry, checkMesh)).first;
+        if (!validDraw(d, checkPreviousRules, it->second))
             return false;
     }
     // No duplicate (object,lifetime,model,child) tuple in the view.

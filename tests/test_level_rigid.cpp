@@ -1,4 +1,5 @@
 #include "mini_test.h"
+#include "side.h"
 
 #include "../ogsr_engine/Include/level_rigid.h"
 
@@ -7,6 +8,7 @@
 #include <cstring>
 #include <limits>
 #include <memory>
+#include <new>
 #include <utility>
 #include <vector>
 
@@ -641,6 +643,165 @@ TEST(LevelRigid, HistoryPipViewsIndependent)
     CHECK(h.resolve(spb, true, 101));
     CHECK(spb.draws[0].history);
     CHECK(SameMatrix(spb.draws[0].previous, pa.world));
+}
+
+// --- whole-mesh checks: once per published mesh object ---
+
+// Holds the forced full check at one value for a scope and restores it.
+struct FullCheck
+{
+    const bool previous = level_mesh_check::forceFull.load();
+    explicit FullCheck(bool on) { level_mesh_check::forceFull = on; }
+    ~FullCheck() { level_mesh_check::forceFull = previous; }
+};
+
+// One draw over a caller-owned mesh, so a test can change it in place.
+Stream MutableStream(const std::shared_ptr<Mesh>& mesh)
+{
+    Draw d = MakeDraw(1, 2, "mat", 3, 4, 0, 3, 1, 1.0f, 1.0f, false);
+    d.geometry = mesh;
+    d.mesh = level_rigid::meshHash(*mesh);
+    return MakeStream(1, {d}, true);
+}
+
+std::shared_ptr<Mesh> OneTriangle()
+{
+    auto mesh = std::make_shared<Mesh>();
+    mesh->vb.resize(1);
+    FillVertex(mesh->vb[0]);
+    mesh->ib = {0, 0, 0};
+    return mesh;
+}
+
+// Bytes hashed by one call.
+template <class Call>
+uint64_t HashedBy(Call call)
+{
+    const uint64_t before = level_rigid::meshBytesHashed.load();
+    call();
+    return level_rigid::meshBytesHashed.load() - before;
+}
+
+// A published mesh is hashed once, however many draws, copies and passes use it.
+TEST(LevelRigid, MeshIsCheckedOncePerObject)
+{
+    const FullCheck cached(false);
+    const auto mesh = OneTriangle();
+    Stream s = MutableStream(mesh);
+    s.draws.push_back(s.draws[0]);
+    s.draws[1].object = 9;
+    const uint64_t bytes = sizeof(Vertex) + 3 * sizeof(uint16_t);
+    CHECK_EQ(HashedBy([&] { CHECK(level_rigid::validate(s)); }), bytes);
+    const Stream copy = s;
+    level_rigid::History history;
+    CHECK_EQ(HashedBy([&] {
+        CHECK(level_rigid::validate(s));
+        CHECK(level_rigid::validate(copy));
+        CHECK(history.resolve(s, false, 1));
+    }), 0u);
+    // Equal bytes in another object are another mesh.
+    const Stream other = MutableStream(std::make_shared<Mesh>(*mesh));
+    CHECK_EQ(HashedBy([&] { CHECK(level_rigid::validate(other)); }), bytes);
+}
+
+// A published mesh is never changed; DX12's cached check relies on that.
+TEST(LevelRigid, CachedCheckDoesNotSeeAChangeInPlace)
+{
+    const FullCheck cached(false);
+    const auto mesh = OneTriangle();
+    const Stream s = MutableStream(mesh);
+    CHECK(level_rigid::validate(s));
+    mesh->vb[0].position[0] = 5.0f;
+    CHECK(level_rigid::validate(s));
+}
+
+// With the forced full check a change in place is refused on the next call.
+TEST(LevelRigid, FullCheckRefusesAChangeInPlace)
+{
+    const FullCheck full(true);
+    const auto mesh = OneTriangle();
+    const Stream s = MutableStream(mesh);
+    CHECK(level_rigid::validate(s));
+    mesh->vb[0].position[0] = 5.0f;
+    CHECK(!level_rigid::validate(s));
+    mesh->vb[0].position[0] = 1.0f;
+    mesh->ib[0] = 1;
+    CHECK(!level_rigid::validate(s));
+}
+
+// Vulkan's rules check everything on every call.
+VK_TEST(LevelRigid, VulkanRefusesAChangeInPlaceOnTheNextCall)
+{
+    const FullCheck cached(false);
+    const auto mesh = OneTriangle();
+    const Stream s = MutableStream(mesh);
+    const uint64_t bytes = sizeof(Vertex) + 3 * sizeof(uint16_t);
+    CHECK_EQ(HashedBy([&] { CHECK(level_rigid::validate(s)); }), bytes);
+    CHECK_EQ(HashedBy([&] { CHECK(level_rigid::validate(s)); }), bytes);
+    mesh->vb[0].position[0] = 5.0f;
+    CHECK(!level_rigid::validate(s));
+}
+
+// A proved index window does not excuse another one of the same mesh.
+TEST(LevelRigid, GoodWindowDoesNotExcuseABadOne)
+{
+    const FullCheck cached(false);
+    const auto mesh = OneTriangle();
+    mesh->ib = {0, 0, 0, 0, 0, 1};
+    const Stream good = MutableStream(mesh);
+    CHECK(level_rigid::validate(good));
+    Stream bad = good;
+    bad.draws[0].first = 3;
+    CHECK(!level_rigid::validate(bad));
+    CHECK(!level_rigid::validate(bad));
+    Stream both = good;
+    both.draws.push_back(bad.draws[0]);
+    both.draws[1].object = 9;
+    CHECK(!level_rigid::validate(both));
+}
+
+// A new mesh where a checked one was is checked again.
+TEST(LevelRigid, NewMeshAtAnOldAddressIsCheckedAgain)
+{
+    const FullCheck cached(false);
+    alignas(Mesh) static unsigned char storage[sizeof(Mesh)];
+    const auto publish = [](float x) {
+        Mesh* mesh = new (storage) Mesh(*OneTriangle());
+        mesh->vb[0].position[0] = x;
+        return std::shared_ptr<Mesh>(mesh, [](Mesh* m) { m->~Mesh(); });
+    };
+    uint64_t first = 0;
+    {
+        const Stream s = MutableStream(publish(1.0f));
+        first = s.draws[0].mesh;
+        CHECK(level_rigid::validate(s));
+    }
+    Stream s = MutableStream(publish(2.0f));
+    CHECK(s.draws[0].mesh != first);
+    CHECK(level_rigid::validate(s));
+    s.draws[0].mesh = first;
+    CHECK(!level_rigid::validate(s));
+}
+
+// The per-draw rules still run after the mesh was accepted.
+TEST(LevelRigid, PerDrawRulesRefuseAfterACachedSuccess)
+{
+    const FullCheck cached(false);
+    const auto mesh = OneTriangle();
+    const Stream s = MutableStream(mesh);
+    CHECK(level_rigid::validate(s));
+    const auto refused = [&s](auto tweak) {
+        Stream bad = s;
+        tweak(bad.draws[0]);
+        return !level_rigid::validate(bad);
+    };
+    CHECK(refused([](Draw& d) { d.object = 65535u; }));
+    CHECK(refused([](Draw& d) { d.mesh += 1ull; }));
+    CHECK(refused([](Draw& d) { d.vertices = 2u; }));
+    CHECK(refused([](Draw& d) { d.count = 6u; }));
+    CHECK(refused([](Draw& d) { d.first = 1u; }));
+    CHECK(refused([](Draw& d) { d.world[15] = 0.0f; }));
+    CHECK(refused([](Draw& d) { d.geometry.reset(); }));
 }
 
 // An active empty stream resets continuity as occlusion.
