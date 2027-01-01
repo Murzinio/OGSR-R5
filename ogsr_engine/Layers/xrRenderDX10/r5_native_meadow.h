@@ -87,6 +87,7 @@
 #include <utility>
 #include <vector>
 
+#include "../../Include/level_checked.h"
 #include "../../Include/level_meadow.h"
 #include "../../Include/level_view.h"
 #include "r5_native_meadow_pipeline.h"
@@ -732,7 +733,7 @@ private:
         const level_meadow::Stream& meadow = view.meadow;
         if (!meadow.active)
             return E_INVALIDARG;
-        if (!level_meadow::validate(meadow, false))
+        if (level_checked::recheck() && !level_meadow::validate(meadow, false))
             return E_INVALIDARG;
         if (view.width == 0 || view.height == 0 ||
             view.width > level_view::kMaxRenderWidth ||

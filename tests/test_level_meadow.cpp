@@ -3,6 +3,7 @@
 #include "mini_test.h"
 
 #include "../ogsr_engine/Include/level_meadow.h"
+#include "../ogsr_engine/Include/level_checked.h"
 #if R5T_VULKAN
 #include "../ogsr_engine/Include/level_foliage_bindings.h"
 #endif
@@ -538,5 +539,23 @@ TEST(LevelMeadow, LodSkipsReportOnGrowthAndAgainAfterALevelLoad)
     CHECK(skips.note(1, 2));
     CHECK(!skips.note(1, 1));
     CHECK(skips.note(2, 1));
+}
+#endif
+
+#if R5T_DX12
+// One broken entry is refused by the collection's check and proves nothing.
+TEST(LevelChecked, MeadowBrokenEntryRefused)
+{
+    level_meadow::Stream s = MakeValidStream();
+    level_view::View view{};
+    level_checked::Proof proof;
+    float& value = s.batches[0].instances[0].data[3];
+    const float good = value;
+    value = kNaN;
+    CHECK(!proof.meadow(s));
+    CHECK(!proof.seal(view).skip(level_checked::List::meadow));
+    value = good;
+    CHECK(proof.meadow(s));
+    CHECK(proof.seal(view).skip(level_checked::List::meadow));
 }
 #endif

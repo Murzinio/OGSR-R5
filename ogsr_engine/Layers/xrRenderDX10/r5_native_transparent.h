@@ -116,6 +116,7 @@
 #include <vector>
 
 #include "../../Include/level_catalog.h"
+#include "../../Include/level_checked.h"
 #include "../../Include/level_skin.h"
 #include "../../Include/level_texture.h"
 #include "../../Include/level_transparent.h"
@@ -441,7 +442,7 @@ private:
         target.issued_.clear();
         if (!stream.active)
             return E_INVALIDARG;
-        if (!level_transparent::validate(stream, view.viewProjection,
+        if (level_checked::recheck() && !level_transparent::validate(stream, view.viewProjection,
                 level_catalog::instance(), level_texture::instance(), false))
         {
             return E_INVALIDARG;

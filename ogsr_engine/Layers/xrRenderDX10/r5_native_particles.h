@@ -33,6 +33,7 @@
 #include <utility>
 #include <vector>
 
+#include "../../Include/level_checked.h"
 #include "../../Include/level_particle_shader.h"
 #include "../../Include/level_particles.h"
 #include "../../Include/level_texture.h"
@@ -443,7 +444,7 @@ public:
             return E_INVALIDARG;
         }
         if (!stream.active ||
-            !level_particles::validate(stream, false))
+            (level_checked::recheck() && !level_particles::validate(stream, false)))
         {
             return E_INVALIDARG;
         }
@@ -907,7 +908,7 @@ public:
         const level_particles::Stream& stream) noexcept
     {
         if (!stream.active ||
-            !level_particles::validate(stream, false))
+            (level_checked::recheck() && !level_particles::validate(stream, false)))
         {
             return false;
         }

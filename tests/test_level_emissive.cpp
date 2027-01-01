@@ -3,6 +3,7 @@
 #include "mini_test.h"
 
 #include "../ogsr_engine/Include/level_emissive.h"
+#include "../ogsr_engine/Include/level_checked.h"
 
 #include <cmath>
 #include <cstddef>
@@ -786,5 +787,23 @@ VK_TEST(LevelEmissive, ValidateInfluencesVulkan) {
     CHECK(BothPaths(MakeStream({MakeSkinnedDraw(MakeSkinnedMesh(1, kSingleWeight, kZeroJoints), vp, 0,
                                                 Mode::Emissive, MakeImage())}),
                     vp));
+}
+#endif
+
+#if R5T_DX12
+// One broken entry is refused by the collection's check and proves nothing.
+TEST(LevelChecked, EmissiveBrokenEntryRefused)
+{
+    float vp[16];
+    Nonsymmetric(vp);
+    Stream s = Good(vp);
+    level_view::View view{};
+    level_checked::Proof proof;
+    s.draws[1].geometry.ordinal = 5;
+    CHECK(!proof.emissive(s, vp));
+    CHECK(!proof.seal(view).skip(level_checked::List::emissive));
+    s.draws[1].geometry.ordinal = 1;
+    CHECK(proof.emissive(s, vp));
+    CHECK(proof.seal(view).skip(level_checked::List::emissive));
 }
 #endif

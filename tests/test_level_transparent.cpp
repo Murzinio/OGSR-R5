@@ -3,6 +3,7 @@
 #include "mini_test.h"
 
 #include "../ogsr_engine/Include/level_transparent.h"
+#include "../ogsr_engine/Include/level_checked.h"
 #if R5T_DX12
 #include "../ogsr_engine/Include/level_preview.h"
 #endif
@@ -1577,5 +1578,33 @@ VK_TEST(LevelTransparent, ValidateModelMirrorVulkan) {
     noBones.normals = MakeNormals(skin1->vb.size());
     noBones.model.palette.clear();
     CHECK(NeitherPath(SingleDraw(noBones), vp, cat, tex)); // 1W planes needs palette
+}
+#endif
+
+#if R5T_DX12
+// One broken entry is refused by the collection's check and proves nothing.
+TEST(LevelChecked, TransparentBrokenEntryRefused)
+{
+    float vp[16];
+    Nonsymmetric(vp);
+    Catalog cat;
+    CHECK(MakeCatalog(cat));
+    TextureCatalog tex;
+    MakeTextures(tex);
+    auto rigid = MakeRigidMesh();
+    Stream s;
+    s.active = true;
+    s.generation = 7u;
+    s.affects = 0.5f;
+    s.sorted = {MakePlanes(rigid, vp, 0, 9.f), MakePlanes(rigid, vp, 1, 4.f)};
+    const auto base = s.sorted[1].base;
+    level_view::View view{};
+    level_checked::Proof proof;
+    s.sorted[1].base.reset();
+    CHECK(!proof.transparent(s, vp, cat, tex));
+    CHECK(!proof.seal(view).skip(level_checked::List::transparent));
+    s.sorted[1].base = base;
+    CHECK(proof.transparent(s, vp, cat, tex));
+    CHECK(proof.seal(view).skip(level_checked::List::transparent));
 }
 #endif

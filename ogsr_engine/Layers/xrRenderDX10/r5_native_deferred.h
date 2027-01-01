@@ -107,6 +107,7 @@
 #include <vector>
 
 #include "../../Include/level_catalog.h"
+#include "../../Include/level_checked.h"
 #include "../../Include/level_deferred_shader.h"
 #include "../../Include/r5_audit.h"
 #include "../../Include/level_gbuffer_shader.h"
@@ -314,7 +315,7 @@ public:
             }
             if (forwardPass != nullptr &&
                 (!forwardView->forward.active ||
-                    !ForwardPass::validateView(*forwardView) ||
+                    !ForwardPass::validateView(*forwardView, level_checked::recheck()) ||
                     !forwardTarget->prepared() ||
                     forwardTarget->generation() !=
                         forwardView->forward.generation))
@@ -377,8 +378,8 @@ public:
                     return E_INVALIDARG;
                 emissiveStream = &forwardView->emissive;
                 if (!emissiveStream->active ||
-                    !level_emissive::validate(*emissiveStream,
-                        forwardView->viewProjection, false))
+                    (level_checked::recheck() && !level_emissive::validate(*emissiveStream,
+                        forwardView->viewProjection, false)))
                 {
                     return E_INVALIDARG;
                 }
@@ -414,10 +415,10 @@ public:
                 }
                 transparentStream = &forwardView->transparent;
                 if (!transparentStream->active ||
-                    !level_transparent::validate(*transparentStream,
+                    (level_checked::recheck() && !level_transparent::validate(*transparentStream,
                         forwardView->viewProjection,
                         level_catalog::instance(),
-                        level_texture::instance(), false))
+                        level_texture::instance(), false)))
                 {
                     return E_INVALIDARG;
                 }

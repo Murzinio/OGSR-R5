@@ -3,6 +3,7 @@
 #include "mini_test.h"
 
 #include "../ogsr_engine/Include/level_forward.h"
+#include "../ogsr_engine/Include/level_checked.h"
 
 #include <array>
 #include <cmath>
@@ -1156,5 +1157,25 @@ VK_TEST(LevelForward, OgsrStaticEffectsVulkan)
         draw.waterImages[0] = MakeImage(1, "unexpected");
         CHECK(!level_forward::validateMaterials(MakeStream({draw}), cat, tex, true));
     }
+}
+#endif
+
+#if R5T_DX12
+// One broken entry is refused by the collection's check and proves nothing.
+TEST(LevelChecked, ForwardBrokenEntryRefused)
+{
+    Catalog cat;
+    CHECK(MakeCatalog(cat));
+    TextureCatalog tex;
+    MakeTextures(tex);
+    Stream s = MakeStream({MakeSelected(cat, tex, 0, kVtx, 0.5f, Kind::Vertex)});
+    level_view::View view{};
+    level_checked::Proof proof;
+    s.draws[0].geometry.indexCount += 3;
+    CHECK(!proof.forward(s, cat, tex));
+    CHECK(!proof.seal(view).skip(level_checked::List::forward));
+    s.draws[0].geometry.indexCount -= 3;
+    CHECK(proof.forward(s, cat, tex));
+    CHECK(proof.seal(view).skip(level_checked::List::forward));
 }
 #endif

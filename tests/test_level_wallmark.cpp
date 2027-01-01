@@ -3,6 +3,7 @@
 #include "mini_test.h"
 
 #include "../ogsr_engine/Include/level_wallmark.h"
+#include "../ogsr_engine/Include/level_checked.h"
 
 #include <cmath>
 #include <cstdint>
@@ -1282,5 +1283,26 @@ VK_TEST(level_wallmark, RuntimeModeAndFlush)
     CHECK(runtimeMode("wmark", 1, 7) == 0u);
     CHECK(!level_wallmark::flushBefore(0, level_wallmark::kRuntimeVertices - 1));
     CHECK(level_wallmark::flushBefore(3, level_wallmark::kRuntimeVertices - 3));
+}
+#endif
+
+#if R5T_DX12
+// One broken entry is refused by the collection's check and proves nothing.
+TEST(LevelChecked, WallmarkBrokenEntryRefused)
+{
+    Catalog cat;
+    TextureCatalog tex;
+    CHECK(MakeCatalog(cat));
+    MakeTextures(tex);
+    Stream s;
+    CHECK(MakeGoodStream(cat, tex, s));
+    level_view::View view{};
+    level_checked::Proof proof;
+    s.draws[1].indexCount += 3;
+    CHECK(!proof.wallmarks(s, cat, tex));
+    CHECK(!proof.seal(view).skip(level_checked::List::wallmarks));
+    s.draws[1].indexCount -= 3;
+    CHECK(proof.wallmarks(s, cat, tex));
+    CHECK(proof.seal(view).skip(level_checked::List::wallmarks));
 }
 #endif

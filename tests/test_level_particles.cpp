@@ -6,6 +6,7 @@
 #include "mini_test.h"
 
 #include "../ogsr_engine/Include/level_particles.h"
+#include "../ogsr_engine/Include/level_checked.h"
 #include "../ogsr_engine/Include/level_preview.h"
 #include "../ogsr_engine/Include/level_model_assets.h"
 #include "../ogsr_engine/Include/level_texture.h"
@@ -673,5 +674,22 @@ TEST(LevelParticles, ClearedHudPayloadIsContained) {
     CHECK(level_particles::validate(s));
     s.hudViewProjection[3] = std::numeric_limits<float>::quiet_NaN();
     CHECK(!level_particles::validate(s));
+}
+#endif
+
+#if R5T_DX12
+// One broken entry is refused by the collection's check and proves nothing.
+TEST(LevelChecked, ParticleBrokenEntryRefused)
+{
+    const auto img = std::make_shared<const Image>(MakeTinyImage("particles\\checked"));
+    Stream s = MakeStream({MakeDraw(Phase::Additive, Blend::Add, 10, img, 1)});
+    level_view::View view{};
+    level_checked::Proof proof;
+    s.draws[0].vertices[2].position[1] = std::numeric_limits<float>::quiet_NaN();
+    CHECK(!proof.particles(s));
+    CHECK(!proof.seal(view).skip(level_checked::List::particles));
+    s.draws[0].vertices[2].position[1] = 0.0f;
+    CHECK(proof.particles(s));
+    CHECK(proof.seal(view).skip(level_checked::List::particles));
 }
 #endif

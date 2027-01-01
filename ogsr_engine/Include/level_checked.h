@@ -17,15 +17,24 @@
 #include <cstdint>
 #include <vector>
 
+#include "level_emissive.h"
 #include "level_foliage.h"
+#include "level_forward.h"
 #include "level_local.h"
+#include "level_meadow.h"
+#include "level_particles.h"
 #include "level_rules.h"
 #include "level_shadow.h"
+#include "level_texture.h"
+#include "level_transparent.h"
 #include "level_view.h"
+#include "level_wallmark.h"
 
 namespace level_checked {
 
-enum class List : std::uint32_t { staticTrees, sunCasters, lampCasters };
+enum class List : std::uint32_t {
+    staticTrees, sunCasters, lampCasters, wallmarks, particles, forward, emissive, transparent, meadow
+};
 
 // Test switch: repeat every check.
 inline std::atomic<bool> forceFull{false};
@@ -64,7 +73,35 @@ public:
                      const level_catalog::Catalog& cat, std::uint32_t imageCount, level_local::Diagnosis& diag) noexcept {
         return mark(List::lampCasters, level_local::validate(local, lights, cat, imageCount, false, diag));
     }
+    bool wallmarks(const level_wallmark::Stream& stream, const level_catalog::Catalog& cat,
+                   const level_texture::Catalog& textures) noexcept {
+        return mark(List::wallmarks, level_wallmark::validate(stream, cat, textures));
+    }
+    bool particles(const level_particles::Stream& stream) {
+        return mark(List::particles, level_particles::validate(stream, false));
+    }
+    bool forward(const level_forward::Stream& stream, const level_catalog::Catalog& cat,
+                 const level_texture::Catalog& textures) {
+        return mark(List::forward, level_forward::validateMaterials(stream, cat, textures, false));
+    }
+    // hudProjection and vkHud are read by the Vulkan rules only.
+    bool emissive(const level_emissive::Stream& stream, const float viewProjection[16],
+                  const float* hudProjection = nullptr, bool vkHud = false) {
+        return mark(List::emissive,
+            level_emissive::validate(stream, viewProjection, false, hudProjection, vkHud));
+    }
+    bool transparent(const level_transparent::Stream& stream, const float* viewProjection,
+                     const level_catalog::Catalog& cat, const level_texture::Catalog& textures,
+                     const float* hudProjection = nullptr) noexcept {
+        return mark(List::transparent,
+            level_transparent::validate(stream, viewProjection, cat, textures, false, hudProjection));
+    }
+    bool meadow(const level_meadow::Stream& stream) noexcept {
+        return mark(List::meadow, level_meadow::validate(stream, false));
+    }
 
+    // True when this list passed and need not be checked again.
+    bool skip(List list) const noexcept { return once() && (passed_ & Sealed::bit(list)) != 0u; }
     Sealed seal(const level_view::View& view) const noexcept { return Sealed(view, passed_); }
     // A view nobody proved anything about: every list is checked when it is queued.
     static Sealed unproven(const level_view::View& view) noexcept { return Sealed(view, 0u); }

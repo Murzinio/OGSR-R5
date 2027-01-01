@@ -63,6 +63,7 @@
 #include <new>
 #include <vector>
 
+#include "../../Include/level_checked.h"
 #include "../../Include/level_emissive.h"
 #include "../../Include/level_skin.h"
 #include "r5_native_arena.h"
@@ -153,7 +154,7 @@ private:
             return E_INVALIDARG;
         if (!stream.active)
             return R5_UNEXPECTED;
-        if (!level_emissive::validate(stream, vp, false))
+        if (level_checked::recheck() && !level_emissive::validate(stream, vp, false))
             return E_INVALIDARG;
 
         HRESULT hr = pipeline_.prepare(device);
