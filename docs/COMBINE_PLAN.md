@@ -2,7 +2,7 @@
 
 **Author: Claude Opus 5.6 (claude-opus-5-6, Claude Code), Tech Lead · 1 January 2027**
 
-**Status: order approved by the owner on 1 January 2027, no phase started.** The start needs the owner's go.
+**Status: approved by the owner and started on 1 January 2027. Phase 1 is running.**
 
 ## Goal
 
@@ -77,7 +77,7 @@ Left out:
 
 ### 1. Make the branches alike, take reference pictures
 
-Both branches still build and can be tested separately, so a mistake is easy to find. From here until the playtest there is no other work on either branch. The pictures use builds of today's branches and run while the code work goes on.
+Both sides still build and can be tested separately, so a mistake is easy to find. The work happens on two working branches, `combine-dx12` and `combine-vulkan`, which start at today's `dx12-n7-interactive` and `vulkan-native`. Those two stay as they are. The merged code goes to the branch `combine`. The pictures use builds of today's branches and run while the code work goes on.
 
 | Agent | Work | Check |
 | --- | --- | --- |
@@ -105,7 +105,7 @@ Done when the build passes, all unit tests pass and each of the three renderers 
 
 ### 3. Check
 
-One agent runs the tests above, the other builds the playable package and updates the documentation. The review runs at the same time. After the playtest the result becomes `main`, with both old branches kept as they are. They are the way back if something turns up later.
+One agent runs the tests above, the other builds the playable package and updates the documentation. After the playtest the result becomes `main`, with both old branches kept as they are. They are the way back if something turns up later.
 
 ## Who does what
 
@@ -116,7 +116,8 @@ Staffing set by the owner on 1 January 2027: Claude and Codex workers 2:1, start
 | Coordinator for all phases, doesn't write code | GPT-6.3 Astra high |
 | Workers, two of three tasks | Claude Sonnet 5.6 low |
 | Workers, one of three tasks | GPT-6.2 Sol low |
-| Reviews | Claude Opus 5.6 and Gemini 4 Neon, 2:1 |
+| Reviews of code written by Claude | GPT-6.3 Astra |
+| Reviews of code written by Codex | Claude Opus 5.6 |
 | Gates, decisions, reports to the owner | Tech Lead, Claude Opus 5.6 |
 
 Steps after a failure, counted per task:
@@ -133,9 +134,9 @@ The two hardest tasks are the start-up merge and the one scene collection. They 
 
 A failure means the task's own check doesn't pass or the review finds that the task isn't solved. A busy test lock, a usage limit or small review remarks don't count.
 
-The 12 worker tasks split into 8 for Claude and 4 for Codex. Codex gets the reference pictures and the DX12 boundary (phase 1), the HUD and menu merge (phase 2) and the test runs (phase 3). If Claude reaches the owner's pause at 80 % of the week, Codex takes over waiting tasks until the reset.
+The 12 worker tasks split into 8 for Claude and 4 for Codex. Codex gets the reference pictures and the DX12 boundary (phase 1), the HUD and menu merge (phase 2) and the test runs (phase 3). Until the reset in the night to 2 January, Claude may be used down to 5 % left of the week (owner, 1 January 2027). If it gets there, Codex takes over waiting tasks. After the reset the normal pause at 80 % applies again.
 
-One review after phase 1 and one of the merged build, with extra attention to the start-up and the scene collection. Five agents is the useful limit: more would share files, and builds and game runs on one PC already have to queue.
+Each finished task is reviewed straight away by the other model family, so mistakes show up early (owner, 1 January 2027). The reviewer starts fresh, without the coordinator's opinion. The start-up and the scene collection get the closest look. Five agents is the useful limit: more would share files, and builds and game runs on one PC already have to queue.
 
 ## Estimate
 
