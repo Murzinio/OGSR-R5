@@ -113,12 +113,13 @@ Staffing set by the owner on 1 January 2027: Claude and Codex workers 2:1, start
 
 | Role | Model |
 | --- | --- |
-| Coordinator for all phases, doesn't write code | GPT-6.3 Astra high |
+| Coordinator for the five tasks of phase 1, doesn't write code | GPT-6.3 Astra high |
+| Coordinator from then on, doesn't write code (owner, 1 January 2027) | Tech Lead, Claude Opus 5.6 |
 | Workers, two of three tasks | Claude Sonnet 5.6 low |
 | Workers, one of three tasks | GPT-6.2 Sol low |
 | Reviews of code written by Claude | GPT-6.3 Astra |
 | Reviews of code written by Codex | Claude Opus 5.6 |
-| Gates, decisions, reports to the owner | Tech Lead, Claude Opus 5.6 |
+| Decisions, reports to the owner | Tech Lead, Claude Opus 5.6 |
 
 Steps after a failure, counted per task:
 
