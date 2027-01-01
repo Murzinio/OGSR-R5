@@ -13,6 +13,7 @@ HERE = Path(__file__).parent
 FUSED = 'c9037749a0b19c5344add6b6a1998ce8e34223d62f31e41ad8f078659bb07054'
 
 
+# Yields cold/warm linked-case ledger rows after validating inputs, device logs, attachment hashes, scissor counts, and case-specific controls.
 def rows(root):
     pins = json.loads((HERE / 'linked_proof.json').read_text())
     bindings = json.loads((HERE / 'linked_bindings.json').read_text())

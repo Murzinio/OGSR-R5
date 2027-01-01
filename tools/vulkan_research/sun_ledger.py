@@ -13,6 +13,7 @@ from verify_proof import require
 FUSED = '1a29754cd85c3392bc3f4f77c0ffe626bbf2c76eebc846cce873afa8acc7736c'
 
 
+# Yields sun replay rows for D3D11, Vulkan, and fused engines after validating binary/input pins, skip behavior, and exact normal-fused output.
 def rows(root):
     pin = json.loads(Path(__file__).with_name('sun_proof.json').read_text())
     builds = {}

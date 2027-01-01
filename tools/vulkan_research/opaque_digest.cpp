@@ -1,3 +1,4 @@
+// Prints SHA-256 and profile diagnostics for frozen opaque, linked, and shadow draws.
 #include "../renderer_research/frozen/format.h"
 #include <wincrypt.h>
 #include <iomanip>
@@ -7,6 +8,7 @@
 
 namespace
 {
+// Prints a label, byte length, and lowercase SHA-256, throwing when hashing fails.
 void digest(const std::string& label, const frozen::Bytes& data)
 {
     BYTE hash[32];
@@ -21,6 +23,7 @@ void digest(const std::string& label, const frozen::Bytes& data)
     std::cout << '\n';
 }
 
+// Requires one single-sample attachment subresource and digests its bytes with format and dimensions.
 void texture(const std::string& label, const frozen::Texture& t)
 {
     if (t.data.size() != 1 || t.desc.MipLevels != 1 || t.desc.ArraySize != 1 || t.desc.SampleDesc.Count != 1)
@@ -30,6 +33,7 @@ void texture(const std::string& label, const frozen::Texture& t)
 }
 }
 
+// Reads one frozen draw and reports shader, target, depth, and optional linked/shadow profile data.
 int wmain(int argc, wchar_t** argv)
 {
     const bool linked = argc == 3 && std::wstring(argv[2]) == L"--linked";

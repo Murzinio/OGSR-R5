@@ -19,6 +19,7 @@ V = np.frombuffer(cf, '<f4', nv*3, at).reshape(-1, 3).astype(float)
 F = np.frombuffer(cf, '<u4', nf*4, at + nv*12).reshape(-1, 4)[:, :3].astype(int)
 T = V[F]; C = T.mean(1)
 W, H = 640, 360
+# Rasterizes clipped triangles into a depth buffer or visibility mask using pixel-center barycentrics and near-plane clipping.
 def draw(clips, depth, mark=None):
     for tri in clips:
         if (tri[:, 2] < 0).all() or (tri[:, 0] > tri[:, 3]).all() or (tri[:, 0] < -tri[:, 3]).all() or (tri[:, 1] > tri[:, 3]).all() or (tri[:, 1] < -tri[:, 3]).all(): continue
@@ -40,6 +41,7 @@ def draw(clips, depth, mark=None):
                 np.minimum(box, np.where(inside & (d >= 0), d, np.inf), out=box)
             else:
                 mark[y0:y1, x0:x1] |= inside & (d >= 0) & (d <= box)
+# Builds collision depth within reach, then counts water pixels visible above it with a 2e-5 depth allowance, scaled sixteenfold.
 def visible(vp, eye, reach=160):
     depth = np.ones((H, W))
     near = (np.linalg.norm(C - eye, axis=1) < reach)
@@ -75,6 +77,7 @@ for name, x0, x1, z0, z1, y in (('2409', -271, -231, -45, -5, -13.8), ('low', -2
     print(name, 'water y', y, 'grid points', len(pts), 'uncovered', len(o), '~m2', len(o)*step*step, 'centre', o.mean(0).round(1).tolist() if len(o) else None, 'min', o.min(0).tolist() if len(o) else None, 'max', o.max(0).tolist() if len(o) else None)
     uncovered[name] = o
 XS, YS = 0.842, 1.497
+# Builds a right/up/forward view and perspective projection for an eye/target pair with configurable near/far planes.
 def look(eye, target, near=0.2, far=600.0):
     f = target - eye; f /= np.linalg.norm(f); r = np.cross([0, 1, 0], f); r /= np.linalg.norm(r); u = np.cross(f, r)
     view = np.eye(4); view[:3, 0], view[:3, 1], view[:3, 2] = r, u, f; view[3, :3] = -eye @ np.c_[r, u, f]

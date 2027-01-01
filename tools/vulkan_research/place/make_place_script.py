@@ -19,6 +19,7 @@ from squashfs import Sq
 ANCHOR = b"if rx_ai then rx_ai.actor_update() end"
 
 
+# Builds the actor-update hook that applies time/weather/position/yaw once at update 5 and logs placement at updates 100 and 600.
 def hook(yaw, pos=None, time=None, weather=None):
     lines = []
     if time:
@@ -51,6 +52,7 @@ end
 """.encode("ascii")
 
 
+# Finds one bind_stalker.script in the SquashFS archive, inserts its update call at the unique anchor, appends the hook, and writes the loose override.
 def main(argv=None):
     p = argparse.ArgumentParser()
     p.add_argument("archive")

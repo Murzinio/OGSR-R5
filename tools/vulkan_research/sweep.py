@@ -9,11 +9,13 @@ STAGES = ['vs', 'hs', 'ds', 'gs', 'ps']
 DEFINES = ['SKIN_0=1', 'SM_5=1', 'GBUFFER_OPTIMIZATION=1', 'SMAP_size=2048']
 
 
+# Runs one compiler command with combined output and returns its exit code plus LF-normalized decoded log.
 def run(args):
     p = subprocess.run(args, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     return p.returncode, p.stdout.decode(errors='replace').replace('\r\n', '\n')
 
 
+# Compiles one shader for FXC or DXC, validates SPIR-V, optionally reflects 2018 output, and records compile/validation/scalar-only status.
 def compile_one(job):
     source, mode, root, fxc, base = job
     stage = source.suffix[1:]
@@ -51,6 +53,7 @@ def compile_one(job):
     return mode, label, status
 
 
+# Checks descriptor slots and five base/reticle shader chains and reports PiP parameter bindings; DX12 additionally checks model_def_lplanes→3dss_lplanes.
 def audit(folder):
     modules = {p.stem: json.loads(p.read_text(encoding='utf-8')) for p in folder.glob('*.json')}
     for index, key in enumerate(('ubos', 'separate_images', 'separate_samplers')):
@@ -92,6 +95,7 @@ def audit(folder):
                     print('Check interface', a, b, out, v)
 
 
+# Compiles the shader slice with six workers across FXC/2021/2018, writes results, summarizes pass sets, and audits 2018 reflections.
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('source', type=Path)

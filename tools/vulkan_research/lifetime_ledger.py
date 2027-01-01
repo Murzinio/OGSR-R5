@@ -6,10 +6,12 @@ from pathlib import Path
 import sys
 import statistics
 
+# Raises ValueError with label when a historical stress invariant is false.
 def check(ok, label):
     if not ok:
         raise ValueError(label)
 
+# Validates both stress archives’ input hashes, device/completion records, 32 exact readbacks, and emits their CSV ledger and median timings.
 def extract(root):
     expected = [
         "c35bc355f3c548613e815c4dfb9514f890f860d23665aa0061f7b5b7b2d31932",

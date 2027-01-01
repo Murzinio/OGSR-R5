@@ -9,6 +9,7 @@ VS = "266fc2954f671c75469cb6dae847573a2f0f32205b9a2581b274908d5e8bcb3c"
 PS = "c7ac53fc069e54a6858cd7d105c741784ce0e4ecb8b3daa68a7ccb89f790f318"
 
 
+# Adds a −0.25 bias to exactly 14 captured sampler sites, leaves three others unchanged, and rejects unexpected image operands.
 def lower(source):
     source = replace_once(source, "%float_0_5 = OpConstant %float 0.5",
                           "%terrain_bias = OpConstant %float -0.25\n%float_0_5 = OpConstant %float 0.5")
