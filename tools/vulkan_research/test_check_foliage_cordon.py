@@ -39,16 +39,19 @@ from check_tree_receipts import (
 import level_texture
 
 
+# Packs a 26-float tree definition with identity transform, translation tx, hemisphere scale 0.7, and bias -0.3.
 def make_treedef2(tx):
     floats = [1.0, 0, 0, 0, 0, 1.0, 0, 0, 0, 0, 1.0, 0, tx, 0, 0, 1.0,
               0, 0, 0, 0.7, 0, 0, 0, 0, -0.3, 0]
     return struct.pack(f"<{len(floats)}f", *floats)
 
 
+# Converts the synthetic tree definition into receipt payload words.
 def make_payload(tx):
     return tree_payload_bits(make_treedef2(tx))
 
 
+# Packs ordinal, LOD bits, instance count, and payload words into one tree batch.
 def pack_batch(ordinal, lod_bits, payloads):
     words = [ordinal, lod_bits, len(payloads)]
     for p in payloads:
@@ -63,6 +66,7 @@ PM = make_payload(3.0)
 PM_SECOND = make_payload(6.0)
 
 
+# Builds one static visual, an ST tree, and a PM tree with three slide windows and shared geometry buffers.
 def synthetic_model():
     geom_st = {"vbId": 0, "vBase": 0, "vCount": 100, "ibId": 0, "iBase": 0, "iCount": 300}
     geom_pm = {"vbId": 0, "vBase": 100, "vCount": 50, "ibId": 0, "iBase": 300, "iCount": 150}
@@ -100,21 +104,26 @@ def view_fixture(lod_bits=0, pm_payload=None, st_payload=None):
 DIGEST = "0123456789abcdef"
 
 
+# Formats one LEVELTREE row per device with configurable batches, instances, digest, zero count, and prefix.
 def log_with_trees(devs, batches=1, instances=1, digest=DIGEST, zero=0, prefix=""):
     return "".join(f"{prefix}LEVELTREE {d} main {batches} {instances} {digest} {zero}\n"
                    for d in devs)
 
 
+# Checks LEVELTREE stream grammar, device order, and numeric/digest canonicalization.
 class TreeRows(unittest.TestCase):
+    # Creates device IDs 0 through 1900.
     def setUp(self):
         self.devs = list(range(1901))
 
+    # Parses 1,901 timestamp-prefixed rows and preserves device 7 and the expected digest.
     def test_positive_with_prefixes(self):
         rows = tree_rows(log_with_trees(self.devs, prefix="2026-12-14 00:00:00 "), "vk", self.devs)
         self.assertEqual(len(rows), 1901)
         self.assertEqual(rows[7]["dev"], 7)
         self.assertEqual(rows[0]["digest"], DIGEST)
 
+    # Swaps rows 3 and 4 and requires a device/order error.
     def test_reordered_rejected(self):
         devs = list(self.devs)
         text = log_with_trees(devs)
@@ -123,51 +132,61 @@ class TreeRows(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "dev/order"):
             tree_rows("".join(lines), "r4", self.devs)
 
+    # Appends LEVELTREE error boom and requires a malformed-marker error.
     def test_malformed_marker_rejected(self):
         with self.assertRaisesRegex(ValueError, "malformed LEVELTREE"):
             tree_rows(log_with_trees(self.devs) + "LEVELTREE error boom\n", "vk", self.devs)
 
+    # Uppercases the digest and requires malformed LEVELTREE rejection.
     def test_uppercase_digest_rejected(self):
         with self.assertRaisesRegex(ValueError, "malformed LEVELTREE"):
             tree_rows(log_with_trees(self.devs, digest=DIGEST.upper()), "vk", self.devs)
 
+    # Appends device 1901 and requires a stream-length error.
     def test_extra_row_rejected(self):
         with self.assertRaisesRegex(ValueError, "stream length"):
             tree_rows(log_with_trees(self.devs) + f"LEVELTREE 1901 main 1 1 {DIGEST} 0\n",
                       "vk", self.devs)
 
+    # Changes device 5 to 4 and requires a device/order error.
     def test_duplicate_dev_rejected(self):
         text = log_with_trees(self.devs)
         text = text.replace("LEVELTREE 5 main", "LEVELTREE 4 main", 1)
         with self.assertRaisesRegex(ValueError, "dev/order"):
             tree_rows(text, "vk", self.devs)
 
+    # Appends LEVELTREEISSUE and requires its explicit marker error.
     def test_leveltreeissue_rejected(self):
         with self.assertRaisesRegex(ValueError, "LEVELTREEISSUE"):
             tree_rows(log_with_trees(self.devs) + f"LEVELTREEISSUE 0 main 1 1 {DIGEST} 0\n",
                       "vk", self.devs)
 
+    # Reverses expected device IDs and requires device/order rejection.
     def test_dev_mismatch_rejected(self):
         with self.assertRaisesRegex(ValueError, "dev/order"):
             tree_rows(log_with_trees(self.devs), "vk", list(reversed(self.devs)))
 
+    # Changes device 397 to 0397 and requires a leading-zero error.
     def test_leading_zero_dev_rejected(self):
         text = log_with_trees(self.devs)
         text = text.replace("LEVELTREE 397 main", "LEVELTREE 0397 main", 1)
         with self.assertRaisesRegex(ValueError, "leading zero"):
             tree_rows(text, "vk", self.devs)
 
+    # Changes seven batches to 07 and requires a leading-zero error.
     def test_leading_zero_batches_rejected(self):
         with self.assertRaisesRegex(ValueError, "leading zero"):
             tree_rows(log_with_trees(self.devs, batches=7).replace(
                 " main 7 ", " main 07 "), "vk", self.devs)
 
+    # Uses fullwidth digits for device 397 and requires malformed-row rejection.
     def test_fullwidth_digit_rejected(self):
         text = log_with_trees(self.devs)
         text = text.replace("LEVELTREE 397 main", "LEVELTREE ３９７ main", 1)
         with self.assertRaisesRegex(ValueError, "malformed LEVELTREE"):
             tree_rows(text, "vk", self.devs)
 
+    # Prefixes a row with another LEVELTREE marker and requires a multiple-marker error.
     def test_double_marker_prefix_rejected(self):
         text = log_with_trees(self.devs)
         text = text.replace("LEVELTREE 397 main",
@@ -175,6 +194,7 @@ class TreeRows(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "multiple LEVELTREE markers"):
             tree_rows(text, "vk", self.devs)
 
+    # Adds an extra token after a valid row and requires malformed-row rejection.
     def test_suffix_rejected(self):
         text = log_with_trees(self.devs)
         text = text.replace("LEVELTREE 397 main 1 1 " + DIGEST + " 0",
@@ -182,12 +202,14 @@ class TreeRows(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "malformed LEVELTREE"):
             tree_rows(text, "vk", self.devs)
 
+    # Uses device 4294967296 and requires a uint32-range error.
     def test_uint32_bound_rejected(self):
         text = log_with_trees(self.devs)
         text = text.replace("LEVELTREE 397 main", "LEVELTREE 4294967296 main", 1)
         with self.assertRaisesRegex(ValueError, "not uint32"):
             tree_rows(text, "vk", self.devs)
 
+    # Requires the same leading-zero corruption to fail independently for R4 and Vulkan.
     def test_identical_corruption_both_sides_rejected(self):
         # The same malformed row in both streams must still fail closed.
         bad = log_with_trees(self.devs) + "LEVELTREE 0397 main 1 1 " + DIGEST + " 0\n"
@@ -196,10 +218,12 @@ class TreeRows(unittest.TestCase):
                 tree_rows(bad, label, self.devs)
 
 
+# Builds frame draw, skipped, and empty counts for tree-frame checks.
 def frame_d(draws=10, skipped=2, empty=1):
     return dict(draws=draws, skipped=skipped, empty=empty)
 
 
+# Builds a tree-row report with configurable batches, instances, digest, and zero triangles.
 def trow(batches=1, instances=1, digest=DIGEST, zero=0):
     return dict(batches=batches, instances=instances, digest=digest, zeroTriangles=zero)
 
@@ -208,78 +232,95 @@ class TreeFrames(unittest.TestCase):
     """Per-frame LEVELTREE invariants, checked for all 1901 plays including
     nonsample rows (frame index 1234 here is outside SAMPLES)."""
 
+    # Accepts two batches and three instances with one zero-triangle row against ten draws, two skipped, and one empty.
     def test_positive_nonsample_frame(self):
         check_tree_frame(1234, trow(2, 3, zero=1), frame_d(draws=10, skipped=2, empty=1), "r4")
 
+    # Requires eleven batches against ten draws to fail the batches-exceed-draws gate.
     def test_batches_exceed_draws_rejected(self):
         with self.assertRaisesRegex(ValueError, "batches exceed draws"):
             check_tree_frame(1234, trow(batches=11, instances=11), frame_d(draws=10), "r4")
 
+    # Requires seven batches with zero instances to fail the instances-below-batches gate.
     def test_batches_without_instances_rejected(self):
         with self.assertRaisesRegex(ValueError, "instances < batches"):
             check_tree_frame(1234, trow(batches=7, instances=0), frame_d(), "vk")
 
+    # Requires zero batches with one instance to fail the zero-iff rule.
     def test_zero_batches_iff_zero_instances_rejected(self):
         with self.assertRaisesRegex(ValueError, "iff zero instances"):
             check_tree_frame(1234, trow(batches=0, instances=1), frame_d(), "r4")
 
+    # Requires four merged instances against two skipped draws to fail.
     def test_merged_exceed_skipped_rejected(self):
         with self.assertRaisesRegex(ValueError, "merged instances exceed skipped"):
             check_tree_frame(1234, trow(batches=1, instances=4), frame_d(skipped=2), "r4")
 
+    # Requires two zero triangles against one empty draw to fail.
     def test_zero_triangles_exceed_empty_rejected(self):
         with self.assertRaisesRegex(ValueError, "zeroTriangles exceed empty"):
             check_tree_frame(1234, trow(zero=2), frame_d(empty=1), "vk")
 
+    # Requires empty batches to use the FNV offset basis and accepts that exact empty digest.
     def test_empty_batches_need_fnv_offset_basis(self):
         with self.assertRaisesRegex(ValueError, "FNV offset basis"):
             check_tree_frame(1234, trow(batches=0, instances=0, digest=DIGEST), frame_d(), "r4")
         check_tree_frame(1234, trow(batches=0, instances=0, digest=EMPTY_DIGEST),
                          frame_d(), "r4")
 
+    # Requires the shortened ten-row stream to fail the fixed-length check.
     def test_stream_length_rejected(self):
         with self.assertRaisesRegex(ValueError, "stream length"):
             check_tree_frames([trow()] * 10, [frame_d()] * 10, "vk")
 
 
+# Checks tree batches against issued rows, source payloads, LODs, and progressive counts.
 class ViewRows(unittest.TestCase):
+    # Builds the shared synthetic tree model.
     @classmethod
     def setUpClass(cls):
         cls.model = synthetic_model()
 
+    # Requires two batches and two instances split evenly between ST and PM.
     def test_positive(self):
         rows, trees, d, valid, progressive = view_fixture()
         rec = check_view_rows(rows, d, valid, progressive, self.model, trees, "t")
         self.assertEqual((rec["batches"], rec["instances"]), (2, 2))
         self.assertEqual(rec["by_type"], {"ST": 1, "PM": 1})
 
+    # Marks the PM batch with the no-window LOD and requires a tree-type/LOD mismatch.
     def test_wrong_lod_rejected(self):
         rows, trees, d, valid, progressive = view_fixture(lod_bits=LOD_NO_WINDOW_BITS)
         with self.assertRaisesRegex(ValueError, "tree_type_lod_mismatch"):
             check_view_rows(rows, d, valid, progressive, self.model, trees, "t")
 
+    # Substitutes the second PM payload and requires a representative mismatch.
     def test_wrong_payload_rejected(self):
         rows, trees, d, valid, progressive = view_fixture(pm_payload=PM_SECOND)
         with self.assertRaisesRegex(ValueError, "representative_mismatch"):
             check_view_rows(rows, d, valid, progressive, self.model, trees, "t")
 
+    # Supplies empty tree bytes and requires a batch-count mismatch.
     def test_missing_receipt_rejected(self):
         rows, _trees, d, valid, progressive = view_fixture()
         with self.assertRaisesRegex(ValueError, "tree_batch_count_mismatch"):
             check_view_rows(rows, d, valid, progressive, self.model, b"", "t")
 
+    # Replaces the issued digest with ffffffffffffffff and requires a digest error.
     def test_issued_digest_rejected(self):
         rows, trees, d, valid, progressive = view_fixture()
         d = dict(d, issued="ffffffffffffffff")
         with self.assertRaisesRegex(ValueError, "issued digest"):
             check_view_rows(rows, d, valid, progressive, self.model, trees, "t")
 
+    # Changes progressive count from 1 to 2 and requires a progressive-count error.
     def test_progressive_count_rejected(self):
         rows, trees, d, valid, progressive = view_fixture()
         d = dict(d, progressive=2)
         with self.assertRaisesRegex(ValueError, "progressive count"):
             check_view_rows(rows, d, valid, progressive, self.model, trees, "t")
 
+    # Removes the valid static row and requires a packed-static-draw error.
     def test_static_row_out_of_range_rejected(self):
         rows, trees, d, valid, progressive = view_fixture()
         valid = set()
@@ -287,11 +328,14 @@ class ViewRows(unittest.TestCase):
             check_view_rows(rows, d, valid, progressive, self.model, trees, "t")
 
 
+# Checks PM window transitions across samples and source-group identity.
 class PmTransitions(unittest.TestCase):
+    # Builds the model and source key for the PM tree.
     def setUp(self):
         self.model = synthetic_model()
         self.key = tree_receipts.source_group_key(self.model["trees"][3])
 
+    # Counts one transition when the same PM source uses different windows at plays 50 and 250.
     def test_two_windows_positive(self):
         per = {50: [(self.key, tuple(PM), (300, 30))],
                250: [(self.key, tuple(PM), (330, 15))]}
@@ -299,6 +343,7 @@ class PmTransitions(unittest.TestCase):
         self.assertEqual(count, 1)
         self.assertEqual(len(example["windows"]), 2)
 
+    # Requires samples [50,250], both windows, geometry tuple (0,100,50,0,300,150), and no mesh field.
     def test_example_has_spans_and_samples(self):
         per = {50: [(self.key, tuple(PM), (300, 30))],
                250: [(self.key, tuple(PM), (330, 15))]}
@@ -309,12 +354,14 @@ class PmTransitions(unittest.TestCase):
                          (0, 100, 50, 0, 300, 150))
         self.assertNotIn("mesh", example)
 
+    # Requires zero transitions when both samples use window (300,30).
     def test_same_window_negative(self):
         per = {50: [(self.key, tuple(PM), (300, 30))],
                250: [(self.key, tuple(PM), (300, 30))]}
         count, _ = pm_transitions(per)
         self.assertEqual(count, 0)
 
+    # Requires zero transitions when two windows occur only within play 50.
     def test_single_sample_two_windows_negative(self):
         # Two different windows in one sample are not two distinct samples.
         per = {50: [(self.key, tuple(PM), (300, 30)),
@@ -322,6 +369,7 @@ class PmTransitions(unittest.TestCase):
         count, _ = pm_transitions(per)
         self.assertEqual(count, 0)
 
+    # Requires zero transitions when the payload/window changes but the source-group key also changes.
     def test_ordinal_alone_insufficient(self):
         # Same payload at a different window but a different mesh: no transition.
         per = {50: [(self.key, tuple(PM), (300, 30))],
@@ -334,9 +382,11 @@ class PerSampleTreePixels(unittest.TestCase):
     """Regression: the second sample's tree_visible_pixels must not include
     the first sample's coverage (fresh counter per sample)."""
 
+    # Provides the visual-type map for independent per-sample tree pixel counts.
     def setUp(self):
         self.visual_types = synthetic_model()["visual_types"]
 
+    # Requires the second sample to contain only PM=7 pixels, with no ST=5 coverage carried from the first sample.
     def test_second_sample_excludes_first_coverage(self):
         # Sample 1 sees only the ST tree (visual 2, id value 2) with 5 px.
         first = tree_pixel_counts([2], [5], self.visual_types)
@@ -347,10 +397,12 @@ class PerSampleTreePixels(unittest.TestCase):
         # A cumulative counter would have reported {"ST": 5, "PM": 7} here.
         self.assertNotIn("ST", second)
 
+    # Requires an empty id/count sample to produce an empty tree-pixel mapping.
     def test_empty_sample_stays_empty(self):
         self.assertEqual(dict(tree_pixel_counts([], [], self.visual_types)), {})
 
 
+# Writes a one-row issued capture with id/depth/color planes and an optional ST tree batch.
 def make_capture(folder, with_trees=True):
     folder.mkdir(parents=True, exist_ok=True)
     rows = [(0, 5, 1, 0, 0, 32, 0, 4, 0, 6)]
@@ -363,19 +415,23 @@ def make_capture(folder, with_trees=True):
         (folder / "main.trees").write_bytes(pack_batch(0, LOD_NO_WINDOW_BITS, [ST_A]))
 
 
+# Checks foliage capture file requirements without changing surface-mode behavior.
 class FoliageCaptures(unittest.TestCase):
+    # Requires foliage loading to include main.trees in raw_bytes.
     def test_positive(self):
         with tempfile.TemporaryDirectory() as tmp:
             make_capture(Path(tmp) / "a")
             run, id_arr, _ = load_capture(Path(tmp) / "a", 2, 2, foliage=True)
             self.assertIn("trees", run.raw_bytes)
 
+    # Requires foliage mode to reject a capture missing main.trees.
     def test_missing_trees_rejected(self):
         with tempfile.TemporaryDirectory() as tmp:
             make_capture(Path(tmp) / "a", with_trees=False)
             with self.assertRaisesRegex(ValueError, "capture file set"):
                 load_capture(Path(tmp) / "a", 2, 2, foliage=True)
 
+    # Requires default surface mode to omit main.trees from raw_bytes.
     def test_surface_mode_unchanged(self):
         with tempfile.TemporaryDirectory() as tmp:
             make_capture(Path(tmp) / "a", with_trees=False)
@@ -398,6 +454,7 @@ SHADERS_LTX = (
 )
 
 
+# Writes the foliage shader table and cp1251 terrain shaders.ltx.
 def synthetic_raw(root):
     root.mkdir(parents=True, exist_ok=True)
     chunk = struct.pack("<I", len(ENTRIES)) + b"\x00".join(ENTRIES) + b"\x00"
@@ -406,6 +463,7 @@ def synthetic_raw(root):
     return root
 
 
+# Formats surface-model binds as LEVELMAT rows with formatted scale and alpha reference.
 def render_binds(model):
     lines = []
     for b in model["binds"]:
@@ -416,7 +474,9 @@ def render_binds(model):
     return "\n".join(lines) + "\n"
 
 
+# Checks the foliage-only reclassification of trunk_wave from diagnostic to base.
 class FoliageBinds(unittest.TestCase):
+    # Requires strict mode to count one diagnostic bind and foliage mode to count two base binds.
     def test_foliage_family_is_base_only_with_flag(self):
         with tempfile.TemporaryDirectory() as tmp:
             raw = synthetic_raw(Path(tmp) / "raw")
