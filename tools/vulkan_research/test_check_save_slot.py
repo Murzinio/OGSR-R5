@@ -26,10 +26,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import check_save_slot as checker
 
 
+# Returns the SHA-256 hex digest in uppercase for save-slot hash records.
 def _sha256_upper(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest().upper()
 
 
+# Builds a synthetic save header with tag 0, version 10, declared uncompressed size, Zstd magic, and payload.
 def _make_valid_sav(uncompressed_size: int = 4096, payload: bytes = b"\x01\x02\x03\x04" * 32) -> bytes:
     header = struct.pack("<3I", 0, 10, uncompressed_size)
     return header + checker.ZSTD_MAGIC + payload
@@ -75,6 +77,7 @@ def _encode_bc3_from_rgba(rgba: np.ndarray, alpha_val: int = 255) -> bytes:
     p_max = tiles[gy, gx, idx_max, :3].astype(np.uint16)
     p_min = tiles[gy, gx, idx_min, :3].astype(np.uint16)
 
+    # Packs RGB888 endpoints into 5/6/5-bit color words for BC3 blocks.
     def _pack565(p: np.ndarray) -> np.ndarray:
         return ((p[:, :, 0] >> 3) << 11) | ((p[:, :, 1] >> 2) << 5) | (p[:, :, 2] >> 3)
 
@@ -85,6 +88,7 @@ def _encode_bc3_from_rgba(rgba: np.ndarray, alpha_val: int = 255) -> bytes:
     out[:, :, 10] = (c1 & 0xFF).astype(np.uint8)
     out[:, :, 11] = (c1 >> 8).astype(np.uint8)
 
+    # Expands 5/6/5-bit endpoints back to eight-bit RGB with bit replication.
     def _unpack565(c: np.ndarray) -> np.ndarray:
         r = ((c >> 11) & 0x1F).astype(np.int32)
         g = ((c >> 5) & 0x3F).astype(np.int32)
@@ -108,6 +112,7 @@ def _encode_bc3_from_rgba(rgba: np.ndarray, alpha_val: int = 255) -> bytes:
     return out.tobytes()
 
 
+# Builds a 128-byte DDS header with dimensions, mip count, FourCC, and optional DX10 format extension before payload.
 def _build_dds(
     payload: bytes,
     *,
@@ -135,6 +140,7 @@ _DDS_BYTES_CACHE: dict[tuple[int, bytes], bytes] = {}
 _DDS_FNV_CACHE: dict[tuple[int, bytes], str] = {}
 
 
+# Caches deterministic source RGBA/FNV and resized BC3 DDS/FNV pairs by variant and FourCC.
 def _cached_source_and_dds(variant: int = 0, fourcc: bytes = b"DXT5") -> tuple[bytes, str, bytes, str]:
     if variant not in _SRC_BYTES_CACHE:
         src_bytes = _make_source_rgba(variant)
@@ -156,6 +162,7 @@ def _cached_source_and_dds(variant: int = 0, fourcc: bytes = b"DXT5") -> tuple[b
     return src, src_fnv, _DDS_BYTES_CACHE[key], _DDS_FNV_CACHE[key]
 
 
+# Writes route rows with the save/reload CSV schema using DictWriter.
 def _write_route(path: Path, rows: list[dict]) -> None:
     fieldnames = [
         "route_idx", "replay_frame", "play_frame", "flash", "marker",
@@ -168,6 +175,7 @@ def _write_route(path: Path, rows: list[dict]) -> None:
         writer.writerows(rows)
 
 
+# Builds the complete two-cycle save/reload fixture with optional run, route, log, thumbnail, UI, and validation mutations.
 def _build_synthetic_run(
     root: Path,
     *,
@@ -489,7 +497,9 @@ def _build_synthetic_run(
     return root
 
 
+# Checks save-slot positives and grouped negative mutations across records, routes, logs, thumbnails, and repeat runs.
 class CheckSaveSlotTests(unittest.TestCase):
+    # Accepts DXT5 primary/repeat runs despite different save payload bytes and a harmless log line, while preserving serial gaps [3,2] and pathless JSON.
     def test_positive_dxt5_and_repeat_tolerates_sav_and_lineno_diffs(self):
         with tempfile.TemporaryDirectory() as tmp:
             p1 = _build_synthetic_run(Path(tmp) / "run1")
@@ -507,6 +517,7 @@ class CheckSaveSlotTests(unittest.TestCase):
             self.assertNotIn(tmp, blob)
             self.assertNotRegex(blob, r"[A-Za-z]:[/\\]")
 
+    # Accepts DX10 BC3 with DXGI format 77 and reports DX10(dxgi=77).
     def test_positive_dx10_bc3(self):
         with tempfile.TemporaryDirectory() as tmp:
             p = _build_synthetic_run(Path(tmp), dds_fourcc=b"DX10")
@@ -514,6 +525,7 @@ class CheckSaveSlotTests(unittest.TestCase):
             self.assertTrue(rep["ok"], rep)
             self.assertEqual(rep["primary"]["save_slot"]["dds_header"]["format"], "DX10(dxgi=77)")
 
+    # Requires CLI exit 1 and pathless ok=false JSON for restored=false.
     def test_cli_nonzero_on_failure_and_pathless(self):
         with tempfile.TemporaryDirectory() as tmp:
             p = _build_synthetic_run(Path(tmp), run_overrides={"restored": False})
@@ -529,6 +541,7 @@ class CheckSaveSlotTests(unittest.TestCase):
             self.assertNotIn(tmp, proc.stdout)
             self.assertNotRegex(proc.stdout, r"[A-Za-z]:[/\\]")
 
+    # Rejects fifteen run.json flag/hash/input mutations and a fresh save whose SHA equals testSavSha256.
     def test_negative_run_json_flags_hashes_and_inputs(self):
         valid_inputs = [
             {"file": k, "dst": f"synth_appdata/{k}", "sha256": v.upper()}
@@ -570,6 +583,7 @@ class CheckSaveSlotTests(unittest.TestCase):
             )
             self.assertFalse(checker.verify(p)["ok"])
 
+    # Rejects seven malformed save binaries covering tag, version, size, Zstd magic, and payload, plus a missing save file.
     def test_negative_sav_binary_corruption_and_missing(self):
         cases = (
             ("bogus_text", b"XRAY_SAV_SYNTH_V1" * 64),
@@ -590,6 +604,7 @@ class CheckSaveSlotTests(unittest.TestCase):
             (p / "vkn64slot.sav").unlink()
             self.assertFalse(checker.verify(p)["ok"])
 
+    # Rejects eighteen log/serial/save-binding mutations including fatal/warning/validation, serial scheme, unload, names, torch, UI digest, and continuation placement.
     def test_negative_log_serial_and_save_binding(self):
         cases = (
             ("forbidden_fatal", {"forbidden_line": "FATAL ERROR synthetic"}),
@@ -617,6 +632,7 @@ class CheckSaveSlotTests(unittest.TestCase):
                 p = _build_synthetic_run(Path(tmp), **kw)
                 self.assertFalse(checker.verify(p)["ok"])
 
+    # Rejects twelve route/clock/torch mutations covering displacement thresholds, marker order, device/time steps, flash order, and restored identity.
     def test_negative_routes_clocks_and_torch(self):
         cases = (
             ("short_save_disp", {"save_disp": 0.4}),
@@ -637,6 +653,7 @@ class CheckSaveSlotTests(unittest.TestCase):
                 p = _build_synthetic_run(Path(tmp), **kw)
                 self.assertFalse(checker.verify(p)["ok"])
 
+    # Rejects swapped/flat/corrupt thumbnails, bad DDS dimensions/mips/FourCC/truncation, VKSAVE order/device, alpha, and reversed rows.
     def test_negative_thumbnail_swapped_flat_corrupt_and_header(self):
         with tempfile.TemporaryDirectory() as tmp:
             p = _build_synthetic_run(Path(tmp), dds_variant=1)
@@ -674,6 +691,7 @@ class CheckSaveSlotTests(unittest.TestCase):
                 p = _build_synthetic_run(Path(tmp), **kw)
                 self.assertFalse(checker.verify(p)["ok"])
 
+    # Rejects six VKUIDIAG/DRAW mutations, identical repeat paths, and repeat digest/marker drift while retaining independent primary/run checks.
     def test_negative_vkuidiag_and_repeat_regressions(self):
         for label, kw in (
             ("wrong_transitions", {"diag_states": (1, 1, 1)}),
