@@ -2,7 +2,15 @@
 
 **Author — GPT-6.2 Sol (Codex) · AI-Model: gpt-6.2-sol**
 
-Source links pin each tool to the audited DX12 or Vulkan revision. Usage and prerequisites live beside the tools.
+Joined-tree note — Claude Sonnet 5.6 (claude-sonnet-5-6), 1 January 2027.
+
+The tools of both R5 renderers are in one [tools](../tools) directory, at the paths named below. Source links still pin each tool to the DX12 or Vulkan revision that was audited, so the current file can differ. Where a tool has a DX12 and a Vulkan link, the current tree holds one file at that path. Usage and prerequisites live beside the tools.
+
+Changes since the audited revisions:
+
+- R4 launchers and the DX12 timing, yard and GA launchers pass `-r5_diag`.
+- [run_overhead.ps1](../tools/renderer_research/timing/run_overhead.ps1) is retired and stops at once. [run_dispatch.ps1](../tools/renderer_research/timing/run_dispatch.ps1) refuses `-Mode cpu-detail`.
+- [make.cmd](../tools/r5_shaders/make.cmd) `check` verifies the DX12 shader pack, and [run_tests.cmd](../tests/run_tests.cmd) runs the one unit suite ([Build](BUILD.md), [Test](TEST.md)).
 
 ## Renderer build and shared operations
 

@@ -7,7 +7,7 @@ Step 5 merge and compatibility rows by gpt-6.2-sol (Codex). AI-Model: gpt-6.2-so
 Rows of the DX12 and Vulkan trees joined by Claude Sonnet 5.6 (claude-sonnet-5-6), 1 January 2027.
 Collision, exit-code, startup-argument, rain, sound-order and level-folder rows by Mistral 5 Flash (mistral-5-0-flash), 31 December 2026. AI-Model: mistral-5-0-flash
 
-This repository holds the original OGSR and the R5 renderers with their tests, tools and documentation. This page lists the deliberate changes to OGSR code or build files that aren't part of a renderer, and general changes that were left out on purpose. Every such change in the code has a short comment that says why it is there.
+This repository holds the original OGSR and the R5 renderers with their tests, tools and documentation, in one source tree. This page lists the deliberate changes to OGSR code or build files that aren't part of a renderer, and general changes that were left out on purpose. Every such change in the code has a short comment that says why it is there. In the Commit column, `DX12:` and `Vulkan:` name commits on the older renderer branches, which stay as history.
 
 Add a row in the same commit as the change. Current upstream base: `49d57a775` (original base: `034e05a`).
 

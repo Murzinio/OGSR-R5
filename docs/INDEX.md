@@ -3,6 +3,10 @@
 Index-v3 single-CSV update — Mistral Vibe (mistral-5-0-flash, T3 Code) · 1 January 2027
 AI-Model: mistral-5-0-flash
 
+Joined-tree update — Claude Sonnet 5.6 (claude-sonnet-5-6), 1 January 2027.
+
+R4, R5 DX12 and R5 Vulkan are in one source tree ([Architecture](ARCHITECTURE.md)). The branches [dx12-n7-interactive](https://github.com/Murzinio/OGSR-R5/tree/dx12-n7-interactive) and [vulkan-native](https://github.com/Murzinio/OGSR-R5/tree/vulkan-native) stay as history.
+
 ## Start here
 
 | I want to | Read |
@@ -19,24 +23,15 @@ AI-Model: mistral-5-0-flash
 
 The headers-tools review accepted **69 header-extraction holds** (**37 DX12**, **32 Vulkan**): outside the assigned roster, protected docstrings, line-sensitive sources, ambiguous headers/credits, and overlap with a reviewed correction. Reasons overlap, so category counts are not additive. These holds are a subset of the empty description cells in [CODE-INDEX.csv](CODE-INDEX.csv), not the total empty-cell count.
 
-The [generator](../tools/generate_code_index.py) reads public `docs/CREDITS.csv` by default; `--credits-csv` selects another public snapshot. It never infers an author from Git commit authorship. The published renderer heads are the defaults. Regenerate the CSV after any credits refresh and verify byte-for-byte equality with `--check`. Pin overrides use `--upstream <sha> --main <sha> --dx12 <sha> --vulkan <sha>`.
-
-From the public clone root, regenerate and verify with:
-
-```text
-python tools/generate_code_index.py --repo <repo> --out docs/CODE-INDEX.csv
-python tools/generate_code_index.py --repo <repo> --out docs/CODE-INDEX.csv --check
-python tools/generate_code_index.py --selftest
-python -m unittest discover -s tests
-```
+The [generator](../tools/generate_code_index.py) reads public `docs/CREDITS.csv` by default; `--credits-csv` selects another public snapshot. It never infers an author from Git commit authorship. The generator's defaults are the heads of the older branches; the [code map](CODE-MAP.md#refresh-and-verify) gives the command that also covers the joined tree. Regenerate the CSV after any credits refresh and verify byte-for-byte equality with `--check`. Pin overrides use `--upstream <sha> --main <sha> --dx12 <sha> --vulkan <sha>`.
 
 Regression tests: [tests/test_generate_code_index.py](../tests/test_generate_code_index.py).
 
 ## Renderer design
 
-- [DX12 device, resource and submission design](https://github.com/Murzinio/OGSR-R5/blob/dx12-n7-interactive/docs/dx12/DESIGN.md).
-- [Vulkan collection, submission and presentation design](https://github.com/Murzinio/OGSR-R5/blob/vulkan-native/docs/vulkan/DESIGN.md).
-- [Vulkan frame and display layouts](https://github.com/Murzinio/OGSR-R5/blob/vulkan-native/docs/vulkan/FORMATS.md).
+- [DX12 device, resource and submission design](dx12/DESIGN.md).
+- [Vulkan collection, submission and presentation design](vulkan/DESIGN.md).
+- [Vulkan frame and display layouts](vulkan/FORMATS.md).
 
 ## Renderer history
 

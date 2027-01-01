@@ -1,6 +1,6 @@
 # OGSR R5
 
-Written by gpt-6.2-sol. Renderer summary and AI disclosure by Claude Opus 5.6 (claude-opus-5-6).
+Written by gpt-6.2-sol. Renderer summary and AI disclosure by Claude Opus 5.6 (claude-opus-5-6). One-tree update by Claude Sonnet 5.6 (claude-sonnet-5-6).
 
 R5 is an unofficial OGSR Engine fork for S.T.A.L.K.E.R.: Shadow of Chernobyl. It adds native Direct3D 12 and Vulkan renderers. OGSR’s Direct3D 11 renderer, R4, is the default and the reference for comparisons.
 
@@ -15,9 +15,8 @@ R5 is an unofficial OGSR Engine fork for S.T.A.L.K.E.R.: Shadow of Chernobyl. It
 | **Speed against R4** | About 80–100 fps against 150–270, and much slower in large fights | About 30–37 fps against 250–270 |
 | **Still missing** | Ambient occlusion, fog volumes, motion blur, night vision, HDR output, upscalers | Rain, lightning, volumetric light, anti-aliasing, ambient occlusion, F12 screenshots, save pictures |
 | **Download** | [31 December 2026](https://github.com/Murzinio/OGSR-R5/releases/tag/r5-dx12-20261231) | [31 December 2026](https://github.com/Murzinio/OGSR-R5/releases/tag/r5-vulkan-20261231) |
-| **Code** | [dx12-n7-interactive](https://github.com/Murzinio/OGSR-R5/tree/dx12-n7-interactive) | [vulkan-native](https://github.com/Murzinio/OGSR-R5/tree/vulkan-native) |
 
-Both cover **Cordon only** and don’t draw OGSR’s own 3D scopes yet. Speeds are from one test PC (RTX 3090), measured before the move to this repository. The two renderers are separate builds. Next comes [combining them](../docs/COMBINE_PLAN.md), then making both faster.
+Both cover **Cordon only** and don’t draw OGSR’s own 3D scopes yet. Speeds are from one test PC (RTX 3090), measured before the move to this repository. The states and downloads above are those of the two separate builds of 31 December. The source of both is now [one tree](../docs/ARCHITECTURE.md) with one executable; checking that combined build is [still in progress](../docs/COMBINE_PLAN.md) and it has no release yet. Making both faster comes after that.
 
 [Full status, limits and test gaps](https://murzinio.github.io/OGSR-R5/) · [Documentation](../docs/INDEX.md) · [Roadmap](../docs/ROADMAP.md)
 
@@ -44,12 +43,15 @@ The list comes from commit messages and file credits. It covers the whole histor
 
 | Branch | What it contains |
 | --- | --- |
-| [dx12-n7-interactive](https://github.com/Murzinio/OGSR-R5/tree/dx12-n7-interactive) | R5 DX12 |
-| [vulkan-native](https://github.com/Murzinio/OGSR-R5/tree/vulkan-native) | R5 Vulkan |
-| [r5-strip](https://github.com/Murzinio/OGSR-R5/tree/r5-strip) | Cleaned OGSR base shared by the renderer branches |
-| [main](https://github.com/Murzinio/OGSR-R5/tree/main) | Project landing branch with R4 and links to both renderers |
+| [main](https://github.com/Murzinio/OGSR-R5/tree/main) | Project branch. The combined source becomes `main` after the owner's playtest |
+| [combine](https://github.com/Murzinio/OGSR-R5/tree/combine) | R4, R5 DX12 and R5 Vulkan in one tree, until it becomes `main` |
+| [dx12-n7-interactive](https://github.com/Murzinio/OGSR-R5/tree/dx12-n7-interactive) | History: the separate R5 DX12 tree |
+| [vulkan-native](https://github.com/Murzinio/OGSR-R5/tree/vulkan-native) | History: the separate R5 Vulkan tree |
+| [r5-strip](https://github.com/Murzinio/OGSR-R5/tree/r5-strip) | History: cleaned OGSR base the two renderer branches started from |
 
 ## Select a renderer
+
+**In the 31 December downloads:**
 
 - **R4 (Direct3D 11).** Start without the R5 switches. Both downloads include `Start-R4.cmd`.
 - **R5 DX12.** Use `Start-R5-DX12.cmd` from the DX12 release.
@@ -57,15 +59,19 @@ The list comes from commit messages and file credits. It covers the whole histor
 
 The launchers set all the switches a renderer needs and start on Cordon. The switches are listed in the `.cmd` files.
 
+**In a build from the combined source:** pick R4 (DX11), R5 DX12 or R5 Vulkan in the video options' Render list, or with the console command `renderer`. The choice applies at the next start. R4 is the default, a renderer named on the command line wins, and R5 Vulkan is offered only when `renderer_r5_vk.dll` is beside the executable. If the chosen renderer does not reach the main menu or a level, the next start uses R4.
+
 ## Build from source
 
-Follow the OGSR build instructions below. On `vulkan-native`, also install Python 3.10 or newer, CMake and the Vulkan SDK 1.4.363.0, and set `VULKAN_SDK` to its install directory. Build the matching module beside the x64 Release engine:
+Follow the OGSR build instructions below for the engine. For R5 Vulkan, also install Python 3, CMake and the Vulkan SDK 1.4.363.0, set `VULKAN_SDK` to its install directory, and build the matching module beside the x64 Release engine:
 
 ```powershell
 cmake -S tools/renderer_research -B build-vk -A x64 -DRESEARCH_VULKAN=ON
 cmake --build build-vk --config Release --target renderer_r5_vk
 Copy-Item build-vk/nativevk/yard/Release/renderer_r5_vk.dll bin_x64
 ```
+
+[Build](../docs/BUILD.md) also covers the DX12 shader pack check and the unit tests.
 
 R5 was developed in the [PiP scopes fork](https://github.com/MaartenVaanThomm/OGSR-Engine-Dlssg-Pip-scopes) until 31 December 2026. Its old progress pages for [DX12](https://murzinio.github.io/ogsr-dx12-research/) and [Vulkan](https://murzinio.github.io/ogsr-vulkan-research/) and the older builds for [DX12](https://github.com/MaartenVaanThomm/OGSR-Engine-Dlssg-Pip-scopes/releases/tag/n8-vanilla-20261230) and [Vulkan](https://github.com/MaartenVaanThomm/OGSR-Engine-Dlssg-Pip-scopes/releases/tag/vulkan-n7-vanilla-20261231) stay available there.
 
