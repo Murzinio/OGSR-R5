@@ -16,13 +16,14 @@ namespace vk_flat
 {
 // True when flat UI capture is armed for the collector.
 bool enabled();
-// True when a menu overlay is open and needs compositing.
+// True while a healthy menu-frame UI capture is open.
 bool menuOpen();
-// True when the given device frame is the selected UI source.
+// True when this device frame is sampled for the archive.
 bool selected(uint32_t dev);
-// Submits a native scene to the flat collector; false when the collector is down.
+// Closes this frame's UI capture and submits it with the scene (null for a menu).
+// True when flat is off; false on capture, validation, submit or archive failure.
 bool submitNative(const vk_game::FlatScene* scene);
-// Drains the reference UI queue; call after the last submit of a frame.
+// Closes the open capture on the R4 reference path; renders and archives the sample when selected.
 bool finishReference();
 // -vk_collect: the game UI of this device frame for Input::ui instead of flatFrame.
 // flat borrows from the other members; keep the object until the frame is submitted.

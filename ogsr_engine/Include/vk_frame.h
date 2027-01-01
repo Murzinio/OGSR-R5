@@ -146,7 +146,7 @@ struct Wallmarks // runtime batches draw before the level draws
     const WallmarkBatch* runtime;
     uint32_t runtimeCount, runtimeReserved;
 };
-struct TracerBatch { const level_particles::Vertex* vertices; uint32_t vertexCount, image; }; // One tracer line batch.
+struct TracerBatch { const level_particles::Vertex* vertices; uint32_t vertexCount, image; }; // One tracer triangle list and its image.
 struct GrassBatch { const float* instances; uint32_t count, mesh, image, object; }; // One grass instance batch: 20 floats per instance.
 struct LodGroup { const level_meadow::LodVertex* vertices; uint32_t count, baseImage, hemiImage, reserved; }; // One meadow LOD group: vertices and image ids.
 struct Meadow // Meadow state: grass batches, LOD groups and wind setup.

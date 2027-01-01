@@ -44,8 +44,9 @@ class VkLoadingFactory : public IRenderFactory
     void DestroyRenderDeviceRender(IRenderDeviceRender* device) override { DestroyVkDeviceRender(device); }
 };
 
-// Loading-only renderer: live model calls forward to RImplementation, world calls fail,
-// trivial state queries return zeros. Every override follows one of those three contracts.
+// Loading-only renderer: eligible live model calls forward to RImplementation;
+// level load, world render and frame begin/end drive the module, and game-save
+// screenshots queue flat readback. Other operations fail or remain no-ops/zero queries.
 class VkLoadingRenderer : public IRender_interface
 {
 protected:

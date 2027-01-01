@@ -123,7 +123,6 @@ inline level_display::Source source(const level_view::View& view, CRender& rende
 // The wallmark engine's marks, what R4 draws in CWallmarksEngine::Render(): once
 // per main view, because it also ages and clears them. A shader N7 does not know
 // keeps mode 0, which the packer refuses by name.
-// Collects this frame's wallmark batches once per main view; also ages them.
 inline void runtimeWallmarks(level_wallmark::Stream& out, CRender& renderer)
 {
     if (!renderer.Wallmarks)

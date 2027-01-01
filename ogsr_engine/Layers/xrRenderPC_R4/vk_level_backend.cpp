@@ -552,7 +552,9 @@ public:
         return true;
     }
 
-    // Seals both vertex sets, uploads the level to the module and releases the staged bytes. False when the upload fails.
+    // Seals both sets, offers the level to the module and releases the staged bytes.
+    // False on a buffer-count mismatch or missing API; a declined upload returns true
+    // with moduleHasLevel false.
     bool levelEnd() override
     {
         const auto& cat = level_catalog::instance();

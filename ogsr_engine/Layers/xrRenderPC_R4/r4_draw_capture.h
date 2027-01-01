@@ -37,7 +37,7 @@ bool selected(unsigned frame);
 bool snapshotEnabled();
 bool levelInventory(); // exact -r4_level_inventory with capture, stationary and snapshot
 void levelSelect(const r4level::Selection& s); // immediate context only
-// Frame-local id for a visual pointer; 0 when the visual was never registered this frame.
+// Frame-local id for a visual pointer, allocated on first use; 0 for null or when the table is unavailable or full.
 unsigned objectId(const void* visual);
 // Opens a frame capture on the main view.
 void begin(unsigned frame);

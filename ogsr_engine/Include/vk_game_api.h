@@ -175,7 +175,8 @@ struct Api
     bool (__cdecl* end)();
     bool (__cdecl* destroy)(); // false on validation or lifetime failures
     bool (__cdecl* controls)(); // opt-in negative tests on an active device
-    // Uploads one static world generation; replaces any previous buffers.
+    // Uploads one static world generation. Fails the module when a world, level or texture set
+    // is still loaded or the generation does not increase; call unloadWorld first.
     bool (__cdecl* uploadWorld)(const WorldBuffers* sources);
     // vp is row-major, row vectors, depth 0..1. Draw offsets count elements.
     bool (__cdecl* worldFrame)(uint32_t generation, const float* vp, const level_view::Draw* draws, uint32_t count, int32_t capturePlay);
@@ -274,7 +275,7 @@ struct Api
     bool (__cdecl* createDeferred)(void* hwnd, Log log, bool validation);
     bool (__cdecl* deferredFrame)(const FlatScene* scene, const DeferredPacket* deferred);
     // ABI 13 (https://github.com/Murzinio/OGSR-R5/blob/0d2cff9f89b1e5c98ceb712d85cc23c11b48df30/docs/renderer/vulkan/N7_FRAME_FORMAT.md).
-    // uploadLevel replaces uploadWorld on the new route. Drawing starts in V2.
+    // uploadLevel replaces uploadWorld on the resident-level route.
     uint64_t frameLayout; // vk_frame::layout of the module build
     bool (__cdecl* uploadLevel)(const vk_frame::LevelBuffers* level);
     bool (__cdecl* submitFrame)(const vk_frame::Frame* frame, vk_frame::Result* result);

@@ -23,7 +23,7 @@ void unexpectedDraw(const char* operation)
     vk_game::failed = true;
 }
 
-// Debug renderer stub: world draws fail the run, state setters are no-ops.
+// Debug renderer stub: world draws and shader setters fail the run; other state setters are no-ops.
 // UI teardown always releases dbgShaderWindow, even when no debug frame ran.
 class LoadingDebug final : public IDebugRender
 {
@@ -121,9 +121,8 @@ class LoadingStats final : public IStatsRender
     void GuardDrawCalls(CGameFont&) override {}
     void SetDrawParams(IRenderDeviceRender*) override {}
 };
-// A tutorial video item over the movie the Vulkan UI decodes (vk_flat_collect.h). Without that movie
-// (never captured, or freed by Clear) it has no texture: CUISequenceVideoItem::OnRender captures again.
-// Tutorial video item over the shared movie player; id 0 means no capture yet.
+// A tutorial video item over the movie the Vulkan UI decodes (vk_flat_collect.h).
+// Without that movie, OnRender captures again; id 0 means no capture yet.
 class LoadingVideo final : public IUISequenceVideoItem
 {
     uint32_t id = 0;

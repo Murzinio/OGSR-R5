@@ -41,7 +41,6 @@ IResourceManager* VkCollectResourceManager() { return g_collectDeviceRender ? g_
 
 namespace
 {
-// Wallmark array that also keeps picked texture names for the Vulkan shader build.
 // Real wallmark shaders. Physics collide marks travel through a wm_shader, which
 // is a Vulkan UI shader here, so it carries the picked texture name.
 class CollectMarks final : public dxWallMarkArray
@@ -75,9 +74,8 @@ class CollectMarks final : public dxWallMarkArray
     }
 };
 
-// Rain stub for the collect route: Calculate/Render never run here.
-// Rain's Calculate runs from CEnvironment inside CRender::Calculate. Rain is
-// not collected, so it stays a quiet stub.
+// Rain stub for the collect route: Calculate is a no-op and Render fails the run.
+// CEnvironment calls Calculate from CRender::Calculate; rain itself is not collected.
 class CollectRain final : public IRainRender
 {
     Fsphere bounds{};
