@@ -132,13 +132,16 @@ Steps after a failure, counted per task:
 | | Claude | Codex |
 | --- | --- | --- |
 | Start | Sonnet 5.6 low | GPT-6.2 Sol low |
+| Start of the two hardest tasks | Sonnet 5.6 high | |
 | After the 1st failure | Sonnet 5.6 high | GPT-6.2 Sol high |
 | After the 2nd failure | Opus 5.6 medium | GPT-6.3 Astra medium |
 | After the 3rd failure | Stop, the Tech Lead decides | Stop, the Tech Lead decides |
 
+The two hardest tasks are the start-up merge and the one scene collection. They go straight to Opus 5.6 medium if the first try fails.
+
 A failure means the task's own check doesn't pass or the review finds that the task isn't solved. A busy test lock, a usage limit or small review remarks don't count.
 
-The 16 worker tasks split into 11 for Claude and 5 for Codex. Codex gets the recorder (phase 1), the start-up comparison (phase 2), the DX12 boundary (phase 3), the start-up merge (phase 4) and half of the proof (phase 5). So the start-up code stays with one provider from comparison to merge.
+The 16 worker tasks split into 11 for Claude and 5 for Codex. Codex gets the recorder (phase 1), the comparison of tools and GPU-side files (phase 2), the DX12 boundary (phase 3), the HUD and menu merge (phase 4) and half of the proof (phase 5).
 
 One review per finished phase, plus one each for the start-up merge and the scene collection. Five agents is the useful limit: more would share files, and builds and game runs on one PC already have to queue.
 
