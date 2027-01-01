@@ -2,9 +2,11 @@
 
 Author — mistral-5-0-flash (Mistral Vibe)
 
-Scope: the published objects at `20724de0f`, `f621ff1c6` and `ab47c22ea` were inspected. **No build, test, game, GPU, WARP or focus run was performed for this batch.** Results quoted below are published historical records, not new verification of `main-docs`.
+Joined-tree update — Claude Sonnet 5.6 (claude-sonnet-5-6), 1 January 2027.
 
-These are placeholders, not paths to use literally. Replace them and use different checkouts and output directories for each branch:
+Scope: the published objects at `20724de0f`, `f621ff1c6` and `ab47c22ea` were inspected. **No build, test, game, GPU, WARP or focus run was performed for this batch.** The unit-test sections describe the joined tree at `05b616dfd`. Results quoted below are published historical records from the older branches, not new verification of the current tree.
+
+These are placeholders, not paths to use literally. Replace them and use a separate output directory for each run:
 
 ```powershell
 $R5 = 'D:\your-checkout\OGSR-R5'
@@ -17,8 +19,7 @@ $Mutex = 'D:\your-tools\agent-mutex\Invoke-AgentMutex.ps1'
 | Work | AgentMutex |
 | --- | --- |
 | CPU-only fixture, replay and validation tests; log analysis | Outside the lock |
-| Common and Vulkan `tests\run_tests.cmd` at the inspected pins | Outside the lock; recheck device use when tests change |
-| Unfiltered DX12 `tests.exe` | Inside the lock: current sources include WARP device users |
+| Unfiltered `tests.exe` (`tests\run_tests.cmd` without a filter) | Inside the lock: the suite includes WARP device users |
 | Hardware or WARP devices, offscreen rendering, capture, replay, game or focus tests | Inside one queued lock through exit and cleanup |
 
 WARP is software rendering, but it is still device work and proves software correctness only, not hardware correctness or performance ([native12 guide](https://github.com/Murzinio/OGSR-R5/blob/f621ff1c62941638bb402f153f13edbac52519b4/tools/renderer_research/native12/README.md)). DX12 creates WARP devices in [test_level_cone.cpp](https://github.com/Murzinio/OGSR-R5/blob/f621ff1c62941638bb402f153f13edbac52519b4/tests/test_level_cone.cpp#L360-L362) and [test_native_arena.cpp](https://github.com/Murzinio/OGSR-R5/blob/f621ff1c62941638bb402f153f13edbac52519b4/tests/test_native_arena.cpp#L16-L20).
@@ -39,20 +40,21 @@ At the frozen DX12 architecture revision, `tests\run_tests.cmd LevelLive` select
 
 ## Test execution
 
-On the common and Vulkan pins, the all-in-one script compiles and runs the inspected CPU-only tests outside the lock:
+One suite in [tests](../tests) covers both R5 renderers. [run_tests.cmd](../tests/run_tests.cmd) needs no engine build or third-party download: it compiles `tests\*.cpp` with MSVC `/W4 /WX` and runs `tests\_build\tests.exe --root <repo>`. Its optional argument is a substring of `Suite.Name`.
 
 ```bat
 tests\run_tests.cmd
+tests\run_tests.cmd LevelReticle
 ```
 
-Its optional filter is a substring of `Suite.Name`; the script uses MSVC `/W4 /WX`, needs no engine build or third-party download, and then runs `tests\_build\tests.exe --root <repo>` ([run_tests.cmd](https://github.com/Murzinio/OGSR-R5/blob/20724de0f5d94db934fe3f3c18b31ebaa96f0d7d/tests/run_tests.cmd#L1-L3)).
+The shared headers start with DX12's rules ([level_rules.h](../ogsr_engine/Include/level_rules.h)). A case that checks Vulkan behaviour is declared with `VK_TEST` from [side.h](../tests/side.h), which selects Vulkan's rules for that case and restores the previous ones. Where the expected value differs, the Vulkan form is a separate case with a `Vulkan` suffix. [test_vulkan_rules.cpp](../tests/test_vulkan_rules.cpp) runs a listed set of shared cases a second time under Vulkan's rules.
 
-For DX12, compile outside the lease with the exact `cl` invocation in [run_tests.cmd](https://github.com/Murzinio/OGSR-R5/blob/f621ff1c62941638bb402f153f13edbac52519b4/tests/run_tests.cmd#L22-L29), then queue only the resulting mixed executable:
+[test_level_cone.cpp](../tests/test_level_cone.cpp) and [test_native_arena.cpp](../tests/test_native_arena.cpp) create WARP devices, so on a shared host the script, which compiles and runs in one step, goes inside the lock:
 
 ```powershell
-& $Mutex -Owner 'R5 DX12 / mixed suite' -WaitSeconds 600 -Run {
-    & "$R5\tests\_build\tests.exe" --root $R5
-    if ($LASTEXITCODE) { throw "DX12 tests failed ($LASTEXITCODE)" }
+& $Mutex -Owner 'R5 / unit suite' -WaitSeconds 600 -Run {
+    & "$R5\tests\run_tests.cmd"
+    if ($LASTEXITCODE) { throw "Tests failed ($LASTEXITCODE)" }
 }
 ```
 
@@ -86,7 +88,7 @@ The Vulkan fixture is also device work even when offscreen. Use its published `-
 
 Use only an approved background harness; **do not launch `xrEngine.exe` directly**. The generic [immersion runner](https://github.com/Murzinio/OGSR-R5/blob/20724de0f5d94db934fe3f3c18b31ebaa96f0d7d/tools/immersion_test/README.md#L3-L5) requires visible desktop capture and an NVIDIA GPU, so it is not the background Cordon harness.
 
-1. Queue each leg separately. Use Cordon (`l01_escape`) and vanilla OGSR only, with a separate disposable install for each branch. No plain launch or GA run. Respect busy and Manual reservations ([short-check rules](https://github.com/Murzinio/OGSR-R5/blob/f621ff1c62941638bb402f153f13edbac52519b4/docs/R5_MIGRATION_PLAN.md#L168-L175)).
+1. Queue each leg separately. Use Cordon (`l01_escape`) and vanilla OGSR only, with a separate disposable install for each build compared. No plain launch or GA run. Respect busy and Manual reservations ([short-check rules](https://github.com/Murzinio/OGSR-R5/blob/f621ff1c62941638bb402f153f13edbac52519b4/docs/R5_MIGRATION_PLAN.md#L168-L175)).
 2. The harness must supply `-bg_window -window_pos 0 0` and set `RTSSHooksCompatibility=0` only in the game child environment. Check for an existing game or debugger inside the lock. Record foreground HWND, actual window origin and RTSS state; do not inject focus or window input. Hold the lease through verified exit, hook restoration and cleanup. Background mode is opt-in and exact-case in [window_mode.h](https://github.com/Murzinio/OGSR-R5/blob/20724de0f5d94db934fe3f3c18b31ebaa96f0d7d/ogsr_engine/Include/window_mode.h#L3-L6).
 3. For each renderer, run a matched R4 D3D11 control and native leg with the same save, profile, replay bytes, resolution and route. Prove the intended renderer, strict replay timing, identical route markers and play indices, and matching camera position, projection and direction. Add one lifecycle leg with one reload and one Options change through the real apply path, then require clean exit and an unchanged save hash ([short check](https://github.com/Murzinio/OGSR-R5/blob/f621ff1c62941638bb402f153f13edbac52519b4/docs/R5_MIGRATION_PLAN.md#L170-L175), [step-5 record](https://github.com/Murzinio/OGSR-R5/blob/f621ff1c62941638bb402f153f13edbac52519b4/docs/R5_MIGRATION_PLAN.md#L183)).
 4. Compare the post-processed main world before flat HUD/menu composition. On DX12, R4 `post_pp/base_color` is before flares, HUD and UI; `pre_present` includes them ([stage contract](https://github.com/Murzinio/OGSR-R5/blob/f621ff1c62941638bb402f153f13edbac52519b4/ogsr_engine/Layers/xrRenderPC_R4/r4_attachment_dump.h#L42-L46)). Record the actual native capture point and format because the code has distinct output and readback stages ([r5_native_live.h](https://github.com/Murzinio/OGSR-R5/blob/f621ff1c62941638bb402f153f13edbac52519b4/ogsr_engine/Layers/xrRenderDX10/r5_native_live.h#L560-L630)). Vulkan maps R4 `post_pp/base_color` to `main.display.output.raw` and reverses BGRA channel order before comparison ([stage map](https://github.com/Murzinio/OGSR-R5/blob/ab47c22eaf33b4f5fd408c6d61c2dd58b151f09b/tools/vulkan_research/score_v5.py#L40-L46), [conversion](https://github.com/Murzinio/OGSR-R5/blob/ab47c22eaf33b4f5fd408c6d61c2dd58b151f09b/tools/vulkan_research/score_v5.py#L116-L123)).
