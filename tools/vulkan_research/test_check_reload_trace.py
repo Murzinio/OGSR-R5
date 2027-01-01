@@ -22,6 +22,7 @@ from check_reload_trace import (
 )
 
 
+# Formats a handle as sixteen uppercase hexadecimal digits for synthetic API dump records.
 def _h(idx: int) -> bytes:
     return f"{idx:016X}".encode("ascii")
 
@@ -36,6 +37,7 @@ def _build_compact_events(
     events: list[TraceEvent] = []
     seq = 0
 
+    # Appends the next sequenced TraceEvent with the supplied Vulkan function and fields.
     def add(func: str, **kwargs) -> None:
         nonlocal seq
         seq += 1
@@ -165,7 +167,9 @@ def _render_synthetic_api_dump(events: list[TraceEvent]) -> str:
     return "\r\n".join(lines) + "\r\n"
 
 
+# Validates compact API traces and their sanitized reports across positive and negative lifetime cases.
 class CheckReloadTraceTests(unittest.TestCase):
+    # Parses a three-generation mmap trace, requires four uploaded images per generation with two referenced retirements, and removes handles and frame details from the report.
     def test_positive_mmap_parse_and_sanitized_report(self) -> None:
         events = _build_compact_events(generations=3, level_uploads_per_gen=4, referenced_per_gen=2)
         text = _render_synthetic_api_dump(events)
@@ -187,12 +191,14 @@ class CheckReloadTraceTests(unittest.TestCase):
             self.assertNotIn("Frame ", rendered)
             self.assertNotIn("Memory", rendered)
 
+    # Builds only two generations and requires the missing third surface descriptor pool error.
     def test_negative_missing_third_generation(self) -> None:
         events = _build_compact_events(generations=2)
         report = validate_events(events, expected_level_uploads=4)
         self.assertFalse(report.ok)
         self.assertTrue(any("expected 3 surface descriptor pools" in e for e in report.errors))
 
+    # Changes a surface pool maxSets from 550 to 549 and requires the maxSets=550 diagnostic.
     def test_negative_wrong_pool_max_sets(self) -> None:
         events = _build_compact_events()
         for i, ev in enumerate(events):
@@ -210,6 +216,7 @@ class CheckReloadTraceTests(unittest.TestCase):
         self.assertFalse(report.ok)
         self.assertTrue(any("maxSets=550" in e for e in report.errors))
 
+    # Changes the combined-image-sampler pool size to 3287 and requires an unexpected-pool-sizes error.
     def test_negative_wrong_pool_sizes(self) -> None:
         events = _build_compact_events()
         for i, ev in enumerate(events):
@@ -229,6 +236,7 @@ class CheckReloadTraceTests(unittest.TestCase):
         self.assertFalse(report.ok)
         self.assertTrue(any("unexpected pool sizes" in e for e in report.errors))
 
+    # Truncates a two-set allocation to one set and requires expected allocations [548, 2].
     def test_negative_wrong_alloc_batches(self) -> None:
         events = _build_compact_events()
         for i, ev in enumerate(events):
@@ -245,6 +253,7 @@ class CheckReloadTraceTests(unittest.TestCase):
         self.assertFalse(report.ok)
         self.assertTrue(any("expected set allocations [548, 2]" in e for e in report.errors))
 
+    # Deletes the first descriptor-set bind and requires a never-bound surface pool error.
     def test_negative_unused_surface_pool_no_binds(self) -> None:
         events = [
             ev for ev in _build_compact_events()
@@ -260,6 +269,7 @@ class CheckReloadTraceTests(unittest.TestCase):
         self.assertFalse(report.ok)
         self.assertTrue(any("never bound" in e for e in report.errors))
 
+    # Deletes the first successful vkDeviceWaitIdle and requires the missing-wait diagnostic before destruction.
     def test_negative_missing_device_wait_idle_before_destroy(self) -> None:
         events = _build_compact_events()
         for i, ev in enumerate(events):
@@ -270,6 +280,7 @@ class CheckReloadTraceTests(unittest.TestCase):
         self.assertFalse(report.ok)
         self.assertTrue(any("missing successful vkDeviceWaitIdle" in e for e in report.errors))
 
+    # Inserts a bind after its pool destruction and requires rejection of a non-live or destroyed descriptor set.
     def test_negative_stale_bind_after_pool_destroy(self) -> None:
         events = _build_compact_events()
         bind_idx = next(i for i, ev in enumerate(events) if ev.func == "vkCmdBindDescriptorSets")
@@ -283,6 +294,7 @@ class CheckReloadTraceTests(unittest.TestCase):
         self.assertFalse(report.ok)
         self.assertTrue(any("non-live or destroyed descriptor set" in e for e in report.errors))
 
+    # Inserts a bind after image destruction and requires a destroyed-resource error.
     def test_negative_stale_bind_after_image_destroy(self) -> None:
         events = _build_compact_events()
         bind_idx = next(i for i, ev in enumerate(events) if ev.func == "vkCmdBindDescriptorSets")
@@ -296,6 +308,7 @@ class CheckReloadTraceTests(unittest.TestCase):
         self.assertFalse(report.ok)
         self.assertTrue(any("destroyed" in e for e in report.errors))
 
+    # Removes the last image destruction and requires leaked images on shutdown: 1.
     def test_negative_leaked_image_on_shutdown(self) -> None:
         events = _build_compact_events()
         for i in range(len(events) - 1, -1, -1):
@@ -306,12 +319,14 @@ class CheckReloadTraceTests(unittest.TestCase):
         self.assertFalse(report.ok)
         self.assertTrue(any("leaked images on shutdown: 1" in e for e in report.errors))
 
+    # Validates four uploads per generation against an expected 403 and requires the retired-image count error.
     def test_negative_wrong_uploaded_level_image_count(self) -> None:
         events = _build_compact_events(level_uploads_per_gen=4, referenced_per_gen=2)
         report = validate_events(events, expected_level_uploads=403)
         self.assertFalse(report.ok)
         self.assertTrue(any("expected 403 retired uploaded level images" in e for e in report.errors))
 
+    # Requires CLI status 2 for a missing trace and 1 for a one-generation invalid trace.
     def test_cli_missing_and_failing_trace(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             missing = Path(tmp) / "missing.txt"
