@@ -1,4 +1,5 @@
 #pragma once
+// R5 DX12 and R5 Vulkan versions combined by Claude Sonnet 5.6 (claude-sonnet-5-6).
 // Transparent stream contracts (level_transparent). Standalone standard
 // C++20 header (C++ standard library + level_catalog.h + level_texture.h +
 // level_model_surface.h + level_shadow_model.h + level_reflection.h +
@@ -18,9 +19,10 @@
 // payload, normals, base or cube: its level_wallmark::Draw is rederived from
 // the catalogs and its hemiImage/lightImage name texture slots.
 //
-// Sorted draws with state bit 9 (kHudState) are HUD draws: checked against
-// hudProjection, never Lightmap, all after the world draws, with their own
-// nonincreasing distance2 order.
+// Vulkan rules (level_rules.h): the HUD draws are the sorted list's tail with
+// state bit 9 (kHudState), checked against hudProjection and never Lightmap,
+// with their own nonincreasing distance2; the priority and hud lists are not
+// read, and classify() accepts only families 1..7 with at most one influence.
 //
 // classify() matches the exact VS and PS names per family, case sensitively,
 // with no prefix fallback, and requires the mesh influence count to equal
@@ -44,7 +46,7 @@
 // level_emissive::validate: its model ordinal and lod equal the outer words,
 // no cutout alpha image with alphaRef exactly 0, a present mesh whose
 // influence count the family allows (Planes 0..1, Environment 0..1, Diffuse 0,
-// Collimator 0..1, Glass 0..1), a type 5 (ST) window that covers the whole mesh
+// Collimator 1, Glass 0..1), a type 5 (ST) window that covers the whole mesh
 // or a type 4 (PM) window, validateDraw(model, viewProjection, inspect), and
 // a base image that passes level_model_surface::validateImage with the same
 // inspect flag; the cube passes level_reflection::validate with the same
@@ -74,14 +76,16 @@
 #include "level_catalog.h"
 #include "level_model_surface.h"
 #include "level_reflection.h"
+#include "level_rules.h"
 #include "level_shadow_model.h"
 #include "level_texture.h"
 #include "level_wallmark.h"
 
 namespace level_transparent {
 
-// Draw::state from the pass's own blend and depth state, never from family or
-// shader pair. The values are D3D11_BLEND's. 0: a combination the validator refuses.
+// Vulkan: Draw::state from the pass's own blend and depth state, never from
+// family or shader pair. The values are D3D11_BLEND's. 0: a combination the
+// validator refuses.
 inline constexpr std::uint32_t passState(bool blend, bool add, std::uint32_t source, std::uint32_t destination,
     bool depthWrite) noexcept {
     constexpr std::uint32_t one = 2, sourceAlpha = 5, inverseSourceAlpha = 6;
@@ -94,7 +98,15 @@ inline constexpr std::uint32_t passState(bool blend, bool add, std::uint32_t sou
 
 // The numeric values are the transparent family words, so they must never
 // change.
-enum class Family : std::uint32_t { Planes = 1, Environment = 2, Diffuse = 3, Collimator = 4, Lightmap = 5, Glass = 6, Scope = 7 };
+enum class Family : std::uint32_t { Planes = 1, Environment = 2, Diffuse = 3, Collimator = 4, Lightmap = 5, Glass = 6, Scope = 7, DistortColour = 8, DistortMask = 9, DistortMaskAlpha = 10,
+    // HUD sorted pairs. PdaScreen is reserved for the 3D PDA.
+    Condition = 11, ExoHealth = 12, LfoDot = 13, ExoScreen = 14, PdaScreen = 15 };
+
+// The families whose pixel stage needs only s_base and the stream words.
+inline constexpr bool hudSight(Family family) noexcept
+{
+    return family >= Family::Condition && family <= Family::ExoScreen;
+}
 
 // One 12-byte normal row: three packed floats, no padding.
 struct Normal {
@@ -146,13 +158,17 @@ struct Draw {
     level_wallmark::Draw level{};
     std::uint32_t hemiImage = UINT32_MAX;
     std::uint32_t lightImage = UINT32_MAX;
-    // Bits 0-7 blend (1 SRCALPHA/INVSRCALPHA, 2 ONE/ONE, 3 SRCALPHA/ONE), bit 8 depth write.
-    // 0: unset. forward_collimator is 1, models_collimsight 3.
+    // model_distort rim fade multiplier: 1.3 for model_distort4ghost.vs, 0 = one.
+    float fadeScale = 0.f;
+    float thermalHeat = 0.f, thermalTransparency = 0.f;
+    bool inverseFade = false; // model_distort_inv_0, colour only
+    // Vulkan: bits 0-7 blend (1 SRCALPHA/INVSRCALPHA, 2 ONE/ONE, 3 SRCALPHA/ONE), bit 8 depth
+    // write. 0: unset. forward_collimator is 1, models_collimsight 3.
     std::uint32_t state = 0;
 };
 
-// Draw::state bit 9: drawn under the HUD transform (mapHUDSorted). Sorted
-// list only, after every world entry.
+// Vulkan: Draw::state bit 9, drawn under the HUD transform (mapHUDSorted). Sorted list only,
+// after every world entry.
 inline constexpr std::uint32_t kHudState = 0x200u;
 
 // One view's sorted and distort draw lists for one level generation.
@@ -160,12 +176,67 @@ struct Stream {
     bool active = false;
     std::uint32_t generation = 0;
     float affects = 0;
+    // R4 constants of the sight pairs: m_actor_params, m_affects, m_hud_params,
+    // ssfx_hud_drops_1. Zero when not read.
+    float actorParams[4]{};
+    float affectParams[4]{};
+    float hudParams[4]{};
+    float hudDrops[4]{};
+    // R4 m_affects for the PDA screen: x = glitch strength, z = screen alpha (the screen vision), w unused.
+    float pdaAffects[4]{};
     std::vector<Draw> sorted{};
     std::vector<Draw> distort{};
+    // M3 S9: R4 dynamic priority-1 non-particle meshes (mapMatrixPasses[1]),
+    // DistortColour only. Ordinals are positions in the particle additive walk.
+    std::vector<Draw> priority{};
+    // M3 S8: R4 strict-sorted HUD geometry (mapHUDSorted), drawn after the
+    // world sorted list with the HUD matrices and depth range [0, kHudMaxDepth].
+    // Ordinals and distance2 are ordered within this list on its own.
+    std::vector<Draw> hud{};
+    float hudViewProjection[16]{};
+    float hudView[16]{};
 };
+
+// HUD depth-range ceiling for the sorted HUD list.
+inline constexpr float kHudMaxDepth = 0.02f;
+
+// Issue order inside one view. Priority-1 slices (S9)
+// and the sorted phase interleave with particle sprites; only glass (the
+// distortion mask) has to wait for the final sorted flush.
+// Pairs M3 added to classify(); hybrid keeps refusing them (lead 44A).
+inline constexpr bool addedInM3(Family family, std::uint32_t influences) noexcept
+{
+    return family == Family::DistortColour || family == Family::DistortMask ||
+        family == Family::DistortMaskAlpha || (family == Family::Glass && influences >= 2u) ||
+        hudSight(family) || family == Family::PdaScreen || (family == Family::Planes && influences >= 2u) ||
+        (family == Family::Collimator && influences != 1u) ||
+        (family == Family::Environment && influences >= 2u) || (family == Family::Diffuse && influences >= 1u) ||
+        (family == Family::DistortColour && influences >= 2u);
+}
+
+inline constexpr bool phaseMayIssue(bool glass, bool sortedFlushed) noexcept { return !glass || sortedFlushed; }
 
 // Draw cap per list, per view.
 inline constexpr std::uint32_t kMaxDraws = 4096u;
+
+namespace detail {
+
+// The influence counts the Vulkan rules draw per family.
+inline bool vulkanInfluences(Family family, std::uint32_t influences) noexcept {
+    switch (family) {
+    case Family::Planes:
+    case Family::Collimator:
+    case Family::Environment:
+    case Family::Glass:
+        return influences <= 1u;
+    case Family::Diffuse:
+        return influences == 0u;
+    default:
+        return false;
+    }
+}
+
+} // namespace detail
 
 // Exact-name classification of one VS/PS pairing for a mesh with the given
 // influence count, which must equal the VS suffix digit. Writes out only on
@@ -179,23 +250,102 @@ inline bool classify(std::string_view vs, std::string_view ps, std::uint32_t inf
     } kPairs[] = {
         {"model_def_lplanes_0", "base_lplanes", 0, Family::Planes},
         {"model_def_lplanes_1", "base_lplanes", 1, Family::Planes},
+        {"model_def_lplanes_2", "base_lplanes", 2, Family::Planes},
+        {"model_def_lplanes_3", "base_lplanes", 3, Family::Planes},
+        // Remaining skinning suffixes of the families above (same pass, more bones).
+        {"model_def_lplanes_4", "base_lplanes", 4, Family::Planes},
+        {"model_env_lq_2", "model_env_lq", 2, Family::Environment},
+        {"model_env_lq_3", "model_env_lq", 3, Family::Environment},
+        {"model_env_lq_4", "model_env_lq", 4, Family::Environment},
+        {"model_def_lq_1", "model_def_lq", 1, Family::Diffuse},
+        {"model_def_lq_2", "model_def_lq", 2, Family::Diffuse},
+        {"model_def_lq_3", "model_def_lq", 3, Family::Diffuse},
+        {"model_def_lq_4", "model_def_lq", 4, Family::Diffuse},
+        {"model_def_lplanes_3", "models_collimsight", 3, Family::Collimator},
+        {"model_def_lplanes_4", "models_collimsight", 4, Family::Collimator},
+        {"model_def_lplanes_1", "models_condition", 1, Family::Condition},
+        {"model_def_lplanes_2", "models_condition", 2, Family::Condition},
+        {"model_def_lplanes_3", "models_condition", 3, Family::Condition},
+        {"model_def_lplanes_4", "models_condition", 4, Family::Condition},
+        {"model_def_lplanes_1", "models_exohealth", 1, Family::ExoHealth},
+        {"model_def_lplanes_2", "models_exohealth", 2, Family::ExoHealth},
+        {"model_def_lplanes_3", "models_exohealth", 3, Family::ExoHealth},
+        {"model_def_lplanes_4", "models_exohealth", 4, Family::ExoHealth},
+        {"model_def_lplanes_1", "models_lfo_light_dot_weapons", 1, Family::LfoDot},
+        {"model_def_lplanes_2", "models_lfo_light_dot_weapons", 2, Family::LfoDot},
+        {"model_def_lplanes_3", "models_lfo_light_dot_weapons", 3, Family::LfoDot},
+        {"model_def_lplanes_4", "models_lfo_light_dot_weapons", 4, Family::LfoDot},
+        {"model_def_lplanes_0", "models_exoscreen", 0, Family::ExoScreen},
+        {"model_def_lplanes_2", "models_exoscreen", 2, Family::ExoScreen},
+        {"model_def_lplanes_3", "models_exoscreen", 3, Family::ExoScreen},
+        {"model_def_lplanes_4", "models_exoscreen", 4, Family::ExoScreen},
+        {"model_distort_3", "particle_hard", 3, Family::DistortColour},
+        {"model_distort_4", "particle_hard", 4, Family::DistortColour},
+        {"model_distort4ghost_2", "particle_hard", 2, Family::DistortColour},
+        {"model_distort4ghost_4", "particle_hard", 4, Family::DistortColour},
         {"model_env_lq_0", "model_env_lq", 0, Family::Environment},
         {"model_env_lq_1", "model_env_lq", 1, Family::Environment},
         {"model_def_lq_0", "model_def_lq", 0, Family::Diffuse},
         {"model_def_lplanes_0", "models_collimsight", 0, Family::Collimator},
         {"model_def_lplanes_1", "models_collimsight", 1, Family::Collimator},
+        {"model_def_lplanes_2", "models_collimsight", 2, Family::Collimator},
+        {"model_def_lplanes_0", "models_condition", 0, Family::Condition},
+        {"model_def_lplanes_0", "models_exohealth", 0, Family::ExoHealth},
+        {"model_def_lplanes_0", "models_lfo_light_dot_weapons", 0, Family::LfoDot},
+        {"model_def_lplanes_1", "models_exoscreen", 1, Family::ExoScreen},
+        // Closed 3D PDA screen: only its rain drops draw (the bridge refuses a lit one).
+        {"models_pda_screen_0", "models_pda_screen", 0, Family::PdaScreen},
+        // The 3D PDA held open is skinned.
+        {"models_pda_screen_1", "models_pda_screen", 1, Family::PdaScreen},
+        {"models_pda_screen_2", "models_pda_screen", 2, Family::PdaScreen},
         {"lmapE", "lmapE", 0, Family::Lightmap},
         {"model_distort4glass_0", "particle_distort", 0, Family::Glass},
         {"model_distort4glass_1", "particle_distort", 1, Family::Glass},
+        {"model_distort4glass_2", "particle_distort", 2, Family::Glass},
+        {"model_distort4glass_3", "particle_distort", 3, Family::Glass},
+        {"model_distort4glass_4", "particle_distort", 4, Family::Glass},
         {"3dss_reticle_0", "3dss_reticle", 0, Family::Scope},
+        {"model_distort_0", "particle_hard", 0, Family::DistortColour},
+        {"model_distort_inv_0", "particle_hard", 0, Family::DistortColour},
+        {"model_distort_1", "particle_hard", 1, Family::DistortColour},
+        {"model_distort_2", "particle_hard", 2, Family::DistortColour},
+        {"model_distort4ghost_1", "particle_hard", 1, Family::DistortColour},
+        {"model_distort4ghost_3", "particle_hard", 3, Family::DistortColour},
+        {"model_distort_0", "particle_distort", 0, Family::DistortMask},
+        {"model_distort_1", "particle_distort", 1, Family::DistortMask},
+        {"model_distort_2", "particle_distort", 2, Family::DistortMask},
+        {"model_distort_3", "particle_distort", 3, Family::DistortMask},
+        {"model_distort_4", "particle_distort", 4, Family::DistortMask},
+        {"model_distort4ghost_0", "particle_distort", 0, Family::DistortMask},
+        {"model_distort4ghost_1", "particle_distort", 1, Family::DistortMask},
+        {"model_distort4ghost_2", "particle_distort", 2, Family::DistortMask},
+        {"model_distort4ghost_3", "particle_distort", 3, Family::DistortMask},
+        {"model_distort4ghost_4", "particle_distort", 4, Family::DistortMask},
     };
+    const bool vk = level_rules::vulkan();
     for (const auto& entry : kPairs) {
+        // Lightmap and Scope have no skinned pair; the Vulkan rules stop at Scope.
+        if (vk && (entry.family > Family::Scope ||
+                (entry.family != Family::Lightmap && entry.family != Family::Scope &&
+                    !detail::vulkanInfluences(entry.family, entry.influences))))
+            continue;
         if (vs == entry.vs && ps == entry.ps && influences == entry.influences) {
             out = entry.family;
             return true;
         }
     }
     return false;
+}
+
+// 3dss.s element_4 carries distort(true), so R4 lists every 3DSS lens (skinned
+// EOTech, PSO, SUSAT) in mapDistort with the reticle pass. Native does not draw
+// the reticle into the distortion target, as for the rigid Scope pair.
+inline bool isScopeReticleDistort(std::string_view vs, std::string_view ps, std::uint32_t influences) noexcept
+{
+    if (influences > 4u || vs.size() != 14u || vs.substr(0u, 13u) != "3dss_reticle_" ||
+        vs[13] != static_cast<char>('0' + influences))
+        return false;
+    return ps == "3dss_reticle" || ps == "3dss_reticle_pso" || ps == "3dss_reticle_susat";
 }
 
 namespace detail {
@@ -223,15 +373,25 @@ inline bool isDefaultModel(const level_shadow_model::Draw& g) noexcept {
 
 // True when the family accepts this mesh influence count.
 inline bool allowedInfluences(Family family, std::uint32_t influences) noexcept {
+    if (level_rules::vulkan())
+        return vulkanInfluences(family, influences);
     switch (family) {
-    case Family::Planes:
-        return influences == 0u || influences == 1u;
     case Family::Diffuse:
-        return influences == 0u;
-    case Family::Collimator:
     case Family::Environment:
+    case Family::Planes:
+    case Family::Collimator:
+    case Family::DistortColour:
+    case Family::Condition:
+    case Family::ExoHealth:
+    case Family::LfoDot:
+    case Family::ExoScreen:
+        return influences <= 4u;
     case Family::Glass:
-        return influences == 0u || influences == 1u;
+    case Family::DistortMask:
+    case Family::DistortMaskAlpha:
+        return influences <= 4u;
+    case Family::PdaScreen:
+        return influences <= 2u;
     default:
         return false;
     }
@@ -249,6 +409,8 @@ inline bool validateModelDraw(const Draw& d, const float viewProjection[16], boo
         if (g.alpha || g.alphaRef != 0.f)
             return false;
         if (!g.mesh)
+            return false;
+        if (d.inverseFade && (d.family != Family::DistortColour || g.mesh->influences != 0u || d.fadeScale != 0.f))
             return false;
         if (!allowedInfluences(d.family, g.mesh->influences))
             return false;
@@ -328,12 +490,9 @@ inline bool validateLightmapDraw(const Draw& d, const level_catalog::Catalog& ca
     }
 }
 
-} // namespace detail
-
-// Fail-closed whole-stream check; HUD draws need hudProjection, inspect=false keeps the per-draw path O(1).
-inline bool validate(const Stream& s, const float* vp, const level_catalog::Catalog& cat,
-                     const level_texture::Catalog& textures, bool inspect,
-                     const float* hudProjection = nullptr) noexcept {
+// The Vulkan whole-stream check: one sorted list with its HUD tail, and a glass-only distort list.
+inline bool validateVulkan(const Stream& s, const float* vp, const level_catalog::Catalog& cat,
+                           const level_texture::Catalog& textures, bool inspect, const float* hudProjection) noexcept {
     try {
         if (!s.active)
             return s.generation == 0u && s.affects == 0.f && s.sorted.empty() && s.distort.empty();
@@ -374,9 +533,9 @@ inline bool validate(const Stream& s, const float* vp, const level_catalog::Cata
             if (hud && (hudProjection == nullptr || d.family == Family::Lightmap))
                 return false;
             if (d.family == Family::Lightmap) {
-                if (!detail::validateLightmapDraw(d, cat, textures))
+                if (!validateLightmapDraw(d, cat, textures))
                     return false;
-            } else if (!detail::validateModelDraw(d, hud ? hudProjection : vp, inspect)) {
+            } else if (!validateModelDraw(d, hud ? hudProjection : vp, inspect)) {
                 return false;
             }
         }
@@ -392,6 +551,112 @@ inline bool validate(const Stream& s, const float* vp, const level_catalog::Cata
                 return false;
             if (d.distance2 != 0.f)
                 return false;
+            if (!validateModelDraw(d, vp, inspect))
+                return false;
+        }
+        return true;
+    } catch (...) {
+        return false;
+    }
+}
+
+} // namespace detail
+
+// Fail-closed whole-stream check; inspect=false keeps the per-draw path O(1). hudProjection is
+// read by the Vulkan rules only.
+inline bool validate(const Stream& s, const float* vp, const level_catalog::Catalog& cat,
+                     const level_texture::Catalog& textures, bool inspect,
+                     const float* hudProjection = nullptr) noexcept {
+    if (level_rules::vulkan())
+        return detail::validateVulkan(s, vp, cat, textures, inspect, hudProjection);
+    try {
+        if (!s.active)
+            return s.generation == 0u && s.affects == 0.f && s.sorted.empty() && s.distort.empty() && s.hud.empty() && s.priority.empty();
+        if (s.generation == 0u || !std::isfinite(s.affects))
+            return false;
+        if (vp == nullptr)
+            return false;
+        for (std::uint32_t i = 0; i < 16u; ++i) {
+            if (!std::isfinite(vp[i]))
+                return false;
+        }
+        if (s.sorted.size() > kMaxDraws || s.distort.size() > kMaxDraws)
+            return false;
+        float previousDistance2 = 0.f;
+        for (std::size_t i = 0; i < s.sorted.size(); ++i) {
+            const Draw& d = s.sorted[i];
+            if (d.ordinal >= kMaxDraws)
+                return false;
+            if (i > 0u && d.ordinal <= s.sorted[i - 1u].ordinal)
+                return false;
+            const std::uint32_t family = static_cast<std::uint32_t>(d.family);
+            if (d.family != Family::DistortColour && d.family != Family::PdaScreen && !hudSight(d.family) && (family < static_cast<std::uint32_t>(Family::Planes) ||
+                family > static_cast<std::uint32_t>(Family::Lightmap)))
+                return false;
+            if (!std::isfinite(d.lod) || d.lod < 0.f || d.lod > 1.f)
+                return false;
+            if (!std::isfinite(d.distance2) || d.distance2 < 0.f)
+                return false;
+            if (i > 0u && d.distance2 > previousDistance2)
+                return false;
+            previousDistance2 = d.distance2;
+            if (d.family == Family::Lightmap) {
+                if (!detail::validateLightmapDraw(d, cat, textures))
+                    return false;
+            } else if (!detail::validateModelDraw(d, vp, inspect)) {
+                return false;
+            }
+        }
+        if (s.priority.size() > kMaxDraws)
+            return false;
+        for (std::size_t i = 0; i < s.priority.size(); ++i) {
+            const Draw& d = s.priority[i];
+            if (d.ordinal >= 65536u || (i > 0u && d.ordinal <= s.priority[i - 1u].ordinal))
+                return false;
+            if (d.family != Family::DistortColour || d.distance2 != 0.f)
+                return false;
+            if (!std::isfinite(d.lod) || d.lod < 0.f || d.lod > 1.f)
+                return false;
+            if (!detail::validateModelDraw(d, vp, inspect))
+                return false;
+        }
+        if (s.hud.size() > kMaxDraws)
+            return false;
+        if (!s.hud.empty()) {
+            for (std::uint32_t i = 0; i < 16u; ++i) {
+                if (!std::isfinite(s.hudViewProjection[i]) || !std::isfinite(s.hudView[i]))
+                    return false;
+            }
+        }
+        for (std::size_t i = 0; i < s.hud.size(); ++i) {
+            const Draw& d = s.hud[i];
+            if (d.ordinal >= kMaxDraws)
+                return false;
+            if (i > 0u && (d.ordinal <= s.hud[i - 1u].ordinal || d.distance2 > s.hud[i - 1u].distance2))
+                return false;
+            const std::uint32_t hudFamily = static_cast<std::uint32_t>(d.family);
+            if (d.family != Family::DistortColour && d.family != Family::PdaScreen && !hudSight(d.family) && (hudFamily < static_cast<std::uint32_t>(Family::Planes) ||
+                hudFamily > static_cast<std::uint32_t>(Family::Collimator)))
+                return false;
+            if (!std::isfinite(d.lod) || d.lod < 0.f || d.lod > 1.f)
+                return false;
+            if (!std::isfinite(d.distance2) || d.distance2 < 0.f)
+                return false;
+            if (!detail::validateModelDraw(d, s.hudViewProjection, inspect))
+                return false;
+        }
+        for (std::size_t i = 0; i < s.distort.size(); ++i) {
+            const Draw& d = s.distort[i];
+            if (d.ordinal >= kMaxDraws)
+                return false;
+            if (i > 0u && d.ordinal <= s.distort[i - 1u].ordinal)
+                return false;
+            if (d.family != Family::Glass && d.family != Family::DistortMask && d.family != Family::DistortMaskAlpha)
+                return false;
+            if (!std::isfinite(d.lod) || d.lod < 0.f || d.lod > 1.f)
+                return false;
+            if (d.distance2 != 0.f)
+                return false;
             if (!detail::validateModelDraw(d, vp, inspect))
                 return false;
         }
@@ -399,6 +664,13 @@ inline bool validate(const Stream& s, const float* vp, const level_catalog::Cata
     } catch (...) {
         return false;
     }
+}
+
+// Every draw list validate() reads. The interactive fallback must be given all
+// of them: a bad draw in a list left out fails the retry and ends native drawing.
+template <typename Call>
+inline decltype(auto) withDrawLists(Stream& s, Call&& call) {
+    return call(s.sorted, s.distort, s.priority, s.hud);
 }
 
 } // namespace level_transparent

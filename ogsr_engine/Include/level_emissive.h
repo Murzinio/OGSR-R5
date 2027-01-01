@@ -20,13 +20,14 @@
 //
 // validate() fail-closes a whole stream. An inactive stream is valid exactly
 // when generation is 0, affects is 0 and draws is empty; the transform is not
-// read. The last hudCount draws are checked against hudProjection instead of
-// viewProjection. An active stream needs a nonzero generation, a finite affects value
+// read. Under the Vulkan rules the last hudCount draws are checked against
+// hudProjection; under DX12's a draw's hud flag picks hudViewProjection.
+// An active stream needs a nonzero generation, a finite affects value
 // (the live m_affects.x), a non-null finite row-major 16-float viewProjection
 // even when draws is empty, and at most kMaxDraws draws (zero draws is legal).
 // Every draw needs dense 0-based geometry ordinals, a known mode, a geometry
-// with no cutout alpha image and alphaRef exactly 0, a mesh with 0 or 1
-// influences, a type 5 (ST) window that covers the whole mesh (first 0, count
+// with no cutout alpha image and alphaRef exactly 0, a mesh within the
+// influence limit of the rules in force (see classify), a type 5 (ST) window that covers the whole mesh (first 0, count
 // equal to the IB size, vertices equal to the VB size) or a type 4 (PM)
 // window that passes validateDraw, validateDraw(geometry, viewProjection,
 // inspect), and a base image that passes level_model_surface::validateImage
@@ -47,6 +48,7 @@
 #include <vector>
 
 #include "level_model_surface.h"
+#include "level_rules.h"
 #include "level_shadow_model.h"
 
 namespace level_emissive {
@@ -58,8 +60,8 @@ enum class Mode : std::uint32_t {
     Emissive = 2,
     Red = 3,    // models_light_red.ps: float4(1, 0, 0, 1) * 2, colour write mask rgb
     TipRed = 3, // Vulkan name of the same mode: flat (2,0,0)
-    TipLow = 4, // flat (2,2,2), models_light_low, Vulkan route
-    Detector3 = 5, // models_detector_3.ps: elite detector screen
+    TipLow = 4, // Vulkan rules only: flat (2,2,2), models_light_low
+    Detector3 = 4, // DX12 rules only: models_detector_3.ps, elite detector screen
 };
 
 // Artefact and anomaly slot count in one detector bank.
@@ -88,7 +90,8 @@ inline bool validDetector(const Detector& d) {
     return std::isfinite(d.numbersOn) && std::isfinite(d.number) && std::isfinite(d.time) && d.reserved == 0.f;
 }
 
-// True for the flat tip modes; on the Vulkan route they take no image.
+// True for the flat tip modes, which take no image. Only meaningful under the
+// Vulkan rules: under DX12's the value of TipLow is Detector3.
 inline constexpr bool flat(Mode mode) noexcept { return mode == Mode::TipRed || mode == Mode::TipLow; }
 
 // One classified draw with its geometry and surface images.
@@ -118,10 +121,12 @@ inline constexpr float kHudMaxDepth = 0.02f; // R4 rmNear
 inline constexpr std::uint32_t kMaxDraws = 4096u;
 
 // Exact-name classification of one deferred VS/PS pairing for a mesh with
-// the given influence count. Writes out only on success. vkHud selects the
-// Vulkan rules: at most two influences, no detector, the low tip mode.
+// the given influence count. Writes out only on success. DX12 takes up to four
+// influences and the detector; Vulkan takes one (two on its collect route,
+// vkHud), the low tip mode and no detector.
 inline bool classify(std::string_view vs, std::string_view ps, std::uint32_t influences, Mode& out, bool vkHud = false) {
-    if (influences > (vkHud ? 2u : 4u))
+    const bool vk = level_rules::vulkan();
+    if (influences > (vk ? (vkHud ? 2u : 1u) : 4u))
         return false;
     Mode mode{};
     std::string_view prefix = "deffer_model_flat_";
@@ -129,12 +134,12 @@ inline bool classify(std::string_view vs, std::string_view ps, std::uint32_t inf
         mode = Mode::Lamp;
     else if (ps == "accum_emissivel")
         mode = Mode::Emissive;
-    else if (ps == "models_detector_3" && !vkHud)
+    else if (ps == "models_detector_3" && !vk)
         mode = Mode::Detector3;
     else if (ps == "models_light_red") {
         mode = Mode::Red;
         prefix = "shadow_direct_model_";
-    } else if (ps == "models_light_low" && vkHud) {
+    } else if (ps == "models_light_low" && vk) {
         mode = Mode::TipLow;
         prefix = "shadow_direct_model_";
     } else
@@ -146,11 +151,13 @@ inline bool classify(std::string_view vs, std::string_view ps, std::uint32_t inf
     return true;
 }
 
-// Fail-closed validation of a whole stream. Without vkHud a draw's own hud flag
-// picks Stream::hudViewProjection. With vkHud the last hudCount draws use
-// hudProjection, tip modes take no image and meshes take at most two bones.
+// Fail-closed validation of a whole stream. Under the DX12 rules a draw's own
+// hud flag picks Stream::hudViewProjection and hudCount must be 0. Under the
+// Vulkan rules the last hudCount draws use hudProjection, tip modes take no
+// image and meshes take one bone (two with vkHud).
 inline bool validate(const Stream& stream, const float viewProjection[16], bool inspect = true,
     const float* hudProjection = nullptr, bool vkHud = false) {
+    const bool vk = level_rules::vulkan();
     if (!stream.active)
         return stream.generation == 0u && stream.affects == 0.f && stream.draws.empty() && stream.hudCount == 0u;
     if (stream.generation == 0u || !std::isfinite(stream.affects))
@@ -163,7 +170,8 @@ inline bool validate(const Stream& stream, const float viewProjection[16], bool 
     }
     if (stream.draws.size() > kMaxDraws)
         return false;
-    if (stream.hudCount > stream.draws.size() || (stream.hudCount != 0u && (!vkHud || hudProjection == nullptr)))
+    if (vk ? stream.hudCount > stream.draws.size() || (stream.hudCount != 0u && hudProjection == nullptr)
+           : stream.hudCount != 0u)
         return false;
     const std::size_t worldCount = stream.draws.size() - stream.hudCount;
     for (std::size_t i = 0; i < stream.draws.size(); ++i) {
@@ -172,9 +180,9 @@ inline bool validate(const Stream& stream, const float viewProjection[16], bool 
         if (g.ordinal != static_cast<std::uint32_t>(i))
             return false;
         if (d.mode != Mode::Lamp && d.mode != Mode::Emissive && d.mode != Mode::Red &&
-            d.mode != (vkHud ? Mode::TipLow : Mode::Detector3))
+            d.mode != (vk ? Mode::TipLow : Mode::Detector3))
             return false;
-        if (d.mode == Mode::Detector3) {
+        if (!vk && d.mode == Mode::Detector3) {
             if (!d.numbers || !level_model_surface::validateImage(*d.numbers, inspect) || !validDetector(stream.detector))
                 return false;
         } else if (d.numbers) {
@@ -182,7 +190,7 @@ inline bool validate(const Stream& stream, const float viewProjection[16], bool 
         }
         if (g.alpha || g.alphaRef != 0.f)
             return false;
-        if (!g.mesh || g.mesh->influences > (vkHud ? 2u : 4u))
+        if (!g.mesh || g.mesh->influences > (vk ? (vkHud ? 2u : 1u) : 4u))
             return false;
         if (g.type == 5u) {
             // ST draws cover the whole mesh: no partial window is legal.
@@ -193,11 +201,11 @@ inline bool validate(const Stream& stream, const float viewProjection[16], bool 
         } else if (g.type != 4u) {
             return false;
         }
-        const float* projection = vkHud ? (i < worldCount ? viewProjection : hudProjection)
-                                        : (d.hud ? stream.hudViewProjection : viewProjection);
+        const float* projection = vk ? (i < worldCount ? viewProjection : hudProjection)
+                                     : (d.hud ? stream.hudViewProjection : viewProjection);
         if (!level_shadow_model::validateDraw(g, projection, inspect))
             return false;
-        if (vkHud && flat(d.mode) ? d.base != nullptr : !d.base || !level_model_surface::validateImage(*d.base, inspect))
+        if (vk && flat(d.mode) ? d.base != nullptr : !d.base || !level_model_surface::validateImage(*d.base, inspect))
             return false;
     }
     return true;

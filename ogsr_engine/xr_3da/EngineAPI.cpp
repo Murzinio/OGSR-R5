@@ -6,6 +6,7 @@
 #include "EngineAPI.h"
 #include "xr_ioconsole.h"
 #include "xr_ioc_cmd.h"
+#include "../Include/level_rules.h"
 #include "../Include/vk_game_api.h"
 
 //////////////////////////////////////////////////////////////////////
@@ -49,6 +50,7 @@ void CEngineAPI::Initialize()
     void AttachRender();
     if (vk_game::selected)
     {
+        level_rules::select(true); // before any level data is read
         void AttachVkRender();
         AttachVkRender();
         g_current_renderer = 5;

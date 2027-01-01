@@ -1780,7 +1780,7 @@ struct Checker
             !pointer(frame.cubes, frame.cubeCount, "frame", "cubes_null") ||
             !pointer(frame.meshes, frame.meshCount, "frame", "meshes_null"))
             return false;
-        if (frame.imageCount > level_model_surface::maxImages || frame.cubeCount > level_reflection::maxCubes ||
+        if (frame.imageCount > level_model_surface::imageLimit() || frame.cubeCount > level_reflection::maxCubes ||
             frame.meshCount > level_model_surface::maxGeometries)
             return fail("frame", "table_limit");
         uint64_t texels = 0, geometry = 0;

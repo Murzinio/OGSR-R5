@@ -1,9 +1,12 @@
 #pragma once
+// R5 DX12 and R5 Vulkan versions combined by Claude Sonnet 5.6 (claude-sonnet-5-6).
 // Reuse whole-mesh checks for published, immutable meshes.
 // Results are bound to the mesh's lifetime through weak_ptr and
 // std::owner_less, never to a bare address: an expired entry keeps its control
-// block alive, so a new mesh at the same address can never match it.
-// Standard library only.
+// block alive, so a new mesh at the same address can never match it. The
+// Vulkan rules check every mesh on every call: its tamper tests change a mesh
+// in place and expect the next validation to fail.
+// Standard library and level_rules.h only.
 
 #include <atomic>
 #include <cstddef>
@@ -13,6 +16,8 @@
 #include <mutex>
 #include <set>
 #include <tuple>
+
+#include "level_rules.h"
 
 namespace level_mesh_check {
 
@@ -28,7 +33,7 @@ public:
     Result result(const std::shared_ptr<const Mesh>& mesh, Fn check) {
         // A shared_ptr without an owner has no lifetime to bind to: owner_less
         // treats all of them as one key, so they are never remembered.
-        if (forceFull.load(std::memory_order_relaxed) || mesh.use_count() == 0)
+        if (uncached(mesh))
             return check(*mesh);
         const std::lock_guard<std::mutex> lock(mutex_);
         Entry& e = entry(mesh);
@@ -50,7 +55,7 @@ public:
             }
             return true;
         };
-        if (forceFull.load(std::memory_order_relaxed) || mesh.use_count() == 0)
+        if (uncached(mesh))
             return scan();
         const std::lock_guard<std::mutex> lock(mutex_);
         Entry& e = entry(mesh);
@@ -74,6 +79,9 @@ public:
     static constexpr std::size_t kMaxWindows = 4096;
 
 private:
+    static bool uncached(const std::shared_ptr<const Mesh>& mesh) {
+        return forceFull.load(std::memory_order_relaxed) || level_rules::vulkan() || mesh.use_count() == 0;
+    }
 
     // Caches one mesh's whole-object result and the index windows already proved in bounds.
     struct Entry {

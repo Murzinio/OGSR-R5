@@ -35,6 +35,7 @@
 #include "level_surface.h"
 #include "level_texture.h"
 #include "level_ui.h"
+#include "level_rules.h"
 #include "vk_deferred_packet.h"
 #include "vk_frame.h"
 
@@ -1949,5 +1950,6 @@ extern "C" __declspec(dllexport) int __cdecl r5vkPlanted() noexcept
 // Exposes the static module callback table for the engine to check by version and size.
 extern "C" __declspec(dllexport) const vk_game::Api* __cdecl GetVkGameApi() noexcept
 {
+    level_rules::select(true); // the module's own copy of the flag
     return &gameApi;
 }

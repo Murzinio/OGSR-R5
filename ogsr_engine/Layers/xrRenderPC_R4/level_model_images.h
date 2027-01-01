@@ -323,9 +323,9 @@ inline std::shared_ptr<const level_model_surface::Image> resolve(const char* nam
             level_model_surface::Image image{};
             if (!readImage(path, key, image, why, expand565))
                 return nullptr;
-            if (s.count() >= level_model_surface::maxImages)
+            if (s.count() >= level_model_surface::imageLimit())
                 return refuse("cache_image_count held=" + std::to_string(s.count()) + " max=" +
-                    std::to_string(level_model_surface::maxImages) + " held_bytes=" + std::to_string(s.bytes));
+                    std::to_string(level_model_surface::imageLimit()) + " held_bytes=" + std::to_string(s.bytes));
             if (s.bytes + image.bytes.size() > level_model_surface::maxTextureBytes)
                 return refuse("cache_byte_limit held=" + std::to_string(s.bytes) + " image=" +
                     std::to_string(image.bytes.size()) + " max=" + std::to_string(level_model_surface::maxTextureBytes) +

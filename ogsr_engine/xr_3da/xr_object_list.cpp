@@ -460,6 +460,7 @@ bool equipmentExhausted = false;
 std::mutex equipmentMutex;
 const void* equipmentVisual{};
 unsigned equipmentCounter = 0;
+char equipmentSection[128]{"-"};
 
 // Initializes the opt-in equipment identity tracking before binding or lookup.
 void equipmentEnsureGate()
@@ -496,8 +497,15 @@ unsigned levelEquipmentSlot(const void* renderVisual, unsigned& lifetime)
     return 1;
 }
 
-// Publishes the visual and advances the equipment generation only when the visual changes.
-unsigned levelEquipmentBind(const void* renderVisual)
+// Copies the bound equipment's section name into caller-owned storage.
+void levelEquipmentSection(char* out, unsigned size)
+{
+    std::lock_guard<std::mutex> lock(equipmentMutex);
+    strncpy_s(out, size, equipmentSection, _TRUNCATE);
+}
+
+// Publishes the visual and section; advances the equipment generation only when the visual changes.
+unsigned levelEquipmentBind(const void* renderVisual, const char* section)
 {
     equipmentEnsureGate();
     if (!equipmentGateOn || !renderVisual)
@@ -505,6 +513,7 @@ unsigned levelEquipmentBind(const void* renderVisual)
     std::lock_guard<std::mutex> lock(equipmentMutex);
     if (equipmentExhausted)
         return 0;
+    strncpy_s(equipmentSection, section && *section ? section : "-", _TRUNCATE);
     if (equipmentVisual == renderVisual)
         return equipmentCounter;
     const unsigned next = equipmentCounter + 1;

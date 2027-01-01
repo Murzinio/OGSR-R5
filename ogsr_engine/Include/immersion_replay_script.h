@@ -1,6 +1,7 @@
 // Parser for immersion replay scripts: reads console, wait, mouse, marker and quit commands with
 // optional fixed-step timing, and a parse failure names the first bad line.
 #pragma once
+// R5 DX12 and R5 Vulkan versions combined by Claude Sonnet 5.6 (claude-sonnet-5-6).
 
 #include <algorithm>
 #include <charconv>
@@ -12,6 +13,8 @@
 #include <string>
 #include <string_view>
 #include <vector>
+
+#include "level_rules.h"
 
 namespace immersion_replay
 {
@@ -228,7 +231,9 @@ inline std::string WithoutReplayOption(std::string_view command)
     if (to < command.size())
     {
         result += ' ';
-        result += command.substr(to);
+        // Vulkan has always passed the rest without trailing space.
+        const std::string_view rest = command.substr(to);
+        result += level_rules::vulkan() ? Trim(rest) : rest;
     }
     return result;
 }

@@ -8,6 +8,8 @@
 #include <initializer_list>
 #include <string_view>
 
+#include "level_rules.h"
+
 namespace level_preview
 {
 // Recovery is limited to CPU scratch before a view is published. A rejected
@@ -94,34 +96,34 @@ constexpr bool particleSpriteClamped(std::uint32_t addressU, std::uint32_t addre
 
 // Inspect complete first-person passes before the producer counts an
 // offer. Missing shaders and invalid geometry are handled by the caller.
-constexpr const char* equipmentShaderIssue(std::string_view vs, std::string_view ps,
+inline const char* equipmentShaderIssue(std::string_view vs, std::string_view ps,
     bool rigid, bool hull, bool domain, unsigned influences = 1u, bool vkHud = false) noexcept
 {
     // OGSR uses ordinary model materials in the first-person viewport.
     // The suffix is the actual skin layout, with zero reserved for rigid.
-    if (vkHud && (ps == "particle_hard" || ps == "particle_alphaonly" || ps == "models_compscreen" ||
-                     ps == "deffer_base_hud_aref_bump-hq"))
-        return "equipment_ps_unsupported";
+    // The Vulkan rules have no particle, screen or alpha-tested HUD bump pairs;
+    // vkHud (their collect route) adds the flat HUD and aref pairs.
+    const bool vk = level_rules::vulkan();
     std::string_view prefix;
-    if (ps == "particle_hard" || ps == "particle_alphaonly")
+    if (!vk && (ps == "particle_hard" || ps == "particle_alphaonly"))
     {
         if (rigid || influences != (ps == "particle_hard" ? 1u : 2u))
             return "equipment_influences_unsupported";
         prefix = "model_distort_";
     }
-    else if (ps == "deffer_base_hud_bump-hq" || ps == "deffer_base_hud_aref_bump-hq")
+    else if (ps == "deffer_base_hud_bump-hq" || (!vk && ps == "deffer_base_hud_aref_bump-hq"))
         prefix = "deffer_model_hud_bump-hq_";
-    else if (ps == "deffer_base_hud_flat" || ps == "deffer_base_hud_aref_flat")
+    else if ((!vk || vkHud) && (ps == "deffer_base_hud_flat" || ps == "deffer_base_hud_aref_flat"))
         prefix = "deffer_model_hud_flat_";
     else if (ps == "deffer_base_bump-hq")
         prefix = "deffer_model_bump-hq_";
-    else if (ps == "deffer_base_flat" || (!vkHud && ps == "models_compscreen") || (vkHud && ps == "deffer_base_aref_flat"))
+    else if (ps == "deffer_base_flat" || (!vk && ps == "models_compscreen") || (vk && vkHud && ps == "deffer_base_aref_flat"))
         prefix = "deffer_model_flat_"; // aref: the held artefact's glow parts, prefetch list
     else
         return "equipment_ps_unsupported";
-    // The Vulkan route caps HUD materials at two influences.
+    // Under the Vulkan rules HUD materials take one influence, two with vkHud.
     const bool hudMaterial = ps.starts_with("deffer_base_hud_");
-    if (!rigid && (influences == 0 || influences > 4 || (vkHud && hudMaterial && influences > 2u)))
+    if (!rigid && (influences == 0 || influences > 4 || (vk && hudMaterial && influences > (vkHud ? 2u : 1u))))
         return "equipment_influences_unsupported";
     if (vs.size() != prefix.size() + 1 || !vs.starts_with(prefix) ||
         vs.back() != static_cast<char>('0' + (rigid ? 0u : influences)))

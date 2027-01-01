@@ -112,7 +112,7 @@ Geometry MakeGeometry(std::size_t count, float uv0 = 0.25f) {
 
 // Constants are pinned.
 TEST(ModelAssets, Constants) {
-    static_assert(maxImages == 2048u);
+    static_assert(maxImages == 512u);
     static_assert(maxGeometries == 4096u);
     static_assert(maxVertices == 1048576u);
     static_assert(maxImageBytes == (128ULL << 20));

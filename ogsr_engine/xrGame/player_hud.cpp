@@ -1353,7 +1353,7 @@ void player_hud::attach_item(CHudItem* item)
         item->on_a_hud_attach();
 
         if (item_idx == 0 && pi->m_model && levelEquipmentEnabled())
-            levelEquipmentBind(pi->m_model->dcast_RenderVisual());
+            levelEquipmentBind(pi->m_model->dcast_RenderVisual(), item->object().cNameSect().c_str());
 
         updateMovementLayerState();
     }
