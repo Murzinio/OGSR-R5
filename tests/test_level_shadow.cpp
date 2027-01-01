@@ -3,6 +3,7 @@
 #include "mini_test.h"
 
 #include "../ogsr_engine/Include/level_shadow.h"
+#include "../ogsr_engine/Include/level_checked.h"
 
 #include <cmath>
 #include <cstdint>
@@ -3678,5 +3679,20 @@ VK_TEST(LevelShadow, ValidateDrawsModelsOnlyVulkan)
     Stream s = MakeValidStream(cat);
     s.cascades[0] = c;
     CHECK(!ValidateOk(s, cat));
+}
+// One broken sun caster entry is refused by the collection's check and proves nothing.
+TEST(LevelChecked, SunCasterBrokenEntryRefused)
+{
+    Catalog cat;
+    CHECK(MakeCatalog(cat));
+    Stream s = MakeValidStream(cat);
+    level_view::View view{};
+    level_checked::Proof proof;
+    s.cascades[1].statics[0].indexCount += 3;
+    CHECK(!proof.sunCasters(s, cat, kImageCount));
+    CHECK(!proof.seal(view).skip(level_checked::List::sunCasters));
+    s = MakeValidStream(cat);
+    CHECK(proof.sunCasters(s, cat, kImageCount));
+    CHECK(proof.seal(view).skip(level_checked::List::sunCasters));
 }
 #endif

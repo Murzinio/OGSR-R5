@@ -436,7 +436,8 @@ public:
             const std::uint32_t imageCount = static_cast<std::uint32_t>(
                 level_texture::instance().names.size());
             const level_peaks::ViewScope peakView(view.pip);
-            if (!level_shadow::validatePublished(view.shadows,
+            if (!sealed.skip(level_checked::List::sunCasters) &&
+                !level_shadow::validatePublished(view.shadows,
                     level_catalog::instance(), imageCount))
             {
                 return reject("shadow_validate");
@@ -7043,7 +7044,7 @@ private:
             const std::uint32_t shadowImages = static_cast<std::uint32_t>(
                 level_texture::instance().names.size());
             const level_peaks::ViewScope peakView(view.pip);
-            if (!level_shadow::validatePublished(view.shadows,
+            if (level_checked::recheck() && !level_shadow::validatePublished(view.shadows,
                     level_catalog::instance(), shadowImages))
             {
                 return E_INVALIDARG;
