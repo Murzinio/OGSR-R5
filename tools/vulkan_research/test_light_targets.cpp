@@ -94,6 +94,7 @@ uint16_t halfFromFloat(float value)
 
 unsigned g_halfChecks = 0;
 
+// Counts each encoder assertion and throws when the actual binary16 bits differ from the expected pattern.
 void checkHalf(uint16_t actual, uint16_t expected, float value)
 {
     ++g_halfChecks;
@@ -101,6 +102,7 @@ void checkHalf(uint16_t actual, uint16_t expected, float value)
         throw std::runtime_error("half encoder self-check failed for value " + std::to_string(value));
 }
 
+// Checks 30 exact binary16 patterns across normals, signed zero, subnormals, underflow, infinities, and NaN before GPU use.
 void selfCheckHalfEncoder()
 {
     checkHalf(halfFromFloat(0.0f), 0x0000u, 0.0f);
@@ -163,6 +165,7 @@ constexpr uint32_t kRawScene = static_cast<uint32_t>(gamevk::LightTargets::Raw::
 constexpr uint32_t kRawSky = static_cast<uint32_t>(gamevk::LightTargets::Raw::Sky);
 constexpr uint32_t kRawWeather = static_cast<uint32_t>(gamevk::LightTargets::Raw::Weather);
 
+// Formats a null-checked printf-style message into a 1024-byte buffer and prefixes it with [light].
 void __cdecl logCallback(const char* fmt, ...)
 {
     if (!fmt)
@@ -175,12 +178,14 @@ void __cdecl logCallback(const char* fmt, ...)
     std::cout << "[light] " << buf.data() << "\n";
 }
 
+// Throws runtime_error with the operation and string_VkResult when a Vulkan call fails.
 void vkRequire(VkResult res, const char* op)
 {
     if (res != VK_SUCCESS)
         throw std::runtime_error(std::string(op) + ": " + string_VkResult(res));
 }
 
+// Repeats one RGBA8 pixel across width*height and returns a tightly packed four-byte-per-texel buffer.
 std::vector<uint8_t> expectedRgba8(uint32_t width, uint32_t height, const std::array<uint8_t, 4>& px)
 {
     std::vector<uint8_t> out(static_cast<size_t>(width) * height * 4u);
@@ -190,6 +195,7 @@ std::vector<uint8_t> expectedRgba8(uint32_t width, uint32_t height, const std::a
     return out;
 }
 
+// Converts four floats to binary16 and repeats them as little-endian eight-byte pixels for width*height texels.
 std::vector<uint8_t> expectedFp16(uint32_t width, uint32_t height, const std::array<float, 4>& px)
 {
     std::array<uint16_t, 4> half{};
@@ -206,6 +212,7 @@ std::vector<uint8_t> expectedFp16(uint32_t width, uint32_t height, const std::ar
     return out;
 }
 
+// Requires equal buffer lengths and every byte to match, reporting the first size or offset mismatch.
 bool expectRaw(const std::string& label, const std::vector<uint8_t>& actual,
     const std::vector<uint8_t>& expected, std::string& err)
 {
@@ -227,6 +234,7 @@ bool expectRaw(const std::string& label, const std::vector<uint8_t>& actual,
     return true;
 }
 
+// Requires runtime_error with exactly the expected message and rejects missing or different exceptions.
 template <typename Fn>
 bool expectThrows(Fn&& fn, const char* message, std::string& failureMsg)
 {
@@ -257,6 +265,7 @@ void mustThrow(Fn&& fn, const char* message)
         throw std::runtime_error(failure);
 }
 
+// Records the first failed condition's message without overwriting an earlier failure and returns the condition.
 bool checkCond(bool ok, const std::string& message, std::string& failureMsg)
 {
     if (!ok && failureMsg.empty())
@@ -264,6 +273,7 @@ bool checkCond(bool ok, const std::string& message, std::string& failureMsg)
     return ok;
 }
 
+// Creates a raw dump with exclusive write mode and rejects open, short-write, or close failures.
 void writeNew(const std::filesystem::path& path, const void* data, size_t bytes)
 {
     FILE* file = nullptr;
@@ -278,6 +288,7 @@ void writeNew(const std::filesystem::path& path, const void* data, size_t bytes)
 using RawBuffers = std::array<std::vector<uint8_t>, gamevk::LightTargets::rawCount>;
 using VerifyFn = std::function<bool(const RawBuffers&, std::string&)>;
 
+// Defines one epoch's slot, extent, sampling/layout choices, and expected values for all six raw planes.
 struct EpochPlan
 {
     const char* name;
@@ -296,6 +307,7 @@ struct EpochPlan
     std::array<float, 4> accumFinal; // contents after the simulated direct pass
 };
 
+// Builds six expected plane buffers, using the final accumulator value, and returns a fixed-order byte-exact verification callback.
 VerifyFn verifyEpoch(const EpochPlan& plan)
 {
     std::array<std::vector<uint8_t>, gamevk::LightTargets::rawCount> expected{};
@@ -318,6 +330,7 @@ VerifyFn verifyEpoch(const EpochPlan& plan)
     };
 }
 
+// Stores four floats in a zero-initialized Vulkan color clear value.
 VkClearValue clearF(float r, float g, float b, float a)
 {
     VkClearValue clear{};
@@ -328,6 +341,7 @@ VkClearValue clearF(float r, float g, float b, float a)
     return clear;
 }
 
+// Creates a serial-named directory and exclusively writes the six main.*.raw plane dumps.
 void writeDump(const std::filesystem::path& root, const vkwsi::Frame& frame, const RawBuffers& raw)
 {
     const std::filesystem::path dir = root / (L"f" + std::to_wstring(frame.serial));
@@ -375,6 +389,7 @@ void clearPlanesScope(VkCommandBuffer cmd, const gamevk::LightTargets& targets,
     vkCmdEndRendering(cmd);
 }
 
+// Clears and stores only the accumulator attachment in a single dynamic-rendering scope.
 void clearAccumScope(VkCommandBuffer cmd, const gamevk::LightTargets& targets,
     VkExtent2D extent, const VkClearValue& accum)
 {
@@ -393,6 +408,7 @@ void clearAccumScope(VkCommandBuffer cmd, const gamevk::LightTargets& targets,
     vkCmdEndRendering(cmd);
 }
 
+// Builds an offscreen frame identity with null image/view/command handles and the requested slot, serial, and extent.
 vkwsi::Frame makeFrame(uint32_t slotIndex, uint64_t serial, uint32_t width, uint32_t height)
 {
     vkwsi::Frame frame{};
@@ -407,6 +423,7 @@ vkwsi::Frame makeFrame(uint32_t slotIndex, uint64_t serial, uint32_t width, uint
     return frame;
 }
 
+// Holds one slot's command buffer, fence, targets, pending capture, frame identity, and verification callback.
 struct SlotRun
 {
     VkCommandBuffer cmd = VK_NULL_HANDLE;
@@ -417,9 +434,11 @@ struct SlotRun
     VerifyFn verify;
 };
 
+// Owns two target slots, command buffers, fences, and serial/submission state for sampled and unsampled epochs.
 class Harness
 {
 public:
+    // Creates a resettable command pool, two command buffers with signaled fences, and two LightTargets instances.
     explicit Harness(vkwsi::Context& ctx) : ctx_(ctx)
     {
         VkCommandPoolCreateInfo poolInfo{VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO};
@@ -444,12 +463,16 @@ public:
         }
     }
 
+    // Releases harness resources through destroy().
     ~Harness() { destroy(); }
     Harness(const Harness&) = delete;
     Harness& operator=(const Harness&) = delete;
 
+    // Provides mutable access to one slot's command, targets, and capture state.
     SlotRun& slot(uint32_t index) { return slots_[index]; }
+    // Returns the current serial and advances the harness counter for the next epoch.
     uint64_t nextSerial() { return nextSerial_++; }
+    // Returns the number of epochs successfully submitted.
     uint32_t submitted() const { return submitted_; }
 
     // Records and submits one epoch on plan.slot. The previous epoch of the
@@ -558,6 +581,7 @@ public:
         return true;
     }
 
+    // Waits for device idle, destroys targets, fences, and the pool, and clears slot and pool state.
     void destroy()
     {
         if (ctx_.device)
@@ -580,6 +604,7 @@ public:
     static std::filesystem::path g_dumpRoot;
 
 private:
+    // Always fence-waits, then drains, verifies, and optionally dumps a pending capture before clearing its pending state.
     bool drainSlot(uint32_t index, std::string& failureMsg)
     {
         SlotRun& slot = slots_[index];
@@ -618,9 +643,11 @@ private:
 // (an exception mid-recording leaves the buffer unended and simply destroys
 // the pool) and frees fence first, then the pool; both are safe once nothing
 // is pending.
+// Owns probe recording and submission state so cleanup can wait for in-flight work before destroying the fence and pool.
 class ProbeGpu
 {
 public:
+    // Creates the probe command pool, one primary command buffer, and an initially signaled fence.
     ProbeGpu(VkDevice device, uint32_t family) : device_(device)
     {
         VkCommandPoolCreateInfo poolInfo{VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO};
@@ -637,6 +664,7 @@ public:
         vkRequire(vkCreateFence(device, &fenceInfo, nullptr, &fence_), "vkCreateFence(probe)");
     }
 
+    // Waits for any submitted probe, then destroys its fence and command pool without ending an active recording.
     ~ProbeGpu()
     {
         // Exception-path guard: never destroy a fence or a command pool that
@@ -652,8 +680,10 @@ public:
     ProbeGpu(const ProbeGpu&) = delete;
     ProbeGpu& operator=(const ProbeGpu&) = delete;
 
+    // Returns the probe's primary command buffer for recording guard sequences.
     VkCommandBuffer cmd() const { return cmd_; }
 
+    // Begins a one-time-submit recording and marks the probe as recording only after Vulkan accepts the begin.
     void beginRecord()
     {
         VkCommandBufferBeginInfo beginInfo{VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
@@ -671,6 +701,7 @@ public:
         beginRecord();
     }
 
+    // Ends any active recording, submits with a reset fence, waits for completion, and clears the in-flight flag.
     void submitAndWait(VkQueue queue)
     {
         if (recording_)
@@ -704,6 +735,7 @@ std::filesystem::path Harness::g_dumpRoot;
 
 } // namespace
 
+// Validates an optional existing empty dump directory, runs the encoder self-check and seven epochs with guard probes, and fails on any validation error or warning.
 int main(int argc, char** argv)
 {
     for (int i = 1; i < argc; ++i)
