@@ -519,6 +519,10 @@ inline HRESULT present(IDXGISwapChain3* chain, unsigned syncInterval, unsigned p
     s.pendingFrame.draws = std::move(s.draws);
     s.draws.clear();
     s.pendingFrame.frameArena = r5_ui_fixes::arena();
+    // The digest is compared and logged by sampled frames and by the rows of a diagnostic run. The
+    // presenter validates every frame, so the check after the present repeats it only for those.
+    const bool rows = s.enabled.load() && r5_diag_gate::frameLog();
+    s.pendingFrame.noDigest = r5_ui_fixes::once() && !s.pendingFrame.sample && !rows;
     s.pendingResult = level_ui::Result{};
     const level_ui::Frame* pda = nullptr;
     if (s.pdaDev == Device.dwFrame) {
@@ -527,6 +531,7 @@ inline HRESULT present(IDXGISwapChain3* chain, unsigned syncInterval, unsigned p
         s.pdaFrame.width = Device.dwWidth;
         s.pdaFrame.height = Device.dwHeight;
         s.pdaFrame.frameArena = s.pendingFrame.frameArena;
+        s.pdaFrame.noDigest = r5_ui_fixes::once(); // nothing reads the PDA screen's result
         s.pdaFrame.draws = std::move(s.pdaDraws);
         s.pdaDraws.clear();
         pda = &s.pdaFrame;
@@ -638,9 +643,9 @@ inline void archiveSample(const level_ui::Frame& f, const level_ui::Result& r, c
     ++s.archivedCount;
 }
 
-// Runs after the successful R5 present: the native issued count and digest
-// must equal the frame draws size and digest for every frame before any
-// row is logged; samples additionally run the D3D11 reference, require the
+// Runs after the successful R5 present: the native issued count must equal the
+// frame draws size, and with a digest (sampled frames, diagnostic rows, or
+// the r5_ui_once repair off) the digests must match before any row is logged; samples additionally run the D3D11 reference, require the
 // same reference digest and pixels, archive and log both canonical rows.
 // Non-samples log only the LEVELUI row. Pending state is always released.
 inline void finishPresent() {
@@ -655,11 +660,12 @@ inline void finishPresent() {
         fail("device_frame_changed");
         return;
     }
-    if (!level_ui::validate(f)) {
+    // f.noDigest: NativeUi::render already validated this frame, and refuses a bad one.
+    if (!f.noDigest && !level_ui::validate(f)) {
         fail("frame_validate_failed");
         return;
     }
-    const uint64_t digest = level_ui::digest(f);
+    const uint64_t digest = f.noDigest ? 0 : level_ui::digest(f);
     if (s.loadingFrame)
         Msg("LEVELUILOAD %u", f.deviceFrame);
     if (r.issued != static_cast<uint32_t>(f.draws.size()) || r.digest != digest) {

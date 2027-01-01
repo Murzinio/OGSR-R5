@@ -77,6 +77,15 @@ Phases that only R5 has (`r_static_wait` to `r_commit`, `live_record`, `swapchai
 
 The new parts of `r_commit` are `r5_timing` spans, so a slow frame's `R5FRAME slow` line names them too while the switch is on.
 
+### UI work per frame
+
+Two repairs from N9 are on by default. Their off switches need `-r5_diag`; the console commands exist only with it, are not saved, and work while the game runs. Author of this section: Claude Sonnet 5.6 (claude-sonnet-5-6).
+
+| Off at start | While running | What comes back |
+|---|---|---|
+| `-r5_no_ui_arena` | `r5_ui_arena 0` | A committed upload buffer for the UI vertices, created and destroyed every frame, instead of a slice of the frame's upload arena |
+| `-r5_no_ui_once` | `r5_ui_once 0` | A second validation of the UI frame and two digests of it after each present, which only sampled frames and diagnostic frame rows need |
+
 ## GPU passes
 
 The names are in [r5_gpu_passes.h](../../ogsr_engine/Include/r5_gpu_passes.h), for both R5 renderers.

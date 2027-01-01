@@ -362,7 +362,7 @@ public:
                     return hr;
             }
             out.issued = static_cast<std::uint32_t>(issued_.size());
-            out.digest = digestIssued(frame);
+            out.digest = frame.noDigest ? 0 : digestIssued(frame);
             s.sampled = frame.sample;
             s.width = frame.width;
             s.height = frame.height;

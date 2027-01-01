@@ -84,6 +84,8 @@ struct Warp
                 D3D12_RESOURCE_STATE_RENDER_TARGET, nullptr, IID_PPV_ARGS(&target)));
     }
 
+    std::uint64_t digest = 0; // of the last draw
+
     // Draws `frame` onto a black target and returns the pixels; the list is left open again.
     std::vector<std::uint8_t> draw(
         r5::native::NativeUi& ui, const level_ui::Frame& frame, r5::native::FrameArena* arena)
@@ -92,6 +94,7 @@ struct Warp
         std::vector<std::uint8_t> before, after;
         CHECK(SUCCEEDED(ui.render(device.Get(), list.Get(), target.Get(), 0, frame, result, true, arena)));
         CHECK_EQ(result.issued, 2u);
+        digest = result.digest;
         CHECK(SUCCEEDED(list->Close()));
         ID3D12CommandList* const lists[] = {list.Get()};
         queue->ExecuteCommandLists(1, lists);
@@ -129,5 +132,21 @@ TEST(NativeUi, ArenaVerticesDrawTheSamePixels)
     CHECK(own[(5 * 32 + 4) * 4] != 0); // something was drawn
     CHECK(shared == own);
     CHECK(closed == own);
+}
+
+// Without a digest the draws and their count are the same, and the digest is 0.
+TEST(NativeUi, NoDigestOnlyDropsTheDigest)
+{
+    Warp warp;
+    CHECK(warp.init());
+    if (!warp.target)
+        return;
+    r5::native::NativeUi ui;
+    level_ui::Frame frame = uiFrame();
+    const auto with = warp.draw(ui, frame, nullptr);
+    CHECK_EQ(warp.digest, level_ui::digest(frame));
+    frame.noDigest = true;
+    CHECK(warp.draw(ui, frame, nullptr) == with);
+    CHECK_EQ(warp.digest, 0u);
 }
 #endif

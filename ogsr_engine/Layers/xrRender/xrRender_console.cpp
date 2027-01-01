@@ -1113,6 +1113,9 @@ void xrRender_initconsole()
         static CCC_Integer uiArena("r5_ui_arena", &r5_ui_fixes::arenaSetting, 0, 1);
         uiArena.SetCanSave(false);
         Console->AddCommand(&uiArena);
+        static CCC_Integer uiOnce("r5_ui_once", &r5_ui_fixes::onceSetting, 0, 1);
+        uiOnce.SetCanSave(false);
+        Console->AddCommand(&uiOnce);
     }
 
 #ifdef TRACY_ENABLE
