@@ -23,6 +23,7 @@
 #include "r5_native_live.h"
 #include "r5_native_probe.h"
 #include "r5_native_textures.h"
+#include "r5_native_timers.h"
 #include "r5_scene.h"
 
 #include <windows.h>
@@ -96,6 +97,9 @@ struct State
     native::LevelUpload level;
     native::LevelDiagnostic levelDraw;
     native::LevelLive levelLive;
+    native::GpuTimers timers; // -r5_gpu_timers only; made at the first timed frame
+    bool timersFailed = false;
+    unsigned long long timerOverflows = 0;
     std::unique_ptr<native::LevelLive> prepared; // pipelines only, never recorded (lead 480)
     float preparedMipBias = 0.f;
     unsigned preparedGeneration = 0;
@@ -148,6 +152,43 @@ struct Holder // Owns placement-constructed bridge state and allows unsafe devic
     }
 } holder;
 State& g = *std::launder(reinterpret_cast<State*>(holder.bytes));
+
+// A retired frame's pass times go to the CSV.
+void timedFrame(const r5_gpu::Result& result)
+{
+    r5_timing::csvGpu(result);
+    if (result.state != r5_gpu::State::overflow)
+        return;
+    const unsigned long long n = ++g.timerOverflows;
+    if ((n & (n - 1)) != 0) // 1st, 2nd, 4th, ...
+        return;
+    char line[160];
+    sprintf_s(line, "R5GPUTIMERS overflow frame=%u count=%llu queries_per_slot=%u", result.frame, n,
+        r5_gpu::kQueriesPerSlot);
+    r5_timing::log(line);
+}
+
+// Starts the pass timers of this live frame. A failure only leaves the GPU columns empty.
+void openTimers(unsigned slot, ID3D12GraphicsCommandList* list)
+{
+    if (!r5_timing::csvOn() || g.timersFailed)
+        return;
+    if (!g.timers.ready())
+    {
+        const HRESULT hr = g.timers.init(g.device12.Get(), g.directQueue.Get(), &timedFrame);
+        char line[160];
+        if (FAILED(hr))
+            sprintf_s(line, "R5GPUTIMERS failed hr=0x%08lx", static_cast<unsigned long>(hr));
+        else
+            sprintf_s(line, "R5GPUTIMERS on frequency=%llu queries_per_slot=%u", g.timers.frequency(),
+                r5_gpu::kQueriesPerSlot);
+        r5_timing::log(line);
+        g.timersFailed = FAILED(hr);
+        if (g.timersFailed)
+            return;
+    }
+    g.timers.open(slot, r5_timing::state().frame, list);
+}
 
 #if defined(OGSR_PRIVATE_FAULT)
 // Private fault build only: -r5_fault=<close|signal|history|exposure|commit|wait|
@@ -943,7 +984,23 @@ bool releaseLiveCaches()
     hr = WaitForValue(g.fence.Get(), value, g.fenceEvent);
     if (FAILED(hr))
         return false;
+    g.timers.collectAll();
     return SUCCEEDED(g.levelLive.dropCaches(g.fence->GetCompletedValue()));
+}
+
+bool finishTimers()
+{
+    if (!g.timers.ready() || !g.directQueue || !g.fence || !g.fenceEvent)
+        return false;
+    const unsigned long long value = g.fenceNext;
+    if (FAILED(g.directQueue->Signal(g.fence.Get(), value)))
+        return false;
+    noteSignal(value);
+    ++g.fenceNext;
+    if (FAILED(WaitForValue(g.fence.Get(), value, g.fenceEvent)))
+        return false;
+    g.timers.collectAll();
+    return true;
 }
 
 bool levelUnload()
@@ -960,6 +1017,7 @@ bool levelUnload()
     hr = WaitForValue(g.fence.Get(), value, g.fenceEvent);
     if (FAILED(hr))
         return false;
+    g.timers.collectAll();
     // N5: the actual unload signal just waited, and the actual completed
     // value observed at that wait.
     g.lifeFence = g.fenceNext - 1;
@@ -1442,6 +1500,13 @@ HRESULT present(IDXGISwapChain3* swapchain, unsigned syncInterval,
             return hr;
         }
     }
+    // Every early return below leaves the timed frame unread; publish() after the signal keeps it.
+    struct TimedFrame
+    {
+        ~TimedFrame() { g.timers.abandon(); }
+    } timedFrameGuard;
+    if (useLive)
+        openTimers(nativeSlot, nativeList);
 
     // The single GPU wait on this path: only when THIS index's allocator
     // is still busy with a previous frame. Otherwise fire-and-forget.
@@ -1676,7 +1741,10 @@ HRESULT present(IDXGISwapChain3* swapchain, unsigned syncInterval,
             barrier.Transition.StateAfter = D3D12_RESOURCE_STATE_RENDER_TARGET;
             g.list->ResourceBarrier(1, &barrier);
             level_ui::Result drawn{};
-            hr = g.pdaUi.render(g.device12.Get(), g.list.Get(), g.pdaScreen.Get(), index, *pda, drawn, true);
+            {
+                const native::PassScope pass(g.list.Get(), r5_gpu::Pass::ui);
+                hr = g.pdaUi.render(g.device12.Get(), g.list.Get(), g.pdaScreen.Get(), index, *pda, drawn, true);
+            }
             std::swap(barrier.Transition.StateBefore, barrier.Transition.StateAfter);
             g.list->ResourceBarrier(1, &barrier);
         }
@@ -1689,6 +1757,7 @@ HRESULT present(IDXGISwapChain3* swapchain, unsigned syncInterval,
     }
     if (uiOrder == UiOrder::Early)
     {
+        const native::PassScope pass(g.list.Get(), r5_gpu::Pass::ui);
         presentStep = "g.levelUi.render", hr = g.levelUi.render(g.device12.Get(), g.list.Get(), output.Get(),
             index, *ui, *uiResult, true);
         if (FAILED(hr))
@@ -1701,6 +1770,7 @@ HRESULT present(IDXGISwapChain3* swapchain, unsigned syncInterval,
 
     if (useLive)
     {
+        const native::PassScope pass(g.list.Get(), r5_gpu::Pass::final_copy);
         presentStep = "g.levelLive.copyToOutput", hr = g.levelLive.copyToOutput(g.list.Get(), output.Get());
         if (SUCCEEDED(hr))
             ++g.levelPath.direct;
@@ -1750,8 +1820,11 @@ HRESULT present(IDXGISwapChain3* swapchain, unsigned syncInterval,
         else if (!useNative || !g.levelPath.disabled || (!useLive && !useBlank))
             hr = E_UNEXPECTED;
         else if (uiOrder != UiOrder::Early)
+        {
+            const native::PassScope pass(g.list.Get(), r5_gpu::Pass::ui);
             presentStep = "g.levelUi.render", hr = g.levelUi.render(g.device12.Get(), g.list.Get(), output.Get(),
                 index, *ui, *uiResult);
+        }
         if (FAILED(hr))
         {
             g.list->Close();
@@ -1779,6 +1852,7 @@ HRESULT present(IDXGISwapChain3* swapchain, unsigned syncInterval,
             return;
         if (!g.previewLabel.prepare(g.device12.Get(), output.Get()))
             return;
+        const native::PassScope pass(g.list.Get(), r5_gpu::Pass::ui);
         const auto dest = Transition(output.Get(), D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATE_COPY_DEST);
         g.list->ResourceBarrier(1, &dest);
         g.previewLabel.draw(g.list.Get(), output.Get());
@@ -1812,6 +1886,7 @@ HRESULT present(IDXGISwapChain3* swapchain, unsigned syncInterval,
             abandon();
             return hr;
         }
+        const native::PassScope pass(g.list.Get(), r5_gpu::Pass::final_copy);
         const auto source = Transition(output.Get(), D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATE_COPY_SOURCE);
         g.list->ResourceBarrier(1, &source);
         g.list->CopyResource(g.lastPresent.Get(), output.Get());
@@ -1821,6 +1896,7 @@ HRESULT present(IDXGISwapChain3* swapchain, unsigned syncInterval,
     const D3D12_RESOURCE_BARRIER toPresent = Transition(output.Get(),
         D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATE_PRESENT);
     g.list->ResourceBarrier(1, &toPresent);
+    g.timers.close(g.list.Get()); // last timestamp and resolve; nothing without a timed frame
     presentStep = "g.list->Close", hr = g.list->Close();
     R5_FAULT("close", hr, E_FAIL);
     if (FAILED(hr))
@@ -1920,6 +1996,7 @@ HRESULT present(IDXGISwapChain3* swapchain, unsigned syncInterval,
     if (useNative)
     {
         g.native.publish(nativeSlot, nativeSerial, signalled);
+        g.timers.publish();
         // Seal with the actual submission fence; a seal failure poisons
         // both sides so the frame never counts half-committed. The signal
         // above already carries a real fence, so return the checked-out
@@ -2062,6 +2139,7 @@ HRESULT drain()
     if (FAILED(hr))
         return hr;
     g.idleFailed = false;
+    g.timers.collectAll();
     // N5: the actual drain signal just waited (resize/shutdown included),
     // and the actual completed value observed at that wait.
     g.lifeFence = g.fenceNext - 1;
@@ -2285,6 +2363,10 @@ void destroy(TeardownStatus* out, void (*report)(UINT, UINT, const char*))
         abandonedAtExit = true; // process exit returns the memory
         return;
     }
+    if (queueIdle)
+        g.timers.collectAll();
+    g.timers.release();
+    g.timersFailed = false;
     if (out && out->onIdle)
         out->onIdle(out->onIdleContext);
     for (unsigned i = 0; i < kMaxBuffers; ++i)

@@ -50,6 +50,7 @@
 // prior .issued/.trees and LEVELIVE formats are unchanged.
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
@@ -130,8 +131,14 @@ inline bool sameBits(const float a[16], const float b[16]) {
 
 } // namespace detail
 
+// Bytes meshHash has read, counted only for the frame CSV (docs/dx12/GPU_TIMERS.md).
+inline std::atomic<bool> countHashedBytes{false};
+inline std::atomic<uint64_t> hashedBytes{0};
+
 // FNV-1a 64 over the draw's concatenated VB and IB.
 inline uint64_t meshHash(const Draw& d) {
+    if (countHashedBytes.load(std::memory_order_relaxed))
+        hashedBytes.fetch_add(d.vb.size() * sizeof(Vertex) + d.ib.size() * sizeof(uint16_t), std::memory_order_relaxed);
     uint64_t state = detail::kFnvOffsetBasis;
     // Whole 24-byte VB rows, position then normal, even beyond the window.
     for (const Vertex& v : d.vb) {

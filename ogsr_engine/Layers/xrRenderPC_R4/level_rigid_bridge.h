@@ -42,6 +42,7 @@
 //
 // Authors: DeepSeek V4.1 Flash (deepseek)
 
+#include "../../Include/r5_timing.h"
 #include "../../Include/vk_frame_log.h"
 #include <cmath>
 #include <cstddef>
@@ -118,6 +119,8 @@ struct State
     uint32_t selected = 0;
     uint32_t multi = 0;
     uint32_t other = 0;
+    double hashMs = 0.0; // mesh hashing of the harvest, CSV only
+    uint64_t hashedBase = 0; // level_rigid::hashedBytes when the view began
     level_rigid::History history;
     level_rigid::Stream stream;
 };
@@ -345,6 +348,9 @@ inline bool beginView(uint32_t dev, bool pip)
         return false;
     }
     clearCounters(s);
+    s.hashMs = 0.0;
+    level_rigid::countHashedBytes.store(r5_timing::csvOn(), std::memory_order_relaxed);
+    s.hashedBase = level_rigid::hashedBytes.load(std::memory_order_relaxed);
     s.viewDev = dev;
     s.viewPip = pip;
     s.stream.active = true;
@@ -506,7 +512,14 @@ inline void consider(const Candidate& c)
             level_r4_pack::direction(draw.vb[row].normal);
     }
     draw.ib.assign(c.ib, c.ib + c.ibCount);
-    draw.mesh = level_rigid::meshHash(draw);
+    if (r5_timing::csvOn())
+    {
+        const long long start = r5_timing::ticks();
+        draw.mesh = level_rigid::meshHash(draw);
+        s.hashMs += r5_timing::elapsedMs(start);
+    }
+    else
+        draw.mesh = level_rigid::meshHash(draw);
 
     for (const level_rigid::Draw& other : s.stream.draws)
     {
@@ -636,20 +649,33 @@ inline bool prepare(level_view::View& view, uint32_t dev, bool pip)
     stream.active = true;
     stream.generation = s.generation;
 
-    if (!level_rigid::validate(stream))
+    // The parts of r_commit that the CSV times on their own.
+    const unsigned csvView = pip ? 1u : 0u;
+    if (r5_timing::csvOn())
+        r5_timing::csvCpu(csvView, r5_csv::Cpu::rigid_harvest_hash, s.hashMs);
     {
-        fail("rigid_validate_failed");
-        return false;
+        r5_timing::Part part(r5_csv::Cpu::rigid_check_pre, csvView);
+        if (!level_rigid::validate(stream))
+        {
+            fail("rigid_validate_failed");
+            return false;
+        }
     }
-    if (!s.history.resolve(stream, pip, dev))
     {
-        fail("rigid_history_rejected");
-        return false;
+        r5_timing::Part part(r5_csv::Cpu::rigid_history, csvView);
+        if (!s.history.resolve(stream, pip, dev))
+        {
+            fail("rigid_history_rejected");
+            return false;
+        }
     }
-    if (!level_rigid::validate(stream))
     {
-        fail("rigid_history_validate_failed");
-        return false;
+        r5_timing::Part part(r5_csv::Cpu::rigid_check_post, csvView);
+        if (!level_rigid::validate(stream))
+        {
+            fail("rigid_history_validate_failed");
+            return false;
+        }
     }
 
     // Accounting identity of consider(): every counted candidate is exactly
@@ -673,6 +699,12 @@ inline bool prepare(level_view::View& view, uint32_t dev, bool pip)
     // beginView, cancel, fail and unload still clear them on every other path.
     s.viewRequested = false;
     return true;
+}
+
+// Bytes hashed for the rigid meshes since the view began (CSV only).
+inline uint64_t hashedSinceBegin()
+{
+    return level_rigid::hashedBytes.load(std::memory_order_relaxed) - state().hashedBase;
 }
 
 // One pair of rows per accepted view, after its LEVELSKY row. The counts and

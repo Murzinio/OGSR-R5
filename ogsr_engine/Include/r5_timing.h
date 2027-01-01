@@ -1,6 +1,9 @@
 #pragma once
 // Records first-use work and reports gaps over 0.1 seconds between presents.
+// With -r5_gpu_timers it also keeps one CSV row per frame (docs/dx12/GPU_TIMERS.md).
 // It measures only; no caller's behaviour depends on it.
+
+#include "r5_frame_csv.h"
 
 #include <optional>
 
@@ -10,7 +13,8 @@ namespace r5_timing
 void frame(unsigned deviceFrame) noexcept;
 // Main thread, after each swapchain present. level: a level is loaded; precache: its warm-up frames
 // left. Play starts at the first present with a level and no warm-up, and ends with the level.
-void presented(unsigned deviceFrame, bool level, unsigned precache) noexcept;
+// timeGlobal: the engine clock of the frame in ms, for the CSV.
+void presented(unsigned deviceFrame, bool level, unsigned precache, unsigned timeGlobal) noexcept;
 // Marks the frame that dismissed the loading screen. The freeze limits count from the
 // present that ends it.
 void loadingScreenStopped(unsigned deviceFrame) noexcept;
@@ -79,4 +83,43 @@ State state() noexcept;
 void countShader(bool found) noexcept;
 // One engine log line, written as it is.
 void log(const char* text) noexcept;
+// QueryPerformanceCounter ms from a ticks() value to now.
+double elapsedMs(long long start) noexcept;
+
+// -r5_gpu_timers (with -r5_diag): the frame CSV. Off, the calls below do nothing.
+bool csvOn() noexcept;
+// Adds to a count or a CPU part of the running frame. view: 0 main, 1 scope.
+void csvCount(unsigned view, r5_csv::Count item, unsigned long long value) noexcept;
+void csvCpu(unsigned view, r5_csv::Cpu part, double ms) noexcept;
+// GPU values of an earlier frame.
+void csvGpu(const r5_gpu::Result& result) noexcept;
+// After a level is unloaded and the GPU is idle: writes the rows to $logs$ and forgets them.
+void csvLevelClosed() noexcept;
+
+// One part of a frame, timed only with the CSV: a Phase span of its name, added to its column.
+class Part
+{
+public:
+    Part(r5_csv::Cpu part, unsigned view) noexcept : part_(part), view_(view)
+    {
+        if (csvOn())
+            span_.emplace(r5_csv::name(part), nullptr, Kind::Phase);
+    }
+    ~Part() { stop(); }
+    Part(const Part&) = delete;
+    Part& operator=(const Part&) = delete;
+    // Ends the part before the scope does.
+    void stop() noexcept
+    {
+        if (!span_)
+            return;
+        csvCpu(view_, part_, span_->stop());
+        span_.reset();
+    }
+
+private:
+    std::optional<Span> span_;
+    r5_csv::Cpu part_;
+    unsigned view_;
+};
 } // namespace r5_timing

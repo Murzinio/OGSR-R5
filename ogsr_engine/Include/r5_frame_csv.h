@@ -1,0 +1,343 @@
+#pragma once
+// Rows of the frame CSV behind -r5_gpu_timers (docs/dx12/GPU_TIMERS.md). No engine or GPU code.
+//
+// One row per frame and view, kept in memory and written when the level closes. CPU values arrive
+// during their frame; GPU values arrive some frames later and find their row by the frame number.
+// The row of the running frame is "open" until its present: a present without a level drops it, so
+// menu and loading frames are not kept. Rows are reserved ahead and the table stops growing when full.
+//
+// Author: Claude Sonnet 5.6 (claude-sonnet-5-6, Claude Code), 1 January 2027.
+
+#include "r5_gpu_timer_slots.h"
+
+#include <charconv>
+#include <cstddef>
+#include <cstdint>
+#include <cstring>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace r5_csv
+{
+// CPU work that is timed per view, in milliseconds.
+#define R5_CSV_CPU(X) \
+    X(rigid_harvest_hash) \
+    X(rigid_check_pre) \
+    X(rigid_history) \
+    X(rigid_check_post) \
+    X(skin_prepare) \
+    X(submit) \
+    X(submit_rigid_check) \
+    X(submit_model_scan) \
+    X(submit_copy)
+
+// Counts per view.
+#define R5_CSV_COUNTS(X) \
+    X(draws) \
+    X(lamps) \
+    X(shadow_faces) \
+    X(shadow_batches) \
+    X(upload_bytes) \
+    X(frame_upload_bytes) \
+    X(rigid_draws) \
+    X(rigid_meshes) \
+    X(rigid_hashed_bytes) \
+    X(rigid_copied_bytes)
+
+// The engine's phase spans of the whole frame, in milliseconds.
+#define R5_CSV_PHASES(X) \
+    X(frame_move) \
+    X(camera) \
+    X(parallel) \
+    X(frame_mt) \
+    X(begin) \
+    X(render) \
+    X(present) \
+    X(wait_tasks) \
+    X(d3d11_messages) \
+    X(messages) \
+    X(r_calculate) \
+    X(r_render) \
+    X(r_ui) \
+    X(r_static_wait) \
+    X(r_sun_prepare) \
+    X(r_dynamic) \
+    X(r_lights) \
+    X(r_graph) \
+    X(r_hands) \
+    X(r_sun_consume) \
+    X(r_harvest) \
+    X(r_local_lights) \
+    X(r_commit) \
+    X(live_record) \
+    X(gpu_wait) \
+    X(swapchain)
+
+#define R5_CSV_ID(id) id,
+#define R5_CSV_NAME(id) #id,
+enum class Cpu : unsigned { R5_CSV_CPU(R5_CSV_ID) count };
+enum class Count : unsigned { R5_CSV_COUNTS(R5_CSV_ID) count };
+enum class Phase : unsigned { R5_CSV_PHASES(R5_CSV_ID) count };
+inline constexpr std::size_t kCpuCount = static_cast<std::size_t>(Cpu::count);
+inline constexpr std::size_t kCountCount = static_cast<std::size_t>(Count::count);
+inline constexpr std::size_t kPhaseCount = static_cast<std::size_t>(Phase::count);
+inline constexpr const char* kCpuNames[kCpuCount] = {R5_CSV_CPU(R5_CSV_NAME)};
+inline constexpr const char* kCountNames[kCountCount] = {R5_CSV_COUNTS(R5_CSV_NAME)};
+inline constexpr const char* kPhaseNames[kPhaseCount] = {R5_CSV_PHASES(R5_CSV_NAME)};
+#undef R5_CSV_ID
+#undef R5_CSV_NAME
+
+inline const char* name(Cpu part) { return kCpuNames[static_cast<std::size_t>(part)]; }
+
+// Rows one level can keep: about 16 minutes at 200 frames a second.
+inline constexpr std::size_t kRowLimit = 200000;
+
+struct View
+{
+    float gpu[r5_gpu::kPassCount];
+    float cpu[kCpuCount];
+    std::uint32_t counts[kCountCount];
+    bool used;
+};
+
+struct Row
+{
+    std::uint32_t frame;
+    double presentMs;
+    std::uint32_t timeGlobal;
+    r5_gpu::State gpu;
+    float gpuFrameMs;
+    float phases[kPhaseCount];
+    View views[r5_gpu::kViews];
+};
+
+class Table
+{
+public:
+    // Reserves all rows, so a frame allocates nothing.
+    explicit Table(std::size_t limit = kRowLimit) : limit_(limit) { rows_.reserve(limit); }
+
+    // A phase span of `frame` by name; other names are not columns and are ignored.
+    void phase(std::uint32_t frame, const char* category, double ms) noexcept
+    {
+        for (std::size_t i = 0; i < kPhaseCount; ++i)
+            if (std::strcmp(kPhaseNames[i], category) == 0)
+            {
+                if (Row* target = row(frame))
+                    target->phases[i] += static_cast<float>(ms);
+                return;
+            }
+    }
+    void cpu(std::uint32_t frame, unsigned view, Cpu part, double ms) noexcept
+    {
+        Row* target = row(frame);
+        if (!target)
+            return;
+        View& v = target->views[view < r5_gpu::kViews ? view : 0];
+        v.cpu[static_cast<std::size_t>(part)] += static_cast<float>(ms);
+        v.used = true;
+    }
+    // Adds to a count, which stays at its largest value when it would overflow.
+    void count(std::uint32_t frame, unsigned view, Count item, std::uint64_t value) noexcept
+    {
+        Row* target = row(frame);
+        if (!target)
+            return;
+        View& v = target->views[view < r5_gpu::kViews ? view : 0];
+        std::uint32_t& out = v.counts[static_cast<std::size_t>(item)];
+        const std::uint64_t sum = out + value;
+        out = sum > 0xFFFFFFFFull ? 0xFFFFFFFFu : static_cast<std::uint32_t>(sum);
+        v.used = true;
+    }
+
+    // The present that ends `frame`. Without a level the frame is not kept. A second present with the
+    // same frame number changes nothing.
+    void present(std::uint32_t frame, double presentMs, std::uint32_t timeGlobal, bool level) noexcept
+    {
+        if (!level)
+        {
+            if (openValid_ && open_.frame == frame)
+                openValid_ = false;
+            return;
+        }
+        if (find(frame))
+            return;
+        Row* current = row(frame);
+        if (!current)
+            return;
+        current->presentMs = presentMs;
+        current->timeGlobal = timeGlobal;
+        openValid_ = false;
+        if (rows_.size() >= limit_)
+        {
+            ++dropped_;
+            return;
+        }
+        rows_.push_back(*current);
+    }
+
+    // The GPU values of an earlier frame. False when its row is not kept.
+    bool gpu(const r5_gpu::Result& result) noexcept
+    {
+        Row* found = find(result.frame);
+        if (!found)
+        {
+            ++unmatched_;
+            return false;
+        }
+        found->gpu = result.state;
+        found->gpuFrameMs = result.frameMs;
+        for (unsigned v = 0; v < r5_gpu::kViews; ++v)
+        {
+            if (!result.viewUsed[v])
+                continue;
+            std::memcpy(found->views[v].gpu, result.ms[v], sizeof result.ms[v]);
+            found->views[v].used = true;
+        }
+        return true;
+    }
+
+    // Writes the header and the rows as text, in chunks, to `out(std::string_view)`.
+    template <class Out> void write(Out&& out) const
+    {
+        std::string text;
+        text.reserve(kChunk + 4096);
+        header(text);
+        for (const Row& r : rows_)
+        {
+            for (unsigned v = 0; v < r5_gpu::kViews; ++v)
+                if (v == 0 || r.views[v].used)
+                    line(text, r, v);
+            if (text.size() >= kChunk)
+            {
+                out(std::string_view(text));
+                text.clear();
+            }
+        }
+        out(std::string_view(text));
+    }
+
+    std::size_t size() const noexcept { return rows_.size(); }
+    std::size_t dropped() const noexcept { return dropped_; }
+    std::size_t unmatched() const noexcept { return unmatched_; }
+    // Forgets all rows; the reserved memory stays.
+    void clear() noexcept
+    {
+        rows_.clear();
+        openValid_ = false;
+        dropped_ = unmatched_ = 0;
+    }
+
+private:
+    static constexpr std::size_t kChunk = 1u << 16;
+    // Late GPU values are a few frames behind; this bounds the search.
+    static constexpr std::size_t kSearch = 64;
+
+    // The row that takes values of `frame`: the open one, a kept one, or a new open one.
+    // Null for a frame older than the open or last kept one that has no row: it was not kept.
+    Row* row(std::uint32_t frame) noexcept
+    {
+        if (openValid_ && open_.frame == frame)
+            return &open_;
+        if (Row* kept = find(frame))
+            return kept;
+        if ((openValid_ && frame < open_.frame) || (!rows_.empty() && frame < rows_.back().frame))
+            return nullptr;
+        open_ = {};
+        open_.frame = frame;
+        openValid_ = true;
+        return &open_;
+    }
+    Row* find(std::uint32_t frame) noexcept
+    {
+        const std::size_t n = rows_.size();
+        for (std::size_t i = 0; i < n && i < kSearch; ++i)
+            if (rows_[n - 1 - i].frame == frame)
+                return &rows_[n - 1 - i];
+        return nullptr;
+    }
+
+    static void header(std::string& text)
+    {
+        text += "frame,view,present_ms,time_global_ms,gpu_state,gpu_frame_ms";
+        for (const char* pass : r5_gpu::kPassNames)
+            text.append(",gpu_").append(pass).append("_ms");
+        for (const char* item : kCountNames)
+            text.append(",").append(item);
+        for (const char* part : kCpuNames)
+            text.append(",cpu_").append(part).append("_ms");
+        text += ",cpu_submit_view_checks_ms";
+        for (const char* phaseName : kPhaseNames)
+            text.append(",cpu_").append(phaseName).append("_ms");
+        text += '\n';
+    }
+
+    static void number(std::string& text, double value, int precision = 4)
+    {
+        char digits[64];
+        const auto result =
+            std::to_chars(digits, digits + sizeof digits, value, std::chars_format::fixed, precision);
+        text.append(digits, result.ptr);
+    }
+    static void integer(std::string& text, std::uint64_t value)
+    {
+        char digits[24];
+        const auto result = std::to_chars(digits, digits + sizeof digits, value);
+        text.append(digits, result.ptr);
+    }
+
+    static void line(std::string& text, const Row& r, unsigned view)
+    {
+        const View& v = r.views[view];
+        const bool main = view == 0;
+        integer(text, r.frame);
+        text += main ? ",main," : ",pip,";
+        // The frame-wide columns are written on the main row only.
+        if (main)
+            number(text, r.presentMs, 3);
+        text += ',';
+        if (main)
+            integer(text, r.timeGlobal);
+        text += ',';
+        text += r5_gpu::name(r.gpu);
+        text += ',';
+        if (main && (r.gpu == r5_gpu::State::ok || r.gpu == r5_gpu::State::overflow))
+            number(text, r.gpuFrameMs);
+        for (std::size_t p = 0; p < r5_gpu::kPassCount; ++p)
+        {
+            text += ',';
+            if (r.gpu == r5_gpu::State::ok)
+                number(text, v.gpu[p]);
+        }
+        for (std::size_t i = 0; i < kCountCount; ++i)
+        {
+            text += ',';
+            integer(text, v.counts[i]);
+        }
+        for (std::size_t i = 0; i < kCpuCount; ++i)
+        {
+            text += ',';
+            number(text, v.cpu[i]);
+        }
+        text += ',';
+        const auto part = [&v](Cpu id) { return v.cpu[static_cast<std::size_t>(id)]; };
+        const float checks = part(Cpu::submit) - part(Cpu::submit_rigid_check) - part(Cpu::submit_model_scan) -
+            part(Cpu::submit_copy);
+        number(text, checks > 0.f ? checks : 0.f);
+        for (std::size_t i = 0; i < kPhaseCount; ++i)
+        {
+            text += ',';
+            if (main)
+                number(text, r.phases[i]);
+        }
+        text += '\n';
+    }
+
+    std::size_t limit_;
+    std::vector<Row> rows_;
+    Row open_{};
+    bool openValid_ = false;
+    std::size_t dropped_ = 0, unmatched_ = 0;
+};
+} // namespace r5_csv

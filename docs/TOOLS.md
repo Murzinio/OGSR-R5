@@ -12,6 +12,7 @@ Changes since the audited revisions:
 - Not every comparison launcher passes `-r4`. The saved renderer setting does not apply to a command line with test or diagnostic switches.
 - [run_overhead.ps1](../tools/renderer_research/timing/run_overhead.ps1) is retired and stops at once. [run_dispatch.ps1](../tools/renderer_research/timing/run_dispatch.ps1) refuses `-Mode cpu-detail`.
 - [make.cmd](../tools/r5_shaders/make.cmd) `check` verifies the DX12 shader pack, and [run_tests.cmd](../tests/run_tests.cmd) runs the one unit suite ([Build](BUILD.md), [Test](TEST.md)).
+- DX12 frame times: [GPU pass timers and the frame CSV](dx12/GPU_TIMERS.md), `-r5_diag -r5_gpu_timers`.
 
 ## Renderer build and shared operations
 

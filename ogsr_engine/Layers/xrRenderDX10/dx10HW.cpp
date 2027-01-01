@@ -1212,7 +1212,8 @@ void CHW::PresentSwapChain(u32 syncInterval, u32 flags)
         // Publishes the current device frame and precache state to the timing collector.
         ~TimedPresent()
         {
-            r5_timing::presented(Device.dwFrame, g_pGameLevel && g_pGameLevel->bReady, Device.dwPrecacheFrame);
+            r5_timing::presented(
+                Device.dwFrame, g_pGameLevel && g_pGameLevel->bReady, Device.dwPrecacheFrame, Device.dwTimeGlobal);
         }
     } timedPresent;
 

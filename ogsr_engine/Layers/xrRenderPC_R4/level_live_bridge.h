@@ -3022,6 +3022,7 @@ inline void commit(
     // -level_skin switch both calls are no-ops.
     bool skin = false;
     if (level_skin_bridge::requested() || level_skin_bridge::failed()) {
+        r5_timing::Part part(r5_csv::Cpu::skin_prepare, view.pip ? 1u : 0u);
         if (!level_skin_bridge::prepare(view, view.frame, view.pip)) {
             fail("skin_prepare_failed");
             return;
@@ -4127,7 +4128,12 @@ inline void commit(
         }
         if (level_backend::vulkan())
             vk_display::fill(view, renderer);
-        if (!level_backend::submit(view)) {
+        r5_timing::Part submitPart(r5_csv::Cpu::submit, view.pip ? 1u : 0u);
+        const bool submitted = level_backend::submit(view);
+        submitPart.stop();
+        if (rigid && r5_timing::csvOn())
+            r5_timing::csvCount(view.pip ? 1u : 0u, r5_csv::Count::rigid_hashed_bytes, level_rigid_bridge::hashedSinceBegin());
+        if (!submitted) {
             const char* guard = "";
             int ordinal = -1;
             long hr = 0;

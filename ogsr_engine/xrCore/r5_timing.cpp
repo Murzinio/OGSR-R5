@@ -2,10 +2,12 @@
 #include "stdafx.h"
 
 #include "../Include/r5_timing.h"
+#include "../Include/r5_diag_gate.h"
 
 #include <psapi.h>
 
 #include <atomic>
+#include <memory>
 #include <mutex>
 
 namespace r5_timing
@@ -52,6 +54,22 @@ struct Counters
     unsigned long faults;
 };
 Counters lastCounters{};
+
+// The CSV rows have their own lock: it is never held while a line is logged.
+// The table is made at the first use, so a run without the switch reserves nothing.
+std::mutex csvLock;
+std::unique_ptr<r5_csv::Table> csv;
+bool csvAnnounced = false;
+bool csvFullLogged = false;
+unsigned csvFiles = 0;
+
+// Call with csvLock held.
+r5_csv::Table& csvTable()
+{
+    if (!csv)
+        csv = std::make_unique<r5_csv::Table>();
+    return *csv;
+}
 
 // Combines the two halves of a Windows time count in 100 ns units.
 unsigned long long value(const FILETIME& time) noexcept
@@ -146,6 +164,82 @@ void setVideoMemory(VideoMemory read) noexcept { videoMemory.store(read, std::me
 
 long long ticks() noexcept { return now(); }
 
+double elapsedMs(long long start) noexcept { return msSince(start, now()); }
+
+bool csvOn() noexcept
+{
+    static const bool on = r5_diag_gate::has(r5_diag_gate::kGpuTimers);
+    return on;
+}
+
+void csvCount(unsigned view, r5_csv::Count item, unsigned long long value) noexcept
+{
+    if (!csvOn())
+        return;
+    std::scoped_lock guard(csvLock);
+    csvTable().count(currentFrame.load(std::memory_order_relaxed), view, item, value);
+}
+
+void csvCpu(unsigned view, r5_csv::Cpu part, double ms) noexcept
+{
+    if (!csvOn())
+        return;
+    std::scoped_lock guard(csvLock);
+    csvTable().cpu(currentFrame.load(std::memory_order_relaxed), view, part, ms);
+}
+
+void csvGpu(const r5_gpu::Result& result) noexcept
+{
+    if (!csvOn())
+        return;
+    std::scoped_lock guard(csvLock);
+    csvTable().gpu(result);
+}
+
+void csvLevelClosed() noexcept
+{
+    if (!csvOn())
+        return;
+    SYSTEMTIME local;
+    GetLocalTime(&local);
+    string_path name, path;
+    sprintf_s(name, "r5_frames_%04u%02u%02u_%02u%02u%02u_%lu_%u.csv", local.wYear, local.wMonth, local.wDay, local.wHour,
+        local.wMinute, local.wSecond, GetCurrentProcessId(), ++csvFiles);
+    FS.update_path(path, "$logs$", name);
+    std::size_t rows = 0, dropped = 0, unmatched = 0;
+    DWORD error = ERROR_SUCCESS;
+    {
+        std::scoped_lock guard(csvLock);
+        if (!csv || !csv->size())
+            return;
+        rows = csv->size();
+        dropped = csv->dropped();
+        unmatched = csv->unmatched();
+        // CREATE_NEW: an earlier file is never overwritten.
+        const HANDLE file =
+            CreateFileA(path, GENERIC_WRITE, FILE_SHARE_READ, nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
+        if (file == INVALID_HANDLE_VALUE)
+            error = GetLastError();
+        else
+        {
+            csv->write([&](std::string_view text) {
+                DWORD written = 0;
+                if (error == ERROR_SUCCESS &&
+                    (!WriteFile(file, text.data(), static_cast<DWORD>(text.size()), &written, nullptr) ||
+                        written != text.size()))
+                    error = ERROR_WRITE_FAULT;
+            });
+            CloseHandle(file);
+        }
+        csv->clear();
+        csvFullLogged = false;
+    }
+    if (error == ERROR_SUCCESS)
+        Msg("R5CSV written rows=%zu dropped=%zu gpu_unmatched=%zu path=%s", rows, dropped, unmatched, path);
+    else
+        Msg("R5CSV write_failed error=%lu rows=%zu path=%s", error, rows, path);
+}
+
 void logWritten(long long start) noexcept
 {
     const double ms = msSince(start, now());
@@ -163,9 +257,25 @@ void countShader(bool found) noexcept
         ++shaderMissesInPlay;
 }
 
-void presented(unsigned deviceFrame, bool level, unsigned precache) noexcept
+void presented(unsigned deviceFrame, bool level, unsigned precache, unsigned timeGlobal) noexcept
 {
     const long long time = now();
+    if (csvOn())
+    {
+        bool announce = false, full = false;
+        {
+            std::scoped_lock guard(csvLock);
+            r5_csv::Table& table = csvTable();
+            // The clock of QueryPerformanceCounter, so a script can match its own marks to the rows.
+            table.present(deviceFrame, msSince(0, time), timeGlobal, level);
+            announce = !std::exchange(csvAnnounced, true);
+            full = table.dropped() && !std::exchange(csvFullLogged, true);
+        }
+        if (announce)
+            Msg("R5CSV on rows_limit=%zu", r5_csv::kRowLimit);
+        if (full)
+            Msg("R5CSV full rows_limit=%zu later frames are not kept", r5_csv::kRowLimit);
+    }
     char causes[900]{};
     char phases[1200]{};
     double gap = 0.0;
@@ -257,6 +367,11 @@ double Span::stop() noexcept
         add(category_, kind_, at.main != 0, ms);
         if (outermost && at.main)
             assignedMs += ms;
+    }
+    if (kind_ == Kind::Phase && csvOn())
+    {
+        std::scoped_lock guard(csvLock);
+        csvTable().phase(at.frame, category_, ms);
     }
     if (kind_ == Kind::Cause && ms >= kLineMs)
         Msg("R5TIME span cat=%s ms=%.2f frame=%u thread=%u main=%d play=%d nested=%d detail=%s", category_, ms,

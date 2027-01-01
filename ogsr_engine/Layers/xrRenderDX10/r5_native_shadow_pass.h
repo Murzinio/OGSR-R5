@@ -73,6 +73,7 @@
 #include "r5_native_shadow_targets.h"
 #include "r5_native_shadow_tree_pipeline.h"
 #include "r5_native_textures.h"
+#include "r5_native_timers.h"
 
 #include "r5_native_fail.h"
 
@@ -213,6 +214,8 @@ public:
         ID3D12RootSignature* bound = nullptr;
         for (unsigned c = 0; c < 3; ++c)
         {
+            static constexpr r5_gpu::Pass kPass[3] = {r5_gpu::Pass::sun_near, r5_gpu::Pass::sun_mid, r5_gpu::Pass::sun_far};
+            const PassScope pass(list, kPass[c]);
             const level_shadow::Cascade& cascade = stream.cascades[c];
             const UINT edge = targets.mapEdge(c);
             if (edge != stream.sizes.edge(c))
