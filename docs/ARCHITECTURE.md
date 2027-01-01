@@ -2,44 +2,83 @@
 
 Author — mistral-5-0-flash (Mistral Vibe)
 
-Scope: `r5-strip` at `20724de0f`, `dx12-n7-interactive` at `f621ff1c6`, and `vulkan-native` at `ab47c22ea`. These are separate branches, not a combined renderer; combining them is later work with its own approval ([migration plan](https://github.com/Murzinio/OGSR-R5/blob/f621ff1c62941638bb402f153f13edbac52519b4/docs/R5_MIGRATION_PLAN.md#L248-L263)).
+Joined-tree rewrite — Claude Sonnet 5.6 (claude-sonnet-5-6), 1 January 2027.
 
-## Branch boundaries
+Scope: the joined tree at `05b616dfd`, described from its source. No build or run was made for this page. The older branches [dx12-n7-interactive](https://github.com/Murzinio/OGSR-R5/tree/dx12-n7-interactive) and [vulkan-native](https://github.com/Murzinio/OGSR-R5/tree/vulkan-native) stay as history.
 
-| Branch | Contents at the verified pin |
+## One tree, three renderers
+
+One source tree and one `xrEngine.exe` hold R4 (Direct3D 11, the default), R5 DX12 and R5 Vulkan. Both R5 renderers are fed by one copy of the scene collection. Their GPU parts are separate.
+
+| Part | Where |
 | --- | --- |
-| `r5-strip` (`20724de0f`) | Shared OGSR R4 renderer, replay support and three common fixes. No DX12 or Vulkan native entry points and no native research-tool tree. |
-| `dx12-n7-interactive` (`f621ff1c6`) | R4 plus the separate R5 DX12 renderer, shader pack and research tools. |
-| `vulkan-native` (`ab47c22ea`) | R4 plus the separate R5 Vulkan module and research tools. |
+| Scene traversal and draw harvest | [level_collect_dsgraph.cpp](../ogsr_engine/Layers/xrRenderPC_R4/level_collect_dsgraph.cpp), called from [r__dsgraph_render.cpp](../ogsr_engine/Layers/xrRender/r__dsgraph_render.cpp) |
+| Level-load hooks | [level_collect_load.cpp](../ogsr_engine/Layers/xrRenderPC_R4/level_collect_load.cpp) |
+| Bridges and loaders | `level_*_bridge.h` and `level_*_loader.h` in [xrRenderPC_R4](../ogsr_engine/Layers/xrRenderPC_R4) |
+| Portable frame data | `level_*.h` in [Include](../ogsr_engine/Include) |
+| Boundary to the GPU part | [level_backend.h](../ogsr_engine/Include/level_backend.h) |
+| Rules that differ | [level_rules.h](../ogsr_engine/Include/level_rules.h) |
+| DX12 GPU part | [dx12_level_backend.cpp](../ogsr_engine/Layers/xrRenderPC_R4/dx12_level_backend.cpp) and `r5_*` in [xrRenderDX10](../ogsr_engine/Layers/xrRenderDX10) |
+| Vulkan GPU part | [vk_level_backend.cpp](../ogsr_engine/Layers/xrRenderPC_R4/vk_level_backend.cpp) and the module `renderer_r5_vk.dll` built from [nativevk](../tools/renderer_research/nativevk) |
 
-Git object comparison confirmed that all three `Game` trees equal OGSR `49d57a775`; the published step-5 record says the same ([plan](https://github.com/Murzinio/OGSR-R5/blob/f621ff1c62941638bb402f153f13edbac52519b4/docs/R5_MIGRATION_PLAN.md#L179-L183)). Native files linked below are absent from `main-docs`, so their links use exact published blobs.
+The frame sequence around the shared harvest is not one function. DX12 takes the `level_backend::collecting()` branch of `CRender::Render` in [r4_R_render.cpp](../ogsr_engine/Layers/xrRenderPC_R4/r4_R_render.cpp); for Vulkan the same function hands over to `CRender::RenderCollect` in [level_collect_render.cpp](../ogsr_engine/Layers/xrRenderPC_R4/level_collect_render.cpp).
 
-## Shared R4 and common code
+## The backend boundary
 
-The common branch keeps R4 as the renderer and carries the physics-sleep, missing-mouse and patrol-callback fixes. Their reasons and source commits are listed in [differences from OGSR](https://github.com/Murzinio/OGSR-R5/blob/20724de0f5d94db934fe3f3c18b31ebaa96f0d7d/docs/DIFFERENCES_FROM_OGSR.md).
+`level_backend::Backend` receives level geometry, textures and one completed view per frame. [level_backend.cpp](../ogsr_engine/Layers/xrRenderPC_R4/level_backend.cpp) starts with an empty backend whose queries are all false. The R4 renderer class installs the DX12 backend during setup unless Vulkan's is already installed; the Vulkan collect renderer installs its own before that.
 
-These pages change no code. Any future general OGSR change needs a why-comment and a row in `docs/DIFFERENCES_FROM_OGSR.md` in the same commit. Renderer-specific work stays on its backend branch; shared fixes go to both branches until the renderers are combined ([plan](https://github.com/Murzinio/OGSR-R5/blob/f621ff1c62941638bb402f153f13edbac52519b4/docs/R5_MIGRATION_PLAN.md#L254-L263)).
+| Query | Meaning |
+| --- | --- |
+| `collecting()` | An R5 renderer is collecting the scene (DX12 or Vulkan). |
+| `vulkan()` | Only Vulkan. Shared code uses it where the two behave differently. |
+| `catalogUploads()` | DX12's native path wants the level catalog and uploads. |
+| `legacyN7Mode()` | DX12's frozen regression mode. |
+
+## Rules that differ
+
+The two renderers accept different inputs (limits, influence counts, shader pairs) and check different amounts. The shared headers hold both and ask `level_rules::vulkan()` in [level_rules.h](../ogsr_engine/Include/level_rules.h). The default is DX12's. The engine selects Vulkan's in [EngineAPI.cpp](../ogsr_engine/xr_3da/EngineAPI.cpp) before any level data is read. The Vulkan module has its own copy of the flag and selects it itself. Some shader text differs too. DX12 uses the `level_*_shader.h` headers in `Include`. Vulkan's M1 modules compile their copies in [m1_hlsl](../tools/renderer_research/nativevk/game/m1_hlsl), and its N7 modules compile the headers in `Include` with the [n7_hlsl](../tools/renderer_research/nativevk/game/n7_hlsl) copies for those that differ.
+
+## How start-up chooses the renderer
+
+1. `WinMain` starts the file system, then reads the saved choice ([renderer_setting_start.h](../ogsr_engine/xr_3da/renderer_setting_start.h)). If the command line does not settle the renderer, it adds the saved renderer's switches to the command line.
+2. The command line is parsed once for R4 and DX12 ([renderer_selection.h](../ogsr_engine/Include/renderer_selection.h)) and joined with the Vulkan options ([vk_startup_options.h](../ogsr_engine/Include/vk_startup_options.h)). Conflicting or invalid requests end the start; there is no silent switch to another renderer.
+3. `CEngineAPI::Initialize` attaches the Vulkan renderer, or the shared R4/DX12 renderer with `g_r5_native` set for native DX12. `g_current_renderer` is 5 for both R5 renderers.
+
+The choice cannot change while the game runs. The switches are listed in the [contributor guide](../CLAUDE.md#renderers).
+
+## The saved choice
+
+The console command `renderer` and the video options' Render list hold `renderer_r4`, `renderer_r5_native` or `renderer_r5_vk`; the value is saved with the other settings and applies at the next start ([renderer_setting.h](../ogsr_engine/Include/renderer_setting.h)).
+
+- A saved R5 choice adds the renderer's full play switches, not the bare renderer switch.
+- A command line that names a renderer, or asks for a diagnostic, replay, yard or probe mode, wins. `-r5_frame_log` alone does not count.
+- Vulkan is offered only when `renderer_r5_vk.dll` is beside the executable.
+- A start by the saved choice leaves `renderer_start.txt` in the save folder until a frame of the main menu or a ready level has been shown. If the file is still there at the next start, or the Vulkan module is gone, that start uses R4, says so, and saves `renderer_r4`.
 
 ## R5 DX12
 
-Renderer selection fails closed on invalid or conflicting requests rather than silently falling back ([renderer_selection.h](https://github.com/Murzinio/OGSR-R5/blob/f621ff1c62941638bb402f153f13edbac52519b4/ogsr_engine/Include/renderer_selection.h)). The device interface separates compatibility, hybrid-native and native-only creation. It defines one direct queue and fence, main-thread submission and presentation, and fence retirement before resource reuse ([ownership](https://github.com/Murzinio/OGSR-R5/blob/f621ff1c62941638bb402f153f13edbac52519b4/ogsr_engine/Layers/xrRenderDX10/r5_device.h#L9-L13), [creation modes](https://github.com/Murzinio/OGSR-R5/blob/f621ff1c62941638bb402f153f13edbac52519b4/ogsr_engine/Layers/xrRenderDX10/r5_device.h#L59-L75)). R4 remains the default in the [DX12 architecture record](https://github.com/Murzinio/OGSR-R5/blob/f621ff1c62941638bb402f153f13edbac52519b4/docs/renderer/native/NATIVE_ARCHITECTURE.md).
+Renderer selection fails closed on invalid or conflicting requests ([renderer_selection.h](../ogsr_engine/Include/renderer_selection.h)). The device interface separates compatibility, hybrid-native and native-only creation. It defines one direct queue and fence, main-thread submission and presentation, and fence retirement before resource reuse ([r5_device.h](../ogsr_engine/Layers/xrRenderDX10/r5_device.h)). Record of the design: [DESIGN.md](dx12/DESIGN.md).
 
 ## R5 Vulkan
 
-The engine loads `renderer_r5_vk.dll` beside the executable and refuses the planted-fault test module ([vk_startup.h](https://github.com/Murzinio/OGSR-R5/blob/ab47c22eaf33b4f5fd408c6d61c2dd58b151f09b/ogsr_engine/xr_3da/vk_startup.h#L15-L43)). The module API is version 17 at this pin ([vk_game_api.h](https://github.com/Murzinio/OGSR-R5/blob/ab47c22eaf33b4f5fd408c6d61c2dd58b151f09b/ogsr_engine/Include/vk_game_api.h#L31-L33)). Its arrays, HWND and callback are borrowed, calls use one render thread, and no exceptions or allocator ownership cross the DLL boundary ([API contract](https://github.com/Murzinio/OGSR-R5/blob/ab47c22eaf33b4f5fd408c6d61c2dd58b151f09b/ogsr_engine/Include/vk_game_api.h)).
+The engine loads `renderer_r5_vk.dll` beside the executable and refuses the planted-fault test module ([vk_startup.h](../ogsr_engine/xr_3da/vk_startup.h)). The module API is version 17 ([vk_game_api.h](../ogsr_engine/Include/vk_game_api.h)). Its arrays, HWND and callback are borrowed, calls use one render thread, and no exceptions or allocator ownership cross the DLL boundary.
 
-Vulkan owns startup, uploads, descriptors, synchronization, retirement, swapchain, resize and teardown. R4 remains the default; standalone research executables do not register an engine renderer ([Vulkan engineering record](https://github.com/Murzinio/OGSR-R5/blob/ab47c22eaf33b4f5fd408c6d61c2dd58b151f09b/docs/renderer/vulkan/NATIVE.md), [research architecture](https://github.com/Murzinio/OGSR-R5/blob/ab47c22eaf33b4f5fd408c6d61c2dd58b151f09b/docs/renderer/vulkan/ARCHITECTURE.md)).
+Vulkan owns its device, uploads, descriptors, synchronization, retirement, swapchain, resize and teardown. Standalone research executables do not register an engine renderer. Record of the design: [DESIGN.md](vulkan/DESIGN.md) and [FORMATS.md](vulkan/FORMATS.md).
+
+## Changes
+
+A general OGSR change needs a why-comment and a row in [DIFFERENCES_FROM_OGSR.md](DIFFERENCES_FROM_OGSR.md) in the same commit.
 
 ## Second camera and scope limits
 
-- The test-only second camera is approved but **unshipped at these pins**. It must prove separate visibility, history and exposure, and that switching it off removes its work. Implementation is deferred to separate per-renderer refs ([plan](https://github.com/Murzinio/OGSR-R5/blob/f621ff1c62941638bb402f153f13edbac52519b4/docs/R5_MIGRATION_PLAN.md#L107-L115)).
+- The test-only second camera is approved but **unshipped** at the branch pins linked below, and combining the renderers did not add it. It must prove separate visibility, history and exposure, and that switching it off removes its work. Implementation is deferred to separate per-renderer refs ([plan](https://github.com/Murzinio/OGSR-R5/blob/f621ff1c62941638bb402f153f13edbac52519b4/docs/R5_MIGRATION_PLAN.md#L107-L115)).
 - OGSR's own 3D scopes have **no native colour drawing on either renderer**; R4 stock assets remain ([step-3 record](https://github.com/Murzinio/OGSR-R5/blob/f621ff1c62941638bb402f153f13edbac52519b4/docs/R5_MIGRATION_PLAN.md#L166), [step-5 limits](https://github.com/Murzinio/OGSR-R5/blob/f621ff1c62941638bb402f153f13edbac52519b4/docs/R5_MIGRATION_PLAN.md#L183)). DX12 logs `native_3dss_colour_requires_depth_test` ([bridge](https://github.com/Murzinio/OGSR-R5/blob/f621ff1c62941638bb402f153f13edbac52519b4/ogsr_engine/Layers/xrRenderPC_R4/level_reticle_bridge.h#L916-L920)); its shader keeps a separate scope-depth path until 3DSS colour can be depth-tested ([shader](https://github.com/Murzinio/OGSR-R5/blob/f621ff1c62941638bb402f153f13edbac52519b4/ogsr_engine/Include/level_reticle_shader.h#L3-L6)). Vulkan also logs scope and lens omissions ([backend](https://github.com/Murzinio/OGSR-R5/blob/ab47c22eaf33b4f5fd408c6d61c2dd58b151f09b/ogsr_engine/Layers/xrRenderPC_R4/vk_level_backend.cpp#L198-L213)). Do not claim native 3DSS colour parity.
 
 See [BUILD.md](BUILD.md) for build commands and [TEST.md](TEST.md) for execution locks and matched comparisons.
 
 ## Preserved research limits
 
-These are limits from the published research records, not new verification of `main-docs`. The linked backend files are absent from this branch. Numerical estimates and thresholds keep their original scope; they are not current dashboard status.
+These are limits from the published research records, not new verification of the current tree. Their links point to the editions they were read from. Numerical estimates and thresholds keep their original scope; they are not current dashboard status.
 
 ### Shared strategy and replay design
 
