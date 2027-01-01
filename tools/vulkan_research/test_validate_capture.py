@@ -14,13 +14,16 @@ import replay_timing
 import verify_proof
 
 
+# Builds measured-capture fixtures and exercises validation, proof, pacing, and historical-audit refusals.
 class MeasuredCaptureTests(unittest.TestCase):
+    # Creates a temporary capture directory and writes the default two-frame measured triple.
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.dir = Path(self.temp.name)
         self.write()
 
+    # Writes matching two-row timing/replay CSVs and a log with start, markers, pacing, and completion records at engine base 100.
     def write(self, sim=(), engine_base=100):
         stem = "r4_static_20261231_000000"
         self.replay = self.dir / f"{stem}.csv"
@@ -58,11 +61,13 @@ class MeasuredCaptureTests(unittest.TestCase):
                   f"immersion_replay: done frames=2 csv={self.replay}"]
         (self.dir / "game.log").write_text("\n".join(lines) + "\n", encoding="utf-8")
 
+    # Deletes all fixture files and regenerates the default triple with optional simulation lines and engine base.
     def reset(self, sim=(), engine_base=100):
         for path in self.dir.iterdir():
             path.unlink()
         self.write(sim, engine_base)
 
+    # Requires the fixed Vulkan schema, two replay rows with pip/z zero, and a unique engine-frame 101 proof row with play_frame 1 and zoomed 0.
     def test_fixed_vulkan_schema_and_proof_row(self):
         measured = validate_capture.validate_capture(self.dir)
         self.assertEqual(len(measured["timing_rows"]), 2)
@@ -74,6 +79,7 @@ class MeasuredCaptureTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "engine frame 999"):
             verify_proof.measured_replay_row(self.dir, 999)
 
+    # Requires mailbox/uncapped pacing and rejects missing evidence, FPS lock, VSync, sample mismatch, missing initial mode, or FIFO mode in both consumers.
     def test_live_capture_and_proof_require_uncapped_pacing(self):
         log = self.dir / "game.log"
         dxgi_lines = log.read_text(encoding="utf-8").splitlines()
@@ -107,6 +113,7 @@ class MeasuredCaptureTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, message):
                     verify_proof.measured_replay_row(self.dir, 100)
 
+    # Rejects an extra normal CSV and any route CSV as ambiguous measured inputs.
     def test_proof_rejects_ambiguous_csvs(self):
         extra = self.dir / "extra.csv"
         extra.write_text("extra\n")
@@ -117,6 +124,7 @@ class MeasuredCaptureTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "route CSV"):
             verify_proof.measured_replay_row(self.dir, 100)
 
+    # Requires ten missing, empty, malformed, partial, stale, historical, route, duplicate, non-sibling, and truncated fixtures to fail with specific diagnostics.
     def test_fail_closed_negative_fixtures(self):
         cases = {
             "missing normal": (lambda: self.replay.unlink(), "exactly one normal replay CSV"),
@@ -148,11 +156,13 @@ class MeasuredCaptureTests(unittest.TestCase):
     SIM_REFERENCE_START = ("immersion_sim: reference start tick=359 dev_frame={0} "
                            "ms=13590 rng_reseeded=1 physics_remainder_reset=1")
 
+    # Accepts one well-formed immersion_sim reference start whose dev_frame matches the first timing engine frame.
     def test_reference_run_matches_first_engine_frame(self):
         self.reset(sim=[self.SIM_REFERENCE_START.format(100)])
         measured = validate_capture.validate_capture(self.dir)
         self.assertEqual(len(measured["timing_rows"]), 2)
 
+    # Rejects timing engine frames shifted to 102 when the reference start declares dev_frame 100.
     def test_swapped_timing_csv_rejected(self):
         # Foreign timing bytes (engine frames shifted, as when another run's timing
         # CSV is copied over this one) must not validate against this run's log.
@@ -162,21 +172,25 @@ class MeasuredCaptureTests(unittest.TestCase):
                                     "first timing engine_frame=102"):
             validate_capture.validate_capture(self.dir)
 
+    # Rejects reference start dev_frame 387 when timing begins at engine frame 100.
     def test_reference_start_log_mismatch_rejected(self):
         self.reset(sim=[self.SIM_REFERENCE_START.format(387)])
         with self.assertRaisesRegex(ValueError, "reference start dev_frame=387"):
             validate_capture.validate_capture(self.dir)
 
+    # Rejects a reference start missing tick, RNG, and physics-reset fields.
     def test_malformed_reference_start_rejected(self):
         self.reset(sim=["immersion_sim: reference start tick=359 dev_frame=100"])
         with self.assertRaisesRegex(ValueError, "malformed immersion_sim reference start line"):
             validate_capture.validate_capture(self.dir)
 
+    # Rejects two immersion_sim reference start lines instead of choosing one.
     def test_duplicate_reference_start_rejected(self):
         self.reset(sim=[self.SIM_REFERENCE_START.format(100)] * 2)
         with self.assertRaisesRegex(ValueError, "exactly one immersion_sim reference start line"):
             validate_capture.validate_capture(self.dir)
 
+    # Accepts a fixed-clock simulation request without a reference start line.
     def test_non_reference_sim_run_supported(self):
         self.reset(sim=["immersion_sim: requested (fixed simulation clock for replays with fixed_dt)",
                         "immersion_sim: clock start base_ms=10000 dt=0.010000 settle_frames=300 "
@@ -184,6 +198,7 @@ class MeasuredCaptureTests(unittest.TestCase):
         measured = validate_capture.validate_capture(self.dir)
         self.assertEqual(len(measured["timing_rows"]), 2)
 
+    # Requires measured timing to raise HistoricalMetricsUnavailable and unequal historical evidence to fail the pin comparison.
     def test_measured_proof_cannot_match_historical_pin(self):
         measured = {"stages": [], "cold": {"measured_timing": True}, "warm": {}}
         with self.assertRaises(replay_timing.HistoricalMetricsUnavailable):
@@ -192,6 +207,7 @@ class MeasuredCaptureTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "evidence differs from pin"):
             verify_proof.check_pin(historical, {"stages": []})
 
+    # Requires measured inputs without bench CSV to be unavailable, an empty directory to report found 0, one bench CSV to pass, and two to report found 2.
     def test_historical_audit_requires_bench_csv(self):
         with self.assertRaises(replay_timing.HistoricalMetricsUnavailable):
             audit_stationary.historical_bench(self.dir)
@@ -206,6 +222,7 @@ class MeasuredCaptureTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "found 2"):
             audit_stationary.historical_bench(self.dir)
 
+    # Requires validate_capture.main to return 0 and print two frames plus nonempty historical exclusions as JSON.
     def test_cli_reports_measured_exclusions(self):
         output = io.StringIO()
         with contextlib.redirect_stdout(output):

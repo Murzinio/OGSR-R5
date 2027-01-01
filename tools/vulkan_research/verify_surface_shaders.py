@@ -25,6 +25,7 @@ import tempfile
 from pathlib import Path
 
 
+# Byte-compares a fresh surface header and requires ten static plus six tree corruptions to fail with their documented reasons and no header.
 def verify(built):
     game = Path(__file__).resolve().parents[1] / "renderer_research" / "nativevk" / "game"
     with tempfile.TemporaryDirectory(prefix="ogsr-surface-verify-") as work:

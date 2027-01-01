@@ -38,12 +38,14 @@ CASE = re.compile(r"\b(?:case\s+(\w+)|default)\s*:")
 PASS = re.compile(r"\b(r_\w*Pass|uber_\w+)\s*\(")
 
 
+# Replaces C++ comments with spaces while preserving string and character literals for source scanning.
 def active_cpp(source):
     return CPP_TEXT.sub(
         lambda match: " " if match[0].startswith("/") else match[0], source
     )
 
 
+# Returns text inside a matched C++ body by balancing braces outside literals, or raises on unterminated input.
 def body_after(source, signature):
     depth = 1
     for token in BRACE.finditer(source, signature.end()):
@@ -56,6 +58,7 @@ def body_after(source, signature):
     raise AssertionError("Unterminated C++ body")
 
 
+# Yields SE_R2_SHADOW and SE_R2_SHADOW_LIGHTS case bodies from each C++.iElement switch.
 def shadow_cases(source):
     for switch in re.finditer(r"\bswitch\s*\(\s*C\.iElement\s*\)\s*\{", source):
         body = body_after(source, switch)
@@ -66,6 +69,7 @@ def shadow_cases(source):
                 yield label[1], body[label.end():end]
 
 
+# Rejects tess_shadow and unrecognized pass forms, and collects literal vertex/pixel pairs from r_Pass calls with Boolean third arguments.
 def literal_pairs(body):
     if "tess_shadow" in body:
         raise AssertionError("Active tess_shadow reference in a shadow producer")
@@ -81,10 +85,13 @@ def literal_pairs(body):
     return pairs
 
 
+# Builds a source-level shadow-producer census and compares it with C++ positive and negative tables.
 class TestShadowProducers(unittest.TestCase):
+    # Reads a layered C++ source as UTF-8 with BOM tolerance and strips its comments.
     def source(self, path):
         return active_cpp((LAYERS / path).read_text(encoding="utf-8-sig"))
 
+    # Resolves the four shared oBlend vertex selections and two pixel branches without creating a false Cartesian product.
     def tree_pairs(self, source, body):
         # Resolve the shared oBlend condition on both stages. A Cartesian
         # product of the four VS names and two PS names would add false pairs.
@@ -113,6 +120,7 @@ class TestShadowProducers(unittest.TestCase):
             pairs.update(literal_pairs(resolved))
         return pairs
 
+    # Requires _CreateVS skinning suffixes and SkeletonX modes -1 through 4, returning an empty suffix only for -1.
     def model_suffixes(self):
         source = self.source("xrRenderDX10/dx10ResourceManager_Resources.cpp")
         signature = re.search(r"\bCResourceManager::_CreateVS\([^)]*\)\s*\{", source)
@@ -131,6 +139,7 @@ class TestShadowProducers(unittest.TestCase):
         self.assertEqual(modes, {"-1", "0", "1", "2", "3", "4"})
         return {f"_{mode}" if int(mode) >= 0 else "" for mode in modes}
 
+    # Expands literal producer pairs with model skinning suffixes after inlining the flat uber_shadow helper.
     def census(self, sources):
         helper = self.source("xrRender/uber_deffer.cpp")
         signature = re.search(r"\bvoid uber_shadow\([^)]*\)\s*\{", helper)
@@ -163,6 +172,7 @@ class TestShadowProducers(unittest.TestCase):
             for suffix in (suffixes if vertex in MODEL_VS else {""})
         }
 
+    # Requires the source census minus three known rejections to equal the C++ supported table and all rejected names to remain covered.
     def assert_cpp_coverage(self, census):
         source = active_cpp((ROOT / "tests/test_level_shadow_pairs.cpp").read_text(encoding="utf-8-sig"))
         table = re.search(r"\bExpected\s+pairs\[\]\s*=\s*\{(.*?)\};", source, re.S)
@@ -179,6 +189,7 @@ class TestShadowProducers(unittest.TestCase):
             actual = {value[1:-1] for value in re.findall(STRING, array[1])}
             self.assertEqual(required - actual, set(), f"Missing C++ rejection {name}")
 
+    # Requires every shadow_direct declaration and shadow blender to be inventoried, then compares the full source census with C++.
     def test_source_census_matches_cpp_cases(self):
         # A new producer in another translation unit must also be inventoried.
         covered = set(BLENDERS) | {"xrRender/uber_deffer.cpp"}
@@ -191,6 +202,7 @@ class TestShadowProducers(unittest.TestCase):
                 self.assertIn(relative, set(BLENDERS) | {"xrRender/Blender_Particle.cpp"})
         self.assert_cpp_coverage(self.census({path: self.source(path) for path in BLENDERS}))
 
+    # Requires an injected shadow_direct_added/dumb pair to make the C++ coverage comparison fail.
     def test_added_pair_fails_coverage(self):
         sources = {path: self.source(path) for path in BLENDERS}
         path = BLENDERS[0]

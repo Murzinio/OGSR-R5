@@ -20,11 +20,14 @@ def bits_of(value, shape=(H, W, 4)):
     return arr.view('<u2')
 
 
+# Writes binary16 bit patterns to path as little-endian uint16 values.
 def write(path, bits):
     bits.astype('<u2').tofile(path)
 
 
+# Tests linked analysis pairing, mismatch metrics, optional D3D inputs, and fail-closed CLI behavior.
 class AnalyzeLinkedTests(unittest.TestCase):
+    # Creates a temporary 4x3 fixture with every required input filled with binary16 0.5.
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
@@ -32,12 +35,14 @@ class AnalyzeLinkedTests(unittest.TestCase):
         self.base = {name: bits_of(0.5) for name in analyzer.REQUIRED}
         self.write_all()
 
+    # Writes the base inputs and any optional extra arrays into the fixture directory.
     def write_all(self, extra=None):
         for name, bits in self.base.items():
             write(self.dir / name, bits)
         for name, bits in (extra or {}).items():
             write(self.dir / name, bits)
 
+    # Captures analyzer CLI output/error and returns status plus both streams for width 4 and height 3.
     def run_main(self):
         out, err = io.StringIO(), io.StringIO()
         argv = [str(self.dir), '--width', str(W), '--height', str(H)]
@@ -45,12 +50,15 @@ class AnalyzeLinkedTests(unittest.TestCase):
             status = analyzer.main(argv)
         return status, out.getvalue(), err.getvalue()
 
+    # Calls analyzer.analyze on the fixture with width 4 and height 3.
     def analyze(self):
         return analyzer.analyze(self.dir, width=W, height=H)
 
+    # Requires equal interleaved pairs to pass, one changed half to fail, and a second-channel change to report wrong game reference.
     def test_interleaved_reference(self):
         for i in range(2):
             write(self.dir / f'pair.{i}.bin', bits_of(0.5, (H, W * 2, 4)))
+        # Calls analyzer.analyze with the fixture's interleaved pair prefix and 4x3 dimensions.
         def run():
             return analyzer.analyze(self.dir, W, H, self.dir / 'pair')
         self.assertTrue(run()['pass'])
@@ -65,6 +73,7 @@ class AnalyzeLinkedTests(unittest.TestCase):
 
     # --- helpers ---
 
+    # Requires signed zeros to share an ordinal and adjacent positive/negative binary16 values to differ by one or two steps.
     def test_ordinal_adjacent_values_and_signed_zero(self):
         neg_small = np.array([0x8001], dtype=np.uint16)
         pos_small = np.array([0x0001], dtype=np.uint16)
@@ -77,6 +86,7 @@ class AnalyzeLinkedTests(unittest.TestCase):
 
     # --- exact and mismatch cases ---
 
+    # Requires every stage and pair to report zero changed pixels/bytes, zero absolute/ULP error, and no error coordinate.
     def test_identical_inputs_pass_with_no_changes(self):
         report = self.analyze()
         self.assertTrue(report['pass'])
@@ -89,6 +99,7 @@ class AnalyzeLinkedTests(unittest.TestCase):
             self.assertIsNone(pair['channels'][0]['max_abs_at'])
             self.assertEqual(pair['channels'][0]['max_ulp'], 0)
 
+    # Requires one binary16 step at (2,1) red to report one pixel/byte, ULP 1, absolute 2^-10, and exact endpoint values.
     def test_single_vk_difference_reports_bytes_abs_ulp_and_coordinates(self):
         # ref 0.5 at (2,1) red; vk differs by one binary16 step (half ULP) at 0.5.
         self.base['producer.ref'][1, 2, 0] = np.float16(1.0).view('<u2')
@@ -109,6 +120,7 @@ class AnalyzeLinkedTests(unittest.TestCase):
         self.assertEqual(red['max_ulp_values'], (1.0, float(np.array([0x3c01], np.uint16).view('<f2')[0])))
         self.assertEqual(pair['channels'][1]['mismatched_pixels'], 0)
 
+    # Requires maximum absolute error 0.5 at (0,0) and maximum ULP 3 at (2,1) to be reported independently.
     def test_worst_abs_and_worst_ulp_can_be_at_different_pixels(self):
         # (0,0): 1000 -> 1000.5 : abs 0.5, ULP 1.
         # (2,1): 0.5 -> 0.5 + 3 ULP (3 * 2^-11): abs ~0.00146, ULP 3.
@@ -123,6 +135,7 @@ class AnalyzeLinkedTests(unittest.TestCase):
         self.assertEqual(red['max_ulp_at'], (2, 1))
         self.assertEqual(red['max_ulp'], 3)
 
+    # Requires +0 versus -0 alpha to remain a strict byte mismatch even with zero absolute and ULP error.
     def test_signed_zero_difference_is_a_strict_mismatch(self):
         self.base['producer.ref'][0, 0, 3] = np.uint16(0x0000)
         self.base['producer.vk'][0, 0, 3] = np.uint16(0x8000)
@@ -137,6 +150,7 @@ class AnalyzeLinkedTests(unittest.TestCase):
         self.assertEqual(alpha['max_abs'], 0.0)
         self.assertEqual(alpha['max_ulp'], 0)
 
+    # Requires a reference-only changed pixel at (1,0) to appear in coverage a_only while mismatched_pixels remains one.
     def test_coverage_difference_is_reported_separately(self):
         # ref changes pixel (1,0) from initial; vk leaves it at initial.
         self.base['lens.ref'][0, 1, :] = np.float16(2.0).view('<u2')
@@ -152,6 +166,7 @@ class AnalyzeLinkedTests(unittest.TestCase):
 
     # --- optional D3D ---
 
+    # Requires optional producer.d3d to add ref/d3d and d3d/vk pairs without changing the lens pair count or passing status.
     def test_d3d_adds_ref_vs_d3d_and_d3d_vs_vk_pairs(self):
         write(self.dir / 'producer.d3d', self.base['producer.ref'])
         report = self.analyze()
@@ -161,6 +176,7 @@ class AnalyzeLinkedTests(unittest.TestCase):
         self.assertEqual(len(report['stages']['lens']['pairs']), 1)
         self.assertTrue(report['pass'])
 
+    # Requires a lens.d3d-only bit flip to fail the d3d/vk pair while ref/vk remains byte-identical.
     def test_d3d_mismatch_fails_even_when_vk_matches_ref(self):
         d3d = self.base['lens.vk'].copy()
         d3d[2, 3, 2] ^= np.uint16(1)
@@ -172,6 +188,7 @@ class AnalyzeLinkedTests(unittest.TestCase):
 
     # --- fail-closed inputs ---
 
+    # Requires NaN in each required input independently to raise AnalysisError containing nonfinite.
     def test_nonfinite_values_in_any_input_fail_closed(self):
         for name in analyzer.REQUIRED:
             with self.subTest(name=name):
@@ -182,6 +199,7 @@ class AnalyzeLinkedTests(unittest.TestCase):
                     self.analyze()
                 write(self.dir / name, self.base[name])
 
+    # Requires infinity in optional producer.d3d green at (3,2) to fail closed with its coordinate/channel diagnostic.
     def test_infinity_in_optional_d3d_fails_closed(self):
         inf = self.base['producer.ref'].copy()
         inf[2, 3, 1] = np.uint16(0x7c00)
@@ -189,6 +207,7 @@ class AnalyzeLinkedTests(unittest.TestCase):
         with self.assertRaisesRegex(analyzer.AnalysisError, r'first at \(3, 2\) channel G'):
             self.analyze()
 
+    # Requires a ten-byte lens.vk to report expected 96 bytes and a missing lens.ref to report the missing file.
     def test_wrong_size_and_missing_file_fail_closed(self):
         (self.dir / 'lens.vk').write_bytes(b'\x00' * 10)
         with self.assertRaisesRegex(analyzer.AnalysisError, 'expected 96 bytes, got 10'):
@@ -198,6 +217,7 @@ class AnalyzeLinkedTests(unittest.TestCase):
         with self.assertRaisesRegex(analyzer.AnalysisError, 'missing lens.ref'):
             self.analyze()
 
+    # Requires CLI statuses 0 for bit-exact pass, 1 for strict mismatch, and 2 for malformed input with error output.
     def test_main_exit_codes(self):
         status, out, _ = self.run_main()
         self.assertEqual(status, 0)

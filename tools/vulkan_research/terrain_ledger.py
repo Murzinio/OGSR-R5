@@ -11,6 +11,7 @@ PS = "ff04964259e5ddb2220980a4dd3a2807703b973fb27c83acfeda274861e334ec"
 DEVICE = "adapter: NVIDIA GeForce RTX 3090 driver: 2588573696; validation + synchronization validation enabled"
 
 
+# Yields ledger rows only after pinned shader/archive/executable hashes, exact input sets, device/outcome logs, 2560x1440 strides, and replay counts all agree.
 def rows(root, binary=None):
     pin = json.loads(Path(__file__).with_name("opaque_proof.json").read_text())
     archives = {key: pin[key]["issue"]["archive_sha256"] for key in ("cold", "warm")}

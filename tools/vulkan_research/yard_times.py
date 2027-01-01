@@ -8,11 +8,13 @@ from statistics import median
 import sys
 
 
+# Raises ValueError with the supplied cause when a yard invariant is false.
 def require(ok, cause):
     if not ok:
         raise ValueError(cause)
 
 
+# Yields median/p95/p99/maximum intervals for ten alternating main/PiP blocks only after identity, flags, markers, hashes, and 600 frames agree.
 def summarize(root):
     pinned = json.loads((root / "yard-d.json").read_text())
     for block in range(5):

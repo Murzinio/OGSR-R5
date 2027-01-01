@@ -10,12 +10,14 @@ ROOT = Path('D:/Gry/OGSR-GA-vulkan-research/gamedata/shaders')
 OUT = Path('D:/Build/OGSR-vulkan-research/translation')
 BIN = Path('C:/VulkanSDK/1.4.363.0/Bin')
 
+# Resolves a shader beneath the dedicated root and requires its BOM-stripped SHA-256 to match the pin, rejecting escapes and drift.
 def check_source(path, digest, base=ROOT):
     p = (base / path.replace('\\', '/')).resolve()
     if not p.is_relative_to(base.resolve()) or hashlib.sha256(p.read_bytes().removeprefix(b'\xef\xbb\xbf')).hexdigest() != digest:
         raise ValueError(f'pinned source mismatch: {path}')
     return p
 
+# Captures combined command output into a log and raises RuntimeError on any nonzero exit.
 def run(cmd, log):
     result = subprocess.run([str(x) for x in cmd], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding='utf-8', errors='replace')
     log.write_text(result.stdout, encoding='utf-8')
@@ -23,6 +25,7 @@ def run(cmd, log):
         raise RuntimeError(f'{cmd[0]} failed; see {log}')
     return result.stdout
 
+# Compiles only pinned vs/gs/ps main stages with flags 8, fixed Vulkan 1.3 binding shifts, validation, reflection, and disassembly.
 def translate(stages, out, base=ROOT):
     out.mkdir(parents=True, exist_ok=True)
     for stage in stages:

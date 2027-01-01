@@ -95,6 +95,7 @@ constexpr uint32_t kDomeColorWord = 0x996EB496u;
 constexpr uint32_t kWindWord = 0x20100807u;
 constexpr float kWeatherTime = 2.5f;
 
+// Owns a weather image's name/byte storage and its borrowed descriptor pointers.
 struct WeatherImageFixture
 {
     std::string name;
@@ -102,6 +103,7 @@ struct WeatherImageFixture
     vk_game::DeferredWeatherImage desc{};
 };
 
+// Builds a solid 64x64 six-face RGBA8 cube with opaque pixels and a recomputed content hash.
 WeatherImageFixture makeSolidCube(const char* name, uint8_t r, uint8_t g, uint8_t b)
 {
     WeatherImageFixture image;
@@ -125,6 +127,7 @@ WeatherImageFixture makeSolidCube(const char* name, uint8_t r, uint8_t g, uint8_
     return image;
 }
 
+// Builds a solid 64x64 2D RGBA8 cloud image with supplied alpha and a recomputed content hash.
 WeatherImageFixture makeSolid2D(const char* name, uint8_t r, uint8_t g, uint8_t b, uint8_t a)
 {
     WeatherImageFixture image;
@@ -166,6 +169,7 @@ struct PacketFixture
     std::vector<uint16_t> domeIdx;
     vk_game::DeferredPacket packet{};
 
+    // Repoints every borrowed packet array/scalar from fixture storage, clears static/rigid/skin/hands/model streams, and enforces the 656-byte ABI.
     void reseat()
     {
         imageDescs.clear();
@@ -228,6 +232,7 @@ struct PacketFixture
         packet.modelImageCount = 0u;
     }
 
+    // Recomputes every image hash before reseating the packet pointers.
     void rebuild()
     {
         for (WeatherImageFixture& image : images)
@@ -236,6 +241,7 @@ struct PacketFixture
     }
 };
 
+// Writes the sixteen-word identity matrix with ones only at indices 0,5,10,15.
 void fillIdentityWvp(float out[16])
 {
     for (uint32_t i = 0; i < 16u; ++i)
@@ -258,6 +264,7 @@ void fillDomeWvp(float out[16])
     out[15] = 1.0f;
 }
 
+// Writes the row-vector perspective using near 1/far 40, including [10], [11], [14], and zero [15].
 void fillFrozenProjection(float out[16])
 {
     for (uint32_t i = 0; i < 16u; ++i)
@@ -270,6 +277,7 @@ void fillFrozenProjection(float out[16])
     out[15] = 0.0f;
 }
 
+// Fills generation-1 identity/perspective lighting, fixed ambient/environment/sun/fog words, direct terms, and fog endpoints 2/40.
 void fillFrozenLighting(PacketFixture& fixture)
 {
     level_lighting::Stream& stream = fixture.lighting;
@@ -310,6 +318,7 @@ void fillFrozenLighting(PacketFixture& fixture)
     fixture.atmosphere.fogFar = kFogFar;
 }
 
+// Builds a point light at (1,2,-3) with range 4, 0.95-scaled inverse-range square, color (3,2.4,1.8), and specular 0.25.
 level_lighting::Light makePointLight()
 {
     level_lighting::Light light{};
@@ -334,6 +343,7 @@ level_lighting::Light makePointLight()
     return light;
 }
 
+// Builds a +Z spot at (0,5,2) with range 8, cosHalf 0.5, unit color, specular 0.5, and LOD 0.5.
 level_lighting::Light makeSpotLight()
 {
     level_lighting::Light light{};
@@ -456,12 +466,14 @@ PacketFixture makeFixture(bool clouds, bool aliasEnvironment, bool withLights)
     return fixture;
 }
 
+// Throws std::runtime_error with the supplied message when a preflight condition is false.
 void require(bool ok, const std::string& message)
 {
     if (!ok)
         throw std::runtime_error(message);
 }
 
+// Requires fn to throw std::runtime_error with exactly the expected message and reports missing or different exceptions.
 template <typename Fn>
 void mustThrow(Fn&& fn, const char* message)
 {
@@ -487,12 +499,14 @@ void acceptFixture(const PacketFixture& fixture, const char* what)
     std::cout << "accept " << what << "\n";
 }
 
+// Requires DeferredWeather::validate to throw the exact message and logs the rejected case.
 void rejectWeather(const PacketFixture& fixture, const char* message, const char* what)
 {
     mustThrow([&fixture]() { gamevk::DeferredWeather::validate(fixture.packet); }, message);
     std::cout << "reject weather " << what << "\n";
 }
 
+// Requires DeferredLighting::validate to throw the exact message and logs the rejected case.
 void rejectLighting(const PacketFixture& fixture, const char* message, const char* what)
 {
     mustThrow([&fixture]()
@@ -504,6 +518,7 @@ void rejectLighting(const PacketFixture& fixture, const char* message, const cha
 // Accepted packets.
 // -----------------------------------------------------------------------
 
+// Accepts clouds off/on, shared environment cubes, zero lights, metadata changes, and ordered point-then-spot rows.
 void acceptCases()
 {
     acceptFixture(makeFixture(false, false, false), "clouds off");
@@ -540,6 +555,7 @@ void acceptCases()
 // Image array shape: count range before indexing, coverage, sentinels.
 // -----------------------------------------------------------------------
 
+// Rejects null/excessive image counts, hostile/sentinel/unreferenced indices, disabled-dome images, and cube-role mismatches before indexing.
 void imageArrayCases()
 {
     // Null array with a nonzero count fails on the existing presence guard.
@@ -626,6 +642,7 @@ void imageArrayCases()
 // Malformed image bytes and hash drift (including stale hits).
 // -----------------------------------------------------------------------
 
+// Rejects null/empty/NUL names, zero/unknown shapes, bad spans/bounds, and stale plain/shared/same-name image hashes.
 void imageBytesCases()
 {
     // Null image name: the packet borrows the descriptor array, so the
@@ -723,6 +740,7 @@ void imageBytesCases()
 // Geometry, arrays, non-finite words, flags and generations.
 // -----------------------------------------------------------------------
 
+// Enforces exact sky 12/60 streams, dome geometry/horizon rules, finite matrices/time, active weather, and matching nonzero generations.
 void geometryCases()
 {
     PacketFixture skyCount = makeFixture(false, false, false);
@@ -858,6 +876,7 @@ void geometryCases()
 // Lighting guards: fog, generation, light rows, direct terms, stream.
 // -----------------------------------------------------------------------
 
+// Rejects invalid fog/order/generation, over-1024 or missing lights, inactive/non-finite direct terms, and malformed stream/light rows.
 void lightingCases()
 {
     PacketFixture fogNearNan = makeFixture(false, false, false);
@@ -951,6 +970,7 @@ void lightingCases()
 
 } // namespace
 
+// Runs all five CPU preflight groups, prints FAIL and returns 1 on exceptions, otherwise prints the pass line and returns 0.
 int main()
 {
     try

@@ -101,6 +101,7 @@ struct LevelModelConstantsCpu
 };
 static_assert(sizeof(LevelModelConstantsCpu) == 64, "LevelModelConstants must be 64 bytes");
 
+// Mirrors the 80-byte PN constant block: sixteen row-major projection floats, pnFactor, and three padding floats.
 struct LevelModelPnCpu
 {
     float pnProjection[16];       // row-major view->clip projection
@@ -119,6 +120,7 @@ void fillProjection(float out[16])
     out[12] = 0.0f; out[13] = 0.0f; out[14] = -kNear * kFar / (kFar - kNear); out[15] = 0.0f;
 }
 
+// Writes identity rotation/translation with only out[14]=kViewZ (6) and out[15]=1 for the row-major world matrix.
 void fillWorldTranslate(float out[16])
 {
     out[0] = 1.0f; out[1] = 0.0f; out[2] = 0.0f; out[3] = 0.0f;
@@ -127,6 +129,7 @@ void fillWorldTranslate(float out[16])
     out[12] = 0.0f; out[13] = 0.0f; out[14] = kViewZ; out[15] = 1.0f;
 }
 
+// Fills a 3x4 identity rotation with zero translation in the fourth column.
 void fillIdentityRotation(float rows[3][4])
 {
     rows[0][0] = 1.0f; rows[0][1] = 0.0f; rows[0][2] = 0.0f; rows[0][3] = 0.0f;
@@ -229,6 +232,7 @@ std::uint64_t digest(const std::vector<std::uint8_t>& bytes)
     return hash;
 }
 
+// Throws runtime_error naming the failed Vulkan operation and string_VkResult for any non-success result.
 void vkRequire(VkResult result, const char* what)
 {
     if (result != VK_SUCCESS)
@@ -244,6 +248,7 @@ struct PlaneTarget
     VkImageView view = VK_NULL_HANDLE;
 };
 
+// Owns a Vulkan buffer, its device memory, and the persistent host-mapped pointer.
 struct HostBuffer
 {
     VkBuffer buffer = VK_NULL_HANDLE;
@@ -251,6 +256,7 @@ struct HostBuffer
     void* mapped = nullptr;
 };
 
+// Returns the first memory type matching both the required type bits and all wanted property flags, or throws.
 std::uint32_t findMemory(vkwsi::Context& ctx, std::uint32_t typeBits, VkMemoryPropertyFlags wanted)
 {
     VkPhysicalDeviceMemoryProperties props{};
@@ -265,6 +271,7 @@ std::uint32_t findMemory(vkwsi::Context& ctx, std::uint32_t typeBits, VkMemoryPr
     throw std::runtime_error("no matching Vulkan memory type");
 }
 
+// Creates a 96x96 single-sample optimal image, device-local memory, and color view with transfer-src plus requested usage.
 PlaneTarget makeColorTarget(vkwsi::Context& ctx, VkFormat format, VkImageUsageFlags extraUsage)
 {
     PlaneTarget target;
@@ -295,6 +302,7 @@ PlaneTarget makeColorTarget(vkwsi::Context& ctx, VkFormat format, VkImageUsageFl
     return target;
 }
 
+// Creates an exclusive buffer with host-visible/coherent memory and maps its entire requested byte range.
 HostBuffer makeHostBuffer(vkwsi::Context& ctx, VkDeviceSize bytes, VkBufferUsageFlags usage)
 {
     HostBuffer out;
@@ -328,9 +336,11 @@ struct RunResult
     std::uint32_t covered = 0;
 };
 
+// Owns all PN device resources and releases them in reverse order after device idle.
 class PnHarness
 {
 public:
+    // Stores the context, initializes all resources, and destroys partial state before rethrowing construction failures.
     explicit PnHarness(vkwsi::Context& ctx) : ctx_(ctx)
     {
         try
@@ -343,6 +353,7 @@ public:
             throw;
         }
     }
+    // Releases all harness resources through destroy().
     ~PnHarness() { destroy(); }
     PnHarness(const PnHarness&) = delete;
     PnHarness& operator=(const PnHarness&) = delete;
@@ -355,6 +366,7 @@ private:
     void init();
     VkPipeline makeTessPipeline(VkShaderModule vs, VkShaderModule hs, VkShaderModule ds, VkShaderModule fs,
         std::uint32_t slot0Stride, const VkVertexInputAttributeDescription* attrs, std::uint32_t attrCount);
+    // Declares a base-resource upload hook with no definition or call site in this translation unit.
     void uploadBaseResources();
     void recordAndSubmit(const std::function<void(VkCommandBuffer)>& record);
 
@@ -379,6 +391,7 @@ private:
     VkFence fence_ = VK_NULL_HANDLE;
 };
 
+// Checks four plane formats, creates targets/staging/constants/vertices, uploads the 1x1 texel, descriptors, eight shader modules, and rigid/skin pipelines.
 void PnHarness::init()
 {
     // Format capabilities for the four planes (attachment + transfer-src use).
@@ -737,6 +750,7 @@ void PnHarness::init()
         sizeof(SkinSlot0), skinAttrs, 7);
 }
 
+// Builds a three-control-point patch pipeline with two vertex streams, dynamic viewport state, no raster cull, three color targets, and depth.
 VkPipeline PnHarness::makeTessPipeline(VkShaderModule vs, VkShaderModule hs, VkShaderModule ds, VkShaderModule fs,
     std::uint32_t slot0Stride, const VkVertexInputAttributeDescription* attrs, std::uint32_t attrCount)
 {
@@ -827,6 +841,7 @@ VkPipeline PnHarness::makeTessPipeline(VkShaderModule vs, VkShaderModule hs, VkS
     return pipeline;
 }
 
+// Resets/records/submits a one-shot command buffer, fence-waits five seconds outside recording, and resets the fence.
 void PnHarness::recordAndSubmit(const std::function<void(VkCommandBuffer)>& record)
 {
     vkRequire(vkResetCommandBuffer(cmd_, 0), "vkResetCommandBuffer");
@@ -844,6 +859,7 @@ void PnHarness::recordAndSubmit(const std::function<void(VkCommandBuffer)>& reco
     vkRequire(vkResetFences(ctx_.device, 1, &fence_), "vkResetFences");
 }
 
+// Updates PN factor/projection and normals, records one rigid/skin patch draw with layout transitions, then reads back and digests all four planes.
 RunResult PnHarness::run(bool skin, float pnFactor, bool cullNormals)
 {
     auto& pn = *static_cast<LevelModelPnCpu*>(cb3_.mapped);
@@ -1040,6 +1056,7 @@ RunResult PnHarness::run(bool skin, float pnFactor, bool cullNormals)
     return out;
 }
 
+// Waits for device idle and destroys pipelines, modules, descriptors, command objects, buffers, images, and memory, resetting handles.
 void PnHarness::destroy()
 {
     if (!ctx_.device)
@@ -1101,6 +1118,7 @@ void PnHarness::destroy()
 
 }  // namespace
 
+// Selects id, albedo, position, or depth byte storage by index, defaulting to depth.
 const std::vector<std::uint8_t>& planeOf(const RunResult& run, int index)
 {
     switch (index)
@@ -1288,11 +1306,13 @@ RunResult clearedExpectation()
     return out;
 }
 
+// Requires equal byte-vector sizes and identical contents via memcmp.
 bool bytesEqual(const std::vector<std::uint8_t>& a, const std::vector<std::uint8_t>& b)
 {
     return a.size() == b.size() && std::memcmp(a.data(), b.data(), a.size()) == 0;
 }
 
+// Compares all four planes byte-for-byte and reports the first differing plane with both digests.
 bool planesEqual(const RunResult& a, const RunResult& b, const std::string& name, std::string& err)
 {
     static const char* kNames[4] = {"id", "albedo", "position", "depth"};
@@ -1308,6 +1328,7 @@ bool planesEqual(const RunResult& a, const RunResult& b, const std::string& name
     return true;
 }
 
+// Checks opt-in/feature gates, runs rigid/skin factor and cull controls, verifies validation counters, and returns nonzero on any failure.
 int main(int argc, char** argv)
 {
     std::setvbuf(stdout, nullptr, _IONBF, 0);

@@ -8,6 +8,7 @@ import sys
 from verify_proof import ROOT, BUILD, HERE, COMPILER, FXC, parse, recompile, require, sha
 
 
+# Validates one cold/warm linked capture's launch, slot 5/ordinal 2, producer/lens stages, proofs, logs, and run hashes.
 def inspect(directory, hit, base=ROOT):
     run = json.loads((directory / 'run.json').read_text())
     require(run['mode'] == ('warm' if hit else 'cold') and run['exit_code'] == 0, 'launch')
@@ -34,6 +35,7 @@ def inspect(directory, hit, base=ROOT):
     return run, stages, evidence
 
 
+# Requires cold/warm linked stages and launch inputs to match, then verifies cache payloads, FXC rebuilds, and compiler identities.
 def verify(cold, warm, base=ROOT):
     a, left, first = inspect(cold, False, base)
     b, right, second = inspect(warm, True, base)

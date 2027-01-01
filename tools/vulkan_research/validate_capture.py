@@ -29,6 +29,7 @@ def validate_capture(directory):
     return replay_timing.load_run(directory / "game.log", timing_path, replay_path)
 
 
+# Parses one capture directory, exits 1 on validation/OSError, and prints frame counts, CSV names, and historical exclusions as JSON.
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("directory", type=Path)

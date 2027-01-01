@@ -10,7 +10,9 @@ from verify_proof import HERE, ROOT, match_stages, parse, recompile, sha
 COLD = WARM = None
 
 
+# Runs offline provenance negative controls when private cold/warm directories are supplied.
 class ProofControls(unittest.TestCase):
+    # Skips without both directories; otherwise loads pinned stages, DXBC codes, and cold/warm provenance.
     @classmethod
     def setUpClass(cls):
         if COLD is None:
@@ -20,13 +22,16 @@ class ProofControls(unittest.TestCase):
         cls.cold = (COLD / "draw.bin.provenance").read_text()
         cls.warm = (WARM / "draw.bin.provenance").read_text()
 
+    # Parses provenance in hit mode and requires exact stage equality.
     def check(self, text):
         match_stages(parse(text, True, self.codes), self.stages)
 
+    # Requires warm hit-mode proof and cold miss-mode parsing to match the pinned stages.
     def test_baseline(self):
         self.check(self.warm)
         self.assertEqual(parse(self.cold, False, self.codes), self.stages)
 
+    # Requires a byte-identical alternate VS source alias to fail provenance rather than pass by bytecode equality.
     def test_alias(self):
         # The second real VS compiles to the same bytes. Substitution must still fail.
         alias = "r3/deffer_base_bump_d-hq.vs"
@@ -36,14 +41,17 @@ class ProofControls(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "shader provenance mismatch"):
             self.check(swapped)
 
+    # Requires changing SMAP_size from 3072 to 2048 to fail provenance.
     def test_wrong_macro(self):
         with self.assertRaisesRegex(ValueError, "shader provenance mismatch"):
             self.check(self.warm.replace("SMAP_size\t3072", "SMAP_size\t2048", 1))
 
+    # Requires replacing the recorded preprocessed hash with zeros to fail provenance.
     def test_wrong_preprocessing(self):
         with self.assertRaisesRegex(ValueError, "shader provenance mismatch"):
             self.check(self.warm.replace(self.stages[0]["preprocessed"], "0" * 64, 1))
 
+    # Requires wrong profiles, cache hits, stage codes, proof version, include hashes, phase tags, and empty compiler identity to fail.
     def test_invalid_records(self):
         for before, after in [("vs_5_0", "ps_5_0"), ("hit\t", "miss\t"),
                               (self.codes[0], self.codes[1]), ("vkproof1", "vkproof0"),
