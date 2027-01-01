@@ -302,7 +302,7 @@ public:
             return reject("transparent_gate");
         if (!meadowGate(view))
             return reject("meadow_gate");
-        if (!localGate(view))
+        if (!localGate(view, !sealed.skip(level_checked::List::lampCasters)))
             return reject("local_gate");
         // Deferred direct BRDF: every view carries a Direct
         // packet validated even when inactive, and the deferred flag must
@@ -1826,11 +1826,11 @@ private:
     // inactive. A real stream needs deferred playback with an active
     // sun-shadow stream sharing its generation (validate already ties
     // the local generation to the lighting one).
-    static bool localGate(const level_view::View& view)
+    static bool localGate(const level_view::View& view, bool checkList)
     {
         const std::uint32_t imageCount = static_cast<std::uint32_t>(
             level_texture::instance().names.size());
-        if (!level_local::validate(view.local, view.lighting,
+        if (checkList && !level_local::validate(view.local, view.lighting,
                 level_catalog::instance(), imageCount, false))
         {
             return false;
@@ -1904,7 +1904,7 @@ private:
                 return E_INVALIDARG;
             if (!meadowGate(check))
                 return E_INVALIDARG;
-            if (!localGate(check))
+            if (!localGate(check, level_checked::recheck()))
                 return E_INVALIDARG;
             if (check.wallmarks.active !=
                 active_.front().wallmarks.active)
@@ -6490,7 +6490,7 @@ private:
             return E_INVALIDARG;
         if (!meadowGate(view))
             return E_INVALIDARG;
-        if (!localGate(view))
+        if (!localGate(view, level_checked::recheck()))
             return E_INVALIDARG;
         // Same deferred gate as enqueue, fail closed on a view that
         // changed after enqueue: one shared lighting/rigid/skin
@@ -7191,8 +7191,8 @@ private:
                     if (entry.ordinal != static_cast<std::uint32_t>(volume))
                         return E_INVALIDARG;
                     const level_peaks::ViewScope peakView(view.pip);
-                    if (!level_shadow::validateDraws(entry.graph,
-                            level_catalog::instance(), localImages, false) ||
+                    if ((level_checked::recheck() && !level_shadow::validateDraws(entry.graph,
+                            level_catalog::instance(), localImages, false)) ||
                         level_shadow::branchWithoutWind(entry.graph, view.shadows.wind))
                     {
                         return E_INVALIDARG;

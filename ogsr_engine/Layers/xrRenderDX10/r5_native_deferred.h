@@ -454,7 +454,7 @@ public:
                 localStream = &forwardView->local;
                 const std::uint32_t imageCount = static_cast<std::uint32_t>(
                     level_texture::instance().names.size());
-                if (!level_local::validate(*localStream, stream,
+                if (level_checked::recheck() && !level_local::validate(*localStream, stream,
                         level_catalog::instance(), imageCount, false))
                 {
                     return E_INVALIDARG;

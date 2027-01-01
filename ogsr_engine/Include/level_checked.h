@@ -18,13 +18,14 @@
 #include <vector>
 
 #include "level_foliage.h"
+#include "level_local.h"
 #include "level_rules.h"
 #include "level_shadow.h"
 #include "level_view.h"
 
 namespace level_checked {
 
-enum class List : std::uint32_t { staticTrees, sunCasters };
+enum class List : std::uint32_t { staticTrees, sunCasters, lampCasters };
 
 // Test switch: repeat every check.
 inline std::atomic<bool> forceFull{false};
@@ -57,6 +58,11 @@ public:
     // The sun casters of all three cascades, with the published (no rehash) model checks.
     bool sunCasters(const level_shadow::Stream& stream, const level_catalog::Catalog& cat, std::uint32_t imageCount) noexcept {
         return mark(List::sunCasters, level_shadow::validatePublished(stream, cat, imageCount));
+    }
+    // The lamp shadow casters of every face, with the volumes, cookies and receiver matrices around them.
+    bool lampCasters(const level_local::Stream& local, const level_lighting::Stream& lights,
+                     const level_catalog::Catalog& cat, std::uint32_t imageCount, level_local::Diagnosis& diag) noexcept {
+        return mark(List::lampCasters, level_local::validate(local, lights, cat, imageCount, false, diag));
     }
 
     Sealed seal(const level_view::View& view) const noexcept { return Sealed(view, passed_); }

@@ -3279,8 +3279,8 @@ inline void commit(
             }
             const uint32_t localImages = static_cast<uint32_t>(level_texture::instance().names.size());
             level_local::Diagnosis localDiag;
-            if (!level_local::validate(sunShadow->local, view.lighting,
-                    level_catalog::instance(), localImages, false, localDiag)) {
+            if (!proof.lampCasters(sunShadow->local, view.lighting,
+                    level_catalog::instance(), localImages, localDiag)) {
                 // N7 M4 local-light failure diagnosis (D): one brief
                 // LEVELLOCALFAIL row (dev, play, view, stable reason token,
                 // offending index or none, volume and light counts,

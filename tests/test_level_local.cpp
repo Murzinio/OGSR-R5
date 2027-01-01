@@ -4,6 +4,7 @@
 
 #include "../ogsr_engine/Include/level_lighting.h"
 #include "../ogsr_engine/Include/level_local.h"
+#include "../ogsr_engine/Include/level_checked.h"
 #include "../ogsr_engine/Include/level_view.h"
 
 #include <bit>
@@ -2811,5 +2812,26 @@ VK_TEST(LevelLocal, EightyVolumesCookieBit70)
     CHECK_EQ(level_local::maskHigh(local.cookie2Mask), 1ULL << 6);
     local.volumes.push_back(local.volumes.back());
     CHECK(!Valid(local, many, cat));
+}
+
+// One broken caster of one lamp face is refused by the collection's check and proves nothing.
+TEST(LevelChecked, LampCasterBrokenEntryRefused)
+{
+    level_catalog::Catalog cat;
+    CHECK(MakeCatalog(cat));
+    Stream s = BaseLighting();
+    s.lights.push_back(Spot(5.0f, -3.0f, 20.0f));
+    level_local::Stream local = ActiveStream(s, {1.047f}, 1024, true, &cat);
+    local.cookie = MakeCookie();
+    level_view::View view{};
+    level_checked::Proof proof;
+    level_local::Diagnosis diag;
+    local.volumes[0].graph.statics[0].indexCount += 3;
+    CHECK(!proof.lampCasters(local, s, cat, 1, diag));
+    CHECK(diag.reason == "draws_invalid");
+    CHECK(!proof.seal(view).skip(level_checked::List::lampCasters));
+    local.volumes[0].graph.statics[0].indexCount -= 3;
+    CHECK(proof.lampCasters(local, s, cat, 1, diag));
+    CHECK(proof.seal(view).skip(level_checked::List::lampCasters));
 }
 #endif
