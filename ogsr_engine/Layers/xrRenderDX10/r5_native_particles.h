@@ -38,6 +38,7 @@
 #include "../../Include/level_texture.h"
 #include "r5_native_arena.h"
 #include "r5_native_models.h"
+#include "r5_native_timers.h"
 #include "r5_native_transparent.h"
 
 #include "r5_native_fail.h"
@@ -1018,6 +1019,7 @@ public:
             rtv = view;
             viewport = area;
             scissor = clip;
+            const PassScope timed(list, r5_gpu::Pass::forward_convert);
             pass->convert(list, *target, scene, rtv, viewport, scissor,
                 pass->psoEncode_.Get(), false);
             return S_OK;
@@ -1026,9 +1028,11 @@ public:
         // Restores the scene encoding when an armed gamma-space draw scope closes.
         ~GammaScope()
         {
-            if (pass != nullptr)
-                pass->convert(list, *target, scene, rtv, viewport, scissor,
-                    pass->psoDecode_.Get(), true);
+            if (pass == nullptr)
+                return;
+            const PassScope timed(list, r5_gpu::Pass::forward_convert);
+            pass->convert(list, *target, scene, rtv, viewport, scissor,
+                pass->psoDecode_.Get(), true);
         }
     };
 
