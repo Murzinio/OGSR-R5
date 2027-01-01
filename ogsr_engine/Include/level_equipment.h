@@ -30,7 +30,8 @@
 // Per-draw active rules (for each index i):
 //  - equipment.draws[i].object == 1 (separate namespace, real primary slot)
 //  - all draws share one common nonzero lifetime
-//  - Every mode uses the validated skin layout, 1..4 influences (R4 skinning_N).
+//  - DX12 rules: every mode uses the validated skin layout, 1..4 influences (R4 skinning_N).
+//    Vulkan rules: HUD materials take one influence (two on the collect route, vkHud).
 //  - Binding validation follows the actual material even in the HUD viewport.
 // OGSR equipment support by GPT-6.3 Astra (Codex).
 // No names, counts, hardcoded IDs. No producer/GPU changes.
@@ -45,6 +46,7 @@
 
 #include "level_hands.h"
 #include "level_model_surface.h"
+#include "level_rules.h"
 #include "level_view.h"
 
 namespace level_equipment {
@@ -74,11 +76,13 @@ inline constexpr HistoryAction historyAction(bool pip, bool canceled, bool nativ
     return native && !legacyN7 && historyValid ? HistoryAction::Resolve : HistoryAction::Restart;
 }
 
-// True for the surface modes equipment draws accept. vkHud: the Vulkan route's set.
-inline constexpr bool supports(level_model_surface::Mode mode, bool vkHud = false) noexcept {
+// True for the surface modes equipment draws accept. Under the Vulkan rules vkHud
+// is the collect route, which adds HudFlat and Aref; the other route takes neither.
+inline bool supports(level_model_surface::Mode mode, bool vkHud = false) noexcept {
     using level_model_surface::Mode;
-    if (vkHud)
-        return mode == Mode::Hud || mode == Mode::Classic || mode == Mode::Flat || mode == Mode::HudFlat || mode == Mode::Aref;
+    if (level_rules::vulkan())
+        return mode == Mode::Hud || mode == Mode::Classic || mode == Mode::Flat ||
+            (vkHud && (mode == Mode::HudFlat || mode == Mode::Aref));
     return mode == Mode::Hud || mode == Mode::Classic || mode == Mode::Flat || mode == Mode::Aref ||
         mode == Mode::HudFlat || mode == Mode::HudAref || mode == Mode::ScreenFlat || level_model_surface::hudParticle(mode);
 }
@@ -193,13 +197,16 @@ inline bool validate(const level_view::View& view, std::string& error, bool vkHu
             error = "equipment_null_geometry";
             return false;
         }
+        const bool vk = level_rules::vulkan();
         const bool hud = binding.mode == level_model_surface::Mode::Hud ||
-            (vkHud && binding.mode == level_model_surface::Mode::HudFlat);
-        const bool hudMaterial = hud || (vkHud && binding.mode == level_model_surface::Mode::Aref);
-        const uint32_t influences = draw.geometry->influences;
-        if (vkHud && hudMaterial && influences != 1u && !(vkHud && influences == 2u)) {
-            error = "equipment_influences_not_one";
-            return false;
+            (vk && vkHud && binding.mode == level_model_surface::Mode::HudFlat);
+        if (vk) {
+            const bool hudMaterial = hud || (vkHud && binding.mode == level_model_surface::Mode::Aref);
+            const uint32_t influences = draw.geometry->influences;
+            if (hudMaterial && influences != 1u && !(vkHud && influences == 2u)) {
+                error = "equipment_influences_not_one";
+                return false;
+            }
         }
 
         if (!supports(binding.mode, vkHud)) {
@@ -224,7 +231,7 @@ inline bool validate(const level_view::View& view, std::string& error, bool vkHu
                 }
         }
         const size_t replicaRows = draw.geometry->vb.size();
-        if (!level_model_surface::validateBinding(binding, hud, replicaRows, false, vkHud)) {
+        if (!level_model_surface::validateBinding(binding, hud, replicaRows, false, vk && vkHud)) {
             error = "equipment_binding_invalid";
             return false;
         }

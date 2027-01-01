@@ -1,4 +1,5 @@
 #pragma once
+// R5 DX12 and R5 Vulkan versions combined by Claude Sonnet 5.6 (claude-sonnet-5-6).
 
 #include "shader_stage.h"
 // Portable 3DSS reticle stream and CPU geometry helpers. The stock collector
@@ -7,6 +8,11 @@
 // before composition, while recordDeferredView draws the stock scope depth.
 // An inactive stream is skipped; the second view keeps its own targets and
 // the lens samples the fallback scope texture. Invalid streams fail validation.
+//
+// Vulkan rules (level_rules.h): the original 3dss.s binds VS/PS only, with no
+// geometry shader and no SUSAT/PSO variant, and that renderer draws no scope.
+// So geometry passes through unchanged, and only rigid "3dss_reticle" and
+// "3dss_reticle_0" passes are accepted.
 
 #include <algorithm>
 #include <array>
@@ -18,6 +24,8 @@
 #include <string_view>
 #include <utility>
 #include <vector>
+
+#include "level_rules.h"
 
 namespace level_reticle {
 
@@ -92,6 +100,7 @@ enum class Branch {
     ScaleDisabledOrUnity,
     DegenerateUv,
     ExpandBezel,
+    Pass, // Vulkan rules: passed through
 };
 
 // Geometry transform inputs retained for the collector and R4 compatibility.
@@ -110,7 +119,7 @@ struct Params {
 
 // One triangle's verdict with its outputs for the caller.
 struct Result {
-    Outcome outcome = Outcome::Discard;
+    Outcome outcome = level_rules::vulkan() ? Outcome::Pass : Outcome::Discard;
     Branch branch = Branch::InvalidInput;
     std::array<Vertex, 3> out{};
     float scaleK = 1.f;
@@ -174,7 +183,7 @@ inline float saturate(float x) {
 
 // True for a known geometry variant.
 inline bool validVariant(Variant v) {
-    return v == Variant::Standard || v == Variant::Susat;
+    return v == Variant::Standard || (v == Variant::Susat && !level_rules::vulkan());
 }
 
 // Bezel mesh scale for one lens constant K; SUSAT keeps the eyepiece wall.
@@ -237,6 +246,23 @@ inline bool transformTriangle(const std::array<Vertex, 3>& in,
                               Result& result,
                               std::string& error) {
     result = Result{};
+    if (level_rules::vulkan()) {
+        // No geometry shader: the VS output is the rasterizer input, whatever the pip uniforms hold.
+        if (!isFiniteVec4(params.pipParams)) {
+            error = "reticle_non_finite_params";
+            return false;
+        }
+        for (const Vertex& v : in) {
+            if (!isFiniteVertex(v)) {
+                error = "reticle_non_finite_vertex";
+                return false;
+            }
+        }
+        result.outcome = Outcome::Pass;
+        result.branch = Branch::Pass;
+        result.out = in;
+        return true;
+    }
     if (!validVariant(params.variant)) {
         error = "reticle_bad_variant";
         return false;
@@ -889,9 +915,12 @@ inline const char* rejectReasonName(RejectReason r) {
 //   shader_option_skinning() == 0 (RM_SINGLE)  -> "3dss_reticle_0"
 //   shader_option_skinning() 1..4 (skinned)    -> "3dss_reticle_1".."_4"
 // Skinned vertices are skinned on the CPU (skinReticleVertex), so every skin
-// layout is valid; arbitrary suffixes are rejected.
+// layout is valid; arbitrary suffixes are rejected. The Vulkan rules take only
+// the rigid names.
 inline bool isReticleVsName(std::string_view vsName) {
     const std::string vs = toLowerAscii(vsName);
+    if (level_rules::vulkan())
+        return vs == "3dss_reticle" || vs == "3dss_reticle_0";
     return vs == "3dss_reticle" ||
            (vs.size() == 14u && vs.compare(0u, 13u, "3dss_reticle_") == 0 && vs[13] >= '0' && vs[13] <= '4');
 }
@@ -903,6 +932,12 @@ inline bool reticleVsMatches(std::string_view vsName, std::uint32_t influences) 
     if (influences == 0u)
         return vsName.size() == 12u || vsName.back() == '0';
     return vsName.size() == 14u && vsName.back() == static_cast<char>('0' + influences);
+}
+
+// A stage with no shader arrives as an empty name or the literal "null"
+// (Blender_Recorder_R2.cpp creates _CreateGS("null")).
+inline bool isNullStageName(std::string_view name) {
+    return shader_stage::absentName(toLowerAscii(name));
 }
 
 // Stock 3dss.s uses the same VS and no GS in E[0] and E[1].
@@ -1095,7 +1130,7 @@ inline bool validateStream(const Stream& s, std::string& error) {
             error = "reticle_non_finite_sort_key";
             return false;
         }
-        if (!reticleVsMatches(d.vsName, d.influences)) {
+        if (level_rules::vulkan() ? d.influences != 0u : !reticleVsMatches(d.vsName, d.influences)) {
             error = "reticle_unsupported_influences";
             return false;
         }

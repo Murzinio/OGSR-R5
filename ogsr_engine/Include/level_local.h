@@ -1,4 +1,5 @@
 #pragma once
+// R5 DX12 and R5 Vulkan versions combined by Claude Sonnet 5.6 (claude-sonnet-5-6).
 
 #include "level_peaks.h"
 // N7 local-light receiver stream (B). Standalone standard C++20 header
@@ -40,7 +41,8 @@
 // shadow prefix (volumes.size() equals the leading shadow==1 count,
 // volume[i].ordinal == i, every prefix kind Spot/OmniFace, no other shadow
 // flags anywhere), at most kMaxVolumes volumes, an empty prefix staying
-// legal, reference edges 1024..1536 or validated preset bounds per volume,
+// legal, reference edges 1024..1536 or validated preset bounds per volume
+// (the Vulkan rules allow kMaxVolumes volumes only),
 // validateDraws() per graph with at
 // most 65536 statics+treeBatches+dynamic draws summed over all volumes,
 // one shared cookie (validateImage, any name) when the prefix holds a
@@ -76,6 +78,7 @@
 #include <cstdint>
 #include <cstring>
 #include <memory>
+#include <optional>
 #include <string_view>
 #include <vector>
 
@@ -83,6 +86,7 @@
 #include "level_cone.h"
 #include "level_lighting.h"
 #include "level_model_surface.h"
+#include "level_rules.h"
 #include "level_shadow.h"
 
 namespace level_local {
@@ -100,6 +104,11 @@ static_assert(kMaxVolumes > 64 && kMaxVolumes <= 128, "the logged mask has a low
 // Low 64 bits of the volume mask as a word.
 inline uint64_t maskLow(const CookieMask& mask) noexcept { return (mask & CookieMask(~0ULL)).to_ullong(); }
 inline uint64_t maskHigh(const CookieMask& mask) noexcept { return ((mask >> 64) & CookieMask(~0ULL)).to_ullong(); } // diagnostics: first 128 volumes
+// Vulkan: whether its single batch binds the second cookie for this volume.
+inline bool secondCookie(const CookieMask& mask, uint32_t ordinal) noexcept
+{
+    return ordinal < kMaxVolumes && mask.test(ordinal);
+}
 inline constexpr uint32_t kMinEdge = 1024;
 inline constexpr uint32_t kMaxEdge = 1536;
 inline constexpr uint32_t kAtlasSize = 3072;
@@ -126,8 +135,17 @@ struct Sizes {
     uint32_t minimum = kMinEdge;
     uint32_t maximum = array;
 
+    // Vulkan: the array follows the effective maximum instead of the two tiers.
+    static constexpr Sizes fromOgsr(uint32_t atlas, uint32_t minimum, uint32_t maximum) noexcept {
+        const uint32_t array = std::min(atlas, maximum);
+        return {atlas, array, std::min(minimum, array)};
+    }
+
     constexpr bool operator==(const Sizes&) const noexcept = default;
-    constexpr bool valid() const noexcept {
+    bool valid() const noexcept {
+        if (level_rules::vulkan())
+            return *this == Sizes{} || (minimum >= kNativeMinEdge && minimum <= 512 && array >= 512 &&
+                array <= kPreviewMaxEdge && (atlas == 2048 || atlas == 2560 || atlas == 3072 || atlas == 4096));
         return minimum >= kNativeMinEdge && minimum <= maximum &&
             maximum <= array && maximum <= atlas &&
             array == (maximum > kMaxEdge ? kPreviewMaxEdge : kMaxEdge) &&
@@ -180,6 +198,7 @@ struct Stream {
     // r2_volumetric_lights is on for this view; the cone target exists then, cones or not.
     bool cones = false;
     float coneTan[2]{}; // tangents of half the view's horizontal and vertical angle
+    std::optional<bool> twoSided{}; // Vulkan: unset until read
 };
 
 // Batches of the shadow volumes of a view. Batch k draws volumes and light rows
@@ -293,6 +312,33 @@ inline CookieSlot placeCookie(Stream& stream, const std::shared_ptr<const level_
         return stream.cookie2->hash == image->hash ? CookieSlot::collision : CookieSlot::third;
     stream.cookie2Mask.set(idx);
     return CookieSlot::second;
+}
+
+// Vulkan: the same slot choice without writing the mask; its caller sets the bit.
+inline CookieSlot placeCookie(std::shared_ptr<const level_model_surface::Image>& cookie,
+                              std::shared_ptr<const level_model_surface::Image>& cookie2,
+                              const std::shared_ptr<const level_model_surface::Image>& image,
+                              std::shared_ptr<const level_model_surface::Image>* aliasMemo = nullptr) noexcept {
+    if (!cookie) {
+        cookie = image;
+        return CookieSlot::first;
+    }
+    if (cookie == image || (aliasMemo && *aliasMemo == image))
+        return CookieSlot::first;
+    if (sameImageContent(*cookie, *image)) {
+        if (aliasMemo)
+            *aliasMemo = image;
+        return CookieSlot::first;
+    }
+    if (cookie->hash == image->hash)
+        return CookieSlot::collision;
+    if (!cookie2) {
+        cookie2 = image;
+        return CookieSlot::second;
+    }
+    if (cookie2 == image || sameImageContent(*cookie2, *image))
+        return CookieSlot::second;
+    return cookie2->hash == image->hash ? CookieSlot::collision : CookieSlot::third;
 }
 
 namespace detail {
@@ -538,7 +584,8 @@ inline bool validate(const Stream& s, const level_lighting::Stream& lights,
                 lights.lights[i - 1].kind != level_lighting::Kind::OmniFace))
             return fail("light_group", i);
     }
-    if (prefix > kMaxTotalVolumes || !planBatches(s.volumes, batches))
+    // Vulkan draws one batch.
+    if (prefix > (level_rules::vulkan() ? kMaxVolumes : kMaxTotalVolumes) || !planBatches(s.volumes, batches))
         return fail("too_many_volumes", prefix);
     // First shared cookie for a shadowed Spot, none for OmniFace only; an
     // optional second distinct cookie covers exactly one more Spot identity.

@@ -34,6 +34,7 @@
 #include <vector>
 
 #include "level_model_assets.h"
+#include "level_rules.h"
 #include "shader_stage.h"
 
 namespace level_model_surface {
@@ -164,10 +165,12 @@ struct Stream {
 // hands=true (every other mode requires false) and only the PN modes
 // require both hs and ds (every other mode requires both false).
 // Every other name or flag combination is unknown: false, out untouched.
-// vkHud: only the Vulkan route sets it. It adds the two flat HUD names:
-// hud_flat as HudFlat (hands=true) and hud_aref_flat as Aref (hands=false).
+// The Vulkan rules have no screen, detector or equipment HUD-flat entries; their
+// collect route sets vkHud, which adds hud_flat as HudFlat (hands=true) and
+// hud_aref_flat as Aref (hands=false).
 inline bool classify(std::string_view ps, bool hands, bool hs, bool ds, Mode& out, bool vkHud = false) {
-    if (vkHud && !hs && !ds) {
+    const bool vk = level_rules::vulkan();
+    if (vk && vkHud && !hs && !ds) {
         if (hands && ps == "deffer_base_hud_flat") {
             out = Mode::HudFlat;
             return true;
@@ -204,8 +207,7 @@ inline bool classify(std::string_view ps, bool hands, bool hs, bool ds, Mode& ou
         {"deffer_base_hud_bump(TESS_PN,)", Mode::HudPN, true, true},
     };
     for (const auto& entry : kModes) {
-        // The Vulkan route has no screen, detector or equipment HUD-flat entries.
-        if (vkHud && (entry.mode == Mode::ScreenFlat || entry.mode == Mode::HudAref || entry.mode == Mode::HudFlat ||
+        if (vk && (entry.mode == Mode::ScreenFlat || entry.mode == Mode::HudAref || entry.mode == Mode::HudFlat ||
                 ps == "deffer_base_hud_aref_flat" || ps == "models_detector_3_base"))
             continue;
         if (ps == entry.ps && hands == entry.hands && hs == entry.tess && ds == entry.tess) {
@@ -219,8 +221,11 @@ inline bool classify(std::string_view ps, bool hands, bool hs, bool ds, Mode& ou
 // The number of used contiguous PS texture slots (actual indices, no
 // remap) one mode samples: Flat/Aref 1, Bump/BumpPN 2, Classic 3,
 // ColorClassic 4, DetailClassic 6, DetailPN 5, Hud/HudPN 2 (actual t2 is rain and is
-// intentionally omitted on dry HUD). Unknown modes use 0.
+// intentionally omitted on dry HUD). Unknown modes use 0, as do HudAref and the
+// modes after it under the Vulkan rules, which have no shaders for them.
 inline std::uint32_t stageCount(Mode mode) {
+    if (level_rules::vulkan() && mode >= Mode::HudAref)
+        return 0;
     switch (mode) {
     case Mode::Flat:
     case Mode::Aref:
@@ -288,14 +293,15 @@ inline float tessFactor(float lod) {
 // the finite-vertex check already ran at production and first upload, so a
 // per-draw call with false stays O(1). No hidden allocation, no I/O.
 inline bool validateBinding(const Binding& binding, bool hands, std::size_t replicaRows, bool rehash, bool vkHud = false) {
+    const bool vk = level_rules::vulkan();
     const std::uint32_t stages = stageCount(binding.mode);
-    if (stages == 0)
+    if (stages == 0 || (vk && binding.mode == Mode::HudFlat && !vkHud))
         return false;
     if (!std::isfinite(binding.lensHoleScale) || binding.lensHoleScale < 0.f ||
         ((binding.hideMarked || binding.lensHoleScale != 0.f) && binding.mode != Mode::WorldLensDepth))
         return false;
     const bool wantsHands = binding.mode == Mode::Hud || binding.mode == Mode::HudPN ||
-        (vkHud && binding.mode == Mode::HudFlat);
+        (vk && binding.mode == Mode::HudFlat);
     if (hands != wantsHands)
         return false;
     if (!std::isfinite(binding.material) || binding.material < 0.f || binding.material > 4.f / 3.f)
