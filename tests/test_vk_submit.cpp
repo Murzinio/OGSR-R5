@@ -1,3 +1,6 @@
+// Needs R5 Vulkan headers or sources (side.h); empty on a tree without them. Gate by claude-sonnet-5-6.
+#include "side.h"
+#if R5T_VULKAN
 // Device-free checks of the module's submitFrame helpers over the synthetic level its GPU host draws: frame validation, sunny sections, image compaction, draw counts, NOT DRAWN names, shadowed lights, cutouts and unused-model-image drops.
 #include "mini_test.h"
 
@@ -308,3 +311,4 @@ TEST(VkSubmit, DropsUnusedModelImages)
             CHECK_EQ(compact.packet.modelImages[compact.packet.rigid[0].images[i]].hash,
                 images[rigid[0].images[i]].hash);
 }
+#endif

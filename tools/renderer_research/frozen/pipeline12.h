@@ -12,7 +12,7 @@ struct Transfers;
 struct Pipeline
 {
     // Build and bind PSO, tables and state for one draw (throws on bad input).
-    void bind(Transfers&, const Draw&);
+    void bind(Transfers&, const Draw&, ID3D12Resource* psOverride = nullptr, UINT psSlot = 0, LONGLONG* psoTicks = nullptr);
     Microsoft::WRL::ComPtr<ID3D12PipelineState> pso;
     Microsoft::WRL::ComPtr<ID3D12RootSignature> root;
     Microsoft::WRL::ComPtr<ID3D12DescriptorHeap> views, samplers;

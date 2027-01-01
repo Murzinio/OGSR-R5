@@ -1,4 +1,5 @@
-// Implements D3D12 texture upload and output readback for frozen draws, reassembling depth and stencil and comparing exact or stationary-velocity outputs after queue retirement.
+// Implements D3D12 texture upload and output readback for frozen draws, reassembling depth and stencil and comparing exact, linked-colour, and moving or stationary velocity outputs after queue retirement.
+#include "colour.h"
 #include "transfer12.h"
 #include "depth_planes.h"
 #include "velocity.h"
@@ -102,7 +103,12 @@ Gpu Transfers::upload(const Texture& t, D3D12_RESOURCE_FLAGS flags, D3D12_RESOUR
     require(device && list, "missing transfer device or command list");
     auto desc = description(t, flags); auto f = footprints(device, desc, t);
     D3D12_HEAP_PROPERTIES heap{}; heap.Type = D3D12_HEAP_TYPE_DEFAULT; heap.CreationNodeMask = heap.VisibleNodeMask = 1;
-    Gpu texture; check(device->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &desc, D3D12_RESOURCE_STATE_COPY_DEST, nullptr, IID_PPV_ARGS(&texture)), "create texture");
+    // The full-view reset uses a typed D24S8 view over this typeless allocation.
+    D3D12_CLEAR_VALUE clear{};
+    clear.Format = DXGI_FORMAT_D24_UNORM_S8_UINT;
+    clear.DepthStencil.Depth = 1.f;
+    const bool resetDepth = (flags & D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL) && desc.Format == DXGI_FORMAT_R24G8_TYPELESS;
+    Gpu texture; check(device->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &desc, D3D12_RESOURCE_STATE_COPY_DEST, resetDepth ? &clear : nullptr, IID_PPV_ARGS(&texture)), "create texture");
     auto staging = buffer(device, f.size, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_STATE_GENERIC_READ);
     unsigned char* mapped = nullptr; D3D12_RANGE noRead{0, 0};
     check(staging->Map(0, &noRead, reinterpret_cast<void**>(&mapped)), "map upload");
@@ -156,10 +162,11 @@ void Transfers::readback(ID3D12Resource* source, D3D12_RESOURCE_STATES current, 
     transition(list, source, D3D12_RESOURCE_STATE_COPY_SOURCE, current);
 }
 // Compare read-back outputs against before/after (colour/velocity gates).
-void Transfers::compare(bool stationaryVelocity)
+void Transfers::compare(bool stationaryVelocity, std::vector<unsigned char>* previousVelocity, bool movingVelocity, const Draw* linkedColour)
 {
+    const bool velocityMode = stationaryVelocity || movingVelocity;
     const Output* oracleDepth = nullptr;
-    if (stationaryVelocity)
+    if (velocityMode)
     {
         const char* names[] = {"target 0", "target 1", "target 2", "target 3", "depth"};
         const DXGI_FORMAT formats[] = {DXGI_FORMAT_R16G16B16A16_FLOAT, DXGI_FORMAT_R8G8B8A8_UNORM,
@@ -184,8 +191,12 @@ void Transfers::compare(bool stationaryVelocity)
         }
         oracleDepth = &outputs[4];
     }
+    const bool subsequent = stationaryVelocity && previousVelocity && !previousVelocity->empty();
+    if (subsequent) require(previousVelocity->size() == outputs[2].after.data[0].size(), "previous velocity byte count mismatch");
+    std::vector<unsigned char> currentVelocity;
+    if (stationaryVelocity && previousVelocity) currentVelocity.resize(outputs[2].after.data[0].size());
     size_t totalChanged = 0, totalMismatch = 0, exactMismatch = 0;
-    bool positionChanged = false, depthChanged = false, velocityAccepted = true;
+    bool positionChanged = false, depthChanged = false, velocityAccepted = true, colourAccepted = true;
     for (const auto& out : outputs)
     {
         unsigned char* mapped = nullptr; D3D12_RANGE range{0, static_cast<SIZE_T>(out.size)};
@@ -194,6 +205,9 @@ void Transfers::compare(bool stationaryVelocity)
         const bool ds = depth(out.before.desc.Format);
         const bool velocity = out.before.desc.Format == DXGI_FORMAT_R16G16_FLOAT;
         VelocityStats velocityStats;
+        ColourStats colourStats;
+        const bool colour = out.before.desc.Format == DXGI_FORMAT_R16G16B16A16_FLOAT;
+        ColourDump dump(colour);
         const size_t unit = out.before.desc.Format == DXGI_FORMAT_R16G16B16A16_FLOAT ? 8 : 4;
         for (size_t i = 0; i < base; ++i)
             for (size_t y = 0; y < out.rows[i]; ++y)
@@ -204,15 +218,28 @@ void Transfers::compare(bool stationaryVelocity)
                 const auto* expected = out.after.data[i].data() + y * size_t(out.rowBytes[i]);
                 for (size_t x = 0; x < out.rowBytes[i]; x += unit)
                 {
+                    if (colour) {
+                        const auto px = x / unit;
+                        const bool inside = !linkedColour || !linkedColour->raster.ScissorEnable ||
+                            (int64_t(px) >= linkedColour->scissor.left && int64_t(px) < linkedColour->scissor.right &&
+                             int64_t(y) >= linkedColour->scissor.top && int64_t(y) < linkedColour->scissor.bottom);
+                        colourStats.add(row + x, expected + x, initial + x, i, px, y, inside);
+                        dump.add(row + x, expected + x);
+                    }
                     if (velocity)
                     {
                         const auto mip = i % out.before.desc.MipLevels;
                         const size_t width = (std::max)(size_t(1), size_t(out.before.desc.Width) >> mip);
                         const size_t height = (std::max)(size_t(1), size_t(out.before.desc.Height) >> mip);
-                        const bool covered = !stationaryVelocity || out.name != "target 2" ||
+                        const bool covered = !velocityMode || out.name != "target 2" ||
                             depthCovered(oracleDepth->before.data[0].data() + y * size_t(oracleDepth->rowBytes[0]) + x,
                                 oracleDepth->after.data[0].data() + y * size_t(oracleDepth->rowBytes[0]) + x);
-                        velocityStats.add(row + x, expected + x, i, x / 4, y, width, height, covered);
+                        const size_t offset = y * size_t(out.rowBytes[i]) + x;
+                        velocityStats.add(row + x, expected + x, i, x / 4, y, width, height, covered,
+                            subsequent ? previousVelocity->data() + offset : nullptr,
+                            subsequent ? initial + x : nullptr);
+                        if (stationaryVelocity && previousVelocity && out.name == "target 2")
+                            std::memcpy(currentVelocity.data() + offset, row + x, 4);
                     }
                     bool differs = false;
                     for (size_t k = 0; k < unit; ++k)
@@ -223,8 +250,10 @@ void Transfers::compare(bool stationaryVelocity)
                     changed += differs;
                 }
             }
+        dump.finish();
         D3D12_RANGE noWrite{0, 0}; out.buffer->Unmap(0, &noWrite);
         std::cout << out.name << ": changed pixels=" << changed << " mismatched bytes=" << mismatch << '\n';
+        if (colour) colourStats.print();
         if (velocity)
         {
             const auto& v = velocityStats;
@@ -248,19 +277,27 @@ void Transfers::compare(bool stationaryVelocity)
             std::cout << std::defaultfloat;
         }
         totalChanged += changed; totalMismatch += mismatch;
-        if (stationaryVelocity && out.name == "target 2")
+        if (linkedColour && out.name == "target 0")
+            colourAccepted = colour && colourStats.accepted() && changed != 0;
+        else if (velocityMode && out.name == "target 2")
             velocityAccepted = velocity && velocityStats.nonfinite == 0 && velocityStats.aboveThreshold == 0 && velocityStats.unchangedMismatch == 0;
         else exactMismatch += mismatch;
         if (out.name == "target 0") positionChanged = changed != 0;
         if (out.name == "depth") depthChanged = changed != 0;
     }
-    if (stationaryVelocity)
+    if (velocityMode)
     {
-        std::cout << "stationary velocity tolerance: target 2 finite components, absolute error <= 1/256 pixel per component; unchanged pixels byte-exact; other outputs byte-exact. Total mismatched bytes=" << totalMismatch << ", exact-required mismatched bytes=" << exactMismatch << '\n';
-        require(exactMismatch == 0 && velocityAccepted, "stationary velocity output mismatch");
-        require(positionChanged && depthChanged, "stationary velocity requires changed position and depth pixels");
+        std::cout << (movingVelocity ? "moving velocity tolerance: " : "stationary velocity tolerance: ") << " target 2 finite components, absolute error <= 1/256 pixel per component; unchanged pixels preserve previous actual and reference bytes (first draw byte-exact); other outputs byte-exact. Total mismatched bytes=" << totalMismatch << ", exact-required mismatched bytes=" << exactMismatch << '\n';
+        require(exactMismatch == 0 && velocityAccepted, "velocity output mismatch");
+        if (movingVelocity) std::cout << "moving velocity requires separate external motion verification of camera and history ledger\n";
+        if (!subsequent) require(positionChanged && depthChanged, "stationary velocity requires changed position and depth pixels");
+        if (previousVelocity) *previousVelocity = std::move(currentVelocity);
+    }
+    else if (linkedColour) {
+        std::cout << "linked colour tolerance: per-channel max <= 1/512, RMS <= 1/65536, half distance <= 8; outside scissor and other outputs exact\n";
+        require(exactMismatch == 0 && colourAccepted, "linked colour output mismatch");
     }
     else require(totalMismatch == 0, "output mismatch");
-    require(totalChanged != 0, "all outputs unchanged");
+    if (!subsequent) require(totalChanged != 0, "all outputs unchanged");
 }
 }

@@ -6,9 +6,9 @@ Author: GPT-6.1-Terra
 
 ```powershell
 pwsh -File tools/renderer_research/timing/run_overhead.ps1 `
-  -Game E:/Gry/disposable-game -CleanExe E:/builds/clean/xrEngine.exe `
-  -HookExe E:/builds/hook/xrEngine.exe -CleanRevision <40-hex> `
-  -HookRevision <40-hex> -Output E:/results/overhead-01
+  -Game "<disposable game>" -CleanExe "<clean build>/xrEngine.exe" `
+  -HookExe "<hook build>/xrEngine.exe" -CleanRevision <40-hex> `
+  -HookRevision <40-hex> -Output "<assigned scratch>/overhead-01"
 ```
 
 For an actual run, first create an explicit `.r4-disposable` file in the game root and add `-Execute`. Close all xrEngine processes. The install must contain `bin_x64/xrEngine.exe`, `_appdata_/user_ogsr.ltx`, `profile-before.ltx`, `_appdata_/savedgames/test.sav`, `_appdata_/immersion_replay/r4_static.imr`, and existing logs and replay directories. The runner replaces the executable and resets the profile for each launch. It restores both original files in `finally`; copies named `original-xrEngine.exe` and `original-user_ogsr.ltx` remain in the output for manual recovery after interruption or restoration failure. Do not run anything else against the install concurrently. A terminated PowerShell process or machine failure cannot execute `finally`.

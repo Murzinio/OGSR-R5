@@ -28,6 +28,7 @@ ENTRIES = [
 ]
 SHADERS_LTX = (
     "[levels\\l01_escape_terrain]\n"
+    "class = BmmDold\n"
     "r2_r = detail\\earth\n"
     "r2_g = detail\\grass\n"
     "r2_b = detail\\sand\n"

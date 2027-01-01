@@ -1,3 +1,6 @@
+// Needs R5 Vulkan headers or sources (side.h); empty on a tree without them. Gate by claude-sonnet-5-6.
+#include "side.h"
+#if R5T_VULKAN
 // Glass and distortion fixtures: stated expected values against hand arithmetic, and proof that each planted fault is detectable. CPU only.
 #include "mini_test.h"
 
@@ -121,3 +124,4 @@ TEST(VkGlass, FixtureLevelIsAcceptedByTheUploadPlan)
     vk_level::Plan plan;
     CHECK(vk_level::plan(&scene.level, plan) == nullptr);
 }
+#endif

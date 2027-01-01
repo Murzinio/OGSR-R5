@@ -1,3 +1,6 @@
+// Needs R5 Vulkan headers or sources (side.h); empty on a tree without them. Gate by claude-sonnet-5-6.
+#include "side.h"
+#if R5T_VULKAN
 // The texture a missing name takes (level_model_images::resolve asks this).
 #include "mini_test.h"
 
@@ -51,3 +54,4 @@ TEST(LevelTextureChoice, MissingPlaceholderAndPlayedNamesAreRefused)
     CHECK(choose("video", {"textures:video.ogm"}).source == Source::NotDds);
     CHECK(choose("frames", {"textures:frames.seq"}).source == Source::NotDds);
 }
+#endif

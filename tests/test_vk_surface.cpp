@@ -1,3 +1,6 @@
+// Needs R5 Vulkan headers or sources (side.h); empty on a tree without them. Gate by claude-sonnet-5-6.
+#include "side.h"
+#if R5T_VULKAN
 // Reduced static surface selection with canonical ST/PM tree layout: the fixture carries normal,
 // progressive, cutout, tree, empty-progressive and unsupported-layout visuals; selection keeps the
 // drawable set with UV offsets, binding kinds and widened index-range guards. Canonical layouts are
@@ -488,3 +491,4 @@ TEST(VkSurface, FoliageRejectsPmWindowBeyondTheWidenedAbsoluteIndexRange)
         std::printf("PM range error: %s\n", error.c_str());
     CHECK(error.find("absolute index range") != std::string::npos);
 }
+#endif

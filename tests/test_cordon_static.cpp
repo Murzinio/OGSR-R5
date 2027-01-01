@@ -1,3 +1,6 @@
+// Needs R5 Vulkan headers or sources (side.h); empty on a tree without them. Gate by claude-sonnet-5-6.
+#include "side.h"
+#if R5T_VULKAN
 // Portable static-draw helpers (cordon_static.h): renumbering with tree batches, extra-family
 // classification incl. Glass, bitwise gloss equality, the sample digest and the LEVELSTATIC/LEVELGB row grammar.
 
@@ -221,3 +224,4 @@ TEST(CordonStatic, NegativeEmptyAndUnusedFilters)
     CHECK(out.empty());
 }
 } // namespace
+#endif

@@ -1,7 +1,7 @@
 # Phase 4 static visibility inputs
 
 Run from the root of the research checkout with Python 3.10 or later.
-Use the isolated stationary replay described in the [Phase 2 record](https://github.com/Murzinio/OGSR-R5/blob/0d2cff9f89b1e5c98ceb712d85cc23c11b48df30/docs/renderer/phases/PHASE_2.md).
+Use the isolated stationary replay described in the [Phase 2 record](https://github.com/Murzinio/OGSR-R5/blob/8dcacd8657a1213a164e18bab9aaa69302b977c0/docs/renderer/phases/PHASE_2.md).
 Add the exact switches below to a legacy issue launch. Choose one offset
 from 64 through 319 in the still segment. No frozen texture export is needed.
 
@@ -48,7 +48,7 @@ and tests the D3D clip half-spaces. Reject only if all corners lie outside
 one plane by more than 0.0001 homogeneous clip units. This conservative
 test can retain boxes outside a frustum edge. It does not evaluate portals,
 occlusion, LOD, lens scissor or shadow visibility. No box culled by both
-original views can enter this population. See decision 0017 (`0017-visibility.md` in the DX12 research notes).
+original views can enter this population. See [decision 0017](https://github.com/Murzinio/OGSR-R5/blob/8dcacd8657a1213a164e18bab9aaa69302b977c0/docs/renderer/decisions/0017-visibility.md).
 The exporter cross-checks the packed blob before creating the destination.
 It multiplies view and projection, extracts six planes from the columns and
 chooses the most positive box corner for each plane. The ordered IDs must

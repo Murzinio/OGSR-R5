@@ -1,3 +1,6 @@
+// Needs R5 Vulkan headers or sources (side.h); empty on a tree without them. Gate by claude-sonnet-5-6.
+#include "side.h"
+#if R5T_VULKAN
 // Particle pass fixture: stated expected values against hand arithmetic, and proof that each planted fault moves a pixel past the tolerance. CPU only.
 #include "mini_test.h"
 
@@ -122,3 +125,4 @@ TEST(VkParticles, NoPlantedFaultSitsOnTheTolerance)
             CHECK(scene > 1.5f * fx::kColourTolerance || scene < 0.5f * fx::kColourTolerance);
         }
 }
+#endif

@@ -1,3 +1,6 @@
+// Needs R5 Vulkan headers or sources (side.h); empty on a tree without them. Gate by claude-sonnet-5-6.
+#include "side.h"
+#if R5T_VULKAN
 // Reference crouch pose: the gate needs a reference plus matched-or-Vulkan rigid; the seeded idle bit is reproducible, balanced and input-sensitive; configured states stick and ordinary modes keep the drawn value.
 #include "mini_test.h"
 
@@ -116,3 +119,4 @@ TEST(VkReferencePose, MatchedModesIgnoreTheRandomDrawAndTheRenderer)
             CHECK_EQ(a, IdleBit(Seed, CrouchIdleSite, id, frame));
         }
 }
+#endif

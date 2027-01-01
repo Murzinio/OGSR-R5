@@ -1,6 +1,8 @@
+// Cases under R5T_DX12 / R5T_VULKAN (side.h) come from that side's copy. Combined by claude-sonnet-5-6.
+#include "side.h"
 // CPU tests for the R4 sun-shaft parameter model: mode decision, tap layout,
 // sky mask, blur passes, final combine, and cascade volume math. No device or game state.
-// Manowar, jitter-byte, and volume coverage lives in the DX file.
+// The DX file also covers the Manowar variant plus jitter-byte and volume helpers.
 #include "mini_test.h"
 
 #include "../ogsr_engine/Include/level_post_shafts.h"
@@ -145,3 +147,121 @@ TEST(LevelPostShafts, BlurFadeUsesDisplayAspect)
     CHECK((pixel == std::array{93.f / 255.f, 93.f / 255.f, 93.f / 255.f, 0.f}));
 }
 }
+
+#if R5T_DX12
+// Manowar is its own decision: it needs the mode flag and loses to heatvision or disabled.
+TEST(LevelPostShafts, ManowarModeIsItsOwnDecision)
+{
+    CHECK(r4Decision(false, true, false, true) == Decision::manowar);
+    CHECK(r4Decision(false, false, false, true) == Decision::disabled);
+    CHECK(r4Decision(true, true, false, true) == Decision::heatvision);
+    CHECK(r4Decision(false, true, false) == Decision::otherMode);
+}
+#endif
+
+#if R5T_DX12
+// The Manowar mask keeps sky colour with zero alpha and blanks geometry to a soft mask of one.
+TEST(LevelPostShafts, ManowarMaskKeepsOnlyTheSky)
+{
+    const auto sky = manowarMask({0.5f, 0.25f, 2.f}, 0.f);
+    CHECK(sky[0] == 0.5f && sky[1] == 0.25f && sky[2] == 1.f && sky[3] == 0.f);
+    const auto wall = manowarMask({0.5f, 0.25f, 1.f}, 10.f);
+    CHECK(wall[0] == 0.f && wall[1] == 0.f && wall[2] == 0.f && wall[3] == 1.f);
+}
+#endif
+
+#if R5T_DX12
+// With no rays and no blend the composite leaves the picture unchanged.
+TEST(LevelPostShafts, ManowarWithoutRaysAndBlendLeavesThePicture)
+{
+    const auto term = manowarTerm({0.f, 0.f, 0.f, 1.f}, {1.f, 0.8f, 0.6f}, 1.f, 0.01f, 0.3f);
+    const auto out = manowarComposite({0.2f, 0.5f, 0.8f}, term);
+    CHECK(std::fabs(out[0] - 0.2f) < 1e-4f && std::fabs(out[1] - 0.5f) < 1e-4f && std::fabs(out[2] - 0.8f) < 1e-4f);
+}
+#endif
+
+#if R5T_DX12
+// The soft-light composite matches R4 per channel and keeps HDR values above one.
+TEST(LevelPostShafts, ManowarKeepsValuesAboveOneAsR4Does)
+{
+    const auto term = manowarTerm({1.f, 1.f, 1.f, 0.f}, {0.8f, 0.5f, 0.33f}, 0.6f * 3.3f, 1.f, 0.6f);
+    const std::array<float, 3> image{0.5f, 0.5f, 0.5f};
+    const auto out = manowarComposite(image, term);
+    bool above = false;
+    for (int c = 0; c < 3; ++c)
+    {
+        // ssss_mrmnwar_display.ps: outColor, then blendSoftLight(outColor, mask colour), not clamped.
+        const float a = image[c] + term.light[c] * (1.f - image[c]);
+        const float b = term.colour[c];
+        const float r4 = b < 0.5f ? 2 * a * b + a * a * (1 - 2 * b) : std::sqrt(a) * (2 * b - 1) + 2 * a * (1 - b);
+        CHECK(std::fabs(out[c] - r4) < 1e-6f);
+        above = above || out[c] > 1.f;
+    }
+    CHECK(above);
+}
+#endif
+
+#if R5T_DX12
+// Rays add from the sun colour; a zero sun channel takes the scaled-colour, halved-ray branch.
+TEST(LevelPostShafts, ManowarAddsTheRaysThenSoftLights)
+{
+    const auto term = manowarTerm({0.4f, 0.4f, 0.4f, 0.f}, {0.f, 1.f, 0.f}, 0.5f, 0.5f, 1.f);
+    // A zero sun channel takes R4's other branch: the colour is scaled up and the rays halved.
+    CHECK(std::fabs(term.light[1] - 0.4f * 0.5f * 0.5f * 10.f) < 1e-4f);
+    CHECK(term.colour[0] == 0.5f);
+    const auto out = manowarComposite({0.2f, 0.2f, 0.2f}, term);
+    CHECK(std::fabs(out[0] - 0.2f) < 1e-5f && out[1] == 1.f);
+}
+#endif
+
+#if R5T_DX12
+// Jitter bytes read as signed normals: 127 maps to one, 128/129 clamp to minus one.
+TEST(LevelPostShafts, JitterBytesReadAsSignedNormals)
+{
+    CHECK(level_post_shafts::snormByte(0) == 0.f);
+    CHECK(level_post_shafts::snormByte(127) == 1.f);
+    CHECK(level_post_shafts::snormByte(64) > 0.f);
+    CHECK(level_post_shafts::snormByte(192) < 0.f);
+    CHECK(level_post_shafts::snormByte(129) == -1.f);
+    CHECK(level_post_shafts::snormByte(128) == -1.f); // -128 clamps
+}
+#endif
+
+#if R5T_DX12
+// Volume corners map back through the cascade matrix within tolerance.
+TEST(LevelPostShafts, VolumeCornersMapBackThroughTheCascadeMatrix)
+{
+    // Row vectors: a rotated, scaled and shifted orthographic view-to-clip matrix.
+    const float volume[16] = {0.f, 0.02f, 0.f, 0.f, 0.f, 0.f, 0.005f, 0.f, 0.025f, 0.f, 0.f, 0.f,
+        0.1f, -0.2f, 0.4f, 1.f};
+    float corners[8][4]{};
+    CHECK(level_post_shafts::volumeCorners(volume, corners));
+    for (int corner = 0; corner < 8; ++corner)
+        for (int axis = 0; axis < 3; ++axis)
+        {
+            float clip = volume[12 + axis];
+            for (int row = 0; row < 3; ++row)
+                clip += corners[corner][row] * volume[row * 4 + axis];
+            CHECK(std::fabs(clip - level_post_shafts::kVolumeCorners[corner][axis]) < 1e-4f);
+        }
+}
+#endif
+
+#if R5T_DX12
+// A singular cascade matrix is refused instead of inverted.
+TEST(LevelPostShafts, VolumeCornersRefuseASingularMatrix)
+{
+    const float volume[16]{};
+    float corners[8][4]{};
+    CHECK(!level_post_shafts::volumeCorners(volume, corners));
+}
+#endif
+
+#if R5T_DX12
+// Volume indices stay inside the eight corners.
+TEST(LevelPostShafts, VolumeIndicesStayInsideTheEightCorners)
+{
+    for (const std::uint32_t index : level_post_shafts::kVolumeIndices)
+        CHECK(index < 8);
+}
+#endif

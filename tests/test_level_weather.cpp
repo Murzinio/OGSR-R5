@@ -1,3 +1,5 @@
+// Cases under R5T_DX12 / R5T_VULKAN (side.h) come from that side's copy. Combined by claude-sonnet-5-6.
+#include "side.h"
 #include "mini_test.h"
 
 #include "../ogsr_engine/Include/level_weather.h"
@@ -595,7 +597,7 @@ TEST(LevelWeather, NoHugeAllocations)
     auto huge = MakeSkyImage(Format::RGBA8, 2048, true);
     CHECK(huge == nullptr); // helper returns nullptr for >1MiB
 }
-
+#if R5T_VULKAN
 // Claude Sonnet 5.6: the further mip levels of a weather image.
 // Extra level byte counts round blocks up; overruns are SIZE_MAX.
 TEST(LevelWeather, ExtraLevelByteCounts)
@@ -610,7 +612,6 @@ TEST(LevelWeather, ExtraLevelByteCounts)
     CHECK(extraByteCount(level_weather::Format::RGBA8, 4, false, 3) == SIZE_MAX);
     CHECK(extraByteCount(level_weather::Format::RGBA8, 4, false, 40) == SIZE_MAX);
 }
-
 // The mip chain must match its level count; the hash covers level 0 only.
 TEST(LevelWeather, MipChainMustMatchItsLevelCount)
 {
@@ -630,3 +631,4 @@ TEST(LevelWeather, MipChainMustMatchItsLevelCount)
     image.extraLevels = 0;
     CHECK(!level_weather::validateImage(image, true));
 }
+#endif

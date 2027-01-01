@@ -1,3 +1,6 @@
+// Needs R5 Vulkan headers or sources (side.h); empty on a tree without them. Gate by claude-sonnet-5-6.
+#include "side.h"
+#if R5T_VULKAN
 #include "mini_test.h"
 #include "../ogsr_engine/Include/vk_startup_options.h"
 
@@ -225,3 +228,4 @@ TEST(VkInteractive, WithoutTheSwitchNothingChanges)
     CHECK(Error(Play({}, L"-n7_interactive")) == "flat UI requires exactly one -immersion_reference");
     CHECK(!Play({}, L"-n7_interactive").interactive);
 }
+#endif

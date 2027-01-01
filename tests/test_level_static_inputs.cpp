@@ -1,3 +1,6 @@
+// Needs R5 Vulkan headers or sources (side.h); empty on a tree without them. Gate by claude-sonnet-5-6.
+#include "side.h"
+#if R5T_VULKAN
 #include "mini_test.h"
 
 #include "../ogsr_engine/Include/vk_startup_options.h"
@@ -133,3 +136,4 @@ TEST(LevelStaticInputs, ExactCaseSensitiveTokenOnly)
         {L"-level_static_inputs", L"-level_static_inputs"});
     CHECK(bad.mode == Mode::invalid && !bad.staticInputs && bad.error != nullptr);
 }
+#endif

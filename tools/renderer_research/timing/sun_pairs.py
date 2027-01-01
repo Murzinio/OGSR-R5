@@ -1,3 +1,4 @@
+# Combined from the DX12 and Vulkan copies by claude-sonnet-5-6.
 """Validate and compare five ordered sun-draw on/off pairs."""
 import argparse
 import csv
@@ -70,11 +71,11 @@ def _analyze_archive(directory, mode, measured=False):
         command = meta.get('command')
         require(isinstance(command, str), f'{run_id}: invalid command')
         tokens = command.split()
-        require(tokens.count('-r4_stationary') == 1, f'{run_id}: missing or duplicate required flags')
+        # -nodlssg is gone from live launches: a measured capture must not carry it,
+        # a historical archive carries it at most once.
+        require(tokens.count('-r4_stationary') == 1 and tokens.count('-nodlssg') <= 1, f'{run_id}: missing or duplicate required flags')
         if measured:
             require('-nodlssg' not in tokens, f'{run_id}: retired -nodlssg in a measured capture')
-        else:
-            require(tokens.count('-nodlssg') == 1, f'{run_id}: historical command lost its recorded flags')
         actual = [t for t in tokens if t in series.FLAGS]
         expected = set() if mode == 'control' else {'-r4_cpu', '-r4_cpu_detail'}
         require(set(actual) == expected and len(actual) == len(set(actual)), f'{run_id}: invalid mode flags')

@@ -1,3 +1,6 @@
+// Needs R5 Vulkan headers or sources (side.h); empty on a tree without them. Gate by claude-sonnet-5-6.
+#include "side.h"
+#if R5T_VULKAN
 // Armed cordon (-level_model_inputs): the startup option, rigid/skin/hands alignment, hemi-face
 // checks, direct values, HUD quality selection, per-view plans, diagnostics rows and source
 // contracts. Portable CPU tests over real vk_startup::Select; engine-bound producers are pinned
@@ -963,3 +966,4 @@ TEST(CordonArmedSource, VulkanGeometryAppliesUiFadeOnceAndFontsUseTheirQueuedCol
     const std::string gameFont = stripLineComments(readSource("ogsr_engine/xr_3da/GameFont.cpp"));
     CHECK(gameFont.find("rs.color = UIApplyAlphaMul(dwCurrentColor);") != std::string::npos);
 }
+#endif

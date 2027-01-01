@@ -1,3 +1,5 @@
+// Cases under R5T_DX12 / R5T_VULKAN (side.h) come from that side's copy. Combined by claude-sonnet-5-6.
+#include "side.h"
 #include "mini_test.h"
 
 #include "../ogsr_engine/Include/level_model_assets.h"
@@ -110,6 +112,36 @@ Geometry MakeGeometry(std::size_t count, float uv0 = 0.25f) {
     return g;
 }
 
+#if R5T_DX12
+// A failed name is reported once and forgotten on reset.
+TEST(ModelAssets, FailedNameIsReportedOnce) {
+    level_model_surface::FailedNames failed;
+    CHECK(!failed.known("a"));
+    CHECK(failed.remember("a"));
+    CHECK(failed.known("a"));
+    CHECK(!failed.remember("a"));
+    CHECK(!failed.known("b"));
+    failed = {};
+    CHECK(!failed.known("a"));
+}
+#endif
+
+#if R5T_DX12
+// Constants are pinned.
+TEST(ModelAssets, Constants) {
+    static_assert(maxImages == 2048u);
+    static_assert(maxGeometries == 4096u);
+    static_assert(maxVertices == 1048576u);
+    static_assert(maxImageBytes == (128ULL << 20));
+    static_assert(maxTextureBytes == (768ULL << 20));
+    static_assert(maxGeometryBytes == (256ULL << 20));
+    static_assert(sizeof(Vertex) == 32u);
+    static_assert(offsetof(Vertex, uv) == 0u);
+    static_assert(offsetof(Vertex, tangent) == 8u);
+    static_assert(offsetof(Vertex, binormal) == 20u);
+    static_assert(static_cast<std::uint64_t>(maxVertices) * sizeof(Vertex) <= maxGeometryBytes);
+}
+#else
 // Constants are pinned.
 TEST(ModelAssets, Constants) {
     static_assert(maxImages == 512u);
@@ -124,6 +156,7 @@ TEST(ModelAssets, Constants) {
     static_assert(offsetof(Vertex, binormal) == 20u);
     static_assert(static_cast<std::uint64_t>(maxVertices) * sizeof(Vertex) <= maxGeometryBytes);
 }
+#endif
 
 // Hashes match known answers.
 TEST(ModelAssets, HashBytesKnownAnswers) {

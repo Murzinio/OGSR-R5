@@ -1,3 +1,6 @@
+// Needs R5 Vulkan headers or sources (side.h); empty on a tree without them. Gate by claude-sonnet-5-6.
+#include "side.h"
+#if R5T_VULKAN
 // uploadLevel's device-free rules (vk_level.h): both sets lay out on 4-byte offsets, and plans and residents keep only counts and strides.
 #include "mini_test.h"
 
@@ -109,3 +112,4 @@ TEST(VkLevel, ResidentKeepsCountsAndStridesWithoutData)
     CHECK_EQ(view.sets[1].vbCount, 0u);
     CHECK_EQ(view.sets[1].ibCount, 0u);
 }
+#endif

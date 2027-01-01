@@ -1,3 +1,6 @@
+// Needs R5 Vulkan headers or sources (side.h); empty on a tree without them. Gate by claude-sonnet-5-6.
+#include "side.h"
+#if R5T_VULKAN
 // Transparent pass frame reading and the interleave fixture, without a GPU.
 #include "mini_test.h"
 
@@ -68,3 +71,4 @@ TEST(VkInterleave, TheTwoDrawsAreTheDiffuseAndTheGlass)
     CHECK_EQ(scene.draws[0].family, 3u);
     CHECK_EQ(scene.draws[1].family, 6u);
 }
+#endif

@@ -1,3 +1,8 @@
+// Cases under R5T_DX12 / R5T_VULKAN (side.h) come from that side's copy. Combined by claude-sonnet-5-6.
+#include "side.h"
+#if R5T_DX12
+#include <limits>
+#endif
 #include "mini_test.h"
 
 #include "../ogsr_engine/Include/level_particles.h"
@@ -149,6 +154,7 @@ TEST(LevelParticles, OnlySingleTextureXaddCanOmitUnboundDistortion) {
     CHECK(!optionalParticleDistortion(true, shader, sprite, 1, 0, true));
 }
 
+#if R5T_VULKAN
 // Clamp addressing is reported when either axis clamps.
 TEST(LevelParticles, ClampAddressingIsReportedOnEitherAxis) {
     using level_preview::particleSpriteClamped;
@@ -157,7 +163,7 @@ TEST(LevelParticles, ClampAddressingIsReportedOnEitherAxis) {
     CHECK(particleSpriteClamped(1, 3));
     CHECK(!particleSpriteClamped(1, 1));
 }
-
+#endif
 // Distortion gaps keep the sprite and the later mask ordinal.
 TEST(LevelParticles, DistortionGapKeepsSpriteAndLaterMaskOrdinal) {
     auto img = std::make_shared<const Image>(MakeTinyImage("particles\\gap"));
@@ -297,6 +303,21 @@ TEST(LevelParticles, ValidateAcceptsMultiPhaseStream) {
     CHECK(validate(s, false));
     CHECK(validate(s, true));
 }
+
+#if R5T_DX12
+// None, back, and front cull modes validate; unknown modes fail.
+TEST(LevelParticles, ValidateChecksCullMode) {
+    auto img = std::make_shared<const Image>(MakeTinyImage("particles\\cull"));
+    Draw d = MakeDraw(Phase::Sorted, Blend::Alpha, 1, img, 1);
+    CHECK(d.cull == level_particles::Cull::None);
+    d.cull = level_particles::Cull::Back;
+    CHECK(validate(MakeStream({d}), false));
+    d.cull = level_particles::Cull::Front;
+    CHECK(validate(MakeStream({d}), false));
+    d.cull = static_cast<level_particles::Cull>(3);
+    CHECK(!validate(MakeStream({d}), false));
+}
+#endif
 
 // Repeated images are permitted.
 TEST(LevelParticles, ValidateAcceptsRepeatedImages) {
@@ -585,6 +606,7 @@ TEST(LevelParticles, EmptyDrawsValid) {
 
 } // namespace
 
+#if R5T_VULKAN
 // By Claude Sonnet 5.6.
 // The particle draw state maps flags to state indices.
 TEST(level_particles, DrawState)
@@ -597,3 +619,59 @@ TEST(level_particles, DrawState)
     CHECK(drawState(false, false, true, false) == 5u);
     CHECK(drawState(true, true, true, true) == 14u);
 }
+#endif
+#if R5T_DX12
+// HUD-mode sprites by Claude Sonnet 5.6 (Claude Code).
+// HUD draws need exactly one finite HUD matrix; non-HUD streams and cleared draws fail.
+TEST(LevelParticles, HudMatrixRequiredExactlyForHudDraws) {
+    level_particles::Stream s{};
+    CHECK(level_particles::validHudMatrix(s));
+    s.draws.emplace_back();
+    CHECK(level_particles::validHudMatrix(s));
+    s.draws[0].hud = true;
+    CHECK(level_particles::hasHud(s));
+    CHECK(!level_particles::validHudMatrix(s));
+    s.hudViewProjection[0] = 1.0f;
+    CHECK(level_particles::validHudMatrix(s));
+    s.hudViewProjection[5] = std::numeric_limits<float>::infinity();
+    CHECK(!level_particles::validHudMatrix(s));
+    s.hudViewProjection[5] = 0.0f;
+    s.draws[0].hud = false;
+    CHECK(!level_particles::validHudMatrix(s));
+    s.draws.clear();
+    CHECK(!level_particles::validate(s));
+}
+#endif
+
+#if R5T_DX12
+// Cleared HUD payloads are contained and reported once; matrix and liveness residue still fail.
+TEST(LevelParticles, ClearedHudPayloadIsContained) {
+    for (const bool hud : {false, true}) {
+        level_particles::Stream s{};
+        s.active = true;
+        s.generation = 1;
+        s.fogPlane[0] = 1.0f;
+        level_particles::Draw d{}; // no image: invalid payload
+        d.hud = hud;
+        if (hud)
+            s.hudViewProjection[0] = 1.0f;
+        s.draws.push_back(d);
+        int reported = 0;
+        CHECK(level_preview::validateOptional(true,
+            [&] { return level_particles::validate(s, false); }, [&] { ++reported; }, s.draws));
+        CHECK_EQ(reported, 1);
+        CHECK(s.draws.empty());
+        CHECK(level_particles::validate(s, false));
+    }
+    // Cleared draws do not excuse a non-finite matrix or an inactive residue.
+    level_particles::Stream s{};
+    s.hudViewProjection[3] = 1.0f;
+    CHECK(!level_particles::validate(s));
+    s.active = true;
+    s.generation = 1;
+    s.fogPlane[0] = 1.0f;
+    CHECK(level_particles::validate(s));
+    s.hudViewProjection[3] = std::numeric_limits<float>::quiet_NaN();
+    CHECK(!level_particles::validate(s));
+}
+#endif

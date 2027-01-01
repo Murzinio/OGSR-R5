@@ -1,3 +1,6 @@
+// Needs R5 Vulkan headers or sources (side.h); empty on a tree without them. Gate by claude-sonnet-5-6.
+#include "side.h"
+#if R5T_VULKAN
 // CPU tests for ogsr_engine/Include/level_reader.h (level data without a graphics device).
 //
 
@@ -863,3 +866,4 @@ TEST(LevelReader, WriteFixtureForPythonCrossCheck) {
     CHECK(writeNew(dirStr + "/level.cform", cf.data(), cf.size()));
     CHECK(writeNew(dirStr + "/engine.log", log.data(), log.size()));
 }
+#endif

@@ -1,3 +1,4 @@
+# Combined from the DX12 and Vulkan copies by claude-sonnet-5-6.
 """Compile a fixed slice of R4. Use only on trusted shader sources in a fresh output directory."""
 import argparse
 import concurrent.futures
@@ -53,7 +54,7 @@ def compile_one(job):
     return mode, label, status
 
 
-# Checks descriptor slots and five base/reticle shader chains and reports PiP parameter bindings; DX12 additionally checks model_def_lplanes→3dss_lplanes.
+# Checks descriptor slots and stage interfaces, including the DX12-only model_def_lplanes→3dss_lplanes chain, and reports PiP parameter bindings.
 def audit(folder):
     modules = {p.stem: json.loads(p.read_text(encoding='utf-8')) for p in folder.glob('*.json')}
     for index, key in enumerate(('ubos', 'separate_images', 'separate_samplers')):

@@ -1,3 +1,6 @@
+// Needs R5 Vulkan headers or sources (side.h); empty on a tree without them. Gate by claude-sonnet-5-6.
+#include "side.h"
+#if R5T_VULKAN
 #include "mini_test.h"
 #include "../ogsr_engine/Include/level_logo_choice.h"
 #include "../ogsr_engine/Include/immersion_sim_clock.h"
@@ -72,3 +75,4 @@ TEST(LevelLogo, VariesWithNameAndSeed)
         bySeed.insert(level_logo::ReferenceIndex(seed, "l01_escape", 10));
     CHECK(bySeed.size() > 3);
 }
+#endif

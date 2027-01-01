@@ -1,3 +1,6 @@
+// Needs R5 Vulkan headers or sources (side.h); empty on a tree without them. Gate by claude-sonnet-5-6.
+#include "side.h"
+#if R5T_VULKAN
 // Scope-lens shader classification: exact shader names map to hud/distort/none, the HUD-parts
 // log field lists only what Vulkan renders, and an overlong list becomes TOO_LONG.
 #include "mini_test.h"
@@ -35,3 +38,4 @@ TEST(ScopeLens, HudPartsFieldRefusesAListTooLongForTheLog)
     CHECK_EQ(std::string(hudPartsField(std::string(3500, 'a'))).size(), size_t(3500));
     CHECK_EQ(std::string(hudPartsField(std::string(3501, 'a'))), std::string("TOO_LONG"));
 }
+#endif

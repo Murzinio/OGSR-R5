@@ -1,3 +1,4 @@
+# Combined from the DX12 and Vulkan copies by claude-sonnet-5-6.
 """Validate and summarize ordered R4SNAP records in a diagnostic log."""
 import argparse
 from collections import Counter
@@ -119,9 +120,15 @@ def analyze(lines, main_only=False):
         raise ValueError('incomplete snapshot at end of log')
     _, opaque = r4_draw.convert(lines, main_only)
     rows = []
-    scopes = r4_draw.SCOPES[2:] if main_only else r4_draw.SCOPES
-    cascades = casters.LISTS[3:] if main_only else casters.LISTS
-    for kind, view, family in [('opaque', v, f) for v, f in scopes] + [('shadow', v, str(c)) for v, c in cascades]:
+    if 'main' in opaque:
+        opaque_scopes = {('main', family): scope for family, scope in opaque['main'].items()}
+    else:
+        opaque_scopes = {(view, pair['pass_family']): pair[view]
+                         for view, family in (r4_draw.SCOPES[2:] if main_only else r4_draw.SCOPES)
+                         for pair in opaque['pairs'] if pair['pass_family'] == family}
+    expected = [('opaque', view, family) for view, family in opaque_scopes]
+    expected += [('shadow', item['view'], str(item['cascade'])) for item in baseline['lists']]
+    for kind, view, family in expected:
         records = groups.get((kind, view, family), [])
         geometry = {tuple(r['snapshot'][k] for k in ('vb', 'ib', 'layout', 'stride', 'topology', 'basev', 'starti', 'count', 'vertexcount')) for r in records}
         targets = {tuple(r['snapshot'][k] for k in ('rt0', 'rt1', 'rt2', 'rt3', 'dsv')) for r in records}
@@ -134,8 +141,7 @@ def analyze(lines, main_only=False):
             source = next(x for x in baseline['lists'] if x['view'] == view and x['cascade'] == int(family))
             row['submitted'], row['fallbacks'] = source['submitted'], source['fallbacks']
         else:
-            pair = next(x for x in opaque['pairs'] if x['pass_family'] == family)
-            source = pair[view]
+            source = opaque_scopes[view, family]
             row['submitted'] = source['expected_submitted']
             row['fallbacks'] = dict(sorted(Counter(r['fallback_reason'] for r in source['records'] if r['fallback_reason'] is not None).items()))
         if row['snapshots'] + sum(row['fallbacks'].values()) != row['submitted']:

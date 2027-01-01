@@ -372,18 +372,21 @@ SURF_LTX = (
     "base_name = $base0\r\n"
     "\r\n"
     "[levels\\l01_escape_test]\r\n"
+    "class = BmmDold\r\n"
     "r2_r = detail\\det_r\r\n"
     "r2_g = detail\\det_g.dds\r\n"
     "r2_b = detail\\det_b\r\n"
     "r2_a = detail\\det_a\r\n"
     "\r\n"
     "[levels\\l01_escape_test2]\r\n"
+    "class = BmmDold\r\n"
     "r2_r = detail\\det_r\r\n"
     "r2_g = detail\\det_g\r\n"
     "r2_b = detail\\det_b\r\n"
     "r2_a = detail\\det_a\r\n"
     "\r\n"
     "[levels\\l01_escape_test3]\r\n"
+    "class = BmmDold\r\n"
     "r2_r = detail\\det_r\r\n"
     "r2_g = detail\\det_g\r\n"
     "r2_b = detail\\det_b\r\n"
@@ -410,7 +413,6 @@ class SurfaceModeTests(unittest.TestCase):
     def tearDown(self):
         self.tmp.cleanup()
 
-    # Writes log text into the level directory, returning its path.
     # Writes log text into the level directory, returning its path.
     def write_log(self, text, name="native.log"):
         p = self.dir / name
@@ -587,6 +589,18 @@ class SurfaceModeTests(unittest.TestCase):
         with self.assertRaises(lt.TextureError):
             self.validate_surface(text)
 
+    # Terrain class comes from the blender class, not the family name.
+    def test_class_selects_terrain_independently_of_family_name(self):
+        for family in (r"levels\escape_grass", r"levels\l01_escape_grass", r"other\ground"):
+            self.assertEqual(lt.classify_family(family, blender="BmmDold "), lt.KIND_TERRAIN)
+            self.assertEqual(lt.classify_family(family, blender="other"), lt.KIND_DIAGNOSTIC)
+
+    # Deleting terrain class metadata cannot pass as diagnostic.
+    def test_missing_terrain_metadata_cannot_pass_as_diagnostic(self):
+        del self.sections[r"levels\l01_escape_test"]["class"]
+        with self.assertRaises(lt.TextureError):
+            lt.build_surface_model(self.shader_count, self.entries, self.sections)
+
     # A non-terrain bind scale of 1.5 fails (must be 1).
     def test_surface_nonterrain_scale_not_one_fails(self):
         lines = self.make_surface_log("native").splitlines()
@@ -709,8 +723,6 @@ class FoliageModeTests(unittest.TestCase):
 --shaders-ltx, and maps flora\\trunk_wave / def_shaders\\def_objects_lod as Base."""
 
     # Builds the foliage level fixture and ltx.
-    # Builds the surface level fixture and its cp1251 shaders.ltx.
-    # Builds the level fixture and parses its shader table.
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.dir = Path(self.tmp.name)
@@ -720,8 +732,6 @@ class FoliageModeTests(unittest.TestCase):
         self.shader_count, self.entries = lt.parse_shader_entries(self.dir)
         self.sections = lt.parse_shaders_ltx(self.ltx)
 
-    # Removes the temporary level directory.
-    # Removes the temporary level directory.
     # Removes the temporary level directory.
     def tearDown(self):
         self.tmp.cleanup()

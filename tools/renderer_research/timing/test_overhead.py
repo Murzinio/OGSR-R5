@@ -38,7 +38,7 @@ class OverheadTests(unittest.TestCase):
             meta = {'id': run_id, 'revision': ('a' if run_id[-1] in 'ab' else 'e') * 40, 'exe_sha256': ('b' if run_id[-1] in 'ab' else 'c') * 64,
                     **{k + '_sha256': 'd' * 64 for k in ('profile', 'save', 'imr', 'content')},
                     'csv': csv_path.name, 'csv_sha256': digest(csv_path), 'log_sha256': digest(log),
-                    'args': '-nodlssg' + overhead.FLAGS[run_id[-1]] + overhead.TAIL,
+                    'args': overhead.expected_args(run_id[-1]),
                     'started': (start + timedelta(seconds=i * 2)).isoformat(),
                     'ended': (start + timedelta(seconds=i * 2 + 1)).isoformat(), 'exit': 0}
             (folder / 'run.json').write_text(json.dumps(meta), encoding='utf-8')
@@ -63,7 +63,7 @@ class OverheadTests(unittest.TestCase):
     def test_rejections(self):
         path = self.root / '1b' / 'run.json'
         original = path.read_text(encoding='utf-8')
-        for changes in ({'id': '1a'}, {'exit': True}, {'args': '-nodlssg'}, {'exe_sha256': 'c' * 64},
+        for changes in ({'id': '1a'}, {'exit': True}, {'args': ''}, {'exe_sha256': 'c' * 64},
                         {'revision': 'f' * 40}, {'profile_sha256': 'e' * 64}, {'csv': '../bench.csv'}, {'log_sha256': '0' * 64},
                         {'started': '2026-12-12T00:00:00'}, {'ended': '2026-12-12T00:00:00Z'}):
             with self.subTest(changes=changes):

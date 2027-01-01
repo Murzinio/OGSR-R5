@@ -1,4 +1,5 @@
-# Tests R4ISSUE ledger construction and analysis in legacy, ordered, and main-only modes, checking view and cascade sets, counts, digests, matrix history, and CLI output.
+# Combined from the DX12 and Vulkan copies by claude-sonnet-5-6.
+# Tests R4ISSUE ledger construction and analysis in legacy and ordered modes, checking counts, digests, matrix history, ignored attachment rows, malformed records, and CLI output.
 import json
 from pathlib import Path
 import subprocess

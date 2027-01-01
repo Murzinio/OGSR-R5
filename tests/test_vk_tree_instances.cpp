@@ -1,3 +1,6 @@
+// Needs R5 Vulkan headers or sources (side.h); empty on a tree without them. Gate by claude-sonnet-5-6.
+#include "side.h"
+#if R5T_VULKAN
 // Synthetic in-memory levels for vk_tree_instances.h: TREEDEF2 decode, matrix column mapping, scale/bias
 // law, dense zero entries for non-trees and fail-closed malformed inputs. No private game input, graphics
 // device, GPU, WARP, benchmark, window focus or installed asset; the expected payload is computed
@@ -493,3 +496,4 @@ TEST(VkTreeInstances, FailureClearsPreviouslyNonEmptyOutput) {
     CHECK(out.empty());
     CHECK(err.find("OGF_TREEDEF2") != std::string::npos);
 }
+#endif

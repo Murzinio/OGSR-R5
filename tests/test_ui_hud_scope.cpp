@@ -1,3 +1,6 @@
+// Needs R5 Vulkan headers or sources (side.h); empty on a tree without them. Gate by claude-sonnet-5-6.
+#include "side.h"
+#if R5T_VULKAN
 // HUD scope pass (hud_scope artwork role): remap, clamp, half-pixel and colour swap against R4, plus shared-cut and naming rules.
 #include "mini_test.h"
 #include "../ogsr_engine/Include/level_ui_hud_scope.h"
@@ -142,3 +145,4 @@ TEST(UiHudScope, RefusesByNameAndKeepsTheBatch)
     CHECK(refusal && std::string_view(refusal) == "ui_hud_scope_v");
     CHECK(list.size() == before.size() && list[0].x == before[0].x && list[0].u == before[0].u);
 }
+#endif

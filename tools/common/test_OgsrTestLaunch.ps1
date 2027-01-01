@@ -92,7 +92,7 @@ Test-Case 'module: Test-OgsrInstallFiles match / mismatch / strict' {
 Test-Case 'module: Unknown command detection' {
     $log = Join-Path $root 'unknown.log'
     Set-Content -LiteralPath $log @(
-        '! Unknown command: immersion_replay_stop', '! Unknown command: immersion_replay',
+        '! Unknown command: immersion_route_capture', '! Unknown command: immersion_replay_stop',
         'Unknown command: immersion_replay', 'Unknown command: r_something_else', 'immersion_replay registered fine', 'unrelated')
     $hits = Find-OgsrUnknownCommandLines -LogPath $log
     Check 'three replay lines found' ($hits.Count -eq 3) "got $($hits.Count)"
@@ -116,7 +116,7 @@ Test-Case 'module: Copy-OgsrExe / New-OgsrLaunchLine' {
     $exe2 = Join-Path $root 'src_b.exe'; Copy-Item $stubExe $exe2
     [void](Copy-OgsrExe -Exe $exe2 -BinDir $bin.FullName -Name 'xrEngine_y')
     Check 'no pdb is fine' ((Test-Path (Join-Path $bin 'xrEngine_y.exe')) -and -not (Test-Path (Join-Path $bin 'xrEngine_y.pdb')))
-    Check 'launch line, -start last' ((New-OgsrLaunchLine -Prefix @('-extra', '', ' -immersion_replay x ') -Save 'test') -ceq '-extra -immersion_replay x -start server(test/single/alife/load) client(localhost)')
+    Check 'launch line, -start last' ((New-OgsrLaunchLine -Prefix @('-immersion_sim', '', ' -immersion_replay x ') -Save 'test') -ceq '-immersion_sim -immersion_replay x -start server(test/single/alife/load) client(localhost)')
     Check 'launch line, no prefix' ((New-OgsrLaunchLine -Save 's') -ceq '-start server(s/single/alife/load) client(localhost)')
 }
 

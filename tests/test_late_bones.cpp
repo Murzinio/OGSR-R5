@@ -1,3 +1,6 @@
+// Needs R5 Vulkan headers or sources (side.h); empty on a tree without them. Gate by claude-sonnet-5-6.
+#include "side.h"
+#if R5T_VULKAN
 // -immersion_reference watch: a skeleton recalculated after its draw in the same frame names
 // that pass once, then goes silent until another pass draws.
 #include "mini_test.h"
@@ -28,3 +31,4 @@ TEST(LateBones, CalcAfterDrawInSameFrameNamesPassOnce)
     mark.Drawn(31, "vk_skin");
     CHECK(mark.Recalculated(31) != nullptr);
 }
+#endif

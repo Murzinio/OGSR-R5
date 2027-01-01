@@ -1,3 +1,6 @@
+// Needs R5 Vulkan headers or sources (side.h); empty on a tree without them. Gate by claude-sonnet-5-6.
+#include "side.h"
+#if R5T_VULKAN
 #include "mini_test.h"
 
 #include "../ogsr_engine/Include/level_static_material.h"
@@ -1940,3 +1943,4 @@ z_write = false
     CHECK(r.entries[2].disp == Disposition::Unsupported);
     CHECK(names.empty());
 }
+#endif

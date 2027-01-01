@@ -1,4 +1,4 @@
-# Tests GPU mask classification across plane sweeps, exchanged cameras, mutated records, duplicate slots, fallback history, and exception paths.
+# Tests GPU mask classification across plane sweeps, exchanged cameras, mutated records, duplicate slots, fallback history, and indirect pixel rows.
 import copy
 import unittest
 
@@ -84,3 +84,14 @@ class ComputeTest(unittest.TestCase):
         ref['pip']['submitted'].pop()
         with self.assertRaises(ValueError):
             compute.classify(self.data, ref, '\n'.join(self.lines))
+
+    # Indirect pixel rows classify; truncated/duplicated/reordered pixel
+    # rows raise.
+    def test_indirect(self):
+        pix = [line.replace('BIN', 'PIX') for line in self.lines[-10:]]
+        full = self.lines + pix
+        compute.classify(self.data, None, compute.pixels('\n'.join(full), 257))
+        for bad in [full[:-1], full + pix[:1], self.lines + pix[::-1],
+                    full[:-1] + ['PIX 4 main 1 1']]:
+            with self.assertRaises(ValueError):
+                compute.pixels('\n'.join(bad), 257)

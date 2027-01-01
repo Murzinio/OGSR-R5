@@ -1,3 +1,6 @@
+// Needs R5 Vulkan headers or sources (side.h); empty on a tree without them. Gate by claude-sonnet-5-6.
+#include "side.h"
+#if R5T_VULKAN
 // Portable level-reader CPU tests: fixture coverage, decoded fields and corruption.
 
 // Revised by the same author, 13 December 2026: fixture graph order corrected, decoded
@@ -1080,3 +1083,4 @@ TEST(LevelReader, RejectsTreePmSwiIdOutOfRange) // A tree PM SWI entry must be w
     s.swiId = s.swiItemCount;
     EXPECT_REJECT_SPEC(s, "global SWI id 1 beyond 1 item");
 }
+#endif

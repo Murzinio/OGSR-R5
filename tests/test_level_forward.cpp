@@ -1,3 +1,5 @@
+// Cases under R5T_DX12 / R5T_VULKAN (side.h) come from that side's copy. Combined by claude-sonnet-5-6.
+#include "side.h"
 #include "mini_test.h"
 
 #include "../ogsr_engine/Include/level_forward.h"
@@ -485,6 +487,31 @@ TEST(LevelForward, ProgressiveVertexUsesNormalWindowsAndVertexMaterials)
     }
 }
 
+#if R5T_DX12
+// Light-plane and self-light effects validate; progressive visuals share the slide window.
+TEST(LevelForward, OgsrStaticEffects)
+{
+    Catalog cat;
+    CHECK(MakeCatalog(cat));
+    TextureCatalog tex;
+    MakeTextures(tex);
+    for (Kind kind : {Kind::LightPlane, Kind::SelfLight})
+    {
+        Draw draw = MakeSelected(cat, tex, 0, kVtx, 0.5f, kind);
+        CHECK(draw.kind == kind);
+        CHECK(level_forward::validateMaterials(MakeStream({draw}), cat, tex, true));
+        // Progressive visuals (Agroprom base_lplanes) use the same slide window.
+        Draw prog{};
+        CHECK(level_forward::select(cat, tex, 0, kWaterProg, kImage, 0.5f, kind, prog));
+        CHECK(prog.geometry.visual == kWaterProg && prog.kind == kind);
+        CHECK(level_forward::validateMaterials(MakeStream({prog}), cat, tex, true));
+        CHECK(!level_forward::select(cat, tex, 0, kUnsupportedType, kImage, 0.5f, kind, draw));
+        CHECK(draw.geometry.visual == kVtx);
+        draw.waterImages[0] = MakeImage(1, "unexpected");
+        CHECK(!level_forward::validateMaterials(MakeStream({draw}), cat, tex, true));
+    }
+}
+#else
 // Light-plane and self-light effects validate; progressive visuals are rejected on this route.
 TEST(LevelForward, OgsrStaticEffects)
 {
@@ -503,6 +530,7 @@ TEST(LevelForward, OgsrStaticEffects)
         CHECK(!level_forward::validateMaterials(MakeStream({draw}), cat, tex, true));
     }
 }
+#endif
 
 // Layout deviations (colour type, extra or missing elements, UV type, swaps, stride) are rejected.
 TEST(LevelForward, SelectRejectsForwardLayoutDeviations)
@@ -1050,3 +1078,61 @@ TEST(LevelForward, MaterialsSkyRotation)
     CHECK(level_forward::validateMaterials(rotated, cat, tex, false));
 }
 
+
+#if R5T_DX12
+// Water variants take the water kind; mismatched pairs, soft water, and nulls do not.
+TEST(LevelForwardPassKind, WaterVariantsUseWaterKind)
+{
+    for (const char* name : {"water_regular", "water_studen", "water_ryaska"})
+    {
+        level_forward::Kind kind{};
+        CHECK(level_forward::passKind(name, name, kind));
+        CHECK(kind == level_forward::Kind::Water);
+    }
+    level_forward::Kind kind{};
+    CHECK(!level_forward::passKind("water_studen", "water_regular", kind));
+    CHECK(!level_forward::passKind("water_soft", "water_soft", kind));
+    CHECK(!level_forward::passKind(nullptr, "vert", kind));
+}
+#endif
+
+#if R5T_DX12
+// Military's water_ryaska: the script binds water_ryaska1, the level names
+// water_ryska, so the draw's image is not the material's slot 0.
+// A water draw takes the pass base image; out-of-range images and empty materials fail untouched.
+TEST(LevelForward, WaterDrawsThePassBaseImage)
+{
+    Catalog cat;
+    CHECK(MakeCatalog(cat));
+    TextureCatalog tex;
+    MakeTextures(tex);
+
+    Draw water{};
+    CHECK(level_forward::select(cat, tex, 0, kWaterFull, kOtherImage, 0.5f, Kind::Water, water));
+    CHECK_EQ(water.geometry.image, kOtherImage);
+    Stream s = MakeStream({water});
+    CHECK(level_forward::validate(s, cat, tex));
+    s.draws[0].geometry.image = static_cast<uint32_t>(tex.names.size());
+    CHECK(!level_forward::validate(s, cat, tex));
+
+    Draw sentinel = Sentinel();
+    CHECK(!level_forward::select(cat, tex, 0, kVtx, kOtherImage, 0.5f, Kind::Vertex, sentinel));
+    CHECK(!level_forward::select(cat, tex, 0, kWaterFull, static_cast<uint32_t>(tex.names.size()), 0.5f,
+        Kind::Water, sentinel));
+    CHECK(!level_forward::select(cat, tex, 0, kEmptyMaterial, kOtherImage, 0.5f, Kind::Water, sentinel));
+    CHECK(SameDraw(sentinel, Sentinel()));
+}
+#endif
+
+#if R5T_DX12
+// Only true water names take their base image from the pass.
+TEST(LevelForwardPassKind, OnlyWaterTakesItsBaseFromThePass)
+{
+    CHECK(level_forward::baseFromPass("water_ryaska", "water_ryaska"));
+    CHECK(level_forward::baseFromPass("water_studen", "water_studen"));
+    CHECK(level_forward::baseFromPass("water_regular", "water_regular"));
+    CHECK(!level_forward::baseFromPass("vert", "vert"));
+    CHECK(!level_forward::baseFromPass("water_soft", "water_soft"));
+    CHECK(!level_forward::baseFromPass(nullptr, nullptr));
+}
+#endif

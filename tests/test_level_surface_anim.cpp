@@ -1,3 +1,6 @@
+// Needs R5 Vulkan headers or sources (side.h); empty on a tree without them. Gate by claude-sonnet-5-6.
+#include "side.h"
+#if R5T_VULKAN
 #include "../ogsr_engine/Include/level_surface_anim.h"
 #include "../ogsr_engine/Include/vk_deferred_packet.h"
 #include "mini_test.h"
@@ -136,3 +139,4 @@ TEST(LevelSurfaceAnim, UnreferencedFrameOfAnUndrawnSequenceIsRejected)
     CHECK_EQ(stray({0, 0, 1, 0, 1}), size_t(0));    // s is not drawn
     CHECK_EQ(stray({1, 0, 1, 0, 0}), size_t(4));    // a plain image stays rejected
 }
+#endif

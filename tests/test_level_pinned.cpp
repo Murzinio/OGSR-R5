@@ -1,3 +1,6 @@
+// Needs R5 Vulkan headers or sources (side.h); empty on a tree without them. Gate by claude-sonnet-5-6.
+#include "side.h"
+#if R5T_VULKAN
 // Pinned-setting notes: interactive play logs once per change, a replay never pins and PerSetting reports once per value.
 #include "mini_test.h"
 
@@ -56,3 +59,4 @@ TEST(LevelPinned, ThirdCookieIsNamedAgainAfterACleanView)
         note.pin(true, third != 0, third, log);
     CHECK_EQ(lines, 2);
 }
+#endif

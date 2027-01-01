@@ -1,3 +1,6 @@
+// Needs R5 Vulkan headers or sources (side.h); empty on a tree without them. Gate by claude-sonnet-5-6.
+#include "side.h"
+#if R5T_VULKAN
 #include "mini_test.h"
 #include "vk_not_drawn.h"
 #include "../ogsr_engine/Include/vk_refused_settings.h"
@@ -208,3 +211,4 @@ TEST(VkRefused, HighTerrainPassIsSkippedAndMarksTheLevel) // High-terrain shader
     CHECK(vk_refused::skipHighTerrain("deffer_terrain_high_lmh_bump-hq", true));
     vk_refused::terrainHighLoaded = false;
 }
+#endif

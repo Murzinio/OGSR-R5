@@ -1,7 +1,11 @@
+// Cases under R5T_DX12 / R5T_VULKAN (side.h) come from that side's copy. Combined by claude-sonnet-5-6.
+#include "side.h"
 #include "mini_test.h"
 
 #include "../ogsr_engine/Include/level_meadow.h"
+#if R5T_VULKAN
 #include "../ogsr_engine/Include/level_foliage_bindings.h"
+#endif
 
 #include <cstddef>
 #include <cstdint>
@@ -467,6 +471,7 @@ TEST(LevelMeadowStream, LodGroups) {
     CHECK(!level_meadow::validate(tooMuch, false));
 }
 
+#if R5T_VULKAN
 // Foliage textures require the exact reflected bindings: order-free but stage- and name-exact.
 TEST(LevelMeadow, FoliageTexturesRequireTheExactReflectedBindings)
 {
@@ -497,3 +502,41 @@ TEST(LevelMeadow, FoliageTexturesRequireTheExactReflectedBindings)
     CHECK(matches(withoutBendMap, withoutBendMap));
     CHECK(!matches(grass, branch));
 }
+#endif
+#if R5T_DX12
+// The bender count matches the R4 visit loop, clamped at 16.
+TEST(LevelMeadowStream, BenderCountIsTheNumberOfBendersR4sLoopVisits) {
+    for (float y : {0.0f, 0.5f, 1.0f, 8.0f, 8.5f, 15.999f, 16.0f}) {
+        int visited = 0;
+        for (int b = 0; static_cast<float>(b) < y; ++b)
+            ++visited;
+        CHECK_EQ(level_meadow::benderCount(y), static_cast<float>(visited));
+    }
+}
+#endif
+
+#if R5T_DX12
+// Nonfinite screen sizes draw nothing.
+TEST(LevelMeadow, LodWithNonFiniteScreenSizeDrawsNothing)
+{
+    CHECK(level_meadow::lodDraws(0.f));
+    CHECK(level_meadow::lodDraws(0.25f));
+    CHECK(!level_meadow::lodDraws(std::numeric_limits<float>::quiet_NaN()));
+    CHECK(!level_meadow::lodDraws(std::numeric_limits<float>::infinity()));
+    CHECK(!level_meadow::lodDraws(-std::numeric_limits<float>::infinity()));
+}
+#endif
+
+#if R5T_DX12
+// LOD skips report growth and reloads after a level load.
+TEST(LevelMeadow, LodSkipsReportOnGrowthAndAgainAfterALevelLoad)
+{
+    level_meadow::LodSkips skips;
+    CHECK(!skips.note(1, 0));
+    CHECK(skips.note(1, 1));
+    CHECK(!skips.note(1, 1));
+    CHECK(skips.note(1, 2));
+    CHECK(!skips.note(1, 1));
+    CHECK(skips.note(2, 1));
+}
+#endif

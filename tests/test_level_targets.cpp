@@ -1,3 +1,5 @@
+// Cases under R5T_DX12 / R5T_VULKAN (side.h) come from that side's copy. Combined by claude-sonnet-5-6.
+#include "side.h"
 #include "mini_test.h"
 
 #include "../ogsr_engine/Include/level_targets.h"
@@ -77,6 +79,24 @@ TEST(LevelTargets, HistoryDescriptorIndexLayout) {
         CHECK(level_targets::historyDescriptorIndex(ViewId::Main, s) !=
               level_targets::historyDescriptorIndex(ViewId::Pip, s));
 }
+
+#if R5T_DX12
+// History clear colours match the view poison values (red main, green PiP).
+TEST(LevelTargets, HistoryClearColorMatchesViewPoison) {
+    float main[4]{};
+    float pip[4]{};
+    level_targets::historyClearColor(ViewId::Main, main);
+    level_targets::historyClearColor(ViewId::Pip, pip);
+    CHECK_EQ(main[0], 1.0f);
+    CHECK_EQ(main[1], 0.0f);
+    CHECK_EQ(main[2], 0.0f);
+    CHECK_EQ(main[3], 1.0f);
+    CHECK_EQ(pip[0], 0.0f);
+    CHECK_EQ(pip[1], 1.0f);
+    CHECK_EQ(pip[2], 0.0f);
+    CHECK_EQ(pip[3], 1.0f);
+}
+#endif
 
 // Cross-view poison reads and writes are rejected with target_slot_wrong_view.
 TEST(LevelTargets, PoisonOtherViewIsolation) {

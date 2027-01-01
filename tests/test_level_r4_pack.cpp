@@ -1,3 +1,6 @@
+// Needs R5 Vulkan headers or sources (side.h); empty on a tree without them. Gate by claude-sonnet-5-6.
+#include "side.h"
+#if R5T_VULKAN
 // Byte packing of model directions, as R4 stores and reads them.
 #include "mini_test.h"
 
@@ -66,3 +69,4 @@ TEST(LevelR4Pack, NonfiniteIsLeftForTheValidator)
     level_r4_pack::direction(infinite);
     CHECK(std::isinf(infinite[0]));
 }
+#endif

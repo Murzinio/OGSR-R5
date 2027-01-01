@@ -1,3 +1,6 @@
+// Needs R5 Vulkan headers or sources (side.h); empty on a tree without them. Gate by claude-sonnet-5-6.
+#include "side.h"
+#if R5T_VULKAN
 // Plain OGSR HUD weapons (ABI 15): what the Vulkan route's parameter adds, and that the default still refuses it.
 #include "mini_test.h"
 
@@ -155,3 +158,4 @@ TEST(VkHudWeapons, OrdinaryArefFlatPartsNeedTheVulkanFlag)
     CHECK(level_model_surface::classify(ps, false, false, false, mode, true));
     CHECK(mode == Mode::Aref);
 }
+#endif

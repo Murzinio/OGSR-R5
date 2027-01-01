@@ -36,7 +36,7 @@ Scenarios are UTF-8 lines described in [CONTRACT.md](CONTRACT.md). Put `fixed_dt
 
 DXGI output index ordering can differ from Windows display enumeration, particularly with multiple adapters. Check that the video shows the game and includes the initial white flash. If capture starts late, increase the scenario's `settle` delay.
 
-For A/B runs, lock game FPS to `1/fixed_dt` and match the capture FPS. Physics and zoom progress follow engine time.
+For A/B runs on the default engine clock, lock game FPS to `1/fixed_dt` and match the capture FPS. Physics and zoom progress follow engine time. For fixed engine timing, pass `-immersion_sim` in `-ExtraArgs`.
 
 Additional scenarios: `ads_fine` covers small ADS movements and strafing; `ads_transition` covers zoom transitions; `fire` covers firing and weapon switches; `move_misc` covers sprinting, crouching and jumping. `ads_flick_30` and `ads_flick_144` repeat ADS flicks at 30 and 144 Hz. No 30 FPS lock token exists, so the 30 Hz scenario sets only `fixed_dt`; set an external 30 FPS cap for comparable real-time physics.
 

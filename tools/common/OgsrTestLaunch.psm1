@@ -20,7 +20,7 @@ $script:GamedataRel = 'Game/Resources_SoC_1.0006/gamedata'
 
 # Commands this fork registers. An "Unknown command" log line naming one of these means the
 # install's settings or shaders belong to another build than the exe.
-$script:ForkCommandPattern = '\bimmersion_replay(?:_stop)?\b'
+$script:ForkCommandPattern = '\bimmersion_(?:replay(?:_stop)?|route_capture)\b'
 
 if (-not ('OgsrTestWindow' -as [type])) {
     Add-Type @'
@@ -93,7 +93,7 @@ function Test-OgsrInstallFiles {
     return $result
 }
 
-# "Unknown command" lines naming a fork command (immersion_replay, immersion_replay_stop).
+# "Unknown command" lines naming a fork command (immersion_replay, immersion_replay_stop, immersion_route_capture).
 function Find-OgsrUnknownCommandLines {
     [CmdletBinding()]
     param([Parameter(Mandatory)][string]$LogPath)

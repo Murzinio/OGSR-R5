@@ -1,7 +1,12 @@
+// Cases under R5T_DX12 / R5T_VULKAN (side.h) come from that side's copy. Combined by claude-sonnet-5-6.
+#include "side.h"
 #include "mini_test.h"
 
 #include "../ogsr_engine/Include/level_shadow_model.h"
 
+#if R5T_DX12
+#include <xmmintrin.h>
+#endif
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -292,6 +297,131 @@ TEST(LevelShadowModel, ValidateMeshRigid) {
     CHECK(!validateMesh(bad));
 }
 
+#if R5T_DX12
+// Skinned weight sets validate.
+TEST(LevelShadowModel, ValidateMeshSkinnedWeights) {
+    // 1W keeps the single slot as the residual.
+    {
+        const float w[4] = {1.f, 0.f, 0.f, 0.f};
+        const std::uint16_t j[4] = {0, 0, 0, 0};
+        CHECK(validateMesh(*MakeSkinnedMesh(1, w, j)));
+    }
+    // 2W stores the residual first: [1 - q(w), q(w)].
+    {
+        const float q = Quant(0.25f);
+        const float w[4] = {1.f - q, q, 0.f, 0.f};
+        const std::uint16_t j[4] = {5, 2, 0, 0};
+        auto m = MakeSkinnedMesh(2, w, j);
+        CHECK_EQ(m->maxJoint, 5u);
+        CHECK(validateMesh(*m));
+    }
+    // 3W and 4W store the explicit weights then the residual last.
+    {
+        const float q0 = Quant(0.2f);
+        const float q1 = Quant(0.3f);
+        const float w[4] = {q0, q1, (1.f - q0) - q1, 0.f};
+        const std::uint16_t j[4] = {1, 7, 3, 0};
+        auto m = MakeSkinnedMesh(3, w, j);
+        CHECK_EQ(m->maxJoint, 7u);
+        CHECK(validateMesh(*m));
+    }
+    {
+        const float q0 = Quant(0.1f);
+        const float q1 = Quant(0.2f);
+        const float q2 = Quant(0.3f);
+        const float w[4] = {q0, q1, q2, ((1.f - q0) - q1) - q2};
+        const std::uint16_t j[4] = {0, 4, 2, 9};
+        auto m = MakeSkinnedMesh(4, w, j);
+        CHECK_EQ(m->maxJoint, 9u);
+        CHECK(validateMesh(*m));
+    }
+    // A nonzero unused lane fails.
+    {
+        const float q = Quant(0.25f);
+        const float w[4] = {1.f - q, q, 0.f, 0.5f};
+        const std::uint16_t j[4] = {0, 0, 0, 0};
+        auto m = MakeSkinnedMesh(2, w, j);
+        m->hash = meshHash(*m);
+        CHECK(!validateMesh(*m));
+    }
+    // An explicit weight outside [0, 1] fails.
+    {
+        const float w[4] = {0.4f, 1.5f, 0.f, 0.f};
+        const std::uint16_t j[4] = {0, 0, 0, 0};
+        auto m = MakeSkinnedMesh(2, w, j);
+        m->hash = meshHash(*m);
+        CHECK(!validateMesh(*m));
+    }
+    // Weights that do not sum to 1 fail.
+    {
+        const float w[4] = {0.5f, 0.f, 0.f, 0.f};
+        const std::uint16_t j[4] = {0, 0, 0, 0};
+        auto m = MakeSkinnedMesh(1, w, j);
+        m->hash = meshHash(*m);
+        CHECK(!validateMesh(*m));
+    }
+    // A reconstructed residual outside the quantization range fails even
+    // when the stored weights sum to 1.
+    {
+        const float w[4] = {0.6f, 0.6f, -0.2f, 0.f};
+        const std::uint16_t j[4] = {0, 0, 0, 0};
+        auto m = MakeSkinnedMesh(3, w, j);
+        m->hash = meshHash(*m);
+        CHECK(!validateMesh(*m));
+    }
+    // The stored residual must reproduce the sequential float32
+    // 1-minus-explicitWeights reconstruction within 1e-5: the skin-legal
+    // two-0.5-weights 3W case with its -1/255 residual is rejected here.
+    {
+        const float w[4] = {0.5f, 0.5f, -1.f / 255.f, 0.f};
+        const std::uint16_t j[4] = {0, 0, 0, 0};
+        auto m = MakeSkinnedMesh(3, w, j);
+        m->hash = meshHash(*m);
+        CHECK(!validateMesh(*m));
+    }
+    // A residual drifted by 1e-3 fails while the exact value passes.
+    {
+        const float q = Quant(0.4f);
+        float w[4] = {1.f - q, q, 0.f, 0.f};
+        const std::uint16_t j[4] = {0, 0, 0, 0};
+        auto good = MakeSkinnedMesh(2, w, j);
+        CHECK(validateMesh(*good));
+        w[0] += 1e-3f;
+        auto drifted = MakeSkinnedMesh(2, w, j);
+        drifted->hash = meshHash(*drifted);
+        CHECK(!validateMesh(*drifted));
+    }
+    // Used joint ids must stay below 128.
+    {
+        const float q = Quant(0.25f);
+        const float w[4] = {1.f - q, q, 0.f, 0.f};
+        const std::uint16_t j[4] = {128, 0, 0, 0};
+        auto m = MakeSkinnedMesh(2, w, j);
+        m->hash = meshHash(*m);
+        CHECK(!validateMesh(*m));
+    }
+    // A non-finite uv fails even though the skin payload is finite.
+    {
+        const float q = Quant(0.25f);
+        const float w[4] = {1.f - q, q, 0.f, 0.f};
+        const std::uint16_t j[4] = {0, 0, 0, 0};
+        auto m = MakeSkinnedMesh(2, w, j);
+        m->vb[0].uv[1] = kNaN;
+        m->hash = meshHash(*m);
+        CHECK(!validateMesh(*m));
+    }
+    // A stale cached maxJoint fails with a matching hash.
+    {
+        const float q = Quant(0.25f);
+        const float w[4] = {1.f - q, q, 0.f, 0.f};
+        const std::uint16_t j[4] = {5, 2, 0, 0};
+        auto m = MakeSkinnedMesh(2, w, j);
+        m->maxJoint = 2;
+        m->hash = meshHash(*m);
+        CHECK(!validateMesh(*m));
+    }
+}
+#else
 // Skinned weight sets validate.
 TEST(LevelShadowModel, ValidateMeshSkinnedWeights) {
     // 1W keeps the single slot as the residual.
@@ -415,6 +545,7 @@ TEST(LevelShadowModel, ValidateMeshSkinnedWeights) {
         CHECK(!validateMesh(*m));
     }
 }
+#endif
 
 // Happy draws validate.
 TEST(LevelShadowModel, ValidateDrawHappy) {
@@ -449,6 +580,7 @@ TEST(LevelShadowModel, ValidateDrawHappy) {
     }
 }
 
+#if R5T_VULKAN
 // The pond view-projection of play 665 (no camera roll): its second column
 // holds denormals, so world*VP products land below FLT_MIN, where a float
 // keeps few significant bits. R4 multiplies these in the same single precision.
@@ -480,7 +612,7 @@ TEST(LevelShadowModel, ValidateDrawDenormalProducts) {
         CHECK(!validateDraw(d, vp, false));
     }
 }
-
+#endif
 // Draw type bounds are enforced.
 TEST(LevelShadowModel, ValidateDrawTypeBounds) {
     float transform[16];
@@ -784,3 +916,153 @@ TEST(LevelShadowModel, ValidateMeshRigidCaps) {
 }
 
 } // namespace
+
+#if R5T_DX12
+// Item 141: view-projection rows logged at the two effect stops (LEVELIVE view,
+// bit patterns). The camera looks exactly level, so they hold denormals.
+namespace {
+#endif
+
+#if R5T_DX12
+constexpr std::uint32_t kLevelViews[2][16] = {
+    {0xbe1d254e, 0x39c6e2f8, 0x3f7be8a8, 0x3f7bb743, 0x8002f04d, 0x3fbf90c5, 0x80000006, 0x80000006,
+     0xbf53e66a, 0xb8936643, 0xbe3ab208, 0xbe3a8d6d, 0xc31550c1, 0x420be227, 0x435b2038, 0x435b2874},
+    {0xbb073e10, 0x38a1d128, 0xbf8012aa, 0xbf7fffdb, 0x000706c0, 0x3fbf90c5, 0x00000006, 0x00000006,
+     0x3f5782b2, 0x342e430a, 0xbb09ec31, 0xbb09d803, 0xc09ef473, 0x40d0dacb, 0xc239c0dd, 0xc238d8e3}};
+#endif
+
+#if R5T_DX12
+// The engine's float product world * viewProjection.
+void FloatProduct(const float (&world)[16], const float (&vp)[16], float (&out)[16]) {
+    for (int r = 0; r < 4; ++r)
+        for (int c = 0; c < 4; ++c) {
+            volatile float sum = 0.f;
+            for (int k = 0; k < 4; ++k) {
+                volatile float term = world[r * 4 + k] * vp[k * 4 + c];
+                sum = sum + term;
+            }
+            out[r * 4 + c] = sum;
+        }
+}
+#endif
+
+#if R5T_DX12
+struct FloatMode {
+    unsigned saved = _mm_getcsr();
+    explicit FloatMode(bool flush) { _mm_setcsr(flush ? (saved | 0x8040u) : (saved & ~0x8040u)); }
+    ~FloatMode() { _mm_setcsr(saved); }
+};
+#endif
+
+#if R5T_DX12
+// Upright rigid draw against the given transform.
+Draw MakeUpright(const std::shared_ptr<Mesh>& mesh, const float (&vp)[16], float scale) {
+    Draw d = MakeRigidDraw(mesh, vp, 0);
+    const float c = 0.0900164247f * scale, s = 0.995940268f * scale;
+    const float world[16] = {c, 0.f, -s, 0.f, 0.f, scale, 0.f, 0.f, s, 0.f, c, 0.f,
+                             -305.682129f, 19.1706829f, 84.3293991f, 1.f};
+    std::memcpy(d.world, world, sizeof(world));
+    std::memcpy(d.objectWorld, world, sizeof(world));
+    FloatProduct(d.world, vp, d.wvp);
+    return d;
+}
+#endif
+
+#if R5T_DX12
+} // namespace
+#endif
+
+#if R5T_DX12
+// Level-camera denormals validate on both paths with DAZ parity.
+TEST(LevelShadowModel, ValidateDrawLevelCameraDenormals) {
+    auto rigid = MakeRigidMesh();
+    for (const auto& bits : kLevelViews) {
+        float vp[16];
+        std::memcpy(vp, bits, sizeof(vp));
+        for (float scale : {0.9f, 1.f})
+            for (bool flush : {false, true}) {
+                // Only the product runs in the chosen mode. With DAZ on in the
+                // validator too, the denormals read as zero on both sides.
+                Draw d;
+                {
+                    const FloatMode mode(flush);
+                    d = MakeUpright(rigid, vp, scale);
+                }
+                CHECK(BothPaths(d, vp));
+            }
+    }
+}
+#endif
+
+#if R5T_DX12
+// The WVP floor stays tight: scaled or denormal-touched elements fail.
+TEST(LevelShadowModel, ValidateDrawWvpFloorStaysTight) {
+    auto rigid = MakeRigidMesh();
+    for (const auto& bits : kLevelViews) {
+        float vp[16];
+        std::memcpy(vp, bits, sizeof(vp));
+        Draw d = MakeUpright(rigid, vp, 1.f);
+        Draw relative = d;
+        relative.wvp[0] *= 1.0001f;
+        CHECK(!validateDraw(relative, vp, false));
+        // Element 4 (row 1, column 0) is denormal in both views.
+        Draw absolute = d;
+        CHECK(std::fabs(absolute.wvp[4]) < 1e-30f);
+        absolute.wvp[4] = 1e-6f;
+        CHECK(!validateDraw(absolute, vp, false));
+    }
+}
+#endif
+
+#if R5T_DX12
+// Index window checks bind to the mesh object, not the address.
+TEST(LevelShadowModel, IndexWindowCheckIsBoundToTheMeshObject) {
+    float transform[16];
+    Identity(transform);
+    const auto good = MakeRigidMesh();
+    alignas(level_shadow_model::Mesh) unsigned char storage[sizeof(level_shadow_model::Mesh)];
+    const auto publish = [&](const level_shadow_model::Mesh& source) {
+        return std::shared_ptr<level_shadow_model::Mesh>(new (storage) level_shadow_model::Mesh(source),
+            [](level_shadow_model::Mesh* m) { m->~Mesh(); });
+    };
+    const void* address = nullptr;
+    {
+        auto first = publish(*good);
+        address = first.get();
+        Draw d = MakeRigidDraw(first, transform, 0u);
+        CHECK(validateDraw(d, transform, false));
+        CHECK(validateDraw(d, transform, false));
+        Draw fewVertices = d;
+        fewVertices.vertices = 1u; // same window, smaller bound: scanned again
+        CHECK(!validateDraw(fewVertices, transform, false));
+        Draw badRange = d;
+        badRange.first = static_cast<std::uint32_t>(first->ib.size());
+        CHECK(!validateDraw(badRange, transform, false));
+        Draw badMatrix = d;
+        badMatrix.world[3] = 1.f;
+        CHECK(!validateDraw(badMatrix, transform, false));
+    }
+    level_shadow_model::Mesh bad = *good;
+    bad.ib[0] = static_cast<std::uint16_t>(bad.vb.size());
+    auto next = publish(bad);
+    CHECK(static_cast<const void*>(next.get()) == address);
+    Draw d = MakeRigidDraw(next, transform, 0u);
+    CHECK(!validateDraw(d, transform, false));
+}
+#endif
+
+#if R5T_DX12
+// The forced full check rescans the window.
+TEST(LevelShadowModel, ForcedFullCheckRescansTheWindow) {
+    float transform[16];
+    Identity(transform);
+    auto mesh = MakeRigidMesh();
+    const Draw d = MakeRigidDraw(mesh, transform, 0u);
+    CHECK(validateDraw(d, transform, false));
+    mesh->ib[0] = static_cast<std::uint16_t>(mesh->vb.size());
+    CHECK(validateDraw(d, transform, false)); // remembered
+    level_mesh_check::forceFull = true;
+    CHECK(!validateDraw(d, transform, false));
+    level_mesh_check::forceFull = false;
+}
+#endif

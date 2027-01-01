@@ -33,7 +33,7 @@ diagnostic reports with exact FNV and full expectation coverage.
 ## Run
 
 ```powershell
-$env:PYTHONPATH = 'E:/Build/native-N0-20261213/analysis'   # NumPy location on this PC
+# Use a Python 3.11 environment with NumPy installed.
 py -3.11 -B tools/renderer_research/attachments/attachment_compare.py --a <dirA> --b <dirB> --expect expect.json [--out report.json]
 py -3.11 -B -m unittest discover -s tools/renderer_research/attachments -p "test_*.py"
 ```
@@ -149,3 +149,5 @@ ratio, and position of the max error. Raw SHA256 of both files and `raw_identica
 decoded units: float as stored, UNORM as code / max code (`lsb` and `max_abs_lsb` give code units), sRGB formats
 compared in encoded space, stencil as integer. Non-numeric packed bits (the 24 padding bits of D32S8X24) are listed
 under `non_numeric_channels` with a rationale, counted but excluded from metrics.
+
+*Combined from the DX12 and Vulkan copies by claude-sonnet-5-6.*

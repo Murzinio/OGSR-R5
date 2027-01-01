@@ -1,3 +1,6 @@
+// Needs R5 Vulkan headers or sources (side.h); empty on a tree without them. Gate by claude-sonnet-5-6.
+#include "side.h"
+#if R5T_VULKAN
 // sun_accum fixture: enough is scored, and every CPU-modelled fault changes enough pixels to be detected.
 #include "mini_test.h"
 #include "test_env.h"
@@ -43,3 +46,4 @@ TEST(VkSunAccum, ExpectationDetectsTheFaults)
         }
     }
 }
+#endif

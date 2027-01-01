@@ -7,7 +7,12 @@ import unittest
 from check_cordon_pair import restrict_exceptions
 
 
+# The bounds come from a document only the Vulkan branch has.
+MATRIX = Path(__file__).resolve().parents[2] / 'docs' / 'renderer' / 'vulkan' / 'n0-matrix.json'
+
+
 # Animated-slot exception controls: only the named slot may differ between the pair.
+@unittest.skipUnless(MATRIX.is_file(), 'needs docs/renderer/vulkan/n0-matrix.json (skip added by claude-sonnet-5-6)')
 class AnimatedSlots(unittest.TestCase):
     # Builds a one-line DYNINV log and a spec exempting draw/main/0/71 for object 8485.
     def setUp(self):

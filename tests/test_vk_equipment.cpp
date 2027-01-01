@@ -1,3 +1,6 @@
+// Needs R5 Vulkan headers or sources (side.h); empty on a tree without them. Gate by claude-sonnet-5-6.
+#include "side.h"
+#if R5T_VULKAN
 // Equipment pass: the upload plan, the offscreen fixture's frame data, and an expected image
 // that every planted fault changes past the tolerance. No device.
 #include "mini_test.h"
@@ -129,3 +132,4 @@ TEST(VkEquipment, HudFrameRefusesThreeAndFourBones)
         CHECK(checker.equipment(scene.equipment) == (bones == 2u));
     }
 }
+#endif

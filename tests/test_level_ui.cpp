@@ -1,3 +1,5 @@
+// Cases under R5T_DX12 / R5T_VULKAN (side.h) come from that side's copy. Combined by claude-sonnet-5-6.
+#include "side.h"
 #include "mini_test.h"
 
 #include "../ogsr_engine/Include/level_ui.h"
@@ -790,6 +792,7 @@ TEST(LevelUi, DigestProperties)
     CHECK(level_ui::digest(mutated) != pinned);
 }
 
+#if R5T_VULKAN
 // R11: anisotropy is asked for only with the device feature.
 // Sampler anisotropy follows the device feature: 16x on, 1x off.
 TEST(LevelUi, AnisotropyFollowsTheDeviceFeature)
@@ -801,3 +804,12 @@ TEST(LevelUi, AnisotropyFollowsTheDeviceFeature)
         CHECK(a.max == (feature ? 16.f : 1.f));
     }
 }
+#endif
+#if R5T_DX12
+// Lead 183. Claude Sonnet 5.6 (W4).
+// The cache caps cover plain OGSR: 1024 textures, 768 MiB.
+TEST(LevelUiCache, CapsCoverPlainOgsr) {
+    static_assert(level_ui::kMaxCachedTextures == 1024u);
+    static_assert(level_ui::kMaxCachedTextureBytes == (768ull << 20));
+}
+#endif

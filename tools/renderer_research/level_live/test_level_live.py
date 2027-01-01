@@ -1235,11 +1235,11 @@ class LevelLiveTests(unittest.TestCase):
 
     def build_surface_pair(self, root: Path, shaders: int = 4, textures: int = 8,
                            with_issue_lod: bool = True,
-                           bad_material: int | None = None):
+                           bad_material: int | None = None,
+                           sampled: tuple[int, ...] = (1, 3)):
         """Surface pair: LEVELTEX cycle + ordered LEVELMAT binds around the view
         rows, surface pixel semantics in samples, optional issue/lod rows."""
         plays = range(0, 5)
-        sampled = (1, 3)
         pip_plays = frozenset({1})
         paths = {}
         for name, with_present in (("native", True), ("control", False)):
@@ -1575,11 +1575,12 @@ class LevelLiveTests(unittest.TestCase):
                 f"{level_live.trees_digest(data)} {zero}")
 
     def build_foliage_pair(self, root: Path, batches_per_main: int = 2,
-                           with_trees: bool = True):
+                           with_trees: bool = True,
+                           sampled: tuple[int, ...] = (1, 3)):
         """Surface pair plus one ordered LEVELTREE row per view in both logs,
         LEVELTREEISSUE rows in the control, and <view>.trees receipts in the
         sampled views of both dump roots."""
-        log, dump, olog, odump = self.build_surface_pair(root)
+        log, dump, olog, odump = self.build_surface_pair(root, sampled=sampled)
         for name, lg, dm, issue in (("native", log, dump, False),
                                     ("control", olog, odump, True)):
             lines = lg.read_text(encoding="utf-8").splitlines()
@@ -1592,7 +1593,7 @@ class LevelLiveTests(unittest.TestCase):
                 if issue:
                     extra.append(self.tree_line(dev, view, data, len(batches),
                                                 tag="LEVELTREEISSUE"))
-                if with_trees and dev - 100 in (1, 3):
+                if with_trees and dev - 100 in sampled:
                     (dm / f"f{dev - 100}" / f"{view}.trees").write_bytes(data)
             lg.write_text("\n".join(lines + extra) + "\n", encoding="utf-8")
         return log, dump, olog, odump
@@ -1943,17 +1944,18 @@ class LevelLiveTests(unittest.TestCase):
 
     def build_atmosphere_pair(self, root: Path, sky_shift: int = 0,
                               bad_bg_alpha: bool = False,
-                              fg_at_grid: bool = False, with_skies: bool = True):
+                              fg_at_grid: bool = False, with_skies: bool = True,
+                              sampled: tuple[int, ...] = (1, 3)):
         """Foliage pair whose sampled views are rewritten with a sky
         background matching the oracle, plus one ordered LEVELSKY row per
         view row in each log."""
-        log, dump, olog, odump = self.build_foliage_pair(root)
+        log, dump, olog, odump = self.build_foliage_pair(root, sampled=sampled)
         for lg, dm in ((log, dump), (olog, odump)):
             if with_skies:
                 self.append_skies(lg)
             for dev, view, _, _ in view_rows_from_log(lg):
                 play = dev - 100
-                if play not in (1, 3):
+                if play not in sampled:
                     continue
                 draws = (self.surface_draws(2 + (play % 2)) if view == "main"
                     else self.surface_draws(1))
@@ -2151,6 +2153,1713 @@ class LevelLiveTests(unittest.TestCase):
             rc, report = self.run_atmosphere(root, log, dump, olog, odump)
             self.assertEqual(rc, 1)
             self.assertTrue(any("no_sky_coverage_across_run" in e for e in report["errors"]))
+
+
+    # ---- N6 M1: --rigid mode ----
+
+    def rigid_rows_for(self, play: int, view: str, gen: int = 7,
+                       stale_history: bool = False,
+                       history_plays: tuple[int, ...] = (2,),
+                       drop_history: bool = False,
+                       extra_main: int = 0,
+                       new_key_history: bool = False) -> list[list[int]]:
+        """Synthetic 46-word .rigid rows: dense ordinals, valid B fields,
+        affine identity matrices. Main views at the sampled history plays
+        (default play 2, adjacent to sampled play 1) carry history=1 with
+        previous equal to play 1's world (adjacent proof) and a moved world
+        (moving history); stale_history breaks the proof by making previous
+        equal the moved world instead; drop_history keeps history=0 on the
+        persistent keys; new_key_history adds a fresh key with history=1."""
+        n = (2 if view == "main" else 1) + (extra_main if view == "main" else 0)
+        rows = []
+        for i in range(n):
+            world = np.eye(4, dtype=np.float32)
+            prev = np.eye(4, dtype=np.float32)
+            history = 0
+            if play in history_plays and view == "main" and not drop_history:
+                history = 1
+                world[3, 0] = 1.0  # moved since play 1 (index 12, affine-safe)
+                if stale_history:
+                    prev = world.copy()  # not play 1's world: no proof
+            words = [i, 10 + i, 100 + i, 0xABCD + i, 0x1234, 0, 0,
+                     0xF00D + i, 0, 0, 6, 8, history, gen]
+            words += [struct.unpack("<I", struct.pack("<f", float(x)))[0]
+                      for x in world.ravel()]
+            words += [struct.unpack("<I", struct.pack("<f", float(x)))[0]
+                      for x in prev.ravel()]
+            rows.append(words)
+        if new_key_history and play in history_plays and view == "main":
+            # Brand-new key absent from the previous adjacent sampled frame.
+            world = np.eye(4, dtype=np.float32)
+            world[3, 0] = 2.0
+            prev = np.eye(4, dtype=np.float32)
+            words = [n, 10 + n, 100 + n, 0xABCD + n, 0x1234, 0, 0,
+                     0xF00D + n, 0, 0, 6, 8, 1, gen]
+            words += [struct.unpack("<I", struct.pack("<f", float(x)))[0]
+                      for x in world.ravel()]
+            words += [struct.unpack("<I", struct.pack("<f", float(x)))[0]
+                      for x in prev.ravel()]
+            rows.append(words)
+        return rows
+
+    # Packs rigid rows into their little-endian binary words.
+    def rigid_bytes(self, rows: list[list[int]]) -> bytes:
+        words = [w for r in rows for w in r]
+        return struct.pack(f"<{len(words)}I", *words)
+
+    # LEVELRIGID/LEVELRIGIDKEY log lines for the given rigid rows.
+    def rigid_log_lines(self, dev: int, view: str, rows: list[list[int]],
+                        issue: bool) -> list[str]:
+        tuples = [tuple(r) for r in rows]
+        selected = len(tuples)
+        history = sum(1 for r in tuples if r[12] == 1)
+        digest = level_live.fnv1a64_words(tuples)
+        khash = level_live.rigid_key_hash(tuples)
+        lines = [f"LEVELRIGID {dev} {view} {selected + 2} {selected} 1 1 {history} {digest}",
+                 f"LEVELRIGIDKEY {dev} {view} {selected} {khash}"]
+        if issue:
+            lines.append(f"LEVELRIGIDISSUE {dev} {view} {selected} {khash}")
+        return lines
+
+    def write_rigid_sample(self, dump_root: Path, play: int, view: str,
+                           w: int, h: int, draws: list[tuple[int, ...]],
+                           vp: np.ndarray, rigid_ordinal: int = 0,
+                           rigid_alpha: int = 255, no_rigid: bool = False) -> None:
+        """Sky-background sample (rigid implies atmosphere) with one static
+        foreground pixel at (1, 1) and one high-bit rigid pixel at (0, 0)."""
+        d = dump_root / f"f{play}"
+        issued = "".join(" ".join(str(v) for v in row) + "\n" for row in draws)
+        (d / f"{view}.issued").write_bytes(issued.encode("ascii"))
+        vals = level_live.sky_words_to_f32(tuple(self.sky_words()))
+        id_arr = np.zeros((h, w), dtype="<u4")
+        color_arr = np.zeros((h, w), dtype="<u4")
+        depth_arr = np.ones((h, w), dtype="<f4")
+        for y in range(h):
+            for x in range(w):
+                r, g, b, _a, _c = level_live.sky_pixel_rgba(vp, vals, x, y, w, h)
+                color_arr[y, x] = np.uint32(r | (g << 8) | (b << 16) | (255 << 24))
+        if draws:
+            id_arr[1, 1] = np.uint32(draws[0][1] + 1)
+            kind = self.SURFACE_KINDS.get(draws[0][2], 1)
+            rgb = (255, 0, 255) if kind == 0 else (7, 8, 9)
+            color_arr[1, 1] = np.uint32(rgb[0] | (rgb[1] << 8) | (rgb[2] << 16) | (255 << 24))
+            depth_arr[1, 1] = np.float32(0.5)
+        if not no_rigid:
+            # (0, 1), not (0, 0): the (0, 0) grid point must stay sky so the
+            # atmosphere oracle keeps coverage across the run.
+            id_arr[0, 1] = np.uint32(0x80000000 | rigid_ordinal)
+            color_arr[0, 1] = np.uint32(9 | (8 << 8) | (7 << 16) | (rigid_alpha << 24))
+            depth_arr[0, 1] = np.float32(0.25)
+        (d / f"{view}.id.raw").write_bytes(id_arr.tobytes())
+        (d / f"{view}.color.raw").write_bytes(color_arr.tobytes())
+        (d / f"{view}.depth.raw").write_bytes(depth_arr.tobytes())
+
+    def build_rigid_pair(self, root: Path, stale_history: bool = False,
+                         no_rigid_pixels: bool = False,
+                         sampled: tuple[int, ...] = (1, 2),
+                         **row_kwargs):
+        """Atmosphere pair plus ordered LEVELRIGID/LEVELRIGIDKEY rows per view
+        in both logs, LEVELRIGIDISSUE rows in the control, <view>.rigid
+        receipts in the sampled views of both dumps, and one high-bit rigid
+        pixel per sampled view. Sampled plays are adjacent (1, 2) so the
+        history proof runs on consecutive device frames."""
+        log, dump, olog, odump = self.build_atmosphere_pair(root, sampled=sampled)
+        for lg, dm, issue in ((log, dump, False), (olog, odump, True)):
+            lines = lg.read_text(encoding="utf-8").splitlines()
+            extra = []
+            for dev, view, _, _ in view_rows_from_log(lg):
+                play = dev - 100
+                rows = self.rigid_rows_for(play, view, stale_history=stale_history,
+                                           **row_kwargs)
+                extra.extend(self.rigid_log_lines(dev, view, rows, issue))
+                if play in sampled:
+                    (dm / f"f{play}" / f"{view}.rigid").write_bytes(self.rigid_bytes(rows))
+            lg.write_text("\n".join(lines + extra) + "\n", encoding="utf-8")
+        for dm in (dump, odump):
+            for dev, view, _, _ in view_rows_from_log(log):
+                play = dev - 100
+                if play not in sampled:
+                    continue
+                draws = (self.surface_draws(2 + (play % 2)) if view == "main"
+                         else self.surface_draws(1))
+                vp = vp_for(play + 1000) if view == "pip" else vp_for(play)
+                self.write_rigid_sample(dm, play, view, 4, 4, draws, vp,
+                                        no_rigid=no_rigid_pixels)
+        return log, dump, olog, odump
+
+    # Runs a rigid pair; returns (code, report).
+    def run_rigid(self, root, log, dump, olog, odump, *extra, frames="1,2"):
+        out = root / "rr.json"
+        return self.run_cli_json("--log", str(log), "--dump", str(dump),
+                                 "--other-log", str(olog), "--other-dump", str(odump),
+                                 "--frames", frames, "--last", "4",
+                                 "--output", str(out), "--rigid", *extra)
+
+    # A correct rigid pair passes; six rigid views are reported.
+    def test_rigid_positive(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            log, dump, olog, odump = self.build_rigid_pair(root)
+            rc, report = self.run_rigid(root, log, dump, olog, odump)
+            self.assertEqual(rc, 0, report["errors"])
+            self.assertTrue(report["rigid"])
+            self.assertTrue(report["atmosphere"] and report["foliage"] and report["surface"])
+            self.assertEqual(len(report["primary"]["rigids"]), 6)
+            self.assertEqual(len(report["primary"]["rigid_keys"]), 6)
+            self.assertEqual(len(report["primary"]["rigid_issues"]), 0)
+            self.assertEqual(len(report["other"]["rigid_issues"]), 6)
+            self.assertEqual(report["rigid_streams"]["primary"]["main"]["total_selected"], 10)
+            self.assertEqual(report["rigid_streams"]["primary"]["main"]["total_history"], 2)
+            play1 = next(s for s in report["samples"] if s["play"] == 1)
+            rigid = play1["views"]["main"]["rigid"]
+            self.assertEqual(rigid["draws"], 2)
+            self.assertEqual(rigid["history"], 0)
+            self.assertEqual(rigid["digest"], rigid["recomputed"])
+            self.assertEqual(play1["views"]["main"]["rigid_foreground_pixels"], 1)
+            play2 = next(s for s in report["samples"] if s["play"] == 2)
+            self.assertEqual(play2["views"]["main"]["rigid"]["history"], 2)
+
+    # --rigid without a pair exits 2.
+    def test_rigid_requires_pair(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            log, dump, _, _ = self.build_rigid_pair(root)
+            rc = self.run_cli("--log", str(log), "--dump", str(dump),
+                              "--frames", "1,3", "--rigid")
+            self.assertEqual(rc, 2)
+
+    # Rigid without its LEVELSKY rows fails with levelsky_missing (rigid implies atmosphere).
+    def test_rigid_implies_atmosphere_and_gates(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            log, dump, olog, odump = self.build_rigid_pair(root)
+            # Strip the LEVELSKY rows: --rigid implies --atmosphere, so the sky
+            # gate must fire too.
+            for p in (log, olog):
+                p.write_text("\n".join(
+                    l for l in p.read_text().splitlines()
+                    if not l.startswith("LEVELSKY")) + "\n")
+            rc, report = self.run_rigid(root, log, dump, olog, odump)
+            self.assertEqual(rc, 1)
+            self.assertTrue(report["rigid"] and report["atmosphere"])
+            self.assertTrue(any("levelsky_missing" in e for e in report["errors"]))
+
+    # Removing one LEVELRIGID row fails with levelrigid_missing.
+    def test_rigid_missing_row_fails(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            log, dump, olog, odump = self.build_rigid_pair(root)
+            lines = log.read_text(encoding="utf-8").splitlines()
+            victim = next(l for l in lines if l.startswith("LEVELRIGID "))
+            log.write_text("\n".join(l for l in lines if l != victim) + "\n")
+            rc, report = self.run_rigid(root, log, dump, olog, odump)
+            self.assertEqual(rc, 1)
+            self.assertTrue(any("levelrigid_missing" in e for e in report["errors"]))
+
+    # A LEVELRIGIDISSUE row in the native log fails levelrigidissue_not_allowed_in_native.
+    def test_rigidissue_in_native_fails(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            log, dump, olog, odump = self.build_rigid_pair(root)
+            k = next(l for l in log.read_text().splitlines() if l.startswith("LEVELRIGIDKEY "))
+            log.write_text(log.read_text() + k.replace("LEVELRIGIDKEY", "LEVELRIGIDISSUE") + "\n")
+            rc, report = self.run_rigid(root, log, dump, olog, odump)
+            self.assertEqual(rc, 1)
+            self.assertTrue(any("levelrigidissue_not_allowed_in_native" in e
+                                for e in report["errors"]))
+
+    # Rigid category counts not summing to the total fail levelrigid_sum_mismatch.
+    def test_rigid_sum_mismatch_fails(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            log, dump, olog, odump = self.build_rigid_pair(root)
+            lines = log.read_text(encoding="utf-8").splitlines()
+            idx = next(i for i, l in enumerate(lines) if l.startswith("LEVELRIGID "))
+            parts = lines[idx].split()
+            parts[3] = str(int(parts[3]) + 5)  # total != selected+multi+other
+            lines[idx] = " ".join(parts)
+            log.write_text("\n".join(lines) + "\n")
+            rc, report = self.run_rigid(root, log, dump, olog, odump)
+            self.assertEqual(rc, 1)
+            self.assertTrue(any("levelrigid_sum_mismatch" in e for e in report["errors"]))
+
+    # A rigid key issue changed in the control fails with levelrigidissue_mismatch.
+    def test_rigid_key_issue_mismatch_fails(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            log, dump, olog, odump = self.build_rigid_pair(root)
+            lines = olog.read_text(encoding="utf-8").splitlines()
+            idx = next(i for i, l in enumerate(lines) if l.startswith("LEVELRIGIDISSUE "))
+            parts = lines[idx].split()
+            parts[4] = "0" * 16
+            lines[idx] = " ".join(parts)
+            olog.write_text("\n".join(lines) + "\n")
+            rc, report = self.run_rigid(root, log, dump, olog, odump)
+            self.assertEqual(rc, 1)
+            self.assertTrue(any("levelrigidissue_mismatch" in e for e in report["errors"]))
+
+    # A rigid row changed on an active play fails with levelrigid_pair_mismatch.
+    def test_rigid_pair_mismatch_active_play_fails(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            log, dump, olog, odump = self.build_rigid_pair(root)
+            lines = olog.read_text(encoding="utf-8").splitlines()
+            idx = next(i for i, l in enumerate(lines)
+                       if l.startswith("LEVELRIGID ") and l.split()[1] == "101")
+            parts = lines[idx].split()
+            parts[8] = "0" * 16  # digest differs from the native row for play 1
+            lines[idx] = " ".join(parts)
+            olog.write_text("\n".join(lines) + "\n")
+            rc, report = self.run_rigid(root, log, dump, olog, odump)
+            self.assertEqual(rc, 1)
+            self.assertTrue(any("levelrigid_pair_mismatch" in e for e in report["errors"]))
+
+    def test_rigid_matching_wrong_receipt_fails(self):
+        """Both dumps carry the same corrupted .rigid (pair bytes agree), but
+        the recomputed 46-word and 26-word FNV hashes no longer match the log
+        rows, so the receipt itself is rejected."""
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            log, dump, olog, odump = self.build_rigid_pair(root)
+            for dm in (dump, odump):
+                p = dm / "f1" / "main.rigid"
+                data = bytearray(p.read_bytes())
+                data[9 * 4] ^= 0x01  # first of draw 0: structurally valid, both hashes change
+                p.write_bytes(bytes(data))
+            rc, report = self.run_rigid(root, log, dump, olog, odump)
+            self.assertEqual(rc, 1)
+            self.assertTrue(any("levelrigid_digest_mismatch" in e for e in report["errors"]))
+            self.assertTrue(any("levelrigidkey_hash_mismatch" in e for e in report["errors"]))
+            self.assertFalse(any("pair_rigid_bytes_mismatch" in e for e in report["errors"]))
+
+    def test_rigid_stale_history_fails(self):
+        """history=1 whose previous matrix is not the previous sampled frame's
+        world: no adjacent proof and no moving history."""
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            log, dump, olog, odump = self.build_rigid_pair(root, stale_history=True)
+            rc, report = self.run_rigid(root, log, dump, olog, odump)
+            self.assertEqual(rc, 1)
+            self.assertTrue(any("rigid_history_without_adjacent_proof" in e
+                                for e in report["errors"]))
+            self.assertTrue(any("no_moving_history_across_run" in e
+                                for e in report["errors"]))
+
+    # A rigid pixel id past the issued ordinals fails rigid_id_ordinal_out_of_range.
+    def test_rigid_invalid_pixel_fails(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            log, dump, olog, odump = self.build_rigid_pair(root)
+            draws = self.surface_draws(3)
+            self.write_rigid_sample(dump, 1, "main", 4, 4, draws, vp_for(1),
+                                    rigid_ordinal=99)  # >= 2 selected rigid draws
+            self.write_rigid_sample(odump, 1, "main", 4, 4, draws, vp_for(1),
+                                    rigid_ordinal=99)
+            rc, report = self.run_rigid(root, log, dump, olog, odump)
+            self.assertEqual(rc, 1)
+            self.assertTrue(any("rigid_id_ordinal_out_of_range" in e
+                                for e in report["errors"]))
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            log, dump, olog, odump = self.build_rigid_pair(root)
+            draws = self.surface_draws(3)
+            self.write_rigid_sample(dump, 1, "main", 4, 4, draws, vp_for(1),
+                                    rigid_alpha=0)  # not opaque
+            self.write_rigid_sample(odump, 1, "main", 4, 4, draws, vp_for(1),
+                                    rigid_alpha=0)
+            rc, report = self.run_rigid(root, log, dump, olog, odump)
+            self.assertEqual(rc, 1)
+            self.assertTrue(any("rigid_alpha_not_255" in e for e in report["errors"]))
+
+    # A rigid pair with no rigid foreground anywhere fails no_rigid_foreground_across_run.
+    def test_rigid_no_foreground_fails(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            log, dump, olog, odump = self.build_rigid_pair(root, no_rigid_pixels=True)
+            rc, report = self.run_rigid(root, log, dump, olog, odump)
+            self.assertEqual(rc, 1)
+            self.assertTrue(any("no_rigid_foreground_across_run" in e
+                                for e in report["errors"]))
+
+    # LEVELRIGID/LEVELRIGIDKEY error lines fail even without --rigid.
+    def test_rigid_error_lines_fail_without_flag(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            log, dump = build_run(root, "native", range(0, 2), (0,))
+            log.write_text(log.read_text()
+                           + "LEVELRIGID error boom\n"
+                           + "LEVELRIGIDKEY error boom\n"
+                           + "LEVELRIGIDISSUE error boom\n")
+            out = root / "r.json"
+            rc, report = self.run_cli_json("--log", str(log), "--dump", str(dump),
+                                           "--frames", "0", "--output", str(out))
+            self.assertEqual(rc, 1)
+            self.assertTrue(any("levelrigid_error_line" in e for e in report["errors"]))
+            self.assertTrue(any("levelrigidkey_error_line" in e for e in report["errors"]))
+            self.assertTrue(any("levelrigidissue_error_line" in e for e in report["errors"]))
+
+    # A .rigid file without --rigid fails with extra_sample_files.
+    def test_rigid_file_extra_without_flag_fails(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            log, dump, olog, odump = self.build_rigid_pair(root)
+            rc, report = self.run_atmosphere(root, log, dump, olog, odump)
+            self.assertEqual(rc, 1)
+            self.assertTrue(any("extra_sample_files" in e for e in report["errors"]))
+
+    # One flipped byte in the control rigid binary fails pair_rigid_bytes_mismatch.
+    def test_rigid_pair_bytes_mismatch_fails(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            log, dump, olog, odump = self.build_rigid_pair(root)
+            p = odump / "f1" / "main.rigid"
+            data = bytearray(p.read_bytes())
+            data[-1] ^= 0xFF
+            p.write_bytes(bytes(data))
+            rc, report = self.run_rigid(root, log, dump, olog, odump)
+            self.assertEqual(rc, 1)
+            self.assertTrue(any("pair_rigid_bytes_mismatch" in e for e in report["errors"]))
+
+    def test_rigid_sparse_frames_with_motion_pass(self):
+        """Sampled frames 1,2,4: the 2->4 gap has unknown intermediate views,
+        so the moving history at play 4 is never compared across the gap;
+        the adjacent 1->2 pair still provides the mandatory real proof."""
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            log, dump, olog, odump = self.build_rigid_pair(
+                root, sampled=(1, 2, 4), history_plays=(2, 4))
+            rc, report = self.run_rigid(root, log, dump, olog, odump, frames="1,2,4")
+            self.assertEqual(rc, 0, report["errors"])
+            play4 = next(s for s in report["samples"] if s["play"] == 4)
+            self.assertEqual(play4["views"]["main"]["rigid"]["history"], 2)
+
+    def test_rigid_dropped_history_on_persistent_key_fails(self):
+        """Adjacent sampled frames where a key present in both drops to
+        history=0: rejected as missing history for a persistent key."""
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            log, dump, olog, odump = self.build_rigid_pair(root, drop_history=True)
+            rc, report = self.run_rigid(root, log, dump, olog, odump)
+            self.assertEqual(rc, 1)
+            self.assertTrue(any("rigid_history_missing_for_persistent_key" in e
+                                for e in report["errors"]))
+
+    def test_rigid_history_on_new_key_fails(self):
+        """A history=1 draw whose key is absent from the previous adjacent
+        sampled frame is rejected as history on a new key."""
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            log, dump, olog, odump = self.build_rigid_pair(root, new_key_history=True)
+            rc, report = self.run_rigid(root, log, dump, olog, odump)
+            self.assertEqual(rc, 1)
+            self.assertTrue(any("rigid_history_on_new_key" in e
+                                for e in report["errors"]))
+
+    def test_rigid_more_dynamic_than_static_valid(self):
+        """selected may exceed the LEVELIVE draws count (static-only) as long
+        as it stays within the 4096 dynamic bound."""
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            log, dump, olog, odump = self.build_rigid_pair(root, extra_main=4)
+            rc, report = self.run_rigid(root, log, dump, olog, odump)
+            self.assertEqual(rc, 0, report["errors"])
+            play1 = next(s for s in report["samples"] if s["play"] == 1)
+            # 6 rigid draws against 3 static LEVELIVE draws: valid.
+            self.assertEqual(play1["views"]["main"]["rigid"]["draws"], 6)
+
+    def test_rigid_selected_over_limit_rejected_before_decode(self):
+        """selected > 4096 is rejected from the log row and before the .rigid
+        receipt is decoded (garbage receipt bytes are never parsed)."""
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            log, dump, olog, odump = self.build_rigid_pair(root)
+            for lg in (log, olog):
+                out = []
+                for l in lg.read_text(encoding="utf-8").splitlines():
+                    parts = l.split()
+                    if len(parts) > 4 and parts[0] == "LEVELRIGID" and parts[1] == "101" \
+                            and parts[2] == "main":
+                        parts[3] = "5002"  # total = selected+multi+other
+                        parts[4] = "5000"
+                        l = " ".join(parts)
+                    elif len(parts) == 5 and parts[0] == "LEVELRIGIDKEY" \
+                            and parts[1] == "101" and parts[2] == "main":
+                        parts[3] = "5000"
+                        l = " ".join(parts)
+                    out.append(l)
+                lg.write_text("\n".join(out) + "\n", encoding="utf-8")
+            for dm in (dump, odump):
+                (dm / "f1" / "main.rigid").write_bytes(b"\x01\x02\x03")
+            rc, report = self.run_rigid(root, log, dump, olog, odump)
+            self.assertEqual(rc, 1)
+            self.assertTrue(any("levelrigid_selected_over_limit" in e
+                                for e in report["errors"]))
+            self.assertTrue(any("levelrigid_selected_exceeds_limit" in e
+                                for e in report["errors"]))
+            # The unaligned garbage receipt was never decoded.
+            self.assertFalse(any("rigid_size_not_row_aligned" in e
+                                 for e in report["errors"]))
+
+    # Malformed rigid binaries fail closed; the good two-row binary parses clean.
+    def test_parse_rigid_binary_fail_closed(self):
+        good = self.rigid_rows_for(1, "main")
+        good_bytes = self.rigid_bytes(good)
+
+        # Stand-in run object collecting parse errors.
+        class FakeRun:
+            errors: list[str] = []
+
+        # Parses rigid binary data with a fresh stand-in run; returns (rows, errors).
+        def parse(data, gen=7):
+            run = FakeRun()
+            run.errors = []
+            rows = level_live.parse_rigid_binary(data, gen, "t", run)
+            return rows, run.errors
+
+        rows, errs = parse(good_bytes)
+        self.assertIsNotNone(rows)
+        self.assertEqual(errs, [])
+        self.assertEqual(len(rows), 2)
+        self.assertEqual(rows[0][0], 0)
+        self.assertEqual(rows[1][0], 1)
+
+        # Returns the rigid binary with one word replaced.
+        def corrupt(word_idx, value):
+            bad = list(struct.unpack(f"<{len(good_bytes)//4}I", good_bytes))
+            bad[word_idx] = value
+            return struct.pack(f"<{len(bad)}I", *bad)
+
+        # Size not word aligned / not row aligned.
+        _, errs = parse(good_bytes + b"\x01")
+        self.assertTrue(any("rigid_size_not_word_aligned" in e for e in errs))
+        _, errs = parse(good_bytes[:-4])
+        self.assertTrue(any("rigid_size_not_row_aligned" in e for e in errs))
+        # Non-dense ordinal.
+        _, errs = parse(corrupt(46, 5))
+        self.assertTrue(any("rigid_non_dense_ordinal" in e for e in errs))
+        # Zero lifetime / zero model / count not a multiple of 3 / bad history.
+        _, errs = parse(corrupt(2, 0))
+        self.assertTrue(any("rigid_zero_lifetime" in e for e in errs))
+        bad = list(struct.unpack(f"<{len(good_bytes)//4}I", good_bytes))
+        bad[3] = 0  # modelLo := 0
+        bad[4] = 0  # modelHi := 0 -> model == 0
+        _, errs = parse(struct.pack(f"<{len(bad)}I", *bad))
+        self.assertTrue(any("rigid_zero_model" in e for e in errs))
+        _, errs = parse(corrupt(10, 4))
+        self.assertTrue(any("rigid_count_not_positive" in e for e in errs))
+        # first+count widened past the uint32 domain (no wraparound allowed).
+        _, errs = parse(corrupt(9, 0xFFFFFFFF))
+        self.assertTrue(any("rigid_first_count_uint32_overflow" in e for e in errs))
+        _, errs = parse(corrupt(12, 2))
+        self.assertTrue(any("rigid_history_not_0_or_1" in e for e in errs))
+        # Generation mismatch.
+        _, errs = parse(good_bytes, gen=8)
+        self.assertTrue(any("rigid_generation_mismatch" in e for e in errs))
+        # Non-finite and non-affine world.
+        _, errs = parse(corrupt(14, 0x7FC00000))
+        self.assertTrue(any("rigid_nonfinite_matrix" in e for e in errs))
+        _, errs = parse(corrupt(14 + 15, 0x3F800001))
+        self.assertTrue(any("rigid_world_not_affine" in e for e in errs))
+        # history=0 with previous != world.
+        _, errs = parse(corrupt(30, 0x3F800001))
+        self.assertTrue(any("rigid_no_history_previous_differs" in e for e in errs))
+        # Duplicate (object,lifetime,model,child) key in draw 1.
+        bad = list(struct.unpack(f"<{len(good_bytes)//4}I", good_bytes))
+        bad[46 + 1] = 10      # draw 1 object := draw 0 object
+        bad[46 + 2] = 100     # draw 1 lifetime := draw 0 lifetime
+        bad[46 + 3] = 0xABCD  # draw 1 modelLo := draw 0 modelLo
+        _, errs = parse(struct.pack(f"<{len(bad)}I", *bad))
+        self.assertTrue(any("rigid_duplicate_draw_key" in e for e in errs))
+        # Empty file is a valid zero-draw receipt.
+        rows, errs = parse(b"")
+        self.assertEqual(rows, [])
+        self.assertEqual(errs, [])
+
+
+    # ---- N6 M2: --skin mode ----
+
+    def skin_rows_for(self, play: int, view: str, gen: int = 7,
+                      stale_history: bool = False,
+                      history_plays: tuple[int, ...] = (2,),
+                      drop_history: bool = False,
+                      bone_count: int = 4, influences: int = 3,
+                      move_palette: bool = True) -> list[list[int]]:
+        """Synthetic variable-length .skin rows. Main views carry 2 draws;
+        pip views carry zero (empty receipt, empty digests). Main views at
+        the sampled history plays (default play 2, adjacent to sampled play
+        1) carry history=1 with previous equal to play 1's world and palette
+        (adjacent proof) and a moved world; with move_palette (default) the
+        current palette also moves numerically since play 1 (moving bone
+        history); move_palette=False leaves the palette static (world-only
+        motion, which must NOT count as moving). stale_history breaks the
+        proof by making previous the moved world and palette; drop_history
+        keeps history=0 on the persistent keys."""
+        n = 2 if view == "main" else 0
+        rows = []
+        for i in range(n):
+            world = np.eye(4, dtype=np.float32)
+            prev = np.eye(4, dtype=np.float32)
+            palette = (np.arange(bone_count * 12, dtype=np.float32) * 0.01 + 1.0)
+            prev_palette = palette.copy()
+            history = 0
+            if play in history_plays and view == "main" and not drop_history:
+                history = 1
+                world[3, 0] = 1.0  # moved since play 1 (index 15+12, affine-safe)
+                if stale_history:
+                    prev = world.copy()  # not play 1's world: no proof
+                    prev_palette = palette + 1.0  # not play 1's palette either
+                elif move_palette:
+                    palette = palette + 0.5  # numeric bone motion since play 1
+            words = [i, 20 + i, 200 + i, 0xBEEF + i, 0x5678, 0,
+                     0xCAFE + i, 0, 0, 6, 8, influences, bone_count, history, gen]
+            for mat in (world, prev):
+                words += [struct.unpack("<I", struct.pack("<f", float(x)))[0]
+                          for x in mat.ravel()]
+            for pal in (palette, prev_palette):
+                words += [struct.unpack("<I", struct.pack("<f", float(x)))[0]
+                          for x in pal.ravel()]
+            rows.append(words)
+        return rows
+
+    # Packs skin rows into their little-endian binary words.
+    def skin_bytes(self, rows: list[list[int]]) -> bytes:
+        words = [w for r in rows for w in r]
+        return struct.pack(f"<{len(words)}I", *words)
+
+    # LEVELSKIN/LEVELSKINISSUE log lines, optionally with a corrupted key digest.
+    def skin_log_lines(self, dev: int, view: str, rows: list[list[int]],
+                       issue: bool, corrupt_key_digest: bool = False) -> list[str]:
+        tuples = [tuple(r) for r in rows]
+        selected = len(tuples)
+        history = sum(1 for r in tuples if r[13] == 1)
+        digest = level_live.fnv1a64_words(tuples)
+        kdigest = level_live.skin_key_digest(tuples)
+        if corrupt_key_digest:
+            kdigest = f"{int(kdigest, 16) ^ 1:016x}"
+        lines = [f"LEVELSKIN {dev} {view} {selected} {history} {digest} {kdigest}"]
+        if issue:
+            lines.append(f"LEVELSKINISSUE {dev} {view} {selected} {kdigest}")
+        return lines
+
+    def write_skin_sample(self, dump_root: Path, play: int, view: str,
+                          w: int, h: int, draws: list[tuple[int, ...]],
+                          vp: np.ndarray, skin_ordinal: int = 0,
+                          skin_alpha: int = 255, no_skin: bool = False) -> None:
+        """Sky-background sample (skin implies rigid implies atmosphere) with
+        one static foreground pixel at (1, 1), one high-bit rigid pixel at
+        (0, 1) and one skin (0xc0000000) pixel at (0, 2)."""
+        d = dump_root / f"f{play}"
+        issued = "".join(" ".join(str(v) for v in row) + "\n" for row in draws)
+        (d / f"{view}.issued").write_bytes(issued.encode("ascii"))
+        vals = level_live.sky_words_to_f32(tuple(self.sky_words()))
+        id_arr = np.zeros((h, w), dtype="<u4")
+        color_arr = np.zeros((h, w), dtype="<u4")
+        depth_arr = np.ones((h, w), dtype="<f4")
+        for y in range(h):
+            for x in range(w):
+                r, g, b, _a, _c = level_live.sky_pixel_rgba(vp, vals, x, y, w, h)
+                color_arr[y, x] = np.uint32(r | (g << 8) | (b << 16) | (255 << 24))
+        if draws:
+            id_arr[1, 1] = np.uint32(draws[0][1] + 1)
+            kind = self.SURFACE_KINDS.get(draws[0][2], 1)
+            rgb = (255, 0, 255) if kind == 0 else (7, 8, 9)
+            color_arr[1, 1] = np.uint32(rgb[0] | (rgb[1] << 8) | (rgb[2] << 16) | (255 << 24))
+            depth_arr[1, 1] = np.float32(0.5)
+        # (0, 1) rigid pixel: the (0, 0) grid point must stay sky so the
+        # atmosphere oracle keeps coverage across the run.
+        id_arr[0, 1] = np.uint32(0x80000000 | 0)
+        color_arr[0, 1] = np.uint32(9 | (8 << 8) | (7 << 16) | (255 << 24))
+        depth_arr[0, 1] = np.float32(0.25)
+        if not no_skin:
+            id_arr[0, 2] = np.uint32(0xC0000000 | skin_ordinal)
+            color_arr[0, 2] = np.uint32(5 | (6 << 8) | (7 << 16) | (skin_alpha << 24))
+            depth_arr[0, 2] = np.float32(0.25)
+        (d / f"{view}.id.raw").write_bytes(id_arr.tobytes())
+        (d / f"{view}.color.raw").write_bytes(color_arr.tobytes())
+        (d / f"{view}.depth.raw").write_bytes(depth_arr.tobytes())
+
+    def build_skin_pair(self, root: Path, stale_history: bool = False,
+                        drop_history: bool = False,
+                        sampled: tuple[int, ...] = (1, 2),
+                        no_skin_pixels: bool = False, skin_ordinal: int = 0,
+                        skin_alpha: int = 255,
+                        corrupt_key_digest: bool = False,
+                        move_palette: bool = True) -> tuple[Path, Path, Path, Path]:
+        """Rigid pair plus ordered LEVELSKIN rows per view in both logs,
+        LEVELSKINISSUE rows in the control, <view>.skin receipts in the
+        sampled views of both dumps (empty for pip), the LEVELRIGID multi
+        field rewritten to the skin selected count, and one 0xc0000000 skin
+        pixel per sampled view. Sampled plays are adjacent (1, 2)."""
+        log, dump, olog, odump = self.build_rigid_pair(root, sampled=sampled)
+        for lg, dm, issue in ((log, dump, False), (olog, odump, True)):
+            lines = lg.read_text(encoding="utf-8").splitlines()
+            skin_rows: dict[tuple[int, str], list[list[int]]] = {}
+            for dev, view, _, _ in view_rows_from_log(lg):
+                play = dev - 100
+                rows = self.skin_rows_for(play, view, stale_history=stale_history,
+                                          drop_history=drop_history,
+                                          move_palette=move_palette)
+                skin_rows[(dev, view)] = rows
+                if play in sampled:
+                    (dm / f"f{play}" / f"{view}.skin").write_bytes(self.skin_bytes(rows))
+            out = []
+            for line in lines:
+                parts = line.split()
+                if parts[:1] == ["LEVELRIGID"] and parts[2] in ("main", "pip"):
+                    dev, view = int(parts[1]), parts[2]
+                    multi = len(skin_rows[(dev, view)])
+                    selected, other = int(parts[4]), int(parts[6])
+                    parts[3] = str(selected + multi + other)  # total
+                    parts[5] = str(multi)
+                    line = " ".join(parts)
+                out.append(line)
+            extra = []
+            for dev, view, _, _ in view_rows_from_log(lg):
+                extra.extend(self.skin_log_lines(dev, view, skin_rows[(dev, view)],
+                                                 issue,
+                                                 corrupt_key_digest=corrupt_key_digest))
+            lg.write_text("\n".join(out + extra) + "\n", encoding="utf-8")
+        for dm in (dump, odump):
+            for dev, view, _, _ in view_rows_from_log(log):
+                play = dev - 100
+                if play not in sampled:
+                    continue
+                draws = (self.surface_draws(2 + (play % 2)) if view == "main"
+                         else self.surface_draws(1))
+                vp = vp_for(play + 1000) if view == "pip" else vp_for(play)
+                self.write_skin_sample(dm, play, view, 4, 4, draws, vp,
+                                       no_skin=no_skin_pixels or view == "pip",
+                                       skin_ordinal=skin_ordinal,
+                                       skin_alpha=skin_alpha)
+        return log, dump, olog, odump
+
+    # Runs a skin pair; returns (code, report).
+    def run_skin(self, root, log, dump, olog, odump, *extra, frames="1,2"):
+        out = root / "rs.json"
+        return self.run_cli_json("--log", str(log), "--dump", str(dump),
+                                 "--other-log", str(olog), "--other-dump", str(odump),
+                                 "--frames", frames, "--last", "4",
+                                 "--output", str(out), "--skin", *extra)
+
+    # A correct skin pair passes; six skins and no skin issues are reported.
+    def test_skin_positive(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            log, dump, olog, odump = self.build_skin_pair(root)
+            rc, report = self.run_skin(root, log, dump, olog, odump)
+            self.assertEqual(rc, 0, report["errors"])
+            self.assertTrue(report["skin"] and report["rigid"])
+            self.assertEqual(len(report["primary"]["skins"]), 6)
+            self.assertEqual(len(report["primary"]["skin_issues"]), 0)
+            self.assertEqual(len(report["other"]["skin_issues"]), 6)
+            self.assertEqual(report["skin_streams"]["primary"]["main"]["total_selected"], 10)
+            self.assertEqual(report["skin_streams"]["primary"]["main"]["total_history"], 2)
+            # Pip views carry zero skin draws with the empty digests.
+            pip = next(r for r in report["primary"]["skins"] if r["view"] == "pip")
+            self.assertEqual(pip["selected"], 0)
+            self.assertEqual(pip["digest"], "cbf29ce484222325")
+            self.assertEqual(pip["key_digest"], "cbf29ce484222325")
+            play1 = next(s for s in report["samples"] if s["play"] == 1)
+            skin = play1["views"]["main"]["skin"]
+            self.assertEqual(skin["draws"], 2)
+            self.assertEqual(skin["history"], 0)
+            self.assertEqual(skin["digest"], skin["recomputed"])
+            self.assertEqual(skin["key_digest"], skin["recomputed_key"])
+            self.assertEqual(play1["views"]["main"]["skin_foreground_pixels"], 1)
+            play2 = next(s for s in report["samples"] if s["play"] == 2)
+            self.assertEqual(play2["views"]["main"]["skin"]["history"], 2)
+
+    # --skin without a pair exits 2.
+    def test_skin_requires_pair(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            log, dump, _, _ = self.build_skin_pair(root)
+            rc = self.run_cli("--log", str(log), "--dump", str(dump),
+                              "--frames", "1,2", "--skin")
+            self.assertEqual(rc, 2)
+
+    # Skin without its LEVELRIGID rows fails with levelrigid_missing (skin implies rigid).
+    def test_skin_implies_rigid_and_gates(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            log, dump, olog, odump = self.build_skin_pair(root)
+            # Strip the LEVELRIGID rows: --skin implies --rigid, so the rigid
+            # gate must fire too.
+            for p in (log, olog):
+                p.write_text("\n".join(
+                    l for l in p.read_text().splitlines()
+                    if not l.startswith("LEVELRIGID ")) + "\n", encoding="utf-8")
+            rc, report = self.run_skin(root, log, dump, olog, odump)
+            self.assertEqual(rc, 1)
+            self.assertTrue(report["skin"] and report["rigid"])
+            self.assertTrue(any("levelrigid_missing" in e for e in report["errors"]))
+
+    # A LEVELSKINISSUE row in the native log fails levelskinissue_not_allowed_in_native.
+    def test_skinissue_in_native_fails(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            log, dump, olog, odump = self.build_skin_pair(root)
+            srow = next(l for l in log.read_text().splitlines()
+                        if l.startswith("LEVELSKIN "))
+            parts = srow.split()
+            issue = f"LEVELSKINISSUE {parts[1]} {parts[2]} {parts[3]} {parts[6]}"
+            log.write_text(log.read_text() + issue + "\n")
+            rc, report = self.run_skin(root, log, dump, olog, odump)
+            self.assertEqual(rc, 1)
+            self.assertTrue(any("levelskinissue_not_allowed_in_native" in e
+                                for e in report["errors"]))
+
+    # A skin-issue row changed in the control fails with levelskinissue_mismatch.
+    def test_skinissue_mismatch_fails(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            log, dump, olog, odump = self.build_skin_pair(root)
+            lines = olog.read_text().splitlines()
+            for i, l in enumerate(lines):
+                if l.startswith("LEVELSKINISSUE "):
+                    parts = l.split()
+                    parts[4] = "0" if parts[4] != "0" else "1"
+                    lines[i] = " ".join(parts)
+                    break
+            olog.write_text("\n".join(lines) + "\n")
+            rc, report = self.run_skin(root, log, dump, olog, odump)
+            self.assertEqual(rc, 1)
+            self.assertTrue(any("levelskinissue_mismatch" in e for e in report["errors"]))
+
+    # Skin selected not equal to the rigid multi count fails levelskin_selected_not_rigid_multi.
+    def test_skin_selected_not_rigid_multi_fails(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            log, dump, olog, odump = self.build_skin_pair(root)
+            # Same wrong selected on both sides: the pair compare agrees, but
+            # the within-log multi equality must fail.
+            for p in (log, olog):
+                lines = p.read_text().splitlines()
+                for i, l in enumerate(lines):
+                    parts = l.split()
+                    if parts[:1] == ["LEVELSKIN"] and parts[2] == "main":
+                        parts[3] = str(int(parts[3]) + 1)  # wrong selected
+                        lines[i] = " ".join(parts)
+                        break
+                p.write_text("\n".join(lines) + "\n")
+            rc, report = self.run_skin(root, log, dump, olog, odump)
+            self.assertEqual(rc, 1)
+            self.assertTrue(any("levelskin_selected_not_rigid_multi" in e
+                                for e in report["errors"]))
+
+    def test_skin_corrupted_key_digest_agrees_both_sides_fails(self):
+        """Both logs carry the same wrong keyDigest (pair compare passes), but
+        the internally recomputed key digest from the .skin receipt must fail."""
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            log, dump, olog, odump = self.build_skin_pair(root, corrupt_key_digest=True)
+            rc, report = self.run_skin(root, log, dump, olog, odump)
+            self.assertEqual(rc, 1)
+            self.assertTrue(any("levelskin_key_digest_mismatch" in e
+                                for e in report["errors"]))
+            self.assertFalse(any("levelskin_pair_mismatch" in e for e in report["errors"]))
+            self.assertFalse(any("pair_skin_bytes_mismatch" in e for e in report["errors"]))
+
+    def test_skin_corrupted_history_agrees_both_sides_fails(self):
+        """Stale history written identically into both runs: the byte-exact
+        pair compare and the recomputed digests agree, but the adjacent-frame
+        history proof must still reject it on internally recomputed data."""
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            log, dump, olog, odump = self.build_skin_pair(root, stale_history=True)
+            rc, report = self.run_skin(root, log, dump, olog, odump)
+            self.assertEqual(rc, 1)
+            self.assertTrue(any("skin_history_without_adjacent_proof" in e
+                                for e in report["errors"]))
+            self.assertFalse(any("pair_skin_bytes_mismatch" in e for e in report["errors"]))
+            self.assertFalse(any("levelskin_digest_mismatch" in e for e in report["errors"]))
+            self.assertFalse(any("levelskin_pair_mismatch" in e for e in report["errors"]))
+
+    # A persistent skin key losing its history row fails skin_history_missing_for_persistent_key.
+    def test_skin_dropped_history_on_persistent_key_fails(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            log, dump, olog, odump = self.build_skin_pair(root, drop_history=True)
+            rc, report = self.run_skin(root, log, dump, olog, odump)
+            self.assertEqual(rc, 1)
+            self.assertTrue(any("skin_history_missing_for_persistent_key" in e
+                                for e in report["errors"]))
+
+    # LEVELSKIN/LEVELSKINISSUE error lines fail even without --skin.
+    def test_skin_error_lines_fail_without_flag(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            log, dump = build_run(root, "native", range(0, 2), (0,))
+            log.write_text(log.read_text() + "LEVELSKIN error boom\n"
+                           + "LEVELSKINISSUE error boom\n")
+            rc = self.run_cli("--log", str(log), "--dump", str(dump), "--frames", "0")
+            self.assertEqual(rc, 1)
+
+    # A main.skin file in a rigid (non-skin) run fails with extra_sample_files.
+    def test_skin_file_extra_without_flag_fails(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            log, dump, olog, odump = self.build_rigid_pair(root)
+            (dump / "f1" / "main.skin").write_bytes(b"")
+            rc, report = self.run_rigid(root, log, dump, olog, odump)
+            self.assertEqual(rc, 1)
+            self.assertTrue(any("extra_sample_files" in e for e in report["errors"]))
+
+    # One flipped byte in the control skin binary fails pair_skin_bytes_mismatch.
+    def test_skin_pair_bytes_mismatch_fails(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            log, dump, olog, odump = self.build_skin_pair(root)
+            data = bytearray((odump / "f1" / "main.skin").read_bytes())
+            data[0] ^= 0xFF
+            (odump / "f1" / "main.skin").write_bytes(bytes(data))
+            rc, report = self.run_skin(root, log, dump, olog, odump)
+            self.assertEqual(rc, 1)
+            self.assertTrue(any("pair_skin_bytes_mismatch" in e for e in report["errors"]))
+
+    # A skin ordinal of 5 (past the issued draws) fails skin_id_ordinal_out_of_range.
+    def test_skin_id_ordinal_out_of_range_fails(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            log, dump, olog, odump = self.build_skin_pair(root, skin_ordinal=5)
+            rc, report = self.run_skin(root, log, dump, olog, odump)
+            self.assertEqual(rc, 1)
+            self.assertTrue(any("skin_id_ordinal_out_of_range" in e
+                                for e in report["errors"]))
+
+    # Skin alpha of 128 fails with skin_alpha_not_255.
+    def test_skin_alpha_not_255_fails(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            log, dump, olog, odump = self.build_skin_pair(root, skin_alpha=128)
+            rc, report = self.run_skin(root, log, dump, olog, odump)
+            self.assertEqual(rc, 1)
+            self.assertTrue(any("skin_alpha_not_255" in e for e in report["errors"]))
+
+    # A skin pair with no skin foreground anywhere fails no_skin_foreground_across_run.
+    def test_skin_no_foreground_fails(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            log, dump, olog, odump = self.build_skin_pair(root, no_skin_pixels=True)
+            rc, report = self.run_skin(root, log, dump, olog, odump)
+            self.assertEqual(rc, 1)
+            self.assertTrue(any("no_skin_foreground_across_run" in e
+                                for e in report["errors"]))
+
+    # Zero-selected skin rows with a wrong digest fail the zero-digest rules.
+    def test_skin_zero_selected_wrong_digest_fails(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            log, dump, olog, odump = self.build_skin_pair(root)
+            # Corrupt the zero-selected pip LEVELSKIN digest identically on
+            # both sides: the pair compare agrees, the empty-digest rule fails.
+            for p in (log, olog):
+                lines = p.read_text().splitlines()
+                for i, l in enumerate(lines):
+                    parts = l.split()
+                    if parts[:1] == ["LEVELSKIN"] and parts[2] == "pip" and parts[3] == "0":
+                        parts[5] = "0000000000000001"
+                        parts[6] = "0000000000000001"
+                        lines[i] = " ".join(parts)
+                p.write_text("\n".join(lines) + "\n")
+            rc, report = self.run_skin(root, log, dump, olog, odump)
+            self.assertEqual(rc, 1)
+            self.assertTrue(any("levelskin_zero_selected_digest" in e
+                                for e in report["errors"]))
+            self.assertTrue(any("levelskin_zero_key_digest" in e
+                                for e in report["errors"]))
+
+    # An over-limit selected count is rejected before the skin binary is decoded.
+    def test_skin_selected_over_limit_rejected_before_decode(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            log, dump, olog, odump = self.build_skin_pair(root)
+            for p in (log, olog):
+                lines = p.read_text().splitlines()
+                for i, l in enumerate(lines):
+                    parts = l.split()
+                    if parts[:1] == ["LEVELSKIN"] and parts[1] == "101" and parts[2] == "main":
+                        parts[3] = "5000"
+                        lines[i] = " ".join(parts)
+                p.write_text("\n".join(lines) + "\n")
+            for dm in (dump, odump):
+                (dm / "f1" / "main.skin").write_bytes(b"\x01\x02\x03")
+            rc, report = self.run_skin(root, log, dump, olog, odump)
+            self.assertEqual(rc, 1)
+            self.assertTrue(any("levelskin_selected_over_limit" in e
+                                for e in report["errors"]))
+            self.assertTrue(any("levelskin_selected_exceeds_limit" in e
+                                for e in report["errors"]))
+            # The unaligned garbage receipt was never decoded.
+            self.assertFalse(any("skin_size_not_word_aligned" in e
+                                 for e in report["errors"]))
+
+    def test_skin_world_only_motion_not_moving_fails(self):
+        """All observed draws carry world motion with history=1 but no bone
+        palette change, with both files and hashes self-consistent: the run
+        must fail with no_moving_skin_history_across_run and no history-proof
+        errors (the adjacent bitwise checks still pass)."""
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            log, dump, olog, odump = self.build_skin_pair(root, move_palette=False)
+            rc, report = self.run_skin(root, log, dump, olog, odump)
+            self.assertEqual(rc, 1)
+            self.assertTrue(any("no_moving_skin_history_across_run" in e
+                                for e in report["errors"]))
+            # Files and hashes are self-consistent: digests, pair bytes and
+            # the adjacent bitwise history proofs all pass.
+            self.assertFalse(any("levelskin_digest_mismatch" in e
+                                 for e in report["errors"]))
+            self.assertFalse(any("levelskin_key_digest_mismatch" in e
+                                 for e in report["errors"]))
+            self.assertFalse(any("pair_skin_bytes_mismatch" in e
+                                 for e in report["errors"]))
+            self.assertFalse(any("skin_history_without_adjacent_proof" in e
+                                 for e in report["errors"]))
+            self.assertFalse(any("no_adjacent_skin_history_proof_across_run" in e
+                                 for e in report["errors"]))
+
+    def test_skin_draw_moved_numeric_palette_only(self):
+        """skin_draw_moved requires an actual numeric bone palette change on
+        a history=1 draw: world-only motion and signed-zero bit flips in the
+        palette are not motion."""
+        rows = self.skin_rows_for(2, "main")  # history=1, world+palette moved
+        moved = tuple(rows[0])
+        self.assertEqual(moved[13], 1)
+        self.assertTrue(level_live.skin_draw_moved(moved))
+
+        # World-only motion: static palette -> not moving.
+        rows = self.skin_rows_for(2, "main", move_palette=False)
+        world_only = tuple(rows[0])
+        self.assertEqual(world_only[13], 1)
+        self.assertNotEqual(tuple(world_only[15:31]), tuple(world_only[31:47]))
+        self.assertFalse(level_live.skin_draw_moved(world_only))
+
+        # Signed-zero bit flip in the previous palette is not motion (base
+        # row has bitwise-identical palettes; flip +0.0 to -0.0 on one word).
+        row = list(world_only)
+        row[47] = 0x00000000  # current palette word = +0.0
+        row[47 + world_only[12] * 12] = 0x80000000  # previous palette word = -0.0
+        self.assertNotEqual(tuple(row[47:47 + world_only[12] * 12]),
+                            tuple(row[47 + world_only[12] * 12:]))
+        self.assertFalse(level_live.skin_draw_moved(tuple(row)))
+
+        # history=0 never counts as moving, even with a palette difference
+        # (which the parser would reject anyway).
+        row = list(moved)
+        row[13] = 0
+        self.assertFalse(level_live.skin_draw_moved(tuple(row)))
+
+    def test_parse_skin_binary_record_and_size_caps(self):
+        """The parser rejects decoding more than 4096 records even when the
+        named count is low, and a tightened max_bytes bound rejects the file
+        before the word tuple is allocated."""
+        # Stand-in run object collecting parse errors.
+        class FakeRun:
+            errors: list[str] = []
+
+        # Parses skin binary data with a fresh stand-in run; returns (rows, errors).
+        def parse(data, gen=7, max_bytes=None):
+            run = FakeRun()
+            run.errors = []
+            rows = level_live.parse_skin_binary(data, gen, "t", run,
+                                                max_bytes=max_bytes)
+            return rows, run.errors
+
+        # 4097 minimal valid rows (bone_count=1): excess rejected at record 4096.
+        row_len = 47 + 2 * 1 * 12
+        words = []
+        eye = list(np.eye(4, dtype=np.float32).ravel())
+        pal = [1.0] * 12
+        for i in range(level_live.MAX_SKIN_DRAWS + 1):
+            head = [i, i, 1, 0xBEEF, 0x5678, 0, 0xCAFE, 0, 0, 3, 8, 1, 1, 0, 7]
+            vals = head + eye + eye + pal + pal
+            words += [struct.unpack("<I", struct.pack("<f", float(x)))[0]
+                      if j >= 15 else x for j, x in enumerate(vals)]
+        data = struct.pack(f"<{len(words)}I", *words)
+        rows, errs = parse(data)
+        self.assertIsNone(rows)
+        self.assertTrue(any("skin_too_many_draws" in e for e in errs))
+
+        # Exactly 4096 records still parse.
+        words = words[:4096 * row_len]
+        data = struct.pack(f"<{len(words)}I", *words)
+        rows, errs = parse(data)
+        self.assertIsNotNone(rows)
+        self.assertEqual(len(rows), 4096)
+        self.assertEqual(errs, [])
+
+        # Tightened allocation bound: min(format cap, max_bytes) applies.
+        good = self.skin_bytes(self.skin_rows_for(1, "main"))
+        rows, errs = parse(good, max_bytes=len(good) - 4)
+        self.assertIsNone(rows)
+        self.assertTrue(any("skin_oversize" in e for e in errs))
+        rows, errs = parse(good, max_bytes=len(good))
+        self.assertIsNotNone(rows)
+        self.assertEqual(errs, [])
+
+    # Malformed skin binaries fail closed; the good two-row binary parses clean.
+    def test_parse_skin_binary_fail_closed(self):
+        good = self.skin_rows_for(1, "main")
+        good_bytes = self.skin_bytes(good)
+
+        # Stand-in run object collecting parse errors.
+        class FakeRun:
+            errors: list[str] = []
+
+        # Parses skin binary data with a fresh stand-in run; returns (rows, errors).
+        def parse(data, gen=7):
+            run = FakeRun()
+            run.errors = []
+            rows = level_live.parse_skin_binary(data, gen, "t", run)
+            return rows, run.errors
+
+        rows, errs = parse(good_bytes)
+        self.assertIsNotNone(rows)
+        self.assertEqual(errs, [])
+        self.assertEqual(len(rows), 2)
+        self.assertEqual(len(rows[0]), 47 + 2 * 4 * 12)
+        self.assertEqual(level_live.skin_key_digest(rows),
+                         level_live.skin_key_digest([tuple(r) for r in good]))
+
+        # Returns the skin binary with one word replaced.
+        def corrupt(word_idx, value):
+            bad = list(struct.unpack(f"<{len(good_bytes)//4}I", good_bytes))
+            bad[word_idx] = value
+            return struct.pack(f"<{len(bad)}I", *bad)
+
+        # Not word aligned / truncated row / truncated palette.
+        _, errs = parse(good_bytes + b"\x01")
+        self.assertTrue(any("skin_size_not_word_aligned" in e for e in errs))
+        _, errs = parse(good_bytes[:-4])
+        self.assertTrue(any("skin_truncated_palette" in e for e in errs))
+        _, errs = parse(good_bytes[:100])
+        self.assertTrue(any("skin_truncated_row" in e for e in errs))
+        # Non-dense ordinal.
+        _, errs = parse(corrupt(47 + 96, 5))
+        self.assertTrue(any("skin_non_dense_ordinal" in e for e in errs))
+        # Zero lifetime / zero model / bad count / first+count overflow.
+        _, errs = parse(corrupt(2, 0))
+        self.assertTrue(any("skin_zero_lifetime" in e for e in errs))
+        bad = list(struct.unpack(f"<{len(good_bytes)//4}I", good_bytes))
+        bad[3] = 0
+        bad[4] = 0
+        _, errs = parse(struct.pack(f"<{len(bad)}I", *bad))
+        self.assertTrue(any("skin_zero_model" in e for e in errs))
+        _, errs = parse(corrupt(9, 4))
+        self.assertTrue(any("skin_count_not_positive" in e for e in errs))
+        _, errs = parse(corrupt(8, 0xFFFFFFFF))
+        self.assertTrue(any("skin_first_count_uint32_overflow" in e for e in errs))
+        # Influences 0 / 5, boneCount 0 / 129 (fail closed over 128).
+        _, errs = parse(corrupt(11, 0))
+        self.assertTrue(any("skin_influences_out_of_range" in e for e in errs))
+        _, errs = parse(corrupt(11, 5))
+        self.assertTrue(any("skin_influences_out_of_range" in e for e in errs))
+        _, errs = parse(corrupt(12, 0))
+        self.assertTrue(any("skin_bone_count_out_of_range" in e for e in errs))
+        _, errs = parse(corrupt(12, 129))
+        self.assertTrue(any("skin_bone_count_out_of_range" in e for e in errs))
+        # History / generation.
+        _, errs = parse(corrupt(13, 2))
+        self.assertTrue(any("skin_history_not_0_or_1" in e for e in errs))
+        _, errs = parse(good_bytes, gen=8)
+        self.assertTrue(any("skin_generation_mismatch" in e for e in errs))
+        # Non-finite world / palette.
+        _, errs = parse(corrupt(15, 0x7FC00000))
+        self.assertTrue(any("skin_nonfinite_matrix" in e for e in errs))
+        _, errs = parse(corrupt(47, 0x7FC00000))
+        self.assertTrue(any("skin_nonfinite_palette" in e for e in errs))
+        # Non-affine world.
+        _, errs = parse(corrupt(15 + 15, 0x3F800001))
+        self.assertTrue(any("skin_world_not_affine" in e for e in errs))
+        # history=0 with previous palette differing (prev palette starts at
+        # 47 + boneCount*12 = 95 for boneCount=4).
+        _, errs = parse(corrupt(47 + 48, 0x3F800001))
+        self.assertTrue(any("skin_no_history_previous_differs" in e for e in errs))
+        # Duplicate (object,lifetime,model,child) key in draw 1.
+        row_len = 47 + 2 * 4 * 12
+        bad = list(struct.unpack(f"<{len(good_bytes)//4}I", good_bytes))
+        bad[row_len + 1] = 20
+        bad[row_len + 2] = 200
+        bad[row_len + 3] = 0xBEEF
+        _, errs = parse(struct.pack(f"<{len(bad)}I", *bad))
+        self.assertTrue(any("skin_duplicate_draw_key" in e for e in errs))
+        # Empty file is a valid zero-draw receipt.
+        rows, errs = parse(b"")
+        self.assertEqual(rows, [])
+        self.assertEqual(errs, [])
+
+
+    # ---- N6 M3: --hands mode ----
+
+    def hands_projection(self) -> np.ndarray:
+        """Valid HUD handsProjection: [12],[13],[15] zero, [14] = -0.005,
+        perspective axis [3],[7],[11] = (0,0,1) unit, differs from world VP."""
+        m = np.eye(4, dtype=np.float32)
+        m[0, 0] = 2.0
+        m[1, 1] = 2.5
+        m[2, 2] = 1.0002
+        m[2, 3] = 1.0      # flat index 11
+        m[3, 2] = -0.005   # flat index 14
+        m[3, 3] = 0.0      # flat index 15 must be zero
+        return m
+
+    def hands_rows_for(self, play: int, gen: int = 7,
+                       stale_history: bool = False,
+                       history_plays: tuple[int, ...] = (2,),
+                       drop_history: bool = False,
+                       move_palette: bool = True,
+                       pair_lifetime: int = 500,
+                       slot2_lifetime: int | None = None,
+                       history_slots: tuple[int, ...] = (1, 2)) -> list[list[int]]:
+        """Two .hands rows (arm slots 1 and 2) sharing the pair lifetime.
+        At the sampled history plays (default play 2, adjacent to sampled
+        play 1) the slots in history_slots carry history=1 with previous
+        equal to play 1's world and palette and a numerically moved palette
+        (moving joints)."""
+        rows = []
+        for i in (0, 1):
+            slot = i + 1
+            lifetime = pair_lifetime if slot2_lifetime is None or slot == 1 \
+                else slot2_lifetime
+            world = np.eye(4, dtype=np.float32)
+            prev = np.eye(4, dtype=np.float32)
+            palette = (np.arange(4 * 12, dtype=np.float32) * 0.01 + 2.0)
+            prev_palette = palette.copy()
+            history = 0
+            if play in history_plays and slot in history_slots and not drop_history:
+                history = 1
+                world[3, 0] = 1.0 + slot  # moved since play 1
+                if stale_history:
+                    prev = world.copy()
+                    prev_palette = palette + 1.0
+                elif move_palette:
+                    palette = palette + 0.5
+            words = [i, slot, lifetime, 0xAAAA + i, 0x1111, i,
+                     0xBEEF + i, 0, 0, 6, 8, 3, 4, history, gen]
+            for mat in (world, prev):
+                words += [struct.unpack("<I", struct.pack("<f", float(x)))[0]
+                          for x in mat.ravel()]
+            for pal in (palette, prev_palette):
+                words += [struct.unpack("<I", struct.pack("<f", float(x)))[0]
+                          for x in pal.ravel()]
+            rows.append(words)
+        return rows
+
+    # LEVELHANDS log lines for the given rows, optionally with a corrupted key digest.
+    def hands_log_lines(self, dev: int, rows: list[list[int]], issue: bool,
+                        proj: np.ndarray | None = None,
+                        corrupt_key_digest: bool = False) -> list[str]:
+        tuples = [tuple(r) for r in rows]
+        selected = len(tuples)
+        history = sum(1 for r in tuples if r[13] == 1)
+        digest = level_live.fnv1a64_words(tuples)
+        kdigest = level_live.skin_key_digest(tuples)
+        if corrupt_key_digest:
+            kdigest = f"{int(kdigest, 16) ^ 1:016x}"
+        words = " ".join(mat_to_hex_words(proj if proj is not None
+                                          else self.hands_projection()))
+        lines = [f"LEVELHANDS {dev} main {selected} {history} {digest} {kdigest} {words}"]
+        if issue:
+            lines.append(f"LEVELHANDSISSUE {dev} main {selected} {kdigest} {words}")
+        return lines
+
+    def add_hands_pixel(self, dump_root: Path, play: int, view: str,
+                        ordinal: int = 0, alpha: int = 255,
+                        depth: float = 0.01) -> None:
+        """Add one 0xe0000000 hands pixel at (0, 3) to an existing sample."""
+        d = dump_root / f"f{play}"
+        w = 4
+        id_arr = np.frombuffer((d / f"{view}.id.raw").read_bytes(),
+                               dtype="<u4").reshape(4, w).copy()
+        color_arr = np.frombuffer((d / f"{view}.color.raw").read_bytes(),
+                                  dtype="<u4").reshape(4, w).copy()
+        depth_arr = np.frombuffer((d / f"{view}.depth.raw").read_bytes(),
+                                  dtype="<f4").reshape(4, w).copy()
+        id_arr[0, 3] = np.uint32(0xE0000000 | ordinal)
+        color_arr[0, 3] = np.uint32(3 | (4 << 8) | (5 << 16) | (alpha << 24))
+        depth_arr[0, 3] = np.float32(depth)
+        (d / f"{view}.id.raw").write_bytes(id_arr.tobytes())
+        (d / f"{view}.color.raw").write_bytes(color_arr.tobytes())
+        (d / f"{view}.depth.raw").write_bytes(depth_arr.tobytes())
+
+    def build_hands_pair(self, root: Path, sampled: tuple[int, ...] = (1, 2),
+                         no_hands_pixels: bool = False,
+                         hands_ordinal: int = 0, hands_alpha: int = 255,
+                         hands_depth: float = 0.01,
+                         corrupt_key_digest: bool = False,
+                         stale_history: bool = False, drop_history: bool = False,
+                         move_palette: bool = True,
+                         slot2_lifetime: int | None = None,
+                         history_slots: tuple[int, ...] = (1, 2),
+                         neg_zero_proj: bool = False,
+                         bad_proj: str | None = None) -> tuple[Path, Path, Path, Path]:
+        """Skin pair plus ordered main-only LEVELHANDS rows in both logs,
+        LEVELHANDSISSUE rows in the control, main.hands receipts in the
+        sampled main views of both dumps, and one 0xe0000000 hands pixel
+        per sampled main view."""
+        log, dump, olog, odump = self.build_skin_pair(
+            root, sampled=sampled, stale_history=stale_history,
+            drop_history=drop_history, move_palette=move_palette)
+        for lg, dm, issue in ((log, dump, False), (olog, odump, True)):
+            lines = lg.read_text(encoding="utf-8").splitlines()
+            hands_rows: dict[int, list[list[int]]] = {}
+            for dev, view, _, _ in view_rows_from_log(lg):
+                if view != "main":
+                    continue
+                play = dev - 100
+                rows = self.hands_rows_for(play, stale_history=stale_history,
+                                           drop_history=drop_history,
+                                           move_palette=move_palette,
+                                           slot2_lifetime=slot2_lifetime,
+                                           history_slots=history_slots)
+                hands_rows[dev] = rows
+                if play in sampled:
+                    (dm / f"f{play}" / "main.hands").write_bytes(self.skin_bytes(rows))
+            proj = self.hands_projection()
+            if neg_zero_proj:
+                # Indices [12],[13],[15] as IEEE -0.0 (0x80000000): still
+                # numerically zero, accepted by the portable checks.
+                proj = proj.copy()
+                proj[3, 0] = -0.0
+                proj[3, 1] = -0.0
+                proj[3, 3] = -0.0
+            if bad_proj == "z":
+                proj = proj.copy()
+                proj[3, 2] = -0.006
+            elif bad_proj == "world_vp":
+                proj = vp_for(1)
+            extra = []
+            for dev, view, _, _ in view_rows_from_log(lg):
+                if view == "main":
+                    extra.extend(self.hands_log_lines(
+                        dev, hands_rows[dev], issue, proj=proj,
+                        corrupt_key_digest=corrupt_key_digest))
+            lg.write_text("\n".join(lines + extra) + "\n", encoding="utf-8")
+        for dm in (dump, odump):
+            for play in sampled:
+                if not no_hands_pixels:
+                    self.add_hands_pixel(dm, play, "main", ordinal=hands_ordinal,
+                                         alpha=hands_alpha, depth=hands_depth)
+        return log, dump, olog, odump
+
+    # Runs a hands pair; returns (code, report).
+    def run_hands(self, root, log, dump, olog, odump, *extra, frames="1,2"):
+        out = root / "rh.json"
+        return self.run_cli_json("--log", str(log), "--dump", str(dump),
+                                 "--other-log", str(olog), "--other-dump", str(odump),
+                                 "--frames", frames, "--last", "4",
+                                 "--output", str(out), "--hands", *extra)
+
+    # A correct hands pair passes; five hands rows and no issues are reported.
+    def test_hands_positive(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            log, dump, olog, odump = self.build_hands_pair(root)
+            rc, report = self.run_hands(root, log, dump, olog, odump)
+            self.assertEqual(rc, 0, report["errors"])
+            self.assertTrue(report["hands"] and report["skin"] and report["rigid"])
+            self.assertEqual(len(report["primary"]["hands_rows"]), 5)
+            self.assertEqual(len(report["primary"]["hands_issues"]), 0)
+            self.assertEqual(len(report["other"]["hands_issues"]), 5)
+            self.assertEqual(report["hands_streams"]["primary"]["total_selected"], 10)
+            self.assertEqual(report["hands_streams"]["primary"]["total_history"], 2)
+            play1 = next(s for s in report["samples"] if s["play"] == 1)
+            hands = play1["views"]["main"]["hands"]
+            self.assertEqual(hands["draws"], 2)
+            self.assertEqual(hands["history"], 0)
+            self.assertEqual(hands["slots"], [1, 2])
+            self.assertEqual(hands["digest"], hands["recomputed"])
+            self.assertEqual(hands["key_digest"], hands["recomputed_key"])
+            self.assertEqual(play1["views"]["main"]["hands_foreground_pixels"], 1)
+            self.assertNotIn("hands", play1["views"].get("pip", {}))
+            play2 = next(s for s in report["samples"] if s["play"] == 2)
+            self.assertEqual(play2["views"]["main"]["hands"]["history"], 2)
+
+    # --hands without a pair exits 2.
+    def test_hands_requires_pair(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            log, dump, _, _ = self.build_hands_pair(root)
+            rc = self.run_cli("--log", str(log), "--dump", str(dump),
+                              "--frames", "1,2", "--hands")
+            self.assertEqual(rc, 2)
+
+    # Hands without its LEVELSKIN rows fails with levelskin_missing (hands implies skin).
+    def test_hands_implies_skin_and_gates(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            log, dump, olog, odump = self.build_hands_pair(root)
+            # Strip the LEVELSKIN rows: --hands implies --skin, so the skin
+            # gate must fire too.
+            for p in (log, olog):
+                p.write_text("\n".join(
+                    l for l in p.read_text().splitlines()
+                    if not l.startswith("LEVELSKIN ")) + "\n", encoding="utf-8")
+            rc, report = self.run_hands(root, log, dump, olog, odump)
+            self.assertEqual(rc, 1)
+            self.assertTrue(report["hands"] and report["skin"])
+            self.assertTrue(any("levelskin_missing" in e for e in report["errors"]))
+
+    # Removing one LEVELHANDS row fails with levelhands_missing.
+    def test_hands_missing_row_fails(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            log, dump, olog, odump = self.build_hands_pair(root)
+            lines = log.read_text().splitlines()
+            victim = next(l for l in lines if l.startswith("LEVELHANDS "))
+            log.write_text("\n".join(l for l in lines if l != victim) + "\n")
+            rc, report = self.run_hands(root, log, dump, olog, odump)
+            self.assertEqual(rc, 1)
+            self.assertTrue(any("levelhands_missing" in e for e in report["errors"]))
+
+    # A LEVELHANDS row for the pip view fails as malformed (main only).
+    def test_hands_pip_row_fails(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            log, dump, olog, odump = self.build_hands_pair(root)
+            h = next(l for l in log.read_text().splitlines()
+                     if l.startswith("LEVELHANDS "))
+            parts = h.split()
+            pip_row = " ".join([parts[0], parts[1], "pip"] + parts[3:])
+            log.write_text(log.read_text() + pip_row + "\n")
+            rc, report = self.run_hands(root, log, dump, olog, odump)
+            self.assertEqual(rc, 1)
+            self.assertTrue(any("malformed_levelhands_line" in e
+                                for e in report["errors"]))
+
+    # A LEVELHANDSISSUE row in the native log fails levelhandsissue_not_allowed_in_native.
+    def test_handsissue_in_native_fails(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            log, dump, olog, odump = self.build_hands_pair(root)
+            h = next(l for l in log.read_text().splitlines()
+                     if l.startswith("LEVELHANDS "))
+            parts = h.split()
+            issue = " ".join(["LEVELHANDSISSUE", parts[1], "main", parts[3],
+                              parts[6]] + parts[7:])
+            log.write_text(log.read_text() + issue + "\n")
+            rc, report = self.run_hands(root, log, dump, olog, odump)
+            self.assertEqual(rc, 1)
+            self.assertTrue(any("levelhandsissue_not_allowed_in_native" in e
+                                for e in report["errors"]))
+
+    # A hands-issue row changed in the control fails with levelhandsissue_mismatch.
+    def test_handsissue_mismatch_fails(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            log, dump, olog, odump = self.build_hands_pair(root)
+            lines = olog.read_text().splitlines()
+            for i, l in enumerate(lines):
+                if l.startswith("LEVELHANDSISSUE "):
+                    parts = l.split()
+                    parts[4] = "0" if parts[4] != "0" else "1"
+                    lines[i] = " ".join(parts)
+                    break
+            olog.write_text("\n".join(lines) + "\n")
+            rc, report = self.run_hands(root, log, dump, olog, odump)
+            self.assertEqual(rc, 1)
+            self.assertTrue(any("levelhandsissue_mismatch" in e
+                                for e in report["errors"]))
+
+    def test_hands_corrupted_key_digest_agrees_both_sides_fails(self):
+        """Both logs carry the same wrong keyDigest (pair compare passes),
+        but the internally recomputed key digest from main.hands must fail."""
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            log, dump, olog, odump = self.build_hands_pair(root,
+                                                           corrupt_key_digest=True)
+            rc, report = self.run_hands(root, log, dump, olog, odump)
+            self.assertEqual(rc, 1)
+            self.assertTrue(any("levelhands_key_digest_mismatch" in e
+                                for e in report["errors"]))
+            self.assertFalse(any("levelhands_pair_mismatch" in e
+                                 for e in report["errors"]))
+            self.assertFalse(any("pair_hands_bytes_mismatch" in e
+                                 for e in report["errors"]))
+
+    def test_hands_stale_history_agrees_both_sides_fails(self):
+        """Stale history written identically into both runs: the byte-exact
+        pair compare and recomputed digests agree, but the adjacent-frame
+        hands history proof must reject it on internally recomputed data."""
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            log, dump, olog, odump = self.build_hands_pair(root, stale_history=True)
+            rc, report = self.run_hands(root, log, dump, olog, odump)
+            self.assertEqual(rc, 1)
+            self.assertTrue(any("hands_history_without_adjacent_proof" in e
+                                for e in report["errors"]))
+            self.assertFalse(any("pair_hands_bytes_mismatch" in e
+                                 for e in report["errors"]))
+            self.assertFalse(any("levelhands_digest_mismatch" in e
+                                 for e in report["errors"]))
+            self.assertFalse(any("levelhands_pair_mismatch" in e
+                                 for e in report["errors"]))
+
+    # A persistent hands key losing its history row fails hands_history_missing_for_persistent_key.
+    def test_hands_dropped_history_on_persistent_key_fails(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            log, dump, olog, odump = self.build_hands_pair(root, drop_history=True)
+            rc, report = self.run_hands(root, log, dump, olog, odump)
+            self.assertEqual(rc, 1)
+            self.assertTrue(any("hands_history_missing_for_persistent_key" in e
+                                for e in report["errors"]))
+
+    def test_hands_bad_projection_agrees_both_sides_fails(self):
+        """A wrong handsProjection written identically into both logs (pair
+        compare passes) must still fail the portable projection checks."""
+        for bad, code in (("z", "levelhands_projection_z_not_minus_0_005"),
+                          ("world_vp", "levelhands_projection_equals_world_vp")):
+            with tempfile.TemporaryDirectory() as td:
+                root = Path(td)
+                log, dump, olog, odump = self.build_hands_pair(root, bad_proj=bad)
+                rc, report = self.run_hands(root, log, dump, olog, odump)
+                self.assertEqual(rc, 1)
+                self.assertTrue(any(code in e for e in report["errors"]),
+                                (bad, report["errors"]))
+                self.assertFalse(any("levelhands_pair_mismatch" in e
+                                     for e in report["errors"]))
+
+    def test_hands_pair_lifetime_mismatch_fails(self):
+        """Slot 2 carrying a different lifetime than slot 1 in the same view
+        (identically on both sides) violates the common pair lifetime."""
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            log, dump, olog, odump = self.build_hands_pair(root, slot2_lifetime=999)
+            rc, report = self.run_hands(root, log, dump, olog, odump)
+            self.assertEqual(rc, 1)
+            self.assertTrue(any("hands_pair_lifetime_mismatch" in e
+                                for e in report["errors"]))
+            self.assertFalse(any("pair_hands_bytes_mismatch" in e
+                                 for e in report["errors"]))
+
+    # LEVELHANDS/LEVELHANDSISSUE error lines fail even without --hands.
+    def test_hands_error_lines_fail_without_flag(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            log, dump = build_run(root, "native", range(0, 2), (0,))
+            log.write_text(log.read_text() + "LEVELHANDS error boom\n"
+                           + "LEVELHANDSISSUE error boom\n")
+            rc = self.run_cli("--log", str(log), "--dump", str(dump), "--frames", "0")
+            self.assertEqual(rc, 1)
+
+    # A main.hands file in a skin (non-hands) run fails with extra_sample_files.
+    def test_hands_file_extra_without_flag_fails(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            log, dump, olog, odump = self.build_skin_pair(root)
+            (dump / "f1" / "main.hands").write_bytes(b"")
+            rc, report = self.run_skin(root, log, dump, olog, odump)
+            self.assertEqual(rc, 1)
+            self.assertTrue(any("extra_sample_files" in e for e in report["errors"]))
+
+    # A missing hands receipt/sample fails with missing_sample_files.
+    def test_hands_missing_receipt_fails(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            log, dump, olog, odump = self.build_hands_pair(root)
+            (dump / "f1" / "main.hands").unlink()
+            rc, report = self.run_hands(root, log, dump, olog, odump)
+            self.assertEqual(rc, 1)
+            self.assertTrue(any("missing_sample_files" in e for e in report["errors"]))
+
+    # One flipped byte in the control hands file fails pair_hands_bytes_mismatch.
+    def test_hands_pair_bytes_mismatch_fails(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            log, dump, olog, odump = self.build_hands_pair(root)
+            data = bytearray((odump / "f1" / "main.hands").read_bytes())
+            data[0] ^= 0xFF
+            (odump / "f1" / "main.hands").write_bytes(bytes(data))
+            rc, report = self.run_hands(root, log, dump, olog, odump)
+            self.assertEqual(rc, 1)
+            self.assertTrue(any("pair_hands_bytes_mismatch" in e
+                                for e in report["errors"]))
+
+    # A hands ordinal of 5 (past the issued draws) fails hands_id_ordinal_out_of_range.
+    def test_hands_id_ordinal_out_of_range_fails(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            log, dump, olog, odump = self.build_hands_pair(root, hands_ordinal=5)
+            rc, report = self.run_hands(root, log, dump, olog, odump)
+            self.assertEqual(rc, 1)
+            self.assertTrue(any("hands_id_ordinal_out_of_range" in e
+                                for e in report["errors"]))
+
+    # Hands alpha of 128 fails with hands_alpha_not_255.
+    def test_hands_alpha_not_255_fails(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            log, dump, olog, odump = self.build_hands_pair(root, hands_alpha=128)
+            rc, report = self.run_hands(root, log, dump, olog, odump)
+            self.assertEqual(rc, 1)
+            self.assertTrue(any("hands_alpha_not_255" in e for e in report["errors"]))
+
+    def test_hands_depth_out_of_range_fails(self):
+        """Hands pixels render at rmNear: depth must be in [0, 0.02]."""
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            log, dump, olog, odump = self.build_hands_pair(root, hands_depth=0.5)
+            rc, report = self.run_hands(root, log, dump, olog, odump)
+            self.assertEqual(rc, 1)
+            self.assertTrue(any("hands_depth_out_of_range" in e
+                                for e in report["errors"]))
+
+    # A hands id in the pip view fails with hands_id_in_non_main_view.
+    def test_hands_id_in_pip_fails(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            log, dump, olog, odump = self.build_hands_pair(root)
+            for dm in (dump, odump):
+                self.add_hands_pixel(dm, 1, "pip")
+            rc, report = self.run_hands(root, log, dump, olog, odump)
+            self.assertEqual(rc, 1)
+            self.assertTrue(any("hands_id_in_non_main_view" in e
+                                for e in report["errors"]))
+
+    # A hands pair with no hands foreground anywhere fails no_hands_foreground_across_run.
+    def test_hands_no_foreground_fails(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            log, dump, olog, odump = self.build_hands_pair(root, no_hands_pixels=True)
+            rc, report = self.run_hands(root, log, dump, olog, odump)
+            self.assertEqual(rc, 1)
+            self.assertTrue(any("no_hands_foreground_across_run" in e
+                                for e in report["errors"]))
+
+    def test_hands_world_only_motion_not_moving_fails(self):
+        """history=1 with world-only motion on both slots (self-consistent
+        files and hashes): no moving joint per slot across the run."""
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            log, dump, olog, odump = self.build_hands_pair(root, move_palette=False)
+            rc, report = self.run_hands(root, log, dump, olog, odump)
+            self.assertEqual(rc, 1)
+            self.assertTrue(any("no_moving_hands_slot1_across_run" in e
+                                for e in report["errors"]))
+            self.assertTrue(any("no_moving_hands_slot2_across_run" in e
+                                for e in report["errors"]))
+            self.assertFalse(any("pair_hands_bytes_mismatch" in e
+                                 for e in report["errors"]))
+            self.assertFalse(any("hands_history_without_adjacent_proof" in e
+                                 for e in report["errors"]))
+
+    # An over-limit hands selected count is rejected before the file is decoded.
+    def test_hands_selected_over_limit_rejected_before_decode(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            log, dump, olog, odump = self.build_hands_pair(root)
+            for p in (log, olog):
+                lines = p.read_text().splitlines()
+                for i, l in enumerate(lines):
+                    parts = l.split()
+                    if parts[:1] == ["LEVELHANDS"] and parts[1] == "101":
+                        parts[3] = "5000"
+                        lines[i] = " ".join(parts)
+                p.write_text("\n".join(lines) + "\n")
+            for dm in (dump, odump):
+                (dm / "f1" / "main.hands").write_bytes(b"\x01\x02\x03")
+            rc, report = self.run_hands(root, log, dump, olog, odump)
+            self.assertEqual(rc, 1)
+            self.assertTrue(any("levelhands_selected_over_limit" in e
+                                for e in report["errors"]))
+            self.assertTrue(any("levelhands_selected_exceeds_limit" in e
+                                for e in report["errors"]))
+            # The unaligned garbage receipt was never decoded.
+            self.assertFalse(any("skin_size_not_word_aligned" in e
+                                 for e in report["errors"]))
+
+    # The hands projection is unit-exact and each broken invariant is named.
+    def test_hands_projection_checks_unit(self):
+        proj = self.hands_projection()
+        bits = tuple(mat_to_hex_words(proj))
+        f32 = level_live.hex_words_to_f32(list(bits))
+        self.assertEqual(level_live.hands_projection_problems(bits, f32, tuple(mat_to_hex_words(vp_for(1)))), [])
+        # [14] out of tolerance.
+        bad = proj.copy()
+        bad[3, 2] = -0.006
+        bbits = tuple(mat_to_hex_words(bad))
+        self.assertIn("projection_z_not_minus_0_005",
+                      level_live.hands_projection_problems(bbits, level_live.hex_words_to_f32(list(bbits)), tuple(mat_to_hex_words(vp_for(1)))))
+        # Axis not unit.
+        bad = proj.copy()
+        bad[2, 3] = 2.0
+        bbits = tuple(mat_to_hex_words(bad))
+        self.assertIn("projection_axis_not_unit",
+                      level_live.hands_projection_problems(bbits, level_live.hex_words_to_f32(list(bbits)), tuple(mat_to_hex_words(vp_for(1)))))
+        # Nonzero [15].
+        bad = proj.copy()
+        bad[3, 3] = 1.0
+        bbits = tuple(mat_to_hex_words(bad))
+        self.assertIn("projection_row3_not_zero",
+                      level_live.hands_projection_problems(bbits, level_live.hex_words_to_f32(list(bbits)), tuple(mat_to_hex_words(vp_for(1)))))
+        # NaN word.
+        bbits = list(bits)
+        bbits[0] = "7fc00000"
+        self.assertIn("nonfinite_projection",
+                      level_live.hands_projection_problems(tuple(bbits), level_live.hex_words_to_f32(bbits), tuple(mat_to_hex_words(vp_for(1)))))
+
+
+    def test_hands_negative_zero_projection_agrees_passes(self):
+        """Indices [12],[13],[15] as IEEE -0.0 (0x80000000) on BOTH sides are
+        numerically zero and accepted; the pair/issue compare is bitwise, so
+        identical signed zeros agree."""
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            log, dump, olog, odump = self.build_hands_pair(root, neg_zero_proj=True)
+            # Sanity: the logs really carry the negative-zero words.
+            self.assertIn("80000000", next(
+                l for l in log.read_text().splitlines()
+                if l.startswith("LEVELHANDS ")))
+            rc, report = self.run_hands(root, log, dump, olog, odump)
+            self.assertEqual(rc, 0, report["errors"])
+            self.assertFalse(any("projection_row3_not_zero" in e
+                                 for e in report["errors"]))
+            self.assertFalse(any("levelhands_pair_mismatch" in e
+                                 for e in report["errors"]))
+
+    def test_hands_signed_zero_disagreement_across_pair_fails(self):
+        """Primary carries +0.0 (0x00000000) at index [12] while the control
+        carries -0.0 (0x80000000): both are numerically zero for the portable
+        checks, but the exact bitwise pair equality must reject the sign
+        disagreement."""
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            log, dump, olog, odump = self.build_hands_pair(root, neg_zero_proj=True)
+            lines = log.read_text().splitlines()
+            out = []
+            for l in lines:
+                parts = l.split()
+                if parts[:1] in (["LEVELHANDS"], ["LEVELHANDSISSUE"]):
+                    # Flip every 0x80000000 projection word back to +0.0.
+                    start = 7 if parts[0] == "LEVELHANDS" else 5
+                    parts[start:] = ["00000000" if w == "80000000" else w
+                                     for w in parts[start:]]
+                    l = " ".join(parts)
+                out.append(l)
+            log.write_text("\n".join(out) + "\n")
+            rc, report = self.run_hands(root, log, dump, olog, odump)
+            self.assertEqual(rc, 1)
+            self.assertTrue(any("levelhands_pair_mismatch" in e
+                                for e in report["errors"]))
+            # The portable projection checks themselves accept both signs.
+            self.assertFalse(any("projection_row3_not_zero" in e
+                                 for e in report["errors"]))
+
+    def test_hands_adjacent_proof_requires_both_slots(self):
+        """History=1 on slot 1 only at the adjacent history play: the
+        adjacent-frame proof must cover BOTH arm slots across the run."""
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            log, dump, olog, odump = self.build_hands_pair(root,
+                                                           history_slots=(1,))
+            rc, report = self.run_hands(root, log, dump, olog, odump)
+            self.assertEqual(rc, 1)
+            self.assertTrue(any("no_adjacent_hands_proof_slot2_across_run" in e
+                                for e in report["errors"]))
+            self.assertFalse(any("no_adjacent_hands_proof_slot1_across_run" in e
+                                 for e in report["errors"]))
 
 
 if __name__ == "__main__":

@@ -1,3 +1,6 @@
+// Needs R5 Vulkan headers or sources (side.h); empty on a tree without them. Gate by claude-sonnet-5-6.
+#include "side.h"
+#if R5T_VULKAN
 #include "mini_test.h"
 
 #include "../ogsr_engine/Include/vk_rigid.h"
@@ -656,3 +659,4 @@ TEST(VkRigid, DrawLimitFailsBeforeGrowingWithoutBound)
     CHECK(col.finish(h, false, out, c) != nullptr);
     CHECK(out.draws.empty());
 }
+#endif

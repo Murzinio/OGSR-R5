@@ -1,3 +1,6 @@
+// Needs R5 Vulkan headers or sources (side.h); empty on a tree without them. Gate by claude-sonnet-5-6.
+#include "side.h"
+#if R5T_VULKAN
 // Forward pass constants and fixture: eye, fog plane and flag words, plus coverage and fault detection of the offscreen expectation.
 #include "mini_test.h"
 #include "test_env.h"
@@ -83,3 +86,4 @@ TEST(VkForward, FixtureCoversEveryKindAndItsFaults)
         CHECK(differ >= t.minControlPixels);
     }
 }
+#endif

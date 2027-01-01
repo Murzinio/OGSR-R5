@@ -1,3 +1,6 @@
+// Needs R5 Vulkan headers or sources (side.h); empty on a tree without them. Gate by claude-sonnet-5-6.
+#include "side.h"
+#if R5T_VULKAN
 // -immersion_reference seeds take the fixed-clock time, not the device frame.
 // Same time gives the same seed on any frame; call sites are read from the tree below.
 #include "mini_test.h"
@@ -106,3 +109,4 @@ TEST(ReferenceSeed, WorkerJobAndRayTestGuardsArePresent) // Each guard line (bul
         CHECK_EQ(found, 1);
     }
 }
+#endif

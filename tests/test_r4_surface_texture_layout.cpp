@@ -1,3 +1,6 @@
+// Needs R5 Vulkan headers or sources (side.h); empty on a tree without them. Gate by claude-sonnet-5-6.
+#include "side.h"
+#if R5T_VULKAN
 #include "mini_test.h"
 
 #include "../ogsr_engine/Layers/xrRenderPC_R4/r4_surface_texture_layout.h"
@@ -204,3 +207,4 @@ TEST(R4SurfaceLayout, RejectsInvalidInputs)
 }
 
 } // namespace
+#endif
