@@ -8,7 +8,7 @@ Rows 2, 6b and 6c, the status text and the decisions table updated by mistral-5-
 
 Author — GPT-6.2 Sol (Codex) · AI-Model: gpt-6.2-sol · Branch publication refresh. Step 6 coordination recorded by GPT-6.3 Astra (Codex) from Tech Lead decisions.
 
-**Status, 31 December 2026.** The owner approved the migration. Steps 2, 3 and 5 are done and pushed. GitHub Actions is enabled on both renderer branches. The owner dropped step 4 as a separate step. All five engine comment batches are published through DX12 `744033b953fa9f7814867f3503378d6342826d47` and Vulkan `a7d19c6ea3d3755630640a9de61cbc7b7cfc0ec8`. This records publication, with remaining 6b validation and signoff tracked separately. Step 6c replacements and checks are underway. Step 7 remains with the Tech Lead. See [Progress](#progress) and [Decisions](#decisions).
+**Closed on 1 January 2027.** Every step is done. Both renderers live here on original OGSR `49d57a775`, and the owner played both and found that they match the old repository. The builds the owner played are published as [R5 DX12](https://github.com/Murzinio/OGSR-R5/releases/tag/r5-dx12-20261231) and [R5 Vulkan](https://github.com/Murzinio/OGSR-R5/releases/tag/r5-vulkan-20261231). This page is now a record. Current plans are in the [roadmap](https://github.com/Murzinio/OGSR-R5/blob/main/docs/ROADMAP.md). Closing text by Claude Opus 5.6 (claude-opus-5-6, Claude Code).
 
 ## Goal
 
@@ -56,15 +56,15 @@ If one track finishes first, it does not start its next phase (DX12 N9, Vulkan N
 
 | Step | State |
 |---|---|
-| 1. Freeze | Tags `r5-dx12-n8-freeze-20261231` (`8dcacd865`) and `r5-vulkan-n7-freeze-20261231` (`0d2cff9f8`) pushed. Bundle of all refs restored and verified in cold storage (same refs, connectivity clean, both tags checked out without differences, SHA-256 beside the bundle); uncommitted work of all worktrees saved beside it. The evidence archive copy to cold storage is running; the step closes when it reports all done with no failures |
+| 1. Freeze | Tags `r5-dx12-n8-freeze-20261231` (`8dcacd865`) and `r5-vulkan-n7-freeze-20261231` (`0d2cff9f8`) pushed. Bundle of all refs restored and verified in cold storage (same refs, connectivity clean, both tags checked out without differences, SHA-256 beside the bundle); uncommitted work of all worktrees saved beside it. The evidence archive copy to cold storage finished on 1 January 2027. Every folder with files of its own was copied and verified. Four on the list had none: three were empty and one only links into the archive |
 | 2. Create the repository | Done. [https://github.com/Murzinio/OGSR-R5](https://github.com/Murzinio/OGSR-R5). Issues on, Actions on — enabled 31 December 2026; documentation-only pushes skip the engine build (CI commits `1588944a3` on `dx12-n7-interactive`, `5267bbbc1` on `vulkan-native`) |
 | 3. Remove the unrelated features | Done and pushed: `r5-strip` `0cdcf05db`, `vulkan-native` `569bde42c`, `dx12-n7-interactive` `ab56bf99b` (pushed by commit ID, verified by ls-remote). Known limit on both: OGSR's own 3D scopes have no native colour drawing |
 | 4. Re-test each renderer | Dropped as a separate step by the owner. A short check per renderer replaces it after step 3 and after the OGSR update: build, CPU tests, one Cordon run against R4, reload, Options, clean exit. The replay routes and HDR preparation are kept for after the migration; new references at 1920x1080 and the DX12 HDR check move to the first full test after the migration |
 | 5. Update to current OGSR | Done and pushed by the Tech Lead on 31 December. Pins: `r5-strip` `20724de0f`, `dx12-n7-interactive` `a91eec107`, `vulkan-native` `eafde91ab`, all on OGSR `49d57a775` (remote tips verified by ls-remote). Builds and CPU suites pass (6/6 common, 1279/1279 DX12, 1519/1519 Vulkan); the short Cordon check passed per renderer (matched view and R4 runs, one reload and one Options change, clean exit). The three review findings — LOD join on both branches, Vulkan shadow bounds, Vulkan UI alpha — are corrected. Limitations: mean frame difference to R4 0.025-0.05 of 255, no claim of identical output; native 3DSS colour not drawn on either renderer |
-| 6b. Document the code | Engine, tests and tools comment batches completed locally on both step5 branches; one requested Opus review completed and all findings corrected locally. Some files held from batches. Final publication and credits on main pending; no signoff claimed. |
-| 6c. Clean up the existing documentation | Replacements and evidence transfer underway on the common documentation branch. The branch handoffs and contributor pointers are prepared for publication. Original removal and signoff await verification. |
-| 7. Move the project setup | Not started |
-| 8. Close the old location | Not started |
+| 6b. Document the code | Done. Engine, tests and tools on both branches, `33a51cd47` (DX12) and `66a2d7097` (Vulkan). One Claude Opus 5.6 review, all 55 findings corrected. A comparison without comments found no code changes, and both builds are green |
+| 6c. Clean up the existing documentation | Done. The common pages, the code index and the credits are on `main` (`2db64b41b`). Replaced pages were removed from the branches and stay readable at the freeze tags |
+| 7. Move the project setup | Done. CI, the [progress page](https://murzinio.github.io/OGSR-R5/), issues #1 and #2, README and agent files. Not moved: the Google Drive uploader, which needs its secrets set up again |
+| 8. Close the old location | Done. The old renderer branches and progress pages say that the work moved here. Nothing was deleted. Pull request #17 in the old repository is still open on purpose: closing it deletes its Google Drive folder with the old preview kits, so the owner decides |
 
 ## Starting point
 
@@ -297,6 +297,7 @@ Not an action for now. Check it at each phase close and record the numbers here.
 |---|---|---|---|
 | 23 December 2026 | DX12 `d1c6ee9f0`, Vulkan `dc6aa230d` | 96 (55 of them files added separately on both sides) | 78 identical, 1 different (`level_view.h`, comments only), 7 only on Vulkan, 13 only on DX12 |
 | 31 December 2026 | DX12 `cfda15cf5`, Vulkan `42ea14b84` (cycle 2, not closed; local record, not published) | 235 (158 of them files added separately on both sides) | 40 identical, 44 different, 17 only on Vulkan, 33 only on DX12 |
+| 1 January 2027, migration closed | DX12 `33a51cd47`, Vulkan `66a2d7097` | 268 (166 of them files added separately on both sides, 1 changed on one side and deleted on the other) | 38 identical, 45 different, 18 only on Vulkan, 28 only on DX12 |
 
 The portable data formats are nearly aligned, because Vulkan V1 imported them from DX12. The drift is mostly in how each branch is wired into the engine. DX12's uncommitted N8 M2 work is not counted and will add to it.
 
@@ -367,9 +368,11 @@ With step 4 dropped as a separate step, the switch to 1920x1080 and the new refe
 | Step 6c removal list | 114 ARCHIVE and 42 MERGE approved at the published tips; proposed leans accepted with the overrides recorded in [6c](#6c-clean-up-the-existing-documentation); replacements written and verified first, no deletions until checked, no signoff yet | 31 December 2026 |
 | Missing evidence objects | Linked as a verified public old-repository object or recorded as "local record, not published"; no imports, no redirect stubs; `EVIDENCE.md` explains the freeze tag + path once | 31 December 2026 |
 | Main-docs base | main-docs work bases on origin/main `81de1561a2ec5637af4ebcc6d99289dce6dd8ea0`; the new docs/dashboard, workflows, `.github/README` and all other step 7 work stay with the lead; ROADMAP links the dashboard without repeating numbers | 31 December 2026 |
+| Closing check | Compared with the old repository and with OGSR `49d57a775` on 1 January 2027. Both frozen branches are fully contained. Finished work on side branches that is not here: the Gunslinger commits on `n8-ga-track` (see [Preparation](#preparation-allowed-now)) and `60354f49e` on `n8-ga-group3` (scope glass depth for Gunslinger). Everything else left behind is diagnostic builds, superseded drafts, the December R4 measuring tools and old dashboard copies. Changes to original OGSR files are renderer hooks, repeatable replays, the background test window and the fixes in the differences page. Leftovers in name only: the helper names listed after [What stays and what goes](#what-stays-and-what-goes), and old eyecup fields that are always zero | 1 January 2027 |
+| End of the migration | The owner played both builds and approved closing it | 1 January 2027 |
 
 ## Open decisions
 
 | Decision | Recommendation | Needed by |
 |---|---|---|
-| Order after the migration: combining or performance work first | Combine first | When the migration is done |
+| Order after the migration: combining or performance work first | Combine first | Now. Being discussed with the owner |

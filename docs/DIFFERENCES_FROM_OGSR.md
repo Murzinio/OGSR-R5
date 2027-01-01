@@ -50,6 +50,7 @@ R4 frozen draw cleanup documented by GPT-6.2 Sol (gpt-6.2-sol), 31 December 2026
 | Release upload with retries and checksum checks | Possible template for migration step 7 | `8c5bf3bf` |
 | Early second call of `init_reshade()` | Only frame generation needed it. OGSR's own call stays | `ebec46a7` |
 | Mouse buffer of 4096 entries | Only the frame pacer needed it. Back to OGSR's 64 | `ebec46a7` |
+| Unbinding old geometry shaders in R4 | `4dee1fdae` in the PiP repository. R4 can draw lamp glass with the geometry shader of a 3D scope while aiming. Seen with scope content only, so it stays there. Take it over if OGSR's own 3D scopes are worked on here | `4dee1fdae` |
 
 ## Known OGSR fault, not changed
 
