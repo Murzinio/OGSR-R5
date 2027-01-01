@@ -354,6 +354,16 @@ Span::Span(const char* category, const char* detail, Kind kind) noexcept
         strncpy_s(detail_, detail, _TRUNCATE);
     if (kind_ == Kind::Cause)
         ++causeDepth;
+#ifdef TRACY_ENABLE
+    if (TracyCIsConnected)
+    {
+        const auto source = ___tracy_alloc_srcloc_name(
+            0, __FILE__, sizeof(__FILE__) - 1, "Span", 4, category_, std::strlen(category_), 0);
+        zone_ = ___tracy_emit_zone_begin_alloc(source, 1);
+        if (detail_[0])
+            ___tracy_emit_zone_text(zone_, detail_, std::strlen(detail_));
+    }
+#endif
 }
 
 double Span::stop() noexcept
@@ -362,6 +372,9 @@ double Span::stop() noexcept
         return 0.0;
     open_ = false;
     const double ms = msSince(start_, now());
+#ifdef TRACY_ENABLE
+    ___tracy_emit_zone_end(zone_); // nothing when the zone never began
+#endif
     const State at = state();
     bool outermost = false;
     if (kind_ == Kind::Cause)

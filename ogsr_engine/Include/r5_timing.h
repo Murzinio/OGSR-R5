@@ -7,6 +7,10 @@
 
 #include <optional>
 
+#ifdef TRACY_ENABLE
+#include <tracy/TracyC.h>
+#endif
+
 namespace r5_timing
 {
 // Main thread, start of each engine frame.
@@ -33,6 +37,8 @@ enum class Kind
 };
 
 // Inclusive time of one scope. Scopes of 5 ms or more are logged on their own line.
+// In the Tracy build a connected profiler also gets each span as a CPU zone of the same name, so
+// spans of one thread have to end in the reverse order of their start.
 class Span
 {
 public:
@@ -49,6 +55,9 @@ private:
     long long start_;
     Kind kind_;
     bool open_;
+#ifdef TRACY_ENABLE
+    TracyCZoneCtx zone_{};
+#endif
 };
 
 // Consecutive phases of one function: next() ends the running one and starts the named one.

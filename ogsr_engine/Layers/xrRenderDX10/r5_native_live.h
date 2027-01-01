@@ -2147,8 +2147,7 @@ private:
                     return E_INVALIDARG;
             }
 #endif
-            if (activeTimers)
-                activeTimers->setView(list, static_cast<unsigned>(targetIndex));
+            const ViewScope viewScope(list, static_cast<unsigned>(targetIndex));
             const UINT64 viewStartBytes = counted && arena ? arena->usedBytes() : 0;
             failedCall_ = "recordView", hr = recordView(device, list, arena, view, slot, targetIndex, surface);
             if (FAILED(hr))

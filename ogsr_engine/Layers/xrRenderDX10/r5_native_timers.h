@@ -5,8 +5,9 @@
 // again, or after a drain. Which query means what is Include/r5_gpu_timer_slots.h.
 //
 // The recording code marks its passes with PassScope. Outside a timed frame that does nothing,
-// so a run without the switch records the same command lists as before. PassScope is also the
-// place for the PIX/Nsight markers and Tracy GPU zones of the same names.
+// so a run without the switch records the same command lists as before. Inside a timed frame
+// PassScope also writes a D3D12 event of the same name (PIX, Nsight Graphics), and in the Tracy
+// build a retired frame goes to Tracy as a GPU context of its own (r5_native_tracy.h).
 //
 // Author: Claude Sonnet 5.6 (claude-sonnet-5-6, Claude Code), 1 January 2027.
 
@@ -15,8 +16,21 @@
 #include <d3d12.h>
 #include <wrl/client.h>
 
+#include <cstring>
+
+#ifdef TRACY_ENABLE
+#include "r5_native_tracy.h"
+#endif
+
 namespace r5::native
 {
+// An event on the command list, which PIX and Nsight Graphics show. The old encoding that both
+// read without the PIX runtime: metadata 1 is a zero-terminated ANSI string.
+inline void beginEvent(ID3D12GraphicsCommandList* list, const char* name)
+{
+    list->BeginEvent(1, name, static_cast<UINT>(std::strlen(name) + 1));
+}
+
 class GpuTimers;
 // The timers of the frame being recorded; null outside a timed frame. Render thread only.
 inline GpuTimers* activeTimers = nullptr;
@@ -66,6 +80,9 @@ public:
         mapped_ = static_cast<const UINT64*>(mapped);
         frequency_ = frequency;
         sink_ = sink;
+#ifdef TRACY_ENABLE
+        tracy_gpu::announce(queue, frequency);
+#endif
         return S_OK;
     }
 
@@ -141,6 +158,9 @@ public:
         if (!current_)
             return;
         current_->publish();
+#ifdef TRACY_ENABLE
+        submitTime_[current_ - slots_] = tracy::Profiler::GetTime();
+#endif
         current_ = nullptr;
     }
     // The frame never ran; nothing of it is read. Does nothing after publish().
@@ -188,8 +208,14 @@ private:
             return;
         }
         r5_gpu::Result result;
-        if (slot.collect(mapped_ + slot.base(), frequency_, result) && sink_)
+        if (!slot.collect(mapped_ + slot.base(), frequency_, result))
+            return;
+        if (sink_)
             sink_(result);
+#ifdef TRACY_ENABLE
+        if (result.state == r5_gpu::State::ok)
+            tracy_gpu::emitFrame(slot, mapped_ + slot.base(), submitTime_[index]);
+#endif
     }
 
     Microsoft::WRL::ComPtr<ID3D12Device> device_;
@@ -200,6 +226,9 @@ private:
     Sink sink_ = nullptr;
     r5_gpu::Slot slots_[r5_gpu::kSlots];
     r5_gpu::Slot* current_ = nullptr;
+#ifdef TRACY_ENABLE
+    std::int64_t submitTime_[r5_gpu::kSlots]{};
+#endif
 };
 
 // The GPU time of what is recorded on `list` while this lives belongs to `pass`.
@@ -211,7 +240,10 @@ public:
         : list_(list), timers_(activeTimers)
     {
         if (timers_)
+        {
+            beginEvent(list_, r5_gpu::name(pass));
             timers_->push(list_, pass, batch);
+        }
     }
     ~PassScope() { end(); }
     PassScope(const PassScope&) = delete;
@@ -228,18 +260,46 @@ public:
         if (!timers_)
             return;
         timers_->pop(list_);
+        list_->EndEvent();
+        beginEvent(list_, r5_gpu::name(pass));
         timers_->push(list_, pass);
     }
     // Ends the pass before the scope does.
     void end()
     {
         if (timers_)
+        {
             timers_->pop(list_);
+            list_->EndEvent();
+        }
         timers_ = nullptr;
     }
 
 private:
     ID3D12GraphicsCommandList* list_;
     GpuTimers* timers_;
+};
+
+// The recording of one view: its time is the view's, and its passes sit under one event.
+class ViewScope
+{
+public:
+    ViewScope(ID3D12GraphicsCommandList* list, unsigned view) : list_(activeTimers ? list : nullptr)
+    {
+        if (!list_)
+            return;
+        activeTimers->setView(list_, view);
+        beginEvent(list_, view ? "view pip" : "view main");
+    }
+    ~ViewScope()
+    {
+        if (list_)
+            list_->EndEvent();
+    }
+    ViewScope(const ViewScope&) = delete;
+    ViewScope& operator=(const ViewScope&) = delete;
+
+private:
+    ID3D12GraphicsCommandList* list_;
 };
 } // namespace r5::native

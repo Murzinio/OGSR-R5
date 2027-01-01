@@ -134,6 +134,23 @@ public:
     unsigned base() const noexcept { return base_; }
     unsigned used() const noexcept { return used_; }
 
+    // The frame as runs of one pass, view and lamp batch, in recording order: what a timeline shows.
+    // `run(pass, view, batch, first, end)` gets the query numbers within the slot's block. Nested
+    // passes are cut out of the outer one, so the runs do not overlap. Valid from publish() to open().
+    template <class Run>
+    void forEachRun(Run&& run) const
+    {
+        for (unsigned first = 0; first + 1 < used_;)
+        {
+            unsigned end = first + 1;
+            while (end + 1 < used_ && marks_[end].pass == marks_[first].pass && marks_[end].view == marks_[first].view &&
+                marks_[end].batch == marks_[first].batch)
+                ++end;
+            run(marks_[first].pass, marks_[first].view, marks_[first].batch, first, end);
+            first = end;
+        }
+    }
+
     // Turns the retired values into a result; `ticks` is the slot's block of `used()` values.
     // The slot is then empty, so the same values are never read twice.
     bool collect(const std::uint64_t* ticks, std::uint64_t frequency, Result& out) noexcept

@@ -21,6 +21,12 @@ Changes since the audited revisions:
 - [Runtime shader compiler](https://github.com/Murzinio/OGSR-R5/blob/7af920d095ec4a2ac08038ff403b23a7f0207f42/tools/renderer_research/nativevk/game/compile_runtime.py) — Builds the shader inputs for the Vulkan runtime module.
 - [OGSR test launch helpers](https://github.com/Murzinio/OGSR-R5/blob/f0ad272e4ca3cb72e3fa38566090c39a33b3bbc1/tools/common/OgsrTestLaunch.psm1) — Shared launch functions used by test scripts.
 
+## Recording with Tracy
+
+Added by Claude Sonnet 5.6 (claude-sonnet-5-6, Claude Code), 1 January 2027.
+
+R4 has CPU zones and D3D11 GPU zones in the Tracy build. R5 DX12 has CPU zones, and GPU passes with `-r5_diag -r5_gpu_timers`. The build, the protocol version to match and the steps are in [GPU_TIMERS.md](dx12/GPU_TIMERS.md#steps-to-record); for R4 use the same steps without the two switches.
+
 ## Operator entry points and offline validators
 
 ### `tools/dx12_research`

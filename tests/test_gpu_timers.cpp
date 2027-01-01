@@ -221,3 +221,39 @@ TEST(GpuTimers, TimesOutOfOrderOrWithoutAFrequencyAreBad)
         CHECK_EQ(r.frameMs, 0.f);
     }
 }
+
+TEST(GpuTimers, RunsCutNestedPassesAndKeepViewsAndBatchesApart)
+{
+    auto slot = std::make_unique<Slot>();
+    slot->open(0);
+    slot->start(); // 0: rest
+    slot->setView(1); // 1: rest of the scope view
+    slot->push(Pass::lights, 0); // 2
+    slot->push(Pass::cones); // 3
+    slot->pop(); // 4: lights, batch 0 again
+    slot->setBatch(1); // 5
+    slot->pop(); // 6: rest
+    slot->setView(0); // 7: rest of the main view
+    slot->finish(); // 8
+    struct Run
+    {
+        Pass pass;
+        unsigned view, batch, first, end;
+    };
+    std::vector<Run> runs;
+    slot->forEachRun([&](Pass pass, unsigned view, unsigned batch, unsigned first, unsigned end) {
+        runs.push_back({pass, view, batch, first, end});
+    });
+    const Run expected[] = {{Pass::rest, 0, kNoBatch, 0, 1}, {Pass::rest, 1, kNoBatch, 1, 2}, {Pass::lights, 1, 0, 2, 3},
+        {Pass::cones, 1, kNoBatch, 3, 4}, {Pass::lights, 1, 0, 4, 5}, {Pass::lights, 1, 1, 5, 6},
+        {Pass::rest, 1, kNoBatch, 6, 7}, {Pass::rest, 0, kNoBatch, 7, 8}};
+    CHECK_EQ(runs.size(), std::size(expected));
+    for (std::size_t i = 0; i < std::min(runs.size(), std::size(expected)); ++i)
+    {
+        CHECK(runs[i].pass == expected[i].pass);
+        CHECK_EQ(runs[i].view, expected[i].view);
+        CHECK_EQ(runs[i].batch, expected[i].batch);
+        CHECK_EQ(runs[i].first, expected[i].first);
+        CHECK_EQ(runs[i].end, expected[i].end);
+    }
+}

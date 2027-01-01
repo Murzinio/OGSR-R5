@@ -41,6 +41,7 @@
 
 #include <d3d11on12.h>
 #include <d3d12sdklayers.h> // ID3D12Debug / ID3D12InfoQueue (debug path only)
+#include <tracy/Tracy.hpp>
 #include <shellapi.h> // 2H: -r5_debug_inject argv scan
 #include <wrl/client.h>
 
@@ -1918,6 +1919,8 @@ HRESULT present(IDXGISwapChain3* swapchain, unsigned syncInterval,
 
     // One Execute for every open list; one shared signal covers all of
     // them on the monotonic fence timeline.
+    {
+    ZoneScopedN("execute_lists");
     if (useNative)
     {
         if (useLive)
@@ -1942,6 +1945,7 @@ HRESULT present(IDXGISwapChain3* swapchain, unsigned syncInterval,
         r5_audit::count(r5_audit::Id::Execute12);
         r5_audit::SubmitScope submit("present");
         g.directQueue->ExecuteCommandLists(1, lists);
+    }
     }
 
     presentStep = "g.directQueue->Signal";

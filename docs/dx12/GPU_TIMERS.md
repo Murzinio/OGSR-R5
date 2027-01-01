@@ -121,6 +121,33 @@ Measured on 1 January 2027 (Release, 2560x1440, GeForce RTX 3090), standing stil
 
 The cost of the switch was looked at once, with an earlier version of the timers, indoors: 8.096 ms a frame with it and 8.076 ms without it (one start each). The 0.02 ms is less than the spread inside the run without the switch, so this shows no cost and does not measure it.
 
+## Markers for PIX and Nsight Graphics
+
+Added by Claude Sonnet 5.6 (claude-sonnet-5-6, Claude Code), 1 January 2027.
+
+Under the same switch, in Release too, every pass above except `rest` is also a D3D12 event on the command list, and the recording of each view sits inside `view main` or `view pip`. The events use the old ANSI encoding of `ID3D12GraphicsCommandList::BeginEvent`, so no PIX runtime is linked. Without the switch the command lists have no events. A start with the D3D12 debug layer reported 0 errors and 0 warnings; **the names have not been looked at in PIX or Nsight Graphics yet.**
+
+## Tracy
+
+Added by Claude Sonnet 5.6 (claude-sonnet-5-6, Claude Code), 1 January 2027.
+
+Only the Tracy build has this. There, every `r5_timing` span is a CPU zone of the same name (the phases of the CSV, plus the cause spans such as uploads), so a connected profiler gets them without the switch. The submit of the command lists is `execute_lists`. The wait at the start of a frame is in the zones the engine already had: `PresentWait`, `fps_lock` and `PresentWaitNext`.
+
+With the switch, the GPU passes are a Tracy GPU context of their own, `R5 D3D12 queue`: one zone `frame` with one zone per run of a pass inside it. Passes of the scope view are named `pip/<pass>`. A nested pass is cut out of the outer one, so a name's total in Tracy matches its CSV column. A frame is sent when its values are read, three frames later; the zones carry the CPU time of its submit. The switch also adds the parts of `r_commit` (`rigid_check_pre` and the others) as CPU zones.
+
+### Steps to record
+
+1. Build the Tracy build: `msbuild Engine.sln -m -p:Configuration=Development -p:CONFIGURATION_GA=ReleaseTracyProfiler -p:Platform=x64` (output `bin_x64_dev`), or the `ReleaseTracyProfiler` setup that CI uses ([BUILD.md](../BUILD.md#ci)).
+2. Read `ProtocolVersion` in `3rd_party/Src/tracy/tracy/public/common/TracyProtocol.hpp`. The viewer or `tracy-capture` must have the same number. `Update_Components.cmd` clones the Tracy dependency's `master`, so the number depends on when it ran. The checkout this was made with has protocol 83 (Tracy 0.14.2 in development); Tracy 0.11.2 tools (protocol 72) refuse it.
+3. Set `TRACY_ONLY_LOCALHOST=1` for the game process, so it does not listen on the network.
+4. Start the game with the usual switches and `-r5_diag -r5_gpu_timers`.
+5. In the level, record with `tracy-capture -a localhost -o run.tracy -s 10`, or connect the viewer to `localhost`. With the variable of step 3 the game may listen on IPv6 only, so `127.0.0.1` can fail.
+6. Export with `tracy-csvexport` (`-g` for the GPU zones).
+
+Keep the recording short. The engine's own zones are fine-grained (hundreds of thousands a second in the village). Frame times from a Tracy run are not comparable with Release.
+
+Steps 5 and 6 with the Tracy tools are **not tested**: no tool of protocol 83 was available. What was tested on 1 January 2027 is a small receiver of our own, which took the handshake and stream of a DX12 run in Cordon: 244 frames of the GPU context with 20,252 timed zones and no unresolved times, and the CPU zones. Its mean times for the frame, `post_temporal`, `post_grade`, `lights` and `gbuffer_static` were within 3 % of the CSV of the same run.
+
 ## Known limits
 
 - The GPU values of a frame arrive when its slot is used again (three frames later) or when the GPU is idle at level unload. A frame that was recorded but never submitted has `gpu_state=none`.
