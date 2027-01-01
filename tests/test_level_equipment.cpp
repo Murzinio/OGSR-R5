@@ -578,7 +578,7 @@ TEST(LevelEquipment, PerDrawSharedNonzeroLifetime) // Draws share one nonzero li
     CHECK_INVALID(v, "equipment_lifetime_mismatch");
 }
 
-TEST(LevelEquipment, TwoWeightsRequireAnOrdinaryModelMaterial) // A two-influence mesh is rejected; Aref bindings follow the same ordinary-material rule.
+TEST(LevelEquipment, TwoWeightsRequireAnOrdinaryModelMaterial) // A two-influence mesh is rejected with a HUD material and accepted with a complete Classic model material; a parallax binding needs its third image and null geometry fails.
 {
     level_view::View v = MakeBaseView(5u);
     v.equipment.active = true;
@@ -748,7 +748,7 @@ TEST(LevelEquipment, PreviewRecognizesOnlyTheSupportedPairs) // Preview recogniz
     CHECK(!level_preview::canOmit(false, level_preview::Issue::PassLayout));
 }
 
-TEST(LevelEquipment, OgsrMaterialPairsMatchTheRealSkinLayout) // OGSR material pairs match the real skin layout; a mismatched draw index fails.
+TEST(LevelEquipment, OgsrMaterialPairsMatchTheRealSkinLayout) // Material pairs match the real skin layout; each pair requires its matching bone-influence count.
 {
     using level_preview::equipmentShaderIssue;
     constexpr auto flat = "deffer_base_flat";

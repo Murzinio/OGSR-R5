@@ -81,7 +81,7 @@ inline constexpr bool supports(level_model_surface::Mode mode, bool vkHud = fals
         (vkHud && (mode == Mode::HudFlat || mode == Mode::Aref));
 }
 
-// Validates the equipment stream of one view, with and without the failure name.
+// Validates the equipment stream of one view and records the failure name.
 inline bool validate(const level_view::View& view, std::string& error, bool vkHud = false) {
     const level_skin::Stream& equipment = view.equipment;
     const auto& bindings = view.equipmentBindings;
@@ -215,6 +215,7 @@ inline bool validate(const level_view::View& view, std::string& error, bool vkHu
     return true;
 }
 
+// Validates the equipment stream without reporting the failure name.
 inline bool validate(const level_view::View& view, bool vkHud = false) {
     std::string error;
     return validate(view, error, vkHud);

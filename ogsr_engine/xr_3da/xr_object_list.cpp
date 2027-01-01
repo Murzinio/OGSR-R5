@@ -496,7 +496,7 @@ unsigned levelEquipmentSlot(const void* renderVisual, unsigned& lifetime)
     return 1;
 }
 
-// Publishes the visual under a new equipment generation.
+// Publishes the visual and advances the equipment generation only when the visual changes.
 unsigned levelEquipmentBind(const void* renderVisual)
 {
     equipmentEnsureGate();
