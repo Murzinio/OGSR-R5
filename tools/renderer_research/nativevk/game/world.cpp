@@ -71,7 +71,7 @@ struct SurfaceConstants
     float scale;
     float alphaRef;
 };
-// 208-byte push block mirroring the rigid shaders' RigidConstants.
+// 208-byte dynamic uniform block mirroring the rigid shaders' RigidConstants.
 struct RigidConstants
 {
     float vp[16];
@@ -87,7 +87,7 @@ static_assert(offsetof(RigidConstants, vp) == 0);
 static_assert(offsetof(RigidConstants, world) == 64);
 static_assert(offsetof(RigidConstants, previous) == 128);
 static_assert(offsetof(RigidConstants, id) == 192);
-// 208-byte push block mirroring the skin shaders' SkinConstants.
+// 208-byte dynamic uniform block mirroring the skin shaders' SkinConstants.
 struct SkinConstants
 {
     float vp[16];

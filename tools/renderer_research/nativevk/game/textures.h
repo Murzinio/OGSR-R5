@@ -47,10 +47,10 @@ using TexturePool = vk_image_pool::Pool<ImageKey>;
 class Textures
 {
 public:
-    // verify off: upload() records no read-back, compare or hash of one.
+    // verify off: upload() skips readback and comparison but still returns the source hash.
     Textures(VkPhysicalDevice physical, VkDevice device, VkQueue queue, uint32_t family,
         uint32_t count, const level_texture::Sampler& sampler, bool verify = true);
-    // Releases the set; all views and samplers die with it.
+    // Releases the set after queue idle; samplers die here, but images shared with another set or the pool stay alive.
     ~Textures();
 
     Textures(const Textures&) = delete;
@@ -58,12 +58,13 @@ public:
     Textures(Textures&&) = delete;
     Textures& operator=(Textures&&) = delete;
 
-    // Uploads one image at the next dense id; returns the verified byte hash.
+    // Uploads one image at the next dense id and returns its source byte hash.
+    // Verification also compares the readback bytes and hash when enabled.
     uint64_t upload(const level_texture::Image& image);
     // A six-face cube in the same id space; view(id) is then a CUBE view. Each
     // mip's data holds the faces +X -X +Y -Y +Z -Z, slicePitch bytes apart
-    // (level_reflection::Cube's mip-major layout). Returns the FNV-1a 64 of the
-    // tightly packed bytes read back, in that order (level_reflection::Cube::hash).
+    // (level_reflection::Cube's mip-major layout). Returns the source FNV-1a 64;
+    // verification also compares the readback when enabled.
     uint64_t uploadCube(const level_texture::Image& cube);
     // Places an entry already uploaded to another set of this device at id, the
     // next dense id. False when the other set holds no entry with this key. The
@@ -85,7 +86,7 @@ public:
     // What sampler() was created with.
     const VkSamplerCreateInfo& samplerInfo() const;
     // sampler() with clamped addressing (R4's oClamp particle sprites).
-    // Created on first use and owned by the set.
+    // Created with the set and available after seal().
     VkSampler clampedSampler() const;
 
 private:

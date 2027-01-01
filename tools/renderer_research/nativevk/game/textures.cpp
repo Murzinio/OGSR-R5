@@ -269,10 +269,10 @@ struct Textures::State
     // Validates handles and the device; builds samplers, pool and fence.
     State(VkPhysicalDevice physical, VkDevice device, VkQueue queue, uint32_t family,
         uint32_t count, const level_texture::Sampler& sampler);
-    // Waits the queue idle; entries die with the state.
+    // Waits for queue idle before members release samplers and entries; shared images stay alive.
     ~State();
 
-    // Stages, copies, verifies and reads back one image; returns its hash.
+    // Stages and copies one image, with optional readback verification; returns its source hash.
     uint64_t upload(const level_texture::Image& image, uint32_t layers);
     // Freezes the set; views and samplers become visible.
     void seal();

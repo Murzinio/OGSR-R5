@@ -1,5 +1,5 @@
 // Standalone instance/device bootstrap with validation + synchronization validation.
-// Only for the diagnostic executable; a game passes its own handles to vkwsi::Presenter.
+// Shared by the game module and offscreen host; presenters borrow the resulting device and queue.
 #pragma once
 #ifndef NOMINMAX
 #define NOMINMAX
@@ -20,8 +20,8 @@
 
 namespace vkwsi {
 
-// Test-only Vulkan bootstrap: instance, GPU, device and queue, plus a validation
-// messenger only when validation is enabled (default on, optional).
+// Vulkan bootstrap for the game module and offscreen host: instance, GPU, device and queue,
+// plus a validation messenger only when validation is enabled (default on, optional).
 class Context {
 public:
   // create() inputs; each opt-in either enables the feature or falls back per field.

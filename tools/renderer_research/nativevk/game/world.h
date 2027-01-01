@@ -52,8 +52,8 @@ struct FrameSections
     uint32_t cubeCount = 0;
 };
 
-// Owns one frame slot's GPU resources and records every diagnostic pass.
-// Created from explicit buffers or from a live LevelGpu; destroyed after idle.
+// Owns (or borrows from a LevelGpu) one level's geometry, every frame slot's
+// targets and buffers, plus all diagnostic and deferred passes; destroyed after idle.
 class World
 {
 public:
@@ -62,7 +62,7 @@ public:
     // Draws from the level's primary set instead of an own copy. The level
     // must outlive World. Frames then carry their own scene generation.
     World(VkPhysicalDevice physical, VkDevice device, vk_game::Log log, const LevelGpu& level);
-    // Releases all GPU resources; the queue must have finished.
+    // Releases everything this World owns; borrowed level geometry stays. Caller must wait for queue idle.
     ~World();
     // Level generation this set was built for.
     uint32_t generation() const;
@@ -153,8 +153,8 @@ public:
         const vk_game::DeferredPacket& packet, const vk_frame::StaticExtra* extra = nullptr,
         Flat* flat = nullptr, const level_ui::Frame* flatUi = nullptr,
         level_ui::Result* flatResult = nullptr, const FrameSections* sections = nullptr);
-    // True when the presenter's slot holds a recorded frame; explicit
-    // diagnostic readback only, gameplay never waits here.
+    // Finishes an armed capture after submission: waits for device idle, then writes
+    // the slot's readbacks and receipts. False when no capture is armed; gameplay never waits.
     bool submitted(const vkwsi::Frame& frame);
 private:
     // Shared recording path for every frame kind; the flags select the tree,

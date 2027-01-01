@@ -445,7 +445,7 @@ struct Renderer
         return true;
     }
 
-    // Uploads the named texture slot and optionally reports the verified byte hash.
+    // Uploads the named texture slot and returns the verified byte hash through the required out parameter.
     bool textureUpload(uint32_t generation, uint32_t id, uint32_t width, uint32_t height,
         uint32_t format, const level_texture::Mip* mips, uint32_t mipCount, uint64_t* verifiedHash)
     {
@@ -1376,8 +1376,8 @@ struct Renderer
         vkwsi::Context::Options options;
         options.validation = validation;
         options.bresenhamLines = withFlat || deferred;
-        // N7 M1: only the deferred route requests tessellationShader; the
-        // Bresenham opt-in and the flat state stay off on this route.
+        // Only the deferred route requests tessellationShader; Bresenham lines are
+        // enabled for either the flat or deferred route.
         options.tessellationShader = deferred;
         options.log = [callback = log](const std::string& line) {
             if (callback) callback("R5VK game %s", line.c_str());

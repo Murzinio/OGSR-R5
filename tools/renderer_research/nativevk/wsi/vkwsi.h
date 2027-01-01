@@ -148,7 +148,7 @@ public:
   uint32_t liveSwapchains() const { return (cur_.handle ? 1u : 0u) + static_cast<uint32_t>(retired_.size()); }
   // Retired swapchains still waiting for queued presents to drain.
   uint32_t retiredSwapchains() const { return static_cast<uint32_t>(retired_.size()); }
-  // The owned window; null after the window is lost.
+  // The borrowed window; null only before create() and after destroy().
   HWND hwnd() const { return hwnd_; }
 
 private:
