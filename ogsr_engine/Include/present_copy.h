@@ -48,6 +48,16 @@ struct State
     }
 };
 
+// A view's images that are read by copy after its passes. A sampled view is captured whole; without
+// a grade pass the main view's colour is the picture that goes to the back buffer.
+inline constexpr unsigned kId = 1, kColor = 2, kDepth = 4;
+inline constexpr unsigned attachments(bool always, bool sampled, bool graded, bool pip) noexcept
+{
+    if (always || sampled)
+        return kId | kColor | kDepth;
+    return !graded && !pip ? kColor : 0u;
+}
+
 inline State& state()
 {
     static State instance;

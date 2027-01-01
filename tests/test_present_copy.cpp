@@ -3,6 +3,17 @@
 
 #include "../ogsr_engine/Include/present_copy.h"
 
+TEST(PresentCopy, AttachmentsOnlyForWhoCopiesThem)
+{
+    using namespace present_copy;
+    const unsigned all = kId | kColor | kDepth;
+    CHECK(attachments(false, true, true, false) == all);
+    CHECK(attachments(true, false, true, true) == all);
+    CHECK(attachments(false, false, true, false) == 0u);
+    CHECK(attachments(false, false, false, false) == kColor);
+    CHECK(attachments(false, false, false, true) == 0u);
+}
+
 TEST(PresentCopy, NoCopyUntilAsked)
 {
     present_copy::State s;

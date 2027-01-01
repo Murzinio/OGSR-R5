@@ -1322,6 +1322,13 @@ static HRESULT ensureLastPresent(const D3D12_RESOURCE_DESC& output)
 }
 
 bool worldPresentedSinceReset() noexcept { return g.worldSinceReset; }
+// -r5_probe_draws (with -r5_diag): the N1 test uploads and draw on live frames, as before N9.
+static bool probeDrawsAlways() noexcept
+{
+    static const bool always = r5_diag_gate::has("-r5_probe_draws");
+    return always;
+}
+
 bool waitingForFirstPresent() noexcept { return g.device12 && g.nativeOnly && !present_copy::state().presented; }
 
 // -r5_present_copy_always: copy every finished picture, as before N9.
@@ -1618,10 +1625,13 @@ HRESULT present(IDXGISwapChain3* swapchain, unsigned syncInterval,
     // Probe exercise on the slot's still-open native list, after the
     // verified slot wait above. Failure abandons everything: neither list
     // executes, nothing is signalled or counted.
+    bool probeDraws = false;
     if (useNative)
     {
         const unsigned long long completed = g.fence->GetCompletedValue();
-        presentStep = "g.probe.beginFrame", hr = g.probe.beginFrame(nativeList, nativeSlot, completed);
+        // Live native-only frames use the probe's upload memory and registry, not its test draws.
+        probeDraws = !(useLive && g.nativeOnly) || probeDrawsAlways();
+        presentStep = "g.probe.beginFrame", hr = g.probe.beginFrame(nativeList, nativeSlot, completed, probeDraws);
         if (FAILED(hr))
         {
             g.list->Close();
@@ -1630,8 +1640,9 @@ HRESULT present(IDXGISwapChain3* swapchain, unsigned syncInterval,
         }
         // Pipe draw on the same open list: samples the M2 epoch texture
         // through the probe's fresh t0 table with a per-frame b0 serial.
-        presentStep = "g.draw.beginFrame", hr = g.draw.beginFrame(nativeList, nativeSlot, nativeSerial,
-            g.probe.arenaFor(nativeSlot), g.probe.frameTable());
+        presentStep = "g.draw.beginFrame";
+        hr = probeDraws ? g.draw.beginFrame(nativeList, nativeSlot, nativeSerial,
+            g.probe.arenaFor(nativeSlot), g.probe.frameTable()) : S_OK;
         if (FAILED(hr))
         {
             g.list->Close();
@@ -2032,7 +2043,7 @@ HRESULT present(IDXGISwapChain3* swapchain, unsigned syncInterval,
         // Seal the pipe draw with the same submission fence; a seal
         // failure poisons the draw and returns the checked-out scene the
         // same way.
-        presentStep = "g.draw.commit", hr = g.draw.commit(signalled);
+        presentStep = "g.draw.commit", hr = probeDraws ? g.draw.commit(signalled) : S_OK;
         if (FAILED(hr))
         {
             if (scene)

@@ -58,6 +58,7 @@
 #include "../../Include/level_temporal_shader.h"
 #include "../../Include/level_velocity_shader.h"
 #include "../../Include/level_view.h"
+#include "../../Include/present_copy.h"
 #include "../../Include/r5_audit.h"
 // First-person stream and receipt shared by the collector and recorder.
 #include "../../Include/level_hands.h"
@@ -2299,14 +2300,19 @@ private:
             for (const level_view::View& view : active_)
             {
                 Target& target = slot.targets[view.pip ? 1 : 0];
-                barriers[count++] = transition(target.id.Get(),
-                    D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATE_COPY_SOURCE);
-                barriers[count++] = transition(target.color.Get(),
-                    D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATE_COPY_SOURCE);
-                barriers[count++] = transition(target.depth.Get(),
-                    D3D12_RESOURCE_STATE_DEPTH_WRITE, D3D12_RESOURCE_STATE_COPY_SOURCE);
+                const unsigned copied = copiedAttachments(view);
+                if (copied & present_copy::kId)
+                    barriers[count++] = transition(target.id.Get(),
+                        D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATE_COPY_SOURCE);
+                if (copied & present_copy::kColor)
+                    barriers[count++] = transition(target.color.Get(),
+                        D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATE_COPY_SOURCE);
+                if (copied & present_copy::kDepth)
+                    barriers[count++] = transition(target.depth.Get(),
+                        D3D12_RESOURCE_STATE_DEPTH_WRITE, D3D12_RESOURCE_STATE_COPY_SOURCE);
             }
-            list->ResourceBarrier(count, barriers);
+            if (count)
+                list->ResourceBarrier(count, barriers);
         }
         return S_OK;
     }
@@ -7572,14 +7578,27 @@ private:
         {
             const std::size_t index = active_[i].pip ? 1 : 0;
             Target& target = slot.targets[index];
-            barriers[count++] = transition(target.id.Get(),
-                D3D12_RESOURCE_STATE_COPY_SOURCE, D3D12_RESOURCE_STATE_RENDER_TARGET);
-            barriers[count++] = transition(target.color.Get(),
-                D3D12_RESOURCE_STATE_COPY_SOURCE, D3D12_RESOURCE_STATE_RENDER_TARGET);
-            barriers[count++] = transition(target.depth.Get(),
-                D3D12_RESOURCE_STATE_COPY_SOURCE, D3D12_RESOURCE_STATE_DEPTH_WRITE);
+            const unsigned copied = copiedAttachments(active_[i]);
+            if (copied & present_copy::kId)
+                barriers[count++] = transition(target.id.Get(),
+                    D3D12_RESOURCE_STATE_COPY_SOURCE, D3D12_RESOURCE_STATE_RENDER_TARGET);
+            if (copied & present_copy::kColor)
+                barriers[count++] = transition(target.color.Get(),
+                    D3D12_RESOURCE_STATE_COPY_SOURCE, D3D12_RESOURCE_STATE_RENDER_TARGET);
+            if (copied & present_copy::kDepth)
+                barriers[count++] = transition(target.depth.Get(),
+                    D3D12_RESOURCE_STATE_COPY_SOURCE, D3D12_RESOURCE_STATE_DEPTH_WRITE);
         }
-        list->ResourceBarrier(count, barriers);
+        if (count)
+            list->ResourceBarrier(count, barriers);
+    }
+
+    // The attachments of a view that go to COPY_SOURCE after its passes: those something copies.
+    // -r5_copy_transitions_always (with -r5_diag) moves all three, as before N9.
+    unsigned copiedAttachments(const level_view::View& view) const
+    {
+        static const bool always = r5_diag_gate::has("-r5_copy_transitions_always");
+        return present_copy::attachments(always, !view.directory.empty(), gradePresentEnabled(), view.pip);
     }
 
     // Borrows the active main or scope packet until the frame is finished or abandoned.
