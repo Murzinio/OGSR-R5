@@ -48,6 +48,7 @@ def r4_side(run, frame):
     return rgb, s.plane(run, records, frame, "gbuffer", "position")[..., 2] != 0
 
 
+# Reads Vulkan presented BGRA and position planes, returning RGB bytes and nonzero-z geometry at the reference shape.
 def vk_side(run, frame, shape):
     folder = run / "m" / f"f{frame}"
     bgra = s.v3.read(folder / s.STAGES["presented"][2], "u1", shape + (4,))
@@ -64,6 +65,7 @@ def difference(ref, other, limits):
     return panel, int(bad.sum())
 
 
+# Joins panels with eight-pixel white columns without scaling or changing their pixels.
 def row(panels):
     gap = np.full((panels[0].shape[0], GAP, 3), 255, np.uint8)
     return np.hstack([x for panel in panels for x in (gap, panel)][1:])
@@ -75,6 +77,7 @@ def compose(ref, other, limits):
     return row([ref[0], other[0], panel]), bad
 
 
+# Adds a 40-pixel white text strip above a panel using Pillow’s default font.
 def labelled(panel, text):
     from PIL import Image, ImageDraw, ImageFont
 
@@ -105,6 +108,7 @@ def write_png(path, image):
     """8-bit RGB, unfiltered rows."""
     height, width, _ = image.shape
 
+    # Builds one length-prefixed PNG chunk with its type, data, and CRC32.
     def chunk(kind, data):
         return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
     rows = np.hstack([np.zeros((height, 1), np.uint8), image.reshape(height, width * 3)])
@@ -112,6 +116,7 @@ def write_png(path, image):
                      + chunk(b"IDAT", zlib.compress(rows.tobytes(), 6)) + chunk(b"IEND", b""))
 
 
+# Validates the blind record and seals before writing one unscaled review PNG per view/frame plus hashes and bad-pixel counts.
 def pictures(blind_file, out, limits_path=LIMITS):
     s.need(not out.exists(), f"{out} exists: give a new folder, so no old picture is taken for this set's")
     data = blind_file.read_bytes()
@@ -144,6 +149,7 @@ def pictures(blind_file, out, limits_path=LIMITS):
     return report
 
 
+# Runs picture generation with explicit blind/output/limits paths and returns 2 before reading runs after invalid input.
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__, allow_abbrev=False,
                                 formatter_class=argparse.RawDescriptionHelpFormatter)

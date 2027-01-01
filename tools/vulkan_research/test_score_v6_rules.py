@@ -34,6 +34,7 @@ RECORD_RUNS = ("r4-a", "r4-b", "sunless", "nograss", "vk")
 KEYS = (*s.VIEWS, "day val")
 
 
+# Returns the SHA-256 of a file’s raw bytes for ledger, seal, and blind-record entries.
 def sha(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
@@ -90,13 +91,16 @@ def stub(root, key, name, launcher):
     return run
 
 
+# Records a run path plus its game.log and seal.json SHA-256 values for blind records.
 def entry(run):
     return {"path": str(run), "log_sha256": sha(run / "game.log"), "seal_sha256": sha(run / v6_seal.NAME)}
 
 
+# Exercises V6 scoring, census, freeze, highlight, and seal rules on four-frame synthetic runs.
 class Rules(Fixture):
     fault = "blend_linear"
 
+    # Builds four-frame R4/Vulkan/shared runs, sealed-input limits, census data, emissive controls, and the frame-1200 blend_linear fault.
     def setUp(self):
         super().setUp()
         for name in ("MIN_FAULT", "MIN_SELF_LIT"):
@@ -183,16 +187,19 @@ class Rules(Fixture):
         view["census_sha256"] = hashlib.sha256(data).hexdigest()
         s.LIMITS.write_text(json.dumps(limits))
 
+    # Replaces the first occurrence of old in a run log after asserting it is present.
     def edit(self, run, old, new):
         path = self.root / run / "game.log"
         text = path.read_text()
         self.assertIn(old, text)
         path.write_text(text.replace(old, new, 1))
 
+    # Appends each supplied line with a newline to a run’s game.log.
     def add(self, run, *lines):
         with (self.root / run / "game.log").open("a") as log:
             log.write("".join(line + "\n" for line in lines))
 
+    # Updates top-level and day-view limits, rebuilding the census when class minima or faults change.
     def limits(self, view=None, **top):
         limits = json.loads(s.LIMITS.read_text())
         limits.update(top)
@@ -201,6 +208,7 @@ class Rules(Fixture):
         if view and {"min_class_pixels", "faults"} & set(view):
             self.record_census()
 
+    # Normalizes replay logs to day and seals every existing R4, Vulkan, repeat, and shared run.
     def seal_all(self):
         self.normalise("day")
         for name in (*R4, "vk", "vk-b", "shared"):
@@ -218,36 +226,43 @@ class Rules(Fixture):
         (self.root / "blind.json").write_text(json.dumps(record))
         return str(self.root / "blind.json")
 
+    # Scores day from a blind record with noemissive and the shared run as both control and blend_linear fault.
     def score(self, *extra, blind=None):
         run = str(self.root / "shared")
         extra = ("--blind", blind or self.blind_record(), *extra)
         return self.run_score("--limits", str(s.LIMITS), "--noemissive", str(self.root / "noemissive"), "--control", run, "--fault", f"{self.fault}={run}", *extra,
                               faults=(), control=False, viewpoint="day")
 
+    # Runs the day-val PM comparison from its own blind record without control or fault runs.
     def val(self, *extra):
         extra = ("--blind", self.blind_record("day val"), *extra)
         return self.run_score("--limits", str(s.LIMITS), "--noemissive", str(self.root / "noemissive"), "--val", *extra, faults=(), control=False, viewpoint="day")
 
+    # Asserts the selected scoring path exits 0 and returns its report.
     def passes(self, how=None):
         code, report = (how or self.score)()
         self.assertEqual(code, 0, report["failures"] if code == 1 else report)
         return report
 
+    # Asserts the selected scoring path exits 2 with a message containing word.
     def refused(self, word, how=None):
         code, message = (how or self.score)()
         self.assertEqual(code, 2, message)
         self.assertIn(word, message)
 
+    # Asserts the selected scoring path exits 1 with a failure containing word and returns the report.
     def failed(self, word, how=None):
         code, report = (how or self.score)()
         self.assertEqual(code, 1, report)
         self.assertTrue(any(word in f for f in report["failures"]), report["failures"])
         return report
 
+    # Returns a context manager that restores a run file’s original bytes on exit.
     def restored(self, run, name="game.log"):
         path = self.root / run / name
         old = path.read_bytes()
 
+        # Yields once, then restores the saved file bytes even when the body raises.
         @contextlib.contextmanager
         def keep():
             try:
@@ -258,6 +273,7 @@ class Rules(Fixture):
 
     # M03
 
+    # Passes the four-frame fixture, derives self_lit from R4 rather than accum alpha, and reports the current scorer digest.
     def test_the_fixture_passes(self):
         report = self.passes()
         self.assertEqual(report["status"], "gate_passed")
@@ -265,6 +281,7 @@ class Rules(Fixture):
         self.assertEqual(report["vk_accum_alpha_pixels"], {str(f): base.N for f in FOUR})
         self.assertEqual(report["scorer_sha256"], s.digest())
 
+    # Refuses changed script/LTX/IMR/save/executable/module/scorer pins and forbids reused-exe or validation-off overrides.
     def test_pins(self):
         for change, word in (({"script_sha256": "x"}, "script is not the pinned"), ({"ltx_sha256": "x"}, "ltx is not"),
                              ({"imr_sha256": "x"}, "imr is not"), ({"script_sha256": ""}, "script_sha256 is not pinned"),
@@ -288,20 +305,24 @@ class Rules(Fixture):
                 self.refused(word)
                 s.LIMITS.write_text(old)
 
+    # Refuses using r4-a as r4-b or vk as vk-b because a repeat must be a distinct folder.
     def test_one_folder_is_not_a_repeat(self):
         args = lambda: self.run_score("--limits", str(s.LIMITS), "--noemissive", str(self.root / "noemissive"), "--r4-b", str(self.root / "r4-a"), "--r4-only", faults=(), control=False,
                                       viewpoint="day")
         self.refused("same folder as r4-a", args)
         self.refused("same folder as vk", lambda: self.score("--vk-b", str(self.root / "vk")))
 
+    # Refuses an r4-b folder containing failed.txt as evidence.
     def test_a_failed_run_is_no_evidence(self):
         (self.root / "r4-b" / "failed.txt").write_text("x")
         self.refused("failed.txt")
 
+    # Refuses a sunless run.ltx that changes a second setting beyond r2_sun_lumscale.
     def test_sunless_differs_only_in_lumscale(self):
         (self.root / "sunless" / "run.ltx").write_text("a 2\nr2_sun_lumscale 0\n")
         self.refused("more than r2_sun_lumscale")
 
+    # Requires -r4_no_grass on nograss alone, rejecting it on r4-b or omitting it from nograss.
     def test_no_grass_is_on_nograss_alone(self):
         self.edit("r4-b", " -nodlssg]", " -nodlssg -r4_no_grass ]")
         self.refused("r4-b: -r4_no_grass is on")
@@ -311,6 +332,7 @@ class Rules(Fixture):
 
     # M04
 
+    # Refuses duplicate or missing frame-800 lens lines in R4 and Vulkan runs.
     def test_every_run_has_one_lens_line_per_frame(self):
         line = "lens play=800 hud_lens=0 distort_lens=0"
         for run, tag in (("sunless", "R4DUMP"), ("nograss", "R4DUMP"), ("shared", "R5VK"), ("vk-b", "R5VK")):
@@ -323,6 +345,7 @@ class Rules(Fixture):
 
     # M05
 
+    # Requires exactly one frame-1000 HUD parts line with the same ST arm and AK weapon parts as r4-a.
     def test_the_hud_weapon_is_drawn_everywhere(self):
         line = f"x R4DUMP hudparts play=1000 {HUD}\n"
         head = "x R4DUMP hudparts play=1000 "
@@ -334,11 +357,13 @@ class Rules(Fixture):
                 self.edit("r4-b", line, new)
                 self.refused(word)
 
+    # Rewrites HUD part assignments across R4 and Vulkan runs to exercise PM comparison roles.
     def pm(self, parts="parts=st:act\\act_arm,pm:wpn\\wpn_val"):
         for name in (*R4, "vk", "vk-b"):
             path = self.root / name / "game.log"
             path.write_text(path.read_text().replace(HUD, parts))
 
+    # Validates Val PM mesh/hand roles, comparison-only status, rejected control/fault inputs, and F1/F2 versus F3/F4 class gates.
     def test_pm_comparison_has_its_own_verdict(self):
         for name in (*R4, "vk", "vk-b"):  # the placement line names the Val; the meshes do not yet
             self.edit(name, "item=wpn_ak74", "item=wpn_val")
@@ -360,6 +385,7 @@ class Rules(Fixture):
         self.limits({"faults": {"no_particles": {"stage": "encoded", "class": "effects", "min_pixels": None}}})
         self.refused("must lack exactly", self.val)
 
+    # Refuses --val for the sun viewpoint because the PM comparison is day-only.
     def test_val_is_day_only(self):
         limits = json.loads(s.LIMITS.read_text())
         limits["viewpoints"]["sun"] = limits["viewpoints"]["day"]
@@ -370,6 +396,7 @@ class Rules(Fixture):
 
     # M08
 
+    # Converts the shared run to a no_particles effects fault and plants the supplied rows on frames 1200 and 1769.
     def classed(self, rows):
         self.fault = "no_particles"
         self.edit("shared", "OGSR_VK_V5_FAULT=blend_linear", "OGSR_VK_V5_FAULT=no_particles")
@@ -379,6 +406,7 @@ class Rules(Fixture):
         self.change("shared", "main.scene.encoded.raw", slice(48, 50), 0.5, FOUR[2:])
         self.change("shared", "main.scene.encoded.raw", rows, frames=FOUR[2:])
 
+    # Counts 16 fault-size pixels and 32 good-to-bad transitions inside effects, then detects an outside-class change.
     def test_a_classed_fault_counts_inside_its_class(self):
         self.classed((slice(48, 50), slice(0, 8)))
         report = self.passes()
@@ -389,15 +417,18 @@ class Rules(Fixture):
         report = self.failed("not detected")
         self.assertEqual(report["faults"]["no_particles"]["outside_class"]["good_to_bad"], 2 * 4 * base.N)
 
+    # Rejects a 12-pixel no_particles change because it is below half of the 32 effects pixels across the two fault frames.
     def test_a_fault_smaller_than_half_its_class_is_not_detected(self):
         self.classed((slice(48, 49), slice(0, 6)))  # 12 of the 16
         self.failed("not detected")
 
+    # Raises MIN_FAULT to 17 so the two fault frames must hold 34 class pixels and the existing 32 fail.
     def test_the_floor_holds(self):
         self.classed((slice(48, 50), slice(0, 8)))
         s.MIN_FAULT = 17  # the class must hold 2 x 17 = 34 pixels, F3 and F4 hold 32
         self.failed("over the fault frames, need 34")
 
+    # Refuses a numeric min_pixels where null is required and rejects zero or negative class minima.
     def test_sizes_are_computed_and_positive(self):
         self.limits({"faults": {"no_particles": {"stage": "encoded", "class": "effects", "min_pixels": 5}}})
         self.fault = "no_particles"
@@ -408,6 +439,7 @@ class Rules(Fixture):
                          "min_class_pixels": {"opaque": size, "self_lit": 1}})
             self.refused("above 0")
 
+    # Requires exactly one frame-1200 blend_linear pass row with switched=3; missing, zero, or duplicate rows fail.
     def test_a_classless_fault_shows_its_pass_switched(self):
         line = "x R5VK collect fault pass play=1200 name=blend_linear switched=3\n"
         for new in ("", line.replace("switched=3", "switched=0"), line + line):
@@ -417,15 +449,18 @@ class Rules(Fixture):
 
     # M09
 
+    # Refuses switched=1 at frame 800 because blend_linear starts only at frame 1200.
     def test_a_fault_counts_nothing_before_it_starts(self):
         self.edit("shared", "play=800 name=blend_linear switched=0", "play=800 name=blend_linear switched=1")
         self.refused("blend_linear pass")
 
+    # Requires the no_particles pass row at frame 1200 to retain switched=3 after converting the fault.
     def test_a_classed_fault_logs_its_draws_too(self):
         self.classed((slice(48, 50), slice(0, 8)))
         self.edit("shared", "play=1200 name=no_particles switched=3", "play=1200 name=no_particles switched=0")
         self.refused("no_particles pass")
 
+    # Accepts a toned-only fault until encoded alpha changes, proving earlier stages are compared as bytes rather than color alone.
     def test_earlier_stages_are_compared_as_bytes(self):
         limits = {"blend_linear": {"stage": "toned", "class": None, "min_pixels": None}}
         self.limits({"faults": limits})
@@ -438,19 +473,23 @@ class Rules(Fixture):
         path.write_bytes(data.tobytes())
         self.failed("already changes encoded")
 
+    # Refuses any R5VK game validation warning even when draw counts remain clean.
     def test_a_validation_line_fails_with_clean_counts(self):
         self.add("vk", "x R5VK game validation warning: something else")
         self.refused("validation message")
 
+    # Refuses an r4-b log copied from Vulkan because its command line names the wrong renderer.
     def test_the_role_names_the_renderer(self):
         path = self.root / "r4-b" / "game.log"
         path.write_text((self.root / "vk" / "game.log").read_text() + "x another run\n")
         self.refused("r4-b: its command line says renderer vk, want r4")
 
+    # Refuses an r4-b game.log that is byte-for-byte identical to r4-a’s.
     def test_a_copied_log_is_no_repeat(self):
         shutil.copy2(self.root / "r4-a" / "game.log", self.root / "r4-b" / "game.log")
         self.refused("byte for byte another run's")
 
+    # Deletes a pre-existing report when scoring refuses a failed run, preventing stale output reuse.
     def test_a_refusal_leaves_no_old_report(self):
         out = self.root / "report.json"
         out.write_text("{}")
@@ -458,10 +497,12 @@ class Rules(Fixture):
         self.refused("failed.txt", lambda: self.score("--out", str(out)))
         self.assertFalse(out.exists())
 
+    # Checks the frozen release DLL even for an R4-only score opened through the blind record.
     def test_the_blind_check_checks_the_vulkan_dll(self):
         self.limits(release_module_sha256="x")
         self.refused("not the frozen release DLL", lambda: self.score("--r4-only"))
 
+    # Fails mismatched sunless lens and nograss draw counts and refuses a duplicate forward entry.
     def test_lens_and_draw_counts_in_every_run(self):
         self.edit("sunless", "lens play=800 hud_lens=0", "lens play=800 hud_lens=1")
         self.failed("lens entries of sunless")
@@ -471,12 +512,14 @@ class Rules(Fixture):
         self.edit("nograss", "drawcounts play=800 forward=3", "drawcounts play=800 forward=3 forward=3")
         self.refused("name a kind twice")
 
+    # Allows emissive to drop to zero only in noemissive, but rejects an unrecorded particles drop there.
     def test_a_kind_may_be_fewer_only_where_written_down(self):
         self.edit("noemissive", "emissive=3", "emissive=0")
         self.passes()
         self.edit("noemissive", "particles=3", "particles=0")
         self.failed("draw counts of noemissive")
 
+    # Allows no_particles to remove particles on fault frames 1200/1769 but not on pre-fault frame 800.
     def test_a_fault_may_remove_its_own_kind_on_its_frames(self):
         self.classed((slice(48, 50), slice(0, 8)))
         counts = "drawcounts play=1200 forward=3 wallmarks=3 emissive=3 particles="
@@ -486,6 +529,7 @@ class Rules(Fixture):
         self.edit("shared", counts + "3", counts + "0")
         self.failed("draw counts of fault-no_particles")
 
+    # Refuses R5VK wind/presentation records in R4 logs and R4DUMP wind records in Vulkan logs.
     def test_wind_and_presentations_under_the_runs_own_tag(self):
         for run, line, word in (("r4-b", "x R5VK collect wind play=800 v=1,2", "has 'R5VK collect wind' lines"),
                                 ("vk", "x R4DUMP wind play=800 v=1,2", "has 'R4DUMP wind' lines"),
@@ -494,10 +538,12 @@ class Rules(Fixture):
                 self.add(run, line)
                 self.refused(word)
 
+    # Refuses a display line that logs the rain field twice for frame 5.
     def test_one_weather_field_each(self):
         with self.assertRaisesRegex(check_run.Refused, "logged twice"):
             check_run.check_dry("x R4DUMP display play=5 rain=1 rain=0 wetness=0 thunderbolt=0", [5])
 
+    # Refuses wrong placement time, rainy weather, or duplicate placement updates while allowing a two-minute time difference.
     def test_placement_time_and_weather_match_the_view(self):
         for old, new, word in (("time=13:05", "time=12:00", "placed at 12:00"),
                                ("weather=default", "weather=rainy", "weather rainy"),
@@ -508,6 +554,7 @@ class Rules(Fixture):
         self.edit("vk", "time=13:05", "time=13:07")
         self.passes()
 
+    # Refuses a second CommandLine line declaring the wrong renderer for a Vulkan run.
     def test_one_command_line_of_the_right_renderer(self):
         with self.restored("vk"):
             self.add("vk", "x CommandLine: [a.exe -nodlssg]")
@@ -516,6 +563,7 @@ class Rules(Fixture):
 
     # B1
 
+    # Requires --blind with matching limits/scorer hashes and rejects a primary run replaced after the record was written.
     def test_the_full_score_needs_the_blind_record(self):
         run = str(self.root / "shared")
         bare = lambda: self.run_score("--limits", str(s.LIMITS), "--noemissive", str(self.root / "noemissive"),
@@ -534,6 +582,7 @@ class Rules(Fixture):
 
     # B4
 
+    # Requires a distinct sunless LTX pin, zero sun lumscale there, and above-zero lumscale in the baseline.
     def test_sunless_is_another_input(self):
         hashes = self.root / "sunless" / "hashes.json"
         old = hashes.read_text(), s.LIMITS.read_text(), (self.root / "sunless" / "run.ltx").read_text()
@@ -548,6 +597,7 @@ class Rules(Fixture):
         (self.root / "r4-a" / "run.ltx").write_text("a 1\nr2_sun_lumscale 0\n")
         self.refused("want above 0")
 
+    # Refuses Vulkan capture and R4 dump paths that point outside their own run folders.
     def test_captures_and_dumps_stay_in_their_run(self):
         with self.restored("vk"):
             self.edit("vk", str(self.root / "vk" / "m"), str(self.root / "vk-b" / "m"))
@@ -555,6 +605,7 @@ class Rules(Fixture):
         self.edit("r4-b", str(self.root / "r4-b" / "dump"), str(self.root / "r4-a" / "dump"))
         self.refused("r4-b: its dump folder is not inside")
 
+    # Refuses two hash entries naming the same LTX input in r4-b.
     def test_one_hash_per_input(self):
         path = self.root / "r4-b" / "hashes.json"
         entries = json.loads(path.read_text())
@@ -563,6 +614,7 @@ class Rules(Fixture):
 
     # B5
 
+    # Refuses a suffixed renderer switch and missing -r4_reference_pose or -r4_attach_dump_dir on R4 runs.
     def test_exact_switches_and_the_r4_modes(self):
         with self.restored("vk"):
             self.edit("vk", "-renderer_r5_vk ", "-renderer_r5_vk_suffix ")
@@ -572,6 +624,7 @@ class Rules(Fixture):
                 self.edit("r4-b", switch + " ", switch + "_x ")
                 self.refused(f"{switch} is not on")
 
+    # Refuses duplicate presentation serials and presented rows that omit their generation.
     def test_presentations_are_counted_once(self):
         self.normalise("day")
         line = "x R5VK world presented generation=1 serial=0\n"
@@ -583,16 +636,19 @@ class Rules(Fixture):
         with self.assertRaisesRegex(Exception, "names no generation"):
             check()
 
+    # Refuses capture rows with written=0 for sun or lights=0 because every section must be written.
     def test_every_section_is_written(self):
         for old, new in (("sun=1 written=1", "sun=1 written=0"), ("written=1 lights=1", "written=1 lights=0")):
             with self.subTest(new), self.restored("vk"):
                 self.edit("vk", old, new)
                 self.refused("did not write every captured section")
 
+    # Rejects an extra no_water fault-pass row when evaluating blend_linear, enforcing one named fault pass.
     def test_one_fault_pass_row_whatever_its_name(self):
         self.add("shared", "x R5VK collect fault pass play=1200 name=no_water switched=0")
         self.refused("blend_linear pass")
 
+    # Requires the placed AK weapon and 0.15 shafts from both environment descriptions.
     def test_placement_shows_the_weapon_and_the_shafts(self):
         for old, new, word in (("item=wpn_ak74", "item=none", "placed holding none"),
                                ("shafts=0.15000", "shafts=0.05000", "shafts=0.15"),
@@ -603,7 +659,9 @@ class Rules(Fixture):
 
     # B2
 
+    # Validates census source hashes and refuses shared folders, failed runs, wrong switches/hashes/LTX, and altered matrices.
     def test_census_refuses_a_wrong_run_set(self):
+        # Asserts census exits 2 with the expected diagnostic for one invalid run set.
         def refused(word, *extra):
             code, message = self.census(*extra)
             self.assertEqual(code, 2, message)
@@ -634,6 +692,7 @@ class Rules(Fixture):
 
     # self_lit
 
+    # Refuses altered chosen frames, candidates, must-plays, minimums, census hash, or a fault start outside the third census frame.
     def test_the_frames_are_the_census_choice(self):
         for change, word in (({"chosen": [800, 1000, 1200, 1300]}, "census chosen frames"),
                              ({"candidates": {"800": {}}}, "census candidates"),
@@ -648,6 +707,7 @@ class Rules(Fixture):
         self.limits({"fault_from": 1100})
         self.refused("third census frame")
 
+    # Requires a filled day r4_empty_entries table rather than null or a missing key.
     def test_empty_entries_are_measured_and_never_borrowed(self):
         self.limits({"r4_empty_entries": None})
         self.refused("not filled")
@@ -656,10 +716,12 @@ class Rules(Fixture):
         s.LIMITS.write_text(json.dumps(limits))
         self.refused("r4_empty_entries is missing")
 
+    # Refuses a self_lit minimum below the 2000-pixel floor.
     def test_the_self_lit_minimum_has_a_floor(self):
         s.MIN_SELF_LIT = 2000
         self.refused("below 2000")
 
+    # Fails self_lit with bad ratio 1.0 when Vulkan copies R4 images lacking the emissive passes.
     def test_a_missing_emissive_term_fails_the_class(self):
         off = self.root / "noemissive" / "dump"
         for name in ("vk", "vk-b"):
@@ -668,11 +730,13 @@ class Rules(Fixture):
                              self.root / name / "m" / f"f{frame}" / "main.scene.encoded.raw")
         self.failed("Vulkan encoded self_lit: bad 1.00000")
 
+    # Fails self_lit after changing the green channel in rows 52–53 of both Vulkan encoded planes.
     def test_a_wrong_emissive_colour_fails_the_class(self):
         for name in ("vk", "vk-b"):
             self.change(name, "main.scene.encoded.raw", (slice(52, 54), slice(None), 1), 0.9, FOUR)
         self.failed("encoded self_lit")
 
+    # Fails eight changed pixels at frame 800 despite a 100000 per-frame threshold and no all-frame failure.
     def test_self_lit_is_gated_at_any_size(self):
         self.limits(min_frame_gate_pixels=100000)
         for name in ("vk", "vk-b"):  # 8 of one frame's 128 pixels; 8 of 512 pooled is under 2%
@@ -680,10 +744,12 @@ class Rules(Fixture):
         report = self.failed("frame 800 Vulkan encoded self_lit")
         self.assertFalse(any("all frames" in f for f in report["failures"]), report["failures"])
 
+    # Refuses a viewpoint whose class minima omit self_lit.
     def test_self_lit_is_required(self):
         self.limits({"min_class_pixels": {"opaque": 1}})
         self.refused("no view gates self_lit")
 
+    # Requires -r4_no_emissive on noemissive alone and rejects it on Vulkan or when omitted.
     def test_no_emissive_is_on_its_run_alone(self):
         with self.restored("vk"):
             self.edit("vk", " -vk_validation]", " -vk_validation -r4_no_emissive ]")
@@ -691,6 +757,7 @@ class Rules(Fixture):
         self.edit("noemissive", " -r4_no_emissive ", "")
         self.refused("noemissive: -r4_no_emissive is not on")
 
+    # Requires noemissive to fail and r4_b to pass per frame, then fails when removing emissive changes nothing.
     def test_self_lit_negative_control(self):
         report = self.passes()
         self.assertEqual(report["self_lit_control"], {str(f): OK_CONTROL for f in FOUR})
@@ -702,8 +769,10 @@ class Rules(Fixture):
         report = self.failed("self_lit negative control")
         self.assertEqual(report["self_lit_control"][str(FOUR[0])]["noemissive"], "passed")
 
+    # Marks scoring incomplete whenever limits still list a control or fault but the corresponding run is omitted.
     def test_a_run_left_out_is_never_a_pass(self):
         run = str(self.root / "shared")
+        # Invokes scoring without control or fault arguments while retaining the blind record.
         def bare():
             return self.run_score("--limits", str(s.LIMITS), "--noemissive", str(self.root / "noemissive"), "--blind",
                                   self.blind_record(), faults=(), control=False, viewpoint="day")
@@ -719,6 +788,7 @@ class Rules(Fixture):
                 self.assertNotEqual((code, report["status"]), (0, "gate_passed"), report)
                 self.assertEqual(report["status"], "incomplete")
 
+    # Allows a whole gate pass with not_run empty when limits declare no control, fault, or shared fault.
     def test_a_view_without_control_or_fault_passes_whole(self):
         self.limits({"faults": {}, "control": False, "shared_fault": False})
         report = self.passes(lambda: self.run_score(
@@ -726,6 +796,7 @@ class Rules(Fixture):
             faults=(), control=False, viewpoint="day"))
         self.assertEqual((report["status"], report["not_run"]), ("gate_passed", []))
 
+    # Requires --noemissive for self_lit and refuses it in a viewpoint that does not gate that class.
     def test_self_lit_needs_its_run_and_only_there(self):
         run = str(self.root / "shared")
         self.refused("needs --noemissive", lambda: self.run_score(
@@ -740,6 +811,7 @@ class Rules(Fixture):
 
     # M08 sizes per class
 
+    # Pins effects/water fault-size rounding and the 20000 floor, and rejects classes with no fault-size rule.
     def test_fault_size_rule(self):
         s.MIN_FAULT = 20000
         self.assertEqual(s.fault_size("effects", 414195), 207098)
@@ -748,6 +820,7 @@ class Rules(Fixture):
         with self.assertRaisesRegex(Exception, "no fault size"):
             s.fault_size("sky", 1)
 
+    # Requires 256 bad pixels from 5120 water pixels across two frames and rejects a change below that 5% threshold.
     def test_water_fault_needs_five_percent(self):
         mask = np.zeros((base.N, base.N), bool)
         mask[16:56] = True  # 2560 pixels a frame, 5120 over F3 and F4: 256 must turn bad
@@ -766,6 +839,7 @@ class Rules(Fixture):
         self.change("shared", "main.scene.encoded.raw", slice(21, 22), 0.5, FOUR[2:])
         self.failed("not detected")
 
+    # Keeps two frame-800 water draws and one frame-900 draw distinct and rejects count/draw mismatches or duplicate headers.
     def test_water_draws_of_one_play_do_not_overwrite_each_other(self):
         row = lambda play, mesh: f"x LEVELFORWARDDRAW 5 {play} main 0 2 7 0 {mesh} 0 0 {mesh * 3} 3 {mesh * 3} 3"
         row = lambda play, mesh, i=None: (f"x LEVELFORWARDDRAW 5 {play} main {mesh % 2 if i is None else i} 2 7 0 "
@@ -780,6 +854,7 @@ class Rules(Fixture):
             with self.assertRaisesRegex(Exception, word):
                 s.water_rows(bad, 800)
 
+    # Builds the mask from Vulkan mesh 4 alone and refuses a supplied stale draw log because V6 forbids external draw logs.
     def test_v6_water_comes_from_the_vk_log_alone(self):
         import argparse
         import sys
@@ -804,6 +879,7 @@ class Rules(Fixture):
 
     # S05, S06
 
+    # With 16-pixel tiles at 50% bad share, counts one offset/edge tile but no aligned tile and never double-counts a whole tile.
     def test_offset_tiles(self):
         rule = {"size": 16, "bad_share": 0.5}
         bad = np.zeros((40, 40), bool)
@@ -818,11 +894,13 @@ class Rules(Fixture):
         whole[:16, :16] = True  # a grid tile is not counted twice
         self.assertEqual((s.bad_tiles(whole, rule), s.extra_bad_tiles(whole, rule)), (1, 0))
 
+    # Fails V6 scoring when a 16×16 change straddles offset tile boundaries in both Vulkan runs.
     def test_offset_tiles_gate_v6(self):
         for name in ("vk", "vk-b"):
             self.change(name, "main.scene.encoded.raw", (slice(24, 40), slice(24, 40)), frames=FOUR)
         self.failed("offset or edge tiles")
 
+    # Reports encoded trees in foliage_above_2pct after changing 40 pixels in one tree row across all four frames.
     def test_foliage_above_two_percent_is_reported(self):
         for name in ("vk", "vk-b"):
             self.change(name, "main.scene.encoded.raw", (slice(16, 17), slice(0, 40)), frames=FOUR)
@@ -831,6 +909,7 @@ class Rules(Fixture):
 
     # S07
 
+    # Refuses duplicate capture, display, wind, or fault-state records for frame 800 in their respective runs.
     def test_one_record_per_frame(self):
         for run, line, word in (
                 ("vk", "x R5VK collect capture play=800 sun=1 dropped_sections=0x0", "want 1"),
@@ -843,6 +922,7 @@ class Rules(Fixture):
 
     # M01
 
+    # Seals R4 inputs after the fact and invokes census_r4 with selectable dropped inputs, capturing JSON or errors.
     def census(self, *extra, drop=()):
         out, err = io.StringIO(), io.StringIO()
         for name in R4:
@@ -859,6 +939,7 @@ class Rules(Fixture):
                 code = stop.code
         return code, json.loads(out.getvalue()) if out.getvalue() else err.getvalue()
 
+    # Runs census with draft/unapproved limits and no Vulkan folders, choosing FOUR with must-play 1000 and measured self_lit 128.
     def test_census_needs_no_approval_and_no_vulkan(self):
         self.limits({"must_plays": [1000]}, status="draft", approver="")
         for name in ("vk", "vk-b", "shared"):
@@ -872,6 +953,7 @@ class Rules(Fixture):
         self.assertEqual(report["candidates"]["800"]["self_lit"], 2 * base.N)
         self.assertEqual(report["candidates"]["800"]["trees"], 0)
 
+    # Refuses missing control runs, fewer than four candidates, missing exposure/must-play data, and shots recoil frames.
     def test_census_refuses_what_it_cannot_measure(self):
         for drop, word in (("--sunless", "--sunless"), ("--nograss", "--nograss"),
                            ("--noemissive", "give --noemissive")):
@@ -890,6 +972,7 @@ class Rules(Fixture):
         s.LIMITS.write_text(json.dumps(limits))
         self.assertIn("recoil play", self.census("--viewpoint", "shots")[1])
 
+    # Selects frames 800/1000/1100/1200 for sky minimum 20, returns None at 100, and forces must-play 900 when supplied.
     def test_selection_rule(self):
         sizes = {f: {"sky": n} for f, n in zip((800, 900, 1000, 1100, 1200), (10, 10, 50, 10, 10))}
         self.assertEqual(census_r4.select(sizes, {"sky": 20}, None)[0], [800, 1000, 1100, 1200])
@@ -898,6 +981,7 @@ class Rules(Fixture):
 
     # M02, M03, S4
 
+    # Pins scorer/launcher hashes and rejects release DLLs lacking fault switches or test DLLs missing signed fault names.
     def test_freeze_checks_the_switches_and_names(self):
         paths = {n: self.root / n for n in ("exe", "release", "test")}
         paths["exe"].write_bytes(b"x")
@@ -958,12 +1042,14 @@ class Rules(Fixture):
             report["blind_sha256"] = sha(path)
         return record, path, full, highlight
 
+    # Requires one passing report per view/Val, exact frames/runs/pins/controls, and unchanged log/seal bytes when building a blind record.
     def test_the_blind_record_wants_everything(self):
         blind, repeat = self.record_reports(full=False)
         record = v6_freeze.blind(blind, repeat, s.LIMITS)
         self.assertEqual(sorted(record["runs"]), sorted(KEYS))
         lamp = s.VIEWS.index("lamp")
 
+        # Returns the report list with one indexed report replaced by its changed copy.
         def changed(i, **change):
             return [*blind[:i], {**blind[i], **change}, *blind[i + 1:]]
         twice = {**blind[0]["runs"], "r4-b": blind[0]["runs"]["r4-a"]}
@@ -992,6 +1078,7 @@ class Rules(Fixture):
                 v6_freeze.blind(blind, repeat, s.LIMITS)
             path.write_bytes(old)
 
+    # Binds repeat highlight status, limits, frames, logs, runs, and clamped control to the exact lamp report.
     def test_the_highlight_is_of_this_report_and_its_parts(self):
         blind, repeat = self.record_reports(full=False)
         v6_freeze.blind(blind, repeat, s.LIMITS)
@@ -1006,11 +1093,13 @@ class Rules(Fixture):
             with self.subTest(change), self.assertRaisesRegex(ValueError, "--side repeat"):
                 v6_freeze.blind(blind, {**repeat, **change}, s.LIMITS)
 
+    # Requires six full passing reports under one blind record and rejects missing Val, incomplete runs, pin mismatches, or stale seals.
     def test_the_summary_wants_six_full_passes_under_one_record(self):
         record, path, good, full = self.blinded()
         got = v6_freeze.summary(good, full, path, s.LIMITS)
         self.assertEqual((got["zero_in_all_views"], got["blind_sha256"]), (["glass"], sha(path)))
 
+        # Returns the full-report list with one indexed report replaced by its changed copy.
         def changed(i, **change):
             return [*good[:i], {**good[i], **change}, *good[i + 1:]]
         for bad, word in ((good[:5], "one --val report"), (good[1:], "want one report"),
@@ -1033,6 +1122,7 @@ class Rules(Fixture):
 
     # B9
 
+    # Builds a lamp report over optionally sealed r4-a/r4-b/vk runs with overridable status and metadata.
     def lamp_report(self, sealed=True, **change):
         for n in ("r4-a", "r4-b", "vk"):
             if sealed:
@@ -1041,9 +1131,11 @@ class Rules(Fixture):
         return {"viewpoint": "lamp", "val": False, "status": "gate_passed", "vulkan_scored": True,
                 "limits_file": {"sha256": "L"}, "runs": runs, **change}
 
+    # Returns the launcher hash pin for the temporary Run-V6.ps1 fixture.
     def pinned(self):
         return {"launcher_sha256": {self.launcher.name: sha(self.launcher)}}
 
+    # Accepts only a passing lamp report with matching limits and distinct sealed runs, rejecting stale logs or seals.
     def test_highlight_takes_a_validated_lamp_report(self):
         limits = self.pinned()
         self.assertEqual(set(hc.lamp_runs(self.lamp_report(), limits, "L")), {"r4-a", "r4-b", "vk"})
@@ -1064,6 +1156,7 @@ class Rules(Fixture):
             seal(self.root / "r4-b", self.launcher)
             hc.lamp_runs(stale, limits, "L")
 
+    # Checks repeat status before reading Vulkan, returning 2 for full-report misuse, 1 for repeat failure, and 0 with the expected reads.
     def test_highlight_passes_the_repeat_before_it_reads_vulkan(self):
         limits = {"status": "approved", "approver": "x", "bad_pixel": {"rgb_255": 6},
                   "viewpoints": {"lamp": {"frames": [800]}}, **self.pinned()}
@@ -1077,6 +1170,7 @@ class Rules(Fixture):
         hc.load = lambda r4, other, frame, vulkan: read.append(Path(other).name)
         hc.check = lambda frames, limits: dict(repeat)
 
+        # Invokes highlight_check.main for repeat or Vulkan side with captured output and optional extra arguments.
         def main(side="vulkan", *extra):
             with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
                 return hc.main(["--side", side, "--report", str(report), "--limits", str(path), *extra])
@@ -1097,6 +1191,7 @@ class Rules(Fixture):
 
     # Step 4 review: the seal
 
+    # Keeps the blind embargo closed when another view’s sealed run gains failed.txt.
     def test_another_view_keeps_the_embargo_closed(self):
         path = Path(self.blind_record())
         night = Path(json.loads(path.read_text())["runs"]["night"]["vk"]["path"])
@@ -1105,10 +1200,12 @@ class Rules(Fixture):
         with self.assertRaisesRegex(s.Bad, "not as sealed"):
             v6_freeze.check(path, s.LIMITS)
 
+    # Requires every expected live run, a present seal, and bytes identical to the full report during summary validation.
     def test_summary_requires_live_full_runs(self):
         _, path, reports, highlight = self.blinded()
         runs = reports[1]["runs"]
 
+        # Calls v6_freeze.summary with the current reports, highlight, blind path, and limits.
         def summary():
             return v6_freeze.summary(reports, highlight, path, s.LIMITS)
 
@@ -1127,6 +1224,7 @@ class Rules(Fixture):
         with self.assertRaisesRegex(ValueError, "differs from the full report"):
             summary()
 
+    # Requires output, accum, view-projection, and velocity planes both when sealing and when verifying old seals.
     def test_sealing_and_verifying_require_complete_frames(self):
         for name, file in (("shared", "m/f1200/main.display.output.raw"), ("shared", "m/f1200/main.accum.raw"),
                            ("vk-b", "l/f800/main.vp"), ("r4-a", "dump/f800_gbuffer_velocity.raw")):
@@ -1145,10 +1243,12 @@ class Rules(Fixture):
                 seal(run, self.launcher)
             path.touch()
 
+    # Propagates PermissionError from os.scandir instead of treating an unreadable inventory as empty.
     def test_scan_errors_propagate(self):
         with patch("os.scandir", side_effect=PermissionError("unreadable")), self.assertRaises(PermissionError):
             v6_seal.inventory(self.root / "shared")
 
+    # Rejects ./ and case-varied manifest aliases as non-bare or duplicate dump names at parse time.
     def test_manifest_aliases_are_rejected_at_parse_time(self):
         run = self.root / "r4-a"
         path = run / "dump" / "manifest.jsonl"
@@ -1158,6 +1258,7 @@ class Rules(Fixture):
             with self.assertRaisesRegex(s.Bad, "bare name|two dumps"):
                 s.manifest(run)
 
+    # Rejects a dump changed after blind validation and refuses a newly written seal that does not match the record.
     def test_a_dump_replaced_after_the_blind_check(self):
         blind = self.blind_record()
         self.passes(lambda: self.score(blind=blind))
@@ -1167,6 +1268,7 @@ class Rules(Fixture):
         seal(self.root / "r4-a", self.launcher)  # a new seal is not the one the record names
         self.refused("r4-a is not the run", lambda: self.score(blind=blind))
 
+    # Verifies exact inventory, required files, launcher bytes, and pins; rejects additions, removals, resealing, and census-only seals.
     def test_a_run_is_what_was_sealed(self):
         run = self.root / "vk"
         seal(run, self.launcher)
@@ -1194,11 +1296,13 @@ class Rules(Fixture):
         with self.assertRaisesRegex(Exception, "census only"):
             v6_seal.verify(run, limits)
 
+    # Refuses an after-the-fact r4-b seal as census-only during blind scoring.
     def test_the_scorer_takes_no_seal_made_after_the_fact(self):
         blind = self.blind_record()
         seal(self.root / "r4-b", self.launcher, after_the_fact=True)
         self.refused("census only", lambda: self.score(blind=blind))
 
+    # Rejects manifest paths outside the run’s dump folder, duplicate file targets, and Vulkan captures outside its own m folder.
     def test_planes_are_read_from_the_runs_own_folder(self):
         path = self.root / "r4-b" / "dump" / "manifest.jsonl"
         rows = path.read_text()
@@ -1216,12 +1320,14 @@ class Rules(Fixture):
 
     # D
 
+    # Reports names no script when every R4 hashes.json omits its placement-script entry.
     def test_the_census_needs_the_script_hash(self):
         for name in R4:
             path = self.root / name / "hashes.json"
             path.write_text(json.dumps([e for e in json.loads(path.read_text()) if not e["Path"].endswith("script")]))
         self.assertIn("names no script", self.census()[1])
 
+    # Refuses census counts that select different frames, a wrong fault_from, or an empty must-play list.
     def test_the_scorer_recomputes_the_census_choice(self):
         needs = {"opaque": 1, "self_lit": 1}
         sizes = {str(f): dict.fromkeys(needs, 10) for f in (800, 900, 1000, 1200, 1769)}
@@ -1238,30 +1344,35 @@ class Rules(Fixture):
 
     # E
 
+    # Passes a 192-pixel self_lit minimum and fails when the same two-frame requirement rises to 320 pixels.
     def test_self_lit_holds_on_each_half(self):
         self.limits({"min_class_pixels": {"opaque": 1, "self_lit": 3 * base.N}})  # 2 * N on each frame
         self.passes()
         self.limits({"min_class_pixels": {"opaque": 1, "self_lit": 5 * base.N}})
         self.failed("self_lit pixels over F3 and F4")
 
+    # Fails when blend_linear is planted only at frame 1769 and is absent from the earlier fault frame 1200.
     def test_a_fault_shows_on_each_of_its_frames(self):
         self.change("shared", "main.scene.encoded.raw", slice(48, 50), value=0.5, frames=FOUR[3:])
         self.failed("not detected on each of its frames")
 
     # F
 
+    # Refuses duplicate --fault entries and a second --control argument for the shared run.
     def test_one_fault_and_one_control(self):
         run = str(self.root / "shared")
         self.refused("names one fault twice", lambda: self.score("--fault", f"{self.fault}={run}"))
         with self.assertRaises(SystemExit):
             self.score("--control", run)
 
+    # Refuses malformed fault rows with a switched field or duplicate state fields instead of one tagged state.
     def test_fault_state_rows_are_counted_by_tag(self):
         for line in ("x R5VK collect fault play=800 switched", "x R5VK collect fault play=800 state=off state=on"):
             with self.restored("shared"):
                 self.add("shared", line)
                 self.refused("must log the fault")
 
+    # Forbids reused_r4_exe_sha256 and validation_off even when present with empty values.
     def test_a_forbidden_key_is_refused_however_empty(self):
         for key in ("reused_r4_exe_sha256", "validation_off"):
             old = s.LIMITS.read_text()
@@ -1269,10 +1380,12 @@ class Rules(Fixture):
             self.refused(f"allows no {key}")
             s.LIMITS.write_text(old)
 
+    # Refuses reordered sunless run.ltx lines because comparison is line by line.
     def test_the_sunless_ltx_is_compared_line_by_line(self):
         (self.root / "sunless" / "run.ltx").write_text("r2_sun_lumscale 0\na 1\n")
         self.refused("line by line")
 
+    # Removes yesterday’s output before every scorer/census/highlight/freeze refusal so stale results cannot survive.
     def test_the_old_output_goes_first(self):
         out = self.root / "old.json"
         for main, argv in ((s.main, ["--limits", str(self.root / "none.json"), "--out", str(out)]),

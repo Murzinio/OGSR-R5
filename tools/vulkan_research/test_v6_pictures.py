@@ -18,6 +18,7 @@ import test_score_v6_rules as rules
 import test_v6_r4fixed as fixture
 import v6_pictures
 
+# Decodes the tool’s unfiltered RGB PNG rows into a height×width×3 NumPy array.
 def pixels(path):
     data = path.read_bytes()
     width, height = int.from_bytes(data[16:20]), int.from_bytes(data[20:24])
@@ -26,6 +27,7 @@ def pixels(path):
     return np.frombuffer(rows, np.uint8).reshape(height, 1 + width * 3)[:, 1:].reshape(height, width, 3)
 
 
+# Tests blind-validated review picture generation and refusal behavior on sealed synthetic runs.
 class Pictures(rules.Rules):
     def record(self):
         """A record over real runs for every view and Val: copies of the fixture's R4 and Vulkan runs."""
@@ -48,12 +50,14 @@ class Pictures(rules.Rules):
         path.write_text(json.dumps(record))
         return path
 
+    # Invokes v6_pictures.main with the shared limits and captures its exit code and stderr.
     def run_pictures(self, blind):
         with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()) as err:
             code = v6_pictures.main(["--blind", str(blind), "--out", str(self.root / "png"),
                                      "--limits", str(s.LIMITS)])
         return code, err.getvalue()
 
+    # Verifies 24 pictures, one marked bad pixel, exact panel colors/gaps, and refusal to reuse an output folder.
     def test_one_picture_per_view_and_frame(self):
         blind = self.record()
         presented = self.root / "copies" / "day" / "vk" / "m" / "f800" / "main.display.presented.raw"
@@ -78,6 +82,7 @@ class Pictures(rules.Rules):
         self.assertEqual(image[1, 2 * right].tolist(), [24, 0, 0])
         self.assertEqual(self.run_pictures(blind)[0], 2)  # the folder is there now
 
+    # Proves missing, mismatched, or unsealed records return 2 before any Vulkan read or output directory creation.
     def test_no_record_no_picture(self):
         blind = self.record()
         record = json.loads(blind.read_text())
@@ -85,6 +90,7 @@ class Pictures(rules.Rules):
         self.addCleanup(setattr, v6_pictures, "vk_side", v6_pictures.vk_side)
         v6_pictures.vk_side = lambda *a: read.append(a)
 
+        # Asserts exit 2, the expected diagnostic, no Vulkan reads, and no PNG folder for one invalid record.
         def refused(word, path=blind):
             code, message = self.run_pictures(path)
             self.assertEqual((code, word in message, read, (self.root / "png").exists()),
@@ -112,6 +118,7 @@ class Corrected(fixture.R4Fixed):
     """The corrected frames show both R4 pictures and both differences (Claude Sonnet 5.6)."""
     record, run_pictures = Pictures.record, Pictures.run_pictures
 
+    # Shows zero deciding bad pixels but one as-shipped bad pixel for a corrected weapon pixel and checks labelled two-row layout.
     def test_both_references(self):
         blind = self.record()
         frame = fixture.CORRECTED[0]

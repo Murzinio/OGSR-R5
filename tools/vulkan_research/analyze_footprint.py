@@ -4,13 +4,16 @@ import sys
 import numpy as np
 
 
+# Compares covered texel gradients from paired probes and reports Jacobian singular-value ranges; rejects mismatched, nonfinite, or degenerate inputs.
 def analyze(derivatives, tags):
+    # Loads one tightly packed 2560×1440 four-channel probe plane as the requested NumPy dtype.
     def read(folder, name, dtype="u1"):
         return np.fromfile(folder / name, dtype=dtype).reshape(1440, 2560, 4)
 
     covered = read(tags, "4.ref")[:, :, 3] != read(tags, "4.initial")[:, :, 3]
     changed = np.any(read(tags, "1.ref")[covered] != read(tags, "1.vk")[covered], axis=1)
 
+    # Builds one 2048-scaled gradient vector per covered pixel after checking depth tags, ref/Vk equality, half-to-byte encoding, and finiteness.
     def gradient(axis):
         path = derivatives / ("coarse-" + axis)
         if not np.array_equal(read(path, "4.ref"), read(tags, "4.ref")):

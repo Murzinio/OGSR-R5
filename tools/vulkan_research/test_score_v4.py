@@ -16,6 +16,7 @@ W, H = v3t.W, v3t.H  # columns: 0-1 trees, 2 unlit, 3-6 opaque, 7 sky
 ENCODED = 0.5
 
 
+# Creates a uniform 8×4 half-float RGBA plane with value 0.5 unless overridden.
 def encoded(value=ENCODED):
     out = np.full((H, W, 4), value, "<f2")
     return out
@@ -24,6 +25,7 @@ def encoded(value=ENCODED):
 SCALE = 1.0
 
 
+# Rewrites a run log with only switch/late-bone lines plus frame-250 wind and ACES tonemap records.
 def log(run, wind="1,2"):
     old = (run / "game.log").read_text().splitlines(True)
     (run / "game.log").write_text("".join(x for x in old if "Test switch" in x or "N7LATEBONES" in x) +
@@ -31,6 +33,7 @@ def log(run, wind="1,2"):
                                   "x R4DUMP tonemap play=250 aces=1 exposure=1 saturation=1 cg=0.5,0.5,0.5\n")
 
 
+# Applies the scorer’s ACES tone mapping with scale 1.0 to a plane’s RGB channels.
 def toned(plane):
     out = np.ones((H, W, 4), "<f2")
     out[..., :3] = s.tone.tonemap(plane[..., :3].astype(np.float32), SCALE)
@@ -47,6 +50,7 @@ def shifted(plane, delta):
     return encoded(mid)
 
 
+# Converts plane values to half-float after raising them to gamma 2.2 for Vulkan scene input.
 def linear(plane):
     out = plane.astype(np.float32) ** 2.2
     return out.astype("<f2")
@@ -55,7 +59,9 @@ def linear(plane):
 DROPS = {"offview": "0:visual=2874", "cutout": "1:tree=10756"}
 
 
+# Tests revision-4 scoring, repeat, caster, G-buffer, local-light, and tonemap gates on synthetic runs.
 class Score(unittest.TestCase):
+    # Builds matching R4/Vulkan pairs, a sunless control, and offview/cutout runs with class minima 16/4/8/1.
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
@@ -81,11 +87,13 @@ class Score(unittest.TestCase):
         for name in ("offview", "cutout"):
             self.vk(name, dropped)
 
+    # Changes one top-level limits key and rewrites the temporary scorer limits file.
     def limit(self, key, value):
         limits = json.loads(s.LIMITS.read_text())
         limits[key] = value
         s.LIMITS.write_text(json.dumps(limits))
 
+    # Extends the V3 R4 fixture with pre-tonemap color, exposure scale, manifest records, and tonemap logging.
     def r4(self, name, colour, ltx="L"):
         run = self.root / name
         v3t.r4(run, *v3t.gbuffer(), ltx=ltx)
@@ -100,6 +108,7 @@ class Score(unittest.TestCase):
                                            "height": size[1]}) + "\n")
         log(run)
 
+    # Extends the V3 Vulkan fixture with linear scene color, one point light, projection data, and optional caster-drop switches.
     def vk(self, name, colour):
         run = self.root / name
         v3t.vk(run, *v3t.gbuffer())
@@ -113,6 +122,7 @@ class Score(unittest.TestCase):
             b"R5LT" + struct.pack("<I", 1) + np.eye(4, dtype="<f4").tobytes() + projection.tobytes() + rows.tobytes())
         log(run)
 
+    # Runs V4 scoring with both R4/Vulkan pairs and selectable offview/cutout inputs, returning code, report, and stderr.
     def run_score(self, *extra, casters=True):
         argv = []
         for flag, name in (("--r4-a", "r4-a"), ("--r4-b", "r4-b"), ("--sunless", "sunless"), ("--vk", "vk"),
@@ -127,6 +137,7 @@ class Score(unittest.TestCase):
         report = json.loads((self.root / "report.json").read_text()) if code != 2 else None
         return code, report, err.getvalue()
 
+    # Expects a clean gate with 4/8/4/16 class pixels, four error percentiles, RGB channels, eight offview removals, and one point light.
     def test_matching_runs_pass_with_a_report_per_class_and_channel(self):
         code, report, _ = self.run_score()
         self.assertEqual((code, report["failures"]), (0, []))
@@ -141,6 +152,7 @@ class Score(unittest.TestCase):
         self.assertEqual((report["not_run"], report["status"]), ([], "gate_passed"))
         self.assertEqual(frame["lights"], {"rows": 1, "point": 1, "spot": 0, "omni_face": 0, "shadowed": 0})
 
+    # Marks omitted offview/cutout runs incomplete with exit 3, while R4-only needs neither caster run.
     def test_missing_caster_run_is_incomplete(self):
         for casters, missing in ((("offview",), ["vk-cutout"]), (("cutout",), ["vk-offview"]),
                                  (False, ["vk-offview", "vk-cutout"])):
@@ -149,6 +161,7 @@ class Score(unittest.TestCase):
         code, report, _ = self.run_score("--r4-only", casters=False)
         self.assertEqual((code, report["status"]), (0, "gate_passed"))
 
+    # Checks 16-pixel per-frame gating against pooled all-frame gates for Vulkan classes and the R4 tree repeat.
     def test_small_classes_are_gated_over_all_frames_only(self):
         self.limit("min_frame_gate_pixels", 16)  # opaque has 16 pixels, trees 8, unlit 4
         for name in ("vk", "vk-b"):
@@ -164,6 +177,7 @@ class Score(unittest.TestCase):
         self.assertFalse(any(f.startswith("frame 250 R4 repeat trees") for f in report["failures"]))
         self.assertIn("all frames R4 repeat trees: bad 1.00000", report["failures"])
 
+    # Fails a 4/255 R4 repeat shift on red bias even though its opaque bad-pixel count remains zero.
     def test_r4_repeat_bias_fails_without_a_bad_pixel(self):
         self.r4("r4-b", shifted(encoded(), 4 / 255))
         code, report, _ = self.run_score("--r4-only")
@@ -172,6 +186,7 @@ class Score(unittest.TestCase):
         for where in ("frame 250", "all frames"):
             self.assertTrue(any(f.startswith(f"{where} R4 repeat opaque: r bias") for f in report["failures"]))
 
+    # Gates 16-pixel opaque G-buffer error per frame while eight-pixel trees appear only in the all-frame gate.
     def test_gbuffer_floor_is_per_frame_and_all_frames_are_always_gated(self):
         self.limit("min_frame_gate_pixels", 16)  # opaque has 16 pixels, trees 8
         _, color = v3t.gbuffer(albedo=200)
@@ -183,6 +198,7 @@ class Score(unittest.TestCase):
         for name in ("opaque", "trees"):
             self.assertTrue(any(f.startswith(f"all frames G-buffer {name}") for f in failures), name)
 
+    # Distinguishes a 4/255 Vulkan shift that fails bias without bad pixels from an 8/255 shift with bad ratio 1.0.
     def test_bad_pixels_and_bias_fail(self):
         for name in ("vk", "vk-b"):
             self.vk(name, shifted(encoded(), 4 / 255))  # under the pixel limit, over the bias limit
@@ -195,6 +211,7 @@ class Score(unittest.TestCase):
         code, report, _ = self.run_score(casters=False)
         self.assertEqual(report["frames"]["250"]["vk"]["opaque"]["bad_ratio"], 1.0)
 
+    # Suppresses Vulkan scoring whenever the 8/255 R4 repeat shift fails, with or without R4-only mode.
     def test_r4_repeat_stops_the_vulkan_score(self):
         self.r4("r4-b", shifted(encoded(), 8 / 255))
         for extra in ((), ("--r4-only",)):
@@ -202,6 +219,7 @@ class Score(unittest.TestCase):
             self.assertEqual((code, report["vulkan_scored"]), (1, False))
             self.assertNotIn("vk", report["frames"]["250"])
 
+    # Detects a changed Vulkan repeat scene, an offview run with nothing removed, and altered G-buffer albedo.
     def test_repeat_caster_and_gbuffer_checks(self):
         self.vk("vk-b", encoded(0.51))
         self.vk("offview", encoded())  # nothing removed
@@ -214,6 +232,7 @@ class Score(unittest.TestCase):
         code, report, _ = self.run_score(casters=False)
         self.assertTrue(any("G-buffer" in f for f in report["failures"]))
 
+    # Refuses mismatched wind 9,9 and a zeroed Vulkan view-projection matrix with exit 2.
     def test_inputs_are_refused(self):
         log(self.root / "vk", "9,9")
         code, _, err = self.run_score()
@@ -225,6 +244,7 @@ class Score(unittest.TestCase):
         self.assertEqual(code, 2)
         self.assertIn("view-projection", err)
 
+    # Requires nonzero local-light pixels, a smaller planted subset, and a passing local_lit_shadowed report.
     def test_local_lit_class(self):
         code, report, err = self.run_score("--local-lit")
         frame = report["frames"]["250"]
@@ -237,6 +257,7 @@ class Score(unittest.TestCase):
 
 
 
+    # Verifies R4-only tonemap matching and planted exposure/skip detection, then blocks Vulkan scoring after a 1.5× exposure change.
     def test_tonemap_gate_is_r4_alone_and_catches_plants(self):
         code, report, _ = self.run_score("--r4-only")
         check = report["frames"]["250"]["tonemap"]
@@ -248,6 +269,7 @@ class Score(unittest.TestCase):
         self.assertEqual((code, report["vulkan_scored"]), (1, False))
         self.assertTrue(any("tone map" in f for f in report["failures"]))
 
+    # Rejects Vulkan-only or wrong caster-drop switches on each R4, repeat, offview, and cutout control.
     def test_each_control_takes_only_its_switches(self):
         for name, found in (("r4-b", v3t.VK), ("vk-b", {**v3t.VK, "OGSR_VK_DROP_CASTER": "0:offview"}),
                             ("offview", v3t.VK), ("offview", {**v3t.VK, "OGSR_VK_DROP_CASTER": "1:tree=1"}),
@@ -262,6 +284,7 @@ class Score(unittest.TestCase):
             path.write_text(kept)
         self.assertEqual(self.run_score()[0], 0)
 
+    # Refuses frame-250 late-bone records on both R4-a and Vulkan while accepting the cleaned logs.
     def test_late_bone_calc_on_a_scored_frame_is_refused(self):
         for name in ("r4-a", "vk"):
             path = self.root / name / "game.log"
@@ -273,6 +296,7 @@ class Score(unittest.TestCase):
             path.write_text(kept)
         self.assertEqual(self.run_score()[0], 0)
 
+    # Refuses aces=0 with a diagnostic naming ssfx_use_aces.
     def test_unsupported_grading_is_refused(self):
         log_path = self.root / "r4-a" / "game.log"
         log_path.write_text(log_path.read_text().replace("aces=1", "aces=0"))
@@ -282,9 +306,11 @@ class Score(unittest.TestCase):
 
 
 
+    # Replaces a run’s dumped scene_color.raw with the supplied half-float plane.
     def post(self, run, plane):
         (self.root / run / "dump" / "scene_color.raw").write_bytes(np.asarray(plane, "<f2").tobytes())
 
+    # Keeps pre-tonemap unlit at 20 pixels when only sunless exposure changes, but reduces post-tonemap unlit to zero.
     def test_a_sunless_run_that_differs_only_in_exposure_leaves_unlit_unchanged(self):
         # Same light before the tone map on every pixel; the sunless run's exposure brightens its result.
         self.r4("sunless", encoded(), ltx="S")
@@ -294,6 +320,7 @@ class Score(unittest.TestCase):
         self.assertEqual((sizes["pre_tonemap"]["unlit"], sizes["pre_tonemap"]["opaque"]), (20, 0))
         self.assertEqual(sizes["post_tonemap"]["unlit"], 0)
 
+    # Uses pre-tonemap data for local light: a bright post-tonemap plane hides all lamps while pre-tonemap pixels remain nonzero.
     def test_local_lit_uses_the_plane_before_the_tone_map(self):
         bright = encoded(4.0)  # decoded as linear light this hides every lamp
         for run in ("r4-a", "r4-b"):

@@ -15,6 +15,7 @@ constexpr unsigned N = 32;
 constexpr DeviceSize bytes = N * N * sizeof(float);
 std::atomic<unsigned> errors{0};
 
+// Prints validation messages and counts only error-severity records for the final exit status.
 static VKAPI_ATTR VkBool32 VKAPI_CALL report(VkDebugUtilsMessageSeverityFlagBitsEXT level,
     VkDebugUtilsMessageTypeFlagsEXT, const VkDebugUtilsMessengerCallbackDataEXT* data, void*)
 {
@@ -24,6 +25,7 @@ static VKAPI_ATTR VkBool32 VKAPI_CALL report(VkDebugUtilsMessageSeverityFlagBits
     return VK_FALSE;
 }
 
+// Reads a nonempty four-byte-aligned SPIR-V file and creates its unique shader module, throwing on short or invalid input.
 static UniqueShaderModule load(Device device, const char* file)
 {
     std::ifstream in(file, std::ios::binary | std::ios::ate);
@@ -65,6 +67,7 @@ static void interop(PhysicalDevice gpu)
     std::printf("  D3D12 fence timeline: %s\n", to_string(fence.externalSemaphoreFeatures).c_str());
 }
 
+// Checks one GPU’s Vulkan 1.3/geometry/dynamic-rendering support and returns whether all six depth/stencil cases match.
 static bool test(PhysicalDevice gpu)
 {
     auto props = gpu.getProperties();
@@ -91,6 +94,7 @@ static bool test(PhysicalDevice gpu)
     info.pNext = &f13;
     auto d = gpu.createDeviceUnique(info);
     auto queue = d->getQueue(family, 0);
+    // Allocates unique memory from the first type matching the required bits and property flags, or throws.
     auto allocate = [&](MemoryRequirements req, MemoryPropertyFlags flags) {
         auto mem = gpu.getMemoryProperties();
         for (uint32_t i = 0; i < mem.memoryTypeCount; ++i)
@@ -113,7 +117,9 @@ static bool test(PhysicalDevice gpu)
     constexpr auto both = depth | stencil;
     constexpr auto d32 = Format::eD32SfloatS8Uint;
     constexpr Extent3D extent(N, N, 1);
+    // Owns one target’s device-memory allocation, image, and single-mip view until the probe returns.
     struct Target { UniqueDeviceMemory memory; UniqueImage image; UniqueImageView view; };
+    // Creates an image, device-local allocation, and view for the requested format, usage, and aspect.
     auto target = [&](Format fmt, ImageUsageFlags usage, ImageAspectFlags aspect) {
         Target t;
         t.image = d->createImageUnique({{}, ImageType::e2D, fmt, extent, 1, 1,
@@ -153,6 +159,7 @@ static bool test(PhysicalDevice gpu)
     auto ps = load(*d, "3dss_zwrite.ps.spv");
     std::array<PipelineShaderStageCreateInfo, 3> stages{{
         {{}, ST::eVertex, *vs, "main"}, {{}, ST::eGeometry, *gs, "main"}, {{}, ST::eFragment, *ps, "main"}}};
+    // Matches the pinned shader’s four-component position, three-component normal, and two-component UV layout.
     struct Vertex { float pos[4], normal[3], uv[2]; };
     VertexInputBindingDescription vb(0, sizeof(Vertex));
     std::array<VertexInputAttributeDescription, 3> attrs{{
@@ -188,6 +195,7 @@ static bool test(PhysicalDevice gpu)
     for (unsigned i = 0; i < N * N; ++i)
         pattern[i] = float(i + 1) / (2 * N * N);
 
+    // Selects full, shifted, GS/PS-reject, enlarged, and stencil-masked readback cases.
     enum Case { full, shifted, gsReject, psReject, enlarged, masked };
     bool pass = true;
     for (Case c : {full, shifted, gsReject, psReject, enlarged, masked})
@@ -212,6 +220,7 @@ static bool test(PhysicalDevice gpu)
         cmd.begin(CommandBufferBeginInfo{});
         using A = AccessFlagBits;
         using S = PipelineStageFlagBits;
+        // Records one image layout/access transition with the supplied pipeline stage masks.
         auto barrier = [&](Image im, ImageAspectFlags aspect, L from, L to,
                            AccessFlags before, AccessFlags after, PipelineStageFlags start, PipelineStageFlags end) {
             ImageMemoryBarrier b(before, after, from, to, VK_QUEUE_FAMILY_IGNORED, VK_QUEUE_FAMILY_IGNORED,
@@ -272,6 +281,7 @@ static bool test(PhysicalDevice gpu)
     return pass;
 }
 
+// Runs the probe on every Vulkan device with validation enabled and fails on device, case, or validation errors.
 int main() try
 {
     ApplicationInfo app("R4 depth probe", 1, nullptr, 0, VK_API_VERSION_1_3);

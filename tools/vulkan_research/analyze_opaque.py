@@ -4,7 +4,9 @@ from pathlib import Path
 import numpy as np
 
 
+# Reports stencil/depth and RT0–RT3 ref/Vk differences, restricting numeric error summaries to shared coverage.
 def analyze(root):
+    # Loads a numbered ref/Vk dump plane with the requested dtype and restores its 2560×1440 image shape.
     def load(i, role, dtype):
         data = np.fromfile(root / f"{i}.{role}", dtype=dtype)
         return data.reshape(1440, 2560, -1)

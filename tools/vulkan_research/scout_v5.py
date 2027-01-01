@@ -25,14 +25,17 @@ CHANGES = ("noshafts", "noflare", "weakbloom")
 EXTRA_RUNS = {"stock": CHANGES, "sun": CHANGES, "shots": ("weakbloom",), "marks": ("nomarks",)}
 
 
+# Returns the scorer’s bad-pixel mask for two R4 planes with their corresponding geometry masks.
 def changed(limits, a, b, geometry_a, geometry_b):
     return s.compare(a, geometry_a, b, geometry_b, limits)["bad"]
 
 
+# Derives geometry coverage from nonzero position.z in a dumped g-buffer frame.
 def geometry_of(run, records, frame):
     return s.plane(run, records, frame, "gbuffer", "position")[..., 2] != 0
 
 
+# Lists stages present for a frame in the scorer manifest, preserving scorer stage order.
 def stages_of(records, frame):
     return [n for n, (stage, role, _) in s.STAGES.items() if (frame, stage, role) in records]
 
@@ -79,6 +82,7 @@ def frame_counts(run, frame):
             "world_emissive": world, "hud_emissive": hud}
 
 
+# Aggregates extra-count totals, HUD/volumetric frame lists, and lead-review flags across dumped frames.
 def summary(frames):
     return {"extra_total": {k: sum((got["extra"] or {}).get(k) or 0 for got in frames.values())
                             for k in EXTRA + ("hud_emissive",)},  # over the dumped candidate frames
@@ -100,6 +104,7 @@ def counts_only(args):
     return report
 
 
+# Reads the maximum logged rain value for a frame, returning None when the display line is absent.
 def rain(run, frame):
     text = (run / "game.log").read_text(encoding="utf-8", errors="replace")
     found = re.findall(rf"R4DUMP display play={frame} rain=([^ \r\n]+)", text)
@@ -117,6 +122,7 @@ def flags(frames):
     return out
 
 
+# Builds one frame’s R4 class sizes, repeat deltas, exposure, optional effect-run changes, and pond water overlay without gating.
 def scout_frame(args, limits, view, frame, runs, records):
     a, rec = runs["r4-a"], records["r4-a"]
     depth = s.r4_depth(a, rec, frame)
@@ -180,6 +186,7 @@ def scout_frame(args, limits, view, frame, runs, records):
     return out
 
 
+# Collects all requested R4-only viewpoints, verifies wind consistency, and assembles frame summaries, not-drawn lines, and draw counts.
 def scout(args):
     limits = json.loads(s.LIMITS.read_text())
     report = {}
@@ -208,6 +215,7 @@ def scout(args):
     return report
 
 
+# Runs counts-only or full scouting, writes optional JSON, and returns 2 with a refusal message on invalid inputs.
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("root", type=Path, help="holds <viewpoint>-r4-<run> folders")

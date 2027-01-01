@@ -60,10 +60,12 @@ def ordinal(bits):
     return np.where(negative, SIGN_BIT - (b & 0x7fff), SIGN_BIT + b)
 
 
+# Converts binary16 bit patterns to float64 for absolute-error measurements without changing the stored inputs.
 def values(bits):
     return bits.view('<f2').astype(np.float64)
 
 
+# Returns the first true mask pixel as (x, y), or None when coverage is empty.
 def first_true(mask):
     flat = np.flatnonzero(mask)
     if flat.size == 0:
@@ -125,11 +127,13 @@ def compare_pair(name_a, a, name_b, b, initial):
     }
 
 
+# Accepts a pair only when both byte mismatches and one-sided coverage counts are zero.
 def pair_is_exact(pair):
     coverage = pair['coverage']
     return (pair['mismatched_bytes'] == 0 and coverage['a_only'] == 0 and coverage['b_only'] == 0)
 
 
+# Loads both stages, optionally validates interleaved D3D dumps, and strictly compares ref/Vk plus any D3D pairs.
 def analyze(directory, width=WIDTH, height=HEIGHT, dump_base=None):
     directory = Path(directory)
     if not directory.is_dir():
@@ -165,10 +169,12 @@ def analyze(directory, width=WIDTH, height=HEIGHT, dump_base=None):
             'stages': stages, 'pass': passed}
 
 
+# Formats an optional pixel coordinate as (x, y) or none for report lines.
 def fmt_xy(point):
     return 'none' if point is None else f'({point[0]}, {point[1]})'
 
 
+# Renders per-stage coverage, byte/channel errors, worst coordinates, and the final strict pass/fail result.
 def format_report(report):
     lines = [f'{report["width"]}x{report["height"]} RGBA16F, strict (no tolerance): {report["directory"]}']
     for stage, data in report['stages'].items():
@@ -193,6 +199,7 @@ def format_report(report):
     return '\n'.join(lines)
 
 
+# Parses dimensions and dump options, returning 2 for invalid input, 1 for mismatch, and 0 only for bit-exact passes.
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('directory', type=Path)

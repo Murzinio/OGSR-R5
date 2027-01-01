@@ -23,6 +23,7 @@ def historical_bench(folder):
     return benches[0]
 
 
+# Reconciles one archived run’s log/bench hashes, frame, attachment hashes, and submitted/packet/fallback counts with its ledger row.
 def audit(folder, row):
     log = folder / "game.log"
     bench = historical_bench(folder)

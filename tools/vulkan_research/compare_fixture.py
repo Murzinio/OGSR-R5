@@ -14,6 +14,7 @@ FILES = tuple(f"f{frame}-{attachment}" for frame in range(2)
               for attachment in ATTACHMENTS)
 
 
+# Requires exactly the 14 two-frame attachment files, each a 64×64 four-byte pixel buffer.
 def load(directory):
     if not directory.is_dir():
         raise ValueError(f"{directory}: not a directory")
@@ -34,6 +35,7 @@ def load(directory):
     return result
 
 
+# Counts mismatches using exact color/ID bytes and a 1e-6 finite-depth tolerance, reporting the first mismatch and maximum depth error.
 def compare(name, reference, candidate):
     kind = name.rsplit('.', 1)[1]
     count = 0
@@ -67,6 +69,7 @@ def compare(name, reference, candidate):
     return count
 
 
+# Loads both fixture directories and returns 2 on invalid input, 1 for any mismatch, or 0 when all attachments match.
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('reference_dir', type=Path)

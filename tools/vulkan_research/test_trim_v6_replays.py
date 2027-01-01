@@ -10,7 +10,9 @@ import trim_v6_replays as t
 REPLAY = "fixed_dt 0.01\nsettle 3000\nwait 1000\naction torch down\nmouse_smooth 0 5 200\nwait 11000\nquit\n"
 
 
+# Tests last-wait trimming, frame-count updates, backups, and refusal cases on a synthetic replay.
 class Trim(unittest.TestCase):
+    # Shortens the final wait to 7090 for last scored frame 800 and verifies the resulting 830-frame replay.
     def test_ends_thirty_frames_after_the_last_scored(self):
         new = t.trim(REPLAY, 800)
         self.assertEqual(new, REPLAY.replace("wait 11000", "wait 7090"))
@@ -19,13 +21,16 @@ class Trim(unittest.TestCase):
             path.write_text(new)
             self.assertEqual(check_run.replay_frames(path), 830)
 
+    # Leaves the replay unchanged when last scored frame 1200 would require a longer final wait.
     def test_never_lengthens(self):
         self.assertEqual(t.trim(REPLAY, 1200), REPLAY)
 
+    # Refuses last scored frame 90 because it precedes the replay’s final input.
     def test_refuses_a_frame_before_the_last_input(self):
         with self.assertRaisesRegex(ValueError, "last input"):
             t.trim(REPLAY, 90)
 
+    # Writes all five view replays and PLAY_FRAMES counts of 830 while preserving the original day replay as .bak-pretrim.
     def test_writes_the_replays_and_the_play_frames(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)

@@ -43,6 +43,7 @@ def trim(text, last):
     return "".join(lines)
 
 
+# Plans or writes last-wait trims for every V6 view, updates PLAY_FRAMES once, keeps backups, and returns 2 on refusal.
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--views", type=Path, required=True)
