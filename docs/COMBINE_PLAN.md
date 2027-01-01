@@ -2,7 +2,7 @@
 
 **Author: Claude Opus 5.6 (claude-opus-5-6, Claude Code), Tech Lead · 1 January 2027**
 
-**Status: approved by the owner and started on 1 January 2027. Phase 1 is running.**
+**Status: approved by the owner and started on 1 January 2027. Phase 1 is done. Phase 2 is running: all engine code is merged and builds, fixes from the reviews are going in.**
 
 ## Goal
 
@@ -14,7 +14,11 @@ Today R5 DX12 and R5 Vulkan live on two branches, each with its own copy of the 
 
 The gain: fixes and speed-ups in the shared code are made once, and the two renderers can no longer drift apart. The picture and speed don't change by themselves.
 
-Not part of this: new features, other levels, speed work, and shared views for extra cameras ([issue #1](https://github.com/Murzinio/OGSR-R5/issues/1)).
+Not part of this: new features except the renderer setting below, other levels, speed work, and shared views for extra cameras ([issue #1](https://github.com/Murzinio/OGSR-R5/issues/1)).
+
+## Renderer setting
+
+Added by the owner on 1 January 2027, for the playtest build. The video options get their old "Render" list back, with R4 (DX11), R5 DX12 and R5 Vulkan. The choice is saved and takes effect at the next start. R4 stays the default, and a renderer given on the command line wins. If a chosen renderer doesn't start, the next start uses R4, so nobody gets locked out. A console command does the same for mods with their own options menu. It is joined after the three starts of phase 2 and adds one or two starts.
 
 ## Decided order
 
