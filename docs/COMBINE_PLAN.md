@@ -111,6 +111,10 @@ Done when the build passes, all unit tests pass and each of the three renderers 
 
 One agent runs the tests above, the other builds the playable package and updates the documentation. After the playtest the result becomes `main`, with both old branches kept as they are. They are the way back if something turns up later.
 
+## First step after the playtest: faster small builds
+
+Approved by the owner on 1 January 2027. Before the performance work starts, the project gets a separate Development build configuration for quick rebuilds while coding. It keeps the defines, runtime and `/O2` of Release, but links incrementally and without link-time optimisation, and it writes the build information header only when its content changes. Small Release rebuilds were reported at about 105 to 120 seconds, most of it linking; that is not measured under controlled conditions yet, so the work starts with a measurement (nothing changed, one file, a shared header, clean). Release stays the only configuration for speed numbers, comparison pictures and packages.
+
 ## Who does what
 
 Staffing set by the owner on 1 January 2027: Claude and Codex workers 2:1, starting low and stepping up only after a failure. Changed by the owner later that day, during phase 2: only Claude workers from then on. Reviews of their code stay with Astra.
