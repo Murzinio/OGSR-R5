@@ -659,7 +659,7 @@ class Cordon(Base):
         prof["turn"].update(min_yaw_deg=45.0)
         self.assertEqual(len(rv.find_turn(rows, prof)), 2)
 
-    # dev_time_ms steps after row 300 must be exact: fails timing exact 1...
+    # Adding 1 ms to dev_time_ms and dev_time_global_s from row index 300 makes that row's step 11 ms, breaking the required exact 10 ms step.
     def test_dev_time_ms_step_must_be_exact(self):
         S = gen_cordon()
         rows = build_rows(S, dt=0.01)
