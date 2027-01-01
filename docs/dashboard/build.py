@@ -195,7 +195,7 @@ def render(data):
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>OGSR R5 progress</title>
-<link rel="icon" href="assets/ogsr-r5-icon.ico" sizes="any">
+<link rel="icon" href="assets/ogsr-r5-icon.ico?v=2" sizes="any">
 <style>{STYLE}</style>
 </head>
 <body><main>
