@@ -58,6 +58,7 @@
 #include "../../Include/level_temporal_shader.h"
 #include "../../Include/level_velocity_shader.h"
 #include "../../Include/level_view.h"
+#include "../../Include/level_checked.h"
 #include "../../Include/r5_audit.h"
 // First-person stream and receipt shared by the collector and recorder.
 #include "../../Include/level_hands.h"
@@ -198,8 +199,12 @@ public:
     }
 
     // Validates and queues one view. A frame accepts a main view alone or a scope view followed by its matching main.
-    HRESULT enqueue(const level_view::View& view)
+    // A list the collection already checked (level_checked) is not checked again.
+    HRESULT enqueue(const level_view::View& view) { return enqueue(level_checked::Proof::unproven(view)); }
+
+    HRESULT enqueue(const level_checked::Sealed& sealed)
     {
+        const level_view::View& view = sealed.view();
         if (FAILED(brokenHr_))
             return brokenHr_;
         // Incompatible modes reject early: legacy mode bypasses the
@@ -227,7 +232,7 @@ public:
         HRESULT hr = S_OK;
         try
         {
-            hr = validateView(view);
+            hr = validateView(view, !sealed.skip(level_checked::List::staticTrees));
         }
         catch (...)
         {
@@ -1646,7 +1651,8 @@ private:
     static_assert(sizeof(Constants) == 80);
 
     // Checks view dimensions, draw budgets and the collected geometry and material contract before recording.
-    static HRESULT validateView(const level_view::View& view)
+    // checkTrees: the static draws and tree rows weren't proven by the collection.
+    static HRESULT validateView(const level_view::View& view, bool checkTrees)
     {
         const level_peaks::ViewScope peakView(view.pip);
         level_peaks::note(level_peaks::List::static_view, view.draws.size(), kMaxDrawsPerView);
@@ -1694,7 +1700,7 @@ private:
                 receiptBytes += 12ull +
                     tree.instances.size() * sizeof(level_view::TreeInstance);
             }
-            if (!level_foliage::validate(view))
+            if (checkTrees && !level_foliage::validate(view))
                 return E_INVALIDARG;
         }
         else if (!view.trees.empty())
@@ -10603,8 +10609,8 @@ private:
     Microsoft::WRL::ComPtr<ID3DBlob> velocityPs_;
     Microsoft::WRL::ComPtr<ID3D12DescriptorHeap> velocitySrvHeap_;
     UINT velocitySrvStride_ = 0;
-    std::vector<level_view::View> pending_;
-    std::vector<level_view::View> active_;
+    level_checked::ViewQueue pending_;
+    level_checked::ViewQueue active_;
     std::unique_ptr<PipelineCache> cache_;
     bool preparing_ = false; // set only by preparePipelines
     bool samplerCheck_ = true;

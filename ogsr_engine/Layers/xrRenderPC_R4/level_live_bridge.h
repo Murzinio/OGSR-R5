@@ -534,7 +534,12 @@ inline void initOnce() {
     for (int i = 1; i < argc; ++i) {
         if (std::wcscmp(argv[i], L"-level_live_full_mesh_check") == 0) {
             level_mesh_check::forceFull = true;
+            level_checked::forceFull = true;
             Msg("LEVELMESHCHECK full=1");
+        } else if (std::wcscmp(argv[i], L"-level_live_full_list_check") == 0) {
+            // Only the repeated list checks (level_checked), without the full mesh checks.
+            level_checked::forceFull = true;
+            Msg("LEVELLISTCHECK full=1");
         }
     }
 
@@ -2999,7 +3004,9 @@ inline void commit(
         fail(error.c_str());
         return;
     }
-    if (s.foliageActive && !level_foliage::validate(view)) {
+    // The lists checked here are not checked again by DX12 (level_checked).
+    level_checked::Proof proof;
+    if (s.foliageActive && !proof.staticTrees(view)) {
         fail("foliage_validation_failed");
         return;
     }
@@ -4130,7 +4137,7 @@ inline void commit(
         if (level_backend::vulkan())
             vk_display::fill(view, renderer);
         r5_timing::Part submitPart(r5_csv::Cpu::submit, view.pip ? 1u : 0u);
-        const bool submitted = level_backend::submit(view);
+        const bool submitted = level_backend::submit(proof.seal(view));
         submitPart.stop();
         // The CSV's rigid counts, outside the timed submit. The DX12 submit check hashes the stream
         // once more.

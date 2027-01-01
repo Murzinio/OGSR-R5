@@ -8,6 +8,7 @@
 
 #include <cstdint>
 
+#include "level_checked.h"
 #include "level_texture.h"
 #include "level_texture_anim.h"
 #include "level_view.h"
@@ -56,6 +57,9 @@ public:
 
     // One completed view. False rejects the frame; rejectInfo then names the guard.
     virtual bool submit(const level_view::View&) { return false; }
+    // The same with the lists the collection proved (level_checked). A backend that doesn't use
+    // them takes the view alone.
+    virtual bool submit(const level_checked::Sealed& sealed) { return submit(sealed.view()); }
     // The last submit() accepted a view that will not be presented.
     virtual bool dropped() const { return false; }
     // A view submit() took was not presented after all; true once.
@@ -97,7 +101,7 @@ inline bool textureUpload(const level_texture::Image& image, uint64_t& verifiedH
 inline bool textureSequence(const level_texture::Animation& animation) { return active().textureSequence(animation); }
 inline void textureTime(uint32_t timeMs) { active().textureTime(timeMs); }
 inline bool textureEnd() { return active().textureEnd(); }
-inline bool submit(const level_view::View& view) { return active().submit(view); }
+inline bool submit(const level_checked::Sealed& sealed) { return active().submit(sealed); }
 inline bool dropped() { return active().dropped(); }
 inline bool takeLateDrop() { return active().takeLateDrop(); }
 inline void rejectInfo(const char** guard, int* ordinal, long* hr) { active().rejectInfo(guard, ordinal, hr); }

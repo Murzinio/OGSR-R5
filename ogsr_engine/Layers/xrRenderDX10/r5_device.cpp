@@ -1100,11 +1100,11 @@ void discardOrphanLiveViews()
     g.levelLive.discardOrphanViews();
 }
 
-bool enqueueLiveView(const level_view::View& view)
+bool enqueueLiveView(const level_checked::Sealed& sealed)
 {
     if (!g.nativeActive || !g.device12 || !g.directQueue || !g.fence)
         return false;
-    return SUCCEEDED(g.levelLive.enqueue(view));
+    return SUCCEEDED(g.levelLive.enqueue(sealed));
 }
 
 void liveRejectInfo(const char** guard, int* ordinal, long* hr)

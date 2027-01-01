@@ -1,0 +1,88 @@
+#pragma once
+// Each list of a view is checked in full once per frame, where the scene collection finishes it.
+// Author: Claude Sonnet 5.6 (claude-sonnet-5-6).
+//
+// A Proof records which lists passed their full check: only the named functions below set a bit, and
+// only when the check passes. seal() hands the view on with those bits and const access only. R5 DX12
+// does not repeat the check of a proven list when the view is queued, and it does not check the queued
+// views again while recording them (ViewQueue gives them out as const only). A list that was not
+// proven is checked when it is queued. -level_live_full_list_check (and -level_live_full_mesh_check)
+// brings every check back. R5 Vulkan keeps all its checks.
+//
+// After a list is proven, the collection changes only camera matrices of the view (anti-aliasing
+// jitter) and the world*view-projection products it derives from them.
+
+#include <atomic>
+#include <cstddef>
+#include <cstdint>
+#include <vector>
+
+#include "level_foliage.h"
+#include "level_rules.h"
+#include "level_view.h"
+
+namespace level_checked {
+
+enum class List : std::uint32_t { staticTrees };
+
+// Test switch: repeat every check.
+inline std::atomic<bool> forceFull{false};
+
+// True when a list that passed its check is not checked again.
+inline bool once() noexcept { return !forceFull.load(std::memory_order_relaxed) && !level_rules::vulkan(); }
+// True when the queued views, checked when they were queued, are checked again while recording.
+inline bool recheck() noexcept { return !once(); }
+
+// A view to queue, with the lists that passed their check. Const access only.
+class Sealed {
+public:
+    const level_view::View& view() const noexcept { return *view_; }
+    // True when this list need not be checked again.
+    bool skip(List list) const noexcept { return once() && (passed_ & bit(list)) != 0u; }
+
+private:
+    friend class Proof;
+    static constexpr std::uint32_t bit(List list) noexcept { return 1u << static_cast<std::uint32_t>(list); }
+    Sealed(const level_view::View& view, std::uint32_t passed) noexcept : view_(&view), passed_(passed) {}
+    const level_view::View* view_;
+    std::uint32_t passed_;
+};
+
+// The checks of one view's lists. Each function runs the full check and remembers a pass.
+class Proof {
+public:
+    // Static draws and every tree row.
+    bool staticTrees(const level_view::View& view) { return mark(List::staticTrees, level_foliage::validate(view)); }
+
+    Sealed seal(const level_view::View& view) const noexcept { return Sealed(view, passed_); }
+    // A view nobody proved anything about: every list is checked when it is queued.
+    static Sealed unproven(const level_view::View& view) noexcept { return Sealed(view, 0u); }
+
+private:
+    bool mark(List list, bool passed) noexcept {
+        if (passed)
+            passed_ |= Sealed::bit(list);
+        return passed;
+    }
+    std::uint32_t passed_ = 0;
+};
+
+// The views waiting to be recorded. A view goes in after its checks and is read only from then on.
+class ViewQueue {
+public:
+    void push_back(const level_view::View& view) { views_.push_back(view); }
+    std::size_t size() const noexcept { return views_.size(); }
+    bool empty() const noexcept { return views_.empty(); }
+    void clear() noexcept { views_.clear(); }
+    void swap(ViewQueue& other) noexcept { views_.swap(other.views_); }
+    const level_view::View& front() const { return views_.front(); }
+    const level_view::View& back() const { return views_.back(); }
+    const level_view::View& operator[](std::size_t i) const { return views_[i]; }
+    std::vector<level_view::View>::const_iterator begin() const noexcept { return views_.begin(); }
+    std::vector<level_view::View>::const_iterator end() const noexcept { return views_.end(); }
+
+private:
+    std::vector<level_view::View> views_;
+};
+
+} // namespace level_checked

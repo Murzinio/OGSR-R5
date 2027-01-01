@@ -4,6 +4,7 @@
 
 #include <cstdint>
 
+#include "../../Include/level_checked.h"
 #include "../../Include/level_view.h"
 
 namespace r5
@@ -39,7 +40,7 @@ void discardOrphanLiveViews();
 void levelArenaPeak(unsigned long long& bytes, unsigned& pages);
 unsigned long long levelArenaLast(); // use of the last recorded frame
 // Enqueues a live view for the current frame. Returns false when the backend is inactive.
-bool enqueueLiveView(const level_view::View& view);
+bool enqueueLiveView(const level_checked::Sealed& sealed);
 
 // After a failed enqueueLiveView, reports the first rejecting guard name, its draw ordinal (-1 when none), and the sticky backend error.
 void liveRejectInfo(const char** guard, int* ordinal, long* hr);
