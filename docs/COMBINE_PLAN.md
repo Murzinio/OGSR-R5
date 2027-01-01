@@ -1,4 +1,4 @@
-# Plan: full test, then one code base for both renderers
+# Plan: short test, then one code base for both renderers
 
 **Author: Claude Opus 5.6 (claude-opus-5-6, Claude Code), Tech Lead · 1 January 2027**
 
@@ -18,11 +18,11 @@ Not part of this: new features, other levels, speed work, and shared views for e
 
 ## Decided order
 
-1. Full test at 1920x1080 with the DX12 HDR check, together with a short performance recording.
+1. Short test at 1920x1080 with the DX12 HDR check, together with a short performance recording.
 2. Combine the renderers.
 3. Performance, for both renderers together (DX12 N9 and Vulkan N10).
 
-Combining comes before performance because most known speed candidates sit in the shared code. Otherwise each one is built and tested twice. The full test comes first because its results are what the combined build is compared with.
+Combining comes before performance because most known speed candidates sit in the shared code. Otherwise each one is built and tested twice. The test comes first because its results are what the combined build is compared with.
 
 ## Size today
 
@@ -44,30 +44,31 @@ Times are working time for AI agents, including builds and reviews. See [Estimat
 
 | Phase | Result | Parallel agents | Time | Game time |
 | --- | --- | --- | --- | --- |
-| 1. Full test and recording | Reference pictures, HDR answer, first cost split | 3 | 6–8 h | 3–4 h |
+| 1. Short test and recording | Reference pictures, HDR answer, first cost split | 2 | 2–3 h | about 1 h |
 | 2. Fresh comparison | A decision for every differing file, final estimate | 3 | 2–3 h, during phase 1 | none |
 | **Owner: go for combining** | | | | |
 | 3. Make the branches alike | Smaller, safer merge | 4 | 5–8 h | under 1 h |
 | 4. Merge | One build with three renderers | 5 | 8–14 h | about 1 h |
-| 5. Proof | Same results as phase 1, playable build | 3 | 5–7 h | about 2 h |
+| 5. Proof | Same results as phase 1, playable build | 2 | 2–3 h | about 1 h |
 | **Owner: playtest, then it becomes `main`** | | | | |
 
-### 1. Full test and recording
+### 1. Short test and recording
 
-Preparation runs in parallel, the game runs one at a time under the test lock.
+The owner cut this phase on 1 January 2027: 6 to 8 hours of testing isn't needed. Both builds were played that day, and the merged build only has to match them.
 
-| Agent | Work |
+About 16 game starts at 1920x1080:
+
+| Runs | Starts |
 | --- | --- |
-| A | DX12: launcher, HDR check (4 starts), checkers at 1920x1080 |
-| B | R4 and Vulkan: the five Cordon views from the last Vulkan picture test, at 1920x1080 |
-| C | Recorder trial, then one route on R4, DX12 and Vulkan: standing still, then walking through the village |
+| Pictures: day, night and shooting on R4, DX12 and Vulkan | 9 |
+| DX12 HDR check, with its existing four runs | 4 |
+| Recording: standing still, then walking through the village, on R4, DX12 and Vulkan | 3 |
 
-- Pictures: each view with R4 twice, its two helper runs, DX12 and Vulkan. Preparation has to confirm that DX12 can use the same five views. If not, it uses its own existing routes.
-- Play: load, save, options, resize and exit once per renderer, and once with the debug checks on.
-- Recording: one run with the recorder and two without it for frame times, per renderer.
-- Left out of the longer prepared list: a second full set at 2560x1440 and repeated fault runs for checks that already proved they can fail.
+One agent prepares the launchers, the other the recorder. The pictures are compared side by side by eye and kept as the reference for phase 5.
 
-About 50 game starts. Found bugs are fixed here only if they would spoil the comparison. The rest goes on a list.
+Left out: scoring against R4 with its helper runs, the lamp and evening views, a second set at 2560x1440, and separate play and debug runs. So this phase gives no new measured proof that the picture matches R4 at 1920x1080.
+
+Found bugs are fixed here only if they would spoil the comparison. The rest goes on a list.
 
 ### 2. Fresh comparison
 
@@ -104,12 +105,13 @@ Done when the build passes, all unit tests pass and each of the three renderers 
 
 ### 5. Proof
 
-The merged build repeats the phase 1 runs it has to match:
+About 16 game starts:
 
-- R4, DX12 and Vulkan pass the same picture limits as in phase 1;
+- pictures of the same three views on all three renderers, each compared with the same renderer's phase 1 picture;
 - DX12 HDR check as in phase 1;
-- load, save, options, resize and exit on each renderer, and one run each with the debug checks;
-- frame times no worse than phase 1, beyond the spread between repeated runs.
+- load, save, resize and exit once per renderer, with the debug checks on for DX12 and Vulkan. The recorded route runs on the same build, and its frame times must not be clearly worse than in phase 1.
+
+A difference gets a second run before anyone looks for a bug.
 
 Then one playable package for the owner. After the playtest the result becomes `main`, with both old branches kept as they are. They are the way back if something turns up later.
 
@@ -129,7 +131,7 @@ One review per finished phase, plus one each for the start-up merge and the scen
 
 ## Estimate
 
-**About 25 to 40 hours of working time in total, so 2 to 3 days with nights used and quick answers at the two gates.** Phases 1 and 2 fit in one day.
+**About 17 to 28 hours of working time in total, so about 2 days with nights used and quick answers at the two gates.** Phases 1 and 2 run together and take about 3 hours.
 
 What it's based on: bringing DX12's scene collection into Vulkan took about 23 hours in December, including review. Merging current OGSR into all branches took about one hour. A Cordon start takes 3 to 4 minutes.
 
