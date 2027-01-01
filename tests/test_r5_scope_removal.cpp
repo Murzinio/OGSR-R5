@@ -120,7 +120,7 @@ TEST(R5ScopeRemoval, LodTaskIsJoinedBeforeReuseAndSkippedForNativeMeadow) {
     const auto joinLods = src.find("wait_lods();", start);
     const auto submitStatic = src.find("static_waiter = TTAPI->submit(", start);
     const auto clearList = src.find("dsgraph_main.lstLODs.clear()", submitStatic);
-    const auto mode = src.find("const bool prepareR4Lods = !r5::liveStaticMode();", start);
+    const auto mode = src.find("const bool prepareR4Lods = !level_backend::collecting();", start);
     const auto gate = src.find("if (prepareR4Lods)", clearList);
     const auto submitLods = src.find("lods_task = TTAPI->submit(", clearList);
     const auto next = src.find("void render_main::ensure_calculate_static()");
