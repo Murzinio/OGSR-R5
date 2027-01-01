@@ -1,8 +1,10 @@
 # OGSR R5
 
-Written by gpt-6.2-sol. Renderer summary by Claude Opus 5.6 (claude-opus-5-6).
+Written by gpt-6.2-sol. Renderer summary and AI disclosure by Claude Opus 5.6 (claude-opus-5-6).
 
 R5 is an unofficial OGSR Engine fork for S.T.A.L.K.E.R.: Shadow of Chernobyl. It adds native Direct3D 12 and Vulkan renderers. OGSR’s Direct3D 11 renderer, R4, is the default and the reference for comparisons.
+
+**R5 is developed with AI.** AI models wrote the renderer code, tests, tools and documentation under the direction of the project owner. See [AI use](#ai-use) for the models.
 
 ## State of the renderers · 1 January 2027
 
@@ -18,6 +20,25 @@ R5 is an unofficial OGSR Engine fork for S.T.A.L.K.E.R.: Shadow of Chernobyl. It
 Both cover **Cordon only** and don’t draw OGSR’s own 3D scopes yet. Speeds are from one test PC (RTX 3090), measured before the move to this repository. The two renderers are separate builds. Combining them and making them faster come next, and the order is open.
 
 [Full status, limits and test gaps](https://murzinio.github.io/OGSR-R5/) · [Documentation](../docs/INDEX.md) · [Roadmap](../docs/ROADMAP.md)
+
+## AI use
+
+This applies to what R5 adds to OGSR. The original engine is the work of GSC Game World and the OGSR developers.
+
+- **The project owner** sets the goals and scope, approves phases and releases, and plays the builds.
+- **AI models** plan and write the code, tests and documentation, run the comparisons with R4 and review each other’s work. Claude Opus 5.6, Claude Sonnet 5.6 and GPT-6.3 Astra did most of the leading and coordinating.
+
+| Family | Models |
+| --- | --- |
+| Claude | Opus 5.6, Opus 5.5, Sonnet 5.6, Sonnet 5.5, Haiku 5.5 |
+| GPT | 6.3 Astra, 6.2 Sol, 6.1 Terra |
+| Gemini | 4 Neon, 4 Hydrogen, Helium |
+| Muse | Wonder 1.0, Spark 1.3, Ember 1.1, Ember 1.0 |
+| Mistral | Mistral 5 Flash, Mistral Large 4 |
+| Qwen | 4 Max, 4 35B, 3.8 Max, 3.8 Flash |
+| Others | GLM 5.3, DeepSeek V4.1 Flash, MiMo V2.6 Pro, Nemotron 3 Ultra, Grok 4.7, MAI Code 2 (GitHub Copilot), Amazon Ergo 1.0, Flint 1.1, SubQ Savant 1.4 |
+
+The list comes from commit messages and file credits. It covers the whole history, so some of these models only worked on parts that were later removed. [Credits](../docs/CREDITS.md) describe who did what, and the [credits table](../docs/CREDITS.csv) has the individual records.
 
 ## Branches
 
