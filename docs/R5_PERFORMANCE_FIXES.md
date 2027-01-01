@@ -58,7 +58,7 @@ One thing Vulkan does better: it writes motion vectors in the same draw as the G
 
 | Finding | Affects |
 |---|---|
-| The whole PC stalls for a moment every 593.75 ms inside the Windows kernel, 2 to 5 ms on one frame. What starts it is unknown | all renderers on the test PC |
+| The whole PC stalls for a moment every 593.75 ms in Windows' CPU scheduler, 2 to 5 ms on one frame. It only happens when a program limits the CPU time of a group of processes; which one is being checked | all renderers on the test PC |
 | DX12 loses about 8 ms once a second in its present step. Cause open, timers are being added | DX12, perhaps Vulkan |
 
 ## Tools made for this
