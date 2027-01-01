@@ -1113,6 +1113,9 @@ void xrRender_initconsole()
         static CCC_Integer rigidResident("r5_rigid_resident", &r5_model_fixes::rigidResident, 0, 1);
         rigidResident.SetCanSave(false);
         Console->AddCommand(&rigidResident);
+        static CCC_Integer skinResident("r5_skin_resident", &r5_model_fixes::skinResident, 0, 1);
+        skinResident.SetCanSave(false);
+        Console->AddCommand(&skinResident);
     }
 
 #ifdef TRACY_ENABLE

@@ -2047,6 +2047,8 @@ private:
         } const modelMemoryScope{modelMemory_};
         rigid_.setModelMemory(&modelMemory_, activeFixes_.rigidResident);
         gbufferRigid_.setModelMemory(&modelMemory_, activeFixes_.rigidResident);
+        skin_.setModelMemory(&modelMemory_, activeFixes_.skinResident);
+        gbufferSkin_.setModelMemory(&modelMemory_, activeFixes_.skinResident);
         if (deferred)
         {
             // Deferred animated models: one staging begin per
