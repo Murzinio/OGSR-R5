@@ -63,6 +63,7 @@ def make_treedef2(tx: float, hemi_scale: float = 0.7, hemi_bias: float = -0.3,
     return struct.pack(f"<{len(floats)}f", *floats)
 
 
+# Converts a synthetic TREEDEF2 chunk into the integer payload used by receipt batches.
 def make_payload(tx: float, **kw) -> list[int]:
     return tree_payload_bits(make_treedef2(tx, **kw))
 
@@ -105,6 +106,7 @@ def synthetic_model() -> dict:
     }
 
 
+# Packs ordinal, LOD bits, payload count, and instance words into one binary tree batch.
 def pack_batch(ordinal, lod_bits, payloads):
     words = [ordinal, lod_bits, len(payloads)]
     for p in payloads:
@@ -115,6 +117,7 @@ def pack_batch(ordinal, lod_bits, payloads):
 class TreeReceiptSyntheticTests(unittest.TestCase):
     """Standard tests: synthetic in-memory source data only."""
 
+    # Builds the shared synthetic model and assigns unique, shared-ST, and shared-PM visual IDs.
     @classmethod
     def setUpClass(cls):
         cls.model = synthetic_model()
@@ -126,6 +129,7 @@ class TreeReceiptSyntheticTests(unittest.TestCase):
         cls.pm_second = 6
 
     # -- helpers ---------------------------------------------------------
+    # Builds an issued row and LOD bits from a tree's full geometry or selected slide window.
     def _tree_row(self, ordinal, vid, lod=None):
         t = self.model["trees"][vid]
         g = t["geom"]
@@ -139,6 +143,7 @@ class TreeReceiptSyntheticTests(unittest.TestCase):
         return (ordinal, vid, t["shaderId"], g["vbId"], g["ibId"], TREE_VERTEX_STRIDE,
                 g["vBase"], vc, fi, ic), lod_bits
 
+    # Builds the static non-tree issued row used at ordinal zero.
     def _non_tree_row(self, ordinal):
         return (ordinal, 0, 0, 0, 0, 32, 0, 4, 0, 6)
 
@@ -153,12 +158,15 @@ class TreeReceiptSyntheticTests(unittest.TestCase):
             batches.append(pack_batch(ordinal, lod_bits, payloads))
         return rows, b"".join(batches)
 
+    # Returns the source payload words for a visual.
     def _payload(self, vid):
         return self.model["trees"][vid]["payload"]
 
+    # Builds one tree batch with count copies of a visual's payload.
     def _one(self, vid, lod=None, count=1):
         return self._build([(vid, lod, [self._payload(vid)] * count)])
 
+    # Requires check_receipt to raise ValueError and optionally match a diagnostic token.
     def _expect_fail(self, rows, data, token=None):
         with self.assertRaises(ValueError) as ctx:
             check_receipt(self.model, rows, data)
@@ -166,6 +174,7 @@ class TreeReceiptSyntheticTests(unittest.TestCase):
             self.assertIn(token, str(ctx.exception))
 
     # -- positives -------------------------------------------------------
+    # Accepts one ST full-range and one PM window batch, requiring two instances, ST/PM counts, LODs [-1,1], and trees_digest.
     def test_positive_st_and_pm(self):
         rows, data = self._build([
             (self.st_id, None, [self._payload(self.st_id)]),
@@ -180,6 +189,7 @@ class TreeReceiptSyntheticTests(unittest.TestCase):
         self.assertEqual([l["visual"] for l in result["lods"]], [self.st_id, self.pm_id])
         json.dumps(result, allow_nan=False)  # must be JSON serializable
 
+    # Requires two genuine copies of payload 1.0 to be consumed exactly up to source multiplicity two.
     def test_positive_genuine_repeated_source_multiplicity(self):
         # The ST mesh of visuals 1/2 genuinely carries payload 1.0 twice (both
         # source visuals), so a 2-instance batch of that payload is consumed
@@ -191,6 +201,7 @@ class TreeReceiptSyntheticTests(unittest.TestCase):
         result = check_receipt(self.model, rows, data)
         self.assertEqual(result["instances"], 2)
 
+    # Accepts two distinct ST transforms in one batch and requires one batch/two instances with PM=0.
     def test_positive_two_distinct_transforms_one_batch_st(self):
         # The reproduced Cordon shape: one ST batch whose first instance is the
         # representative's own transform and whose second instance comes from a
@@ -203,6 +214,7 @@ class TreeReceiptSyntheticTests(unittest.TestCase):
         self.assertEqual(result["instances"], 2)
         self.assertEqual(result["by_type"], {"ST": 1, "PM": 0})
 
+    # Accepts two distinct PM transforms at LOD 1 and requires one PM batch with two instances.
     def test_positive_two_distinct_transforms_one_batch_pm(self):
         # Same shape on the PM mesh at a slide-window lod.
         rows, data = self._build([
@@ -214,6 +226,7 @@ class TreeReceiptSyntheticTests(unittest.TestCase):
         self.assertEqual(result["by_type"], {"ST": 0, "PM": 1})
         self.assertEqual(result["lods"][0]["lod"], 1)
 
+    # Accepts distinct transforms across ST and two PM LOD batches, requiring four instances and LODs [-1,0,2].
     def test_positive_distinct_transforms_across_batches_and_lods(self):
         # First batch consumes the representative plus the second transform;
         # a second PM lod batch on the other member consumes its own payload.
@@ -226,6 +239,7 @@ class TreeReceiptSyntheticTests(unittest.TestCase):
         self.assertEqual(result["instances"], 4)
         self.assertEqual([l["lod"] for l in result["lods"]], [-1, 0, 2])
 
+    # Accepts different members of one compatible ST group as separate representatives.
     def test_positive_different_group_members_accepted(self):
         # Two batches on the two distinct members of the same source group.
         rows, data = self._build([
@@ -237,6 +251,7 @@ class TreeReceiptSyntheticTests(unittest.TestCase):
         self.assertEqual(result["instances"], 2)
         self.assertEqual(result["visuals"], [1, 2])
 
+    # Requires repeated checks to produce the same 64-character payload digest.
     def test_payload_digest_stable(self):
         rows, data = self._one(self.st_id)
         r1 = check_receipt(self.model, rows, data)
@@ -244,6 +259,7 @@ class TreeReceiptSyntheticTests(unittest.TestCase):
         self.assertEqual(r1["payload_digest"], r2["payload_digest"])
         self.assertEqual(len(r1["payload_digest"]), 64)
 
+    # Pins float32 rounding for scale, hemisphere, and bias payload words using independently computed NumPy float32 values.
     def test_tree_payload_bits_float32(self):
         chunk = make_treedef2(0.0)
         bits = tree_payload_bits(chunk)
@@ -255,6 +271,7 @@ class TreeReceiptSyntheticTests(unittest.TestCase):
         self.assertEqual(bits[15], struct.unpack("<I", struct.pack("<f", np.float32(np.float32(-0.3 * np.float32(0.5)) * s)))[0])
 
     # -- the reproduced false rejection and its negatives ----------------
+    # Requires a second ST transform used twice in one batch to fail source_overconsumed.
     def test_corruption_overuse_second_transform_st(self):
         # One batch with the second transform used twice: the counter holds it
         # only once, fail closed.
@@ -263,12 +280,14 @@ class TreeReceiptSyntheticTests(unittest.TestCase):
         ])
         self._expect_fail(rows, data, "source_overconsumed")
 
+    # Requires a second PM transform used twice in one batch to fail source_overconsumed.
     def test_corruption_overuse_second_transform_pm(self):
         rows, data = self._build([
             (self.pm_id, 1, [self._payload(3), self._payload(6), self._payload(6)]),
         ])
         self._expect_fail(rows, data, "source_overconsumed")
 
+    # Requires payload 5.0 consumed in an earlier batch to be unavailable to visual 5 later.
     def test_corruption_second_transform_overused_across_batches(self):
         # Batch one consumes the only copy of payload 5.0; a later batch on
         # visual 5 cannot consume it again.
@@ -278,27 +297,32 @@ class TreeReceiptSyntheticTests(unittest.TestCase):
         ])
         self._expect_fail(rows, data, "source_overconsumed")
 
+    # Requires two copies of a multiplicity-one ST payload to fail source_overconsumed.
     def test_corruption_duplicated_first_source_st(self):
         # 2-instance ST batch on a multiplicity-1 source, second transform a
         # duplicate of the first: overconsumption, fail closed.
         rows, data = self._one(self.st_id, count=2)
         self._expect_fail(rows, data, "source_overconsumed")
 
+    # Requires an all-zero second transform to fail transform_not_in_source_group.
     def test_corruption_all_zero_second_transform(self):
         bad = [self._payload(self.st_id), [0] * INSTANCE_FLOATS]
         rows, data = self._build([(self.st_id, None, bad)])
         self._expect_fail(rows, data, "transform_not_in_source_group")
 
+    # Requires a PM payload inside an ST batch to fail transform_not_in_source_group.
     def test_corruption_pm_payload_second_transform(self):
         bad = [self._payload(self.st_id), self._payload(self.pm_id)]
         rows, data = self._build([(self.st_id, None, bad)])
         self._expect_fail(rows, data, "transform_not_in_source_group")
 
+    # Requires swapped representative payloads to fail representative_mismatch.
     def test_corruption_swapped_representative(self):
         bad = [self._payload(self.pm_id), self._payload(self.st_id)]
         rows, data = self._build([(self.st_id, None, bad)])
         self._expect_fail(rows, data, "representative_mismatch")
 
+    # Requires a transform from a different compatible mesh to fail transform_not_in_source_group.
     def test_corruption_second_transform_wrong_mesh(self):
         # A distinct transform from a different compatible mesh (PM payload in
         # an ST batch) is not in the batch's counter.
@@ -307,6 +331,7 @@ class TreeReceiptSyntheticTests(unittest.TestCase):
         self._expect_fail(rows, data, "transform_not_in_source_group")
 
     # -- multiplicity bookkeeping ----------------------------------------
+    # Requires the same representative visual in two batches to fail duplicate_representative.
     def test_duplicate_representative_visual(self):
         rows, data = self._build([
             (self.st_id, None, [self._payload(self.st_id)]),
@@ -314,6 +339,7 @@ class TreeReceiptSyntheticTests(unittest.TestCase):
         ])
         self._expect_fail(rows, data, "duplicate_representative")
 
+    # Requires three uses of payload 1.0 across two batches to exceed its two-source multiplicity.
     def test_overconsumption_across_batches(self):
         # Payload 1.0 exists twice (visuals 1 and 2); 2 instances in batch one
         # plus 1 in batch two across the same mesh must fail in the second.
@@ -323,6 +349,7 @@ class TreeReceiptSyntheticTests(unittest.TestCase):
         ])
         self._expect_fail(rows, data, "source_overconsumed")
 
+    # Requires the same PM representative at two LOD windows to fail duplicate_representative.
     def test_overconsumption_across_lods(self):
         # The PM source consumed once per LOD window still exists only once.
         rows, data = self._build([
@@ -332,17 +359,20 @@ class TreeReceiptSyntheticTests(unittest.TestCase):
         self._expect_fail(rows, data, "duplicate_representative")
 
     # -- tree vertex declaration ------------------------------------------
+    # Accepts the canonical Cordon short4 tree vertex declaration.
     def test_tree_vb_decl_cordon_short4_accepted(self):
         vb = {"count": 1000, "stride": TREE_VERTEX_STRIDE,
               "elems": [tuple(e) for e in TREE_VB_ELEMS]}
         check_tree_vb_decl(vb)  # must not raise
 
+    # Requires stride 36 instead of the canonical tree stride to fail tree_vb_decl_mismatch.
     def test_tree_vb_decl_wrong_stride(self):
         vb = {"count": 1000, "stride": 36, "elems": [tuple(e) for e in TREE_VB_ELEMS]}
         with self.assertRaises(ValueError) as ctx:
             check_tree_vb_decl(vb)
         self.assertIn("tree_vb_decl_mismatch", str(ctx.exception))
 
+    # Requires omitting the short4 element to fail the declaration check.
     def test_tree_vb_decl_missing_short4(self):
         elems = [tuple(e) for e in TREE_VB_ELEMS[:-1]]
         vb = {"count": 1000, "stride": 24, "elems": elems}
@@ -350,6 +380,7 @@ class TreeReceiptSyntheticTests(unittest.TestCase):
             check_tree_vb_decl(vb)
         self.assertIn("tree_vb_decl_mismatch", str(ctx.exception))
 
+    # Requires swapping normal/tangent offsets 12 and 16 to fail the declaration check.
     def test_tree_vb_decl_swapped_offsets(self):
         elems = [tuple(e) for e in TREE_VB_ELEMS]
         elems[1], elems[2] = (0, 4, 6, 0, 0, 12), (0, 4, 3, 0, 0, 16)
@@ -358,6 +389,7 @@ class TreeReceiptSyntheticTests(unittest.TestCase):
             check_tree_vb_decl(vb)
         self.assertIn("tree_vb_decl_mismatch", str(ctx.exception))
 
+    # Requires an extra vertex element and stride 48 to fail the declaration check.
     def test_tree_vb_decl_extra_element(self):
         elems = [tuple(e) for e in TREE_VB_ELEMS] + [(0, 4, 5, 1, 0, 32)]
         vb = {"count": 1000, "stride": 48, "elems": elems}
@@ -366,6 +398,7 @@ class TreeReceiptSyntheticTests(unittest.TestCase):
         self.assertIn("tree_vb_decl_mismatch", str(ctx.exception))
 
     # -- raw OGF_TREEDEF2 validation --------------------------------------
+    # Requires infinity in unused raw float 20 to fail treedef2_nonfinite.
     def test_nonfinite_unused_field(self):
         # c_scale alpha (raw float 20) is not part of the payload but must
         # still be finite.
@@ -373,45 +406,54 @@ class TreeReceiptSyntheticTests(unittest.TestCase):
             tree_payload_bits(make_treedef2(0.0, raw_override={20: math.inf}))
         self.assertIn("treedef2_nonfinite", str(ctx.exception))
 
+    # Requires NaN in the transform translation to fail treedef2_nonfinite.
     def test_nonfinite_xform_field(self):
         with self.assertRaises(ValueError) as ctx:
             tree_payload_bits(make_treedef2(math.nan))
         self.assertIn("treedef2_nonfinite", str(ctx.exception))
 
+    # Requires a TREEDEF2 chunk four bytes short to fail treedef2_bad_size.
     def test_bad_layout(self):
         with self.assertRaises(ValueError) as ctx:
             tree_payload_bits(make_treedef2(0.0)[:TREEDEF2_SIZE - 4])
         self.assertIn("treedef2_bad_size", str(ctx.exception))
 
     # -- receipt grammar negatives (reused level_live parser) ------------
+    # Requires nonfinite payload words to be rejected by the binary tree parser.
     def test_nonfinite_payload_word(self):
         rows, _ = self._one(self.st_id)
         bad = pack_batch(1, LOD_NO_WINDOW_BITS, [[0x7F800000] * INSTANCE_FLOATS])
         self._expect_fail(rows, bad)  # nonfinite rejected by parse_trees_binary
 
+    # Requires removing the final payload word to fail receipt parsing.
     def test_truncated_payload(self):
         rows, data = self._one(self.st_id, count=2)
         self._expect_fail(rows, data[:-4])
 
+    # Requires a one-byte tail to fail word alignment.
     def test_size_not_word_aligned(self):
         rows, data = self._one(self.st_id)
         self._expect_fail(rows, data + b"\x00")
 
+    # Requires a zero instance count to fail batch validation.
     def test_zero_instance_count(self):
         rows, _ = self._one(self.st_id)
         bad = struct.pack("<3I", 1, LOD_NO_WINDOW_BITS, 0)
         self._expect_fail(rows, bad)
 
+    # Requires batch ordinal 0 for issued ordinal 1 to fail batch_ordinal_mismatch.
     def test_batch_ordinal_mismatch(self):
         rows, _ = self._one(self.st_id)
         bad = pack_batch(0, LOD_NO_WINDOW_BITS, [self._payload(self.st_id)])
         self._expect_fail(rows, bad, "batch_ordinal_mismatch")
 
+    # Requires an additional tree batch to fail receipt reconciliation.
     def test_extra_batch(self):
         rows, data = self._one(self.st_id)
         extra = pack_batch(1, LOD_NO_WINDOW_BITS, [self._payload(self.st_id)])
         self._expect_fail(rows, data + extra)
 
+    # Requires changing the row shader from ST to PM to fail shader_mismatch.
     def test_shader_mismatch(self):
         rows, data = self._one(self.st_id)
         row = list(rows[1])
@@ -419,6 +461,7 @@ class TreeReceiptSyntheticTests(unittest.TestCase):
         rows[1] = tuple(row)
         self._expect_fail(rows, data, "shader_mismatch")
 
+    # Requires incrementing baseVertex to fail geometry_ref_mismatch.
     def test_geometry_ref_mismatch(self):
         rows, data = self._one(self.st_id)
         row = list(rows[1])
@@ -426,6 +469,7 @@ class TreeReceiptSyntheticTests(unittest.TestCase):
         rows[1] = tuple(row)
         self._expect_fail(rows, data, "geometry_ref_mismatch")
 
+    # Requires increasing ST indexCount by three to fail st_range_mismatch.
     def test_bad_range_st(self):
         rows, data = self._one(self.st_id)
         row = list(rows[1])
@@ -433,16 +477,19 @@ class TreeReceiptSyntheticTests(unittest.TestCase):
         rows[1] = tuple(row)
         self._expect_fail(rows, data, "st_range_mismatch")
 
+    # Requires PM LOD 3 when only windows 0-2 exist to fail window_index_out_of_range.
     def test_bad_lod_pm_window_out_of_range(self):
         rows, _ = self._one(self.pm_id, lod=0)
         bad = pack_batch(1, 3, [self._payload(self.pm_id)])  # only 3 windows: 0..2
         self._expect_fail(rows, bad, "window_index_out_of_range")
 
+    # Requires an ST batch with window LOD 0 to fail tree_type_lod_mismatch.
     def test_bad_lod_st_with_window_lod(self):
         rows, _ = self._one(self.st_id)
         bad = pack_batch(1, 0, [self._payload(self.st_id)])
         self._expect_fail(rows, bad, "tree_type_lod_mismatch")
 
+    # Requires a PM batch with no-window LOD bits to fail tree_type_lod_mismatch.
     def test_bad_lod_pm_no_window(self):
         rows, _ = self._one(self.pm_id, lod=2)
         bad = pack_batch(1, LOD_NO_WINDOW_BITS, [self._payload(self.pm_id)])
@@ -454,6 +501,7 @@ class TreeReceiptSyntheticTests(unittest.TestCase):
 class TreeReceiptRealDataTests(unittest.TestCase):
     """Optional integration on a raw level source dir via LEVEL_CATALOG_DIR."""
 
+    # Loads the optional real catalog, builds its tree model, and selects ST/PM pairs with distinct payloads.
     @classmethod
     def setUpClass(cls):
         import level_catalog
@@ -467,6 +515,7 @@ class TreeReceiptRealDataTests(unittest.TestCase):
         cls.st_pair = cls._distinct_payload_pair(TREE_TYPE_ST)
         cls.pm_pair = cls._distinct_payload_pair(TREE_TYPE_PM)
 
+    # Finds two same-type, same-source-group members with different payloads or raises AssertionError.
     @classmethod
     def _distinct_payload_pair(cls, typ):
         by_mesh = {}
@@ -482,6 +531,7 @@ class TreeReceiptRealDataTests(unittest.TestCase):
                     return a, b
         raise AssertionError(f"no compatible-mesh {typ} pair with distinct payloads")
 
+    # Builds real-data issued rows and LOD bits from full geometry or a selected PM window.
     def _tree_row(self, ordinal, vid, lod=None):
         t = self.model["trees"][vid]
         g = t["geom"]
@@ -495,6 +545,7 @@ class TreeReceiptRealDataTests(unittest.TestCase):
         return (ordinal, vid, t["shaderId"], g["vbId"], g["ibId"], TREE_VERTEX_STRIDE,
                 g["vBase"], vc, fi, ic), lod_bits
 
+    # Builds real-data rows beginning with a non-tree visual and appends requested tree batches.
     def _build(self, tree_specs):
         rows = [(0, next(i for i, t in self.model["visual_types"].items()
                          if t not in (TREE_TYPE_ST, TREE_TYPE_PM)), 0, 0, 0, 32, 0, 4, 0, 6)]
@@ -506,15 +557,18 @@ class TreeReceiptRealDataTests(unittest.TestCase):
             batches.append(pack_batch(ordinal, lod_bits, payloads))
         return rows, b"".join(batches)
 
+    # Returns a real-model payload for the supplied visual ID.
     def _p(self, vid):
         return self.model["trees"][vid]["payload"]
 
+    # Requires every real tree VB to match TREE_VB_ELEMS and TREE_VERTEX_STRIDE exactly.
     def test_real_tree_vb_decl_is_cordon_short4(self):
         for vid, t in self.model["trees"].items():
             vb = self.catalog["n_vbs"][t["geom"]["vbId"]]
             self.assertEqual(tuple(tuple(e) for e in vb["elems"]), TREE_VB_ELEMS)
             self.assertEqual(vb["stride"], TREE_VERTEX_STRIDE)
 
+    # Accepts real ST and PM batches and requires two batches/instances with the expected trees digest.
     def test_real_positive_st_and_pm(self):
         pm_lod = min(3, len(self.model["trees"][self.pm_id]["windows"]) - 1)
         rows, data = self._build([
@@ -526,6 +580,7 @@ class TreeReceiptRealDataTests(unittest.TestCase):
         self.assertEqual(result["instances"], 2)
         self.assertEqual(result["digest"], trees_digest(data))
 
+    # Accepts two distinct real ST transforms in one batch and requires ST=1.
     def test_real_two_distinct_transforms_one_batch_st(self):
         a, b = self.st_pair
         rows, data = self._build([(a, None, [self._p(a), self._p(b)])])
@@ -534,6 +589,7 @@ class TreeReceiptRealDataTests(unittest.TestCase):
         self.assertEqual(result["instances"], 2)
         self.assertEqual(result["by_type"]["ST"], 1)
 
+    # Accepts two distinct real PM transforms in one batch and requires PM=1.
     def test_real_two_distinct_transforms_one_batch_pm(self):
         a, b = self.pm_pair
         rows, data = self._build([(a, 0, [self._p(a), self._p(b)])])
@@ -542,6 +598,7 @@ class TreeReceiptRealDataTests(unittest.TestCase):
         self.assertEqual(result["instances"], 2)
         self.assertEqual(result["by_type"]["PM"], 1)
 
+    # Requires a duplicated second real ST transform to fail source_overconsumed.
     def test_real_corruption_overuse_second_transform_st(self):
         a, b = self.st_pair
         rows, data = self._build([(a, None, [self._p(a), self._p(b), self._p(b)])])
@@ -549,6 +606,7 @@ class TreeReceiptRealDataTests(unittest.TestCase):
             check_receipt(self.model, rows, data)
         self.assertIn("source_overconsumed", str(ctx.exception))
 
+    # Requires a duplicated second real PM transform to fail source_overconsumed.
     def test_real_corruption_overuse_second_transform_pm(self):
         a, b = self.pm_pair
         rows, data = self._build([(a, 0, [self._p(a), self._p(b), self._p(b)])])
@@ -556,6 +614,7 @@ class TreeReceiptRealDataTests(unittest.TestCase):
             check_receipt(self.model, rows, data)
         self.assertIn("source_overconsumed", str(ctx.exception))
 
+    # Requires two copies of one real ST payload to raise ValueError.
     def test_real_corruption_duplicated_st_instance(self):
         payload = self._p(self.st_id)
         rows, data = self._build([(self.st_id, None, [payload, payload])])
