@@ -6171,6 +6171,7 @@ private:
             return E_OUTOFMEMORY;
         }
         std::size_t treeIndex = 0;
+        surface_.beginDraws();
         for (const level_view::Draw& draw : view.draws)
         {
             const level_view::TreeBatch* tree = nullptr;
@@ -6233,7 +6234,10 @@ private:
             ib.BufferLocation = indexBuffer->GetGPUVirtualAddress();
             ib.SizeInBytes = static_cast<UINT>(indexBytes);
             ib.Format = DXGI_FORMAT_R16_UINT;
-            list->IASetIndexBuffer(&ib);
+            if (surface)
+                surface_.indexBuffer(list, ib);
+            else
+                list->IASetIndexBuffer(&ib);
             UINT instanceCount = 1;
             UploadSlice instanceUpload{};
             if (tree != nullptr)
@@ -6284,7 +6288,14 @@ private:
                 instanceView.StrideInBytes =
                     static_cast<UINT>(sizeof(level_view::TreeInstance));
                 D3D12_VERTEX_BUFFER_VIEW views[] = { vb, instanceView };
-                list->IASetVertexBuffers(0, 2, views);
+                if (surface)
+                    surface_.vertexBuffers(list, 2, views);
+                else
+                    list->IASetVertexBuffers(0, 2, views);
+            }
+            else if (surface)
+            {
+                surface_.vertexBuffers(list, 1, &vb);
             }
             else
             {
@@ -6659,6 +6670,7 @@ private:
         }
         target.movingTrees.clear();
         std::size_t treeIndex = 0;
+        gbufferSurface_.beginDraws();
         for (const level_view::Draw& draw : view.draws)
         {
             const level_view::TreeBatch* tree = nullptr;
@@ -6703,7 +6715,7 @@ private:
             ib.BufferLocation = indexBuffer->GetGPUVirtualAddress();
             ib.SizeInBytes = static_cast<UINT>(indexBytes);
             ib.Format = DXGI_FORMAT_R16_UINT;
-            list->IASetIndexBuffer(&ib);
+            gbufferSurface_.indexBuffer(list, ib);
             UINT instanceCount = 1;
             UploadSlice instanceUpload{};
             if (tree != nullptr)
@@ -6754,7 +6766,7 @@ private:
                 instanceView.StrideInBytes =
                     static_cast<UINT>(sizeof(level_view::TreeInstance));
                 D3D12_VERTEX_BUFFER_VIEW views[] = { vb, instanceView };
-                list->IASetVertexBuffers(0, 2, views);
+                gbufferSurface_.vertexBuffers(list, 2, views);
                 if (view.windMotion && level_view::treeWindEnabled(view) &&
                     level_pip_wind::moving(tree->wind.variant))
                 {
@@ -6765,7 +6777,7 @@ private:
             }
             else
             {
-                list->IASetVertexBuffers(0, 1, &vb);
+                gbufferSurface_.vertexBuffers(list, 1, &vb);
             }
             list->DrawIndexedInstanced(draw.indexCount, instanceCount,
                 draw.firstIndex, static_cast<INT>(draw.baseVertex), 0);

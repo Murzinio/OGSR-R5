@@ -78,7 +78,21 @@ public:
         ID3D12DescriptorHeap* heaps[] = { srvHeap, samplerHeap };
         list->SetDescriptorHeaps(2, heaps);
         list->SetGraphicsRootSignature(root_.Get());
+        state_.forget();
         return S_OK;
+    }
+
+    // Starts a run of bind() calls with nothing else recorded on the list between them.
+    void beginDraws() noexcept { state_.begin(drawSetup(level_draw_setup::kDelta)); }
+
+    // The two input-assembler bindings of a run's draws, set only where they differ.
+    void vertexBuffers(ID3D12GraphicsCommandList* list, UINT count, const D3D12_VERTEX_BUFFER_VIEW* views) noexcept
+    {
+        state_.vertexBuffers(list, count, views);
+    }
+    void indexBuffer(ID3D12GraphicsCommandList* list, const D3D12_INDEX_BUFFER_VIEW& view) noexcept
+    {
+        state_.indexBuffer(list, view);
     }
 
     // Validates the collected surface binding and selects its native geometry, constants and texture inputs.
@@ -430,32 +444,32 @@ public:
         if (pso == nullptr || root == nullptr)
             return R5_UNEXPECTED;
         if (level_view::treeWindEnabled(view))
-            list->SetGraphicsRootSignature(root);
-        list->SetPipelineState(pso);
+            state_.root(list, root);
+        state_.pipeline(list, pso);
         list->SetGraphicsRootConstantBufferView(0, upload.gpu);
         for (UINT i = 0; i < 6; ++i)
-            list->SetGraphicsRootDescriptorTable(1 + i, textures[i]);
-        list->SetGraphicsRootDescriptorTable(7, sampler);
+            state_.table(list, 1 + i, textures[i]);
+        state_.table(list, 7, sampler);
         if (deferred_)
         {
             if (hemiTable.ptr == 0)
                 return R5_UNEXPECTED;
-            list->SetGraphicsRootDescriptorTable(8, hemiTable);
+            state_.table(list, 8, hemiTable);
             for (UINT i = 0; i < 4; ++i)
             {
                 if (glossTables[i].ptr == 0)
                     return R5_UNEXPECTED;
-                list->SetGraphicsRootDescriptorTable(9 + i, glossTables[i]);
+                state_.table(list, 9 + i, glossTables[i]);
             }
             if (heightTable.ptr == 0)
                 return R5_UNEXPECTED;
-            list->SetGraphicsRootDescriptorTable(13, heightTable);
+            state_.table(list, 13, heightTable);
             const UINT puddleRoot = movingTree ? 16u : 14u;
-            list->SetGraphicsRoot32BitConstants(puddleRoot, 4, puddleConstants, 0);
-            list->SetGraphicsRootDescriptorTable(puddleRoot + 1, puddleTables[0]);
-            list->SetGraphicsRootDescriptorTable(puddleRoot + 2, puddleTables[1]);
-            list->SetGraphicsRootDescriptorTable(puddleRoot + 3, puddleTables[2]);
-            list->SetGraphicsRootDescriptorTable(puddleRoot + 4, puddleTables[3]);
+            state_.constants(list, puddleRoot, 4, puddleConstants);
+            state_.table(list, puddleRoot + 1, puddleTables[0]);
+            state_.table(list, puddleRoot + 2, puddleTables[1]);
+            state_.table(list, puddleRoot + 3, puddleTables[2]);
+            state_.table(list, puddleRoot + 4, puddleTables[3]);
             if (movingTree)
             {
                 const auto& wind = view.shadows.wind;
@@ -464,10 +478,10 @@ public:
                     {wind.anim[0], wind.anim[1], wind.anim[2], 0.0f},
                     {wind.setup[0], wind.setup[1], wind.setup[2], wind.setup[3]},
                 };
-                list->SetGraphicsRoot32BitConstants(14, 12, &constants, 0);
+                state_.constants(list, 14, 12, &constants);
                 // The trunk VS only uses b1. Keep the shared root's table
                 // populated with a valid SRV without looking up wind for it.
-                list->SetGraphicsRootDescriptorTable(15, branch ? pipWindTable : textures[0]);
+                state_.table(list, 15, branch ? pipWindTable : textures[0]);
             }
             if (view.pip && alphaRef != binding->alphaRef && !view.directory.empty() &&
                 lastPipCutoutTraceFrame_ != view.frame)
@@ -531,6 +545,7 @@ public:
 
         list->SetPipelineState(psos_[3].Get());
         list->SetGraphicsRootConstantBufferView(0, upload.gpu);
+        state_.forget();
         return S_OK;
     }
 
@@ -1330,6 +1345,7 @@ private:
     Microsoft::WRL::ComPtr<ID3DBlob> vsSky_;
     Microsoft::WRL::ComPtr<ID3DBlob> ps_;
     Microsoft::WRL::ComPtr<ID3DBlob> psSky_;
+    DrawState state_;                   // of the current run of draws
     std::vector<KeptImage> keptImages_; // by image id
     std::vector<KeptDraw> keptDraws_;   // by visual
     D3D12_GPU_DESCRIPTOR_HANDLE keptSampler_{};

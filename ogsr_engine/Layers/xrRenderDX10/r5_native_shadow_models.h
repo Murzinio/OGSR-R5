@@ -69,6 +69,7 @@
 
 #include "../../Include/level_shadow.h"
 #include "r5_native_arena.h"
+#include "r5_native_draw_setup.h"
 #include "r5_native_models.h"
 #include "r5_native_shadow_model_pipeline.h"
 
@@ -221,6 +222,8 @@ public:
             }
             list->SetGraphicsRootSignature(root);
             list->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+            DrawState state;
+            state.begin(drawSetup(level_draw_setup::kDelta));
 
             for (const level_shadow_model::Draw& draw : draws)
             {
@@ -233,7 +236,7 @@ public:
                 ID3D12PipelineState* pso = pipeline_.pso(entry.influences, cutout);
                 if (pso == nullptr)
                     return R5_UNEXPECTED;
-                list->SetPipelineState(pso);
+                state.pipeline(list, pso);
 
                 std::uint32_t b0[17]{};
                 std::memcpy(b0, draw.wvp, 64);
@@ -269,12 +272,11 @@ public:
                     hr = models.lookup(draw.alpha.get(), t0);
                     if (FAILED(hr) || t0.ptr == 0)
                         return R5_UNEXPECTED;
-                    list->SetGraphicsRootDescriptorTable(
-                        ShadowModelPipeline::kTableAlbedo, t0);
+                    state.table(list, ShadowModelPipeline::kTableAlbedo, t0);
                 }
 
-                list->IASetVertexBuffers(0, 1, &entry.vbv);
-                list->IASetIndexBuffer(&entry.ibv);
+                state.vertexBuffers(list, 1, &entry.vbv);
+                state.indexBuffer(list, entry.ibv);
 #if defined(OGSR_N7_SHADOW_CONTROLS)
                 if (control && entry.influences > 0 &&
                     control->omit(ShadowControl::Kind::Model, draw.ordinal,
