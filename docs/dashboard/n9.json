@@ -1,6 +1,6 @@
 {
   "byline": "Written by Claude Opus 5.6 (claude-opus-5-6), Tech Lead",
-  "updated": "2027-01-01 21:44",
+  "updated": "2027-01-01 21:48",
   "title": "R5 DX12 N9: performance",
   "plan": "https://github.com/Murzinio/OGSR-R5/blob/main/docs/R5_PERFORMANCE_PLAN.md",
   "now": "The plan is approved. GPU timers, equal settings for R4 and DX12, and the test script are being built. No performance change has started.",
@@ -102,9 +102,9 @@
         },
         {
           "name": "C. Equal work for R4 and DX12: settings and pass names",
-          "state": "running",
+          "state": "done",
           "who": "Claude Sonnet 5.6 low, GPT-6.3 Astra",
-          "note": "Settings and pass table are written and checked in the game at Extreme. The review is running."
+          "note": "Reviewed. Not yet started in the game with the Default preset."
         },
         {
           "name": "D. One test script for standing, walking and the fight",
@@ -220,7 +220,7 @@
       "name": "New ways to draw (M3)",
       "tasks": [
         {
-          "name": "Candidates 10 to 20",
+          "name": "Candidates 10 to 21",
           "state": "waiting",
           "who": "Decided later",
           "note": "Only if the goal is still missed after step 5."
@@ -265,6 +265,10 @@
     {
       "date": "2027-01-01",
       "text": "Plan and worker split approved by the owner. Tests at 2560x1440, R4 without the effects DX12 can't draw yet. Tasks A and C started, D follows the recording script."
+    },
+    {
+      "date": "2027-01-01",
+      "text": "Task C finished: settings files for equal work and the table of pass names."
     }
   ]
 }
