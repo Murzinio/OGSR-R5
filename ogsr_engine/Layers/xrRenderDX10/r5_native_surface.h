@@ -17,6 +17,7 @@
 #include <cstring>
 #include <string>
 #include <utility>
+#include <vector>
 
 #include "../../Include/level_atmosphere.h"
 #include "../../Include/level_gbuffer_shader.h"
@@ -29,6 +30,7 @@
 #include "../../Include/level_surface_shader.h"
 #include "../../Include/level_view.h"
 #include "r5_native_arena.h"
+#include "r5_native_draw_setup.h"
 #include "r5_native_pipeline.h"
 #include "r5_native_textures.h"
 
@@ -87,9 +89,11 @@ public:
     {
         if (list == nullptr || arena == nullptr)
             return E_POINTER;
+        // Zero leaves every lookup to each draw; else what was looked up under this serial is kept.
+        const std::uint64_t serial = drawSetup(level_draw_setup::kPrepared) ? textureSerial() : 0u;
         const level_surface::Binding* binding = nullptr;
         std::uint32_t uvOffset = 0;
-        if (!level_surface::resolve(draw, binding, uvOffset) ||
+        if (!resolveDraw(draw, serial, binding, uvOffset) ||
             binding == nullptr ||
             ((tree == nullptr && uvOffset != 24u && uvOffset != 28u) ||
                 (tree != nullptr && uvOffset != 24u)) ||
@@ -138,39 +142,16 @@ public:
         }
 
         D3D12_GPU_DESCRIPTOR_HANDLE sampler{};
-        ID3D12DescriptorHeap* srvHeap = nullptr;
-        ID3D12DescriptorHeap* samplerHeap = nullptr;
-        HRESULT hr = textureTables(&srvHeap, &samplerHeap);
-        if (FAILED(hr) || srvHeap == nullptr || samplerHeap == nullptr)
-            return FAILED(hr) ? hr : R5_UNEXPECTED;
-        sampler = samplerHeap->GetGPUDescriptorHandleForHeapStart();
-        if (sampler.ptr == 0)
-            return R5_UNEXPECTED;
+        HRESULT hr = samplerTable(serial, sampler);
+        if (FAILED(hr))
+            return hr;
 
         D3D12_GPU_DESCRIPTOR_HANDLE textures[6]{};
         for (std::size_t i = 0; i < 6; ++i)
         {
-            ID3D12Resource* resource = nullptr;
-            D3D12_SHADER_RESOURCE_VIEW_DESC descriptor{};
-            D3D12_CPU_DESCRIPTOR_HANDLE cpu{};
-            hr = textureLookup(binding->images[i], &resource,
-                &descriptor, &cpu, &textures[i]);
+            hr = image(binding->images[i], serial, true, textures[i]);
             if (FAILED(hr))
                 return hr;
-            if (resource == nullptr || cpu.ptr == 0 || textures[i].ptr == 0 ||
-                descriptor.Format == DXGI_FORMAT_UNKNOWN ||
-                descriptor.ViewDimension != D3D12_SRV_DIMENSION_TEXTURE2D)
-            {
-                return R5_UNEXPECTED;
-            }
-            const D3D12_RESOURCE_DESC resourceDesc = resource->GetDesc();
-            if (resourceDesc.Dimension != D3D12_RESOURCE_DIMENSION_TEXTURE2D ||
-                resourceDesc.DepthOrArraySize != 1 ||
-                resourceDesc.MipLevels == 0 ||
-                resourceDesc.Format != descriptor.Format)
-            {
-                return R5_UNEXPECTED;
-            }
         }
 
         D3D12_GPU_DESCRIPTOR_HANDLE hemiTable{};
@@ -181,37 +162,16 @@ public:
             // Lightmap (1), Terrain (2) or Tree (3) per draw; fail closed.
             // The hemi image id indexes the existing textureLookup even
             // when the selected source does not sample it.
-            if (!level_hemi::resolve(draw, hemi))
+            if (!resolveHemi(draw, serial, hemi))
                 return E_INVALIDARG;
             if (static_cast<std::uint32_t>(hemi.source) >
                 static_cast<std::uint32_t>(level_hemi::Source::Tree))
             {
                 return E_INVALIDARG;
             }
-            ID3D12Resource* hemiResource = nullptr;
-            D3D12_SHADER_RESOURCE_VIEW_DESC hemiDesc{};
-            D3D12_CPU_DESCRIPTOR_HANDLE hemiCpu{};
-            hr = textureLookup(hemi.image, &hemiResource,
-                &hemiDesc, &hemiCpu, &hemiTable);
+            hr = image(hemi.image, serial, true, hemiTable);
             if (FAILED(hr))
                 return hr;
-            if (hemiResource == nullptr || hemiCpu.ptr == 0 ||
-                hemiTable.ptr == 0 ||
-                hemiDesc.Format == DXGI_FORMAT_UNKNOWN ||
-                hemiDesc.ViewDimension != D3D12_SRV_DIMENSION_TEXTURE2D)
-            {
-                return R5_UNEXPECTED;
-            }
-            const D3D12_RESOURCE_DESC hemiResourceDesc =
-                hemiResource->GetDesc();
-            if (hemiResourceDesc.Dimension !=
-                    D3D12_RESOURCE_DIMENSION_TEXTURE2D ||
-                hemiResourceDesc.DepthOrArraySize != 1 ||
-                hemiResourceDesc.MipLevels == 0 ||
-                hemiResourceDesc.Format != hemiDesc.Format)
-            {
-                return R5_UNEXPECTED;
-            }
         }
 
         // Sourced gloss textures (deferred only): one O(1) detail
@@ -242,15 +202,9 @@ public:
                 view.terrainPuddles.splash, puddleMask};
             for (UINT i = 0; i < 4; ++i)
             {
-                ID3D12Resource* resource = nullptr;
-                D3D12_SHADER_RESOURCE_VIEW_DESC descriptor{};
-                D3D12_CPU_DESCRIPTOR_HANDLE cpu{};
-                hr = textureLookup(ids[i], &resource, &descriptor, &cpu, &puddleTables[i]);
+                hr = image(ids[i], serial, false, puddleTables[i]);
                 if (FAILED(hr))
                     return hr;
-                if (resource == nullptr || puddleTables[i].ptr == 0 ||
-                    descriptor.ViewDimension != D3D12_SRV_DIMENSION_TEXTURE2D)
-                    return R5_UNEXPECTED;
             }
             puddleConstants[0] = view.terrainPuddles.rain;
             puddleConstants[1] = view.terrainPuddles.time;
@@ -311,31 +265,9 @@ public:
                     glossTables[i] = textures[0];
                     continue;
                 }
-                ID3D12Resource* glossResource = nullptr;
-                D3D12_SHADER_RESOURCE_VIEW_DESC glossDesc{};
-                D3D12_CPU_DESCRIPTOR_HANDLE glossCpu{};
-                hr = textureLookup(glossImage, &glossResource,
-                    &glossDesc, &glossCpu, &glossTables[i]);
+                hr = image(glossImage, serial, true, glossTables[i]);
                 if (FAILED(hr))
                     return hr;
-                if (glossResource == nullptr || glossCpu.ptr == 0 ||
-                    glossTables[i].ptr == 0 ||
-                    glossDesc.Format == DXGI_FORMAT_UNKNOWN ||
-                    glossDesc.ViewDimension !=
-                        D3D12_SRV_DIMENSION_TEXTURE2D)
-                {
-                    return R5_UNEXPECTED;
-                }
-                const D3D12_RESOURCE_DESC glossResourceDesc =
-                    glossResource->GetDesc();
-                if (glossResourceDesc.Dimension !=
-                        D3D12_RESOURCE_DIMENSION_TEXTURE2D ||
-                    glossResourceDesc.DepthOrArraySize != 1 ||
-                    glossResourceDesc.MipLevels == 0 ||
-                    glossResourceDesc.Format != glossDesc.Format)
-                {
-                    return R5_UNEXPECTED;
-                }
             }
             // Foliage flora gloss is the CPU lerp of the binding dry/wet
             // (the real ps_ssfx_florafixes_1 z/w) with the actual view
@@ -358,31 +290,9 @@ public:
             }
             else
             {
-                ID3D12Resource* heightResource = nullptr;
-                D3D12_SHADER_RESOURCE_VIEW_DESC heightDesc{};
-                D3D12_CPU_DESCRIPTOR_HANDLE heightCpu{};
-                hr = textureLookup(gloss.heightImage, &heightResource,
-                    &heightDesc, &heightCpu, &heightTable);
+                hr = image(gloss.heightImage, serial, true, heightTable);
                 if (FAILED(hr))
                     return hr;
-                if (heightResource == nullptr || heightCpu.ptr == 0 ||
-                    heightTable.ptr == 0 ||
-                    heightDesc.Format == DXGI_FORMAT_UNKNOWN ||
-                    heightDesc.ViewDimension !=
-                        D3D12_SRV_DIMENSION_TEXTURE2D)
-                {
-                    return R5_UNEXPECTED;
-                }
-                const D3D12_RESOURCE_DESC heightResourceDesc =
-                    heightResource->GetDesc();
-                if (heightResourceDesc.Dimension !=
-                        D3D12_RESOURCE_DIMENSION_TEXTURE2D ||
-                    heightResourceDesc.DepthOrArraySize != 1 ||
-                    heightResourceDesc.MipLevels == 0 ||
-                    heightResourceDesc.Format != heightDesc.Format)
-                {
-                    return R5_UNEXPECTED;
-                }
             }
         }
 
@@ -697,9 +607,167 @@ public:
         deferred_ = false;
         initialized_ = false;
         lastPipCutoutTraceFrame_ = UINT64_MAX;
+        keptImages_.clear();
+        keptDraws_.clear();
+        keptSamplerSerial_ = 0;
     }
 
 private:
+    // What was looked up for one image, valid while textureSerial() stays.
+    struct KeptImage
+    {
+        std::uint64_t serial = 0; // 0: nothing kept
+        D3D12_GPU_DESCRIPTOR_HANDLE table{};
+        bool strict = false; // the resource's own description was checked too
+    };
+
+    // What level_surface and level_hemi say about one visual. Both read only the level's
+    // catalogs, which are replaced together with the textures.
+    struct KeptDraw
+    {
+        std::uint64_t serial = 0;
+        std::uint32_t material = 0, vb = 0, ib = 0, stride = 0;
+        const level_surface::Binding* binding = nullptr;
+        std::uint32_t uvOffset = 0;
+        bool hemiKept = false;
+        level_hemi::Binding hemi{};
+    };
+
+    // The entry of this draw's visual, or null when nothing was kept for these words.
+    KeptDraw* keptDraw(const level_view::Draw& draw, std::uint64_t serial) noexcept
+    {
+        if (serial == 0 || draw.visual >= keptDraws_.size())
+            return nullptr;
+        KeptDraw& kept = keptDraws_[draw.visual];
+        return kept.serial == serial && kept.material == draw.material && kept.vb == draw.vb &&
+                kept.ib == draw.ib && kept.stride == draw.stride ? &kept : nullptr;
+    }
+
+    // level_surface::resolve, once per visual while the serial stays.
+    bool resolveDraw(const level_view::Draw& draw, std::uint64_t serial,
+        const level_surface::Binding*& binding, std::uint32_t& uvOffset)
+    {
+        if (const KeptDraw* kept = keptDraw(draw, serial))
+        {
+            binding = kept->binding;
+            uvOffset = kept->uvOffset;
+            return true;
+        }
+        if (!level_surface::resolve(draw, binding, uvOffset))
+            return false;
+        if (serial != 0)
+        {
+            if (draw.visual >= keptDraws_.size())
+            {
+                try
+                {
+                    keptDraws_.resize(static_cast<std::size_t>(draw.visual) + 1);
+                }
+                catch (...)
+                {
+                    return true; // nothing kept; the next draw resolves again
+                }
+            }
+            keptDraws_[draw.visual] = {serial, draw.material, draw.vb, draw.ib, draw.stride, binding, uvOffset};
+        }
+        return true;
+    }
+
+    // level_hemi::resolve, kept beside the surface binding of the same visual.
+    bool resolveHemi(const level_view::Draw& draw, std::uint64_t serial, level_hemi::Binding& hemi)
+    {
+        KeptDraw* const kept = keptDraw(draw, serial);
+        if (kept != nullptr && kept->hemiKept)
+        {
+            hemi = kept->hemi;
+            return true;
+        }
+        if (!level_hemi::resolve(draw, hemi))
+            return false;
+        if (kept != nullptr)
+        {
+            kept->hemi = hemi;
+            kept->hemiKept = true;
+        }
+        return true;
+    }
+
+    // The table of one 2D texture. strict: the resource's own description must agree (every image
+    // but the four puddle ones).
+    HRESULT image(std::uint32_t id, std::uint64_t serial, bool strict, D3D12_GPU_DESCRIPTOR_HANDLE& table)
+    {
+        if (serial != 0 && id < keptImages_.size())
+        {
+            const KeptImage& kept = keptImages_[id];
+            if (kept.serial == serial && (kept.strict || !strict))
+            {
+                table = kept.table;
+                return S_OK;
+            }
+        }
+        ID3D12Resource* resource = nullptr;
+        D3D12_SHADER_RESOURCE_VIEW_DESC descriptor{};
+        D3D12_CPU_DESCRIPTOR_HANDLE cpu{};
+        const HRESULT hr = textureLookup(id, &resource, &descriptor, &cpu, &table);
+        if (FAILED(hr))
+            return hr;
+        if (resource == nullptr || table.ptr == 0 ||
+            descriptor.ViewDimension != D3D12_SRV_DIMENSION_TEXTURE2D)
+        {
+            return R5_UNEXPECTED;
+        }
+        if (strict)
+        {
+            if (cpu.ptr == 0 || descriptor.Format == DXGI_FORMAT_UNKNOWN)
+                return R5_UNEXPECTED;
+            const D3D12_RESOURCE_DESC resourceDesc = resource->GetDesc();
+            if (resourceDesc.Dimension != D3D12_RESOURCE_DIMENSION_TEXTURE2D ||
+                resourceDesc.DepthOrArraySize != 1 ||
+                resourceDesc.MipLevels == 0 ||
+                resourceDesc.Format != descriptor.Format)
+            {
+                return R5_UNEXPECTED;
+            }
+        }
+        if (serial != 0)
+        {
+            if (id >= keptImages_.size())
+            {
+                try
+                {
+                    keptImages_.resize(static_cast<std::size_t>(id) + 1);
+                }
+                catch (...)
+                {
+                    return S_OK;
+                }
+            }
+            keptImages_[id] = {serial, table, strict};
+        }
+        return S_OK;
+    }
+
+    // The sampler table of the level's textures.
+    HRESULT samplerTable(std::uint64_t serial, D3D12_GPU_DESCRIPTOR_HANDLE& sampler)
+    {
+        if (serial != 0 && keptSamplerSerial_ == serial)
+        {
+            sampler = keptSampler_;
+            return S_OK;
+        }
+        ID3D12DescriptorHeap* srvHeap = nullptr;
+        ID3D12DescriptorHeap* samplerHeap = nullptr;
+        const HRESULT hr = textureTables(&srvHeap, &samplerHeap);
+        if (FAILED(hr) || srvHeap == nullptr || samplerHeap == nullptr)
+            return FAILED(hr) ? hr : R5_UNEXPECTED;
+        sampler = samplerHeap->GetGPUDescriptorHandleForHeapStart();
+        if (sampler.ptr == 0)
+            return R5_UNEXPECTED;
+        keptSampler_ = sampler;
+        keptSamplerSerial_ = serial;
+        return S_OK;
+    }
+
     // Compiles one supplied native surface shader source for the requested entry and stage.
     static HRESULT compileEntry(const char* text, SIZE_T bytes,
         const char* entry, const char* target,
@@ -1262,6 +1330,10 @@ private:
     Microsoft::WRL::ComPtr<ID3DBlob> vsSky_;
     Microsoft::WRL::ComPtr<ID3DBlob> ps_;
     Microsoft::WRL::ComPtr<ID3DBlob> psSky_;
+    std::vector<KeptImage> keptImages_; // by image id
+    std::vector<KeptDraw> keptDraws_;   // by visual
+    D3D12_GPU_DESCRIPTOR_HANDLE keptSampler_{};
+    std::uint64_t keptSamplerSerial_ = 0;
     std::uint64_t lastPipCutoutTraceFrame_ = UINT64_MAX;
     bool deferred_ = false;
     bool initialized_ = false;

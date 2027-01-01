@@ -1144,6 +1144,8 @@ HRESULT textureTables(ID3D12DescriptorHeap** srv,
 {
     return g.levelTextures.tables(srv, samplers);
 }
+
+std::uint64_t textureSerial() { return g.levelTextures.serial(); }
 } // namespace native
 
 NativePipeCounters nativePipeCounters()

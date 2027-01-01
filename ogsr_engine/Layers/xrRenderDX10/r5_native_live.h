@@ -543,6 +543,7 @@ public:
         }
         // The chain's format is fixed for this device, including across resize.
         outputFormat_ = outputFormat;
+        latchDrawSetup();
         // Fold every exposure reduction whose fence has
         // retired, in frame order, before any slot is reused below.
         foldExposure(completedFence);
