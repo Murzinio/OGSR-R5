@@ -25,10 +25,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import check_flat_cordon as cfc
 
 
+# Packs x/y as float32, color as uint32, and U/V as float32 in the receipt vertex layout.
 def _pack_vertex(x: float, y: float, color: int, u: float, v: float) -> bytes:
     return struct.pack("<2fI2f", x, y, color, u, v)
 
 
+# Packs the 14-word draw header with split 64-bit hashes, clip rectangle, image dimensions, and vertex count, then appends vertices.
 def _pack_draw(
     ordinal: int,
     role: int,
@@ -60,6 +62,7 @@ def _pack_draw(
     return hdr + b"".join(_pack_vertex(*v) for v in verts)
 
 
+# Creates an opaque RGBA image whose channels are seeded by 37, 73, and 113 and returns its FNV-1a64 hash.
 def _make_image(w: int, h: int, seed: int) -> tuple[bytes, int]:
     arr = np.zeros((h, w, 4), dtype=np.uint8)
     arr[:, :, 0] = (seed * 37) & 0xFF
@@ -104,6 +107,7 @@ def _build_receipt(frame_mode: str, route_mode: str, width: int, height: int, im
     return blob, len(draws), cfc.receipt_digest(blob)
 
 
+# Builds matched R4/Vulkan run folders with route markers, sampled flat/world captures, image files, and teardown records.
 def _make_pair(root: Path, size_str: str = "2560x1440", route_mode: str = "menu"):
     width, height = cfc.VALID_SIZES[size_str]
     r4_dir = root / "r4_run"
@@ -202,13 +206,17 @@ def _make_pair(root: Path, size_str: str = "2560x1440", route_mode: str = "menu"
     return r4_dir, vk_dir
 
 
+# Exercises flat Cordon CLI positives and mutation rejections for pixels, markers, draw order, and logo records.
 class TestCheckFlatCordon(unittest.TestCase):
+    # Creates a disposable n63_flat_test_ directory for each case.
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp(prefix="n63_flat_test_"))
 
+    # Removes the case directory while ignoring cleanup errors.
     def tearDown(self):
         shutil.rmtree(self.tmp, ignore_errors=True)
 
+    # Runs check_flat_cordon.py and requires its JSON output to contain neither temporary path form.
     def _run_cli(self, r4_dir: Path, vk_dir: Path, size: str, mode: str):
         script = Path(__file__).resolve().parent / "check_flat_cordon.py"
         proc = subprocess.run(
@@ -223,6 +231,7 @@ class TestCheckFlatCordon(unittest.TestCase):
         self.assertNotIn(self.tmp.as_posix(), raw_str)
         return proc.returncode, data
 
+    # Accepts the 2560x1440 menu pair, including logo 3/1, reticle count 1, Movie-first/Artwork-last order, and an aggregate hash.
     def test_positive_menu_1440_cli(self):
         r4, vk = _make_pair(self.tmp, "2560x1440", "menu")
         rc, rep = self._run_cli(r4, vk, "2560x1440", "menu")
@@ -236,6 +245,7 @@ class TestCheckFlatCordon(unittest.TestCase):
         self.assertEqual(rep["samples"]["400"]["role_order"][-1], "Artwork")
         self.assertTrue(rep["aggregate_sha256"])
 
+    # Accepts the 1280x720 inventory pair with logo 3/1 and no reticle at device 398.
     def test_positive_inventory_720_cli(self):
         r4, vk = _make_pair(self.tmp, "1280x720", "inventory")
         rc, rep = self._run_cli(r4, vk, "1280x720", "inventory")
@@ -244,6 +254,7 @@ class TestCheckFlatCordon(unittest.TestCase):
         self.assertEqual(rep["logo"], {"choices": 3, "index": 1})
         self.assertEqual(rep["samples"]["398"]["reticle"]["draw_count"], 0)
 
+    # Sets alpha byte 3 to 254 on both sides and requires the supposedly equal corruption to fail.
     def test_equal_corruption_single_alpha_both_sides(self):
         r4, vk = _make_pair(self.tmp, "1280x720", "inventory")
         for d in (r4, vk):
@@ -255,6 +266,7 @@ class TestCheckFlatCordon(unittest.TestCase):
         self.assertEqual(rc, 1)
         self.assertFalse(rep["ok"])
 
+    # Adds 17 to one Vulkan color byte and requires changed_pixels=1 and max_delta=17 in sample 405.
     def test_color_drift_reports_pixels_and_max_delta(self):
         r4, vk = _make_pair(self.tmp, "1280x720", "inventory")
         p = vk / "world" / "flat" / "d405" / "after.raw"
@@ -269,6 +281,7 @@ class TestCheckFlatCordon(unittest.TestCase):
         self.assertIn("changed_pixels=1", failed["detail"])
         self.assertIn("max_delta=17", failed["detail"])
 
+    # Injects world recorded/presented rows into menu device 400 and requires rejection of world contamination.
     def test_menu_world_contamination_rejected(self):
         r4, vk = _make_pair(self.tmp, "1280x720", "menu")
         vk_log = vk / "game.log"
@@ -285,6 +298,7 @@ class TestCheckFlatCordon(unittest.TestCase):
         self.assertEqual(rc, 1)
         self.assertFalse(rep["ok"])
 
+    # Flips bit 0 of the pre-UI world color byte and requires rejection of the stale capture.
     def test_stale_wrong_pre_ui_rejected(self):
         r4, vk = _make_pair(self.tmp, "1280x720", "inventory")
         p = vk / "world" / "f398" / "main.color.raw"
@@ -295,6 +309,7 @@ class TestCheckFlatCordon(unittest.TestCase):
         self.assertEqual(rc, 1)
         self.assertFalse(rep["ok"])
 
+    # Adds an unexpected reference.raw and extra.txt and requires the exact capture file set to fail.
     def test_extra_reference_raw_and_extra_flat_file_rejected(self):
         r4, vk = _make_pair(self.tmp, "1280x720", "inventory")
         (vk / "world" / "flat" / "d398" / "reference.raw").write_bytes(b"\x00" * 16)
@@ -303,6 +318,7 @@ class TestCheckFlatCordon(unittest.TestCase):
         self.assertEqual(rc, 1)
         self.assertFalse(rep["ok"])
 
+    # Flips all bits in the first byte of an RGBA image and requires its hash binding to reject the tamper.
     def test_image_hash_tamper_rejected(self):
         r4, vk = _make_pair(self.tmp, "1280x720", "inventory")
         img = next((vk / "world" / "flat" / "images").glob("*.rgba"))
@@ -313,6 +329,7 @@ class TestCheckFlatCordon(unittest.TestCase):
         self.assertEqual(rc, 1)
         self.assertFalse(rep["ok"])
 
+    # Swaps LEVELUIREF 398 with the following row and requires immediate marker pairing/order to fail.
     def test_marker_errors_and_order_rejected(self):
         r4, vk = _make_pair(self.tmp, "1280x720", "inventory")
         r4_log = r4 / "game.log"
@@ -325,6 +342,7 @@ class TestCheckFlatCordon(unittest.TestCase):
         self.assertEqual(rc, 1)
         self.assertFalse(rep["ok"])
 
+    # Changes the last menu draw role from Artwork to TintedGlyph so the cursor is no longer last and requires rejection.
     def test_draw_order_cursor_and_missing_reticle(self):
         r4, vk = _make_pair(self.tmp, "1280x720", "menu")
         # Swap last two draws in menu sample 400 so cursor is not last
@@ -341,6 +359,7 @@ class TestCheckFlatCordon(unittest.TestCase):
         self.assertEqual(rc, 1)
         self.assertFalse(rep["ok"])
 
+    # Adds a second GalaxyOverlay warning after the accepted notices and requires rejection of the extra notice.
     def test_extra_galaxy_notice_rejected(self):
         r4, vk = _make_pair(self.tmp, "1280x720", "inventory")
         vk_log = vk / "game.log"
@@ -354,6 +373,7 @@ class TestCheckFlatCordon(unittest.TestCase):
         self.assertEqual(rc, 1)
         self.assertFalse(rep["ok"])
 
+    # Requires missing and duplicate LEVELUILOGO records to fail with a null logo report.
     def test_logo_missing_and_duplicate_rejected(self):
         r4, vk = _make_pair(self.tmp / "missing", "1280x720", "inventory")
         vk_log = vk / "game.log"
@@ -378,6 +398,7 @@ class TestCheckFlatCordon(unittest.TestCase):
         self.assertFalse(rep["ok"])
         self.assertIsNone(rep["logo"])
 
+    # Rejects leading-zero, uint32-overflow, extra-field, error, and unknown-head logo variants with a null logo.
     def test_logo_malformed_error_and_unknown_rejected(self):
         for tag, bad_line in (
             ("leading_zero", "LEVELUILOGO choices=03 index=1"),
@@ -397,6 +418,7 @@ class TestCheckFlatCordon(unittest.TestCase):
             self.assertFalse(rep["ok"], msg=tag)
             self.assertIsNone(rep["logo"], msg=tag)
 
+    # Rejects choices=0 and index equal to choices on both renderers with a null logo.
     def test_logo_zero_choices_and_oob_rejected(self):
         for tag, bad_line in (
             ("zero_choices", "LEVELUILOGO choices=0 index=0"),
@@ -411,6 +433,7 @@ class TestCheckFlatCordon(unittest.TestCase):
             self.assertFalse(rep["ok"], msg=tag)
             self.assertIsNone(rep["logo"], msg=tag)
 
+    # Moves LEVELUILOGO after LEVELUITAP and requires the late logo to fail with a null report.
     def test_logo_late_rejected(self):
         r4, vk = _make_pair(self.tmp, "1280x720", "inventory")
         r4_log = r4 / "game.log"
@@ -423,6 +446,7 @@ class TestCheckFlatCordon(unittest.TestCase):
         self.assertFalse(rep["ok"])
         self.assertIsNone(rep["logo"])
 
+    # Requires Vulkan logo index 2 versus 1 and choices 4 versus 3 to fail pair equality.
     def test_logo_pair_mismatch_rejected(self):
         for tag, vk_line in (
             ("diff_index", "LEVELUILOGO choices=3 index=2"),

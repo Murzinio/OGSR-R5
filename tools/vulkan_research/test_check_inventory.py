@@ -23,10 +23,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import check_inventory as ci
 
 
+# Serializes one inventory vertex as two float32 positions, a uint32 color, and two float32 UVs.
 def _pack_vertex(x: float, y: float, color: int, u: float, v: float) -> bytes:
     return struct.pack("<2fI2f", x, y, color, u, v)
 
 
+# Writes ordinal, role, shadow, clip, split name/image hashes, dimensions, and vertex count before the inventory draw vertices.
 def _pack_draw(
     ordinal: int,
     role: int,
@@ -58,6 +60,7 @@ def _pack_draw(
     return hdr + b"".join(_pack_vertex(*v) for v in verts)
 
 
+# Builds closed two-draw and open five-draw receipts with deterministic quad geometry and returns bytes, count, and digest.
 def _build_receipt(is_open: bool, width: int = 2560, height: int = 1440) -> tuple[bytes, int, str]:
     tri_verts = [
         (0.0, 0.0, 0xFFFFFFFF, 0.0, 0.0),
@@ -81,6 +84,7 @@ def _build_receipt(is_open: bool, width: int = 2560, height: int = 1440) -> tupl
     return blob, len(draws), ci.receipt_digest(blob)
 
 
+# Creates matched inventory runs with 71 route rows, key/state markers, UI receipts, and sampled draw binaries.
 def _make_pair(root: Path) -> tuple[Path, Path]:
     r4_dir = root / "r4_run"
     vk_dir = root / "vk_run"
@@ -148,7 +152,9 @@ def _make_pair(root: Path) -> tuple[Path, Path]:
     return r4_dir, vk_dir
 
 
+# Checks inventory CLI pairing and rejection of key, state, receipt, chronology, and logo mutations.
 class CheckInventoryTests(unittest.TestCase):
+    # Accepts the valid pair with logo 3/1, zero failed checks, and no absolute path in JSON.
     def test_valid_pair_cli_and_pathless_json(self):
         with tempfile.TemporaryDirectory() as tmp:
             r4_dir, vk_dir = _make_pair(Path(tmp))
@@ -166,6 +172,7 @@ class CheckInventoryTests(unittest.TestCase):
             self.assertNotIn(str(tmp), proc.stdout)
             self.assertIsNone(re.search(r"[A-Za-z]:[/\\]", proc.stdout))
 
+    # Deletes the LEVELINVKEY 434 37 up row and requires inv_keys.vk to fail.
     def test_reject_missing_click(self):
         with tempfile.TemporaryDirectory() as tmp:
             r4_dir, vk_dir = _make_pair(Path(tmp))
@@ -177,6 +184,7 @@ class CheckInventoryTests(unittest.TestCase):
             failed = {c["id"] for c in report["checks"] if not c["ok"]}
             self.assertIn("inv_keys.vk", failed)
 
+    # Changes inventory play 405 from visible/inventory to hidden/none and requires both R4 state and pair-state failures.
     def test_reject_wrong_visible_or_held_state(self):
         with tempfile.TemporaryDirectory() as tmp:
             r4_dir, vk_dir = _make_pair(Path(tmp))
@@ -189,6 +197,7 @@ class CheckInventoryTests(unittest.TestCase):
             self.assertIn("inv_states.r4", failed)
             self.assertIn("pair.states", failed)
 
+    # Changes the receiver proof from inventory to other and requires inv_keys.vk to fail.
     def test_reject_wrong_receiver_proof(self):
         with tempfile.TemporaryDirectory() as tmp:
             r4_dir, vk_dir = _make_pair(Path(tmp))
@@ -203,6 +212,7 @@ class CheckInventoryTests(unittest.TestCase):
             failed = {c["id"] for c in report["checks"] if not c["ok"]}
             self.assertIn("inv_keys.vk", failed)
 
+    # Swaps LEVELINVKEY and LEVELINVENTORY at device 402 and requires a chronology failure.
     def test_reject_reordering_inv_before_key(self):
         with tempfile.TemporaryDirectory() as tmp:
             r4_dir, vk_dir = _make_pair(Path(tmp))
@@ -217,6 +227,7 @@ class CheckInventoryTests(unittest.TestCase):
             failed = {c["id"] for c in report["checks"] if not c["ok"]}
             self.assertIn("inv_markers.chronology.r4", failed)
 
+    # Deletes CORDONLIVE play 8 and requires both live-stream and inventory-chronology failures.
     def test_reject_missing_cordonlive(self):
         with tempfile.TemporaryDirectory() as tmp:
             r4_dir, vk_dir = _make_pair(Path(tmp))
@@ -229,6 +240,7 @@ class CheckInventoryTests(unittest.TestCase):
             self.assertIn("cordonlive.vk", failed)
             self.assertIn("inv_markers.chronology.vk", failed)
 
+    # Replaces the open device-405 receipt with the closed receipt and matching log digests; both sides must still fail content checks.
     def test_reject_unchanged_open_receipt(self):
         with tempfile.TemporaryDirectory() as tmp:
             r4_dir, vk_dir = _make_pair(Path(tmp))
@@ -249,6 +261,7 @@ class CheckInventoryTests(unittest.TestCase):
             self.assertIn("receipts.content.r4", failed)
             self.assertIn("receipts.content.vk", failed)
 
+    # Appends LEVELINVKEY error and requires CLI exit 1 with ok=false.
     def test_reject_error_marker_and_nonzero_cli(self):
         with tempfile.TemporaryDirectory() as tmp:
             r4_dir, vk_dir = _make_pair(Path(tmp))
@@ -267,6 +280,7 @@ class CheckInventoryTests(unittest.TestCase):
             report = json.loads(proc.stdout)
             self.assertFalse(report["ok"])
 
+    # Requires missing Vulkan and duplicate R4 logo rows to fail their respective logo and pair checks.
     def test_reject_logo_missing_and_duplicate(self):
         with tempfile.TemporaryDirectory() as tmp:
             r4_dir, vk_dir = _make_pair(Path(tmp) / "missing")
@@ -297,6 +311,7 @@ class CheckInventoryTests(unittest.TestCase):
             failed = {c["id"] for c in report["checks"] if not c["ok"]}
             self.assertIn("logo.r4", failed)
 
+    # Rejects five malformed logo forms on Vulkan: leading zero, uint32 overflow, extra field, error row, and unknown head.
     def test_reject_logo_malformed_error_and_unknown(self):
         with tempfile.TemporaryDirectory() as tmp:
             for tag, bad_line in (
@@ -318,6 +333,7 @@ class CheckInventoryTests(unittest.TestCase):
                 failed = {c["id"] for c in report["checks"] if not c["ok"]}
                 self.assertIn("logo.vk", failed, msg=tag)
 
+    # Rejects zero choices and index equal to choices on both renderers.
     def test_reject_logo_zero_choices_and_oob(self):
         with tempfile.TemporaryDirectory() as tmp:
             for tag, bad_line in (
@@ -335,6 +351,7 @@ class CheckInventoryTests(unittest.TestCase):
                 self.assertIn("logo.r4", failed, msg=tag)
                 self.assertIn("logo.vk", failed, msg=tag)
 
+    # Moves the R4 logo after LEVELUITAP and requires logo.r4 to fail.
     def test_reject_logo_late(self):
         with tempfile.TemporaryDirectory() as tmp:
             r4_dir, vk_dir = _make_pair(Path(tmp))
@@ -349,6 +366,7 @@ class CheckInventoryTests(unittest.TestCase):
             failed = {c["id"] for c in report["checks"] if not c["ok"]}
             self.assertIn("logo.r4", failed)
 
+    # Requires Vulkan index/choices mismatches to fail pair.logo.
     def test_reject_logo_pair_mismatch(self):
         with tempfile.TemporaryDirectory() as tmp:
             for tag, vk_line in (
