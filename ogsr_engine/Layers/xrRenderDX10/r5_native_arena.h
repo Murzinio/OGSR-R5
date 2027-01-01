@@ -399,7 +399,7 @@ private:
 
     static constexpr size_t kMaxPages = 16;
 
-    // Holds one persistently mapped upload allocation and its byte cursor.
+    // Holds one persistently mapped upload allocation, its CPU and GPU addresses and its size in bytes.
     struct Page
     {
         Microsoft::WRL::ComPtr<ID3D12Resource> resource;

@@ -94,7 +94,7 @@ public:
     D3D12_CPU_DESCRIPTOR_HANDLE rtv() const { return heap_->GetCPUDescriptorHandleForHeapStart(); }
     // Cones of this frame. The texture holds this frame's light only when this is not zero.
     std::uint32_t drawn() const noexcept { return drawn_; }
-    // Reports how many volume draws were recorded into the target.
+    // Counts the retained accumulation image (0 or 1) for the resource receipt.
     unsigned count() const noexcept { return texture_ ? 1u : 0u; }
 
 private:

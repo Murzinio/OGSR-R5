@@ -117,7 +117,7 @@ public:
     }
 
 private:
-    // Pins the cached model geometry and its views until the generation's shadow work retires.
+    // Keeps the cached model geometry and its views until reset().
     struct Entry
     {
         const level_shadow_model::Mesh* key = nullptr;

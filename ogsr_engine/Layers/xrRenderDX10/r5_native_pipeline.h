@@ -118,7 +118,7 @@ public:
     PipelineCache(const PipelineCache&) = delete;
     PipelineCache& operator=(const PipelineCache&) = delete;
 
-    // Transfers retained entries and statistics to a new cache owner.
+    // Moves are deleted; PSOs stay with the cache that created them.
     PipelineCache(PipelineCache&&) = delete;
     PipelineCache& operator=(PipelineCache&&) = delete;
 

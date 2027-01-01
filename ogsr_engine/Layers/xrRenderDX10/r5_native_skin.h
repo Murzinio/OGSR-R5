@@ -592,7 +592,7 @@ public:
         return S_OK;
     }
 
-    // Drains the pass's pending ownership records and drops device-bound state.
+    // Releases every cached mesh and device-bound state; call only after GPU idle.
     void reset()
     {
         drain();
@@ -751,7 +751,7 @@ private:
         return FAILED(hr) ? hr : (pipeline ? S_OK : E_FAIL);
     }
 
-    // Selects the HUD particle depth and blending variant for the current alpha policy.
+    // Selects the HUD particle pipeline; the alpha-only variant also clears RenderTarget[1]'s write mask.
     HRESULT selectHudParticle(ID3D12Device* device, ID3D12GraphicsCommandList* list, bool alphaOnly)
     {
         auto& pipeline = alphaOnly ? particleAlphaPso_ : particleHardPso_;

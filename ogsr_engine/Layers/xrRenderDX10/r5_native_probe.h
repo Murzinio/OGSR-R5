@@ -197,9 +197,8 @@ public:
     // Separates completed probe setup from the latched HRESULT used to reject recording.
     bool initialized() const { return initialized_; }
     bool healthy() const { return initialized_ && SUCCEEDED(brokenHr_); }
-    // Borrowed registry for the next milestone; null unless initialized.
-    // Non-const: the backend owns it and N2 records through it.
-    // Borrows the probe's resource registry until probe teardown.
+    // Borrows the probe's resource registry until teardown; null unless initialized.
+    // The non-const overload lets the backend record through it.
     Resources* registry() { return initialized_ ? &resources_ : nullptr; }
     const Resources* registry() const { return initialized_ ? &resources_ : nullptr; }
 

@@ -770,7 +770,7 @@ public:
         return reticle_.preparePipelines(device, colorFormat(), created);
     }
 
-    // Prepares captured stock reticle shader bytecode for the compatibility path.
+    // Builds one captured R4 sight shader's pipeline ahead of use; only the native-only prepared object calls this.
     HRESULT prepareReticleShader(ID3D12Device* device, const char* name, const void* code, std::size_t bytes)
     {
         return reticle_.prepareR4Shader(device, name, code, bytes);
@@ -972,7 +972,6 @@ private:
     // when the captured setting changed, so a quickload keeps them. Called by the
     // first record() after releaseCaches(): no live frame is in flight then, and
     // a level load has captured its setting by that time.
-    // Rebuilds passes that depend on the renderer's current mip bias or anisotropy after a sampler change.
     void refreshSamplerPasses()
     {
         samplerCheck_ = false;

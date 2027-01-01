@@ -69,7 +69,7 @@ public:
     Resources(const Resources&) = delete;
     Resources& operator=(const Resources&) = delete;
 
-    // Transfers registry storage and clears the moved-from owner's accounting.
+    // Moves are deleted: handles and retirement records stay with this registry.
     Resources(Resources&&) = delete;
     Resources& operator=(Resources&&) = delete;
 
@@ -449,7 +449,7 @@ private:
         list->ResourceBarrier(1, &barrier);
     }
 
-    // Allocates a committed buffer in default GPU memory with the requested initial state.
+    // Allocates a committed default-heap buffer in COMMON; buffer() records the promotion to COPY_DEST before copying.
     HRESULT CreateBuffer(UINT64 bytes, Microsoft::WRL::ComPtr<ID3D12Resource>* out)
     {
         D3D12_HEAP_PROPERTIES heap{};
