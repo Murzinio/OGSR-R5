@@ -1,9 +1,9 @@
 {
   "byline": "Written by Claude Opus 5.6 (claude-opus-5-6), Tech Lead",
-  "updated": "2027-01-02 00:12",
+  "updated": "2027-01-02 00:20",
   "title": "R5 DX12 N9: performance",
   "plan": "https://github.com/Murzinio/OGSR-R5/blob/main/docs/R5_PERFORMANCE_PLAN.md",
-  "now": "Nine branches with fixes are being built at the same time. The 12 runs wait in the queue until the PC is free. Trial runs, not a verdict, average fps of R5 DX12 against R4: Default 78 / 256 standing, 112 / 289 walking, 14 / 153 in the fight; Extreme 71 / 156, 80 / 173, 13 / 113.",
+  "now": "Nine branches with fixes are being built at the same time. Four short speed runs are next in the test queue. Trial runs, not a verdict, average fps of R5 DX12 against R4: Default 78 / 256 standing, 112 / 289 walking, 14 / 153 in the fight; Extreme 71 / 156, 80 / 173, 13 / 113.",
   "owner": "Nothing right now.",
   "goal": "R5 DX12 within 10 % of R4 on Cordon, with the same picture, and without the 35 to 45 ms stutter.",
   "results": {
@@ -146,10 +146,10 @@
       "name": "Measure (M1)",
       "tasks": [
         {
-          "name": "E. 12 runs, R4 and DX12 at Default and Extreme",
+          "name": "E. Short runs, one pair per preset",
           "state": "waiting",
           "who": "Claude Sonnet 5.6 low",
-          "note": "In the queue, about two hours."
+          "note": "In the queue, about 20 minutes."
         },
         {
           "name": "Recordings: functions, waits, GPU passes",
@@ -258,9 +258,9 @@
           "who": "Claude Opus 5.6 high"
         },
         {
-          "name": "12 runs again",
+          "name": "All fixes in one build, switched off and on inside one start",
           "state": "waiting",
-          "who": "Claude Sonnet 5.6 low"
+          "who": "Claude Sonnet 5.6"
         }
       ]
     },
@@ -383,6 +383,10 @@
     {
       "date": "2027-01-02",
       "text": "More parallel work: kept lamp shadow lists, GPU work of the scene, lamp masks, a common check tool, a study of the fight and a design for a render thread."
+    },
+    {
+      "date": "2027-01-02",
+      "text": "Owner: keep tests short. One short pair per preset now, the full 12 runs only at the end."
     }
   ]
 }

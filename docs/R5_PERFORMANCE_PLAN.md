@@ -24,6 +24,7 @@ By the owner:
 12. The R4 that counts runs without the effects DX12 can't draw yet, see "Same work" below.
 13. The work goes in rounds: profile, fix, profile again. Not everything has to be estimated ahead. See [Rounds](#rounds).
 14. First parity with R4 (2 January 2027), by removing our own waste. Going beyond it comes after that, with what only DX12 offers: cheap prepared draws, recording on several threads, a render thread, later perhaps compute work on a second queue and draw lists built by the GPU.
+15. Tests are as short as the answer allows (2 January 2027). See [Short tests](#short-tests).
 
 ## Goal
 
@@ -148,7 +149,7 @@ Decided by the owner on 1 January 2027, after the first timers. This replaces th
 3. Fix it on a branch. One review, the picture gates and the switch test (off/on/on/off on the segment it is meant for).
 4. Merge, profile again, next round. The order of the candidates follows the newest profile, not the numbers in the list.
 
-The full 12 runs are made at the start, when a large step is finished, and at the end. Redundant work goes first, then data kept between frames, then algorithms, then more threads. The two separate reviews by other models are used when a large cost has no explanation or no candidate. The owner is asked before a fix that changes the picture and before a large rebuild such as recording on several threads.
+The full 12 runs are made only at the end, to decide the goal. The start uses one short pair per preset. Redundant work goes first, then data kept between frames, then algorithms, then more threads. The two separate reviews by other models are used when a large cost has no explanation or no candidate. The owner is asked before a fix that changes the picture and before a large rebuild such as recording on several threads.
 
 **Decided by the owner on 29 December 2026: measure first, then review the code with the results.** A review without data produces a long list of plausible ideas for code that may cost almost nothing.
 
@@ -162,6 +163,13 @@ The work fills the four existing N9 milestones. A milestone can close with a neg
 | [M2](#m2-repair-our-own-code) | Repair our own code, remove repeated work |
 | [M3](#m3-compare-ways-to-draw) | Only if the goal is still missed: compare ways to draw |
 | [M4](#m4-report-and-close) | Report, compare with R4, owner's playtest |
+
+### Short tests
+
+- **Start and overview:** one pair (R4, DX12) per preset: 15 s warm-up, 20 s standing, the village walk, 90 s of the fight. About 20 minutes in all. A gap of 3 to 10 times needs no more.
+- **A fix:** all fixes in one build, each with an off switch that works while the game runs. One start then switches them off and on every few seconds. That removes the largest noise, the difference between two starts. 15 to 20 s per state give more than a thousand frames.
+- **Pictures:** off against on at the same frame, three places, in the same start where possible.
+- **Long runs stay** where time itself is the question: the final decision about the 10 % (three pairs, five-minute fight), memory growth, load that grows with bodies, and rare hitches.
 
 ### After the focused fixes: the structure
 
@@ -213,7 +221,7 @@ Fix the save, route, time of day, settings and build for each scene, on Cordon o
 1. Before the comparison runs, list what each renderer draws in the pinned scenes: views, sun and lamp shadow sizes, number of lamps, grass density, post effects, render size. Take it from R4's pass list (`-r4_pass_inventory`) and the DX12 frame rows of one frame per scene. Done when every difference is removed by a setting or written into the run record.
 2. Use the [timers and zones](#timers-and-zones-first) for the GPU passes and the parts of `r_commit`.
 3. Record frame times of Vulkan on the same route too, in one start without further analysis, and only if Vulkan passes its checks on that route; otherwise note that no baseline exists. They show what a change in shared code does to Vulkan.
-4. One start covers one renderer at one preset: load, 30 s that don't count, stand 60 s, walk the village route three times, then the five-minute fight, with a marker at every change. R4 and DX12, Default and Extreme, three pairs in alternating order, V-sync off, `r_fps_lock nofpslock`. That is 12 starts. The same 12 are repeated at the end of M2 and in M4. Recorder and Tracy runs come on top, one per renderer and preset, and never supply frame times. Each run records resolution, render size, present mode and other load on the PC.
+4. One start covers one renderer at one preset: load, 30 s that don't count, stand 60 s, walk the village route three times, then the five-minute fight, with a marker at every change. R4 and DX12, Default and Extreme, three pairs in alternating order, V-sync off, `r_fps_lock nofpslock`. That is 12 starts. They are made once, in M4; until then the [short tests](#short-tests) apply. Recorder and Tracy runs come on top, one per renderer and preset, and never supply frame times. Each run records resolution, render size, present mode and other load on the PC.
 5. Take frame times from runs without the recorder. Use recordings only for shares and causes. Never time a run with a frozen clock when judging a cache.
 6. **The stutter, on R4 and DX12, same place, standing still.** First, from the all-frame rows: all frame times, and the distances between frames of 20 ms and more, before looking for 592 ms. Second, for ten such frames per renderer: which phase holds the extra time. Third, one recorder trace of 30 s per renderer for the thread, the wait or the other program behind it. Add one run in the main menu and one with every polling tool on the PC closed, the run script's own sampler included. The result is one of: outside the game, game or engine code shared with R4, renderer, not found.
 7. **What limits the quiet frame:** stand still at 2560x1440 and at 1280x720 on each renderer. If the frame time changes by less than the run spread, the CPU limits it.
