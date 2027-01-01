@@ -17,16 +17,19 @@ SHIFTS = (-10_000, 0, 10_000)
 TOKEN = re.compile(r'(?<!\w)(R4GAP|R4CAP)(?=\s|$)')
 
 
+# Raise ValueError with the message when the condition does not hold.
 def require(condition, message):
     if not condition:
         raise ValueError(message)
 
 
+# Unsigned 64-bit decimal value of one token; anything else raises.
 def uint(s):
     require(bool(re.fullmatch(r'[0-9]+', s)) and int(s) < 2**64, 'invalid unsigned integer')
     return int(s)
 
 
+# Parse 512 R4CAP/R4GAP pairs over 256 frames into ordered sun spans.
 def read_spans(lines):
     samples, gaps = {}, {}
     for line in lines:
@@ -62,6 +65,7 @@ def read_spans(lines):
     return spans
 
 
+# Read the schedule CSV inside [low, high]; one adapter, monotone GPU times.
 def read_schedule(stream, low, high):
     reader = csv.DictReader(stream, strict=True)
     require(reader.fieldnames == FIELDS, 'unexpected schedule header')
@@ -80,6 +84,7 @@ def read_schedule(stream, low, high):
     return local
 
 
+# Pair running/idle schedule rows into (start, end, context) intervals.
 def intervals(rows, start, end):
     require(rows[0][0] < start and rows[-1][0] > end, 'missing bracketing schedule data')
     result = []
@@ -101,6 +106,7 @@ def intervals(rows, start, end):
     return result
 
 
+# Per shift (-10k/0/+10k ticks), coverage of each view's spans by the runs.
 def report(spans, runs):
     starts = [r[0] for r in runs]
     output = {}
@@ -134,6 +140,7 @@ def report(spans, runs):
     return output
 
 
+# CLI: qualify one log against one schedule; exit 0 qualified, 1 otherwise.
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('log', type=Path)

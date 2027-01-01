@@ -3,11 +3,15 @@
 
 namespace renderer_copies {
 namespace {
+// True when two records belong to the same invocation.
 bool same_key(const Key& a, const Key& b) noexcept {
     return a.frame == b.frame && a.view == b.view && a.invocation == b.invocation;
 }
+// True for the two views the accounting knows.
 bool valid_view(View v) noexcept { return v == View::main || v == View::pip; }
+// True for the three historical copy sites.
 bool valid_site(Site s) noexcept { return s == Site::scope || s == Site::scope_depth || s == Site::zbuffer; }
+// Validate one R24G8 depth texture descriptor; none when supported.
 Error descriptor(const D3D11_TEXTURE2D_DESC* d) noexcept {
     if (!d || !d->Width || !d->Height || !d->MipLevels || !d->ArraySize || !d->SampleDesc.Count ||
         d->Width > D3D11_REQ_TEXTURE2D_U_OR_V_DIMENSION || d->Height > D3D11_REQ_TEXTURE2D_U_OR_V_DIMENSION)
@@ -17,6 +21,7 @@ Error descriptor(const D3D11_TEXTURE2D_DESC* d) noexcept {
         return Error::unsupported_descriptor;
     return Error::none;
 }
+// A failed account result with zeroed totals.
 Result fail(Error e) noexcept { return {e, 0, 0, 0}; }
 }
 bool checked_add(std::uint64_t a, std::uint64_t b, std::uint64_t& out) noexcept {

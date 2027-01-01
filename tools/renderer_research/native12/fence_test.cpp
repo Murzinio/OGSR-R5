@@ -1,25 +1,36 @@
+// CPU-fake checks for fence_wait.h retirement: signal/event/timeout/removal
+// scenarios against retire_impl, with process-exit cases run by scenario name.
 #include "fence_wait.h"
 #include <cstring>
 #include <initializer_list>
 #include <stdexcept>
 #include <vector>
 
+// CPU fence fake: scripted completed values and per-stage results, with call counts.
 struct Fake {
     HRESULT signal_result = S_OK, event_result = S_OK, reason = S_OK;
     DWORD wait_result = WAIT_OBJECT_0;
     std::vector<UINT64> values{0, 0};
     size_t index = 0;
     int signals = 0, registrations = 0, waits = 0, reasons = 0;
+    // Count one Signal; aborts unless the target is 5.
     HRESULT signal(UINT64 value) { ++signals; if (value != 5) std::abort(); return signal_result; }
+    // Next scripted completed value (the last one repeats).
     UINT64 completed() { auto i = index++; return values[i < values.size() ? i : values.size() - 1]; }
+    // Count one event registration; aborts unless the target is 5.
     HRESULT register_event(UINT64 value) { ++registrations; if (value != 5) std::abort(); return event_result; }
+    // Return the scripted wait result.
     DWORD wait() { ++waits; return wait_result; }
+    // Return the scripted device-removed reason.
     HRESULT removal_reason() { ++reasons; return reason; }
 };
 
+// Throw when one fake-flow expectation does not hold.
 static void check(bool condition) { if (!condition) throw std::runtime_error("test assertion failed"); }
+// Prints CLEANUP_RAN at scope exit so harness runs can prove cleanup ran.
 struct Cleanup { ~Cleanup() { std::fprintf(stderr, "CLEANUP_RAN\n"); } };
 
+// Build the named failure scenario (signal/event/timeout/sentinel/reason...).
 static Fake scenario(const char *name) {
     Fake f;
     if (!std::strcmp(name, "signal")) f.signal_result = E_FAIL;
@@ -34,6 +45,7 @@ static Fake scenario(const char *name) {
     return f;
 }
 
+// Run all fake scenarios, or one named scenario for exit-code checks.
 int main(int argc, char **argv) {
     try {
         if (argc == 2) {

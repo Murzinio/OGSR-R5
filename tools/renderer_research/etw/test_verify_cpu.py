@@ -1,3 +1,5 @@
+# Offline checks for verify_cpu.py: cascade/event pairing, queue-fence
+# notification categories and CSV contract on synthetic ETW rows.
 import copy
 import io
 import unittest
@@ -5,6 +7,7 @@ import unittest
 import verify_cpu as v
 
 
+# Synthetic 512-group R4SUN/R4CAS lines with matching Direct3D11 event pairs.
 def fixture():
     lines = []
     rows = []
@@ -20,15 +23,19 @@ def fixture():
     return lines, rows
 
 
+# Synthetic verify_cpu checks against the 512-group fixture.
 class VerifyTests(unittest.TestCase):
+    # Build the fixture lines, rows and parsed cascade records once per test.
     def setUp(self):
         self.lines, self.rows = fixture()
         self.records = v.cascades(self.lines, 1000)
 
+    # One interleaved DxgKrnl 178 row changes nothing: 768 cascades per view.
     def test_valid_and_interleaved_kernel(self):
         self.rows.insert(1, (16, 7, 9, 'DxgKrnl', 178, {}))
         self.assertEqual(v.verify(self.records, self.rows, 7)['cascades_by_view'], {'pip': 768, 'main': 768})
 
+    # Omitted, rethreaded, misidentified, wrong-pid, mistimed and reordered pairs raise.
     def test_missing_and_mismatched_pairs(self):
         for change in ('omit', 'thread', 'identity', 'pid', 'early', 'next', 'reorder'):
             with self.subTest(change=change):
@@ -42,6 +49,7 @@ class VerifyTests(unittest.TestCase):
                 elif change == 'reorder': rows[0], rows[1] = rows[1], rows[0]
                 with self.assertRaises(ValueError): v.verify(self.records, rows, 7)
 
+    # A second event pair at the same time makes the first cascade ambiguous: raises.
     def test_duplicate_candidate(self):
         records = self.records.copy()
         records[0] = ('pip', 10, 30, 30)
@@ -51,6 +59,7 @@ class VerifyTests(unittest.TestCase):
         rows[2:2] = [rows[0], rows[1]]
         with self.assertRaises(ValueError): v.verify(records, rows, 7)
 
+    # Wrong frequency, a missing record, swapped order and overlapping cascades raise.
     def test_log_contract(self):
         for change in ('frequency', 'missing', 'order', 'overlap'):
             with self.subTest(change=change):
@@ -61,8 +70,10 @@ class VerifyTests(unittest.TestCase):
                 else: lines[2] = lines[2].replace('110 120 121 130', '20 120 121 130')
                 with self.assertRaises(ValueError): v.cascades(lines, 1000)
 
+    # Nine fence notifications classify 1 matched, 1 missing each side, 1 ambiguous, 1 reversed.
     def test_notification_categories(self):
         rows = self.rows.copy()
+        # Append one DxgKrnl notification row for one (queue, fence) key.
         def add(eid, key, time):
             rows.append((time, 7, 8, 'DxgKrnl', eid, {'hw_queue': 1, 'progress_fence': key}))
         for eid, key, time in [(450,1,1),(451,1,2),(450,2,1),(451,3,1),
@@ -72,6 +83,7 @@ class VerifyTests(unittest.TestCase):
         self.assertEqual(v.verify(self.records, rows, 7)['queue_fence_keys'],
                          {'matched': 1, 'missing_450': 1, 'missing_451': 1, 'ambiguous': 1, 'reversed': 1})
 
+    # One well-formed CSV row reads; wrong pid/version and out-of-order QPC raise.
     def test_csv_checks(self):
         header = ','.join(v.FIELDS) + '\n'
         good = '10,7,8,Direct3D11,42,0,3,4,,,,,,\n'

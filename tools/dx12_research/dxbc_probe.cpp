@@ -23,6 +23,7 @@
 using Microsoft::WRL::ComPtr;
 namespace fs = std::filesystem;
 
+// Throw std::runtime_error naming the operation when an HRESULT fails.
 void check(HRESULT hr, const char* operation)
 {
     if (FAILED(hr))
@@ -32,13 +33,16 @@ void check(HRESULT hr, const char* operation)
     }
 }
 
+// One reflected DXBC cache entry: bytes plus its D3D11 reflection.
 struct Shader
 {
     std::vector<char> data;
     ComPtr<ID3D11ShaderReflection> reflection;
     D3D11_SHADER_DESC desc{};
+    // Bytecode view of this entry for PSO creation.
     D3D12_SHADER_BYTECODE code() const { return {data.data(), data.size()}; }
 
+    // Load one cache file (skipping its two CRCs) and reflect it; bad magic fails.
     explicit Shader(const fs::path& path, size_t offset = 8)
     {
         std::ifstream file(path, std::ios::binary | std::ios::ate);
@@ -79,8 +83,10 @@ ComPtr<ID3D12RootSignature> makeRoot(ID3D12Device* device)
 }
 
 using Cache = std::map<std::string, Shader>;
+// One PSO case: stage shader names, with optional geometry/tessellation stages.
 struct Pair { const char* vs; const char* ps; const char* gs = nullptr; const char* tess = nullptr; };
 
+// Create one graphics PSO from reflected inputs/formats; returns the creation HRESULT.
 HRESULT probe(ID3D12Device* device, ID3D12RootSignature* root, const Cache& cache, const Pair& pair)
 {
     const Shader& vs = cache.at(std::string(pair.vs) + ".vs");
@@ -133,6 +139,7 @@ HRESULT probe(ID3D12Device* device, ID3D12RootSignature* root, const Cache& cach
     return device->CreateGraphicsPipelineState(&p, IID_PPV_ARGS(&state));
 }
 
+// Reflect a whole shader cache on WARP and probe every fixed PSO case.
 int wmain(int argc, wchar_t** argv) try
 {
     const bool validate = argc < 2 || std::wcscmp(argv[argc - 1], L"--no-debug") != 0;

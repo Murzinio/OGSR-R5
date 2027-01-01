@@ -1,3 +1,6 @@
+// renderer_replay driver: render one recorded scene on WARP or hardware,
+// optionally repeating frames or injecting execute-skipped / PiP-alias
+// faults, and fail on any D3D12 debug-layer error.
 #include "replay.h"
 #include "fence_wait.h"
 #include <algorithm>
@@ -16,6 +19,7 @@
 #include <wrl/client.h>
 using Microsoft::WRL::ComPtr;
 namespace {
+// Throw naming the failed step.
 void ck(HRESULT h, const char *s) {
     if (FAILED(h)) {
         char b[256];
@@ -23,6 +27,7 @@ void ck(HRESULT h, const char *s) {
         throw std::runtime_error(b);
     }
 }
+// RAII fence event handle (closes itself).
 struct Event {
     HANDLE h = CreateEventW(nullptr, FALSE, FALSE, nullptr);
     ~Event() {
@@ -30,12 +35,14 @@ struct Event {
             CloseHandle(h);
     }
 };
+// One scene texture plus a developer name used in the measured window.
 struct Target {
     ComPtr<ID3D12Resource> texture, readback;
     D3D12_PLACED_SUBRESOURCE_FOOTPRINT fp{};
     UINT64 bytes = 0;
     D3D12_RESOURCE_STATES state;
 };
+// Transition one target and record the barrier on the list.
 void barrier(ID3D12GraphicsCommandList *l, Target &t, D3D12_RESOURCE_STATES s) {
     if (t.state == s)
         return;
@@ -48,11 +55,13 @@ void barrier(ID3D12GraphicsCommandList *l, Target &t, D3D12_RESOURCE_STATES s) {
     l->ResourceBarrier(1, &b);
     t.state = s;
 }
+// Heap properties for one heap type (pageable, no CPU access).
 D3D12_HEAP_PROPERTIES heap(D3D12_HEAP_TYPE type) {
     D3D12_HEAP_PROPERTIES h{};
     h.Type = type;
     return h;
 }
+// Buffer resource desc of n bytes.
 D3D12_RESOURCE_DESC buffer(UINT64 n) {
     D3D12_RESOURCE_DESC d{};
     d.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
@@ -64,6 +73,7 @@ D3D12_RESOURCE_DESC buffer(UINT64 n) {
     d.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
     return d;
 }
+// Create one committed buffer resource.
 ComPtr<ID3D12Resource> makebuffer(ID3D12Device *d, UINT64 n, D3D12_HEAP_TYPE type,
                                   D3D12_RESOURCE_STATES state) {
     ComPtr<ID3D12Resource> r;
@@ -73,6 +83,7 @@ ComPtr<ID3D12Resource> makebuffer(ID3D12Device *d, UINT64 n, D3D12_HEAP_TYPE typ
        "buffer");
     return r;
 }
+// Print stored debug messages and clear them.
 void messages(ID3D12InfoQueue *q) {
     bool fail = false;
     auto n = q->GetNumStoredMessagesAllowedByRetrievalFilter();
@@ -92,6 +103,7 @@ void messages(ID3D12InfoQueue *q) {
     if (fail)
         throw std::runtime_error("D3D12 debug errors");
 }
+// Compile one embedded HLSL entry with D3DCompile.
 ComPtr<ID3DBlob> shader(const char *src, const char *entry, const char *profile) {
     ComPtr<ID3DBlob> b, e;
     HRESULT h = D3DCompile(src, std::strlen(src), nullptr, nullptr, nullptr, entry, profile,
@@ -102,6 +114,7 @@ ComPtr<ID3DBlob> shader(const char *src, const char *entry, const char *profile)
     return b;
 }
 enum class Fault { none, execute_skipped, alias_pip };
+// Record and present the scene frames; faults recorded after close.
 void run(const renderer_replay::Scene &scene, bool warp, unsigned repeat, Fault fault) {
     ComPtr<ID3D12Debug> debug;
     ck(D3D12GetDebugInterface(IID_PPV_ARGS(&debug)), "required debug layer (install Graphics Tools)");
@@ -414,6 +427,7 @@ void run(const renderer_replay::Scene &scene, bool warp, unsigned repeat, Fault 
                 scene.frames.size());
 }
 } // namespace
+// Parse flags, run the scene, print REPLAY_DRAIN_OK or the first failure.
 int main(int argc, char **argv) {
     try {
         std::string path;
