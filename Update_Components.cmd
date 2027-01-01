@@ -38,6 +38,9 @@ REM two headers (paths over MAX_PATH) and the build failed later.
 git clone -c core.longpaths=true --branch release-FSR3-3.1.2-DX11-Native-API --depth 1 https://github.com/OGSR/FidelityFX-SDK.git 3rd_party\Src\FidelityFX-SDK\FidelityFX-SDK
 
 RD /s /q 3rd_party\Src\tracy\tracy
-git clone --branch master --depth 1 https://github.com/xrSimpAI/tracy.git 3rd_party\Src\tracy\tracy
+REM Pinned: the engine and the profiler tools have to speak the same protocol (83). See docs\TOOLS.md.
+git init -q 3rd_party\Src\tracy\tracy
+git -C 3rd_party\Src\tracy\tracy fetch -q --depth 1 https://github.com/xrSimpAI/tracy.git b657d87bf78ef349bf6fbb02f09ad0cc0764d7d5
+git -C 3rd_party\Src\tracy\tracy checkout -q FETCH_HEAD
 
 pause

@@ -10,6 +10,7 @@
 
 #include <d3d12.h>
 #include <tracy/Tracy.hpp>
+#include <tracy/TracyC.h>
 
 #include <cstdio>
 #include <cstring>
@@ -99,6 +100,31 @@ inline void time(std::uint16_t query, UINT64 ticks)
     MemWrite(&item->gpuTime.context, context);
     Profiler::QueueSerialFinish();
 }
+
+// The CPU time of recording one pass, a zone "record <pass>" on the recording thread. A nested
+// pass is a nested zone.
+class RecordZone
+{
+public:
+    void begin(const char* pass)
+    {
+        if (!tracy::GetProfiler().IsConnected())
+            return;
+        char name[64];
+        _snprintf_s(name, _TRUNCATE, "record %s", pass);
+        zone_ = ___tracy_emit_zone_begin_alloc(___tracy_alloc_srcloc_name(0, __FILE__, sizeof(__FILE__) - 1,
+                                                   "PassScope", 9, name, std::strlen(name), 0),
+            1);
+    }
+    void end()
+    {
+        ___tracy_emit_zone_end(zone_); // nothing when the zone never began
+        zone_ = {};
+    }
+
+private:
+    TracyCZoneCtx zone_{};
+};
 
 // `slot` has just been read; `ticks` is its block of timestamps.
 inline void emitFrame(const r5_gpu::Slot& slot, const UINT64* ticks)

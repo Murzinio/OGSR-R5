@@ -27,6 +27,20 @@ Added by Claude Sonnet 5.6 (claude-sonnet-5-6, Claude Code), 1 January 2027.
 
 R4 has CPU zones and D3D11 GPU zones in the Tracy build. R5 DX12 has CPU zones, and GPU passes with `-r5_diag -r5_gpu_timers`. The build, the protocol version to match and the steps are in [GPU_TIMERS.md](dx12/GPU_TIMERS.md#steps-to-record); for R4 use the same steps without the two switches.
 
+### Building the Tracy tools
+
+`Update_Components.cmd` pins Tracy to `b657d87bf78ef349bf6fbb02f09ad0cc0764d7d5` of `https://github.com/xrSimpAI/tracy` (0.14.2 in development, protocol 83). Build the tools from the same revision, outside the checkout; nothing is installed:
+
+```bat
+git clone https://github.com/xrSimpAI/tracy.git tracy
+git -C tracy checkout b657d87bf78ef349bf6fbb02f09ad0cc0764d7d5
+set CPM_SOURCE_CACHE=%CD%\cpm
+cmake -S tracy\capture -B build\capture -A x64 -DNO_ISA_EXTENSIONS=ON
+cmake --build build\capture --config Release
+```
+
+Use `csvexport` and `profiler` in place of `capture` for the exporter and the window. CMake downloads their dependencies (capstone, zstd and others; for the window also glfw, freetype, ImGui and more) from their GitHub repositories, and applies patches with `patch`, which Git for Windows has in `usr\bin`: add it to `PATH`. When the pin moves, build the tools again.
+
 ## Operator entry points and offline validators
 
 ### `tools/dx12_research`

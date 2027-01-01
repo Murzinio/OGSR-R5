@@ -249,6 +249,9 @@ public:
         {
             beginEvent(list_, r5_gpu::name(pass));
             timers_->push(list_, pass, batch);
+#ifdef TRACY_ENABLE
+            zone_.begin(r5_gpu::name(pass));
+#endif
         }
     }
     ~PassScope() { end(); }
@@ -269,6 +272,10 @@ public:
         list_->EndEvent();
         beginEvent(list_, r5_gpu::name(pass));
         timers_->push(list_, pass);
+#ifdef TRACY_ENABLE
+        zone_.end();
+        zone_.begin(r5_gpu::name(pass));
+#endif
     }
     // Ends the pass before the scope does.
     void end()
@@ -277,6 +284,9 @@ public:
         {
             timers_->pop(list_);
             list_->EndEvent();
+#ifdef TRACY_ENABLE
+            zone_.end();
+#endif
         }
         timers_ = nullptr;
     }
@@ -284,6 +294,9 @@ public:
 private:
     ID3D12GraphicsCommandList* list_;
     GpuTimers* timers_;
+#ifdef TRACY_ENABLE
+    tracy_gpu::RecordZone zone_;
+#endif
 };
 
 // The recording of one view: its time is the view's, and its passes sit under one event.

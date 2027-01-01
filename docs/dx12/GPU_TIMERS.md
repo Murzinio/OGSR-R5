@@ -131,14 +131,16 @@ Under the same switch, in Release too, every pass above except `rest` is also a 
 
 Added by Claude Sonnet 5.6 (claude-sonnet-5-6, Claude Code), 1 January 2027.
 
-Only the Tracy build has this. There, every `r5_timing` span is a CPU zone of the same name (the phases of the CSV, plus the cause spans such as uploads), so a connected profiler gets them without the switch. The submit of the command lists is `execute_lists`. The wait at the start of a frame is in the zones the engine already had: `PresentWait`, `fps_lock` and `PresentWaitNext`.
+Only the Tracy build has this. There, with native R5 DX12 selected, every `r5_timing` span is a CPU zone of the same name (the phases of the CSV, plus the cause spans such as uploads), so a connected profiler gets them without the switch. The submit of the command lists is `execute_lists`. The wait at the start of a frame is in the zones the engine already had: `PresentWait`, `fps_lock` and `PresentWaitNext`.
 
-With the switch, the GPU passes are a Tracy GPU context of their own, `R5 D3D12 queue`: one zone `frame` with one zone per run of a pass inside it. Passes of the scope view are named `pip/<pass>`. A nested pass is cut out of the outer one, so a name's total in Tracy matches its CSV column. A frame is sent when its values are read, three frames later; the zones carry the CPU time of its submit. The switch also adds the parts of `r_commit` (`rigid_check_pre` and the others) as CPU zones.
+With the switch, the recording of each pass is also a CPU zone `record <pass>`: a nested pass is a nested zone, the three `record sun_near/mid/far` are the sun shadow maps and `record lamp_shadows` is the lamp faces.
+
+With the switch, the GPU passes are a Tracy GPU context of their own, `R5 D3D12 queue`: one zone `frame` with one zone per run of a pass inside it. Passes of the scope view are named `pip/<pass>`. A nested pass is cut out of the outer one, so a name's total in Tracy matches its CSV column. A frame is sent when its values are read, three native frames later; the zones carry the CPU time at which its lists went to the queue. A frame that ran before the profiler connected, or during an earlier connection, is not sent. The switch also adds the parts of `r_commit` (`rigid_check_pre` and the others) as CPU zones.
 
 ### Steps to record
 
 1. Build the Tracy build: `msbuild Engine.sln -m -p:Configuration=Development -p:CONFIGURATION_GA=ReleaseTracyProfiler -p:Platform=x64` (output `bin_x64_dev`), or the `ReleaseTracyProfiler` setup that CI uses ([BUILD.md](../BUILD.md#ci)).
-2. Read `ProtocolVersion` in `3rd_party/Src/tracy/tracy/public/common/TracyProtocol.hpp`. The viewer or `tracy-capture` must have the same number. `Update_Components.cmd` clones the Tracy dependency's `master`, so the number depends on when it ran. The checkout this was made with has protocol 83 (Tracy 0.14.2 in development); Tracy 0.11.2 tools (protocol 72) refuse it.
+2. Use tools built from the revision `Update_Components.cmd` pins ([how to build them](../TOOLS.md#building-the-tracy-tools)): protocol 83. Tracy 0.11.2 tools (protocol 72) refuse it.
 3. Set `TRACY_ONLY_LOCALHOST=1` for the game process, so it does not listen on the network.
 4. Start the game with the usual switches and `-r5_diag -r5_gpu_timers`.
 5. In the level, record with `tracy-capture -a localhost -o run.tracy -s 10`, or connect the viewer to `localhost`. With the variable of step 3 the game may listen on IPv6 only, so `127.0.0.1` can fail.
