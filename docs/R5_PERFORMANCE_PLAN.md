@@ -59,6 +59,7 @@ Test PC, 2560x1440, V-sync off unless noted. These are starting points, not a pr
 | Repeated mesh checks on models | took about half of the main thread on 26 December; removing them made a test route about 3.5 times faster (41 stack samples found it) | Fixed |
 | Repeated mesh checks on rigid meshes | each selected mesh is still hashed five times per frame in DX12, and up to eight times in Vulkan | Counted in the source. The cost is not measured |
 | Submitting the collected draws (`r_commit`) in two 25-minute fights | the logged slow frames alone spent 55.4 % and 51.8 % of the whole fight there | Measured. The logs can't say which part of it is slow |
+| First comparison before any fix, 2 January 2027 (build `7a614f5c4`), average fps R4 / DX12 | Default: standing 250 / 75, walking 283 / 111, fight 177 / 21. Extreme: standing 172 / 73, walking 197 / 90, fight 148 / 21 | One short run each (20 s, 79 s, 90 s), so a starting point, not a verdict. The Extreme fight pair had 27 and 24 dropped weapons, not equal work. p95 and 1 % low are on the [tracker](https://murzinio.github.io/OGSR-R5/n9.html) |
 | Graphics memory after the first Extreme | about 1,281 MiB stays in use until restart | Measured |
 
 Missing: a CPU and GPU split for plain OGSR on the current build.

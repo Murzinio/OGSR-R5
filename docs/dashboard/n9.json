@@ -1,54 +1,102 @@
 {
   "byline": "Written by Claude Opus 5.6 (claude-opus-5-6), Tech Lead",
-  "updated": "2027-01-02 00:26",
+  "updated": "2027-01-02 00:55",
   "title": "R5 DX12 N9: performance",
   "plan": "https://github.com/Murzinio/OGSR-R5/blob/main/docs/R5_PERFORMANCE_PLAN.md",
-  "now": "Nine branches with fixes are being built at the same time. Four short speed runs are next in the test queue. Trial runs, not a verdict, average fps of R5 DX12 against R4: Default 78 / 256 standing, 112 / 289 walking, 14 / 153 in the fight; Extreme 71 / 156, 80 / 173, 13 / 113.",
+  "now": "Eleven branches with fixes are written and most are in review. The first profile, with times for every step and every graphics pass, is running in the game.",
   "owner": "Nothing right now.",
   "goal": "R5 DX12 within 10 % of R4 on Cordon, with the same picture, and without the 35 to 45 ms stutter.",
   "results": {
-    "note": "Empty until the first recording on the combined build.",
+    "note": "First comparison, 2 January 2027, before any fix: one short run per renderer and preset, 20 s standing, 79 s walking, 90 s fight. One run is a starting point, not a verdict. In the Extreme fight the two runs had slightly different numbers of dropped weapons (27 and 24), so that pair doesn't count as equal work.",
     "rows": [
       {
         "test": "Standing",
         "preset": "Default",
-        "r4": null,
-        "start": null,
+        "r4": {
+          "fps": 250.0,
+          "p95": 4.765,
+          "low1": 132.5
+        },
+        "start": {
+          "fps": 74.9,
+          "p95": 15.078,
+          "low1": 48.2
+        },
         "current": null
       },
       {
         "test": "Standing",
         "preset": "Extreme",
-        "r4": null,
-        "start": null,
+        "r4": {
+          "fps": 171.5,
+          "p95": 7.304,
+          "low1": 106.5
+        },
+        "start": {
+          "fps": 73.4,
+          "p95": 15.654,
+          "low1": 48.4
+        },
         "current": null
       },
       {
         "test": "Walking",
         "preset": "Default",
-        "r4": null,
-        "start": null,
+        "r4": {
+          "fps": 283.4,
+          "p95": 4.428,
+          "low1": 158.5
+        },
+        "start": {
+          "fps": 110.7,
+          "p95": 14.674,
+          "low1": 52.5
+        },
         "current": null
       },
       {
         "test": "Walking",
         "preset": "Extreme",
-        "r4": null,
-        "start": null,
+        "r4": {
+          "fps": 197.1,
+          "p95": 6.135,
+          "low1": 121.3
+        },
+        "start": {
+          "fps": 89.9,
+          "p95": 14.663,
+          "low1": 51.4
+        },
         "current": null
       },
       {
-        "test": "Fight, 5 minutes",
+        "test": "Fight",
         "preset": "Default",
-        "r4": null,
-        "start": null,
+        "r4": {
+          "fps": 176.5,
+          "p95": 7.762,
+          "low1": 91.1
+        },
+        "start": {
+          "fps": 21.0,
+          "p95": 66.075,
+          "low1": 13.6
+        },
         "current": null
       },
       {
-        "test": "Fight, 5 minutes",
+        "test": "Fight",
         "preset": "Extreme",
-        "r4": null,
-        "start": null,
+        "r4": {
+          "fps": 148.4,
+          "p95": 8.151,
+          "low1": 94.5
+        },
+        "start": {
+          "fps": 21.3,
+          "p95": 69.51,
+          "low1": 11.9
+        },
         "current": null
       }
     ]
@@ -119,7 +167,7 @@
           "name": "Review of the code",
           "state": "running",
           "who": "GPT-6.3 Astra",
-          "note": "A and C reviewed, B in review."
+          "note": "A, B, C, I and L reviewed; corrections for I and L under way. H, J, K, M, O, U and W are in review."
         },
         {
           "name": "Preparation: post effects of DX12 compared with R4",
@@ -147,14 +195,15 @@
       "tasks": [
         {
           "name": "E. Short runs, one pair per preset",
-          "state": "running",
+          "state": "done",
           "who": "Claude Sonnet 5.6 low",
-          "note": "About 20 minutes."
+          "note": "Four runs, all ended normally. Numbers in the table above."
         },
         {
           "name": "First profile: CPU steps and GPU passes, Default and Extreme, R4 and DX12",
           "state": "running",
-          "who": "Claude Sonnet 5.6 low"
+          "who": "Claude Sonnet 5.6 low",
+          "note": "Running in the game now."
         },
         {
           "name": "One Vulkan run as a baseline for shared code",
@@ -227,7 +276,7 @@
           "name": "L. Fix for the stutter",
           "state": "running",
           "who": "Claude Sonnet 5.6 low",
-          "note": "First part: the object scheduler, 1.4 ms once a second in all renderers."
+          "note": "Written, all 2,081 tests pass. The review found one rare case to correct."
         },
         {
           "name": "N. Keep the static objects in lamp shadows between frames",
@@ -410,6 +459,10 @@
     {
       "date": "2027-01-02",
       "text": "The fight is explained: dropped weapons and their repeated checks. Expected 30 fps after the mesh fix alone, about 40 after all fixes in work, 14 today."
+    },
+    {
+      "date": "2027-01-02",
+      "text": "First comparison finished. DX12 reaches 30 to 46 % of R4's fps standing and walking, 12 to 14 % in the fight."
     }
   ]
 }
