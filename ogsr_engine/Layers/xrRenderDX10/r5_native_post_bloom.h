@@ -36,15 +36,33 @@ public:
     {
         Pipeline pipeline, stored;
         const HRESULT hr = ensurePipeline(device, pipeline, Stage::mapManowar);
-        return FAILED(hr) ? hr : ensurePipeline(device, stored, Stage::mapManowarStored);
+        if (SUCCEEDED(hr))
+            ensurePipeline(device, stored, Stage::mapManowarStored); // optional, see storedMapReady
+        return hr;
     }
 
     // The live map pipeline, made while ss_manowar is selected.
     HRESULT ensureManowar(ID3D12Device* device)
     {
         const HRESULT hr = ensurePipeline(device, mapManowarPipeline_, Stage::mapManowar);
-        return FAILED(hr) ? hr : ensurePipeline(device, storedMapPipelines_[2], Stage::mapManowarStored);
+        if (SUCCEEDED(hr))
+            storedMapReady(device, true, true);
+        return hr;
     }
+
+    // The map variant that reads the stored display image. Optional: when it cannot be made, this
+    // answers false from then on and the map takes the scene as before.
+    bool storedMapReady(ID3D12Device* device, bool shafts, bool manowar)
+    {
+        if (FAILED(storedError_))
+            return false;
+        const unsigned kind = storedMapKind(shafts, manowar);
+        constexpr Stage stages[]{Stage::mapStored, Stage::mapShaftsStored, Stage::mapManowarStored};
+        storedError_ = ensurePipeline(device, storedMapPipelines_[kind], stages[kind]);
+        return SUCCEEDED(storedError_);
+    }
+
+    HRESULT optionalError() const { return storedError_; }
 
     // Map the post-lens scene once per texel for the bloom-only spiral pair.
     // The scene enters and leaves in RT. The mapped copy stays in PSR.
@@ -88,12 +106,9 @@ public:
         }
         if (stored)
         {
-            const unsigned kind = shaftsTerm ? (manowar ? 2u : 1u) : 0u;
-            constexpr Stage stages[]{Stage::mapStored, Stage::mapShaftsStored, Stage::mapManowarStored};
-            hr = ensurePipeline(device, storedMapPipelines_[kind], stages[kind]);
-            if (FAILED(hr))
-                return hr;
-            drawPipeline = &storedMapPipelines_[kind];
+            if (!storedMapReady(device, shaftsTerm != nullptr, manowar))
+                return E_INVALIDARG; // the caller asks storedMapReady first
+            drawPipeline = &storedMapPipelines_[storedMapKind(shaftsTerm != nullptr, manowar)];
         }
         auto srvCpu = drawPipeline->srvHeap->GetCPUDescriptorHandleForHeapStart();
         srvCpu.ptr += slot * srvCount * drawPipeline->srvStride;
@@ -383,6 +398,7 @@ public:
         mapShaftsPipeline_ = {};
         mapManowarPipeline_ = {};
         storedMapPipelines_ = {};
+        storedError_ = S_OK;
         buildPipeline_ = {};
         downsamplePipeline_ = {};
         upsamplePipeline_ = {};
@@ -392,6 +408,8 @@ public:
 private:
     enum class Stage { map, mapShafts, build, downsample, upsample, combine, mapManowar,
         mapStored, mapShaftsStored, mapManowarStored };
+
+    static unsigned storedMapKind(bool shafts, bool manowar) { return shafts ? (manowar ? 2u : 1u) : 0u; }
 
     static constexpr UINT kBuildInputCount = 3;
     static constexpr UINT kUpsampleInputCount = 2;
@@ -668,6 +686,7 @@ private:
     Pipeline mapShaftsPipeline_;
     Pipeline mapManowarPipeline_; // ss_manowar's bloom map
     std::array<Pipeline, 3> storedMapPipelines_; // stored image: plain, with shafts, with ss_manowar
+    HRESULT storedError_ = S_OK;
     Pipeline buildPipeline_;
     Pipeline downsamplePipeline_;
     Pipeline upsamplePipeline_;

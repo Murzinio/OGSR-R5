@@ -1069,6 +1069,9 @@ public:
         temporalPsoResolveStored_.Reset();
         storeRtvHeap_.Reset();
         storeRtvStride_ = 0;
+        storeReady_ = false;
+        storedGradeFailed_ = false;
+        exposureTwoDrawsReady_ = false;
         temporalVs_.Reset();
         temporalPs_.Reset();
         temporalSrvHeap_.Reset();
@@ -2595,8 +2598,8 @@ private:
     // heap. Created once; reset only at idle.
     HRESULT ensureTemporal(ID3D12Device* device)
     {
-        if (temporalPsoResolve_)
-            return S_OK;
+        if (temporalPsoCopy_)
+            return S_OK; // the last one the resolve needs; a failure before it starts over
         // Strict native resolves in the display domain. Fixed per run.
         temporalDisplay_ = r5_audit::nativeOnlyRequested() && gradePresentEnabled() &&
             !legacyN7Mode() && !postTraceTestEnabled();
@@ -2716,7 +2719,22 @@ private:
             IID_PPV_ARGS(&temporalPsoCopy_));
         if (FAILED(hr))
             return hr;
-        return temporalDisplay_ ? ensureDisplayStorePipelines(device, temporalSource, desc) : S_OK;
+        // The stored display images are optional: everything they need, or none of it.
+        storeReady_ = false;
+        if (temporalDisplay_)
+        {
+            const HRESULT store = ensureDisplayStorePipelines(device, temporalSource, desc);
+            storeReady_ = SUCCEEDED(store);
+            if (!storeReady_)
+            {
+                temporalPsoHub_.Reset();
+                temporalPsoDisplayTap_.Reset();
+                temporalPsoResolveStored_.Reset();
+                storeRtvHeap_.Reset();
+                repairOff("stored_display", store);
+            }
+        }
+        return S_OK;
     }
 
     // The draws into the stored display image (level_post_store.h): the temporal shader's own display
@@ -2857,10 +2875,15 @@ private:
         HRESULT hr = ensureTemporal(device);
         if (SUCCEEDED(hr) && !temporalDisplay_)
             hr = R5_UNEXPECTED;
-        if (SUCCEEDED(hr))
-            hr = ensureDisplayStore(device, main, slotIndex, view->width, view->height);
         if (FAILED(hr))
             return hr;
+        if (!storeReady_)
+            return S_OK;
+        if (const HRESULT store = ensureDisplayStore(device, main, slotIndex, view->width, view->height); FAILED(store))
+        {
+            repairOff("stored_display", store);
+            return S_OK;
+        }
 
         const auto look = displayLook(mainGradeFor(*view, main), main.gradeExposureScale);
         TemporalConstants constants{};
@@ -2964,9 +2987,14 @@ private:
         if (FAILED(hr))
             return hr;
         // The resolve's 3x3 of display values, drawn once per pixel instead of nine times.
-        const bool storedTaps = level_post_store::storeTemporal(activePostFixes_.store, temporalDisplay_, useHistory);
-        if (storedTaps && FAILED(hr = ensureDisplayStore(device, main, slotIndex, rec.width, rec.height)))
-            return hr;
+        bool storedTaps = storeReady_ &&
+            level_post_store::storeTemporal(activePostFixes_.store, temporalDisplay_, useHistory);
+        if (storedTaps)
+            if (const HRESULT store = ensureDisplayStore(device, main, slotIndex, rec.width, rec.height); FAILED(store))
+            {
+                repairOff("stored_temporal", store);
+                storedTaps = false;
+            }
 
         const D3D12_CPU_DESCRIPTOR_HANDLE srvBase = offset(
             temporalSrvHeap_->GetCPUDescriptorHandleForHeapStart(),
@@ -3156,7 +3184,7 @@ private:
     HRESULT ensureExposure(ID3D12Device* device)
     {
         if (exposurePso_)
-            return S_OK; // created last, so all three exist
+            return S_OK; // the optional two-draw variants were tried with it
         constexpr UINT flags =
             D3DCOMPILE_ENABLE_STRICTNESS | D3DCOMPILE_OPTIMIZATION_LEVEL3;
         Microsoft::WRL::ComPtr<ID3DBlob> errors;
@@ -3172,21 +3200,6 @@ private:
             "level_exposure_shader.h", nullptr, nullptr, "PSMain", "ps_5_0",
             flags, 0, &exposurePs_, &errors);
         if (FAILED(hr) || !exposurePs_)
-            return FAILED(hr) ? hr : E_FAIL;
-        Microsoft::WRL::ComPtr<ID3DBlob> blockPs, cellsPs;
-        errors.Reset();
-        hr = r5_shader::compile(level_exposure_shader::source,
-            sizeof(level_exposure_shader::source) - 1,
-            "level_exposure_shader.h", nullptr, nullptr, "PSBlock", "ps_5_0",
-            flags, 0, &blockPs, &errors);
-        if (FAILED(hr) || !blockPs)
-            return FAILED(hr) ? hr : E_FAIL;
-        errors.Reset();
-        hr = r5_shader::compile(level_exposure_shader::source,
-            sizeof(level_exposure_shader::source) - 1,
-            "level_exposure_shader.h", nullptr, nullptr, "PSCells", "ps_5_0",
-            flags, 0, &cellsPs, &errors);
-        if (FAILED(hr) || !cellsPs)
             return FAILED(hr) ? hr : E_FAIL;
 
         D3D12_DESCRIPTOR_RANGE srvRange{};
@@ -3253,6 +3266,38 @@ private:
         desc.NumRenderTargets = 1;
         desc.RTVFormats[0] = DXGI_FORMAT_R16G16B16A16_FLOAT;
         desc.SampleDesc.Count = 1;
+        hr = r5_shader::graphicsPipeline(device, &desc,
+            IID_PPV_ARGS(&exposurePso_));
+        if (FAILED(hr) || !exposurePso_)
+            return FAILED(hr) ? hr : E_FAIL;
+        // The two-draw reduction is optional: without it the one draw above stays.
+        const HRESULT two = ensureExposureTwoDraws(device, flags, desc);
+        exposureTwoDrawsReady_ = SUCCEEDED(two);
+        if (!exposureTwoDrawsReady_)
+        {
+            exposureBlockPso_.Reset();
+            exposureCellsPso_.Reset();
+            repairOff("two_draw_exposure", two);
+        }
+        return S_OK;
+    }
+
+    HRESULT ensureExposureTwoDraws(ID3D12Device* device, UINT flags, D3D12_GRAPHICS_PIPELINE_STATE_DESC desc)
+    {
+        Microsoft::WRL::ComPtr<ID3DBlob> blockPs, cellsPs, errors;
+        HRESULT hr = r5_shader::compile(level_exposure_shader::source,
+            sizeof(level_exposure_shader::source) - 1,
+            "level_exposure_shader.h", nullptr, nullptr, "PSBlock", "ps_5_0",
+            flags, 0, &blockPs, &errors);
+        if (FAILED(hr) || !blockPs)
+            return FAILED(hr) ? hr : E_FAIL;
+        errors.Reset();
+        hr = r5_shader::compile(level_exposure_shader::source,
+            sizeof(level_exposure_shader::source) - 1,
+            "level_exposure_shader.h", nullptr, nullptr, "PSCells", "ps_5_0",
+            flags, 0, &cellsPs, &errors);
+        if (FAILED(hr) || !cellsPs)
+            return FAILED(hr) ? hr : E_FAIL;
         desc.PS = {blockPs->GetBufferPointer(), blockPs->GetBufferSize()};
         desc.RTVFormats[0] = DXGI_FORMAT_R32G32_FLOAT;
         hr = r5_shader::graphicsPipeline(device, &desc, IID_PPV_ARGS(&exposureBlockPso_));
@@ -3260,13 +3305,7 @@ private:
             return hr;
         desc.PS = {cellsPs->GetBufferPointer(), cellsPs->GetBufferSize()};
         desc.RTVFormats[0] = DXGI_FORMAT_R16G16B16A16_FLOAT;
-        hr = r5_shader::graphicsPipeline(device, &desc, IID_PPV_ARGS(&exposureCellsPso_));
-        if (FAILED(hr))
-            return hr;
-        desc.PS = {exposurePs_->GetBufferPointer(), exposurePs_->GetBufferSize()};
-        hr = r5_shader::graphicsPipeline(device, &desc,
-            IID_PPV_ARGS(&exposurePso_));
-        return FAILED(hr) ? hr : (exposurePso_ ? S_OK : E_FAIL);
+        return r5_shader::graphicsPipeline(device, &desc, IID_PPV_ARGS(&exposureCellsPso_));
     }
 
     // Reduce the main view's FP16 Scene plane to a 64x64
@@ -3321,7 +3360,7 @@ private:
             if (FAILED(hr))
                 return hr;
         }
-        const bool twoDraws = activePostFixes_.twoDrawExposure;
+        bool twoDraws = activePostFixes_.twoDrawExposure && exposureTwoDrawsReady_;
         constexpr UINT kBlockEdge = level_exposure::kGrid * level_exposure::kBlocks;
         if (twoDraws && !entry.blocks)
         {
@@ -3332,7 +3371,10 @@ private:
             hr = createTexture(device, heap, desc,
                 D3D12_RESOURCE_STATE_RENDER_TARGET, nullptr, &entry.blocks);
             if (FAILED(hr))
-                return hr;
+            {
+                repairOff("two_draw_exposure", hr);
+                twoDraws = false;
+            }
         }
         D3D12_SHADER_RESOURCE_VIEW_DESC srv{};
         srv.Format = DXGI_FORMAT_R16G16B16A16_FLOAT;
@@ -3686,6 +3728,9 @@ private:
         auto& main = slot.targets[0];
         main.shaftsTermActive = false;
         main.shaftsManowar = false;
+        reportOptional(postShafts_.optionalError(), "shafts_unorm", shaftsReported_);
+        reportOptional(manowar_.optionalError(), "manowar_variant", manowarReported_);
+        reportOptional(postBloom_.optionalError(), "stored_bloom_map", bloomReported_);
         postShafts_.setEightBit(eightBitShafts());
         manowar_.setEightBit(eightBitShafts());
         const auto& inputs = view->postShafts;
@@ -3858,8 +3903,8 @@ private:
             look.gradeSaturation = grade.saturation;
         }
         // The mask reads the stored display image when it was made from these same grade values.
-        const bool stored = activePostFixes_.store.manowar && main.storedHub && main.gradeMainAces &&
-            *main.storedHub == displayLook(grade, main.gradeExposureScale);
+        const bool stored = activePostFixes_.store.manowar && manowar_.hasStored() && main.storedHub &&
+            main.gradeMainAces && *main.storedHub == displayLook(grade, main.gradeExposureScale);
         ID3D12Resource* term = nullptr;
         HRESULT hr = manowar_.record(device, list, slotIndex, main.light, main.color.Get(),
             {view.width, view.height}, inputs, look, term, stored ? main.displayStore.Get() : nullptr);
@@ -4036,6 +4081,21 @@ private:
         return S_OK;
     }
 
+    // An optional part of a post pass repair could not be made: that pass keeps today's route.
+    static void repairOff(const char* what, HRESULT hr)
+    {
+        coverageRow("R5REPAIR off=%s hr=0x%08lx: old path", what, static_cast<unsigned long>(hr));
+    }
+
+    static void reportOptional(HRESULT hr, const char* what, bool& reported)
+    {
+        if (FAILED(hr) && !reported)
+        {
+            reported = true;
+            repairOff(what, hr);
+        }
+    }
+
     // RGBA8 sun-shaft targets and the term without a copy (level_post_shafts.h). A blur trace keeps
     // the FP16 route its captures expect.
     bool eightBitShafts() const
@@ -4112,7 +4172,8 @@ private:
             // Hybrid keeps its existing back mask for shafts, without display reconstruction.
             // The stored hub holds this map's own image of it when the constants are the same.
             const bool stored = activePostFixes_.store.grade && main.storedHub &&
-                *main.storedHub == displayLook(settings.grade, response.exposureScale);
+                *main.storedHub == displayLook(settings.grade, response.exposureScale) &&
+                postBloom_.storedMapReady(device, main.shaftsTermActive, main.shaftsManowar);
             HRESULT hr = postBloom_.recordMap(device, list, slotIndex, display, settings.grade,
                 response.exposureScale, stored ? main.displayStore.Get() : main.color.Get(),
                 main.shaftsTermActive ? main.shaftsTerm.Get() : nullptr,
@@ -4923,7 +4984,8 @@ private:
     // Every grade variant that reads the stored hub; manowarOnly: those with its term.
     HRESULT ensureStoredGrades(ID3D12Device* device, bool manowarOnly, unsigned& created)
     {
-        for (unsigned i = 0; i < 24; ++i)
+        // Optional: a variant that cannot be made switches the stored grade off.
+        for (unsigned i = 0; i < 24 && !storedGradeFailed_; ++i)
         {
             const bool toPrePp = i >= 12;
             const unsigned shader = i % 12, kind = (shader >> 1) % 3;
@@ -4932,7 +4994,11 @@ private:
             const HRESULT hr = ensureGrade(device, toPrePp, (shader & 1) != 0, kind != 0, false, shader >= 6,
                 kind == 2, true);
             if (FAILED(hr))
-                return hr;
+            {
+                storedGradeFailed_ = true;
+                repairOff("stored_grade", hr);
+                break;
+            }
             ++created;
         }
         return S_OK;
@@ -5566,10 +5632,18 @@ private:
             !postTraceTestEnabled() && !lensFlareOmitted();
         lensFlare = lensFlare && usableImage(device, mainView->lensFlare->noise, ImageUse::blueNoise, mainView->frame);
         // Pixel and CAS taps from the stored hub. Depth of field has rewritten the hub when it ran.
-        const bool stored = activePostFixes_.store.grade && main.storedHub && main.gradeMainAces && main.postDofSkip &&
-            *main.storedHub == displayLook(mainGradeFor(*mainView, main), main.gradeExposureScale);
+        bool stored = activePostFixes_.store.grade && !storedGradeFailed_ && main.storedHub && main.gradeMainAces &&
+            main.postDofSkip && *main.storedHub == displayLook(mainGradeFor(*mainView, main), main.gradeExposureScale);
         HRESULT hr = ensureGrade(device, toPrePp, lensFlare, main.shaftsTermActive,
             false, main.gradeCas > 0.f, main.shaftsManowar, stored);
+        if (stored && FAILED(hr))
+        {
+            storedGradeFailed_ = true;
+            repairOff("stored_grade", hr);
+            stored = false;
+            hr = ensureGrade(device, toPrePp, lensFlare, main.shaftsTermActive,
+                false, main.gradeCas > 0.f, main.shaftsManowar, false);
+        }
         if (FAILED(hr))
             return hr;
         if (lensFlare)
@@ -10964,6 +11038,9 @@ private:
     Microsoft::WRL::ComPtr<ID3D12PipelineState> temporalPsoResolveStored_;
     Microsoft::WRL::ComPtr<ID3D12DescriptorHeap> storeRtvHeap_;
     UINT storeRtvStride_ = 0;
+    // The optional parts of the post pass repairs: what exists, what failed, what was reported.
+    bool storeReady_ = false, storedGradeFailed_ = false, exposureTwoDrawsReady_ = false;
+    bool shaftsReported_ = false, manowarReported_ = false, bloomReported_ = false;
     Microsoft::WRL::ComPtr<ID3DBlob> temporalVs_;
     Microsoft::WRL::ComPtr<ID3DBlob> temporalPs_;
     Microsoft::WRL::ComPtr<ID3D12DescriptorHeap> temporalSrvHeap_;

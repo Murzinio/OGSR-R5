@@ -22,6 +22,9 @@ public:
     // between frames: a slot's targets are made again in the new format when the slot comes round.
     void setEightBit(bool eightBit) { eightBit_ = eightBit; }
 
+    // The last optional variant that could not be made.
+    HRESULT optionalError() const { return optionalError_; }
+
     // Builds the light mask from the position plane using the current view's shaft inputs.
     HRESULT recordMask(ID3D12Device* device, ID3D12GraphicsCommandList* list, std::size_t slot,
         const LightTargets& light, level_post_shafts::Extent render,
@@ -50,7 +53,7 @@ public:
             return hr;
 
         const auto constants = level_post_shafts::renderRes(render);
-        output = draw(list, slot, 0, display, pipeline_.mask[eightBit_].Get(), light.srvHeap(), positionSrv,
+        output = draw(list, slot, 0, display, pipeline_.mask[eight()].Get(), light.srvHeap(), positionSrv,
             position, constants.data(), static_cast<UINT>(constants.size()));
         return S_OK;
     }
@@ -65,7 +68,7 @@ public:
         const BlurConstants constants{level_post_shafts::renderRes(inputs.display),
             blur.eyePosition, blur.eyeDirection, blur.sunDirection, blur.viewProjection,
             level_post_shafts::blurParams(blur, pass)};
-        return draw(list, slot, 1 - src, inputs.display, pipeline_.blur[eightBit_].Get(), pipeline_.srvs.Get(), srv,
+        return draw(list, slot, 1 - src, inputs.display, pipeline_.blur[eight()].Get(), pipeline_.srvs.Get(), srv,
             targets_[slot][src].Get(), &constants, kBlurDwords);
     }
 
@@ -189,6 +192,7 @@ public:
     {
         targets_ = {};
         pipeline_ = {};
+        optionalError_ = S_OK;
     }
 
 private:
@@ -407,17 +411,25 @@ private:
         pso.PrimitiveTopologyType = D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE;
         pso.NumRenderTargets = 1;
         pso.SampleDesc.Count = 1;
-        for (int eight = 0; eight < 2; ++eight)
+        pso.RTVFormats[0] = kFormat;
+        pso.PS = {mask->GetBufferPointer(), mask->GetBufferSize()};
+        hr = r5_shader::graphicsPipeline(device, &pso, IID_PPV_ARGS(&pipeline.mask[0]));
+        if (FAILED(hr))
+            return hr;
+        pso.PS = {blur->GetBufferPointer(), blur->GetBufferSize()};
+        hr = r5_shader::graphicsPipeline(device, &pso, IID_PPV_ARGS(&pipeline.blur[0]));
+        if (FAILED(hr))
+            return hr;
+        // The RGBA8 variants are optional: without them the targets stay FP16.
+        pso.RTVFormats[0] = DXGI_FORMAT_R8G8B8A8_UNORM;
+        HRESULT optional = r5_shader::graphicsPipeline(device, &pso, IID_PPV_ARGS(&pipeline.blur[1]));
+        pso.PS = {mask->GetBufferPointer(), mask->GetBufferSize()};
+        if (SUCCEEDED(optional))
+            optional = r5_shader::graphicsPipeline(device, &pso, IID_PPV_ARGS(&pipeline.mask[1]));
+        if (FAILED(optional))
         {
-            pso.RTVFormats[0] = eight ? DXGI_FORMAT_R8G8B8A8_UNORM : kFormat;
-            pso.PS = {mask->GetBufferPointer(), mask->GetBufferSize()};
-            hr = r5_shader::graphicsPipeline(device, &pso, IID_PPV_ARGS(&pipeline.mask[eight]));
-            if (FAILED(hr))
-                return hr;
-            pso.PS = {blur->GetBufferPointer(), blur->GetBufferSize()};
-            hr = r5_shader::graphicsPipeline(device, &pso, IID_PPV_ARGS(&pipeline.blur[eight]));
-            if (FAILED(hr))
-                return hr;
+            pipeline.mask[1].Reset();
+            optionalError_ = optional;
         }
 
         pso.PS = {final->GetBufferPointer(), final->GetBufferSize()};
@@ -444,9 +456,12 @@ private:
         return S_OK;
     }
 
-    DXGI_FORMAT targetFormat() const { return eightBit_ ? DXGI_FORMAT_R8G8B8A8_UNORM : kFormat; }
+    // RGBA8 was asked for and its pipelines exist.
+    bool eight() const { return eightBit_ && pipeline_.mask[1]; }
+    DXGI_FORMAT targetFormat() const { return eight() ? DXGI_FORMAT_R8G8B8A8_UNORM : kFormat; }
 
     bool eightBit_ = false;
+    HRESULT optionalError_ = S_OK;
     std::array<std::array<Microsoft::WRL::ComPtr<ID3D12Resource>, kImages>, Slots> targets_{};
     Pipeline pipeline_{};
 };

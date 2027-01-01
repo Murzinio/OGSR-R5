@@ -108,7 +108,7 @@ The names are in [r5_gpu_passes.h](../../ogsr_engine/Include/r5_gpu_passes.h), f
 
 R5 DX12 native keeps a linear FP16 colour hub, and the passes after the temporal resolve used to apply R4's display transform to it themselves, at every pixel and CAS tap. One full-screen draw now stores that image (`post_display`), and the readers load it. It is the same maths on the same inputs; only the FP16 rounding of the stored value differs. The decisions are in [level_post_store.h](../../ogsr_engine/Include/level_post_store.h).
 
-Each switch also has a console variable for use while the game runs, registered with `-r5_diag` only: `r5_stored_grade`, `r5_stored_temporal`, `r5_stored_manowar`, `r5_lazy_blur`, `r5_shafts_unorm`, `r5_two_draw_exposure` (1 = on).
+Each switch also has a console variable for use while the game runs, registered with `-r5_diag` only: `r5_stored_grade`, `r5_stored_temporal`, `r5_stored_manowar`, `r5_lazy_blur`, `r5_shafts_unorm`, `r5_two_draw_exposure` (1 = on). A repair whose optional shader or pipeline cannot be made logs one `R5REPAIR off=...` line and that pass takes its old path.
 
 | Off switch (needs `-r5_diag`) | What it turns off | Pass that changes |
 |---|---|---|
@@ -116,7 +116,7 @@ Each switch also has a console variable for use while the game runs, registered 
 | `-r5_no_stored_temporal` | A pre-pass inside `post_temporal` stores the display image of the current scene and the resolve reads its 3x3 from it, in frames with a history | `post_temporal` |
 | `-r5_no_stored_manowar` | The `ss_manowar` mask and its nine CAS taps read the stored image | `post_shafts`, `post_display` |
 | `-r5_no_lazy_blur` | The linear blur chain is drawn only when depth of field, bloom without its own map, rain streaks or a trace reads it | `post_blur` |
-| `-r5_no_shafts_unorm` | Sun-shaft mask and blur (and `ss_manowar`'s three) targets are RGBA8 as R4's, and the OGSE term is drawn into the image grade reads, without a copy. A blur trace keeps FP16 | `post_shafts` |
+| `-r5_no_shafts_unorm` | Sun-shaft mask and blur (and `ss_manowar`'s three) targets are RGBA8 as R4's, and the OGSE term is drawn into the image grade reads, without a copy. A blur trace keeps FP16, so a picture comparison of this repair must be made without one | `post_shafts` |
 | `-r5_no_two_draw_exposure` | The exposure grid is reduced in two draws (512x512 block sums, then 64x64) over the same texels | `post_exposure` |
 
 Frames without R4's ACES on the native display route, and frames with depth of field (which rewrites the hub before the grade), take the old path. One FP16 target per frame slot is added (28.1 MiB each at 2560x1440, three slots).
