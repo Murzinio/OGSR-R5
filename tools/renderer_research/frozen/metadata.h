@@ -1,6 +1,6 @@
 #pragma once
 
-// R4 freeze metadata, authored by OpenAI gpt-6.1-terra.
+// R4 freeze metadata (shader bytecode and input layouts on D3D11 objects).
 // Enabled only by the exact -r4_freeze argument. Data is owned by the D3D11
 // object and remains available until it is released; getters return copies.
 #include <d3d11.h>
@@ -12,6 +12,7 @@
 
 namespace frozen
 {
+// One serializable input-element row of an input layout.
 struct Element
 {
     char name[64];
@@ -21,6 +22,7 @@ struct Element
 inline constexpr GUID shader_key = {0x90487563, 0x9871, 0x48a8, {0x98, 0x9a, 0xb9, 0x1e, 0x2d, 0xa2, 0x9d, 0x11}};
 inline constexpr GUID layout_key = {0xb7c215a2, 0x3a47, 0x457e, {0xa8, 0x57, 0xc3, 0x83, 0x94, 0xd5, 0x86, 0xf2}};
 
+// True only when the exact -r4_freeze argument is on the command line.
 inline bool enabled()
 {
     static const bool value = [] {
@@ -39,11 +41,13 @@ inline bool enabled()
     return value;
 }
 
+// Attach shader bytecode to a D3D11 object as private data.
 inline bool save_shader(ID3D11DeviceChild* object, const void* bytes, UINT size)
 {
     return object && bytes && size && SUCCEEDED(object->SetPrivateData(shader_key, size, bytes));
 }
 
+// Attach an input layout's elements to the object as private data.
 inline bool save_layout(ID3D11InputLayout* object, const D3D11_INPUT_ELEMENT_DESC* desc, UINT count)
 {
     if (!object || !desc || !count || count > (std::numeric_limits<UINT>::max)() / sizeof(Element))
@@ -67,6 +71,7 @@ inline bool save_layout(ID3D11InputLayout* object, const D3D11_INPUT_ELEMENT_DES
     return SUCCEEDED(object->SetPrivateData(layout_key, static_cast<UINT>(elements.size() * sizeof(Element)), elements.data()));
 }
 
+// Read back attached shader bytecode; false when absent.
 inline bool shader(ID3D11DeviceChild* object, std::vector<unsigned char>& out)
 {
     out.clear();
@@ -82,6 +87,7 @@ inline bool shader(ID3D11DeviceChild* object, std::vector<unsigned char>& out)
     return true;
 }
 
+// Read back attached layout elements; false when absent or malformed.
 inline bool layout(ID3D11InputLayout* object, std::vector<Element>& out)
 {
     out.clear();

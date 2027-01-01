@@ -1,3 +1,4 @@
+# Offline checks for verify.py marker validation on the twin fixture log.
 import json
 from pathlib import Path
 import subprocess
@@ -12,12 +13,15 @@ sys.path.insert(0, str(HERE))
 import verify
 
 
+# Marker validation on the twin fixture: modes, mutations and CLI exits.
 class MarkerTests(unittest.TestCase):
+    # Build the fixture log and the pip 7 / main 3 marker records.
     def setUp(self):
         base, rows = fixture()
         self.base = base + '\n'.join(rows) + '\n'
         self.records = 'R4MARK 42 pip 7 7\nR4MARK 42 main 3 3\n'
 
+    # Counts 7/3 pass present mode; zeros pass absent; each fails the other mode.
     def test_present_and_absent(self):
         self.assertEqual(verify.analyze((self.base + self.records).splitlines())['markers'][0]['original'], 7)
         zero = 'R4MARK 42 pip 0 0\nR4MARK 42 main 0 0\n'
@@ -27,6 +31,7 @@ class MarkerTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             verify.analyze((self.base + self.records).splitlines(), absent=True)
 
+    # Missing/duplicate/swapped-frame/mismatched/negative/oversized/trailing records raise.
     def test_invalid(self):
         for records in [self.records.splitlines()[0], self.records + self.records,
                         self.records.replace('pip 7 7', 'main 7 7'),
@@ -40,6 +45,7 @@ class MarkerTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             verify.analyze(self.records.splitlines())
 
+    # CLI exits 0 with 2 markers; --absent on present counts exits nonzero.
     def test_cli(self):
         with tempfile.TemporaryDirectory() as temp:
             log = Path(temp) / 'log.txt'

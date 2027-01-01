@@ -1,3 +1,5 @@
+// Frozen colour evidence: streamed actual/expected dump plus per-channel
+// half-float error statistics with full-image acceptance gates.
 #pragma once
 #include "velocity.h"
 #include <algorithm>
@@ -62,14 +64,17 @@ public:
         if (!ok) throw std::runtime_error("colour dump close failed");
     }
 };
+// Per-channel worst error, ULP distance and nonfinite count.
 struct ColourChannel {
     size_t nonfinite{}, maxUlp{}, subresource{}, x{}, y{};
     double maxAbs{}, sumSquares{}, actual{}, expected{};
     bool hasWorst{};
 };
+// Per-pixel colour error statistics with full-image acceptance gates.
 struct ColourStats {
     size_t pixels{}, differing{}, unchangedMismatch{}, outsideScissorMismatch{};
     ColourChannel channel[4]{};
+    // Fold one pixel (actual, expected, before) into the statistics.
     void add(const unsigned char* actual, const unsigned char* expected, const unsigned char* before,
         size_t subresource, size_t x, size_t y, bool inside = true) {
         ++pixels;
@@ -97,6 +102,7 @@ struct ColourStats {
             }
         }
     }
+    // True only at the full 2560x1440 count with every channel inside its gate.
     bool accepted() const {
         constexpr size_t sampleCount = 2560u * 1440u;
         if (pixels != sampleCount || outsideScissorMismatch) return false;
@@ -107,6 +113,7 @@ struct ColourStats {
         }
         return true;
     }
+    // Print pixel counts and per-channel error summary.
     void print() const {
         std::cout << "  colour pixels=" << pixels << " differing=" << differing
             << " unchanged-pixel-mismatches=" << unchangedMismatch

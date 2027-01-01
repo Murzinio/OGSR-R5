@@ -71,10 +71,12 @@ def _is_int(x):
     return type(x) is int
 
 
+# True for finite int/float values (bool excluded).
 def _is_finite_num(x):
     return type(x) in (int, float) and math.isfinite(x)
 
 
+# FNV-1a 64-bit hash of raw bytes.
 def fnv1a64(data: bytes) -> int:
     h = 0xCBF29CE484222325
     p = 0x100000001B3
@@ -84,7 +86,9 @@ def fnv1a64(data: bytes) -> int:
     return h
 
 
+# Parse one JSON text, rejecting duplicate keys and non-finite constants.
 def strict_loads(line: str):
+    # JSON object hook rejecting duplicate keys.
     def pairs(items):
         d = {}
         for k, v in items:
@@ -93,24 +97,30 @@ def strict_loads(line: str):
             d[k] = v
         return d
 
+    # JSON constant hook rejecting NaN/Infinity literals.
     def const(c):
         raise ValueError("non-finite JSON constant " + c)
 
     return json.loads(line, object_pairs_hook=pairs, parse_constant=const)
 
 
+# Canonical f<frame>/<view>/<stage>/<role> id of one target.
 def target_id(frame, view, stage, role):
     return f"f{frame}/{view}/{stage}/{role}"
 
 
+# Accumulated fail/warn findings of one comparison run.
 class Report:
+    # Start with no failures or warnings.
     def __init__(self):
         self.failures = []
         self.warnings = []
 
+    # Append one failure finding (code, detail, side, target).
     def fail(self, code, detail, side=None, target=None):
         self.failures.append({"code": code, "side": side, "target": target, "detail": detail})
 
+    # Append one warning finding (code, detail, target).
     def warn(self, code, detail, target=None):
         self.warnings.append({"code": code, "target": target, "detail": detail})
 
@@ -177,6 +187,7 @@ def load_expectation(path):
     return {"frames": list(frames), "targets": out}
 
 
+# Load and validate caller tolerance bounds; bad input raises ExpectError.
 def load_tolerances(path):
     try:
         with open(path, "r", encoding="utf-8") as f:
@@ -312,6 +323,7 @@ def _validate_dump(r, frames):
     return p
 
 
+# Schema-1 field problems of one error record (empty list when valid).
 def _validate_error(r, frames):
     p = []
     if set(r) != ERROR_KEYS:
@@ -408,6 +420,7 @@ def load_side(label, d, expect, rep):
     return dumps, errors
 
 
+# Validate the run header against schema, tool and expected frames.
 def _check_header(label, h, expect, rep):
     if set(h) != RUN_KEYS:
         rep.fail("header_invalid", f"run record keys differ from schema 1 ({sorted(set(h) ^ RUN_KEYS)})", label)
@@ -422,6 +435,7 @@ def _check_header(label, h, expect, rep):
         rep.fail("frame_list_mismatch", f"manifest frames {h['frames']!r} != expected {expect['frames']!r}", label)
 
 
+# Check dumps/errors against the expectation: missing, extra, NA and format.
 def _match_expected(label, dumps, errors, expect, rep):
     wanted = {}
     for t in expect["targets"]:
@@ -474,10 +488,12 @@ def _match_expected(label, dumps, errors, expect, rep):
             rep.fail("extra_record", f"{target_id(*key)} ({kind}) not in the expectation", label, target_id(*key))
 
 
+# True for symlinks and Windows reparse points.
 def _is_link(st):
     return stat.S_ISLNK(st.st_mode) or bool(getattr(st, "st_file_attributes", 0) & 0x400)
 
 
+# Fail on files in the dump dir the manifest never references.
 def _check_orphans(label, d, dumps, rep):
     named = {r["file"] for r in dumps.values()}
     try:
@@ -530,6 +546,7 @@ def read_raw(label, d, rec, rep, check_fnv):
 RGBA = ["r", "g", "b", "a"]
 
 
+# One comparison group: name, components, float data, kind, step, domain.
 def _group(name, comps, data, kind, step=None, domain=None):
     return {"name": name, "components": comps, "data": data, "kind": kind, "step": step, "domain": domain}
 
@@ -591,6 +608,7 @@ def decode(fmt, raw, w, h):
     raise AssertionError(fmt)
 
 
+# Error metrics of one group pair: max_abs/mae/p99/changed ratio, argmax pixel.
 def _metrics(a, b, thr, step):
     d = np.abs(a - b)
     n_pix = d.shape[0]
@@ -609,6 +627,7 @@ def _metrics(a, b, thr, step):
     return m
 
 
+# Metrics of one group pair, overall and per component.
 def measure_group(ga, gb, thr, width):
     a, b = ga["data"], gb["data"]
     allm = _metrics(a, b, thr, ga["step"])
@@ -640,6 +659,7 @@ def _nonfinite(label, tid, groups, rep):
     return bad
 
 
+# Compare AA/reset/size/jitter of one pair; fails incompatible state.
 def _temporal(ra, rb, tid, rep, require_same_phase):
     ta, tb = ra["taa"], rb["taa"]
     out = {"aa_mode": {"a": ta["aa_mode"], "b": tb["aa_mode"]},
@@ -668,6 +688,7 @@ def _temporal(ra, rb, tid, rep, require_same_phase):
     return out
 
 
+# Compare two dump dirs against an expectation; returns the report dict.
 def compare(dir_a, dir_b, expect, thr=0.0, tolerances=None, check_fnv=True, require_same_phase=False,
             require_full_gate=False):
     rep = Report()
@@ -728,6 +749,7 @@ def compare(dir_a, dir_b, expect, thr=0.0, tolerances=None, check_fnv=True, requ
     }
 
 
+# Measure one target pair (format/size/seq first); None when unmeasurable.
 def _compare_one(dir_a, dir_b, key, tid, ra, rb, t, thr, tolerances, check_fnv, require_same_phase, rep,
                  require_full_gate=False):
     ok = True
@@ -775,6 +797,7 @@ def _compare_one(dir_a, dir_b, key, tid, ra, rb, t, thr, tolerances, check_fnv, 
     return ent
 
 
+# Apply caller tolerances to one measured target, recording exceeded bounds.
 def _gate(ent, tid, tkey, tolerances, rep, require_full_gate=False):
     tol = tolerances.get(tkey) if isinstance(tolerances, dict) else None
     if tol is None:

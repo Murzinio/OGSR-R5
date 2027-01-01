@@ -1,3 +1,5 @@
+// Decode the text fixture into the profile Scene, checking history
+// (frame, view and per-draw previous transforms) against the prior frame.
 #include "replay.h"
 #include <charconv>
 #include <cmath>
@@ -10,12 +12,15 @@
 namespace renderer_replay {
 namespace {
 [[noreturn]] void fail(const std::string& s) { throw std::runtime_error("replay: " + s); }
+// Parse one strict integer (from_chars, whole string); throws.
 int integer(const std::string& s) {
     int n = 0; auto r = std::from_chars(s.data(), s.data() + s.size(), n);
     if (r.ec != std::errc{} || r.ptr != s.data() + s.size()) fail("invalid integer " + s);
     return n;
 }
+// Parse one non-negative integer field; throws.
 unsigned natural(const std::string& s) { int n = integer(s); if (n < 0) fail("negative value " + s); return static_cast<unsigned>(n); }
+// Parse one finite float field; throws on junk or non-finite.
 float real(const std::string& s) {
     std::istringstream in(s); in.imbue(std::locale::classic()); float n; char extra;
     if (!(in >> n) || (in >> extra) || !std::isfinite(n)) fail("invalid float " + s); return n;
@@ -23,10 +28,12 @@ float real(const std::string& s) {
 template<std::size_t N> std::array<float, N> floats(const std::vector<std::string>& f, size_t offset) {
     std::array<float, N> a{}; for (size_t i = 0; i < N; ++i) a[i] = real(f.at(offset+i)); return a;
 }
+// Parse one RGBA colour (each channel 0..255) at a field offset.
 renderer_validation::Color color(const std::vector<std::string>& f, size_t offset) {
     renderer_validation::Color c{}; for (size_t i=0;i<4;++i) { auto n=natural(f.at(offset+i)); if(n>255) fail("color out of range"); c[i]=static_cast<std::uint8_t>(n); } return c;
 }
 }
+// Decode the profile fixture (2 frames x 3 passes) with history checks.
 Scene decode(const renderer_fixture::Fixture& fixture) {
     renderer_fixture::validate(fixture);
     size_t pos=0;
@@ -96,6 +103,7 @@ Scene decode(const renderer_fixture::Fixture& fixture) {
     }
     take("end"); return scene;
 }
+// Seed pass order and view histories for the backends.
 renderer_validation::FrameResult metadata(const Frame& frame) {
     renderer_validation::FrameResult result{}; result.frame=frame.number;
     for(const auto& pass:frame.passes) {

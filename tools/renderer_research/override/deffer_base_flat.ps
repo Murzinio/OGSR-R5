@@ -1,6 +1,7 @@
-// Independent diagnostic override, authored by GPT-6.1 Terra.
+// Independent diagnostic override: staged as the r3 deffer shader.
 #include "common.h"
 
+// Diagnostic gbuffer override: engine outputs kept, RT1 forced to (17, 103, 229, 191)/255.
 f_deffer main(p_flat I)
 {
     float hemi = I.position.w;

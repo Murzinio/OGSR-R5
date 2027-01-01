@@ -1,7 +1,9 @@
+// Depth/stencil split round trip on a 3x2 packed fixture; padding intact.
 #include "depth_planes.h"
 #include <array>
 #include <stdexcept>
 
+// Split/reconstruct a 3x2 packed fixture; all padding bytes must survive.
 int main()
 {
     constexpr size_t width = 3, height = 2, packedPitch = 16, depthPitch = 16, stencilPitch = 8;

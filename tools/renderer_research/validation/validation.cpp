@@ -1,3 +1,5 @@
+// Oracle images and comparisons for validation.h; grouping counts
+// consecutive mesh/pipeline/depth-compatible runs.
 #include "validation.h"
 #include <algorithm>
 #include <cmath>
@@ -5,6 +7,7 @@
 
 namespace renderer_validation {
 namespace {
+// Oracle image of one pass: 24x32 rectangle, main red/id 11, pip mirrored green/id 22.
 Image image(Pass pass, unsigned frame) {
     Image result;
     result.pixels.reserve(width * height);
@@ -22,10 +25,12 @@ Image image(Pass pass, unsigned frame) {
     }
     return result;
 }
+// True when two draws share mesh pool, pipeline and depth state.
 bool base_compatible(const DrawState& a, const DrawState& b) {
     return a.mesh_pool == b.mesh_pool && a.pipeline == b.pipeline && a.depth_state == b.depth_state;
 }
 }
+// Oracle frame: draws {1,2}, skip {2} per pass, history to frame 0.
 FrameResult expected_frame(unsigned frame) {
     if (frame > 1) throw std::invalid_argument("expected frame must be 0 or 1");
     const std::optional<unsigned> history = frame ? std::optional<unsigned>{0} : std::nullopt;
@@ -35,6 +40,7 @@ FrameResult expected_frame(unsigned frame) {
         result.passes.push_back({pass, {1, 2}, {2}, image(pass, frame)});
     return result;
 }
+// Field-by-field oracle comparison (shadow checked on depth only).
 std::vector<std::string> compare(const FrameResult& actual) {
     std::vector<std::string> errors;
     if (actual.frame > 1) return {"invalid frame " + std::to_string(actual.frame)};
@@ -62,6 +68,7 @@ std::vector<std::string> compare(const FrameResult& actual) {
     }
     return errors;
 }
+// Batch/run counting; texture changes split runs unless all-indexable.
 Counts grouping(const std::vector<DrawState>& draws) {
     Counts c{static_cast<unsigned>(draws.size()), 0, 0};
     bool all_indexable = true, mixed_textures = false;

@@ -1,3 +1,5 @@
+// Frozen draw serialization: one shared read/write traversal over a Draw,
+// with exact-size, checksum and trailing-data validation on read.
 #include "format.h"
 
 #include <cstdio>
@@ -15,6 +17,7 @@ constexpr size_t limit = size_t{1} << 30;
 constexpr unsigned version = 1;
 constexpr unsigned char magic[8] = {'F','R','O','Z','E','N','1','1'};
 
+// Bidirectional byte cursor shared by the reader and writer.
 struct Buffer
 {
     Bytes bytes;
@@ -63,11 +66,13 @@ struct Buffer
     }
 };
 
+// Serialize one texture (desc plus subresource blobs).
 void texture(Buffer& b, Texture& t)
 {
     b.pod(t.desc);
     b.list(t.data, [&](Bytes& v) { b.blob(v); });
 }
+// Serialize one stage (code, constants, resources, samplers).
 void stage(Buffer& b, Stage& s)
 {
     b.blob(s.code);
@@ -75,6 +80,7 @@ void stage(Buffer& b, Stage& s)
     b.list(s.resources, [&](Resource& r) { b.pod(r.slot); b.pod(r.view); texture(b, r.texture); });
     b.list(s.samplers, [&](Sampler& s) { b.pod(s.slot); b.pod(s.desc); });
 }
+// Serialize one whole draw in field order.
 void draw(Buffer& b, Draw& d)
 {
     b.pod(d.frame); b.pod(d.view); b.pod(d.ordinal); b.pod(d.count); b.pod(d.start); b.pod(d.base);
@@ -87,6 +93,7 @@ void draw(Buffer& b, Draw& d)
     b.list(d.targets, [&](Target& t) { b.pod(t.view); texture(b, t.before); texture(b, t.after); });
     b.pod(d.dsv); texture(b, d.depthBefore); texture(b, d.depthAfter);
 }
+// FNV-1a 32 checksum of the serialized payload.
 unsigned checksum(const Bytes& data)
 {
     unsigned value = 2166136261u;
@@ -94,21 +101,25 @@ unsigned checksum(const Bytes& data)
     return value;
 }
 using File = std::unique_ptr<FILE, int(*)(FILE*)>;
+// Open one capture file; throws when it cannot be opened.
 File open(const wchar_t* path, const wchar_t* mode)
 {
     FILE* file = nullptr;
     if (!path || _wfopen_s(&file, path, mode) || !file) throw std::runtime_error("cannot open frozen capture");
     return File(file, &std::fclose);
 }
+// Read exactly n bytes; throws on truncation.
 void read_exact(FILE* f, void* p, size_t n)
 {
     if (n && std::fread(p, 1, n, f) != n) throw std::runtime_error("truncated frozen capture");
 }
+// Write exactly n bytes; throws on a short write.
 void write_exact(FILE* f, const void* p, size_t n)
 {
     if (n && std::fwrite(p, 1, n, f) != n) throw std::runtime_error("cannot write frozen capture");
 }
 }
+// Read and verify one capture (magic, version, size, checksum, no trailing).
 Draw read(const wchar_t* path)
 {
     try
@@ -135,6 +146,7 @@ Draw read(const wchar_t* path)
     catch (const std::bad_alloc&) { throw std::runtime_error("frozen capture allocation failed"); }
     catch (const std::length_error&) { throw std::runtime_error("invalid frozen capture length"); }
 }
+// Serialize and write one capture with its header and checksum.
 void write(const wchar_t* path, const Draw& input)
 {
     try
