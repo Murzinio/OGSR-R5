@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #include "xrSheduler.h"
 #include "xr_object.h"
+#include "../Include/sheduler_due_pass.h"
 #include "../xrGame/ImmersionReplay.h"
 
 float psShedulerCurrent = 10.f;
@@ -101,14 +102,8 @@ bool CSheduler::internal_Unregister(const ISheduled* object, BOOL RT)
     }
     else
     {
-        for (auto& Item : Items)
-        {
-            if (Item.Object == object)
-            {
-                Item.Object = nullptr;
-                return true;
-            }
-        }
+        if (sheduler_list::clearFirst(Items, object))
+            return true;
     }
 
     if (m_current_step_obj == object)
@@ -233,13 +228,16 @@ void CSheduler::ProcessStep()
     CTimer t_total;
     t_total.Start();
 
-    for (size_t it{}; it < Items.size();)
+    // OGSR R5: one erase after the loop instead of one per due object (sheduler_due_pass.h).
+    sheduler_list::DuePass pass{Items};
+    while (!pass.done())
     {
-        Item curr = Items.at(it++);
+        Item curr = pass.current();
         bool skip{curr.Object == nullptr}, shed_need{true};
 
         if (curr.dwTimeForExecute >= dwTime)
         {
+            pass.keep();
             continue;
         }
 
@@ -256,7 +254,7 @@ void CSheduler::ProcessStep()
             }
         }
 
-        Items.erase(Items.begin() + (--it));
+        pass.take();
 
         if (skip || !shed_need)
         {
@@ -327,6 +325,8 @@ void CSheduler::ProcessStep()
 
     //if (prefetch)
     //    Msg("Prefetch frame, updated: [%u] objects!", cnt);
+
+    pass.finish();
 
     // Push "processed" back
     Items.insert(Items.end(), std::make_move_iterator(ItemsProcessed.begin()), std::make_move_iterator(ItemsProcessed.end()));
