@@ -1,4 +1,4 @@
-# Synthetic A/B replay fixtures for the immersion selftest: per-label 4 s videos (moving red box, white flash at frames 30-36) with 180-row run.csv input/camera rows (yaw burst scaled 1 for A, 0.8 for B) and meta.json, consumed by analyze.py through selftest/test_analyze.py.
+# Synthetic A/B replay fixtures for the immersion selftest: per-label 4 s videos (moving red box, white flash at frames 30-36) with 180-row run.csv input/camera rows (yaw burst scaled 1 for A, 0.8 for B) and meta.json.
 import csv, json, math, subprocess
 from pathlib import Path
 root=Path(__file__).parent
