@@ -29,6 +29,8 @@
 #include "../../Include/level_surface_shader.h"
 #include "../../Include/level_view.h"
 #include "r5_native_arena.h"
+#include "r5_native_gpu_scene.h"
+#include "r5_native_motion_shader.h"
 #include "r5_native_pipeline.h"
 #include "r5_native_textures.h"
 
@@ -517,6 +519,12 @@ public:
             if (branch && pipWindTable.ptr == 0)
                 return R5_UNEXPECTED;
         }
+        const bool motion = movingTree && treeMotion_ != 0;
+        if (motion)
+        {
+            pso = motionPsos_[branch ? 1 : 0].Get();
+            root = motionRoot_.Get();
+        }
         if (pso == nullptr || root == nullptr)
             return R5_UNEXPECTED;
         if (level_view::treeWindEnabled(view))
@@ -558,6 +566,8 @@ public:
                 // The trunk VS only uses b1. Keep the shared root's table
                 // populated with a valid SRV without looking up wind for it.
                 list->SetGraphicsRootDescriptorTable(15, branch ? pipWindTable : textures[0]);
+                if (motion)
+                    list->SetGraphicsRootConstantBufferView(21, treeMotion_);
             }
             if (view.pip && alphaRef != binding->alphaRef && !view.directory.empty() &&
                 lastPipCutoutTraceFrame_ != view.frame)
@@ -688,6 +698,10 @@ public:
         pipWindPsos_[0].Reset();
         pipWindPsos_[1].Reset();
         pipWindRoot_.Reset();
+        motionPsos_[0].Reset();
+        motionPsos_[1].Reset();
+        motionRoot_.Reset();
+        treeMotion_ = 0;
         vs_.Reset();
         vsUv28_.Reset();
         vsTree_.Reset();
@@ -758,15 +772,63 @@ private:
             if (FAILED(hr) || !psos[i])
                 return FAILED(hr) ? hr : E_FAIL;
         }
+        if (gpu_scene::allowed(r5_gpu_scene::kGbufferMotion))
+        {
+            hr = createTreeMotionPipelines(device, variants);
+            if (FAILED(hr))
+                return hr;
+        }
         pipWindPsos_[0] = std::move(psos[0]);
         pipWindPsos_[1] = std::move(psos[1]);
         pipWindRoot_ = std::move(root);
         return S_OK;
     }
 
+    // The moving tree pipelines that also write motion: the G-buffer entries together with the
+    // previous-frame vertex entry, and b2 for the previous wind as the last root parameter.
+    HRESULT createTreeMotionPipelines(ID3D12Device* device, const char* const (&variants)[2])
+    {
+        const std::string text = motion_shader::tree();
+        Microsoft::WRL::ComPtr<ID3D12RootSignature> root;
+        HRESULT hr = createRootSignature(device, true, true, root, true);
+        if (FAILED(hr))
+            return hr;
+        Microsoft::WRL::ComPtr<ID3D12PipelineState> psos[2];
+        for (std::size_t i = 0; i < 2; ++i)
+        {
+            const D3D_SHADER_MACRO defines[] = {
+                { "LEVEL_SURFACE_DEFERRED", "1" },
+                { variants[i], "1" },
+                { nullptr, nullptr },
+            };
+            Microsoft::WRL::ComPtr<ID3DBlob> vs, ps;
+            hr = compileEntry(text.data(), text.size(), "VSTreeMotion", "vs_5_0", defines, vs, true);
+            if (FAILED(hr))
+                return hr;
+            hr = compileEntry(text.data(), text.size(), "PSTreeMotion", "ps_5_0", defines, ps, true);
+            if (FAILED(hr))
+                return hr;
+            D3D12_GRAPHICS_PIPELINE_STATE_DESC desc{};
+            fillPipelineDesc(desc, root.Get(), vs.Get(), ps.Get(), 24u, true, false, true);
+            desc.NumRenderTargets = 4;
+            desc.RTVFormats[3] = DXGI_FORMAT_R16G16_FLOAT;
+            hr = r5_shader::graphicsPipeline(device, &desc, IID_PPV_ARGS(&psos[i]));
+            if (FAILED(hr) || !psos[i])
+                return FAILED(hr) ? hr : E_FAIL;
+        }
+        motionPsos_[0] = std::move(psos[0]);
+        motionPsos_[1] = std::move(psos[1]);
+        motionRoot_ = std::move(root);
+        return S_OK;
+    }
+
     // Verified idle only: the next prepare() rebuilds them with the current
     // level sampler; uploaded textures stay.
 public:
+    // While `previous` (level_wind_motion::Constants) is not 0, bind() gives moving trees the
+    // pipelines that write motion into the fourth target.
+    void setTreeMotion(D3D12_GPU_VIRTUAL_ADDRESS previous) noexcept { treeMotion_ = previous; }
+
     // Drops pipeline objects and marks the surface recorder uninitialized after partial setup.
     void dropPipelines() noexcept
     {
@@ -775,6 +837,9 @@ public:
             pso.Reset();
         pipWindRoot_.Reset();
         for (auto& pso : pipWindPsos_)
+            pso.Reset();
+        motionRoot_.Reset();
+        for (auto& pso : motionPsos_)
             pso.Reset();
         initialized_ = false;
     }
@@ -891,10 +956,10 @@ private:
 
     // Creates the surface root constants, per-texture tables and sampler layout.
     static HRESULT createRootSignature(ID3D12Device* device, bool deferred, bool pipWind,
-        Microsoft::WRL::ComPtr<ID3D12RootSignature>& root)
+        Microsoft::WRL::ComPtr<ID3D12RootSignature>& root, bool motion = false)
     {
         D3D12_DESCRIPTOR_RANGE srvRanges[17]{};
-        D3D12_ROOT_PARAMETER params[21]{};
+        D3D12_ROOT_PARAMETER params[22]{};
         params[0].ParameterType = D3D12_ROOT_PARAMETER_TYPE_CBV;
         params[0].Descriptor.ShaderRegister = 0;
         params[0].Descriptor.RegisterSpace = 0;
@@ -1048,8 +1113,15 @@ private:
             splash.ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
         }
 
+        if (motion)
+        {
+            params[21].ParameterType = D3D12_ROOT_PARAMETER_TYPE_CBV; // b2, the previous wind
+            params[21].Descriptor.ShaderRegister = 2;
+            params[21].ShaderVisibility = D3D12_SHADER_VISIBILITY_VERTEX;
+        }
+
         D3D12_ROOT_SIGNATURE_DESC rootDesc{};
-        rootDesc.NumParameters = pipWind ? 21u : (deferred ? 19u : 8u);
+        rootDesc.NumParameters = motion ? 22u : pipWind ? 21u : (deferred ? 19u : 8u);
         rootDesc.pParameters = params;
         rootDesc.NumStaticSamplers = pipWind ? 3u : (deferred ? 2u : 0u);
         rootDesc.pStaticSamplers = deferred ? staticSamplers : nullptr;
@@ -1256,6 +1328,10 @@ private:
     Microsoft::WRL::ComPtr<ID3D12PipelineState> psos_[4];
     Microsoft::WRL::ComPtr<ID3D12RootSignature> pipWindRoot_;
     Microsoft::WRL::ComPtr<ID3D12PipelineState> pipWindPsos_[2];
+    // See createTreeMotionPipelines() and setTreeMotion().
+    Microsoft::WRL::ComPtr<ID3D12RootSignature> motionRoot_;
+    Microsoft::WRL::ComPtr<ID3D12PipelineState> motionPsos_[2];
+    D3D12_GPU_VIRTUAL_ADDRESS treeMotion_ = 0;
     Microsoft::WRL::ComPtr<ID3DBlob> vs_;
     Microsoft::WRL::ComPtr<ID3DBlob> vsUv28_;
     Microsoft::WRL::ComPtr<ID3DBlob> vsTree_;

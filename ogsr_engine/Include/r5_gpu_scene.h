@@ -14,14 +14,22 @@ enum Item : unsigned
     kStencilClear = 1u << 0, // shadow maps: depth and stencil cleared together
     kForwardSwap = 1u << 1, // forward drawing: gamma conversions without the two full-screen copies
     kDistortionSwap = 1u << 2, // distortion: the combined image is not copied back into the scene
+    kGbufferMotion = 1u << 3, // grass and moving trees write their motion in the G-buffer pass
 };
-inline constexpr unsigned kItemCount = 3;
+inline constexpr unsigned kItemCount = 4;
 inline constexpr unsigned kAll = (1u << kItemCount) - 1u;
 
 // The off switch of each item, in bit order.
 inline constexpr const char* kOffSwitches[kItemCount] = {"-r5_no_stencil_clear", "-r5_no_forward_swap",
-    "-r5_no_distortion_swap"};
+    "-r5_no_distortion_swap", "-r5_no_gbuffer_motion"};
 inline constexpr const char* kCycleSwitch = "-r5_gpu_scene_cycle";
+
+// With kGbufferMotion, set in the G-buffer ID of every grass and moving tree pixel. The IDs with the
+// top bit are other draws (rigid, skinned, hands, equipment), so under kMovedIdMask only these match.
+// The HLSL of r5_native_motion_shader.h and of the camera velocity pass has the same two numbers.
+inline constexpr std::uint32_t kMovedIdBit = 0x20000000u;
+inline constexpr std::uint32_t kMovedIdMask = 0xA0000000u;
+inline constexpr bool wroteItsMotion(std::uint32_t id) noexcept { return (id & kMovedIdMask) == kMovedIdBit; }
 
 // Frames of one block of the cycle.
 inline constexpr std::uint32_t kCycleFrames = 128;

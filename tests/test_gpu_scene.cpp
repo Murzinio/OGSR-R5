@@ -22,6 +22,19 @@ TEST(GpuScene, AnOffSwitchStaysOffAlsoInACycle)
         }
 }
 
+TEST(GpuScene, OnlyMovedGrassAndTreePixelsAreLeftToTheirOwnMotion)
+{
+    // Grass batches are 0x40000000 | batch and trees visual + 1 before the bit.
+    CHECK(wroteItsMotion(0x40000000u | kMovedIdBit));
+    CHECK(wroteItsMotion(0x40000000u | kMovedIdBit | 7u));
+    CHECK(wroteItsMotion((0u + 1u) | kMovedIdBit));
+    CHECK(wroteItsMotion(0x0fffffffu | kMovedIdBit));
+    // Sky, static, still grass, the billboards, rigid, skinned, hands and equipment.
+    for (std::uint32_t id : {0u, 1u, 0x1fffffffu, 0x40000000u, 0x50000000u, 0x80000000u, 0x8000ffffu,
+             0xC0000000u, 0xE0000000u, 0xE000ffffu, 0xF0000000u, 0xF000ffffu})
+        CHECK(!wroteItsMotion(id));
+}
+
 TEST(GpuScene, TheCycleGivesEachItemOffOnOnOffAlone)
 {
     for (unsigned i = 0; i < kItemCount; ++i)

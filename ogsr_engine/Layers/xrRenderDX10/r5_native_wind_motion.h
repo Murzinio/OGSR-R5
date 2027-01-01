@@ -84,14 +84,7 @@ public:
             return FAILED(hr) ? hr : R5_UNEXPECTED;
 
         const level_shadow::Wind& wind = view.shadows.wind;
-        const level_wind_motion::Previous& previous = *view.windMotion;
-        level_wind_motion::Constants old{};
-        std::memcpy(old.vp, view.motion.prevViewProjection.m, sizeof old.vp);
-        old.wind[0] = previous.direction;
-        old.wind[1] = previous.velocity;
-        old.wind[2] = wind.setup[3];
-        std::memcpy(old.anim, previous.anim, sizeof previous.anim);
-        std::memcpy(old.benders, previous.benders, sizeof old.benders);
+        const level_wind_motion::Constants old = previousConstants(view);
         UploadSlice oldUpload{};
         hr = arena->constants(&old, sizeof old, oldUpload);
         if (FAILED(hr))
@@ -135,6 +128,20 @@ public:
             list->DrawIndexedInstanced(tree.indices, tree.instances, tree.firstIndex, tree.baseVertex, 0);
         }
         return S_OK;
+    }
+
+    // Last frame's view projection, wind and benders for the motion shaders. view.windMotion is set.
+    static level_wind_motion::Constants previousConstants(const level_view::View& view) noexcept
+    {
+        const level_wind_motion::Previous& previous = *view.windMotion;
+        level_wind_motion::Constants old{};
+        std::memcpy(old.vp, view.motion.prevViewProjection.m, sizeof old.vp);
+        old.wind[0] = previous.direction;
+        old.wind[1] = previous.velocity;
+        old.wind[2] = view.shadows.wind.setup[3];
+        std::memcpy(old.anim, previous.anim, sizeof previous.anim);
+        std::memcpy(old.benders, previous.benders, sizeof old.benders);
+        return old;
     }
 
     // Call only while the queue is idle. Idempotent.
