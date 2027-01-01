@@ -1,9 +1,9 @@
 {
   "byline": "Written by Claude Opus 5.6 (claude-opus-5-6), Tech Lead",
-  "updated": "2027-01-01 23:55",
+  "updated": "2027-01-01 23:58",
   "title": "R5 DX12 N9: performance",
   "plan": "https://github.com/Murzinio/OGSR-R5/blob/main/docs/R5_PERFORMANCE_PLAN.md",
-  "now": "Four fixes are being built on separate branches, Tracy zones are nearly done, and the 12 runs follow after that. Two workers check the notes for a faster renderer structure. Trial runs, not a verdict, average fps of R5 DX12 against R4: Default 78 / 256 standing, 112 / 289 walking, 14 / 153 in the fight; Extreme 71 / 156, 80 / 173, 13 / 113.",
+  "now": "Six fixes are being built on separate branches. The 12 runs wait in the queue until the PC is free. Trial runs, not a verdict, average fps of R5 DX12 against R4: Default 78 / 256 standing, 112 / 289 walking, 14 / 153 in the fight; Extreme 71 / 156, 80 / 173, 13 / 113.",
   "owner": "Nothing right now.",
   "goal": "R5 DX12 within 10 % of R4 on Cordon, with the same picture, and without the 35 to 45 ms stutter.",
   "results": {
@@ -100,7 +100,8 @@
         {
           "name": "B. Tracy zones and markers",
           "state": "running",
-          "who": "Claude Sonnet 5.6 low"
+          "who": "Claude Sonnet 5.6 low",
+          "note": "Zones and GPU track work. Left: the matching Tracy tools and a Vulkan check."
         },
         {
           "name": "C. Equal work for R4 and DX12: settings and pass names",
@@ -118,7 +119,7 @@
           "name": "Review of the code",
           "state": "running",
           "who": "GPT-6.3 Astra",
-          "note": "A and C reviewed. B is missing."
+          "note": "A and C reviewed, B in review."
         },
         {
           "name": "Preparation: post effects of DX12 compared with R4",
@@ -136,7 +137,7 @@
           "name": "Preparation: the stutter in the data we have",
           "state": "running",
           "who": "Claude Sonnet 5.6 high",
-          "note": "First result: a small hitch every 0.594 s comes from outside the game. The program behind it is being searched."
+          "note": "Two small hitches explained: one in the engine, one inside Windows. Details in the plan."
         }
       ]
     },
@@ -147,7 +148,8 @@
         {
           "name": "E. 12 runs, R4 and DX12 at Default and Extreme",
           "state": "waiting",
-          "who": "Claude Sonnet 5.6 low"
+          "who": "Claude Sonnet 5.6 low",
+          "note": "In the queue, about two hours."
         },
         {
           "name": "Recordings: functions, waits, GPU passes",
@@ -240,8 +242,9 @@
       "tasks": [
         {
           "name": "Notes and design for the structure",
-          "state": "running",
-          "who": "Claude Opus 5.6, Claude Sonnet 5.6 high"
+          "state": "done",
+          "who": "Claude Opus 5.6, Claude Sonnet 5.6 high",
+          "note": "Checked against the source."
         },
         {
           "name": "Keep the scene between frames, prepare and record on several threads",
