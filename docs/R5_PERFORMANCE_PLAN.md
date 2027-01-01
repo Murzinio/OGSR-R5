@@ -4,7 +4,7 @@
 
 Reviewed by Claude Fable 5.2 (claude-fable-5-2) on 1 January 2027; most of its replacement texts are used here. The research behind the experiments is by GPT-6.3 Astra, Claude Opus 5.6 and Gemini 4 Neon. See [Research](#research).
 
-**Status: planning, no performance change started.** This is DX12 N9, now on the combined code. The start needs the owner's approval. Scope is Cordon. Progress: [tracker](https://murzinio.github.io/OGSR-R5/n9.html).
+**Status: approved by the owner on 1 January 2027. Timers and test tools are being built, no performance change started.** This is DX12 N9, now on the combined code. Scope is Cordon. Progress: [tracker](https://murzinio.github.io/OGSR-R5/n9.html).
 
 ## Decisions of 1 January 2027
 
@@ -19,14 +19,15 @@ By the owner:
 7. The stutter of 35 to 45 ms about every 0.6 s belongs to the first goal. R4 shows hitches too, so being close to R4 doesn't solve it: it gets its own search and its own fix.
 8. A fight counts as a separate test next to standing and walking. The test is the scripted five-minute fight, ten against ten.
 9. The research findings are part of this plan: see the [candidate list](#candidates-from-the-research).
+10. The plan and the split of the work are approved. The next fixed point is the ranked list before M2.
+11. Tests run at 2560x1440.
+12. The R4 that counts runs without the effects DX12 can't draw yet, see "Same work" below.
 
 ## Goal
 
 Lower frame times in R5 DX12 on Cordon and remove visible stutter, without changing the picture. The picture of DX12 before a change is the reference for the picture (the N8 picture gates). R4 is the reference for speed only. The first target is to get within 10 % of R4 on the same PC. The December numbers below put DX12 at about two to three times R4's median, so this is a large step; it is checked again after M1, when the gap is measured on the combined build.
 
-**Same work.** R5 DX12 doesn't draw everything R4 draws: see the ["not drawn" list of N8](dx12/N8.md). Extreme switches two of these on in R4 (`r2_ssao st_ssdo`, `r4_enable_tessellation on`). For the goal, R4 runs with every effect from that list switched off that has a console setting, and the settings file of each run is kept with the result. One more R4 run per preset with the untouched preset shows what these effects cost. It is reported next to the goal and doesn't count for it.
-
-Which R4 counts is proposed here and waits for the owner.
+**Same work.** R5 DX12 doesn't draw everything R4 draws: see the ["not drawn" list of N8](dx12/N8.md). Extreme switches tessellation on in R4 (`r4_enable_tessellation on`). Its `r2_ssao st_ssdo` has no effect: the console command doesn't know this value (`xrRender_console.cpp:108-112`), so ambient occlusion keeps its earlier setting, normally off. Task C checks the whole list. For the goal, R4 runs with every effect from that list switched off that has a console setting, and the settings file of each run is kept with the result. One more R4 run per preset with the untouched preset shows what these effects cost. It is reported next to the goal and doesn't count for it.
 
 ### How the 10 % is decided
 
@@ -230,7 +231,7 @@ Repeat the M1 runs, compare with R4 of the same build, and let the owner play it
 
 ### Who does what
 
-Proposed on 1 January 2027, waits for the owner's approval together with the plan.
+Approved by the owner on 1 January 2027.
 
 | Step | Task | Files | Model |
 |---|---|---|---|
@@ -251,7 +252,7 @@ Proposed on 1 January 2027, waits for the owner's approval together with the pla
 
 - At most three workers change code at the same time, each in files of their own. One worker at a time tests on the PC, through the shared lock.
 - Every finished change gets one review by GPT-6.3 Astra. After a first failure the task goes to Sonnet 5.6 high, after the second to Opus 5.6 medium, after the third the Tech Lead decides.
-- The Tech Lead writes no code, checks the results, updates the [tracker](https://murzinio.github.io/OGSR-R5/n9.html) after each step and asks the owner at the two fixed points: before the start and after the ranked list.
+- The Tech Lead writes no code, checks the results, updates the [tracker](https://murzinio.github.io/OGSR-R5/n9.html) after each step and asks the owner again after the ranked list.
 - One full set of 12 runs takes about one and a half to two hours of the PC: each start holds about seven minutes of test, plus loading.
 
 ### Traps from the book studies
@@ -329,6 +330,4 @@ The logs, hashes and memory records of the two long fights (local records `z_lon
 | Question | When |
 |---|---|
 | Is 10 % of R4 the final target | Owner, now tentative; again after M1 |
-| Resolution: 2560x1440 is proposed, like the December numbers | Owner |
-| R4 with the effects switched off that DX12 can't draw yet: is that the R4 that counts? Proposed: yes | Owner |
 | Hardware counters (cache misses, branches) through Windows Performance Recorder; AMD uProf only if that isn't enough | Only if samples don't explain a hotspot |
