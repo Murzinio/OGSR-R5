@@ -14,6 +14,7 @@ ROOT = BUILD.parent
 OUT = ROOT / 'translation-sun'
 
 
+# Verifies cold/warm first-cascade archives, exact draw/caster/state records, distinct depth writes, shader permutations, cache rebuilds, translations, and binding maps.
 def check():
     cold, warm = [ROOT / f'sun-{mode}-a' for mode in ('cold', 'warm')]
     opaque = verify(cold, warm)

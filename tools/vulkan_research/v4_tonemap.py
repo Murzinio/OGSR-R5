@@ -17,6 +17,7 @@ from score_v3_r4 import need, read
 LINE = re.compile(r"R4DUMP tonemap play=(\d+) aces=(\d+) exposure=(\S+) saturation=(\S+) cg=([^,\s]+),([^,\s]+),([^,\s]+)")
 
 
+# Reshapes nine float64 values into a 3x3 color-transform matrix.
 def _matrix(*v):
     return np.array(v, "f8").reshape(3, 3)
 
@@ -38,10 +39,12 @@ LUMINANCE = np.array([0.2125, 0.7154, 0.0721])  # common_defines.h LUMINANCE_VEC
 HALF_MAX = 65504.0
 
 
+# Multiplies a row vector by a matrix transpose to match HLSL mul(M,v).
 def _mul(m, x):
     return x @ m.T
 
 
+# Converts linear values to ACEScc with the half-float 65504 cap and separate low/high logarithmic branches.
 def _to_cc(x):
     x = np.clip(x, 0, HALF_MAX)
     low = (np.log2(0.00001525878 + x * 0.5) + 9.72) / 17.52
@@ -49,6 +52,7 @@ def _to_cc(x):
     return np.where(x < 0.00003051757, low, high)
 
 
+# Inverse-converts ACEScc to linear with the low-end offset and clamps to 0..65504.
 def _from_cc(x):
     power = np.exp2(x * 17.52 - 9.72)
     return np.clip(np.where(x < -0.3013698630, (power - 0.00001525878) * 2, power), 0, HALF_MAX)
