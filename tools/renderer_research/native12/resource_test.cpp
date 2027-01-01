@@ -78,19 +78,19 @@ int g_epochs = 0;
         }                                                                   \
     } while (0)
 
-[[noreturn]] void Fatal(const char* op, HRESULT hr)
+[[noreturn]] void Fatal(const char* op, HRESULT hr)  // Print and throw on a fatal HRESULT.
 {
     std::printf("FATAL %s hr=0x%08lX\n", op, static_cast<unsigned long>(hr));
     throw std::runtime_error(op);
 }
 
-void CheckHR(HRESULT hr, const char* op)
+void CheckHR(HRESULT hr, const char* op)  // Fatal when the HRESULT failed.
 {
     if (FAILED(hr))
         Fatal(op, hr);
 }
 
-struct EventHandle {
+struct EventHandle {  // RAII event handle.
     HANDLE value = nullptr;
     ~EventHandle()
     {
@@ -102,7 +102,7 @@ struct EventHandle {
     EventHandle() = default;
 };
 
-std::string NarrowName(const wchar_t* wide)
+std::string NarrowName(const wchar_t* wide)  // Narrow a wide name, non-ASCII as '?'.
 {
     std::string out;
     for (const wchar_t* p = wide; *p != L'\0'; ++p)
@@ -114,7 +114,7 @@ std::string NarrowName(const wchar_t* wide)
 // A UINT64_MAX completion on either read means the device was removed
 // (as in r5_native_frames.h), so reject it before any >= comparison:
 // UINT64_MAX would otherwise satisfy every target value.
-HRESULT WaitForValue(ID3D12Fence* fence, UINT64 value, HANDLE event, DWORD timeoutMs)
+HRESULT WaitForValue(ID3D12Fence* fence, UINT64 value, HANDLE event, DWORD timeoutMs)  // Bounded fence wait; device removal rejected first.
 {
     const UINT64 first = fence->GetCompletedValue();
     if (first == UINT64_MAX)
@@ -133,13 +133,13 @@ HRESULT WaitForValue(ID3D12Fence* fence, UINT64 value, HANDLE event, DWORD timeo
     return completed >= value ? S_OK : E_FAIL;
 }
 
-struct InfoStats {
+struct InfoStats {  // Debug-layer warning/error/lost counts of one drain.
     UINT warnings = 0;
     UINT errors = 0;
     bool lost = false;
 };
 
-InfoStats DrainInfo(ID3D12InfoQueue* queue, bool clear)
+InfoStats DrainInfo(ID3D12InfoQueue* queue, bool clear)  // Count stored debug messages, optionally clearing them.
 {
     InfoStats stats{};
     const UINT64 count = queue->GetNumStoredMessagesAllowedByRetrievalFilter();
@@ -178,7 +178,7 @@ InfoStats DrainInfo(ID3D12InfoQueue* queue, bool clear)
 
 // Releases the gate fence from the CPU when the scope exits, so a failure
 // mid-assertions can never leave gated GPU work (or a later wait) hanging.
-struct GateReleaser {
+struct GateReleaser {  // Releases the gate fence on scope exit.
     ID3D12Fence* fence = nullptr;
     UINT64 value = 1;
     bool released = false;
@@ -197,19 +197,19 @@ struct GateReleaser {
 // every resource reference it recorded. Must run before any
 // collect()/clearIdle()/reset() that releases a referenced resource:
 // releasing first makes the debug layer report deleted resources at Close.
-void CloseAndResetList(ID3D12GraphicsCommandList* list, ID3D12CommandAllocator* alloc)
+void CloseAndResetList(ID3D12GraphicsCommandList* list, ID3D12CommandAllocator* alloc)  // Discard an unsubmitted list's recorded references.
 {
     CheckHR(list->Close(), "list-close-discard");
     CheckHR(list->Reset(alloc, nullptr), "list-reset-discard");
 }
 
-void FillPattern(std::vector<std::uint8_t>& bytes)
+void FillPattern(std::vector<std::uint8_t>& bytes)  // Fill bytes with the (i & 0xFF) pattern.
 {
     for (size_t i = 0; i < bytes.size(); ++i)
         bytes[i] = static_cast<std::uint8_t>(i & 0xFF);
 }
 
-void FillPixels(UINT width, UINT height, UINT pitch, std::vector<std::uint8_t>& bytes)
+void FillPixels(UINT width, UINT height, UINT pitch, std::vector<std::uint8_t>& bytes)  // Fill RGBA pixels (x, y, x^y, 255).
 {
     for (UINT y = 0; y < height; ++y)
         for (UINT x = 0; x < width; ++x)
@@ -224,7 +224,7 @@ void FillPixels(UINT width, UINT height, UINT pitch, std::vector<std::uint8_t>& 
 
 // Arena unit checks: exact fit, alignment, failure atomicity, constants,
 // descriptor count/rewind and sticky fence guards. No GPU execution.
-void TestArena(ID3D12Device* device)
+void TestArena(ID3D12Device* device)  // Arena unit checks: fit, alignment, fence guards (no GPU).
 {
     FrameArena arena;
     CheckHR(arena.init(device, 1024, 4), "arena.init");
@@ -283,7 +283,7 @@ void TestArena(ID3D12Device* device)
 
 // Resource validation without execution: bad states, bad transitions,
 // stale and double release, clearIdle and re-init at changed capacities.
-void TestResourcesValidation(ID3D12Device* device)
+void TestResourcesValidation(ID3D12Device* device)  // Resource/table validation and rejection checks.
 {
     FrameArena arena;
     CheckHR(arena.init(device, 65536, 8), "val-arena.init");
@@ -502,7 +502,7 @@ void TestResourcesValidation(ID3D12Device* device)
 // fence is unretired (no early reuse, data intact, rewind refused); the CPU
 // then signals the gate and bounded waits drain. GateReleaser guarantees the
 // release on every path including exception unwind.
-void TestPending(ID3D12Device* device, ID3D12CommandQueue* queue)
+void TestPending(ID3D12Device* device, ID3D12CommandQueue* queue)  // Pending-upload retirement and readback checks.
 {
     FrameArena arena;
     CheckHR(arena.init(device, 65536, 8), "pend-arena.init");
@@ -665,7 +665,7 @@ void TestPending(ID3D12Device* device, ID3D12CommandQueue* queue)
     res.reset();
 }
 
-int Run(bool warp)
+int Run(bool warp)  // Run the resource tests on WARP or hardware.
 {
     ComPtr<ID3D12Debug> debug;
     CheckHR(D3D12GetDebugInterface(IID_PPV_ARGS(&debug)), "debug-layer");
@@ -739,7 +739,7 @@ int Run(bool warp)
 
 } // namespace
 
-int main(int argc, char** argv)
+int main(int argc, char** argv)  // Run the resource tests; exit 0 when no check failed.
 {
     try
     {

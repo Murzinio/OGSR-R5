@@ -61,19 +61,19 @@ int g_fails = 0;
         }                                                             \
     } while (0)
 
-[[noreturn]] void Fatal(const char* op, HRESULT hr)
+[[noreturn]] void Fatal(const char* op, HRESULT hr)  // Print and throw on a fatal HRESULT.
 {
     std::printf("FATAL %s hr=0x%08lX\n", op, static_cast<unsigned long>(hr));
     throw std::runtime_error(op);
 }
 
-void CheckHR(HRESULT hr, const char* op)
+void CheckHR(HRESULT hr, const char* op)  // Fatal when the HRESULT failed.
 {
     if (FAILED(hr))
         Fatal(op, hr);
 }
 
-struct EventHandle {
+struct EventHandle {  // RAII event handle.
     HANDLE value = nullptr;
     ~EventHandle()
     {
@@ -89,7 +89,7 @@ struct EventHandle {
 // pending work for this test (never production). Every queue wait runs with
 // a live guard, so exception unwind always signals the gate first and no
 // wait can hang on gated GPU work.
-struct GateReleaser {
+struct GateReleaser {  // Releases the test-only gate fence on scope exit.
     ID3D12Fence* fence = nullptr;
     UINT64 value = 1;
     bool released = false;
@@ -104,7 +104,7 @@ struct GateReleaser {
     ~GateReleaser() { release(); }
 };
 
-std::string NarrowName(const wchar_t* wide)
+std::string NarrowName(const wchar_t* wide)  // Narrow a wide name, non-ASCII as '?'.
 {
     std::string out;
     for (const wchar_t* p = wide; *p != L'\0'; ++p)
@@ -112,7 +112,7 @@ std::string NarrowName(const wchar_t* wide)
     return out;
 }
 
-D3D12_RESOURCE_BARRIER Barrier(ID3D12Resource* resource,
+D3D12_RESOURCE_BARRIER Barrier(ID3D12Resource* resource,  // Build one transition barrier.
     D3D12_RESOURCE_STATES before, D3D12_RESOURCE_STATES after)
 {
     D3D12_RESOURCE_BARRIER barrier{};
@@ -124,7 +124,7 @@ D3D12_RESOURCE_BARRIER Barrier(ID3D12Resource* resource,
     return barrier;
 }
 
-struct Ctx {
+struct Ctx {  // Device, queue, fences, swapchain and frame-ring test state.
     ComPtr<ID3D12Device> device;
     ComPtr<ID3D12CommandQueue> queue;
     ComPtr<ID3D12Fence> fence;
@@ -148,7 +148,7 @@ struct Ctx {
 // commit. Never presents here; the caller presents only when ungated.
 // Slot/fence outs are optional; the gated phase passes them to assert
 // pending state at drain entry.
-void SubmitFrame(Ctx& c, ID3D12Resource* back, bool gated,
+void SubmitFrame(Ctx& c, ID3D12Resource* back, bool gated,  // Record and submit one frame (probe + draw, signal, publish).
     unsigned* slotOut, unsigned long long* fenceOut)
 {
     ID3D12GraphicsCommandList* list = nullptr;
@@ -189,7 +189,7 @@ void SubmitFrame(Ctx& c, ID3D12Resource* back, bool gated,
     ++c.submitted;
 }
 
-void PresentOnce(Ctx& c)
+void PresentOnce(Ctx& c)  // Present once; occlusion accepted and counted.
 {
     const HRESULT pr = c.swap->Present(0, 0);
     if (pr == DXGI_STATUS_OCCLUDED)
@@ -204,7 +204,7 @@ void PresentOnce(Ctx& c)
 
 // Normal frame: current back buffer through SubmitFrame, then Present.
 // Ungated: slot reuse may use the bounded ring wait (production path).
-void NormalFrame(Ctx& c)
+void NormalFrame(Ctx& c)  // Submit the current back buffer, then present.
 {
     const UINT index = c.swap->GetCurrentBackBufferIndex();
     if (index >= 2)
@@ -217,7 +217,7 @@ void NormalFrame(Ctx& c)
 
 // Queue idle + verify every serial and resource readback. Idempotent: a
 // repeat with nothing pending succeeds and verifies nothing new.
-void IdleDrain(Ctx& c, const char* phase)
+void IdleDrain(Ctx& c, const char* phase)  // Idle the queue and verify every pending serial.
 {
     const unsigned long long drainVal = c.fenceNext++;
     if (drainVal == 0 || drainVal == UINT64_MAX)
@@ -242,7 +242,7 @@ void IdleDrain(Ctx& c, const char* phase)
 // and the native probe, assert all three retirement fences still incomplete
 // at drain entry, then drain (signal after pending, release gate, bounded
 // wait), verify, and repeat the idle drain for idempotence.
-void GatedPhase(Ctx& c, const char* era)
+void GatedPhase(Ctx& c, const char* era)  // Gate three frames, assert them pending, then drain and verify.
 {
     IdleDrain(c, "pre-gate");
     for (unsigned i = 0; i < r5::kNativeFrameSlots; ++i)
@@ -311,7 +311,7 @@ void GatedPhase(Ctx& c, const char* era)
     back.Reset(); // no swap-buffer reference may survive into resize
 }
 
-void Resize(Ctx& c, unsigned width, unsigned height)
+void Resize(Ctx& c, unsigned width, unsigned height)  // Resize the swapchain to the new size.
 {
     CheckHR(c.swap->ResizeBuffers(2, width, height, DXGI_FORMAT_UNKNOWN, 0), "resize-buffers");
     for (unsigned i = 0; i < 2; ++i)
@@ -326,7 +326,7 @@ void Resize(Ctx& c, unsigned width, unsigned height)
     std::printf("RESIZE size=%ux%u dims-ok=1\n", width, height);
 }
 
-struct InfoTotals {
+struct InfoTotals {  // Accumulated debug-layer warning/error totals.
     unsigned errors = 0;
     unsigned warnings = 0;
     unsigned infos = 0;
@@ -376,7 +376,7 @@ InfoTotals CheckInfoQueue(ID3D12InfoQueue* info)
 // hold it); any other LIVE_* device child is a leak and fails closed.
 // Requiring the summary keeps the check nonvacuous: a silent report, or
 // any unexpected post-teardown message, fails instead of passing.
-void InspectLiveReport(ID3D12InfoQueue* info, UINT64 before)
+void InspectLiveReport(ID3D12InfoQueue* info, UINT64 before)  // Inspect the live-object report for leaks.
 {
     const UINT64 after = info->GetNumStoredMessagesAllowedByRetrievalFilter();
     EXPECT(after > before, "live-report-present");
@@ -425,7 +425,7 @@ HWND MakeHiddenWindow(HINSTANCE instance)
     return hwnd;
 }
 
-void Run()
+void Run()  // Run the full lifetime exercise (normal, gated, resize, drain).
 {
     ComPtr<ID3D12Debug> debug;
     CheckHR(D3D12GetDebugInterface(IID_PPV_ARGS(&debug)), "debug-layer");
@@ -591,7 +591,7 @@ void Run()
 
 } // namespace
 
-int main()
+int main()  // Run the lifetime test; exit 0 when no check failed.
 {
     std::setvbuf(stdout, nullptr, _IONBF, 0); // progress survives a crash
     try

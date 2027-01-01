@@ -11,7 +11,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import analyze
 
 
+# Offline analyze.py checks on synthetic captures with ffmpeg stubbed out.
 class AnalyzeTests(unittest.TestCase):
+    # The report HTML carries input/camera sections, the turn marker and its strip.
     def test_report_contains_camera_input_and_markers(self):
         rows = [
             {'t_ms': '0', 'in_dx': '0', 'in_dy': '0', 'cam_yaw': '0', 'cam_pitch': '0', 'zoom': '0'},
@@ -35,6 +37,7 @@ class AnalyzeTests(unittest.TestCase):
             self.assertIn('turn', report)
             self.assertTrue(ffmpeg.call_args.args[0][-1].endswith('strip_turn.png'))
 
+    # load() picks run.csv, never the .timing/.route companions; 2 flash frames found.
     def test_load_excludes_timing_and_route_csv(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -52,6 +55,7 @@ class AnalyzeTests(unittest.TestCase):
             self.assertEqual(result['path'], root)
             self.assertEqual(len(result['rows']), 2)
 
+    # Suite mode pairs turn-left across A/B, links turn%20left and lists walk as A-only.
     def test_suite_links_match_reports(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

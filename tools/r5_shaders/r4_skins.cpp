@@ -3,7 +3,6 @@
 // now always uses SKIN_NONE for them (lead 492). That is only right while SKIN_n doesn't change their
 // bytecode, which this tool proves for the shader files of one install.
 //   r4_skins <shaders dir>    exit code 1 when any name differs
-// Author: Claude Opus 5.6 (claude-opus-5-6).
 
 #include "r4_shader_prepare.h"
 
@@ -30,6 +29,7 @@ using Microsoft::WRL::ComPtr;
 using Define = std::pair<std::string, std::string>;
 std::map<std::string, std::string> texts; // lower-case path below shaders\, filled before the threads start
 
+// Normalise one include path (backslashes to slashes) for lookup.
 std::string key(std::string path)
 {
     for (char& c : path)
@@ -37,6 +37,7 @@ std::string key(std::string path)
     return path;
 }
 
+// fxc include loader rooted at the process working directory.
 struct Include final : ID3DInclude
 {
     HRESULT __stdcall Open(D3D_INCLUDE_TYPE, LPCSTR name, LPCVOID, LPCVOID* data, UINT* bytes) override
@@ -66,6 +67,7 @@ const std::vector<Define> kOptions = {{"USE_MBLUR", "1"}, {"USE_GTAO", "1"}, {"S
 const std::vector<std::string> kDefaults = {"SUN_SHAFTS_QUALITY", "ALLOW_STEEPPARALLAX", "SSLR_ENABLED", "SSFX_FOG",
     "SSFX_BLOOM", "USE_ACES", "SSFX_INTER_GRASS", "SSFX_RAIN_QUALITY"};
 
+// One skinning source: shader file, entry, profile and its deform key.
 struct Item
 {
     r4_shader_prepare::Job job;
@@ -76,6 +78,7 @@ struct Item
     bool different{};
 };
 
+// Compare the four skinning pics byte for byte; first difference reported.
 void compare(Item& item)
 {
     const std::string& source = texts.at("r3\\" + item.job.file + "." + item.job.ext);
@@ -147,6 +150,7 @@ bool selfTest()
 }
 } // namespace
 
+// Compile the skinning pics on WARP and compare them; --self-test keys only.
 int main(int argc, char** argv)
 {
     if (argc < 2)

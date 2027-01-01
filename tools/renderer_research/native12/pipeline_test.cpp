@@ -17,7 +17,7 @@
 // dropped message, or on a missing debug layer. Prints compact counts.
 // Exit 0 on pass, 1 on any failure, 2 on usage or fatal I/O error.
 //
-// Author — Muse Spark (muse-spark-1.3)
+// Pipeline-state, cache-key and draw checks for the native12 pipeline.
 //
 // Build (compile/link only, outputs in TEMP) from the checkout root:
 //   cl /nologo /W4 /WX /DNOMINMAX /std:c++20 /EHsc /Iogsr_engine\Layers\xrRenderDX10
@@ -89,19 +89,19 @@ int g_neg = 0;
         }                                                               \
     } while (0)
 
-[[noreturn]] void Fatal(const char* op, HRESULT hr)
+[[noreturn]] void Fatal(const char* op, HRESULT hr)  // Print and throw on a fatal HRESULT.
 {
     std::printf("FATAL %s hr=0x%08lX\n", op, static_cast<unsigned long>(hr));
     throw std::runtime_error(op);
 }
 
-void CheckHR(HRESULT hr, const char* op)
+void CheckHR(HRESULT hr, const char* op)  // Fatal when the HRESULT failed.
 {
     if (FAILED(hr))
         Fatal(op, hr);
 }
 
-struct EventHandle {
+struct EventHandle {  // RAII event handle.
     HANDLE value = nullptr;
     ~EventHandle()
     {
@@ -113,7 +113,7 @@ struct EventHandle {
     EventHandle() = default;
 };
 
-std::string NarrowName(const wchar_t* wide)
+std::string NarrowName(const wchar_t* wide)  // Narrow a wide name, non-ASCII as '?'.
 {
     std::string out;
     for (const wchar_t* p = wide; *p != L'\0'; ++p)
@@ -122,7 +122,7 @@ std::string NarrowName(const wchar_t* wide)
 }
 
 // Bounded fence wait: never blocks forever.
-HRESULT WaitForValue(ID3D12Fence* fence, UINT64 value, HANDLE event, DWORD timeoutMs)
+HRESULT WaitForValue(ID3D12Fence* fence, UINT64 value, HANDLE event, DWORD timeoutMs)  // Bounded fence wait; device removal rejected first.
 {
     const UINT64 completed = fence->GetCompletedValue();
     if (completed == UINT64_MAX)
@@ -141,13 +141,13 @@ HRESULT WaitForValue(ID3D12Fence* fence, UINT64 value, HANDLE event, DWORD timeo
     return after >= value ? S_OK : E_FAIL;
 }
 
-struct InfoStats {
+struct InfoStats {  // Debug-layer warning/error counts of one drain.
     UINT warnings = 0;
     UINT errors = 0;
     bool lost = false;
 };
 
-InfoStats DrainInfo(ID3D12InfoQueue* queue)
+InfoStats DrainInfo(ID3D12InfoQueue* queue)  // Count stored debug-layer messages.
 {
     InfoStats stats{};
     const UINT64 count = queue->GetNumStoredMessagesAllowedByRetrievalFilter();
@@ -182,7 +182,7 @@ InfoStats DrainInfo(ID3D12InfoQueue* queue)
     return stats;
 }
 
-std::vector<std::uint8_t> ReadFile(const char* path, const char* label)
+std::vector<std::uint8_t> ReadFile(const char* path, const char* label)  // Read one shader file fully; failure is fatal.
 {
     FILE* f = nullptr;
     if (fopen_s(&f, path, "rb") != 0 || f == nullptr)
@@ -218,12 +218,12 @@ std::vector<std::uint8_t> ReadFile(const char* path, const char* label)
 // Independent named expectations for the flat permutation, taken from the
 // fxc disassembly (resource bindings + 464-byte cbuffer spanning offsets
 // 0..448): VS exposes only b0, PS exposes the same b0 plus t0/s0.
-std::vector<ShaderBinding> VsExpected()
+std::vector<ShaderBinding> VsExpected()  // Expected VS root bindings of the test shaders.
 {
     return { { "dynamic_transforms", D3D_SIT_CBUFFER, 0, 1, 0, 464 } };
 }
 
-std::vector<ShaderBinding> PsExpected()
+std::vector<ShaderBinding> PsExpected()  // Expected PS root bindings of the test shaders.
 {
     return {
         { "dynamic_transforms", D3D_SIT_CBUFFER, 0, 1, 0, 464 },
@@ -234,7 +234,7 @@ std::vector<ShaderBinding> PsExpected()
 
 // Reflection of the on-disk blobs must match the independent expectations
 // exactly, including the 464-byte shared cbuffer.
-void TestReflection(const std::vector<std::uint8_t>& vs, const std::vector<std::uint8_t>& ps)
+void TestReflection(const std::vector<std::uint8_t>& vs, const std::vector<std::uint8_t>& ps)  // Compare reflected bindings with the expectations.
 {
     ShaderInfo vsInfo{};
     EXPECT_HR(r5n::reflectShader(vs.data(), vs.size(), 1, vsInfo), S_OK, "reflect-vs");
@@ -256,7 +256,7 @@ void TestReflection(const std::vector<std::uint8_t>& vs, const std::vector<std::
 
 // Mutable semantic storage owned by the fixture: the cache key must copy the
 // strings, so flipping bytes here must flip hit/miss by content, not address.
-struct Fixture {
+struct Fixture {  // Shared device/heap/shader state for the pipeline tests.
     std::vector<std::uint8_t> vs;
     std::vector<std::uint8_t> ps;
     char semPos[16] = "POSITION";
@@ -267,7 +267,7 @@ struct Fixture {
     D3D12_INPUT_ELEMENT_DESC layout[5] = {};
 };
 
-void InitLayout(Fixture& fix)
+void InitLayout(Fixture& fix)  // Build the fixture's input layout.
 {
     // slot0 POSITION float3 @0, NORMAL/TANGENT/BINORMAL RGBA8_UNORM
     // @12/16/20, TEXCOORD R16G16_SINT @24 (stride 28), matching the flat VS
@@ -285,7 +285,7 @@ void InitLayout(Fixture& fix)
         D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA, 0 };
 }
 
-D3D12_GRAPHICS_PIPELINE_STATE_DESC BaseDesc(ID3D12RootSignature* root, const Fixture& fix,
+D3D12_GRAPHICS_PIPELINE_STATE_DESC BaseDesc(ID3D12RootSignature* root, const Fixture& fix,  // Base PSO desc the validation cases mutate.
     const void* vsPtr, SIZE_T vsLen, const void* psPtr, SIZE_T psLen)
 {
     D3D12_GRAPHICS_PIPELINE_STATE_DESC desc{};
@@ -346,7 +346,7 @@ Microsoft::WRL::ComPtr<ID3D12RootSignature> MakeForeignRoot(ID3D12Device* device
 
 // Invalid state inputs and unsupported fields: every one must fail before any
 // device work, store nothing and leave *borrowed null.
-void TestValidation(ID3D12Device* device, Fixture& fix, ID3D12RootSignature* root)
+void TestValidation(ID3D12Device* device, Fixture& fix, ID3D12RootSignature* root)  // PSO acceptance/rejection matrix over mutated descs.
 {
     PipelineCache cache;
     CheckHR(cache.init(device, 32), "val-init");
@@ -506,7 +506,7 @@ void TestValidation(ID3D12Device* device, Fixture& fix, ID3D12RootSignature* roo
 
 // Exact key compares: every supported field flips the entry, restoring it
 // hits again. Hit bindings are re-validated too.
-void TestKeys(Fixture& fix, PipelineCache& cache,
+void TestKeys(Fixture& fix, PipelineCache& cache,  // Pipeline-cache key equality and difference checks.
     ID3D12RootSignature* root, ID3D12PipelineState** basePso)
 {
     const std::vector<ShaderBinding> vsExp = VsExpected();
@@ -757,7 +757,7 @@ void TestKeys(Fixture& fix, PipelineCache& cache,
 }
 
 // A full cache reports E_OUTOFMEMORY with no eviction and keeps its entry.
-void TestCapacity(ID3D12Device* device, Fixture& fix, ID3D12RootSignature* root)
+void TestCapacity(ID3D12Device* device, Fixture& fix, ID3D12RootSignature* root)  // Pipeline-cache capacity and eviction checks.
 {
     // NOTE: `small` is a char macro from the RPC headers: never use it as an
     // identifier under <windows.h>.
@@ -798,7 +798,7 @@ inline constexpr UINT kSlots = 3;
 inline constexpr UINT64 kReadbackPitch = 256;
 inline constexpr UINT64 kReadbackBytes = kReadbackPitch * kRTSize;
 
-struct Vertex {
+struct Vertex {  // One test vertex (position plus payload).
     float px, py, pz;
     std::uint8_t n[4];
     std::uint8_t t[4];
@@ -807,7 +807,7 @@ struct Vertex {
 };
 static_assert(sizeof(Vertex) == 28, "flat vertex stride is 28 bytes");
 
-void FillConstants(float* rows /*29x4*/, float hx, float hy)
+void FillConstants(float* rows /*29x4*/, float hx, float hy)  // Fill the 29x4 constants block for one draw.
 {
     for (UINT i = 0; i < 29 * 4; ++i)
         rows[i] = 0.0f;
@@ -826,7 +826,7 @@ void FillConstants(float* rows /*29x4*/, float hx, float hy)
     rows[28 * 4 + 1] = hy;
 }
 
-struct SlotIO {
+struct SlotIO {  // Per-slot upload/readback buffers of one draw case.
     FrameArena arena;
     ComPtr<ID3D12CommandAllocator> alloc;
     ComPtr<ID3D12GraphicsCommandList> list;
@@ -855,7 +855,7 @@ ComPtr<ID3D12Resource> MakeReadback(ID3D12Device* device, const char* label)
     return rb;
 }
 
-void Barrier(ID3D12GraphicsCommandList* list, ID3D12Resource* res,
+void Barrier(ID3D12GraphicsCommandList* list, ID3D12Resource* res,  // Record one transition barrier on the list.
     D3D12_RESOURCE_STATES before, D3D12_RESOURCE_STATES after)
 {
     D3D12_RESOURCE_BARRIER b{};
@@ -869,7 +869,7 @@ void Barrier(ID3D12GraphicsCommandList* list, ID3D12Resource* res,
 
 // Reads every 4x4 pixel from a readback buffer and compares against RGBA8
 // `want`. Returns false on any mismatch.
-bool CheckPixels(ID3D12Resource* rb, const std::uint8_t want[4], const char* label)
+bool CheckPixels(ID3D12Resource* rb, const std::uint8_t want[4], const char* label)  // Read back and compare one pixel with the expectation.
 {
     void* mapped = nullptr;
     const D3D12_RANGE read{ 0, kReadbackBytes };
@@ -901,7 +901,7 @@ bool CheckPixels(ID3D12Resource* rb, const std::uint8_t want[4], const char* lab
     return ok;
 }
 
-void RunDraws(ID3D12Device* device, ID3D12PipelineState* pso, ID3D12RootSignature* root)
+void RunDraws(ID3D12Device* device, ID3D12PipelineState* pso, ID3D12RootSignature* root)  // Execute the draw cases and verify their pixels.
 {
     D3D12_COMMAND_QUEUE_DESC queueDesc{};
     queueDesc.Type = D3D12_COMMAND_LIST_TYPE_DIRECT;
@@ -1269,7 +1269,7 @@ void RunDraws(ID3D12Device* device, ID3D12PipelineState* pso, ID3D12RootSignatur
 
 // After GPU idle: reset() zeroes size/hits, keeps the root, and the cache
 // accepts a fresh miss for the same key.
-void TestReset(PipelineCache& cache, Fixture& fix, ID3D12RootSignature* root,
+void TestReset(PipelineCache& cache, Fixture& fix, ID3D12RootSignature* root,  // Cache reset behaviour across frames.
     const std::vector<ShaderBinding>& vsExp, const std::vector<ShaderBinding>& psExp)
 {
     ID3D12RootSignature* kept = cache.root();
@@ -1289,7 +1289,7 @@ void TestReset(PipelineCache& cache, Fixture& fix, ID3D12RootSignature* root,
     EXPECT(cache.size() == 1, "reset-size-one");
 }
 
-int Run(const std::vector<std::uint8_t>& vs, const std::vector<std::uint8_t>& ps)
+int Run(const std::vector<std::uint8_t>& vs, const std::vector<std::uint8_t>& ps)  // Run reflection, validation, key, capacity and draw tests.
 {
     ComPtr<ID3D12Debug> debug;
     if (FAILED(D3D12GetDebugInterface(IID_PPV_ARGS(&debug))) || !debug)
@@ -1367,7 +1367,7 @@ int Run(const std::vector<std::uint8_t>& vs, const std::vector<std::uint8_t>& ps
 
 } // namespace
 
-int main(int argc, char** argv)
+int main(int argc, char** argv)  // Run the pipeline tests; exit 0 pass, 1 fail, 2 usage/IO.
 {
     if (argc != 3)
     {

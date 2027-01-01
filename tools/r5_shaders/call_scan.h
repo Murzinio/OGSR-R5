@@ -2,7 +2,6 @@
 // Finds the uses of a function in C++ source text: comments, strings and character literals are left
 // out, so a call with spaces, a line break or a comment before its bracket is found like any other.
 // Standard library only; tests/test_call_scan.cpp.
-// Author: Claude Opus 5.6 (claude-opus-5-6).
 
 #include <cstddef>
 #include <string>
@@ -11,6 +10,7 @@
 
 namespace call_scan
 {
+// True for identifier characters (letters and underscore).
 inline bool identifier(char c)
 {
     return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_';

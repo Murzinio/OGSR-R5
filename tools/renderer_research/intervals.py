@@ -6,9 +6,11 @@ from pathlib import Path
 from statistics import mean, median
 
 
+# Partition one manifest's PiP GPU zones by segment boundaries; print means/medians.
 def summarize(path):
     meta = json.loads(path.read_text(encoding="utf-8-sig"))
 
+    # Lines of one manifest-referenced export, preferring the sibling copy.
     def read(key):
         raw = meta[key]
         local = path.parent / raw.replace("\\", "/").split("/")[-1]

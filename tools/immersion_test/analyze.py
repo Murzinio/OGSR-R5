@@ -1,14 +1,21 @@
+# Build HTML replay-comparison reports (injected-input, camera and zoom plots,
+# marker frame strips, side-by-side video) from immersion replay captures;
+# a suite folder links one report per scenario. Callers: selftest/generate.py
+# makes the synthetic captures, selftest/test_analyze.py checks this module.
 import argparse, csv, html, json, os, re, subprocess, sys
 from pathlib import Path
 from urllib.parse import quote
 
+# Run one ffmpeg command, failing on a nonzero exit.
 def run(args):
     subprocess.run(args, check=True, stdout=subprocess.DEVNULL)
 
+# Float value of one CSV field, or None when absent or unparseable.
 def number(row, key):
     try: return float(row[key])
     except (ValueError, KeyError, TypeError): return None
 
+# Load one capture: replay rows, flash frame (two adjacent YAVG>=230 frames) and markers.
 def load(path):
     path = Path(path)
     files = [p for p in path.glob('*.csv') if not p.name.lower().endswith(('.route.csv', '.timing.csv'))]
@@ -34,15 +41,20 @@ def load(path):
     flash = frames[flash_index][0]
     return {'path':path,'rows':rows,'label':str(meta.get('label',path.name)),'flash':flash,'flash_index':flash_index,'last_frame':frames[-1][0],'markers':[(r['marker'],float(r['t_ms'])) for r in rows if r.get('marker') and r['marker'] != 'flash']}
 
+# HTML-escape one report value.
 def esc(s): return html.escape(str(s))
+# Escape one value for an ffmpeg drawtext filter argument.
 def fftext(s): return s.replace('\\','\\\\').replace(':','\\:').replace("'", "\\'").replace('%','\\%')
 
+# One SVG plot section (input, camera or zoom) for the compared runs.
 def plot(runs, keys, title):
     width,height=1000,220; left,right,top,bottom=65,15,25,30
     end=max(float(x['rows'][-1]['t_ms']) for x in runs) or 1
     vals=[abs(v) for x in runs for row in x['rows'] for key in keys if (v:=number(row,key)) is not None]
     scale=max(vals, default=0) or 1
+    # X pixel of one time value in the plot.
     def px(t): return left+(width-left-right)*t/end
+    # Y pixel of one signed value in the plot (zero centred).
     def py(v): return top+(height-top-bottom)*(1-v/scale)/2
     out=[f'<svg viewBox="0 0 {width} {height}" role="img" aria-label="{esc(title)}"><rect class="plotbg" width="{width}" height="{height}"/>']
     out.append(f'<path d="M {left} {py(0)} H {width-right}" stroke="#888"/>')
@@ -111,6 +123,7 @@ def scenario_dirs(path):
     if (path/'video.mp4').exists() or not path.is_dir(): return {}
     return {d.name:d for d in sorted(path.iterdir()) if (d/'video.mp4').exists()}
 
+# CLI: compare one pair or two suites of captures; write reports and index.
 def main():
     parser = argparse.ArgumentParser(description='Compare replay captures or suites of matching scenario folders.')
     parser.add_argument('a')
