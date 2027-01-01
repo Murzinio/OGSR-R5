@@ -36,7 +36,7 @@ The scheduler is engine code, so the fix also gets a row in [DIFFERENCES_FROM_OG
 |---|---|---|---|
 | Rigid meshes stay in graphics memory instead of two uploads per frame (3) | no | gets it | can copy: its uploads are its own, one per draw and frame |
 | Blur only when something reads it, sun shaft targets in 8 bits, exposure in two draws (23) | no: its shaft targets have 8 bits and its exposure samples down in small draws. It blurs every frame too | gets it | no: its blur feeds the bloom, its shaft targets have 8 bits, its exposure works as in R4 |
-| Motion of grass and trees written in the G-buffer pass (24) | no: does it already | gets it | no: does it already |
+| Motion of grass and trees written in the G-buffer pass (24) | no: does it already | gets it | to check: it writes the motion of rigid objects in the first draw; no motion code found in its grass and static passes |
 | Forward drawing and distortion without full-screen copies (25, 28) | no | gets it | to check |
 | Opaque surfaces with a shader of their own (26, built with the draw setup) | no: has it | gets it | to check: its shaders are its own |
 | Lamp shadow maps: clear depth and stencil together (27); animated models and grass meshes in graphics memory (29) | no | gets it | can copy the idea |
@@ -56,7 +56,7 @@ For the Vulkan lead, found by reading the source on 1 January 2027, not measured
 | Skinned and hand meshes are hashed about seven times per view, DX12 checks them once | the cache is off for Vulkan: `Include/level_mesh_check.h:80` | Allow the cache for meshes that can't change, the same decision as for rigid meshes | Its tests change a mesh in place on purpose and expect a failure |
 | Shadow model meshes are uploaded twice per frame, by the sun pass and by the lamp pass | `caster_recorder.cpp:303-330`, `sun_shadow.cpp:19`, `local_shadows.h:38` | One upload for both, or keep the meshes in graphics memory | The lifetime rules of both passes have to come together |
 
-One thing Vulkan does better: it writes motion vectors in the same draw as the G-buffer, while DX12 draws moving objects a second time.
+One thing Vulkan does better: it writes the motion of rigid objects in the same draw as the G-buffer (`world.cpp:1689-1697`), while DX12 draws them a second time.
 
 ## Found, but not fixable in the game
 

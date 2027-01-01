@@ -119,7 +119,7 @@ The Tech Lead read the DX12 report and the study of *GPU Zen 2* in full on 1 Jan
 
 | No. | Candidate | What is known | Keep it if |
 |---|---|---|---|
-| 24 | Write the motion of grass and moving trees in the G-buffer pass | They are drawn a second time for it (`Layers/xrRenderDX10/r5_native_live.h:2131`, `:4985`). R4 and Vulkan write motion in the first draw. 0.15 to 0.2 ms | `-r5_diag -wmomit` against `-r5_diag` first shows the most it can save, without a build |
+| 24 | Write the motion of grass and moving trees in the G-buffer pass | They are drawn a second time for it (`Layers/xrRenderDX10/r5_native_live.h:2131`, `:4985`). R4 writes motion in the first draw. 0.15 to 0.2 ms | `-r5_diag -wmomit` against `-r5_diag` first shows the most it can save, without a build |
 | 25 | Forward drawing without two full-screen copies | The picture is copied and converted before glass and particles and again after them (`r5_native_particles.h:1003-1083`). 0.1 to 0.2 ms | A timer around the conversions shows more than 0.1 ms |
 | 26 | Opaque surfaces with a shader of their own | They share the shader of cut-out surfaces, which can delay depth writes (`Include/level_surface_shader.h:697`); four textures are always sampled. 0 to 0.25 ms. Given to task I | `gbuffer_static` falls |
 | 27 | Lamp shadow maps: clear depth and stencil together | 41 maps of 1536 x 1536 are cleared whole, depth only (`r5_native_shadow_pass.h:373`) | `lamp_shadows` falls |
