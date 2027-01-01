@@ -1,4 +1,5 @@
 #pragma once
+// R5 DX12 and R5 Vulkan versions combined by Claude Sonnet 5.6 (claude-sonnet-5-6).
 // Portable flat UI display pass. Self-contained C++ standard
 // library only: no D3D/DXGI/engine types, no Windows dependency, no path
 // strings and no GPU handles appear in any portable type here. This header
@@ -77,6 +78,10 @@
 #include <vector>
 
 namespace level_ui {
+
+// Cached UI textures (CPU and GPU). Plain OGSR ships 506 UI/map textures, 471 MiB decoded.
+inline constexpr uint32_t kMaxCachedTextures = 1024;
+inline constexpr uint64_t kMaxCachedTextureBytes = 768ull << 20;
 
 enum class Role : uint32_t { Artwork=1, Glyph=2, Inverse=3, Reticle=4, Movie=5, TintedGlyph=6 };
 struct Vertex { float x{},y{}; uint32_t color{}; float u{},v{}; }; // 20-byte raw TL args, packed 0xAARRGGBB. z,w set in VS

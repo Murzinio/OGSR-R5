@@ -45,7 +45,7 @@ inline constexpr uint32_t unused = 0xffffffffu;
 // unless Classic/Steep), parallaxHeight the real ps_r2_df_parallax_h on
 // Classic only (exactly 0 elsewhere) and pom the real ps_ssfx_pom xyzw on
 // Steep only (all exactly 0 elsewhere).
-struct Binding { Mode mode{}; uint32_t images[4]{unused, unused, unused, unused}; float scale = 1.f; float dry = 0.f; float wet = 0.f; uint32_t foliageNormal = unused; uint32_t detailImage = unused; uint32_t detailCorrection = unused; float flatDetailScale = 0.f; Parallax parallax = Parallax::None; uint32_t heightImage = unused; float parallaxHeight = 0.f; float pom[4]{}; };
+struct Binding { Mode mode{}; uint32_t images[4]{unused, unused, unused, unused}; float scale = 1.f; float dry = 0.f; float wet = 0.f; uint32_t foliageNormal = unused; uint32_t detailImage = unused; uint32_t detailCorrection = unused; float flatDetailScale = 0.f; Parallax parallax = Parallax::None; uint32_t heightImage = unused; float parallaxHeight = 0.f; float pom[4]{}; uint32_t puddleMask = unused; };
 
 // Exact static PS combinations produced by uber_deffer.cpp and the two
 // terrain passes. Keep mode and height selection together. The non-lightmapped
@@ -283,6 +283,10 @@ inline Parallax parallaxFor(std::string_view ps) {
 
 // Also validates all surface and detail fields. A parallax binding requires
 // a real height image and the class-specific live parameters.
+// M4 A6: native-only takes the console's whole POM range; R4 and hybrid keep
+// the earlier lower bounds. The renderer sets this once at create.
+inline bool nativeRanges = false;
+
 inline bool validateParallax(const Binding& binding, std::size_t imageCount) {
     if (!validateDetail(binding, imageCount))
         return false;
@@ -309,10 +313,11 @@ inline bool validateParallax(const Binding& binding, std::size_t imageCount) {
         }
         if (binding.parallaxHeight != 0.f)
             return false;
-        if (!std::isfinite(binding.pom[0]) || binding.pom[0] < 1.f ||
+        if (!std::isfinite(binding.pom[0]) || binding.pom[0] < (nativeRanges ? 0.f : 1.f) ||
             binding.pom[0] > 36.f)
             return false;
-        if (!std::isfinite(binding.pom[1]) || !(binding.pom[1] > 0.f) ||
+        if (!std::isfinite(binding.pom[1]) || binding.pom[1] < 0.f ||
+            (!nativeRanges && binding.pom[1] == 0.f) ||
             binding.pom[1] > 60.f)
             return false;
         if (!std::isfinite(binding.pom[2]) || binding.pom[2] < 0.f ||
@@ -326,6 +331,23 @@ inline bool validateParallax(const Binding& binding, std::size_t imageCount) {
     default:
         return false;
     }
+}
+
+// r_alphatest_threshold as native reads it: inside [0, 1], so a value just past
+// either end does not stop the scene. A non-finite value stays and fails.
+inline float alphaRef(float threshold) noexcept {
+    if (!nativeRanges)
+        return threshold; // hybrid keeps the raw value, which its validators refuse
+    if (!std::isfinite(threshold))
+        return threshold;
+    return threshold < 0.f ? 0.f : (threshold > 1.f ? 1.f : threshold);
+}
+
+// The sun's specular word where native tests whether the sun is active. An
+// all-zero ssfx_gloss_minmax (or a black sun under method 0) would switch the
+// sun pass off and stop the native frame; a value just past eps keeps it.
+inline float nativeSunSpec(float spec, float eps) noexcept {
+    return spec > eps ? spec : eps * 2.f;
 }
 
 } // namespace level_gloss

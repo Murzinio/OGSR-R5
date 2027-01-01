@@ -2335,9 +2335,9 @@ inline const Frame* Storage::pack(const Input& input, std::string& error)
                 return fail("particle_state_unset");
             if (d.state & 8u)
             {
-                if (!v.particles.hudViewProjection)
+                if (!v.particles.vkHudViewProjection)
                     return fail("particle_hud_matrix_unset");
-                m_hudViewProjection = *v.particles.hudViewProjection;
+                m_hudViewProjection = *v.particles.vkHudViewProjection;
                 m_blended.hudViewProjection = m_hudViewProjection.data();
             }
             m_particles.push_back({d.vertices.data(), static_cast<uint32_t>(d.vertices.size()), image(d.image),

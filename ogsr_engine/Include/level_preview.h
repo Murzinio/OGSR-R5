@@ -2,6 +2,7 @@
 // which failures may be omitted, when the last unbound draw may be discarded, and bounded
 // reporting of repeated signatures.
 #pragma once
+// R5 DX12 and R5 Vulkan versions combined by Claude Sonnet 5.6 (claude-sonnet-5-6).
 #include <cstddef>
 #include <cstdint>
 #include <initializer_list>
@@ -72,6 +73,17 @@ constexpr bool optionalParticleDistortion(bool distortion, std::string_view shad
         textures.find(',') == std::string_view::npos && stages == 1 && slot == 0 && !bound;
 }
 
+// First-person pairs M3 added to equipmentShaderIssue(); hybrid keeps M1's refusal.
+constexpr const char* equipmentAddedInM3(std::string_view ps, bool rigid, unsigned influences) noexcept
+{
+    if (ps == "particle_hard" || ps == "particle_alphaonly" ||
+        ps == "models_compscreen" || ps == "deffer_base_hud_flat" || ps == "deffer_base_hud_aref_flat" || ps == "deffer_base_hud_aref_bump-hq")
+        return "equipment_ps_unsupported";
+    if (ps == "deffer_base_hud_bump-hq" && !rigid && influences != 1u)
+        return "equipment_influences_unsupported";
+    return nullptr;
+}
+
 // The particle stream and the Vulkan frame format carry no address mode, so a
 // sprite whose blender asks for clamped addressing is drawn with wrap. 3 is
 // D3D11_TEXTURE_ADDRESS_CLAMP.
@@ -87,21 +99,29 @@ constexpr const char* equipmentShaderIssue(std::string_view vs, std::string_view
 {
     // OGSR uses ordinary model materials in the first-person viewport.
     // The suffix is the actual skin layout, with zero reserved for rigid.
+    if (vkHud && (ps == "particle_hard" || ps == "particle_alphaonly" || ps == "models_compscreen" ||
+                     ps == "deffer_base_hud_aref_bump-hq"))
+        return "equipment_ps_unsupported";
     std::string_view prefix;
-    if (ps == "deffer_base_hud_bump-hq")
+    if (ps == "particle_hard" || ps == "particle_alphaonly")
+    {
+        if (rigid || influences != (ps == "particle_hard" ? 1u : 2u))
+            return "equipment_influences_unsupported";
+        prefix = "model_distort_";
+    }
+    else if (ps == "deffer_base_hud_bump-hq" || ps == "deffer_base_hud_aref_bump-hq")
         prefix = "deffer_model_hud_bump-hq_";
+    else if (ps == "deffer_base_hud_flat" || ps == "deffer_base_hud_aref_flat")
+        prefix = "deffer_model_hud_flat_";
     else if (ps == "deffer_base_bump-hq")
         prefix = "deffer_model_bump-hq_";
-    else if (ps == "deffer_base_flat" || (vkHud && ps == "deffer_base_aref_flat"))
+    else if (ps == "deffer_base_flat" || (!vkHud && ps == "models_compscreen") || (vkHud && ps == "deffer_base_aref_flat"))
         prefix = "deffer_model_flat_"; // aref: the held artefact's glow parts, prefetch list
-    else if (vkHud && (ps == "deffer_base_hud_flat" || ps == "deffer_base_hud_aref_flat"))
-        prefix = "deffer_model_hud_flat_";
     else
         return "equipment_ps_unsupported";
-    // HUD materials take one influence; the Vulkan route also takes two.
+    // The Vulkan route caps HUD materials at two influences.
     const bool hudMaterial = ps.starts_with("deffer_base_hud_");
-    if (!rigid && (influences == 0 || influences > 4 ||
-        (hudMaterial && influences > (vkHud ? 2u : 1u))))
+    if (!rigid && (influences == 0 || influences > 4 || (vkHud && hudMaterial && influences > 2u)))
         return "equipment_influences_unsupported";
     if (vs.size() != prefix.size() + 1 || !vs.starts_with(prefix) ||
         vs.back() != static_cast<char>('0' + (rigid ? 0u : influences)))
@@ -117,6 +137,13 @@ struct Reports {
     // One signature slot: rolling key and hit count.
     struct Bucket { std::uint32_t key = 0, count = 0; };
     Bucket buckets[256]{};
+
+    // Clears every bucket, restarting the reporting cadence.
+    void reset() noexcept
+    {
+        for (auto& bucket : buckets)
+            bucket = {};
+    }
 
     // Records one signature; returns nonzero on a power-of-two hit so the caller logs then.
     std::uint32_t sample(std::string_view family, std::string_view reason,

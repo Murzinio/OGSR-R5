@@ -1,4 +1,7 @@
 #pragma once
+// R5 DX12 and R5 Vulkan versions combined by Claude Sonnet 5.6 (claude-sonnet-5-6).
+
+#include "level_peaks.h"
 // Portable shadow caster stream. Standalone standard C++20 header
 // (C++ standard library + level_catalog.h only): no D3D/DXGI/Vulkan/engine
 // types appear here and neither level_view.h nor level_live.h is included by
@@ -44,8 +47,9 @@
 // level_shadow_model::validateDraw against the cascade transform and model
 // ordinals continuing exactly over [statics + treeBatches, submitted) with
 // no gaps or duplicates (a nonzero pending count with no stored models
-// never validates). No per-draw long catalog scans, no allocation in
-// validation, and no exceptions.
+// never validates). No per-draw long catalog scans and no exceptions out of
+// validation. The only allocation is remembering a new mesh's index window
+// (level_mesh_check.h); if that fails, the window is scanned instead.
 //
 // validatePublished() checks the same words over an immutable live stream:
 // identical static/tree/wind/transform/ordinal rules, but model draws run
@@ -104,6 +108,7 @@ struct Static {
     uint32_t image = UINT32_MAX;
     float alphaRef = 0;
     uint32_t uvOffset = 0;
+    bool lowered = false; // terrain_high caster: R4 shadow_direct_terrain draws it 0.1 lower
 };
 
 // Tree depth family: trunk, still, or alpha-tested branch.
@@ -129,6 +134,9 @@ struct Wind {
     float velocity = 0;
     float anim[3]{};
     float setup[4]{};
+    // The level has no branch wind shader, so there is no waves image and
+    // nothing may sample one. The words above stay real: trunks move by them.
+    bool none = false;
 };
 
 // One shadow cascade: draws, wind, transforms and sizes.
@@ -149,6 +157,9 @@ struct Stream {
     Cascade cascades[3]{};
     Wind wind{};
     SunSizes sizes{};
+    // Set by the native-only producer: a cascade with no static caster is then
+    // a cleared map. Hybrid keeps requiring one.
+    bool emptyCascades = false;
     // r_smap_2side as R4 draws the cascades; unset until the collector reads it.
     std::optional<bool> twoSided{};
 };
@@ -533,7 +544,7 @@ inline bool selectTree(const level_catalog::Catalog& cat, uint32_t visual, int32
 
 // True for a stream that needs no waves image.
 inline bool isDefaultWind(const Wind& w) noexcept {
-    if (w.image != UINT32_MAX || w.direction != 0.f || w.velocity != 0.f)
+    if (w.none || w.image != UINT32_MAX || w.direction != 0.f || w.velocity != 0.f)
         return false;
     for (float a : w.anim) {
         if (a != 0.f)
@@ -546,9 +557,11 @@ inline bool isDefaultWind(const Wind& w) noexcept {
     return true;
 }
 
-// The waves image is in range and the wind table is finite.
+// A real waves image, or a level that needs none (no image, none set). An
+// unset image without none is a missing wind and fails.
 inline bool validWind(const Wind& w, uint32_t imageCount) noexcept {
-    if (w.image >= imageCount || !std::isfinite(w.direction) || !std::isfinite(w.velocity))
+    if ((w.none ? w.image != UINT32_MAX : w.image >= imageCount) || !std::isfinite(w.direction) ||
+        !std::isfinite(w.velocity))
         return false;
     for (float a : w.anim) {
         if (!std::isfinite(a))
@@ -564,9 +577,7 @@ inline bool validWind(const Wind& w, uint32_t imageCount) noexcept {
 // Draw-graph check shared by the sun cascade validator below and by
 // independent local-light graphs: every per-cascade rule from after the
 // orthographic validTransform fit through the model ordinal/validateDraw
-// gate holds, except the sun-only requirement of at least one static per
-// cascade, which stays at the validate()/validatePublished() call site.
-// Unlike the sun path this permits an empty graph (all counts zero),
+// gate holds. It permits an empty graph (all counts zero),
 // trees-only, models-only, or a full mixed dense set, and it never checks
 // the orthographic projection: only cat.ready and a finite (not
 // necessarily orthographic) transform are required.
@@ -584,6 +595,7 @@ inline bool validateDraws(const Cascade& c, const level_catalog::Catalog& cat, u
         return false;
     const uint64_t submitted =
         static_cast<uint64_t>(c.statics.size()) + c.treeBatches + c.dynamic;
+    level_peaks::note(level_peaks::List::shadow_cascade, static_cast<size_t>(submitted), kMaxDrawsPerCascade);
     if (submitted > kMaxDrawsPerCascade)
         return false;
     const uint64_t ordinalCeiling = static_cast<uint64_t>(c.statics.size()) + c.treeBatches;
@@ -668,14 +680,25 @@ inline bool validateDraws(const Cascade& c, const level_catalog::Catalog& cat, u
     return true;
 }
 
+// A branch crown samples the waves image; a level with none cannot draw one.
+// Every consumer of the sun's wind asks: cascades, local lights and wet.
+inline bool branchWithoutWind(const Cascade& c, const Wind& wind) noexcept {
+    if (!wind.none)
+        return false;
+    for (const Tree& t : c.trees) {
+        if (t.kind == TreeMode::Branch)
+            return true;
+    }
+    return false;
+}
+
 namespace detail {
 
 // Full stream check shared by validate() and validatePublished(): every
 // rule in the header contract above holds on both paths; only the per-draw
 // model inspection depth differs (inspectModels selects the validateDraw
 // path, true rehashing the whole immutable mesh and alpha chain). Each
-// cascade keeps the sun-only orthographic fit and at-least-one-static
-// rules here, then delegates the draw graph to validateDraws().
+// cascade keeps the sun-only orthographic fit here, then delegates the draw graph to validateDraws().
 inline bool validateStream(const Stream& s, const level_catalog::Catalog& cat, uint32_t imageCount,
                            bool inspectModels) noexcept {
     if (!s.sizes.valid())
@@ -700,10 +723,11 @@ inline bool validateStream(const Stream& s, const level_catalog::Catalog& cat, u
         const Cascade& c = s.cascades[ci];
         if (!detail::validTransform(c.transform, kCascadeSpans[ci]))
             return false;
-        // Sun-only rule: every cascade carries at least one static draw.
-        // Local-light graphs checked through validateDraws() may be empty,
-        // trees-only or models-only.
-        if (c.statics.empty())
+        // A cascade with no caster is a cleared map, as R4 draws it (native-only).
+        if (c.statics.empty() && !s.emptyCascades)
+            return false;
+        // A branch crown samples the waves image.
+        if (branchWithoutWind(c, s.wind))
             return false;
         if (!validateDraws(c, cat, imageCount, inspectModels))
             return false;

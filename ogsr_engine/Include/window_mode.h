@@ -1,4 +1,5 @@
 #pragma once
+#include "r5_diag_gate.h"
 
 // Opt-in background test-window mode. Default is off and preserves the
 // engine's normal foreground/input behavior. Exact, case-sensitive tokens:
@@ -22,7 +23,7 @@ inline bool background()
 {
     static const bool enabled = [] {
         int argc = 0;
-        LPWSTR* const argv = CommandLineToArgvW(GetCommandLineW(), &argc);
+        LPWSTR* const argv = r5_diag_gate::argv(&argc);
         if (!argv)
             return false;
         bool found = false;
@@ -89,7 +90,7 @@ inline const Position& position()
         if (!background())
             return out;
         int argc = 0;
-        LPWSTR* const argv = CommandLineToArgvW(GetCommandLineW(), &argc);
+        LPWSTR* const argv = r5_diag_gate::argv(&argc);
         if (argv)
         {
             for (int i = 1; i < argc; ++i)
@@ -108,7 +109,7 @@ inline const Position& position()
             return out;
 
         wchar_t text[64]{};
-        const DWORD length = GetEnvironmentVariableW(L"R5_WINDOW_POS", text, _countof(text));
+        const DWORD length = r5_diag_gate::envW(L"R5_WINDOW_POS", text, _countof(text));
         if (length > 0)
         {
             out.requested = true;

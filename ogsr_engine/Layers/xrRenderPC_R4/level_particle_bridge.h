@@ -350,9 +350,9 @@ inline void considerParticle(
     draw.image = image;
     draw.state = level_particles::drawState(effect->m_Def->m_Flags.is(PS::CPEDef::dfCulling),
         effect->m_Def->m_Flags.is(PS::CPEDef::dfCullCCW), clampedSprite(*pass), effect->GetHudMode());
-    if (effect->GetHudMode() && !stream.hudViewProjection)
+    if (effect->GetHudMode() && !stream.vkHudViewProjection)
     {
-        auto& matrix = stream.hudViewProjection.emplace();
+        auto& matrix = stream.vkHudViewProjection.emplace();
         std::memcpy(matrix.data(), &Device.mFullTransform_hud2, sizeof(float) * 16);
     }
     draw.vertices.resize(source.size());

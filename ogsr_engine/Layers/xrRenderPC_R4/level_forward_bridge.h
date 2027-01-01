@@ -369,7 +369,8 @@ inline void considerItem(level_forward::Stream& stream, const SPass* pass, const
         return;
     }
     level_forward::Kind kind{};
-    if (!passKind(vs->cName.c_str(), ps->cName.c_str(), kind))
+    // Qualified: the shared level_forward.h now has its own passKind (Claude Sonnet 5.6, claude-sonnet-5-6).
+    if (!level_forward_bridge::passKind(vs->cName.c_str(), ps->cName.c_str(), kind))
     {
         level_preview::unsupported(level_preview::Issue::Shader, "forward", "forward_pass_shader_pair_unsupported", failRow, vs->cName.c_str(), ps->cName.c_str());
         return;

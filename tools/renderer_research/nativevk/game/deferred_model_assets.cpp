@@ -290,7 +290,8 @@ struct DeferredModelAssets::State
     // Flat open-addressing index tables pre-allocated in the constructor so
     // post-record publish is noexcept and never allocates or copies strings.
     static constexpr uint32_t kInvalidIndex = UINT32_MAX;
-    static constexpr size_t kImageMapSlots = 2048;    // >= 4 * maxImages (512)
+    // Four slots per image of the shared limit (Claude Sonnet 5.6, claude-sonnet-5-6).
+    static constexpr size_t kImageMapSlots = 8192;     // >= 4 * maxImages (2048)
     static constexpr size_t kGeometryMapSlots = 16384; // >= 4 * maxGeometries (4096)
 
     // Hashes image names for the resident-name index. Lookups still compare the name.

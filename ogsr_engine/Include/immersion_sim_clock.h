@@ -1,4 +1,5 @@
 #pragma once
+// R5 DX12 and R5 Vulkan versions combined by Claude Sonnet 5.6 (claude-sonnet-5-6).
 
 // Pure logic (std only, no engine, no graphics API) for the opt-in fixed simulation clock of
 // ImmersionReplay (launch flag -immersion_sim). The engine applies it to Device.dwTimeGlobal,
@@ -9,7 +10,10 @@
 #include <cmath>
 #include <cstdint>
 #include <limits>
+#include <optional>
+#include <sstream>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace immersion_sim
@@ -35,6 +39,89 @@ constexpr std::uint32_t ReferenceVisionSeed = Seed ^ 0x715E0000u;      // feel_v
 constexpr std::uint32_t ReferenceQuickStepSeed = Seed ^ 0x71E50000u; // ODE SOR constraint-shuffle order
 constexpr std::uint32_t ReferenceOsTimeBase = 1700000000u;        // os.time() = base + simulated seconds
 constexpr std::uint32_t ReferenceAlifeObjectBudget = 512u;       // objects per ALife level-registry pass
+
+// M4 B10: reference rain draws from its own stream, so the number of values it takes (and the
+// thread that runs it, r_mt_rain) never moves the game's generator.
+constexpr std::uint32_t ReferenceRainSeed = Seed ^ 0x4A110000u;
+
+// Puts `own` in place of the calling thread's generator for one scope and puts both back on every
+// exit; `own` keeps the advanced state. The caller serialises access to `own`.
+template <class Generator>
+class StreamExchange
+{
+public:
+    StreamExchange(Generator& own, Generator& thread) : m_own(own), m_thread(thread) { std::swap(m_own, m_thread); }
+    ~StreamExchange() { std::swap(m_own, m_thread); }
+    StreamExchange(const StreamExchange&) = delete;
+    StreamExchange& operator=(const StreamExchange&) = delete;
+
+private:
+    Generator& m_own;
+    Generator& m_thread;
+};
+
+// The reference stream: built from the fixed seed on first use and again on every new generation.
+template <class Generator>
+struct ReferenceStream
+{
+    std::optional<Generator> stream;
+    std::uint32_t generation{std::numeric_limits<std::uint32_t>::max()};
+
+    bool Prepare(std::uint32_t wanted)
+    {
+        if (stream && generation == wanted)
+            return false;
+        generation = wanted;
+        stream.emplace(ReferenceRainSeed);
+        return true;
+    }
+};
+
+// What the renderer's once-per-device-frame guard did with one rain call.
+enum class RainCall : std::uint32_t
+{
+    none,
+    duplicate,
+    dry,
+    compute
+};
+
+// What the once-per-device-frame guard did with one rain call, by frame order and density.
+inline RainCall ClassifyRainCall(std::uint32_t& lastFrame, std::uint32_t frame, float density, float eps)
+{
+    if (lastFrame == frame)
+        return RainCall::duplicate;
+    lastFrame = frame;
+    return density < eps ? RainCall::dry : RainCall::compute;
+}
+
+// FNV-1a.
+struct Digest
+{
+    std::uint32_t value{2166136261u};
+    void add(const void* data, std::size_t size)
+    {
+        for (std::size_t i = 0; i < size; ++i)
+            value = (value ^ static_cast<const unsigned char*>(data)[i]) * 16777619u;
+    }
+    template <class T>
+    void add(const T& item)
+    {
+        add(&item, sizeof(item));
+    }
+};
+
+// Digest of a generator's whole state (its stream form), stable between runs of one build.
+template <class Generator>
+std::uint32_t StateDigest(const Generator& generator)
+{
+    std::ostringstream text;
+    text << generator;
+    const auto state = text.str();
+    Digest digest;
+    digest.add(state.data(), state.size());
+    return digest.value;
+}
 
 // True within one nanosecond of the fixed reference step (tolerance 1e-9).
 inline bool IsReferenceStep(double dtSec) { return std::fabs(dtSec - ReferenceDt) < 1e-9; }
