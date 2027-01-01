@@ -120,7 +120,7 @@ struct State
     uint32_t multi = 0;
     uint32_t other = 0;
     double hashMs = 0.0; // mesh hashing of the harvest, CSV only
-    uint64_t hashedBase = 0; // level_rigid::hashedBytes when the view began
+    uint64_t hashedBytes = 0; // mesh bytes hashed by the harvest and the checks here, CSV only
     level_rigid::History history;
     level_rigid::Stream stream;
 };
@@ -349,8 +349,7 @@ inline bool beginView(uint32_t dev, bool pip)
     }
     clearCounters(s);
     s.hashMs = 0.0;
-    level_rigid::countHashedBytes.store(r5_timing::csvOn(), std::memory_order_relaxed);
-    s.hashedBase = level_rigid::hashedBytes.load(std::memory_order_relaxed);
+    s.hashedBytes = 0;
     s.viewDev = dev;
     s.viewPip = pip;
     s.stream.active = true;
@@ -517,6 +516,7 @@ inline void consider(const Candidate& c)
         const long long start = r5_timing::ticks();
         draw.mesh = level_rigid::meshHash(draw);
         s.hashMs += r5_timing::elapsedMs(start);
+        s.hashedBytes += r5_csv::meshBytes(draw);
     }
     else
         draw.mesh = level_rigid::meshHash(draw);
@@ -677,6 +677,10 @@ inline bool prepare(level_view::View& view, uint32_t dev, bool pip)
             return false;
         }
     }
+    // The two checks and the history pass each hash every mesh of the stream once.
+    if (r5_timing::csvOn())
+        for (const level_rigid::Draw& draw : stream.draws)
+            s.hashedBytes += 3 * r5_csv::meshBytes(draw);
 
     // Accounting identity of consider(): every counted candidate is exactly
     // one selected, multi or other. A stream whose draw count disagrees with
@@ -701,10 +705,10 @@ inline bool prepare(level_view::View& view, uint32_t dev, bool pip)
     return true;
 }
 
-// Bytes hashed for the rigid meshes since the view began (CSV only).
-inline uint64_t hashedSinceBegin()
+// Mesh bytes hashed for the view up to its prepare (CSV only); the submit check is not in it.
+inline uint64_t hashedBytes()
 {
-    return level_rigid::hashedBytes.load(std::memory_order_relaxed) - state().hashedBase;
+    return state().hashedBytes;
 }
 
 // One pair of rows per accepted view, after its LEVELSKY row. The counts and

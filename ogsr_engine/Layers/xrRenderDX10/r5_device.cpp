@@ -1487,10 +1487,16 @@ HRESULT present(IDXGISwapChain3* swapchain, unsigned syncInterval,
         LevelLivePresent stale{};
         g.levelLive.takePresent(stale);
     }
+    // Every early return below leaves the timed frame unread; publish() after the signal keeps it.
+    struct TimedFrame
+    {
+        ~TimedFrame() { g.timers.abandon(); }
+    } timedFrameGuard;
     if (useNative)
     {
+        // A live frame's pass timers start as the first command of its first list.
         presentStep = "g.native.begin", hr = g.native.begin(g.fence.Get(), g.fenceEvent,
-            &nativeList, &nativeSlot, &nativeSerial);
+            &nativeList, &nativeSlot, &nativeSerial, useLive ? &openTimers : nullptr);
         if (FAILED(hr))
             return hr;
         presentStep = "g.levelDraw.collect", hr = g.levelDraw.collect(g.fence->GetCompletedValue());
@@ -1500,13 +1506,6 @@ HRESULT present(IDXGISwapChain3* swapchain, unsigned syncInterval,
             return hr;
         }
     }
-    // Every early return below leaves the timed frame unread; publish() after the signal keeps it.
-    struct TimedFrame
-    {
-        ~TimedFrame() { g.timers.abandon(); }
-    } timedFrameGuard;
-    if (useLive)
-        openTimers(nativeSlot, nativeList);
 
     // The single GPU wait on this path: only when THIS index's allocator
     // is still busy with a previous frame. Otherwise fire-and-forget.

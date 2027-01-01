@@ -20,7 +20,6 @@
 #include <d3dcompiler.h>
 #include <wrl/client.h>
 
-#include <algorithm>
 #include <array>
 #include <map>
 #include <cmath>
@@ -213,6 +212,11 @@ public:
         rejectGuard_ = "";
         rejectOrdinal_ = -1;
 
+        // The CSV times the parts of this submit on their own (docs/dx12/GPU_TIMERS.md). `checks` is
+        // the view checks: everything here but the rigid check, the model scan and the copy.
+        const unsigned csvView = view.pip ? 1u : 0u;
+        r5_timing::Part checks(r5_csv::Cpu::submit_view_checks, csvView);
+
         if (view.pipWind && (!view.pip || !view.deferred || !view.foliage || legacyN7Mode()))
             return reject("pip_wind_view");
         if ((view.mainWind || view.mainTreeAlphaRef) &&
@@ -231,13 +235,13 @@ public:
         }
         if (FAILED(hr))
             return reject("validate_view");
-        // The CSV times the parts of this submit on their own (docs/dx12/GPU_TIMERS.md).
-        const unsigned csvView = view.pip ? 1u : 0u;
+        checks.stop();
         {
             r5_timing::Part part(r5_csv::Cpu::submit_rigid_check, csvView);
             if (!level_rigid::validate(view.rigid))
                 return reject("rigid_validate");
         }
+        checks.resume();
         if (!level_skin::validate(view.skin))
             return reject("skin_validate");
         // Full hands check (reuses level_skin validation plus the
@@ -367,6 +371,7 @@ public:
             // Deferred animated models: exactly one binding per
             // animated draw, validated against the real row count without
             // rehash (hands bindings require hands=true, the rest false).
+            checks.stop();
             r5_timing::Part scan(r5_csv::Cpu::submit_model_scan, csvView);
             if (view.modelSurface.rigid.size() != view.rigid.draws.size() ||
                 view.modelSurface.skin.size() != view.skin.draws.size() ||
@@ -407,6 +412,7 @@ public:
                 }
             }
             scan.stop();
+            checks.resume();
         }
         else if (!view.staticMaterial.empty() || !view.staticGloss.empty() ||
             !view.modelSurface.rigid.empty() || !view.modelSurface.skin.empty() ||
@@ -487,13 +493,11 @@ public:
                 return reject("pair_local_generation");
             }
         }
+        checks.stop();
         try
         {
             r5_timing::Part part(r5_csv::Cpu::submit_copy, csvView);
             pending_.push_back(view);
-            part.stop();
-            if (r5_timing::csvOn())
-                countRigid(view, csvView);
         }
         catch (...)
         {
@@ -1837,25 +1841,6 @@ private:
         return level_equipment::validate(view);
     }
 
-    // The CSV's counts of the rigid stream a submit took: draws, meshes of different content and the
-    // mesh bytes the copy of the view holds.
-    static void countRigid(const level_view::View& view, unsigned index)
-    {
-        static std::vector<std::uint64_t> meshes; // render thread; keeps its capacity
-        meshes.clear();
-        std::uint64_t bytes = 0;
-        for (const level_rigid::Draw& draw : view.rigid.draws)
-        {
-            meshes.push_back(draw.mesh);
-            bytes += draw.vb.size() * sizeof(level_rigid::Vertex) + draw.ib.size() * sizeof(std::uint16_t);
-        }
-        std::sort(meshes.begin(), meshes.end());
-        const auto end = std::unique(meshes.begin(), meshes.end());
-        r5_timing::csvCount(index, r5_csv::Count::rigid_draws, view.rigid.draws.size());
-        r5_timing::csvCount(index, r5_csv::Count::rigid_meshes, static_cast<std::uint64_t>(end - meshes.begin()));
-        r5_timing::csvCount(index, r5_csv::Count::rigid_copied_bytes, bytes);
-    }
-
     // The CSV's counts of one recorded view. draws: the opaque draw items of its streams, not the
     // shadow, decal, particle or forward draws.
     static void countView(const level_view::View& view, unsigned index, UINT64 uploadBytes)
@@ -1868,7 +1853,8 @@ private:
         if (view.meadow.active)
             draws += view.meadow.batches.size();
         r5_timing::csvCount(index, r5_csv::Count::draws, draws);
-        r5_timing::csvCount(index, r5_csv::Count::lamps, view.lighting.lights.size());
+        r5_timing::csvCount(index, r5_csv::Count::lamps, view.lighting.lamps);
+        r5_timing::csvCount(index, r5_csv::Count::shadowed_lamps, view.lighting.shadowedLamps);
         r5_timing::csvCount(index, r5_csv::Count::shadow_faces, view.local.active ? view.local.volumes.size() : 0);
         r5_timing::csvCount(index, r5_csv::Count::upload_bytes, uploadBytes);
     }
@@ -2162,7 +2148,7 @@ private:
             }
 #endif
             if (activeTimers)
-                activeTimers->setView(static_cast<unsigned>(targetIndex));
+                activeTimers->setView(list, static_cast<unsigned>(targetIndex));
             const UINT64 viewStartBytes = counted && arena ? arena->usedBytes() : 0;
             failedCall_ = "recordView", hr = recordView(device, list, arena, view, slot, targetIndex, surface);
             if (FAILED(hr))
@@ -2172,7 +2158,7 @@ private:
         }
         // What follows the views is the main view's.
         if (activeTimers)
-            activeTimers->setView(0);
+            activeTimers->setView(list, 0);
         // The GPU time of one step of the post chain belongs to its pass.
         const auto timed = [list](r5_gpu::Pass id, auto&& record) {
             const PassScope pass(list, id);

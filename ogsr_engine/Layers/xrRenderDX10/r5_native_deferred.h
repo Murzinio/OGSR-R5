@@ -686,7 +686,7 @@ public:
             // only around PSAccum, exactly like the camera depth.
             // Pass times of the record, in its order; the cones, the sun volume and the emissive
             // draws take their part out of the lights.
-            PassScope stage(list, r5_gpu::Pass::lights);
+            PassScope stage(list, r5_gpu::Pass::lights, 0);
             D3D12_RESOURCE_BARRIER enter[8]{};
             enter[0] = detail::transition(
                 id, D3D12_RESOURCE_STATE_RENDER_TARGET,
@@ -782,6 +782,7 @@ public:
             {
                 if (batchDraw == nullptr)
                     return E_INVALIDARG;
+                stage.batch(k);
                 const D3D12_RESOURCE_BARRIER toWrite = detail::transition(localDepth,
                     D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_STATE_DEPTH_WRITE);
                 list->ResourceBarrier(1, &toWrite);
@@ -816,6 +817,7 @@ public:
                 }
             }
 
+            stage.batch(r5_gpu::kNoBatch); // what follows is `lights` of no batch
             // R4 accum_direct_volumetric: the far cascade is still readable here.
             if (sunPass_ != nullptr && sunTarget_ != nullptr && sunInputs_ != nullptr && shadow != nullptr)
             {

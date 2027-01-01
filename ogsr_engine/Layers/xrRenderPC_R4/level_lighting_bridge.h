@@ -116,8 +116,10 @@
 // GLM 5.3 Flash (Z.ai, T3 Code); N7 M4 fx arm by GLM 5.3 Flash (Z.ai,
 // T3 Code)
 
+#include "../../Include/r5_timing.h"
 #include "../../Include/vk_frame_log.h"
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -828,6 +830,10 @@ inline bool prepare(
         return false;
     }
     stream.lights.reserve(total);
+    // Frame CSV only: the source lamps of the rows, which total limits to kMaxLights.
+    static std::array<const void*, kMaxLights> lampRows, shadowedRows;
+    std::size_t lampCount = 0, shadowedCount = 0;
+    const bool countLamps = r5_timing::csvOn();
 
     // One candidate per package entry, exact R4 source formulae (accum_point
     // for Point, accum_spot for Spot/OmniFace). Fails closed on a null entry
@@ -900,6 +906,12 @@ inline bool prepare(
                 notDrawn("local_soft_shadow", "sun quality above low");
         }
         stream.lights.push_back(out);
+        if (countLamps && lampCount < lampRows.size())
+        {
+            lampRows[lampCount++] = L->sourceLamp();
+            if (shadow != 0u)
+                shadowedRows[shadowedCount++] = L->sourceLamp();
+        }
     };
 
     // v_shadowed first: all six OmniFace entries of a shadowed point light
@@ -961,6 +973,11 @@ inline bool prepare(
         return false;
     }
 
+    if (countLamps)
+    {
+        stream.lamps = static_cast<uint32_t>(r5_csv::distinct(lampRows.data(), lampCount));
+        stream.shadowedLamps = static_cast<uint32_t>(r5_csv::distinct(shadowedRows.data(), shadowedCount));
+    }
     level_recover::droppedLights().clear();
     view.lighting = std::move(stream);
     // N7 M1 deferred: only a real validated lighting-enabled view of the

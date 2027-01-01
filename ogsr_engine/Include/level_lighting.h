@@ -95,7 +95,7 @@ static_assert(offsetof(Light, range) == 56, "Light::range must sit at offset 56"
 static_assert(offsetof(Light, lod) == 60, "Light::lod must sit at offset 60");
 
 // One view lighting input for one level generation.
-struct Stream { bool active=false; uint32_t generation=0; float view[16]{}; float projection[16]{}; float ambient[4]{}; float environment[4]{}; float sunColor[4]{}; float sunDirection[4]{}; float fog[4]{}; float rain=0; float wetness=0; float fogDensity=0; uint32_t sunActive=0; std::vector<Light> lights; };
+struct Stream { bool active=false; uint32_t generation=0; float view[16]{}; float projection[16]{}; float ambient[4]{}; float environment[4]{}; float sunColor[4]{}; float sunDirection[4]{}; float fog[4]{}; float rain=0; float wetness=0; float fogDensity=0; uint32_t sunActive=0; std::vector<Light> lights; uint32_t lamps=0; uint32_t shadowedLamps=0; };
 
 namespace detail {
 

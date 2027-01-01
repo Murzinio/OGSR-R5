@@ -257,25 +257,29 @@ void countShader(bool found) noexcept
         ++shaderMissesInPlay;
 }
 
-void presented(unsigned deviceFrame, bool level, unsigned precache, unsigned timeGlobal) noexcept
+void csvPresent(unsigned deviceFrame, bool kept, unsigned timeGlobal) noexcept
+{
+    if (!csvOn())
+        return;
+    // The clock of QueryPerformanceCounter, so a script can match its own marks to the rows.
+    const double presentMs = msSince(0, now());
+    bool announce = false, full = false;
+    {
+        std::scoped_lock guard(csvLock);
+        r5_csv::Table& table = csvTable();
+        table.present(deviceFrame, presentMs, timeGlobal, kept);
+        announce = kept && !std::exchange(csvAnnounced, true);
+        full = table.dropped() && !std::exchange(csvFullLogged, true);
+    }
+    if (announce)
+        Msg("R5CSV on rows_limit=%zu", r5_csv::kRowLimit);
+    if (full)
+        Msg("R5CSV full rows_limit=%zu later frames are not kept", r5_csv::kRowLimit);
+}
+
+void presented(unsigned deviceFrame, bool level, unsigned precache) noexcept
 {
     const long long time = now();
-    if (csvOn())
-    {
-        bool announce = false, full = false;
-        {
-            std::scoped_lock guard(csvLock);
-            r5_csv::Table& table = csvTable();
-            // The clock of QueryPerformanceCounter, so a script can match its own marks to the rows.
-            table.present(deviceFrame, msSince(0, time), timeGlobal, level);
-            announce = !std::exchange(csvAnnounced, true);
-            full = table.dropped() && !std::exchange(csvFullLogged, true);
-        }
-        if (announce)
-            Msg("R5CSV on rows_limit=%zu", r5_csv::kRowLimit);
-        if (full)
-            Msg("R5CSV full rows_limit=%zu later frames are not kept", r5_csv::kRowLimit);
-    }
     char causes[900]{};
     char phases[1200]{};
     double gap = 0.0;

@@ -103,15 +103,20 @@ public:
         mark(list, current_->start());
         activeTimers = this;
     }
-    void setView(unsigned view) noexcept
+    void setView(ID3D12GraphicsCommandList* list, unsigned view)
     {
         if (current_)
-            current_->setView(view);
+            mark(list, current_->setView(view));
     }
-    void push(ID3D12GraphicsCommandList* list, r5_gpu::Pass pass)
+    void setBatch(ID3D12GraphicsCommandList* list, unsigned batch)
     {
         if (current_)
-            mark(list, current_->push(pass));
+            mark(list, current_->setBatch(batch));
+    }
+    void push(ID3D12GraphicsCommandList* list, r5_gpu::Pass pass, unsigned batch = r5_gpu::kNoBatch)
+    {
+        if (current_)
+            mark(list, current_->push(pass, batch));
     }
     void pop(ID3D12GraphicsCommandList* list)
     {
@@ -201,14 +206,22 @@ private:
 class PassScope
 {
 public:
-    PassScope(ID3D12GraphicsCommandList* list, r5_gpu::Pass pass) : list_(list), timers_(activeTimers)
+    // batch: for `lights`, the lamp batch whose time starts here.
+    PassScope(ID3D12GraphicsCommandList* list, r5_gpu::Pass pass, unsigned batch = r5_gpu::kNoBatch)
+        : list_(list), timers_(activeTimers)
     {
         if (timers_)
-            timers_->push(list_, pass);
+            timers_->push(list_, pass, batch);
     }
     ~PassScope() { end(); }
     PassScope(const PassScope&) = delete;
     PassScope& operator=(const PassScope&) = delete;
+    // The lamp batch of the time from here on; kNoBatch when none.
+    void batch(unsigned index)
+    {
+        if (timers_)
+            timers_->setBatch(list_, index);
+    }
     // Ends this pass and starts the next one of a sequence.
     void next(r5_gpu::Pass pass)
     {

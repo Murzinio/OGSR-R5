@@ -13,8 +13,7 @@ namespace r5_timing
 void frame(unsigned deviceFrame) noexcept;
 // Main thread, after each swapchain present. level: a level is loaded; precache: its warm-up frames
 // left. Play starts at the first present with a level and no warm-up, and ends with the level.
-// timeGlobal: the engine clock of the frame in ms, for the CSV.
-void presented(unsigned deviceFrame, bool level, unsigned precache, unsigned timeGlobal) noexcept;
+void presented(unsigned deviceFrame, bool level, unsigned precache) noexcept;
 // Marks the frame that dismissed the loading screen. The freeze limits count from the
 // present that ends it.
 void loadingScreenStopped(unsigned deviceFrame) noexcept;
@@ -91,6 +90,9 @@ bool csvOn() noexcept;
 // Adds to a count or a CPU part of the running frame. view: 0 main, 1 scope.
 void csvCount(unsigned view, r5_csv::Count item, unsigned long long value) noexcept;
 void csvCpu(unsigned view, r5_csv::Cpu part, double ms) noexcept;
+// Right after Present returns, which stamps the row. kept: a level is loaded and the present
+// succeeded; otherwise the frame's values are dropped. timeGlobal: the engine clock of the frame in ms.
+void csvPresent(unsigned deviceFrame, bool kept, unsigned timeGlobal) noexcept;
 // GPU values of an earlier frame.
 void csvGpu(const r5_gpu::Result& result) noexcept;
 // After a level is unloaded and the GPU is idle: writes the rows to $logs$ and forgets them.
@@ -108,6 +110,12 @@ public:
     ~Part() { stop(); }
     Part(const Part&) = delete;
     Part& operator=(const Part&) = delete;
+    // Starts timing again after stop(); the pieces add up in the column.
+    void resume() noexcept
+    {
+        if (!span_ && csvOn())
+            span_.emplace(r5_csv::name(part_), nullptr, Kind::Phase);
+    }
     // Ends the part before the scope does.
     void stop() noexcept
     {

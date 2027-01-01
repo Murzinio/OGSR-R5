@@ -21,6 +21,10 @@ inline constexpr unsigned kSlots = 3;
 // Timestamps per frame; the last one is kept for the end of the frame.
 inline constexpr unsigned kQueriesPerSlot = 512;
 inline constexpr unsigned kQueryCount = kSlots * kQueriesPerSlot;
+// Lamp batches whose part of `lights` is also given on its own; later batches share one more value.
+inline constexpr unsigned kLightBatches = 4;
+inline constexpr unsigned kLightBatchValues = kLightBatches + 1;
+inline constexpr unsigned kNoBatch = ~0u;
 
 enum class State : std::uint8_t
 {
@@ -42,6 +46,8 @@ struct Result
     State state{State::none};
     float frameMs{};
     float ms[kViews][kPassCount]{};
+    // Parts of ms[view][lights]: batches 0 to kLightBatches-1, then all later ones.
+    float lightsBatch[kViews][kLightBatchValues]{};
     bool viewUsed[kViews]{};
 };
 
@@ -60,20 +66,39 @@ public:
         overflowed_ = false;
         view_ = 0;
         frame_ = 0;
-        current_ = {Pass::rest, 0};
+        current_ = {Pass::rest, 0, kNoBatch};
     }
     void setFrame(std::uint32_t frame) noexcept { frame_ = frame; }
-    void setView(unsigned view) noexcept { view_ = view < kViews ? view : 0; }
+    // From here on the recording is another view's, the gaps between its passes included. Returns the
+    // query of that boundary, or -1 when the view does not change.
+    int setView(unsigned view) noexcept
+    {
+        view = view < kViews ? view : 0;
+        if (view == view_)
+            return -1;
+        view_ = view;
+        if (!open_ || used_ == 0)
+            return -1;
+        return write({current_.pass, view_, current_.batch});
+    }
+    // Names the lamp batch of the current pass, or ends it with kNoBatch.
+    int setBatch(unsigned batch) noexcept
+    {
+        const unsigned value = batch == kNoBatch ? kNoBatch : (batch < kLightBatches ? batch : kLightBatches);
+        if (!open_ || used_ == 0 || value == current_.batch)
+            return -1;
+        return write({current_.pass, current_.view, value});
+    }
 
     // The first timestamp of the frame. Returns the query, or -1.
-    int start() noexcept { return open_ && used_ == 0 ? write({Pass::rest, 0}) : -1; }
+    int start() noexcept { return open_ && used_ == 0 ? write({Pass::rest, view_, kNoBatch}) : -1; }
     // Enters a pass inside the current one. Returns the query to write, or -1 when there is none.
-    int push(Pass pass) noexcept
+    int push(Pass pass, unsigned batch = kNoBatch) noexcept
     {
         if (!open_ || used_ == 0 || depth_ >= kDepth)
             return -1;
         stack_[depth_++] = current_;
-        return write({pass, view_});
+        return write({pass, view_, batch == kNoBatch || batch < kLightBatches ? batch : kLightBatches});
     }
     // Leaves the current pass.
     int pop() noexcept
@@ -88,7 +113,7 @@ public:
         if (!open_ || used_ == 0)
             return -1;
         open_ = false;
-        marks_[used_] = {Pass::rest, 0};
+        marks_[used_] = {Pass::rest, 0, kNoBatch};
         return static_cast<int>(base_ + used_++);
     }
 
@@ -134,16 +159,23 @@ public:
             return true;
         }
         double sum[kViews][kPassCount]{};
+        double batches[kViews][kLightBatchValues]{};
         for (unsigned i = 0; i + 1 < used_; ++i)
         {
             const Mark mark = marks_[i];
-            sum[mark.view][static_cast<std::size_t>(mark.pass)] +=
-                static_cast<double>(ticks[i + 1] - ticks[i]) * scale;
+            const double time = static_cast<double>(ticks[i + 1] - ticks[i]) * scale;
+            sum[mark.view][static_cast<std::size_t>(mark.pass)] += time;
+            if (mark.pass == Pass::lights && mark.batch != kNoBatch)
+                batches[mark.view][mark.batch] += time;
             out.viewUsed[mark.view] = true;
         }
         for (unsigned v = 0; v < kViews; ++v)
+        {
             for (std::size_t p = 0; p < kPassCount; ++p)
                 out.ms[v][p] = static_cast<float>(sum[v][p]);
+            for (unsigned b = 0; b < kLightBatchValues; ++b)
+                out.lightsBatch[v][b] = static_cast<float>(batches[v][b]);
+        }
         out.state = State::ok;
         return true;
     }
@@ -153,6 +185,7 @@ private:
     {
         Pass pass;
         unsigned view;
+        unsigned batch;
     };
     static constexpr unsigned kDepth = 16;
 
@@ -171,7 +204,7 @@ private:
 
     std::array<Mark, kQueriesPerSlot> marks_{};
     std::array<Mark, kDepth> stack_{};
-    Mark current_{Pass::rest, 0};
+    Mark current_{Pass::rest, 0, kNoBatch};
     unsigned base_ = 0, used_ = 0, depth_ = 0, view_ = 0;
     std::uint32_t frame_ = 0;
     bool open_ = false, pending_ = false, overflowed_ = false;

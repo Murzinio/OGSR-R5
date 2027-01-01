@@ -154,15 +154,107 @@ TEST(FrameCsv, AFullTableCountsWhatItDrops)
     CHECK_EQ(table.size(), 1u);
 }
 
-TEST(FrameCsv, TheViewChecksColumnIsWhatSubmitLeavesOver)
+TEST(FrameCsv, TheViewChecksColumnIsTheTimedPiecesAndNothingElse)
 {
     Table table(2);
     table.cpu(1, 0, Cpu::submit, 5.0);
     table.cpu(1, 0, Cpu::submit_rigid_check, 1.0);
-    table.cpu(1, 0, Cpu::submit_model_scan, 0.5);
-    table.cpu(1, 0, Cpu::submit_copy, 1.5);
+    table.cpu(1, 0, Cpu::submit_view_checks, 0.25);
+    table.cpu(1, 0, Cpu::submit_view_checks, 0.5); // the next piece of the same submit
     table.present(1, 1.0, 1, true);
-    CHECK_EQ(Csv(table).at(0, "cpu_submit_view_checks_ms"), "2.0000");
+    CHECK_EQ(Csv(table).at(0, "cpu_submit_view_checks_ms"), "0.7500");
+}
+
+TEST(FrameCsv, AFailedPresentLeavesNoRow)
+{
+    Table table(8);
+    table.phase(1, "render", 1.0);
+    table.count(1, 0, Count::draws, 5);
+    table.present(1, 1.0, 1, false); // Present failed
+    table.phase(1, "present", 0.5);  // spans that close afterwards
+    CHECK(!table.gpu(gpu(1, 2.0f))); // its lists did run
+    table.phase(2, "render", 3.0);
+    table.present(2, 2.0, 2, true);
+    const Csv csv(table);
+    CHECK_EQ(csv.size(), 1u);
+    CHECK_EQ(csv.at(0, "frame"), "2");
+    CHECK_EQ(csv.at(0, "draws"), "0");
+    CHECK_EQ(csv.at(0, "cpu_present_ms"), "0.0000");
+    CHECK_EQ(table.unmatched(), 1u);
+}
+
+TEST(FrameCsv, GpuValuesFindTheirRowAfterAGapOfMoreThanSixtyFourFrames)
+{
+    Table table(400);
+    for (std::uint32_t frame = 1; frame <= 300; frame += 1)
+        table.present(frame, frame, frame, true);
+    CHECK(table.gpu(gpu(1, 1.0f)));
+    CHECK(table.gpu(gpu(100, 2.0f)));
+    CHECK(!table.gpu(gpu(301, 3.0f)));
+    const Csv csv(table);
+    CHECK_EQ(csv.at(0, "gpu_sky_ms"), "1.0000");
+    CHECK_EQ(csv.at(99, "gpu_sky_ms"), "2.0000");
+    CHECK_EQ(table.unmatched(), 1u);
+}
+
+TEST(FrameCsv, LampsCountSourceLampsAndFacesStayApart)
+{
+    // A shadowed point lamp (six faces of one source), a shadowed spot and an unshadowed point.
+    const int point = 0, spot = 0, plain = 0;
+    const void* rows[] = {&point, &point, &point, &point, &point, &point, &spot, &plain};
+    const void* shadowed[] = {&point, &point, &point, &point, &point, &point, &spot};
+    const std::size_t lamps = distinct(rows, 8), withShadow = distinct(shadowed, 7);
+    CHECK_EQ(lamps, 3u);
+    CHECK_EQ(withShadow, 2u);
+    CHECK_EQ(distinct(rows, 0), 0u);
+    Table table(2);
+    table.count(1, 0, Count::lamps, lamps);
+    table.count(1, 0, Count::shadowed_lamps, withShadow);
+    table.count(1, 0, Count::shadow_faces, 7);
+    table.count(1, 0, Count::shadow_batches, 1);
+    table.present(1, 1.0, 1, true);
+    const Csv csv(table);
+    CHECK_EQ(csv.at(0, "lamps"), "3");
+    CHECK_EQ(csv.at(0, "shadowed_lamps"), "2");
+    CHECK_EQ(csv.at(0, "shadow_faces"), "7");
+    CHECK_EQ(csv.at(0, "shadow_batches"), "1");
+}
+
+TEST(FrameCsv, RigidStatsCountDrawsDifferentMeshesAndBytes)
+{
+    struct Draw
+    {
+        std::uint64_t mesh;
+        std::vector<double> vb;
+        std::vector<std::uint16_t> ib;
+    };
+    struct Stream
+    {
+        std::vector<Draw> draws;
+    };
+    const Stream stream{{{7, {0, 1}, {0}}, {9, {2}, {1, 2}}, {7, {0, 1}, {0}}}};
+    std::array<std::uint64_t, 4> scratch{};
+    const RigidStats stats = rigidStats(stream, scratch);
+    CHECK_EQ(stats.draws, 3u);
+    CHECK_EQ(stats.meshes, 2u);
+    CHECK_EQ(stats.bytes, 5 * sizeof(double) + 4 * sizeof(std::uint16_t));
+    CHECK_EQ(rigidStats(Stream{}, scratch).meshes, 0u);
+}
+
+TEST(FrameCsv, LampBatchTimesHaveTheirOwnColumns)
+{
+    Table table(2);
+    table.present(1, 1.0, 1, true);
+    r5_gpu::Result result = gpu(1, 1.0f);
+    result.lightsBatch[0][0] = 0.5f;
+    result.lightsBatch[0][r5_gpu::kLightBatches] = 0.25f;
+    CHECK(table.gpu(result));
+    const Csv csv(table);
+    CHECK_EQ(csv.at(0, "gpu_lights_batch0_ms"), "0.5000");
+    CHECK_EQ(csv.at(0, "gpu_lights_batch3_ms"), "0.0000");
+    CHECK_EQ(csv.at(0, "gpu_lights_batch_more_ms"), "0.2500");
+    for (const auto& row : csv.rows)
+        CHECK_EQ(row.size(), csv.rows.front().size());
 }
 
 TEST(FrameCsv, CountsSaturate)

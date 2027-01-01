@@ -1212,8 +1212,7 @@ void CHW::PresentSwapChain(u32 syncInterval, u32 flags)
         // Publishes the current device frame and precache state to the timing collector.
         ~TimedPresent()
         {
-            r5_timing::presented(
-                Device.dwFrame, g_pGameLevel && g_pGameLevel->bReady, Device.dwPrecacheFrame, Device.dwTimeGlobal);
+            r5_timing::presented(Device.dwFrame, g_pGameLevel && g_pGameLevel->bReady, Device.dwPrecacheFrame);
         }
     } timedPresent;
 
@@ -1234,6 +1233,9 @@ void CHW::PresentSwapChain(u32 syncInterval, u32 flags)
         IDXGISwapChain3* chain = nullptr;
         R_CHK(m_pSwapChain->QueryInterface(IID_PPV_ARGS(&chain)));
         const HRESULT result = level_ui_bridge::present(chain, syncInterval, flags);
+        // The frame CSV keeps only a presented frame, stamped here before any logging or callback.
+        r5_timing::csvPresent(
+            Device.dwFrame, SUCCEEDED(result) && g_pGameLevel && g_pGameLevel->bReady, Device.dwTimeGlobal);
         chain->Release();
         if (FAILED(result))
         {
@@ -1298,7 +1300,10 @@ void CHW::PresentSwapChain(u32 syncInterval, u32 flags)
     }
     {
         r5_audit::PresentScope presenting;
-        CHK_DX(m_pSwapChain->Present(syncInterval, flags));
+        const HRESULT shown = m_pSwapChain->Present(syncInterval, flags);
+        r5_timing::csvPresent(
+            Device.dwFrame, SUCCEEDED(shown) && g_pGameLevel && g_pGameLevel->bReady, Device.dwTimeGlobal);
+        CHK_DX(shown);
         OnPresent();
     }
     level_ui_bridge::bypassPresent();

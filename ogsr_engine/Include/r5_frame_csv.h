@@ -10,6 +10,8 @@
 
 #include "r5_gpu_timer_slots.h"
 
+#include <algorithm>
+#include <array>
 #include <charconv>
 #include <cstddef>
 #include <cstdint>
@@ -30,12 +32,14 @@ namespace r5_csv
     X(submit) \
     X(submit_rigid_check) \
     X(submit_model_scan) \
-    X(submit_copy)
+    X(submit_copy) \
+    X(submit_view_checks)
 
 // Counts per view.
 #define R5_CSV_COUNTS(X) \
     X(draws) \
     X(lamps) \
+    X(shadowed_lamps) \
     X(shadow_faces) \
     X(shadow_batches) \
     X(upload_bytes) \
@@ -93,9 +97,46 @@ inline const char* name(Cpu part) { return kCpuNames[static_cast<std::size_t>(pa
 // Rows one level can keep: about 16 minutes at 200 frames a second.
 inline constexpr std::size_t kRowLimit = 200000;
 
+// Distinct values among the first `count`, which are sorted in place: the up to six light rows of a
+// point lamp name one lamp.
+inline std::size_t distinct(const void** values, std::size_t count) noexcept
+{
+    std::sort(values, values + count);
+    return static_cast<std::size_t>(std::unique(values, values + count) - values);
+}
+
+// Vertex and index bytes of one draw's mesh.
+template <class Draw> std::uint64_t meshBytes(const Draw& draw) noexcept
+{
+    return draw.vb.size() * sizeof(draw.vb[0]) + draw.ib.size() * sizeof(draw.ib[0]);
+}
+
+// Draws, meshes of different content (by `mesh` hash) and mesh bytes of one rigid stream. `scratch`
+// holds at least the stream's draw limit and is overwritten.
+struct RigidStats
+{
+    std::uint64_t draws, meshes, bytes;
+};
+template <class Stream, std::size_t N>
+RigidStats rigidStats(const Stream& stream, std::array<std::uint64_t, N>& scratch) noexcept
+{
+    RigidStats out{stream.draws.size(), 0, 0};
+    std::size_t n = 0;
+    for (const auto& draw : stream.draws)
+    {
+        out.bytes += meshBytes(draw);
+        if (n < N)
+            scratch[n++] = draw.mesh;
+    }
+    std::sort(scratch.begin(), scratch.begin() + n);
+    out.meshes = static_cast<std::uint64_t>(std::unique(scratch.begin(), scratch.begin() + n) - scratch.begin());
+    return out;
+}
+
 struct View
 {
     float gpu[r5_gpu::kPassCount];
+    float lightsBatch[r5_gpu::kLightBatchValues];
     float cpu[kCpuCount];
     std::uint32_t counts[kCountCount];
     bool used;
@@ -151,11 +192,11 @@ public:
         v.used = true;
     }
 
-    // The present that ends `frame`. Without a level the frame is not kept. A second present with the
-    // same frame number changes nothing.
-    void present(std::uint32_t frame, double presentMs, std::uint32_t timeGlobal, bool level) noexcept
+    // The present that ends `frame`. Not kept: no level, or the present failed. A second present with
+    // the same frame number changes nothing.
+    void present(std::uint32_t frame, double presentMs, std::uint32_t timeGlobal, bool kept) noexcept
     {
-        if (!level)
+        if (!kept)
         {
             if (openValid_ && open_.frame == frame)
                 openValid_ = false;
@@ -193,6 +234,7 @@ public:
             if (!result.viewUsed[v])
                 continue;
             std::memcpy(found->views[v].gpu, result.ms[v], sizeof result.ms[v]);
+            std::memcpy(found->views[v].lightsBatch, result.lightsBatch[v], sizeof result.lightsBatch[v]);
             found->views[v].used = true;
         }
         return true;
@@ -231,8 +273,6 @@ public:
 
 private:
     static constexpr std::size_t kChunk = 1u << 16;
-    // Late GPU values are a few frames behind; this bounds the search.
-    static constexpr std::size_t kSearch = 64;
 
     // The row that takes values of `frame`: the open one, a kept one, or a new open one.
     // Null for a frame older than the open or last kept one that has no row: it was not kept.
@@ -249,13 +289,13 @@ private:
         openValid_ = true;
         return &open_;
     }
+    // The kept rows are in frame order. GPU values can be many rows late: a slot is read when it is
+    // used again, and frames without a live main view use none.
     Row* find(std::uint32_t frame) noexcept
     {
-        const std::size_t n = rows_.size();
-        for (std::size_t i = 0; i < n && i < kSearch; ++i)
-            if (rows_[n - 1 - i].frame == frame)
-                return &rows_[n - 1 - i];
-        return nullptr;
+        const auto at = std::lower_bound(rows_.begin(), rows_.end(), frame,
+            [](const Row& r, std::uint32_t wanted) { return r.frame < wanted; });
+        return at != rows_.end() && at->frame == frame ? &*at : nullptr;
     }
 
     static void header(std::string& text)
@@ -263,11 +303,17 @@ private:
         text += "frame,view,present_ms,time_global_ms,gpu_state,gpu_frame_ms";
         for (const char* pass : r5_gpu::kPassNames)
             text.append(",gpu_").append(pass).append("_ms");
+        for (unsigned b = 0; b < r5_gpu::kLightBatches; ++b)
+        {
+            text += ",gpu_lights_batch";
+            integer(text, b);
+            text += "_ms";
+        }
+        text += ",gpu_lights_batch_more_ms";
         for (const char* item : kCountNames)
             text.append(",").append(item);
         for (const char* part : kCpuNames)
             text.append(",cpu_").append(part).append("_ms");
-        text += ",cpu_submit_view_checks_ms";
         for (const char* phaseName : kPhaseNames)
             text.append(",cpu_").append(phaseName).append("_ms");
         text += '\n';
@@ -310,6 +356,12 @@ private:
             if (r.gpu == r5_gpu::State::ok)
                 number(text, v.gpu[p]);
         }
+        for (const float batch : v.lightsBatch)
+        {
+            text += ',';
+            if (r.gpu == r5_gpu::State::ok)
+                number(text, batch);
+        }
         for (std::size_t i = 0; i < kCountCount; ++i)
         {
             text += ',';
@@ -320,11 +372,6 @@ private:
             text += ',';
             number(text, v.cpu[i]);
         }
-        text += ',';
-        const auto part = [&v](Cpu id) { return v.cpu[static_cast<std::size_t>(id)]; };
-        const float checks = part(Cpu::submit) - part(Cpu::submit_rigid_check) - part(Cpu::submit_model_scan) -
-            part(Cpu::submit_copy);
-        number(text, checks > 0.f ? checks : 0.f);
         for (std::size_t i = 0; i < kPhaseCount; ++i)
         {
             text += ',';

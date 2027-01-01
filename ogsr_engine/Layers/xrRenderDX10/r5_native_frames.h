@@ -232,8 +232,10 @@ public:
     // for further recording. No allocation, no map/unmap, no wait
     // when the slot already retired. A poisoned ring fails with the sticky
     // HRESULT: it never silently skips the native submit.
+    // opened: called on the reset list before anything is recorded (the GPU timers' first timestamp).
     HRESULT begin(ID3D12Fence* fence, HANDLE event, ID3D12GraphicsCommandList** openList,
-        unsigned* slotOut, unsigned long long* serialOut)
+        unsigned* slotOut, unsigned long long* serialOut,
+        void (*opened)(unsigned slot, ID3D12GraphicsCommandList* list) = nullptr)
     {
         if (openList)
             *openList = nullptr;
@@ -284,6 +286,8 @@ public:
             return hr;
         }
         std::memcpy(s.cpu, &serial, sizeof serial);
+        if (opened)
+            opened(slot, s.list.Get());
         // Proof of native execution: the GPU copies this serial into the
         // per-slot readback buffer.
         s.list->CopyBufferRegion(

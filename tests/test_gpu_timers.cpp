@@ -51,13 +51,14 @@ TEST(GpuTimers, NestedPassesTakeTheirTimeOutOfTheOuterOneAndTheRowsAddUpToTheFra
     slot->push(Pass::cones);  // 3000
     slot->pop();             // 3500 back to lights
     slot->pop();             // 5000 back to rest
-    slot->setView(1);
+    slot->setView(1);         // 5500
     slot->push(Pass::lights); // 6000, scope view
     slot->pop();             // 6400
+    slot->setView(0);         // 6500
     slot->finish();          // 7000
     slot->publish();
-    const std::uint64_t ticks[] = {0, 1000, 3000, 3500, 5000, 6000, 6400, 7000};
-    CHECK_EQ(slot->used(), 8u);
+    const std::uint64_t ticks[] = {0, 1000, 3000, 3500, 5000, 5500, 6000, 6400, 6500, 7000};
+    CHECK_EQ(slot->used(), 10u);
     Result r;
     CHECK(slot->collect(ticks, kHz, r));
     CHECK(r.state == State::ok);
@@ -66,15 +67,63 @@ TEST(GpuTimers, NestedPassesTakeTheirTimeOutOfTheOuterOneAndTheRowsAddUpToTheFra
     CHECK_NEAR(ms(r, Pass::lights), 3.5, 1e-4);
     CHECK_NEAR(ms(r, Pass::cones), 0.5, 1e-4);
     CHECK_NEAR(ms(r, Pass::lights, 1), 0.4, 1e-4);
-    CHECK_NEAR(ms(r, Pass::rest), 2.6, 1e-4); // the gaps between passes, always on the main view
+    CHECK_NEAR(ms(r, Pass::rest), 2.0, 1e-4); // the main view's gaps between passes
     double sum = 0;
     for (unsigned v = 0; v < kViews; ++v)
         for (std::size_t p = 0; p < kPassCount; ++p)
             sum += r.ms[v][p];
     CHECK_NEAR(sum, r.frameMs, 1e-4);
-    CHECK_EQ(ms(r, Pass::rest, 1), 0.f);
+    CHECK_NEAR(ms(r, Pass::rest, 1), 0.6, 1e-4);
     CHECK(r.viewUsed[0] && r.viewUsed[1]);
     CHECK(!slot->collect(ticks, kHz, r)); // never read twice
+}
+
+TEST(GpuTimers, TheGapsAroundAScopeViewPassBelongToTheScopeView)
+{
+    auto slot = std::make_unique<Slot>();
+    slot->open(0);
+    slot->start();                          // 0, main
+    CHECK_EQ(slot->setView(0), -1);         // no change, no timestamp
+    CHECK(slot->setView(1) >= 0);           // 100: the scope view starts
+    slot->push(Pass::sky);                  // 300, after 200 of uploads and barriers
+    slot->pop();                            // 700
+    CHECK(slot->setView(0) >= 0);           // 1000: back, after 300 of transitions
+    slot->finish();                         // 1050
+    slot->publish();
+    const std::uint64_t ticks[] = {0, 100, 300, 700, 1000, 1050};
+    Result r;
+    CHECK(slot->collect(ticks, kHz, r));
+    CHECK_NEAR(ms(r, Pass::rest, 1), 0.5, 1e-4);
+    CHECK_NEAR(ms(r, Pass::sky, 1), 0.4, 1e-4);
+    CHECK_NEAR(ms(r, Pass::rest), 0.15, 1e-4);
+}
+
+TEST(GpuTimers, LampBatchesArePartsOfTheLightsPass)
+{
+    auto slot = std::make_unique<Slot>();
+    slot->open(0);
+    slot->start();                          // 0
+    slot->push(Pass::lights, 0);            // 100: batch 0
+    CHECK_EQ(slot->setBatch(0), -1);        // no change, no timestamp
+    slot->push(Pass::cones);                // 400
+    slot->pop();                            // 500: lights, batch 0 again
+    for (unsigned k = 1; k < 7; ++k)        // 600 .. 900 below
+        CHECK_EQ(slot->setBatch(k) >= 0, k <= kLightBatches); // batches past the last share one value
+    slot->setBatch(kNoBatch);               // 1200
+    slot->pop();                            // the end of lights
+    slot->finish();
+    slot->publish();
+    // start, lights, cones, pop, batch1, batch2, batch3, more, none, pop, end
+    const std::uint64_t ticks[] = {0, 100, 400, 500, 600, 700, 800, 900, 1200, 1300, 1400};
+    CHECK_EQ(slot->used(), 11u);
+    Result r;
+    CHECK(slot->collect(ticks, kHz, r));
+    CHECK_NEAR(r.lightsBatch[0][0], 0.4, 1e-4);
+    CHECK_NEAR(r.lightsBatch[0][1], 0.1, 1e-4);
+    CHECK_NEAR(r.lightsBatch[0][3], 0.1, 1e-4);
+    CHECK_NEAR(r.lightsBatch[0][kLightBatches], 0.3, 1e-4);
+    CHECK_NEAR(ms(r, Pass::lights), 1.1, 1e-4); // the sum keeps the barriers after the last batch too
+    CHECK_NEAR(ms(r, Pass::cones), 0.1, 1e-4);
 }
 
 TEST(GpuTimers, LateValuesKeepTheirOwnFrameAcrossTheSlots)
