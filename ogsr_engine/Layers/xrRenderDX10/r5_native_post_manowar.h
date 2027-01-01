@@ -20,6 +20,9 @@ public:
     static constexpr DXGI_FORMAT kFormat = DXGI_FORMAT_R16G16B16A16_FLOAT;
     static constexpr UINT kDraws = 5;
 
+    // eightBit: the mask and generation targets are RGBA8 as R4's; their shaders already round to 1/255.
+    explicit PostManowarPass(bool eightBit = true) : eightBit_(eightBit) {}
+
     // The grade values the mask needs to show the sky as the grade will.
     struct Look
     {
@@ -248,6 +251,7 @@ public:
         for (const auto& [ps, target] : stages)
         {
             pso.PS = {ps->GetBufferPointer(), ps->GetBufferSize()};
+            pso.RTVFormats[0] = target == &pipeline.term ? kFormat : targetFormat();
             hr = r5_shader::graphicsPipeline(device, &pso, IID_PPV_ARGS(target->GetAddressOf()));
             if (FAILED(hr))
                 return hr;
@@ -393,7 +397,7 @@ private:
         desc.Width = extent.width;
         desc.Height = extent.height;
         desc.DepthOrArraySize = desc.MipLevels = 1;
-        desc.Format = kFormat;
+        desc.Format = image == kTerm ? kFormat : targetFormat();
         desc.SampleDesc.Count = 1;
         desc.Flags = D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET;
         Microsoft::WRL::ComPtr<ID3D12Resource> replacement;
@@ -410,6 +414,9 @@ private:
         return S_OK;
     }
 
+    DXGI_FORMAT targetFormat() const { return eightBit_ ? DXGI_FORMAT_R8G8B8A8_UNORM : kFormat; }
+
+    bool eightBit_ = true;
     std::array<std::array<Microsoft::WRL::ComPtr<ID3D12Resource>, kImages>, Slots> targets_{};
     Pipeline pipeline_{};
 };

@@ -3837,18 +3837,20 @@ private:
             main.postShaftsFinalSkip = "omit_control";
             return S_OK;
         }
+        const bool direct = eightBitShafts(); // the term is drawn into main.shaftsTerm itself
         if (main.shaftsTerm)
         {
             const auto desc = main.shaftsTerm->GetDesc();
-            if (desc.Width != view.width || desc.Height != view.height)
+            if (desc.Width != view.width || desc.Height != view.height ||
+                (direct && !(desc.Flags & D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET)))
                 main.shaftsTerm.Reset();
         }
         if (!main.shaftsTerm)
         {
             D3D12_HEAP_PROPERTIES heap{};
             heap.Type = D3D12_HEAP_TYPE_DEFAULT;
-            const auto desc = textureDesc(view.width, view.height,
-                DXGI_FORMAT_R16G16B16A16_FLOAT, D3D12_RESOURCE_FLAG_NONE);
+            const auto desc = textureDesc(view.width, view.height, DXGI_FORMAT_R16G16B16A16_FLOAT,
+                direct ? D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET : D3D12_RESOURCE_FLAG_NONE);
             const HRESULT hr = createTexture(device, heap, desc,
                 D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, nullptr, &main.shaftsTerm);
             if (FAILED(hr))
@@ -3862,6 +3864,18 @@ private:
             hr = copyPostBlurTrace(device, list, scene, main.postShaftsFinalReadbacks[0]);
             if (FAILED(hr))
                 return hr;
+        }
+        if (direct)
+        {
+            // No trace here: a blur trace keeps the drawn-and-copied term.
+            hr = postShafts_.recordTermInto(device, list, slotIndex, inputs, {view.width, view.height},
+                main.shaftsTerm.Get());
+            if (FAILED(hr))
+                return hr;
+            list->OMSetRenderTargets(0, nullptr, FALSE, nullptr);
+            main.shaftsTermActive = true;
+            main.postShaftsFinalSkip = nullptr;
+            return S_OK;
         }
         ShaftsPass::Image term;
         hr = postShafts_.recordTerm(device, list, slotIndex, inputs, {view.width, view.height}, term);
@@ -3953,6 +3967,13 @@ private:
         }
         main.postBlurTraceReady = true;
         return S_OK;
+    }
+
+    // RGBA8 sun-shaft targets and the term without a copy (level_post_shafts.h).
+    static bool eightBitShafts()
+    {
+        static const bool enabled = !exactToken(level_post_shafts::kUnormOff) && !postBlurTraceEnabled();
+        return enabled;
     }
 
     static bool lazyBlurEnabled()
@@ -10891,8 +10912,8 @@ private:
     BlurPass postBlur_;
     BloomPass postBloom_;
     DofPass postDof_;
-    ShaftsPass postShafts_;
-    PostManowarPass<kNativeFrameSlots> manowar_;
+    ShaftsPass postShafts_{eightBitShafts()};
+    PostManowarPass<kNativeFrameSlots> manowar_{eightBitShafts()};
     SunVolumePass sunVolume_;
     PostPpPass<kNativeFrameSlots> postPp_;
     FlarePass flare_;
