@@ -39,6 +39,21 @@ inline constexpr bool chainNeeded(bool lazy, const Readers& readers)
     return !lazy || readers.depthOfField || readers.bloom || readers.rain || readers.trace;
 }
 
+// Streaks may be drawn in this frame or the next one: it rains now, the coming weather has rain, or
+// the frame already holds streaks.
+inline constexpr bool streaksPossible(float rain, float rainAhead, bool streaks)
+{
+    return rain > 0.f || rainAhead > 0.f || streaks;
+}
+
+// The streaks of a frame read blur_4 of the frame before. When that frame left the chain out for
+// want of a reader (rain started at once: a console command or a script), they are left out for
+// the one frame instead of reading black.
+inline constexpr bool omitStreaks(bool previousChainSkipped, bool haveBlur)
+{
+    return previousChainSkipped && !haveBlur;
+}
+
 // Blur chain images: main input, half/quarter/eighth intermediates and outputs.
 enum class Image
 {

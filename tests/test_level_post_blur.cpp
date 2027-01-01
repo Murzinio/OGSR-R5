@@ -208,3 +208,27 @@ TEST(LevelPostBlur, TheChainIsDrawnOnlyForAReader)
     static_assert(chainNeeded(true, Readers{false, false, true, false}));
     static_assert(chainNeeded(true, Readers{false, false, false, true}));
 }
+
+// Dry frames, then streaks at the same size: no streak ever reads a missing chain as black.
+TEST(LevelPostBlur, DryToStreaksNeverReadsAMissingChain)
+{
+    using level_post_blur::Readers;
+    using level_post_blur::chainNeeded;
+    using level_post_blur::omitStreaks;
+    using level_post_blur::streaksPossible;
+    const auto skips = [](float rain, float ahead, bool streaks) {
+        Readers readers{};
+        readers.rain = streaksPossible(rain, ahead, streaks);
+        return !chainNeeded(true, readers);
+    };
+    // Rain starts at once: the dry frame left the chain out, so the first streak frame omits them,
+    // draws the chain, and the next one has it.
+    CHECK(skips(0.f, 0.f, false));
+    CHECK(omitStreaks(true, false));
+    CHECK(!skips(0.3f, 0.3f, true));
+    CHECK(!omitStreaks(false, true));
+    // Rain on the way: the coming weather keeps the chain drawn while it is still dry.
+    CHECK(!skips(0.f, 0.5f, false));
+    // A frame without a chain for another reason (the first of a level) keeps today's behaviour.
+    CHECK(!omitStreaks(false, false));
+}

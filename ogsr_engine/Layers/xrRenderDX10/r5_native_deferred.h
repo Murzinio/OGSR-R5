@@ -1058,7 +1058,7 @@ public:
                     {
                         const HRESULT stormHr = storm_.record(device, list, *arena,
                             scene, sceneRtv, position, cameraDsv, viewport, scissor,
-                            forwardView->viewProjection, storm, accum, stormBlur_);
+                            forwardView->viewProjection, storm, accum, stormBlur_, stormOmitStreaks_);
                         if (FAILED(stormHr))
                             return stormHr;
                     }
@@ -1304,7 +1304,11 @@ public:
 
     // Previous frame's blur_4 for the rain streaks, in PIXEL_SHADER_RESOURCE;
     // null reads black. The caller keeps it alive for the recorded list.
-    void setStormBlur(ID3D12Resource* blur) noexcept { stormBlur_ = blur; }
+    void setStormBlur(ID3D12Resource* blur, bool omitStreaks = false) noexcept
+    {
+        stormBlur_ = blur;
+        stormOmitStreaks_ = omitStreaks;
+    }
 
     // The volumetric sun of the next record; any null draws none. Borrowed.
     void setSunVolume(SunVolumePass* pass, SunVolumeTarget* target,
@@ -2717,6 +2721,7 @@ private:
     unsigned long long ssrOmits_ = 0;
     ID3D12Resource* puddleSky_[2]{};
     ID3D12Resource* stormBlur_ = nullptr; // borrowed, set before each record
+    bool stormOmitStreaks_ = false;       // set with it
     bool ready_ = false;
     bool displayLinear_ = false;
     bool forwardEncoded_ = false;

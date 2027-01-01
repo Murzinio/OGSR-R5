@@ -3975,6 +3975,7 @@ private:
     {
         Target& main = slot.targets[0];
         main.postBlurTraceReady = false;
+        blurChainSkipped_ = false;
         const level_view::View* view = findView(false);
         if (!view || colorFormat() != BlurPass::kFormat)
             return S_OK;
@@ -3993,6 +3994,7 @@ private:
                 logged = true;
                 coverageRow("R5LAZYBLUR first=skip frame=%u", view->frame);
             }
+            blurChainSkipped_ = true;
             hr = postBlur_.skip(device, slotIndex, display);
             return FAILED(hr) ? hr : S_OK;
         }
@@ -4050,8 +4052,8 @@ private:
         readers.bloom = level_post_bloom::selectBuildResponse(bloomResponseMode(mainParityFor(view)),
             main.gradeMainAces, postDofFixtureEnabled(), 1.f).mode !=
             level_post_bloom::ResponseMode::mapBeforeBlur;
-        readers.rain = view.lighting.rain > 0.f ||
-            (view.storm && std::any_of(view.storm->draws.begin(), view.storm->draws.end(),
+        readers.rain = level_post_blur::streaksPossible(view.lighting.rain, view.lighting.rainAhead,
+            view.storm && std::any_of(view.storm->draws.begin(), view.storm->draws.end(),
                 [](const auto& draw) { return draw.kind == level_storm::Kind::Streak; }));
         readers.trace = trace;
         return readers;
@@ -7826,8 +7828,9 @@ private:
         // resize recreates a slot's targets, so only a same-sized one is bound.
         const auto stormBlur = postBlur_.output(lastBlurSlot_, BlurImage::blur4);
         const level_view::View* mainView = findView(false);
-        deferred_.setStormBlur(mainView && stormBlur.extent.width == mainView->width / 4 &&
-                stormBlur.extent.height == mainView->height / 4 ? stormBlur.resource : nullptr);
+        ID3D12Resource* const streakBlur = mainView && stormBlur.extent.width == mainView->width / 4 &&
+                stormBlur.extent.height == mainView->height / 4 ? stormBlur.resource : nullptr;
+        deferred_.setStormBlur(streakBlur, level_post_blur::omitStreaks(blurChainSkipped_, streakBlur != nullptr));
         static const bool forwardEncoded = r5_audit::nativeOnlyRequested() && !exactToken(L"-level_forward_linear");
         deferred_.setForwardEncoded(forwardEncoded);
         // R4's volumetric sun, main view only; O1's combine adds it with the lamp cones.
@@ -10990,6 +10993,7 @@ private:
     std::array<std::optional<level_dynamic_wallmark::Stream>, 2> dynamicWallmarks_; // main, PiP
     std::map<const level_post_pp::NoiseImage*, Target::PostPpNoise> dynamicImages_;
     std::size_t lastBlurSlot_ = SIZE_MAX; // newest blur_4, for the rain streaks
+    bool blurChainSkipped_ = false;       // the newest frame drew no chain for want of a reader
     const char* failedCall_ = "";
     bool exposureApplied_ = false;
     bool resetPending_ = false;
