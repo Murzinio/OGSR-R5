@@ -89,6 +89,7 @@ struct CameraConstants {
 static_assert(sizeof(CameraConstants) == 272, "constant buffer must stay 272 bytes");
 static_assert(sizeof(CameraConstants) % 16 == 0, "constant buffer must be 16-byte sized");
 
+// Prints an error to stderr; callers choose the failure return.
 void Fail(const std::string &message) {
     std::cerr << "visibility11: error: " << message << "\n";
 }
@@ -120,6 +121,7 @@ bool DrainInfoQueue(ID3D11InfoQueue *queue) {
     return bad;
 }
 
+// Compiles CSMain as cs_5_0 and returns bytecode or throws with compiler diagnostics.
 ComPtr<ID3DBlob> CompileShader(const wchar_t *path) {
     ComPtr<ID3DBlob> code, errors;
     const HRESULT hr = D3DCompileFromFile(
@@ -139,6 +141,7 @@ ComPtr<ID3DBlob> CompileShader(const wchar_t *path) {
     return code;
 }
 
+// Creates a D3D11 buffer with optional initial data and names the failing operation.
 ComPtr<ID3D11Buffer> MakeBuffer(ID3D11Device *device, const D3D11_BUFFER_DESC &desc,
                                 const void *initial, const char *what) {
     D3D11_SUBRESOURCE_DATA data{};
@@ -151,6 +154,7 @@ ComPtr<ID3D11Buffer> MakeBuffer(ID3D11Device *device, const D3D11_BUFFER_DESC &d
     return buffer;
 }
 
+// Loads geometry, compiles cull.hlsl (CSMain, cs_5_0), runs the cull and prints the mask.
 int Run(const wchar_t *geometryPath, const wchar_t *shaderPath) {
     visibility::Geometry geo;
     try {
@@ -405,6 +409,7 @@ int Run(const wchar_t *geometryPath, const wchar_t *shaderPath) {
 
 } // namespace
 
+// Parses geometry.bin and cull.hlsl paths and runs the D3D11 culler.
 int wmain(int argc, wchar_t **argv) {
     if (argc != 3) {
         std::cerr << "usage: visibility11 geometry.bin cull.hlsl\n";

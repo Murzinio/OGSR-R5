@@ -1,3 +1,4 @@
+# Tests for timing/yard.py: synthetic yard series (logs, run.json, bench CSVs) checked against yard.analyze and yard.main.
 import hashlib
 import io
 import json
@@ -13,10 +14,12 @@ FREQ = 10000000
 FIRST_MS = 30.0
 
 
+# SHA-256 hex of a file; hashes test fixtures, not yard.py.
 def digest(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+# Frame-ms value per run id (r: 20, b: 11+index, otherwise 10).
 def value(run_id):
     if run_id[-1] == 'r':
         return 20.0
@@ -25,10 +28,12 @@ def value(run_id):
     return 10.0
 
 
+# Milliseconds to query ticks at the given frequency.
 def ms_to_ticks(ms, freq=FREQ):
     return int(round(ms * freq / 1000))
 
 
+# Synthetic game.log lines for one yard run (markers, R5AA, tick lines).
 def log_lines(run_id, frame_ms=None, first_ms=FIRST_MS, freq=FREQ, retired=360):
     arm = run_id[-1]
     frame_ms = value(run_id) if frame_ms is None else frame_ms
@@ -49,6 +54,7 @@ def log_lines(run_id, frame_ms=None, first_ms=FIRST_MS, freq=FREQ, retired=360):
     return lines
 
 
+# Builds the full synthetic yard series on disk.
 def build(root, start):
     for i, run_id in enumerate(yard.ORDER):
         folder = root / run_id
@@ -63,7 +69,9 @@ def build(root, start):
         (folder / 'run.json').write_text(json.dumps(meta), encoding='utf-8')
 
 
+# Yard series fixtures validated end to end.
 class YardTests(unittest.TestCase):
+    # Creates the per-test temp series directory.
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
@@ -71,10 +79,12 @@ class YardTests(unittest.TestCase):
         self.start = datetime(2026, 12, 13, tzinfo=timezone.utc)
         build(self.root, self.start)
 
+    # Snapshots files and restores them at cleanup (after a test rewrites them).
     def restore(self, paths):
         originals = {p: p.read_bytes() for p in paths}
         self.addCleanup(lambda: [p.write_bytes(b) for p, b in originals.items()])
 
+    # Rewrites one run's log/meta from new lines, restoring the originals at cleanup.
     def rewrite_log(self, run_id, lines):
         log = self.root / run_id / 'game.log'
         meta_path = self.root / run_id / 'run.json'
@@ -85,9 +95,11 @@ class YardTests(unittest.TestCase):
         meta_path.write_text(json.dumps(meta), encoding='utf-8')
         return lines
 
+    # The unmodified synthetic log lines for one run.
     def base_lines(self, run_id):
         return log_lines(run_id)
 
+    # The complete series qualifies with yard.ORDER and the expected report shape.
     def test_complete_series(self):
         report = yard.analyze(self.root)
         self.assertTrue(report['qualified'])
@@ -115,6 +127,7 @@ class YardTests(unittest.TestCase):
         self.assertEqual(report['build'], {'revision': 'd' * 40, 'exe_sha256': 'e' * 64})
         self.assertEqual(report['identity'], {'profile_sha256': 'f' * 64})
 
+    # Checks the 360 tick deltas, 300-frame analysis window and separate first-frame timing.
     def test_window_and_first_frame(self):
         deltas = [(i + 1) * (FREQ // 1000) for i in range(360)]
         lines = self.base_lines('1a')
@@ -125,6 +138,7 @@ class YardTests(unittest.TestCase):
         self.assertEqual(run, {'mean_ms': 210.5, 'p50_ms': 210.0, 'p95_ms': 345.0,
                                'p99_ms': 357.0, 'first_frame_ms': 1.0})
 
+    # stats() returns mean 150.5/p95 285/p99 297 for 1..300 and rejects bad values.
     def test_stats(self):
         values = [float(i + 1) for i in range(300)]
         self.assertEqual(yard.stats(values), {'mean_ms': 150.5, 'p50_ms': 150.0, 'p95_ms': 285.0, 'p99_ms': 297.0})
@@ -133,6 +147,7 @@ class YardTests(unittest.TestCase):
             with self.subTest(bad=str(bad[:3])), self.assertRaises(ValueError):
                 yard.stats(list(bad))
 
+    # Mutated run.json metadata (id, flags, digests) is rejected.
     def test_meta_rejections(self):
         path = self.root / '1b' / 'run.json'
         original = path.read_text(encoding='utf-8')
@@ -163,6 +178,7 @@ class YardTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 yard.analyze(self.root)
 
+    # Log marker mutations (missing/dup/wrong) are rejected per case.
     def test_marker_rejections(self):
         cases = {
             'missing-requested': lambda lines: [l for l in lines if 'requested=' not in l],
@@ -216,6 +232,7 @@ class YardTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     yard.analyze(self.root)
 
+    # Accepts retired=361 at the boundary and rejects vendor, size or device drift between runs.
     def test_retired_boundary_and_adapter_drift(self):
         self.rewrite_log('1r', [l.replace('retired=360', 'retired=361') for l in self.base_lines('1r')])
         self.assertEqual(yard.analyze(self.root)['blocks'][0]['R-M']['mean_ms'], 9.0)
@@ -226,6 +243,7 @@ class YardTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     yard.analyze(self.root)
 
+    # Checks main returns 0/qualified=true for a valid series and 1/qualified=false for a missing directory.
     def test_cli(self):
         out = io.StringIO()
         with redirect_stdout(out):

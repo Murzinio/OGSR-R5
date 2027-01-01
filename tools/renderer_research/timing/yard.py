@@ -51,12 +51,14 @@ RETIRED = re.compile(r'R5END retired=([0-9]+)(?=\s|$)')
 BAD = re.compile(r'R5ERROR|R5FALLBACK|fallback', re.IGNORECASE)
 
 
+# Statistics (mean, p50, p95, p99) of the 300 yard frame times; requires positive finite values.
 def stats(values):
     series.require(len(values) == WINDOW_COUNT and all(type(x) in (int, float) and math.isfinite(x) and x > 0 for x in values), 'invalid yard frame times')
     ordered = sorted(values)
     return {'mean_ms': statistics.mean(values), **{f'p{p}_ms': ordered[math.ceil(p * len(ordered) / 100) - 1] for p in (50, 95, 99)}}
 
 
+# Checks one run's markers (renderer, API, debug flag, retired) against its arm; returns them.
 def markers(run_id, lines):
     arm = run_id[-1]
     renderer, api = EXPECTED_RENDERER[arm], EXPECTED_API[arm]
@@ -122,6 +124,7 @@ def markers(run_id, lines):
     return fields['vendor'].lower(), fields['device'].lower(), fields['size'], frequency, [delta for _, delta in pairs]
 
 
+# Analyses one yard series directory into the qualified report.
 def analyze(directory):
     directory = Path(directory)
     series.require(directory.is_dir(), 'yard series directory missing')
@@ -181,6 +184,7 @@ def analyze(directory):
             'noise_reference': 'B-A compares the two R4 controls per block; compare the R-M spread with it; R-rel-pct is (midpoint-R)/midpoint in percent; descriptive only.'}
 
 
+# Parses the yard directory argument, prints the JSON report and returns 0 on success or 1 on invalid input.
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('directory', type=Path)

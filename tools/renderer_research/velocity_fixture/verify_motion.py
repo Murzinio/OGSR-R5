@@ -143,6 +143,7 @@ EQUAL_INJECT_TOL_PP = 0.5     # selftest tolerance for injected fallback %, +/- 
 _NDC = None
 
 
+# Returns cached pixel-center NDC x/y grids for the 2560x1440 fixture, with y flipped upward.
 def ndc_grids():
     global _NDC
     if _NDC is None:
@@ -152,6 +153,7 @@ def ndc_grids():
     return _NDC
 
 
+# Selects rigid, skin, combined hands/equipment, or static ID ranges; rejects unknown classes.
 def class_mask(ids, cls):
     if cls == "rigid":
         return (ids >= 0x80000000) & (ids < 0xC0000000)
@@ -164,14 +166,17 @@ def class_mask(ids, cls):
     raise ValueError(cls)
 
 
+# Selects hands IDs 0xE0000000–0xEFFFFFFF, excluding equipment.
 def hands_only_mask(ids):
     return (ids >= 0xE0000000) & (ids < 0xF0000000)
 
 
+# Selects equipment IDs at or above 0xF0000000.
 def equipment_mask(ids):
     return ids >= 0xF0000000
 
 
+# Marks depth values below 0.99999 as visible, excluding sky.
 def visible(depth):
     return depth < 0.99999
 
@@ -209,6 +214,7 @@ def project(pts, vp):
     return clip[:, :2] / np.where(ok, clip[:, 3], 1.0)[:, None]
 
 
+# Expands a mask by one pixel in the four cardinal directions.
 def dilate(m):
     d = m.copy()
     d[1:, :] |= m[:-1, :]; d[:-1, :] |= m[1:, :]
@@ -216,6 +222,7 @@ def dilate(m):
     return d
 
 
+# Shrinks a mask by one cardinal pixel and clears the image border.
 def erode(m):
     e = m.copy()
     e[0, :] = False; e[-1, :] = False; e[:, 0] = False; e[:, -1] = False
@@ -224,6 +231,7 @@ def erode(m):
     return e
 
 
+# Propagates the minimum value from each cardinal neighbor into every pixel.
 def shift_min(a):
     out = a.copy()
     out[1:, :] = np.minimum(out[1:, :], a[:-1, :])
@@ -260,6 +268,7 @@ VFIX_RE = re.compile(r"VFIX play=\d+ frame=(\d+) cls=(\w+) name=(\S+) "
                      r"dir=([-\d.eE+]+),([-\d.eE+]+),([-\d.eE+]+)")
 
 
+# Parses VFIX rows into per-frame class/name/position records for optional independent truth.
 def parse_vfix(text):
     out = {}
     for line in text.splitlines():
@@ -271,9 +280,11 @@ def parse_vfix(text):
     return out
 
 
+# Loads one play's ID/depth/velocity/color dumps and matches its unique main LEVELIVE row and previous VP.
 def load_play(run: Path, play: int, rows, vfix, offset=0, require_albedo=False):
     d = run / "l" / f"f{play}"
 
+    # Reads one dump as NumPy data, translating I/O errors and enforcing an optional exact byte count.
     def read(name, dt, exact_bytes=None):
         p = d / name
         try:
@@ -346,10 +357,12 @@ def receipt_info(folder: Path):
 
 # ------------------------------------------------------------- verification
 
+# Converts NDC velocity components to their maximum absolute pixel displacement.
 def _px_disp(vel):
     return np.maximum(np.abs(vel[..., 0]) * (W / 2), np.abs(vel[..., 1]) * (H / 2))
 
 
+# Maps NDC coordinates to integer pixel indices and an in-bounds mask.
 def _to_pixel(nx, ny):
     ix = np.floor((nx + 1) * 0.5 * W).astype(np.int64)
     iy = np.floor((1 - ny) * 0.5 * H).astype(np.int64)
@@ -385,6 +398,7 @@ def touches_edge(m, band=2):
                 m[:, :band].any() or m[:, -band:].any())
 
 
+# Builds one object's masks, pixel counts, mask-shift measurements and motion qualification.
 def make_entry(oid, mA, mB, nx, ny):
     pxA, pxB = int(mA.sum()), int(mB.sum())
     if pxA and pxB:
@@ -403,6 +417,7 @@ def select_objects(pa, pb, cls, id_arg, visA, visB, nx, ny, still=False):
     Returns (mode, entries, notes, fails)."""
     notes, fails = [], []
 
+    # Counts visible pixels per object ID for one play and class.
     def id_counts(p, vis):
         m = class_mask(p["ids"], cls) & vis
         u, c = np.unique(p["ids"][m], return_counts=True)
@@ -448,6 +463,7 @@ def select_objects(pa, pb, cls, id_arg, visA, visB, nx, ny, still=False):
     return "class-wide", [make_entry(None, mclsA, mclsB, nx, ny)], notes, fails
 
 
+# Formats qualifying object IDs and frame-B pixels for the COUNTS report in motion or still mode.
 def fmt_counts(mode, entries, still=False):
     if still:
         qual = [e for e in entries if e["pxA"] >= MIN_PIX and e["pxB"] >= MIN_PIX and e["shift_px"] < DISP_PX]
@@ -461,6 +477,7 @@ def fmt_counts(mode, entries, still=False):
     return f"class-wide:{px}"
 
 
+# Returns an exact-ID or class-wide label for diagnostics.
 def entry_label(e):
     return f"[id {e['id']:#x}]" if e["id"] is not None else "[class-wide]"
 
@@ -554,6 +571,7 @@ def select_occlusion_object(pa, pb, visA, visB, id_arg=None):
 def _unoccluded_edge_shift(pa, pb, mA, mB, visA, visB):
     """Fallback occlusion shift using only bbox edges NOT touching a nearer
     static occluder on either play."""
+    # Marks object pixels adjacent to nearer static occluders on one play.
     def occ_side(p, m, vis):
         st = class_mask(p["ids"], "static") & vis
         ring = dilate(m) & ~m & st
@@ -700,6 +718,7 @@ def verify_pair(pa, pb, cls, require_vfix=False, id_arg=None, vfix_name=None, ex
     else:
         vfix_cls = cls
     # VFIX presence / ambiguity (all classes; comparison below for object/occlusion classes)
+    # Selects the class/name-matched VFIX rows for one play.
     def vlines(p):
         ls = [l for l in p["vfix"] if l["cls"] == vfix_cls]
         if vfix_name:
@@ -1019,6 +1038,7 @@ def _entry_checks(e, pa, pb, cls, camB, nx, ny, fails, notes):
         notes.append(f"photometric: ok {lab} vel={e_vel:.3f} zero={e_zero:.3f} cam={e_cam:.3f}")
 
 
+# Formats the always-emitted per-class COUNTS line for a play pair.
 def counts_line(pa, pb, cls, counts):
     return (f"COUNTS pair={pa['play']},{pb['play']} class={cls} "
             f"rigid={counts['rigid']} skin={counts['skin']} hands={counts['hands']} "
@@ -1027,6 +1047,7 @@ def counts_line(pa, pb, cls, counts):
 
 # ------------------------------------------------------------- overlays
 
+# Converts hue/value arrays to RGB for velocity-field overlays.
 def _hsv_rgb(h, v):
     i = np.floor(h * 6).astype(np.int64) % 6
     f = h * 6 - np.floor(h * 6)
@@ -1083,6 +1104,7 @@ def write_overlay_pair(path, pa, pb, mA, mB, camB, expected_vec=None, draw_prev_
         cB = np.array([nx[mB].mean(), ny[mB].mean()])
         cx, cy = float((cB[0] + 1) * 0.5 * (W // hs)), float((1 - cB[1]) * 0.5 * (H // hs))
 
+        # Draws one scaled velocity vector and endpoint from the mask centroid.
         def arrow(vec, col):
             dx, dy = vec[0] * (W // hs) / 2 * 6.0, -vec[1] * (H // hs) / 2 * 6.0
             dr.line([cx, cy, cx + dx, cy + dy], fill=col, width=3)
@@ -1312,6 +1334,7 @@ def measure_hud_pair(pa, pb):
     return 0, lines, hudB, camera_like
 
 
+# Writes the HUD image with camera-like pixels magenta and the visible HUD outline cyan.
 def write_hud_overlay(path, pb, hud_mask, camera_like):
     from PIL import Image, ImageDraw
     rgb = pb["color"][:, :, :3].copy()
@@ -1365,6 +1388,7 @@ def measure_equal_moving_pair(pa, pb, cls, id_arg=None, vfix_name=None):
         return 1, [res], notes + [f"VELOCITY FAIL: zero visible {cls} pixels on play {pb['play']}"]
 
     # Independent object expectation: VFIX if unambiguous, else mask-shift
+    # Selects class/name-matched VFIX rows for the moving-class expectation.
     def _vl(p):
         ls = [l for l in p["vfix"] if l["cls"] == cls]
         if vfix_name:
@@ -1534,6 +1558,7 @@ def render_frame(cam, cam_prev, objects, skins=None, noise=0, seed=0):
     hit = np.zeros((N, 3), np.float32)
     sx0 = np.zeros(N, np.float32)
 
+    # Keeps the nearest finite positive ray hit and records its surface, object and hit position.
     def consider(t, s, oi=-1, si=-1, x0=None):
         ok = np.isfinite(t) & (t > 1e-6) & (t < best_t)
         if not ok.any():
@@ -1624,6 +1649,7 @@ def build_pair(kind):
     """Render plays 1 and 2 (the pair) of a synthetic variant."""
     C0, pitch = (0.0, 1.7, 0.0), np.deg2rad(-12)
 
+    # Creates a moving box description with current/previous centers, bounds, ID and texture seed.
     def box(cx, cy, cz, vx, vy, t, oid, seed, half=0.6, flat=None, vz=0.0):
         o = dict(c=np.array([cx + vx * t, cy + vy * t, cz + vz * t]),
                  c_prev=np.array([cx + vx * (t - 1), cy + vy * (t - 1), cz + vz * (t - 1)]),
@@ -1632,6 +1658,7 @@ def build_pair(kind):
             o["flat"] = flat
         return o
 
+    # Creates a time-varying wave-quad skin description for the synthetic renderer.
     def quad(xc, t, oid, amp=0.06, phase=0.0):
         return dict(z=14.0, x0range=(xc - 0.7, xc + 0.7), yrange=(0.3, 1.7), amp=amp,
                     k=6.0, w=2.0, phase=phase, t=t, t_prev=t - 1, id=oid)
@@ -1773,6 +1800,7 @@ def selftest_hud(still_a, still_b, inject_frac, report):
 
     total, ok = 0, True
 
+    # Accumulates one HUD selftest result and prints its tag and diagnostic lines.
     def check(tag, passed, lines):
         nonlocal total, ok
         total += 1
@@ -1837,6 +1865,7 @@ def selftest_hud(still_a, still_b, inject_frac, report):
     return ok, total
 
 
+# Runs synthetic positive, rejection, sensitivity, occlusion, HUD and optional real-g14 checks and returns the selftest status.
 def selftest(out_dir, g14: Path):
     import tempfile
     ok = True
@@ -1866,6 +1895,7 @@ def selftest(out_dir, g14: Path):
           "still(exit 2), absent(exit 1), combined HUD | HUD camera rotation, "
           "view-lock, 5% with jitter, full camera corruption, other, still, empty, equipment-only, invalid inputs")
 
+    # Copies a play and its mutable arrays/VPs so a control can perturb one fixture independently.
     def clone_play(p):
         c = dict(p)
         c["ids"] = p["ids"].copy()
@@ -1876,6 +1906,7 @@ def selftest(out_dir, g14: Path):
         c["vp_prev"] = p["vp_prev"].copy() if p["vp_prev"] is not None else None
         return c
 
+    # Runs verify_pair for one tagged control, checks pass/reject/known-limit expectations and optionally writes an overlay.
     def report(tag, pa, pb, cls, expect, overlay=None, require_vfix=False, id_arg=None,
                vfix_name=None, expect_mode="motion", expect_substr=None):
         nonlocal ok, n_pass, n_reject, n_limit
@@ -1921,24 +1952,29 @@ def selftest(out_dir, g14: Path):
                 write_overlay_pair(out / overlay, pa, pb, mA, mB, camB)
         return fails
 
+    # Returns the visible class mask used by selftest mutations.
     def cmask(p, cls):
         return class_mask(p["ids"], cls) & visible(p["depth"])
 
+    # Replaces selected object velocity with the depth/VP camera field.
     def m_camonly(pa, pb, cls, only_id=None):
         for p in (pa, pb):
             cam = camera_field(p["depth"], p["vp"], p["vp_prev"])
             m = cmask(p, cls) if only_id is None else (p["ids"] == only_id) & visible(p["depth"])
             p["vel"][m] = cam[m]
 
+    # Zeros selected object velocity on both plays.
     def m_zero(pa, pb, cls, only_id=None):
         for p in (pa, pb):
             m = cmask(p, cls) if only_id is None else (p["ids"] == only_id) & visible(p["depth"])
             p["vel"][m] = 0
 
+    # Negates selected object velocity on both plays.
     def m_flip(pa, pb, cls):
         for p in (pa, pb):
             p["vel"][cmask(p, cls)] *= -1
 
+    # Copies the second object's mean velocity onto the first object to simulate a swapped transform.
     def m_swap(pa, pb, cls, id1, id2):
         for p in (pa, pb):
             m1 = (p["ids"] == id1) & visible(p["depth"])
@@ -1946,41 +1982,49 @@ def selftest(out_dir, g14: Path):
             if m2.any():
                 p["vel"][m1] = p["vel"][m2].mean(axis=0)
 
+    # Assigns a constant claimed velocity to the selected class mask.
     def m_claim(pa, pb, cls, vec):
         for p in (pa, pb):
             p["vel"][cmask(p, cls)] = vec
 
+    # Blends selected velocity halfway between the camera field and its original value.
     def m_half(pa, pb, cls):
         for p in (pa, pb):
             cam = camera_field(p["depth"], p["vp"], p["vp_prev"])
             m = cmask(p, cls)
             p["vel"][m] = cam[m] + 0.5 * (p["vel"][m] - cam[m])
 
+    # Fills the selected class mask with NaN velocity.
     def m_nan(pa, pb, cls):
         for p in (pa, pb):
             p["vel"][cmask(p, cls)] = np.nan
 
+    # Perturbs the previous VP by the depth-amplified control-e error (about 7 px near static pixels).
     def m_vp_near(pa, pb):     # (e) ~7 px at near static pixels, depth-amplified
         bad = pb["vp_prev"].copy()
         bad[3, 0] += (1.3 * 2 / W) * 13.85
         bad[3, 1] += (1.3 * 2 / H) * 13.85
         pb["vp_prev"] = bad
 
+    # Applies a uniform 0.5-pixel previous-VP error below the static gate's detection limit.
     def m_vp_small(pa, pb):    # (e2) uniform 0.5 px, below the 2e-3 gate
         bad = pb["vp_prev"].copy()
         bad[:, 0] += (0.5 * 2 / W) * bad[:, 3]
         bad[:, 1] += (0.5 * 2 / H) * bad[:, 3]
         pb["vp_prev"] = bad
 
+    # Substitutes a different PiP-like previous VP for the main previous matrix.
     def m_pip(pa, pb):
         pb["vp_prev"] = build_vp((0.0, 1.7, 0.0), np.deg2rad(20), np.deg2rad(-12))
 
+    # Scales the object-specific velocity component by alpha while retaining the camera field.
     def m_scale(pa, pb, cls, alpha):   # vel = cam + alpha*(true - cam)
         for p in (pa, pb):
             cam = camera_field(p["depth"], p["vp"], p["vp_prev"])
             m = cmask(p, cls)
             p["vel"][m] = (cam[m] + alpha * (p["vel"][m] - cam[m])).astype(np.float16).astype(np.float32)
 
+    # Zeros velocity on an r-pixel rim around the selected mask.
     def m_halo(pa, pb, cls, r):       # zero velocity on the r px rim band
         for p in (pa, pb):
             m = cmask(p, cls)
@@ -1989,6 +2033,7 @@ def selftest(out_dir, g14: Path):
                 inner = erode(inner)
             p["vel"][m & ~inner] = 0.0
 
+    # Replaces the right half of the selected mask with camera-only velocity.
     def m_split_lr(pa, pb, cls):     # left half true velocity, right half camera-only
         for p in (pa, pb):
             cam = camera_field(p["depth"], p["vp"], p["vp_prev"])
@@ -1998,6 +2043,7 @@ def selftest(out_dir, g14: Path):
             right[ys[xs >= np.median(xs)], xs[xs >= np.median(xs)]] = True
             p["vel"][right] = cam[right]
 
+    # Scales left/right mask halves by 1+k and 1-k to preserve the exact mean.
     def m_split_mean(pa, pb, cls, k):  # exact-mean split: left (1+k)v, right (1-k)v
         for p in (pa, pb):
             m = cmask(p, cls)
@@ -2009,6 +2055,7 @@ def selftest(out_dir, g14: Path):
             p["vel"][li] = ((1 + k) * p["vel"][li]).astype(np.float16).astype(np.float32)
             p["vel"][ri] = ((1 - k) * p["vel"][ri]).astype(np.float16).astype(np.float32)
 
+    # Writes a chosen velocity into the nearer-static band around an occlusion hole.
     def m_band_leak(pa, pb, vec):    # corrupt the nearer static band around the hole
         for p in (pa, pb):
             vis = visible(p["depth"])
@@ -2023,6 +2070,7 @@ def selftest(out_dir, g14: Path):
                 band = dilate(band) & static_m
             p["vel"][band] = vec
 
+    # Installs rigid VFIX positions for valid, corrupted or ambiguous selftest controls.
     def vfix_lines(pa, pb, bad=False, amb=False):
         pa["vfix"] = [dict(cls="rigid", name="box", pos=[0.6 + 0.08, 1.0, 14.0])]
         pb["vfix"] = [dict(cls="rigid", name="box",
@@ -2228,6 +2276,7 @@ def selftest(out_dir, g14: Path):
     report("control (occl-id-missing) --id honoured on occlusion", clone_play(oc_a), clone_play(oc_b),
            "occlusion", "reject", id_arg=0x80000099, expect_substr="selected id")
     # Defect C: vertical motion behind a diagonal nearer static occluder wedge
+    # Builds a vertical-moving box behind a diagonal nearer static wedge.
     def _build_diag_occl():
         # Vertical-moving box behind a diagonal static wedge placed from the box's own bbox
         C0, pitch = (0.0, 1.7, 0.0), np.deg2rad(-12)
@@ -2512,6 +2561,7 @@ def selftest(out_dir, g14: Path):
 
     # CLI missing-file & non-consecutive pair checks (must exit 1, distinct message, AND print COUNTS)
     import io, contextlib
+    # Serializes a synthetic main LEVELIVE row with the supplied view, frame and VP words.
     def _write_fake_row(view, frame, vp):
         words = " ".join(f"{struct.unpack('<I', struct.pack('<f', float(x)))[0]:08x}" for x in vp.reshape(-1))
         return f"LEVELIVE view {view} {frame} main 0 0 2560 1440 1 0000000000000000 {words}\n"
@@ -2635,6 +2685,7 @@ def selftest(out_dir, g14: Path):
                 print(out_txt); ok = False
 
     # ---- EQUAL-fallback (--measure-equal) controls (independent forward-projected truth) ----
+    # Builds hands/equipment plays and retains independent forward-projected velocity truth for fallback injection.
     def build_hands_eq(yaw_step_deg=1.0, jitter_seq=None):
         C0, pitch = (0.0, 1.7, 0.0), np.deg2rad(-12)
         jits = jitter_seq if jitter_seq is not None else [(0.0, 0.0)] * 3
@@ -2658,6 +2709,7 @@ def selftest(out_dir, g14: Path):
             plays[t] = p
         return plays[1], plays[2], fwd_fields[2]
 
+    # Overwrites the first frac portion of a mask with a constant or field velocity.
     def inject_frac(p, mask, frac, val_or_field):
         ys, xs = np.nonzero(mask)
         k = int(round(frac * len(ys)))
@@ -2818,6 +2870,7 @@ def selftest(out_dir, g14: Path):
     # ---- EQUAL-fallback moving class (--measure-equal --class rigid/skin) ----
     # Build synthetic moving rigid pair (camera still, object moving right) and
     # save the independent forward-projected camera-only truth on the object mask
+    # Builds a moving or stationary rigid pair with an independent camera-field reference.
     def _build_moving_eq(moving=True):
         C0, pitch = (0.0, 1.7, 0.0), np.deg2rad(-12)
         cam = (C0, 0.0, pitch, (0.0, 0.0))
@@ -2911,6 +2964,7 @@ def selftest(out_dir, g14: Path):
 
 # ------------------------------------------------------------- CLI
 
+# Parses CLI modes, loads play pairs, runs verification or measurement and returns the documented status.
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--run", help="run dir containing l/ and game.log")
@@ -3029,6 +3083,7 @@ def main(argv=None):
         print(f"VELOCITY FAIL: {e}")
         return 1
 
+    # Formats a play's current and previous main LEVELIVE row identities for matrix diagnostics.
     def rowstr(p):
         r = f"view {p['row'][0]} frame {p['row'][1]}"
         pr = (f"view {p['prev_row'][0]} frame {p['prev_row'][1]}") if p["prev_row"] else "none"

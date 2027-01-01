@@ -1,9 +1,12 @@
+# Tests for timing/pressure.py: synthetic R4DENSITY lines and run maps checked against counts/summarize.
 import unittest
 
 import pressure
 
 
+# Density pressure checks (graph coverage and per-arm targets).
 class PressureTest(unittest.TestCase):
+    # Counts 256 density records per view into each arm total and rejects malformed graphs.
     def test_graph_coverage(self):
         lines = [f'* R4DENSITY {i} {view} 2 5 1 2 3'
                  for i in range(900,1156) for view in ('pip','main')]
@@ -16,6 +19,7 @@ class PressureTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             pressure.counts(lines,900,4)
 
+    # summarize() maps the synthetic p95 runs to the expected arm targets.
     def test_targets(self):
         runs = {k:dict(p95_ms=100 if k[0]=='0' else 6 if k[1]=='a' else 8)
                 for k in pressure.ORDER}

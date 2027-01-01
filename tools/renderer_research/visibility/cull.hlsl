@@ -35,6 +35,7 @@ cbuffer Camera : register(b0)
     uint3 gPad;                     // Keeps the constant buffer a multiple of 16 bytes.
 };
 
+// Packed leaf row consumed from geometry.bin.
 struct LeafInput
 {
     uint id;        // Opaque per-frame leaf ID; echoed to the output.
@@ -42,6 +43,7 @@ struct LeafInput
     float3 boxMax;  // World-space bounds maximum (x, y, z).
 };
 
+// Per-leaf ID and two frustum bits written for host validation.
 struct MaskOutput
 {
     uint id;    // Echo of the input ID; proves the GPU wrote this entry.
@@ -94,6 +96,7 @@ bool BoxVisible(float3 boxMin, float3 boxMax,
 
 #include "bins.hlsli"
 
+// Evaluates both frusta for one leaf, writes its mask row and feeds both ordered bins; tail lanes contribute zero flags.
 [numthreads(64, 1, 1)]
 void CSMain(uint3 dispatchId : SV_DispatchThreadID)
 {

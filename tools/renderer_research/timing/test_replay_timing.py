@@ -1,3 +1,4 @@
+# Tests for timing/replay_timing.py: measured timing/replay fixtures and archive consumers across the timing tools.
 import csv
 from datetime import datetime, timedelta, timezone
 import hashlib
@@ -26,6 +27,7 @@ import sun_pairs
 from test_engine_timeline import make_lines as make_timeline_lines
 
 
+# Builds aligned timing/replay rows with flash, segment, zoom and action markers for synthetic runs.
 def _rows_for_run(count, segment_at=None, segment_name='', segment_length=0,
                   zoomed_at=None, actions_at=None):
     timing = []
@@ -69,6 +71,7 @@ def _rows_for_run(count, segment_at=None, segment_name='', segment_length=0,
     return timing, replay, markers, flashes
 
 
+# Builds the 656-row still fixture: three flashes, 250 played rows, a 400-row still segment and completion records.
 def stationary_fixture():
     # Three flash rows and 250 played rows precede the 400-row still span.
     timing, replay, markers, flashes = _rows_for_run(
@@ -85,6 +88,7 @@ def stationary_fixture():
     return lines, timing, replay
 
 
+# Builds the three-segment movement fixture with 400 rows per segment and aligned replay/timing records.
 def movement_fixture():
     timing = []
     replay = []
@@ -92,6 +96,7 @@ def movement_fixture():
     flashes = []
     play = 0
 
+    # Appends one aligned timing/replay row and tracks play, flash and segment markers.
     def add(marker='', segment='', flash=False, zoomed=False, actions=''):
         nonlocal play
         index = len(timing)
@@ -140,6 +145,7 @@ def movement_fixture():
     return lines, timing, replay
 
 
+# Writes timing CSV, replay CSV and game.log for a synthetic run and returns their paths.
 def write_fixture(root, stem, lines, timing, replay):
     root = Path(root)
     timing_path = root / f'{stem}.timing.csv'
@@ -157,7 +163,9 @@ def write_fixture(root, stem, lines, timing, replay):
     return log_path, timing_path, replay_path
 
 
+# Exercise measured replay loading, validation and the downstream timing archive readers.
 class ReplayTimingTests(unittest.TestCase):
+    # Requires exactly one valid pacing record for fresh runs, rejects FPS/VSync/count/backend faults, and checks historical opt-in.
     def test_pacing_evidence_is_required_for_fresh_runs(self):
         lines, timing, replay = stationary_fixture()
         proof = "immersion_timing_pacing: present_samples=656 max_fps_lock=0 vsync_frames=0 vulkan_frames=0"
@@ -192,6 +200,7 @@ class ReplayTimingTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "FPS lock active"):
             replay_timing.parse_log_lines(capped, allow_historical=True)
 
+    # Requires an initial mailbox present mode and rejects missing, FIFO-capped or mid-run mode changes.
     def test_native_vulkan_requires_actual_swapchain_modes(self):
         base, *_ = stationary_fixture()
         lines = [line.replace("vulkan_frames=0", "vulkan_frames=656") for line in base]
@@ -209,6 +218,7 @@ class ReplayTimingTests(unittest.TestCase):
             with self.subTest(message=message), self.assertRaisesRegex(ValueError, message):
                 replay_timing.parse_log_lines(capture)
 
+    # Loads the still fixture and checks 400 counted rows, 256 matched rows, start frame 253 and historical exclusions.
     def test_stationary_measured_fixture(self):
         lines, timing, replay = stationary_fixture()
         with tempfile.TemporaryDirectory() as directory:
@@ -223,6 +233,7 @@ class ReplayTimingTests(unittest.TestCase):
             self.assertEqual(report['start_replay_frame'], 253)
             self.assertTrue(report['historical_exclusions'])
 
+    # Runs stationary.py on the measured fixture, then requires failure when the replay CSV is removed.
     def test_stationary_cli_measured(self):
         lines, timing, replay = stationary_fixture()
         with tempfile.TemporaryDirectory() as directory:
@@ -237,6 +248,7 @@ class ReplayTimingTests(unittest.TestCase):
             self.assertNotEqual(result.returncode, 0)
             self.assertFalse(json.loads(result.stdout)['qualified'])
 
+    # Validates all three 400-row movement segments and historical exclusions from measured CSVs.
     def test_movement_measured_fixture(self):
         lines, timing, replay = movement_fixture()
         with tempfile.TemporaryDirectory() as directory:
@@ -246,7 +258,9 @@ class ReplayTimingTests(unittest.TestCase):
             self.assertTrue(all(len(result[name]) == 400 for name in movement.SEGMENTS))
             self.assertTrue(result.historical_exclusions)
 
+    # Mutates missing, empty, malformed, stale, mismatched and truncated timing/replay inputs and requires closed failures.
     def test_negative_fixtures_fail_closed(self):
+        # Writes a fresh movement fixture, applies one mutation, and requires movement.validate to raise.
         def rejected(mutate):
             lines, timing, replay = movement_fixture()
             with tempfile.TemporaryDirectory() as directory:
@@ -273,6 +287,7 @@ class ReplayTimingTests(unittest.TestCase):
             log.read_text(encoding='utf-8').replace('seg:zoom frame=', 'seg:zoom frame=9999 #'),
             encoding='utf-8'))
 
+        # Increments each seg:zoom log marker frame to mismatch the CSV marker.
         def marker_mismatch(log, timing, replay):
             lines = log.read_text(encoding='utf-8').splitlines()
             for index, line in enumerate(lines):
@@ -285,25 +300,31 @@ class ReplayTimingTests(unittest.TestCase):
             '\n'.join(line for line in log.read_text(encoding='utf-8').splitlines()
                       if 'immersion_replay: marker seg:zoom ' not in line), encoding='utf-8'))
 
+        # Drops the final timing row to test truncated-input rejection.
         def partial(log, timing, replay):
             lines = timing.read_text(encoding='utf-8').splitlines()
             timing.write_text('\n'.join(lines[:-1]) + '\n', encoding='utf-8')
         rejected(partial)
 
+        # Rewrites a CSV with the supplied rows and exact column order.
         def rewrite(path, rows, columns):
             with path.open('w', encoding='utf-8', newline='') as stream:
                 writer = csv.DictWriter(stream, fieldnames=columns)
                 writer.writeheader()
                 writer.writerows(rows)
 
+        # Builds a mutation that changes one timing CSV field at row 10 and expects rejection.
         def timing_case(column, value):
+            # Changes the selected timing field at row 10 and rewrites the CSV.
             def mutate(log, timing, replay):
                 rows = replay_timing.read_timing_csv(timing)
                 rows[10][column] = value
                 rewrite(timing, rows, replay_timing.TIMING_COLUMNS)
             rejected(mutate)
 
+        # Builds a mutation that changes one replay CSV field at row 10 and expects rejection.
         def replay_case(column, value):
+            # Changes the selected replay field at row 10 and rewrites the CSV.
             def mutate(log, timing, replay):
                 rows = replay_timing.read_replay_csv(replay)
                 rows[10][column] = value
@@ -316,6 +337,7 @@ class ReplayTimingTests(unittest.TestCase):
         for column, value in (('marker', 'seg:zoom'), ('dt', '0.02'), ('t_ms', '-1')):
             replay_case(column, value)
 
+        # Sets row 10 frame_ms to NaN and requires rejection.
         def bad_time(log, timing, replay):
             rows = replay_timing.read_timing_csv(timing)
             rows[10]['frame_ms'] = 'nan'
@@ -324,6 +346,7 @@ class ReplayTimingTests(unittest.TestCase):
                 writer.writeheader(); writer.writerows(rows)
         rejected(bad_time)
 
+    # Checks reference dev_frame against the first engine frame and rejects foreign, malformed or duplicate reference records.
     def test_reference_start_dev_frame_cross_check(self):
         lines, timing, replay = stationary_fixture()
         reference = ('immersion_sim: reference start tick=359 dev_frame=1000 '
@@ -335,6 +358,7 @@ class ReplayTimingTests(unittest.TestCase):
             self.assertEqual(run['log']['reference_dev_frame'], 1000)
             self.assertEqual(run['engine_frames'][0], 1000)
 
+            # Rewrites timing rows so the reference-start cross-check can be exercised.
             def rewrite_timing(rows):
                 with timing_path.open('w', encoding='utf-8', newline='') as stream:
                     writer = csv.DictWriter(stream, fieldnames=replay_timing.TIMING_COLUMNS)
@@ -357,6 +381,7 @@ class ReplayTimingTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'reference start'):
                 replay_timing.load_run(log, timing_path, replay_path, expected_fixed_dt=0.01)
 
+    # Feeds the measured 256-row window through engine_timeline.analyze and checks alignment and mean frame time.
     def test_engine_timeline_measured_fixture(self):
         lines, timing, replay = stationary_fixture()
         timed = timing[253 + 64:253 + 320]
@@ -371,10 +396,13 @@ class ReplayTimingTests(unittest.TestCase):
             self.assertAlmostEqual(report['metrics']['frame_ms']['mean_ms'],
                                    sum(float(row['frame_ms']) for row in timed) / 256)
 
+    # Builds a measured R5 archive and checks qualification plus HistoricalMetricsUnavailable from pressure, game_audit and legacy.
     def test_r5_pairs_measured_archive_and_historical_rejections(self):
+        # Hashes measured archive files for run metadata.
         def digest(path):
             return hashlib.sha256(Path(path).read_bytes()).hexdigest()
 
+        # Supplies R4 or R5 startup/presentation markers for each archive arm.
         def marker_lines(run_id):
             if run_id.endswith('r'):
                 return ['R5START requested=renderer_r5',
@@ -414,6 +442,7 @@ class ReplayTimingTests(unittest.TestCase):
             with self.assertRaises(replay_timing.HistoricalMetricsUnavailable):
                 legacy.validate(root / '1a' / 'game.log', root / '1a' / 'replay.timing.csv')
 
+    # Checks PowerShell dry-run mode selection, replay names, conflicting flags and existing-input/shader refusals without launching the game.
     @unittest.skipUnless(sys.platform == 'win32' and shutil.which('pwsh'), 'requires Windows PowerShell 7.4+')
     def test_r5_dry_run_modes_with_upstream_shaders(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -437,6 +466,7 @@ class ReplayTimingTests(unittest.TestCase):
                    '-Game', str(game), '-Exe', str(exe), '-Revision', 'a' * 40, '-Output', str(output),
                    '-MatchedTaa']
 
+            # Invokes run_r5.ps1 with additional dry-run flags and a 30-second timeout.
             def dry_run(*flags):
                 return subprocess.run([*cmd, *flags], capture_output=True, text=True, timeout=30)
 
@@ -466,6 +496,7 @@ class ReplayTimingTests(unittest.TestCase):
             self.assertIn('upstream VS/PS reticle', run.stderr)
             self.assertFalse(output.exists())
 
+    # Checks upstream reticle/replay hashes, matched-TAA summaries, historical pacing opt-in and changed-input rejection for still and zoom archives.
     def test_upstream_taa_archives(self):
         for segment in (None, 'zoom'):
             with self.subTest(segment=segment), tempfile.TemporaryDirectory() as directory:
@@ -550,6 +581,7 @@ class ReplayTimingTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, 'differs from OGSR'):
                     r5_pairs.analyze(root, True, segment)
 
+    # Builds a 30-run measured overhead archive and checks qualification, validator calls and historical exclusions.
     def test_overhead_measured_archive(self):
         lines, timing, replay = stationary_fixture()
         with tempfile.TemporaryDirectory() as directory:
@@ -582,6 +614,7 @@ class ReplayTimingTests(unittest.TestCase):
             self.assertGreater(validator.call_count, 0)
             self.assertTrue(report['historical_exclusions'])
 
+    # Builds measured sun-pair inputs and checks qualified analysis with historical exclusions.
     def test_sun_pairs_measured_archive(self):
         lines, timing, replay = stationary_fixture()
         with tempfile.TemporaryDirectory() as directory:
@@ -608,6 +641,7 @@ class ReplayTimingTests(unittest.TestCase):
             self.assertEqual(len(report['runs']), len(sun_pairs.ORDER))
             self.assertTrue(report['historical_exclusions'])
 
+    # Builds measured series inputs and checks all modes, 400/256 counts and historical exclusions through a validating stub.
     def test_series_measured_archive(self):
         lines, timing, replay = stationary_fixture()
         with tempfile.TemporaryDirectory() as directory:
@@ -628,6 +662,7 @@ class ReplayTimingTests(unittest.TestCase):
                 log, _, _ = write_fixture(root, f'{run_id}-replay', lines, timing, replay)
                 log.rename(root / f'{run_id}-game.log')
 
+            # Adapts replay_timing records into the stationary report shape expected by series.analyze.
             def fake_validate(log_lines, rows, mode, path, **kwargs):
                 run = replay_timing.validate_records(
                     log_lines, rows, kwargs['replay_rows'], path, kwargs['replay_path'],
@@ -650,6 +685,7 @@ class ReplayTimingTests(unittest.TestCase):
             self.assertEqual(report['runs']['1a']['matched_256']['count'], 256)
             self.assertTrue(report['historical_exclusions'])
 
+    # Rejects a legacy .bench.csv path when a live .timing.csv input is required.
     def test_old_bench_suffix_is_not_accepted_as_live_timing(self):
         with tempfile.TemporaryDirectory() as directory:
             with self.assertRaisesRegex(ValueError, 'timing CSV'):

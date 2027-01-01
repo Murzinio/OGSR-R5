@@ -24,6 +24,7 @@ cbuffer IndirectConstants : register(b0)
 
 StructuredBuffer<uint> gBins : register(t0);
 
+// One indexed-draw argument row generated from a bin slot.
 struct DrawIndexedArgs
 {
     uint IndexCount;      // Triangles per instance (3 when active).
@@ -36,6 +37,7 @@ struct DrawIndexedArgs
 RWStructuredBuffer<DrawIndexedArgs> gArgs : register(u0);
 RWStructuredBuffer<uint> gCounts : register(u1);
 
+// Converts one bin's count and ordered IDs into 64 indexed-draw arguments and publishes the raw count.
 [numthreads(64, 1, 1)]
 void CSMain(uint3 groupId : SV_GroupID, uint lane : SV_GroupIndex)
 {

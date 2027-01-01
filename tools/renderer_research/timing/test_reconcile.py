@@ -1,3 +1,4 @@
+# Tests for timing/reconcile.py: the shipped example.json mutated per case and reconciled.
 import copy
 import json
 from pathlib import Path
@@ -10,17 +11,21 @@ from reconcile import ValidationError, reconcile
 HERE = Path(__file__).resolve().parent
 
 
+# Reconcile schema checks over the example document.
 class ReconcileTests(unittest.TestCase):
+    # Loads example.json and exposes its first observed view.
     def setUp(self):
         self.data = json.loads((HERE / "example.json").read_text(encoding="utf-8"))
         self.view = self.data["observed_views"][0]
         self.root = self.view["root"]
         self.children = self.root["children"]
 
+    # Asserts reconcile() raises ValidationError on the current data.
     def reject(self):
         with self.assertRaises(ValidationError):
             reconcile(self.data)
 
+    # Accounting: duration 1000 splits into 940 covered and 60 unresolved ticks, with the nested gap at 240/160.
     def test_accounting(self):
         result = reconcile(self.data)["views"][0]["root"]
         self.assertEqual((result["duration_ticks"], result["covered_ticks"], result["unresolved_ticks"]), (1000, 940, 60))
@@ -28,6 +33,7 @@ class ReconcileTests(unittest.TestCase):
         self.assertEqual((gap["covered_ticks"], gap["unresolved_ticks"]), (240, 160))
         self.assertEqual(gap["children"][1]["reason"], "not needed")
 
+    # Bad capture status fields (disjoint, dropped, frequency) are rejected per value.
     def test_bad_capture_status(self):
         for field, value in [("disjoint", True), ("disjoint", 0), ("dropped_records", 1), ("dropped_records", True), ("frequency_hz", 0), ("frequency_hz", True)]:
             with self.subTest(field=field, value=value):
@@ -36,16 +42,19 @@ class ReconcileTests(unittest.TestCase):
                 self.reject()
                 self.data[field] = original
 
+    # View coverage: a duplicated observed view and an emptied list are rejected.
     def test_view_coverage(self):
         self.data["observed_views"].append(copy.deepcopy(self.view))
         self.reject()
         self.data["observed_views"].clear()
         self.reject()
 
+    # A duplicated expected view is rejected.
     def test_expected_duplicate_view(self):
         self.data["expected_views"].append(copy.deepcopy(self.data["expected_views"][0]))
         self.reject()
 
+    # Missing, duplicated, reordered and key-mismatched expected spans are rejected.
     def test_missing_duplicate_reordered_and_mismatched_spans(self):
         for mutate in (lambda c: c.pop(), lambda c: c.__setitem__(1, copy.deepcopy(c[0])), lambda c: c.reverse(), lambda c: c[0]["key"].__setitem__("frame", 43)):
             with self.subTest(mutate=mutate):
@@ -55,6 +64,7 @@ class ReconcileTests(unittest.TestCase):
                 self.data = data
                 self.children = self.data["observed_views"][0]["root"]["children"]
 
+    # Bad span intervals (bool start, end 0, reversed, past end) are rejected per case.
     def test_bad_intervals(self):
         for index, field, value in [(0, "start", True), (0, "end", 0), (1, "start", 199), (1, "end", 1001), (2, "start", 599)]:
             with self.subTest(index=index, field=field, value=value):
@@ -63,6 +73,7 @@ class ReconcileTests(unittest.TestCase):
                 self.reject()
                 self.children[index][field] = original
 
+    # A disabled rule with a blank reason is rejected.
     def test_disabled_rules(self):
         disabled = self.children[1]["children"][1]
         disabled["reason"] = " "
@@ -71,6 +82,7 @@ class ReconcileTests(unittest.TestCase):
         disabled["start"] = 1
         self.reject()
 
+    # The CLI reconciles example.json and exits 0.
     def test_cli(self):
         result = subprocess.run([sys.executable, str(HERE / "reconcile.py"), str(HERE / "example.json")], capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, result.stderr)
