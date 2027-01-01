@@ -177,8 +177,8 @@ Raised by the owner on 1 January 2027, to be decided with the profile after the 
 
 1. **Keep the scene instead of rebuilding it.** Today every frame collects all visible objects, copies them into plain lists, checks them and turns them into draws. A kept scene holds one entry per object with its mesh, material and ready draw state; a frame only updates what moved and what is visible.
 2. **Prepare in parallel on the pool the engine has** (`TTAPI`, `xrCore/xrCore.cpp:104`). R4 already prepares and records its sun shadow maps and lamp shadows on pools (`render_phase_sun.cpp:266`, `:339`; `r2_R_lights.cpp:97`, `:122`). R5 runs these steps one after another on the main thread (`r4_R_render.cpp:402-520`). A small fixed graph of 10 to 20 tasks per frame: visibility, then static, models, sun maps, lamps, grass and effects side by side, then recording.
-3. **Record on several threads,** one command list per pass group, submitted in a fixed order.
-4. **A render thread** that records the last finished view while the game prepares the next one. The collected view is already separate from the game's objects, which makes this possible. It can add up to one frame of input delay.
+3. **A render thread** that records and presents the last finished view while the game prepares the next one. The collected view is already separate from the game's objects, which makes this possible. It only pays off when the GPU is fast enough, and it adds some input delay. Nobody starts it before R4's and DX12's GPU times per pass at Default are known.
+4. **Record on several threads,** one command list per pass group, submitted in a fixed order. Only if recording is then the longest part.
 5. Draws chosen by the GPU (candidates 14 to 16) only if the draw count grows: the village has about 850 draws.
 
 Not planned: turning all game code into tasks. Scripts and AI touch shared objects everywhere and take about 1 ms in the village.

@@ -2,7 +2,7 @@
 
 **Author: Claude Opus 5.6 (claude-opus-5-6), Tech Lead · 1 January 2027**
 
-Steps 1 to 3 and the expected numbers corrected after two checks against the source by Claude Sonnet 5.6 (claude-sonnet-5-6), 1 January 2027.
+Steps 1 to 3 and the expected numbers corrected after two checks against the source by Claude Sonnet 5.6 (claude-sonnet-5-6), 1 January 2027. Order of steps 3 and 4, the render thread and the targets revised after a design study by Claude Opus 5.6 (claude-opus-5-6) as a separate worker, 2 January 2027.
 
 **Status: notes, nothing decided or started.** The owner asked for them. The focused fixes of the [performance plan](R5_PERFORMANCE_PLAN.md) come first; the profile after them decides what of this gets built. Everything marked *expected* is a judgement, not a measurement. Two workers are checking the open points in the source, see [Open](#open).
 
@@ -96,31 +96,29 @@ What can leave it, in this order:
 
 **Why not "everything is a task":** scripts, AI and physics change shared objects from everywhere, and the script engine runs on one thread. In the village they take about 1 ms. A general scheduler with hundreds of small tasks would cost more care than it can return here. In large fights game logic may matter more; the profile of the fight shows that.
 
-## Step 3: record in parallel
+## Step 3: a render thread
 
-One command list per group of passes, recorded at the same time, submitted together in a fixed order:
+Before the several command lists of step 4, because it is simpler and takes more off the main thread: the whole 4.2 ms of recording, submitting and presenting, without splitting the recorder's state.
 
-1. sun and lamp shadow maps
-2. G-buffer, velocity
-3. lighting, resolve, forward
-4. post effects, UI
+One thread does one whole job at a time: record, submit and present one finished frame packet. The main thread hands over the next packet only when the last job is done. Every other use of the device from the main thread (loading, resize, video restart, quickload, screenshots, shutdown) first waits until the thread is idle and then runs as today. So there is no queue of device calls and no lock in the recorder. It fits R5, because the view no longer depends on game objects.
 
-What has to be clean first: resource states at the border of two lists must be known without having recorded the list before; descriptor and upload memory needs its own block per list; histories (temporal, exposure, blur) may only be switched by the list that owns them. Candidate 13 (send part of the frame early) has the same conditions, so both come from one piece of work.
+What the study found:
 
-With step 1 done, recording may be so cheap that this isn't needed. Measure first.
+- **The GPU comes first.** With today's GPU time the thread gains little and mostly adds delay. In a model made from the measured village frames it reaches about 3.7 to 4.5 ms, if the GPU is that fast too.
+- **It needs three frames in flight.** With two, little is left of the gain.
+- **The average profits more than the slow frames.** In the model the average passes the goal, the slowest 1 % don't. The search for the hitches stays necessary.
+- **Input delay:** about 1 to 3 ms more at frames of 4 ms in the model, up to one refresh with V-sync. Measured from input to present; three in flight only without V-sync and frame limit.
+- **Danger:** in full screen, `Present` may need the window's thread while that one waits for the render thread. Waiting has to keep serving such messages. Not tested.
 
-## Step 4: a render thread
+Preparation that is useful even without the thread: the HUD's upload buffer from the frame arena, UI checked once, everything a frame needs moved into one packet instead of copied or read from globals (texture animation time, UI, capture requests), a counter in place of the latency wait's flag, timers that can hold three open frames. *Expected:* 0.3 to 0.6 ms by itself.
 
-The main thread finishes the view and goes on with the next frame's game logic, while another thread records and submits the finished view. The frame time is then the larger of the two instead of their sum.
+## Step 4: several command lists
 
-- It fits R5, because the view no longer depends on game objects.
-- It can add up to one frame of input delay. Measure the delay from input to present. At 200 fps that is 5 ms, at 60 fps 17 ms. Keep it switchable.
-- Everything that talks to the device must go through one place: video restart, resize, screenshots, save pictures, loading textures, shutdown, device loss.
-- It is the riskiest step. It comes only if steps 1 to 3 miss the goal.
+Only if recording is the longest part after step 3. One list per group of passes, recorded at the same time, submitted in a fixed order. Resource states at the borders must be declared, upload and descriptor memory needs its own block per list, and histories may only be switched by the list that owns them. Candidate 13 (send part of the frame early) has the same conditions.
 
 ## GPU side
 
-- The GPU needs 9.6 ms in the village, so it becomes the limit as soon as the CPU is fixed. Its first repairs are in the plan (tonemap once, post effects).
+- The GPU needs 9.6 ms in the village, so it becomes the limit as soon as the CPU is fixed. All known repairs together end at about 5.8 to 7.4 ms (estimate): enough for Extreme, not for Default. Pass times at Default and of R4 are missing and come next; **no work on the render thread before they are there.** Its first repairs are in the plan (tonemap once, post effects).
 - After that the question is the same as on the CPU: what is calculated again although it's known? Examples are lamps whose shadow can't have changed, full-screen passes that only copy, and wide formats.
 - Culling on the GPU and many draws in one command are worth little with about 850 draws. They return to the list if scenes get much larger. Step 1 prepares them: instance and material numbers in tables are exactly what they need.
 - Compute on a second queue stays last, as in the plan.
@@ -136,10 +134,10 @@ Rough, for the village, main thread only, to be replaced by measurements:
 | other focused fixes | 8 to 9 | checks of the other lists, cheaper recording |
 | step 1 | 6 to 8 | less collecting and joining |
 | step 2 | 1 to 1.5 less than without it | sun and lamp lists beside the main view |
-| step 3 | up to half of the recording less | two groups of passes side by side |
-| step 4 | 4 to 5, less with step 1 | recording and present on their own thread |
+| step 3 | 3.6 to 4.4, and 2 to 3 on the render thread | recording and present on their own thread; the frame then takes as long as the longest of main thread, render thread and GPU |
+| step 4 | only the render thread's part gets shorter | |
 
-Needed for the goal there: about 4.3 ms at Default and 7 ms at Extreme, **on both CPU and GPU**. Extreme needs steps 1 and 2. Default probably needs the render thread too.
+Needed for the goal, from one trial pair: at Default about 4.3 ms standing and 3.9 ms walking, at Extreme about 7 ms, **on both CPU and GPU**. Extreme needs steps 1 and 2. Default probably needs the render thread too.
 
 **The GPU is the next limit.** It needs 9.6 ms, so once the mesh checks are gone, CPU savings hardly show in fps until the GPU work falls as well. Both sides are worked on at the same time, and CPU fixes are judged by the time of their step.
 
