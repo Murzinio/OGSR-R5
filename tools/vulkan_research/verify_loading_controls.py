@@ -8,6 +8,7 @@ import tempfile
 from check_loading import check
 
 
+# Runs the loading checker, then corrupts each lifetime, validation, and level field in a disposable copy and requires rejection.
 def verify(folder):
     check(folder)
     source = (folder / "game.log").read_bytes()
