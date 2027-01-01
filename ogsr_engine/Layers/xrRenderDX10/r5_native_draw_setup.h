@@ -26,7 +26,8 @@ inline void latchDrawSetup() noexcept
         (r5_diag_gate::has("-r5_no_draw_delta") ? level_draw_setup::kDelta : 0u) |
         (r5_diag_gate::has("-r5_no_shadow_constants") ? level_draw_setup::kCasters : 0u) |
         (r5_diag_gate::has("-r5_no_pose_share") ? level_draw_setup::kPose : 0u) |
-        (r5_diag_gate::has("-r5_no_opaque_ps") ? level_draw_setup::kOpaque : 0u);
+        (r5_diag_gate::has("-r5_no_opaque_ps") ? level_draw_setup::kOpaque : 0u) |
+        (r5_diag_gate::has("-r5_no_mode_samples") ? level_draw_setup::kModeSamples : 0u);
     gDrawSetup = ~offByLine;
 }
 

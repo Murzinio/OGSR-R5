@@ -12,4 +12,5 @@ inline constexpr unsigned kDelta = 2u;    // -r5_no_draw_delta: only what differ
 inline constexpr unsigned kCasters = 4u;  // -r5_no_shadow_constants: shadow matrix only when it changes, heap only for cut-outs
 inline constexpr unsigned kPose = 8u;     // -r5_no_pose_share: one upload per bone pose for G-buffer, velocity and shadows
 inline constexpr unsigned kOpaque = 16u;  // -r5_no_opaque_ps: G-buffer draws without an alpha test take a shader without one
+inline constexpr unsigned kModeSamples = 32u; // -r5_no_mode_samples: t7..t10 are read only in the modes that use them
 } // namespace level_draw_setup

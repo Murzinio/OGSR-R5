@@ -430,8 +430,10 @@ public:
         const std::size_t layout = tree != nullptr ? 2u : (uvOffset == 24u ? 0u : 1u);
         // The shader clips exactly where the constants say Cutout (bindingKind or staticCutout).
         const bool alphaTest = staticCutout || binding->kind == level_surface::Kind::Cutout;
-        ID3D12PipelineState* pso = deferred_ && !alphaTest && drawSetup(level_draw_setup::kOpaque) ?
-            opaquePsos_[layout].Get() : psos_[layout].Get();
+        const bool modeSamples = deferred_ && drawSetup(level_draw_setup::kModeSamples);
+        const std::size_t variant = (deferred_ && !alphaTest && drawSetup(level_draw_setup::kOpaque) ? kOpaqueVariant : 0u) |
+            (modeSamples ? kModeVariant : 0u);
+        ID3D12PipelineState* pso = variant != 0 ? variantPsos_[variant - 1][layout].Get() : psos_[layout].Get();
         ID3D12RootSignature* root = root_.Get();
         const auto windVariant = level_view::treeWindEnabled(view) && tree != nullptr ?
             tree->wind.variant : level_pip_wind::Variant::Still;
@@ -439,7 +441,7 @@ public:
         const bool branch = windVariant == level_pip_wind::Variant::Branch;
         if (movingTree)
         {
-            pso = pipWindPsos_[branch ? 1 : 0].Get();
+            pso = (modeSamples ? pipWindModePsos_ : pipWindPsos_)[branch ? 1 : 0].Get();
             root = pipWindRoot_.Get();
             if (branch && pipWindTable.ptr == 0)
                 return R5_UNEXPECTED;
@@ -612,7 +614,10 @@ public:
         psos_[1].Reset();
         psos_[2].Reset();
         psos_[3].Reset();
-        for (auto& pso : opaquePsos_)
+        for (auto& layouts : variantPsos_)
+            for (auto& pso : layouts)
+                pso.Reset();
+        for (auto& pso : pipWindModePsos_)
             pso.Reset();
         root_.Reset();
         pipWindPsos_[0].Reset();
@@ -623,6 +628,7 @@ public:
         vsTree_.Reset();
         vsSky_.Reset();
         ps_.Reset();
+        psModes_.Reset();
         psSky_.Reset();
         deferred_ = false;
         initialized_ = false;
@@ -828,6 +834,7 @@ private:
             return hr;
 
         Microsoft::WRL::ComPtr<ID3D12PipelineState> psos[2];
+        Microsoft::WRL::ComPtr<ID3D12PipelineState> modePsos[2];
         const char* variants[] = { "LEVEL_SURFACE_PIP_WIND_TRUNK", "LEVEL_SURFACE_PIP_WIND_BRANCH" };
         for (std::size_t i = 0; i < 2; ++i)
         {
@@ -845,9 +852,15 @@ private:
             hr = r5_shader::graphicsPipeline(device, &desc, IID_PPV_ARGS(&psos[i]));
             if (FAILED(hr) || !psos[i])
                 return FAILED(hr) ? hr : E_FAIL;
+            fillPipelineDesc(desc, root.Get(), vs.Get(), psModes_.Get(), 24u, true, false, true);
+            hr = r5_shader::graphicsPipeline(device, &desc, IID_PPV_ARGS(&modePsos[i]));
+            if (FAILED(hr) || !modePsos[i])
+                return FAILED(hr) ? hr : E_FAIL;
         }
         pipWindPsos_[0] = std::move(psos[0]);
         pipWindPsos_[1] = std::move(psos[1]);
+        pipWindModePsos_[0] = std::move(modePsos[0]);
+        pipWindModePsos_[1] = std::move(modePsos[1]);
         pipWindRoot_ = std::move(root);
         return S_OK;
     }
@@ -861,7 +874,10 @@ public:
         root_.Reset();
         for (auto& pso : psos_)
             pso.Reset();
-        for (auto& pso : opaquePsos_)
+        for (auto& layouts : variantPsos_)
+            for (auto& pso : layouts)
+                pso.Reset();
+        for (auto& pso : pipWindModePsos_)
             pso.Reset();
         pipWindRoot_.Reset();
         for (auto& pso : pipWindPsos_)
@@ -963,28 +979,36 @@ private:
                 return FAILED(hr) ? hr : E_FAIL;
         }
 
-        // The G-buffer pipelines again with the pixel shader that has no alpha test.
-        Microsoft::WRL::ComPtr<ID3D12PipelineState> opaque[3];
+        // The G-buffer pipelines again with each other form of the pixel shader: without the
+        // alpha test, with the mode-branched samples, and both.
+        Microsoft::WRL::ComPtr<ID3D12PipelineState> variants[3][3];
+        Microsoft::WRL::ComPtr<ID3DBlob> psModes;
         if (deferred)
         {
-            const D3D_SHADER_MACRO opaqueDefines[] = {
-                { "LEVEL_SURFACE_DEFERRED", "1" },
-                { "LEVEL_SURFACE_OPAQUE", "1" },
-                { nullptr, nullptr },
+            static const D3D_SHADER_MACRO variantDefines[3][4] = {
+                { { "LEVEL_SURFACE_DEFERRED", "1" }, { "LEVEL_SURFACE_OPAQUE", "1" }, { nullptr, nullptr } },
+                { { "LEVEL_SURFACE_DEFERRED", "1" }, { "LEVEL_SURFACE_MODE_SAMPLES", "1" }, { nullptr, nullptr } },
+                { { "LEVEL_SURFACE_DEFERRED", "1" }, { "LEVEL_SURFACE_OPAQUE", "1" },
+                    { "LEVEL_SURFACE_MODE_SAMPLES", "1" }, { nullptr, nullptr } },
             };
-            Microsoft::WRL::ComPtr<ID3DBlob> psOpaque;
-            hr = compileEntry(text, bytes, "PSMain", "ps_5_0", opaqueDefines, psOpaque);
-            if (FAILED(hr))
-                return hr;
-            for (std::size_t i = 0; i < 3; ++i)
+            for (std::size_t variant = 1; variant <= 3; ++variant)
             {
-                D3D12_GRAPHICS_PIPELINE_STATE_DESC desc{};
-                ID3DBlob* vsBlob = i == 0 ? vs.Get() : (i == 1 ? vsUv28.Get() : vsTree.Get());
-                fillPipelineDesc(desc, root.Get(), vsBlob, psOpaque.Get(), i == 0 ? 24u : 28u,
-                    i == 2, false, true);
-                hr = r5_shader::graphicsPipeline(device, &desc, IID_PPV_ARGS(&opaque[i]));
-                if (FAILED(hr) || !opaque[i])
-                    return FAILED(hr) ? hr : E_FAIL;
+                Microsoft::WRL::ComPtr<ID3DBlob> shader;
+                hr = compileEntry(text, bytes, "PSMain", "ps_5_0", variantDefines[variant - 1], shader);
+                if (FAILED(hr))
+                    return hr;
+                if (variant == kModeVariant)
+                    psModes = shader;
+                for (std::size_t i = 0; i < 3; ++i)
+                {
+                    D3D12_GRAPHICS_PIPELINE_STATE_DESC desc{};
+                    ID3DBlob* vsBlob = i == 0 ? vs.Get() : (i == 1 ? vsUv28.Get() : vsTree.Get());
+                    fillPipelineDesc(desc, root.Get(), vsBlob, shader.Get(), i == 0 ? 24u : 28u,
+                        i == 2, false, true);
+                    hr = r5_shader::graphicsPipeline(device, &desc, IID_PPV_ARGS(&variants[variant - 1][i]));
+                    if (FAILED(hr) || !variants[variant - 1][i])
+                        return FAILED(hr) ? hr : E_FAIL;
+                }
             }
         }
 
@@ -993,14 +1017,16 @@ private:
         vsTree_ = std::move(vsTree);
         vsSky_ = std::move(vsSky);
         ps_ = std::move(ps);
+        psModes_ = std::move(psModes);
         psSky_ = std::move(psSky);
         root_ = std::move(root);
         psos_[0] = std::move(psos[0]);
         psos_[1] = std::move(psos[1]);
         psos_[2] = std::move(psos[2]);
         psos_[3] = std::move(psos[3]);
-        for (std::size_t i = 0; i < 3; ++i)
-            opaquePsos_[i] = std::move(opaque[i]);
+        for (std::size_t variant = 0; variant < 3; ++variant)
+            for (std::size_t i = 0; i < 3; ++i)
+                variantPsos_[variant][i] = std::move(variants[variant][i]);
         deferred_ = deferred;
         initialized_ = true;
         return S_OK;
@@ -1371,15 +1397,19 @@ private:
 
     Microsoft::WRL::ComPtr<ID3D12RootSignature> root_;
     Microsoft::WRL::ComPtr<ID3D12PipelineState> psos_[4];
-    // Deferred only: uv24, uv28 and tree with the pixel shader without an alpha test.
-    Microsoft::WRL::ComPtr<ID3D12PipelineState> opaquePsos_[3];
+    // Deferred only: uv24, uv28 and tree with each other form of the pixel shader. A form is
+    // kOpaqueVariant, kModeVariant or both; variantPsos_[form - 1].
+    static constexpr std::size_t kOpaqueVariant = 1u, kModeVariant = 2u;
+    Microsoft::WRL::ComPtr<ID3D12PipelineState> variantPsos_[3][3];
     Microsoft::WRL::ComPtr<ID3D12RootSignature> pipWindRoot_;
     Microsoft::WRL::ComPtr<ID3D12PipelineState> pipWindPsos_[2];
+    Microsoft::WRL::ComPtr<ID3D12PipelineState> pipWindModePsos_[2];
     Microsoft::WRL::ComPtr<ID3DBlob> vs_;
     Microsoft::WRL::ComPtr<ID3DBlob> vsUv28_;
     Microsoft::WRL::ComPtr<ID3DBlob> vsTree_;
     Microsoft::WRL::ComPtr<ID3DBlob> vsSky_;
     Microsoft::WRL::ComPtr<ID3DBlob> ps_;
+    Microsoft::WRL::ComPtr<ID3DBlob> psModes_; // deferred only, for the moving trees
     Microsoft::WRL::ComPtr<ID3DBlob> psSky_;
     DrawState state_;                   // of the current run of draws
     std::vector<KeptImage> keptImages_; // by image id
