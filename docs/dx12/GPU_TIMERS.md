@@ -52,6 +52,9 @@ All times are in milliseconds. A frame has a `main` row, and a `pip` row when a 
 | `rigid_draws`, `rigid_meshes` | Rigid draws, and how many different meshes (by content) they use |
 | `rigid_hashed_bytes` | Mesh bytes hashed for this view, all steps together (collecting, the checks, the motion history, the check at submit). Counted inside the hash, so only hashes that really ran |
 | `rigid_copied_bytes` | Rigid vertex and index bytes copied from the game's mesh arrays for this view. Copies of the view share the meshes, and a mesh taken from the producer cache copies nothing. `-r5_rigid_no_reuse` switches that cache off; `-level_live_full_mesh_check` converts every draw again, compares it with the cached mesh and fails the view on a difference (`LEVELMESHCHECK rigid_changed`) |
+| `model_upload_bytes` | Rigid, skinned, shadow and grass vertex and index bytes written for the GPU in the frame: per-draw arena copies, new upload buffers and the staging of new graphics memory buffers (main row) |
+| `model_compare_bytes` | Bytes compared to find a skinned mesh's upload buffer by content (main row) |
+| `model_resident_bytes` | Vertex and index bytes of the model meshes that have a buffer in graphics memory (main row). `r5_rigid_resident 0` or `-r5_no_rigid_resident` keeps rigid meshes in the arena |
 | `cpu_rigid_harvest_hash_ms` | Hashing meshes while collecting rigid draws; part of `cpu_r_graph_ms` |
 | `cpu_rigid_check_pre_ms`, `cpu_rigid_history_ms`, `cpu_rigid_check_post_ms` | First rigid check, motion history, second rigid check |
 | `cpu_skin_prepare_ms` | Preparing the skinned stream |

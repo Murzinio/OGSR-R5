@@ -2,6 +2,7 @@
 
 #include "xrRender_console.h"
 #include "dxRenderDeviceRender.h"
+#include "../../Include/r5_model_fixes.h"
 #include <..\NVIDIA_DLSS\DLSS\include\nvsdk_ngx.h>
 
 u32 r2_SmapCascade0Size{2048}, /*r2_SmapCascade1Size{1536},*/ r2_SmapCascade2Size{1024};
@@ -1105,6 +1106,14 @@ void xrRender_initconsole()
     CMD4(CCC_Vector3, "r_ui3d_ambient", &ps_r_ui3d_ambient, (Fvector3{0.f, 0.f, 0.f}), (Fvector3{4.f, 4.f, 4.f}));
     CMD4(CCC_Float, "r_ui3d_exposure", &ps_r_ui3d_exposure, 0.1f, 8.f);
     CMD4(CCC_Float, "r_ui3d_mipbias", &ps_r_ui3d_mipbias, -3.f, 3.f);
+
+    // N9 model mesh repairs, switchable while the game runs for measurements; never saved to user.ltx.
+    if (r5_diag_gate::has(r5_diag_gate::kDiag))
+    {
+        static CCC_Integer rigidResident("r5_rigid_resident", &r5_model_fixes::rigidResident, 0, 1);
+        rigidResident.SetCanSave(false);
+        Console->AddCommand(&rigidResident);
+    }
 
 #ifdef TRACY_ENABLE
     CMD2(CCC_Bool, "r_old_gpu_profiler_enable", &old_gpu_profiler_enable);

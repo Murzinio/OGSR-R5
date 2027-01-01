@@ -1,0 +1,29 @@
+#pragma once
+
+// N9 W: off switches of the model mesh repairs. All are on; each can be turned off for a run with
+// its switch (needs -r5_diag), or while the game runs with its console variable (registered with
+// -r5_diag only). Read on the main thread once per frame; the recording side gets the copy.
+//
+// Author: Claude Sonnet 5.6 (claude-sonnet-5-6).
+
+#include "r5_diag_gate.h"
+
+namespace r5_model_fixes
+{
+// Console variables.
+inline int rigidResident = 1; // r5_rigid_resident
+
+// The repairs of one frame.
+struct Switches
+{
+    bool rigidResident = false;
+};
+
+inline Switches read()
+{
+    static const bool noRigid = r5_diag_gate::has("-r5_no_rigid_resident");
+    Switches out;
+    out.rigidResident = !noRigid && rigidResident != 0;
+    return out;
+}
+} // namespace r5_model_fixes

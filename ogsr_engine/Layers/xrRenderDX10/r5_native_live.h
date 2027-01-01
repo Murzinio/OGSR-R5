@@ -43,6 +43,7 @@
 #include "../../Include/level_lighting.h"
 #include "../../Include/level_model_surface.h"
 #include "../../Include/level_rigid.h"
+#include "../../Include/r5_model_fixes.h"
 #include "../../Include/level_transparent.h"
 #include "../../Include/level_peaks.h"
 #include "../../Include/level_exposure.h"
@@ -89,6 +90,7 @@
 #include "r5_native_shadow_pass.h"
 #include "r5_native_shadow_targets.h"
 #include "r5_native_meadow.h"
+#include "r5_native_resident.h"
 #include "r5_native_wind_motion.h"
 #include "r5_native_models.h"
 #include "r5_native_particles.h"
@@ -499,6 +501,8 @@ public:
         {
             r5_timing::Part part(r5_csv::Cpu::submit_copy, csvView);
             pending_.push_back(view);
+            // Read here, on the main thread: the recording only sees this copy.
+            pendingFixes_ = r5_model_fixes::read();
         }
         catch (...)
         {
@@ -564,6 +568,7 @@ public:
         if (samplerCheck_)
             refreshSamplerPasses();
         active_.swap(pending_);
+        activeFixes_ = pendingFixes_;
         recording_ = true;
         const HRESULT hr = recordFrame(device, list, arena, slot);
         if (FAILED(hr))
@@ -970,6 +975,7 @@ private:
             slot.transparentUpload.reset();
         }
         models_.reset();
+        modelMemory_.reset();
         transparent_.reset();
         shadow_.reset();
         wallmark_.reset();
@@ -1044,6 +1050,7 @@ public:
             slot.transparentUpload.reset();
         }
         models_.reset();
+        modelMemory_.reset();
         transparent_.reset();
         pending_.clear();
         active_.clear();
@@ -1303,6 +1310,8 @@ public:
         // Deferred animated models: owned geometry plus image
         // resources (not heap memory or staging).
         count += models_.count();
+        // Model meshes in graphics memory.
+        count += modelMemory_.count();
         // Transparent: owned cube textures plus normal-set buffers
         // (not staging).
         count += transparent_.count();
@@ -2029,6 +2038,15 @@ private:
                 return hr;
         }
         Slot& slot = slots_[slotIndex];
+        // Model meshes in graphics memory: the slot has retired. Buffers are filled on this list.
+        modelMemory_.begin(device, list, arena, slotIndex);
+        struct ModelMemoryScope
+        {
+            ResidentMeshes& memory;
+            ~ModelMemoryScope() { memory.end(); }
+        } const modelMemoryScope{modelMemory_};
+        rigid_.setModelMemory(&modelMemory_, activeFixes_.rigidResident);
+        gbufferRigid_.setModelMemory(&modelMemory_, activeFixes_.rigidResident);
         if (deferred)
         {
             // Deferred animated models: one staging begin per
@@ -2289,6 +2307,12 @@ private:
         }
         if (counted && arena)
             r5_timing::csvCount(0, r5_csv::Count::frame_upload_bytes, arena->usedBytes() - frameStartBytes);
+        if (counted)
+        {
+            r5_timing::csvCount(0, r5_csv::Count::model_upload_bytes, modelMemory_.uploadedBytes());
+            r5_timing::csvCount(0, r5_csv::Count::model_compare_bytes, modelMemory_.comparedBytes());
+            r5_timing::csvCount(0, r5_csv::Count::model_resident_bytes, modelMemory_.residentBytes());
+        }
         // Transition once per active view after its last draw. The passes
         // above restore render-target and depth-write access, which are the declared
         // before-states here; copyToOutput/copyAttachments consume
@@ -10644,6 +10668,11 @@ private:
     // whole frame, staged once per display frame per slot above. Pinned
     // device/generation until idle drain/reset; never released on failure.
     ModelCache models_;
+    // Rigid, skinned, shadow and grass meshes in graphics memory, and the off switches of the
+    // views being recorded (copied at enqueue).
+    ResidentMeshes modelMemory_;
+    r5_model_fixes::Switches pendingFixes_;
+    r5_model_fixes::Switches activeFixes_;
     // Transparent: one shared pass plus one resident cache for the
     // whole frame. The cache is begun once per display frame per slot
     // above (pinned device/generation until idle drain/reset, never
