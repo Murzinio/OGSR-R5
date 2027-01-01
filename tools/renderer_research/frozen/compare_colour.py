@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Compares two 2560x1440 frozen colour dumps with their embedded originals, reporting binary16 distances, nonfinite pairs, and outlier agreement while rejecting size or pixel-layout changes.
 """Compare two frozen colour dumps; authored by GPT-6.1-Terra."""
 import argparse
 import os

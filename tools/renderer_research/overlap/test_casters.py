@@ -1,3 +1,4 @@
+# Tests R4CAST summary analysis for eligible and unique casters, view-local identity, opaque intersections, unseen casters, malformed blocks, and CLI output.
 import json
 from pathlib import Path
 import subprocess

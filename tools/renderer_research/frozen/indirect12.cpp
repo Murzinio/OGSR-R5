@@ -1,3 +1,4 @@
+// Implements D3D12 indirect static-draw culling from the slot manifest, mirroring visibility/cull.hlsl, then executes each requested draw and validates read-back arguments, visibility, and leaf IDs after fence retirement.
 #include "indirect12.h"
 
 #include <d3dcompiler.h>

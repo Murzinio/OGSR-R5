@@ -1,3 +1,4 @@
+# Tests GPU mask classification across plane sweeps, exchanged cameras, mutated records, duplicate slots, fallback history, and indirect pixel rows.
 import copy
 import unittest
 

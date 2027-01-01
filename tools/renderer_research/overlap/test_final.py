@@ -1,3 +1,4 @@
+# Tests final-frame parity records, bank totals, and rebind counts across legacy, ordered, and compact modes, including mutation rejection and CLI validation.
 import json
 from pathlib import Path
 import subprocess

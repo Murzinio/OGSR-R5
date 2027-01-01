@@ -1,3 +1,4 @@
+# Tests indirect slot encoding from frozen candidates, preserving original slot identity and rejecting frame, view, object, ordinal, and visibility mismatches.
 import unittest
 
 import candidates

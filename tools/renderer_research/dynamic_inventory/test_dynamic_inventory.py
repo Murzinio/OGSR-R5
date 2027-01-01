@@ -1,3 +1,4 @@
+# Validates dynamic draw and cast inventory parsing, identity digests, matrix evidence, tolerance files, and CLI failure behavior against synthetic R4 logs.
 import json
 from pathlib import Path
 import struct

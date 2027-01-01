@@ -1,3 +1,4 @@
+# Tests frustum visibility with identity, translated, and perspective cameras, covering plane tolerance, matrix order, degenerate bounds, invalid inputs, and double-precision behavior.
 import unittest
 
 import frustum

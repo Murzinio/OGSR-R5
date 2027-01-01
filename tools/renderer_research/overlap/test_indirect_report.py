@@ -1,3 +1,4 @@
+# Tests indirect draw report verification for exact header and row output, omitted rows, ordering, duplicates, identity mismatches, and skip-mode constraints.
 import unittest
 from indirect_report import verify_commands
 

@@ -1,3 +1,4 @@
+// Builds and binds the D3D12 pipeline for one frozen draw, translating shader stages, descriptors, samplers, input layout, and render state, with optional pixel-shader override and PSO timing.
 #include "pipeline12.h"
 #include "transfer12.h"
 #include <algorithm>

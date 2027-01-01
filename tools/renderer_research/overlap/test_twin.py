@@ -1,3 +1,4 @@
+# Tests R4TWIN attachment fallback matching and R4CASTTEST playback controls, checking twin counts, record mutations, required shadow playback rows, and CLI validation.
 import json
 from pathlib import Path
 import subprocess
