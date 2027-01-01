@@ -157,6 +157,7 @@ const char kDiagVs[] =
     "    o.id = leaf;\n"
     "    return o;\n"
     "}\n";
+// Diagnostic pixel shader: returns the interpolated leaf ID unchanged for R32_UINT readback.
 const char kDiagPs[] =
     "struct PSIn\n"
     "{\n"
@@ -168,14 +169,17 @@ const char kDiagPs[] =
     "    return i.id;\n"
     "}\n";
 
+// Prints an error to stderr; callers choose the failure return.
 void Fail(const std::string &message) {
     std::cerr << "visibility12: error: " << message << "\n";
 }
 
+// Raises a visibility12 runtime_error with operation context.
 [[noreturn]] void Throw(const std::string &what) {
     throw std::runtime_error("visibility12: " + what);
 }
 
+// Fails the run with the operation name when an HRESULT has failed.
 void Check(HRESULT hr, const char *operation) {
     if (FAILED(hr)) {
         char text[192];
@@ -213,6 +217,7 @@ bool DrainInfoQueue(ID3D12InfoQueue *queue) {
     return bad;
 }
 
+// Compiles a shader file for the requested entry/profile and throws on failure or empty bytecode.
 ComPtr<ID3DBlob> CompileFile(const wchar_t *path, const char *entry, const char *profile) {
     ComPtr<ID3DBlob> code, errors;
     const HRESULT hr = D3DCompileFromFile(
@@ -232,6 +237,7 @@ ComPtr<ID3DBlob> CompileFile(const wchar_t *path, const char *entry, const char 
     return code;
 }
 
+// Compiles an embedded diagnostic shader and reports the source name in errors.
 ComPtr<ID3DBlob> CompileSource(const char *source, const char *entry, const char *profile,
                                const char *name) {
     ComPtr<ID3DBlob> code, errors;
@@ -251,6 +257,7 @@ ComPtr<ID3DBlob> CompileSource(const char *source, const char *entry, const char
     return code;
 }
 
+// Records a resource state transition on the command list.
 void Transition(ID3D12GraphicsCommandList *list, ID3D12Resource *resource,
                 D3D12_RESOURCE_STATES before, D3D12_RESOURCE_STATES after) {
     if (before == after)
@@ -265,6 +272,7 @@ void Transition(ID3D12GraphicsCommandList *list, ID3D12Resource *resource,
     list->ResourceBarrier(1, &barrier);
 }
 
+// Records a UAV barrier for one resource.
 void UavBarrier(ID3D12GraphicsCommandList *list, ID3D12Resource *resource) {
     D3D12_RESOURCE_BARRIER barrier{};
     barrier.Type = D3D12_RESOURCE_BARRIER_TYPE_UAV;
@@ -273,6 +281,7 @@ void UavBarrier(ID3D12GraphicsCommandList *list, ID3D12Resource *resource) {
     list->ResourceBarrier(1, &barrier);
 }
 
+// Creates a committed buffer in the requested heap/state, optionally allowing UAV access.
 ComPtr<ID3D12Resource> MakeBuffer(ID3D12Device *device, D3D12_HEAP_TYPE heapType, uint64_t size,
                                   D3D12_RESOURCE_STATES state, const char *what, bool writable = false) {
     D3D12_HEAP_PROPERTIES heap{};
@@ -295,6 +304,7 @@ ComPtr<ID3D12Resource> MakeBuffer(ID3D12Device *device, D3D12_HEAP_TYPE heapType
     return buffer;
 }
 
+// Maps an upload buffer, copies the supplied bytes and unmaps it; Map failures carry the operation name.
 void UploadBytes(ID3D12Resource *upload, const void *data, size_t size, const char *what) {
     void *mapped = nullptr;
     const D3D12_RANGE noRead{0, 0};
@@ -382,6 +392,7 @@ ComPtr<ID3D12RootSignature> MakeGraphicsRootSignature(ID3D12Device *device) {
     return root;
 }
 
+// Loads geometry, compiles both shaders, runs the cull and the diagnostic draws.
 int Run(const wchar_t *geometryPath, const wchar_t *cullPath, const wchar_t *indirectPath,
         bool omit) {
     visibility::Geometry geo;
@@ -532,6 +543,7 @@ int Run(const wchar_t *geometryPath, const wchar_t *cullPath, const wchar_t *ind
         camera.mainProj[j] = geo.matrices[3][j];
     }
     camera.count = count;
+    // Matches indirect.hlsl's numBins plus padding constant buffer.
     struct IndirectConstants {
         uint32_t numBins;
         uint32_t pad[3];
@@ -672,11 +684,13 @@ int Run(const wchar_t *geometryPath, const wchar_t *cullPath, const wchar_t *ind
         rtvDesc.Type = D3D12_DESCRIPTOR_HEAP_TYPE_RTV;
         rtvDesc.NumDescriptors = 1;
         Check(device->CreateDescriptorHeap(&rtvDesc, IID_PPV_ARGS(&rtvHeap)), "CreateRtvHeap");
+        // Returns the CPU handle for one descriptor-heap slot.
         auto cpu = [&](UINT i) {
             D3D12_CPU_DESCRIPTOR_HANDLE h = viewHeap->GetCPUDescriptorHandleForHeapStart();
             h.ptr += static_cast<SIZE_T>(viewStep) * i;
             return h;
         };
+        // Returns the shader-visible GPU handle for one descriptor-heap slot.
         auto gpu = [&](UINT i) {
             D3D12_GPU_DESCRIPTOR_HANDLE h = viewHeap->GetGPUDescriptorHandleForHeapStart();
             h.ptr += static_cast<UINT64>(viewStep) * i;
@@ -856,6 +870,7 @@ int Run(const wchar_t *geometryPath, const wchar_t *cullPath, const wchar_t *ind
     std::vector<DrawIndexedArgs> args(argsCount);
     std::vector<uint32_t> lowered(numBins);
     try {
+        // Maps a readback resource, copies size bytes to dst and unmaps it.
         auto mapRead = [&](ID3D12Resource *res, void *dst, uint64_t size, const char *what) {
             void *mapped = nullptr;
             D3D12_RANGE read{0, static_cast<SIZE_T>(size)};
@@ -873,6 +888,7 @@ int Run(const wchar_t *geometryPath, const wchar_t *cullPath, const wchar_t *ind
         return 1;
     }
     bool ok = true;
+    // Reports a validation failure and marks the aggregate status false.
     const auto check = [&](bool cond, const std::string &message) {
         if (!cond) {
             std::cerr << "visibility12: error: " << message << "\n";
@@ -1110,6 +1126,7 @@ int Run(const wchar_t *geometryPath, const wchar_t *cullPath, const wchar_t *ind
 
 } // namespace
 
+// Parses geometry/cull/indirect paths (and --omit) and runs the D3D12 culler.
 int wmain(int argc, wchar_t **argv) {
     if (argc != 4 && argc != 5) {
         std::cerr << "usage: visibility12 geometry.bin cull.hlsl indirect.hlsl [--omit]\n";

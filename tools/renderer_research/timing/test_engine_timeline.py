@@ -1,3 +1,4 @@
+# Tests for timing/engine_timeline.py: synthetic R4ALIGN/R5TIME logs and CSV rows checked against analyze().
 import csv
 import tempfile
 import unittest
@@ -10,6 +11,7 @@ QPC = 10000000
 GPUF = 1000000
 
 
+# Synthetic CSV rows for the requested frame count (play 314+, engine aligned +64+).
 def make_rows(frames=256, align=ALIGN):
     rows = []
     for i in range(frames):
@@ -18,6 +20,7 @@ def make_rows(frames=256, align=ALIGN):
     return rows
 
 
+# Synthetic log lines (R4ALIGN start, R5TIME begin, R4CAP ticks) for the rows.
 def make_lines(rows, qpc=QPC, gpuf=GPUF, align=ALIGN, step=10000):
     lines = ['[01.01.26 00:00:00.000] R4ALIGN start %d' % align,
              '[01.01.26 00:00:00.001] R5TIME begin %d' % qpc]
@@ -32,7 +35,9 @@ def make_lines(rows, qpc=QPC, gpuf=GPUF, align=ALIGN, step=10000):
     return lines
 
 
+# Engine-timeline fixtures validated end to end.
 class EngineTimelineTest(unittest.TestCase):
+    # Creates the per-test temp log/CSV paths.
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
@@ -40,6 +45,7 @@ class EngineTimelineTest(unittest.TestCase):
         self.log = self.root / 'game.log'
         self.csv = self.root / 'file.bench.csv'
 
+    # Writes log lines and CSV rows into the temp files.
     def write(self, lines, rows):
         self.log.write_text('\n'.join(lines), encoding='utf-8')
         with self.csv.open('w', encoding='utf-8', newline='') as stream:
@@ -47,6 +53,7 @@ class EngineTimelineTest(unittest.TestCase):
             writer.writeheader()
             writer.writerows(rows)
 
+    # The synthetic log plus rows analyse into the expected timeline report.
     def test_happy_path(self):
         rows = make_rows()
         self.write(make_lines(rows), rows)
@@ -61,6 +68,7 @@ class EngineTimelineTest(unittest.TestCase):
         self.assertAlmostEqual(result['metrics']['frame_ms']['mean_ms'], 2.5)
         self.assertNotIn('cpu_gpu_sum_ms', result['metrics'])
 
+    # Rejects missing/duplicate alignment, off-segment rows, R5TIME errors, zero QPC, bad ticks, and inconsistent durations.
     def test_bad_inputs_fail(self):
         rows = make_rows()
         lines = make_lines(rows)

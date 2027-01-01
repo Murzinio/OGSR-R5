@@ -1,3 +1,4 @@
+// Geometry.bin data structures and validating reader for the visibility tools.
 #pragma once
 
 #include <cstdint>

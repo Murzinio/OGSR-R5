@@ -1,3 +1,4 @@
+# Tests for timing/sun_pairs.py: archived and synthetic sun-pair series checked against analysis contracts.
 import json
 from pathlib import Path
 import shutil
@@ -8,7 +9,9 @@ import series
 import sun_pairs
 
 
+# Exercise the archived control series and its input validation.
 class SunPairsTests(unittest.TestCase):
+    # Copies the available archived sun-order inputs into an isolated directory, or skips when the archive is absent.
     def setUp(self):
         source = Path('E:/Gry/OGSR-R4-smoke-1797084300128/sunorder-20261212160615')
         if not source.is_dir():
@@ -20,6 +23,7 @@ class SunPairsTests(unittest.TestCase):
             if p.name == 'inline.ltx' or any(p.name.startswith(x + '-') or p.name == x + '.json' for x in sun_pairs.ORDER):
                 shutil.copyfile(p, self.path / p.name)
 
+    # Revalidates ten archived runs and checks five blocks and the 256-row matched window.
     def test_control_revalidated(self):
         with patch.object(sun_pairs.stationary, 'validate', wraps=sun_pairs.stationary.validate) as validate:
             report = sun_pairs.analyze(self.path, 'control')
@@ -27,6 +31,7 @@ class SunPairsTests(unittest.TestCase):
         self.assertEqual(len(report['blocks']), 5)
         self.assertEqual(report['runs']['1a']['matched_256']['count'], 256)
 
+    # Rejects altered end.ltx, inline.ltx and run.json inputs and restores each fixture afterward.
     def test_rejects_bad_inputs(self):
         for filename, text in [('1b-end.ltx', 'r_mt_sun_draw on'), ('inline.ltx', 'changed'), ('1b.json', '{}')]:
             path = self.path / filename
@@ -36,6 +41,7 @@ class SunPairsTests(unittest.TestCase):
                 sun_pairs.analyze(self.path, 'control')
             path.write_bytes(original)
 
+    # Removes 5b.json and requires the incomplete archive to raise OSError.
     def test_incomplete(self):
         (self.path / '5b.json').unlink()
         with self.assertRaises(OSError):
@@ -45,7 +51,9 @@ class SunPairsTests(unittest.TestCase):
 if __name__ == '__main__':
     unittest.main()
 
+# Build synthetic cpu-detail pairs without relying on the external archive.
 class SyntheticDetailTests(unittest.TestCase):
+    # Checks a 16 ms total_sync mean and zero p95 difference, then rejects an inline/draw mode mismatch.
     def test_detail_and_mode_rejection(self):
         import csv
         from datetime import datetime, timedelta, timezone

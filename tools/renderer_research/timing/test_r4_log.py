@@ -1,3 +1,4 @@
+# Tests for timing/r4_log.py: synthetic R4CAP log records checked against parse_log().
 import unittest
 from r4_log import parse_log, parse_record
 
@@ -5,21 +6,26 @@ ENABLED = 'R4CAP event reason=enabled frame=0 detail=8'
 SUMMARY = 'R4CAP summary pending_estimate=0 dropped=0 invalid=0 errors=0 cancelled=0 skipped=0'
 
 
+# One R4CAP sample record line (8 ticks from base, step 10).
 def sample(frame=1, view='main', invocation=1, base=0, frequency=1000):
     ticks = ' '.join(f't{i}={base + i * 10}' for i in range(8))
     return f'R4CAP sample frame={frame} view={view} invocation={invocation} frequency={frequency} {ticks}'
 
 
+# One R4CAP copies record line (3 observed for main, 1 for pip).
 def copies(frame=1, view='main', invocation=1, error=0):
     count = 3 if view == 'main' else 1
     return (f'R4CAP copies frame={frame} view={view} invocation={invocation} observed={count} skipped=0 '
             f'issued={count} read_bytes=128 write_bytes=128 error={error} independent=unavailable')
 
 
+# R4CAP record fixtures parsed into session reports.
 class LogTests(unittest.TestCase):
+    # Parses game-prefixed records into a report.
     def report(self, *records):
         return parse_log(['game prefix ' + record + '\n' for record in records])
 
+    # Interleaved pip/main records pair up and qualify.
     def test_interleaved_pair_and_main(self):
         result = self.report(ENABLED, copies(1, 'pip', 1), copies(1, 'main', 2),
                              sample(2, 'main', 3, 200), sample(1, 'pip', 1),
@@ -30,6 +36,7 @@ class LogTests(unittest.TestCase):
         self.assertEqual(views['pip']['read_bytes'], 128)
         self.assertEqual(views['pip']['spans_ms']['gap'], 10)
 
+    # Strict grammar: extra fields, negative frame, duplicated keys each fail.
     def test_strict_grammar(self):
         for record in (sample() + ' extra=1', sample().replace('frame=1', 'frame=-1'),
                        sample() + ' frame=1', copies().replace('unavailable', 'yes'),
@@ -37,6 +44,7 @@ class LogTests(unittest.TestCase):
             with self.subTest(record=record), self.assertRaises(ValueError):
                 parse_record(record.removeprefix('R4CAP '))
 
+    # Incomplete sessions and error records do not qualify.
     def test_incomplete_and_error(self):
         for records in ((ENABLED, copies(), SUMMARY), (ENABLED, sample(), copies()),
                         (ENABLED, sample(), copies(error=1), SUMMARY),
@@ -46,6 +54,7 @@ class LogTests(unittest.TestCase):
             with self.subTest(records=records):
                 self.assertFalse(self.report(*records)['qualified'])
 
+    # Invalid frames/views/invocations across sample and copies fail.
     def test_invalid_frame_and_markers(self):
         for records in ((sample(view='pip'), copies(view='pip')),
                         (sample(view='pip'), copies(view='pip'), sample(view='main', invocation=2, base=50), copies(view='main', invocation=2)),
@@ -54,12 +63,14 @@ class LogTests(unittest.TestCase):
             with self.subTest(records=records):
                 self.assertFalse(self.report(ENABLED, *records, SUMMARY)['qualified'])
 
+    # Session ordering and orphan records do not qualify.
     def test_sessions_and_orphans(self):
         self.assertFalse(self.report(sample(), ENABLED, sample(), copies(), SUMMARY)['qualified'])
         self.assertFalse(self.report(ENABLED, ENABLED, sample(), copies(), SUMMARY)['qualified'])
         self.assertTrue(self.report(ENABLED, sample(), copies(), SUMMARY,
                                     ENABLED, sample(), copies(), SUMMARY)['qualified'])
 
+    # Tick boundaries: equal adjacent ticks at (0,1),(4,5),(6,7) pairs are judged exactly.
     def test_marker_boundaries(self):
         for left, right in ((0, 1), (4, 5), (6, 7)):
             record = sample().replace(f't{right}={right * 10}', f't{right}={left * 10}')
@@ -68,6 +79,7 @@ class LogTests(unittest.TestCase):
             record = sample().replace(f't{right}={right * 10}', f't{right}={left * 10}')
             self.assertFalse(self.report(ENABLED, record, copies(), SUMMARY)['qualified'])
 
+    # Copy contract: pip skip variants and byte counts are enforced.
     def test_copy_contract(self):
         valid_skip = copies(view='pip').replace('observed=1 skipped=0 issued=1 read_bytes=128 write_bytes=128',
                                                 'observed=0 skipped=1 issued=0 read_bytes=0 write_bytes=0')
@@ -81,6 +93,7 @@ class LogTests(unittest.TestCase):
             with self.subTest(new=new):
                 self.assertFalse(self.report(ENABLED, sample(), copies().replace(old, new), SUMMARY)['qualified'])
 
+    # Integer widths: frame/detail are 32-bit, ticks and byte counts are 64-bit.
     def test_integer_widths(self):
         for record, field, bits in ((sample(), 'frame', 32), (ENABLED, 'detail', 32),
                                     (sample(), 't0', 64), (copies(), 'read_bytes', 64),
@@ -95,12 +108,14 @@ class LogTests(unittest.TestCase):
                         with self.assertRaises(ValueError):
                             parse_record(text)
 
+    # A 256-frame pip window session qualifies in pip-window mode.
     def test_pip_window(self):
         records = [ENABLED, sample(1, 'pip', 100), copies(1, 'pip', 100)]
         for frame in range(1, 257):
             records.extend((sample(frame, 'main', 100 + frame, frame * 100),
                             copies(frame, 'main', 100 + frame)))
         records.append(SUMMARY)
+        # Qualification of these records under pip_window=True.
         def check(items):
             return parse_log(items, pip_window=True)['qualified']
         self.assertTrue(check(records))

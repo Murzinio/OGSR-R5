@@ -7,11 +7,13 @@ import re
 import series
 
 
+# Enforces a yard-image or log contract and reports the supplied failure message.
 def require(value, message):
     if not value:
         raise ValueError(message)
 
 
+# Requires identical RGBA8 buffers with contrast and returns their SHA-256 hex digest.
 def sample(a, b, w, h):
     require(len(a) == len(b) == w*h*4, 'wrong RGBA8 dimensions')
     require(a == b, 'back buffers differ')
@@ -19,6 +21,7 @@ def sample(a, b, w, h):
     return hashlib.sha256(a).hexdigest()
 
 
+# Checks both arms' captured back buffers (equal, contrasting, one marker each).
 def check(root, debug=False):
     inputs = None
     captures = []
@@ -30,6 +33,7 @@ def check(root, debug=False):
         expected = f'-r5_yard_test -r{code}' + (' -dxdbg' if debug else '')
         require(run['args'] in (expected, '-nodlssg ' + expected), 'wrong switches')
         lines = log.read_text(encoding='utf-8-sig',errors='replace').splitlines()
+        # The one log line carrying this prefix; requires exactly one hit.
         def one(prefix):
             hits = [line[line.index(prefix):].strip() for line in lines if prefix in line]
             require(len(hits) == 1, f'{arm}: missing or duplicate {prefix}')

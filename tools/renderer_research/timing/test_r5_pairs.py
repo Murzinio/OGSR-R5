@@ -1,3 +1,4 @@
+# Tests for timing/r5_pairs.py: synthetic R4/R5 and matched-TAA archives checked against analysis and CLI contracts.
 import csv
 from datetime import datetime, timedelta, timezone
 import hashlib
@@ -12,10 +13,12 @@ import r5_pairs
 from test_stationary import fixture
 
 
+# Hashes synthetic logs, CSVs and shader files for run.json identity checks.
 def digest(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+# Assigns frame times by arm: 20 ms for r, 11+block ms for b, and 10 ms otherwise.
 def value(run_id):
     if run_id[-1] == 'r':
         return 20.0
@@ -24,6 +27,7 @@ def value(run_id):
     return 10.0
 
 
+# Builds the requested/active R5START markers and R5 presentation/retirement records for one arm.
 def marker_lines(run_id):
     arm = run_id[-1]
     if arm in 'ab':
@@ -35,6 +39,7 @@ def marker_lines(run_id):
             'R5END retired=700']
 
 
+# Creates the 15-run R4/R5 archive with per-arm frame times, markers, metadata and hashes.
 def build(root, start):
     for i, run_id in enumerate(r5_pairs.ORDER):
         folder = root / run_id
@@ -58,7 +63,9 @@ def build(root, start):
         (folder / 'run.json').write_text(json.dumps(meta), encoding='utf-8')
 
 
+# Validate the ordinary paired-renderer archive and its failure modes.
 class R5PairsTests(unittest.TestCase):
+    # Creates a temporary 15-run archive with a fixed UTC start.
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
@@ -66,10 +73,12 @@ class R5PairsTests(unittest.TestCase):
         self.start = datetime(2026, 12, 13, tzinfo=timezone.utc)
         build(self.root, self.start)
 
+    # Snapshots files and restores their original bytes during test cleanup.
     def restore(self, paths):
         originals = {p: p.read_bytes() for p in paths}
         self.addCleanup(lambda: [p.write_bytes(b) for p, b in originals.items()])
 
+    # Rewrites one run log, updates its SHA-256 in run.json, and restores both files at cleanup.
     def rewrite_log(self, run_id, lines):
         log = self.root / run_id / 'game.log'
         meta_path = self.root / run_id / 'run.json'
@@ -80,10 +89,12 @@ class R5PairsTests(unittest.TestCase):
         meta_path.write_text(json.dumps(meta), encoding='utf-8')
         return lines
 
+    # Returns the stationary fixture log plus the arm's R5 markers.
     def base_lines(self, run_id):
         lines, _ = fixture()
         return lines + marker_lines(run_id)
 
+    # Checks 15 measured runs, five block deltas, control/adapter/build identity and summary ranges.
     def test_complete_series(self):
         report = r5_pairs.analyze(self.root)
         self.assertTrue(report['qualified'])
@@ -105,6 +116,7 @@ class R5PairsTests(unittest.TestCase):
         self.assertEqual(report['adapter'], {'vendor': '10de', 'device': '2204', 'size': '2560x1440'})
         self.assertEqual(report['build'], {'revision': 'd' * 40, 'exe_sha256': 'e' * 64})
 
+    # Checks nearest-rank statistics for 1..256 and rejects wrong lengths, nonpositive, nonfinite and nonnumeric samples.
     def test_stats(self):
         values = [float(i + 1) for i in range(256)]
         self.assertEqual(r5_pairs.stats(values), {'mean_ms': 128.5, 'p50_ms': 128.0, 'p95_ms': 244.0, 'p99_ms': 254.0})
@@ -113,6 +125,7 @@ class R5PairsTests(unittest.TestCase):
             with self.subTest(bad=str(bad[:3])), self.assertRaises(ValueError):
                 r5_pairs.stats(list(bad))
 
+    # Mutates run IDs, exit/pressure, revisions, hashes, args, CSV paths and timestamps and requires rejection.
     def test_meta_rejections(self):
         path = self.root / '1b' / 'run.json'
         original = path.read_text(encoding='utf-8')
@@ -136,6 +149,7 @@ class R5PairsTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 r5_pairs.analyze(self.root)
 
+    # Exercises missing, duplicate, misordered, wrong-backend, fallback and error R5 markers on R4 and R5 arms.
     def test_marker_rejections(self):
         cases = {
             'duplicate-requested': lambda lines: lines + ['R5START requested=renderer_r4'],
@@ -171,6 +185,7 @@ class R5PairsTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     r5_pairs.analyze(self.root)
 
+    # Accepts retired=650 at the boundary and rejects vendor, size or device changes between runs.
     def test_retired_boundary_and_adapter_drift(self):
         self.rewrite_log('1r', [l.replace('retired=700', 'retired=650') for l in self.base_lines('1r')])
         self.assertEqual(r5_pairs.analyze(self.root)['blocks'][0]['R-M']['mean_ms'], 9.0)
@@ -181,6 +196,7 @@ class R5PairsTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     r5_pairs.analyze(self.root)
 
+    # Rehashes a CSV containing NaN frame_ms and requires analysis to reject the invalid sample.
     def test_csv_and_lifecycle_rejections(self):
         csv_path = self.root / '1a' / 'bench.csv'
         meta_path = self.root / '1a' / 'run.json'
@@ -194,6 +210,7 @@ class R5PairsTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             r5_pairs.analyze(self.root)
 
+    # Checks main returns 0 with qualified JSON for a valid archive and 1 with qualified=false for a missing directory.
     def test_cli(self):
         out = io.StringIO()
         with redirect_stdout(out):
@@ -210,6 +227,7 @@ TAA_SHADERS = {variant: {slot: f'{variant}-3dss-reticle-{slot}\n'.encode('utf-8'
                for variant in ('stock', 'precise')}
 
 
+# Assigns matched-TAA frame times, including 12 ms for stock s arms and 20 ms for r arms.
 def taa_value(run_id):
     if run_id[-1] == 'r':
         return 20.0
@@ -220,6 +238,7 @@ def taa_value(run_id):
     return 10.0
 
 
+# Builds matched-TAA startup, R5AA, debug and retirement markers for each arm.
 def taa_marker_lines(run_id):
     arm = run_id[-1]
     if arm in 'abs':
@@ -236,6 +255,7 @@ def taa_marker_lines(run_id):
     return lines
 
 
+# Creates stock/precise shader fixtures and the 23-run matched-TAA archive with shader digests.
 def taa_build(root, start):
     for variant, slots in TAA_SHADERS.items():
         folder = root / variant
@@ -268,7 +288,9 @@ def taa_build(root, start):
         (folder / 'run.json').write_text(json.dumps(meta), encoding='utf-8')
 
 
+# Validate matched-TAA pairing, shader identity and marker rejection paths.
 class TaaPairsTests(unittest.TestCase):
+    # Creates a temporary matched-TAA archive with a fixed UTC start.
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
@@ -276,10 +298,12 @@ class TaaPairsTests(unittest.TestCase):
         self.start = datetime(2026, 12, 13, tzinfo=timezone.utc)
         taa_build(self.root, self.start)
 
+    # Snapshots matched-TAA files for byte-exact cleanup after mutations.
     def restore(self, paths):
         originals = {p: p.read_bytes() for p in paths}
         self.addCleanup(lambda: [p.write_bytes(b) for p, b in originals.items()])
 
+    # Rewrites a TAA run log and refreshes its metadata hash with cleanup restoration.
     def rewrite_log(self, run_id, lines):
         log = self.root / run_id / 'game.log'
         meta_path = self.root / run_id / 'run.json'
@@ -289,6 +313,7 @@ class TaaPairsTests(unittest.TestCase):
         meta['log_sha256'] = digest(log)
         meta_path.write_text(json.dumps(meta), encoding='utf-8')
 
+    # Applies a metadata mutation to one TAA run and restores the original JSON at cleanup.
     def rewrite_meta(self, run_id, mutate):
         meta_path = self.root / run_id / 'run.json'
         self.restore([meta_path])
@@ -296,21 +321,25 @@ class TaaPairsTests(unittest.TestCase):
         mutate(meta)
         meta_path.write_text(json.dumps(meta), encoding='utf-8')
 
+    # Returns the stationary log plus matched-TAA markers for the requested arm.
     def base_lines(self, run_id):
         lines, _ = fixture()
         return lines + taa_marker_lines(run_id)
 
+    # Hashes the current stock and precise VS/GS/PS fixture files.
     def current_shader_digests(self):
         return {variant: {slot: digest(self.root / variant / f'3dss_reticle.{slot}')
                           for slot in ('vs', 'gs', 'ps')}
                 for variant in ('stock', 'precise')}
 
+    # Refreshes every TAA run's shader metadata from the current fixture bytes.
     def rehash_all_shaders(self):
         current = self.current_shader_digests()
         for run_id in r5_pairs.TAA_ORDER:
             variant = 'stock' if run_id[-1] == 's' else 'precise'
             self.rewrite_meta(run_id, lambda meta: meta.update({'shaders': dict(current[variant])}))
 
+    # Checks 20 measured TAA runs, five B-A/R-M/S-M blocks, warmup exclusion and stock/overlay summaries.
     def test_taa_complete_series(self):
         report = r5_pairs.analyze(self.root, True)
         self.assertTrue(report['qualified'])
@@ -338,6 +367,7 @@ class TaaPairsTests(unittest.TestCase):
         self.assertEqual(report['stock_vs_overlay']['S-M'], report['summary']['S-M'])
         self.assertEqual(report['control'], {'runs': 10, 'median_p95_ms': 11.0, 'stretch_p95_ms': 9.9})
 
+    # Rejects wrong, missing, incomplete and tampered shader digests or shader bytes.
     def test_taa_shader_rejections(self):
         self.rewrite_meta('1s', lambda meta: meta['shaders'].__setitem__('vs', '0' * 64))
         with self.assertRaises(ValueError):
@@ -355,6 +385,7 @@ class TaaPairsTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             r5_pairs.analyze(self.root, True)
 
+    # Copies precise GS bytes over stock, rehashes metadata, and requires the variants to differ.
     def test_taa_variant_must_change(self):
         stock = self.root / 'stock' / '3dss_reticle.gs'
         self.restore([stock])
@@ -363,6 +394,7 @@ class TaaPairsTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             r5_pairs.analyze(self.root, True)
 
+    # Rejects missing, duplicate, low, malformed, nonzero-other and misordered R5AA markers; accepts the 650 boundary.
     def test_taa_aa_rejections(self):
         cases = {
             'missing-aa': lambda lines: [l for l in lines if 'R5AA' not in l],
@@ -390,6 +422,7 @@ class TaaPairsTests(unittest.TestCase):
         self.rewrite_log('1r', [l.replace('taa=700', 'taa=650') if 'R5AA' in l else l for l in self.base_lines('1r')])
         self.assertEqual(r5_pairs.analyze(self.root, True)['blocks'][0]['R-M']['mean_ms'], 9.0)
 
+    # Rejects missing, duplicate, enabled, error, warning and misordered R5DEBUG records, including R4 debug output.
     def test_taa_debug_rejections(self):
         cases = {
             'missing-debug': lambda lines: [l for l in lines if 'R5DEBUG' not in l],
@@ -408,6 +441,7 @@ class TaaPairsTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             r5_pairs.analyze(self.root, True)
 
+    # Allows an explicit TAA-selected DLSS-unavailable note but rejects an R5 fallback marker.
     def test_taa_dlss_note_accepted_but_fallback_rejected(self):
         self.rewrite_log('2s', self.base_lines('2s') + ['xrEngine: DLSS NOT AVAILABLE, TAA explicitly selected'])
         self.rewrite_log('2r', self.base_lines('2r') + ['xrEngine: DLSS NOT AVAILABLE, TAA explicitly selected'])
@@ -416,11 +450,13 @@ class TaaPairsTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             r5_pairs.analyze(self.root, True)
 
+    # Uses r-arm arguments on an s-arm run and requires matched-TAA argument validation to fail.
     def test_taa_args_rejections(self):
         self.rewrite_meta('1s', lambda meta: meta.update({'args': r5_pairs.TAA_ARGS['r']}))
         with self.assertRaises(ValueError):
             r5_pairs.analyze(self.root, True)
 
+    # Checks --matched-taa CLI success and matched_taa JSON, plus failure for a missing archive.
     def test_taa_cli(self):
         out = io.StringIO()
         with redirect_stdout(out):
