@@ -41,10 +41,12 @@ import check_surface_cordon as surface
 # Fixture builders (synthetic hands rows, markers, projections, captures).
 # ---------------------------------------------------------------------------
 
+# Reinterprets a float32 value as its little-endian uint32 bit pattern.
 def _f32_bits(value):
     return struct.unpack("<I", struct.pack("<f", value))[0]
 
 
+# Formats those float32 bits as eight lowercase hexadecimal digits.
 def _hex8(value):
     return "%08x" % _f32_bits(value)
 
@@ -88,6 +90,7 @@ def _hands_draw(idx, *, obj=1, lifetime=3, model=0x123456789ABCDEF0, child=1,
 _skin_draw = _hands_draw  # identical frozen row layout
 
 
+# Packs each hands/skin row as little-endian uint32 words and concatenates rows.
 def _pack(rows):
     return b"".join(struct.pack(f"<{len(row)}I", *row) for row in rows)
 
@@ -111,6 +114,7 @@ def _world_vp_words():
     return tuple(_hex8(v) for v in m)
 
 
+# Builds a hands marker with selected/history counts, full and key digests, and sixteen projection words.
 def _hands_marker(dev, rows, proj=_proj_words()):
     return dict(dev=dev, selected=len(rows),
                 history=sum(1 for r in rows if r[13] == 1),
@@ -119,12 +123,14 @@ def _hands_marker(dev, rows, proj=_proj_words()):
                 proj=tuple(proj))
 
 
+# Formats a LEVELHANDS main row from the computed marker fields.
 def _hands_line(dev, rows, proj=_proj_words()):
     m = _hands_marker(dev, rows, proj)
     return (f"LEVELHANDS {dev} main {m['selected']} {m['history']} "
             f"{m['digest']} {m['key_digest']} {' '.join(m['proj'])}")
 
 
+# Formats a LEVELHANDSISSUE row with optional count and key-digest overrides.
 def _hands_issue_line(dev, rows, proj=_proj_words(), count=None, key16=None):
     m = _hands_marker(dev, rows, proj)
     count = m["selected"] if count is None else count
@@ -132,6 +138,7 @@ def _hands_issue_line(dev, rows, proj=_proj_words(), count=None, key16=None):
     return f"LEVELHANDSISSUE {dev} main {count} {key16} {' '.join(proj)}"
 
 
+# Formats the adjacent LEVELSKIN stub row with selected/history counts and both skin hashes.
 def _skin_line(dev, rows):
     return (f"LEVELSKIN {dev} main {len(rows)} "
             f"{sum(1 for r in rows if r[13] == 1)} "
@@ -161,6 +168,7 @@ def _marker_log(devs, hands_rows, proj=_proj_words(), *, control=False,
     return "".join(f"{prefix}{line}\n" for line in lines)
 
 
+# Builds CORDONVP records for each device using the supplied sixteen words.
 def _vp_rows(devs, words=None):
     words = _world_vp_words() if words is None else words
     return [dict(dev=dev, words=tuple(words)) for dev in devs]
@@ -246,7 +254,9 @@ def _base_hands_frames():
     ]
 
 
+# Provides disposable matched hands captures to each test class.
 class _PairMixin(unittest.TestCase):
+    # Creates a temporary pair through _build_hands_pair and registers cleanup.
     def _pair(self, frames, width=4, height=4):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
@@ -258,7 +268,9 @@ class _PairMixin(unittest.TestCase):
 # Constants and hash reuse.
 # ---------------------------------------------------------------------------
 
+# Pins hands namespaces, sample constants, row framing, and frozen skin hash reuse.
 class TestHandsConstantsAndHash(_PairMixin):
+    # Requires HANDS_ID_FLAG 0xE0000000, mask 0x1FFFFFFF, slots (1,2), sixteen samples, 2551/10/2561 frames, and eight capture names.
     def test_namespace_and_sample_constants(self):
         self.assertEqual(hands.HANDS_ID_FLAG, 0xE0000000)
         self.assertEqual(hands.HANDS_ID_MASK, 0x1FFFFFFF)
@@ -273,11 +285,13 @@ class TestHandsConstantsAndHash(_PairMixin):
         self.assertEqual(hands.CAPTURE_NAMES[-1], "main.hands")
         self.assertEqual(hands.CAPTURE_NAMES[:-1], skin.CAPTURE_NAMES)
 
+    # Requires row length 47+24*boneCount for 1, 2, and 128 bones.
     def test_receipt_row_word_count_is_47_plus_24_per_bone(self):
         for bones in (1, 2, 128):
             row = _hands_draw(0, bone_count=bones)
             self.assertEqual(len(row), 47 + 24 * bones)
 
+    # Requires hands full/empty hashes to reuse the frozen skin implementations and constants.
     def test_digest_and_key_reuse_the_frozen_skin_hashes(self):
         rows = [r for r in _base_hands_frames()[0]["draws"]]
         self.assertEqual(hands.fnv_words(rows), skin.fnv_words(rows))
@@ -289,16 +303,20 @@ class TestHandsConstantsAndHash(_PairMixin):
 # HUD projection vs CORDONVP (level_hands.h detail::validProjection).
 # ---------------------------------------------------------------------------
 
+# Checks HUD projection validity independently of the world view-projection.
 class TestHandsProjection(unittest.TestCase):
+    # Copies projection words and replaces one index with a float-bit or literal value.
     def _mutate(self, words, index, value):
         out = list(words)
         out[index] = _hex8(value) if isinstance(value, float) else value
         return tuple(out)
 
+    # Requires the valid HUD projection to produce no problems against the distinct world VP.
     def test_valid_projection_has_no_problems(self):
         self.assertEqual(
             hands.hands_projection_problems(_proj_words(), _world_vp_words()), [])
 
+    # Accepts signed zero in origin words 12, 13, and 15.
     def test_signed_zero_origin_words_are_accepted(self):
         words = list(_proj_words())
         words[12] = _hex8(-0.0)
@@ -307,6 +325,7 @@ class TestHandsProjection(unittest.TestCase):
         self.assertEqual(
             hands.hands_projection_problems(tuple(words), _world_vp_words()), [])
 
+    # Requires NaN and positive/negative infinity in word 5 to report hands_projection_non_finite.
     def test_nonfinite_word_rejects(self):
         for bad in ("7fc00000", "7f800000", "ff800000"):
             words = self._mutate(_proj_words(), 5, bad)
@@ -315,6 +334,7 @@ class TestHandsProjection(unittest.TestCase):
                     words, _world_vp_words()),
                     ["hands_projection_non_finite"])
 
+    # Requires tiny nonzero values in origin words 12, 13, and 15 to report hands_projection_zero_words.
     def test_origin_words_must_be_numeric_zero(self):
         for index in (12, 13, 15):
             words = self._mutate(_proj_words(), index, 1e-30)
@@ -323,6 +343,7 @@ class TestHandsProjection(unittest.TestCase):
                     words, _world_vp_words()),
                     ["hands_projection_zero_words"])
 
+    # Pins depth word 14 to negative values within float32 tolerance around -0.005 and rejects wrong sign or out-of-range values.
     def test_depth_word_sign_and_range(self):
         for value, name in ((0.005, "hands_projection_depth_sign"),
                             (-0.0, "hands_projection_depth_sign"),
@@ -344,6 +365,7 @@ class TestHandsProjection(unittest.TestCase):
             self._mutate(_proj_words(), 14, -0.00499), _world_vp_words()),
             ["hands_projection_depth_range"])
 
+    # Requires a nonzero unit-length perspective axis and rejects an all-zero axis or length 2.
     def test_axis_zero_and_length(self):
         zero = _proj_words()
         for index in (3, 7, 11):
@@ -354,11 +376,13 @@ class TestHandsProjection(unittest.TestCase):
         self.assertEqual(hands.hands_projection_problems(
             words, _world_vp_words()), ["hands_projection_axis_length"])
 
+    # Requires the HUD projection to differ from the world VP.
     def test_projection_must_not_be_the_world_vp(self):
         words = _proj_words()
         self.assertEqual(hands.hands_projection_problems(words, words),
                          ["hands_projection_is_world_vp"])
 
+    # Requires fifteen projection words to report malformed_projection_words.
     def test_malformed_word_count_rejects(self):
         self.assertEqual(hands.hands_projection_problems(
             _proj_words()[:15], _world_vp_words()),
@@ -369,7 +393,9 @@ class TestHandsProjection(unittest.TestCase):
 # Marker streams, marker order and the R4 ISSUE equality.
 # ---------------------------------------------------------------------------
 
+# Checks hands marker grammar, ordering, frame invariants, ISSUE equality, and exact pair comparison.
 class TestHandsMarkers(unittest.TestCase):
+    # Parses adjacent skin/hands rows plus two R4 ISSUE rows and requires counts and projection words to match.
     def test_positive_stream_and_order(self):
         frames = _base_hands_frames()
         devs = [f["dev"] for f in frames]
@@ -381,6 +407,7 @@ class TestHandsMarkers(unittest.TestCase):
         self.assertEqual(issues[0]["count"], 2)
         self.assertEqual(issues[0]["proj"], _proj_words())
 
+    # Rejects LEVELHANDSISSUE rows when control=False.
     def test_non_control_log_rejects_issue_rows(self):
         frames = _base_hands_frames()
         devs = [f["dev"] for f in frames]
@@ -390,6 +417,7 @@ class TestHandsMarkers(unittest.TestCase):
                 ValueError, "LEVELHANDSISSUE rows in non-control log"):
             hands.hands_marker_rows(log, "vk", devs, control=False)
 
+    # Requires control=True to have one ISSUE row per hands row and rejects an empty ISSUE stream.
     def test_control_requires_every_issue_row(self):
         frames = _base_hands_frames()
         devs = [f["dev"] for f in frames]
@@ -399,6 +427,7 @@ class TestHandsMarkers(unittest.TestCase):
                                     "LEVELHANDSISSUE stream length 0"):
             hands.hands_marker_rows(log, "r4", devs, control=True)
 
+    # Rejects wrong view, leading-zero device, fifteen/seventeen projection words, uppercase/nonhex words, and trailing fields.
     def test_malformed_rows_reject(self):
         frames = _base_hands_frames()
         devs = [f["dev"] for f in frames]
@@ -420,6 +449,7 @@ class TestHandsMarkers(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     hands.hands_marker_rows(log, "r4", devs[:1], control=False)
 
+    # Rejects explicit LEVELHANDS, LEVELHANDSISSUE, LEVELSKIN, and LEVELIVE error rows.
     def test_error_lines_reject(self):
         frames = _base_hands_frames()
         devs = [f["dev"] for f in frames]
@@ -437,6 +467,7 @@ class TestHandsMarkers(unittest.TestCase):
             hands.hands_marker_rows("LEVELIVE error boom\n", "r4", devs[:1],
                                     control=False)
 
+    # Requires each hands row to directly follow its own skin row and rejects reordered pairings.
     def test_hands_must_directly_follow_its_skin_row(self):
         frames = _base_hands_frames()
         devs = [f["dev"] for f in frames]
@@ -454,6 +485,7 @@ class TestHandsMarkers(unittest.TestCase):
                         ValueError, "directly follow their LEVELSKIN"):
                     hands.hands_marker_rows(body, "r4", devs, control=False)
 
+    # Requires the expected hands stream length and device order.
     def test_stream_length_and_dev_order(self):
         frames = _base_hands_frames()
         devs = [f["dev"] for f in frames]
@@ -466,6 +498,7 @@ class TestHandsMarkers(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "LEVELHANDS dev/order mismatch"):
             hands.hands_marker_rows(swapped, "r4", devs, control=False)
 
+    # Enforces selected<=4096, history<=selected, and empty FNV digests when selected=0.
     def test_marker_frame_invariants(self):
         frames = _base_hands_frames()
         devs = [f["dev"] for f in frames]
@@ -497,6 +530,7 @@ class TestHandsMarkers(unittest.TestCase):
             hands.check_hands_marker_frames(nonzero_empty, [], skins[:1],
                                             vps[:1], "r4")
 
+    # Requires a positive depth-sign mutation in a marker projection to be reported against CORDONVP.
     def test_marker_projection_validated_against_cordonvp(self):
         frames = _base_hands_frames()
         devs = [f["dev"] for f in frames]
@@ -509,6 +543,7 @@ class TestHandsMarkers(unittest.TestCase):
             hands.check_hands_marker_frames(got, [], [dict(dev=d) for d in devs],
                                             _vp_rows(devs), "r4")
 
+    # Requires ISSUE count, key digest, and all projection words to equal the producer row exactly.
     def test_issue_rows_must_equal_the_producer_row_exactly(self):
         frames = _base_hands_frames()
         devs = [f["dev"] for f in frames]
@@ -536,6 +571,7 @@ class TestHandsMarkers(unittest.TestCase):
             hands.check_hands_marker_frames(
                 got, issues, [dict(dev=d) for d in devs], _vp_rows(devs), "r4")
 
+    # Accepts identical R4/Vulkan markers and rejects a selected-count increment on the first frame.
     def test_pair_comparison_is_exact(self):
         frames = _base_hands_frames()
         devs = [f["dev"] for f in frames]
@@ -552,13 +588,16 @@ class TestHandsMarkers(unittest.TestCase):
 # main.hands receipts and the arm slot / pair lifetime rules.
 # ---------------------------------------------------------------------------
 
+# Checks hands receipt reconciliation, arm-slot namespaces, and pair lifetimes.
 class TestHandsReceiptAndSlots(_PairMixin):
+    # Requires parsed hands rows to equal the marker's rows exactly.
     def test_receipt_reconciles_with_marker(self):
         rows = _base_hands_frames()[0]["draws"]
         hrow = _hands_marker(100, rows)
         got = hands.check_hands_receipt(_pack(rows), hrow, "play 1")
         self.assertEqual(got, [tuple(r) for r in rows])
 
+    # Accepts an empty receipt with zero/empty markers and rejects nonempty rows or count mismatch.
     def test_active_empty_receipt(self):
         hrow = dict(dev=100, selected=0, history=0, digest=skin.EMPTY_FNV64,
                     key_digest=skin.EMPTY_FNV64, proj=_proj_words())
@@ -568,6 +607,7 @@ class TestHandsReceiptAndSlots(_PairMixin):
             hands.check_hands_receipt(_pack(_base_hands_frames()[0]["draws"]),
                                      hrow, "play 1")
 
+    # Requires first-count, selected-count, history, and key-digest corruptions to fail their named receipt checks.
     def test_corrupt_receipt_rejects(self):
         frames = _base_hands_frames()
         rows = frames[0]["draws"]
@@ -588,6 +628,7 @@ class TestHandsReceiptAndSlots(_PairMixin):
                                     "levelhands_key_digest_mismatch"):
             hands.check_hands_receipt(_pack(rows), wrong_key, "play 1")
 
+    # Requires slots 1/2 to share pair lifetime, rejects invalid objects and mismatched slot/pair lifetimes, and accepts one-slot or empty rows.
     def test_slot_namespace_and_pair_lifetime(self):
         rows = _base_hands_frames()[0]["draws"]
         self.assertEqual(hands.check_hands_slots(rows, "play 1"),
@@ -616,7 +657,9 @@ class TestHandsReceiptAndSlots(_PairMixin):
 # Sampled captures: pair bytes, id decode, history, coverage.
 # ---------------------------------------------------------------------------
 
+# Checks sampled hands pixels, pair bytes, ID decoding, history, and run-wide coverage.
 class TestHandsSamples(_PairMixin):
+    # Requires four hands pixels, two moving and palette-motion draws, slot pixels {1:2,2:2}, two adjacent proofs, sixteen paired files, and pathless JSON.
     def test_positive_pair_with_report(self):
         r4, vk, rows = self._pair(_base_hands_frames())
         report = hands.check_hands_samples(r4, vk, rows, rows, samples=(1, 2),
@@ -637,6 +680,7 @@ class TestHandsSamples(_PairMixin):
         self.assertEqual(report["paired_capture_files"], 16)
         skin.rigid.require_pathless(report)
 
+    # Accepts a third active-empty sample with zero draws and zero hands pixels.
     def test_active_empty_sample_is_valid(self):
         frames = _base_hands_frames()
         frames.append(dict(play=3, dev=102, draws=[], ids=()))
@@ -646,6 +690,7 @@ class TestHandsSamples(_PairMixin):
         self.assertEqual(report["runs"]["r4"]["samples"][3]["draws"], 0)
         self.assertEqual(report["runs"]["r4"]["samples"][3]["hands_pixels"], 0)
 
+    # Requires every one of eight capture files to match across R4/Vulkan and main.hands to be present.
     def test_all_eight_files_must_match_the_pair(self):
         r4, vk, rows = self._pair(_base_hands_frames())
         for name in hands.CAPTURE_NAMES:
@@ -669,6 +714,7 @@ class TestHandsSamples(_PairMixin):
             hands.check_hands_samples(r4, vk, rows, rows, samples=(1, 2),
                                       width=4, height=4)
 
+    # Rejects hands ordinal 5 with only two rows and ordinal 0 against an empty receipt.
     def test_hands_id_ordinal_must_resolve(self):
         frames = _base_hands_frames()
         frames[1]["ids"] = (hands.HANDS_ID_FLAG | 0, hands.HANDS_ID_FLAG | 5)
@@ -684,6 +730,7 @@ class TestHandsSamples(_PairMixin):
                                     "hands_id_ordinal_out_of_range"):
             hands.check_run_hands(r4, rows, samples=(1, 2), width=4, height=4)
 
+    # Requires hands pixels to have alpha 255 and rejects alpha 128 on both runs.
     def test_hands_pixels_require_opaque_alpha(self):
         frames = _base_hands_frames()
         r4, vk, rows = self._pair(frames)
@@ -697,6 +744,7 @@ class TestHandsSamples(_PairMixin):
         with self.assertRaisesRegex(ValueError, "hands_alpha_not_255"):
             hands.check_run_hands(r4, rows, samples=(1, 2), width=4, height=4)
 
+    # Accepts rmNear depths 0.0 and 0.02, and rejects 0.021, 0.5, 3.0, and -0.5.
     def test_hands_pixels_require_rm_near_depth(self):
         for value, ok in ((0.0, True), (0.02, True), (0.5, False),
                           (0.021, False), (3.0, False), (-0.5, False)):
@@ -722,6 +770,7 @@ class TestHandsSamples(_PairMixin):
                                               samples=(1, 2), width=4,
                                               height=4)
 
+    # Requires run-wide foreground, visible slot 2, numeric palette motion in both slots, visible moving slot 2, matching generation, and adjacent slot-2 proof; signed-zero motion does not count.
     def test_run_coverage_gates(self):
         # No hands foreground at all.
         frames = [dict(play=1, dev=100, draws=_base_hands_frames()[0]["draws"],
@@ -811,12 +860,14 @@ class TestHandsSamples(_PairMixin):
             hands.check_run_hands(r4, rows, samples=(1, 2, 3), width=4,
                                   height=4)
 
+    # Requires persistent keys to claim history only with bit-exact previous world/palette, rejects new-key history and generation regression, and ignores dev gaps.
     def test_history_continuity_persistent_key_rules(self):
         w_a = [_matrix_bits(1.0), _matrix_bits(2.0)]
         w_b = [_matrix_bits(3.0), _matrix_bits(4.0)]
         pal_a = [_palette_bits(2, 0.0), _palette_bits(2, 1.0)]
         pal_b = [_palette_bits(2, 10.0), _palette_bits(2, 11.0)]
 
+        # Builds the second-frame pair with configurable previous-world validity, history flag, and child identity.
         def b_rows(previous_ok=True, history=1, child=1):
             prev0 = w_a[0] if previous_ok else _matrix_bits(9.0)
             return [_hands_draw(0, obj=1, lifetime=5, child=child,
@@ -878,7 +929,9 @@ class TestHandsSamples(_PairMixin):
 # Hands-first id decode: no aliasing, older gates unweakened.
 # ---------------------------------------------------------------------------
 
+# Checks hands-first ID decoding without weakening legacy skin/static ranges or helper defaults.
 class TestIdDecodeOrder(_PairMixin):
+    # Requires hands-flagged pixels to be excluded from skin decoding so only the independent skin foreground gate fails.
     def test_hands_ids_never_alias_into_the_skin_decode(self):
         frames = _base_hands_frames()
         for f in frames:
@@ -924,6 +977,7 @@ class TestIdDecodeOrder(_PairMixin):
                                     "skin_id_ordinal_out_of_range"):
             skin.check_run_skin(r4, skins, samples=(1, 2), width=4, height=4)
 
+    # Requires genuine skin pixels to remain visible and counted when hands decoding is enabled.
     def test_skin_pixels_still_pass_with_hands_enabled(self):
         frames = _base_hands_frames()
         pal_s0 = _palette_bits(2, 0.0)
@@ -950,6 +1004,7 @@ class TestIdDecodeOrder(_PairMixin):
                                      height=4, hands=True)
         self.assertGreater(report["totals"]["skin_pixels"], 0)
 
+    # Requires high-bit hands IDs to remain unbound in default static mode and to decode only with hands=True.
     def test_static_range_gate_keeps_hands_out(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
@@ -974,7 +1029,9 @@ class TestIdDecodeOrder(_PairMixin):
 # Minimal helper keyword extensions (unweakened defaults).
 # ---------------------------------------------------------------------------
 
+# Checks opt-in hands file sets and skin keyword behavior while preserving defaults.
 class TestHelperKeywordExtensions(_PairMixin):
+    # Requires hands=True to include main.hands and default mode to reject it as an extra file; a missing hands file fails in hands mode.
     def test_load_capture_hands_file_set(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
@@ -991,6 +1048,7 @@ class TestHelperKeywordExtensions(_PairMixin):
         with self.assertRaisesRegex(ValueError, "capture file set"):
             surface.load_capture(cap, 4, 4, hands=True)
 
+    # Requires hands=True to change only ID namespace handling while default skin ordinal checks remain intact.
     def test_check_run_skin_hands_keyword_is_opt_in(self):
         frames = _base_hands_frames()
         for f in frames:
@@ -1028,6 +1086,7 @@ EVENTS = {440: ("action", "down"), 442: ("action", "up"),
 ACTOR, TORCH_ID = 0, 34246
 
 
+# Builds ten flash rows and 2,551 play rows for the stock action route.
 def _route_rows():
     rows = []
     for dev in range(10):
@@ -1065,6 +1124,7 @@ def _action_log_lines():
     return lines
 
 
+# Writes action route CSV rows with the six required fields.
 def _write_route(path, rows=None):
     rows = _route_rows() if rows is None else rows
     fields = ["play_frame", "flash", "marker", "script_t_ms", "dev_frame",
@@ -1075,6 +1135,7 @@ def _write_route(path, rows=None):
         writer.writerows(rows)
 
 
+# Writes matched action logs/routes with optional log/route mutations and timestamp decoration.
 def _write_action_pair(root, *, mutate_log=None, mutate_route=None,
                        decorate=False):
     logs = {}
@@ -1095,12 +1156,15 @@ def _write_action_pair(root, *, mutate_log=None, mutate_route=None,
     return logs["r4"], logs["vk"]
 
 
+# Checks stock level_action integration and its independent mutation rejections.
 class TestActionIntegration(unittest.TestCase):
+    # Creates a disposable action pair with optional mutations and decoration.
     def _pair(self, **kwargs):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         return _write_action_pair(Path(tmp.name), **kwargs)
 
+    # Accepts the decorated stock pair with 34 checks, switch plays [490,760], and 50-frame latencies.
     def test_positive_pair_passes_all_stock_checks(self):
         r4, vk = self._pair(decorate=True)
         report = hands.check_action_pair(r4, vk)
@@ -1112,7 +1176,9 @@ class TestActionIntegration(unittest.TestCase):
                          [490, 760])
         skin.rigid.require_pathless(report)
 
+    # Moves LEVELSWITCH 500 to 499 and requires log.switch_timing to fail.
     def test_premature_switch_rejects(self):
+        # Rewrites the switch device from 500 to 499 in every log line.
         def move_switch(lines):
             out = [line.replace("LEVELSWITCH 500 ", "LEVELSWITCH 499 ")
                    for line in lines]
@@ -1122,7 +1188,9 @@ class TestActionIntegration(unittest.TestCase):
                                     r"level_action failed: \['log.switch_timing'"):
             hands.check_action_pair(r4, vk)
 
+    # Flips the first LEVELTORCH state and requires pair comparison to fail.
     def test_mismatched_pair_logs_reject(self):
+        # Changes the first device-10 torch row's final state bit.
         def flip(lines):
             out = list(lines)
             for i, line in enumerate(out):
@@ -1134,7 +1202,9 @@ class TestActionIntegration(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "level_action failed"):
             hands.check_action_pair(r4, vk)
 
+    # Appends LEVELTORCH error and requires level_action rejection.
     def test_torch_error_row_rejects(self):
+        # Appends an explicit absent-torch error row.
         def err(lines):
             lines.append("LEVELTORCH error 10 0 0 absent")
             return lines
@@ -1142,7 +1212,9 @@ class TestActionIntegration(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "level_action failed"):
             hands.check_action_pair(r4, vk)
 
+    # Changes a Vulkan route marker to seg:still and requires route-byte equality to fail.
     def test_route_bytes_must_match(self):
+        # Copies route rows and changes row 11's marker.
         def drift(rows):
             rows = [dict(r) for r in rows]
             rows[11]["marker"] = "seg:still"
@@ -1151,7 +1223,9 @@ class TestActionIntegration(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "level_action failed"):
             hands.check_action_pair(r4, vk)
 
+    # Drops the first device-10 torch sample and requires level_action rejection.
     def test_missing_sample_rejects(self):
+        # Filters out the device-10 play-0 LEVELTORCH row.
         def drop(lines):
             return [line for line in lines
                     if not line.startswith("LEVELTORCH 10 0 ")]
@@ -1164,7 +1238,9 @@ class TestActionIntegration(unittest.TestCase):
 # Pathless report and CLI contract (no flags, no skip gates).
 # ---------------------------------------------------------------------------
 
+# Checks pathless reports, scrubbing, CLI argument refusal, and distinct-folder requirements.
 class TestPathlessAndCli(unittest.TestCase):
+    # Accepts nested pathless values and rejects relative, drive, and separator-containing strings.
     def test_require_pathless_accepts_and_rejects(self):
         check = hands.rigid.require_pathless
         check({"ok": True, "hands": {"1": {"sha256": {"main.hands": "0" * 8}}},
@@ -1175,12 +1251,14 @@ class TestPathlessAndCli(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "report path string"):
                     check(bad)
 
+    # Requires scrubbed output to contain @PATH@ and no path separators.
     def test_scrub_paths_leaves_no_separators(self):
         out = hands.rigid.scrub_paths("failed at D:/runs/r4/world/f1 in x",
                                       "D:/runs/r4", "D:/runs/vk")
         self.assertIsNone(re.search(r"[\\/]", out))
         self.assertIn("@PATH@", out)
 
+    # Requires CLI status 1, ok=false pathless JSON, and FAIL-prefixed stderr for invalid folders.
     def test_cli_returns_rc1_with_pathless_json_on_failure(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -1198,6 +1276,7 @@ class TestPathlessAndCli(unittest.TestCase):
             hands.rigid.require_pathless(payload)
             self.assertTrue(err.getvalue().startswith("FAIL:"))
 
+    # Requires unknown flags and missing args to exit 2, while -h exits 0.
     def test_cli_has_no_flags_or_skip_gates(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -1216,6 +1295,7 @@ class TestPathlessAndCli(unittest.TestCase):
                     hands.main([])
             self.assertEqual(ctx.exception.code, 2)
 
+    # Requires verify to reject the same run folder passed twice.
     def test_verify_rejects_identical_run_folders(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
