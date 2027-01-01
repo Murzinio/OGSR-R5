@@ -118,6 +118,14 @@ inline constexpr uint32_t kAtlasSize = 3072;
 inline constexpr uint32_t kNativeMinEdge = 128;
 inline constexpr uint32_t kPreviewMaxEdge = 2048;
 
+// One of the two shadow arrays (one per preset size) is released once a frame uses the other one
+// and the GPU has finished the last submission that used it (N9 candidate 8).
+inline constexpr bool releaseArray(bool allocated, bool usedNow, bool otherUsedNow,
+    unsigned long long lastFence, unsigned long long completedFence) noexcept
+{
+    return allocated && !usedNow && otherUsedNow && lastFence <= completedFence;
+}
+
 struct Edges {
     uint32_t minimum, maximum;
 };

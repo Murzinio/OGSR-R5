@@ -565,6 +565,7 @@ public:
             refreshSamplerPasses();
         active_.swap(pending_);
         recording_ = true;
+        releaseOtherShadowArray(completedFence);
         const HRESULT hr = recordFrame(device, list, arena, slot);
         if (FAILED(hr))
             return poison(hr);
@@ -834,6 +835,9 @@ public:
     {
         if (signalled == 0)
             return poison(R5_UNEXPECTED);
+        for (unsigned i = 0; i < 2; ++i)
+            if (shadowArrayRecorded_[i])
+                shadowArrayFence_[i] = signalled;
         for (const level_view::View& view : active_)
         {
             const level_frame::Record& rec = view.frameRecord;
@@ -5787,7 +5791,9 @@ private:
                     target.cones.reset();
                 if (view.local.active && !view.local.volumes.empty())
                 {
-                    const HRESULT localHr = localTargets(view.local).ensure(device, view.local.sizes.array);
+                    LocalTargets& used = localTargets(view.local);
+                    shadowArrayRecorded_[&used == &largeLocal_] = true;
+                    const HRESULT localHr = used.ensure(device, view.local.sizes.array);
                     if (FAILED(localHr))
                         return localHr;
                     if (view.local.volumes.size() <= level_local::kMaxVolumes)
@@ -10658,6 +10664,31 @@ private:
         return stream.sizes.array == level_local::kPreviewMaxEdge ? largeLocal_ : local_;
     }
     LocalTargets local_, largeLocal_;
+    // Last submission that used each array (local_, largeLocal_), and whether this recording does.
+    UINT64 shadowArrayFence_[2]{};
+    bool shadowArrayRecorded_[2]{};
+
+    // After a preset change: drops the array of the other size as soon as the GPU is done with it.
+    // -r5_keep_shadow_arrays (with -r5_diag) keeps both, as before N9.
+    void releaseOtherShadowArray(UINT64 completedFence) noexcept
+    {
+        static const bool keep = r5_diag_gate::has("-r5_keep_shadow_arrays");
+        shadowArrayRecorded_[0] = shadowArrayRecorded_[1] = false;
+        if (keep)
+            return;
+        bool used[2]{};
+        for (const level_view::View& view : active_)
+            if (view.local.active && !view.local.volumes.empty())
+                used[&localTargets(view.local) == &largeLocal_] = true;
+        LocalTargets* const arrays[2]{ &local_, &largeLocal_ };
+        for (unsigned i = 0; i < 2; ++i)
+            if (level_local::releaseArray(arrays[i]->count() != 0, used[i], used[1 - i],
+                    shadowArrayFence_[i], completedFence))
+            {
+                arrays[i]->reset();
+                coverageRow("R5SHADOWARRAY released large=%u", i);
+            }
+    }
     // Deferred animated models: one resident cache for the
     // whole frame, staged once per display frame per slot above. Pinned
     // device/generation until idle drain/reset; never released on failure.
