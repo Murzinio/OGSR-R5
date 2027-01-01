@@ -92,6 +92,7 @@ CONTROLS = [
 ]
 
 
+# Requires the pinned unlit surface hash, deterministic lighting rebuilds, exact source pins, and rejection of all 30 lighting/sky controls.
 def verify(built_lighting, built_surface):
     tools = Path(__file__).resolve().parents[1]
     game = tools / "renderer_research" / "nativevk" / "game"

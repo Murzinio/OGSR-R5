@@ -181,6 +181,7 @@ CONTROLS = (
 )
 
 
+# Extracts one named uint32 array from generated header text and packs its hexadecimal words as little-endian bytes.
 def array_bytes(header_text, name):
     start = header_text.index(f"std::uint32_t {name}[] = " + chr(123) + chr(10))
     end = header_text.index(chr(10) + "};", start)
@@ -189,6 +190,7 @@ def array_bytes(header_text, name):
     return b"".join(word.to_bytes(4, "little") for word in words)
 
 
+# Copies only the two build scripts and eight pinned headers into an isolated scratch tree and returns the script directory.
 def scratch_copy(root, game, include):
     copied = root / "tools" / "renderer_research" / "nativevk" / "game"
     copied_include = root / "ogsr_engine" / "Include"
@@ -201,6 +203,7 @@ def scratch_copy(root, game, include):
     return copied
 
 
+# Rebuilds twice for byte identity/determinism, checks 22 ordered arrays and PN pairs, pinned source lines, and every negative control with stale-header removal.
 def verify(built):
     tools = Path(__file__).resolve().parents[1]
     game = tools / "renderer_research" / "nativevk" / "game"
@@ -267,6 +270,7 @@ def verify(built):
             target.write_text(original, encoding="utf-8")
 
 
+# Parses the built-header argument and runs deferred verification.
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("built_header", type=Path)

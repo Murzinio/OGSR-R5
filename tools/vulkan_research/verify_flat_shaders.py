@@ -69,6 +69,7 @@ CONTROLS = [
 ]
 
 
+# Rebuilds flat shaders twice, byte-compares the header, checks pinned lines, and requires all 19 corruptions to fail without stale output.
 def verify(built):
     game = Path(__file__).resolve().parents[1] / "renderer_research" / "nativevk" / "game"
     with tempfile.TemporaryDirectory(prefix="ogsr-flat-verify-") as work:

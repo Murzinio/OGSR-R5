@@ -82,6 +82,7 @@ CONTROLS = [
 ]
 
 
+# Rebuilds skinned shaders twice, checks byte identity and ordered-arithmetic pins, and rejects all 26 source corruptions without stale output.
 def verify(built):
     game = Path(__file__).resolve().parents[1] / "renderer_research" / "nativevk" / "game"
     with tempfile.TemporaryDirectory(prefix="ogsr-skin-verify-") as work:

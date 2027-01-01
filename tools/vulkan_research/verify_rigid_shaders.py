@@ -53,6 +53,7 @@ CONTROLS = [
 ]
 
 
+# Rebuilds rigid shaders twice, checks byte identity and pinned matrix/light lines, and rejects all 14 source corruptions without stale output.
 def verify(built):
     game = Path(__file__).resolve().parents[1] / "renderer_research" / "nativevk" / "game"
     with tempfile.TemporaryDirectory(prefix="ogsr-rigid-verify-") as work:

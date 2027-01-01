@@ -19,15 +19,18 @@ FXC = Path("C:/Program Files (x86)/Windows Kits/10/bin/10.0.26100.0/x64/fxc.exe"
 COMPILER = Path("C:/Windows/System32/d3dcompiler_47.dll")
 
 
+# Raises ValueError with the supplied message when a proof invariant is false.
 def require(ok, message):
     if not ok:
         raise ValueError(message)
 
 
+# Returns the lowercase SHA-256 hex digest of supplied bytes.
 def sha(data):
     return hashlib.sha256(data).hexdigest()
 
 
+# Confines a shader path to the dedicated root and requires its BOM-stripped bytes to match the expected SHA-256.
 def source(path, expected, base=ROOT):
     if Path(path).is_absolute():
         path = Path(path).relative_to(ROOT)
@@ -37,6 +40,7 @@ def source(path, expected, base=ROOT):
     return path
 
 
+# Parses vkproof1 stages with exact compiler, profile, source/include, macro, cache, and DXBC records, rejecting incomplete or extra stages.
 def parse(text, hit, codes, profiles=("vs_5_0", "ps_5_0"), base=ROOT):
     rows = iter([line.split("\t") for line in text.splitlines()])
     require(next(rows, None) == ["vkproof1", sha(COMPILER.read_bytes())], "compiler identity")
@@ -87,10 +91,12 @@ def parse(text, hit, codes, profiles=("vs_5_0", "ps_5_0"), base=ROOT):
     return stages
 
 
+# Requires actual and expected stage records to be exactly equal.
 def match_stages(actual, expected):
     require(actual == expected, "shader provenance mismatch")
 
 
+# Rebuilds one pinned stage with FXC in a temporary directory and requires byte-identical DXBC.
 def recompile(stage, base=ROOT):
     with tempfile.TemporaryDirectory() as tmp:
         output = Path(tmp) / "shader.dxbc"
@@ -123,6 +129,7 @@ def measured_replay_row(directory, engine_frame):
     return timing_path, replay_path, measured, matches[0]
 
 
+# Validates one opaque capture's launch, draw selection, shader pair, provenance, and measured or historical replay evidence.
 def inspect(directory, hit):
     directory = Path(directory)
     archive = directory / "draw.bin"
@@ -163,6 +170,7 @@ def inspect(directory, hit):
     return run, stages, evidence
 
 
+# Requires pinned stages and exact evidence, and forbids historical metrics whenever either side uses measured timing.
 def check_pin(evidence, pin):
     match_stages(evidence["stages"], pin["stages"])
     if evidence["cold"].get("measured_timing") or evidence["warm"].get("measured_timing"):
@@ -170,6 +178,7 @@ def check_pin(evidence, pin):
     require(evidence == pin, "evidence differs from pin")
 
 
+# Requires matching cold/warm stages and launch inputs, validates cache payloads and FXC rebuilds, and returns compiler/FXC/exe identities with both evidence sets.
 def verify(cold, warm):
     a, left, first = inspect(cold, False)
     b, right, second = inspect(warm, True)
