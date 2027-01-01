@@ -38,6 +38,28 @@ inline Params r4Params(bool tonemap, float middleGray, float amount, float adapt
     return {middleGray, lowLum, adaptation, tonemap ? amount : 0.f};
 }
 
+// The native reduction draws the 64x64 grid in two steps (level_exposure_shader.h, PSBlock and
+// PSCells). Off with -r5_diag -r5_no_two_draw_exposure.
+inline constexpr wchar_t kTwoDrawOff[] = L"-r5_no_two_draw_exposure";
+constexpr std::uint32_t kGrid = 64, kBlocks = 8; // blocks of a cell along one axis
+
+// A half-open run of texels along one axis.
+struct Texels {
+    std::uint32_t first = 0, last = 0;
+};
+
+// The texels of a grid cell, as PSMain and PSBlock compute them.
+constexpr Texels cellTexels(std::uint32_t cell, std::uint32_t size) {
+    const std::uint32_t first = cell * size / kGrid, next = (cell + 1) * size / kGrid;
+    return {first, next > first + 1 ? next : first + 1};
+}
+
+// Block `block` of those texels; a cell narrower than kBlocks leaves some blocks empty.
+constexpr Texels blockTexels(Texels cell, std::uint32_t block) {
+    const std::uint32_t n = cell.last - cell.first;
+    return {cell.first + block * n / kBlocks, cell.first + (block + 1) * n / kBlocks};
+}
+
 // Floor applied to every sample before the log, matching the R4 low_lum default.
 constexpr float kMinLuminance = 0.0001f;
 

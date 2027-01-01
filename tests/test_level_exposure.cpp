@@ -563,3 +563,25 @@ TEST(LevelExposure, DefaultOptionsGiveTheConstantsOfBeforeItem202BitForBit) { //
         ++frame;
     }
 }
+
+// The two-draw reduction reads every texel of every cell exactly once, as the one-draw loop does.
+TEST(LevelExposure, BlocksCoverEveryCellTexelOnce)
+{
+    using namespace level_exposure;
+    for (const std::uint32_t size : {1u, 7u, 63u, 64u, 65u, 127u, 720u, 1080u, 1440u, 2160u, 2560u, 3840u, 7680u})
+        for (std::uint32_t cell = 0; cell < kGrid; ++cell)
+        {
+            const Texels texels = cellTexels(cell, size);
+            CHECK(texels.first < texels.last);
+            CHECK(texels.last <= size);
+            std::uint32_t at = texels.first;
+            for (std::uint32_t block = 0; block < kBlocks; ++block)
+            {
+                const Texels part = blockTexels(texels, block);
+                CHECK(part.first == at);
+                CHECK(part.last >= part.first);
+                at = part.last;
+            }
+            CHECK(at == texels.last);
+        }
+}

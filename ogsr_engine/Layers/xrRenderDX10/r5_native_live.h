@@ -1071,6 +1071,8 @@ public:
         temporalSrvStride_ = 0;
         exposureRoot_.Reset();
         exposurePso_.Reset();
+        exposureBlockPso_.Reset();
+        exposureCellsPso_.Reset();
         exposureVs_.Reset();
         exposurePs_.Reset();
         exposureSrvHeap_.Reset();
@@ -3164,7 +3166,7 @@ private:
     HRESULT ensureExposure(ID3D12Device* device)
     {
         if (exposurePso_)
-            return S_OK;
+            return S_OK; // created last, so all three exist
         constexpr UINT flags =
             D3DCOMPILE_ENABLE_STRICTNESS | D3DCOMPILE_OPTIMIZATION_LEVEL3;
         Microsoft::WRL::ComPtr<ID3DBlob> errors;
@@ -3180,6 +3182,21 @@ private:
             "level_exposure_shader.h", nullptr, nullptr, "PSMain", "ps_5_0",
             flags, 0, &exposurePs_, &errors);
         if (FAILED(hr) || !exposurePs_)
+            return FAILED(hr) ? hr : E_FAIL;
+        Microsoft::WRL::ComPtr<ID3DBlob> blockPs, cellsPs;
+        errors.Reset();
+        hr = r5_shader::compile(level_exposure_shader::source,
+            sizeof(level_exposure_shader::source) - 1,
+            "level_exposure_shader.h", nullptr, nullptr, "PSBlock", "ps_5_0",
+            flags, 0, &blockPs, &errors);
+        if (FAILED(hr) || !blockPs)
+            return FAILED(hr) ? hr : E_FAIL;
+        errors.Reset();
+        hr = r5_shader::compile(level_exposure_shader::source,
+            sizeof(level_exposure_shader::source) - 1,
+            "level_exposure_shader.h", nullptr, nullptr, "PSCells", "ps_5_0",
+            flags, 0, &cellsPs, &errors);
+        if (FAILED(hr) || !cellsPs)
             return FAILED(hr) ? hr : E_FAIL;
 
         D3D12_DESCRIPTOR_RANGE srvRange{};
@@ -3212,13 +3229,13 @@ private:
 
         D3D12_DESCRIPTOR_HEAP_DESC heap{};
         heap.Type = D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;
-        heap.NumDescriptors = kNativeFrameSlots;
+        heap.NumDescriptors = 2 * kNativeFrameSlots; // per slot: the scene, then the block image
         heap.Flags = D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE;
         hr = device->CreateDescriptorHeap(&heap, IID_PPV_ARGS(&exposureSrvHeap_));
         if (FAILED(hr))
             return hr;
         heap.Type = D3D12_DESCRIPTOR_HEAP_TYPE_RTV;
-        heap.Flags = D3D12_DESCRIPTOR_HEAP_FLAG_NONE;
+        heap.Flags = D3D12_DESCRIPTOR_HEAP_FLAG_NONE; // per slot: the grid, then the block image
         hr = device->CreateDescriptorHeap(&heap, IID_PPV_ARGS(&exposureRtvHeap_));
         if (FAILED(hr))
             return hr;
@@ -3246,6 +3263,17 @@ private:
         desc.NumRenderTargets = 1;
         desc.RTVFormats[0] = DXGI_FORMAT_R16G16B16A16_FLOAT;
         desc.SampleDesc.Count = 1;
+        desc.PS = {blockPs->GetBufferPointer(), blockPs->GetBufferSize()};
+        desc.RTVFormats[0] = DXGI_FORMAT_R32G32_FLOAT;
+        hr = r5_shader::graphicsPipeline(device, &desc, IID_PPV_ARGS(&exposureBlockPso_));
+        if (FAILED(hr))
+            return hr;
+        desc.PS = {cellsPs->GetBufferPointer(), cellsPs->GetBufferSize()};
+        desc.RTVFormats[0] = DXGI_FORMAT_R16G16B16A16_FLOAT;
+        hr = r5_shader::graphicsPipeline(device, &desc, IID_PPV_ARGS(&exposureCellsPso_));
+        if (FAILED(hr))
+            return hr;
+        desc.PS = {exposurePs_->GetBufferPointer(), exposurePs_->GetBufferSize()};
         hr = r5_shader::graphicsPipeline(device, &desc,
             IID_PPV_ARGS(&exposurePso_));
         return FAILED(hr) ? hr : (exposurePso_ ? S_OK : E_FAIL);
@@ -3303,6 +3331,19 @@ private:
             if (FAILED(hr))
                 return hr;
         }
+        static const bool twoDraws = !exactToken(level_exposure::kTwoDrawOff);
+        constexpr UINT kBlockEdge = level_exposure::kGrid * level_exposure::kBlocks;
+        if (twoDraws && !entry.blocks)
+        {
+            D3D12_HEAP_PROPERTIES heap{};
+            heap.Type = D3D12_HEAP_TYPE_DEFAULT;
+            const D3D12_RESOURCE_DESC desc = textureDesc(kBlockEdge, kBlockEdge,
+                DXGI_FORMAT_R32G32_FLOAT, D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET);
+            hr = createTexture(device, heap, desc,
+                D3D12_RESOURCE_STATE_RENDER_TARGET, nullptr, &entry.blocks);
+            if (FAILED(hr))
+                return hr;
+        }
         D3D12_SHADER_RESOURCE_VIEW_DESC srv{};
         srv.Format = DXGI_FORMAT_R16G16B16A16_FLOAT;
         srv.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
@@ -3310,7 +3351,17 @@ private:
         srv.Texture2D.MipLevels = 1;
         device->CreateShaderResourceView(sceneTex, &srv,
             offset(exposureSrvHeap_->GetCPUDescriptorHandleForHeapStart(),
-                exposureSrvStride_, slotIndex));
+                exposureSrvStride_, 2 * slotIndex));
+        const auto blockRtv = offset(exposureRtvHeap_->GetCPUDescriptorHandleForHeapStart(),
+            exposureRtvStride_, kNativeFrameSlots + slotIndex);
+        if (twoDraws)
+        {
+            device->CreateRenderTargetView(entry.blocks.Get(), nullptr, blockRtv);
+            srv.Format = DXGI_FORMAT_R32G32_FLOAT;
+            device->CreateShaderResourceView(entry.blocks.Get(), &srv,
+                offset(exposureSrvHeap_->GetCPUDescriptorHandleForHeapStart(),
+                    exposureSrvStride_, 2 * slotIndex + 1));
+        }
 
         // Packs the dimensions and reduction controls consumed by the exposure shader.
         struct Constants
@@ -3338,12 +3389,29 @@ private:
         ID3D12DescriptorHeap* heaps[] = { exposureSrvHeap_.Get() };
         list->SetDescriptorHeaps(1, heaps);
         list->SetGraphicsRootSignature(exposureRoot_.Get());
-        list->SetPipelineState(exposurePso_.Get());
         list->SetGraphicsRoot32BitConstants(0, 8, &constants, 0);
         D3D12_GPU_DESCRIPTOR_HANDLE table =
             exposureSrvHeap_->GetGPUDescriptorHandleForHeapStart();
-        table.ptr += static_cast<UINT64>(exposureSrvStride_) * slotIndex;
+        table.ptr += static_cast<UINT64>(exposureSrvStride_) * 2 * slotIndex;
         list->SetGraphicsRootDescriptorTable(1, table);
+        list->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+        if (twoDraws)
+        {
+            list->SetPipelineState(exposureBlockPso_.Get());
+            list->OMSetRenderTargets(1, &blockRtv, FALSE, nullptr);
+            const D3D12_VIEWPORT blockViewport{0.f, 0.f, static_cast<float>(kBlockEdge),
+                static_cast<float>(kBlockEdge), 0.f, 1.f};
+            list->RSSetViewports(1, &blockViewport);
+            const D3D12_RECT blockScissor{0, 0, static_cast<LONG>(kBlockEdge), static_cast<LONG>(kBlockEdge)};
+            list->RSSetScissorRects(1, &blockScissor);
+            list->DrawInstanced(3, 1, 0, 0);
+            auto read = transition(entry.blocks.Get(), D3D12_RESOURCE_STATE_RENDER_TARGET,
+                D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+            list->ResourceBarrier(1, &read);
+            table.ptr += exposureSrvStride_;
+            list->SetGraphicsRootDescriptorTable(1, table);
+        }
+        list->SetPipelineState(twoDraws ? exposureCellsPso_.Get() : exposurePso_.Get());
         const D3D12_CPU_DESCRIPTOR_HANDLE scratchRtv = offset(
             exposureRtvHeap_->GetCPUDescriptorHandleForHeapStart(),
             exposureRtvStride_, slotIndex);
@@ -3355,8 +3423,13 @@ private:
         list->RSSetViewports(1, &viewport);
         const D3D12_RECT scissor = { 0, 0, 64, 64 };
         list->RSSetScissorRects(1, &scissor);
-        list->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
         list->DrawInstanced(3, 1, 0, 0);
+        if (twoDraws)
+        {
+            auto write = transition(entry.blocks.Get(), D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE,
+                D3D12_RESOURCE_STATE_RENDER_TARGET);
+            list->ResourceBarrier(1, &write);
+        }
         D3D12_RESOURCE_BARRIER toCopy[2] = {
             transition(sceneTex, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE,
                 D3D12_RESOURCE_STATE_RENDER_TARGET),
@@ -10846,6 +10919,7 @@ private:
     struct ExposureSlot
     {
         Microsoft::WRL::ComPtr<ID3D12Resource> scratch;
+        Microsoft::WRL::ComPtr<ID3D12Resource> blocks; // the first draw's sums, rests in render target state
         Microsoft::WRL::ComPtr<ID3D12Resource> readback;
         D3D12_SUBRESOURCE_FOOTPRINT footprint{};
         std::uint32_t frame = 0;
@@ -10872,6 +10946,7 @@ private:
     std::vector<ExposureFold> recentExposureFolds_;
     Microsoft::WRL::ComPtr<ID3D12RootSignature> exposureRoot_;
     Microsoft::WRL::ComPtr<ID3D12PipelineState> exposurePso_;
+    Microsoft::WRL::ComPtr<ID3D12PipelineState> exposureBlockPso_, exposureCellsPso_;
     Microsoft::WRL::ComPtr<ID3DBlob> exposureVs_;
     Microsoft::WRL::ComPtr<ID3DBlob> exposurePs_;
     Microsoft::WRL::ComPtr<ID3D12DescriptorHeap> exposureSrvHeap_;
