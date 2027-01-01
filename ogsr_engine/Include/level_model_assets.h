@@ -1,4 +1,5 @@
 #pragma once
+// R5 DX12 and R5 Vulkan versions combined by Claude Sonnet 5.6 (claude-sonnet-5-6).
 // Deferred-only animated surface assets v1. Portable, standalone
 // standard C++20 header (standard library + level_texture.h only): decoded
 // model-space surface images and fixed 32-byte animated vertices for the
@@ -16,7 +17,10 @@
 #include <unordered_set>
 #include <vector>
 
+#include "level_rules.h"
 #include "level_texture.h"
+#include "vk_ui_seq.h"
+#include <memory>
 
 namespace level_model_surface {
 
@@ -40,6 +44,40 @@ struct Geometry {
     std::vector<Vertex> vertices{};
 };
 
+struct Image;
+
+// A .seq texture: the frames R4 cycles through, in file order. Every frame is an ordinary
+// image whose name ends in "@seq@<texture>", so a packet's frames of one sequence can be told
+// apart from other images (Claude Sonnet 5.6).
+struct Animation {
+    vk_ui_seq::Sequence sequence{}; // sequence.frames.size() == images.size()
+    std::vector<std::shared_ptr<const Image>> images{};
+};
+// Infix marking a packed sequence frame name.
+inline constexpr std::string_view kSequenceMark = "@seq@";
+// The sequence a packed image name belongs to, or empty.
+inline std::string_view sequenceOf(std::string_view name) {
+    const auto at = name.find(kSequenceMark);
+    return at == std::string_view::npos ? std::string_view{} : name.substr(at + kSequenceMark.size());
+}
+
+// The first packed image the model upload rejects as unreferenced, or count. An unreferenced
+// image passes only as a frame of a sequence that has a referenced frame.
+template <class NameAt, class Referenced>
+std::size_t firstStrayImage(std::size_t count, NameAt nameAt, Referenced referenced) {
+    for (std::size_t i = 0; i < count; ++i) {
+        if (referenced(i))
+            continue;
+        const std::string_view group = sequenceOf(nameAt(i));
+        bool drawn = false;
+        for (std::size_t j = 0; j < count && !drawn && !group.empty(); ++j)
+            drawn = referenced(j) && sequenceOf(nameAt(j)) == group;
+        if (!drawn)
+            return i;
+    }
+    return count;
+}
+
 // Tight mip0..last bytes in order, no row padding, no external pointers.
 struct Image {
     std::string name{};
@@ -49,10 +87,17 @@ struct Image {
     level_texture::Format format = level_texture::Format::Invalid;
     std::uint64_t hash = 0;
     std::vector<std::uint8_t> bytes{};
+    std::shared_ptr<const Animation> animation{}; // set: a frame is packed in its place
 };
 
 // Cache caps: entry counts, then tight byte totals.
-inline constexpr std::uint32_t maxImages = 2048;
+// The Vulkan GPU descriptor arrays hold 512 images, DX12's 2048. maxImages is
+// this tree's array size; a check that runs against one renderer's rules asks
+// imageLimit().
+inline constexpr std::uint32_t kMaxImagesDx12 = 2048;
+inline constexpr std::uint32_t kMaxImagesVulkan = 512;
+inline constexpr std::uint32_t maxImages = level_rules::kVulkanTree ? kMaxImagesVulkan : kMaxImagesDx12;
+inline std::uint32_t imageLimit() noexcept { return level_rules::vulkan() ? kMaxImagesVulkan : kMaxImagesDx12; }
 inline constexpr std::uint32_t maxGeometries = 4096;
 inline constexpr std::uint32_t maxVertices = 1048576;
 inline constexpr std::uint64_t maxImageBytes = 128ULL << 20;

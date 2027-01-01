@@ -1,6 +1,8 @@
-// R4's sun gradient quad (dxLensFlareRender::Render, bGradient) as plain data.
+// R4's sun gradient and sun disc quads (dxLensFlareRender::Render, bGradient and
+// bSun) as plain data.
 // Std only; the engine and tests/ share it.
 #pragma once
+// R5 DX12 and R5 Vulkan versions combined by Claude Sonnet 5.6 (claude-sonnet-5-6).
 
 #include "level_post_pp.h"
 
@@ -116,4 +118,14 @@ template <class Image> inline LoadCache<Image>& sharedCache() {
     return cache;
 }
 
+
+// The disc (effects_sun): radius is m_Source.fRadius, without the gradient value
+// or fBlend; only alpha carries m_StateBlend.
+inline void buildSource(Quad& quad, const float light[3], const float axisX[3], const float axisY[3],
+    float radius, float distance, const float lightColor[4], bool ignoreColor, float stateBlend) noexcept
+{
+    build(quad, light, axisX, axisY, radius, 1.f, distance, lightColor, stateBlend);
+    for (int c = 0; c < 4; ++c)
+        quad.color[c] = quantize((ignoreColor ? 1.f : lightColor[c]) * (c == 3 ? stateBlend : 1.f));
+}
 } // namespace level_flare

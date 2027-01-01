@@ -2,7 +2,9 @@
 // order, lights wholly outside the view are dropped, and interactive play receives the configured
 // batching budget.
 #pragma once
+// R5 DX12 and R5 Vulkan versions combined by Claude Sonnet 5.6 (claude-sonnet-5-6).
 #include "level_lighting.h"
+#include "level_rules.h"
 #include "pip_dlssg_math.h"
 #include <algorithm>
 #include <cmath>
@@ -235,9 +237,55 @@ size_t orderByRelevance(List& lights, size_t limit, uint32_t omni, const float c
     return boundary;
 }
 
+namespace detail
+{
+// The Vulkan rule: a point light is exactly six shadowed cube faces in export
+// order, and the prefix is the whole lights that fit the limit.
+template<class List>
+bool shadowPrefixCubes(const List& lights, size_t limit, uint32_t omni, uint32_t spot, size_t& keep)
+{
+    size_t prefix = 0;
+    for (size_t i = 0; i < lights.size();)
+    {
+        const auto* first = lights[i];
+        if (!first || !first->flags.bShadow)
+            return false;
+        const bool cube = first->flags.type == omni;
+        if (!cube && first->flags.type != spot)
+            return false;
+        const size_t count = cube ? 6u : 1u;
+        if (lights.size() - i < count)
+            return false;
+        // light::export_to emits +X, -X, +Y, -Y, +Z, -Z consecutively.
+        // Equal ranges remain consecutive through light_Package::sort.
+        if (cube)
+            for (size_t f = 0; f < count; ++f)
+            {
+                const auto* face = lights[i + f];
+                const float sign = (f & 1u) ? -1.f : 1.f;
+                if (!face || !face->flags.bShadow || face->flags.type != omni ||
+                    face->direction.x != (f < 2 ? sign : 0.f) ||
+                    face->direction.y != (f / 2 == 1 ? sign : 0.f) ||
+                    face->direction.z != (f >= 4 ? sign : 0.f) ||
+                    face->range != first->range ||
+                    face->position.x != first->position.x || face->position.y != first->position.y ||
+                    face->position.z != first->position.z || face->color.r != first->color.r ||
+                    face->color.g != first->color.g || face->color.b != first->color.b)
+                    return false;
+            }
+        i += count;
+        if (i <= limit)
+            prefix = i;
+    }
+    keep = prefix;
+    return true;
+}
+} // namespace detail
+
 // Both producers see the same stable range order. Keep a prefix ending
 // between lights, never between faces of one point light. Replay leaves
-// the list intact for the original strict volume-count check.
+// the list intact for the original strict volume-count check. Under the Vulkan
+// rules `batches` is ignored and a partial cube fails.
 template<class List>
 bool shadowPrefix(const List& lights, bool interactive, size_t limit,
     uint32_t omni, uint32_t spot, size_t& keep, size_t batches = 1)
@@ -245,6 +293,8 @@ bool shadowPrefix(const List& lights, bool interactive, size_t limit,
     keep = lights.size();
     if (!interactive || keep <= limit)
         return true;
+    if (level_rules::vulkan())
+        return detail::shadowPrefixCubes(lights, limit, omni, spot, keep);
     Packer packer{limit, batches};
 
     size_t prefix = 0;
@@ -325,7 +375,8 @@ bool appendOverflow(const List& lights, size_t keep, uint32_t omni,
     {
         const bool cube = lights[i]->flags.type == omni;
         append(lights[i], cube ? level_lighting::Kind::Point : level_lighting::Kind::Spot, 0u, cube);
-        i += groupSize(lights, i, omni);
+        // Vulkan cubes are always whole (shadowPrefixCubes).
+        i += level_rules::vulkan() ? (cube ? 6u : 1u) : groupSize(lights, i, omni);
     }
     auto begin = stream.lights.begin() + static_cast<std::ptrdiff_t>(emitted);
     for (auto it = begin; it != stream.lights.end(); ++it)

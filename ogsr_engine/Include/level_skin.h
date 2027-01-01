@@ -1,4 +1,5 @@
 #pragma once
+// R5 DX12 and R5 Vulkan versions combined by Claude Sonnet 5.6 (claude-sonnet-5-6).
 // Portable skinned draw stream. Self-contained (C++ standard
 // library only): no D3D/DXGI/Vulkan/engine types appear here. level_view.h
 // includes this header and appends one level_skin::Stream skin{} at the end
@@ -51,7 +52,9 @@
 // (object,lifetime,model,child) tuple in a view. Per mesh: influences 1..4,
 // missing slots zero, weights finite and summing within 1e-5 of 1, the
 // stored explicit weights in [0,1], the float32-reconstructed residual
-// within [-1/255-1e-5, 1.00001], and every referenced joint index below
+// within [-1/255 - 1e-5, 1.00001] (DX12, whose packer refuses lower ones) or
+// [min(0, 2-influences) - 1e-5, 1.00001] (Vulkan, which draws them as skin.h
+// does), and every referenced joint index below
 // the palette size. Palettes are 1..128 bones for this paired profile,
 // both palette sizes equal and all bone rows finite. A published mesh is
 // immutable: its hash and payload are checked once per mesh object, and each
@@ -104,6 +107,7 @@
 #include <vector>
 
 #include "level_mesh_check.h"
+#include "level_rules.h"
 
 namespace level_skin {
 
@@ -253,11 +257,11 @@ inline bool validVertex(const Vertex& v, uint32_t influences, uint32_t& maxJoint
         if (v.joints[i] != 0u || v.weights[i] != 0.0f)
             return false;
     }
-    // Stored explicit input weights stay in [0,1] and the residual,
-    // reconstructed in float32 by subtracting them sequentially from 1,
-    // stays within the quantization range [-1/255-1e-5, 1.00001]. Nothing
-    // is clamped and nothing is renormalized: a slightly negative residual
-    // is preserved like skin.h, a residual outside that range fails closed.
+    // Stored explicit input weights stay in [0,1]; the residual is
+    // reconstructed in float32 by subtracting them sequentially from 1.
+    // Nothing is renormalized: a negative residual is used as it is, like
+    // skin.h. DX12 allows what quantizing leaves (-1/255); Vulkan allows
+    // everything quantized weights can leave ([-1,1] for 3W, [-2,1] for 4W).
     const uint32_t residual = residualSlot(influences);
     float computed = 1.0f;
     for (uint32_t i = 0; i < influences; ++i) {
@@ -268,7 +272,10 @@ inline bool validVertex(const Vertex& v, uint32_t influences, uint32_t& maxJoint
             return false;
         computed -= w;
     }
-    if (!(computed >= -1.0f / 255.0f - 1e-5f && computed <= 1.00001f))
+    const float lowest = level_rules::vulkan()
+        ? (influences > 2u ? 2.0f - static_cast<float>(influences) : 0.0f) - 1e-5f
+        : -1.0f / 255.0f - 1e-5f;
+    if (!(computed >= lowest && computed <= 1.00001f))
         return false;
     if (!(sum >= 1.0f - 1e-5f && sum <= 1.0f + 1e-5f))
         return false;

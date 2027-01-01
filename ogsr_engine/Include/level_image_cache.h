@@ -1,10 +1,14 @@
 #pragma once
+// R5 DX12 and R5 Vulkan versions combined by Claude Sonnet 5.6 (claude-sonnet-5-6).
 // A bounded cache of shared immutable images that evicts the least recently used image nobody
 // else holds; a weather cycle can name more skies than the bounds. An image a view still
 // holds is never evicted. Std only; tests/test_level_image_cache.cpp.
 #include <cstddef>
 #include <cstdint>
+#include <iterator>
+#include <map>
 #include <memory>
+#include <string>
 #include <unordered_map>
 #include <utility>
 
@@ -154,4 +158,28 @@ bool optionalPair(std::shared_ptr<const Value> (&last)[2], std::shared_ptr<const
     }
     return true;
 }
+// Images looked up by name, failures included, so a missing file is searched for once per level.
+template <class Value> class Lookups
+{
+public:
+    // First use loads and remembers the value; a failure is remembered only when asked.
+    template <class Load> std::shared_ptr<const Value> get(const std::string& name, bool rememberFailure, Load&& load)
+    {
+        if (const auto it = map_.find(name); it != map_.end())
+            return it->second;
+        std::shared_ptr<const Value> value = load();
+        if (value || rememberFailure)
+            map_.emplace(name, value);
+        return value;
+    }
+    // Drops remembered failures so the next lookup retries them.
+    void forgetFailures()
+    {
+        for (auto it = map_.begin(); it != map_.end();)
+            it = it->second ? std::next(it) : map_.erase(it);
+    }
+
+private:
+    std::map<std::string, std::shared_ptr<const Value>> map_;
+};
 } // namespace level_image_cache

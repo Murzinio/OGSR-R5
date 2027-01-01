@@ -1,4 +1,5 @@
 #pragma once
+// R5 DX12 and R5 Vulkan versions combined by Claude Sonnet 5.6 (claude-sonnet-5-6).
 // Portable priority-one normal static forward pass input (-level_fx).
 // Standalone standard C++20 header (C++ standard library + level_catalog.h /
 // level_texture.h / level_wallmark.h only): no D3D/DXGI/Vulkan/engine types
@@ -58,6 +59,7 @@
 
 #include "level_catalog.h"
 #include "level_model_assets.h"
+#include "level_rules.h"
 #include "level_texture.h"
 #include "level_wallmark.h"
 
@@ -189,8 +191,11 @@ inline bool isForwardLayout(const level_geometry::VertexLayout& layout) noexcept
 }
 
 // The shader controls material bindings. FProgressive::Render selects the
-// same normal-geometry slide window for any priority-one shader.
+// same normal-geometry slide window for any priority-one shader. The Vulkan
+// bridge draws LightPlane and SelfLight from plain vertex visuals only.
 inline bool kindAllowsType(Kind kind, uint32_t type) noexcept {
+    if (level_rules::vulkan() && (kind == Kind::LightPlane || kind == Kind::SelfLight))
+        return type == kTypeVertex;
     return (kind == Kind::Vertex || kind == Kind::Water || kind == Kind::LightPlane || kind == Kind::SelfLight) &&
            (type == kTypeVertex || type == kTypeProgressive);
 }
@@ -221,12 +226,13 @@ inline bool layoutForVisual(const level_catalog::Catalog& cat,
 namespace detail {
 
 // The image level_wallmark's range checks are run with: the material's slot 0.
-// A water draw binds its pass base image, which may be another one.
+// A DX12 water draw binds its pass base image, which may be another one; the
+// Vulkan stream already names the slot 0 image.
 inline bool materialImage(const level_catalog::Catalog& cat, const level_texture::Catalog& textures,
                           uint32_t visual, Kind kind, uint32_t image, uint32_t& out) noexcept
 {
     out = image;
-    if (kind != Kind::Water)
+    if (kind != Kind::Water || level_rules::vulkan())
         return true;
     const level_catalog::VisualEntry* entry = cat.findVisual(visual);
     if (!entry || entry->shaderId >= textures.materials.size() ||

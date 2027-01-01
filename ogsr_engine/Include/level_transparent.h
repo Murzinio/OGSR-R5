@@ -1,4 +1,5 @@
 #pragma once
+// R5 DX12 and R5 Vulkan versions combined by Claude Sonnet 5.6 (claude-sonnet-5-6).
 // Transparent stream contracts (level_transparent). Standalone standard
 // C++20 header (C++ standard library + level_catalog.h + level_texture.h +
 // level_model_surface.h + level_shadow_model.h + level_reflection.h +
@@ -17,6 +18,11 @@
 // only on Environment, the reflection cube. Lightmap carries no model
 // payload, normals, base or cube: its level_wallmark::Draw is rederived from
 // the catalogs and its hemiImage/lightImage name texture slots.
+//
+// Vulkan rules (level_rules.h): the HUD draws are the sorted list's tail with
+// state bit 9 (kHudState), checked against hudProjection and never Lightmap,
+// with their own nonincreasing distance2; the priority and hud lists are not
+// read, and classify() accepts only families 1..7 with at most one influence.
 //
 // classify() matches the exact VS and PS names per family, case sensitively,
 // with no prefix fallback, and requires the mesh influence count to equal
@@ -70,11 +76,25 @@
 #include "level_catalog.h"
 #include "level_model_surface.h"
 #include "level_reflection.h"
+#include "level_rules.h"
 #include "level_shadow_model.h"
 #include "level_texture.h"
 #include "level_wallmark.h"
 
 namespace level_transparent {
+
+// Vulkan: Draw::state from the pass's own blend and depth state, never from
+// family or shader pair. The values are D3D11_BLEND's. 0: a combination the
+// validator refuses.
+inline constexpr std::uint32_t passState(bool blend, bool add, std::uint32_t source, std::uint32_t destination,
+    bool depthWrite) noexcept {
+    constexpr std::uint32_t one = 2, sourceAlpha = 5, inverseSourceAlpha = 6;
+    if (!blend || !add)
+        return 0;
+    const std::uint32_t mode = source == sourceAlpha && destination == inverseSourceAlpha ? 1u
+        : source == one && destination == one ? 2u : source == sourceAlpha && destination == one ? 3u : 0u;
+    return mode ? mode | (depthWrite ? 0x100u : 0u) : 0u;
+}
 
 // The numeric values are the transparent family words, so they must never
 // change.
@@ -142,7 +162,14 @@ struct Draw {
     float fadeScale = 0.f;
     float thermalHeat = 0.f, thermalTransparency = 0.f;
     bool inverseFade = false; // model_distort_inv_0, colour only
+    // Vulkan: bits 0-7 blend (1 SRCALPHA/INVSRCALPHA, 2 ONE/ONE, 3 SRCALPHA/ONE), bit 8 depth
+    // write. 0: unset. forward_collimator is 1, models_collimsight 3.
+    std::uint32_t state = 0;
 };
+
+// Vulkan: Draw::state bit 9, drawn under the HUD transform (mapHUDSorted). Sorted list only,
+// after every world entry.
+inline constexpr std::uint32_t kHudState = 0x200u;
 
 // One view's sorted and distort draw lists for one level generation.
 struct Stream {
@@ -191,6 +218,25 @@ inline constexpr bool phaseMayIssue(bool glass, bool sortedFlushed) noexcept { r
 
 // Draw cap per list, per view.
 inline constexpr std::uint32_t kMaxDraws = 4096u;
+
+namespace detail {
+
+// The influence counts the Vulkan rules draw per family.
+inline bool vulkanInfluences(Family family, std::uint32_t influences) noexcept {
+    switch (family) {
+    case Family::Planes:
+    case Family::Collimator:
+    case Family::Environment:
+    case Family::Glass:
+        return influences <= 1u;
+    case Family::Diffuse:
+        return influences == 0u;
+    default:
+        return false;
+    }
+}
+
+} // namespace detail
 
 // Exact-name classification of one VS/PS pairing for a mesh with the given
 // influence count, which must equal the VS suffix digit. Writes out only on
@@ -276,7 +322,13 @@ inline bool classify(std::string_view vs, std::string_view ps, std::uint32_t inf
         {"model_distort4ghost_3", "particle_distort", 3, Family::DistortMask},
         {"model_distort4ghost_4", "particle_distort", 4, Family::DistortMask},
     };
+    const bool vk = level_rules::vulkan();
     for (const auto& entry : kPairs) {
+        // Lightmap and Scope have no skinned pair; the Vulkan rules stop at Scope.
+        if (vk && (entry.family > Family::Scope ||
+                (entry.family != Family::Lightmap && entry.family != Family::Scope &&
+                    !detail::vulkanInfluences(entry.family, entry.influences))))
+            continue;
         if (vs == entry.vs && ps == entry.ps && influences == entry.influences) {
             out = entry.family;
             return true;
@@ -321,6 +373,8 @@ inline bool isDefaultModel(const level_shadow_model::Draw& g) noexcept {
 
 // True when the family accepts this mesh influence count.
 inline bool allowedInfluences(Family family, std::uint32_t influences) noexcept {
+    if (level_rules::vulkan())
+        return vulkanInfluences(family, influences);
     switch (family) {
     case Family::Diffuse:
     case Family::Environment:
@@ -436,11 +490,85 @@ inline bool validateLightmapDraw(const Draw& d, const level_catalog::Catalog& ca
     }
 }
 
+// The Vulkan whole-stream check: one sorted list with its HUD tail, and a glass-only distort list.
+inline bool validateVulkan(const Stream& s, const float* vp, const level_catalog::Catalog& cat,
+                           const level_texture::Catalog& textures, bool inspect, const float* hudProjection) noexcept {
+    try {
+        if (!s.active)
+            return s.generation == 0u && s.affects == 0.f && s.sorted.empty() && s.distort.empty();
+        if (s.generation == 0u || !std::isfinite(s.affects))
+            return false;
+        if (vp == nullptr)
+            return false;
+        for (std::uint32_t i = 0; i < 16u; ++i) {
+            if (!std::isfinite(vp[i]))
+                return false;
+        }
+        if (s.sorted.size() > kMaxDraws || s.distort.size() > kMaxDraws)
+            return false;
+        float previousDistance2 = 0.f;
+        bool inHud = false;
+        for (std::size_t i = 0; i < s.sorted.size(); ++i) {
+            const Draw& d = s.sorted[i];
+            if (d.ordinal >= kMaxDraws)
+                return false;
+            if (i > 0u && d.ordinal <= s.sorted[i - 1u].ordinal)
+                return false;
+            const std::uint32_t family = static_cast<std::uint32_t>(d.family);
+            if (family < static_cast<std::uint32_t>(Family::Planes) ||
+                family > static_cast<std::uint32_t>(Family::Lightmap))
+                return false;
+            if (!std::isfinite(d.lod) || d.lod < 0.f || d.lod > 1.f)
+                return false;
+            if (!std::isfinite(d.distance2) || d.distance2 < 0.f)
+                return false;
+            const bool hud = (d.state & kHudState) != 0u;
+            if (inHud && !hud)
+                return false;
+            // The HUD list is sorted on its own: the order restarts at its first entry.
+            if (i > 0u && hud == inHud && d.distance2 > previousDistance2)
+                return false;
+            previousDistance2 = d.distance2;
+            inHud = hud;
+            if (hud && (hudProjection == nullptr || d.family == Family::Lightmap))
+                return false;
+            if (d.family == Family::Lightmap) {
+                if (!validateLightmapDraw(d, cat, textures))
+                    return false;
+            } else if (!validateModelDraw(d, hud ? hudProjection : vp, inspect)) {
+                return false;
+            }
+        }
+        for (std::size_t i = 0; i < s.distort.size(); ++i) {
+            const Draw& d = s.distort[i];
+            if (d.ordinal >= kMaxDraws)
+                return false;
+            if (i > 0u && d.ordinal <= s.distort[i - 1u].ordinal)
+                return false;
+            if (d.family != Family::Glass || (d.state & kHudState) != 0u)
+                return false;
+            if (!std::isfinite(d.lod) || d.lod < 0.f || d.lod > 1.f)
+                return false;
+            if (d.distance2 != 0.f)
+                return false;
+            if (!validateModelDraw(d, vp, inspect))
+                return false;
+        }
+        return true;
+    } catch (...) {
+        return false;
+    }
+}
+
 } // namespace detail
 
-// Fail-closed whole-stream check; inspect=false keeps the per-draw path O(1).
+// Fail-closed whole-stream check; inspect=false keeps the per-draw path O(1). hudProjection is
+// read by the Vulkan rules only.
 inline bool validate(const Stream& s, const float* vp, const level_catalog::Catalog& cat,
-                     const level_texture::Catalog& textures, bool inspect) noexcept {
+                     const level_texture::Catalog& textures, bool inspect,
+                     const float* hudProjection = nullptr) noexcept {
+    if (level_rules::vulkan())
+        return detail::validateVulkan(s, vp, cat, textures, inspect, hudProjection);
     try {
         if (!s.active)
             return s.generation == 0u && s.affects == 0.f && s.sorted.empty() && s.distort.empty() && s.hud.empty() && s.priority.empty();
