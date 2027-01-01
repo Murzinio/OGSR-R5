@@ -26,11 +26,13 @@ TOKEN = re.compile(r'(?<!\w)(R4ALIGN|R4CAP|R4DRAW|R4CPU|R4GAP|R4SUNGPU|R4SUN|R4C
 UINT = re.compile(r'[0-9]+\Z', re.ASCII)
 
 
+# Raises ValueError with the message when the condition does not hold.
 def require(condition, message):
     if not condition:
         raise ValueError(message)
 
 
+# Parses a uint32 decimal string; raises on bad form or range.
 def uint(value, name):
     require(isinstance(value, str) and UINT.fullmatch(value) is not None, f'invalid {name}')
     result = int(value)
@@ -38,12 +40,14 @@ def uint(value, name):
     return result
 
 
+# Count/mean/p95 summary of frame times (p95 is the ceil-95th value).
 def stats(values):
     ordered = sorted(values)
     return {'count': len(values), 'mean_ms': sum(values) / len(values),
             'p95_ms': ordered[math.ceil(.95 * len(ordered)) - 1]}
 
 
+# Captures the expected gap-pass spans per (frame, view) from R4 records (1538 or 770).
 def gap_capture(records, samples):
     names = ('light_wait_occq', 'scene_part1', 'depth_decision', 'wallmarks',
              'rain', 'sun', 'emissive', 'tail')
@@ -71,6 +75,7 @@ def gap_capture(records, samples):
             for view, spans in values.items()}
 
 
+# Captures sun-pass spans per key, converting ticks to milliseconds by frequency.
 def sun_capture(records, gpu_records, gaps, samples):
     expected = {(s['frame'], s['view'], s['invocation']): s for s in samples}
     gap_by_key = {}
@@ -78,8 +83,10 @@ def sun_capture(records, gpu_records, gaps, samples):
         p = record.split()
         gap_by_key[(int(p[1]), p[2], int(p[3]))] = list(map(int, p[4:]))
     views = {view: {} for view in ('pip', 'main')}
+    # Adds one sun span (ms) under its pass name.
     def add(view, name, ticks, frequency):
         views[view].setdefault(name, []).append(ticks * 1000 / frequency)
+    # Parses a sun tick (< 2**64); raises otherwise.
     def number(value):
         require(UINT.fullmatch(value) is not None and int(value) < 2**64, 'invalid sun tick')
         return int(value)
@@ -143,11 +150,13 @@ def sun_capture(records, gpu_records, gaps, samples):
     return {view: {name: stats(values) for name, values in spans.items()} for view, spans in views.items()}
 
 
+# Captures R4CPU records (1538 detailed or 770 plain) starting from the begin record.
 def cpu_capture(records, first, detailed=False):
     require(len(records) == (1538 if detailed else 770), 'invalid R4CPU record count')
     begin = records[0].split()
     require(len(begin) == 4 and begin[:2] == ['R4CPU', 'begin'], 'invalid R4CPU begin')
     require(uint(begin[2], 'CPU first frame') == first, 'R4CPU first frame mismatch')
+    # Parses a CPU tick (at most 2**63-1); raises otherwise.
     def tick(value):
         require(UINT.fullmatch(value) is not None, 'invalid CPU tick')
         result = int(value)
@@ -276,6 +285,7 @@ def validate_historical(lines, rows, mode, csv_path, draw_offset=64):
         if matches:
             records[matches[0].group()].append(line[matches[0].start():].strip())
     require(records['R4ALIGN'] == [f'R4ALIGN start {frame}'], 'missing, extra or conflicting R4ALIGN')
+    # All regex matches of a pattern over the log lines (historical validation helper).
     def events(pattern):
         return [m for line in lines if (m := re.search(pattern, line))]
     starts_log = events(r'immersion_replay: start (.+) csv=(.+)$')
@@ -352,6 +362,7 @@ def validate_historical(lines, rows, mode, csv_path, draw_offset=64):
             'matched_frame_ms': stats(times[64:320]), 'capture': capture}
 
 
+# The capture records (R4ALIGN/R4CAP/R4DRAW/...) for one segment's frame.
 def _capture_for_segment(lines, segment, mode, draw_offset):
     frame = int(segment[0]['engine_frame'])
     require(frame + 319 < 2**32, 'capture frame out of range')
@@ -414,6 +425,7 @@ def _capture_for_segment(lines, segment, mode, draw_offset):
     return frame, capture
 
 
+# Validates one measured run in the given mode (control/queries/gap/draw/cpu/cpu-detail/sun).
 def _validate_measured(lines, rows, mode, csv_path, draw_offset=64,
                        replay_rows=None, replay_path=None, path_prefix=''):
     require(mode in ('control', 'queries', 'gap', 'draw', 'cpu', 'cpu-detail', 'sun'), 'invalid mode')
@@ -457,6 +469,7 @@ def validate(lines, rows, mode, csv_path, draw_offset=64, **kwargs):
     return validate_historical(lines, rows, mode, csv_path, draw_offset)
 
 
+# Entry point: validates the log and CSV in the selected mode.
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('log', type=Path)

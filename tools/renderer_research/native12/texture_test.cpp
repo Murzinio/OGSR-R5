@@ -159,7 +159,7 @@ int g_samples = 0;
     throw std::runtime_error(op);
 }
 
-void CheckHR(HRESULT hr, const char* op)
+void CheckHR(HRESULT hr, const char* op) // Aborts via Fatal() when the HRESULT has failed.
 {
     if (FAILED(hr))
         Fatal(op, hr);
@@ -189,7 +189,7 @@ struct Context {
     UINT64 fenceNext = 1;
 };
 
-void CreateContext(Context& ctx)
+void CreateContext(Context& ctx) // Creates the shared debug device, queue, fence and event.
 {
     ComPtr<ID3D12Debug> debug;
     CheckHR(D3D12GetDebugInterface(IID_PPV_ARGS(&debug)), "debug-interface");
@@ -233,7 +233,7 @@ struct PatternStorage {
     std::uint32_t rowPitch = 0;
 };
 
-void FillPattern(PatternStorage& mip, std::uint32_t rowBytes, std::uint32_t rows,
+void FillPattern(PatternStorage& mip, std::uint32_t rowBytes, std::uint32_t rows, // Fills one mip with the salted byte pattern (+13 row padding) and folds active bytes into hash.
     std::uint32_t salt, std::uint64_t& hash)
 {
     mip.rowPitch = rowBytes + 13;
@@ -290,7 +290,7 @@ bool BuildCatalogImage(level_texture::Image& image,
     return true;
 }
 
-void RunCatalogEpoch(Context& ctx, r5::native::TextureUpload& reg,
+void RunCatalogEpoch(Context& ctx, r5::native::TextureUpload& reg, // Uploads all 24 formats for one epoch and verifies layout, hashes, tables and stale lookup.
     std::uint32_t epoch, const level_texture::Sampler& sampler)
 {
     EXPECT_HR(reg.begin(ctx.device.Get(), kFormatCount, sampler), S_OK,
@@ -456,7 +456,7 @@ void main() {
 }
 )HLSL";
 
-void RunSamplerFamily(Context& ctx, const level_texture::Sampler& sampler)
+void RunSamplerFamily(Context& ctx, const level_texture::Sampler& sampler) // Samples the linear/sRGB twins at six explicit LODs and compares against the mip means.
 {
     r5::native::TextureUpload reg;
     EXPECT_HR(reg.begin(ctx.device.Get(), 2, sampler), S_OK, "sampler-begin");
@@ -646,7 +646,7 @@ struct DebugStats {
     bool drainFailed = false;
 };
 
-DebugStats DrainInfo(ID3D12InfoQueue* queue)
+DebugStats DrainInfo(ID3D12InfoQueue* queue) // Prints and counts stored validation messages; flags faults and discarded messages.
 {
     DebugStats stats{};
     const UINT64 count = queue->GetNumStoredMessages();
@@ -673,7 +673,7 @@ DebugStats DrainInfo(ID3D12InfoQueue* queue)
     return stats;
 }
 
-int Run(bool wrongBias)
+int Run(bool wrongBias) // Runs both families on one device, then requires a clean device and validation queue.
 {
     // The sampler is the only thing --wrong-bias touches; every expectation
     // below stays keyed to mip bias -0.5.
@@ -709,7 +709,7 @@ int Run(bool wrongBias)
 
 } // namespace
 
-int main(int argc, char** argv)
+int main(int argc, char** argv) // Parses [--wrong-bias]; exit 0 pass, 1 failures, 2 usage/environment.
 {
     bool wrongBias = false;
     for (int i = 1; i < argc; ++i) {

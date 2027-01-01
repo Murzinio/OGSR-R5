@@ -63,6 +63,7 @@ def _number(text):
     return value if math.isfinite(value) else None
 
 
+# Collects [pip_bench] replay-started markers and the fixed_dt from the log; raises when unreadable.
 def _read_log_markers(log_path, log_text):
     started_dt = []
     for line in log_text.splitlines():
@@ -89,6 +90,7 @@ def _read_log_markers(log_path, log_text):
     return started_dt[0], seg_markers
 
 
+# Requires exactly one finish marker before exactly one done marker in the log.
 def _check_log_completion(log_path, csv_path, log_text, n_rows, n_counted):
     finishes = list(_FINISHED_RE.finditer(log_text))
     done = list(_DONE_RE.finditer(log_text))
@@ -239,16 +241,19 @@ def validate_historical(log_path, csv_path):
 class MeasuredSegments(dict):
     """Segment times with explicit notice of unavailable historical claims."""
 
+    # Initialises measured segments from a run, keeping its historical exclusions.
     def __init__(self, values, run):
         super().__init__(values)
         self.run = run
         self.historical_exclusions = tuple(run["historical_exclusions"])
 
 
+# Action names active at one replay row (plus-separated, empties dropped).
 def _actions_at(run, index):
     return [action for action in run["replay_rows"][index]["actions"].split("+") if action]
 
 
+# Validates one measured run's segments against the replay timing rules.
 def _validate_measured(log_path, csv_path, *, allow_historical):
     run = replay_timing.load_run(log_path, csv_path, expected_fixed_dt=0.01,
                                  allow_historical=allow_historical)

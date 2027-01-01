@@ -1,3 +1,4 @@
+// WARP-device validation of the timestamp Collector (queries_warp): issues marker timestamps around real clears on a debug D3D11 WARP device, drains them through the collector and writes the observed frame as JSON for the timing tools.
 #include "timestamp_collector.h"
 #include <chrono>
 #include <d3d11sdklayers.h>
@@ -8,10 +9,12 @@
 #include <vector>
 using namespace timestamp11;
 
+// Throws a runtime_error with the message when the condition does not hold.
 static void require(bool condition, const char *message) {
   if (!condition)
     throw std::runtime_error(message);
 }
+// Records all eight markers, clearing the target 32 times between markers so spans are positive.
 static void marks(Collector &collector, ID3D11DeviceContext *context, ID3D11RenderTargetView *target,
                   Key) {
   for (unsigned i = 0; i < 8; ++i) {
@@ -23,10 +26,12 @@ static void marks(Collector &collector, ID3D11DeviceContext *context, ID3D11Rend
       }
   }
 }
+// Begins one frame and records its markers.
 static void issue(Collector &collector, ID3D11DeviceContext *context, ID3D11RenderTargetView *target, Key key) {
   require(collector.begin(key) == Result::Ready, "begin failed");
   marks(collector, context, target, key);
 }
+// Polls until a whole frame resolves (1 ms sleeps), then returns it.
 static FrameSample drainFrame(Collector &collector, ID3D11DeviceContext *context) {
   context->Flush();
   auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
@@ -40,6 +45,7 @@ static FrameSample drainFrame(Collector &collector, ID3D11DeviceContext *context
   }
   throw std::runtime_error("frame drain timed out");
 }
+// Polls until a single-view sample resolves (1 ms sleeps), then returns it.
 static Sample drain(Collector &collector, ID3D11DeviceContext *context) {
   context->Flush(); // Explicit submission and bounded waiting belong to the harness, not the collector.
   auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
@@ -56,11 +62,13 @@ static Sample drain(Collector &collector, ID3D11DeviceContext *context) {
   }
   throw std::runtime_error("query drain timed out");
 }
+// JSON object text for one frame key.
 static std::string keyJson(Key key) {
   return "{\"frame\":" + std::to_string(key.frame) + ",\"view\":\"" +
          (key.view == View::Main ? "main" : "pip") + "\",\"invocation\":" + std::to_string(key.invocation) +
          "}";
 }
+// Writes the expected/observed frame JSON to path; throws when the file cannot be written.
 static void output(const char *path, const FrameSample &frame, const Key *expected) {
   std::ofstream out(path, std::ios::binary);
   require(bool(out), "cannot open output");
@@ -89,6 +97,7 @@ static void output(const char *path, const FrameSample &frame, const Key *expect
   out << "]}\n";
   out.close(); require(bool(out), "output write failed");
 }
+// Runs the WARP validation and optionally writes the frame JSON (--output path).
 int main(int argc, char **argv) {
   try {
     require(argc == 1 || (argc == 3 && std::string(argv[1]) == "--output"),

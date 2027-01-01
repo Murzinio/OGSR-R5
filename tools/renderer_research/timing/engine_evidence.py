@@ -8,6 +8,7 @@ import yard
 import r5_pairs
 from datetime import datetime
 
+# Summarises a yard or r5_pairs evidence tree into CSV rows for the engine evidence report.
 def summarize(root, kind, output):
     report = yard.analyze(root) if kind == "yard" else r5_pairs.analyze(
         root, True, None if kind == "still" else kind)

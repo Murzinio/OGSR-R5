@@ -8,6 +8,7 @@ import statistics
 import sys
 from pathlib import Path
 
+# Dispatches yard/still evidence summaries to CSV (via engine_evidence.summarize per kind).
 import replay_timing
 
 DECIMAL = re.compile(r'[0-9]+\Z')
@@ -17,11 +18,13 @@ ROW_RE = re.compile(r'R5TIME row ([0-9]+) ([0-9]+) ([0-9]+) ([0-9]+) ([0-9]+) ([
 END_RE = re.compile(r'R5TIME end 256\Z')
 
 
+# Raises ValueError with the message when the condition does not hold.
 def require(condition, message):
     if not condition:
         raise ValueError(message)
 
 
+# Validates exactly 256 finite non-negative samples; returns their summary statistics.
 def stats(values):
     require(len(values) == 256, 'expected 256 samples')
     require(all(type(v) in (int, float) and math.isfinite(v) and v >= 0 for v in values), 'invalid sample')
@@ -32,11 +35,13 @@ def stats(values):
     return out
 
 
+# Parses a canonical unsigned-64 decimal; raises ValueError otherwise.
 def parse_u64(text, what):
     require(bool(text) and DECIMAL.fullmatch(text), f'invalid {what}')
     return int(text)
 
 
+# Analyses one engine log plus CSV into the timeline report; raises ValueError on bad input.
 def analyze(log_path, csv_path):
     log_path, csv_path = Path(log_path), Path(csv_path)
     lines = log_path.read_bytes().decode('utf-8-sig').splitlines()
@@ -135,6 +140,7 @@ def analyze(log_path, csv_path):
     }
 
 
+# Entry point: analyses the log and CSV and prints the timeline report.
 def main(argv=None):
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument('log', type=Path)

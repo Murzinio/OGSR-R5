@@ -13,11 +13,13 @@ import replay_timing
 UINT = re.compile(r'[0-9]+\Z', re.ASCII)
 
 
+# Raises ValueError with the message when the condition does not hold.
 def require(condition, message):
     if not condition:
         raise ValueError(message)
 
 
+# Parses a uint32 decimal string; raises on bad form or range.
 def uint(value, name):
     require(isinstance(value, str) and UINT.fullmatch(value) is not None, f'invalid {name}')
     number = int(value)
@@ -25,6 +27,7 @@ def uint(value, name):
     return number
 
 
+# Validates a legacy log against its bench CSV (historical metrics gated by path kind).
 def validate(log: Path, csv_path: Path) -> list[float]:
     if replay_timing.is_timing_path(csv_path):
         replay_timing.require_historical_metrics()
@@ -67,6 +70,7 @@ def validate(log: Path, csv_path: Path) -> list[float]:
         require(math.isfinite(value) and value > 0, 'invalid frame_ms')
         times.append(value)
 
+    # All regex matches of a pattern over the log lines.
     def events(pattern):
         return [m for line in lines if (m := re.search(pattern, line))]
     patterns = (r'immersion_replay: start (.+) csv=(.+)$',
@@ -96,6 +100,7 @@ def validate(log: Path, csv_path: Path) -> list[float]:
     return times[64:320]
 
 
+# Entry point: validates the legacy log and bench CSV.
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('log', type=Path)

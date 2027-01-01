@@ -28,16 +28,19 @@ def expected_args(arm):
     return (FLAGS[arm] + TAIL).lstrip()
 
 
+# Historical command-line argument tail for an arm (renderer flags, no DLSSG).
 def historical_args(arm):
     return '-nodlssg' + FLAGS[arm] + TAIL
 
 
+# Validates exactly 256 positive finite matched frame times; returns their statistics.
 def stats(values):
     series.require(len(values) == 256 and all(type(x) in (int, float) and math.isfinite(x) and x > 0 for x in values), 'invalid matched frame times')
     ordered = sorted(values)
     return {'mean_ms': statistics.mean(values), **{f'p{p}_ms': ordered[math.ceil(p * len(ordered) / 100) - 1] for p in (50, 95, 99)}}
 
 
+# Analyses one series directory into the overhead report (historical runs via legacy).
 def analyze(directory):
     directory = Path(directory)
     series.require(directory.is_dir(), 'series directory missing')
@@ -134,6 +137,7 @@ def analyze(directory):
     return report
 
 
+# Entry point: analyses the series directory and prints the report.
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('directory', type=Path)

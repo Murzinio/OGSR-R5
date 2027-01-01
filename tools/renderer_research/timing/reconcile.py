@@ -8,34 +8,40 @@ class ValidationError(ValueError):
     """The input cannot be reconciled reliably."""
 
 
+# Fails validation at a path with the message (ValidationError).
 def fail(where, message):
     raise ValidationError(f"{where}: {message}")
 
 
+# Checks a JSON object with exactly the given keys; returns it.
 def obj(value, keys, where):
     if not isinstance(value, dict) or set(value) != set(keys):
         fail(where, f"expected object with exactly {', '.join(keys)}")
     return value
 
 
+# Checks an integer of at least the minimum; returns it.
 def integer(value, where, minimum=0):
     if type(value) is not int or value < minimum:
         fail(where, f"expected integer >= {minimum}")
     return value
 
 
+# Checks a non-empty string; returns it.
 def string(value, where):
     if not isinstance(value, str) or not value.strip():
         fail(where, "expected nonempty string")
     return value
 
 
+# Checks a JSON array; returns it.
 def array(value, where):
     if not isinstance(value, list):
         fail(where, "expected array")
     return value
 
 
+# Checks a frame/view/invocation key object.
 def key(value, where):
     obj(value, ("frame", "view", "invocation"), where)
     integer(value["frame"], where + ".frame")
@@ -45,6 +51,7 @@ def key(value, where):
     return value["frame"], value["view"], value["invocation"]
 
 
+# Checks an id/children schema node recursively.
 def schema(node, where):
     obj(node, ("id", "children"), where)
     string(node["id"], where + ".id")
@@ -57,6 +64,7 @@ def schema(node, where):
         names.add(child["id"])
 
 
+# Checks one observed span against its spec; returns the normalised span.
 def span(spec, observed, view_key, where, parent=None, disabled=False):
     if not isinstance(observed, dict):
         fail(where, "expected span object")
@@ -143,6 +151,7 @@ def reconcile(data):
     return {"frequency_hz": data["frequency_hz"], "views": results}
 
 
+# Entry point: reconciles one JSON input against the schema.
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("input", help="JSON input file")
@@ -158,6 +167,7 @@ def main(argv=None):
     return 0
 
 
+# JSON object pairs hook refusing duplicate keys.
 def _unique_object(pairs):
     result = {}
     for name, value in pairs:

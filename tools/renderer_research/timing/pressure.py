@@ -17,6 +17,7 @@ ORDER = ('0a 01 1a 11 12 14 18 1b 2b 28 24 22 21 2a 32 34 3a 3b 38 31 '
          '41 48 4b 4a 44 42 54 52 5b 51 5a 58').split()
 
 
+# Counts R4DENSITY submissions: exactly 512 records into per-arm totals.
 def counts(lines, first, factor):
     records = [line.split('R4DENSITY ')[-1].split() for line in lines if 'R4DENSITY' in line]
     require(len(records) == 512, 'missing or extra submission counts')
@@ -29,7 +30,9 @@ def counts(lines, first, factor):
     return [totals[i]+totals[i+1] for i in range(0, 512, 2)]
 
 
+# Summarises p95 by arm group (median/low/high) for the pressure report.
 def summarize(runs):
+    # One arm group's p95 median, low and high over non-baseline runs.
     def group(arms):
         values = [r['p95_ms'] for key, r in runs.items() if key[0] != '0' and key[1] in arms]
         return dict(median=statistics.median(values), low=min(values), high=max(values))

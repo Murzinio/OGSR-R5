@@ -15,6 +15,7 @@ import r5_pairs
 import replay_timing
 from series import require
 
+# Audits every run folder's game.log: exactly one start/finish tag per run, with times.
 def audit(root, motion):
     root = Path(root)
     for meta_path in root.glob('*/run.json'):
@@ -31,6 +32,7 @@ def audit(root, motion):
         folder = root / key
         meta = json.loads((folder/'run.json').read_text(encoding='utf-8-sig'))
         lines = (folder/'game.log').read_text(encoding='utf-8-sig',errors='replace').splitlines()
+        # The single timestamped line carrying a tag in this run's log; requires exactly one hit.
         def time_of(tag):
             hits = [line for line in lines if tag in line]
             require(len(hits) == 1, 'missing or duplicated '+tag)
