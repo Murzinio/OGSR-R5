@@ -2856,6 +2856,8 @@ private:
         frame.displayRoute = displayRoute();
         frame.mainAces = main.gradeMainAces;
         frame.depthOfField = !postDofSkipReason(*view);
+        frame.manowar = view->deferred && view->postShafts.decision == level_post_shafts::Decision::manowar &&
+            !shaftsOmitted();
         if (!level_post_store::storeHub(storeSwitches(), frame))
             return S_OK;
         if (!main.color)
@@ -3790,9 +3792,12 @@ private:
             look.gradeExposure = level_post_bloom::displayCurveExposure(grade);
             look.gradeSaturation = grade.saturation;
         }
+        // The mask reads the stored display image when it was made from these same grade values.
+        const bool stored = storeSwitches().manowar && main.storedHub && main.gradeMainAces &&
+            *main.storedHub == displayLook(grade, main.gradeExposureScale);
         ID3D12Resource* term = nullptr;
         HRESULT hr = manowar_.record(device, list, slotIndex, main.light, main.color.Get(),
-            {view.width, view.height}, inputs, look, term);
+            {view.width, view.height}, inputs, look, term, stored ? main.displayStore.Get() : nullptr);
         if (FAILED(hr))
             return hr;
         list->OMSetRenderTargets(0, nullptr, FALSE, nullptr);

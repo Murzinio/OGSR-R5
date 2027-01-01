@@ -31,10 +31,13 @@ public:
     };
 
     // scene (linear FP16) and LightTargets' position plane in render target state, as the OGSE mask
-    // takes them. term is left in render target state.
+    // takes them. term is left in render target state. stored, when given, is the scene's display image
+    // under look (level_post_store.h), resting in pixel shader resource state; the mask reads it in
+    // the scene's place and the scene is not touched.
     HRESULT record(ID3D12Device* device, ID3D12GraphicsCommandList* list, std::size_t slot,
         const LightTargets& light, ID3D12Resource* scene, level_post_shafts::Extent render,
-        const level_post_shafts::Inputs& inputs, const Look& look, ID3D12Resource*& term)
+        const level_post_shafts::Inputs& inputs, const Look& look, ID3D12Resource*& term,
+        ID3D12Resource* stored = nullptr)
     {
         constexpr auto plane = LightTargets::Plane::Position;
         auto* const position = light.texture(plane);
@@ -48,13 +51,20 @@ public:
             positionDesc.Format != kFormat || sceneDesc.Width != render.width ||
             sceneDesc.Height != render.height || sceneDesc.Format != kFormat)
             return E_INVALIDARG;
+        if (stored)
+        {
+            const auto storedDesc = stored->GetDesc();
+            if (!look.mainAces || storedDesc.Width != render.width || storedDesc.Height != render.height ||
+                storedDesc.Format != kFormat)
+                return E_INVALIDARG;
+        }
 
         const HRESULT hr = prepare(device, slot, display, render);
         if (FAILED(hr))
             return hr;
         // These descriptors belong to the retired frame slot, like the render targets.
         device->CreateShaderResourceView(position, nullptr, cpuSrv(slot, kPositionSrv));
-        device->CreateShaderResourceView(scene, nullptr, cpuSrv(slot, kPositionSrv + 1));
+        device->CreateShaderResourceView(stored ? stored : scene, nullptr, cpuSrv(slot, kPositionSrv + 1));
 
         const auto& blur = inputs.blur;
         const auto& manowar = inputs.manowar;
@@ -78,11 +88,13 @@ public:
         D3D12_RESOURCE_BARRIER inputBarriers[] = {
             transition(position, D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE),
             transition(scene, D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE)};
-        list->ResourceBarrier(2, inputBarriers);
-        draw(list, slot, kMask, display, pipeline_.mask.Get(), nullptr, gpuSrv(slot, kPositionSrv), constants);
+        const UINT barrierCount = stored ? 1u : 2u;
+        list->ResourceBarrier(barrierCount, inputBarriers);
+        draw(list, slot, kMask, display, stored ? pipeline_.maskStored.Get() : pipeline_.mask.Get(), nullptr,
+            gpuSrv(slot, kPositionSrv), constants);
         for (auto& barrier : inputBarriers)
             std::swap(barrier.Transition.StateBefore, barrier.Transition.StateAfter);
-        list->ResourceBarrier(2, inputBarriers);
+        list->ResourceBarrier(barrierCount, inputBarriers);
 
         draw(list, slot, kSmoothed, display, pipeline_.blur.Get(), targets_[slot][kMask].Get(),
             gpuSrv(slot, kMask), constants);
@@ -152,13 +164,18 @@ public:
         using Microsoft::WRL::ComPtr;
         constexpr auto& shader = level_post_manowar_shader::source;
         constexpr UINT flags = D3DCOMPILE_ENABLE_STRICTNESS | D3DCOMPILE_OPTIMIZATION_LEVEL3;
-        ComPtr<ID3DBlob> vs, mask, blur, generate, term, rootBlob;
+        ComPtr<ID3DBlob> vs, mask, maskStored, blur, generate, term, rootBlob;
         HRESULT hr = r5_shader::compile(shader, sizeof(shader) - 1, "level_post_manowar_shader.h",
             nullptr, nullptr, "VSMain", "vs_5_0", flags, 0, &vs, nullptr);
         if (FAILED(hr))
             return hr;
         hr = r5_shader::compile(shader, sizeof(shader) - 1, "level_post_manowar_shader.h",
             nullptr, nullptr, "PSMask", "ps_5_0", flags, 0, &mask, nullptr);
+        if (FAILED(hr))
+            return hr;
+        const D3D_SHADER_MACRO sceneDisplay[]{{"R5_SCENE_DISPLAY", "1"}, {nullptr, nullptr}};
+        hr = r5_shader::compile(shader, sizeof(shader) - 1, "level_post_manowar_shader.h",
+            sceneDisplay, nullptr, "PSMask", "ps_5_0", flags, 0, &maskStored, nullptr);
         if (FAILED(hr))
             return hr;
         hr = r5_shader::compile(shader, sizeof(shader) - 1, "level_post_manowar_shader.h",
@@ -226,6 +243,7 @@ public:
         pso.RTVFormats[0] = kFormat;
         pso.SampleDesc.Count = 1;
         const std::pair<ID3DBlob*, ComPtr<ID3D12PipelineState>*> stages[] = {{mask.Get(), &pipeline.mask},
+            {maskStored.Get(), &pipeline.maskStored},
             {blur.Get(), &pipeline.blur}, {generate.Get(), &pipeline.generate}, {term.Get(), &pipeline.term}};
         for (const auto& [ps, target] : stages)
         {
@@ -271,7 +289,7 @@ private:
     struct Pipeline
     {
         Microsoft::WRL::ComPtr<ID3D12RootSignature> root;
-        Microsoft::WRL::ComPtr<ID3D12PipelineState> mask, blur, generate, term;
+        Microsoft::WRL::ComPtr<ID3D12PipelineState> mask, maskStored, blur, generate, term;
         Microsoft::WRL::ComPtr<ID3D12DescriptorHeap> rtvs, srvs;
         UINT rtvStride = 0, srvStride = 0;
     };

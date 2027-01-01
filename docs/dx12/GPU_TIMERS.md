@@ -112,6 +112,7 @@ R5 DX12 native keeps a linear FP16 colour hub, and the passes after the temporal
 |---|---|---|
 | `-r5_no_stored_grade` | The grade's pixel and nine CAS taps, and the bloom map, read the stored image | `post_grade`, `post_bloom`, `post_display` |
 | `-r5_no_stored_temporal` | A pre-pass inside `post_temporal` stores the display image of the current scene and the resolve reads its 3x3 from it, in frames with a history | `post_temporal` |
+| `-r5_no_stored_manowar` | The `ss_manowar` mask and its nine CAS taps read the stored image | `post_shafts`, `post_display` |
 
 Frames without R4's ACES on the native display route, and frames with depth of field (which rewrites the hub before the grade), take the old path. One FP16 target per frame slot is added (28.1 MiB each at 2560x1440, three slots).
 
