@@ -340,6 +340,7 @@ void CHW::CreateDevice(HWND m_hWnd)
 
     const bool noLegacyWanted = r5_audit::noLegacyRequested();
     const bool nativeOnlyWanted = r5_audit::nativeOnlyRequested();
+    r5_timing::setCpuZones(usingR5() && usingNative());
     if (nativeOnlyWanted)
     {
         const bool strictOk = usingR5() && usingNative() && r5::liveStaticMode() &&
@@ -1234,8 +1235,8 @@ void CHW::PresentSwapChain(u32 syncInterval, u32 flags)
         R_CHK(m_pSwapChain->QueryInterface(IID_PPV_ARGS(&chain)));
         const HRESULT result = level_ui_bridge::present(chain, syncInterval, flags);
         // The frame CSV keeps only a presented frame, stamped here before any logging or callback.
-        r5_timing::csvPresent(
-            Device.dwFrame, SUCCEEDED(result) && g_pGameLevel && g_pGameLevel->bReady, Device.dwTimeGlobal);
+        r5_timing::csvPresent(Device.dwFrame, SUCCEEDED(result) && g_pGameLevel && g_pGameLevel->bReady,
+            Device.dwTimeGlobal, r5::takePresentTicks());
         chain->Release();
         if (FAILED(result))
         {
@@ -1301,8 +1302,9 @@ void CHW::PresentSwapChain(u32 syncInterval, u32 flags)
     {
         r5_audit::PresentScope presenting;
         const HRESULT shown = m_pSwapChain->Present(syncInterval, flags);
-        r5_timing::csvPresent(
-            Device.dwFrame, SUCCEEDED(shown) && g_pGameLevel && g_pGameLevel->bReady, Device.dwTimeGlobal);
+        const long long presentedAt = r5_timing::csvOn() ? r5_timing::ticks() : 0;
+        r5_timing::csvPresent(Device.dwFrame, SUCCEEDED(shown) && g_pGameLevel && g_pGameLevel->bReady,
+            Device.dwTimeGlobal, presentedAt);
         CHK_DX(shown);
         OnPresent();
     }

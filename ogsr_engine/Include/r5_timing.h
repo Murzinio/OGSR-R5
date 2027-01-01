@@ -37,8 +37,8 @@ enum class Kind
 };
 
 // Inclusive time of one scope. Scopes of 5 ms or more are logged on their own line.
-// In the Tracy build a connected profiler also gets each span as a CPU zone of the same name, so
-// spans of one thread have to end in the reverse order of their start.
+// In the Tracy build, with native R5 DX12 selected, a connected profiler also gets each span as a CPU
+// zone of the same name, so spans of one thread have to end in the reverse order of their start.
 class Span
 {
 public:
@@ -99,9 +99,13 @@ bool csvOn() noexcept;
 // Adds to a count or a CPU part of the running frame. view: 0 main, 1 scope.
 void csvCount(unsigned view, r5_csv::Count item, unsigned long long value) noexcept;
 void csvCpu(unsigned view, r5_csv::Cpu part, double ms) noexcept;
-// Right after Present returns, which stamps the row. kept: a level is loaded and the present
-// succeeded; otherwise the frame's values are dropped. timeGlobal: the engine clock of the frame in ms.
-void csvPresent(unsigned deviceFrame, bool kept, unsigned timeGlobal) noexcept;
+// After a present. kept: a level is loaded and the present succeeded; otherwise the frame's values
+// are dropped. timeGlobal: the engine clock of the frame in ms. presented: ticks() taken right after
+// Present returned, which stamps the row; 0 takes the time of this call.
+void csvPresent(unsigned deviceFrame, bool kept, unsigned timeGlobal, long long presented) noexcept;
+// The Tracy build turns spans into CPU zones only while native R5 DX12 is selected, so R4's and
+// Vulkan's captures stay as they were.
+void setCpuZones(bool on) noexcept;
 // GPU values of an earlier frame.
 void csvGpu(const r5_gpu::Result& result) noexcept;
 // After a level is unloaded and the GPU is idle: writes the rows to $logs$ and forgets them.

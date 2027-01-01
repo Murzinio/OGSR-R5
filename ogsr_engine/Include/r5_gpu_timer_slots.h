@@ -51,6 +51,14 @@ struct Result
     bool viewUsed[kViews]{};
 };
 
+// What was true when a frame's lists went to the queue.
+struct Submit
+{
+    std::int64_t cpuTime{}; // the profiler's clock
+    std::uint64_t connection{}; // which profiler connection
+    bool connected{};
+};
+
 // Records the order of one frame's timestamps. Queries are numbered within the whole heap.
 class Slot
 {
@@ -67,6 +75,16 @@ public:
         view_ = 0;
         frame_ = 0;
         current_ = {Pass::rest, 0, kNoBatch};
+        submit_ = {};
+    }
+    // The frame's lists are about to run.
+    void executing(const Submit& submit) noexcept { submit_ = submit; }
+    const Submit& submitted() const noexcept { return submit_; }
+    // A profiler may get this frame only if it was already connected when the frame ran. A frame
+    // from before the capture, or from an earlier connection, is not sent.
+    bool sameCapture(bool connected, std::uint64_t connection) const noexcept
+    {
+        return connected && submit_.connected && submit_.connection == connection;
     }
     void setFrame(std::uint32_t frame) noexcept { frame_ = frame; }
     // From here on the recording is another view's, the gaps between its passes included. Returns the
@@ -219,6 +237,7 @@ private:
         return static_cast<int>(base_ + used_++);
     }
 
+    Submit submit_{};
     std::array<Mark, kQueriesPerSlot> marks_{};
     std::array<Mark, kDepth> stack_{};
     Mark current_{Pass::rest, 0, kNoBatch};
@@ -226,4 +245,22 @@ private:
     std::uint32_t frame_ = 0;
     bool open_ = false, pending_ = false, overflowed_ = false;
 };
+
+// For every fenced use of a native frame slot, live or not: first `retire(index)` reads what the
+// slot still holds, so frames retire in the order they ran. Only a live frame then starts a new
+// recording; returns it, else null.
+template <class Retire>
+Slot* acquire(Slot (&slots)[kSlots], unsigned index, bool live, std::uint32_t frame, Retire&& retire)
+{
+    if (index >= kSlots)
+        return nullptr;
+    Slot& slot = slots[index];
+    if (slot.pending())
+        retire(index);
+    if (!live)
+        return nullptr;
+    slot.open(index);
+    slot.setFrame(frame);
+    return &slot;
+}
 } // namespace r5_gpu

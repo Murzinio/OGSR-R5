@@ -99,6 +99,7 @@ struct State
     native::LevelDiagnostic levelDraw;
     native::LevelLive levelLive;
     native::GpuTimers timers; // -r5_gpu_timers only; made at the first timed frame
+    long long presentTicks = 0; // when the last Present returned, until takePresentTicks
     bool timersFailed = false;
     unsigned long long timerOverflows = 0;
     std::unique_ptr<native::LevelLive> prepared; // pipelines only, never recorded (lead 480)
@@ -188,7 +189,13 @@ void openTimers(unsigned slot, ID3D12GraphicsCommandList* list)
         if (g.timersFailed)
             return;
     }
-    g.timers.open(slot, r5_timing::state().frame, list);
+    g.timers.acquire(slot, true, r5_timing::state().frame, list);
+}
+
+// A native frame without a live view: the slot's last frame is still read now, in order.
+void retireTimers(unsigned slot, ID3D12GraphicsCommandList* list)
+{
+    g.timers.acquire(slot, false, 0, list);
 }
 
 #if defined(OGSR_PRIVATE_FAULT)
@@ -1118,6 +1125,11 @@ void liveRejectInfo(const char** guard, int* ordinal, long* hr)
         *hr = static_cast<long>(g.levelLive.brokenHr());
 }
 
+long long takePresentTicks() noexcept
+{
+    return std::exchange(g.presentTicks, 0);
+}
+
 bool takeLivePresent(LevelLivePresent& out)
 {
     return g.levelLive.takePresent(out);
@@ -1497,7 +1509,7 @@ HRESULT present(IDXGISwapChain3* swapchain, unsigned syncInterval,
     {
         // A live frame's pass timers start as the first command of its first list.
         presentStep = "g.native.begin", hr = g.native.begin(g.fence.Get(), g.fenceEvent,
-            &nativeList, &nativeSlot, &nativeSerial, useLive ? &openTimers : nullptr);
+            &nativeList, &nativeSlot, &nativeSerial, useLive ? &openTimers : &retireTimers);
         if (FAILED(hr))
             return hr;
         presentStep = "g.levelDraw.collect", hr = g.levelDraw.collect(g.fence->GetCompletedValue());
@@ -1919,6 +1931,7 @@ HRESULT present(IDXGISwapChain3* swapchain, unsigned syncInterval,
 
     // One Execute for every open list; one shared signal covers all of
     // them on the monotonic fence timeline.
+    g.timers.executing(); // the Tracy build stamps the submit
     {
     ZoneScopedN("execute_lists");
     if (useNative)
@@ -2083,6 +2096,9 @@ HRESULT present(IDXGISwapChain3* swapchain, unsigned syncInterval,
         r5_audit::PresentScope presenting;
         r5_timing::Span span("swapchain", nullptr, r5_timing::Kind::Phase);
         presentStep = "swapchain->Present", hr = swapchain->Present(syncInterval, presentFlags);
+        // For the frame CSV, before the span and any lock.
+        if (r5_timing::csvOn())
+            g.presentTicks = r5_timing::ticks();
     }
     R5_FAULT("present", hr, DXGI_ERROR_INVALID_CALL);
     if (SUCCEEDED(hr) && useLive)

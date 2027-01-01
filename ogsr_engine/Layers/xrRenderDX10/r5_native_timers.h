@@ -104,19 +104,22 @@ public:
         readback_.Reset();
         heap_.Reset();
         device_.Reset();
+#ifdef TRACY_ENABLE
+        // A later device has its own clock: it announces a context of its own.
+        tracy_gpu::context = 255;
+#endif
     }
 
-    // Starts the frame of `slot`, whose fence has passed: its last values go to the sink first.
-    // Writes the first timestamp.
-    void open(unsigned index, std::uint32_t frame, ID3D12GraphicsCommandList* list)
+    // Every fenced acquisition of a native slot: its last values go to the sink first. A live
+    // frame then starts a measurement and gets its first timestamp.
+    void acquire(unsigned index, bool live, std::uint32_t frame, ID3D12GraphicsCommandList* list)
     {
         abandon();
-        if (!ready() || index >= r5_gpu::kSlots)
+        if (!ready())
             return;
-        collect(index);
-        current_ = &slots_[index];
-        current_->open(index);
-        current_->setFrame(frame);
+        current_ = r5_gpu::acquire(slots_, index, live, frame, [this](unsigned i) { collect(i); });
+        if (!current_)
+            return;
         mark(list, current_->start());
         activeTimers = this;
     }
@@ -152,15 +155,21 @@ public:
         if (activeTimers == this)
             activeTimers = nullptr;
     }
+    // Right before ExecuteCommandLists takes the frame's lists.
+    void executing() noexcept
+    {
+#ifdef TRACY_ENABLE
+        if (current_)
+            current_->executing({tracy::Profiler::GetTime(), tracy::GetProfiler().ConnectionId(),
+                tracy::GetProfiler().IsConnected()});
+#endif
+    }
     // The frame's lists were submitted and their fence was signalled.
     void publish() noexcept
     {
         if (!current_)
             return;
         current_->publish();
-#ifdef TRACY_ENABLE
-        submitTime_[current_ - slots_] = tracy::Profiler::GetTime();
-#endif
         current_ = nullptr;
     }
     // The frame never ran; nothing of it is read. Does nothing after publish().
@@ -214,7 +223,7 @@ private:
             sink_(result);
 #ifdef TRACY_ENABLE
         if (result.state == r5_gpu::State::ok)
-            tracy_gpu::emitFrame(slot, mapped_ + slot.base(), submitTime_[index]);
+            tracy_gpu::emitFrame(slot, mapped_ + slot.base());
 #endif
     }
 
@@ -226,9 +235,6 @@ private:
     Sink sink_ = nullptr;
     r5_gpu::Slot slots_[r5_gpu::kSlots];
     r5_gpu::Slot* current_ = nullptr;
-#ifdef TRACY_ENABLE
-    std::int64_t submitTime_[r5_gpu::kSlots]{};
-#endif
 };
 
 // The GPU time of what is recorded on `list` while this lives belongs to `pass`.

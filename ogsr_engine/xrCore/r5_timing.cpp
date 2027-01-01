@@ -38,6 +38,7 @@ long long firstPlay = 0;
 std::atomic<unsigned> currentFrame{0};
 std::atomic<unsigned> mainThread{0};
 std::atomic<int> playState{0};
+[[maybe_unused]] std::atomic<bool> cpuZones{false};
 std::atomic<unsigned> shaderHits{0};
 std::atomic<unsigned> shaderMisses{0};
 std::atomic<unsigned> shaderMissesInPlay{0};
@@ -160,6 +161,8 @@ void log(const char* text) noexcept { Msg("%s", text); }
 
 void loadingScreenStopped(unsigned deviceFrame) noexcept { Msg("R5FRAME loading_screen=0 present=%u", deviceFrame); }
 
+void setCpuZones(bool on) noexcept { cpuZones.store(on, std::memory_order_relaxed); }
+
 void setVideoMemory(VideoMemory read) noexcept { videoMemory.store(read, std::memory_order_relaxed); }
 
 long long ticks() noexcept { return now(); }
@@ -257,12 +260,12 @@ void countShader(bool found) noexcept
         ++shaderMissesInPlay;
 }
 
-void csvPresent(unsigned deviceFrame, bool kept, unsigned timeGlobal) noexcept
+void csvPresent(unsigned deviceFrame, bool kept, unsigned timeGlobal, long long presented) noexcept
 {
     if (!csvOn())
         return;
     // The clock of QueryPerformanceCounter, so a script can match its own marks to the rows.
-    const double presentMs = msSince(0, now());
+    const double presentMs = msSince(0, presented ? presented : now());
     bool announce = false, full = false;
     {
         std::scoped_lock guard(csvLock);
@@ -355,7 +358,7 @@ Span::Span(const char* category, const char* detail, Kind kind) noexcept
     if (kind_ == Kind::Cause)
         ++causeDepth;
 #ifdef TRACY_ENABLE
-    if (TracyCIsConnected)
+    if (cpuZones.load(std::memory_order_relaxed) && TracyCIsConnected)
     {
         const auto source = ___tracy_alloc_srcloc_name(
             0, __FILE__, sizeof(__FILE__) - 1, "Span", 4, category_, std::strlen(category_), 0);

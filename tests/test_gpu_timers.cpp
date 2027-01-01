@@ -257,3 +257,66 @@ TEST(GpuTimers, RunsCutNestedPassesAndKeepViewsAndBatchesApart)
         CHECK_EQ(runs[i].end, expected[i].end);
     }
 }
+
+TEST(GpuTimers, ASlotReusedWithoutALiveViewIsReadInOrder)
+{
+    auto slots = std::make_unique<Slot[]>(kSlots);
+    auto& array = *reinterpret_cast<Slot(*)[kSlots]>(slots.get());
+    std::vector<std::uint32_t> read;
+    const auto retire = [&](unsigned index) {
+        Result result;
+        const std::uint64_t ticks[2] = {1000, 2000};
+        if (array[index].collect(ticks, kHz, result))
+            read.push_back(result.frame);
+    };
+    // One native frame per serial, as the ring hands out its slots.
+    const auto frame = [&](std::uint32_t serial, bool live) {
+        Slot* slot = acquire(array, serial % kSlots, live, serial, retire);
+        CHECK_EQ(slot != nullptr, live);
+        if (!slot)
+            return;
+        slot->start();
+        slot->finish();
+        slot->publish();
+    };
+    frame(0, true);
+    frame(1, true);
+    frame(2, true);
+    frame(3, false); // frame 0's slot, no live view
+    CHECK_EQ(read.size(), std::size_t{1});
+    CHECK(!array[0].pending());
+    frame(4, true);
+    frame(5, false);
+    frame(6, true);
+    const std::vector<std::uint32_t> expected{0, 1, 2};
+    CHECK_EQ(read.size(), std::size_t{3});
+    for (std::size_t i = 0; i < std::min(read.size(), expected.size()); ++i)
+        CHECK_EQ(read[i], expected[i]);
+    frame(7, true); // frame 4 is read when its slot comes round again
+    CHECK_EQ(read.size(), std::size_t{4});
+    CHECK_EQ(read.back(), 4u);
+}
+
+TEST(GpuTimers, OnlyFramesOfTheLiveCaptureGoToAProfiler)
+{
+    auto slot = std::make_unique<Slot>();
+    const auto ran = [&](bool connected, std::uint64_t connection) {
+        slot->open(0);
+        slot->start();
+        slot->executing({123, connection, connected});
+        slot->finish();
+        slot->publish();
+    };
+    // Submitted before anybody connected, read after: not this capture's.
+    ran(false, 0);
+    CHECK(!slot->sameCapture(true, 1));
+    // Submitted and read within one connection.
+    ran(true, 1);
+    CHECK(slot->sameCapture(true, 1));
+    CHECK_EQ(slot->submitted().cpuTime, 123);
+    CHECK(!slot->sameCapture(false, 1)); // disconnected by now
+    CHECK(!slot->sameCapture(true, 2)); // a second connection
+    // A new recording forgets the old stamp.
+    slot->open(0);
+    CHECK(!slot->sameCapture(true, 1));
+}

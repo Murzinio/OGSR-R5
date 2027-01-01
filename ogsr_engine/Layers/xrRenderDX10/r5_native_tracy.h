@@ -101,10 +101,12 @@ inline void time(std::uint16_t query, UINT64 ticks)
 }
 
 // `slot` has just been read; `ticks` is its block of timestamps.
-inline void emitFrame(const r5_gpu::Slot& slot, const UINT64* ticks, std::int64_t submitTime)
+inline void emitFrame(const r5_gpu::Slot& slot, const UINT64* ticks)
 {
-    if (context == 255 || !tracy::GetProfiler().IsConnected() || slot.used() < 2)
+    auto& profiler = tracy::GetProfiler();
+    if (context == 255 || slot.used() < 2 || !slot.sameCapture(profiler.IsConnected(), profiler.ConnectionId()))
         return;
+    const std::int64_t submitTime = slot.submitted().cpuTime;
     const std::uint16_t frame = zoneBegin("frame", submitTime);
     time(frame, ticks[0]);
     slot.forEachRun([&](r5_gpu::Pass pass, unsigned view, unsigned, unsigned first, unsigned end) {
