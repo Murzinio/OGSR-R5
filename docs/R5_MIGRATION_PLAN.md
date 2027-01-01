@@ -61,7 +61,7 @@ If one track finishes first, it does not start its next phase (DX12 N9, Vulkan N
 | 3. Remove the unrelated features | Done and pushed: `r5-strip` `0cdcf05db`, `vulkan-native` `569bde42c`, `dx12-n7-interactive` `ab56bf99b` (pushed by commit ID, verified by ls-remote). Known limit on both: OGSR's own 3D scopes have no native colour drawing |
 | 4. Re-test each renderer | Dropped as a separate step by the owner. A short check per renderer replaces it after step 3 and after the OGSR update: build, CPU tests, one Cordon run against R4, reload, Options, clean exit. The replay routes and HDR preparation are kept for after the migration; new references at 1920x1080 and the DX12 HDR check move to the first full test after the migration |
 | 5. Update to current OGSR | Done and pushed by the Tech Lead on 31 December. Pins: `r5-strip` `20724de0f`, `dx12-n7-interactive` `a91eec107`, `vulkan-native` `eafde91ab`, all on OGSR `49d57a775` (remote tips verified by ls-remote). Builds and CPU suites pass (6/6 common, 1279/1279 DX12, 1519/1519 Vulkan); the short Cordon check passed per renderer (matched view and R4 runs, one reload and one Options change, clean exit). The three review findings — LOD join on both branches, Vulkan shadow bounds, Vulkan UI alpha — are corrected. Limitations: mean frame difference to R4 0.025-0.05 of 255, no claim of identical output; native 3DSS colour not drawn on either renderer |
-| 6b. Document the code | All five engine comment batches pushed. Batch 5 passed cumulative comment-only, exact blob, identity and credit checks. Remaining tests and live-tool coverage, independent review and final validation still need closure. |
+| 6b. Document the code | Engine, tests and tools comment batches completed locally on both step5 branches; one requested Opus review completed and all findings corrected locally. Some files held from batches. Final publication and credits on main pending; no signoff claimed. |
 | 6c. Clean up the existing documentation | Replacements and evidence transfer underway on the common documentation branch. The branch handoffs and contributor pointers are prepared for publication. Original removal and signoff await verification. |
 | 7. Move the project setup | Not started |
 | 8. Close the old location | Not started |
@@ -146,7 +146,7 @@ State: tags pushed, bundle restored and verified, uncommitted work saved, eviden
 - Fork `OGSR/OGSR-Engine` as `OGSR-R5`.
 - Push both renderer branches and their tags unchanged.
 - **Set the default repository for `gh` in every checkout.** In a fork, pull requests target the parent by default, so an agent could open one on the original OGSR by mistake.
-- Enable issues and Actions, which GitHub turns off in forks. The initial CI hold lasted until the step 3 builds were ready.
+- Enable issues and Actions, which GitHub turns off in forks. The initial CI hold lasted until the step 3 builds were ready (superseded: GitHub Actions is now fully on for both renderer branches).
 - A fork of a public repository is public from the start. Rehearse locally, not there.
 
 State: done — [https://github.com/Murzinio/OGSR-R5](https://github.com/Murzinio/OGSR-R5), both branches pushed unchanged at creation. Issues and Actions are enabled. See progress row 2.
@@ -218,7 +218,7 @@ A separate change after the removal, so a regression can be traced to either the
 
 Splitting very large files such as `r5_native_live.h` (about 11,000 lines) is separate work with its own tests and is not part of this step.
 
-State: the Tech Lead approved COMMENT-STYLE.md and the fail-closed check-comments.py. The five engine batches are published at DX12 `744033b953fa9f7814867f3503378d6342826d47` and Vulkan `a7d19c6ea3d3755630640a9de61cbc7b7cfc0ec8`. Keep original bylines in the contributor record. Validate each remaining test or live tool on its actual baseline and complete the separate independent review before closing 6b. Comments still leave directives, literals and shader bytes intact.
+State: the Tech Lead approved COMMENT-STYLE.md and the fail-closed check-comments.py. The five engine batches are published at DX12 `744033b953fa9f7814867f3503378d6342826d47` and Vulkan `a7d19c6ea3d3755630640a9de61cbc7b7cfc0ec8`. Tests and tools comment batches are completed locally on both step5 branches. One requested Opus review of the integrated comments was completed and all findings were corrected locally on both branches. Some files were held from the batches. Keep original bylines in the contributor record. Final publication and the credits page on main remain pending; no signoff is claimed. Comments still leave directives, literals and shader bytes intact.
 
 ### 6c. Clean up the existing documentation
 
