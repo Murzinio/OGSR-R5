@@ -89,6 +89,9 @@ public:
     // immediate context, between the camera walk and the view's flush.
     visdigest::Graph vis_shadow;
     visdigest::Walk vis_walk;
+    // Frame CSV only: build_subspace times its walk over the static geometry.
+    bool time_static_walk{};
+    double static_walk_ms{};
     // Shadow walks: this walk traversed portals, and the object now handed to
     // renderable_Render is in a sector that traversal reached.
     bool walk_traversed{};

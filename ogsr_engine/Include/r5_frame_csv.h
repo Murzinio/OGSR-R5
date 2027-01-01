@@ -33,7 +33,10 @@ namespace r5_csv
     X(submit_rigid_check) \
     X(submit_model_scan) \
     X(submit_copy) \
-    X(submit_view_checks)
+    X(submit_view_checks) \
+    X(lamp_build) \
+    X(lamp_static) \
+    X(lamp_collect)
 
 // Counts per view.
 #define R5_CSV_COUNTS(X) \
