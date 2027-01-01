@@ -298,7 +298,7 @@ Approved by the owner on 1 January 2027.
 
 ## Notes for Vulkan
 
-Each DX12 result gets a row here in the same commit, also when the idea failed. There are three cases:
+Each DX12 result gets a row in the list of fixes below, also when the idea failed. There are three cases:
 
 - **DX12 only** (files `Layers/xrRenderDX10/r5_*`): no Vulkan work.
 - **Shared code, structures unchanged:** Vulkan must still build, pass the unit tests and draw Cordon without validation errors.
@@ -306,9 +306,7 @@ Each DX12 result gets a row here in the same commit, also when the idea failed. 
 
 In the last two cases Vulkan's average frame time on the M1 route may not rise by more than the difference between two Vulkan runs of one build.
 
-| DX12 change or finding | Shared code or DX12 only | Result in DX12 | Effect on Vulkan, or what Vulkan has to do |
-|---|---|---|---|
-| none yet | | | |
+The table is the page [Performance fixes, and which renderers can use them](R5_PERFORMANCE_FIXES.md): one row per fix, with a column for R4, DX12 and Vulkan.
 
 ## Vulkan counterpart
 
