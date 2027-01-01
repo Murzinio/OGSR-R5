@@ -19,6 +19,7 @@ CASES = (
 )
 
 
+# Parses probe stdout into (reflection, overrides, debug, cases, diagnostics, errors).
 def parse(output, exit_code):
     if not output.endswith("\n"):
         raise ValueError("truncated output: missing final newline")
@@ -80,6 +81,7 @@ def parse(output, exit_code):
     return reflection.groups(), overrides, debug, cases, diagnostics, errors
 
 
+# Formats the parsed probe data as the human report lines.
 def report(data):
     reflection, overrides, debug, cases, diagnostics, errors = data
     lines = [f"Reflection: {reflection[0]} entries; max exclusive b/t/s {reflection[1]}/{reflection[2]}/{reflection[3]}; arrays {reflection[4]}, other {reflection[5]}",
@@ -94,6 +96,7 @@ def report(data):
     return "\n".join(lines)
 
 
+# Entry point: parses a saved probe stdout file (with --exit-code) and prints the report.
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("stdout", type=Path, help="saved probe stdout")

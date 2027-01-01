@@ -31,15 +31,18 @@ TIMING_PATH = re.compile(r'immersion_timing: done frames=[0-9]+ csv=(.+)$')
 REPLAY_PATH = re.compile(r'immersion_replay: done frames=[0-9]+ csv=(.+)$')
 
 
+# Raises ValueError with the message when the condition does not hold.
 def require(condition, message):
     if not condition:
         raise ValueError(message)
 
 
+# SHA-256 of a file's bytes; hashes run artifacts, never this source file.
 def digest(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+# JSON object pairs hook refusing duplicate keys.
 def unique_json(pairs):
     result = {}
     for key, value in pairs:
@@ -48,6 +51,7 @@ def unique_json(pairs):
     return result
 
 
+# Checks an ISO timestamp string and returns its datetime.
 def timestamp(value):
     require(isinstance(value, str) and re.fullmatch(r'\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?(?:Z|[+-]\d\d:\d\d)', value), 'invalid ISO timestamp')
     try:
@@ -58,6 +62,7 @@ def timestamp(value):
         raise ValueError('invalid ISO timestamp') from exc
 
 
+# Analyses an archive-shaped series directory (many small runs) into matches.
 def _analyze_archive(directory, measured=False):
     directory = Path(directory)
     require(directory.is_dir(), 'series directory missing')
@@ -75,10 +80,12 @@ def _analyze_archive(directory, measured=False):
     previous_end = None
     for run_id in ORDER:
         prefix = run_id + '-'
+        # The unique file in an archive with a prefix and suffix; requires exactly one.
         def one(suffix):
             matches = [p for p in entries if p.name.startswith(prefix) and p.name.lower().endswith(suffix)]
             require(len(matches) == 1 and matches[0].is_file(), f'{run_id}: expected exactly one {suffix} file')
             return matches[0]
+        # The unique measured (timing or replay) file with a prefix; requires exactly one.
         def one_measured(suffix):
             predicate = replay_timing.is_timing_path if suffix == 'timing' else replay_timing.is_replay_path
             matches = [p for p in entries if p.name.startswith(prefix) and predicate(p.name)]
@@ -182,6 +189,7 @@ def _analyze_archive(directory, measured=False):
     return report
 
 
+# Analyses one series directory (archive or measured layout) into the report.
 def analyze(directory):
     directory = Path(directory)
     require(directory.is_dir(), 'series directory missing')
@@ -190,6 +198,7 @@ def analyze(directory):
     return _analyze_archive(directory, measured)
 
 
+# Entry point: analyses the series directory and prints the report.
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('series_dir', type=Path)

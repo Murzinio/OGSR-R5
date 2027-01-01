@@ -16,6 +16,7 @@ ORDER = '1a 1b 2b 2a 3a 3b 4b 4a 5a 5b'.split()
 VIEWS = ('pip', 'main')
 
 
+# Analyses an archive series in control or cpu-detail mode into per-arm pair data.
 def _analyze_archive(directory, mode, measured=False):
     require = series.require
     require(mode in ('control', 'cpu-detail'), 'invalid mode')
@@ -33,10 +34,12 @@ def _analyze_archive(directory, mode, measured=False):
     inline_hash = series.digest(directory / 'inline.ltx')
     for run_id in ORDER:
         prefix = run_id + '-'
+        # The unique file in an archive with a prefix and suffix; requires exactly one.
         def one(suffix):
             matches = [p for p in entries if p.name.startswith(prefix) and p.name.lower().endswith(suffix)]
             require(len(matches) == 1 and matches[0].is_file(), f'{run_id}: expected exactly one {suffix} file')
             return matches[0]
+        # The unique measured (timing or replay) file with a prefix; requires exactly one.
         def one_measured(suffix):
             predicate = replay_timing.is_timing_path if suffix == 'timing' else replay_timing.is_replay_path
             matches = [p for p in entries if p.name.startswith(prefix) and predicate(p.name)]
@@ -140,6 +143,7 @@ def _analyze_archive(directory, mode, measured=False):
     blocks = []
     for n in range(1, 6):
         a, b = runs[f'{n}a'], runs[f'{n}b']
+        # Per-metric difference (mean_ms, p95_ms) between a pair of runs.
         def difference(x, y):
             return {metric: y[metric] - x[metric] for metric in ('mean_ms', 'p95_ms')}
         block = {'block': n, 'matched_256': difference(a['matched_256'], b['matched_256'])}
@@ -147,6 +151,7 @@ def _analyze_archive(directory, mode, measured=False):
             block['cpu'] = {v: difference(a['cpu']['views'][v], b['cpu']['views'][v]) for v in VIEWS}
             block['cpu'].update({name: difference(a['cpu'][name], b['cpu'][name]) for name in ('total_sync', 'swap_wait', 'present_cpu')})
         blocks.append(block)
+    # Per-metric median over a group of runs.
     def median(items):
         return {metric: statistics.median(item[metric] for item in items) for metric in ('mean_ms', 'p95_ms')}
     summary = {'matched_256': median([b['matched_256'] for b in blocks])}
@@ -164,6 +169,7 @@ def _analyze_archive(directory, mode, measured=False):
     return report
 
 
+# Analyses one series directory into sun-pair comparisons.
 def analyze(directory, mode):
     directory = Path(directory)
     require = series.require
@@ -173,6 +179,7 @@ def analyze(directory, mode):
     return _analyze_archive(directory, mode, measured)
 
 
+# Entry point: analyses the series directory in the required --mode.
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('series_dir', type=Path)

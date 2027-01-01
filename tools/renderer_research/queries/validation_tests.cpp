@@ -1,3 +1,4 @@
+// CPU-only checks of timestamp_collector's validate() rules (ctest queries_validation_cpu): equal boundaries pass, any tick inversion or zero-length pass span is Invalid, and the Collector stays non-copyable.
 #include "timestamp_collector.h"
 #include <iostream>
 #include <type_traits>
@@ -6,6 +7,7 @@ using namespace timestamp11;
 static_assert(!std::is_copy_constructible_v<Collector>);
 static_assert(!std::is_copy_assignable_v<Collector>);
 
+// Runs the validate() boundary checks; prints each rejected case and exits non-zero on failure.
 int main() {
     Sample sample{{1, View::Main, 2}, 1000, {0, 0, 1, 2, 3, 3, 4, 4}};
     auto check = [](bool condition, const char* message) {

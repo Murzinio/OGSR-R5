@@ -50,15 +50,18 @@ class HistoricalMetricsUnavailable(ValueError):
     """Raised when a caller requires metrics absent from the new producer."""
 
 
+# Raises ValueError with the message when the condition does not hold.
 def require(condition, message):
     if not condition:
         raise ValueError(message)
 
 
+# True when a path is a timing CSV (timing suffix).
 def is_timing_path(path):
     return str(path).lower().endswith(TIMING_SUFFIX)
 
 
+# True when a path is a replay CSV and not a timing/route/legacy CSV.
 def is_replay_path(path):
     name = str(path).lower()
     return name.endswith(REPLAY_SUFFIX) and not name.endswith(
@@ -66,6 +69,7 @@ def is_replay_path(path):
     )
 
 
+# True when run metadata points at timing data (timing csv or replay_csv).
 def metadata_uses_timing(meta):
     return isinstance(meta, dict) and (
         is_timing_path(meta.get("csv", "")) or "replay_csv" in meta
@@ -99,6 +103,7 @@ def replay_path_for(timing_path):
     return timing_path.with_name(timing_path.name[:-len(TIMING_SUFFIX)] + REPLAY_SUFFIX)
 
 
+# Reads a CSV with the given columns; malformed CSVs raise ValueError.
 def _read_csv(path, columns, allow_extra=False):
     try:
         return _read_csv_records(path, columns, allow_extra)
@@ -106,6 +111,7 @@ def _read_csv(path, columns, allow_extra=False):
         raise ValueError(f"{path}: malformed CSV: {exc}") from exc
 
 
+# Reads CSV records from a non-empty existing file; raises on missing/empty/malformed.
 def _read_csv_records(path, columns, allow_extra=False):
     path = Path(path)
     require(path.is_file(), f"{path}: missing CSV")
@@ -136,16 +142,19 @@ def _read_csv_records(path, columns, allow_extra=False):
     return rows
 
 
+# Reads a timing CSV (the TIMING_COLUMNS schema).
 def read_timing_csv(path):
     return _read_csv(path, TIMING_COLUMNS)
 
 
+# Reads a replay CSV (the REPLAY_COLUMNS schema).
 def read_replay_csv(path):
     # f5644f8bf writes this exact 12-column prefix with literal-zero z/pip.
     # Older Vulkan producers appended diagnostic columns; never infer pip from zoomed.
     return _read_csv(path, REPLAY_COLUMNS, allow_extra=True)
 
 
+# The exactly-one log line containing a token; raises unless there is exactly one.
 def _one(lines, token, pattern, source):
     hits = [(index, line) for index, line in enumerate(lines) if token in line]
     require(len(hits) == 1, f"{source}: expected exactly one {token} line")
@@ -155,6 +164,7 @@ def _one(lines, token, pattern, source):
     return index, match
 
 
+# Requires frame-pacing evidence in the log unless historical runs are allowed.
 def _validate_pacing(lines, start_index, timing_index, frames, source, allow_historical):
     token = "immersion_timing_pacing:"
     if not any(token in line for line in lines):
@@ -267,6 +277,7 @@ def parse_log_lines(lines, source="<log>", *, allow_historical=False):
     }
 
 
+# Reads and parses a non-empty log file into a run.
 def read_log(path, *, allow_historical=False):
     path = Path(path)
     require(path.is_file(), f"{path}: missing log")
@@ -275,6 +286,7 @@ def read_log(path, *, allow_historical=False):
     return parse_log_lines(text.splitlines(), str(path), allow_historical=allow_historical)
 
 
+# Normalises a path for comparison (normcase + normpath).
 def _norm_path(value):
     return ntpath.normcase(ntpath.normpath(str(value).strip()))
 
@@ -290,6 +302,7 @@ def _path_matches(logged, actual, prefix=""):
             ntpath.basename(str(logged).strip()).lower() == actual_name.lower())
 
 
+# Parses a uint CSV cell; raises naming path, row and column.
 def _uint(value, name, path, row):
     require(isinstance(value, str) and UINT.fullmatch(value) is not None,
             f"{path}: row {row}: invalid {name}")
@@ -298,12 +311,14 @@ def _uint(value, name, path, row):
     return result
 
 
+# Parses an int CSV cell; raises naming path, row and column.
 def _integer(value, name, path, row):
     require(isinstance(value, str) and INT.fullmatch(value) is not None,
             f"{path}: row {row}: invalid {name}")
     return int(value)
 
 
+# Parses a finite number CSV cell; raises naming path, row and column.
 def _number(value, name, path, row, positive=False, nonnegative=False):
     require(isinstance(value, str) and NUMBER.fullmatch(value) is not None,
             f"{path}: row {row}: invalid {name}")
@@ -319,6 +334,7 @@ def _number(value, name, path, row, positive=False, nonnegative=False):
     return result
 
 
+# Checks CSV rows carry exactly the expected columns and at least one row exists.
 def _check_columns(rows, columns, path, allow_extra=False):
     require(rows, f"{path}: CSV has no rows")
     expected = set(columns)
@@ -522,6 +538,7 @@ def segment_rows(run, expected_markers, rows_per_segment):
     return result
 
 
+# The stationary segment rows: seg:still rows for plays 250..649.
 def stationary_rows(run, require_zoomed=False):
     rows = segment_rows(run, ("seg:still", "seg_end"), 400)["still"]
     require([int(row["play_frame"]) for row in rows] == list(range(250, 650)),
@@ -532,6 +549,7 @@ def stationary_rows(run, require_zoomed=False):
     return rows
 
 
+# Stationary frame times (matched runs use rows 64..319 of the segment).
 def stationary_times(run, matched=False, require_zoomed=False):
     rows = stationary_rows(run, require_zoomed=require_zoomed)
     if matched:
@@ -539,6 +557,7 @@ def stationary_times(run, matched=False, require_zoomed=False):
     return [float(row["frame_ms"]) for row in rows]
 
 
+# Frame times per named segment over its marker rows.
 def segment_times(run, expected_markers, rows_per_segment):
     return {name: [float(row["frame_ms"]) for row in rows]
             for name, rows in segment_rows(run, expected_markers, rows_per_segment).items()}

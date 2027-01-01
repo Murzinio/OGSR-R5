@@ -116,12 +116,14 @@ TOL_KEYS = [  # every key is mandatory and user-supplied; values are absolute, >
 ]
 
 
+# Configuration problem in a profile/portal/tolerances file; the CLI reports it as an error.
 class ConfigError(Exception):
     pass
 
 
 # ---------------------------------------------------------------- configuration
 
+# Loads a JSON config file, refusing non-finite constants; ConfigError on any problem.
 def _load_json(path):
     try:
         with open(path, "rb") as fh:
@@ -133,10 +135,12 @@ def _load_json(path):
     return data
 
 
+# Refuses a non-finite JSON constant (NaN/Infinity) by raising ValueError.
 def _reject_constant(name):
     raise ValueError(f"non-finite JSON constant {name}")
 
 
+# Checks a config object carries the spec's keys with their types; ConfigError otherwise.
 def _check_keys(data, spec, where):
     for key, typ in spec.items():
         if key not in data:
@@ -154,6 +158,7 @@ def _check_keys(data, spec, where):
             raise ConfigError(f"{where}: key '{key}' must be {typ.__name__}, got {v!r}")
 
 
+# Loads and checks a route profile (keys, stationary block and cross-field rules).
 def load_profile(path):
     p = _load_json(path)
     _check_keys(p, PROFILE_KEYS, f"profile {path}")
@@ -192,6 +197,7 @@ def load_profile(path):
     return p
 
 
+# Loads and checks a portal definition (axis, direction and plane rules).
 def load_portal(path):
     p = _load_json(path)
     _check_keys(p, PORTAL_KEYS, f"portal {path}")
@@ -209,6 +215,7 @@ def load_portal(path):
     return p
 
 
+# Loads tolerances; every TOL_KEYS entry must be present and finite.
 def load_tolerances(path):
     t = _load_json(path)
     for key in TOL_KEYS:
@@ -222,6 +229,7 @@ def load_tolerances(path):
 
 # ---------------------------------------------------------------- findings
 
+# One run's validation report: errors, warnings and info gathered by the checks.
 @dataclass
 class Report:
     name: str
@@ -229,13 +237,16 @@ class Report:
     warnings: list = field(default_factory=list)
     info: dict = field(default_factory=dict)
 
+    # Records one check error with its code, row and message.
     def err(self, code, msg, row=None):
         self.errors.append({"code": code, "row": row, "message": msg})
 
+    # True when no errors were recorded.
     @property
     def ok(self):
         return not self.errors
 
+    # The report as a JSON dictionary (name, ok, errors, warnings, info).
     def as_dict(self):
         return {"name": self.name, "ok": self.ok, "errors": self.errors, "warnings": self.warnings, **self.info}
 
@@ -329,26 +340,32 @@ def parse_route_csv(path, rep: Report):
 
 # ---------------------------------------------------------------- per-run validation
 
+# The (a, b, c) columns of a row as a 3-vector.
 def _vec(r, a, b, c):
     return (r[a], r[b], r[c])
 
 
+# Euclidean distance between two 3-vectors.
 def _dist(a, b):
     return math.dist(a, b)
 
 
+# Camera position of a row as a 3-vector.
 def cam(r):
     return _vec(r, "cam_x", "cam_y", "cam_z")
 
 
+# Actor position of a row as a 3-vector.
 def actor(r):
     return _vec(r, "actor_x", "actor_y", "actor_z")
 
 
+# The row's 16 view-matrix values in order.
 def view(r):
     return [r[f"view{i}"] for i in range(16)]
 
 
+# Forward yaw of the view matrix (row-vector convention: column 2 is the look axis).
 def view_forward_yaw(r):
     # Row-vector convention (D3D / Fmatrix): view columns are the camera axes in world space; the look
     # axis is column 2 = (_13, _23, _33) = view2, view6, view10. Yaw is measured in the xz plane.
@@ -356,6 +373,7 @@ def view_forward_yaw(r):
     return math.atan2(fx, fz) if (fx or fz) else None
 
 
+# Checks row counts, frame ordering, levels and per-row consistency of one route.
 def check_structure(rows, prof, rep: Report):
     n = len(rows)
     if n < prof["min_rows"] or n > prof["max_rows"]:
@@ -432,10 +450,12 @@ def check_structure(rows, prof, rep: Report):
     rep.info["play_rows"] = play_rows
 
 
+# Game-clock seconds of a row (h*3600 + m*60 + s).
 def _game_seconds(r):
     return r["game_h"] * 3600 + r["game_m"] * 60 + r["game_s"]
 
 
+# Checks view matrices (orthonormal, camera agreement) and event/cut consistency.
 def check_matrices_and_events(rows, prof, rep: Report):
     allowed_cuts = set(prof["allowed_cut_play_frames"])
     tol = prof["view_orthonormal_tol"]
@@ -497,6 +517,7 @@ def check_matrices_and_events(rows, prof, rep: Report):
             rep.err("events", f"events {sorted(got)} do not match columns (expected {sorted(exp)})", ln)
 
 
+# Checks marker presence and order; records the marker list in info.
 def check_markers(rows, prof, rep: Report):
     seen = [(r["marker"], i) for i, r in enumerate(rows) if r["marker"] and r["marker"] != "flash"]
     names = [m for m, _ in seen]
@@ -530,9 +551,11 @@ def _runs(rows, accept):
     return out
 
 
+# Finds stationary windows: non-flash row pairs within the profile's drift limits.
 def find_stationary(rows, prof):
     s = prof["stationary"]
 
+    # True when two rows can be one stationary window (drift within limits, not flash).
     def acc(a, b):
         return (not a["flash"] and not b["flash"] and _dist(cam(a), cam(b)) <= s["max_cam_drift_m"]
                 and _dist(actor(a), actor(b)) <= s["max_actor_drift_m"]
@@ -579,9 +602,11 @@ def find_turn(rows, prof):
     return wins
 
 
+# Finds walk windows: consecutive actor steps within the profile's step range.
 def find_walk(rows, prof):
     w = prof["walk"]
 
+    # True when one step is a valid walk step (horizontal distance in range, not flash).
     def step_ok(a, b):
         d = math.hypot(b["actor_x"] - a["actor_x"], b["actor_z"] - a["actor_z"])
         return not a["flash"] and not b["flash"] and w["min_step_m"] <= d <= w["max_step_m"]
@@ -601,6 +626,7 @@ def find_walk(rows, prof):
     return wins
 
 
+# Finds PiP entry and exit row indices from contiguous pip states.
 def find_pip(rows, prof):
     p = prof["pip"]
     entries, exits = [], []
@@ -653,6 +679,7 @@ def find_portal_crossings(rows, portal):
     plane = portal["plane"]
     out = []
 
+    # Actor-chest and camera points of one row for portal-crossing tests.
     def pts(r):
         a = actor(r)
         chest = (a[0], a[1] + portal["chest_offset_y"], a[2])
@@ -705,6 +732,7 @@ def check_portal(rows, portal, prof, rep: Report):
         # outside before / inside after, measured on actor chest
         k = {"x": 0, "y": 1, "z": 2}[portal["axis"]]
 
+        # Signed side of the portal plane for a row (actor chest, direction-aware).
         def side(r):
             return (actor(r)[k] + (portal["chest_offset_y"] if k == 1 else 0) - portal["plane"]) * d
         before = 0
@@ -746,6 +774,7 @@ def check_portal(rows, portal, prof, rep: Report):
     return info
 
 
+# Checks the phase windows (stationary, turn, walk, pip, portal) in profile order.
 def check_phases(rows, prof, portal, rep: Report):
     st, tu, wa = find_stationary(rows, prof), find_turn(rows, prof), find_walk(rows, prof)
     pe, px = find_pip(rows, prof)
@@ -810,6 +839,7 @@ def check_phases(rows, prof, portal, rep: Report):
     rep.info["frame_metrics"] = frame_metrics(rows)
 
 
+# Per-route metrics: camera jumps and dev-time deltas for the report.
 def frame_metrics(rows):
     jumps = [r["cam_jump"] for r in rows[1:]]
     dts = [rows[i]["dev_time_global_s"] - rows[i - 1]["dev_time_global_s"] for i in range(1, len(rows))]
@@ -822,6 +852,7 @@ def frame_metrics(rows):
     }
 
 
+# Validates one route CSV against profile and portal; returns (report, rows or None).
 def validate_run(path, prof, portal=None):
     rep = Report(str(path))
     rows = parse_route_csv(path, rep)
@@ -836,6 +867,7 @@ def validate_run(path, prof, portal=None):
 
 # ---------------------------------------------------------------- pair comparison
 
+# Drift statistics (max, mean, slope per frame, first frame over) of a value series.
 def _drift_stats(vals):
     n = len(vals)
     if not n:
@@ -855,6 +887,7 @@ def compare_runs(rows_a, rows_b, tol, rep: Report):
     n = min(na, nb)
     metrics = {}
 
+    # Per-frame metric comparison of two runs; returns the summary series and worst frame.
     def per_frame(name, fn, limit, skip=lambda a, b: False):
         vals = []
         worst = (0.0, None)
@@ -961,6 +994,7 @@ def compare_runs(rows_a, rows_b, tol, rep: Report):
         rep.err("pair_ray_hit", f"ray hit/miss differs on {len(mismatches)} frame(s), first at replay_frame "
                                 f"{mismatches[0][0]} (columns {mismatches[0][1]}); distances not compared on those frames")
 
+    # Worst ray-column difference between two rows (both-hit columns only).
     def ray_diff(a, b):
         worst = 0.0
         for c in RAY_COLS:
@@ -976,6 +1010,7 @@ def compare_runs(rows_a, rows_b, tol, rep: Report):
     return metrics
 
 
+# Compares the phase windows of two runs; errors when either side has none.
 def compare_windows(rep_a: Report, rep_b: Report, tol, rep: Report):
     wa, wb = rep_a.info.get("windows"), rep_b.info.get("windows")
     if not wa or not wb:
@@ -1007,6 +1042,7 @@ NOTE = ("Route, camera, timing and event agreement only. This does not show dete
         "identical images or object/LOD identity; those need the separate capture checks.")
 
 
+# Entry point: validates one route CSV, or compares two, from the CLI arguments.
 def run_cli(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("route_csv", nargs="+", help="one or two *.route.csv files")

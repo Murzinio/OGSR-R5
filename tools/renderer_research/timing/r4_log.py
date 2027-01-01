@@ -20,6 +20,7 @@ DECIMAL = re.compile(r'[0-9]+\Z')
 HEX = re.compile(r'[0-9a-fA-F]{8}\Z')
 
 
+# Parses one R4 log record (fields or event); raises on an unknown record type.
 def parse_record(text):
     parts = text.split()
     if not parts or parts[0] not in (*FIELDS, 'event'):
@@ -72,10 +73,12 @@ def parse_record(text):
     return kind, fields
 
 
+# Identity key of a record: (frame, view, invocation).
 def _key(record):
     return record['frame'], record['view'], record['invocation']
 
 
+# Reconciles one sample's 8 ticks against its record, deriving the gap interval.
 def _reconcile(sample):
     key = {name: sample[name] for name in ('frame', 'view', 'invocation')}
     ticks = [sample['t' + str(i)] for i in range(8)]
@@ -100,6 +103,7 @@ def _reconcile(sample):
     return durations
 
 
+# Parses a whole R4 log into sessions and diagnostics; qualified only when clean.
 def parse_log(lines, pip_window=False):
     sessions, global_diagnostics = [], []
     session = None
@@ -137,6 +141,7 @@ def parse_log(lines, pip_window=False):
             'diagnostics': global_diagnostics, 'sessions': reports}
 
 
+# Builds one session's report: per-view totals plus diagnostics and summary.
 def _report(session, pip_window=False):
     diagnostics = session['diagnostics'][:]
     summary = session['summary']
@@ -209,6 +214,7 @@ def _report(session, pip_window=False):
             'diagnostics': diagnostics, 'views': totals}
 
 
+# Entry point: validates one R4 log (--pip-window for pip-window sessions).
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--pip-window', action='store_true', help='validate a -r4_capture_pip_window session')
