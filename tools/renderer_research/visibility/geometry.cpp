@@ -1,3 +1,4 @@
+// Decodes and validates geometry.bin for the visibility tools: R5VS magic/version, the four camera matrices and the leaf rows (the format contract lives in geometry.h).
 #include "geometry.h"
 
 #include <unordered_set>
@@ -21,6 +22,7 @@ constexpr std::size_t kMatrixBytes = 256; // 4 matrices x 16 binary32 values.
 constexpr std::size_t kRowBytes = 28;     // uint32 ID + six binary32 bounds.
 constexpr std::size_t kFixedSize = kHeaderSize + kMatrixBytes; // 272.
 
+// Unsigned 32-bit little-endian value at p (alignment-safe byte assembly).
 std::uint32_t load_u32_le(const char* p) {
     return static_cast<std::uint32_t>(static_cast<unsigned char>(p[0])) |
            (static_cast<std::uint32_t>(static_cast<unsigned char>(p[1])) << 8) |
@@ -28,6 +30,7 @@ std::uint32_t load_u32_le(const char* p) {
            (static_cast<std::uint32_t>(static_cast<unsigned char>(p[3])) << 24);
 }
 
+// binary32 value at p, via its little-endian bits.
 float load_f32_le(const char* p) {
     std::uint32_t bits = load_u32_le(p);
     float value = 0.0f;
@@ -35,6 +38,7 @@ float load_f32_le(const char* p) {
     return value;
 }
 
+// Fails geometry decoding: throws runtime_error prefixed visibility::read:.
 [[noreturn]] void fail(const std::string& what) {
     throw std::runtime_error("visibility::read: " + what);
 }

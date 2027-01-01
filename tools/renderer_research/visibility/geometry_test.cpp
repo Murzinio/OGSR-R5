@@ -15,6 +15,7 @@
 
 namespace {
 
+// Appends a uint32 little-endian to a synthetic geometry blob.
 void append_u32(std::vector<char>& blob, std::uint32_t value) {
     blob.push_back(static_cast<char>(value & 0xFF));
     blob.push_back(static_cast<char>((value >> 8) & 0xFF));
@@ -22,23 +23,27 @@ void append_u32(std::vector<char>& blob, std::uint32_t value) {
     blob.push_back(static_cast<char>((value >> 24) & 0xFF));
 }
 
+// Appends a float as its little-endian binary32 bits.
 void append_f32(std::vector<char>& blob, float value) {
     std::uint32_t bits = 0;
     std::memcpy(&bits, &value, sizeof bits);
     append_u32(blob, bits);
 }
 
+// Appends a diagonal 4x4 matrix scaled by diagonal.
 void append_matrix(std::vector<char>& blob, float diagonal) {
     for (int i = 0; i < 16; ++i)
         append_f32(blob, i % 5 == 0 ? diagonal : 0.0f);
 }
 
+// Appends one leaf row (id plus six bounds) to the blob.
 void append_row(std::vector<char>& blob, std::uint32_t id, const float bounds[6]) {
     append_u32(blob, id);
     for (int i = 0; i < 6; ++i)
         append_f32(blob, bounds[i]);
 }
 
+// Builds a valid synthetic geometry blob with the given frame (default 42).
 std::vector<char> make_valid(std::uint32_t frame = 42) {
     std::vector<char> blob;
     blob.insert(blob.end(), {'R', '5', 'V', 'S'});
@@ -61,6 +66,7 @@ std::vector<char> make_valid(std::uint32_t frame = 42) {
 // Unique temp path per test process/run; removed on destruction.
 class TempFile {
 public:
+    // Chooses a unique temporary path without creating the file.
     TempFile() {
         static std::atomic<unsigned> counter{0};
         const auto now = std::chrono::steady_clock::now().time_since_epoch().count();
@@ -73,6 +79,7 @@ public:
                 return;
         }
     }
+    // Removes the temporary file, ignoring cleanup errors.
     ~TempFile() {
         try {
             std::error_code ec;
@@ -80,14 +87,17 @@ public:
         } catch (...) {
         }
     }
+    // Copying is disabled so each temporary path has one owner.
     TempFile(const TempFile&) = delete;
     TempFile& operator=(const TempFile&) = delete;
+    // Returns the path used by write_blob and visibility::read.
     const std::filesystem::path& path() const { return path_; }
 
 private:
     std::filesystem::path path_;
 };
 
+// Writes a blob to disk for read() to open.
 void write_blob(const std::filesystem::path& path, const std::vector<char>& blob) {
     std::ofstream out(path, std::ios::binary | std::ios::trunc);
     if (!out)
@@ -98,11 +108,13 @@ void write_blob(const std::filesystem::path& path, const std::vector<char>& blob
         throw std::runtime_error("cannot flush temp file");
 }
 
+// Fails the test when the condition does not hold.
 void require(bool ok, const char* message) {
     if (!ok)
         throw std::runtime_error(std::string("check failed: ") + message);
 }
 
+// Asserts read() rejects this blob (any runtime_error counts).
 void rejects(const std::vector<char>& blob, const char* label) {
     TempFile temp;
     write_blob(temp.path(), blob);
@@ -114,6 +126,7 @@ void rejects(const std::vector<char>& blob, const char* label) {
     throw std::runtime_error(std::string("accepted ") + label);
 }
 
+// A valid blob round-trips: frame, four matrices and all three leaves come back decoded.
 void test_valid_round_trip() {
     TempFile temp;
     write_blob(temp.path(), make_valid(42));
@@ -132,6 +145,7 @@ void test_valid_round_trip() {
             "leaf bounds");
 }
 
+// Malformed blobs (bad magic/version, count, IDs, bounds, size) are each rejected.
 void test_rejections() {
     rejects({}, "empty file");
     rejects(std::vector<char>{'R', '5'}, "short header");
@@ -235,6 +249,7 @@ void test_rejections() {
 
 } // namespace
 
+// Runs both test groups; prints PASS only when no failure was counted.
 int main() {
     try {
         test_valid_round_trip();

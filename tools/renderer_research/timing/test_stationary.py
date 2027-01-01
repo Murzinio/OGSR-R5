@@ -1,3 +1,4 @@
+# Tests for timing/stationary.py: synthetic bench rows plus R4 record fixtures per mode (control/queries/gap/draw/cpu/cpu-detail/sun).
 import unittest
 import csv
 import json
@@ -11,6 +12,7 @@ import stationary
 from test_r4_log import ENABLED, SUMMARY, sample, copies
 
 
+# The 402-row bench fixture (400 counted) plus its log lines.
 def fixture():
     rows = []
     for i in range(402):
@@ -29,6 +31,7 @@ def fixture():
     return lines, rows
 
 
+# 256 R4CAP query records from frame 1064 plus the summary line.
 def queries():
     lines = [ENABLED]
     for i in range(256):
@@ -38,16 +41,19 @@ def queries():
     return lines + [SUMMARY]
 
 
+# The R4DRAW scope lines of one draw-mode fixture.
 def draw():
     return ['R4DRAW begin 1064', 'R4DRAW scope pip static 0', 'R4DRAW scope pip dynamic 0',
             'R4DRAW scope main static 0', 'R4DRAW scope main dynamic 0', 'R4DRAW end 1064 0']
 
 
+# 256 R4GAP records for both views with computed tick spans.
 def gaps():
     return [f'R4GAP {1064+i} {view} {2*i+j} ' + ' '.join(str(base + x) for x in (20, 21, 22, 23, 24, 25, 30))
             for i in range(256) for view, j, base in (('pip', 1, 0), ('main', 2, 100))]
 
 
+# Sun CPU/GPU record fixtures for 256 frames (pip/main invocations).
 def sun():
     cpu_records, gpu_records = [], []
     for i in range(256):
@@ -62,6 +68,7 @@ def sun():
     return cpu_records + list(reversed(gpu_records))
 
 
+# 256 R4CPU records from frame 1064 (100-tick steps) plus the end line.
 def cpu():
     lines = ['R4CPU begin 1064 1000']
     for i in range(256):
@@ -74,6 +81,7 @@ def cpu():
     return lines + ['R4CPU end 1319 256']
 
 
+# The cpu-detail R4CPU records (sun/draw split lines) for 256 frames.
 def cpu_detail():
     lines = ['R4CPU begin 1064 1000']
     for i in range(256):
@@ -87,10 +95,13 @@ def cpu_detail():
     return lines + ['R4CPU end 1319 256']
 
 
+# Stationary mode fixtures validated end to end.
 class StationaryTests(unittest.TestCase):
+    # Validates lines+rows in one mode against the synthetic bench path.
     def check(self, lines, rows, mode='control'):
         return stationary.validate(lines, rows, mode, r'c:\bench.csv')
 
+    # Sun capture statistics are exact; truncated/duplicated/mis-framed sun records fail.
     def test_sun_statistics_and_rejections(self):
         lines, rows = fixture()
         good = sun()
@@ -114,15 +125,18 @@ class StationaryTests(unittest.TestCase):
             with self.subTest(mode=mode), self.assertRaises(ValueError):
                 self.check(lines + extra + good, rows, mode)
 
+    # Sun spans must be caused by their CPU records: reordered/changed ticks fail causality.
     def test_sun_cpu_causality(self):
         samples = [{'frame': 1064 + i, 'view': view, 'invocation': 2*i+j,
                     'frequency': 1000} for i in range(256)
                    for view, j in (('pip', 1), ('main', 2))]
         records = sun()
         cpu_records, gpu_records = records[:2048], records[2048:]
+        # Runs stationary.sun_capture over the CPU, GPU, gap and sample fixtures.
         def check(cpu):
             return stationary.sun_capture(cpu, gpu_records, gaps(), samples)
         check(cpu_records)  # sync precedes calc begin; cascade recording overlaps.
+        # Returns the records with one field of one record replaced.
         def changed(record_index, field, value):
             result = cpu_records.copy()
             parts = result[record_index].split()
@@ -144,6 +158,7 @@ class StationaryTests(unittest.TestCase):
             with self.subTest(first=case[:5]), self.assertRaises(ValueError):
                 check(case)
 
+    # Gap statistics: reversed gap order still reports exact spans; per-view checks pass.
     def test_gap_statistics_and_precision(self):
         lines, rows = fixture()
         report = self.check(lines + queries() + list(reversed(gaps())), rows, 'gap')['capture']['gap_views']
@@ -157,6 +172,7 @@ class StationaryTests(unittest.TestCase):
         records = [f"R4GAP 1 {s['view']} {s['invocation']} " + ' '.join(str(base + i) for i in range(1, 8)) for s in sample_data]
         self.assertEqual(stationary.gap_capture(records, sample_data)['pip']['tail']['mean_ms'], 1)
 
+    # Gap record mutations (missing, duplicate, wrong frame, bad ticks) each fail.
     def test_gap_rejections(self):
         lines, rows = fixture()
         good = gaps()
@@ -178,6 +194,7 @@ class StationaryTests(unittest.TestCase):
             with self.subTest(mode=mode), self.assertRaises(ValueError):
                 self.check(lines + extra + good, rows, mode)
 
+    # control, queries, draw and cpu modes all validate their fixtures.
     def test_valid_modes(self):
         lines, rows = fixture()
         for mode, extra in [('control', []), ('queries', queries()), ('draw', draw()), ('cpu', cpu())]:
@@ -186,6 +203,7 @@ class StationaryTests(unittest.TestCase):
                 self.assertEqual(report['counted'], 400)
                 self.assertEqual(report['frame_ms_p95'], 10)
 
+    # CPU statistics over rows 64..319 (frame_ms=20) give the matched window summary.
     def test_cpu_statistics_and_matched_window(self):
         lines, rows = fixture()
         for row in rows[64:320]:
@@ -199,6 +217,7 @@ class StationaryTests(unittest.TestCase):
             self.assertEqual(spans['sun_sync' if view == 'pip' else 'sun_apply']['mean_ms'], 3)
         self.assertEqual(report['capture']['present_cpu']['mean_ms'], 1)
 
+    # Rejects truncated/error CPU records, zero frequency, wrong views/phases, invalid offsets, and cross-mode records.
     def test_cpu_rejections(self):
         lines, rows = fixture()
         good = cpu()
@@ -223,6 +242,7 @@ class StationaryTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.check(lines + off, rows, 'cpu')
 
+    # cpu-detail capture splits pip/main spans exactly as the fixture states.
     def test_cpu_detail_statistics(self):
         lines, rows = fixture()
         report = self.check(lines + cpu_detail(), rows, 'cpu-detail')['capture']
@@ -241,6 +261,7 @@ class StationaryTests(unittest.TestCase):
         good[2] = 'R4CPU sun 1064 pip 0 0 none 0 0 0 0'
         self.check(lines + good, rows, 'cpu-detail')
 
+    # Rejects wrong sun views/modes/spans, missing or duplicate records, bad swap waits, and CPU records in cpu-detail mode.
     def test_cpu_detail_rejections(self):
         lines, rows = fixture()
         good = cpu_detail()
@@ -264,6 +285,7 @@ class StationaryTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.check(lines + good, rows, 'cpu')
 
+    # Checks start_replay_frame 267 and 266 after a consistent shift, then rejects play-frame, fixed-dt and row misalignment.
     def test_pinned_scenario(self):
         lines, rows = fixture()
         self.assertEqual(self.check(lines, rows)['start_replay_frame'], 267)
@@ -285,6 +307,7 @@ class StationaryTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.check(lines, rows)
 
+    # Rejects row flag/count/frame/segment mutations, missing rows, and invalid first/last-row marker fields.
     def test_rows_rejected(self):
         lines, original = fixture()
         for field, value in [('aimed', '0'), ('snap_ok', '0'), ('pip', '0'), ('pip_ran', '0'),
@@ -301,6 +324,7 @@ class StationaryTests(unittest.TestCase):
             with self.assertRaises((ValueError, KeyError)):
                 self.check(lines, rows)
 
+    # Rejects duplicate, missing or malformed R4ALIGN, replay errors, wrong counted/end frames, and unexpected draw records.
     def test_log_rejected(self):
         lines, rows = fixture()
         cases = [lines + ['R4ALIGN start 1000'], [x for x in lines if not x.startswith('R4ALIGN')],
@@ -311,6 +335,7 @@ class StationaryTests(unittest.TestCase):
             with self.subTest(case=case[-1]), self.assertRaises(ValueError):
                 self.check(case, rows)
 
+    # Rejects truncated, duplicated, wrong-frame, or cross-mode query/draw capture records.
     def test_capture_rejected(self):
         lines, rows = fixture()
         for extra, mode in [(queries()[:-1], 'queries'), (queries() + queries(), 'queries'),
@@ -320,6 +345,7 @@ class StationaryTests(unittest.TestCase):
             with self.subTest(mode=mode), self.assertRaises(ValueError):
                 self.check(lines + extra, rows, mode)
 
+    # Draw offsets 64, 100 and 319 each address the right engine frame.
     def test_draw_offset(self):
         lines, rows = fixture()
         for offset in (64, 100, 319):
@@ -338,6 +364,7 @@ class StationaryTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             stationary.validate(lines, rows, 'control', r'c:\bench.csv', draw_offset=100)
 
+    # The draw-mode CLI validates the fixture bench in a temp dir.
     def test_draw_offset_cli(self):
         lines, rows = fixture()
         with tempfile.TemporaryDirectory() as directory:

@@ -1,3 +1,4 @@
+# Tests for timing/overhead.py: synthetic 30-run archives checked for identity, timing and validator contracts.
 import csv
 from datetime import datetime, timedelta, timezone
 import hashlib
@@ -11,11 +12,14 @@ import overhead
 from test_stationary import fixture
 
 
+# Returns the SHA-256 used to bind each synthetic log/CSV fixture to run.json.
 def digest(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+# Build isolated overhead archives and exercise analysis and rejection paths.
 class OverheadTests(unittest.TestCase):
+    # Creates 30 timestamped run directories with bound logs, CSVs and metadata, then mocks legacy/stationary validators.
     def setUp(self):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
@@ -43,6 +47,7 @@ class OverheadTests(unittest.TestCase):
         self.legacy.return_value.validate.return_value = [10.0] * 256
         self.stationary = patch.object(overhead.stationary, 'validate').start()
 
+    # Checks 30 runs, clean/instrumented revisions, 17 legacy and 15 stationary calls, and B-A/Q-D summaries.
     def test_complete(self):
         report = overhead.analyze(self.root)
         self.assertEqual(len(report['runs']), 30)
@@ -54,6 +59,7 @@ class OverheadTests(unittest.TestCase):
         self.assertEqual(report['summary']['Q-D']['p99_ms']['median'], 1)
         self.assertEqual(self.stationary.call_args_list[0].args[2], 'control')
 
+    # Mutates run identity, args, hashes, paths and timestamps, plus log bytes, and requires analysis to fail.
     def test_rejections(self):
         path = self.root / '1b' / 'run.json'
         original = path.read_text(encoding='utf-8')
@@ -71,6 +77,7 @@ class OverheadTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             overhead.analyze(self.root)
 
+    # Sets every instrumented revision equal to the clean revision and requires the revisions-must-differ error.
     def test_equal_revisions_rejected(self):
         for run_id in overhead.ORDER:
             if run_id[-1] not in 'ab':
@@ -81,6 +88,7 @@ class OverheadTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'revisions must differ'):
             overhead.analyze(self.root)
 
+    # Adds R4ALIGN to legacy logs or engine_frame to legacy CSVs, rehashes them, and requires unexpected-input errors.
     def test_legacy_arms_reject_r4_and_engine_frame(self):
         for arm in 'abc':
             folder = self.root / ('1' + arm)
@@ -100,6 +108,7 @@ class OverheadTests(unittest.TestCase):
                     path.write_text(original, encoding='utf-8')
                     meta_path.write_text(original_meta, encoding='utf-8')
 
+    # Uses the real stationary fixture and verifies the validator receives the logged c:\bench.csv path.
     def test_real_stationary_validator_receives_logged_path(self):
         lines, rows = fixture()
         folder = self.root / '1d'
@@ -120,6 +129,7 @@ class OverheadTests(unittest.TestCase):
             overhead.analyze(self.root)
         self.assertEqual(validator.call_args_list[0].args[3], r'c:\bench.csv')
 
+    # Checks offset/fractional timestamp normalization and rejects a start that overlaps the preceding run.
     def test_timestamps_offsets_precision_and_overlap(self):
         path = self.root / '1b' / 'run.json'
         meta = json.loads(path.read_text(encoding='utf-8'))
@@ -131,6 +141,7 @@ class OverheadTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'overlap'):
             overhead.analyze(self.root)
 
+    # Requires NaN legacy samples and a stationary validator ValueError to propagate as analysis failures.
     def test_validator_failure_and_invalid_samples(self):
         self.legacy.return_value.validate.return_value = [float('nan')] * 256
         with self.assertRaises(ValueError):
