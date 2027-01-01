@@ -1339,7 +1339,7 @@ TEST(VkFrame, PackerCarriesSourceValues)
     f.view.particles.draws[3].state = 3u | 4u | 8u; // additive: no HUD order rule
     std::array<float, 16> matrix{};
     matrix[0] = 5.f;
-    f.view.particles.hudViewProjection = matrix;
+    f.view.particles.vkHudViewProjection = matrix;
     const vk_frame::Frame* frame = f.pack();
     CHECK(frame != nullptr);
     if (!frame)

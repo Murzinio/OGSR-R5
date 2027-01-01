@@ -1780,7 +1780,7 @@ struct Checker
             !pointer(frame.cubes, frame.cubeCount, "frame", "cubes_null") ||
             !pointer(frame.meshes, frame.meshCount, "frame", "meshes_null"))
             return false;
-        if (frame.imageCount > level_model_surface::maxImages || frame.cubeCount > level_reflection::maxCubes ||
+        if (frame.imageCount > level_model_surface::imageLimit() || frame.cubeCount > level_reflection::maxCubes ||
             frame.meshCount > level_model_surface::maxGeometries)
             return fail("frame", "table_limit");
         uint64_t texels = 0, geometry = 0;
@@ -2335,9 +2335,9 @@ inline const Frame* Storage::pack(const Input& input, std::string& error)
                 return fail("particle_state_unset");
             if (d.state & 8u)
             {
-                if (!v.particles.hudViewProjection)
+                if (!v.particles.vkHudViewProjection)
                     return fail("particle_hud_matrix_unset");
-                m_hudViewProjection = *v.particles.hudViewProjection;
+                m_hudViewProjection = *v.particles.vkHudViewProjection;
                 m_blended.hudViewProjection = m_hudViewProjection.data();
             }
             m_particles.push_back({d.vertices.data(), static_cast<uint32_t>(d.vertices.size()), image(d.image),

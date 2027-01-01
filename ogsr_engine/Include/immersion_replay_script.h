@@ -1,6 +1,7 @@
 // Parser for immersion replay scripts: reads console, wait, mouse, marker and quit commands with
 // optional fixed-step timing, and a parse failure names the first bad line.
 #pragma once
+// R5 DX12 and R5 Vulkan versions combined by Claude Sonnet 5.6 (claude-sonnet-5-6).
 
 #include <algorithm>
 #include <charconv>
@@ -12,6 +13,8 @@
 #include <string>
 #include <string_view>
 #include <vector>
+
+#include "level_rules.h"
 
 namespace immersion_replay
 {
@@ -56,8 +59,8 @@ inline std::string_view TakeWord(std::string_view& text)
     return word;
 }
 
-template <class T>
 // Parses a whole number of type T from the leading word; false on empty or trailing text.
+template <class T>
 bool ReadNumber(std::string_view& text, T& value)
 {
     auto word = TakeWord(text);
@@ -173,8 +176,8 @@ inline int MousePosition(int total, double elapsedMs, std::uint32_t durationMs, 
     return static_cast<int>(std::lround(static_cast<double>(total) * t));
 }
 
-// Console paths use whitespace-separated words, with double quotes for embedded spaces.
 // Splits one console argument off text ("..." quotes group spaces); false when empty or unterminated.
+// Console paths use whitespace-separated words, with double quotes for embedded spaces.
 inline bool TakeArgument(std::string_view& text, std::string_view& arg)
 {
     text = Trim(text);
@@ -194,11 +197,10 @@ inline bool TakeArgument(std::string_view& text, std::string_view& arg)
     return true;
 }
 
-// Returns the command line without the replay option and its file (unchanged when absent).
-inline std::string WithoutReplayOption(std::string_view command)
+// [from, to) of "-immersion_replay <file>" in the command line, to == command.size() when nothing
+// follows; {npos, npos} when there is no replay option.
+inline std::pair<std::size_t, std::size_t> ReplayOptionRange(std::string_view command)
 {
-    // Legacy startup forwards the whole command-line suffix to the console. Remove only
-    // the replay option and its file so it can appear on either side of -load or -start.
     auto rest = command;
     std::string_view arg;
     while (!rest.empty())
@@ -210,15 +212,29 @@ inline std::string WithoutReplayOption(std::string_view command)
         {
             if (!rest.starts_with('-'))
                 TakeArgument(rest, arg);
-            std::string result{Trim(command.substr(0, tail.data() - command.data()))};
-            if (!rest.empty())
-            {
-                result += ' ';
-                result += rest;
-            }
-            return result;
+            const std::size_t from = static_cast<std::size_t>(tail.data() - command.data());
+            return {from, rest.empty() ? command.size() : static_cast<std::size_t>(rest.data() - command.data())};
         }
     }
-    return std::string{command};
+    return {std::string_view::npos, std::string_view::npos};
+}
+
+// Returns the command line without the replay option and its file (unchanged when absent).
+inline std::string WithoutReplayOption(std::string_view command)
+{
+    // Legacy startup forwards the whole command-line suffix to the console. Remove only
+    // the replay option and its file so it can appear on either side of -load or -start.
+    const auto [from, to] = ReplayOptionRange(command);
+    if (from == std::string_view::npos)
+        return std::string{command};
+    std::string result{Trim(command.substr(0, from))};
+    if (to < command.size())
+    {
+        result += ' ';
+        // Vulkan has always passed the rest without trailing space.
+        const std::string_view rest = command.substr(to);
+        result += level_rules::vulkan() ? Trim(rest) : rest;
+    }
+    return result;
 }
 } // namespace immersion_replay

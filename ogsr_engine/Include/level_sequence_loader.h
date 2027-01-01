@@ -101,7 +101,7 @@ ImagePtr resolveSequence(State& s, const std::string& key, const vk_ui_seq::Sequ
             bytes += frame->bytes.size();
             if (raw.empty())
                 bytes += frame->bytes.size(); // wrapper
-            if (s.count() + raw.size() + 2 > maxImages || s.bytes + bytes > maxTextureBytes)
+            if (s.count() + raw.size() + 2 > imageLimit() || s.bytes + bytes > maxTextureBytes)
                 return fallback("cache_limit");
             found = raw.emplace(name, std::move(frame)).first;
         }

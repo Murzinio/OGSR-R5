@@ -2,6 +2,7 @@
 #include "vkwsi.h"
 #include "vkwsi_context.h"
 #include "draw.h"
+#include "level_rules.h"
 #include <chrono>
 #include <filesystem>
 #include <fstream>
@@ -135,6 +136,7 @@ struct Capture {
 // Host entry: presents the yard until closed; -vk_test runs the scripted
 // lifecycle/capture checks, -vk_bench records present intervals instead.
 extern "C" __declspec(dllexport) int __cdecl RunYard(HWND h, const char* command, Log log) noexcept {
+    level_rules::select(true); // the module's own copy of the flag
     try {
         using namespace vkwsi;
         using Clock = std::chrono::steady_clock;

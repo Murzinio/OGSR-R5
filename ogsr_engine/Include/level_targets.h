@@ -1,6 +1,6 @@
 #pragma once
 // Portable per-view target/history slot policy. Self-contained
-// (C++ standard library only). This is the ownership contract the Vulkan
+// (C++ standard library only). This is the ownership contract the D3D12
 // allocation follows: each view (main, PiP) owns its own slots, a slot is
 // never overwritten before its fence retires, an invalidated generation is
 // never reused, and one view can never acquire or read the other view's slot
@@ -24,6 +24,16 @@ constexpr uint32_t kSlotsPerView = level_frame::kHistorySlotsPerView;
 // so the GPU heap layout and the portable contract cannot drift apart.
 inline uint32_t historyDescriptorIndex(level_frame::ViewId view, uint32_t slot) {
     return static_cast<uint32_t>(view) * kSlotsPerView + slot;
+}
+
+// The resource's optimized clear value and the diagnostic write-slot poison
+// clear must be identical (D3D12 ID820 otherwise): main red, PiP green.
+inline void historyClearColor(level_frame::ViewId view, float out[4]) {
+    const bool pip = view == level_frame::ViewId::Pip;
+    out[0] = pip ? 0.0f : 1.0f;
+    out[1] = pip ? 1.0f : 0.0f;
+    out[2] = 0.0f;
+    out[3] = 1.0f;
 }
 
 // One fence-guarded history slot of one view.

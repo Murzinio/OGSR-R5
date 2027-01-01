@@ -1,4 +1,7 @@
 #pragma once
+// R5 DX12 and R5 Vulkan versions combined by Claude Sonnet 5.6 (claude-sonnet-5-6).
+
+#include "level_peaks.h"
 // N7 local-light receiver stream (B). Standalone standard C++20 header
 // (C++ standard library + level_catalog.h / level_lighting.h /
 // level_model_surface.h / level_shadow.h only): no D3D/DXGI/Vulkan/engine
@@ -38,7 +41,8 @@
 // shadow prefix (volumes.size() equals the leading shadow==1 count,
 // volume[i].ordinal == i, every prefix kind Spot/OmniFace, no other shadow
 // flags anywhere), at most kMaxVolumes volumes, an empty prefix staying
-// legal, reference edges 1024..1536 or validated preset bounds per volume,
+// legal, reference edges 1024..1536 or validated preset bounds per volume
+// (the Vulkan rules allow kMaxVolumes volumes only),
 // validateDraws() per graph with at
 // most 65536 statics+treeBatches+dynamic draws summed over all volumes,
 // one shared cookie (validateImage, any name) when the prefix holds a
@@ -68,31 +72,39 @@
 // Author: Muse Spark 1.3 (Meta, T3 Code)
 
 #include <algorithm>
-#include <optional>
 #include <bitset>
 #include <bit>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
 #include <memory>
+#include <optional>
 #include <string_view>
 #include <vector>
 
 #include "level_catalog.h"
+#include "level_cone.h"
 #include "level_lighting.h"
 #include "level_model_surface.h"
+#include "level_rules.h"
 #include "level_shadow.h"
 
 namespace level_local {
 
 inline constexpr uint32_t kMaxVolumes = 80;
-// One bit per shadow volume; the width follows the cap.
-using CookieMask = std::bitset<kMaxVolumes>;
+// Lamp batching (lead 413), by Claude Sonnet 5.6. kMaxVolumes is one batch: the slices of the shadow array.
+// Interactive play draws up to kMaxBatches batches per view; the measured worst case is 209 entries (3 batches).
+inline constexpr uint32_t kMaxBatches = 8;
+inline constexpr uint32_t kMaxTotalVolumes = kMaxBatches * kMaxVolumes;
+// Refused lights only remove whole lights, which never adds a batch to greedy packing.
+inline constexpr uint32_t kBatchSlots = kMaxBatches;
+// One bit per shadow volume of the whole view.
+using CookieMask = std::bitset<kMaxTotalVolumes>;
 static_assert(kMaxVolumes > 64 && kMaxVolumes <= 128, "the logged mask has a low and a high word");
 // Low 64 bits of the volume mask as a word.
 inline uint64_t maskLow(const CookieMask& mask) noexcept { return (mask & CookieMask(~0ULL)).to_ullong(); }
-inline uint64_t maskHigh(const CookieMask& mask) noexcept { return (mask >> 64).to_ullong(); }
-// Whether shadow volume `ordinal` takes the second cookie.
+inline uint64_t maskHigh(const CookieMask& mask) noexcept { return ((mask >> 64) & CookieMask(~0ULL)).to_ullong(); } // diagnostics: first 128 volumes
+// Vulkan: whether its single batch binds the second cookie for this volume.
 inline bool secondCookie(const CookieMask& mask, uint32_t ordinal) noexcept
 {
     return ordinal < kMaxVolumes && mask.test(ordinal);
@@ -102,31 +114,54 @@ inline constexpr uint32_t kMaxEdge = 1536;
 inline constexpr uint32_t kAtlasSize = 3072;
 
 // OGSR preview by GPT-6.3 Astra (Codex). R4's atlas determines the
-// projector offset. The independent Vulkan array bounds each light tile.
+// projector offset. The independent D3D12 array bounds each light tile.
+inline constexpr uint32_t kNativeMinEdge = 128;
+inline constexpr uint32_t kPreviewMaxEdge = 2048;
+
+struct Edges {
+    uint32_t minimum, maximum;
+};
+
+// Use the upstream tile bounds for allocation and validation so a legal
+// light edge cannot be rejected by an older native preset.
+constexpr Edges configuredEdges(uint32_t atlas, uint32_t minimum, uint32_t maximum) noexcept {
+    const uint32_t high = std::min(atlas, maximum);
+    return {std::min(minimum, high), high};
+}
+
 struct Sizes {
     uint32_t atlas = kAtlasSize;
     uint32_t array = kMaxEdge;
     uint32_t minimum = kMinEdge;
+    uint32_t maximum = array;
 
-    // Clamps an OGSR atlas triple to the native array bounds.
+    // Vulkan: the array follows the effective maximum instead of the two tiers.
     static constexpr Sizes fromOgsr(uint32_t atlas, uint32_t minimum, uint32_t maximum) noexcept {
         const uint32_t array = std::min(atlas, maximum);
         return {atlas, array, std::min(minimum, array)};
     }
 
     constexpr bool operator==(const Sizes&) const noexcept = default;
-    constexpr bool valid() const noexcept {
-        // Preserve the original reference packet bounds.
-        if (*this == Sizes{})
-            return true;
-        // The upstream local-shadow cvars allow 128..512 and 512..2048.
-        return minimum >= 128 && minimum <= 512 && array >= 512 && array <= 2048 &&
+    bool valid() const noexcept {
+        if (level_rules::vulkan())
+            return *this == Sizes{} || (minimum >= kNativeMinEdge && minimum <= 512 && array >= 512 &&
+                array <= kPreviewMaxEdge && (atlas == 2048 || atlas == 2560 || atlas == 3072 || atlas == 4096));
+        return minimum >= kNativeMinEdge && minimum <= maximum &&
+            maximum <= array && maximum <= atlas &&
+            array == (maximum > kMaxEdge ? kPreviewMaxEdge : kMaxEdge) &&
             (atlas == 2048 || atlas == 2560 || atlas == 3072 || atlas == 4096);
     }
     constexpr bool accepts(uint32_t edge) const noexcept {
-        return edge >= minimum && edge <= array;
+        return edge >= minimum && edge <= maximum && edge <= array;
     }
 };
+
+// Physical array tiers stay fixed; the accepted tile interval follows the
+// effective settings used by the upstream projected-size allocator.
+constexpr Sizes optionSizes(uint32_t atlas, uint32_t minimum, uint32_t maximum) noexcept {
+    const Edges edges = configuredEdges(atlas, minimum, maximum);
+    return {atlas, edges.maximum > kMaxEdge ? kPreviewMaxEdge : kMaxEdge, edges.minimum, edges.maximum};
+}
 inline constexpr uint64_t kMaxTotalDraws = 65536;
 
 struct Volume {
@@ -135,7 +170,18 @@ struct Volume {
     level_shadow::Cascade graph{};
     float shadow[16]{};
     float lmap[16]{};
+    // A further face of the same source light as the previous volume. Set by the harvest, which
+    // knows the lights; the light rows' colour differs per face (LOD) and cannot tell.
+    bool sameLight = false;
+    // Light cone (r2_volumetric_lights) of a lamp R4 marks volumetric. Only with Stream::cones.
+    level_cone::Cone cone{};
 };
+
+// Called after a face of the light whose first volume is `first` was added.
+inline void joinFace(std::vector<Volume>& volumes, size_t first) noexcept {
+    if (volumes.size() > first + 1)
+        volumes.back().sameLight = true;
+}
 
 struct Stream {
     bool active = false;
@@ -149,9 +195,57 @@ struct Stream {
     std::shared_ptr<const level_model_surface::Image> cookie2{};
     CookieMask cookie2Mask{};
     Sizes sizes{};
-    // r_smap_lights_2side; unset until the collector reads it.
-    std::optional<bool> twoSided{};
+    // r2_volumetric_lights is on for this view; the cone target exists then, cones or not.
+    bool cones = false;
+    float coneTan[2]{}; // tangents of half the view's horizontal and vertical angle
+    std::optional<bool> twoSided{}; // Vulkan: unset until read
 };
+
+// Batches of the shadow volumes of a view. Batch k draws volumes and light rows
+// [k ? end[k-1] : 0, end[k]); the last one also draws the unshadowed rows. Never splits the faces of one
+// light. At or below kMaxVolumes there is exactly one batch.
+struct Batches {
+    uint32_t count = 0;
+    uint32_t end[kBatchSlots]{};
+    // First volume index of batch k.
+    constexpr uint32_t first(uint32_t k) const noexcept { return k == 0 ? 0u : end[k - 1]; }
+};
+
+// Greedily packs volumes into batches without splitting one light's faces; false when a light exceeds 6 faces or batches exceed kBatchSlots.
+inline bool planBatches(const std::vector<Volume>& volumes, Batches& out) noexcept {
+    out = {};
+    const size_t total = volumes.size();
+    if (total <= kMaxVolumes) {
+        out.count = 1;
+        out.end[0] = static_cast<uint32_t>(total);
+        return true;
+    }
+    size_t start = 0;
+    for (size_t i = 0; i < total;) {
+        size_t faces = 1;
+        while (i + faces < total && volumes[i + faces].sameLight)
+            ++faces;
+        if (faces > 6)
+            return false;
+        if (i + faces - start > kMaxVolumes) {
+            if (out.count + 1 >= kBatchSlots)
+                return false;
+            out.end[out.count++] = static_cast<uint32_t>(i);
+            start = i;
+        }
+        i += faces;
+    }
+    out.end[out.count++] = static_cast<uint32_t>(total);
+    return true;
+}
+
+// Shader constants of one volume's cone. The slice counts from the first volume of the batch that is in the
+// shadow array when the cone is drawn.
+inline level_cone::Constants coneRow(const Stream& s, const level_lighting::Light& light, uint32_t volume,
+                                     uint32_t firstOfBatch) noexcept {
+    const Volume& v = s.volumes[volume];
+    return level_cone::constants(v.cone, v.shadow, light, volume - firstOfBatch, v.edge, s.sizes.array, s.coneTan);
+}
 
 // Portable failure diagnosis for validate(): reason names the first failed
 // guard with a stable token, index the offending volume or light ordinal,
@@ -189,17 +283,42 @@ inline bool sameImageContent(const level_model_surface::Image& a,
     return std::memcmp(a.bytes.data(), b.bytes.data(), a.bytes.size()) == 0;
 }
 
-// Where a spot's projected image goes among the view's two cookie textures. Equal content
-// under another name takes the same slot (aliasMemo skips the byte compare for the repeats
-// of one such pointer). third: both slots hold other textures; nothing is changed.
-enum class CookieSlot { first, second, third, collision };
+// The projected-cookie slots of one view. third and collision leave the stream
+// unchanged; a third distinct image is the caller's decision.
+// A third distinct cookie is drawn with the first one only in native-only
+// interactive play; hybrid and replays refuse it.
+constexpr bool substituteThirdCookie(bool interactive, bool nativeOnly) noexcept { return interactive && nativeOnly; }
 
-// Assigns a spot's projected image to a cookie slot, reusing slots for equal content; third means both slots are taken by others.
+enum class CookieSlot : uint32_t { first, second, third, collision };
+
+// idx is the shadow volume's ordinal, below kMaxVolumes. aliasMemo holds the
+// one proven alias of the first cookie for the view.
+inline CookieSlot placeCookie(Stream& stream, const std::shared_ptr<const level_model_surface::Image>& image,
+                              uint32_t idx, std::shared_ptr<const level_model_surface::Image>* aliasMemo) noexcept {
+    if (stream.cookie == nullptr)
+        stream.cookie = image;
+    if (stream.cookie == image || (aliasMemo != nullptr && *aliasMemo == image))
+        return CookieSlot::first;
+    if (sameImageContent(*stream.cookie, *image)) {
+        if (aliasMemo != nullptr)
+            *aliasMemo = image;
+        return CookieSlot::first;
+    }
+    if (stream.cookie->hash == image->hash)
+        return CookieSlot::collision;
+    if (stream.cookie2 == nullptr)
+        stream.cookie2 = image;
+    else if (stream.cookie2 != image && !sameImageContent(*stream.cookie2, *image))
+        return stream.cookie2->hash == image->hash ? CookieSlot::collision : CookieSlot::third;
+    stream.cookie2Mask.set(idx);
+    return CookieSlot::second;
+}
+
+// Vulkan: the same slot choice without writing the mask; its caller sets the bit.
 inline CookieSlot placeCookie(std::shared_ptr<const level_model_surface::Image>& cookie,
-    std::shared_ptr<const level_model_surface::Image>& cookie2,
-    const std::shared_ptr<const level_model_surface::Image>& image,
-    std::shared_ptr<const level_model_surface::Image>* aliasMemo = nullptr) noexcept
-{
+                              std::shared_ptr<const level_model_surface::Image>& cookie2,
+                              const std::shared_ptr<const level_model_surface::Image>& image,
+                              std::shared_ptr<const level_model_surface::Image>* aliasMemo = nullptr) noexcept {
     if (!cookie) {
         cookie = image;
         return CookieSlot::first;
@@ -415,10 +534,14 @@ inline bool validate(const Stream& s, const level_lighting::Stream& lights,
             return fail("inactive_cookie2", kNoIndex);
         if (s.cookie2Mask.any())
             return fail("inactive_cookie2_mask", kNoIndex);
+        if (s.cones)
+            return fail("inactive_cones", kNoIndex);
         return true;
     }
     if (s.generation == 0u)
         return fail("zero_generation", kNoIndex);
+    if (s.cones && !(std::isfinite(s.coneTan[0]) && s.coneTan[0] > 0.f && std::isfinite(s.coneTan[1]) && s.coneTan[1] > 0.f))
+        return fail("cone_view_angle", kNoIndex);
     if (!lights.active)
         return fail("lighting_inactive", kNoIndex);
     if (lights.generation == 0u)
@@ -454,7 +577,15 @@ inline bool validate(const Stream& s, const level_lighting::Stream& lights,
     }
     if (s.volumes.size() != prefix)
         return fail("volume_count", s.volumes.size() < prefix ? s.volumes.size() : prefix);
-    if (prefix > kMaxVolumes)
+    Batches batches;
+    for (size_t i = 0, faces = 1; i < prefix; ++i) {
+        faces = s.volumes[i].sameLight ? faces + 1 : 1;
+        if (s.volumes[i].sameLight && (i == 0 || faces > 6 || lights.lights[i].kind != level_lighting::Kind::OmniFace ||
+                lights.lights[i - 1].kind != level_lighting::Kind::OmniFace))
+            return fail("light_group", i);
+    }
+    // Vulkan draws one batch.
+    if (prefix > (level_rules::vulkan() ? kMaxVolumes : kMaxTotalVolumes) || !planBatches(s.volumes, batches))
         return fail("too_many_volumes", prefix);
     // First shared cookie for a shadowed Spot, none for OmniFace only; an
     // optional second distinct cookie covers exactly one more Spot identity.
@@ -501,7 +632,7 @@ inline bool validate(const Stream& s, const level_lighting::Stream& lights,
         if (s.cookie2Mask.any())
             return fail("cookie2_mask_without_cookie2", kNoIndex);
     } else {
-        for (size_t i = 0; i < kMaxVolumes; ++i) {
+        for (size_t i = 0; i < kMaxTotalVolumes; ++i) {
             if (!s.cookie2Mask.test(i))
                 continue;
             if (i >= prefix)
@@ -519,6 +650,8 @@ inline bool validate(const Stream& s, const level_lighting::Stream& lights,
             return fail("ordinal_mismatch", i);
         if (!s.sizes.accepts(v.edge))
             return fail("edge_range", i);
+        if (v.cone.active && (!s.cones || !level_cone::usable(v.cone)))
+            return fail("cone_invalid", i);
         for (int k = 0; k < 16; ++k) {
             if (!std::isfinite(v.shadow[k]))
                 return fail("shadow_nonfinite", i);
@@ -539,7 +672,12 @@ inline bool validate(const Stream& s, const level_lighting::Stream& lights,
             return fail("lmap_relation", i);
         if (!level_shadow::validateDraws(v.graph, cat, imageCount, inspect))
             return fail("draws_invalid", i);
+        // The draw cap is per batch.
+        for (uint32_t k = 1; k < batches.count; ++k)
+            if (i == batches.first(k))
+                total = 0;
         total += static_cast<uint64_t>(v.graph.statics.size()) + v.graph.treeBatches + v.graph.dynamic;
+        level_peaks::note(level_peaks::List::local_total, static_cast<size_t>(total), kMaxTotalDraws);
         if (total > kMaxTotalDraws)
             return fail("total_draws_exceeded", i);
     }

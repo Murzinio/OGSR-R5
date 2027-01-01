@@ -1,4 +1,5 @@
 #pragma once
+// R5 DX12 and R5 Vulkan versions combined by Claude Sonnet 5.6 (claude-sonnet-5-6).
 // Portable particle stream API (C++20, stdlib + level_model_assets.h only).
 // No D3D/DXGI/engine types. Producers fill Stream; consumers validate/consume.
 // Frozen std-only C++20 API in namespace level_particles.
@@ -28,6 +29,8 @@ inline constexpr uint32_t drawState(bool culling, bool cullCcw, bool clamped, bo
 enum class Phase : uint32_t { Additive = 1, Sorted = 2, Distortion = 3 };
 // How a draw mixes with the frame inside its phase.
 enum class Blend : uint32_t { Add = 1, AlphaAdd = 2, Alpha = 3 };
+// Particle definitions with culling enabled (R4: CULL_CCW culls back faces, CULL_CW front faces).
+enum class Cull : uint32_t { None = 0, Back = 1, Front = 2 };
 
 // 24-byte particle vertex: position[3] at 0, color at 12, uv[2] at 16.
 struct Vertex {
@@ -47,6 +50,9 @@ struct Draw {
     uint32_t ordinal = 0;
     std::shared_ptr<const level_model_surface::Image> image{};
     std::vector<Vertex> vertices{};
+    Cull cull = Cull::None;
+    // HUD-mode sprite: drawn with Stream::hudViewProjection in the near depth range.
+    bool hud = false;
     // Bits 0-1 cull (1 none, 2 back, 3 front), bit 2 clamped sprite, bit 3 HUD projection.
     // 0: unset.
     uint32_t state = 0;
@@ -58,9 +64,34 @@ struct Stream {
     uint32_t generation = 0;
     float fogPlane[4]{};
     std::vector<Draw> draws{};
-    // Device.mFullTransform_hud2; unset without HUD particles.
-    std::optional<std::array<float, 16>> hudViewProjection{};
+    // All zero unless a draw is HUD-mode.
+    float hudViewProjection[16]{};
+    // Vulkan producer (state bit 3): Device.mFullTransform_hud2; unset without HUD particles.
+    std::optional<std::array<float, 16>> vkHudViewProjection{};
 };
+
+// R4 draws HUD-mode particles with the viewport depth range [0, kHudMaxDepth].
+inline constexpr float kHudMaxDepth = 0.02f;
+
+// True when any draw is HUD-mode.
+inline bool hasHud(const Stream& stream) {
+    for (const Draw& d : stream.draws)
+        if (d.hud)
+            return true;
+    return false;
+}
+
+// Finite; nonzero when a HUD draw needs it, zero with only world draws. With no
+// draws either is valid: validateOptional clears a bad payload and keeps the header.
+inline bool validHudMatrix(const Stream& stream) {
+    bool nonzero = false;
+    for (float f : stream.hudViewProjection) {
+        if (!std::isfinite(f))
+            return false;
+        nonzero |= f != 0.0f;
+    }
+    return stream.draws.empty() || nonzero == hasHud(stream);
+}
 
 // FNV-1a 64-bit over the exact tight little-endian 24-byte vertex stream.
 // Each float contributes its 4 IEEE-754 bytes low-byte-first; color as 4 LE bytes.
@@ -115,6 +146,9 @@ inline bool validate(const Stream& stream, bool rehash = false) {
                 return false;
         if (!stream.draws.empty())
             return false;
+        for (float f : stream.hudViewProjection)
+            if (f != 0.0f)
+                return false;
         return true;
     }
     // Active: generation > 0, finite fogPlane with nonzero xyz length.
@@ -131,6 +165,8 @@ inline bool validate(const Stream& stream, bool rehash = false) {
         return false;
 
     if (stream.draws.size() > 4096)
+        return false;
+    if (!validHudMatrix(stream))
         return false;
 
     uint32_t totalQuads = 0;
@@ -167,6 +203,9 @@ inline bool validate(const Stream& stream, bool rehash = false) {
             if (blendVal != static_cast<uint32_t>(Blend::Alpha))
                 return false;
         }
+
+        if (static_cast<uint32_t>(d.cull) > static_cast<uint32_t>(Cull::Front))
+            return false;
 
         // Image non-null and validated (rehash passed through)
         if (!d.image)

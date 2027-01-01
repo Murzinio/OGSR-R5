@@ -1,4 +1,6 @@
 #pragma once
+// R5 DX12 and R5 Vulkan versions combined by Claude Sonnet 5.6 (claude-sonnet-5-6).
+#include <array>
 // Deferred-only animated surface bindings v1. Portable,
 // standalone standard C++20 header (standard library + level_model_assets.h
 // only): classification of the exact deferred animated PS variant names,
@@ -32,6 +34,8 @@
 #include <vector>
 
 #include "level_model_assets.h"
+#include "level_rules.h"
+#include "shader_stage.h"
 
 namespace level_model_surface {
 
@@ -50,10 +54,29 @@ enum class Mode : std::uint32_t {
     FlatDetail = 10, // OGSR world, base and detail colour
     ArefFoliage = 11, // OGSR world, alpha-tested base and foliage bump
     ColorClassic = 12, // OGSR parallax + colour detail (GPT-6.3 Astra, Codex)
-    // ABI 15, Vulkan route only (Claude Sonnet 5.6): deffer_base_hud_flat in dry
-    // weather. Flat with gloss 0 and the first-person pairing.
-    HudFlat = 13,
+    HudFlat = 13, // deffer_base_hud_flat: base colour, mesh normal, dry gloss 0
+    HudAref = 14, // deffer_base_hud_aref_bump-hq: Hud plus the alpha test
+    // models_compscreen (Gauss rifle screens): Flat with albedo + 0.1 and the
+    // emission noise. scale carries timers.z, parallax affects^2 * 30.
+    ScreenFlat = 15,
+    HudParticleHard = 16,
+    HudParticleAlpha = 17,
+    WorldLensDepth = 18, // 3dss.s element_0 on a dropped scope
 };
+
+// World lenses are rigid. The HUD base/Z-write pair has its own projection
+// and stencil lifecycle and never enters this gate. Stock 3dss.s element_0
+// binds only VS+PS. A compiled fork geometry stage changes the coverage.
+// True for the rigid world-lens depth pairing.
+constexpr bool worldLensDepth(std::string_view vs, std::string_view gs, std::string_view ps,
+    bool tessellated) noexcept {
+    return !tessellated && vs == "3dss_base_0" && shader_stage::absentName(gs) && ps == "3dss_base";
+}
+
+// True for the HUD particle modes.
+constexpr bool hudParticle(Mode mode) noexcept {
+    return mode == Mode::HudParticleHard || mode == Mode::HudParticleAlpha;
+}
 
 // One animated surface binding for one accepted deferred draw. material is
 // the L_material word, scale the real stage-0 m_detail_scale where the mode
@@ -86,6 +109,36 @@ struct Binding {
     // row-major perspective projection validated like level_lighting.h.
     float tessLod = 0.f;
     float tessProjection[16]{};
+    // Number of hand leaves already accepted in the same mapHUD walk.
+    std::uint32_t handsBefore = 0;
+    float hudFogPlane[4]{};
+    float hotness = 0.f, transparency = 0.f;
+    bool hideMarked = false;
+    float lensHoleScale = 0.f; // zero disables both expansion and circle clipping
+
+    // R4 apply_lmaterial runs after apply_object. Cold s_base clears both
+    // L_hotness components even when the owner is the living actor.
+    void setParticleHeat(bool hotBase, float ownerHeat, float ownerTransparency) noexcept {
+        hotness = hotBase ? ownerHeat : 0.f;
+        transparency = hotBase ? ownerTransparency : 0.f;
+    }
+};
+
+// Starts and counts use the deferred ID order (8, C, E, F).
+struct HeatTable
+{
+    std::array<std::uint32_t, 8> ranges{};
+    std::vector<std::array<float, 2>> values;
+
+    // Appends one heat lane for a binding list.
+    void append(unsigned lane, const std::vector<Binding>& bindings)
+    {
+        ranges[lane] = static_cast<std::uint32_t>(values.size());
+        ranges[lane + 4] = static_cast<std::uint32_t>(bindings.size());
+        for (const auto& b : bindings)
+            values.push_back(b.hotness > 0.f ? std::array<float, 2>{b.hotness, b.transparency} :
+                std::array<float, 2>{});
+    }
 };
 
 // Per-view animated streams, appended as View::modelSurface: rigid body
@@ -95,6 +148,7 @@ struct Stream {
     std::vector<Binding> rigid;
     std::vector<Binding> skin;
     std::vector<Binding> hands;
+    float worldLensVP[16]{}; // unjittered, as in 3dss_base.vs
 };
 
 // The mode of one deferred animated PS variant name with the exact shader
@@ -111,10 +165,12 @@ struct Stream {
 // hands=true (every other mode requires false) and only the PN modes
 // require both hs and ds (every other mode requires both false).
 // Every other name or flag combination is unknown: false, out untouched.
-// vkHud: only the Vulkan route sets it. It adds the two flat HUD names:
-// hud_flat as HudFlat (hands=true) and hud_aref_flat as Aref (hands=false).
+// The Vulkan rules have no screen, detector or equipment HUD-flat entries; their
+// collect route sets vkHud, which adds hud_flat as HudFlat (hands=true) and
+// hud_aref_flat as Aref (hands=false).
 inline bool classify(std::string_view ps, bool hands, bool hs, bool ds, Mode& out, bool vkHud = false) {
-    if (vkHud && !hs && !ds) {
+    const bool vk = level_rules::vulkan();
+    if (vk && vkHud && !hs && !ds) {
         if (hands && ps == "deffer_base_hud_flat") {
             out = Mode::HudFlat;
             return true;
@@ -131,6 +187,8 @@ inline bool classify(std::string_view ps, bool hands, bool hs, bool ds, Mode& ou
         bool tess;
     } kModes[] = {
         {"deffer_base_flat", Mode::Flat, false, false},
+        {"models_detector_3_base", Mode::Flat, false, false},
+        {"models_compscreen", Mode::ScreenFlat, false, false},
         {"deffer_base_flat_d", Mode::FlatDetail, false, false},
         {"deffer_base_aref_bump-hq", Mode::ArefFoliage, false, false},
         {"deffer_base_aref_flat", Mode::Aref, false, false},
@@ -141,9 +199,17 @@ inline bool classify(std::string_view ps, bool hands, bool hs, bool ds, Mode& ou
         {"deffer_base_bump(TESS_PN,)", Mode::BumpPN, false, true},
         {"deffer_base_bump(TESS_PN,USE_TDETAIL,USE_TDETAIL_BUMP,)", Mode::DetailPN, false, true},
         {"deffer_base_hud_bump-hq", Mode::Hud, true, false},
+        // First-person equipment only (hands=false: the equipment harvest).
+        // R4 deffer_base_hud_aref_flat.ps is the Aref body (def_gloss).
+        {"deffer_base_hud_flat", Mode::HudFlat, false, false},
+        {"deffer_base_hud_aref_flat", Mode::Aref, false, false},
+        {"deffer_base_hud_aref_bump-hq", Mode::HudAref, false, false},
         {"deffer_base_hud_bump(TESS_PN,)", Mode::HudPN, true, true},
     };
     for (const auto& entry : kModes) {
+        if (vk && (entry.mode == Mode::ScreenFlat || entry.mode == Mode::HudAref || entry.mode == Mode::HudFlat ||
+                ps == "deffer_base_hud_aref_flat" || ps == "models_detector_3_base"))
+            continue;
         if (ps == entry.ps && hands == entry.hands && hs == entry.tess && ds == entry.tess) {
             out = entry.mode;
             return true;
@@ -155,12 +221,19 @@ inline bool classify(std::string_view ps, bool hands, bool hs, bool ds, Mode& ou
 // The number of used contiguous PS texture slots (actual indices, no
 // remap) one mode samples: Flat/Aref 1, Bump/BumpPN 2, Classic 3,
 // ColorClassic 4, DetailClassic 6, DetailPN 5, Hud/HudPN 2 (actual t2 is rain and is
-// intentionally omitted on dry HUD). Unknown modes use 0.
+// intentionally omitted on dry HUD). Unknown modes use 0, as do HudAref and the
+// modes after it under the Vulkan rules, which have no shaders for them.
 inline std::uint32_t stageCount(Mode mode) {
+    if (level_rules::vulkan() && mode >= Mode::HudAref)
+        return 0;
     switch (mode) {
     case Mode::Flat:
     case Mode::Aref:
     case Mode::HudFlat:
+    case Mode::ScreenFlat:
+    case Mode::HudParticleHard:
+    case Mode::HudParticleAlpha:
+    case Mode::WorldLensDepth:
         return 1;
     case Mode::ArefFoliage:
     case Mode::FlatDetail:
@@ -168,6 +241,7 @@ inline std::uint32_t stageCount(Mode mode) {
     case Mode::BumpPN:
     case Mode::Hud:
     case Mode::HudPN:
+    case Mode::HudAref:
         return 2;
     case Mode::Classic:
         return 3;
@@ -219,10 +293,15 @@ inline float tessFactor(float lod) {
 // the finite-vertex check already ran at production and first upload, so a
 // per-draw call with false stays O(1). No hidden allocation, no I/O.
 inline bool validateBinding(const Binding& binding, bool hands, std::size_t replicaRows, bool rehash, bool vkHud = false) {
+    const bool vk = level_rules::vulkan();
     const std::uint32_t stages = stageCount(binding.mode);
-    if (stages == 0 || (binding.mode == Mode::HudFlat && !vkHud))
+    if (stages == 0 || (vk && binding.mode == Mode::HudFlat && !vkHud))
         return false;
-    const bool wantsHands = binding.mode == Mode::Hud || binding.mode == Mode::HudPN || binding.mode == Mode::HudFlat;
+    if (!std::isfinite(binding.lensHoleScale) || binding.lensHoleScale < 0.f ||
+        ((binding.hideMarked || binding.lensHoleScale != 0.f) && binding.mode != Mode::WorldLensDepth))
+        return false;
+    const bool wantsHands = binding.mode == Mode::Hud || binding.mode == Mode::HudPN ||
+        (vk && binding.mode == Mode::HudFlat);
     if (hands != wantsHands)
         return false;
     if (!std::isfinite(binding.material) || binding.material < 0.f || binding.material > 4.f / 3.f)
@@ -238,13 +317,17 @@ inline bool validateBinding(const Binding& binding, bool hands, std::size_t repl
     if (binding.mode == Mode::DetailClassic || binding.mode == Mode::ColorClassic || binding.mode == Mode::DetailPN || binding.mode == Mode::FlatDetail) {
         if (!std::isfinite(binding.scale) || binding.scale <= 0.f)
             return false;
+    } else if (binding.mode == Mode::ScreenFlat) {
+        if (!std::isfinite(binding.scale) || binding.scale < 0.f ||
+            !std::isfinite(binding.parallax) || binding.parallax < 0.f)
+            return false;
     } else if (binding.scale != 0.f) {
         return false;
     }
     if (binding.mode == Mode::Classic || binding.mode == Mode::DetailClassic || binding.mode == Mode::ColorClassic) {
         if (!std::isfinite(binding.parallax) || binding.parallax < 0.f || binding.parallax > 0.5f)
             return false;
-    } else if (binding.parallax != 0.f) {
+    } else if (binding.mode != Mode::ScreenFlat && binding.parallax != 0.f) {
         return false;
     }
     const bool foliage = binding.mode == Mode::ArefFoliage;
@@ -256,7 +339,7 @@ inline bool validateBinding(const Binding& binding, bool hands, std::size_t repl
     } else if (binding.foliageGloss != 0.f || binding.wetness != 0.f) {
         return false;
     }
-    if (binding.mode == Mode::Aref || foliage) {
+    if (binding.mode == Mode::Aref || binding.mode == Mode::HudAref || foliage) {
         if (!std::isfinite(binding.alphaRef) || binding.alphaRef < 0.f || binding.alphaRef > 1.f)
             return false;
     } else if (binding.alphaRef != 0.f) {

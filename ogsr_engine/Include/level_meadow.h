@@ -8,11 +8,14 @@
 // words; this header owns no shadow data and duplicates none of it.
 // Meadow grass contract by Muse Spark (Meta, T3 Code).
 
+#include <algorithm>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <iterator>
 #include <memory>
+#include <type_traits>
 #include <vector>
 
 #include "level_model_assets.h"
@@ -115,9 +118,76 @@ inline constexpr std::uint32_t kMaxTotalInstances = 524288;
 inline constexpr std::uint32_t kMaxLods = 4096;
 inline constexpr std::uint32_t kMaxLodQuads = 16384;
 inline constexpr std::uint32_t kMaxTotalQuads = 65536;
+
+// A LOD item with a non-finite screen size (NaN lod_factor from a sphere
+// smaller than its box) is packed by R4 with fade alpha 0, and lod.ps clips
+// every pixel of it. It draws nothing, so it is left out.
+inline bool lodDraws(float ssa)
+{
+    return std::isfinite(ssa);
+}
+
+// The count of items left out, reported when it first appears and each time it
+// grows within one level generation.
+struct LodSkips
+{
+    std::uint32_t generation = 0;
+    std::uint32_t most = 0;
+
+    // Records a new skip count for level; true when it grows (the caller reports it).
+    bool note(std::uint32_t level, std::uint32_t count)
+    {
+        if (level != generation)
+        {
+            generation = level;
+            most = 0;
+        }
+        if (count <= most)
+            return false;
+        most = count;
+        return true;
+    }
+};
 inline constexpr std::uint32_t kMaxMeshVertices = 65536;
 inline constexpr std::uint32_t kMaxMeshIndices = 393216;
 inline constexpr std::uint32_t kMaxSetupCount = 16;
+
+// Both native shaders read direction/strength starting at float4 row 16.
+using NativeBenders = float[2 * kMaxSetupCount][4];
+
+// Packs up to kMaxSetupCount bender pos/dir pairs into native rows (positions first, directions from row 16), zeroing the rest.
+template<class Source>
+inline void packBenders(const Source& source, NativeBenders& packed) noexcept {
+    static_assert(std::extent_v<decltype(source.pos)> >= kMaxSetupCount);
+    static_assert(std::extent_v<decltype(source.dir)> >= kMaxSetupCount);
+
+    // Upstream packs up to 64 benders. Native velocity uses the same loop
+    // bound for both frames, so clear unused pairs even when reusing storage.
+    for (auto& row : packed)
+        std::fill_n(row, std::size(row), 0.f);
+
+    const auto count = std::min(source.count, kMaxSetupCount);
+    for (std::uint32_t i = 0; i < count; ++i) {
+        const auto& pos = source.pos[i];
+        const auto& dir = source.dir[i];
+        auto& p = packed[i];
+        auto& d = packed[kMaxSetupCount + i];
+        p[0] = pos.x;
+        p[1] = pos.y;
+        p[2] = pos.z;
+        p[3] = pos.w;
+        d[0] = dir.x;
+        d[1] = dir.y;
+        d[2] = dir.z;
+        d[3] = dir.w;
+    }
+}
+
+// R4 passes the bender setting through as a float and the grass shader loops
+// while b < y, so a fractional y runs ceil(y) benders.
+inline float benderCount(float y) noexcept {
+    return std::ceil(y);
+}
 
 namespace detail {
 

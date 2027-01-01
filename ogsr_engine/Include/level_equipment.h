@@ -1,4 +1,5 @@
 #pragma once
+// R5 DX12 and R5 Vulkan versions combined by Claude Sonnet 5.6 (claude-sonnet-5-6).
 // Portable first-person equipment validation. Self-contained (C++
 // standard library + level_hands.h / level_model_surface.h / level_view.h
 // only): no D3D/DXGI/Vulkan/engine types appear here. level_view.h carries
@@ -29,7 +30,8 @@
 // Per-draw active rules (for each index i):
 //  - equipment.draws[i].object == 1 (separate namespace, real primary slot)
 //  - all draws share one common nonzero lifetime
-//  - Hud uses one influence. OGSR Flat and Classic use the validated skin layout.
+//  - DX12 rules: every mode uses the validated skin layout, 1..4 influences (R4 skinning_N).
+//    Vulkan rules: HUD materials take one influence (two on the collect route, vkHud).
 //  - Binding validation follows the actual material even in the HUD viewport.
 // OGSR equipment support by GPT-6.3 Astra (Codex).
 // No names, counts, hardcoded IDs. No producer/GPU changes.
@@ -44,6 +46,7 @@
 
 #include "level_hands.h"
 #include "level_model_surface.h"
+#include "level_rules.h"
 #include "level_view.h"
 
 namespace level_equipment {
@@ -73,12 +76,15 @@ inline constexpr HistoryAction historyAction(bool pip, bool canceled, bool nativ
     return native && !legacyN7 && historyValid ? HistoryAction::Resolve : HistoryAction::Restart;
 }
 
-// vkHud: set by the Vulkan route only; adds the flat HUD materials and two bones.
-// True for the surface modes equipment draws accept; vkHud adds HudFlat and Aref.
-inline constexpr bool supports(level_model_surface::Mode mode, bool vkHud = false) noexcept {
+// True for the surface modes equipment draws accept. Under the Vulkan rules vkHud
+// is the collect route, which adds HudFlat and Aref; the other route takes neither.
+inline bool supports(level_model_surface::Mode mode, bool vkHud = false) noexcept {
     using level_model_surface::Mode;
-    return mode == Mode::Hud || mode == Mode::Classic || mode == Mode::Flat ||
-        (vkHud && (mode == Mode::HudFlat || mode == Mode::Aref));
+    if (level_rules::vulkan())
+        return mode == Mode::Hud || mode == Mode::Classic || mode == Mode::Flat ||
+            (vkHud && (mode == Mode::HudFlat || mode == Mode::Aref));
+    return mode == Mode::Hud || mode == Mode::Classic || mode == Mode::Flat || mode == Mode::Aref ||
+        mode == Mode::HudFlat || mode == Mode::HudAref || mode == Mode::ScreenFlat || level_model_surface::hudParticle(mode);
 }
 
 // Validates the equipment stream of one view and records the failure name.
@@ -191,13 +197,16 @@ inline bool validate(const level_view::View& view, std::string& error, bool vkHu
             error = "equipment_null_geometry";
             return false;
         }
+        const bool vk = level_rules::vulkan();
         const bool hud = binding.mode == level_model_surface::Mode::Hud ||
-            (vkHud && binding.mode == level_model_surface::Mode::HudFlat);
-        const bool hudMaterial = hud || (vkHud && binding.mode == level_model_surface::Mode::Aref);
-        const uint32_t influences = draw.geometry->influences;
-        if (hudMaterial && influences != 1u && !(vkHud && influences == 2u)) {
-            error = "equipment_influences_not_one";
-            return false;
+            (vk && vkHud && binding.mode == level_model_surface::Mode::HudFlat);
+        if (vk) {
+            const bool hudMaterial = hud || (vkHud && binding.mode == level_model_surface::Mode::Aref);
+            const uint32_t influences = draw.geometry->influences;
+            if (hudMaterial && influences != 1u && !(vkHud && influences == 2u)) {
+                error = "equipment_influences_not_one";
+                return false;
+            }
         }
 
         if (!supports(binding.mode, vkHud)) {
@@ -205,8 +214,24 @@ inline bool validate(const level_view::View& view, std::string& error, bool vkHu
             return false;
         }
 
+        if (level_model_surface::hudParticle(binding.mode)) {
+            const unsigned expected = binding.mode == level_model_surface::Mode::HudParticleHard ? 1u : 2u;
+            if (draw.geometry->influences != expected) {
+                error = "equipment_particle_layout";
+                return false;
+            }
+            if (!std::isfinite(binding.hotness) || !std::isfinite(binding.transparency)) {
+                error = "equipment_particle_hotness";
+                return false;
+            }
+            for (float v : binding.hudFogPlane)
+                if (!std::isfinite(v)) {
+                    error = "equipment_particle_fog";
+                    return false;
+                }
+        }
         const size_t replicaRows = draw.geometry->vb.size();
-        if (!level_model_surface::validateBinding(binding, hud, replicaRows, false, vkHud)) {
+        if (!level_model_surface::validateBinding(binding, hud, replicaRows, false, vk && vkHud)) {
             error = "equipment_binding_invalid";
             return false;
         }

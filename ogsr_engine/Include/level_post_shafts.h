@@ -18,17 +18,17 @@ struct Extent
     std::uint32_t width = 0, height = 0;
 };
 
-// R4 sunshaft mode selected for this frame.
-enum class Decision { unavailable, heatvision, disabled, otherMode, ogse };
+// R4 sunshaft mode selected for this frame; this copy also covers the mrmnwar mode.
+enum class Decision { unavailable, heatvision, disabled, otherMode, ogse, manowar };
 
 // Selects the mode from the R4 gates in priority order.
-constexpr Decision r4Decision(bool heatvision, bool enabled, bool ogseMode)
+constexpr Decision r4Decision(bool heatvision, bool enabled, bool ogseMode, bool manowarMode = false)
 {
     if (heatvision)
         return Decision::heatvision;
     if (!enabled)
         return Decision::disabled;
-    return ogseMode ? Decision::ogse : Decision::otherMode;
+    return ogseMode ? Decision::ogse : manowarMode ? Decision::manowar : Decision::otherMode;
 }
 
 // Log string for a decision.
@@ -40,6 +40,7 @@ constexpr const char* decisionName(Decision decision)
     case Decision::disabled: return "disabled";
     case Decision::otherMode: return "other_mode";
     case Decision::ogse: return "ogse";
+    case Decision::manowar: return "manowar";
     default: return "unavailable";
     }
 }
@@ -74,6 +75,64 @@ struct FinalInputs
     JitterHq jitterHq = JitterHq::unavailable;
 };
 
+// ss_manowar (r_SunShafts_Radius and _Blend, the two sample steps, the weather's raw intensity).
+// DX-only mode state: manowar sun-shaft inputs.
+struct ManowarInputs
+{
+    float radius = 0.f, blend = 0.f, step0 = 0.f, step1 = 0.f, sunShaftsIntensity = 0.f;
+};
+
+// R4 accum_direct_volumetric (the volumetric sun). Claude Sonnet 5.6 (W1).
+struct VolumetricInputs
+{
+    bool selected = false; // the mode has the volumetric sun: the target exists from now on
+    bool draw = false;
+    std::uint32_t quality = 0; // r_sun_shafts 1..3: 15, 25 or 30 ray samples
+    float intensity = 0.f;     // the weather's sun shafts intensity
+    std::array<float, 3> sunColor{};
+    std::array<float, 3> sunDirection{}; // view space, normalized
+    float fogNear = 0.f, fogFar = 0.f;
+};
+
+// Expands an R4 SNORM jitter byte to [-1, 1] as the sampler reads it.
+constexpr float snormByte(std::uint8_t byte)
+{
+    const int value = byte > 127 ? static_cast<int>(byte) - 256 : static_cast<int>(byte);
+    return value <= -127 ? -1.f : static_cast<float>(value) / 127.f;
+}
+
+// r4_rendertarget_accum_direct.cpp:10-35, the far cascade's volume: the corners of the middle
+// cascade's clip box from z 0.7 to 1, and the twelve triangles of R4's index list.
+constexpr float kVolumeCorners[8][3] = {{-1, -1, 0.7f}, {-1, -1, 1}, {-1, 1, 1}, {-1, 1, 0.7f},
+    {1, 1, 1}, {1, 1, 0.7f}, {1, -1, 1}, {1, -1, 0.7f}};
+constexpr std::uint32_t kVolumeIndices[36] = {3, 2, 1, 3, 1, 0, 7, 6, 5, 5, 6, 4, 3, 5, 2, 4, 2, 5,
+    1, 6, 7, 7, 0, 1, 5, 3, 0, 7, 5, 0, 1, 4, 6, 2, 4, 1};
+
+// The corners in view space, from the receiver's view-to-clip matrix of the middle cascade
+// (row vectors, affine). False when that matrix cannot be inverted.
+inline bool volumeCorners(const float (&volume)[16], float (&out)[8][4])
+{
+    const float a = volume[0], b = volume[1], c = volume[2], d = volume[4], e = volume[5],
+        f = volume[6], g = volume[8], h = volume[9], i = volume[10];
+    const float det = a * (e * i - f * h) - b * (d * i - f * g) + c * (d * h - e * g);
+    if (!(det != 0.f) || !(det - det == 0.f))
+        return false;
+    const float r = 1.f / det;
+    const float inverse[3][3] = {{(e * i - f * h) * r, (c * h - b * i) * r, (b * f - c * e) * r},
+        {(f * g - d * i) * r, (a * i - c * g) * r, (c * d - a * f) * r},
+        {(d * h - e * g) * r, (b * g - a * h) * r, (a * e - b * d) * r}};
+    for (std::size_t corner = 0; corner < 8; ++corner)
+    {
+        const float x = kVolumeCorners[corner][0] - volume[12];
+        const float y = kVolumeCorners[corner][1] - volume[13];
+        const float z = kVolumeCorners[corner][2] - volume[14];
+        for (std::size_t axis = 0; axis < 3; ++axis)
+            out[corner][axis] = x * inverse[0][axis] + y * inverse[1][axis] + z * inverse[2][axis];
+        out[corner][3] = 1.f;
+    }
+    return true;
+}
+
 // Per-frame shafts state: decision plus blur and final inputs.
 struct Inputs
 {
@@ -81,6 +140,9 @@ struct Inputs
     Decision decision = Decision::unavailable;
     BlurInputs blur{};
     FinalInputs final{};
+    ManowarInputs manowar{};
+    bool manowarSelected = false; // the mode is ss_manowar: its targets and pipelines exist from now on
+    VolumetricInputs volumetric{};
 };
 
 // Width, height and inverse texel size for the sample math.
@@ -233,5 +295,62 @@ std::array<float, 4> blurPixel(std::uint32_t x, std::uint32_t y, Extent screen,
     accum[3] = unorm8(accum[3] / blurSamples * 2.f +
         (saturate(sun.angleCos * 0.1f + 0.9f) - 0.99999f));
     return accum;
+}
+
+// ssss_mrmnwar: CPU reference. The mask keeps only the sky's colour.
+constexpr std::array<float, 4> manowarMask(const std::array<float, 3>& scene, float depth)
+{
+    const float r = std::clamp(depth / 100.f, 0.f, 1.f) * 1000.f;
+    return {std::clamp(scene[0] * (1.f - r), 0.f, 1.f), std::clamp(scene[1] * (1.f - r), 0.f, 1.f),
+        std::clamp(scene[2] * (1.f - r), 0.f, 1.f), std::clamp(r, 0.f, 1.f)};
+}
+
+struct ManowarTerm
+{
+    std::array<float, 3> light{}, colour{};
+};
+
+// ssss_mrmnwar_display.ps: what depends on the rays only.
+inline ManowarTerm manowarTerm(std::array<float, 4> shafts, const std::array<float, 3>& sunColor,
+    float intensity, float blend, float sunShaftsIntensity)
+{
+    const float mask = std::clamp(1.00001f - shafts[3], 0.f, 1.f) * blend * 2.f;
+    std::array<float, 3> colour{};
+    if (sunColor[0] != 0.f && sunColor[1] != 0.f && sunColor[2] != 0.f)
+    {
+        const float length = std::sqrt(sunColor[0] * sunColor[0] + sunColor[1] * sunColor[1] + sunColor[2] * sunColor[2]);
+        for (std::size_t c = 0; c < 3; ++c)
+            colour[c] = sunColor[c] / length;
+    }
+    else
+    {
+        for (std::size_t c = 0; c < 3; ++c)
+        {
+            colour[c] = std::pow(sunColor[c], 1.f / 1.5f) * 10.f;
+            shafts[c] *= std::clamp(sunShaftsIntensity / (sunShaftsIntensity + 1.f), 0.f, 1.f);
+        }
+    }
+    ManowarTerm term;
+    for (std::size_t c = 0; c < 3; ++c)
+    {
+        term.light[c] = shafts[c] * intensity * colour[c];
+        term.colour[c] = colour[c] * mask * 0.5f + 0.5f;
+    }
+    return term;
+}
+
+// The display composite, as the grade pass applies it.
+inline std::array<float, 3> manowarComposite(const std::array<float, 3>& display, const ManowarTerm& term)
+{
+    std::array<float, 3> result{};
+    for (std::size_t c = 0; c < 3; ++c)
+    {
+        const float a = (std::max)(display[c] + term.light[c] * (1.f - display[c]), 0.f);
+        const float b = term.colour[c];
+        const float soft = b < 0.5f ? 2.f * a * b + a * a * (1.f - 2.f * b)
+                                    : std::sqrt(a) * (2.f * b - 1.f) + 2.f * a * (1.f - b);
+        result[c] = soft;
+    }
+    return result;
 }
 }

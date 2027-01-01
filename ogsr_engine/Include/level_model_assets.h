@@ -1,4 +1,5 @@
 #pragma once
+// R5 DX12 and R5 Vulkan versions combined by Claude Sonnet 5.6 (claude-sonnet-5-6).
 // Deferred-only animated surface assets v1. Portable, standalone
 // standard C++20 header (standard library + level_texture.h only): decoded
 // model-space surface images and fixed 32-byte animated vertices for the
@@ -13,8 +14,10 @@
 #include <cstring>
 #include <string>
 #include <string_view>
+#include <unordered_set>
 #include <vector>
 
+#include "level_rules.h"
 #include "level_texture.h"
 #include "vk_ui_seq.h"
 #include <memory>
@@ -88,12 +91,26 @@ struct Image {
 };
 
 // Cache caps: entry counts, then tight byte totals.
-inline constexpr std::uint32_t maxImages = 512;
+// The Vulkan GPU descriptor arrays hold 512 images, DX12's 2048. maxImages is
+// this tree's array size; a check that runs against one renderer's rules asks
+// imageLimit().
+inline constexpr std::uint32_t kMaxImagesDx12 = 2048;
+inline constexpr std::uint32_t kMaxImagesVulkan = 512;
+inline constexpr std::uint32_t maxImages = level_rules::kVulkanTree ? kMaxImagesVulkan : kMaxImagesDx12;
+inline std::uint32_t imageLimit() noexcept { return level_rules::vulkan() ? kMaxImagesVulkan : kMaxImagesDx12; }
 inline constexpr std::uint32_t maxGeometries = 4096;
 inline constexpr std::uint32_t maxVertices = 1048576;
 inline constexpr std::uint64_t maxImageBytes = 128ULL << 20;
 inline constexpr std::uint64_t maxTextureBytes = 768ULL << 20;
 inline constexpr std::uint64_t maxGeometryBytes = 256ULL << 20;
+
+// Names that hit a cap or a broken sequence: not read again until the cache is cleared.
+struct FailedNames {
+    std::unordered_set<std::string> names;
+    bool known(const std::string& name) const { return names.count(name) != 0; }
+    // True the first time only, so the caller logs once.
+    bool remember(const std::string& name) { return names.insert(name).second; }
+};
 
 namespace detail {
 
