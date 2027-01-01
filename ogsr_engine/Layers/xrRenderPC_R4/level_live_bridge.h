@@ -3644,8 +3644,8 @@ inline void commit(
         std::string sequencerError;
         const uint32_t displayWidth = renderer.Target
             ? renderer.Target->GetDisplayWidth() : view.width;
-        const bool aaJitter = ps_r_pp_aa_mode == DLSS ||
-            ps_r_pp_aa_mode == FSR3 || ps_r_pp_aa_mode == TAA;
+        // Vulkan has no anti-aliasing pass yet, so jitter would only shake its picture.
+        const bool aaJitter = !level_backend::vulkan() && (ps_r_pp_aa_mode == DLSS || ps_r_pp_aa_mode == FSR3 || ps_r_pp_aa_mode == TAA);
         // Legacy N7 and PiP keep their original record sequence; native main AA-off does not.
         const bool aaSequence = pip || aaJitter || level_backend::legacyN7Mode();
         if (s.frameSequencer.begin(level_frame::viewId(pip), view.frame,
