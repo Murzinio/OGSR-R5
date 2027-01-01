@@ -1,4 +1,6 @@
 #include "stdafx.h"
+// Collection backend boundary: gpt-6.2-sol.
+#include "../../Include/level_backend.h"
 #include "../xrRender/r5_options.h"
 #include "../../Include/r5_audit.h"
 #include "../../Include/r5_timing.h"
@@ -323,7 +325,7 @@ void CRender::Render()
                 renderer.IsRenderingPipScope() ? "pip" : "main", [](const char* line) { Msg("%s", line); });
         }
     } visFlush{*this};
-    const bool liveStatic = r5::liveStaticMode();
+    const bool liveStatic = level_backend::collecting();
     // Opaque control (diagnostic only): exact-flag R4 path that issues
     // the real priority-0 opaque work and returns before light_waiter.wait().
     // Render-time gate: reports a misconfigured request loudly, once.

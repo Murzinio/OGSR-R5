@@ -1,5 +1,7 @@
 #pragma once
 #include "../../Include/r5_diag_gate.h"
+// Collection backend boundary: gpt-6.2-sol.
+#include "../../Include/level_backend.h"
 #include "level_recover_bridge.h"
 #include "../xrRenderDX10/r5_native_sampler.h"
 #include "../xrRender/r5_options.h"
@@ -1101,7 +1103,7 @@ inline bool staticMaterialActive() {
 
 // Parity runs only on deferred native foliage views outside legacy N7.
 inline bool treeParityEligible(bool deferred, bool foliage) {
-    return deferred && foliage && state().native && !r5::legacyN7Mode();
+    return deferred && foliage && state().native && !level_backend::legacyN7Mode();
 }
 
 // One environment override character, or null when unset.
@@ -1116,7 +1118,7 @@ inline bool staticArefRequested(bool pip, bool deferred) {
     static const bool syntheticPost = r5_diag_gate::has("-level_post_trace_test") ||
         r5_diag_gate::has("-ptt");
     return level_static_aref::enabled(pip, state().native, deferred, state().gradePresent,
-        r5::legacyN7Mode(), overrideValue, r5::liveStaticMode(), syntheticPost);
+        level_backend::legacyN7Mode(), overrideValue, level_backend::collecting(), syntheticPost);
 }
 
 // Whether tree wind runs for this view.
@@ -3564,7 +3566,7 @@ inline void commit(
     // and, outside strict native, drops the previous view-projection, so
     // velocity starts from the zero-motion path instead of blending across.
     // R4's luminance adapts on through a cut, so native exposure does too.
-    s.frameSequencer.keepExposure(HW.nativeOnly && !r5::legacyN7Mode());
+    s.frameSequencer.keepExposure(HW.nativeOnly && !level_backend::legacyN7Mode());
     if (HW.nativeOnly && !pip) {
         logSettingRows(view.frame);
         level_peaks::setLevel(g_pGameLevel ? g_pGameLevel->name().c_str() : nullptr);
@@ -3576,7 +3578,7 @@ inline void commit(
         s.frameSequencer.cameraCut(level_frame::ViewId::Main);
         // Native keeps the real motion of the cut frame: its resolve stores the
         // magnitude (level_temporal::Input::cameraCut) and drops the history itself.
-        if (!HW.nativeOnly || r5::legacyN7Mode())
+        if (!HW.nativeOnly || level_backend::legacyN7Mode())
             s.hasPrevViewProjection[0] = false;
     }
     {
@@ -3587,14 +3589,14 @@ inline void commit(
         const bool aaJitter = ps_r_pp_aa_mode == DLSS ||
             ps_r_pp_aa_mode == FSR3 || ps_r_pp_aa_mode == TAA;
         // Legacy N7 and PiP keep their original record sequence; native main AA-off does not.
-        const bool aaSequence = pip || aaJitter || r5::legacyN7Mode();
+        const bool aaSequence = pip || aaJitter || level_backend::legacyN7Mode();
         if (s.frameSequencer.begin(level_frame::viewId(pip), view.frame,
                 view.width, view.height, sequenced, sequencerError, displayWidth, aaSequence)) {
             view.frameRecord = sequenced;
             view.frameRecord.play = view.play;
             // R4 applies jitter only for DLSS/FSR3/TAA (r4_R_render.cpp:535);
             // legacy N7 mode never jitters. PiP never jitters.
-            if (pip || r5::legacyN7Mode() || !aaJitter) {
+            if (pip || level_backend::legacyN7Mode() || !aaJitter) {
                 view.frameRecord.jitterX = 0.f;
                 view.frameRecord.jitterY = 0.f;
             }
@@ -3614,7 +3616,7 @@ inline void commit(
                 view.frameRecord.jitterY);
             if (!aaSequence)
                 view.frameRecord.jitterPhase = 0;
-            if (pip || r5::legacyN7Mode() || !aaJitter) {
+            if (pip || level_backend::legacyN7Mode() || !aaJitter) {
                 view.frameRecord.jitterX = 0.f;
                 view.frameRecord.jitterY = 0.f;
             }
@@ -3628,7 +3630,7 @@ inline void commit(
     // PiP has no equipment and does not replace the main view's history.
     if (level_lighting_bridge::fx() || level_equipment_bridge::failed()) {
         const auto history = level_equipment::historyAction(pip, false, s.native,
-            r5::legacyN7Mode(), view.frameRecord.historyValid);
+            level_backend::legacyN7Mode(), view.frameRecord.historyValid);
         if (level_equipment_bridge::failed() ||
             (history != level_equipment::HistoryAction::Skip && level_equipment_bridge::requested())) {
             const bool cut = history == level_equipment::HistoryAction::Restart;
@@ -3770,7 +3772,8 @@ inline void commit(
     }
 #endif
     if (s.native) {
-        view.postDof = capturePostDof(renderer.Target, pip, ps_pnv_mode);
+        if (level_backend::wantsPost())
+            view.postDof = level_backend::postDof(renderer.Target, pip, ps_pnv_mode);
         // -s0omit: every effect that changes each frame, for comparisons with the old base.
         static const bool virtualHeightOmitted = r5_diag_gate::has("-vhomit") ||
             r5_diag_gate::has("-s0omit");
@@ -3831,7 +3834,7 @@ inline void commit(
         // the scope has no velocity target. -wmomit is the negative.
         static const bool windMotionOmitted = r5_diag_gate::has("-wmomit");
         view.windMotion.reset();
-        if (HW.nativeOnly && !pip && !windMotionOmitted && !r5::legacyN7Mode() &&
+        if (HW.nativeOnly && !pip && !windMotionOmitted && !level_backend::legacyN7Mode() &&
             g_pGamePersistent->Environment().CurrentEnv)
         {
             const auto& environment = g_pGamePersistent->Environment();
@@ -3856,7 +3859,7 @@ inline void commit(
             {ps_r2_img_cg.x, ps_r2_img_cg.y, ps_r2_img_cg.z}};
         const level_post_bloom::ColorGrade grade{imageCorrections.exposure, imageCorrections.saturation,
             imageCorrections.color, ps_r2_ls_flags.test(R2FLAGEXT_USE_ACES) != 0};
-        if (level_view::parityCapturedForView(pip, HW.nativeOnly, s.gradePresent, r5::legacyN7Mode())) {
+        if (level_view::parityCapturedForView(pip, HW.nativeOnly, s.gradePresent, level_backend::legacyN7Mode())) {
             static const bool syntheticParity = r5_diag_gate::has("-level_post_trace_test") ||
                 r5_diag_gate::has("-ptt");
             if (!syntheticParity && view.deferred) {
@@ -3866,7 +3869,7 @@ inline void commit(
         }
         if (!pip) {
             view.postBloomGates = {shader_exports.get_hud_params().x, scope_fake_radius, ps_pnv_mode};
-            if (s.gradePresent && !r5::legacyN7Mode()) {
+            if (s.gradePresent && !level_backend::legacyN7Mode()) {
                 static const bool syntheticPost = r5_diag_gate::has("-level_post_trace_test") ||
                     r5_diag_gate::has("-ptt");
                 if (auto* target = renderer.Target) {
@@ -3936,7 +3939,7 @@ inline void commit(
                     }
                 }
                 view.imageCorrections = imageCorrections;
-                if (!syntheticPost && view.deferred && r5::liveStaticMode()) {
+                if (!syntheticPost && view.deferred && level_backend::collecting()) {
                     auto& exposure = view.exposureInputs;
                     static const bool deviceDt = level_exposure::liveOptionEnabled(
                         treeParityOverride(L"OGSR_N8_EXPOSURE_DT"));
@@ -3958,9 +3961,10 @@ inline void commit(
                     }
                 }
                 // Keep the synthetic post-chain control independent of the live PP clock.
-                if (!syntheticPost && r5::liveStaticMode() && renderer.Target)
+                if (!syntheticPost && level_backend::collecting() && renderer.Target)
                 {
-                    view.postPp = renderer.Target->capturePostPp();
+                    if (level_backend::wantsPost())
+                        view.postPp = level_backend::postPp(renderer.Target);
                     view.flare = level_flare_bridge::capture(view.frame, view.play, view.pip);
                     // M3 S6/S7 are native only: hybrid keeps its M1 output.
                     if (HW.nativeOnly)
@@ -3977,8 +3981,8 @@ inline void commit(
         // M3 lead item 49 E: R4's scope view draws the sky's sun/moon sprite and
         // render_forward's rain, bolt, wet surfaces and puddles too. Native only.
         // The shader lens flare is captured so its PiP omission row can log.
-        if (level_view::sceneEffectsCapturedForPip(pip, HW.nativeOnly, s.gradePresent, r5::legacyN7Mode()) &&
-            r5::liveStaticMode() && renderer.Target)
+        if (level_view::sceneEffectsCapturedForPip(pip, HW.nativeOnly, s.gradePresent, level_backend::legacyN7Mode()) &&
+            level_backend::collecting() && renderer.Target)
         {
             static const bool syntheticScope = r5_diag_gate::has("-level_post_trace_test") ||
                 r5_diag_gate::has("-ptt");
@@ -4015,7 +4019,7 @@ inline void commit(
             view.postBloom.maskControl = ps_r2_ls_flags_ext.test(R2FLAGEXT_MASK_CONTROL);
             view.postBloom.grade = grade;
         }
-        r5::textureTime(Device.dwTimeContinual); // animated level textures: the frame R4 binds this frame
+        level_backend::textureTime(Device.dwTimeContinual); // animated level textures: the frame R4 binds this frame
         if (level_recover::inject(level_recover::Step::view)) {
             fail("injected_view");
             return;
@@ -4024,11 +4028,11 @@ inline void commit(
             fatal("injected_terminal");
             return;
         }
-        if (!r5::enqueueLiveView(view)) {
+        if (!level_backend::submit(view)) {
             const char* guard = "";
             int ordinal = -1;
             long hr = 0;
-            r5::liveRejectInfo(&guard, &ordinal, &hr);
+            level_backend::rejectInfo(&guard, &ordinal, &hr);
             Msg("LEVELIVE reject frame=%u play=%u view=%s guard=%s "
                 "ordinal=%d hr=0x%08lx",
                 view.frame, view.play, pip ? "pip" : "main",
@@ -4041,8 +4045,8 @@ inline void commit(
         // the next frame; a skipped present must never commit.
         s.frameSequencer.commitPresented(level_frame::viewId(pip),
             view.frameRecord.aaEnabled);
-        if (!s.root.empty())
-            logPostDof(view.postDof, true, pip, frame, playIdx, sampled);
+        if (level_backend::wantsPost() && !s.root.empty())
+            level_backend::logPostDof(view.postDof, pip, frame, playIdx, sampled);
     } else if (sampled) {
         if (!r4diag::submit(view, renderer)) {
             fatal(pip ? "backend_rejected_pip" : "backend_rejected_main");

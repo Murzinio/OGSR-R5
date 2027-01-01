@@ -271,6 +271,8 @@
     <ClInclude Include="r4_snapshot.h" />
     <ClInclude Include="r4_twin.h" />
     <ClInclude Include="r4_casters.h" />
+    <ClInclude Include="dx12_level_backend.h" />
+    <ClInclude Include="..\..\Include\level_backend.h" />
     <ClInclude Include="r4.h" />
     <ClInclude Include="r4_ui_models.h" />
     <ClInclude Include="r4_rendertarget.h" />
@@ -487,6 +489,9 @@
     <ClCompile Include="r4.cpp" />
     <ClCompile Include="r4_imgui.cpp" />
     <ClCompile Include="r4_ui_models.cpp" />
+    <!-- Collection backend boundary: gpt-6.2-sol. -->
+    <ClCompile Include="level_backend.cpp" />
+    <ClCompile Include="dx12_level_backend.cpp" />
     <ClCompile Include="r4_loader.cpp" />
     <ClCompile Include="r4_rendertarget.cpp" />
     <ClCompile Include="r4_rendertarget_accum_direct.cpp" />

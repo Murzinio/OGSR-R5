@@ -1,4 +1,6 @@
 #include "stdafx.h"
+// Collection backend boundary: gpt-6.2-sol.
+#include "../../Include/level_backend.h"
 #include "../../Include/r5_diag_gate.h"
 #include "../xrRender/r5_options.h"
 #include "../../Include/r5_audit.h"
@@ -36,7 +38,7 @@ void render_main::calculate_static()
     static_calc_frame = Device.dwFrame;
 
     // Native meadow builds its own impostors from the unsorted traversal.
-    const bool prepareR4Lods = !r5::liveStaticMode();
+    const bool prepareR4Lods = !level_backend::collecting();
     static_waiter = TTAPI->submit([this, prepareR4Lods] {
         ZoneScoped;
 
@@ -447,7 +449,7 @@ void CRender::Calculate()
     // native live and the opaque control mode skip the regular UpdateSun
     // below. The gate is dead for every unarmed run and for the full R4 path,
     // which keeps its original call untouched.
-    level_lighting_bridge::updateSun(*this, r5::liveStaticMode(), level_opaque_control::active());
+    level_lighting_bridge::updateSun(*this, level_backend::collecting(), level_opaque_control::active());
 
     if (m_bFirstFrameAfterReset)
         return;
@@ -456,7 +458,7 @@ void CRender::Calculate()
     level_grass_bridge::snapshotBenders();
     g_pGamePersistent->GrassBendersFrame();
 
-    const bool liveStatic = r5::liveStaticMode();
+    const bool liveStatic = level_backend::collecting();
     // Opaque control mirrors the native live task selection: no
     // Details, no ExportLights, no rain/environment/shadow workers.
     const bool opaqueControl = level_opaque_control::active();

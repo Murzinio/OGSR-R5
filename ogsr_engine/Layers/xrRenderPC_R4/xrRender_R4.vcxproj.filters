@@ -183,6 +183,12 @@
     <ClInclude Include="r2_types.h">
       <Filter>Core</Filter>
     </ClInclude>
+    <ClInclude Include="dx12_level_backend.h">
+      <Filter>Core</Filter>
+    </ClInclude>
+    <ClInclude Include="..\..\Include\level_backend.h">
+      <Filter>Core</Filter>
+    </ClInclude>
     <ClInclude Include="r4.h">
       <Filter>Core</Filter>
     </ClInclude>
@@ -670,6 +676,13 @@
       <Filter>Core</Filter>
     </ClCompile>
     <ClCompile Include="r4_ui_models.cpp">
+      <Filter>Core</Filter>
+    </ClCompile>
+    <!-- Collection backend boundary: gpt-6.2-sol. -->
+    <ClCompile Include="level_backend.cpp">
+      <Filter>Core</Filter>
+    </ClCompile>
+    <ClCompile Include="dx12_level_backend.cpp">
       <Filter>Core</Filter>
     </ClCompile>
     <ClCompile Include="r4_loader.cpp">

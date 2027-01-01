@@ -1,4 +1,6 @@
 #include "stdafx.h"
+// Collection backend boundary: gpt-6.2-sol.
+#include "../../Include/level_backend.h"
 #include "../../Include/r5_diag_gate.h"
 
 #if defined(RENDER) && defined(R_R4) && RENDER == R_R4
@@ -529,7 +531,7 @@ void R_dsgraph_structure::r_dsgraph_render_graph_static(const u32 _priority, con
     // call. Deferred shadow workers keep the original draws and never touch it.
     bool nativeLiveStatic = false;
     if (context_id == CHW::IMM_CTX_ID)
-        nativeLiveStatic = r5::liveStaticMode() && _priority == 0 && phase == CRender::PHASE_NORMAL;
+        nativeLiveStatic = level_backend::collecting() && _priority == 0 && phase == CRender::PHASE_NORMAL;
 #else
     constexpr bool nativeLiveStatic = false;
 #endif

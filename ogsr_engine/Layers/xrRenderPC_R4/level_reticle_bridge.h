@@ -1,6 +1,8 @@
 #pragma once
 
 #include "../../Include/level_peaks.h"
+// Collection backend boundary: gpt-6.2-sol.
+#include "../../Include/level_backend.h"
 // Live per-view 3DSS scope reticle draw export for DX12 composition.
 // Included from R4 translation units after stdafx.h / r4.h (level_live_bridge.h).
 // Strictly acyclic: never includes level_live_bridge.h.
@@ -842,7 +844,7 @@ inline void logSummary(const level_reticle::Stream& s) {
 // unzoomed frames, empty maps, or on any validation failure.
 inline void harvestMain(CRender& renderer, level_view::View& view, uint32_t generation) {
     view.reticle = level_reticle::Stream{};
-    if (view.pip || r5::legacyN7Mode()) {
+    if (view.pip || level_backend::legacyN7Mode()) {
         return;
     }
 

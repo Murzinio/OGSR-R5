@@ -1,12 +1,14 @@
 #pragma once
 #include "../../Include/r5_diag_gate.h"
+// Collection backend boundary: gpt-6.2-sol.
+#include "../../Include/level_backend.h"
 // N4 M1/M2 level texture loader, R4 side. Included from R4 translation units
 // after stdafx.h / r4.h. Reads the level shader table texture lists already
 // collected in level_catalog::instance(), resolves every referenced DDS through
 // the engine FS ($level$, $game_saves$, $game_textures$) and decodes it with
 // the same DirectXTex call as CRender::texture_load, fills the shared
 // level_texture::instance() catalog and logs LEVELTEX lines. In native runs the
-// decoded images are uploaded through r5::texture* with readback verification.
+// decoded images are uploaded through level_backend::texture* with readback verification.
 // Texture failures never FATAL: the first failure emits one named LEVELTEX
 // error and stops the load.
 // N4 M2 adds the static surface mode, gated by the exact case-sensitive argv
@@ -21,7 +23,7 @@
 // then slot, and decoded/uploaded by the same LEVELTEX loop. In the R4
 // live_control surface variant the decoded images go to the control texture
 // factory (r4surface, r4_surface_textures.h, owned by the control adapter);
-// native keeps the existing r5 API for all images. After LEVELTEX ready the
+// native uses the selected backend for all images. After LEVELTEX ready the
 // loader marks level_surface::instance() ready and logs one LEVELMAT bind
 // marker per shader id in order; on level unload all surface catalog state is
 // cleared. Any surface error stops the load with LEVELTEX error, never a
@@ -578,13 +580,13 @@ inline void load(const xr_vector<ref_shader>& renderShaders) {
         sampler.anisotropy,
         sampler.mipBias);
 
-    if (s.native && !cat.names.empty() && !r5::textureBegin(static_cast<uint32_t>(cat.names.size()), sampler)) {
+    if (s.native && !cat.names.empty() && !level_backend::textureBegin(static_cast<uint32_t>(cat.names.size()), sampler)) {
         level_recover::latch().fatal();
         fail("begin_failed", "");
         return;
     }
     for (const level_texture::Animation& animation : animations) {
-        if (!r5::textureSequence(animation)) {
+        if (!level_backend::textureSequence(animation)) {
             level_recover::latch().fatal();
             fail("sequence_failed", "id=" + std::to_string(animation.base));
             return;
@@ -684,7 +686,7 @@ inline void load(const xr_vector<ref_shader>& renderShaders) {
             // Scratch stays alive across the upload; its pointers are gone
             // when the scope ends.
             uint64_t verifiedHash = 0;
-            if (!r5::textureUpload(image, verifiedHash)) {
+            if (!level_backend::textureUpload(image, verifiedHash)) {
                 FS.r_close(file);
                 level_recover::latch().fatal();
                 fail("upload_failed", "name=" + name);
@@ -713,7 +715,7 @@ inline void load(const xr_vector<ref_shader>& renderShaders) {
     }
     if (failed)
         return;
-    if (s.native && !r5::textureEnd()) {
+    if (s.native && !level_backend::textureEnd()) {
         level_recover::latch().fatal();
         fail("end_failed", "");
         return;
@@ -738,7 +740,7 @@ inline void load(const xr_vector<ref_shader>& renderShaders) {
 }
 
 // Called from CRender::level_Unload after the LEVELCAT unload block (and after
-// r5::levelUnload freed the native textures).
+// level_backend::levelUnload freed the native textures).
 inline void unload() {
     const State& s = state();
     if (surfaceActive() && !s.native)

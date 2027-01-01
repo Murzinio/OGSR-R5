@@ -1,4 +1,6 @@
 #include "stdafx.h"
+// Collection backend boundary: gpt-6.2-sol.
+#include "../../Include/level_backend.h"
 #include "../../Include/r5_diag_gate.h"
 #include "../../xrGame/ImmersionReplay.h"
 #include "r4.h"
@@ -25,7 +27,7 @@
 #include "../xrRender/dxUIShader.h"
 #include "../xrRender/ParticleGroup.h"
 #include "../xrRender/ParticleEffectDef.h"
-#include "../xrRenderDX10/level_live_mode.h"
+#include "dx12_level_backend.h"
 #include "level_opaque_control.h"
 #include "level_lighting_bridge.h"
 #include "level_live_bridge.h"
@@ -131,6 +133,8 @@ void CRender::createOptions()
 // Just two static storage
 void CRender::create()
 {
+    // gpt-6.2-sol: install before renderer setup can reach the collectors.
+    selectDx12LevelBackend();
     // M4 A14: a refused -n7_interactive says which switch stops it.
     if (const std::wstring why = level_interactive::refusal(); !why.empty())
         Msg("! R5INTERACTIVE refused %ls", why.c_str());
@@ -331,7 +335,7 @@ void CRender::OnFrame()
     // history the first playback harvest joins. Other modes keep the
     // original calculation; control stays excluded.
     if (Details && !level_opaque_control::active() &&
-        (!r5::liveStaticMode() || (level_lighting_bridge::fx() && level_lighting_bridge::active() &&
+        (!level_backend::collecting() || (level_lighting_bridge::fx() && level_lighting_bridge::active() &&
                                       level_lighting_bridge::state().deferred)))
     {
         Details->StartCalculationAsync();

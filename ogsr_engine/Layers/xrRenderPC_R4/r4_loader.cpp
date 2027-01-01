@@ -1,4 +1,6 @@
 #include "stdafx.h"
+// Collection backend boundary: gpt-6.2-sol.
+#include "../../Include/level_backend.h"
 #include "../../Include/r5_diag_gate.h"
 #include "r4.h"
 
@@ -34,8 +36,6 @@
 #include <Utilities/FlexibleVertexFormat.h>
 
 #include "../xrRenderDX10/3DFluid/dx103DFluidVolume.h"
-
-extern ENGINE_API bool g_r5_native;
 
 namespace {
 // Adapter: the only place API vertex declarations become API-independent data
@@ -250,15 +250,16 @@ void CRender::level_Load(IReader* fs)
     R_ASSERT(0 != g_pGameLevel);
     R_ASSERT(!b_loaded);
 
-    const bool catalogActive = g_r5_native || hasLevelCatalogSwitch();
+    const bool catalogUploads = level_backend::catalogUploads();
+    const bool catalogActive = catalogUploads || hasLevelCatalogSwitch();
     if (catalogActive)
     {
         auto& cat = level_catalog::instance();
-        if (!cat.begin(g_r5_native))
+        if (!cat.begin(catalogUploads))
             FATAL("level_catalog: %s", cat.lastError.c_str());
-        if (g_r5_native && !r5::levelBegin())
+        if (catalogUploads && !level_backend::levelBegin())
             FATAL("r5::levelBegin failed");
-        Msg("LEVELCAT begin native=%u", g_r5_native ? 1u : 0u);
+        Msg("LEVELCAT begin native=%u", catalogUploads ? 1u : 0u);
         level_live_bridge::onLevelLoad();
     }
 
@@ -338,7 +339,7 @@ void CRender::level_Load(IReader* fs)
             auto& cat = level_catalog::instance();
             if (!cat.finalize())
                 FATAL("level_catalog: %s", cat.lastError.c_str());
-            if (cat.nativeMode && !r5::levelEnd())
+            if (cat.nativeMode && !level_backend::levelEnd())
                 FATAL("r5::levelEnd failed");
             char matHex[17], geoHex[17];
             level_catalog::Fnv1a64::formatHex(cat.materialsHash, matHex, sizeof(matHex));
@@ -517,7 +518,7 @@ void CRender::level_Unload()
         auto& cat = level_catalog::instance();
         if (cat.active)
         {
-            if (cat.nativeMode && !r5::levelUnload())
+            if (cat.nativeMode && !level_backend::levelUnload())
                 FATAL("r5::levelUnload failed");
             r5::logLevelLife("unload");
             cat.clear();
@@ -636,7 +637,7 @@ void CRender::LoadBuffers(CStreamReader* base_fs, BOOL _alternative)
                 auto& cat = level_catalog::instance();
                 const u32 byteSize = vCount * vSize;
                 uint64_t verifiedHash = 0;
-                if (cat.nativeMode && !r5::levelBuffer(_alternative != FALSE, false, i, pData, byteSize, verifiedHash))
+                if (cat.nativeMode && !level_backend::levelBuffer(_alternative != FALSE, false, i, pData, byteSize, verifiedHash))
                     FATAL("r5::levelBuffer VB failed (alt=%u id=%u bytes=%u)", _alternative ? 1u : 0u, i, byteSize);
                 level_catalog::VertexBufferMeta vbMeta;
                 if (!cat.addVertexBuffer(_alternative != FALSE, i, levelInvLayout(dcl, vSize, vCount), pData, byteSize, cat.nativeMode, verifiedHash, &vbMeta))
@@ -705,7 +706,7 @@ void CRender::LoadBuffers(CStreamReader* base_fs, BOOL _alternative)
                 auto& cat = level_catalog::instance();
                 const u32 byteSize = iCount * 2;
                 uint64_t verifiedHash = 0;
-                if (cat.nativeMode && !r5::levelBuffer(_alternative != FALSE, true, i, pData, byteSize, verifiedHash))
+                if (cat.nativeMode && !level_backend::levelBuffer(_alternative != FALSE, true, i, pData, byteSize, verifiedHash))
                     FATAL("r5::levelBuffer IB failed (alt=%u id=%u bytes=%u)", _alternative ? 1u : 0u, i, byteSize);
                 level_catalog::IndexBufferMeta ibMeta;
                 if (!cat.addIndexBuffer(_alternative != FALSE, i, iCount, pData, byteSize, cat.nativeMode, verifiedHash, &ibMeta))
