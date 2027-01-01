@@ -2,7 +2,7 @@
 
 **Author: Claude Opus 5.6 (claude-opus-5-6), Tech Lead · 1 January 2027**
 
-Step 1 corrected after a check against the source by Claude Sonnet 5.6 (claude-sonnet-5-6), 1 January 2027.
+Steps 1 to 3 and the expected numbers corrected after two checks against the source by Claude Sonnet 5.6 (claude-sonnet-5-6), 1 January 2027.
 
 **Status: notes, nothing decided or started.** The owner asked for them. The focused fixes of the [performance plan](R5_PERFORMANCE_PLAN.md) come first; the profile after them decides what of this gets built. Everything marked *expected* is a judgement, not a measurement. Two workers are checking the open points in the source, see [Open](#open).
 
@@ -28,7 +28,7 @@ R4 needed about 4 ms for a whole frame at a similar place at Default. The goal i
 The repeated mesh checks are 3.1 ms of this and are being removed now. What is left has three causes:
 
 1. **The scene is rebuilt every frame.** The engine's lists are walked, each object becomes a plain record with copies of its data, the records are checked, joined into one `level_view::View` and copied into the renderer's queue. On the way the same lists are checked in full again: static draws twice, shadow casters three to four times, once of them while recording. Most of it is the same as in the frame before.
-2. **The steps wait for each other.** The engine has a thread pool, and R4 uses it: visibility, bones, particles, one task per sun shadow map, tasks for lamp shadows, each with its own command list (`r2_R_calculate.cpp:30-110`, `render_phase_sun.cpp:266`, `:339`, `r2_R_lights.cpp:97`, `:122`). For R5 the same steps run in a row on the main thread (`r4_R_render.cpp:402-520`).
+2. **Much of the work still runs in a row.** R4 and R5 both use the engine's thread pool for visibility, bones, particles and building the sun shadow lists; physics, AI and ALife run beside rendering. R4 also walks and records each sun shadow map and each lamp face on pool threads (`render_phase_sun.cpp:339`, `r2_R_lights.cpp:97`, `:122`). R5 walks them one after another on the main thread, then joins, then records (`r4_R_render.cpp:402-520`).
 3. **A draw is expensive to record:** 2.9 ms for about 850 draws is more than 3 µs each. State, resources and tables are worked out again for each draw.
 
 There is an advantage too. Because R5 copies everything out of the engine, the finished view doesn't depend on game objects any more. That is the base for recording on other threads, and R4 doesn't have it.
@@ -75,24 +75,24 @@ After each part the old way stays behind a switch, and both can run in the same 
 
 ## Step 2: a small task graph
 
-Not a new system: the pool is there (`TTAPI`, `xrCore/xrCore.cpp:104`). What's missing is a description of the frame as tasks with their inputs. A fixed graph written in code, 10 to 20 tasks:
+Not a new system: the pool is there (`TTAPI`, `xrCore/xrCore.cpp:104`). What's missing is a description of the frame as tasks with their inputs. The main thread's row today, with the village times in ms:
 
 ```
-game logic ─┬─ bones ──────┬─ models (main view) ───┐
-            ├─ particles ──┤                        │
-            ├─ visibility ─┼─ static + trees ───────┤
-            │              ├─ sun near+mid+far ─────┼─ join ─ record ─ submit ─ present
-            │              ├─ lamps + lamp shadows ─┤
-            │              ├─ grass ────────────────┤
-            └─ UI ─────────┴─ effects, wallmarks ───┘
+game logic 0.9 - dynamic 0.1 - main view 1.4 - sun lists 1.3 - effects 0.2 - lamps 1.1 - join 3.8 - record 2.9 - present 1.3
+beside it, hidden: static visibility, bones, particles, physics, AI, ALife
 ```
+
+What can leave it, in this order:
+
+1. The walk over the three sun shadow maps, one task each. Smallest change, proves the rules for shared state.
+2. The lamp faces, in 4 to 6 groups; one face alone (0.026 ms) is too small for a task. *Expected:* 0.7 to 0.9 ms.
+3. Both beside the main view instead of after it. First `update_smooth`, which can change bones, has to run before them.
 
 - Each task writes only into its own stream. `level_view::View` already consists of separate streams (rigid, skin, shadows, particles, ...), so the join can become a set of moves instead of copies.
-- The three sun maps stay in one task: the near one has under 100 draws in most frames.
-- The longest chain decides the frame time. *Expected:* visibility, then the largest stream, then recording.
+- The longest chain decides the frame time. Game logic, join, recording and present stay in a row, so this step alone ends at about 8.3 ms in the village, after the mesh fix.
 - A task that fails drops the view in the same way as today; the join decides that, not the task.
 
-**Main difficulty:** hidden shared state. The bridges use static state objects, caches without locks, the engine's `ref_smem` counters (not safe when two last releases race), lazily calculated bones, and log lines in a fixed order. Each of these needs an owner before its task moves off the main thread.
+**Main difficulty:** hidden shared state. The bridges use static state objects, caches without locks (shadow geometry, cut-out images), reporting of refused draws, the engine's `ref_smem` counters (not safe when two last releases race), lazily calculated bones, and log lines in a fixed order. Each of these needs an owner before its task moves off the main thread.
 
 **Why not "everything is a task":** scripts, AI and physics change shared objects from everywhere, and the script engine runs on one thread. In the village they take about 1 ms. A general scheduler with hundreds of small tasks would cost more care than it can return here. In large fights game logic may matter more; the profile of the fight shows that.
 
@@ -131,13 +131,17 @@ Rough, for the village, main thread only, to be replaced by measurements:
 
 | After | Main thread, ms | Why |
 |---|---|---|
-| today | about 13 | measured |
-| focused fixes | 8 to 10 | mesh checks 2.5 to 3, recording somewhat cheaper |
-| step 1 | 6 to 8 | collecting and joining mostly disappear |
-| step 2 | 3 to 5 | the rest side by side |
-| step 3 or 4 | 2.5 to 4 | recording leaves the main thread |
+| today | 13.1 | measured |
+| mesh checks removed | about 10 | 3 ms of checksums gone |
+| other focused fixes | 8 to 9 | checks of the other lists, cheaper recording |
+| step 1 | 6 to 8 | less collecting and joining |
+| step 2 | 1 to 1.5 less than without it | sun and lamp lists beside the main view |
+| step 3 | up to half of the recording less | two groups of passes side by side |
+| step 4 | 4 to 5, less with step 1 | recording and present on their own thread |
 
-Needed for the goal there: about 4.3 ms at Default and 7 ms at Extreme, on both CPU and GPU. So Extreme needs step 1 and perhaps step 2, and Default probably needs more than that.
+Needed for the goal there: about 4.3 ms at Default and 7 ms at Extreme, **on both CPU and GPU**. Extreme needs steps 1 and 2. Default probably needs the render thread too.
+
+**The GPU is the next limit.** It needs 9.6 ms, so once the mesh checks are gone, CPU savings hardly show in fps until the GPU work falls as well. Both sides are worked on at the same time, and CPU fixes are judged by the time of their step.
 
 ## Rules for building it
 
@@ -153,6 +157,6 @@ Needed for the goal there: about 4.3 ms at Default and 7 ms at Extreme, on both 
 |---|---|
 | How much of the view is really the same from frame to frame, standing, walking and in the fight | Count in the collector, one run |
 | Share of static objects in the lamp shadow step | Two timers, one run |
-| Which shared state each collecting step touches, and what it waits for | Source reading, S2 |
+| CPU time of each sun map, lamp group and recorded pass | Zones in the Tracy build |
 | Where the 3 µs per draw go | Candidates 5 and 6 |
 | Share of game logic in the fight | Profile of the fight |
