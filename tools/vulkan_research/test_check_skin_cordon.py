@@ -85,24 +85,24 @@ def _skin_draw(idx, *, obj=7, lifetime=3, model=0x123456789ABCDEF0, child=1,
         + tuple(palette) + tuple(prev_palette)
 
 
-def _pack(rows):
+def _pack(rows):  # Packs each integer row into little-endian uint32 words without adding framing.
     return b"".join(struct.pack(f"<{len(row)}I", *row) for row in rows)
 
 
-def _skin_marker(dev, rows):
+def _skin_marker(dev, rows):  # Builds selected/history counts and full/key FNV digests for one device's draw rows.
     return dict(dev=dev, selected=len(rows),
                 history=sum(1 for r in rows if r[13] == 1),
                 digest=skin.fnv_words(rows),
                 key_digest=skin.skin_key_hash(rows))
 
 
-def _skin_line(dev, rows):
+def _skin_line(dev, rows):  # Formats one LEVELSKIN main row from the computed marker fields.
     m = _skin_marker(dev, rows)
     return (f"LEVELSKIN {dev} main {m['selected']} {m['history']} "
             f"{m['digest']} {m['key_digest']}")
 
 
-def _skin_issue_line(dev, count, hash16):
+def _skin_issue_line(dev, count, hash16):  # Formats one LEVELSKINISSUE main row with an issue count and sixteen-digit hash.
     return f"LEVELSKINISSUE {dev} main {count} {hash16}"
 
 
@@ -194,8 +194,8 @@ def _entries(*specs):
     return list(specs)
 
 
-class TestSkinConstantsAndHash(unittest.TestCase):
-    def test_n62_constants_match_contract(self):
+class TestSkinConstantsAndHash(unittest.TestCase):  # Checks constants, independent hashes, key projection, and numeric motion semantics.
+    def test_n62_constants_match_contract(self):  # Pins 2560x1440, 2551/2471 frames, 16 samples, 47-word heads, 128 bones, 4096 draws, and id masks.
         self.assertEqual(skin.WIDTH, 2560)
         self.assertEqual(skin.HEIGHT, 1440)
         self.assertEqual(skin.FRAME_COUNT, 2551)
@@ -227,7 +227,7 @@ class TestSkinConstantsAndHash(unittest.TestCase):
                          ("main.issued", "main.trees", "main.rigid", "main.skin",
                           "main.id.raw", "main.color.raw", "main.depth.raw"))
 
-    def _ref_fnv(self, words):
+    def _ref_fnv(self, words):  # Computes FNV-1a independently over each little-endian word byte with the 64-bit offset basis and prime.
         h = 14695981039346656037
         for w in words:
             for b in struct.pack("<I", w & UINT32_MAX):
@@ -235,7 +235,7 @@ class TestSkinConstantsAndHash(unittest.TestCase):
                 h = (h * 1099511628211) & 0xFFFFFFFFFFFFFFFF
         return f"{h:016x}"
 
-    def test_fnv_matches_independent_reference(self):
+    def test_fnv_matches_independent_reference(self):  # Requires both production hashes to match independent projections, including empty cbf29ce484222325.
         rows = [_skin_draw(0), _skin_draw(1, obj=9, bone_count=3, history=1,
                                         previous=_matrix_bits(-1.0),
                                         palette=_palette_bits(3, 0.0),
@@ -254,7 +254,7 @@ class TestSkinConstantsAndHash(unittest.TestCase):
         self.assertEqual(skin.skin_key_hash(rows), self._ref_fnv(projection))
         self.assertEqual(len(projection), (11 + 16 + 2 * 12) + (11 + 16 + 3 * 12))
 
-    def test_key_hash_field_inclusion_exclusion(self):
+    def test_key_hash_field_inclusion_exclusion(self):  # Requires mesh/history/generation/previous mutations to leave the key hash unchanged and twelve key fields to change it.
         base = _skin_draw(0, history=1, previous=_matrix_bits(-1.0),
                           palette=_palette_bits(2, 0.0),
                           prev_palette=_palette_bits(2, 5.0))
@@ -292,7 +292,7 @@ class TestSkinConstantsAndHash(unittest.TestCase):
             with self.subTest(included=name):
                 self.assertNotEqual(skin.skin_key_hash([row]), key_hash)
 
-    def test_skin_draw_moved_semantics(self):
+    def test_skin_draw_moved_semantics(self):  # Distinguishes real float palette motion from signed-zero, world-only, and no-history changes.
         pal_a, pal_b = _palette_bits(2, 0.0), _palette_bits(2, 10.0)
         zero = struct.unpack("<I", struct.pack("<f", 0.0))[0]
         neg_zero = struct.unpack("<I", struct.pack("<f", -0.0))[0]
@@ -317,8 +317,8 @@ class TestSkinConstantsAndHash(unittest.TestCase):
         self.assertFalse(skin.skin_world_moved(still))
 
 
-class TestSkinMarkers(unittest.TestCase):
-    def test_marker_stream_2551_positive_control(self):
+class TestSkinMarkers(unittest.TestCase):  # Checks marker grammar, frame invariants, issue subsets, and cross-engine equality.
+    def test_marker_stream_2551_positive_control(self):  # Requires 2551 R4 control frames with two selected each, one issue each, and no zero-issue frames.
         devs = list(range(100, 100 + 2551))
         rows = [_skin_draw(0), _skin_draw(1, obj=8, bone_count=3)]
         text = _skin_control_log(devs, rows, keep=(1,))
@@ -334,7 +334,7 @@ class TestSkinMarkers(unittest.TestCase):
         self.assertEqual(counts["issue_frames_below_selected"], 2551)
         self.assertEqual(counts["issue_zero_frames"], 0)
 
-    def test_marker_stream_actor_length_positive(self):
+    def test_marker_stream_actor_length_positive(self):  # Accepts a 2471-frame actor-length control stream with four-bone target draws.
         devs = list(range(50, 50 + skin.ACTOR_FRAME_COUNT))
         rows = [_skin_draw(0, obj=34022, bone_count=4)]
         text = _skin_control_log(devs, rows, keep=(0,))
@@ -343,7 +343,7 @@ class TestSkinMarkers(unittest.TestCase):
             text, "r4", devs, skin.ACTOR_FRAME_COUNT, control=True)
         skin.check_skin_marker_frames(skins, issues, rigids, "r4")
 
-    def test_marker_stream_route_without_issue(self):
+    def test_marker_stream_route_without_issue(self):  # Accepts a two-frame Vulkan route without LEVELSKINISSUE rows and reports zero issued.
         devs = [100, 101]
         rows = [_skin_draw(0)]
         text = _skin_route_log(devs, rows)
@@ -354,7 +354,7 @@ class TestSkinMarkers(unittest.TestCase):
         skin.check_skin_marker_frames(skins, issues, rigids, "vk")
         self.assertEqual(skin.skin_marker_counts(skins, issues)["issued"], 0)
 
-    def test_marker_allows_log_prefix(self):
+    def test_marker_allows_log_prefix(self):  # Accepts a timestamp/thread prefix while preserving device 100 and selected count 1.
         devs = [100]
         rows = [_skin_draw(0)]
         text = _skin_route_log(devs, rows, prefix="[12.12.2026 10:00:00.000] [3456] ")
@@ -362,7 +362,7 @@ class TestSkinMarkers(unittest.TestCase):
         self.assertEqual(skins[0]["dev"], 100)
         self.assertEqual(skins[0]["selected"], 1)
 
-    def test_marker_rejects_malformed_lines(self):
+    def test_marker_rejects_malformed_lines(self):  # Rejects fifteen malformed marker/issue forms including bad views, digest widths, leading zeros, overflow, and explicit errors.
         devs = [100]
         digest = skin.EMPTY_FNV64
         cases = {
@@ -388,7 +388,7 @@ class TestSkinMarkers(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     skin.skin_marker_rows(text, "r4", devs, 1)
 
-    def test_marker_rejects_duplicate_missing_reordered(self):
+    def test_marker_rejects_duplicate_missing_reordered(self):  # Rejects missing, duplicate, and dev-reordered markers with stream-length or order diagnostics.
         rows = [_skin_draw(0)]
         good = _skin_route_log([100, 101], rows)
         with self.assertRaisesRegex(ValueError, "LEVELSKIN stream length"):
@@ -400,7 +400,7 @@ class TestSkinMarkers(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "dev/order mismatch"):
             skin.skin_marker_rows(swapped, "r4", [100, 101], 2)
 
-    def test_marker_frame_invariants(self):
+    def test_marker_frame_invariants(self):  # Enforces selected==rigid multi, 4096 cap, history<=selected, and empty FNV only when selected is zero.
         rows = [_skin_draw(0)]
         rigids = [_rigid_stub(100, 1)]
         good = _skin_marker(100, rows)
@@ -429,7 +429,7 @@ class TestSkinMarkers(unittest.TestCase):
                   digest=skin.EMPTY_FNV64, key_digest=skin.EMPTY_FNV64)],
             [], [_rigid_stub(100, 0)], "r4")
 
-    def test_issue_required_on_control_only(self):
+    def test_issue_required_on_control_only(self):  # Requires issue rows for R4 control logs and forbids them on the Vulkan route.
         devs = [100, 101]
         rows = [_skin_draw(0)]
         with self.assertRaisesRegex(ValueError, "LEVELSKINISSUE stream length"):
@@ -439,7 +439,7 @@ class TestSkinMarkers(unittest.TestCase):
             skin.skin_marker_rows(_skin_control_log(devs, rows), "vk", devs, 2,
                                   control=False)
 
-    def test_issue_subset_and_zero_iff(self):
+    def test_issue_subset_and_zero_iff(self):  # Enforces issue count<=selected and count/hash zero-iff while accepting a real subset hash.
         rows = [_skin_draw(0), _skin_draw(1, obj=8)]
         srow = _skin_marker(100, rows)
         with self.assertRaisesRegex(ValueError,
@@ -460,7 +460,7 @@ class TestSkinMarkers(unittest.TestCase):
             [srow], [dict(dev=100, count=1, hash16=_issue_hash(rows, [1]))],
             [_rigid_stub(100, 2)], "r4")
 
-    def test_issue_aggregate_must_be_nonzero(self):
+    def test_issue_aggregate_must_be_nonzero(self):  # Rejects an all-zero issue aggregate even when every per-frame count and hash is empty.
         zero = dict(dev=100, selected=0, history=0,
                     digest=skin.EMPTY_FNV64, key_digest=skin.EMPTY_FNV64)
         with self.assertRaisesRegex(ValueError, "levelskinissue_aggregate_count_zero"):
@@ -487,7 +487,7 @@ class TestSkinMarkers(unittest.TestCase):
                 skin.check_skin_marker_frames(
                     skins, issues, [_rigid_stub(100, 3)], "r4")
 
-    def test_pair_requires_exact_agreement_every_frame(self):
+    def test_pair_requires_exact_agreement_every_frame(self):  # Requires full and key digests to agree on every paired frame and accepts identical markers.
         devs = [100, 101]
         rows = [_skin_draw(0)]
         a = _skin_route_log(devs, rows)
@@ -503,8 +503,8 @@ class TestSkinMarkers(unittest.TestCase):
         skin.compare_skin_markers(skins_a, skins_a)
 
 
-class TestSkinReceipt(unittest.TestCase):
-    def setUp(self):
+class TestSkinReceipt(unittest.TestCase):  # Checks variable-length receipt framing, structural limits, and marker reconciliation.
+    def setUp(self):  # Builds two draws with two/three bones and packs their receipt bytes for each test.
         self.rows = [
             _skin_draw(0, obj=7, bone_count=2),
             _skin_draw(1, obj=8, bone_count=3, history=1,
@@ -514,7 +514,7 @@ class TestSkinReceipt(unittest.TestCase):
         ]
         self.data = _pack(self.rows)
 
-    def test_roundtrip_and_marker_reconciliation(self):
+    def test_roundtrip_and_marker_reconciliation(self):  # Requires 95/119-word rows for two/three bones and reconciles selected, history, and both digests.
         parsed = skin.parse_skin_receipt(self.data, "play 1")
         self.assertEqual(parsed, [tuple(r) for r in self.rows])
         self.assertEqual([len(r) for r in parsed],
@@ -524,13 +524,13 @@ class TestSkinReceipt(unittest.TestCase):
         self.assertEqual(len(out), 2)
         self.assertEqual(srow["history"], 1)
 
-    def test_empty_receipt(self):
+    def test_empty_receipt(self):  # Accepts an empty receipt only with selected/history zero and both empty FNV digests.
         self.assertEqual(skin.parse_skin_receipt(b"", "play 1"), [])
         zero = dict(dev=100, selected=0, history=0,
                     digest=skin.EMPTY_FNV64, key_digest=skin.EMPTY_FNV64)
         skin.check_skin_receipt(b"", zero, "play 1")
 
-    def test_malformed_receipt_rejects(self):
+    def test_malformed_receipt_rejects(self):  # Rejects 22 structural mutations covering ordinals, ranges, counts, history, generation, finite/affine matrices, and duplicate keys.
         cases = [
             ("non_dense_ordinal", "skin_non_dense_ordinal",
              lambda rs: [(5,) + rs[0][1:]]),
@@ -584,7 +584,7 @@ class TestSkinReceipt(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, pattern):
                     skin.parse_skin_receipt(_pack(mutate(rows)), "play 1")
 
-    def test_invalid_129_bones_rejects(self):
+    def test_invalid_129_bones_rejects(self):  # Rejects 129 bones at 3143 words and accepts the exact 128-bone limit.
         row = _skin_draw(0, bone_count=129,
                          palette=_palette_bits(129),
                          prev_palette=_palette_bits(129))
@@ -598,12 +598,12 @@ class TestSkinReceipt(unittest.TestCase):
         parsed = skin.parse_skin_receipt(_pack([row128]), "play 1")
         self.assertEqual(len(parsed), 1)
 
-    def test_draw_cap_rejects(self):
+    def test_draw_cap_rejects(self):  # Rejects 4097 draws against the 4096-draw receipt cap.
         rows = [_skin_draw(i, obj=i) for i in range(skin.MAX_SKIN_DRAWS + 1)]
         with self.assertRaisesRegex(ValueError, "skin_too_many_draws"):
             skin.parse_skin_receipt(_pack(rows), "play 1")
 
-    def test_size_and_framing_guards(self):
+    def test_size_and_framing_guards(self):  # Rejects non-word-aligned, oversize, truncated-row, and truncated-palette receipts.
         with self.assertRaisesRegex(ValueError, "skin_size_not_word_aligned"):
             skin.parse_skin_receipt(self.data[:-2], "play 1")
         with self.assertRaisesRegex(ValueError, "skin_oversize"):
@@ -615,7 +615,7 @@ class TestSkinReceipt(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "skin_truncated_palette"):
             skin.parse_skin_receipt(_pack([tuple(words)]), "play 1")
 
-    def test_receipt_marker_mismatches_reject(self):
+    def test_receipt_marker_mismatches_reject(self):  # Requires selected, full digest, key digest, history, and the 4096 cap to match the marker.
         srow = _skin_marker(100, self.rows)
         with self.assertRaisesRegex(ValueError, "levelskin_selected_mismatch"):
             skin.check_skin_receipt(_pack(self.rows[:1]), srow, "play 1")
@@ -657,7 +657,7 @@ class TestSkinReceipt(unittest.TestCase):
                 _entries((1, 100, [tuple(r) for r in rows_a]),
                          (2, 101, [tuple(r) for r in reset])))
 
-    def test_generation_mesh_lifetime_changes_reject(self):
+    def test_generation_mesh_lifetime_changes_reject(self):  # Rejects history on mesh/lifetime key changes and generation regression across adjacent captures.
         w_a, w_b = _matrix_bits(1.0), _matrix_bits(2.0)
         pal_a, pal_b = _palette_bits(2, 0.0), _palette_bits(2, 10.0)
         rows_a = [tuple(_skin_draw(0, obj=7, world=w_a, palette=pal_a))]
@@ -687,14 +687,14 @@ class TestSkinReceipt(unittest.TestCase):
                 _entries((1, 100, gen2), (2, 101, gen1)))
 
 
-class TestSkinSamples(unittest.TestCase):
-    def _pair(self, frames, width=4, height=4):
+class TestSkinSamples(unittest.TestCase):  # Checks paired captures, id namespaces, pixel gates, and adjacent history proof.
+    def _pair(self, frames, width=4, height=4):  # Creates a cleaned temporary pair and builds both capture folders plus per-play markers.
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         root = Path(tmp.name)
         return _build_skin_pair(root, frames, width=width, height=height)
 
-    def test_positive_pair_with_report(self):
+    def test_positive_pair_with_report(self):  # Requires two skin pixels, one moving/visible/palette-motion draw, one adjacent proof, and fourteen paired files.
         r4, vk, skins = self._pair(_base_skin_frames())
         report = skin.check_skin_samples(r4, vk, skins, skins, samples=(1, 2), width=4, height=4)
         for run in ("r4", "vk"):
@@ -716,7 +716,7 @@ class TestSkinSamples(unittest.TestCase):
         self.assertEqual(report["paired_capture_files"], 14)
         skin.rigid.require_pathless(report)
 
-    def test_samples_verify_independently_per_run(self):
+    def test_samples_verify_independently_per_run(self):  # Verifies each run independently and confines a Vulkan palette-byte digest failure to that run.
         r4, vk, skins = self._pair(_base_skin_frames())
         for folder in (r4, vk):
             report = skin.check_run_skin(folder, skins, samples=(1, 2), width=4, height=4)
@@ -731,7 +731,7 @@ class TestSkinSamples(unittest.TestCase):
             skin.check_run_skin(vk, skins, samples=(1, 2), width=4, height=4)
         skin.check_run_skin(r4, skins, samples=(1, 2), width=4, height=4)
 
-    def test_pair_bytes_must_match_all_seven_files(self):
+    def test_pair_bytes_must_match_all_seven_files(self):  # Mutates each of seven capture files independently and requires byte equality plus main.skin presence.
         r4, vk, skins = self._pair(_base_skin_frames())
         for name in skin.CAPTURE_NAMES:
             with self.subTest(name=name):
@@ -750,7 +750,7 @@ class TestSkinSamples(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "main.skin missing"):
             skin.check_skin_samples(r4, vk, skins, skins, samples=(1, 2), width=4, height=4)
 
-    def test_hostile_and_namespaced_ids_reject(self):
+    def test_hostile_and_namespaced_ids_reject(self):  # Rejects skin ids resolving to ordinal 5 or into an empty draw stream.
         # A skin id whose ordinal is not a real draw rejects.
         frames = _base_skin_frames()
         frames[1]["ids"] = (skin.SKIN_ID_FLAG | 5,)
@@ -784,7 +784,7 @@ class TestSkinSamples(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "no_skin_foreground_across_run"):
             skin.check_run_skin(r4, skins, samples=(1, 2), width=4, height=4)
 
-    def test_skin_pixels_require_opaque_alpha_and_solid_depth(self):
+    def test_skin_pixels_require_opaque_alpha_and_solid_depth(self):  # Requires skin pixels to have alpha 255 and depth other than the 1.0 background.
         r4, vk, skins = self._pair(_base_skin_frames())
         color = bytearray((r4 / "world" / "f2" / "main.color.raw").read_bytes())
         color[3] = 128  # alpha of the skin pixel
@@ -802,7 +802,7 @@ class TestSkinSamples(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "skin_depth_invalid"):
             skin.check_run_skin(r4, skins, samples=(1, 2), width=4, height=4)
 
-    def test_history_continuity_requires_world_and_palette_bits(self):
+    def test_history_continuity_requires_world_and_palette_bits(self):  # Requires bit-identical previous world and palette on adjacent plays; non-adjacent plays prove nothing.
         w_a, w_b = _matrix_bits(1.0), _matrix_bits(2.0)
         pal_a, pal_b = _palette_bits(2, 0.0), _palette_bits(2, 10.0)
         rows_a = [tuple(_skin_draw(0, obj=7, world=w_a, palette=pal_a))]
@@ -834,7 +834,7 @@ class TestSkinSamples(unittest.TestCase):
         self.assertEqual(skin.check_skin_history_continuity(
             _entries((1, 100, rows_a), (5, 105, [good_b]))), 0)
 
-    def test_missing_coverage_rejects(self):
+    def test_missing_coverage_rejects(self):  # Rejects missing skin foreground, visible world-only motion, and moving palettes without adjacent proof.
         w_a, w_b = _matrix_bits(1.0), _matrix_bits(2.0)
         pal_a, pal_b = _palette_bits(2, 0.0), _palette_bits(2, 10.0)
 
@@ -893,7 +893,7 @@ def _actor_events(*rows):
     return [(i * 10,) + row for i, row in enumerate(rows)]
 
 
-def _actor_target_frames(dev_first=100, plays=6):
+def _actor_target_frames(dev_first=100, plays=6):  # Creates the route target's consecutive device descriptors without writing captures.
     return [{"dev": dev_first + i} for i in range(plays)]
 
 
@@ -949,7 +949,7 @@ def _rigid_draw(idx, *, obj=34022, lifetime=77, model=0x1111, child=1, bone=2,
         + tuple(world) + tuple(world)
 
 
-class TestActorRoutesAndLifecycle(unittest.TestCase):
+class TestActorRoutesAndLifecycle(unittest.TestCase):  # Checks actor route parity, strict event parsing, registration intervals, and rigid/skin witnesses.
     ROUTE_COLUMNS = [
         "route_idx", "replay_frame", "play_frame", "flash", "marker", "events",
         "dev_frame", "level", "sector", "state",
@@ -958,7 +958,7 @@ class TestActorRoutesAndLifecycle(unittest.TestCase):
         "ray_fwd", "ray_right", "ray_back", "ray_left", "ray_up", "ray_down",
     ]
 
-    def _write_route(self, path, *, dev_gap=None, play_gap=None, level="l01_escape"):
+    def _write_route(self, path, *, dev_gap=None, play_gap=None, level="l01_escape"):  # Writes ten flash rows plus 2471 play rows with optional device/play gaps and the pinned route columns.
         rows = []
         dev = 0
         for i in range(skin.ACTOR_FLASH_FRAMES):
@@ -977,7 +977,7 @@ class TestActorRoutesAndLifecycle(unittest.TestCase):
             writer.writerow(self.ROUTE_COLUMNS)
             writer.writerows(rows)
 
-    def _route_pair(self):
+    def _route_pair(self):  # Creates matching temporary R4/Vulkan route CSVs for pair checks.
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         root = Path(tmp.name)
@@ -988,7 +988,7 @@ class TestActorRoutesAndLifecycle(unittest.TestCase):
         self._write_route(vk / "run.route.csv")
         return r4, vk
 
-    def test_actor_route_positive(self):
+    def test_actor_route_positive(self):  # Requires 2471 play frames, byte-identical routes, R4 ok, and a pathless report.
         r4, vk = self._route_pair()
         report = skin.check_actor_routes(r4, vk)
         self.assertEqual(report["play_frames"], 2471)
@@ -996,7 +996,7 @@ class TestActorRoutesAndLifecycle(unittest.TestCase):
         self.assertTrue(report["r4"]["ok"])
         skin.rigid.require_pathless(report)
 
-    def test_actor_route_rejects_drift_and_gaps(self):
+    def test_actor_route_rejects_drift_and_gaps(self):  # Rejects an extra newline, a five-device jump at play 100, and a three-play jump at play 50.
         r4, vk = self._route_pair()
         (vk / "run.route.csv").write_bytes((vk / "run.route.csv").read_bytes() + b"\n")
         with self.assertRaisesRegex(ValueError, "actor route structure failed"):
@@ -1012,7 +1012,7 @@ class TestActorRoutesAndLifecycle(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "actor route structure failed"):
             skin.check_actor_routes(r4, vk)
 
-    def test_actor_rows_strict_parsing(self):
+    def test_actor_rows_strict_parsing(self):  # Parses add/remove and LEVELLIFE unload rows while rejecting missing/extra fields, leading zeros, bad ops, and negative lifetime.
         events, unloads = skin.parse_actor_rows(
             "[12.12.2026 10:00:00.000] [1] LEVELACTOR 102 add 34022 77\n"
             "LEVELACTOR 104 remove 34022 77\n"
@@ -1078,14 +1078,14 @@ class TestActorRoutesAndLifecycle(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     skin.parse_actor_rows(bad, "r4")
 
-    def test_actor_pair_events_must_agree(self):
+    def test_actor_pair_events_must_agree(self):  # Requires paired actor events to match exactly, including remove device 104 versus 105.
         a = _actor_events((102, "add", 34022, 77), (104, "remove", 34022, 77))
         b = _actor_events((102, "add", 34022, 77), (105, "remove", 34022, 77))
         with self.assertRaisesRegex(ValueError, "LEVELACTOR rows differ"):
             skin.compare_actor_events(a, b)
         skin.compare_actor_events(a, list(a))
 
-    def _lifecycle(self, root, *, events=None, unloads=(), frames=None,
+    def _lifecycle(self, root, *, events=None, unloads=(), frames=None,  # Builds default actor frames/events and calls check_actor_target for one R4 run with configurable samples and target.
                    samples=(0, 1, 2, 3, 4, 5), target=34022, lifetime=77):
         frames = frames if frames is not None else _actor_target_pair_frames()
         skin_frames = _actor_target_pair(root, target=target, lifetime=lifetime)
@@ -1096,7 +1096,7 @@ class TestActorRoutesAndLifecycle(unittest.TestCase):
             root / "r4", frames, samples, skins, events, list(unloads),
             target, "r4", width=4, height=4)
 
-    def test_actor_lifecycle_positive(self):
+    def test_actor_lifecycle_positive(self):  # Requires add/remove 102/104, lifetime 77, generation 1, before/boundary/inside/after classes, and visible multibone motion.
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         root = Path(tmp.name)
@@ -1120,7 +1120,7 @@ class TestActorRoutesAndLifecycle(unittest.TestCase):
         self.assertEqual(inside["rigid_same_owner_draws"], 1)
         skin.rigid.require_pathless(report)
 
-    def test_actor_lifecycle_event_failures(self):
+    def test_actor_lifecycle_event_failures(self):  # Rejects missing/double/add-after-remove events, lifetime mismatch, intervening unload, and unbracketed registration.
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         root = Path(tmp.name)
@@ -1158,7 +1158,7 @@ class TestActorRoutesAndLifecycle(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, patterns[name]):
                     self._lifecycle(root, **kwargs)
 
-    def test_actor_lifecycle_sample_class_gates(self):
+    def test_actor_lifecycle_sample_class_gates(self):  # Requires at least one sample before, strictly inside, and after the registration interval.
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         root = Path(tmp.name)
@@ -1169,7 +1169,7 @@ class TestActorRoutesAndLifecycle(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "actor_no_sample_inside"):
             self._lifecycle(root, samples=(0, 1, 2, 4, 5))
 
-    def test_actor_lifecycle_draw_and_motion_witnesses(self):
+    def test_actor_lifecycle_draw_and_motion_witnesses(self):  # Rejects missing interior draws, invisible multibone draws, and visible world-only motion without joint palette motion.
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         root = Path(tmp.name)
@@ -1207,7 +1207,7 @@ class TestActorRoutesAndLifecycle(unittest.TestCase):
             skin.check_actor_target(root / "r4", frames, (0, 1, 2, 3, 4, 5),
                                     skins, events, [], target, "r4", width=4, height=4)
 
-    def test_actor_lifecycle_pre_post_absence_and_identity(self):
+    def test_actor_lifecycle_pre_post_absence_and_identity(self):  # Rejects target draws before/after registration and draws whose lifetime differs from 77.
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         root = Path(tmp.name)
@@ -1248,7 +1248,7 @@ class TestActorRoutesAndLifecycle(unittest.TestCase):
             skin.check_actor_target(root / "r4", frames, (0, 1, 2, 3, 4, 5),
                                     skins, events, [], target, "r4", width=4, height=4)
 
-    def test_actor_lifecycle_generation_change_inside_interval(self):
+    def test_actor_lifecycle_generation_change_inside_interval(self):  # Rejects changing the strictly interior target draw from generation 1 to 2.
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         root = Path(tmp.name)
@@ -1536,7 +1536,7 @@ class TestActorRoutesAndLifecycle(unittest.TestCase):
                                     width=4, height=4)
 
 
-def _actor_target_pair_frames(dev_first=100, plays=6):
+def _actor_target_pair_frames(dev_first=100, plays=6):  # Creates lifecycle target device descriptors for prebuilt capture frames.
     return [{"dev": dev_first + i} for i in range(plays)]
 
 
@@ -1556,8 +1556,8 @@ def _build_skin_pair_frames(root, frames, width=4, height=4):
     return (root / "r4", root / "vk", skins)
 
 
-class TestPathlessAndCli(unittest.TestCase):
-    def test_require_pathless_accepts_and_rejects(self):
+class TestPathlessAndCli(unittest.TestCase):  # Checks recursive path rejection, path scrubbing, and CLI exit/JSON contracts.
+    def test_require_pathless_accepts_and_rejects(self):  # Accepts nested neutral JSON values and rejects POSIX, Windows, and nested path strings.
         check = skin.rigid.require_pathless
         check({"ok": True, "sha256": {"main.skin": "0" * 16},
                "vals": [1, 2.5, None, "cbf29ce484222325"]})
@@ -1567,13 +1567,13 @@ class TestPathlessAndCli(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "report path string"):
                     check(bad)
 
-    def test_scrub_paths_leaves_no_separators(self):
+    def test_scrub_paths_leaves_no_separators(self):  # Replaces known run roots with @PATH@ and leaves no slash or backslash in the scrubbed error.
         out = skin.rigid.scrub_paths("failed at D:/runs/r4/world/f1 in x",
                                      "D:/runs/r4", "D:/runs/vk")
         self.assertIsNone(re.search(r"[\\/]", out))
         self.assertIn("@PATH@", out)
 
-    def test_cli_returns_rc1_with_pathless_json_on_failure(self):
+    def test_cli_returns_rc1_with_pathless_json_on_failure(self):  # Requires normal and --actor CLI failures to return 1 with ok=false, pathless JSON, and FAIL stderr.
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             raw, r4, vk = root / "raw", root / "r4", root / "vk"
@@ -1592,7 +1592,7 @@ class TestPathlessAndCli(unittest.TestCase):
                     skin.rigid.require_pathless(payload)
                     self.assertTrue(err.getvalue().startswith("FAIL:"))
 
-    def test_cli_usage_error_is_rc2(self):
+    def test_cli_usage_error_is_rc2(self):  # Requires empty CLI arguments to raise SystemExit with status 2.
         with self.assertRaises(SystemExit) as ctx:
             with contextlib.redirect_stderr(io.StringIO()):
                 skin.main([])

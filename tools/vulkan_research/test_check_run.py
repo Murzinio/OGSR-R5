@@ -29,6 +29,7 @@ VALIDATION = ["x R5VK game validation layer VK_LAYER_KHRONOS_validation spec 1 i
               "x R5VK game device ready extent=1x1 validation=1",
               "x R5VK game teardown begun=1 validationErrors=0 validationWarnings=0",
               UPLOAD_ON]
+# Builds synthetic R4/Vulkan logs with validation, presentation, capture, and replay-completion records for 20 play frames.
 def log(vk, frames=FRAMES, captured=(5,)):
     lines = ["x CommandLine: [a.exe -renderer_r5_vk -vk_validation -vk_collect]" if vk
              else "x CommandLine: [a.exe -r4_reference_pose]"]
@@ -54,7 +55,9 @@ def reload_log(views=3):
         "x TEST reload: 3 frames after the reload, quit"]
 
 
+# Checks run-folder acceptance and each independent refusal rule, including optional recorded-run integrations.
 class Check(unittest.TestCase):
+    # Writes game.log and optional exit.txt/frames.tsv in a disposable run folder registered for cleanup.
     def run_folder(self, lines, exit_code="0", tsv=None):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
@@ -66,10 +69,12 @@ class Check(unittest.TestCase):
             (run / "frames.tsv").write_text(tsv)
         return run
 
+    # Requires c.check to raise Refused matching the supplied message fragment.
     def refused(self, part, lines, **kw):
         with self.assertRaisesRegex(c.Refused, part):
             c.check(self.run_folder(lines, **kw), FRAMES, (5,))
 
+    # Requires validation error/warning counts, teardown, layer line, validation flag, and command-switch mutations to fail.
     def test_validation_layer(self):
         for old, new, part in (("validationErrors=0", "validationErrors=1", "validationErrors=1"),
                                ("validationWarnings=0", "validationWarnings=2", "validationWarnings=2"),
@@ -82,6 +87,7 @@ class Check(unittest.TestCase):
                 self.assertNotEqual(lines, log(True))
                 self.refused(part, lines)
 
+    # Allows an explicitly validation-off run to pass, but still rejects validationErrors=1 when the layer ran.
     def test_a_run_allowed_without_validation(self):
         off = [x.replace(" -vk_validation", "").replace("validation=1", "validation=0")
                for x in log(True) if x != VALIDATION[0]] + ["x Test switches count=0"]
@@ -96,11 +102,13 @@ class Check(unittest.TestCase):
         with self.assertRaisesRegex(c.Refused, "validationErrors=1"):
             c.check(self.run_folder(bad), FRAMES, (5,), off_allowed=True)
 
+    # Accepts equivalent good R4 and Vulkan folders and returns the detected renderer.
     def test_good(self):
         for vk in (True, False):
             run = self.run_folder(log(vk))
             self.assertEqual(c.check(run, FRAMES, (5,)), "vk" if vk else "r4")
 
+    # Exercises fail/fatal/exit/replay/capture/command/preplay/presentation refusals independently on both renderers.
     def test_each_rule(self):
         for vk in (True, False):
             self.refused("result=FAIL", log(vk) + [FAIL.replace("fatal=1", "fatal=0")])
@@ -116,11 +124,13 @@ class Check(unittest.TestCase):
         short.remove("x R5VK world presented")
         self.refused(f"{FRAMES - 1} play frames were presented", short)
 
+    # Requires frame-log-off not to substitute for the required per-play world presentations.
     def test_frame_log_off_is_not_a_run(self):
         lines = [line for line in log(True) if line != "x R5VK world presented"]
         self.refused("play frames were presented", lines + ["x R5VK frame log off",
                                                            "x R5VK world first presented generation=1 serial=1"])
 
+    # Requires upload verification to be on for placed V6 runs and rejects verify=off even when placement markers differ.
     def test_upload_check_off_is_not_a_run(self):
         placed = "x N7PLACE applied"
         missing = [x for x in log(True) if x != UPLOAD_ON] + [placed]
@@ -136,6 +146,7 @@ class Check(unittest.TestCase):
         self.assertEqual(c.check(self.run_folder(log(False) + [placed]), FRAMES, (5,), placed=True), "r4")
         self.refused("check was off", log(False) + [off])
 
+    # Requires exactly one N7PLACE applied line for placed runs while unplaced V3/V5 runs remain exempt.
     def test_v6_view_needs_one_placement_line(self):
         line = "x N7PLACE applied"
         for vk in (True, False):
@@ -148,6 +159,7 @@ class Check(unittest.TestCase):
                         c.check(run, FRAMES, (5,), placed=True)
                 c.check(run, FRAMES, (5,))  # V3 and V5 runs are not asked for it
 
+    # Uses the replay path's V6/views parent to require placement proof and returns the expected CLI status for zero, one, or two markers.
     def test_the_replay_path_names_a_v6_view(self):
         # The command line the launchers use: --replay decides, there is no flag.
         with tempfile.TemporaryDirectory() as tmp:
@@ -160,6 +172,7 @@ class Check(unittest.TestCase):
                     with contextlib.redirect_stdout(io.StringIO()):
                         self.assertEqual(c.main(["--replay", str(replay), str(run)]), status, (folder, count))
 
+    # Rejects g_actor_shadow on in log or run.ltx while accepting an explicit off setting.
     def test_actor_shadow(self):
         for vk in (True, False):
             for line in ("~ g_actor_shadow on", "- g_actor_shadow on", "x g_actor_shadow 1"):
@@ -171,6 +184,7 @@ class Check(unittest.TestCase):
             with self.assertRaisesRegex(c.Refused, "run.ltx has g_actor_shadow on"):
                 c.check(run, FRAMES, (5,))
 
+    # Accepts only the known incomplete_selection 0 of 3 UI line and rejects other UI errors and malformed known lines.
     def test_ui_errors(self):
         for vk in (True, False):
             run = self.run_folder(log(vk) + ["[27.12.26 01:00:00.000] [1] " + c.KNOWN_UI_LINE])
@@ -179,7 +193,9 @@ class Check(unittest.TestCase):
                          c.KNOWN_UI_LINE + "0", c.KNOWN_UI_LINE + " x", "LEVELUI error movie_stage name=a"):
                 self.refused("LEVELUI error", log(vk) + ["x " + c.KNOWN_UI_LINE, "x " + line])
 
+    # Requires camera rows for frames-1 and noise rows for frames when noise is present, rejecting shortages.
     def test_frames_tsv(self):
+        # Builds tab-separated camera and noise rows for the supplied play-frame ranges.
         def tsv(camera, noise=()):
             return "".join(f"camera\t{p}\t0\n" for p in camera) + "".join(f"noise\t{p}\t0\n" for p in noise)
         c.check(self.run_folder(log(True), tsv=tsv(range(FRAMES - 1))), FRAMES)
@@ -187,13 +203,17 @@ class Check(unittest.TestCase):
         self.refused("lack a camera line", log(True), tsv=tsv(range(FRAMES - 2)))
         self.refused("lack a noise line", log(True), tsv=tsv(range(FRAMES - 1), range(FRAMES - 1)))
 
+    # Checks expected switch values, rejects unexpected/missing switches, and allows diagnostic switches only with frames.tsv.
     def test_switches(self):
+        # Appends a switch count and one Test switch row per supplied setting.
         def switched(vk, **switches):
             return log(vk) + [f"x Test switches count={len(switches)}"] + [f"x Test switch {k}={v}" for k, v in switches.items()]
 
+        # Calls c.check with the expected switch mapping and optional run arguments.
         def accept(lines, expected, **kw):
             c.check(self.run_folder(lines, **kw), FRAMES, switches=expected)
 
+        # Requires the accepted-switch helper to raise Refused with the expected fragment.
         def refused(part, lines, expected, **kw):
             with self.assertRaisesRegex(c.Refused, part):
                 accept(lines, expected, **kw)
@@ -214,11 +234,13 @@ class Check(unittest.TestCase):
         self.assertEqual(c.main(["--frames", str(FRAMES), "--expect-switch", "OGSR_VK_NO_GRASS=1", str(run)]), 0)
         self.assertEqual(c.main(["--frames", str(FRAMES), str(run)]), 2)
 
+    # Accepts two planned loads with three preview views only when loads=2, and rejects wrong load/quit/view/first-pass/presentation/fail variants.
     def test_planned_reload(self):
         c.check(self.run_folder(reload_log()), FRAMES, (5,), loads=2)
         with self.assertRaisesRegex(c.Refused, "were presented"):  # the default stays strict
             c.check(self.run_folder(reload_log()), FRAMES, (5,))
 
+        # Requires planned-reload check to raise Refused for the supplied mutation and load count.
         def refused(part, lines, loads=2):
             with self.assertRaisesRegex(c.Refused, part):
                 c.check(self.run_folder(lines), FRAMES, (5,), loads=loads)
@@ -232,6 +254,7 @@ class Check(unittest.TestCase):
         refused("were presented", short)
         refused("result=FAIL", reload_log() + [FAIL])
 
+    # When recorded folders exist, accepts the reload with recorded switches and rejects missing switches, defaults, and the hung replay.
     @unittest.skipUnless(RELOAD.is_dir() and HUNG.is_dir(), "the recorded runs are not on this machine")
     def test_the_recorded_reload_runs(self):
         recorded = {"OGSR_VK_NO_GRASS": "1", "OGSR_VK_RELOAD_AT": "400"}
@@ -243,7 +266,9 @@ class Check(unittest.TestCase):
         with self.assertRaisesRegex(c.Refused, "replay end"):
             c.check(HUNG, 402, loads=2)
 
+    # Requires rain, wetness, and thunderbolt to be zero on scored R4 frames only when dry=True, and requires captured frames.
     def test_dry_weather_of_the_scored_frames(self):
+        # Builds an R4 folder whose scored display row carries the supplied weather record.
         def r4(record):
             return self.run_folder([l if "R4DUMP display" not in l else f"x R4DUMP display play=5 {record}"
                                     for l in log(False)])
@@ -259,6 +284,7 @@ class Check(unittest.TestCase):
         with self.assertRaisesRegex(c.Refused, "needs the scored frames"):
             c.check(r4(dry), FRAMES, dry=True)
 
+    # Requires every planted FAIL row to carry display_middle_gray and rejects other tokens or a missing refusal.
     def test_planted_refusal_names_its_token(self):
         layer = VALIDATION[:2]  # no teardown after a refusal
         planted = self.run_folder(log(True)[:1] + layer + [FAIL], exit_code="3")
@@ -269,21 +295,25 @@ class Check(unittest.TestCase):
         with self.assertRaisesRegex(c.Refused, "did not happen"):
             c.check(self.run_folder(log(True)), FRAMES, expect_token="late_bones")
 
+    # Requires planted refusals to retain a valid layer line and clean validation messages.
     def test_planted_refusal_keeps_the_layer_clean(self):
         for lines, part in ((log(True)[:1], "layer line"),
                             (log(True)[:1] + VALIDATION[:2] + ["x R5VK game validation error: bad"], "message")):
             with self.assertRaisesRegex(c.Refused, part):
                 c.check(self.run_folder(lines + [FAIL], exit_code="3"), FRAMES, expect_token="display_middle_gray")
 
+    # When V5 replays exist, requires replay_frames for all six views to equal PLAY_FRAMES['v5'].
     @unittest.skipUnless(all(p.is_file() for p in V5_REPLAYS.values()), "this branch has no V5 replays")
     def test_the_scorer_counts_are_the_replays(self):
         self.assertEqual({k: c.replay_frames(p) for k, p in V5_REPLAYS.items()}, c.PLAY_FRAMES["v5"])
 
+    # When V6 views exist, requires replay_frames for every V6 view to equal PLAY_FRAMES['v6'].
     @unittest.skipUnless(V6_VIEWS.is_dir(), "the V6 replays are not on this machine")
     def test_the_v6_counts_are_the_replays(self):
         self.assertEqual({k: c.replay_frames(V6_VIEWS / f"{k}.imr") for k in c.PLAY_FRAMES["v6"]},
                          c.PLAY_FRAMES["v6"])
 
+    # When recorded good/bad folders exist, accepts the good run with validation off and rejects the bad token display_middle_gray.
     @unittest.skipUnless(BAD.is_dir() and GOOD.is_dir(), "the recorded runs are not on this machine")
     def test_the_recorded_runs(self):
         frames = c.replay_frames(HERE / "v5/shots-v5.imr")

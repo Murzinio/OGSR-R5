@@ -9,6 +9,7 @@ from check_static_world import check_log, expected, require, sha
 from check_world_planes import validate_capture, compare_reference
 
 
+# Validates one omission or clip-shift control, including receipt identity, pixel changes, and the 160-pixel shift tolerance.
 def run_control(folder, reference, rows, meta, kind):
     record = json.loads((folder / "run.json").read_bytes())
     require(record["exit"] == 0 and record["restored"] and "-vk_controls" in record["args"].split(),
@@ -52,6 +53,7 @@ def run_control(folder, reference, rows, meta, kind):
                 receipt_sha256=cap.receipt_meta["sha256"], baseline_omission_pixels=count)
 
 
+# Validates baseline and injection arguments, then emits JSON reports for omit and shift controls.
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("raw", "reference", "omit", "shift"):

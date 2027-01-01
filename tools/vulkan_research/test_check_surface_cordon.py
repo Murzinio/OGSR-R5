@@ -42,6 +42,7 @@ SHADERS_LTX = (
 )
 
 
+# Writes a five-entry shader table and cp1251 shaders.ltx with terrain detail and alpha_ref 128.
 def synthetic_raw(root):
     root.mkdir(parents=True, exist_ok=True)
     chunk = struct.pack("<I", len(ENTRIES)) + b"\x00".join(ENTRIES) + b"\x00"
@@ -50,6 +51,7 @@ def synthetic_raw(root):
     return root
 
 
+# Formats model binds as LEVELMAT rows with optional scale, dropped shader, and slot mutations.
 def render_binds(model, scale_override=None, drop=None, slot_override=None):
     lines = []
     for b in model["binds"]:
@@ -66,7 +68,9 @@ def render_binds(model, scale_override=None, drop=None, slot_override=None):
     return "\n".join(lines) + "\n"
 
 
+# Checks LEVELMAT parsing, terrain scale, image IDs, kinds, and required terrain coverage.
 class Binds(unittest.TestCase):
+    # Builds the synthetic surface model shared by bind tests.
     @classmethod
     def setUpClass(cls):
         cls._tmp = tempfile.TemporaryDirectory()
@@ -75,43 +79,52 @@ class Binds(unittest.TestCase):
         cls.model = level_texture.build_surface_model(
             cls.shader_count, cls.entries, level_texture.parse_shaders_ltx(cls.dir / "shaders.ltx"))
 
+    # Cleans the shared synthetic raw directory.
     @classmethod
     def tearDownClass(cls):
         cls._tmp.cleanup()
 
+    # Accepts all model binds, expects kind counts {1:1,2:1,3:1,0:1}, and defaults missing scale to 144.
     def test_positive(self):
         rows, kinds = check_binds(self.dir, render_binds(self.model), "vk")
         self.assertEqual(len(rows), len(self.model["binds"]))
         self.assertEqual(kinds, Counter({1: 1, 2: 1, 3: 1, 0: 1}))
         self.assertTrue(all(r["scale"] == "144" for r in rows if self.model["binds"][r["shader"] - 1]["scale"] is None))
 
+    # Rejects terrain scales 143, 144.1, and 1.
     def test_wrong_terrain_scale_rejected(self):
         for bad in ("143", "144.1", "1"):
             with self.subTest(bad=bad), self.assertRaisesRegex(ValueError, "terrain scale"):
                 check_binds(self.dir, render_binds(self.model, scale_override=bad), "r4")
 
+    # Changes shader 1 base image ID to 9999 and requires an out-of-range error.
     def test_invalid_image_id_rejected(self):
         with self.assertRaisesRegex(ValueError, "out of range"):
             check_binds(self.dir, render_binds(self.model, slot_override=(1, 0, 9999)), "vk")
 
+    # Drops terrain shader 2 and requires a bind-count or terrain error.
     def test_missing_terrain_rejected(self):
         with self.assertRaisesRegex(ValueError, "bind count|terrain"):
             check_binds(self.dir, render_binds(self.model, drop=2), "vk")
 
+    # Changes shader 1 kind from 1 to 0 and requires a kind mismatch.
     def test_wrong_kind_rejected(self):
         text = render_binds(self.model).replace("LEVELMAT bind 1 1 ", "LEVELMAT bind 1 0 ", 1)
         with self.assertRaisesRegex(ValueError, "kind mismatch"):
             check_binds(self.dir, text, "vk")
 
+    # Requires a truncated LEVELMAT row to raise a malformed-row error.
     def test_malformed_row_rejected(self):
         with self.assertRaisesRegex(ValueError, "malformed"):
             bind_rows("LEVELMAT bind 1 1 0 0", "vk")
 
+    # Appends LEVELMAT note and requires a stray-Levelmat error.
     def test_stray_levelmat_rejected(self):
         with self.assertRaisesRegex(ValueError, "stray LEVELMAT"):
             bind_rows(render_binds(self.model) + "LEVELMAT note something\n", "vk")
 
 
+# Writes two issued rows and 2x2 id/depth/color planes with optional alpha, background, magenta, or id mutations.
 def make_capture(folder, flip=None):
     folder.mkdir(parents=True, exist_ok=True)
     rows = [(0, 5, 1, 0, 0, 32, 0, 4, 0, 6), (1, 7, 3, 0, 0, 32, 0, 4, 6, 6)]
@@ -134,7 +147,9 @@ def make_capture(folder, flip=None):
     return rows, ids, depth, color
 
 
+# Checks capture loading, color semantics, unbound IDs, and byte-delta metrics.
 class Captures(unittest.TestCase):
+    # Builds the shared 2x2 capture and shader-kind map.
     @classmethod
     def setUpClass(cls):
         cls._tmp = tempfile.TemporaryDirectory()
@@ -142,10 +157,12 @@ class Captures(unittest.TestCase):
         cls.rows, cls.ids, cls.depth, cls.color = make_capture(cls.base / "a")
         cls.kind_of_shader = {1: 1, 2: 2, 3: 0, 4: 3}
 
+    # Cleans the shared capture directory.
     @classmethod
     def tearDownClass(cls):
         cls._tmp.cleanup()
 
+    # Loads the valid capture and requires three foreground pixels and one diagnostic pixel.
     def test_positive(self):
         run, id_arr, _ = load_capture(self.base / "a", 2, 2)
         self.assertEqual(run.rows, self.rows)
@@ -153,6 +170,7 @@ class Captures(unittest.TestCase):
         self.assertEqual(metrics["foreground_pixels"], 3)
         self.assertEqual(metrics["diagnostic_pixels"], 1)
 
+    # Requires alpha 254, nonzero transparent-background color, and near-magenta pixel mutations to fail their named checks.
     def test_color_negatives(self):
         for flip, error in (("alpha", "alpha"), ("bg", "transparent black"), ("magenta", "magenta")):
             with self.subTest(flip=flip):
@@ -162,12 +180,14 @@ class Captures(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, error):
                     check_color(run.raw_bytes["color"], id_arr, run.rows, self.kind_of_shader, "t")
 
+    # Changes an issued id to 9 and requires an unbound-id error.
     def test_unbound_id_rejected(self):
         folder = self.base / "unbound"
         make_capture(folder, flip="id")
         with self.assertRaisesRegex(ValueError, "unbound id"):
             load_capture(folder, 2, 2)
 
+    # Requires identical color bytes to report zero changes, then a one-byte increment to report one changed pixel and max delta 1.
     def test_color_delta_metrics(self):
         other = self.base / "b"
         make_capture(other)
@@ -191,6 +211,7 @@ ALT_VB = {"stride": 32, "elems": [
 FIELD_NAMES = ("stream", "type", "usage", "usage index", "method", "offset")
 
 
+# Builds one canonical VB and type-0/type-2 visuals with three progressive windows, including an empty window.
 def synthetic_catalog():
     normal = {"valid": True, "vbId": 0, "ibId": 0, "vBase": 0, "vCount": 8,
               "iBase": 0, "iCount": 12}
@@ -201,7 +222,9 @@ def synthetic_catalog():
     ]}
 
 
+# Checks canonical vertex declarations, progressive range windows, and visible coverage.
 class Ranges(unittest.TestCase):
+    # Accepts both canonical layouts and rejects overlap, missing tail, wrong stride/offset/order, and duplicate offsets.
     def test_canonical_decl(self):
         self.assertTrue(canonical_decl(CANON_VB))
         self.assertTrue(canonical_decl(ALT_VB))  # second static Cordon layout
@@ -219,6 +242,7 @@ class Ranges(unittest.TestCase):
             with self.subTest(elems=bad["elems"][0]):
                 self.assertFalse(canonical_decl(bad))
 
+    # Increments each of six fields in every element of both layouts and requires every mutation to be noncanonical.
     def test_canonical_decl_field_corruptions(self):
         for base in (CANON_VB, ALT_VB):
             for ti in range(6):
@@ -229,6 +253,7 @@ class Ranges(unittest.TestCase):
                     with self.subTest(layout=base is ALT_VB, tuple=ti, field=field):
                         self.assertFalse(canonical_decl(bad))
 
+    # Rejects five-element, seven-element, and short4-tree declarations.
     def test_canonical_decl_wrong_count_and_short4_tree(self):
         for bad in (
             {"stride": 32, "elems": CANON_VB["elems"][:5]},               # five elems
@@ -240,6 +265,7 @@ class Ranges(unittest.TestCase):
             with self.subTest(elems=bad["elems"][0]):
                 self.assertFalse(canonical_decl(bad))
 
+    # Requires type 2 to contribute only nonempty windows, type 0 to contribute its full range, and progressive set {20}.
     def test_type2_windows_only(self):
         valid, progressive = ranges_from_catalog(synthetic_catalog())
         full = (20, 2, 0, 0, 32, 0, 8, 0, 12)
@@ -250,6 +276,7 @@ class Ranges(unittest.TestCase):
         self.assertIn((10, 1, 0, 0, 32, 0, 8, 0, 12), valid)     # type 0 full range
         self.assertEqual(progressive, {20})
 
+    # Requires a truncated noncanonical VB declaration to produce no valid or progressive ranges.
     def test_noncanonical_decl_excluded(self):
         cat = synthetic_catalog()
         cat["n_vbs"][0] = {"stride": 32, "elems": CANON_VB["elems"][:4]}
@@ -258,7 +285,9 @@ class Ranges(unittest.TestCase):
         self.assertEqual(progressive, set())
 
 
+# Checks required visible material classes and JSON-safe diagnostic draw records.
 class CoverageAndJson(unittest.TestCase):
+    # Requires both visible base and terrain, rejecting either class when it is the only one present.
     def test_visible_base_and_terrain_required(self):
         with self.assertRaisesRegex(ValueError, "visible base"):
             require_visible_coverage(Counter({level_texture.KIND_TERRAIN: 2}))
@@ -266,6 +295,7 @@ class CoverageAndJson(unittest.TestCase):
             require_visible_coverage(Counter({level_texture.KIND_BASE: 1}))
         require_visible_coverage(Counter({level_texture.KIND_BASE: 1, level_texture.KIND_TERRAIN: 1}))
 
+    # Filters three rows to diagnostic ordinals 1 and 2 and requires strict JSON serialization to succeed.
     def test_diagnostic_draws_json_serializable(self):
         rows = [(0, 5, 1), (1, 7, 3), (2, 9, 3)]
         kind_of_shader = {1: 1, 3: level_texture.KIND_DIAGNOSTIC}
@@ -276,7 +306,9 @@ class CoverageAndJson(unittest.TestCase):
         json.dumps({"diagnostic_draws": draws}, allow_nan=False)
 
 
+# Checks packed-row digest and ordinal binding.
 class Packed(unittest.TestCase):
+    # Accepts two valid packed rows, then swaps their ordinals and requires an issued-digest error.
     def test_rows_reuse(self):
         a = (0, 3, 5, 0, 0, 32, 0, 3, 0, 3)
         b = (1, 4, 2, 0, 0, 32, 3, 3, 3, 3)

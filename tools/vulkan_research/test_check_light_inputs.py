@@ -64,18 +64,22 @@ CMD_VK = ("-renderer_r5_vk -vk_validation -vk_controls -vk_world -vk_textures -v
 # Synthetic log builder.
 # ---------------------------------------------------------------------------
 
+# Rounds a Python number through float32 packing and returns the resulting float.
 def f32(x):
     return struct.unpack("<f", struct.pack("<f", x))[0]
 
 
+# Returns the uint32 bit pattern of a float32 value.
 def bits(x):
     return struct.unpack("<I", struct.pack("<f", x))[0]
 
 
+# Formats each number as eight lowercase float32 hexadecimal words.
 def hexw(values):
     return [f"{bits(v):08x}" for v in values]
 
 
+# Builds a float32 Y-rotation view with translation (tx,1.5,-2.0) and affine tail (0,0,0,1).
 def rot_view(angle, tx):
     c, s = math.cos(angle), math.sin(angle)
     return [f32(v) for v in (c, 0, -s, 0, 0, 1, 0, 0, s, 0, c, 0, tx, 1.5, -2.0, 1)]
@@ -85,10 +89,12 @@ PROJECTION = [f32(v) for v in (1.2, 0, 0, 0, 0, 2.1, 0, 0, 0, 0, 1.0003, 1, 0, 0
 IDENTITY = [float(i == j) for i in range(4) for j in range(4)]
 
 
+# Multiplies two row-major 4x4 matrices with float32 rounding after every dot product.
 def product(view, projection):
     return [f32(sum(view[4 * i + k] * projection[4 * k + j] for k in range(4))) for i in range(4) for j in range(4)]
 
 
+# Varies rotation by 0.001*play from 0.3 radians and X translation by 0.01*play.
 def view_of(play):
     return rot_view(0.3 + 0.001 * play, 0.01 * play)
 
@@ -114,6 +120,7 @@ def make_lights(play):
     return [int(w, 16) for w in words], len(rows), groups
 
 
+# Builds the generation/view/projection/lighting header and per-light words, asserts the expected word count, and applies an optional tweak.
 def receipt(play, generation, tweak=None):
     lights, count, groups = make_lights(play)
     head = [generation, count]
@@ -129,6 +136,7 @@ def receipt(play, generation, tweak=None):
     return words, groups
 
 
+# Generates deterministic sixteen-digit fixture hashes from 0x1000000000 plus n*7919.
 def hash16(n):
     return f"{(0x1000000000 + n * 7919):016x}"
 
@@ -183,15 +191,18 @@ def build_log(engine, plays=SMALL_PLAYS, samples=SMALL_SAMPLES, sector_fn=lambda
 # Mutation helpers (return a modified copy; the originals stay intact).
 # ---------------------------------------------------------------------------
 
+# Returns the nth line index matching a regular expression.
 def find(lines, pattern, nth=0):
     hits = [i for i, line in enumerate(lines) if re.search(pattern, line)]
     return hits[nth]
 
 
+# Finds the LEVELIVE row for play's device 100+play.
 def view_idx(lines, play):
     return find(lines, rf"LEVELIVE view {100 + play} {play} main ")
 
 
+# Finds the named marker row for play's device 100+play.
 def kind_idx(lines, kind, play):
     return find(lines, rf"{kind} {100 + play} main")
 
@@ -200,6 +211,7 @@ FIELD = dict(vp0=-16, digest=-17, draws=-18, height=-19, width=-20, generation=-
              play=-24, dev=-25)
 
 
+# Copies lines and replaces a named LEVELIVE token using its negative field offset.
 def set_field(lines, index, name, value):
     out = list(lines)
     tokens = out[index].split(" ")
@@ -208,26 +220,31 @@ def set_field(lines, index, name, value):
     return out
 
 
+# Copies lines and replaces one indexed row.
 def replace_line(lines, index, new):
     out = list(lines)
     out[index] = new
     return out
 
 
+# Returns lines excluding the supplied indices.
 def delete(lines, *indices):
     return [line for i, line in enumerate(lines) if i not in indices]
 
 
+# Copies lines and exchanges two indexed rows.
 def swap(lines, a, b):
     out = list(lines)
     out[a], out[b] = out[b], out[a]
     return out
 
 
+# Inserts a new row immediately after the indexed line.
 def insert_after(lines, index, new):
     return lines[:index + 1] + [new] + lines[index + 1:]
 
 
+# Replaces text only in CommandLine rows.
 def edit_command(lines, old, new):
     return [line.replace(old, new) if "CommandLine" in line else line for line in lines]
 
@@ -235,6 +252,7 @@ def edit_command(lines, old, new):
 class Fixture:
     """Two synthetic run folders plus the hands verifier stub."""
 
+    # Creates raw/R4/Vulkan paths, writes both logs, initializes hands-call overrides, and optionally writes run.json.
     def __init__(self, root, r4_lines, vk_lines, run_json=None):
         self.root = Path(root)
         self.raw = self.root / "raw"
@@ -251,7 +269,9 @@ class Fixture:
                 record.update(run_json.get(folder.name, {}))
                 (folder / "run.json").write_text(json.dumps(record), encoding="utf-8")
 
+    # Returns a hands verifier factory that records calls and reports log hashes and coverage.
     def stub(self, plays, samples):
+        # Records raw/R4/Vulkan arguments and returns an ok report with row/sample counts and current log SHA-256 values.
         def hands_stub(raw, r4, vk):
             self.calls.append((raw, r4, vk))
             report = dict(ok=True, levelhands_rows=plays, capture_samples=len(samples),
@@ -261,17 +281,21 @@ class Fixture:
             return report
         return hands_stub
 
+    # Calls chk.verify with the stubbed hands verifier and configurable play/sample/sector inputs.
     def verify(self, plays=SMALL_PLAYS, samples=SMALL_SAMPLES, sector_fn=lambda p: 15):
         return chk.verify(self.raw, self.r4, self.vk, hands_verify=self.stub(plays, samples),
                           plays=plays, samples=samples, sector_fn=sector_fn)
 
 
+# Provides disposable fixtures with unique case directories.
 class Case(unittest.TestCase):
+    # Creates a temporary directory, cleanup callback, and case counter.
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self._tmp.cleanup)
         self.counter = 0
 
+    # Builds a numbered case directory with default or supplied R4/Vulkan logs and optional run.json.
     def fixture(self, r4=None, vk=None, run_json=None, plays=SMALL_PLAYS, samples=SMALL_SAMPLES):
         self.counter += 1
         root = Path(self._tmp.name) / f"case{self.counter}"
@@ -285,7 +309,9 @@ class Case(unittest.TestCase):
 # Positive controls.
 # ---------------------------------------------------------------------------
 
+# Checks valid light-input pairs, dependency calls, full-profile coverage, and optional run records.
 class PositiveTests(Case):
+    # Requires a valid small pair, one hands call, strict pathless JSON, matched summaries/samples, boot tail (0,0,0,1), and no parity claim.
     def test_small_pair_passes_and_report_is_strict_and_pathless(self):
         fx = self.fixture()
         report = fx.verify()
@@ -306,12 +332,14 @@ class PositiveTests(Case):
         self.assertEqual(report["author"], chk.AUTHOR)
         self.assertIn("Claude Sonnet 5.5", report["author"])
 
+    # Requires the boot VP to be non-identity with affine tail words 0,0,0,1 and to verify successfully.
     def test_boot_vp_is_affine_not_identity(self):
         vp = hexw(rot_view(0.2, 0.0))
         self.assertNotEqual(vp, hexw(IDENTITY))
         self.assertEqual((vp[3], vp[7], vp[11], vp[15]), ("00000000", "00000000", "00000000", "3f800000"))
         self.fixture().verify()
 
+    # Requires light.analyze to receive Vulkan/R4 logs, sampled frames, and last play, with unchanged module identities.
     def test_unchanged_dependencies_are_used_with_the_expected_arguments(self):
         fx = self.fixture()
         with mock.patch.object(light, "analyze", wraps=light.analyze) as analyze:
@@ -322,6 +350,7 @@ class PositiveTests(Case):
         self.assertTrue(str(light.__file__).replace("\\", "/").endswith("level_lighting/inputs.py"))
         self.assertIs(chk.hands.verify.__module__, "check_hands_cordon")
 
+    # Requires the full 2,551-play profile to match all summaries and sixteen samples.
     def test_full_default_profile_2551_plays_16_samples(self):
         r4 = build_log("r4", chk.PLAYS, chk.SAMPLES, sector_fn=n5.n5_sector)
         vk = build_log("vk", chk.PLAYS, chk.SAMPLES, sector_fn=n5.n5_sector)
@@ -331,11 +360,13 @@ class PositiveTests(Case):
         self.assertEqual(len(report["inputs"]["samples"]), 16)
         self.assertEqual(report["inputs"]["summaries_matched"], 2551)
 
+    # Requires run_json_checked to be true on both sides only when run.json exists.
     def test_run_json_checked_when_present(self):
         fx = self.fixture(run_json={})
         self.assertEqual(fx.verify()["pairing"]["run_json_checked"], {"r4": True, "vk": True})
         self.assertEqual(self.fixture().verify()["pairing"]["run_json_checked"], {"r4": False, "vk": False})
 
+    # Accepts CRLF versions of both synthetic logs.
     def test_crlf_logs_are_accepted(self):
         fx = self.fixture()
         for folder in (fx.r4, fx.vk):
@@ -349,34 +380,42 @@ class PositiveTests(Case):
 # comparison stays equal and only the independent binding can catch them.
 # ---------------------------------------------------------------------------
 
+# Changes play 4's first LEVELIVE VP word to 3f800001.
 def m_vp(lines):
     return set_field(lines, view_idx(lines, 4), "vp0", "3f800001")
 
 
+# Changes play 4's LEVELIVE sector to 4.
 def m_sector(lines):
     return set_field(lines, view_idx(lines, 4), "sector", 4)
 
 
+# Changes play 4's LEVELIVE sector to -1.
 def m_sector_unknown(lines):
     return set_field(lines, view_idx(lines, 4), "sector", -1)
 
 
+# Changes play 4's LEVELIVE draw count to 999.
 def m_draws(lines):
     return set_field(lines, view_idx(lines, 4), "draws", 999)
 
 
+# Changes play 4's LEVELIVE digest to ffffffffffffffff.
 def m_digest(lines):
     return set_field(lines, view_idx(lines, 4), "digest", "ffffffffffffffff")
 
 
+# Changes play 4's LEVELIVE device to 5000.
 def m_dev(lines):
     return set_field(lines, view_idx(lines, 4), "dev", 5000)
 
 
+# Changes play 4's LEVELIVE play field to 7.
 def m_play(lines):
     return set_field(lines, view_idx(lines, 4), "play", 7)
 
 
+# Changes every LEVELIVE extent to 1920x1080.
 def m_extent_all(lines):
     for i, line in enumerate(lines):
         if "LEVELIVE view" in line:
@@ -385,10 +424,12 @@ def m_extent_all(lines):
     return lines
 
 
+# Changes only play 6's generation to 2.
 def m_generation_one_play(lines):
     return set_field(lines, view_idx(lines, 6), "generation", 2)
 
 
+# Changes every LEVELIVE generation to 2.
 def m_generation_everywhere(lines):
     for i, line in enumerate(lines):
         if "LEVELIVE view" in line:
@@ -396,6 +437,7 @@ def m_generation_everywhere(lines):
     return lines
 
 
+# Changes every LEVELIVE generation to 0.
 def m_generation_zero(lines):
     for i, line in enumerate(lines):
         if "LEVELIVE view" in line:
@@ -403,36 +445,44 @@ def m_generation_zero(lines):
     return lines
 
 
+# Finds the boot LEVELIVE row at device 29 and play UINT32_MAX.
 def boot_idx(lines):
     return find(lines, rf"LEVELIVE view {BOOT_DEV} {chk.U32_MAX} main")
 
 
+# Deletes the boot LEVELIVE row and its LEVELLIGHTBOOT marker.
 def m_boot_removed(lines):
     i = boot_idx(lines)
     return delete(lines, i, i + 1)
 
 
+# Deletes only the LEVELLIGHTBOOT marker after the boot view.
 def m_boot_marker_removed(lines):
     return delete(lines, boot_idx(lines) + 1)
 
 
+# Deletes only the boot LEVELIVE row.
 def m_boot_view_removed(lines):
     return delete(lines, boot_idx(lines))
 
 
+# Changes the boot sector from -1 to 15.
 def m_boot_sector(lines):
     return set_field(lines, boot_idx(lines), "sector", 15)
 
 
+# Changes the boot play field from UINT32_MAX to 0.
 def m_boot_play(lines):
     return set_field(lines, boot_idx(lines), "play", 0)
 
 
+# Changes LEVELLIGHTBOOT's device from 29 to 30.
 def m_boot_marker_dev(lines):
     i = boot_idx(lines) + 1
     return replace_line(lines, i, PREFIX + f"LEVELLIGHTBOOT {BOOT_DEV + 1} main")
 
 
+# Changes the boot VP's final word from 3f800000 to 3f000000.
 def m_boot_vp_tail(lines):
     i = boot_idx(lines)
     tokens = lines[i].split(" ")
@@ -440,26 +490,31 @@ def m_boot_vp_tail(lines):
     return replace_line(lines, i, " ".join(tokens))
 
 
+# Changes the boot VP's first word to the NaN pattern 7fc00000.
 def m_boot_vp_nan(lines):
     return set_field(lines, boot_idx(lines), "vp0", "7fc00000")
 
 
+# Moves the boot view and marker to device 9999.
 def m_boot_dev_late(lines):
     i = boot_idx(lines)
     lines = set_field(lines, i, "dev", 9999)
     return replace_line(lines, i + 1, PREFIX + "LEVELLIGHTBOOT 9999 main")
 
 
+# Changes the boot generation to 2.
 def m_boot_generation(lines):
     return set_field(lines, boot_idx(lines), "generation", 2)
 
 
+# Inserts a second boot view/marker pair before play 3.
 def m_boot_duplicate(lines):
     i = boot_idx(lines)
     at = view_idx(lines, 3) - 1
     return lines[:at] + lines[i:i + 2] + lines[at:]
 
 
+# Moves the boot pair after the first CORDONLIVE row.
 def m_boot_after_cordon(lines):
     i = boot_idx(lines)
     pair = lines[i:i + 2]
@@ -468,47 +523,57 @@ def m_boot_after_cordon(lines):
     return rest[:at + 1] + pair + rest[at + 1:]
 
 
+# Changes the boot width to 1920.
 def m_boot_extent(lines):
     return set_field(lines, boot_idx(lines), "width", 1920)
 
 
+# Swaps play 5's LEVELIVE row with the following LEVELRIGID row.
 def m_view_after_rigid(lines):
     i = view_idx(lines, 5)
     return swap(lines, i, i + 1)
 
 
+# Swaps play 5's LEVELLIGHT row before LEVELHANDS.
 def m_light_before_hands(lines):
     i = kind_idx(lines, "LEVELLIGHT", 5)
     return swap(lines, i, i - 1)
 
 
+# Deletes play 5's LEVELLIGHT row.
 def m_light_missing(lines):
     return delete(lines, kind_idx(lines, "LEVELLIGHT", 5))
 
 
+# Deletes play 5's LEVELRIGID row.
 def m_rigid_missing(lines):
     return delete(lines, kind_idx(lines, "LEVELRIGID", 5))
 
 
+# Deletes play 5's LEVELHANDS row.
 def m_hands_missing(lines):
     return delete(lines, kind_idx(lines, "LEVELHANDS", 5))
 
 
+# Changes play 5's LEVELHANDS device from 105 to 106.
 def m_hands_dev(lines):
     i = kind_idx(lines, "LEVELHANDS", 5)
     return replace_line(lines, i, lines[i].replace(" 105 main", " 106 main", 1))
 
 
+# Inserts LEVELLIGHTDATA at unsampled device 106.
 def m_data_unsampled(lines):
     i = kind_idx(lines, "LEVELLIGHT", 6)
     return insert_after(lines, i, PREFIX + "LEVELLIGHTDATA 106 main 0 00000001")
 
 
+# Deletes all LEVELLIGHTDATA rows for sampled device 109.
 def m_data_missing(lines):
     idx = [i for i, line in enumerate(lines) if f"LEVELLIGHTDATA {100 + 9} main" in line]
     return delete(lines, *idx)
 
 
+# Flips the last word of the device-109 offset-32 chunk between 3f8ccccd and 3f8ccccc.
 def m_data_word(lines):
     i = find(lines, f"LEVELLIGHTDATA {100 + 9} main 32 ")
     tokens = lines[i].split(" ")
@@ -516,21 +581,25 @@ def m_data_word(lines):
     return replace_line(lines, i, " ".join(tokens))
 
 
+# Changes the device-109 data chunk offset from 32 to 48.
 def m_data_offset(lines):
     i = find(lines, f"LEVELLIGHTDATA {100 + 9} main 32 ")
     return replace_line(lines, i, lines[i].replace(" main 32 ", " main 48 ", 1))
 
 
+# Removes the final word from the device-109 offset-16 chunk.
 def m_data_short_middle(lines):
     i = find(lines, f"LEVELLIGHTDATA {100 + 9} main 16 ")
     return replace_line(lines, i, lines[i].rsplit(" ", 1)[0])
 
 
+# Deletes the last LEVELLIGHTDATA chunk for device 109.
 def m_data_truncated(lines):
     idx = [i for i, line in enumerate(lines) if f"LEVELLIGHTDATA {100 + 9} main" in line]
     return delete(lines, idx[-1])
 
 
+# Replaces play 9's LEVELLIGHT summary digest with 0123456789abcdef.
 def m_summary_digest(lines):
     i = kind_idx(lines, "LEVELLIGHT", 9)
     tokens = lines[i].split(" ")
@@ -538,6 +607,7 @@ def m_summary_digest(lines):
     return replace_line(lines, i, " ".join(tokens))
 
 
+# Swaps two adjacent group-count tokens in play 9's LEVELLIGHT summary.
 def m_summary_groups(lines):
     i = kind_idx(lines, "LEVELLIGHT", 9)
     tokens = lines[i].split(" ")
@@ -545,41 +615,50 @@ def m_summary_groups(lines):
     return replace_line(lines, i, " ".join(tokens))
 
 
+# Inserts LEVELLIGHT error light_prepare_failed after play 3's view.
 def m_error_light(lines):
     return insert_after(lines, view_idx(lines, 3), PREFIX + "LEVELLIGHT error light_prepare_failed")
 
 
+# Inserts LEVELIVE error producer_failed after play 3's view.
 def m_error_view(lines):
     return insert_after(lines, view_idx(lines, 3), PREFIX + "LEVELIVE error producer_failed")
 
 
+# Inserts LEVELLIGHTBOOT error light_boot_missing after play 3's view.
 def m_error_boot(lines):
     return insert_after(lines, view_idx(lines, 3), PREFIX + "LEVELLIGHTBOOT error light_boot_missing")
 
 
+# Inserts LEVELLIGHTDATA error x after play 3's view.
 def m_error_data(lines):
     return insert_after(lines, view_idx(lines, 3), PREFIX + "LEVELLIGHTDATA error x")
 
 
+# Inserts a projection-diagnosis row with token x after the boot view.
 def m_diagnosis(lines):
     return insert_after(lines, boot_idx(lines), PREFIX + "! R5VK light projection diagnosis dev=29 token=x")
 
 
+# Prefixes play 5's LEVELLIGHT marker with x so it is no longer at line start.
 def m_embedded_marker(lines):
     i = kind_idx(lines, "LEVELLIGHT", 5)
     return replace_line(lines, i, lines[i].replace("LEVELLIGHT", "x LEVELLIGHT", 1))
 
 
+# Changes play 5's LEVELIVE view from main to pip.
 def m_pip_view(lines):
     i = view_idx(lines, 5)
     return replace_line(lines, i, lines[i].replace(" main ", " pip ", 1))
 
 
+# Changes play 5's LEVELIVE device from 105 to 0105.
 def m_leading_zero(lines):
     i = view_idx(lines, 5)
     return replace_line(lines, i, lines[i].replace("LEVELIVE view 105", "LEVELIVE view 0105", 1))
 
 
+# Uppercases play 5's LEVELIVE digest and replaces zeros with A.
 def m_uppercase_digest(lines):
     i = view_idx(lines, 5)
     tokens = lines[i].split(" ")
@@ -587,6 +666,7 @@ def m_uppercase_digest(lines):
     return replace_line(lines, i, " ".join(tokens))
 
 
+# Deletes every row associated with the final play 23/device 123.
 def m_drop_last_play(lines):
     last = SMALL_PLAYS - 1
     idx = [i for i, line in enumerate(lines)
@@ -594,36 +674,44 @@ def m_drop_last_play(lines):
     return delete(lines, *idx)
 
 
+# Duplicates the block between play 8's LEVELIVE and play 9's CORDONLIVE.
 def m_duplicate_play(lines):
     i = view_idx(lines, 8)
     j = view_idx(lines, 9) - 3  # up to the CORDONLIVE/CORDONVP lines of play 9
     return lines[:j] + lines[i:j] + lines[j:]
 
 
+# Duplicates the CommandLine row immediately after itself.
 def m_two_commands(lines):
     return insert_after(lines, 1, lines[1])
 
 
+# Removes -level_light_inputs from CommandLine rows.
 def m_light_flag_missing(lines):
     return [line.replace(" -level_light_inputs", "") if "CommandLine" in line else line for line in lines]
 
 
+# Removes -level_hands from CommandLine rows.
 def m_hands_flag_missing(lines):
     return [line.replace(" -level_hands", "") if "CommandLine" in line else line for line in lines]
 
 
+# Appends a second -level_light_inputs before the command-line closing bracket.
 def m_flag_twice(lines):
     return [line[:-1] + " -level_light_inputs]" if "CommandLine" in line else line for line in lines]
 
 
+# Changes the replay fixture from cordon-hands.imr to other.imr.
 def m_fixture(lines):
     return [line.replace("cordon-hands.imr", "other.imr") if "CommandLine" in line else line for line in lines]
 
 
+# Removes -immersion_replay and its path from CommandLine rows.
 def m_no_replay(lines):
     return [re.sub(r" -immersion_replay \S+", "", line) if "CommandLine" in line else line for line in lines]
 
 
+# Deletes every CommandLine row.
 def m_command_gone(lines):
     return [line for line in lines if "CommandLine" not in line]
 
@@ -688,7 +776,9 @@ BOTH_SIDES = [
 ]
 
 
+# Applies every mutation independently and jointly to prove independent bindings catch equal corruptions.
 class BothSidesTests(Case):
+    # Requires every BOTH_SIDES mutation applied to both logs to raise its expected diagnostic.
     def test_each_corruption_on_both_logs_is_rejected(self):
         base_r4, base_vk = build_log("r4"), build_log("vk")
         for name, mutate, pattern in BOTH_SIDES:
@@ -697,6 +787,7 @@ class BothSidesTests(Case):
                 with self.assertRaisesRegex(ValueError, pattern):
                     fx.verify()
 
+    # Requires every BOTH_SIDES mutation applied to only R4 or only Vulkan to raise ValueError.
     def test_each_corruption_on_one_log_only_is_rejected(self):
         base_r4, base_vk = build_log("r4"), build_log("vk")
         for name, mutate, _pattern in BOTH_SIDES:
@@ -707,6 +798,7 @@ class BothSidesTests(Case):
                     with self.assertRaises(ValueError):
                         fx.verify()
 
+    # Requires the unmutated fixture to pass.
     def test_the_unmutated_baseline_still_passes(self):
         self.assertTrue(self.fixture().verify()["ok"])
 
@@ -714,6 +806,7 @@ class BothSidesTests(Case):
 class PairTests(Case):
     """One engine differs while each log alone stays self consistent."""
 
+    # Changes only Vulkan's unsampled play-4 LEVELLIGHT digest and requires pair-summary mismatch.
     def test_unsampled_summary_differs_across_the_pair(self):
         vk = build_log("vk")
         i = kind_idx(vk, "LEVELLIGHT", 4)
@@ -722,11 +815,13 @@ class PairTests(Case):
         with self.assertRaisesRegex(ValueError, r"play 4: LEVELLIGHT summaries differ across the pair"):
             self.fixture(vk=replace_line(vk, i, " ".join(tokens))).verify()
 
+    # Changes only Vulkan's boot draw count to 48 and requires boot-view pair mismatch.
     def test_boot_draws_differ_across_the_pair(self):
         vk = set_field(build_log("vk"), boot_idx(build_log("vk")), "draws", 48)
         with self.assertRaisesRegex(ValueError, r"boot views differ across the pair"):
             self.fixture(vk=vk).verify()
 
+    # Changes Vulkan's boot device and marker to 30 and requires boot-view pair mismatch.
     def test_boot_device_differs_across_the_pair(self):
         vk = build_log("vk")
         i = boot_idx(vk)
@@ -735,17 +830,21 @@ class PairTests(Case):
         with self.assertRaisesRegex(ValueError, r"boot views differ across the pair"):
             self.fixture(vk=vk).verify()
 
+    # Changes only Vulkan's boot VP first word while preserving affine tail and requires pair mismatch.
     def test_boot_vp_differs_across_the_pair_but_stays_affine(self):
         vk = set_field(build_log("vk"), boot_idx(build_log("vk")), "vp0", "3f7a0000")
         with self.assertRaisesRegex(ValueError, r"boot views differ across the pair"):
             self.fixture(vk=vk).verify()
 
+    # Removes the boot pair only from Vulkan and requires ValueError.
     def test_boot_only_in_one_engine(self):
         vk = m_boot_removed(build_log("vk"))
         with self.assertRaises(ValueError):
             self.fixture(vk=vk).verify()
 
+    # Requires a Vulkan-only sampled receipt change with consistent digest to fail pair verification.
     def test_sampled_receipt_differs_across_the_pair_with_consistent_digest(self):
+        # Flips the final receipt word only for play 9 while leaving its recomputed digest consistent.
         def tweak(play, words):
             return words[:-1] + [words[-1] ^ 1] if play == 9 else words
 
@@ -753,9 +852,11 @@ class PairTests(Case):
         with self.assertRaises(ValueError):
             self.fixture(vk=vk).verify()
 
+    # Requires the consistently mutated Vulkan view row to fail cross-pair LEVELIVE comparison.
     def test_view_row_differs_across_the_pair_via_matching_cordon_rows(self):
         # The CORDONLIVE and CORDONVP rows are changed together with the view
         # row, so only the pair comparison can see it.
+        # Changes play 4's draws to 77 in both LEVELIVE and CORDONLIVE so only pair comparison detects it.
         def mutate(lines):
             lines = set_field(lines, view_idx(lines, 4), "draws", 77)
             i = find(lines, "CORDONLIVE play=4 ")
@@ -765,7 +866,9 @@ class PairTests(Case):
         with self.assertRaisesRegex(ValueError, r"play 4: LEVELIVE rows differ across the pair"):
             self.fixture(vk=mutate(build_log("vk"))).verify()
 
+    # Requires inputs.py to reject illegal_sun_active even when both digests are valid.
     def test_receipt_with_valid_digest_but_invalid_stream_is_rejected_by_inputs(self):
+        # Sets word 57 (sunActive) to illegal value 2 for play 9 and lets the builder recompute FNV.
         def tweak(play, words):
             if play == 9:
                 words = list(words)
@@ -776,7 +879,9 @@ class PairTests(Case):
         with self.assertRaisesRegex(ValueError, r"inputs.py rejected the pair.*illegal_sun_active"):
             self.fixture(r4, vk).verify()
 
+    # Requires receipt projection to equal view times projection and rejects the mismatch.
     def test_receipt_projection_not_matching_the_view_vp_is_rejected(self):
+        # Changes projection[0] to 1.25 for play 9 while keeping FNV consistent.
         def tweak(play, words):
             if play == 9:
                 words = list(words)
@@ -787,9 +892,11 @@ class PairTests(Case):
         with self.assertRaisesRegex(ValueError, r"view times projection differs from the LEVELIVE VP"):
             self.fixture(r4, vk).verify()
 
+    # Requires missing renderer-owned flags, cross-renderer flags, and independent-argument drift to fail pairing.
     def test_command_line_pairing_rules(self):
         base = build_log("r4"), build_log("vk")
 
+        # Replaces command text only in CommandLine rows for pair-rule cases.
         def edit(lines, old, new):
             return [line.replace(old, new) if "CommandLine" in line else line for line in lines]
 
@@ -832,6 +939,7 @@ class EngineCommandTests(Case):
         ("missing", "-vk_textures"), ("missing", "-vk_world"),
     )
 
+    # Removes a flag for missing changes or appends it for duplicate changes, then rejoins command tokens.
     @staticmethod
     def mutate_command(text, change, flag):
         tokens = [t for t in text.split() if not (change == "missing" and t == flag)]
@@ -839,11 +947,13 @@ class EngineCommandTests(Case):
             tokens.append(flag)
         return " ".join(tokens)
 
+    # Builds R4/Vulkan command mutations while keeping renderer-owned flags on their owning side.
     def both_sides(self, change, flag):
         # A flag neither command owns is shared, so duplicating it duplicates
         # it on both sides; a renderer-owned flag never leaks into the sibling.
         shared = flag not in CMD_R4.split() and flag not in CMD_VK.split()
 
+        # Mutates a flag when present and duplicates shared missing flags on both sides when required.
         def one(text):
             if flag in text.split():
                 return self.mutate_command(text, change, flag)
@@ -851,6 +961,7 @@ class EngineCommandTests(Case):
         return (edit_command(build_log("r4"), CMD_R4, one(CMD_R4)),
                 edit_command(build_log("vk"), CMD_VK, one(CMD_VK)))
 
+    # Requires every ENGINE_MUTATIONS missing/duplicate case to be rejected.
     def test_every_engine_rejected_mutation_is_rejected(self):
         for change, flag in self.ENGINE_MUTATIONS:
             with self.subTest(f"{change} {flag}"):
@@ -858,6 +969,7 @@ class EngineCommandTests(Case):
                 with self.assertRaises(ValueError):
                     self.fixture(r4, vk).verify()
 
+    # Requires duplicate -start, -r4_live_world, -vk_live, and -vk_surface to remain accepted.
     def test_engine_tolerant_duplicates_still_pass(self):
         # The engine treats a repeated -start, -r4_live_world, -vk_live or
         # -vk_surface as harmless; the checker must stay that lenient.
@@ -866,6 +978,7 @@ class EngineCommandTests(Case):
                 r4, vk = self.both_sides("duplicate", flag)
                 self.assertTrue(self.fixture(r4, vk).verify()["ok"])
 
+    # Requires the literal -start switch and rejects replacing it with -load.
     def test_real_start_switch_is_required(self):
         # Only the literal -start of the pinned run commands counts.
         with self.assertRaisesRegex(ValueError, r"the real -start switch is missing"):
@@ -875,6 +988,7 @@ class EngineCommandTests(Case):
         with self.assertRaisesRegex(ValueError, r"the real -start switch is missing"):
             self.fixture(r4, vk).verify()
 
+    # Requires -immersion_reference and -immersion_sim exactly once and rejects duplicate -immersion_replay.
     def test_immersion_requests_are_required_exactly_once(self):
         for flag in ("-immersion_reference", "-immersion_sim"):
             with self.subTest(flag):
@@ -883,6 +997,7 @@ class EngineCommandTests(Case):
         with self.assertRaisesRegex(ValueError, r"-immersion_replay is not present exactly once"):
             self.fixture(*self.both_sides("duplicate", "-immersion_replay")).verify()
 
+    # Requires each listed R4/Vulkan dependency flag on its owning side.
     def test_renderer_dependency_closures_are_required(self):
         for flag, side in (("-r4_live_world", "r4"), ("-r4_surface", "r4"), ("-r4_foliage", "r4"),
                            ("-r4_atmosphere", "r4"), ("-vk_world", "vk"), ("-vk_textures", "vk"),
@@ -894,6 +1009,7 @@ class EngineCommandTests(Case):
                 with self.assertRaisesRegex(ValueError, rf"{side}: {renderer} dependency {flag} missing"):
                     self.fixture(r4, vk).verify()
 
+    # Requires every engine-forbidden duplicate switch to be rejected as not exactly once.
     def test_duplicate_switches_the_engine_forbids_are_rejected(self):
         for flag in ("-r4_foliage", "-r4_atmosphere", "-r4_rigid", "-r4_rigid_control", "-r4_skin",
                      "-vk_foliage", "-vk_atmosphere", "-vk_rigid", "-vk_skin", "-level_hands",
@@ -905,12 +1021,14 @@ class EngineCommandTests(Case):
                 with self.assertRaisesRegex(ValueError, rf"{flag} is not present exactly once"):
                     self.fixture(r4, vk).verify()
 
+    # Rejects adding -skin_actor_route beside either skin flag.
     def test_skin_actor_route_is_rejected(self):
         r4 = edit_command(build_log("r4"), " -r4_skin", " -r4_skin -skin_actor_route")
         vk = edit_command(build_log("vk"), " -vk_skin", " -vk_skin -skin_actor_route")
         with self.assertRaisesRegex(ValueError, r"-skin_actor_route is rejected"):
             self.fixture(r4, vk).verify()
 
+    # Rejects specifying both -world_doorway and -world_indoor diagnostic cameras.
     def test_two_diagnostic_cameras_are_rejected(self):
         r4 = edit_command(build_log("r4"), " -start ", " -world_doorway -world_indoor -start ")
         vk = edit_command(build_log("vk"), " -start ", " -world_doorway -world_indoor -start ")
@@ -930,6 +1048,7 @@ class RunRecordJsonTypesTests(Case):
         ("restored float", dict(restored=1.0)), ("args not a string", dict(args=None)),
     )
 
+    # Rejects false, float, string, null, and non-boolean restored/args JSON types on either or both sides.
     def test_false_and_float_exit_or_expected_are_rejected(self):
         for name, change in self.TYPE_CORRUPTIONS:
             for sides in ({"vk": change}, {"r4": change}, {"r4": dict(change), "vk": dict(change)}):
@@ -937,20 +1056,25 @@ class RunRecordJsonTypesTests(Case):
                     with self.assertRaises(ValueError):
                         self.fixture(run_json=sides).verify()
 
+    # Requires exit=false on R4 and expected=0.0 on Vulkan to fail the clean restored-exit check even together.
     def test_matching_corruption_on_both_sides_is_rejected(self):
         fx = self.fixture(run_json={"r4": dict(exit=False), "vk": dict(exit=0.0)})
         with self.assertRaisesRegex(ValueError, r"run.json does not record a clean restored exit 0"):
             fx.verify()
 
+    # Requires integer exit/expected zero with restored=true to pass and mark both run records checked.
     def test_clean_integer_record_still_passes(self):
         fx = self.fixture(run_json={})
         self.assertEqual(fx.verify()["pairing"]["run_json_checked"], {"r4": True, "vk": True})
 
 
+# Checks hands verifier failures, report coverage, log identity, sample set, sectors, and run records.
 class HandsBindingTests(Case):
+    # Requires the hands verifier's exception to propagate unchanged.
     def test_hands_verifier_failure_propagates(self):
         fx = self.fixture()
 
+        # Raises ValueError('hands chain broken') from the supplied hands verifier.
         def failing(raw, r4, vk):
             raise ValueError("hands chain broken")
 
@@ -958,6 +1082,7 @@ class HandsBindingTests(Case):
             chk.verify(fx.raw, fx.r4, fx.vk, hands_verify=failing, plays=SMALL_PLAYS, samples=SMALL_SAMPLES,
                        sector_fn=lambda p: 15)
 
+    # Requires ok=true, full row/sample coverage, and matching R4/Vulkan log hashes in the hands report.
     def test_hands_report_must_pass_and_cover_everything(self):
         cases = [("not ok", dict(ok=False), r"did not pass"),
                  ("short rows", dict(levelhands_rows=SMALL_PLAYS - 1), r"does not cover"),
@@ -972,6 +1097,7 @@ class HandsBindingTests(Case):
                 with self.assertRaisesRegex(ValueError, pattern):
                     fx.verify()
 
+    # Appends to Vulkan's log after hands verification and requires the stale log hash to be rejected.
     def test_log_changed_after_the_hands_verifier_ran_is_rejected(self):
         fx = self.fixture()
         frozen = fx.stub(SMALL_PLAYS, SMALL_SAMPLES)(fx.raw, fx.r4, fx.vk)
@@ -981,14 +1107,17 @@ class HandsBindingTests(Case):
             chk.verify(fx.raw, fx.r4, fx.vk, hands_verify=lambda *a: frozen, plays=SMALL_PLAYS,
                        samples=SMALL_SAMPLES, sector_fn=lambda p: 15)
 
+    # Requires a sample set different from the pinned hands set to be rejected.
     def test_sampled_set_must_be_the_hands_set(self):
         fx = self.fixture()
         with self.assertRaisesRegex(ValueError, r"outside the 16 hands plays"):
             fx.verify(samples=SMALL_SAMPLES[:-1])
 
+    # Accepts the matching custom sector sequence and rejects the default sequence's sector-4 mismatch.
     def test_pinned_sector_sequence_is_enforced(self):
         # Log, CORDONLIVE and LEVELIVE all say sector 4 from play 10, the N5
         # sequence (pretend) says 15.
+        # Returns sector 15 before play 10 and sector 4 thereafter.
         def sector_fn(p):
             return 15 if p < 10 else 4
 
@@ -999,6 +1128,7 @@ class HandsBindingTests(Case):
         with self.assertRaisesRegex(ValueError, r"sector 4"):
             fx.verify()
 
+    # Rejects nonzero exit, restored=false, unexpected expected=3, and extra command arguments in run.json.
     def test_run_json_corruptions(self):
         cases = [("nonzero exit", dict(exit=1)), ("not restored", dict(restored=False)),
                  ("unexpected code", dict(expected=3)), ("args differ", dict(args=CMD_VK + " -extra"))]
@@ -1009,16 +1139,20 @@ class HandsBindingTests(Case):
                     fx.verify()
 
 
+# Checks strict pathless JSON and exit statuses for direct and subprocess CLI calls.
 class CliTests(Case):
+    # Captures stdout/stderr around chk.main and returns status and both text streams.
     def run_main(self, fx, **kwargs):
         out, err = io.StringIO(), io.StringIO()
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
             code = chk.main([str(fx.raw), str(fx.r4), str(fx.vk)], **kwargs)
         return code, out.getvalue(), err.getvalue()
 
+    # Parses JSON while failing on NaN or infinity constants.
     def strict(self, text):
         return json.loads(text, parse_constant=lambda name: self.fail(f"non-finite {name}"))
 
+    # Requires full-profile CLI success with status 0, strict pathless JSON, and no fixture secrets.
     def test_success_prints_strict_pathless_json_and_returns_zero(self):
         fx = self.fixture()
         stub = fx.stub(chk.PLAYS, chk.SAMPLES)
@@ -1034,9 +1168,11 @@ class CliTests(Case):
             self.assertNotIn(secret, out)
         self.assertIsNotNone(stub)
 
+    # Requires CLI failure status 1 with strict pathless JSON and no temporary paths in either stream.
     def test_failure_prints_strict_pathless_json_and_returns_one(self):
         fx = self.fixture()
 
+        # Raises ValueError containing private R4/Vulkan/raw paths.
         def failing(raw, r4, vk):
             raise ValueError(f"cannot read {r4 / 'game.log'} and {vk} next to {fx.raw}")
 
@@ -1049,9 +1185,11 @@ class CliTests(Case):
             self.assertNotIn(fx.root.name, text)
         rigid.require_pathless(report)
 
+    # Requires unexpected KeyError to return status 1 with only ok=false and error='unexpected KeyError'.
     def test_unexpected_exception_still_fails_closed_with_json(self):
         fx = self.fixture()
 
+        # Raises KeyError('runs') to simulate an unexpected verifier failure.
         def broken(raw, r4, vk):
             raise KeyError("runs")
 
@@ -1059,6 +1197,7 @@ class CliTests(Case):
         self.assertEqual(code, 1)
         self.assertEqual(self.strict(out), {"ok": False, "error": "unexpected KeyError"})
 
+    # Requires a NaN in a mocked report to make CLI output fail closed with status 1.
     def test_nan_in_a_report_cannot_be_printed(self):
         fx = self.fixture()
         with mock.patch.object(chk, "verify", return_value={"ok": True, "x": float("nan")}):
@@ -1066,6 +1205,7 @@ class CliTests(Case):
         self.assertEqual(code, 1)
         self.assertFalse(self.strict(out)["ok"])
 
+    # Requires a mocked report containing a Windows path to be suppressed and return status 1.
     def test_report_with_a_path_is_refused(self):
         fx = self.fixture()
         with mock.patch.object(chk, "verify", return_value={"ok": True, "where": "X:\\private\\run"}):
@@ -1073,11 +1213,13 @@ class CliTests(Case):
         self.assertEqual(code, 1)
         self.assertNotIn("private", out)
 
+    # Requires empty CLI arguments to raise SystemExit status 2.
     def test_usage_error_exits_two(self):
         with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as raised:
             chk.main([])
         self.assertEqual(raised.exception.code, 2)
 
+    # Requires subprocess failure status 1 and strict pathless JSON without temporary paths.
     def test_subprocess_cli_failure_is_strict_pathless_json_exit_one(self):
         root = Path(self._tmp.name) / "cli"
         for name in ("raw", "r4", "vk"):
@@ -1092,6 +1234,7 @@ class CliTests(Case):
             self.assertNotIn(str(root), text)
             self.assertNotIn(root.name, text)
 
+    # Requires subprocess usage error status 2 for a single invalid argument.
     def test_subprocess_cli_usage_error_exits_two(self):
         script = Path(chk.__file__).resolve()
         done = subprocess.run([sys.executable, "-B", str(script), "only-one"], capture_output=True, text=True,

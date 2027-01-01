@@ -26,10 +26,13 @@ R5VK game exit=0
 """
 
 
+# Checks the fixed-camera world log against its metadata and teardown contract.
 class StaticLog(unittest.TestCase):
+    # Accepts the valid 2560x1440 log and returns presentation serial 13.
     def test_log(self):
         self.assertEqual(check_log(LOG, META, 2560, 1440)["serial"], 13)
 
+    # Corrupts geometry, counts, extents, serials, unload, swapchain, validation, and marker order; every variant must raise ValueError.
     def test_rejections(self):
         for old, new in [
             ("geometry=abcd", "geometry=ef01"), ("terrain=1", "terrain=0"),

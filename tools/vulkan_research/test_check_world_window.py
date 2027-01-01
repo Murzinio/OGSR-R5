@@ -22,6 +22,7 @@ REQUIRED_FLAGS = (
 )
 
 
+# Formats timestamps as dd.mm.yy HH:MM:SS.mmm for synthetic engine logs.
 def _fmt_ts(dt):
     return dt.strftime("%d.%m.%y %H:%M:%S.") + f"{dt.microsecond // 1000:03d}"
 
@@ -41,6 +42,7 @@ def build_synthetic_run(root_dir):
     t0 = datetime(2026, 12, 14, 11, 0, 0, 0)
     lines = []
 
+    # Appends one timestamped, thread-tagged message to the synthetic log.
     def add(dt, msg):
         lines.append(f"[{_fmt_ts(dt)}] [1234] {msg}")
 
@@ -201,7 +203,9 @@ def build_synthetic_run(root_dir):
     return root
 
 
+# Checks world-window readiness, resize, suspension, validation, and pathless CLI contracts.
 class TestCheckWorldWindow(unittest.TestCase):
+    # Accepts 2,551 plays plus 10 UI presents, four swapchains, and a sub-50ms maximum present gap; CLI JSON must contain no paths or handles.
     def test_synthetic_positive_and_cli_pathless(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = build_synthetic_run(tmp)
@@ -228,6 +232,7 @@ class TestCheckWorldWindow(unittest.TestCase):
             self.assertNotIn("/", out_text)
             self.assertEqual(json.loads(out_text), summary)
 
+    # Requires rejection of nonzero exit, restored=false, windowError, and missing required command flags.
     def test_run_json_negatives(self):
         cases = (
             ("exit", 1, "exit"),
@@ -244,6 +249,7 @@ class TestCheckWorldWindow(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, err):
                     cww.check(root)
 
+    # Requires rejection of an hwnd mismatch, readiness before play 100, and dwellMs below the suspend minimum.
     def test_window_json_negatives(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = build_synthetic_run(tmp)
@@ -269,6 +275,7 @@ class TestCheckWorldWindow(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "dwellMs"):
                 cww.check(root)
 
+    # Rejects world progress during suspension and a resumed frame that differs from the suspended frame.
     def test_suspension_progression_and_frame_mismatch(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = build_synthetic_run(tmp)
@@ -293,6 +300,7 @@ class TestCheckWorldWindow(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "frame mismatch"):
                 cww.check(root)
 
+    # Rejects an unexpected validation layer warning and a CORDONLIVE play discontinuity.
     def test_validation_and_cordon_negatives(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = build_synthetic_run(tmp)
@@ -310,6 +318,7 @@ class TestCheckWorldWindow(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "play discontinuity"):
                 cww.check(root)
 
+    # Returns nonzero with pathless fail JSON when window.json is missing.
     def test_cli_nonzero_on_failure(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = build_synthetic_run(tmp)

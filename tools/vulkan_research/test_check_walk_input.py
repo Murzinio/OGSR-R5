@@ -11,6 +11,7 @@ import unittest
 from check_walk_input import MC_BACK, MC_FWD, MC_RSTRAFE, check
 
 
+# Builds a complete synthetic walk-input run with command, window timeline, and per-device actor/camera log rows.
 def make_synthetic_run(root: Path):
     run_dir = root / "run"
     run_dir.mkdir(parents=True, exist_ok=True)
@@ -48,6 +49,7 @@ def make_synthetic_run(root: Path):
         ],
     }
 
+    # Formats one VKWALK row with readiness, lifetime, movement state, actor, camera, direction, and range fields.
     def vk_line(dev, mstate, ax, ay, az, dx, dy, dz, ready=1, alive=1, paused=0, precache=0, finite=1):
         cx, cy, cz = ax, ay + 1.6, az
         return (
@@ -97,7 +99,9 @@ def make_synthetic_run(root: Path):
     return run_dir
 
 
+# Checks valid walk input and rejection of forbidden args, missing motion, validation, and shutdown faults.
 class WalkInputTests(unittest.TestCase):
+    # Accepts the synthetic run at devices 100-119 and requires hold_s, hold_w, mouse_turn, and hold_d segments.
     def test_valid_run(self):
         with tempfile.TemporaryDirectory() as tmp:
             run_dir = make_synthetic_run(Path(tmp))
@@ -109,6 +113,7 @@ class WalkInputTests(unittest.TestCase):
             self.assertIn("mouse_turn", result["segments"])
             self.assertIn("hold_d", result["segments"])
 
+    # Adds -immersion_replay and then removes -vk_walk; each command mutation must be rejected.
     def test_rejects_replay_and_missing_vk_walk(self):
         with tempfile.TemporaryDirectory() as tmp:
             run_dir = make_synthetic_run(Path(tmp))
@@ -124,6 +129,7 @@ class WalkInputTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "missing required arg -vk_walk"):
                 check(run_dir)
 
+    # Clears the MC_BACK state bit and requires the missing 0x2 bit in hold_s error.
     def test_rejects_missing_state_bit(self):
         with tempfile.TemporaryDirectory() as tmp:
             run_dir = make_synthetic_run(Path(tmp))
@@ -133,6 +139,7 @@ class WalkInputTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "mstate bit 0x2 not observed in hold_s"):
                 check(run_dir)
 
+    # Zeroes actor X movement on devices 115-117 and requires insufficient hold_d movement.
     def test_rejects_stationary_actor(self):
         with tempfile.TemporaryDirectory() as tmp:
             run_dir = make_synthetic_run(Path(tmp))
@@ -147,6 +154,7 @@ class WalkInputTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "insufficient actor movement in hold_d"):
                 check(run_dir)
 
+    # Restores a fixed forward direction on devices 111-113 and requires insufficient camera turn.
     def test_rejects_no_camera_turn(self):
         with tempfile.TemporaryDirectory() as tmp:
             run_dir = make_synthetic_run(Path(tmp))
@@ -162,6 +170,7 @@ class WalkInputTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "insufficient camera turn"):
                 check(run_dir)
 
+    # Requires rejection of validationErrors=1 and presented=119 against begun=120.
     def test_rejects_validation_errors_and_present_imbalance(self):
         with tempfile.TemporaryDirectory() as tmp:
             run_dir = make_synthetic_run(Path(tmp))
@@ -175,6 +184,7 @@ class WalkInputTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "present balance mismatch"):
                 check(run_dir)
 
+    # Requires rejection of loading cancellation and restored=false run records.
     def test_rejects_abnormal_close_and_unrestored_run(self):
         with tempfile.TemporaryDirectory() as tmp:
             run_dir = make_synthetic_run(Path(tmp))

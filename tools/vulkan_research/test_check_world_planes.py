@@ -37,10 +37,12 @@ DEFAULT_ROWS: list[tuple[int, ...]] = [
 ]
 
 
+# Serializes rows as space-separated ASCII integers with one trailing LF per row.
 def issued_bytes(rows: list[tuple[int, ...]]) -> bytes:
     return ("\n".join(" ".join(str(v) for v in row) for row in rows) + "\n").encode("ascii")
 
 
+# Builds a 4x4 id/color/depth capture from issued rows, placing each ordinal at a deterministic pixel.
 def build_capture(root: Path, name: str = "run", rows: list[tuple[int, ...]] | None = None) -> Path:
     rows = DEFAULT_ROWS if rows is None else rows
     capture = root / name
@@ -61,12 +63,14 @@ def build_capture(root: Path, name: str = "run", rows: list[tuple[int, ...]] | N
     return capture
 
 
+# Writes mutated id, color, and depth arrays back to their raw capture files.
 def rewrite_planes(capture: Path, id_arr: np.ndarray, color_arr: np.ndarray, depth_arr: np.ndarray) -> None:
     (capture / "main.id.raw").write_bytes(id_arr.tobytes())
     (capture / "main.color.raw").write_bytes(color_arr.tobytes())
     (capture / "main.depth.raw").write_bytes(depth_arr.tobytes())
 
 
+# Reads the three 4x4 raw planes into independent typed NumPy arrays.
 def read_planes(capture: Path) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     id_arr = np.frombuffer((capture / "main.id.raw").read_bytes(), dtype="<u4").reshape((H, W)).copy()
     color_arr = np.frombuffer((capture / "main.color.raw").read_bytes(), dtype="<u4").reshape((H, W)).copy()
@@ -74,21 +78,26 @@ def read_planes(capture: Path) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     return id_arr, color_arr, depth_arr
 
 
+# Checks world-plane parsing, pixel invariants, capture structure, dimensions, and reference comparison.
 class TestCheckWorldPlanes(unittest.TestCase):
+    # Creates a disposable world-case directory and registers recursive cleanup.
     def setUp(self) -> None:
         tmp = tempfile.mkdtemp(prefix="world-case-")
         self.addCleanup(shutil.rmtree, tmp, True)
         self.tmp = Path(tmp)
 
+    # Builds a named capture beneath the case directory with default or supplied rows.
     def build(self, name: str = "run", rows: list[tuple[int, ...]] | None = None) -> Path:
         return build_capture(self.tmp, name, rows)
 
+    # Invokes check_world_planes.main with captured stdout and returns status plus parsed JSON.
     def run_cli(self, args: list[Any]) -> tuple[int, dict[str, Any]]:
         stdout = io.StringIO()
         with contextlib.redirect_stdout(stdout):
             rc = check_world_planes.main([str(a) for a in args])
         return rc, json.loads(stdout.getvalue())
 
+    # Invokes the CLI while preserving raw stdout for usage and strict-JSON checks.
     def run_cli_rc(self, args: list[Any]) -> tuple[int, str]:
         stdout = io.StringIO()
         with contextlib.redirect_stdout(stdout):
@@ -97,10 +106,12 @@ class TestCheckWorldPlanes(unittest.TestCase):
 
     # ---- positive -------------------------------------------------------
 
+    # Rejects leading-zero and 5,000-digit integer tokens in parse_uint.
     def test_noncanonical_or_oversized_integer(self):
         for token in ("0001", "9" * 5000):
             self.assertIsNone(check_world_planes.parse_uint(token))
 
+    # Accepts two issued rows and two visible pixels, with 14 background pixels, depth 0.25-1.0, and matching output hashes.
     def test_positive(self):
         capture = self.build()
         rc, data = self.run_cli([capture, "--width", W, "--height", H])
@@ -123,6 +134,7 @@ class TestCheckWorldPlanes(unittest.TestCase):
                 primary["outputs"][kind]["sha256"], hashlib.sha256((capture / fname).read_bytes()).hexdigest()
             )
 
+    # Accepts visual zero and material 0xFFFFFF, preserving id value 1 and opaque color 0xFFFFFFFF.
     def test_visual_zero_and_max_material_positive(self):
         rows = [(0, 0, 0xFFFFFF, 3, 4, 12, 0, 1, 0, 3)]
         capture = self.build("edge", rows=rows)
@@ -133,6 +145,7 @@ class TestCheckWorldPlanes(unittest.TestCase):
         self.assertEqual(int(id_arr[1, 1]), 1)
         self.assertEqual(int(color_arr[1, 1]), 0xFFFFFF | 0xFF000000)
 
+    # Accepts identical primary/reference captures with exact receipts and zero changed pixels in all three planes.
     def test_reference_equal_positive(self):
         capture = self.build("a")
         reference = self.build("b")
@@ -148,6 +161,7 @@ class TestCheckWorldPlanes(unittest.TestCase):
 
     # ---- issued receipt negatives ---------------------------------------
 
+    # Requires eight semantic row mutations to fail: ordinal gap, duplicate visual, zero counts, bad triangle count/stride, oversized material, and visual overflow.
     def test_issued_row_semantics_fail(self):
         cases = [
             ("ordinal_not_contiguous",
@@ -182,6 +196,7 @@ class TestCheckWorldPlanes(unittest.TestCase):
                 self.assertNotEqual(rc, 0)
                 self.assertTrue(any(token in e for e in data["errors"]), data["errors"])
 
+    # Requires nine receipt-byte mutations to fail, covering CRLF, missing LF, empty/non-ASCII data, blank rows, field counts, negative and overflowing integers.
     def test_issued_bytes_format_fail(self):
         good = issued_bytes(DEFAULT_ROWS)
         cases = [
@@ -206,7 +221,9 @@ class TestCheckWorldPlanes(unittest.TestCase):
 
     # ---- plane pixel negatives ------------------------------------------
 
+    # Requires twelve pixel mutations to fail, including unbound/empty IDs, color mismatch, invalid background/foreground depth, NaN/inf, and out-of-range depth.
     def test_plane_pixel_negatives_fail(self):
+        # Returns a plane mutator that replaces pixel (0,0) id with the supplied value.
         def set_id(value):
             return lambda i, c, d: i.__setitem__((0, 0), value)
 
@@ -237,6 +254,7 @@ class TestCheckWorldPlanes(unittest.TestCase):
 
     # ---- directory and dimension negatives ------------------------------
 
+    # Rejects extra files, missing depth, and subdirectories in the capture.
     def test_extra_missing_and_non_regular_entries_fail(self):
         capture = self.build("extra")
         (capture / "extra.txt").write_text("oops", encoding="utf-8")
@@ -256,6 +274,7 @@ class TestCheckWorldPlanes(unittest.TestCase):
         self.assertNotEqual(rc, 0)
         self.assertTrue(any("non_regular_entry_in_dump:sub" in e for e in data["errors"]), data["errors"])
 
+    # Rejects a symlinked raw file and a symlinked capture directory, skipping only when the host cannot create symlinks.
     def test_symlinks_rejected(self):
         capture = self.build("sym")
         (capture / "main.id.raw").unlink()
@@ -276,11 +295,13 @@ class TestCheckWorldPlanes(unittest.TestCase):
         self.assertNotEqual(rc, 0)
         self.assertTrue(any("invalid_capture_dir:" in e for e in data["errors"]), data["errors"])
 
+    # Requires a one-byte color raw file to fail size validation before Path.read_bytes is called.
     def test_raw_size_checked_before_read(self):
         capture = self.build("size")
         (capture / "main.color.raw").write_bytes(b"\x00")
         orig_read_bytes = Path.read_bytes
 
+        # Raises if the checker attempts to read the wrong-sized color file, otherwise delegates to the original reader.
         def guarded_read_bytes(path: Path) -> bytes:
             if path.name == "main.color.raw":
                 raise AssertionError("read_bytes must not be called on wrong-sized raw file")
@@ -293,6 +314,7 @@ class TestCheckWorldPlanes(unittest.TestCase):
         self.assertNotEqual(rc, 0)
         self.assertTrue(any("raw_size_mismatch_main_color:1!=64" in e for e in data["errors"]), data["errors"])
 
+    # Rejects 8x8 raw planes at 4x4 dimensions and returns usage status 2 with empty stdout for zero or excessive dimensions.
     def test_dimensions_and_usage(self):
         capture = self.build("dims")
         for kind in ("id", "color", "depth"):
@@ -315,6 +337,7 @@ class TestCheckWorldPlanes(unittest.TestCase):
 
     # ---- strict JSON under hostile input --------------------------------
 
+    # Requires hostile id and infinite depth errors while strict JSON keeps depth_min null.
     def test_strict_json_on_hostile_input(self):
         capture = self.build("hostile")
         id_arr, color_arr, depth_arr = read_planes(capture)
@@ -325,6 +348,7 @@ class TestCheckWorldPlanes(unittest.TestCase):
         rc, stdout = self.run_cli_rc([capture, "--width", W, "--height", H])
         self.assertNotEqual(rc, 0)
 
+        # Raises ValueError for non-standard JSON constants during strict parsing.
         def reject_const(tok: str):
             raise ValueError(f"Invalid JSON constant: {tok}")
 
@@ -335,6 +359,7 @@ class TestCheckWorldPlanes(unittest.TestCase):
 
     # ---- reference comparison -------------------------------------------
 
+    # Requires a failing reference receipt and two changed pixels per plane when the reference lacks one issued row and has one mutated pixel.
     def test_reference_mismatch_reports_changed_pixels_with_failing_receipt(self):
         capture = self.build("a")
         reference = self.build("b", rows=[DEFAULT_ROWS[0]])
@@ -358,6 +383,7 @@ class TestCheckWorldPlanes(unittest.TestCase):
                 data["errors"],
             )
 
+    # Requires an unbound id confined to the reference to fail the run even when receipts match.
     def test_reference_own_errors_fail_the_run(self):
         capture = self.build("a")
         reference = self.build("b")

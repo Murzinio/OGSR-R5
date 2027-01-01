@@ -16,6 +16,7 @@ _REAL_DIR = os.environ.get("OGSR_RELOAD_RUN_DIR", "").strip()
 REAL_ROOT = Path(_REAL_DIR) if _REAL_DIR else None
 
 
+# Writes three flash rows and five play rows with configurable marker, state, displacement, and sector mutations.
 def _write_route_csv(path, gen, *, drop_marker=False, forward_state=1, disp=1.5, sector="15"):
     fieldnames = [
         "route_idx", "replay_frame", "play_frame", "flash", "marker",
@@ -64,6 +65,7 @@ def _write_route_csv(path, gen, *, drop_marker=False, forward_state=1, disp=1.5,
         writer.writerows(rows)
 
 
+# Builds a three-generation synthetic run with fixture hashes, route CSVs, texture/material receipts, serials, and optional faults.
 def _build_synthetic_run(
     root,
     *,
@@ -196,7 +198,9 @@ def _build_synthetic_run(
     (root / "game.log").write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
+# Checks synthetic reload acceptance, fourteen negative mutations, and opt-in real-run evidence.
 class TestCheckReloadCycles(unittest.TestCase):
+    # Accepts the clean three-cycle fixture and requires 12 world presents, UI gaps [5,5,5,0], and no temporary path in JSON.
     def test_synthetic_positive(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -207,6 +211,7 @@ class TestCheckReloadCycles(unittest.TestCase):
             self.assertEqual(report["serials"]["ui_gaps"], [5, 5, 5, 0])
             self.assertNotIn(str(root), json.dumps(report))
 
+    # Requires ValueError for each listed exit, restoration, fixture, texture, material, unload, serial, UI, marker, displacement, and sector corruption.
     def test_synthetic_negatives(self):
         cases = [
             ("bad_exit", {"exit_code": 3}),
@@ -231,6 +236,7 @@ class TestCheckReloadCycles(unittest.TestCase):
                 with self.assertRaises(ValueError, msg=label):
                     checker.check(root)
 
+    # When the real reload directory exists, accepts reload-slots with 403 textures and 548 level materials and rejects reload-pilot.
     @unittest.skipUnless(
         REAL_ROOT is not None and (REAL_ROOT / "reload-slots").is_dir(),
         "requires OGSR_RELOAD_RUN_DIR",

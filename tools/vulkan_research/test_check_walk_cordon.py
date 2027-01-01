@@ -19,6 +19,7 @@ import check_walk_cordon as walk
 import level_walk
 
 
+# Writes 10 flash and 2,551 play rows with the N5 sector schedule, wall-push segments, doorway rays, and optional cut mutation.
 def _write_synthetic_route(path, ray_left_1769="0.692611814", ray_right_1769="0.367385954",
                            extra_cut=False):
     fieldnames = list(level_walk.REQUIRED_COLUMNS)
@@ -122,6 +123,7 @@ def _write_synthetic_route(path, ray_left_1769="0.692611814", ray_right_1769="0.
         writer.writerows(rows)
 
 
+# Writes issued, id, depth, color, and tree receipts with configurable visual IDs and pixel counts.
 def _write_synthetic_capture(cap_dir, issued_visuals, id_pixels_map):
     cap_dir.mkdir(parents=True, exist_ok=True)
     lines = []
@@ -144,7 +146,9 @@ def _write_synthetic_capture(cap_dir, issued_visuals, id_pixels_map):
     (cap_dir / "main.trees").write_bytes(struct.pack("<I", len(issued_visuals)) + b"\xff\xff\xff\xff" * len(issued_visuals))
 
 
+# Checks N5 walking schedules, route pairing, extended streams, and occlusion turnover.
 class TestWalkCordon(unittest.TestCase):
+    # Pins sector 15 through play 1768, sector 4 at 1769-1971, and sector 3 from 1972 through 2550.
     def test_n5_sector_schedule(self):
         self.assertEqual(walk.n5_sector(0), 15)
         self.assertEqual(walk.n5_sector(1768), 15)
@@ -153,6 +157,7 @@ class TestWalkCordon(unittest.TestCase):
         self.assertEqual(walk.n5_sector(1972), 3)
         self.assertEqual(walk.n5_sector(2550), 3)
 
+    # Pins 2,551 play frames, 10 flash frames, 2,561 completed frames, 15 samples, and the final five sample positions.
     def test_samples_and_counts(self):
         self.assertEqual(walk.FRAME_COUNT, 2551)
         self.assertEqual(walk.FLASH_FRAMES, 10)
@@ -160,6 +165,7 @@ class TestWalkCordon(unittest.TestCase):
         self.assertEqual(len(walk.SAMPLES), 15)
         self.assertEqual(walk.SAMPLES[-5:], (1972, 2050, 2125, 2299, 2500))
 
+    # Accepts identical R4/Vulkan routes and preserves doorway ray widths 0.692611814 and 0.367385954 at play 1769.
     def test_walk_routes_positive_and_1769_exact_widths(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -174,6 +180,7 @@ class TestWalkCordon(unittest.TestCase):
             self.assertAlmostEqual(res["doorway_1769"]["ray_left"], 0.692611814)
             self.assertAlmostEqual(res["doorway_1769"]["ray_right"], 0.367385954)
 
+    # Substitutes finite 0.5 doorway widths and requires the exact play-1769 width check to reject them.
     def test_walk_routes_rejects_wrong_positive_1769_widths(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -186,6 +193,7 @@ class TestWalkCordon(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "1769 doorway ray widths"):
                 walk.check_walk_routes(r4, vk)
 
+    # Adds a cut event only to the Vulkan route and requires the pair byte mismatch to fail level_walk validation.
     def test_walk_routes_rejects_pair_byte_mismatch(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -197,6 +205,7 @@ class TestWalkCordon(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "level_walk failed"):
                 walk.check_walk_routes(r4, vk)
 
+    # Builds all 2,551 live, tree, sky, and VP rows, then rejects a wrong sector at 1972 and a truncated live stream.
     def test_extended_n4_stream_helpers_2551(self):
         devs = list(range(100, 100 + 2551))
         rows = [{"play_frame": i, "dev_frame": devs[i], "sector": walk.n5_sector(i)} for i in range(2551)]
@@ -231,6 +240,7 @@ class TestWalkCordon(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "incomplete live record stream"):
             live.records("\n".join(live_lines[:-1]), rows[:-1], frame_count=2551)
 
+    # Checks visual 2064 disappears at 1972 and visual 2060 returns at 2500, then rejects either broken turnover.
     def test_occlusion_turnover_positive_and_negative(self):
         with tempfile.TemporaryDirectory() as tmp:
             run = Path(tmp) / "run"
