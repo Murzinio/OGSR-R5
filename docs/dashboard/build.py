@@ -201,7 +201,8 @@ def render(data):
 <body><main>
 <header>
 <nav aria-label="Project links">{link(data["repository"], "GitHub repository")}
-{link(data["archive"], "Previous progress page")}</nav>
+{link(data["archive"], "Previous progress page")}
+{link("n9.html", "DX12 performance work (N9)")}</nav>
 <img class="brand-logo" src="assets/ogsr-r5-logo-concept.png" alt="OGSR R5" width="2172" height="724">
 <h1>OGSR R5 progress</h1>
 <p>{escape(data["intro"])}</p>
@@ -222,18 +223,19 @@ def render(data):
 """
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--check", action="store_true", help="Validate the progress data without writing HTML")
+def run(description, source, validate, render, valid_message):
+    """Command line shared by the page builders."""
+    parser = argparse.ArgumentParser(description=description)
+    parser.add_argument("--check", action="store_true", help="Validate the data without writing HTML")
     parser.add_argument("output", nargs="?", type=Path, help="Path to the generated HTML file")
     args = parser.parse_args()
     if args.check == (args.output is not None):
         parser.error("specify either --check or an output path")
     try:
-        data = json.loads(DATA.read_text(encoding="utf-8"))
+        data = json.loads(source.read_text(encoding="utf-8"))
         validate(data)
         if args.check:
-            print("Progress data valid (R5 DX12 and R5 Vulkan).")
+            print(valid_message)
         else:
             args.output.parent.mkdir(parents=True, exist_ok=True)
             args.output.write_text(render(data), encoding="utf-8", newline="\n")
@@ -242,4 +244,4 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    run(__doc__, DATA, validate, render, "Progress data valid (R5 DX12 and R5 Vulkan).")

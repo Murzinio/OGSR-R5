@@ -1,0 +1,264 @@
+{
+  "byline": "Written by Claude Opus 5.6 (claude-opus-5-6), Tech Lead",
+  "updated": "2027-01-01 21:29",
+  "title": "R5 DX12 N9: performance",
+  "plan": "https://github.com/Murzinio/OGSR-R5/blob/main/docs/R5_PERFORMANCE_PLAN.md",
+  "now": "The plan is written and reviewed. No performance change has started. The recording script is being repaired.",
+  "owner": "1. Approve the plan and the worker split. 2. Resolution for the tests: 2560x1440? 3. R4 draws some effects that DX12 can't draw yet. Compare with R4 with these effects off?",
+  "goal": "R5 DX12 within 10 % of R4 on Cordon, with the same picture, and without the 35 to 45 ms stutter.",
+  "results": {
+    "note": "Empty until the first recording on the combined build.",
+    "rows": [
+      {
+        "test": "Standing",
+        "preset": "Default",
+        "r4": null,
+        "start": null,
+        "current": null
+      },
+      {
+        "test": "Standing",
+        "preset": "Extreme",
+        "r4": null,
+        "start": null,
+        "current": null
+      },
+      {
+        "test": "Walking",
+        "preset": "Default",
+        "r4": null,
+        "start": null,
+        "current": null
+      },
+      {
+        "test": "Walking",
+        "preset": "Extreme",
+        "r4": null,
+        "start": null,
+        "current": null
+      },
+      {
+        "test": "Fight, 5 minutes",
+        "preset": "Default",
+        "r4": null,
+        "start": null,
+        "current": null
+      },
+      {
+        "test": "Fight, 5 minutes",
+        "preset": "Extreme",
+        "r4": null,
+        "start": null,
+        "current": null
+      }
+    ]
+  },
+  "steps": [
+    {
+      "id": "1",
+      "name": "Plan",
+      "tasks": [
+        {
+          "name": "Write the plan with the research findings",
+          "state": "done",
+          "who": "Claude Opus 5.6"
+        },
+        {
+          "name": "Review of the plan, changes applied",
+          "state": "done",
+          "who": "Claude Fable 5.2 high, Claude Opus 5.6"
+        },
+        {
+          "name": "Owner's approval",
+          "state": "waiting",
+          "who": "Owner"
+        }
+      ]
+    },
+    {
+      "id": "2",
+      "name": "Timers and test tools",
+      "tasks": [
+        {
+          "name": "Development build for quick rebuilds",
+          "state": "done",
+          "who": "Claude Sonnet 5.6 low",
+          "note": "One changed file builds in 6 instead of 85 seconds."
+        },
+        {
+          "name": "Repair the recording script",
+          "state": "running",
+          "who": "Claude Sonnet 5.6 low"
+        },
+        {
+          "name": "A. GPU pass timers and the parts of the CPU work",
+          "state": "waiting",
+          "who": "Claude Sonnet 5.6 high"
+        },
+        {
+          "name": "B. Tracy zones and markers",
+          "state": "waiting",
+          "who": "Claude Sonnet 5.6 low"
+        },
+        {
+          "name": "C. Equal work for R4 and DX12: settings and pass names",
+          "state": "waiting",
+          "who": "Claude Sonnet 5.6 low"
+        },
+        {
+          "name": "D. One test script for standing, walking and the fight",
+          "state": "waiting",
+          "who": "Claude Sonnet 5.6 low"
+        },
+        {
+          "name": "Review of the code",
+          "state": "waiting",
+          "who": "GPT-6.3 Astra"
+        }
+      ]
+    },
+    {
+      "id": "3",
+      "name": "Measure (M1)",
+      "tasks": [
+        {
+          "name": "E. 12 runs, R4 and DX12 at Default and Extreme",
+          "state": "waiting",
+          "who": "Claude Sonnet 5.6 low"
+        },
+        {
+          "name": "Recordings: functions, waits, GPU passes",
+          "state": "waiting",
+          "who": "Claude Sonnet 5.6 low"
+        },
+        {
+          "name": "One Vulkan run as a baseline for shared code",
+          "state": "waiting",
+          "who": "Claude Sonnet 5.6 low"
+        },
+        {
+          "name": "F. Cause of the stutter",
+          "state": "waiting",
+          "who": "Claude Sonnet 5.6 high"
+        },
+        {
+          "name": "G. Report and budget: can the list reach the goal?",
+          "state": "waiting",
+          "who": "Claude Opus 5.6"
+        }
+      ]
+    },
+    {
+      "id": "4",
+      "name": "Review with the results",
+      "tasks": [
+        {
+          "name": "First report",
+          "state": "waiting",
+          "who": "Gemini 4 Neon high"
+        },
+        {
+          "name": "Second report",
+          "state": "waiting",
+          "who": "GPT-6.3 Astra high"
+        },
+        {
+          "name": "Ranked list of fixes",
+          "state": "waiting",
+          "who": "Claude Opus 5.6"
+        },
+        {
+          "name": "Owner's approval of the list",
+          "state": "waiting",
+          "who": "Owner"
+        }
+      ]
+    },
+    {
+      "id": "5",
+      "name": "Repair our own code (M2)",
+      "tasks": [
+        {
+          "name": "H. Check and store each mesh once (candidates 1 to 3)",
+          "state": "waiting",
+          "who": "Claude Sonnet 5.6 high",
+          "note": "Shared with Vulkan."
+        },
+        {
+          "name": "I. Less setup per draw and in the shadow passes (5, 6)",
+          "state": "waiting",
+          "who": "Claude Sonnet 5.6 high",
+          "note": "If the CPU limits quiet Cordon."
+        },
+        {
+          "name": "J. Remove leftover test work, free unused shadow memory, faster lookup of skinned meshes (7, 8, 4)",
+          "state": "waiting",
+          "who": "Claude Sonnet 5.6 low"
+        },
+        {
+          "name": "K. GPU passes slower than in R4, lamp masks (9)",
+          "state": "waiting",
+          "who": "Claude Sonnet 5.6 high",
+          "note": "If the GPU limits quiet Cordon."
+        },
+        {
+          "name": "L. Fix for the stutter",
+          "state": "waiting",
+          "who": "By cause"
+        },
+        {
+          "name": "12 runs again",
+          "state": "waiting",
+          "who": "Claude Sonnet 5.6 low"
+        }
+      ]
+    },
+    {
+      "id": "6",
+      "name": "New ways to draw (M3)",
+      "tasks": [
+        {
+          "name": "Candidates 10 to 20",
+          "state": "waiting",
+          "who": "Decided later",
+          "note": "Only if the goal is still missed after step 5."
+        }
+      ]
+    },
+    {
+      "id": "7",
+      "name": "Close (M4)",
+      "tasks": [
+        {
+          "name": "Final 12 runs and report",
+          "state": "waiting",
+          "who": "Claude Sonnet 5.6 low, Claude Opus 5.6"
+        },
+        {
+          "name": "Notes for Vulkan complete",
+          "state": "waiting",
+          "who": "Claude Opus 5.6"
+        },
+        {
+          "name": "Owner's playtest",
+          "state": "waiting",
+          "who": "Owner"
+        }
+      ]
+    }
+  ],
+  "log": [
+    {
+      "date": "2027-01-01",
+      "text": "Development build finished."
+    },
+    {
+      "date": "2027-01-01",
+      "text": "Goal, tests and order set by the owner. Plan written with the research findings."
+    },
+    {
+      "date": "2027-01-01",
+      "text": "Plan reviewed by Claude Fable 5.2, changes applied."
+    }
+  ]
+}

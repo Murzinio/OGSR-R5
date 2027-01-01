@@ -8,9 +8,9 @@ The migration to this repository was [closed on 1 January 2027](https://github.c
 
 The renderers were [combined](COMBINE_PLAN.md) on the same day: R4, R5 DX12 and R5 Vulkan are in one executable on `main`, and the owner played and approved it. Next, in this order:
 
-1. A Development build configuration for quick rebuilds ([details](COMBINE_PLAN.md#first-step-after-the-playtest-faster-small-builds)).
-2. A speed recording of all three renderers.
-3. Performance work for DX12 N9 and Vulkan N10.
+1. Done: a Development build configuration for quick rebuilds ([how to use it](BUILD.md#development-configuration)).
+2. GPU pass timers and Tracy zones in DX12, then speed recordings ([tracker](https://murzinio.github.io/OGSR-R5/n9.html)).
+3. Performance work for DX12 N9, including shared code ([plan](R5_PERFORMANCE_PLAN.md)). Vulkan N10 follows later.
 
 Known fault to fix: the game doesn't start from a folder path with letters such as ż, ł or ą.
 

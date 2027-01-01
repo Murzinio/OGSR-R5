@@ -1,14 +1,42 @@
 # R5 performance plan: measure, review, then fix
 
-**Author: Claude Opus 5.6 (claude-opus-5-6, Claude Code), Tech Lead · 29 December 2026, research added 31 December 2026**
+**Author: Claude Opus 5.6 (claude-opus-5-6, Claude Code), Tech Lead · 29 December 2026, research added 31 December 2026, goal and order updated 1 January 2027**
 
-The research behind the experiments is by GPT-6.3 Astra, Claude Opus 5.6 and Gemini 4 Neon. See [Research](#research).
+Reviewed by Claude Fable 5.2 (claude-fable-5-2) on 1 January 2027; most of its replacement texts are used here. The research behind the experiments is by GPT-6.3 Astra, Claude Opus 5.6 and Gemini 4 Neon. See [Research](#research).
 
-**Status: planned, not started.** This is DX12 N9. It starts after the [migration](R5_MIGRATION_PLAN.md), which needs the owner's approval. Only the recording setup is prepared now. Vulkan follows the same method in its own performance phase, see [Vulkan](#vulkan-counterpart). Scope is Cordon.
+**Status: planning, no performance change started.** This is DX12 N9, now on the combined code. The start needs the owner's approval. Scope is Cordon. Progress: [tracker](https://murzinio.github.io/OGSR-R5/n9.html).
+
+## Decisions of 1 January 2027
+
+By the owner:
+
+1. First goal, still tentative: R5 DX12 within 10 % of R4.
+2. GPU pass timers and Tracy zones come first, before the recordings.
+3. Only DX12 is optimised for now. Shared code is the exception: a change there reaches Vulkan too.
+4. Everything Vulkan can use later is written down, see [Notes for Vulkan](#notes-for-vulkan). This replaces the earlier plan to do DX12 N9 and Vulkan N10 together.
+5. The 10 % applies to average fps, to the 95th percentile frame time (p95) and to the 1 % low (the slowest 1 % of frames), on the same route with the same settings.
+6. It is measured at the Default and the Extreme preset.
+7. The stutter of 35 to 45 ms about every 0.6 s belongs to the first goal. R4 shows hitches too, so being close to R4 doesn't solve it: it gets its own search and its own fix.
+8. A fight counts as a separate test next to standing and walking. The test is the scripted five-minute fight, ten against ten.
+9. The research findings are part of this plan: see the [candidate list](#candidates-from-the-research).
 
 ## Goal
 
-Lower frame times in R5 DX12 on Cordon and remove visible stutter, without changing the picture. R4 on the same PC is the reference. The owner sets the target after M1, when the measured gap is known.
+Lower frame times in R5 DX12 on Cordon and remove visible stutter, without changing the picture. The picture of DX12 before a change is the reference for the picture (the N8 picture gates). R4 is the reference for speed only. The first target is to get within 10 % of R4 on the same PC. The December numbers below put DX12 at about two to three times R4's median, so this is a large step; it is checked again after M1, when the gap is measured on the combined build.
+
+**Same work.** R5 DX12 doesn't draw everything R4 draws: see the ["not drawn" list of N8](dx12/N8.md). Extreme switches two of these on in R4 (`r2_ssao st_ssdo`, `r4_enable_tessellation on`). For the goal, R4 runs with every effect from that list switched off that has a console setting, and the settings file of each run is kept with the result. One more R4 run per preset with the untouched preset shows what these effects cost. It is reported next to the goal and doesn't count for it.
+
+Which R4 counts is proposed here and waits for the owner.
+
+### How the 10 % is decided
+
+- **Frame time:** the interval between presents of every frame of a segment, from the same tool for all renderers, on the Release build with timers, frame log, recorder and Tracy off.
+- **Numbers:** average fps is frames divided by seconds. p95 is the 95th percentile of the frame time. 1 % low is the mean frame time of the slowest 1 % of frames, given as fps.
+- **Within 10 %:** DX12 average fps is at least 0.90 of R4's, and DX12's p95 and slowest-1 % frame times are at most R4's divided by 0.90.
+- **Cells:** standing, walking and the fight, each at Default and Extreme. The goal is reached when all three numbers pass in all six cells.
+- **Reference:** R4 from the same commit, in the same session, with the same save, route, resolution and render size, and the same settings apart from the switched-off effects above. Never the December numbers.
+- **Runs:** three pairs, started alternately (R4, DX12, DX12, R4, R4, DX12). The first 30 s after loading don't count. A cell passes when the median of the three ratios passes and no pair is worse than 15 %. If two runs of one renderer differ by more than 5 %, the cell is undecided and gets two more pairs, once.
+- **Void run:** frame limit or V-sync on (`r_fps_lock` must be 0), other CPU or GPU load during the run, a wrong end position, or a fight whose logged counts (stalkers alive, bodies, dropped weapons, each minute) differ by more than 10 % from its pair.
 
 ## What is known
 
@@ -16,15 +44,16 @@ Test PC, 2560x1440, V-sync off unless noted. These are starting points, not a pr
 
 | Finding | Value | How sure |
 |---|---|---|
-| High and Extreme presets | median 10 to 12 ms per frame, R4 3.7 to 6.7 ms | Measured on build m1, 29 December |
+| High and Extreme presets, five places | median 10.0 to 12.2 ms between script timer calls, R4 3.7 to 6.7 ms | Build m1, 29 December. Most legs ran once; repeated DX12 medians differed by up to 1.6 ms. No Default run exists |
 | Slowest 1 % of frames, same runs | 28 to 39 ms, R4 14 to 24 ms | Measured |
+| Scripted fight, 5 minutes | average 63 ms per frame, R4 6.2 ms | Measured on an N8 M3 build, December |
 | Staged fight, 25 minutes | average rises from about 70 to 175 ms per frame as bodies and weapons pile up | Measured |
-| Stutter | one frame of 35 to 45 ms about every 0.6 s, in R4 too | Measured, cause unknown. The logs suggest about 592 ms, but don't prove a fixed interval |
+| Stutter | DX12: frames of 35 to 45 ms, often about 0.6 s apart. R4, on another route: hitches of 20 ms and more at the same distance (274 of 645 gaps between 0.5 and 0.7 s), but few of 35 to 45 ms (8 of 58 gaps) | From script timer intervals. A fixed interval and a common cause are not proven |
 | Gunslinger, hip and aimed | 25 and 35 ms per frame, of which GPU 17 and 23 ms; the CPU time is spread over many steps of collecting and recording draws | Indicative only, the parts didn't add up |
 | Repeated mesh checks on models | took about half of the main thread on 26 December; removing them made a test route about 3.5 times faster (41 stack samples found it) | Fixed |
 | Repeated mesh checks on rigid meshes | each selected mesh is still hashed five times per frame in DX12, and up to eight times in Vulkan | Counted in the source. The cost is not measured |
 | Submitting the collected draws (`r_commit`) in two 25-minute fights | the logged slow frames alone spent 55.4 % and 51.8 % of the whole fight there | Measured. The logs can't say which part of it is slow |
-| Graphics memory after the first Extreme | about 1.28 GB stays in use until restart | Measured |
+| Graphics memory after the first Extreme | about 1,281 MiB stays in use until restart | Measured |
 
 Missing: a CPU and GPU split for plain OGSR on the current build.
 
@@ -34,6 +63,61 @@ Three models studied both renderers on 31 December: source, stored logs and two 
 
 **Every saving in them is a hypothesis.** The reports decide what gets measured and in which order, not what gets built.
 
+The Tech Lead read the DX12 report and the study of *GPU Zen 2* in full on 1 January 2027, and most of the study of *Mastering Graphics Programming with Vulkan*. The rest of the Vulkan report waits for N10. Code locations in the reports belong to commit `cfda15cf5`; the review lists where candidates 1 to 9 are in the combined code ([locations](#where-the-candidates-are-today)).
+
+### Candidates from the research
+
+**Shared** means that the code, or the same idea, also serves Vulkan. Nothing here is a promised gain.
+
+**First: remove waste.** Low risk, no new DX12 features.
+
+| No. | Candidate | What is known | Shared | Keep it if, or stop when |
+|---|---|---|---|---|
+| 1 | Check each rigid mesh once instead of five times per frame | Calculated from the two 25-minute fights, not from the five-minute fight: about 3 ms of `r_commit` per MiB of meshes, roughly 100 ms per frame at their end. Three limits: the mesh bytes are an upper estimate from upload memory, samples next to each other don't show the slope (R² 0.02 and 0.30), and an older stack profile of another build and scene had 4 of 44 samples in these checks. Hardly any effect in quiet Cordon, with 0 to 9 such parts per frame. [Source](https://github.com/Murzinio/OGSR-R5/blob/r5-dx12-n8-freeze-20261231/docs/renderer/optimization/DX12.md#falsifiable-first-repairs) | Yes | Drop the theory if the four repeated checks take less than half of `r_commit` in the fight, or if their time doesn't grow with the bytes |
+| 2 | One shared, unchangeable mesh object instead of a full copy in every draw and view | Follows from 1. The engine already does this for equipment and shadow models. First prove that nothing writes to the source buffers | Yes | Whole-mesh checks only for new meshes; picture, draw order and motion vectors equal |
+| 3 | Keep rigid meshes in graphics memory instead of two uploads per frame | Calculated: about 65 MiB of uploads per frame at the end of a fight, but only about 0.2 ms per MiB | Idea | Keep it if recording time in the fight falls and the picture is equal |
+| 4 | Find skinned meshes by their owner, not by comparing all their bytes | Seen in the source, cost unknown. [Source](https://github.com/Murzinio/OGSR-R5/blob/r5-dx12-n8-freeze-20261231/docs/renderer/optimization/DX12.md#4-two-smaller-repairs) | No | Count the compared bytes in the fight; build it only if the lookup shows in the recording time |
+| 5 | Set up static draws only where something changed | Each G-buffer draw checks its state again, asks up to 16 resources for their description and sets up to 17 tables. Matters only if M1 shows that recording is a large part of the quiet frame. Not measured. [Source](https://github.com/Murzinio/OGSR-R5/blob/r5-dx12-n8-freeze-20261231/docs/renderer/optimization/DX12.md#immediate-low-risk-binding-repairs-no-material-rewrite) | No | Recording time falls, picture equal |
+| 6 | Shadow passes: skip repeated constants, switch the texture heap only for cut-out models, upload each bone pose once | 17 constants per draw, of which 16 are usually the same; 6 KiB of bones per skinned draw and shadow view. Probably small. [Source](https://github.com/Murzinio/OGSR-R5/blob/r5-dx12-n8-freeze-20261231/docs/renderer/optimization/DX12.md#constants-and-bindings) | Poses: yes | Test poses in a fight; stop if recording time doesn't fall |
+| 7 | Remove work that only served tests: the full-screen copy of every finished picture, unused transitions, old probe draws | Seen in the source. Screenshots and save pictures still need the copy on request. Don't switch off the first-frame proof (`g.probe`) as a whole: it owns the upload memory of the live frame. Separate the two first. [Source](https://github.com/Murzinio/OGSR-R5/blob/r5-dx12-n8-freeze-20261231/docs/renderer/optimization/DX12.md#separating-nativeonly-diagnostic-overhead-safely) | No | One item at a time; keep each if frame time doesn't rise and screenshots and save pictures still work |
+| 8 | Release the unused set of lamp shadow maps after a preset change | About 1,281 MiB stays in use after the first Extreme. Saves memory, not frame time. [Source](https://github.com/Murzinio/OGSR-R5/blob/r5-dx12-n8-freeze-20261231/docs/renderer/optimization/DX12.md#staged-design-retire-reject-size-pack-then-cache) | No | Two preset round trips end at the same memory use |
+
+**Then: only where the measurements point.**
+
+| No. | Candidate | Start only if | Main risk or rule | Shared |
+|---|---|---|---|---|
+| 9 | Light masks, so that a pixel checks only nearby lamps | The test with zero lamps in the loop saves more than the noise. That saving is the upper limit | Keep the original lamp order; one missing lamp on one pixel rejects the change. [Source](https://github.com/Murzinio/OGSR-R5/blob/r5-dx12-n8-freeze-20261231/docs/renderer/optimization/DX12.md#lighting-tail-and-ordered-culling-l1) | Yes |
+| 10 | Lamp shadows: skip empty faces, then keep the shadows of lamps that don't move | Lamp shadows are expensive, and lamps and their casters really repeat | Wind, doors and flickering lamps invalidate the stored shadow. [Source](https://github.com/Murzinio/OGSR-R5/blob/r5-dx12-n8-freeze-20261231/docs/renderer/optimization/DX12.md#shadow-storage-retention-packing-and-caching-l2) | Yes |
+| 11 | Shadow meshes in graphics memory | The lamp or sun shadow passes are among the three most expensive GPU passes | The two book chapters disagree; report by mesh size | No |
+| 12 | Split preparation by stream (skinned, rigid, shadows, grass), then record on one worker thread | The CPU is still the limit after 1 to 7 | Jobs may not touch game objects. Keep the three sun shadow maps in one job: the near one had fewer than 100 draws in 92 % of frames. [Source](https://github.com/Murzinio/OGSR-R5/blob/r5-dx12-n8-freeze-20261231/docs/renderer/optimization/DX12.md#game-thread-and-parallel-work) | Partly |
+| 13 | Send part of the frame to the GPU early | A live recording shows the GPU waiting for work | History, exposure and blur are changed while recording; they must move to the last part first. [Source](https://github.com/Murzinio/OGSR-R5/blob/r5-dx12-n8-freeze-20261231/docs/renderer/optimization/DX12.md#g1-early-submission-groups-and-abort-safe-retirement) | No |
+| 14 | Many draws in one command, first for solid objects in the far sun shadow | Long rows of matching draws exist | In today's shaders the draw number starts at zero for every draw; test with three draws first. [Source](https://github.com/Murzinio/OGSR-R5/blob/r5-dx12-n8-freeze-20261231/docs/renderer/optimization/DX12.md#gpu-driven-rendering-in-small-steps) | Idea |
+| 15 | One texture table for all materials, so that 14 also works for visible objects | 14 pays off | Needs Shader Model 5.1 and a feature check; keep the old path | Idea |
+| 16 | Skip hidden objects with the previous depth picture | Hidden geometry costs GPU time, and 14 works | Wrong after fast turns and cuts; must earn back its own cost | Idea |
+| 17 | Load-time work: batch level uploads, pool static resources, read textures early | First-use hitches or load time matter in the recording | The first frame must stay correct: wait, never show a placeholder. [Source](https://github.com/Murzinio/OGSR-R5/blob/r5-dx12-n8-freeze-20261231/docs/renderer/optimization/DX12.md#memory-and-uploads) | Partly |
+| 18 | One set of render targets instead of three | Memory is short. Saves about 394 MiB at 2560x1440 (calculated), little or no frame time | Histories keep their copies. [Source](https://github.com/Murzinio/OGSR-R5/blob/r5-dx12-n8-freeze-20261231/docs/renderer/optimization/DX12.md#g4a-collapse-per-slot-gpu-only-transient-targets) | Idea |
+| 19 | Fewer or better barriers, memory aliasing | The recording shows waits between passes, or memory is short after 18 | Published gains range from almost nothing to 3 ms, and some cases got slower. [Source](https://github.com/Murzinio/OGSR-R5/blob/r5-dx12-n8-freeze-20261231/docs/renderer/optimization/DX12.md#production-barrier-evidence-why-gains-are-workload-dependent) | No |
+| 20 | Compute work on a second queue | Last. A pass must first be faster as compute on the normal queue | DX12 R5 has no compute pass today. [Source](https://github.com/Murzinio/OGSR-R5/blob/r5-dx12-n8-freeze-20261231/docs/renderer/optimization/DX12.md#g7-async-compute-last-priority) | No |
+
+**Not in N9:**
+
+| Idea | Why not |
+|---|---|
+| Reusing sun shadows from frame to frame | The sun moved in all 15,460 frame pairs checked. A version with an older sun angle would change the picture |
+| A faster hash instead of fewer checks | The copies and repeated work would stay |
+| A stored pipeline cache | Creating pipelines took about 2 ms of a 2.9 s hitch |
+| Mesh shaders, work graphs, variable-rate shading, sampler feedback | New content or a different picture, and no measured need |
+
+### Measuring traps from the research
+
+- A GPU timer marks when earlier work has finished, so passes that overlap can't simply be added up. Always compare with the time of the whole frame.
+- GPU timers can't prove that the GPU waited for work. That needs a live PIX timing capture or GPUView.
+- In the old logs the outer `present` time belongs to the previous frame. Don't subtract phases of one row from each other.
+- The old logs kept only frames over 100 ms, so their shares don't describe normal frames.
+- To separate objects from lamps, measure four cases: few of both, only many objects, only many lamps, many of both. Then repeat the first one; if it got slower, something grows with time.
+- Process memory, GPU memory of the process and the DXGI budget are three different numbers. Name the one that was used.
+- A saving that comes back as waiting somewhere else is not a saving.
+
 ## Order of work
 
 **Decided by the owner on 29 December 2026: measure first, then review the code with the results.** A review without data produces a long list of plausible ideas for code that may cost almost nothing.
@@ -42,16 +126,34 @@ The work fills the four existing N9 milestones. A milestone can close with a neg
 
 | Milestone | Content |
 |---|---|
-| Before M1 | Recording setup |
-| [M1](#m1-pin-the-scenes-and-measure) | Pin the scenes, measure, find the cause of the stutter |
-| Between M1 and M2 | [Review with the results](#review-with-the-results). The Tech Lead gets the ranked list before any fix starts |
-| [M2](#m2-prove-parity-and-remove-repeated-cpu-work) | Prove parity, remove repeated CPU work |
-| [M3](#m3-compare-ways-to-draw) | Compare ways to draw, starting from the repaired version |
+| Before M1 | [GPU pass timers and Tracy zones](#timers-and-zones-first), recording setup |
+| [M1](#m1-pin-the-scenes-and-measure) | Same work on both renderers, measure, find the cause of the stutter, budget |
+| Between M1 and M2 | [Review with the results](#review-with-the-results). The owner gets the ranked list and the budget before any fix starts |
+| [M2](#m2-repair-our-own-code) | Repair our own code, remove repeated work |
+| [M3](#m3-compare-ways-to-draw) | Only if the goal is still missed: compare ways to draw |
 | [M4](#m4-report-and-close) | Report, compare with R4, owner's playtest |
 
-### Recording setup (prepared now)
+### Timers and zones first
 
-The profiling scripts and setup guide are a local record, not published. Windows Performance Recorder samples every thread about 1,000 times a second and records waits, on the normal Release build and without scopes in the code. Installed on 30 December 2026. The first trial recording is still to do.
+The DX12 drawing code has no named GPU passes and three Tracy zones, so today's tools would show unnamed draws. The worker first confirms the list of pass names against the recording code.
+
+1. **GPU pass timers**, in Release and in the Tracy build, behind `-r5_gpu_timers` (needs `-r5_diag`, off by default). Timestamp queries in one heap with a block for each frame slot, as the scope reticle does with one pair per slot (`r5_native_reticle_r4.h:196,344-347,861-890`). Resolved once at the end of the frame's last list, read when the slot is used again, turned into ms with the queue's timestamp frequency.
+   Passes, for the main view and the scope view: `sun_near`, `sun_mid`, `sun_far`, `lamp_shadows` (with faces and batches), `gbuffer_static`, `gbuffer_models`, `lights` (per batch), `cones`, `sun_volumetric`, `resolve`, `forward`, `post_temporal`, `post_bloom`, `post_exposure`, `post_shafts`, `post_grade`, `lens`, `ui`, `final_copy`. One more pair, `frame`, from the start of the first list to the end of the second.
+   Output: one row per frame and view, kept in memory and written as CSV into the run folder when the level closes: frame number, ticks per pass, draws, lamps, shadow faces, batches, upload bytes. Never a log line per frame.
+2. **Tracy zones**, only in the Tracy build: CPU zones for collecting, checking, recording, submitting and the wait at the start of a frame (latency wait and limiter), with the names of item 3. GPU passes: give the timestamps of item 1 to Tracy as its own GPU context, the way `Layers/xrRender/Debug/dxGpuZones.cpp` does for R4.
+3. **The parts of `r_commit`**, with the existing `r5_timing` spans, one per step and view, never per draw: first rigid check (`level_rigid_bridge.h:639`), history (`:644`), second rigid check (`:649`), skinned prepare (`level_live_bridge.h:3025`), and inside `level_backend::submit` (`:4130`) the view checks, the scan over all model images, the rigid check (`r5_native_live.h:232`) and the copy of the view (`:483`). The harvest hash (`level_rigid_bridge.h:509`) is timed inside `r_graph`. Counts per view: rigid draws, different rigid meshes, bytes hashed, bytes copied. With the switch on, the phase times of every frame go into the CSV of item 1 under the same frame number, on R4 too; the log keeps its 100 ms rule.
+4. **One list of names** in one header for both R5 renderers. R4 gets no new timers and keeps its names: its passes are Tracy GPU zones already (`PIX_EVENT`, for example `SHADOWED_LIGHTS`, `POINT_LIGHTS_ACCUM`, `SKY_RENDER`), but only in the Tracy build. A table in the docs maps each R5 name to the R4 names. A pass-by-pass comparison therefore uses one Tracy-build run per renderer. Frame times never come from those runs.
+5. **Markers** with the same pass names for PIX and Nsight Graphics, behind the same switch.
+
+Done when:
+
+- the passes of a frame add up to its `frame` time within 10 %, and the rest is listed;
+- with the switch off: three alternating pairs against the build before, the difference stays inside the spread of two runs of one build, and the picture gates pass. With it on, the extra cost is measured and written down;
+- Tracy connects to the running Tracy build and shows CPU zones and GPU passes of one frame. Try this first with R4, which has its zones already. If no connection works within one session, M1 goes on with the CSV and the recorder, and Tracy stays an open task.
+
+### Recording setup (prepared)
+
+The profiling scripts and setup guide are a local record, not published. Windows Performance Recorder samples every thread about 1,000 times a second and records waits, on the normal Release build and without scopes in the code. Installed on 30 December 2026. The first trial on 1 January 2027 lost 3.5 million events in a 13.5 GB file, and PresentMon couldn't read it; the script is being repaired. Windows also offers hardware counters on the test PC (Ryzen 9 9950X3D), for example cache misses, wrong branch predictions and retired instructions.
 
 ### M1: Pin the scenes and measure
 
@@ -60,62 +162,97 @@ Fix the save, route, time of day, settings and build for each scene, on Cordon o
 | Scene | What it answers |
 |---|---|
 | Quiet Cordon: standing still and walking through the village | Normal cost, and whether CPU or GPU limits it |
-| Density: few or many objects, with few or many shadowed lights | Which of the two costs more. Use different objects, never the same draw repeated |
-| Long fight, 25 minutes, once per renderer | Whether cost grows with the scene or with time |
+| Density: few or many objects, with few or many shadowed lights. Only if a pass or phase can't be explained from the counts per frame | Which of the two costs more. Use different objects, never the same draw repeated |
+| Fight, 5 minutes, scripted, ten against ten. Counts towards the 10 % | The largest gap to R4 |
+| Long fight, 25 minutes, once per renderer, after candidates 1 and 2 | Whether cost grows with the scene or with time |
 | First use and return: a place seen for the first time, then again; the bunker; Default to Extreme and back | Hitches from loading, and memory that isn't given back |
 | Scope on and off | Cost of the second view. The clean fork starts without PiP, so this runs only if it has a second view by then. Otherwise record it as not applicable |
 
-1. Give every native GPU pass a name and a timer: a few dozen places. Off by default. Prove that the picture and frame time don't change when it's off.
-2. Split `r_commit` into timed parts: checking, history, shadow checks, copying. Count meshes and bytes next to each part.
-3. Give each frame one number and use it to line up CPU work, submission, GPU passes and the moment the picture appears. Log **all** frames. The old logger kept only those over 100 ms.
-4. Record R4 and DX12 on the same routes, at Default and Extreme, V-sync off, no frame cap, three runs each. The long fight is the exception.
+1. Before the comparison runs, list what each renderer draws in the pinned scenes: views, sun and lamp shadow sizes, number of lamps, grass density, post effects, render size. Take it from R4's pass list (`-r4_pass_inventory`) and the DX12 frame rows of one frame per scene. Done when every difference is removed by a setting or written into the run record.
+2. Use the [timers and zones](#timers-and-zones-first) for the GPU passes and the parts of `r_commit`.
+3. Record frame times of Vulkan on the same route too, in one start without further analysis, and only if Vulkan passes its checks on that route; otherwise note that no baseline exists. They show what a change in shared code does to Vulkan.
+4. One start covers one renderer at one preset: load, 30 s that don't count, stand 60 s, walk the village route, then the five-minute fight, with a marker at every change. R4 and DX12, Default and Extreme, three pairs in alternating order, V-sync off, `r_fps_lock 0`. That is 12 starts. The same 12 are repeated at the end of M2 and in M4. Recorder and Tracy runs come on top, one per renderer and preset, and never supply frame times. Each run records resolution, render size, present mode and other load on the PC.
 5. Take frame times from runs without the recorder. Use recordings only for shares and causes. Never time a run with a frozen clock when judging a cache.
-6. **Profile the stutter on its own, on R4 and DX12.** Look at all intervals before searching for 592 ms. R4 has it too, so check the game, the PC and other programs before blaming the renderer.
-7. Report per scene: whether the CPU or GPU limits the frame, the most expensive functions and passes, what threads wait for, and the difference to R4. The parts have to add up to the frame within 10 %; the rest is listed as unexplained.
+6. **The stutter, on R4 and DX12, same place, standing still.** First, from the all-frame rows: all frame times, and the distances between frames of 20 ms and more, before looking for 592 ms. Second, for ten such frames per renderer: which phase holds the extra time. Third, one recorder trace of 30 s per renderer for the thread, the wait or the other program behind it. Add one run in the main menu and one with every polling tool on the PC closed, the run script's own sampler included. The result is one of: outside the game, game or engine code shared with R4, renderer, not found.
+7. **What limits the quiet frame:** stand still at 2560x1440 and at 1280x720 on each renderer. If the frame time changes by less than the run spread, the CPU limits it.
+8. Report per scene: whether the CPU or GPU limits the frame, the most expensive functions and passes, what threads wait for, and the difference to R4. The parts have to add up to the frame within 10 %; the rest is listed as unexplained.
+
+**Budget.** For each of the six cells write down: R4's frame time, DX12's frame time, the allowed DX12 frame time (R4's divided by 0.90), and DX12's time per phase and GPU pass. Give every candidate the most it can save in that cell: the time of the phase or pass it removes. If the candidates of a cell together don't cover its gap, this list can't reach the goal there. Tell the owner before M2 starts. By the December numbers the fight must go from 63 ms to about 6.9 ms.
 
 ### Review with the results
 
-Gemini 4 Neon High and GPT-6.3 Astra High review separately, without seeing each other's report. Each gets the measurements, the code and R4's version, limited to the most expensive areas, and then checks the research ideas against the measurements.
+Gemini 4 Neon High and GPT-6.3 Astra High review separately, without seeing each other's report. Each gets the measurements, the code and R4's version, limited to two things: the phases and passes whose time no candidate explains, and the candidates chosen for M2.
 
 For each idea they give: the code (`path:line`), which measurement it's based on, the expected saving in ms with the calculation, the risk to picture and stability, and the test that would prove or disprove it. They also answer the design questions a profile can't: which work can move to other threads, what can be kept from frame to frame, and what R4 avoids doing.
 
-The DX12 lead compares both reports, checks the claims in the source and ranks the ideas by saving against risk. Ideas both found independently go first.
+The Tech Lead compares both reports, checks the claims in the source and ranks the ideas by saving against risk. Ideas both found independently go first.
 
-### M2: Prove parity and remove repeated CPU work
+### M2: Repair our own code
 
-This comes before any GPU work. Otherwise a slow port gets mistaken for a limit of the old API.
+Repairs of our own code come before any new way to draw. Otherwise a slow port gets mistaken for a limit of the old API. The order below holds unless the ranked list of the review changes it.
 
-1. Show that DX12 and R4 draw the same things in the pinned scenes: views, shadow casters, histories, fallbacks.
-2. **First experiment: five mesh checks against one.** A test-only switch keeps the first hash and skips the four repeats. Drop the theory if this removes less than half of `r_commit` at the same workload, or if the saving doesn't grow with the bytes.
-3. If it holds, check each unchanged mesh once and share the result. These must keep working: detection of changed or freed meshes, rejection of damaged data, motion history, and the match between the pose in the picture and in its shadow. The full check stays available as a switch.
-4. Then the smaller repairs, by measured cost: repeated bone uploads per shadow view, comparing whole skinned meshes on every lookup, and the old shadow array that keeps about 1.28 GB.
+1. **Decide candidate 1 from the M1 timers.** In the fight the four repeated checks are timed on their own, with their bytes. If they take at least half of `r_commit` and grow with the bytes, go on to step 2 without a separate switch build. If not, take a sampled stack profile of `r_commit` in the fight before changing anything. Run the off/on/on/off switch test only if timers and samples disagree.
+2. Build candidate 2 with candidate 1 inside it: one shared, checked mesh per rigid part, using `level_mesh_check` and its `-level_live_full_mesh_check` switch as skinned and shadow meshes do. These must keep working: detection of changed or freed meshes, rejection of damaged data, motion history, and the match between the pose in the picture and in its shadow. Candidate 3 follows at once if the fight still misses its budget.
+3. **For quiet Cordon, by the M1 result.**
+   - CPU: candidates 5 and 6 and the CPU items of 7, largest measured recording time first. Compare the driver thread's CPU time in R4 from the recorder trace; if R4 gets much of its submission done there, candidate 12 moves up.
+   - GPU: the copy of candidate 7 first. Then every pass that takes longer than R4's pass of the same name: compare its shader, targets and state with R4's and repair the difference. In the same session run the test with zero lamps in the loop (candidate 9) and count the empty lamp shadow faces (candidate 10).
+   - If neither clearly limits it, take both lists, largest measured time first.
+4. Then candidates 4 and 8, by measured cost.
+5. **The stutter fix, by the M1 result.** Outside the game: written into the test setup and the player notes, no code change, closed. Shared game or engine code: a general OGSR change with its row in DIFFERENCES_FROM_OGSR.md, and R4 is measured again because its numbers change too. Renderer: like any other change. Not found after M1 and one more session: the owner decides whether the goal closes without it. Done when standing still shows no group of frames of 20 ms and more at a common distance on either renderer. Report such frames per minute before and after.
 
 ### M3: Compare ways to draw
 
+M3 starts only if a cell still misses the goal after M2 and the numbers put the rest in draw recording, vertex work or hidden geometry. Otherwise go to M4, and candidates 14 to 16 and 18 to 20 stay in the list for a later phase.
+
 The control is the repaired version from M2, not today's build.
 
-1. Count how many draws in a row could share one command. If most runs have one or two draws, stop here.
-2. Compare in this order, one step at a time: repaired direct draws, a draw list written by the CPU, culling on the GPU, then draw counts set by the GPU. Start with solid objects in the **far** sun shadow: it's the only sun shadow map with enough draws on most frames.
-3. Test shadow caching for lamps that don't move, but only after counting how often a lamp and its casters really repeat. **No exact caching of the sun shadow:** the sun moved on all 15,460 frame pairs checked.
-4. Use more threads, separate queues or earlier submission only where a recording shows a wait that this would remove.
+1. Count how many draws in a row could share one command. If most runs have one or two draws, skip step 3.
+2. Candidates 9 to 13 come first where the measurements support them, because they need no new way to draw. Before caching lamp shadows, count how often a lamp and its casters really repeat. Use more threads, separate queues or earlier submission only where a recording shows a wait that this would remove.
+3. Compare in this order, one step at a time (candidates 14 to 16): repaired direct draws, a draw list written by the CPU, culling on the GPU, then draw counts set by the GPU. Start with solid objects in the **far** sun shadow: it's the only sun shadow map with enough draws on most frames.
 
 ### M4: Report and close
 
-Repeat the M1 runs, compare with R4 and the starting numbers, and let the owner play it. The report gives:
+Repeat the M1 runs, compare with R4 of the same build, and let the owner play it. The M1 numbers show the progress. The report gives:
 
-- median, p95 and the slowest frames, as paired differences, next to the spread between repeated runs;
-- input delay, highest memory use and first-use hitches;
+- average fps, median, p95 and 1 % low for standing, walking and the fight, at Default and Extreme, as paired differences, next to the spread between repeated runs;
+- highest memory use and first-use hitches; for candidates 12 and 13 also the input delay, measured from the start of a frame's input read to its present;
 - picture checks for every accepted change;
 - ideas that didn't help or stayed unclear, with their numbers, so nobody repeats them;
 - **savings from repairing our own code separately from savings that need DX12 or Vulkan.** If a repair would help R4 too, say so before crediting the new API.
 
 ### Rules for every change
 
-- One change at a time, measured before and after on the same route in at least three alternating pairs. Keep it only if the gain is larger than the difference between repeated runs.
+- One change at a time, measured before and after in at least three alternating pairs, only on the segment it is meant for (candidate 5: standing and walking; candidate 2: the fight). Keep it only if the gain is larger than the difference between repeated runs. The full session follows at the next milestone.
 - The picture gates and the debug layer have to pass as in N8. Run them apart from the timing runs.
 - Every change can be switched off.
 - Add Tracy scopes only where a frame-by-frame view is needed.
 - After every few accepted changes, measure again, because the ranking shifts.
+
+### Who does what
+
+Proposed on 1 January 2027, waits for the owner's approval together with the plan.
+
+| Step | Task | Files | Model |
+|---|---|---|---|
+| Prepare | A. Pass names, GPU pass timers, parts of `r_commit`, CSV | DX12 recording code, `r5_timing`, one new header | Claude Sonnet 5.6 high |
+| | B. After A: Tracy zones and GPU track, markers | the same | Claude Sonnet 5.6 low |
+| | C. Beside A: what R4 and DX12 draw, settings files for equal work, table of R4 pass names | settings and documents | Claude Sonnet 5.6 low |
+| | D. Beside A: one script for standing, walking and the fight, with the pass or fail rules of [the decision section](#how-the-10--is-decided) | test scripts only | Claude Sonnet 5.6 low |
+| M1 | E. All runs, one worker alone on the PC | none | Claude Sonnet 5.6 low |
+| | F. Cause of the stutter | none | Claude Sonnet 5.6 high |
+| | G. Report and budget | documents | Tech Lead, Claude Opus 5.6 |
+| Review | Two separate reports | none | Gemini 4 Neon high, GPT-6.3 Astra high |
+| | Ranked list for the owner | documents | Tech Lead |
+| M2 | H. Candidates 1 to 3, with the smallest Vulkan edit | rigid meshes, both renderers | Claude Sonnet 5.6 high |
+| | I. Candidates 5 and 6, if the CPU limits quiet Cordon | static draws, shadow passes | Claude Sonnet 5.6 high |
+| | J. Candidates 7, 8 and 4 | device, lamp shadow targets, skinned meshes | Claude Sonnet 5.6 low |
+| | K. Passes slower than in R4, and candidate 9, if the GPU limits it | by pass | Claude Sonnet 5.6 high |
+| | L. Stutter fix | by cause | by cause |
+
+- At most three workers change code at the same time, each in files of their own. One worker at a time tests on the PC, through the shared lock.
+- Every finished change gets one review by GPT-6.3 Astra. After a first failure the task goes to Sonnet 5.6 high, after the second to Opus 5.6 medium, after the third the Tech Lead decides.
+- The Tech Lead writes no code, checks the results, updates the [tracker](https://murzinio.github.io/OGSR-R5/n9.html) after each step and asks the owner at the two fixed points: before the start and after the ranked list.
+- One full set of 12 runs takes about one and a half to two hours of the PC: each start holds about seven minutes of test, plus loading.
 
 ### Traps from the book studies
 
@@ -129,9 +266,23 @@ Repeat the M1 runs, compare with R4 and the starting numbers, and let the owner 
 | Sorting lights by depth changes the result | Keep the original order | [Light masks](https://github.com/Murzinio/OGSR-R5/blob/r5-dx12-n8-freeze-20261231/docs/renderer/optimization/Vulkan.md#light-masks-keep-bitmasks-and-bound-each-face) |
 | Advice from 2019 and 2023 is partly out of date | Check both correction lists first | [GPU Zen 2](https://github.com/Murzinio/OGSR-R5/blob/r5-dx12-n8-freeze-20261231/docs/renderer/optimization/DX12.md#corrections-and-dated-advice), [Vulkan book](https://github.com/Murzinio/OGSR-R5/blob/r5-dx12-n8-freeze-20261231/docs/renderer/optimization/Vulkan.md#corrections-to-the-book) |
 
+## Notes for Vulkan
+
+Each DX12 result gets a row here in the same commit, also when the idea failed. There are three cases:
+
+- **DX12 only** (files `Layers/xrRenderDX10/r5_*`): no Vulkan work.
+- **Shared code, structures unchanged:** Vulkan must still build, pass the unit tests and draw Cordon without validation errors.
+- **Shared structure changes** (candidate 2 changes `level_rigid::Draw`, which `Include/vk_rigid.h` and the module read): both renderers are planned together before the work starts. The same commit carries the smallest Vulkan edit that keeps its behaviour equal, with the same hashes and the same number of checks, and the module is rebuilt from that commit. Vulkan's own saving waits for N10 and goes into the last column.
+
+In the last two cases Vulkan's average frame time on the M1 route may not rise by more than the difference between two Vulkan runs of one build.
+
+| DX12 change or finding | Shared code or DX12 only | Result in DX12 | Effect on Vulkan, or what Vulkan has to do |
+|---|---|---|---|
+| none yet | | | |
+
 ## Vulkan counterpart
 
-This is the Vulkan performance phase, **N10** in the Vulkan plan. It comes after the migration and Vulkan N8 and uses the same four milestones, scenes and rules. DX12 goes first, so shared CPU repairs reach Vulkan already tested. The differences:
+This is the Vulkan performance phase, **N10** in the Vulkan plan. It waits until the owner starts it, and begins with the [notes](#notes-for-vulkan) above. It uses the same four milestones, scenes and rules. The differences:
 
 | Milestone | Vulkan |
 |---|---|
@@ -140,7 +291,34 @@ This is the Vulkan performance phase, **N10** in the Vulkan plan. It comes after
 | M3 | Same order. Also test: lamp shadow maps are cleared twice, so try one clear over the whole layer. For the full-size images, compare reusing one image against removing a copy. These are **alternatives**, so never add up their savings |
 | M4 | Same report. Compare with R4 and with DX12 at the same workload |
 
-The Vulkan track stays paused until the N7 playtest and the owner's approval of the migration. When N7 closes, the Vulkan lead links this section from N10 in the Vulkan plan and tracker.
+Vulkan-only performance work stays paused until the owner starts it.
+
+## Where the candidates are today
+
+Checked by Claude Fable 5.2 in `48af0f7f6`. Paths are under `ogsr_engine/`.
+
+| No. | What | Present location |
+|---|---|---|
+| 1 | Hash function, whole mesh | `Include/level_rigid.h:134` (`meshHash`), called from `validDraw` at `:169` |
+| 1 | Pass 1, harvest (`r_graph`), after converting and copying the mesh | `Layers/xrRenderPC_R4/level_rigid_bridge.h:495-509` |
+| 1 | Passes 2 to 4 (`r_commit`): check, history, check | `Layers/xrRenderPC_R4/level_rigid_bridge.h:639`, `:644` (through `Include/level_rigid.h:281`), `:649` |
+| 1 | Pass 5 (`r_commit`), at enqueue | `Layers/xrRenderDX10/r5_native_live.h:232` |
+| 1 | `r_commit` span and its callers | `Layers/xrRenderPC_R4/r4_R_render.cpp:590`; `level_live_bridge.h:2858` (`commit`), `:3011` (rigid prepare), `:4130` (`level_backend::submit`) |
+| 2 | Full copy of the view with every mesh | `Layers/xrRenderDX10/r5_native_live.h:483` (`pending_.push_back(view)`) |
+| 2 | Existing patterns to copy | `Layers/xrRenderPC_R4/level_equipment_bridge.h:468` (`rigidMesh`), `level_shadow_model_bridge.h:83,396`, `Include/level_mesh_check.h:24,40` (check once, with `-level_live_full_mesh_check`). Rigid draws don't use `level_mesh_check` yet: it is called only from `level_skin.h` and `level_shadow_model.h` |
+| 3 | Two uploads per rigid mesh and frame | `Layers/xrRenderDX10/r5_native_rigid.h:393-399` (motion), `:613-619` (G-buffer) |
+| 4 | Skinned lookup compares all bytes | `Layers/xrRenderDX10/r5_native_skin.h:933`, `memcmp` at `:954-956` |
+| 5 | Static G-buffer loop | `Layers/xrRenderDX10/r5_native_live.h:6587-6620`, bind call at `:6620` |
+| 5 | `LevelSurface::bind` | `Layers/xrRenderDX10/r5_native_surface.h:83`; `GetDesc()` at `:166`, `:206`, `:330`, `:377`; root signature per draw with tree wind at `:522-523`; tables at `:526-548`, `:560` |
+| 6 | 17 constants per static shadow draw | `Layers/xrRenderDX10/r5_native_shadow_pass.h:509-527` (`lowered` at `:512`) |
+| 6 | Heap switch for models, restore | `Layers/xrRenderDX10/r5_native_shadow_models.h:220`; `r5_native_shadow_pass.h:324`, `:471` |
+| 6 | 6,144-byte bone upload per skinned shadow draw | `Layers/xrRenderDX10/r5_native_shadow_models.h:89`, `:244-259` |
+| 7 | Full-screen copy of every finished picture, with the double transition | `Layers/xrRenderDX10/r5_device.cpp:1807-1822` |
+| 7 | Transitions of id, colour and depth to copy source, and back | `Layers/xrRenderDX10/r5_native_live.h:2228-2239`, `:7491-7495` |
+| 7 | Old probe draws | `Layers/xrRenderDX10/r5_device.cpp:1553` (`g.probe.beginFrame`), `:1562` (`g.draw.beginFrame`) |
+| 8 | Both lamp shadow arrays kept | `Layers/xrRenderDX10/r5_native_live.h:10554-10556`, reset only at `:10361-10362` |
+| 9 | Light loop over every lamp of the batch | `Include/level_deferred_shader.h:632` (`PSAccum`), loop at `:734` |
+| 9 | R4 limits lamps with stencil volumes | `Layers/xrRenderPC_R4/r4_rendertarget_accum_point.cpp:44-90` |
 
 ## Evidence to keep
 
@@ -150,5 +328,7 @@ The logs, hashes and memory records of the two long fights (local records `z_lon
 
 | Question | When |
 |---|---|
-| Frame rate target | Owner, after M1 |
-| Low-level CPU counters (cache misses) need another tool, such as AMD uProf | Only if samples don't explain a hotspot |
+| Is 10 % of R4 the final target | Owner, now tentative; again after M1 |
+| Resolution: 2560x1440 is proposed, like the December numbers | Owner |
+| R4 with the effects switched off that DX12 can't draw yet: is that the R4 that counts? Proposed: yes | Owner |
+| Hardware counters (cache misses, branches) through Windows Performance Recorder; AMD uProf only if that isn't enough | Only if samples don't explain a hotspot |

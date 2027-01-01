@@ -187,4 +187,4 @@ The start-up merge is the least certain part, because both branches changed the 
 
 ## After combining
 
-Performance work follows the [performance plan](https://github.com/Murzinio/OGSR-R5/blob/a3745afcca914064afa3a0dd939c37e4f0853518/docs/R5_PERFORMANCE_PLAN.md), now for both renderers at once. The recording from phase 3 is its first data, not a replacement for its full measurement. Its time gets estimated after that recording. The open Vulkan N8 checks, including the second test camera, are then done on the combined code.
+Performance work follows the [performance plan](R5_PERFORMANCE_PLAN.md). On 1 January 2027 the owner limited it to DX12 and shared code for now. The recording from phase 3 is its first data, not a replacement for its full measurement. Its time gets estimated after that recording. The open Vulkan N8 checks, including the second test camera, are then done on the combined code.
