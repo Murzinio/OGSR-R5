@@ -70,6 +70,7 @@
 #include "../../Include/level_shadow.h"
 #include "r5_native_arena.h"
 #include "r5_native_models.h"
+#include "r5_native_resident.h"
 #include "r5_native_shadow_model_pipeline.h"
 
 #include "r5_native_fail.h"
@@ -102,6 +103,14 @@ public:
     UINT64 count() const noexcept
     {
         return static_cast<UINT64>(entries_.size()) * 2ULL;
+    }
+
+    // The frame's model mesh memory. resident: meshes are drawn from graphics memory; without
+    // room there, and when off, from the upload buffers below.
+    void setModelMemory(ResidentMeshes* memory, bool resident) noexcept
+    {
+        memory_ = memory;
+        resident_ = resident;
     }
 
     // Releases every owned buffer and unpins. Call only while the caller
@@ -224,13 +233,14 @@ public:
 
             for (const level_shadow_model::Draw& draw : draws)
             {
-                std::size_t slot = 0;
-                hr = ensure(device, draw.mesh, slot);
+                D3D12_VERTEX_BUFFER_VIEW vbv{};
+                D3D12_INDEX_BUFFER_VIEW ibv{};
+                hr = views(device, draw.mesh, vbv, ibv);
                 if (FAILED(hr))
                     return hr;
-                const Entry& entry = entries_[slot];
+                const std::uint32_t influences = draw.mesh->influences;
                 const bool cutout = (draw.alpha != nullptr);
-                ID3D12PipelineState* pso = pipeline_.pso(entry.influences, cutout);
+                ID3D12PipelineState* pso = pipeline_.pso(influences, cutout);
                 if (pso == nullptr)
                     return R5_UNEXPECTED;
                 list->SetPipelineState(pso);
@@ -243,7 +253,7 @@ public:
 
                 // Skinned draws only: the full 6144-byte zero-padded
                 // palette upload. Rigid draws bind no b1 at all.
-                if (entry.influences != 0)
+                if (influences != 0)
                 {
                     const std::uint64_t palBytes =
                         static_cast<std::uint64_t>(draw.palette.size()) * 48ULL;
@@ -273,10 +283,10 @@ public:
                         ShadowModelPipeline::kTableAlbedo, t0);
                 }
 
-                list->IASetVertexBuffers(0, 1, &entry.vbv);
-                list->IASetIndexBuffer(&entry.ibv);
+                list->IASetVertexBuffers(0, 1, &vbv);
+                list->IASetIndexBuffer(&ibv);
 #if defined(OGSR_N7_SHADOW_CONTROLS)
-                if (control && entry.influences > 0 &&
+                if (control && influences > 0 &&
                     control->omit(ShadowControl::Kind::Model, draw.ordinal,
                         kBaseReceiptWords + static_cast<std::uint64_t>(kPaletteReceiptWords) *
                             draw.palette.size()))
@@ -329,15 +339,16 @@ public:
                 return E_INVALIDARG;
             if (ready_ && (device_ != device || generation_ != generation))
                 return R5_UNEXPECTED;
-            std::size_t slot = 0;
-            HRESULT hr = ensure(device, mesh, slot);
+            D3D12_VERTEX_BUFFER_VIEW vertices{};
+            D3D12_INDEX_BUFFER_VIEW indices{};
+            const HRESULT hr = views(device, mesh, vertices, indices);
             if (FAILED(hr))
                 return hr;
             device_ = device;
             generation_ = generation;
             ready_ = true;
-            vbv = entries_[slot].vbv;
-            ibv = entries_[slot].ibv;
+            vbv = vertices;
+            ibv = indices;
             return S_OK;
         }
         catch (const std::bad_alloc&)
@@ -351,6 +362,34 @@ public:
     }
 
 private:
+    // Views of one mesh: its buffer in graphics memory, or its upload buffers. Either way the
+    // whole mesh is checked once, before its first buffer.
+    HRESULT views(ID3D12Device* device, const std::shared_ptr<const level_shadow_model::Mesh>& mesh,
+        D3D12_VERTEX_BUFFER_VIEW& vbv, D3D12_INDEX_BUFFER_VIEW& ibv)
+    {
+        if (resident_ && memory_)
+        {
+            ResidentMeshes::Views views;
+            const auto result = memory_->get(mesh, mesh->vb.data(), mesh->vb.size() * 44ULL, mesh->ib.data(),
+                mesh->ib.size() * 2ULL, false, views, [&] { return level_shadow_model::validateMesh(*mesh); });
+            if (result == ResidentMeshes::Result::invalid)
+                return E_INVALIDARG;
+            if (result == ResidentMeshes::Result::resident)
+            {
+                vbv = { views.vb, views.vbBytes, 44 };
+                ibv = { views.ib, views.ibBytes, DXGI_FORMAT_R16_UINT };
+                return S_OK;
+            }
+        }
+        std::size_t slot = 0;
+        const HRESULT hr = ensure(device, mesh, slot);
+        if (FAILED(hr))
+            return hr;
+        vbv = entries_[slot].vbv;
+        ibv = entries_[slot].ibv;
+        return S_OK;
+    }
+
     // Returns the resident slot for one immutable mesh, uploading its
     // whole VB and IB on first registration. Runs inside record's guard;
     // allocation failures propagate to its catch clauses.
@@ -416,6 +455,8 @@ private:
         entry.influences = mesh->influences;
         entries_.push_back(std::move(entry));
         totalBytes_ += vbBytes + ibBytes;
+        if (memory_)
+            memory_->noteUploaded(vbBytes + ibBytes);
         slot = entries_.size() - 1;
         return S_OK;
     }
@@ -559,6 +600,8 @@ private:
         }
     }
 
+    ResidentMeshes* memory_ = nullptr; // not owned; set for each frame
+    bool resident_ = false;
     ShadowModelPipeline pipeline_;
     std::vector<Entry> entries_;
     ID3D12Device* device_ = nullptr; // creating device; non-owned

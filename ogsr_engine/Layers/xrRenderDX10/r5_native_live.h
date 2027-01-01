@@ -2049,6 +2049,8 @@ private:
         gbufferRigid_.setModelMemory(&modelMemory_, activeFixes_.rigidResident);
         skin_.setModelMemory(&modelMemory_, activeFixes_.skinResident);
         gbufferSkin_.setModelMemory(&modelMemory_, activeFixes_.skinResident);
+        // Also the emissive and transparent passes, which take their meshes from there.
+        shadow_.modelCache().setModelMemory(&modelMemory_, activeFixes_.shadowResident);
         if (deferred)
         {
             // Deferred animated models: one staging begin per
