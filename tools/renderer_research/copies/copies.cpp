@@ -1,3 +1,4 @@
+// Accounts for the three R4 depth-copy sites by validating invocation order, issued descriptors and skip decisions, then totalling logical read and write bytes with overflow and submission-count checks.
 #include "copies.h"
 #include <limits>
 

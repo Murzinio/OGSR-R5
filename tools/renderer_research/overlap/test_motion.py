@@ -1,3 +1,4 @@
+# Tests two-frame R4MOTION history validation with full and main-only fixtures, comparing world and projection matrices independently and rejecting broken frames and freeze records.
 import json
 from pathlib import Path
 import subprocess

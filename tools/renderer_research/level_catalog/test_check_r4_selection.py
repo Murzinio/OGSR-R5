@@ -1,3 +1,4 @@
+# Checks R4 draw and cast selection logs against synthetic level sources, binding counts, layouts, buffers, shaders, LOD windows, and visual ranges while preserving existing outputs.
 import contextlib
 import io
 import json

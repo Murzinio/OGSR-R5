@@ -1,3 +1,4 @@
+// Records static and runtime wallmark decals over G-buffer albedo in draw order, implementing R4 raster, depth, blend, and normal packing with explicit test-only cull and shader variants.
 #include "wallmarks.h"
 #include "bias_log.h"
 

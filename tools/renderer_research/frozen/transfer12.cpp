@@ -1,3 +1,4 @@
+// Implements D3D12 texture upload and output readback for frozen draws, reassembling depth and stencil and comparing exact or stationary-velocity outputs after queue retirement.
 #include "transfer12.h"
 #include "depth_planes.h"
 #include "velocity.h"

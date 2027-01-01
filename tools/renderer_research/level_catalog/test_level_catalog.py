@@ -1,3 +1,4 @@
+# Tests LEVELCAT log parsing against synthetic level sources in native and R4 modes, covering source hashes, buffer and window bounds, ready markers, malformed chunks, and CLI reports.
 import contextlib
 import io
 import json

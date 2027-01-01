@@ -1,3 +1,4 @@
+# Tests LEVELINV inventory parsing and pair comparison on synthetic R4DRAW/R4CAST logs, covering identity hashes, buffer exactness, fallback movement, malformed records, and CLI exit codes.
 import json
 from pathlib import Path
 import subprocess

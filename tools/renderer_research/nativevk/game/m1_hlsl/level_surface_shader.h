@@ -1,3 +1,4 @@
+// Embeds the forward, sky, and deferred level-surface HLSL and mirrors its gloss modes and constant-byte layouts in C++, with assertions tying shader inputs to the R4 surface contract.
 #pragma once
 
 #include <cstddef>

@@ -1,3 +1,4 @@
+# Tests R4 and Vulkan scoring with repeat, caster, G-buffer, local-light, and tonemap gates on synthetic runs, including bias, missing inputs, control switches, and grading refusals.
 # Author: Claude Sonnet 5.6 (claude-sonnet-5-6, Claude Code)
 import contextlib
 import io

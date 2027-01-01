@@ -1,3 +1,4 @@
+# Tests candidate freezing from R4 issue, bounds, and matrix records, checking duplicate leaves, geometry independence, camera consistency, packed geometry, and malformed-input rejection.
 import unittest
 
 import candidates

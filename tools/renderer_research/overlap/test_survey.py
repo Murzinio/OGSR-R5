@@ -1,3 +1,4 @@
+# Tests survey range calculation over slot models, counting eligible and visible runs and rejecting shortened, shifted, reversed, duplicated, or malformed rows.
 import unittest
 from survey import ranges
 

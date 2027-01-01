@@ -1,3 +1,4 @@
+// Clears the local-shadow depth array, records each volume's casters into its own layer with the requested opaque cull mode, and leaves the array read-only for light accumulation.
 #include "local_shadows.h"
 
 #include "local_shadow_array.h"

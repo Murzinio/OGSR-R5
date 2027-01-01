@@ -1,3 +1,4 @@
+# Tests R4 and Vulkan scoring gates on synthetic frame-250 runs, covering control switches, wind repeats, planted faults, class limits, nonfinite data, and input refusals.
 # Author: Claude Sonnet 5.6 (claude-sonnet-5-6, Claude Code)
 import contextlib
 import io

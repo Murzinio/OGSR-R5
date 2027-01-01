@@ -1,3 +1,4 @@
+# Tests pair overlap analysis on the example fixture, checking duplicate and fallback counts, pair boundaries, input validation, pair reuse, and duplicate-key CLI rejection.
 import copy
 import json
 from pathlib import Path

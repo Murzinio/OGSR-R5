@@ -1,3 +1,4 @@
+# Tests planted-tree wind evaluation on synthetic still, wind, and sunless frames, covering equal-frame acceptance, near and far mutations, and largest-square detection limits.
 # Author: Claude Sonnet 5.6 (claude-sonnet-5-6, Claude Code)
 import unittest
 

@@ -1,3 +1,4 @@
+# Tests FROZEN11 archive and R4FREEZE log validation for base, main-only, light, lens, linked-lens, and pip-range captures, including malformed inputs, fallback ordinals, and CLI checks.
 import hashlib
 import json
 from pathlib import Path

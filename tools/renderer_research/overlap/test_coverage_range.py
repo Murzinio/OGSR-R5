@@ -1,3 +1,4 @@
+# Tests coverage-range log checking for matching reference messages and omission faults, rejecting duplicated, edited, inconsistent, or incomplete diagnostics.
 import unittest
 
 from coverage_range import check

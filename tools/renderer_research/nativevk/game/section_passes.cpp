@@ -1,3 +1,4 @@
+// Lazily creates and records the frame slot's grass, equipment, emissive, and wallmark section passes into the caller's borrowed attachments, returning each pass's issued draw count.
 #include "section_passes.h"
 
 #include "emissive.h"

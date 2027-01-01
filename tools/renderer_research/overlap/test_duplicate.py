@@ -1,3 +1,4 @@
+# Tests duplicate and probe evidence in live, skip, probe, and split modes, checking control ordering, comparisons, malformed inputs, and CLI validation.
 import json
 from pathlib import Path
 import subprocess

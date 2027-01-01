@@ -1,3 +1,4 @@
+# Tests R4TWIN attachment fallback matching, checking twin counts, record mutations, fallback ledgers, and CLI validation.
 import json
 from pathlib import Path
 import subprocess

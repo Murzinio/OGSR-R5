@@ -1,3 +1,4 @@
+// Hosts the Vulkan yard presentation loop with a Win32 window, frame capture, resize and activation checks, optional benchmark timing, and validation-message accounting.
 #include "vkwsi.h"
 #include "vkwsi_context.h"
 #include "draw.h"

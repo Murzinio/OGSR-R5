@@ -1,3 +1,4 @@
+# Tests R4DRAW conversion for full captures, checking consumers, segments, malformed blocks, and fresh-directory CLI behavior.
 import json
 from pathlib import Path
 import subprocess

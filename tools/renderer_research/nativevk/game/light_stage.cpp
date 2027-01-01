@@ -1,3 +1,4 @@
+// Records one frame slot's sun shadows, local shadows, and light accumulation, preserving R4's sun-emissive-local order when emissive draws are supplied and returning the accumulated image for reading.
 // Author: Claude Sonnet 5.6 (claude-sonnet-5-6, Claude Code).
 #include "light_stage.h"
 

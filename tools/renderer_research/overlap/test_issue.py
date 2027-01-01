@@ -1,3 +1,4 @@
+# Tests R4ISSUE ledger construction and analysis in legacy, ordered, and main-only modes, checking view and cascade sets, counts, digests, matrix history, and CLI output.
 import json
 from pathlib import Path
 import subprocess

@@ -1,3 +1,4 @@
+// Converts frozen D3D11 draw, raster, depth-stencil, viewport, and sampler state to Vulkan, rejecting unsupported values and preserving the D3D11 Y flip.
 #pragma once
 #include "../frozen/format.h"
 #include <cmath>

@@ -1,3 +1,4 @@
+# Tests level-probe validation on synthetic levels, including two-cycle agreement, graph digests, hierarchy and portal checks, malformed inputs, and preservation of existing reports.
 import contextlib
 import io
 import json

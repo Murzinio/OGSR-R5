@@ -1,3 +1,4 @@
+// Implements owned or borrowed Vulkan render targets, full-layout transitions, dynamic-rendering graphics pipeline creation, and the D3D-style negative-height viewport used by the game passes.
 // Author: Claude Sonnet 5.6 (claude-sonnet-5-6, Claude Code).
 #include "gpu_pass.h"
 

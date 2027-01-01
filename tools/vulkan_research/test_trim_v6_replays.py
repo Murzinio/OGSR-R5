@@ -1,3 +1,4 @@
+# Tests replay trimming after the last scored frame, including final-wait shortening, frame-count updates, backup creation, and refusal to lengthen or trim before the last input.
 """Author: Claude Sonnet 5.6 (claude-sonnet-5-6, Claude Code), Vulkan N7 worker D"""
 import json
 import tempfile

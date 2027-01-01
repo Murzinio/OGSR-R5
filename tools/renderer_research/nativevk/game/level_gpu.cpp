@@ -1,3 +1,4 @@
+// Uploads both validated level geometry sets into device-local Vulkan buffers, waits for queue completion, and retains the checked layout and resident generation until the owner retires GPU use.
 // Author: Claude Sonnet 5.6 (claude-sonnet-5-6, Claude Code).
 #include "level_gpu.h"
 

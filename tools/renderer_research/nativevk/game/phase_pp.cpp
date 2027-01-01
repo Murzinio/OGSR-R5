@@ -1,3 +1,4 @@
+// Records R4's final postprocess draw with engine-computed UVs, tint, grey, noise, double-vision, and brightness controls over the bound scene and noise images.
 // Author: Claude Sonnet 5.6 (claude-sonnet-5-6, Claude Code), worker D.
 #include "phase_pp.h"
 

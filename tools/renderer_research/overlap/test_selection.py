@@ -1,3 +1,4 @@
+# Tests selection reconstruction and verification in legacy and ordered modes, detecting omissions, reordering, stale history, view-specific projection changes, and invalid CLI inputs.
 import copy
 import json
 from pathlib import Path

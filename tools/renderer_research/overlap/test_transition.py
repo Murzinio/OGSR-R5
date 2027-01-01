@@ -1,3 +1,4 @@
+# Tests R4LENSTRACE lens transition sequences, validating path and scissor transitions and rejecting missing, duplicated, out-of-range, or nonfinite rows.
 import json
 from pathlib import Path
 import subprocess

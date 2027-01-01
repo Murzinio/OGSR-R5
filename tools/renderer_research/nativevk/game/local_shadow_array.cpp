@@ -1,3 +1,4 @@
+// Owns a layered D24S8 depth image and its per-layer views for local shadows, releasing them after GPU retirement and recording array-wide barriers between depth attachment and sampled use.
 // Author: Claude Sonnet 5.6 (claude-sonnet-5-6, Claude Code).
 #include "local_shadow_array.h"
 

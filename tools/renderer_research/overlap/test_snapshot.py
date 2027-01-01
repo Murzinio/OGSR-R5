@@ -1,3 +1,4 @@
+# Tests R4SNAP draw and matrix summaries, geometry identity across passes and views, shadow namespaces, block ordering, corruption rejection, and CLI output.
 import json
 from pathlib import Path
 import subprocess

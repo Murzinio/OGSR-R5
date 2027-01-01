@@ -1,3 +1,4 @@
+# Tests R4ATTACH profile parsing in legacy and ordered modes, including fixture reuse, record ordering and truncation rejection, digest output, and CLI validation.
 import json
 from pathlib import Path
 import subprocess
