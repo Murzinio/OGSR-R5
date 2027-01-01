@@ -12,12 +12,13 @@ namespace r5_gpu_scene
 enum Item : unsigned
 {
     kStencilClear = 1u << 0, // shadow maps: depth and stencil cleared together
+    kForwardSwap = 1u << 1, // forward drawing: gamma conversions without the two full-screen copies
 };
-inline constexpr unsigned kItemCount = 1;
+inline constexpr unsigned kItemCount = 2;
 inline constexpr unsigned kAll = (1u << kItemCount) - 1u;
 
 // The off switch of each item, in bit order.
-inline constexpr const char* kOffSwitches[kItemCount] = {"-r5_no_stencil_clear"};
+inline constexpr const char* kOffSwitches[kItemCount] = {"-r5_no_stencil_clear", "-r5_no_forward_swap"};
 inline constexpr const char* kCycleSwitch = "-r5_gpu_scene_cycle";
 
 // Frames of one block of the cycle.

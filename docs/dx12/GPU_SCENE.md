@@ -7,5 +7,6 @@ Changes to the native DX12 scene passes that cost less GPU time and keep the pic
 | Item | Off switch | What is different |
 |---|---|---|
 | Shadow maps: one clear | `-r5_no_stencil_clear` | Sun and lamp maps are D24S8. Depth and stencil are cleared together; nothing reads the stencil. |
+| Forward drawing without copies | `-r5_no_forward_swap` | Forward draws, particles and glass blend in gamma space. The encoded scene is drawn into an image beside the scene and stays there for those draws, and the way back writes only the pixels they changed. Before, each way began with a copy of the whole scene. |
 
 `-r5_gpu_scene_cycle` measures all items in one session: blocks of 128 frames, each item off, on, on, off on its own while the others stay on. The block of a frame is `(frame / 128) % (4 * items)`, with `frame` the frame column of the timer CSV. Leave the first frames of each block out of an analysis.
