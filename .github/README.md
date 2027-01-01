@@ -17,7 +17,7 @@ R5 is an unofficial OGSR Engine fork for S.T.A.L.K.E.R.: Shadow of Chernobyl. It
 | **Download** | [31 December 2026](https://github.com/Murzinio/OGSR-R5/releases/tag/r5-dx12-20261231) | [31 December 2026](https://github.com/Murzinio/OGSR-R5/releases/tag/r5-vulkan-20261231) |
 | **Code** | [dx12-n7-interactive](https://github.com/Murzinio/OGSR-R5/tree/dx12-n7-interactive) | [vulkan-native](https://github.com/Murzinio/OGSR-R5/tree/vulkan-native) |
 
-Both cover **Cordon only** and don’t draw OGSR’s own 3D scopes yet. Speeds are from one test PC (RTX 3090), measured before the move to this repository. The two renderers are separate builds. Combining them and making them faster come next, and the order is open.
+Both cover **Cordon only** and don’t draw OGSR’s own 3D scopes yet. Speeds are from one test PC (RTX 3090), measured before the move to this repository. The two renderers are separate builds. Next comes a full test, then [combining them](../docs/COMBINE_PLAN.md), then making both faster.
 
 [Full status, limits and test gaps](https://murzinio.github.io/OGSR-R5/) · [Documentation](../docs/INDEX.md) · [Roadmap](../docs/ROADMAP.md)
 

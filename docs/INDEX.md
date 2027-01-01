@@ -7,7 +7,7 @@ AI-Model: mistral-5-0-flash
 
 | I want to | Read |
 | --- | --- |
-| Check renderer status and owner-approval gates | [Dashboard](https://murzinio.github.io/OGSR-R5/) · [Roadmap](ROADMAP.md) · [Dashboard data](dashboard/progress.json) |
+| Check renderer status and owner-approval gates | [Dashboard](https://murzinio.github.io/OGSR-R5/) · [Roadmap](ROADMAP.md) · [Plan for combining the renderers](COMBINE_PLAN.md) · [Dashboard data](dashboard/progress.json) |
 | Understand the engine and trace code | [Architecture](ARCHITECTURE.md) · [Code map](CODE-MAP.md) · [Code index](CODE-INDEX.csv) · [Differences from OGSR](DIFFERENCES_FROM_OGSR.md) |
 | Build, run controls or diagnose graphics | [Build](BUILD.md) · [Test](TEST.md) · [Tool catalog](TOOLS.md) · [Graphics diagnostics](guides/GRAPHICS_TOOLS.md) |
 | Find project instructions and license terms | [Project guide](../CLAUDE.md) · [Agent instructions](../AGENTS.md) · [Rules](RULES.md) · [License](../LICENSE.md) |
