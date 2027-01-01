@@ -21,6 +21,7 @@ namespace
 {
 uint32_t g_failures = 0;
 
+// Prints FAIL and increments the global failure count when a condition is false.
 void expect(bool ok, const char* what)
 {
     if (!ok)
@@ -30,6 +31,7 @@ void expect(bool ok, const char* what)
     }
 }
 
+// Builds a valid 4x4 single-level RGBA8 image named textures\detail\detail_n with hash 0x1234 and 64 bytes.
 vk_game::DeferredModelImage baseImage()
 {
     vk_game::DeferredModelImage image{};
@@ -45,6 +47,7 @@ vk_game::DeferredModelImage baseImage()
     return image;
 }
 
+// Builds a valid mode-specific binding with unit hemisphere weights, geometry hash/count, unused images, and PN projection words when required.
 vk_game::DeferredModelBinding baseBinding(uint32_t mode)
 {
     vk_game::DeferredModelBinding binding{};
@@ -78,6 +81,7 @@ vk_game::DeferredModelBinding baseBinding(uint32_t mode)
     return binding;
 }
 
+// Builds a vertex with UV (0.25,0.75), +X tangent, and +Y binormal.
 level_model_surface::Vertex baseVertex()
 {
     level_model_surface::Vertex vertex{};
@@ -92,6 +96,7 @@ level_model_surface::Vertex baseVertex()
     return vertex;
 }
 
+// Returns the frozen stage count for a numeric model mode, including zero for unknown modes.
 uint32_t stages(uint32_t mode)
 {
     return level_model_surface::stageCount(static_cast<level_model_surface::Mode>(mode));
@@ -104,19 +109,23 @@ namespace gamevk
 {
 namespace
 {
+// Exposes the included translation unit's internal bindingScalarsValid helper to this test.
 bool testBindingScalars(const vk_game::DeferredModelBinding& binding, bool hands, uint64_t rows)
 {
     return bindingScalarsValid(binding, hands, rows);
 }
+// Exposes the internal imageShapeValid helper for synthetic shape and differential checks.
 bool testImageShape(const vk_game::DeferredModelImage& image)
 {
     return imageShapeValid(image);
 }
+// Exposes the internal tightChain helper for mip-span, size, and overflow checks.
 bool testTightChain(level_texture::Format format, uint32_t width, uint32_t height,
     uint32_t levels, uint64_t& total, MipSpan* spans)
 {
     return tightChain(format, width, height, levels, total, spans);
 }
+// Exposes the internal replicaBytesValid helper for finite vertex and hash-drift checks.
 bool testReplicaBytes(const level_model_surface::Vertex* vertices, uint32_t count, uint64_t hash)
 {
     return replicaBytesValid(vertices, count, hash);
@@ -129,6 +138,7 @@ using gamevk::testImageShape;
 using gamevk::testReplicaBytes;
 using gamevk::testTightChain;
 
+// Runs scalar, mode, image, mip-chain, replica, alias, and frozen differential checks and returns 0 only when the failure count is zero.
 int main()
 {
     // ---- Sentinel and stage counts the residency relies on. ----

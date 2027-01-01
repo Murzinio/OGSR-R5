@@ -16,12 +16,14 @@
 
 namespace
 {
+// Throws std::runtime_error with the supplied message whenever a test condition is false.
 void require(bool condition, const char* message)
 {
     if (!condition)
         throw std::runtime_error(message);
 }
 
+// Requires 1440p/720p/1080p layout metrics to scale exactly and rejects zero or undersized extents.
 void testLayoutAndScaling()
 {
     const auto m1440 = gamevk::testlabel::computeLayoutMetrics({2560, 1440});
@@ -48,6 +50,7 @@ void testLayoutAndScaling()
     require(!gamevk::testlabel::computeLayoutMetrics({120, 40}).fits, "120x40 must not fit");
 }
 
+// Requires empty/invalid names to use the N6 fallback, preserves allowed punctuation, caps length, and handles an unset environment.
 void testSanitizationAndFallback()
 {
     require(gamevk::testlabel::sanitizeTestName("") == "N6 vulkan-native", "empty name fallback");
@@ -60,6 +63,7 @@ void testSanitizationAndFallback()
     require(gamevk::testlabel::testName() == "N6 vulkan-native", "direct-run fallback when env unset");
 }
 
+// Requires antialiased GDI ink, exact cache text/geometry, bounded one-pixel runs, and both intermediate and full-white coverage batches.
 void testAntialiasAndBatches()
 {
     const auto ink = gamevk::testlabel::rasterizeTextGdi(L"R5 Vulkan / N6 vulkan-native", 36);
@@ -106,6 +110,7 @@ void testAntialiasAndBatches()
     require(sawFullWhite && sawIntermediate, "must contain both full-white and antialiased intermediate batches");
 }
 
+// Requires narrow caches to truncate safely, 64-pixel width to skip, and extent-keyed cache reuse/update.
 void testWidthBoundingAndCache()
 {
     const auto narrow = gamevk::testlabel::buildCacheForTestName({320, 1440}, "very-long-test-name-0123456789");
@@ -127,6 +132,7 @@ void testWidthBoundingAndCache()
         "720p cached backing matches scaled geometry");
 }
 
+// Requires a missing font to throw std::runtime_error rather than fall back to other pixels.
 void testMissingFontFailsExplicitly()
 {
     bool threw = false;
@@ -142,6 +148,7 @@ void testMissingFontFailsExplicitly()
 }
 } // namespace
 
+// Runs all five CPU label test groups and prints a success line only after they return.
 int main()
 {
     testLayoutAndScaling();

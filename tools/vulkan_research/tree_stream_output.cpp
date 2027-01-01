@@ -48,10 +48,12 @@ static_assert(kTreeVertexBytes + kInstanceBytes == kRecordBytes);
 static_assert(std::numeric_limits<float>::is_iec559 && sizeof(float) == 4u);
 static_assert(std::endian::native == std::endian::little);
 
+// Throws std::runtime_error with the supplied message and never returns.
 [[noreturn]] void fail(const std::string& message) {
     throw std::runtime_error(message);
 }
 
+// Converts a failed HRESULT into an exception naming the operation and hexadecimal error code.
 void check(HRESULT hr, const char* operation) {
     if (FAILED(hr)) {
         std::ostringstream message;
@@ -62,6 +64,7 @@ void check(HRESULT hr, const char* operation) {
     }
 }
 
+// Throws an exception naming the operation and the current Win32 error code.
 [[noreturn]] void failWin32(const char* operation) {
     const DWORD error = GetLastError();
     std::ostringstream message;
@@ -69,6 +72,7 @@ void check(HRESULT hr, const char* operation) {
     fail(message.str());
 }
 
+// Reads an entire binary file with open/size/read checks and rejects sizes exceeding stream or size_t limits.
 std::vector<std::byte> readFile(const wchar_t* path, const char* label) {
     std::ifstream stream(path, std::ios::binary | std::ios::ate);
     if (!stream) {
@@ -99,8 +103,10 @@ std::vector<std::byte> readFile(const wchar_t* path, const char* label) {
     return data;
 }
 
+// Owns an exclusively created output file, writes all bytes, and deletes partial output on failure.
 class NewFile {
 public:
+    // Creates the path with CREATE_NEW, writes in DWORD-sized chunks, closes the handle, and cleans up partial files on exceptions.
     NewFile(const wchar_t* path, const std::byte* data, std::size_t size) {
         handle_ = CreateFileW(path, GENERIC_WRITE, 0, nullptr, CREATE_NEW,
                               FILE_ATTRIBUTE_NORMAL, nullptr);
@@ -140,6 +146,7 @@ public:
     NewFile(const NewFile&) = delete;
     NewFile& operator=(const NewFile&) = delete;
 
+    // Closes any handle still open when the writer is destroyed.
     ~NewFile() {
         if (handle_ != INVALID_HANDLE_VALUE) {
             CloseHandle(handle_);
@@ -150,6 +157,7 @@ private:
     HANDLE handle_ = INVALID_HANDLE_VALUE;
 };
 
+// Creates an immutable D3D11 buffer with the requested byte width, bind flags, and initial data.
 ComPtr<ID3D11Buffer> createImmutableBuffer(ID3D11Device* device,
                                            UINT byteWidth,
                                            UINT bindFlags,
@@ -168,6 +176,7 @@ ComPtr<ID3D11Buffer> createImmutableBuffer(ID3D11Device* device,
     return buffer;
 }
 
+// Uploads all sixteen row-major VP floats without transposition through UpdateSubresource.
 void updateVp(ID3D11DeviceContext* context,
               ID3D11Buffer* constants,
               const std::array<float, 16>& vp) {
@@ -176,6 +185,7 @@ void updateVp(ID3D11DeviceContext* context,
     context->UpdateSubresource(constants, 0, nullptr, vp.data(), 0, 0);
 }
 
+// Polls until query data is ready, then requires written and storage-needed primitive counts to equal expected.
 D3D11_QUERY_DATA_SO_STATISTICS finishStatsQuery(
     ID3D11DeviceContext* context,
     ID3D11Query* query,
@@ -205,6 +215,7 @@ D3D11_QUERY_DATA_SO_STATISTICS finishStatsQuery(
     return statistics;
 }
 
+// Rejects any non-finite float in a counted little-endian output region and reports its index.
 void verifyFinite(const std::byte* data,
                   std::uint64_t count,
                   const char* label) {
@@ -221,6 +232,7 @@ void verifyFinite(const std::byte* data,
     }
 }
 
+// Validates 64-byte-header/96-byte-record inputs, renders identity and supplied-VP stream outputs, and writes finite paired results.
 int run(int argc, wchar_t** argv) {
     if (argc != 4) {
         fail("usage: tree_stream_output.exe <original VSTree.dxbc> <input.bin> "
@@ -432,6 +444,7 @@ int run(int argc, wchar_t** argv) {
 
 } // namespace
 
+// Returns run's status or prints the exception and returns 1.
 int wmain(int argc, wchar_t** argv) {
     try {
         return run(argc, argv);
