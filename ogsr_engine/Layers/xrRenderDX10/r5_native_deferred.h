@@ -1676,6 +1676,16 @@ private:
         return S_OK;
     }
 
+    // N9 candidate 9 (Claude Sonnet 5.6): the variant of the lamp loop. All switches need -r5_diag.
+    // -r5_lamp_early_off compiles the loop without the early range test.
+    static std::string lampDefines()
+    {
+        std::string out;
+        if (!r5_diag_gate::has("-r5_lamp_early_off"))
+            out += "#define N7_LAMP_EARLY 1\n";
+        return out;
+    }
+
     // Compiles each entry with strict checks and level-three optimization.
     // The source prepends the shared G-buffer declarations and constants to
     // the deferred shader source, with an optional native-only self-lit define.
@@ -1690,7 +1700,7 @@ private:
             // Self-lit term is native-only: hybrid keeps its M1 output.
             const std::string source =
                 std::string(r5_audit::nativeOnlyRequested() ? "#define N7_SELF_LIT 1\n" : "") +
-                level_gbuffer::source + "\n" +
+                lampDefines() + level_gbuffer::source + "\n" +
                 level_deferred::source;
             constexpr UINT flags = D3DCOMPILE_ENABLE_STRICTNESS |
                 D3DCOMPILE_OPTIMIZATION_LEVEL3;
@@ -2552,18 +2562,25 @@ private:
                 upload.constants_->Unmap(0, &wroteNone);
                 return E_INVALIDARG;
             }
+            // -r5_zero_lamps: the loop over lamps gets no rows. Uploads, shadow draws, cones and the
+            // sun stay, so the GPU time saved is the upper limit for culling lamps from the loop.
+            static const bool zeroLamps = r5_diag_gate::has("-r5_zero_lamps");
             const std::uint32_t rowCount = constants.count;
             for (std::uint32_t k = batches.count; k-- > 1;)
             {
                 level_deferred::Constants batch = constants;
                 batch.count = (k + 1 == batches.count ? rowCount : batches.end[k]) - batches.first(k);
                 batch.sunActive = 0u; // the sun is added once, by the first batch
+                if (zeroLamps)
+                    batch.count = 0u;
                 BYTE* at = static_cast<BYTE*>(cpu) + kBatchConstantsOff + (k - 1) * 512;
                 std::memset(at, 0, 512);
                 std::memcpy(at, &batch, sizeof(batch));
             }
             if (batches.count > 1)
                 constants.count = batches.end[0];
+            if (zeroLamps)
+                constants.count = 0u;
             std::memcpy(cpu, &constants, sizeof(constants));
             BYTE* constantsCpu = static_cast<BYTE*>(cpu);
             std::memset(constantsCpu + sizeof(constants), 0,

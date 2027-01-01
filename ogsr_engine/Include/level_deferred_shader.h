@@ -745,7 +745,9 @@ float4 PSAccum(float4 svPos : SV_Position) : SV_Target0
         uint kind = lightWords.Load(base + 48u);
         bool isPoint = (kind == 1u);
         float3 pref = isPoint ? P : (P + N * 0.015f);
+#ifndef N7_LAMP_EARLY
         float3 V = N7SafeNorm(-pref);
+#endif
         float3 L2P = pref - lightPos;
         float rsqrTrue = dot(L2P, L2P);
         if (rsqrTrue < 1e-12f)
@@ -754,6 +756,13 @@ float4 PSAccum(float4 svPos : SV_Position) : SV_Target0
         }
         float rsqr = max(rsqrTrue, 0.1f);
         float att = saturate(1.0f - rsqr * invRange2);
+#ifdef N7_LAMP_EARLY
+        // N9 candidate 9: leave before pow (pow of 0 is 0 and left here anyway).
+        if (att <= 0.0f)
+        {
+            continue;
+        }
+#endif
         att = pow(max(att, 0.0f), 2.2f);
         if (att <= 0.0f)
         {
@@ -774,6 +783,10 @@ float4 PSAccum(float4 svPos : SV_Position) : SV_Target0
         {
             continue;
         }
+#ifdef N7_LAMP_EARLY
+        // The view vector and its square root only for a lamp that reaches the pixel.
+        float3 V = N7SafeNorm(-pref);
+#endif
         float4 ag = albGloss;
         float3 Nl = N;
         if (abs(material - 0.15f) <= 0.05f)

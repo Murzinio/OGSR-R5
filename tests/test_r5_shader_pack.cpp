@@ -278,8 +278,8 @@ TEST(R5ShaderPack, TheReleaseSwitchesPickBuiltInText)
     CHECK(!builtIn(shafts, "level_post_shafts_shader.h", "PSMain", "ps_5_0"));
 
     // DeferredPass::compile, native-only.
-    CHECK(builtIn(engineText("#define N7_SELF_LIT 1\n" + std::string(level_gbuffer::source) + "\n" + level_deferred::source),
-        "r5_deferred", "PSAccum", "ps_5_0"));
+    CHECK(builtIn(engineText("#define N7_SELF_LIT 1\n#define N7_LAMP_EARLY 1\n" + std::string(level_gbuffer::source) + "\n" +
+        level_deferred::source), "r5_deferred", "PSAccum", "ps_5_0"));
 }
 
 // Check that the pack tool and engine use the same source encoding and compile settings.
