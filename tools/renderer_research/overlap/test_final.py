@@ -10,6 +10,7 @@ import twin
 from test_twin import fixture
 
 
+# Final-frame fixture log in the given mode, with the diff record.
 def sample(mode='ordered'):
     base, rows = fixture()
     if mode == 'legacy':
@@ -17,6 +18,7 @@ def sample(mode='ordered'):
     return base + '\n'.join(rows) + '\nR4FINAL diff 42 2560 1440 28 1 0 0 0\n'
 
 
+# R4BANK line computed from the log's draw rows.
 def bank(log):
     draws = [line.split()[2:] for line in log.splitlines() if line.startswith('R4SNAP draw ')]
     indices = [3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]
@@ -24,7 +26,9 @@ def bank(log):
     return f'R4BANK {len(draws)} 1 5 {naive}'
 
 
+# Final-frame parity tests.
 class FinalTests(unittest.TestCase):
+    # Legacy, ordered and compact modes all validate.
     def test_valid_modes(self):
         for mode in ('legacy', 'ordered', 'compact'):
             log = sample(mode)
@@ -36,6 +40,7 @@ class FinalTests(unittest.TestCase):
             self.assertEqual(len(result['twins']), 14)
         self.assertEqual(twin.analyze(sample('legacy').splitlines(), 'legacy')['mode'], 'legacy')
 
+    # Missing/duplicated/error/extra/wrong-frame diff records are rejected.
     def test_final_rejections(self):
         log = sample()
         original = 'R4FINAL diff 42 2560 1440 28 1 0 0 0'
@@ -54,6 +59,7 @@ class FinalTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             final.analyze(log.splitlines(), 'legacy')
 
+    # Bank mutations (extra fields, count+1, wrong sets) are rejected.
     def test_bank_rejections(self):
         log = sample()
         good = bank(log)
@@ -71,6 +77,7 @@ class FinalTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 final.analyze((sample(mode) + good).splitlines(), mode)
 
+    # Rebind normal/stress applies or skips the counted draws per mode.
     def test_rebind(self):
         log = sample()
         count = int(bank(log).split()[1])
@@ -105,6 +112,7 @@ class FinalTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             final.analyze(sample().splitlines(), 'ordered', 'invalid')
 
+    # CLI validates a compact log with its bank line.
     def test_cli(self):
         with tempfile.TemporaryDirectory() as temp:
             path = Path(temp) / 'log'

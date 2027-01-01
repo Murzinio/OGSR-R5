@@ -5,21 +5,25 @@ import json
 import sys
 
 
+# Requires value to be a dict with exactly the expected fields.
 def _fields(value, expected, where):
     if not isinstance(value, dict) or set(value) != set(expected):
         raise ValueError(f"{where}: expected exactly {', '.join(expected)}")
 
 
+# Requires a nonnegative int (bools excluded).
 def _id(value, where):
     if type(value) is not int or value < 0:
         raise ValueError(f"{where}: expected a nonnegative integer")
 
 
+# Requires a nonblank string.
 def _name(value, where):
     if not isinstance(value, str) or not value.strip():
         raise ValueError(f"{where}: expected a nonempty string")
 
 
+# Validates one view record: ids and its record list.
 def _view(value, where):
     _fields(value, ('view_id', 'expected_submitted', 'records'), where)
     _id(value['view_id'], where + '.view_id')
@@ -93,6 +97,7 @@ def analyze(data):
             side: dict(sorted(counts.items())) for side, counts in total_fallback.items()}}}
 
 
+# object_pairs_hook: builds a dict, rejecting duplicate JSON keys.
 def _unique_object(pairs):
     result = {}
     for key, value in pairs:
@@ -102,6 +107,7 @@ def _unique_object(pairs):
     return result
 
 
+# CLI: analyses one synthetic JSON input and prints the report.
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('input', help='synthetic JSON input file')

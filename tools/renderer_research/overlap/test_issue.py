@@ -10,6 +10,7 @@ import snapshot
 from test_snapshot import fixture
 
 
+# Issue fixture derived from the base fixture's lines.
 def issue_fixture(mode='legacy', main_only=False):
     out = []
     expected = None
@@ -37,7 +38,9 @@ def issue_fixture(mode='legacy', main_only=False):
     return first
 
 
+# Issue ledger tests.
 class IssueTests(unittest.TestCase):
+    # Both modes: 2 issues, 2 fallbacks in the first view.
     def test_modes_counts_and_digests(self):
         for mode in ('legacy', 'ordered'):
             result = issue.analyze(issue_fixture(mode).splitlines(), mode)
@@ -48,6 +51,7 @@ class IssueTests(unittest.TestCase):
             self.assertEqual(len(result['scopes'][4]['order_sha256']), 64)
             self.assertIsNone(result['scopes'][4]['history_sha256'])
 
+    # Main-only mode requires the exact view and cascade set.
     def test_main_only_requires_exact_view_and_cascade_set(self):
         full = issue_fixture('ordered')
         preview = full[:full.index('* R4DRAW scope pip')] + full[full.index('* R4DRAW scope main'):]
@@ -61,6 +65,7 @@ class IssueTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 issue.analyze(text.splitlines(), 'ordered', main_only=flag)
 
+    # Deleted/duplicated/edited issue and matrix lines raise.
     def test_rejections(self):
         good = issue_fixture()
         record = next(line for line in good.splitlines() if line.startswith('R4ISSUE'))
@@ -78,6 +83,8 @@ class IssueTests(unittest.TestCase):
             with self.subTest(bad=bad[:100]), self.assertRaises(ValueError):
                 issue.analyze(bad.splitlines(), 'legacy')
 
+    # Changing Wold 3f800000 to 40000000 changes digests; R4ATTACH lines
+    # are ignored by the ledger.
     def test_digests_and_ignored_attachment(self):
         good = issue_fixture()
         base = issue.analyze(good.splitlines(), 'legacy')
@@ -88,6 +95,7 @@ class IssueTests(unittest.TestCase):
         self.assertNotEqual(base['views'][0]['history_sha256'], changed['views'][0]['history_sha256'])
         self.assertEqual(base, issue.analyze(good.replace('R4ISSUE legacy', 'R4ATTACH arbitrary\nR4ISSUE legacy', 1).splitlines(), 'legacy'))
 
+    # CLI builds the ledger in legacy mode.
     def test_cli(self):
         with tempfile.TemporaryDirectory() as temp:
             path = Path(temp) / 'log'

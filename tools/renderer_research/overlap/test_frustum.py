@@ -8,6 +8,7 @@ IDENTITY = [1.0, 0.0, 0.0, 0.0,
             0.0, 0.0, 0.0, 1.0]
 
 
+# Identity matrix translated by (tx, ty, tz) in elements 12-14.
 def translation(tx, ty, tz):
     matrix = list(IDENTITY)
     matrix[12] = float(tx)
@@ -25,13 +26,16 @@ def perspective_fov_lh(znear=1.0, zfar=2.0):
             0.0, 0.0, -q * znear, 0.0]
 
 
+# Frustum visibility tests (identity and perspective cameras).
 class FrustumTests(unittest.TestCase):
+    # Boxes inside (incl. the full clip box) are visible.
     def test_identity_inside(self):
         self.assertTrue(frustum.visible([-0.5, -0.5, 0.25, 0.5, 0.5, 0.75],
                                         IDENTITY, IDENTITY))
         self.assertTrue(frustum.visible([-1.0, -1.0, 0.0, 1.0, 1.0, 1.0],
                                         IDENTITY, IDENTITY))
 
+    # Boxes fully beyond each of the six planes are culled.
     def test_each_plane_culls(self):
         cases = {
             'left': [-3.0, -0.5, 0.25, -2.0, 0.5, 0.75],
@@ -45,6 +49,7 @@ class FrustumTests(unittest.TestCase):
             with self.subTest(plane=name):
                 self.assertFalse(frustum.visible(bounds, IDENTITY, IDENTITY))
 
+    # Boxes straddling each plane (touching 0) stay visible.
     def test_each_plane_straddle_visible(self):
         cases = {
             'left': [-3.0, -0.5, 0.25, 0.0, 0.5, 0.75],
@@ -58,6 +63,7 @@ class FrustumTests(unittest.TestCase):
             with self.subTest(plane=name):
                 self.assertTrue(frustum.visible(bounds, IDENTITY, IDENTITY))
 
+    # Camera at x=10 (view -10) culls the origin box: row-vector pinned.
     def test_translated_camera(self):
         # Row-vector convention: camera at x=10 means view translates by -10
         # via elements 12-14. A column-vector reading would leave the
@@ -68,6 +74,7 @@ class FrustumTests(unittest.TestCase):
         self.assertTrue(frustum.visible([9.5, -0.5, 0.25, 10.5, 0.5, 0.75],
                                         view, IDENTITY))
 
+    # View-then-projection order: 2*-2+5 lands on the right plane.
     def test_view_then_projection_order(self):
         view = list(IDENTITY)
         view[0] = 2.0  # scale x by 2 in view space
@@ -78,6 +85,7 @@ class FrustumTests(unittest.TestCase):
         # Swapped order gives (-2 + 5) * 2 = 6, outside.
         self.assertFalse(frustum.visible(bounds, projection, view))
 
+    # Perspective: depth [1,2] visible, behind-camera culled.
     def test_perspective(self):
         projection = perspective_fov_lh()
         inside = [-0.5, -0.5, 1.5, 0.5, 0.5, 2.0]
@@ -89,6 +97,7 @@ class FrustumTests(unittest.TestCase):
         straddle_near = [-0.5, -0.5, 0.5, 0.5, 0.5, 1.5]
         self.assertTrue(frustum.visible(straddle_near, IDENTITY, projection))
 
+    # Translated perspective camera at z=1 sees world z=2..2.5.
     def test_perspective_with_translated_camera(self):
         projection = perspective_fov_lh()
         view = translation(0.0, 0.0, -1.0)  # camera at z=1
@@ -99,6 +108,7 @@ class FrustumTests(unittest.TestCase):
         self.assertFalse(frustum.visible([-0.5, -0.5, 0.0, 0.5, 0.5, 0.5],
                                          view, projection))
 
+    # Grazing boxes within 1e-4 of each plane stay visible.
     def test_grazing_within_tolerance_visible(self):
         boxes = [
             [1.00005, -0.5, 0.25, 1.0001, 0.5, 0.75],    # right, -5e-05
@@ -109,6 +119,7 @@ class FrustumTests(unittest.TestCase):
             with self.subTest(bounds=bounds):
                 self.assertTrue(frustum.visible(bounds, IDENTITY, IDENTITY))
 
+    # Grazing boxes beyond the tolerance (2e-4/3e-4 out) are culled.
     def test_grazing_beyond_tolerance_culled(self):
         boxes = [
             [1.0002, -0.5, 0.25, 1.0003, 0.5, 0.75],
@@ -119,10 +130,13 @@ class FrustumTests(unittest.TestCase):
             with self.subTest(bounds=bounds):
                 self.assertFalse(frustum.visible(bounds, IDENTITY, IDENTITY))
 
+    # A box enclosing the whole frustum is visible.
     def test_enclosing_box_visible(self):
         self.assertTrue(frustum.visible([-10.0, -10.0, -10.0, 10.0, 10.0, 10.0],
                                         IDENTITY, IDENTITY))
 
+    # Degenerate point/slabs: inside visible, far point culled, slab on
+    # the plane counts as touching.
     def test_degenerate_bounds(self):
         self.assertTrue(frustum.visible([0.5, 0.5, 0.5, 0.5, 0.5, 0.5],
                                         IDENTITY, IDENTITY))
@@ -132,6 +146,7 @@ class FrustumTests(unittest.TestCase):
         self.assertTrue(frustum.visible([1.0, -0.5, 0.25, 1.0, 0.5, 0.75],
                                         IDENTITY, IDENTITY))
 
+    # Short/long/NaN/inf bounds and matrices raise ValueError.
     def test_invalid(self):
         good_bounds = [-0.5, -0.5, 0.25, 0.5, 0.5, 0.75]
         bad_bounds = [
@@ -167,6 +182,7 @@ class FrustumTests(unittest.TestCase):
             with self.subTest(matrix=matrix), self.assertRaises(ValueError):
                 frustum.visible(good_bounds, IDENTITY, matrix)
 
+    # Tuple and int inputs (no lists/floats) are accepted.
     def test_accepts_tuples_and_ints(self):
         bounds = (-1, -1, 0, 1, 1, 1)
         view = tuple(IDENTITY)
@@ -174,6 +190,8 @@ class FrustumTests(unittest.TestCase):
         self.assertTrue(frustum.visible(bounds, view, projection))
         self.assertFalse(frustum.visible((2, 0, 0, 3, 1, 1), view, projection))
 
+    # Double precision: at camera 2^24 the corner stays visible where
+    # float32 would cull it.
     def test_double_precision_computation(self):
         # Corner arithmetic must stay in double precision: with the camera
         # 2**24 out, the world corner below rounds to 16777218.0 in float32

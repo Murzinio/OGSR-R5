@@ -11,6 +11,7 @@ from test_issue import issue_fixture
 from test_transition import row
 
 
+# Linked-lens fixture with freeze/lens/link rows.
 def fixture(record='R4DUP ok 42 100 0 0'):
     return (issue_fixture() + '\n'.join([row(41, 0, 'inactive'), row(42, 1, 'tight'),
             'R4FREEZE ok 42 0 4294967293 0 0 3', record,
@@ -26,16 +27,21 @@ SPLIT = '\n'.join(f'R4PROBE {name} 42 100 0 0' for name in
                   ('live', 'live2', 'vs', 'ps', 'gs', 'live3', 't5', 't6', 't7', 't8', 't9', 'live4'))
 
 
+# Duplicate/probe evidence tests.
 class DuplicateTests(unittest.TestCase):
+    # Runs duplicate.analyze in the given mode (live by default).
     def check(self, text, mode='live'):
         return duplicate.analyze(text.splitlines(), LENS, SOURCE, 2, mode)
 
+    # Live path is 'tight'; skip/probe/split/age modes report their
+    # comparisons.
     def test_modes(self):
         self.assertEqual(self.check(fixture())['path']['path'], 'tight')
         self.assertEqual(self.check(fixture('R4DUP ok 42 0 100 200'), 'skip')['comparisons']['different'], 100)
         self.assertEqual(self.check(fixture(PROBES), 'probe')['comparisons']['ia']['bytes'], 3)
         self.assertTrue(self.check(fixture(SPLIT), 'split')['controls_exact'])
 
+    # Every SPLIT_CONTROLS entry rejects a mismatched probe row.
     def test_split_controls_and_order(self):
         for name in duplicate.SPLIT_CONTROLS:
             with self.subTest(control=name):
@@ -54,10 +60,12 @@ class DuplicateTests(unittest.TestCase):
         self.assertTrue(self.check(fixture(SPLIT.replace('R4PROBE ps 42 100 0 0',
                                                        'R4PROBE ps 42 0 1 1')), 'split')['controls_exact'])
 
+    # Split mode without the vs probe row raises ValueError.
     def test_split_rejects_missing_vs(self):
         with self.assertRaises(ValueError):
             self.check(fixture(SPLIT.replace('R4PROBE vs 42 100 0 0\n', '')), 'split')
 
+    # Mutated frame/count/path values in each mode raise ValueError.
     def test_reject_invalid(self):
         good = fixture()
         for bad, mode in [
@@ -82,6 +90,7 @@ class DuplicateTests(unittest.TestCase):
             with self.subTest(bad=bad[-250:], mode=mode), self.assertRaises(ValueError):
                 self.check(bad, mode)
 
+    # CLI validates the fixture with lens and source files.
     def test_cli(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)

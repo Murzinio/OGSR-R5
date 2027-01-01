@@ -51,6 +51,8 @@ def check(text, api, ordinals, view, skip):
     return coverage
 
 
+# Checks the frozen range draws are 1..8 same-frame draws of one
+# view with dense ordinals.
 def verify(prefix):
     draws = json.loads(Path(f"{prefix}.json").read_text())["draws"]
     view = draws[0]["view"]

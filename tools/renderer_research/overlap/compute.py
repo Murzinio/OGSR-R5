@@ -13,6 +13,7 @@ VIEWS = ('pip', 'main')
 EVIDENCE = Path(__file__).resolve().parents[3] / 'docs/renderer/evidence/2026-12-12-visibility.csv'
 
 
+# SHA-256 hex digest of blob.
 def digest(blob):
     return hashlib.sha256(blob).hexdigest()
 
@@ -45,6 +46,8 @@ def controls():
     return data
 
 
+# Loads the pinned input/geometry/reference files and checks their
+# digests against the evidence record.
 def pinned(directory):
     raw = {key: (directory / file).read_bytes() for key, file in
            [('input', 'input.json'), ('geometry', 'geometry.bin'), ('reference', 'reference.json')]}
@@ -59,6 +62,7 @@ def pinned(directory):
     return data, json.loads(raw['reference'])
 
 
+# Classifies mask rows against the candidates of one frame.
 def classify(data, reference, text):
     rows = data['candidates']
     lines = text.splitlines()
@@ -132,6 +136,7 @@ def swapped(text):
     return classify(data, None, text)
 
 
+# CLI: validates a GPU mask file, or classifies with --indirect.
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('mask', type=Path, nargs='?')

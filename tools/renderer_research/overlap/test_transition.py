@@ -8,13 +8,16 @@ import unittest
 import transition
 
 
+# Formats one R4LENSTRACE row for a path (inactive/unavailable short).
 def row(frame, zoom, path, rect='100 100 900 700', scissor=1):
     if path in ('inactive', 'unavailable'):
         return f'R4LENSTRACE {frame} {zoom} 0 {path} 0 1 0 0 0 0 0 0 0'
     return f'R4LENSTRACE {frame} {zoom} 1 {path} 1 1 1000 800 {rect} {int(scissor)}'
 
 
+# Lens transition sequence tests.
 class TransitionTests(unittest.TestCase):
+    # Formula/tight, tight/tight and disabled/disabled sequences validate.
     def test_sequences(self):
         for paths in (('formula', 'tight'), ('tight', 'tight'), ('disabled', 'disabled')):
             lines = [row(1, 0, 'inactive'), row(2, 1, paths[0], scissor=paths[0] != 'disabled'),
@@ -23,6 +26,7 @@ class TransitionTests(unittest.TestCase):
             self.assertEqual(result['invocations'], 4)
             self.assertEqual(set(result['observed_paths']), {'inactive', *paths})
 
+    # Empty, missing-first/last, duplicated and out-of-rect sequences raise.
     def test_invalid(self):
         good = [row(1, 0, 'inactive'), row(2, 1, 'tight'), row(3, 0, 'inactive')]
         for lines in ([], good[1:], good[:-1], [good[0], good[1], good[1], good[2]],
@@ -33,6 +37,7 @@ class TransitionTests(unittest.TestCase):
             with self.subTest(lines=lines), self.assertRaises(ValueError):
                 transition.analyze(lines)
 
+    # CLI prints transition records for the fixture rows.
     def test_cli(self):
         with tempfile.TemporaryDirectory() as temp:
             log = Path(temp) / 'game.log'

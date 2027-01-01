@@ -10,6 +10,7 @@ import twin
 from test_attachments import fixture as attachment_fixture
 
 
+# Twin fixture: attachment rows with missing/dynamic fallbacks.
 def fixture():
     base = attachment_fixture('ordered').replace('fallback unavailable', 'fallback missing').replace(
         'fallback dynamic_object', 'fallback dynamic')
@@ -25,7 +26,9 @@ def fixture():
     return base, rows
 
 
+# Twin fallback tests.
 class TwinTests(unittest.TestCase):
+    # 14 twins validate; the shadow scope's twin 3 matches.
     def test_valid(self):
         base, rows = fixture()
         result = twin.analyze((base + '\n'.join(rows)).splitlines())
@@ -34,6 +37,7 @@ class TwinTests(unittest.TestCase):
         self.assertEqual(result['twins'][3]['draws'], shadow['submitted'] - 1)
         self.assertEqual(result['mode'], 'ordered')
 
+    # Field mutations (error, frame 43, rt1, wrong sizes/counts) raise.
     def test_invalid_records(self):
         base, rows = fixture()
         first = rows[0]
@@ -57,6 +61,7 @@ class TwinTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 twin.analyze((altered + '\n'.join(rows)).splitlines())
 
+    # CLI validates the fixture.
     def test_cli(self):
         base, rows = fixture()
         with tempfile.TemporaryDirectory() as temp:

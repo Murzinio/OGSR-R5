@@ -14,10 +14,13 @@ import selection
 MOTION = re.compile(r'(?<!\S)R4MOTION(?=\s|$)')
 
 
+# Decodes big-endian binary32 hex words to a float tuple.
 def values(bits):
     return tuple(struct.unpack('!f', bytes.fromhex(x))[0] for x in bits)
 
 
+# Validates motion evidence against exactly four archives; duplicate
+# or mixed markers are rejected.
 def analyze(lines, archives, main_only=False):
     lines = list(lines)
     archives = list(archives)
@@ -95,6 +98,7 @@ def analyze(lines, archives, main_only=False):
             'draws': results, 'history': comparisons}
 
 
+# CLI: validates one motion capture against its base archives.
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('log', type=Path)
