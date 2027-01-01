@@ -113,7 +113,7 @@ void log(const char*) noexcept {}
 
 namespace
 {
-// One compiled engine object: bytecode plus its D3D11 reflection.
+// One compiled shader: bytecode, where and how it was compiled, and the compile time.
 struct Shader
 {
     std::vector<std::uint8_t> code;
@@ -404,7 +404,7 @@ std::string compilerVersion()
     return text;
 }
 
-// Read one engine source file; a missing file fails the build.
+// Reads a whole file; returns an empty string when it cannot be opened.
 std::string readText(const std::filesystem::path& path)
 {
     std::ifstream in(path, std::ios::binary);
@@ -481,7 +481,7 @@ bool sitesCovered(const std::filesystem::path& root)
     return good && found >= sites.size() && found > 0;
 }
 
-// Build the shader pack and write its .bin.
+// Builds the shader pack and manifest, checks site coverage and writes both files.
 int make(const char* file, const char* list, const char* root)
 {
     std::vector<r5_shader_pack::Entry> entries;
@@ -536,7 +536,7 @@ int check(const char* file, const char* root)
 }
 } // namespace
 
-// Dispatch make/check; exit 0 good, 1 difference or failure.
+// Dispatches make, check and pipeline-timing modes; returns zero only on success.
 int main(int argc, char** argv)
 {
     const std::string mode = argc > 1 ? argv[1] : "";

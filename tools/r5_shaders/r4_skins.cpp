@@ -29,7 +29,7 @@ using Microsoft::WRL::ComPtr;
 using Define = std::pair<std::string, std::string>;
 std::map<std::string, std::string> texts; // lower-case path below shaders\, filled before the threads start
 
-// Normalise one include path (backslashes to slashes) for lookup.
+// Lower-cases a path and turns slashes into backslashes for lookup.
 std::string key(std::string path)
 {
     for (char& c : path)
@@ -37,7 +37,7 @@ std::string key(std::string path)
     return path;
 }
 
-// fxc include loader rooted at the process working directory.
+// Serves includes from the loaded shader texts, looking in the r3 directory first and then the shader root.
 struct Include final : ID3DInclude
 {
     HRESULT __stdcall Open(D3D_INCLUDE_TYPE, LPCSTR name, LPCVOID, LPCVOID* data, UINT* bytes) override
@@ -67,7 +67,7 @@ const std::vector<Define> kOptions = {{"USE_MBLUR", "1"}, {"USE_GTAO", "1"}, {"S
 const std::vector<std::string> kDefaults = {"SUN_SHAFTS_QUALITY", "ALLOW_STEEPPARALLAX", "SSLR_ENABLED", "SSFX_FOG",
     "SSFX_BLOOM", "USE_ACES", "SSFX_INTER_GRASS", "SSFX_RAIN_QUALITY"};
 
-// One skinning source: shader file, entry, profile and its deform key.
+// One shader job under one settings set, with its distinct-text, refusal and difference results.
 struct Item
 {
     r4_shader_prepare::Job job;
@@ -78,7 +78,7 @@ struct Item
     bool different{};
 };
 
-// Compare the four skinning pics byte for byte; first difference reported.
+// Compiles one shader for SKIN_NONE and SKIN_0..4 and records whether any bytecode differs from SKIN_NONE.
 void compare(Item& item)
 {
     const std::string& source = texts.at("r3\\" + item.job.file + "." + item.job.ext);
@@ -150,7 +150,8 @@ bool selfTest()
 }
 } // namespace
 
-// Compile the skinning pics on WARP and compare them; --self-test keys only.
+// Checks that SKIN_n leaves every non-vertex shader's bytecode unchanged for the shader folder in argv[1].
+// Runs selfTest() first; exits 0 only for a nonempty comparison set with no differences and at least one successful compilation.
 int main(int argc, char** argv)
 {
     if (argc < 2)

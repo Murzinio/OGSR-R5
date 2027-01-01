@@ -10,7 +10,7 @@
 
 namespace call_scan
 {
-// True for identifier characters (letters and underscore).
+// True for identifier characters (letters, digits and underscore).
 inline bool identifier(char c)
 {
     return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_';
