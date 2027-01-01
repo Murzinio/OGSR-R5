@@ -1,6 +1,6 @@
 {
   "byline": "Written by Claude Opus 5.6 (claude-opus-5-6), Tech Lead",
-  "updated": "2027-01-01 23:50",
+  "updated": "2027-01-01 23:55",
   "title": "R5 DX12 N9: performance",
   "plan": "https://github.com/Murzinio/OGSR-R5/blob/main/docs/R5_PERFORMANCE_PLAN.md",
   "now": "Four fixes are being built on separate branches, Tracy zones are nearly done, and the 12 runs follow after that. Two workers check the notes for a faster renderer structure. Trial runs, not a verdict, average fps of R5 DX12 against R4: Default 78 / 256 standing, 112 / 289 walking, 14 / 153 in the fight; Extreme 71 / 156, 80 / 173, 13 / 113.",
@@ -198,6 +198,12 @@
           "note": "Candidates 1 and 2 are being built on a separate branch. Shared with Vulkan."
         },
         {
+          "name": "M. Check shadow objects and other lists once per frame",
+          "state": "running",
+          "who": "Claude Sonnet 5.6 high",
+          "note": "Being built on a separate branch."
+        },
+        {
           "name": "I. Less setup per draw and in the shadow passes (5, 6)",
           "state": "running",
           "who": "Claude Sonnet 5.6 high",
@@ -333,6 +339,10 @@
     {
       "date": "2027-01-01",
       "text": "Found a hitch of 1.4 ms once a second in the engine's object scheduler, in all renderers. The one every 0.594 s is a stall inside Windows; its trigger is still unknown."
+    },
+    {
+      "date": "2027-01-01",
+      "text": "Found by reading: shadow objects are checked in full three to four times per frame. Being fixed."
     }
   ]
 }
