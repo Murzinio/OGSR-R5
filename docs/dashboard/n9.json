@@ -1,10 +1,10 @@
 {
   "byline": "Written by Claude Opus 5.6 (claude-opus-5-6), Tech Lead",
-  "updated": "2027-01-01 23:34",
+  "updated": "2027-01-01 23:39",
   "title": "R5 DX12 N9: performance",
   "plan": "https://github.com/Murzinio/OGSR-R5/blob/main/docs/R5_PERFORMANCE_PLAN.md",
   "now": "The GPU timers are finished and reviewed. Tracy zones are being built, the test script is ready for the 12 runs, which start when nobody builds any more. Trial runs, not a verdict, average fps of R5 DX12 against R4: Default 78 / 256 standing, 112 / 289 walking, 14 / 153 in the fight; Extreme 71 / 156, 80 / 173, 13 / 113.",
-  "owner": "Nothing right now. Next: the ranked list of fixes, after the measurements.",
+  "owner": "Nothing right now.",
   "goal": "R5 DX12 within 10 % of R4 on Cordon, with the same picture, and without the 35 to 45 ms stutter.",
   "results": {
     "note": "Empty until the first recording on the combined build.",
@@ -165,7 +165,7 @@
           "who": "Claude Sonnet 5.6 high"
         },
         {
-          "name": "G. Report and budget: can the list reach the goal?",
+          "name": "G. First profile: where the time goes, which fix is next",
           "state": "waiting",
           "who": "Claude Opus 5.6"
         }
@@ -173,7 +173,7 @@
     },
     {
       "id": "4",
-      "name": "Review with the results",
+      "name": "Extra review, only if a large cost stays unexplained",
       "tasks": [
         {
           "name": "First report",
@@ -184,22 +184,12 @@
           "name": "Second report",
           "state": "waiting",
           "who": "GPT-6.3 Astra high"
-        },
-        {
-          "name": "Ranked list of fixes",
-          "state": "waiting",
-          "who": "Claude Opus 5.6"
-        },
-        {
-          "name": "Owner's approval of the list",
-          "state": "waiting",
-          "who": "Owner"
         }
       ]
     },
     {
       "id": "5",
-      "name": "Repair our own code (M2)",
+      "name": "Rounds: fix the largest cost, profile again (M2)",
       "tasks": [
         {
           "name": "H. Check and store each mesh once (candidates 1 to 3)",
@@ -318,6 +308,10 @@
     {
       "date": "2027-01-01",
       "text": "Stutter: the large one did not show up in the trial runs. A small one every 0.594 s comes from another program on the PC, not from the game."
+    },
+    {
+      "date": "2027-01-01",
+      "text": "Owner: work in rounds. Profile, fix, profile again, instead of one list for everything ahead."
     }
   ]
 }

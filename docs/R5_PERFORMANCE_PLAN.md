@@ -19,9 +19,10 @@ By the owner:
 7. The stutter of 35 to 45 ms about every 0.6 s belongs to the first goal. R4 shows hitches too, so being close to R4 doesn't solve it: it gets its own search and its own fix.
 8. A fight counts as a separate test next to standing and walking. The test is the scripted five-minute fight, ten against ten. Since the first trial deaths and replacements follow a timetable: in the December fight the renderer with more fps got more deaths and so more bodies to draw (122 on R4, 65 on DX12), which made the two fights different work.
 9. The research findings are part of this plan: see the [candidate list](#candidates-from-the-research).
-10. The plan and the split of the work are approved. The next fixed point is the ranked list before M2.
+10. The plan and the split of the work are approved.
 11. Tests run at 2560x1440.
 12. The R4 that counts runs without the effects DX12 can't draw yet, see "Same work" below.
+13. The work goes in rounds: profile, fix, profile again. Not everything has to be estimated ahead. See [Rounds](#rounds).
 
 ## Goal
 
@@ -125,6 +126,17 @@ The Tech Lead read the DX12 report and the study of *GPU Zen 2* in full on 1 Jan
 
 ## Order of work
 
+### Rounds
+
+Decided by the owner on 1 January 2027, after the first timers. This replaces the single ranked list and the full budget before M2, wherever the sections below still mention them.
+
+1. Profile with the timers: standing, walking and the fight, one start per preset.
+2. Take the largest cost that can be removed. Fixes in separate files can run side by side.
+3. Fix it on a branch. One review, the picture gates and the switch test (off/on/on/off on the segment it is meant for).
+4. Merge, profile again, next round. The order of the candidates follows the newest profile, not the numbers in the list.
+
+The full 12 runs are made at the start, when a large step is finished, and at the end. Redundant work goes first, then data kept between frames, then algorithms, then more threads. The two separate reviews by other models are used when a large cost has no explanation or no candidate. The owner is asked before a fix that changes the picture and before a large rebuild such as recording on several threads.
+
 **Decided by the owner on 29 December 2026: measure first, then review the code with the results.** A review without data produces a long list of plausible ideas for code that may cost almost nothing.
 
 The work fills the four existing N9 milestones. A milestone can close with a negative result.
@@ -133,7 +145,7 @@ The work fills the four existing N9 milestones. A milestone can close with a neg
 |---|---|
 | Before M1 | [GPU pass timers and Tracy zones](#timers-and-zones-first), recording setup |
 | [M1](#m1-pin-the-scenes-and-measure) | Same work on both renderers, measure, find the cause of the stutter, budget |
-| Between M1 and M2 | [Review with the results](#review-with-the-results). The owner gets the ranked list and the budget before any fix starts |
+| Between M1 and M2 | [Review with the results](#review-with-the-results), only if a large cost stays unexplained |
 | [M2](#m2-repair-our-own-code) | Repair our own code, remove repeated work |
 | [M3](#m3-compare-ways-to-draw) | Only if the goal is still missed: compare ways to draw |
 | [M4](#m4-report-and-close) | Report, compare with R4, owner's playtest |
@@ -182,7 +194,7 @@ Fix the save, route, time of day, settings and build for each scene, on Cordon o
 7. **What limits the quiet frame:** stand still at 2560x1440 and at 1280x720 on each renderer. If the frame time changes by less than the run spread, the CPU limits it.
 8. Report per scene: whether the CPU or GPU limits the frame, the most expensive functions and passes, what threads wait for, and the difference to R4. The parts have to add up to the frame within 10 %; the rest is listed as unexplained.
 
-**Budget.** For each of the six cells write down: R4's frame time, DX12's frame time, the allowed DX12 frame time (R4's divided by 0.90), and DX12's time per phase and GPU pass. Give every candidate the most it can save in that cell: the time of the phase or pass it removes. If the candidates of a cell together don't cover its gap, this list can't reach the goal there. Tell the owner before M2 starts. By the December numbers the fight must go from 63 ms to about 6.9 ms.
+**Budget.** For each of the six cells write down: R4's frame time, DX12's frame time, the allowed DX12 frame time (R4's divided by 0.90), and DX12's time per phase and GPU pass. Give every candidate the most it can save in that cell: the time of the phase or pass it removes. Keep it to one table per round; it shows where the list can't reach the goal and new ideas are needed. By the December numbers the fight must go from 63 ms to about 6.9 ms.
 
 ### Review with the results
 
@@ -256,7 +268,7 @@ Approved by the owner on 1 January 2027.
 
 - At most three workers change code at the same time, each in files of their own. One worker at a time tests on the PC, through the shared lock.
 - Every finished change gets one review by GPT-6.3 Astra. After a first failure the task goes to Sonnet 5.6 high, after the second to Opus 5.6 medium, after the third the Tech Lead decides.
-- The Tech Lead writes no code, checks the results, updates the [tracker](https://murzinio.github.io/OGSR-R5/n9.html) after each step and asks the owner again after the ranked list.
+- The Tech Lead writes no code, checks the results, updates the [tracker](https://murzinio.github.io/OGSR-R5/n9.html) after each step and asks the owner only in the cases named under [Rounds](#rounds).
 - One full set of 12 runs takes about one and a half to two hours of the PC: each start holds about eight minutes of test, plus loading.
 
 ### Traps from the book studies
