@@ -1,3 +1,6 @@
+// The two renderers' reticle tests share no base, so each side keeps its file. Split by claude-sonnet-5-6.
+#include "side.h"
+#if R5T_DX12
 #include "mini_test.h"
 
 #include "../ogsr_engine/Include/level_reticle.h"
@@ -1011,3 +1014,4 @@ TEST(LevelReticle, RejectionIsLoggedWhenItsCountOrReasonChanges) { // Rejections
         CHECK(!log.shouldLog(s));
     }
 }
+#endif

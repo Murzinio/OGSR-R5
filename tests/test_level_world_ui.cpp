@@ -1,3 +1,6 @@
+// Needs R5 DX12 headers or sources (side.h); empty on a tree without them. Gate by claude-sonnet-5-6.
+#include "side.h"
+#if R5T_DX12
 
 #include <limits>
 #include <string>
@@ -75,3 +78,4 @@ TEST(LevelWorldUi, DropLogsEveryEventWithARunningCountPerReason) {
     CHECK_EQ(last, std::string("R5OMIT 9 tracers reason=no_view_for_frame count=2 vertices=24 bad_index=0 bad_value=0.000000"));
     level_world_ui::logLine = nullptr;
 }
+#endif

@@ -35,6 +35,8 @@ With `-immersion_sim`, a positive `fixed_dt` also drives the engine clock after 
 - `immersion_replay: marker <label> frame=<n>`
 - `immersion_replay: done frames=<n> csv=<absolute csv path>`
 - `immersion_replay: error <message>`
+- `immersion_timing: done frames=<n> csv=<absolute timing csv path>`
+- `immersion_timing: error <message>`
 
 ## Sync flash
 
@@ -44,10 +46,17 @@ On replay start, after leading `cmd` lines: at least 3 consecutive presented fra
 
 Fixed columns, in this order:
 
-`frame,t_ms,dt,zoom,in_dx,in_dy,cam_yaw,cam_pitch,actions,marker`
+`frame,t_ms,dt,zoom,z,pip,in_dx,in_dy,cam_yaw,cam_pitch,actions,marker`
 
-- `frame`: 0-based from the first flash frame. `t_ms`: elapsed wall time since the first flash frame in milliseconds, or elapsed simulation time with `-immersion_sim`. `dt`: replay input step in seconds.
-- `zoom`: weapon zoom progress from 0 to 1.
+- `frame`: 0-based from the first flash frame. `t_ms`: elapsed milliseconds since the first flash frame — the simulated clock (`Device.dwTimeGlobal`) under `-immersion_sim`, wall time otherwise. `dt`: replay input step in seconds (`fixed_dt` when positive, else the real frame delta).
+- `zoom`: weapon zoom progress from 0 to 1. `z`, `pip`: the scope-view columns, always 0 — the scope view query is constant false and there is no second camera since the R5 scope removal (the lens contract is dormant).
 - `in_dx,in_dy`: mouse delta injected this frame. `cam_yaw,cam_pitch`: actor camera angles (radians). `actions`: held actions joined with `+` (empty if none). `marker`: label or empty.
 
 `cmd immersion_route_capture 1` enables an additional `<replay.csv>.route.csv` with actor and camera state, renderer sector, weather, matrices and nearby static geometry ranges. Legacy PiP columns in this file contain zero.
+
+## Timing CSV
+
+Every replay also writes `<stem>.timing.csv` beside the replay CSV (`<stem>` is the replay CSV path without its `.csv` extension), with the fixed header
+`engine_frame,replay_frame,play_frame,frame_ms,seg_name,marker,flash,zoomed,last_sample` and one row per presented frame (CRLF line endings; string fields use the replay CSV's RFC 4180 escaping). `frame_ms` is a genuine measured frame time, never the fixed-step simulation dt: a presented frame's row is written on the next frame with that frame's `Device.fTimeDeltaReal` (previous-frame delta), and the final row (`last_sample=1`) uses the QPC span from that frame's start through its present. `seg_name` and `marker` carry the `seg:`/`seg_end` markers, `flash` and `zoomed` are 0/1, and `play_frame` is -1 on flash rows. Completion is explicit: the `last_sample=1` row plus the `immersion_timing: done` log line after a successful flush and close, independent of the simulation dt.
+
+*Combined from the DX12 and Vulkan copies by claude-sonnet-5-6.*

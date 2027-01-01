@@ -1,9 +1,13 @@
+// Cases under R5T_DX12 / R5T_VULKAN (side.h) come from that side's copy. Combined by claude-sonnet-5-6.
+#include "side.h"
 #include "mini_test.h"
 
 #include "../ogsr_engine/Include/level_shadow_layout.h"
 
 #include <cstdint>
+#if R5T_DX12
 #include <string>
+#endif
 #include <vector>
 
 // CPU-only tests for the portable pending-singleton layout proof in
@@ -355,6 +359,7 @@ TEST(LevelShadowLayout, CatalogNotReady)
     CHECK(!Proven(cat, GoodRef(), noAlt));
 }
 
+#if R5T_DX12
 // Declaration against vertex shader signature (Claude Sonnet 5.6).
 namespace
 {
@@ -407,7 +412,9 @@ bool NotIssued(const Catalog& cat, const std::vector<uint8_t>& sig, uint32_t typ
                                   sig.size(), false, false);
 }
 } // namespace
+#endif
 
+#if R5T_DX12
 // Truncated or foreign bytes prove nothing about the declaration.
 TEST(LevelShadowLayout, DeclarationLacksInput)
 {
@@ -421,7 +428,9 @@ TEST(LevelShadowLayout, DeclarationLacksInput)
     CHECK(!lsl::declarationLacksInput(tree.data(), tree.size() - 9, PendingLayout(8)));
     CHECK(!lsl::declarationLacksInput(nullptr, 0, PendingLayout(8)));
 }
+#endif
 
+#if R5T_DX12
 // With the fast set bound, a static or tree shader that reads an undeclared input is proven not issued; a position-only shader still draws.
 TEST(LevelShadowLayout, NotIssuedFromFastGeometry)
 {
@@ -435,7 +444,9 @@ TEST(LevelShadowLayout, NotIssuedFromFastGeometry)
         CHECK(!NotIssued(cat, Signature(kPositionOnly), type));
     }
 }
+#endif
 
+#if R5T_DX12
 // A complete declaration is never proven not issued; a generation or shader mismatch also refuses the proof for an incomplete one.
 TEST(LevelShadowLayout, NotIssuedNeverDropsACompleteDeclaration)
 {
@@ -446,3 +457,4 @@ TEST(LevelShadowLayout, NotIssuedNeverDropsACompleteDeclaration)
     CHECK(!NotIssued(cat, Signature(kTreeInputs), 0, kLiveGen + 1u));
     CHECK(!NotIssued(cat, Signature(kTreeInputs), 0, kLiveGen, 0));
 }
+#endif

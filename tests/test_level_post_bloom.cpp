@@ -1,3 +1,5 @@
+// Cases under R5T_DX12 / R5T_VULKAN (side.h) come from that side's copy. Combined by claude-sonnet-5-6.
+#include "side.h"
 #include "mini_test.h"
 
 #include "../ogsr_engine/Include/level_grade_shader.h"
@@ -7,7 +9,9 @@
 #include <d3d11shader.h>
 #include <d3dcompiler.h>
 #include <limits>
+#if R5T_DX12
 #include <string>
+#endif
 #include <string_view>
 #include <wrl/client.h>
 
@@ -716,6 +720,7 @@ TEST(LevelPostBloom, CombineSkipsOnlyPairedMaskAndRejectsMissingSettings) // Com
 }
 }
 
+#if R5T_DX12
 // B1: ssfx_use_aces off. Neutral CDL leaves R4's Reinhard with white 11.2 and a 2.2 encode.
 TEST(LevelPostBloom, AcesOffCurveIsR4sPlainBranch) // The ACES-off curve is R4 plain branch with the exposure flag off.
 {
@@ -734,3 +739,4 @@ TEST(LevelPostBloom, AcesOffCurveIsR4sPlainBranch) // The ACES-off curve is R4 p
     grade.useAces = true;
     CHECK(level_post_bloom::displayCurveExposure(grade) == 1.f);
 }
+#endif

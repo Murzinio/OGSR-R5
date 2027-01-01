@@ -1,3 +1,6 @@
+// Needs R5 DX12 headers or sources (side.h); empty on a tree without them. Gate by claude-sonnet-5-6.
+#include "side.h"
+#if R5T_DX12
 
 #include <limits>
 #include "mini_test.h"
@@ -29,3 +32,4 @@ TEST(LevelDynamicWallmark, ValidateRequiresContiguousTexturedTriangleBatches) {
     s.bloodScale[0] = std::numeric_limits<float>::infinity();
     CHECK(!level_dynamic_wallmark::validate(s));
 }
+#endif

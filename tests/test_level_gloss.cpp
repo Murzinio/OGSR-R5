@@ -1,3 +1,5 @@
+// Cases under R5T_DX12 / R5T_VULKAN (side.h) come from that side's copy. Combined by claude-sonnet-5-6.
+#include "side.h"
 #include "mini_test.h"
 
 #include "../ogsr_engine/Include/level_gloss.h"
@@ -1237,6 +1239,7 @@ TEST(LevelGloss, ValidateParallaxClassicHeightIsClosedHalfUnit)
     }
 }
 
+#if R5T_DX12
 // The alpha ref clamps to unit only with native ranges; otherwise it passes through, NaN stays NaN.
 TEST(LevelGloss, AlphaRefClampsOnlyForNativeOnly)
 {
@@ -1251,7 +1254,9 @@ TEST(LevelGloss, AlphaRefClampsOnlyForNativeOnly)
     CHECK(std::isnan(level_gloss::alphaRef(nan)));
     level_gloss::nativeRanges = false;
 }
+#endif
 
+#if R5T_DX12
 // Off native ranges steep POM needs pom.x of at least one with a nonzero march.
 TEST(LevelGloss, ValidateParallaxKeepsHybridPomLowerBounds)
 {
@@ -1265,7 +1270,9 @@ TEST(LevelGloss, ValidateParallaxKeepsHybridPomLowerBounds)
     b.pom[1] = 0.f;
     CHECK(!level_gloss::validateParallax(b, kParallaxCount));
 }
+#endif
 
+#if R5T_DX12
 // On native ranges steep POM x spans [0, 36] and y spans [0, 60], edges inclusive.
 TEST(LevelGloss, ValidateParallaxSteepPomRangesAreEnforced)
 {
@@ -1344,6 +1351,79 @@ TEST(LevelGloss, ValidateParallaxSteepPomRangesAreEnforced)
     b.parallaxHeight = std::numeric_limits<float>::quiet_NaN();
     CHECK(!level_gloss::validateParallax(b, kParallaxCount));
 }
+#else
+// On native ranges steep POM x spans [0, 36] and y spans [0, 60], edges inclusive.
+TEST(LevelGloss, ValidateParallaxSteepPomRangesAreEnforced)
+{
+    // x in [1, 36]: edges pass, one ulp outside fails.
+    const float acceptedX[] = {1.f, 36.f, 16.f};
+    for (float x : acceptedX)
+    {
+        Binding b = ValidParallaxBinding(Mode::Bump, Parallax::Steep);
+        b.pom[0] = x;
+        CHECK(level_gloss::validateParallax(b, kParallaxCount));
+    }
+    const float rejectedX[] = {std::nextafterf(1.f, 0.f), 0.999f, 0.f, -1.f,
+                               std::nextafterf(36.f, 37.f), 37.f,
+                               std::numeric_limits<float>::quiet_NaN(),
+                               std::numeric_limits<float>::infinity()};
+    for (float x : rejectedX)
+    {
+        Binding b = ValidParallaxBinding(Mode::Bump, Parallax::Steep);
+        b.pom[0] = x;
+        CHECK(!level_gloss::validateParallax(b, kParallaxCount));
+    }
+
+    // y in (0, 60]: zero fails, the smallest denormal passes, 60 passes.
+    Binding b = ValidParallaxBinding(Mode::Detail, Parallax::Steep);
+    b.pom[1] = std::nextafterf(0.f, 1.f);
+    CHECK(level_gloss::validateParallax(b, kParallaxCount));
+    b.pom[1] = 60.f;
+    CHECK(level_gloss::validateParallax(b, kParallaxCount));
+    const float rejectedY[] = {0.f, -1e-30f, -1.f,
+                               std::nextafterf(60.f, 61.f), 61.f,
+                               std::numeric_limits<float>::quiet_NaN(),
+                               std::numeric_limits<float>::infinity(),
+                               -std::numeric_limits<float>::infinity()};
+    for (float y : rejectedY)
+    {
+        b = ValidParallaxBinding(Mode::Detail, Parallax::Steep);
+        b.pom[1] = y;
+        CHECK(!level_gloss::validateParallax(b, kParallaxCount));
+    }
+
+    // z and w in [0, 1]: edges pass, one ulp outside and nonfinite fail.
+    for (int slot = 2; slot < 4; ++slot)
+    {
+        const float accepted[] = {0.f, 1.f, 0.5f};
+        for (float value : accepted)
+        {
+            b = ValidParallaxBinding(Mode::DetailBump, Parallax::Steep);
+            b.pom[slot] = value;
+            CHECK(level_gloss::validateParallax(b, kParallaxCount));
+        }
+        const float rejected[] = {std::nextafterf(0.f, -1.f), -0.5f,
+                                  std::nextafterf(1.f, 2.f), 1.5f,
+                                  std::numeric_limits<float>::quiet_NaN(),
+                                  std::numeric_limits<float>::infinity()};
+        for (float value : rejected)
+        {
+            b = ValidParallaxBinding(Mode::DetailBump, Parallax::Steep);
+            b.pom[slot] = value;
+            CHECK(!level_gloss::validateParallax(b, kParallaxCount));
+        }
+    }
+
+    // Steep keeps parallaxHeight exactly zero.
+    b = ValidParallaxBinding(Mode::Bump, Parallax::Steep);
+    b.parallaxHeight = std::nextafterf(0.f, 1.f);
+    CHECK(!level_gloss::validateParallax(b, kParallaxCount));
+    b.parallaxHeight = 0.02f;
+    CHECK(!level_gloss::validateParallax(b, kParallaxCount));
+    b.parallaxHeight = std::numeric_limits<float>::quiet_NaN();
+    CHECK(!level_gloss::validateParallax(b, kParallaxCount));
+}
+#endif
 
 // The none class needs fully clean parallax fields.
 TEST(LevelGloss, ValidateParallaxNoneNeedsFullyCleanFields)
@@ -1445,6 +1525,7 @@ TEST(LevelGloss, PreviewHighTerrainUsesAllFourNormalMaps)
           level_gloss::findVariant("deffer_impl_flat_d", false));
 }
 
+#if R5T_DX12
 // Console values R4 draws must not stop native.
 // On native ranges the alpha ref stays inside the unit range with edges pinned.
 TEST(LevelGlossM4, AlphaRefStaysInsideTheUnitRange)
@@ -1458,7 +1539,9 @@ TEST(LevelGlossM4, AlphaRefStaysInsideTheUnitRange)
     CHECK(std::isnan(level_gloss::alphaRef(std::nanf(""))));
     level_gloss::nativeRanges = false;
 }
+#endif
 
+#if R5T_DX12
 // A zero sun spec is lifted just past epsilon; nonzero values pass through.
 TEST(LevelGlossM4, ZeroSunSpecIsLiftedPastEpsOnly)
 {
@@ -1467,3 +1550,4 @@ TEST(LevelGlossM4, ZeroSunSpecIsLiftedPastEpsOnly)
     CHECK(level_gloss::nativeSunSpec(eps, eps) > eps);
     CHECK_EQ(level_gloss::nativeSunSpec(0.7f, eps), 0.7f);
 }
+#endif

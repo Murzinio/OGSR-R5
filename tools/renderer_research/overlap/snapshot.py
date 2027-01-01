@@ -1,3 +1,4 @@
+# Combined from the DX12 and Vulkan copies by claude-sonnet-5-6.
 """Validate and summarize ordered R4SNAP records in a diagnostic log."""
 import argparse
 from collections import Counter
@@ -19,9 +20,9 @@ FIELDS = ('object', 'material', 'passindex', 'vb', 'ib', 'layout', 'vs', 'ps', '
 
 
 # Groups snapshot records by scope over the casters summary.
-def analyze(lines):
+def analyze(lines, main_only=False):
     lines = list(lines)
-    baseline = casters.analyze(lines)
+    baseline = casters.analyze(lines, main_only)
     groups = {}
     scope = None
     pending = None
@@ -117,14 +118,14 @@ def analyze(lines):
             raise ValueError(f'line {line_no}: {error}') from error
     if pending is not None:
         raise ValueError('incomplete snapshot at end of log')
-    _, opaque = r4_draw.convert(lines)
+    _, opaque = r4_draw.convert(lines, main_only)
     rows = []
     if 'main' in opaque:
         opaque_scopes = {('main', family): scope for family, scope in opaque['main'].items()}
     else:
         opaque_scopes = {(view, pair['pass_family']): pair[view]
-                         for view, family in r4_draw.SCOPES for pair in opaque['pairs']
-                         if pair['pass_family'] == family}
+                         for view, family in (r4_draw.SCOPES[2:] if main_only else r4_draw.SCOPES)
+                         for pair in opaque['pairs'] if pair['pass_family'] == family}
     expected = [('opaque', view, family) for view, family in opaque_scopes]
     expected += [('shadow', item['view'], str(item['cascade'])) for item in baseline['lists']]
     for kind, view, family in expected:
@@ -153,10 +154,11 @@ def analyze(lines):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('log', type=Path)
+    parser.add_argument('--main-only', action='store_true', help='Require only main-view scopes and three main cascades')
     args = parser.parse_args(argv)
     try:
         with args.log.open(encoding='utf-8') as stream:
-            result = analyze(stream)
+            result = analyze(stream, args.main_only)
         print(json.dumps(result, indent=2))
     except (OSError, UnicodeError, ValueError) as error:
         print(f'error: {error}', file=sys.stderr)

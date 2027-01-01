@@ -1,3 +1,6 @@
+// Needs R5 DX12 headers or sources (side.h); empty on a tree without them. Gate by claude-sonnet-5-6.
+#include "side.h"
+#if R5T_DX12
 // Exercise draw-local omission, view retry and fatal preview failures.
 #include "mini_test.h"
 
@@ -194,3 +197,4 @@ TEST(LevelRecover, ARefusedParseIsFatal)
     CHECK(level_recover::parseDepth() == 0);
     level_recover::latch().terminal = was;
 }
+#endif

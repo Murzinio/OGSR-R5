@@ -61,11 +61,16 @@ static const float kTolerance = 0.0001f;
 
 // True when the world-space box may intersect the frustum described by the
 // row-major view/projection pair.
+// VISVK_DOUBLE evaluates the same planes in double precision for subdivided bounds.
 bool BoxVisible(float3 boxMin, float3 boxMax,
                 row_major float4x4 view, row_major float4x4 proj)
 {
     // Per-plane maximum signed inside distance across the eight corners.
+#ifdef VISVK_DOUBLE
+    double best[6];
+#else
     float best[6];
+#endif
     for (uint init = 0; init < 6; ++init)
         best[init] = -3.402823466e+38f;
 
@@ -74,8 +79,14 @@ bool BoxVisible(float3 boxMin, float3 boxMax,
         float3 p = float3((corner & 1) ? boxMax.x : boxMin.x,
                           (corner & 2) ? boxMax.y : boxMin.y,
                           (corner & 4) ? boxMax.z : boxMin.z);
+#ifdef VISVK_DOUBLE
+        // Subdivided bounds can straddle the far-plane threshold in binary32.
+        precise double4 v = mul(mul(double4(p, 1.0), (double4x4)view), (double4x4)proj);
+        double dist[6];
+#else
         float4 v = mul(mul(float4(p, 1.0f), view), proj);
         float dist[6];
+#endif
         dist[0] = v.x + v.w;
         dist[1] = v.w - v.x;
         dist[2] = v.y + v.w;

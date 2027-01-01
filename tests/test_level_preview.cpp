@@ -1,3 +1,5 @@
+// Cases under R5T_DX12 / R5T_VULKAN (side.h) come from that side's copy. Combined by claude-sonnet-5-6.
+#include "side.h"
 // CPU tests for the interactive-preview draw isolation: unbound tail discard,
 // optional revalidation, report sampling, and held-equipment materials. No device state.
 // The DX file also covers held-artefact colour, HUD equipment materials,
@@ -97,6 +99,7 @@ TEST(LevelPreview, SeparateSourcesAndRateLimitRepeats) {
 }
 }
 
+#if R5T_DX12
 // A held artefact passes only on its own shader pair and bone-influence count; every accepted pair follows that rule.
 TEST(LevelPreview, HeldArtefactColourPasses) {
     using level_preview::equipmentShaderIssue;
@@ -109,7 +112,9 @@ TEST(LevelPreview, HeldArtefactColourPasses) {
     CHECK(level_preview::equipmentAddedInM3("particle_hard", false, 1));
     CHECK(level_preview::equipmentAddedInM3("particle_alphaonly", false, 2));
 }
+#endif
 
+#if R5T_DX12
 // HUD equipment pairs validate across material variants while mismatched shaders, flags or bone-influence counts fail.
 TEST(LevelPreview, HudEquipmentMaterialsAndSkinLayouts) {
     using level_preview::equipmentShaderIssue;
@@ -132,7 +137,9 @@ TEST(LevelPreview, HudEquipmentMaterialsAndSkinLayouts) {
     CHECK(equipmentShaderIssue("deffer_model_hud_flat_1", "deffer_base_hud_bump-hq", false, false, false, 1u));
     CHECK(equipmentShaderIssue("deffer_model_hud_flat_1", "models_compscreen", false, false, false, 1u));
 }
+#endif
 
+#if R5T_DX12
 // The M3 first-person pairs are native only.
 // The test marks the M3 pairs so the live code can route them without drawing them here.
 TEST(LevelPreview, M3EquipmentPairsAreMarked)
@@ -145,3 +152,4 @@ TEST(LevelPreview, M3EquipmentPairsAreMarked)
     CHECK(level_preview::equipmentAddedInM3("deffer_base_hud_bump-hq", false, 1u) == nullptr);
     CHECK(level_preview::equipmentAddedInM3("deffer_base_bump-hq", false, 4u) == nullptr);
 }
+#endif

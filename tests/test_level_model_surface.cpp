@@ -1,3 +1,5 @@
+// Cases under R5T_DX12 / R5T_VULKAN (side.h) come from that side's copy. Combined by claude-sonnet-5-6.
+#include "side.h"
 #include "mini_test.h"
 
 #include "../ogsr_engine/Include/level_model_surface.h"
@@ -21,6 +23,7 @@ namespace {
 
 using level_model_surface::Binding;
 
+#if R5T_DX12
 // Rigid world-scope lens depth accepts base_0 with null or empty GS; indexed, fork, zwrite, or lens variants are rejected.
 TEST(LevelModelSurface, RigidWorldScopeOnly) {
     using namespace level_model_surface;
@@ -32,7 +35,9 @@ TEST(LevelModelSurface, RigidWorldScopeOnly) {
     CHECK(!worldLensDepth("3dss_base_0", "null", "3dss_zwrite", false));
     CHECK(!worldLensDepth("3dss_base_0", "null", "3dss_base", true));
 }
+#endif
 
+#if R5T_DX12
 // Particle heat follows the base texture flag; off zeroes both channels.
 TEST(LevelModelSurface, ParticleHeatFollowsBaseTexture) {
     Binding b{};
@@ -41,6 +46,7 @@ TEST(LevelModelSurface, ParticleHeatFollowsBaseTexture) {
     b.setParticleHeat(false, 1.f, 0.25f);
     CHECK(b.hotness == 0.f && b.transparency == 0.f);
 }
+#endif
 using level_model_surface::Geometry;
 using level_model_surface::Image;
 using level_model_surface::Mode;
@@ -130,6 +136,7 @@ bool Valid(Mode mode, bool rehash = true, std::size_t verts = 4) {
 
 } // namespace
 
+#if R5T_DX12
 // Lens coverage parameters validate on the lens mode only; NaN fails.
 TEST(LevelModelSurface, LensCoverageParametersAreIsolated) {
     Binding lens = MakeBinding(Mode::WorldLensDepth);
@@ -142,6 +149,7 @@ TEST(LevelModelSurface, LensCoverageParametersAreIsolated) {
     lens.lensHoleScale = std::numeric_limits<float>::quiet_NaN();
     CHECK(!level_model_surface::validateBinding(lens, false, 4, true));
 }
+#endif
 
 // The OGSR world classifier accepts exact names.
 TEST(ModelSurface, OgsrWorldClassifier) {
@@ -661,6 +669,7 @@ TEST(ModelSurface, ViewDefaultEmpty) {
     CHECK(level_view::validateViewHeader(view, error));
 }
 
+#if R5T_DX12
 // HUD equipment pairs classify to flat and aref stages; hands, tessellation, and detail suffixes are rejected.
 TEST(LevelModelSurface, HudEquipmentModes) {
     using level_model_surface::classify;
@@ -680,7 +689,9 @@ TEST(LevelModelSurface, HudEquipmentModes) {
     CHECK(!classify("deffer_base_hud_flat", false, true, true, mode));
     CHECK(!classify("deffer_base_hud_flat_d", false, false, false, mode));
 }
+#endif
 
+#if R5T_DX12
 // Detector and computer screens by Claude Sonnet 5.6 (Anthropic, T3 Code).
 // Detector and computer screens classify; the screen-flat binding carries scale and parallax.
 TEST(LevelModelSurface, ScreenModes) {
@@ -704,7 +715,9 @@ TEST(LevelModelSurface, ScreenModes) {
     b.parallax = kNaN;
     CHECK(!validateBinding(b, false, 4, true));
 }
+#endif
 
+#if R5T_DX12
 // The thermal table preserves ID offsets across cold and empty lanes.
 TEST(LevelModelSurface, ThermalTablePreservesIdOffsetsIncludingColdAndEmptyLanes)
 {
@@ -725,3 +738,4 @@ TEST(LevelModelSurface, ThermalTablePreservesIdOffsetsIncludingColdAndEmptyLanes
     CHECK(table.values[2] == table.values[0]);
     CHECK(table.values[3] == table.values[1]);
 }
+#endif

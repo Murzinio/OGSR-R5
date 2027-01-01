@@ -1,3 +1,6 @@
+// Needs R5 DX12 headers or sources (side.h); empty on a tree without them. Gate by claude-sonnet-5-6.
+#include "side.h"
+#if R5T_DX12
 #include "mini_test.h"
 
 #include "../ogsr_engine/Include/renderer_selection.h"
@@ -125,3 +128,4 @@ TEST(RendererSelection, UnrelatedSwitchesAreIgnored)
     CHECK(sel.r5 && !sel.native && !sel.invalid && !sel.missing_value);
     CHECK(!renderer_selection::is_conflict(sel));
 }
+#endif

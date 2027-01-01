@@ -1,3 +1,6 @@
+// Needs R5 DX12 headers or sources (side.h); empty on a tree without them. Gate by claude-sonnet-5-6.
+#include "side.h"
+#if R5T_DX12
 
 #include "mini_test.h"
 
@@ -86,3 +89,4 @@ TEST(LevelStormRain, FractionalQualityPicksR4sShader)
     CHECK_EQ(level_storm::rainQuality(1.6f), 2.f);
     CHECK_EQ(level_storm::rainQuality(2.f), 2.f);
 }
+#endif

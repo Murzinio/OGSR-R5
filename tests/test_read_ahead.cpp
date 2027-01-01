@@ -1,3 +1,6 @@
+// Needs R5 DX12 headers or sources (side.h); empty on a tree without them. Gate by claude-sonnet-5-6.
+#include "side.h"
+#if R5T_DX12
 // Exercise the read-ahead queue with controlled readers and worker shutdown.
 
 #include "mini_test.h"
@@ -331,3 +334,4 @@ TEST(ReadAhead, ManyThreadsHandIn)
     CHECK(within([&] { return queue.totals().left == 0; }));
     CHECK(queue.totals().files == 200u && disk.count() == 200u);
 }
+#endif

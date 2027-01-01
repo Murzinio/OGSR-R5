@@ -1,3 +1,6 @@
+// Needs R5 DX12 headers or sources (side.h); empty on a tree without them. Gate by claude-sonnet-5-6.
+#include "side.h"
+#if R5T_DX12
 #include "mini_test.h"
 
 #include "../ogsr_engine/Include/level_interactive_args.h"
@@ -33,3 +36,4 @@ TEST(LevelInteractiveArgs, NamesTheFirstFault)
         L"conflict=-level_live_dir");
     CHECK(Why({L"-n7_interactive", L"-immersion_play", L"-level_ui_frames"}) == L"conflict=-immersion_play");
 }
+#endif

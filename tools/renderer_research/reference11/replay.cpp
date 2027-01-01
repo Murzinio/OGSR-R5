@@ -1,4 +1,5 @@
 #include "replay.h"
+#include "../validation/dump.h"
 #include <array>
 #include <cstring>
 #include <d3d11.h>
@@ -100,8 +101,8 @@ void debug_errors(ID3D11InfoQueue *queue) {
 }
 // Injected fault of this run (none by default).
 enum class Fault { none, skipped_draw, alias_main, debug_unavailable, debug_error };
-// Render the scene frames on D3D11 and compare against the oracle.
-void run(const Scene &scene, unsigned repeat, Fault fault) {
+// Render the scene frames on D3D11, compare with the oracle, optionally dump.
+void run(const Scene &scene, unsigned repeat, Fault fault, const std::string &dump) {
   ComPtr<ID3D11Device> d;
   ComPtr<ID3D11DeviceContext> c;
   D3D_FEATURE_LEVEL level{};
@@ -320,6 +321,7 @@ void run(const Scene &scene, unsigned repeat, Fault fault) {
         std::cerr << "frame " << frame.number << ": " << e << '\n';
       if (!errors.empty())
         throw std::runtime_error("validation mismatch");
+      if (!dump.empty()) renderer_validation::dump_frame(result, dump);
     }
   c->ClearState();
   c->Flush();
@@ -334,7 +336,8 @@ void run(const Scene &scene, unsigned repeat, Fault fault) {
 // Render the example scene; exit 0 oracle-clean, 1 on failure.
 int main(int argc, char **argv) {
   try {
-    std::string fixture;
+    std::string fixture, dump;
+    bool dump_requested = false;
     bool warp = false;
     Fault fault = Fault::none;
     unsigned repeat = 0;
@@ -342,7 +345,10 @@ int main(int argc, char **argv) {
       std::string arg = argv[i];
       if (arg == "--fixture" && i + 1 < argc)
         fixture = argv[++i];
-      else if (arg == "--warp")
+      else if (arg == "--dump" && i + 1 < argc) {
+        dump = argv[++i];
+        dump_requested = true;
+      } else if (arg == "--warp")
         warp = true;
 #ifdef REFERENCE11_TEST_FAULTS
       else if (arg == "--test-fault" && i + 1 < argc) {
@@ -363,15 +369,15 @@ int main(int argc, char **argv) {
         repeat = static_cast<unsigned>(value);
       } else
         throw std::runtime_error(
-            "usage: reference11_replay --fixture <path> --warp --repeat N");
+            "usage: reference11_replay --fixture <path> --warp --repeat N [--dump <existing-directory>]");
     }
-    if (fixture.empty() || !warp || !repeat)
+    if (fixture.empty() || !warp || !repeat || (dump_requested && dump.empty()))
       throw std::runtime_error(
-          "usage: reference11_replay --fixture <path> --warp --repeat N");
+          "usage: reference11_replay --fixture <path> --warp --repeat N [--dump <existing-directory>]");
     std::ifstream input(fixture);
     if (!input)
       throw std::runtime_error("cannot open fixture: " + fixture);
-    run(renderer_replay::decode(renderer_fixture::read(input)), repeat, fault);
+    run(renderer_replay::decode(renderer_fixture::read(input)), repeat, fault, dump);
     return 0;
   } catch (const std::exception &e) {
     std::cerr << e.what() << '\n';

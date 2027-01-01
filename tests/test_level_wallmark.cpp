@@ -1,3 +1,5 @@
+// Cases under R5T_DX12 / R5T_VULKAN (side.h) come from that side's copy. Combined by claude-sonnet-5-6.
+#include "side.h"
 #include "mini_test.h"
 
 #include "../ogsr_engine/Include/level_wallmark.h"
@@ -1253,3 +1255,32 @@ TEST(level_wallmark, RederivesImageAndGeometryExactly)
     windowDrift.windows[cat.visuals[kProgressiveVisual].normal.windowBegin + 2u].offset = 6;
     CHECK(!level_wallmark::validate(s, windowDrift, tex));
 }
+#if R5T_VULKAN
+// effects_wallmarkblend, mult and set.s. By Claude Sonnet 5.6.
+// The wallmark pass mode maps state inputs to pass indices.
+TEST(level_wallmark, PassModeFromTheState)
+{
+    using level_wallmark::passMode;
+    CHECK(passMode(true, true, 5, 6, false) == 1u);
+    CHECK(passMode(true, true, 9, 3, false) == 2u);
+    CHECK(passMode(false, true, 2, 1, true) == 3u);
+    CHECK(passMode(false, true, 2, 1, false) == 0u);
+    CHECK(passMode(true, true, 5, 6, true) == 0u);
+    CHECK(passMode(true, false, 5, 6, false) == 0u);
+    CHECK(passMode(true, true, 2, 2, false) == 0u);
+}
+// Runtime marks. By Claude Sonnet 5.6.
+// Runtime modes map shader names to indices; flush triggers before the vertex cap.
+TEST(level_wallmark, RuntimeModeAndFlush)
+{
+    using level_wallmark::runtimeMode;
+    CHECK(runtimeMode("effects_wallmark", 2, 7) == 2u);
+    CHECK(runtimeMode("effects_wallmark_blood", 1, 15) == 4u);
+    CHECK(runtimeMode("effects_wallmark", 1, 7) == 0u);
+    CHECK(runtimeMode("effects_wallmark", 2, 15) == 0u);
+    CHECK(runtimeMode("effects_wallmark_blood", 1, 7) == 0u);
+    CHECK(runtimeMode("wmark", 1, 7) == 0u);
+    CHECK(!level_wallmark::flushBefore(0, level_wallmark::kRuntimeVertices - 1));
+    CHECK(level_wallmark::flushBefore(3, level_wallmark::kRuntimeVertices - 3));
+}
+#endif

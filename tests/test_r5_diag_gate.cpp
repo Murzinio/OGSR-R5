@@ -1,3 +1,6 @@
+// Needs R5 DX12 headers or sources (side.h); empty on a tree without them. Gate by claude-sonnet-5-6.
+#include "side.h"
+#if R5T_DX12
 
 #include "mini_test.h"
 
@@ -215,3 +218,4 @@ TEST(R5DiagGate, FrameRowsNeedTheirSwitch) // Only explicit frame logging or a d
     CHECK(!has(p, "-level_ssr_omit"));
     CHECK(p.ignored.size() == 1u);
 }
+#endif

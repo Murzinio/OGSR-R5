@@ -21,7 +21,9 @@ LIMIT = 1 << 30
 
 # Validates one frozen draw archive; light/pip/lens modes are mutually
 # exclusive and lens must be a uint32.
-def analyze(lines, archive, light=False, pip=False, lens=None, source=None):
+def analyze(lines, archive, light=False, pip=False, lens=None, source=None, main_only=False):
+    if main_only and (pip or lens is not None or source is not None):
+        raise ValueError('scope evidence requires a historical paired ledger')
     if (light and pip) or (lens is not None and (light or pip)):
         raise ValueError('capture modes are incompatible')
     if lens is not None and (not isinstance(lens, int) or isinstance(lens, bool) or not 0 <= lens <= 0xffffffff):
@@ -40,7 +42,7 @@ def analyze(lines, archive, light=False, pip=False, lens=None, source=None):
         return analyze_linked(lines, archive, source, lens, links)
     if links:
         raise ValueError('unexpected R4LINK record')
-    model = selection.reconstruct(lines, 'legacy')
+    model = selection.reconstruct(lines, 'legacy', main_only)
     records = [line[m.start():].split() for line in lines if (m := MARKER.search(line))]
     lights = [(i, line[m.start():].split()) for i, line in enumerate(lines)
               if (m := LIGHT.search(line))]
@@ -151,7 +153,7 @@ def analyze_linked(lines, archive, source, lens, links):
     return result
 
 
-def analyze_range(lines, archives, pip=False):
+def analyze_range(lines, archives, pip=False, main_only=False):
     """Validate every explicit archive against the complete ordered capture log."""
     lines = list(lines)
     archives = list(archives)
@@ -164,7 +166,7 @@ def analyze_range(lines, archives, pip=False):
     draws = []
     for index, archive in zip(indices, archives):
         selected = [line for i, line in enumerate(lines) if i == index or i not in indices]
-        draw = analyze(selected, archive, pip=pip)
+        draw = analyze(selected, archive, pip=pip, main_only=main_only)
         if draws and (draw['frame'] != draws[-1]['frame'] or
                       draw['view'] != draws[-1]['view'] or
                       draw['ordinal'] != draws[-1]['ordinal'] + 1):
@@ -178,6 +180,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('log', type=Path)
     parser.add_argument('archive', type=Path)
+    parser.add_argument('--main-only', action='store_true', help='Require a main-view ledger')
     parser.add_argument('--light', action='store_true', help='validate a main lighting capture')
     parser.add_argument('--lens', type=lambda value: r4_draw.number(value), metavar='N',
                         help='validate selected lens GS draw ordinal')
@@ -190,6 +193,8 @@ def main(argv=None):
         parser.error('--source requires --lens')
     if len(args.next) > 7:
         parser.error('at most seven --next paths are allowed')
+    if args.main_only and (args.pip or args.lens is not None or args.source):
+        parser.error('--main-only excludes historical scope evidence')
     if args.lens is not None and (args.light or args.pip or args.next):
         parser.error('--lens cannot be combined with --light, --pip or --next')
     if args.light and (args.pip or args.next):
@@ -197,10 +202,12 @@ def main(argv=None):
     try:
         with args.log.open(encoding='utf-8') as stream:
             if args.next:
-                result = analyze_range(stream, [p.read_bytes() for p in [args.archive, *args.next]], pip=args.pip)
+                result = analyze_range(stream, [p.read_bytes() for p in [args.archive, *args.next]],
+                                       pip=args.pip, main_only=args.main_only)
             else:
                 result = analyze(stream, args.archive.read_bytes(), light=args.light, pip=args.pip, lens=args.lens,
-                                 source=args.source.read_bytes() if args.source is not None else None)
+                                 source=args.source.read_bytes() if args.source is not None else None,
+                                 main_only=args.main_only)
         print(json.dumps(result, indent=2))
     except (OSError, UnicodeError, ValueError) as error:
         print(f'error: {error}', file=sys.stderr)

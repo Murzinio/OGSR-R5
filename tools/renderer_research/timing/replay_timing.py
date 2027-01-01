@@ -1,3 +1,4 @@
+# Combined from the DX12 and Vulkan copies by claude-sonnet-5-6.
 """Strict, CPU-only validation for measured ImmersionReplay timing captures.
 
 A live capture has three distinct artifacts: the normal replay ``.csv``, its
@@ -23,14 +24,28 @@ TIMING_COLUMNS = (
     "engine_frame", "replay_frame", "play_frame", "frame_ms", "seg_name",
     "marker", "flash", "zoomed", "last_sample",
 )
+# Two producers: R5 DX12 writes REPLAY_COLUMNS exactly. The Vulkan-era producer writes
+# VULKAN_REPLAY_COLUMNS (literal-zero z/pip) and may append diagnostic columns.
 REPLAY_COLUMNS = (
     "frame", "t_ms", "dt", "zoom", "in_dx", "in_dy", "cam_yaw",
     "cam_pitch", "actions", "marker",
 )
+VULKAN_REPLAY_COLUMNS = REPLAY_COLUMNS[:4] + ("z", "pip") + REPLAY_COLUMNS[4:]
 SEGMENT_NAME = re.compile(r"[A-Za-z0-9_-]{1,32}\Z", re.ASCII)
 UINT = re.compile(r"[0-9]+\Z", re.ASCII)
 INT = re.compile(r"-?[0-9]+\Z", re.ASCII)
 NUMBER = re.compile(r"[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?\Z", re.ASCII)
+# Reference mode records its first frame at the logged reference start
+# (ImmersionReplay.cpp AlignReferenceStart runs once per reference run, right after
+# the replay CSV opens), so a reference run's timing CSV must begin at that device
+# frame. Logs without a reference start line are legitimate non-reference runs and
+# skip the cross-check.
+REFERENCE_START = re.compile(
+    r"immersion_sim: reference start tick=([0-9]+) dev_frame=([0-9]+) ms=([0-9]+)"
+    r" rng_reseeded=1 physics_remainder_reset=([01])$")
+# Producers without the reference-seed fix log only the tick and device frame.
+REFERENCE_START_SHORT = re.compile(
+    r"immersion_sim: reference start tick=([0-9]+) dev_frame=([0-9]+)(?=\s|$)")
 PIP_ONLY_COLUMNS = ("counted", "aimed", "snap_ok", "pip", "pip_ran")
 HISTORICAL_EXCLUSIONS = (
     "fork-only PiP columns counted/aimed/snap_ok/pip/pip_ran are not emitted "
@@ -96,36 +111,40 @@ def replay_path_for(timing_path):
 
 
 # Reads a CSV with the given columns; malformed CSVs raise ValueError.
-def _read_csv(path, columns):
+def _read_csv(path, columns, allow_extra=False):
     try:
-        return _read_csv_records(path, columns)
+        return _read_csv_records(path, columns, allow_extra)
     except csv.Error as exc:
         raise ValueError(f"{path}: malformed CSV: {exc}") from exc
 
 
 # Reads CSV records from a non-empty existing file; raises on missing/empty/malformed.
-def _read_csv_records(path, columns):
+def _read_csv_records(path, columns, allow_extra=False):
     path = Path(path)
     require(path.is_file(), f"{path}: missing CSV")
     require(path.stat().st_size > 0, f"{path}: empty CSV")
+    require(path.read_bytes().endswith(b"\n"), f"{path}: truncated CSV (no final newline)")
     with path.open(encoding="utf-8-sig", newline="") as stream:
         reader = csv.reader(stream, strict=True)
         try:
             header = next(reader)
         except StopIteration:
             raise ValueError(f"{path}: empty CSV") from None
-        require(header == list(columns), (
-            f"{path}: expected exact header {','.join(columns)}; got {','.join(header)}"
+        prefix = header[:len(columns)]
+        require(prefix == list(columns) and len(header) == len(set(header)) and
+                (allow_extra or len(header) == len(columns)), (
+            f"{path}: expected header {','.join(columns)}"
+            f"{' with optional diagnostic columns' if allow_extra else ' exactly'}; got {','.join(header)}"
         ))
         rows = []
         for values in reader:
             row_number = len(rows)
-            require(len(values) == len(columns), (
-                f"{path}: row {row_number}: expected {len(columns)} fields, got {len(values)}"
+            require(len(values) == len(header), (
+                f"{path}: row {row_number}: expected {len(header)} fields, got {len(values)}"
             ))
             require(all("\x00" not in value for value in values),
                     f"{path}: row {row_number}: NUL in CSV field")
-            rows.append(dict(zip(columns, values)))
+            rows.append(dict(zip(header, values)))
     require(rows, f"{path}: CSV has no rows")
     return rows
 
@@ -137,6 +156,14 @@ def read_timing_csv(path):
 
 # Reads a replay CSV (the REPLAY_COLUMNS schema).
 def read_replay_csv(path):
+    # The header picks the producer: never infer pip from zoomed.
+    path = Path(path)
+    header = []
+    if path.is_file():
+        with path.open(encoding="utf-8-sig", errors="replace") as stream:
+            header = stream.readline().rstrip("\r\n").split(",")
+    if header[4:6] == ["z", "pip"]:
+        return _read_csv(path, VULKAN_REPLAY_COLUMNS, allow_extra=True)
     return _read_csv(path, REPLAY_COLUMNS)
 
 
@@ -241,15 +268,16 @@ def parse_log_lines(lines, source="<log>", *, allow_historical=False):
             require(start_index < index < timing_index,
                     f"{source}: replay flash outside the completed capture")
             flashes.append(int(match.group(1)))
-    reference = [(index, line) for index, line in enumerate(lines)
-                 if "immersion_sim: reference start" in line]
+    reference = [line for line in lines if "immersion_sim: reference start" in line]
     reference_dev_frame = None
+    reference_short = False
     if reference:
         require(len(reference) == 1,
                 f"{source}: expected exactly one immersion_sim reference start line")
-        match = re.search(
-            r"immersion_sim: reference start tick=([0-9]+) dev_frame=([0-9]+)(?=\s|$)",
-            reference[0][1])
+        match = REFERENCE_START.search(reference[0])
+        if match is None and " ms=" not in reference[0] and "rng_reseeded" not in reference[0]:
+            match = REFERENCE_START_SHORT.search(reference[0])
+            reference_short = match is not None
         require(match is not None,
                 f"{source}: malformed immersion_sim reference start line")
         reference_dev_frame = int(match.group(2))
@@ -257,6 +285,7 @@ def parse_log_lines(lines, source="<log>", *, allow_historical=False):
         "start_csv": start.group(2).strip(),
         "done_csv": done.group(2).strip(),
         "timing_csv": timing.group(2).strip(),
+        "reference_short": reference_short,
         "done_frames": int(done.group(1)),
         "timing_frames": frames,
         "pacing": pacing,
@@ -324,11 +353,12 @@ def _number(value, name, path, row, positive=False, nonnegative=False):
 
 
 # Checks CSV rows carry exactly the expected columns and at least one row exists.
-def _check_columns(rows, columns, path):
+def _check_columns(rows, columns, path, allow_extra=False):
     require(rows, f"{path}: CSV has no rows")
     expected = set(columns)
     for index, row in enumerate(rows):
-        require(isinstance(row, dict) and set(row) == expected and None not in row,
+        require(isinstance(row, dict) and expected <= set(row) and
+                (allow_extra or set(row) == expected) and None not in row,
                 f"{path}: row {index}: malformed CSV columns")
         require(all(value is not None for value in row.values()),
                 f"{path}: row {index}: missing CSV field")
@@ -350,8 +380,12 @@ def validate_records(lines, timing_rows, replay_rows, timing_path,
     replay_path = Path(replay_path) if replay_path is not None else replay_path_for(timing_path)
     require(is_replay_path(replay_path), f"{replay_path}: expected normal replay .csv")
     _check_columns(timing_rows, TIMING_COLUMNS, timing_path)
-    _check_columns(replay_rows, REPLAY_COLUMNS, replay_path)
+    vulkan = bool(replay_rows) and isinstance(replay_rows[0], dict) and "pip" in replay_rows[0]
+    _check_columns(replay_rows, VULKAN_REPLAY_COLUMNS if vulkan else REPLAY_COLUMNS, replay_path,
+                   allow_extra=vulkan)
     log = parse_log_lines(lines, source, allow_historical=allow_historical)
+    require(not (vulkan and log["reference_short"]),
+            f"{source}: malformed immersion_sim reference start line")
     require(all(log[name] for name in ("start_csv", "done_csv", "timing_csv")),
             f"{source}: empty replay or timing CSV path")
     require(log["done_frames"] == log["timing_frames"] == len(timing_rows) == len(replay_rows),
@@ -428,16 +462,20 @@ def validate_records(lines, timing_rows, replay_rows, timing_path,
         dt = _number(replay["dt"], "dt", replay_path, index, positive=True)
         if not flash:
             nonflash_dt.append(dt)
-        for name in ("zoom", "in_dx", "in_dy", "cam_yaw", "cam_pitch"):
+        for name in ("zoom", "in_dx", "in_dy", "cam_yaw", "cam_pitch") + (("z",) if vulkan else ()):
             _number(replay[name], name, replay_path, index)
+        require(not vulkan or replay["pip"] in ("0", "1"), f"{replay_tag}: invalid pip")
         require("\x00" not in replay["actions"], f"{replay_tag}: NUL in actions")
 
+    require(not active_segment, f"{timing_path}: unclosed segment at end of capture")
     require(all(b == a + 1 for a, b in zip(engine_frames, engine_frames[1:])),
             f"{timing_path}: engine_frame not consecutive")
     if log["reference_dev_frame"] is not None:
-        require(engine_frames[0] == log["reference_dev_frame"],
-                f"{source}: first timing engine_frame {engine_frames[0]} does not match "
-                f"immersion_sim reference start dev_frame {log['reference_dev_frame']}")
+        dev_frame = log["reference_dev_frame"]
+        first = engine_frames[0]
+        require(dev_frame == first,
+                f"{source}: reference start dev_frame={dev_frame} does not match "
+                f"first timing engine_frame={first}")
     require(csv_markers == log["markers"],
             f"{timing_path}: CSV marker frames do not match log marker frames")
     require(flash_frames == log["flashes"],

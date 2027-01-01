@@ -1,3 +1,4 @@
+# Combined from the DX12 and Vulkan copies by claude-sonnet-5-6.
 """Validate LEVELINV draw/caster inventories against the R4DRAW/R4CAST streams."""
 import argparse
 import hashlib
@@ -144,11 +145,15 @@ class Cursor:
 
 
 # Parses the R4DRAW frame header and its per-view scope rows.
-def parse_r4draw(cur):
+# Preview logs hold only main scopes: either the header ends in "main" (R5 DX12 capture)
+# or the caller opts in with main_only, so missing PiP records still fail a full capture.
+def parse_r4draw(cur, main_only=False):
     line_no, t = cur.expect('R4DRAW begin', lambda t: t[:2] == ['R4DRAW', 'begin'] and (len(t) == 3 or t[3:] == ['main']))
+    cur.tagged = t[3:] == ['main']
+    main_only = main_only or cur.tagged
     frame = num(t[2], line_no)
     scopes = []
-    for view, kind in (DRAW_SCOPES[2:] if t[3:] == ['main'] else DRAW_SCOPES):
+    for view, kind in (DRAW_SCOPES[2:] if main_only else DRAW_SCOPES):
         line_no, t = cur.expect(f'R4DRAW scope {view} {kind}',
                                 lambda t: t[:4] == ['R4DRAW', 'scope', view, kind] and len(t) == 5)
         submitted = num(t[4], line_no)
@@ -353,7 +358,7 @@ def parse_r4cast(cur, frame, main_only=False):
     line_no, t = cur.expect('R4CAST begin', lambda t: t[:2] == ['R4CAST', 'begin'] and (len(t) == 3 or t[3:] == ['main']))
     if num(t[2], line_no) != frame:
         raise ValueError(f'line {line_no}: R4CAST frame mismatch')
-    if (t[3:] == ['main']) != main_only:
+    if (t[3:] == ['main']) != getattr(cur, 'tagged', False):
         raise ValueError(f'line {line_no}: R4DRAW and R4CAST view sets differ')
     lists = []
     for view, cascade in (CAST_LISTS[3:] if main_only else CAST_LISTS):
@@ -457,11 +462,11 @@ def fallback_counts(entries):
 
 
 # Analyses one log into the inventory summary; raises when no records are found.
-def analyze(lines):
+def analyze(lines, main_only=False):
     cur = Cursor(records(lines))
     if cur.at_end():
         raise ValueError('no R4DRAW/LEVELINV records found')
-    frame, draw_scopes = parse_r4draw(cur)
+    frame, draw_scopes = parse_r4draw(cur, main_only)
     buffers = {}
     draw_views, draw_shaders, visual_count = parse_levelinv_draw(cur, frame, draw_scopes, buffers)
     cast_lists = parse_r4cast(cur, frame, len(draw_scopes) == 2)
@@ -552,15 +557,16 @@ def main(argv=None):
     parser.add_argument('log', type=Path)
     parser.add_argument('--pair', type=Path, default=None,
                         help='second log; fail on any order/fallback mismatch')
+    parser.add_argument('--main-only', action='store_true', help='require one main view and its three shadow cascades')
     args = parser.parse_args(argv)
     try:
         with args.log.open(encoding='utf-8') as stream:
-            result = analyze(stream)
+            result = analyze(stream, main_only=args.main_only)
         if args.pair is None:
             print(json.dumps(result, indent=2))
             return 0
         with args.pair.open(encoding='utf-8') as stream:
-            other = analyze(stream)
+            other = analyze(stream, main_only=args.main_only)
     except (OSError, UnicodeError, ValueError) as error:
         print(f'error: {error}', file=sys.stderr)
         return 1

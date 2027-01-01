@@ -16,7 +16,7 @@ GPU or device. Input and torch state are validated independently of arm pictures
 | --- | --- |
 | `level_action.py` | Logic and CLI. Holds no captured data and no private paths. |
 | `test_level_action.py` | Synthetic unit tests: two positive log orders plus one negative per check, generated in memory. The only captured data is the byte-exact IMR. |
-| `cordon-hands.imr` | The coordinator's action script, copied byte-exact (SHA-256 `90a97de7300e906f45ee9556bdc6a660dd312432887e0eb91af8b062fc2d8466`). |
+| `cordon-hands.imr` | The coordinator's action script, copied byte-exact (SHA-256 `459d175be06f301a73e3048cc2a770be24d3affca45f39ca22f9afdb6917ccd4`). The pin is over the committed LF bytes: `.gitattributes` marks the file `-text`, so a git checkout never converts its line endings. The R5 scope removal dropped the retired `cmd pip_bench replay` line, which changed the digest from the original pin; a locally CRLF-converted copy must be restored with `git checkout -- cordon-hands.imr`, not repinned. |
 | `README.md` | This file. |
 
 ## Log rows

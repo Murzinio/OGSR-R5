@@ -1,3 +1,5 @@
+// Cases under R5T_DX12 / R5T_VULKAN (side.h) come from that side's copy. Combined by claude-sonnet-5-6.
+#include "side.h"
 #include "mini_test.h"
 
 #include "../ogsr_engine/Include/level_frame.h"
@@ -147,6 +149,7 @@ TEST(LevelFrame, SwappedViewAndStaleGenerationRejected) {
     CHECK_EQ(error, "frame_stale_generation");
 }
 
+#if R5T_DX12
 // A camera cut keeps the exposure generation only when asked; reload and resize always restart it.
 TEST(LevelFrame, CameraCutKeepsExposureGenerationOnlyWhenAsked) {
     for (const bool keep : {true, false}) {
@@ -179,6 +182,7 @@ TEST(LevelFrame, CameraCutKeepsExposureGenerationOnlyWhenAsked) {
         if (!keep) CHECK_EQ(resized.exposureGeneration, resized.generation);
     }
 }
+#endif
 
 // Exposure records per generation; stale generations and invalid values are rejected, unity is the default.
 TEST(LevelFrame, ExposureRecordedPerGenerationStaleRejected) {
@@ -238,6 +242,7 @@ TEST(LevelFrame, ValidateRecordRejectsBadFields) {
 }
 } // namespace
 
+#if R5T_DX12
 // A record names a camera cut only when it dropped live history; resize and reload win instead.
 TEST(LevelFrame, RecordNamesACameraCutOnlyWhenItDroppedHistory) {
     using namespace level_frame;
@@ -262,7 +267,9 @@ TEST(LevelFrame, RecordNamesACameraCutOnlyWhenItDroppedHistory) {
     CHECK(s.begin(ViewId::Main, 5, 16, 8, r, error));
     CHECK(!r.cameraCut && !r.historyValid);
 }
+#endif
 
+#if R5T_DX12
 // Dropped history invalidates once for menu frames and keeps the recorded exposure.
 TEST(LevelFrame, DroppedHistoryIsInvalidOnceAndKeepsExposure) {
     using namespace level_frame;
@@ -287,7 +294,9 @@ TEST(LevelFrame, DroppedHistoryIsInvalidOnceAndKeepsExposure) {
     CHECK(s.begin(ViewId::Main, 10, 8, 8, r, error));
     CHECK(r.historyValid);
 }
+#endif
 
+#if R5T_DX12
 // Jittering the clip matrix shifts NDC by the offset and keeps the hands projection shape.
 TEST(LevelFrame, ClipJitterMovesNdcByTheOffsetAndKeepsHandsProjectionShape) {
     // HUD projection layout: words 12, 13, 15 zero, unit w axis.
@@ -309,3 +318,4 @@ TEST(LevelFrame, ClipJitterMovesNdcByTheOffsetAndKeepsHandsProjectionShape) {
     CHECK(std::fabs(ndc(j, 0) - ndc(m, 0) - .01f) < 1e-6f);
     CHECK(std::fabs(ndc(j, 1) - ndc(m, 1) + .02f) < 1e-6f);
 }
+#endif
