@@ -4,6 +4,7 @@
 /3rd_party/_TEMP
 /ogsr_engine/_LIB
 /ogsr_engine/_TEMP
+# Includes bin_x64_dev, the output of Development|x64
 /bin*
 
 # Precompiled Headers
@@ -37,6 +38,7 @@ $RECYCLE.BIN/
 /OGSR_Engine_private.cdproj
 
 ogsr_build_info.hpp
+ogsr_build_info.tmp
 
 # Unit test build output
 /tests/_build

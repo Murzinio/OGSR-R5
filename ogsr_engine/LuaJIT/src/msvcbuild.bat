@@ -18,12 +18,18 @@
 @set LJLINK=link /nologo /DEBUG
 @set LJLIB=lib /nologo
 @if "%3"=="Debug" goto :DBG_BUILD
+@if "%3"=="Development" goto :DEV_BUILD
 @set LJCOMPILE=%LJCOMPILE% /O2 /Oi /Ot /GL /Gm- /Gy /Ob3 /MT
 @set LJLINK=%LJLINK% /LARGEADDRESSAWARE /OPT:REF /OPT:ICF /LTCG /incremental:no
 @set LJLIB=%LJLIB% /LTCG
 @goto :COMMON_BUILD
 :DBG_BUILD
 @set LJCOMPILE=%LJCOMPILE% /Od /MTd
+@goto :COMMON_BUILD
+@rem Development: the Release options without /GL and /LTCG, so the engine can link incrementally.
+:DEV_BUILD
+@set LJCOMPILE=%LJCOMPILE% /O2 /Oi /Ot /Gm- /Gy /Ob3 /MT /Fd..\bin_dev\%1\lj_dev.pdb
+@set LJLINK=%LJLINK% /LARGEADDRESSAWARE /OPT:REF /OPT:ICF /incremental:no
 :COMMON_BUILD
 @set LJMT=mt /nologo
 @set DASMDIR=..\dynasm
@@ -31,6 +37,7 @@
 @set LJTARGETARCH=%1
 @set DASC=vm_%LJTARGETARCH%.dasc
 @set LJBINPATH=..\bin\
+@if "%3"=="Development" set LJBINPATH=..\bin_dev\
 @if defined LJTARGETARCH (
   @set LJBINPATH=%LJBINPATH%%LJTARGETARCH%\
 )

@@ -4,6 +4,8 @@ Author — mistral-5-0-flash (Mistral Vibe)
 
 Joined-tree update — Claude Sonnet 5.6 (claude-sonnet-5-6), 1 January 2027.
 
+Development configuration section — Claude Sonnet 5.6 (claude-sonnet-5-6), 1 January 2027.
+
 Scope: one source tree builds the engine (R4 and R5 DX12, plus the engine side of R5 Vulkan) and, in a second step, the Vulkan module `renderer_r5_vk.dll`. The commands were checked against the source at `05b616dfd`. **No build was run for this page.** These are placeholders, not paths to use literally:
 
 ```powershell
@@ -13,7 +15,7 @@ $Build = 'E:\your-scratch\build'
 
 ## Engine solution
 
-Requirements are Windows, Visual Studio Desktop C++ x64 tools and a Windows 10 SDK. The properties select C++20, toolset `v143` by default and `v145` for Visual Studio 2026 ([OgsrBuildProps.props](../OgsrBuildProps.props)). [Engine.sln](../Engine.sln) contains `Release|x64`.
+Requirements are Windows, Visual Studio Desktop C++ x64 tools and a Windows 10 SDK. The properties select C++20, toolset `v143` by default and `v145` for Visual Studio 2026 ([OgsrBuildProps.props](../OgsrBuildProps.props)). [Engine.sln](../Engine.sln) contains `Release|x64` and `Development|x64` (below).
 
 If dependencies are missing, review [Update_Components.cmd](../Update_Components.cmd) first. It deletes and reclones every listed dependency directory and needs network access. Only then run it from the checkout root:
 
@@ -28,6 +30,20 @@ msbuild Engine.sln -m -nologo -v:m -p:Configuration=Release -p:Platform=x64 -nr:
 ```
 
 Builds stay outside AgentMutex. Executing the produced tests can require the lock; see [TEST.md](TEST.md).
+
+## Development configuration
+
+`Development|x64` is for quick rebuilds while coding:
+
+```bat
+msbuild Engine.sln -m -nologo -v:m -p:Configuration=Development -p:Platform=x64 -nr:false
+```
+
+It has the defines, static runtime and optimisation options of Release, but no `/GL` or link-time code generation and it links incrementally ([OgsrDevelopment.targets](../OgsrDevelopment.targets)). The output is `bin_x64_dev`, with its own intermediate, library and LuaJIT folders; the first build compiles everything. Copy `renderer_r5_vk.dll` into `bin_x64_dev` yourself to use Vulkan. The build information holds the date and "Development" in place of the time, and is rewritten only when it changes.
+
+**Do not use it for speed numbers, comparison pictures or packages.** Use Release for those. A Development build has not been run in the game.
+
+A new project in `Engine.sln` needs a `Development|x64` configuration, and its Release conditions must test `$(OgsrBaseConfig)`, not `$(Configuration)`.
 
 ## Vulkan module
 

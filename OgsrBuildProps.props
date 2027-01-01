@@ -12,6 +12,17 @@
     <!--CopyCppRuntimeToOutputDir>true</CopyCppRuntimeToOutputDir-->
   </PropertyGroup>
 
+  <!-- Development is Release for quick rebuilds: projects test OgsrBaseConfig for their Release settings,
+       and OgsrDevelopment.targets turns off link time code generation after the project's own settings. -->
+  <PropertyGroup>
+    <OgsrBaseConfig>$(Configuration)</OgsrBaseConfig>
+    <OgsrBaseConfig Condition="'$(Configuration)'=='Development'">Release</OgsrBaseConfig>
+    <!-- Second library folder of the engine link. Development must not silently take a Release library. -->
+    <OgsrLibFallback>Release</OgsrLibFallback>
+    <OgsrLibFallback Condition="'$(Configuration)'=='Development'">Development</OgsrLibFallback>
+    <ForceImportBeforeCppTargets Condition="'$(Configuration)'=='Development'">$(MSBuildThisFileDirectory)OgsrDevelopment.targets</ForceImportBeforeCppTargets>
+  </PropertyGroup>
+
   <PropertyGroup Label="Globals">
     <LatestTargetPlatformVersion>$([Microsoft.Build.Utilities.ToolLocationHelper]::GetLatestSDKTargetPlatformVersion('Windows', '10.0'))</LatestTargetPlatformVersion>
     <WindowsTargetPlatformVersion Condition="'$(LatestTargetPlatformVersion)'!=''">$(LatestTargetPlatformVersion)</WindowsTargetPlatformVersion>
@@ -36,10 +47,10 @@
       <BuildStlModules>false</BuildStlModules>
       <ConformanceMode>true</ConformanceMode>
 
-      <AdditionalOptions Condition="$(Configuration.Contains('Release'))">/Zc:__cplusplus /Ob3 %(AdditionalOptions)</AdditionalOptions>
+      <AdditionalOptions Condition="$(OgsrBaseConfig.Contains('Release'))">/Zc:__cplusplus /Ob3 %(AdditionalOptions)</AdditionalOptions>
       <AdditionalOptions Condition="$(Configuration.Contains('Debug'))">/Zc:__cplusplus %(AdditionalOptions)</AdditionalOptions>
 
-      <PreprocessorDefinitions Condition="$(Configuration.Contains('Release'))">_MSVC_STL_USE_ABORT_AS_DOOM_FUNCTION;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <PreprocessorDefinitions Condition="$(OgsrBaseConfig.Contains('Release'))">_MSVC_STL_USE_ABORT_AS_DOOM_FUNCTION;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <PreprocessorDefinitions Condition="$(Configuration.Contains('Debug'))">_MSVC_STL_USE_ABORT_AS_DOOM_FUNCTION;_MSVC_STL_HARDENING=1;_ITERATOR_DEBUG_LEVEL=0;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <BufferSecurityCheck>true</BufferSecurityCheck>
     </ClCompile>

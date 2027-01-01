@@ -1,0 +1,28 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<Project xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <!-- Development|x64 only, imported after the project's settings (ForceImportBeforeCppTargets in OgsrBuildProps.props).
+       Release options, but no /GL or /LTCG anywhere (one such object makes the linker restart with /LTCG)
+       and an incremental link, which needs /OPT:NOREF and /OPT:NOICF. Not for speed numbers, pictures or packages. -->
+  <PropertyGroup>
+    <WholeProgramOptimization>false</WholeProgramOptimization>
+    <LinkIncremental>true</LinkIncremental>
+  </PropertyGroup>
+  <ItemDefinitionGroup>
+    <ClCompile>
+      <WholeProgramOptimization>false</WholeProgramOptimization>
+    </ClCompile>
+    <Link>
+      <LinkTimeCodeGeneration>Default</LinkTimeCodeGeneration>
+      <OptimizeReferences>false</OptimizeReferences>
+      <EnableCOMDATFolding>false</EnableCOMDATFolding>
+    </Link>
+    <Lib>
+      <LinkTimeCodeGeneration>false</LinkTimeCodeGeneration>
+    </Lib>
+  </ItemDefinitionGroup>
+  <ItemDefinitionGroup Condition="'$(ProjectName)'=='XR_3DA'">
+    <PreBuildEvent>
+      <Command>call "$(ProjectDir)generate_build_info.bat" Development</Command>
+    </PreBuildEvent>
+  </ItemDefinitionGroup>
+</Project>

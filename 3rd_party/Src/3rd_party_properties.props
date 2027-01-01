@@ -4,6 +4,7 @@
 
   <PropertyGroup>
     <OutDir>$(SolutionDir)\bin_$(PlatformShortName)\</OutDir>
+    <OutDir Condition="'$(Configuration)'=='Development'">$(SolutionDir)\bin_$(PlatformShortName)_dev\</OutDir>
     <IntDir>$(SolutionDir)\3rd_party\_TEMP\$(Configuration)\$(Platform)\$(ProjectName)\</IntDir>
   </PropertyGroup>
 

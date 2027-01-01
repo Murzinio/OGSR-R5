@@ -6,6 +6,7 @@ Grass history row by GPT-6.2 Sol (Codex, T3 Code), following the restoration by 
 Step 5 merge and compatibility rows by gpt-6.2-sol (Codex). AI-Model: gpt-6.2-sol
 Rows of the DX12 and Vulkan trees joined by Claude Sonnet 5.6 (claude-sonnet-5-6), 1 January 2027.
 Executable branding row by GPT-6.1 Terra (Codex).
+Development configuration row by Claude Sonnet 5.6 (claude-sonnet-5-6), 1 January 2027.
 Collision, exit-code, startup-argument, rain, sound-order and level-folder rows by Mistral 5 Flash (mistral-5-0-flash), 31 December 2026. AI-Model: mistral-5-0-flash
 
 This repository holds the original OGSR and the R5 renderers with their tests, tools and documentation, in one source tree. This page lists the deliberate changes to OGSR code or build files that aren't part of a renderer, and general changes that were left out on purpose. Every such change in the code has a short comment that says why it is there. In the Commit column, `DX12:` and `Vulkan:` name commits on the older renderer branches, which stay as history.
@@ -48,6 +49,7 @@ R4 frozen draw cleanup documented by GPT-6.2 Sol (gpt-6.2-sol), 31 December 2026
 |---|---|---|
 | R4 frozen draw capture uses the main view | `ogsr_engine/Layers/xrRenderPC_R4/r4_freeze_bridge.cpp`, `ogsr_engine/Layers/xrRenderPC_R4/r4.cpp` | DX12 captures generic indexed draws and the fullscreen lighting draw from the original renderer. The fork's PiP capture and lens shader probes depended on scope passes that were removed. |
 | R4 frozen draw graph bound | `ogsr_engine/Layers/xrRenderPC_R4/r4_draw_capture.cpp` | Accept the main view's static graph followed by its dynamic graph, matching Vulkan. Reject any third graph before indexing the two capture slots. |
+| `Development\|x64` build configuration, for quick rebuilds while coding | `Engine.sln`, every project it builds, `OgsrBuildProps.props`, `OgsrDevelopment.targets`, the `.props` files, `generate_build_info.bat`, LuaJIT `msvcbuild.bat` | A small Release rebuild takes 80 to 100 seconds, mostly link-time code generation. Development has the Release options without it, links incrementally and writes to `bin_x64_dev`. Release compiler and linker command lines are unchanged. | This commit |
 
 ## Left out
 
