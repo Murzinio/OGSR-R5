@@ -130,18 +130,6 @@ TEST(DrawSetup, CasterMatrixAndThresholdSeparately)
     CHECK_EQ(list.take(), std::string("words0x16 word0@16 "));
 }
 
-TEST(DrawSetup, CycleSegments)
-{
-    using level_draw_setup::kSegmentMs;
-    CHECK_EQ(level_draw_setup::segment(-1.0), 0u);
-    CHECK_EQ(level_draw_setup::segment(0.5 * kSegmentMs), 0u);
-    CHECK_EQ(level_draw_setup::segment(1.5 * kSegmentMs), 1u);
-    CHECK_EQ(level_draw_setup::segment((level_draw_setup::kCycleSegments + 2.5) * kSegmentMs), 2u);
-    // Mirrored, so that a drift over the run weighs on both choices alike.
-    for (unsigned i = 0; i < level_draw_setup::kCycleSegments; ++i)
-        CHECK_EQ(level_draw_setup::kCycleMasks[i], level_draw_setup::kCycleMasks[level_draw_setup::kCycleSegments - 1 - i]);
-}
-
 // A pose serves every draw whose bones it begins with, whichever of them came first.
 TEST(PoseShare, PrefixServesShorterDraws)
 {

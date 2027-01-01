@@ -26,20 +26,7 @@ inline void latchDrawSetup() noexcept
         (r5_diag_gate::has("-r5_no_draw_delta") ? level_draw_setup::kDelta : 0u) |
         (r5_diag_gate::has("-r5_no_shadow_constants") ? level_draw_setup::kCasters : 0u) |
         (r5_diag_gate::has("-r5_no_pose_share") ? level_draw_setup::kPose : 0u);
-    static const bool cycle = r5_diag_gate::has("-r5_draw_setup_cycle");
-    unsigned mask = ~0u;
-    if (cycle)
-    {
-        static const double msPerTick = [] {
-            LARGE_INTEGER frequency{};
-            QueryPerformanceFrequency(&frequency);
-            return frequency.QuadPart > 0 ? 1000.0 / static_cast<double>(frequency.QuadPart) : 0.0;
-        }();
-        LARGE_INTEGER now{};
-        QueryPerformanceCounter(&now);
-        mask = level_draw_setup::kCycleMasks[level_draw_setup::segment(static_cast<double>(now.QuadPart) * msPerTick)];
-    }
-    gDrawSetup = mask & ~offByLine;
+    gDrawSetup = ~offByLine;
 }
 
 // What the draws of one run left on the command list, so that the next one sets only what differs.
