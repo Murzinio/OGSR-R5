@@ -576,7 +576,7 @@ TEST(LevelReticle, GenericDrawClassification) { // Generic draws classify by var
     CHECK(!hasEligibleGenericDraws(s));
 }
 
-TEST(LevelReticle, CoverageEstimate) { // Coverage estimation counts the covered vertices.
+TEST(LevelReticle, CoverageEstimate) { // Coverage estimation counts triangles in front of the camera and bounds them in NDC and pixels.
     std::vector<Vertex> verts;
     // Valid triangle covering NDC [-0.5..0.5, -0.5..0.5]
     verts.push_back(makeVertex(0.f, 0.f, -0.5f, -0.5f, 0.5f, 1.f, 0.f, 0.f, 0.2f, 0.f, 0.f, 0.f, 0.f));
@@ -912,7 +912,7 @@ TEST(LevelReticle, ThermalOmissionSightHistoryIsBounded) { // Thermal omission h
     CHECK(omissions.shouldLog(stream, false, "overflow"));
 }
 
-TEST(LevelReticle, CompiledBloomRequiresCompleteHarvestAndRecording) { // Bloom compilation needs a complete harvest and recording.
+TEST(LevelReticle, CompiledBloomRequiresCompleteHarvestAndRecording) { // The compiled R4 bloom stack is complete only when every harvested draw was recorded, with no refusal or unaccounted visit.
     Stream stream{};
     stream.active = true;
     stream.r4.valid = true;

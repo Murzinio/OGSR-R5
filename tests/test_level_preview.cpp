@@ -97,7 +97,7 @@ TEST(LevelPreview, SeparateSourcesAndRateLimitRepeats) {
 }
 }
 
-// A held artefact passes only on its own shader pair and draw index; M3-added pairs validate by the same rule.
+// A held artefact passes only on its own shader pair and bone-influence count; every accepted pair follows that rule.
 TEST(LevelPreview, HeldArtefactColourPasses) {
     using level_preview::equipmentShaderIssue;
     CHECK(!equipmentShaderIssue("model_distort_1", "particle_hard", false, false, false, 1));
@@ -110,7 +110,7 @@ TEST(LevelPreview, HeldArtefactColourPasses) {
     CHECK(level_preview::equipmentAddedInM3("particle_alphaonly", false, 2));
 }
 
-// HUD equipment pairs validate across material variants while mismatched shaders, flags, or indices fail.
+// HUD equipment pairs validate across material variants while mismatched shaders, flags or bone-influence counts fail.
 TEST(LevelPreview, HudEquipmentMaterialsAndSkinLayouts) {
     using level_preview::equipmentShaderIssue;
     struct Pair { const char* vs; const char* ps; };

@@ -422,7 +422,7 @@ TEST(LevelShadowLayout, DeclarationLacksInput)
     CHECK(!lsl::declarationLacksInput(nullptr, 0, PendingLayout(8)));
 }
 
-// Fast geometry issues static shaders but never tree shaders.
+// With the fast set bound, a static or tree shader that reads an undeclared input is proven not issued; a position-only shader still draws.
 TEST(LevelShadowLayout, NotIssuedFromFastGeometry)
 {
     for (const uint32_t type : {0u, 2u})
@@ -436,7 +436,7 @@ TEST(LevelShadowLayout, NotIssuedFromFastGeometry)
     }
 }
 
-// A complete declaration is never dropped, even with a newer generation or older live data.
+// A complete declaration is never proven not issued; a generation or shader mismatch also refuses the proof for an incomplete one.
 TEST(LevelShadowLayout, NotIssuedNeverDropsACompleteDeclaration)
 {
     Catalog cat;

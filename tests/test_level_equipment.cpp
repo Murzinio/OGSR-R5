@@ -748,7 +748,7 @@ TEST(LevelEquipment, PreviewRecognizesOnlyTheSupportedPairs) // Preview recogniz
     CHECK(!level_preview::canOmit(false, level_preview::Issue::PassLayout));
 }
 
-TEST(LevelEquipment, OgsrMaterialPairsMatchTheRealSkinLayout) // OGSR material pairs match the real skin layout; each pair passes only on its own draw index.
+TEST(LevelEquipment, OgsrMaterialPairsMatchTheRealSkinLayout) // Material pairs match the real skin layout; each pair requires its matching bone-influence count.
 {
     using level_preview::equipmentShaderIssue;
     constexpr auto flat = "deffer_base_flat";

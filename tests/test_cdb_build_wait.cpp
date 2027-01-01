@@ -5,9 +5,8 @@
 #include <chrono>
 #include <stdexcept>
 
-// Teardown waits only for a launched or running collision build.
+// Teardown returns for idle and ready models and waits only for a launched or running collision build.
 
-// Teardown returns for both an idle model and a ready model.
 TEST(CdbBuildWait, UnstartedAndFinishedModelsReturn) {
     // Without the guard an idle model spins here forever.
     const std::atomic<std::uint32_t> idle{CDB::kModelIdle};
