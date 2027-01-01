@@ -5,6 +5,7 @@ from lower_motion import BIN, ROOT, VS, PINS, digest, replace_once
 from lower_transform import lower as transform, OUT, VS as original
 
 
+# Expands three terrain blend adds, a matrix product, and an offset add into explicit scalar FMA order.
 def lower(source):
     for dst, color, weight, acc, old in (
         (213, 177, 178, 192, 183), (214, 195, 196, 213, 201), (215, 204, 205, 214, 210)
@@ -42,6 +43,7 @@ if __name__ == "__main__":
         raise ValueError("assembly differs from pinned motion PS")
     base = src.read_text()
     blend = lower(base)
+    # Replaces Normalize with three squared components, their ordered sum, InverseSqrt, and a vector scale.
     def ordered_norm(source):
         ops = []
         for i in range(3):
@@ -52,10 +54,12 @@ if __name__ == "__main__":
                     "%486 = OpVectorTimesScalar %v3float %425 %inv"])
         return replace_once(source, "%486 = OpExtInst %v3float %1 Normalize %425", "\n".join(ops))
 
+    # Replaces vector division with a scalar reciprocal followed by vector-scalar multiplication.
     def reciprocal(source):
         return replace_once(source, "%508 = OpFDiv %v3float %486 %507",
                             "%oct = OpFDiv %float %float_1 %506\n%508 = OpVectorTimesScalar %v3float %486 %oct")
 
+    # Expands a four-component dot product into sequential scalar additions.
     def ordered_mask(source):
         ops = []
         for i in range(4):
@@ -66,6 +70,7 @@ if __name__ == "__main__":
         ops.append("%154 = OpCopyObject %float %sum3")
         return replace_once(source, "%154 = OpDot %float %153 %50", "\n".join(ops))
 
+    # Expands a 3×3 matrix product into extracted components and ordered vector FMA operations.
     def basis(source):
         ops = []
         for i in range(3):

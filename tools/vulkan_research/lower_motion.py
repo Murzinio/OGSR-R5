@@ -14,16 +14,19 @@ PINS = {
 }
 
 
+# Returns the SHA-256 of a shader file’s raw bytes.
 def digest(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+# Replaces one unique SPIR-V assembly fragment and rejects zero or multiple matches.
 def replace_once(source, old, new):
     if source.count(old) != 1:
         raise ValueError(f'expected exactly one occurrence: {old}')
     return source.replace(old, new, 1)
 
 
+# Rewrites pinned motion arithmetic into reciprocal, FMA, and NoContraction variants while preserving all other assembly text.
 def lower(source, variant):
     if variant != 'div-nocontract':
         source = replace_once(source, '%553 = OpFDiv %v2float %549 %552',
@@ -49,6 +52,7 @@ def lower(source, variant):
     return source
 
 
+# Verifies pinned PS/VS inputs, assembles and validates four motion variants, and reports their shader hashes.
 def main():
     ps = OUT / 'ps.spv'
     for key, path in [('ps', ps), ('vs', VS)]:

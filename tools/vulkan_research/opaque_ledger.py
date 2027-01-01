@@ -6,10 +6,12 @@ import re
 import sys
 
 
+# Returns a file’s SHA-256 for archive, log, and attachment ledger entries.
 def digest(path):
     return sha256(path.read_bytes()).hexdigest()
 
 
+# Yields cold/warm opaque-case rows after checking validation, hash/count agreement, skip stability, and motion replay isolation.
 def rows(root):
     for capture in ("cold", "warm"):
         archive = digest(root / (capture + "-a") / "draw.bin")

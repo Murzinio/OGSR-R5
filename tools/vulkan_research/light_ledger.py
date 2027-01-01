@@ -8,6 +8,7 @@ from opaque_ledger import digest
 from verify_proof import require, HERE
 from terrain_ledger import DEVICE
 
+# Compares one cache’s light readbacks and verifies normal/skip logs, input pins, depth metrics, and skip detection for D3D11 and Vulkan.
 def audit(root, cache):
     pin = json.loads((HERE / "light_proof.json").read_text())
     d = root / "lightvk-a" / (cache + "-light")

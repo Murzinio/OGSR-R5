@@ -9,6 +9,7 @@ from verify_proof import BUILD, require, sha
 from translate_opaque import BIN, OUT
 
 
+# Maps reflected DXBC slots/members to validated SPIR-V bindings and checks stage interfaces, uniqueness, and complete translation.
 def bindings(archive, role, directory=OUT.parent / 'translation-linked'):
     lines = subprocess.check_output([BUILD / 'Release/vulkan_reflect.exe', archive], text=True)
     dx = {}

@@ -7,10 +7,12 @@
 #include <wrl/client.h>
 using Microsoft::WRL::ComPtr;
 namespace {
+// Throws a diagnostic containing the numeric HRESULT when a D3D11 call fails.
 void check(HRESULT hr) {
   if (FAILED(hr))
     throw std::runtime_error("D3D11 HRESULT " + std::to_string(hr));
 }
+// Replays the pinned 339-index vertex transform through D3D11 stream output and writes constants, positions, and results.
 void capture(const frozen::Draw &a, const wchar_t *path) {
   if (a.stride != 32 || a.count != 339 || !a.gs.code.empty() ||
       a.vs.constants.size() != 1 || a.vs.constants.front().slot != 0 ||
@@ -21,6 +23,7 @@ void capture(const frozen::Draw &a, const wchar_t *path) {
   check(D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr,
                           D3D11_CREATE_DEVICE_DEBUG, nullptr, 0,
                           D3D11_SDK_VERSION, &d, nullptr, &c));
+  // Creates an immutable D3D11 buffer with the requested bind flag from captured bytes.
   auto input = [&](const frozen::Bytes &data, UINT bind) {
     D3D11_BUFFER_DESC b{UINT(data.size()), D3D11_USAGE_IMMUTABLE, bind};
     D3D11_SUBRESOURCE_DATA init{data.data()};
@@ -76,6 +79,7 @@ void capture(const frozen::Draw &a, const wchar_t *path) {
   c->Unmap(staging.Get(), 0);
   std::ofstream file(path, std::ios::binary);
   file.exceptions(std::ios::badbit | std::ios::failbit);
+  // Writes one byte range to the output stream through the capturing lambda.
   auto write = [&](const void *p, size_t n) {
     file.write(static_cast<const char *>(p), n);
   };
@@ -98,6 +102,7 @@ void capture(const frozen::Draw &a, const wchar_t *path) {
   file.close();
 }
 } // namespace
+// Validates command-line arguments, captures one frozen draw, and returns 1 on any failure.
 int wmain(int argc, wchar_t **argv) {
   try {
     if (argc != 3)

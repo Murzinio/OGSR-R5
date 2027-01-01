@@ -43,6 +43,7 @@ def records(folder, cascade):
     return statics, trees
 
 
+# Extracts and byte-swaps the 4×4 LEVELSUN matrix for a play frame, main view, and cascade, or exits if absent.
 def cascade_matrix(log, play, cascade):
     for line in log.read_text(encoding="utf-8", errors="replace").splitlines():
         at = line.find("LEVELSUN ")
@@ -55,7 +56,9 @@ def cascade_matrix(log, play, cascade):
     raise SystemExit(f"{log}: no LEVELSUN line for play {play} cascade {cascade}")
 
 
+# Loads level shaders, geometry buffers, and cutout texture alpha for geometry-only caster prediction.
 class Level:
+    # Parses level shader names and both geometry buffer sets and initializes texture/alpha caches.
     def __init__(self, folder, textures):
         level = lc.chunk_map((folder / "level").read_bytes(), "level")
         self.shaders = level[lc.FS_L_SHADERS][4:].split(b"\0")
@@ -63,6 +66,7 @@ class Level:
         self.textures = textures
         self.alpha, self.index = [], {}
 
+    # Extracts the texture path between the first slash and comma in a material’s shader name.
     def texture_name(self, material):
         return self.shaders[material].decode("latin1").split("/", 1)[1].split(",")[0]
 
@@ -82,6 +86,7 @@ class Level:
         order = np.asarray(ibs[ib]["raw"], dtype=np.int64)[first:first + indices].reshape(-1, 3)
         return position, uv, order
 
+    # Returns a cached alpha-texture index, loading a missing DDS once and using −1 for unavailable textures.
     def texture(self, material):
         name = self.texture_name(material)
         if name not in self.index:
@@ -93,6 +98,7 @@ class Level:
         return self.index[name]
 
 
+# Decodes uncompressed, DXT1, DXT3, or DXT5 alpha into a cropped width×height byte image.
 def dds_alpha(path):
     data = path.read_bytes()
     height, width = struct.unpack_from("<II", data, 12)
@@ -131,6 +137,7 @@ def dds_alpha(path):
     return grid.reshape(blocks_y * 4, blocks_x * 4)[:height, :width].copy()
 
 
+# Transforms record/instance triangles into clip space, culls offscreen bounds, and attaches cutout UV, texture, and alpha reference data.
 def triangles(level, record, matrix, identity, instances=None):
     position, uv, order = level.mesh(record)
     cut = int(record[12]) == CUTOUT and uv is not None
@@ -152,6 +159,7 @@ def triangles(level, record, matrix, identity, instances=None):
         yield out
 
 
+# Writes triangle/texture inputs, runs the native rasterizer, and returns nearest depth, caster ID, and second-nearest depth planes.
 def raster(exe, work, level, statics, trees, matrix, size):
     with open(work / "triangles.bin", "wb") as out:
         for i, record in enumerate(statics):
@@ -257,6 +265,7 @@ def predict(exe, level, run, r4, frame, size, near, bias):
     return rows
 
 
+# Parses prediction inputs, optionally lists cutout textures, and reports tree/offview/cutout candidates above the minimum pixel count.
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--exe", type=Path, required=True, help="the built predict_casters.cpp")

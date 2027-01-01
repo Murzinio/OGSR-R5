@@ -5,6 +5,7 @@ from pathlib import Path
 import numpy as np
 
 
+# Compares all 24 dot-product orders with fused and unfused accumulation against stream-output bits, then checks both jitter orders.
 def probe(path):
     data = np.fromfile(path, dtype="<f4")
     constants = data[:116].reshape(-1, 4)

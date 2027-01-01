@@ -1,7 +1,9 @@
+// CPU-only proof selection tests using synthetic wrapper and hardware identities.
 #include "../renderer_research/frozen/format.h"
 #include "proof_impl.h"
 #include <iostream>
 
+// Exercises immediate/deferred selection, aliasing, byte mismatch, deletion, invalidation, and invalid context rejection with synthetic shaders.
 int main()
 {
     if (_putenv_s("OGSR_VK_PROOF", "1") != 0 || !vkproof::active()) return 1;
@@ -14,6 +16,7 @@ int main()
         vkproof::begin(label, "main", "vs_5_0", 8, label, strlen(label));
         vkproof::compiled(wrapper, &shared, code.data(), code.size(), false);
     }
+    // Returns true when immediate stage verification rejects the supplied hardware or bytes.
     const auto rejected = [&](const void* hardware, const frozen::Bytes& data) {
         try { vkproof::stage('v', hardware, data); }
         catch (const std::runtime_error&) { return true; }
@@ -44,6 +47,7 @@ int main()
         if (proof.find("stage	first	") == std::string::npos) return 7;
     }
     catch (const std::exception&) { return 8; }
+    // Returns true when a deferred snapshot rejects an invalid, mismatched, or out-of-range context.
     const auto deferredRejected = [&](unsigned ctx) {
         try { vkproof::snapshot(ctx, vs3, ps3, nullptr); }
         catch (const std::runtime_error&) { return true; }

@@ -38,11 +38,13 @@ RUN_KEYS = ("moving", "ordinal", "offset", "arguments", "exit_code", "imr_sha256
             "save_sha256", "exe_sha256", "expect_vs", "expect_ps")
 
 
+# Raises ValueError with message when a moving-capture invariant is false.
 def require(ok, message):
     if not ok:
         raise ValueError(message)
 
 
+# Returns the SHA-256 of a byte string for archive and provenance checks.
 def sha(data):
     return hashlib.sha256(data).hexdigest()
 
@@ -137,6 +139,7 @@ def digest_pair(archive, exe):
     return rows[0][2], rows[1][2]
 
 
+# Fail-closed verifies a moving capture’s launch record, file set, timing, archives, shader provenance, and optional digest/recompilation pins.
 def verify(directory, expect_vs=None, expect_ps=None, digest=DIGEST, require_digest=True):
     d = Path(directory)
     require(d.is_dir(), "missing output directory")
@@ -232,6 +235,7 @@ def verify(directory, expect_vs=None, expect_ps=None, digest=DIGEST, require_dig
     return report
 
 
+# Runs survey or verify, prints JSON for verification, and returns 1 with an error diagnostic on invalid input.
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)

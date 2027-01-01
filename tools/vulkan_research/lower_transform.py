@@ -8,6 +8,7 @@ DEST = OUT.parent / "translation-fma"
 VS = "65e04cd740413e759f75482a0ecf7339772dd49925abb6b40eb13a22e566f6c4"
 
 
+# Lowers pinned vector-matrix products and jitter into explicit FMAs, requiring the exact lens/sun/opaque replacement sequence.
 def lower(source, *, lens=False, sun=False):
     lines = []
     replaced = []

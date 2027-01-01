@@ -17,6 +17,7 @@ PS = "b" * 64
 REAL_LOG = Path("E:/Build/r4-p3-freshmotion-6674fe592/LM192/game.log")
 
 
+# Builds a two-stage vkproof1 sidecar with selectable VS/PS hashes and cache hit/miss state.
 def provenance(vs=VS, ps=PS, cache="miss"):
     rows = ["vkproof1\t" + "c" * 64]
     for name, profile, code in (("deffer_impl_flat_d", "vs_5_0", vs), ("deffer_impl_flat_d", "ps_5_0", ps)):
@@ -25,6 +26,7 @@ def provenance(vs=VS, ps=PS, cache="miss"):
     return "\n".join(rows) + "\n"
 
 
+# Returns a valid moving run.json fixture with pinned replay inputs and optional field overrides.
 def make_run(**changes):
     run = dict(moving=True, ordinal=0, offset=64, exit_code=0, lens_trace=False, expect_vs=None,
                expect_ps=None, arguments=moving.expected_arguments(64), imr_sha256=moving.IMR_SHA256,
@@ -60,13 +62,16 @@ def isolated_compiler(drift=False):
             yield
 
 
+# Tests moving-capture verification and survey behavior on temporary synthetic runs.
 class VerifyTests(unittest.TestCase):
+    # Creates a temporary capture directory and writes the default run, logs, timing CSVs, archives, and sidecars.
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.dir = Path(self.temp.name)
         self.write()
 
+    # Writes run metadata, two-frame replay/timing records, pacing logs, and four archive/provenance pairs with optional overrides.
     def write(self, run=None, prov=None):
         d = self.dir
         (d / "run.json").write_text(json.dumps(run or make_run()))
@@ -107,22 +112,27 @@ class VerifyTests(unittest.TestCase):
             (d / f"draw.bin.{s}").write_bytes(bytes([i]) * 8)
             (d / f"draw.bin.{s}.provenance").write_text((prov or {}).get(s, provenance()))
 
+    # Returns a motion.analyzer replacement whose archive hashes and ordinal can be controlled by each test.
     def report(self, ordinal=0):
+        # Builds two frames of two draws with SHA-256 values taken from the supplied archives.
         def fake(lines, archives):
             draws = [[{"archive_sha256": hashlib.sha256(archives[2 * f + v]).hexdigest()} for v in range(2)]
                      for f in range(2)]
             return {"frames": [1, 2], "ordinal": ordinal, "draws": draws, "history": {}}
         return fake
 
+    # Calls moving.verify with motion analysis mocked and archive digest/recompilation disabled unless overridden.
     def verify(self, **kwargs):
         with mock.patch.object(moving.motion, "analyze", self.report(kwargs.pop("ordinal", 0))):
             return moving.verify(self.dir, digest=None, require_digest=False, **kwargs)
 
+    # Accepts the default capture and returns the expected VS/PS pair with four archive hashes.
     def test_good(self):
         result = self.verify()
         self.assertEqual((result["provenance"]["vs"], result["provenance"]["ps"]), (VS, PS))
         self.assertEqual(len(result["archives"]), 4)
 
+    # Requires two real main freezes and two main archives, rejects paired logs or a missing second main archive, and surveys ordinal 0 without PiP slots.
     def test_main_layout_requires_two_real_main_freezes(self):
         from test_freeze import archive
         from test_motion import fixture
@@ -151,6 +161,7 @@ class VerifyTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "output file set"):
             moving.verify(self.dir, digest=None, require_digest=False)
 
+    # Accepts matching expected VS/PS hashes and rejects a launch record whose expected VS differs from the captured pair.
     def test_expected_pair(self):
         self.write(make_run(expect_vs=VS, expect_ps=PS))
         self.verify(expect_vs=VS, expect_ps=PS)
@@ -158,16 +169,19 @@ class VerifyTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "not the requested pair"):
             self.verify(expect_vs="1" * 64, expect_ps=PS)
 
+    # Rejects expected hashes absent from run.json and requiring only one of VS/PS instead of both.
     def test_expected_hashes_must_match_launch(self):
         with self.assertRaisesRegex(ValueError, "differ from launch"):
             self.verify(expect_vs=VS, expect_ps=PS)
         with self.assertRaisesRegex(ValueError, "both or neither"):
             self.verify(expect_vs=VS)
 
+    # Rejects motion analysis reporting ordinal 3 when the launch requested ordinal 0.
     def test_wrong_ordinal(self):
         with self.assertRaisesRegex(ValueError, "ordinal differs"):
             self.verify(ordinal=3)
 
+    # Rejects false moving status, nonzero exit, offset 101, extra arguments, bad replay/profile hashes, negative ordinal, and non-boolean lens_trace.
     def test_rejections(self):
         cases = {
             "moving": make_run(moving=False), "exit": make_run(exit_code=1),
@@ -182,6 +196,7 @@ class VerifyTests(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     self.verify()
 
+    # Keeps historical lens_trace=true records verifiable but refuses the retired flag when the current record lacks that field.
     def test_lens_trace_arguments(self):
         # A historical run.json that recorded the retired flag stays verifiable...
         historical = moving.expected_arguments(64).replace(" -r4_draw_capture",
@@ -196,6 +211,7 @@ class VerifyTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "unexpected arguments"):
             self.verify()
 
+    # Rejects an extra.bin and a missing 0.main provenance sidecar from the exact capture file set.
     def test_file_set(self):
         (self.dir / "extra.bin").write_bytes(b"x")
         with self.assertRaisesRegex(ValueError, "file set"):
@@ -205,11 +221,13 @@ class VerifyTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.verify()
 
+    # Rejects a second r5_motion timing CSV instead of choosing among ambiguous timing inputs.
     def test_second_timing_csv(self):
         (self.dir / "r5_motion_20261213_000001.timing.csv").write_text("y\n")
         with self.assertRaisesRegex(ValueError, "timing CSV"):
             self.verify()
 
+    # Requires the normal replay CSV and rejects an empty timing CSV during measured-load validation.
     def test_complete_measured_triple_is_required(self):
         self.replay.unlink()
         with self.assertRaisesRegex(ValueError, "normal replay CSV"):
@@ -219,6 +237,7 @@ class VerifyTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "empty CSV"):
             self.verify()
 
+    # Rejects missing immersion_timing_pacing evidence and max_fps_lock=60 as missing or capped pacing.
     def test_moving_proof_rejects_missing_or_capped_pacing(self):
         log = self.dir / "game.log"
         lines = log.read_text(encoding="utf-8").splitlines()
@@ -234,22 +253,27 @@ class VerifyTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, message):
                     self.verify()
 
+    # Rejects a 1.pip sidecar whose PS hash differs from the other captures.
     def test_provenance_mismatch(self):
         self.write(prov={"1.pip": provenance(ps="9" * 64)})
         with self.assertRaisesRegex(ValueError, "differs across"):
             self.verify()
 
+    # Allows 1.main to report cache hit while preserving that state in the verification report.
     def test_cache_state_may_differ(self):
         self.write(prov={"1.main": provenance(cache="hit")})
         self.assertEqual(self.verify()["provenance"]["cache"][3], ["hit", "hit"])
 
+    # Rejects empty, bad-header, wrong-stage-profile, and truncated vkproof1 sidecars.
     def test_bad_provenance(self):
         for text in ("", "vkproof1\tzz\n", provenance().replace("ps_5_0", "xs_5_0"), provenance()[:-80]):
             with self.subTest(text[:20]):
                 with self.assertRaises(ValueError):
                     moving.provenance_stages(text)
 
+    # Rejects a motion report whose first archive hash no longer matches the supplied archive bytes.
     def test_archive_hash_binding(self):
+        # Returns the normal fake report after replacing its first archive hash with 64 zeros.
         def tampered(lines, archives):
             result = self.report()(lines, archives)
             result["draws"][0][0]["archive_sha256"] = "0" * 64
@@ -258,6 +282,7 @@ class VerifyTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "archive hash"):
                 moving.verify(self.dir, digest=None, require_digest=False)
 
+    # Requires the digest tool, rejects unknown cache mode, and refuses a digest PS hash that differs from provenance.
     def test_digest_required_and_checked(self):
         with mock.patch.object(moving.motion, "analyze", self.report()):
             with self.assertRaisesRegex(ValueError, "digest tool missing"):
@@ -284,14 +309,17 @@ class VerifyTests(unittest.TestCase):
                     with self.assertRaisesRegex(ValueError, "compiler drift"):
                         moving.verify(self.dir, digest=exe)
 
+    # Returns 1 and prints an error diagnostic for a nonexistent verification directory.
     def test_cli_error_is_nonzero(self):
         with contextlib.redirect_stderr(io.StringIO()) as err:
             self.assertEqual(moving.main(["verify", str(self.dir / "missing")]), 1)
         self.assertIn("error:", err.getvalue())
 
 
+# Runs the published-log survey only when the external DX12 motion log is present.
 @unittest.skipUnless(REAL_LOG.is_file(), "published DX12 motion log not present")
 class SurveyTests(unittest.TestCase):
+    # Surveys frames 1022/1023, balances grouped draws plus fallbacks against slots, and retains published ordinal 0.
     def test_real_log(self):
         with REAL_LOG.open(encoding="utf-8") as stream:
             result = moving.survey(stream)

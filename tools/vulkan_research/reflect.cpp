@@ -1,3 +1,4 @@
+// Validates captured D3D11 shader reflections, bindings, and VS/GS/PS linkage.
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
@@ -12,15 +13,18 @@
 #include <wrl/client.h>
 using Microsoft::WRL::ComPtr;
 namespace {
+// Throws runtime_error with the supplied message when a reflection invariant is false.
 void require(bool ok, const std::string &message) {
   if (!ok)
     throw std::runtime_error(message);
 }
+// Converts a failed HRESULT into a reflection diagnostic with its numeric code.
 void check(HRESULT hr, const std::string &message) {
   require(SUCCEEDED(hr), message + " (HRESULT " +
                              std::to_string(static_cast<unsigned long>(hr)) +
                              ")");
 }
+// Requires every captured slot to be below the API limit and unique within its class.
 template <class T>
 void slots(const std::vector<T> &values, UINT limit, const std::string &label) {
   std::set<UINT> seen;
@@ -28,13 +32,16 @@ void slots(const std::vector<T> &values, UINT limit, const std::string &label) {
     require(x.slot < limit && seen.insert(x.slot).second,
             label + ": invalid or duplicate slot " + std::to_string(x.slot));
 }
+// Returns the captured entry for a slot or throws a labeled missing-slot error.
 template <class T>
 const T &at(const std::vector<T> &values, UINT slot, const std::string &label) {
+  // Matches the captured entry whose slot equals the requested slot.
   auto it = std::find_if(values.begin(), values.end(),
                          [slot](const T &x) { return x.slot == slot; });
   require(it != values.end(), label + ": missing slot " + std::to_string(slot));
   return *it;
 }
+// Maps supported captured SRV dimensions to reflection dimensions and rejects all others.
 D3D_SRV_DIMENSION dimension(D3D11_SRV_DIMENSION d) {
   switch (d) {
   case D3D11_SRV_DIMENSION_TEXTURE2D:
@@ -53,10 +60,12 @@ D3D_SRV_DIMENSION dimension(D3D11_SRV_DIMENSION d) {
     throw std::runtime_error("unsupported captured SRV dimension");
   }
 }
+// Owns one shader reflection interface and its descriptor.
 struct Shader {
   ComPtr<ID3D11ShaderReflection> reflection;
   D3D11_SHADER_DESC desc{};
 };
+// Validates stage type, slot uniqueness, reflected bindings, constant data, textures, and samplers.
 Shader validate(const frozen::Stage &s, D3D11_SHADER_VERSION_TYPE expected,
                 const char *stage) {
   std::string label(stage);
@@ -117,6 +126,7 @@ Shader validate(const frozen::Stage &s, D3D11_SHADER_VERSION_TYPE expected,
                     d.SampleDesc.Count &&
                     static_cast<size_t>(d.MipLevels) * d.ArraySize ==
                         r.texture.data.size() &&
+                    // Every captured mip/array slice must contain bytes.
                     std::all_of(r.texture.data.begin(), r.texture.data.end(),
                                 [](const frozen::Bytes &data) {
                                   return !data.empty();
@@ -132,6 +142,7 @@ Shader validate(const frozen::Stage &s, D3D11_SHADER_VERSION_TYPE expected,
   }
   return sh;
 }
+// Checks input/output semantic, register, type, and mask compatibility, skipping system values other than position.
 void linkage(const Shader &vs, const Shader &ps) {
   for (UINT i = 0; i < ps.desc.InputParameters; ++i) {
     D3D11_SIGNATURE_PARAMETER_DESC in{};
@@ -162,6 +173,7 @@ void linkage(const Shader &vs, const Shader &ps) {
                        (in.SemanticName ? in.SemanticName : "<null>"));
   }
 }
+// Applies one named missing/short/dimension/stage fault to a captured draw for negative validation.
 void fault(frozen::Draw &d, const std::wstring &name) {
   if (name == L"--fault-missing-texture") {
     require(!d.ps.resources.empty(), "no PS texture to remove");
@@ -184,6 +196,7 @@ void fault(frozen::Draw &d, const std::wstring &name) {
     throw std::runtime_error("unknown fault option");
 }
 } // namespace
+// Loads a frozen draw, applies an optional fault, validates VS/PS/GS reflections and linkage, and returns 2 for usage errors or 1 for validation failure.
 int wmain(int argc, wchar_t **argv) {
   if (argc < 2 || argc > 3) {
     std::wcerr << L"usage: vulkan_reflect <draw.bin> "

@@ -1,3 +1,4 @@
+// Diagnostic pixel shaders for sampling gradients, mip tags, and exact footprint grids.
 #ifdef __spirv__
 #define BIND(i) [[vk::binding(i,0)]]
 #define LOC(i) [[vk::location(i)]]
@@ -10,6 +11,7 @@ BIND(32) Texture2D baseMap : register(t0);
 BIND(41) Texture2D detailMap : register(t2);
 BIND(67) SamplerState baseSampler : register(s1);
 
+// Carries the diagnostic color/gradient outputs to render targets 0–3.
 struct Result {
     float4 a : SV_Target0;
     float4 b : SV_Target1;
@@ -17,11 +19,13 @@ struct Result {
     float4 d : SV_Target3;
 };
 
+// Returns the four bytes of one float as a float4 for exact bit inspection.
 float4 bytesOf(float v) {
     return (asuint(v) >> uint4(0,8,16,24)) & 255u;
 }
 
 #if MODE == 10
+// MODE 10 emits minor/ratio coordinates and a gradient sample on the irregular stencil grid.
 Result main(
 #ifndef __spirv__
     // Preserve the frozen VS register packing so SV_Position arrives at v8.
@@ -31,6 +35,7 @@ Result main(
 #endif
     float4 position : SV_Position) {
 #else
+// Other modes emit raw gradient bytes or base/detail samples for the selected sampling diagnostic.
 Result main(LOC(0) float2 uv : TEXCOORD0, LOC(6) float2 detail : TEXCOORD5) {
 #endif
     Result o;

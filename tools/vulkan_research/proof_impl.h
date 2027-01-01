@@ -1,3 +1,4 @@
+// Implementation of opt-in shader compilation records and hardware-selection proof sidecars.
 #pragma once
 #include "proof.h"
 #include <wincrypt.h>
@@ -12,6 +13,7 @@ namespace vkproof
 {
 namespace
 {
+// Returns a lowercase SHA-256 hex string, or invalid for null/oversized/failed hashing.
 std::string hash(const void* p, size_t n)
 {
     BYTE digest[32];
@@ -29,11 +31,13 @@ std::string hash(const void* p, size_t n)
     return result;
 }
 
+// Associates a non-owning hardware pointer with captured stage text and DXBC hash.
 struct Record
 {
     const void* hardware{};
     std::string text, dxbc;
 };
+// Tracks thread-local stage text, include-parent indices, the root byte pointer, and whether compilation has started.
 struct Build
 {
     std::string text;
@@ -48,8 +52,10 @@ std::mutex guard;
 std::unordered_map<const void*, Record> records;
 }
 
+// Sets the thread-local source path consumed by the next begin call.
 void source(const char* path) { sourcePath = path; }
 
+// Starts a thread-local stage record with name/entry/profile/flags and root source hash.
 void begin(const char* name, const char* entry, const char* profile, unsigned flags, const void* bytes, size_t size)
 {
     current = {};
@@ -59,10 +65,12 @@ void begin(const char* name, const char* entry, const char* profile, unsigned fl
         std::to_string(flags) + "\nsource\t" + sourcePath + "\t" + hash(bytes, size) + "\n";
     sourcePath.clear();
 }
+// Appends a macro name/value to the current stage record, using <null> for a missing value.
 void define(const char* name, const char* value)
 {
     current.text += std::string("macro\t") + name + "\t" + (value ? value : "<null>") + "\n";
 }
+// Appends an include/compile edge with parent index, resolved path, and data hash.
 void includeFile(const char* requested, const char* resolved, const void* parent, const void* data, size_t size)
 {
     const auto it = current.parents.find(parent);
@@ -71,6 +79,7 @@ void includeFile(const char* requested, const char* resolved, const void* parent
         resolved + "\t" + hash(data, size) + "\n";
     current.parents[data] = ++current.next;
 }
+// Records the preprocessed hash and resets parent tracking for compilation.
 void preprocessed(const void* data, size_t size)
 {
     current.text += "preprocessed\t" + hash(data, size) + "\n";
@@ -79,18 +88,21 @@ void preprocessed(const void* data, size_t size)
     current.parents.clear();
     current.parents[current.root] = 0;
 }
+// Stores the current text, cache hit/miss, hardware pointer, and DXBC hash under the wrapper key.
 void compiled(const void* wrapper, const void* hardware, const void* bytes, size_t size, bool hit)
 {
     Record item{hardware, current.text + (hit ? "hit\t" : "miss\t"), hash(bytes, size)};
     std::lock_guard lock(guard);
     records[wrapper] = std::move(item);
 }
+// Erases a wrapper’s compile record under the records mutex.
 void forget(const void* wrapper)
 {
     std::lock_guard lock(guard);
     records.erase(wrapper);
 }
 
+// Verifies the immediate selection’s wrapper, hardware pointer, and DXBC bytes before returning its stage proof.
 static std::string stage(char kind, const void* actual, const frozen::Bytes& code)
 {
     const auto selection = bound(kind);
@@ -102,6 +114,7 @@ static std::string stage(char kind, const void* actual, const frozen::Bytes& cod
     return it->second.text + it->second.dxbc + "\n";
 }
 
+// Hashes the loaded d3dcompiler_47.dll image for the proof header, throwing if unavailable or unreadable.
 static std::string compilerHash()
 {
     wchar_t file[MAX_PATH]{};
@@ -141,6 +154,7 @@ static std::string snapshot(unsigned contextId, ID3D11VertexShader* vs, ID3D11Pi
         stage(contextId, 'p', ps, draw ? &draw->ps.code : nullptr);
 }
 
+// Builds an immediate-context proof from currently bound VS/PS/GS shaders and the draw’s DXBC, releasing temporary COM references.
 static std::string snapshot(ID3D11DeviceContext* context, const frozen::Draw& draw)
 {
     ID3D11GeometryShader* gs{};
@@ -159,6 +173,7 @@ static std::string snapshot(ID3D11DeviceContext* context, const frozen::Draw& dr
         stage('p', ps, draw.ps.code);
 }
 
+// Creates a new .provenance sidecar, writes all bytes, and deletes it on close/write failure.
 static void write(const std::wstring& path, const std::string& text)
 {
     const auto sidecar = path + L".provenance";

@@ -13,6 +13,7 @@
 #include <cstdlib>
 #include <vector>
 
+// Carries clip-space positions/UVs plus caster ID, texture index, and alpha reference for one triangle.
 struct Triangle
 {
     float p[9], uv[6];
@@ -20,18 +21,21 @@ struct Triangle
     float alphaRef;
 };
 
+// Owns one alpha image’s dimensions and texel bytes.
 struct Texture
 {
     uint32_t width, height;
     std::vector<uint8_t> alpha;
 };
 
+// Reads exactly the requested byte count and exits 2 on a short read.
 static void read(FILE* f, void* data, size_t bytes)
 {
     if (bytes && std::fread(data, 1, bytes, f) != bytes)
         std::exit(2);
 }
 
+// Rasterizes alpha-tested triangles and writes nearest depth, caster ID, and second-nearest depth planes.
 int main(int argc, char** argv)
 {
     if (argc != 5)
