@@ -381,9 +381,10 @@ public:
             }
             for (std::size_t i = 0; i < view.modelSurface.rigid.size(); ++i)
             {
-                if (!level_model_surface::validateBinding(
+                if (view.rigid.draws[i].geometry == nullptr ||
+                    !level_model_surface::validateBinding(
                         view.modelSurface.rigid[i], false,
-                        view.rigid.draws[i].vb.size(), false))
+                        view.rigid.draws[i].geometry->vb.size(), false))
                 {
                     return reject("model_surface_rigid",
                         static_cast<int>(i));

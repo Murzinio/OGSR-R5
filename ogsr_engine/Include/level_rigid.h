@@ -5,12 +5,13 @@
 // producer, both render adapters and the observer validate and hash the
 // same words.
 //
-// Vertex is one 24-byte local-space row (position then normal). Draw carries
-// the gameplay identity (object, lifetime, model, child, bone), the mesh hash
-// of its whole local-space vb/ib (never a hardware read), the selected
-// triangle window (first/count/vertices) and both row-major 16-float world
-// matrices (world and previous) plus the history flag. Stream is one view's
-// draw list for one level generation.
+// Vertex is one 24-byte local-space row (position then normal). Mesh is one
+// part's whole local-space vb/ib; it is never changed after a Draw holds it,
+// so copies of a stream share it. Draw carries the gameplay identity (object,
+// lifetime, model, child, bone), the mesh hash (never a hardware read), the
+// selected triangle window (first/count/vertices), both row-major 16-float
+// world matrices (world and previous), the history flag and the shared mesh.
+// Stream is one view's draw list for one level generation.
 //
 // meshHash: FNV-1a 64 over the concatenated whole 24-byte VB rows little
 // endian then the whole uint16 IB little endian, no padding, even beyond the
@@ -20,13 +21,14 @@
 //
 // validate(): strict structural rules, failing closed. Inactive requires
 // generation 0 and no draws; active requires a nonzero generation and at most
-// 4096 draws (an empty active view is valid). Per draw: object/child/bone
-// < 65535, lifetime > 0, model nonzero, mesh == meshHash, 0 < vertices <=
+// 4096 draws (an empty active view is valid). Per draw: a mesh, object/child/
+// bone < 65535, lifetime > 0, model nonzero, mesh == meshHash, 0 < vertices <=
 // vb.size() <= 65536, count > 0 and a multiple of 3, widened first+count <=
 // ib.size(), every selected index < vertices, finite vertex data and both
 // matrices, affine row-major [3,7,11,15] = 0,0,0,1 on both matrices, and a
 // no-history draw keeps previous bitwise identical to world. No duplicate
-// (object,lifetime,model,child) tuple in a view. No static or global state.
+// (object,lifetime,model,child) tuple in a view. The only global state is the
+// count of mesh bytes hashed, read by the frame CSV.
 //
 // History::resolve accepts an active stream with valid current data and
 // overwrites history and previous per draw, independently per view (pip
@@ -50,9 +52,11 @@
 // prior .issued/.trees and LEVELIVE formats are unchanged.
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -61,8 +65,11 @@ namespace level_rigid {
 struct Vertex { float position[3]{}; float normal[3]{}; }; // 24 bytes, local space.
 static_assert(sizeof(Vertex) == 24, "level_rigid::Vertex must be 24 bytes");
 
-// One rigid draw with its identity, window and matrices.
-struct Draw { uint32_t object=0, lifetime=0; uint64_t model=0; uint32_t child=0, bone=0; uint64_t mesh=0; uint32_t first=0, count=0, vertices=0; bool history=false; float world[16]{}, previous[16]{}; std::vector<Vertex> vb; std::vector<uint16_t> ib; };
+// One part's whole local-space mesh; immutable once a Draw holds it.
+struct Mesh { std::vector<Vertex> vb; std::vector<uint16_t> ib; };
+
+// One rigid draw with its identity, window, matrices and shared mesh.
+struct Draw { uint32_t object=0, lifetime=0; uint64_t model=0; uint32_t child=0, bone=0; uint64_t mesh=0; uint32_t first=0, count=0, vertices=0; bool history=false; float world[16]{}, previous[16]{}; std::shared_ptr<const Mesh> geometry; };
 
 // One view's rigid draw list for one level generation.
 struct Stream { bool active=false; uint32_t generation=0; std::vector<Draw> draws; };
@@ -130,17 +137,27 @@ inline bool sameBits(const float a[16], const float b[16]) {
 
 } // namespace detail
 
-// FNV-1a 64 over the draw's concatenated VB and IB.
-inline uint64_t meshHash(const Draw& d) {
+// Vertex and index bytes hashed since start, for the frame CSV.
+inline std::atomic<uint64_t> meshBytesHashed{ 0 };
+
+// FNV-1a 64 over the mesh's concatenated VB and IB.
+inline uint64_t meshHash(const Mesh& mesh) {
+    meshBytesHashed.fetch_add(mesh.vb.size() * sizeof(Vertex) + mesh.ib.size() * sizeof(uint16_t),
+        std::memory_order_relaxed);
     uint64_t state = detail::kFnvOffsetBasis;
     // Whole 24-byte VB rows, position then normal, even beyond the window.
-    for (const Vertex& v : d.vb) {
+    for (const Vertex& v : mesh.vb) {
         for (uint32_t i = 0; i < 3u; ++i) detail::fnvFloat(state, v.position[i]);
         for (uint32_t i = 0; i < 3u; ++i) detail::fnvFloat(state, v.normal[i]);
     }
     // Whole uint16 IB little endian, even beyond the selected window.
-    for (uint16_t index : d.ib) detail::fnvU16(state, index);
+    for (uint16_t index : mesh.ib) detail::fnvU16(state, index);
     return state;
+}
+
+// The draw's mesh hash; without a mesh the offset basis.
+inline uint64_t meshHash(const Draw& d) {
+    return d.geometry ? meshHash(*d.geometry) : detail::kFnvOffsetBasis;
 }
 
 // FNV-1a 64 over the debug name, no casing changes.
@@ -166,21 +183,24 @@ inline bool validDraw(const Draw& d, bool checkPreviousRules) {
         return false;
     if (d.model == 0ull)
         return false;
-    if (d.mesh != level_rigid::meshHash(d))
+    if (d.geometry == nullptr)
         return false;
-    if (d.vertices == 0u || d.vb.size() > kMaxVertices ||
-        static_cast<uint64_t>(d.vertices) > static_cast<uint64_t>(d.vb.size()))
+    const Mesh& geometry = *d.geometry;
+    if (d.mesh != level_rigid::meshHash(geometry))
+        return false;
+    if (d.vertices == 0u || geometry.vb.size() > kMaxVertices ||
+        static_cast<uint64_t>(d.vertices) > static_cast<uint64_t>(geometry.vb.size()))
         return false;
     if (d.count == 0u || (d.count % 3u) != 0u)
         return false;
     if (static_cast<uint64_t>(d.first) + static_cast<uint64_t>(d.count) >
-        static_cast<uint64_t>(d.ib.size()))
+        static_cast<uint64_t>(geometry.ib.size()))
         return false;
     for (uint32_t i = 0; i < d.count; ++i) {
-        if (static_cast<uint32_t>(d.ib[static_cast<size_t>(d.first) + i]) >= d.vertices)
+        if (static_cast<uint32_t>(geometry.ib[static_cast<size_t>(d.first) + i]) >= d.vertices)
             return false;
     }
-    for (const Vertex& v : d.vb) {
+    for (const Vertex& v : geometry.vb) {
         for (uint32_t i = 0; i < 3u; ++i) {
             if (!std::isfinite(v.position[i]) || !std::isfinite(v.normal[i]))
                 return false;

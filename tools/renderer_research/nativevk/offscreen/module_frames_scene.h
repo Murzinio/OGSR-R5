@@ -363,7 +363,9 @@ struct Frame
         buildSkin(hands, options, 1, "hands", options.plant == Plant::Hands ? 0.6f : 0.45f, -0.35f, 1.f, 0.15f);
         if (options.backFaces & 4u)
         {
-            rigid.draws[0].ib = {0, 2, 1, 0, 3, 2};
+            auto mesh = std::make_shared<level_rigid::Mesh>(*rigid.draws[0].geometry);
+            mesh->ib = {0, 2, 1, 0, 3, 2};
+            rigid.draws[0].geometry = mesh;
             rigid.draws[0].mesh = level_rigid::meshHash(rigid.draws[0]);
         }
         for (auto [stream, bit] : {std::pair{&skin, 8u}, std::pair{&hands, 16u}})
@@ -503,10 +505,12 @@ private:
         level_rigid::Draw d;
         d.object = 1, d.lifetime = 1, d.model = level_rigid::modelHash("rigid");
         d.count = 6, d.vertices = 4;
-        d.vb.resize(4);
+        auto mesh = std::make_shared<level_rigid::Mesh>();
+        mesh->vb.resize(4);
         for (uint32_t i = 0; i < 4; ++i)
-            corner(i, 2.f, d.vb[i].position, d.vb[i].normal);
-        d.ib = {0, 1, 2, 0, 2, 3};
+            corner(i, 2.f, mesh->vb[i].position, mesh->vb[i].normal);
+        mesh->ib = {0, 1, 2, 0, 2, 3};
+        d.geometry = std::move(mesh);
         d.mesh = level_rigid::meshHash(d);
         place(d.world, options.plant == Plant::Rigid ? -11.f : -12.f, -4.f, 10.f);
         std::memcpy(d.previous, d.world, sizeof(d.world));

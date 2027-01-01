@@ -50,8 +50,8 @@ All times are in milliseconds. A frame has a `main` row, and a `pip` row when a 
 | `upload_bytes` | Bytes the view took from the frame's upload arena (constants, instance rows, dynamic vertices). First-use geometry and texture uploads are not in it |
 | `frame_upload_bytes` | The same for the whole recording, post chain included (main row) |
 | `rigid_draws`, `rigid_meshes` | Rigid draws, and how many different meshes (by content) they use |
-| `rigid_hashed_bytes` | Mesh bytes hashed for this view, all steps together. Added up by the steps that hash (collecting, two checks, the motion history, the check at submit), not measured inside the hash |
-| `rigid_copied_bytes` | Rigid vertex and index bytes in the view's copy at submit |
+| `rigid_hashed_bytes` | Mesh bytes hashed for this view, all steps together (collecting, the checks, the motion history, the check at submit). Counted inside the hash, so only hashes that really ran |
+| `rigid_copied_bytes` | Rigid vertex and index bytes copied from the game's mesh arrays for this view. Copies of the view share the meshes, and a mesh taken from the producer cache copies nothing |
 | `cpu_rigid_harvest_hash_ms` | Hashing meshes while collecting rigid draws; part of `cpu_r_graph_ms` |
 | `cpu_rigid_check_pre_ms`, `cpu_rigid_history_ms`, `cpu_rigid_check_post_ms` | First rigid check, motion history, second rigid check |
 | `cpu_skin_prepare_ms` | Preparing the skinned stream |

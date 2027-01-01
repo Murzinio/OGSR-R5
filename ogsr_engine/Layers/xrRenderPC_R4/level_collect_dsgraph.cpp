@@ -785,9 +785,9 @@ void levelModelConsiderDynamic(SPass* pass, const _MatrixItem& item, size_t rigi
         const level_rigid::Draw& draw = level_rigid_bridge::state().stream.draws.back();
         // Vulkan keeps its own harvest (level_collect_model_harvest.h).
         error = level_backend::vulkan()
-            ? level_collect_harvest::buildBinding(pass, skeleton, lt, false, static_cast<u32>(draw.vb.size()),
+            ? level_collect_harvest::buildBinding(pass, skeleton, lt, false, static_cast<u32>(draw.geometry->vb.size()),
                   harvestLod, &Device.mProject.m[0][0], binding)
-            : level_model_harvest::buildBinding(pass, skeleton, lt, false, static_cast<u32>(draw.vb.size()),
+            : level_model_harvest::buildBinding(pass, skeleton, lt, false, static_cast<u32>(draw.geometry->vb.size()),
                   harvestLod, &Device.mProject.m[0][0], binding, level_model_harvest::DrawLane::RigidWorld, item.pObject);
         if (error)
         {

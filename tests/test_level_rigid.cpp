@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <cstring>
 #include <limits>
+#include <memory>
 #include <utility>
 #include <vector>
 
@@ -21,6 +22,7 @@ namespace
 {
 using level_rigid::Draw;
 using level_rigid::History;
+using level_rigid::Mesh;
 using level_rigid::Stream;
 using level_rigid::Vertex;
 
@@ -76,14 +78,14 @@ uint64_t RefMeshHash(const Draw& d)
             state *= kRefPrime;
         }
     };
-    for (const Vertex& v : d.vb)
+    for (const Vertex& v : d.geometry->vb)
     {
         for (uint32_t i = 0; i < 3u; ++i)
             mixFloat(v.position[i]);
         for (uint32_t i = 0; i < 3u; ++i)
             mixFloat(v.normal[i]);
     }
-    for (const uint16_t index : d.ib)
+    for (const uint16_t index : d.geometry->ib)
     {
         for (uint32_t i = 0; i < 2u; ++i)
         {
@@ -128,6 +130,15 @@ void FillVertex(Vertex& v)
     v.normal[2] = 1.0f;
 }
 
+// A draw's mesh is never changed once published: clones it, edits the clone and gives it to the draw.
+template <class Edit>
+void EditMesh(Draw& d, Edit edit)
+{
+    auto mesh = std::make_shared<Mesh>(*d.geometry);
+    edit(*mesh);
+    d.geometry = std::move(mesh);
+}
+
 // Builds a draw with the identity fields, count indices below vertices and an
 // affine row-major world/previous matrix; mesh is computed last.
 Draw MakeDraw(uint32_t object, uint32_t lifetime, const char* model, uint32_t child, uint32_t bone,
@@ -142,12 +153,14 @@ Draw MakeDraw(uint32_t object, uint32_t lifetime, const char* model, uint32_t ch
     d.first = first;
     d.count = count;
     d.vertices = vertices;
-    d.vb.resize(vertices);
+    auto mesh = std::make_shared<Mesh>();
+    mesh->vb.resize(vertices);
     for (uint32_t i = 0; i < vertices; ++i)
-        FillVertex(d.vb[i]);
-    d.ib.resize(count);
+        FillVertex(mesh->vb[i]);
+    mesh->ib.resize(count);
     for (uint32_t i = 0; i < count; ++i)
-        d.ib[i] = static_cast<uint16_t>(vertices == 0 ? 0u : (i % vertices));
+        mesh->ib[i] = static_cast<uint16_t>(vertices == 0 ? 0u : (i % vertices));
+    d.geometry = std::move(mesh);
     MakeMatrix(d.world, worldX);
     MakeMatrix(d.previous, prevX);
     d.history = history;
@@ -226,12 +239,28 @@ TEST(LevelRigid, MeshHashMatchesIndependentFnv)
     CHECK_EQ(d.mesh, RefMeshHash(d));
     // Buffers beyond the selected window are hashed too.
     Draw e = MakeDraw(1, 2, "mat", 3, 4, 0, 3, 1, 1.0f, 1.0f, false);
-    e.vb.resize(2);
-    e.ib.resize(5);
+    EditMesh(e, [](Mesh& m) { m.vb.resize(2); m.ib.resize(5); });
     e.mesh = level_rigid::meshHash(e);
     CHECK_EQ(level_rigid::meshHash(e), RefMeshHash(e));
     Draw empty{};
     CHECK_EQ(level_rigid::meshHash(empty), kRefOffsetBasis);
+    CHECK_EQ(level_rigid::meshHash(Mesh{}), kRefOffsetBasis);
+}
+
+// A draw without a mesh is refused, whatever its hash says.
+TEST(LevelRigid, ValidateNullGeometryRefused)
+{
+    ExpectInvalidDraw([](Draw& d) { d.geometry.reset(); });
+    ExpectInvalidDraw([](Draw& d) { d.geometry.reset(); d.mesh = level_rigid::meshHash(d); });
+}
+
+// Copies of a stream share the immutable mesh instead of copying it.
+TEST(LevelRigid, CopiedStreamSharesTheMesh)
+{
+    const Stream s = MakeStream(1, {MakeDraw(1, 2, "mat", 3, 4, 0, 3, 1, 1.0f, 1.0f, false)}, true);
+    const Stream copy = s;
+    CHECK(copy.draws[0].geometry.get() == s.draws[0].geometry.get());
+    CHECK(level_rigid::validate(copy));
 }
 
 // Active streams validate; inactive streams fail with a named error.
@@ -269,11 +298,14 @@ TEST(LevelRigid, ValidateDrawRangeRules)
     ExpectInvalidDraw([](Draw& d) { d.model = 0ull; });
     ExpectInvalidDraw([](Draw& d) { d.mesh = d.mesh + 1ull; });
     ExpectInvalidDraw([](Draw& d) { d.vertices = 0u; });
-    ExpectInvalidDraw([](Draw& d) { d.vertices = static_cast<uint32_t>(d.vb.size()) + 1u; });
+    ExpectInvalidDraw([](Draw& d) { d.vertices = static_cast<uint32_t>(d.geometry->vb.size()) + 1u; });
     ExpectInvalidDraw([](Draw& d) { d.count = 0u; });
     ExpectInvalidDraw([](Draw& d) { d.count = 2u; });
     ExpectInvalidDraw([](Draw& d) { d.first = 1u; });
-    ExpectInvalidDraw([](Draw& d) { d.ib[0] = static_cast<uint16_t>(d.vertices); d.mesh = level_rigid::meshHash(d); });
+    ExpectInvalidDraw([](Draw& d) {
+        EditMesh(d, [&d](Mesh& m) { m.ib[0] = static_cast<uint16_t>(d.vertices); });
+        d.mesh = level_rigid::meshHash(d);
+    });
     Draw d = MakeDraw(1, 2, "mat", 3, 4, 0, 3, 1, 1.0f, 1.0f, false);
     Stream s = MakeStream(1, {d}, true);
     CHECK(level_rigid::validate(s));
@@ -283,12 +315,12 @@ TEST(LevelRigid, ValidateDrawRangeRules)
 TEST(LevelRigid, ValidateVertexDataRules)
 {
     Draw d = MakeDraw(1, 2, "mat", 3, 4, 0, 3, 1, 1.0f, 1.0f, false);
-    d.vb[0].position[0] = std::numeric_limits<float>::quiet_NaN();
+    EditMesh(d, [](Mesh& m) { m.vb[0].position[0] = std::numeric_limits<float>::quiet_NaN(); });
     d.mesh = level_rigid::meshHash(d);
     Stream s = MakeStream(1, {d}, true);
     CHECK(!level_rigid::validate(s));
     Draw e = MakeDraw(1, 2, "mat", 3, 4, 0, 3, 1, 1.0f, 1.0f, false);
-    e.vb[0].normal[1] = std::numeric_limits<float>::infinity();
+    EditMesh(e, [](Mesh& m) { m.vb[0].normal[1] = std::numeric_limits<float>::infinity(); });
     e.mesh = level_rigid::meshHash(e);
     Stream s2 = MakeStream(1, {e}, true);
     CHECK(!level_rigid::validate(s2));
@@ -487,7 +519,7 @@ TEST(LevelRigid, HistoryMeshChangeResetsPrevious)
     // same object/lifetime/model/child/bone, vertex data moved and the mesh
     // re-hashed -> different mesh key, previous does not carry over
     Draw d2 = MakeDraw(1, 10, "mat", 2, 3, 0, 3, 2, 2.0f, 2.0f, false);
-    d2.vb[1].position[1] = 7.0f;
+    EditMesh(d2, [](Mesh& m) { m.vb[1].position[1] = 7.0f; });
     d2.mesh = level_rigid::meshHash(d2);
     CHECK(d2.mesh != d1.mesh);
     Stream s2 = MakeStream(5, {d2}, true);

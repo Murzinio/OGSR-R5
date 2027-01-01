@@ -4132,17 +4132,15 @@ inline void commit(
         r5_timing::Part submitPart(r5_csv::Cpu::submit, view.pip ? 1u : 0u);
         const bool submitted = level_backend::submit(view);
         submitPart.stop();
-        // The CSV's rigid counts, outside the timed submit. The DX12 submit check hashes the stream
-        // once more.
+        // The CSV's rigid counts, outside the timed submit.
         if (submitted && rigid && r5_timing::csvOn()) {
             static std::array<std::uint64_t, level_rigid_bridge::kMaxDraws> meshes;
             const r5_csv::RigidStats stats = r5_csv::rigidStats(view.rigid, meshes);
             const unsigned csvView = view.pip ? 1u : 0u;
             r5_timing::csvCount(csvView, r5_csv::Count::rigid_draws, stats.draws);
             r5_timing::csvCount(csvView, r5_csv::Count::rigid_meshes, stats.meshes);
-            r5_timing::csvCount(csvView, r5_csv::Count::rigid_copied_bytes, stats.bytes);
-            r5_timing::csvCount(csvView, r5_csv::Count::rigid_hashed_bytes,
-                level_rigid_bridge::hashedBytes() + (level_backend::vulkan() ? 0 : stats.bytes));
+            r5_timing::csvCount(csvView, r5_csv::Count::rigid_copied_bytes, level_rigid_bridge::copiedBytes());
+            r5_timing::csvCount(csvView, r5_csv::Count::rigid_hashed_bytes, level_rigid_bridge::hashedBytes());
         }
         if (!submitted) {
             const char* guard = "";

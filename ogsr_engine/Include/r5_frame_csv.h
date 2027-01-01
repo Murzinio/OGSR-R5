@@ -105,10 +105,13 @@ inline std::size_t distinct(const void** values, std::size_t count) noexcept
     return static_cast<std::size_t>(std::unique(values, values + count) - values);
 }
 
-// Vertex and index bytes of one draw's mesh.
+// Vertex and index bytes of one draw's mesh, 0 without one.
 template <class Draw> std::uint64_t meshBytes(const Draw& draw) noexcept
 {
-    return draw.vb.size() * sizeof(draw.vb[0]) + draw.ib.size() * sizeof(draw.ib[0]);
+    if (!draw.geometry)
+        return 0;
+    const auto& mesh = *draw.geometry;
+    return mesh.vb.size() * sizeof(mesh.vb[0]) + mesh.ib.size() * sizeof(mesh.ib[0]);
 }
 
 // Draws, meshes of different content (by `mesh` hash) and mesh bytes of one rigid stream. `scratch`

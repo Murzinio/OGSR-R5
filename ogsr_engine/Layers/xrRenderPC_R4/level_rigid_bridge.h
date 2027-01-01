@@ -48,6 +48,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <memory>
 #include <string>
 #include <utility>
 #include <vector>
@@ -120,7 +121,8 @@ struct State
     uint32_t multi = 0;
     uint32_t other = 0;
     double hashMs = 0.0; // mesh hashing of the harvest, CSV only
-    uint64_t hashedBytes = 0; // mesh bytes hashed by the harvest and the checks here, CSV only
+    uint64_t hashedStart = 0; // level_rigid::meshBytesHashed at beginView, CSV only
+    uint64_t copiedBytes = 0; // mesh bytes copied from the source arrays for the view, CSV only
     level_rigid::History history;
     level_rigid::Stream stream;
 };
@@ -349,7 +351,8 @@ inline bool beginView(uint32_t dev, bool pip)
     }
     clearCounters(s);
     s.hashMs = 0.0;
-    s.hashedBytes = 0;
+    s.hashedStart = level_rigid::meshBytesHashed.load(std::memory_order_relaxed);
+    s.copiedBytes = 0;
     s.viewDev = dev;
     s.viewPip = pip;
     s.stream.active = true;
@@ -497,26 +500,29 @@ inline void consider(const Candidate& c)
     std::memcpy(draw.previous, c.world, sizeof(draw.previous));
     draw.history = false;
 
-    draw.vb.resize(c.vbRows);
+    auto mesh = std::make_shared<level_rigid::Mesh>();
+    mesh->vb.resize(c.vbRows);
     for (uint32_t row = 0; row < c.vbRows; ++row)
     {
         const vertBoned1W& src = c.vb[row];
-        draw.vb[row].position[0] = src.P.x;
-        draw.vb[row].position[1] = src.P.y;
-        draw.vb[row].position[2] = src.P.z;
-        draw.vb[row].normal[0] = src.N.x;
-        draw.vb[row].normal[1] = src.N.y;
-        draw.vb[row].normal[2] = src.N.z;
+        level_rigid::Vertex& dst = mesh->vb[row];
+        dst.position[0] = src.P.x;
+        dst.position[1] = src.P.y;
+        dst.position[2] = src.P.z;
+        dst.normal[0] = src.N.x;
+        dst.normal[1] = src.N.y;
+        dst.normal[2] = src.N.z;
         if (level_backend::vulkan())
-            level_r4_pack::direction(draw.vb[row].normal);
+            level_r4_pack::direction(dst.normal);
     }
-    draw.ib.assign(c.ib, c.ib + c.ibCount);
+    mesh->ib.assign(c.ib, c.ib + c.ibCount);
+    draw.geometry = std::move(mesh);
     if (r5_timing::csvOn())
     {
+        s.copiedBytes += r5_csv::meshBytes(draw);
         const long long start = r5_timing::ticks();
         draw.mesh = level_rigid::meshHash(draw);
         s.hashMs += r5_timing::elapsedMs(start);
-        s.hashedBytes += r5_csv::meshBytes(draw);
     }
     else
         draw.mesh = level_rigid::meshHash(draw);
@@ -677,11 +683,6 @@ inline bool prepare(level_view::View& view, uint32_t dev, bool pip)
             return false;
         }
     }
-    // The two checks and the history pass each hash every mesh of the stream once.
-    if (r5_timing::csvOn())
-        for (const level_rigid::Draw& draw : stream.draws)
-            s.hashedBytes += 3 * r5_csv::meshBytes(draw);
-
     // Accounting identity of consider(): every counted candidate is exactly
     // one selected, multi or other. A stream whose draw count disagrees with
     // the selected counter is malformed; fail closed before dispatch.
@@ -705,10 +706,16 @@ inline bool prepare(level_view::View& view, uint32_t dev, bool pip)
     return true;
 }
 
-// Mesh bytes hashed for the view up to its prepare (CSV only); the submit check is not in it.
+// Mesh bytes hashed since the view began, the submit check included (CSV only).
 inline uint64_t hashedBytes()
 {
-    return state().hashedBytes;
+    return level_rigid::meshBytesHashed.load(std::memory_order_relaxed) - state().hashedStart;
+}
+
+// Mesh bytes copied from the source arrays for the view (CSV only).
+inline uint64_t copiedBytes()
+{
+    return state().copiedBytes;
 }
 
 // One pair of rows per accepted view, after its LEVELSKY row. The counts and

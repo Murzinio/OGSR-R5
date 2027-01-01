@@ -1340,10 +1340,12 @@ struct World::State
             d.history = src.words[12] != 0u;
             std::memcpy(d.world, &src.words[14], sizeof(d.world));
             std::memcpy(d.previous, &src.words[30], sizeof(d.previous));
-            d.vb.resize(src.vertexCount);
-            std::memcpy(d.vb.data(), src.vertices,
+            auto mesh = std::make_shared<level_rigid::Mesh>();
+            mesh->vb.resize(src.vertexCount);
+            std::memcpy(mesh->vb.data(), src.vertices,
                 size_t(src.vertexCount) * sizeof(level_rigid::Vertex));
-            d.ib.assign(src.indices, src.indices + src.indexCount);
+            mesh->ib.assign(src.indices, src.indices + src.indexCount);
+            d.geometry = std::move(mesh);
             plan.stream.draws.push_back(std::move(d));
         }
         check(level_rigid::validate(plan.stream), "rigid stream validation failed");
@@ -1355,8 +1357,8 @@ struct World::State
         plan.uboOffsets.reserve(plan.stream.draws.size());
         for (const auto& d : plan.stream.draws)
         {
-            const VkDeviceSize drawVbBytes = VkDeviceSize(d.vb.size()) * sizeof(level_rigid::Vertex);
-            const VkDeviceSize drawIbBytes = VkDeviceSize(d.ib.size()) * sizeof(uint16_t);
+            const VkDeviceSize drawVbBytes = VkDeviceSize(d.geometry->vb.size()) * sizeof(level_rigid::Vertex);
+            const VkDeviceSize drawIbBytes = VkDeviceSize(d.geometry->ib.size()) * sizeof(uint16_t);
             plan.vbOffsets.push_back(plan.vbBytes);
             plan.vbBytes = (plan.vbBytes + drawVbBytes + 15) & ~VkDeviceSize(15);
             plan.ibOffsets.push_back(plan.ibBytes);
@@ -1690,10 +1692,10 @@ struct World::State
         for (size_t i = 0; i < plan.stream.draws.size(); ++i)
         {
             const auto& d = plan.stream.draws[i];
-            std::memcpy(slot.rigidVb.mapped + plan.vbOffsets[i], d.vb.data(),
-                d.vb.size() * sizeof(level_rigid::Vertex));
-            std::memcpy(slot.rigidIb.mapped + plan.ibOffsets[i], d.ib.data(),
-                d.ib.size() * sizeof(uint16_t));
+            std::memcpy(slot.rigidVb.mapped + plan.vbOffsets[i], d.geometry->vb.data(),
+                d.geometry->vb.size() * sizeof(level_rigid::Vertex));
+            std::memcpy(slot.rigidIb.mapped + plan.ibOffsets[i], d.geometry->ib.data(),
+                d.geometry->ib.size() * sizeof(uint16_t));
             RigidConstants rc{};
             std::memcpy(rc.vp, vp, sizeof(rc.vp));
             std::memcpy(rc.world, d.world, sizeof(rc.world));
