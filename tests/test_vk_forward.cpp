@@ -45,7 +45,8 @@ TEST(VkForward, ConstantsEyeFogAndFlags)
     CHECK(c.sunColor[3] == fx::kRain);
 }
 
-// Water, vertex and plane coverage above the committed minimums with finite colours; every pipeline control moves past minControlPixels.
+// Water, vertex and plane coverage exceed the committed minimums with finite colours; every planted scene-data fault moves at least minControlPixels.
+// Pipeline cull and depth faults remain for the GPU run.
 TEST(VkForward, FixtureCoversEveryKindAndItsFaults)
 {
     const fx::Tolerance t = tolerance();

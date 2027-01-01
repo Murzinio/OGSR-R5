@@ -51,8 +51,6 @@ TEST(VkGlass, ReflectionsStayClearOfCubeFaceEdges)
         }
 }
 
-// A fault must move a tile well past the tolerance or not at all, or the
-// predicted tile set would depend on GPU rounding.
 // Each fault moves a tile well past 4x tolerance or not at all, so the predicted tile set never depends on GPU rounding.
 TEST(VkGlass, NoPlantedFaultSitsOnTheTolerance)
 {
@@ -116,7 +114,6 @@ TEST(VkDistortion, EveryPlantedFaultIsDetectable)
     CHECK_EQ(dx::differingPixels(dx::Fault::NoDepthTest), 356u);
 }
 
-// The harness uploads the fixture's level through vk_level::plan.
 // The harness uploads the fixture's level through vk_level::plan with no error.
 TEST(VkGlass, FixtureLevelIsAcceptedByTheUploadPlan)
 {

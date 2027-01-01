@@ -3,7 +3,7 @@
 
 #include "vk_not_drawn.h"
 
-// Pass 1 draws when it has anything the earlier pass lacked; passes 0/2 with nothing new stay omitted.
+// Reports a pass above 0 that has items or trees; pass 0 and empty passes are not reported.
 TEST(VkNotDrawn, S08LaterPriority0Pass)
 {
     CHECK(!vk_not_drawn::laterPass(0, 5, 5));
@@ -12,21 +12,21 @@ TEST(VkNotDrawn, S08LaterPriority0Pass)
     CHECK(vk_not_drawn::laterPass(2, 0, 1));
 }
 
-// Zero forward trees omit; one or more draw.
+// Reports any forward trees.
 TEST(VkNotDrawn, S09ForwardTrees)
 {
     CHECK(!vk_not_drawn::forwardTrees(0));
     CHECK(vk_not_drawn::forwardTrees(1));
 }
 
-// A skeletal leaf omits, a non-skeletal leaf draws.
+// Reports a leaf that is not a skeleton part.
 TEST(VkNotDrawn, L02NonSkeletalLeaf)
 {
     CHECK(!vk_not_drawn::nonSkeletalLeaf(true));
     CHECK(vk_not_drawn::nonSkeletalLeaf(false));
 }
 
-// A shadowed spot with range draws; anything untextured, unlit or light-adding is omitted (point lights have no texture to miss).
+// Reports an unshadowed spot that adds light; point lights, shadowed spots and black spots are not reported.
 TEST(VkNotDrawn, S05UnshadowedSpot)
 {
     CHECK(vk_not_drawn::unshadowedSpot(true, 0, 0.f, 0.1f, 0.f));
@@ -35,7 +35,7 @@ TEST(VkNotDrawn, S05UnshadowedSpot)
     CHECK(!vk_not_drawn::unshadowedSpot(true, 0, 0.f, 0.f, 0.f)); // adds no light in R4 either
 }
 
-// Only the 1x1 local soft shadow draws; larger or absent ones omit.
+// Reports a shadowed light when sun quality is above 0.
 TEST(VkNotDrawn, S22LocalShadowSoftness)
 {
     CHECK(!vk_not_drawn::localSoftShadow(0, 1));
@@ -43,7 +43,7 @@ TEST(VkNotDrawn, S22LocalShadowSoftness)
     CHECK(vk_not_drawn::localSoftShadow(1, 1));
 }
 
-// A stale texture or loader-clamped index draws; clean or missing textures omit.
+// Reports a filter setting that differs from the loaded one after clamping; no textures or no change produces no report.
 TEST(VkNotDrawn, S21FilterChangedInPlay)
 {
     CHECK(!vk_not_drawn::filterStale(0, 0.f, 4, -1.f)); // no textures yet

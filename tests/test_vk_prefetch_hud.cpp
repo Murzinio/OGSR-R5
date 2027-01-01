@@ -30,7 +30,6 @@ TEST(VkPrefetchHud, OtherModelsKeepTheFlag) {
     CHECK(!rule(true, true, true, "weapons\\hands\\wpn_hand_01"));
 }
 
-// R4 finds no file "<key>.ogf" for such a key, so it prefetches nothing.
 // A key written with an extension matches nothing: R4 finds no "<key>.ogf" and prefetches nothing.
 TEST(VkPrefetchHud, AKeyWrittenWithAnExtensionMatchesNothing) {
     CHECK(!rule(true, true, true, "weapons\\val\\wpn_val_hud"));

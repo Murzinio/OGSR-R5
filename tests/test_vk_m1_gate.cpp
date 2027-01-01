@@ -4,7 +4,7 @@
 
 #include "../ogsr_engine/Include/vk_m1_gate.h"
 
-// The M1 gloss set keeps base_aref_bump-hq as Foliage; steeper and darker gloss variants fail both classifiers.
+// The gate keeps base_aref_bump-hq as Foliage and refuses steep variants, including one the engine classifier accepts.
 TEST(VkM1Gate, GlossKeepsTheM1Set) {
     level_gloss::Mode mode = level_gloss::Mode::Flat;
     CHECK(vk_m1::classifyGloss("deffer_base_aref_bump-hq", mode));

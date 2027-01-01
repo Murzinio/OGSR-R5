@@ -29,7 +29,7 @@ TEST(VkHudWeapons, ClassifyNeedsTheVulkanFlag)
     CHECK(!level_model_surface::classify("deffer_base_hud_flat", true, true, true, mode, true));
 }
 
-// The HUD shader issue needs the flag for 2/3/4-bone draws and for flat HUD pixel shaders; without it only the 2-bone non-flat case passes.
+// Two-bone HUD draws and flat HUD pixel shaders pass only with the flag; 3- and 4-bone draws are refused even with it.
 TEST(VkHudWeapons, ShaderIssueTakesTwoBonesOnlyWithTheFlag)
 {
     using level_preview::equipmentShaderIssue;
@@ -93,8 +93,6 @@ TEST(VkHudWeapons, SlideWindowIsTheOneR4Picks)
     CHECK(slideWindow(std::numeric_limits<float>::quiet_NaN(), 5) == -1);
 }
 
-// T05: a two-window slide table as CSkeletonX_PM holds it, and the window
-// R4 (FSkinned.cpp:302) picks on both sides of the rounding boundary.
 // A two-window slide table as CSkeletonX_PM holds it: lod picks the window R4 picks, and an overrunning table is refused.
 TEST(VkHudWeapons, TwoWindowTableSelectsBySlideWindowAndRefusesAnOverrun)
 {
@@ -123,9 +121,6 @@ TEST(VkHudWeapons, TwoWindowTableSelectsBySlideWindowAndRefusesAnOverrun)
     CHECK(!level_equipment::windowValid(9, 12, 2, meshVertices, meshIndices));
 }
 
-// T05: a raw 2W vertex (vertBoned2W: matrix0, matrix1, w) through the producer's
-// packer, on both sides of R4's weight rounding (FSkinned.cpp:97). The stored
-// weight moves with bone 1, the residual with bone 0.
 // A raw 2W vertex keeps slot order through the packer on both sides of R4's weight rounding (FSkinned.cpp:97): stored weight with bone 1, residual with bone 0.
 TEST(VkHudWeapons, RawTwoBoneVertexKeepsSlotOrderAndR4Rounding)
 {

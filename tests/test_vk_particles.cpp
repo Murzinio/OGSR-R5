@@ -73,7 +73,7 @@ TEST(VkParticles, EveryPlantedFaultIsDetectable)
     CHECK_EQ(fx::expected(13, fx::Fault::CullBack).maskDrawn, false);
 }
 
-// Reversed sprites wind clockwise (negative cross product, y up) and the rest counter-clockwise.
+// Reversed sprites wind counter-clockwise (positive cross product, y up) and the rest clockwise.
 TEST(VkParticles, ReversedSpritesAreBackFaces)
 {
     const fx::Scene s;
@@ -103,8 +103,6 @@ TEST(VkParticles, FixtureObeysTheFrameRules)
     CHECK_EQ(fx::positionImage().size(), size_t(fx::kSize) * fx::kSize * 4);
 }
 
-// A fault must move a tile well past the tolerance or not at all, or the
-// predicted tile set would depend on GPU rounding.
 // Each fault moves a tile well past 1.5x colour tolerance or stays under half of it, never onto it, or GPU rounding would decide the tile set.
 TEST(VkParticles, NoPlantedFaultSitsOnTheTolerance)
 {
