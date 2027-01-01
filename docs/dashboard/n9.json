@@ -1,10 +1,10 @@
 {
   "byline": "Written by Claude Opus 5.6 (claude-opus-5-6), Tech Lead",
-  "updated": "2027-01-01 23:12",
+  "updated": "2027-01-01 23:19",
   "title": "R5 DX12 N9: performance",
   "plan": "https://github.com/Murzinio/OGSR-R5/blob/main/docs/R5_PERFORMANCE_PLAN.md",
-  "now": "The GPU timers are being corrected after their review. The test script is nearly finished. Trial runs, not a verdict, average fps of R5 DX12 against R4: Default 78 / 256 standing, 112 / 289 walking, 14 / 153 in the fight; Extreme 71 / 156, 80 / 173, 13 / 113.",
-  "owner": "Nothing right now. Next: the ranked list of fixes, after the measurements.",
+  "now": "The GPU timers are finished and reviewed. Tracy zones are being built, the test script gets its last check, and three workers prepare the later steps by reading. Trial runs, not a verdict, average fps of R5 DX12 against R4: Default 78 / 256 standing, 112 / 289 walking, 14 / 153 in the fight; Extreme 71 / 156, 80 / 173, 13 / 113.",
+  "owner": "Question: may candidates 1 and 2 (check and store each mesh once) be built on a branch before the ranked list?",
   "goal": "R5 DX12 within 10 % of R4 on Cordon, with the same picture, and without the 35 to 45 ms stutter.",
   "results": {
     "note": "Empty until the first recording on the combined build.",
@@ -93,13 +93,13 @@
         },
         {
           "name": "A. GPU pass timers and the parts of the CPU work",
-          "state": "running",
-          "who": "Claude Sonnet 5.6 high",
-          "note": "Works. Seven points from the review are being corrected."
+          "state": "done",
+          "who": "Claude Sonnet 5.6 high, GPT-6.3 Astra",
+          "note": "Reviewed and corrected. The automatic builds are running."
         },
         {
           "name": "B. Tracy zones and markers",
-          "state": "waiting",
+          "state": "running",
           "who": "Claude Sonnet 5.6 low"
         },
         {
@@ -117,7 +117,23 @@
         {
           "name": "Review of the code",
           "state": "running",
-          "who": "GPT-6.3 Astra"
+          "who": "GPT-6.3 Astra",
+          "note": "A and C reviewed. B is missing."
+        },
+        {
+          "name": "Preparation: post effects of DX12 compared with R4",
+          "state": "running",
+          "who": "Claude Sonnet 5.6 high"
+        },
+        {
+          "name": "Preparation: design for storing each mesh once",
+          "state": "running",
+          "who": "Claude Sonnet 5.6 high"
+        },
+        {
+          "name": "Preparation: the stutter in the data we have",
+          "state": "running",
+          "who": "Claude Sonnet 5.6 high"
         }
       ]
     },
@@ -283,6 +299,10 @@
     {
       "date": "2027-01-01",
       "text": "Trial pair at Default with the new fight: the counts of living, bodies and weapons agree on both renderers."
+    },
+    {
+      "date": "2027-01-01",
+      "text": "GPU timers corrected after the review. In the village the repeated mesh checks cost about 3 of 13 ms per frame. Three more workers started on preparation."
     }
   ]
 }
