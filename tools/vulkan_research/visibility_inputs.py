@@ -39,14 +39,17 @@ CAPTURE_FILES = ('game.log', 'run.json', 'summary.json',
                  'visibility/geometry.bin', 'visibility/input.json', 'visibility/reference.json')
 
 
+# Returns the lowercase SHA-256 hex digest of supplied bytes.
 def sha(data):
     return hashlib.sha256(data).hexdigest()
 
 
+# Runs a Git command in a specified repository and returns its captured stdout bytes.
 def git(repo, *args):
     return subprocess.run(['git', '-C', str(repo), *args], check=True, capture_output=True).stdout
 
 
+# Resolves the repository root by running Git from this script's directory.
 def repo_root():
     return Path(subprocess.run(['git', 'rev-parse', '--show-toplevel'], check=True, capture_output=True,
                                text=True, cwd=Path(__file__).parent).stdout.strip())
@@ -122,6 +125,7 @@ def check_controls_against_ledger(tree, summary):
     return problems
 
 
+# Copies pinned revision/capture inputs into a new output tree, runs oracle and published tests, writes a hash manifest, and marks files read-only.
 def freeze(out):
     repo = repo_root()
     out = Path(out)
@@ -179,6 +183,7 @@ def freeze(out):
     return test.returncode
 
 
+# Rehashes every manifested file, rejects modified or extra files, and requires the frozen oracle summary to match.
 def verify(out):
     out = Path(out)
     manifest = json.loads((out / 'MANIFEST.json').read_text())
@@ -193,6 +198,7 @@ def verify(out):
     print('verified', len(manifest['files']), 'files and', len(summary), 'cases')
 
 
+# Dispatches freeze, verify, and single-case oracle subcommands with their required output paths.
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = p.add_subparsers(dest='cmd', required=True)
