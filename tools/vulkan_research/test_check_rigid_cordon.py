@@ -42,6 +42,7 @@ def _matrix_bits(tx=0.0):
     return m
 
 
+# Builds a 46-word rigid row with split model/mesh IDs, geometry counts, history/generation, and current/previous affine matrices.
 def _draw(idx, *, obj=7, lifetime=3, model=0x123456789ABCDEF0, child=1, bone=2,
           mesh=0x0FEDCBA987654321, first=0, count=3, vertices=3, history=0,
           generation=1, world=None, previous=None):
@@ -52,10 +53,12 @@ def _draw(idx, *, obj=7, lifetime=3, model=0x123456789ABCDEF0, child=1, bone=2,
             generation) + tuple(world) + tuple(previous)
 
 
+# Packs each rigid row as little-endian uint32 words and concatenates the receipt.
 def _pack(rows):
     return b"".join(struct.pack(f"<{len(row)}I", *row) for row in rows)
 
 
+# Builds a LEVELRIGID marker with total/selected/multi/other counts, history count, and FNV digest.
 def _marker(dev, rows, multi=0, other=0):
     return dict(dev=dev, total=len(rows) + multi + other, selected=len(rows),
                 multi=multi, other=other,
@@ -63,6 +66,7 @@ def _marker(dev, rows, multi=0, other=0):
                 digest=rigid.fnv_words(rows))
 
 
+# Builds the LEVELRIGIDKEY count and key-hash marker for a row set.
 def _key_marker(dev, rows):
     return dict(dev=dev, count=len(rows), hash16=rigid.rigid_key_hash(rows))
 
@@ -83,20 +87,24 @@ def _issue_hash(rows, keep):
     return rigid.fnv_words(projection)
 
 
+# Builds an ISSUE marker with device, issued count, and hash.
 def _issue_marker(dev, count, hash16):
     return dict(dev=dev, count=count, hash16=hash16)
 
 
+# Formats device, view, total/selected/multi/other/history counts, and digest as one LEVELRIGID row.
 def _rigid_line(dev, rows, multi=0, other=0, view="main"):
     m = _marker(dev, rows, multi=multi, other=other)
     return (f"LEVELRIGID {dev} {view} {m['total']} {m['selected']} {m['multi']} "
             f"{m['other']} {m['history']} {m['digest']}")
 
 
+# Writes device, main view, key count, and sixteen-digit key hash in LEVELRIGIDKEY format.
 def _key_line(dev, count, hash16):
     return f"LEVELRIGIDKEY {dev} main {count} {hash16}"
 
 
+# Writes device, main view, issued count, and sixteen-digit issue hash in LEVELRIGIDISSUE format.
 def _issue_line(dev, count, hash16):
     return f"LEVELRIGIDISSUE {dev} main {count} {hash16}"
 
@@ -122,6 +130,7 @@ def _route_log(devs, rows, *, prefix=""):
     return "".join(f"{prefix}{line}\n" for line in lines)
 
 
+# Writes issued, id, depth, color, tree, and rigid files for a synthetic sampled capture.
 def _write_capture(cap, rows, id_values, width=4, height=4, trees=0):
     cap.mkdir(parents=True, exist_ok=True)
     lines = [f"{ordinal} {visual} 0 0 0 32 0 100 0 30"
@@ -174,7 +183,9 @@ def _base_frames(w_a, w_b, obj=7):
     ]
 
 
+# Pins rigid constants and independently verifies both hash projections.
 class TestRigidConstantsAndHash(unittest.TestCase):
+    # Requires 2551/10/2561 frame counts, 15 samples, 46-word/184-byte rows, 26-word keys, 4096-draw and id-mask limits, and the empty FNV basis.
     def test_n6_constants_match_contract(self):
         self.assertEqual(rigid.FRAME_COUNT, 2551)
         self.assertEqual(rigid.FLASH_FRAMES, 10)
@@ -189,7 +200,9 @@ class TestRigidConstantsAndHash(unittest.TestCase):
         self.assertEqual(rigid.RIGID_ID_MASK, 0x7FFFFFFF)
         self.assertEqual(rigid.EMPTY_FNV64, "cbf29ce484222325")
 
+    # Compares full-row, key, and reordered-issue hashes with an independent byte-wise FNV implementation, including empty input.
     def test_fnv_matches_independent_reference(self):
+        # Computes FNV-1a64 directly from little-endian word bytes with the standard offset and prime.
         def ref(words):
             h = 14695981039346656037
             for w in words:
@@ -211,6 +224,7 @@ class TestRigidConstantsAndHash(unittest.TestCase):
                               for w in p]))
 
 
+# Checks rigid marker streams, key/issue rules, pair equality, and malformed input rejection.
 class TestRigidMarkers(unittest.TestCase):
     def test_marker_stream_2551_positive_control(self):
         """The matched opaque control contract at the full ordered 2551 rows:
@@ -235,6 +249,7 @@ class TestRigidMarkers(unittest.TestCase):
         self.assertEqual(counts["levelrigidkey_rows"], 2551)
         self.assertEqual(counts["levelrigidissue_rows"], 2551)
 
+    # Accepts a two-row Vulkan route with keys but no ISSUE or opaque markers and requires zero issued counts.
     def test_marker_stream_vulkan_route_without_issue_or_opaque(self):
         devs = [100, 101]
         rows = [_draw(0)]
@@ -249,6 +264,7 @@ class TestRigidMarkers(unittest.TestCase):
         self.assertEqual(counts["levelrigidissue_rows"], 0)
         self.assertEqual(counts["issued"], 0)
 
+    # Accepts a timestamp/thread prefix while preserving device and key count.
     def test_marker_allows_log_prefix(self):
         devs = [100]
         rows = [_draw(0)]
@@ -257,6 +273,7 @@ class TestRigidMarkers(unittest.TestCase):
         self.assertEqual(rigids[0]["dev"], 100)
         self.assertEqual(keys[0]["count"], 1)
 
+    # Rejects malformed fields, digests, integers, duplicate markers, opaque payloads, and explicit error rows.
     def test_marker_rejects_malformed_lines(self):
         devs = [100]
         digest = rigid.EMPTY_FNV64
@@ -288,6 +305,7 @@ class TestRigidMarkers(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     rigid.rigid_marker_rows(text, "r4", devs, 1)
 
+    # Requires missing, duplicate, reordered, and absent-key streams to fail their length/order checks.
     def test_marker_rejects_duplicate_missing_reordered(self):
         rows = [_draw(0)]
         good = _route_log([100, 101], rows)
@@ -306,6 +324,7 @@ class TestRigidMarkers(unittest.TestCase):
                 "".join(_rigid_line(d, rows) + "\n" for d in (100, 101)),
                 "r4", [100, 101], 2)
 
+    # Requires total=selected+multi+other, selected<=4096, history<=selected, and empty digests for zero selection.
     def test_marker_frame_invariants(self):
         k = _key_marker(100, [_draw(0)])
         base = dict(dev=100, total=1, selected=1, multi=0, other=0, history=0,
@@ -325,6 +344,7 @@ class TestRigidMarkers(unittest.TestCase):
             rigid.check_rigid_marker_frames(
                 [zero], [dict(dev=100, count=0, hash16=rigid.EMPTY_FNV64)], [], "r4")
 
+    # Requires KEY count to equal selected and zero count iff the empty FNV hash, while accepting a valid empty pair.
     def test_key_stream_exact_and_zero_iff(self):
         rows = [_draw(0)]
         k = _key_marker(100, rows)
@@ -347,6 +367,7 @@ class TestRigidMarkers(unittest.TestCase):
                   digest=rigid.EMPTY_FNV64)],
             [dict(dev=100, count=0, hash16=rigid.EMPTY_FNV64)], [], "r4")
 
+    # Requires a complete ISSUE stream for control logs and forbids ISSUE rows in Vulkan route logs.
     def test_issue_required_on_control_only(self):
         devs = [100, 101]
         rows = [_draw(0)]
@@ -359,6 +380,7 @@ class TestRigidMarkers(unittest.TestCase):
             rigid.rigid_marker_rows(_control_log(devs, rows), "vk", devs, 2,
                                     control=False)
 
+    # Requires exactly one LEVELOPAQUE control=1 in control logs and none in route logs.
     def test_opaque_marker_rules(self):
         devs = [100]
         rows = [_draw(0)]
@@ -377,6 +399,7 @@ class TestRigidMarkers(unittest.TestCase):
                 "LEVELOPAQUE control=1\n" + _route_log(devs, rows), "vk",
                 devs, 1, control=False)
 
+    # Requires explicit LEVELIVE errors to fail in both control and route modes.
     def test_levelive_error_rejects_on_both_logs(self):
         devs = [100]
         rows = [_draw(0)]
@@ -388,6 +411,7 @@ class TestRigidMarkers(unittest.TestCase):
                     rigid.rigid_marker_rows(poisoned, "log", devs, 1,
                                             control=control)
 
+    # Requires issued<=selected and zero count iff empty hash, while accepting a real issued subset.
     def test_issue_subset_and_zero_iff(self):
         rows = [_draw(0), _draw(1, obj=8)]
         r = _marker(100, rows)
@@ -410,6 +434,7 @@ class TestRigidMarkers(unittest.TestCase):
         rigid.check_rigid_marker_frames([r], [_key_marker(100, rows)],
                                         [subset], "r4")
 
+    # Requires a nonzero aggregate ISSUE count across frames.
     def test_issue_aggregate_must_be_nonzero(self):
         empty = dict(dev=100, total=0, selected=0, multi=0, other=0, history=0,
                      digest=rigid.EMPTY_FNV64)
@@ -436,6 +461,7 @@ class TestRigidMarkers(unittest.TestCase):
                 self.assertNotEqual(issues[0]["hash16"], key_hash)
                 rigid.check_rigid_marker_frames(rigids, keys, issues, "r4")
 
+    # Requires every LEVELRIGID and LEVELRIGIDKEY frame to match exactly across the pair.
     def test_pair_requires_exact_agreement_every_frame(self):
         devs = [100, 101, 102]
         rows = [_draw(0)]
@@ -454,12 +480,15 @@ class TestRigidMarkers(unittest.TestCase):
         rigid.compare_rigid_markers(keys_a, keys_a, "LEVELRIGIDKEY")
 
 
+# Checks rigid receipt framing, structural rules, and marker reconciliation.
 class TestRigidReceipt(unittest.TestCase):
+    # Creates two rigid rows and their packed receipt for each receipt test.
     def setUp(self):
         self.rows = [_draw(0, obj=7),
                      _draw(1, obj=8, history=1, previous=_matrix_bits(-1.0))]
         self.data = _pack(self.rows)
 
+    # Requires parsed rows to round-trip and marker history/digests to reconcile.
     def test_roundtrip_and_marker_reconciliation(self):
         parsed = rigid.parse_rigid_receipt(self.data, "play 1")
         self.assertEqual(parsed, [tuple(r) for r in self.rows])
@@ -469,6 +498,7 @@ class TestRigidReceipt(unittest.TestCase):
         self.assertEqual(len(out), 2)
         self.assertEqual(rrow["history"], 1)
 
+    # Accepts an empty receipt only with zero counts and empty FNV markers.
     def test_empty_receipt(self):
         out = rigid.parse_rigid_receipt(b"", "play 1")
         self.assertEqual(out, [])
@@ -477,6 +507,7 @@ class TestRigidReceipt(unittest.TestCase):
         kzero = dict(dev=100, count=0, hash16=rigid.EMPTY_FNV64)
         rigid.check_rigid_receipt(b"", zero, kzero, "play 1")
 
+    # Requires structural mutations to fail across ordinals, identities, counts, history, generation, matrices, and duplicate keys.
     def test_malformed_receipt_rejects(self):
         cases = [
             ("non_dense_ordinal", "rigid_non_dense_ordinal",
@@ -522,12 +553,14 @@ class TestRigidReceipt(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, pattern):
                     rigid.parse_rigid_receipt(_pack(mutate(rows)), "play 1")
 
+    # Rejects a four-byte tail as row-misaligned and a two-byte truncation as word-misaligned.
     def test_size_alignment_guards(self):
         with self.assertRaisesRegex(ValueError, "rigid_size_not_row_aligned"):
             rigid.parse_rigid_receipt(self.data + b"\x00\x00\x00\x00", "play 1")
         with self.assertRaisesRegex(ValueError, "rigid_size_not_word_aligned"):
             rigid.parse_rigid_receipt(self.data[:-2], "play 1")
 
+    # Requires receipt size, digest, history, KEY hash/count/presence, and selected-limit mismatches to fail.
     def test_receipt_marker_mismatches_reject(self):
         rrow = _marker(100, self.rows)
         krow = _key_marker(100, self.rows)
@@ -556,17 +589,21 @@ class TestRigidReceipt(unittest.TestCase):
                                       krow, "play 1")
 
 
+# Checks independent per-run samples, pair bytes, hostile ids, history, coverage, and allocation guards.
 class TestRigidSamples(unittest.TestCase):
+    # Builds a disposable R4/Vulkan pair for the supplied sampled frames.
     def _pair(self, frames, width=4, height=4):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         root = Path(tmp.name)
         return _build_pair(root, frames, width=width, height=height)
 
+    # Calls check_rigid_samples with identical marker lists on both sides and configurable samples.
     def _check(self, r4, vk, rigids, keys, samples=(1, 2)):
         return rigid.check_rigid_samples(r4, vk, (rigids, keys), (rigids, keys),
                                          samples=samples, width=4, height=4)
 
+    # Requires two rigid pixels, one visible moving draw, one adjacent proof, twelve paired files, and pathless JSON.
     def test_positive_pair_with_report(self):
         w_a, w_b = _matrix_bits(1.0), _matrix_bits(2.0)
         r4, vk, rigids, keys = self._pair(_base_frames(w_a, w_b))
@@ -604,6 +641,7 @@ class TestRigidSamples(unittest.TestCase):
         rigid.check_run_samples(r4, rigids, keys, samples=(1, 2),
                                 width=4, height=4)
 
+    # Requires main.rigid and main.id.raw byte drift and missing tree/rigid files to fail pair verification.
     def test_pair_bytes_must_match(self):
         w_a, w_b = _matrix_bits(1.0), _matrix_bits(2.0)
         r4, vk, rigids, keys = self._pair(_base_frames(w_a, w_b))
@@ -628,6 +666,7 @@ class TestRigidSamples(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "main.rigid missing"):
             self._check(r4, vk, rigids, keys)
 
+    # Rejects ordinal 5 with one selected draw and a high-bit id against an empty rigid stream.
     def test_hostile_ids_reject(self):
         w_a, w_b = _matrix_bits(1.0), _matrix_bits(2.0)
         frames = _base_frames(w_a, w_b)
@@ -644,6 +683,7 @@ class TestRigidSamples(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "rigid_id_ordinal_out_of_range"):
             self._check(r4, vk, rigids, keys)
 
+    # Requires rigid pixels to have alpha 255 and depth below the background value 1.0.
     def test_rigid_pixels_require_opaque_alpha_and_solid_depth(self):
         w_a, w_b = _matrix_bits(1.0), _matrix_bits(2.0)
         r4, vk, rigids, keys = self._pair(_base_frames(w_a, w_b))
@@ -663,6 +703,7 @@ class TestRigidSamples(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "rigid_depth_invalid"):
             self._check(r4, vk, rigids, keys)
 
+    # Reorders two moving receipt payloads while preserving planes and requires the marker digest to reject it.
     def test_reordering_while_planes_unchanged_rejects(self):
         # Two persistent moving draws; reorder the receipt payloads (dense
         # ordinals kept) while every plane stays byte-identical.
@@ -680,6 +721,7 @@ class TestRigidSamples(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "levelrigid_digest_mismatch"):
             self._check(r4, vk, rigids, keys)
 
+    # Rejects missing history on a persistent key, history on a new key, wrong previous world, and generation regression.
     def test_bad_history_reset_rejects(self):
         w_a, w_b = _matrix_bits(1.0), _matrix_bits(2.0)
 
@@ -716,6 +758,7 @@ class TestRigidSamples(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "rigid_generation_regression"):
             self._check(r4, vk, rigids, keys)
 
+    # Requires foreground, visible motion, and adjacent-history coverage; rejects each missing witness independently.
     def test_missing_coverage_rejects(self):
         w_a, w_b = _matrix_bits(1.0), _matrix_bits(2.0)
 
@@ -756,6 +799,7 @@ class TestRigidSamples(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "no_adjacent_history_proof_across_run"):
             self._check(r4, vk, rigids, keys)
 
+    # Requires marker/receipt size mismatch and selected=5000 to fail before receipt decoding.
     def test_allocation_guards_reject_before_decode(self):
         w_a, w_b = _matrix_bits(1.0), _matrix_bits(2.0)
         r4, vk, rigids, keys = self._pair(_base_frames(w_a, w_b))
@@ -773,7 +817,9 @@ class TestRigidSamples(unittest.TestCase):
             self._check(r4, vk, rigids, keys)
 
 
+# Checks pathless reports, path scrubbing, and CLI failure/usage contracts.
 class TestPathlessAndCli(unittest.TestCase):
+    # Accepts pathless nested values and rejects relative, drive-qualified, and separator-containing report strings.
     def test_require_pathless_accepts_and_rejects(self):
         rigid.require_pathless({"ok": True, "sha256": {"main.id.raw": "0" * 16},
                                 "vals": [1, 2.5, None, "cbf29ce484222325"]})
@@ -783,12 +829,14 @@ class TestPathlessAndCli(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "report path string"):
                     rigid.require_pathless(bad)
 
+    # Replaces both run roots with @PATH@ and leaves no slash or backslash in the scrubbed message.
     def test_scrub_paths_leaves_no_separators(self):
         out = rigid.scrub_paths("failed at D:/runs/r4/world/f1 in x",
                                 "D:/runs/r4", "D:/runs/vk")
         self.assertIsNone(re.search(r"[\\/]", out))
         self.assertIn("@PATH@", out)
 
+    # Requires CLI status 1, ok=false JSON, a FAIL stderr prefix, and rejection of identical run folders.
     def test_cli_returns_rc1_with_pathless_json_on_failure(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -809,6 +857,7 @@ class TestPathlessAndCli(unittest.TestCase):
                 rc_same = rigid.main([str(raw), str(r4), str(r4)])
             self.assertEqual(rc_same, 1)
 
+    # Requires CLI usage errors to raise SystemExit with status 2.
     def test_cli_usage_error_is_rc2(self):
         with self.assertRaises(SystemExit) as ctx:
             with contextlib.redirect_stderr(io.StringIO()):
