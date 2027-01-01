@@ -22,6 +22,23 @@ struct Extent
     constexpr std::size_t pixelCount() const { return std::size_t{width} * height; }
 };
 
+// Who reads the main view's linear blur chain. Depth of field reads this frame's blur_2; bloom reads
+// it too unless it maps the image before its own blur; the rain streaks of the next frame read
+// blur_4. Without a reader the native renderer does not draw the chain (off with
+// -r5_diag -r5_no_lazy_blur). R4 draws it every frame.
+inline constexpr wchar_t kLazyOff[] = L"-r5_no_lazy_blur";
+struct Readers
+{
+    bool depthOfField = false;
+    bool bloom = false;  // bloom does not blur its own mapped image
+    bool rain = false;   // it rains, so the next frame may draw streaks
+    bool trace = false;  // a diagnostic copies the chain
+};
+inline constexpr bool chainNeeded(bool lazy, const Readers& readers)
+{
+    return !lazy || readers.depthOfField || readers.bloom || readers.rain || readers.trace;
+}
+
 // Blur chain images: main input, half/quarter/eighth intermediates and outputs.
 enum class Image
 {

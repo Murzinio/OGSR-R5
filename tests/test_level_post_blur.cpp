@@ -196,3 +196,15 @@ TEST(LevelPostBlur, BothDrawsPreserveSignedFp16RangeAtAllScales)
     }
 }
 } // namespace
+
+TEST(LevelPostBlur, TheChainIsDrawnOnlyForAReader)
+{
+    using level_post_blur::Readers;
+    using level_post_blur::chainNeeded;
+    static_assert(!chainNeeded(true, Readers{}));
+    static_assert(chainNeeded(false, Readers{}));
+    static_assert(chainNeeded(true, Readers{true, false, false, false}));
+    static_assert(chainNeeded(true, Readers{false, true, false, false}));
+    static_assert(chainNeeded(true, Readers{false, false, true, false}));
+    static_assert(chainNeeded(true, Readers{false, false, false, true}));
+}

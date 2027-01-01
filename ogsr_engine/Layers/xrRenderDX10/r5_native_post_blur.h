@@ -91,6 +91,26 @@ public:
         return S_OK;
     }
 
+    // A frame without a reader: the slot's targets exist as record() leaves them, so the first
+    // reader creates nothing, and output() is empty, so nobody reads an older frame's chain.
+    HRESULT skip(ID3D12Device* device, std::size_t slotIndex, level_post_blur::Extent display)
+    {
+        using namespace level_post_blur;
+        if (slotIndex >= Slots)
+            return E_INVALIDARG;
+        Slot& slot = slots_[slotIndex];
+        slot.ready = false;
+        const auto passes = makePasses(display, false);
+        if (!passes)
+            return S_FALSE;
+        if (!device)
+            return E_INVALIDARG;
+        const HRESULT hr = ensurePipeline(device);
+        if (FAILED(hr))
+            return hr;
+        return ensureTargets(device, slot, display, *passes, slotIndex * kSrvsPerSlot, slotIndex * kRtvsPerSlot);
+    }
+
     // The mapped source enters and leaves in PSR. Reserve independent
     // descriptors and targets for the first two spiral draws.
     HRESULT recordBloomBlur2(ID3D12Device* device, ID3D12GraphicsCommandList* list,

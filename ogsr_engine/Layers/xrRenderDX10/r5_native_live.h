@@ -3906,6 +3906,17 @@ private:
         const bool trace = postBlurTraceEnabled() && !view->directory.empty();
         auto& captures = main.postBlurReadbacks;
         HRESULT hr;
+        if (!level_post_blur::chainNeeded(lazyBlurEnabled(), blurReaders(*view, main, trace)))
+        {
+            static bool logged = false;
+            if (!logged)
+            {
+                logged = true;
+                coverageRow("R5LAZYBLUR first=skip frame=%u", view->frame);
+            }
+            hr = postBlur_.skip(device, slotIndex, display);
+            return FAILED(hr) ? hr : S_OK;
+        }
         if (trace)
         {
             hr = copyPostBlurTrace(device, list,
@@ -3942,6 +3953,28 @@ private:
         }
         main.postBlurTraceReady = true;
         return S_OK;
+    }
+
+    static bool lazyBlurEnabled()
+    {
+        static const bool enabled = !exactToken(level_post_blur::kLazyOff);
+        return enabled;
+    }
+
+    // The readers of this frame's linear blur chain (level_post_blur.h).
+    static level_post_blur::Readers blurReaders(const level_view::View& view, const Target& main, bool trace)
+    {
+        level_post_blur::Readers readers{};
+        readers.depthOfField = !postDofSkipReason(view);
+        // The same choice as recordPostBloomBuild's; the exposure scale does not enter it.
+        readers.bloom = level_post_bloom::selectBuildResponse(bloomResponseMode(mainParityFor(view)),
+            main.gradeMainAces, postDofFixtureEnabled(), 1.f).mode !=
+            level_post_bloom::ResponseMode::mapBeforeBlur;
+        readers.rain = view.lighting.rain > 0.f ||
+            (view.storm && std::any_of(view.storm->draws.begin(), view.storm->draws.end(),
+                [](const auto& draw) { return draw.kind == level_storm::Kind::Streak; }));
+        readers.trace = trace;
+        return readers;
     }
 
     // Checks the opt-in blur trace mode used by sampled post fixtures.
