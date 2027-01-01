@@ -23,6 +23,7 @@
 // cleared on level unload; bindings are never mutated while ready, so binding
 // pointers stay valid for the level lifetime.
 
+#include "level_surface_anim.h"
 #include <cmath>
 #include <cstdint>
 #include <vector>
@@ -55,6 +56,7 @@ struct Catalog {
     bool ready = false;
     std::vector<Binding> materials;
     bool foliage = false; // tree draws (visual types 7/11) resolve with the foliage rules
+    std::vector<level_surface_anim::Material> animated{}; // Vulkan: .seq materials
 };
 
 // Level-lifetime shared catalog.

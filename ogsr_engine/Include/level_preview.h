@@ -2,6 +2,7 @@
 // which failures may be omitted, when the last unbound draw may be discarded, and bounded
 // reporting of repeated signatures.
 #pragma once
+// R5 DX12 and R5 Vulkan versions combined by Claude Sonnet 5.6 (claude-sonnet-5-6).
 #include <cstddef>
 #include <cstdint>
 #include <initializer_list>
@@ -83,13 +84,24 @@ constexpr const char* equipmentAddedInM3(std::string_view ps, bool rigid, unsign
     return nullptr;
 }
 
+// The particle stream and the Vulkan frame format carry no address mode, so a
+// sprite whose blender asks for clamped addressing is drawn with wrap. 3 is
+// D3D11_TEXTURE_ADDRESS_CLAMP.
+constexpr bool particleSpriteClamped(std::uint32_t addressU, std::uint32_t addressV) noexcept
+{
+    return addressU == 3u || addressV == 3u;
+}
+
 // Inspect complete first-person passes before the producer counts an
 // offer. Missing shaders and invalid geometry are handled by the caller.
 constexpr const char* equipmentShaderIssue(std::string_view vs, std::string_view ps,
-    bool rigid, bool hull, bool domain, unsigned influences = 1u) noexcept
+    bool rigid, bool hull, bool domain, unsigned influences = 1u, bool vkHud = false) noexcept
 {
     // OGSR uses ordinary model materials in the first-person viewport.
     // The suffix is the actual skin layout, with zero reserved for rigid.
+    if (vkHud && (ps == "particle_hard" || ps == "particle_alphaonly" || ps == "models_compscreen" ||
+                     ps == "deffer_base_hud_aref_bump-hq"))
+        return "equipment_ps_unsupported";
     std::string_view prefix;
     if (ps == "particle_hard" || ps == "particle_alphaonly")
     {
@@ -103,11 +115,13 @@ constexpr const char* equipmentShaderIssue(std::string_view vs, std::string_view
         prefix = "deffer_model_hud_flat_";
     else if (ps == "deffer_base_bump-hq")
         prefix = "deffer_model_bump-hq_";
-    else if (ps == "deffer_base_flat" || ps == "models_compscreen")
-        prefix = "deffer_model_flat_";
+    else if (ps == "deffer_base_flat" || (!vkHud && ps == "models_compscreen") || (vkHud && ps == "deffer_base_aref_flat"))
+        prefix = "deffer_model_flat_"; // aref: the held artefact's glow parts, prefetch list
     else
         return "equipment_ps_unsupported";
-    if (!rigid && (influences == 0 || influences > 4))
+    // The Vulkan route caps HUD materials at two influences.
+    const bool hudMaterial = ps.starts_with("deffer_base_hud_");
+    if (!rigid && (influences == 0 || influences > 4 || (vkHud && hudMaterial && influences > 2u)))
         return "equipment_influences_unsupported";
     if (vs.size() != prefix.size() + 1 || !vs.starts_with(prefix) ||
         vs.back() != static_cast<char>('0' + (rigid ? 0u : influences)))

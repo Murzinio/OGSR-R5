@@ -1,4 +1,5 @@
 #pragma once
+// R5 DX12 and R5 Vulkan versions combined by Claude Sonnet 5.6 (claude-sonnet-5-6).
 // Portable dynamic shadow caster packet. Standalone standard C++20
 // header (C++ standard library + level_skin.h + level_model_surface.h only):
 // no D3D/DXGI/Vulkan/engine types appear here. level_shadow.h includes this
@@ -49,7 +50,7 @@
 // 0 < vertices <= vb.size(), every selected index below vertices, finite
 // affine row-major objectWorld and world ([3,7,11,15] = 0,0,0,1), finite
 // wvp matching the double-precision row product world*cascade within
-// 1e-5*(sum of abs terms + abs reference) per element, rigid palette empty
+// 1e-5*(sum of abs terms + abs reference) + 2^-148 (float underflow) per element, rigid palette empty
 // with cached maxJoint zero, nonrigid palettes of 1..128 finite bone rows with
 // maxJoint < palette.size() and world bitwise identical to objectWorld,
 // alpha images passing validateImage with a finite threshold in [0,1], and
@@ -126,6 +127,8 @@ inline constexpr double kWvpTolerance = 1e-5;
 // matrix; an element made of them alone (about 1e-40) differs from the double
 // reference by rounding or flush-to-zero far more than 1e-5 of itself.
 inline constexpr double kWvpFloor = 1e-30;
+// Underflow bound of four float products; vk_frame.h checks its own products with it.
+inline constexpr double kWvpUnderflow = 4.0 * 0x1p-150;
 inline constexpr float kMinLod = 0.09f;
 inline constexpr float kMaxLod = 1.f;
 inline constexpr float kResidualTolerance = 1e-5f;

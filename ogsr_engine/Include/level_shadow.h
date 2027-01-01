@@ -1,4 +1,5 @@
 #pragma once
+// R5 DX12 and R5 Vulkan versions combined by Claude Sonnet 5.6 (claude-sonnet-5-6).
 
 #include "level_peaks.h"
 // Portable shadow caster stream. Standalone standard C++20 header
@@ -74,6 +75,7 @@
 // and Still (Opaque) need image UINT32_MAX, alphaRef 0 and uvOffset 0 (the
 // layout still carries the UV, those paths just never consume it).
 
+#include <optional>
 #include <cmath>
 #include <cstdint>
 #include <limits>
@@ -158,6 +160,8 @@ struct Stream {
     // Set by the native-only producer: a cascade with no static caster is then
     // a cleared map. Hybrid keeps requiring one.
     bool emptyCascades = false;
+    // r_smap_2side as R4 draws the cascades; unset until the collector reads it.
+    std::optional<bool> twoSided{};
 };
 
 // Cascade spans, render-lod range, fit tolerance and layout words shared by select and validate.

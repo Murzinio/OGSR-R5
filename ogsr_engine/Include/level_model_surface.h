@@ -1,4 +1,5 @@
 #pragma once
+// R5 DX12 and R5 Vulkan versions combined by Claude Sonnet 5.6 (claude-sonnet-5-6).
 #include <array>
 // Deferred-only animated surface bindings v1. Portable,
 // standalone standard C++20 header (standard library + level_model_assets.h
@@ -163,7 +164,19 @@ struct Stream {
 // hands=true (every other mode requires false) and only the PN modes
 // require both hs and ds (every other mode requires both false).
 // Every other name or flag combination is unknown: false, out untouched.
-inline bool classify(std::string_view ps, bool hands, bool hs, bool ds, Mode& out) {
+// vkHud: only the Vulkan route sets it. It adds the two flat HUD names:
+// hud_flat as HudFlat (hands=true) and hud_aref_flat as Aref (hands=false).
+inline bool classify(std::string_view ps, bool hands, bool hs, bool ds, Mode& out, bool vkHud = false) {
+    if (vkHud && !hs && !ds) {
+        if (hands && ps == "deffer_base_hud_flat") {
+            out = Mode::HudFlat;
+            return true;
+        }
+        if (!hands && ps == "deffer_base_hud_aref_flat") {
+            out = Mode::Aref;
+            return true;
+        }
+    }
     static constexpr struct {
         const char* ps;
         Mode mode;
@@ -191,6 +204,10 @@ inline bool classify(std::string_view ps, bool hands, bool hs, bool ds, Mode& ou
         {"deffer_base_hud_bump(TESS_PN,)", Mode::HudPN, true, true},
     };
     for (const auto& entry : kModes) {
+        // The Vulkan route has no screen, detector or equipment HUD-flat entries.
+        if (vkHud && (entry.mode == Mode::ScreenFlat || entry.mode == Mode::HudAref || entry.mode == Mode::HudFlat ||
+                ps == "deffer_base_hud_aref_flat" || ps == "models_detector_3_base"))
+            continue;
         if (ps == entry.ps && hands == entry.hands && hs == entry.tess && ds == entry.tess) {
             out = entry.mode;
             return true;
@@ -270,14 +287,15 @@ inline float tessFactor(float lod) {
 // allowed). validateGeometry(*geometry, true) runs only for rehash=true:
 // the finite-vertex check already ran at production and first upload, so a
 // per-draw call with false stays O(1). No hidden allocation, no I/O.
-inline bool validateBinding(const Binding& binding, bool hands, std::size_t replicaRows, bool rehash) {
+inline bool validateBinding(const Binding& binding, bool hands, std::size_t replicaRows, bool rehash, bool vkHud = false) {
     const std::uint32_t stages = stageCount(binding.mode);
     if (stages == 0)
         return false;
     if (!std::isfinite(binding.lensHoleScale) || binding.lensHoleScale < 0.f ||
         ((binding.hideMarked || binding.lensHoleScale != 0.f) && binding.mode != Mode::WorldLensDepth))
         return false;
-    const bool wantsHands = binding.mode == Mode::Hud || binding.mode == Mode::HudPN;
+    const bool wantsHands = binding.mode == Mode::Hud || binding.mode == Mode::HudPN ||
+        (vkHud && binding.mode == Mode::HudFlat);
     if (hands != wantsHands)
         return false;
     if (!std::isfinite(binding.material) || binding.material < 0.f || binding.material > 4.f / 3.f)

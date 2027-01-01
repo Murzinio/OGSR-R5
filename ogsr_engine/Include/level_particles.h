@@ -1,9 +1,12 @@
 #pragma once
+// R5 DX12 and R5 Vulkan versions combined by Claude Sonnet 5.6 (claude-sonnet-5-6).
 // Portable particle stream API (C++20, stdlib + level_model_assets.h only).
 // No D3D/DXGI/engine types. Producers fill Stream; consumers validate/consume.
 // Frozen std-only C++20 API in namespace level_particles.
 // Author: Nemotron 3 Ultra (NVIDIA, T3 Code).
 
+#include <optional>
+#include <array>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -15,6 +18,12 @@
 #include "level_model_assets.h"
 
 namespace level_particles {
+
+// Draw::state. dfCulling picks CULL_CCW (back faces) or CULL_CW (front faces),
+// ParticleEffect.cpp:564.
+inline constexpr uint32_t drawState(bool culling, bool cullCcw, bool clamped, bool hud) noexcept {
+    return (culling ? (cullCcw ? 2u : 3u) : 1u) | (clamped ? 4u : 0u) | (hud ? 8u : 0u);
+}
 
 // Blend ordering class: additive, sorted or distortion draws.
 enum class Phase : uint32_t { Additive = 1, Sorted = 2, Distortion = 3 };
@@ -44,6 +53,9 @@ struct Draw {
     Cull cull = Cull::None;
     // HUD-mode sprite: drawn with Stream::hudViewProjection in the near depth range.
     bool hud = false;
+    // Bits 0-1 cull (1 none, 2 back, 3 front), bit 2 clamped sprite, bit 3 HUD projection.
+    // 0: unset.
+    uint32_t state = 0;
 };
 
 // Active flag, generation and fog plane plus the draws.
@@ -54,6 +66,8 @@ struct Stream {
     std::vector<Draw> draws{};
     // All zero unless a draw is HUD-mode.
     float hudViewProjection[16]{};
+    // Vulkan producer (state bit 3): Device.mFullTransform_hud2; unset without HUD particles.
+    std::optional<std::array<float, 16>> vkHudViewProjection{};
 };
 
 // R4 draws HUD-mode particles with the viewport depth range [0, kHudMaxDepth].
