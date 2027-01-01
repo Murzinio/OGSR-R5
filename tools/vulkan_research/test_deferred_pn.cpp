@@ -366,6 +366,7 @@ private:
     void init();
     VkPipeline makeTessPipeline(VkShaderModule vs, VkShaderModule hs, VkShaderModule ds, VkShaderModule fs,
         std::uint32_t slot0Stride, const VkVertexInputAttributeDescription* attrs, std::uint32_t attrCount);
+    // Declares a base-resource upload hook with no definition or call site in this translation unit.
     void uploadBaseResources();
     void recordAndSubmit(const std::function<void(VkCommandBuffer)>& record);
 
