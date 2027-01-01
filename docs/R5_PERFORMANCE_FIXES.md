@@ -36,6 +36,10 @@ The scheduler is engine code, so the fix also gets a row in [DIFFERENCES_FROM_OG
 |---|---|---|---|
 | Rigid meshes stay in graphics memory instead of two uploads per frame (3) | no | gets it | can copy: its uploads are its own, one per draw and frame |
 | Blur only when something reads it, sun shaft targets in 8 bits, exposure in two draws (23) | no: its shaft targets have 8 bits and its exposure samples down in small draws. It blurs every frame too | gets it | no: its blur feeds the bloom, its shaft targets have 8 bits, its exposure works as in R4 |
+| Motion of grass and trees written in the G-buffer pass (24) | no: does it already | gets it | no: does it already |
+| Forward drawing and distortion without full-screen copies (25, 28) | no | gets it | to check |
+| Opaque surfaces with a shader of their own (26, built with the draw setup) | no: has it | gets it | to check: its shaders are its own |
+| Lamp shadow maps: clear depth and stencil together (27); animated models and grass meshes in graphics memory (29) | no | gets it | can copy the idea |
 | Skip hidden lamps (21) | no: has it | gets it | can copy: both use the same collected lamps. A test on the CPU in the collector reaches both, a test on the GPU has to be built twice |
 | Check only nearby lamps per pixel (9) | no | gets it | can copy: the shader rules are similar ([research](https://github.com/Murzinio/OGSR-R5/blob/r5-dx12-n8-freeze-20261231/docs/renderer/optimization/Vulkan.md#light-masks-keep-bitmasks-and-bound-each-face)) |
 | Keep the scene between frames; prepare it on several threads ([structure notes](RENDERER_STRUCTURE_NOTES.md)) | no | gets it | **gets it** for the shared collector; its GPU part needs its own step |
