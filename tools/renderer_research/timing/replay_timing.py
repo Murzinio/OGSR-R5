@@ -1,4 +1,5 @@
 # Combined from the DX12 and Vulkan copies by claude-sonnet-5-6.
+# Replay schema detection through the CSV parser by claude-sonnet-5-6.
 """Strict, CPU-only validation for measured ImmersionReplay timing captures.
 
 A live capture has three distinct artifacts: the normal replay ``.csv``, its
@@ -110,16 +111,17 @@ def replay_path_for(timing_path):
     return timing_path.with_name(timing_path.name[:-len(TIMING_SUFFIX)] + REPLAY_SUFFIX)
 
 
-# Reads a CSV with the given columns; malformed CSVs raise ValueError.
-def _read_csv(path, columns, allow_extra=False):
+# Reads a CSV whose parsed header selects (columns, allow_extra) through schema;
+# malformed CSVs raise ValueError.
+def _read_csv(path, schema):
     try:
-        return _read_csv_records(path, columns, allow_extra)
+        return _read_csv_records(path, schema)
     except csv.Error as exc:
         raise ValueError(f"{path}: malformed CSV: {exc}") from exc
 
 
 # Reads CSV records from a non-empty existing file; raises on missing/empty/malformed.
-def _read_csv_records(path, columns, allow_extra=False):
+def _read_csv_records(path, schema):
     path = Path(path)
     require(path.is_file(), f"{path}: missing CSV")
     require(path.stat().st_size > 0, f"{path}: empty CSV")
@@ -130,6 +132,7 @@ def _read_csv_records(path, columns, allow_extra=False):
             header = next(reader)
         except StopIteration:
             raise ValueError(f"{path}: empty CSV") from None
+        columns, allow_extra = schema(header)
         prefix = header[:len(columns)]
         require(prefix == list(columns) and len(header) == len(set(header)) and
                 (allow_extra or len(header) == len(columns)), (
@@ -151,20 +154,20 @@ def _read_csv_records(path, columns, allow_extra=False):
 
 # Reads a timing CSV (the TIMING_COLUMNS schema).
 def read_timing_csv(path):
-    return _read_csv(path, TIMING_COLUMNS)
+    return _read_csv(path, lambda header: (TIMING_COLUMNS, False))
 
 
-# Reads a replay CSV (the REPLAY_COLUMNS schema).
-def read_replay_csv(path):
-    # The header picks the producer: never infer pip from zoomed.
-    path = Path(path)
-    header = []
-    if path.is_file():
-        with path.open(encoding="utf-8-sig", errors="replace") as stream:
-            header = stream.readline().rstrip("\r\n").split(",")
+# Picks the replay layout from parsed header cells, so quoted names count.
+# The header picks the producer: never infer pip from zoomed.
+def _replay_schema(header):
     if header[4:6] == ["z", "pip"]:
-        return _read_csv(path, VULKAN_REPLAY_COLUMNS, allow_extra=True)
-    return _read_csv(path, REPLAY_COLUMNS)
+        return VULKAN_REPLAY_COLUMNS, True
+    return REPLAY_COLUMNS, False
+
+
+# Reads a replay CSV in either producer's layout.
+def read_replay_csv(path):
+    return _read_csv(path, _replay_schema)
 
 
 # The exactly-one log line containing a token; raises unless there is exactly one.

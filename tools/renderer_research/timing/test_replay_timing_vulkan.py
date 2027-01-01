@@ -1,4 +1,5 @@
 # The Vulkan copy of test_replay_timing.py; column names adjusted to the combined reader by claude-sonnet-5-6.
+# Quoted-header regression added by claude-sonnet-5-6.
 """Vulkan measured-timing fixtures ported from DX12 commit 772e239b2.
 
 Only modules present in this checkout are exercised.  The original producer
@@ -199,6 +200,34 @@ class ReplayTimingTests(unittest.TestCase):
             result = subprocess.run(command, capture_output=True, text=True)
             self.assertNotEqual(result.returncode, 0)
             self.assertFalse(json.loads(result.stdout)['qualified'])
+
+    # Quoted header names select the same layout as bare ones, and keep each layout's extra-column rule.
+    def test_quoted_replay_header_selects_layout(self):
+        _, _, replay = stationary_fixture()
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'replay.csv'
+            for columns, extra_allowed in ((replay_timing.VULKAN_REPLAY_COLUMNS, True),
+                                           (replay_timing.REPLAY_COLUMNS, False)):
+                with self.subTest(columns=len(columns)):
+                    rows = [{name: row[name] for name in columns} for row in replay]
+                    with path.open('w', encoding='utf-8-sig', newline='') as stream:
+                        writer = csv.DictWriter(stream, fieldnames=columns, quoting=csv.QUOTE_ALL)
+                        writer.writeheader()
+                        writer.writerows(rows)
+                    self.assertEqual(replay_timing.read_replay_csv(path), rows)
+
+                    header, body = path.read_text(encoding='utf-8-sig').split('\n', 1)
+                    extra = header + ',"diagnostic"\n' + body.replace('\n', ',"0"\n')
+                    path.write_text(extra, encoding='utf-8')
+                    if extra_allowed:
+                        self.assertEqual(replay_timing.read_replay_csv(path)[0]['diagnostic'], '0')
+                    else:
+                        with self.assertRaisesRegex(ValueError, 'expected header'):
+                            replay_timing.read_replay_csv(path)
+
+            path.write_text('"frame"x,t_ms\n0,0\n', encoding='utf-8')
+            with self.assertRaisesRegex(ValueError, 'malformed CSV'):
+                replay_timing.read_replay_csv(path)
 
     # Mutates missing, empty, malformed, stale, mismatched and truncated Vulkan timing/replay inputs and requires closed failures.
     def test_negative_fixtures_fail_closed(self):
