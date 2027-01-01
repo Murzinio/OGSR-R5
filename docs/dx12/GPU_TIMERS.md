@@ -60,7 +60,18 @@ All times are in milliseconds. A frame has a `main` row, and a `pip` row when a 
 | `cpu_submit_model_scan_ms` | Checking the material and images of every animated draw |
 | `cpu_submit_copy_ms` | Copying the view into the queue |
 | `cpu_submit_view_checks_ms` | All other checks of the view, timed on their own |
-| `cpu_<phase>_ms` | The engine's phase spans of the frame, as in the slow-frame log lines: `frame_move`, `camera`, `parallel`, `frame_mt`, `begin`, `render`, `present`, `wait_tasks`, `d3d11_messages`, `messages`, `r_calculate`, `r_render`, `r_ui`, `r_static_wait` to `r_commit`, `live_record`, `gpu_wait`, `swapchain`. Phases are inclusive and nest (`render` contains `r_render`), so don't add them up |
+| `cpu_<phase>_ms` | The engine's phase spans of the frame, as in the slow-frame log lines: `frame_move`, `camera`, `parallel`, `frame_mt`, `begin`, `render`, `present`, `wait_tasks`, `d3d11_messages`, `messages`, `r_calculate`, `r_render`, `r_ui`, `r_static_wait` to `r_commit`, `live_record`, `gpu_wait`, `swapchain`, and the parts of `present` below. Phases are inclusive and nest (`render` contains `r_render`), so don't add them up |
+
+`present` is further split into these, beside `live_record`, `gpu_wait` and `swapchain` (the `Present` call itself):
+
+| Column | What is timed |
+|---|---|
+| `cpu_present_compose_ms` | Recording the compose list (world copy, last-frame copy, transitions, close of the lists), without the UI |
+| `cpu_present_ui_ms` | Recording the HUD, menu and 3D PDA draws |
+| `cpu_present_ui_check_ms` | The checks of the UI frame after the present |
+| `cpu_present_execute_ms` | `ExecuteCommandLists` |
+| `cpu_present_signal_ms` | The fence signal |
+| `cpu_present_rest_ms` | `present` without all the columns above (computed when the file is written) |
 
 Phases that only R5 has (`r_static_wait` to `r_commit`, `live_record`, `swapchain`) stay zero on R4.
 

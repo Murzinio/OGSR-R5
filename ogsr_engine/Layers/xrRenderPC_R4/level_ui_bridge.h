@@ -64,6 +64,7 @@
 #include "../../Include/level_live.h"
 #include "../../Include/level_ui.h"
 #include "../../Include/level_recover.h"
+#include "../../Include/r5_timing.h"
 #include "../../Include/r5_ui_neg.h"
 #include "../../xrGame/ImmersionReplay.h"
 #include "../xrRenderDX10/r5_device.h"
@@ -644,6 +645,7 @@ inline void finishPresent() {
     if ((!s.enabled.load() && !HW.nativeOnly) || s.failed.load() || !s.open.load())
         return;
     s.open.store(false);
+    r5_timing::CsvPhase checkTime("present_ui_check");
     level_ui::Frame& f = s.pendingFrame;
     level_ui::Result& r = s.pendingResult;
     if (f.deviceFrame != Device.dwFrame) {
