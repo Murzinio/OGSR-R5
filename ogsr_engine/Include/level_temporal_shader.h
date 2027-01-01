@@ -275,12 +275,21 @@ float3 displayOfExposed(float3 x)
     return float3(srgbEncode1(x.r / (1.0f + x.r)), srgbEncode1(x.g / (1.0f + x.g)), srgbEncode1(x.b / (1.0f + x.b)));
 }
 
+#ifdef R5_TAA_STORED
+// displayTap of every pixel, drawn once before the resolve by PSDisplayTap (level_post_store.h).
+Texture2D<float4> t_currentDisplay : register(t8);
+#endif
+
 float3 displayTap(int2 p)
 {
     p = clamp(p, int2(0, 0), int2(width, height) - 1);
+#ifdef R5_TAA_STORED
+    return t_currentDisplay.Load(int3(p, 0)).rgb;
+#else
     float3 rgb = t_current.Load(int3(p, 0)).rgb;
     rgb = all(isfinite(rgb)) ? max(rgb * exposureScale, 0.0f) : 0.0f;
     return displayOfExposed(rgb);
+#endif
 }
 
 float3 lottes(float3 c) { return c / (max(c.r, max(c.g, c.b)) + 1.0f); }
@@ -366,6 +375,12 @@ float3 sceneOfDisplay(float3 d)
         x = l / (1.0f - min(l, 0.999f));
     }
     return x / max(exposureScale, 1e-6f);
+}
+
+// The pre-pass: compiled without R5_TAA_STORED, so it is the resolve's own displayTap.
+float4 PSDisplayTap(VSOutput input) : SV_Target0
+{
+    return float4(displayTap(int2(input.position.xy)), 1.0f);
 }
 
 // The stored display image of the resolved hub (level_post_store.h): the value the grade, the bloom

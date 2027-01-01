@@ -1061,6 +1061,8 @@ public:
         temporalPsoResolve_.Reset();
         temporalPsoCopy_.Reset();
         temporalPsoHub_.Reset();
+        temporalPsoDisplayTap_.Reset();
+        temporalPsoResolveStored_.Reset();
         storeRtvHeap_.Reset();
         storeRtvStride_ = 0;
         temporalVs_.Reset();
@@ -2448,7 +2450,7 @@ private:
 
     static constexpr uint32_t kHistoryColorRtvs =
         level_targets::kViews * level_targets::kSlotsPerView;
-    static constexpr UINT kTemporalSrvsPerSlot = 8;
+    static constexpr UINT kTemporalSrvsPerSlot = 9; // t8: the stored display image of the current scene
 
     // Create (or rebind on size/generation change) one view's
     // three FP16 history targets and their RTV/SRV descriptors. Rebind
@@ -2727,6 +2729,32 @@ private:
         hr = r5_shader::graphicsPipeline(device, &desc, IID_PPV_ARGS(&temporalPsoHub_));
         if (FAILED(hr))
             return hr;
+        ps.Reset();
+        hr = r5_shader::compile(temporalSource.data(), temporalSource.size(),
+            "level_temporal_shader.h", nullptr, nullptr, "PSDisplayTap", "ps_5_0",
+            D3DCOMPILE_ENABLE_STRICTNESS | D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &ps, &errors);
+        if (FAILED(hr) || !ps)
+            return FAILED(hr) ? hr : E_FAIL;
+        desc.PS = {ps->GetBufferPointer(), ps->GetBufferSize()};
+        hr = r5_shader::graphicsPipeline(device, &desc, IID_PPV_ARGS(&temporalPsoDisplayTap_));
+        if (FAILED(hr))
+            return hr;
+        // The resolve that reads its taps from the pre-pass.
+        const D3D_SHADER_MACRO stored[]{{"R5_TAA_STORED", "1"}, {nullptr, nullptr}};
+        ps.Reset();
+        hr = r5_shader::compile(temporalSource.data(), temporalSource.size(),
+            "level_temporal_shader.h", stored, nullptr, "PSMain", "ps_5_0",
+            D3DCOMPILE_ENABLE_STRICTNESS | D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &ps, &errors);
+        if (FAILED(hr) || !ps)
+            return FAILED(hr) ? hr : E_FAIL;
+        auto resolve = desc;
+        resolve.PS = {ps->GetBufferPointer(), ps->GetBufferSize()};
+        resolve.NumRenderTargets = 3;
+        resolve.RTVFormats[1] = DXGI_FORMAT_R8_UINT;
+        resolve.RTVFormats[2] = DXGI_FORMAT_R16_FLOAT;
+        hr = r5_shader::graphicsPipeline(device, &resolve, IID_PPV_ARGS(&temporalPsoResolveStored_));
+        if (FAILED(hr))
+            return hr;
         D3D12_DESCRIPTOR_HEAP_DESC heap{};
         heap.Type = D3D12_DESCRIPTOR_HEAP_TYPE_RTV;
         heap.NumDescriptors = kNativeFrameSlots;
@@ -2941,6 +2969,10 @@ private:
         HRESULT hr = ensureTemporal(device);
         if (FAILED(hr))
             return hr;
+        // The resolve's 3x3 of display values, drawn once per pixel instead of nine times.
+        const bool storedTaps = level_post_store::storeTemporal(storeSwitches(), temporalDisplay_, useHistory);
+        if (storedTaps && FAILED(hr = ensureDisplayStore(device, main, slotIndex, rec.width, rec.height)))
+            return hr;
 
         const D3D12_CPU_DESCRIPTOR_HANDLE srvBase = offset(
             temporalSrvHeap_->GetCPUDescriptorHandleForHeapStart(),
@@ -2973,6 +3005,9 @@ private:
         srv.Format = DXGI_FORMAT_R16_FLOAT;
         device->CreateShaderResourceView(histPrev.motionMag.Get(), &srv,
             offset(srvBase, temporalSrvStride_, 7));
+        srv.Format = DXGI_FORMAT_R16G16B16A16_FLOAT;
+        device->CreateShaderResourceView(storedTaps ? main.displayStore.Get() : nullptr, &srv,
+            offset(srvBase, temporalSrvStride_, 8));
 
         const level_temporal::Jitter currentJitter{rec.jitterX, rec.jitterY};
         // Camera and world object writers use the previous main projection.
@@ -3050,13 +3085,23 @@ private:
         ID3D12DescriptorHeap* heaps[] = { temporalSrvHeap_.Get() };
         list->SetDescriptorHeaps(1, heaps);
         list->SetGraphicsRootSignature(temporalRoot_.Get());
-        list->SetPipelineState(temporalPsoResolve_.Get());
         list->SetGraphicsRoot32BitConstants(0, temporalDisplay_ ? 16 : 8, &constants, 0);
         D3D12_GPU_DESCRIPTOR_HANDLE resolveTable =
             temporalSrvHeap_->GetGPUDescriptorHandleForHeapStart();
         resolveTable.ptr += static_cast<UINT64>(temporalSrvStride_) *
             slotIndex * kTemporalSrvsPerSlot;
         list->SetGraphicsRootDescriptorTable(1, resolveTable);
+        if (storedTaps)
+        {
+            drawDisplayStore(list, main, slotIndex, temporalPsoDisplayTap_.Get(), rec.width, rec.height);
+            static bool logged = false;
+            if (!logged)
+            {
+                logged = true;
+                coverageRow("R5STORE first=temporal frame=%u", mainView->frame);
+            }
+        }
+        list->SetPipelineState(storedTaps ? temporalPsoResolveStored_.Get() : temporalPsoResolve_.Get());
         const auto historyRtvs = historyRtvHeap_->GetCPUDescriptorHandleForHeapStart();
         const D3D12_CPU_DESCRIPTOR_HANDLE histRtvs[] = {
             offset(historyRtvs, historyRtvStride_,
@@ -10792,6 +10837,8 @@ private:
     Microsoft::WRL::ComPtr<ID3D12PipelineState> temporalPsoCopy_;
     // The stored display images (level_post_store.h).
     Microsoft::WRL::ComPtr<ID3D12PipelineState> temporalPsoHub_;
+    Microsoft::WRL::ComPtr<ID3D12PipelineState> temporalPsoDisplayTap_;
+    Microsoft::WRL::ComPtr<ID3D12PipelineState> temporalPsoResolveStored_;
     Microsoft::WRL::ComPtr<ID3D12DescriptorHeap> storeRtvHeap_;
     UINT storeRtvStride_ = 0;
     Microsoft::WRL::ComPtr<ID3DBlob> temporalVs_;
