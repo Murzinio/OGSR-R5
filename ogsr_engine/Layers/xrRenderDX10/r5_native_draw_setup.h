@@ -23,7 +23,8 @@ inline bool drawSetup(unsigned path) noexcept { return (gDrawSetup & path) != 0u
 inline void latchDrawSetup() noexcept
 {
     static const unsigned offByLine = (r5_diag_gate::has("-r5_no_draw_prepare") ? level_draw_setup::kPrepared : 0u) |
-        (r5_diag_gate::has("-r5_no_draw_delta") ? level_draw_setup::kDelta : 0u);
+        (r5_diag_gate::has("-r5_no_draw_delta") ? level_draw_setup::kDelta : 0u) |
+        (r5_diag_gate::has("-r5_no_shadow_constants") ? level_draw_setup::kCasters : 0u);
     static const bool cycle = r5_diag_gate::has("-r5_draw_setup_cycle");
     unsigned mask = ~0u;
     if (cycle)
@@ -46,14 +47,16 @@ inline void latchDrawSetup() noexcept
 class DrawState
 {
 public:
-    void begin(bool delta) noexcept
+    // splitCasters: casterConstants() sends only the part that changed.
+    void begin(bool delta, bool splitCasters = false) noexcept
     {
         *this = DrawState{};
         delta_ = delta;
+        split_ = splitCasters;
     }
 
-    // Nothing on the list is known any more; the choice of path stays.
-    void forget() noexcept { begin(delta_); }
+    // Nothing on the list is known any more; the choice of paths stays.
+    void forget() noexcept { begin(delta_, split_); }
 
     // A new root signature leaves every root argument undefined.
     void forgetRootArguments() noexcept
@@ -61,6 +64,29 @@ public:
         std::memset(tables_, 0, sizeof tables_);
         for (Words& words : words_)
             words.count = 0;
+        matrixKnown_ = alphaKnown_ = false;
+    }
+
+    // The 17 words of a shadow caster at root parameter 0: the matrix, then the alpha threshold.
+    void casterConstants(ID3D12GraphicsCommandList* list, const std::uint32_t (&words)[17]) noexcept
+    {
+        if (!split_)
+        {
+            list->SetGraphicsRoot32BitConstants(0, 17, words, 0);
+            return;
+        }
+        if (!matrixKnown_ || std::memcmp(matrix_, words, sizeof matrix_) != 0)
+        {
+            list->SetGraphicsRoot32BitConstants(0, 16, words, 0);
+            std::memcpy(matrix_, words, sizeof matrix_);
+            matrixKnown_ = true;
+        }
+        if (!alphaKnown_ || alpha_ != words[16])
+        {
+            list->SetGraphicsRoot32BitConstant(0, words[16], 16);
+            alpha_ = words[16];
+            alphaKnown_ = true;
+        }
     }
 
     void root(ID3D12GraphicsCommandList* list, ID3D12RootSignature* root) noexcept
@@ -159,6 +185,10 @@ private:
     }
 
     bool delta_ = false;
+    bool split_ = false;
+    bool matrixKnown_ = false, alphaKnown_ = false;
+    std::uint32_t matrix_[16]{};
+    std::uint32_t alpha_ = 0;
     ID3D12RootSignature* root_ = nullptr;
     ID3D12PipelineState* pso_ = nullptr;
     UINT64 tables_[kTables]{};

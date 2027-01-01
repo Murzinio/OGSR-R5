@@ -418,7 +418,7 @@ private:
     {
         HRESULT hr = S_OK;
         // Static and tree draws set only what differs from the one before; the root below too.
-        state_.begin(drawSetup(level_draw_setup::kDelta));
+        state_.begin(drawSetup(level_draw_setup::kDelta), drawSetup(level_draw_setup::kCasters));
         // Ordinal merge: exactly one side owns each ordinal, in order.
         const std::size_t total =
             cascade.statics.size() + cascade.trees.size();
@@ -473,7 +473,8 @@ private:
             );
         if (FAILED(hr))
             return hr;
-        list->SetDescriptorHeaps(1, &srvHeap);
+        if (models_.switchedHeap())
+            list->SetDescriptorHeaps(1, &srvHeap);
         bound = nullptr;
         return S_OK;
     }
@@ -530,7 +531,7 @@ private:
             control->applied = true;
         }
 #endif
-        list->SetGraphicsRoot32BitConstants(0, 17, constants, 0);
+        state_.casterConstants(list, constants);
 
         D3D12_GPU_DESCRIPTOR_HANDLE t0 = fallback;
         if (cutout)
@@ -645,7 +646,7 @@ private:
         std::uint32_t constants[17]{};
         std::memcpy(constants, transform, 64);
         std::memcpy(constants + 16, &alphaRef, 4);
-        list->SetGraphicsRoot32BitConstants(0, 17, constants, 0);
+        state_.casterConstants(list, constants);
 
         D3D12_GPU_DESCRIPTOR_HANDLE t0 = fallback;
         if (cutout)
