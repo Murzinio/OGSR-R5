@@ -1270,6 +1270,7 @@ void CRender::End()
 
         if (timelineEnabled()) r5timeline::beforeWait();
         // Normally a no-op: the slot for this Present was taken after the previous one (end of this function). Waits on the first frame only
+        r5_timing::CsvPhase timed("latency_wait");
         HW.WaitOnSwapChain();
         if (timelineEnabled()) r5timeline::afterWait();
     }
@@ -1357,11 +1358,15 @@ void CRender::End()
 
     // Frame limiter and the wait for the next present-queue slot right after Present, not before it: nothing that reads input runs between them and
     // the next frame's input (lower latency, as at the frame start), and the second thread tasks (joined after process_render) keep running meanwhile
-    fps_lock();
+    {
+        r5_timing::CsvPhase timed("fps_lock");
+        fps_lock();
+    }
 
     {
         ZoneScopedN("PresentWaitNext");
 
+        r5_timing::CsvPhase timed("latency_wait_next");
         HW.WaitOnSwapChain();
     }
 }

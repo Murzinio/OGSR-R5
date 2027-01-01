@@ -1300,7 +1300,12 @@ void CHW::PresentSwapChain(u32 syncInterval, u32 flags)
     }
     {
         r5_audit::PresentScope presenting;
-        const HRESULT shown = m_pSwapChain->Present(syncInterval, flags);
+        HRESULT shown;
+        {
+            // The same column as R5's Present call (r5_device.cpp).
+            r5_timing::CsvPhase timed("swapchain");
+            shown = m_pSwapChain->Present(syncInterval, flags);
+        }
         r5_timing::csvPresent(
             Device.dwFrame, SUCCEEDED(shown) && g_pGameLevel && g_pGameLevel->bReady, Device.dwTimeGlobal);
         CHK_DX(shown);

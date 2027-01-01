@@ -76,7 +76,10 @@ namespace r5_csv
     X(r_commit) \
     X(live_record) \
     X(gpu_wait) \
-    X(swapchain)
+    X(swapchain) \
+    X(latency_wait) \
+    X(fps_lock) \
+    X(latency_wait_next)
 
 #define R5_CSV_ID(id) id,
 #define R5_CSV_NAME(id) #id,
