@@ -43,6 +43,7 @@ enum class NegativeMode
     Reorder,
 };
 
+// Stores four unsigned color channels with zero-initialized defaults for composition fixtures.
 struct Rgba
 {
     uint8_t r = 0;
@@ -54,6 +55,7 @@ struct Rgba
 constexpr Rgba kBlack{0, 0, 0, 255};
 constexpr Rgba kGray128{128, 128, 128, 255};
 
+// Formats a null-checked printf-style message into a 1024-byte buffer and prefixes it with [flat].
 void __cdecl logCallback(const char* fmt, ...)
 {
     if (!fmt)
@@ -66,6 +68,7 @@ void __cdecl logCallback(const char* fmt, ...)
     std::cout << "[flat] " << buf.data() << "\n";
 }
 
+// Packs channels into 0xAARRGGBB with alpha in the high byte.
 uint32_t packColor(uint8_t r, uint8_t g, uint8_t b, uint8_t a)
 {
     return (static_cast<uint32_t>(a) << 24) |
@@ -74,17 +77,20 @@ uint32_t packColor(uint8_t r, uint8_t g, uint8_t b, uint8_t a)
            static_cast<uint32_t>(b);
 }
 
+// Packs an Rgba struct through the same 0xAARRGGBB channel layout.
 uint32_t packColor(Rgba c)
 {
     return packColor(c.r, c.g, c.b, c.a);
 }
 
+// Clamps a double to 0..255 and rounds to the nearest uint8_t.
 uint8_t clampByte(double v)
 {
     const double clamped = std::clamp(v, 0.0, 255.0);
     return static_cast<uint8_t>(std::lround(clamped));
 }
 
+// Alpha-blends RGB toward src by src alpha, adds the remaining destination alpha, and rounds all four channels.
 Rgba blendOver(Rgba dst, Rgba src)
 {
     const double aSrc = static_cast<double>(src.a) / 255.0;
@@ -97,6 +103,7 @@ Rgba blendOver(Rgba dst, Rgba src)
     };
 }
 
+// Multiplies texture and vertex channels independently and divides by 255 with rounded clamping.
 Rgba modulateRgba(Rgba tex, Rgba vert)
 {
     return Rgba{
@@ -107,6 +114,7 @@ Rgba modulateRgba(Rgba tex, Rgba vert)
     };
 }
 
+// Keeps vertex RGB and multiplies only texture/vertex alpha for coverage-independent glyphs.
 Rgba glyphRgba(Rgba tex, Rgba vert)
 {
     return Rgba{
@@ -117,6 +125,7 @@ Rgba glyphRgba(Rgba tex, Rgba vert)
     };
 }
 
+// Preserves texture RGB and replaces alpha with 255-tex.a, ignoring vertex color.
 Rgba inverseRgba(Rgba tex)
 {
     return Rgba{
@@ -127,6 +136,7 @@ Rgba inverseRgba(Rgba tex)
     };
 }
 
+// Decodes normalized V/U/Y with the pinned 1.16406 matrix and offsets, clamps RGB, and preserves vertex alpha.
 Rgba movieToRgba(uint8_t vByte, uint8_t uByte, uint8_t yByte, uint8_t vertAlpha)
 {
     const double y = static_cast<double>(yByte) / 255.0;
@@ -144,6 +154,7 @@ Rgba movieToRgba(uint8_t vByte, uint8_t uByte, uint8_t yByte, uint8_t vertAlpha)
     };
 }
 
+// Creates a w*h RGBA image filled with one pixel and assigns a nonzero content hash, substituting 1 for zero.
 std::shared_ptr<const level_ui::Image> makeSolidImage(uint32_t w, uint32_t h, Rgba px)
 {
     auto img = std::make_shared<level_ui::Image>();
@@ -163,6 +174,7 @@ std::shared_ptr<const level_ui::Image> makeSolidImage(uint32_t w, uint32_t h, Rg
     return img;
 }
 
+// Builds two triangles for a rectangle with packed color and centered (0.5,0.5) UVs.
 std::vector<level_ui::Vertex> makeQuad(float x0, float y0, float x1, float y1, Rgba color)
 {
     const uint32_t c = packColor(color);
@@ -173,6 +185,7 @@ std::vector<level_ui::Vertex> makeQuad(float x0, float y0, float x1, float y1, R
     return {v0, v1, v2, v0, v2, v3};
 }
 
+// Assembles a draw's role, shadow flag, clip rectangle, name, shared image, and moved vertex stream.
 level_ui::Draw makeTexturedDraw(
     level_ui::Role role,
     bool shadow,
@@ -194,6 +207,7 @@ level_ui::Draw makeTexturedDraw(
     return d;
 }
 
+// Builds a two-vertex Reticle line with packed color, clip rectangle, and UV endpoints (0,0)/(1,0).
 level_ui::Draw makeReticleLine(
     std::array<int32_t, 4> clip,
     float x0, float y0, float x1, float y1,
@@ -214,17 +228,20 @@ level_ui::Draw makeReticleLine(
     return d;
 }
 
+// Reads one RGBA pixel from a 97-wide byte buffer at x,y.
 Rgba readPixel(const std::vector<uint8_t>& buf, uint32_t x, uint32_t y)
 {
     const size_t idx = (static_cast<size_t>(y) * kWidth + x) * 4u;
     return Rgba{buf[idx + 0], buf[idx + 1], buf[idx + 2], buf[idx + 3]};
 }
 
+// Returns whether two byte channels differ by at most tol.
 bool nearByte(uint8_t a, uint8_t b, int tol)
 {
     return std::abs(static_cast<int>(a) - static_cast<int>(b)) <= tol;
 }
 
+// Compares all four channels within tol and reports actual/expected values and coordinates on mismatch.
 bool checkPixel(
     const std::string& label,
     const std::vector<uint8_t>& buf,
@@ -250,6 +267,7 @@ bool checkPixel(
     return true;
 }
 
+// Checks every pixel in the half-open rectangle [x0,x1) by [y0,y1) against one expected color.
 bool checkRect(
     const std::string& label,
     const std::vector<uint8_t>& buf,
@@ -269,6 +287,7 @@ bool checkRect(
     return true;
 }
 
+// Requires exactly 97*19*4 bytes and checks the full buffer against one expected color.
 bool checkFullBuffer(
     const std::string& label,
     const std::vector<uint8_t>& buf,
@@ -286,6 +305,7 @@ bool checkFullBuffer(
     return checkRect(label, buf, 0, 0, kWidth, kHeight, expected, tol, errOut);
 }
 
+// Clips the segment against four diamond half-planes and requires an intersection ending before t=1, rejecting start-only contact.
 bool diamondExitCoversPixel(double x0, double y0, double x1, double y1, int px, int py)
 {
     const double cx = static_cast<double>(px) + 0.5;
@@ -318,6 +338,7 @@ bool diamondExitCoversPixel(double x0, double y0, double x1, double y1, int px, 
     return tMin <= tMax && tMax < 1.0 - 1e-12 && (tMin < tMax || (tMin > 0.0 && tMax < 1.0));
 }
 
+// Compares every output pixel with the foreground/background chosen by the independent diamond-exit coverage rule.
 bool checkDiamondExitLine(
     const std::string& label,
     const std::vector<uint8_t>& buf,
@@ -341,12 +362,14 @@ bool checkDiamondExitLine(
     return true;
 }
 
+// Throws runtime_error with the operation and string_VkResult when a Vulkan call fails.
 void vkRequire(VkResult res, const char* op)
 {
     if (res != VK_SUCCESS)
         throw std::runtime_error(std::string(op) + ": " + string_VkResult(res));
 }
 
+// Returns the first memory type matching the required bits and all property flags, or throws.
 uint32_t findMemoryType(
     const VkPhysicalDeviceMemoryProperties& props,
     uint32_t typeBits,
@@ -360,6 +383,7 @@ uint32_t findMemoryType(
     throw std::runtime_error("no suitable Vulkan memory type");
 }
 
+// Owns a 97x19 color image, device-local memory, view, and initialization state for repeated clears.
 struct OffscreenTarget
 {
     VkDevice device = VK_NULL_HANDLE;
@@ -369,6 +393,7 @@ struct OffscreenTarget
     VkImageView view = VK_NULL_HANDLE;
     bool initialized = false;
 
+    // Creates the formatted offscreen image, allocates/binds device-local memory, and creates its color view.
     void create(VkPhysicalDevice physical, VkDevice dev, VkFormat fmt)
     {
         device = dev;
@@ -405,6 +430,7 @@ struct OffscreenTarget
         vkRequire(vkCreateImageView(device, &viewInfo, nullptr, &view), "vkCreateImageView(offscreen)");
     }
 
+    // Destroys view/image/memory when present and resets all handles and initialized state.
     void destroy()
     {
         if (!device)
@@ -422,11 +448,13 @@ struct OffscreenTarget
         initialized = false;
     }
 
+    // Releases the offscreen target through destroy().
     ~OffscreenTarget() { destroy(); }
 };
 
 using VerifyFn = std::function<bool(const level_ui::Result&, std::string&)>;
 
+// Tracks one slot's command/fence, BGRA/RGBA targets, pending/sampled frame, result, and verification callback.
 struct SlotSync
 {
     VkDevice device = VK_NULL_HANDLE;
@@ -441,6 +469,7 @@ struct SlotSync
     level_ui::Result result{};
     VerifyFn verify;
 
+    // Destroys both targets and the slot fence, then clears command/device handles.
     void destroy()
     {
         bgraTarget.destroy();
@@ -452,9 +481,11 @@ struct SlotSync
         device = VK_NULL_HANDLE;
     }
 
+    // Releases slot synchronization resources through destroy().
     ~SlotSync() { destroy(); }
 };
 
+// Transitions the target to color-attachment layout and clears the full 97x19 render area to bg, tracking prior initialization for barriers.
 void preClearTarget(VkCommandBuffer cmd, OffscreenTarget& target, Rgba bg)
 {
     VkImageMemoryBarrier2 barrier{VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2};
@@ -494,9 +525,11 @@ void preClearTarget(VkCommandBuffer cmd, OffscreenTarget& target, Rgba bg)
     vkCmdEndRendering(cmd);
 }
 
+// Owns two submission slots plus a probe command buffer and enforces serial draining and reuse guards.
 class Harness
 {
 public:
+    // Creates the command pool, per-slot command buffers/signaled fences, probe command, and BGRA/RGBA targets.
     Harness(vkwsi::Context& ctx, gamevk::Flat& flat, bool runGuardProbes)
         : ctx_(ctx), flat_(flat), runGuardProbes_(runGuardProbes)
     {
@@ -525,6 +558,7 @@ public:
         }
     }
 
+    // Releases harness resources through destroy().
     ~Harness()
     {
         destroy();
@@ -533,6 +567,7 @@ public:
     Harness(const Harness&) = delete;
     Harness& operator=(const Harness&) = delete;
 
+    // Waits for device idle, destroys all slots and the command pool, and clears probe/pool handles.
     void destroy()
     {
         if (ctx_.device)
@@ -545,6 +580,7 @@ public:
         pool_ = VK_NULL_HANDLE;
     }
 
+    // Assigns device frame/serial, drains the selected slot, records and validates issue count/digest, then queue-submits with its fence.
     bool submit(
         VkFormat format,
         Rgba preClearBg,
@@ -617,6 +653,7 @@ public:
         return true;
     }
 
+    // Drains both slots in serial order when both are pending, otherwise in fixed slot order.
     bool drainAll(std::string& failureMsg)
     {
         std::array<uint32_t, gamevk::Ui::slotCount> order{0, 1};
@@ -630,10 +667,13 @@ public:
         return true;
     }
 
+    // Returns the number of frames successfully submitted.
     uint32_t framesSubmitted() const { return framesSubmitted_; }
+    // Reports whether the wrong-serial and reuse-before-drain probes have both run.
     bool guardProbesExercised() const { return guardProbesExercised_; }
 
 private:
+    // Requires finishAfterWait to reject a future serial and record to reject slot reuse before a pending sample is drained.
     bool exerciseGuardProbes(const SlotSync& slot, std::string& failureMsg)
     {
         vkwsi::Frame wrongSerialFrame = slot.frame;
@@ -705,6 +745,7 @@ private:
         return true;
     }
 
+    // Fence-waits, optionally exercises guards, finishes sampled readback, rejects non-sampled buffers, runs verification, and clears pending state.
     bool drainSlot(SlotSync& slot, std::string& failureMsg)
     {
         vkRequire(vkWaitForFences(ctx_.device, 1, &slot.fence, VK_TRUE, kFenceTimeoutNs), "vkWaitForFences");
@@ -754,6 +795,7 @@ private:
     uint32_t framesSubmitted_ = 0;
 };
 
+// Exercises empty/menu clears, reticle and diamond endpoints, scissors, alpha order, role/topology switches, and 18 movie decodes per format.
 bool runFormatSuite(Harness& harness, VkFormat format, NegativeMode negMode, bool bresenhamLines, std::string& failureMsg)
 {
     const std::string fmtName = (format == VK_FORMAT_B8G8R8A8_UNORM) ? "BGRA" : "RGBA";
@@ -1043,6 +1085,7 @@ bool runFormatSuite(Harness& harness, VkFormat format, NegativeMode negMode, boo
 
 } // namespace
 
+// Parses mutually exclusive negative modes, requires validation, runs BGRA/RGBA suites and guards, and rejects errors or fewer than 36 frames.
 int main(int argc, char** argv)
 {
     NegativeMode negMode = NegativeMode::None;
