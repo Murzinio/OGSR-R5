@@ -584,7 +584,7 @@
     <Image Include="ui_splash3.png">
       <Filter>General\Resources</Filter>
     </Image>
-    <Image Include="stalker.ico">
+    <Image Include="ogsr-r5.ico">
       <Filter>General\Resources</Filter>
     </Image>
   </ItemGroup>

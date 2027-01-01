@@ -42,8 +42,8 @@ BEGIN
     END
 END
 
-// Icon
-IDI_ICON1 ICON "stalker.ico"
+// R5 branding for the shared engine executable.
+IDI_ICON1 ICON "ogsr-r5.ico"
 
 // Built-in native shaders, made by tools/r5_shaders/make.cmd (leads 470, 474)
 R5_SHADERS RCDATA "r5_shaders.bin"

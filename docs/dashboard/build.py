@@ -104,6 +104,7 @@ nav { display: flex; flex-wrap: wrap; gap: .5rem 1.5rem; }
 h1 { font-size: clamp(2rem, 6vw, 3.25rem); letter-spacing: -.04em; line-height: 1.1; }
 h2, h3, p { margin: 0 0 .65rem; }
 header p { max-width: 70ch; }
+.brand-logo { display: block; width: min(100%, 42rem); height: auto; margin: 1.5rem 0; padding: .75rem; background: #dce8f0; border-radius: .75rem; }
 .columns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; margin-block: 1.5rem; align-items: start; }
 .card, .next { background: var(--card); border: 1px solid var(--line); border-radius: 1rem; padding: clamp(1rem, 3vw, 1.5rem); }
 .score { font-size: 1.45rem; font-weight: 700; }
@@ -194,12 +195,14 @@ def render(data):
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>OGSR R5 progress</title>
+<link rel="icon" href="assets/ogsr-r5-icon.ico" sizes="any">
 <style>{STYLE}</style>
 </head>
 <body><main>
 <header>
 <nav aria-label="Project links">{link(data["repository"], "GitHub repository")}
 {link(data["archive"], "Previous progress page")}</nav>
+<img class="brand-logo" src="assets/ogsr-r5-logo-concept.png" alt="OGSR R5" width="2172" height="724">
 <h1>OGSR R5 progress</h1>
 <p>{escape(data["intro"])}</p>
 <p>{escape(shared["text"])}</p>

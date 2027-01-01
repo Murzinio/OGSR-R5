@@ -391,7 +391,7 @@
   </ItemGroup>
   <ItemGroup>
     <Image Include="ui_splash3.png" />
-    <Image Include="stalker.ico" />
+    <Image Include="ogsr-r5.ico" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <Target Name="PostBuildStep1" AfterTargets="Build">
