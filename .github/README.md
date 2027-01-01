@@ -2,8 +2,6 @@
 
 ![OGSR R5 logo](../docs/assets/ogsr-r5-logo-concept.png)
 
-<img src="../docs/assets/ogsr-r5-icon.png" alt="OGSR R5 icon" width="64" height="64">
-
 Written by gpt-6.2-sol. Renderer summary and AI disclosure by Claude Opus 5.6 (claude-opus-5-6). One-tree update by Claude Sonnet 5.6 (claude-sonnet-5-6).
 
 R5 is an unofficial OGSR Engine fork for S.T.A.L.K.E.R.: Shadow of Chernobyl. It adds native Direct3D 12 and Vulkan renderers. OGSR’s Direct3D 11 renderer, R4, is the default and the reference for comparisons.
