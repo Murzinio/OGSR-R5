@@ -28,7 +28,6 @@
     X(tonemap_once) \
     X(post_repairs) \
     X(leftovers) \
-    X(lamp_kept) \
     X(gpu_scene) \
     X(lamp_masks) \
     X(ui) \
