@@ -13,12 +13,18 @@ xr_vector<std::string> LogFile;
 static std::ofstream logstream;
 string_path logFName{};
 
+std::recursive_mutex& LogFileLock()
+{
+    // A function-local static: lines are logged while other globals are still being made.
+    static std::recursive_mutex logCS;
+    return logCS;
+}
+
 static void AddOne(std::string& split, bool first_line)
 {
-    static std::recursive_mutex logCS;
-    // Start before taking logCS so the timing includes contention as well as output and flush.
+    // Start before taking the lock so the timing includes contention as well as output and flush.
     const long long started = r5_timing::ticks();
-    std::scoped_lock lock(logCS);
+    std::scoped_lock lock(LogFileLock());
 
     if (IsDebuggerPresent())
     { //Вывод в отладчик студии
