@@ -75,6 +75,7 @@ struct State
     r5_render::Thread renderThread;
     r5_render::Mode renderMode = r5_render::Mode::off;
     unsigned long long renderJobs = 0; // of the stopped thread
+    double renderHandoff = 0;          // its cost per job, microseconds
     ComPtr<ID3D12Device> device12;
     ComPtr<ID3D12CommandQueue> directQueue;
     ComPtr<ID3D11Device> device11;
@@ -907,8 +908,10 @@ void deviceIdle(r5_idle::Reason reason) noexcept
 std::string deviceIdleReport()
 {
     const bool sync = g.renderMode == r5_render::Mode::sync;
+    const double handoff = g.renderThread.started() ? g.renderThread.handoffMicroseconds() : g.renderHandoff;
     return g.owner.report() + (sync ? " thread=sync" : " thread=off") +
-        " jobs=" + std::to_string(g.renderJobs + g.renderThread.jobs());
+        " jobs=" + std::to_string(g.renderJobs + g.renderThread.jobs()) +
+        " handoff_us=" + std::to_string(static_cast<int>(handoff + 0.5));
 }
 
 bool startRenderThread(r5_render::Mode mode, std::function<void()> onStart)
@@ -932,6 +935,7 @@ void stopRenderThread() noexcept
     if (!g.renderThread.started())
         return;
     g.renderJobs += g.renderThread.jobs();
+    g.renderHandoff = g.renderThread.handoffMicroseconds();
     g.renderThread.stop();
     g.owner.recordHere();
 }

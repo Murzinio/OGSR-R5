@@ -125,6 +125,7 @@ TEST(R5RenderThread, JobsRunInOrderOnOneOtherThread)
     CHECK(current);
     CHECK(!thread.current());
     CHECK_EQ(thread.jobs(), 100u);
+    CHECK(thread.handoffMicroseconds() > 0.0); // waking a thread is not free
     thread.stop();
     CHECK(!thread.started());
 }

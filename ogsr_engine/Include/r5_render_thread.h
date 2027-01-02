@@ -109,6 +109,16 @@ public:
     bool current() const noexcept { return state_ && GetCurrentThreadId() == state_->id; }
     // Jobs finished.
     std::uint64_t jobs() const noexcept { return state_ ? state_->jobs.load() : 0; }
+    // What one run() costs beyond its job, in microseconds, averaged: waking the thread and being woken.
+    double handoffMicroseconds() const noexcept
+    {
+        if (!state_ || !state_->runs)
+            return 0;
+        LARGE_INTEGER frequency;
+        QueryPerformanceFrequency(&frequency);
+        return static_cast<double>(state_->waited - state_->worked.load()) * 1e6 / static_cast<double>(frequency.QuadPart) /
+            static_cast<double>(state_->runs);
+    }
 
     // Hands the job over and returns at once; only when no job runs. What it throws goes to *failure.
     // `argument` and `failure` must live until the job has ended.
@@ -138,9 +148,27 @@ public:
             return;
         }
         std::exception_ptr failure;
-        post([](void* argument) { (*static_cast<std::remove_reference_t<Job>*>(argument))(); }, std::addressof(job),
-            &failure);
+        struct Timed
+        {
+            std::remove_reference_t<Job>& job;
+            State& state;
+        } timed{job, *state_};
+        const auto from = ticks();
+        post(
+            [](void* argument) {
+                Timed& t = *static_cast<Timed*>(argument);
+                struct Worked // counted also when the job throws
+                {
+                    State& state;
+                    long long from = ticks();
+                    ~Worked() { state.worked.fetch_add(ticks() - from); }
+                } worked{t.state};
+                t.job();
+            },
+            &timed, &failure);
         waitFor(false);
+        timed.state.waited += ticks() - from;
+        ++timed.state.runs;
         if (failure)
             std::rethrow_exception(failure);
     }
@@ -189,6 +217,8 @@ private:
         unsigned mxcsr = 0;
         std::atomic<bool> quit{false}, inDxgi{false};
         std::atomic<std::uint64_t> jobs{0};
+        std::atomic<long long> worked{0};  // ticks inside run()'s jobs
+        long long waited = 0, runs = 0;    // the caller's side of run()
         std::function<void()> onStart;
 
         State() = default;
@@ -201,6 +231,13 @@ private:
                     CloseHandle(handle);
         }
     };
+
+    static long long ticks() noexcept
+    {
+        LARGE_INTEGER now;
+        QueryPerformanceCounter(&now);
+        return now.QuadPart;
+    }
 
     // How many waits of this thread are handling a message right now.
     static int& handling() noexcept
