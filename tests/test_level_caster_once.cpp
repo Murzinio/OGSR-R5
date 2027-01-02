@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "level_caster_once.h"
+#include "level_model_assets.h"
 #include "side.h"
 
 namespace
@@ -181,6 +182,47 @@ TEST(CasterOnce, ReusedRecordsEqualBuiltOnes)
     CHECK(made + again == 200u * 6u);
     CHECK(made <= 6u + changes);
     CHECK(made > 6u && again > made);
+}
+
+// A sun cascade records a cutout caster with image X. Later in the frame a sequence of X fails to load and the
+// image cache refuses the name from then on. A lamp face is then refused the same with the record kept (switch on)
+// as with a record built anew (switch off).
+TEST(CasterOnce, AKeptCutoutIsRefusedLikeANewOne)
+{
+    const auto image = std::make_shared<level_model_surface::Image>();
+    image->name = "act\\x";
+    image->width = image->height = 4;
+    image->levels = 1;
+    image->format = level_texture::Format::RGBA8;
+    image->bytes.assign(64, 0xAB);
+    image->hash = level_model_surface::hashBytes(image->bytes.data(), image->bytes.size());
+    level_model_surface::FailedNames failed;
+    const auto resolve = [&](const char* name) -> std::shared_ptr<const level_model_surface::Image> {
+        return failed.known(name) ? nullptr : image;
+    };
+    const std::vector<Caster> live = casters(1);
+    int visual = 0, pass = 0;
+    const Key key{&visual, &pass};
+    const Source source = sourceOf(live[0], 3);
+    const auto posed = [&](const Cache::Entry& e) { return sameBones(e, live[0]); };
+    Cache cache;
+    cache.begin(1, false);
+
+    Draw sun = build(live[0], 3, 0, 1.f);
+    CHECK(level_caster_once::cutoutImage(sun, "act\\x", 0.3f, resolve) == nullptr);
+    cache.put(key, source, Pose{}, sun);
+
+    const auto* kept = cache.find(key, source, posed);
+    CHECK(kept != nullptr);
+    Draw again = kept->record;
+    CHECK(level_caster_once::cutoutImage(again, "act\\x", 0.3f, resolve) == nullptr);
+    CHECK(again.alpha == sun.alpha && again.alphaRef == sun.alphaRef);
+
+    failed.remember("act\\x");
+    Draw built = build(live[0], 3, 1, 2.f); // switch off
+    CHECK(std::string_view(level_caster_once::cutoutImage(built, "act\\x", 0.3f, resolve)) == "cutout_image_missing");
+    again = cache.find(key, source, posed)->record; // switch on
+    CHECK(std::string_view(level_caster_once::cutoutImage(again, "act\\x", 0.3f, resolve)) == "cutout_image_missing");
 }
 
 TEST(CasterOnce, DifferenceNamesEveryField)

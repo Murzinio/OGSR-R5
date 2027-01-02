@@ -8,6 +8,7 @@
 // within one frame keeps its time. Std only (unit tested).
 // Author: Claude Sonnet 5.6 (claude-sonnet-5-6).
 
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -121,6 +122,23 @@ private:
     std::uint32_t frame_ = 0;
     bool pip_ = false;
 };
+
+// The image part of a cutout record, run for a built record and again for every kept one. The image cache can
+// refuse a name later in a frame than it first handed it out (a sequence of that name that failed to load), so a
+// kept record is refused exactly where a new one would be. Returns the refusal, or null.
+template <class Resolve>
+const char* cutoutImage(level_shadow_model::Draw& drawn, const char* stageName, float alphaRef, Resolve resolve)
+{
+    drawn.alpha = resolve(stageName);
+    if (drawn.alpha == nullptr)
+        return "cutout_image_missing";
+    if (!level_model_surface::validateImage(*drawn.alpha, false))
+        return "cutout_image_invalid";
+    drawn.alphaRef = alphaRef;
+    if (!std::isfinite(alphaRef) || alphaRef < 0.f || alphaRef > 1.f)
+        return "alphatest_range";
+    return nullptr;
+}
 
 // r5_caster_compare (with -r5_diag, main thread): 1 builds every reused record a second time the old way and
 // compares the two; 2 first alters the copy that is compared, which has to be reported.

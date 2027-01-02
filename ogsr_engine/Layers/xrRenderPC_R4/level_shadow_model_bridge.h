@@ -630,6 +630,36 @@ inline bool consider(SPass* pass, const R_dsgraph::_MatrixItem& item, float lod,
     // Cascade submission cap before the push: ordinals are dense from zero
     // across statics, trees and models, so the next ordinal must stay below
     // the portable per-cascade limit.
+    // Stage 0's image and the threshold of a cutout record: for a new record and for every kept one.
+    const auto cutoutImage = [&](level_shadow_model::Draw& drawn, const char* vsn, const char* psn) {
+        STextureList* list = pass->T._get();
+        if (list == nullptr)
+            return reject(vsn, psn, "cutout_texture_list_missing");
+        // Stage 0 is the only sampled slot: a null entry rejects at once,
+        // even when a second valid stage-0 entry follows it, and a second
+        // entry of any kind is a duplicate.
+        const CTexture* stage0 = nullptr;
+        for (const auto& e : *list)
+        {
+            if (e.first != 0u)
+                continue;
+            const CTexture* tex = e.second._get();
+            if (tex == nullptr)
+                return reject(vsn, psn, "cutout_stage_null");
+            if (stage0 != nullptr)
+                return reject(vsn, psn, "cutout_stage_duplicate");
+            stage0 = tex;
+        }
+        if (stage0 == nullptr)
+            return reject(vsn, psn, "cutout_stage_missing");
+        const char* stageName = stage0->GetName();
+        if (stageName == nullptr || stageName[0] == '\0')
+            return reject(vsn, psn, "cutout_stage_name");
+        const char* refused = level_caster_once::cutoutImage(drawn, stageName,
+            level_gloss::alphaRef(ps_r_alphatest_threshold),
+            [](const char* name) { return level_model_images::resolve(name); });
+        return refused ? reject(vsn, psn, refused) : true;
+    };
     const auto push = [&](level_shadow_model::Draw& drawn) {
         level_peaks::note(level_peaks::List::shadow_ordinal, ordinal + 1, level_shadow::kMaxDrawsPerCascade);
         if (ordinal >= level_shadow::kMaxDrawsPerCascade)
@@ -659,6 +689,9 @@ inline bool consider(SPass* pass, const R_dsgraph::_MatrixItem& item, float lod,
             // The window check of a new record, asked for this one too.
             if (!level_shadow_model::windowBelow(drawn.mesh, drawn.first, drawn.count, drawn.vertices, level_checked::once()))
                 return reject(detail::vsName(pass), detail::psName(pass), "index_window");
+            // Only the image part of a cutout is done again: the image cache can refuse a name it handed out before.
+            if (drawn.alpha && !cutoutImage(drawn, detail::vsName(pass), detail::psName(pass)))
+                return false;
             if (level_caster_once::compare != 0)
             {
                 // The old path into a list of its own: it reads the same item and bones and calls no game code.
@@ -727,40 +760,8 @@ inline bool consider(SPass* pass, const R_dsgraph::_MatrixItem& item, float lod,
     if (!buildGeometryDraw(item, item.Matrix, cascade, ordinal, lod, object, vsn, psn,
             suffix, reject, drawn, &omitted, cache ? &pose : nullptr))
         return omitted;
-    if (cutout)
-    {
-        STextureList* list = pass->T._get();
-        if (list == nullptr)
-            return reject(vsn, psn, "cutout_texture_list_missing");
-        // Stage 0 is the only sampled slot: a null entry rejects at once,
-        // even when a second valid stage-0 entry follows it, and a second
-        // entry of any kind is a duplicate.
-        const CTexture* stage0 = nullptr;
-        for (const auto& e : *list)
-        {
-            if (e.first != 0u)
-                continue;
-            const CTexture* tex = e.second._get();
-            if (tex == nullptr)
-                return reject(vsn, psn, "cutout_stage_null");
-            if (stage0 != nullptr)
-                return reject(vsn, psn, "cutout_stage_duplicate");
-            stage0 = tex;
-        }
-        if (stage0 == nullptr)
-            return reject(vsn, psn, "cutout_stage_missing");
-        const char* stageName = stage0->GetName();
-        if (stageName == nullptr || stageName[0] == '\0')
-            return reject(vsn, psn, "cutout_stage_name");
-        drawn.alpha = level_model_images::resolve(stageName);
-        if (drawn.alpha == nullptr)
-            return reject(vsn, psn, "cutout_image_missing");
-        if (!level_model_surface::validateImage(*drawn.alpha, false))
-            return reject(vsn, psn, "cutout_image_invalid");
-        drawn.alphaRef = level_gloss::alphaRef(ps_r_alphatest_threshold);
-        if (!std::isfinite(drawn.alphaRef) || drawn.alphaRef < 0.f || drawn.alphaRef > 1.f)
-            return reject(vsn, psn, "alphatest_range");
-    }
+    if (cutout && !cutoutImage(drawn, vsn, psn))
+        return false;
     if (cache)
         cache->put(key, source, pose, drawn);
     return push(drawn);
