@@ -54,6 +54,7 @@
 #include "level_recover_bridge.h"
 #include "../../Include/level_gloss.h"
 #include "../../Include/level_backend.h"
+#include "../../Include/level_checked.h"
 #include <cmath>
 #include <cstdint>
 #include <cstring>
@@ -523,11 +524,9 @@ inline bool buildGeometryDraw(const Item& item, const Fmatrix& objectMatrix, con
     }
     if (geometry == nullptr)
         return reject(vsn, psn, "mesh_missing");
-    // Selected window (the indices of the detail level in use) against the immutable mesh. Every
-    // sun map and lamp face that sees a caster asks again, so the answer is kept with the check
-    // that the draw validation makes (level_mesh_check.h; Vulkan and the full check scan).
-    if (!level_shadow_model::detail::windowBelow(level_shadow_model::detail::indexCache(), geometry, first, count,
-            vertices, !r5_fix_switches::off(r5_fix_switches::Fix::mesh_gpu)))
+    // Selected window against the immutable mesh: every caster and shadow view asks, the indices are
+    // scanned once per mesh and window (every time with the full checks and under Vulkan).
+    if (!level_shadow_model::windowBelow(geometry, first, count, vertices, level_checked::once()))
         return reject(vsn, psn, "index_window");
 
     std::vector<level_skin::Bone> palette;

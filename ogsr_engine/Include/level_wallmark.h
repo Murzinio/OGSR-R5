@@ -371,8 +371,9 @@ inline bool select(const level_catalog::Catalog& cat, const level_texture::Catal
 }
 
 // Whole stream: on failure returns false; the stream is never modified.
+// checkDraws false leaves out the walk over the draws, for a list already proven (level_checked.h).
 inline bool validate(const Stream& s, const level_catalog::Catalog& cat,
-                     const level_texture::Catalog& textures) noexcept {
+                     const level_texture::Catalog& textures, bool checkDraws = true) noexcept {
     if (!s.active) {
         if (s.generation != 0 || !s.draws.empty())
             return false;
@@ -429,6 +430,8 @@ inline bool validate(const Stream& s, const level_catalog::Catalog& cat,
     // Zero draws is legal for an active stream: no mark is on screen.
     if (s.draws.size() > kMaxDraws)
         return false;
+    if (!checkDraws)
+        return true;
 
     float previousDistance2 = 0.f;
     bool first = true;

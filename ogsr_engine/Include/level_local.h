@@ -534,9 +534,10 @@ inline bool checkLightFrame(const float g[16], const level_lighting::Light& ligh
 // volume or light ordinal, kNoIndex when no single entry offends). Check
 // order and conditions match the contract exactly; combined conditions are
 // only split so each guard keeps its own token.
+// checkDraws false leaves out the walk over the casters, for volumes already proven (level_checked.h).
 inline bool validate(const Stream& s, const level_lighting::Stream& lights,
                      const level_catalog::Catalog& cat, uint32_t imageCount, bool inspect,
-                     Diagnosis& diag) noexcept {
+                     Diagnosis& diag, bool checkDraws = true) noexcept {
     diag.reason = "ok";
     diag.index = kNoIndex;
     const auto fail = [&](std::string_view token, size_t index) noexcept {
@@ -693,7 +694,7 @@ inline bool validate(const Stream& s, const level_lighting::Stream& lights,
             return fail("shadow_relation", i);
         if (!detail::checkForward(lights.view, v.lmap, v.graph.transform, lmapAdjust))
             return fail("lmap_relation", i);
-        if (!level_shadow::validateDraws(v.graph, cat, imageCount, inspect))
+        if (checkDraws && !level_shadow::validateDraws(v.graph, cat, imageCount, inspect))
             return fail("draws_invalid", i);
         // The draw cap is per batch.
         for (uint32_t k = 1; k < batches.count; ++k)
@@ -709,9 +710,10 @@ inline bool validate(const Stream& s, const level_lighting::Stream& lights,
 
 // Frozen contract without diagnosis: existing callers continue unchanged.
 inline bool validate(const Stream& s, const level_lighting::Stream& lights,
-                     const level_catalog::Catalog& cat, uint32_t imageCount, bool inspect) noexcept {
+                     const level_catalog::Catalog& cat, uint32_t imageCount, bool inspect,
+                     bool checkDraws = true) noexcept {
     Diagnosis unused;
-    return validate(s, lights, cat, imageCount, inspect, unused);
+    return validate(s, lights, cat, imageCount, inspect, unused, checkDraws);
 }
 
 } // namespace level_local

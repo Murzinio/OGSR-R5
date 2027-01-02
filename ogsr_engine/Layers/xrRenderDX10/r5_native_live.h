@@ -63,6 +63,7 @@
 #include "../../Include/level_velocity_shader.h"
 #include "../../Include/level_view.h"
 #include "../../Include/r5_attachment_copies.h"
+#include "../../Include/level_checked.h"
 #include "../../Include/r5_audit.h"
 // First-person stream and receipt shared by the collector and recorder.
 #include "../../Include/level_hands.h"
@@ -204,8 +205,22 @@ public:
     }
 
     // Validates and queues one view. A frame accepts a main view alone or a scope view followed by its matching main.
+    // The entries of a list the collection already checked (level_checked) are not walked again.
     HRESULT enqueue(const level_view::View& view)
     {
+        try
+        {
+            return enqueue(level_checked::Proof::unproven(view));
+        }
+        catch (...)
+        {
+            return poison(E_OUTOFMEMORY);
+        }
+    }
+
+    HRESULT enqueue(const level_checked::Sealed& sealed)
+    {
+        const level_view::View& view = sealed.view();
         if (FAILED(brokenHr_))
             return brokenHr_;
         // Incompatible modes reject early: legacy mode bypasses the
@@ -233,7 +248,7 @@ public:
         HRESULT hr = S_OK;
         try
         {
-            hr = validateView(view);
+            hr = validateView(view, !sealed.skip(level_checked::List::staticTrees));
         }
         catch (...)
         {
@@ -263,15 +278,15 @@ public:
             return reject("lighting_validate");
         if (!receiverGate(view))
             return reject("receiver_gate");
-        if (!level_wallmark::validate(view.wallmarks,
-                level_catalog::instance(), level_texture::instance()) ||
+        if (!level_wallmark::validate(view.wallmarks, level_catalog::instance(), level_texture::instance(),
+                !sealed.skip(level_checked::List::wallmarks)) ||
             !wallmarkGate(view))
         {
             return reject("wallmark_gate");
         }
-        if (!particleGate(view))
+        if (!particleGate(view, true))
             return reject("particle_gate");
-        if (!forwardGate(view))
+        if (!forwardGate(view, true, !sealed.skip(level_checked::List::forward)))
             return reject("forward_gate");
         if (!level_emissive::validate(view.emissive,
                 view.viewProjection, false))
@@ -299,11 +314,11 @@ public:
         {
             return reject("emissive_generation");
         }
-        if (!transparentGate(view))
+        if (!transparentGate(view, true))
             return reject("transparent_gate");
-        if (!meadowGate(view))
+        if (!meadowGate(view, true, !sealed.skip(level_checked::List::meadow)))
             return reject("meadow_gate");
-        if (!localGate(view))
+        if (!localGate(view, true, !sealed.skip(level_checked::List::lampCasters)))
             return reject("local_gate");
         // Deferred direct BRDF: every view carries a Direct
         // packet validated even when inactive, and the deferred flag must
@@ -439,7 +454,7 @@ public:
                 level_texture::instance().names.size());
             const level_peaks::ViewScope peakView(view.pip);
             if (!level_shadow::validatePublished(view.shadows,
-                    level_catalog::instance(), imageCount))
+                    level_catalog::instance(), imageCount, !sealed.skip(level_checked::List::sunCasters)))
             {
                 return reject("shadow_validate");
             }
@@ -504,7 +519,7 @@ public:
         try
         {
             r5_timing::Part part(r5_csv::Cpu::submit_copy, csvView);
-            pending_.push_back(view);
+            pending_.push_back(sealed);
         }
         catch (...)
         {
@@ -571,7 +586,10 @@ public:
             refreshSamplerPasses();
         active_.swap(pending_);
         recording_ = true;
-        const r5_fix_switches::ViewScope fixes(active_.front().fixOff); // one frame, one mask
+        // One frame, one mask; and one answer on the list checks for every recording pass, from what the
+        // queued views were handed over with.
+        const r5_fix_switches::ViewScope fixes(active_.front().fixOff);
+        const level_checked::RecordScope checks(active_.recheck());
         releaseOtherShadowArray(completedFence);
         const HRESULT hr = recordFrame(device, list, arena, slot);
         if (FAILED(hr))
@@ -1689,7 +1707,8 @@ private:
     static_assert(sizeof(Constants) == 80);
 
     // Checks view dimensions, draw budgets and the collected geometry and material contract before recording.
-    static HRESULT validateView(const level_view::View& view)
+    // checkTrees: the static draws and tree rows weren't proven by the collection.
+    static HRESULT validateView(const level_view::View& view, bool checkTrees)
     {
         const level_peaks::ViewScope peakView(view.pip);
         level_peaks::note(level_peaks::List::static_view, view.draws.size(), kMaxDrawsPerView);
@@ -1737,7 +1756,7 @@ private:
                 receiptBytes += 12ull +
                     tree.instances.size() * sizeof(level_view::TreeInstance);
             }
-            if (!level_foliage::validate(view))
+            if (checkTrees && !level_foliage::validate(view))
                 return E_INVALIDARG;
         }
         else if (!view.trees.empty())
@@ -1781,9 +1800,9 @@ private:
     }
 
     // Validates particles and checks that their frame and generation agree with the surrounding deferred streams.
-    static bool particleGate(const level_view::View& view) noexcept
+    static bool particleGate(const level_view::View& view, bool checkList) noexcept
     {
-        if (!level_particles::validate(view.particles, false))
+        if (checkList && !level_particles::validate(view.particles, false))
             return false;
         if (view.particles.active != view.wallmarks.active)
             return false;
@@ -1796,18 +1815,18 @@ private:
     }
 
     // Validates the collected forward materials and their matching view inputs.
-    static bool forwardGate(const level_view::View& view) noexcept
+    static bool forwardGate(const level_view::View& view, bool checkList, bool checkDraws = true) noexcept
     {
-        return ForwardPass::validateView(view);
+        return ForwardPass::validateView(view, checkList, checkDraws);
     }
 
     // Emissive: the stream is validated (inspect false) on every
     // view, inactive too. A real stream needs deferred playback with the
     // forward stream active and the emissive generation matching the
     // forward generation.
-    static bool emissiveGate(const level_view::View& view) noexcept
+    static bool emissiveGate(const level_view::View& view, bool checkList) noexcept
     {
-        if (!level_emissive::validate(
+        if (checkList && !level_emissive::validate(
                 view.emissive, view.viewProjection, false))
         {
             return false;
@@ -1824,9 +1843,9 @@ private:
     // view, inactive too. A real stream needs deferred playback with the
     // emissive stream active and the transparent generation matching the
     // emissive generation.
-    static bool transparentGate(const level_view::View& view) noexcept
+    static bool transparentGate(const level_view::View& view, bool checkList) noexcept
     {
-        if (!level_transparent::validate(view.transparent,
+        if (checkList && !level_transparent::validate(view.transparent,
                 view.viewProjection, level_catalog::instance(),
                 level_texture::instance(), false))
         {
@@ -1846,9 +1865,9 @@ private:
     // is inactive. A real stream needs deferred playback with an active
     // shadow stream (for the wind waves image) and the meadow generation
     // matching the transparent generation.
-    static bool meadowGate(const level_view::View& view) noexcept
+    static bool meadowGate(const level_view::View& view, bool checkList, bool checkEntries = true) noexcept
     {
-        if (!level_meadow::validate(view.meadow, false))
+        if (checkList && !level_meadow::validate(view.meadow, false, checkEntries))
             return false;
         if (!view.meadow.active)
             return !view.transparent.active;
@@ -1862,12 +1881,12 @@ private:
     // inactive. A real stream needs deferred playback with an active
     // sun-shadow stream sharing its generation (validate already ties
     // the local generation to the lighting one).
-    static bool localGate(const level_view::View& view)
+    static bool localGate(const level_view::View& view, bool checkList, bool checkDraws = true)
     {
         const std::uint32_t imageCount = static_cast<std::uint32_t>(
             level_texture::instance().names.size());
-        if (!level_local::validate(view.local, view.lighting,
-                level_catalog::instance(), imageCount, false))
+        if (checkList && !level_local::validate(view.local, view.lighting,
+                level_catalog::instance(), imageCount, false, checkDraws))
         {
             return false;
         }
@@ -1925,23 +1944,23 @@ private:
         {
             if (!receiverGate(check))
                 return E_INVALIDARG;
-            if (!level_wallmark::validate(check.wallmarks,
-                    level_catalog::instance(), level_texture::instance()) ||
+            if ((level_checked::recheck() && !level_wallmark::validate(check.wallmarks,
+                    level_catalog::instance(), level_texture::instance())) ||
                 !wallmarkGate(check))
             {
                 return E_INVALIDARG;
             }
-            if (!particleGate(check))
+            if (!particleGate(check, level_checked::recheck()))
                 return E_INVALIDARG;
-            if (!forwardGate(check))
+            if (!forwardGate(check, level_checked::recheck()))
                 return E_INVALIDARG;
-            if (!emissiveGate(check))
+            if (!emissiveGate(check, level_checked::recheck()))
                 return E_INVALIDARG;
-            if (!transparentGate(check))
+            if (!transparentGate(check, level_checked::recheck()))
                 return E_INVALIDARG;
-            if (!meadowGate(check))
+            if (!meadowGate(check, level_checked::recheck()))
                 return E_INVALIDARG;
-            if (!localGate(check))
+            if (!localGate(check, level_checked::recheck()))
                 return E_INVALIDARG;
             if (check.wallmarks.active !=
                 active_.front().wallmarks.active)
@@ -7072,17 +7091,17 @@ float2 PSMover(VSOutput input) : SV_Target0
         {
             return E_INVALIDARG;
         }
-        if (!particleGate(view))
+        if (!particleGate(view, level_checked::recheck()))
             return E_INVALIDARG;
-        if (!forwardGate(view))
+        if (!forwardGate(view, level_checked::recheck()))
             return E_INVALIDARG;
-        if (!emissiveGate(view))
+        if (!emissiveGate(view, level_checked::recheck()))
             return E_INVALIDARG;
-        if (!transparentGate(view))
+        if (!transparentGate(view, level_checked::recheck()))
             return E_INVALIDARG;
-        if (!meadowGate(view))
+        if (!meadowGate(view, level_checked::recheck()))
             return E_INVALIDARG;
-        if (!localGate(view))
+        if (!localGate(view, level_checked::recheck()))
             return E_INVALIDARG;
         // Same deferred gate as enqueue, fail closed on a view that
         // changed after enqueue: one shared lighting/rigid/skin
@@ -7682,7 +7701,7 @@ float2 PSMover(VSOutput input) : SV_Target0
             const std::uint32_t shadowImages = static_cast<std::uint32_t>(
                 level_texture::instance().names.size());
             const level_peaks::ViewScope peakView(view.pip);
-            if (!level_shadow::validatePublished(view.shadows,
+            if (level_checked::recheck() && !level_shadow::validatePublished(view.shadows,
                     level_catalog::instance(), shadowImages))
             {
                 return E_INVALIDARG;
@@ -7829,8 +7848,8 @@ float2 PSMover(VSOutput input) : SV_Target0
                     if (entry.ordinal != static_cast<std::uint32_t>(volume))
                         return E_INVALIDARG;
                     const level_peaks::ViewScope peakView(view.pip);
-                    if (!level_shadow::validateDraws(entry.graph,
-                            level_catalog::instance(), localImages, false) ||
+                    if ((level_checked::recheck() && !level_shadow::validateDraws(entry.graph,
+                            level_catalog::instance(), localImages, false)) ||
                         level_shadow::branchWithoutWind(entry.graph, view.shadows.wind))
                     {
                         return E_INVALIDARG;
@@ -8328,6 +8347,7 @@ float2 PSMover(VSOutput input) : SV_Target0
 
     HRESULT writeOutputs()
     {
+        const level_checked::RecordScope checks(active_.recheck()); // the receipts verify like the recording
         Slot& slot = slots_[recordingSlot_];
         std::vector<const level_view::View*> views;
         std::vector<std::wstring> paths;
@@ -8976,7 +8996,7 @@ float2 PSMover(VSOutput input) : SV_Target0
                         view.directory, name, L".forward"));
                     const Target& ftarget =
                         slot.targets[view.pip ? 1 : 0];
-                    if (!forwardGate(view))
+                    if (!forwardGate(view, level_checked::recheck()))
                         return R5_UNEXPECTED;
                     const std::size_t expectedRows =
                         view.forward.draws.size();
@@ -11295,8 +11315,8 @@ float2 PSMover(VSOutput input) : SV_Target0
     Microsoft::WRL::ComPtr<ID3DBlob> velocityPs_;
     Microsoft::WRL::ComPtr<ID3D12DescriptorHeap> velocitySrvHeap_;
     UINT velocitySrvStride_ = 0;
-    std::vector<level_view::View> pending_;
-    std::vector<level_view::View> active_;
+    level_checked::ViewQueue pending_;
+    level_checked::ViewQueue active_;
     std::unique_ptr<PipelineCache> cache_;
     bool preparing_ = false; // set only by preparePipelines
     bool samplerCheck_ = true;

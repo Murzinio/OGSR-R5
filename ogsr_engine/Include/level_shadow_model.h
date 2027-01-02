@@ -285,25 +285,6 @@ inline level_mesh_check::Cache<Mesh, bool>& indexCache() {
     static level_mesh_check::Cache<Mesh, bool> cache;
     return cache;
 }
-
-// True when every index of a window that fits the mesh is below vertices. With remember the
-// answer is kept in `cache` (indexCache()); when the cache can't allocate, the window is scanned
-// instead, because an exception from here ends the game in the shadow collector.
-template <class Cache>
-inline bool windowBelow(Cache& cache, const std::shared_ptr<const Mesh>& mesh, std::uint32_t first,
-    std::uint32_t count, std::uint32_t vertices, bool remember) {
-    if (remember) {
-        try {
-            return cache.indicesBelow(mesh, first, count, vertices);
-        } catch (...) {
-        }
-    }
-    for (std::uint32_t i = 0; i < count; ++i) {
-        if (static_cast<std::uint32_t>(mesh->ib[static_cast<std::size_t>(first) + i]) >= vertices)
-            return false;
-    }
-    return true;
-}
 } // namespace detail
 
 // Fail-closed whole-mesh check: rehash plus a full payload rescan.
@@ -312,6 +293,26 @@ inline bool validateMesh(const Mesh& m) {
         return false;
     const detail::MeshCheck c = detail::checkMesh(m);
     return c.valid && c.hash == m.hash && c.maxJoint == m.maxJoint;
+}
+
+// True when every index of one draw's window is below vertices. The caller has checked that the window
+// fits the index buffer. remember: a published mesh never changes, so a pass is kept per mesh and window
+// (level_mesh_check.h, which scans every time under the Vulkan rules and the full mesh check). An
+// exception here would end the game in the shadow collector, so a cache that can't allocate means a scan.
+template <class Cache = level_mesh_check::Cache<Mesh, bool>>
+inline bool windowBelow(const std::shared_ptr<const Mesh>& mesh, std::uint32_t first, std::uint32_t count,
+                        std::uint32_t vertices, bool remember, Cache& cache = detail::indexCache()) noexcept {
+    if (remember) {
+        try {
+            return cache.indicesBelow(mesh, first, count, vertices);
+        } catch (...) { // no room to remember: scan
+        }
+    }
+    for (std::uint32_t i = 0; i < count; ++i) {
+        if (static_cast<std::uint32_t>(mesh->ib[static_cast<std::size_t>(first) + i]) >= vertices)
+            return false;
+    }
+    return true;
 }
 
 // Fail-closed per-draw check against the cascade transform and the checked mesh.
@@ -365,26 +366,8 @@ inline bool validateDraw(const Draw& d, const float transform[16], bool inspect)
         static_cast<std::uint64_t>(d.vertices) > static_cast<std::uint64_t>(geometry.vb.size()))
         return false;
     // inspect is the full publication-time check and always scans; the
-    // per-frame path scans each window of a published mesh once. Callers are
-    // noexcept, so a failed cache allocation falls back to the plain scan.
-    const auto scan = [&] {
-        for (std::uint32_t i = 0; i < d.count; ++i) {
-            if (static_cast<std::uint32_t>(geometry.ib[static_cast<std::size_t>(d.first) + i]) >= d.vertices)
-                return false;
-        }
-        return true;
-    };
-    bool below = false;
-    if (inspect) {
-        below = scan();
-    } else {
-        try {
-            below = detail::indexCache().indicesBelow(d.mesh, d.first, d.count, d.vertices);
-        } catch (...) {
-            below = scan();
-        }
-    }
-    if (!below)
+    // per-frame path scans each window of a published mesh once.
+    if (!windowBelow(d.mesh, d.first, d.count, d.vertices, !inspect))
         return false;
     if (!detail::finiteMatrix(d.objectWorld) || !detail::affineMatrix(d.objectWorld))
         return false;

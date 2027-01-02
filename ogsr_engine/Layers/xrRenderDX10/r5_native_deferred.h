@@ -109,6 +109,7 @@
 #include <vector>
 
 #include "../../Include/level_catalog.h"
+#include "../../Include/level_checked.h"
 #include "../../Include/level_deferred_shader.h"
 #include "../../Include/r5_audit.h"
 #include "../../Include/r5_fix_switches.h"
@@ -328,7 +329,7 @@ public:
             }
             if (forwardPass != nullptr &&
                 (!forwardView->forward.active ||
-                    !ForwardPass::validateView(*forwardView) ||
+                    !ForwardPass::validateView(*forwardView, level_checked::recheck()) ||
                     !forwardTarget->prepared() ||
                     forwardTarget->generation() !=
                         forwardView->forward.generation))
@@ -391,8 +392,8 @@ public:
                     return E_INVALIDARG;
                 emissiveStream = &forwardView->emissive;
                 if (!emissiveStream->active ||
-                    !level_emissive::validate(*emissiveStream,
-                        forwardView->viewProjection, false))
+                    (level_checked::recheck() && !level_emissive::validate(*emissiveStream,
+                        forwardView->viewProjection, false)))
                 {
                     return E_INVALIDARG;
                 }
@@ -428,10 +429,10 @@ public:
                 }
                 transparentStream = &forwardView->transparent;
                 if (!transparentStream->active ||
-                    !level_transparent::validate(*transparentStream,
+                    (level_checked::recheck() && !level_transparent::validate(*transparentStream,
                         forwardView->viewProjection,
                         level_catalog::instance(),
-                        level_texture::instance(), false))
+                        level_texture::instance(), false)))
                 {
                     return E_INVALIDARG;
                 }
@@ -468,7 +469,7 @@ public:
                 localStream = &forwardView->local;
                 const std::uint32_t imageCount = static_cast<std::uint32_t>(
                     level_texture::instance().names.size());
-                if (!level_local::validate(*localStream, stream,
+                if (level_checked::recheck() && !level_local::validate(*localStream, stream,
                         level_catalog::instance(), imageCount, false))
                 {
                     return E_INVALIDARG;

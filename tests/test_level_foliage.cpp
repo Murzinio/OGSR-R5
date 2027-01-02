@@ -3,6 +3,7 @@
 #include "../ogsr_engine/Include/level_foliage.h"
 #include "../ogsr_engine/Include/level_surface.h"
 #include "../ogsr_engine/Include/level_catalog.h"
+#include "../ogsr_engine/Include/level_checked.h"
 #include "../ogsr_engine/Include/level_view.h"
 #include "../ogsr_engine/Include/level_texture.h"
 #include "../ogsr_engine/Include/level_geometry.h"
@@ -1590,6 +1591,31 @@ TEST(LevelSurfaceFoliage, ResolveSTLodMinus1)
     CHECK(level_surface::resolve(d, out, uvOffset));
     CHECK(out != nullptr);
     CHECK_EQ(uvOffset, 24u);
+}
+
+// The collection's check refuses one broken tree row and proves nothing; a passing one proves the list.
+TEST(LevelChecked, StaticTreesBrokenRowRefused)
+{
+    ResetCatalogs();
+    MakeReadyTextureCatalog();
+    CHECK(MakeReadyTreeCatalog({{kTreeTypeST, 0, 0, 12, 0, 8}}));
+    AddValidBindings(1);
+    View view = MakeFoliageView(
+        {MakeTreeBatch(0, kNoWindowLod, 3)},
+        {MakeTreeDraw(0, kNoWindowLod)}
+    );
+    view.trees[0].instances[1].data[5] = std::numeric_limits<float>::quiet_NaN();
+
+    // The checks run on the view that is handed over.
+    const auto handed = std::make_shared<level_view::View>(std::move(view));
+    auto& list = *handed;
+    level_checked::Proof proof;
+    CHECK(!proof.staticTrees(list));
+    CHECK(!proof.seal(handed).skip(level_checked::List::staticTrees));
+
+    list.trees[0].instances[1].data[5] = 1.0f;
+    CHECK(proof.staticTrees(list));
+    CHECK(proof.seal(handed).skip(level_checked::List::staticTrees));
 }
 
 } // namespace

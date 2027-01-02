@@ -3,6 +3,7 @@
 #include "mini_test.h"
 
 #include "../ogsr_engine/Include/level_forward.h"
+#include "../ogsr_engine/Include/level_checked.h"
 
 #include <array>
 #include <cmath>
@@ -1156,5 +1157,36 @@ VK_TEST(LevelForward, OgsrStaticEffectsVulkan)
         draw.waterImages[0] = MakeImage(1, "unexpected");
         CHECK(!level_forward::validateMaterials(MakeStream({draw}), cat, tex, true));
     }
+}
+#endif
+
+#if R5T_DX12
+// One broken entry is refused by the collection's check and proves nothing.
+TEST(LevelChecked, ForwardBrokenEntryRefused)
+{
+    Catalog cat;
+    CHECK(MakeCatalog(cat));
+    TextureCatalog tex;
+    MakeTextures(tex);
+    Stream s = MakeStream({MakeSelected(cat, tex, 0, kVtx, 0.5f, Kind::Vertex)});
+    // The checks run on the view that is handed over.
+    const auto handed = std::make_shared<level_view::View>();
+    handed->forward = std::move(s);
+    auto& list = handed->forward;
+    level_checked::Proof proof;
+    list.draws[0].geometry.indexCount += 3;
+    CHECK(!proof.forward(list, cat, tex));
+    CHECK(!proof.seal(handed).skip(level_checked::List::forward));
+    list.draws[0].geometry.indexCount -= 3;
+    CHECK(proof.forward(list, cat, tex));
+    CHECK(proof.seal(handed).skip(level_checked::List::forward));
+
+    // The queue's call for a proven list still reads the stream's light and sky values.
+    CHECK(level_forward::validateMaterials(list, cat, tex, false, false));
+    list.skyRotation = std::numeric_limits<float>::quiet_NaN();
+    CHECK(!level_forward::validateMaterials(list, cat, tex, false, false));
+    list.skyRotation = 0.f;
+    list.sunDirection[0] += 2.f;
+    CHECK(!level_forward::validateMaterials(list, cat, tex, false, false));
 }
 #endif

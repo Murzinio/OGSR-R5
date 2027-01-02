@@ -6,6 +6,7 @@
 #include "mini_test.h"
 
 #include "../ogsr_engine/Include/level_particles.h"
+#include "../ogsr_engine/Include/level_checked.h"
 #include "../ogsr_engine/Include/level_preview.h"
 #include "../ogsr_engine/Include/level_model_assets.h"
 #include "../ogsr_engine/Include/level_texture.h"
@@ -673,5 +674,27 @@ TEST(LevelParticles, ClearedHudPayloadIsContained) {
     CHECK(level_particles::validate(s));
     s.hudViewProjection[3] = std::numeric_limits<float>::quiet_NaN();
     CHECK(!level_particles::validate(s));
+}
+#endif
+
+#if R5T_DX12
+// One broken entry is refused by the collection's check. The queue checks particles in full every time:
+// their fog plane and HUD matrix are written for the view, so no hand-over skips the list.
+TEST(LevelChecked, ParticleBrokenEntryRefused)
+{
+    const auto img = std::make_shared<const Image>(MakeTinyImage("particles\\checked"));
+    const auto handed = std::make_shared<level_view::View>();
+    handed->particles = MakeStream({MakeDraw(Phase::Additive, Blend::Add, 10, img, 1)});
+    auto& list = handed->particles;
+    list.draws[0].vertices[2].position[1] = std::numeric_limits<float>::quiet_NaN();
+    CHECK(!level_particles::validate(list, false));
+    list.draws[0].vertices[2].position[1] = 0.0f;
+    CHECK(level_particles::validate(list, false));
+
+    const level_checked::Sealed sealed = level_checked::Proof{}.seal(handed);
+    CHECK(!sealed.skip(level_checked::List::particles));
+    for (float& f : list.fogPlane) // the same draws under another fog plane
+        f = 0.0f;
+    CHECK(!level_particles::validate(sealed.view().particles, false));
 }
 #endif

@@ -46,6 +46,7 @@
 #include "../../Include/level_forward.h"
 #include "../../Include/level_forward_shader.h"
 #include "../../Include/level_water_shader.h"
+#include "../../Include/level_checked.h"
 #include "../../Include/level_view.h"
 #include "r5_native_arena.h"
 #include "r5_native_level.h"
@@ -404,13 +405,14 @@ public:
     ~ForwardPass() = default;
 
     // Verifies that the collected stream's materials can resolve against the active level catalogs.
-    static bool streamGate(const level_view::View& view) noexcept
+    // checkList: the forward draws and materials haven't been checked (level_checked).
+    static bool streamGate(const level_view::View& view, bool checkList, bool checkDraws = true) noexcept
     {
         try
         {
-            if (!level_forward::validateMaterials(view.forward,
+            if (checkList && !level_forward::validateMaterials(view.forward,
                     level_catalog::instance(), level_texture::instance(),
-                    false))
+                    false, checkDraws))
             {
                 return false;
             }
@@ -572,9 +574,9 @@ public:
     }
 
     // Validates stream materials and the constants required by all present draw kinds.
-    static bool validateView(const level_view::View& view) noexcept
+    static bool validateView(const level_view::View& view, bool checkList, bool checkDraws = true) noexcept
     {
-        if (!streamGate(view))
+        if (!streamGate(view, checkList, checkDraws))
             return false;
         if (view.forward.active)
         {
@@ -676,7 +678,7 @@ public:
         {
             return E_INVALIDARG;
         }
-        if (!view.forward.active || !streamGate(view))
+        if (!view.forward.active || !streamGate(view, level_checked::recheck()))
             return E_INVALIDARG;
         if (!target.prepared() ||
             target.generation() != view.forward.generation)
@@ -975,7 +977,7 @@ public:
             return false;
         try
         {
-            if (!level_forward::validateMaterials(stream,
+            if (level_checked::recheck() && !level_forward::validateMaterials(stream,
                     level_catalog::instance(),
                     level_texture::instance(), false))
             {

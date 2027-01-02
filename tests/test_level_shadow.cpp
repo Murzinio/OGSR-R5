@@ -3,6 +3,7 @@
 #include "mini_test.h"
 
 #include "../ogsr_engine/Include/level_shadow.h"
+#include "../ogsr_engine/Include/level_checked.h"
 
 #include <cmath>
 #include <cstdint>
@@ -3678,5 +3679,28 @@ VK_TEST(LevelShadow, ValidateDrawsModelsOnlyVulkan)
     Stream s = MakeValidStream(cat);
     s.cascades[0] = c;
     CHECK(!ValidateOk(s, cat));
+}
+// One broken sun caster entry is refused by the collection's check and proves nothing.
+TEST(LevelChecked, SunCasterBrokenEntryRefused)
+{
+    Catalog cat;
+    CHECK(MakeCatalog(cat));
+    Stream s = MakeValidStream(cat);
+    // The checks run on the view that is handed over.
+    const auto handed = std::make_shared<level_view::View>();
+    handed->shadows = std::move(s);
+    auto& list = handed->shadows;
+    level_checked::Proof proof;
+    list.cascades[1].statics[0].indexCount += 3;
+    CHECK(!proof.sunCasters(list, cat, kImageCount));
+    CHECK(!proof.seal(handed).skip(level_checked::List::sunCasters));
+    list = MakeValidStream(cat);
+    CHECK(proof.sunCasters(list, cat, kImageCount));
+    CHECK(proof.seal(handed).skip(level_checked::List::sunCasters));
+
+    // The queue's call for a proven list still reads the cascade matrices.
+    CHECK(level_shadow::validatePublished(list, cat, kImageCount, false));
+    list.cascades[0].transform[0] = std::numeric_limits<float>::quiet_NaN();
+    CHECK(!level_shadow::validatePublished(list, cat, kImageCount, false));
 }
 #endif
