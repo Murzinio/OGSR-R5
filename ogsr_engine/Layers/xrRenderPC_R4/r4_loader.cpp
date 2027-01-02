@@ -4,6 +4,7 @@
 #include "../../Include/level_backend.h"
 #include "../../Include/r5_diag_gate.h"
 #include "../../Include/r5_timing.h"
+#include "../../Include/r5_main_gate.h"
 
 // N6.1 rigid stream attach and level lifetime hooks by Claude Sonnet 5.5 (Anthropic, claude-sonnet-5-5), 14 December 2026.
 // N6.2 skin stream attach by Claude Sonnet 5.5 (Anthropic, claude-sonnet-5-5), 14 December 2026.
@@ -271,6 +272,9 @@ void CRender::level_Load(IReader* fs)
 {
     R_ASSERT(0 != g_pGameLevel);
     R_ASSERT(!b_loaded);
+    // R5's render thread may still be recording the last frame, which reads the level catalogs.
+    if (r5_render::mainJoin)
+        r5_render::mainJoin();
 
     // Two load paths. Vulkan feeds the catalog through level_collect_load; DX12 (native, or
     // its catalog switch) does it in this file.
@@ -508,6 +512,9 @@ void CRender::level_Unload()
 
     if (!b_loaded)
         return;
+    // R5's render thread may still be recording the last frame, which reads the level catalogs.
+    if (r5_render::mainJoin)
+        r5_render::mainJoin();
     // Finish immediate-context LOD preparation and join the scene workers before
     // releasing the level data they traverse.
     r_main.sync();

@@ -116,7 +116,9 @@ namespace r5_csv
     X(present_signal) \
     X(latency_wait) \
     X(fps_lock) \
-    X(latency_wait_next)
+    X(latency_wait_next) \
+    X(render_wait) /* the main thread's wait for the render thread (`on`, N9 T2) */ \
+    X(render_job)  /* the render thread's job of a frame that was not waited for (`on`) */
 
 #define R5_CSV_ID(id) id,
 #define R5_CSV_NAME(id) #id,
@@ -133,10 +135,13 @@ inline constexpr const char* kPhaseNames[kPhaseCount] = {R5_CSV_PHASES(R5_CSV_NA
 #undef R5_CSV_NAME
 
 // The phases that run inside `present`. cpu_present_rest_ms is what `present` takes beyond them.
-// The last three are the scheduler waits; a name that is not a phase here is skipped.
+// The last four are waits; a name that is not a phase here is skipped.
 inline constexpr const char* kPresentParts[] = {"live_record", "gpu_wait", "swapchain", "present_compose",
     "present_ui", "present_ui_check", "present_execute", "present_signal", "latency_wait", "fps_lock",
-    "latency_wait_next"};
+    "latency_wait_next", "render_wait"};
+// A frame with `render_job`: only these parts of its `present` ran on the main thread, the rest of its
+// recording ran beside it.
+inline constexpr const char* kMainPresentParts[] = {"latency_wait", "fps_lock", "latency_wait_next", "render_wait"};
 
 inline const char* name(Cpu part) { return kCpuNames[static_cast<std::size_t>(part)]; }
 
@@ -197,6 +202,7 @@ struct Row
 {
     std::uint32_t frame;
     double presentMs;
+    double inputMs; // when the main thread read the input of the frame, 0 without
     std::uint32_t timeGlobal;
     r5_gpu::State gpu;
     float gpuFrameMs;
@@ -220,6 +226,12 @@ public:
                     target->phases[i] += static_cast<float>(ms);
                 return;
             }
+    }
+    // The moment the input of `frame` was read, on the clock of present_ms; the first one counts.
+    void input(std::uint32_t frame, double ms) noexcept
+    {
+        if (Row* target = row(frame); target && target->inputMs == 0.0)
+            target->inputMs = ms;
     }
     void cpu(std::uint32_t frame, unsigned view, Cpu part, double ms) noexcept
     {
@@ -387,7 +399,7 @@ private:
             text.append(",cpu_").append(part).append("_ms");
         for (const char* phaseName : kPhaseNames)
             text.append(",cpu_").append(phaseName).append("_ms");
-        text += ",cpu_present_rest_ms\n";
+        text += ",cpu_present_rest_ms,input_to_present_ms\n";
     }
 
     static void number(std::string& text, double value, int precision = 4)
@@ -405,18 +417,26 @@ private:
     }
 
     // The part of `present` that no other column names. 0 without a `present` span.
+    static double phaseOf(const Row& r, const char* phaseName) noexcept
+    {
+        for (std::size_t i = 0; i < kPhaseCount; ++i)
+            if (std::strcmp(kPhaseNames[i], phaseName) == 0)
+                return r.phases[i];
+        return 0.0;
+    }
     static double presentRest(const Row& r) noexcept
     {
-        double rest = 0.0;
-        for (std::size_t i = 0; i < kPhaseCount; ++i)
-            if (std::strcmp(kPhaseNames[i], "present") == 0)
-                rest = r.phases[i];
+        double rest = phaseOf(r, "present");
         if (rest == 0.0)
             return 0.0;
-        for (std::size_t i = 0; i < kPhaseCount; ++i)
-            for (const char* part : kPresentParts)
-                if (std::strcmp(kPhaseNames[i], part) == 0)
-                    rest -= r.phases[i];
+        if (phaseOf(r, "render_job") != 0.0)
+        {
+            for (const char* part : kMainPresentParts)
+                rest -= phaseOf(r, part);
+            return rest;
+        }
+        for (const char* part : kPresentParts)
+            rest -= phaseOf(r, part);
         return rest;
     }
 
@@ -468,6 +488,9 @@ private:
         text += ',';
         if (main)
             number(text, presentRest(r));
+        text += ',';
+        if (main && r.inputMs > 0.0)
+            number(text, r.presentMs - r.inputMs, 3);
         text += '\n';
     }
 

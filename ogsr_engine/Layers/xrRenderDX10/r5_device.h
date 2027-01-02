@@ -164,6 +164,13 @@ FramePacket takeFramePacket();
 // Submits the packet's world and optional UI into the swap-chain buffer before presenting it. The
 // packet's contents move to the recorder; the UI frame comes back in the result.
 FrameResult present(IDXGISwapChain3* swapchain, FramePacket&& packet);
+// -r5_render_thread=on: a thread that frames can be handed to without waiting.
+bool renderOverlaps() noexcept;
+// Hands the packet to the render thread and returns. Only when renderOverlaps(), with no frame out.
+void presentLater(IDXGISwapChain3* swapchain, FramePacket&& packet);
+// Joins the render thread and gives the result of the frame presentLater() handed over, once. False when
+// there is none. What the job threw is thrown here.
+bool collectPresent(FrameResult& result);
 
 // Back-buffer resource format from the most recent successful live present.
 DXGI_FORMAT lastLiveOutputFormat();

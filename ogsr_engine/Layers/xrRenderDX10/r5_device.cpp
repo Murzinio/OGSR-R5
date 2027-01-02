@@ -114,6 +114,18 @@ struct State
     native::LevelLive levelLive;
     // The main thread's side: the frame being queued, and what it last saw of the recorder's results.
     native::LevelLive::Intake intake;
+    // T2 (`on`): the one frame handed to the render thread without waiting. The job writes packet and
+    // result; the main thread touches them only after a join.
+    struct Posted
+    {
+        FramePacket packet;
+        FrameResult result;
+        ComPtr<IDXGISwapChain3> chain;
+        r5_audit::Context audit{};
+        std::exception_ptr failure;
+        bool running = false; // posted, not yet joined
+        bool ready = false;   // joined, not yet collected
+    } posted;
     unsigned long long seenArenaPeakBytes = 0;
     unsigned long long seenArenaLastBytes = 0;
     unsigned seenArenaPeakPages = 0;
@@ -907,9 +919,10 @@ static void refuseDevice(const char* reason) noexcept
 }
 
 // The join of the engine's deferred window messages (r5_main_gate.h).
+static bool joinRender() noexcept;
 static void joinForEngine()
 {
-    if (!g.renderThread.wait())
+    if (!joinRender())
         refuseDevice("window_message");
 }
 
@@ -920,7 +933,7 @@ static void joinForEngine()
 // join and is counted busy.
 void deviceIdle(r5_idle::Reason reason) noexcept
 {
-    if (!g.renderThread.wait())
+    if (!joinRender())
         refuseDevice(r5_idle::kNames[static_cast<unsigned>(reason)]);
     if (!g.owner.idle(reason))
         assert(!"r5 device used while a present is running");
@@ -928,9 +941,11 @@ void deviceIdle(r5_idle::Reason reason) noexcept
 
 std::string deviceIdleReport()
 {
-    const bool sync = g.renderMode == r5_render::Mode::sync;
+    const char* const mode = g.renderMode == r5_render::Mode::on ? " thread=on"
+        : g.renderMode == r5_render::Mode::sync                 ? " thread=sync"
+                                                                : " thread=off";
     const double handoff = g.renderThread.started() ? g.renderThread.handoffMicroseconds() : g.renderHandoff;
-    return g.owner.report() + (sync ? " thread=sync" : " thread=off") +
+    return g.owner.report() + mode +
         " jobs=" + std::to_string(g.renderJobs + g.renderThread.jobs()) +
         " handoff_us=" + std::to_string(static_cast<int>(handoff + 0.5));
 }
@@ -940,8 +955,8 @@ bool startRenderThread(r5_render::Mode mode, std::function<void()> onStart, void
     g.refuse = refuse;
     g.renderMode = r5_render::Mode::off;
     g.owner.recordHere();
-    if (mode != r5_render::Mode::sync)
-        return mode == r5_render::Mode::off;
+    if (mode == r5_render::Mode::off)
+        return true;
     if (!g.renderThread.start([onStart = std::move(onStart)] {
             if (onStart)
                 onStart();
@@ -956,7 +971,7 @@ bool startRenderThread(r5_render::Mode mode, std::function<void()> onStart, void
 void stopRenderThread() noexcept
 {
     // The running job counts too, so join before reading its numbers.
-    if (!g.renderThread.wait())
+    if (!joinRender())
         refuseDevice("stop");
     if (!g.renderThread.started())
         return;
@@ -2276,50 +2291,45 @@ FramePacket takeFramePacket()
     return packet;
 }
 
-FrameResult present(IDXGISwapChain3* swapchain, FramePacket&& handedOver)
+// Everything that records and presents one packet. Runs on the render thread if there is one.
+static void recordAndPresent(IDXGISwapChain3* swapchain, FramePacket& packet, FrameResult& result)
 {
-    FramePacket packet = std::move(handedOver);
-    FrameResult result;
-    // Everything that records and presents: on the render thread if there is one, which this waits for.
-    // It counts its audit events under the phase and view of this moment.
-    const r5_audit::Context audit = r5_audit::currentContext();
-    const bool ran = g.renderThread.run([&] {
-        const r5_idle::Owner::Present running(g.owner);
-        const r5_audit::ContextScope counted(audit);
-        result.frame = packet.frame;
-        result.timeGlobal = packet.timeGlobal;
-        result.levelReady = packet.levelReady;
-        result.precache = packet.precache;
-        {
-            // On the render thread the timers of everything below name the packet's frame. Without a
-            // thread they stay with the running frame.
-            std::optional<r5_timing::FrameScope> timed;
-            if (g.renderThread.current())
-                timed.emplace(packet.frame);
-            // Whatever reads a fix switch below answers for the frame being presented.
-            const r5_fix_switches::ViewScope fixes(packet.fixOff);
-            // The recorder takes the packet over before anything can fail: it is never dropped.
-            if (packet.textureTimeMs)
-                g.levelTextures.time(*packet.textureTimeMs);
-            g.levelLive.adopt(packet);
-            result.hr = presentFrame(swapchain, packet, result);
-        }
-        result.step = presentStep;
-        if (FAILED(result.hr))
-            result.failedCall = failedRecordCall();
-        result.recorderFailed = g.levelLive.brokenHr();
-        if (LevelLivePresent live{}; g.levelLive.takePresent(live))
-            result.live = live;
-        result.arenaPeakBytes = g.arenaPeakBytes;
-        result.arenaLastBytes = g.arenaLastBytes;
-        result.arenaPeakPages = g.arenaPeakPages;
-        result.ui = std::move(packet.ui);
-        result.uiLoading = packet.uiLoading;
-    });
-    if (!ran)
-        refuseDevice("present");
+    const r5_idle::Owner::Present running(g.owner);
+    result.frame = packet.frame;
+    result.timeGlobal = packet.timeGlobal;
+    result.levelReady = packet.levelReady;
+    result.precache = packet.precache;
+    {
+        // On the render thread the timers of everything below name the packet's frame. Without a
+        // thread they stay with the running frame.
+        std::optional<r5_timing::FrameScope> timed;
+        if (g.renderThread.current())
+            timed.emplace(packet.frame);
+        // Whatever reads a fix switch below answers for the frame being presented.
+        const r5_fix_switches::ViewScope fixes(packet.fixOff);
+        // The recorder takes the packet over before anything can fail: it is never dropped.
+        if (packet.textureTimeMs)
+            g.levelTextures.time(*packet.textureTimeMs);
+        g.levelLive.adopt(packet);
+        result.hr = presentFrame(swapchain, packet, result);
+    }
+    result.step = presentStep;
+    if (FAILED(result.hr))
+        result.failedCall = failedRecordCall();
+    result.recorderFailed = g.levelLive.brokenHr();
+    if (LevelLivePresent live{}; g.levelLive.takePresent(live))
+        result.live = live;
+    result.arenaPeakBytes = g.arenaPeakBytes;
+    result.arenaLastBytes = g.arenaLastBytes;
+    result.arenaPeakPages = g.arenaPeakPages;
+    result.ui = std::move(packet.ui);
+    result.uiLoading = packet.uiLoading;
+}
 
-    // The main thread's copy of the results, and the emptied queue's storage for the next packet.
+// The main thread's copy of a finished present's results, and the emptied queue's storage for the next
+// packet. Only after the job has ended.
+static void adoptResult(FramePacket& packet, const FrameResult& result) noexcept
+{
     g.intake.packet.views.recycle(packet.views);
     if (result.recorderFailed != 0)
         g.intake.broken = result.recorderFailed;
@@ -2330,7 +2340,84 @@ FrameResult present(IDXGISwapChain3* swapchain, FramePacket&& handedOver)
         g.lastLiveOutputFormat = static_cast<DXGI_FORMAT>(result.outputFormat);
     if (result.worldPresented)
         g.worldSinceReset = true;
+}
+
+// After a join: the posted frame is finished and waits to be collected.
+static void settlePresent() noexcept
+{
+    if (!g.posted.running)
+        return;
+    g.posted.running = false;
+    g.posted.ready = true;
+    adoptResult(g.posted.packet, g.posted.result);
+    g.posted.chain.Reset();
+}
+
+static bool joinRender() noexcept
+{
+    if (!g.renderThread.wait())
+        return false;
+    settlePresent();
+    return true;
+}
+
+FrameResult present(IDXGISwapChain3* swapchain, FramePacket&& handedOver)
+{
+    FramePacket packet = std::move(handedOver);
+    FrameResult result;
+    // Waited for here. It counts its audit events under the phase and view of this moment.
+    const r5_audit::Context audit = r5_audit::currentContext();
+    const bool ran = g.renderThread.run([&] {
+        const r5_audit::ContextScope counted(audit);
+        recordAndPresent(swapchain, packet, result);
+    });
+    if (!ran)
+        refuseDevice("present");
+    adoptResult(packet, result);
     return result;
+}
+
+static void runPosted(void* argument)
+{
+    State::Posted& posted = *static_cast<State::Posted*>(argument);
+    const r5_audit::ContextScope counted(posted.audit);
+    const r5_timing::FrameScope timed(posted.packet.frame);
+    // Also tells the frame CSV that this frame's present did not wait for the job.
+    const r5_timing::CsvPhase job("render_job");
+    recordAndPresent(posted.chain.Get(), posted.packet, posted.result);
+}
+
+bool renderOverlaps() noexcept
+{
+    return g.renderMode == r5_render::Mode::on && g.renderThread.started();
+}
+
+void presentLater(IDXGISwapChain3* swapchain, FramePacket&& handedOver)
+{
+    // takeFramePacket() joined, and the frame before was collected: one frame is out at a time.
+    if (g.posted.running || g.posted.ready || !renderOverlaps())
+        refuseDevice("present_later");
+    State::Posted& posted = g.posted;
+    posted.packet = std::move(handedOver);
+    posted.result = {};
+    posted.failure = nullptr;
+    posted.chain = swapchain; // our own reference while the job runs
+    posted.audit = r5_audit::currentContext();
+    posted.running = true;
+    g.renderThread.post(&runPosted, &posted, &posted.failure);
+}
+
+bool collectPresent(FrameResult& out)
+{
+    if (!joinRender())
+        refuseDevice("collect");
+    if (!g.posted.ready)
+        return false;
+    g.posted.ready = false;
+    out = std::move(g.posted.result);
+    if (g.posted.failure)
+        std::rethrow_exception(std::exchange(g.posted.failure, nullptr));
+    return true;
 }
 
 bool gpuMayBeBusy() noexcept

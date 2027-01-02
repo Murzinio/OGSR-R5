@@ -188,6 +188,33 @@ TEST(FrameCsv, TwoFramesOpenTakeSpansInMixedOrder)
     CHECK_EQ(csv.at(3, "cpu_live_record_ms"), "0.0000");
 }
 
+TEST(FrameCsv, TheInputDelayRunsFromTheFirstReadToThePresent)
+{
+    Table table(4);
+    table.input(5, 1000.0);
+    table.input(5, 1001.0); // a second read of the same frame
+    table.present(5, 1012.5, 5, true);
+    table.present(6, 1020.0, 6, true); // a frame without input, as while loading
+    const Csv csv(table);
+    CHECK_EQ(csv.at(0, "input_to_present_ms"), "12.500");
+    CHECK_EQ(csv.at(1, "input_to_present_ms"), "");
+}
+
+// A frame whose job ran beside the main thread: its `present` on that thread holds only the waits.
+TEST(FrameCsv, AFrameRecordedBesideTheMainThreadTakesOnlyItsWaitsFromPresent)
+{
+    Table table(4);
+    table.phase(1, "present", 10.0);
+    table.phase(1, "render_wait", 3.0);
+    table.phase(1, "latency_wait_next", 2.0);
+    table.phase(1, "render_job", 8.0);
+    table.phase(1, "live_record", 6.0); // on the render thread, not part of the 10 ms
+    table.present(1, 10.0, 1, true);
+    const Csv csv(table);
+    CHECK_EQ(csv.at(0, "cpu_present_rest_ms"), "5.0000");
+    CHECK_EQ(csv.at(0, "cpu_render_job_ms"), "8.0000");
+}
+
 // The values are the same in whatever order the spans of open frames arrive.
 TEST(FrameCsv, AFrameDroppedWhileTheNextIsOpenLeavesItAlone)
 {

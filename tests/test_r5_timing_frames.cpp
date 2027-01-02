@@ -9,6 +9,7 @@
 #include <windows.h>
 
 #include <cstdio>
+#include <cstdlib>
 #include <string>
 #include <utility>
 #include <vector>
@@ -139,6 +140,19 @@ TEST(R5Timing, EachLoadingDrawingIsOneRowWithARenderThread)
         for (const char* column : {"cpu_begin_ms", "cpu_swapchain_ms", "cpu_latency_wait_next_ms"})
             CHECK(rows.at(row, column) != std::string("0.0000"));
     CHECK_EQ(rows.at(0, "cpu_frame_move_ms"), std::string("0.0000"));
+}
+
+TEST(R5Timing, TheInputReadIsStampedIntoTheRunningFrame)
+{
+    const CsvRun run;
+    r5_timing::frame(200);
+    r5_timing::csvInput();
+    Sleep(2);
+    r5_timing::csvPresent(200, true, 0, r5_timing::ticks());
+    const Rows rows;
+    CHECK_EQ(rows.size(), 1u);
+    CHECK(rows.at(0, "input_to_present_ms") != std::string(""));
+    CHECK(std::atof(rows.at(0, "input_to_present_ms").c_str()) >= 1.0);
 }
 
 // Without a render thread the rows are as they always were: the drawings' spans and counts stay with

@@ -59,6 +59,7 @@ static void releaseWhenIdle(r5::TeardownStatus& teardown, IDXGISwapChain2*& swap
         }
     };
 }
+static void collectPresented(); // `on`: ends the frame the render thread still has
 static unsigned long long nativePresents = 0;
 static bool liveOutputFormatLogged = false;
 static bool imguiDx11Active = false;
@@ -358,8 +359,6 @@ void CHW::CreateDevice(HWND m_hWnd)
         r5_render::Mode renderThread = r5_render::Mode::off;
         if (!r5_render::modeFrom(r5_diag_gate::process(), renderThread))
             FATAL("R5: -r5_render_thread= takes off, sync or on");
-        if (renderThread == r5_render::Mode::on)
-            FATAL("R5: -r5_render_thread=on (overlapping frames) is not available yet; use sync or off");
         const HRESULT nativeHr = r5::createNativeOnly(m_pAdapter, createDeviceFlags);
         if (FAILED(nativeHr))
         {
@@ -384,8 +383,8 @@ void CHW::CreateDevice(HWND m_hWnd)
                 FATAL("R5: the device was asked for while the render thread could not be joined");
             }))
             FATAL("R5: the render thread could not be started");
-        if (renderThread == r5_render::Mode::sync)
-            Msg("R5THREAD mode=sync");
+        if (renderThread != r5_render::Mode::off)
+            Msg("R5THREAD mode=%s", renderThread == r5_render::Mode::on ? "on" : "sync");
         r5_timing::setVideoMemory([](unsigned long long& used, unsigned long long& budget) {
             IDXGIAdapter3* adapter = nullptr;
             if (!HW.m_pAdapter || FAILED(HW.m_pAdapter->QueryInterface(&adapter)))
@@ -623,7 +622,9 @@ void CHW::DestroyDevice()
 
     if (usingNative())
     {
-        // N9 T1: the render thread ends before the drain; the rest runs here.
+        // N9 T1: the render thread ends before the drain; the rest runs here. The last frame's result
+        // is read first.
+        collectPresented();
         r5::stopRenderThread();
         // A failed drain is named and teardown goes on: destroy() decides what
         // may be released.
@@ -787,7 +788,10 @@ void CHW::ResetDevice(HWND m_hWnd)
 {
     // ResizeTarget below enters the swap chain before the drain in ResizeSwapChainBuffers does.
     if (usingR5())
+    {
+        collectPresented();
         r5::deviceIdle(r5_idle::Reason::device_reset);
+    }
     r5_audit::PhaseScope resizing(r5_audit::Phase::Resize);
     if (imguiDx11Active)
     {
@@ -1239,6 +1243,112 @@ namespace
 } // namespace
 #endif
 
+// What follows a present of R5, from its result: the timers' row, the failure, the receipts and the UI
+// check. With `on` this runs a frame after the hand-over.
+static void consumePresent(const r5::FrameResult& presented)
+{
+    const bool threaded = r5_render::threadExists();
+    // A handed-over frame's timers and checks belong to its own row.
+    std::optional<r5_timing::FrameScope> timed;
+    if (threaded)
+        timed.emplace(presented.frame);
+    const HRESULT result = presented.hr;
+    // The frame CSV keeps only a presented frame, before any logging or callback.
+    // With a render thread the values are the handed-over frame's own. Without one they are the
+    // device's, as ever.
+    const bool level = threaded ? presented.levelReady : g_pGameLevel && g_pGameLevel->bReady;
+    r5_timing::csvPresent(presented.frame, SUCCEEDED(result) && level,
+        threaded ? presented.timeGlobal : Device.dwTimeGlobal, presented.presentTicks);
+    if (FAILED(result))
+    {
+        Msg("! r5 present failed: hr=0x%08x step=[%s] native_record=[%s]", static_cast<u32>(result),
+            presented.step, presented.failedCall.c_str());
+        if (HW.nativeOnly)
+            native_read_ahead::stop("device_loss");
+    }
+#if defined(OGSR_PRIVATE_FAULT)
+    if (FAILED(result) && r5::faultFired())
+    {
+        if (!r5::faultPublicExit())
+            faultExit(HW.m_pSwapChain, result);
+        Msg("! R5FAULT fired=%s public_exit=1", r5::faultFired());
+    }
+#endif
+    R_CHK(result);
+    if (presented.live)
+    {
+        const r5::LevelLivePresent& live = *presented.live;
+        if (!liveOutputFormatLogged)
+        {
+            const DXGI_FORMAT format = r5::lastLiveOutputFormat();
+            Msg("LEVELSDR present=%u format=%s dxgi=%u readback=RGBA8",
+                live.deviceFrame,
+                format == DXGI_FORMAT_B8G8R8A8_UNORM ? "B8G8R8A8_UNORM" : "R8G8B8A8_UNORM",
+                static_cast<unsigned>(format));
+            liveOutputFormatLogged = true;
+        }
+        const bool frameLog = r5_diag_gate::frameLog();
+        if (frameLog && live.hasPip)
+        {
+            Msg("LEVELIVE present %u %u %u %016llx %u %016llx import=0",
+                live.deviceFrame, live.playFrame, live.mainDraws,
+                static_cast<unsigned long long>(live.mainDigest), live.pipDraws,
+                static_cast<unsigned long long>(live.pipDigest));
+        }
+        else if (frameLog)
+        {
+            Msg("LEVELIVE present %u %u %u %016llx 0 - import=0",
+                live.deviceFrame, live.playFrame, live.mainDraws,
+                static_cast<unsigned long long>(live.mainDigest));
+        }
+        if (frameLog && live.exposureValid)
+        {
+            Msg("LEVELGRADE present=%u frame=%u gen=%u measured=%.6g adapted=%.6g scale=%.6g",
+                live.deviceFrame, live.exposureFrame, live.exposureGeneration,
+                live.exposureMeasured, live.exposureAdapted,
+                live.exposureScale);
+        }
+    }
+    if (++nativePresents == 1)
+    {
+        if (usingNative())
+            Msg("R5NATIVE first_present=1");
+        else
+            Msg("R5PRESENT first d3d12");
+    }
+    level_ui_bridge::finishPresent(presented);
+    // The slow-frame report between two of these sums what both threads did in that time.
+    if (threaded && SUCCEEDED(result))
+        r5_timing::presented(presented.frame, presented.levelReady, presented.precache);
+}
+
+// `on`: ends the frame that was handed over without waiting, if there is one.
+static void collectPresented()
+{
+    r5::FrameResult presented;
+    bool collected;
+    {
+        // The main thread's wait for the render thread, charged to the frame that waits.
+        std::optional<r5_timing::CsvPhase> wait;
+        if (r5::renderOverlaps())
+            wait.emplace("render_wait");
+        collected = r5::collectPresent(presented);
+    }
+    if (collected)
+        consumePresent(presented);
+}
+
+// Only a frame of a running level goes out without waiting: menus, loading screens and warm-up frames
+// are waited for at once, as with `sync`.
+static bool mayOverlap()
+{
+    if (!r5::renderOverlaps())
+        return false;
+    const r5_audit::Phase phase = auditPhase();
+    return (phase == r5_audit::Phase::Game || phase == r5_audit::Phase::Pause) && g_pGameLevel &&
+        g_pGameLevel->bReady && Device.dwPrecacheFrame == 0;
+}
+
 // Presents through the hardware adapter and counts the frame as handed over for the latency wait.
 void CHW::PresentSwapChain(u32 syncInterval, u32 flags)
 {
@@ -1248,20 +1358,11 @@ void CHW::PresentSwapChain(u32 syncInterval, u32 flags)
     // Records the frame timing when the present wrapper exits.
     struct TimedPresent
     {
-        // The values of the packet R5 handed over; without one the device's are read.
-        struct Frame
-        {
-            u32 frame;
-            bool level;
-            u32 precache;
-        };
-        std::optional<Frame> handed;
-        // Publishes the presented frame and precache state to the timing collector.
+        bool withResult = false; // with a render thread consumePresent() publishes the frame's values
+        // Publishes the current device frame and precache state to the timing collector.
         ~TimedPresent()
         {
-            if (handed)
-                r5_timing::presented(handed->frame, handed->level, handed->precache);
-            else
+            if (!withResult)
                 r5_timing::presented(Device.dwFrame, g_pGameLevel && g_pGameLevel->bReady, Device.dwPrecacheFrame);
         }
     } timedPresent;
@@ -1280,82 +1381,18 @@ void CHW::PresentSwapChain(u32 syncInterval, u32 flags)
 
     if (usingR5())
     {
+        timedPresent.withResult = r5_render::threadExists();
+        // `on`: the frame before, if it is still out, ends first.
+        collectPresented();
         Microsoft::WRL::ComPtr<IDXGISwapChain3> chain;
         R_CHK(m_pSwapChain->QueryInterface(IID_PPV_ARGS(&chain)));
         // Counted where the frame leaves the main thread, not where Present returns (N9 T0).
         FrameHandedOver();
-        const r5::FrameResult presented = level_ui_bridge::present(chain.Get(), syncInterval, flags);
-        const HRESULT result = presented.hr;
-        // The frame CSV keeps only a presented frame, stamped here before any logging or callback.
-        // With a render thread the values are the handed-over frame's own; a refused hand-over carries
-        // none. Without one they are the device's, as ever.
-        const bool threaded = r5_render::threadExists();
-        if (threaded && SUCCEEDED(result))
-        {
-            timedPresent.handed = TimedPresent::Frame{presented.frame, presented.levelReady, presented.precache};
-        }
-        const bool level = threaded ? presented.levelReady : g_pGameLevel && g_pGameLevel->bReady;
-        r5_timing::csvPresent(presented.frame, SUCCEEDED(result) && level,
-            threaded ? presented.timeGlobal : Device.dwTimeGlobal, presented.presentTicks);
+        const std::optional<r5::FrameResult> presented =
+            level_ui_bridge::present(chain.Get(), syncInterval, flags, mayOverlap());
         chain.Reset();
-        if (FAILED(result))
-        {
-            Msg("! r5 present failed: hr=0x%08x step=[%s] native_record=[%s]", static_cast<u32>(result),
-                presented.step, presented.failedCall.c_str());
-            if (nativeOnly)
-                native_read_ahead::stop("device_loss");
-        }
-#if defined(OGSR_PRIVATE_FAULT)
-        if (FAILED(result) && r5::faultFired())
-        {
-            if (!r5::faultPublicExit())
-                faultExit(m_pSwapChain, result);
-            Msg("! R5FAULT fired=%s public_exit=1", r5::faultFired());
-        }
-#endif
-        R_CHK(result);
-        if (presented.live)
-        {
-            const r5::LevelLivePresent& live = *presented.live;
-            if (!liveOutputFormatLogged)
-            {
-                const DXGI_FORMAT format = r5::lastLiveOutputFormat();
-                Msg("LEVELSDR present=%u format=%s dxgi=%u readback=RGBA8",
-                    live.deviceFrame,
-                    format == DXGI_FORMAT_B8G8R8A8_UNORM ? "B8G8R8A8_UNORM" : "R8G8B8A8_UNORM",
-                    static_cast<unsigned>(format));
-                liveOutputFormatLogged = true;
-            }
-            const bool frameLog = r5_diag_gate::frameLog();
-            if (frameLog && live.hasPip)
-            {
-                Msg("LEVELIVE present %u %u %u %016llx %u %016llx import=0",
-                    live.deviceFrame, live.playFrame, live.mainDraws,
-                    static_cast<unsigned long long>(live.mainDigest), live.pipDraws,
-                    static_cast<unsigned long long>(live.pipDigest));
-            }
-            else if (frameLog)
-            {
-                Msg("LEVELIVE present %u %u %u %016llx 0 - import=0",
-                    live.deviceFrame, live.playFrame, live.mainDraws,
-                    static_cast<unsigned long long>(live.mainDigest));
-            }
-            if (frameLog && live.exposureValid)
-            {
-                Msg("LEVELGRADE present=%u frame=%u gen=%u measured=%.6g adapted=%.6g scale=%.6g",
-                    live.deviceFrame, live.exposureFrame, live.exposureGeneration,
-                    live.exposureMeasured, live.exposureAdapted,
-                    live.exposureScale);
-            }
-        }
-        if (++nativePresents == 1)
-        {
-            if (usingNative())
-                Msg("R5NATIVE first_present=1");
-            else
-                Msg("R5PRESENT first d3d12");
-        }
-        level_ui_bridge::finishPresent(presented);
+        if (presented)
+            consumePresent(*presented);
         return;
     }
     {

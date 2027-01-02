@@ -120,6 +120,8 @@ void csvCpu(unsigned view, r5_csv::Cpu part, double ms) noexcept;
 // frames later.
 unsigned csvFrame() noexcept;
 void csvCountAt(unsigned frame, unsigned view, r5_csv::Count item, unsigned long long value) noexcept;
+// The main thread has just read the input of the running frame (input_to_present_ms).
+void csvInput() noexcept;
 // After a present. kept: a level is loaded and the present succeeded; otherwise the frame's values
 // are dropped. timeGlobal: the engine clock of the frame in ms. presented: ticks() taken right after
 // Present returned, which stamps the row; 0 takes the time of this call.

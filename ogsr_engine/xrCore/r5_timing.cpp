@@ -289,6 +289,15 @@ void countShader(bool found) noexcept
         ++shaderMissesInPlay;
 }
 
+void csvInput() noexcept
+{
+    if (!csvOn())
+        return;
+    const double ms = msSince(0, now()); // the clock of present_ms
+    std::scoped_lock guard(csvLock);
+    csvTable().input(frameOfThread(), ms);
+}
+
 void csvPresent(unsigned deviceFrame, bool kept, unsigned timeGlobal, long long presented) noexcept
 {
     if (!csvOn())
