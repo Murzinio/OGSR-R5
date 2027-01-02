@@ -1,0 +1,308 @@
+// N9 T1: the render thread (Include/r5_render_thread.h): one job at a time, the join, failures, sent
+// window messages during the join, and the end of the thread.
+// Author: claude-sonnet-5-6.
+#include "mini_test.h"
+
+#include "../ogsr_engine/Include/r5_render_thread.h"
+
+#include <functional>
+#include <memory>
+#include <stdexcept>
+#include <string>
+#include <thread>
+#include <vector>
+
+using r5_render::Mode;
+using r5_render::Thread;
+
+namespace
+{
+constexpr UINT kSent = WM_USER + 1, kPosted = WM_USER + 2;
+
+std::function<void(UINT)> onMessage; // of the test window
+
+LRESULT CALLBACK testWindow(HWND window, UINT message, WPARAM wParam, LPARAM lParam)
+{
+    if ((message == kSent || message == kPosted) && onMessage)
+    {
+        onMessage(message);
+        return 1;
+    }
+    return DefWindowProcW(window, message, wParam, lParam);
+}
+
+// A message-only window of the calling thread.
+struct Window
+{
+    HWND handle = nullptr;
+    Window()
+    {
+        WNDCLASSW type{};
+        type.lpfnWndProc = testWindow;
+        type.hInstance = GetModuleHandleW(nullptr);
+        type.lpszClassName = L"r5_render_thread_test";
+        RegisterClassW(&type); // fails the second time, which is fine
+        handle = CreateWindowExW(
+            0, type.lpszClassName, L"", 0, 0, 0, 0, 0, HWND_MESSAGE, nullptr, type.hInstance, nullptr);
+    }
+    ~Window()
+    {
+        onMessage = nullptr;
+        if (handle)
+            DestroyWindow(handle);
+    }
+    // False when the window's thread did not handle it in five seconds.
+    bool send() const
+    {
+        DWORD_PTR result = 0;
+        return SendMessageTimeoutW(handle, kSent, 0, 0, SMTO_NORMAL, 5000, &result) != 0 && result == 1;
+    }
+};
+
+struct Event
+{
+    HANDLE handle = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+    ~Event() { CloseHandle(handle); }
+    void set() const { SetEvent(handle); }
+    bool wait(DWORD ms = 5000) const { return WaitForSingleObject(handle, ms) == WAIT_OBJECT_0; }
+};
+} // namespace
+
+TEST(R5RenderThread, TheSwitchHasThreeValues)
+{
+    Mode mode = Mode::off;
+    CHECK(r5_render::parseMode("sync", mode));
+    CHECK(mode == Mode::sync);
+    CHECK(r5_render::parseMode("on", mode));
+    CHECK(mode == Mode::on);
+    CHECK(r5_render::parseMode("off", mode));
+    CHECK(mode == Mode::off);
+    CHECK(!r5_render::parseMode("yes", mode));
+    CHECK(!r5_render::parseMode("", mode));
+    CHECK(!r5_render::parseMode("SYNC", mode));
+    CHECK(mode == Mode::off);
+}
+
+TEST(R5RenderThread, WithoutAThreadAJobRunsOnTheCaller)
+{
+    Thread thread;
+    std::thread::id ran;
+    thread.run([&] { ran = std::this_thread::get_id(); });
+    CHECK(ran == std::this_thread::get_id());
+    CHECK(thread.wait());
+    CHECK(!thread.started());
+    CHECK(!thread.current());
+    CHECK_EQ(thread.jobs(), 0u);
+    thread.stop();
+}
+
+TEST(R5RenderThread, JobsRunInOrderOnOneOtherThread)
+{
+    Thread thread;
+    int started = 0;
+    CHECK(thread.start([&] { ++started; }));
+    CHECK_EQ(started, 1); // onStart ran before start() returned
+    std::vector<int> order;
+    std::vector<std::thread::id> threads;
+    bool current = false;
+    for (int i = 0; i < 100; ++i)
+    {
+        thread.run([&] {
+            order.push_back(i);
+            threads.push_back(std::this_thread::get_id());
+            current = thread.current() && thread.wait(); // a join from the job itself returns at once
+        });
+        order.push_back(1000 + i); // the caller goes on only after the job
+    }
+    CHECK_EQ(order.size(), 200u);
+    for (int i = 0; i < 100; ++i)
+    {
+        CHECK_EQ(order[2 * i], i);
+        CHECK_EQ(order[2 * i + 1], 1000 + i);
+        CHECK(threads[i] == threads[0]);
+    }
+    CHECK(threads[0] != std::this_thread::get_id());
+    CHECK(current);
+    CHECK(!thread.current());
+    CHECK_EQ(thread.jobs(), 100u);
+    thread.stop();
+    CHECK(!thread.started());
+}
+
+TEST(R5RenderThread, WaitJoinsTheRunningJob)
+{
+    Thread thread;
+    CHECK(thread.start());
+    Event release, waiting;
+    bool done = false, seen = false;
+    auto job = [&] {
+        release.wait();
+        done = true;
+    };
+    thread.post([](void* argument) { (*static_cast<decltype(job)*>(argument))(); }, &job, nullptr);
+    std::thread other([&] {
+        waiting.set();
+        CHECK(thread.wait()); // any thread may join
+        seen = done;
+    });
+    CHECK(waiting.wait());
+    CHECK(!done);
+    release.set();
+    CHECK(thread.wait());
+    CHECK(done);
+    other.join();
+    CHECK(seen);
+    thread.stop();
+}
+
+TEST(R5RenderThread, WhatAJobThrowsReachesTheCaller)
+{
+    Thread thread;
+    CHECK(thread.start());
+    std::string caught;
+    try
+    {
+        thread.run([] { throw std::runtime_error("present step: swapchain->Present"); });
+    }
+    catch (const std::runtime_error& error)
+    {
+        caught = error.what();
+    }
+    CHECK_EQ(caught, std::string("present step: swapchain->Present"));
+    bool ran = false;
+    thread.run([&] { ran = true; }); // the thread goes on
+    CHECK(ran);
+    CHECK_EQ(thread.jobs(), 2u);
+    thread.stop();
+}
+
+// The deadlock of Microsoft's DXGI notes: the job sends the window a message while its thread waits.
+TEST(R5RenderThread, TheJoinHandlesSentMessagesAndNoPostedOnes)
+{
+    const Window window;
+    CHECK(window.handle != nullptr);
+    Thread thread;
+    CHECK(thread.start());
+    std::vector<UINT> handled;
+    std::thread::id handledOn;
+    onMessage = [&](UINT message) {
+        handled.push_back(message);
+        handledOn = std::this_thread::get_id();
+    };
+    CHECK(PostMessageW(window.handle, kPosted, 0, 0) != 0); // queued before the job, like input
+    bool answered = false;
+    thread.run([&] { answered = window.send(); });
+    CHECK(answered);
+    CHECK_EQ(handled.size(), 1u);
+    CHECK_EQ(handled.empty() ? 0u : handled[0], kSent);
+    CHECK(handledOn == std::this_thread::get_id());
+    MSG message{};
+    CHECK(PeekMessageW(&message, window.handle, kPosted, kPosted, PM_REMOVE) != 0); // still queued
+    thread.stop();
+}
+
+// A handler of a message the job's Present sent must not wait for that job.
+TEST(R5RenderThread, AJoinInsideAHandlerReturnsWhileTheJobIsInDxgi)
+{
+    const Window window;
+    Thread thread;
+    CHECK(thread.start());
+    bool waited = true, answered = false, done = false;
+    onMessage = [&](UINT) { waited = thread.wait(); };
+    thread.run([&] {
+        {
+            const Thread::Dxgi sending(thread);
+            answered = window.send();
+        }
+        done = true;
+    });
+    CHECK(answered);
+    CHECK(!waited);
+    CHECK(done);
+    thread.stop();
+}
+
+// Any other handler waits for the job, which is not waiting for it.
+TEST(R5RenderThread, AJoinInsideAHandlerWaitsOutsideDxgi)
+{
+    const Window window;
+    Thread thread;
+    CHECK(thread.start());
+    Event running;
+    bool done = false, waited = false, doneAfterWait = false, answered = false;
+    onMessage = [&](UINT) {
+        waited = thread.wait();
+        doneAfterWait = done;
+    };
+    std::thread other([&] {
+        running.wait();
+        answered = window.send();
+    });
+    thread.run([&] {
+        running.set();
+        Sleep(200);
+        done = true;
+    });
+    // The message may come after the job if the other thread was late; handle it then.
+    MSG message;
+    for (int i = 0; i < 500 && !waited; ++i)
+    {
+        PeekMessageW(&message, window.handle, 0, 0, PM_NOREMOVE | PM_QS_SENDMESSAGE);
+        Sleep(1);
+    }
+    other.join();
+    CHECK(answered);
+    CHECK(waited);
+    CHECK(doneAfterWait);
+    thread.stop();
+}
+
+TEST(R5RenderThread, FloatSettingsFollowTheCaller)
+{
+    Thread thread;
+    CHECK(thread.start());
+    const unsigned before = _mm_getcsr();
+    unsigned seen = 0;
+    _mm_setcsr(before | 0x8040); // flush to zero and denormals are zero
+    thread.run([&] { seen = _mm_getcsr(); });
+    CHECK_EQ(seen & 0x8040u, 0x8040u);
+    _mm_setcsr(before & ~0x8040u);
+    thread.run([&] { seen = _mm_getcsr(); });
+    CHECK_EQ(seen & 0x8040u, 0u);
+    _mm_setcsr(before);
+    thread.stop();
+}
+
+// Quit with a job running: stop() lets it finish first.
+TEST(R5RenderThread, StopWaitsForTheRunningJob)
+{
+    Thread thread;
+    CHECK(thread.start());
+    bool done = false;
+    auto job = [&] {
+        Sleep(50);
+        done = true;
+    };
+    thread.post([](void* argument) { (*static_cast<decltype(job)*>(argument))(); }, &job, nullptr);
+    thread.stop();
+    CHECK(done);
+    CHECK(!thread.started());
+}
+
+// A global holds the thread in the engine: its destructor may run with a job still going and must not
+// wait. The job keeps what it needs. (This leaves one idle thread behind in the test process.)
+TEST(R5RenderThread, TheDestructorDoesNotWait)
+{
+    static Event release, finished;
+    static auto job = [] {
+        release.wait();
+        finished.set();
+    };
+    auto thread = std::make_unique<Thread>();
+    CHECK(thread->start());
+    thread->post([](void* argument) { (*static_cast<decltype(job)*>(argument))(); }, &job, nullptr);
+    thread.reset(); // returns while the job waits
+    CHECK(!finished.wait(0));
+    release.set();
+    CHECK(finished.wait());
+}
