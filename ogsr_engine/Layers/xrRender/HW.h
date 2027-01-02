@@ -63,6 +63,8 @@ public:
 
     // Waits for a free present-queue slot (frame latency waitable). Once per handed-over frame: further calls are no-ops until FrameHandedOver()
     void WaitOnSwapChain();
+    // With an R5 render thread a frame is drawn only with its slot (N9 T2). False: skip drawing it.
+    bool FrameMayStart();
     void FrameHandedOver() { m_frameSlots.handedOver(); }
 
     // Back-buffer surface for the swap-chain handoff.

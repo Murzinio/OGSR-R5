@@ -532,7 +532,9 @@ TEST(R5RenderThread, TheSlotWaitHandlesSentMessages)
     CHECK(thread.wait());
     const Event never;
     CHECK(r5_render::waitPumpingSends(never.handle, 20) == r5_wait::SlotWait::timeout);
-    CHECK(r5_render::waitPumpingSends(nullptr, 20) == r5_wait::SlotWait::failed);
+    DWORD error = 0;
+    CHECK(r5_render::waitPumpingSends(nullptr, 20, &error) == r5_wait::SlotWait::failed);
+    CHECK_EQ(error, static_cast<DWORD>(ERROR_INVALID_HANDLE));
     thread.stop();
 }
 
@@ -571,56 +573,135 @@ TEST(R5RenderThread, NoOverlapWhileTheReShadeAddonIsRegistered)
     thread.stop();
 }
 
-// A failed event or wait leaves nothing known about the job: the game ends (here a counted handler), and
-// no caller sees an idle thread or runs its job.
+namespace
+{
+// Failing stand-ins for the thread's Win32 calls. They are installed before the thread starts and fail
+// only for the calls asked for: those of the test's own thread, or of the new thread. Everything else
+// goes to Windows.
+struct Faults
+{
+    static inline DWORD caller = 0; // set before start(), read by both threads
+    static inline std::atomic<bool> reset{false}, work{false}, idle{false}, lastWait{false}, firstSignal{false};
+    static inline std::atomic<int> failures{0};
+    static inline std::string operation; // of the last report, read after the threads are done
+    static inline DWORD error = 0;
+    static BOOL refused()
+    {
+        SetLastError(ERROR_ACCESS_DENIED);
+        return FALSE;
+    }
+    static bool mine() { return GetCurrentThreadId() == caller; }
+
+    const r5_render::SyncCalls real = r5_render::syncCalls;
+    Faults()
+    {
+        caller = GetCurrentThreadId();
+        reset = work = idle = lastWait = firstSignal = false;
+        failures = 0;
+        operation.clear();
+        error = 0;
+        r5_render::syncCalls.resetEvent = [](HANDLE handle) -> BOOL {
+            return mine() && reset.load() ? refused() : ::ResetEvent(handle);
+        };
+        r5_render::syncCalls.setEvent = [](HANDLE handle) -> BOOL {
+            if ((mine() && work.load()) || (!mine() && firstSignal.load()))
+                return refused();
+            return ::SetEvent(handle);
+        };
+        r5_render::syncCalls.wait = [](HANDLE handle, DWORD ms) -> DWORD {
+            // A job's state is asked with no timeout; only the end of the thread is waited for without one.
+            if (mine() && (ms == 0 ? idle.load() : lastWait.load()))
+            {
+                refused();
+                return WAIT_FAILED;
+            }
+            return ::WaitForSingleObject(handle, ms);
+        };
+        r5_render::syncCalls.report = [](const char* name, DWORD code) {
+            operation = name;
+            error = code;
+        };
+        r5_render::syncCalls.failed = [] { ++failures; };
+    }
+    ~Faults() { r5_render::syncCalls = real; }
+};
+} // namespace
+
+// A failed event or wait leaves nothing known about the job: the game ends (here a counted handler) after
+// the operation and its error were reported, and no caller sees an idle thread or runs its job.
 TEST(R5RenderThread, AFailedEventOrWaitFailsClosed)
 {
-    static int failures;
-    failures = 0;
-    const r5_render::SyncCalls real = r5_render::syncCalls;
+    const Faults faults;
     Thread thread;
     CHECK(thread.start());
     CHECK(thread.run([] {}));
-    r5_render::syncCalls.failed = [] { ++failures; };
     bool ran = false;
-    r5_render::syncCalls.resetEvent = [](HANDLE) -> BOOL { return FALSE; };
+    Faults::reset = true;
     CHECK(!thread.run([&] { ran = true; }));
-    CHECK_EQ(failures, 1);
-    r5_render::syncCalls.resetEvent = real.resetEvent;
-    r5_render::syncCalls.setEvent = [](HANDLE) -> BOOL { return FALSE; };
+    CHECK_EQ(Faults::failures.load(), 1);
+    CHECK_EQ(Faults::operation, std::string("ResetEvent(idle)"));
+    CHECK_EQ(Faults::error, static_cast<DWORD>(ERROR_ACCESS_DENIED));
+    Faults::reset = false;
+    Faults::work = true;
     CHECK(!thread.run([&] { ran = true; }));
-    CHECK_EQ(failures, 2);
-    r5_render::syncCalls.setEvent = real.setEvent;
-    r5_render::syncCalls.wait = [](HANDLE, DWORD) -> DWORD { return WAIT_FAILED; };
+    CHECK_EQ(Faults::failures.load(), 2);
+    CHECK_EQ(Faults::operation, std::string("SetEvent(work)"));
+    Faults::work = false;
+    Faults::idle = true;
     CHECK(!thread.wait());
-    CHECK_EQ(failures, 3);
-    r5_render::syncCalls.wait = real.wait;
+    CHECK_EQ(Faults::failures.load(), 3);
+    CHECK_EQ(Faults::operation, std::string("WaitForSingleObject(idle)"));
+    Faults::idle = false;
     CHECK(!ran);
-    r5_render::syncCalls = real;
     CHECK(thread.run([&] { ran = true; }));
     CHECK(ran);
+    // The end of the thread: a wait that fails does not pass for a thread that is gone.
+    Faults::lastWait = true;
     thread.stop();
+    CHECK_EQ(Faults::failures.load(), 4);
+    CHECK_EQ(Faults::operation, std::string("WaitForSingleObject(thread)"));
+    CHECK(thread.started());
+    Faults::lastWait = false;
+    thread.stop();
+    CHECK(!thread.started());
 }
 
+// The new thread's first signal fails: the thread ends, which wakes start().
+TEST(R5RenderThread, AFailedFirstSignalEndsTheStart)
+{
+    const Faults faults;
+    Faults::firstSignal = true;
+    Thread thread;
+    CHECK(!thread.start());
+    CHECK(!thread.started());
+    CHECK_EQ(Faults::failures.load(), 1);
+    CHECK_EQ(Faults::operation, std::string("SetEvent(start)"));
+    CHECK_EQ(Faults::error, static_cast<DWORD>(ERROR_ACCESS_DENIED));
+}
+
+// The reader sees the pair before or after a build, never half of one: the writer is stopped just before
+// it publishes.
 TEST(R5RenderThread, APipelineCountAndBiasAreReadTogether)
 {
     r5_sampler::Built built;
     CHECK_EQ(built.read().count, 0u);
-    std::atomic<bool> stop{false};
+    built.note(1.f);
+    const Event paused, release;
     std::thread writer([&] {
-        for (int i = 1; i <= 100000; ++i)
-            built.note(static_cast<float>(i));
-        stop = true;
+        built.note(2.f, [&]() noexcept {
+            paused.set();
+            release.wait();
+        });
     });
-    bool together = true;
-    while (!stop.load())
-    {
-        const r5_sampler::Build build = built.read();
-        together = together && build.bias == static_cast<float>(build.count);
-    }
+    CHECK(paused.wait());
+    r5_sampler::Build build = built.read();
+    CHECK_EQ(build.count, 1u);
+    CHECK_EQ(build.bias, 1.f);
+    release.set();
     writer.join();
-    CHECK(together);
-    CHECK_EQ(built.read().count, 100000u);
+    build = built.read();
+    CHECK_EQ(build.count, 2u);
+    CHECK_EQ(build.bias, 2.f);
 }
 
 TEST(R5RenderThread, FloatSettingsFollowTheCaller)

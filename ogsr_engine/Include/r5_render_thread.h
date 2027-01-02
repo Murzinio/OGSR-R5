@@ -75,21 +75,32 @@ inline bool modeFrom(const r5_diag_gate::Parsed& parsed, Mode& mode)
     return !r5_diag_gate::hasPrefix(parsed, kSwitch) || parseMode(r5_diag_gate::after(parsed, kSwitch), mode);
 }
 
-// The Win32 calls the job's start and end rest on. One that fails leaves nothing known about the job, so
-// the game ends (`failed`). Tests replace them; a `failed` that returns makes the caller answer as for a
-// job that can't be joined.
+// The Win32 calls the thread's start, jobs and end rest on. One that fails leaves nothing known about
+// them, so the operation and its error are reported (`report`) and the game ends (`failed`). Tests
+// replace them, before start(); a `failed` that returns makes the caller answer as for a thread that did
+// not start or a job that can't be joined.
 struct SyncCalls
 {
     BOOL(WINAPI* setEvent)(HANDLE) = &::SetEvent;
     BOOL(WINAPI* resetEvent)(HANDLE) = &::ResetEvent;
     DWORD(WINAPI* wait)(HANDLE, DWORD) = &::WaitForSingleObject;
+    void (*report)(const char* operation, DWORD error) = [](const char*, DWORD) {};
     void (*failed)() = [] { std::terminate(); };
 };
 inline SyncCalls syncCalls;
 
+// A call of `operation` failed. Its error is read at once.
+inline void broken(const char* operation) noexcept
+{
+    const DWORD error = GetLastError();
+    syncCalls.report(operation, error);
+    syncCalls.failed();
+}
+
 // A wait of the window thread for `handle` that still handles sent messages: the render thread's
-// Present may need this thread meanwhile. `timeout` after `ms` without the handle.
-inline r5_wait::SlotWait waitPumpingSends(HANDLE handle, DWORD ms) noexcept
+// Present may need this thread meanwhile. `timeout` after `ms` without the handle. A failed wait leaves
+// its Win32 error in *error.
+inline r5_wait::SlotWait waitPumpingSends(HANDLE handle, DWORD ms, DWORD* error = nullptr) noexcept
 {
     using r5_wait::SlotWait;
     const ULONGLONG until = GetTickCount64() + ms;
@@ -102,7 +113,11 @@ inline r5_wait::SlotWait waitPumpingSends(HANDLE handle, DWORD ms) noexcept
         if (woke == WAIT_TIMEOUT)
             return SlotWait::timeout;
         if (woke != WAIT_OBJECT_0 + 1 && woke != WAIT_IO_COMPLETION)
+        {
+            if (error)
+                *error = woke == WAIT_FAILED ? GetLastError() : woke;
             return SlotWait::failed;
+        }
         MSG message;
         PeekMessageW(&message, nullptr, 0, 0, PM_NOREMOVE | PM_QS_SENDMESSAGE); // dispatches sent ones
         const ULONGLONG now = GetTickCount64();
@@ -157,12 +172,14 @@ public:
         const DWORD up = WaitForMultipleObjects(2, either, FALSE, INFINITE);
         if (up != WAIT_OBJECT_0 && up != WAIT_OBJECT_0 + 1)
         {
-            syncCalls.failed(); // the thread may well be waiting for work: waiting for it to end never ends
+            // The thread may well be waiting for work: waiting for it to end never ends.
+            broken("WaitForMultipleObjects(start)");
             return false;
         }
         if (up != WAIT_OBJECT_0 || state->failed)
         {
-            WaitForSingleObject(thread, INFINITE);
+            if (syncCalls.wait(thread, INFINITE) != WAIT_OBJECT_0)
+                broken("WaitForSingleObject(thread)");
             return false;
         }
         state_ = std::move(state);
@@ -198,12 +215,12 @@ public:
         // A reset that failed would show the running job as idle.
         if (!syncCalls.resetEvent(s.idle))
         {
-            syncCalls.failed();
+            broken("ResetEvent(idle)");
             return false;
         }
         if (!syncCalls.setEvent(s.work))
         {
-            syncCalls.failed();
+            broken("SetEvent(work)");
             ::SetEvent(s.idle);
             return false;
         }
@@ -279,10 +296,14 @@ public:
         state_->quit.store(true);
         if (!syncCalls.setEvent(state_->work))
         {
-            syncCalls.failed();
+            broken("SetEvent(quit)");
             return;
         }
-        WaitForSingleObject(state_->thread, INFINITE);
+        if (syncCalls.wait(state_->thread, INFINITE) != WAIT_OBJECT_0)
+        {
+            broken("WaitForSingleObject(thread)");
+            return;
+        }
         state_.reset();
     }
 
@@ -372,7 +393,7 @@ private:
             return true;
         if (now != WAIT_TIMEOUT)
         {
-            syncCalls.failed();
+            broken("WaitForSingleObject(idle)");
             return false;
         }
         const bool nested = inHandler();
@@ -389,7 +410,7 @@ private:
             // messages could stop both threads.
             if (woke == WAIT_FAILED)
             {
-                syncCalls.failed();
+                broken("MsgWaitForMultipleObjectsEx(idle)");
                 return false;
             }
             MSG message;
@@ -418,12 +439,17 @@ private:
             }
         }
         s.failed = !ready;
-        SetEvent(s.idle);
+        // The first signal wakes start(). If it fails the thread ends, and its handle wakes start() instead.
+        if (!syncCalls.setEvent(s.idle))
+        {
+            broken("SetEvent(start)");
+            ready = false;
+        }
         while (ready)
         {
             if (syncCalls.wait(s.work, INFINITE) != WAIT_OBJECT_0)
             {
-                syncCalls.failed();
+                broken("WaitForSingleObject(work)");
                 break;
             }
             if (s.quit.load())
@@ -443,7 +469,7 @@ private:
             s.inDxgi.store(false);
             s.jobs.fetch_add(1);
             if (!syncCalls.setEvent(s.idle))
-                syncCalls.failed();
+                broken("SetEvent(idle)");
         }
         if (SUCCEEDED(com))
             CoUninitialize();

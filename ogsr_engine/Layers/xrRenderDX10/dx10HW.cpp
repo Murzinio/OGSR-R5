@@ -317,6 +317,9 @@ void CHW::CreateSwapChain2(HWND hw)
 // thread is; float settings are copied with every job.
 static void startRender(r5_render::Mode mode)
 {
+    r5_render::syncCalls.report = [](const char* operation, DWORD error) {
+        Msg("! R5THREAD %s failed: win32=%lu", operation, error);
+    };
     if (!r5::startRenderThread(mode, [terminate = std::get_terminate()] {
             std::set_terminate(terminate);
             set_current_thread_name("R5 render");
@@ -325,7 +328,10 @@ static void startRender(r5_render::Mode mode)
             Msg("! R5THREAD refused=%s", reason);
             FATAL("R5: the device was asked for while the render thread could not be joined");
         }, &collectPresented))
+    {
         FATAL("R5: the render thread could not be started");
+        std::terminate(); // a debugger's Continue returns from the report
+    }
     level_ui_images::releaseFinishedFrame = &r5::releaseFinishedFrame;
     if (mode != r5_render::Mode::off)
         Msg("R5THREAD mode=%s", mode == r5_render::Mode::on ? "on" : "sync");
@@ -394,7 +400,7 @@ void CHW::CreateDevice(HWND m_hWnd)
         level_world_ui::logLine = [](const char* line) { Msg("%s", line); };
         level_flare::sink = [](const char* line) { Msg("%s", line); };
         commandedRenderThread = renderThread;
-        startRender(renderThread);
+        startRender(r5_render::Mode::off); // the thread itself follows the swap chain
         r5_timing::setVideoMemory([](unsigned long long& used, unsigned long long& budget) {
             IDXGIAdapter3* adapter = nullptr;
             if (!HW.m_pAdapter || FAILED(HW.m_pAdapter->QueryInterface(&adapter)))
@@ -478,6 +484,17 @@ void CHW::CreateDevice(HWND m_hWnd)
     }
 
     CreateSwapChain2(m_hWnd);
+    // Threaded frames are paced on the swap chain's wait handle: without one there is no thread.
+    if (commandedRenderThread != r5_render::Mode::off)
+    {
+        if (m_frameLatencyWaitableObject)
+            startRender(commandedRenderThread);
+        else
+        {
+            commandedRenderThread = r5_render::Mode::off;
+            Msg("! R5THREAD mode=off reason=no_frame_latency_wait_handle");
+        }
+    }
 
     //// https://habr.com/ru/post/308980/
     //IDXGIDevice1* pDeviceDXGI = nullptr;
@@ -893,18 +910,47 @@ bool CHW::ThisInstanceIsGlobal() const
 }
 
 // N9 T2: with a render thread one wait for a present-queue slot lasts a second and handles sent messages.
-// Between two, a finished frame is completed (a failed one ends the game there) and a removed device
-// gives up.
+// After one that ran out or failed, a finished frame is completed (a failed one ends the game there) and a
+// removed device gives up. A hidden window may stop giving slots back: its frames are then not drawn.
 static constexpr int kSlotWaits = 10;
+static DWORD slotWaitError = 0;
+static bool framesSkipped = false; // the hidden window has given no slot since its waits ran out
 static r5_wait::SlotWait waitForSlot(HANDLE slot)
 {
-    return slot ? r5_render::waitPumpingSends(slot, 1000) : r5_wait::SlotWait::signalled;
+    return r5_render::waitPumpingSends(slot, 1000, &slotWaitError);
 }
 static const char* checkSlotWait()
 {
     if (!r5::completeFrame())
         return "the render thread could not be joined";
     return r5::deviceRemovedReason() != S_OK ? "the device was removed" : nullptr;
+}
+static void noSlot(const char* why)
+{
+    FATAL("R5: %s (wait error %lu); no frame can be handed over", why, slotWaitError);
+    std::terminate(); // a debugger's Continue returns from the report
+}
+static bool windowHidden(IDXGISwapChain* swapchain)
+{
+    return IsIconic(Device.m_hWnd) || (swapchain && swapchain->Present(0, DXGI_PRESENT_TEST) == DXGI_STATUS_OCCLUDED);
+}
+// True when the next frame has its slot. False: there is none and the window is hidden.
+static bool takeSlot(r5_wait::FrameSlots& slots, HANDLE handle, IDXGISwapChain* swapchain)
+{
+    slotWaitError = 0;
+    // A window already seen not to give any gets one wait a frame, so that its messages are not held up.
+    const char* const why = r5_wait::acquire(
+        slots, [handle] { return waitForSlot(handle); }, &checkSlotWait, framesSkipped ? 1 : kSlotWaits);
+    if (!why)
+    {
+        framesSkipped = false;
+        return true;
+    }
+    if (!r5_wait::skipsFrame(why, windowHidden(swapchain)))
+        noSlot(why);
+    if (!std::exchange(framesSkipped, true))
+        Msg("R5THREAD frames=skipped reason=hidden_window");
+    return false;
 }
 
 void CHW::WaitOnSwapChain()
@@ -916,18 +962,16 @@ void CHW::WaitOnSwapChain()
     // meanwhile.
     if (r5_render::threadExists())
     {
-        if (!m_frameLatencyWaitableObject)
-            return;
-        if (const char* const why = r5_wait::acquire(
-                m_frameSlots, [this] { return waitForSlot(m_frameLatencyWaitableObject); }, &checkSlotWait, kSlotWaits))
-            FATAL("R5: %s; no frame can be handed over", why);
+        // None for a hidden window: the next frame's start asks again.
+        takeSlot(m_frameSlots, m_frameLatencyWaitableObject, m_pSwapChain);
         return;
     }
     if (!m_frameLatencyWaitableObject || !m_frameSlots.take())
         return;
 
     // Blocking wait (no spinning). The timeout only guards against a hung GPU / lost signal
-    WaitForSingleObjectEx(m_frameLatencyWaitableObject, 1000, TRUE);
+    if (WaitForSingleObjectEx(m_frameLatencyWaitableObject, 1000, TRUE) == WAIT_OBJECT_0)
+        m_frameSlots.confirm(); // threaded mode drops a hold that no wait confirmed
 }
 
 void CHW::DumpVideoMemoryUsage() const
@@ -1321,6 +1365,8 @@ static void consumePresent(const r5::FrameResult& presented)
     }
 #endif
     R_CHK(result);
+    if (threaded && FAILED(result))
+        std::terminate(); // a debugger's Continue: nothing may follow a failed frame
     if (SUCCEEDED(result))
         r5_render::frameSucceeded(); // what waited for this frame's real result
     if (presented.live)
@@ -1387,10 +1433,12 @@ static void collectPresented()
     catch (const std::exception& error)
     {
         FATAL("R5: the frame on the render thread threw: %s", error.what());
+        std::terminate();
     }
     catch (...)
     {
         FATAL("R5: the frame on the render thread threw");
+        std::terminate();
     }
     if (collected)
         consumePresent(presented);
@@ -1412,6 +1460,20 @@ static bool mayOverlap()
             Msg("R5THREAD overlap=0 reason=reshade: the ReShade compatibility add-on is registered, frames are waited for as with sync");
     }
     return r5_render::overlapAllowed(true, running, use_reshade);
+}
+
+// The frame's start: the fix switch render_thread applies here, and a threaded frame takes its slot.
+bool CHW::FrameMayStart()
+{
+    if (!usingR5() || !m_pSwapChain)
+        return true;
+    const bool was = r5_render::threadExists();
+    applyRenderThreadSwitch();
+    if (!r5_render::threadExists())
+        return true;
+    if (!was)
+        m_frameSlots.dropUnconfirmed();
+    return takeSlot(m_frameSlots, m_frameLatencyWaitableObject, m_pSwapChain);
 }
 
 // Presents through the hardware adapter and counts the frame as handed over for the latency wait.
@@ -1448,7 +1510,6 @@ void CHW::PresentSwapChain(u32 syncInterval, u32 flags)
     {
         // `on`: the frame before, if it is still out, ends first.
         collectPresented();
-        applyRenderThreadSwitch();
         timedPresent.withResult = r5_render::threadExists();
         Microsoft::WRL::ComPtr<IDXGISwapChain3> chain;
         R_CHK(m_pSwapChain->QueryInterface(IID_PPV_ARGS(&chain)));
@@ -1462,7 +1523,7 @@ void CHW::PresentSwapChain(u32 syncInterval, u32 flags)
             if (const char* const why = r5_wait::handOver(
                     m_frameSlots, [this] { return waitForSlot(m_frameLatencyWaitableObject); }, &checkSlotWait,
                     kSlotWaits, post))
-                FATAL("R5: %s; the frame was not handed over", why);
+                noSlot(why); // not reached: the frame took its slot when it started
         }
         else
         {

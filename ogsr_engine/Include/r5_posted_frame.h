@@ -46,8 +46,9 @@ public:
     {
         if (!thread.wait())
             return false;
-        // From the job itself the wait returns at once: the frame is still its own.
-        if (state_ == State::running && !thread.current())
+        // From the job itself the wait returns at once: the frame is still its own. The thread is asked
+        // first: the job must not read state_, which the poster may be writing.
+        if (!thread.current() && state_ == State::running)
         {
             adopt(packet, result);
             packet = Packet{};
@@ -76,7 +77,7 @@ public:
     {
         if (!join(thread, adopt))
             return false;
-        if (state_ == State::ready && onPostingThread())
+        if (onPostingThread() && state_ == State::ready)
             consume();
         return true;
     }

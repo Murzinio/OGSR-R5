@@ -20,7 +20,17 @@ public:
         if (waitedFor_ == handed_ + 1)
             return false;
         waitedFor_ = handed_ + 1;
+        confirmed_ = false;
         return true;
+    }
+    // The wait for the taken slot signalled: the slot is really held.
+    void confirm() noexcept { confirmed_ = true; }
+    // Threaded mode starts. The serial path goes on whatever its wait returned, so a hold that no wait
+    // confirmed is dropped and the next frame waits for its slot.
+    void dropUnconfirmed() noexcept
+    {
+        if (held() && !confirmed_)
+            missed();
     }
     // The wait for the slot ran out without taking it: the next call waits again.
     void missed() noexcept { waitedFor_ = handed_; }
@@ -34,11 +44,20 @@ public:
 private:
     std::uint64_t handed_{};
     std::uint64_t waitedFor_{}; // the frame the newest slot was taken for, 1-based
+    bool confirmed_{};          // its wait signalled
 };
 
+inline constexpr const char* kNoSlot = "no present-queue slot came free";
+inline constexpr const char* kWaitFailed = "the frame latency wait failed";
+
+// A hidden (minimised or occluded) window may stop giving slots back. That is no fault: when the waits
+// run out there, the frame is not drawn.
+inline bool skipsFrame(const char* why, bool hidden) noexcept { return hidden && why == kNoSlot; }
+
 // With a render thread no frame is handed over without a slot (N9 T2). `wait` is one bounded wait that
-// keeps handling sent messages; `check` runs after each one that ran out and names a reason to give up
-// (a removed device), or returns null. Null: the slot is held. Otherwise why there is none.
+// keeps handling sent messages; `check` runs after each one that ran out or failed and names a reason to
+// give up (a removed device), or returns null. It completes a finished frame first, so that frame's own
+// failure is reported before the wait's. Null: the slot is held. Otherwise why there is none.
 template <class Wait, class Check>
 const char* acquire(FrameSlots& slots, Wait&& wait, Check&& check, int attempts)
 {
@@ -49,8 +68,13 @@ const char* acquire(FrameSlots& slots, Wait&& wait, Check&& check, int attempts)
     {
         const SlotWait woke = wait();
         if (woke == SlotWait::signalled)
+        {
+            slots.confirm();
             return nullptr;
-        const char* const why = woke == SlotWait::failed ? "the frame latency wait failed" : check();
+        }
+        const char* why = check();
+        if (!why && woke == SlotWait::failed)
+            why = kWaitFailed;
         if (why)
         {
             slots.missed();
@@ -58,7 +82,7 @@ const char* acquire(FrameSlots& slots, Wait&& wait, Check&& check, int attempts)
         }
     }
     slots.missed();
-    return "no present-queue slot came free";
+    return kNoSlot;
 }
 
 // The hand-over itself: `post` runs only with the slot held.

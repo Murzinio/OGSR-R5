@@ -122,6 +122,46 @@ TEST(R5FrameWait, NoFrameGoesOutWithoutASlot)
     CHECK(std::string(gone.run(10)) == "the device was removed");
     CHECK_EQ(gone.waited, 1);
     CHECK_EQ(gone.posted, 0);
+    // A wait that failed on a removed device reports the device, not the wait.
+    HandOver both;
+    both.waits = {r5_wait::SlotWait::failed};
+    both.removed = "the device was removed";
+    CHECK(std::string(both.run(10)) == "the device was removed");
+    CHECK_EQ(both.checked, 1);
+}
+
+// The switch back to the thread after a serial wait that was interrupted or ran out: the serial path
+// counts the slot as taken, and threaded mode must wait for it.
+TEST(R5FrameWait, ThreadedModeDropsASlotNoWaitConfirmed)
+{
+    HandOver out;
+    CHECK(out.slots.take()); // the serial wait, not signalled: nothing confirms it
+    out.slots.dropUnconfirmed();
+    out.waits = {r5_wait::SlotWait::signalled};
+    CHECK(out.run(10) == nullptr);
+    CHECK_EQ(out.waited, 1);
+    CHECK_EQ(out.posted, 1);
+    HandOver kept;
+    CHECK(kept.slots.take());
+    kept.slots.confirm(); // the serial wait signalled: the slot is held
+    kept.slots.dropUnconfirmed();
+    CHECK(kept.run(10) == nullptr);
+    CHECK_EQ(kept.waited, 0);
+    CHECK_EQ(kept.posted, 1);
+}
+
+TEST(R5FrameWait, OnlyAHiddenWindowsSpentWaitsSkipTheFrame)
+{
+    HandOver never;
+    const char* const spent = never.run(3);
+    CHECK(r5_wait::skipsFrame(spent, true));
+    CHECK(!r5_wait::skipsFrame(spent, false));
+    HandOver broken;
+    broken.waits = {r5_wait::SlotWait::failed};
+    CHECK(!r5_wait::skipsFrame(broken.run(3), true));
+    HandOver gone;
+    gone.removed = "the device was removed";
+    CHECK(!r5_wait::skipsFrame(gone.run(3), true));
 }
 
 // A slot taken after the frame before is used, without another wait.

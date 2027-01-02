@@ -13,9 +13,29 @@
 
 namespace
 {
-struct Log
+// The log's lines, but back() on none is counted instead of being whatever the vector then does.
+struct CheckedLines
 {
     std::vector<std::string> lines;
+    std::string none;
+    int badBacks = 0;
+    bool empty() const { return lines.empty(); }
+    std::size_t size() const { return lines.size(); }
+    void clear() { lines.clear(); }
+    void push_back(const std::string& line) { lines.push_back(line); }
+    const std::string& operator[](std::size_t at) const { return lines.at(at); }
+    std::string& back()
+    {
+        if (!lines.empty())
+            return lines.back();
+        ++badBacks;
+        return none;
+    }
+};
+
+struct Log
+{
+    CheckedLines lines;
     std::string last;
     int repeats = 0;
     void add(const std::string& line) { console_log::append(lines, last, repeats, line); }
@@ -42,6 +62,7 @@ TEST(ConsoleLog, ARepeatAfterAClearIsANewLine)
     log.add("x");
     log.lines.clear();
     log.add("x");
+    CHECK_EQ(log.lines.badBacks, 0);
     CHECK_EQ(log.lines.size(), 1u);
     CHECK_EQ(log.lines[0], std::string("x"));
     log.add("x");

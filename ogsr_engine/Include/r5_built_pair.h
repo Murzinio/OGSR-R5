@@ -22,9 +22,15 @@ public:
     // One writer at a time: the recorder.
     void note(float bias) noexcept
     {
+        note(bias, []() noexcept {});
+    }
+    // `publishing` runs with the new pair made and not yet published: the unit test pauses there.
+    template <class Publishing> void note(float bias, Publishing&& publishing) noexcept
+    {
         std::uint32_t bits;
         std::memcpy(&bits, &bias, sizeof bits);
         const std::uint64_t count = (word_.load(std::memory_order_relaxed) >> 32) + 1;
+        publishing();
         word_.store(count << 32 | bits, std::memory_order_release);
     }
     Build read() const noexcept
