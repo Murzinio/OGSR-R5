@@ -6,7 +6,12 @@
 #if R5T_DX12
 #include "mini_test.h"
 
+// The shader cache and its timing need the engine, so this file gives the UI pass the plain compiler.
+#define R5_SHADER_TOOL
+#pragma warning(push)
+#pragma warning(disable : 4100) // uploadTexture does not read its size; the engine builds at a lower level
 #include "../ogsr_engine/Layers/xrRenderDX10/r5_native_ui.h"
+#pragma warning(pop)
 
 #include <dxgi1_4.h>
 
@@ -16,6 +21,21 @@
 #pragma comment(lib, "d3d12.lib")
 #pragma comment(lib, "d3dcompiler.lib")
 #pragma comment(lib, "dxgi.lib")
+
+namespace r5_shader
+{
+HRESULT compile(LPCVOID source, SIZE_T bytes, LPCSTR name, const D3D_SHADER_MACRO* defines, ID3DInclude* include,
+    LPCSTR entry, LPCSTR target, UINT flags1, UINT flags2, ID3DBlob** code, ID3DBlob** errors,
+    const std::source_location) noexcept
+{
+    return D3DCompile(source, bytes, name, defines, include, entry, target, flags1, flags2, code, errors);
+}
+HRESULT graphicsPipeline(ID3D12Device* device, const D3D12_GRAPHICS_PIPELINE_STATE_DESC* desc, REFIID riid,
+    void** pipeline, const std::source_location) noexcept
+{
+    return device->CreateGraphicsPipelineState(desc, riid, pipeline);
+}
+} // namespace r5_shader
 
 namespace
 {
@@ -88,12 +108,12 @@ struct Warp
 
     // Draws `frame` onto a black target and returns the pixels; the list is left open again.
     std::vector<std::uint8_t> draw(
-        r5::native::NativeUi& ui, const level_ui::Frame& frame, r5::native::FrameArena* arena)
+        r5::native::NativeUi& ui, const level_ui::Frame& frame, r5::native::FrameArena* arena, unsigned issued = 2)
     {
         level_ui::Result result;
         std::vector<std::uint8_t> before, after;
         CHECK(SUCCEEDED(ui.render(device.Get(), list.Get(), target.Get(), 0, frame, result, true, arena)));
-        CHECK_EQ(result.issued, 2u);
+        CHECK_EQ(result.issued, issued);
         digest = result.digest;
         CHECK(SUCCEEDED(list->Close()));
         ID3D12CommandList* const lists[] = {list.Get()};
@@ -132,6 +152,63 @@ TEST(NativeUi, ArenaVerticesDrawTheSamePixels)
     CHECK(own[(5 * 32 + 4) * 4] != 0); // something was drawn
     CHECK(shared == own);
     CHECK(closed == own);
+}
+
+// The largest legal line frame, 262,144 vertices or 5 MiB. The arena takes it on its open page, opens
+// another page for it, or refuses it; each draws like a buffer of its own. An empty frame follows.
+TEST(NativeUi, LargestFrameSurvivesAFullArena)
+{
+    Warp warp;
+    CHECK(warp.init());
+    if (!warp.target)
+        return;
+    level_ui::Frame frame;
+    frame.deviceFrame = 1;
+    frame.width = frame.height = 32;
+    frame.sample = true;
+    level_ui::Draw draw;
+    draw.role = level_ui::Role::Reticle;
+    draw.clip[2] = draw.clip[3] = 32;
+    for (int i = 0; i < 262144 / 2; ++i)
+    {
+        const float y = 2.5f + i % 20;
+        draw.vertices.push_back({2.f, y, 0xff804020u, 0.f, 0.f});
+        draw.vertices.push_back({30.f, y, 0xff804020u, 0.f, 0.f});
+    }
+    frame.draws.push_back(std::move(draw));
+    CHECK(level_ui::validate(frame));
+    constexpr UINT64 kBytes = 262144u * sizeof(level_ui::Vertex);
+
+    r5::native::NativeUi ui;
+    const auto own = warp.draw(ui, frame, nullptr, 1);
+    CHECK_EQ(own.size(), 32u * 32u * 4u);
+    CHECK(own[(5 * 32 + 5) * 4] != 0); // something was drawn
+    frame.frameArena = true;
+
+    r5::native::FrameArena arena;
+    CHECK(SUCCEEDED(arena.init(warp.device.Get(), 6 * 1024 * 1024, 4)));
+    CHECK(SUCCEEDED(arena.begin(0)));
+    r5::native::UploadSlice slice{};
+    CHECK(SUCCEEDED(arena.upload(2 * 1024 * 1024, 16, slice))); // 4 MiB left: the frame needs page 2
+    CHECK(warp.draw(ui, frame, &arena, 1) == own);
+    CHECK_EQ(arena.pageCount(), 2u);
+    CHECK_EQ(arena.usedBytes(), 2 * 1024 * 1024 + kBytes);
+
+    // Fill every page the arena may have, until it refuses the frame's size.
+    HRESULT hr = S_OK;
+    for (int i = 0; i < 32 && SUCCEEDED(hr); ++i)
+        hr = arena.upload(kBytes, 16, slice);
+    CHECK_EQ(hr, E_OUTOFMEMORY);
+    const UINT64 full = arena.usedBytes();
+    CHECK(warp.draw(ui, frame, &arena, 1) == own); // a buffer of its own
+    CHECK_EQ(arena.usedBytes(), full);
+
+    level_ui::Frame empty = frame;
+    empty.draws.clear();
+    const auto black = warp.draw(ui, empty, &arena, 0);
+    CHECK_EQ(arena.usedBytes(), full);
+    CHECK_EQ(black[(5 * 32 + 5) * 4], 0);
+    CHECK(SUCCEEDED(arena.seal(1)));
 }
 
 // Without a digest the draws and their count are the same, and the digest is 0.

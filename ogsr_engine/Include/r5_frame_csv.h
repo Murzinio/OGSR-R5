@@ -405,6 +405,9 @@ private:
             if (main)
                 number(text, r.phases[i]);
         }
+        text += ',';
+        if (main)
+            number(text, presentRest(r));
         text += '\n';
     }
 
