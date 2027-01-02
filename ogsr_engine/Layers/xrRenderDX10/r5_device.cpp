@@ -117,6 +117,9 @@ struct State
     ComPtr<ID3D12Resource> pdaScreen;
     PreviewLabel previewLabel;
     native::TextureUpload levelTextures;
+    // The animation time handed over with the queued views; present() applies it before recording, so
+    // that nothing else writes the table the recorder reads.
+    std::optional<std::uint32_t> textureTime;
     // Native draw probe: one tiny offscreen draw per hybrid frame sampling the
     // memory probe texture; the PSO cache survives resize.
     native::Draw draw;
@@ -978,7 +981,7 @@ bool textureSequence(const level_texture::Animation& animation)
 
 void textureTime(uint32_t timeMs)
 {
-    g.levelTextures.time(timeMs);
+    g.textureTime = timeMs;
 }
 
 bool releaseLiveCaches()
@@ -1486,6 +1489,8 @@ HRESULT present(IDXGISwapChain3* swapchain, unsigned syncInterval,
     const bool useNative = g.nativeActive;
     if (useNative)
     {
+        if (g.textureTime)
+            g.levelTextures.time(*std::exchange(g.textureTime, std::nullopt));
         presentStep = "g.levelLive.presentStatus", hr = g.levelLive.presentStatus();
         if (FAILED(hr))
             return hr;
