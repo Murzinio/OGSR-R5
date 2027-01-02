@@ -113,8 +113,14 @@ The slowest 1 % of the fight: 51 fps at Default, 57 at Extreme. The merged commi
 
 | Task | What it is for | State |
 |---|---|---|
-| One walk over the objects per point light instead of six (34), branch `n9-lamp-walk` | Local lights take 2.0 ms of the fight, 0.8 ms standing | Estimate first, built only if it saves 0.2 ms or more |
 | Clean handover from preparing to drawing, branch `n9-prepare` | Needed before a render thread; still one thread. The render thread itself is the owner's decision | Started |
+
+### Tried and not merged
+
+| Idea | Why |
+|---|---|
+| One walk over the objects per point light instead of six (34) | Estimated from counts in the game: about 0.15 ms of the fight. Every face still needs its own visibility test, so little of the walk can be shared. Not built |
+| Build each static shadow record once per frame (`leaf_once`, branch `n9-lamp-walk`) | Lists proven equal (22.7 million records compared), but only 0.12 ms standing and 0.17 ± 0.10 ms in the fight, and no provable change of the frame time. Too little for about 580 lines |
 
 ## Planned, not started
 
