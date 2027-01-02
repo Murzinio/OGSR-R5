@@ -18,6 +18,13 @@ public:
     using Image = typename PostBlurPass<Slots>::Output;
     static constexpr auto kFormat = PostBlurPass<Slots>::kFormat;
 
+    // The mask and blur targets as RGBA8, as R4's; their shaders already round to 1/255. May change
+    // between frames: a slot's targets are made again in the new format when the slot comes round.
+    void setEightBit(bool eightBit) { eightBit_ = eightBit; }
+
+    // The last optional variant that could not be made.
+    HRESULT optionalError() const { return optionalError_; }
+
     // Builds the light mask from the position plane using the current view's shaft inputs.
     HRESULT recordMask(ID3D12Device* device, ID3D12GraphicsCommandList* list, std::size_t slot,
         const LightTargets& light, level_post_shafts::Extent render,
@@ -46,7 +53,7 @@ public:
             return hr;
 
         const auto constants = level_post_shafts::renderRes(render);
-        output = draw(list, slot, 0, display, pipeline_.mask.Get(), light.srvHeap(), positionSrv,
+        output = draw(list, slot, 0, display, pipeline_.mask[eight()].Get(), light.srvHeap(), positionSrv,
             position, constants.data(), static_cast<UINT>(constants.size()));
         return S_OK;
     }
@@ -61,7 +68,7 @@ public:
         const BlurConstants constants{level_post_shafts::renderRes(inputs.display),
             blur.eyePosition, blur.eyeDirection, blur.sunDirection, blur.viewProjection,
             level_post_shafts::blurParams(blur, pass)};
-        return draw(list, slot, 1 - src, inputs.display, pipeline_.blur.Get(), pipeline_.srvs.Get(), srv,
+        return draw(list, slot, 1 - src, inputs.display, pipeline_.blur[eight()].Get(), pipeline_.srvs.Get(), srv,
             targets_[slot][src].Get(), &constants, kBlurDwords);
     }
 
@@ -129,6 +136,47 @@ public:
         return S_OK;
     }
 
+    // recordTerm without the copy: draws into term, a render target of extent that rests in pixel
+    // shader resource state and is left in it.
+    HRESULT recordTermInto(ID3D12Device* device, ID3D12GraphicsCommandList* list, std::size_t slot,
+        const level_post_shafts::Inputs& inputs, level_post_shafts::Extent extent, ID3D12Resource* term)
+    {
+        if (slot >= Slots || !term || !extent.width || !extent.height ||
+            inputs.final.jitterHq != level_post_shafts::JitterHq::nullSrv)
+            return E_INVALIDARG;
+        const auto desc = term->GetDesc();
+        if (desc.Format != kFormat || desc.Width != extent.width || desc.Height != extent.height ||
+            !(desc.Flags & D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET))
+            return E_INVALIDARG;
+        constexpr std::size_t lastBlur = level_post_shafts::blurSteps.size() % 2;
+        if (!targets_[slot][lastBlur])
+            return R5_UNEXPECTED;
+
+        D3D12_SHADER_RESOURCE_VIEW_DESC none{};
+        none.Format = kFormat;
+        none.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
+        none.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
+        none.Texture2D.MipLevels = 1;
+        device->CreateShaderResourceView(nullptr, &none, cpuSrv(slot, kFinal));
+        const auto target = rtv(0, Slots * kImages + slot);
+        device->CreateRenderTargetView(term, nullptr, target);
+        const auto& blur = inputs.blur;
+        const FinalConstants constants{{level_post_shafts::renderRes(inputs.display),
+            blur.eyePosition, blur.eyeDirection, blur.sunDirection, blur.viewProjection,
+            {blur.intensity, blur.length, 0.f, blur.radius}}, inputs.final.sunColor};
+
+        D3D12_RESOURCE_BARRIER barrier{};
+        barrier.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+        barrier.Transition = {term, D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES,
+            D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_STATE_RENDER_TARGET};
+        list->ResourceBarrier(1, &barrier);
+        draw(list, slot, kFinal, extent, pipeline_.final.Get(), pipeline_.srvs.Get(), gpuSrv(slot, lastBlur),
+            targets_[slot][lastBlur].Get(), &constants, kFinalDwords, nullptr, gpuSrv(slot, kFinal), &target);
+        std::swap(barrier.Transition.StateBefore, barrier.Transition.StateAfter);
+        list->ResourceBarrier(1, &barrier);
+        return S_OK;
+    }
+
     // Counts live intermediate resources across the frame slots for teardown diagnostics.
     std::size_t resourceCount() const
     {
@@ -144,6 +192,7 @@ public:
     {
         targets_ = {};
         pipeline_ = {};
+        optionalError_ = S_OK;
     }
 
 private:
@@ -154,7 +203,7 @@ private:
     struct Pipeline
     {
         Microsoft::WRL::ComPtr<ID3D12RootSignature> root;
-        Microsoft::WRL::ComPtr<ID3D12PipelineState> mask, blur, final;
+        Microsoft::WRL::ComPtr<ID3D12PipelineState> mask[2], blur[2], final; // [1]: RGBA8 targets
         Microsoft::WRL::ComPtr<ID3D12DescriptorHeap> rtvs, srvs;
         UINT rtvStride = 0, srvStride = 0;
     };
@@ -206,12 +255,13 @@ private:
     Image draw(ID3D12GraphicsCommandList* list, std::size_t slot, std::size_t dst,
         level_post_shafts::Extent extent, ID3D12PipelineState* pso, ID3D12DescriptorHeap* srvHeap,
         D3D12_GPU_DESCRIPTOR_HANDLE srv, ID3D12Resource* source, const void* constants, UINT dwords,
-        ID3D12Resource* scene = nullptr, D3D12_GPU_DESCRIPTOR_HANDLE sceneSrv = {}) const
+        ID3D12Resource* scene = nullptr, D3D12_GPU_DESCRIPTOR_HANDLE sceneSrv = {},
+        const D3D12_CPU_DESCRIPTOR_HANDLE* external = nullptr) const
     {
         const auto [width, height] = extent;
         const D3D12_VIEWPORT viewport{0.f, 0.f, static_cast<float>(width), static_cast<float>(height), 0.f, 1.f};
         const D3D12_RECT scissor{0, 0, static_cast<LONG>(width), static_cast<LONG>(height)};
-        const auto target = rtv(slot, dst);
+        const auto target = external ? *external : rtv(slot, dst);
         list->OMSetRenderTargets(1, &target, FALSE, nullptr);
 
         // Restore every sampled target to RT state for its next consumer.
@@ -248,7 +298,8 @@ private:
         if (target)
         {
             const auto desc = target->GetDesc();
-            if (desc.Width == extent.width && desc.Height == extent.height)
+            if (desc.Width == extent.width && desc.Height == extent.height &&
+                desc.Format == (image == kFinal ? kFormat : targetFormat()))
                 return S_OK;
         }
         D3D12_HEAP_PROPERTIES heap{};
@@ -259,7 +310,7 @@ private:
         desc.Width = extent.width;
         desc.Height = extent.height;
         desc.DepthOrArraySize = desc.MipLevels = 1;
-        desc.Format = kFormat;
+        desc.Format = image == kFinal ? kFormat : targetFormat();
         desc.SampleDesc.Count = 1;
         desc.Flags = D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET;
         Microsoft::WRL::ComPtr<ID3D12Resource> replacement;
@@ -281,7 +332,7 @@ private:
     // Builds the mask, blur and composite pipelines on first use.
     HRESULT ensurePipeline(ID3D12Device* device)
     {
-        if (pipeline_.mask)
+        if (pipeline_.final)
             return S_OK;
         using Microsoft::WRL::ComPtr;
         constexpr auto& shader = level_post_shafts_shader::source;
@@ -359,29 +410,43 @@ private:
         pso.DepthStencilState.DepthFunc = D3D12_COMPARISON_FUNC_ALWAYS;
         pso.PrimitiveTopologyType = D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE;
         pso.NumRenderTargets = 1;
-        pso.RTVFormats[0] = kFormat;
         pso.SampleDesc.Count = 1;
-        hr = r5_shader::graphicsPipeline(device, &pso, IID_PPV_ARGS(&pipeline.mask));
+        pso.RTVFormats[0] = kFormat;
+        pso.PS = {mask->GetBufferPointer(), mask->GetBufferSize()};
+        hr = r5_shader::graphicsPipeline(device, &pso, IID_PPV_ARGS(&pipeline.mask[0]));
         if (FAILED(hr))
             return hr;
         pso.PS = {blur->GetBufferPointer(), blur->GetBufferSize()};
-        hr = r5_shader::graphicsPipeline(device, &pso, IID_PPV_ARGS(&pipeline.blur));
+        hr = r5_shader::graphicsPipeline(device, &pso, IID_PPV_ARGS(&pipeline.blur[0]));
         if (FAILED(hr))
             return hr;
+        // The RGBA8 variants are optional: without them the targets stay FP16.
+        pso.RTVFormats[0] = DXGI_FORMAT_R8G8B8A8_UNORM;
+        HRESULT optional = r5_shader::graphicsPipeline(device, &pso, IID_PPV_ARGS(&pipeline.blur[1]));
+        pso.PS = {mask->GetBufferPointer(), mask->GetBufferSize()};
+        if (SUCCEEDED(optional))
+            optional = r5_shader::graphicsPipeline(device, &pso, IID_PPV_ARGS(&pipeline.mask[1]));
+        if (FAILED(optional))
+        {
+            pipeline.mask[1].Reset();
+            optionalError_ = optional;
+        }
 
         pso.PS = {final->GetBufferPointer(), final->GetBufferSize()};
+        pso.RTVFormats[0] = kFormat;
         hr = r5_shader::graphicsPipeline(device, &pso, IID_PPV_ARGS(&pipeline.final));
         if (FAILED(hr))
             return hr;
 
         D3D12_DESCRIPTOR_HEAP_DESC heap{};
         heap.Type = D3D12_DESCRIPTOR_HEAP_TYPE_RTV;
-        heap.NumDescriptors = static_cast<UINT>(Slots * kImages);
+        heap.NumDescriptors = static_cast<UINT>(Slots * kImages + Slots); // and recordTermInto's
         hr = device->CreateDescriptorHeap(&heap, IID_PPV_ARGS(&pipeline.rtvs));
         if (FAILED(hr))
             return hr;
         pipeline.rtvStride = device->GetDescriptorHandleIncrementSize(heap.Type);
         heap.Type = D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;
+        heap.NumDescriptors = static_cast<UINT>(Slots * kImages);
         heap.Flags = D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE;
         hr = device->CreateDescriptorHeap(&heap, IID_PPV_ARGS(&pipeline.srvs));
         if (FAILED(hr))
@@ -391,6 +456,12 @@ private:
         return S_OK;
     }
 
+    // RGBA8 was asked for and its pipelines exist.
+    bool eight() const { return eightBit_ && pipeline_.mask[1]; }
+    DXGI_FORMAT targetFormat() const { return eight() ? DXGI_FORMAT_R8G8B8A8_UNORM : kFormat; }
+
+    bool eightBit_ = false;
+    HRESULT optionalError_ = S_OK;
     std::array<std::array<Microsoft::WRL::ComPtr<ID3D12Resource>, kImages>, Slots> targets_{};
     Pipeline pipeline_{};
 };

@@ -10,7 +10,8 @@ namespace level_post_manowar_shader
 {
 // The vertex entry covers one target. PSMask maps linear scene values through the grade curve; blur, generation and PSTerm produce the shaft term for final composition.
 inline constexpr auto sourceStorage = level_r4_aces_shader::join(level_r4_aces_shader::source, R"hlsl(
-// PSMask: t0 = Position, t1 = linear scene. The blurs, the generation and PSTerm: t0 = the previous target.
+// PSMask: t0 = Position, t1 = linear scene, or with R5_SCENE_DISPLAY the stored display image of that
+// scene (level_post_store.h). The blurs, the generation and PSTerm: t0 = the previous target.
 Texture2D<float4> source_texture : register(t0);
 Texture2D<float4> scene_texture : register(t1);
 SamplerState rt_linear : register(s0);
@@ -77,6 +78,9 @@ float displayMap(float value)
 // The grade's casTap and casDelta (level_grade_shader.h), on the scene the mask reads.
 float3 casTap(int2 p, int2 limit)
 {
+#ifdef R5_SCENE_DISPLAY
+    const float3 display = scene_texture.Load(int3(clamp(p, int2(0, 0), limit), 0)).rgb;
+#else
     const float3 rgb = max(scene_texture.Load(int3(clamp(p, int2(0, 0), limit), 0)).rgb * exposureScale, 0.0f);
     float3 display;
     [branch] if (useMainAces != 0u)
@@ -84,6 +88,7 @@ float3 casTap(int2 p, int2 limit)
     else
         display = float3(encodeSrgb(displayMap(rgb.r)), encodeSrgb(displayMap(rgb.g)),
             encodeSrgb(displayMap(rgb.b)));
+#endif
     return display * rcp(1.0f + display);
 }
 
@@ -113,6 +118,9 @@ float3 casDelta(int2 p)
 float4 PSMask(ScreenVertex input) : SV_Target
 {
     const int3 pixel = int3(input.uv * render_res.xy, 0);
+#ifdef R5_SCENE_DISPLAY
+    float3 scene = scene_texture.Load(pixel).rgb;
+#else
     const float3 linearScene = scene_texture.Load(pixel).rgb * exposureScale;
     float3 scene;
     [branch] if (useMainAces != 0u)
@@ -120,6 +128,7 @@ float4 PSMask(ScreenVertex input) : SV_Target
     else
         scene = float3(encodeSrgb(displayMap(linearScene.r)), encodeSrgb(displayMap(linearScene.g)),
             encodeSrgb(displayMap(linearScene.b)));
+#endif
     [branch] if (casIntensity > 0.0f)
         scene = saturate(scene + casDelta(pixel.xy));
     const float depth = source_texture.Load(pixel).z;

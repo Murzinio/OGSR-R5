@@ -110,6 +110,7 @@ The names are in [r5_gpu_passes.h](../../ogsr_engine/Include/r5_gpu_passes.h), f
 | `post_exposure` | Exposure measurement |
 | `velocity` | Camera and object motion vectors |
 | `post_temporal` | Temporal resolve (TAA or upscaler) |
+| `post_display` | The [stored display image](#stored-display-images) of the resolved colour hub, read by the sun shafts, the bloom map and the grade |
 | `post_shafts` | Screen-space sun shafts |
 | `lens` | Scope reticle, thermal image, lens flare quad |
 | `post_blur` | Display blur |
@@ -118,6 +119,23 @@ The names are in [r5_gpu_passes.h](../../ogsr_engine/Include/r5_gpu_passes.h), f
 | `post_grade` | Colour grade and post-process, shader lens flare included |
 | `final_copy` | Copy to the back buffer and the kept copy of the last frame |
 | `ui` | HUD and menu, world tracers, 3D PDA screen, preview label |
+
+## Stored display images
+
+R5 DX12 native keeps a linear FP16 colour hub, and the passes after the temporal resolve used to apply R4's display transform to it themselves, at every pixel and CAS tap. One full-screen draw now stores that image (`post_display`), and the readers load it. It is the same maths on the same inputs; only the FP16 rounding of the stored value differs. The decisions are in [level_post_store.h](../../ogsr_engine/Include/level_post_store.h).
+
+The repairs of this table are fix switches (see Fix switches): `tonemap_once` turns off the three that read the stored image, `post_repairs` the other three. A repair whose optional shader or pipeline cannot be made logs one `R5REPAIR off=...` line and that pass takes its old path.
+
+| Fix switch | What it turns off | Pass that changes |
+|---|---|---|
+| `tonemap_once` | The grade's pixel and nine CAS taps, and the bloom map, read the stored image | `post_grade`, `post_bloom`, `post_display` |
+| `tonemap_once` | A pre-pass inside `post_temporal` stores the display image of the current scene and the resolve reads its 3x3 from it, in frames with a history | `post_temporal` |
+| `tonemap_once` | The `ss_manowar` mask and its nine CAS taps read the stored image | `post_shafts`, `post_display` |
+| `post_repairs` | The linear blur chain is drawn only when depth of field, bloom without its own map, rain streaks or a trace reads it | `post_blur` |
+| `post_repairs` | Sun-shaft mask and blur (and `ss_manowar`'s three) targets are RGBA8 as R4's, and the OGSE term is drawn into the image grade reads, without a copy. A blur trace keeps FP16, so a picture comparison of this repair must be made without one | `post_shafts` |
+| `post_repairs` | The exposure grid is reduced in two draws (512x512 block sums, then 64x64) over the same texels | `post_exposure` |
+
+Frames without R4's ACES on the native display route, and frames with depth of field (which rewrites the hub before the grade), take the old path. One FP16 target per frame slot is added (28.1 MiB each at 2560x1440, three slots).
 
 ## How the passes add up
 

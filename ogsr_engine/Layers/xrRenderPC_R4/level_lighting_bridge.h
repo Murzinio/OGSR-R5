@@ -780,6 +780,12 @@ inline bool prepare(
     stream.fog[2] = fogclr.z;
     stream.fog[3] = fogclr.w;
     stream.rain = envdesc.rain_density;
+    // Rain streaks read the blur chain of the frame before them, so the renderer has to know of rain
+    // one frame early: the coming weather counts too.
+    stream.rainAhead = envdesc.rain_density;
+    for (const CEnvDescriptor* weather : g_pGamePersistent->Environment().Current)
+        if (weather)
+            stream.rainAhead = std::max(stream.rainAhead, weather->rain_density);
     stream.wetness = g_pGamePersistent->Environment().wetness_factor;
     stream.fogDensity = envdesc.fog_density;
 

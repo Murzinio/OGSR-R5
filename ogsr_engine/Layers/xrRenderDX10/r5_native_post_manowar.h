@@ -20,6 +20,17 @@ public:
     static constexpr DXGI_FORMAT kFormat = DXGI_FORMAT_R16G16B16A16_FLOAT;
     static constexpr UINT kDraws = 5;
 
+    // The mask and generation targets as RGBA8, as R4's; their shaders already round to 1/255. May
+    // change between frames: a slot's targets are made again in the new format when it comes round.
+    void setEightBit(bool eightBit) { eightBit_ = eightBit; }
+
+    // The mask can read the stored display image; false until the pipelines exist, and when that
+    // optional variant could not be made.
+    bool hasStored() const { return pipeline_.maskStored[0] != nullptr; }
+
+    // The last optional variant that could not be made.
+    HRESULT optionalError() const { return optionalError_; }
+
     // The grade values the mask needs to show the sky as the grade will.
     struct Look
     {
@@ -31,10 +42,13 @@ public:
     };
 
     // scene (linear FP16) and LightTargets' position plane in render target state, as the OGSE mask
-    // takes them. term is left in render target state.
+    // takes them. term is left in render target state. stored, when given, is the scene's display image
+    // under look (level_post_store.h), resting in pixel shader resource state; the mask reads it in
+    // the scene's place and the scene is not touched.
     HRESULT record(ID3D12Device* device, ID3D12GraphicsCommandList* list, std::size_t slot,
         const LightTargets& light, ID3D12Resource* scene, level_post_shafts::Extent render,
-        const level_post_shafts::Inputs& inputs, const Look& look, ID3D12Resource*& term)
+        const level_post_shafts::Inputs& inputs, const Look& look, ID3D12Resource*& term,
+        ID3D12Resource* stored = nullptr)
     {
         constexpr auto plane = LightTargets::Plane::Position;
         auto* const position = light.texture(plane);
@@ -48,13 +62,20 @@ public:
             positionDesc.Format != kFormat || sceneDesc.Width != render.width ||
             sceneDesc.Height != render.height || sceneDesc.Format != kFormat)
             return E_INVALIDARG;
+        if (stored)
+        {
+            const auto storedDesc = stored->GetDesc();
+            if (!look.mainAces || storedDesc.Width != render.width || storedDesc.Height != render.height ||
+                storedDesc.Format != kFormat)
+                return E_INVALIDARG;
+        }
 
         const HRESULT hr = prepare(device, slot, display, render);
         if (FAILED(hr))
             return hr;
         // These descriptors belong to the retired frame slot, like the render targets.
         device->CreateShaderResourceView(position, nullptr, cpuSrv(slot, kPositionSrv));
-        device->CreateShaderResourceView(scene, nullptr, cpuSrv(slot, kPositionSrv + 1));
+        device->CreateShaderResourceView(stored ? stored : scene, nullptr, cpuSrv(slot, kPositionSrv + 1));
 
         const auto& blur = inputs.blur;
         const auto& manowar = inputs.manowar;
@@ -78,19 +99,21 @@ public:
         D3D12_RESOURCE_BARRIER inputBarriers[] = {
             transition(position, D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE),
             transition(scene, D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE)};
-        list->ResourceBarrier(2, inputBarriers);
-        draw(list, slot, kMask, display, pipeline_.mask.Get(), nullptr, gpuSrv(slot, kPositionSrv), constants);
+        const UINT barrierCount = stored ? 1u : 2u;
+        list->ResourceBarrier(barrierCount, inputBarriers);
+        draw(list, slot, kMask, display, stored ? pipeline_.maskStored[eight()].Get() : pipeline_.mask[eight()].Get(), nullptr,
+            gpuSrv(slot, kPositionSrv), constants);
         for (auto& barrier : inputBarriers)
             std::swap(barrier.Transition.StateBefore, barrier.Transition.StateAfter);
-        list->ResourceBarrier(2, inputBarriers);
+        list->ResourceBarrier(barrierCount, inputBarriers);
 
-        draw(list, slot, kSmoothed, display, pipeline_.blur.Get(), targets_[slot][kMask].Get(),
+        draw(list, slot, kSmoothed, display, pipeline_.blur[eight()].Get(), targets_[slot][kMask].Get(),
             gpuSrv(slot, kMask), constants);
         constants.params = {manowar.step0, manowar.radius, 0.f, 0.f};
-        draw(list, slot, kPass0, display, pipeline_.generate.Get(), targets_[slot][kSmoothed].Get(),
+        draw(list, slot, kPass0, display, pipeline_.generate[eight()].Get(), targets_[slot][kSmoothed].Get(),
             gpuSrv(slot, kSmoothed), constants);
         constants.params = {manowar.step1, manowar.radius, 0.f, 0.f};
-        draw(list, slot, kSmoothed, display, pipeline_.generate.Get(), targets_[slot][kPass0].Get(),
+        draw(list, slot, kSmoothed, display, pipeline_.generate[eight()].Get(), targets_[slot][kPass0].Get(),
             gpuSrv(slot, kPass0), constants);
         constants.params = {blur.intensity, manowar.blend, 0.f, 0.f};
         draw(list, slot, kTerm, {render.width, render.height * 2}, pipeline_.term.Get(),
@@ -142,17 +165,18 @@ public:
     {
         targets_ = {};
         pipeline_ = {};
+        optionalError_ = S_OK;
     }
 
     // Builds the full-screen mask and composite variants and allocates their descriptor heaps.
     HRESULT ensurePipeline(ID3D12Device* device)
     {
-        if (pipeline_.mask)
+        if (pipeline_.term)
             return S_OK;
         using Microsoft::WRL::ComPtr;
         constexpr auto& shader = level_post_manowar_shader::source;
         constexpr UINT flags = D3DCOMPILE_ENABLE_STRICTNESS | D3DCOMPILE_OPTIMIZATION_LEVEL3;
-        ComPtr<ID3DBlob> vs, mask, blur, generate, term, rootBlob;
+        ComPtr<ID3DBlob> vs, mask, maskStored, blur, generate, term, rootBlob;
         HRESULT hr = r5_shader::compile(shader, sizeof(shader) - 1, "level_post_manowar_shader.h",
             nullptr, nullptr, "VSMain", "vs_5_0", flags, 0, &vs, nullptr);
         if (FAILED(hr))
@@ -225,14 +249,38 @@ public:
         pso.NumRenderTargets = 1;
         pso.RTVFormats[0] = kFormat;
         pso.SampleDesc.Count = 1;
-        const std::pair<ID3DBlob*, ComPtr<ID3D12PipelineState>*> stages[] = {{mask.Get(), &pipeline.mask},
-            {blur.Get(), &pipeline.blur}, {generate.Get(), &pipeline.generate}, {term.Get(), &pipeline.term}};
-        for (const auto& [ps, target] : stages)
-        {
+        const auto make = [&](ID3DBlob* ps, DXGI_FORMAT format, ComPtr<ID3D12PipelineState>& target) {
             pso.PS = {ps->GetBufferPointer(), ps->GetBufferSize()};
-            hr = r5_shader::graphicsPipeline(device, &pso, IID_PPV_ARGS(target->GetAddressOf()));
-            if (FAILED(hr))
-                return hr;
+            pso.RTVFormats[0] = format;
+            return r5_shader::graphicsPipeline(device, &pso, IID_PPV_ARGS(target.GetAddressOf()));
+        };
+        if (FAILED(hr = make(mask.Get(), kFormat, pipeline.mask[0])) ||
+            FAILED(hr = make(blur.Get(), kFormat, pipeline.blur[0])) ||
+            FAILED(hr = make(generate.Get(), kFormat, pipeline.generate[0])) ||
+            FAILED(hr = make(term.Get(), kFormat, pipeline.term)))
+            return hr;
+
+        // The repairs' variants are optional: without them the pass keeps today's route.
+        constexpr DXGI_FORMAT kEight = DXGI_FORMAT_R8G8B8A8_UNORM;
+        HRESULT optional = S_OK;
+        if (FAILED(optional = make(mask.Get(), kEight, pipeline.mask[1])) ||
+            FAILED(optional = make(blur.Get(), kEight, pipeline.blur[1])) ||
+            FAILED(optional = make(generate.Get(), kEight, pipeline.generate[1])))
+        {
+            pipeline.generate[1].Reset();
+            optionalError_ = optional;
+        }
+        const D3D_SHADER_MACRO sceneDisplay[]{{"R5_SCENE_DISPLAY", "1"}, {nullptr, nullptr}};
+        optional = r5_shader::compile(shader, sizeof(shader) - 1, "level_post_manowar_shader.h",
+            sceneDisplay, nullptr, "PSMask", "ps_5_0", flags, 0, &maskStored, nullptr);
+        if (SUCCEEDED(optional))
+            optional = make(maskStored.Get(), kFormat, pipeline.maskStored[0]);
+        if (SUCCEEDED(optional) && pipeline.generate[1])
+            optional = make(maskStored.Get(), kEight, pipeline.maskStored[1]);
+        if (FAILED(optional))
+        {
+            pipeline.maskStored[0].Reset();
+            optionalError_ = optional;
         }
 
         D3D12_DESCRIPTOR_HEAP_DESC heap{};
@@ -271,7 +319,8 @@ private:
     struct Pipeline
     {
         Microsoft::WRL::ComPtr<ID3D12RootSignature> root;
-        Microsoft::WRL::ComPtr<ID3D12PipelineState> mask, blur, generate, term;
+        // [1]: for RGBA8 targets.
+        Microsoft::WRL::ComPtr<ID3D12PipelineState> mask[2], maskStored[2], blur[2], generate[2], term;
         Microsoft::WRL::ComPtr<ID3D12DescriptorHeap> rtvs, srvs;
         UINT rtvStride = 0, srvStride = 0;
     };
@@ -364,7 +413,8 @@ private:
         if (target)
         {
             const auto desc = target->GetDesc();
-            if (desc.Width == extent.width && desc.Height == extent.height)
+            if (desc.Width == extent.width && desc.Height == extent.height &&
+                desc.Format == (image == kTerm ? kFormat : targetFormat()))
                 return S_OK;
         }
         D3D12_HEAP_PROPERTIES heap{};
@@ -375,7 +425,7 @@ private:
         desc.Width = extent.width;
         desc.Height = extent.height;
         desc.DepthOrArraySize = desc.MipLevels = 1;
-        desc.Format = kFormat;
+        desc.Format = image == kTerm ? kFormat : targetFormat();
         desc.SampleDesc.Count = 1;
         desc.Flags = D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET;
         Microsoft::WRL::ComPtr<ID3D12Resource> replacement;
@@ -392,6 +442,12 @@ private:
         return S_OK;
     }
 
+    // RGBA8 was asked for and its pipelines exist.
+    bool eight() const { return eightBit_ && pipeline_.generate[1]; }
+    DXGI_FORMAT targetFormat() const { return eight() ? DXGI_FORMAT_R8G8B8A8_UNORM : kFormat; }
+
+    bool eightBit_ = false;
+    HRESULT optionalError_ = S_OK;
     std::array<std::array<Microsoft::WRL::ComPtr<ID3D12Resource>, kImages>, Slots> targets_{};
     Pipeline pipeline_{};
 };

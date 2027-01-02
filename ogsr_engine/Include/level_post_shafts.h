@@ -12,6 +12,8 @@
 // rows and sun vectors the radial pass integrates along.
 namespace level_post_shafts
 {
+// The native sun-shaft targets are RGBA8 as R4's, and the OGSE term is drawn straight into the
+// image grade reads. Off with the fix switch post_repairs; a blur trace keeps the FP16 targets too.
 // Target extent in pixels for one shafts draw.
 struct Extent
 {

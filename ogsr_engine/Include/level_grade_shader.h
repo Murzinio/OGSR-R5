@@ -22,6 +22,9 @@
 //
 // The main scene is loaded at mip 0. When the current frame has eligible
 // SSFX bloom, the half-res combine is sampled at display UVs.
+//
+// With R5_SCENE_DISPLAY, t0 is the stored display image of the scene (level_post_store.h), its alpha
+// the scene's, and neither the pixel nor the CAS taps map it again. Only with R4's ACES.
 
 namespace level_grade_shader
 {
@@ -228,6 +231,9 @@ float3 addShafts(float3 display, int2 pixel)
 float3 casTap(int2 p, bool aces, int2 limit)
 {
     p = clamp(p, int2(0, 0), limit);
+#ifdef R5_SCENE_DISPLAY
+    const float3 display = t_scene.Load(int3(p, 0)).rgb;
+#else
     float3 rgb = t_scene.Load(int3(p, 0)).rgb;
     rgb = max(rgb * exposureScale, 0.0f);
     float3 display;
@@ -236,6 +242,7 @@ float3 casTap(int2 p, bool aces, int2 limit)
     else
         display = float3(encodeSrgb(displayMap(rgb.r)), encodeSrgb(displayMap(rgb.g)),
             encodeSrgb(displayMap(rgb.b)));
+#endif
     return display * rcp(1.0f + display);
 }
 
@@ -269,10 +276,14 @@ float4 PSMain(VSOutput input) : SV_Target0
     int2 pixel = int2(input.position.xy);
     float4 c = t_scene.Load(int3(pixel, 0));
     float3 sceneLinear = c.rgb * exposureScale;
-    const bool mainAces = useMainAces != 0u;
+    const bool mainAces = useMainAces != 0u; // always true where R5_SCENE_DISPLAY is bound
     float3 mapped = 0.0f;
     [branch] if (mainAces)
+#ifdef R5_SCENE_DISPLAY
+        mapped = saturate(c.rgb); // stored in [0, 1]; saturate only tells the compiler so
+#else
         mapped = r4MainAcesDisplay(sceneLinear, gradeColor, gradeExposure, gradeSaturation);
+#endif
 #ifdef R5_GRADE_CAS
     [branch] if (mainAces)
         mapped = saturate(mapped + casDelta(pixel, true));

@@ -101,7 +101,7 @@ public:
         ID3D12Resource* scene, D3D12_CPU_DESCRIPTOR_HANDLE sceneRtv, ID3D12Resource* position,
         D3D12_CPU_DESCRIPTOR_HANDLE depth, const D3D12_VIEWPORT& viewport, const D3D12_RECT& scissor,
         const float viewProjection[16], const level_storm::Frame& frame,
-        ID3D12Resource* accum = nullptr, ID3D12Resource* previousBlur = nullptr)
+        ID3D12Resource* accum = nullptr, ID3D12Resource* previousBlur = nullptr, bool omitStreaks = false)
     {
         if (!device || !list || !scene || !position || !sceneRtv.ptr || !depth.ptr ||
             frame.draws.empty() || frame.draws.size() > kMaxDraws || frame.vertices.empty() || frame.indices.empty())
@@ -161,6 +161,8 @@ public:
         for (size_t i = 0; i < frame.draws.size(); ++i)
         {
             const auto& draw = frame.draws[i];
+            if (omitStreaks && draw.kind == level_storm::Kind::Streak)
+                continue;
             const UINT first = static_cast<UINT>(slot * kMaxDraws + i) * kSrvs;
             auto cpu = srvHeap_->GetCPUDescriptorHandleForHeapStart();
             cpu.ptr += SIZE_T(first) * srvStride_;
