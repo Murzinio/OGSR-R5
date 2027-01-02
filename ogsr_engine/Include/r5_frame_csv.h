@@ -33,7 +33,10 @@ namespace r5_csv
     X(submit_rigid_check) \
     X(submit_model_scan) \
     X(submit_copy) \
-    X(submit_view_checks)
+    X(submit_view_checks) \
+    X(lamp_build) \
+    X(lamp_static) \
+    X(lamp_collect)
 
 // Counts per view.
 #define R5_CSV_COUNTS(X) \
@@ -51,7 +54,8 @@ namespace r5_csv
     X(rigid_copied_bytes) \
     X(model_upload_bytes) \
     X(model_compare_bytes) \
-    X(model_resident_bytes)
+    X(model_resident_bytes) \
+    X(lamp_faces_empty)
 
 // The engine's phase spans of the whole frame, in milliseconds.
 #define R5_CSV_PHASES(X) \

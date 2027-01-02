@@ -14,6 +14,7 @@
 #include "particlegroup.h"
 #include "FTreeVisual.h"
 #include "../xr_3da/x_ray.h"
+#include "../../Include/r5_timing.h"
 
 using namespace R_dsgraph;
 
@@ -909,6 +910,7 @@ void R_dsgraph_structure::build_subspace(const IRender_Sector::sector_id_t& star
         PortalTraverser.traverse(root_sector, frustum, camera_position, xform, 0);
     }
 
+    const long long staticStart = time_static_walk ? r5_timing::ticks() : 0;
     if (true)
     {
         for (const auto& sector : sector_portals_structure.Sectors)
@@ -932,6 +934,8 @@ void R_dsgraph_structure::build_subspace(const IRender_Sector::sector_id_t& star
             }
         }
     }
+    if (time_static_walk)
+        static_walk_ms = r5_timing::elapsedMs(staticStart);
 
     if (add_dynamic)
     {
@@ -1115,6 +1119,7 @@ void R_dsgraph_structure::reset()
 
     main_pass = false;
     max_render_distance = -1.f;
+    time_static_walk = false;
     vis = {};
     vis_shadow = {};
     vis_walk = {};

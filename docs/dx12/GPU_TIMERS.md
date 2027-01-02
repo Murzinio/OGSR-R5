@@ -57,6 +57,7 @@ All times are in milliseconds. A frame has a `main` row, and a `pip` row when a 
 | `shadowed_lamps` | Those of them lit with a shadow map |
 | `shadow_faces` | Lamp shadow faces drawn (up to six for a point lamp) |
 | `shadow_batches` | Batches of those faces |
+| `lamp_faces_empty` | Lamp faces of the view without a single caster. Their maps aren't drawn (fix switch `lamp_empty`); the light pass never read them |
 | `upload_bytes` | Bytes the view took from the frame's upload arena (constants, instance rows, dynamic vertices). First-use geometry and texture uploads are not in it |
 | `frame_upload_bytes` | The same for the whole recording, post chain included (main row) |
 | `rigid_draws`, `rigid_meshes` | Rigid draws, and how many different meshes (by content) they use |
@@ -73,6 +74,7 @@ All times are in milliseconds. A frame has a `main` row, and a `pip` row when a 
 | `cpu_submit_model_scan_ms` | Checking the material and images of every animated draw |
 | `cpu_submit_copy_ms` | Copying the view into the queue |
 | `cpu_submit_view_checks_ms` | All other checks of the view, timed on their own |
+| `cpu_lamp_build_ms`, `cpu_lamp_static_ms`, `cpu_lamp_collect_ms` | Lamp shadow faces, all faces of the view together: building the draw graphs; the part of that spent on static geometry; turning the graphs into records. The three are inside `cpu_r_local_lights_ms` |
 | `cpu_<phase>_ms` | The engine's phase spans of the frame, as in the slow-frame log lines: `frame_move`, `camera`, `parallel`, `frame_mt`, `begin`, `render`, `present`, `wait_tasks`, `d3d11_messages`, `messages`, `r_calculate`, `r_render`, `r_ui`, `r_static_wait` to `r_commit`, `live_record`, `gpu_wait`, `swapchain`. Phases are inclusive and nest (`render` contains `r_render`), so don't add them up |
 
 Phases that only R5 has (`r_static_wait` to `r_commit`, `live_record`, `swapchain`) stay zero on R4.
