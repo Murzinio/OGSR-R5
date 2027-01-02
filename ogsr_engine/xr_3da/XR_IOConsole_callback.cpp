@@ -15,6 +15,7 @@
 #include "xr_ioc_cmd.h"
 
 #include "Render.h"
+#include "../Include/console_log_view.h"
 
 void CConsole::Register_callbacks()
 {
@@ -59,10 +60,8 @@ void CConsole::Prev_log() // DIK_PRIOR=PAGE_UP
 {
 	scroll_delta++;
 	std::scoped_lock lock(LogFileLock()); // any thread may add a line
-	if (scroll_delta > int(LogFile.size()) - 1)
-	{
-		scroll_delta = LogFile.size() - 1;
-	}
+	// The log is empty after `clear`: OGSR's size - 1 then scrolled past its end.
+	scroll_delta = console_log::clampScroll(scroll_delta, LogFile.size());
 }
 
 void CConsole::Next_log() // DIK_NEXT=PAGE_DOWN
@@ -77,7 +76,7 @@ void CConsole::Next_log() // DIK_NEXT=PAGE_DOWN
 void CConsole::Begin_log() // PAGE_UP+Ctrl
 {
 	std::scoped_lock lock(LogFileLock());
-	scroll_delta = LogFile.size() - 1;
+	scroll_delta = console_log::clampScroll(INT_MAX, LogFile.size()); // the oldest line, 0 with none
 }
 
 void CConsole::End_log() // PAGE_DOWN+Ctrl

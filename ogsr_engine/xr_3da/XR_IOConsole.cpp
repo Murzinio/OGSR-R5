@@ -14,6 +14,7 @@
 #include "GameFont.h"
 
 #include "../Include/xrRender/UIRender.h"
+#include "../Include/console_log_view.h"
 #include "../Layers/xrRenderPC_R4/level_ui_tap.h"
 
 constexpr float UI_BASE_WIDTH = 1024.0f;
@@ -403,7 +404,8 @@ void CConsole::OnRender()
 		std::scoped_lock lock(LogFileLock());
 		log_line = LogFile.size() - 1;
 		float y = ypos - lineDistance;
-		for (int i = log_line - scroll_delta; i >= 0; --i)
+		// `clear` may have emptied the log since the scroll position was set: never start past its end.
+		for (int i = console_log::newestShown(LogFile.size(), scroll_delta); i >= 0; --i)
 		{
 			y -= lineDistance;
 			if (y < -1.0f)

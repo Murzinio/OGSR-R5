@@ -1,6 +1,7 @@
 #include "stdafx.h"
 
 #include "log.h"
+#include "../Include/console_log_view.h"
 #include "../Include/r5_timing.h"
 
 #include <fstream> //для std::ofstream
@@ -61,29 +62,9 @@ static void AddOne(std::string& split, bool first_line)
 
     //LogFile.push_back(split); //Вывод в консоль
 
-    if (last_str == split)
-    {
-        std::string tmp = split;
-
-        if (items_count == 0)
-            items_count = 2;
-        else
-            items_count++;
-
-        tmp += " [";
-        tmp += std::to_string(items_count);
-        tmp += "]";
-
-        LogFile.erase(LogFile.end() - 1);
-        LogFile.push_back(tmp);
-    }
-    else
-    {
-        // DUMP_PHASE;
-        LogFile.push_back(split);
-        last_str = split;
-        items_count = 0;
-    }
+    // A repeated line is folded into the newest one. `clear` can have emptied the list since: OGSR then
+    // erased the last element of nothing.
+    console_log::append(LogFile, last_str, items_count, split);
 
 
     if (logstream.is_open())
