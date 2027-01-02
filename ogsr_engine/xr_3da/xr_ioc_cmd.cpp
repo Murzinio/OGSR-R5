@@ -13,6 +13,7 @@
 #include "../Include/renderer_setting.h"
 #include "../Include/r5_diag_gate.h"
 #include "../Include/r5_fix_switches.h"
+#include "../Include/level_lamp_mask.h"
 #include "IInputReceiver.h"
 
 int psLUA_GCSTEP{128}; // 10;
@@ -527,11 +528,24 @@ public:
     virtual void Info(TInfo& I) { xr_strcpy(I, "fix names, comma separated; 'all' or 'none'"); }
 };
 
+// N9: r5_zero_lamps 1 gives the R5 DX12 lamp loop no rows (Include/level_lamp_mask.h).
+class CCC_R5ZeroLamps : public CCC_Integer
+{
+public:
+    CCC_R5ZeroLamps(LPCSTR N) : CCC_Integer(N, &level_lamp_mask::zeroLamps, 0, 1)
+    {
+        bCanSave = FALSE; // a measurement's setting, not the player's
+    }
+};
+
 void CCC_Register()
 {
     if (r5_diag_gate::process().unlocked)
     {
         CMD1(CCC_R5FixOff, "r5_fix_off");
+        CMD1(CCC_R5ZeroLamps, "r5_zero_lamps");
+        if (r5_diag_gate::has("-r5_zero_lamps"))
+            level_lamp_mask::zeroLamps = 1;
         if (const std::string names = r5_diag_gate::value("-r5_fix_off"); !names.empty())
             CCC_R5FixOff::set(names.c_str());
     }

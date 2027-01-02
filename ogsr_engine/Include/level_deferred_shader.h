@@ -273,6 +273,11 @@ Texture2D<float4> localCookie : register(t13);
 Texture2D<float4> localCookie2 : register(t15);
 Texture2D<float4> gSkyCopy : register(t16);
 ByteAddressBuffer localWords : register(t14);
+#ifdef N7_LAMP_MASK
+// N9 candidate 9: the batch's lamp rows per screen tile and per depth bin (level_lamp_mask.h):
+// [tile edge, tiles across, words per mask, 0], 128 depth bins, then the tiles.
+ByteAddressBuffer lampMask : register(t17);
+#endif
 SamplerState gSmp : register(s0);
 SamplerComparisonState recvCompare : register(s1);
 SamplerComparisonState recvCompareFar : register(s2);
@@ -731,8 +736,32 @@ float4 PSAccum(float4 svPos : SV_Position) : SV_Target0
         acc += sunTerm;
     }
 
+#ifdef N7_LAMP_MASK
+    // A lamp can light the pixel only if its bit is set for the tile and for the depth bin
+    // (eight bins per doubling, taken from the float's bits; 1000 is the bin of 0.25 m).
+    uint3 maskHead = lampMask.Load3(0u);
+    uint maskBin = uint(clamp(int(asuint(depth) >> 20) - 1000, 0, 127));
+    uint2 maskTile = uint2(px) / maskHead.x;
+    uint binAt = 16u + maskBin * maskHead.z * 4u;
+    uint tileAt = 16u + (128u + maskTile.y * maskHead.y + maskTile.x) * maskHead.z * 4u;
+#endif
+#ifdef N7_LAMP_MASK_CHECK
+    bool maskMissed = false;
+#endif
+#if defined(N7_LAMP_MASK) && !defined(N7_LAMP_MASK_CHECK)
+    // Set bits from the lowest one: the lamps that are left keep their order, so the sum is the same.
+    [loop] for (uint word = 0u; word < maskHead.z; ++word)
+    {
+        uint bits = lampMask.Load(tileAt + word * 4u) & lampMask.Load(binAt + word * 4u);
+        [loop] while (bits != 0u)
+        {
+            uint i = word * 32u + firstbitlow(bits);
+            bits &= bits - 1u;
+#else
     for (uint i = 0; i < count; ++i)
     {
+        {
+#endif
         // Raw loads at a loop-varying byte address: truly dynamic
         // (ld_raw), one fetch per field, no per-row select ladder.
         uint base = i * 64u;
@@ -757,8 +786,9 @@ float4 PSAccum(float4 svPos : SV_Position) : SV_Target0
         float rsqr = max(rsqrTrue, 0.1f);
         float att = saturate(1.0f - rsqr * invRange2);
 #ifdef N7_LAMP_EARLY
-        // N9 candidate 9: leave before pow (pow of 0 is 0 and left here anyway).
-        if (att <= 0.0f)
+        // N9 candidate 9: leave before pow (pow of 0 is 0 and left here anyway). Without [branch]
+        // FXC folds this test into the one after pow.
+        [branch] if (att <= 0.0f)
         {
             continue;
         }
@@ -786,6 +816,16 @@ float4 PSAccum(float4 svPos : SV_Position) : SV_Target0
 #ifdef N7_LAMP_EARLY
         // The view vector and its square root only for a lamp that reaches the pixel.
         float3 V = N7SafeNorm(-pref);
+#endif
+#ifdef N7_LAMP_MASK_CHECK
+        // This lamp reaches the pixel, so both masks must hold it.
+        uint checkWord = (i >> 5) < maskHead.z
+            ? lampMask.Load(tileAt + (i >> 5) * 4u) & lampMask.Load(binAt + (i >> 5) * 4u)
+            : 0u;
+        if (((checkWord >> (i & 31u)) & 1u) == 0u)
+        {
+            maskMissed = true;
+        }
 #endif
         float4 ag = albGloss;
         float3 Nl = N;
@@ -865,8 +905,17 @@ float4 PSAccum(float4 svPos : SV_Position) : SV_Target0
             ? lightColor : N7Linearize(lightColor);
         acc += att * gate * lightRgb * shadowLin * cookieLin
             * N7DirectShade(Nl, V, toLight, ag, material, lightSpec, lightColor);
+        }
     }
 
+#ifdef N7_LAMP_MASK_CHECK
+    // A lamp that reaches this pixel was missing from its masks: mark the pixel bright magenta.
+    // Alpha stays 0, PSResolve reads it.
+    if (maskMissed)
+    {
+        return float4(64.0f, 0.0f, 64.0f, 0.0f);
+    }
+#endif
     return float4(acc, 0.0f);
 }
 )"
