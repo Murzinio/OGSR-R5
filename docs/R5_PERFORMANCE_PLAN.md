@@ -32,6 +32,7 @@ By the owner:
 20. Big changes first (owner, 2 January 2027). The first prototype of the team gained about 1 %, which is hard to tell from noise. From now on the main effort goes into changes of the structure that can save at least about 10 % of a frame in one of the test cases. Each starts with a cheap experiment that shows the most it can bring. Savings under about 0.3 ms are collected, built together by workers and measured as one package.
 21. The 10 % is relative to the initial R4 (owner, 2 January 2027): R4 as it was before the first N9 fix, commit `7a614f5c4`. If a later change to shared or game code makes R4 faster too, the goal doesn't move.
 22. The team works in repeated rounds (owner, 2 January 2027): all developers research the whole renderer, then they split the work, build and test it, and start again with research by all. After the first round the team pauses: the owner brings more resources before the second round's research.
+23. DLSS, FSR and the other features R5 DX12 lacks ([list](dx12/N8.md)) are added later, not in N9 (owner, 2 January 2027). The comparison with R4 stays without them, see "Same work" below. New designs only have to leave room: a render size smaller than the output, and further passes.
 
 ## Goal
 
