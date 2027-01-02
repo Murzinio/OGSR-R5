@@ -35,7 +35,7 @@ namespace level_lamp_mask
 {
 // Console r5_zero_lamps and -r5_zero_lamps, both only with -r5_diag: the lamp loop gets no rows.
 // Uploads, shadow draws, cones and the sun stay, so the GPU time saved is the upper limit of culling
-// lamps from the loop. The renderer reads it once per view.
+// lamps from the loop. The main thread copies it into the view it finishes (level_view::View).
 inline int zeroLamps = 0;
 
 inline constexpr std::uint32_t kTileEdge = 32;
@@ -359,5 +359,33 @@ inline bool test(const std::uint32_t* block, std::uint32_t x, std::uint32_t y, f
     const std::size_t bin = static_cast<std::size_t>(depthBin(depth)) * words + word;
     const std::size_t tile = (kDepthBins + static_cast<std::size_t>(y / edge) * across + x / edge) * words + word;
     return ((block[kHeaderWords + bin] & block[kHeaderWords + tile]) >> (row % 32u)) & 1u;
+}
+
+// Positive control of the checking mode: clears, in every depth bin, the bit of the row that the
+// most tiles of the block hold, so every pixel it reaches misses it. Returns the row, or -1 when no
+// tile holds any.
+inline int clearBusiestRow(std::uint32_t* block, std::uint32_t screenHeight) noexcept
+{
+    const std::uint32_t edge = block[0], across = block[1], words = block[2];
+    const std::size_t tiles = static_cast<std::size_t>(across) * ((screenHeight + edge - 1) / edge);
+    std::uint32_t* const bins = block + kHeaderWords;
+    const std::uint32_t* const masks = bins + static_cast<std::size_t>(kDepthBins) * words;
+    std::size_t most = 0;
+    int row = -1;
+    for (std::uint32_t r = 0; r < words * 32u; ++r)
+    {
+        std::size_t held = 0;
+        for (std::size_t t = 0; t < tiles; ++t)
+            held += (masks[t * words + r / 32u] >> (r % 32u)) & 1u;
+        if (held > most)
+        {
+            most = held;
+            row = static_cast<int>(r);
+        }
+    }
+    if (row >= 0)
+        for (std::uint32_t b = 0; b < kDepthBins; ++b)
+            bins[static_cast<std::size_t>(b) * words + row / 32] &= ~(1u << (row % 32));
+    return row;
 }
 } // namespace level_lamp_mask

@@ -283,7 +283,8 @@ public:
         const TransparentCache* transparentCache = nullptr,
         ID3D12Resource* localDepth = nullptr,
         bool pointRaw = false, bool heightFog = false,
-        bool skyBlend = false, const LocalBatchDraw* batchDraw = nullptr) noexcept
+        bool skyBlend = false, const LocalBatchDraw* batchDraw = nullptr,
+        bool zeroLamps = false /* the view's, taken at collection */) noexcept
     {
         try
         {
@@ -639,21 +640,17 @@ public:
             HRESULT hr = ensureUpload(device, upload);
             if (FAILED(hr))
                 return hr;
-            // N9 candidate 9: one choice of each for all lamp batches of this view.
-            bool masks = !r5_fix_switches::off(r5_fix_switches::Fix::lamp_masks);
-            const bool zeroLamps = level_lamp_mask::zeroLamps != 0;
             hr = fillUpload(
                 stream, width, height, fogNear, fogFar, direct, receiver,
                 upload, localStream, pointRaw, heightFog, skyBlend, zeroLamps);
             if (FAILED(hr))
                 return hr;
-            if (masks)
-            {
-                hr = fillMasks(stream, width, height, upload, localStream, zeroLamps);
-                if (FAILED(hr))
-                    return hr;
-                masks = hr == S_OK; // S_FALSE: this view cannot be masked, every lamp is looped over
-            }
+            // N9 candidate 9: one choice for all lamp batches of this view. Without masks the view is
+            // drawn with the loop over every row; they never refuse the pass.
+            const bool masksOff = r5_fix_switches::off(r5_fix_switches::Fix::lamp_masks);
+            const bool masks = !masksOff && fillMasks(device, stream, width, height, upload, localStream, zeroLamps);
+            if (!masks && maskCheckOn())
+                logUnchecked(masksOff);
 
             // Fresh environment TextureCube SRVs on every record. The
             // resources stay non-owned (WeatherPass::Upload lifetime)
@@ -771,8 +768,9 @@ public:
                 upload.lights_->GetGPUVirtualAddress());
             list->SetGraphicsRootShaderResourceView(4,
                 upload.lights_->GetGPUVirtualAddress() + kLightsBytes);
-            list->SetGraphicsRootShaderResourceView(5,
-                upload.masks_->GetGPUVirtualAddress() + upload.maskOffset_[0]);
+            if (masks) // the loop over every row does not read root 5
+                list->SetGraphicsRootShaderResourceView(5,
+                    upload.masks_->GetGPUVirtualAddress() + upload.maskOffset_[0]);
             list->SetGraphicsRootDescriptorTable(2, targets.srv(0));
             list->OMSetRenderTargets(1, &accumRtv, FALSE, nullptr);
             list->DrawInstanced(3, 1, 0, 0);
@@ -830,8 +828,9 @@ public:
                     upload.lights_->GetGPUVirtualAddress() + batches.first(k) * sizeof(level_lighting::Light));
                 list->SetGraphicsRootShaderResourceView(4,
                     upload.lights_->GetGPUVirtualAddress() + kLightsBytes + k * kLocalBlockStride);
-                list->SetGraphicsRootShaderResourceView(5,
-                    upload.masks_->GetGPUVirtualAddress() + upload.maskOffset_[k]);
+                if (masks)
+                    list->SetGraphicsRootShaderResourceView(5,
+                        upload.masks_->GetGPUVirtualAddress() + upload.maskOffset_[k]);
                 list->SetGraphicsRootDescriptorTable(2, targets.srv(0));
                 list->OMSetRenderTargets(1, &accumRtv, FALSE, nullptr);
                 list->DrawInstanced(3, 1, 0, 0);
@@ -1711,32 +1710,69 @@ private:
         return S_OK;
     }
 
-    // N9 candidate 9 (Claude Sonnet 5.6): the variants of the lamp loop. The fix switch lamp_masks
-    // picks between the two pipelines per view. Both switches below are read once, when the shaders
-    // are compiled, and need -r5_diag. -r5_lamp_early_off compiles both loops without the early
-    // range test. -r5_lamp_mask_check makes the masked loop run over every lamp and mark a pixel
-    // whose masks miss a lamp that reaches it.
-    static std::string lampDefines()
+    // N9 candidate 9 (Claude Sonnet 5.6): the two lamp loops. The fix switch lamp_masks picks one
+    // per view; off is the loop as it was before N9. The switches below are fixed at start and need
+    // -r5_diag. -r5_lamp_early_off compiles the masked loop without the early range test.
+    // -r5_lamp_mask_check makes it run over every lamp and mark a pixel whose masks miss a lamp that
+    // reaches it. -r5_lamp_mask_clear, with the check, clears one lamp's bits, which it must find.
+    static bool maskCheckOn()
     {
-        return r5_diag_gate::has("-r5_lamp_early_off") ? "" : "#define N7_LAMP_EARLY 1\n";
+        static const bool on = r5_diag_gate::has("-r5_lamp_mask_check");
+        return on;
     }
-    static std::string maskDefines()
+    static std::string maskedDefines()
     {
-        std::string out = "#define N7_LAMP_MASK 1\n";
-        if (r5_diag_gate::has("-r5_lamp_mask_check"))
+        std::string out = r5_diag_gate::has("-r5_lamp_early_off") ? "" : "#define N7_LAMP_EARLY 1\n";
+        out += "#define N7_LAMP_MASK 1\n";
+        if (maskCheckOn())
             out += "#define N7_LAMP_MASK_CHECK 1\n";
         return out;
     }
 
+    // The checking mode says which views it did not check: the first, then every 600th.
+    void logUnchecked(bool switchedOff)
+    {
+        if (uncheckedViews_++ % 600 != 0)
+            return;
+        char text[160];
+        _snprintf_s(text, sizeof(text), _TRUNCATE, "R5LAMPMASK unchecked views=%u reason=%s", uncheckedViews_,
+            switchedOff ? "lamp_masks is off" : "no masks for this view");
+        r5_timing::log(text);
+    }
+
+    // The mask buffer is made on first use and is optional: without it the view has no masks.
+    static bool ensureMasks(ID3D12Device* device, Upload& upload) noexcept
+    {
+        if (upload.masks_)
+            return true;
+        D3D12_HEAP_PROPERTIES heap{};
+        heap.Type = D3D12_HEAP_TYPE_UPLOAD;
+        D3D12_RESOURCE_DESC desc{};
+        desc.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
+        desc.Width = kMaskBytes;
+        desc.Height = 1;
+        desc.DepthOrArraySize = 1;
+        desc.MipLevels = 1;
+        desc.SampleDesc.Count = 1;
+        desc.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
+        return SUCCEEDED(device->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &desc,
+                   D3D12_RESOURCE_STATE_GENERIC_READ, nullptr, IID_PPV_ARGS(&upload.masks_))) &&
+            upload.masks_;
+    }
+
     // One mask block per lamp batch, over the same rows as the batch's constants. The masks go to
-    // their own upload buffer; the CPU time is logged every 600 records under -r5_diag.
-    HRESULT fillMasks(const level_lighting::Stream& stream, UINT width, UINT height, Upload& upload,
-        const level_local::Stream* local, bool zeroLamps)
+    // their own upload buffer; the CPU time is logged every 600 records under -r5_diag. False when
+    // there is no memory or no room for them.
+    bool fillMasks(ID3D12Device* device, const level_lighting::Stream& stream, UINT width, UINT height,
+        Upload& upload, const level_local::Stream* local, bool zeroLamps) noexcept
+    try
     {
         level_local::Batches batches;
         batches.count = 1;
         if (local != nullptr && local->active && !level_local::planBatches(local->volumes, batches))
-            return E_INVALIDARG;
+            return false;
+        if (!ensureMasks(device, upload))
+            return false;
         const auto start = std::chrono::steady_clock::now();
         const auto total = static_cast<std::uint32_t>(stream.lights.size());
         const level_lamp_mask::Screen screen{ stream.view, stream.projection, width, height };
@@ -1753,13 +1789,24 @@ private:
             upload.maskOffset_[k] = static_cast<UINT64>(upload.maskWords_.size()) * 4;
             const std::size_t room = capacity - upload.maskWords_.size() - (batches.count - 1 - k) * smallest;
             if (!upload.maskBuilder_.append(upload.maskWords_, stream.lights.data() + first, rows, screen, room))
-                return S_FALSE;
+                return false;
+        }
+        static const bool clearOne = maskCheckOn() && r5_diag_gate::has("-r5_lamp_mask_clear");
+        if (clearOne) // the positive control of the check, in the first batch
+        {
+            const int row = level_lamp_mask::clearBusiestRow(upload.maskWords_.data(), height);
+            if (clearedViews_++ % 600 == 0)
+            {
+                char text[120];
+                _snprintf_s(text, sizeof(text), _TRUNCATE,
+                    "R5LAMPMASK control view=%u cleared_row=%d of batch 0", clearedViews_, row);
+                r5_timing::log(text);
+            }
         }
         void* cpu = nullptr;
         const D3D12_RANGE readNone{ 0, 0 };
-        const HRESULT hr = upload.masks_->Map(0, &readNone, &cpu);
-        if (FAILED(hr) || cpu == nullptr)
-            return FAILED(hr) ? hr : E_FAIL;
+        if (FAILED(upload.masks_->Map(0, &readNone, &cpu)) || cpu == nullptr)
+            return false;
         const std::size_t bytes = upload.maskWords_.size() * 4;
         std::memcpy(cpu, upload.maskWords_.data(), bytes);
         const D3D12_RANGE wrote{ 0, static_cast<SIZE_T>(bytes) };
@@ -1767,7 +1814,11 @@ private:
         if (r5_diag_gate::process().unlocked)
             logMasks(upload, height, total, batches.count,
                 std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count());
-        return S_OK;
+        return true;
+    }
+    catch (...)
+    {
+        return false;
     }
 
     // Build and upload time, and how many rows a tile keeps (first batch, before the depth bins).
@@ -1809,12 +1860,12 @@ private:
         {
             // Self-lit term is native-only: hybrid keeps its M1 output.
             const std::string defines =
-                std::string(r5_audit::nativeOnlyRequested() ? "#define N7_SELF_LIT 1\n" : "") +
-                lampDefines();
+                r5_audit::nativeOnlyRequested() ? "#define N7_SELF_LIT 1\n" : "";
             const std::string body = std::string(level_gbuffer::source) + "\n" + level_deferred::source;
-            // Only PSAccum differs: every lamp row (loop) or the set bits of the masks (masked).
+            // Only PSAccum differs: every lamp row as before N9 (loop), or the set bits of the masks
+            // with the early range test (masked).
             const std::string loop = defines + body;
-            const std::string masked = defines + maskDefines() + body;
+            const std::string masked = defines + maskedDefines() + body;
             constexpr UINT flags = D3DCOMPILE_ENABLE_STRICTNESS |
                 D3DCOMPILE_OPTIMIZATION_LEVEL3;
             // Names a shader entry, its target profile and the destination bytecode pointer.
@@ -2292,7 +2343,7 @@ private:
         try
         {
             if (upload.device_ == device && upload.constants_ &&
-                upload.lights_ && upload.masks_)
+                upload.lights_)
             {
                 return S_OK;
             }
@@ -2328,17 +2379,6 @@ private:
             if (FAILED(hr) || !upload.lights_)
             {
                 upload.constants_.Reset();
-                return FAILED(hr) ? hr : E_FAIL;
-            }
-            desc.Width = kMaskBytes;
-            hr = device->CreateCommittedResource(&heap,
-                D3D12_HEAP_FLAG_NONE, &desc,
-                D3D12_RESOURCE_STATE_GENERIC_READ, nullptr,
-                IID_PPV_ARGS(&upload.masks_));
-            if (FAILED(hr) || !upload.masks_)
-            {
-                upload.constants_.Reset();
-                upload.lights_.Reset();
                 return FAILED(hr) ? hr : E_FAIL;
             }
             upload.device_ = device;
@@ -2852,6 +2892,8 @@ private:
     }
 
     std::uint32_t maskRecords_ = 0;
+    std::uint32_t uncheckedViews_ = 0;
+    std::uint32_t clearedViews_ = 0;
     double maskMs_ = 0.0;
     double maskMsMax_ = 0.0;
     Microsoft::WRL::ComPtr<ID3DBlob> vs_;

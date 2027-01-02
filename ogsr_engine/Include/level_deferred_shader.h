@@ -909,11 +909,11 @@ float4 PSAccum(float4 svPos : SV_Position) : SV_Target0
     }
 
 #ifdef N7_LAMP_MASK_CHECK
-    // A lamp that reaches this pixel was missing from its masks: mark the pixel bright magenta.
-    // Alpha stays 0, PSResolve reads it.
+    // A lamp that reaches this pixel was missing from its masks: mark the pixel magenta, far above
+    // any lamp sum so the raw light plane shows it. Alpha stays 0, PSResolve reads it.
     if (maskMissed)
     {
-        return float4(64.0f, 0.0f, 64.0f, 0.0f);
+        return float4(4096.0f, 0.0f, 4096.0f, 0.0f);
     }
 #endif
     return float4(acc, 0.0f);

@@ -7472,7 +7472,7 @@ private:
             forwardView, waterPipeline, waterSky0, waterSky1,
             emissivePass, emissiveTarget, emissiveIssued, emissiveMeshes,
             transparentPass, transparentTarget, transparentCache,
-            localDepth, pointRaw, heightFog, skyBlend, &batchDraw);
+            localDepth, pointRaw, heightFog, skyBlend, &batchDraw, view.zeroLamps);
         if (FAILED(hr))
             return hr;
         // Restore the G-buffer heaps/root plus viewport/topology for the

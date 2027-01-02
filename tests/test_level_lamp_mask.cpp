@@ -400,6 +400,30 @@ TEST(LampMask, MoreLampsThanBitsInAWord)
     CHECK(checkLamps(camera, lights, block, 6) > 0);
 }
 
+// The positive control of the in-game check: one lamp's bits cleared, and exactly that lamp is missed.
+TEST(LampMask, AClearedLampIsFound)
+{
+    const Camera camera;
+    const std::vector<Light> lights{lamp(Kind::Point, {-6, 0, 12}, 2.0f), lamp(Kind::Point, {1, 0, 10}, 5.0f),
+        lamp(Kind::Point, {7, 0, 14}, 2.0f)};
+    auto block = build(camera, lights);
+    const int row = masks::clearBusiestRow(block.data(), camera.height);
+    CHECK_EQ(row, 1);
+    const masks::Axes axes(camera.view);
+    std::uint32_t missed[3]{};
+    for (std::uint32_t y = 0; y < camera.height; y += 16)
+        for (std::uint32_t x = 0; x < camera.width; x += 16)
+            for (float depth = 8.0f; depth < 18.0f; depth += 0.5f)
+                for (std::uint32_t i = 0; i < 3; ++i)
+                    if (reaches(axes, lights[i], camera.position(x, y, depth), {0, 0, -1}))
+                        missed[i] += masks::test(block.data(), x, y, depth, i) ? 0u : 1u;
+    CHECK_EQ(missed[0], 0u);
+    CHECK(missed[1] > 0u);
+    CHECK_EQ(missed[2], 0u);
+    auto none = build(camera, {lamp(Kind::Point, {0, 0, -10}, 2.0f)});
+    CHECK_EQ(masks::clearBusiestRow(none.data(), camera.height), -1);
+}
+
 TEST(LampMask, LargerTilesWhenTheRoomIsSmall)
 {
     const Camera camera;
