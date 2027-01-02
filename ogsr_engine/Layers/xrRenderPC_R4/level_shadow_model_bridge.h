@@ -381,11 +381,13 @@ inline bool buildGeometryDraw(const Item& item, const Fmatrix& objectMatrix, con
             return reject(vsn, psn, "bone_out_of_range");
         if (level_backend::vulkan())
             parent->ReferenceDrawn("vk_shadow");
-        worldF.mul_43(objectMatrix, parent->LL_GetTransform_R(static_cast<u16>(bone)));
+        // Read once: the world matrix and the key of a kept record come from the same values.
+        const Fmatrix boneMatrix = parent->LL_GetTransform_R(static_cast<u16>(bone));
+        worldF.mul_43(objectMatrix, boneMatrix);
         if (pose)
         {
             pose->bone = static_cast<u16>(bone);
-            std::memcpy(pose->rigid, &parent->LL_GetTransform_R(static_cast<u16>(bone)), sizeof(pose->rigid));
+            std::memcpy(pose->rigid, &boneMatrix, sizeof(pose->rigid));
         }
     }
     else
@@ -723,7 +725,7 @@ inline bool consider(SPass* pass, const R_dsgraph::_MatrixItem& item, float lod,
     bool omitted = false;
     level_caster_once::Pose pose;
     if (!buildGeometryDraw(item, item.Matrix, cascade, ordinal, lod, object, vsn, psn,
-            suffix, reject, drawn, &omitted, &pose))
+            suffix, reject, drawn, &omitted, cache ? &pose : nullptr))
         return omitted;
     if (cutout)
     {
