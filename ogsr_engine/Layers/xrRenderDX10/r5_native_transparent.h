@@ -620,7 +620,7 @@ private:
                     return R5_UNEXPECTED;
                 }
                 const std::vector<level_skin::Bone>& bones =
-                    d.model.palette;
+                    d.model.palette.vector();
                 static_assert(sizeof(level_skin::Bone) == 48,
                     "transparent palette bones must be 48 bytes");
                 if (bones.size() > TransparentPipeline::kPaletteBones)

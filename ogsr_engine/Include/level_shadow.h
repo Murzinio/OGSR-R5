@@ -83,6 +83,7 @@
 
 #include "level_catalog.h"
 #include "level_shadow_model.h"
+#include "r5_fix_switches.h"
 #include "level_shadow_sizes.h"
 
 namespace level_shadow {
@@ -577,6 +578,13 @@ inline bool validWind(const Wind& w, uint32_t imageCount) noexcept {
     return true;
 }
 
+// Whether the walks over a stream read a bone block that several draws share only once. Not under the Vulkan
+// rules, and not with caster_once or list_checks off.
+inline bool sharedPaletteChecks() noexcept {
+    return !level_rules::vulkan() && !r5_fix_switches::off(r5_fix_switches::Fix::caster_once) &&
+        !r5_fix_switches::off(r5_fix_switches::Fix::list_checks);
+}
+
 // Draw-graph check shared by the sun cascade validator below and by
 // independent local-light graphs: every per-cascade rule from after the
 // orthographic validTransform fit through the model ordinal/validateDraw
@@ -585,7 +593,7 @@ inline bool validWind(const Wind& w, uint32_t imageCount) noexcept {
 // the orthographic projection: only cat.ready and a finite (not
 // necessarily orthographic) transform are required.
 inline bool validateDraws(const Cascade& c, const level_catalog::Catalog& cat, uint32_t imageCount,
-                          bool inspectModels) noexcept {
+                          bool inspectModels, level_shadow_model::ProvenPalettes* proven = nullptr) noexcept {
     if (!cat.ready)
         return false;
     for (float w : c.transform) {
@@ -675,7 +683,7 @@ inline bool validateDraws(const Cascade& c, const level_catalog::Catalog& cat, u
         if (static_cast<int64_t>(md.ordinal) <= prevModel)
             return false;
         prevModel = static_cast<int64_t>(md.ordinal);
-        if (!level_shadow_model::validateDraw(md, c.transform, inspectModels))
+        if (!level_shadow_model::validateDraw(md, c.transform, inspectModels, inspectModels ? nullptr : proven))
             return false;
     }
     if (c.dynamic != 0 && static_cast<uint64_t>(prevModel) != modelTotal - 1)
@@ -722,6 +730,8 @@ inline bool validateStream(const Stream& s, const level_catalog::Catalog& cat, u
     }
     if (s.generation == 0 || !cat.ready || !validWind(s.wind, imageCount))
         return false;
+    level_shadow_model::ProvenPalettes proven; // one bone block is drawn into several cascades
+    level_shadow_model::ProvenPalettes* const once = sharedPaletteChecks() ? &proven : nullptr;
     for (uint32_t ci = 0; ci < 3u; ++ci) {
         const Cascade& c = s.cascades[ci];
         if (!detail::validTransform(c.transform, kCascadeSpans[ci]))
@@ -732,7 +742,7 @@ inline bool validateStream(const Stream& s, const level_catalog::Catalog& cat, u
         // A branch crown samples the waves image.
         if (branchWithoutWind(c, s.wind))
             return false;
-        if (checkDraws && !validateDraws(c, cat, imageCount, inspectModels))
+        if (checkDraws && !validateDraws(c, cat, imageCount, inspectModels, once))
             return false;
     }
     return true;

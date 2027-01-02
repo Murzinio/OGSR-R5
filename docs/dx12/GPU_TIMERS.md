@@ -62,6 +62,7 @@ All times are in milliseconds. A frame has a `main` row, and a `pip` row when a 
 | `shadow_faces` | Lamp shadow faces drawn (up to six for a point lamp) |
 | `shadow_batches` | Batches of those faces |
 | `lamp_faces_empty` | Lamp faces of the view without a single caster. The light pass never reads their maps |
+| `caster_made`, `caster_reused` | Model records of the lamp faces and sun cascades of the view: built, and taken from an earlier face or cascade of the same frame (fix switch `caster_once`, see [Shadow caster records](#shadow-caster-records)). The rain map is not counted |
 | `d3d12_creations`, `d3d12_releases` | D3D12 objects (resources, heaps, descriptor heaps, pipeline states, root signatures, query heaps, fences, command allocators) created and destroyed in play (main row, whole device). Root signatures are not counted when destroyed |
 | `upload_bytes` | Bytes the view took from the frame's upload arena (constants, instance rows, dynamic vertices). First-use geometry and texture uploads are not in it |
 | `frame_upload_bytes` | The same for the whole recording, post chain included (main row) |
@@ -111,6 +112,16 @@ The new parts of `r_commit` are `r5_timing` spans, so a slow frame's `R5FRAME sl
 ### UI work per frame
 
 Two repairs from N9 are on by default; the fix switch `ui` (see Fix switches) turns both off. Off brings back a committed upload buffer for the UI vertices, created and destroyed every frame, instead of a slice of the frame's upload arena, and a second validation of the UI frame and two digests of it after each present, which only sampled frames and diagnostic frame rows need. Author of this section: Claude Sonnet 5.6 (claude-sonnet-5-6).
+
+## Shadow caster records
+
+Added by Claude Sonnet 5.6 (claude-sonnet-5-6), 2 January 2027. One fix switch, for R5 DX12; R5 Vulkan keeps the earlier path.
+
+| Fix switch | What it turns off | Columns that change |
+|---|---|---|
+| `caster_once` | A moving caster (rigid or skinned model part) is recorded for the first lamp face or sun cascade that holds it. The later ones take that record, with its bone palette, and add only their ordinal and their map's transform. A record is taken again only while the visual, the material pass, the level of detail, the object matrix, the object id, the alpha threshold and every bone value it copied are unchanged. The checks of the lamp and sun streams read a bone palette that several draws share once | `cpu_lamp_collect_ms`, `cpu_r_sun_consume_ms`, `cpu_r_local_lights_ms`, `cpu_r_commit_ms` |
+
+With `-r5_diag`, `-r5_caster_compare` or console `r5_caster_compare 1` also builds every taken record the old way, from the same item and bones, and compares all its fields. `R5CASTERCMP` rows give the counts, and the first 20 differences get a row each. `r5_caster_compare 2` first alters the copy that is compared, so every comparison must report a difference.
 
 ## GPU passes
 

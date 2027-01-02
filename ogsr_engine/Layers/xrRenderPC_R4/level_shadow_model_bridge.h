@@ -52,6 +52,7 @@
 // Author: Muse Spark 1.3 (Meta, T3 Code)
 
 #include "level_recover_bridge.h"
+#include "../../Include/level_caster_once.h"
 #include "../../Include/level_gloss.h"
 #include "../../Include/level_backend.h"
 #include "../../Include/level_checked.h"
@@ -143,6 +144,7 @@ struct State
 {
     std::unordered_map<GeometryKey, GeometryEntry, GeometryKeyHash> geometry;
     uint64_t geometryBytes = 0;
+    level_caster_once::Cache casters; // this view's records of this frame
 };
 
 // The process-wide shadow mesh cache.
@@ -161,6 +163,17 @@ inline void clearCaches()
     State& s = state();
     s.geometry.clear();
     s.geometryBytes = 0;
+    s.casters.clear();
+}
+
+// The records of this view's frame, or null: caster_once off, or Vulkan, which keeps the old path.
+inline level_caster_once::Cache* casterCache(uint32_t frame, bool pip)
+{
+    if (level_backend::vulkan() || r5_fix_switches::off(r5_fix_switches::Fix::caster_once))
+        return nullptr;
+    level_caster_once::Cache& cache = state().casters;
+    cache.begin(frame, pip);
+    return &cache;
 }
 
 namespace detail
@@ -230,6 +243,18 @@ inline bool splitModelVs(const char* vsn, bool& cutout, uint32_t& suffix) noexce
     return true;
 }
 
+// Whether the bones a record was made from still hold its values.
+inline bool samePose(const level_caster_once::Cache::Entry& entry)
+{
+    CKinematics* skeleton = static_cast<CKinematics*>(entry.pose.skeleton);
+    static_assert(sizeof(entry.pose.rigid) == sizeof(Fmatrix), "a bone matrix is 16 floats");
+    if (entry.record.mesh->influences == 0u)
+        return std::memcmp(&skeleton->LL_GetTransform_R(entry.pose.bone), entry.pose.rigid, sizeof(Fmatrix)) == 0;
+    return level_caster_once::samePalette(entry.record.palette, [skeleton](std::size_t bone, float(&rows)[12]) {
+        level_skin_bridge::boneRows(skeleton->LL_GetTransform_R(static_cast<u16>(bone)), rows);
+    });
+}
+
 } // namespace detail
 
 // Geometry-only half of consider(): everything from the visual type check
@@ -243,10 +268,12 @@ inline bool splitModelVs(const char* vsn, bool& cutout, uint32_t& suffix) noexce
 // _MatrixItem and _MatrixItemS (same leading fields, no inheritance) bind;
 // objectMatrix is the actual world transform (item.Matrix on both callers)
 // and cascade the cull/view-projection matrix the WVP is built against.
+// pose, when given, receives where the bones of the record were read.
 template <typename Item, typename Reject>
 inline bool buildGeometryDraw(const Item& item, const Fmatrix& objectMatrix, const Fmatrix& cascade,
     uint32_t ordinal, float lod, uint32_t object, const char* vsn, const char* psn,
-    uint32_t expectedSuffix, Reject&& reject, level_shadow_model::Draw& out, bool* omitted = nullptr)
+    uint32_t expectedSuffix, Reject&& reject, level_shadow_model::Draw& out, bool* omitted = nullptr,
+    level_caster_once::Pose* pose = nullptr)
 {
     const uint32_t type = item.pVisual->Type;
     if (type != static_cast<uint32_t>(MT_SKELETON_GEOMDEF_PM) &&
@@ -355,6 +382,11 @@ inline bool buildGeometryDraw(const Item& item, const Fmatrix& objectMatrix, con
         if (level_backend::vulkan())
             parent->ReferenceDrawn("vk_shadow");
         worldF.mul_43(objectMatrix, parent->LL_GetTransform_R(static_cast<u16>(bone)));
+        if (pose)
+        {
+            pose->bone = static_cast<u16>(bone);
+            std::memcpy(pose->rigid, &parent->LL_GetTransform_R(static_cast<u16>(bone)), sizeof(pose->rigid));
+        }
     }
     else
     {
@@ -536,6 +568,8 @@ inline bool buildGeometryDraw(const Item& item, const Fmatrix& objectMatrix, con
             return reject(vsn, psn, "palette_not_finite");
     }
 
+    if (pose)
+        pose->skeleton = parent;
     level_shadow_model::Draw& drawn = out;
     drawn.ordinal = ordinal;
     drawn.type = type;
@@ -570,9 +604,12 @@ inline bool buildGeometryDraw(const Item& item, const Fmatrix& objectMatrix, con
 // cascade's Fmatrix cull_xform. Appends one draw and consumes one ordinal on
 // success; logs one bounded LEVELSUNREJECT row and changes nothing on
 // failure. The caller releases the sun and poisons the view.
+// cache (caster_once): a caster this frame already recorded from the same pass, level of detail, object and
+// bones keeps that record; only the ordinal and the map transform are this map's. *reused then.
 inline bool consider(SPass* pass, const R_dsgraph::_MatrixItem& item, float lod, uint32_t object,
     const Fmatrix& cascade, uint32_t dev, uint32_t play, bool pip,
-    level_shadow::Cascade& kc, uint32_t& ordinal, const char** why = nullptr)
+    level_shadow::Cascade& kc, uint32_t& ordinal, const char** why = nullptr,
+    level_caster_once::Cache* cache = nullptr, bool* reused = nullptr)
 {
     auto reject = [&](const char* vsn, const char* psn, const char* reason) {
         if (why)
@@ -588,6 +625,66 @@ inline bool consider(SPass* pass, const R_dsgraph::_MatrixItem& item, float lod,
         return reject(nullptr, nullptr, "null_pass");
     if (item.pVisual == nullptr)
         return reject(nullptr, nullptr, "null_visual");
+    // Cascade submission cap before the push: ordinals are dense from zero
+    // across statics, trees and models, so the next ordinal must stay below
+    // the portable per-cascade limit.
+    const auto push = [&](level_shadow_model::Draw& drawn) {
+        level_peaks::note(level_peaks::List::shadow_ordinal, ordinal + 1, level_shadow::kMaxDrawsPerCascade);
+        if (ordinal >= level_shadow::kMaxDrawsPerCascade)
+            return reject(detail::vsName(pass), detail::psName(pass), "draw_limit");
+        kc.models.push_back(std::move(drawn));
+        ++ordinal;
+        return true;
+    };
+
+    const level_caster_once::Key key{item.pVisual, pass};
+    level_caster_once::Source source;
+    if (cache)
+    {
+        source.lod = lod;
+        source.object = object;
+        source.alphaRef = level_gloss::alphaRef(ps_r_alphatest_threshold);
+        static_assert(sizeof(source.objectWorld) == sizeof(item.Matrix), "an object matrix is 16 floats");
+        std::memcpy(source.objectWorld, &item.Matrix, sizeof(source.objectWorld));
+        if (const auto* kept = cache->find(key, source, detail::samePose))
+        {
+            level_shadow_model::Draw drawn = kept->record;
+            drawn.ordinal = ordinal;
+            Fmatrix world, wvp;
+            std::memcpy(&world, drawn.world, sizeof(world));
+            wvp.mul(cascade, world);
+            std::memcpy(drawn.wvp, &wvp, sizeof(drawn.wvp));
+            // The window check of a new record, asked for this one too.
+            if (!level_shadow_model::windowBelow(drawn.mesh, drawn.first, drawn.count, drawn.vertices, level_checked::once()))
+                return reject(detail::vsName(pass), detail::psName(pass), "index_window");
+            if (level_caster_once::compare != 0)
+            {
+                // The old path into a list of its own: it reads the same item and bones and calls no game code.
+                level_shadow::Cascade fresh;
+                uint32_t at = ordinal;
+                const char* refused = nullptr;
+                const bool built = consider(pass, item, lod, object, cascade, dev, play, pip, fresh, at, &refused) &&
+                    !fresh.models.empty();
+                level_shadow_model::Draw checked = drawn;
+                if (level_caster_once::compare == 2)
+                {
+                    if (!checked.palette.empty())
+                        checked.palette.own()[0].rows[3] += 1.f;
+                    else
+                        checked.world[12] += 1.f;
+                }
+                const char* difference = built ? level_caster_once::difference(fresh.models.back(), checked) :
+                    refused ? refused : "not_drawn";
+                if (level_caster_once::tally().add(difference))
+                    Msg("R5CASTERCMP frame=%u difference=%s object=%u model=%s", dev, difference, object,
+                        item.pVisual->getDebugName().c_str());
+            }
+            if (reused)
+                *reused = true;
+            return push(drawn);
+        }
+    }
+
     const char* vsn = detail::vsName(pass);
     const char* psn = detail::psName(pass);
     // Real hull/domain stages never belong to a depth pair.
@@ -624,8 +721,9 @@ inline bool consider(SPass* pass, const R_dsgraph::_MatrixItem& item, float lod,
 
     level_shadow_model::Draw drawn{};
     bool omitted = false;
+    level_caster_once::Pose pose;
     if (!buildGeometryDraw(item, item.Matrix, cascade, ordinal, lod, object, vsn, psn,
-            suffix, reject, drawn, &omitted))
+            suffix, reject, drawn, &omitted, &pose))
         return omitted;
     if (cutout)
     {
@@ -661,15 +759,9 @@ inline bool consider(SPass* pass, const R_dsgraph::_MatrixItem& item, float lod,
         if (!std::isfinite(drawn.alphaRef) || drawn.alphaRef < 0.f || drawn.alphaRef > 1.f)
             return reject(vsn, psn, "alphatest_range");
     }
-    // Cascade submission cap before the push: ordinals are dense from zero
-    // across statics, trees and models, so the next ordinal must stay below
-    // the portable per-cascade limit.
-    level_peaks::note(level_peaks::List::shadow_ordinal, ordinal + 1, level_shadow::kMaxDrawsPerCascade);
-    if (ordinal >= level_shadow::kMaxDrawsPerCascade)
-        return reject(vsn, psn, "draw_limit");
-    kc.models.push_back(std::move(drawn));
-    ++ordinal;
-    return true;
+    if (cache)
+        cache->put(key, source, pose, drawn);
+    return push(drawn);
 }
 
 } // namespace level_shadow_model_bridge

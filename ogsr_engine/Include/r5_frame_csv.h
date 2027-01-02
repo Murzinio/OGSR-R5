@@ -59,7 +59,9 @@ namespace r5_csv
     X(lamp_checked) /* -r5_lamp_mask_check: 1 for a view that was counted */ \
     X(lamp_missed_hits) \
     X(d3d12_creations) \
-    X(d3d12_releases)
+    X(d3d12_releases) \
+    X(caster_made)   /* lamp and sun model records built this frame */ \
+    X(caster_reused) /* ... and taken from an earlier face or cascade (caster_once) */
 
 // The engine's phase spans of the whole frame, in milliseconds.
 #define R5_CSV_PHASES(X) \

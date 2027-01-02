@@ -665,6 +665,8 @@ inline bool validate(const Stream& s, const level_lighting::Stream& lights,
                 return fail("cookie2_mask_first_spot", i);
         }
     }
+    level_shadow_model::ProvenPalettes proven; // one bone block is drawn into several faces
+    level_shadow_model::ProvenPalettes* const once = level_shadow::sharedPaletteChecks() ? &proven : nullptr;
     uint64_t total = 0;
     for (size_t i = 0; i < prefix; ++i) {
         const Volume& v = s.volumes[i];
@@ -692,7 +694,7 @@ inline bool validate(const Stream& s, const level_lighting::Stream& lights,
             return fail("shadow_relation", i);
         if (!detail::checkForward(lights.view, v.lmap, v.graph.transform, lmapAdjust))
             return fail("lmap_relation", i);
-        if (checkDraws && !level_shadow::validateDraws(v.graph, cat, imageCount, inspect))
+        if (checkDraws && !level_shadow::validateDraws(v.graph, cat, imageCount, inspect, once))
             return fail("draws_invalid", i);
         // The draw cap is per batch.
         for (uint32_t k = 1; k < batches.count; ++k)

@@ -231,7 +231,7 @@ private:
             }
             if (g.mesh->influences != 0u)
             {
-                hr = uploadPalette(arena, g.palette, p.palette);
+                hr = uploadPalette(arena, g.palette.vector(), p.palette);
                 if (FAILED(hr))
                     return hr;
             }
