@@ -31,9 +31,11 @@
 //
 // The hash, the finite vertex rule and the index scans of a mesh run once per
 // published mesh object (level_mesh_check.h); every other rule runs for every
-// draw on every call. Vulkan and -level_live_full_mesh_check check everything
-// on every call. The global state is that check cache and the count of mesh
-// bytes hashed, read by the frame CSV.
+// draw on every call. Vulkan, the R4 control and the mesh_reuse switch off
+// check every draw's own mesh on every call, with nothing kept between draws;
+// -level_live_full_mesh_check repeats every check once per mesh and pass. The
+// global state is that check cache, the two settings below and the count of
+// mesh bytes hashed, read by the frame CSV.
 //
 // History::resolve accepts an active stream with valid current data and
 // overwrites history and previous per draw, independently per view (pip
@@ -145,6 +147,21 @@ inline bool sameBits(const float a[16], const float b[16]) {
 
 } // namespace detail
 
+// Set by the producer for a run that shares nothing: the R4 control.
+inline std::atomic<bool> unsharedRun{ false };
+
+// The mesh_reuse switch of this frame; a merge with the common fix switches
+// (r5_fix_switches.h, name mesh_reuse) replaces the body.
+inline std::atomic<bool> meshReuseSwitchedOff{ false };
+inline bool meshReuseOff() {
+    return meshReuseSwitchedOff.load(std::memory_order_relaxed);
+}
+
+// Every draw checks its own mesh, as before the reuse.
+inline bool checksEveryDraw() {
+    return level_rules::vulkan() || unsharedRun.load(std::memory_order_relaxed) || meshReuseOff();
+}
+
 // Vertex and index bytes hashed since start, for the frame CSV.
 inline std::atomic<uint64_t> meshBytesHashed{ 0 };
 
@@ -203,12 +220,22 @@ inline level_mesh_check::Cache<Mesh, MeshCheck>& meshCache() {
     return cache;
 }
 
+// Every selected index is below vertices; the window fits the index buffer.
+inline bool indicesBelow(const Mesh& m, uint32_t first, uint32_t count, uint32_t vertices) {
+    for (uint32_t i = 0; i < count; ++i) {
+        if (static_cast<uint32_t>(m.ib[static_cast<size_t>(first) + i]) >= vertices)
+            return false;
+    }
+    return true;
+}
+
 // Per-draw structural rules. The previous-matrix rules (finite, affine,
 // bitwise identity with world when history is false) only apply when
 // checkPreviousRules is set: History::resolve overwrites history and previous,
 // so its current-data check never looks at their input values. The referenced
-// mesh must be non-null; the caller resolves the shared mesh check.
-inline bool validDraw(const Draw& d, bool checkPreviousRules, const MeshCheck& g) {
+// mesh must be non-null; the caller resolves the mesh check and says whether
+// index windows may be remembered.
+inline bool validDraw(const Draw& d, bool checkPreviousRules, const MeshCheck& g, bool shared) {
     if (d.object >= 65535u || d.child >= 65535u || d.bone >= 65535u)
         return false;
     if (d.lifetime == 0u)
@@ -226,7 +253,8 @@ inline bool validDraw(const Draw& d, bool checkPreviousRules, const MeshCheck& g
     if (static_cast<uint64_t>(d.first) + static_cast<uint64_t>(d.count) >
         static_cast<uint64_t>(geometry.ib.size()))
         return false;
-    if (!meshCache().indicesBelow(d.geometry, d.first, d.count, d.vertices))
+    if (!(shared ? meshCache().indicesBelow(d.geometry, d.first, d.count, d.vertices)
+                 : indicesBelow(geometry, d.first, d.count, d.vertices)))
         return false;
     if (!finiteMatrix(d.world) || !affineMatrix(d.world))
         return false;
@@ -247,18 +275,25 @@ inline bool validateImpl(const Stream& s, bool checkPreviousRules) {
         return false;
     if (s.draws.size() > kMaxDraws)
         return false;
-    // This per-pass map avoids taking the cache's lock for every draw, and
-    // keeps the forced full check at once per mesh per pass.
-    std::unordered_map<const Mesh*, MeshCheck> checked;
-    for (const Draw& d : s.draws) {
-        const Mesh* geometry = d.geometry.get();
-        if (geometry == nullptr)
-            return false;
-        auto it = checked.find(geometry);
-        if (it == checked.end())
-            it = checked.emplace(geometry, meshCache().result(d.geometry, checkMesh)).first;
-        if (!validDraw(d, checkPreviousRules, it->second))
-            return false;
+    if (checksEveryDraw()) {
+        for (const Draw& d : s.draws) {
+            if (!d.geometry || !validDraw(d, checkPreviousRules, checkMesh(*d.geometry), false))
+                return false;
+        }
+    } else {
+        // This per-pass map avoids taking the cache's lock for every draw, and
+        // keeps the forced full check at once per mesh per pass.
+        std::unordered_map<const Mesh*, MeshCheck> checked;
+        for (const Draw& d : s.draws) {
+            const Mesh* geometry = d.geometry.get();
+            if (geometry == nullptr)
+                return false;
+            auto it = checked.find(geometry);
+            if (it == checked.end())
+                it = checked.emplace(geometry, meshCache().result(d.geometry, checkMesh)).first;
+            if (!validDraw(d, checkPreviousRules, it->second, true))
+                return false;
+        }
     }
     // No duplicate (object,lifetime,model,child) tuple in the view.
     if (s.draws.size() > 1u) {

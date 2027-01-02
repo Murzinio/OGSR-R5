@@ -23,10 +23,13 @@
 // Render selects: the PM slide window for calcLOD(ssa) with the absolute
 // window offset, or the full ST range.
 //
-// Each source mesh is converted and hashed once and then shared by its draws
-// (level_rigid_store.h). -r5_rigid_no_reuse converts every draw again, as
-// Vulkan does; -level_live_full_mesh_check converts every draw too, compares
-// it with the kept mesh and fails the view on a difference.
+// Native DX12 converts and hashes each source mesh once and then shares it
+// between its draws (level_rigid_store.h). Vulkan, the R4 control and the
+// mesh_reuse switch off convert every draw again and check each on its own.
+// -r5_rigid_no_reuse converts every draw again too, but keeps the checks of one
+// published mesh shared; for single measurements.
+// -level_live_full_mesh_check converts every draw, compares it with the kept
+// mesh and fails the view on a difference, also with either of those.
 //
 // The mode requires the exact -level_atmosphere pairing (therefore the whole
 // N3/N4 live chain) and either native live (-level_live) or the R4 control
@@ -133,9 +136,9 @@ struct State
     uint64_t copiedBytes = 0; // mesh bytes copied from the source arrays for the view, CSV only
     level_rigid::History history;
     level_rigid::Stream stream;
-    bool noReuse = false; // -r5_rigid_no_reuse
+    bool noReuse = false;  // -r5_rigid_no_reuse
+    bool reuseOff = false; // the mesh_reuse switch as the last view read it
     MeshStore meshes;
-    uint64_t meshHits = 0, meshCompares = 0; // since the last clear of the store
 };
 
 // The process-wide rigid producer state.
@@ -158,21 +161,19 @@ inline void clearCounters(State& s)
 }
 
 // Logs a clear of the mesh store that released something.
-inline void logMeshClear(State& s, const char* reason, const level_rigid_store::Dropped& dropped)
+inline void logMeshClear(const char* reason, const level_rigid_store::Dropped& dropped)
 {
     if (dropped.entries == 0)
         return;
     Msg("LEVELRIGIDSTORE clear reason=%s entries=%u bytes=%llu hits=%llu compared=%llu", reason,
         static_cast<unsigned>(dropped.entries), static_cast<unsigned long long>(dropped.bytes),
-        static_cast<unsigned long long>(s.meshHits), static_cast<unsigned long long>(s.meshCompares));
-    s.meshHits = 0;
-    s.meshCompares = 0;
+        static_cast<unsigned long long>(dropped.hits), static_cast<unsigned long long>(dropped.compared));
 }
 
 // Releases every cached mesh and its source handles.
 inline void clearMeshes(State& s, const char* reason)
 {
-    logMeshClear(s, reason, s.meshes.clear());
+    logMeshClear(reason, s.meshes.clear());
 }
 
 // Resets the counters and closes the view harvest.
@@ -182,6 +183,7 @@ inline void clearView(State& s)
     s.collecting = false;
     s.open = false;
     s.viewRequested = false;
+    s.meshes.reopen();
 }
 
 // Poisons the run with one LEVELIVE error row.
@@ -286,6 +288,7 @@ inline void initOnce()
     s.native = sawLive;
     s.control = sawControl;
     s.noReuse = noReuse;
+    level_rigid::unsharedRun = sawControl;
     if (noReuse)
         Msg("LEVELRIGIDSTORE reuse=0");
 }
@@ -370,10 +373,13 @@ inline void onLevelUnload()
     clearMeshes(s, "unload");
 }
 
-// A lost view drops every cached mesh too.
+// A lost view drops every cached mesh too, and collects nothing more: the
+// request stays until the view is cancelled, and nothing fills the store again.
 inline void clearCaches()
 {
-    clearMeshes(state(), "lost_view");
+    State& s = state();
+    s.collecting = false;
+    logMeshClear("lost_view", s.meshes.lose());
 }
 
 // Opens one view. False when the producer cannot harvest (mode not armed,
@@ -395,6 +401,14 @@ inline bool beginView(uint32_t dev, bool pip)
         return false;
     }
     clearCounters(s);
+    s.meshes.reopen();
+    // The switch is read here, before the view's collection; a change drops the store.
+    const bool reuseOff = level_rigid::meshReuseOff();
+    if (reuseOff != s.reuseOff)
+    {
+        s.reuseOff = reuseOff;
+        clearMeshes(s, "switch");
+    }
     s.hashMs = 0.0;
     s.hashedStart = level_rigid::meshBytesHashed.load(std::memory_order_relaxed);
     s.copiedBytes = 0;
@@ -545,18 +559,12 @@ inline void consider(const Candidate& c)
     std::memcpy(draw.previous, c.world, sizeof(draw.previous));
     draw.history = false;
 
-    // Vulkan does not reuse: its checks expect a new mesh for every draw.
-    const bool reuse = !s.noReuse && !level_rules::vulkan();
+    // Only native DX12 keeps meshes: Vulkan's checks expect a new mesh for every
+    // draw, and the R4 control compares against DX12, so it shares nothing.
+    const level_rigid_store::Mode mode{ s.native && !level_rules::vulkan(), !s.noReuse && !s.reuseOff,
+        level_mesh_check::forceFull.load(std::memory_order_relaxed) };
     const level_rigid_store::Key key{ c.vertexBlock._get(), c.indexBlock._get(), c.vbRows, c.ibCount };
-    const MeshStore::Entry* kept = reuse ? s.meshes.find(key) : nullptr;
-    if (kept && !level_mesh_check::forceFull.load(std::memory_order_relaxed))
-    {
-        draw.geometry = kept->mesh;
-        draw.mesh = kept->hash;
-        ++s.meshHits;
-    }
-    else
-    {
+    const auto build = [&]() -> level_rigid_store::Built {
         auto mesh = std::make_shared<level_rigid::Mesh>();
         mesh->vb.resize(c.vbRows);
         const vertBoned1W* vertices = *c.vertexBlock;
@@ -575,33 +583,28 @@ inline void consider(const Candidate& c)
         }
         const u16* indices = *c.indexBlock;
         mesh->ib.assign(indices, indices + c.ibCount);
-        draw.geometry = std::move(mesh);
+        draw.geometry = mesh;
+        std::uint64_t hash;
         if (r5_timing::csvOn())
         {
             s.copiedBytes += r5_csv::meshBytes(draw);
             const long long start = r5_timing::ticks();
-            draw.mesh = level_rigid::meshHash(draw);
+            hash = level_rigid::meshHash(*mesh);
             s.hashMs += r5_timing::elapsedMs(start);
         }
         else
-            draw.mesh = level_rigid::meshHash(draw);
-
-        if (kept)
-        {
-            // The full check: the source must still give the kept bytes.
-            ++s.meshCompares;
-            if (!level_rigid_store::sameBytes(*draw.geometry, *kept->mesh))
-            {
-                Msg("LEVELMESHCHECK rigid_changed object=%u child=%u model=%s", c.object, c.child, c.model);
-                fail("rigid_mesh_changed");
-                return;
-            }
-        }
-        else if (reuse)
-        {
-            logMeshClear(s, "full",
-                s.meshes.insert(key, draw.geometry, draw.mesh, c.vertexBlock, c.indexBlock));
-        }
+            hash = level_rigid::meshHash(*mesh);
+        return { std::move(mesh), hash };
+    };
+    const level_rigid_store::Taken taken = s.meshes.take(key, mode, c.vertexBlock, c.indexBlock, build);
+    logMeshClear("full", taken.dropped);
+    draw.geometry = taken.part.mesh;
+    draw.mesh = taken.part.hash;
+    if (taken.changed)
+    {
+        Msg("LEVELMESHCHECK rigid_changed object=%u child=%u model=%s", c.object, c.child, c.model);
+        fail("rigid_mesh_changed");
+        return;
     }
 
     for (const level_rigid::Draw& other : s.stream.draws)

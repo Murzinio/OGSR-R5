@@ -683,6 +683,57 @@ uint64_t HashedBy(Call call)
     return level_rigid::meshBytesHashed.load() - before;
 }
 
+// The frame's mesh_reuse switch off, as the main thread takes it before a frame.
+struct ReuseOff
+{
+    const bool previous = level_rigid::meshReuseSwitchedOff.load();
+    ReuseOff() { level_rigid::meshReuseSwitchedOff = true; }
+    ~ReuseOff() { level_rigid::meshReuseSwitchedOff = previous; }
+};
+
+// A run of the R4 control.
+struct UnsharedRun
+{
+    const bool previous = level_rigid::unsharedRun.load();
+    UnsharedRun() { level_rigid::unsharedRun = true; }
+    ~UnsharedRun() { level_rigid::unsharedRun = previous; }
+};
+
+// A frame of two draws of one mesh: every pass hashes both, nothing is remembered.
+void CheckEveryDrawIsChecked()
+{
+    const auto mesh = OneTriangle();
+    Stream s = MutableStream(mesh);
+    s.draws.push_back(s.draws[0]);
+    s.draws[1].object = 9;
+    const uint64_t bytes = sizeof(Vertex) + 3 * sizeof(uint16_t);
+    level_rigid::History history;
+    // The producer's checks and the submit check of one DX12 frame.
+    CHECK_EQ(HashedBy([&] {
+        CHECK(level_rigid::validate(s));
+        CHECK(history.resolve(s, false, 1));
+        CHECK(level_rigid::validate(s));
+        CHECK(level_rigid::validate(s));
+    }), 8 * bytes);
+    CHECK(level_rigid::validate(s));
+    mesh->vb[0].position[0] += 1.0f;
+    CHECK(!level_rigid::validate(s));
+}
+
+TEST(LevelRigid, SwitchOffChecksEveryDraw)
+{
+    const FullCheck cached(false);
+    const ReuseOff off;
+    CheckEveryDrawIsChecked();
+}
+
+TEST(LevelRigid, ControlRunChecksEveryDraw)
+{
+    const FullCheck cached(false);
+    const UnsharedRun control;
+    CheckEveryDrawIsChecked();
+}
+
 // A published mesh is hashed once, however many draws, copies and passes use it.
 TEST(LevelRigid, MeshIsCheckedOncePerObject)
 {
@@ -891,6 +942,118 @@ TEST(LevelRigidStore, CapReleasesTheHandles)
     CHECK_EQ(byBytes.size(), 1u);
     CHECK_EQ(byBytes.bytes(), one);
     CHECK_EQ(a.use_count(), 1);
+}
+
+// The producer's build of one part from a source the test can change.
+struct Source
+{
+    Mesh mesh = *OneTriangle();
+    int builds = 0;
+    level_rigid_store::Built operator()()
+    {
+        ++builds;
+        auto copy = std::make_shared<const Mesh>(mesh);
+        const uint64_t hash = level_rigid::meshHash(*copy);
+        return {std::move(copy), hash};
+    }
+};
+
+TEST(LevelRigidStore, TakeReusesTheKeptMesh)
+{
+    Store store;
+    Source source;
+    const FakeHold v = std::make_shared<int>(0), i = std::make_shared<int>(0);
+    const level_rigid_store::Key key{v.get(), i.get(), 1, 3};
+    const level_rigid_store::Mode mode{true, true, false};
+    const level_rigid_store::Taken first = store.take(key, mode, v, i, source);
+    const level_rigid_store::Taken second = store.take(key, mode, v, i, source);
+    CHECK_EQ(source.builds, 1);
+    CHECK(first.part.mesh.get() == second.part.mesh.get());
+    CHECK_EQ(first.part.hash, second.part.hash);
+    CHECK_EQ(store.hits(), 1ull);
+    CHECK_EQ(store.compared(), 0ull);
+}
+
+// Vulkan and the R4 control share nothing; without reuse and full check a DX12 run keeps nothing either.
+TEST(LevelRigidStore, TakeKeepsNothingWhenNotShared)
+{
+    Store store;
+    Source source;
+    const FakeHold v = std::make_shared<int>(0), i = std::make_shared<int>(0);
+    const level_rigid_store::Key key{v.get(), i.get(), 1, 3};
+    for (const level_rigid_store::Mode mode : {level_rigid_store::Mode{false, true, false},
+             level_rigid_store::Mode{false, true, true}, level_rigid_store::Mode{true, false, false}})
+    {
+        const auto a = store.take(key, mode, v, i, source);
+        const auto b = store.take(key, mode, v, i, source);
+        CHECK(a.part.mesh.get() != b.part.mesh.get());
+        CHECK_EQ(store.size(), 0u);
+    }
+    CHECK_EQ(source.builds, 6);
+    CHECK_EQ(v.use_count(), 1);
+}
+
+// The full check compares with or without reuse, so a source changed between two draws is seen.
+TEST(LevelRigidStore, FullCheckComparesWithAndWithoutReuse)
+{
+    for (const bool reuse : {false, true})
+    {
+        Store store;
+        Source source;
+        const FakeHold v = std::make_shared<int>(0), i = std::make_shared<int>(0);
+        const level_rigid_store::Key key{v.get(), i.get(), 1, 3};
+        const level_rigid_store::Mode mode{true, reuse, true};
+        CHECK(!store.take(key, mode, v, i, source).changed);
+        CHECK(!store.take(key, mode, v, i, source).changed);
+        CHECK_EQ(store.compared(), 1ull);
+        source.mesh.vb[0].position[1] += 1.0f;
+        CHECK(store.take(key, mode, v, i, source).changed);
+        CHECK_EQ(store.compared(), 2ull);
+        CHECK_EQ(source.builds, 3);
+        CHECK_EQ(store.clear().compared, 2ull);
+        CHECK_EQ(store.compared(), 0ull);
+    }
+}
+
+// A rejected binding loses the view; a valid rigid item after it fills nothing.
+TEST(LevelRigidStore, LostViewKeepsNothingUntilReopened)
+{
+    Store store;
+    Source source;
+    const FakeHold v = std::make_shared<int>(0), i = std::make_shared<int>(0);
+    const level_rigid_store::Key key{v.get(), i.get(), 1, 3};
+    const level_rigid_store::Mode mode{true, true, false};
+    store.take(key, mode, v, i, source);
+    CHECK_EQ(store.lose().entries, 1u);
+    CHECK_EQ(v.use_count(), 1);
+    CHECK(store.take(key, mode, v, i, source).part.mesh != nullptr);
+    CHECK_EQ(store.size(), 0u);
+    CHECK_EQ(v.use_count(), 1);
+    store.reopen();
+    store.take(key, mode, v, i, source);
+    CHECK_EQ(store.size(), 1u);
+}
+
+// A mesh over the whole budget is drawn but not kept, and drops nothing.
+TEST(LevelRigidStore, OversizedMeshIsDrawnButNotKept)
+{
+    const FakeHold v = std::make_shared<int>(0), i = std::make_shared<int>(0), w = std::make_shared<int>(0);
+    const level_rigid_store::Mode mode{true, true, false};
+    Store store(16, 29);
+    auto small = std::make_shared<Mesh>(*OneTriangle());
+    small->ib = {0}; // 26 bytes
+    store.insert({w.get(), w.get(), 1, 1}, small, 1, w, w);
+    Source source; // the 30-byte triangle
+    const level_rigid_store::Taken taken = store.take({v.get(), i.get(), 1, 3}, mode, v, i, source);
+    CHECK(taken.part.mesh != nullptr);
+    CHECK_EQ(taken.part.hash, level_rigid::meshHash(source.mesh));
+    CHECK_EQ(taken.dropped.entries, 0u);
+    CHECK_EQ(store.size(), 1u);
+    CHECK_EQ(store.bytes(), 26ull);
+    CHECK_EQ(v.use_count(), 1);
+    Store none(0, 1000);
+    none.take({v.get(), i.get(), 1, 3}, mode, v, i, source);
+    CHECK_EQ(none.size(), 0u);
 }
 
 // The full check's byte comparison sees any difference.
