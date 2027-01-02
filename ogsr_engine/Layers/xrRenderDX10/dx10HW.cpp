@@ -1233,10 +1233,11 @@ void CHW::PresentSwapChain(u32 syncInterval, u32 flags)
     {
         IDXGISwapChain3* chain = nullptr;
         R_CHK(m_pSwapChain->QueryInterface(IID_PPV_ARGS(&chain)));
-        const HRESULT result = level_ui_bridge::present(chain, syncInterval, flags);
+        const r5::FrameResult presented = level_ui_bridge::present(chain, syncInterval, flags);
+        const HRESULT result = presented.hr;
         // The frame CSV keeps only a presented frame, stamped here before any logging or callback.
-        r5_timing::csvPresent(Device.dwFrame, SUCCEEDED(result) && g_pGameLevel && g_pGameLevel->bReady,
-            Device.dwTimeGlobal, r5::takePresentTicks());
+        r5_timing::csvPresent(presented.frame, SUCCEEDED(result) && g_pGameLevel && g_pGameLevel->bReady,
+            Device.dwTimeGlobal, presented.presentTicks);
         chain->Release();
         if (FAILED(result))
         {
@@ -1255,9 +1256,9 @@ void CHW::PresentSwapChain(u32 syncInterval, u32 flags)
 #endif
         R_CHK(result);
         OnPresent();
-        r5::LevelLivePresent live{};
-        if (r5::takeLivePresent(live))
+        if (presented.live)
         {
+            const r5::LevelLivePresent& live = *presented.live;
             if (!liveOutputFormatLogged)
             {
                 const DXGI_FORMAT format = r5::lastLiveOutputFormat();
@@ -1296,7 +1297,7 @@ void CHW::PresentSwapChain(u32 syncInterval, u32 flags)
             else
                 Msg("R5PRESENT first d3d12");
         }
-        level_ui_bridge::finishPresent();
+        level_ui_bridge::finishPresent(presented);
         return;
     }
     {

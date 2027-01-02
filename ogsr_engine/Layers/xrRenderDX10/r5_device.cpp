@@ -100,8 +100,12 @@ struct State
     native::LevelUpload level;
     native::LevelDiagnostic levelDraw;
     native::LevelLive levelLive;
+    // The main thread's side: the frame being queued, and what it last saw of the recorder's results.
+    native::LevelLive::Intake intake;
+    unsigned long long seenArenaPeakBytes = 0;
+    unsigned long long seenArenaLastBytes = 0;
+    unsigned seenArenaPeakPages = 0;
     native::GpuTimers timers; // -r5_gpu_timers only; made at the first timed frame
-    long long presentTicks = 0; // when the last Present returned, until takePresentTicks
     bool timersFailed = false;
     unsigned long long timerOverflows = 0;
     std::unique_ptr<native::LevelLive> prepared; // pipelines only, never recorded (lead 480)
@@ -117,9 +121,6 @@ struct State
     ComPtr<ID3D12Resource> pdaScreen;
     PreviewLabel previewLabel;
     native::TextureUpload levelTextures;
-    // The animation time handed over with the queued views; present() applies it before recording, so
-    // that nothing else writes the table the recorder reads.
-    std::optional<std::uint32_t> textureTime;
     // Native draw probe: one tiny offscreen draw per hybrid frame sampling the
     // memory probe texture; the PSO cache survives resize.
     native::Draw draw;
@@ -979,9 +980,22 @@ bool textureSequence(const level_texture::Animation& animation)
     return g.nativeActive && SUCCEEDED(g.levelTextures.sequence(animation));
 }
 
+// Before a call that drains the recorder or drops its caches: what is queued is handed over first, so
+// the recorder treats it as it treats anything queued.
+static void handOverQueued()
+{
+    g.levelLive.adopt(g.intake.packet);
+}
+
+// After a call that can reset or stop the recorder: queuing learns its state.
+static void takeRecorderState()
+{
+    g.intake.broken = g.levelLive.brokenHr();
+}
+
 void textureTime(uint32_t timeMs)
 {
-    g.textureTime = timeMs;
+    g.intake.packet.textureTimeMs = timeMs;
 }
 
 bool releaseLiveCaches()
@@ -999,7 +1013,10 @@ bool releaseLiveCaches()
     if (FAILED(hr))
         return false;
     g.timers.collectAll();
-    return SUCCEEDED(g.levelLive.dropCaches(g.fence->GetCompletedValue()));
+    handOverQueued();
+    hr = g.levelLive.dropCaches(g.fence->GetCompletedValue());
+    takeRecorderState();
+    return SUCCEEDED(hr);
 }
 
 bool finishTimers()
@@ -1039,7 +1056,9 @@ bool levelUnload()
     hr = g.levelDraw.drain(g.fence->GetCompletedValue());
     if (FAILED(hr))
         return false;
+    handOverQueued();
     hr = g.levelLive.drain(g.fence->GetCompletedValue());
+    takeRecorderState();
     if (FAILED(hr))
         return false;
     // N5: capture the first live buffer handle before the registries clear
@@ -1088,57 +1107,47 @@ bool enqueueWorldUi(level_world_ui::Stream&& stream)
         level_world_ui::drop("device_inactive", stream.frame, stream.vertices.size());
         return false;
     }
-    return SUCCEEDED(g.levelLive.enqueueWorldUi(std::move(stream)));
+    return SUCCEEDED(native::LevelLive::enqueueWorldUi(g.intake, std::move(stream)));
 }
 
 bool enqueueDynamicWallmarks(level_dynamic_wallmark::Stream&& stream)
 {
     if (!g.nativeActive || !g.device12)
         return false;
-    return SUCCEEDED(g.levelLive.enqueueDynamicWallmarks(std::move(stream)));
+    return SUCCEEDED(native::LevelLive::enqueueDynamicWallmarks(g.intake, std::move(stream)));
 }
 
 void levelArenaPeak(unsigned long long& bytes, unsigned& pages)
 {
-    bytes = g.arenaPeakBytes;
-    pages = g.arenaPeakPages;
+    bytes = g.seenArenaPeakBytes;
+    pages = g.seenArenaPeakPages;
 }
 
 unsigned long long levelArenaLast()
 {
-    return g.arenaLastBytes;
+    return g.seenArenaLastBytes;
 }
 
 void discardOrphanLiveViews()
 {
-    g.levelLive.discardOrphanViews();
+    native::LevelLive::discardOrphanViews(g.intake);
 }
 
 bool enqueueLiveView(const level_checked::Sealed& sealed)
 {
     if (!g.nativeActive || !g.device12 || !g.directQueue || !g.fence)
         return false;
-    return SUCCEEDED(g.levelLive.enqueue(sealed));
+    return SUCCEEDED(native::LevelLive::enqueue(g.intake, sealed));
 }
 
 void liveRejectInfo(const char** guard, int* ordinal, long* hr)
 {
     if (guard)
-        *guard = g.levelLive.rejectGuard();
+        *guard = g.intake.rejectGuard;
     if (ordinal)
-        *ordinal = g.levelLive.rejectOrdinal();
+        *ordinal = g.intake.rejectOrdinal;
     if (hr)
-        *hr = static_cast<long>(g.levelLive.brokenHr());
-}
-
-long long takePresentTicks() noexcept
-{
-    return std::exchange(g.presentTicks, 0);
-}
-
-bool takeLivePresent(LevelLivePresent& out)
-{
-    return g.levelLive.takePresent(out);
+        *hr = static_cast<long>(g.intake.broken);
 }
 
 namespace native
@@ -1447,10 +1456,15 @@ try
 }
 catch (...) { return E_OUTOFMEMORY; }
 
-HRESULT present(IDXGISwapChain3* swapchain, unsigned syncInterval,
-    unsigned presentFlags, const level_ui::Frame* ui, level_ui::Result* uiResult,
-    const level_ui::Frame* pda)
+// Records, submits and presents one handed-over frame. Reads the packet, the recorder's own state and
+// data fixed at loading.
+static HRESULT presentFrame(IDXGISwapChain3* swapchain, FramePacket& packet, FrameResult& result)
 {
+    const unsigned syncInterval = packet.syncInterval;
+    const unsigned presentFlags = packet.presentFlags;
+    const level_ui::Frame* const ui = packet.ui ? &*packet.ui : nullptr;
+    level_ui::Result* const uiResult = packet.ui ? &result.uiResult : nullptr;
+    const level_ui::Frame* const pda = packet.pda ? &*packet.pda : nullptr;
     r5_audit::count(r5_audit::Id::Present);
     presentStep = "validation";
 #if defined(OGSR_PRIVATE_FAULT)
@@ -1489,8 +1503,6 @@ HRESULT present(IDXGISwapChain3* swapchain, unsigned syncInterval,
     const bool useNative = g.nativeActive;
     if (useNative)
     {
-        if (g.textureTime)
-            g.levelTextures.time(*std::exchange(g.textureTime, std::nullopt));
         presentStep = "g.levelLive.presentStatus", hr = g.levelLive.presentStatus();
         if (FAILED(hr))
             return hr;
@@ -1889,7 +1901,7 @@ HRESULT present(IDXGISwapChain3* swapchain, unsigned syncInterval,
         g.list->ResourceBarrier(1, &release);
     }
     const auto drawPreviewLabel = [&] {
-        if (r5_audit::textOverlay)
+        if (packet.textOverlay)
             return;
         if (!g.previewLabel.prepare(g.device12.Get(), output.Get()))
             return;
@@ -2135,17 +2147,62 @@ HRESULT present(IDXGISwapChain3* swapchain, unsigned syncInterval,
         presentStep = "swapchain->Present", hr = swapchain->Present(syncInterval, presentFlags);
         // For the frame CSV, before the span and any lock.
         if (r5_timing::csvOn())
-            g.presentTicks = r5_timing::ticks();
+            result.presentTicks = r5_timing::ticks();
     }
     R5_FAULT("present", hr, DXGI_ERROR_INVALID_CALL);
     if (SUCCEEDED(hr) && useLive)
-        g.lastLiveOutputFormat = outputFormat;
+        result.outputFormat = static_cast<std::uint32_t>(outputFormat);
     if (SUCCEEDED(hr) && g.nativeOnly)
         g.lastPresentValid = true;
     // Lead 44B: a frame before the first measured exposure makes no thumbnail.
     if (SUCCEEDED(hr) && g.nativeOnly && useLive && g.levelLive.exposureApplied())
-        g.worldSinceReset = true;
+        result.worldPresented = true;
     return hr;
+}
+
+FramePacket takeFramePacket()
+{
+    FramePacket packet = std::exchange(g.intake.packet, {});
+    packet.fixOff = r5_fix_switches::current();
+    packet.textOverlay = r5_audit::textOverlay.load(std::memory_order_relaxed);
+    return packet;
+}
+
+FrameResult present(IDXGISwapChain3* swapchain, FramePacket&& handedOver)
+{
+    FramePacket packet = std::move(handedOver);
+    FrameResult result;
+    result.frame = packet.frame;
+    {
+        // Whatever reads a fix switch below answers for the frame being presented.
+        const r5_fix_switches::ViewScope fixes(packet.fixOff);
+        // The recorder takes the packet over before anything can fail: it is never dropped.
+        if (packet.textureTimeMs)
+            g.levelTextures.time(*packet.textureTimeMs);
+        g.levelLive.adopt(packet);
+        result.hr = presentFrame(swapchain, packet, result);
+    }
+    result.step = presentStep;
+    result.recorderFailed = g.levelLive.brokenHr();
+    if (LevelLivePresent live{}; g.levelLive.takePresent(live))
+        result.live = live;
+    result.arenaPeakBytes = g.arenaPeakBytes;
+    result.arenaLastBytes = g.arenaLastBytes;
+    result.arenaPeakPages = g.arenaPeakPages;
+    result.ui = std::move(packet.ui);
+    result.uiLoading = packet.uiLoading;
+
+    // The main thread's copy of the results.
+    if (result.recorderFailed != 0)
+        g.intake.broken = result.recorderFailed;
+    g.seenArenaPeakBytes = result.arenaPeakBytes;
+    g.seenArenaLastBytes = result.arenaLastBytes;
+    g.seenArenaPeakPages = result.arenaPeakPages;
+    if (result.outputFormat != 0)
+        g.lastLiveOutputFormat = static_cast<DXGI_FORMAT>(result.outputFormat);
+    if (result.worldPresented)
+        g.worldSinceReset = true;
+    return result;
 }
 
 bool gpuMayBeBusy() noexcept
@@ -2220,7 +2277,9 @@ HRESULT drain()
         hr = g.levelDraw.drain(g.fence->GetCompletedValue());
         if (FAILED(hr))
             return hr;
+        handOverQueued();
         hr = g.levelLive.drain(g.fence->GetCompletedValue());
+        takeRecorderState();
         if (FAILED(hr))
             return hr;
         hr = g.levelUi.drain();
@@ -2452,6 +2511,7 @@ void destroy(TeardownStatus* out, void (*report)(UINT, UINT, const char*))
             g.levelTextures.reset();
         }
     }
+    g.intake = {};
     g.prepared.reset(); // never used by the GPU
     g.draw.reset();
     g.probe.reset();

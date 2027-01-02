@@ -19,13 +19,7 @@
 
 #include "../../Include/level_dynamic_wallmark.h"
 #include "../../Include/level_world_ui.h"
-
-// Forward declarations keep the UI frame and result definitions in level_ui.h.
-namespace level_ui
-{
-struct Frame;
-struct Result;
-} // namespace level_ui
+#include "../../Include/r5_frame_packet.h"
 
 namespace r5
 {
@@ -152,24 +146,24 @@ HRESULT surface(unsigned width, unsigned height, ID3D11Texture2D** outTexture);
 // offscreen SDR target directly to the matching swapchain. Both paths present
 // only after submission.
 //
-// The optional UI pair renders one native frame over
-// the world copy (or blank clear) on native no-import only. Both null
-// (the default) keeps every earlier mode byte-identical; a nonnull pair
+// The optional UI frame renders one native frame over
+// the world copy (or blank clear) on native no-import only. Without one
+// (the default) keeps every earlier mode byte-identical; a UI frame
 // requires native hybrid active with -level_live_no_import and a queued
-// world main or the blank path, else present() fails closed. `uiResult`
-// always receives issued/digest for a frame actually rendered, plus the
+// world main or the blank path, else present() fails closed. The result's
+// `uiResult` receives issued/digest for a frame actually rendered, plus the
 // top-down raw RGBA8 before/after pair only when frame.sample is set.
-// The frame storage must outlive the present() call.
 // Names the step and native record call behind a failed present().
 const char* presentFailureStep();
 // Returns the innermost native recording operation associated with the latest present failure.
 const char* presentFailureLiveCall();
 
-// Submits the selected world and optional UI into the swap-chain buffer before presenting it.
-// The optional UI inputs and result storage belong to the caller for the duration of this call.
-HRESULT present(IDXGISwapChain3* swapchain, unsigned syncInterval, unsigned presentFlags,
-    const level_ui::Frame* ui = nullptr, level_ui::Result* uiResult = nullptr,
-    const level_ui::Frame* pda = nullptr);
+// Main thread, once per frame: takes what was queued since the last hand-over, with the switches as they
+// stand now. The caller adds the frame number, the present arguments and the captured UI.
+FramePacket takeFramePacket();
+// Submits the packet's world and optional UI into the swap-chain buffer before presenting it. The
+// packet's contents move to the recorder; the UI frame comes back in the result.
+FrameResult present(IDXGISwapChain3* swapchain, FramePacket&& packet);
 
 // Back-buffer resource format from the most recent successful live present.
 DXGI_FORMAT lastLiveOutputFormat();

@@ -272,6 +272,16 @@ public:
                                               : sealed.shared(),
             sealed.stamp()});
     }
+    // Moves another queue's views to the end of this one.
+    void take(ViewQueue& other) {
+        if (items_.empty())
+            items_.swap(other.items_);
+        else {
+            for (Item& item : other.items_)
+                items_.push_back(std::move(item));
+            other.items_.clear();
+        }
+    }
     // True when recording must check the queued views again: asked for when they were handed over, or a
     // catalog changed since.
     bool recheck() const noexcept {
