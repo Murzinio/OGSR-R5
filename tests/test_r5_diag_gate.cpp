@@ -132,6 +132,15 @@ TEST(R5DiagGate, ASaveNameIsNeverASwitch) // Load payload tokens cannot unlock d
     CHECK(!has(line(L"-load my save -r5_native_only"), "-r5_native_only"));
     CHECK(!has(line(L"-load \"q -r5_diag\" -level_fx"), "-level_fx"));
 }
+// The fix switches' list is a diagnostic's value: seen only with -r5_diag, and never read as a switch.
+TEST(R5DiagGate, TheFixSwitchesNeedTheDiagnosticSwitch)
+{
+    CHECK(value(line(L"-r5_fix_off opaque_ps,ui"), "-r5_fix_off").empty());
+    CHECK(line(L"-r5_fix_off opaque_ps,ui -nosound").ignored.size() == 1u);
+    CHECK(has(line(L"-r5_fix_off ui -nosound"), "-nosound"));
+    CHECK(value(line(L"-r5_diag -r5_fix_off opaque_ps,ui"), "-r5_fix_off") == "opaque_ps,ui");
+    CHECK(!line(L"-r5_fix_off -r5_diag").unlocked);
+}
 // Tokens inside server and client start payloads do not act as top-level switches.
 TEST(R5DiagGate, TheStartPayloadIsNeverASwitch)
 {

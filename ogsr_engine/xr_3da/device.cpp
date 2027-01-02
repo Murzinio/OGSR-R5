@@ -4,6 +4,7 @@
 // N6.3 -level_ui Vulkan flat UI frame (real HUD / paused menu draws before the single flat submit) by Claude Sonnet 5.5 (Anthropic, claude-sonnet-5-5), 14 December 2026.
 #include "stdafx.h"
 #include "../Include/r5_diag_gate.h"
+#include "../Include/r5_fix_switches.h"
 #include "../Include/r5_audit.h"
 #include "../Include/window_mode.h"
 #include "../xrGame/ImmersionReplay.h"
@@ -308,6 +309,7 @@ static void endPlayerFrame(CRenderDevice& device)
 void CRenderDevice::on_idle()
 {
     r5_timing::frame(dwFrame); // loading frames have no FrameMove
+    r5_fix_switches::takeFrame(); // N9: this frame's fix switches, before anything of it is collected
 #if defined(OGSR_PRIVATE_FAULT)
     // Private fault build only: a replay cannot send Shift+F10, so this token
     // presses it once through the editor's own key handler.
