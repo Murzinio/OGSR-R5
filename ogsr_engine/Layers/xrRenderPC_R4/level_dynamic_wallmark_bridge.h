@@ -95,15 +95,14 @@ inline void harvest(CWallmarksEngine& engine, u32 play, bool pip)
     // Local: the batches hold ref_shader. A static one released them from the
     // CRT exit table, after the renderer was gone (access violation on quit).
     xr_vector<CWallmarksEngine::native_batch> marks;
-    // wallmark_skin: one kept buffer for all vertices, and a range of it per batch.
-    const bool ranged = !r5_fix_switches::off(r5_fix_switches::Fix::wallmark_skin);
+    // wallmark_skin: one kept buffer of the engine for all vertices, and a range of it per batch.
     xr_vector<CWallmarksEngine::native_range> ranges;
-    static std::vector<FVF::LIT> scratch;
+    const FVF::LIT* ranged = nullptr;
     u32 total = 0;
     // R4 ages only in the main pass. Ageing happens even when nothing is drawn.
-    if (ranged)
-        total = engine.CollectRanges(!pip, ranges, scratch);
-    else
+    // Over the vertex limit, Collect() takes the view as before.
+    if (r5_fix_switches::off(r5_fix_switches::Fix::wallmark_skin) ||
+        !engine.CollectRanges(!pip, level_dynamic_wallmark::kMaxVertices, ranges, ranged, total))
         engine.Collect(!pip, marks);
     if (marks.empty() && ranges.empty())
         return;
@@ -129,7 +128,7 @@ inline void harvest(CWallmarksEngine& engine, u32 play, bool pip)
     stream.bloodScale[1] = ps_ssfx_blood_decals.y;
 
     static_assert(sizeof(FVF::LIT) == sizeof(level_dynamic_wallmark::Vertex), "LIT layout mismatch");
-    stream.vertices.reserve(std::min<size_t>(total, level_dynamic_wallmark::kMaxVertices));
+    stream.vertices.reserve(total);
     // Appends one batch of `count` vertices; false when the stream is full.
     const auto append = [&](const ref_shader& shader, bool skeleton, const FVF::LIT* verts, size_t count) {
         if (!count)
@@ -151,8 +150,8 @@ inline void harvest(CWallmarksEngine& engine, u32 play, bool pip)
         }
         batch.first = static_cast<u32>(stream.vertices.size());
         batch.count = static_cast<u32>(count);
-        const auto* source = reinterpret_cast<const level_dynamic_wallmark::Vertex*>(verts);
-        stream.vertices.insert(stream.vertices.end(), source, source + count);
+        stream.vertices.resize(stream.vertices.size() + count);
+        std::memcpy(stream.vertices.data() + batch.first, verts, count * sizeof(FVF::LIT));
         stream.batches.push_back(std::move(batch));
         return true;
     };
@@ -160,7 +159,7 @@ inline void harvest(CWallmarksEngine& engine, u32 play, bool pip)
         if (!append(source.shader, source.skeleton, source.verts.data(), source.verts.size()))
             break;
     for (const auto& range : ranges)
-        if (!append(range.shader, range.skeleton, scratch.data() + range.first, range.count))
+        if (!append(range.shader, range.skeleton, ranged + range.first, range.count))
             break;
     if (stream.batches.empty())
         return;

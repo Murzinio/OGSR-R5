@@ -3499,6 +3499,7 @@ inline void commit(
 
 
 
+    startStage(r5_csv::Cpu::commit_tail);
     if (treeCutoutRequested(view.pip, view.deferred, view.foliage)) {
         // R4 calc_alpha_test clips against the binder's m_taa_jitter.w.
         (view.pip ? view.pipTreeAlphaRef : view.mainTreeAlphaRef) = level_gloss::alphaRef(ps_r_alphatest_threshold);
@@ -3605,7 +3606,6 @@ inline void commit(
     // discards the scratch. The size must match the dense draws exactly.
     // The gloss scratch mirrors it: same real-deferred join, same boot
     // discard, same dense-draw size check.
-    startStage(r5_csv::Cpu::commit_tail);
     if (view.deferred) {
         if (s.staticMaterial.size() != view.draws.size()) {
             fail("static_material_size_mismatch");

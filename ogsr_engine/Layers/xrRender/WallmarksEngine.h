@@ -84,14 +84,15 @@ public:
     // Native path harvest: same culling and ageing, triangles in draw order.
     void Collect(bool age_wallmarks, xr_vector<native_batch>& out);
     // The same batches in the same order as ranges of one vertex buffer, with the skeleton marks
-    // skinned on several threads. Returns the vertices used; `verts` only grows, so it is kept.
+    // skinned on several threads. `verts` points at a buffer kept until the next call or Clear().
+    // False, with nothing aged or taken, when the marks in view are over `limit` vertices.
     struct native_range
     {
         ref_shader shader;
         bool skeleton;
         u32 first, count;
     };
-    u32 CollectRanges(bool age_wallmarks, xr_vector<native_range>& out, std::vector<FVF::LIT>& verts);
+    bool CollectRanges(bool age_wallmarks, u32 limit, xr_vector<native_range>& out, const FVF::LIT*& verts, u32& total);
 
     // Render() without D3D, for the Vulkan collector: one batch per R4 flush.
     // Ages, expires and clears the marks, so call it once per main view.
