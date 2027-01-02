@@ -2,6 +2,7 @@
 #include "../../Include/r5_diag_gate.h"
 // Collection backend boundary: gpt-6.2-sol.
 #include "../../Include/level_backend.h"
+#include "../../Include/level_lamp_mask.h"
 #include "level_recover_bridge.h"
 #include "../xrRenderDX10/r5_native_sampler.h"
 #include "../xrRender/r5_options.h"
@@ -2939,6 +2940,7 @@ inline void commit(
     view.frame = frame;
     view.play = play;
     view.fixOff = r5_fix_switches::current();
+    view.zeroLamps = level_lamp_mask::zeroLamps != 0; // recording reads only the view
     view.width = width;
     view.height = height;
     std::memcpy(view.viewProjection, viewProjection, sizeof(view.viewProjection));
