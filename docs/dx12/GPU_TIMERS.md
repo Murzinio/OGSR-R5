@@ -182,7 +182,7 @@ With the switch, the GPU passes are a Tracy GPU context of their own, `R5 D3D12 
 
 Keep the recording short. The engine's own zones are fine-grained (hundreds of thousands a second in the village). Frame times from a Tracy run are not comparable with Release.
 
-Steps 5 and 6 with the Tracy tools are **not tested**: no tool of protocol 83 was available. What was tested on 1 January 2027 is a small receiver of our own, which took the handshake and stream of a DX12 run in Cordon: 244 frames of the GPU context with 20,252 timed zones and no unresolved times, and the CPU zones. Its mean times for the frame, `post_temporal`, `post_grade`, `lights` and `gbuffer_static` were within 3 % of the CSV of the same run.
+Steps 5 and 6 were run on 2 January 2027 with `tracy-capture` and `tracy-csvexport` built from the tree's Tracy revision ([TOOLS.md](../TOOLS.md)), standing in Cordon at 2560x1440: the R4 and DX12 captures carry the GPU zones, and the DX12 capture the CPU zones with the `record <pass>` zones. `tracy-csvexport -g` writes the GPU zones without their context or thread. The engine's own CPU zones number tens of thousands per frame, so CPU times and frame rate under a capture are far above those of a Release run. The graphical viewer was not used.
 
 ## Known limits
 
