@@ -1,10 +1,10 @@
 {
   "byline": "Written by Claude Opus 5.6 (claude-opus-5-6), Tech Lead",
-  "updated": "2027-01-02 04:18",
+  "updated": "2027-01-02 07:15",
   "title": "R5 DX12 N9: performance",
   "plan": "https://github.com/Murzinio/OGSR-R5/blob/main/docs/R5_PERFORMANCE_PLAN.md",
-  "now": "Round 1 is on main. DX12 runs at about two thirds of R4 standing and walking, and the fight is more than three times as fast as before. Round 2 is being built: lists on several threads, cheaper anti-aliasing, and the slow frames in the fight.",
-  "owner": "Nothing right now.",
+  "now": "Round 2 is on main: the stutter in the fight is gone. Round 3 is in its last corrections: each moving shadow caster is prepared once per frame instead of eight times, about 3 ms in the fight.",
+  "owner": "Switch on the new temporal anti-aliasing? It saves 0.8 to 1.05 ms per frame standing and changes bright pixels by a tenth of a step on average.",
   "goal": "R5 DX12 within 10 % of R4 on Cordon, with the same picture, and without the 35 to 45 ms stutter.",
   "results": {
     "note": "2 January 2027. One short run per renderer and preset: 20 s standing, 79 s walking, 90 s fight. A starting point, not a verdict. R4 was measured again together with \"DX12 now\", because one fix is shared with it.",
@@ -13,9 +13,9 @@
         "test": "Standing",
         "preset": "Default",
         "r4": {
-          "fps": 254.6,
-          "p95": 4.398,
-          "low1": 178.3
+          "fps": 254.0,
+          "p95": 4.494,
+          "low1": 171.9
         },
         "start": {
           "fps": 74.9,
@@ -23,18 +23,18 @@
           "low1": 48.2
         },
         "current": {
-          "fps": 171.8,
-          "p95": 6.695,
-          "low1": 124.3
+          "fps": 173.2,
+          "p95": 6.766,
+          "low1": 121.5
         }
       },
       {
         "test": "Standing",
         "preset": "Extreme",
         "r4": {
-          "fps": 181.8,
-          "p95": 6.118,
-          "low1": 139.0
+          "fps": 184.6,
+          "p95": 6.064,
+          "low1": 136.3
         },
         "start": {
           "fps": 73.4,
@@ -42,18 +42,18 @@
           "low1": 48.4
         },
         "current": {
-          "fps": 133.5,
-          "p95": 8.607,
-          "low1": 99.8
+          "fps": 133.1,
+          "p95": 8.858,
+          "low1": 83.8
         }
       },
       {
         "test": "Walking",
         "preset": "Default",
         "r4": {
-          "fps": 287.6,
-          "p95": 4.184,
-          "low1": 191.0
+          "fps": 287.8,
+          "p95": 4.224,
+          "low1": 189.2
         },
         "start": {
           "fps": 110.7,
@@ -61,18 +61,18 @@
           "low1": 52.5
         },
         "current": {
-          "fps": 196.7,
-          "p95": 6.266,
-          "low1": 121.6
+          "fps": 199.3,
+          "p95": 6.271,
+          "low1": 117.6
         }
       },
       {
         "test": "Walking",
         "preset": "Extreme",
         "r4": {
-          "fps": 203.0,
-          "p95": 5.797,
-          "low1": 144.4
+          "fps": 203.9,
+          "p95": 5.783,
+          "low1": 128.5
         },
         "start": {
           "fps": 89.9,
@@ -80,18 +80,18 @@
           "low1": 51.4
         },
         "current": {
-          "fps": 148.0,
-          "p95": 8.006,
-          "low1": 96.3
+          "fps": 147.1,
+          "p95": 7.996,
+          "low1": 98.3
         }
       },
       {
         "test": "Fight",
         "preset": "Default",
         "r4": {
-          "fps": 194.4,
-          "p95": 6.345,
-          "low1": 113.4
+          "fps": 197.9,
+          "p95": 6.328,
+          "low1": 112.3
         },
         "start": {
           "fps": 21.0,
@@ -99,18 +99,18 @@
           "low1": 13.6
         },
         "current": {
-          "fps": 72.8,
-          "p95": 18.281,
-          "low1": 38.4
+          "fps": 73.6,
+          "p95": 17.688,
+          "low1": 49.4
         }
       },
       {
         "test": "Fight",
         "preset": "Extreme",
         "r4": {
-          "fps": 151.7,
-          "p95": 7.626,
-          "low1": 100.1
+          "fps": 150.4,
+          "p95": 7.778,
+          "low1": 75.5
         },
         "start": {
           "fps": 21.3,
@@ -118,9 +118,9 @@
           "low1": 11.9
         },
         "current": {
-          "fps": 67.6,
-          "p95": 19.879,
-          "low1": 33.5
+          "fps": 75.3,
+          "p95": 16.713,
+          "low1": 50.4
         }
       }
     ]
@@ -353,19 +353,32 @@
         },
         {
           "name": "Round 2: sun and lamp lists on several threads",
-          "state": "running",
-          "who": "Claude Sonnet 5.6 high"
+          "state": "dropped",
+          "who": "Claude Sonnet 5.6 high",
+          "note": "The safe part saves too little. Round 3 reaches the same without threads."
         },
         {
           "name": "Round 2: cheaper temporal anti-aliasing",
-          "state": "running",
-          "who": "Claude Sonnet 5.6 high"
+          "state": "done",
+          "who": "Claude Sonnet 5.6 high",
+          "note": "The large part waits for the owner, because it changes the picture a little."
         },
         {
           "name": "Round 2: slow frames in the fight, about once a second",
-          "state": "running",
+          "state": "done",
           "who": "Claude Sonnet 5.6 medium",
-          "note": "A likely cause is found, not proven yet."
+          "note": "84 stalls before, none after. Slowest 1 % of the fight: 38 to 49 fps."
+        },
+        {
+          "name": "Round 3: prepare each moving shadow caster once per frame",
+          "state": "running",
+          "who": "Claude Sonnet 5.6 high",
+          "note": "Reviewed, last corrections. About 3 ms in the fight."
+        },
+        {
+          "name": "Round 3: blood marks on several threads, and a fault in them from before N9",
+          "state": "running",
+          "who": "Claude Sonnet 5.6 medium"
         }
       ]
     },
@@ -517,6 +530,10 @@
     {
       "date": "2027-01-02",
       "text": "Round 1 measured and merged to main: 5 to 6 ms per frame saved standing, 41 ms at the end of the fight."
+    },
+    {
+      "date": "2027-01-02",
+      "text": "Round 2 merged to main. The stutter once a second in the fight is gone."
     }
   ]
 }

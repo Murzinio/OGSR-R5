@@ -4,7 +4,7 @@
 
 Vulkan columns checked against the source by Claude Sonnet 5.6 (claude-sonnet-5-6), 1 January 2027.
 
-One row per fix of the [performance plan](R5_PERFORMANCE_PLAN.md) (N9). A row is added when work on a fix starts and completed when it is measured, also when it didn't help. The Vulkan lead can start from the Vulkan column. The first round is measured and merged.
+One row per fix of the [performance plan](R5_PERFORMANCE_PLAN.md) (N9). A row is added when work on a fix starts and completed when it is measured, also when it didn't help. The Vulkan lead can start from the Vulkan column. The first two rounds are measured and merged.
 
 **How to read the renderer columns**
 
@@ -51,13 +51,46 @@ Files without a folder are in `tools/renderer_research/nativevk/game` for Vulkan
 | Copy the finished picture only on request (7a) | It endangered screenshots and save pictures for a few hundredths of a millisecond (calculated) |
 | Keep the static objects of each lamp between frames (10) | On hold. Finding them takes 0.37 ms in all; collecting lamps on several threads comes first |
 
-## Round 2: being built
+## Round 2: merged on 2 January 2027
 
-| Fix | What is wrong | R4 | DX12 | Vulkan |
-|---|---|---|---|---|
-| Sun and lamp lists on several threads, branch `n9-pool` | They are collected one after another on the main thread | no: does it already | gets it | later: the collector is shared, its lead decides |
-| Cheaper temporal anti-aliasing, branch `n9-temporal` | 1.17 ms against 0.31 in R4 | no | gets it | no: has none yet |
-| Create nothing during play, branch `n9-no-creation` | Frames of 20 ms and more about once a second in the fight; the suspect is a descriptor heap created in every frame with wallmarks (not proven) | no | gets it | being checked |
+Measured on the Release builds `e8b647aa7` and `1ed7a5247` in the same way, this time with the fight while it moves. Saved ms per frame, Extreme / Default.
+
+| Fix (switch) | What was wrong | What changed | Saved standing | Saved in the moving fight | R4 | Vulkan |
+|---|---|---|---|---|---|---|
+| **Create nothing during play** (`keep_objects`) | In every frame with bullet marks or blood a descriptor heap was created and the old one destroyed. About once a second such a call took 2 to 27 ms | The heap is kept per frame slot and only grows. A counter, `d3d12_creations`, shows new cases | 0 | 1.1 / 0.6, and **no more stalls** (84 before, 0 after in the same start) | no | **can copy**: a descriptor pool is destroyed and created per frame in `wallmarks.cpp:181-197`, `:245-253`, `emissive.cpp:155-163`, `forward.cpp:141-150`, `grass.cpp:199-207`, `particles.cpp:200-209`, `transparent.cpp:280-289`. Reset and reuse it as `deferred_surface.cpp:839-866` does |
+| **No draw that only copies the scene** (`resolve_copy`) | The resolve ended with a full-screen copy that temporal anti-aliasing overwrites | Left out when nobody reads it | 0.06 / 0.07 | not measured | no | no: has no temporal anti-aliasing |
+| **Fewer reads in temporal anti-aliasing** (`temporal_fetch`) | Depth and history were read texel by texel, and a mask was written that nobody reads | Gathers and one filtered sample | 0.02 / 0.03 | – | no | no |
+| **Temporal anti-aliasing on the display picture, as in R4** (`temporal_direct`, **off**) | After anti-aliasing the picture was turned back into linear light and tonemapped again | The finished picture is used directly | 1.05 / 0.81 | – / 0.6 | no: works like this | no |
+
+`temporal_direct` changes bright pixels slightly, on average 0.1 of 255 steps in two test places. Against R4's own shaders it is the closer one. The owner decides whether it is switched on.
+
+**Result, one short pair of runs per preset** (average fps):
+
+| | R4 | DX12 | DX12 against R4 |
+|---|---|---|---|
+| Default standing / walking / fight | 254 / 288 / 198 | 173 / 199 / 74 | 68 / 69 / 37 % |
+| Extreme standing / walking / fight | 185 / 204 / 150 | 133 / 147 / 75 | 72 / 72 / 50 % |
+| Default with `temporal_direct` | | 192 / 240 / 74 | 75 / 83 / 37 % |
+
+The slowest 1 % of the fight improved from 38 to 49 fps at Default and from 34 to 50 at Extreme.
+
+### Tried and taken out
+
+| Idea | Why |
+|---|---|
+| Sun and lamp lists on several threads (branch `n9-pool`) | The first version saved 2.9 ms in the fight, but read poses of moving objects that the game can change at the same time, and the lamp lists differed. What is safe, objects that never move, is only 34 to 46 % of the work, under 0.7 ms. Recording each moving caster once per frame (round 3) brings about the same without threads |
+
+### A fault worth knowing
+
+`resolve_copy` first made the whole picture black, past 2,201 tests, a review and the debug layer. Two passes of one command list wrote different textures into the same descriptor slot, and the GPU reads the slot only when it runs the list. All 103 places that write such slots were then checked. One more real fault came up, older than N9: the pass for marks on bodies always used the same slot, so a frame could overwrite the data of the frame before. Its fix is part of round 3. **Vulkan has the same rule:** a descriptor set may not be changed while a recorded command buffer still uses it.
+
+## Round 3: being built
+
+| Fix | What is wrong | Measured on the branch | R4 | DX12 | Vulkan |
+|---|---|---|---|---|---|
+| Record each moving shadow caster once per frame, branch `n9-caster-once` | 1,452 records per frame for 189 different casters in the fight | fight 3.0 ± 1.3 ms | no | gets it | can copy: the collector is shared, its lead decides |
+| Blood marks calculated on several threads, branch `n9-harvest` | One thread calculated every mark on every body each frame, 1.2 ms in the fight | fight about 1 ms | no: kept as reference | gets it | later: uses the shared collector, its lead decides |
+| Right frame slot for marks on bodies, same branch | See above | a fault, no gain | no | gets it | to check |
 
 ## Planned, not started
 
@@ -85,7 +118,6 @@ For the Vulkan lead, found by reading the source on 1 January 2027, not measured
 | Finding | Affects |
 |---|---|
 | The whole PC stalls for a moment every 593.75 ms in Windows' CPU scheduler, 2 to 5 ms on one frame. It only happens when a program limits the CPU time of a group of processes; which one is being checked | all renderers on the test PC |
-| DX12 loses about 8 ms once a second in its present step. Perhaps the same cause as the slow frames in the fight (round 2) | DX12, perhaps Vulkan |
 
 ## Tools made for this
 
