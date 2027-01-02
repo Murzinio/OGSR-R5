@@ -25,6 +25,17 @@ TEST(R5FrameWait, AFrameThatNeverPresentedKeepsItsSlot)
     CHECK(slots.take());
 }
 
+TEST(R5FrameWait, AWaitThatRanOutIsRepeated)
+{
+    r5_wait::FrameSlots slots;
+    CHECK(slots.take());
+    slots.missed();
+    CHECK(slots.take()); // the same frame waits again
+    CHECK(!slots.take());
+    slots.handedOver();
+    CHECK(slots.take());
+}
+
 TEST(R5FrameWait, AFailedPresentStillCounts)
 {
     r5_wait::FrameSlots slots;

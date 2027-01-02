@@ -499,6 +499,29 @@ TEST(R5RenderThread, ActivationsAreKeptOnlyWithAThreadAndRunInOrder)
     thread.stop();
 }
 
+// The wait for a present-queue slot while the job's Present needs the window.
+TEST(R5RenderThread, TheSlotWaitHandlesSentMessages)
+{
+    const Window window;
+    Thread thread;
+    CHECK(thread.start());
+    const Event slot;
+    bool handled = false, answered = false;
+    onMessage = [&](UINT) { handled = true; };
+    auto job = [&] {
+        answered = window.send(); // Present
+        slot.set();               // and only then is a slot free
+    };
+    thread.post([](void* argument) { (*static_cast<decltype(job)*>(argument))(); }, &job, nullptr);
+    CHECK(r5_render::waitPumpingSends(slot.handle, 5000));
+    CHECK(handled);
+    CHECK(answered);
+    CHECK(thread.wait());
+    const Event never;
+    CHECK(!r5_render::waitPumpingSends(never.handle, 20));
+    thread.stop();
+}
+
 TEST(R5RenderThread, FloatSettingsFollowTheCaller)
 {
     Thread thread;

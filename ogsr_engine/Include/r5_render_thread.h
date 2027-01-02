@@ -74,6 +74,28 @@ inline bool modeFrom(const r5_diag_gate::Parsed& parsed, Mode& mode)
     return !r5_diag_gate::hasPrefix(parsed, kSwitch) || parseMode(r5_diag_gate::after(parsed, kSwitch), mode);
 }
 
+// A wait of the window thread for `handle` that still handles sent messages: the render thread's
+// Present may need this thread meanwhile. False after `ms` without the handle.
+inline bool waitPumpingSends(HANDLE handle, DWORD ms) noexcept
+{
+    const ULONGLONG until = GetTickCount64() + ms;
+    for (DWORD left = ms;;)
+    {
+        const DWORD woke =
+            MsgWaitForMultipleObjectsEx(1, &handle, left, QS_SENDMESSAGE, MWMO_INPUTAVAILABLE | MWMO_ALERTABLE);
+        if (woke == WAIT_OBJECT_0)
+            return true;
+        if (woke != WAIT_OBJECT_0 + 1 && woke != WAIT_IO_COMPLETION)
+            return false; // the time ran out, or the wait failed
+        MSG message;
+        PeekMessageW(&message, nullptr, 0, 0, PM_NOREMOVE | PM_QS_SENDMESSAGE); // dispatches sent ones
+        const ULONGLONG now = GetTickCount64();
+        if (now >= until)
+            return false;
+        left = static_cast<DWORD>(until - now);
+    }
+}
+
 class Thread
 {
     struct State;

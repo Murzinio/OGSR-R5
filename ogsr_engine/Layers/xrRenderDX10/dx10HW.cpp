@@ -887,6 +887,14 @@ void CHW::WaitOnSwapChain()
         return;
 
     // Blocking wait (no spinning). The timeout only guards against a hung GPU / lost signal
+    // With a render thread its Present may need this thread meanwhile, so sent messages are handled, and
+    // a wait that ran out took no slot.
+    if (r5_render::threadExists())
+    {
+        if (!r5_render::waitPumpingSends(m_frameLatencyWaitableObject, 1000))
+            m_frameSlots.missed();
+        return;
+    }
     WaitForSingleObjectEx(m_frameLatencyWaitableObject, 1000, TRUE);
 }
 

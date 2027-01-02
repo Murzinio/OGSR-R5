@@ -19,6 +19,8 @@ public:
         waitedFor_ = handed_ + 1;
         return true;
     }
+    // The wait for the slot ran out without taking it: the next call waits again.
+    void missed() noexcept { waitedFor_ = handed_; }
     // The frame went to Present, or to whatever presents it. A failed Present counts too.
     void handedOver() noexcept { ++handed_; }
     // A new swap chain has a new wait object and no slot taken. A resize keeps both.
