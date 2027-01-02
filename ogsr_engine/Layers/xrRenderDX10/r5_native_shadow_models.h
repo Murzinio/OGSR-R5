@@ -152,9 +152,6 @@ public:
 #endif
         ) noexcept
     {
-        // The caller restores the level's heap when this is set; off, it always does.
-        const bool split = fixOn(r5_fix_switches::Fix::shadow_constants);
-        switchedHeap_ = !split;
         try
         {
             issued.clear();
@@ -227,20 +224,15 @@ public:
             ready_ = true;
 
             ID3D12DescriptorHeap* heap = models.heap();
-            // Only a cut-out draw reads a texture.
-            bool textured = !split;
-            for (std::size_t i = 0; !textured && i < draws.size(); ++i)
-                textured = draws[i].alpha != nullptr;
-            if (heap != nullptr && textured)
+            if (heap != nullptr)
             {
                 ID3D12DescriptorHeap* heaps[1] = { heap };
                 list->SetDescriptorHeaps(1, heaps);
-                switchedHeap_ = true;
             }
             list->SetGraphicsRootSignature(root);
             list->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
             DrawState state;
-            state.begin(fixOn(r5_fix_switches::Fix::draw_delta), split);
+            state.begin(fixOn(r5_fix_switches::Fix::draw_delta));
             const bool sharePose = fixOn(r5_fix_switches::Fix::pose_share);
             level_pose_share::Primed<UploadSlice> primed;
             if (sharePose)
@@ -271,8 +263,8 @@ public:
                 std::uint32_t b0[17]{};
                 std::memcpy(b0, draw.wvp, 64);
                 std::memcpy(b0 + 16, &draw.alphaRef, 4);
-                static_assert(ShadowModelPipeline::kRootWvp == 0, "casterConstants writes parameter 0");
-                state.casterConstants(list, b0);
+                list->SetGraphicsRoot32BitConstants(
+                    ShadowModelPipeline::kRootWvp, 17, b0, 0);
 
                 // Skinned draws only: the full 6144-byte zero-padded
                 // palette upload. Rigid draws bind no b1 at all.
@@ -349,9 +341,6 @@ public:
             return E_FAIL;
         }
     }
-
-    // Whether the last record() left another descriptor heap on the list than it found.
-    bool switchedHeap() const noexcept { return switchedHeap_; }
 
     // Public mesh-view lookup for the emissive pass. Returns the
     // resident VBV/IBV pair of one immutable mesh (uploaded on first
@@ -650,7 +639,6 @@ private:
     ResidentMeshes* memory_ = nullptr; // not owned; set for each frame
     bool resident_ = false;
     ShadowModelPipeline pipeline_;
-    bool switchedHeap_ = true;
     std::vector<Entry> entries_;
     ID3D12Device* device_ = nullptr; // creating device; non-owned
     std::uint32_t generation_ = 0;

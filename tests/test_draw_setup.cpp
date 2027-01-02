@@ -21,7 +21,6 @@ struct Calls
     void SetPipelineState(ID3D12PipelineState*) { log += "pso "; }
     void SetGraphicsRootDescriptorTable(UINT p, D3D12_GPU_DESCRIPTOR_HANDLE) { log += "table" + std::to_string(p) + " "; }
     void SetGraphicsRoot32BitConstants(UINT p, UINT n, const void*, UINT) { log += "words" + std::to_string(p) + "x" + std::to_string(n) + " "; }
-    void SetGraphicsRoot32BitConstant(UINT p, UINT, UINT offset) { log += "word" + std::to_string(p) + "@" + std::to_string(offset) + " "; }
     void IASetVertexBuffers(UINT, UINT n, const D3D12_VERTEX_BUFFER_VIEW*) { log += "vb" + std::to_string(n) + " "; }
     void IASetIndexBuffer(const D3D12_INDEX_BUFFER_VIEW*) { log += "ib "; }
     std::string take() { std::string out; out.swap(log); return out; }
@@ -105,31 +104,6 @@ TEST(DrawSetup, SecondVertexBuffer)
     state.vertexBuffers(&list, 1, views);
     state.vertexBuffers(&list, 2, views);
     CHECK_EQ(list.take(), std::string(""));
-}
-
-TEST(DrawSetup, CasterMatrixAndThresholdSeparately)
-{
-    std::uint32_t words[17]{};
-    r5::native::DrawState state;
-    Calls list;
-    state.begin(true, false);
-    state.casterConstants(&list, words);
-    state.casterConstants(&list, words);
-    CHECK_EQ(list.take(), std::string("words0x17 words0x17 "));
-    state.begin(true, true);
-    state.casterConstants(&list, words);
-    CHECK_EQ(list.take(), std::string("words0x16 word0@16 "));
-    state.casterConstants(&list, words);
-    CHECK_EQ(list.take(), std::string(""));
-    words[16] = 5;
-    state.casterConstants(&list, words);
-    CHECK_EQ(list.take(), std::string("word0@16 "));
-    words[12] = 1;
-    state.casterConstants(&list, words);
-    CHECK_EQ(list.take(), std::string("words0x16 "));
-    state.forgetRootArguments();
-    state.casterConstants(&list, words);
-    CHECK_EQ(list.take(), std::string("words0x16 word0@16 "));
 }
 
 // A pose serves every draw whose bones it begins with, whichever of them came first.

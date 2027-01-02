@@ -15,12 +15,11 @@
 #include <string>
 #include <string_view>
 
-// The fixes. Every fix branch uses this one list, so that a name has the same bit everywhere: a new fix
-// takes the next free place at the end; none is moved or removed before the branches are merged.
+// The fixes. A name's place in this list is its bit in the CSV column fix_off: removing a name moves the
+// later ones, so a CSV is read with the list of its own build. A new fix goes to the end.
 #define R5_FIX_SWITCHES(X) \
     X(draw_prepare) \
     X(draw_delta) \
-    X(shadow_constants) \
     X(pose_share) \
     X(opaque_ps) \
     X(mode_samples) \

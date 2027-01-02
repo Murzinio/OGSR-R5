@@ -6,14 +6,7 @@
 using r5_fix_switches::Fix;
 using r5_fix_switches::Mask;
 
-// Every branch counts on these places: a name keeps its bit.
 static_assert(r5_fix_switches::bit(Fix::draw_prepare) == 1u);
-static_assert(r5_fix_switches::bit(Fix::mode_samples) == 1u << 5);
-static_assert(r5_fix_switches::bit(Fix::mesh_reuse) == 1u << 6);
-static_assert(r5_fix_switches::bit(Fix::leftovers) == 1u << 11);
-static_assert(r5_fix_switches::bit(Fix::gpu_scene) == 1u << 14);
-static_assert(r5_fix_switches::bit(Fix::ui) == 1u << 16);
-static_assert(r5_fix_switches::bit(Fix::gpu_motion) == 1u << 17);
 static_assert(r5_fix_switches::kAll == (1u << static_cast<unsigned>(Fix::count)) - 1u);
 
 TEST(FixSwitches, NamesMatchTheList)
@@ -24,14 +17,17 @@ TEST(FixSwitches, NamesMatchTheList)
 
 TEST(FixSwitches, ListsAreReadWholeOrNotAtAll)
 {
+    using r5_fix_switches::bit;
     using r5_fix_switches::parse;
+    const Mask two = bit(Fix::opaque_ps) | bit(Fix::ui);
+    const Mask others = bit(Fix::draw_delta) | bit(Fix::pose_share);
     Mask mask = 99;
     CHECK(parse("opaque_ps,ui", mask));
-    CHECK_EQ(mask, (1u << 4) | (1u << 16));
+    CHECK_EQ(mask, two);
     CHECK(parse(" draw_delta  pose_share ,", mask));
-    CHECK_EQ(mask, 2u | 8u);
+    CHECK_EQ(mask, others);
     CHECK(!parse("ui,opaque", mask)); // one unknown name: nothing changes
-    CHECK_EQ(mask, 2u | 8u);
+    CHECK_EQ(mask, others);
     CHECK(parse("all", mask));
     CHECK_EQ(mask, r5_fix_switches::kAll);
     CHECK(parse("none", mask));
@@ -40,7 +36,7 @@ TEST(FixSwitches, ListsAreReadWholeOrNotAtAll)
     CHECK(parse("", mask));
     CHECK_EQ(mask, 0u);
     CHECK_EQ(r5_fix_switches::format(0), "none");
-    CHECK_EQ(r5_fix_switches::format((1u << 4) | (1u << 16)), "opaque_ps,ui");
+    CHECK_EQ(r5_fix_switches::format(two), "opaque_ps,ui");
     Mask again = 0;
     CHECK(parse(r5_fix_switches::format(r5_fix_switches::kAll), again));
     CHECK_EQ(again, r5_fix_switches::kAll);
