@@ -3704,3 +3704,34 @@ TEST(LevelChecked, SunCasterBrokenEntryRefused)
     CHECK(!level_shadow::validatePublished(list, cat, kImageCount, false));
 }
 #endif
+
+#if R5T_DX12
+// A cascade transform or count changed between the walk and the hand-over proves nothing: the models were
+// checked against the old one, and the header check alone would not see it.
+TEST(LevelChecked, SunProofIsBoundToTheCascades)
+{
+    Catalog cat;
+    CHECK(MakeCatalog(cat));
+    const auto handed = std::make_shared<level_view::View>();
+    auto& list = handed->shadows;
+    list = MakeValidStream(cat);
+    auto mesh = MakeModelMesh();
+    list.cascades[1].models.push_back(MakeModelDraw(mesh, list.cascades[1].transform, 2));
+    list.cascades[1].models.push_back(MakeModelSkinnedDraw(list.cascades[1].transform, 3));
+    list.cascades[1].dynamic = 2;
+    level_checked::Proof proof;
+    CHECK(proof.sunCasters(list, cat, kImageCount));
+    CHECK(proof.seal(handed).skip(level_checked::List::sunCasters));
+
+    const float kept = list.cascades[1].transform[12];
+    list.cascades[1].transform[12] = kept + 1.f; // still a fitting orthographic matrix
+    CHECK(level_shadow::validatePublished(list, cat, kImageCount, false));
+    CHECK(!level_shadow::validatePublished(list, cat, kImageCount, true)); // the models are stale
+    CHECK(!proof.seal(handed).skip(level_checked::List::sunCasters));
+    list.cascades[1].transform[12] = kept;
+    CHECK(proof.seal(handed).skip(level_checked::List::sunCasters));
+
+    list.cascades[1].dynamic = 3;
+    CHECK(!proof.seal(handed).skip(level_checked::List::sunCasters));
+}
+#endif

@@ -23,6 +23,7 @@
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <memory>
 #include <utility>
 #include <vector>
@@ -102,6 +103,29 @@ inline std::uint64_t key(const level_local::Stream& s) noexcept { return key(s.a
 inline std::uint64_t key(const level_wallmark::Stream& s) noexcept { return key(s.active, s.generation, s.draws, s.runtime); }
 inline std::uint64_t key(const level_forward::Stream& s) noexcept { return key(s.active, s.generation, s.draws); }
 inline std::uint64_t key(const level_meadow::Stream& s) noexcept { return key(s.active, s.generation, s.lods, s.batches); }
+// What the walk over the sun casters reads besides the list buffers: a model's matrix is checked against
+// its cascade's transform, and the counts bound the draws.
+struct SunCascades {
+    float transform[3][16]{};
+    std::uint32_t counts[3][3]{};
+};
+inline SunCascades cascades(const level_shadow::Stream& s) noexcept {
+    SunCascades out;
+    for (std::size_t i = 0; i < 3; ++i) {
+        const level_shadow::Cascade& c = s.cascades[i];
+        std::memcpy(out.transform[i], c.transform, sizeof c.transform);
+        out.counts[i][0] = c.treeBatches;
+        out.counts[i][1] = c.treeInstances;
+        out.counts[i][2] = c.dynamic;
+    }
+    return out;
+}
+// Every word the same: no member leaves a gap.
+inline bool same(const SunCascades& a, const SunCascades& b) noexcept {
+    static_assert(sizeof(SunCascades) == 3 * 16 * sizeof(float) + 3 * 3 * sizeof(std::uint32_t));
+    return std::memcmp(&a, &b, sizeof a) == 0;
+}
+
 inline std::uint64_t staticKey(const level_view::View& v) noexcept { return key(v.foliage, 0u, v.draws, v.trees); }
 
 inline std::uint64_t key(const level_view::View& v, List list) noexcept {
@@ -165,6 +189,7 @@ public:
     }
     // The sun casters of all three cascades, with the published (no rehash) model checks.
     bool sunCasters(const level_shadow::Stream& stream, const level_catalog::Catalog& cat, std::uint32_t imageCount) noexcept {
+        sun_ = detail::cascades(stream);
         return mark(List::sunCasters, detail::key(stream), level_shadow::validatePublished(stream, cat, imageCount));
     }
     // The lamp shadow casters of every face, with the volumes, cookies and receiver matrices around them.
@@ -199,6 +224,9 @@ public:
                 (keys_[i] == 0u || keys_[i] != detail::key(*view, list)))
                 passed &= ~detail::bit(list);
         }
+        // Changed cascades: the queue walks the sun casters again.
+        if (!detail::same(sun_, detail::cascades(view->shadows)))
+            passed &= ~detail::bit(List::sunCasters);
         return Sealed(std::move(view), passed, Stamp::now());
     }
     // A copy of a view nobody proved anything about: every list is checked when it is queued.
@@ -217,6 +245,7 @@ private:
     }
     std::uint32_t passed_ = 0;
     std::uint64_t keys_[static_cast<std::size_t>(List::count)]{};
+    detail::SunCascades sun_{}; // as the sun casters were checked
     const Stamp stamp_ = Stamp::now(); // the catalogs the checks ran against
 };
 
