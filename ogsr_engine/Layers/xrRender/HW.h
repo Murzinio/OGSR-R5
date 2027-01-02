@@ -5,6 +5,7 @@
 #pragma once
 
 #include <dxgi1_4.h>
+#include "../../Include/r5_frame_wait.h"
 
 #include "stats_manager.h"
 
@@ -60,9 +61,9 @@ public:
 
     bool ThisInstanceIsGlobal() const;
 
-    // Waits for a free present-queue slot (frame latency waitable). Once per presented frame: further calls are no-ops until OnPresent()
+    // Waits for a free present-queue slot (frame latency waitable). Once per handed-over frame: further calls are no-ops until FrameHandedOver()
     void WaitOnSwapChain();
-    void OnPresent() { m_swapchain_waited = false; }
+    void FrameHandedOver() { m_frameSlots.handedOver(); }
 
     // Back-buffer surface for the swap-chain handoff.
     HRESULT AcquireBackBufferSurface(ID3D11Texture2D** ppSurface);
@@ -83,7 +84,7 @@ private:
     ID3D11DeviceContext* d3d_contexts_pool[R__NUM_CONTEXTS]{};
 
     HANDLE m_frameLatencyWaitableObject{};
-    bool m_swapchain_waited{}; // a slot was taken and Present has not given it back yet
+    r5_wait::FrameSlots m_frameSlots; // main thread only
 };
 
 extern ECORE_API CHW HW;

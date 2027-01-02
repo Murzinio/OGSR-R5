@@ -302,7 +302,7 @@ void CHW::CreateSwapChain2(HWND hw)
     _RELEASE(swapchain);
 
     R_CHK(m_pSwapChain->SetMaximumFrameLatency(2));
-    m_swapchain_waited = false;
+    m_frameSlots.newSwapchain();
     m_frameLatencyWaitableObject = m_pSwapChain->GetFrameLatencyWaitableObject();
 }
 
@@ -851,12 +851,10 @@ bool CHW::ThisInstanceIsGlobal() const
 void CHW::WaitOnSwapChain()
 { 
     // https://learn.microsoft.com/en-us/windows/uwp/gaming/reduce-latency-with-dxgi-1-3-swap-chains
-    // Every successful wait takes a present-queue slot and only Present gives it back, so wait at most once per presented frame:
+    // Every successful wait takes a present-queue slot and only Present gives it back, so wait at most once per handed-over frame:
     // a frame that waited but did not present (window inactive, device lost) would otherwise eat a slot and the next waits would block forever.
-    if (m_swapchain_waited || !m_frameLatencyWaitableObject)
+    if (!m_frameLatencyWaitableObject || !m_frameSlots.take())
         return;
-
-    m_swapchain_waited = true;
 
     // Blocking wait (no spinning). The timeout only guards against a hung GPU / lost signal
     WaitForSingleObjectEx(m_frameLatencyWaitableObject, 1000, TRUE);
@@ -1203,7 +1201,7 @@ namespace
 } // namespace
 #endif
 
-// Presents through the hardware adapter and clears the per-frame wait latch at the OnPresent handoff.
+// Presents through the hardware adapter and counts the frame as handed over for the latency wait.
 void CHW::PresentSwapChain(u32 syncInterval, u32 flags)
 {
     if (!m_pSwapChain)
@@ -1235,6 +1233,8 @@ void CHW::PresentSwapChain(u32 syncInterval, u32 flags)
     {
         IDXGISwapChain3* chain = nullptr;
         R_CHK(m_pSwapChain->QueryInterface(IID_PPV_ARGS(&chain)));
+        // Counted where the frame leaves the main thread, not where Present returns (N9 T0).
+        FrameHandedOver();
         const r5::FrameResult presented = level_ui_bridge::present(chain, syncInterval, flags);
         const HRESULT result = presented.hr;
         // The frame CSV keeps only a presented frame, stamped here before any logging or callback.
@@ -1257,7 +1257,6 @@ void CHW::PresentSwapChain(u32 syncInterval, u32 flags)
         }
 #endif
         R_CHK(result);
-        OnPresent();
         if (presented.live)
         {
             const r5::LevelLivePresent& live = *presented.live;
@@ -1317,7 +1316,7 @@ void CHW::PresentSwapChain(u32 syncInterval, u32 flags)
         r5_timing::csvPresent(Device.dwFrame, SUCCEEDED(shown) && g_pGameLevel && g_pGameLevel->bReady,
             Device.dwTimeGlobal, presentedAt);
         CHK_DX(shown);
-        OnPresent();
+        FrameHandedOver();
     }
     level_ui_bridge::bypassPresent();
 }
