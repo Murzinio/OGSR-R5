@@ -175,7 +175,7 @@ public:
     // record(), mapped write-only with an explicit empty read range and
     // never mapped for reading.
     // Check mode only (-r5_lamp_mask_check): what PSAccum counts for one view and frame slot, read
-    // when the slot records again, so the GPU has finished with it.
+    // by drainCheck once the GPU has finished with it.
     struct LampCheck
     {
         Microsoft::WRL::ComPtr<ID3D12Resource> counts, zero, read; // kCheckBytes each
@@ -235,6 +235,36 @@ public:
     DeferredPass& operator=(const DeferredPass&) = delete;
     // Releases the device-bound pipeline state.
     ~DeferredPass() = default;
+
+    // Check mode: reads the counts this slot's view is waiting for. The GPU has finished the slot.
+    void drainCheck(Upload& upload) noexcept
+    try
+    {
+        if (upload.check_ && upload.check_->pending)
+            readCheck(*upload.check_);
+    }
+    catch (...)
+    {
+    }
+
+    // The counts were recorded on a list that is not submitted: there is nothing to read.
+    static void dropCheck(Upload& upload) noexcept
+    {
+        if (upload.check_)
+            upload.check_->pending = false;
+    }
+
+    // Logs what was summed since the last line, before the slots go.
+    void flushCheck() noexcept
+    try
+    {
+        for (unsigned view = 0; view < 2; ++view)
+            if (checkSum_[view].since != 0)
+                logCheck(view);
+    }
+    catch (...)
+    {
+    }
 
     // Records Accum -> Resolve -> Display for one view. All pointers
     // and handles must be live through submission; the Upload must
@@ -670,8 +700,7 @@ public:
             // N9 candidate 9: one choice for all lamp batches of this view. Without masks the view is
             // drawn with the loop over every row; they never refuse the pass.
             const bool masksOff = r5_fix_switches::off(r5_fix_switches::Fix::lamp_masks);
-            // Check mode: this slot's counts of last time are logged first. Without its counters a view
-            // can't be checked and takes the loop over every row.
+            // Check mode: without its counters a view can't be checked and takes the loop over every row.
             LampCheck* const check = maskCheckOn() && !masksOff ? beginCheck(device, upload) : nullptr;
             const bool masks = !masksOff && (!maskCheckOn() || check != nullptr) &&
                 fillMasks(device, stream, width, height, upload, localStream, zeroLamps, check);
@@ -1809,17 +1838,12 @@ private:
 
     static constexpr UINT64 kCheckBytes = UINT64(level_local::kBatchSlots) * level_lamp_mask::kCheckStride;
 
-    // The slot's counters, made on first use, with the counts of its last view read and logged.
-    // Null without memory.
+    // The slot's counters, made on first use. Null without memory.
     LampCheck* beginCheck(ID3D12Device* device, Upload& upload) noexcept
     try
     {
         if (upload.check_)
-        {
-            if (upload.check_->pending)
-                readCheck(*upload.check_);
             return upload.check_.get();
-        }
         auto check = std::make_unique<LampCheck>();
         const auto buffer = [device](D3D12_HEAP_TYPE type, D3D12_RESOURCE_STATES state, D3D12_RESOURCE_FLAGS flags,
                                 Microsoft::WRL::ComPtr<ID3D12Resource>& out)
@@ -1880,10 +1904,18 @@ private:
     void readCheck(LampCheck& check)
     {
         check.pending = false;
+        const unsigned view = check.pip ? 1u : 0u;
         void* cpu = nullptr;
         const D3D12_RANGE all{ 0, static_cast<SIZE_T>(kCheckBytes) };
-        if (FAILED(check.read->Map(0, &all, &cpu)) || cpu == nullptr)
+        const HRESULT mapped = check.read->Map(0, &all, &cpu);
+        if (FAILED(mapped) || cpu == nullptr)
+        {
+            char failed[128];
+            _snprintf_s(failed, sizeof(failed), _TRUNCATE, "R5LAMPMASK read failed view=%s frame=%u hr=%08lx",
+                check.pip ? "scope" : "main", check.csvFrame, static_cast<unsigned long>(mapped));
+            r5_timing::log(failed);
             return;
+        }
         const auto* const words = static_cast<const std::uint32_t*>(cpu);
         std::uint64_t missed = 0;
         for (std::uint32_t k = 0; k < check.batches; ++k)
@@ -1914,7 +1946,6 @@ private:
         if (check.hasControl)
             check.control = check.rows[mostRow];
 
-        const unsigned view = check.pip ? 1u : 0u;
         r5_timing::csvCountAt(check.csvFrame, view, r5_csv::Count::lamp_checked, 1);
         r5_timing::csvCountAt(check.csvFrame, view, r5_csv::Count::lamp_missed_hits, missed);
         CheckSum& sum = checkSum_[view];
@@ -1925,19 +1956,41 @@ private:
         sum.hits += missed;
         sum.missedViews += missed != 0 ? 1u : 0u;
         sum.most = (std::max)(sum.most, missed);
-        if (sum.views != 1 && sum.since < 600 && !firstMiss)
-            return;
-        char text[320];
+        // The control proves something only where the cleared lamp lit pixels: every one of them is a miss.
+        sum.controlViews += clearedLit > 0 ? 1u : 0u;
+        sum.controlCaught += clearedLit > 0 && missed >= clearedLit ? 1u : 0u;
+        sum.cleared = check.cleared;
+        sum.clearedLit = clearedLit;
+        sum.rows = rows;
+        sum.litRows = litRows;
+        sum.listed = std::move(listed);
+        if (sum.views == 1 || sum.since >= 600 || firstMiss)
+            logCheck(view);
+    }
+
+    // The sums since the last line of one view, and the rows of its last checked view.
+    void logCheck(unsigned view)
+    {
+        CheckSum& sum = checkSum_[view];
+        const char* const name = view != 0 ? "scope" : "main";
+        char control[96]{};
+        if (r5_diag_gate::has("-r5_lamp_mask_clear"))
+        {
+            _snprintf_s(control, sizeof(control), _TRUNCATE, " control_views=%u control_caught=%u control=%s",
+                sum.controlViews, sum.controlCaught,
+                sum.controlViews == 0 ? "inconclusive" : sum.controlCaught == sum.controlViews ? "found" : "MISSED");
+        }
+        char text[448];
         _snprintf_s(text, sizeof(text), _TRUNCATE,
             "R5LAMPMASK check view=%s checked=%u views=%u missed_hits=%llu max_in_view=%llu views_with_misses=%u "
-            "cleared_row=%d cleared_row_lit=%u rows=%u rows_lit=%u",
-            check.pip ? "scope" : "main", sum.views, sum.since, static_cast<unsigned long long>(sum.hits),
-            static_cast<unsigned long long>(sum.most), sum.missedViews, check.cleared, clearedLit, rows, litRows);
+            "cleared_row=%d cleared_row_lit=%u rows=%u rows_lit=%u%s",
+            name, sum.views, sum.since, static_cast<unsigned long long>(sum.hits),
+            static_cast<unsigned long long>(sum.most), sum.missedViews, sum.cleared, sum.clearedLit, sum.rows,
+            sum.litRows, control);
         r5_timing::log(text);
-        const std::string line = std::string("R5LAMPMASK lit view=") + (check.pip ? "scope" : "main") +
-            " row:pixels" + listed;
+        const std::string line = std::string("R5LAMPMASK lit view=") + name + " row:pixels" + sum.listed;
         r5_timing::log(line.c_str());
-        sum.since = sum.missedViews = 0;
+        sum.since = sum.missedViews = sum.controlViews = sum.controlCaught = 0;
         sum.hits = sum.most = 0;
     }
 
@@ -1994,6 +2047,22 @@ private:
         }
         if (check != nullptr)
         {
+            // The counters are 32 bit, one per batch: a count can wrap above 2^32 lamp hits.
+            std::uint32_t largest = total;
+            for (std::uint32_t k = 0; batches.count > 1 && k < batches.count; ++k)
+            {
+                const std::uint32_t first = batches.first(k);
+                const std::uint32_t in = k + 1 < batches.count ? batches.end[k] - first : total - first;
+                largest = k == 0 ? in : (std::max)(largest, in);
+            }
+            if (!overflowLogged_ && std::uint64_t(width) * height * largest > 0xffffffffull)
+            {
+                overflowLogged_ = true;
+                char text[128];
+                _snprintf_s(text, sizeof(text), _TRUNCATE, "R5LAMPMASK may overflow: pixels=%llu lamps=%u",
+                    static_cast<unsigned long long>(std::uint64_t(width) * height), largest);
+                r5_timing::log(text);
+            }
             const std::uint32_t rows = zeroLamps ? 0u : batches.count > 1 ? batches.end[0] : total;
             check->rows.assign(stream.lights.begin(), stream.lights.begin() + rows);
             check->cleared = -1;
@@ -3102,12 +3171,17 @@ private:
 
     std::uint32_t maskRecords_ = 0;
     std::uint32_t uncheckedViews_ = 0;
+    bool overflowLogged_ = false;
     // The checked views of the main and the scope view since the last log line.
     struct CheckSum
     {
         std::uint32_t views = 0, since = 0, missedViews = 0;
+        std::uint32_t controlViews = 0, controlCaught = 0; // views where the cleared lamp lit pixels
         std::uint64_t hits = 0, most = 0;
         bool everMissed = false;
+        int cleared = -1; // these four and `listed`: the last checked view
+        std::uint32_t clearedLit = 0, rows = 0, litRows = 0;
+        std::string listed;
     };
     CheckSum checkSum_[2];
     double maskMs_ = 0.0;

@@ -584,6 +584,9 @@ public:
             }
         if (samplerCheck_)
             refreshSamplerPasses();
+        // Lamp mask check: this slot has retired, so its counts are read now, whatever this frame draws.
+        for (Target& target : slots_[slot].targets)
+            deferred_.drainCheck(target.upload);
         active_.swap(pending_);
         recording_ = true;
         // One frame, one mask; and one answer on the list checks for every recording pass, from what the
@@ -593,7 +596,10 @@ public:
         releaseOtherShadowArray(completedFence);
         const HRESULT hr = recordFrame(device, list, arena, slot);
         if (FAILED(hr))
+        {
+            dropChecks(slot);
             return poison(hr);
+        }
         recordingSlot_ = slot;
         return S_OK;
     }
@@ -954,6 +960,8 @@ public:
                 image.second.uploadRecorded = false;
         active_.clear();
         recording_ = false;
+        if (recordingSlot_ < kNativeFrameSlots)
+            dropChecks(recordingSlot_);
         recordingSlot_ = kNativeFrameSlots;
         poison(E_ABORT);
     }
@@ -989,9 +997,26 @@ public:
     }
 
 private:
+    // Lamp mask check: a slot recorded on a list that is not submitted has no counts.
+    void dropChecks(unsigned slot) noexcept
+    {
+        for (Target& target : slots_[slot].targets)
+            DeferredPass::dropCheck(target.upload);
+    }
+
+    // Lamp mask check: reads every slot's waiting counts and logs the sums, after GPU idle.
+    void drainChecks() noexcept
+    {
+        for (Slot& slot : slots_)
+            for (Target& target : slot.targets)
+                deferred_.drainCheck(target.upload);
+        deferred_.flushCheck();
+    }
+
     // Releases the effect and geometry caches and their slot staging after GPU idle.
     void releaseCaches()
     {
+        drainChecks();
         skin_.drain();
         gbufferSkin_.drain();
         // Deferred animated models: verified idle only — reset
@@ -1075,6 +1100,7 @@ public:
     {
         samplerCheck_ = true;
         builtAnisotropy_ = 0; // never a captured value: forces one rebuild
+        drainChecks();
         resetTargets();
         resetHistory();
         // Deferred animated models: same idle-owned release as
@@ -11012,6 +11038,7 @@ float2 PSMover(VSOutput input) : SV_Target0
     // Releases a retired view's attachments, per-pass data and readback mappings.
     void resetTarget(Target& target)
     {
+        deferred_.drainCheck(target.upload); // before the counts go with the target
         target.thermal = {};
         resetReadback(target.idReadback);
         resetReadback(target.colorReadback);
