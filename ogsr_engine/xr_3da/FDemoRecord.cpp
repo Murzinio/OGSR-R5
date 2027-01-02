@@ -8,7 +8,6 @@
 #include "xr_input.h"
 #include "xr_object.h"
 #include "CustomHUD.h"
-#include "../Include/present_copy.h"
 
 static Flags32 s_hud_flag{}, s_dev_flags{};
 
@@ -274,8 +273,6 @@ void CDemoRecord::MakeCubeMapFace(Fvector& D, Fvector& N)
 BOOL CDemoRecord::ProcessCam(SCamEffectorInfo& info)
 {
     info.dont_apply = false;
-    // The map and cube pictures are taken in here, right after the frame they show.
-    present_copy::state().expect();
     //if (!file)
     //    return TRUE;
 

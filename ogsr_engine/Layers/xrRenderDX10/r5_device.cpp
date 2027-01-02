@@ -12,7 +12,6 @@
 #include "../../Include/r5_diag_gate.h"
 #include "../../Include/r5_audit.h"
 #include "../../Include/level_ui.h"
-#include "../../Include/present_copy.h"
 #include "r5_native_ui.h"
 #include "r5_level_draw.h"
 #include "r5_level_upload.h"
@@ -83,6 +82,7 @@ struct State
     bool debug = false;
     // Native-only: copy of the last presented image, at rest in COPY_DEST.
     ComPtr<ID3D12Resource> lastPresent;
+    bool lastPresentValid = false;
     bool worldSinceReset = false; // a native world frame was presented
     UINT64 debugSeen = 0; // info-queue messages debugStatus has reported
     // Hybrid native ring (N1): independent per-slot allocators, lists and
@@ -1329,14 +1329,7 @@ static bool probeDrawsAlways() noexcept
     return always;
 }
 
-bool waitingForFirstPresent() noexcept { return g.device12 && g.nativeOnly && !present_copy::state().presented; }
-
-// -r5_present_copy_always: copy every finished picture, as before N9.
-static bool presentCopyAlways() noexcept
-{
-    static const bool always = r5_diag_gate::has("-r5_present_copy_always");
-    return always;
-}
+bool waitingForFirstPresent() noexcept { return g.device12 && g.nativeOnly && !g.lastPresentValid; }
 
 void noteDeviceReset() noexcept
 {
@@ -1348,7 +1341,7 @@ HRESULT captureLastPresent(std::vector<unsigned char>& pixels, unsigned& width,
     unsigned& height, DXGI_FORMAT& format)
 try
 {
-    if (!g.device12 || !g.nativeOnly || !g.lastPresent || !present_copy::state().fresh)
+    if (!g.device12 || !g.nativeOnly || !g.lastPresent || !g.lastPresentValid)
         return E_UNEXPECTED;
     const D3D12_RESOURCE_DESC desc = g.lastPresent->GetDesc();
     D3D12_PLACED_SUBRESOURCE_FOOTPRINT layout{};
@@ -1894,8 +1887,7 @@ HRESULT present(IDXGISwapChain3* swapchain, unsigned syncInterval,
     if (useNative)
         drawPreviewLabel();
 #endif
-    const bool keepCopy = g.nativeOnly && (presentCopyAlways() || present_copy::state().wanted());
-    if (keepCopy)
+    if (g.nativeOnly)
     {
         presentStep = "ensureLastPresent", hr = ensureLastPresent(output->GetDesc());
         if (FAILED(hr))
@@ -2103,7 +2095,7 @@ HRESULT present(IDXGISwapChain3* swapchain, unsigned syncInterval,
     if (SUCCEEDED(hr) && useLive)
         g.lastLiveOutputFormat = outputFormat;
     if (SUCCEEDED(hr) && g.nativeOnly)
-        present_copy::state().onPresent(keepCopy);
+        g.lastPresentValid = true;
     // Lead 44B: a frame before the first measured exposure makes no thumbnail.
     if (SUCCEEDED(hr) && g.nativeOnly && useLive && g.levelLive.exposureApplied())
         g.worldSinceReset = true;
@@ -2215,7 +2207,7 @@ HRESULT drain()
     // Drop the surface; device/queue/fence/allocators/list are preserved
     // for the next surface() (resize path).
     g.lastPresent.Reset();
-    present_copy::state().reset();
+    g.lastPresentValid = false;
     g.worldSinceReset = false;
     g.surface11.Reset();
     g.width = 0;
@@ -2419,9 +2411,7 @@ void destroy(TeardownStatus* out, void (*report)(UINT, UINT, const char*))
     g.probe.reset();
     g.previewLabel = {};
     g.lastPresent.Reset();
-    present_copy::state().reset();
-    present_copy::state().waiting.clear();
-    present_copy::state().expected = 0;
+    g.lastPresentValid = false;
     g.worldSinceReset = false;
     g.levelUi.reset();
     g.pdaUi.reset();

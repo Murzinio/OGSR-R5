@@ -27,7 +27,6 @@
 #endif
 #include "../../Include/r5_audit.h"
 #include "../../Include/r5_timing.h"
-#include "../../Include/present_copy.h"
 #include "../xrRenderPC_R4/level_ui_tap.h"
 #include "../xrRenderPC_R4/level_ui_bridge.h"
 #include "r5_level_draw.h"
@@ -1254,7 +1253,6 @@ void CHW::PresentSwapChain(u32 syncInterval, u32 flags)
         }
 #endif
         R_CHK(result);
-        present_copy::state().run(); // screenshots that waited for this present
         OnPresent();
         r5::LevelLivePresent live{};
         if (r5::takeLivePresent(live))
