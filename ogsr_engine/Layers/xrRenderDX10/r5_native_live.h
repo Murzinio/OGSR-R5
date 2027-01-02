@@ -52,6 +52,7 @@
 #include "../../Include/level_exposure_shader.h"
 #include "../../Include/level_post_store.h"
 #include "../../Include/level_temporal_direct.h"
+#include "../../Include/level_temporal_tables.h"
 #include "../../Include/level_frame.h"
 #include "../../Include/level_grade.h"
 #include "../../Include/level_grade_shader.h"
@@ -586,6 +587,9 @@ public:
             }
         if (samplerCheck_)
             refreshSamplerPasses();
+        // Lamp mask check: this slot has retired, so its counts are read now, whatever this frame draws.
+        for (Target& target : slots_[slot].targets)
+            deferred_.drainCheck(target.upload);
         active_.swap(pending_);
         recording_ = true;
         // One frame, one mask; and one answer on the list checks for every recording pass, from what the
@@ -595,7 +599,10 @@ public:
         releaseOtherShadowArray(completedFence);
         const HRESULT hr = recordFrame(device, list, arena, slot);
         if (FAILED(hr))
+        {
+            dropChecks(slot);
             return poison(hr);
+        }
         recordingSlot_ = slot;
         return S_OK;
     }
@@ -956,6 +963,8 @@ public:
                 image.second.uploadRecorded = false;
         active_.clear();
         recording_ = false;
+        if (recordingSlot_ < kNativeFrameSlots)
+            dropChecks(recordingSlot_);
         recordingSlot_ = kNativeFrameSlots;
         poison(E_ABORT);
     }
@@ -991,9 +1000,26 @@ public:
     }
 
 private:
+    // Lamp mask check: a slot recorded on a list that is not submitted has no counts.
+    void dropChecks(unsigned slot) noexcept
+    {
+        for (Target& target : slots_[slot].targets)
+            DeferredPass::dropCheck(target.upload);
+    }
+
+    // Lamp mask check: reads every slot's waiting counts and logs the sums, after GPU idle.
+    void drainChecks() noexcept
+    {
+        for (Slot& slot : slots_)
+            for (Target& target : slot.targets)
+                deferred_.drainCheck(target.upload);
+        deferred_.flushCheck();
+    }
+
     // Releases the effect and geometry caches and their slot staging after GPU idle.
     void releaseCaches()
     {
+        drainChecks();
         skin_.drain();
         gbufferSkin_.drain();
         // Deferred animated models: verified idle only — reset
@@ -1077,6 +1103,7 @@ public:
     {
         samplerCheck_ = true;
         builtAnisotropy_ = 0; // never a captured value: forces one rebuild
+        drainChecks();
         resetTargets();
         resetHistory();
         // Deferred animated models: same idle-owned release as
@@ -2541,7 +2568,7 @@ private:
 
     static constexpr uint32_t kHistoryColorRtvs =
         level_targets::kViews * level_targets::kSlotsPerView;
-    static constexpr UINT kTemporalSrvsPerSlot = 9; // t8: the stored display image of the current scene
+    static constexpr UINT kTemporalSrvsPerSlot = level_temporal_tables::kSrvs;
 
     // Create (or rebind on size/generation change) one view's
     // three FP16 history targets and their RTV/SRV descriptors. Rebind
@@ -2751,8 +2778,8 @@ private:
 
         D3D12_DESCRIPTOR_HEAP_DESC heap{};
         heap.Type = D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;
-        // A separate table for each in-flight native frame slot.
-        heap.NumDescriptors = kNativeFrameSlots * kTemporalSrvsPerSlot;
+        // A table for each in-flight native frame slot, and one more each for the stored hub image.
+        heap.NumDescriptors = level_temporal_tables::size(kNativeFrameSlots);
         heap.Flags = D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE;
         hr = device->CreateDescriptorHeap(&heap, IID_PPV_ARGS(&temporalSrvHeap_));
         if (FAILED(hr))
@@ -3111,9 +3138,11 @@ private:
         srv.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
         srv.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
         srv.Texture2D.MipLevels = 1;
+        // Not the resolve's table: its draws are in the same command list and run after this write.
+        const UINT hubTable =
+            level_temporal_tables::first(level_temporal_tables::Pass::hub, slotIndex, kNativeFrameSlots);
         device->CreateShaderResourceView(main.color.Get(), &srv,
-            offset(temporalSrvHeap_->GetCPUDescriptorHandleForHeapStart(), temporalSrvStride_,
-                slotIndex * kTemporalSrvsPerSlot));
+            offset(temporalSrvHeap_->GetCPUDescriptorHandleForHeapStart(), temporalSrvStride_, hubTable));
 
         const PassScope pass(list, r5_gpu::Pass::post_display);
         auto barrier = transition(main.color.Get(), D3D12_RESOURCE_STATE_RENDER_TARGET,
@@ -3124,7 +3153,7 @@ private:
         list->SetGraphicsRootSignature(temporalRoot_.Get());
         list->SetGraphicsRoot32BitConstants(0, 16, &constants, 0);
         D3D12_GPU_DESCRIPTOR_HANDLE table = temporalSrvHeap_->GetGPUDescriptorHandleForHeapStart();
-        table.ptr += static_cast<UINT64>(temporalSrvStride_) * slotIndex * kTemporalSrvsPerSlot;
+        table.ptr += static_cast<UINT64>(temporalSrvStride_) * hubTable;
         list->SetGraphicsRootDescriptorTable(1, table);
         drawDisplayStore(list, main, slotIndex, temporalPsoHub_.Get(), view->width, view->height);
         std::swap(barrier.Transition.StateBefore, barrier.Transition.StateAfter);
@@ -3216,9 +3245,11 @@ private:
         const bool fetch = temporalDisplay_ && !r5_fix_switches::off(r5_fix_switches::Fix::temporal_fetch) &&
             (storedTaps ? temporalPsoFetchStored_ : temporalPsoFetch_);
 
+        const UINT resolveSrvs =
+            level_temporal_tables::first(level_temporal_tables::Pass::resolve, slotIndex, kNativeFrameSlots);
         const D3D12_CPU_DESCRIPTOR_HANDLE srvBase = offset(
             temporalSrvHeap_->GetCPUDescriptorHandleForHeapStart(),
-            temporalSrvStride_, slotIndex * kTemporalSrvsPerSlot);
+            temporalSrvStride_, resolveSrvs);
         D3D12_SHADER_RESOURCE_VIEW_DESC srv{};
         srv.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
         srv.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
@@ -3334,8 +3365,7 @@ private:
         list->SetGraphicsRoot32BitConstants(0, temporalDisplay_ ? 16 : 8, &constants, 0);
         D3D12_GPU_DESCRIPTOR_HANDLE resolveTable =
             temporalSrvHeap_->GetGPUDescriptorHandleForHeapStart();
-        resolveTable.ptr += static_cast<UINT64>(temporalSrvStride_) *
-            slotIndex * kTemporalSrvsPerSlot;
+        resolveTable.ptr += static_cast<UINT64>(temporalSrvStride_) * resolveSrvs;
         list->SetGraphicsRootDescriptorTable(1, resolveTable);
         if (storedTaps)
         {
@@ -6444,7 +6474,7 @@ float2 PSMover(VSOutput input) : SV_Target0
     // Creates or reuses the selected slot's view targets and their descriptor and capture resources.
     HRESULT ensureTargets(ID3D12Device* device, unsigned slotIndex)
     {
-        // With the frame CSV, a call over 2 ms says what it created and destroyed meanwhile.
+        // With the frame CSV, a call over 2 ms says what it created meanwhile.
         struct SlowTargets
         {
             const long long start = r5_timing::ticks();
@@ -6457,8 +6487,8 @@ float2 PSMover(VSOutput input) : SV_Target0
                     return;
                 const r5_creations::Totals now = r5_creations::thread();
                 char line[200];
-                std::snprintf(line, sizeof(line), "R5TARGETS %u %d ms=%.3f created=%llu released=%llu createMs=%.3f",
-                    state.frame, state.play, ms, now.created - before.created, now.released - before.released,
+                std::snprintf(line, sizeof(line), "R5TARGETS %u %d ms=%.3f created=%llu createMs=%.3f",
+                    state.frame, state.play, ms, now.created - before.created,
                     now.createMs - before.createMs);
                 r5_timing::log(line);
             }
@@ -11217,6 +11247,7 @@ float2 PSMover(VSOutput input) : SV_Target0
     // Releases a retired view's attachments, per-pass data and readback mappings.
     void resetTarget(Target& target)
     {
+        deferred_.drainCheck(target.upload); // before the counts go with the target
         target.thermal = {};
         resetReadback(target.idReadback);
         resetReadback(target.colorReadback);
