@@ -202,13 +202,13 @@ Added by Claude Sonnet 5.6 (claude-sonnet-5-6), 2 January 2027. Two more fix swi
 
 `temporal_fetch` picks the same depth offset as before. The history sample has the value of the four loads where the reprojection lands on a pixel centre (a still camera on a still surface, and motion by whole pixels). Elsewhere the sampler holds the fraction in 1/256 steps, so the sampled position differs by up to 1/512 of a pixel per axis: less than one 8-bit code even over noise. R4 takes one bilinear sample too. A failed optional shader logs `R5REPAIR off=temporal_fetch` and the resolve reads as before.
 
-### `temporal_direct`, off unless asked
+### `temporal_direct`, on by default
 
-Not a fix switch, because it changes the picture: `-r5_temporal_direct` or console `r5_temporal_direct 1`, both only with `-r5_diag`. `r5_fix_off` does not touch it.
+On for everybody since 2 January 2027: the owner approved it after seeing the old path, the new one and R4 side by side. Bright areas differ by up to about two 8-bit codes from the old path, and the new one is the closer to R4. Not a fix switch, because it changes the picture: `r5_fix_off` does not touch it. Console `r5_temporal_direct 0`, with `-r5_diag`, takes the old path for comparison.
 
-The display resolve's history already holds display values. Today the resolve's copy back maps them to scene linear (8 ACES iterations per pixel) and the grade maps them to display values again. With the switch, the copy back and the stored hub image are left out, and the grade, the bloom map and the `ss_manowar` mask read the history. That is R4's order, which never maps its TAA output again. Passes: `post_temporal`, `post_display`.
+The display resolve's history already holds display values. On the old path the resolve's copy back maps them to scene linear (8 ACES iterations per pixel) and the grade maps them to display values again. On the new path the copy back and the stored hub image are left out, and the grade, the bloom map and the `ss_manowar` mask read the history. That is R4's order, which never maps its TAA output again. Passes: `post_temporal`, `post_display`.
 
-A frame keeps today's path when anything reads the linear hub: depth of field, the linear blur chain (rain streaks, bloom without its own map, `post_repairs` off), a dump, no history (first frame, resize, reset, camera cut, AA off), `tonemap_once` off, or a stored shader variant that is not there. The log says which: `R5DIRECT frame=... on=0|1 why=...`, one row per change, 64 rows at most. The decision is in [level_temporal_direct.h](../../ogsr_engine/Include/level_temporal_direct.h).
+A frame takes the old path when anything reads the linear hub: depth of field, the linear blur chain (rain streaks, bloom without its own map, `post_repairs` off), a dump, no history (first frame, resize, reset, camera cut, AA off), `tonemap_once` off, or a stored shader variant that is not there. The log says which: `R5DIRECT frame=... on=0|1 why=...`, one row per change, 64 rows at most. The decision is in [level_temporal_direct.h](../../ogsr_engine/Include/level_temporal_direct.h).
 
 ## How the passes add up
 

@@ -60,9 +60,9 @@ Measured on the Release builds `e8b647aa7` and `1ed7a5247` in the same way, this
 | **Create nothing during play** (`keep_objects`) | In every frame with bullet marks or blood a descriptor heap was created and the old one destroyed. About once a second such a call took 2 to 27 ms | The heap is kept per frame slot and only grows. A counter, `d3d12_creations`, shows new cases | 0 | 1.1 / 0.6, and **no more stalls** (84 before, 0 after in the same start) | no | **can copy**: a descriptor pool is destroyed and created per frame in `wallmarks.cpp:181-197`, `:245-253`, `emissive.cpp:155-163`, `forward.cpp:141-150`, `grass.cpp:199-207`, `particles.cpp:200-209`, `transparent.cpp:280-289`. Reset and reuse it as `deferred_surface.cpp:839-866` does |
 | **No draw that only copies the scene** (`resolve_copy`) | The resolve ended with a full-screen copy that temporal anti-aliasing overwrites | Left out when nobody reads it | 0.06 / 0.07 | not measured | no | no: has no temporal anti-aliasing |
 | **Fewer reads in temporal anti-aliasing** (`temporal_fetch`) | Depth and history were read texel by texel, and a mask was written that nobody reads | Gathers and one filtered sample | 0.02 / 0.03 | – | no | no |
-| **Temporal anti-aliasing on the display picture, as in R4** (`temporal_direct`, **off**) | After anti-aliasing the picture was turned back into linear light and tonemapped again | The finished picture is used directly | 1.05 / 0.81 | – / 0.6 | no: works like this | no |
+| **Temporal anti-aliasing on the display picture, as in R4** (`temporal_direct`, on since 2 January 2027) | After anti-aliasing the picture was turned back into linear light and tonemapped again | The finished picture is used directly | 1.05 / 0.81 | – / 0.6 | no: works like this | no |
 
-`temporal_direct` changes bright pixels slightly, on average 0.1 of 255 steps in two test places. Against R4's own shaders it is the closer one. The owner decides whether it is switched on.
+`temporal_direct` changes bright pixels slightly, on average 0.1 of 255 steps in two test places. Against R4's own shaders it is the closer one. The owner approved it on 2 January 2027 and it is on by default; `r5_temporal_direct 0` (with `-r5_diag`) takes the old path.
 
 **Result, one short pair of runs per preset** (average fps):
 
