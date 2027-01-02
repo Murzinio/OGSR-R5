@@ -1984,6 +1984,8 @@ private:
         // across PiP and main inside one frame.
         for (const level_view::View& check : active_)
         {
+            // Peak rows of these checks: the view's own, not the renderer's (level_peaks).
+            const level_peaks::ViewScope peaks(check.pip, check.frame);
             if (!receiverGate(check))
                 return E_INVALIDARG;
             if ((level_checked::recheck() && !level_wallmark::validate(check.wallmarks,
@@ -2274,6 +2276,7 @@ private:
             }
 #endif
             const ViewScope viewScope(list, static_cast<unsigned>(targetIndex));
+            const level_peaks::ViewScope peaks(view.pip, view.frame);
             const UINT64 viewStartBytes = counted && arena ? arena->usedBytes() : 0;
             failedCall_ = "recordView", hr = recordView(device, list, arena, view, slot, targetIndex, surface);
             if (FAILED(hr))

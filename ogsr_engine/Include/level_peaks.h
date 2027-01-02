@@ -46,6 +46,8 @@ struct Row {
     size_t demand, cap;
     bool over, final;
     const char* level;
+    // Frame of the recorded view the row comes from; 0 outside recording (the sink takes its own).
+    std::uint32_t frame;
 };
 // Publishes per-list demand and capacity so producer observations can be reported together.
 struct Slot {
@@ -77,10 +79,25 @@ inline int& viewOverride() {
     static thread_local int v = -1;
     return v;
 }
-struct ViewScope { // Groups peak observations by the active view and restores the caller's attribution at scope exit.
+inline std::uint32_t& frameOverride() {
+    static thread_local std::uint32_t f = 0;
+    return f;
+}
+// Groups peak observations by the active view and restores the caller's attribution at scope exit.
+// The recorder gives the view's frame too: a row from below present() must not read the renderer or the
+// device, which may already be on a later frame. An inner scope without a frame keeps the outer one.
+struct ViewScope {
     int before = viewOverride();
-    explicit ViewScope(bool pip) { viewOverride() = pip ? 1 : 0; }
-    ~ViewScope() { viewOverride() = before; }
+    std::uint32_t frameBefore = frameOverride();
+    explicit ViewScope(bool pip, std::uint32_t frame = 0) {
+        viewOverride() = pip ? 1 : 0;
+        if (frame)
+            frameOverride() = frame;
+    }
+    ~ViewScope() {
+        viewOverride() = before;
+        frameOverride() = frameBefore;
+    }
     ViewScope(const ViewScope&) = delete;
     ViewScope& operator=(const ViewScope&) = delete;
 };
@@ -94,7 +111,7 @@ inline void emit(Slot& slot, unsigned list, bool pip, bool final) {
     const size_t demand = slot.peak.load(), cap = slot.cap.load();
     slot.reported.store(demand);
     if (state().sink)
-        state().sink(Row{kNames[list], pip, demand, cap, demand > cap, final, state().level.c_str()});
+        state().sink(Row{kNames[list], pip, demand, cap, demand > cap, final, state().level.c_str(), frameOverride()});
 }
 
 // demand: entries the list would hold if nothing were refused (a push site passes size + 1).

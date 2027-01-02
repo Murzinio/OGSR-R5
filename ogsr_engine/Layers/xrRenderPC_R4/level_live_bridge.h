@@ -725,7 +725,7 @@ inline level_setting_rows::Seen& settingRowsSeen()
 // N8 M4 A11: one R5PEAK row. Demand above cap is a refused list.
 inline void logPeakRow(const level_peaks::Row& row)
 {
-    Msg("R5PEAK %u level=%s view=%s list=%s demand=%zu cap=%zu over=%d final=%d", Device.dwFrame,
+    Msg("R5PEAK %u level=%s view=%s list=%s demand=%zu cap=%zu over=%d final=%d", row.frame ? row.frame : Device.dwFrame,
         row.level, row.pip ? "pip" : "main", row.list, row.demand,
         row.cap, row.over ? 1 : 0, row.final ? 1 : 0);
 }
