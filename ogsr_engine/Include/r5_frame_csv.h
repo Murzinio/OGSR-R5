@@ -47,7 +47,12 @@ namespace r5_csv
     X(harvest_wet) \
     X(commit_setup) \
     X(commit_rigid) \
-    X(commit_join) /* skin_prepare is part of it */ \
+    X(commit_skin_hands_light /* skin_prepare is part of it */) \
+    X(commit_sun) \
+    X(commit_effects) \
+    X(commit_meadow) \
+    X(commit_local) \
+    X(commit_emissive) \
     X(commit_tail)
 
 // Counts per view.
