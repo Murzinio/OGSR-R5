@@ -106,6 +106,9 @@ Phases that only R5 has (`r_static_wait` to `r_commit`, `live_record`) stay zero
 | `cpu_latency_wait_ms` | The wait for a present-queue slot before `Present`. Normally no wait, as the slot was taken after the previous frame |
 | `cpu_fps_lock_ms` | The frame limiter |
 | `cpu_latency_wait_next_ms` | The wait for the next present-queue slot, after `Present` and the limiter |
+| `cpu_render_wait_ms` | `-r5_render_thread=on`: the main thread's wait for the render thread to finish the frame before |
+| `cpu_render_job_ms` | `-r5_render_thread=on`: the render thread's work of a frame the main thread did not wait for. The main thread ran beside it, so `cpu_present_rest_ms` of such a row takes only the waits from `cpu_present_ms`, and its `cpu_present_ui_check_ms` is work done in the next frame |
+| `input_to_present_ms` | From the moment the main thread read the frame's input to the return of its `Present`. Empty for a frame without input (loading) |
 
 `present_ms` is stamped when `Present` returns, so `cpu_fps_lock_ms` and `cpu_latency_wait_next_ms` of a row lie in the interval that ends at the next row's `present_ms`.
 
@@ -131,6 +134,7 @@ Added by Claude Sonnet 5.6 (claude-sonnet-5-6), 2 January 2027. One fix switch, 
 
 | Fix switch | What it turns off | Columns that change |
 |---|---|---|
+| `render_thread` | Only with `-r5_render_thread=sync` or `on`: everything below `present()` runs on its own thread. Off takes the thread away between two frames, back to one thread | `cpu_frame_ms`, `cpu_render_wait_ms`, `cpu_render_job_ms`, `input_to_present_ms` |
 | `shadow_proof` | The model draws of a sun cascade, a lamp face and the rain map aren't checked a second time while they are recorded. The collection or the hand-over has checked the same draws against the same transform, and the view is read only from then on; a catalog change, or the switch `list_checks` off, brings the check at recording back | `cpu_live_record_ms`, `cpu_present_ms` |
 
 ## GPU passes

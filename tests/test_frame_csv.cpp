@@ -153,6 +153,105 @@ TEST(FrameCsv, ValuesAfterThePresentStayWithTheFrameAndOldFramesDoNotReplaceTheO
     CHECK_EQ(csv.at(1, "present_ms"), "2.000");
 }
 
+// The render thread writes frame 30 while the main thread already writes 31, and 31 is seen first.
+TEST(FrameCsv, TwoFramesOpenTakeSpansInMixedOrder)
+{
+    Table table(8);
+    table.phase(29, "render", 1.0);
+    table.present(29, 290.0, 29, true);
+    table.phase(31, "frame_move", 4.0);   // main, next frame
+    table.phase(30, "live_record", 2.0);  // render thread: older than an open row
+    table.count(30, 0, Count::draws, 7);
+    table.phase(31, "r_commit", 5.0);
+    table.cpu(30, 1, Cpu::submit, 0.5);
+    table.phase(30, "present_execute", 0.25);
+    table.present(30, 300.0, 30, true);
+    table.phase(30, "present", 3.0);      // the main thread's span of 30, after its present
+    table.phase(31, "render", 6.0);
+    table.present(31, 310.0, 31, true);
+    const Csv csv(table);
+    CHECK_EQ(csv.size(), 4u); // 29, 30 main and pip, 31
+    CHECK_EQ(csv.at(1, "frame"), "30");
+    CHECK_EQ(csv.at(1, "view"), "main");
+    CHECK_EQ(csv.at(1, "cpu_live_record_ms"), "2.0000");
+    CHECK_EQ(csv.at(1, "cpu_present_execute_ms"), "0.2500");
+    CHECK_EQ(csv.at(1, "cpu_present_ms"), "3.0000");
+    CHECK_EQ(csv.at(1, "cpu_present_rest_ms"), "0.7500");
+    CHECK_EQ(csv.at(1, "draws"), "7");
+    CHECK_EQ(csv.at(1, "cpu_frame_move_ms"), "0.0000");
+    CHECK_EQ(csv.at(2, "view"), "pip");
+    CHECK_EQ(csv.at(2, "cpu_submit_ms"), "0.5000");
+    CHECK_EQ(csv.at(3, "frame"), "31");
+    CHECK_EQ(csv.at(3, "cpu_frame_move_ms"), "4.0000");
+    CHECK_EQ(csv.at(3, "cpu_r_commit_ms"), "5.0000");
+    CHECK_EQ(csv.at(3, "cpu_render_ms"), "6.0000");
+    CHECK_EQ(csv.at(3, "cpu_live_record_ms"), "0.0000");
+}
+
+TEST(FrameCsv, TheInputDelayRunsFromTheFirstReadToThePresent)
+{
+    Table table(4);
+    table.input(5, 1000.0);
+    table.input(5, 1001.0); // a second read of the same frame
+    table.present(5, 1012.5, 5, true);
+    table.present(6, 1020.0, 6, true); // a frame without input, as while loading
+    const Csv csv(table);
+    CHECK_EQ(csv.at(0, "input_to_present_ms"), "12.500");
+    CHECK_EQ(csv.at(1, "input_to_present_ms"), "");
+}
+
+// A frame whose job ran beside the main thread: its `present` on that thread holds only the waits.
+TEST(FrameCsv, AFrameRecordedBesideTheMainThreadTakesOnlyItsWaitsFromPresent)
+{
+    Table table(4);
+    table.phase(1, "present", 10.0);
+    table.phase(1, "render_wait", 3.0);
+    table.phase(1, "latency_wait_next", 2.0);
+    table.phase(1, "render_job", 8.0);
+    table.phase(1, "live_record", 6.0); // on the render thread, not part of the 10 ms
+    table.present(1, 10.0, 1, true);
+    const Csv csv(table);
+    CHECK_EQ(csv.at(0, "cpu_present_rest_ms"), "5.0000");
+    CHECK_EQ(csv.at(0, "cpu_render_job_ms"), "8.0000");
+}
+
+// The values are the same in whatever order the spans of open frames arrive.
+TEST(FrameCsv, AFrameDroppedWhileTheNextIsOpenLeavesItAlone)
+{
+    Table table(8);
+    table.phase(5, "render", 1.0);
+    table.phase(6, "frame_move", 2.0);
+    table.present(5, 50.0, 5, false); // menu frame
+    table.phase(5, "present", 9.0);   // a late span of the dropped frame
+    table.phase(6, "render", 3.0);
+    table.present(6, 60.0, 6, true);
+    table.present(7, 70.0, 7, true);
+    const Csv csv(table);
+    CHECK_EQ(csv.size(), 2u);
+    CHECK_EQ(csv.at(0, "frame"), "6");
+    CHECK_EQ(csv.at(0, "cpu_frame_move_ms"), "2.0000");
+    CHECK_EQ(csv.at(0, "cpu_render_ms"), "3.0000");
+    CHECK_EQ(csv.at(1, "frame"), "7");
+    CHECK_EQ(csv.at(1, "cpu_present_ms"), "0.0000");
+}
+
+// Three frames stay open; a fourth takes the oldest one's place.
+TEST(FrameCsv, TheOldestOpenRowMakesRoom)
+{
+    Table table(8);
+    for (std::uint32_t frame = 1; frame <= kOpenRows + 1; ++frame)
+        table.count(frame, 0, Count::draws, frame);
+    table.count(1, 0, Count::lamps, 5); // older than every open row: no place
+    table.present(2, 20.0, 2, true);
+    table.present(3, 30.0, 3, true);
+    table.present(4, 40.0, 4, true);
+    const Csv csv(table);
+    CHECK_EQ(csv.size(), 3u);
+    CHECK_EQ(csv.at(0, "frame"), "2");
+    CHECK_EQ(csv.at(0, "draws"), "2");
+    CHECK_EQ(csv.at(2, "draws"), "4");
+}
+
 TEST(FrameCsv, FramesWithoutALevelAreNotKept)
 {
     Table table(8);

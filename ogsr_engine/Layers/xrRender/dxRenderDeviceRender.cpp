@@ -304,7 +304,9 @@ dxRenderDeviceRender::DeviceState dxRenderDeviceRender::GetDeviceState()
     //case DXGI_ERROR_DEVICE_RESET: return dsNeedReset;
     //}
 
-    return dsOK;
+    // With an R5 render thread a hidden window can run out of present-queue slots: its frames are not
+    // drawn until one comes, and the messages go on.
+    return HW.FrameMayStart() ? dsOK : dsLost;
 }
 
 void dxRenderDeviceRender::OnAssetsChanged()

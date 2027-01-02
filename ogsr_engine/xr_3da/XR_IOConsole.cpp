@@ -14,6 +14,7 @@
 #include "GameFont.h"
 
 #include "../Include/xrRender/UIRender.h"
+#include "../Include/console_log_view.h"
 #include "../Layers/xrRenderPC_R4/level_ui_tap.h"
 
 constexpr float UI_BASE_WIDTH = 1024.0f;
@@ -395,21 +396,32 @@ void CConsole::OnRender()
     }
 
 	// ---------------------
-	u32 log_line = LogFile.size() - 1;
+	// The lines to draw are copied under the log's lock: any thread may add a line meanwhile, which can
+	// move them all (R5's render thread logs while the console draws).
+	u32 log_line;
+	xr_vector<std::string> shown;
+	{
+		std::scoped_lock lock(LogFileLock());
+		log_line = LogFile.size() - 1;
+		float y = ypos - lineDistance;
+		// `clear` may have emptied the log since the scroll position was set: never start past its end.
+		for (int i = console_log::newestShown(LogFile.size(), scroll_delta); i >= 0; --i)
+		{
+			y -= lineDistance;
+			if (y < -1.0f)
+				break;
+			shown.push_back(LogFile[i]);
+		}
+	}
 	ypos -= lineDistance;
-	for (int i = log_line - scroll_delta; i >= 0; --i)
+	for (const std::string& line : shown)
 	{
 		ypos -= lineDistance;
 		if (ypos < -1.0f)
 		{
 			break;
 		}
-		LPCSTR ls = ((LogFile)[i]).c_str();
-
-		if (!ls)
-		{
-			continue;
-		}
+		LPCSTR ls = line.c_str();
 		Console_mark cm = (Console_mark)ls[0];
 		pFont->SetColor(get_mark_color(cm));
 		//u8 b = (is_mark( cm ))? 2 : 0;

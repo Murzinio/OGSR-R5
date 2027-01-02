@@ -182,7 +182,8 @@ inline std::optional<level_flare::Quad> captureSun(u32 frame)
 // Empty when R4 would not draw the gradient. Every call logs one LEVELFLARE row.
 inline std::optional<level_flare::Quad> capture(u32 dev, u32 play, bool pip)
 {
-    level_flare::sink = [](const char* line) { Msg("%s", line); };
+    if (!level_flare::sink) // a render thread reads it (dx10HW.cpp sets it before that)
+        level_flare::sink = [](const char* line) { Msg("%s", line); };
     std::optional<level_flare::Quad> result;
     const char* reason = "no_flare";
     auto& env = g_pGamePersistent->Environment();

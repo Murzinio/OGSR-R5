@@ -34,12 +34,16 @@ static bool open_log()
 
 extern bool OnMainThread();
 
+static thread_local bool noDialogs = false;
+
+void xrDebug::no_dialogs_on_this_thread() { noDialogs = true; }
+
 static void ShowErrorMessage(const char* msg, const bool show_msg = false)
 {
     extern void LogD3D11DebugMessages();
     LogD3D11DebugMessages();
 
-    const bool on_ttapi_thread = !OnMainThread();
+    const bool on_ttapi_thread = noDialogs || !OnMainThread();
     const bool background = window_mode::background();
 
     if (!on_ttapi_thread && !background)

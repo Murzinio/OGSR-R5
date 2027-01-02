@@ -128,6 +128,7 @@ std::atomic<std::uint64_t> g_lists{0};
 std::atomic<unsigned> g_phase{static_cast<unsigned>(Phase::Startup)};
 std::atomic<unsigned> g_phaseOverride{0}; // Phase + 1, 0 = none
 std::atomic<unsigned> g_view{static_cast<unsigned>(View::Outside)};
+thread_local unsigned t_context = 0; // ContextScope: 1 + phase + (view << 8), 0 = the process's
 std::atomic<DWORD> g_mainThread{0};
 
 // Reentrancy depth per hooked layer. D3D11On12 submits to the queue from inside
@@ -505,9 +506,9 @@ void record(Family family, unsigned slot, unsigned context, unsigned origin)
 {
     if (sealed())
         return;
-    const unsigned over = g_phaseOverride.load(std::memory_order_relaxed);
-    const unsigned phase = over ? over - 1 : g_phase.load(std::memory_order_relaxed);
-    const unsigned view = g_view.load(std::memory_order_relaxed);
+    const Context at = currentContext();
+    const unsigned phase = static_cast<unsigned>(at.phase);
+    const unsigned view = static_cast<unsigned>(at.view);
     const unsigned thread = GetCurrentThreadId() == g_mainThread.load(std::memory_order_relaxed) ? 0u : 1u;
     const std::uint64_t key = (static_cast<std::uint64_t>(family) << 39) | (static_cast<std::uint64_t>(slot) << 30)
         | (static_cast<std::uint64_t>(phase) << 27) | (static_cast<std::uint64_t>(context & 0xffff) << 11)
@@ -1698,7 +1699,7 @@ void setView(View view)
 
 View view()
 {
-    return static_cast<View>(g_view.load(std::memory_order_relaxed));
+    return currentContext().view;
 }
 
 void frameEnd(Phase phase)
@@ -1711,6 +1712,21 @@ void frameEnd(Phase phase)
         && (flags().injectSubmit || flags().injectD3D11 || flags().injectQuery || flags().injectList))
         runInjection();
 }
+
+Context currentContext()
+{
+    if (t_context)
+        return {static_cast<Phase>((t_context - 1) & 0xff), static_cast<View>((t_context - 1) >> 8)};
+    const unsigned over = g_phaseOverride.load(std::memory_order_relaxed);
+    return {static_cast<Phase>(over ? over - 1 : g_phase.load(std::memory_order_relaxed)),
+        static_cast<View>(g_view.load(std::memory_order_relaxed))};
+}
+
+ContextScope::ContextScope(Context context) : previous(t_context)
+{
+    t_context = 1 + static_cast<unsigned>(context.phase) + (static_cast<unsigned>(context.view) << 8);
+}
+ContextScope::~ContextScope() { t_context = previous; }
 
 PhaseScope::PhaseScope(Phase phase)
     : previous(g_phaseOverride.exchange(static_cast<unsigned>(phase) + 1))

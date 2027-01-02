@@ -858,10 +858,11 @@ inline void logSettingRows(u32 frame)
     // Lead item 224: the bias each grade and post pass was built with.
     static unsigned seenGrade = 0, seenPostPp = 0;
     const auto built = [frame](const r5_sampler::Built& pass, unsigned& seen, const char* name) {
-        if (pass.count == seen)
+        const r5_sampler::Build now = pass.read(); // the render thread may be building
+        if (now.count == seen)
             return;
-        seen = pass.count;
-        Msg("R5SAMPLER %u pass=%s mip_bias=%g", frame, name, pass.bias);
+        seen = now.count;
+        Msg("R5SAMPLER %u pass=%s mip_bias=%g", frame, name, now.bias);
     };
     built(r5_sampler::gradeBuilt, seenGrade, "grade");
     built(r5_sampler::postPpBuilt, seenPostPp, "post_pp");

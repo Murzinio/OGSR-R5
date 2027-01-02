@@ -176,4 +176,45 @@ TEST(LevelUiCache, DestroyedMovieTextureReleasesItsSnapshot)
     CHECK(!store.wasDropped("a"));
     CHECK_EQ(pending->rgba.size(), 100u);
 }
+
+namespace
+{
+// What the frame still out on the render thread holds.
+std::vector<std::shared_ptr<const Frame>> frameBefore;
+bool ReleaseFrameBefore()
+{
+    if (frameBefore.empty())
+        return false;
+    frameBefore.clear();
+    return true;
+}
+} // namespace
+
+// N9 T2: with `on` the frame before still holds its images while the next one is collected. Two frames
+// that each fit must not run out of room: the finished frame is completed and the admission repeated.
+TEST(LevelUiCache, AFullCacheCompletesTheFrameBeforeAndRetriesOnce)
+{
+    Store store(2, 1000);
+    const auto image = [] { return MakeFrame(10); };
+    // The next frame's images, each admitted and then held by it.
+    std::vector<std::shared_ptr<const Frame>> next;
+    const auto admit = [&](const char* name, bool (*release)()) {
+        const auto add = image();
+        const bool added =
+            level_ui_cache::admit([&] { return store.addImage(name, add, 10); }, release);
+        if (added)
+            next.push_back(add);
+        return added;
+    };
+    // The frame before: its own image and its PDA's.
+    for (const char* name : {"before", "before_pda"})
+    {
+        frameBefore.push_back(image());
+        CHECK(store.addImage(name, frameBefore.back(), 10));
+    }
+    CHECK(!admit("third", nullptr)); // what happened before: a refusal, and the UI stops the game
+    CHECK(admit("third", &ReleaseFrameBefore));
+    CHECK(admit("fourth", &ReleaseFrameBefore));  // room without another release
+    CHECK(!admit("fifth", &ReleaseFrameBefore)); // the current frame's own stay pinned
+}
 #endif

@@ -87,6 +87,24 @@ View view();
 // armed -r5_audit_inject.
 void frameEnd(Phase phase);
 
+// The phase and view that events of the calling thread count under. A thread that records a handed-over
+// frame takes the ones the main thread had at the hand-over, which may have moved on since (N9 T2).
+struct Context
+{
+    Phase phase;
+    View view;
+};
+Context currentContext();
+struct ContextScope
+{
+    // Counts this thread's events under `context` until the scope ends.
+    explicit ContextScope(Context context);
+    ~ContextScope();
+    ContextScope(const ContextScope&) = delete;
+    ContextScope& operator=(const ContextScope&) = delete;
+    unsigned previous;
+};
+
 struct PhaseScope // override for resize; restores on exit
 {
     // Overrides the reported renderer phase until the scope ends.

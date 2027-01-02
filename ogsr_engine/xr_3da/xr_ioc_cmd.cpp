@@ -486,6 +486,7 @@ public:
 
     virtual void Execute(LPCSTR args)
     {
+        std::scoped_lock lock(LogFileLock()); // other threads add lines
         LogFile.clear();
     }
     virtual void Status(TStatus& S) { S[0] = 0; }

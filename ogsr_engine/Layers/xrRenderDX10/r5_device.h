@@ -21,6 +21,7 @@
 #include "../../Include/level_dynamic_wallmark.h"
 #include "../../Include/level_world_ui.h"
 #include "../../Include/r5_frame_packet.h"
+#include "../../Include/r5_render_thread.h"
 
 namespace r5
 {
@@ -156,8 +157,6 @@ HRESULT surface(unsigned width, unsigned height, ID3D11Texture2D** outTexture);
 // top-down raw RGBA8 before/after pair only when frame.sample is set.
 // Names the step and native record call behind a failed present().
 const char* presentFailureStep();
-// Returns the innermost native recording operation associated with the latest present failure.
-const char* presentFailureLiveCall();
 
 // Main thread, once per frame: takes what was queued since the last hand-over, with the switches as they
 // stand now. The caller adds the frame number, the present arguments and the captured UI.
@@ -165,6 +164,20 @@ FramePacket takeFramePacket();
 // Submits the packet's world and optional UI into the swap-chain buffer before presenting it. The
 // packet's contents move to the recorder; the UI frame comes back in the result.
 FrameResult present(IDXGISwapChain3* swapchain, FramePacket&& packet);
+// -r5_render_thread=on: a thread that frames can be handed to without waiting.
+bool renderOverlaps() noexcept;
+// Hands the packet to the render thread and returns. Only when renderOverlaps(), with no frame out.
+void presentLater(IDXGISwapChain3* swapchain, FramePacket&& packet);
+// Joins the render thread and gives the result of the frame presentLater() handed over, once. False when
+// there is none. What the job threw is thrown here.
+bool collectPresent(FrameResult& result);
+// Completes the handed-over frame, if one is out: joins and runs the consumer given to
+// startRenderThread(). Every entry below that needs the recorder does this first. False: the join was not
+// possible (a message handler with the job inside Present); the caller leaves the device alone.
+bool completeFrame() noexcept;
+// For a full cache: completes a frame that is out, which frees what its result holds. False when none
+// was out, or off the thread that handed it over.
+bool releaseFinishedFrame() noexcept;
 
 // Back-buffer resource format from the most recent successful live present.
 DXGI_FORMAT lastLiveOutputFormat();
@@ -253,8 +266,17 @@ bool gpuMayBeBusy() noexcept;
 // Queries the DX12 device removal result while the bridge still owns the device.
 HRESULT deviceRemovedReason() noexcept;
 // The calls that needed the recorder idle, by reason, and how many came during a present (N9 T0,
-// Include/r5_device_idle.h). One row for the frame log.
+// Include/r5_device_idle.h), then the render thread's mode and job count. One row for the frame log.
 std::string deviceIdleReport();
+// N9 T1 (Include/r5_render_thread.h): one thread for everything below present(), or none. Called once
+// after createNativeOnly, on the main thread. `onStart` runs first on the new thread. Off starts
+// nothing and only notes that the caller records. False: no thread could be made.
+// `refuse` ends the game when a caller could not join the render thread; it must not return. `consume`
+// collects a handed-over frame (collectPresent()) and deals with its result.
+bool startRenderThread(r5_render::Mode mode, std::function<void()> onStart = {}, void (*refuse)(const char*) = nullptr,
+    void (*consume)() = nullptr);
+// Before shutdown: waits for the running job and ends the thread. destroy() does it too.
+void stopRenderThread() noexcept;
 #if defined(OGSR_PRIVATE_FAULT)
 // Exposes the private fault tag that has fired, if any, for the caller's exit receipt.
 const char* faultFired() noexcept; // the injected fault's name once it fired

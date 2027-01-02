@@ -3,8 +3,10 @@
 //
 // One row per frame and view, kept in memory and written when the level closes. CPU values arrive
 // during their frame; GPU values arrive some frames later and find their row by the frame number.
-// The row of the running frame is "open" until its present: a present without a level drops it, so
-// menu and loading frames are not kept. Rows are reserved ahead and the table stops growing when full.
+// A frame's row is "open" until its present: a present without a level drops it, so menu and loading
+// frames are not kept. Up to kOpenRows frames are open at once and their values may come in any order
+// (the render thread writes one frame while the main thread writes the next, N9 T1). Presents come in
+// frame order. Rows are reserved ahead and the table stops growing when full.
 //
 // Author: Claude Sonnet 5.6 (claude-sonnet-5-6, Claude Code), 1 January 2027.
 
@@ -114,7 +116,9 @@ namespace r5_csv
     X(present_signal) \
     X(latency_wait) \
     X(fps_lock) \
-    X(latency_wait_next)
+    X(latency_wait_next) \
+    X(render_wait) /* the main thread's wait for the render thread (`on`, N9 T2) */ \
+    X(render_job)  /* the render thread's job of a frame that was not waited for (`on`) */
 
 #define R5_CSV_ID(id) id,
 #define R5_CSV_NAME(id) #id,
@@ -131,15 +135,20 @@ inline constexpr const char* kPhaseNames[kPhaseCount] = {R5_CSV_PHASES(R5_CSV_NA
 #undef R5_CSV_NAME
 
 // The phases that run inside `present`. cpu_present_rest_ms is what `present` takes beyond them.
-// The last three are the scheduler waits; a name that is not a phase here is skipped.
+// The last four are waits; a name that is not a phase here is skipped.
 inline constexpr const char* kPresentParts[] = {"live_record", "gpu_wait", "swapchain", "present_compose",
     "present_ui", "present_ui_check", "present_execute", "present_signal", "latency_wait", "fps_lock",
-    "latency_wait_next"};
+    "latency_wait_next", "render_wait"};
+// A frame with `render_job`: only these parts of its `present` ran on the main thread, the rest of its
+// recording ran beside it.
+inline constexpr const char* kMainPresentParts[] = {"latency_wait", "fps_lock", "latency_wait_next", "render_wait"};
 
 inline const char* name(Cpu part) { return kCpuNames[static_cast<std::size_t>(part)]; }
 
 // Rows one level can keep: about 16 minutes at 200 frames a second.
 inline constexpr std::size_t kRowLimit = 200000;
+// Frames that can be open at once: the render thread's, the main thread's and one to spare.
+inline constexpr std::size_t kOpenRows = 3;
 
 // Distinct values among the first `count`, which are sorted in place: the up to six light rows of a
 // point lamp name one lamp.
@@ -193,6 +202,7 @@ struct Row
 {
     std::uint32_t frame;
     double presentMs;
+    double inputMs; // when the main thread read the input of the frame, 0 without
     std::uint32_t timeGlobal;
     r5_gpu::State gpu;
     float gpuFrameMs;
@@ -216,6 +226,12 @@ public:
                     target->phases[i] += static_cast<float>(ms);
                 return;
             }
+    }
+    // The moment the input of `frame` was read, on the clock of present_ms; the first one counts.
+    void input(std::uint32_t frame, double ms) noexcept
+    {
+        if (Row* target = row(frame); target && target->inputMs == 0.0)
+            target->inputMs = ms;
     }
     void cpu(std::uint32_t frame, unsigned view, Cpu part, double ms) noexcept
     {
@@ -245,8 +261,9 @@ public:
     {
         if (!kept)
         {
-            if (openValid_ && open_.frame == frame)
-                openValid_ = false;
+            for (std::size_t i = 0; i < kOpenRows; ++i)
+                if (openValid_[i] && open_[i].frame == frame)
+                    openValid_[i] = false;
             return;
         }
         if (find(frame))
@@ -256,7 +273,10 @@ public:
             return;
         current->presentMs = presentMs;
         current->timeGlobal = timeGlobal;
-        openValid_ = false;
+        // Presents are in frame order: an older frame that is still open will never be presented.
+        for (std::size_t i = 0; i < kOpenRows; ++i)
+            if (openValid_[i] && open_[i].frame <= frame)
+                openValid_[i] = false;
         if (rows_.size() >= limit_)
         {
             ++dropped_;
@@ -314,27 +334,43 @@ public:
     void clear() noexcept
     {
         rows_.clear();
-        openValid_ = false;
+        for (bool& valid : openValid_)
+            valid = false;
         dropped_ = unmatched_ = 0;
     }
 
 private:
     static constexpr std::size_t kChunk = 1u << 16;
 
-    // The row that takes values of `frame`: the open one, a kept one, or a new open one.
-    // Null for a frame older than the open or last kept one that has no row: it was not kept.
+    // The row that takes values of `frame`: an open one, a kept one, or a new open one.
+    // Null for a frame older than the last kept one that has no row: it was not kept. With every open
+    // row taken, the oldest makes room, and a frame older than all of them gets none.
     Row* row(std::uint32_t frame) noexcept
     {
-        if (openValid_ && open_.frame == frame)
-            return &open_;
+        for (std::size_t i = 0; i < kOpenRows; ++i)
+            if (openValid_[i] && open_[i].frame == frame)
+                return &open_[i];
         if (Row* kept = find(frame))
             return kept;
-        if ((openValid_ && frame < open_.frame) || (!rows_.empty() && frame < rows_.back().frame))
+        if (!rows_.empty() && frame < rows_.back().frame)
             return nullptr;
-        open_ = {};
-        open_.frame = frame;
-        openValid_ = true;
-        return &open_;
+        std::size_t at = 0;
+        for (std::size_t i = 0; i < kOpenRows; ++i)
+        {
+            if (!openValid_[i])
+            {
+                at = i;
+                break;
+            }
+            if (open_[i].frame < open_[at].frame)
+                at = i;
+        }
+        if (openValid_[at] && frame < open_[at].frame)
+            return nullptr;
+        open_[at] = {};
+        open_[at].frame = frame;
+        openValid_[at] = true;
+        return &open_[at];
     }
     // The kept rows are in frame order. GPU values can be many rows late: a slot is read when it is
     // used again, and frames without a live main view use none.
@@ -363,7 +399,7 @@ private:
             text.append(",cpu_").append(part).append("_ms");
         for (const char* phaseName : kPhaseNames)
             text.append(",cpu_").append(phaseName).append("_ms");
-        text += ",cpu_present_rest_ms\n";
+        text += ",cpu_present_rest_ms,input_to_present_ms\n";
     }
 
     static void number(std::string& text, double value, int precision = 4)
@@ -381,18 +417,26 @@ private:
     }
 
     // The part of `present` that no other column names. 0 without a `present` span.
+    static double phaseOf(const Row& r, const char* phaseName) noexcept
+    {
+        for (std::size_t i = 0; i < kPhaseCount; ++i)
+            if (std::strcmp(kPhaseNames[i], phaseName) == 0)
+                return r.phases[i];
+        return 0.0;
+    }
     static double presentRest(const Row& r) noexcept
     {
-        double rest = 0.0;
-        for (std::size_t i = 0; i < kPhaseCount; ++i)
-            if (std::strcmp(kPhaseNames[i], "present") == 0)
-                rest = r.phases[i];
+        double rest = phaseOf(r, "present");
         if (rest == 0.0)
             return 0.0;
-        for (std::size_t i = 0; i < kPhaseCount; ++i)
-            for (const char* part : kPresentParts)
-                if (std::strcmp(kPhaseNames[i], part) == 0)
-                    rest -= r.phases[i];
+        if (phaseOf(r, "render_job") != 0.0)
+        {
+            for (const char* part : kMainPresentParts)
+                rest -= phaseOf(r, part);
+            return rest;
+        }
+        for (const char* part : kPresentParts)
+            rest -= phaseOf(r, part);
         return rest;
     }
 
@@ -444,13 +488,16 @@ private:
         text += ',';
         if (main)
             number(text, presentRest(r));
+        text += ',';
+        if (main && r.inputMs > 0.0)
+            number(text, r.presentMs - r.inputMs, 3);
         text += '\n';
     }
 
     std::size_t limit_;
     std::vector<Row> rows_;
-    Row open_{};
-    bool openValid_ = false;
+    Row open_[kOpenRows]{};
+    bool openValid_[kOpenRows]{};
     std::size_t dropped_ = 0, unmatched_ = 0;
 };
 } // namespace r5_csv

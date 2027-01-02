@@ -486,22 +486,34 @@ inline int selectedIndex(uint32_t dev) {
 
 // CHW::PresentSwapChain R5 path: the hand-over. The queued views and the open
 // capture's frame go to the native presenter in one packet.
-inline r5::FrameResult present(IDXGISwapChain3* chain, unsigned syncInterval, unsigned presentFlags) {
+// Nothing when `overlap`: the frame went to the render thread and its result is collected later.
+inline std::optional<r5::FrameResult> present(
+    IDXGISwapChain3* chain, unsigned syncInterval, unsigned presentFlags, bool overlap) {
     initOnce();
     State& s = state();
     const bool captured = (s.enabled.load() || HW.nativeOnly) && !s.failed.load() && s.open.load();
     if (captured && Device.dwFrame != s.openDev) {
         fail("device_frame_changed");
         r5::FrameResult refused;
+        refused.frame = Device.dwFrame;
         refused.hr = E_FAIL;
         return refused;
     }
     r5::FramePacket packet = r5::takeFramePacket();
     packet.frame = Device.dwFrame;
+    packet.timeGlobal = Device.dwTimeGlobal;
+    packet.levelReady = g_pGameLevel && g_pGameLevel->bReady;
+    packet.precache = Device.dwPrecacheFrame;
     packet.syncInterval = syncInterval;
     packet.presentFlags = presentFlags;
+    const auto handOver = [chain, overlap](r5::FramePacket&& ready) -> std::optional<r5::FrameResult> {
+        if (!overlap)
+            return r5::present(chain, std::move(ready));
+        r5::presentLater(chain, std::move(ready));
+        return std::nullopt;
+    };
     if (!captured)
-        return r5::present(chain, std::move(packet));
+        return handOver(std::move(packet));
     level_ui::Frame frame{};
     frame.deviceFrame = Device.dwFrame;
     frame.width = Device.dwWidth;
@@ -547,7 +559,7 @@ inline r5::FrameResult present(IDXGISwapChain3* chain, unsigned syncInterval, un
     s.open.store(false);
     packet.uiLoading = s.loadingFrame;
     packet.ui = std::move(frame);
-    return r5::present(chain, std::move(packet));
+    return handOver(std::move(packet));
 }
 
 // Writes one archive file with exclusive creation and reports whether all bytes were written.

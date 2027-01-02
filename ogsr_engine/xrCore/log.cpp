@@ -1,6 +1,7 @@
 #include "stdafx.h"
 
 #include "log.h"
+#include "../Include/console_log_view.h"
 #include "../Include/r5_timing.h"
 
 #include <fstream> //для std::ofstream
@@ -13,12 +14,18 @@ xr_vector<std::string> LogFile;
 static std::ofstream logstream;
 string_path logFName{};
 
+std::recursive_mutex& LogFileLock()
+{
+    // A function-local static: lines are logged while other globals are still being made.
+    static std::recursive_mutex logCS;
+    return logCS;
+}
+
 static void AddOne(std::string& split, bool first_line)
 {
-    static std::recursive_mutex logCS;
-    // Start before taking logCS so the timing includes contention as well as output and flush.
+    // Start before taking the lock so the timing includes contention as well as output and flush.
     const long long started = r5_timing::ticks();
-    std::scoped_lock lock(logCS);
+    std::scoped_lock lock(LogFileLock());
 
     if (IsDebuggerPresent())
     { //Вывод в отладчик студии
@@ -55,29 +62,9 @@ static void AddOne(std::string& split, bool first_line)
 
     //LogFile.push_back(split); //Вывод в консоль
 
-    if (last_str == split)
-    {
-        std::string tmp = split;
-
-        if (items_count == 0)
-            items_count = 2;
-        else
-            items_count++;
-
-        tmp += " [";
-        tmp += std::to_string(items_count);
-        tmp += "]";
-
-        LogFile.erase(LogFile.end() - 1);
-        LogFile.push_back(tmp);
-    }
-    else
-    {
-        // DUMP_PHASE;
-        LogFile.push_back(split);
-        last_str = split;
-        items_count = 0;
-    }
+    // A repeated line is folded into the newest one. `clear` can have emptied the list since: OGSR then
+    // erased the last element of nothing.
+    console_log::append(LogFile, last_str, items_count, split);
 
 
     if (logstream.is_open())

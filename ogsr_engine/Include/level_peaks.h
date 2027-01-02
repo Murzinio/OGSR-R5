@@ -7,7 +7,7 @@
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
-#include <string>
+#include <mutex>
 #include <string>
 
 namespace level_peaks {
@@ -68,11 +68,18 @@ inline State& state() {
     static State s;
     return s;
 }
+// The level's name is written on the main thread and read by the recorder's rows, which may run meanwhile
+// with a render thread (N9 T2).
+inline std::mutex& levelLock() {
+    static std::mutex lock;
+    return lock;
+}
 // Names the level used by subsequent receipts, defaulting to none for an empty name. Every main view asks;
 // the string is written only for a new name (N9 T0): a row from below present() reads it at any time.
 // True when it was written.
 inline bool setLevel(const char* name) {
     const char* wanted = name != nullptr && name[0] != '\0' ? name : "none";
+    const std::scoped_lock guard(levelLock());
     if (state().level == wanted)
         return false;
     state().level = wanted;
@@ -116,8 +123,10 @@ inline void configure(void (*sink)(const Row&), bool (*pip)()) {
 inline void emit(Slot& slot, unsigned list, bool pip, bool final) {
     const size_t demand = slot.peak.load(), cap = slot.cap.load();
     slot.reported.store(demand);
-    if (state().sink)
+    if (state().sink) {
+        const std::scoped_lock guard(levelLock()); // the sink reads the name
         state().sink(Row{kNames[list], pip, demand, cap, demand > cap, final, state().level.c_str(), frameOverride()});
+    }
 }
 
 // demand: entries the list would hold if nothing were refused (a push site passes size + 1).

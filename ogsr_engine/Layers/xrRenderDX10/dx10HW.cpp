@@ -3,6 +3,8 @@
 
 #include "stdafx.h"
 #include "../../Include/r5_diag_gate.h"
+#include "../../Include/r5_fix_switches.h"
+#include "../../Include/r5_main_gate.h"
 #include "../../Include/vk_game_api.h"
 
 #include "../xrRender/HW.h"
@@ -29,6 +31,8 @@
 #include "../../Include/r5_timing.h"
 #include "../xrRenderPC_R4/level_ui_tap.h"
 #include "../xrRenderPC_R4/level_ui_bridge.h"
+#include "../../Include/level_flare.h"
+#include "../../Include/level_world_ui.h"
 #include "r5_level_draw.h"
 #include "r5_level_life_log.h"
 #include "r5_scene.h"
@@ -56,6 +60,9 @@ static void releaseWhenIdle(r5::TeardownStatus& teardown, IDXGISwapChain2*& swap
         }
     };
 }
+static void collectPresented(); // `on`: ends the frame the render thread still has
+static r5_render::Mode commandedRenderThread = r5_render::Mode::off; // -r5_render_thread=
+extern bool use_reshade; // the ReShade compatibility add-on is registered (x_ray.cpp)
 static unsigned long long nativePresents = 0;
 static bool liveOutputFormatLogged = false;
 static bool imguiDx11Active = false;
@@ -306,6 +313,30 @@ void CHW::CreateSwapChain2(HWND hw)
     m_frameLatencyWaitableObject = m_pSwapChain->GetFrameLatencyWaitableObject();
 }
 
+// Starts the render thread, or none for `off`. The new thread reports faults and is named as the main
+// thread is; float settings are copied with every job.
+static void startRender(r5_render::Mode mode)
+{
+    r5_render::syncCalls.report = [](const char* operation, DWORD error) {
+        Msg("! R5THREAD %s failed: win32=%lu", operation, error);
+    };
+    if (!r5::startRenderThread(mode, [terminate = std::get_terminate()] {
+            std::set_terminate(terminate);
+            set_current_thread_name("R5 render");
+            xrDebug::no_dialogs_on_this_thread();
+        }, [](const char* reason) {
+            Msg("! R5THREAD refused=%s", reason);
+            FATAL("R5: the device was asked for while the render thread could not be joined");
+        }, &collectPresented))
+    {
+        FATAL("R5: the render thread could not be started");
+        std::terminate(); // a debugger's Continue returns from the report
+    }
+    level_ui_images::releaseFinishedFrame = &r5::releaseFinishedFrame;
+    if (mode != r5_render::Mode::off)
+        Msg("R5THREAD mode=%s", mode == r5_render::Mode::on ? "on" : "sync");
+}
+
 void CHW::CreateDevice(HWND m_hWnd)
 {
     if (vk_game::selected)
@@ -351,6 +382,10 @@ void CHW::CreateDevice(HWND m_hWnd)
             DestroyD3D();
             return;
         }
+        // N9 T1: a render thread for everything below present(), off unless a diagnostic run asks.
+        r5_render::Mode renderThread = r5_render::Mode::off;
+        if (!r5_render::modeFrom(r5_diag_gate::process(), renderThread))
+            FATAL("R5: -r5_render_thread= takes off, sync or on");
         const HRESULT nativeHr = r5::createNativeOnly(m_pAdapter, createDeviceFlags);
         if (FAILED(nativeHr))
         {
@@ -361,6 +396,11 @@ void CHW::CreateDevice(HWND m_hWnd)
         }
         noLegacy = true;
         nativeOnly = true;
+        // Recording reads these log sinks, so they are set before it has a thread of its own.
+        level_world_ui::logLine = [](const char* line) { Msg("%s", line); };
+        level_flare::sink = [](const char* line) { Msg("%s", line); };
+        commandedRenderThread = renderThread;
+        startRender(r5_render::Mode::off); // the thread itself follows the swap chain
         r5_timing::setVideoMemory([](unsigned long long& used, unsigned long long& budget) {
             IDXGIAdapter3* adapter = nullptr;
             if (!HW.m_pAdapter || FAILED(HW.m_pAdapter->QueryInterface(&adapter)))
@@ -444,6 +484,17 @@ void CHW::CreateDevice(HWND m_hWnd)
     }
 
     CreateSwapChain2(m_hWnd);
+    // Threaded frames are paced on the swap chain's wait handle: without one there is no thread.
+    if (commandedRenderThread != r5_render::Mode::off)
+    {
+        if (m_frameLatencyWaitableObject)
+            startRender(commandedRenderThread);
+        else
+        {
+            commandedRenderThread = r5_render::Mode::off;
+            Msg("! R5THREAD mode=off reason=no_frame_latency_wait_handle");
+        }
+    }
 
     //// https://habr.com/ru/post/308980/
     //IDXGIDevice1* pDeviceDXGI = nullptr;
@@ -598,6 +649,10 @@ void CHW::DestroyDevice()
 
     if (usingNative())
     {
+        // N9 T1: the render thread ends before the drain; the rest runs here. The last frame's result
+        // is read first.
+        collectPresented();
+        r5::stopRenderThread();
         // A failed drain is named and teardown goes on: destroy() decides what
         // may be released.
         // A failed hybrid drain is fatal because only native-only teardown can retain in-flight resources.
@@ -760,7 +815,10 @@ void CHW::ResetDevice(HWND m_hWnd)
 {
     // ResizeTarget below enters the swap chain before the drain in ResizeSwapChainBuffers does.
     if (usingR5())
+    {
+        collectPresented();
         r5::deviceIdle(r5_idle::Reason::device_reset);
+    }
     r5_audit::PhaseScope resizing(r5_audit::Phase::Resize);
     if (imguiDx11Active)
     {
@@ -851,16 +909,69 @@ bool CHW::ThisInstanceIsGlobal() const
     return this == &HW;
 }
 
+// N9 T2: with a render thread one wait for a present-queue slot lasts a second and handles sent messages.
+// After one that ran out or failed, a finished frame is completed (a failed one ends the game there) and a
+// removed device gives up. A hidden window may stop giving slots back: its frames are then not drawn.
+static constexpr int kSlotWaits = 10;
+static DWORD slotWaitError = 0;
+static bool framesSkipped = false; // the hidden window has given no slot since its waits ran out
+static r5_wait::SlotWait waitForSlot(HANDLE slot)
+{
+    return r5_render::waitPumpingSends(slot, 1000, &slotWaitError);
+}
+static const char* checkSlotWait()
+{
+    if (!r5::completeFrame())
+        return "the render thread could not be joined";
+    return r5::deviceRemovedReason() != S_OK ? "the device was removed" : nullptr;
+}
+static void noSlot(const char* why)
+{
+    FATAL("R5: %s (wait error %lu); no frame can be handed over", why, slotWaitError);
+    std::terminate(); // a debugger's Continue returns from the report
+}
+static bool windowHidden(IDXGISwapChain* swapchain)
+{
+    return IsIconic(Device.m_hWnd) || (swapchain && swapchain->Present(0, DXGI_PRESENT_TEST) == DXGI_STATUS_OCCLUDED);
+}
+// True when the next frame has its slot. False: there is none and the window is hidden.
+static bool takeSlot(r5_wait::FrameSlots& slots, HANDLE handle, IDXGISwapChain* swapchain)
+{
+    slotWaitError = 0;
+    // A window already seen not to give any gets one wait a frame, so that its messages are not held up.
+    const char* const why = r5_wait::acquire(
+        slots, [handle] { return waitForSlot(handle); }, &checkSlotWait, framesSkipped ? 1 : kSlotWaits);
+    if (!why)
+    {
+        framesSkipped = false;
+        return true;
+    }
+    if (!r5_wait::skipsFrame(why, windowHidden(swapchain)))
+        noSlot(why);
+    if (!std::exchange(framesSkipped, true))
+        Msg("R5THREAD frames=skipped reason=hidden_window");
+    return false;
+}
+
 void CHW::WaitOnSwapChain()
 { 
     // https://learn.microsoft.com/en-us/windows/uwp/gaming/reduce-latency-with-dxgi-1-3-swap-chains
     // Every successful wait takes a present-queue slot and only Present gives it back, so wait at most once per handed-over frame:
     // a frame that waited but did not present (window inactive, device lost) would otherwise eat a slot and the next waits would block forever.
+    // With a render thread no frame is handed over without a slot, and its Present may need this thread
+    // meanwhile.
+    if (r5_render::threadExists())
+    {
+        // None for a hidden window: the next frame's start asks again.
+        takeSlot(m_frameSlots, m_frameLatencyWaitableObject, m_pSwapChain);
+        return;
+    }
     if (!m_frameLatencyWaitableObject || !m_frameSlots.take())
         return;
 
     // Blocking wait (no spinning). The timeout only guards against a hung GPU / lost signal
-    WaitForSingleObjectEx(m_frameLatencyWaitableObject, 1000, TRUE);
+    if (WaitForSingleObjectEx(m_frameLatencyWaitableObject, 1000, TRUE) == WAIT_OBJECT_0)
+        m_frameSlots.confirm(); // threaded mode drops a hold that no wait confirmed
 }
 
 void CHW::DumpVideoMemoryUsage() const
@@ -1204,6 +1315,167 @@ namespace
 } // namespace
 #endif
 
+// N9 T2: the fix switch render_thread (r5_fix_off, -r5_diag only) takes the render thread away and gives
+// it back between two frames, so that one start can compare both. Only with no frame handed over.
+static void applyRenderThreadSwitch()
+{
+    if (commandedRenderThread == r5_render::Mode::off)
+        return;
+    const bool wanted = !r5_fix_switches::off(r5_fix_switches::Fix::render_thread);
+    if (wanted == r5_render::threadExists())
+        return;
+    if (wanted)
+        startRender(commandedRenderThread);
+    else
+    {
+        r5::stopRenderThread();
+        Msg("R5THREAD mode=off");
+    }
+}
+
+// What follows a present of R5, from its result: the timers' row, the failure, the receipts and the UI
+// check. With `on` this runs a frame after the hand-over.
+static void consumePresent(const r5::FrameResult& presented)
+{
+    const bool threaded = r5_render::threadExists();
+    // A handed-over frame's timers and checks belong to its own row.
+    std::optional<r5_timing::FrameScope> timed;
+    if (threaded)
+        timed.emplace(presented.frame);
+    const HRESULT result = presented.hr;
+    // The frame CSV keeps only a presented frame, before any logging or callback.
+    // With a render thread the values are the handed-over frame's own. Without one they are the
+    // device's, as ever.
+    const bool level = threaded ? presented.levelReady : g_pGameLevel && g_pGameLevel->bReady;
+    r5_timing::csvPresent(presented.frame, SUCCEEDED(result) && level,
+        threaded ? presented.timeGlobal : Device.dwTimeGlobal, presented.presentTicks);
+    if (FAILED(result))
+    {
+        Msg("! r5 present failed: hr=0x%08x step=[%s] native_record=[%s]", static_cast<u32>(result),
+            presented.step, presented.failedCall.c_str());
+        if (HW.nativeOnly)
+            native_read_ahead::stop("device_loss");
+    }
+#if defined(OGSR_PRIVATE_FAULT)
+    if (FAILED(result) && r5::faultFired())
+    {
+        if (!r5::faultPublicExit())
+            faultExit(HW.m_pSwapChain, result);
+        Msg("! R5FAULT fired=%s public_exit=1", r5::faultFired());
+    }
+#endif
+    R_CHK(result);
+    if (threaded && FAILED(result))
+        std::terminate(); // a debugger's Continue: nothing may follow a failed frame
+    if (SUCCEEDED(result))
+        r5_render::frameSucceeded(); // what waited for this frame's real result
+    if (presented.live)
+    {
+        const r5::LevelLivePresent& live = *presented.live;
+        if (!liveOutputFormatLogged)
+        {
+            const DXGI_FORMAT format = r5::lastLiveOutputFormat();
+            Msg("LEVELSDR present=%u format=%s dxgi=%u readback=RGBA8",
+                live.deviceFrame,
+                format == DXGI_FORMAT_B8G8R8A8_UNORM ? "B8G8R8A8_UNORM" : "R8G8B8A8_UNORM",
+                static_cast<unsigned>(format));
+            liveOutputFormatLogged = true;
+        }
+        const bool frameLog = r5_diag_gate::frameLog();
+        if (frameLog && live.hasPip)
+        {
+            Msg("LEVELIVE present %u %u %u %016llx %u %016llx import=0",
+                live.deviceFrame, live.playFrame, live.mainDraws,
+                static_cast<unsigned long long>(live.mainDigest), live.pipDraws,
+                static_cast<unsigned long long>(live.pipDigest));
+        }
+        else if (frameLog)
+        {
+            Msg("LEVELIVE present %u %u %u %016llx 0 - import=0",
+                live.deviceFrame, live.playFrame, live.mainDraws,
+                static_cast<unsigned long long>(live.mainDigest));
+        }
+        if (frameLog && live.exposureValid)
+        {
+            Msg("LEVELGRADE present=%u frame=%u gen=%u measured=%.6g adapted=%.6g scale=%.6g",
+                live.deviceFrame, live.exposureFrame, live.exposureGeneration,
+                live.exposureMeasured, live.exposureAdapted,
+                live.exposureScale);
+        }
+    }
+    if (++nativePresents == 1)
+    {
+        if (usingNative())
+            Msg("R5NATIVE first_present=1");
+        else
+            Msg("R5PRESENT first d3d12");
+    }
+    level_ui_bridge::finishPresent(presented);
+    // The slow-frame report between two of these sums what both threads did in that time.
+    if (threaded && SUCCEEDED(result))
+        r5_timing::presented(presented.frame, presented.levelReady, presented.precache);
+}
+
+// `on`: ends the frame that was handed over without waiting, if there is one.
+static void collectPresented()
+{
+    r5::FrameResult presented;
+    bool collected = false;
+    try
+    {
+        // The main thread's wait for the render thread, charged to the frame that waits.
+        std::optional<r5_timing::CsvPhase> wait;
+        if (r5::renderOverlaps())
+            wait.emplace("render_wait");
+        collected = r5::collectPresent(presented);
+    }
+    // This also runs inside the device's entry points, which can't pass an exception on.
+    catch (const std::exception& error)
+    {
+        FATAL("R5: the frame on the render thread threw: %s", error.what());
+        std::terminate();
+    }
+    catch (...)
+    {
+        FATAL("R5: the frame on the render thread threw");
+        std::terminate();
+    }
+    if (collected)
+        consumePresent(presented);
+}
+
+// Only a frame of a running level goes out without waiting: menus, loading screens and warm-up frames
+// are waited for at once, as with `sync`. So is every frame while ReShade's add-on is registered.
+static bool mayOverlap()
+{
+    if (!r5::renderOverlaps())
+        return false;
+    const r5_audit::Phase phase = auditPhase();
+    const bool running = (phase == r5_audit::Phase::Game || phase == r5_audit::Phase::Pause) && g_pGameLevel &&
+        g_pGameLevel->bReady && Device.dwPrecacheFrame == 0;
+    if (use_reshade)
+    {
+        static bool logged = false;
+        if (!std::exchange(logged, true))
+            Msg("R5THREAD overlap=0 reason=reshade: the ReShade compatibility add-on is registered, frames are waited for as with sync");
+    }
+    return r5_render::overlapAllowed(true, running, use_reshade);
+}
+
+// The frame's start: the fix switch render_thread applies here, and a threaded frame takes its slot.
+bool CHW::FrameMayStart()
+{
+    if (!usingR5() || !m_pSwapChain)
+        return true;
+    const bool was = r5_render::threadExists();
+    applyRenderThreadSwitch();
+    if (!r5_render::threadExists())
+        return true;
+    if (!was)
+        m_frameSlots.dropUnconfirmed();
+    return takeSlot(m_frameSlots, m_frameLatencyWaitableObject, m_pSwapChain);
+}
+
 // Presents through the hardware adapter and counts the frame as handed over for the latency wait.
 void CHW::PresentSwapChain(u32 syncInterval, u32 flags)
 {
@@ -1213,10 +1485,12 @@ void CHW::PresentSwapChain(u32 syncInterval, u32 flags)
     // Records the frame timing when the present wrapper exits.
     struct TimedPresent
     {
+        bool withResult = false; // with a render thread consumePresent() publishes the frame's values
         // Publishes the current device frame and precache state to the timing collector.
         ~TimedPresent()
         {
-            r5_timing::presented(Device.dwFrame, g_pGameLevel && g_pGameLevel->bReady, Device.dwPrecacheFrame);
+            if (!withResult)
+                r5_timing::presented(Device.dwFrame, g_pGameLevel && g_pGameLevel->bReady, Device.dwPrecacheFrame);
         }
     } timedPresent;
 
@@ -1234,74 +1508,32 @@ void CHW::PresentSwapChain(u32 syncInterval, u32 flags)
 
     if (usingR5())
     {
-        IDXGISwapChain3* chain = nullptr;
+        // `on`: the frame before, if it is still out, ends first.
+        collectPresented();
+        timedPresent.withResult = r5_render::threadExists();
+        Microsoft::WRL::ComPtr<IDXGISwapChain3> chain;
         R_CHK(m_pSwapChain->QueryInterface(IID_PPV_ARGS(&chain)));
-        // Counted where the frame leaves the main thread, not where Present returns (N9 T0).
-        FrameHandedOver();
-        const r5::FrameResult presented = level_ui_bridge::present(chain, syncInterval, flags);
-        const HRESULT result = presented.hr;
-        // The frame CSV keeps only a presented frame, stamped here before any logging or callback.
-        r5_timing::csvPresent(presented.frame, SUCCEEDED(result) && g_pGameLevel && g_pGameLevel->bReady,
-            Device.dwTimeGlobal, presented.presentTicks);
-        chain->Release();
-        if (FAILED(result))
+        std::optional<r5::FrameResult> presented;
+        const auto post = [&] {
+            presented = level_ui_bridge::present(chain.Get(), syncInterval, flags, mayOverlap());
+        };
+        if (r5_render::threadExists())
         {
-            Msg("! r5 present failed: hr=0x%08x step=[%s] native_record=[%s]", static_cast<u32>(result),
-                r5::presentFailureStep(), r5::presentFailureLiveCall());
-            if (nativeOnly)
-                native_read_ahead::stop("device_loss");
+            // The slot was taken after the frame before; a frame that got none does not go out.
+            if (const char* const why = r5_wait::handOver(
+                    m_frameSlots, [this] { return waitForSlot(m_frameLatencyWaitableObject); }, &checkSlotWait,
+                    kSlotWaits, post))
+                noSlot(why); // not reached: the frame took its slot when it started
         }
-#if defined(OGSR_PRIVATE_FAULT)
-        if (FAILED(result) && r5::faultFired())
+        else
         {
-            if (!r5::faultPublicExit())
-                faultExit(m_pSwapChain, result);
-            Msg("! R5FAULT fired=%s public_exit=1", r5::faultFired());
+            // Counted where the frame leaves the main thread, not where Present returns (N9 T0).
+            FrameHandedOver();
+            post();
         }
-#endif
-        R_CHK(result);
-        if (presented.live)
-        {
-            const r5::LevelLivePresent& live = *presented.live;
-            if (!liveOutputFormatLogged)
-            {
-                const DXGI_FORMAT format = r5::lastLiveOutputFormat();
-                Msg("LEVELSDR present=%u format=%s dxgi=%u readback=RGBA8",
-                    live.deviceFrame,
-                    format == DXGI_FORMAT_B8G8R8A8_UNORM ? "B8G8R8A8_UNORM" : "R8G8B8A8_UNORM",
-                    static_cast<unsigned>(format));
-                liveOutputFormatLogged = true;
-            }
-            const bool frameLog = r5_diag_gate::frameLog();
-            if (frameLog && live.hasPip)
-            {
-                Msg("LEVELIVE present %u %u %u %016llx %u %016llx import=0",
-                    live.deviceFrame, live.playFrame, live.mainDraws,
-                    static_cast<unsigned long long>(live.mainDigest), live.pipDraws,
-                    static_cast<unsigned long long>(live.pipDigest));
-            }
-            else if (frameLog)
-            {
-                Msg("LEVELIVE present %u %u %u %016llx 0 - import=0",
-                    live.deviceFrame, live.playFrame, live.mainDraws,
-                    static_cast<unsigned long long>(live.mainDigest));
-            }
-            if (frameLog && live.exposureValid)
-            {
-                Msg("LEVELGRADE present=%u frame=%u gen=%u measured=%.6g adapted=%.6g scale=%.6g",
-                    live.deviceFrame, live.exposureFrame, live.exposureGeneration,
-                    live.exposureMeasured, live.exposureAdapted,
-                    live.exposureScale);
-            }
-        }
-        if (++nativePresents == 1)
-        {
-            if (usingNative())
-                Msg("R5NATIVE first_present=1");
-            else
-                Msg("R5PRESENT first d3d12");
-        }
-        level_ui_bridge::finishPresent(presented);
+        chain.Reset();
+        if (presented)
+            consumePresent(*presented);
         return;
     }
     {

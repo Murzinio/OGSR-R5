@@ -8,6 +8,7 @@
 #include <array>
 #include <cstdint>
 #include <optional>
+#include <string>
 
 #include "level_checked.h"
 #include "level_dynamic_wallmark.h"
@@ -50,6 +51,9 @@ struct FramePacket
 
     // Taken on the main thread at the hand-over.
     std::uint32_t frame = 0; // the device frame
+    std::uint32_t timeGlobal = 0; // the engine clock of the frame in ms
+    bool levelReady = false;      // a level is loaded
+    std::uint32_t precache = 0;   // its warm-up frames left
     std::uint32_t syncInterval = 0;
     std::uint32_t presentFlags = 0;
     r5_fix_switches::Mask fixOff = 0;
@@ -63,8 +67,13 @@ struct FramePacket
 struct FrameResult
 {
     std::uint32_t frame = 0;
+    // The packet's values for the timers, which may be read after the main thread has moved on.
+    std::uint32_t timeGlobal = 0;
+    bool levelReady = false;
+    std::uint32_t precache = 0;
     long hr = 0;            // HRESULT of the present
     const char* step = "";  // the last step entered
+    std::string failedCall; // of a failed present: the recorder's call and the source line
     long recorderFailed = 0; // HRESULT that stops the recorder, 0 when it is healthy
 
     // The packet's UI frame handed back, with what was issued of it.

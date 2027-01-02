@@ -1,13 +1,14 @@
 #pragma once
 
 // Claude Sonnet 5.6. The present failure message only had the outer call name
-// ("recordView"); record the source line that produced E_UNEXPECTED. Used on the
-// render thread; needs HRESULT from the including header.
+// ("recordView"); record the source line that produced E_UNEXPECTED. Needs HRESULT from
+// the including header.
 
 namespace r5::native {
 
-inline const char* gFailFile = nullptr;
-inline int gFailLine = 0;
+// Each thread its own: queue checks on the main thread fail this way too, while the render thread records.
+inline thread_local const char* gFailFile = nullptr;
+inline thread_local int gFailLine = 0;
 // Records the source basename and line to identify the native call behind a propagated HRESULT.
 inline HRESULT failSite(const char* file, int line) noexcept
 {

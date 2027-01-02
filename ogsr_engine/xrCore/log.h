@@ -13,4 +13,7 @@ void XRCORE_API SetLogCB(LogCallback cb);
 void CreateLog(BOOL no_log = FALSE);
 
 extern XRCORE_API xr_vector<std::string> LogFile;
+// Lines are added and replaced under this lock from any thread; whoever reads or clears LogFile
+// takes it too.
+XRCORE_API std::recursive_mutex& LogFileLock();
 extern XRCORE_API string_path logFName;

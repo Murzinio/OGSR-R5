@@ -1,5 +1,5 @@
 // Implements the opt-in timings and present accounting declared in Include/r5_timing.h.
-#include "stdafx.h"
+#include "stdafx.h" // empty in the unit tests, which compile this file (tests/test_r5_timing_frames.cpp)
 
 #include "../Include/r5_timing.h"
 #include "../Include/r5_diag_gate.h"
@@ -39,12 +39,20 @@ std::atomic<unsigned> currentFrame{0};
 std::atomic<unsigned> mainThread{0};
 std::atomic<int> playState{0};
 [[maybe_unused]] std::atomic<bool> cpuZones{false};
+std::atomic<int> csvSwitch{-1}; // -r5_gpu_timers: -1 not read yet
 std::atomic<unsigned> shaderHits{0};
 std::atomic<unsigned> shaderMisses{0};
 std::atomic<unsigned> shaderMissesInPlay{0};
 unsigned presents = 0;
 unsigned slowPresents = 0;
 thread_local int causeDepth = 0;
+// The frame of this thread's spans and values while a FrameScope is open, else -1.
+thread_local long long threadFrame = -1;
+
+unsigned frameOfThread() noexcept
+{
+    return threadFrame < 0 ? currentFrame.load(std::memory_order_relaxed) : static_cast<unsigned>(threadFrame);
+}
 std::atomic<VideoMemory> videoMemory{nullptr};
 
 // Snapshot of thread and process time, I/O and memory counters at a present.
@@ -150,10 +158,14 @@ void frame(unsigned deviceFrame) noexcept
     mainThread.store(GetCurrentThreadId(), std::memory_order_relaxed);
 }
 
+FrameScope::FrameScope(unsigned deviceFrame) noexcept : previous_(threadFrame) { threadFrame = deviceFrame; }
+
+FrameScope::~FrameScope() { threadFrame = previous_; }
+
 State state() noexcept
 {
     const unsigned thread = GetCurrentThreadId();
-    return {currentFrame.load(std::memory_order_relaxed), thread,
+    return {frameOfThread(), thread,
         thread == mainThread.load(std::memory_order_relaxed) ? 1 : 0, playState.load(std::memory_order_relaxed)};
 }
 
@@ -171,19 +183,26 @@ double elapsedMs(long long start) noexcept { return msSince(start, now()); }
 
 bool csvOn() noexcept
 {
-    static const bool on = r5_diag_gate::has(r5_diag_gate::kGpuTimers);
-    return on;
+    int on = csvSwitch.load(std::memory_order_relaxed);
+    if (on < 0)
+    {
+        on = r5_diag_gate::has(r5_diag_gate::kGpuTimers) ? 1 : 0;
+        csvSwitch.store(on, std::memory_order_relaxed);
+    }
+    return on != 0;
 }
+
+void csvReread() noexcept { csvSwitch.store(-1, std::memory_order_relaxed); }
 
 void csvCount(unsigned view, r5_csv::Count item, unsigned long long value) noexcept
 {
     if (!csvOn())
         return;
     std::scoped_lock guard(csvLock);
-    csvTable().count(currentFrame.load(std::memory_order_relaxed), view, item, value);
+    csvTable().count(frameOfThread(), view, item, value);
 }
 
-unsigned csvFrame() noexcept { return currentFrame.load(std::memory_order_relaxed); }
+unsigned csvFrame() noexcept { return frameOfThread(); }
 
 void csvCountAt(unsigned frame, unsigned view, r5_csv::Count item, unsigned long long value) noexcept
 {
@@ -198,7 +217,7 @@ void csvCpu(unsigned view, r5_csv::Cpu part, double ms) noexcept
     if (!csvOn())
         return;
     std::scoped_lock guard(csvLock);
-    csvTable().cpu(currentFrame.load(std::memory_order_relaxed), view, part, ms);
+    csvTable().cpu(frameOfThread(), view, part, ms);
 }
 
 void csvGpu(const r5_gpu::Result& result) noexcept
@@ -268,6 +287,15 @@ void countShader(bool found) noexcept
     ++(found ? shaderHits : shaderMisses);
     if (!found && playState.load(std::memory_order_relaxed) != 0)
         ++shaderMissesInPlay;
+}
+
+void csvInput() noexcept
+{
+    if (!csvOn())
+        return;
+    const double ms = msSince(0, now()); // the clock of present_ms
+    std::scoped_lock guard(csvLock);
+    csvTable().input(frameOfThread(), ms);
 }
 
 void csvPresent(unsigned deviceFrame, bool kept, unsigned timeGlobal, long long presented) noexcept

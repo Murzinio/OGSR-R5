@@ -232,6 +232,14 @@ private:
     std::unordered_set<std::string> dropped_;
 };
 
+// Admission with one retry. When nothing fits, `release` completes a finished frame that still holds its
+// images and returns true; false (or no `release`) when there is none to give back.
+template <class Add>
+bool admit(Add&& add, bool (*release)())
+{
+    return add() || (release && release() && add());
+}
+
 // The logical texture name of a file written under the saves folder: relative
 // to the root, lowercase, without ".dds". Empty when it is not under it.
 template <typename String>

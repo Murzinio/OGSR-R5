@@ -1,6 +1,7 @@
 #include "stdafx.h"
 #include "../Include/vk_game_api.h"
 #include "../Include/window_mode.h"
+#include "../Include/r5_main_gate.h"
 
 bool CRenderDevice::on_message(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lParam, LRESULT& result)
 {
@@ -32,7 +33,9 @@ bool CRenderDevice::on_message(HWND hWnd, UINT uMsg, WPARAM wParam, LPARAM lPara
         return true;
     }
     case WM_ACTIVATE: {
-        OnWM_Activate(wParam, lParam);
+        // With an R5 render thread the message is run by the message loop, after the join.
+        if (!r5_render::activations.keep(wParam, lParam))
+            OnWM_Activate(wParam, lParam);
         return (false);
     }
     case WM_SETCURSOR: {

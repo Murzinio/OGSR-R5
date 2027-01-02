@@ -3,6 +3,7 @@
 #include "xr_input.h"
 #include "IInputReceiver.h"
 #include "../Include/window_mode.h"
+#include "../Include/r5_timing.h"
 
 CInput* pInput = nullptr;
 IInputReceiver dummyController;
@@ -480,6 +481,7 @@ void CInput::OnFrame(void)
 
     Device.Statistic->Input.Begin();
     dwCurTime = Device.TimerAsync_MMT();
+    r5_timing::csvInput(); // the frame CSV's input_to_present_ms counts from here
     if (pKeyboard)
         KeyUpdate();
     if (pMouse)

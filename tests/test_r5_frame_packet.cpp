@@ -20,17 +20,6 @@
 #include <new>
 #include <utility>
 
-// The recorder times its queue checks; the engine's timers (xrCore) aren't part of the tests, which run
-// with the frame CSV off.
-namespace r5_timing
-{
-Span::Span(const char*, const char*, Kind) noexcept {}
-Span::~Span() {}
-double Span::stop() noexcept { return 0.0; }
-bool csvOn() noexcept { return false; }
-void csvCpu(unsigned, r5_csv::Cpu, double) noexcept {}
-} // namespace r5_timing
-
 // Counts this thread's heap allocations while a pointer is set. A replaced operator new is the whole test
 // program's; with no pointer set it only calls malloc.
 namespace
