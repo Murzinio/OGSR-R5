@@ -62,6 +62,7 @@
 #include "../../Include/level_temporal_shader.h"
 #include "../../Include/level_velocity_shader.h"
 #include "../../Include/level_view.h"
+#include "../../Include/r5_attachment_copies.h"
 #include "../../Include/r5_audit.h"
 // First-person stream and receipt shared by the collector and recorder.
 #include "../../Include/level_hands.h"
@@ -571,6 +572,7 @@ public:
         active_.swap(pending_);
         recording_ = true;
         const r5_fix_switches::ViewScope fixes(active_.front().fixOff); // one frame, one mask
+        releaseOtherShadowArray(completedFence);
         const HRESULT hr = recordFrame(device, list, arena, slot);
         if (FAILED(hr))
             return poison(hr);
@@ -843,6 +845,9 @@ public:
     {
         if (signalled == 0)
             return poison(R5_UNEXPECTED);
+        for (unsigned i = 0; i < 2; ++i)
+            if (shadowArrayRecorded_[i])
+                shadowArrayFence_[i] = signalled;
         for (const level_view::View& view : active_)
         {
             const level_frame::Record& rec = view.frameRecord;
@@ -2365,14 +2370,19 @@ private:
             for (const level_view::View& view : active_)
             {
                 Target& target = slot.targets[view.pip ? 1 : 0];
-                barriers[count++] = transition(target.id.Get(),
-                    D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATE_COPY_SOURCE);
-                barriers[count++] = transition(target.color.Get(),
-                    D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATE_COPY_SOURCE);
-                barriers[count++] = transition(target.depth.Get(),
-                    D3D12_RESOURCE_STATE_DEPTH_WRITE, D3D12_RESOURCE_STATE_COPY_SOURCE);
+                const unsigned copied = copiedAttachments(view);
+                if (copied & r5_attachments::kId)
+                    barriers[count++] = transition(target.id.Get(),
+                        D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATE_COPY_SOURCE);
+                if (copied & r5_attachments::kColor)
+                    barriers[count++] = transition(target.color.Get(),
+                        D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATE_COPY_SOURCE);
+                if (copied & r5_attachments::kDepth)
+                    barriers[count++] = transition(target.depth.Get(),
+                        D3D12_RESOURCE_STATE_DEPTH_WRITE, D3D12_RESOURCE_STATE_COPY_SOURCE);
             }
-            list->ResourceBarrier(count, barriers);
+            if (count)
+                list->ResourceBarrier(count, barriers);
         }
         return S_OK;
     }
@@ -6357,7 +6367,9 @@ float2 PSMover(VSOutput input) : SV_Target0
                     target.cones.reset();
                 if (view.local.active && !view.local.volumes.empty())
                 {
-                    const HRESULT localHr = localTargets(view.local).ensure(device, view.local.sizes.array);
+                    LocalTargets& used = localTargets(view.local);
+                    shadowArrayRecorded_[&used == &largeLocal_] = true;
+                    const HRESULT localHr = used.ensure(device, view.local.sizes.array);
                     if (FAILED(localHr))
                         return localHr;
                     if (view.local.volumes.size() <= level_local::kMaxVolumes)
@@ -8205,14 +8217,27 @@ float2 PSMover(VSOutput input) : SV_Target0
         {
             const std::size_t index = active_[i].pip ? 1 : 0;
             Target& target = slot.targets[index];
-            barriers[count++] = transition(target.id.Get(),
-                D3D12_RESOURCE_STATE_COPY_SOURCE, D3D12_RESOURCE_STATE_RENDER_TARGET);
-            barriers[count++] = transition(target.color.Get(),
-                D3D12_RESOURCE_STATE_COPY_SOURCE, D3D12_RESOURCE_STATE_RENDER_TARGET);
-            barriers[count++] = transition(target.depth.Get(),
-                D3D12_RESOURCE_STATE_COPY_SOURCE, D3D12_RESOURCE_STATE_DEPTH_WRITE);
+            const unsigned copied = copiedAttachments(active_[i]);
+            if (copied & r5_attachments::kId)
+                barriers[count++] = transition(target.id.Get(),
+                    D3D12_RESOURCE_STATE_COPY_SOURCE, D3D12_RESOURCE_STATE_RENDER_TARGET);
+            if (copied & r5_attachments::kColor)
+                barriers[count++] = transition(target.color.Get(),
+                    D3D12_RESOURCE_STATE_COPY_SOURCE, D3D12_RESOURCE_STATE_RENDER_TARGET);
+            if (copied & r5_attachments::kDepth)
+                barriers[count++] = transition(target.depth.Get(),
+                    D3D12_RESOURCE_STATE_COPY_SOURCE, D3D12_RESOURCE_STATE_DEPTH_WRITE);
         }
-        list->ResourceBarrier(count, barriers);
+        if (count)
+            list->ResourceBarrier(count, barriers);
+    }
+
+    // The attachments of a view that go to COPY_SOURCE after its passes: those something copies.
+    // With the fix "leftovers" off all three move, as before N9.
+    unsigned copiedAttachments(const level_view::View& view) const
+    {
+        return r5_attachments::copied(r5_fix_switches::off(r5_fix_switches::Fix::leftovers),
+            !view.directory.empty(), gradePresentEnabled(), view.pip);
     }
 
     // Borrows the active main or scope packet until the frame is finished or abandoned.
@@ -11294,6 +11319,30 @@ float2 PSMover(VSOutput input) : SV_Target0
         return stream.sizes.array == level_local::kPreviewMaxEdge ? largeLocal_ : local_;
     }
     LocalTargets local_, largeLocal_;
+    // Last submission that used each array (local_, largeLocal_), and whether this recording does.
+    UINT64 shadowArrayFence_[2]{};
+    bool shadowArrayRecorded_[2]{};
+
+    // After a preset change: drops the array of the other size as soon as the GPU is done with it.
+    // With the fix "leftovers" off both stay, as before N9.
+    void releaseOtherShadowArray(UINT64 completedFence) noexcept
+    {
+        shadowArrayRecorded_[0] = shadowArrayRecorded_[1] = false;
+        if (r5_fix_switches::off(r5_fix_switches::Fix::leftovers))
+            return;
+        bool used[2]{};
+        for (const level_view::View& view : active_)
+            if (view.local.active && !view.local.volumes.empty())
+                used[&localTargets(view.local) == &largeLocal_] = true;
+        LocalTargets* const arrays[2]{ &local_, &largeLocal_ };
+        for (unsigned i = 0; i < 2; ++i)
+            if (level_local::releaseArray(arrays[i]->count() != 0, used[i], used[1 - i],
+                    shadowArrayFence_[i], completedFence))
+            {
+                arrays[i]->reset();
+                coverageRow("R5SHADOWARRAY released large=%u", i);
+            }
+    }
     // Deferred animated models: one resident cache for the
     // whole frame, staged once per display frame per slot above. Pinned
     // device/generation until idle drain/reset; never released on failure.

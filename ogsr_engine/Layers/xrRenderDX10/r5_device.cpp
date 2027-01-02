@@ -10,6 +10,7 @@
 
 #include "r5_device.h"
 #include "../../Include/r5_diag_gate.h"
+#include "../../Include/r5_fix_switches.h"
 #include "../../Include/r5_audit.h"
 #include "../../Include/level_ui.h"
 #include "r5_native_ui.h"
@@ -1624,10 +1625,13 @@ HRESULT present(IDXGISwapChain3* swapchain, unsigned syncInterval,
     // Probe exercise on the slot's still-open native list, after the
     // verified slot wait above. Failure abandons everything: neither list
     // executes, nothing is signalled or counted.
+    bool probeDraws = false;
     if (useNative)
     {
         const unsigned long long completed = g.fence->GetCompletedValue();
-        presentStep = "g.probe.beginFrame", hr = g.probe.beginFrame(nativeList, nativeSlot, completed);
+        // Live native-only frames use the probe's upload memory and registry, not its test draws.
+        probeDraws = !(useLive && g.nativeOnly) || r5_fix_switches::off(r5_fix_switches::Fix::leftovers);
+        presentStep = "g.probe.beginFrame", hr = g.probe.beginFrame(nativeList, nativeSlot, completed, probeDraws);
         if (FAILED(hr))
         {
             g.list->Close();
@@ -1636,8 +1640,9 @@ HRESULT present(IDXGISwapChain3* swapchain, unsigned syncInterval,
         }
         // Pipe draw on the same open list: samples the M2 epoch texture
         // through the probe's fresh t0 table with a per-frame b0 serial.
-        presentStep = "g.draw.beginFrame", hr = g.draw.beginFrame(nativeList, nativeSlot, nativeSerial,
-            g.probe.arenaFor(nativeSlot), g.probe.frameTable());
+        presentStep = "g.draw.beginFrame";
+        hr = probeDraws ? g.draw.beginFrame(nativeList, nativeSlot, nativeSerial,
+            g.probe.arenaFor(nativeSlot), g.probe.frameTable()) : S_OK;
         if (FAILED(hr))
         {
             g.list->Close();
@@ -2041,7 +2046,7 @@ HRESULT present(IDXGISwapChain3* swapchain, unsigned syncInterval,
         // Seal the pipe draw with the same submission fence; a seal
         // failure poisons the draw and returns the checked-out scene the
         // same way.
-        presentStep = "g.draw.commit", hr = g.draw.commit(signalled);
+        presentStep = "g.draw.commit", hr = probeDraws ? g.draw.commit(signalled) : S_OK;
         if (FAILED(hr))
         {
             if (scene)
