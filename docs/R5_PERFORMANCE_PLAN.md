@@ -134,12 +134,13 @@ The Tech Lead read the DX12 report and the study of *GPU Zen 2* in full on 1 Jan
 - Each death adds 0.9 ms per frame in DX12 and 0.04 ms in R4. Nearly all of it is the five checksums over the meshes of the dropped weapons (an AK-74 has 97 KB, the second weapon 82 KB). With 97 bodies that is 19.4 MB, five times per frame. Calculated and measured cost agree.
 - 20 living stalkers add 27 to 30 ms before anybody dies: about half checksums, the rest probably lamps, because each muzzle flash is a light with six shadow maps.
 - R4 draws the same bodies. It keeps the meshes in graphics memory and never looks at their bytes again.
-- Estimated for the fixes in work: 30 fps after candidates 1 and 2 alone, about 40 fps after all of them (today 14). Needed: 7.3 ms on average. The further list below ends at about 9 ms on paper.
+- Estimated for the fixes in work: 30 fps after candidates 1 and 2 alone, about 40 fps after all of them (today 14; 21 in the short fight of 2 January). The 40 included up to 3 ms from candidate 31, which is now unlikely, so expect less. Needed: 7.3 ms on average. The further list below ends at about 9 ms on paper.
 
 | No. | Candidate, by expected effect in the fight | What is known |
 |---|---|---|
 | 30 | All model meshes in graphics memory, found by pointer: rigid (3), skinned (4 and 29), shadow meshes | 1.5 to 3 ms CPU. The GPU reads the vertices over PCIe today, calculated 3 to 6 ms |
-| 31 | Drop lamp faces that light nothing, as R4 does: first faces without any object in them | R4: `r2_R_lights.cpp:55`; DX12 keeps them (`level_local_bridge.h:457`). 2.5 to 3 ms together with hidden faces |
+| 31 | Drop lamp faces that light nothing, as R4 does: first faces without any object in them | R4: `r2_R_lights.cpp:55`; DX12 keeps them (`level_local_bridge.h:457`). Corrected on 2 January 2027 by worker N (Claude Sonnet 5.6): for a face without objects the picture is already equal, the light shader skips it, and the cost of finding out that it is empty stays. Left to save: preparing and clearing its map, probably under 0.5 ms (a guess; the new count `lamp_faces_empty` will show it). The 2.5 to 3 ms estimated before counted the whole face, so they can only come from hidden faces |
+| 34 | Walk the static objects once per point light with a sphere test, then sort them into its six faces, instead of six walks | Idea of worker N, 2 January 2027. It also helps muzzle flashes, which move in every frame, so nothing can be kept for them. Not estimated; decide with the timers `lamp_static` and `lamp_collect` |
 | 32 | Keep what lies still: bodies and weapons that didn't move keep their bones, material and shadow entry | 2 to 4 ms |
 | 33 | Don't check the drawn indices again for every shadow view | `level_shadow_model_bridge.h:525`. 0.4 to 0.7 ms |
 
