@@ -275,6 +275,7 @@ public:
         Microsoft::WRL::ComPtr<ID3D12Resource> upload_;
         Microsoft::WRL::ComPtr<ID3D12Resource> scratch_;
         Microsoft::WRL::ComPtr<ID3D12Resource> original_;
+        Microsoft::WRL::ComPtr<ID3D12Resource> sceneViewed_; // the image of scratchHeap_ entry 2
         Microsoft::WRL::ComPtr<ID3D12DescriptorHeap> scratchHeap_;
         Microsoft::WRL::ComPtr<ID3D12DescriptorHeap> rtvHeap_;
         ID3D12Device* device_ = nullptr;
@@ -1161,7 +1162,13 @@ private:
             D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
         D3D12_CPU_DESCRIPTOR_HANDLE sceneSrv = target.scratchHeap_->GetCPUDescriptorHandleForHeapStart();
         sceneSrv.ptr += 2u * srvStride;
-        device_->CreateShaderResourceView(scene, nullptr, sceneSrv);
+        // Written once: a second gamma scope of the same list must not write a view the first has bound.
+        // The reference keeps another image from appearing at the same address.
+        if (target.sceneViewed_.Get() != scene)
+        {
+            device_->CreateShaderResourceView(scene, nullptr, sceneSrv);
+            target.sceneViewed_ = scene;
+        }
         const D3D12_RESOURCE_BARRIER before[3] = {
             stateChange(scene, D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE),
             stateChange(target.original_.Get(), D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE,
