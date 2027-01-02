@@ -125,6 +125,7 @@ public:
 #if defined(OGSR_N7_SHADOW_CONTROLS)
         , ShadowControl& control
 #endif
+        , bool modelsProven = false
         ) noexcept
     {
         for (unsigned i = 0; i < 3; ++i)
@@ -249,7 +250,7 @@ public:
             hr = recordCascade(list, device, cascade, fallback, windTable,
                 windWords, arena, staticRoot, treeRoot, bound, srvHeap,
                 sampled, issued[c], treeIssued[c], models,
-                stream.generation, modelIssued[c], false
+                stream.generation, modelIssued[c], false, modelsProven
 #if defined(OGSR_N7_SHADOW_CONTROLS)
                 , selected, edge
 #endif
@@ -283,7 +284,7 @@ public:
         D3D12_CPU_DESCRIPTOR_HANDLE dsv, bool sampled,
         std::vector<std::uint32_t>& issued, FrameArena* arena,
         std::vector<std::uint32_t>& treeIssued, const ModelCache& models,
-        std::vector<std::uint32_t>& modelIssued) noexcept
+        std::vector<std::uint32_t>& modelIssued, bool modelsProven = false) noexcept
     {
         issued.clear();
         treeIssued.clear();
@@ -381,7 +382,7 @@ public:
         hr = recordCascade(list, device, cascade, fallback, windTable,
             windWords, arena, staticRoot, treeRoot, bound, srvHeap,
             sampled, issued, treeIssued, models, generation, modelIssued,
-            true
+            true, modelsProven
 #if defined(OGSR_N7_SHADOW_CONTROLS)
             , nullptr, edge
 #endif
@@ -419,7 +420,7 @@ private:
         bool sampled, std::vector<std::uint32_t>& issued,
         std::vector<std::uint32_t>& treeIssued, const ModelCache& models,
         std::uint32_t generation, std::vector<std::uint32_t>& modelIssued,
-        bool local
+        bool local, bool modelsProven
 #if defined(OGSR_N7_SHADOW_CONTROLS)
         , ShadowControl* control, UINT edge
 #endif
@@ -479,7 +480,7 @@ private:
 #if defined(OGSR_N7_SHADOW_CONTROLS)
             , control
 #endif
-            );
+            , modelsProven);
         if (FAILED(hr))
             return hr;
         list->SetDescriptorHeaps(1, &srvHeap);

@@ -142,7 +142,10 @@ private:
 public:
     // Records every draw of one cascade in stream order; see the file
     // contract above. arena stages per-draw palette constants only and
-    // must outlive the submission.
+    // must outlive the submission. proven: every draw of this cascade has
+    // passed validateDraw against its transform and the view has been
+    // read only since, so the draws aren't checked again (the ordinals and
+    // counts still are).
     HRESULT record(ID3D12Device* device, ID3D12GraphicsCommandList* list,
         FrameArena* arena, const ModelCache& models, std::uint32_t generation,
         const level_shadow::Cascade& cascade, bool sampled,
@@ -150,6 +153,7 @@ public:
 #if defined(OGSR_N7_SHADOW_CONTROLS)
         , ShadowControl* control
 #endif
+        , bool proven = false
         ) noexcept
     {
         try
@@ -196,7 +200,7 @@ public:
                 const level_shadow_model::Draw& draw = draws[i];
                 if (static_cast<std::uint64_t>(draw.ordinal) != staticCount + treeCount + i)
                     return E_INVALIDARG;
-                if (!level_shadow_model::validateDraw(draw, cascade.transform, false))
+                if (!proven && !level_shadow_model::validateDraw(draw, cascade.transform, false))
                     return E_INVALIDARG;
                 const std::uint64_t need = static_cast<std::uint64_t>(kBaseReceiptWords) +
                     static_cast<std::uint64_t>(kPaletteReceiptWords) *

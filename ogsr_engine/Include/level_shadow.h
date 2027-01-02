@@ -82,6 +82,7 @@
 #include <vector>
 
 #include "level_catalog.h"
+#include "level_finite.h"
 #include "level_shadow_model.h"
 #include "r5_fix_switches.h"
 #include "level_shadow_sizes.h"
@@ -596,10 +597,8 @@ inline bool validateDraws(const Cascade& c, const level_catalog::Catalog& cat, u
                           bool inspectModels, level_shadow_model::ProvenPalettes* proven = nullptr) noexcept {
     if (!cat.ready)
         return false;
-    for (float w : c.transform) {
-        if (!std::isfinite(w))
-            return false;
-    }
+    if (!level_finite::all(c.transform, 16))
+        return false;
     if (c.treeInstances > kMaxTreeInstances || c.treeInstances < c.treeBatches)
         return false;
     if ((c.treeBatches == 0) != (c.treeInstances == 0))
@@ -635,10 +634,8 @@ inline bool validateDraws(const Cascade& c, const level_catalog::Catalog& cat, u
         if (static_cast<uint64_t>(t.instances.size()) > c.treeInstances - instanceSum)
             return false;
         for (const Instance& in : t.instances) {
-            for (float w : in.data) {
-                if (!std::isfinite(w))
-                    return false;
-            }
+            if (!level_finite::all(in.data, 16))
+                return false;
         }
         instanceSum += static_cast<uint64_t>(t.instances.size());
         if (instanceSum > kMaxTreeInstances)

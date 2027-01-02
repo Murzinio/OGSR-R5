@@ -1957,6 +1957,17 @@ private:
             view.meadow.generation == view.transparent.generation;
     }
 
+    // True when the caster models of the view being recorded need no second check while their draws are
+    // recorded (fix shadow_proof). Every queued view passed validateDraw for the sun's and the lamps' models:
+    // in the collection's walk (level_checked::Proof) or in the walk at enqueue, both against the cascade or
+    // face transform that travels with them. The view is const from its hand-over, its meshes and images are
+    // never written after publishing and a catalog change sets recheck(). The rain map is checked right
+    // before it is recorded.
+    static bool shadowModelsProven() noexcept
+    {
+        return fixOn(r5_fix_switches::Fix::shadow_proof) && !level_checked::recheck();
+    }
+
     // Local shadows: the stream is validated (inspect false) on every
     // view, inactive too. Inactive exactly when the meadow stream is
     // inactive. A real stream needs deferred playback with an active
@@ -8035,7 +8046,7 @@ float2 PSMover(VSOutput input) : SV_Target0
 #if defined(OGSR_N7_SHADOW_CONTROLS)
                     , target.shadowControl
 #endif
-                    );
+                    , shadowModelsProven());
                 if (FAILED(shadowHr))
                     return shadowHr;
                 const HRESULT shadowRestoreHr = gbufferSurface_.prepare(device,
@@ -8076,7 +8087,7 @@ float2 PSMover(VSOutput input) : SV_Target0
                 return wetHr;
             std::vector<std::uint32_t> statics, trees, casters;
             wetHr = shadow_.recordLocal(device, list, wet.generation, wet.wind, wet.map, wet.edge,
-                rainDsv, false, statics, arena, trees, models_, casters);
+                rainDsv, false, statics, arena, trees, models_, casters, shadowModelsProven());
             if (FAILED(wetHr))
                 return wetHr;
             deferred_.wet().mapRecorded();
@@ -8169,7 +8180,7 @@ float2 PSMover(VSOutput input) : SV_Target0
                         view.local.generation, view.shadows.wind, entry.graph,
                         entry.edge, batchMaps->dsv(static_cast<UINT>(volume - batches.first(batch))),
                         localSampled, receipts.statics, arena, receipts.trees,
-                        models_, receipts.models);
+                        models_, receipts.models, shadowModelsProven());
                     if (FAILED(localHr))
                         return localHr;
                 }

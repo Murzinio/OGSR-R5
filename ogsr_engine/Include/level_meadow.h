@@ -18,6 +18,7 @@
 #include <type_traits>
 #include <vector>
 
+#include "level_finite.h"
 #include "level_model_assets.h"
 
 namespace level_meadow {
@@ -124,7 +125,7 @@ inline constexpr std::uint32_t kMaxTotalQuads = 65536;
 // every pixel of it. It draws nothing, so it is left out.
 inline bool lodDraws(float ssa)
 {
-    return std::isfinite(ssa);
+    return level_finite::finite(ssa);
 }
 
 // The count of items left out, reported when it first appears and each time it
@@ -220,11 +221,7 @@ inline void hashU32Le(std::uint32_t value, std::uint64_t& state) noexcept {
 
 // True when all count floats are finite.
 inline bool allFinite(const float* values, std::size_t count) noexcept {
-    for (std::size_t i = 0; i < count; ++i) {
-        if (!std::isfinite(values[i]))
-            return false;
-    }
-    return true;
+    return level_finite::all(values, count);
 }
 
 // True when all count floats are exactly zero.

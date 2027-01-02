@@ -125,6 +125,14 @@ Added by Claude Sonnet 5.6 (claude-sonnet-5-6), 2 January 2027. One fix switch, 
 
 With `-r5_diag`, `-r5_caster_compare` or console `r5_caster_compare 1` also builds every taken record the old way, from the same item and the bone values the match read (each bone is read once), and compares all its fields, and whether the map takes the draw at all. `R5CASTERCMP` rows give the counts, apart for each mode, and the first 20 differences of a mode get a row each. `r5_caster_compare 2` first alters the copy that is compared, so every comparison must report a difference.
 
+## Model shadow draws
+
+Added by Claude Sonnet 5.6 (claude-sonnet-5-6), 2 January 2027. One fix switch, for R5 DX12.
+
+| Fix switch | What it turns off | Columns that change |
+|---|---|---|
+| `shadow_proof` | The model draws of a sun cascade, a lamp face and the rain map aren't checked a second time while they are recorded. The collection or the hand-over has checked the same draws against the same transform, and the view is read only from then on; a catalog change, or the switch `list_checks` off, brings the check at recording back | `cpu_live_record_ms`, `cpu_present_ms` |
+
 ## GPU passes
 
 The names are in [r5_gpu_passes.h](../../ogsr_engine/Include/r5_gpu_passes.h), for both R5 renderers.
