@@ -98,6 +98,7 @@ public:
                 upload_ = std::move(other.upload_);
                 scratch_ = std::move(other.scratch_);
                 original_ = std::move(other.original_);
+                sceneViewed_ = std::move(other.sceneViewed_);
                 scratchHeap_ = std::move(other.scratchHeap_);
                 rtvHeap_ = std::move(other.rtvHeap_);
                 device_ = other.device_;
@@ -110,6 +111,7 @@ public:
                 other.upload_.Reset();
                 other.scratch_.Reset();
                 other.original_.Reset();
+                other.sceneViewed_.Reset();
                 other.scratchHeap_.Reset();
                 other.rtvHeap_.Reset();
                 other.device_ = nullptr;
@@ -131,6 +133,7 @@ public:
             upload_.Reset();
             scratch_.Reset();
             original_.Reset();
+            sceneViewed_.Reset();
             scratchHeap_.Reset();
             rtvHeap_.Reset();
             device_ = nullptr;
@@ -229,6 +232,7 @@ public:
             heapDesc.Type = D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;
             heapDesc.NumDescriptors = 3; // 0: original, 1: composited, 2: the scene (swapped conversions)
             heapDesc.Flags = D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE;
+            sceneViewed_.Reset(); // a new heap has no entry 2 yet
             HRESULT hr = device->CreateDescriptorHeap(&heapDesc,
                 IID_PPV_ARGS(&scratchHeap_));
             if (FAILED(hr))
