@@ -14,6 +14,7 @@
 #include "../../Include/r5_audit.h"
 #include "../../Include/r5_creations.h"
 #include "../../Include/r5_device_idle.h"
+#include "../../Include/r5_main_gate.h"
 #include "../../Include/level_ui.h"
 #include "r5_native_ui.h"
 #include "r5_level_draw.h"
@@ -74,6 +75,7 @@ struct State
     // the end of the program doesn't wait for it.
     r5_render::Thread renderThread;
     r5_render::Mode renderMode = r5_render::Mode::off;
+    void (*refuse)(const char* reason) = nullptr; // ends the game after a failed join
     unsigned long long renderJobs = 0; // of the stopped thread
     double renderHandoff = 0;          // its cost per job, microseconds
     ComPtr<ID3D12Device> device12;
@@ -895,12 +897,30 @@ HRESULT createNativeCoreProbe(IDXGIAdapter* adapter, unsigned flags)
     return S_OK;
 }
 
+// A caller that could not join may not go on: the render thread still records or presents.
+static void refuseDevice(const char* reason) noexcept
+{
+    if (g.refuse)
+        g.refuse(reason);
+    std::terminate();
+}
+
+// The join of the engine's deferred window messages (r5_main_gate.h).
+static void joinForEngine()
+{
+    if (!g.renderThread.wait())
+        refuseDevice("window_message");
+}
+
 // N9 T0: every entry that reads or changes the recorder, its resources or the queue from outside
-// present() calls this first. N9 T1: with the render thread it is the join. It still counts busy when
-// the job can't be waited for: a call from the job itself, or from a message handler inside Present.
+// present() calls this first. N9 T1: with the render thread it is the join. It fails only for a
+// message handler run while the job is inside Present; window messages that use the device are
+// deferred (r5_main_gate.h), so that is a fault in every build. A call from the job itself passes the
+// join and is counted busy.
 void deviceIdle(r5_idle::Reason reason) noexcept
 {
-    g.renderThread.wait();
+    if (!g.renderThread.wait())
+        refuseDevice(r5_idle::kNames[static_cast<unsigned>(reason)]);
     if (!g.owner.idle(reason))
         assert(!"r5 device used while a present is running");
 }
@@ -914,8 +934,9 @@ std::string deviceIdleReport()
         " handoff_us=" + std::to_string(static_cast<int>(handoff + 0.5));
 }
 
-bool startRenderThread(r5_render::Mode mode, std::function<void()> onStart)
+bool startRenderThread(r5_render::Mode mode, std::function<void()> onStart, void (*refuse)(const char*))
 {
+    g.refuse = refuse;
     g.renderMode = r5_render::Mode::off;
     g.owner.recordHere();
     if (mode != r5_render::Mode::sync)
@@ -927,6 +948,7 @@ bool startRenderThread(r5_render::Mode mode, std::function<void()> onStart)
         }))
         return false;
     g.renderMode = mode;
+    r5_render::mainJoin = &joinForEngine;
     return true;
 }
 
@@ -936,6 +958,7 @@ void stopRenderThread() noexcept
         return;
     g.renderJobs += g.renderThread.jobs();
     g.renderHandoff = g.renderThread.handoffMicroseconds();
+    r5_render::mainJoin = nullptr;
     g.renderThread.stop();
     g.owner.recordHere();
 }
@@ -2253,7 +2276,7 @@ FrameResult present(IDXGISwapChain3* swapchain, FramePacket&& handedOver)
     FramePacket packet = std::move(handedOver);
     FrameResult result;
     // Everything that records and presents: on the render thread if there is one, which this waits for.
-    g.renderThread.run([&] {
+    const bool ran = g.renderThread.run([&] {
         const r5_idle::Owner::Present running(g.owner);
         result.frame = packet.frame;
         result.timeGlobal = packet.timeGlobal;
@@ -2280,6 +2303,8 @@ FrameResult present(IDXGISwapChain3* swapchain, FramePacket&& handedOver)
         result.ui = std::move(packet.ui);
         result.uiLoading = packet.uiLoading;
     });
+    if (!ran)
+        refuseDevice("present");
 
     // The main thread's copy of the results, and the emptied queue's storage for the next packet.
     g.intake.packet.views.recycle(packet.views);

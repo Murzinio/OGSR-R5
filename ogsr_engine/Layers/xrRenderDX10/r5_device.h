@@ -259,7 +259,8 @@ std::string deviceIdleReport();
 // N9 T1 (Include/r5_render_thread.h): one thread for everything below present(), or none. Called once
 // after createNativeOnly, on the main thread. `onStart` runs first on the new thread. Off starts
 // nothing and only notes that the caller records. False: no thread could be made.
-bool startRenderThread(r5_render::Mode mode, std::function<void()> onStart = {});
+// `refuse` ends the game when a caller could not join the render thread; it must not return.
+bool startRenderThread(r5_render::Mode mode, std::function<void()> onStart = {}, void (*refuse)(const char*) = nullptr);
 // Before shutdown: waits for the running job and ends the thread. destroy() does it too.
 void stopRenderThread() noexcept;
 #if defined(OGSR_PRIVATE_FAULT)

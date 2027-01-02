@@ -374,6 +374,9 @@ void CHW::CreateDevice(HWND m_hWnd)
                 std::set_terminate(terminate);
                 set_current_thread_name("R5 render");
                 xrDebug::no_dialogs_on_this_thread();
+            }, [](const char* reason) {
+                Msg("! R5THREAD refused=%s", reason);
+                FATAL("R5: the device was asked for while the render thread could not be joined");
             }))
             FATAL("R5: the render thread could not be started");
         if (renderThread == r5_render::Mode::sync)

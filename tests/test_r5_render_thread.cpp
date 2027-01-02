@@ -3,6 +3,7 @@
 // Author: claude-sonnet-5-6.
 #include "mini_test.h"
 
+#include "../ogsr_engine/Include/r5_main_gate.h"
 #include "../ogsr_engine/Include/r5_render_thread.h"
 
 #include <functional>
@@ -56,6 +57,23 @@ struct Window
     {
         DWORD_PTR result = 0;
         return SendMessageTimeoutW(handle, kSent, 0, 0, SMTO_NORMAL, 5000, &result) != 0 && result == 1;
+    }
+};
+
+// What startRenderThread does: window messages that use the device wait for this thread.
+struct Gate
+{
+    static inline Thread* joined = nullptr;
+    static void join() { joined->wait(); }
+    explicit Gate(Thread& thread)
+    {
+        joined = &thread;
+        r5_render::mainJoin = &join;
+    }
+    ~Gate()
+    {
+        r5_render::mainJoin = nullptr;
+        joined = nullptr;
     }
 };
 
@@ -255,6 +273,150 @@ TEST(R5RenderThread, AJoinInsideAHandlerWaitsOutsideDxgi)
     CHECK(answered);
     CHECK(waited);
     CHECK(doneAfterWait);
+    thread.stop();
+}
+
+// The engine's case: an activation change is sent while the job holds the back buffer, and what it runs
+// would restart video. The handler returns, the job ends, and the reset runs once, on the window thread,
+// with the buffer released.
+TEST(R5RenderThread, ASentActivationRunsAfterTheJoin)
+{
+    const Window window;
+    Thread thread;
+    CHECK(thread.start());
+    const Gate gate(thread);
+    r5_render::DeferredActivations kept;
+    bool held = false, releasedAtReset = false, answered = false;
+    int resets = 0;
+    std::thread::id resetOn;
+    const auto reset = [&] {
+        ++resets;
+        resetOn = std::this_thread::get_id();
+        releasedAtReset = !held;
+    };
+    onMessage = [&](UINT) {
+        if (!kept.keep(WA_INACTIVE, 0))
+            reset(); // what the handler did before
+    };
+    CHECK(thread.run([&] {
+        held = true;
+        {
+            const Thread::Dxgi sending(thread);
+            answered = window.send();
+        }
+        held = false;
+    }));
+    CHECK(answered);
+    CHECK_EQ(resets, 0);
+    kept.replay([&](WPARAM, LPARAM) { reset(); });
+    CHECK_EQ(resets, 1);
+    CHECK(releasedAtReset);
+    CHECK(resetOn == std::this_thread::get_id());
+    kept.replay([&](WPARAM, LPARAM) { reset(); });
+    CHECK_EQ(resets, 1);
+    thread.stop();
+}
+
+// The same with an overlapping job: the ordinary message loop dispatches the message while the job
+// runs, and the replay joins before the reset.
+TEST(R5RenderThread, AnActivationFromTheOrdinaryLoopWaitsForTheJob)
+{
+    const Window window;
+    Thread thread;
+    CHECK(thread.start());
+    const Gate gate(thread);
+    r5_render::DeferredActivations kept;
+    Event handled;
+    bool held = false, releasedAtReset = false, answered = false;
+    int resets = 0;
+    onMessage = [&](UINT) {
+        CHECK(kept.keep(WA_INACTIVE, 0));
+        handled.set();
+    };
+    auto job = [&] {
+        held = true;
+        {
+            const Thread::Dxgi sending(thread);
+            answered = window.send();
+        }
+        Sleep(100); // the job goes on after the window has answered
+        held = false;
+    };
+    thread.post([](void* argument) { (*static_cast<decltype(job)*>(argument))(); }, &job, nullptr);
+    MSG message;
+    for (int i = 0; i < 5000 && !handled.wait(0); ++i)
+    {
+        while (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE))
+            DispatchMessageW(&message);
+        Sleep(1);
+    }
+    kept.replay([&](WPARAM, LPARAM) {
+        ++resets;
+        releasedAtReset = !held;
+    });
+    CHECK_EQ(resets, 1);
+    CHECK(releasedAtReset);
+    CHECK(answered);
+    thread.stop();
+}
+
+// A handler the ordinary loop runs for the job's own message can't wait for the job either, and no
+// second job is run in its place.
+TEST(R5RenderThread, AHandlerOfTheOrdinaryLoopCannotJoinAJobInDxgi)
+{
+    const Window window;
+    Thread thread;
+    CHECK(thread.start());
+    Event handled;
+    bool waited = true, ran = true, second = false, answered = false;
+    onMessage = [&](UINT) {
+        waited = thread.wait();
+        ran = thread.run([&] { second = true; });
+        handled.set();
+    };
+    auto job = [&] {
+        const Thread::Dxgi sending(thread);
+        answered = window.send();
+    };
+    thread.post([](void* argument) { (*static_cast<decltype(job)*>(argument))(); }, &job, nullptr);
+    MSG message;
+    for (int i = 0; i < 5000 && !handled.wait(0); ++i)
+    {
+        while (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE))
+            DispatchMessageW(&message);
+        Sleep(1);
+    }
+    CHECK(thread.wait());
+    CHECK(answered);
+    CHECK(!waited);
+    CHECK(!ran);
+    CHECK(!second);
+    thread.stop();
+}
+
+TEST(R5RenderThread, ActivationsAreKeptOnlyWithAThreadAndRunInOrder)
+{
+    r5_render::DeferredActivations kept;
+    CHECK(!kept.keep(1, 2)); // no render thread: the caller handles it
+    Thread thread;
+    CHECK(thread.start());
+    std::vector<WPARAM> order;
+    {
+        const Gate gate(thread);
+        CHECK(kept.keep(1, 0));
+        CHECK(kept.keep(2, 0));
+    }
+    // Kept messages stay in front of later ones when the thread has gone meanwhile.
+    CHECK(kept.keep(3, 0));
+    kept.replay([&](WPARAM wParam, LPARAM) {
+        order.push_back(wParam);
+        if (wParam == 1)
+            CHECK(kept.keep(4, 0)); // sent while its handler runs
+    });
+    CHECK_EQ(order.size(), 4u);
+    for (std::size_t i = 0; i < order.size(); ++i)
+        CHECK_EQ(order[i], static_cast<WPARAM>(i + 1));
+    CHECK(!kept.keep(5, 0));
     thread.stop();
 }
 

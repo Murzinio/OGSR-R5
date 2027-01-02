@@ -30,6 +30,7 @@
 #include "xr_ioc_cmd.h"
 #include "../xrGame/embedded_editor/embedded_editor_main.h"
 #include "../Include/r5_timing.h"
+#include "../Include/r5_main_gate.h"
 
 //#define LOG_SECOND_THREAD_STATS
 
@@ -617,6 +618,8 @@ void CRenderDevice::message_loop()
         {
             if (msg.message == WM_QUIT)
                 break;
+            // Activation changes kept by the window handler while an R5 render thread exists.
+            r5_render::activations.replay([this](WPARAM wParam, LPARAM lParam) { OnWM_Activate(wParam, lParam); });
             extern bool RunR5YardFrame();
             if (!RunR5YardFrame())
                 on_idle();

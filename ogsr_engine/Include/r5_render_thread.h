@@ -135,18 +135,22 @@ public:
 
     // Waits until no job runs, handling sent messages meanwhile. On the render thread itself it returns
     // at once. False only for a call from a message handler while the job is inside DXGI: DXGI may be
-    // waiting for that very handler, so the job can't be waited for and still runs.
+    // waiting for that very handler, so the job can't be waited for and still runs. The caller must then
+    // leave the device alone.
     bool wait() noexcept { return waitFor(true); }
 
-    // One job on the render thread, waited for. What it throws is thrown here. Without a thread, or
-    // where the running job can't be waited for, it runs on the caller.
-    template <class Job> void run(Job&& job)
+    // One job on the render thread, waited for. What it throws is thrown here. Without a thread, or on
+    // the render thread itself, it runs on the caller. False, and the job does not run: an earlier job
+    // is still running and can't be waited for (wait()).
+    template <class Job> bool run(Job&& job)
     {
-        if (!state_ || current() || !waitFor(true))
+        if (!state_ || current())
         {
             job();
-            return;
+            return true;
         }
+        if (!waitFor(true))
+            return false;
         std::exception_ptr failure;
         struct Timed
         {
@@ -171,6 +175,7 @@ public:
         ++timed.state.runs;
         if (failure)
             std::rethrow_exception(failure);
+        return true;
     }
 
     // Waits for the running job and ends the thread.
@@ -246,13 +251,20 @@ private:
         return depth;
     }
 
+    // The caller is inside a message handler: one of a wait here, or one for a message another thread
+    // sent, whose sender waits for it whatever loop dispatched it.
+    static bool inHandler() noexcept
+    {
+        return handling() > 0 || (InSendMessageEx(nullptr) & (ISMEX_REPLIED | ISMEX_SEND)) == ISMEX_SEND;
+    }
+
     // mayLeave: a wait inside a message handler may return while the job is in DXGI.
     bool waitFor(bool mayLeave) noexcept
     {
         State* const s = state_.get();
         if (!s || GetCurrentThreadId() == s->id || WaitForSingleObject(s->idle, 0) == WAIT_OBJECT_0)
             return true;
-        const bool nested = handling() > 0;
+        const bool nested = inHandler();
         for (;;)
         {
             if (nested && mayLeave && s->inDxgi.load())
