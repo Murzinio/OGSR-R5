@@ -106,6 +106,7 @@
 #include <utility>
 #include <vector>
 
+#include "level_finite.h"
 #include "level_mesh_check.h"
 #include "level_rules.h"
 
@@ -176,11 +177,7 @@ inline void fnvVertex(uint64_t& state, const Vertex& v) {
 
 // All sixteen values are finite.
 inline bool finiteMatrix(const float m[16]) {
-    for (uint32_t i = 0; i < 16u; ++i) {
-        if (!std::isfinite(m[i]))
-            return false;
-    }
-    return true;
+    return level_finite::all(m, 16);
 }
 
 // Row-major affine with [3,7,11,15] = 0,0,0,1.
@@ -195,11 +192,7 @@ inline bool sameBits(const float a[16], const float b[16]) {
 
 // Every bone row is finite.
 inline bool finiteBone(const Bone& b) {
-    for (uint32_t i = 0; i < 12u; ++i) {
-        if (!std::isfinite(b.rows[i]))
-            return false;
-    }
-    return true;
+    return level_finite::all(b.rows, 12);
 }
 
 // Bitwise palette equality (memcmp semantics: -0.0f differs from 0.0f).

@@ -20,12 +20,12 @@ constexpr Frame eligible()
     return frame;
 }
 
-TEST(LevelTemporalDirect, OffUnlessAsked)
+TEST(LevelTemporalDirect, OnByDefault)
 {
-    CHECK_EQ(level_temporal_direct::requested, 0);
+    CHECK_EQ(level_temporal_direct::requested, 1);
 }
 
-TEST(LevelTemporalDirect, AnyReaderOfTheLinearHubKeepsTodaysPath)
+TEST(LevelTemporalDirect, AnyReaderOfTheLinearHubTakesTheOldPath)
 {
     CHECK(level_temporal_direct::blocker(eligible()) == nullptr);
     CHECK(level_temporal_direct::blocker(Frame{}) != nullptr);

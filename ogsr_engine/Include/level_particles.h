@@ -15,6 +15,7 @@
 #include <string>
 #include <vector>
 
+#include "level_finite.h"
 #include "level_model_assets.h"
 
 namespace level_particles {
@@ -84,12 +85,11 @@ inline bool hasHud(const Stream& stream) {
 // Finite; nonzero when a HUD draw needs it, zero with only world draws. With no
 // draws either is valid: validateOptional clears a bad payload and keeps the header.
 inline bool validHudMatrix(const Stream& stream) {
+    if (!level_finite::all(stream.hudViewProjection, 16))
+        return false;
     bool nonzero = false;
-    for (float f : stream.hudViewProjection) {
-        if (!std::isfinite(f))
-            return false;
+    for (float f : stream.hudViewProjection)
         nonzero |= f != 0.0f;
-    }
     return stream.draws.empty() || nonzero == hasHud(stream);
 }
 
@@ -227,14 +227,8 @@ inline bool validate(const Stream& stream, bool rehash = false) {
 
         // Finite position and uv
         for (const Vertex& v : d.vertices) {
-            for (float f : v.position) {
-                if (!std::isfinite(f))
-                    return false;
-            }
-            for (float f : v.uv) {
-                if (!std::isfinite(f))
-                    return false;
-            }
+            if (!level_finite::all(v.position, 3) || !level_finite::all(v.uv, 2))
+                return false;
         }
     }
 

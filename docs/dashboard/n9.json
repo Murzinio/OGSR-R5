@@ -1,21 +1,21 @@
 {
   "byline": "Written by Claude Opus 5.6 (claude-opus-5-6), Tech Lead",
-  "updated": "2027-01-02 11:06",
+  "updated": "2027-01-02 13:06",
   "title": "R5 DX12 N9: performance",
   "plan": "https://github.com/Murzinio/OGSR-R5/blob/main/docs/R5_PERFORMANCE_PLAN.md",
-  "now": "Round 4 is being checked in the game: about 3 ms less in the fight. Approved by the owner: the anti-aliasing as in R4 is switched on, and the render thread is built in steps.",
+  "now": "Round 4 and the anti-aliasing as in R4 are on main. Standing and walking reach 81 to 92 % of R4, the fight 55 to 60 %. The render thread for the fight is being built.",
   "owner": "",
   "goal": "R5 DX12 within 10 % of R4 on Cordon, with the same picture, and without the 35 to 45 ms stutter.",
   "results": {
-    "note": "2 January 2027. One short run per renderer and preset: 20 s standing, 79 s walking, 90 s fight. A starting point, not a verdict. R4 was measured again together with \"DX12 now\", because one fix is shared with it.",
+    "note": "2 January 2027. One short run per renderer and preset: 20 s standing, 79 s walking, 90 s fight. A starting point, not a verdict. R4 was measured again together with \"DX12 now\", because one fix is shared with it. The PC was slower in the newest runs, R4 too, so compare DX12 with R4 and not with older numbers.",
     "rows": [
       {
         "test": "Standing",
         "preset": "Default",
         "r4": {
-          "fps": 251.6,
-          "p95": 4.5,
-          "low1": 167.6
+          "fps": 217.0,
+          "p95": 5.675,
+          "low1": 139.2
         },
         "start": {
           "fps": 74.9,
@@ -23,18 +23,18 @@
           "low1": 48.2
         },
         "current": {
-          "fps": 169.9,
-          "p95": 6.903,
-          "low1": 120.1
+          "fps": 189.9,
+          "p95": 6.566,
+          "low1": 123.8
         }
       },
       {
         "test": "Standing",
         "preset": "Extreme",
         "r4": {
-          "fps": 180.1,
-          "p95": 6.162,
-          "low1": 120.6
+          "fps": 175.9,
+          "p95": 6.544,
+          "low1": 126.6
         },
         "start": {
           "fps": 73.4,
@@ -42,18 +42,18 @@
           "low1": 48.4
         },
         "current": {
-          "fps": 134.9,
-          "p95": 8.529,
-          "low1": 101.5
+          "fps": 146.4,
+          "p95": 8.63,
+          "low1": 92.2
         }
       },
       {
         "test": "Walking",
         "preset": "Default",
         "r4": {
-          "fps": 284.4,
-          "p95": 4.251,
-          "low1": 186.4
+          "fps": 236.3,
+          "p95": 5.418,
+          "low1": 141.1
         },
         "start": {
           "fps": 110.7,
@@ -61,18 +61,18 @@
           "low1": 52.5
         },
         "current": {
-          "fps": 196.0,
-          "p95": 6.362,
-          "low1": 113.8
+          "fps": 218.5,
+          "p95": 6.288,
+          "low1": 106.8
         }
       },
       {
         "test": "Walking",
         "preset": "Extreme",
         "r4": {
-          "fps": 201.7,
-          "p95": 5.849,
-          "low1": 141.8
+          "fps": 195.1,
+          "p95": 6.084,
+          "low1": 133.5
         },
         "start": {
           "fps": 89.9,
@@ -80,18 +80,18 @@
           "low1": 51.4
         },
         "current": {
-          "fps": 148.1,
-          "p95": 7.966,
-          "low1": 95.5
+          "fps": 158.9,
+          "p95": 8.237,
+          "low1": 91.0
         }
       },
       {
         "test": "Fight",
         "preset": "Default",
         "r4": {
-          "fps": 200.4,
-          "p95": 6.1,
-          "low1": 112.4
+          "fps": 164.2,
+          "p95": 7.548,
+          "low1": 92.7
         },
         "start": {
           "fps": 21.0,
@@ -99,18 +99,18 @@
           "low1": 13.6
         },
         "current": {
-          "fps": 84.2,
-          "p95": 15.39,
-          "low1": 50.8
+          "fps": 89.9,
+          "p95": 14.017,
+          "low1": 55.7
         }
       },
       {
         "test": "Fight",
         "preset": "Extreme",
         "r4": {
-          "fps": 149.9,
-          "p95": 7.69,
-          "low1": 98.6
+          "fps": 145.2,
+          "p95": 8.109,
+          "low1": 93.0
         },
         "start": {
           "fps": 21.3,
@@ -118,9 +118,9 @@
           "low1": 11.9
         },
         "current": {
-          "fps": 85.1,
-          "p95": 14.794,
-          "low1": 57.1
+          "fps": 87.7,
+          "p95": 14.281,
+          "low1": 52.0
         }
       }
     ]
@@ -397,7 +397,7 @@
           "name": "Round 4: clean handover from preparing to drawing, still one thread",
           "state": "done",
           "who": "Claude Sonnet 5.6 high",
-          "note": "Reviewed and corrected, in the round 4 build."
+          "note": "Reviewed, corrected and merged."
         },
         {
           "name": "Round 4: profile by function, DX12 and R4 in the fight",
@@ -407,15 +407,21 @@
         },
         {
           "name": "Round 4: the same checks, cheaper",
-          "state": "running",
+          "state": "done",
           "who": "Claude Sonnet 5.6 high",
-          "note": "Reviewed. Saves 3.1 ms in the fight at Default. Check in the merged build is running."
+          "note": "Saves about 3 ms in the fight at Default."
         },
         {
           "name": "Anti-aliasing on the display picture, as in R4, on by default",
-          "state": "running",
+          "state": "done",
           "who": "Claude Sonnet 5.6 high",
-          "note": "Approved by the owner. Saves 0.8 to 1.05 ms standing."
+          "note": "20 to 33 % more fps standing and walking."
+        },
+        {
+          "name": "Independent search for more savings, with its own counters and profiles",
+          "state": "running",
+          "who": "Gemini Neon high, Gemini Helium",
+          "note": "Asked for by the owner."
         }
       ]
     },
@@ -439,11 +445,11 @@
           "name": "Render thread, step 1: drawing on a second thread, still waiting for it",
           "state": "running",
           "who": "Claude Sonnet 5.6 high",
-          "note": "Approved by the owner. Off by default until it is proven."
+          "note": "Works. The review found a possible hang when the window loses focus, being fixed."
         },
         {
           "name": "Render thread, step 2: prepare the next frame while the last one is drawn",
-          "state": "waiting",
+          "state": "running",
           "who": "Claude Sonnet 5.6 high"
         },
         {
@@ -596,6 +602,14 @@
     {
       "date": "2027-01-02",
       "text": "Owner: the anti-aliasing as in R4 is switched on, and R5 DX12 gets a render thread in steps."
+    },
+    {
+      "date": "2027-01-02",
+      "text": "Round 4 and the anti-aliasing as in R4 merged to main. DX12 against R4: Default 88 % standing, 92 % walking, 55 % in the fight; Extreme 83, 81 and 60 %."
+    },
+    {
+      "date": "2027-01-02",
+      "text": "Owner: Gemini Neon looks for more savings on its own. Render thread: step 1 works, its review found one fault, step 2 follows."
     }
   ]
 }

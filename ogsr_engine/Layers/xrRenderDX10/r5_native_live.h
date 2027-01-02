@@ -72,6 +72,7 @@
 #include "../../Include/level_hands.h"
 #include "level_diagnostic_shader.h"
 #include "r5_level_draw.h"
+#include "../../Include/r5_frame_packet.h"
 #include "r5_sdr_output.h"
 #include "r5_native_arena.h"
 #include "r5_native_deferred.h"
@@ -135,10 +136,45 @@ public:
     LevelLive(const LevelLive&) = delete;
     LevelLive& operator=(const LevelLive&) = delete;
 
+    // The main thread's side of the hand-over: the packet being filled and what queuing into it has
+    // refused. Queuing (the static enqueue functions) reads nothing of the recorder; that the recorder is
+    // broken comes from its last result.
+    struct Intake
+    {
+        r5::FramePacket packet;
+        HRESULT broken = S_OK;
+        const char* rejectGuard = ""; // the first guard that refused the last view
+        int rejectOrdinal = -1;       // its draw ordinal, -1 without one
+
+        // A complete frame is queued.
+        bool hasMain() const { return SUCCEEDED(broken) && !packet.views.empty() && !packet.views.back().pip; }
+
+        // Latches a failed HRESULT here and hands it to the recorder with the packet.
+        HRESULT fail(HRESULT hr)
+        {
+            if (FAILED(hr) && SUCCEEDED(broken))
+            {
+                broken = hr;
+                packet.failed = hr;
+            }
+            return hr;
+        }
+
+        // GA crash diagnostic: name the first enqueue guard that rejected a view (with the draw ordinal
+        // where one applies), so a backend_rejected_* log line identifies the exact check instead of only
+        // the downstream Present failure.
+        HRESULT reject(const char* guard, int ordinal = -1)
+        {
+            rejectGuard = guard;
+            rejectOrdinal = ordinal;
+            return fail(E_INVALIDARG);
+        }
+    };
+
     // Only for a main view still queued for this frame, so an accepted stream is
     // always drawn by that frame's copyToOutput. Whatever is lost goes through
     // level_world_ui::drop; a refusal never ends the game.
-    HRESULT enqueueWorldUi(level_world_ui::Stream&& stream)
+    static HRESULT enqueueWorldUi(Intake& intake, level_world_ui::Stream&& stream)
     {
         const std::uint32_t frame = stream.frame;
         const std::size_t count = stream.vertices.size();
@@ -146,10 +182,8 @@ public:
             level_world_ui::drop(reason, frame, count, badIndex, badValue);
             return R5_UNEXPECTED;
         };
-        if (FAILED(brokenHr_))
+        if (FAILED(intake.broken))
             return refuse("device_broken");
-        if (recording_)
-            return refuse("recording");
         if (!gradePresentEnabled())
             return refuse("no_grade_present");
         level_world_ui::Report report = level_world_ui::repair(stream);
@@ -165,76 +199,95 @@ public:
             return R5_UNEXPECTED; // every vertex is counted above
         if (const char* const problem = level_world_ui::inspect(stream, report))
             return refuse(problem, report.badVertex, report.badValue);
-        for (const level_view::View& view : pending_)
+        std::optional<level_world_ui::Stream>& queued = intake.packet.worldUi;
+        for (const level_view::View& view : intake.packet.views)
         {
             if (view.pip || view.frame != frame)
                 continue;
-            if (worldUi_ && worldUi_->frame == frame)
+            if (queued && queued->frame == frame)
             {
-                if (worldUi_->vertices.size() + stream.vertices.size() > level_world_ui::kMaxVertices)
+                if (queued->vertices.size() + stream.vertices.size() > level_world_ui::kMaxVertices)
                     return refuse("over_vertex_cap");
-                if (!level_world_ui::join(*worldUi_, stream))
+                if (!level_world_ui::join(*queued, stream))
                     return refuse("second_batch_other_view");
             }
             else
             {
-                dropQueuedWorldUi("stale_frame");
-                worldUi_.emplace(std::move(stream));
+                dropWorldUi(queued, "stale_frame");
+                queued.emplace(std::move(stream));
             }
             return S_OK;
         }
         return refuse("no_view_for_frame");
     }
 
-    // Discards any unmatched world UI packet and reports why it did not reach presentation.
-    void dropQueuedWorldUi(const char* reason)
-    {
-        if (worldUi_)
-            level_world_ui::drop(reason, worldUi_->frame, worldUi_->vertices.size());
-        worldUi_.reset();
-    }
-
     // Arrives before its view; drawn by the view of the same frame.
-    // Queues validated wallmarks for their matching view while no frame is being recorded.
-    HRESULT enqueueDynamicWallmarks(level_dynamic_wallmark::Stream&& stream)
+    // Queues validated wallmarks for their matching view.
+    static HRESULT enqueueDynamicWallmarks(Intake& intake, level_dynamic_wallmark::Stream&& stream)
     {
-        if (FAILED(brokenHr_))
-            return brokenHr_;
-        if (recording_ || !level_dynamic_wallmark::validate(stream))
+        if (FAILED(intake.broken))
+            return intake.broken;
+        if (!level_dynamic_wallmark::validate(stream))
             return R5_UNEXPECTED;
         const bool pip = stream.pip;
-        dynamicWallmarks_[pip ? 1 : 0].emplace(std::move(stream));
+        intake.packet.dynamicWallmarks[pip ? 1 : 0].emplace(std::move(stream));
         return S_OK;
+    }
+
+    // A bridge stop is terminal. A PiP view already queued for this frame has
+    // no main view to present with: drop it, so the frame is black like any
+    // other stop instead of failing presentStatus().
+    static void discardOrphanViews(Intake& intake)
+    {
+        if (intake.hasMain())
+            return;
+        intake.packet.views.clear();
+        dropWorldUi(intake.packet.worldUi, "view_discarded");
+        intake.packet.dynamicWallmarks = {};
+    }
+
+    // The recorder's side of the hand-over: takes over what was queued. The present that got the packet
+    // calls it, and so does whatever queued views would stand in the way of or be dropped by.
+    void adopt(r5::FramePacket& packet)
+    {
+        if (packet.failed != 0)
+            poison(static_cast<HRESULT>(std::exchange(packet.failed, 0)));
+        try
+        {
+            pending_.take(packet.views);
+        }
+        catch (...)
+        {
+            poison(E_OUTOFMEMORY);
+        }
+        if (packet.worldUi)
+        {
+            dropQueuedWorldUi("stale_frame");
+            worldUi_ = std::exchange(packet.worldUi, std::nullopt);
+        }
+        for (std::size_t i = 0; i < dynamicWallmarks_.size(); ++i)
+            if (packet.dynamicWallmarks[i])
+                dynamicWallmarks_[i] = std::exchange(packet.dynamicWallmarks[i], std::nullopt);
     }
 
     // Validates and queues one view. A frame accepts a main view alone or a scope view followed by its matching main.
     // The entries of a list the collection already checked (level_checked) are not walked again.
-    HRESULT enqueue(const level_view::View& view)
-    {
-        try
-        {
-            return enqueue(level_checked::Proof::unproven(view));
-        }
-        catch (...)
-        {
-            return poison(E_OUTOFMEMORY);
-        }
-    }
-
-    HRESULT enqueue(const level_checked::Sealed& sealed)
+    static HRESULT enqueue(Intake& intake, const level_checked::Sealed& sealed)
     {
         const level_view::View& view = sealed.view();
-        if (FAILED(brokenHr_))
-            return brokenHr_;
+        const level_checked::ViewQueue& queued = intake.packet.views;
+        const auto reject = [&intake](const char* guard, int ordinal = -1) { return intake.reject(guard, ordinal); };
+        if (FAILED(intake.broken))
+            return intake.broken;
         // Incompatible modes reject early: legacy mode bypasses the
         // grade pass, so a grade-present run under it could never
         // produce the grade scratch copyToOutput expects.
         if (legacyN7Mode() && gradePresentEnabled())
             return reject("legacy_grade_incompatible");
-        if (recording_ || pending_.size() >= kMaxViewsPerFrame)
+        if (queued.size() >= kMaxViewsPerFrame)
             return reject("enqueue_state");
-        rejectGuard_ = "";
-        rejectOrdinal_ = -1;
+        intake.rejectGuard = "";
+        intake.rejectOrdinal = -1;
 
         // The CSV times the parts of this submit on their own (docs/dx12/GPU_TIMERS.md). `checks` is
         // the view checks: everything here but the rigid check, the model scan and the copy.
@@ -464,9 +517,9 @@ public:
             if (view.shadows.active && !shadowGate(view))
                 return reject("shadow_gate");
         }
-        if (!pending_.empty())
+        if (!queued.empty())
         {
-            const level_view::View& first = pending_.front();
+            const level_view::View& first = queued.front();
             if (first.frame != view.frame || first.play != view.play ||
                 first.pip == view.pip || !first.pip || view.pip ||
                 first.deferred != view.deferred)
@@ -522,18 +575,16 @@ public:
         try
         {
             r5_timing::Part part(r5_csv::Cpu::submit_copy, csvView);
-            pending_.push_back(sealed);
+            intake.packet.views.push_back(sealed);
         }
         catch (...)
         {
-            return poison(E_OUTOFMEMORY);
+            return intake.fail(E_OUTOFMEMORY);
         }
         return S_OK;
     }
 
-    // Reports the last rejected guard and ordinal, and any latched recording failure.
-    const char* rejectGuard() const { return rejectGuard_; }
-    int rejectOrdinal() const { return rejectOrdinal_; }
+    // The latched recording failure.
     HRESULT brokenHr() const { return brokenHr_; }
 
     // Checks whether the queue contains a complete frame ready to record.
@@ -938,18 +989,6 @@ public:
         active_.clear();
         recordingSlot_ = kNativeFrameSlots;
         return S_OK;
-    }
-
-    // A bridge stop is terminal. A PiP view already queued for this frame has
-    // no main view to present with: drop it, so the frame is black like any
-    // other stop instead of failing presentStatus().
-    void discardOrphanViews()
-    {
-        if (recording_ || hasMain())
-            return;
-        pending_.clear();
-        dropQueuedWorldUi("view_discarded");
-        dynamicWallmarks_ = {};
     }
 
     // Abandons an incomplete frame and clears queued inputs and uploads that were only recorded.
@@ -1918,6 +1957,17 @@ private:
             view.meadow.generation == view.transparent.generation;
     }
 
+    // True when the caster models of the view being recorded need no second check while their draws are
+    // recorded (fix shadow_proof). Every queued view passed validateDraw for the sun's and the lamps' models:
+    // in the collection's walk (level_checked::Proof) or in the walk at enqueue, both against the cascade or
+    // face transform that travels with them. The view is const from its hand-over, its meshes and images are
+    // never written after publishing and a catalog change sets recheck(). The rain map is checked right
+    // before it is recorded.
+    static bool shadowModelsProven() noexcept
+    {
+        return fixOn(r5_fix_switches::Fix::shadow_proof) && !level_checked::recheck();
+    }
+
     // Local shadows: the stream is validated (inspect false) on every
     // view, inactive too. Inactive exactly when the meadow stream is
     // inactive. A real stream needs deferred playback with an active
@@ -1984,6 +2034,8 @@ private:
         // across PiP and main inside one frame.
         for (const level_view::View& check : active_)
         {
+            // Peak rows of these checks: the view's own, not the renderer's (level_peaks).
+            const level_peaks::ViewScope peaks(check.pip, check.frame);
             if (!receiverGate(check))
                 return E_INVALIDARG;
             if ((level_checked::recheck() && !level_wallmark::validate(check.wallmarks,
@@ -2274,6 +2326,7 @@ private:
             }
 #endif
             const ViewScope viewScope(list, static_cast<unsigned>(targetIndex));
+            const level_peaks::ViewScope peaks(view.pip, view.frame);
             const UINT64 viewStartBytes = counted && arena ? arena->usedBytes() : 0;
             failedCall_ = "recordView", hr = recordView(device, list, arena, view, slot, targetIndex, surface);
             if (FAILED(hr))
@@ -7993,7 +8046,7 @@ float2 PSMover(VSOutput input) : SV_Target0
 #if defined(OGSR_N7_SHADOW_CONTROLS)
                     , target.shadowControl
 #endif
-                    );
+                    , shadowModelsProven());
                 if (FAILED(shadowHr))
                     return shadowHr;
                 const HRESULT shadowRestoreHr = gbufferSurface_.prepare(device,
@@ -8034,7 +8087,7 @@ float2 PSMover(VSOutput input) : SV_Target0
                 return wetHr;
             std::vector<std::uint32_t> statics, trees, casters;
             wetHr = shadow_.recordLocal(device, list, wet.generation, wet.wind, wet.map, wet.edge,
-                rainDsv, false, statics, arena, trees, models_, casters);
+                rainDsv, false, statics, arena, trees, models_, casters, shadowModelsProven());
             if (FAILED(wetHr))
                 return wetHr;
             deferred_.wet().mapRecorded();
@@ -8127,7 +8180,7 @@ float2 PSMover(VSOutput input) : SV_Target0
                         view.local.generation, view.shadows.wind, entry.graph,
                         entry.edge, batchMaps->dsv(static_cast<UINT>(volume - batches.first(batch))),
                         localSampled, receipts.statics, arena, receipts.trees,
-                        models_, receipts.models);
+                        models_, receipts.models, shadowModelsProven());
                     if (FAILED(localHr))
                         return localHr;
                 }
@@ -11396,16 +11449,15 @@ float2 PSMover(VSOutput input) : SV_Target0
         return hr;
     }
 
-    // GA crash diagnostic: name the first enqueue guard that
-    // rejected a view (with the draw ordinal where one applies), so a
-    // backend_rejected_* log line identifies the exact check instead
-    // of only the downstream Present failure.
-    HRESULT reject(const char* guard, int ordinal = -1)
+    // Reports why an unmatched world UI packet did not reach presentation.
+    static void dropWorldUi(std::optional<level_world_ui::Stream>& stream, const char* reason)
     {
-        rejectGuard_ = guard;
-        rejectOrdinal_ = ordinal;
-        return poison(E_INVALIDARG);
+        if (stream)
+            level_world_ui::drop(reason, stream->frame, stream->vertices.size());
+        stream.reset();
     }
+
+    void dropQueuedWorldUi(const char* reason) { dropWorldUi(worldUi_, reason); }
 
     Slot slots_[kNativeFrameSlots];
     // Only the main view folds exposure. PiP keeps its unity scale.
@@ -11653,8 +11705,6 @@ float2 PSMover(VSOutput input) : SV_Target0
     unsigned recordingSlot_ = kNativeFrameSlots;
     bool recording_ = false;
     HRESULT brokenHr_ = S_OK;
-    const char* rejectGuard_ = "";
-    int rejectOrdinal_ = -1;
     r5::LevelLivePresent latest_{};
     bool latestValid_ = false;
 };

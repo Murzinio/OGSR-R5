@@ -212,6 +212,10 @@ The work fills the four existing N9 milestones. A milestone can close with a neg
 
 **Round 4**, from the profile after it (Default, with `temporal_direct`): the fight takes 11.7 ms, all of it on the main thread: game logic 1.35, preparing the picture 7.0 (local lights 2.0, commit 1.5, graph 0.9, sun 1.4, harvest 0.8), recording and presenting 3.3. The GPU needs 4.75 ms and R4's whole frame about 5.0. Slow frames are longer everywhere, no single stall is left. Standing, the main thread takes 5.2 and the GPU 4.5 ms, against 4.0 for R4. So round 4 works on the lamp lists and prepares the handover a render thread needs.
 
+**Round 4** (merged 2 January 2027, with `temporal_direct` on): about 3 ms saved in the moving fight at Default, see the [fixes page](R5_PERFORMANCE_FIXES.md#round-4-merged-on-2-january-2027). DX12 now reaches 88 / 92 / 55 % of R4 at Default (standing, walking, fight) and 83 / 81 / 60 % at Extreme.
+
+**Round 5**, from the profile after it: standing and walking wait for the GPU (4.9 of 5.3 ms standing at Default, 6.7 of 6.8 at Extreme). The largest passes are the static G-buffer (1.2 ms), and at Extreme also the sun shafts (1.05) and the near sun maps (1.2 together), which cost about half or less at Default. The fight waits for the main thread: 11.2 ms, of which 6.9 prepare the picture and 2.9 record and present it; the GPU needs 5.6 ms at Default and 8.0 at Extreme. So the render thread goes on for the fight. The GPU work is chosen after the study by Gemini Neon, which the owner asked for.
+
 ### Short tests
 
 Fixes are compared inside one start (2 January 2027): frame times of two starts differ by up to 2.8 ms without a cause in the code. The check tool switches each fix off and on every few seconds and compares neighbouring blocks, which shows differences from about 0.05 ms standing and 0.35 ms in the fight.

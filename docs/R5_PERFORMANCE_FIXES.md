@@ -4,7 +4,7 @@
 
 Vulkan columns checked against the source by Claude Sonnet 5.6 (claude-sonnet-5-6), 1 January 2027.
 
-One row per fix of the [performance plan](R5_PERFORMANCE_PLAN.md) (N9). A row is added when work on a fix starts and completed when it is measured, also when it didn't help. The Vulkan lead can start from the Vulkan column. The first three rounds are measured and merged.
+One row per fix of the [performance plan](R5_PERFORMANCE_PLAN.md) (N9). A row is added when work on a fix starts and completed when it is measured, also when it didn't help. The Vulkan lead can start from the Vulkan column. The first four rounds are measured and merged.
 
 **How to read the renderer columns**
 
@@ -60,9 +60,9 @@ Measured on the Release builds `e8b647aa7` and `1ed7a5247` in the same way, this
 | **Create nothing during play** (`keep_objects`) | In every frame with bullet marks or blood a descriptor heap was created and the old one destroyed. About once a second such a call took 2 to 27 ms | The heap is kept per frame slot and only grows. A counter, `d3d12_creations`, shows new cases | 0 | 1.1 / 0.6, and **no more stalls** (84 before, 0 after in the same start) | no | **can copy**: a descriptor pool is destroyed and created per frame in `wallmarks.cpp:181-197`, `:245-253`, `emissive.cpp:155-163`, `forward.cpp:141-150`, `grass.cpp:199-207`, `particles.cpp:200-209`, `transparent.cpp:280-289`. Reset and reuse it as `deferred_surface.cpp:839-866` does |
 | **No draw that only copies the scene** (`resolve_copy`) | The resolve ended with a full-screen copy that temporal anti-aliasing overwrites | Left out when nobody reads it | 0.06 / 0.07 | not measured | no | no: has no temporal anti-aliasing |
 | **Fewer reads in temporal anti-aliasing** (`temporal_fetch`) | Depth and history were read texel by texel, and a mask was written that nobody reads | Gathers and one filtered sample | 0.02 / 0.03 | – | no | no |
-| **Temporal anti-aliasing on the display picture, as in R4** (`temporal_direct`, **off**) | After anti-aliasing the picture was turned back into linear light and tonemapped again | The finished picture is used directly | 1.05 / 0.81 | – / 0.6 | no: works like this | no |
+| **Temporal anti-aliasing on the display picture, as in R4** (`temporal_direct`, on since 2 January 2027) | After anti-aliasing the picture was turned back into linear light and tonemapped again | The finished picture is used directly | 1.05 / 0.81 | – / 0.6 | no: works like this | no |
 
-`temporal_direct` changes bright pixels slightly, on average 0.1 of 255 steps in two test places. Against R4's own shaders it is the closer one. The owner decided on 2 January 2027 to switch it on; branch `n9-temporal-on` does that.
+`temporal_direct` changes bright pixels slightly, on average 0.1 of 255 steps in two test places. Against R4's own shaders it is the closer one. The owner approved it on 2 January 2027 and it is on by default; `r5_temporal_direct 0` (with `-r5_diag`) takes the old path.
 
 **Result, one short pair of runs per preset** (average fps):
 
@@ -109,13 +109,26 @@ The slowest 1 % of the fight: 51 fps at Default, 57 at Extreme. The merged commi
 |---|---|
 | Convert only the covered part of the picture for forward draws (`forward_rect`, branch `n9-gpu-rest`) | 0.00 ± 0.02 ms of GPU time. Every view that was checked draws glass, particles or sprites, so the conversion is needed |
 
-## Round 4: being built
+## Round 4: merged on 2 January 2027
 
-| Task | What it is for | State |
-|---|---|---|
-| Clean handover from preparing to drawing, branch `n9-prepare` | Needed before a render thread; still one thread | In the round 4 build |
-| The same checks, cheaper, branch `n9-cheap-checks` | The test for valid numbers was a function call per number, and model shadow draws were checked twice. Measured on the branch: 3.1 ± 0.6 ms of the moving fight | In the round 4 build |
-| Render thread, first step, branch `n9-render-thread` | Approved by the owner on 2 January 2027, off by default until it is proven | Started |
+Saved ms per frame at Default, measured inside one start of a Release build. The two rows together saved 3.12 ± 0.61 ms of the moving fight in one start.
+
+| Fix (switch) | What was wrong | What changed | Saved standing | Saved in the moving fight | R4 | Vulkan |
+|---|---|---|---|---|---|---|
+| **Test for valid numbers on the bits** (no switch) | `std::isfinite` was a real function call for every number in every check per draw, the largest single function of the fight | The bits are tested in place, four numbers at a time (`Include/level_finite.h`) | 0.35 of CPU time, the frame unchanged | 1.77 ± 0.57 | no: has no such checks | gets it in the shared headers. **Can copy** it in its own: `Include/vk_frame.h:503`, `:510`, `nativevk/game/deferred_models.cpp:126` |
+| **Model shadow draws checked once** (`shadow_proof`) | Recording checked every model draw again for every sun cascade and lamp face | The proof of the first check holds, because the view can't change after it | none | 0.79 ± 0.49; in the merged build 0.60 ± 0.33, Extreme 0.31 ± 0.35 (not proven) | no: has no such checks | no: its recorder has no second check |
+| **Clean handover from preparing to drawing** (no switch) | Drawing read engine state directly, and a wait for the swap chain depended on one thread | One packet per frame goes in, one result comes out. Needed before a render thread | preparation, no gain | – | gets the counted wait only, same behaviour | later: `Include/r5_frame_wait.h` can be used as it is |
+
+`temporal_direct` (see round 2) is on by default since this merge. It lifts standing and walking by 20 to 33 % and does nothing for the fight, where the CPU is the limit.
+
+**Result, one short run per renderer and preset** (average fps, `temporal_direct` on for DX12):
+
+| | R4 | DX12 | DX12 against R4 | After round 3, without `temporal_direct` |
+|---|---|---|---|---|
+| Default standing / walking / fight | 217 / 236 / 164 | 190 / 219 / 90 | 88 / 92 / 55 % | 68 / 69 / 42 % |
+| Extreme standing / walking / fight | 176 / 195 / 145 | 146 / 159 / 88 | 83 / 81 / 60 % | 75 / 73 / 57 % |
+
+The PC was slower than in the round 3 check, R4 too, so only the percentages can be compared with it. Pictures: `shadow_proof` off and on is within the control at both presets. Between the builds of round 3 and 4 people, grass and a flickering lamp differ from start to start, so a small difference can't be excluded there; by eye there is none.
 
 ### Tried and not merged
 
@@ -123,6 +136,13 @@ The slowest 1 % of the fight: 51 fps at Default, 57 at Extreme. The merged commi
 |---|---|
 | One walk over the objects per point light instead of six (34) | Estimated from counts in the game: about 0.15 ms of the fight. Every face still needs its own visibility test, so little of the walk can be shared. Not built |
 | Build each static shadow record once per frame (`leaf_once`, branch `n9-lamp-walk`) | Lists proven equal (22.7 million records compared), but only 0.12 ms standing and 0.17 ± 0.10 ms in the fight, and no provable change of the frame time. Too little for about 580 lines |
+
+## In work
+
+| Task | What it is for | State |
+|---|---|---|
+| Render thread, branch `n9-render-thread` | Approved by the owner on 2 January 2027, off by default until it is proven. Step 1 (drawing on a second thread, waited for) works; its review found a possible hang when the window loses focus during a resolution change | Being fixed, step 2 (the overlap) follows |
+| Independent study of what is left, branch `n9-neon-counters` (counters only) | Asked for by the owner, by Gemini Neon | Started |
 
 ## Planned, not started
 

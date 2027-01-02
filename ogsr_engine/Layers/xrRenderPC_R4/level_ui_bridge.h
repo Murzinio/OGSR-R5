@@ -23,8 +23,9 @@
 // captures require active reference playback outside the interactive preview;
 // native-only production captures do not. The render path submits batches in RCache
 // issue order. CHW::PresentSwapChain routes R5 presentation through present(),
-// which passes the Frame/Result pair to the presenter when a frame is open.
-// finishPresent() validates issuance and logs or archives diagnostic frames.
+// which hands the open frame to the presenter inside the frame packet.
+// finishPresent() takes the frame back from the present result, validates
+// issuance and logs or archives diagnostic frames.
 // The open frame's device id is verified unchanged at present; nested begins,
 // stray submits and bypassed presents fail loudly. Inactive or no-world
 // prelevel loading never arms a diagnostic capture; native production loading
@@ -79,7 +80,7 @@ namespace level_ui_bridge {
 
 constexpr uint32_t kMaxUiFrames = 64u;
 
-// Owns the open and pending UI captures. Atomic flags are visible to capture-status readers.
+// Owns the open UI capture. Atomic flags are visible to capture-status readers.
 struct State {
     std::atomic<bool> parsed{false};
     std::atomic<bool> enabled{false};
@@ -97,12 +98,9 @@ struct State {
     bool archived[kMaxUiFrames]{};
     std::wstring root;
     std::vector<level_ui::Draw> draws;
-    level_ui::Frame pendingFrame{};
-    level_ui::Result pendingResult{};
     bool pdaOpen = false;
     uint32_t pdaDev = 0;
     std::vector<level_ui::Draw> pdaDraws;
-    level_ui::Frame pdaFrame{};
 };
 
 // Returns the process-wide UI capture state shared by the tap and presentation hooks.
@@ -124,8 +122,6 @@ inline void fail(const char* token) {
         return;
     s.open.store(false);
     s.draws.clear();
-    s.pendingFrame = level_ui::Frame{};
-    s.pendingResult = level_ui::Result{};
     Msg("LEVELUI error %s", token ? token : "unknown");
     FATAL("LEVELUI error %s", token ? token : "unknown");
 }
@@ -488,23 +484,30 @@ inline int selectedIndex(uint32_t dev) {
     return -1;
 }
 
-// CHW::PresentSwapChain R5 path: route the present through here so the open
-// capture's Frame/Result pair reaches the native presenter.
-inline HRESULT present(IDXGISwapChain3* chain, unsigned syncInterval, unsigned presentFlags) {
+// CHW::PresentSwapChain R5 path: the hand-over. The queued views and the open
+// capture's frame go to the native presenter in one packet.
+inline r5::FrameResult present(IDXGISwapChain3* chain, unsigned syncInterval, unsigned presentFlags) {
     initOnce();
     State& s = state();
-    if ((!s.enabled.load() && !HW.nativeOnly) || s.failed.load() || !s.open.load())
-        return r5::present(chain, syncInterval, presentFlags);
-    if (Device.dwFrame != s.openDev) {
+    const bool captured = (s.enabled.load() || HW.nativeOnly) && !s.failed.load() && s.open.load();
+    if (captured && Device.dwFrame != s.openDev) {
         fail("device_frame_changed");
-        return E_FAIL;
+        r5::FrameResult refused;
+        refused.hr = E_FAIL;
+        return refused;
     }
-    s.pendingFrame = level_ui::Frame{};
-    s.pendingFrame.deviceFrame = Device.dwFrame;
-    s.pendingFrame.width = Device.dwWidth;
-    s.pendingFrame.height = Device.dwHeight;
-    s.pendingFrame.menu = s.menuFrame;
-    s.pendingFrame.sample = s.enabled.load() && selectedIndex(Device.dwFrame) >= 0;
+    r5::FramePacket packet = r5::takeFramePacket();
+    packet.frame = Device.dwFrame;
+    packet.syncInterval = syncInterval;
+    packet.presentFlags = presentFlags;
+    if (!captured)
+        return r5::present(chain, std::move(packet));
+    level_ui::Frame frame{};
+    frame.deviceFrame = Device.dwFrame;
+    frame.width = Device.dwWidth;
+    frame.height = Device.dwHeight;
+    frame.menu = s.menuFrame;
+    frame.sample = s.enabled.load() && selectedIndex(Device.dwFrame) >= 0;
     // Negative runs only: name every atlas once, so a drop string that matches
     // nothing is visible in the log and can be corrected.
     if (!s.neg.drop.empty()) {
@@ -516,33 +519,35 @@ inline HRESULT present(IDXGISwapChain3* chain, unsigned syncInterval, unsigned p
             }
     }
     r5_ui_neg::apply(s.neg, s.draws);
-    s.pendingFrame.draws = std::move(s.draws);
+    frame.draws = std::move(s.draws);
     s.draws.clear();
     const bool repaired = !r5_fix_switches::off(r5_fix_switches::Fix::ui);
-    s.pendingFrame.frameArena = repaired;
+    frame.frameArena = repaired;
     // The digest is compared and logged by sampled frames and by the rows of a diagnostic run. The
     // presenter validates every frame, so the check after the present repeats it only for those.
     const bool rows = s.enabled.load() && r5_diag_gate::frameLog();
-    s.pendingFrame.noDigest = repaired && !s.pendingFrame.sample && !rows;
-    s.pendingResult = level_ui::Result{};
-    const level_ui::Frame* pda = nullptr;
+    frame.noDigest = repaired && !frame.sample && !rows;
     if (s.pdaDev == Device.dwFrame) {
-        s.pdaFrame = level_ui::Frame{};
-        s.pdaFrame.deviceFrame = Device.dwFrame;
-        s.pdaFrame.width = Device.dwWidth;
-        s.pdaFrame.height = Device.dwHeight;
-        s.pdaFrame.frameArena = s.pendingFrame.frameArena;
-        s.pdaFrame.noDigest = repaired; // nothing reads the PDA screen's result
-        s.pdaFrame.draws = std::move(s.pdaDraws);
+        level_ui::Frame pda{};
+        pda.deviceFrame = Device.dwFrame;
+        pda.width = Device.dwWidth;
+        pda.height = Device.dwHeight;
+        pda.frameArena = frame.frameArena;
+        pda.noDigest = repaired; // nothing reads the PDA screen's result
+        pda.draws = std::move(s.pdaDraws);
         s.pdaDraws.clear();
-        pda = &s.pdaFrame;
         static bool logged = false;
-        if (!logged && !s.pdaFrame.draws.empty()) {
+        if (!logged && !pda.draws.empty()) {
             logged = true;
-            Msg("R5PDA screen frame=%u draws=%u", Device.dwFrame, static_cast<uint32_t>(s.pdaFrame.draws.size()));
+            Msg("R5PDA screen frame=%u draws=%u", Device.dwFrame, static_cast<uint32_t>(pda.draws.size()));
         }
+        packet.pda = std::move(pda);
     }
-    return r5::present(chain, syncInterval, presentFlags, &s.pendingFrame, &s.pendingResult, pda);
+    // The capture is complete: it belongs to the packet from here on.
+    s.open.store(false);
+    packet.uiLoading = s.loadingFrame;
+    packet.ui = std::move(frame);
+    return r5::present(chain, std::move(packet));
 }
 
 // Writes one archive file with exclusive creation and reports whether all bytes were written.
@@ -649,16 +654,16 @@ inline void archiveSample(const level_ui::Frame& f, const level_ui::Result& r, c
 // the fix switch ui) the digests must match before any row is logged;
 // samples additionally run the D3D11 reference, require the
 // same reference digest and pixels, archive and log both canonical rows.
-// Non-samples log only the LEVELUI row. Pending state is always released.
-inline void finishPresent() {
+// Non-samples log only the LEVELUI row. It reads the present's result, not the
+// running capture or the device's frame number.
+inline void finishPresent(const r5::FrameResult& result) {
     State& s = state();
-    if ((!s.enabled.load() && !HW.nativeOnly) || s.failed.load() || !s.open.load())
+    if (!result.ui || s.failed.load())
         return;
-    s.open.store(false);
     r5_timing::CsvPhase checkTime("present_ui_check");
-    level_ui::Frame& f = s.pendingFrame;
-    level_ui::Result& r = s.pendingResult;
-    if (f.deviceFrame != Device.dwFrame) {
+    const level_ui::Frame& f = *result.ui;
+    const level_ui::Result& r = result.uiResult;
+    if (f.deviceFrame != result.frame) {
         fail("device_frame_changed");
         return;
     }
@@ -668,7 +673,7 @@ inline void finishPresent() {
         return;
     }
     const uint64_t digest = f.noDigest ? 0 : level_ui::digest(f);
-    if (s.loadingFrame)
+    if (result.uiLoading)
         Msg("LEVELUILOAD %u", f.deviceFrame);
     if (r.issued != static_cast<uint32_t>(f.draws.size()) || r.digest != digest) {
         fail("result_mismatch");
@@ -677,8 +682,6 @@ inline void finishPresent() {
     if (!s.enabled.load()) {
         // Native-only production: the D3D12 presenter consumed the validated
         // portable frame. No diagnostic row, archive or D3D11 reference run.
-        s.pendingFrame = level_ui::Frame{};
-        s.pendingResult = level_ui::Result{};
         return;
     }
     if (!f.sample) {
@@ -687,8 +690,6 @@ inline void finishPresent() {
             f.width, f.height, static_cast<uint32_t>(f.draws.size()),
             static_cast<unsigned long long>(digest), r.issued,
             static_cast<unsigned long long>(r.digest), 0u);
-        s.pendingFrame = level_ui::Frame{};
-        s.pendingResult = level_ui::Result{};
         return;
     }
     const size_t pixels = static_cast<size_t>(f.width) * f.height * 4u;
@@ -724,8 +725,6 @@ inline void finishPresent() {
     if (!HW.nativeOnly)
         Msg("LEVELUIREF %u %u %016llx", f.deviceFrame, ref.issued,
             static_cast<unsigned long long>(ref.digest));
-    s.pendingFrame = level_ui::Frame{};
-    s.pendingResult = level_ui::Result{};
 }
 
 // Backstop for presents that bypass the R5 hook (DLSSG path, D3D11 path):

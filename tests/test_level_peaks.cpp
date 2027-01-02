@@ -74,6 +74,35 @@ TEST(LevelPeaks, FrameFlushOnlyWhenGrownByAQuarter) {
     CHECK_EQ(g_rows.size(), 2u);
 }
 
+// A recorder's scope names the view's frame and PiP flag without asking the renderer; an inner scope
+// without a frame keeps it, and outside a scope the row carries no frame. Gate by claude-sonnet-5-6.
+TEST(LevelPeaks, TheSameLevelNameIsNotWrittenAgain) {
+    Fresh();
+    const char* name = "a_level_name_longer_than_the_small_string";
+    CHECK(level_peaks::setLevel(name));
+    const char* kept = level_peaks::state().level.c_str();
+    CHECK(!level_peaks::setLevel(name));
+    CHECK(level_peaks::state().level.c_str() == kept);
+    CHECK(level_peaks::setLevel(nullptr));
+    CHECK(!level_peaks::setLevel(""));
+}
+
+TEST(LevelPeaks, ARecordedViewNamesItsOwnFrameAndView) {
+    Fresh();
+    g_pip = true; // what the renderer would say, on a later frame
+    {
+        const level_peaks::ViewScope recording(false, 1234u);
+        const level_peaks::ViewScope inner(false);
+        level_peaks::note(List::rigid, 3000, 4096);
+    }
+    CHECK_EQ(g_rows.size(), 1u);
+    CHECK(!g_rows[0].pip && g_rows[0].frame == 1234u);
+    level_peaks::note(List::skin, 3000, 4096);
+    CHECK_EQ(g_rows.size(), 2u);
+    CHECK(g_rows[1].pip && g_rows[1].frame == 0u);
+    level_peaks::flush(true);
+}
+
 // Collect setting rows due under the supplied values and retained seen state.
 std::vector<std::string> Due(level_setting_rows::Seen& seen, const level_setting_rows::Silent& s) {
     std::vector<std::string> out;

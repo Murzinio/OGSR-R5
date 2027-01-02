@@ -725,7 +725,7 @@ inline level_setting_rows::Seen& settingRowsSeen()
 // N8 M4 A11: one R5PEAK row. Demand above cap is a refused list.
 inline void logPeakRow(const level_peaks::Row& row)
 {
-    Msg("R5PEAK %u level=%s view=%s list=%s demand=%zu cap=%zu over=%d final=%d", Device.dwFrame,
+    Msg("R5PEAK %u level=%s view=%s list=%s demand=%zu cap=%zu over=%d final=%d", row.frame ? row.frame : Device.dwFrame,
         row.level, row.pip ? "pip" : "main", row.list, row.demand,
         row.cap, row.over ? 1 : 0, row.final ? 1 : 0);
 }
@@ -938,6 +938,9 @@ inline void releaseDynamicCaches()
 
 // Flushes peaks and drops every producer cache and continuity.
 inline void onLevelUnload() {
+    // The last rows are read and the table cleared here, before levelUnload() or destroy() asks.
+    if (HW.nativeOnly)
+        r5::deviceIdle(r5_idle::Reason::level_unload);
     level_peaks::flush(true);
     State& s = state();
     s.visuals.clear();

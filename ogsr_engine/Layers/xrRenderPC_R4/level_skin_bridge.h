@@ -676,11 +676,8 @@ inline bool fillPalette(CKinematics* parent, uint32_t boneCount, std::vector<lev
         const Fmatrix& M = parent->LL_GetTransform_R(static_cast<u16>(mid));
         float (&rows)[12] = out[mid].rows;
         boneRows(M, rows);
-        for (uint32_t i = 0; i < 12u; ++i)
-        {
-            if (!std::isfinite(rows[i]))
-                return false;
-        }
+        if (!level_finite::all(rows, 12))
+            return false;
     }
     return true;
 }
@@ -1016,13 +1013,10 @@ inline void consider(Candidate c)
         refuseOne("skin_index_range");
         return;
     }
-    for (int i = 0; i < 16; ++i)
+    if (!level_finite::all(c.world, 16))
     {
-        if (!std::isfinite(c.world[i]))
-        {
-            refuseOne("skin_world_not_finite");
-            return;
-        }
+        refuseOne("skin_world_not_finite");
+        return;
     }
     // Strict runs keep failing at stream validation.
     if (!level_skin::detail::affineMatrix(c.world) && level_recover::drop("skin", "skin_world_not_affine"))

@@ -540,8 +540,9 @@ public:
     }
 };
 
-// N9: r5_temporal_direct 1 lets the R5 DX12 passes after the temporal pass read its history
-// (Include/level_temporal_direct.h). It changes the picture, so it is not one of the fix switches.
+// N9: the R5 DX12 passes after the temporal pass read its history (Include/level_temporal_direct.h);
+// r5_temporal_direct 0 takes the old path for comparison. It changes the picture, so it is not one of the
+// fix switches.
 class CCC_R5TemporalDirect : public CCC_Integer
 {
 public:
@@ -572,8 +573,6 @@ void CCC_Register()
         CMD1(CCC_R5CasterCompare, "r5_caster_compare");
         if (r5_diag_gate::has("-r5_caster_compare"))
             level_caster_once::compare = 1;
-        if (r5_diag_gate::has("-r5_temporal_direct"))
-            level_temporal_direct::requested = 1;
         if (r5_diag_gate::has("-r5_zero_lamps"))
             level_lamp_mask::zeroLamps = 1;
         if (const std::string names = r5_diag_gate::value("-r5_fix_off"); !names.empty())

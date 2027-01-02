@@ -68,6 +68,7 @@
 #include <unordered_map>
 #include <vector>
 
+#include "level_finite.h"
 #include "level_mesh_check.h"
 #include "r5_fix_switches.h"
 
@@ -129,11 +130,7 @@ inline void fnvFloat(uint64_t& state, float v) {
 
 // All sixteen values are finite.
 inline bool finiteMatrix(const float m[16]) {
-    for (uint32_t i = 0; i < 16u; ++i) {
-        if (!std::isfinite(m[i]))
-            return false;
-    }
-    return true;
+    return level_finite::all(m, 16);
 }
 
 // Row-major affine with [3,7,11,15] = 0,0,0,1.

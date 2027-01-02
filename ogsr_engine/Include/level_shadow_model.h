@@ -66,6 +66,7 @@
 #include <utility>
 #include <vector>
 
+#include "level_finite.h"
 #include "level_model_surface.h"
 #include "level_rules.h"
 #include "level_skin.h"
@@ -241,11 +242,7 @@ inline void fnvFloat(std::uint64_t& state, float v) {
 }
 
 inline bool finiteMatrix(const float m[16]) {
-    for (std::uint32_t i = 0; i < 16u; ++i) {
-        if (!std::isfinite(m[i]))
-            return false;
-    }
-    return true;
+    return level_finite::all(m, 16);
 }
 
 inline bool affineMatrix(const float m[16]) {
@@ -399,10 +396,8 @@ inline bool validateDraw(const Draw& d, const float transform[16], bool inspect,
         return false;
     // The WVP bound below is vacuous on a non-finite transform (Inf <= Inf
     // passes), so the transform is rejected up front on both paths.
-    for (std::uint32_t i = 0; i < 16u; ++i) {
-        if (!std::isfinite(transform[i]))
-            return false;
-    }
+    if (!level_finite::all(transform, 16))
+        return false;
     std::uint32_t maxJoint = 0;
     if (inspect) {
         const detail::MeshCheck c = detail::checkMesh(*d.mesh);
@@ -433,7 +428,7 @@ inline bool validateDraw(const Draw& d, const float transform[16], bool inspect,
         return false;
     if (d.model == 0u)
         return false;
-    if (!std::isfinite(d.lod) || d.lod < detail::kMinLod || d.lod > detail::kMaxLod)
+    if (!level_finite::finite(d.lod) || d.lod < detail::kMinLod || d.lod > detail::kMaxLod)
         return false;
     if (d.count == 0u || (d.count % 3u) != 0u)
         return false;
@@ -487,10 +482,8 @@ inline bool validateDraw(const Draw& d, const float transform[16], bool inspect,
             return false;
         if (!proven || !proven->has(d.palette.block())) {
             for (const level_skin::Bone& b : d.palette) {
-                for (std::uint32_t r = 0; r < 12u; ++r) {
-                    if (!std::isfinite(b.rows[r]))
-                        return false;
-                }
+                if (!level_finite::all(b.rows, 12))
+                    return false;
             }
             if (proven)
                 proven->add(d.palette.block());
@@ -501,7 +494,7 @@ inline bool validateDraw(const Draw& d, const float transform[16], bool inspect,
     if (d.alpha) {
         if (!validateImage(*d.alpha, inspect))
             return false;
-        if (!std::isfinite(d.alphaRef) || d.alphaRef < 0.0f || d.alphaRef > 1.0f)
+        if (!level_finite::finite(d.alphaRef) || d.alphaRef < 0.0f || d.alphaRef > 1.0f)
             return false;
     } else if (d.alphaRef != 0.0f) {
         return false;

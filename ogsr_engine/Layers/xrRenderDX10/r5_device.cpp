@@ -13,6 +13,7 @@
 #include "../../Include/r5_fix_switches.h"
 #include "../../Include/r5_audit.h"
 #include "../../Include/r5_creations.h"
+#include "../../Include/r5_device_idle.h"
 #include "../../Include/level_ui.h"
 #include "r5_native_ui.h"
 #include "r5_level_draw.h"
@@ -32,6 +33,7 @@
 #include "../xrRenderPC_R4/level_interactive.h"
 #include "r5_preview_label.h"
 #include <algorithm>
+#include <cassert>
 #include <cerrno>
 #include <cstdlib>
 #include <cstring>
@@ -67,6 +69,7 @@ using Microsoft::WRL::ComPtr;
 struct State
 {
     bool idleFailed = false; // the last drain did not reach an idle queue
+    r5_idle::Owner owner; // who may use the device outside present()
     ComPtr<ID3D12Device> device12;
     ComPtr<ID3D12CommandQueue> directQueue;
     ComPtr<ID3D11Device> device11;
@@ -100,8 +103,12 @@ struct State
     native::LevelUpload level;
     native::LevelDiagnostic levelDraw;
     native::LevelLive levelLive;
+    // The main thread's side: the frame being queued, and what it last saw of the recorder's results.
+    native::LevelLive::Intake intake;
+    unsigned long long seenArenaPeakBytes = 0;
+    unsigned long long seenArenaLastBytes = 0;
+    unsigned seenArenaPeakPages = 0;
     native::GpuTimers timers; // -r5_gpu_timers only; made at the first timed frame
-    long long presentTicks = 0; // when the last Present returned, until takePresentTicks
     bool timersFailed = false;
     unsigned long long timerOverflows = 0;
     std::unique_ptr<native::LevelLive> prepared; // pipelines only, never recorded (lead 480)
@@ -882,13 +889,28 @@ HRESULT createNativeCoreProbe(IDXGIAdapter* adapter, unsigned flags)
     return S_OK;
 }
 
+// N9 T0: every entry that reads or changes the recorder, its resources or the queue from outside
+// present() calls this first. One thread today, so it only counts; a render thread joins here.
+void deviceIdle(r5_idle::Reason reason) noexcept
+{
+    if (!g.owner.idle(reason))
+        assert(!"r5 device used while a present is running");
+}
+
+std::string deviceIdleReport()
+{
+    return g.owner.report();
+}
+
 unsigned long long nativeRetired()
 {
+    deviceIdle(r5_idle::Reason::counters);
     return g.native.verified();
 }
 
 NativeMemCounters nativeMemCounters()
 {
+    deviceIdle(r5_idle::Reason::counters);
     NativeMemCounters counters{};
     counters.uploads = g.probe.uploads();
     counters.verified = g.probe.verified();
@@ -899,6 +921,7 @@ NativeMemCounters nativeMemCounters()
 
 bool levelBegin()
 {
+    deviceIdle(r5_idle::Reason::level_load);
     if (!g.nativeActive || !g.device12 || !g.directQueue || !g.fence || !g.fenceEvent)
         return false;
     // Fail closed at the counter ceiling instead of wrapping to zero.
@@ -915,6 +938,7 @@ bool levelBegin()
 bool levelBuffer(bool alternate, bool indices, std::uint32_t id,
     const void* src, std::uint32_t bytes, std::uint64_t& verifiedHash)
 {
+    deviceIdle(r5_idle::Reason::level_load);
     if (!g.nativeActive || !g.device12 || !g.directQueue || !g.fence || !g.fenceEvent)
         return false;
     return SUCCEEDED(g.level.buffer(g.device12.Get(), g.directQueue.Get(),
@@ -924,6 +948,7 @@ bool levelBuffer(bool alternate, bool indices, std::uint32_t id,
 
 bool levelEnd()
 {
+    deviceIdle(r5_idle::Reason::level_load);
     if (!g.nativeActive)
         return false;
     if (FAILED(g.level.end()))
@@ -945,6 +970,7 @@ bool levelEnd()
 
 bool textureBegin(uint32_t count, const level_texture::Sampler& sampler)
 {
+    deviceIdle(r5_idle::Reason::level_load);
     if (!g.nativeActive || !g.device12)
         return false;
     return SUCCEEDED(g.levelTextures.begin(
@@ -954,6 +980,7 @@ bool textureBegin(uint32_t count, const level_texture::Sampler& sampler)
 bool textureUpload(const level_texture::Image& image,
     uint64_t& verifiedHash)
 {
+    deviceIdle(r5_idle::Reason::level_load);
     if (!g.nativeActive || !g.device12 || !g.directQueue ||
         !g.fence || !g.fenceEvent)
     {
@@ -966,6 +993,7 @@ bool textureUpload(const level_texture::Image& image,
 
 bool textureEnd()
 {
+    deviceIdle(r5_idle::Reason::level_load);
     if (!g.nativeActive)
         return false;
     return SUCCEEDED(g.levelTextures.end());
@@ -973,16 +1001,31 @@ bool textureEnd()
 
 bool textureSequence(const level_texture::Animation& animation)
 {
+    deviceIdle(r5_idle::Reason::level_load);
     return g.nativeActive && SUCCEEDED(g.levelTextures.sequence(animation));
+}
+
+// Before a call that drains the recorder or drops its caches: what is queued is handed over first, so
+// the recorder treats it as it treats anything queued.
+static void handOverQueued()
+{
+    g.levelLive.adopt(g.intake.packet);
+}
+
+// After a call that can reset or stop the recorder: queuing learns its state.
+static void takeRecorderState()
+{
+    g.intake.broken = g.levelLive.brokenHr();
 }
 
 void textureTime(uint32_t timeMs)
 {
-    g.levelTextures.time(timeMs);
+    g.intake.packet.textureTimeMs = timeMs;
 }
 
 bool releaseLiveCaches()
 {
+    deviceIdle(r5_idle::Reason::quickload);
     if (!g.nativeActive || !g.directQueue || !g.fence || !g.fenceEvent)
         return false;
 
@@ -996,11 +1039,15 @@ bool releaseLiveCaches()
     if (FAILED(hr))
         return false;
     g.timers.collectAll();
-    return SUCCEEDED(g.levelLive.dropCaches(g.fence->GetCompletedValue()));
+    handOverQueued();
+    hr = g.levelLive.dropCaches(g.fence->GetCompletedValue());
+    takeRecorderState();
+    return SUCCEEDED(hr);
 }
 
 bool finishTimers()
 {
+    deviceIdle(r5_idle::Reason::timers);
     if (!g.timers.ready() || !g.directQueue || !g.fence || !g.fenceEvent)
         return false;
     const unsigned long long value = g.fenceNext;
@@ -1016,6 +1063,7 @@ bool finishTimers()
 
 bool levelUnload()
 {
+    deviceIdle(r5_idle::Reason::level_unload);
     if (!g.nativeActive || !g.directQueue || !g.fence || !g.fenceEvent)
         return false;
 
@@ -1036,7 +1084,9 @@ bool levelUnload()
     hr = g.levelDraw.drain(g.fence->GetCompletedValue());
     if (FAILED(hr))
         return false;
+    handOverQueued();
     hr = g.levelLive.drain(g.fence->GetCompletedValue());
+    takeRecorderState();
     if (FAILED(hr))
         return false;
     // N5: capture the first live buffer handle before the registries clear
@@ -1055,6 +1105,7 @@ bool levelUnload()
 
 LevelLife levelLife()
 {
+    deviceIdle(r5_idle::Reason::counters);
     LevelLife life{};
     life.gen = g.lifeGen;
     life.buffers = g.level.bufferCount();
@@ -1073,6 +1124,7 @@ LevelLife levelLife()
 
 bool enqueueLevelView(const level_view::View& view, const LevelDrawOptions& options)
 {
+    deviceIdle(r5_idle::Reason::diagnostic_view);
     if (!g.nativeActive || !g.device12 || !g.directQueue || !g.fence)
         return false;
     return SUCCEEDED(g.levelDraw.enqueue(view, options));
@@ -1085,57 +1137,47 @@ bool enqueueWorldUi(level_world_ui::Stream&& stream)
         level_world_ui::drop("device_inactive", stream.frame, stream.vertices.size());
         return false;
     }
-    return SUCCEEDED(g.levelLive.enqueueWorldUi(std::move(stream)));
+    return SUCCEEDED(native::LevelLive::enqueueWorldUi(g.intake, std::move(stream)));
 }
 
 bool enqueueDynamicWallmarks(level_dynamic_wallmark::Stream&& stream)
 {
     if (!g.nativeActive || !g.device12)
         return false;
-    return SUCCEEDED(g.levelLive.enqueueDynamicWallmarks(std::move(stream)));
+    return SUCCEEDED(native::LevelLive::enqueueDynamicWallmarks(g.intake, std::move(stream)));
 }
 
 void levelArenaPeak(unsigned long long& bytes, unsigned& pages)
 {
-    bytes = g.arenaPeakBytes;
-    pages = g.arenaPeakPages;
+    bytes = g.seenArenaPeakBytes;
+    pages = g.seenArenaPeakPages;
 }
 
 unsigned long long levelArenaLast()
 {
-    return g.arenaLastBytes;
+    return g.seenArenaLastBytes;
 }
 
 void discardOrphanLiveViews()
 {
-    g.levelLive.discardOrphanViews();
+    native::LevelLive::discardOrphanViews(g.intake);
 }
 
 bool enqueueLiveView(const level_checked::Sealed& sealed)
 {
     if (!g.nativeActive || !g.device12 || !g.directQueue || !g.fence)
         return false;
-    return SUCCEEDED(g.levelLive.enqueue(sealed));
+    return SUCCEEDED(native::LevelLive::enqueue(g.intake, sealed));
 }
 
 void liveRejectInfo(const char** guard, int* ordinal, long* hr)
 {
     if (guard)
-        *guard = g.levelLive.rejectGuard();
+        *guard = g.intake.rejectGuard;
     if (ordinal)
-        *ordinal = g.levelLive.rejectOrdinal();
+        *ordinal = g.intake.rejectOrdinal;
     if (hr)
-        *hr = static_cast<long>(g.levelLive.brokenHr());
-}
-
-long long takePresentTicks() noexcept
-{
-    return std::exchange(g.presentTicks, 0);
-}
-
-bool takeLivePresent(LevelLivePresent& out)
-{
-    return g.levelLive.takePresent(out);
+        *hr = static_cast<long>(g.intake.broken);
 }
 
 namespace native
@@ -1166,6 +1208,7 @@ std::uint64_t textureSerial() { return g.levelTextures.serial(); }
 
 NativePipeCounters nativePipeCounters()
 {
+    deviceIdle(r5_idle::Reason::counters);
     NativePipeCounters counters{};
     counters.draws = g.draw.draws();
     counters.verified = g.draw.verified();
@@ -1181,6 +1224,7 @@ native::Resources* nativeRegistry()
 
 void setLevelLiveNoImport(bool disabled)
 {
+    deviceIdle(r5_idle::Reason::diagnostic_view);
     if (g.device12)
         g.levelPath.disabled = disabled;
 }
@@ -1188,6 +1232,7 @@ void setLevelLiveNoImport(bool disabled)
 HRESULT prepareLevelPipelines(DXGI_FORMAT outputFormat, unsigned& created)
 try
 {
+    deviceIdle(r5_idle::Reason::pipelines);
     created = 0;
     // Without the lookup this would compile 20 shaders here; that run keeps 3e's behaviour.
     if (!g.device12 || !g.nativeOnly || r5_shader::builtIn().count() == 0)
@@ -1218,6 +1263,7 @@ unsigned preparedGeneration()
 HRESULT prepareReticleShader(const char* name, const void* code, std::size_t bytes)
 try
 {
+    deviceIdle(r5_idle::Reason::sight_shader);
     return g.prepared ? g.prepared->prepareReticleShader(g.device12.Get(), name, code, bytes) : S_FALSE;
 }
 catch (const std::exception&)
@@ -1227,6 +1273,7 @@ catch (const std::exception&)
 
 LevelPathCounters levelPathCounters()
 {
+    deviceIdle(r5_idle::Reason::counters);
     return g.levelPath;
 }
 
@@ -1237,6 +1284,7 @@ DXGI_FORMAT lastLiveOutputFormat()
 
 HRESULT surface(unsigned width, unsigned height, ID3D11Texture2D** outTexture)
 {
+    deviceIdle(r5_idle::Reason::surface);
     if (!outTexture)
         return E_POINTER;
     *outTexture = nullptr;
@@ -1344,6 +1392,7 @@ bool waitingForFirstPresent() noexcept { return g.device12 && g.nativeOnly && !g
 
 void noteDeviceReset() noexcept
 {
+    deviceIdle(r5_idle::Reason::device_reset);
     g.worldSinceReset = false;
     g.levelLive.noteDeviceReset();
 }
@@ -1352,6 +1401,7 @@ HRESULT captureLastPresent(std::vector<unsigned char>& pixels, unsigned& width,
     unsigned& height, DXGI_FORMAT& format)
 try
 {
+    deviceIdle(r5_idle::Reason::capture);
     if (!g.device12 || !g.nativeOnly || !g.lastPresent || !g.lastPresentValid)
         return E_UNEXPECTED;
     const D3D12_RESOURCE_DESC desc = g.lastPresent->GetDesc();
@@ -1444,10 +1494,15 @@ try
 }
 catch (...) { return E_OUTOFMEMORY; }
 
-HRESULT present(IDXGISwapChain3* swapchain, unsigned syncInterval,
-    unsigned presentFlags, const level_ui::Frame* ui, level_ui::Result* uiResult,
-    const level_ui::Frame* pda)
+// Records, submits and presents one handed-over frame. Reads the packet, the recorder's own state and
+// data fixed at loading.
+static HRESULT presentFrame(IDXGISwapChain3* swapchain, FramePacket& packet, FrameResult& result)
 {
+    const unsigned syncInterval = packet.syncInterval;
+    const unsigned presentFlags = packet.presentFlags;
+    const level_ui::Frame* const ui = packet.ui ? &*packet.ui : nullptr;
+    level_ui::Result* const uiResult = packet.ui ? &result.uiResult : nullptr;
+    const level_ui::Frame* const pda = packet.pda ? &*packet.pda : nullptr;
     r5_audit::count(r5_audit::Id::Present);
     presentStep = "validation";
 #if defined(OGSR_PRIVATE_FAULT)
@@ -1884,7 +1939,7 @@ HRESULT present(IDXGISwapChain3* swapchain, unsigned syncInterval,
         g.list->ResourceBarrier(1, &release);
     }
     const auto drawPreviewLabel = [&] {
-        if (r5_audit::textOverlay)
+        if (packet.textOverlay)
             return;
         if (!g.previewLabel.prepare(g.device12.Get(), output.Get()))
             return;
@@ -2130,17 +2185,66 @@ HRESULT present(IDXGISwapChain3* swapchain, unsigned syncInterval,
         presentStep = "swapchain->Present", hr = swapchain->Present(syncInterval, presentFlags);
         // For the frame CSV, before the span and any lock.
         if (r5_timing::csvOn())
-            g.presentTicks = r5_timing::ticks();
+            result.presentTicks = r5_timing::ticks();
     }
     R5_FAULT("present", hr, DXGI_ERROR_INVALID_CALL);
     if (SUCCEEDED(hr) && useLive)
-        g.lastLiveOutputFormat = outputFormat;
+        result.outputFormat = static_cast<std::uint32_t>(outputFormat);
     if (SUCCEEDED(hr) && g.nativeOnly)
         g.lastPresentValid = true;
     // Lead 44B: a frame before the first measured exposure makes no thumbnail.
     if (SUCCEEDED(hr) && g.nativeOnly && useLive && g.levelLive.exposureApplied())
-        g.worldSinceReset = true;
+        result.worldPresented = true;
     return hr;
+}
+
+FramePacket takeFramePacket()
+{
+    // The next packet may only go when the last present is done, loading and menu frames too.
+    deviceIdle(r5_idle::Reason::hand_over);
+    FramePacket packet = std::exchange(g.intake.packet, {});
+    packet.fixOff = r5_fix_switches::current();
+    packet.textOverlay = r5_audit::textOverlay.load(std::memory_order_relaxed);
+    return packet;
+}
+
+FrameResult present(IDXGISwapChain3* swapchain, FramePacket&& handedOver)
+{
+    FramePacket packet = std::move(handedOver);
+    FrameResult result;
+    const r5_idle::Owner::Present running(g.owner);
+    result.frame = packet.frame;
+    {
+        // Whatever reads a fix switch below answers for the frame being presented.
+        const r5_fix_switches::ViewScope fixes(packet.fixOff);
+        // The recorder takes the packet over before anything can fail: it is never dropped.
+        if (packet.textureTimeMs)
+            g.levelTextures.time(*packet.textureTimeMs);
+        g.levelLive.adopt(packet);
+        result.hr = presentFrame(swapchain, packet, result);
+    }
+    result.step = presentStep;
+    result.recorderFailed = g.levelLive.brokenHr();
+    if (LevelLivePresent live{}; g.levelLive.takePresent(live))
+        result.live = live;
+    result.arenaPeakBytes = g.arenaPeakBytes;
+    result.arenaLastBytes = g.arenaLastBytes;
+    result.arenaPeakPages = g.arenaPeakPages;
+    result.ui = std::move(packet.ui);
+    result.uiLoading = packet.uiLoading;
+
+    // The main thread's copy of the results, and the emptied queue's storage for the next packet.
+    g.intake.packet.views.recycle(packet.views);
+    if (result.recorderFailed != 0)
+        g.intake.broken = result.recorderFailed;
+    g.seenArenaPeakBytes = result.arenaPeakBytes;
+    g.seenArenaLastBytes = result.arenaLastBytes;
+    g.seenArenaPeakPages = result.arenaPeakPages;
+    if (result.outputFormat != 0)
+        g.lastLiveOutputFormat = static_cast<DXGI_FORMAT>(result.outputFormat);
+    if (result.worldPresented)
+        g.worldSinceReset = true;
+    return result;
 }
 
 bool gpuMayBeBusy() noexcept
@@ -2167,6 +2271,7 @@ bool faultPublicExit() noexcept
 
 HRESULT drain()
 {
+    deviceIdle(r5_idle::Reason::drain);
     if (!g.device12)
         return S_FALSE; // never created: nothing to do
 
@@ -2215,7 +2320,9 @@ HRESULT drain()
         hr = g.levelDraw.drain(g.fence->GetCompletedValue());
         if (FAILED(hr))
             return hr;
+        handOverQueued();
         hr = g.levelLive.drain(g.fence->GetCompletedValue());
+        takeRecorderState();
         if (FAILED(hr))
             return hr;
         hr = g.levelUi.drain();
@@ -2273,6 +2380,7 @@ HRESULT debugStatus(UINT& errors, UINT& warnings, UINT64& discarded,
     void (*report)(UINT, UINT, const char*), bool failOnErrors, bool failOnWarnings)
 try
 {
+    deviceIdle(r5_idle::Reason::counters);
     errors = warnings = 0;
     discarded = 0;
     if (!g.debug) return S_FALSE;
@@ -2371,6 +2479,7 @@ static void checkTeardown(TeardownStatus& out, void (*report)(UINT, UINT, const 
 
 void destroy(TeardownStatus* out, void (*report)(UINT, UINT, const char*))
 {
+    deviceIdle(r5_idle::Reason::shutdown);
     if (out)
     {
         const auto onIdle = out->onIdle;
@@ -2447,6 +2556,7 @@ void destroy(TeardownStatus* out, void (*report)(UINT, UINT, const char*))
             g.levelTextures.reset();
         }
     }
+    g.intake = {};
     g.prepared.reset(); // never used by the GPU
     g.draw.reset();
     g.probe.reset();

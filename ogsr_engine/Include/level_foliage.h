@@ -41,6 +41,7 @@
 #include <string>
 #include <vector>
 
+#include "level_finite.h"
 #include "level_view.h"
 
 namespace level_foliage {
@@ -242,10 +243,8 @@ inline bool validateImpl(const level_view::View& view, std::string* error) {
         if (totalInstances > 0xFFFFFFFFull)
             return fail("instance_count_overflow");
         for (const level_view::TreeInstance& instance : batch.instances) {
-            for (uint32_t f = 0; f < kInstanceFloats; ++f) {
-                if (!std::isfinite(instance.data[f]))
-                    return fail("non_finite_instance_data");
-            }
+            if (!level_finite::all(instance.data, kInstanceFloats))
+                return fail("non_finite_instance_data");
         }
     }
     return true;
