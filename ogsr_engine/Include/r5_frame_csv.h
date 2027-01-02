@@ -56,8 +56,7 @@ namespace r5_csv
     X(model_compare_bytes) \
     X(model_resident_bytes) \
     X(lamp_faces_empty) \
-    X(d3d12_creations) \
-    X(d3d12_releases)
+    X(d3d12_creations)
 
 // The engine's phase spans of the whole frame, in milliseconds.
 #define R5_CSV_PHASES(X) \

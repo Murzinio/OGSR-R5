@@ -6266,7 +6266,7 @@ float2 PSMover(VSOutput input) : SV_Target0
     // Creates or reuses the selected slot's view targets and their descriptor and capture resources.
     HRESULT ensureTargets(ID3D12Device* device, unsigned slotIndex)
     {
-        // With the frame CSV, a call over 2 ms says what it created and destroyed meanwhile.
+        // With the frame CSV, a call over 2 ms says what it created meanwhile.
         struct SlowTargets
         {
             const long long start = r5_timing::ticks();
@@ -6279,8 +6279,8 @@ float2 PSMover(VSOutput input) : SV_Target0
                     return;
                 const r5_creations::Totals now = r5_creations::thread();
                 char line[200];
-                std::snprintf(line, sizeof(line), "R5TARGETS %u %d ms=%.3f created=%llu released=%llu createMs=%.3f",
-                    state.frame, state.play, ms, now.created - before.created, now.released - before.released,
+                std::snprintf(line, sizeof(line), "R5TARGETS %u %d ms=%.3f created=%llu createMs=%.3f",
+                    state.frame, state.play, ms, now.created - before.created,
                     now.createMs - before.createMs);
                 r5_timing::log(line);
             }
