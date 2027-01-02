@@ -4,6 +4,7 @@
 #include "mini_test.h"
 
 #include "../ogsr_engine/Include/level_pose_share.h"
+#include "../ogsr_engine/Include/level_surface_forms.h"
 #include "../ogsr_engine/Layers/xrRenderDX10/r5_native_draw_setup.h"
 
 #include <new>
@@ -250,5 +251,52 @@ TEST(PoseShare, PrimedBlocksAreKeptAndPlanningNeverFails)
     primed.plan(draws, 0, draws.size(), [](const Draw&) -> std::size_t { throw std::bad_alloc(); },
         [](std::size_t, int&) { return true; });
     CHECK(primed.of(2) == nullptr);
+}
+
+TEST(SurfaceForms, OnlyTheFormsTheSwitchesNeed)
+{
+    using namespace level_surface;
+    constexpr auto bit = [](unsigned form) { return 1u << (form - 1u); };
+    static_assert(wantedForms(false, false) == 0u);
+    static_assert(wantedForms(true, false) == bit(kOpaqueForm));
+    static_assert(wantedForms(false, true) == bit(kModeForm));
+    static_assert(wantedForms(true, true) == (bit(kModeForm) | bit(kOpaqueForm | kModeForm)));
+
+    Forms forms;
+    std::string built;
+    const auto build = [&](unsigned form) { built += std::to_string(form); return true; };
+    forms.ensure(wantedForms(false, false), build);
+    CHECK_EQ(built, std::string());
+    CHECK_EQ(forms.choose(kModeForm), 0u);
+    forms.ensure(wantedForms(true, false), build);
+    forms.ensure(wantedForms(true, false), build);
+    CHECK_EQ(built, std::string("1"));
+    CHECK_EQ(forms.choose(kOpaqueForm), kOpaqueForm);
+    forms.ensure(wantedForms(true, true), build); // switched on while the game runs
+    CHECK_EQ(built, std::string("123"));
+}
+
+TEST(SurfaceForms, AFailedFormLeavesTheOriginalAndIsNotTriedAgain)
+{
+    using namespace level_surface;
+    Forms forms;
+    int calls = 0;
+    const auto failing = [&](unsigned form) -> bool {
+        ++calls;
+        if (form == kOpaqueForm)
+            throw std::bad_alloc();
+        return form != kModeForm;
+    };
+    forms.ensure(7u, failing);
+    forms.ensure(7u, failing);
+    CHECK_EQ(calls, 3);
+    CHECK_EQ(forms.choose(kOpaqueForm), 0u);
+    CHECK_EQ(forms.choose(kModeForm), 0u);
+    CHECK_EQ(forms.choose(kOpaqueForm | kModeForm), kOpaqueForm | kModeForm);
+    CHECK_EQ(forms.choose(0u), 0u);
+    forms.reset();
+    CHECK_EQ(forms.choose(kOpaqueForm | kModeForm), 0u);
+    forms.ensure(7u, [](unsigned) { return true; });
+    CHECK_EQ(forms.choose(kModeForm), kModeForm);
 }
 #endif

@@ -336,7 +336,11 @@ void runAll(ID3D12Device* device)
         auto pass = std::make_unique<LevelSurface>();
         if (SUCCEEDED(hr))
             hr = pass->ensurePipelines(device, true);
-        return FAILED(hr) ? hr : pass->ensurePipWindPipelines(device);
+        if (SUCCEEDED(hr))
+            hr = pass->ensurePipWindPipelines(device);
+        if (SUCCEEDED(hr))
+            pass->ensureForms(device, true); // a compile that fails here is recorded by the tool itself
+        return hr;
     });
     run("rigid", [&] {
         auto legacy = std::make_unique<RigidPass>();
