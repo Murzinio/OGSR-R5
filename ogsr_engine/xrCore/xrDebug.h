@@ -27,6 +27,9 @@ public:
     void _cdecl fatal(const char* file, int line, const char* function, const char* F, ...);
     void backend(const char* reason, const char* expression, const char* argument0, const char* argument1, const char* file, int line, const char* function);
     static void do_exit(const std::string& message);
+    // Errors on the calling thread are logged and end the program with no message box, also before the
+    // game loop, when every thread still counts as the main one (the R5 render thread).
+    static void no_dialogs_on_this_thread();
 
     void on_exception_in_thread();
 };

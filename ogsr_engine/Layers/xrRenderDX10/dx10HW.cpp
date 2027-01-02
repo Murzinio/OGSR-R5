@@ -373,6 +373,7 @@ void CHW::CreateDevice(HWND m_hWnd)
         if (!r5::startRenderThread(renderThread, [terminate = std::get_terminate()] {
                 std::set_terminate(terminate);
                 set_current_thread_name("R5 render");
+                xrDebug::no_dialogs_on_this_thread();
             }))
             FATAL("R5: the render thread could not be started");
         if (renderThread == r5_render::Mode::sync)
