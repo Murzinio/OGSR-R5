@@ -2214,7 +2214,12 @@ FrameResult present(IDXGISwapChain3* swapchain, FramePacket&& handedOver)
     FrameResult result;
     const r5_idle::Owner::Present running(g.owner);
     result.frame = packet.frame;
+    result.timeGlobal = packet.timeGlobal;
+    result.levelReady = packet.levelReady;
+    result.precache = packet.precache;
     {
+        // The timers of everything below name the packet's frame.
+        const r5_timing::FrameScope timed(packet.frame);
         // Whatever reads a fix switch below answers for the frame being presented.
         const r5_fix_switches::ViewScope fixes(packet.fixOff);
         // The recorder takes the packet over before anything can fail: it is never dropped.

@@ -3,8 +3,10 @@
 //
 // One row per frame and view, kept in memory and written when the level closes. CPU values arrive
 // during their frame; GPU values arrive some frames later and find their row by the frame number.
-// The row of the running frame is "open" until its present: a present without a level drops it, so
-// menu and loading frames are not kept. Rows are reserved ahead and the table stops growing when full.
+// A frame's row is "open" until its present: a present without a level drops it, so menu and loading
+// frames are not kept. Up to kOpenRows frames are open at once and their values may come in any order
+// (the render thread writes one frame while the main thread writes the next, N9 T1). Presents come in
+// frame order. Rows are reserved ahead and the table stops growing when full.
 //
 // Author: Claude Sonnet 5.6 (claude-sonnet-5-6, Claude Code), 1 January 2027.
 
@@ -140,6 +142,8 @@ inline const char* name(Cpu part) { return kCpuNames[static_cast<std::size_t>(pa
 
 // Rows one level can keep: about 16 minutes at 200 frames a second.
 inline constexpr std::size_t kRowLimit = 200000;
+// Frames that can be open at once: the render thread's, the main thread's and one to spare.
+inline constexpr std::size_t kOpenRows = 3;
 
 // Distinct values among the first `count`, which are sorted in place: the up to six light rows of a
 // point lamp name one lamp.
@@ -245,8 +249,9 @@ public:
     {
         if (!kept)
         {
-            if (openValid_ && open_.frame == frame)
-                openValid_ = false;
+            for (std::size_t i = 0; i < kOpenRows; ++i)
+                if (openValid_[i] && open_[i].frame == frame)
+                    openValid_[i] = false;
             return;
         }
         if (find(frame))
@@ -256,7 +261,10 @@ public:
             return;
         current->presentMs = presentMs;
         current->timeGlobal = timeGlobal;
-        openValid_ = false;
+        // Presents are in frame order: an older frame that is still open will never be presented.
+        for (std::size_t i = 0; i < kOpenRows; ++i)
+            if (openValid_[i] && open_[i].frame <= frame)
+                openValid_[i] = false;
         if (rows_.size() >= limit_)
         {
             ++dropped_;
@@ -314,27 +322,43 @@ public:
     void clear() noexcept
     {
         rows_.clear();
-        openValid_ = false;
+        for (bool& valid : openValid_)
+            valid = false;
         dropped_ = unmatched_ = 0;
     }
 
 private:
     static constexpr std::size_t kChunk = 1u << 16;
 
-    // The row that takes values of `frame`: the open one, a kept one, or a new open one.
-    // Null for a frame older than the open or last kept one that has no row: it was not kept.
+    // The row that takes values of `frame`: an open one, a kept one, or a new open one.
+    // Null for a frame older than the last kept one that has no row: it was not kept. With every open
+    // row taken, the oldest makes room, and a frame older than all of them gets none.
     Row* row(std::uint32_t frame) noexcept
     {
-        if (openValid_ && open_.frame == frame)
-            return &open_;
+        for (std::size_t i = 0; i < kOpenRows; ++i)
+            if (openValid_[i] && open_[i].frame == frame)
+                return &open_[i];
         if (Row* kept = find(frame))
             return kept;
-        if ((openValid_ && frame < open_.frame) || (!rows_.empty() && frame < rows_.back().frame))
+        if (!rows_.empty() && frame < rows_.back().frame)
             return nullptr;
-        open_ = {};
-        open_.frame = frame;
-        openValid_ = true;
-        return &open_;
+        std::size_t at = 0;
+        for (std::size_t i = 0; i < kOpenRows; ++i)
+        {
+            if (!openValid_[i])
+            {
+                at = i;
+                break;
+            }
+            if (open_[i].frame < open_[at].frame)
+                at = i;
+        }
+        if (openValid_[at] && frame < open_[at].frame)
+            return nullptr;
+        open_[at] = {};
+        open_[at].frame = frame;
+        openValid_[at] = true;
+        return &open_[at];
     }
     // The kept rows are in frame order. GPU values can be many rows late: a slot is read when it is
     // used again, and frames without a live main view use none.
@@ -449,8 +473,8 @@ private:
 
     std::size_t limit_;
     std::vector<Row> rows_;
-    Row open_{};
-    bool openValid_ = false;
+    Row open_[kOpenRows]{};
+    bool openValid_[kOpenRows]{};
     std::size_t dropped_ = 0, unmatched_ = 0;
 };
 } // namespace r5_csv

@@ -1213,10 +1213,21 @@ void CHW::PresentSwapChain(u32 syncInterval, u32 flags)
     // Records the frame timing when the present wrapper exits.
     struct TimedPresent
     {
-        // Publishes the current device frame and precache state to the timing collector.
+        // The values of the packet R5 handed over; without one the device's are read.
+        struct Frame
+        {
+            u32 frame;
+            bool level;
+            u32 precache;
+        };
+        std::optional<Frame> handed;
+        // Publishes the presented frame and precache state to the timing collector.
         ~TimedPresent()
         {
-            r5_timing::presented(Device.dwFrame, g_pGameLevel && g_pGameLevel->bReady, Device.dwPrecacheFrame);
+            if (handed)
+                r5_timing::presented(handed->frame, handed->level, handed->precache);
+            else
+                r5_timing::presented(Device.dwFrame, g_pGameLevel && g_pGameLevel->bReady, Device.dwPrecacheFrame);
         }
     } timedPresent;
 
@@ -1241,8 +1252,13 @@ void CHW::PresentSwapChain(u32 syncInterval, u32 flags)
         const r5::FrameResult presented = level_ui_bridge::present(chain, syncInterval, flags);
         const HRESULT result = presented.hr;
         // The frame CSV keeps only a presented frame, stamped here before any logging or callback.
-        r5_timing::csvPresent(presented.frame, SUCCEEDED(result) && g_pGameLevel && g_pGameLevel->bReady,
-            Device.dwTimeGlobal, presented.presentTicks);
+        // A refused hand-over carries no values of its own.
+        if (SUCCEEDED(result))
+        {
+            timedPresent.handed = TimedPresent::Frame{presented.frame, presented.levelReady, presented.precache};
+        }
+        r5_timing::csvPresent(presented.frame, SUCCEEDED(result) && presented.levelReady, presented.timeGlobal,
+            presented.presentTicks);
         chain->Release();
         if (FAILED(result))
         {

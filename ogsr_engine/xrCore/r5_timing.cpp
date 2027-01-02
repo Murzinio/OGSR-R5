@@ -45,6 +45,13 @@ std::atomic<unsigned> shaderMissesInPlay{0};
 unsigned presents = 0;
 unsigned slowPresents = 0;
 thread_local int causeDepth = 0;
+// The frame of this thread's spans and values while a FrameScope is open, else -1.
+thread_local long long threadFrame = -1;
+
+unsigned frameOfThread() noexcept
+{
+    return threadFrame < 0 ? currentFrame.load(std::memory_order_relaxed) : static_cast<unsigned>(threadFrame);
+}
 std::atomic<VideoMemory> videoMemory{nullptr};
 
 // Snapshot of thread and process time, I/O and memory counters at a present.
@@ -150,10 +157,14 @@ void frame(unsigned deviceFrame) noexcept
     mainThread.store(GetCurrentThreadId(), std::memory_order_relaxed);
 }
 
+FrameScope::FrameScope(unsigned deviceFrame) noexcept : previous_(threadFrame) { threadFrame = deviceFrame; }
+
+FrameScope::~FrameScope() { threadFrame = previous_; }
+
 State state() noexcept
 {
     const unsigned thread = GetCurrentThreadId();
-    return {currentFrame.load(std::memory_order_relaxed), thread,
+    return {frameOfThread(), thread,
         thread == mainThread.load(std::memory_order_relaxed) ? 1 : 0, playState.load(std::memory_order_relaxed)};
 }
 
@@ -180,10 +191,10 @@ void csvCount(unsigned view, r5_csv::Count item, unsigned long long value) noexc
     if (!csvOn())
         return;
     std::scoped_lock guard(csvLock);
-    csvTable().count(currentFrame.load(std::memory_order_relaxed), view, item, value);
+    csvTable().count(frameOfThread(), view, item, value);
 }
 
-unsigned csvFrame() noexcept { return currentFrame.load(std::memory_order_relaxed); }
+unsigned csvFrame() noexcept { return frameOfThread(); }
 
 void csvCountAt(unsigned frame, unsigned view, r5_csv::Count item, unsigned long long value) noexcept
 {
@@ -198,7 +209,7 @@ void csvCpu(unsigned view, r5_csv::Cpu part, double ms) noexcept
     if (!csvOn())
         return;
     std::scoped_lock guard(csvLock);
-    csvTable().cpu(currentFrame.load(std::memory_order_relaxed), view, part, ms);
+    csvTable().cpu(frameOfThread(), view, part, ms);
 }
 
 void csvGpu(const r5_gpu::Result& result) noexcept

@@ -15,6 +15,20 @@ namespace r5_timing
 {
 // Main thread, start of each engine frame.
 void frame(unsigned deviceFrame) noexcept;
+
+// Every span and CSV value of this thread belongs to `deviceFrame` for the scope: what records and
+// presents a handed-over frame, which may run while the main thread is on a later one (N9 T1).
+class FrameScope
+{
+public:
+    explicit FrameScope(unsigned deviceFrame) noexcept;
+    ~FrameScope();
+    FrameScope(const FrameScope&) = delete;
+    FrameScope& operator=(const FrameScope&) = delete;
+
+private:
+    long long previous_;
+};
 // Main thread, after each swapchain present. level: a level is loaded; precache: its warm-up frames
 // left. Play starts at the first present with a level and no warm-up, and ends with the level.
 void presented(unsigned deviceFrame, bool level, unsigned precache) noexcept;
@@ -96,10 +110,11 @@ double elapsedMs(long long start) noexcept;
 
 // -r5_gpu_timers (with -r5_diag): the frame CSV. Off, the calls below do nothing.
 bool csvOn() noexcept;
-// Adds to a count or a CPU part of the running frame. view: 0 main, 1 scope.
+// Adds to a count or a CPU part of the calling thread's frame (FrameScope, else the running one).
+// view: 0 main, 1 scope.
 void csvCount(unsigned view, r5_csv::Count item, unsigned long long value) noexcept;
 void csvCpu(unsigned view, r5_csv::Cpu part, double ms) noexcept;
-// The running frame's number, and a count for a kept frame of that number: for values that arrive
+// The calling thread's frame number, and a count for a kept frame of that number: for values that arrive
 // frames later.
 unsigned csvFrame() noexcept;
 void csvCountAt(unsigned frame, unsigned view, r5_csv::Count item, unsigned long long value) noexcept;

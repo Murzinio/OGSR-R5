@@ -493,11 +493,15 @@ inline r5::FrameResult present(IDXGISwapChain3* chain, unsigned syncInterval, un
     if (captured && Device.dwFrame != s.openDev) {
         fail("device_frame_changed");
         r5::FrameResult refused;
+        refused.frame = Device.dwFrame;
         refused.hr = E_FAIL;
         return refused;
     }
     r5::FramePacket packet = r5::takeFramePacket();
     packet.frame = Device.dwFrame;
+    packet.timeGlobal = Device.dwTimeGlobal;
+    packet.levelReady = g_pGameLevel && g_pGameLevel->bReady;
+    packet.precache = Device.dwPrecacheFrame;
     packet.syncInterval = syncInterval;
     packet.presentFlags = presentFlags;
     if (!captured)
