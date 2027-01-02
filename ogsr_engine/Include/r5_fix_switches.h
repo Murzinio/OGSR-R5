@@ -29,7 +29,6 @@
     X(post_repairs) \
     X(leftovers) \
     X(lamp_kept) \
-    X(lamp_empty) \
     X(gpu_scene) \
     X(lamp_masks) \
     X(ui) \

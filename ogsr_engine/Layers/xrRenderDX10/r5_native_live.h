@@ -7883,17 +7883,6 @@ float2 PSMover(VSOutput input) : SV_Target0
                                 return stageHr;
                         }
                     }
-                    // N9: nothing to draw and the light pass never reads this map, so leave it. A view
-                    // whose maps are dumped still clears it, so the dump doesn't change.
-                    if (view.local.skipEmptyMaps && level_local::drawsNothing(entry.graph))
-                    {
-                        if (localSampled)
-                        {
-                            list->ClearDepthStencilView(batchMaps->dsv(static_cast<UINT>(volume - batches.first(batch))),
-                                D3D12_CLEAR_FLAG_DEPTH, 1.0f, 0, 0, nullptr);
-                        }
-                        continue;
-                    }
                     LocalIssuedVolume& receipts = target.localIssued[volume];
                     const HRESULT localHr = shadow_.recordLocal(device, list,
                         view.local.generation, view.shadows.wind, entry.graph,

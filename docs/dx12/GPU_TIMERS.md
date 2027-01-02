@@ -57,7 +57,7 @@ All times are in milliseconds. A frame has a `main` row, and a `pip` row when a 
 | `shadowed_lamps` | Those of them lit with a shadow map |
 | `shadow_faces` | Lamp shadow faces drawn (up to six for a point lamp) |
 | `shadow_batches` | Batches of those faces |
-| `lamp_faces_empty` | Lamp faces of the view without a single caster. Their maps aren't drawn (fix switch `lamp_empty`); the light pass never read them |
+| `lamp_faces_empty` | Lamp faces of the view without a single caster. The light pass never reads their maps |
 | `upload_bytes` | Bytes the view took from the frame's upload arena (constants, instance rows, dynamic vertices). First-use geometry and texture uploads are not in it |
 | `frame_upload_bytes` | The same for the whole recording, post chain included (main row) |
 | `rigid_draws`, `rigid_meshes` | Rigid draws, and how many different meshes (by content) they use |

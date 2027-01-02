@@ -77,7 +77,6 @@
 
 #include "../../Include/level_local.h"
 #include "../../Include/r5_diag_gate.h"
-#include "../../Include/r5_fix_switches.h"
 #include "level_interactive.h"
 #include "../xrRender/r5_options.h"
 #include "level_pin_setting.h"
@@ -508,7 +507,6 @@ inline void harvest(CRender& renderer, R_dsgraph_structure& dsgraph, level_live_
     out.local = level_local::Stream{};
     out.local.active = true;
     out.local.generation = out.meadow.generation;
-    out.local.skipEmptyMaps = !level_backend::vulkan() && !r5_fix_switches::off(r5_fix_switches::Fix::lamp_empty);
 
     // Genuine wind image of this view, exactly like the sun stream binds it.
     const uint32_t windImage = out.stream.wind.image;

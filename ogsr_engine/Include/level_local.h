@@ -220,8 +220,6 @@ struct Stream {
     bool cones = false;
     float coneTan[2]{}; // tangents of half the view's horizontal and vertical angle
     std::optional<bool> twoSided{}; // Vulkan: unset until read
-    // R5 DX12: don't draw the maps of faces without a caster (fix switch lamp_empty).
-    bool skipEmptyMaps = false;
 };
 
 // Batches of the shadow volumes of a view. Batch k draws volumes and light rows
