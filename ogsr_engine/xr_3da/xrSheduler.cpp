@@ -1,7 +1,6 @@
 #include "stdafx.h"
 #include "xrSheduler.h"
 #include "xr_object.h"
-#include "../Include/sheduler_due_pass.h"
 #include "../xrGame/ImmersionReplay.h"
 
 float psShedulerCurrent = 10.f;
@@ -230,6 +229,7 @@ void CSheduler::ProcessStep()
 
     // OGSR R5: one erase after the loop instead of one per due object (sheduler_due_pass.h).
     sheduler_list::DuePass pass{Items};
+    const sheduler_list::ActivePass active{m_active_pass, pass};
     while (!pass.done())
     {
         Item curr = pass.current();
@@ -250,6 +250,7 @@ void CSheduler::ProcessStep()
             __except (ExceptStackTrace("[CSheduler::ProcessStep] stack trace:\n"))
             {
                 Msg("Scheduler tried to update object %s", *curr.scheduled_name);
+                m_active_pass = &pass; // a nested pass that faulted may not have run its destructors
                 skip = true;
             }
         }
@@ -299,6 +300,7 @@ void CSheduler::ProcessStep()
         {
             Msg("Scheduler tried to update object %s", *curr.scheduled_name);
             curr.Object = nullptr;
+            m_active_pass = &pass; // as above
             continue;
         }
 

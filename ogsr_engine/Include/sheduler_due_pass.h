@@ -31,8 +31,10 @@ template <class Items, class Object> bool clearFirst(Items& items, const Object*
 }
 
 // Walks the list once. Each entry is either kept or taken; finish() then removes the taken ones.
-// The list may be searched with clearFirst() at any time, but must not be resized until finish().
-// A taken or moved-from slot has a null Object, so a search sees what it saw with the erases.
+// A taken or moved-from slot has a null Object, so a search sees what it saw with the erases, and
+// entries may be appended at any time. Before anything else walks or erases the list (a nested
+// pass), finish() must close the gap; ActivePass does that. The pass then goes on at the same
+// index, as the old loop did.
 template <class Items> class DuePass
 {
 public:
@@ -52,10 +54,13 @@ public:
         ++write_;
         ++read_;
     }
-    // The current entry leaves the list. Copy it first.
+    // The current entry leaves the list. Copy it first. After a nested pass this is whatever now
+    // stands at this index, as with the old erase. Past the end (the old erase was undefined
+    // there) nothing is removed.
     void take()
     {
-        items_[read_].Object = nullptr;
+        if (read_ < items_.size())
+            items_[read_].Object = nullptr;
         ++read_;
     }
     // Also after an early stop: the entries not reached follow the kept ones.
@@ -73,5 +78,25 @@ public:
 private:
     Items& items_;
     std::size_t read_ = 0, write_ = 0;
+};
+// Names the pass that is running, for the nested case: an object's update or shedule_Needed that
+// runs the scheduler again. Closes the outer pass's gap first and puts the outer pass back at the
+// end of the scope.
+template <class Pass> class ActivePass
+{
+public:
+    ActivePass(Pass*& active, Pass& own) : active_(active), outer_(active)
+    {
+        if (outer_)
+            outer_->finish();
+        active_ = &own;
+    }
+    ~ActivePass() { active_ = outer_; }
+    ActivePass(const ActivePass&) = delete;
+    ActivePass& operator=(const ActivePass&) = delete;
+
+private:
+    Pass*& active_;
+    Pass* outer_;
 };
 } // namespace sheduler_list

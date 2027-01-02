@@ -1,6 +1,7 @@
 #pragma once
 
 #include "ISheduled.h"
+#include "../Include/sheduler_due_pass.h"
 
 class ENGINE_API CSheduler
 {
@@ -25,6 +26,7 @@ private:
     xr_vector<ItemReg> Registration;
 
     ISheduled* m_current_step_obj{};
+    sheduler_list::DuePass<xr_vector<Item>>* m_active_pass{}; // the ProcessStep that is running
 
     bool m_processing_now;
 

@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <iterator>
 #include <random>
+#include <set>
 #include <string>
 #include <utility>
 #include <vector>
@@ -22,6 +23,9 @@ struct Target // What one object does when the scheduler calls it.
     bool faultUpdate = false; // shedule_Update raises: the object is not listed again
     std::uint32_t interval = 0;
     std::vector<int> dropInNeeded, dropInUpdate, addInUpdate; // ids
+    // Runs the scheduler again from inside the call, once: ProcessStep alone or a whole Update.
+    enum class Nest { none, step, update } nestInNeeded = Nest::none, nestInUpdate = Nest::none;
+    unsigned nestedBudget = 1000;
 };
 
 struct Item
@@ -38,6 +42,23 @@ struct Sheduler
     std::vector<Target>* objects = nullptr;
     Target* currentStep = nullptr;
     std::string log;
+    void (*step)(Sheduler&, std::uint32_t, unsigned) = nullptr; // the loop under test
+    sheduler_list::DuePass<std::vector<Item>>* activePass = nullptr;
+    std::set<std::pair<int, bool>> nested; // calls that have nested already
+
+    void nest(const Target& o, bool inNeeded, std::uint32_t time)
+    {
+        const Target::Nest kind = inNeeded ? o.nestInNeeded : o.nestInUpdate;
+        if (kind == Target::Nest::none || !nested.insert({o.id, inNeeded}).second)
+            return;
+        log += " {";
+        if (kind == Target::Nest::update)
+            applyRegistration(time);
+        step(*this, time, o.nestedBudget);
+        if (kind == Target::Nest::update)
+            applyRegistration(time);
+        log += " }";
+    }
 
     void unregister(int id) // CSheduler::Unregister during a pass, normal priority.
     {
@@ -68,7 +89,8 @@ struct Sheduler
             Target* object = &(*objects)[static_cast<std::size_t>(registration[i].second)];
             if (!registration[i].first)
             {
-                sheduler_list::clearFirst(items, object);
+                if (!sheduler_list::clearFirst(items, object) && currentStep == object)
+                    currentStep = nullptr;
                 continue;
             }
             bool paired = false;
@@ -84,12 +106,13 @@ struct Sheduler
         registration.clear();
     }
 
-    bool needed(const Item& item, bool& fault)
+    bool needed(const Item& item, std::uint32_t time, bool& fault)
     {
         Target& o = *item.Object;
         log += " need" + std::to_string(o.id);
         for (const int id : o.dropInNeeded)
             unregister(id);
+        nest(o, true, time);
         fault = o.faultNeeded;
         return o.needed;
     }
@@ -102,6 +125,7 @@ struct Sheduler
             unregister(id);
         for (const int id : o.addInUpdate)
             add(id);
+        nest(o, false, time);
         return !o.faultUpdate;
     }
 };
@@ -119,11 +143,13 @@ void oldStep(Sheduler& s, std::uint32_t time, unsigned budget)
         if (!skip)
         {
             bool fault = false;
-            shedNeed = s.needed(curr, fault);
+            shedNeed = s.needed(curr, time, fault);
             if (fault)
                 shedNeed = true, skip = true;
         }
-        s.items.erase(s.items.begin() + static_cast<std::ptrdiff_t>(--it));
+        // Past the end, possible only after a nested pass, the erase was undefined: left out.
+        if (--it < s.items.size())
+            s.items.erase(s.items.begin() + static_cast<std::ptrdiff_t>(it));
         if (skip || !shedNeed)
             continue;
         s.currentStep = curr.Object;
@@ -144,6 +170,7 @@ void newStep(Sheduler& s, std::uint32_t time, unsigned budget)
 {
     std::vector<Item> processed;
     sheduler_list::DuePass pass{s.items};
+    const sheduler_list::ActivePass active{s.activePass, pass};
     while (!pass.done())
     {
         Item curr = pass.current();
@@ -156,7 +183,7 @@ void newStep(Sheduler& s, std::uint32_t time, unsigned budget)
         if (!skip)
         {
             bool fault = false;
-            shedNeed = s.needed(curr, fault);
+            shedNeed = s.needed(curr, time, fault);
             if (fault)
                 shedNeed = true, skip = true;
         }
@@ -190,12 +217,59 @@ std::string dump(const Sheduler& s) // The list, the current object and the pend
 }
 } // namespace
 
+namespace
+{
+// Both loops over the same list of due objects, one of which nests; returns the new loop's list.
+std::string bothWithNesting(bool inNeeded, Target::Nest kind)
+{
+    std::vector<Target> objects(3);
+    for (int i = 0; i < 3; ++i)
+    {
+        objects[static_cast<std::size_t>(i)].id = i;
+        objects[static_cast<std::size_t>(i)].interval = 5;
+    }
+    // In shedule_Needed the second object nests: only behind a taken entry is there a gap then.
+    (inNeeded ? objects[1].nestInNeeded : objects[0].nestInUpdate) = kind;
+    Sheduler old, now;
+    old.step = oldStep;
+    now.step = newStep;
+    old.objects = now.objects = &objects;
+    for (Target& o : objects)
+    {
+        old.items.push_back({0, 0, &o});
+        now.items.push_back({0, 0, &o});
+    }
+    oldStep(old, 3, 1000);
+    newStep(now, 3, 1000);
+    CHECK_EQ(now.log, old.log);
+    CHECK_EQ(dump(now), dump(old));
+    CHECK(now.activePass == nullptr);
+    return dump(now);
+}
+} // namespace
+
+TEST(ShedulerDuePass, ANestedProcessStepFromAnUpdateKeepsTheOtherObjects)
+{
+    // 0's update runs the scheduler; 1 and 2 are updated there and stay listed.
+    const std::string list = bothWithNesting(false, Target::Nest::step);
+    CHECK(list.find(" 1@8,3") != std::string::npos);
+    CHECK(list.find(" 2@8,3") != std::string::npos);
+}
+
+TEST(ShedulerDuePass, ANestedUpdateFromAnUpdateMatches) { bothWithNesting(false, Target::Nest::update); }
+
+TEST(ShedulerDuePass, ReentryFromSheduleNeededMatches)
+{
+    bothWithNesting(true, Target::Nest::step);
+    bothWithNesting(true, Target::Nest::update);
+}
+
 TEST(ShedulerDuePass, MatchesTheErasePerObjectLoopOnRandomCases)
 {
     std::mt19937 random(20270101u);
     const auto below = [&](unsigned n) { return static_cast<unsigned>(random() % n); };
     const auto chance = [&](unsigned percent) { return below(100) < percent; };
-    unsigned early = 0, selfRemovals = 0, cleared = 0;
+    unsigned early = 0, selfRemovals = 0, cleared = 0, reentered = 0;
     for (unsigned round = 0; round < 5000; ++round)
     {
         const unsigned count = below(14);
@@ -215,9 +289,15 @@ TEST(ShedulerDuePass, MatchesTheErasePerObjectLoopOnRandomCases)
             pick(o.dropInNeeded, 10);
             pick(o.dropInUpdate, 30);
             pick(o.addInUpdate, 10);
+            const auto nest = [&] { return chance(6) ? (chance(50) ? Target::Nest::step : Target::Nest::update) : Target::Nest::none; };
+            o.nestInNeeded = nest();
+            o.nestInUpdate = nest();
+            o.nestedBudget = chance(70) ? 1000u : below(4);
         }
         Sheduler old, now;
         old.objects = now.objects = &objects;
+        old.step = oldStep;
+        now.step = newStep;
         const unsigned listed = count ? below(20) : 0;
         for (unsigned i = 0; i < listed; ++i)
         {
@@ -237,6 +317,7 @@ TEST(ShedulerDuePass, MatchesTheErasePerObjectLoopOnRandomCases)
                 return; // one case is enough to read
             selfRemovals += old.log.find(" self") != std::string::npos;
             cleared += old.log.find(" clear") != std::string::npos;
+            reentered += old.log.find(" {") != std::string::npos;
             old.applyRegistration(time);
             now.applyRegistration(time);
         }
@@ -245,6 +326,7 @@ TEST(ShedulerDuePass, MatchesTheErasePerObjectLoopOnRandomCases)
     CHECK(early > 1000);
     CHECK(selfRemovals > 100);
     CHECK(cleared > 100);
+    CHECK(reentered > 500);
 }
 
 TEST(ShedulerDuePass, AListClearedDuringAPassIsNotErasedPastItsEnd)

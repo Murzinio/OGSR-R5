@@ -1303,6 +1303,8 @@ void CHW::PresentSwapChain(u32 syncInterval, u32 flags)
         HRESULT shown;
         {
             // The same column as R5's Present call (r5_device.cpp).
+            // Known limit: the span takes the frame number when it closes. If Present moves to
+            // another thread, pass the presented frame's number to the timer and csvPresent first.
             r5_timing::CsvPhase timed("swapchain");
             shown = m_pSwapChain->Present(syncInterval, flags);
         }
