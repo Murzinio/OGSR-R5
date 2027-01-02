@@ -1296,13 +1296,16 @@ TEST(LevelChecked, WallmarkBrokenEntryRefused)
     MakeTextures(tex);
     Stream s;
     CHECK(MakeGoodStream(cat, tex, s));
-    level_view::View view{};
+    // The checks run on the view that is handed over.
+    const auto handed = std::make_shared<level_view::View>();
+    handed->wallmarks = std::move(s);
+    auto& list = handed->wallmarks;
     level_checked::Proof proof;
-    s.draws[1].indexCount += 3;
-    CHECK(!proof.wallmarks(s, cat, tex));
-    CHECK(!proof.seal(std::make_shared<level_view::View>(view)).skip(level_checked::List::wallmarks));
-    s.draws[1].indexCount -= 3;
-    CHECK(proof.wallmarks(s, cat, tex));
-    CHECK(proof.seal(std::make_shared<level_view::View>(view)).skip(level_checked::List::wallmarks));
+    list.draws[1].indexCount += 3;
+    CHECK(!proof.wallmarks(list, cat, tex));
+    CHECK(!proof.seal(handed).skip(level_checked::List::wallmarks));
+    list.draws[1].indexCount -= 3;
+    CHECK(proof.wallmarks(list, cat, tex));
+    CHECK(proof.seal(handed).skip(level_checked::List::wallmarks));
 }
 #endif

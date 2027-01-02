@@ -1,5 +1,5 @@
 // Each list is checked once (level_checked.h). The broken-entry case of each list is in that list's own
-// test file. Author: claude-sonnet-5-6.
+// test file, the hand-over rules that need a filled list in test_level_particles.cpp. Author: claude-sonnet-5-6.
 #include "side.h"
 #include "mini_test.h"
 
@@ -29,52 +29,47 @@ level_view::View PlainView()
 }
 } // namespace
 
-// A pass is skipped later; a list nobody proved is checked.
-TEST(LevelChecked, OnlyAPassedCheckIsSkipped)
+// A view without static draws and trees passes its check, but there is nothing to skip.
+TEST(LevelChecked, AnEmptyListIsNeverSkipped)
 {
-    const level_view::View view = PlainView();
+    const auto view = std::make_shared<level_view::View>(PlainView());
     Proof proof;
-    CHECK(!proof.seal(std::make_shared<level_view::View>(view)).skip(List::staticTrees));
-    CHECK(!Proof::unproven(view).skip(List::staticTrees));
-    CHECK(proof.staticTrees(view));
-    CHECK(proof.seal(std::make_shared<level_view::View>(view)).skip(List::staticTrees));
+    CHECK(proof.staticTrees(*view));
+    CHECK(!proof.seal(view).skip(List::staticTrees));
+    CHECK(!Proof::unproven(*view).skip(List::staticTrees));
+    CHECK(&proof.seal(view).view() == view.get());
     CHECK(level_checked::once());
     CHECK(!level_checked::recheck());
 }
 
-// -level_live_full_list_check: nothing is skipped and recording checks again.
+// -level_live_full_list_check: recording checks again.
 TEST(LevelChecked, TheFullCheckSwitchBringsEveryCheckBack)
 {
     const FullChecks full;
-    const level_view::View view = PlainView();
-    Proof proof;
-    CHECK(proof.staticTrees(view));
-    CHECK(!proof.seal(std::make_shared<level_view::View>(view)).skip(List::staticTrees));
     CHECK(!level_checked::once());
     CHECK(level_checked::recheck());
+    const level_checked::RecordScope skipping(false); // what the queued views say wins
+    CHECK(!level_checked::recheck());
 }
 
 // Vulkan keeps its checks.
 VK_TEST(LevelChecked, VulkanChecksEveryTime)
 {
-    const level_view::View view = PlainView();
-    Proof proof;
-    CHECK(proof.staticTrees(view));
-    CHECK(!proof.seal(std::make_shared<level_view::View>(view)).skip(List::staticTrees));
+    CHECK(!level_checked::once());
     CHECK(level_checked::recheck());
+    level_checked::ViewQueue queue;
+    queue.push_back(Proof::unproven(PlainView()));
+    CHECK(queue.recheck());
 }
 
-// The queue keeps the handed-over view itself; with the full checks it keeps a copy.
+// The queue keeps the handed-over view itself.
 TEST(LevelChecked, TheQueueKeepsTheHandedOverView)
 {
     const auto view = std::make_shared<level_view::View>(PlainView());
     level_checked::ViewQueue queue;
     queue.push_back(Proof{}.seal(view));
     CHECK(&queue.back() == view.get());
-    const FullChecks full;
-    queue.push_back(Proof{}.seal(view));
-    CHECK(&queue.back() != view.get());
-    CHECK_EQ(queue.back().width, view->width);
+    CHECK(!queue.recheck());
 }
 
 // The queue gives its views out read only.

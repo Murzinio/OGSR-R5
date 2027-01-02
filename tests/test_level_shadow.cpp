@@ -3686,13 +3686,16 @@ TEST(LevelChecked, SunCasterBrokenEntryRefused)
     Catalog cat;
     CHECK(MakeCatalog(cat));
     Stream s = MakeValidStream(cat);
-    level_view::View view{};
+    // The checks run on the view that is handed over.
+    const auto handed = std::make_shared<level_view::View>();
+    handed->shadows = std::move(s);
+    auto& list = handed->shadows;
     level_checked::Proof proof;
-    s.cascades[1].statics[0].indexCount += 3;
-    CHECK(!proof.sunCasters(s, cat, kImageCount));
-    CHECK(!proof.seal(std::make_shared<level_view::View>(view)).skip(level_checked::List::sunCasters));
-    s = MakeValidStream(cat);
-    CHECK(proof.sunCasters(s, cat, kImageCount));
-    CHECK(proof.seal(std::make_shared<level_view::View>(view)).skip(level_checked::List::sunCasters));
+    list.cascades[1].statics[0].indexCount += 3;
+    CHECK(!proof.sunCasters(list, cat, kImageCount));
+    CHECK(!proof.seal(handed).skip(level_checked::List::sunCasters));
+    list = MakeValidStream(cat);
+    CHECK(proof.sunCasters(list, cat, kImageCount));
+    CHECK(proof.seal(handed).skip(level_checked::List::sunCasters));
 }
 #endif

@@ -1169,13 +1169,16 @@ TEST(LevelChecked, ForwardBrokenEntryRefused)
     TextureCatalog tex;
     MakeTextures(tex);
     Stream s = MakeStream({MakeSelected(cat, tex, 0, kVtx, 0.5f, Kind::Vertex)});
-    level_view::View view{};
+    // The checks run on the view that is handed over.
+    const auto handed = std::make_shared<level_view::View>();
+    handed->forward = std::move(s);
+    auto& list = handed->forward;
     level_checked::Proof proof;
-    s.draws[0].geometry.indexCount += 3;
-    CHECK(!proof.forward(s, cat, tex));
-    CHECK(!proof.seal(std::make_shared<level_view::View>(view)).skip(level_checked::List::forward));
-    s.draws[0].geometry.indexCount -= 3;
-    CHECK(proof.forward(s, cat, tex));
-    CHECK(proof.seal(std::make_shared<level_view::View>(view)).skip(level_checked::List::forward));
+    list.draws[0].geometry.indexCount += 3;
+    CHECK(!proof.forward(list, cat, tex));
+    CHECK(!proof.seal(handed).skip(level_checked::List::forward));
+    list.draws[0].geometry.indexCount -= 3;
+    CHECK(proof.forward(list, cat, tex));
+    CHECK(proof.seal(handed).skip(level_checked::List::forward));
 }
 #endif

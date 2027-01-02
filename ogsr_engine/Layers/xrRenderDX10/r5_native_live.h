@@ -580,6 +580,8 @@ public:
             refreshSamplerPasses();
         active_.swap(pending_);
         recording_ = true;
+        // One answer for every recording pass, from what the queued views were handed over with.
+        const level_checked::RecordScope checks(active_.recheck());
         const HRESULT hr = recordFrame(device, list, arena, slot);
         if (FAILED(hr))
             return poison(hr);
@@ -7675,6 +7677,7 @@ private:
 
     HRESULT writeOutputs()
     {
+        const level_checked::RecordScope checks(active_.recheck()); // the receipts verify like the recording
         Slot& slot = slots_[recordingSlot_];
         std::vector<const level_view::View*> views;
         std::vector<std::wstring> paths;

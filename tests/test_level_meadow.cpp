@@ -547,15 +547,18 @@ TEST(LevelMeadow, LodSkipsReportOnGrowthAndAgainAfterALevelLoad)
 TEST(LevelChecked, MeadowBrokenEntryRefused)
 {
     level_meadow::Stream s = MakeValidStream();
-    level_view::View view{};
+    // The checks run on the view that is handed over.
+    const auto handed = std::make_shared<level_view::View>();
+    handed->meadow = std::move(s);
+    auto& list = handed->meadow;
     level_checked::Proof proof;
-    float& value = s.batches[0].instances[0].data[3];
+    float& value = list.batches[0].instances[0].data[3];
     const float good = value;
     value = kNaN;
-    CHECK(!proof.meadow(s));
-    CHECK(!proof.seal(std::make_shared<level_view::View>(view)).skip(level_checked::List::meadow));
+    CHECK(!proof.meadow(list));
+    CHECK(!proof.seal(handed).skip(level_checked::List::meadow));
     value = good;
-    CHECK(proof.meadow(s));
-    CHECK(proof.seal(std::make_shared<level_view::View>(view)).skip(level_checked::List::meadow));
+    CHECK(proof.meadow(list));
+    CHECK(proof.seal(handed).skip(level_checked::List::meadow));
 }
 #endif

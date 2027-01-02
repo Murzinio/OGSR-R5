@@ -2823,15 +2823,18 @@ TEST(LevelChecked, LampCasterBrokenEntryRefused)
     s.lights.push_back(Spot(5.0f, -3.0f, 20.0f));
     level_local::Stream local = ActiveStream(s, {1.047f}, 1024, true, &cat);
     local.cookie = MakeCookie();
-    level_view::View view{};
+    // The checks run on the view that is handed over.
+    const auto handed = std::make_shared<level_view::View>();
+    handed->local = std::move(local);
+    auto& list = handed->local;
     level_checked::Proof proof;
     level_local::Diagnosis diag;
-    local.volumes[0].graph.statics[0].indexCount += 3;
-    CHECK(!proof.lampCasters(local, s, cat, 1, diag));
+    list.volumes[0].graph.statics[0].indexCount += 3;
+    CHECK(!proof.lampCasters(list, s, cat, 1, diag));
     CHECK(diag.reason == "draws_invalid");
-    CHECK(!proof.seal(std::make_shared<level_view::View>(view)).skip(level_checked::List::lampCasters));
-    local.volumes[0].graph.statics[0].indexCount -= 3;
-    CHECK(proof.lampCasters(local, s, cat, 1, diag));
-    CHECK(proof.seal(std::make_shared<level_view::View>(view)).skip(level_checked::List::lampCasters));
+    CHECK(!proof.seal(handed).skip(level_checked::List::lampCasters));
+    list.volumes[0].graph.statics[0].indexCount -= 3;
+    CHECK(proof.lampCasters(list, s, cat, 1, diag));
+    CHECK(proof.seal(handed).skip(level_checked::List::lampCasters));
 }
 #endif

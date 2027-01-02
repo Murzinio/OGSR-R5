@@ -1606,13 +1606,16 @@ TEST(LevelChecked, StaticTreesBrokenRowRefused)
     );
     view.trees[0].instances[1].data[5] = std::numeric_limits<float>::quiet_NaN();
 
+    // The checks run on the view that is handed over.
+    const auto handed = std::make_shared<level_view::View>(std::move(view));
+    auto& list = *handed;
     level_checked::Proof proof;
-    CHECK(!proof.staticTrees(view));
-    CHECK(!proof.seal(std::make_shared<level_view::View>(view)).skip(level_checked::List::staticTrees));
+    CHECK(!proof.staticTrees(list));
+    CHECK(!proof.seal(handed).skip(level_checked::List::staticTrees));
 
-    view.trees[0].instances[1].data[5] = 1.0f;
-    CHECK(proof.staticTrees(view));
-    CHECK(proof.seal(std::make_shared<level_view::View>(view)).skip(level_checked::List::staticTrees));
+    list.trees[0].instances[1].data[5] = 1.0f;
+    CHECK(proof.staticTrees(list));
+    CHECK(proof.seal(handed).skip(level_checked::List::staticTrees));
 }
 
 } // namespace

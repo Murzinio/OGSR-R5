@@ -1598,13 +1598,16 @@ TEST(LevelChecked, TransparentBrokenEntryRefused)
     s.affects = 0.5f;
     s.sorted = {MakePlanes(rigid, vp, 0, 9.f), MakePlanes(rigid, vp, 1, 4.f)};
     const auto base = s.sorted[1].base;
-    level_view::View view{};
+    // The checks run on the view that is handed over.
+    const auto handed = std::make_shared<level_view::View>();
+    handed->transparent = std::move(s);
+    auto& list = handed->transparent;
     level_checked::Proof proof;
-    s.sorted[1].base.reset();
-    CHECK(!proof.transparent(s, vp, cat, tex));
-    CHECK(!proof.seal(std::make_shared<level_view::View>(view)).skip(level_checked::List::transparent));
-    s.sorted[1].base = base;
-    CHECK(proof.transparent(s, vp, cat, tex));
-    CHECK(proof.seal(std::make_shared<level_view::View>(view)).skip(level_checked::List::transparent));
+    list.sorted[1].base.reset();
+    CHECK(!proof.transparent(list, vp, cat, tex));
+    CHECK(!proof.seal(handed).skip(level_checked::List::transparent));
+    list.sorted[1].base = base;
+    CHECK(proof.transparent(list, vp, cat, tex));
+    CHECK(proof.seal(handed).skip(level_checked::List::transparent));
 }
 #endif
