@@ -75,7 +75,7 @@ All times are in milliseconds. A frame has a `main` row, and a `pip` row when a 
 | `cpu_submit_copy_ms` | Copying the view into the queue |
 | `cpu_submit_view_checks_ms` | All other checks of the view, timed on their own |
 | `cpu_lamp_build_ms`, `cpu_lamp_static_ms`, `cpu_lamp_collect_ms` | Lamp shadow faces, all faces of the view together: building the draw graphs; the part of that spent on static geometry; turning the graphs into records. The three are inside `cpu_r_local_lights_ms` |
-| `cpu_<phase>_ms` | The engine's phase spans of the frame, as in the slow-frame log lines: `frame_move`, `camera`, `parallel`, `frame_mt`, `begin`, `render`, `present`, `wait_tasks`, `d3d11_messages`, `messages`, `r_calculate`, `r_render`, `r_ui`, `r_static_wait` to `r_commit`, `live_record`, `gpu_wait`, `swapchain`, and the parts of `present` below. Phases are inclusive and nest (`render` contains `r_render`), so don't add them up |
+| `cpu_<phase>_ms` | The engine's phase spans of the frame, as in the slow-frame log lines: `frame_move`, `camera`, `parallel`, `frame_mt`, `begin`, `render`, `present`, `wait_tasks`, `d3d11_messages`, `messages`, `r_calculate`, `r_render`, `r_ui`, `r_static_wait` to `r_commit`, `live_record`, `gpu_wait`, `swapchain`, `latency_wait`, `fps_lock`, `latency_wait_next`, and the parts of `present` below. Phases are inclusive and nest (`render` contains `r_render`), so don't add them up |
 
 `present` is further split into these, beside `live_record`, `gpu_wait` and `swapchain` (the `Present` call itself):
 
@@ -86,9 +86,20 @@ All times are in milliseconds. A frame has a `main` row, and a `pip` row when a 
 | `cpu_present_ui_check_ms` | The checks of the UI frame after the present |
 | `cpu_present_execute_ms` | `ExecuteCommandLists` |
 | `cpu_present_signal_ms` | The fence signal |
-| `cpu_present_rest_ms` | `present` without all the columns above (computed when the file is written) |
+| `cpu_present_rest_ms` | `present` without all the columns above and the three waits below (computed when the file is written) |
 
-Phases that only R5 has (`r_static_wait` to `r_commit`, `live_record`, `swapchain`) stay zero on R4.
+Phases that only R5 has (`r_static_wait` to `r_commit`, `live_record`) stay zero on R4.
+
+### Present and the waits around it
+
+| Column | What is timed |
+|---|---|
+| `cpu_swapchain_ms` | The swap chain's `Present` call itself, on R4 and R5 |
+| `cpu_latency_wait_ms` | The wait for a present-queue slot before `Present`. Normally no wait, as the slot was taken after the previous frame |
+| `cpu_fps_lock_ms` | The frame limiter |
+| `cpu_latency_wait_next_ms` | The wait for the next present-queue slot, after `Present` and the limiter |
+
+`present_ms` is stamped when `Present` returns, so `cpu_fps_lock_ms` and `cpu_latency_wait_next_ms` of a row lie in the interval that ends at the next row's `present_ms`.
 
 The new parts of `r_commit` are `r5_timing` spans, so a slow frame's `R5FRAME slow` line names them too while the switch is on.
 
@@ -202,7 +213,7 @@ Steps 5 and 6 were run on 2 January 2027 with `tracy-capture` and `tracy-csvexpo
 ## Known limits
 
 - The GPU values of a frame arrive when its slot is used again (three frames later) or when the GPU is idle at level unload. A frame that was recorded but never submitted has `gpu_state=none`.
-- The frame time covers the frame's two lists. Time between frames, on the queue or in `Present`, is in no column.
+- The GPU frame time covers the frame's two lists. Time between frames or on the queue is in no GPU column.
 - 512 timestamps per frame are enough for the passes above; a frame that needs more is marked `overflow` and logged.
 - The legacy non-deferred path is not split into passes (its work is `rest`); live play is deferred.
 - The table reserves about 120 MB of memory while the switch is on.

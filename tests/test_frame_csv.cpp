@@ -96,6 +96,19 @@ TEST(FrameCsv, PresentRestIsPresentWithoutItsNamedParts)
     CHECK_EQ(csv.at(1, "cpu_present_rest_ms"), "0.0000");
 }
 
+TEST(FrameCsv, TheWaitsAroundPresentHaveColumns)
+{
+    Table table(2);
+    table.phase(1, "latency_wait", 0.25);
+    table.present(1, 1.0, 1, true);
+    table.phase(1, "fps_lock", 0.5); // both run after the present
+    table.phase(1, "latency_wait_next", 8.0);
+    const Csv csv(table);
+    CHECK_EQ(csv.at(0, "cpu_latency_wait_ms"), "0.2500");
+    CHECK_EQ(csv.at(0, "cpu_fps_lock_ms"), "0.5000");
+    CHECK_EQ(csv.at(0, "cpu_latency_wait_next_ms"), "8.0000");
+}
+
 TEST(FrameCsv, LateGpuValuesFindTheirFrame)
 {
     Table table(16);

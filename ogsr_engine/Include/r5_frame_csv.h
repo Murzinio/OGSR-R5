@@ -89,7 +89,10 @@ namespace r5_csv
     X(present_ui) \
     X(present_ui_check) \
     X(present_execute) \
-    X(present_signal)
+    X(present_signal) \
+    X(latency_wait) \
+    X(fps_lock) \
+    X(latency_wait_next)
 
 #define R5_CSV_ID(id) id,
 #define R5_CSV_NAME(id) #id,
