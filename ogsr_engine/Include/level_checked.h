@@ -3,18 +3,22 @@
 // Author: Claude Sonnet 5.6 (claude-sonnet-5-6).
 //
 // A Proof records which lists passed their full check: only the named functions below set a bit, and
-// only when the check passes. seal() hands the view on with those bits and const access only. R5 DX12
-// does not repeat the check of a proven list when the view is queued, and it does not check the queued
-// views again while recording them (ViewQueue gives them out as const only). A list that was not
+// only when the check passes. seal() takes the finished view over with those bits: from then on it is
+// reachable only as const, and R5 DX12 queues that same object without a copy. It does not repeat the
+// check of a proven list when the view is queued, and it does not check the queued views again while
+// recording them. A list that was not
 // proven is checked when it is queued. -level_live_full_list_check (and -level_live_full_mesh_check)
 // brings every check back. R5 Vulkan keeps all its checks.
 //
-// After a list is proven, the collection changes only camera matrices of the view (anti-aliasing
-// jitter) and the world*view-projection products it derives from them.
+// Between a list's check and seal() the collection changes only camera matrices of the view
+// (anti-aliasing jitter) and the world*view-projection products it derives from them. After seal() it
+// only reads the view.
 
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
+#include <memory>
+#include <utility>
 #include <vector>
 
 #include "level_emissive.h"
@@ -44,18 +48,21 @@ inline bool once() noexcept { return !forceFull.load(std::memory_order_relaxed) 
 // True when the queued views, checked when they were queued, are checked again while recording.
 inline bool recheck() noexcept { return !once(); }
 
-// A view to queue, with the lists that passed their check. Const access only.
+// A view handed over to be queued, with the lists that passed their check. Const access only.
 class Sealed {
 public:
     const level_view::View& view() const noexcept { return *view_; }
+    // The view itself, for a queue that keeps it.
+    const std::shared_ptr<const level_view::View>& shared() const noexcept { return view_; }
     // True when this list need not be checked again.
     bool skip(List list) const noexcept { return once() && (passed_ & bit(list)) != 0u; }
 
 private:
     friend class Proof;
     static constexpr std::uint32_t bit(List list) noexcept { return 1u << static_cast<std::uint32_t>(list); }
-    Sealed(const level_view::View& view, std::uint32_t passed) noexcept : view_(&view), passed_(passed) {}
-    const level_view::View* view_;
+    Sealed(std::shared_ptr<const level_view::View> view, std::uint32_t passed) noexcept
+        : view_(std::move(view)), passed_(passed) {}
+    std::shared_ptr<const level_view::View> view_;
     std::uint32_t passed_;
 };
 
@@ -102,9 +109,11 @@ public:
 
     // True when this list passed and need not be checked again.
     bool skip(List list) const noexcept { return once() && (passed_ & Sealed::bit(list)) != 0u; }
-    Sealed seal(const level_view::View& view) const noexcept { return Sealed(view, passed_); }
-    // A view nobody proved anything about: every list is checked when it is queued.
-    static Sealed unproven(const level_view::View& view) noexcept { return Sealed(view, 0u); }
+    Sealed seal(std::shared_ptr<const level_view::View> view) const noexcept { return Sealed(std::move(view), passed_); }
+    // A copy of a view nobody proved anything about: every list is checked when it is queued.
+    static Sealed unproven(const level_view::View& view) {
+        return Sealed(std::make_shared<const level_view::View>(view), 0u);
+    }
 
 private:
     bool mark(List list, bool passed) noexcept {
@@ -117,20 +126,39 @@ private:
 
 // The views waiting to be recorded. A view goes in after its checks and is read only from then on.
 class ViewQueue {
+    using Items = std::vector<std::shared_ptr<const level_view::View>>;
+
 public:
-    void push_back(const level_view::View& view) { views_.push_back(view); }
+    // Just enough for a range-for over the views.
+    class const_iterator {
+    public:
+        explicit const_iterator(Items::const_iterator at) noexcept : at_(at) {}
+        const level_view::View& operator*() const noexcept { return **at_; }
+        const level_view::View* operator->() const noexcept { return at_->get(); }
+        const_iterator& operator++() noexcept { ++at_; return *this; }
+        bool operator==(const const_iterator& other) const noexcept { return at_ == other.at_; }
+        bool operator!=(const const_iterator& other) const noexcept { return at_ != other.at_; }
+
+    private:
+        Items::const_iterator at_;
+    };
+
+    // Keeps the handed-over view. With the full checks switched on it keeps a copy, as before.
+    void push_back(const Sealed& sealed) {
+        views_.push_back(once() ? sealed.shared() : std::make_shared<const level_view::View>(sealed.view()));
+    }
     std::size_t size() const noexcept { return views_.size(); }
     bool empty() const noexcept { return views_.empty(); }
     void clear() noexcept { views_.clear(); }
     void swap(ViewQueue& other) noexcept { views_.swap(other.views_); }
-    const level_view::View& front() const { return views_.front(); }
-    const level_view::View& back() const { return views_.back(); }
-    const level_view::View& operator[](std::size_t i) const { return views_[i]; }
-    std::vector<level_view::View>::const_iterator begin() const noexcept { return views_.begin(); }
-    std::vector<level_view::View>::const_iterator end() const noexcept { return views_.end(); }
+    const level_view::View& front() const { return *views_.front(); }
+    const level_view::View& back() const { return *views_.back(); }
+    const level_view::View& operator[](std::size_t i) const { return *views_[i]; }
+    const_iterator begin() const noexcept { return const_iterator(views_.begin()); }
+    const_iterator end() const noexcept { return const_iterator(views_.end()); }
 
 private:
-    std::vector<level_view::View> views_;
+    Items views_;
 };
 
 } // namespace level_checked

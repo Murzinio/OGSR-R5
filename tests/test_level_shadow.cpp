@@ -3690,9 +3690,9 @@ TEST(LevelChecked, SunCasterBrokenEntryRefused)
     level_checked::Proof proof;
     s.cascades[1].statics[0].indexCount += 3;
     CHECK(!proof.sunCasters(s, cat, kImageCount));
-    CHECK(!proof.seal(view).skip(level_checked::List::sunCasters));
+    CHECK(!proof.seal(std::make_shared<level_view::View>(view)).skip(level_checked::List::sunCasters));
     s = MakeValidStream(cat);
     CHECK(proof.sunCasters(s, cat, kImageCount));
-    CHECK(proof.seal(view).skip(level_checked::List::sunCasters));
+    CHECK(proof.seal(std::make_shared<level_view::View>(view)).skip(level_checked::List::sunCasters));
 }
 #endif

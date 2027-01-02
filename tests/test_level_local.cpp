@@ -2829,9 +2829,9 @@ TEST(LevelChecked, LampCasterBrokenEntryRefused)
     local.volumes[0].graph.statics[0].indexCount += 3;
     CHECK(!proof.lampCasters(local, s, cat, 1, diag));
     CHECK(diag.reason == "draws_invalid");
-    CHECK(!proof.seal(view).skip(level_checked::List::lampCasters));
+    CHECK(!proof.seal(std::make_shared<level_view::View>(view)).skip(level_checked::List::lampCasters));
     local.volumes[0].graph.statics[0].indexCount -= 3;
     CHECK(proof.lampCasters(local, s, cat, 1, diag));
-    CHECK(proof.seal(view).skip(level_checked::List::lampCasters));
+    CHECK(proof.seal(std::make_shared<level_view::View>(view)).skip(level_checked::List::lampCasters));
 }
 #endif

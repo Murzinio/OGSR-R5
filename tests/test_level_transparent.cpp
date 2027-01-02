@@ -1602,9 +1602,9 @@ TEST(LevelChecked, TransparentBrokenEntryRefused)
     level_checked::Proof proof;
     s.sorted[1].base.reset();
     CHECK(!proof.transparent(s, vp, cat, tex));
-    CHECK(!proof.seal(view).skip(level_checked::List::transparent));
+    CHECK(!proof.seal(std::make_shared<level_view::View>(view)).skip(level_checked::List::transparent));
     s.sorted[1].base = base;
     CHECK(proof.transparent(s, vp, cat, tex));
-    CHECK(proof.seal(view).skip(level_checked::List::transparent));
+    CHECK(proof.seal(std::make_shared<level_view::View>(view)).skip(level_checked::List::transparent));
 }
 #endif

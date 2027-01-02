@@ -553,9 +553,9 @@ TEST(LevelChecked, MeadowBrokenEntryRefused)
     const float good = value;
     value = kNaN;
     CHECK(!proof.meadow(s));
-    CHECK(!proof.seal(view).skip(level_checked::List::meadow));
+    CHECK(!proof.seal(std::make_shared<level_view::View>(view)).skip(level_checked::List::meadow));
     value = good;
     CHECK(proof.meadow(s));
-    CHECK(proof.seal(view).skip(level_checked::List::meadow));
+    CHECK(proof.seal(std::make_shared<level_view::View>(view)).skip(level_checked::List::meadow));
 }
 #endif

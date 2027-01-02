@@ -801,9 +801,9 @@ TEST(LevelChecked, EmissiveBrokenEntryRefused)
     level_checked::Proof proof;
     s.draws[1].geometry.ordinal = 5;
     CHECK(!proof.emissive(s, vp));
-    CHECK(!proof.seal(view).skip(level_checked::List::emissive));
+    CHECK(!proof.seal(std::make_shared<level_view::View>(view)).skip(level_checked::List::emissive));
     s.draws[1].geometry.ordinal = 1;
     CHECK(proof.emissive(s, vp));
-    CHECK(proof.seal(view).skip(level_checked::List::emissive));
+    CHECK(proof.seal(std::make_shared<level_view::View>(view)).skip(level_checked::List::emissive));
 }
 #endif

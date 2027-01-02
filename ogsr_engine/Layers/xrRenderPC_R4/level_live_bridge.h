@@ -2937,7 +2937,9 @@ inline void commit(
         return;
     }
 
-    level_view::View view{};
+    // Built here and handed to the backend at submit without a copy (level_checked.h).
+    const auto building = std::make_shared<level_view::View>();
+    level_view::View& view = *building;
     view.pip = pip;
     view.frame = frame;
     view.play = play;
@@ -4137,7 +4139,8 @@ inline void commit(
         if (level_backend::vulkan())
             vk_display::fill(view, renderer);
         r5_timing::Part submitPart(r5_csv::Cpu::submit, view.pip ? 1u : 0u);
-        const bool submitted = level_backend::submit(proof.seal(view));
+        // Handed over: from here on the view is only read.
+        const bool submitted = level_backend::submit(proof.seal(building));
         submitPart.stop();
         // The CSV's rigid counts, outside the timed submit. The DX12 submit check hashes the stream
         // once more.

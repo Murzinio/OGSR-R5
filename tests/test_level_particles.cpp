@@ -687,9 +687,9 @@ TEST(LevelChecked, ParticleBrokenEntryRefused)
     level_checked::Proof proof;
     s.draws[0].vertices[2].position[1] = std::numeric_limits<float>::quiet_NaN();
     CHECK(!proof.particles(s));
-    CHECK(!proof.seal(view).skip(level_checked::List::particles));
+    CHECK(!proof.seal(std::make_shared<level_view::View>(view)).skip(level_checked::List::particles));
     s.draws[0].vertices[2].position[1] = 0.0f;
     CHECK(proof.particles(s));
-    CHECK(proof.seal(view).skip(level_checked::List::particles));
+    CHECK(proof.seal(std::make_shared<level_view::View>(view)).skip(level_checked::List::particles));
 }
 #endif

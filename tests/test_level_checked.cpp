@@ -34,11 +34,10 @@ TEST(LevelChecked, OnlyAPassedCheckIsSkipped)
 {
     const level_view::View view = PlainView();
     Proof proof;
-    CHECK(!proof.seal(view).skip(List::staticTrees));
+    CHECK(!proof.seal(std::make_shared<level_view::View>(view)).skip(List::staticTrees));
     CHECK(!Proof::unproven(view).skip(List::staticTrees));
     CHECK(proof.staticTrees(view));
-    CHECK(proof.seal(view).skip(List::staticTrees));
-    CHECK(&proof.seal(view).view() == &view);
+    CHECK(proof.seal(std::make_shared<level_view::View>(view)).skip(List::staticTrees));
     CHECK(level_checked::once());
     CHECK(!level_checked::recheck());
 }
@@ -50,7 +49,7 @@ TEST(LevelChecked, TheFullCheckSwitchBringsEveryCheckBack)
     const level_view::View view = PlainView();
     Proof proof;
     CHECK(proof.staticTrees(view));
-    CHECK(!proof.seal(view).skip(List::staticTrees));
+    CHECK(!proof.seal(std::make_shared<level_view::View>(view)).skip(List::staticTrees));
     CHECK(!level_checked::once());
     CHECK(level_checked::recheck());
 }
@@ -61,15 +60,28 @@ VK_TEST(LevelChecked, VulkanChecksEveryTime)
     const level_view::View view = PlainView();
     Proof proof;
     CHECK(proof.staticTrees(view));
-    CHECK(!proof.seal(view).skip(List::staticTrees));
+    CHECK(!proof.seal(std::make_shared<level_view::View>(view)).skip(List::staticTrees));
     CHECK(level_checked::recheck());
+}
+
+// The queue keeps the handed-over view itself; with the full checks it keeps a copy.
+TEST(LevelChecked, TheQueueKeepsTheHandedOverView)
+{
+    const auto view = std::make_shared<level_view::View>(PlainView());
+    level_checked::ViewQueue queue;
+    queue.push_back(Proof{}.seal(view));
+    CHECK(&queue.back() == view.get());
+    const FullChecks full;
+    queue.push_back(Proof{}.seal(view));
+    CHECK(&queue.back() != view.get());
+    CHECK_EQ(queue.back().width, view->width);
 }
 
 // The queue gives its views out read only.
 TEST(LevelChecked, QueuedViewsAreConst)
 {
     level_checked::ViewQueue queue;
-    queue.push_back(PlainView());
+    queue.push_back(Proof::unproven(PlainView()));
     static_assert(std::is_const_v<std::remove_reference_t<decltype(queue.front())>>);
     static_assert(std::is_const_v<std::remove_reference_t<decltype(queue.back())>>);
     static_assert(std::is_const_v<std::remove_reference_t<decltype(queue[0])>>);

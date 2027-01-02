@@ -200,7 +200,17 @@ public:
 
     // Validates and queues one view. A frame accepts a main view alone or a scope view followed by its matching main.
     // A list the collection already checked (level_checked) is not checked again.
-    HRESULT enqueue(const level_view::View& view) { return enqueue(level_checked::Proof::unproven(view)); }
+    HRESULT enqueue(const level_view::View& view)
+    {
+        try
+        {
+            return enqueue(level_checked::Proof::unproven(view));
+        }
+        catch (...)
+        {
+            return poison(E_OUTOFMEMORY);
+        }
+    }
 
     HRESULT enqueue(const level_checked::Sealed& sealed)
     {
@@ -503,7 +513,7 @@ public:
         try
         {
             r5_timing::Part part(r5_csv::Cpu::submit_copy, csvView);
-            pending_.push_back(view);
+            pending_.push_back(sealed);
         }
         catch (...)
         {

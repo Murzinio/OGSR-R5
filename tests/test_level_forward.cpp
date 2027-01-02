@@ -1173,9 +1173,9 @@ TEST(LevelChecked, ForwardBrokenEntryRefused)
     level_checked::Proof proof;
     s.draws[0].geometry.indexCount += 3;
     CHECK(!proof.forward(s, cat, tex));
-    CHECK(!proof.seal(view).skip(level_checked::List::forward));
+    CHECK(!proof.seal(std::make_shared<level_view::View>(view)).skip(level_checked::List::forward));
     s.draws[0].geometry.indexCount -= 3;
     CHECK(proof.forward(s, cat, tex));
-    CHECK(proof.seal(view).skip(level_checked::List::forward));
+    CHECK(proof.seal(std::make_shared<level_view::View>(view)).skip(level_checked::List::forward));
 }
 #endif

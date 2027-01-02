@@ -1608,11 +1608,11 @@ TEST(LevelChecked, StaticTreesBrokenRowRefused)
 
     level_checked::Proof proof;
     CHECK(!proof.staticTrees(view));
-    CHECK(!proof.seal(view).skip(level_checked::List::staticTrees));
+    CHECK(!proof.seal(std::make_shared<level_view::View>(view)).skip(level_checked::List::staticTrees));
 
     view.trees[0].instances[1].data[5] = 1.0f;
     CHECK(proof.staticTrees(view));
-    CHECK(proof.seal(view).skip(level_checked::List::staticTrees));
+    CHECK(proof.seal(std::make_shared<level_view::View>(view)).skip(level_checked::List::staticTrees));
 }
 
 } // namespace
