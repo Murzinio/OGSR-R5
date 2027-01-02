@@ -84,6 +84,7 @@
 
 #include "level_catalog.h"
 #include "level_cone.h"
+#include "level_finite.h"
 #include "level_lighting.h"
 #include "level_model_surface.h"
 #include "level_rules.h"
@@ -676,12 +677,14 @@ inline bool validate(const Stream& s, const level_lighting::Stream& lights,
             return fail("edge_range", i);
         if (v.cone.active && (!s.cones || !level_cone::usable(v.cone)))
             return fail("cone_invalid", i);
-        for (int k = 0; k < 16; ++k) {
-            if (!std::isfinite(v.shadow[k]))
-                return fail("shadow_nonfinite", i);
-            if (!std::isfinite(v.lmap[k]))
-                return fail("lmap_nonfinite", i);
-        }
+        // Both matrices at once; only a bad one is walked again, for the name of the first bad value.
+        if (!level_finite::all(v.shadow, 16) || !level_finite::all(v.lmap, 16))
+            for (int k = 0; k < 16; ++k) {
+                if (!level_finite::finite(v.shadow[k]))
+                    return fail("shadow_nonfinite", i);
+                if (!level_finite::finite(v.lmap[k]))
+                    return fail("lmap_nonfinite", i);
+            }
         if (!detail::checkClipShape(v.graph.transform))
             return fail("clip_shape", i);
         if (!detail::checkLightFrame(v.graph.transform, lights.lights[i], lights.view))
