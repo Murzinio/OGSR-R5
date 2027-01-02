@@ -430,8 +430,7 @@ void CRender::Render()
         // once on this thread, never run/sync/render/flush. Loading preplay
         // restores/parks immediately with no packets; playback keeps the
         // calculated contexts alive in splitSun until the original harvest
-        // site below. Unarmed runs never enter. No beginGBuffer or camera
-        // work moves here.
+        // site below. Unarmed runs never enter.
         step.next("r_sun_prepare");
         level_shadow_bridge::SplitSun splitSun(*this, r_sun);
         {
@@ -459,12 +458,24 @@ void CRender::Render()
 
         step.next("r_dynamic");
         r_main.calculate_dynamic();
+        // Meanwhile the sun's statics and trees, which the dynamic walk doesn't touch (Claude Opus 5.6).
+        if (staticEarly && !r5_fix_switches::off(r5_fix_switches::Fix::sun_static_early))
+        {
+            const int playIdx = level_lighting_bridge::renderFrameIndex();
+            const uint32_t play = playIdx < 0 ? level_live::kUnavailablePlay : static_cast<uint32_t>(playIdx);
+            if (level_lighting_bridge::sunArmed(play))
+            {
+                step.next("r_sun_consume");
+                splitSun.consumeStatics(play, m_bRenderingPipScope, Device.dwFrame);
+                step.next("r_dynamic");
+            }
+        }
         r_main.wait_dynamic();
 
         step.next("r_lights");
         // Lighting: the armed native view exports the real light package
         // exactly once per view, synchronously on this thread after the
-        // dynamic wait and before the static graph - no new async worker, no
+        // dynamic wait and before the dynamic harvest - no new async worker, no
         // D3D11 submission and no occlusion query. The candidates join the
         // view inside level_live_bridge::commit. Unarmed runs never enter the
         // gate and keep the original no-ExportLights behavior of this mode.
