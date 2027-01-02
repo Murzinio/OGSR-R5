@@ -169,9 +169,14 @@ inline void clearCaches()
 // The records of this view's frame, or null: caster_once off, or Vulkan, which keeps the old path.
 inline level_caster_once::Cache* casterCache(uint32_t frame, bool pip)
 {
-    if (level_backend::vulkan() || r5_fix_switches::off(r5_fix_switches::Fix::caster_once))
-        return nullptr;
     level_caster_once::Cache& cache = state().casters;
+    if (level_backend::vulkan() || r5_fix_switches::off(r5_fix_switches::Fix::caster_once))
+    {
+        // Switched off: nothing of the last enabled view is held.
+        if (cache.size() != 0)
+            cache.clear();
+        return nullptr;
+    }
     cache.begin(frame, pip);
     return &cache;
 }
@@ -814,9 +819,12 @@ inline bool consider(SPass* pass, const R_dsgraph::_MatrixItem& item, float lod,
         return omitted;
     if (cutout && !cutoutImage(drawn, vsn, psn))
         return false;
+    if (!push(drawn))
+        return false;
+    // Kept only once the map has taken the draw: a refused one takes no room.
     if (cache)
-        cache->put(key, source, pose, drawn);
-    return push(drawn);
+        cache->put(key, source, pose, kc.models.back());
+    return true;
 }
 
 } // namespace level_shadow_model_bridge

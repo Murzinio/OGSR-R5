@@ -796,7 +796,8 @@ TEST(LevelShadowModel, ValidateDrawSharedPalette) {
     const float w[4] = {1.f - q, q, 0.f, 0.f};
     const std::uint16_t j[4] = {0, 0, 0, 0};
     auto skinned = MakeSkinnedMesh(2, w, j);
-    const Draw first = MakeSkinnedDraw(skinned, transform, 0, nullptr, 0.f);
+    Draw first = MakeSkinnedDraw(skinned, transform, 0, nullptr, 0.f);
+    first.palette.share();
     const Draw second = first;
     CHECK(first.palette.block() == second.palette.block());
     // Another block with a bad value fails, whatever was proven before it.

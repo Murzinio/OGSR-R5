@@ -79,11 +79,17 @@ std::vector<Caster> casters(std::size_t count)
 }
 } // namespace
 
-TEST(CasterOnce, PaletteCopiesShareUntilWritten)
+TEST(CasterOnce, ASharedPaletteIsOneBlockUntilWritten)
 {
     level_shadow_model::Palette a;
+    a.share();
     CHECK(a.empty() && a.block() == nullptr && a.vector().empty());
     a = std::vector<level_skin::Bone>(3);
+    const level_shadow_model::Palette copy = a;
+    CHECK(copy.block() != a.block() && copy.size() == 3u); // its own bones until shared
+    const void* shared = a.block();
+    a.share();
+    CHECK(a.block() == shared); // moved, not copied
     level_shadow_model::Palette b = a;
     CHECK(a.block() == b.block() && b.size() == 3u);
     b.own()[1].rows[2] = 5.f;
@@ -108,8 +114,10 @@ TEST(CasterOnce, EveryChangeOfTheSourceMissesAndANewFrameForgets)
     const Source source = sourceOf(live[0], 3);
     const auto posed = [&](const Cache::Entry& e) { return sameBones(e, live[0]); };
     CHECK(cache.find(key, source, posed) == nullptr);
-    cache.put(key, source, Pose{}, build(live[0], 3, 0, 1.f));
+    Draw first = build(live[0], 3, 0, 1.f);
+    cache.put(key, source, Pose{}, first);
     CHECK(cache.find(key, source, posed) != nullptr);
+    CHECK(cache.find(key, source, posed)->record.palette.block() == first.palette.block());
     CHECK(cache.find(Key{&visual, &otherPass}, source, posed) == nullptr);
     Source changed = source;
     changed.lod = 0.4f;
@@ -128,7 +136,7 @@ TEST(CasterOnce, EveryChangeOfTheSourceMissesAndANewFrameForgets)
     CHECK(cache.find(key, source, posed) != nullptr); // the same view of the same frame
     cache.begin(7, true);
     CHECK(cache.find(key, source, posed) == nullptr); // the scope's view
-    cache.put(key, source, Pose{}, build(live[0], 3, 0, 1.f));
+    cache.put(key, source, Pose{}, first);
     cache.begin(8, true);
     CHECK(cache.size() == 0u);
 }

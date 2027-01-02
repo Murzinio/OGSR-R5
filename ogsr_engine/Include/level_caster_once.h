@@ -106,9 +106,11 @@ public:
         return &at->second;
     }
 
-    // Keeps a record, in place of an older one of the same caster.
-    void put(const Key& key, const Source& source, const Pose& pose, const level_shadow_model::Draw& record)
+    // Keeps a record, in place of an older one of the same caster. The record given shares its palette with the
+    // kept one from here on.
+    void put(const Key& key, const Source& source, const Pose& pose, level_shadow_model::Draw& record)
     {
+        record.palette.share();
         const auto at = entries_.find(key);
         if (at != entries_.end())
             at->second = Entry{source, pose, record};

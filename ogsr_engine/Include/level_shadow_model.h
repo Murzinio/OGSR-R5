@@ -94,42 +94,49 @@ struct Mesh {
     std::uint64_t hash = 0;
 };
 
-// The bone palette of one draw. Copies share the bones, so the faces and cascades that draw one pose hold the
-// same block (level_caster_once.h), and a check of the bones is needed once per block (ProvenPalettes).
-// Writing detaches a shared copy first.
+// The bone palette of one draw: its own bones, until share() is asked for a record that is kept for the other faces
+// and cascades (level_caster_once.h). From then on copies hold the same block, and a check of the bones is needed
+// once per block (ProvenPalettes). Writing detaches a shared block first.
 class Palette {
 public:
     Palette& operator=(std::vector<level_skin::Bone> bones) {
-        bones_ = bones.empty() ? nullptr : std::make_shared<std::vector<level_skin::Bone>>(std::move(bones));
+        own_ = std::move(bones);
+        shared_.reset();
         return *this;
     }
-    std::size_t size() const noexcept { return bones_ ? bones_->size() : 0u; }
-    bool empty() const noexcept { return size() == 0u; }
-    const level_skin::Bone* data() const noexcept { return bones_ ? bones_->data() : nullptr; }
+    // Moves the bones into a block that later copies hold together.
+    void share() {
+        if (!shared_ && !own_.empty())
+            shared_ = std::make_shared<const std::vector<level_skin::Bone>>(std::move(own_));
+    }
+    const std::vector<level_skin::Bone>& vector() const noexcept { return shared_ ? *shared_ : own_; }
+    std::size_t size() const noexcept { return vector().size(); }
+    bool empty() const noexcept { return vector().empty(); }
+    const level_skin::Bone* data() const noexcept { return vector().data(); }
     const level_skin::Bone* begin() const noexcept { return data(); }
     const level_skin::Bone* end() const noexcept { return data() + size(); }
     const level_skin::Bone& operator[](std::size_t i) const noexcept { return data()[i]; }
     const level_skin::Bone& front() const noexcept { return *data(); }
-    const std::vector<level_skin::Bone>& vector() const noexcept {
-        static const std::vector<level_skin::Bone> none;
-        return bones_ ? *bones_ : none;
-    }
-    // The shared block, null when there are no bones.
-    const void* block() const noexcept { return bones_.get(); }
+    // Where the bones are, null when there are none: the same for the copies of a shared palette.
+    const void* block() const noexcept { return empty() ? nullptr : data(); }
     // This copy's own bones, to write.
     std::vector<level_skin::Bone>& own() {
-        if (!bones_)
-            bones_ = std::make_shared<std::vector<level_skin::Bone>>();
-        else if (bones_.use_count() > 1)
-            bones_ = std::make_shared<std::vector<level_skin::Bone>>(*bones_);
-        return *bones_;
+        if (shared_) {
+            own_ = *shared_;
+            shared_.reset();
+        }
+        return own_;
     }
     void push_back(const level_skin::Bone& bone) { own().push_back(bone); }
     void resize(std::size_t count) { own().resize(count); }
-    void clear() noexcept { bones_.reset(); }
+    void clear() noexcept {
+        own_.clear();
+        shared_.reset();
+    }
 
 private:
-    std::shared_ptr<std::vector<level_skin::Bone>> bones_;
+    std::vector<level_skin::Bone> own_;
+    std::shared_ptr<const std::vector<level_skin::Bone>> shared_;
 };
 
 // The palette blocks one walk over a stream has already found finite. A stream that holds the walk's draws
