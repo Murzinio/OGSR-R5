@@ -370,8 +370,9 @@ private:
         if (resident_ && memory_)
         {
             ResidentMeshes::Views views;
-            const auto result = memory_->get(mesh, mesh->vb.data(), mesh->vb.size() * 44ULL, mesh->ib.data(),
-                mesh->ib.size() * 2ULL, false, views, [&] { return level_shadow_model::validateMesh(*mesh); });
+            const auto result = memory_->get(level_resident::Kind::shadow, mesh, mesh->vb.data(),
+                mesh->vb.size() * 44ULL, mesh->ib.data(), mesh->ib.size() * 2ULL, false, views,
+                [&] { return level_shadow_model::validateMesh(*mesh); });
             if (result == ResidentMeshes::Result::invalid)
                 return E_INVALIDARG;
             if (result == ResidentMeshes::Result::resident)

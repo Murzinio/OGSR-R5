@@ -522,7 +522,7 @@ private:
         ResidentMeshes::Views views;
         // A mesh seen for the first time stays on the arena path for that frame.
         if (resident_ && memory_ &&
-            memory_->get(draw.geometry, mesh.vb.data(), vbBytes, mesh.ib.data(), ibBytes, true, views))
+            memory_->get(level_resident::Kind::rigid, draw.geometry, mesh.vb.data(), vbBytes, mesh.ib.data(), ibBytes, true, views))
         {
             vb = views.vb;
             ib = views.ib;

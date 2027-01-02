@@ -2039,12 +2039,16 @@ private:
         }
         Slot& slot = slots_[slotIndex];
         // Model meshes in graphics memory: the slot has retired. Buffers are filled on this list.
-        modelMemory_.begin(device, list, arena, slotIndex);
+        modelMemory_.begin(device, list, slotIndex);
         struct ModelMemoryScope
         {
             ResidentMeshes& memory;
             ~ModelMemoryScope() { memory.end(); }
         } const modelMemoryScope{modelMemory_};
+        modelMemory_.keep(level_resident::Kind::rigid, activeFixes_.rigidResident);
+        modelMemory_.keep(level_resident::Kind::skin, activeFixes_.skinResident);
+        modelMemory_.keep(level_resident::Kind::shadow, activeFixes_.shadowResident);
+        modelMemory_.keep(level_resident::Kind::grass, activeFixes_.grassResident);
         rigid_.setModelMemory(&modelMemory_, activeFixes_.rigidResident);
         gbufferRigid_.setModelMemory(&modelMemory_, activeFixes_.rigidResident);
         skin_.setModelMemory(&modelMemory_, activeFixes_.skinResident);

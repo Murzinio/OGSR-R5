@@ -940,7 +940,8 @@ private:
         const level_skin::Mesh& mesh = *draw.geometry;
         ResidentMeshes::Views views;
         if (resident_ && memory_ &&
-            memory_->get(draw.geometry, mesh.vb.data(), vbBytes, mesh.ib.data(), ibBytes, false, views))
+            memory_->get(level_resident::Kind::skin, draw.geometry, mesh.vb.data(), vbBytes, mesh.ib.data(), ibBytes,
+                false, views))
         {
             vbView.BufferLocation = views.vb;
             ibView.BufferLocation = views.ib;

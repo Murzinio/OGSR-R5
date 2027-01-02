@@ -285,6 +285,25 @@ inline level_mesh_check::Cache<Mesh, bool>& indexCache() {
     static level_mesh_check::Cache<Mesh, bool> cache;
     return cache;
 }
+
+// True when every index of a window that fits the mesh is below vertices. With remember the
+// answer is kept in `cache` (indexCache()); when the cache can't allocate, the window is scanned
+// instead, because an exception from here ends the game in the shadow collector.
+template <class Cache>
+inline bool windowBelow(Cache& cache, const std::shared_ptr<const Mesh>& mesh, std::uint32_t first,
+    std::uint32_t count, std::uint32_t vertices, bool remember) {
+    if (remember) {
+        try {
+            return cache.indicesBelow(mesh, first, count, vertices);
+        } catch (...) {
+        }
+    }
+    for (std::uint32_t i = 0; i < count; ++i) {
+        if (static_cast<std::uint32_t>(mesh->ib[static_cast<std::size_t>(first) + i]) >= vertices)
+            return false;
+    }
+    return true;
+}
 } // namespace detail
 
 // Fail-closed whole-mesh check: rehash plus a full payload rescan.

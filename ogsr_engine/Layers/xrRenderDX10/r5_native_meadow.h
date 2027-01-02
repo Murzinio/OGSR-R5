@@ -505,8 +505,9 @@ private:
     {
         ResidentMeshes::Views views;
         return resident_ && memory_ &&
-            memory_->get(mesh, mesh->vertices.data(), mesh->vertices.size() * sizeof(level_meadow::Vertex),
-                mesh->indices.data(), mesh->indices.size() * sizeof(std::uint16_t), false, views);
+            memory_->get(level_resident::Kind::grass, mesh, mesh->vertices.data(),
+                mesh->vertices.size() * sizeof(level_meadow::Vertex), mesh->indices.data(),
+                mesh->indices.size() * sizeof(std::uint16_t), false, views);
     }
 
     // Where a registered mesh is drawn from.

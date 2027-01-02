@@ -526,15 +526,8 @@ inline bool buildGeometryDraw(const Item& item, const Fmatrix& objectMatrix, con
     // Selected window (the indices of the detail level in use) against the immutable mesh. Every
     // sun map and lamp face that sees a caster asks again, so the answer is kept with the check
     // that the draw validation makes (level_mesh_check.h; Vulkan and the full check scan).
-    bool below = true;
-    if (r5_model_fixes::indexWindowCache())
-        below = level_shadow_model::detail::indexCache().indicesBelow(geometry, first, count, vertices);
-    else
-    {
-        for (uint32_t i = 0; below && i < count; ++i)
-            below = static_cast<uint32_t>(geometry->ib[static_cast<size_t>(first) + i]) < vertices;
-    }
-    if (!below)
+    if (!level_shadow_model::detail::windowBelow(level_shadow_model::detail::indexCache(), geometry, first, count,
+            vertices, r5_model_fixes::indexWindowCache()))
         return reject(vsn, psn, "index_window");
 
     std::vector<level_skin::Bone> palette;
