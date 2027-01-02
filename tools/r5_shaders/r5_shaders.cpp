@@ -343,7 +343,7 @@ void runAll(ID3D12Device* device)
         if (SUCCEEDED(hr))
             hr = pass->ensurePipWindPipelines(device);
         if (SUCCEEDED(hr))
-            pass->ensureForms(device, true); // a compile that fails here is recorded by the tool itself
+            pass->ensureOpaqueForm(device, true); // a compile that fails here is recorded by the tool itself
         return hr;
     });
     run("rigid", [&] {

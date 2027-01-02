@@ -227,50 +227,35 @@ TEST(PoseShare, PrimedBlocksAreKeptAndPlanningNeverFails)
     CHECK(primed.of(2) == nullptr);
 }
 
-TEST(SurfaceForms, OnlyTheFormsTheSwitchesNeed)
+TEST(SurfaceForms, BuiltOnceWhenFirstWanted)
 {
-    using namespace level_surface;
-    constexpr auto bit = [](unsigned form) { return 1u << (form - 1u); };
-    static_assert(wantedForms(false, false) == 0u);
-    static_assert(wantedForms(true, false) == bit(kOpaqueForm));
-    static_assert(wantedForms(false, true) == bit(kModeForm));
-    static_assert(wantedForms(true, true) == (bit(kModeForm) | bit(kOpaqueForm | kModeForm)));
-
-    Forms forms;
-    std::string built;
-    const auto build = [&](unsigned form) { built += std::to_string(form); return true; };
-    forms.ensure(wantedForms(false, false), build);
-    CHECK_EQ(built, std::string());
-    CHECK_EQ(forms.choose(kModeForm), 0u);
-    forms.ensure(wantedForms(true, false), build);
-    forms.ensure(wantedForms(true, false), build);
-    CHECK_EQ(built, std::string("1"));
-    CHECK_EQ(forms.choose(kOpaqueForm), kOpaqueForm);
-    forms.ensure(wantedForms(true, true), build); // switched on while the game runs
-    CHECK_EQ(built, std::string("123"));
+    level_surface::OpaqueForm form;
+    int calls = 0;
+    const auto build = [&] { ++calls; return true; };
+    form.ensure(false, build);
+    CHECK_EQ(calls, 0);
+    CHECK(!form.usable());
+    form.ensure(true, build); // switched on while the game runs
+    form.ensure(true, build);
+    CHECK_EQ(calls, 1);
+    CHECK(form.usable());
+    form.reset();
+    CHECK(!form.usable());
+    form.ensure(true, build);
+    CHECK_EQ(calls, 2);
 }
 
 TEST(SurfaceForms, AFailedFormLeavesTheOriginalAndIsNotTriedAgain)
 {
-    using namespace level_surface;
-    Forms forms;
+    level_surface::OpaqueForm form;
     int calls = 0;
-    const auto failing = [&](unsigned form) -> bool {
-        ++calls;
-        if (form == kOpaqueForm)
-            throw std::bad_alloc();
-        return form != kModeForm;
-    };
-    forms.ensure(7u, failing);
-    forms.ensure(7u, failing);
-    CHECK_EQ(calls, 3);
-    CHECK_EQ(forms.choose(kOpaqueForm), 0u);
-    CHECK_EQ(forms.choose(kModeForm), 0u);
-    CHECK_EQ(forms.choose(kOpaqueForm | kModeForm), kOpaqueForm | kModeForm);
-    CHECK_EQ(forms.choose(0u), 0u);
-    forms.reset();
-    CHECK_EQ(forms.choose(kOpaqueForm | kModeForm), 0u);
-    forms.ensure(7u, [](unsigned) { return true; });
-    CHECK_EQ(forms.choose(kModeForm), kModeForm);
+    const auto failing = [&] { ++calls; return false; };
+    form.ensure(true, failing);
+    form.ensure(true, failing);
+    CHECK_EQ(calls, 1);
+    CHECK(!form.usable());
+    form.reset();
+    form.ensure(true, []() -> bool { throw std::bad_alloc(); });
+    CHECK(!form.usable());
 }
 #endif

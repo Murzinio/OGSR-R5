@@ -1,8 +1,7 @@
 #pragma once
 
 // What the recorders do differently under the performance fixes of N9 brief I. Every fix is on unless
-// its name is off (Include/r5_fix_switches.h: draw_prepare, draw_delta, pose_share, opaque_ps,
-// mode_samples).
+// its name is off (Include/r5_fix_switches.h: draw_prepare, draw_delta, pose_share, opaque_ps).
 // Author: Claude Sonnet 5.6 (claude-sonnet-5-6).
 
 #include "../../Include/r5_fix_switches.h"

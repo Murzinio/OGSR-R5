@@ -60,7 +60,7 @@ public:
         const HRESULT hr = ensurePipelines(device, deferred);
         if (FAILED(hr))
             return hr;
-        ensureForms(device);
+        ensureOpaqueForm(device);
 
         ID3D12DescriptorHeap* srvHeap = nullptr;
         ID3D12DescriptorHeap* samplerHeap = nullptr;
@@ -433,12 +433,9 @@ public:
         const std::size_t layout = tree != nullptr ? 2u : (uvOffset == 24u ? 0u : 1u);
         // The shader clips exactly where the constants say Cutout (bindingKind or staticCutout).
         const bool alphaTest = staticCutout || binding->kind == level_surface::Kind::Cutout;
-        const bool modeSamples = deferred_ && fixOn(r5_fix_switches::Fix::mode_samples);
         // A form that could not be built leaves its draws on the original.
-        const unsigned form = forms_.choose(
-            (deferred_ && !alphaTest && fixOn(r5_fix_switches::Fix::opaque_ps) ? level_surface::kOpaqueForm : 0u) |
-            (modeSamples ? level_surface::kModeForm : 0u));
-        ID3D12PipelineState* pso = form != 0u ? formPsos_[form - 1u][layout].Get() : psos_[layout].Get();
+        const bool opaque = deferred_ && !alphaTest && opaqueForm_.usable() && fixOn(r5_fix_switches::Fix::opaque_ps);
+        ID3D12PipelineState* pso = opaque ? opaquePsos_[layout].Get() : psos_[layout].Get();
         ID3D12RootSignature* root = root_.Get();
         const auto windVariant = level_view::treeWindEnabled(view) && tree != nullptr ?
             tree->wind.variant : level_pip_wind::Variant::Still;
@@ -446,8 +443,7 @@ public:
         const bool branch = windVariant == level_pip_wind::Variant::Branch;
         if (movingTree)
         {
-            const std::size_t wind = branch ? 1 : 0;
-            pso = modeSamples && pipWindModePsos_[wind] ? pipWindModePsos_[wind].Get() : pipWindPsos_[wind].Get();
+            pso = pipWindPsos_[branch ? 1 : 0].Get();
             root = pipWindRoot_.Get();
             if (branch && pipWindTable.ptr == 0)
                 return R5_UNEXPECTED;
@@ -618,8 +614,6 @@ public:
         if (FAILED(hr))
             OutputDebugStringA(view.pip ? "R5PIPWIND pipeline setup failed\n" :
                 "R5MAINWIND pipeline setup failed\n");
-        else
-            ensureForms(device);
         return hr;
     }
 
@@ -630,7 +624,7 @@ public:
         psos_[1].Reset();
         psos_[2].Reset();
         psos_[3].Reset();
-        dropForms();
+        dropOpaqueForm();
         root_.Reset();
         pipWindPsos_[0].Reset();
         pipWindPsos_[1].Reset();
@@ -850,7 +844,6 @@ private:
             return hr;
 
         Microsoft::WRL::ComPtr<ID3D12PipelineState> psos[2];
-        Microsoft::WRL::ComPtr<ID3DBlob> shaders[2];
         const char* variants[] = { "LEVEL_SURFACE_PIP_WIND_TRUNK", "LEVEL_SURFACE_PIP_WIND_BRANCH" };
         for (std::size_t i = 0; i < 2; ++i)
         {
@@ -859,7 +852,7 @@ private:
                 { variants[i], "1" },
                 { nullptr, nullptr },
             };
-            Microsoft::WRL::ComPtr<ID3DBlob>& vs = shaders[i];
+            Microsoft::WRL::ComPtr<ID3DBlob> vs;
             hr = compileEntry(text.data(), text.size(), "VSTree", "vs_5_0", defines, vs, true);
             if (FAILED(hr))
                 return hr;
@@ -873,8 +866,6 @@ private:
         treeMotionError_ = createTreeMotionPipelines(device, variants);
         pipWindPsos_[0] = std::move(psos[0]);
         pipWindPsos_[1] = std::move(psos[1]);
-        pipWindVs_[0] = std::move(shaders[0]);
-        pipWindVs_[1] = std::move(shaders[1]);
         pipWindRoot_ = std::move(root);
         return S_OK;
     }
@@ -937,7 +928,7 @@ public:
         root_.Reset();
         for (auto& pso : psos_)
             pso.Reset();
-        dropForms();
+        dropOpaqueForm();
         pipWindRoot_.Reset();
         for (auto& pso : pipWindPsos_)
             pso.Reset();
@@ -948,36 +939,28 @@ public:
     }
 
 private:
-    // Builds the forms of the pixel shader that the switches ask for now (every: all of them) and that
-    // don't exist yet. A failure is not an error: the original pipelines stay in use.
-    void ensureForms(ID3D12Device* device, bool every = false) noexcept
+    // Builds the form of the pixel shader without an alpha test if the switch asks for it now (always:
+    // whatever the switch says) and it doesn't exist yet. A failure is not an error: the original
+    // pipelines stay in use.
+    void ensureOpaqueForm(ID3D12Device* device, bool always = false) noexcept
     {
         if (!initialized_ || !deferred_)
             return;
-        const bool modes = every || fixOn(r5_fix_switches::Fix::mode_samples);
-        const unsigned wanted = every ? (1u << level_surface::kForms) - 1u :
-            level_surface::wantedForms(fixOn(r5_fix_switches::Fix::opaque_ps), modes);
-        forms_.ensure(wanted, [&](unsigned form) { return buildForm(device, form); });
-        // The moving trees have the mode form only, once their own pipelines exist.
-        if (modes && pipWindRoot_ && psModes_ && !windModesTried_)
-        {
-            windModesTried_ = true;
-            buildWindModes(device);
-        }
+        opaqueForm_.ensure(always || fixOn(r5_fix_switches::Fix::opaque_ps),
+            [&] { return buildOpaqueForm(device); });
     }
 
-    // The G-buffer pipelines (uv24, uv28, tree) with one other form of the pixel shader.
-    bool buildForm(ID3D12Device* device, unsigned form)
+    // The G-buffer pipelines (uv24, uv28, tree) with the pixel shader without an alpha test.
+    bool buildOpaqueForm(ID3D12Device* device)
     {
         std::string text(level_gbuffer::source, sizeof(level_gbuffer::source) - 1);
         text.push_back('\n');
         text.append(level_surface::source, sizeof(level_surface::source) - 1);
-        D3D_SHADER_MACRO defines[4] = { { "LEVEL_SURFACE_DEFERRED", "1" } };
-        std::size_t count = 1;
-        if (form & level_surface::kOpaqueForm)
-            defines[count++] = { "LEVEL_SURFACE_OPAQUE", "1" };
-        if (form & level_surface::kModeForm)
-            defines[count++] = { "LEVEL_SURFACE_MODE_SAMPLES", "1" };
+        const D3D_SHADER_MACRO defines[] = {
+            { "LEVEL_SURFACE_DEFERRED", "1" },
+            { "LEVEL_SURFACE_OPAQUE", "1" },
+            { nullptr, nullptr },
+        };
         Microsoft::WRL::ComPtr<ID3DBlob> shader;
         if (FAILED(compileEntry(text.data(), text.size(), "PSMain", "ps_5_0", defines, shader)))
             return formFailed();
@@ -991,27 +974,8 @@ private:
                 return formFailed();
         }
         for (std::size_t i = 0; i < 3; ++i)
-            formPsos_[form - 1u][i] = std::move(psos[i]);
-        if (form == level_surface::kModeForm)
-            psModes_ = std::move(shader);
+            opaquePsos_[i] = std::move(psos[i]);
         return true;
-    }
-
-    void buildWindModes(ID3D12Device* device) noexcept
-    {
-        Microsoft::WRL::ComPtr<ID3D12PipelineState> psos[2];
-        for (std::size_t i = 0; i < 2; ++i)
-        {
-            D3D12_GRAPHICS_PIPELINE_STATE_DESC desc{};
-            fillPipelineDesc(desc, pipWindRoot_.Get(), pipWindVs_[i].Get(), psModes_.Get(), 24u, true, false, true);
-            if (FAILED(r5_shader::graphicsPipeline(device, &desc, IID_PPV_ARGS(&psos[i]))) || !psos[i])
-            {
-                formFailed();
-                return;
-            }
-        }
-        pipWindModePsos_[0] = std::move(psos[0]);
-        pipWindModePsos_[1] = std::move(psos[1]);
     }
 
     static bool formFailed() noexcept
@@ -1020,18 +984,11 @@ private:
         return false;
     }
 
-    void dropForms() noexcept
+    void dropOpaqueForm() noexcept
     {
-        for (auto& layouts : formPsos_)
-            for (auto& pso : layouts)
-                pso.Reset();
-        for (auto& pso : pipWindModePsos_)
+        for (auto& pso : opaquePsos_)
             pso.Reset();
-        for (auto& shader : pipWindVs_)
-            shader.Reset();
-        psModes_.Reset();
-        forms_.reset();
-        windModesTried_ = false;
+        opaqueForm_.reset();
     }
 
     // Compiles and creates the surface pipelines for the active render profile on first use.
@@ -1515,11 +1472,10 @@ private:
 
     Microsoft::WRL::ComPtr<ID3D12RootSignature> root_;
     Microsoft::WRL::ComPtr<ID3D12PipelineState> psos_[4];
-    // Deferred only: uv24, uv28 and tree with each other form of the pixel shader; formPsos_[form - 1].
-    Microsoft::WRL::ComPtr<ID3D12PipelineState> formPsos_[level_surface::kForms][3];
+    // Deferred only: uv24, uv28 and tree with the pixel shader without an alpha test.
+    Microsoft::WRL::ComPtr<ID3D12PipelineState> opaquePsos_[3];
     Microsoft::WRL::ComPtr<ID3D12RootSignature> pipWindRoot_;
     Microsoft::WRL::ComPtr<ID3D12PipelineState> pipWindPsos_[2];
-    Microsoft::WRL::ComPtr<ID3D12PipelineState> pipWindModePsos_[2];
     // See createTreeMotionPipelines() and setTreeMotion().
     Microsoft::WRL::ComPtr<ID3D12RootSignature> motionRoot_;
     Microsoft::WRL::ComPtr<ID3D12PipelineState> motionPsos_[2];
@@ -1530,8 +1486,6 @@ private:
     Microsoft::WRL::ComPtr<ID3DBlob> vsTree_;
     Microsoft::WRL::ComPtr<ID3DBlob> vsSky_;
     Microsoft::WRL::ComPtr<ID3DBlob> ps_;
-    Microsoft::WRL::ComPtr<ID3DBlob> psModes_; // of the mode form, for the moving trees
-    Microsoft::WRL::ComPtr<ID3DBlob> pipWindVs_[2];
     Microsoft::WRL::ComPtr<ID3DBlob> psSky_;
     DrawState state_;                   // of the current run of draws
     std::vector<KeptImage> keptImages_; // by image id
@@ -1541,8 +1495,7 @@ private:
     std::uint64_t lastPipCutoutTraceFrame_ = UINT64_MAX;
     bool deferred_ = false;
     bool initialized_ = false;
-    level_surface::Forms forms_;
-    bool windModesTried_ = false;
+    level_surface::OpaqueForm opaqueForm_;
 };
 
 } // namespace r5::native

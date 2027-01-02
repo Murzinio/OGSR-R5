@@ -22,7 +22,6 @@
     X(draw_delta) \
     X(pose_share) \
     X(opaque_ps) \
-    X(mode_samples) \
     X(mesh_reuse) \
     X(list_checks) \
     X(mesh_gpu) \
