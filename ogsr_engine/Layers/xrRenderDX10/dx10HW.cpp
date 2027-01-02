@@ -351,6 +351,13 @@ void CHW::CreateDevice(HWND m_hWnd)
             DestroyD3D();
             return;
         }
+        // N9 T1: a render thread for everything below present(), off unless a diagnostic run asks.
+        r5_render::Mode renderThread = r5_render::Mode::off;
+        const std::string asked = r5_diag_gate::after(r5_render::kSwitch);
+        if (!asked.empty() && !r5_render::parseMode(asked, renderThread))
+            FATAL("R5: -r5_render_thread= takes off, sync or on");
+        if (renderThread == r5_render::Mode::on)
+            FATAL("R5: -r5_render_thread=on (overlapping frames) is not available yet; use sync or off");
         const HRESULT nativeHr = r5::createNativeOnly(m_pAdapter, createDeviceFlags);
         if (FAILED(nativeHr))
         {
@@ -361,6 +368,15 @@ void CHW::CreateDevice(HWND m_hWnd)
         }
         noLegacy = true;
         nativeOnly = true;
+        // The new thread reports faults and is named as the main thread is; float settings are copied
+        // with every job.
+        if (!r5::startRenderThread(renderThread, [terminate = std::get_terminate()] {
+                std::set_terminate(terminate);
+                set_current_thread_name("R5 render");
+            }))
+            FATAL("R5: the render thread could not be started");
+        if (renderThread == r5_render::Mode::sync)
+            Msg("R5THREAD mode=sync");
         r5_timing::setVideoMemory([](unsigned long long& used, unsigned long long& budget) {
             IDXGIAdapter3* adapter = nullptr;
             if (!HW.m_pAdapter || FAILED(HW.m_pAdapter->QueryInterface(&adapter)))
@@ -598,6 +614,8 @@ void CHW::DestroyDevice()
 
     if (usingNative())
     {
+        // N9 T1: the render thread ends before the drain; the rest runs here.
+        r5::stopRenderThread();
         // A failed drain is named and teardown goes on: destroy() decides what
         // may be released.
         // A failed hybrid drain is fatal because only native-only teardown can retain in-flight resources.

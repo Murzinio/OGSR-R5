@@ -70,6 +70,11 @@ struct State
 {
     bool idleFailed = false; // the last drain did not reach an idle queue
     r5_idle::Owner owner; // who may use the device outside present()
+    // -r5_render_thread=sync: everything below present() runs on it (N9 T1). It keeps its own state, so
+    // the end of the program doesn't wait for it.
+    r5_render::Thread renderThread;
+    r5_render::Mode renderMode = r5_render::Mode::off;
+    unsigned long long renderJobs = 0; // of the stopped thread
     ComPtr<ID3D12Device> device12;
     ComPtr<ID3D12CommandQueue> directQueue;
     ComPtr<ID3D11Device> device11;
@@ -890,16 +895,45 @@ HRESULT createNativeCoreProbe(IDXGIAdapter* adapter, unsigned flags)
 }
 
 // N9 T0: every entry that reads or changes the recorder, its resources or the queue from outside
-// present() calls this first. One thread today, so it only counts; a render thread joins here.
+// present() calls this first. N9 T1: with the render thread it is the join. It still counts busy when
+// the job can't be waited for: a call from the job itself, or from a message handler inside Present.
 void deviceIdle(r5_idle::Reason reason) noexcept
 {
+    g.renderThread.wait();
     if (!g.owner.idle(reason))
         assert(!"r5 device used while a present is running");
 }
 
 std::string deviceIdleReport()
 {
-    return g.owner.report();
+    const bool sync = g.renderMode == r5_render::Mode::sync;
+    return g.owner.report() + (sync ? " thread=sync" : " thread=off") +
+        " jobs=" + std::to_string(g.renderJobs + g.renderThread.jobs());
+}
+
+bool startRenderThread(r5_render::Mode mode, std::function<void()> onStart)
+{
+    g.renderMode = r5_render::Mode::off;
+    g.owner.recordHere();
+    if (mode != r5_render::Mode::sync)
+        return mode == r5_render::Mode::off;
+    if (!g.renderThread.start([onStart = std::move(onStart)] {
+            if (onStart)
+                onStart();
+            g.owner.recordHere(); // from here on presents belong to this thread
+        }))
+        return false;
+    g.renderMode = mode;
+    return true;
+}
+
+void stopRenderThread() noexcept
+{
+    if (!g.renderThread.started())
+        return;
+    g.renderJobs += g.renderThread.jobs();
+    g.renderThread.stop();
+    g.owner.recordHere();
 }
 
 unsigned long long nativeRetired()
@@ -2181,6 +2215,8 @@ static HRESULT presentFrame(IDXGISwapChain3* swapchain, FramePacket& packet, Fra
     // present behind the RENDER_TARGET->PRESENT transition on this queue.
     {
         r5_audit::PresentScope presenting;
+        // DXGI may send the window a message from here and wait for the main thread to handle it.
+        const r5_render::Thread::Dxgi sending(g.renderThread);
         r5_timing::Span span("swapchain", nullptr, r5_timing::Kind::Phase);
         presentStep = "swapchain->Present", hr = swapchain->Present(syncInterval, presentFlags);
         // For the frame CSV, before the span and any lock.
@@ -2212,31 +2248,34 @@ FrameResult present(IDXGISwapChain3* swapchain, FramePacket&& handedOver)
 {
     FramePacket packet = std::move(handedOver);
     FrameResult result;
-    const r5_idle::Owner::Present running(g.owner);
-    result.frame = packet.frame;
-    result.timeGlobal = packet.timeGlobal;
-    result.levelReady = packet.levelReady;
-    result.precache = packet.precache;
-    {
-        // The timers of everything below name the packet's frame.
-        const r5_timing::FrameScope timed(packet.frame);
-        // Whatever reads a fix switch below answers for the frame being presented.
-        const r5_fix_switches::ViewScope fixes(packet.fixOff);
-        // The recorder takes the packet over before anything can fail: it is never dropped.
-        if (packet.textureTimeMs)
-            g.levelTextures.time(*packet.textureTimeMs);
-        g.levelLive.adopt(packet);
-        result.hr = presentFrame(swapchain, packet, result);
-    }
-    result.step = presentStep;
-    result.recorderFailed = g.levelLive.brokenHr();
-    if (LevelLivePresent live{}; g.levelLive.takePresent(live))
-        result.live = live;
-    result.arenaPeakBytes = g.arenaPeakBytes;
-    result.arenaLastBytes = g.arenaLastBytes;
-    result.arenaPeakPages = g.arenaPeakPages;
-    result.ui = std::move(packet.ui);
-    result.uiLoading = packet.uiLoading;
+    // Everything that records and presents: on the render thread if there is one, which this waits for.
+    g.renderThread.run([&] {
+        const r5_idle::Owner::Present running(g.owner);
+        result.frame = packet.frame;
+        result.timeGlobal = packet.timeGlobal;
+        result.levelReady = packet.levelReady;
+        result.precache = packet.precache;
+        {
+            // The timers of everything below name the packet's frame.
+            const r5_timing::FrameScope timed(packet.frame);
+            // Whatever reads a fix switch below answers for the frame being presented.
+            const r5_fix_switches::ViewScope fixes(packet.fixOff);
+            // The recorder takes the packet over before anything can fail: it is never dropped.
+            if (packet.textureTimeMs)
+                g.levelTextures.time(*packet.textureTimeMs);
+            g.levelLive.adopt(packet);
+            result.hr = presentFrame(swapchain, packet, result);
+        }
+        result.step = presentStep;
+        result.recorderFailed = g.levelLive.brokenHr();
+        if (LevelLivePresent live{}; g.levelLive.takePresent(live))
+            result.live = live;
+        result.arenaPeakBytes = g.arenaPeakBytes;
+        result.arenaLastBytes = g.arenaLastBytes;
+        result.arenaPeakPages = g.arenaPeakPages;
+        result.ui = std::move(packet.ui);
+        result.uiLoading = packet.uiLoading;
+    });
 
     // The main thread's copy of the results, and the emptied queue's storage for the next packet.
     g.intake.packet.views.recycle(packet.views);
@@ -2484,6 +2523,7 @@ static void checkTeardown(TeardownStatus& out, void (*report)(UINT, UINT, const 
 
 void destroy(TeardownStatus* out, void (*report)(UINT, UINT, const char*))
 {
+    stopRenderThread();
     deviceIdle(r5_idle::Reason::shutdown);
     if (out)
     {

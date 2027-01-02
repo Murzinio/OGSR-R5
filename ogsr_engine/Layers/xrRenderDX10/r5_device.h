@@ -21,6 +21,7 @@
 #include "../../Include/level_dynamic_wallmark.h"
 #include "../../Include/level_world_ui.h"
 #include "../../Include/r5_frame_packet.h"
+#include "../../Include/r5_render_thread.h"
 
 namespace r5
 {
@@ -253,8 +254,14 @@ bool gpuMayBeBusy() noexcept;
 // Queries the DX12 device removal result while the bridge still owns the device.
 HRESULT deviceRemovedReason() noexcept;
 // The calls that needed the recorder idle, by reason, and how many came during a present (N9 T0,
-// Include/r5_device_idle.h). One row for the frame log.
+// Include/r5_device_idle.h), then the render thread's mode and job count. One row for the frame log.
 std::string deviceIdleReport();
+// N9 T1 (Include/r5_render_thread.h): one thread for everything below present(), or none. Called once
+// after createNativeOnly, on the main thread. `onStart` runs first on the new thread. Off starts
+// nothing and only notes that the caller records. False: no thread could be made.
+bool startRenderThread(r5_render::Mode mode, std::function<void()> onStart = {});
+// Before shutdown: waits for the running job and ends the thread. destroy() does it too.
+void stopRenderThread() noexcept;
 #if defined(OGSR_PRIVATE_FAULT)
 // Exposes the private fault tag that has fired, if any, for the caller's exit receipt.
 const char* faultFired() noexcept; // the injected fault's name once it fired
