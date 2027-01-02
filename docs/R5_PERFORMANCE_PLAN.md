@@ -25,6 +25,8 @@ By the owner:
 13. The work goes in rounds: profile, fix, profile again. Not everything has to be estimated ahead. See [Rounds](#rounds).
 14. First parity with R4 (2 January 2027), by removing our own waste. Going beyond it comes after that, with what only DX12 offers: cheap prepared draws, recording on several threads, a render thread, later perhaps compute work on a second queue and draw lists built by the GPU.
 15. Tests are as short as the answer allows (2 January 2027). See [Short tests](#short-tests).
+16. Temporal anti-aliasing works on the display picture, as in R4 (`temporal_direct`), and is on by default (2 January 2027). The owner saw the comparison of today, new and R4 first.
+17. R5 DX12 gets a render thread (2 January 2027), in steps and off by default until it is proven. The input delay is measured before it can become the default; how much is acceptable is decided then. Design in short: one thread records, submits and presents one finished frame at a time; every other device call waits for it first. Steps: the thread with an immediate join, then overlap, then three frames in flight as a setting.
 
 ## Goal
 

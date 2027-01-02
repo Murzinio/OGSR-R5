@@ -62,7 +62,7 @@ Measured on the Release builds `e8b647aa7` and `1ed7a5247` in the same way, this
 | **Fewer reads in temporal anti-aliasing** (`temporal_fetch`) | Depth and history were read texel by texel, and a mask was written that nobody reads | Gathers and one filtered sample | 0.02 / 0.03 | – | no | no |
 | **Temporal anti-aliasing on the display picture, as in R4** (`temporal_direct`, **off**) | After anti-aliasing the picture was turned back into linear light and tonemapped again | The finished picture is used directly | 1.05 / 0.81 | – / 0.6 | no: works like this | no |
 
-`temporal_direct` changes bright pixels slightly, on average 0.1 of 255 steps in two test places. Against R4's own shaders it is the closer one. The owner decides whether it is switched on.
+`temporal_direct` changes bright pixels slightly, on average 0.1 of 255 steps in two test places. Against R4's own shaders it is the closer one. The owner decided on 2 January 2027 to switch it on; branch `n9-temporal-on` does that.
 
 **Result, one short pair of runs per preset** (average fps):
 
@@ -113,7 +113,9 @@ The slowest 1 % of the fight: 51 fps at Default, 57 at Extreme. The merged commi
 
 | Task | What it is for | State |
 |---|---|---|
-| Clean handover from preparing to drawing, branch `n9-prepare` | Needed before a render thread; still one thread. The render thread itself is the owner's decision | Started |
+| Clean handover from preparing to drawing, branch `n9-prepare` | Needed before a render thread; still one thread | In the round 4 build |
+| The same checks, cheaper, branch `n9-cheap-checks` | The test for valid numbers was a function call per number, and model shadow draws were checked twice. Measured on the branch: 3.1 ± 0.6 ms of the moving fight | In the round 4 build |
+| Render thread, first step, branch `n9-render-thread` | Approved by the owner on 2 January 2027, off by default until it is proven | Started |
 
 ### Tried and not merged
 

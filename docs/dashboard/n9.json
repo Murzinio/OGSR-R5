@@ -1,10 +1,10 @@
 {
   "byline": "Written by Claude Opus 5.6 (claude-opus-5-6), Tech Lead",
-  "updated": "2027-01-02 08:42",
+  "updated": "2027-01-02 11:06",
   "title": "R5 DX12 N9: performance",
   "plan": "https://github.com/Murzinio/OGSR-R5/blob/main/docs/R5_PERFORMANCE_PLAN.md",
-  "now": "Round 3 is on main: the fight gained about 10 fps. Round 4 prepares the handover that a render thread needs, and a profile by function shows where DX12 is slower than R4 in the fight.",
-  "owner": "Switch on the new temporal anti-aliasing? It saves 0.8 to 1.05 ms per frame standing and changes bright pixels by a tenth of a step on average.",
+  "now": "Round 4 is being checked in the game: about 3 ms less in the fight. Approved by the owner: the anti-aliasing as in R4 is switched on, and the render thread is built in steps.",
+  "owner": "",
   "goal": "R5 DX12 within 10 % of R4 on Cordon, with the same picture, and without the 35 to 45 ms stutter.",
   "results": {
     "note": "2 January 2027. One short run per renderer and preset: 20 s standing, 79 s walking, 90 s fight. A starting point, not a verdict. R4 was measured again together with \"DX12 now\", because one fix is shared with it.",
@@ -395,9 +395,27 @@
         },
         {
           "name": "Round 4: clean handover from preparing to drawing, still one thread",
+          "state": "done",
+          "who": "Claude Sonnet 5.6 high",
+          "note": "Reviewed and corrected, in the round 4 build."
+        },
+        {
+          "name": "Round 4: profile by function, DX12 and R4 in the fight",
+          "state": "done",
+          "who": "Claude Sonnet 5.6 low",
+          "note": "A test for valid numbers was the largest single cost."
+        },
+        {
+          "name": "Round 4: the same checks, cheaper",
           "state": "running",
           "who": "Claude Sonnet 5.6 high",
-          "note": "Needed before a render thread."
+          "note": "Reviewed. Saves 3.1 ms in the fight at Default. Check in the merged build is running."
+        },
+        {
+          "name": "Anti-aliasing on the display picture, as in R4, on by default",
+          "state": "running",
+          "who": "Claude Sonnet 5.6 high",
+          "note": "Approved by the owner. Saves 0.8 to 1.05 ms standing."
         }
       ]
     },
@@ -416,6 +434,23 @@
           "state": "done",
           "who": "Claude Opus 5.6 high",
           "note": "Graphics card first, then the render thread. Known fixes reach the goal at Extreme, not yet at Default."
+        },
+        {
+          "name": "Render thread, step 1: drawing on a second thread, still waiting for it",
+          "state": "running",
+          "who": "Claude Sonnet 5.6 high",
+          "note": "Approved by the owner. Off by default until it is proven."
+        },
+        {
+          "name": "Render thread, step 2: prepare the next frame while the last one is drawn",
+          "state": "waiting",
+          "who": "Claude Sonnet 5.6 high"
+        },
+        {
+          "name": "Render thread, step 3: three frames in flight as a setting, input delay measured",
+          "state": "waiting",
+          "who": "Claude Sonnet 5.6 high",
+          "note": "The owner decides how much delay is acceptable."
         },
         {
           "name": "Keep the scene between frames, prepare and record on several threads",
@@ -557,6 +592,10 @@
     {
       "date": "2027-01-02",
       "text": "Round 3 merged to main. Fight, average fps R4 / DX12: Default 200 / 84, Extreme 150 / 85. An old fault with marks on bodies is fixed. Round 4 started."
+    },
+    {
+      "date": "2027-01-02",
+      "text": "Owner: the anti-aliasing as in R4 is switched on, and R5 DX12 gets a render thread in steps."
     }
   ]
 }
