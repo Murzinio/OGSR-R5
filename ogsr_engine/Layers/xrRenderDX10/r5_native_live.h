@@ -50,6 +50,7 @@
 #include "../../Include/level_exposure.h"
 #include "../../Include/level_exposure_shader.h"
 #include "../../Include/level_post_store.h"
+#include "../../Include/level_temporal_direct.h"
 #include "../../Include/level_frame.h"
 #include "../../Include/level_grade.h"
 #include "../../Include/level_grade_shader.h"
@@ -1539,6 +1540,9 @@ private:
         Microsoft::WRL::ComPtr<ID3D12Resource> displayStore;
         // Set while displayStore holds this frame's display image of the resolved hub.
         std::optional<level_post_store::Look> storedHub;
+        // temporal_direct (level_temporal_direct.h): this frame's history, left readable as the stored
+        // display image while the colour hub keeps nothing of the frame. Else null.
+        ID3D12Resource* directHistory = nullptr;
         Microsoft::WRL::ComPtr<ID3D12Resource> shaftsTerm;
         bool shaftsTermActive = false;
         bool shaftsManowar = false; // the term is ss_manowar's two images
@@ -2155,6 +2159,7 @@ private:
         main.postDofSkip = legacyN7Mode() ? "legacy_n7" : "not_recorded";
         main.postSceneCaptured = false;
         main.hubFromScene = false;
+        main.directHistory = nullptr;
         main.postFinalIndex = -1;
         main.gradeBloomSkip = "grade_disabled";
         main.gradeLensLayersSkip = "grade_disabled";
@@ -2377,6 +2382,7 @@ private:
             hr = timed(r5_gpu::Pass::post_grade, [&] { return recordGrade(device, list, slot, slotIndex); });
         if (FAILED(hr))
             return hr;
+        endTemporalDirect(list, slot.targets[0]);
         failedCall_ = "recordPostPp",
             hr = timed(r5_gpu::Pass::post_grade, [&] { return recordPostPp(device, list, slot, slotIndex); });
         if (FAILED(hr))
@@ -2990,11 +2996,79 @@ private:
             {grade.color[0], grade.color[1], grade.color[2]}};
     }
 
+    // temporal_direct: may the passes of this frame read the history itself in place of the linear
+    // colour hub? Asked when the temporal pass records, after the grade's values of the frame are set.
+    // Every pass that reads the hub after it is accounted for here; each also refuses a miss itself.
+    bool temporalDirectFrame(ID3D12Device* device, const Target& main, const level_view::View& view,
+        bool history)
+    {
+        if (!view.temporalDirect)
+            return false;
+        level_temporal_direct::Frame frame{};
+        frame.displayRoute = temporalDisplay_ && displayRoute();
+        frame.history = history;
+        frame.dump = !view.directory.empty();
+        frame.mainAces = main.gradeMainAces;
+        // A grade variant that can't be made falls back to the hub: make them all before relying on one.
+        if (postStore().grade && !storedGradeFailed_)
+        {
+            unsigned created = 0;
+            ensureStoredGrades(device, false, created);
+            frame.storedGrade = !storedGradeFailed_;
+        }
+        frame.depthOfField = !postDofSkipReason(view);
+        frame.blurChain = level_post_blur::chainNeeded(postRepairs(), blurReaders(view, main, false));
+        const bool manowar = view.deferred && view.postShafts.decision == level_post_shafts::Decision::manowar &&
+            !shaftsOmitted();
+        frame.manowarLinear = manowar && !(postStore().manowar && manowar_.hasStored());
+        if (!postBloomSkipReason(view))
+        {
+            const auto response = level_post_bloom::selectBuildResponse(bloomResponseMode(mainParityFor(view)),
+                main.gradeMainAces, postDofFixtureEnabled(), main.gradeExposureScale);
+            // The other response reads the blur chain, which blurChain covers.
+            frame.bloomLinear = response.mode == level_post_bloom::ResponseMode::mapBeforeBlur &&
+                (displayLook(view.postBloom.grade, response.exposureScale) !=
+                        displayLook(mainGradeFor(view, main), main.gradeExposureScale) ||
+                    !postBloom_.storedMapReady(device, false, false) ||
+                    !postBloom_.storedMapReady(device, true, false) ||
+                    (manowar && !postBloom_.storedMapReady(device, true, true)));
+        }
+        const char* const why = level_temporal_direct::blocker(frame);
+        if (why != directBlocker_ || !directLogs_)
+        {
+            directBlocker_ = why;
+            if (directLogs_ < 64)
+            {
+                ++directLogs_;
+                coverageRow("R5DIRECT frame=%u on=%d why=%s", view.frame, why ? 0 : 1, why ? why : "none");
+            }
+        }
+        return !why;
+    }
+
+    static ID3D12Resource* displayImage(const Target& main)
+    {
+        return main.directHistory ? main.directHistory : main.displayStore.Get();
+    }
+
+    // The history goes back to the render target state the next frame expects.
+    static void endTemporalDirect(ID3D12GraphicsCommandList* list, Target& main)
+    {
+        if (!main.directHistory)
+            return;
+        const auto barrier = transition(main.directHistory, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE,
+            D3D12_RESOURCE_STATE_RENDER_TARGET);
+        list->ResourceBarrier(1, &barrier);
+        main.directHistory = nullptr;
+    }
+
     // Draws the display image of the resolved hub once, for the passes that mapped it themselves.
     // Does nothing when no pass of this frame can read it.
     HRESULT recordDisplayHub(ID3D12Device* device, ID3D12GraphicsCommandList* list, Slot& slot, unsigned slotIndex)
     {
         Target& main = slot.targets[0];
+        if (main.directHistory)
+            return S_OK; // temporal_direct: the history is the stored image
         main.storedHub.reset();
         const level_view::View* view = findView(false);
         if (!view)
@@ -3310,9 +3384,17 @@ private:
             D3D12_RESOURCE_STATE_RENDER_TARGET,
             D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
         list->ResourceBarrier(afterCount, afterResolve);
+        const bool direct = temporalDirectFrame(device, main, *mainView, useHistory);
+        if (direct)
+        {
+            // The history holds what the passes below would make of the hub: its display image.
+            list->OMSetRenderTargets(0, nullptr, FALSE, nullptr); // it is still bound, and now readable
+            main.directHistory = histCur.color.Get();
+            main.storedHub = displayLook(mainGradeFor(*mainView, main), main.gradeExposureScale);
+        }
         // A warm-up resolve equals the current colour, so the copy changes
         // nothing there unless CAS is on.
-        if (useHistory || (mainView->cas > 0.f && !temporalDisplay_))
+        else if (useHistory || (mainView->cas > 0.f && !temporalDisplay_))
         {
             list->SetPipelineState(temporalPsoCopy_.Get());
             const D3D12_CPU_DESCRIPTOR_HANDLE colorRtv = offset(
@@ -3321,6 +3403,8 @@ private:
             list->OMSetRenderTargets(1, &colorRtv, FALSE, nullptr);
             list->DrawInstanced(3, 1, 0, 0);
         }
+        if (direct)
+            return S_OK; // readable until the grade: endTemporalDirect
         D3D12_RESOURCE_BARRIER restoreHist = transition(histCur.color.Get(),
             D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE,
             D3D12_RESOURCE_STATE_RENDER_TARGET);
@@ -4055,9 +4139,11 @@ private:
         // The mask reads the stored display image when it was made from these same grade values.
         const bool stored = postStore().manowar && manowar_.hasStored() && main.storedHub &&
             main.gradeMainAces && *main.storedHub == displayLook(grade, main.gradeExposureScale);
+        if (main.directHistory && !stored)
+            return R5_UNEXPECTED; // temporal_direct: the hub holds nothing of this frame
         ID3D12Resource* term = nullptr;
         HRESULT hr = manowar_.record(device, list, slotIndex, main.light, main.color.Get(),
-            {view.width, view.height}, inputs, look, term, stored ? main.displayStore.Get() : nullptr);
+            {view.width, view.height}, inputs, look, term, stored ? displayImage(main) : nullptr);
         if (FAILED(hr))
             return hr;
         list->OMSetRenderTargets(0, nullptr, FALSE, nullptr);
@@ -4193,6 +4279,8 @@ private:
             hr = postBlur_.skip(device, slotIndex, display);
             return FAILED(hr) ? hr : S_OK;
         }
+        if (main.directHistory)
+            return R5_UNEXPECTED; // temporal_direct: the hub holds nothing of this frame
         if (trace)
         {
             hr = copyPostBlurTrace(device, list,
@@ -4276,12 +4364,33 @@ private:
         return enabled;
     }
 
+    // Why the main view builds no bloom, or nullptr.
+    static const char* postBloomSkipReason(const level_view::View& view)
+    {
+        using level_post_bloom::SettingsSource;
+        const auto& settings = view.postBloom;
+        if (settings.source == SettingsSource::disabled)
+            return "disabled";
+        if (settings.source == SettingsSource::missingEnvironment)
+            return "missing_environment";
+        if (!level_post_bloom::valid(settings))
+            return "invalid_settings";
+        if (colorFormat() != BlurPass::kFormat)
+            return "non_fp16_main";
+        if (!level_post_blur::makePasses({view.width, view.height}, false))
+            return "blur2_extent";
+        if (!view.deferred)
+            return "no_gbuffer";
+        if (!view.emissive.active)
+            return "no_emissive_stream";
+        return nullptr;
+    }
+
     // Builds the bloom source with the exposure and grading controls selected for the main view.
     HRESULT recordPostBloomBuild(ID3D12Device* device, ID3D12GraphicsCommandList* list,
         Slot& slot, unsigned slotIndex)
     {
         using level_post_bloom::ResponseMode;
-        using level_post_bloom::SettingsSource;
         Target& main = slot.targets[0];
         const auto* view = findView(false);
         main.postBloomSkip = "no_main_view";
@@ -4291,22 +4400,7 @@ private:
 
         const auto& settings = view->postBloom;
         const level_post_bloom::Extent display{view->width, view->height};
-        const char* skip = nullptr;
-        if (settings.source == SettingsSource::disabled)
-            skip = "disabled";
-        else if (settings.source == SettingsSource::missingEnvironment)
-            skip = "missing_environment";
-        else if (!level_post_bloom::valid(settings))
-            skip = "invalid_settings";
-        else if (colorFormat() != BlurPass::kFormat)
-            skip = "non_fp16_main";
-        else if (!level_post_blur::makePasses(display, false))
-            skip = "blur2_extent";
-        else if (!view->deferred)
-            skip = "no_gbuffer";
-        else if (!view->emissive.active)
-            skip = "no_emissive_stream";
-        if (skip)
+        if (const char* skip = postBloomSkipReason(*view))
         {
             main.postBloomSkip = skip;
             return S_OK;
@@ -4324,8 +4418,10 @@ private:
             const bool stored = postStore().grade && main.storedHub &&
                 *main.storedHub == displayLook(settings.grade, response.exposureScale) &&
                 postBloom_.storedMapReady(device, main.shaftsTermActive, main.shaftsManowar);
+            if (main.directHistory && !stored)
+                return R5_UNEXPECTED; // temporal_direct: the hub holds nothing of this frame
             HRESULT hr = postBloom_.recordMap(device, list, slotIndex, display, settings.grade,
-                response.exposureScale, stored ? main.displayStore.Get() : main.color.Get(),
+                response.exposureScale, stored ? displayImage(main) : main.color.Get(),
                 main.shaftsTermActive ? main.shaftsTerm.Get() : nullptr,
                 main.shaftsManowar, stored);
             if (FAILED(hr))
@@ -4555,7 +4651,7 @@ private:
         const bool trace = postBlurTraceEnabled() && !view->directory.empty();
         if (!main.postDofSkip)
         {
-            if (!main.postDofDepthReady)
+            if (!main.postDofDepthReady || main.directHistory)
                 return R5_UNEXPECTED;
             const BlurPass::Output input{main.color.Get(), {view->width, view->height}, DofPass::kRt};
             const auto blur2 = postBlur_.output(slotIndex, BlurImage::blur2);
@@ -5834,6 +5930,8 @@ float2 PSMover(VSOutput input) : SV_Target0
         }
         if (FAILED(hr))
             return hr;
+        if (main.directHistory && !stored)
+            return R5_UNEXPECTED; // temporal_direct: the hub holds nothing of this frame
         if (lensFlare)
         {
             failedCall_ = "recordGrade: blue noise upload";
@@ -5890,7 +5988,7 @@ float2 PSMover(VSOutput input) : SV_Target0
         srv.Texture2D.MipLevels = 1;
         const UINT srvIndex = slotIndex * kGradeSrvCount;
         const auto srvStart = gradeSrvHeap_->GetCPUDescriptorHandleForHeapStart();
-        device->CreateShaderResourceView(stored ? main.displayStore.Get() : main.color.Get(), &srv,
+        device->CreateShaderResourceView(stored ? displayImage(main) : main.color.Get(), &srv,
             offset(srvStart, gradeSrvStride_, srvIndex));
 
         main.gradeBloomSkip = postTraceFor(*mainView) ? "v15_trace" :
@@ -11317,6 +11415,9 @@ float2 PSMover(VSOutput input) : SV_Target0
     UINT storeRtvStride_ = 0;
     // The optional parts of the post pass repairs: what exists, what failed, what was reported.
     bool storeReady_ = false, storedGradeFailed_ = false, exposureTwoDrawsReady_ = false;
+    // temporal_direct: the last logged reason and the number of R5DIRECT rows.
+    const char* directBlocker_ = nullptr;
+    unsigned directLogs_ = 0;
     bool shaftsReported_ = false, manowarReported_ = false, bloomReported_ = false;
     bool forwardSwapReported_ = false, grassMotionReported_ = false, treeMotionReported_ = false;
     Microsoft::WRL::ComPtr<ID3DBlob> temporalVs_;
