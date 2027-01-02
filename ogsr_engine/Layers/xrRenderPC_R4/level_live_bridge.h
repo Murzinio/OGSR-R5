@@ -458,6 +458,16 @@ inline void fatal(const char* token) {
     lose(token, level_recover::Cause::fatal);
 }
 
+// A view the backend does not get: Vulkan drops the view, DX12 ends the level's drawing. `broken`
+// names a latched DX12 failure.
+inline void refuseSubmit(bool pip, const char* broken) {
+    const char* token = pip ? "backend_rejected_pip" : "backend_rejected_main";
+    if (level_backend::vulkan())
+        fail(token);
+    else
+        fatal(broken ? broken : token);
+}
+
 // Content native cannot build into a view: only this view is lost and tried again later.
 inline void refuseView(const char* token) {
     lose(token, level_recover::Cause::content);
@@ -2938,7 +2948,19 @@ inline void commit(
     }
 
     // Built here and handed to the backend at submit without a copy (level_checked.h).
-    const auto building = std::make_shared<level_view::View>();
+    std::shared_ptr<level_view::View> building;
+    try {
+        building = std::make_shared<level_view::View>();
+    } catch (const std::bad_alloc&) {
+        s.draws.clear();
+        s.trees.clear();
+        s.staticMaterial.clear();
+        s.staticGloss.clear();
+        level_model_bridge::resetView();
+        level_equipment_bridge::cancel(pip);
+        refuseSubmit(pip, nullptr);
+        return;
+    }
     level_view::View& view = *building;
     view.pip = pip;
     view.frame = frame;
@@ -4165,10 +4187,7 @@ inline void commit(
                 view.frame, view.play, pip ? "pip" : "main",
                 guard && guard[0] ? guard : "none", ordinal,
                 static_cast<unsigned long>(hr));
-            if (level_backend::vulkan())
-                fail(pip ? "backend_rejected_pip" : "backend_rejected_main");
-            else
-                fatal(FAILED(hr) ? "backend_broken" : pip ? "backend_rejected_pip" : "backend_rejected_main");
+            refuseSubmit(pip, FAILED(hr) ? "backend_broken" : nullptr);
             return;
         }
         // N8 M1 1D: only an actually enqueued view arms its history for
