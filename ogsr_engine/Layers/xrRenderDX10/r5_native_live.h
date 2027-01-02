@@ -51,6 +51,7 @@
 #include "../../Include/level_exposure_shader.h"
 #include "../../Include/level_post_store.h"
 #include "../../Include/level_temporal_direct.h"
+#include "../../Include/level_temporal_tables.h"
 #include "../../Include/level_frame.h"
 #include "../../Include/level_grade.h"
 #include "../../Include/level_grade_shader.h"
@@ -2540,7 +2541,7 @@ private:
 
     static constexpr uint32_t kHistoryColorRtvs =
         level_targets::kViews * level_targets::kSlotsPerView;
-    static constexpr UINT kTemporalSrvsPerSlot = 9; // t8: the stored display image of the current scene
+    static constexpr UINT kTemporalSrvsPerSlot = level_temporal_tables::kSrvs;
 
     // Create (or rebind on size/generation change) one view's
     // three FP16 history targets and their RTV/SRV descriptors. Rebind
@@ -2750,8 +2751,8 @@ private:
 
         D3D12_DESCRIPTOR_HEAP_DESC heap{};
         heap.Type = D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;
-        // A separate table for each in-flight native frame slot.
-        heap.NumDescriptors = kNativeFrameSlots * kTemporalSrvsPerSlot;
+        // A table for each in-flight native frame slot, and one more each for the stored hub image.
+        heap.NumDescriptors = level_temporal_tables::size(kNativeFrameSlots);
         heap.Flags = D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE;
         hr = device->CreateDescriptorHeap(&heap, IID_PPV_ARGS(&temporalSrvHeap_));
         if (FAILED(hr))
@@ -3110,9 +3111,11 @@ private:
         srv.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
         srv.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
         srv.Texture2D.MipLevels = 1;
+        // Not the resolve's table: its draws are in the same command list and run after this write.
+        const UINT hubTable =
+            level_temporal_tables::first(level_temporal_tables::Pass::hub, slotIndex, kNativeFrameSlots);
         device->CreateShaderResourceView(main.color.Get(), &srv,
-            offset(temporalSrvHeap_->GetCPUDescriptorHandleForHeapStart(), temporalSrvStride_,
-                slotIndex * kTemporalSrvsPerSlot));
+            offset(temporalSrvHeap_->GetCPUDescriptorHandleForHeapStart(), temporalSrvStride_, hubTable));
 
         const PassScope pass(list, r5_gpu::Pass::post_display);
         auto barrier = transition(main.color.Get(), D3D12_RESOURCE_STATE_RENDER_TARGET,
@@ -3123,7 +3126,7 @@ private:
         list->SetGraphicsRootSignature(temporalRoot_.Get());
         list->SetGraphicsRoot32BitConstants(0, 16, &constants, 0);
         D3D12_GPU_DESCRIPTOR_HANDLE table = temporalSrvHeap_->GetGPUDescriptorHandleForHeapStart();
-        table.ptr += static_cast<UINT64>(temporalSrvStride_) * slotIndex * kTemporalSrvsPerSlot;
+        table.ptr += static_cast<UINT64>(temporalSrvStride_) * hubTable;
         list->SetGraphicsRootDescriptorTable(1, table);
         drawDisplayStore(list, main, slotIndex, temporalPsoHub_.Get(), view->width, view->height);
         std::swap(barrier.Transition.StateBefore, barrier.Transition.StateAfter);
@@ -3215,9 +3218,11 @@ private:
         const bool fetch = temporalDisplay_ && !r5_fix_switches::off(r5_fix_switches::Fix::temporal_fetch) &&
             (storedTaps ? temporalPsoFetchStored_ : temporalPsoFetch_);
 
+        const UINT resolveSrvs =
+            level_temporal_tables::first(level_temporal_tables::Pass::resolve, slotIndex, kNativeFrameSlots);
         const D3D12_CPU_DESCRIPTOR_HANDLE srvBase = offset(
             temporalSrvHeap_->GetCPUDescriptorHandleForHeapStart(),
-            temporalSrvStride_, slotIndex * kTemporalSrvsPerSlot);
+            temporalSrvStride_, resolveSrvs);
         D3D12_SHADER_RESOURCE_VIEW_DESC srv{};
         srv.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
         srv.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
@@ -3333,8 +3338,7 @@ private:
         list->SetGraphicsRoot32BitConstants(0, temporalDisplay_ ? 16 : 8, &constants, 0);
         D3D12_GPU_DESCRIPTOR_HANDLE resolveTable =
             temporalSrvHeap_->GetGPUDescriptorHandleForHeapStart();
-        resolveTable.ptr += static_cast<UINT64>(temporalSrvStride_) *
-            slotIndex * kTemporalSrvsPerSlot;
+        resolveTable.ptr += static_cast<UINT64>(temporalSrvStride_) * resolveSrvs;
         list->SetGraphicsRootDescriptorTable(1, resolveTable);
         if (storedTaps)
         {
