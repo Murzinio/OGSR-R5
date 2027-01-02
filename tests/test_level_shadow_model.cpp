@@ -13,6 +13,7 @@
 #include <cstring>
 #include <limits>
 #include <memory>
+#include <new>
 #include <vector>
 
 // CPU-only tests for the portable dynamic shadow caster packet in
@@ -1193,3 +1194,24 @@ VK_TEST(LevelShadowModel, ValidateMeshSkinnedWeightsVulkan) {
     }
 }
 #endif
+
+// N9 W: the collector's window answer survives a cache that can't allocate.
+TEST(ShadowModel, WindowBelowScansWhenTheCacheCannotAllocate) {
+    struct Full {
+        int asked = 0;
+        bool indicesBelow(const std::shared_ptr<const level_shadow_model::Mesh>&, std::uint32_t, std::uint32_t,
+            std::uint32_t) {
+            ++asked;
+            throw std::bad_alloc();
+        }
+    } cache;
+    auto built = std::make_shared<level_shadow_model::Mesh>();
+    built->ib = {0, 1, 2, 2, 1, 7};
+    const std::shared_ptr<const level_shadow_model::Mesh> mesh = built;
+    CHECK(level_shadow_model::detail::windowBelow(cache, mesh, 0, 3, 3, true));
+    CHECK(!level_shadow_model::detail::windowBelow(cache, mesh, 3, 3, 3, true));
+    CHECK(level_shadow_model::detail::windowBelow(cache, mesh, 3, 3, 8, true));
+    CHECK_EQ(cache.asked, 3);
+    CHECK(!level_shadow_model::detail::windowBelow(cache, mesh, 3, 3, 7, false));
+    CHECK_EQ(cache.asked, 3);
+}

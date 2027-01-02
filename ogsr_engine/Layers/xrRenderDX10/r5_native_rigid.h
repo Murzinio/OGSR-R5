@@ -86,6 +86,7 @@
 #include "r5_native_arena.h"
 #include "r5_native_model_bind.h"
 #include "r5_native_pipeline.h"
+#include "r5_native_resident.h"
 
 #include "r5_native_fail.h"
 #include "../../Include/r5_shader.h"
@@ -135,6 +136,14 @@ public:
     RigidPass() = default;
     RigidPass(const RigidPass&) = delete;
     RigidPass& operator=(const RigidPass&) = delete;
+
+    // The frame's model mesh memory. resident: draw from graphics memory where the mesh has a
+    // buffer there; off, and for every mesh without one, the mesh goes into the arena per draw.
+    void setModelMemory(ResidentMeshes* memory, bool resident)
+    {
+        memory_ = memory;
+        resident_ = resident;
+    }
 
     static_assert(sizeof(level_rigid::Vertex) == kVertexBytes,
         "level_rigid::Vertex must be 24 bytes (position + normal)");
@@ -392,28 +401,13 @@ public:
                 static_cast<std::uint64_t>(vbCount) * kVertexBytes;
             const std::uint64_t ibBytes =
                 static_cast<std::uint64_t>(ibCount) * sizeof(std::uint16_t);
-            UploadSlice vertexUpload{};
-            hr = arena->upload(vbBytes, 16, vertexUpload);
-            if (FAILED(hr))
-                return hr;
-            std::memcpy(vertexUpload.cpu, mesh.vb.data(),
-                static_cast<std::size_t>(vbBytes));
-            UploadSlice indexUpload{};
-            hr = arena->upload(ibBytes, 16, indexUpload);
-            if (FAILED(hr))
-                return hr;
-            std::memcpy(indexUpload.cpu, mesh.ib.data(),
-                static_cast<std::size_t>(ibBytes));
-            list->SetGraphicsRootConstantBufferView(0, constantsUpload.gpu);
             D3D12_VERTEX_BUFFER_VIEW vbView{};
-            vbView.BufferLocation = vertexUpload.gpu;
-            vbView.SizeInBytes = static_cast<UINT>(vbBytes);
-            vbView.StrideInBytes = static_cast<UINT>(kVertexBytes);
-            list->IASetVertexBuffers(0, 1, &vbView);
             D3D12_INDEX_BUFFER_VIEW ibView{};
-            ibView.BufferLocation = indexUpload.gpu;
-            ibView.SizeInBytes = static_cast<UINT>(ibBytes);
-            ibView.Format = DXGI_FORMAT_R16_UINT;
+            hr = meshViews(arena, draw, vbBytes, ibBytes, vbView, ibView);
+            if (FAILED(hr))
+                return hr;
+            list->SetGraphicsRootConstantBufferView(0, constantsUpload.gpu);
+            list->IASetVertexBuffers(0, 1, &vbView);
             list->IASetIndexBuffer(&ibView);
             list->DrawIndexedInstanced(draw.count, 1, draw.first, 0, 0);
             ++cursor;
@@ -518,6 +512,47 @@ private:
         return FAILED(hr) ? hr : (velocityPso_ ? S_OK : E_FAIL);
     }
 
+    // Views of one draw's mesh: its buffer in graphics memory, or a copy in the arena.
+    HRESULT meshViews(FrameArena* arena, const level_rigid::Draw& draw, std::uint64_t vbBytes, std::uint64_t ibBytes,
+        D3D12_VERTEX_BUFFER_VIEW& vbView, D3D12_INDEX_BUFFER_VIEW& ibView)
+    {
+        const level_rigid::Mesh& mesh = *draw.geometry;
+        D3D12_GPU_VIRTUAL_ADDRESS vb = 0;
+        D3D12_GPU_VIRTUAL_ADDRESS ib = 0;
+        ResidentMeshes::Views views;
+        // A mesh seen for the first time stays on the arena path for that frame.
+        if (resident_ && memory_ &&
+            memory_->get(level_resident::Kind::rigid, draw.geometry, mesh.vb.data(), vbBytes, mesh.ib.data(), ibBytes, true, views))
+        {
+            vb = views.vb;
+            ib = views.ib;
+        }
+        else
+        {
+            UploadSlice vertexUpload{};
+            HRESULT hr = arena->upload(vbBytes, 16, vertexUpload);
+            if (FAILED(hr))
+                return hr;
+            std::memcpy(vertexUpload.cpu, mesh.vb.data(), static_cast<std::size_t>(vbBytes));
+            UploadSlice indexUpload{};
+            hr = arena->upload(ibBytes, 16, indexUpload);
+            if (FAILED(hr))
+                return hr;
+            std::memcpy(indexUpload.cpu, mesh.ib.data(), static_cast<std::size_t>(ibBytes));
+            vb = vertexUpload.gpu;
+            ib = indexUpload.gpu;
+            if (memory_)
+                memory_->noteUploaded(vbBytes + ibBytes);
+        }
+        vbView.BufferLocation = vb;
+        vbView.SizeInBytes = static_cast<UINT>(vbBytes);
+        vbView.StrideInBytes = static_cast<UINT>(kVertexBytes);
+        ibView.BufferLocation = ib;
+        ibView.SizeInBytes = static_cast<UINT>(ibBytes);
+        ibView.Format = DXGI_FORMAT_R16_UINT;
+        return S_OK;
+    }
+
     // Binds one resolved rigid draw and emits it at the next checked constant-buffer slot.
     HRESULT drawOnce(ID3D12GraphicsCommandList* list, FrameArena* arena,
         const float viewProjection[16], const level_rigid::Draw& draw,
@@ -615,18 +650,11 @@ private:
         }
         if (FAILED(hr))
             return hr;
-        UploadSlice vertexUpload{};
-        hr = arena->upload(vbBytes, 16, vertexUpload);
+        D3D12_VERTEX_BUFFER_VIEW vbView{};
+        D3D12_INDEX_BUFFER_VIEW ibView{};
+        hr = meshViews(arena, draw, vbBytes, ibBytes, vbView, ibView);
         if (FAILED(hr))
             return hr;
-        std::memcpy(vertexUpload.cpu, mesh.vb.data(),
-            static_cast<std::size_t>(vbBytes));
-        UploadSlice indexUpload{};
-        hr = arena->upload(ibBytes, 16, indexUpload);
-        if (FAILED(hr))
-            return hr;
-        std::memcpy(indexUpload.cpu, mesh.ib.data(),
-            static_cast<std::size_t>(ibBytes));
 
         if (binding != nullptr)
         {
@@ -639,15 +667,7 @@ private:
         {
             list->SetGraphicsRootConstantBufferView(0, constantsUpload.gpu);
         }
-        D3D12_VERTEX_BUFFER_VIEW vbView{};
-        vbView.BufferLocation = vertexUpload.gpu;
-        vbView.SizeInBytes = static_cast<UINT>(vbBytes);
-        vbView.StrideInBytes = static_cast<UINT>(kVertexBytes);
         list->IASetVertexBuffers(0, 1, &vbView);
-        D3D12_INDEX_BUFFER_VIEW ibView{};
-        ibView.BufferLocation = indexUpload.gpu;
-        ibView.SizeInBytes = static_cast<UINT>(ibBytes);
-        ibView.Format = DXGI_FORMAT_R16_UINT;
         list->IASetIndexBuffer(&ibView);
         list->DrawIndexedInstanced(count, 1, first, 0, 0);
 
@@ -896,6 +916,8 @@ private:
         appendLe32(bytes, bits);
     }
 
+    ResidentMeshes* memory_ = nullptr; // not owned; set for each frame
+    bool resident_ = false;
     Mode mode_ = Mode::Unset;
     std::unique_ptr<PipelineCache> cache_;
     Microsoft::WRL::ComPtr<ID3DBlob> vs_;

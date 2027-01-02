@@ -57,6 +57,10 @@
 // Author: Muse Spark (Meta, T3 Code).
 // Equipment integration by mai-code-2 (GitHub Copilot, T3 Code).
 //
+// With resident meshes on (setModelMemory) a draw finds its mesh by the
+// pointer of its shared mesh and reads it from graphics memory
+// (r5_native_resident.h); what follows is the path without that.
+//
 // Per issued draw (GPU issue order, dense 0-based cursor): the draw's
 // mesh VB/IB come from a bounded per-level cache keyed by the
 // producer's validated mesh id (draw.mesh, the FNV-1a of the whole
@@ -125,6 +129,7 @@
 #include "../../Include/level_skin_shader.h"
 #include "r5_native_arena.h"
 #include "r5_native_pipeline.h"
+#include "r5_native_resident.h"
 #include "r5_native_model_bind.h"
 #include "r5_native_shader.h"
 
@@ -198,6 +203,15 @@ public:
     SkinPass() = default;
     SkinPass(const SkinPass&) = delete;
     SkinPass& operator=(const SkinPass&) = delete;
+
+    // The frame's model mesh memory. resident: a mesh is found by the pointer of its shared mesh
+    // and drawn from graphics memory. Off, and without room there, it is found by comparing its
+    // whole content with the upload copies.
+    void setModelMemory(ResidentMeshes* memory, bool resident)
+    {
+        memory_ = memory;
+        resident_ = resident;
+    }
 
     static_assert(sizeof(level_skin::Vertex) == kVertexBytes,
         "level_skin::Vertex must be 48 bytes (position + normal + joints + weights)");
@@ -535,16 +549,13 @@ public:
                 draw.previousPalette.size() != boneCount ||
                 static_cast<std::uint64_t>(draw.first) + draw.count > ibCount)
                 return E_INVALIDARG;
-            ID3D12Resource* vertexResource = nullptr;
-            ID3D12Resource* indexResource = nullptr;
             const std::uint64_t vbBytes =
                 static_cast<std::uint64_t>(vbCount) * kVertexBytes;
             const std::uint64_t ibBytes =
                 static_cast<std::uint64_t>(ibCount) * sizeof(std::uint16_t);
-            hr = findOrUpload(device, draw.mesh, influences,
-                draw.geometry->vb.data(), vbBytes,
-                draw.geometry->ib.data(), ibBytes,
-                &vertexResource, &indexResource);
+            D3D12_VERTEX_BUFFER_VIEW vbView{};
+            D3D12_INDEX_BUFFER_VIEW ibView{};
+            hr = meshViews(device, draw, influences, vbBytes, ibBytes, vbView, ibView);
             if (FAILED(hr))
                 return hr;
             level_object_velocity::Constants constants{};
@@ -576,15 +587,7 @@ public:
                 return hr;
             list->SetGraphicsRootConstantBufferView(0, constantsUpload.gpu);
             list->SetGraphicsRootConstantBufferView(1, paletteUpload.gpu);
-            D3D12_VERTEX_BUFFER_VIEW vbView{};
-            vbView.BufferLocation = vertexResource->GetGPUVirtualAddress();
-            vbView.SizeInBytes = static_cast<UINT>(vbBytes);
-            vbView.StrideInBytes = static_cast<UINT>(kVertexBytes);
             list->IASetVertexBuffers(0, 1, &vbView);
-            D3D12_INDEX_BUFFER_VIEW ibView{};
-            ibView.BufferLocation = indexResource->GetGPUVirtualAddress();
-            ibView.SizeInBytes = static_cast<UINT>(ibBytes);
-            ibView.Format = DXGI_FORMAT_R16_UINT;
             list->IASetIndexBuffer(&ibView);
             list->DrawIndexedInstanced(draw.count, 1, draw.first, 0, 0);
             ++cursor;
@@ -929,6 +932,38 @@ private:
         std::vector<BYTE> bytes;
     };
 
+    // Views of one draw's mesh: its buffer in graphics memory, or the upload copy with the same
+    // content.
+    HRESULT meshViews(ID3D12Device* device, const level_skin::Draw& draw, std::uint32_t influences,
+        std::uint64_t vbBytes, std::uint64_t ibBytes, D3D12_VERTEX_BUFFER_VIEW& vbView, D3D12_INDEX_BUFFER_VIEW& ibView)
+    {
+        const level_skin::Mesh& mesh = *draw.geometry;
+        ResidentMeshes::Views views;
+        if (resident_ && memory_ &&
+            memory_->get(level_resident::Kind::skin, draw.geometry, mesh.vb.data(), vbBytes, mesh.ib.data(), ibBytes,
+                false, views))
+        {
+            vbView.BufferLocation = views.vb;
+            ibView.BufferLocation = views.ib;
+        }
+        else
+        {
+            ID3D12Resource* vertexResource = nullptr;
+            ID3D12Resource* indexResource = nullptr;
+            const HRESULT hr = findOrUpload(device, draw.mesh, influences, mesh.vb.data(), vbBytes, mesh.ib.data(),
+                ibBytes, &vertexResource, &indexResource);
+            if (FAILED(hr))
+                return hr;
+            vbView.BufferLocation = vertexResource->GetGPUVirtualAddress();
+            ibView.BufferLocation = indexResource->GetGPUVirtualAddress();
+        }
+        vbView.SizeInBytes = static_cast<UINT>(vbBytes);
+        vbView.StrideInBytes = static_cast<UINT>(kVertexBytes);
+        ibView.SizeInBytes = static_cast<UINT>(ibBytes);
+        ibView.Format = DXGI_FORMAT_R16_UINT;
+        return S_OK;
+    }
+
     // Reuses an uploaded mesh or allocates and stages its native buffers for this recording.
     HRESULT findOrUpload(ID3D12Device* device, std::uint64_t mesh,
         std::uint32_t influences, const void* vb, std::uint64_t vbBytes,
@@ -951,6 +986,8 @@ private:
                 continue;
             }
             const BYTE* stored = entry.bytes.data();
+            if (memory_)
+                memory_->noteCompared(vbBytes + ibBytes);
             if (std::memcmp(stored, vb, static_cast<std::size_t>(vbBytes)) != 0)
                 continue;
             if (std::memcmp(stored + static_cast<std::size_t>(vbBytes),
@@ -1014,6 +1051,8 @@ private:
             return E_OUTOFMEMORY;
         }
         cachedBytes_ += vbBytes + ibBytes;
+        if (memory_)
+            memory_->noteUploaded(vbBytes + ibBytes);
         *outVb = vbRaw;
         *outIb = ibRaw;
         return S_OK;
@@ -1102,11 +1141,9 @@ private:
             return E_INVALIDARG;
         }
 
-        ID3D12Resource* vertexResource = nullptr;
-        ID3D12Resource* indexResource = nullptr;
-        HRESULT hr = findOrUpload(device, draw.mesh, influences,
-            draw.geometry->vb.data(), vbBytes,
-            draw.geometry->ib.data(), ibBytes, &vertexResource, &indexResource);
+        D3D12_VERTEX_BUFFER_VIEW vbView{};
+        D3D12_INDEX_BUFFER_VIEW ibView{};
+        HRESULT hr = meshViews(device, draw, influences, vbBytes, ibBytes, vbView, ibView);
         if (FAILED(hr))
             return hr;
 
@@ -1182,15 +1219,7 @@ private:
             list->SetGraphicsRootConstantBufferView(0, constantsUpload.gpu);
             list->SetGraphicsRootConstantBufferView(1, paletteUpload.gpu);
         }
-        D3D12_VERTEX_BUFFER_VIEW vbView{};
-        vbView.BufferLocation = vertexResource->GetGPUVirtualAddress();
-        vbView.SizeInBytes = static_cast<UINT>(vbBytes);
-        vbView.StrideInBytes = static_cast<UINT>(kVertexBytes);
         list->IASetVertexBuffers(0, 1, &vbView);
-        D3D12_INDEX_BUFFER_VIEW ibView{};
-        ibView.BufferLocation = indexResource->GetGPUVirtualAddress();
-        ibView.SizeInBytes = static_cast<UINT>(ibBytes);
-        ibView.Format = DXGI_FORMAT_R16_UINT;
         list->IASetIndexBuffer(&ibView);
         list->DrawIndexedInstanced(count, 1, first, 0, 0);
 
@@ -1468,6 +1497,8 @@ private:
         appendLe32(bytes, bits);
     }
 
+    ResidentMeshes* memory_ = nullptr; // not owned; set for each frame
+    bool resident_ = false;
     Mode mode_ = Mode::Unset;
     std::vector<CachedMesh> meshCache_;
     std::uint64_t cachedBytes_ = 0;
