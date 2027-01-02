@@ -12,6 +12,7 @@
 #endif
 #include <d3d11.h>
 #include <d3dcompiler.h>
+#include <DirectXPackedVector.h>
 #include <wrl/client.h>
 
 #include <algorithm>
@@ -19,8 +20,10 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <limits>
 #include <random>
 #include <string>
+#include <utility>
 #include <vector>
 
 #pragma comment(lib, "d3d11.lib")
@@ -43,6 +46,7 @@ struct Scene
     std::vector<std::uint32_t> id = std::vector<std::uint32_t>(kPixels);
     std::vector<float> depth = std::vector<float>(kPixels);
     std::vector<float> motion = std::vector<float>(kPixels);
+    float jitter[2]{};
 };
 
 enum class Motion { still, wholePixels, anywhere };
@@ -77,6 +81,24 @@ Scene scene(Motion motion, unsigned seed)
             s.velocity[i * 2] = (unit(rng) - 0.5f) * 0.2f;
             s.velocity[i * 2 + 1] = (unit(rng) - 0.5f) * 0.2f;
         }
+    }
+    return s;
+}
+
+// A still scene where every pixel moves by the same part of a pixel, (dx, dy) to its place in the history,
+// under jitter, and the previous motion magnitude matches: the history keeps its full weight. A HUD or sky
+// pixel takes no jitter out, so its shift differs by the jitter.
+Scene shifted(float dx, float dy, unsigned seed)
+{
+    Scene s = scene(Motion::still, seed);
+    s.jitter[0] = 0.4f / float(kWidth);
+    s.jitter[1] = -0.3f / float(kHeight);
+    const float x = -2.f * dx / float(kWidth), y = 2.f * dy / float(kHeight);
+    for (UINT i = 0; i < kPixels; ++i)
+    {
+        s.velocity[i * 2] = x + s.jitter[0];
+        s.velocity[i * 2 + 1] = y + s.jitter[1];
+        s.motion[i] = std::sqrt(5.f * std::sqrt(x * x + y * y));
     }
     return s;
 }
@@ -199,7 +221,11 @@ struct Resolve
         constexpr UINT in = D3D11_BIND_SHADER_RESOURCE;
         constexpr UINT both = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET;
         const auto current = view(texture(DXGI_FORMAT_R32G32B32A32_FLOAT, in, s.current.data(), 16));
-        const auto history = view(texture(DXGI_FORMAT_R32G32B32A32_FLOAT, in, s.history.data(), 16));
+        // FP16, as the history target.
+        std::vector<DirectX::PackedVector::HALF> half(s.history.size());
+        for (std::size_t i = 0; i < half.size(); ++i)
+            half[i] = DirectX::PackedVector::XMConvertFloatToHalf(s.history[i]);
+        const auto history = view(texture(DXGI_FORMAT_R16G16B16A16_FLOAT, in, half.data(), 8));
         const auto velocity = view(texture(DXGI_FORMAT_R32G32_FLOAT, in, s.velocity.data(), 8));
         const auto id = view(texture(DXGI_FORMAT_R32_UINT, in, s.id.data(), 4));
         const auto depth = view(texture(DXGI_FORMAT_R32_FLOAT, in, s.depth.data(), 4));
@@ -216,7 +242,7 @@ struct Resolve
             std::uint32_t mainAces;
             float gradeExposure, gradeSaturation, gradeColor[3];
             std::uint32_t opaqueCurrent;
-        } const values{0.925f, historyValid, kWidth, kHeight, {0.f, 0.f}, 1u, 0.f, 1.f, 1u, 1.f, 1.2f,
+        } const values{0.925f, historyValid, kWidth, kHeight, {s.jitter[0], s.jitter[1]}, 1u, 0.f, 1.f, 1u, 1.f, 1.2f,
             {0.5f, 0.5f, 0.5f}, opaque};
         static_assert(sizeof(Constants) == 64);
         D3D11_BUFFER_DESC desc{sizeof(values), D3D11_USAGE_DEFAULT, D3D11_BIND_CONSTANT_BUFFER, 0, 0, 0};
@@ -267,7 +293,12 @@ struct Resolve
         Result result;
         result.colour = read(colour, 4);
         result.motion = read(magnitude, 1);
-        result.ok = result.colour.size() == kPixels * 4 && result.motion.size() == kPixels;
+        const auto finite = [](const std::vector<float>& values) {
+            return std::all_of(values.begin(), values.end(), [](float v) { return std::isfinite(v); });
+        };
+        // A result that isn't finite fails: a difference with NaN in it would pass every bound.
+        result.ok = result.colour.size() == kPixels * 4 && result.motion.size() == kPixels &&
+            finite(result.colour) && finite(result.motion);
         return result;
     }
 };
@@ -317,6 +348,52 @@ TEST(LevelTemporalFetchGpu, FewerReadsGiveTheSameResolve)
             // The same velocity was picked everywhere: the same depth offset.
             CHECK(codes(before.motion, after.motion, 1.f) <= 1e-6f);
         }
+}
+
+// Every pixel samples the history between its centres, over the borders too, with the history weight high.
+TEST(LevelTemporalFetchGpu, AShiftByPartOfAPixelGivesTheSameResolve)
+{
+    Resolve gpu;
+    if (!gpu.create())
+    {
+        CHECK(false);
+        return;
+    }
+    // One shift each way, so all four borders sample past the edge.
+    for (const auto& [dx, dy] : {std::pair{-0.3f, 0.29f}, std::pair{0.31f, -0.27f}})
+        for (const bool stored : {false, true})
+        {
+            const Scene s = shifted(dx, dy, 21u);
+            const Result before = gpu.run(s, false, stored, 1, 0);
+            const Result after = gpu.run(s, true, stored, 1, 0);
+            const Result without = gpu.run(s, false, stored, 0, 0);
+            CHECK(before.ok);
+            CHECK(after.ok);
+            CHECK(without.ok);
+            if (!before.ok || !after.ok || !without.ok)
+                return;
+            const float colour = codes(before.colour, after.colour, 255.f);
+            std::printf("    shift %.2f %.2f stored %d: %.4f codes\n", dx, dy, int(stored), colour);
+            CHECK(colour <= 1.f);
+            CHECK(codes(before.motion, after.motion, 1.f) <= 1e-6f);
+            // The history counts.
+            CHECK(codes(before.colour, without.colour, 255.f) > 20.f);
+        }
+}
+
+// A NaN that reaches the output fails the comparison's precondition.
+TEST(LevelTemporalFetchGpu, AResultWithNaNIsRejected)
+{
+    Resolve gpu;
+    if (!gpu.create())
+    {
+        CHECK(false);
+        return;
+    }
+    Scene s = scene(Motion::still, 11u);
+    s.current[3] = std::numeric_limits<float>::quiet_NaN(); // the alpha the resolve keeps
+    for (const bool less : {false, true})
+        CHECK(!gpu.run(s, less, false, 1, 0).ok);
 }
 
 // With a history the still picture is not the current image: the comparison above is not empty.
