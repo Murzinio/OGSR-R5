@@ -1,9 +1,9 @@
 {
   "byline": "Written by Claude Opus 5.6 (claude-opus-5-6), Tech Lead",
-  "updated": "2027-01-02 00:55",
+  "updated": "2027-01-02 01:10",
   "title": "R5 DX12 N9: performance",
   "plan": "https://github.com/Murzinio/OGSR-R5/blob/main/docs/R5_PERFORMANCE_PLAN.md",
-  "now": "Eleven branches with fixes are written and most are in review. The first profile, with times for every step and every graphics pass, is running in the game.",
+  "now": "First profile finished: the CPU limits DX12 when standing and in the fight. Repeated mesh checks take 27 of 64 ms per frame in the fight. The reviewed fixes are being corrected and merged into one branch.",
   "owner": "Nothing right now.",
   "goal": "R5 DX12 within 10 % of R4 on Cordon, with the same picture, and without the 35 to 45 ms stutter.",
   "results": {
@@ -167,7 +167,7 @@
           "name": "Review of the code",
           "state": "running",
           "who": "GPT-6.3 Astra",
-          "note": "A, B, C, I and L reviewed; corrections for I and L under way. H, J, K, M, O, U and W are in review."
+          "note": "All written fixes reviewed once; the two lamp shadow and lamp mask branches are in review."
         },
         {
           "name": "Preparation: post effects of DX12 compared with R4",
@@ -201,9 +201,9 @@
         },
         {
           "name": "First profile: CPU steps and GPU passes, Default and Extreme, R4 and DX12",
-          "state": "running",
+          "state": "done",
           "who": "Claude Sonnet 5.6 low",
-          "note": "Running in the game now."
+          "note": "R4 and DX12 compared step by step. Numbers in the plan."
         },
         {
           "name": "One Vulkan run as a baseline for shared code",
@@ -217,8 +217,9 @@
         },
         {
           "name": "G. First profile: where the time goes, which fix is next",
-          "state": "waiting",
-          "who": "Claude Opus 5.6"
+          "state": "done",
+          "who": "Claude Opus 5.6",
+          "note": "CPU first: mesh checks, then recording. On the graphics card: temporal anti-aliasing."
         }
       ]
     },
@@ -286,9 +287,9 @@
         },
         {
           "name": "O. Less GPU work for forward drawing, distortion, motion and lamp shadow maps (24, 25, 27, 28)",
-          "state": "running",
+          "state": "done",
           "who": "Claude Sonnet 5.6 high",
-          "note": "Being built on a separate branch."
+          "note": "Written and reviewed, 2,082 tests pass. Not measured yet."
         },
         {
           "name": "Q. Lamp masks: each pixel checks only nearby lamps (9)",
@@ -322,8 +323,9 @@
         },
         {
           "name": "All fixes in one build, switched off and on inside one start",
-          "state": "waiting",
-          "who": "Claude Sonnet 5.6"
+          "state": "running",
+          "who": "Claude Sonnet 5.6",
+          "note": "Merging has started with the graphics card work of the scene."
         }
       ]
     },
@@ -463,6 +465,10 @@
     {
       "date": "2027-01-02",
       "text": "First comparison finished. DX12 reaches 30 to 46 % of R4's fps standing and walking, 12 to 14 % in the fight."
+    },
+    {
+      "date": "2027-01-02",
+      "text": "First profile of R4 and DX12 finished. The CPU limits DX12 standing and in the fight."
     }
   ]
 }

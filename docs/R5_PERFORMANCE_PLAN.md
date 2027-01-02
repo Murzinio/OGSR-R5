@@ -62,7 +62,27 @@ Test PC, 2560x1440, V-sync off unless noted. These are starting points, not a pr
 | First comparison before any fix, 2 January 2027 (build `7a614f5c4`), average fps R4 / DX12 | Default: standing 250 / 75, walking 283 / 111, fight 177 / 21. Extreme: standing 172 / 73, walking 197 / 90, fight 148 / 21 | One short run each (20 s, 79 s, 90 s), so a starting point, not a verdict. The Extreme fight pair had 27 and 24 dropped weapons, not equal work. p95 and 1 % low are on the [tracker](https://murzinio.github.io/OGSR-R5/n9.html) |
 | Graphics memory after the first Extreme | about 1,281 MiB stays in use until restart | Measured |
 
-Missing: a CPU and GPU split for plain OGSR on the current build.
+### First profile, 2 January 2027
+
+Measured by Claude Sonnet 5.6 on build `7a614f5c4`, before any fix, equal-work settings at 2560x1440, one start per case. Other workers compiled at the same time, so CPU times are too high: read them as shares, not as speed. Conclusions by the Tech Lead.
+
+CPU, Default, mean ms per frame, R4 / DX12:
+
+| | Whole frame | Preparing and collecting (`render`) | Recording and presenting (`present`) | Game logic (`frame_move`) |
+|---|---|---|---|---|
+| Standing | 5.1 / 19.0 | 2.7 / 10.9 | 1.2 / 6.5 | 1.0 / 1.6 |
+| Walking | 4.5 / 13.6 | 1.7 / 6.3 | 1.2 / 5.6 | 0.9 / 1.6 |
+| Fight | 10.3 / 63.9 | 6.2 / 45.1 | 1.1 / 12.9 | 2.9 / 5.9 |
+
+- **The CPU limits DX12 standing and in the fight.** At 1280x720 the GPU needs 2 ms less and the frame doesn't get shorter. Walking at Extreme is near the GPU limit (GPU 10.8 ms, median frame 11.0).
+- These three columns explain the whole difference to R4.
+- The five checksums of rigid meshes take 3.6 ms standing and 27.3 ms in the fight (candidates 1 and 2).
+- Recording (`live_record`) is 4.6 of the 6.5 ms in `present` standing and 10.8 of 12.9 in the fight. R4 needs about 1 ms for all of `present`. Another 1.7 ms standing has no name yet; branch `n9-ui` adds timers for it.
+
+GPU, village, Default, mean ms (R4 and DX12 from the Tracy build): R4 4.7 without the HUD, DX12 9.0. The largest differences: temporal anti-aliasing 1.37, lamp shadow maps 0.46, sun and lamp light 0.44, motion vectors 0.39, grade with sharpening 0.34, transparent surfaces 0.24, static objects 0.23.
+
+- Sharpening alone costs DX12 0.8 ms (`r_aa_cas` 0.5 against 0).
+- GPU times taken while the CPU limits may be too high, because the card lowers its clock. In the fight even the full-screen effects took twice as long as standing, with the same number of pixels.
 
 ## Research
 
