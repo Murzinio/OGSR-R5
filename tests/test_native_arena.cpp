@@ -103,3 +103,39 @@ TEST(NativeArena, PoseBlocksAreShared)
     CHECK_EQ(arena.usedBytes(), block);
 }
 #endif
+
+// A full pose index writes nothing and says so (S_FALSE), so that the draw writes its block as without
+// sharing; remembered poses are still bound.
+TEST(NativeArena, PoseIndexFullWritesNothing)
+{
+    using Microsoft::WRL::ComPtr;
+    ComPtr<IDXGIFactory4> factory;
+    ComPtr<IDXGIAdapter> warp;
+    ComPtr<ID3D12Device> device;
+    CHECK(SUCCEEDED(CreateDXGIFactory1(IID_PPV_ARGS(&factory))));
+    CHECK(SUCCEEDED(factory->EnumWarpAdapter(IID_PPV_ARGS(&warp))));
+    CHECK(SUCCEEDED(D3D12CreateDevice(warp.Get(), D3D_FEATURE_LEVEL_11_0, IID_PPV_ARGS(&device))));
+    if (!device)
+        return;
+
+    constexpr std::uint32_t entries =
+        static_cast<std::uint32_t>(level_pose_share::Index<r5::native::UploadSlice>::kMaxEntries);
+    r5::native::FrameArena arena;
+    CHECK(SUCCEEDED(arena.init(device.Get(), 1024 * 1024, 4))); // 16 pages hold the blocks
+    CHECK(SUCCEEDED(arena.begin(0)));
+    r5::native::UploadSlice slice{};
+    for (std::uint32_t i = 0; i < entries; ++i)
+        if (arena.pose(i, &i, nullptr, sizeof i, slice) != S_OK)
+        {
+            CHECK(false);
+            return;
+        }
+    const auto used = arena.usedBytes();
+    const std::uint32_t next = entries;
+    CHECK(arena.pose(next, &next, nullptr, sizeof next, slice) == S_FALSE);
+    CHECK_EQ(arena.usedBytes(), used);
+    const std::uint32_t first = 0;
+    CHECK(arena.pose(first, &first, nullptr, sizeof first, slice) == S_OK);
+    CHECK_EQ(arena.usedBytes(), used);
+}
+

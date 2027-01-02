@@ -6,10 +6,12 @@
 // begins with. Std only (unit tested).
 // Author: Claude Sonnet 5.6 (claude-sonnet-5-6).
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 namespace level_pose_share
@@ -65,6 +67,8 @@ public:
     }
 
     std::size_t size() const { return entries_.size(); }
+    // No further block is remembered, so a new pose is best written as without sharing.
+    bool full() const { return entries_.size() >= kMaxEntries; }
 
 private:
     struct Entry
@@ -106,4 +110,47 @@ std::vector<std::size_t> longest(const Draws& draws, std::size_t first, std::siz
         out.push_back(entry.second);
     return out;
 }
+
+// The blocks written ahead of a run of draws, each kept for the draw it was written for, so that it is
+// bound whether or not the index could remember it. Planning never fails: a draw without a block here
+// writes its own, as without sharing.
+template <class Slice>
+class Primed
+{
+public:
+    // Writes the longest pose of every skeleton of [first, end). write(draw index, slice) returns false
+    // when it wrote no block that should be kept (the index is full, or the upload failed).
+    template <class Draws, class Bones, class Write>
+    void plan(const Draws& draws, std::size_t first, std::size_t end, Bones bones, Write write) noexcept
+    {
+        blocks_.clear();
+        try
+        {
+            std::vector<std::size_t> chosen = longest(draws, first, end, bones);
+            std::sort(chosen.begin(), chosen.end());
+            blocks_.reserve(chosen.size()); // before any upload: keeping a block cannot fail
+            for (const std::size_t i : chosen)
+            {
+                Slice slice{};
+                if (write(i, slice))
+                    blocks_.emplace_back(i, slice);
+            }
+        }
+        catch (...)
+        {
+            // What is not planned is written by its draw.
+        }
+    }
+
+    // The block written for this draw, or null.
+    const Slice* of(std::size_t draw) const noexcept
+    {
+        const auto at = std::lower_bound(blocks_.begin(), blocks_.end(), draw,
+            [](const std::pair<std::size_t, Slice>& block, std::size_t wanted) { return block.first < wanted; });
+        return at != blocks_.end() && at->first == draw ? &at->second : nullptr;
+    }
+
+private:
+    std::vector<std::pair<std::size_t, Slice>> blocks_; // by draw index
+};
 } // namespace level_pose_share

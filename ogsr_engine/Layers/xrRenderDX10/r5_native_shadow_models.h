@@ -233,19 +233,16 @@ public:
             DrawState state;
             state.begin(fixOn(r5_fix_switches::Fix::draw_delta), split);
             const bool sharePose = fixOn(r5_fix_switches::Fix::pose_share);
+            level_pose_share::Primed<UploadSlice> primed;
             if (sharePose)
             {
                 // The longest pose of each skeleton first, so that its other submeshes bind it.
                 const auto bones = [](const level_shadow_model::Draw& draw) -> std::size_t {
                     return draw.palette.size();
                 };
-                for (const std::size_t i : level_pose_share::longest(draws, 0, draws.size(), bones))
-                {
-                    UploadSlice written{};
-                    hr = pose(arena, draws[i], written);
-                    if (FAILED(hr))
-                        return hr;
-                }
+                primed.plan(draws, 0, draws.size(), bones, [&](std::size_t i, UploadSlice& written) {
+                    return pose(arena, draws[i], written) == S_OK;
+                });
             }
 
             for (const level_shadow_model::Draw& draw : draws)
@@ -272,13 +269,17 @@ public:
                 if (entry.influences != 0)
                 {
                     UploadSlice staged{};
-                    if (sharePose && !draw.palette.empty())
+                    HRESULT shared = S_FALSE; // S_FALSE: this draw writes its own block
+                    if (const UploadSlice* own = primed.of(static_cast<std::size_t>(&draw - draws.data())))
                     {
-                        hr = pose(arena, draw, staged);
-                        if (FAILED(hr))
-                            return hr;
+                        staged = *own;
+                        shared = S_OK;
                     }
-                    else
+                    else if (sharePose && !draw.palette.empty())
+                        shared = pose(arena, draw, staged);
+                    if (FAILED(shared))
+                        return shared;
+                    if (shared == S_FALSE)
                     {
                         const std::uint64_t palBytes =
                             static_cast<std::uint64_t>(draw.palette.size()) * 48ULL;

@@ -786,8 +786,10 @@ private:
         const std::size_t size = draw.palette.size() * sizeof(level_skin::Bone);
         if (fixOn(r5_fix_switches::Fix::pose_share))
         {
-            return arena->pose(level_pose_share::skeleton(draw.object, draw.model), draw.palette.data(),
-                draw.previousPalette.data(), size, out);
+            const HRESULT hr = arena->pose(level_pose_share::skeleton(draw.object, draw.model),
+                draw.palette.data(), draw.previousPalette.data(), size, out);
+            if (hr != S_FALSE) // S_FALSE: too many poses to share this one
+                return hr;
         }
         level_skin::Palettes both{};
         std::memcpy(both.current, draw.palette.data(), size);
@@ -797,30 +799,20 @@ private:
 
     // Writes every skeleton's longest pose of the range first, so that its other submeshes bind it.
     // A draw that the loop would reject is left to the loop.
-    static HRESULT primePoses(FrameArena* arena, const level_skin::Stream& stream, std::size_t first,
-        std::size_t end)
+    static void primePoses(FrameArena* arena, const level_skin::Stream& stream, std::size_t first,
+        std::size_t end, level_pose_share::Primed<UploadSlice>& primed)
     {
         if (!fixOn(r5_fix_switches::Fix::pose_share))
-            return S_OK;
-        try
-        {
-            const auto bones = [](const level_skin::Draw& draw) -> std::size_t {
-                const std::size_t count = draw.palette.size();
-                return count <= kMaxBones && draw.previousPalette.size() == count ? count : 0;
-            };
-            for (const std::size_t i : level_pose_share::longest(stream.draws, first, end, bones))
-            {
-                UploadSlice written{};
-                const HRESULT hr = palettes(arena, stream.draws[i], written);
-                if (FAILED(hr))
-                    return hr;
-            }
-        }
-        catch (...)
-        {
-            return E_OUTOFMEMORY;
-        }
-        return S_OK;
+            return;
+        const auto bones = [](const level_skin::Draw& draw) -> std::size_t {
+            const std::size_t count = draw.palette.size();
+            return count <= kMaxBones && draw.previousPalette.size() == count ? count : 0;
+        };
+        primed.plan(stream.draws, first, end, bones, [&](std::size_t i, UploadSlice& written) {
+            const level_skin::Draw& draw = stream.draws[i];
+            return arena->pose(level_pose_share::skeleton(draw.object, draw.model), draw.palette.data(),
+                       draw.previousPalette.data(), draw.palette.size() * sizeof(level_skin::Bone), written) == S_OK;
+        });
     }
 
     // Records a contiguous draw range and requires the existing receipt length to match its starting ordinal.
@@ -913,9 +905,8 @@ private:
         // here. The cache still verifies every lookup with a full
         // payload byte compare, so a hash match can never alias a
         // different payload.
-        hr = primePoses(arena, stream, first, end);
-        if (FAILED(hr))
-            return hr;
+        level_pose_share::Primed<UploadSlice> primed;
+        primePoses(arena, stream, first, end, primed);
         std::uint32_t cursor = first;
         for (; cursor < end && cursor < stream.draws.size(); ++cursor)
         {
@@ -943,7 +934,7 @@ private:
             }
             hr = drawOnce(device, list, arena, viewProjection, draw,
                 cursor, idHighBit, &issued, deferredView, models, binding,
-                hands);
+                hands, nullptr, nullptr, primed.of(cursor));
             if (FAILED(hr))
                 return hr;
         }
@@ -1090,7 +1081,8 @@ private:
         std::uint32_t idHighBit, std::vector<IssuedDraw>* issued,
         const float* deferredView, ModelCache* models,
         const level_model_surface::Binding* binding, bool hands,
-        const float* velocityPreviousVp = nullptr, const float* velocityJitterNdc = nullptr)
+        const float* velocityPreviousVp = nullptr, const float* velocityJitterNdc = nullptr,
+        const UploadSlice* ownPalettes = nullptr) // written ahead for this draw
     {
         static_assert((kMaxDraws & (kMaxDraws - 1)) == 0,
             "kMaxDraws must be a power of two");
@@ -1206,7 +1198,10 @@ private:
         if (FAILED(hr))
             return hr;
         UploadSlice paletteUpload{};
-        hr = palettes(arena, draw, paletteUpload);
+        if (ownPalettes != nullptr)
+            paletteUpload = *ownPalettes;
+        else
+            hr = palettes(arena, draw, paletteUpload);
         if (FAILED(hr))
             return hr;
 

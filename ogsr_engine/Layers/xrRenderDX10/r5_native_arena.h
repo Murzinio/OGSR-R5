@@ -331,6 +331,8 @@ public:
     // A zero-padded block that begins with this pose, written once a frame per pose and bound by every
     // draw whose bones it begins with. With previous, the history pose follows at kPoseBlock.
     // size: the bytes of the draw's own bones, current and previous alike.
+    // S_FALSE: the pose is new and no further block can be remembered; nothing was written and the
+    // caller writes its block as without sharing.
     HRESULT pose(std::uint64_t skeleton, const void* current, const void* previous, std::size_t size,
         UploadSlice& out)
     {
@@ -343,6 +345,8 @@ public:
             out = *found;
             return S_OK;
         }
+        if (poses_.full())
+            return S_FALSE;
         const std::size_t total = previous != nullptr ? 2 * kPoseBlock : kPoseBlock;
         UploadSlice slice{};
         const HRESULT hr = upload(total, 256, slice);
