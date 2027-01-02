@@ -664,9 +664,6 @@ inline bool consider(SPass* pass, const R_dsgraph::_MatrixItem& item, float lod,
         return reject(nullptr, nullptr, "null_pass");
     if (item.pVisual == nullptr)
         return reject(nullptr, nullptr, "null_visual");
-    // Cascade submission cap before the push: ordinals are dense from zero
-    // across statics, trees and models, so the next ordinal must stay below
-    // the portable per-cascade limit.
     // Stage 0's image and the threshold of a cutout record: for a new record and for every kept one.
     const auto cutoutImage = [&](level_shadow_model::Draw& drawn, const char* vsn, const char* psn) {
         STextureList* list = pass->T._get();
@@ -697,6 +694,9 @@ inline bool consider(SPass* pass, const R_dsgraph::_MatrixItem& item, float lod,
             [](const char* name) { return level_model_images::resolve(name); });
         return refused ? reject(vsn, psn, refused) : true;
     };
+    // Cascade submission cap before the push: ordinals are dense from zero
+    // across statics, trees and models, so the next ordinal must stay below
+    // the portable per-cascade limit.
     const auto push = [&](level_shadow_model::Draw& drawn) {
         level_peaks::note(level_peaks::List::shadow_ordinal, ordinal + 1, level_shadow::kMaxDrawsPerCascade);
         if (ordinal >= level_shadow::kMaxDrawsPerCascade)
