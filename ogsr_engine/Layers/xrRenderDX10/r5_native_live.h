@@ -4904,6 +4904,8 @@ private:
             IID_PPV_ARGS(&velocityPso_));
         if (FAILED(hr) || !velocityPso_)
             return FAILED(hr) ? hr : E_FAIL;
+        // A failure from here on leaves velocityMoverPso_ null: grass and trees are then drawn a
+        // second time as before, and this is not tried again.
         if (!gpu_scene::allowed(r5_gpu_scene::kGbufferMotion))
             return S_OK;
         // The same fill that leaves the pixels whose draws wrote their motion in the G-buffer pass.
@@ -4921,12 +4923,18 @@ float2 PSMover(VSOutput input) : SV_Target0
         errors.Reset();
         hr = r5_shader::compile(text.data(), text.size(), "r5_native_live.h", nullptr, nullptr, "PSMover",
             "ps_5_0", flags, 0, &moverPs, &errors);
-        if (FAILED(hr) || !moverPs)
-            return FAILED(hr) ? hr : E_FAIL;
-        desc.PS.pShaderBytecode = moverPs->GetBufferPointer();
-        desc.PS.BytecodeLength = moverPs->GetBufferSize();
-        hr = r5_shader::graphicsPipeline(device, &desc, IID_PPV_ARGS(&velocityMoverPso_));
-        return FAILED(hr) ? hr : (velocityMoverPso_ ? S_OK : E_FAIL);
+        if (SUCCEEDED(hr) && moverPs)
+        {
+            desc.PS.pShaderBytecode = moverPs->GetBufferPointer();
+            desc.PS.BytecodeLength = moverPs->GetBufferSize();
+            hr = r5_shader::graphicsPipeline(device, &desc, IID_PPV_ARGS(&velocityMoverPso_));
+        }
+        if (FAILED(hr) || !velocityMoverPso_)
+        {
+            velocityMoverPso_.Reset();
+            r5_timing::log("R5GPUSCENE gbuffer motion off: its velocity fill was not built");
+        }
+        return S_OK;
     }
 
     // Fill the main velocity target with camera
@@ -6672,8 +6680,21 @@ float2 PSMover(VSOutput input) : SV_Target0
         // velocity target. Not with the scope on screen: its depth restore puts the world's depth
         // under HUD IDs, where only the redraw finds the grass again.
         D3D12_GPU_VIRTUAL_ADDRESS previousWind = 0;
-        if (gpu_scene::on(r5_gpu_scene::kGbufferMotion) && !view.pip && view.motion.hasPrevious &&
-            view.windMotion && !view.reticle.active && !view.shadows.wind.none)
+        const bool movingGrass = view.meadow.active && !view.meadow.batches.empty();
+        const bool movingTrees = level_view::treeWindEnabled(view) &&
+            std::any_of(view.trees.begin(), view.trees.end(), [](const level_view::TreeBatch& batch) {
+                return level_pip_wind::moving(batch.wind.variant);
+            });
+        bool wanted = gpu_scene::on(r5_gpu_scene::kGbufferMotion) && !view.pip && view.motion.hasPrevious &&
+            view.windMotion && !view.reticle.active && !view.shadows.wind.none && (movingGrass || movingTrees);
+        if (wanted)
+        {
+            const HRESULT velocityHr = ensureVelocity(device);
+            if (FAILED(velocityHr))
+                return velocityHr;
+            wanted = velocityMoverPso_ != nullptr;
+        }
+        if (wanted)
         {
             const level_wind_motion::Constants old = WindMotion::previousConstants(view);
             UploadSlice previousUpload{};
@@ -6684,14 +6705,10 @@ float2 PSMover(VSOutput input) : SV_Target0
         }
         target.gbufferMotion = previousWind != 0;
         const MeadowPass::Motion meadowMotion{previousWind, offset(rtv, slot.rtvStride, 2)};
-        if (previousWind != 0)
-        {
-            // Bound for all static draws: the others declare three targets and leave the fourth alone.
-            const D3D12_CPU_DESCRIPTOR_HANDLE moving[4] = {rtv, albedoRtv, positionRtv, meadowMotion.velocity};
-            list->OMSetRenderTargets(4, moving, FALSE, &dsv);
-        }
-        else
-            list->OMSetRenderTargets(3, geometryRtvs, FALSE, &dsv);
+        // The static pipelines have three outputs: the fourth target is bound only for moving trees.
+        const D3D12_CPU_DESCRIPTOR_HANDLE withVelocity[4] = {rtv, albedoRtv, positionRtv, meadowMotion.velocity};
+        bool velocityBound = false;
+        list->OMSetRenderTargets(3, geometryRtvs, FALSE, &dsv);
         gbufferSurface_.setTreeMotion(previousWind);
         D3D12_GPU_DESCRIPTOR_HANDLE pipWindTable{};
         if (level_view::treeWindEnabled(view))
@@ -6752,6 +6769,13 @@ float2 PSMover(VSOutput input) : SV_Target0
                 return E_INVALIDARG;
             }
 
+            const bool writesVelocity = previousWind != 0 && tree != nullptr &&
+                level_view::treeWindEnabled(view) && level_pip_wind::moving(tree->wind.variant);
+            if (writesVelocity != velocityBound)
+            {
+                list->OMSetRenderTargets(writesVelocity ? 4 : 3, withVelocity, FALSE, &dsv);
+                velocityBound = writesVelocity;
+            }
             hr = gbufferSurface_.bind(list, arena, view, draw, tree, pipWindTable);
             if (FAILED(hr))
                 return hr;
@@ -6816,7 +6840,8 @@ float2 PSMover(VSOutput input) : SV_Target0
                 D3D12_VERTEX_BUFFER_VIEW views[] = { vb, instanceView };
                 list->IASetVertexBuffers(0, 2, views);
                 if (view.windMotion && level_view::treeWindEnabled(view) &&
-                    level_pip_wind::moving(tree->wind.variant))
+                    level_pip_wind::moving(tree->wind.variant) &&
+                    (previousWind == 0 || !view.directory.empty()))
                 {
                     target.movingTrees.push_back({{vb, instanceView}, ib, draw.indexCount,
                         instanceCount, draw.firstIndex, static_cast<INT>(draw.baseVertex),
@@ -6832,7 +6857,7 @@ float2 PSMover(VSOutput input) : SV_Target0
             target.issued.push_back(draw);
         }
         gbufferSurface_.setTreeMotion(0);
-        if (previousWind != 0)
+        if (velocityBound)
             list->OMSetRenderTargets(3, geometryRtvs, FALSE, &dsv);
         if (treeIndex != view.trees.size())
             return R5_UNEXPECTED;
@@ -6927,7 +6952,7 @@ float2 PSMover(VSOutput input) : SV_Target0
             const bool meadowSampled = !view.directory.empty();
             const HRESULT meadowHr = meadow_.record(device, list,
                 target.meadowTarget, view, models_, geometryRtvs, dsv,
-                meadowSampled, previousWind != 0 ? &meadowMotion : nullptr);
+                meadowSampled, previousWind != 0 && movingGrass ? &meadowMotion : nullptr);
             if (FAILED(meadowHr))
                 return meadowHr;
             const HRESULT meadowRestoreHr =

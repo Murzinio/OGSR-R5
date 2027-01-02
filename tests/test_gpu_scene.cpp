@@ -45,5 +45,7 @@ TEST(GpuScene, TheCycleGivesEachItemOffOnOnOffAlone)
             CHECK_EQ(items(0u, true, frame), expected);
             CHECK_EQ(items(0u, true, frame + kCycleFrames - 1u), expected);
         }
-    CHECK_EQ(items(0u, true, 4u * kItemCount * kCycleFrames), items(0u, true, 0u));
+    // The frames of one round of the cycle.
+    for (std::uint32_t frame : {0u, kCycleFrames})
+        CHECK_EQ(items(0u, true, 4u * kItemCount * kCycleFrames + frame), items(0u, true, frame));
 }
