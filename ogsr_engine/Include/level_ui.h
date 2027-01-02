@@ -97,7 +97,10 @@ constexpr SamplerAnisotropy samplerAnisotropy(bool deviceFeature) noexcept
 }
 struct Image { uint32_t width{},height{}; uint64_t hash{}; std::vector<uint8_t> rgba; }; // base mip tightly packed original stored bytes RGBA8 UNORM, no transfer or alpha alteration. movie V U Y A. hash=FNV1a64 of raw rgba bytes only.
 struct Draw { Role role{}; bool shadow{}; int32_t clip[4]{}; std::string name; std::shared_ptr<const Image> image; std::vector<Vertex> vertices; };
-struct Frame { uint32_t deviceFrame{},width{},height{}; bool menu{},sample{}; std::vector<Draw> draws; };
+struct Frame { uint32_t deviceFrame{},width{},height{}; bool menu{},sample{}; std::vector<Draw> draws;
+    bool frameArena{}; // R5 DX12: the vertices go into the frame's upload arena (fix switch ui)
+    bool noDigest{};   // R5 DX12: nothing reads Result.digest, which stays 0
+};
 struct Result { uint32_t issued{}; uint64_t digest{}; std::vector<uint8_t> before,after; }; // D3D12 actual issued order. No readbacks unless sample.
 
 namespace detail {

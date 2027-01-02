@@ -1702,6 +1702,21 @@ HRESULT present(IDXGISwapChain3* swapchain, unsigned syncInterval,
         }
     }
 
+    // CSV: the compose list's recording, and inside it the HUD and menu draws on their own.
+    std::optional<r5_timing::CsvPhase> composeTime;
+    composeTime.emplace("present_compose");
+    const auto renderUi = [&](native::NativeUi& pass_, ID3D12Resource* target, const level_ui::Frame& frame,
+                              level_ui::Result& result, bool clear) {
+        composeTime.reset();
+        HRESULT drawn;
+        {
+            r5_timing::CsvPhase uiTime("present_ui");
+            drawn = pass_.render(g.device12.Get(), g.list.Get(), target, index, frame, result, clear,
+                useNative ? g.probe.arenaFor(nativeSlot) : nullptr);
+        }
+        composeTime.emplace("present_compose");
+        return drawn;
+    };
     const D3D12_RESOURCE_BARRIER toOutputWork = Transition(
         output.Get(), D3D12_RESOURCE_STATE_PRESENT,
         D3D12_RESOURCE_STATE_RENDER_TARGET);
@@ -1760,7 +1775,7 @@ HRESULT present(IDXGISwapChain3* swapchain, unsigned syncInterval,
             level_ui::Result drawn{};
             {
                 const native::PassScope pass(g.list.Get(), r5_gpu::Pass::ui);
-                hr = g.pdaUi.render(g.device12.Get(), g.list.Get(), g.pdaScreen.Get(), index, *pda, drawn, true);
+                hr = renderUi(g.pdaUi, g.pdaScreen.Get(), *pda, drawn, true);
             }
             std::swap(barrier.Transition.StateBefore, barrier.Transition.StateAfter);
             g.list->ResourceBarrier(1, &barrier);
@@ -1775,8 +1790,7 @@ HRESULT present(IDXGISwapChain3* swapchain, unsigned syncInterval,
     if (uiOrder == UiOrder::Early)
     {
         const native::PassScope pass(g.list.Get(), r5_gpu::Pass::ui);
-        presentStep = "g.levelUi.render", hr = g.levelUi.render(g.device12.Get(), g.list.Get(), output.Get(),
-            index, *ui, *uiResult, true);
+        presentStep = "g.levelUi.render", hr = renderUi(g.levelUi, output.Get(), *ui, *uiResult, true);
         if (FAILED(hr))
         {
             g.list->Close();
@@ -1839,8 +1853,7 @@ HRESULT present(IDXGISwapChain3* swapchain, unsigned syncInterval,
         else if (uiOrder != UiOrder::Early)
         {
             const native::PassScope pass(g.list.Get(), r5_gpu::Pass::ui);
-            presentStep = "g.levelUi.render", hr = g.levelUi.render(g.device12.Get(), g.list.Get(), output.Get(),
-                index, *ui, *uiResult);
+            presentStep = "g.levelUi.render", hr = renderUi(g.levelUi, output.Get(), *ui, *uiResult, false);
         }
         if (FAILED(hr))
         {
@@ -1934,8 +1947,12 @@ HRESULT present(IDXGISwapChain3* swapchain, unsigned syncInterval,
         }
     }
 
+    composeTime.reset();
+
     // One Execute for every open list; one shared signal covers all of
     // them on the monotonic fence timeline.
+    std::optional<r5_timing::CsvPhase> executeTime;
+    executeTime.emplace("present_execute");
     g.timers.executing(); // the Tracy build stamps the submit
     {
     ZoneScopedN("execute_lists");
@@ -1966,6 +1983,9 @@ HRESULT present(IDXGISwapChain3* swapchain, unsigned syncInterval,
     }
     }
 
+    executeTime.reset();
+    std::optional<r5_timing::CsvPhase> signalTime;
+    signalTime.emplace("present_signal");
     presentStep = "g.directQueue->Signal";
 #if defined(OGSR_PRIVATE_FAULT)
     if (faultHere("signal"))
@@ -1973,6 +1993,7 @@ HRESULT present(IDXGISwapChain3* swapchain, unsigned syncInterval,
     else
 #endif
         hr = g.directQueue->Signal(g.fence.Get(), g.fenceNext);
+    signalTime.reset();
     if (FAILED(hr))
     {
         // Work is queued with no fence to retire it: poison the ring so

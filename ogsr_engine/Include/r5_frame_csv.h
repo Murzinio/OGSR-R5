@@ -84,7 +84,12 @@ namespace r5_csv
     X(r_commit) \
     X(live_record) \
     X(gpu_wait) \
-    X(swapchain)
+    X(swapchain) \
+    X(present_compose) \
+    X(present_ui) \
+    X(present_ui_check) \
+    X(present_execute) \
+    X(present_signal)
 
 #define R5_CSV_ID(id) id,
 #define R5_CSV_NAME(id) #id,
@@ -99,6 +104,12 @@ inline constexpr const char* kCountNames[kCountCount] = {R5_CSV_COUNTS(R5_CSV_NA
 inline constexpr const char* kPhaseNames[kPhaseCount] = {R5_CSV_PHASES(R5_CSV_NAME)};
 #undef R5_CSV_ID
 #undef R5_CSV_NAME
+
+// The phases that run inside `present`. cpu_present_rest_ms is what `present` takes beyond them.
+// The last three are the scheduler waits; a name that is not a phase here is skipped.
+inline constexpr const char* kPresentParts[] = {"live_record", "gpu_wait", "swapchain", "present_compose",
+    "present_ui", "present_ui_check", "present_execute", "present_signal", "latency_wait", "fps_lock",
+    "latency_wait_next"};
 
 inline const char* name(Cpu part) { return kCpuNames[static_cast<std::size_t>(part)]; }
 
@@ -327,7 +338,7 @@ private:
             text.append(",cpu_").append(part).append("_ms");
         for (const char* phaseName : kPhaseNames)
             text.append(",cpu_").append(phaseName).append("_ms");
-        text += '\n';
+        text += ",cpu_present_rest_ms\n";
     }
 
     static void number(std::string& text, double value, int precision = 4)
@@ -342,6 +353,22 @@ private:
         char digits[24];
         const auto result = std::to_chars(digits, digits + sizeof digits, value);
         text.append(digits, result.ptr);
+    }
+
+    // The part of `present` that no other column names. 0 without a `present` span.
+    static double presentRest(const Row& r) noexcept
+    {
+        double rest = 0.0;
+        for (std::size_t i = 0; i < kPhaseCount; ++i)
+            if (std::strcmp(kPhaseNames[i], "present") == 0)
+                rest = r.phases[i];
+        if (rest == 0.0)
+            return 0.0;
+        for (std::size_t i = 0; i < kPhaseCount; ++i)
+            for (const char* part : kPresentParts)
+                if (std::strcmp(kPhaseNames[i], part) == 0)
+                    rest -= r.phases[i];
+        return rest;
     }
 
     static void line(std::string& text, const Row& r, unsigned view)
@@ -389,6 +416,9 @@ private:
             if (main)
                 number(text, r.phases[i]);
         }
+        text += ',';
+        if (main)
+            number(text, presentRest(r));
         text += '\n';
     }
 

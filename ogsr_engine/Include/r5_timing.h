@@ -111,6 +111,20 @@ void csvGpu(const r5_gpu::Result& result) noexcept;
 // After a level is unloaded and the GPU is idle: writes the rows to $logs$ and forgets them.
 void csvLevelClosed() noexcept;
 
+// A phase span that runs only with the CSV, so a run without it reads no clock.
+class CsvPhase
+{
+public:
+    explicit CsvPhase(const char* category) noexcept
+    {
+        if (csvOn())
+            span_.emplace(category, nullptr, Kind::Phase);
+    }
+
+private:
+    std::optional<Span> span_;
+};
+
 // One part of a frame, timed only with the CSV: a Phase span of its name, added to its column.
 class Part
 {

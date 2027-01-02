@@ -82,6 +82,20 @@ TEST(FrameCsv, EveryRowHasTheColumnsOfTheHeader)
     CHECK_EQ(csv.at(1, "present_ms"), "");
 }
 
+TEST(FrameCsv, PresentRestIsPresentWithoutItsNamedParts)
+{
+    Table table(8);
+    table.present(3, 10.0, 0, true);
+    table.phase(3, "present_ui", 0.25); // spans of `present` end after the row is stamped
+    table.phase(3, "swapchain", 0.5);
+    table.phase(3, "render", 7.0);
+    table.phase(3, "present", 2.0);
+    table.present(4, 20.0, 0, true);
+    const Csv csv(table);
+    CHECK_EQ(csv.at(0, "cpu_present_rest_ms"), "1.2500");
+    CHECK_EQ(csv.at(1, "cpu_present_rest_ms"), "0.0000");
+}
+
 TEST(FrameCsv, LateGpuValuesFindTheirFrame)
 {
     Table table(16);
