@@ -233,7 +233,7 @@ public:
             list->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
             DrawState state;
             state.begin(fixOn(r5_fix_switches::Fix::draw_delta));
-            const bool sharePose = fixOn(r5_fix_switches::Fix::pose_share);
+            bool sharePose = fixOn(r5_fix_switches::Fix::pose_share);
             level_pose_share::Primed<UploadSlice> primed;
             if (sharePose)
             {
@@ -241,7 +241,7 @@ public:
                 const auto bones = [](const level_shadow_model::Draw& draw) -> std::size_t {
                     return draw.palette.size();
                 };
-                primed.plan(draws, 0, draws.size(), bones, [&](std::size_t i, UploadSlice& written) {
+                sharePose = primed.plan(draws, 0, draws.size(), bones, [&](std::size_t i, UploadSlice& written) {
                     return pose(arena, draws[i], written) == S_OK;
                 });
             }

@@ -188,4 +188,100 @@ TEST(NativeArena, EqualPosesUnderManyIdsTakeOneBlock)
     }
     CHECK_EQ(arena.usedBytes(), 2 * block);
 }
+
+namespace
+{
+// One camera draw: its skeleton's object and a pose of one or two bones (48 bytes each).
+struct PoseDraw
+{
+    std::uint32_t object = 0;
+    std::uint64_t model = 5;
+    std::size_t bones = 1;
+    std::uint32_t pose[24]{};
+};
+
+PoseDraw poseDraw(std::uint32_t object, std::uint32_t first, std::uint32_t second = 0)
+{
+    PoseDraw draw;
+    draw.object = object;
+    draw.bones = second != 0 ? 2 : 1;
+    draw.pose[0] = first;
+    draw.pose[12] = second;
+    return draw;
+}
+
+// The camera blocks of one range, by the rule of the skin recorder (r5_native_skin.h primePoses and
+// palettes). Returns the blocks the arena holds afterwards, or 0 on a failed upload.
+std::uint64_t recordPoses(ID3D12Device* device, const std::vector<PoseDraw>& draws, bool poseShare)
+{
+    constexpr std::uint64_t block = 2 * r5::native::FrameArena::kPoseBlock;
+    r5::native::FrameArena arena;
+    if (FAILED(arena.init(device, 2 * 1024 * 1024, 4)) || FAILED(arena.begin(0)))
+        return 0;
+    const auto skeleton = [](const PoseDraw& d) { return level_pose_share::skeleton(d.object, d.model); };
+    level_pose_share::Primed<r5::native::UploadSlice> primed;
+    const bool share = poseShare &&
+        primed.plan(draws, 0, draws.size(), [](const PoseDraw& d) { return d.bones; },
+            [&](std::size_t i, r5::native::UploadSlice& written) {
+                const PoseDraw& d = draws[i];
+                return arena.pose(skeleton(d), d.pose, d.pose, d.bones * 48, written) == S_OK;
+            });
+    for (std::size_t i = 0; i < draws.size(); ++i)
+    {
+        const PoseDraw& d = draws[i];
+        if (primed.of(i) != nullptr)
+            continue;
+        r5::native::UploadSlice slice{};
+        HRESULT hr = share ? arena.pose(skeleton(d), d.pose, d.pose, d.bones * 48, slice) : S_FALSE;
+        if (hr == S_FALSE)
+        {
+            std::uint8_t both[block]{};
+            std::memcpy(both, d.pose, d.bones * 48);
+            std::memcpy(both + r5::native::FrameArena::kPoseBlock, d.pose, d.bones * 48);
+            hr = arena.constantsShared(both, sizeof both, slice);
+        }
+        if (FAILED(hr))
+            return 0;
+    }
+    return arena.usedBytes() / block;
+}
+} // namespace
+
+// More poses than the caches hold, of mixed lengths: sharing must not change which ones the content
+// cache remembers. At the limit of skeletons per range sharing still works.
+TEST(NativeArena, PrimingNeverNeedsMoreBlocksThanWithout)
+{
+    using Microsoft::WRL::ComPtr;
+    ComPtr<IDXGIFactory4> factory;
+    ComPtr<IDXGIAdapter> warp;
+    ComPtr<ID3D12Device> device;
+    CHECK(SUCCEEDED(CreateDXGIFactory1(IID_PPV_ARGS(&factory))));
+    CHECK(SUCCEEDED(factory->EnumWarpAdapter(IID_PPV_ARGS(&warp))));
+    CHECK(SUCCEEDED(D3D12CreateDevice(warp.Get(), D3D_FEATURE_LEVEL_11_0, IID_PPV_ARGS(&device))));
+    if (!device)
+        return;
+
+    // One skeleton's short and long child, 1,023 other long poses, then 1,024 skeletons with the short one.
+    constexpr std::uint32_t entries =
+        static_cast<std::uint32_t>(level_pose_share::Index<r5::native::UploadSlice>::kMaxEntries);
+    std::vector<PoseDraw> mixed{poseDraw(0, 1), poseDraw(0, 1, 2)};
+    for (std::uint32_t i = 1; i < entries; ++i)
+        mixed.push_back(poseDraw(i, 100 + i, 2));
+    for (std::uint32_t i = 0; i < entries; ++i)
+        mixed.push_back(poseDraw(entries + i, 1));
+    const std::uint64_t without = recordPoses(device.Get(), mixed, false);
+    CHECK_EQ(without, static_cast<std::uint64_t>(entries) + 1);
+    CHECK_EQ(recordPoses(device.Get(), mixed, true), without);
+
+    // At the limit every skeleton's short child binds its long one's block.
+    constexpr std::uint32_t limit = static_cast<std::uint32_t>(level_pose_share::kMaxRangeSkeletons);
+    std::vector<PoseDraw> under;
+    for (std::uint32_t i = 0; i < limit; ++i)
+    {
+        under.push_back(poseDraw(i, 100 + i));
+        under.push_back(poseDraw(i, 100 + i, 2));
+    }
+    CHECK_EQ(recordPoses(device.Get(), under, false), static_cast<std::uint64_t>(2) * limit);
+    CHECK_EQ(recordPoses(device.Get(), under, true), static_cast<std::uint64_t>(limit));
+}
 #endif

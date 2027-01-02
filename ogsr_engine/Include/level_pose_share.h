@@ -111,22 +111,44 @@ std::vector<std::size_t> longest(const Draws& draws, std::size_t first, std::siz
     return out;
 }
 
+// A range of draws with more skeletons than this is recorded as without sharing, nothing written ahead and
+// no pose indexed. The content cache gives its places out in draw order; blocks written longest first, or
+// not offered to it, change which poses get one, and a range that fills it could then need more memory.
+inline constexpr std::size_t kMaxRangeSkeletons = Index<int>::kMaxEntries / 2;
+
+// Whether the draws of [first, end) may share by skeleton. False also when they can't be counted.
+template <class Draws, class Bones>
+bool shareable(const Draws& draws, std::size_t first, std::size_t end, Bones bones) noexcept
+{
+    try
+    {
+        return longest(draws, first, end, bones).size() <= kMaxRangeSkeletons;
+    }
+    catch (...)
+    {
+        return false;
+    }
+}
+
 // The blocks written ahead of a run of draws, each kept for the draw it was written for, so that it is
 // bound whether or not the index could remember it. Planning never fails: a draw without a block here
-// writes its own, as without sharing.
+// writes its own.
 template <class Slice>
 class Primed
 {
 public:
     // Writes the longest pose of every skeleton of [first, end). write(draw index, slice) returns false
-    // when it wrote no block that should be kept (the index is full, or the upload failed).
+    // when it wrote no block that should be kept (the index is full, or the upload failed). False: the
+    // range is not shareable(), nothing was written and its draws must not use the index either.
     template <class Draws, class Bones, class Write>
-    void plan(const Draws& draws, std::size_t first, std::size_t end, Bones bones, Write write) noexcept
+    bool plan(const Draws& draws, std::size_t first, std::size_t end, Bones bones, Write write) noexcept
     {
         blocks_.clear();
         try
         {
             std::vector<std::size_t> chosen = longest(draws, first, end, bones);
+            if (chosen.size() > kMaxRangeSkeletons)
+                return false;
             std::sort(chosen.begin(), chosen.end());
             blocks_.reserve(chosen.size()); // before any upload: keeping a block cannot fail
             for (const std::size_t i : chosen)
@@ -138,8 +160,10 @@ public:
         }
         catch (...)
         {
-            // What is not planned is written by its draw.
+            // Only counting and reserving throw, before any upload.
+            return false;
         }
+        return true;
     }
 
     // The block written for this draw, or null.

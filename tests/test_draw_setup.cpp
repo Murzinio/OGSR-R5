@@ -154,9 +154,8 @@ TEST(PoseShare, LongestOfEverySkeleton)
     CHECK_EQ(tail.size(), 1u);
     CHECK_EQ(tail[0], 3u);
 }
-// An index that is full remembers no more; the blocks written ahead still serve their draws, and every
-// other draw writes its own block once: never twice.
-TEST(PoseShare, SaturationUploadsEveryPoseOnce)
+// A range with more skeletons than the limit writes nothing ahead and is not to use the index.
+TEST(PoseShare, TooManySkeletonsWriteNothingAhead)
 {
     struct Draw
     {
@@ -164,43 +163,30 @@ TEST(PoseShare, SaturationUploadsEveryPoseOnce)
         std::uint64_t model;
         std::size_t bones;
     };
-    using Index = level_pose_share::Index<int>;
     std::vector<Draw> draws;
-    for (std::uint32_t i = 0; i < Index::kMaxEntries + 1; ++i)
+    for (std::uint32_t i = 0; i < level_pose_share::kMaxRangeSkeletons; ++i)
         draws.push_back({i, 5, 1});
+    draws.push_back({0, 5, 2}); // a second submesh of a skeleton doesn't count
 
-    Index index;
-    int uploads = 0;
-    // The arena's rule: bind a remembered block, else write one while the index has room.
-    const auto shared = [&](std::size_t i, int& slice) {
-        if (const int* found = index.find(draws[i].object, &draws[i].object, nullptr, 4))
-        {
-            slice = *found;
-            return true;
-        }
-        if (index.full())
-            return false;
-        slice = ++uploads;
-        index.add(draws[i].object, &draws[i].object, nullptr, 4, slice);
+    int writes = 0;
+    const auto write = [&](std::size_t, int& slice) {
+        slice = ++writes;
         return true;
     };
     const auto bones = [](const Draw& d) { return d.bones; };
-    for (int pass = 0; pass < 2; ++pass) // a second shadow cascade
-    {
-        level_pose_share::Primed<int> primed;
-        primed.plan(draws, 0, draws.size(), bones, shared);
-        const int before = uploads;
-        int own = 0;
-        for (std::size_t i = 0; i < draws.size(); ++i)
-        {
-            int slice = 0;
-            if (primed.of(i) == nullptr && !shared(i, slice))
-                ++own; // written as without sharing
-        }
-        CHECK_EQ(uploads, before); // the draws upload no primed or remembered pose again
-        CHECK_EQ(own, 1);
-    }
-    CHECK_EQ(uploads, static_cast<int>(Index::kMaxEntries));
+    level_pose_share::Primed<int> primed;
+    CHECK(primed.plan(draws, 0, draws.size(), bones, write));
+    CHECK(level_pose_share::shareable(draws, 0, draws.size(), bones));
+    CHECK_EQ(writes, static_cast<int>(level_pose_share::kMaxRangeSkeletons));
+
+    draws.push_back({static_cast<std::uint32_t>(level_pose_share::kMaxRangeSkeletons), 5, 1});
+    writes = 0;
+    CHECK(!primed.plan(draws, 0, draws.size(), bones, write));
+    CHECK(!level_pose_share::shareable(draws, 0, draws.size(), bones));
+    CHECK_EQ(writes, 0);
+    CHECK(primed.of(1) == nullptr); // the blocks of the range before are gone too
+    // A part of the range counts by itself.
+    CHECK(primed.plan(draws, 0, draws.size() - 1, bones, write));
 }
 
 // A block that the index could not remember still serves the draw it was written for, and a failed plan
@@ -222,8 +208,9 @@ TEST(PoseShare, PrimedBlocksAreKeptAndPlanningNeverFails)
         });
     CHECK(primed.of(2) != nullptr && *primed.of(2) == 102);
     CHECK(primed.of(0) == nullptr && primed.of(1) == nullptr && primed.of(3) == nullptr);
-    primed.plan(draws, 0, draws.size(), [](const Draw&) -> std::size_t { throw std::bad_alloc(); },
-        [](std::size_t, int&) { return true; });
+    const bool planned = primed.plan(draws, 0, draws.size(),
+        [](const Draw&) -> std::size_t { throw std::bad_alloc(); }, [](std::size_t, int&) { return true; });
+    CHECK(!planned);
     CHECK(primed.of(2) == nullptr);
 }
 
