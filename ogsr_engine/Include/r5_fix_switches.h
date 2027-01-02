@@ -17,6 +17,7 @@
 
 // The fixes. A name's place in this list is its bit in the CSV column fix_off: removing a name moves the
 // later ones, so a CSV is read with the list of its own build. A new fix goes to the end.
+// render_thread acts between two frames, not per view, and only with -r5_render_thread= (dx10HW.cpp).
 #define R5_FIX_SWITCHES(X) \
     X(draw_prepare) \
     X(draw_delta) \
@@ -37,7 +38,8 @@
     X(resolve_copy) \
     X(wallmark_skin) \
     X(caster_once) \
-    X(shadow_proof)
+    X(shadow_proof) \
+    X(render_thread)
 
 namespace r5_fix_switches
 {

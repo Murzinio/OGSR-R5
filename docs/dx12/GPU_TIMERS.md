@@ -134,6 +134,7 @@ Added by Claude Sonnet 5.6 (claude-sonnet-5-6), 2 January 2027. One fix switch, 
 
 | Fix switch | What it turns off | Columns that change |
 |---|---|---|
+| `render_thread` | Only with `-r5_render_thread=sync` or `on`: everything below `present()` runs on its own thread. Off takes the thread away between two frames, back to one thread | `cpu_frame_ms`, `cpu_render_wait_ms`, `cpu_render_job_ms`, `input_to_present_ms` |
 | `shadow_proof` | The model draws of a sun cascade, a lamp face and the rain map aren't checked a second time while they are recorded. The collection or the hand-over has checked the same draws against the same transform, and the view is read only from then on; a catalog change, or the switch `list_checks` off, brings the check at recording back | `cpu_live_record_ms`, `cpu_present_ms` |
 
 ## GPU passes

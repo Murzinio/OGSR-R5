@@ -3,6 +3,7 @@
 
 #include "stdafx.h"
 #include "../../Include/r5_diag_gate.h"
+#include "../../Include/r5_fix_switches.h"
 #include "../../Include/r5_main_gate.h"
 #include "../../Include/vk_game_api.h"
 
@@ -60,6 +61,7 @@ static void releaseWhenIdle(r5::TeardownStatus& teardown, IDXGISwapChain2*& swap
     };
 }
 static void collectPresented(); // `on`: ends the frame the render thread still has
+static r5_render::Mode commandedRenderThread = r5_render::Mode::off; // -r5_render_thread=
 static unsigned long long nativePresents = 0;
 static bool liveOutputFormatLogged = false;
 static bool imguiDx11Active = false;
@@ -310,6 +312,23 @@ void CHW::CreateSwapChain2(HWND hw)
     m_frameLatencyWaitableObject = m_pSwapChain->GetFrameLatencyWaitableObject();
 }
 
+// Starts the render thread, or none for `off`. The new thread reports faults and is named as the main
+// thread is; float settings are copied with every job.
+static void startRender(r5_render::Mode mode)
+{
+    if (!r5::startRenderThread(mode, [terminate = std::get_terminate()] {
+            std::set_terminate(terminate);
+            set_current_thread_name("R5 render");
+            xrDebug::no_dialogs_on_this_thread();
+        }, [](const char* reason) {
+            Msg("! R5THREAD refused=%s", reason);
+            FATAL("R5: the device was asked for while the render thread could not be joined");
+        }))
+        FATAL("R5: the render thread could not be started");
+    if (mode != r5_render::Mode::off)
+        Msg("R5THREAD mode=%s", mode == r5_render::Mode::on ? "on" : "sync");
+}
+
 void CHW::CreateDevice(HWND m_hWnd)
 {
     if (vk_game::selected)
@@ -372,19 +391,8 @@ void CHW::CreateDevice(HWND m_hWnd)
         // Recording reads these log sinks, so they are set before it has a thread of its own.
         level_world_ui::logLine = [](const char* line) { Msg("%s", line); };
         level_flare::sink = [](const char* line) { Msg("%s", line); };
-        // The new thread reports faults and is named as the main thread is; float settings are copied
-        // with every job.
-        if (!r5::startRenderThread(renderThread, [terminate = std::get_terminate()] {
-                std::set_terminate(terminate);
-                set_current_thread_name("R5 render");
-                xrDebug::no_dialogs_on_this_thread();
-            }, [](const char* reason) {
-                Msg("! R5THREAD refused=%s", reason);
-                FATAL("R5: the device was asked for while the render thread could not be joined");
-            }))
-            FATAL("R5: the render thread could not be started");
-        if (renderThread != r5_render::Mode::off)
-            Msg("R5THREAD mode=%s", renderThread == r5_render::Mode::on ? "on" : "sync");
+        commandedRenderThread = renderThread;
+        startRender(renderThread);
         r5_timing::setVideoMemory([](unsigned long long& used, unsigned long long& budget) {
             IDXGIAdapter3* adapter = nullptr;
             if (!HW.m_pAdapter || FAILED(HW.m_pAdapter->QueryInterface(&adapter)))
@@ -1243,6 +1251,24 @@ namespace
 } // namespace
 #endif
 
+// N9 T2: the fix switch render_thread (r5_fix_off, -r5_diag only) takes the render thread away and gives
+// it back between two frames, so that one start can compare both. Only with no frame handed over.
+static void applyRenderThreadSwitch()
+{
+    if (commandedRenderThread == r5_render::Mode::off)
+        return;
+    const bool wanted = !r5_fix_switches::off(r5_fix_switches::Fix::render_thread);
+    if (wanted == r5_render::threadExists())
+        return;
+    if (wanted)
+        startRender(commandedRenderThread);
+    else
+    {
+        r5::stopRenderThread();
+        Msg("R5THREAD mode=off");
+    }
+}
+
 // What follows a present of R5, from its result: the timers' row, the failure, the receipts and the UI
 // check. With `on` this runs a frame after the hand-over.
 static void consumePresent(const r5::FrameResult& presented)
@@ -1381,9 +1407,10 @@ void CHW::PresentSwapChain(u32 syncInterval, u32 flags)
 
     if (usingR5())
     {
-        timedPresent.withResult = r5_render::threadExists();
         // `on`: the frame before, if it is still out, ends first.
         collectPresented();
+        applyRenderThreadSwitch();
+        timedPresent.withResult = r5_render::threadExists();
         Microsoft::WRL::ComPtr<IDXGISwapChain3> chain;
         R_CHK(m_pSwapChain->QueryInterface(IID_PPV_ARGS(&chain)));
         // Counted where the frame leaves the main thread, not where Present returns (N9 T0).
