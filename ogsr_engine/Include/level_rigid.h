@@ -69,6 +69,7 @@
 #include <vector>
 
 #include "level_mesh_check.h"
+#include "r5_fix_switches.h"
 
 namespace level_rigid {
 
@@ -150,11 +151,9 @@ inline bool sameBits(const float a[16], const float b[16]) {
 // Set by the producer for a run that shares nothing: the R4 control.
 inline std::atomic<bool> unsharedRun{ false };
 
-// The mesh_reuse switch of this frame; a merge with the common fix switches
-// (r5_fix_switches.h, name mesh_reuse) replaces the body.
-inline std::atomic<bool> meshReuseSwitchedOff{ false };
+// The frame's mesh_reuse switch is off.
 inline bool meshReuseOff() {
-    return meshReuseSwitchedOff.load(std::memory_order_relaxed);
+    return r5_fix_switches::off(r5_fix_switches::Fix::mesh_reuse);
 }
 
 // Every draw checks its own mesh, as before the reuse.

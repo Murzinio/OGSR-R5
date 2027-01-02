@@ -686,9 +686,17 @@ uint64_t HashedBy(Call call)
 // The frame's mesh_reuse switch off, as the main thread takes it before a frame.
 struct ReuseOff
 {
-    const bool previous = level_rigid::meshReuseSwitchedOff.load();
-    ReuseOff() { level_rigid::meshReuseSwitchedOff = true; }
-    ~ReuseOff() { level_rigid::meshReuseSwitchedOff = previous; }
+    const r5_fix_switches::Mask previous = r5_fix_switches::requested();
+    ReuseOff()
+    {
+        r5_fix_switches::request(previous | r5_fix_switches::bit(r5_fix_switches::Fix::mesh_reuse));
+        r5_fix_switches::takeFrame();
+    }
+    ~ReuseOff()
+    {
+        r5_fix_switches::request(previous);
+        r5_fix_switches::takeFrame();
+    }
 };
 
 // A run of the R4 control.
