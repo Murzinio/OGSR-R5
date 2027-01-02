@@ -2,6 +2,8 @@
 // queued stream before recording and owning the slot resources and exposure history until the
 // presenter releases them.
 #pragma once
+#include "../../Include/r5_fix_switches.h"
+#include "../../Include/r5_gpu_scene.h"
 #include "../../Include/r5_diag_gate.h"
 
 
@@ -47,17 +49,21 @@
 #include "../../Include/level_peaks.h"
 #include "../../Include/level_exposure.h"
 #include "../../Include/level_exposure_shader.h"
+#include "../../Include/level_post_store.h"
 #include "../../Include/level_frame.h"
 #include "../../Include/level_grade.h"
 #include "../../Include/level_grade_shader.h"
 #include "../../Include/level_pip.h"
 #include "../../Include/level_post.h"
 #include "../../Include/level_post_shader.h"
+#include "../../Include/level_post_store.h"
 #include "../../Include/level_targets.h"
 #include "../../Include/level_temporal.h"
 #include "../../Include/level_temporal_shader.h"
 #include "../../Include/level_velocity_shader.h"
 #include "../../Include/level_view.h"
+#include "../../Include/r5_attachment_copies.h"
+#include "../../Include/level_checked.h"
 #include "../../Include/r5_audit.h"
 // First-person stream and receipt shared by the collector and recorder.
 #include "../../Include/level_hands.h"
@@ -89,6 +95,7 @@
 #include "r5_native_shadow_pass.h"
 #include "r5_native_shadow_targets.h"
 #include "r5_native_meadow.h"
+#include "r5_native_resident.h"
 #include "r5_native_wind_motion.h"
 #include "r5_native_models.h"
 #include "r5_native_particles.h"
@@ -198,8 +205,22 @@ public:
     }
 
     // Validates and queues one view. A frame accepts a main view alone or a scope view followed by its matching main.
+    // The entries of a list the collection already checked (level_checked) are not walked again.
     HRESULT enqueue(const level_view::View& view)
     {
+        try
+        {
+            return enqueue(level_checked::Proof::unproven(view));
+        }
+        catch (...)
+        {
+            return poison(E_OUTOFMEMORY);
+        }
+    }
+
+    HRESULT enqueue(const level_checked::Sealed& sealed)
+    {
+        const level_view::View& view = sealed.view();
         if (FAILED(brokenHr_))
             return brokenHr_;
         // Incompatible modes reject early: legacy mode bypasses the
@@ -227,7 +248,7 @@ public:
         HRESULT hr = S_OK;
         try
         {
-            hr = validateView(view);
+            hr = validateView(view, !sealed.skip(level_checked::List::staticTrees));
         }
         catch (...)
         {
@@ -257,15 +278,15 @@ public:
             return reject("lighting_validate");
         if (!receiverGate(view))
             return reject("receiver_gate");
-        if (!level_wallmark::validate(view.wallmarks,
-                level_catalog::instance(), level_texture::instance()) ||
+        if (!level_wallmark::validate(view.wallmarks, level_catalog::instance(), level_texture::instance(),
+                !sealed.skip(level_checked::List::wallmarks)) ||
             !wallmarkGate(view))
         {
             return reject("wallmark_gate");
         }
-        if (!particleGate(view))
+        if (!particleGate(view, true))
             return reject("particle_gate");
-        if (!forwardGate(view))
+        if (!forwardGate(view, true, !sealed.skip(level_checked::List::forward)))
             return reject("forward_gate");
         if (!level_emissive::validate(view.emissive,
                 view.viewProjection, false))
@@ -293,11 +314,11 @@ public:
         {
             return reject("emissive_generation");
         }
-        if (!transparentGate(view))
+        if (!transparentGate(view, true))
             return reject("transparent_gate");
-        if (!meadowGate(view))
+        if (!meadowGate(view, true, !sealed.skip(level_checked::List::meadow)))
             return reject("meadow_gate");
-        if (!localGate(view))
+        if (!localGate(view, true, !sealed.skip(level_checked::List::lampCasters)))
             return reject("local_gate");
         // Deferred direct BRDF: every view carries a Direct
         // packet validated even when inactive, and the deferred flag must
@@ -381,9 +402,10 @@ public:
             }
             for (std::size_t i = 0; i < view.modelSurface.rigid.size(); ++i)
             {
-                if (!level_model_surface::validateBinding(
+                if (view.rigid.draws[i].geometry == nullptr ||
+                    !level_model_surface::validateBinding(
                         view.modelSurface.rigid[i], false,
-                        view.rigid.draws[i].vb.size(), false))
+                        view.rigid.draws[i].geometry->vb.size(), false))
                 {
                     return reject("model_surface_rigid",
                         static_cast<int>(i));
@@ -432,7 +454,7 @@ public:
                 level_texture::instance().names.size());
             const level_peaks::ViewScope peakView(view.pip);
             if (!level_shadow::validatePublished(view.shadows,
-                    level_catalog::instance(), imageCount))
+                    level_catalog::instance(), imageCount, !sealed.skip(level_checked::List::sunCasters)))
             {
                 return reject("shadow_validate");
             }
@@ -497,7 +519,7 @@ public:
         try
         {
             r5_timing::Part part(r5_csv::Cpu::submit_copy, csvView);
-            pending_.push_back(view);
+            pending_.push_back(sealed);
         }
         catch (...)
         {
@@ -564,6 +586,11 @@ public:
             refreshSamplerPasses();
         active_.swap(pending_);
         recording_ = true;
+        // One frame, one mask; and one answer on the list checks for every recording pass, from what the
+        // queued views were handed over with.
+        const r5_fix_switches::ViewScope fixes(active_.front().fixOff);
+        const level_checked::RecordScope checks(active_.recheck());
+        releaseOtherShadowArray(completedFence);
         const HRESULT hr = recordFrame(device, list, arena, slot);
         if (FAILED(hr))
             return poison(hr);
@@ -582,6 +609,7 @@ public:
         const level_view::View* mainView = findView(false);
         if (mainView == nullptr)
             return poison(R5_UNEXPECTED);
+        const r5_fix_switches::ViewScope fixes(mainView->fixOff);
         Slot& slot = slots_[recordingSlot_];
         Target& main = slot.targets[0];
         const D3D12_RESOURCE_DESC desc = output->GetDesc();
@@ -778,6 +806,8 @@ public:
                 return hr;
             ++created;
         }
+        if (const HRESULT hr = ensureStoredGrades(device, false, created); FAILED(hr))
+            return hr;
         // Else first asked for when r2_volumetric_lights is switched on.
         HRESULT conesHr = ConePass().ensure(device);
         if (SUCCEEDED(conesHr))
@@ -833,6 +863,9 @@ public:
     {
         if (signalled == 0)
             return poison(R5_UNEXPECTED);
+        for (unsigned i = 0; i < 2; ++i)
+            if (shadowArrayRecorded_[i])
+                shadowArrayFence_[i] = signalled;
         for (const level_view::View& view : active_)
         {
             const level_frame::Record& rec = view.frameRecord;
@@ -969,6 +1002,7 @@ private:
             slot.transparentUpload.reset();
         }
         models_.reset();
+        modelMemory_.reset();
         transparent_.reset();
         shadow_.reset();
         wallmark_.reset();
@@ -1020,6 +1054,8 @@ private:
             pso.Reset();
         for (auto& pso : gradeManowarPso_)
             pso.Reset();
+        for (auto& pso : gradeStoredPso_)
+            pso.Reset();
         for (auto& flare : gradeHousingPso_)
             for (auto& shafts : flare)
                 for (auto& pso : shafts)
@@ -1029,6 +1065,12 @@ private:
 public:
 
     // Returns the recorder to its initial view, target and pipeline state after GPU retirement.
+    // The fixes of the views that the next record() takes. Collection may already be a frame further.
+    r5_fix_switches::Mask pendingFixOff() const noexcept
+    {
+        return pending_.empty() ? r5_fix_switches::current() : pending_.front().fixOff;
+    }
+
     void reset()
     {
         samplerCheck_ = true;
@@ -1043,6 +1085,7 @@ public:
             slot.transparentUpload.reset();
         }
         models_.reset();
+        modelMemory_.reset();
         transparent_.reset();
         pending_.clear();
         active_.clear();
@@ -1055,12 +1098,22 @@ public:
         temporalRoot_.Reset();
         temporalPsoResolve_.Reset();
         temporalPsoCopy_.Reset();
+        temporalPsoHub_.Reset();
+        temporalPsoDisplayTap_.Reset();
+        temporalPsoResolveStored_.Reset();
+        storeRtvHeap_.Reset();
+        storeRtvStride_ = 0;
+        storeReady_ = false;
+        storedGradeFailed_ = false;
+        exposureTwoDrawsReady_ = false;
         temporalVs_.Reset();
         temporalPs_.Reset();
         temporalSrvHeap_.Reset();
         temporalSrvStride_ = 0;
         exposureRoot_.Reset();
         exposurePso_.Reset();
+        exposureBlockPso_.Reset();
+        exposureCellsPso_.Reset();
         exposureVs_.Reset();
         exposurePs_.Reset();
         exposureSrvHeap_.Reset();
@@ -1116,6 +1169,10 @@ public:
             ps.Reset();
         for (auto& pso : gradeManowarPso_)
             pso.Reset();
+        for (auto& ps : gradeStoredPs_)
+            ps.Reset();
+        for (auto& pso : gradeStoredPso_)
+            pso.Reset();
         for (UINT flare = 0; flare < 2; ++flare)
             for (UINT shafts = 0; shafts < 2; ++shafts)
             {
@@ -1131,6 +1188,7 @@ public:
         device_ = nullptr;
         velocityRoot_.Reset();
         velocityPso_.Reset();
+        velocityMoverPso_.Reset();
         velocityVs_.Reset();
         velocityPs_.Reset();
         velocitySrvHeap_.Reset();
@@ -1236,6 +1294,7 @@ public:
                 count += target.postDofFixtureReadback.resource.Get() != nullptr;
                 count += target.gradeScratch.Get() != nullptr;
                 count += target.prePp.Get() != nullptr;
+                count += target.displayStore.Get() != nullptr;
                 count += target.prePpReadback.resource.Get() != nullptr;
                 for (const auto& readback : target.gradeLensReadbacks)
                     count += readback.resource.Get() != nullptr;
@@ -1302,6 +1361,8 @@ public:
         // Deferred animated models: owned geometry plus image
         // resources (not heap memory or staging).
         count += models_.count();
+        // Model meshes in graphics memory.
+        count += modelMemory_.count();
         // Transparent: owned cube textures plus normal-set buffers
         // (not staging).
         count += transparent_.count();
@@ -1472,6 +1533,10 @@ private:
         UINT gradeWidth = 0;
         UINT gradeHeight = 0;
         Microsoft::WRL::ComPtr<ID3D12Resource> prePp;
+        // Display images stored for the post chain (level_post_store.h); rests in PSR.
+        Microsoft::WRL::ComPtr<ID3D12Resource> displayStore;
+        // Set while displayStore holds this frame's display image of the resolved hub.
+        std::optional<level_post_store::Look> storedHub;
         Microsoft::WRL::ComPtr<ID3D12Resource> shaftsTerm;
         bool shaftsTermActive = false;
         bool shaftsManowar = false; // the term is ss_manowar's two images
@@ -1580,6 +1645,8 @@ private:
         MeadowPass::Target meadowTarget;
         // Moving tree draws of this frame, repeated into the velocity target.
         std::vector<WindMotion::Tree> movingTrees;
+        // Grass and moving trees wrote their motion in the G-buffer pass: nothing is repeated.
+        bool gbufferMotion = false;
         // Local shadows: one sampled capture plus one issued receipt per
         // volume, per retired slot/view. The depth array itself is the
         // one shared LocalTargets below. Invalidated when inactive,
@@ -1646,7 +1713,8 @@ private:
     static_assert(sizeof(Constants) == 80);
 
     // Checks view dimensions, draw budgets and the collected geometry and material contract before recording.
-    static HRESULT validateView(const level_view::View& view)
+    // checkTrees: the static draws and tree rows weren't proven by the collection.
+    static HRESULT validateView(const level_view::View& view, bool checkTrees)
     {
         const level_peaks::ViewScope peakView(view.pip);
         level_peaks::note(level_peaks::List::static_view, view.draws.size(), kMaxDrawsPerView);
@@ -1694,7 +1762,7 @@ private:
                 receiptBytes += 12ull +
                     tree.instances.size() * sizeof(level_view::TreeInstance);
             }
-            if (!level_foliage::validate(view))
+            if (checkTrees && !level_foliage::validate(view))
                 return E_INVALIDARG;
         }
         else if (!view.trees.empty())
@@ -1738,9 +1806,9 @@ private:
     }
 
     // Validates particles and checks that their frame and generation agree with the surrounding deferred streams.
-    static bool particleGate(const level_view::View& view) noexcept
+    static bool particleGate(const level_view::View& view, bool checkList) noexcept
     {
-        if (!level_particles::validate(view.particles, false))
+        if (checkList && !level_particles::validate(view.particles, false))
             return false;
         if (view.particles.active != view.wallmarks.active)
             return false;
@@ -1753,18 +1821,18 @@ private:
     }
 
     // Validates the collected forward materials and their matching view inputs.
-    static bool forwardGate(const level_view::View& view) noexcept
+    static bool forwardGate(const level_view::View& view, bool checkList, bool checkDraws = true) noexcept
     {
-        return ForwardPass::validateView(view);
+        return ForwardPass::validateView(view, checkList, checkDraws);
     }
 
     // Emissive: the stream is validated (inspect false) on every
     // view, inactive too. A real stream needs deferred playback with the
     // forward stream active and the emissive generation matching the
     // forward generation.
-    static bool emissiveGate(const level_view::View& view) noexcept
+    static bool emissiveGate(const level_view::View& view, bool checkList) noexcept
     {
-        if (!level_emissive::validate(
+        if (checkList && !level_emissive::validate(
                 view.emissive, view.viewProjection, false))
         {
             return false;
@@ -1781,9 +1849,9 @@ private:
     // view, inactive too. A real stream needs deferred playback with the
     // emissive stream active and the transparent generation matching the
     // emissive generation.
-    static bool transparentGate(const level_view::View& view) noexcept
+    static bool transparentGate(const level_view::View& view, bool checkList) noexcept
     {
-        if (!level_transparent::validate(view.transparent,
+        if (checkList && !level_transparent::validate(view.transparent,
                 view.viewProjection, level_catalog::instance(),
                 level_texture::instance(), false))
         {
@@ -1803,9 +1871,9 @@ private:
     // is inactive. A real stream needs deferred playback with an active
     // shadow stream (for the wind waves image) and the meadow generation
     // matching the transparent generation.
-    static bool meadowGate(const level_view::View& view) noexcept
+    static bool meadowGate(const level_view::View& view, bool checkList, bool checkEntries = true) noexcept
     {
-        if (!level_meadow::validate(view.meadow, false))
+        if (checkList && !level_meadow::validate(view.meadow, false, checkEntries))
             return false;
         if (!view.meadow.active)
             return !view.transparent.active;
@@ -1819,12 +1887,12 @@ private:
     // inactive. A real stream needs deferred playback with an active
     // sun-shadow stream sharing its generation (validate already ties
     // the local generation to the lighting one).
-    static bool localGate(const level_view::View& view)
+    static bool localGate(const level_view::View& view, bool checkList, bool checkDraws = true)
     {
         const std::uint32_t imageCount = static_cast<std::uint32_t>(
             level_texture::instance().names.size());
-        if (!level_local::validate(view.local, view.lighting,
-                level_catalog::instance(), imageCount, false))
+        if (checkList && !level_local::validate(view.local, view.lighting,
+                level_catalog::instance(), imageCount, false, checkDraws))
         {
             return false;
         }
@@ -1852,6 +1920,7 @@ private:
             draws += view.equipment.draws.size();
         if (view.meadow.active)
             draws += view.meadow.batches.size();
+        r5_timing::csvCount(index, r5_csv::Count::fix_off, view.fixOff);
         r5_timing::csvCount(index, r5_csv::Count::draws, draws);
         r5_timing::csvCount(index, r5_csv::Count::lamps, view.lighting.lamps);
         r5_timing::csvCount(index, r5_csv::Count::shadowed_lamps, view.lighting.shadowedLamps);
@@ -1881,23 +1950,23 @@ private:
         {
             if (!receiverGate(check))
                 return E_INVALIDARG;
-            if (!level_wallmark::validate(check.wallmarks,
-                    level_catalog::instance(), level_texture::instance()) ||
+            if ((level_checked::recheck() && !level_wallmark::validate(check.wallmarks,
+                    level_catalog::instance(), level_texture::instance())) ||
                 !wallmarkGate(check))
             {
                 return E_INVALIDARG;
             }
-            if (!particleGate(check))
+            if (!particleGate(check, level_checked::recheck()))
                 return E_INVALIDARG;
-            if (!forwardGate(check))
+            if (!forwardGate(check, level_checked::recheck()))
                 return E_INVALIDARG;
-            if (!emissiveGate(check))
+            if (!emissiveGate(check, level_checked::recheck()))
                 return E_INVALIDARG;
-            if (!transparentGate(check))
+            if (!transparentGate(check, level_checked::recheck()))
                 return E_INVALIDARG;
-            if (!meadowGate(check))
+            if (!meadowGate(check, level_checked::recheck()))
                 return E_INVALIDARG;
-            if (!localGate(check))
+            if (!localGate(check, level_checked::recheck()))
                 return E_INVALIDARG;
             if (check.wallmarks.active !=
                 active_.front().wallmarks.active)
@@ -2001,6 +2070,7 @@ private:
             failedCall_ = "particles_.prepare", hr = particles_.prepare(device);
             if (FAILED(hr))
                 return hr;
+            reportOptional(particles_.swapError(), "forward_swap", forwardSwapReported_);
             failedCall_ = "distortion_.prepare", hr = distortion_.prepare(device);
             if (FAILED(hr))
                 return hr;
@@ -2028,6 +2098,24 @@ private:
                 return hr;
         }
         Slot& slot = slots_[slotIndex];
+        // Model meshes in graphics memory: the slot has retired. Buffers are filled on this list.
+        modelMemory_.begin(device, list, slotIndex);
+        struct ModelMemoryScope
+        {
+            ResidentMeshes& memory;
+            ~ModelMemoryScope() { memory.end(); }
+        } const modelMemoryScope{modelMemory_};
+        const bool resident = !r5_fix_switches::off(r5_fix_switches::Fix::mesh_gpu);
+        for (const level_resident::Kind kind : {level_resident::Kind::rigid, level_resident::Kind::skin,
+                 level_resident::Kind::shadow, level_resident::Kind::grass})
+            modelMemory_.keep(kind, resident);
+        rigid_.setModelMemory(&modelMemory_, resident);
+        gbufferRigid_.setModelMemory(&modelMemory_, resident);
+        skin_.setModelMemory(&modelMemory_, resident);
+        gbufferSkin_.setModelMemory(&modelMemory_, resident);
+        // Also the emissive and transparent passes, which take their meshes from there.
+        shadow_.modelCache().setModelMemory(&modelMemory_, resident);
+        meadow_.setModelMemory(&modelMemory_, resident);
         if (deferred)
         {
             // Deferred animated models: one staging begin per
@@ -2219,6 +2307,10 @@ private:
             hr = timed(r5_gpu::Pass::post_temporal, [&] { return recordTemporal(device, list, slot, slotIndex); });
         if (FAILED(hr))
             return hr;
+        // The resolved hub's display image for the passes below, each of which computed it itself.
+        failedCall_ = "recordDisplayHub", hr = recordDisplayHub(device, list, slot, slotIndex);
+        if (FAILED(hr))
+            return hr;
         failedCall_ = "recordPostShafts",
             hr = timed(r5_gpu::Pass::post_shafts, [&] { return recordPostShafts(device, list, slot, slotIndex); });
         if (FAILED(hr))
@@ -2287,6 +2379,12 @@ private:
         }
         if (counted && arena)
             r5_timing::csvCount(0, r5_csv::Count::frame_upload_bytes, arena->usedBytes() - frameStartBytes);
+        if (counted)
+        {
+            r5_timing::csvCount(0, r5_csv::Count::model_upload_bytes, modelMemory_.uploadedBytes());
+            r5_timing::csvCount(0, r5_csv::Count::model_compare_bytes, modelMemory_.comparedBytes());
+            r5_timing::csvCount(0, r5_csv::Count::model_resident_bytes, modelMemory_.residentBytes());
+        }
         // Transition once per active view after its last draw. The passes
         // above restore render-target and depth-write access, which are the declared
         // before-states here; copyToOutput/copyAttachments consume
@@ -2298,14 +2396,19 @@ private:
             for (const level_view::View& view : active_)
             {
                 Target& target = slot.targets[view.pip ? 1 : 0];
-                barriers[count++] = transition(target.id.Get(),
-                    D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATE_COPY_SOURCE);
-                barriers[count++] = transition(target.color.Get(),
-                    D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATE_COPY_SOURCE);
-                barriers[count++] = transition(target.depth.Get(),
-                    D3D12_RESOURCE_STATE_DEPTH_WRITE, D3D12_RESOURCE_STATE_COPY_SOURCE);
+                const unsigned copied = copiedAttachments(view);
+                if (copied & r5_attachments::kId)
+                    barriers[count++] = transition(target.id.Get(),
+                        D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATE_COPY_SOURCE);
+                if (copied & r5_attachments::kColor)
+                    barriers[count++] = transition(target.color.Get(),
+                        D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATE_COPY_SOURCE);
+                if (copied & r5_attachments::kDepth)
+                    barriers[count++] = transition(target.depth.Get(),
+                        D3D12_RESOURCE_STATE_DEPTH_WRITE, D3D12_RESOURCE_STATE_COPY_SOURCE);
             }
-            list->ResourceBarrier(count, barriers);
+            if (count)
+                list->ResourceBarrier(count, barriers);
         }
         return S_OK;
     }
@@ -2404,9 +2507,29 @@ private:
         desc.SampleDesc.Count = 1;
     }
 
+    // The constants of level_temporal_shader.h: the resolve, its copy and the stored display images.
+    struct TemporalConstants
+    {
+        float historyWeight;
+        uint32_t historyValid;
+        uint32_t width;
+        uint32_t height;
+        level_temporal::Jitter worldJitterDeltaNdc;
+        uint32_t depthValid;
+        float casIntensity;
+        // Display-domain resolve only (first 8 dwords are the shared part).
+        float exposureScale;
+        uint32_t mainAces;
+        float gradeExposure;
+        float gradeSaturation;
+        float gradeColor[3];
+        float pad;
+    };
+    static_assert(sizeof(TemporalConstants) == 64);
+
     static constexpr uint32_t kHistoryColorRtvs =
         level_targets::kViews * level_targets::kSlotsPerView;
-    static constexpr UINT kTemporalSrvsPerSlot = 8;
+    static constexpr UINT kTemporalSrvsPerSlot = 9; // t8: the stored display image of the current scene
 
     // Create (or rebind on size/generation change) one view's
     // three FP16 history targets and their RTV/SRV descriptors. Rebind
@@ -2545,8 +2668,8 @@ private:
     // heap. Created once; reset only at idle.
     HRESULT ensureTemporal(ID3D12Device* device)
     {
-        if (temporalPsoResolve_)
-            return S_OK;
+        if (temporalPsoCopy_)
+            return S_OK; // the last one the resolve needs; a failure before it starts over
         // Strict native resolves in the display domain. Fixed per run.
         temporalDisplay_ = r5_audit::nativeOnlyRequested() && gradePresentEnabled() &&
             !legacyN7Mode() && !postTraceTestEnabled();
@@ -2614,6 +2737,15 @@ private:
             D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
         if (temporalSrvStride_ == 0)
             return R5_UNEXPECTED;
+        // Null views until the first write: the stored display image is drawn with only t0 bound.
+        D3D12_SHADER_RESOURCE_VIEW_DESC none{};
+        none.Format = DXGI_FORMAT_R16G16B16A16_FLOAT;
+        none.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
+        none.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
+        none.Texture2D.MipLevels = 1;
+        for (UINT i = 0; i < heap.NumDescriptors; ++i)
+            device->CreateShaderResourceView(nullptr, &none,
+                offset(temporalSrvHeap_->GetCPUDescriptorHandleForHeapStart(), temporalSrvStride_, i));
 
         D3D12_GRAPHICS_PIPELINE_STATE_DESC desc{};
         desc.pRootSignature = temporalRoot_.Get();
@@ -2657,6 +2789,214 @@ private:
             IID_PPV_ARGS(&temporalPsoCopy_));
         if (FAILED(hr))
             return hr;
+        // The stored display images are optional: everything they need, or none of it.
+        storeReady_ = false;
+        if (temporalDisplay_)
+        {
+            const HRESULT store = ensureDisplayStorePipelines(device, temporalSource, desc);
+            storeReady_ = SUCCEEDED(store);
+            if (!storeReady_)
+            {
+                temporalPsoHub_.Reset();
+                temporalPsoDisplayTap_.Reset();
+                temporalPsoResolveStored_.Reset();
+                storeRtvHeap_.Reset();
+                repairOff("stored_display", store);
+            }
+        }
+        return S_OK;
+    }
+
+    // The draws into the stored display image (level_post_store.h): the temporal shader's own display
+    // map, so the same constants give the same values. desc is the copy's, with the FP16 output.
+    HRESULT ensureDisplayStorePipelines(ID3D12Device* device, const std::string& temporalSource,
+        D3D12_GRAPHICS_PIPELINE_STATE_DESC desc)
+    {
+        Microsoft::WRL::ComPtr<ID3DBlob> ps, errors;
+        HRESULT hr = r5_shader::compile(temporalSource.data(), temporalSource.size(),
+            "level_temporal_shader.h", nullptr, nullptr, "PSDisplayHub", "ps_5_0",
+            D3DCOMPILE_ENABLE_STRICTNESS | D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &ps, &errors);
+        if (FAILED(hr) || !ps)
+            return FAILED(hr) ? hr : E_FAIL;
+        desc.PS = {ps->GetBufferPointer(), ps->GetBufferSize()};
+        desc.RTVFormats[0] = DXGI_FORMAT_R16G16B16A16_FLOAT;
+        hr = r5_shader::graphicsPipeline(device, &desc, IID_PPV_ARGS(&temporalPsoHub_));
+        if (FAILED(hr))
+            return hr;
+        ps.Reset();
+        hr = r5_shader::compile(temporalSource.data(), temporalSource.size(),
+            "level_temporal_shader.h", nullptr, nullptr, "PSDisplayTap", "ps_5_0",
+            D3DCOMPILE_ENABLE_STRICTNESS | D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &ps, &errors);
+        if (FAILED(hr) || !ps)
+            return FAILED(hr) ? hr : E_FAIL;
+        desc.PS = {ps->GetBufferPointer(), ps->GetBufferSize()};
+        hr = r5_shader::graphicsPipeline(device, &desc, IID_PPV_ARGS(&temporalPsoDisplayTap_));
+        if (FAILED(hr))
+            return hr;
+        // The resolve that reads its taps from the pre-pass.
+        const D3D_SHADER_MACRO stored[]{{"R5_TAA_STORED", "1"}, {nullptr, nullptr}};
+        ps.Reset();
+        hr = r5_shader::compile(temporalSource.data(), temporalSource.size(),
+            "level_temporal_shader.h", stored, nullptr, "PSMain", "ps_5_0",
+            D3DCOMPILE_ENABLE_STRICTNESS | D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &ps, &errors);
+        if (FAILED(hr) || !ps)
+            return FAILED(hr) ? hr : E_FAIL;
+        auto resolve = desc;
+        resolve.PS = {ps->GetBufferPointer(), ps->GetBufferSize()};
+        resolve.NumRenderTargets = 3;
+        resolve.RTVFormats[1] = DXGI_FORMAT_R8_UINT;
+        resolve.RTVFormats[2] = DXGI_FORMAT_R16_FLOAT;
+        hr = r5_shader::graphicsPipeline(device, &resolve, IID_PPV_ARGS(&temporalPsoResolveStored_));
+        if (FAILED(hr))
+            return hr;
+        D3D12_DESCRIPTOR_HEAP_DESC heap{};
+        heap.Type = D3D12_DESCRIPTOR_HEAP_TYPE_RTV;
+        heap.NumDescriptors = kNativeFrameSlots;
+        hr = device->CreateDescriptorHeap(&heap, IID_PPV_ARGS(&storeRtvHeap_));
+        if (FAILED(hr))
+            return hr;
+        storeRtvStride_ = device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_RTV);
+        return storeRtvStride_ ? S_OK : R5_UNEXPECTED;
+    }
+
+    // The store of one frame slot, in the main view's size. The slot has retired before it is replaced.
+    HRESULT ensureDisplayStore(ID3D12Device* device, Target& main, unsigned slotIndex, UINT width, UINT height)
+    {
+        if (main.displayStore)
+        {
+            const auto desc = main.displayStore->GetDesc();
+            if (desc.Width == width && desc.Height == height)
+                return S_OK;
+            main.displayStore.Reset();
+        }
+        D3D12_HEAP_PROPERTIES heap{};
+        heap.Type = D3D12_HEAP_TYPE_DEFAULT;
+        const auto desc = textureDesc(width, height, DXGI_FORMAT_R16G16B16A16_FLOAT,
+            D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET);
+        const HRESULT hr = createTexture(device, heap, desc,
+            D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, nullptr, &main.displayStore);
+        if (FAILED(hr))
+            return hr;
+        main.displayStore->SetName(L"display store");
+        device->CreateRenderTargetView(main.displayStore.Get(), nullptr,
+            offset(storeRtvHeap_->GetCPUDescriptorHandleForHeapStart(), storeRtvStride_, slotIndex));
+        return S_OK;
+    }
+
+    // One full-screen draw into the store. The caller has bound the temporal root signature, the
+    // slot's table and the constants.
+    void drawDisplayStore(ID3D12GraphicsCommandList* list, Target& main, unsigned slotIndex,
+        ID3D12PipelineState* pso, UINT width, UINT height)
+    {
+        auto barrier = transition(main.displayStore.Get(), D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE,
+            D3D12_RESOURCE_STATE_RENDER_TARGET);
+        list->ResourceBarrier(1, &barrier);
+        const auto rtv = offset(storeRtvHeap_->GetCPUDescriptorHandleForHeapStart(), storeRtvStride_, slotIndex);
+        list->OMSetRenderTargets(1, &rtv, FALSE, nullptr);
+        const D3D12_VIEWPORT viewport{0.f, 0.f, static_cast<float>(width), static_cast<float>(height), 0.f, 1.f};
+        const D3D12_RECT scissor{0, 0, static_cast<LONG>(width), static_cast<LONG>(height)};
+        list->RSSetViewports(1, &viewport);
+        list->RSSetScissorRects(1, &scissor);
+        list->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+        list->SetPipelineState(pso);
+        list->DrawInstanced(3, 1, 0, 0);
+        std::swap(barrier.Transition.StateBefore, barrier.Transition.StateAfter);
+        list->ResourceBarrier(1, &barrier);
+    }
+
+    static bool displayRoute()
+    {
+        return r5_audit::nativeOnlyRequested() && gradePresentEnabled() && !legacyN7Mode() &&
+            !postTraceTestEnabled();
+    }
+
+    // The grade values of the main view, as recordGrade picks them.
+    static const level_post_bloom::ColorGrade& mainGradeFor(const level_view::View& view, const Target& main)
+    {
+        return main.gradeMainAces && mainParityFor(view) ? view.mainParity->grade : view.postBloom.grade;
+    }
+
+    // The constants of R4's display map with these grade values.
+    static level_post_store::Look displayLook(const level_post_bloom::ColorGrade& grade, float exposureScale)
+    {
+        return {exposureScale, level_post_bloom::displayCurveExposure(grade), grade.saturation,
+            {grade.color[0], grade.color[1], grade.color[2]}};
+    }
+
+    // Draws the display image of the resolved hub once, for the passes that mapped it themselves.
+    // Does nothing when no pass of this frame can read it.
+    HRESULT recordDisplayHub(ID3D12Device* device, ID3D12GraphicsCommandList* list, Slot& slot, unsigned slotIndex)
+    {
+        Target& main = slot.targets[0];
+        main.storedHub.reset();
+        const level_view::View* view = findView(false);
+        if (!view)
+            return S_OK;
+        level_post_store::Frame frame{};
+        frame.displayRoute = displayRoute();
+        frame.mainAces = main.gradeMainAces;
+        frame.depthOfField = !postDofSkipReason(*view);
+        frame.manowar = view->deferred && view->postShafts.decision == level_post_shafts::Decision::manowar &&
+            !shaftsOmitted();
+        if (!level_post_store::storeHub(postStore(), frame))
+            return S_OK;
+        if (!main.color)
+            return R5_UNEXPECTED;
+        HRESULT hr = ensureTemporal(device);
+        if (SUCCEEDED(hr) && !temporalDisplay_)
+            hr = R5_UNEXPECTED;
+        if (FAILED(hr))
+            return hr;
+        if (!storeReady_)
+            return S_OK;
+        if (const HRESULT store = ensureDisplayStore(device, main, slotIndex, view->width, view->height); FAILED(store))
+        {
+            repairOff("stored_display", store);
+            return S_OK;
+        }
+
+        const auto look = displayLook(mainGradeFor(*view, main), main.gradeExposureScale);
+        TemporalConstants constants{};
+        constants.width = view->width;
+        constants.height = view->height;
+        constants.exposureScale = look.exposureScale;
+        constants.mainAces = 1u;
+        constants.gradeExposure = look.curveExposure;
+        constants.gradeSaturation = look.saturation;
+        std::copy(std::begin(look.color), std::end(look.color), constants.gradeColor);
+        D3D12_SHADER_RESOURCE_VIEW_DESC srv{};
+        srv.Format = colorFormat();
+        srv.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
+        srv.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
+        srv.Texture2D.MipLevels = 1;
+        device->CreateShaderResourceView(main.color.Get(), &srv,
+            offset(temporalSrvHeap_->GetCPUDescriptorHandleForHeapStart(), temporalSrvStride_,
+                slotIndex * kTemporalSrvsPerSlot));
+
+        const PassScope pass(list, r5_gpu::Pass::post_display);
+        auto barrier = transition(main.color.Get(), D3D12_RESOURCE_STATE_RENDER_TARGET,
+            D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+        list->ResourceBarrier(1, &barrier);
+        ID3D12DescriptorHeap* heaps[] = { temporalSrvHeap_.Get() };
+        list->SetDescriptorHeaps(1, heaps);
+        list->SetGraphicsRootSignature(temporalRoot_.Get());
+        list->SetGraphicsRoot32BitConstants(0, 16, &constants, 0);
+        D3D12_GPU_DESCRIPTOR_HANDLE table = temporalSrvHeap_->GetGPUDescriptorHandleForHeapStart();
+        table.ptr += static_cast<UINT64>(temporalSrvStride_) * slotIndex * kTemporalSrvsPerSlot;
+        list->SetGraphicsRootDescriptorTable(1, table);
+        drawDisplayStore(list, main, slotIndex, temporalPsoHub_.Get(), view->width, view->height);
+        std::swap(barrier.Transition.StateBefore, barrier.Transition.StateAfter);
+        list->ResourceBarrier(1, &barrier);
+        main.storedHub = look;
+
+        static bool logged = false;
+        if (!logged)
+        {
+            logged = true;
+            coverageRow("R5STORE first=hub frame=%u temporal=%d grade=%d manowar=%d", view->frame,
+                postStore().temporal, postStore().grade, postStore().manowar);
+        }
+        frameRow("R5STORE %u %u main hub=1", view->frame, view->play);
         return S_OK;
     }
 
@@ -2716,6 +3056,15 @@ private:
         HRESULT hr = ensureTemporal(device);
         if (FAILED(hr))
             return hr;
+        // The resolve's 3x3 of display values, drawn once per pixel instead of nine times.
+        bool storedTaps = storeReady_ &&
+            level_post_store::storeTemporal(postStore(), temporalDisplay_, useHistory);
+        if (storedTaps)
+            if (const HRESULT store = ensureDisplayStore(device, main, slotIndex, rec.width, rec.height); FAILED(store))
+            {
+                repairOff("stored_temporal", store);
+                storedTaps = false;
+            }
 
         const D3D12_CPU_DESCRIPTOR_HANDLE srvBase = offset(
             temporalSrvHeap_->GetCPUDescriptorHandleForHeapStart(),
@@ -2748,6 +3097,9 @@ private:
         srv.Format = DXGI_FORMAT_R16_FLOAT;
         device->CreateShaderResourceView(histPrev.motionMag.Get(), &srv,
             offset(srvBase, temporalSrvStride_, 7));
+        srv.Format = DXGI_FORMAT_R16G16B16A16_FLOAT;
+        device->CreateShaderResourceView(storedTaps ? main.displayStore.Get() : nullptr, &srv,
+            offset(srvBase, temporalSrvStride_, 8));
 
         const level_temporal::Jitter currentJitter{rec.jitterX, rec.jitterY};
         // Camera and world object writers use the previous main projection.
@@ -2759,31 +3111,12 @@ private:
         const auto worldJitterDelta = level_temporal::jitterDeltaNdc(
             currentJitter, previousJitter, rec.width, rec.height);
 
-        // Matches the constants for the main temporal resolve, including the previous frame and jitter inputs.
-        struct Constants
-        {
-            float historyWeight;
-            uint32_t historyValid;
-            uint32_t width;
-            uint32_t height;
-            level_temporal::Jitter worldJitterDeltaNdc;
-            uint32_t depthValid;
-            float casIntensity;
-            // Display-domain resolve only (first 8 dwords are the shared part).
-            float exposureScale;
-            uint32_t mainAces;
-            float gradeExposure;
-            float gradeSaturation;
-            float gradeColor[3];
-            float pad;
-        };
-        static_assert(sizeof(Constants) == 64);
         // Native-only sharpens in the grade, on display values.
         // Hybrid and runs without the grade keep CAS in the copy below.
         if (mainView->cas > 0.f && r5_audit::nativeOnlyRequested() && gradePresentEnabled() &&
             !legacyN7Mode() && !postTraceTestEnabled())
             slot.targets[0].gradeCas = mainView->cas;
-        Constants constants{level_temporal::kHistoryWeight,
+        TemporalConstants constants{level_temporal::kHistoryWeight,
             useHistory ? 1u : (rec.cameraCut && temporalDisplay_ ? 2u : 0u), rec.width, rec.height, worldJitterDelta,
             hasDepthSrv ? 1u : 0u, slot.targets[0].gradeCas > 0.f ? 0.f : mainView->cas};
         if (temporalDisplay_)
@@ -2844,13 +3177,23 @@ private:
         ID3D12DescriptorHeap* heaps[] = { temporalSrvHeap_.Get() };
         list->SetDescriptorHeaps(1, heaps);
         list->SetGraphicsRootSignature(temporalRoot_.Get());
-        list->SetPipelineState(temporalPsoResolve_.Get());
         list->SetGraphicsRoot32BitConstants(0, temporalDisplay_ ? 16 : 8, &constants, 0);
         D3D12_GPU_DESCRIPTOR_HANDLE resolveTable =
             temporalSrvHeap_->GetGPUDescriptorHandleForHeapStart();
         resolveTable.ptr += static_cast<UINT64>(temporalSrvStride_) *
             slotIndex * kTemporalSrvsPerSlot;
         list->SetGraphicsRootDescriptorTable(1, resolveTable);
+        if (storedTaps)
+        {
+            drawDisplayStore(list, main, slotIndex, temporalPsoDisplayTap_.Get(), rec.width, rec.height);
+            static bool logged = false;
+            if (!logged)
+            {
+                logged = true;
+                coverageRow("R5STORE first=temporal frame=%u", mainView->frame);
+            }
+        }
+        list->SetPipelineState(storedTaps ? temporalPsoResolveStored_.Get() : temporalPsoResolve_.Get());
         const auto historyRtvs = historyRtvHeap_->GetCPUDescriptorHandleForHeapStart();
         const D3D12_CPU_DESCRIPTOR_HANDLE histRtvs[] = {
             offset(historyRtvs, historyRtvStride_,
@@ -2911,7 +3254,7 @@ private:
     HRESULT ensureExposure(ID3D12Device* device)
     {
         if (exposurePso_)
-            return S_OK;
+            return S_OK; // the optional two-draw variants were tried with it
         constexpr UINT flags =
             D3DCOMPILE_ENABLE_STRICTNESS | D3DCOMPILE_OPTIMIZATION_LEVEL3;
         Microsoft::WRL::ComPtr<ID3DBlob> errors;
@@ -2959,13 +3302,13 @@ private:
 
         D3D12_DESCRIPTOR_HEAP_DESC heap{};
         heap.Type = D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;
-        heap.NumDescriptors = kNativeFrameSlots;
+        heap.NumDescriptors = 2 * kNativeFrameSlots; // per slot: the scene, then the block image
         heap.Flags = D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE;
         hr = device->CreateDescriptorHeap(&heap, IID_PPV_ARGS(&exposureSrvHeap_));
         if (FAILED(hr))
             return hr;
         heap.Type = D3D12_DESCRIPTOR_HEAP_TYPE_RTV;
-        heap.Flags = D3D12_DESCRIPTOR_HEAP_FLAG_NONE;
+        heap.Flags = D3D12_DESCRIPTOR_HEAP_FLAG_NONE; // per slot: the grid, then the block image
         hr = device->CreateDescriptorHeap(&heap, IID_PPV_ARGS(&exposureRtvHeap_));
         if (FAILED(hr))
             return hr;
@@ -2995,7 +3338,44 @@ private:
         desc.SampleDesc.Count = 1;
         hr = r5_shader::graphicsPipeline(device, &desc,
             IID_PPV_ARGS(&exposurePso_));
-        return FAILED(hr) ? hr : (exposurePso_ ? S_OK : E_FAIL);
+        if (FAILED(hr) || !exposurePso_)
+            return FAILED(hr) ? hr : E_FAIL;
+        // The two-draw reduction is optional: without it the one draw above stays.
+        const HRESULT two = ensureExposureTwoDraws(device, flags, desc);
+        exposureTwoDrawsReady_ = SUCCEEDED(two);
+        if (!exposureTwoDrawsReady_)
+        {
+            exposureBlockPso_.Reset();
+            exposureCellsPso_.Reset();
+            repairOff("two_draw_exposure", two);
+        }
+        return S_OK;
+    }
+
+    HRESULT ensureExposureTwoDraws(ID3D12Device* device, UINT flags, D3D12_GRAPHICS_PIPELINE_STATE_DESC desc)
+    {
+        Microsoft::WRL::ComPtr<ID3DBlob> blockPs, cellsPs, errors;
+        HRESULT hr = r5_shader::compile(level_exposure_shader::source,
+            sizeof(level_exposure_shader::source) - 1,
+            "level_exposure_shader.h", nullptr, nullptr, "PSBlock", "ps_5_0",
+            flags, 0, &blockPs, &errors);
+        if (FAILED(hr) || !blockPs)
+            return FAILED(hr) ? hr : E_FAIL;
+        errors.Reset();
+        hr = r5_shader::compile(level_exposure_shader::source,
+            sizeof(level_exposure_shader::source) - 1,
+            "level_exposure_shader.h", nullptr, nullptr, "PSCells", "ps_5_0",
+            flags, 0, &cellsPs, &errors);
+        if (FAILED(hr) || !cellsPs)
+            return FAILED(hr) ? hr : E_FAIL;
+        desc.PS = {blockPs->GetBufferPointer(), blockPs->GetBufferSize()};
+        desc.RTVFormats[0] = DXGI_FORMAT_R32G32_FLOAT;
+        hr = r5_shader::graphicsPipeline(device, &desc, IID_PPV_ARGS(&exposureBlockPso_));
+        if (FAILED(hr))
+            return hr;
+        desc.PS = {cellsPs->GetBufferPointer(), cellsPs->GetBufferSize()};
+        desc.RTVFormats[0] = DXGI_FORMAT_R16G16B16A16_FLOAT;
+        return r5_shader::graphicsPipeline(device, &desc, IID_PPV_ARGS(&exposureCellsPso_));
     }
 
     // Reduce the main view's FP16 Scene plane to a 64x64
@@ -3050,6 +3430,22 @@ private:
             if (FAILED(hr))
                 return hr;
         }
+        bool twoDraws = postRepairs() && exposureTwoDrawsReady_;
+        constexpr UINT kBlockEdge = level_exposure::kGrid * level_exposure::kBlocks;
+        if (twoDraws && !entry.blocks)
+        {
+            D3D12_HEAP_PROPERTIES heap{};
+            heap.Type = D3D12_HEAP_TYPE_DEFAULT;
+            const D3D12_RESOURCE_DESC desc = textureDesc(kBlockEdge, kBlockEdge,
+                DXGI_FORMAT_R32G32_FLOAT, D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET);
+            hr = createTexture(device, heap, desc,
+                D3D12_RESOURCE_STATE_RENDER_TARGET, nullptr, &entry.blocks);
+            if (FAILED(hr))
+            {
+                repairOff("two_draw_exposure", hr);
+                twoDraws = false;
+            }
+        }
         D3D12_SHADER_RESOURCE_VIEW_DESC srv{};
         srv.Format = DXGI_FORMAT_R16G16B16A16_FLOAT;
         srv.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
@@ -3057,7 +3453,17 @@ private:
         srv.Texture2D.MipLevels = 1;
         device->CreateShaderResourceView(sceneTex, &srv,
             offset(exposureSrvHeap_->GetCPUDescriptorHandleForHeapStart(),
-                exposureSrvStride_, slotIndex));
+                exposureSrvStride_, 2 * slotIndex));
+        const auto blockRtv = offset(exposureRtvHeap_->GetCPUDescriptorHandleForHeapStart(),
+            exposureRtvStride_, kNativeFrameSlots + slotIndex);
+        if (twoDraws)
+        {
+            device->CreateRenderTargetView(entry.blocks.Get(), nullptr, blockRtv);
+            srv.Format = DXGI_FORMAT_R32G32_FLOAT;
+            device->CreateShaderResourceView(entry.blocks.Get(), &srv,
+                offset(exposureSrvHeap_->GetCPUDescriptorHandleForHeapStart(),
+                    exposureSrvStride_, 2 * slotIndex + 1));
+        }
 
         // Packs the dimensions and reduction controls consumed by the exposure shader.
         struct Constants
@@ -3085,12 +3491,29 @@ private:
         ID3D12DescriptorHeap* heaps[] = { exposureSrvHeap_.Get() };
         list->SetDescriptorHeaps(1, heaps);
         list->SetGraphicsRootSignature(exposureRoot_.Get());
-        list->SetPipelineState(exposurePso_.Get());
         list->SetGraphicsRoot32BitConstants(0, 8, &constants, 0);
         D3D12_GPU_DESCRIPTOR_HANDLE table =
             exposureSrvHeap_->GetGPUDescriptorHandleForHeapStart();
-        table.ptr += static_cast<UINT64>(exposureSrvStride_) * slotIndex;
+        table.ptr += static_cast<UINT64>(exposureSrvStride_) * 2 * slotIndex;
         list->SetGraphicsRootDescriptorTable(1, table);
+        list->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+        if (twoDraws)
+        {
+            list->SetPipelineState(exposureBlockPso_.Get());
+            list->OMSetRenderTargets(1, &blockRtv, FALSE, nullptr);
+            const D3D12_VIEWPORT blockViewport{0.f, 0.f, static_cast<float>(kBlockEdge),
+                static_cast<float>(kBlockEdge), 0.f, 1.f};
+            list->RSSetViewports(1, &blockViewport);
+            const D3D12_RECT blockScissor{0, 0, static_cast<LONG>(kBlockEdge), static_cast<LONG>(kBlockEdge)};
+            list->RSSetScissorRects(1, &blockScissor);
+            list->DrawInstanced(3, 1, 0, 0);
+            auto read = transition(entry.blocks.Get(), D3D12_RESOURCE_STATE_RENDER_TARGET,
+                D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+            list->ResourceBarrier(1, &read);
+            table.ptr += exposureSrvStride_;
+            list->SetGraphicsRootDescriptorTable(1, table);
+        }
+        list->SetPipelineState(twoDraws ? exposureCellsPso_.Get() : exposurePso_.Get());
         const D3D12_CPU_DESCRIPTOR_HANDLE scratchRtv = offset(
             exposureRtvHeap_->GetCPUDescriptorHandleForHeapStart(),
             exposureRtvStride_, slotIndex);
@@ -3102,8 +3525,13 @@ private:
         list->RSSetViewports(1, &viewport);
         const D3D12_RECT scissor = { 0, 0, 64, 64 };
         list->RSSetScissorRects(1, &scissor);
-        list->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
         list->DrawInstanced(3, 1, 0, 0);
+        if (twoDraws)
+        {
+            auto write = transition(entry.blocks.Get(), D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE,
+                D3D12_RESOURCE_STATE_RENDER_TARGET);
+            list->ResourceBarrier(1, &write);
+        }
         D3D12_RESOURCE_BARRIER toCopy[2] = {
             transition(sceneTex, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE,
                 D3D12_RESOURCE_STATE_RENDER_TARGET),
@@ -3370,6 +3798,11 @@ private:
         auto& main = slot.targets[0];
         main.shaftsTermActive = false;
         main.shaftsManowar = false;
+        reportOptional(postShafts_.optionalError(), "shafts_unorm", shaftsReported_);
+        reportOptional(manowar_.optionalError(), "manowar_variant", manowarReported_);
+        reportOptional(postBloom_.optionalError(), "stored_bloom_map", bloomReported_);
+        postShafts_.setEightBit(eightBitShafts());
+        manowar_.setEightBit(eightBitShafts());
         const auto& inputs = view->postShafts;
         if (inputs.manowarSelected && view->deferred && r5_audit::nativeOnlyRequested())
         {
@@ -3508,6 +3941,9 @@ private:
             hr = ensureManowarTerm(device, main, view);
         for (unsigned i = 0; i < 16 && SUCCEEDED(hr); ++i)
             hr = ensureGrade(device, (i & 1) != 0, (i & 2) != 0, true, (i & 4) != 0, (i & 8) != 0, true);
+        unsigned created = 0;
+        if (SUCCEEDED(hr))
+            hr = ensureStoredGrades(device, true, created);
         return hr;
     }
 
@@ -3536,9 +3972,12 @@ private:
             look.gradeExposure = level_post_bloom::displayCurveExposure(grade);
             look.gradeSaturation = grade.saturation;
         }
+        // The mask reads the stored display image when it was made from these same grade values.
+        const bool stored = postStore().manowar && manowar_.hasStored() && main.storedHub &&
+            main.gradeMainAces && *main.storedHub == displayLook(grade, main.gradeExposureScale);
         ID3D12Resource* term = nullptr;
         HRESULT hr = manowar_.record(device, list, slotIndex, main.light, main.color.Get(),
-            {view.width, view.height}, inputs, look, term);
+            {view.width, view.height}, inputs, look, term, stored ? main.displayStore.Get() : nullptr);
         if (FAILED(hr))
             return hr;
         list->OMSetRenderTargets(0, nullptr, FALSE, nullptr);
@@ -3578,18 +4017,20 @@ private:
             main.postShaftsFinalSkip = "omit_control";
             return S_OK;
         }
+        const bool direct = eightBitShafts(); // the term is drawn into main.shaftsTerm itself
         if (main.shaftsTerm)
         {
             const auto desc = main.shaftsTerm->GetDesc();
-            if (desc.Width != view.width || desc.Height != view.height)
+            if (desc.Width != view.width || desc.Height != view.height ||
+                (direct && !(desc.Flags & D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET)))
                 main.shaftsTerm.Reset();
         }
         if (!main.shaftsTerm)
         {
             D3D12_HEAP_PROPERTIES heap{};
             heap.Type = D3D12_HEAP_TYPE_DEFAULT;
-            const auto desc = textureDesc(view.width, view.height,
-                DXGI_FORMAT_R16G16B16A16_FLOAT, D3D12_RESOURCE_FLAG_NONE);
+            const auto desc = textureDesc(view.width, view.height, DXGI_FORMAT_R16G16B16A16_FLOAT,
+                direct ? D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET : D3D12_RESOURCE_FLAG_NONE);
             const HRESULT hr = createTexture(device, heap, desc,
                 D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, nullptr, &main.shaftsTerm);
             if (FAILED(hr))
@@ -3603,6 +4044,18 @@ private:
             hr = copyPostBlurTrace(device, list, scene, main.postShaftsFinalReadbacks[0]);
             if (FAILED(hr))
                 return hr;
+        }
+        if (direct)
+        {
+            // No trace here: a blur trace keeps the drawn-and-copied term.
+            hr = postShafts_.recordTermInto(device, list, slotIndex, inputs, {view.width, view.height},
+                main.shaftsTerm.Get());
+            if (FAILED(hr))
+                return hr;
+            list->OMSetRenderTargets(0, nullptr, FALSE, nullptr);
+            main.shaftsTermActive = true;
+            main.postShaftsFinalSkip = nullptr;
+            return S_OK;
         }
         ShaftsPass::Image term;
         hr = postShafts_.recordTerm(device, list, slotIndex, inputs, {view.width, view.height}, term);
@@ -3637,6 +4090,7 @@ private:
     {
         Target& main = slot.targets[0];
         main.postBlurTraceReady = false;
+        blurChainSkipped_ = false;
         const level_view::View* view = findView(false);
         if (!view || colorFormat() != BlurPass::kFormat)
             return S_OK;
@@ -3647,6 +4101,18 @@ private:
         const bool trace = postBlurTraceEnabled() && !view->directory.empty();
         auto& captures = main.postBlurReadbacks;
         HRESULT hr;
+        if (!level_post_blur::chainNeeded(postRepairs(), blurReaders(*view, main, trace)))
+        {
+            static bool logged = false;
+            if (!logged)
+            {
+                logged = true;
+                coverageRow("R5LAZYBLUR first=skip frame=%u", view->frame);
+            }
+            blurChainSkipped_ = true;
+            hr = postBlur_.skip(device, slotIndex, display);
+            return FAILED(hr) ? hr : S_OK;
+        }
         if (trace)
         {
             hr = copyPostBlurTrace(device, list,
@@ -3683,6 +4149,44 @@ private:
         }
         main.postBlurTraceReady = true;
         return S_OK;
+    }
+
+    // An optional part of a post pass repair could not be made: that pass keeps today's route.
+    static void repairOff(const char* what, HRESULT hr)
+    {
+        coverageRow("R5REPAIR off=%s hr=0x%08lx: old path", what, static_cast<unsigned long>(hr));
+    }
+
+    static void reportOptional(HRESULT hr, const char* what, bool& reported)
+    {
+        if (FAILED(hr) && !reported)
+        {
+            reported = true;
+            repairOff(what, hr);
+        }
+    }
+
+    // RGBA8 sun-shaft targets and the term without a copy (level_post_shafts.h). A blur trace keeps
+    // the FP16 route its captures expect.
+    bool eightBitShafts() const
+    {
+        return postRepairs() && !postBlurTraceEnabled();
+    }
+
+    // The readers of this frame's linear blur chain (level_post_blur.h).
+    static level_post_blur::Readers blurReaders(const level_view::View& view, const Target& main, bool trace)
+    {
+        level_post_blur::Readers readers{};
+        readers.depthOfField = !postDofSkipReason(view);
+        // The same choice as recordPostBloomBuild's; the exposure scale does not enter it.
+        readers.bloom = level_post_bloom::selectBuildResponse(bloomResponseMode(mainParityFor(view)),
+            main.gradeMainAces, postDofFixtureEnabled(), 1.f).mode !=
+            level_post_bloom::ResponseMode::mapBeforeBlur;
+        readers.rain = level_post_blur::streaksPossible(view.lighting.rain, view.lighting.rainAhead,
+            view.storm && std::any_of(view.storm->draws.begin(), view.storm->draws.end(),
+                [](const auto& draw) { return draw.kind == level_storm::Kind::Streak; }));
+        readers.trace = trace;
+        return readers;
     }
 
     // Checks the opt-in blur trace mode used by sampled post fixtures.
@@ -3736,10 +4240,14 @@ private:
         {
             // R4 builds bloom from the image with the lens already in it.
             // Hybrid keeps its existing back mask for shafts, without display reconstruction.
+            // The stored hub holds this map's own image of it when the constants are the same.
+            const bool stored = postStore().grade && main.storedHub &&
+                *main.storedHub == displayLook(settings.grade, response.exposureScale) &&
+                postBloom_.storedMapReady(device, main.shaftsTermActive, main.shaftsManowar);
             HRESULT hr = postBloom_.recordMap(device, list, slotIndex, display, settings.grade,
-                response.exposureScale, main.color.Get(),
+                response.exposureScale, stored ? main.displayStore.Get() : main.color.Get(),
                 main.shaftsTermActive ? main.shaftsTerm.Get() : nullptr,
-                main.shaftsManowar);
+                main.shaftsManowar, stored);
             if (FAILED(hr))
                 return hr;
             hr = postBlur_.recordBloomBlur2(device, list, slotIndex, postBloom_.mapOutput(slotIndex), display);
@@ -4518,8 +5026,10 @@ private:
     }
 
     Microsoft::WRL::ComPtr<ID3D12PipelineState>& gradePsoFor(bool toPrePp, bool lensFlare, bool shafts, bool housing,
-        bool cas, bool manowar = false)
+        bool cas, bool manowar = false, bool stored = false)
     {
+        if (stored)
+            return gradeStoredPso_[storedGradeShader(lensFlare, shafts, cas, manowar) + 12 * toPrePp];
         if (shafts && manowar)
             return gradeManowarPso_[lensFlare + 2 * housing + 4 * cas + 8 * toPrePp];
         if (cas)
@@ -4535,20 +5045,72 @@ private:
         return toPrePp ? gradeFp16Pso_ : gradePso_;
     }
 
+    // The shader of a grade variant that reads the stored hub: flare, no/OGSE/manowar shafts, CAS.
+    static unsigned storedGradeShader(bool lensFlare, bool shafts, bool cas, bool manowar)
+    {
+        return lensFlare + 2 * (shafts ? (manowar ? 2 : 1) : 0) + 6 * cas;
+    }
+
+    // Every grade variant that reads the stored hub; manowarOnly: those with its term.
+    HRESULT ensureStoredGrades(ID3D12Device* device, bool manowarOnly, unsigned& created)
+    {
+        // Optional: a variant that cannot be made switches the stored grade off.
+        for (unsigned i = 0; i < 24 && !storedGradeFailed_; ++i)
+        {
+            const bool toPrePp = i >= 12;
+            const unsigned shader = i % 12, kind = (shader >> 1) % 3;
+            if (manowarOnly && kind != 2)
+                continue;
+            const HRESULT hr = ensureGrade(device, toPrePp, (shader & 1) != 0, kind != 0, false, shader >= 6,
+                kind == 2, true);
+            if (FAILED(hr))
+            {
+                storedGradeFailed_ = true;
+                repairOff("stored_grade", hr);
+                break;
+            }
+            ++created;
+        }
+        return S_OK;
+    }
+
     // Builds or reuses the grade PSO matching the destination and compiled effect branches.
     HRESULT ensureGrade(ID3D12Device* device, bool toPrePp, bool lensFlare, bool shafts, bool housing, bool cas,
-        bool manowar = false)
+        bool manowar = false, bool stored = false)
     {
         manowar = manowar && shafts;
-        auto& pso = gradePsoFor(toPrePp, lensFlare, shafts, housing, cas, manowar);
+        if (stored && housing)
+            return E_INVALIDARG; // no such variant; the lens housing is not drawn
+        auto& pso = gradePsoFor(toPrePp, lensFlare, shafts, housing, cas, manowar, stored);
         if (pso)
             return S_OK;
         HRESULT hr = ensureGradeBindings(device);
         if (FAILED(hr))
             return hr;
+        auto& storedPs = gradeStoredPs_[storedGradeShader(lensFlare, shafts, cas, manowar)];
+        if (stored && !storedPs)
+        {
+            std::vector<D3D_SHADER_MACRO> defines{{"R5_SCENE_DISPLAY", "1"}};
+            if (shafts)
+                defines.push_back({"R5_SHAFTS_TERM", "1"});
+            if (manowar)
+                defines.push_back({"R5_SHAFTS_MANOWAR", "1"});
+            if (cas)
+                defines.push_back({"R5_GRADE_CAS", "1"});
+            if (lensFlare)
+                defines.push_back({"S6_LENS_FLARE", "1"});
+            defines.push_back({nullptr, nullptr});
+            Microsoft::WRL::ComPtr<ID3DBlob> errors;
+            hr = r5_shader::compile(level_grade_shader::source, sizeof(level_grade_shader::source) - 1,
+                "level_grade_shader.h", defines.data(), nullptr, "PSMain", "ps_5_0",
+                D3DCOMPILE_ENABLE_STRICTNESS | D3DCOMPILE_OPTIMIZATION_LEVEL3 | D3DCOMPILE_WARNINGS_ARE_ERRORS,
+                0, &storedPs, &errors);
+            if (FAILED(hr) || !storedPs)
+                return FAILED(hr) ? hr : E_FAIL;
+        }
         // ss_manowar's own variants: the other shaders stay as they are.
         auto& manowarPs = gradeManowarPs_[lensFlare + 2 * housing + 4 * cas];
-        if (manowar && !manowarPs)
+        if (!stored && manowar && !manowarPs)
         {
             std::vector<D3D_SHADER_MACRO> defines{{"R5_SHAFTS_TERM", "1"}, {"R5_SHAFTS_MANOWAR", "1"}};
             if (cas)
@@ -4568,7 +5130,7 @@ private:
         }
         // CAS variants compile on first use; hybrid and r_aa_cas 0 keep the original shaders.
         auto& casPs = gradeCasPs_[lensFlare + 2 * shafts + 4 * housing];
-        if (!manowar && cas && !casPs)
+        if (!stored && !manowar && cas && !casPs)
         {
             std::vector<D3D_SHADER_MACRO> casDefines{{"R5_GRADE_CAS", "1"}};
             if (housing)
@@ -4587,7 +5149,7 @@ private:
                 return FAILED(hr) ? hr : E_FAIL;
         }
         // Lens housing variants compile on first use, so hybrid never compiles them.
-        if (!manowar && !cas && housing && !gradeHousingPs_[lensFlare][shafts])
+        if (!stored && !manowar && !cas && housing && !gradeHousingPs_[lensFlare][shafts])
         {
             std::vector<D3D_SHADER_MACRO> housingDefines{{"R5_LENS_DISPLAY", "1"}};
             if (lensFlare)
@@ -4608,7 +5170,8 @@ private:
         desc.pRootSignature = gradeRoot_.Get();
         desc.VS.pShaderBytecode = gradeVs_->GetBufferPointer();
         desc.VS.BytecodeLength = gradeVs_->GetBufferSize();
-        ID3DBlob* const pixelShader = manowar ? manowarPs.Get()
+        ID3DBlob* const pixelShader = stored ? storedPs.Get()
+            : manowar ? manowarPs.Get()
             : cas ? casPs.Get()
             : housing ? gradeHousingPs_[lensFlare][shafts].Get()
             : lensFlare ? (shafts ? gradeFlareShaftsPs_.Get() : gradeFlarePs_.Get())
@@ -4896,7 +5459,37 @@ private:
         desc.SampleDesc.Count = 1;
         hr = r5_shader::graphicsPipeline(device, &desc,
             IID_PPV_ARGS(&velocityPso_));
-        return FAILED(hr) ? hr : (velocityPso_ ? S_OK : E_FAIL);
+        if (FAILED(hr) || !velocityPso_)
+            return FAILED(hr) ? hr : E_FAIL;
+        // A failure from here on leaves velocityMoverPso_ null: grass and trees are then drawn a
+        // second time as before, and this is not tried again.
+        // The same fill that leaves the pixels whose draws wrote their motion in the G-buffer pass.
+        static constexpr char moverSource[] = R"(
+float2 PSMover(VSOutput input) : SV_Target0
+{
+    // r5_gpu_scene::kMovedIdMask and kMovedIdBit.
+    if ((t_id.Load(int3(int2(input.position.xy), 0)) & 0xA0000000u) == 0x20000000u)
+        discard;
+    return PSMain(input);
+}
+)";
+        const std::string text = std::string(level_velocity_shader::source) + moverSource;
+        Microsoft::WRL::ComPtr<ID3DBlob> moverPs;
+        errors.Reset();
+        hr = r5_shader::compile(text.data(), text.size(), "r5_native_live.h", nullptr, nullptr, "PSMover",
+            "ps_5_0", flags, 0, &moverPs, &errors);
+        if (SUCCEEDED(hr) && moverPs)
+        {
+            desc.PS.pShaderBytecode = moverPs->GetBufferPointer();
+            desc.PS.BytecodeLength = moverPs->GetBufferSize();
+            hr = r5_shader::graphicsPipeline(device, &desc, IID_PPV_ARGS(&velocityMoverPso_));
+        }
+        if (FAILED(hr) || !velocityMoverPso_)
+        {
+            velocityMoverPso_.Reset();
+            r5_timing::log("R5GPUSCENE gbuffer motion off: its velocity fill was not built");
+        }
+        return S_OK;
     }
 
     // Fill the main velocity target with camera
@@ -4977,7 +5570,10 @@ private:
         ID3D12DescriptorHeap* heaps[] = { velocitySrvHeap_.Get() };
         list->SetDescriptorHeaps(1, heaps);
         list->SetGraphicsRootSignature(velocityRoot_.Get());
-        list->SetPipelineState(velocityPso_.Get());
+        ID3D12PipelineState* const fill = main.gbufferMotion ? velocityMoverPso_.Get() : velocityPso_.Get();
+        if (fill == nullptr)
+            return R5_UNEXPECTED;
+        list->SetPipelineState(fill);
         list->SetGraphicsRoot32BitConstants(0, 36, &constants, 0);
         D3D12_GPU_DESCRIPTOR_HANDLE table =
             velocitySrvHeap_->GetGPUDescriptorHandleForHeapStart();
@@ -5049,10 +5645,15 @@ private:
         if (mainView->windMotion)
         {
             UINT grass = 0;
-            hr = windMotion_.record(device, list, arena, *mainView, meadow_,
-                main.meadowTarget, main.movingTrees, grass);
-            if (FAILED(hr))
-                return hr;
+            if (!main.gbufferMotion)
+            {
+                hr = windMotion_.record(device, list, arena, *mainView, meadow_,
+                    main.meadowTarget, main.movingTrees, grass);
+                if (FAILED(hr))
+                    return hr;
+            }
+            else if (mainView->meadow.active)
+                grass = static_cast<UINT>(mainView->meadow.batches.size());
             if (!mainView->directory.empty())
                 coverageRow("R5WINDMOTION %u %u grass=%u trees=%u", mainView->frame, mainView->play,
                     grass, static_cast<unsigned>(main.movingTrees.size()));
@@ -5138,8 +5739,19 @@ private:
             (mainView->postBloomGates.hudX < 1.f || mainView->postBloomGates.fakeScopeRadius <= 0.f) &&
             !postTraceTestEnabled() && !lensFlareOmitted();
         lensFlare = lensFlare && usableImage(device, mainView->lensFlare->noise, ImageUse::blueNoise, mainView->frame);
+        // Pixel and CAS taps from the stored hub. Depth of field has rewritten the hub when it ran.
+        bool stored = postStore().grade && !storedGradeFailed_ && main.storedHub && main.gradeMainAces &&
+            main.postDofSkip && *main.storedHub == displayLook(mainGradeFor(*mainView, main), main.gradeExposureScale);
         HRESULT hr = ensureGrade(device, toPrePp, lensFlare, main.shaftsTermActive,
-            false, main.gradeCas > 0.f, main.shaftsManowar);
+            false, main.gradeCas > 0.f, main.shaftsManowar, stored);
+        if (stored && FAILED(hr))
+        {
+            storedGradeFailed_ = true;
+            repairOff("stored_grade", hr);
+            stored = false;
+            hr = ensureGrade(device, toPrePp, lensFlare, main.shaftsTermActive,
+                false, main.gradeCas > 0.f, main.shaftsManowar, false);
+        }
         if (FAILED(hr))
             return hr;
         if (lensFlare)
@@ -5198,7 +5810,8 @@ private:
         srv.Texture2D.MipLevels = 1;
         const UINT srvIndex = slotIndex * kGradeSrvCount;
         const auto srvStart = gradeSrvHeap_->GetCPUDescriptorHandleForHeapStart();
-        device->CreateShaderResourceView(main.color.Get(), &srv, offset(srvStart, gradeSrvStride_, srvIndex));
+        device->CreateShaderResourceView(stored ? main.displayStore.Get() : main.color.Get(), &srv,
+            offset(srvStart, gradeSrvStride_, srvIndex));
 
         main.gradeBloomSkip = postTraceFor(*mainView) ? "v15_trace" :
             level_post_bloom::consumeSkipReason(mainView->postBloomGates, main.postBloomCombineSkip);
@@ -5285,7 +5898,7 @@ private:
         list->SetDescriptorHeaps(1, heaps);
         list->SetGraphicsRootSignature(gradeRoot_.Get());
         list->SetPipelineState(gradePsoFor(toPrePp, lensFlare, main.shaftsTermActive, housing, main.gradeCas > 0.f,
-            main.shaftsManowar).Get());
+            main.shaftsManowar, stored).Get());
         list->SetGraphicsRoot32BitConstants(0, kGradeConstantCount, &constants, 0);
         if (lensFlare)
         {
@@ -5780,7 +6393,9 @@ private:
                     target.cones.reset();
                 if (view.local.active && !view.local.volumes.empty())
                 {
-                    const HRESULT localHr = localTargets(view.local).ensure(device, view.local.sizes.array);
+                    LocalTargets& used = localTargets(view.local);
+                    shadowArrayRecorded_[&used == &largeLocal_] = true;
+                    const HRESULT localHr = used.ensure(device, view.local.sizes.array);
                     if (FAILED(localHr))
                         return localHr;
                     if (view.local.volumes.size() <= level_local::kMaxVolumes)
@@ -6169,6 +6784,7 @@ private:
             return E_OUTOFMEMORY;
         }
         std::size_t treeIndex = 0;
+        surface_.beginDraws();
         for (const level_view::Draw& draw : view.draws)
         {
             const level_view::TreeBatch* tree = nullptr;
@@ -6231,7 +6847,10 @@ private:
             ib.BufferLocation = indexBuffer->GetGPUVirtualAddress();
             ib.SizeInBytes = static_cast<UINT>(indexBytes);
             ib.Format = DXGI_FORMAT_R16_UINT;
-            list->IASetIndexBuffer(&ib);
+            if (surface)
+                surface_.indexBuffer(list, ib);
+            else
+                list->IASetIndexBuffer(&ib);
             UINT instanceCount = 1;
             UploadSlice instanceUpload{};
             if (tree != nullptr)
@@ -6282,7 +6901,14 @@ private:
                 instanceView.StrideInBytes =
                     static_cast<UINT>(sizeof(level_view::TreeInstance));
                 D3D12_VERTEX_BUFFER_VIEW views[] = { vb, instanceView };
-                list->IASetVertexBuffers(0, 2, views);
+                if (surface)
+                    surface_.vertexBuffers(list, 2, views);
+                else
+                    list->IASetVertexBuffers(0, 2, views);
+            }
+            else if (surface)
+            {
+                surface_.vertexBuffers(list, 1, &vb);
             }
             else
             {
@@ -6472,17 +7098,17 @@ private:
         {
             return E_INVALIDARG;
         }
-        if (!particleGate(view))
+        if (!particleGate(view, level_checked::recheck()))
             return E_INVALIDARG;
-        if (!forwardGate(view))
+        if (!forwardGate(view, level_checked::recheck()))
             return E_INVALIDARG;
-        if (!emissiveGate(view))
+        if (!emissiveGate(view, level_checked::recheck()))
             return E_INVALIDARG;
-        if (!transparentGate(view))
+        if (!transparentGate(view, level_checked::recheck()))
             return E_INVALIDARG;
-        if (!meadowGate(view))
+        if (!meadowGate(view, level_checked::recheck()))
             return E_INVALIDARG;
-        if (!localGate(view))
+        if (!localGate(view, level_checked::recheck()))
             return E_INVALIDARG;
         // Same deferred gate as enqueue, fail closed on a view that
         // changed after enqueue: one shared lighting/rigid/skin
@@ -6630,7 +7256,52 @@ private:
         D3D12_CPU_DESCRIPTOR_HANDLE geometryRtvs[3] = {
             rtv, albedoRtv, positionRtv,
         };
+        // N9: grass and moving trees write their motion here instead of being drawn again into the
+        // velocity target. Not with the scope on screen: its depth restore puts the world's depth
+        // under HUD IDs, where only the redraw finds the grass again.
+        D3D12_GPU_VIRTUAL_ADDRESS previousWind = 0;
+        const bool movingGrass = view.meadow.active && !view.meadow.batches.empty();
+        const bool movingTrees = level_view::treeWindEnabled(view) &&
+            std::any_of(view.trees.begin(), view.trees.end(), [](const level_view::TreeBatch& batch) {
+                return level_pip_wind::moving(batch.wind.variant);
+            });
+        bool wanted = !r5_fix_switches::off(r5_fix_switches::Fix::gpu_scene) &&
+            !r5_fix_switches::off(r5_fix_switches::Fix::gpu_motion) && !view.pip && view.motion.hasPrevious &&
+            view.windMotion && !view.reticle.active && !view.shadows.wind.none && (movingGrass || movingTrees);
+        if (wanted)
+        {
+            const HRESULT velocityHr = ensureVelocity(device);
+            if (FAILED(velocityHr))
+                return velocityHr;
+            wanted = velocityMoverPso_ != nullptr;
+        }
+        // Every pipeline that would write motion must exist before a target is bound; else the redraw.
+        if (wanted && movingGrass)
+        {
+            wanted = meadow_.motionReady(device);
+            reportOptional(meadow_.motionError(), "grass_motion", grassMotionReported_);
+        }
+        if (wanted && movingTrees)
+        {
+            wanted = gbufferSurface_.treeMotionReady(device);
+            reportOptional(gbufferSurface_.treeMotionError(), "tree_motion", treeMotionReported_);
+        }
+        if (wanted)
+        {
+            const level_wind_motion::Constants old = WindMotion::previousConstants(view);
+            UploadSlice previousUpload{};
+            const HRESULT previousHr = arena->constants(&old, sizeof old, previousUpload);
+            if (FAILED(previousHr))
+                return previousHr;
+            previousWind = previousUpload.gpu;
+        }
+        target.gbufferMotion = previousWind != 0;
+        const MeadowPass::Motion meadowMotion{previousWind, offset(rtv, slot.rtvStride, 2)};
+        // The static pipelines have three outputs: the fourth target is bound only for moving trees.
+        const D3D12_CPU_DESCRIPTOR_HANDLE withVelocity[4] = {rtv, albedoRtv, positionRtv, meadowMotion.velocity};
+        bool velocityBound = false;
         list->OMSetRenderTargets(3, geometryRtvs, FALSE, &dsv);
+        gbufferSurface_.setTreeMotion(previousWind);
         D3D12_GPU_DESCRIPTOR_HANDLE pipWindTable{};
         if (level_view::treeWindEnabled(view))
         {
@@ -6657,6 +7328,7 @@ private:
         }
         target.movingTrees.clear();
         std::size_t treeIndex = 0;
+        gbufferSurface_.beginDraws();
         for (const level_view::Draw& draw : view.draws)
         {
             const level_view::TreeBatch* tree = nullptr;
@@ -6690,6 +7362,13 @@ private:
                 return E_INVALIDARG;
             }
 
+            const bool writesVelocity = previousWind != 0 && tree != nullptr &&
+                level_view::treeWindEnabled(view) && level_pip_wind::moving(tree->wind.variant);
+            if (writesVelocity != velocityBound)
+            {
+                list->OMSetRenderTargets(writesVelocity ? 4 : 3, withVelocity, FALSE, &dsv);
+                velocityBound = writesVelocity;
+            }
             hr = gbufferSurface_.bind(list, arena, view, draw, tree, pipWindTable);
             if (FAILED(hr))
                 return hr;
@@ -6701,7 +7380,7 @@ private:
             ib.BufferLocation = indexBuffer->GetGPUVirtualAddress();
             ib.SizeInBytes = static_cast<UINT>(indexBytes);
             ib.Format = DXGI_FORMAT_R16_UINT;
-            list->IASetIndexBuffer(&ib);
+            gbufferSurface_.indexBuffer(list, ib);
             UINT instanceCount = 1;
             UploadSlice instanceUpload{};
             if (tree != nullptr)
@@ -6752,9 +7431,10 @@ private:
                 instanceView.StrideInBytes =
                     static_cast<UINT>(sizeof(level_view::TreeInstance));
                 D3D12_VERTEX_BUFFER_VIEW views[] = { vb, instanceView };
-                list->IASetVertexBuffers(0, 2, views);
+                gbufferSurface_.vertexBuffers(list, 2, views);
                 if (view.windMotion && level_view::treeWindEnabled(view) &&
-                    level_pip_wind::moving(tree->wind.variant))
+                    level_pip_wind::moving(tree->wind.variant) &&
+                    (previousWind == 0 || !view.directory.empty()))
                 {
                     target.movingTrees.push_back({{vb, instanceView}, ib, draw.indexCount,
                         instanceCount, draw.firstIndex, static_cast<INT>(draw.baseVertex),
@@ -6763,12 +7443,15 @@ private:
             }
             else
             {
-                list->IASetVertexBuffers(0, 1, &vb);
+                gbufferSurface_.vertexBuffers(list, 1, &vb);
             }
             list->DrawIndexedInstanced(draw.indexCount, instanceCount,
                 draw.firstIndex, static_cast<INT>(draw.baseVertex), 0);
             target.issued.push_back(draw);
         }
+        gbufferSurface_.setTreeMotion(0);
+        if (velocityBound)
+            list->OMSetRenderTargets(3, geometryRtvs, FALSE, &dsv);
         if (treeIndex != view.trees.size())
             return R5_UNEXPECTED;
         if (level_view::treeWindEnabled(view))
@@ -6862,7 +7545,7 @@ private:
             const bool meadowSampled = !view.directory.empty();
             const HRESULT meadowHr = meadow_.record(device, list,
                 target.meadowTarget, view, models_, geometryRtvs, dsv,
-                meadowSampled);
+                meadowSampled, previousWind != 0 && movingGrass ? &meadowMotion : nullptr);
             if (FAILED(meadowHr))
                 return meadowHr;
             const HRESULT meadowRestoreHr =
@@ -7036,7 +7719,7 @@ private:
             const std::uint32_t shadowImages = static_cast<std::uint32_t>(
                 level_texture::instance().names.size());
             const level_peaks::ViewScope peakView(view.pip);
-            if (!level_shadow::validatePublished(view.shadows,
+            if (level_checked::recheck() && !level_shadow::validatePublished(view.shadows,
                     level_catalog::instance(), shadowImages))
             {
                 return E_INVALIDARG;
@@ -7183,8 +7866,8 @@ private:
                     if (entry.ordinal != static_cast<std::uint32_t>(volume))
                         return E_INVALIDARG;
                     const level_peaks::ViewScope peakView(view.pip);
-                    if (!level_shadow::validateDraws(entry.graph,
-                            level_catalog::instance(), localImages, false) ||
+                    if ((level_checked::recheck() && !level_shadow::validateDraws(entry.graph,
+                            level_catalog::instance(), localImages, false)) ||
                         level_shadow::branchWithoutWind(entry.graph, view.shadows.wind))
                     {
                         return E_INVALIDARG;
@@ -7397,8 +8080,9 @@ private:
         // resize recreates a slot's targets, so only a same-sized one is bound.
         const auto stormBlur = postBlur_.output(lastBlurSlot_, BlurImage::blur4);
         const level_view::View* mainView = findView(false);
-        deferred_.setStormBlur(mainView && stormBlur.extent.width == mainView->width / 4 &&
-                stormBlur.extent.height == mainView->height / 4 ? stormBlur.resource : nullptr);
+        ID3D12Resource* const streakBlur = mainView && stormBlur.extent.width == mainView->width / 4 &&
+                stormBlur.extent.height == mainView->height / 4 ? stormBlur.resource : nullptr;
+        deferred_.setStormBlur(streakBlur, level_post_blur::omitStreaks(blurChainSkipped_, streakBlur != nullptr));
         static const bool forwardEncoded = r5_audit::nativeOnlyRequested() && !exactToken(L"-level_forward_linear");
         deferred_.setForwardEncoded(forwardEncoded);
         // R4's volumetric sun, main view only; O1's combine adds it with the lamp cones.
@@ -7468,7 +8152,7 @@ private:
             forwardView, waterPipeline, waterSky0, waterSky1,
             emissivePass, emissiveTarget, emissiveIssued, emissiveMeshes,
             transparentPass, transparentTarget, transparentCache,
-            localDepth, pointRaw, heightFog, skyBlend, &batchDraw);
+            localDepth, pointRaw, heightFog, skyBlend, &batchDraw, view.zeroLamps);
         if (FAILED(hr))
             return hr;
         // Restore the G-buffer heaps/root plus viewport/topology for the
@@ -7571,14 +8255,27 @@ private:
         {
             const std::size_t index = active_[i].pip ? 1 : 0;
             Target& target = slot.targets[index];
-            barriers[count++] = transition(target.id.Get(),
-                D3D12_RESOURCE_STATE_COPY_SOURCE, D3D12_RESOURCE_STATE_RENDER_TARGET);
-            barriers[count++] = transition(target.color.Get(),
-                D3D12_RESOURCE_STATE_COPY_SOURCE, D3D12_RESOURCE_STATE_RENDER_TARGET);
-            barriers[count++] = transition(target.depth.Get(),
-                D3D12_RESOURCE_STATE_COPY_SOURCE, D3D12_RESOURCE_STATE_DEPTH_WRITE);
+            const unsigned copied = copiedAttachments(active_[i]);
+            if (copied & r5_attachments::kId)
+                barriers[count++] = transition(target.id.Get(),
+                    D3D12_RESOURCE_STATE_COPY_SOURCE, D3D12_RESOURCE_STATE_RENDER_TARGET);
+            if (copied & r5_attachments::kColor)
+                barriers[count++] = transition(target.color.Get(),
+                    D3D12_RESOURCE_STATE_COPY_SOURCE, D3D12_RESOURCE_STATE_RENDER_TARGET);
+            if (copied & r5_attachments::kDepth)
+                barriers[count++] = transition(target.depth.Get(),
+                    D3D12_RESOURCE_STATE_COPY_SOURCE, D3D12_RESOURCE_STATE_DEPTH_WRITE);
         }
-        list->ResourceBarrier(count, barriers);
+        if (count)
+            list->ResourceBarrier(count, barriers);
+    }
+
+    // The attachments of a view that go to COPY_SOURCE after its passes: those something copies.
+    // With the fix "leftovers" off all three move, as before N9.
+    unsigned copiedAttachments(const level_view::View& view) const
+    {
+        return r5_attachments::copied(r5_fix_switches::off(r5_fix_switches::Fix::leftovers),
+            !view.directory.empty(), gradePresentEnabled(), view.pip);
     }
 
     // Borrows the active main or scope packet until the frame is finished or abandoned.
@@ -7657,6 +8354,7 @@ private:
 
     HRESULT writeOutputs()
     {
+        const level_checked::RecordScope checks(active_.recheck()); // the receipts verify like the recording
         Slot& slot = slots_[recordingSlot_];
         std::vector<const level_view::View*> views;
         std::vector<std::wstring> paths;
@@ -8305,7 +9003,7 @@ private:
                         view.directory, name, L".forward"));
                     const Target& ftarget =
                         slot.targets[view.pip ? 1 : 0];
-                    if (!forwardGate(view))
+                    if (!forwardGate(view, level_checked::recheck()))
                         return R5_UNEXPECTED;
                     const std::size_t expectedRows =
                         view.forward.draws.size();
@@ -10476,6 +11174,7 @@ private:
     struct ExposureSlot
     {
         Microsoft::WRL::ComPtr<ID3D12Resource> scratch;
+        Microsoft::WRL::ComPtr<ID3D12Resource> blocks; // the first draw's sums, rests in render target state
         Microsoft::WRL::ComPtr<ID3D12Resource> readback;
         D3D12_SUBRESOURCE_FOOTPRINT footprint{};
         std::uint32_t frame = 0;
@@ -10502,6 +11201,7 @@ private:
     std::vector<ExposureFold> recentExposureFolds_;
     Microsoft::WRL::ComPtr<ID3D12RootSignature> exposureRoot_;
     Microsoft::WRL::ComPtr<ID3D12PipelineState> exposurePso_;
+    Microsoft::WRL::ComPtr<ID3D12PipelineState> exposureBlockPso_, exposureCellsPso_;
     Microsoft::WRL::ComPtr<ID3DBlob> exposureVs_;
     Microsoft::WRL::ComPtr<ID3DBlob> exposurePs_;
     Microsoft::WRL::ComPtr<ID3D12DescriptorHeap> exposureSrvHeap_;
@@ -10524,6 +11224,16 @@ private:
     bool temporalDisplay_ = false; // strict native: R4-place resolve (lead item 74 C)
     Microsoft::WRL::ComPtr<ID3D12PipelineState> temporalPsoResolve_;
     Microsoft::WRL::ComPtr<ID3D12PipelineState> temporalPsoCopy_;
+    // The stored display images (level_post_store.h).
+    Microsoft::WRL::ComPtr<ID3D12PipelineState> temporalPsoHub_;
+    Microsoft::WRL::ComPtr<ID3D12PipelineState> temporalPsoDisplayTap_;
+    Microsoft::WRL::ComPtr<ID3D12PipelineState> temporalPsoResolveStored_;
+    Microsoft::WRL::ComPtr<ID3D12DescriptorHeap> storeRtvHeap_;
+    UINT storeRtvStride_ = 0;
+    // The optional parts of the post pass repairs: what exists, what failed, what was reported.
+    bool storeReady_ = false, storedGradeFailed_ = false, exposureTwoDrawsReady_ = false;
+    bool shaftsReported_ = false, manowarReported_ = false, bloomReported_ = false;
+    bool forwardSwapReported_ = false, grassMotionReported_ = false, treeMotionReported_ = false;
     Microsoft::WRL::ComPtr<ID3DBlob> temporalVs_;
     Microsoft::WRL::ComPtr<ID3DBlob> temporalPs_;
     Microsoft::WRL::ComPtr<ID3D12DescriptorHeap> temporalSrvHeap_;
@@ -10538,6 +11248,13 @@ private:
     DofPass postDof_;
     ShaftsPass postShafts_;
     PostManowarPass<kNativeFrameSlots> manowar_;
+    // The post pass repairs of the frame being recorded (fix switches tonemap_once and post_repairs).
+    static level_post_store::Switches postStore() noexcept
+    {
+        const bool on = !r5_fix_switches::off(r5_fix_switches::Fix::tonemap_once);
+        return {on, on, on};
+    }
+    static bool postRepairs() noexcept { return !r5_fix_switches::off(r5_fix_switches::Fix::post_repairs); }
     SunVolumePass sunVolume_;
     PostPpPass<kNativeFrameSlots> postPp_;
     FlarePass flare_;
@@ -10550,6 +11267,7 @@ private:
     std::array<std::optional<level_dynamic_wallmark::Stream>, 2> dynamicWallmarks_; // main, PiP
     std::map<const level_post_pp::NoiseImage*, Target::PostPpNoise> dynamicImages_;
     std::size_t lastBlurSlot_ = SIZE_MAX; // newest blur_4, for the rain streaks
+    bool blurChainSkipped_ = false;       // the newest frame drew no chain for want of a reader
     const char* failedCall_ = "";
     bool exposureApplied_ = false;
     bool resetPending_ = false;
@@ -10588,6 +11306,8 @@ private:
     Microsoft::WRL::ComPtr<ID3D12PipelineState> gradeCasPso_[16]; // + 8 toPrePp
     Microsoft::WRL::ComPtr<ID3DBlob> gradeManowarPs_[8];             // flare + 2 housing + 4 cas
     Microsoft::WRL::ComPtr<ID3D12PipelineState> gradeManowarPso_[16]; // + 8 toPrePp
+    Microsoft::WRL::ComPtr<ID3DBlob> gradeStoredPs_[12];             // storedGradeShader
+    Microsoft::WRL::ComPtr<ID3D12PipelineState> gradeStoredPso_[24]; // + 12 toPrePp
     Microsoft::WRL::ComPtr<ID3DBlob> gradeHousingPs_[2][2];      // [flare][shafts]
     Microsoft::WRL::ComPtr<ID3D12PipelineState> gradeHousingPso_[2][2][2]; // [flare][shafts][toPrePp]
     Microsoft::WRL::ComPtr<ID3D12DescriptorHeap> gradeSrvHeap_;
@@ -10598,12 +11318,13 @@ private:
     // Velocity generation pipeline and heap.
     Microsoft::WRL::ComPtr<ID3D12RootSignature> velocityRoot_;
     Microsoft::WRL::ComPtr<ID3D12PipelineState> velocityPso_;
+    Microsoft::WRL::ComPtr<ID3D12PipelineState> velocityMoverPso_; // leaves grass and moving trees alone
     Microsoft::WRL::ComPtr<ID3DBlob> velocityVs_;
     Microsoft::WRL::ComPtr<ID3DBlob> velocityPs_;
     Microsoft::WRL::ComPtr<ID3D12DescriptorHeap> velocitySrvHeap_;
     UINT velocitySrvStride_ = 0;
-    std::vector<level_view::View> pending_;
-    std::vector<level_view::View> active_;
+    level_checked::ViewQueue pending_;
+    level_checked::ViewQueue active_;
     std::unique_ptr<PipelineCache> cache_;
     bool preparing_ = false; // set only by preparePipelines
     bool samplerCheck_ = true;
@@ -10638,10 +11359,36 @@ private:
         return stream.sizes.array == level_local::kPreviewMaxEdge ? largeLocal_ : local_;
     }
     LocalTargets local_, largeLocal_;
+    // Last submission that used each array (local_, largeLocal_), and whether this recording does.
+    UINT64 shadowArrayFence_[2]{};
+    bool shadowArrayRecorded_[2]{};
+
+    // After a preset change: drops the array of the other size as soon as the GPU is done with it.
+    // With the fix "leftovers" off both stay, as before N9.
+    void releaseOtherShadowArray(UINT64 completedFence) noexcept
+    {
+        shadowArrayRecorded_[0] = shadowArrayRecorded_[1] = false;
+        if (r5_fix_switches::off(r5_fix_switches::Fix::leftovers))
+            return;
+        bool used[2]{};
+        for (const level_view::View& view : active_)
+            if (view.local.active && !view.local.volumes.empty())
+                used[&localTargets(view.local) == &largeLocal_] = true;
+        LocalTargets* const arrays[2]{ &local_, &largeLocal_ };
+        for (unsigned i = 0; i < 2; ++i)
+            if (level_local::releaseArray(arrays[i]->count() != 0, used[i], used[1 - i],
+                    shadowArrayFence_[i], completedFence))
+            {
+                arrays[i]->reset();
+                coverageRow("R5SHADOWARRAY released large=%u", i);
+            }
+    }
     // Deferred animated models: one resident cache for the
     // whole frame, staged once per display frame per slot above. Pinned
     // device/generation until idle drain/reset; never released on failure.
     ModelCache models_;
+    // Rigid, skinned, shadow and grass meshes in graphics memory (fix switch mesh_gpu).
+    ResidentMeshes modelMemory_;
     // Transparent: one shared pass plus one resident cache for the
     // whole frame. The cache is begun once per display frame per slot
     // above (pinned device/generation until idle drain/reset, never

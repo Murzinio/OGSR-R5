@@ -1301,8 +1301,16 @@ void CHW::PresentSwapChain(u32 syncInterval, u32 flags)
     }
     {
         r5_audit::PresentScope presenting;
-        const HRESULT shown = m_pSwapChain->Present(syncInterval, flags);
-        const long long presentedAt = r5_timing::csvOn() ? r5_timing::ticks() : 0;
+        HRESULT shown;
+        long long presentedAt = 0;
+        {
+            // The same column as R5's Present call (r5_device.cpp).
+            // Known limit: the span takes the frame number when it closes. If Present moves to
+            // another thread, pass the presented frame's number to the timer and csvPresent first.
+            r5_timing::CsvPhase timed("swapchain");
+            shown = m_pSwapChain->Present(syncInterval, flags);
+            presentedAt = r5_timing::csvOn() ? r5_timing::ticks() : 0;
+        }
         r5_timing::csvPresent(Device.dwFrame, SUCCEEDED(shown) && g_pGameLevel && g_pGameLevel->bReady,
             Device.dwTimeGlobal, presentedAt);
         CHK_DX(shown);

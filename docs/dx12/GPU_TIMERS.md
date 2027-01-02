@@ -16,6 +16,15 @@ Per-frame times for the [performance plan](../R5_PERFORMANCE_PLAN.md): GPU time 
 
 With the switch off, the command lists are the same as without this code: the pass markers do nothing, no clock is read in a loop and nothing is counted.
 
+## Fix switches
+
+Each performance fix of [the plan](../R5_PERFORMANCE_PLAN.md) has an off switch, so that one start can measure it off and on. Both need `-r5_diag`:
+
+- `-r5_fix_off name1,name2` at start (`all` for every fix);
+- the console command `r5_fix_off name1,name2` at any time (`none` turns all fixes on again; without an argument it says which are off).
+
+The names are in [r5_fix_switches.h](../../ogsr_engine/Include/r5_fix_switches.h). A change counts from the next frame. The CSV column `fix_off` is the mask of the fixes that were off in that row: bit 0 is the first name of the list. The full mesh diagnostic `-level_live_full_mesh_check` keeps `list_checks` off for the whole run, and the column shows it.
+
 ## File
 
 `r5_frames_<date>_<time>_<process id>_<n>.csv` in the logs folder, written when a level is unloaded and at quit. An existing file is never overwritten. The log says where it went:
@@ -38,6 +47,7 @@ All times are in milliseconds. A frame has a `main` row, and a `pip` row when a 
 | `view` | `main` or `pip` |
 | `present_ms` | `QueryPerformanceCounter` time at which the frame's `Present` returned, in ms. A script can read the same clock, so its markers match the rows; frame times are the differences between rows |
 | `time_global_ms` | Engine clock of the frame (`Device.dwTimeGlobal`) |
+| `fix_off` | Performance fixes that were off for the view, as a bit mask (see Fix switches); 0 when all are on |
 | `gpu_state` | `ok`; `none` (no GPU values: R4, a skipped frame, or the last frames of a removed device); `overflow` (more timestamps than a slot holds: only `gpu_frame_ms`); `bad` (timestamps out of order) |
 | `gpu_frame_ms` | From the first timestamp of the frame's first command list to the last timestamp of its second |
 | `gpu_<pass>_ms` | GPU time of one pass of this view, see below |
@@ -47,11 +57,15 @@ All times are in milliseconds. A frame has a `main` row, and a `pip` row when a 
 | `shadowed_lamps` | Those of them lit with a shadow map |
 | `shadow_faces` | Lamp shadow faces drawn (up to six for a point lamp) |
 | `shadow_batches` | Batches of those faces |
+| `lamp_faces_empty` | Lamp faces of the view without a single caster. The light pass never reads their maps |
 | `upload_bytes` | Bytes the view took from the frame's upload arena (constants, instance rows, dynamic vertices). First-use geometry and texture uploads are not in it |
 | `frame_upload_bytes` | The same for the whole recording, post chain included (main row) |
 | `rigid_draws`, `rigid_meshes` | Rigid draws, and how many different meshes (by content) they use |
-| `rigid_hashed_bytes` | Mesh bytes hashed for this view, all steps together. Added up by the steps that hash (collecting, two checks, the motion history, the check at submit), not measured inside the hash |
-| `rigid_copied_bytes` | Rigid vertex and index bytes in the view's copy at submit |
+| `rigid_hashed_bytes` | Mesh bytes hashed for this view, all steps together (collecting, the checks, the motion history, the check at submit). Counted inside the hash, so only hashes that really ran |
+| `rigid_copied_bytes` | Rigid vertex and index bytes copied from the game's mesh arrays for this view. Copies of the view share the meshes, and a mesh taken from the producer cache copies nothing. `r5_fix_off mesh_reuse` (also `-r5_fix_off mesh_reuse`) goes back to converting, copying and checking every draw; `-r5_rigid_no_reuse` switches only the producer cache off, for single measurements; `-level_live_full_mesh_check` converts every draw again, compares it with the cached mesh and fails the view on a difference (`LEVELMESHCHECK rigid_changed`), also with either of those |
+| `model_upload_bytes` | Rigid, skinned, shadow and grass vertex and index bytes written for the GPU in the frame: per-draw arena copies, new upload buffers and the staging of new graphics memory buffers (main row) |
+| `model_compare_bytes` | Bytes compared to find a skinned mesh's upload buffer by content (main row) |
+| `model_resident_bytes` | Vertex and index bytes of the model meshes in graphics memory, buffers waiting for their release included (main row). The fix switch `mesh_gpu` (see Fix switches) releases the buffers and goes back to the earlier paths: rigid meshes in the arena, skinned meshes found by content in upload memory, shadow, emissive, transparent and grass meshes in upload memory, and the drawn indices of every shadow caster scanned again in every view |
 | `cpu_rigid_harvest_hash_ms` | Hashing meshes while collecting rigid draws; part of `cpu_r_graph_ms` |
 | `cpu_rigid_check_pre_ms`, `cpu_rigid_history_ms`, `cpu_rigid_check_post_ms` | First rigid check, motion history, second rigid check |
 | `cpu_skin_prepare_ms` | Preparing the skinned stream |
@@ -60,11 +74,38 @@ All times are in milliseconds. A frame has a `main` row, and a `pip` row when a 
 | `cpu_submit_model_scan_ms` | Checking the material and images of every animated draw |
 | `cpu_submit_copy_ms` | Copying the view into the queue |
 | `cpu_submit_view_checks_ms` | All other checks of the view, timed on their own |
-| `cpu_<phase>_ms` | The engine's phase spans of the frame, as in the slow-frame log lines: `frame_move`, `camera`, `parallel`, `frame_mt`, `begin`, `render`, `present`, `wait_tasks`, `d3d11_messages`, `messages`, `r_calculate`, `r_render`, `r_ui`, `r_static_wait` to `r_commit`, `live_record`, `gpu_wait`, `swapchain`. Phases are inclusive and nest (`render` contains `r_render`), so don't add them up |
+| `cpu_lamp_build_ms`, `cpu_lamp_static_ms`, `cpu_lamp_collect_ms` | Lamp shadow faces, all faces of the view together: building the draw graphs; the part of that spent on static geometry; turning the graphs into records. The three are inside `cpu_r_local_lights_ms` |
+| `cpu_<phase>_ms` | The engine's phase spans of the frame, as in the slow-frame log lines: `frame_move`, `camera`, `parallel`, `frame_mt`, `begin`, `render`, `present`, `wait_tasks`, `d3d11_messages`, `messages`, `r_calculate`, `r_render`, `r_ui`, `r_static_wait` to `r_commit`, `live_record`, `gpu_wait`, `swapchain`, `latency_wait`, `fps_lock`, `latency_wait_next`, and the parts of `present` below. Phases are inclusive and nest (`render` contains `r_render`), so don't add them up |
 
-Phases that only R5 has (`r_static_wait` to `r_commit`, `live_record`, `swapchain`) stay zero on R4.
+`present` is further split into these, beside `live_record`, `gpu_wait` and `swapchain` (the `Present` call itself):
+
+| Column | What is timed |
+|---|---|
+| `cpu_present_compose_ms` | Recording the compose list (world copy, last-frame copy, transitions, close of the lists), without the UI |
+| `cpu_present_ui_ms` | Recording the HUD, menu and 3D PDA draws |
+| `cpu_present_ui_check_ms` | The checks of the UI frame after the present |
+| `cpu_present_execute_ms` | `ExecuteCommandLists` |
+| `cpu_present_signal_ms` | The fence signal |
+| `cpu_present_rest_ms` | `present` without all the columns above and the three waits below (computed when the file is written) |
+
+Phases that only R5 has (`r_static_wait` to `r_commit`, `live_record`) stay zero on R4.
+
+### Present and the waits around it
+
+| Column | What is timed |
+|---|---|
+| `cpu_swapchain_ms` | The swap chain's `Present` call itself, on R4 and R5 |
+| `cpu_latency_wait_ms` | The wait for a present-queue slot before `Present`. Normally no wait, as the slot was taken after the previous frame |
+| `cpu_fps_lock_ms` | The frame limiter |
+| `cpu_latency_wait_next_ms` | The wait for the next present-queue slot, after `Present` and the limiter |
+
+`present_ms` is stamped when `Present` returns, so `cpu_fps_lock_ms` and `cpu_latency_wait_next_ms` of a row lie in the interval that ends at the next row's `present_ms`.
 
 The new parts of `r_commit` are `r5_timing` spans, so a slow frame's `R5FRAME slow` line names them too while the switch is on.
+
+### UI work per frame
+
+Two repairs from N9 are on by default; the fix switch `ui` (see Fix switches) turns both off. Off brings back a committed upload buffer for the UI vertices, created and destroyed every frame, instead of a slice of the frame's upload arena, and a second validation of the UI frame and two digests of it after each present, which only sampled frames and diagnostic frame rows need. Author of this section: Claude Sonnet 5.6 (claude-sonnet-5-6).
 
 ## GPU passes
 
@@ -88,12 +129,14 @@ The names are in [r5_gpu_passes.h](../../ogsr_engine/Include/r5_gpu_passes.h), f
 | `resolve` | Sky copy and light resolve, the display draw and the closing barriers |
 | `ssr` | Screen-space reflections |
 | `forward` | Rain, puddles, water and forward static surfaces |
+| `forward_convert` | The change of the scene from linear to gamma and back around forward draws, particles and the adding of sun rays and cones. Its time is not in the pass it interrupts |
 | `particles` | Glass and particles |
 | `volumetric_combine` | Adding sun rays and cones to the image |
 | `distortion` | Distortion mask and its combine |
 | `post_exposure` | Exposure measurement |
 | `velocity` | Camera and object motion vectors |
 | `post_temporal` | Temporal resolve (TAA or upscaler) |
+| `post_display` | The [stored display image](#stored-display-images) of the resolved colour hub, read by the sun shafts, the bloom map and the grade |
 | `post_shafts` | Screen-space sun shafts |
 | `lens` | Scope reticle, thermal image, lens flare quad |
 | `post_blur` | Display blur |
@@ -102,6 +145,25 @@ The names are in [r5_gpu_passes.h](../../ogsr_engine/Include/r5_gpu_passes.h), f
 | `post_grade` | Colour grade and post-process, shader lens flare included |
 | `final_copy` | Copy to the back buffer and the kept copy of the last frame |
 | `ui` | HUD and menu, world tracers, 3D PDA screen, preview label |
+
+## Stored display images
+
+R5 DX12 native keeps a linear FP16 colour hub, and the passes after the temporal resolve used to apply R4's display transform to it themselves, at every pixel and CAS tap. One full-screen draw now stores that image (`post_display`), and the readers load it. It is the same maths on the same inputs; only the FP16 rounding of the stored value differs. The decisions are in [level_post_store.h](../../ogsr_engine/Include/level_post_store.h).
+
+The repairs of this table are fix switches (see Fix switches): `tonemap_once` turns off the three that read the stored image, `post_repairs` the other three. A repair whose optional shader or pipeline cannot be made logs one `R5REPAIR off=...` line and that pass takes its old path.
+
+| Fix switch | What it turns off | Pass that changes |
+|---|---|---|
+| `tonemap_once` | The grade's pixel and nine CAS taps, and the bloom map, read the stored image | `post_grade`, `post_bloom`, `post_display` |
+| `tonemap_once` | A pre-pass inside `post_temporal` stores the display image of the current scene and the resolve reads its 3x3 from it, in frames with a history | `post_temporal` |
+| `tonemap_once` | The `ss_manowar` mask and its nine CAS taps read the stored image | `post_shafts`, `post_display` |
+| `post_repairs` | The linear blur chain is drawn only when depth of field, bloom without its own map, rain streaks or a trace reads it | `post_blur` |
+| `post_repairs` | Sun-shaft mask and blur (and `ss_manowar`'s three) targets are RGBA8 as R4's, and the OGSE term is drawn into the image grade reads, without a copy. A blur trace keeps FP16, so a picture comparison of this repair must be made without one | `post_shafts` |
+| `post_repairs` | The exposure grid is reduced in two draws (512x512 block sums, then 64x64) over the same texels | `post_exposure` |
+
+With `post_repairs` on there is one known difference: only when a script or the console starts rain from one frame to the next, the rain streaks are missing for that one frame, because the blur chain they read was not drawn in the frame before.
+
+Frames without R4's ACES on the native display route, and frames with depth of field (which rewrites the hub before the grade), take the old path. One FP16 target per frame slot is added (28.1 MiB each at 2560x1440, three slots).
 
 ## How the passes add up
 
@@ -153,7 +215,7 @@ Steps 5 and 6 were run on 2 January 2027 with `tracy-capture` and `tracy-csvexpo
 ## Known limits
 
 - The GPU values of a frame arrive when its slot is used again (three frames later) or when the GPU is idle at level unload. A frame that was recorded but never submitted has `gpu_state=none`.
-- The frame time covers the frame's two lists. Time between frames, on the queue or in `Present`, is in no column.
+- The GPU frame time covers the frame's two lists. Time between frames or on the queue is in no GPU column.
 - 512 timestamps per frame are enough for the passes above; a frame that needs more is marked `overflow` and logged.
 - The legacy non-deferred path is not split into passes (its work is `rest`); live play is deferred.
 - The table reserves about 120 MB of memory while the switch is on.

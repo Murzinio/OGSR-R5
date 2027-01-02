@@ -13,6 +13,7 @@
 #include <cstring>
 #include <limits>
 #include <memory>
+#include <new>
 #include <vector>
 
 // CPU-only tests for the portable dynamic shadow caster packet in
@@ -1191,5 +1192,58 @@ VK_TEST(LevelShadowModel, ValidateMeshSkinnedWeightsVulkan) {
         m->hash = meshHash(*m);
         CHECK(!validateMesh(*m));
     }
+}
+#endif
+
+// The window answer survives a cache that can't allocate.
+TEST(ShadowModel, WindowBelowScansWhenTheCacheCannotAllocate) {
+    struct Full {
+        int asked = 0;
+        bool indicesBelow(const std::shared_ptr<const level_shadow_model::Mesh>&, std::uint32_t, std::uint32_t,
+            std::uint32_t) {
+            ++asked;
+            throw std::bad_alloc();
+        }
+    } cache;
+    auto built = std::make_shared<level_shadow_model::Mesh>();
+    built->ib = {0, 1, 2, 2, 1, 7};
+    const std::shared_ptr<const level_shadow_model::Mesh> mesh = built;
+    CHECK(level_shadow_model::windowBelow(mesh, 0u, 3u, 3u, true, cache));
+    CHECK(!level_shadow_model::windowBelow(mesh, 3u, 3u, 3u, true, cache));
+    CHECK(level_shadow_model::windowBelow(mesh, 3u, 3u, 8u, true, cache));
+    CHECK_EQ(cache.asked, 3);
+    CHECK(!level_shadow_model::windowBelow(mesh, 3u, 3u, 7u, false, cache));
+    CHECK_EQ(cache.asked, 3);
+}
+
+#if R5T_DX12
+// The drawn indices are scanned once per published mesh and window; a window out of range is refused.
+TEST(LevelShadowModel, DrawnWindowIsRememberedAndABrokenOneRefused) {
+    auto mesh = MakeRigidMesh();
+    const std::shared_ptr<const Mesh> published = mesh;
+    const auto vertices = static_cast<std::uint32_t>(mesh->vb.size());
+    const auto count = static_cast<std::uint32_t>(mesh->ib.size());
+    const std::uint16_t good = mesh->ib[0];
+    mesh->ib[0] = static_cast<std::uint16_t>(vertices);
+    CHECK(!windowBelow(published, 0u, count, vertices, true)); // a refusal is not remembered
+    CHECK(!windowBelow(published, 0u, count, vertices, false));
+    mesh->ib[0] = good;
+    CHECK(windowBelow(published, 0u, count, vertices, true));
+    mesh->ib[0] = static_cast<std::uint16_t>(vertices); // not allowed of a published mesh: shows who scans
+    CHECK(windowBelow(published, 0u, count, vertices, true));
+    CHECK(!windowBelow(published, 0u, count, vertices, false));
+}
+#endif
+
+#if R5T_VULKAN
+// Vulkan scans every time.
+VK_TEST(LevelShadowModel, DrawnWindowIsScannedEveryTimeUnderVulkan) {
+    auto mesh = MakeRigidMesh();
+    const std::shared_ptr<const Mesh> published = mesh;
+    const auto vertices = static_cast<std::uint32_t>(mesh->vb.size());
+    const auto count = static_cast<std::uint32_t>(mesh->ib.size());
+    CHECK(windowBelow(published, 0u, count, vertices, true));
+    mesh->ib[0] = static_cast<std::uint16_t>(vertices);
+    CHECK(!windowBelow(published, 0u, count, vertices, true));
 }
 #endif

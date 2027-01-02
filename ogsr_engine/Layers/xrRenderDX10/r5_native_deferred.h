@@ -1,4 +1,5 @@
 #pragma once
+#include "../../Include/r5_fix_switches.h"
 #include "../../Include/r5_diag_gate.h"
 
 // r5_native_deferred.h — deferred-lighting pass.
@@ -98,6 +99,7 @@
 #include <d3dcompiler.h>
 #include <wrl/client.h>
 
+#include <chrono>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -107,9 +109,12 @@
 #include <vector>
 
 #include "../../Include/level_catalog.h"
+#include "../../Include/level_checked.h"
 #include "../../Include/level_deferred_shader.h"
 #include "../../Include/r5_audit.h"
+#include "../../Include/r5_fix_switches.h"
 #include "../../Include/level_gbuffer_shader.h"
+#include "../../Include/level_lamp_mask.h"
 #include "../../Include/level_emissive.h"
 #include "../../Include/level_forward.h"
 #include "../../Include/level_lighting.h"
@@ -182,6 +187,10 @@ public:
             {
                 constants_ = std::move(other.constants_);
                 lights_ = std::move(other.lights_);
+                masks_ = std::move(other.masks_);
+                maskBuilder_ = std::move(other.maskBuilder_);
+                maskWords_ = std::move(other.maskWords_);
+                std::memcpy(maskOffset_, other.maskOffset_, sizeof(maskOffset_));
                 device_ = other.device_;
                 other.device_ = nullptr;
             }
@@ -194,6 +203,11 @@ public:
         friend class DeferredPass;
         Microsoft::WRL::ComPtr<ID3D12Resource> constants_;
         Microsoft::WRL::ComPtr<ID3D12Resource> lights_;
+        // Lamp masks of each batch (level_lamp_mask.h), t17 at masks_ + maskOffset_[batch] bytes.
+        Microsoft::WRL::ComPtr<ID3D12Resource> masks_;
+        level_lamp_mask::Builder maskBuilder_;
+        std::vector<std::uint32_t> maskWords_;
+        UINT64 maskOffset_[level_local::kBatchSlots]{};
         ID3D12Device* device_ = nullptr; // creating device; non-owned
     };
 
@@ -271,7 +285,8 @@ public:
         const TransparentCache* transparentCache = nullptr,
         ID3D12Resource* localDepth = nullptr,
         bool pointRaw = false, bool heightFog = false,
-        bool skyBlend = false, const LocalBatchDraw* batchDraw = nullptr) noexcept
+        bool skyBlend = false, const LocalBatchDraw* batchDraw = nullptr,
+        bool zeroLamps = false /* the view's, taken at collection */) noexcept
     {
         try
         {
@@ -314,7 +329,7 @@ public:
             }
             if (forwardPass != nullptr &&
                 (!forwardView->forward.active ||
-                    !ForwardPass::validateView(*forwardView) ||
+                    !ForwardPass::validateView(*forwardView, level_checked::recheck()) ||
                     !forwardTarget->prepared() ||
                     forwardTarget->generation() !=
                         forwardView->forward.generation))
@@ -377,8 +392,8 @@ public:
                     return E_INVALIDARG;
                 emissiveStream = &forwardView->emissive;
                 if (!emissiveStream->active ||
-                    !level_emissive::validate(*emissiveStream,
-                        forwardView->viewProjection, false))
+                    (level_checked::recheck() && !level_emissive::validate(*emissiveStream,
+                        forwardView->viewProjection, false)))
                 {
                     return E_INVALIDARG;
                 }
@@ -414,10 +429,10 @@ public:
                 }
                 transparentStream = &forwardView->transparent;
                 if (!transparentStream->active ||
-                    !level_transparent::validate(*transparentStream,
+                    (level_checked::recheck() && !level_transparent::validate(*transparentStream,
                         forwardView->viewProjection,
                         level_catalog::instance(),
-                        level_texture::instance(), false))
+                        level_texture::instance(), false)))
                 {
                     return E_INVALIDARG;
                 }
@@ -454,7 +469,7 @@ public:
                 localStream = &forwardView->local;
                 const std::uint32_t imageCount = static_cast<std::uint32_t>(
                     level_texture::instance().names.size());
-                if (!level_local::validate(*localStream, stream,
+                if (level_checked::recheck() && !level_local::validate(*localStream, stream,
                         level_catalog::instance(), imageCount, false))
                 {
                     return E_INVALIDARG;
@@ -608,6 +623,7 @@ public:
             {
                 return E_INVALIDARG;
             }
+            targets.clearStandIn();
             const D3D12_CPU_DESCRIPTOR_HANDLE accumRtv =
                 targets.rtv(LightTargets::Plane::Accum);
             const D3D12_CPU_DESCRIPTOR_HANDLE sceneRtv =
@@ -629,9 +645,15 @@ public:
                 return hr;
             hr = fillUpload(
                 stream, width, height, fogNear, fogFar, direct, receiver,
-                upload, localStream, pointRaw, heightFog, skyBlend);
+                upload, localStream, pointRaw, heightFog, skyBlend, zeroLamps);
             if (FAILED(hr))
                 return hr;
+            // N9 candidate 9: one choice for all lamp batches of this view. Without masks the view is
+            // drawn with the loop over every row; they never refuse the pass.
+            const bool masksOff = r5_fix_switches::off(r5_fix_switches::Fix::lamp_masks);
+            const bool masks = !masksOff && fillMasks(device, stream, width, height, upload, localStream, zeroLamps);
+            if (!masks && maskCheckOn())
+                logUnchecked(masksOff);
 
             // Fresh environment TextureCube SRVs on every record. The
             // resources stay non-owned (WeatherPass::Upload lifetime)
@@ -740,7 +762,7 @@ public:
 
             // Accum: reads t0 (id) + t1 (albedoGloss) + t2 (position) +
             // t5 (lights) + t12/t13/t14/t15 (local words and cookies).
-            list->SetPipelineState(psoAccum_.Get());
+            list->SetPipelineState(masks ? psoAccum_.Get() : psoAccumLoop_.Get());
             list->SetGraphicsRootConstantBufferView(0,
                 upload.constants_->GetGPUVirtualAddress());
             list->SetGraphicsRootConstantBufferView(3,
@@ -749,6 +771,9 @@ public:
                 upload.lights_->GetGPUVirtualAddress());
             list->SetGraphicsRootShaderResourceView(4,
                 upload.lights_->GetGPUVirtualAddress() + kLightsBytes);
+            if (masks) // the loop over every row does not read root 5
+                list->SetGraphicsRootShaderResourceView(5,
+                    upload.masks_->GetGPUVirtualAddress() + upload.maskOffset_[0]);
             list->SetGraphicsRootDescriptorTable(2, targets.srv(0));
             list->OMSetRenderTargets(1, &accumRtv, FALSE, nullptr);
             list->DrawInstanced(3, 1, 0, 0);
@@ -797,7 +822,7 @@ public:
                 list->RSSetViewports(1, &viewport);
                 list->RSSetScissorRects(1, &scissor);
                 list->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
-                list->SetPipelineState(psoAccumAdd_.Get());
+                list->SetPipelineState(masks ? psoAccumAdd_.Get() : psoAccumLoopAdd_.Get());
                 list->SetGraphicsRootConstantBufferView(0,
                     upload.constants_->GetGPUVirtualAddress() + kBatchConstantsOff + (k - 1) * 512);
                 list->SetGraphicsRootConstantBufferView(3,
@@ -806,6 +831,9 @@ public:
                     upload.lights_->GetGPUVirtualAddress() + batches.first(k) * sizeof(level_lighting::Light));
                 list->SetGraphicsRootShaderResourceView(4,
                     upload.lights_->GetGPUVirtualAddress() + kLightsBytes + k * kLocalBlockStride);
+                if (masks)
+                    list->SetGraphicsRootShaderResourceView(5,
+                        upload.masks_->GetGPUVirtualAddress() + upload.maskOffset_[k]);
                 list->SetGraphicsRootDescriptorTable(2, targets.srv(0));
                 list->OMSetRenderTargets(1, &accumRtv, FALSE, nullptr);
                 list->DrawInstanced(3, 1, 0, 0);
@@ -1014,6 +1042,9 @@ public:
             // and the sorted glass, and ends before distortion.
             stage.next(r5_gpu::Pass::forward);
             std::optional<ParticlePass::GammaScope> forwardGamma;
+            // Where the draws inside the scope go: the scene, or an image beside it (GammaScope).
+            ID3D12Resource* drawScene = scene;
+            D3D12_CPU_DESCRIPTOR_HANDLE drawRtv = sceneRtv;
             if (forwardPass != nullptr)
             {
                 if (forwardTarget == nullptr || forwardView == nullptr ||
@@ -1035,11 +1066,13 @@ public:
                         *particleTarget, scene, sceneRtv, viewport, scissor);
                     if (FAILED(gammaHr))
                         return gammaHr;
+                    drawScene = forwardGamma->drawScene;
+                    drawRtv = forwardGamma->drawRtv;
                 }
                 if (forwardWater)
                 {
                     const HRESULT snapshotHr = forwardTarget->captureScene(
-                        list, scene);
+                        list, drawScene);
                     if (FAILED(snapshotHr))
                         return snapshotHr;
                 }
@@ -1050,22 +1083,22 @@ public:
                     const level_storm::Frame& storm = *forwardView->storm;
                     if (storm.puddles)
                     {
-                        const HRESULT copyHr = puddle_.snapshot(device, list, scene);
+                        const HRESULT copyHr = puddle_.snapshot(device, list, drawScene);
                         if (FAILED(copyHr))
                             return copyHr;
                     }
                     if (!storm.draws.empty())
                     {
                         const HRESULT stormHr = storm_.record(device, list, *arena,
-                            scene, sceneRtv, position, cameraDsv, viewport, scissor,
-                            forwardView->viewProjection, storm, accum, stormBlur_);
+                            drawScene, drawRtv, position, cameraDsv, viewport, scissor,
+                            forwardView->viewProjection, storm, accum, stormBlur_, stormOmitStreaks_);
                         if (FAILED(stormHr))
                             return stormHr;
                     }
                     if (storm.puddles)
                     {
                         const HRESULT puddleHr = puddle_.record(device, list, *arena,
-                            sceneRtv, position, cameraDsv, viewport, scissor,
+                            drawRtv, position, cameraDsv, viewport, scissor,
                             forwardView->viewProjection, *storm.puddles, env0, env1,
                             puddleSky_[0], puddleSky_[1]);
                         if (FAILED(puddleHr))
@@ -1073,7 +1106,7 @@ public:
                     }
                 }
                 const HRESULT forwardHr = forwardPass->record(list,
-                    *forwardView, *forwardTarget, sceneRtv, cameraDsv,
+                    *forwardView, *forwardTarget, drawRtv, cameraDsv,
                     viewport, scissor, waterPipeline, arena, position,
                     accum, models, sky0, sky1);
                 if (FAILED(forwardHr))
@@ -1115,13 +1148,13 @@ public:
                     return E_INVALIDARG;
                 }
                 const D3D12_CPU_DESCRIPTOR_HANDLE particleSceneRtv =
-                    targets.rtv(LightTargets::Plane::Scene);
+                    forwardGamma.has_value() ? drawRtv : targets.rtv(LightTargets::Plane::Scene);
                 if (particleSceneRtv.ptr == 0)
                     return R5_UNEXPECTED;
                 const HRESULT particleHr = particlePass->record(list,
                     arena, *particles, particleViewProjection, *models,
                     positionData, *particleTarget, particleSceneRtv,
-                    cameraDsv, viewport, scissor, scene, transparentPass,
+                    cameraDsv, viewport, scissor, drawScene, transparentPass,
                     transparentTarget, forwardGamma.has_value());
                 if (FAILED(particleHr))
                     return particleHr;
@@ -1141,8 +1174,10 @@ public:
                         *particleTarget, scene, sceneRtv, viewport, scissor);
                     if (FAILED(gammaHr))
                         return gammaHr;
+                    drawScene = forwardGamma->drawScene;
+                    drawRtv = forwardGamma->drawRtv;
                 }
-                const HRESULT volumeHr = volumetric_.record(device, list, *arena, sunRays, lampCones, sceneRtv);
+                const HRESULT volumeHr = volumetric_.record(device, list, *arena, sunRays, lampCones, drawRtv);
                 if (FAILED(volumeHr))
                     return volumeHr;
             }
@@ -1202,10 +1237,21 @@ public:
                     !transparentStream->distort.empty();
                 if (distortionIssued != 0 || glassDrew)
                 {
+                    const bool standIn = !r5_fix_switches::off(r5_fix_switches::Fix::gpu_scene);
                     distHr = distortionPass->combine(list, *distortionTarget,
-                        scene, position);
+                        scene, position, standIn);
                     if (FAILED(distHr))
                         return distHr;
+                    if (standIn)
+                    {
+                        // From here the combined image is the scene: nothing is copied back.
+                        distHr = targets.standIn(device, distortionTarget->scratchTexture());
+                        if (FAILED(distHr))
+                            return distHr;
+                        scene = targets.texture(LightTargets::Plane::Scene);
+                        if (fxCapture != nullptr)
+                            fxCapture->retarget(scene);
+                    }
                 }
                 // Both transparent phases flushed above (sorted in record,
                 // glass in recordDistortion); a live target must report
@@ -1253,7 +1299,7 @@ public:
                 upload.lights_->GetGPUVirtualAddress());
             list->SetGraphicsRootShaderResourceView(4,
                 upload.lights_->GetGPUVirtualAddress() + kLightsBytes);
-            list->SetGraphicsRootDescriptorTable(2, targets.srv(0));
+            list->SetGraphicsRootDescriptorTable(2, targets.displaySrv());
             list->OMSetRenderTargets(1, &displayRtv, FALSE, nullptr);
             list->DrawInstanced(3, 1, 0, 0);
 
@@ -1304,7 +1350,11 @@ public:
 
     // Previous frame's blur_4 for the rain streaks, in PIXEL_SHADER_RESOURCE;
     // null reads black. The caller keeps it alive for the recorded list.
-    void setStormBlur(ID3D12Resource* blur) noexcept { stormBlur_ = blur; }
+    void setStormBlur(ID3D12Resource* blur, bool omitStreaks = false) noexcept
+    {
+        stormBlur_ = blur;
+        stormOmitStreaks_ = omitStreaks;
+    }
 
     // The volumetric sun of the next record; any null draws none. Borrowed.
     void setSunVolume(SunVolumePass* pass, SunVolumeTarget* target,
@@ -1342,6 +1392,8 @@ public:
     {
         psoAccum_.Reset();
         psoAccumAdd_.Reset();
+        psoAccumLoop_.Reset();
+        psoAccumLoopAdd_.Reset();
         psoResolve_.Reset();
         psoDisplay_.Reset();
         psoDisplayLinear_.Reset();
@@ -1439,6 +1491,8 @@ private:
                 4 /*TEXTURE2D*/, 0 }, // t15 second local cookie
             { nullptr, 2 /*TEXTURE*/, 16, 1,
                 4 /*TEXTURE2D*/, 0 }, // t16 sky copy (Resolve, M3)
+            { nullptr, 7 /*BYTEADDRESS*/, 17, 1,
+                1 /*BUFFER*/, 0 }, // t17 lamp masks of the batch (Accum, N9)
         };
 
         // Looks up an allowed shader binding by resource kind and register index.
@@ -1629,14 +1683,15 @@ private:
 
         Microsoft::WRL::ComPtr<ID3DBlob> vs;
         Microsoft::WRL::ComPtr<ID3DBlob> psAccum;
+        Microsoft::WRL::ComPtr<ID3DBlob> psAccumLoop;
         Microsoft::WRL::ComPtr<ID3DBlob> psResolve;
         Microsoft::WRL::ComPtr<ID3DBlob> psDisplay;
         Microsoft::WRL::ComPtr<ID3DBlob> psDisplayLinear;
-        HRESULT hr = compile(vs, psAccum, psResolve, psDisplay,
+        HRESULT hr = compile(vs, psAccum, psAccumLoop, psResolve, psDisplay,
             psDisplayLinear);
         if (FAILED(hr))
             return hr;
-        hr = reflect(vs.Get(), psAccum.Get(), psResolve.Get(), psDisplay.Get());
+        hr = reflect(vs.Get(), psAccum.Get(), psAccumLoop.Get(), psResolve.Get(), psDisplay.Get());
         if (FAILED(hr))
             return hr;
 
@@ -1650,9 +1705,11 @@ private:
         Microsoft::WRL::ComPtr<ID3D12PipelineState> display;
         Microsoft::WRL::ComPtr<ID3D12PipelineState> displayLinear;
         Microsoft::WRL::ComPtr<ID3D12PipelineState> accumAdd;
-        hr = createPipelines(device, root.Get(), vs.Get(), psAccum.Get(),
+        Microsoft::WRL::ComPtr<ID3D12PipelineState> accumLoop;
+        Microsoft::WRL::ComPtr<ID3D12PipelineState> accumLoopAdd;
+        hr = createPipelines(device, root.Get(), vs.Get(), psAccum.Get(), psAccumLoop.Get(),
             psResolve.Get(), psDisplay.Get(), psDisplayLinear.Get(),
-            accum, resolve, display, displayLinear, accumAdd);
+            accum, accumLoop, resolve, display, displayLinear, accumAdd, accumLoopAdd);
         if (FAILED(hr))
         {
             if (device->GetDeviceRemovedReason() != S_OK)
@@ -1668,6 +1725,8 @@ private:
         root_ = std::move(root);
         psoAccum_ = std::move(accum);
         psoAccumAdd_ = std::move(accumAdd);
+        psoAccumLoop_ = std::move(accumLoop);
+        psoAccumLoopAdd_ = std::move(accumLoopAdd);
         psoResolve_ = std::move(resolve);
         psoDisplay_ = std::move(display);
         psoDisplayLinear_ = std::move(displayLinear);
@@ -1676,11 +1735,148 @@ private:
         return S_OK;
     }
 
+    // N9 candidate 9 (Claude Sonnet 5.6): the two lamp loops. The fix switch lamp_masks picks one
+    // per view; off is the loop as it was before N9. The switches below are fixed at start and need
+    // -r5_diag. -r5_lamp_early_off compiles the masked loop without the early range test.
+    // -r5_lamp_mask_check makes it run over every lamp and mark a pixel whose masks miss a lamp that
+    // reaches it. -r5_lamp_mask_clear, with the check, clears one lamp's bits, which it must find.
+    static bool maskCheckOn()
+    {
+        static const bool on = r5_diag_gate::has("-r5_lamp_mask_check");
+        return on;
+    }
+    static std::string maskedDefines()
+    {
+        std::string out = r5_diag_gate::has("-r5_lamp_early_off") ? "" : "#define N7_LAMP_EARLY 1\n";
+        out += "#define N7_LAMP_MASK 1\n";
+        if (maskCheckOn())
+            out += "#define N7_LAMP_MASK_CHECK 1\n";
+        return out;
+    }
+
+    // The checking mode says which views it did not check: the first, then every 600th.
+    void logUnchecked(bool switchedOff)
+    {
+        if (uncheckedViews_++ % 600 != 0)
+            return;
+        char text[160];
+        _snprintf_s(text, sizeof(text), _TRUNCATE, "R5LAMPMASK unchecked views=%u reason=%s", uncheckedViews_,
+            switchedOff ? "lamp_masks is off" : "no masks for this view");
+        r5_timing::log(text);
+    }
+
+    // The mask buffer is made on first use and is optional: without it the view has no masks.
+    static bool ensureMasks(ID3D12Device* device, Upload& upload) noexcept
+    {
+        if (upload.masks_)
+            return true;
+        D3D12_HEAP_PROPERTIES heap{};
+        heap.Type = D3D12_HEAP_TYPE_UPLOAD;
+        D3D12_RESOURCE_DESC desc{};
+        desc.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
+        desc.Width = kMaskBytes;
+        desc.Height = 1;
+        desc.DepthOrArraySize = 1;
+        desc.MipLevels = 1;
+        desc.SampleDesc.Count = 1;
+        desc.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
+        return SUCCEEDED(device->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &desc,
+                   D3D12_RESOURCE_STATE_GENERIC_READ, nullptr, IID_PPV_ARGS(&upload.masks_))) &&
+            upload.masks_;
+    }
+
+    // One mask block per lamp batch, over the same rows as the batch's constants. The masks go to
+    // their own upload buffer; the CPU time is logged every 600 records under -r5_diag. False when
+    // there is no memory or no room for them.
+    bool fillMasks(ID3D12Device* device, const level_lighting::Stream& stream, UINT width, UINT height,
+        Upload& upload, const level_local::Stream* local, bool zeroLamps) noexcept
+    try
+    {
+        level_local::Batches batches;
+        batches.count = 1;
+        if (local != nullptr && local->active && !level_local::planBatches(local->volumes, batches))
+            return false;
+        if (!ensureMasks(device, upload))
+            return false;
+        const auto start = std::chrono::steady_clock::now();
+        const auto total = static_cast<std::uint32_t>(stream.lights.size());
+        const level_lamp_mask::Screen screen{ stream.view, stream.projection, width, height };
+        constexpr std::size_t capacity = kMaskBytes / 4;
+        // The smallest block any batch can have: one tile, 32 words of 32 lamps.
+        constexpr std::size_t smallest = level_lamp_mask::kHeaderWords + (level_lamp_mask::kDepthBins + 1) * 32 + 4;
+        upload.maskWords_.clear();
+        for (std::uint32_t k = 0; k < batches.count; ++k)
+        {
+            const std::uint32_t first = batches.count > 1 ? batches.first(k) : 0u;
+            std::uint32_t rows = batches.count > 1 && k + 1 < batches.count ? batches.end[k] - first : total - first;
+            if (zeroLamps)
+                rows = 0;
+            upload.maskOffset_[k] = static_cast<UINT64>(upload.maskWords_.size()) * 4;
+            const std::size_t room = capacity - upload.maskWords_.size() - (batches.count - 1 - k) * smallest;
+            if (!upload.maskBuilder_.append(upload.maskWords_, stream.lights.data() + first, rows, screen, room))
+                return false;
+        }
+        static const bool clearOne = maskCheckOn() && r5_diag_gate::has("-r5_lamp_mask_clear");
+        if (clearOne) // the positive control of the check, in the first batch
+        {
+            const int row = level_lamp_mask::clearBusiestRow(upload.maskWords_.data(), height);
+            if (clearedViews_++ % 600 == 0)
+            {
+                char text[120];
+                _snprintf_s(text, sizeof(text), _TRUNCATE,
+                    "R5LAMPMASK control view=%u cleared_row=%d of batch 0", clearedViews_, row);
+                r5_timing::log(text);
+            }
+        }
+        void* cpu = nullptr;
+        const D3D12_RANGE readNone{ 0, 0 };
+        if (FAILED(upload.masks_->Map(0, &readNone, &cpu)) || cpu == nullptr)
+            return false;
+        const std::size_t bytes = upload.maskWords_.size() * 4;
+        std::memcpy(cpu, upload.maskWords_.data(), bytes);
+        const D3D12_RANGE wrote{ 0, static_cast<SIZE_T>(bytes) };
+        upload.masks_->Unmap(0, &wrote);
+        if (r5_diag_gate::process().unlocked)
+            logMasks(upload, height, total, batches.count,
+                std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count());
+        return true;
+    }
+    catch (...)
+    {
+        return false;
+    }
+
+    // Build and upload time, and how many rows a tile keeps (first batch, before the depth bins).
+    void logMasks(const Upload& upload, UINT height, std::uint32_t rows, std::uint32_t batches, double ms)
+    {
+        maskMs_ += ms;
+        maskMsMax_ = (std::max)(maskMsMax_, ms);
+        if (++maskRecords_ < 600)
+            return;
+        const std::uint32_t* const block = upload.maskWords_.data();
+        const std::uint32_t edge = block[0], across = block[1], words = block[2];
+        const std::size_t tiles = static_cast<std::size_t>(across) * ((height + edge - 1) / edge);
+        const std::uint32_t* const masks = block + level_lamp_mask::kHeaderWords + level_lamp_mask::kDepthBins * std::size_t(words);
+        std::uint64_t kept = 0;
+        for (std::size_t i = 0; i < tiles * words; ++i)
+            kept += std::popcount(masks[i]);
+        char text[240];
+        _snprintf_s(text, sizeof(text), _TRUNCATE,
+            "R5LAMPMASK records=%u cpu_ms_mean=%.4f cpu_ms_max=%.4f rows=%u batches=%u tile=%u across=%u kept_per_tile=%.2f",
+            maskRecords_, maskMs_ / maskRecords_, maskMsMax_, rows, batches, edge, across,
+            double(kept) / double(tiles));
+        r5_timing::log(text);
+        maskRecords_ = 0;
+        maskMs_ = 0.0;
+        maskMsMax_ = 0.0;
+    }
+
     // Compiles each entry with strict checks and level-three optimization.
     // The source prepends the shared G-buffer declarations and constants to
     // the deferred shader source, with an optional native-only self-lit define.
     static HRESULT compile(Microsoft::WRL::ComPtr<ID3DBlob>& vs,
         Microsoft::WRL::ComPtr<ID3DBlob>& psAccum,
+        Microsoft::WRL::ComPtr<ID3DBlob>& psAccumLoop,
         Microsoft::WRL::ComPtr<ID3DBlob>& psResolve,
         Microsoft::WRL::ComPtr<ID3DBlob>& psDisplay,
         Microsoft::WRL::ComPtr<ID3DBlob>& psDisplayLinear)
@@ -1688,31 +1884,36 @@ private:
         try
         {
             // Self-lit term is native-only: hybrid keeps its M1 output.
-            const std::string source =
-                std::string(r5_audit::nativeOnlyRequested() ? "#define N7_SELF_LIT 1\n" : "") +
-                level_gbuffer::source + "\n" +
-                level_deferred::source;
+            const std::string defines =
+                r5_audit::nativeOnlyRequested() ? "#define N7_SELF_LIT 1\n" : "";
+            const std::string body = std::string(level_gbuffer::source) + "\n" + level_deferred::source;
+            // Only PSAccum differs: every lamp row as before N9 (loop), or the set bits of the masks
+            // with the early range test (masked).
+            const std::string loop = defines + body;
+            const std::string masked = defines + maskedDefines() + body;
             constexpr UINT flags = D3DCOMPILE_ENABLE_STRICTNESS |
                 D3DCOMPILE_OPTIMIZATION_LEVEL3;
             // Names a shader entry, its target profile and the destination bytecode pointer.
             struct Job
             {
+                const std::string& source;
                 const char* entry;
                 const char* target;
                 Microsoft::WRL::ComPtr<ID3DBlob>* out;
             };
-            Job jobs[5] = {
-                { "VSMain", "vs_5_0", &vs },
-                { "PSAccum", "ps_5_0", &psAccum },
-                { "PSResolve", "ps_5_0", &psResolve },
-                { "PSDisplay", "ps_5_0", &psDisplay },
-                { "PSDisplayLinear", "ps_5_0", &psDisplayLinear },
+            const Job jobs[6] = {
+                { loop, "VSMain", "vs_5_0", &vs },
+                { masked, "PSAccum", "ps_5_0", &psAccum },
+                { loop, "PSAccum", "ps_5_0", &psAccumLoop },
+                { loop, "PSResolve", "ps_5_0", &psResolve },
+                { loop, "PSDisplay", "ps_5_0", &psDisplay },
+                { loop, "PSDisplayLinear", "ps_5_0", &psDisplayLinear },
             };
             for (const Job& job : jobs)
             {
                 Microsoft::WRL::ComPtr<ID3DBlob> code;
                 Microsoft::WRL::ComPtr<ID3DBlob> errors;
-                const HRESULT hr = r5_shader::compile(source.c_str(), source.size(),
+                const HRESULT hr = r5_shader::compile(job.source.c_str(), job.source.size(),
                     "r5_deferred", nullptr, nullptr, job.entry, job.target,
                     flags, 0, code.GetAddressOf(), errors.GetAddressOf());
                 if (FAILED(hr) || !code || code->GetBufferSize() == 0)
@@ -1731,11 +1932,11 @@ private:
     // t0/t1/t2/t5/t8/t9/t10/t11/t12/t13/t14/t15/s1/s2; Resolve needs b0
     // t0/t1/t2/t3/t6/t7/s0; Display needs t4. Every entry writes exactly
     // one SV_Target0.
-    static HRESULT reflect(ID3DBlob* vs, ID3DBlob* psAccum, ID3DBlob* psResolve,
-        ID3DBlob* psDisplay)
+    static HRESULT reflect(ID3DBlob* vs, ID3DBlob* psAccum, ID3DBlob* psAccumLoop,
+        ID3DBlob* psResolve, ID3DBlob* psDisplay)
     {
-        if (vs == nullptr || psAccum == nullptr || psResolve == nullptr ||
-            psDisplay == nullptr)
+        if (vs == nullptr || psAccum == nullptr || psAccumLoop == nullptr ||
+            psResolve == nullptr || psDisplay == nullptr)
         {
             return E_INVALIDARG;
         }
@@ -1772,22 +1973,24 @@ private:
             };
             // Mask bits: 0 b0, 1 t0, 2 t1, 3 t2, 4 t3, 5 t4, 6 t5,
             // 7 t6, 8 t7, 9 s0, 10 b1, 11 t8, 12 t9, 13 t10, 14 s1,
-            // 15 s2, 16 t11, 17 t12, 18 t13, 19 t14, 20 t15.
+            // 15 s2, 16 t11, 17 t12, 18 t13, 19 t14, 20 t15, 21 t16, 22 t17.
             constexpr UINT receiverMask =
                 (1u << 10) | (1u << 11) | (1u << 12) |
                 (1u << 13) | (1u << 14) | (1u << 15) | (1u << 16);
             constexpr UINT localMask =
                 (1u << 17) | (1u << 18) | (1u << 19) | (1u << 20);
             constexpr UINT accumOnlyMask = receiverMask | localMask;
-            const Entry entries[3] = {
-                { psAccum,
-                    (1u << 0) | (1u << 1) | (1u << 2) | (1u << 3) |
-                        (1u << 6) | accumOnlyMask, 0 },
+            constexpr UINT lampMaskBit = 1u << 22;
+            constexpr UINT accumMask =
+                (1u << 0) | (1u << 1) | (1u << 2) | (1u << 3) | (1u << 6) | accumOnlyMask;
+            const Entry entries[4] = {
+                { psAccum, accumMask | lampMaskBit, 0 },
+                { psAccumLoop, accumMask, lampMaskBit },
                 { psResolve,
                     (1u << 0) | (1u << 1) | (1u << 2) | (1u << 3) |
                         (1u << 4) | (1u << 7) | (1u << 8) | (1u << 9) | (1u << 21),
-                    accumOnlyMask },
-                { psDisplay, (1u << 5), accumOnlyMask },
+                    accumOnlyMask | lampMaskBit },
+                { psDisplay, (1u << 5), accumOnlyMask | lampMaskBit },
             };
             for (const Entry& entry : entries)
             {
@@ -1823,7 +2026,7 @@ private:
             return E_INVALIDARG;
         try
         {
-            D3D12_ROOT_PARAMETER params[5]{};
+            D3D12_ROOT_PARAMETER params[6]{};
             params[0].ParameterType = D3D12_ROOT_PARAMETER_TYPE_CBV;
             params[0].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
             params[0].Descriptor.ShaderRegister = 0;
@@ -1872,6 +2075,11 @@ private:
             params[4].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
             params[4].Descriptor.ShaderRegister = 14;
             params[4].Descriptor.RegisterSpace = 0;
+            // The t17 lamp masks of the batch (N9).
+            params[5].ParameterType = D3D12_ROOT_PARAMETER_TYPE_SRV;
+            params[5].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
+            params[5].Descriptor.ShaderRegister = 17;
+            params[5].Descriptor.RegisterSpace = 0;
 
             D3D12_STATIC_SAMPLER_DESC samplers[3]{};
             samplers[0].Filter = D3D12_FILTER_MIN_MAG_MIP_LINEAR;
@@ -1912,7 +2120,7 @@ private:
             samplers[2].ShaderRegister = 2;
 
             D3D12_ROOT_SIGNATURE_DESC desc{};
-            desc.NumParameters = 5;
+            desc.NumParameters = 6;
             desc.pParameters = params;
             desc.NumStaticSamplers = 3;
             desc.pStaticSamplers = samplers;
@@ -2017,16 +2225,18 @@ private:
 
     // Creates the PSOs used by the lighting, resolve and display stages.
     static HRESULT createPipelines(ID3D12Device* device,
-        ID3D12RootSignature* root, ID3DBlob* vs, ID3DBlob* psAccum,
+        ID3D12RootSignature* root, ID3DBlob* vs, ID3DBlob* psAccum, ID3DBlob* psAccumLoop,
         ID3DBlob* psResolve, ID3DBlob* psDisplay, ID3DBlob* psDisplayLinear,
         Microsoft::WRL::ComPtr<ID3D12PipelineState>& accum,
+        Microsoft::WRL::ComPtr<ID3D12PipelineState>& accumLoop,
         Microsoft::WRL::ComPtr<ID3D12PipelineState>& resolve,
         Microsoft::WRL::ComPtr<ID3D12PipelineState>& display,
         Microsoft::WRL::ComPtr<ID3D12PipelineState>& displayLinear,
-        Microsoft::WRL::ComPtr<ID3D12PipelineState>& accumAdd)
+        Microsoft::WRL::ComPtr<ID3D12PipelineState>& accumAdd,
+        Microsoft::WRL::ComPtr<ID3D12PipelineState>& accumLoopAdd)
     {
         if (device == nullptr || root == nullptr || vs == nullptr ||
-            psAccum == nullptr || psResolve == nullptr ||
+            psAccum == nullptr || psAccumLoop == nullptr || psResolve == nullptr ||
             psDisplay == nullptr || psDisplayLinear == nullptr)
         {
             return E_INVALIDARG;
@@ -2034,19 +2244,28 @@ private:
         try
         {
             D3D12_GRAPHICS_PIPELINE_STATE_DESC desc{};
-            fillDesc(desc, root, vs, psAccum,
-                DXGI_FORMAT_R16G16B16A16_FLOAT);
-            HRESULT hr =
-                r5_shader::graphicsPipeline(device, &desc, IID_PPV_ARGS(&accum));
-            if (FAILED(hr) || !accum)
-                return FAILED(hr) ? hr : E_FAIL;
-            // Further lamp batches add their direct light to the first.
-            desc.BlendState.RenderTarget[0].BlendEnable = TRUE;
-            desc.BlendState.RenderTarget[0].DestBlend = D3D12_BLEND_ONE;
-            desc.BlendState.RenderTarget[0].DestBlendAlpha = D3D12_BLEND_ONE;
-            hr = r5_shader::graphicsPipeline(device, &desc, IID_PPV_ARGS(&accumAdd));
-            if (FAILED(hr) || !accumAdd)
-                return FAILED(hr) ? hr : E_FAIL;
+            // One pair per lamp loop: the first batch writes, further batches add their direct light.
+            const auto accumPair = [&](ID3DBlob* ps, Microsoft::WRL::ComPtr<ID3D12PipelineState>& first,
+                Microsoft::WRL::ComPtr<ID3D12PipelineState>& further) -> HRESULT
+            {
+                fillDesc(desc, root, vs, ps, DXGI_FORMAT_R16G16B16A16_FLOAT);
+                HRESULT made = r5_shader::graphicsPipeline(device, &desc, IID_PPV_ARGS(&first));
+                if (FAILED(made) || !first)
+                    return FAILED(made) ? made : E_FAIL;
+                desc.BlendState.RenderTarget[0].BlendEnable = TRUE;
+                desc.BlendState.RenderTarget[0].DestBlend = D3D12_BLEND_ONE;
+                desc.BlendState.RenderTarget[0].DestBlendAlpha = D3D12_BLEND_ONE;
+                made = r5_shader::graphicsPipeline(device, &desc, IID_PPV_ARGS(&further));
+                if (FAILED(made) || !further)
+                    return FAILED(made) ? made : E_FAIL;
+                return S_OK;
+            };
+            HRESULT hr = accumPair(psAccum, accum, accumAdd);
+            if (FAILED(hr))
+                return hr;
+            hr = accumPair(psAccumLoop, accumLoop, accumLoopAdd);
+            if (FAILED(hr))
+                return hr;
             fillDesc(desc, root, vs, psResolve,
                 DXGI_FORMAT_R16G16B16A16_FLOAT);
             hr = r5_shader::graphicsPipeline(device,
@@ -2107,6 +2326,8 @@ private:
     static constexpr UINT64 kBatchConstantsOff = 1024;
     static constexpr UINT64 kConstantsBytes = kBatchConstantsOff + (level_local::kBatchSlots - 1) * 512;
     static constexpr UINT64 kLightsBytes = 65536;
+    // Room for the lamp masks of all batches; a batch that would not fit gets larger tiles.
+    static constexpr UINT64 kMaskBytes = 1u << 20;
     static constexpr UINT64 kLocalHeaderBytes = 16;
     static constexpr UINT64 kLocalRowBytes = 144;
     static constexpr UINT64 kLocalRowEdgeOff = 0;
@@ -2153,6 +2374,7 @@ private:
             }
             upload.constants_.Reset();
             upload.lights_.Reset();
+            upload.masks_.Reset();
             upload.device_ = nullptr;
 
             D3D12_HEAP_PROPERTIES heap{};
@@ -2487,7 +2709,8 @@ private:
         UINT width, UINT height, float fogNear, float fogFar,
         const level_lighting::Direct& direct,
         const level_receiver::Stream& receiver, Upload& upload,
-        const level_local::Stream* local, bool pointRaw, bool heightFog, bool skyBlend)
+        const level_local::Stream* local, bool pointRaw, bool heightFog, bool skyBlend,
+        bool zeroLamps)
     {
         if (!upload.constants_ || !upload.lights_ ||
             upload.device_ == nullptr)
@@ -2558,12 +2781,16 @@ private:
                 level_deferred::Constants batch = constants;
                 batch.count = (k + 1 == batches.count ? rowCount : batches.end[k]) - batches.first(k);
                 batch.sunActive = 0u; // the sun is added once, by the first batch
+                if (zeroLamps)
+                    batch.count = 0u;
                 BYTE* at = static_cast<BYTE*>(cpu) + kBatchConstantsOff + (k - 1) * 512;
                 std::memset(at, 0, 512);
                 std::memcpy(at, &batch, sizeof(batch));
             }
             if (batches.count > 1)
                 constants.count = batches.end[0];
+            if (zeroLamps)
+                constants.count = 0u;
             std::memcpy(cpu, &constants, sizeof(constants));
             BYTE* constantsCpu = static_cast<BYTE*>(cpu);
             std::memset(constantsCpu + sizeof(constants), 0,
@@ -2689,6 +2916,11 @@ private:
         }
     }
 
+    std::uint32_t maskRecords_ = 0;
+    std::uint32_t uncheckedViews_ = 0;
+    std::uint32_t clearedViews_ = 0;
+    double maskMs_ = 0.0;
+    double maskMsMax_ = 0.0;
     Microsoft::WRL::ComPtr<ID3DBlob> vs_;
     Microsoft::WRL::ComPtr<ID3DBlob> psAccum_;
     Microsoft::WRL::ComPtr<ID3DBlob> psResolve_;
@@ -2697,6 +2929,9 @@ private:
     Microsoft::WRL::ComPtr<ID3D12RootSignature> root_;
     Microsoft::WRL::ComPtr<ID3D12PipelineState> psoAccum_;
     Microsoft::WRL::ComPtr<ID3D12PipelineState> psoAccumAdd_;
+    // The loop over every lamp row, for the fix switch lamp_masks.
+    Microsoft::WRL::ComPtr<ID3D12PipelineState> psoAccumLoop_;
+    Microsoft::WRL::ComPtr<ID3D12PipelineState> psoAccumLoopAdd_;
     Microsoft::WRL::ComPtr<ID3D12PipelineState> psoResolve_;
     Microsoft::WRL::ComPtr<ID3D12PipelineState> psoDisplay_;
     Microsoft::WRL::ComPtr<ID3D12PipelineState> psoDisplayLinear_;
@@ -2717,6 +2952,7 @@ private:
     unsigned long long ssrOmits_ = 0;
     ID3D12Resource* puddleSky_[2]{};
     ID3D12Resource* stormBlur_ = nullptr; // borrowed, set before each record
+    bool stormOmitStreaks_ = false;       // set with it
     bool ready_ = false;
     bool displayLinear_ = false;
     bool forwardEncoded_ = false;

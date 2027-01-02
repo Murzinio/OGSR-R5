@@ -82,6 +82,33 @@ TEST(FrameCsv, EveryRowHasTheColumnsOfTheHeader)
     CHECK_EQ(csv.at(1, "present_ms"), "");
 }
 
+TEST(FrameCsv, PresentRestIsPresentWithoutItsNamedParts)
+{
+    Table table(8);
+    table.present(3, 10.0, 0, true);
+    table.phase(3, "present_ui", 0.25); // spans of `present` end after the row is stamped
+    table.phase(3, "swapchain", 0.5);
+    table.phase(3, "render", 7.0);
+    table.phase(3, "present", 2.0);
+    table.present(4, 20.0, 0, true);
+    const Csv csv(table);
+    CHECK_EQ(csv.at(0, "cpu_present_rest_ms"), "1.2500");
+    CHECK_EQ(csv.at(1, "cpu_present_rest_ms"), "0.0000");
+}
+
+TEST(FrameCsv, TheWaitsAroundPresentHaveColumns)
+{
+    Table table(2);
+    table.phase(1, "latency_wait", 0.25);
+    table.present(1, 1.0, 1, true);
+    table.phase(1, "fps_lock", 0.5); // both run after the present
+    table.phase(1, "latency_wait_next", 8.0);
+    const Csv csv(table);
+    CHECK_EQ(csv.at(0, "cpu_latency_wait_ms"), "0.2500");
+    CHECK_EQ(csv.at(0, "cpu_fps_lock_ms"), "0.5000");
+    CHECK_EQ(csv.at(0, "cpu_latency_wait_next_ms"), "8.0000");
+}
+
 TEST(FrameCsv, LateGpuValuesFindTheirFrame)
 {
     Table table(16);
@@ -222,17 +249,24 @@ TEST(FrameCsv, LampsCountSourceLampsAndFacesStayApart)
 
 TEST(FrameCsv, RigidStatsCountDrawsDifferentMeshesAndBytes)
 {
+    struct Mesh
+    {
+        std::vector<double> vb;
+        std::vector<std::uint16_t> ib;
+    };
     struct Draw
     {
         std::uint64_t mesh;
-        std::vector<double> vb;
-        std::vector<std::uint16_t> ib;
+        std::shared_ptr<const Mesh> geometry;
     };
     struct Stream
     {
         std::vector<Draw> draws;
     };
-    const Stream stream{{{7, {0, 1}, {0}}, {9, {2}, {1, 2}}, {7, {0, 1}, {0}}}};
+    const auto mesh = [](std::vector<double> vb, std::vector<std::uint16_t> ib) {
+        return std::make_shared<const Mesh>(Mesh{std::move(vb), std::move(ib)});
+    };
+    const Stream stream{{{7, mesh({0, 1}, {0})}, {9, mesh({2}, {1, 2})}, {7, mesh({0, 1}, {0})}}};
     std::array<std::uint64_t, 4> scratch{};
     const RigidStats stats = rigidStats(stream, scratch);
     CHECK_EQ(stats.draws, 3u);

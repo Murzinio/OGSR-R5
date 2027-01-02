@@ -4,6 +4,7 @@
 
 #include "../ogsr_engine/Include/level_lighting.h"
 #include "../ogsr_engine/Include/level_local.h"
+#include "../ogsr_engine/Include/level_checked.h"
 #include "../ogsr_engine/Include/level_view.h"
 
 #include <bit>
@@ -388,6 +389,24 @@ bool Valid(const level_local::Stream& local, const Stream& s, const level_catalo
            bool inspect = true)
 {
     return level_local::validate(local, s, cat, 1, inspect);
+}
+
+// A face draws nothing only without any caster: statics, trees, moving models.
+TEST(LevelLocal, FaceWithoutCasterDrawsNothing)
+{
+    level_shadow::Cascade graph{};
+    CHECK(level_local::drawsNothing(graph));
+    graph.statics.emplace_back();
+    CHECK(!level_local::drawsNothing(graph));
+    graph.statics.clear();
+    graph.treeBatches = 1;
+    CHECK(!level_local::drawsNothing(graph));
+    graph.treeBatches = 0;
+    graph.dynamic = 1;
+    CHECK(!level_local::drawsNothing(graph));
+    graph.dynamic = 0;
+    graph.models.emplace_back();
+    CHECK(!level_local::drawsNothing(graph));
 }
 
 // Two distinct cookies and their aliases share slots; a third different texture has no slot.
@@ -2811,5 +2830,43 @@ VK_TEST(LevelLocal, EightyVolumesCookieBit70)
     CHECK_EQ(level_local::maskHigh(local.cookie2Mask), 1ULL << 6);
     local.volumes.push_back(local.volumes.back());
     CHECK(!Valid(local, many, cat));
+}
+
+// One broken caster of one lamp face is refused by the collection's check and proves nothing.
+TEST(LevelChecked, LampCasterBrokenEntryRefused)
+{
+    level_catalog::Catalog cat;
+    CHECK(MakeCatalog(cat));
+    Stream s = BaseLighting();
+    s.lights.push_back(Spot(5.0f, -3.0f, 20.0f));
+    level_local::Stream local = ActiveStream(s, {1.047f}, 1024, true, &cat);
+    local.cookie = MakeCookie();
+    // The checks run on the view that is handed over.
+    const auto handed = std::make_shared<level_view::View>();
+    handed->local = std::move(local);
+    auto& list = handed->local;
+    level_checked::Proof proof;
+    level_local::Diagnosis diag;
+    list.volumes[0].graph.statics[0].indexCount += 3;
+    CHECK(!proof.lampCasters(list, s, cat, 1, diag));
+    CHECK(diag.reason == "draws_invalid");
+    CHECK(!proof.seal(handed).skip(level_checked::List::lampCasters));
+    list.volumes[0].graph.statics[0].indexCount -= 3;
+    CHECK(proof.lampCasters(list, s, cat, 1, diag));
+
+    // The view handed over has other lighting (here none) than the check saw. Only the casters are skipped:
+    // the lights and receivers are checked again and the queue answers as the original check does.
+    const level_checked::Sealed dark = proof.seal(handed);
+    CHECK(dark.skip(level_checked::List::lampCasters));
+    const bool original = level_local::validate(handed->local, handed->lighting, cat, 1, false);
+    CHECK(!original);
+    CHECK_EQ(level_local::validate(handed->local, handed->lighting, cat, 1, false,
+                 !dark.skip(level_checked::List::lampCasters)),
+        original);
+    handed->lighting = s;
+    CHECK(level_local::validate(handed->local, handed->lighting, cat, 1, false, false));
+    handed->lighting.lights[0].position[0] += 1.f; // another light than the volume was built for
+    CHECK(!level_local::validate(handed->local, handed->lighting, cat, 1, false));
+    CHECK(!level_local::validate(handed->local, handed->lighting, cat, 1, false, false));
 }
 #endif

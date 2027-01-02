@@ -3,6 +3,7 @@
 #include "mini_test.h"
 
 #include "../ogsr_engine/Include/level_transparent.h"
+#include "../ogsr_engine/Include/level_checked.h"
 #if R5T_DX12
 #include "../ogsr_engine/Include/level_preview.h"
 #endif
@@ -1577,5 +1578,38 @@ VK_TEST(LevelTransparent, ValidateModelMirrorVulkan) {
     noBones.normals = MakeNormals(skin1->vb.size());
     noBones.model.palette.clear();
     CHECK(NeitherPath(SingleDraw(noBones), vp, cat, tex)); // 1W planes needs palette
+}
+#endif
+
+#if R5T_DX12
+// One broken entry is refused by the collection's check. The queue checks the list in full every time: it
+// reads the view's matrix.
+TEST(LevelChecked, TransparentBrokenEntryRefused)
+{
+    float vp[16];
+    Nonsymmetric(vp);
+    Catalog cat;
+    CHECK(MakeCatalog(cat));
+    TextureCatalog tex;
+    MakeTextures(tex);
+    auto rigid = MakeRigidMesh();
+    Stream s;
+    s.active = true;
+    s.generation = 7u;
+    s.affects = 0.5f;
+    s.sorted = {MakePlanes(rigid, vp, 0, 9.f), MakePlanes(rigid, vp, 1, 4.f)};
+    const auto base = s.sorted[1].base;
+    // The checks run on the view that is handed over.
+    const auto handed = std::make_shared<level_view::View>();
+    handed->transparent = std::move(s);
+    auto& list = handed->transparent;
+    list.sorted[1].base.reset();
+    CHECK(!level_transparent::validate(list, vp, cat, tex, false));
+    list.sorted[1].base = base;
+    CHECK(level_transparent::validate(list, vp, cat, tex, false));
+
+    const level_checked::Sealed sealed = level_checked::Proof{}.seal(handed); // its view matrix is zero
+    CHECK(!sealed.skip(level_checked::List::transparent));
+    CHECK(!level_transparent::validate(sealed.view().transparent, sealed.view().viewProjection, cat, tex, false));
 }
 #endif

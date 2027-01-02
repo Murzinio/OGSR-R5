@@ -33,10 +33,14 @@ namespace r5_csv
     X(submit_rigid_check) \
     X(submit_model_scan) \
     X(submit_copy) \
-    X(submit_view_checks)
+    X(submit_view_checks) \
+    X(lamp_build) \
+    X(lamp_static) \
+    X(lamp_collect)
 
 // Counts per view.
 #define R5_CSV_COUNTS(X) \
+    X(fix_off) \
     X(draws) \
     X(lamps) \
     X(shadowed_lamps) \
@@ -47,7 +51,11 @@ namespace r5_csv
     X(rigid_draws) \
     X(rigid_meshes) \
     X(rigid_hashed_bytes) \
-    X(rigid_copied_bytes)
+    X(rigid_copied_bytes) \
+    X(model_upload_bytes) \
+    X(model_compare_bytes) \
+    X(model_resident_bytes) \
+    X(lamp_faces_empty)
 
 // The engine's phase spans of the whole frame, in milliseconds.
 #define R5_CSV_PHASES(X) \
@@ -76,7 +84,15 @@ namespace r5_csv
     X(r_commit) \
     X(live_record) \
     X(gpu_wait) \
-    X(swapchain)
+    X(swapchain) \
+    X(present_compose) \
+    X(present_ui) \
+    X(present_ui_check) \
+    X(present_execute) \
+    X(present_signal) \
+    X(latency_wait) \
+    X(fps_lock) \
+    X(latency_wait_next)
 
 #define R5_CSV_ID(id) id,
 #define R5_CSV_NAME(id) #id,
@@ -92,6 +108,12 @@ inline constexpr const char* kPhaseNames[kPhaseCount] = {R5_CSV_PHASES(R5_CSV_NA
 #undef R5_CSV_ID
 #undef R5_CSV_NAME
 
+// The phases that run inside `present`. cpu_present_rest_ms is what `present` takes beyond them.
+// The last three are the scheduler waits; a name that is not a phase here is skipped.
+inline constexpr const char* kPresentParts[] = {"live_record", "gpu_wait", "swapchain", "present_compose",
+    "present_ui", "present_ui_check", "present_execute", "present_signal", "latency_wait", "fps_lock",
+    "latency_wait_next"};
+
 inline const char* name(Cpu part) { return kCpuNames[static_cast<std::size_t>(part)]; }
 
 // Rows one level can keep: about 16 minutes at 200 frames a second.
@@ -105,10 +127,13 @@ inline std::size_t distinct(const void** values, std::size_t count) noexcept
     return static_cast<std::size_t>(std::unique(values, values + count) - values);
 }
 
-// Vertex and index bytes of one draw's mesh.
+// Vertex and index bytes of one draw's mesh, 0 without one.
 template <class Draw> std::uint64_t meshBytes(const Draw& draw) noexcept
 {
-    return draw.vb.size() * sizeof(draw.vb[0]) + draw.ib.size() * sizeof(draw.ib[0]);
+    if (!draw.geometry)
+        return 0;
+    const auto& mesh = *draw.geometry;
+    return mesh.vb.size() * sizeof(mesh.vb[0]) + mesh.ib.size() * sizeof(mesh.ib[0]);
 }
 
 // Draws, meshes of different content (by `mesh` hash) and mesh bytes of one rigid stream. `scratch`
@@ -316,7 +341,7 @@ private:
             text.append(",cpu_").append(part).append("_ms");
         for (const char* phaseName : kPhaseNames)
             text.append(",cpu_").append(phaseName).append("_ms");
-        text += '\n';
+        text += ",cpu_present_rest_ms\n";
     }
 
     static void number(std::string& text, double value, int precision = 4)
@@ -331,6 +356,22 @@ private:
         char digits[24];
         const auto result = std::to_chars(digits, digits + sizeof digits, value);
         text.append(digits, result.ptr);
+    }
+
+    // The part of `present` that no other column names. 0 without a `present` span.
+    static double presentRest(const Row& r) noexcept
+    {
+        double rest = 0.0;
+        for (std::size_t i = 0; i < kPhaseCount; ++i)
+            if (std::strcmp(kPhaseNames[i], "present") == 0)
+                rest = r.phases[i];
+        if (rest == 0.0)
+            return 0.0;
+        for (std::size_t i = 0; i < kPhaseCount; ++i)
+            for (const char* part : kPresentParts)
+                if (std::strcmp(kPhaseNames[i], part) == 0)
+                    rest -= r.phases[i];
+        return rest;
     }
 
     static void line(std::string& text, const Row& r, unsigned view)
@@ -378,6 +419,9 @@ private:
             if (main)
                 number(text, r.phases[i]);
         }
+        text += ',';
+        if (main)
+            number(text, presentRest(r));
         text += '\n';
     }
 

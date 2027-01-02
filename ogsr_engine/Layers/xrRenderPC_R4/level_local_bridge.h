@@ -398,13 +398,24 @@ inline bool considerLight(light* L, uint32_t idx, CRender& renderer, level_local
     graph.max_render_distance = std::max(30.f, L->get_range() + 20.f);
     if (visdigest::mode())
         visdigest::setFace(graph.vis_shadow, L->flags.type, L->position, L->direction, L->right, L->cone, L->range);
-    graph.build_subspace(L->spatial.sector_id, frustum, L->X.S.combine, L->position, TRUE);
+    // Frame CSV (-r5_gpu_timers): the graph build of this face, its static walk and the record harvest.
+    const unsigned csvView = pip ? 1u : 0u;
+    graph.time_static_walk = r5_timing::csvOn();
+    {
+        r5_timing::Part part(r5_csv::Cpu::lamp_build, csvView);
+        graph.build_subspace(L->spatial.sector_id, frustum, L->X.S.combine, L->position, TRUE);
+    }
+    if (graph.time_static_walk)
+        r5_timing::csvCpu(csvView, r5_csv::Cpu::lamp_static, graph.static_walk_ms);
 
     level_shadow::Cascade cascade{};
     uint32_t pending = 0;
-    if (!level_shadow_bridge::collectShadowGraph(graph, ctx, L->X.S.combine, windImage,
-            dev, play, pip, cascade, pending, true))
-        return false;
+    {
+        r5_timing::Part part(r5_csv::Cpu::lamp_collect, csvView);
+        if (!level_shadow_bridge::collectShadowGraph(graph, ctx, L->X.S.combine, windImage,
+                dev, play, pip, cascade, pending, true))
+            return false;
+    }
 
     // Receivers in the exact r4_rendertarget_accum_spot.cpp mul order.
     // Shadow maps camera view to the standalone tile: atlas placement is 1px
@@ -448,6 +459,8 @@ inline bool considerLight(light* L, uint32_t idx, CRender& renderer, level_local
     volume.ordinal = idx;
     volume.edge = edge;
     volume.graph = std::move(cascade);
+    if (r5_timing::csvOn() && level_local::drawsNothing(volume.graph))
+        r5_timing::csvCount(csvView, r5_csv::Count::lamp_faces_empty, 1);
     static_assert(sizeof(volume.shadow) == sizeof(m_Shadow), "shadow receiver must copy 16 words");
     static_assert(sizeof(volume.lmap) == sizeof(m_Lmap), "lmap receiver must copy 16 words");
     std::memcpy(volume.shadow, &m_Shadow, sizeof(volume.shadow));

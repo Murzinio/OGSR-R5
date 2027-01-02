@@ -54,6 +54,7 @@
 #include "level_recover_bridge.h"
 #include "../../Include/level_gloss.h"
 #include "../../Include/level_backend.h"
+#include "../../Include/level_checked.h"
 #include <cmath>
 #include <cstdint>
 #include <cstring>
@@ -68,6 +69,7 @@
 #include "../../Include/level_shadow_pairs.h"
 #include "../../Include/level_shadow.h" // Cascade the draws join
 #include "../../Include/level_shadow_model.h" // Draw/Mesh/validateMesh
+#include "../../Include/r5_fix_switches.h"
 #include "../xrRender/FBasicVisual.h" // dxRender_Visual
 #include "../xrRender/FSkinned.h" // CSkeletonX_PM::rigidWindow
 #include "../xrRender/FVisual.h" // Fvisual replica extents
@@ -522,12 +524,10 @@ inline bool buildGeometryDraw(const Item& item, const Fmatrix& objectMatrix, con
     }
     if (geometry == nullptr)
         return reject(vsn, psn, "mesh_missing");
-    // Selected window, checked once per draw against the immutable mesh.
-    for (uint32_t i = 0; i < count; ++i)
-    {
-        if (static_cast<uint32_t>(geometry->ib[static_cast<size_t>(first) + i]) >= vertices)
-            return reject(vsn, psn, "index_window");
-    }
+    // Selected window against the immutable mesh: every caster and shadow view asks, the indices are
+    // scanned once per mesh and window (every time with the full checks and under Vulkan).
+    if (!level_shadow_model::windowBelow(geometry, first, count, vertices, level_checked::once()))
+        return reject(vsn, psn, "index_window");
 
     std::vector<level_skin::Bone> palette;
     if (influences != 0u)

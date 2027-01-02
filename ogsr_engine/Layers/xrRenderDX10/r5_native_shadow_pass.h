@@ -60,6 +60,7 @@
 #include <limits>
 #include <vector>
 
+#include "../../Include/r5_fix_switches.h"
 #include "../../Include/level_shadow.h"
 #include "r5_native_arena.h"
 #include "r5_native_level.h"
@@ -239,7 +240,7 @@ public:
             list->RSSetViewports(1, &viewport);
             list->RSSetScissorRects(1, &scissor);
             list->OMSetRenderTargets(0, nullptr, FALSE, &dsv);
-            list->ClearDepthStencilView(dsv, D3D12_CLEAR_FLAG_DEPTH, 1.0f, 0,
+            list->ClearDepthStencilView(dsv, shadowClearFlags(), 1.0f, 0,
                 0, nullptr);
 
             // One cascade of depth draws plus its model tail; shared with
@@ -373,7 +374,7 @@ public:
         list->RSSetViewports(1, &viewport);
         list->RSSetScissorRects(1, &scissor);
         list->OMSetRenderTargets(0, nullptr, FALSE, &dsv);
-        list->ClearDepthStencilView(dsv, D3D12_CLEAR_FLAG_DEPTH, 1.0f, 0,
+        list->ClearDepthStencilView(dsv, shadowClearFlags(), 1.0f, 0,
             0, nullptr);
 
         ID3D12RootSignature* bound = nullptr;
@@ -391,6 +392,14 @@ public:
     }
 
 private:
+    // The maps are D24S8 and nothing reads the stencil. Clearing it with the depth is the GPU's fast
+    // path; a depth-only clear may have to preserve the other plane.
+    static D3D12_CLEAR_FLAGS shadowClearFlags() noexcept
+    {
+        return r5_fix_switches::off(r5_fix_switches::Fix::gpu_scene)
+            ? D3D12_CLEAR_FLAG_DEPTH : D3D12_CLEAR_FLAG_DEPTH | D3D12_CLEAR_FLAG_STENCIL;
+    }
+
     // One cascade of static/tree/model depth draws, shared by the sun
     // record() and the local-light recordLocal(): the ordinal merge over
     // the cascade draws followed by every model draw of the cascade in
@@ -417,6 +426,8 @@ private:
         ) noexcept
     {
         HRESULT hr = S_OK;
+        // Static and tree draws set only what differs from the one before; the root below too.
+        state_.begin(fixOn(r5_fix_switches::Fix::draw_delta));
         // Ordinal merge: exactly one side owns each ordinal, in order.
         const std::size_t total =
             cascade.statics.size() + cascade.trees.size();
@@ -490,7 +501,7 @@ private:
         ID3D12PipelineState* pso = pipeline_.pso(draw.uvOffset, local);
         if (pso == nullptr)
             return R5_UNEXPECTED;
-        list->SetPipelineState(pso);
+        state_.pipeline(list, pso);
 
         const bool cutout =
             draw.mode == level_shadow::Mode::Cutout;
@@ -506,6 +517,7 @@ private:
         {
             list->SetGraphicsRootSignature(root);
             bound = root;
+            state_.forgetRootArguments();
         }
         const float alphaRef =
             cutout ? draw.alphaRef : 0.0f;
@@ -537,7 +549,7 @@ private:
                 return R5_UNEXPECTED;
         }
         if (t0.ptr != 0)
-            list->SetGraphicsRootDescriptorTable(1, t0);
+            state_.table(list, 1, t0);
         else if (cutout)
             return R5_UNEXPECTED;
 
@@ -579,8 +591,8 @@ private:
         ib.BufferLocation = indexBuffer->GetGPUVirtualAddress();
         ib.SizeInBytes = static_cast<UINT>(indexBytes);
         ib.Format = DXGI_FORMAT_R16_UINT;
-        list->IASetVertexBuffers(0, 1, &vb);
-        list->IASetIndexBuffer(&ib);
+        state_.vertexBuffers(list, 1, &vb);
+        state_.indexBuffer(list, ib);
 #if defined(OGSR_N7_SHADOW_CONTROLS)
         if (control && !cutout && draw.alternate &&
             control->omit(ShadowControl::Kind::Static, draw.ordinal, 16))
@@ -629,11 +641,12 @@ private:
         ID3D12PipelineState* pso = treePipeline_.pso(tree.kind);
         if (pso == nullptr)
             return R5_UNEXPECTED;
-        list->SetPipelineState(pso);
+        state_.pipeline(list, pso);
         if (bound != root)
         {
             list->SetGraphicsRootSignature(root);
             bound = root;
+            state_.forgetRootArguments();
         }
 
         const float alphaRef =
@@ -651,15 +664,15 @@ private:
                 return R5_UNEXPECTED;
         }
         if (t0.ptr != 0)
-            list->SetGraphicsRootDescriptorTable(1, t0);
+            state_.table(list, 1, t0);
         else if (cutout)
             return R5_UNEXPECTED;
 
         // Wind root words plus the VS wind table; shared heap, own slots.
         if (windTable.ptr == 0)
             return R5_UNEXPECTED;
-        list->SetGraphicsRoot32BitConstants(2, 12, windWords, 0);
-        list->SetGraphicsRootDescriptorTable(3, windTable);
+        state_.constants(list, 2, 12, windWords);
+        state_.table(list, 3, windTable);
 
         ID3D12Resource* vertex = nullptr;
         ID3D12Resource* indexBuffer = nullptr;
@@ -717,8 +730,8 @@ private:
         ib.BufferLocation = indexBuffer->GetGPUVirtualAddress();
         ib.SizeInBytes = static_cast<UINT>(indexBytes);
         ib.Format = DXGI_FORMAT_R16_UINT;
-        list->IASetVertexBuffers(0, 2, views);
-        list->IASetIndexBuffer(&ib);
+        state_.vertexBuffers(list, 2, views);
+        state_.indexBuffer(list, ib);
 #if defined(OGSR_N7_SHADOW_CONTROLS)
         const bool omitted = control && cutout &&
             control->omit(ShadowControl::Kind::Tree, draw.ordinal, 18ull + 16ull * rows);
@@ -838,6 +851,7 @@ private:
     }
 
     ShadowPipeline pipeline_;
+    DrawState state_; // of the current cascade's static and tree draws
     ShadowTreePipeline treePipeline_;
     ShadowModels models_;
 };

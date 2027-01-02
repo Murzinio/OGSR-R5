@@ -10,6 +10,7 @@
 // tightly packed active bytes of all mips in sequence, excluding row padding;
 // they print as 16 lowercase hex digits.
 
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <string>
@@ -49,6 +50,9 @@ struct Sampler { uint32_t anisotropy = 1; float mipBias = 0.0f; };
 struct Material { std::string family; std::vector<uint32_t> textures; };
 // Per-level shared metadata, ready after a complete load.
 struct Catalog { std::vector<Material> materials; std::vector<std::string> names; Sampler sampler; bool ready = false; };
+
+// Counts loads and unloads of the shared catalog (level_checked.h compares it).
+inline std::atomic<uint64_t> revision{1};
 
 // Level-lifetime shared catalog.
 inline Catalog& instance() {

@@ -354,9 +354,9 @@ void levelRigidConsiderItem(const _MatrixItem& item, float lod)
         level_rigid_bridge::refuse("rigid_index_replica_mismatch");
         return;
     }
-    candidate.vb = vertices;
+    candidate.vertexBlock = skeleton->retainRigidVertices1W();
     candidate.vbRows = rows;
-    candidate.ib = index;
+    candidate.indexBlock = skeleton->retainRigidIndices();
     candidate.ibCount = indices;
 
     if (type == MT_SKELETON_GEOMDEF_PM)
@@ -785,9 +785,9 @@ void levelModelConsiderDynamic(SPass* pass, const _MatrixItem& item, size_t rigi
         const level_rigid::Draw& draw = level_rigid_bridge::state().stream.draws.back();
         // Vulkan keeps its own harvest (level_collect_model_harvest.h).
         error = level_backend::vulkan()
-            ? level_collect_harvest::buildBinding(pass, skeleton, lt, false, static_cast<u32>(draw.vb.size()),
+            ? level_collect_harvest::buildBinding(pass, skeleton, lt, false, static_cast<u32>(draw.geometry->vb.size()),
                   harvestLod, &Device.mProject.m[0][0], binding)
-            : level_model_harvest::buildBinding(pass, skeleton, lt, false, static_cast<u32>(draw.vb.size()),
+            : level_model_harvest::buildBinding(pass, skeleton, lt, false, static_cast<u32>(draw.geometry->vb.size()),
                   harvestLod, &Device.mProject.m[0][0], binding, level_model_harvest::DrawLane::RigidWorld, item.pObject);
         if (error)
         {

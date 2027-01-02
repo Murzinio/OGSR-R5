@@ -10,6 +10,7 @@
 
 #include "r5_device.h"
 #include "../../Include/r5_diag_gate.h"
+#include "../../Include/r5_fix_switches.h"
 #include "../../Include/r5_audit.h"
 #include "../../Include/level_ui.h"
 #include "r5_native_ui.h"
@@ -1108,11 +1109,11 @@ void discardOrphanLiveViews()
     g.levelLive.discardOrphanViews();
 }
 
-bool enqueueLiveView(const level_view::View& view)
+bool enqueueLiveView(const level_checked::Sealed& sealed)
 {
     if (!g.nativeActive || !g.device12 || !g.directQueue || !g.fence)
         return false;
-    return SUCCEEDED(g.levelLive.enqueue(view));
+    return SUCCEEDED(g.levelLive.enqueue(sealed));
 }
 
 void liveRejectInfo(const char** guard, int* ordinal, long* hr)
@@ -1157,6 +1158,8 @@ HRESULT textureTables(ID3D12DescriptorHeap** srv,
 {
     return g.levelTextures.tables(srv, samplers);
 }
+
+std::uint64_t textureSerial() { return g.levelTextures.serial(); }
 } // namespace native
 
 NativePipeCounters nativePipeCounters()
@@ -1624,10 +1627,15 @@ HRESULT present(IDXGISwapChain3* swapchain, unsigned syncInterval,
     // Probe exercise on the slot's still-open native list, after the
     // verified slot wait above. Failure abandons everything: neither list
     // executes, nothing is signalled or counted.
+    bool probeDraws = false;
     if (useNative)
     {
         const unsigned long long completed = g.fence->GetCompletedValue();
-        presentStep = "g.probe.beginFrame", hr = g.probe.beginFrame(nativeList, nativeSlot, completed);
+        // Live native-only frames use the probe's upload memory and registry, not its test draws. The
+        // switch is that of the frame being recorded.
+        const r5_fix_switches::Mask fixes = useLive ? g.levelLive.pendingFixOff() : r5_fix_switches::current();
+        probeDraws = !(useLive && g.nativeOnly) || (fixes & r5_fix_switches::bit(r5_fix_switches::Fix::leftovers)) != 0;
+        presentStep = "g.probe.beginFrame", hr = g.probe.beginFrame(nativeList, nativeSlot, completed, probeDraws);
         if (FAILED(hr))
         {
             g.list->Close();
@@ -1636,8 +1644,9 @@ HRESULT present(IDXGISwapChain3* swapchain, unsigned syncInterval,
         }
         // Pipe draw on the same open list: samples the M2 epoch texture
         // through the probe's fresh t0 table with a per-frame b0 serial.
-        presentStep = "g.draw.beginFrame", hr = g.draw.beginFrame(nativeList, nativeSlot, nativeSerial,
-            g.probe.arenaFor(nativeSlot), g.probe.frameTable());
+        presentStep = "g.draw.beginFrame";
+        hr = probeDraws ? g.draw.beginFrame(nativeList, nativeSlot, nativeSerial,
+            g.probe.arenaFor(nativeSlot), g.probe.frameTable()) : S_OK;
         if (FAILED(hr))
         {
             g.list->Close();
@@ -1697,6 +1706,21 @@ HRESULT present(IDXGISwapChain3* swapchain, unsigned syncInterval,
         }
     }
 
+    // CSV: the compose list's recording, and inside it the HUD and menu draws on their own.
+    std::optional<r5_timing::CsvPhase> composeTime;
+    composeTime.emplace("present_compose");
+    const auto renderUi = [&](native::NativeUi& pass_, ID3D12Resource* target, const level_ui::Frame& frame,
+                              level_ui::Result& result, bool clear) {
+        composeTime.reset();
+        HRESULT drawn;
+        {
+            r5_timing::CsvPhase uiTime("present_ui");
+            drawn = pass_.render(g.device12.Get(), g.list.Get(), target, index, frame, result, clear,
+                useNative ? g.probe.arenaFor(nativeSlot) : nullptr);
+        }
+        composeTime.emplace("present_compose");
+        return drawn;
+    };
     const D3D12_RESOURCE_BARRIER toOutputWork = Transition(
         output.Get(), D3D12_RESOURCE_STATE_PRESENT,
         D3D12_RESOURCE_STATE_RENDER_TARGET);
@@ -1755,7 +1779,7 @@ HRESULT present(IDXGISwapChain3* swapchain, unsigned syncInterval,
             level_ui::Result drawn{};
             {
                 const native::PassScope pass(g.list.Get(), r5_gpu::Pass::ui);
-                hr = g.pdaUi.render(g.device12.Get(), g.list.Get(), g.pdaScreen.Get(), index, *pda, drawn, true);
+                hr = renderUi(g.pdaUi, g.pdaScreen.Get(), *pda, drawn, true);
             }
             std::swap(barrier.Transition.StateBefore, barrier.Transition.StateAfter);
             g.list->ResourceBarrier(1, &barrier);
@@ -1770,8 +1794,7 @@ HRESULT present(IDXGISwapChain3* swapchain, unsigned syncInterval,
     if (uiOrder == UiOrder::Early)
     {
         const native::PassScope pass(g.list.Get(), r5_gpu::Pass::ui);
-        presentStep = "g.levelUi.render", hr = g.levelUi.render(g.device12.Get(), g.list.Get(), output.Get(),
-            index, *ui, *uiResult, true);
+        presentStep = "g.levelUi.render", hr = renderUi(g.levelUi, output.Get(), *ui, *uiResult, true);
         if (FAILED(hr))
         {
             g.list->Close();
@@ -1834,8 +1857,7 @@ HRESULT present(IDXGISwapChain3* swapchain, unsigned syncInterval,
         else if (uiOrder != UiOrder::Early)
         {
             const native::PassScope pass(g.list.Get(), r5_gpu::Pass::ui);
-            presentStep = "g.levelUi.render", hr = g.levelUi.render(g.device12.Get(), g.list.Get(), output.Get(),
-                index, *ui, *uiResult);
+            presentStep = "g.levelUi.render", hr = renderUi(g.levelUi, output.Get(), *ui, *uiResult, false);
         }
         if (FAILED(hr))
         {
@@ -1929,8 +1951,12 @@ HRESULT present(IDXGISwapChain3* swapchain, unsigned syncInterval,
         }
     }
 
+    composeTime.reset();
+
     // One Execute for every open list; one shared signal covers all of
     // them on the monotonic fence timeline.
+    std::optional<r5_timing::CsvPhase> executeTime;
+    executeTime.emplace("present_execute");
     g.timers.executing(); // the Tracy build stamps the submit
     {
     ZoneScopedN("execute_lists");
@@ -1961,6 +1987,9 @@ HRESULT present(IDXGISwapChain3* swapchain, unsigned syncInterval,
     }
     }
 
+    executeTime.reset();
+    std::optional<r5_timing::CsvPhase> signalTime;
+    signalTime.emplace("present_signal");
     presentStep = "g.directQueue->Signal";
 #if defined(OGSR_PRIVATE_FAULT)
     if (faultHere("signal"))
@@ -1968,6 +1997,7 @@ HRESULT present(IDXGISwapChain3* swapchain, unsigned syncInterval,
     else
 #endif
         hr = g.directQueue->Signal(g.fence.Get(), g.fenceNext);
+    signalTime.reset();
     if (FAILED(hr))
     {
         // Work is queued with no fence to retire it: poison the ring so
@@ -2041,7 +2071,7 @@ HRESULT present(IDXGISwapChain3* swapchain, unsigned syncInterval,
         // Seal the pipe draw with the same submission fence; a seal
         // failure poisons the draw and returns the checked-out scene the
         // same way.
-        presentStep = "g.draw.commit", hr = g.draw.commit(signalled);
+        presentStep = "g.draw.commit", hr = probeDraws ? g.draw.commit(signalled) : S_OK;
         if (FAILED(hr))
         {
             if (scene)

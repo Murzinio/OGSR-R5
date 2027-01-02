@@ -5,6 +5,7 @@
 // opt-in -level_catalog is active, kept alive until level unload, and consumable
 // for per-view draw submission.
 
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
@@ -16,6 +17,10 @@
 #include "level_geometry.h"
 
 namespace level_catalog {
+
+// Counts loads and unloads of any catalog: checks made against one revision hold only for it
+// (level_checked.h).
+inline std::atomic<uint64_t> revision{1};
 
 // Last enumerators of the own element type/usage numbering (level_geometry.h);
 // element fields beyond these values are invalid and rejected at load.
@@ -176,6 +181,7 @@ struct Catalog {
 
     // Drops all catalog state back to empty.
     void clear() {
+        ++revision;
         active = false;
         nativeMode = false;
         ready = false;
@@ -567,6 +573,7 @@ struct Catalog {
         normalCount = normCnt;
         alternateCount = altCnt;
         windowRefCount = static_cast<uint32_t>(winRefs);
+        ++revision;
         ready = true;
         return true;
     }

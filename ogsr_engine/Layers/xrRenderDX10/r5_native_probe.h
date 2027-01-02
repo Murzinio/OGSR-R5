@@ -234,7 +234,9 @@ public:
     // the slot readback and carves one fresh SRV. `completed` is the
     // verified retired fence (the slot wait already happened in the ring).
     // A reused slot verifies its retired readback first, exactly once.
-    HRESULT beginFrame(ID3D12GraphicsCommandList* list, unsigned slot, UINT64 completed)
+    // Without `exercise` only the live frame's upload memory and the registry are
+    // serviced: no test uploads, copies or descriptor (frameTable() is empty).
+    HRESULT beginFrame(ID3D12GraphicsCommandList* list, unsigned slot, UINT64 completed, bool exercise = true)
     {
         if (!open(list, slot))
             return openHr(list, slot);
@@ -264,7 +266,7 @@ public:
             poison(hr);
             return hr;
         }
-        if (!epochLive_)
+        if (exercise && !epochLive_)
         {
             hr = uploadEpoch(list, slot);
             if (FAILED(hr))
@@ -274,7 +276,8 @@ public:
             }
             freshEpoch_ = true;
         }
-        hr = exerciseFrame(list, slot);
+        hr = exercise ? exerciseFrame(list, slot) : S_OK;
+        exercised_ = exercise;
         if (FAILED(hr))
         {
             poison(hr);
@@ -307,8 +310,11 @@ public:
             poison(hr);
             return hr;
         }
-        ++tables_;
-        pending_[current_] = true;
+        if (exercised_)
+        {
+            ++tables_;
+            pending_[current_] = true;
+        }
         if (freshEpoch_)
         {
             uploads_ += 3;
@@ -596,6 +602,7 @@ private:
     Handle tex_{};
     bool epochLive_ = false;
     bool freshEpoch_ = false;
+    bool exercised_ = true;
     unsigned current_ = kNativeFrameSlots;
     UINT64 completed_ = 0;
     bool initialized_ = false;

@@ -238,6 +238,9 @@ void runAll(ID3D12Device* device)
                 hr = pass.ensureGrade(device, i & 1, i & 2, i & 4, i & 8, i & 16);
             for (int i = 0; i < 16 && SUCCEEDED(hr); ++i) // ss_manowar's variants
                 hr = pass.ensureGrade(device, i & 1, i & 2, true, i & 4, i & 8, true);
+            unsigned stored = 0; // the variants that read the stored display image
+            if (SUCCEEDED(hr))
+                hr = pass.ensureStoredGrades(device, false, stored);
             return hr;
         });
     });
@@ -312,7 +315,8 @@ void runAll(ID3D12Device* device)
         using Pass = PostBloom<2>;
         HRESULT hr = S_OK;
         for (const Pass::Stage stage : {Pass::Stage::map, Pass::Stage::mapShafts, Pass::Stage::build,
-                 Pass::Stage::downsample, Pass::Stage::upsample, Pass::Stage::combine})
+                 Pass::Stage::downsample, Pass::Stage::upsample, Pass::Stage::combine, Pass::Stage::mapStored,
+                 Pass::Stage::mapShaftsStored})
         {
             Pass::Pipeline pipeline;
             if (SUCCEEDED(hr))
@@ -336,7 +340,11 @@ void runAll(ID3D12Device* device)
         auto pass = std::make_unique<LevelSurface>();
         if (SUCCEEDED(hr))
             hr = pass->ensurePipelines(device, true);
-        return FAILED(hr) ? hr : pass->ensurePipWindPipelines(device);
+        if (SUCCEEDED(hr))
+            hr = pass->ensurePipWindPipelines(device);
+        if (SUCCEEDED(hr))
+            pass->ensureOpaqueForm(device, true); // a compile that fails here is recorded by the tool itself
+        return hr;
     });
     run("rigid", [&] {
         auto legacy = std::make_unique<RigidPass>();

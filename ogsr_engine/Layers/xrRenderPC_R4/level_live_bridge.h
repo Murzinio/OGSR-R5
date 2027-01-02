@@ -2,6 +2,7 @@
 #include "../../Include/r5_diag_gate.h"
 // Collection backend boundary: gpt-6.2-sol.
 #include "../../Include/level_backend.h"
+#include "../../Include/level_lamp_mask.h"
 #include "level_recover_bridge.h"
 #include "../xrRenderDX10/r5_native_sampler.h"
 #include "../xrRender/r5_options.h"
@@ -421,6 +422,8 @@ inline void lose(const char* token, level_recover::Cause cause) {
     // N7 M4 primary HUD equipment (B): the same poison drops the equipment
     // scratch and every cached rigid mesh with its retained replica pins.
     level_equipment_bridge::clearCaches();
+    // N9: the rigid producer's shared meshes and their pins.
+    level_rigid_bridge::clearCaches();
     // N7 M4 transparent (D): a poisoned run drops every cached normal table
     // with its retained replica pins and every cached reflection cube too.
     level_transparent_bridge::clearCaches();
@@ -456,6 +459,16 @@ inline void fail(const char* token) {
 // Never retried: device and backend loss, submission, resources, exceptions, command line.
 inline void fatal(const char* token) {
     lose(token, level_recover::Cause::fatal);
+}
+
+// A view the backend does not get: Vulkan drops the view, DX12 ends the level's drawing. `broken`
+// names a latched DX12 failure.
+inline void refuseSubmit(bool pip, const char* broken) {
+    const char* token = pip ? "backend_rejected_pip" : "backend_rejected_main";
+    if (level_backend::vulkan())
+        fail(token);
+    else
+        fatal(broken ? broken : token);
 }
 
 // Content native cannot build into a view: only this view is lost and tried again later.
@@ -534,6 +547,7 @@ inline void initOnce() {
     for (int i = 1; i < argc; ++i) {
         if (std::wcscmp(argv[i], L"-level_live_full_mesh_check") == 0) {
             level_mesh_check::forceFull = true;
+            r5_fix_switches::force(r5_fix_switches::bit(r5_fix_switches::Fix::list_checks));
             Msg("LEVELMESHCHECK full=1");
         }
     }
@@ -2932,10 +2946,26 @@ inline void commit(
         return;
     }
 
-    level_view::View view{};
+    // Built here and handed to the backend at submit without a copy (level_checked.h).
+    std::shared_ptr<level_view::View> building;
+    try {
+        building = std::make_shared<level_view::View>();
+    } catch (const std::bad_alloc&) {
+        s.draws.clear();
+        s.trees.clear();
+        s.staticMaterial.clear();
+        s.staticGloss.clear();
+        level_model_bridge::resetView();
+        level_equipment_bridge::cancel(pip);
+        refuseSubmit(pip, nullptr);
+        return;
+    }
+    level_view::View& view = *building;
     view.pip = pip;
     view.frame = frame;
     view.play = play;
+    view.fixOff = r5_fix_switches::current();
+    view.zeroLamps = level_lamp_mask::zeroLamps != 0; // recording reads only the view
     view.width = width;
     view.height = height;
     std::memcpy(view.viewProjection, viewProjection, sizeof(view.viewProjection));
@@ -2999,7 +3029,9 @@ inline void commit(
         fail(error.c_str());
         return;
     }
-    if (s.foliageActive && !level_foliage::validate(view)) {
+    // The lists checked here are not checked again by DX12 (level_checked).
+    level_checked::Proof proof;
+    if (s.foliageActive && !proof.staticTrees(view)) {
         fail("foliage_validation_failed");
         return;
     }
@@ -3116,7 +3148,7 @@ inline void commit(
             // N7 M2 sun shadows (D): committed streams were fully rehashed at
             // publication, so the per-frame commit check takes the published
             // O(1) model path over the same words.
-            if (!level_shadow::validatePublished(sunShadow->stream, level_catalog::instance(), imageCount)) {
+            if (!proof.sunCasters(sunShadow->stream, level_catalog::instance(), imageCount)) {
                 fail("shadow_validation_failed");
                 return;
             }
@@ -3156,7 +3188,7 @@ inline void commit(
                 return;
             }
             if (!checkEffect("wallmark", [&] {
-                    return level_wallmark::validate(sunShadow->wallmarks,
+                    return proof.wallmarks(sunShadow->wallmarks,
                         level_catalog::instance(), level_texture::instance());
                 }, sunShadow->wallmarks.draws)) {
                 fail("wallmark_validation_failed");
@@ -3189,8 +3221,8 @@ inline void commit(
                 return;
             }
             if (!checkEffect("forward", [&] {
-                    return level_forward::validateMaterials(sunShadow->forward,
-                        level_catalog::instance(), level_texture::instance(), false);
+                    return proof.forward(sunShadow->forward,
+                        level_catalog::instance(), level_texture::instance());
                 }, sunShadow->forward.draws)) {
                 fail("forward_validation_failed");
                 return;
@@ -3246,7 +3278,7 @@ inline void commit(
                 return;
             }
             if (!checkEffect("meadow", [&] {
-                    return level_meadow::validate(sunShadow->meadow, false);
+                    return proof.meadow(sunShadow->meadow);
                 }, sunShadow->meadow.lods, sunShadow->meadow.batches)) {
                 fail("meadow_validation_failed");
                 return;
@@ -3272,8 +3304,8 @@ inline void commit(
             }
             const uint32_t localImages = static_cast<uint32_t>(level_texture::instance().names.size());
             level_local::Diagnosis localDiag;
-            if (!level_local::validate(sunShadow->local, view.lighting,
-                    level_catalog::instance(), localImages, false, localDiag)) {
+            if (!proof.lampCasters(sunShadow->local, view.lighting,
+                    level_catalog::instance(), localImages, localDiag)) {
                 // N7 M4 local-light failure diagnosis (D): one brief
                 // LEVELLOCALFAIL row (dev, play, view, stable reason token,
                 // offending index or none, volume and light counts,
@@ -3439,7 +3471,9 @@ inline void commit(
     // N7 M4 meadow (D): the frozen portable validator gates the published
     // view on every mode, joined or disabled alike; the inactive path is the
     // cheap empty check every earlier run already satisfies.
-    const auto meadowValid = [&] { return level_meadow::validate(view.meadow, false); };
+    const auto meadowValid = [&] {
+        return level_meadow::validate(view.meadow, false, !proof.skip(level_checked::List::meadow));
+    };
     if (!(level_recover::policy() ? checkEffect("meadow", meadowValid, view.meadow.lods, view.meadow.batches)
                                   : meadowValid())) {
         fail("meadow_view_validation_failed");
@@ -4130,19 +4164,18 @@ inline void commit(
         if (level_backend::vulkan())
             vk_display::fill(view, renderer);
         r5_timing::Part submitPart(r5_csv::Cpu::submit, view.pip ? 1u : 0u);
-        const bool submitted = level_backend::submit(view);
+        // Handed over: from here on the view is only read.
+        const bool submitted = level_backend::submit(proof.seal(building));
         submitPart.stop();
-        // The CSV's rigid counts, outside the timed submit. The DX12 submit check hashes the stream
-        // once more.
+        // The CSV's rigid counts, outside the timed submit.
         if (submitted && rigid && r5_timing::csvOn()) {
             static std::array<std::uint64_t, level_rigid_bridge::kMaxDraws> meshes;
             const r5_csv::RigidStats stats = r5_csv::rigidStats(view.rigid, meshes);
             const unsigned csvView = view.pip ? 1u : 0u;
             r5_timing::csvCount(csvView, r5_csv::Count::rigid_draws, stats.draws);
             r5_timing::csvCount(csvView, r5_csv::Count::rigid_meshes, stats.meshes);
-            r5_timing::csvCount(csvView, r5_csv::Count::rigid_copied_bytes, stats.bytes);
-            r5_timing::csvCount(csvView, r5_csv::Count::rigid_hashed_bytes,
-                level_rigid_bridge::hashedBytes() + (level_backend::vulkan() ? 0 : stats.bytes));
+            r5_timing::csvCount(csvView, r5_csv::Count::rigid_copied_bytes, level_rigid_bridge::copiedBytes());
+            r5_timing::csvCount(csvView, r5_csv::Count::rigid_hashed_bytes, level_rigid_bridge::hashedBytes());
         }
         if (!submitted) {
             const char* guard = "";
@@ -4154,10 +4187,7 @@ inline void commit(
                 view.frame, view.play, pip ? "pip" : "main",
                 guard && guard[0] ? guard : "none", ordinal,
                 static_cast<unsigned long>(hr));
-            if (level_backend::vulkan())
-                fail(pip ? "backend_rejected_pip" : "backend_rejected_main");
-            else
-                fatal(FAILED(hr) ? "backend_broken" : pip ? "backend_rejected_pip" : "backend_rejected_main");
+            refuseSubmit(pip, FAILED(hr) ? "backend_broken" : nullptr);
             return;
         }
         // N8 M1 1D: only an actually enqueued view arms its history for

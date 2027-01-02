@@ -507,6 +507,7 @@ inline void load(const xr_vector<ref_shader>& renderShaders) {
         fail("bad_shader_table", "");
         return;
     }
+    ++level_texture::revision;
     cat.materials.clear();
     cat.names.clear();
     cat.ready = false;
@@ -757,6 +758,7 @@ inline void load(const xr_vector<ref_shader>& renderShaders) {
     }
 
     cat.ready = true;
+    ++level_texture::revision;
     Msg("LEVELTEX ready %u %llu %llu", static_cast<uint32_t>(cat.names.size()),
         static_cast<unsigned long long>(totalMips), static_cast<unsigned long long>(totalBytes));
 
@@ -784,6 +786,7 @@ inline void unload() {
     if (cat.ready)
         Msg("LEVELTEX unload %u", static_cast<uint32_t>(cat.names.size()));
     cat = level_texture::Catalog{};
+    ++level_texture::revision;
     // All surface catalog state is level-lifetime too and must not survive the
     // unload in any mode.
     level_surface::instance() = level_surface::Catalog{};

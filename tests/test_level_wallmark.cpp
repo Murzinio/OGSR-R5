@@ -3,6 +3,7 @@
 #include "mini_test.h"
 
 #include "../ogsr_engine/Include/level_wallmark.h"
+#include "../ogsr_engine/Include/level_checked.h"
 
 #include <cmath>
 #include <cstdint>
@@ -1282,5 +1283,34 @@ VK_TEST(level_wallmark, RuntimeModeAndFlush)
     CHECK(runtimeMode("wmark", 1, 7) == 0u);
     CHECK(!level_wallmark::flushBefore(0, level_wallmark::kRuntimeVertices - 1));
     CHECK(level_wallmark::flushBefore(3, level_wallmark::kRuntimeVertices - 3));
+}
+#endif
+
+#if R5T_DX12
+// One broken entry is refused by the collection's check and proves nothing.
+TEST(LevelChecked, WallmarkBrokenEntryRefused)
+{
+    Catalog cat;
+    TextureCatalog tex;
+    CHECK(MakeCatalog(cat));
+    MakeTextures(tex);
+    Stream s;
+    CHECK(MakeGoodStream(cat, tex, s));
+    // The checks run on the view that is handed over.
+    const auto handed = std::make_shared<level_view::View>();
+    handed->wallmarks = std::move(s);
+    auto& list = handed->wallmarks;
+    level_checked::Proof proof;
+    list.draws[1].indexCount += 3;
+    CHECK(!proof.wallmarks(list, cat, tex));
+    CHECK(!proof.seal(handed).skip(level_checked::List::wallmarks));
+    list.draws[1].indexCount -= 3;
+    CHECK(proof.wallmarks(list, cat, tex));
+    CHECK(proof.seal(handed).skip(level_checked::List::wallmarks));
+
+    // The queue's call for a proven list still reads the stream's camera values.
+    CHECK(level_wallmark::validate(list, cat, tex, false));
+    list.direction[0] += 1.f;
+    CHECK(!level_wallmark::validate(list, cat, tex, false));
 }
 #endif

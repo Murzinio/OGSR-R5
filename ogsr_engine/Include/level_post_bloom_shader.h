@@ -83,9 +83,14 @@ Texture2D<float4> shaftsTerm : register(t1);
     R"(
 float4 PSMain(float4 position : SV_Position) : SV_Target0
 {
+#ifdef R5_SCENE_DISPLAY
+    // t0 is the stored display image of the scene (level_post_store.h).
+    float3 display = postLensScene.Load(int3(int2(position.xy), 0)).rgb;
+#else
     const float3 scene = postLensScene.Load(int3(int2(position.xy), 0)).rgb;
     float3 display = r4MainAcesDisplay(scene * responseExposureScale,
         gradeColor, gradeExposure, gradeSaturation);
+#endif
 #ifdef R5_SHAFTS_TERM
     {
 

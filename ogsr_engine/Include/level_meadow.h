@@ -304,7 +304,8 @@ inline bool validateMesh(const Mesh& mesh, bool inspect) noexcept {
 // base/hemi images and 1..16384 quads (a nonzero multiple of 4 vertices)
 // with all position/normal/uv words finite. inspect selects the mesh
 // finite/index/rehash scan and the image rehash.
-inline bool validate(const Stream& stream, bool inspect) noexcept {
+// checkEntries false leaves out the walk over batches and lods, for lists already proven (level_checked.h).
+inline bool validate(const Stream& stream, bool inspect, bool checkEntries = true) noexcept {
     if (!stream.active) {
         if (stream.generation != 0u)
             return false;
@@ -342,6 +343,8 @@ inline bool validate(const Stream& stream, bool inspect) noexcept {
         return false;
     if (stream.lods.size() > kMaxLods)
         return false;
+    if (!checkEntries)
+        return true;
     std::uint64_t totalInstances = 0;
     for (const Grass& batch : stream.batches) {
         if (batch.instances.empty() || batch.instances.size() > kMaxBatchInstances)

@@ -57,6 +57,10 @@
 // Author: Muse Spark (Meta, T3 Code).
 // Equipment integration by mai-code-2 (GitHub Copilot, T3 Code).
 //
+// With resident meshes on (setModelMemory) a draw finds its mesh by the
+// pointer of its shared mesh and reads it from graphics memory
+// (r5_native_resident.h); what follows is the path without that.
+//
 // Per issued draw (GPU issue order, dense 0-based cursor): the draw's
 // mesh VB/IB come from a bounded per-level cache keyed by the
 // producer's validated mesh id (draw.mesh, the FNV-1a of the whole
@@ -124,7 +128,9 @@
 #include "../../Include/level_skin.h"
 #include "../../Include/level_skin_shader.h"
 #include "r5_native_arena.h"
+#include "r5_native_draw_setup.h"
 #include "r5_native_pipeline.h"
+#include "r5_native_resident.h"
 #include "r5_native_model_bind.h"
 #include "r5_native_shader.h"
 
@@ -198,6 +204,15 @@ public:
     SkinPass() = default;
     SkinPass(const SkinPass&) = delete;
     SkinPass& operator=(const SkinPass&) = delete;
+
+    // The frame's model mesh memory. resident: a mesh is found by the pointer of its shared mesh
+    // and drawn from graphics memory. Off, and without room there, it is found by comparing its
+    // whole content with the upload copies.
+    void setModelMemory(ResidentMeshes* memory, bool resident)
+    {
+        memory_ = memory;
+        resident_ = resident;
+    }
 
     static_assert(sizeof(level_skin::Vertex) == kVertexBytes,
         "level_skin::Vertex must be 48 bytes (position + normal + joints + weights)");
@@ -477,6 +492,8 @@ public:
         auto& pipeline = hud ? hudVelocityPso_ : velocityPso_;
         ID3D12PipelineState* bound = nullptr;
         std::uint32_t cursor = 0;
+        const bool sharePose = fixOn(r5_fix_switches::Fix::pose_share) &&
+            level_pose_share::shareable(stream.draws, 0, stream.draws.size(), poseBones);
         for (const level_skin::Draw& draw : stream.draws)
         {
             const level_model_surface::Binding* binding =
@@ -507,7 +524,7 @@ public:
                 hr = drawOnce(device, list, arena, viewProjection, draw, cursor++,
                     kIdHighBitHands, nullptr, deferredView, models, binding, true,
                     draw.history ? prevViewProjection : viewProjection,
-                    draw.history ? hudJitterNdc : nullptr);
+                    draw.history ? hudJitterNdc : nullptr, nullptr, sharePose);
                 if (FAILED(hr))
                     return hr;
                 continue;
@@ -535,16 +552,13 @@ public:
                 draw.previousPalette.size() != boneCount ||
                 static_cast<std::uint64_t>(draw.first) + draw.count > ibCount)
                 return E_INVALIDARG;
-            ID3D12Resource* vertexResource = nullptr;
-            ID3D12Resource* indexResource = nullptr;
             const std::uint64_t vbBytes =
                 static_cast<std::uint64_t>(vbCount) * kVertexBytes;
             const std::uint64_t ibBytes =
                 static_cast<std::uint64_t>(ibCount) * sizeof(std::uint16_t);
-            hr = findOrUpload(device, draw.mesh, influences,
-                draw.geometry->vb.data(), vbBytes,
-                draw.geometry->ib.data(), ibBytes,
-                &vertexResource, &indexResource);
+            D3D12_VERTEX_BUFFER_VIEW vbView{};
+            D3D12_INDEX_BUFFER_VIEW ibView{};
+            hr = meshViews(device, draw, influences, vbBytes, ibBytes, vbView, ibView);
             if (FAILED(hr))
                 return hr;
             level_object_velocity::Constants constants{};
@@ -565,26 +579,13 @@ public:
                 constantsUpload);
             if (FAILED(hr))
                 return hr;
-            level_skin::Palettes palettes{};
-            std::memcpy(palettes.current, draw.palette.data(),
-                boneCount * sizeof(level_skin::Bone));
-            std::memcpy(palettes.previous, draw.previousPalette.data(),
-                boneCount * sizeof(level_skin::Bone));
             UploadSlice paletteUpload{};
-            hr = arena->constantsShared(&palettes, sizeof palettes, paletteUpload);
+            hr = palettes(arena, draw, sharePose, paletteUpload);
             if (FAILED(hr))
                 return hr;
             list->SetGraphicsRootConstantBufferView(0, constantsUpload.gpu);
             list->SetGraphicsRootConstantBufferView(1, paletteUpload.gpu);
-            D3D12_VERTEX_BUFFER_VIEW vbView{};
-            vbView.BufferLocation = vertexResource->GetGPUVirtualAddress();
-            vbView.SizeInBytes = static_cast<UINT>(vbBytes);
-            vbView.StrideInBytes = static_cast<UINT>(kVertexBytes);
             list->IASetVertexBuffers(0, 1, &vbView);
-            D3D12_INDEX_BUFFER_VIEW ibView{};
-            ibView.BufferLocation = indexResource->GetGPUVirtualAddress();
-            ibView.SizeInBytes = static_cast<UINT>(ibBytes);
-            ibView.Format = DXGI_FORMAT_R16_UINT;
             list->IASetIndexBuffer(&ibView);
             list->DrawIndexedInstanced(draw.count, 1, draw.first, 0, 0);
             ++cursor;
@@ -781,6 +782,48 @@ private:
         return S_OK;
     }
 
+    static_assert(sizeof(level_skin::Palettes) == 2 * FrameArena::kPoseBlock,
+        "the history rows follow the current block at kPoseBlock");
+
+    // The b1 block of one draw: both palettes, validated to hold the same 1..128 bones. sharePose: the
+    // draw's range binds by skeleton.
+    static HRESULT palettes(FrameArena* arena, const level_skin::Draw& draw, bool sharePose, UploadSlice& out)
+    {
+        const std::size_t size = draw.palette.size() * sizeof(level_skin::Bone);
+        if (sharePose)
+        {
+            const HRESULT hr = arena->pose(level_pose_share::skeleton(draw.object, draw.model),
+                draw.palette.data(), draw.previousPalette.data(), size, out);
+            if (hr != S_FALSE) // S_FALSE: too many poses to share this one
+                return hr;
+        }
+        level_skin::Palettes both{};
+        std::memcpy(both.current, draw.palette.data(), size);
+        std::memcpy(both.previous, draw.previousPalette.data(), size);
+        return arena->constantsShared(&both, sizeof both, out);
+    }
+
+    // The bones a draw brings to pose sharing; a draw that the recorder would reject brings none.
+    static std::size_t poseBones(const level_skin::Draw& draw)
+    {
+        const std::size_t count = draw.palette.size();
+        return count <= kMaxBones && draw.previousPalette.size() == count ? count : 0;
+    }
+
+    // Writes every skeleton's longest pose of the range first, so that its other submeshes bind it.
+    // A draw that the loop would reject is left to the loop. True: the range binds by skeleton.
+    static bool primePoses(FrameArena* arena, const level_skin::Stream& stream, std::size_t first,
+        std::size_t end, level_pose_share::Primed<UploadSlice>& primed)
+    {
+        if (!fixOn(r5_fix_switches::Fix::pose_share))
+            return false;
+        return primed.plan(stream.draws, first, end, poseBones, [&](std::size_t i, UploadSlice& written) {
+            const level_skin::Draw& draw = stream.draws[i];
+            return arena->pose(level_pose_share::skeleton(draw.object, draw.model), draw.palette.data(),
+                       draw.previousPalette.data(), draw.palette.size() * sizeof(level_skin::Bone), written) == S_OK;
+        });
+    }
+
     // Records a contiguous draw range and requires the existing receipt length to match its starting ordinal.
     HRESULT recordImpl(ID3D12Device* device, ID3D12GraphicsCommandList* list,
         FrameArena* arena, const float viewProjection[16],
@@ -871,6 +914,8 @@ private:
         // here. The cache still verifies every lookup with a full
         // payload byte compare, so a hash match can never alias a
         // different payload.
+        level_pose_share::Primed<UploadSlice> primed;
+        const bool sharePose = primePoses(arena, stream, first, end, primed);
         std::uint32_t cursor = first;
         for (; cursor < end && cursor < stream.draws.size(); ++cursor)
         {
@@ -898,7 +943,7 @@ private:
             }
             hr = drawOnce(device, list, arena, viewProjection, draw,
                 cursor, idHighBit, &issued, deferredView, models, binding,
-                hands);
+                hands, nullptr, nullptr, primed.of(cursor), sharePose);
             if (FAILED(hr))
                 return hr;
         }
@@ -929,6 +974,38 @@ private:
         std::vector<BYTE> bytes;
     };
 
+    // Views of one draw's mesh: its buffer in graphics memory, or the upload copy with the same
+    // content.
+    HRESULT meshViews(ID3D12Device* device, const level_skin::Draw& draw, std::uint32_t influences,
+        std::uint64_t vbBytes, std::uint64_t ibBytes, D3D12_VERTEX_BUFFER_VIEW& vbView, D3D12_INDEX_BUFFER_VIEW& ibView)
+    {
+        const level_skin::Mesh& mesh = *draw.geometry;
+        ResidentMeshes::Views views;
+        if (resident_ && memory_ &&
+            memory_->get(level_resident::Kind::skin, draw.geometry, mesh.vb.data(), vbBytes, mesh.ib.data(), ibBytes,
+                false, views))
+        {
+            vbView.BufferLocation = views.vb;
+            ibView.BufferLocation = views.ib;
+        }
+        else
+        {
+            ID3D12Resource* vertexResource = nullptr;
+            ID3D12Resource* indexResource = nullptr;
+            const HRESULT hr = findOrUpload(device, draw.mesh, influences, mesh.vb.data(), vbBytes, mesh.ib.data(),
+                ibBytes, &vertexResource, &indexResource);
+            if (FAILED(hr))
+                return hr;
+            vbView.BufferLocation = vertexResource->GetGPUVirtualAddress();
+            ibView.BufferLocation = indexResource->GetGPUVirtualAddress();
+        }
+        vbView.SizeInBytes = static_cast<UINT>(vbBytes);
+        vbView.StrideInBytes = static_cast<UINT>(kVertexBytes);
+        ibView.SizeInBytes = static_cast<UINT>(ibBytes);
+        ibView.Format = DXGI_FORMAT_R16_UINT;
+        return S_OK;
+    }
+
     // Reuses an uploaded mesh or allocates and stages its native buffers for this recording.
     HRESULT findOrUpload(ID3D12Device* device, std::uint64_t mesh,
         std::uint32_t influences, const void* vb, std::uint64_t vbBytes,
@@ -951,6 +1028,8 @@ private:
                 continue;
             }
             const BYTE* stored = entry.bytes.data();
+            if (memory_)
+                memory_->noteCompared(vbBytes + ibBytes);
             if (std::memcmp(stored, vb, static_cast<std::size_t>(vbBytes)) != 0)
                 continue;
             if (std::memcmp(stored + static_cast<std::size_t>(vbBytes),
@@ -962,6 +1041,8 @@ private:
             *outIb = entry.ib.Get();
             return S_OK;
         }
+        // The limits count this upload cache only. Meshes drawn from graphics memory (mesh_gpu) are not in
+        // it, on purpose: a frame that can be drawn is not refused for the sum of both.
         if (meshCache_.size() >= kMaxCachedMeshes)
             return E_OUTOFMEMORY;
         if (vbBytes > kMaxCachedBytes || ibBytes > kMaxCachedBytes - vbBytes)
@@ -1014,6 +1095,8 @@ private:
             return E_OUTOFMEMORY;
         }
         cachedBytes_ += vbBytes + ibBytes;
+        if (memory_)
+            memory_->noteUploaded(vbBytes + ibBytes);
         *outVb = vbRaw;
         *outIb = ibRaw;
         return S_OK;
@@ -1045,7 +1128,9 @@ private:
         std::uint32_t idHighBit, std::vector<IssuedDraw>* issued,
         const float* deferredView, ModelCache* models,
         const level_model_surface::Binding* binding, bool hands,
-        const float* velocityPreviousVp = nullptr, const float* velocityJitterNdc = nullptr)
+        const float* velocityPreviousVp = nullptr, const float* velocityJitterNdc = nullptr,
+        const UploadSlice* ownPalettes = nullptr, // written ahead for this draw
+        bool sharePose = false)
     {
         static_assert((kMaxDraws & (kMaxDraws - 1)) == 0,
             "kMaxDraws must be a power of two");
@@ -1102,11 +1187,9 @@ private:
             return E_INVALIDARG;
         }
 
-        ID3D12Resource* vertexResource = nullptr;
-        ID3D12Resource* indexResource = nullptr;
-        HRESULT hr = findOrUpload(device, draw.mesh, influences,
-            draw.geometry->vb.data(), vbBytes,
-            draw.geometry->ib.data(), ibBytes, &vertexResource, &indexResource);
+        D3D12_VERTEX_BUFFER_VIEW vbView{};
+        D3D12_INDEX_BUFFER_VIEW ibView{};
+        HRESULT hr = meshViews(device, draw, influences, vbBytes, ibBytes, vbView, ibView);
         if (FAILED(hr))
             return hr;
 
@@ -1158,15 +1241,13 @@ private:
             hr = arena->constants(&constants, sizeof constants,
                 constantsUpload);
         }
-        level_skin::Palettes palettes{};
-        std::memcpy(palettes.current, draw.palette.data(),
-            boneCount * sizeof(level_skin::Bone));
-        std::memcpy(palettes.previous, draw.previousPalette.data(),
-            boneCount * sizeof(level_skin::Bone));
         if (FAILED(hr))
             return hr;
         UploadSlice paletteUpload{};
-        hr = arena->constantsShared(&palettes, sizeof palettes, paletteUpload);
+        if (ownPalettes != nullptr)
+            paletteUpload = *ownPalettes;
+        else
+            hr = palettes(arena, draw, sharePose, paletteUpload);
         if (FAILED(hr))
             return hr;
 
@@ -1182,15 +1263,7 @@ private:
             list->SetGraphicsRootConstantBufferView(0, constantsUpload.gpu);
             list->SetGraphicsRootConstantBufferView(1, paletteUpload.gpu);
         }
-        D3D12_VERTEX_BUFFER_VIEW vbView{};
-        vbView.BufferLocation = vertexResource->GetGPUVirtualAddress();
-        vbView.SizeInBytes = static_cast<UINT>(vbBytes);
-        vbView.StrideInBytes = static_cast<UINT>(kVertexBytes);
         list->IASetVertexBuffers(0, 1, &vbView);
-        D3D12_INDEX_BUFFER_VIEW ibView{};
-        ibView.BufferLocation = indexResource->GetGPUVirtualAddress();
-        ibView.SizeInBytes = static_cast<UINT>(ibBytes);
-        ibView.Format = DXGI_FORMAT_R16_UINT;
         list->IASetIndexBuffer(&ibView);
         list->DrawIndexedInstanced(count, 1, first, 0, 0);
 
@@ -1468,6 +1541,8 @@ private:
         appendLe32(bytes, bits);
     }
 
+    ResidentMeshes* memory_ = nullptr; // not owned; set for each frame
+    bool resident_ = false;
     Mode mode_ = Mode::Unset;
     std::vector<CachedMesh> meshCache_;
     std::uint64_t cachedBytes_ = 0;

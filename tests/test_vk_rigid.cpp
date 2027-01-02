@@ -577,8 +577,8 @@ VK_TEST(VkRigid, MarshalsAbi8RigidDrawsFromTheReceipt)
         CHECK_EQ(out[i].words[13], 1u);                       // generation
         CHECK_EQ(out[i].vertexCount, 4u);
         CHECK_EQ(out[i].indexCount, 6u);
-        CHECK(out[i].vertices == reinterpret_cast<const float*>(r.stream.draws[i].vb.data()));
-        CHECK(out[i].indices == r.stream.draws[i].ib.data());
+        CHECK(out[i].vertices == reinterpret_cast<const float*>(r.stream.draws[i].geometry->vb.data()));
+        CHECK(out[i].indices == r.stream.draws[i].geometry->ib.data());
     }
     // Rows are tightly packed position3 normal3 floats.
     CHECK_EQ(out[1].vertices[6], 4.0f); // second vertex x of the shifted mesh b: 1 + 3
@@ -604,13 +604,8 @@ VK_TEST(VkRigid, MeshCacheNeverAliasesAReusedAddress)
     const Mesh a = MakeMesh(), b = MakeMesh(5.0f);
     int key = 0;
     auto rows = [](const Mesh& m) { return std::vector<Vertex>(m.vb); };
-    level_rigid::Draw probe;
-    probe.vb = a.vb;
-    probe.ib = a.ib;
-    const uint64_t expectA = level_rigid::meshHash(probe);
-    probe.vb = b.vb;
-    probe.ib = b.ib;
-    const uint64_t expectB = level_rigid::meshHash(probe);
+    const uint64_t expectA = level_rigid::meshHash(level_rigid::Mesh{a.vb, a.ib});
+    const uint64_t expectB = level_rigid::meshHash(level_rigid::Mesh{b.vb, b.ib});
     CHECK(expectA != expectB);
 
     const auto& first = cache.acquire(&key, rows(a), a.ib.data(), static_cast<uint32_t>(a.ib.size()));

@@ -3,6 +3,7 @@
 #include "mini_test.h"
 
 #include "../ogsr_engine/Include/level_shadow.h"
+#include "../ogsr_engine/Include/level_checked.h"
 
 #include <cmath>
 #include <cstdint>
@@ -3678,5 +3679,59 @@ VK_TEST(LevelShadow, ValidateDrawsModelsOnlyVulkan)
     Stream s = MakeValidStream(cat);
     s.cascades[0] = c;
     CHECK(!ValidateOk(s, cat));
+}
+// One broken sun caster entry is refused by the collection's check and proves nothing.
+TEST(LevelChecked, SunCasterBrokenEntryRefused)
+{
+    Catalog cat;
+    CHECK(MakeCatalog(cat));
+    Stream s = MakeValidStream(cat);
+    // The checks run on the view that is handed over.
+    const auto handed = std::make_shared<level_view::View>();
+    handed->shadows = std::move(s);
+    auto& list = handed->shadows;
+    level_checked::Proof proof;
+    list.cascades[1].statics[0].indexCount += 3;
+    CHECK(!proof.sunCasters(list, cat, kImageCount));
+    CHECK(!proof.seal(handed).skip(level_checked::List::sunCasters));
+    list = MakeValidStream(cat);
+    CHECK(proof.sunCasters(list, cat, kImageCount));
+    CHECK(proof.seal(handed).skip(level_checked::List::sunCasters));
+
+    // The queue's call for a proven list still reads the cascade matrices.
+    CHECK(level_shadow::validatePublished(list, cat, kImageCount, false));
+    list.cascades[0].transform[0] = std::numeric_limits<float>::quiet_NaN();
+    CHECK(!level_shadow::validatePublished(list, cat, kImageCount, false));
+}
+#endif
+
+#if R5T_DX12
+// A cascade transform or count changed between the walk and the hand-over proves nothing: the models were
+// checked against the old one, and the header check alone would not see it.
+TEST(LevelChecked, SunProofIsBoundToTheCascades)
+{
+    Catalog cat;
+    CHECK(MakeCatalog(cat));
+    const auto handed = std::make_shared<level_view::View>();
+    auto& list = handed->shadows;
+    list = MakeValidStream(cat);
+    auto mesh = MakeModelMesh();
+    list.cascades[1].models.push_back(MakeModelDraw(mesh, list.cascades[1].transform, 2));
+    list.cascades[1].models.push_back(MakeModelSkinnedDraw(list.cascades[1].transform, 3));
+    list.cascades[1].dynamic = 2;
+    level_checked::Proof proof;
+    CHECK(proof.sunCasters(list, cat, kImageCount));
+    CHECK(proof.seal(handed).skip(level_checked::List::sunCasters));
+
+    const float kept = list.cascades[1].transform[12];
+    list.cascades[1].transform[12] = kept + 1.f; // still a fitting orthographic matrix
+    CHECK(level_shadow::validatePublished(list, cat, kImageCount, false));
+    CHECK(!level_shadow::validatePublished(list, cat, kImageCount, true)); // the models are stale
+    CHECK(!proof.seal(handed).skip(level_checked::List::sunCasters));
+    list.cascades[1].transform[12] = kept;
+    CHECK(proof.seal(handed).skip(level_checked::List::sunCasters));
+
+    list.cascades[1].dynamic = 3;
+    CHECK(!proof.seal(handed).skip(level_checked::List::sunCasters));
 }
 #endif

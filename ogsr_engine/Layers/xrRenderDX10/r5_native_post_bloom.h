@@ -12,6 +12,7 @@
 #include <climits>
 #include <span>
 #include <utility>
+#include <vector>
 
 #include "../../Include/level_post_bloom.h"
 #include "../../Include/level_post_bloom_shader.h"
@@ -33,22 +34,44 @@ public:
     // ss_manowar's map pipeline, made at load so that a preset change in play only picks it.
     static HRESULT prepareManowar(ID3D12Device* device)
     {
-        Pipeline pipeline;
-        return ensurePipeline(device, pipeline, Stage::mapManowar);
+        Pipeline pipeline, stored;
+        const HRESULT hr = ensurePipeline(device, pipeline, Stage::mapManowar);
+        if (SUCCEEDED(hr))
+            ensurePipeline(device, stored, Stage::mapManowarStored); // optional, see storedMapReady
+        return hr;
     }
 
     // The live map pipeline, made while ss_manowar is selected.
     HRESULT ensureManowar(ID3D12Device* device)
     {
-        return ensurePipeline(device, mapManowarPipeline_, Stage::mapManowar);
+        const HRESULT hr = ensurePipeline(device, mapManowarPipeline_, Stage::mapManowar);
+        if (SUCCEEDED(hr))
+            storedMapReady(device, true, true);
+        return hr;
     }
+
+    // The map variant that reads the stored display image. Optional: when it cannot be made, this
+    // answers false from then on and the map takes the scene as before.
+    bool storedMapReady(ID3D12Device* device, bool shafts, bool manowar)
+    {
+        if (FAILED(storedError_))
+            return false;
+        const unsigned kind = storedMapKind(shafts, manowar);
+        constexpr Stage stages[]{Stage::mapStored, Stage::mapShaftsStored, Stage::mapManowarStored};
+        storedError_ = ensurePipeline(device, storedMapPipelines_[kind], stages[kind]);
+        return SUCCEEDED(storedError_);
+    }
+
+    HRESULT optionalError() const { return storedError_; }
 
     // Map the post-lens scene once per texel for the bloom-only spiral pair.
     // The scene enters and leaves in RT. The mapped copy stays in PSR.
+    // stored: scene is the stored display image of it (level_post_store.h), resting in PSR; it is not
+    // mapped again.
     HRESULT recordMap(ID3D12Device* device, ID3D12GraphicsCommandList* list, std::size_t slot,
         level_post_bloom::Extent display, const level_post_bloom::ColorGrade& grade,
         float exposureScale, ID3D12Resource* scene, ID3D12Resource* shaftsTerm = nullptr,
-        bool manowar = false)
+        bool manowar = false, bool stored = false)
     {
         if (!device || !list || slot >= Slots || !matches(scene, display, kFormat) ||
             !(scene->GetDesc().Flags & D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET))
@@ -81,6 +104,12 @@ public:
             drawPipeline = &shaftsPipeline;
             srvCount = 2;
         }
+        if (stored)
+        {
+            if (!storedMapReady(device, shaftsTerm != nullptr, manowar))
+                return E_INVALIDARG; // the caller asks storedMapReady first
+            drawPipeline = &storedMapPipelines_[storedMapKind(shaftsTerm != nullptr, manowar)];
+        }
         auto srvCpu = drawPipeline->srvHeap->GetCPUDescriptorHandleForHeapStart();
         srvCpu.ptr += slot * srvCount * drawPipeline->srvStride;
         device->CreateShaderResourceView(scene, nullptr, srvCpu);
@@ -97,7 +126,8 @@ public:
             transition(scene, kRt, kOutputState),
             transition(target.Get(), kOutputState, kRt),
         };
-        list->ResourceBarrier(2, barriers);
+        const UINT first = stored ? 1u : 0u; // the stored image is readable already
+        list->ResourceBarrier(2 - first, barriers + first);
         const std::array<float, level_post_bloom::mapConstantCount> constants{
             grade.color[0], grade.color[1], grade.color[2], level_post_bloom::displayCurveExposure(grade),
                 grade.saturation, exposureScale, 0.f, 0.f,
@@ -106,7 +136,7 @@ public:
         draw(list, display, constants, srvGpu, rtv);
         for (auto& barrier : barriers)
             std::swap(barrier.Transition.StateBefore, barrier.Transition.StateAfter);
-        list->ResourceBarrier(2, barriers);
+        list->ResourceBarrier(2 - first, barriers + first);
         return S_OK;
     }
 
@@ -367,6 +397,8 @@ public:
         mapPipeline_ = {};
         mapShaftsPipeline_ = {};
         mapManowarPipeline_ = {};
+        storedMapPipelines_ = {};
+        storedError_ = S_OK;
         buildPipeline_ = {};
         downsamplePipeline_ = {};
         upsamplePipeline_ = {};
@@ -374,7 +406,10 @@ public:
     }
 
 private:
-    enum class Stage { map, mapShafts, build, downsample, upsample, combine, mapManowar };
+    enum class Stage { map, mapShafts, build, downsample, upsample, combine, mapManowar,
+        mapStored, mapShaftsStored, mapManowarStored };
+
+    static unsigned storedMapKind(bool shafts, bool manowar) { return shafts ? (manowar ? 2u : 1u) : 0u; }
 
     static constexpr UINT kBuildInputCount = 3;
     static constexpr UINT kUpsampleInputCount = 2;
@@ -487,8 +522,22 @@ private:
             return r5_shader::compile(source, sizeof(source) - 1, "level_post_bloom_shader.h",
                 nullptr, nullptr, "PSMain", "ps_5_0", flags, 0, &ps, nullptr);
         };
+        // The map variants that read the stored display image of the scene (level_post_store.h).
+        const auto compileStored = [&](bool shafts, bool manowar) {
+            std::vector<D3D_SHADER_MACRO> defines{{"R5_SCENE_DISPLAY", "1"}};
+            if (shafts)
+                defines.push_back({"R5_SHAFTS_TERM", "1"});
+            if (manowar)
+                defines.push_back({"R5_SHAFTS_MANOWAR", "1"});
+            defines.push_back({nullptr, nullptr});
+            return r5_shader::compile(level_post_bloom_shader::map, sizeof(level_post_bloom_shader::map) - 1,
+                "level_post_bloom_shader.h", defines.data(), nullptr, "PSMain", "ps_5_0", flags, 0, &ps, nullptr);
+        };
         switch (stage)
         {
+        case Stage::mapStored: hr = compileStored(false, false); break;
+        case Stage::mapShaftsStored: hr = compileStored(true, false); break;
+        case Stage::mapManowarStored: hr = compileStored(true, true); break;
         case Stage::map: hr = compilePixel(level_post_bloom_shader::map); break;
         case Stage::mapShafts:
         {
@@ -523,10 +572,13 @@ private:
         switch (stage)
         {
         case Stage::map:
+        case Stage::mapStored:
             constantCount = static_cast<UINT>(level_post_bloom::mapConstantCount);
             break;
         case Stage::mapShafts:
         case Stage::mapManowar:
+        case Stage::mapShaftsStored:
+        case Stage::mapManowarStored:
             range.NumDescriptors = 2;
             constantCount = static_cast<UINT>(level_post_bloom::mapConstantCount);
             break;
@@ -569,7 +621,8 @@ private:
         D3D12_ROOT_SIGNATURE_DESC rootDesc{};
         rootDesc.NumParameters = 2;
         rootDesc.pParameters = params;
-        const bool mapStage = stage == Stage::map || stage == Stage::mapShafts || stage == Stage::mapManowar;
+        const bool mapStage = stage == Stage::map || stage == Stage::mapShafts || stage == Stage::mapManowar ||
+            stage == Stage::mapStored || stage == Stage::mapShaftsStored || stage == Stage::mapManowarStored;
         rootDesc.NumStaticSamplers = mapStage ? 0 : build ? 2 : 1;
         rootDesc.pStaticSamplers = mapStage ? nullptr : samplers;
         hr = D3D12SerializeRootSignature(&rootDesc, D3D_ROOT_SIGNATURE_VERSION_1, &root, nullptr);
@@ -632,6 +685,8 @@ private:
     Pipeline mapPipeline_;
     Pipeline mapShaftsPipeline_;
     Pipeline mapManowarPipeline_; // ss_manowar's bloom map
+    std::array<Pipeline, 3> storedMapPipelines_; // stored image: plain, with shafts, with ss_manowar
+    HRESULT storedError_ = S_OK;
     Pipeline buildPipeline_;
     Pipeline downsamplePipeline_;
     Pipeline upsamplePipeline_;

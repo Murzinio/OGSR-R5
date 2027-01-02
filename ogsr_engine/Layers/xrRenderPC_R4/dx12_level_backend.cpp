@@ -55,7 +55,8 @@ public:
     void textureTime(uint32_t timeMs) override { r5::textureTime(timeMs); }
     bool textureEnd() override { return r5::textureEnd(); }
 
-    bool submit(const level_view::View& view) override { return r5::enqueueLiveView(view); }
+    bool submit(const level_view::View& view) override { return submit(level_checked::Proof::unproven(view)); }
+    bool submit(const level_checked::Sealed& sealed) override { return r5::enqueueLiveView(sealed); }
     void rejectInfo(const char** guard, int* ordinal, long* hr) override { r5::liveRejectInfo(guard, ordinal, hr); }
 };
 }

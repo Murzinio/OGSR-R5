@@ -178,6 +178,13 @@ public:
         }
     }
 
+    // The scene is another image from here on, of the same size, format and state (a stand-in).
+    void retarget(ID3D12Resource* scene) noexcept
+    {
+        if (scene_ != nullptr && scene != nullptr)
+            scene_ = scene;
+    }
+
     // Records a copy at the named stage and marks that stage ready for retirement.
     HRESULT capture(ID3D12GraphicsCommandList* list, Stage stage) noexcept
     {

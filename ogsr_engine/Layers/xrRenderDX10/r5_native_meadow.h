@@ -87,9 +87,11 @@
 #include <utility>
 #include <vector>
 
+#include "../../Include/level_checked.h"
 #include "../../Include/level_meadow.h"
 #include "../../Include/level_view.h"
 #include "r5_native_meadow_pipeline.h"
+#include "r5_native_resident.h"
 #include "r5_native_models.h"
 #include "r5_native_textures.h"
 
@@ -107,6 +109,12 @@ public:
     // Draw id bases: LOD quads then grass batches, ordinals zero-based.
     static constexpr std::uint32_t kLodDrawId = 0x50000000u;
     static constexpr std::uint32_t kGrassDrawId = 0x40000000u;
+    // N9: with this, record() gives the grass batches the pipeline that also writes motion.
+    struct Motion
+    {
+        D3D12_GPU_VIRTUAL_ADDRESS previous; // level_wind_motion::Constants
+        D3D12_CPU_DESCRIPTOR_HANDLE velocity; // R16G16_FLOAT, bound as the fourth target
+    };
     // Immutable mesh cache bounds: unique pointers and VB/IB bytes.
     static constexpr std::size_t kMaxMeshes = 64;
     static constexpr std::uint64_t kMaxMeshBytes = 256ull * 1024ull * 1024ull;
@@ -230,6 +238,14 @@ public:
     // Releases the device-bound meadow resources.
     ~MeadowPass() = default;
 
+    // The frame's model mesh memory. resident: grass meshes are drawn from graphics memory;
+    // without room there, and when off, from upload buffers.
+    void setModelMemory(ResidentMeshes* memory, bool resident) noexcept
+    {
+        memory_ = memory;
+        resident_ = resident;
+    }
+
     // Releases the pipeline, the baked quad index buffer and every cached
     // mesh. Call only while the queue is idle for this instance.
     // Idempotent.
@@ -275,16 +291,18 @@ public:
         for (const level_meadow::Grass& batch : meadow.batches)
         {
             const MeshEntry* entry = findMesh(batch.mesh.get());
-            if (entry == nullptr || !entry->vb || !entry->ib)
+            D3D12_GPU_VIRTUAL_ADDRESS vertices = 0;
+            D3D12_GPU_VIRTUAL_ADDRESS indices = 0;
+            if (entry == nullptr || !meshAddresses(*entry, vertices, indices))
                 return R5_UNEXPECTED;
             const UINT bytes = static_cast<UINT>(batch.instances.size() *
                 sizeof(level_meadow::Instance));
             const D3D12_VERTEX_BUFFER_VIEW vbs[2] = {
-                {entry->vb->GetGPUVirtualAddress(),
+                {vertices,
                     entry->vertices * static_cast<UINT>(sizeof(level_meadow::Vertex)),
                     static_cast<UINT>(sizeof(level_meadow::Vertex))},
                 {instance, bytes, static_cast<UINT>(sizeof(level_meadow::Instance))}};
-            const D3D12_INDEX_BUFFER_VIEW ib{entry->ib->GetGPUVirtualAddress(),
+            const D3D12_INDEX_BUFFER_VIEW ib{indices,
                 entry->indices * static_cast<UINT>(sizeof(std::uint16_t)), DXGI_FORMAT_R16_UINT};
             list->IASetVertexBuffers(0, 2, vbs);
             list->IASetIndexBuffer(&ib);
@@ -296,6 +314,13 @@ public:
         return S_OK;
     }
 
+    // True when grass has a pipeline that writes its motion; makes the meadow pipelines.
+    bool motionReady(ID3D12Device* device) noexcept
+    {
+        return SUCCEEDED(pipeline_.prepare(device)) && pipeline_.motionPso() != nullptr;
+    }
+    HRESULT motionError() const noexcept { return pipeline_.motionError(); }
+
     // Records one validated meadow view: LOD quad draws first, then grass
     // batch draws. See the file contract for validation, binding and the
     // sampled receipt. No heap or command is touched on an active empty
@@ -304,12 +329,12 @@ public:
     HRESULT record(ID3D12Device* device, ID3D12GraphicsCommandList* list,
         Target& target, const level_view::View& view, const ModelCache& models,
         const D3D12_CPU_DESCRIPTOR_HANDLE* rtvs, D3D12_CPU_DESCRIPTOR_HANDLE dsv,
-        bool sampled) noexcept
+        bool sampled, const Motion* motion = nullptr) noexcept
     {
         try
         {
             return stage(device, list, target, view, models, rtvs, dsv,
-                sampled);
+                sampled, motion);
         }
         catch (const std::bad_alloc&)
         {
@@ -489,20 +514,78 @@ private:
         return S_OK;
     }
 
+    // True when the mesh has, or now gets, its buffer in graphics memory.
+    bool residentMesh(const std::shared_ptr<const level_meadow::Mesh>& mesh) noexcept
+    {
+        ResidentMeshes::Views views;
+        return resident_ && memory_ &&
+            memory_->get(level_resident::Kind::grass, mesh, mesh->vertices.data(),
+                mesh->vertices.size() * sizeof(level_meadow::Vertex), mesh->indices.data(),
+                mesh->indices.size() * sizeof(std::uint16_t), false, views);
+    }
+
+    // Where a registered mesh is drawn from.
+    bool meshAddresses(const MeshEntry& entry, D3D12_GPU_VIRTUAL_ADDRESS& vertices,
+        D3D12_GPU_VIRTUAL_ADDRESS& indices) const noexcept
+    {
+        ResidentMeshes::Views views;
+        if (resident_ && memory_ && memory_->find(entry.key, views))
+        {
+            vertices = views.vb;
+            indices = views.ib;
+            return true;
+        }
+        if (!entry.vb || !entry.ib)
+            return false;
+        vertices = entry.vb->GetGPUVirtualAddress();
+        indices = entry.ib->GetGPUVirtualAddress();
+        return true;
+    }
+
+    // Fills the two upload buffers of one mesh; both or neither are kept.
+    HRESULT uploadMesh(ID3D12Device* device, const level_meadow::Mesh& mesh, MeshEntry& entry)
+    {
+        const UINT64 vbBytes = static_cast<UINT64>(mesh.vertices.size()) * sizeof(level_meadow::Vertex);
+        const UINT64 ibBytes = static_cast<UINT64>(mesh.indices.size()) * sizeof(std::uint16_t);
+        Microsoft::WRL::ComPtr<ID3D12Resource> vb;
+        HRESULT hr = createUpload(device, vbBytes, vb);
+        if (FAILED(hr))
+            return hr;
+        hr = writeOnce(vb.Get(), mesh.vertices.data(), static_cast<std::size_t>(vbBytes));
+        if (FAILED(hr))
+            return hr;
+        Microsoft::WRL::ComPtr<ID3D12Resource> ib;
+        hr = createUpload(device, ibBytes, ib);
+        if (FAILED(hr))
+            return hr;
+        hr = writeOnce(ib.Get(), mesh.indices.data(), static_cast<std::size_t>(ibBytes));
+        if (FAILED(hr))
+            return hr;
+        entry.vb = std::move(vb);
+        entry.ib = std::move(ib);
+        if (memory_)
+            memory_->noteUploaded(vbBytes + ibBytes);
+        return S_OK;
+    }
+
     // Registers one grass mesh: pointer cache hit keeps the strong owner,
-    // first registration inspect-validates and uploads VB/IB once. Never
-    // releases on failure; entries are committed only on full success.
+    // first registration inspect-validates. A mesh without a buffer in
+    // graphics memory gets its upload VB/IB once. Never releases on failure;
+    // entries are committed only on full success.
     HRESULT registerMesh(ID3D12Device* device,
         const std::shared_ptr<const level_meadow::Mesh>& mesh)
     {
         if (mesh == nullptr)
             return E_INVALIDARG;
-        for (const MeshEntry& entry : meshes_)
+        for (MeshEntry& entry : meshes_)
         {
             if (entry.key == mesh.get())
             {
-                return level_meadow::validateMesh(*mesh, false)
-                    ? S_OK : E_INVALIDARG;
+                if (!level_meadow::validateMesh(*mesh, false))
+                    return E_INVALIDARG;
+                if (residentMesh(mesh) || entry.vb)
+                    return S_OK;
+                return uploadMesh(device, *mesh, entry);
             }
         }
         if (!level_meadow::validateMesh(*mesh, true))
@@ -520,27 +603,15 @@ private:
         }
         if (meshBytes_ + vbBytes + ibBytes > kMaxMeshBytes)
             return E_OUTOFMEMORY;
-        Microsoft::WRL::ComPtr<ID3D12Resource> vb;
-        HRESULT hr = createUpload(device, vbBytes, vb);
-        if (FAILED(hr))
-            return hr;
-        hr = writeOnce(vb.Get(), mesh->vertices.data(),
-            static_cast<std::size_t>(vbBytes));
-        if (FAILED(hr))
-            return hr;
-        Microsoft::WRL::ComPtr<ID3D12Resource> ib;
-        hr = createUpload(device, ibBytes, ib);
-        if (FAILED(hr))
-            return hr;
-        hr = writeOnce(ib.Get(), mesh->indices.data(),
-            static_cast<std::size_t>(ibBytes));
-        if (FAILED(hr))
-            return hr;
         MeshEntry entry{};
         entry.key = mesh.get();
         entry.owner = mesh;
-        entry.vb = std::move(vb);
-        entry.ib = std::move(ib);
+        if (!residentMesh(mesh))
+        {
+            const HRESULT hr = uploadMesh(device, *mesh, entry);
+            if (FAILED(hr))
+                return hr;
+        }
         entry.vertices = static_cast<UINT>(mesh->vertices.size());
         entry.indices = static_cast<UINT>(mesh->indices.size());
         entry.bytes = vbBytes + ibBytes;
@@ -724,7 +795,7 @@ private:
     HRESULT stage(ID3D12Device* device, ID3D12GraphicsCommandList* list,
         Target& target, const level_view::View& view, const ModelCache& models,
         const D3D12_CPU_DESCRIPTOR_HANDLE* rtvs, D3D12_CPU_DESCRIPTOR_HANDLE dsv,
-        bool sampled)
+        bool sampled, const Motion* motion)
     {
         if (device == nullptr || list == nullptr || rtvs == nullptr)
             return E_POINTER;
@@ -732,7 +803,7 @@ private:
         const level_meadow::Stream& meadow = view.meadow;
         if (!meadow.active)
             return E_INVALIDARG;
-        if (!level_meadow::validate(meadow, false))
+        if (level_checked::recheck() && !level_meadow::validate(meadow, false))
             return E_INVALIDARG;
         if (view.width == 0 || view.height == 0 ||
             view.width > level_view::kMaxRenderWidth ||
@@ -1085,21 +1156,37 @@ private:
         }
 
         // Grass batches, one instanced draw per batch.
-        list->SetPipelineState(pipeline_.pso(true));
+        if (motion != nullptr)
+        {
+            if (pipeline_.motionPso() == nullptr)
+                return R5_UNEXPECTED;
+            list->SetGraphicsRootSignature(pipeline_.motionRoot());
+            list->SetGraphicsRootConstantBufferView(0, constGpu);
+            list->SetGraphicsRootDescriptorTable(4, windAdvance);
+            list->SetGraphicsRootDescriptorTable(5, samplerTable);
+            list->SetGraphicsRootConstantBufferView(6, motion->previous);
+            const D3D12_CPU_DESCRIPTOR_HANDLE moving[4]{rtvs[0], rtvs[1], rtvs[2], motion->velocity};
+            list->OMSetRenderTargets(4, moving, FALSE, &dsv);
+            list->SetPipelineState(pipeline_.motionPso());
+        }
+        else
+            list->SetPipelineState(pipeline_.pso(true));
         {
             UINT64 instCursor = 0;
             for (std::size_t i = 0; i < grassDraws; ++i)
             {
                 const level_meadow::Grass& batch = meadow.batches[i];
                 const MeshEntry* entry = findMesh(batch.mesh.get());
-                if (entry == nullptr || !entry->vb || !entry->ib)
+                D3D12_GPU_VIRTUAL_ADDRESS vertexAddress = 0;
+                D3D12_GPU_VIRTUAL_ADDRESS indexAddress = 0;
+                if (entry == nullptr || !meshAddresses(*entry, vertexAddress, indexAddress))
                     return R5_UNEXPECTED;
                 const UINT instancesInBatch =
                     static_cast<UINT>(batch.instances.size());
                 const std::uint32_t drawId = kGrassDrawId |
                     static_cast<std::uint32_t>(i);
                 D3D12_VERTEX_BUFFER_VIEW vbs[2]{};
-                vbs[0].BufferLocation = entry->vb->GetGPUVirtualAddress();
+                vbs[0].BufferLocation = vertexAddress;
                 vbs[0].SizeInBytes = entry->vertices *
                     static_cast<UINT>(sizeof(level_meadow::Vertex));
                 vbs[0].StrideInBytes = sizeof(level_meadow::Vertex);
@@ -1109,7 +1196,7 @@ private:
                     static_cast<UINT>(sizeof(level_meadow::Instance));
                 vbs[1].StrideInBytes = sizeof(level_meadow::Instance);
                 D3D12_INDEX_BUFFER_VIEW ib{};
-                ib.BufferLocation = entry->ib->GetGPUVirtualAddress();
+                ib.BufferLocation = indexAddress;
                 ib.SizeInBytes = entry->indices * static_cast<UINT>(
                     sizeof(std::uint16_t));
                 ib.Format = DXGI_FORMAT_R16_UINT;
@@ -1146,6 +1233,8 @@ private:
 
     MeadowPipeline pipeline_;
     Microsoft::WRL::ComPtr<ID3D12Resource> quadIb_;
+    ResidentMeshes* memory_ = nullptr; // not owned; set for each frame
+    bool resident_ = false;
     std::vector<MeshEntry> meshes_;
     UINT64 meshBytes_ = 0;
     ID3D12Device* device_ = nullptr; // pinned device; non-owned

@@ -63,6 +63,7 @@
 #include "../../Include/level_ui_cache.h"
 #include "../../Include/level_ui_shader.h"
 #include "r5_native_shader.h"
+#include "r5_native_arena.h"
 
 #include "r5_native_fail.h"
 #include "../../Include/r5_shader.h"
@@ -96,7 +97,7 @@ public:
     // any invalid frame, image, cap overflow, device or list failure.
     HRESULT render(ID3D12Device* device, ID3D12GraphicsCommandList* list,
         ID3D12Resource* output, unsigned slot, const level_ui::Frame& frame,
-        level_ui::Result& out, bool clearForEarlyOrder = false)
+        level_ui::Result& out, bool clearForEarlyOrder = false, FrameArena* arena = nullptr)
     {
         try
         {
@@ -161,7 +162,7 @@ public:
                 return poison(E_OUTOFMEMORY);
             }
             srvMap_.clear();
-            hr = ensureVertexBuffer(device, list, frame, s);
+            hr = ensureVertexBuffer(device, frame, s, arena);
             if (FAILED(hr))
                 return hr;
             if (frame.sample)
@@ -286,12 +287,12 @@ public:
             list->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
             list->SetPipelineState(psoTri_.Get());
             bool lines = false;
-            if (s.vb)
+            if (s.vbBytes)
             {
                 // Empty frames (including empty sampled frames) carry no
                 // VB and issue no draws; skip the bind, keep the readbacks.
                 D3D12_VERTEX_BUFFER_VIEW vbView{};
-                vbView.BufferLocation = s.vb->GetGPUVirtualAddress();
+                vbView.BufferLocation = s.vbGpu;
                 vbView.SizeInBytes = static_cast<UINT>(s.vbBytes);
                 vbView.StrideInBytes = static_cast<UINT>(sizeof(level_ui::Vertex));
                 list->IASetVertexBuffers(0, 1, &vbView);
@@ -361,7 +362,7 @@ public:
                     return hr;
             }
             out.issued = static_cast<std::uint32_t>(issued_.size());
-            out.digest = digestIssued(frame);
+            out.digest = frame.noDigest ? 0 : digestIssued(frame);
             s.sampled = frame.sample;
             s.width = frame.width;
             s.height = frame.height;
@@ -554,6 +555,7 @@ private:
         Microsoft::WRL::ComPtr<ID3D12DescriptorHeap> rtvHeap;
         Microsoft::WRL::ComPtr<ID3D12Resource> vb;
         UINT64 vbBytes = 0;
+        D3D12_GPU_VIRTUAL_ADDRESS vbGpu = 0; // in `vb`, or in the frame's arena
         Microsoft::WRL::ComPtr<ID3D12Resource> beforeRb;
         Microsoft::WRL::ComPtr<ID3D12Resource> afterRb;
         BYTE* beforeCpu = nullptr;
@@ -1095,9 +1097,25 @@ private:
         return S_OK;
     }
 
-    // Packs the frame's draw vertices into one upload buffer after checking their total size.
-    HRESULT ensureVertexBuffer(ID3D12Device* device,
-        ID3D12GraphicsCommandList* list, const level_ui::Frame& frame, Slot& s)
+    // Copies the draws' vertices one after another.
+    static void packVertices(BYTE* dst, const level_ui::Frame& frame)
+    {
+        for (const level_ui::Draw& draw : frame.draws)
+        {
+            if (!draw.vertices.empty())
+            {
+                std::memcpy(dst, draw.vertices.data(),
+                    draw.vertices.size() * sizeof(level_ui::Vertex));
+                dst += draw.vertices.size() * sizeof(level_ui::Vertex);
+            }
+        }
+    }
+
+    // Packs the frame's draw vertices into one upload buffer after checking their total size. With
+    // frame.frameArena the buffer is a slice of `arena`, which lives as long as this frame's lists; a
+    // frame the arena cannot take (at most 5 MiB of vertices) gets a buffer of its own.
+    HRESULT ensureVertexBuffer(ID3D12Device* device, const level_ui::Frame& frame, Slot& s,
+        FrameArena* arena)
     {
         UINT64 totalVertices = 0;
         for (const level_ui::Draw& draw : frame.draws)
@@ -1119,6 +1137,15 @@ private:
             return poison(E_INVALIDARG);
         }
         const UINT64 bytes = totalVertices * sizeof(level_ui::Vertex);
+        UploadSlice slice{};
+        if (frame.frameArena && arena && SUCCEEDED(arena->upload(bytes, 16, slice)))
+        {
+            packVertices(slice.cpu, frame);
+            s.vb.Reset();
+            s.vbGpu = slice.gpu;
+            s.vbBytes = bytes;
+            return S_OK;
+        }
         D3D12_HEAP_PROPERTIES heap{};
         heap.Type = D3D12_HEAP_TYPE_UPLOAD;
         D3D12_RESOURCE_DESC desc{};
@@ -1141,22 +1168,13 @@ private:
         hr = vb->Map(0, &noRead, &cpu);
         if (FAILED(hr) || cpu == nullptr)
             return poison(FAILED(hr) ? hr : E_FAIL);
-        BYTE* dst = static_cast<BYTE*>(cpu);
-        for (const level_ui::Draw& draw : frame.draws)
-        {
-            if (!draw.vertices.empty())
-            {
-                std::memcpy(dst, draw.vertices.data(),
-                    draw.vertices.size() * sizeof(level_ui::Vertex));
-                dst += draw.vertices.size() * sizeof(level_ui::Vertex);
-            }
-        }
+        packVertices(static_cast<BYTE*>(cpu), frame);
         const D3D12_RANGE wrote{ 0, static_cast<SIZE_T>(bytes) };
         vb->Unmap(0, &wrote);
         // Slot retired before reuse: the previous VB is GPU-idle here.
         s.vb = vb;
+        s.vbGpu = vb->GetGPUVirtualAddress();
         s.vbBytes = bytes;
-        (void)list;
         return S_OK;
     }
 

@@ -32,12 +32,14 @@ namespace r5_gpu
     X(resolve, "resolve") \
     X(ssr, "ssr") \
     X(forward, "forward") \
+    X(forward_convert, "forward_convert") \
     X(particles, "particles") \
     X(volumetric_combine, "volumetric_combine") \
     X(distortion, "distortion") \
     X(post_exposure, "post_exposure") \
     X(velocity, "velocity") \
     X(post_temporal, "post_temporal") \
+    X(post_display, "post_display") \
     X(post_shafts, "post_shafts") \
     X(lens, "lens") \
     X(post_blur, "post_blur") \

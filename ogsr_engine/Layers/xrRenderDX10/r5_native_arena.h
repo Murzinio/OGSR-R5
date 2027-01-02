@@ -45,6 +45,7 @@
 
 #include "r5_native_fail.h"
 #include "../../Include/level_arena_share.h"
+#include "../../Include/level_pose_share.h"
 
 namespace r5::native
 {
@@ -101,6 +102,7 @@ public:
         , open_(other.open_)
         , hasSealed_(other.hasSealed_)
         , shared_(std::move(other.shared_))
+        , poses_(std::move(other.poses_))
         , device_(std::move(other.device_))
         , pages_(std::move(other.pages_))
         , page_(other.page_)
@@ -140,6 +142,7 @@ public:
             open_ = other.open_;
             hasSealed_ = other.hasSealed_;
             shared_ = std::move(other.shared_);
+            poses_ = std::move(other.poses_);
             device_ = std::move(other.device_);
             pages_ = std::move(other.pages_);
             page_ = other.page_;
@@ -243,6 +246,7 @@ public:
         page_ = 0;
         filled_ = 0;
         shared_.clear();
+        poses_.clear();
         descriptorUsed_ = 0;
         completedAtBegin_ = completed;
         open_ = true;
@@ -319,6 +323,60 @@ public:
         if (SUCCEEDED(hr))
             shared_.add(data, bytes, out);
         return hr;
+    }
+
+    // The rows of one bone palette block (128 bones of three float4 rows).
+    static constexpr std::size_t kPoseBlock = 6144;
+
+    // A zero-padded block that begins with this pose, written once a frame per pose and bound by every
+    // draw whose bones it begins with. With previous, the history pose follows at kPoseBlock.
+    // size: the bytes of the draw's own bones, current and previous alike.
+    // S_FALSE: the pose is new and no further block can be remembered; nothing was written and the
+    // caller writes its block as without sharing.
+    HRESULT pose(std::uint64_t skeleton, const void* current, const void* previous, std::size_t size,
+        UploadSlice& out)
+    {
+        if (!initialized_ || !open_)
+            return R5_UNEXPECTED;
+        if (current == nullptr || size == 0 || size > kPoseBlock)
+            return E_INVALIDARG;
+        if (const UploadSlice* found = poses_.find(skeleton, current, previous, size))
+        {
+            out = *found;
+            return S_OK;
+        }
+        if (poses_.full())
+            return S_FALSE;
+        UploadSlice slice{};
+        if (previous != nullptr)
+        {
+            // A camera block goes by its bytes first, as without sharing: equal poses under
+            // different skeleton ids are written once.
+            std::uint8_t both[2 * kPoseBlock]{};
+            memcpy(both, current, size);
+            memcpy(both + kPoseBlock, previous, size);
+            const HRESULT hr = constantsShared(both, sizeof both, slice);
+            if (FAILED(hr))
+                return hr;
+        }
+        else
+        {
+            const HRESULT hr = upload(kPoseBlock, 256, slice);
+            if (FAILED(hr))
+                return hr;
+            memcpy(slice.cpu, current, size);
+            memset(slice.cpu + size, 0, kPoseBlock - size);
+        }
+        try
+        {
+            poses_.add(skeleton, current, previous, size, slice);
+        }
+        catch (...)
+        {
+            // Not remembered: the next draw of the pose writes its own block.
+        }
+        out = slice;
+        return S_OK;
     }
 
     // Carves `count` shader-visible CBV_SRV_UAV descriptors. Any
@@ -465,6 +523,7 @@ private:
     bool open_ = false;
     bool hasSealed_ = false;
     level_arena_share::Index<UploadSlice> shared_;
+    level_pose_share::Index<UploadSlice> poses_;
     Microsoft::WRL::ComPtr<ID3D12Device> device_;
     std::vector<Page> pages_; // overflow pages after upload_
     size_t page_ = 0;         // 0 = upload_, else pages_[page_ - 1]
