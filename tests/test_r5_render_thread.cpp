@@ -3,8 +3,11 @@
 // Author: claude-sonnet-5-6.
 #include "mini_test.h"
 
+#include "../ogsr_engine/Include/r5_built_pair.h"
 #include "../ogsr_engine/Include/r5_main_gate.h"
 #include "../ogsr_engine/Include/r5_render_thread.h"
+
+#include <atomic>
 
 #include <functional>
 #include <memory>
@@ -405,20 +408,27 @@ TEST(R5RenderThread, AnActivationFromTheOrdinaryLoopWaitsForTheJob)
     CHECK(thread.start());
     const Gate gate(thread);
     r5_render::DeferredActivations kept;
-    Event handled;
-    bool held = false, releasedAtReset = false, answered = false;
-    int resets = 0;
+    Event handled, loopLeft;
+    std::atomic<bool> held{false};
+    bool releasedAtReset = false, answered = false, answeredAgain = false;
+    int resets = 0, messages = 0;
     onMessage = [&](UINT) {
-        CHECK(kept.keep(WA_INACTIVE, 0));
-        handled.set();
+        if (++messages == 1)
+        {
+            CHECK(kept.keep(WA_INACTIVE, 0));
+            handled.set();
+        }
     };
+    // The job goes on after the ordinary loop: its second message is answered only by a wait that
+    // handles sent messages, so a replay that does not join runs the reset with the buffer held.
     auto job = [&] {
         held = true;
         {
             const Thread::Dxgi sending(thread);
             answered = window.send();
         }
-        Sleep(100); // the job goes on after the window has answered
+        loopLeft.wait();
+        answeredAgain = window.send();
         held = false;
     };
     thread.post([](void* argument) { (*static_cast<decltype(job)*>(argument))(); }, &job, nullptr);
@@ -429,13 +439,16 @@ TEST(R5RenderThread, AnActivationFromTheOrdinaryLoopWaitsForTheJob)
             DispatchMessageW(&message);
         Sleep(1);
     }
+    loopLeft.set();
     kept.replay([&](WPARAM, LPARAM) {
         ++resets;
-        releasedAtReset = !held;
+        releasedAtReset = !held.load();
     });
     CHECK_EQ(resets, 1);
     CHECK(releasedAtReset);
+    CHECK(thread.wait());
     CHECK(answered);
+    CHECK(answeredAgain);
     thread.stop();
 }
 
@@ -513,13 +526,101 @@ TEST(R5RenderThread, TheSlotWaitHandlesSentMessages)
         slot.set();               // and only then is a slot free
     };
     thread.post([](void* argument) { (*static_cast<decltype(job)*>(argument))(); }, &job, nullptr);
-    CHECK(r5_render::waitPumpingSends(slot.handle, 5000));
+    CHECK(r5_render::waitPumpingSends(slot.handle, 5000) == r5_wait::SlotWait::signalled);
     CHECK(handled);
     CHECK(answered);
     CHECK(thread.wait());
     const Event never;
-    CHECK(!r5_render::waitPumpingSends(never.handle, 20));
+    CHECK(r5_render::waitPumpingSends(never.handle, 20) == r5_wait::SlotWait::timeout);
+    CHECK(r5_render::waitPumpingSends(nullptr, 20) == r5_wait::SlotWait::failed);
     thread.stop();
+}
+
+// ReShade's callback runs inside Present and writes globals the next frame renders through: while it is
+// registered the hand-over returns only after it.
+TEST(R5RenderThread, NoOverlapWhileTheReShadeAddonIsRegistered)
+{
+    CHECK(r5_render::overlapAllowed(true, true, false));
+    CHECK(!r5_render::overlapAllowed(true, true, true));
+    CHECK(!r5_render::overlapAllowed(true, false, false));
+    CHECK(!r5_render::overlapAllowed(false, true, false));
+    const Window window;
+    Thread thread;
+    CHECK(thread.start());
+    const Gate gate(thread);
+    onMessage = [](UINT) {};
+    std::atomic<bool> callbackDone{false};
+    // The mock callback stays inside Present until the window thread is in a wait that handles it.
+    auto present = [&] {
+        const Thread::Dxgi sending(thread);
+        window.send();
+        callbackDone = true;
+    };
+    if (r5_render::overlapAllowed(true, true, true))
+        thread.post([](void* argument) { (*static_cast<decltype(present)*>(argument))(); }, &present, nullptr);
+    else
+        CHECK(thread.run(present));
+    CHECK(callbackDone.load());
+    CHECK(thread.wait());
+    // A frame posted before the add-on was registered: unregistering joins before it clears the globals.
+    callbackDone = false;
+    CHECK(thread.post([](void* argument) { (*static_cast<decltype(present)*>(argument))(); }, &present, nullptr));
+    r5_render::joinIfThreaded();
+    CHECK(callbackDone.load());
+    CHECK(thread.wait());
+    thread.stop();
+}
+
+// A failed event or wait leaves nothing known about the job: the game ends (here a counted handler), and
+// no caller sees an idle thread or runs its job.
+TEST(R5RenderThread, AFailedEventOrWaitFailsClosed)
+{
+    static int failures;
+    failures = 0;
+    const r5_render::SyncCalls real = r5_render::syncCalls;
+    Thread thread;
+    CHECK(thread.start());
+    CHECK(thread.run([] {}));
+    r5_render::syncCalls.failed = [] { ++failures; };
+    bool ran = false;
+    r5_render::syncCalls.resetEvent = [](HANDLE) -> BOOL { return FALSE; };
+    CHECK(!thread.run([&] { ran = true; }));
+    CHECK_EQ(failures, 1);
+    r5_render::syncCalls.resetEvent = real.resetEvent;
+    r5_render::syncCalls.setEvent = [](HANDLE) -> BOOL { return FALSE; };
+    CHECK(!thread.run([&] { ran = true; }));
+    CHECK_EQ(failures, 2);
+    r5_render::syncCalls.setEvent = real.setEvent;
+    r5_render::syncCalls.wait = [](HANDLE, DWORD) -> DWORD { return WAIT_FAILED; };
+    CHECK(!thread.wait());
+    CHECK_EQ(failures, 3);
+    r5_render::syncCalls.wait = real.wait;
+    CHECK(!ran);
+    r5_render::syncCalls = real;
+    CHECK(thread.run([&] { ran = true; }));
+    CHECK(ran);
+    thread.stop();
+}
+
+TEST(R5RenderThread, APipelineCountAndBiasAreReadTogether)
+{
+    r5_sampler::Built built;
+    CHECK_EQ(built.read().count, 0u);
+    std::atomic<bool> stop{false};
+    std::thread writer([&] {
+        for (int i = 1; i <= 100000; ++i)
+            built.note(static_cast<float>(i));
+        stop = true;
+    });
+    bool together = true;
+    while (!stop.load())
+    {
+        const r5_sampler::Build build = built.read();
+        together = together && build.bias == static_cast<float>(build.count);
+    }
+    writer.join();
+    CHECK(together);
+    CHECK_EQ(built.read().count, 100000u);
 }
 
 TEST(R5RenderThread, FloatSettingsFollowTheCaller)

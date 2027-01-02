@@ -9,6 +9,7 @@
 // Native yard frames never check out the compatibility texture.
 
 #include "r5_device.h"
+#include "../../Include/r5_posted_frame.h"
 #include "../../Include/r5_diag_gate.h"
 #include "../../Include/r5_fix_switches.h"
 #include "../../Include/r5_audit.h"
@@ -114,18 +115,13 @@ struct State
     native::LevelLive levelLive;
     // The main thread's side: the frame being queued, and what it last saw of the recorder's results.
     native::LevelLive::Intake intake;
-    // T2 (`on`): the one frame handed to the render thread without waiting. The job writes packet and
-    // result; the main thread touches them only after a join.
-    struct Posted
-    {
-        FramePacket packet;
-        FrameResult result;
-        ComPtr<IDXGISwapChain3> chain;
-        r5_audit::Context audit{};
-        std::exception_ptr failure;
-        bool running = false; // posted, not yet joined
-        bool ready = false;   // joined, not yet collected
-    } posted;
+    // T2 (`on`): the one frame handed to the render thread without waiting, its swap chain and the audit
+    // phase of the hand-over. The job writes the packet and the result; the main thread touches them only
+    // after a join.
+    r5_render::PostedFrame<FramePacket, FrameResult> posted;
+    ComPtr<IDXGISwapChain3> postedChain;
+    r5_audit::Context postedAudit{};
+    void (*consume)() = nullptr; // collects a finished frame (dx10HW.cpp)
     unsigned long long seenArenaPeakBytes = 0;
     unsigned long long seenArenaLastBytes = 0;
     unsigned seenArenaPeakPages = 0;
@@ -918,22 +914,22 @@ static void refuseDevice(const char* reason) noexcept
     std::terminate();
 }
 
-// The join of the engine's deferred window messages (r5_main_gate.h).
-static bool joinRender() noexcept;
+// The join of the engine's deferred window messages, level load and unload (r5_main_gate.h).
 static void joinForEngine()
 {
-    if (!joinRender())
+    if (!completeFrame())
         refuseDevice("window_message");
 }
 
 // N9 T0: every entry that reads or changes the recorder, its resources or the queue from outside
-// present() calls this first. N9 T1: with the render thread it is the join. It fails only for a
-// message handler run while the job is inside Present; window messages that use the device are
-// deferred (r5_main_gate.h), so that is a fault in every build. A call from the job itself passes the
-// join and is counted busy.
+// present() calls this first. N9 T1: with the render thread it is the join. N9 T2: and the completion of
+// a handed-over frame, so that a failed one ends the game before any more device work and before the
+// timers are retired. It fails only for a message handler run while the job is inside Present; window
+// messages that use the device are deferred (r5_main_gate.h), so that is a fault in every build. A call
+// from the job itself passes the join and is counted busy.
 void deviceIdle(r5_idle::Reason reason) noexcept
 {
-    if (!joinRender())
+    if (!completeFrame())
         refuseDevice(r5_idle::kNames[static_cast<unsigned>(reason)]);
     if (!g.owner.idle(reason))
         assert(!"r5 device used while a present is running");
@@ -950,9 +946,11 @@ std::string deviceIdleReport()
         " handoff_us=" + std::to_string(static_cast<int>(handoff + 0.5));
 }
 
-bool startRenderThread(r5_render::Mode mode, std::function<void()> onStart, void (*refuse)(const char*))
+bool startRenderThread(r5_render::Mode mode, std::function<void()> onStart, void (*refuse)(const char*),
+    void (*consume)())
 {
     g.refuse = refuse;
+    g.consume = consume;
     g.renderMode = r5_render::Mode::off;
     g.owner.recordHere();
     if (mode == r5_render::Mode::off)
@@ -965,19 +963,21 @@ bool startRenderThread(r5_render::Mode mode, std::function<void()> onStart, void
         return false;
     g.renderMode = mode;
     r5_render::mainJoin = &joinForEngine;
+    r5_render::frameOut = [] { return !g.posted.empty(); };
     return true;
 }
 
 void stopRenderThread() noexcept
 {
-    // The running job counts too, so join before reading its numbers.
-    if (!joinRender())
+    // The running job counts too, so join before reading its numbers, and its frame is completed.
+    if (!completeFrame())
         refuseDevice("stop");
     if (!g.renderThread.started())
         return;
     g.renderJobs += g.renderThread.jobs();
     g.renderHandoff = g.renderThread.handoffMicroseconds();
     r5_render::mainJoin = nullptr;
+    r5_render::frameOut = nullptr;
     g.renderThread.stop();
     g.owner.recordHere();
 }
@@ -2342,22 +2342,33 @@ static void adoptResult(FramePacket& packet, const FrameResult& result) noexcept
         g.worldSinceReset = true;
 }
 
-// After a join: the posted frame is finished and waits to be collected.
-static void settlePresent() noexcept
+// Once after the posted job (PostedFrame): what queuing needs, and our reference to the swap chain.
+static void adoptPosted(FramePacket& packet, const FrameResult& result) noexcept
 {
-    if (!g.posted.running)
-        return;
-    g.posted.running = false;
-    g.posted.ready = true;
-    adoptResult(g.posted.packet, g.posted.result);
-    g.posted.chain.Reset();
+    adoptResult(packet, result);
+    g.postedChain.Reset();
 }
 
+// The wait alone; the consumer is completeFrame()'s.
 static bool joinRender() noexcept
 {
-    if (!g.renderThread.wait())
+    return g.posted.join(g.renderThread, &adoptPosted);
+}
+
+bool completeFrame() noexcept
+{
+    return g.posted.complete(g.renderThread, &adoptPosted, [] {
+        if (g.consume)
+            g.consume();
+    });
+}
+
+bool releaseFinishedFrame() noexcept
+{
+    if (g.posted.empty() || !g.posted.onPostingThread())
         return false;
-    settlePresent();
+    if (!completeFrame())
+        refuseDevice("ui_cache");
     return true;
 }
 
@@ -2377,14 +2388,13 @@ FrameResult present(IDXGISwapChain3* swapchain, FramePacket&& handedOver)
     return result;
 }
 
-static void runPosted(void* argument)
+static void runPosted(void*)
 {
-    State::Posted& posted = *static_cast<State::Posted*>(argument);
-    const r5_audit::ContextScope counted(posted.audit);
-    const r5_timing::FrameScope timed(posted.packet.frame);
+    const r5_audit::ContextScope counted(g.postedAudit);
+    const r5_timing::FrameScope timed(g.posted.packet.frame);
     // Also tells the frame CSV that this frame's present did not wait for the job.
     const r5_timing::CsvPhase job("render_job");
-    recordAndPresent(posted.chain.Get(), posted.packet, posted.result);
+    recordAndPresent(g.postedChain.Get(), g.posted.packet, g.posted.result);
 }
 
 bool renderOverlaps() noexcept
@@ -2395,29 +2405,20 @@ bool renderOverlaps() noexcept
 void presentLater(IDXGISwapChain3* swapchain, FramePacket&& handedOver)
 {
     // takeFramePacket() joined, and the frame before was collected: one frame is out at a time.
-    if (g.posted.running || g.posted.ready || !renderOverlaps())
+    if (!g.posted.empty() || !renderOverlaps())
         refuseDevice("present_later");
-    State::Posted& posted = g.posted;
-    posted.packet = std::move(handedOver);
-    posted.result = {};
-    posted.failure = nullptr;
-    posted.chain = swapchain; // our own reference while the job runs
-    posted.audit = r5_audit::currentContext();
-    posted.running = true;
-    g.renderThread.post(&runPosted, &posted, &posted.failure);
+    g.posted.packet = std::move(handedOver);
+    g.postedChain = swapchain; // our own reference while the job runs
+    g.postedAudit = r5_audit::currentContext();
+    if (!g.posted.post(g.renderThread, &runPosted, nullptr))
+        refuseDevice("post");
 }
 
 bool collectPresent(FrameResult& out)
 {
     if (!joinRender())
         refuseDevice("collect");
-    if (!g.posted.ready)
-        return false;
-    g.posted.ready = false;
-    out = std::move(g.posted.result);
-    if (g.posted.failure)
-        std::rethrow_exception(std::exchange(g.posted.failure, nullptr));
-    return true;
+    return g.posted.take(out);
 }
 
 bool gpuMayBeBusy() noexcept

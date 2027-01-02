@@ -2,6 +2,9 @@
 // Author: claude-sonnet-5-6.
 #include "mini_test.h"
 
+#include <string>
+#include <vector>
+
 #include "../ogsr_engine/Include/r5_frame_wait.h"
 
 TEST(R5FrameWait, OneWaitForEachFrameHandedOver)
@@ -60,4 +63,74 @@ TEST(R5FrameWait, ANewSwapchainStartsWithNoSlot)
     slots.newSwapchain();
     CHECK(slots.take());
     CHECK(!slots.take());
+}
+
+namespace
+{
+// The hand-over as CHW::PresentSwapChain runs it, with scripted waits.
+struct HandOver
+{
+    r5_wait::FrameSlots slots;
+    std::vector<r5_wait::SlotWait> waits;
+    const char* removed = nullptr;
+    int waited = 0, checked = 0, posted = 0;
+
+    const char* run(int attempts)
+    {
+        return r5_wait::handOver(
+            slots,
+            [&] {
+                const auto woke = waited < static_cast<int>(waits.size()) ? waits[waited] : r5_wait::SlotWait::timeout;
+                ++waited;
+                return woke;
+            },
+            [&] {
+                ++checked;
+                return removed;
+            },
+            attempts, [&] { ++posted; });
+    }
+};
+} // namespace
+
+TEST(R5FrameWait, TwoMissedWaitsAreRepeatedBeforeTheHandOver)
+{
+    using r5_wait::SlotWait;
+    HandOver out;
+    out.waits = {SlotWait::timeout, SlotWait::timeout, SlotWait::signalled};
+    CHECK(out.run(10) == nullptr);
+    CHECK_EQ(out.waited, 3);
+    CHECK_EQ(out.checked, 2);
+    CHECK_EQ(out.posted, 1);
+    CHECK(out.slots.take()); // the next frame has its own
+}
+
+TEST(R5FrameWait, NoFrameGoesOutWithoutASlot)
+{
+    HandOver never;
+    CHECK(never.run(3) != nullptr);
+    CHECK_EQ(never.waited, 3);
+    CHECK_EQ(never.posted, 0);
+    CHECK(!never.slots.held());
+    HandOver broken;
+    broken.waits = {r5_wait::SlotWait::failed};
+    CHECK(std::string(broken.run(10)) == "the frame latency wait failed");
+    CHECK_EQ(broken.waited, 1);
+    CHECK_EQ(broken.posted, 0);
+    HandOver gone;
+    gone.removed = "the device was removed";
+    CHECK(std::string(gone.run(10)) == "the device was removed");
+    CHECK_EQ(gone.waited, 1);
+    CHECK_EQ(gone.posted, 0);
+}
+
+// A slot taken after the frame before is used, without another wait.
+TEST(R5FrameWait, AHeldSlotIsNotWaitedForAgain)
+{
+    HandOver out;
+    CHECK(out.slots.take());
+    CHECK(out.slots.held());
+    CHECK(out.run(10) == nullptr);
+    CHECK_EQ(out.waited, 0);
+    CHECK_EQ(out.posted, 1);
 }

@@ -9,6 +9,7 @@
 #include <windows.h>
 
 #include "../../Include/level_texture.h"
+#include "../../Include/r5_built_pair.h"
 #include "../xrRenderPC_R4/level_interactive.h"
 
 namespace r5_sampler
@@ -21,16 +22,10 @@ inline float mainMipBias(float hybrid = 0.f) noexcept
 
 // Lead item 224: these headers cannot call Msg(), so a pass build is noted here
 // and level_live_bridge.h logs it.
-struct Built
-{
-    unsigned count;
-    float bias;
-};
-inline Built gradeBuilt{}, postPpBuilt{};
+inline Built gradeBuilt, postPpBuilt;
 // Records the effective mip bias at pipeline creation so diagnostics can compare it with current settings.
 inline void note(Built& built) noexcept
 {
-    ++built.count;
-    built.bias = mainMipBias();
+    built.note(mainMipBias());
 }
 } // namespace r5_sampler

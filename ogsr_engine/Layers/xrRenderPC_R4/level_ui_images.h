@@ -65,6 +65,9 @@ inline State& state() {
     return s;
 }
 
+// N9 T2: completes the R5 frame that is still out, whose result holds its images (dx10HW.cpp sets it).
+inline bool (*releaseFinishedFrame)() = nullptr;
+
 // ASCII lowercase, original separators kept, trailing ".dds" stripped:
 // matches the logical normalized texture name D passes in.
 inline std::string normalizeName(const std::string& name) {
@@ -204,7 +207,8 @@ inline std::shared_ptr<const level_ui::Image> resolve(const std::string& name, l
         return nullptr;
 
     auto shared = std::make_shared<const level_ui::Image>(std::move(image));
-    if (!s.store.addImage(key, shared, shared->rgba.size()))
+    if (!level_ui_cache::admit(
+            [&] { return s.store.addImage(key, shared, shared->rgba.size()); }, releaseFinishedFrame))
         return nullptr;
     return shared;
 }
@@ -231,7 +235,8 @@ inline bool noteMovieFrame(const std::string& name, uint32_t width, uint32_t hei
     image.hash = level_ui::hashBytes(vuya.data(), vuya.size());
     image.rgba = vuya;
     auto shared = std::make_shared<const level_ui::Image>(std::move(image));
-    return s.store.setMovie(key, shared, shared->rgba.size());
+    return level_ui_cache::admit(
+        [&] { return s.store.setMovie(key, shared, shared->rgba.size()); }, releaseFinishedFrame);
 }
 
 // True when the budget dropped this movie's snapshot and its texture is still

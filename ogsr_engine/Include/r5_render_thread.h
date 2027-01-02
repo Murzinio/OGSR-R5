@@ -28,6 +28,7 @@
 #include <xmmintrin.h>
 
 #include "r5_diag_gate.h"
+#include "r5_frame_wait.h"
 
 #include <atomic>
 #include <cstdint>
@@ -49,7 +50,7 @@ enum class Mode
 {
     off,  // no thread
     sync, // the thread does the work below present(), the main thread waits at once
-    on    // overlapping frames: not built yet
+    on    // a frame is recorded while the main thread prepares the next
 };
 
 // False for a value that names no mode; `mode` is then unchanged.
@@ -74,24 +75,39 @@ inline bool modeFrom(const r5_diag_gate::Parsed& parsed, Mode& mode)
     return !r5_diag_gate::hasPrefix(parsed, kSwitch) || parseMode(r5_diag_gate::after(parsed, kSwitch), mode);
 }
 
-// A wait of the window thread for `handle` that still handles sent messages: the render thread's
-// Present may need this thread meanwhile. False after `ms` without the handle.
-inline bool waitPumpingSends(HANDLE handle, DWORD ms) noexcept
+// The Win32 calls the job's start and end rest on. One that fails leaves nothing known about the job, so
+// the game ends (`failed`). Tests replace them; a `failed` that returns makes the caller answer as for a
+// job that can't be joined.
+struct SyncCalls
 {
+    BOOL(WINAPI* setEvent)(HANDLE) = &::SetEvent;
+    BOOL(WINAPI* resetEvent)(HANDLE) = &::ResetEvent;
+    DWORD(WINAPI* wait)(HANDLE, DWORD) = &::WaitForSingleObject;
+    void (*failed)() = [] { std::terminate(); };
+};
+inline SyncCalls syncCalls;
+
+// A wait of the window thread for `handle` that still handles sent messages: the render thread's
+// Present may need this thread meanwhile. `timeout` after `ms` without the handle.
+inline r5_wait::SlotWait waitPumpingSends(HANDLE handle, DWORD ms) noexcept
+{
+    using r5_wait::SlotWait;
     const ULONGLONG until = GetTickCount64() + ms;
     for (DWORD left = ms;;)
     {
         const DWORD woke =
             MsgWaitForMultipleObjectsEx(1, &handle, left, QS_SENDMESSAGE, MWMO_INPUTAVAILABLE | MWMO_ALERTABLE);
         if (woke == WAIT_OBJECT_0)
-            return true;
+            return SlotWait::signalled;
+        if (woke == WAIT_TIMEOUT)
+            return SlotWait::timeout;
         if (woke != WAIT_OBJECT_0 + 1 && woke != WAIT_IO_COMPLETION)
-            return false; // the time ran out, or the wait failed
+            return SlotWait::failed;
         MSG message;
         PeekMessageW(&message, nullptr, 0, 0, PM_NOREMOVE | PM_QS_SENDMESSAGE); // dispatches sent ones
         const ULONGLONG now = GetTickCount64();
         if (now >= until)
-            return false;
+            return SlotWait::timeout;
         left = static_cast<DWORD>(until - now);
     }
 }
@@ -138,7 +154,13 @@ public:
             return false;
         }
         const HANDLE either[] = {state->idle, thread}; // set up, or gone
-        if (WaitForMultipleObjects(2, either, FALSE, INFINITE) != WAIT_OBJECT_0 || state->failed)
+        const DWORD up = WaitForMultipleObjects(2, either, FALSE, INFINITE);
+        if (up != WAIT_OBJECT_0 && up != WAIT_OBJECT_0 + 1)
+        {
+            syncCalls.failed(); // the thread may well be waiting for work: waiting for it to end never ends
+            return false;
+        }
+        if (up != WAIT_OBJECT_0 || state->failed)
         {
             WaitForSingleObject(thread, INFINITE);
             return false;
@@ -164,16 +186,28 @@ public:
     }
 
     // Hands the job over and returns at once; only when no job runs. What it throws goes to *failure.
-    // `argument` and `failure` must live until the job has ended.
-    void post(Call call, void* argument, std::exception_ptr* failure) noexcept
+    // `argument` and `failure` must live until the job has ended. False: the job was not handed over
+    // (syncCalls.failed() has run).
+    bool post(Call call, void* argument, std::exception_ptr* failure) noexcept
     {
         State& s = *state_;
         s.call = call;
         s.argument = argument;
         s.failure = failure;
         s.mxcsr = _mm_getcsr();
-        ResetEvent(s.idle);
-        SetEvent(s.work);
+        // A reset that failed would show the running job as idle.
+        if (!syncCalls.resetEvent(s.idle))
+        {
+            syncCalls.failed();
+            return false;
+        }
+        if (!syncCalls.setEvent(s.work))
+        {
+            syncCalls.failed();
+            ::SetEvent(s.idle);
+            return false;
+        }
+        return true;
     }
 
     // Waits until no job runs, handling sent messages meanwhile. On the render thread itself it returns
@@ -207,7 +241,7 @@ public:
             State& state;
         } timed{job, *state_};
         const auto from = ticks();
-        post(
+        const bool posted = post(
             [](void* argument) {
                 Timed& t = *static_cast<Timed*>(argument);
                 struct Worked // counted also when the job throws
@@ -219,7 +253,8 @@ public:
                 t.job();
             },
             &timed, &failure);
-        waitFor(false);
+        if (!posted || !waitFor(false))
+            return false;
         timed.state.waited += ticks() - from;
         ++timed.state.runs;
         endIfAsked();
@@ -239,9 +274,14 @@ public:
             state_->stopAsked = true;
             return;
         }
-        waitFor(false);
+        if (!waitFor(false))
+            return;
         state_->quit.store(true);
-        SetEvent(state_->work);
+        if (!syncCalls.setEvent(state_->work))
+        {
+            syncCalls.failed();
+            return;
+        }
         WaitForSingleObject(state_->thread, INFINITE);
         state_.reset();
     }
@@ -325,8 +365,16 @@ private:
     bool waitFor(bool mayLeave) noexcept
     {
         State* const s = state_.get();
-        if (!s || GetCurrentThreadId() == s->id || WaitForSingleObject(s->idle, 0) == WAIT_OBJECT_0)
+        if (!s || GetCurrentThreadId() == s->id)
             return true;
+        const DWORD now = syncCalls.wait(s->idle, 0);
+        if (now == WAIT_OBJECT_0)
+            return true;
+        if (now != WAIT_TIMEOUT)
+        {
+            syncCalls.failed();
+            return false;
+        }
         const bool nested = inHandler();
         for (;;)
         {
@@ -340,7 +388,10 @@ private:
             // The join is broken: going on would free what the job still uses, and waiting without
             // messages could stop both threads.
             if (woke == WAIT_FAILED)
-                std::terminate();
+            {
+                syncCalls.failed();
+                return false;
+            }
             MSG message;
             ++handling();
             PeekMessageW(&message, nullptr, 0, 0, PM_NOREMOVE | PM_QS_SENDMESSAGE); // dispatches sent ones
@@ -370,7 +421,11 @@ private:
         SetEvent(s.idle);
         while (ready)
         {
-            WaitForSingleObject(s.work, INFINITE);
+            if (syncCalls.wait(s.work, INFINITE) != WAIT_OBJECT_0)
+            {
+                syncCalls.failed();
+                break;
+            }
             if (s.quit.load())
                 break;
             // Rounding, flush-to-zero, denormals and exception masks of the posting thread, so the same
@@ -387,7 +442,8 @@ private:
             }
             s.inDxgi.store(false);
             s.jobs.fetch_add(1);
-            SetEvent(s.idle);
+            if (!syncCalls.setEvent(s.idle))
+                syncCalls.failed();
         }
         if (SUCCEEDED(com))
             CoUninitialize();

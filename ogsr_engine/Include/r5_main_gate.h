@@ -17,13 +17,50 @@
 #include "r5_timing.h"
 
 #include <deque>
+#include <functional>
 #include <optional>
+#include <utility>
+#include <vector>
 
 namespace r5_render
 {
 // Waits until the render thread has no job. Null without a render thread. Window thread only.
 inline void (*mainJoin)() = nullptr;
 inline bool threadExists() noexcept { return mainJoin != nullptr; }
+// mainJoin, when there is a render thread. It also completes a handed-over frame (r5_posted_frame.h).
+inline void joinIfThreaded()
+{
+    if (mainJoin)
+        mainJoin();
+}
+
+// Whether a frame may be handed over without waiting: only a running level, and never while the ReShade
+// compatibility add-on is registered. Its callback, run inside Present, keeps the runtime, command list
+// and targets in plain globals that the next frame renders its effects through on the window thread.
+inline bool overlapAllowed(bool renderOverlaps, bool runningLevel, bool reshadeRegistered) noexcept
+{
+    return renderOverlaps && runningLevel && !reshadeRegistered;
+}
+
+// A frame is out on the render thread and its outcome is not known yet. Set with mainJoin.
+inline bool (*frameOut)() = nullptr;
+// Window thread only: what waits for that frame's real result.
+inline std::vector<std::function<void()>> frameCommits;
+// Runs `commit` now, or once the frame that is out has completed well. A failed frame ends the game, so
+// its commits never run.
+inline void commitWithFrame(std::function<void()> commit)
+{
+    if (frameOut && frameOut())
+        frameCommits.push_back(std::move(commit));
+    else
+        commit();
+}
+// The frame's consumer calls it after the result was checked.
+inline void frameSucceeded()
+{
+    for (const std::function<void()>& commit : std::exchange(frameCommits, {}))
+        commit();
+}
 
 // A loading drawing advances the device frame without telling the timers. With a render thread the whole
 // drawing, its present and the waits after it included, belongs to the frame it presents. Without one

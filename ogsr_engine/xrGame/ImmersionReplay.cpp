@@ -5,6 +5,7 @@
 // N6.4 one-shot -vk_replay_next continuation handoff by Claude Sonnet 5.5 (Anthropic, claude-sonnet-5-5), 14 December 2026.
 #include "stdafx.h"
 #include "../Include/r5_diag_gate.h"
+#include "../Include/r5_main_gate.h"
 #include "ImmersionReplay.h"
 #include "../Include/pip_dlssg_math.h"
 #include "../Include/immersion_replay_script.h"
@@ -641,6 +642,8 @@ void TimingFinish(Replay& run);
 // Releases held input, closes the outputs and logs the summary; keepClock leaves the fixed timeline running for the continuation replay.
 bool Finish(bool keepClock = false)
 {
+    // N9 T2: success is reported only for frames that have completed.
+    r5_render::joinIfThreaded();
     if (replay)
         TimingFinish(*replay);
     if (!keepClock)
@@ -1612,19 +1615,24 @@ void OnPresentedFrame()
 
     // Sample at the present callback so replay commands can change pacing on any frame.
     // CRender::End uses a 60 FPS menu override. Paused frames return above.
+    // N9 T2: with R5's `on` the frame may still be recorded on the render thread. The game state is
+    // sampled here, at the hand-over; the present counts are committed with the frame's real result.
     if (run.timing.is_open())
     {
-        ++run.timingPresentSamples;
         // Native Vulkan bypasses DXGI pacing. Its actual mode is in the game WSI log.
-        if (vk_game::live)
-            ++run.timingVulkanFrames;
-        else
-        {
-            const u32 fpsLock = IsMainMenuActive() ? 60u : g_dwFPSlimit;
-            run.timingMaxFpsLock = std::max(run.timingMaxFpsLock, fpsLock);
-            if (psDeviceFlags.test(rsVSync))
-                ++run.timingVsyncFrames;
-        }
+        const bool vulkan = vk_game::live;
+        const u32 fpsLock = vulkan ? 0u : IsMainMenuActive() ? 60u : g_dwFPSlimit;
+        const bool vsync = !vulkan && psDeviceFlags.test(rsVSync);
+        r5_render::commitWithFrame([target = &run, generation = g_replayGeneration, vulkan, fpsLock, vsync] {
+            if (g_replayGeneration != generation)
+                return;
+            ++target->timingPresentSamples;
+            if (vulkan)
+                ++target->timingVulkanFrames;
+            target->timingMaxFpsLock = std::max(target->timingMaxFpsLock, fpsLock);
+            if (vsync)
+                ++target->timingVsyncFrames;
+        });
     }
 
     const auto now = Clock::now();
@@ -1668,7 +1676,11 @@ void OnPresentedFrame()
     run.pendingFrame = false;
     const bool quit = run.quitAfterFrame;
     const bool reload = run.reference && !g_reload.issued && ReloadAt() >= 0 && run.playIndex == ReloadAt();
-    if (run.finishAfterFrame || !run.csv || (run.route.is_open() && !run.route))
+    const bool last = run.finishAfterFrame || !run.csv || (run.route.is_open() && !run.route);
+    // The last frame and a reload frame complete before anything is reported or done about them.
+    if (last || quit || reload)
+        r5_render::joinIfThreaded();
+    if (last)
     {
         // Final frame: its measured time is the QPC span from this frame's start
         // (replay OnFrame) through this present, not the next frame's delta.

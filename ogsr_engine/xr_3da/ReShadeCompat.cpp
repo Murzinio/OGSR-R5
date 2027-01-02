@@ -1,6 +1,7 @@
 #include "stdafx.h"
 
 #include "../../3rd_party/Src/reshade/reshade.hpp"
+#include "../Include/r5_main_gate.h"
 
 EXTERN_C IMAGE_DOS_HEADER __ImageBase;
 
@@ -45,6 +46,8 @@ bool init_reshade()
 
 void unregister_reshade()
 {
+    // R5's render thread may be inside a Present that runs the callback below.
+    r5_render::joinIfThreaded();
     reshade::unregister_event<reshade::addon_event::reshade_begin_effects>(on_reshade_begin_effects);
     reshade::unregister_addon(hInstance);
 

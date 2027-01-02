@@ -62,6 +62,7 @@ static void releaseWhenIdle(r5::TeardownStatus& teardown, IDXGISwapChain2*& swap
 }
 static void collectPresented(); // `on`: ends the frame the render thread still has
 static r5_render::Mode commandedRenderThread = r5_render::Mode::off; // -r5_render_thread=
+extern bool use_reshade; // the ReShade compatibility add-on is registered (x_ray.cpp)
 static unsigned long long nativePresents = 0;
 static bool liveOutputFormatLogged = false;
 static bool imguiDx11Active = false;
@@ -323,8 +324,9 @@ static void startRender(r5_render::Mode mode)
         }, [](const char* reason) {
             Msg("! R5THREAD refused=%s", reason);
             FATAL("R5: the device was asked for while the render thread could not be joined");
-        }))
+        }, &collectPresented))
         FATAL("R5: the render thread could not be started");
+    level_ui_images::releaseFinishedFrame = &r5::releaseFinishedFrame;
     if (mode != r5_render::Mode::off)
         Msg("R5THREAD mode=%s", mode == r5_render::Mode::on ? "on" : "sync");
 }
@@ -890,23 +892,41 @@ bool CHW::ThisInstanceIsGlobal() const
     return this == &HW;
 }
 
+// N9 T2: with a render thread one wait for a present-queue slot lasts a second and handles sent messages.
+// Between two, a finished frame is completed (a failed one ends the game there) and a removed device
+// gives up.
+static constexpr int kSlotWaits = 10;
+static r5_wait::SlotWait waitForSlot(HANDLE slot)
+{
+    return slot ? r5_render::waitPumpingSends(slot, 1000) : r5_wait::SlotWait::signalled;
+}
+static const char* checkSlotWait()
+{
+    if (!r5::completeFrame())
+        return "the render thread could not be joined";
+    return r5::deviceRemovedReason() != S_OK ? "the device was removed" : nullptr;
+}
+
 void CHW::WaitOnSwapChain()
 { 
     // https://learn.microsoft.com/en-us/windows/uwp/gaming/reduce-latency-with-dxgi-1-3-swap-chains
     // Every successful wait takes a present-queue slot and only Present gives it back, so wait at most once per handed-over frame:
     // a frame that waited but did not present (window inactive, device lost) would otherwise eat a slot and the next waits would block forever.
+    // With a render thread no frame is handed over without a slot, and its Present may need this thread
+    // meanwhile.
+    if (r5_render::threadExists())
+    {
+        if (!m_frameLatencyWaitableObject)
+            return;
+        if (const char* const why = r5_wait::acquire(
+                m_frameSlots, [this] { return waitForSlot(m_frameLatencyWaitableObject); }, &checkSlotWait, kSlotWaits))
+            FATAL("R5: %s; no frame can be handed over", why);
+        return;
+    }
     if (!m_frameLatencyWaitableObject || !m_frameSlots.take())
         return;
 
     // Blocking wait (no spinning). The timeout only guards against a hung GPU / lost signal
-    // With a render thread its Present may need this thread meanwhile, so sent messages are handled, and
-    // a wait that ran out took no slot.
-    if (r5_render::threadExists())
-    {
-        if (!r5_render::waitPumpingSends(m_frameLatencyWaitableObject, 1000))
-            m_frameSlots.missed();
-        return;
-    }
     WaitForSingleObjectEx(m_frameLatencyWaitableObject, 1000, TRUE);
 }
 
@@ -1301,6 +1321,8 @@ static void consumePresent(const r5::FrameResult& presented)
     }
 #endif
     R_CHK(result);
+    if (SUCCEEDED(result))
+        r5_render::frameSucceeded(); // what waited for this frame's real result
     if (presented.live)
     {
         const r5::LevelLivePresent& live = *presented.live;
@@ -1352,7 +1374,8 @@ static void consumePresent(const r5::FrameResult& presented)
 static void collectPresented()
 {
     r5::FrameResult presented;
-    bool collected;
+    bool collected = false;
+    try
     {
         // The main thread's wait for the render thread, charged to the frame that waits.
         std::optional<r5_timing::CsvPhase> wait;
@@ -1360,19 +1383,35 @@ static void collectPresented()
             wait.emplace("render_wait");
         collected = r5::collectPresent(presented);
     }
+    // This also runs inside the device's entry points, which can't pass an exception on.
+    catch (const std::exception& error)
+    {
+        FATAL("R5: the frame on the render thread threw: %s", error.what());
+    }
+    catch (...)
+    {
+        FATAL("R5: the frame on the render thread threw");
+    }
     if (collected)
         consumePresent(presented);
 }
 
 // Only a frame of a running level goes out without waiting: menus, loading screens and warm-up frames
-// are waited for at once, as with `sync`.
+// are waited for at once, as with `sync`. So is every frame while ReShade's add-on is registered.
 static bool mayOverlap()
 {
     if (!r5::renderOverlaps())
         return false;
     const r5_audit::Phase phase = auditPhase();
-    return (phase == r5_audit::Phase::Game || phase == r5_audit::Phase::Pause) && g_pGameLevel &&
+    const bool running = (phase == r5_audit::Phase::Game || phase == r5_audit::Phase::Pause) && g_pGameLevel &&
         g_pGameLevel->bReady && Device.dwPrecacheFrame == 0;
+    if (use_reshade)
+    {
+        static bool logged = false;
+        if (!std::exchange(logged, true))
+            Msg("R5THREAD overlap=0 reason=reshade: the ReShade compatibility add-on is registered, frames are waited for as with sync");
+    }
+    return r5_render::overlapAllowed(true, running, use_reshade);
 }
 
 // Presents through the hardware adapter and counts the frame as handed over for the latency wait.
@@ -1413,10 +1452,24 @@ void CHW::PresentSwapChain(u32 syncInterval, u32 flags)
         timedPresent.withResult = r5_render::threadExists();
         Microsoft::WRL::ComPtr<IDXGISwapChain3> chain;
         R_CHK(m_pSwapChain->QueryInterface(IID_PPV_ARGS(&chain)));
-        // Counted where the frame leaves the main thread, not where Present returns (N9 T0).
-        FrameHandedOver();
-        const std::optional<r5::FrameResult> presented =
-            level_ui_bridge::present(chain.Get(), syncInterval, flags, mayOverlap());
+        std::optional<r5::FrameResult> presented;
+        const auto post = [&] {
+            presented = level_ui_bridge::present(chain.Get(), syncInterval, flags, mayOverlap());
+        };
+        if (r5_render::threadExists())
+        {
+            // The slot was taken after the frame before; a frame that got none does not go out.
+            if (const char* const why = r5_wait::handOver(
+                    m_frameSlots, [this] { return waitForSlot(m_frameLatencyWaitableObject); }, &checkSlotWait,
+                    kSlotWaits, post))
+                FATAL("R5: %s; the frame was not handed over", why);
+        }
+        else
+        {
+            // Counted where the frame leaves the main thread, not where Present returns (N9 T0).
+            FrameHandedOver();
+            post();
+        }
         chain.Reset();
         if (presented)
             consumePresent(*presented);
