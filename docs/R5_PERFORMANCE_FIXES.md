@@ -139,13 +139,13 @@ The PC was slower than in the round 3 check, R4 too, so only the percentages can
 
 ## Render thread: merged on 2 January 2027, off by default
 
-Written by Claude Sonnet 5.6, reviewed three times by GPT-6.3 Astra, merged as `ea99c2fbb`. Measured at Default, 2560x1440, by switching the thread inside one start of the Release build of `fea33af45` (30 pairs of blocks per case). The later commits repair rare failures and aren't measured again yet.
+Written by Claude Sonnet 5.6, reviewed three times by GPT-6.3 Astra, merged as `ea99c2fbb`. Measured at Default, 2560x1440, by switching the thread inside one start of a Release build, twice: on `fea33af45` and, after the review's repairs, on `a67b2df70`. The last commit only handles rare failures. The fight as a whole ran much faster in the second start, for an unknown reason, so only the differences count.
 
 | Fix (switch) | What was wrong | What changed | Saved standing | Saved in the moving fight | R4 | Vulkan |
 |---|---|---|---|---|---|---|
-| **Render thread** (`-r5_diag -r5_render_thread=on`, default `off`; `sync` waits at once) | Recording, submitting and `Present` ran on the main thread | A second thread does them for one frame while the main thread prepares the next. Two frames in flight, as before | 0.07 ± 0.06 (the GPU is the limit) | **2.68 ± 0.82** (18.5 to 15.9 ms), control 0.71 ± 0.74, so about 2 to 3 | no: the D3D11 driver decides this | can copy `Include/r5_render_thread.h`, later |
+| **Render thread** (`-r5_diag -r5_render_thread=on`, default `off`; `sync` waits at once) | Recording, submitting and `Present` ran on the main thread | A second thread does them for one frame while the main thread prepares the next. Two frames in flight, as before | 0.07 ± 0.06 and 0.02 ± 0.12 (the GPU is the limit) | **2.96 ± 0.54** (13.1 to 10.1 ms, control 0.26 ± 0.36); first start 2.68 ± 0.82 (18.5 to 15.9 ms) | no: the D3D11 driver decides this | can copy `Include/r5_render_thread.h`, later |
 
-- **Input delay**, from reading the input to the return of `Present`: +0.43 ± 0.26 ms in the fight, +0.16 ± 0.08 ms standing. The way from there to the screen is not measured.
+- **Input delay**, from reading the input to the return of `Present`: +0.25 ± 0.49 and +0.43 ± 0.26 ms in the fight, +0.26 ± 0.15 and +0.16 ± 0.08 ms standing. The way from there to the screen is not measured. In a start of its own R4 needs 1.9 ms standing and 5.5 ms in the fight, DX12 without the thread 4.8 to 5.1 and 12 to 16 ms, so most of the gap is there without the thread too.
 - **Checks on the final code:** 2,283 unit tests without a failure; debug layer with `off`, `sync` and `on` without an error or warning; pictures with and without the thread within the control (on `fea33af45`).
 - **Not tested:** full screen, Alt-Tab, minimising, a level change, closing the game while it loads. Walking and Extreme are not measured.
 - **Known limits of `on`:** replay timing rows are written at the hand-over, so they don't prove a frame that fails later; while the ReShade add-on is registered the frames don't overlap.
