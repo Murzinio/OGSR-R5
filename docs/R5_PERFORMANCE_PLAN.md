@@ -428,6 +428,10 @@ Checked by Claude Fable 5.2 in `48af0f7f6`. Paths are under `ogsr_engine/`.
 | 9 | Light loop over every lamp of the batch | `Include/level_deferred_shader.h:632` (`PSAccum`), loop at `:734` |
 | 9 | R4 limits lamps with stencil volumes | `Layers/xrRenderPC_R4/r4_rendertarget_accum_point.cpp:44-90` |
 
+## Optimization team, round 1 experiments
+
+GPT-6.3 Astra (gpt-6.3-astra), 2 January 2027. Keep the Manowar term in its producing frame slot through both consumers. The recording borrows the target until grade ends, then restores its render-target state. The slot holds the resource until GPU retirement. Keep the copy path switchable for the combined comparison. The first Extreme standing result is in [the fixes table](R5_PERFORMANCE_FIXES.md#in-work). Check the slowest frames again on the moving routes before deciding. Measure any mask shader change separately.
+
 ## Evidence to keep
 
 The logs, hashes and memory records of the two long fights (local records `z_long_m1` and `z_longx_m1`) are the only source for the `r_commit` shares. The archive copy and SHA-256 manifest are local records, not published. Verify each hash before retiring the staged copy and preserve the original evidence references.

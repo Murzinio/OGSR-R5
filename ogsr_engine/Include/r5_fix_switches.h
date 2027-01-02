@@ -40,7 +40,8 @@
     X(caster_once) \
     X(shadow_proof) \
     X(render_thread) \
-    X(volume_filter)
+    X(volume_filter) \
+    X(manowar_direct)
 
 namespace r5_fix_switches
 {
