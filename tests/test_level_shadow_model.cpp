@@ -1193,3 +1193,35 @@ VK_TEST(LevelShadowModel, ValidateMeshSkinnedWeightsVulkan) {
     }
 }
 #endif
+
+#if R5T_DX12
+// The drawn indices are scanned once per published mesh and window; a window out of range is refused.
+TEST(LevelShadowModel, DrawnWindowIsRememberedAndABrokenOneRefused) {
+    auto mesh = MakeRigidMesh();
+    const std::shared_ptr<const Mesh> published = mesh;
+    const auto vertices = static_cast<std::uint32_t>(mesh->vb.size());
+    const auto count = static_cast<std::uint32_t>(mesh->ib.size());
+    const std::uint16_t good = mesh->ib[0];
+    mesh->ib[0] = static_cast<std::uint16_t>(vertices);
+    CHECK(!windowBelow(published, 0u, count, vertices, true)); // a refusal is not remembered
+    CHECK(!windowBelow(published, 0u, count, vertices, false));
+    mesh->ib[0] = good;
+    CHECK(windowBelow(published, 0u, count, vertices, true));
+    mesh->ib[0] = static_cast<std::uint16_t>(vertices); // not allowed of a published mesh: shows who scans
+    CHECK(windowBelow(published, 0u, count, vertices, true));
+    CHECK(!windowBelow(published, 0u, count, vertices, false));
+}
+#endif
+
+#if R5T_VULKAN
+// Vulkan scans every time.
+VK_TEST(LevelShadowModel, DrawnWindowIsScannedEveryTimeUnderVulkan) {
+    auto mesh = MakeRigidMesh();
+    const std::shared_ptr<const Mesh> published = mesh;
+    const auto vertices = static_cast<std::uint32_t>(mesh->vb.size());
+    const auto count = static_cast<std::uint32_t>(mesh->ib.size());
+    CHECK(windowBelow(published, 0u, count, vertices, true));
+    mesh->ib[0] = static_cast<std::uint16_t>(vertices);
+    CHECK(!windowBelow(published, 0u, count, vertices, true));
+}
+#endif
