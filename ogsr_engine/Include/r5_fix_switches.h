@@ -37,7 +37,8 @@
     X(resolve_copy) \
     X(wallmark_skin) \
     X(caster_once) \
-    X(shadow_proof)
+    X(shadow_proof) \
+    X(static_early)
 
 namespace r5_fix_switches
 {
