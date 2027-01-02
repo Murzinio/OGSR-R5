@@ -1631,8 +1631,10 @@ HRESULT present(IDXGISwapChain3* swapchain, unsigned syncInterval,
     if (useNative)
     {
         const unsigned long long completed = g.fence->GetCompletedValue();
-        // Live native-only frames use the probe's upload memory and registry, not its test draws.
-        probeDraws = !(useLive && g.nativeOnly) || r5_fix_switches::off(r5_fix_switches::Fix::leftovers);
+        // Live native-only frames use the probe's upload memory and registry, not its test draws. The
+        // switch is that of the frame being recorded.
+        const r5_fix_switches::Mask fixes = useLive ? g.levelLive.pendingFixOff() : r5_fix_switches::current();
+        probeDraws = !(useLive && g.nativeOnly) || (fixes & r5_fix_switches::bit(r5_fix_switches::Fix::leftovers)) != 0;
         presentStep = "g.probe.beginFrame", hr = g.probe.beginFrame(nativeList, nativeSlot, completed, probeDraws);
         if (FAILED(hr))
         {

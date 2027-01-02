@@ -1065,6 +1065,12 @@ private:
 public:
 
     // Returns the recorder to its initial view, target and pipeline state after GPU retirement.
+    // The fixes of the views that the next record() takes. Collection may already be a frame further.
+    r5_fix_switches::Mask pendingFixOff() const noexcept
+    {
+        return pending_.empty() ? r5_fix_switches::current() : pending_.front().fixOff;
+    }
+
     void reset()
     {
         samplerCheck_ = true;
