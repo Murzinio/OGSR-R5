@@ -13,6 +13,7 @@ TEST(FixSwitches, NamesMatchTheList)
 {
     CHECK_EQ(r5_fix_switches::kNames[static_cast<unsigned>(Fix::opaque_ps)], "opaque_ps");
     CHECK_EQ(r5_fix_switches::kNames[static_cast<unsigned>(Fix::ui)], "ui");
+    CHECK_EQ(r5_fix_switches::kNames[static_cast<unsigned>(Fix::volume_filter)], "volume_filter");
 }
 
 TEST(FixSwitches, ListsAreReadWholeOrNotAtAll)
