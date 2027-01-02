@@ -32,7 +32,8 @@
     X(lamp_masks) \
     X(ui) \
     X(gpu_motion) \
-    X(temporal_fetch)
+    X(temporal_fetch) \
+    X(resolve_copy)
 
 namespace r5_fix_switches
 {

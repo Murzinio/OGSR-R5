@@ -1544,6 +1544,8 @@ private:
         bool shaftsManowar = false; // the term is ss_manowar's two images
         SunVolumeTarget sunVolume;
         float gradeCas = 0.f; // set by recordTemporal when the grade owns CAS
+        // The deferred display draw was left out: the temporal pass reads Scene (fix resolve_copy).
+        bool hubFromScene = false;
         Readback prePpReadback;
         bool prePpCaptured = false;
         const char* postPpSkip = nullptr;
@@ -2152,6 +2154,7 @@ private:
         main.uiPresentSuffix = nullptr;
         main.postDofSkip = legacyN7Mode() ? "legacy_n7" : "not_recorded";
         main.postSceneCaptured = false;
+        main.hubFromScene = false;
         main.postFinalIndex = -1;
         main.gradeBloomSkip = "grade_disabled";
         main.gradeLensLayersSkip = "grade_disabled";
@@ -2954,6 +2957,20 @@ private:
         list->ResourceBarrier(1, &barrier);
     }
 
+    // N9 fix resolve_copy. The temporal pass of this frame reads the deferred Scene itself and its copy
+    // then writes every pixel of the colour hub, so the deferred draw of Scene into the hub is not
+    // needed. Only with a history: without one the copy is left out and the hub is what the frame
+    // shows. Not for a frame that dumps its planes.
+    bool temporalReadsScene(const level_view::View& view) const
+    {
+        const level_frame::Record& rec = view.frameRecord;
+        constexpr auto slots = level_targets::kSlotsPerView;
+        return !view.pip && view.deferred && !r5_fix_switches::off(r5_fix_switches::Fix::resolve_copy) &&
+            temporalDisplay_ && displayRoute() && view.directory.empty() &&
+            level_frame::temporalResolveEnabled(rec) && rec.historyValid && rec.historySlot < slots &&
+            history_[0][(rec.historySlot + slots - 1) % slots].contentsValid;
+    }
+
     static bool displayRoute()
     {
         return r5_audit::nativeOnlyRequested() && gradePresentEnabled() && !legacyN7Mode() &&
@@ -3100,6 +3117,10 @@ private:
             histPrev.generation != rec.generation)
             return R5_UNEXPECTED; // temporal_stale_history, at record time
         const bool useHistory = rec.historyValid && histPrev.contentsValid;
+        const bool fromScene = main.hubFromScene;
+        ID3D12Resource* const current = fromScene ? main.light.texture(LightTargets::Plane::Scene) : main.color.Get();
+        if (!current || (fromScene && !useHistory))
+            return R5_UNEXPECTED; // the hub would keep nothing of this frame
         frameRow("LEVELHIST %u %u main use=%u seq=%u contents=%u", mainView->frame, mainView->play,
             useHistory ? 1u : 0u, rec.historyValid ? 1u : 0u, histPrev.contentsValid ? 1u : 0u);
         const bool hasDepthSrv = main.depth != nullptr && main.depthTypeless;
@@ -3127,8 +3148,8 @@ private:
         srv.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
         srv.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
         srv.Texture2D.MipLevels = 1;
-        srv.Format = colorFormat();
-        device->CreateShaderResourceView(main.color.Get(), &srv,
+        srv.Format = fromScene ? DXGI_FORMAT_R16G16B16A16_FLOAT : colorFormat();
+        device->CreateShaderResourceView(current, &srv,
             offset(srvBase, temporalSrvStride_, 0));
         srv.Format = DXGI_FORMAT_R16G16B16A16_FLOAT;
         device->CreateShaderResourceView(histPrev.color.Get(), &srv,
@@ -3186,8 +3207,9 @@ private:
             constants.gradeSaturation = grade.saturation;
             std::copy(grade.color.begin(), grade.color.end(), constants.gradeColor);
         }
-        // The deferred display draw gives the hub alpha 1: the resolve need not read it.
-        constants.opaqueCurrent = fetch && mainView->deferred ? 1u : 0u;
+        // The deferred display draw gives the hub alpha 1: the resolve need not read it. Scene, read
+        // in its place, holds other alpha values.
+        constants.opaqueCurrent = fromScene || (fetch && mainView->deferred) ? 1u : 0u;
         frameRow("LEVELCAS %u %u main intensity=%.3f applied=%u stage=%s", mainView->frame, mainView->play, mainView->cas,
             mainView->cas > 0.f ? 1u : 0u, slot.targets[0].gradeCas > 0.f ? "display" : "linear");
 
@@ -3217,7 +3239,7 @@ private:
         if (!fetch)
             toSrv[toSrvCount++] = transition(histPrev.hudMask.Get(), D3D12_RESOURCE_STATE_RENDER_TARGET,
                 D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
-        toSrv[toSrvCount++] = transition(main.color.Get(), D3D12_RESOURCE_STATE_RENDER_TARGET,
+        toSrv[toSrvCount++] = transition(current, D3D12_RESOURCE_STATE_RENDER_TARGET,
             D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
         toSrv[toSrvCount++] = transition(main.velocity.Get(), D3D12_RESOURCE_STATE_RENDER_TARGET,
             D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
@@ -8134,6 +8156,10 @@ float2 PSMover(VSOutput input) : SV_Target0
         // display map; otherwise the provisional SDR map stays, so
         // every frame is mapped exactly once either way.
         deferred_.setDisplayLinear(gradePresentEnabled());
+        const bool hubFromScene = temporalReadsScene(view);
+        deferred_.setSkipDisplay(hubFromScene);
+        if (!view.pip)
+            slot.targets[0].hubFromScene = hubFromScene;
         // Rain streaks sample the previous main frame's blur_4, as R4 does. A
         // resize recreates a slot's targets, so only a same-sized one is bound.
         const auto stormBlur = postBlur_.output(lastBlurSlot_, BlurImage::blur4);

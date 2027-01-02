@@ -172,6 +172,7 @@ Added by Claude Sonnet 5.6 (claude-sonnet-5-6), 2 January 2027. Two more fix swi
 | Fix switch | What it turns off | Pass that changes |
 |---|---|---|
 | `temporal_fetch` | The resolve reads the nine depths with two gathers and two loads, the history with one bilinear sample, one object id and no alpha of a deferred view's hub; it neither writes nor reads the HUD mask history, which only the linear resolve reads | `post_temporal` |
+| `resolve_copy` | The deferred display draw, which copies the scene into the colour hub, is left out when the temporal resolve has a history and the frame dumps nothing: the resolve reads the scene itself and its copy back writes the whole hub. The hub's alpha stays 1 | `resolve` |
 
 `temporal_fetch` picks the same depth offset as before. The history sample has the value of the four loads where the reprojection lands on a pixel centre (a still camera on a still surface, and motion by whole pixels). Elsewhere the sampler holds the fraction in 1/256 steps, so the sampled position differs by up to 1/512 of a pixel per axis: less than one 8-bit code even over noise. R4 takes one bilinear sample too. A failed optional shader logs `R5REPAIR off=temporal_fetch` and the resolve reads as before.
 

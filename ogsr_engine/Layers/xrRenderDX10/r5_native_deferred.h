@@ -238,6 +238,9 @@ public:
     // (PSDisplayLinear) because the 1I grade pass applies the single
     // display map later; default keeps the provisional SDR map.
     void setDisplayLinear(bool linear) { displayLinear_ = linear; }
+    // N9 fix resolve_copy: the caller reads Scene itself and overwrites the colour hub later, so the
+    // display draw, which only copies Scene there, is left out. Scene stays in RENDER_TARGET.
+    void setSkipDisplay(bool skip) { skipDisplay_ = skip; }
     // Native-only: forward draws and water blend into the encoded Scene, as in R4.
     void setForwardEncoded(bool encoded) { forwardEncoded_ = encoded; }
     // PiP views resolve only inside the published
@@ -1284,26 +1287,30 @@ public:
             // Display reads t4 (scene) only; the just-written Scene
             // leaves RT, everything else is already a readable input.
             stage.next(r5_gpu::Pass::resolve); // the display draw
-            const D3D12_RESOURCE_BARRIER toDisplay = detail::transition(
-                scene, D3D12_RESOURCE_STATE_RENDER_TARGET,
-                D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
-            list->ResourceBarrier(1, &toDisplay);
+            if (!skipDisplay_)
+            {
+                const D3D12_RESOURCE_BARRIER toDisplay = detail::transition(
+                    scene, D3D12_RESOURCE_STATE_RENDER_TARGET,
+                    D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+                list->ResourceBarrier(1, &toDisplay);
 
-            list->SetPipelineState(displayLinear_
-                ? psoDisplayLinear_.Get() : psoDisplay_.Get());
-            list->SetGraphicsRootConstantBufferView(0,
-                upload.constants_->GetGPUVirtualAddress());
-            list->SetGraphicsRootConstantBufferView(3,
-                upload.constants_->GetGPUVirtualAddress() + 512);
-            list->SetGraphicsRootShaderResourceView(1,
-                upload.lights_->GetGPUVirtualAddress());
-            list->SetGraphicsRootShaderResourceView(4,
-                upload.lights_->GetGPUVirtualAddress() + kLightsBytes);
-            list->SetGraphicsRootDescriptorTable(2, targets.displaySrv());
-            list->OMSetRenderTargets(1, &displayRtv, FALSE, nullptr);
-            list->DrawInstanced(3, 1, 0, 0);
+                list->SetPipelineState(displayLinear_
+                    ? psoDisplayLinear_.Get() : psoDisplay_.Get());
+                list->SetGraphicsRootConstantBufferView(0,
+                    upload.constants_->GetGPUVirtualAddress());
+                list->SetGraphicsRootConstantBufferView(3,
+                    upload.constants_->GetGPUVirtualAddress() + 512);
+                list->SetGraphicsRootShaderResourceView(1,
+                    upload.lights_->GetGPUVirtualAddress());
+                list->SetGraphicsRootShaderResourceView(4,
+                    upload.lights_->GetGPUVirtualAddress() + kLightsBytes);
+                list->SetGraphicsRootDescriptorTable(2, targets.displaySrv());
+                list->OMSetRenderTargets(1, &displayRtv, FALSE, nullptr);
+                list->DrawInstanced(3, 1, 0, 0);
+            }
 
-            // Leave: every resource back to RT for the caller.
+            // Leave: every resource back to RT for the caller. Scene, the last, only left it for the
+            // display draw.
             const D3D12_RESOURCE_BARRIER leave[5] = {
                 detail::transition(
                     id, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE,
@@ -1321,7 +1328,7 @@ public:
                     scene, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE,
                     D3D12_RESOURCE_STATE_RENDER_TARGET),
             };
-            list->ResourceBarrier(5, leave);
+            list->ResourceBarrier(skipDisplay_ ? 4 : 5, leave);
             return S_OK;
         }
         catch (...)
@@ -2955,6 +2962,7 @@ private:
     bool stormOmitStreaks_ = false;       // set with it
     bool ready_ = false;
     bool displayLinear_ = false;
+    bool skipDisplay_ = false;
     bool forwardEncoded_ = false;
     bool scissorOverrideActive_ = false;
     D3D12_RECT scissorOverride_{};
