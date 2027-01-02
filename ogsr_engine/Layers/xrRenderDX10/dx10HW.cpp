@@ -734,6 +734,8 @@ void CHW::DestroyDevice()
         if (teardown.checked)
             Msg("R5NATIVE teardown complete=%d refs=%u errors=%u warnings=%u", int(!teardown.failed),
                 teardown.refs, teardown.errors, teardown.warnings);
+        if (r5_diag_gate::frameLog())
+            Msg("R5IDLE %s", r5::deviceIdleReport().c_str());
     }
 
     if (r5_audit::enabled() && !r5_audit::stopped())

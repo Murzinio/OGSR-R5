@@ -15,6 +15,7 @@
 #include <d3d11.h>
 #include <d3d12.h>
 #include <dxgi1_4.h> // IDXGISwapChain3::GetCurrentBackBufferIndex
+#include <string>
 #include <vector>
 
 #include "../../Include/level_dynamic_wallmark.h"
@@ -251,6 +252,9 @@ struct TeardownStatus
 bool gpuMayBeBusy() noexcept;
 // Queries the DX12 device removal result while the bridge still owns the device.
 HRESULT deviceRemovedReason() noexcept;
+// The calls that needed the recorder idle, by reason, and how many came during a present (N9 T0,
+// Include/r5_device_idle.h). One row for the frame log.
+std::string deviceIdleReport();
 #if defined(OGSR_PRIVATE_FAULT)
 // Exposes the private fault tag that has fired, if any, for the caller's exit receipt.
 const char* faultFired() noexcept; // the injected fault's name once it fired

@@ -13,6 +13,7 @@
 #include "../../Include/r5_fix_switches.h"
 #include "../../Include/r5_audit.h"
 #include "../../Include/r5_creations.h"
+#include "../../Include/r5_device_idle.h"
 #include "../../Include/level_ui.h"
 #include "r5_native_ui.h"
 #include "r5_level_draw.h"
@@ -32,6 +33,7 @@
 #include "../xrRenderPC_R4/level_interactive.h"
 #include "r5_preview_label.h"
 #include <algorithm>
+#include <cassert>
 #include <cerrno>
 #include <cstdlib>
 #include <cstring>
@@ -67,6 +69,7 @@ using Microsoft::WRL::ComPtr;
 struct State
 {
     bool idleFailed = false; // the last drain did not reach an idle queue
+    r5_idle::Owner owner; // who may use the device outside present()
     ComPtr<ID3D12Device> device12;
     ComPtr<ID3D12CommandQueue> directQueue;
     ComPtr<ID3D11Device> device11;
@@ -886,13 +889,28 @@ HRESULT createNativeCoreProbe(IDXGIAdapter* adapter, unsigned flags)
     return S_OK;
 }
 
+// N9 T0: every entry that reads or changes the recorder, its resources or the queue from outside
+// present() calls this first. One thread today, so it only counts; a render thread joins here.
+static void deviceIdle(r5_idle::Reason reason) noexcept
+{
+    if (!g.owner.idle(reason))
+        assert(!"r5 device used while a present is running");
+}
+
+std::string deviceIdleReport()
+{
+    return g.owner.report();
+}
+
 unsigned long long nativeRetired()
 {
+    deviceIdle(r5_idle::Reason::counters);
     return g.native.verified();
 }
 
 NativeMemCounters nativeMemCounters()
 {
+    deviceIdle(r5_idle::Reason::counters);
     NativeMemCounters counters{};
     counters.uploads = g.probe.uploads();
     counters.verified = g.probe.verified();
@@ -903,6 +921,7 @@ NativeMemCounters nativeMemCounters()
 
 bool levelBegin()
 {
+    deviceIdle(r5_idle::Reason::level_load);
     if (!g.nativeActive || !g.device12 || !g.directQueue || !g.fence || !g.fenceEvent)
         return false;
     // Fail closed at the counter ceiling instead of wrapping to zero.
@@ -919,6 +938,7 @@ bool levelBegin()
 bool levelBuffer(bool alternate, bool indices, std::uint32_t id,
     const void* src, std::uint32_t bytes, std::uint64_t& verifiedHash)
 {
+    deviceIdle(r5_idle::Reason::level_load);
     if (!g.nativeActive || !g.device12 || !g.directQueue || !g.fence || !g.fenceEvent)
         return false;
     return SUCCEEDED(g.level.buffer(g.device12.Get(), g.directQueue.Get(),
@@ -928,6 +948,7 @@ bool levelBuffer(bool alternate, bool indices, std::uint32_t id,
 
 bool levelEnd()
 {
+    deviceIdle(r5_idle::Reason::level_load);
     if (!g.nativeActive)
         return false;
     if (FAILED(g.level.end()))
@@ -949,6 +970,7 @@ bool levelEnd()
 
 bool textureBegin(uint32_t count, const level_texture::Sampler& sampler)
 {
+    deviceIdle(r5_idle::Reason::level_load);
     if (!g.nativeActive || !g.device12)
         return false;
     return SUCCEEDED(g.levelTextures.begin(
@@ -958,6 +980,7 @@ bool textureBegin(uint32_t count, const level_texture::Sampler& sampler)
 bool textureUpload(const level_texture::Image& image,
     uint64_t& verifiedHash)
 {
+    deviceIdle(r5_idle::Reason::level_load);
     if (!g.nativeActive || !g.device12 || !g.directQueue ||
         !g.fence || !g.fenceEvent)
     {
@@ -970,6 +993,7 @@ bool textureUpload(const level_texture::Image& image,
 
 bool textureEnd()
 {
+    deviceIdle(r5_idle::Reason::level_load);
     if (!g.nativeActive)
         return false;
     return SUCCEEDED(g.levelTextures.end());
@@ -977,6 +1001,7 @@ bool textureEnd()
 
 bool textureSequence(const level_texture::Animation& animation)
 {
+    deviceIdle(r5_idle::Reason::level_load);
     return g.nativeActive && SUCCEEDED(g.levelTextures.sequence(animation));
 }
 
@@ -1000,6 +1025,7 @@ void textureTime(uint32_t timeMs)
 
 bool releaseLiveCaches()
 {
+    deviceIdle(r5_idle::Reason::quickload);
     if (!g.nativeActive || !g.directQueue || !g.fence || !g.fenceEvent)
         return false;
 
@@ -1021,6 +1047,7 @@ bool releaseLiveCaches()
 
 bool finishTimers()
 {
+    deviceIdle(r5_idle::Reason::timers);
     if (!g.timers.ready() || !g.directQueue || !g.fence || !g.fenceEvent)
         return false;
     const unsigned long long value = g.fenceNext;
@@ -1036,6 +1063,7 @@ bool finishTimers()
 
 bool levelUnload()
 {
+    deviceIdle(r5_idle::Reason::level_unload);
     if (!g.nativeActive || !g.directQueue || !g.fence || !g.fenceEvent)
         return false;
 
@@ -1077,6 +1105,7 @@ bool levelUnload()
 
 LevelLife levelLife()
 {
+    deviceIdle(r5_idle::Reason::counters);
     LevelLife life{};
     life.gen = g.lifeGen;
     life.buffers = g.level.bufferCount();
@@ -1095,6 +1124,7 @@ LevelLife levelLife()
 
 bool enqueueLevelView(const level_view::View& view, const LevelDrawOptions& options)
 {
+    deviceIdle(r5_idle::Reason::diagnostic_view);
     if (!g.nativeActive || !g.device12 || !g.directQueue || !g.fence)
         return false;
     return SUCCEEDED(g.levelDraw.enqueue(view, options));
@@ -1178,6 +1208,7 @@ std::uint64_t textureSerial() { return g.levelTextures.serial(); }
 
 NativePipeCounters nativePipeCounters()
 {
+    deviceIdle(r5_idle::Reason::counters);
     NativePipeCounters counters{};
     counters.draws = g.draw.draws();
     counters.verified = g.draw.verified();
@@ -1193,6 +1224,7 @@ native::Resources* nativeRegistry()
 
 void setLevelLiveNoImport(bool disabled)
 {
+    deviceIdle(r5_idle::Reason::diagnostic_view);
     if (g.device12)
         g.levelPath.disabled = disabled;
 }
@@ -1200,6 +1232,7 @@ void setLevelLiveNoImport(bool disabled)
 HRESULT prepareLevelPipelines(DXGI_FORMAT outputFormat, unsigned& created)
 try
 {
+    deviceIdle(r5_idle::Reason::pipelines);
     created = 0;
     // Without the lookup this would compile 20 shaders here; that run keeps 3e's behaviour.
     if (!g.device12 || !g.nativeOnly || r5_shader::builtIn().count() == 0)
@@ -1230,6 +1263,7 @@ unsigned preparedGeneration()
 HRESULT prepareReticleShader(const char* name, const void* code, std::size_t bytes)
 try
 {
+    deviceIdle(r5_idle::Reason::sight_shader);
     return g.prepared ? g.prepared->prepareReticleShader(g.device12.Get(), name, code, bytes) : S_FALSE;
 }
 catch (const std::exception&)
@@ -1239,6 +1273,7 @@ catch (const std::exception&)
 
 LevelPathCounters levelPathCounters()
 {
+    deviceIdle(r5_idle::Reason::counters);
     return g.levelPath;
 }
 
@@ -1249,6 +1284,7 @@ DXGI_FORMAT lastLiveOutputFormat()
 
 HRESULT surface(unsigned width, unsigned height, ID3D11Texture2D** outTexture)
 {
+    deviceIdle(r5_idle::Reason::surface);
     if (!outTexture)
         return E_POINTER;
     *outTexture = nullptr;
@@ -1356,6 +1392,7 @@ bool waitingForFirstPresent() noexcept { return g.device12 && g.nativeOnly && !g
 
 void noteDeviceReset() noexcept
 {
+    deviceIdle(r5_idle::Reason::device_reset);
     g.worldSinceReset = false;
     g.levelLive.noteDeviceReset();
 }
@@ -1364,6 +1401,7 @@ HRESULT captureLastPresent(std::vector<unsigned char>& pixels, unsigned& width,
     unsigned& height, DXGI_FORMAT& format)
 try
 {
+    deviceIdle(r5_idle::Reason::capture);
     if (!g.device12 || !g.nativeOnly || !g.lastPresent || !g.lastPresentValid)
         return E_UNEXPECTED;
     const D3D12_RESOURCE_DESC desc = g.lastPresent->GetDesc();
@@ -2172,6 +2210,7 @@ FrameResult present(IDXGISwapChain3* swapchain, FramePacket&& handedOver)
 {
     FramePacket packet = std::move(handedOver);
     FrameResult result;
+    const r5_idle::Owner::Present running(g.owner);
     result.frame = packet.frame;
     {
         // Whatever reads a fix switch below answers for the frame being presented.
@@ -2229,6 +2268,7 @@ bool faultPublicExit() noexcept
 
 HRESULT drain()
 {
+    deviceIdle(r5_idle::Reason::drain);
     if (!g.device12)
         return S_FALSE; // never created: nothing to do
 
@@ -2337,6 +2377,7 @@ HRESULT debugStatus(UINT& errors, UINT& warnings, UINT64& discarded,
     void (*report)(UINT, UINT, const char*), bool failOnErrors, bool failOnWarnings)
 try
 {
+    deviceIdle(r5_idle::Reason::counters);
     errors = warnings = 0;
     discarded = 0;
     if (!g.debug) return S_FALSE;
@@ -2435,6 +2476,7 @@ static void checkTeardown(TeardownStatus& out, void (*report)(UINT, UINT, const 
 
 void destroy(TeardownStatus* out, void (*report)(UINT, UINT, const char*))
 {
+    deviceIdle(r5_idle::Reason::shutdown);
     if (out)
     {
         const auto onIdle = out->onIdle;
