@@ -57,11 +57,13 @@
 // alpha images passing validateImage with a finite threshold in [0,1], and
 // an exactly zero threshold when no alpha image is present.
 
+#include <array>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
 #include <memory>
+#include <utility>
 #include <vector>
 
 #include "level_model_surface.h"
@@ -92,6 +94,81 @@ struct Mesh {
     std::uint64_t hash = 0;
 };
 
+// The bone palette of one draw: its own bones, until share() is asked for a record that is kept for the other faces
+// and cascades (level_caster_once.h). From then on copies hold the same block, and a check of the bones is needed
+// once per block (ProvenPalettes). Writing detaches a shared block first.
+class Palette {
+public:
+    Palette& operator=(std::vector<level_skin::Bone> bones) {
+        own_ = std::move(bones);
+        shared_.reset();
+        return *this;
+    }
+    // Moves the bones into a block that later copies hold together.
+    void share() {
+        if (!shared_ && !own_.empty())
+            shared_ = std::make_shared<const std::vector<level_skin::Bone>>(std::move(own_));
+    }
+    const std::vector<level_skin::Bone>& vector() const noexcept { return shared_ ? *shared_ : own_; }
+    std::size_t size() const noexcept { return vector().size(); }
+    bool empty() const noexcept { return vector().empty(); }
+    const level_skin::Bone* data() const noexcept { return vector().data(); }
+    const level_skin::Bone* begin() const noexcept { return data(); }
+    const level_skin::Bone* end() const noexcept { return data() + size(); }
+    const level_skin::Bone& operator[](std::size_t i) const noexcept { return data()[i]; }
+    const level_skin::Bone& front() const noexcept { return *data(); }
+    // Where the bones are, null when there are none: the same for the copies of a shared palette.
+    const void* block() const noexcept { return empty() ? nullptr : data(); }
+    // This copy's own bones, to write.
+    std::vector<level_skin::Bone>& own() {
+        if (shared_) {
+            own_ = *shared_;
+            shared_.reset();
+        }
+        return own_;
+    }
+    void push_back(const level_skin::Bone& bone) { own().push_back(bone); }
+    void resize(std::size_t count) { own().resize(count); }
+    void clear() noexcept {
+        own_.clear();
+        shared_.reset();
+    }
+
+private:
+    std::vector<level_skin::Bone> own_;
+    std::shared_ptr<const std::vector<level_skin::Bone>> shared_;
+};
+
+// The palette blocks one walk over a stream has already found finite. A stream that holds the walk's draws
+// keeps every block alive, so an address stands for one block. Full: a block is just checked again.
+class ProvenPalettes {
+public:
+    bool has(const void* block) const noexcept {
+        for (std::size_t i = 0, at = slot(block); i < kProbes; ++i, at = (at + 1) % kSlots) {
+            if (slots_[at] == block)
+                return true;
+            if (!slots_[at])
+                return false;
+        }
+        return false;
+    }
+    void add(const void* block) noexcept {
+        for (std::size_t i = 0, at = slot(block); i < kProbes; ++i, at = (at + 1) % kSlots) {
+            if (!slots_[at] || slots_[at] == block) {
+                slots_[at] = block;
+                return;
+            }
+        }
+    }
+
+private:
+    static constexpr std::size_t kSlots = 2048, kProbes = 16;
+    static std::size_t slot(const void* block) noexcept {
+        return static_cast<std::size_t>(reinterpret_cast<std::uintptr_t>(block) >> 4) % kSlots;
+    }
+    std::array<const void*, kSlots> slots_{};
+};
+
 // One submitted dynamic shadow draw with its geometry, windows and palettes.
 struct Draw {
     std::uint32_t ordinal = 0;
@@ -107,7 +184,7 @@ struct Draw {
     float world[16]{};
     float wvp[16]{};
     std::shared_ptr<const Mesh> mesh{};
-    std::vector<level_skin::Bone> palette{};
+    Palette palette{};
     std::shared_ptr<const level_model_surface::Image> alpha{};
     float alphaRef = 0.f;
 };
@@ -316,7 +393,8 @@ inline bool windowBelow(const std::shared_ptr<const Mesh>& mesh, std::uint32_t f
 }
 
 // Fail-closed per-draw check against the cascade transform and the checked mesh.
-inline bool validateDraw(const Draw& d, const float transform[16], bool inspect) {
+// proven: palette blocks this walk has found finite already are not read again.
+inline bool validateDraw(const Draw& d, const float transform[16], bool inspect, ProvenPalettes* proven = nullptr) {
     if (!d.mesh || transform == nullptr)
         return false;
     // The WVP bound below is vacuous on a non-finite transform (Inf <= Inf
@@ -407,11 +485,15 @@ inline bool validateDraw(const Draw& d, const float transform[16], bool inspect)
             return false;
         if (static_cast<std::uint64_t>(maxJoint) >= bones)
             return false;
-        for (const level_skin::Bone& b : d.palette) {
-            for (std::uint32_t r = 0; r < 12u; ++r) {
-                if (!std::isfinite(b.rows[r]))
-                    return false;
+        if (!proven || !proven->has(d.palette.block())) {
+            for (const level_skin::Bone& b : d.palette) {
+                for (std::uint32_t r = 0; r < 12u; ++r) {
+                    if (!std::isfinite(b.rows[r]))
+                        return false;
+                }
             }
+            if (proven)
+                proven->add(d.palette.block());
         }
         if (std::memcmp(d.world, d.objectWorld, sizeof(d.world)) != 0)
             return false;

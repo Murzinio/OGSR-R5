@@ -770,7 +770,7 @@ TEST(LevelShadowModel, ValidateDrawRejectsPalette) {
     bad.palette.resize(129);
     CHECK(!BothPaths(bad, transform));
     bad = good;
-    bad.palette[0].rows[4] = kNaN;
+    bad.palette.own()[0].rows[4] = kNaN;
     CHECK(!BothPaths(bad, transform));
     bad = good;
     bad.world[12] += 1.f;
@@ -786,6 +786,35 @@ TEST(LevelShadowModel, ValidateDrawRejectsPalette) {
         d2.palette.push_back(extra);
         CHECK(BothPaths(d2, transform));
     }
+}
+
+// A bone block that several draws share is read for finite values once per walk.
+TEST(LevelShadowModel, ValidateDrawSharedPalette) {
+    float transform[16];
+    Nonsymmetric(transform);
+    const float q = Quant(0.3f);
+    const float w[4] = {1.f - q, q, 0.f, 0.f};
+    const std::uint16_t j[4] = {0, 0, 0, 0};
+    auto skinned = MakeSkinnedMesh(2, w, j);
+    Draw first = MakeSkinnedDraw(skinned, transform, 0, nullptr, 0.f);
+    first.palette.share();
+    const Draw second = first;
+    CHECK(first.palette.block() == second.palette.block());
+    // Another block with a bad value fails, whatever was proven before it.
+    Draw bad = first;
+    bad.palette.own()[0].rows[4] = kNaN;
+    CHECK(bad.palette.block() != first.palette.block());
+    level_shadow_model::ProvenPalettes proven;
+    CHECK(validateDraw(first, transform, false, &proven));
+    CHECK(proven.has(first.palette.block()));
+    CHECK(!validateDraw(bad, transform, false, &proven));
+    CHECK(!proven.has(bad.palette.block()));
+    CHECK(!validateDraw(bad, transform, false, &proven));
+    // The proven block is not read again: a value written past the type's back goes unseen with the set and
+    // not without it.
+    const_cast<level_skin::Bone*>(second.palette.data())[0].rows[4] = kNaN;
+    CHECK(validateDraw(second, transform, false, &proven));
+    CHECK(!validateDraw(second, transform, false));
 }
 
 // Alpha rules are enforced.

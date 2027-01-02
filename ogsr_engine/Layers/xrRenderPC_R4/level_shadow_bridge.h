@@ -90,6 +90,7 @@
 #include <vector>
 
 #include "../../Include/level_receiver.h" // N7 M4 C level receiver stream
+#include "../../Include/r5_timing.h"
 #include "../../Include/level_shadow_pairs.h"
 #include "../../Include/level_shadow.h"
 #include "../../Include/level_shadow_layout.h" // N7 M2 D pending-singleton layout proof
@@ -655,6 +656,9 @@ inline bool collectShadowGraph(R_dsgraph_structure& graph, uint32_t contextId, c
     // models.size() == dynamic, so the count is derived from the
     // accepted draws, never counted separately.
     const R_dsgraph::mapMatrix_T& dynGroups = graph.mapMatrixPasses[0][0];
+    // The rain map records its own casters: a refusal there only drops the map.
+    level_caster_once::Cache* const casters = soft ? nullptr : level_shadow_model_bridge::casterCache(dev, pip);
+    uint32_t made = 0, again = 0; // frame CSV: records built and records taken from an earlier map
     // Diagnostic: group order follows shader object addresses (pass_ptr_less).
     static const bool passOrderToken = r5_diag_gate::has("-r5_pass_order_trace");
     std::string passOrder;
@@ -679,8 +683,13 @@ inline bool collectShadowGraph(R_dsgraph_structure& graph, uint32_t contextId, c
             const float lod = calcLOD(item.ssa);
             const uint32_t object = detail::shadowObjectId(item.pObject);
             const char* modelReason = nullptr;
-            if (!level_shadow_model_bridge::consider(kv.first, item, lod, object,
-                    transform, dev, play, pip, kc, ordinal, &modelReason))
+            const size_t before = kc.models.size();
+            bool reused = false;
+            const bool taken = level_shadow_model_bridge::consider(kv.first, item, lod, object,
+                transform, dev, play, pip, kc, ordinal, &modelReason, casters, &reused);
+            if (kc.models.size() != before)
+                ++(reused ? again : made);
+            if (!taken)
             {
                 if (!soft && level_recover::dropDraw(local ? "local_caster" : "shadow_caster", modelReason))
                     continue;
@@ -690,6 +699,17 @@ inline bool collectShadowGraph(R_dsgraph_structure& graph, uint32_t contextId, c
         }
     }
     kc.dynamic = static_cast<uint32_t>(kc.models.size());
+    if (!soft)
+    {
+        r5_timing::csvCount(pip ? 1u : 0u, r5_csv::Count::caster_made, made);
+        r5_timing::csvCount(pip ? 1u : 0u, r5_csv::Count::caster_reused, again);
+        const int mode = level_caster_once::compare;
+        level_caster_once::Tally& tally = level_caster_once::tally(mode);
+        if (mode != 0 && tally.due(dev))
+            Msg("R5CASTERCMP frame=%u mode=%d checked=%llu differences=%llu last=%s", dev, mode,
+                static_cast<unsigned long long>(tally.checked), static_cast<unsigned long long>(tally.differences),
+                tally.last);
+    }
     if (!passOrder.empty())
     {
         static std::mutex mutex;

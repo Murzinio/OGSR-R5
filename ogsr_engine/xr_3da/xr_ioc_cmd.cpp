@@ -13,6 +13,7 @@
 #include "../Include/renderer_setting.h"
 #include "../Include/r5_diag_gate.h"
 #include "../Include/r5_fix_switches.h"
+#include "../Include/level_caster_once.h"
 #include "../Include/level_lamp_mask.h"
 #include "../Include/level_temporal_direct.h"
 #include "IInputReceiver.h"
@@ -550,6 +551,17 @@ public:
     }
 };
 
+// N9: r5_caster_compare 1 checks every shadow caster record that caster_once reuses against a new one
+// (Include/level_caster_once.h); 2 alters the copy first, to prove that the check sees it.
+class CCC_R5CasterCompare : public CCC_Integer
+{
+public:
+    CCC_R5CasterCompare(LPCSTR N) : CCC_Integer(N, &level_caster_once::compare, 0, 2)
+    {
+        bCanSave = FALSE; // a diagnostic's setting, not the player's
+    }
+};
+
 void CCC_Register()
 {
     if (r5_diag_gate::process().unlocked)
@@ -557,6 +569,9 @@ void CCC_Register()
         CMD1(CCC_R5FixOff, "r5_fix_off");
         CMD1(CCC_R5ZeroLamps, "r5_zero_lamps");
         CMD1(CCC_R5TemporalDirect, "r5_temporal_direct");
+        CMD1(CCC_R5CasterCompare, "r5_caster_compare");
+        if (r5_diag_gate::has("-r5_caster_compare"))
+            level_caster_once::compare = 1;
         if (r5_diag_gate::has("-r5_temporal_direct"))
             level_temporal_direct::requested = 1;
         if (r5_diag_gate::has("-r5_zero_lamps"))
