@@ -21,6 +21,10 @@ private:
     u32 m_xform_frame{};
 
 public:
+    // The lamp behind this entry of the light package: a face of a point lamp gives its parent.
+    // R5's frame CSV counts lamps with it (docs/dx12/GPU_TIMERS.md).
+    const light* sourceLamp() const { return flags.type == IRender_Light::OMNIPART && omniparent ? omniparent : this; }
+
     struct
     {
         u32 type : 4;

@@ -3,6 +3,7 @@
 // Collection backend boundary: gpt-6.2-sol.
 #include "../../Include/level_backend.h"
 #include "../../Include/r5_diag_gate.h"
+#include "../../Include/r5_timing.h"
 #include "../../../tools/vulkan_research/proof.h"
 #include "../../xrGame/ImmersionReplay.h"
 #include "r4.h"
@@ -20,6 +21,7 @@
 #include "r5_timeline.h"
 #include <shellapi.h>
 #include "level_collect_load.h"
+#include "../xrRenderDX10/r5_level_upload.h"
 #include "../xrRender/fbasicvisual.h"
 #include "../../xr_3da/CustomHUD.h"
 #include "../../xr_3da/igame_persistent.h"
@@ -231,6 +233,12 @@ void CRender::destroy()
     lstUpdateSector.clear();
 
     HWOCC.occq_destroy();
+    // The frame CSV (-r5_gpu_timers): WM_QUIT skips level_Unload(), so its rows are written here.
+    if (r5_timing::csvOn())
+    {
+        r5::finishTimers();
+        r5_timing::csvLevelClosed();
+    }
     // The live bridge's static caches hold shared-memory pins. Drop them while
     // xrCore is alive: WM_QUIT skips level_Unload().
     release_live_caches();

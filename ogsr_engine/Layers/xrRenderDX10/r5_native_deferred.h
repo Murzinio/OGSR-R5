@@ -119,6 +119,7 @@
 #include "../../Include/level_transparent.h"
 #include "../../Include/level_view.h"
 #include "r5_native_cones.h"
+#include "r5_native_timers.h"
 #include "r5_native_distortion.h"
 #include "r5_native_emissive.h"
 #include "r5_native_emissive_target.h"
@@ -668,6 +669,7 @@ public:
                     ? scissorOverride_
                     : D3D12_RECT{ 0, 0, static_cast<LONG>(width),
                         static_cast<LONG>(height) };
+                const PassScope pass(list, r5_gpu::Pass::wet);
                 const HRESULT wetHr = wet_.apply(device, list, position,
                     targets.rtv(LightTargets::Plane::Position), albedo,
                     targets.rtv(LightTargets::Plane::Albedo), whole, inside,
@@ -682,6 +684,9 @@ public:
             // and stays readable through Resolve; everything returns to RT
             // in the leave barriers below. The local depth array joins
             // only around PSAccum, exactly like the camera depth.
+            // Pass times of the record, in its order; the cones, the sun volume and the emissive
+            // draws take their part out of the lights.
+            PassScope stage(list, r5_gpu::Pass::lights, 0);
             D3D12_RESOURCE_BARRIER enter[8]{};
             enter[0] = detail::transition(
                 id, D3D12_RESOURCE_STATE_RENDER_TARGET,
@@ -760,6 +765,7 @@ public:
             {
                 if (arena == nullptr)
                     return E_INVALIDARG;
+                const PassScope pass(list, r5_gpu::Pass::cones);
                 const HRESULT coneHr = conePass_.record(device, list, *arena, *cones_, *localStream,
                     stream.lights, batches.first(batch), batches.end[batch], targets.srv(2),
                     targets.srv(LightTargets::kLocalDepthSrv));
@@ -776,6 +782,7 @@ public:
             {
                 if (batchDraw == nullptr)
                     return E_INVALIDARG;
+                stage.batch(k);
                 const D3D12_RESOURCE_BARRIER toWrite = detail::transition(localDepth,
                     D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_STATE_DEPTH_WRITE);
                 list->ResourceBarrier(1, &toWrite);
@@ -810,11 +817,13 @@ public:
                 }
             }
 
+            stage.batch(r5_gpu::kNoBatch); // what follows is `lights` of no batch
             // R4 accum_direct_volumetric: the far cascade is still readable here.
             if (sunPass_ != nullptr && sunTarget_ != nullptr && sunInputs_ != nullptr && shadow != nullptr)
             {
                 if (arena == nullptr)
                     return E_INVALIDARG;
+                const PassScope pass(list, r5_gpu::Pass::sun_volumetric);
                 const HRESULT sunHr = sunPass_->record(device, list, *arena, *sunTarget_, *sunInputs_, receiver,
                     stream.projection, targets.srv(2), targets.srv(LightTargets::kShadowSrvStart + 2));
                 if (FAILED(sunHr))
@@ -867,6 +876,7 @@ public:
                 {
                     return E_INVALIDARG;
                 }
+                const PassScope pass(list, r5_gpu::Pass::emissive);
                 const bool emissiveSampled =
                     !forwardView->directory.empty();
                 if (emissiveSampled)
@@ -904,6 +914,7 @@ public:
 
             // Resolve inputs join SRV (Albedo is already readable from
             // the Accum enter barriers); Accum leaves RT after its write.
+            stage.next(r5_gpu::Pass::resolve);
             const D3D12_RESOURCE_BARRIER toResolve = detail::transition(
                 accum, D3D12_RESOURCE_STATE_RENDER_TARGET,
                 D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
@@ -977,6 +988,7 @@ public:
             }
             else if (ssr_ != nullptr && ssr_->active)
             {
+                const PassScope pass(list, r5_gpu::Pass::ssr);
                 const HRESULT ssrHr = ssrPass_.record(device, list, *arena, scene, sceneRtv, position, albedo,
                     puddleSky_[0], puddleSky_[1], viewport, scissor, *ssr_, stream.view, stream.projection,
                     ssrPip_);
@@ -1000,6 +1012,7 @@ public:
             // Priority-1 static forward and water write R4's encoded values
             // and blend in that domain. The scope covers them, the particles
             // and the sorted glass, and ends before distortion.
+            stage.next(r5_gpu::Pass::forward);
             std::optional<ParticlePass::GammaScope> forwardGamma;
             if (forwardPass != nullptr)
             {
@@ -1072,6 +1085,7 @@ public:
             // the shared ModelCache, the emissive ShadowModels and the
             // shared TransparentCache with the same environment0 as the
             // Resolve above; inactive views keep nulls and skip.
+            stage.next(r5_gpu::Pass::particles);
             if (transparentPass != nullptr)
             {
                 if (transparentStream == nullptr ||
@@ -1119,6 +1133,7 @@ public:
             {
                 if (arena == nullptr || particlePass == nullptr || particleTarget == nullptr)
                     return E_INVALIDARG;
+                const PassScope pass(list, r5_gpu::Pass::volumetric_combine);
                 if (!forwardGamma.has_value())
                 {
                     forwardGamma.emplace();
@@ -1131,6 +1146,7 @@ public:
                 if (FAILED(volumeHr))
                     return volumeHr;
             }
+            stage.next(r5_gpu::Pass::forward);
             forwardGamma.reset(); // decode
             if (forwardPass != nullptr || particlePass != nullptr)
             {
@@ -1152,6 +1168,7 @@ public:
                 if (FAILED(captureHr))
                     return captureHr;
             }
+            stage.next(r5_gpu::Pass::distortion);
             // Transparent glass (family 6) enters this cleared mask
             // merged by ordinal with particlePass->recordDistortion()
             // below, before capture/combine and BloomInput; the pass
@@ -1220,6 +1237,7 @@ public:
 
             // Display reads t4 (scene) only; the just-written Scene
             // leaves RT, everything else is already a readable input.
+            stage.next(r5_gpu::Pass::resolve); // the display draw
             const D3D12_RESOURCE_BARRIER toDisplay = detail::transition(
                 scene, D3D12_RESOURCE_STATE_RENDER_TARGET,
                 D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);

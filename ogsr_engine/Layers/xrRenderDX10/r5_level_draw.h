@@ -66,5 +66,7 @@ struct LevelLivePresent
 // Consumes the receipt of the latest successful live Present. Returns false
 // when the preceding present used the legacy compose/import path.
 bool takeLivePresent(LevelLivePresent& out);
+// QueryPerformanceCounter value taken when the last Present returned; 0 when none. Reading clears it.
+long long takePresentTicks() noexcept;
 
 } // namespace r5

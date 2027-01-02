@@ -1,8 +1,15 @@
 #pragma once
 // Records first-use work and reports gaps over 0.1 seconds between presents.
+// With -r5_gpu_timers it also keeps one CSV row per frame (docs/dx12/GPU_TIMERS.md).
 // It measures only; no caller's behaviour depends on it.
 
+#include "r5_frame_csv.h"
+
 #include <optional>
+
+#ifdef TRACY_ENABLE
+#include <tracy/TracyC.h>
+#endif
 
 namespace r5_timing
 {
@@ -30,6 +37,8 @@ enum class Kind
 };
 
 // Inclusive time of one scope. Scopes of 5 ms or more are logged on their own line.
+// In the Tracy build, with native R5 DX12 selected, a connected profiler also gets each span as a CPU
+// zone of the same name, so spans of one thread have to end in the reverse order of their start.
 class Span
 {
 public:
@@ -46,6 +55,9 @@ private:
     long long start_;
     Kind kind_;
     bool open_;
+#ifdef TRACY_ENABLE
+    TracyCZoneCtx zone_{};
+#endif
 };
 
 // Consecutive phases of one function: next() ends the running one and starts the named one.
@@ -79,4 +91,56 @@ State state() noexcept;
 void countShader(bool found) noexcept;
 // One engine log line, written as it is.
 void log(const char* text) noexcept;
+// QueryPerformanceCounter ms from a ticks() value to now.
+double elapsedMs(long long start) noexcept;
+
+// -r5_gpu_timers (with -r5_diag): the frame CSV. Off, the calls below do nothing.
+bool csvOn() noexcept;
+// Adds to a count or a CPU part of the running frame. view: 0 main, 1 scope.
+void csvCount(unsigned view, r5_csv::Count item, unsigned long long value) noexcept;
+void csvCpu(unsigned view, r5_csv::Cpu part, double ms) noexcept;
+// After a present. kept: a level is loaded and the present succeeded; otherwise the frame's values
+// are dropped. timeGlobal: the engine clock of the frame in ms. presented: ticks() taken right after
+// Present returned, which stamps the row; 0 takes the time of this call.
+void csvPresent(unsigned deviceFrame, bool kept, unsigned timeGlobal, long long presented) noexcept;
+// The Tracy build turns spans into CPU zones only while native R5 DX12 is selected, so R4's and
+// Vulkan's captures stay as they were.
+void setCpuZones(bool on) noexcept;
+// GPU values of an earlier frame.
+void csvGpu(const r5_gpu::Result& result) noexcept;
+// After a level is unloaded and the GPU is idle: writes the rows to $logs$ and forgets them.
+void csvLevelClosed() noexcept;
+
+// One part of a frame, timed only with the CSV: a Phase span of its name, added to its column.
+class Part
+{
+public:
+    Part(r5_csv::Cpu part, unsigned view) noexcept : part_(part), view_(view)
+    {
+        if (csvOn())
+            span_.emplace(r5_csv::name(part), nullptr, Kind::Phase);
+    }
+    ~Part() { stop(); }
+    Part(const Part&) = delete;
+    Part& operator=(const Part&) = delete;
+    // Starts timing again after stop(); the pieces add up in the column.
+    void resume() noexcept
+    {
+        if (!span_ && csvOn())
+            span_.emplace(r5_csv::name(part_), nullptr, Kind::Phase);
+    }
+    // Ends the part before the scope does.
+    void stop() noexcept
+    {
+        if (!span_)
+            return;
+        csvCpu(view_, part_, span_->stop());
+        span_.reset();
+    }
+
+private:
+    std::optional<Span> span_;
+    r5_csv::Cpu part_;
+    unsigned view_;
+};
 } // namespace r5_timing

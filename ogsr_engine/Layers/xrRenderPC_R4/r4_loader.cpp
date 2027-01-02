@@ -3,6 +3,7 @@
 // Collection backend boundary: gpt-6.2-sol.
 #include "../../Include/level_backend.h"
 #include "../../Include/r5_diag_gate.h"
+#include "../../Include/r5_timing.h"
 
 // N6.1 rigid stream attach and level lifetime hooks by Claude Sonnet 5.5 (Anthropic, claude-sonnet-5-5), 14 December 2026.
 // N6.2 skin stream attach by Claude Sonnet 5.5 (Anthropic, claude-sonnet-5-5), 14 December 2026.
@@ -617,6 +618,7 @@ void CRender::level_Unload()
     Msg("~ LevelResources unload completed!");
     Msg("~ LevelResources - base: %d, %d K", c_base, m_base / 1024);
     Msg("~ LevelResources - lmap: %d, %d K", c_lmaps, m_lmaps / 1024);
+    r5_timing::csvLevelClosed(); // the level's frame rows; the GPU has finished them
 
     b_loaded = FALSE;
 }

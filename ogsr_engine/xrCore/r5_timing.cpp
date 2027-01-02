@@ -2,10 +2,12 @@
 #include "stdafx.h"
 
 #include "../Include/r5_timing.h"
+#include "../Include/r5_diag_gate.h"
 
 #include <psapi.h>
 
 #include <atomic>
+#include <memory>
 #include <mutex>
 
 namespace r5_timing
@@ -36,6 +38,7 @@ long long firstPlay = 0;
 std::atomic<unsigned> currentFrame{0};
 std::atomic<unsigned> mainThread{0};
 std::atomic<int> playState{0};
+[[maybe_unused]] std::atomic<bool> cpuZones{false};
 std::atomic<unsigned> shaderHits{0};
 std::atomic<unsigned> shaderMisses{0};
 std::atomic<unsigned> shaderMissesInPlay{0};
@@ -52,6 +55,22 @@ struct Counters
     unsigned long faults;
 };
 Counters lastCounters{};
+
+// The CSV rows have their own lock: it is never held while a line is logged.
+// The table is made at the first use, so a run without the switch reserves nothing.
+std::mutex csvLock;
+std::unique_ptr<r5_csv::Table> csv;
+bool csvAnnounced = false;
+bool csvFullLogged = false;
+unsigned csvFiles = 0;
+
+// Call with csvLock held.
+r5_csv::Table& csvTable()
+{
+    if (!csv)
+        csv = std::make_unique<r5_csv::Table>();
+    return *csv;
+}
 
 // Combines the two halves of a Windows time count in 100 ns units.
 unsigned long long value(const FILETIME& time) noexcept
@@ -142,9 +161,87 @@ void log(const char* text) noexcept { Msg("%s", text); }
 
 void loadingScreenStopped(unsigned deviceFrame) noexcept { Msg("R5FRAME loading_screen=0 present=%u", deviceFrame); }
 
+void setCpuZones(bool on) noexcept { cpuZones.store(on, std::memory_order_relaxed); }
+
 void setVideoMemory(VideoMemory read) noexcept { videoMemory.store(read, std::memory_order_relaxed); }
 
 long long ticks() noexcept { return now(); }
+
+double elapsedMs(long long start) noexcept { return msSince(start, now()); }
+
+bool csvOn() noexcept
+{
+    static const bool on = r5_diag_gate::has(r5_diag_gate::kGpuTimers);
+    return on;
+}
+
+void csvCount(unsigned view, r5_csv::Count item, unsigned long long value) noexcept
+{
+    if (!csvOn())
+        return;
+    std::scoped_lock guard(csvLock);
+    csvTable().count(currentFrame.load(std::memory_order_relaxed), view, item, value);
+}
+
+void csvCpu(unsigned view, r5_csv::Cpu part, double ms) noexcept
+{
+    if (!csvOn())
+        return;
+    std::scoped_lock guard(csvLock);
+    csvTable().cpu(currentFrame.load(std::memory_order_relaxed), view, part, ms);
+}
+
+void csvGpu(const r5_gpu::Result& result) noexcept
+{
+    if (!csvOn())
+        return;
+    std::scoped_lock guard(csvLock);
+    csvTable().gpu(result);
+}
+
+void csvLevelClosed() noexcept
+{
+    if (!csvOn())
+        return;
+    SYSTEMTIME local;
+    GetLocalTime(&local);
+    string_path name, path;
+    sprintf_s(name, "r5_frames_%04u%02u%02u_%02u%02u%02u_%lu_%u.csv", local.wYear, local.wMonth, local.wDay, local.wHour,
+        local.wMinute, local.wSecond, GetCurrentProcessId(), ++csvFiles);
+    FS.update_path(path, "$logs$", name);
+    std::size_t rows = 0, dropped = 0, unmatched = 0;
+    DWORD error = ERROR_SUCCESS;
+    {
+        std::scoped_lock guard(csvLock);
+        if (!csv || !csv->size())
+            return;
+        rows = csv->size();
+        dropped = csv->dropped();
+        unmatched = csv->unmatched();
+        // CREATE_NEW: an earlier file is never overwritten.
+        const HANDLE file =
+            CreateFileA(path, GENERIC_WRITE, FILE_SHARE_READ, nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
+        if (file == INVALID_HANDLE_VALUE)
+            error = GetLastError();
+        else
+        {
+            csv->write([&](std::string_view text) {
+                DWORD written = 0;
+                if (error == ERROR_SUCCESS &&
+                    (!WriteFile(file, text.data(), static_cast<DWORD>(text.size()), &written, nullptr) ||
+                        written != text.size()))
+                    error = ERROR_WRITE_FAULT;
+            });
+            CloseHandle(file);
+        }
+        csv->clear();
+        csvFullLogged = false;
+    }
+    if (error == ERROR_SUCCESS)
+        Msg("R5CSV written rows=%zu dropped=%zu gpu_unmatched=%zu path=%s", rows, dropped, unmatched, path);
+    else
+        Msg("R5CSV write_failed error=%lu rows=%zu path=%s", error, rows, path);
+}
 
 void logWritten(long long start) noexcept
 {
@@ -161,6 +258,26 @@ void countShader(bool found) noexcept
     ++(found ? shaderHits : shaderMisses);
     if (!found && playState.load(std::memory_order_relaxed) != 0)
         ++shaderMissesInPlay;
+}
+
+void csvPresent(unsigned deviceFrame, bool kept, unsigned timeGlobal, long long presented) noexcept
+{
+    if (!csvOn())
+        return;
+    // The clock of QueryPerformanceCounter, so a script can match its own marks to the rows.
+    const double presentMs = msSince(0, presented ? presented : now());
+    bool announce = false, full = false;
+    {
+        std::scoped_lock guard(csvLock);
+        r5_csv::Table& table = csvTable();
+        table.present(deviceFrame, presentMs, timeGlobal, kept);
+        announce = kept && !std::exchange(csvAnnounced, true);
+        full = table.dropped() && !std::exchange(csvFullLogged, true);
+    }
+    if (announce)
+        Msg("R5CSV on rows_limit=%zu", r5_csv::kRowLimit);
+    if (full)
+        Msg("R5CSV full rows_limit=%zu later frames are not kept", r5_csv::kRowLimit);
 }
 
 void presented(unsigned deviceFrame, bool level, unsigned precache) noexcept
@@ -240,6 +357,16 @@ Span::Span(const char* category, const char* detail, Kind kind) noexcept
         strncpy_s(detail_, detail, _TRUNCATE);
     if (kind_ == Kind::Cause)
         ++causeDepth;
+#ifdef TRACY_ENABLE
+    if (cpuZones.load(std::memory_order_relaxed) && TracyCIsConnected)
+    {
+        const auto source = ___tracy_alloc_srcloc_name(
+            0, __FILE__, sizeof(__FILE__) - 1, "Span", 4, category_, std::strlen(category_), 0);
+        zone_ = ___tracy_emit_zone_begin_alloc(source, 1);
+        if (detail_[0])
+            ___tracy_emit_zone_text(zone_, detail_, std::strlen(detail_));
+    }
+#endif
 }
 
 double Span::stop() noexcept
@@ -248,6 +375,9 @@ double Span::stop() noexcept
         return 0.0;
     open_ = false;
     const double ms = msSince(start_, now());
+#ifdef TRACY_ENABLE
+    ___tracy_emit_zone_end(zone_); // nothing when the zone never began
+#endif
     const State at = state();
     bool outermost = false;
     if (kind_ == Kind::Cause)
@@ -257,6 +387,11 @@ double Span::stop() noexcept
         add(category_, kind_, at.main != 0, ms);
         if (outermost && at.main)
             assignedMs += ms;
+    }
+    if (kind_ == Kind::Phase && csvOn())
+    {
+        std::scoped_lock guard(csvLock);
+        csvTable().phase(at.frame, category_, ms);
     }
     if (kind_ == Kind::Cause && ms >= kLineMs)
         Msg("R5TIME span cat=%s ms=%.2f frame=%u thread=%u main=%d play=%d nested=%d detail=%s", category_, ms,

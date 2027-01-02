@@ -31,6 +31,9 @@ inline constexpr std::string_view kDiag = "-r5_diag";
 // The rows written for every frame. A player runs without them: about 20 lines a frame, each
 // flushed to disk on the main thread, which stopped the game for up to 0.8 s and filled 0.9 GB an hour.
 inline constexpr std::string_view kFrameLog = "-r5_frame_log";
+// GPU pass timers and the frame CSV (needs -r5_diag). It measures time, so it leaves the frame rows
+// off unless -r5_frame_log asks for them.
+inline constexpr std::string_view kGpuTimers = "-r5_gpu_timers";
 
 // release/flags.txt, plus the gate's own switch and the frame rows.
 inline constexpr std::string_view kAllowed[] = {kDiag, kFrameLog, "-r5_native_only", "-r5_native", "-level_live",
@@ -412,7 +415,10 @@ inline std::string value(std::string_view name) { return value(process(), name);
 inline std::string after(std::string_view prefix) { return after(process(), prefix); }
 
 // Error, omission and refusal rows never ask this.
-inline bool frameLog(const Parsed& parsed) { return parsed.unlocked || has(parsed, kFrameLog); }
+inline bool frameLog(const Parsed& parsed)
+{
+    return has(parsed, kFrameLog) || (parsed.unlocked && !has(parsed, kGpuTimers));
+}
 // Caches the per-frame logging choice for the process after applying diagnostic gating.
 inline bool frameLog()
 {

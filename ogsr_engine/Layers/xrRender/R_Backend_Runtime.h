@@ -128,6 +128,15 @@ IC void CBackend::set_Element(ShaderElement* S, u32 pass)
 
 ICF void CBackend::set_Shader(Shader* S, u32 pass) { set_Element(S->E[0], pass); }
 
-IC void CBackend::gpu_mark_begin(const wchar_t* name) { pAnnotation->BeginEvent(name); }
+// Native R5 has no D3D11 context, so no annotation object; the Tracy build's PIX_EVENT still gets here.
+IC void CBackend::gpu_mark_begin(const wchar_t* name)
+{
+    if (pAnnotation)
+        pAnnotation->BeginEvent(name);
+}
 
-IC void CBackend::gpu_mark_end() { pAnnotation->EndEvent(); }
+IC void CBackend::gpu_mark_end()
+{
+    if (pAnnotation)
+        pAnnotation->EndEvent();
+}

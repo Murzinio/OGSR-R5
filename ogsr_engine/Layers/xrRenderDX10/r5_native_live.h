@@ -13,6 +13,7 @@
 #include "r5_native_cull.h"
 #include "r5_native_world_ui.h"
 #include "r5_native_dynamic_wallmark.h"
+#include "r5_native_timers.h"
 #include "../../Include/pip_dlssg_math.h"
 #include <windows.h>
 #include <d3d12.h>
@@ -211,6 +212,11 @@ public:
         rejectGuard_ = "";
         rejectOrdinal_ = -1;
 
+        // The CSV times the parts of this submit on their own (docs/dx12/GPU_TIMERS.md). `checks` is
+        // the view checks: everything here but the rigid check, the model scan and the copy.
+        const unsigned csvView = view.pip ? 1u : 0u;
+        r5_timing::Part checks(r5_csv::Cpu::submit_view_checks, csvView);
+
         if (view.pipWind && (!view.pip || !view.deferred || !view.foliage || legacyN7Mode()))
             return reject("pip_wind_view");
         if ((view.mainWind || view.mainTreeAlphaRef) &&
@@ -229,8 +235,13 @@ public:
         }
         if (FAILED(hr))
             return reject("validate_view");
-        if (!level_rigid::validate(view.rigid))
-            return reject("rigid_validate");
+        checks.stop();
+        {
+            r5_timing::Part part(r5_csv::Cpu::submit_rigid_check, csvView);
+            if (!level_rigid::validate(view.rigid))
+                return reject("rigid_validate");
+        }
+        checks.resume();
         if (!level_skin::validate(view.skin))
             return reject("skin_validate");
         // Full hands check (reuses level_skin validation plus the
@@ -360,6 +371,8 @@ public:
             // Deferred animated models: exactly one binding per
             // animated draw, validated against the real row count without
             // rehash (hands bindings require hands=true, the rest false).
+            checks.stop();
+            r5_timing::Part scan(r5_csv::Cpu::submit_model_scan, csvView);
             if (view.modelSurface.rigid.size() != view.rigid.draws.size() ||
                 view.modelSurface.skin.size() != view.skin.draws.size() ||
                 view.modelSurface.hands.size() != view.hands.draws.size())
@@ -398,6 +411,8 @@ public:
                         static_cast<int>(i));
                 }
             }
+            scan.stop();
+            checks.resume();
         }
         else if (!view.staticMaterial.empty() || !view.staticGloss.empty() ||
             !view.modelSurface.rigid.empty() || !view.modelSurface.skin.empty() ||
@@ -478,8 +493,10 @@ public:
                 return reject("pair_local_generation");
             }
         }
+        checks.stop();
         try
         {
+            r5_timing::Part part(r5_csv::Cpu::submit_copy, csvView);
             pending_.push_back(view);
         }
         catch (...)
@@ -588,6 +605,7 @@ public:
         if (worldUi_)
         {
             // R4 draws tracers on the finished image, before the HUD.
+            const PassScope pass(list, r5_gpu::Pass::ui);
             const HRESULT worldHr = recordWorldUi(list, main, *mainView, source,
                 worldUiPass_, recordingSlot_, "final");
             if (FAILED(worldHr))
@@ -1823,6 +1841,24 @@ private:
         return level_equipment::validate(view);
     }
 
+    // The CSV's counts of one recorded view. draws: the opaque draw items of its streams, not the
+    // shadow, decal, particle or forward draws.
+    static void countView(const level_view::View& view, unsigned index, UINT64 uploadBytes)
+    {
+        std::size_t draws = view.draws.size() + view.rigid.draws.size() + view.skin.draws.size();
+        if (view.hands.active)
+            draws += view.hands.draws.size();
+        if (view.equipment.active && !view.pip)
+            draws += view.equipment.draws.size();
+        if (view.meadow.active)
+            draws += view.meadow.batches.size();
+        r5_timing::csvCount(index, r5_csv::Count::draws, draws);
+        r5_timing::csvCount(index, r5_csv::Count::lamps, view.lighting.lamps);
+        r5_timing::csvCount(index, r5_csv::Count::shadowed_lamps, view.lighting.shadowedLamps);
+        r5_timing::csvCount(index, r5_csv::Count::shadow_faces, view.local.active ? view.local.volumes.size() : 0);
+        r5_timing::csvCount(index, r5_csv::Count::upload_bytes, uploadBytes);
+    }
+
     // Records the queued views into separate targets, then produces the main image's temporal and post passes in order.
     HRESULT recordFrame(ID3D12Device* device, ID3D12GraphicsCommandList* list,
         FrameArena* arena, unsigned slotIndex)
@@ -2089,6 +2125,8 @@ private:
             list->SetPipelineState(pso_);
         }
         list->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+        const bool counted = r5_timing::csvOn();
+        const UINT64 frameStartBytes = counted && arena ? arena->usedBytes() : 0;
         for (const level_view::View& view : active_)
         {
             if (view.foliage != level_surface::instance().foliage ||
@@ -2109,26 +2147,41 @@ private:
                     return E_INVALIDARG;
             }
 #endif
+            const ViewScope viewScope(list, static_cast<unsigned>(targetIndex));
+            const UINT64 viewStartBytes = counted && arena ? arena->usedBytes() : 0;
             failedCall_ = "recordView", hr = recordView(device, list, arena, view, slot, targetIndex, surface);
             if (FAILED(hr))
                 return hr;
+            if (counted)
+                countView(view, static_cast<unsigned>(targetIndex), arena ? arena->usedBytes() - viewStartBytes : 0);
         }
+        // What follows the views is the main view's.
+        if (activeTimers)
+            activeTimers->setView(list, 0);
+        // The GPU time of one step of the post chain belongs to its pass.
+        const auto timed = [list](r5_gpu::Pass id, auto&& record) {
+            const PassScope pass(list, id);
+            return record();
+        };
         // The frozen regression path stops after view recording and skips presentation effects.
         if (!legacyN7Mode())
         {
         // Per-frame exposure reduction of the main
         // Scene plane, independent of sampled dumps.
-        failedCall_ = "recordExposureReduction", hr = recordExposureReduction(device, list, slot, slotIndex);
+        failedCall_ = "recordExposureReduction",
+            hr = timed(r5_gpu::Pass::post_exposure, [&] { return recordExposureReduction(device, list, slot, slotIndex); });
         if (FAILED(hr))
             return hr;
         // Camera velocity from depth, main view
         // only, before the temporal resolve consumes the target.
-        failedCall_ = "recordVelocity", hr = recordVelocity(device, list, slot, slotIndex);
+        failedCall_ = "recordVelocity",
+            hr = timed(r5_gpu::Pass::velocity, [&] { return recordVelocity(device, list, slot, slotIndex); });
         if (FAILED(hr))
             return hr;
         // Per-object velocity overlay over the camera
         // fill, before the temporal resolve consumes the target.
-        failedCall_ = "recordObjectVelocity", hr = recordObjectVelocity(device, list, arena, slot, slotIndex);
+        failedCall_ = "recordObjectVelocity",
+            hr = timed(r5_gpu::Pass::velocity, [&] { return recordObjectVelocity(device, list, arena, slot, slotIndex); });
         if (FAILED(hr))
             return hr;
         // This frame's grade exposure comes from earlier measurements only; pick it
@@ -2162,40 +2215,50 @@ private:
         }
         // Main-view temporal resolve, after every view has
         // recorded and before the frame is committed. PiP never runs it.
-        failedCall_ = "recordTemporal", hr = recordTemporal(device, list, slot, slotIndex);
+        failedCall_ = "recordTemporal",
+            hr = timed(r5_gpu::Pass::post_temporal, [&] { return recordTemporal(device, list, slot, slotIndex); });
         if (FAILED(hr))
             return hr;
-        failedCall_ = "recordPostShafts", hr = recordPostShafts(device, list, slot, slotIndex);
+        failedCall_ = "recordPostShafts",
+            hr = timed(r5_gpu::Pass::post_shafts, [&] { return recordPostShafts(device, list, slot, slotIndex); });
         if (FAILED(hr))
             return hr;
         // The hybrid sight colour composite runs before blur and presentation
         // grade. Native-only keeps the separately recorded scope depth.
-        failedCall_ = "recordReticle", hr = recordReticle(device, list, slot, slotIndex);
+        failedCall_ = "recordReticle",
+            hr = timed(r5_gpu::Pass::lens, [&] { return recordReticle(device, list, slot, slotIndex); });
         if (FAILED(hr))
             return hr;
-        failedCall_ = "recordPostBlur", hr = recordPostBlur(device, list, slot, slotIndex);
+        failedCall_ = "recordPostBlur",
+            hr = timed(r5_gpu::Pass::post_blur, [&] { return recordPostBlur(device, list, slot, slotIndex); });
         if (FAILED(hr))
             return hr;
         previousDisplayBlur_.Reset();
         lastBlurSlot_ = slotIndex;
-        failedCall_ = "recordPostBloomBuild", hr = recordPostBloomBuild(device, list, slot, slotIndex);
+        failedCall_ = "recordPostBloomBuild",
+            hr = timed(r5_gpu::Pass::post_bloom, [&] { return recordPostBloomBuild(device, list, slot, slotIndex); });
         if (FAILED(hr))
             return hr;
-        failedCall_ = "recordPostBloomDownsample", hr = recordPostBloomDownsample(device, list, slot, slotIndex);
+        failedCall_ = "recordPostBloomDownsample",
+            hr = timed(r5_gpu::Pass::post_bloom, [&] { return recordPostBloomDownsample(device, list, slot, slotIndex); });
         if (FAILED(hr))
             return hr;
-        failedCall_ = "recordPostBloomUpsample", hr = recordPostBloomUpsample(device, list, slot, slotIndex);
+        failedCall_ = "recordPostBloomUpsample",
+            hr = timed(r5_gpu::Pass::post_bloom, [&] { return recordPostBloomUpsample(device, list, slot, slotIndex); });
         if (FAILED(hr))
             return hr;
-        failedCall_ = "recordPostBloomCombine", hr = recordPostBloomCombine(device, list, slot, slotIndex);
+        failedCall_ = "recordPostBloomCombine",
+            hr = timed(r5_gpu::Pass::post_bloom, [&] { return recordPostBloomCombine(device, list, slot, slotIndex); });
         if (FAILED(hr))
             return hr;
         // The grade route keeps the scene intact until live DOF. SSFX
         // bloom is consumed later, within the sole presentation grade.
-        failedCall_ = "recordPost", hr = recordPost(device, list, slot, slotIndex);
+        failedCall_ = "recordPost",
+            hr = timed(r5_gpu::Pass::post_bloom, [&] { return recordPost(device, list, slot, slotIndex); });
         if (FAILED(hr))
             return hr;
-        failedCall_ = "recordPostDof", hr = recordPostDof(device, list, slot, slotIndex);
+        failedCall_ = "recordPostDof",
+            hr = timed(r5_gpu::Pass::post_dof, [&] { return recordPostDof(device, list, slot, slotIndex); });
         if (FAILED(hr))
             return hr;
         // Capture the actual FP16 grade input after live DOF. The synthetic
@@ -2213,13 +2276,17 @@ private:
             main.postSceneCaptured = true;
         }
         // Presentation grade on the main view, opt-in only.
-        failedCall_ = "recordGrade", hr = recordGrade(device, list, slot, slotIndex);
+        failedCall_ = "recordGrade",
+            hr = timed(r5_gpu::Pass::post_grade, [&] { return recordGrade(device, list, slot, slotIndex); });
         if (FAILED(hr))
             return hr;
-        failedCall_ = "recordPostPp", hr = recordPostPp(device, list, slot, slotIndex);
+        failedCall_ = "recordPostPp",
+            hr = timed(r5_gpu::Pass::post_grade, [&] { return recordPostPp(device, list, slot, slotIndex); });
         if (FAILED(hr))
             return hr;
         }
+        if (counted && arena)
+            r5_timing::csvCount(0, r5_csv::Count::frame_upload_bytes, arena->usedBytes() - frameStartBytes);
         // Transition once per active view after its last draw. The passes
         // above restore render-target and depth-write access, which are the declared
         // before-states here; copyToOutput/copyAttachments consume
@@ -5549,6 +5616,7 @@ private:
         constexpr auto kSrv = D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE;
         if (view->flare)
         {
+            const PassScope pass(list, r5_gpu::Pass::lens);
             const HRESULT hr = recordFlare(device, list, main, *view, slotIndex);
             if (FAILED(hr))
                 return hr;
@@ -6451,6 +6519,9 @@ private:
             slot.dsvHeap->GetCPUDescriptorHandleForHeapStart(),
             slot.dsvStride, targetIndex);
         constexpr float zero[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
+        // Pass times of this view; the sun cascades, the lamp maps, the wet map and the deferred
+        // record name their own.
+        PassScope stage(list, r5_gpu::Pass::gbuffer_static); // the clears too
         list->ClearRenderTargetView(rtv, zero, 0, nullptr);
         list->ClearRenderTargetView(offset(rtv, slot.rtvStride, 1), zero, 0, nullptr);
         // Zero velocity on the main view only. PiP velocity
@@ -6540,6 +6611,7 @@ private:
                     return S_OK;
                 };
             }
+            stage.next(r5_gpu::Pass::sky);
             const HRESULT weatherHr = target.weatherPass->record(device, list,
                 view.weather, view.width, view.height,
                 light.texture(LightTargets::Plane::Accum), accumRtv, sceneRtv,
@@ -6554,6 +6626,7 @@ private:
             list->RSSetScissorRects(1, &scissor);
             list->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
         }
+        stage.next(r5_gpu::Pass::gbuffer_static);
         D3D12_CPU_DESCRIPTOR_HANDLE geometryRtvs[3] = {
             rtv, albedoRtv, positionRtv,
         };
@@ -6708,6 +6781,7 @@ private:
         // Deferred animated models: register every binding
         // geometry plus each non-null image on this list into the shared
         // frame-slot staging before the animated draws that look them up.
+        stage.next(r5_gpu::Pass::gbuffer_models);
         HRESULT modelHr = stageModelBindings(list, slot.modelUpload,
             view.modelSurface.rigid);
         if (FAILED(modelHr))
@@ -6763,6 +6837,7 @@ private:
         // unsampled.
         if (view.meadow.active)
         {
+            stage.next(r5_gpu::Pass::grass);
             for (const level_meadow::Lod& lod : view.meadow.lods)
             {
                 if (!lod.base || !lod.hemi)
@@ -6799,6 +6874,7 @@ private:
             list->IASetPrimitiveTopology(
                 D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
             list->OMSetRenderTargets(3, geometryRtvs, FALSE, &dsv);
+            stage.next(r5_gpu::Pass::gbuffer_models);
         }
 
         std::vector<level_scope_depth::Vertex> scopeDepthVertices;
@@ -6887,9 +6963,11 @@ private:
             }
         }
 
+        stage.next(r5_gpu::Pass::post_dof);
         if (const HRESULT depthHr = snapshotPostDofDepth(device, list, view, target, geometryRtvs, dsv);
             FAILED(depthHr))
             return depthHr;
+        stage.next(r5_gpu::Pass::gbuffer_models);
 
         if (!scopeDepthVertices.empty())
         {
@@ -6910,6 +6988,7 @@ private:
         // The pass reads the existing R32 ID as PS SRV, writes only Albedo
         // RGB with source-alpha blending, and restores the G-buffer binding.
         // Engine wallmarks: R4 draws them before the level wmarks.
+        stage.next(r5_gpu::Pass::wallmarks);
         if (auto& dynamic = dynamicWallmarks_[view.pip ? 1 : 0]; dynamic && dynamic->frame == view.frame)
         {
             failedCall_ = "recordDynamicWallmarks";
@@ -6943,6 +7022,7 @@ private:
             list->IASetPrimitiveTopology(
                 D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
         }
+        stage.end();
 
         // Sun shadows: after all geometry including models,
         // before the lighting resolve. Revalidates the stream, draws the
@@ -7009,6 +7089,7 @@ private:
         // the deferred record, drawn like one local shadow volume.
         if (view.storm && view.storm->wet)
         {
+            const PassScope pass(list, r5_gpu::Pass::wet); // the rain map; deferred adds its application
             const level_storm::Wet& wet = *view.storm->wet;
             const std::uint32_t wetImages = static_cast<std::uint32_t>(
                 level_texture::instance().names.size());
@@ -7090,8 +7171,10 @@ private:
             // One lamp batch into the shadow slices; further batches run inside deferred_.record.
             if (!level_local::planBatches(view.local.volumes, batches))
                 return E_INVALIDARG;
+            r5_timing::csvCount(static_cast<unsigned>(targetIndex), r5_csv::Count::shadow_batches, batches.count);
             renderBatch = [&, localImages, batchMaps, localSampled](std::uint32_t batch) -> HRESULT
             {
+                const PassScope pass(list, r5_gpu::Pass::lamp_shadows);
                 for (std::size_t volume = batches.first(batch);
                     volume < batches.end[batch]; ++volume)
                 {
@@ -7366,6 +7449,7 @@ private:
         }};
         D3D12_CPU_DESCRIPTOR_HANDLE heatRtv{};
         if (thermal) {
+            const PassScope pass(list, r5_gpu::Pass::lens);
             heat.blur = previousDisplayBlur_;
             HRESULT result = thermalResolve_.record(device, list, arena, view, target.id.Get(), heat);
             if (FAILED(result)) return result;

@@ -17,6 +17,8 @@ bool levelEnd();
 bool levelUnload();
 // Drops resident renderer caches after GPU idle. The catalog and textures survive.
 bool releaseLiveCaches();
+// -r5_gpu_timers: waits for the queue and hands over the timed frames still pending.
+bool finishTimers();
 
 // Reports current resource counts and arena peaks for this generation. The fence pair belongs to the last drain and survives the next load. A zero stale flag on the first load means there was no previous handle to check.
 struct LevelLife

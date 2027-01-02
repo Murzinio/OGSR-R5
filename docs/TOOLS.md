@@ -12,6 +12,7 @@ Changes since the audited revisions:
 - Not every comparison launcher passes `-r4`. The saved renderer setting does not apply to a command line with test or diagnostic switches.
 - [run_overhead.ps1](../tools/renderer_research/timing/run_overhead.ps1) is retired and stops at once. [run_dispatch.ps1](../tools/renderer_research/timing/run_dispatch.ps1) refuses `-Mode cpu-detail`.
 - [make.cmd](../tools/r5_shaders/make.cmd) `check` verifies the DX12 shader pack, and [run_tests.cmd](../tests/run_tests.cmd) runs the one unit suite ([Build](BUILD.md), [Test](TEST.md)).
+- DX12 frame times: [GPU pass timers and the frame CSV](dx12/GPU_TIMERS.md), `-r5_diag -r5_gpu_timers`.
 
 ## Renderer build and shared operations
 
@@ -19,6 +20,26 @@ Changes since the audited revisions:
 - [Native Vulkan renderer build](https://github.com/Murzinio/OGSR-R5/blob/7af920d095ec4a2ac08038ff403b23a7f0207f42/tools/renderer_research/nativevk/README.md) — Builds the Vulkan renderer module and its research targets.
 - [Runtime shader compiler](https://github.com/Murzinio/OGSR-R5/blob/7af920d095ec4a2ac08038ff403b23a7f0207f42/tools/renderer_research/nativevk/game/compile_runtime.py) — Builds the shader inputs for the Vulkan runtime module.
 - [OGSR test launch helpers](https://github.com/Murzinio/OGSR-R5/blob/f0ad272e4ca3cb72e3fa38566090c39a33b3bbc1/tools/common/OgsrTestLaunch.psm1) — Shared launch functions used by test scripts.
+
+## Recording with Tracy
+
+Added by Claude Sonnet 5.6 (claude-sonnet-5-6, Claude Code), 1 January 2027.
+
+R4 has CPU zones and D3D11 GPU zones in the Tracy build. R5 DX12 has CPU zones, and GPU passes with `-r5_diag -r5_gpu_timers`. The build, the protocol version to match and the steps are in [GPU_TIMERS.md](dx12/GPU_TIMERS.md#steps-to-record); for R4 use the same steps without the two switches.
+
+### Building the Tracy tools
+
+`Update_Components.cmd` pins Tracy to `b657d87bf78ef349bf6fbb02f09ad0cc0764d7d5` of `https://github.com/xrSimpAI/tracy` (0.14.2 in development, protocol 83). Build the tools from the same revision, outside the checkout; nothing is installed:
+
+```bat
+git clone https://github.com/xrSimpAI/tracy.git tracy
+git -C tracy checkout b657d87bf78ef349bf6fbb02f09ad0cc0764d7d5
+set CPM_SOURCE_CACHE=%CD%\cpm
+cmake -S tracy\capture -B build\capture -A x64 -DNO_ISA_EXTENSIONS=ON
+cmake --build build\capture --config Release
+```
+
+Use `csvexport` and `profiler` in place of `capture` for the exporter and the window. CMake downloads their dependencies (capstone, zstd and others; for the window also glfw, freetype, ImGui and more) from their GitHub repositories, and applies patches with `patch`, which Git for Windows has in `usr\bin`: add it to `PATH`. When the pin moves, build the tools again.
 
 ## Operator entry points and offline validators
 

@@ -35,7 +35,7 @@ public:
 
 #define PIX_EVENT_CTX(C, Name) \
     dxPixEventWrapper pixEvent##Name(C, #Name, L## #Name); \
-    TracyD3D11NamedZone(HW.profiler_ctx, tracyGpuPass##Name, #Name, (C).context_id == CHW::IMM_CTX_ID); \
+    TracyD3D11NamedZone(HW.profiler_ctx, tracyGpuPass##Name, #Name, HW.profiler_ctx && (C).context_id == CHW::IMM_CTX_ID); \
     GPU_ZONE(C, Name)
 
 #define PIX_EVENT(Name) PIX_EVENT_CTX(RCache, Name)

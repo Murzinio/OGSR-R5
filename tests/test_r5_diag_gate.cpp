@@ -235,6 +235,11 @@ TEST(R5DiagGate, FrameRowsNeedTheirSwitch) // Only explicit frame logging or a d
     CHECK(!frameLog(line(L"-r5_native_only -r5_native -level_live -level_ui")));
     CHECK(frameLog(line(L"-r5_native -r5_frame_log")));
     CHECK(frameLog(line(L"-r5_native -r5_diag")));
+    // The GPU timers measure time, so -r5_diag does not add the rows then; -r5_frame_log still does.
+    CHECK(!frameLog(line(L"-r5_native -r5_diag -r5_gpu_timers")));
+    CHECK(frameLog(line(L"-r5_native -r5_diag -r5_gpu_timers -r5_frame_log")));
+    CHECK(has(line(L"-r5_diag -r5_gpu_timers"), "-r5_gpu_timers"));
+    CHECK(!has(line(L"-r5_gpu_timers"), "-r5_gpu_timers"));
     CHECK(!frameLog(line(L"-ltx -r5_frame_log")));
     CHECK(!frameLog(line(L"-load x -r5_frame_log")));
     const Parsed p = line(L"-r5_frame_log -level_ssr_omit");
