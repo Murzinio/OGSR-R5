@@ -650,6 +650,22 @@ inline bool beginView(uint32_t dev, bool pip)
 // order (row 0 = M_11 M_21 M_31 M_41, row 1 = M_12 M_22 M_32 M_42, row 2 =
 // M_13 M_23 M_33 M_43), read from the same LL_GetTransform_R the engine
 // uploads. False on a non-finite row.
+inline void boneRows(const Fmatrix& M, float (&rows)[12]) noexcept
+{
+    rows[0] = M._11;
+    rows[1] = M._21;
+    rows[2] = M._31;
+    rows[3] = M._41;
+    rows[4] = M._12;
+    rows[5] = M._22;
+    rows[6] = M._32;
+    rows[7] = M._42;
+    rows[8] = M._13;
+    rows[9] = M._23;
+    rows[10] = M._33;
+    rows[11] = M._43;
+}
+
 inline bool fillPalette(CKinematics* parent, uint32_t boneCount, std::vector<level_skin::Bone>& out)
 {
     if (level_backend::vulkan())
@@ -658,19 +674,8 @@ inline bool fillPalette(CKinematics* parent, uint32_t boneCount, std::vector<lev
     for (uint32_t mid = 0; mid < boneCount; ++mid)
     {
         const Fmatrix& M = parent->LL_GetTransform_R(static_cast<u16>(mid));
-        float* rows = out[mid].rows;
-        rows[0] = M._11;
-        rows[1] = M._21;
-        rows[2] = M._31;
-        rows[3] = M._41;
-        rows[4] = M._12;
-        rows[5] = M._22;
-        rows[6] = M._32;
-        rows[7] = M._42;
-        rows[8] = M._13;
-        rows[9] = M._23;
-        rows[10] = M._33;
-        rows[11] = M._43;
+        float (&rows)[12] = out[mid].rows;
+        boneRows(M, rows);
         for (uint32_t i = 0; i < 12u; ++i)
         {
             if (!std::isfinite(rows[i]))

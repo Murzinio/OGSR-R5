@@ -288,7 +288,7 @@ level_shadow_model::Draw modelDraw(uint32_t ordinal, const std::shared_ptr<const
     ramp(d.objectWorld, 16, 1.f), ramp(d.world, 16, 20.f), ramp(d.wvp, 16, 40.f);
     d.mesh = mesh;
     d.palette.resize(1);
-    ramp(d.palette[0].rows, 12, 60.f);
+    ramp(d.palette.own()[0].rows, 12, 60.f);
     return d;
 }
 // Off-camera opaque (0), branch tree (1), alternate-mesh opaque (2), cutout (3), model (4).

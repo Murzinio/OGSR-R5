@@ -4,6 +4,7 @@
 #include "../../Include/r5_diag_gate.h"
 
 #include "../../Include/level_dynamic_wallmark.h"
+#include "../../Include/r5_fix_switches.h"
 #include "../xrRender/WallmarksEngine.h"
 #include "../xrRenderDX10/dx10StateUtils.h"
 #include "../xrRenderDX10/r5_device.h"
@@ -94,9 +95,16 @@ inline void harvest(CWallmarksEngine& engine, u32 play, bool pip)
     // Local: the batches hold ref_shader. A static one released them from the
     // CRT exit table, after the renderer was gone (access violation on quit).
     xr_vector<CWallmarksEngine::native_batch> marks;
+    // wallmark_skin: one kept buffer of the engine for all vertices, and a range of it per batch.
+    xr_vector<CWallmarksEngine::native_range> ranges;
+    const FVF::LIT* ranged = nullptr;
+    u32 total = 0;
     // R4 ages only in the main pass. Ageing happens even when nothing is drawn.
-    engine.Collect(!pip, marks);
-    if (marks.empty())
+    // Over the vertex limit, Collect() takes the view as before.
+    if (r5_fix_switches::off(r5_fix_switches::Fix::wallmark_skin) ||
+        !engine.CollectRanges(!pip, level_dynamic_wallmark::kMaxVertices, ranges, ranged, total))
+        engine.Collect(!pip, marks);
+    if (marks.empty() && ranges.empty())
         return;
     if (r5_diag_gate::has("-m3_omit_dynwm"))
     {
@@ -119,32 +127,40 @@ inline void harvest(CWallmarksEngine& engine, u32 play, bool pip)
     stream.bloodScale[0] = ps_ssfx_blood_decals.x;
     stream.bloodScale[1] = ps_ssfx_blood_decals.y;
 
-    for (const auto& source : marks)
-    {
-        if (source.verts.empty())
-            continue;
+    static_assert(sizeof(FVF::LIT) == sizeof(level_dynamic_wallmark::Vertex), "LIT layout mismatch");
+    stream.vertices.reserve(total);
+    // Appends one batch of `count` vertices; false when the stream is full.
+    const auto append = [&](const ref_shader& shader, bool skeleton, const FVF::LIT* verts, size_t count) {
+        if (!count)
+            return true;
         level_dynamic_wallmark::Batch batch;
-        batch.cullNone = source.skeleton;
-        if (!detail::describe(source.shader._get(), batch))
+        batch.cullNone = skeleton;
+        if (!detail::describe(shader._get(), batch))
         {
-            detail::omitOnce("unsupported_shader", source.shader._get() ? "pass" : "null");
-            continue;
+            detail::omitOnce("unsupported_shader", shader._get() ? "pass" : "null");
+            return true;
         }
         if (!batch.texture)
-            continue;
+            return true;
         if (stream.batches.size() == level_dynamic_wallmark::kMaxBatches ||
-            source.verts.size() > level_dynamic_wallmark::kMaxVertices - stream.vertices.size())
+            count > level_dynamic_wallmark::kMaxVertices - stream.vertices.size())
         {
             detail::omitOnce("capacity", "-");
-            break;
+            return false;
         }
-        static_assert(sizeof(FVF::LIT) == sizeof(level_dynamic_wallmark::Vertex), "LIT layout mismatch");
         batch.first = static_cast<u32>(stream.vertices.size());
-        batch.count = static_cast<u32>(source.verts.size());
-        stream.vertices.resize(stream.vertices.size() + source.verts.size());
-        std::memcpy(stream.vertices.data() + batch.first, source.verts.data(), source.verts.size() * sizeof(FVF::LIT));
+        batch.count = static_cast<u32>(count);
+        stream.vertices.resize(stream.vertices.size() + count);
+        std::memcpy(stream.vertices.data() + batch.first, verts, count * sizeof(FVF::LIT));
         stream.batches.push_back(std::move(batch));
-    }
+        return true;
+    };
+    for (const auto& source : marks)
+        if (!append(source.shader, source.skeleton, source.verts.data(), source.verts.size()))
+            break;
+    for (const auto& range : ranges)
+        if (!append(range.shader, range.skeleton, ranged + range.first, range.count))
+            break;
     if (stream.batches.empty())
         return;
     const u32 triangles = static_cast<u32>(stream.vertices.size() / 3);

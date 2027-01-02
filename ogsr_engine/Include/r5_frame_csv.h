@@ -36,7 +36,24 @@ namespace r5_csv
     X(submit_view_checks) \
     X(lamp_build) \
     X(lamp_static) \
-    X(lamp_collect)
+    X(lamp_collect) \
+    X(harvest_wallmarks) \
+    X(harvest_dynwm) \
+    X(harvest_particles) \
+    X(harvest_forward) \
+    X(harvest_emissive) \
+    X(harvest_transparent) \
+    X(harvest_meadow) \
+    X(harvest_wet) \
+    X(commit_setup) \
+    X(commit_rigid) \
+    X(commit_skin_hands_light /* skin_prepare is part of it */) \
+    X(commit_sun) \
+    X(commit_effects) \
+    X(commit_meadow) \
+    X(commit_local) \
+    X(commit_emissive) \
+    X(commit_tail)
 
 // Counts per view.
 #define R5_CSV_COUNTS(X) \
@@ -58,7 +75,9 @@ namespace r5_csv
     X(lamp_faces_empty) \
     X(lamp_checked) /* -r5_lamp_mask_check: 1 for a view that was counted */ \
     X(lamp_missed_hits) \
-    X(d3d12_creations)
+    X(d3d12_creations) \
+    X(caster_made)   /* lamp and sun model records built this frame */ \
+    X(caster_reused) /* ... and taken from an earlier face or cascade (caster_once) */
 
 // The engine's phase spans of the whole frame, in milliseconds.
 #define R5_CSV_PHASES(X) \

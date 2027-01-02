@@ -34,7 +34,9 @@
     X(gpu_motion) \
     X(keep_objects) \
     X(temporal_fetch) \
-    X(resolve_copy)
+    X(resolve_copy) \
+    X(wallmark_skin) \
+    X(caster_once)
 
 namespace r5_fix_switches
 {

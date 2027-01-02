@@ -98,6 +98,7 @@ public:
                 upload_ = std::move(other.upload_);
                 scratch_ = std::move(other.scratch_);
                 original_ = std::move(other.original_);
+                sceneViewed_ = std::move(other.sceneViewed_);
                 scratchHeap_ = std::move(other.scratchHeap_);
                 rtvHeap_ = std::move(other.rtvHeap_);
                 device_ = other.device_;
@@ -110,6 +111,7 @@ public:
                 other.upload_.Reset();
                 other.scratch_.Reset();
                 other.original_.Reset();
+                other.sceneViewed_.Reset();
                 other.scratchHeap_.Reset();
                 other.rtvHeap_.Reset();
                 other.device_ = nullptr;
@@ -131,6 +133,7 @@ public:
             upload_.Reset();
             scratch_.Reset();
             original_.Reset();
+            sceneViewed_.Reset();
             scratchHeap_.Reset();
             rtvHeap_.Reset();
             device_ = nullptr;
@@ -229,6 +232,7 @@ public:
             heapDesc.Type = D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;
             heapDesc.NumDescriptors = 3; // 0: original, 1: composited, 2: the scene (swapped conversions)
             heapDesc.Flags = D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE;
+            sceneViewed_.Reset(); // a new heap has no entry 2 yet
             HRESULT hr = device->CreateDescriptorHeap(&heapDesc,
                 IID_PPV_ARGS(&scratchHeap_));
             if (FAILED(hr))
@@ -275,6 +279,7 @@ public:
         Microsoft::WRL::ComPtr<ID3D12Resource> upload_;
         Microsoft::WRL::ComPtr<ID3D12Resource> scratch_;
         Microsoft::WRL::ComPtr<ID3D12Resource> original_;
+        Microsoft::WRL::ComPtr<ID3D12Resource> sceneViewed_; // the image of scratchHeap_ entry 2
         Microsoft::WRL::ComPtr<ID3D12DescriptorHeap> scratchHeap_;
         Microsoft::WRL::ComPtr<ID3D12DescriptorHeap> rtvHeap_;
         ID3D12Device* device_ = nullptr;
@@ -1161,7 +1166,13 @@ private:
             D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
         D3D12_CPU_DESCRIPTOR_HANDLE sceneSrv = target.scratchHeap_->GetCPUDescriptorHandleForHeapStart();
         sceneSrv.ptr += 2u * srvStride;
-        device_->CreateShaderResourceView(scene, nullptr, sceneSrv);
+        // Written once: a second gamma scope of the same list must not write a view the first has bound.
+        // The reference keeps another image from appearing at the same address.
+        if (target.sceneViewed_.Get() != scene)
+        {
+            device_->CreateShaderResourceView(scene, nullptr, sceneSrv);
+            target.sceneViewed_ = scene;
+        }
         const D3D12_RESOURCE_BARRIER before[3] = {
             stateChange(scene, D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE),
             stateChange(target.original_.Get(), D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE,

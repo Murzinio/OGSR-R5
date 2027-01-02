@@ -10,6 +10,9 @@
 #include "../../xrGame/ImmersionReplay.h"
 #include "dxWallMarkArray.h"
 
+#include <algorithm>
+#include <execution>
+
 namespace WallmarksEngine
 {
 struct wm_slot
@@ -78,8 +81,29 @@ CWallmarksEngine::~CWallmarksEngine()
     hGeom.destroy();
 }
 
+// CollectRanges' buffers, kept between calls. The jobs are empty between calls.
+namespace
+{
+struct SkinJob
+{
+    intrusive_ptr<CSkeletonWallmark> mark;
+    u32 first, written;
+};
+std::vector<FVF::LIT> rangeVerts;
+std::vector<SkinJob> skinJobs;
+std::vector<u32> rangeJobEnd; // per range: one past its last job
+
+void freeRangeBuffers()
+{
+    std::vector<FVF::LIT>{}.swap(rangeVerts);
+    std::vector<SkinJob>{}.swap(skinJobs);
+    std::vector<u32>{}.swap(rangeJobEnd);
+}
+} // namespace
+
 void CWallmarksEngine::Clear()
 {
+    freeRangeBuffers();
     {
         for (auto& mark : marks)
         {
@@ -476,6 +500,170 @@ void CWallmarksEngine::Collect(const bool age_wallmarks, xr_vector<native_batch>
     }
 
     lock.Leave();
+}
+
+// Collect() with one kept buffer; change the two together. N9 3A: in a fight the skinning of the blood
+// marks on bodies was most of the harvest. Each mark is skinned by one thread into its own place.
+bool CWallmarksEngine::CollectRanges(const bool age_wallmarks, const u32 limit, xr_vector<native_range>& out,
+    const FVF::LIT*& verts, u32& total)
+{
+    ZoneScoped;
+
+    out.clear();
+    total = 0;
+    const float ssaCLIP = r_ssaDISCARD / 4;
+    const auto seen = [&](const static_wallmark* W) { return RImplementation.ViewBase.testSphere_dirty(W->bounds.P, W->bounds.R); };
+    const auto large = [&](const Fsphere& bounds) {
+        return bounds.R * bounds.R / Device.vCameraPosition.distance_to_sqr(bounds.P) >= ssaCLIP;
+    };
+
+    // Physics may add wallmarks in parallel with rendering. Held until every mark is skinned, as Collect()
+    // does. The threads can't deadlock on it: RenderWallmark takes no lock, and the waiting thread runs
+    // only chunks of its own for_each (std::execution::par), never other work that could want this one.
+    struct Held
+    {
+        xrCriticalSection& lock;
+        explicit Held(xrCriticalSection& l) : lock(l) { lock.Enter(); }
+        ~Held() { lock.Leave(); }
+    } const held{lock};
+    // Released before the lock, also on an exception.
+    struct Jobs
+    {
+        ~Jobs()
+        {
+            skinJobs.clear();
+            rangeJobEnd.clear();
+        }
+    } const jobsScope;
+
+    // Count first: a view over the limit goes to Collect() with nothing aged or taken out.
+    u64 vertices = 0;
+    size_t skeletons = 0;
+    for (const auto& slot : marks)
+    {
+        for (const static_wallmark* W : slot->static_items)
+            if (seen(W) && large(W->bounds))
+                vertices += W->verts.size();
+        for (const intrusive_ptr<CSkeletonWallmark>& W : slot->skeleton_items)
+            if (W && large(W->m_Bounds) && W->VCount())
+            {
+                vertices += W->VCount();
+                ++skeletons;
+            }
+    }
+    if (vertices > limit)
+        return false;
+
+    // Everything is allocated here, before anything changes.
+    if (rangeVerts.size() < vertices)
+    {
+        const size_t size = std::min<size_t>(std::max<size_t>(static_cast<size_t>(vertices), rangeVerts.size() * 2), limit);
+        std::vector<FVF::LIT>{}.swap(rangeVerts);
+        rangeVerts.reserve(size);
+        rangeVerts.resize(size);
+    }
+    skinJobs.reserve(skeletons);
+    rangeJobEnd.reserve(marks.size() * 2);
+    out.reserve(marks.size() * 2);
+
+    u32 used = 0;
+    const auto take = [&](u32 count) {
+        const u32 at = used;
+        used += count;
+        return at;
+    };
+
+    for (const auto& slot : marks)
+    {
+        const u32 first = used;
+        for (auto w_it = slot->static_items.begin(); w_it != slot->static_items.end();)
+        {
+            static_wallmark* W = *w_it;
+            if (seen(W))
+            {
+                if (large(W->bounds))
+                {
+                    FVF::LIT* V = rangeVerts.data() + take(static_cast<u32>(W->verts.size()));
+                    static_wm_render(W, V);
+                }
+                if (age_wallmarks)
+                    W->ttl -= 0.1f * Device.fTimeDelta;
+            }
+            else if (age_wallmarks)
+            {
+                W->ttl -= Device.fTimeDelta;
+            }
+            if (W->ttl <= EPS)
+            {
+                static_wm_destroy(W);
+                w_it = slot->static_items.erase(w_it);
+            }
+            else
+            {
+                ++w_it;
+            }
+        }
+        if (used != first)
+        {
+            out.push_back({slot->shader, false, first, used - first});
+            rangeJobEnd.push_back(static_cast<u32>(skinJobs.size()));
+        }
+
+        const u32 skinned = used;
+        for (const intrusive_ptr<CSkeletonWallmark>& W : slot->skeleton_items)
+        {
+            if (!W)
+                continue;
+            if (large(W->m_Bounds) && W->VCount())
+                skinJobs.push_back({W, take(W->VCount()), 0});
+#ifdef DEBUG
+            W->used_in_render = u32(-1);
+#endif
+        }
+        slot->skeleton_items.clear();
+        if (used != skinned)
+        {
+            out.push_back({slot->shader, true, skinned, used - skinned});
+            rangeJobEnd.push_back(static_cast<u32>(skinJobs.size()));
+        }
+    }
+
+    // A mark is in the list once a frame (CKinematics::CalculateWallmarks), so no two threads share one.
+    const auto skin = [&](SkinJob& job) {
+        FVF::LIT* const begin = rangeVerts.data() + job.first;
+        FVF::LIT* V = begin;
+        job.mark->Parent()->RenderWallmark(job.mark, V);
+        job.written = static_cast<u32>(V - begin);
+    };
+    if (skinJobs.size() > 1)
+        std::for_each(std::execution::par, skinJobs.begin(), skinJobs.end(), skin);
+    else
+        std::for_each(skinJobs.begin(), skinJobs.end(), skin);
+
+    // Close the gaps of marks that wrote nothing (a released skeleton); normally nothing moves.
+    u32 write = 0;
+    size_t job = 0;
+    const auto move = [&](u32 from, u32 count) {
+        if (from != write && count)
+            std::memmove(rangeVerts.data() + write, rangeVerts.data() + from, count * sizeof(FVF::LIT));
+        write += count;
+    };
+    for (size_t i = 0; i < out.size(); ++i)
+    {
+        native_range& range = out[i];
+        const u32 start = write;
+        if (range.skeleton)
+            for (; job < rangeJobEnd[i]; ++job)
+                move(skinJobs[job].first, skinJobs[job].written);
+        else
+            move(range.first, range.count);
+        range.first = start;
+        range.count = write - start;
+    }
+    std::erase_if(out, [](const native_range& range) { return range.count == 0; });
+    verts = rangeVerts.data();
+    total = write;
+    return true;
 }
 
 void CWallmarksEngine::Render()

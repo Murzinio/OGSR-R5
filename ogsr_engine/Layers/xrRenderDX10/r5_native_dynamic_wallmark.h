@@ -13,6 +13,7 @@
 #include <map>
 #include <tuple>
 #include "../../Include/r5_shader.h"
+#include "r5_native_frames.h"
 
 namespace r5::native
 {
@@ -53,6 +54,8 @@ float4 PSBlood(V i) : SV_Target
 class DynamicWallmarkPass
 {
 public:
+    // slot is the native frame slot that records the list: its vertices and views are written over at once,
+    // so only a slot whose fence has retired may come back.
     // textures: one per batch, in PIXEL_SHADER_RESOURCE. Changes the root
     // signature, heaps, render targets and topology; the caller restores them.
     HRESULT record(ID3D12Device* device, ID3D12GraphicsCommandList* list, unsigned slot,
@@ -150,8 +153,14 @@ public:
     // Drops the material pipeline cache and its device-specific root state after retirement.
     void reset() noexcept { *this = DynamicWallmarkPass{}; }
 
+    // The upload buffer of one frame slot and view, for the tests.
+    ID3D12Resource* vertexBuffer(unsigned slot, bool pip) const noexcept
+    {
+        return slot < kSlots ? vertices_[slot * 2 + (pip ? 1u : 0u)].Get() : nullptr;
+    }
+
 private:
-    static constexpr unsigned kSlots = 8;
+    static constexpr unsigned kSlots = kNativeFrameSlots;
     using Key = std::tuple<bool, bool, UINT, UINT, UINT, UINT, UINT>;
 
     // Creates the shared root state and shader variants; sampler options must match on later reuse.
