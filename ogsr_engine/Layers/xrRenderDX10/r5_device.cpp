@@ -891,7 +891,7 @@ HRESULT createNativeCoreProbe(IDXGIAdapter* adapter, unsigned flags)
 
 // N9 T0: every entry that reads or changes the recorder, its resources or the queue from outside
 // present() calls this first. One thread today, so it only counts; a render thread joins here.
-static void deviceIdle(r5_idle::Reason reason) noexcept
+void deviceIdle(r5_idle::Reason reason) noexcept
 {
     if (!g.owner.idle(reason))
         assert(!"r5 device used while a present is running");
@@ -2200,6 +2200,8 @@ static HRESULT presentFrame(IDXGISwapChain3* swapchain, FramePacket& packet, Fra
 
 FramePacket takeFramePacket()
 {
+    // The next packet may only go when the last present is done, loading and menu frames too.
+    deviceIdle(r5_idle::Reason::hand_over);
     FramePacket packet = std::exchange(g.intake.packet, {});
     packet.fixOff = r5_fix_switches::current();
     packet.textOverlay = r5_audit::textOverlay.load(std::memory_order_relaxed);
@@ -2231,7 +2233,8 @@ FrameResult present(IDXGISwapChain3* swapchain, FramePacket&& handedOver)
     result.ui = std::move(packet.ui);
     result.uiLoading = packet.uiLoading;
 
-    // The main thread's copy of the results.
+    // The main thread's copy of the results, and the emptied queue's storage for the next packet.
+    g.intake.packet.views.recycle(packet.views);
     if (result.recorderFailed != 0)
         g.intake.broken = result.recorderFailed;
     g.seenArenaPeakBytes = result.arenaPeakBytes;

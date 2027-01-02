@@ -282,6 +282,11 @@ public:
             other.items_.clear();
         }
     }
+    // Takes the storage of a queue that was emptied, so a steady run of hand-overs allocates none (N9 T0).
+    void recycle(ViewQueue& spent) noexcept {
+        if (items_.empty() && spent.items_.empty() && spent.items_.capacity() > items_.capacity())
+            items_.swap(spent.items_);
+    }
     // True when recording must check the queued views again: asked for when they were handed over, or a
     // catalog changed since.
     bool recheck() const noexcept {

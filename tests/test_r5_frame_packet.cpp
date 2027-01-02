@@ -15,7 +15,10 @@
 #include "../ogsr_engine/Layers/xrRenderDX10/r5_native_live.h"
 #pragma warning(pop)
 
+#include <cstdlib>
 #include <memory>
+#include <new>
+#include <utility>
 
 // The recorder times its queue checks; the engine's timers (xrCore) aren't part of the tests, which run
 // with the frame CSV off.
@@ -27,6 +30,23 @@ double Span::stop() noexcept { return 0.0; }
 bool csvOn() noexcept { return false; }
 void csvCpu(unsigned, r5_csv::Cpu, double) noexcept {}
 } // namespace r5_timing
+
+// Counts this thread's heap allocations while a pointer is set. A replaced operator new is the whole test
+// program's; with no pointer set it only calls malloc.
+namespace
+{
+thread_local std::size_t* gAllocations = nullptr;
+}
+void* operator new(std::size_t size)
+{
+    if (gAllocations)
+        ++*gAllocations;
+    if (void* memory = std::malloc(size ? size : 1))
+        return memory;
+    throw std::bad_alloc();
+}
+void operator delete(void* memory) noexcept { std::free(memory); }
+void operator delete(void* memory, std::size_t) noexcept { std::free(memory); }
 
 namespace
 {
@@ -155,6 +175,38 @@ TEST(R5FramePacket, TheRecorderTakesThePacketOver)
     CHECK_EQ(queue(scopeOnly, smallView(5, true)), S_OK);
     alone->adopt(scopeOnly.packet);
     CHECK(FAILED(alone->presentStatus()));
+}
+// The queue storage goes round between the intake, the packet and the recorder's two queues, as in the
+// device bridge: after warm-up a hand-over allocates nothing. The run without the return shows the count
+// sees it.
+TEST(R5FramePacket, AHandOverAllocatesNoQueueStorageAfterWarmUp)
+{
+    const level_checked::Sealed scope = level_checked::Proof{}.seal(std::make_shared<const level_view::View>(smallView(5, true)));
+    const level_checked::Sealed main = level_checked::Proof{}.seal(std::make_shared<const level_view::View>(smallView(5, false)));
+    for (const bool returned : {true, false})
+    {
+        level_checked::ViewQueue intake, pending, active;
+        std::size_t allocations = 0;
+        for (int frame = 0; frame < 72; ++frame)
+        {
+            if (frame == 8)
+                gAllocations = &allocations;
+            if (frame & 1)
+                intake.push_back(scope);
+            intake.push_back(main);
+            level_checked::ViewQueue packet = std::exchange(intake, {});
+            pending.take(packet);
+            active.swap(pending);
+            active.clear();
+            if (returned)
+                intake.recycle(packet);
+        }
+        gAllocations = nullptr;
+        if (returned)
+            CHECK_EQ(allocations, 0u);
+        else
+            CHECK(allocations >= 64u);
+    }
 }
 } // namespace
 #endif

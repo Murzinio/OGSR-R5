@@ -76,6 +76,17 @@ TEST(LevelPeaks, FrameFlushOnlyWhenGrownByAQuarter) {
 
 // A recorder's scope names the view's frame and PiP flag without asking the renderer; an inner scope
 // without a frame keeps it, and outside a scope the row carries no frame. Gate by claude-sonnet-5-6.
+TEST(LevelPeaks, TheSameLevelNameIsNotWrittenAgain) {
+    Fresh();
+    const char* name = "a_level_name_longer_than_the_small_string";
+    CHECK(level_peaks::setLevel(name));
+    const char* kept = level_peaks::state().level.c_str();
+    CHECK(!level_peaks::setLevel(name));
+    CHECK(level_peaks::state().level.c_str() == kept);
+    CHECK(level_peaks::setLevel(nullptr));
+    CHECK(!level_peaks::setLevel(""));
+}
+
 TEST(LevelPeaks, ARecordedViewNamesItsOwnFrameAndView) {
     Fresh();
     g_pip = true; // what the renderer would say, on a later frame

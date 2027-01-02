@@ -2,8 +2,8 @@
 // N9 T0: who may use the R5 device outside present(). Every call from the main thread that reads or
 // changes the recorder, its resources or the queue asks idle() first, with its reason. Today there is
 // one thread, so no present is ever running there: the call only counts. With a render thread it becomes
-// the join. Calls that only fill the frame packet or read the last present's result don't ask. Std only
-// (unit tested).
+// the join. Calls that only fill the frame packet or read the last present's result don't ask. The one
+// reason asked every frame is hand_over: one present at a time. Std only (unit tested).
 // Author: Claude Sonnet 5.6 (claude-sonnet-5-6), 2 January 2027.
 
 #include <atomic>
@@ -25,7 +25,8 @@
     X(timers) \
     X(surface) \
     X(diagnostic_view) \
-    X(counters)
+    X(counters) \
+    X(hand_over)
 
 namespace r5_idle
 {

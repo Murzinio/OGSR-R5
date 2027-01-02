@@ -31,6 +31,17 @@ TEST(R5DeviceIdle, DuringARunningPresentFails)
     CHECK_EQ(owner.calls(Reason::level_unload), 2u);
 }
 
+// The hand-over of the next packet asks too, so a second present can't start while one is running.
+TEST(R5DeviceIdle, ASecondHandOverDuringAPresentIsBusy)
+{
+    Owner owner;
+    CHECK(owner.idle(Reason::hand_over));
+    const Owner::Present running(owner);
+    CHECK(!owner.idle(Reason::hand_over));
+    CHECK_EQ(owner.busy(), 1u);
+    CHECK_EQ(owner.calls(Reason::hand_over), 2u);
+}
+
 TEST(R5DeviceIdle, TheReportNamesEveryReason)
 {
     Owner owner;

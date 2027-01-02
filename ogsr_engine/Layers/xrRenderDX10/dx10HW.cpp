@@ -758,6 +758,9 @@ void CHW::DestroyDevice()
 //////////////////////////////////////////////////////////////////////
 void CHW::ResetDevice(HWND m_hWnd)
 {
+    // ResizeTarget below enters the swap chain before the drain in ResizeSwapChainBuffers does.
+    if (usingR5())
+        r5::deviceIdle(r5_idle::Reason::device_reset);
     r5_audit::PhaseScope resizing(r5_audit::Phase::Resize);
     if (imguiDx11Active)
     {

@@ -68,9 +68,15 @@ inline State& state() {
     static State s;
     return s;
 }
-// Names the level used by subsequent receipts, defaulting to none for an empty name.
-inline void setLevel(const char* name) {
-    state().level = name != nullptr && name[0] != '\0' ? name : "none";
+// Names the level used by subsequent receipts, defaulting to none for an empty name. Every main view asks;
+// the string is written only for a new name (N9 T0): a row from below present() reads it at any time.
+// True when it was written.
+inline bool setLevel(const char* name) {
+    const char* wanted = name != nullptr && name[0] != '\0' ? name : "none";
+    if (state().level == wanted)
+        return false;
+    state().level = wanted;
+    return true;
 }
 
 // A null sink turns collection and rows off (every mode but native-only).

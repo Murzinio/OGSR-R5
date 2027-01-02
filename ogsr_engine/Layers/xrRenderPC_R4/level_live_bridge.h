@@ -938,6 +938,9 @@ inline void releaseDynamicCaches()
 
 // Flushes peaks and drops every producer cache and continuity.
 inline void onLevelUnload() {
+    // The last rows are read and the table cleared here, before levelUnload() or destroy() asks.
+    if (HW.nativeOnly)
+        r5::deviceIdle(r5_idle::Reason::level_unload);
     level_peaks::flush(true);
     State& s = state();
     s.visuals.clear();
