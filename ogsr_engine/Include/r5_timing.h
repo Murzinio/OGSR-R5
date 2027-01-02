@@ -99,6 +99,10 @@ bool csvOn() noexcept;
 // Adds to a count or a CPU part of the running frame. view: 0 main, 1 scope.
 void csvCount(unsigned view, r5_csv::Count item, unsigned long long value) noexcept;
 void csvCpu(unsigned view, r5_csv::Cpu part, double ms) noexcept;
+// The running frame's number, and a count for a kept frame of that number: for values that arrive
+// frames later.
+unsigned csvFrame() noexcept;
+void csvCountAt(unsigned frame, unsigned view, r5_csv::Count item, unsigned long long value) noexcept;
 // After a present. kept: a level is loaded and the present succeeded; otherwise the frame's values
 // are dropped. timeGlobal: the engine clock of the frame in ms. presented: ticks() taken right after
 // Present returned, which stamps the row; 0 takes the time of this call.

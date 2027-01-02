@@ -45,6 +45,12 @@ inline constexpr std::uint32_t kDepthBase = 0x3E800000u >> kDepthShift; // 0.25 
 static_assert(kDepthBase == 1000u, "PSAccum subtracts this number");
 inline constexpr std::uint32_t kHeaderWords = 4;
 
+// The counters of the checking mode, one set per batch: word 0 counts the lamp hits that the masks
+// missed, word 1 + row the pixels that the row adds light to.
+inline constexpr std::uint32_t kCheckRows = 1024;
+inline constexpr std::uint32_t kCheckStride = 4112; // bytes; a multiple of 16
+static_assert(kCheckStride >= (1 + kCheckRows) * 4);
+
 // The shader's bin of a pixel's view depth (> 0).
 inline std::uint32_t depthBin(float z) noexcept
 {
@@ -361,31 +367,40 @@ inline bool test(const std::uint32_t* block, std::uint32_t x, std::uint32_t y, f
     return ((block[kHeaderWords + bin] & block[kHeaderWords + tile]) >> (row % 32u)) & 1u;
 }
 
-// Positive control of the checking mode: clears, in every depth bin, the bit of the row that the
-// most tiles of the block hold, so every pixel it reaches misses it. Returns the row, or -1 when no
-// tile holds any.
-inline int clearBusiestRow(std::uint32_t* block, std::uint32_t screenHeight) noexcept
+// Positive control of the checking mode: clears the row's bit in every depth bin, so every pixel it
+// reaches misses it.
+inline void clearRow(std::uint32_t* block, std::uint32_t row) noexcept
 {
-    const std::uint32_t edge = block[0], across = block[1], words = block[2];
-    const std::size_t tiles = static_cast<std::size_t>(across) * ((screenHeight + edge - 1) / edge);
-    std::uint32_t* const bins = block + kHeaderWords;
-    const std::uint32_t* const masks = bins + static_cast<std::size_t>(kDepthBins) * words;
-    std::size_t most = 0;
+    const std::uint32_t words = block[2];
+    if (row / 32u >= words)
+        return;
+    for (std::uint32_t b = 0; b < kDepthBins; ++b)
+        block[kHeaderWords + static_cast<std::size_t>(b) * words + row / 32u] &= ~(1u << (row % 32u));
+}
+
+// The row of lights[0, count) that is the lamp of an earlier view: the same kind, within half a
+// metre, the nearest in place and direction (the faces of one point lamp share a place). -1 if none.
+inline int sameLamp(const level_lighting::Light* lights, std::uint32_t count, const level_lighting::Light& lamp) noexcept
+{
     int row = -1;
-    for (std::uint32_t r = 0; r < words * 32u; ++r)
+    float nearest = 0.25f;
+    for (std::uint32_t i = 0; i < count; ++i)
     {
-        std::size_t held = 0;
-        for (std::size_t t = 0; t < tiles; ++t)
-            held += (masks[t * words + r / 32u] >> (r % 32u)) & 1u;
-        if (held > most)
+        if (lights[i].kind != lamp.kind)
+            continue;
+        float distance = 0.0f;
+        for (int a = 0; a < 3; ++a)
         {
-            most = held;
-            row = static_cast<int>(r);
+            const float place = lights[i].position[a] - lamp.position[a];
+            const float turn = lights[i].direction[a] - lamp.direction[a];
+            distance += place * place + turn * turn;
+        }
+        if (distance < nearest)
+        {
+            nearest = distance;
+            row = static_cast<int>(i);
         }
     }
-    if (row >= 0)
-        for (std::uint32_t b = 0; b < kDepthBins; ++b)
-            bins[static_cast<std::size_t>(b) * words + row / 32] &= ~(1u << (row % 32));
     return row;
 }
 } // namespace level_lamp_mask

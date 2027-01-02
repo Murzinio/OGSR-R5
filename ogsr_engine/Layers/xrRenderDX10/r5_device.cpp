@@ -12,6 +12,7 @@
 #include "../../Include/r5_diag_gate.h"
 #include "../../Include/r5_fix_switches.h"
 #include "../../Include/r5_audit.h"
+#include "../../Include/r5_creations.h"
 #include "../../Include/level_ui.h"
 #include "r5_native_ui.h"
 #include "r5_level_draw.h"
@@ -364,6 +365,7 @@ HRESULT createCore(IDXGIAdapter* adapter, bool wantDebug, Core& core)
         return HRESULT_FROM_WIN32(GetLastError());
 
     r5_audit::installQueue(directQueue.Get());
+    r5_creations::install(device12.Get());
 
     core.device12 = device12;
     core.directQueue = directQueue;

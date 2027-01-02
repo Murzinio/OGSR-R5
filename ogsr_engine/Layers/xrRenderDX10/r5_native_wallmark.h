@@ -16,6 +16,8 @@
 #include <d3dcompiler.h>
 #include <wrl/client.h>
 
+#include <algorithm>
+#include <bit>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -24,6 +26,7 @@
 #include <vector>
 
 #include "../../Include/level_view.h"
+#include "../../Include/r5_fix_switches.h"
 #include "../../Include/level_wallmark.h"
 #include "../../Include/level_wallmark_shader.h"
 #include "../../Include/r5_audit.h"
@@ -58,6 +61,13 @@ public:
         void reset() noexcept
         {
             heap_.Reset();
+            capacity_ = 0;
+            clear();
+        }
+
+        // Forgets the table and the receipts and keeps the heap for a later frame of this slot.
+        void clear() noexcept
+        {
             descriptorCount_ = 0;
             stride_ = 0;
             issued_.clear();
@@ -67,7 +77,13 @@ public:
         HRESULT prepare(ID3D12Device* device, ID3D12Resource* id,
             const level_wallmark::Stream& stream)
         {
-            reset();
+            // N9 keep_objects: the slot has retired, so its heap can be written again and only
+            // grows. Off, every frame creates its own, as before.
+            const bool keep = !r5_fix_switches::off(r5_fix_switches::Fix::keep_objects);
+            if (keep)
+                clear();
+            else
+                reset();
             if (device == nullptr || id == nullptr || !stream.active)
                 return E_INVALIDARG;
             if (stream.draws.size() > level_wallmark::kMaxDraws)
@@ -85,11 +101,24 @@ public:
                 static_cast<UINT>(stream.draws.size()) + 1u;
             D3D12_DESCRIPTOR_HEAP_DESC heap{};
             heap.Type = D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;
-            heap.NumDescriptors = descriptors;
+            heap.NumDescriptors = keep ? std::bit_ceil((std::max)(descriptors, 64u)) : descriptors;
             heap.Flags = D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE;
             Microsoft::WRL::ComPtr<ID3D12DescriptorHeap> fresh;
-            HRESULT hr = device->CreateDescriptorHeap(
-                &heap, IID_PPV_ARGS(&fresh));
+            HRESULT hr = S_OK;
+            if (heap_ && capacity_ >= descriptors)
+                fresh = heap_;
+            else
+            {
+                hr = device->CreateDescriptorHeap(&heap, IID_PPV_ARGS(&fresh));
+                // Growing failed: give the slot's old heap back first and ask for no more than needed.
+                if (keep && (FAILED(hr) || !fresh))
+                {
+                    heap_.Reset();
+                    capacity_ = 0;
+                    heap.NumDescriptors = descriptors;
+                    hr = device->CreateDescriptorHeap(&heap, IID_PPV_ARGS(fresh.ReleaseAndGetAddressOf()));
+                }
+            }
             if (FAILED(hr) || !fresh)
                 return FAILED(hr) ? hr : E_FAIL;
             const UINT stride = device->GetDescriptorHandleIncrementSize(
@@ -152,6 +181,8 @@ public:
             {
                 return E_OUTOFMEMORY;
             }
+            if (fresh != heap_)
+                capacity_ = heap.NumDescriptors;
             heap_ = std::move(fresh);
             descriptorCount_ = descriptors;
             stride_ = stride;
@@ -204,6 +235,7 @@ public:
 
     private:
         Microsoft::WRL::ComPtr<ID3D12DescriptorHeap> heap_;
+        UINT capacity_ = 0; // descriptors the heap holds
         UINT descriptorCount_ = 0;
         UINT stride_ = 0;
         std::vector<level_wallmark::Draw> issued_;

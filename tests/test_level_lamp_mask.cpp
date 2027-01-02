@@ -3,9 +3,11 @@
 // test of PSAccum, written again here in float.
 // Author: Claude Sonnet 5.6 (claude-sonnet-5-6).
 
+#define NOMINMAX // d3dcompiler.h brings windows.h
 #include "mini_test.h"
 
 #include "../ogsr_engine/Include/level_deferred_shader.h"
+#include "../ogsr_engine/Include/level_gbuffer_shader.h"
 #include "../ogsr_engine/Include/level_lamp_mask.h"
 
 #include <algorithm>
@@ -13,8 +15,15 @@
 #include <cmath>
 #include <cstdint>
 #include <random>
+#include <string>
 #include <string_view>
 #include <vector>
+
+#include <d3d11shader.h>
+#include <d3dcompiler.h>
+#include <wrl/client.h>
+#pragma comment(lib, "d3dcompiler.lib")
+#pragma comment(lib, "dxguid.lib")
 
 namespace
 {
@@ -407,8 +416,8 @@ TEST(LampMask, AClearedLampIsFound)
     const std::vector<Light> lights{lamp(Kind::Point, {-6, 0, 12}, 2.0f), lamp(Kind::Point, {1, 0, 10}, 5.0f),
         lamp(Kind::Point, {7, 0, 14}, 2.0f)};
     auto block = build(camera, lights);
-    const int row = masks::clearBusiestRow(block.data(), camera.height);
-    CHECK_EQ(row, 1);
+    masks::clearRow(block.data(), 1);
+    masks::clearRow(block.data(), 40); // past the words: nothing happens
     const masks::Axes axes(camera.view);
     std::uint32_t missed[3]{};
     for (std::uint32_t y = 0; y < camera.height; y += 16)
@@ -420,8 +429,52 @@ TEST(LampMask, AClearedLampIsFound)
     CHECK_EQ(missed[0], 0u);
     CHECK(missed[1] > 0u);
     CHECK_EQ(missed[2], 0u);
-    auto none = build(camera, {lamp(Kind::Point, {0, 0, -10}, 2.0f)});
-    CHECK_EQ(masks::clearBusiestRow(none.data(), camera.height), -1);
+}
+
+// The control clears the lamp that lit the most pixels of an earlier view; its row may have moved.
+TEST(LampMask, TheSameLampOfALaterView)
+{
+    const Light wall = lamp(Kind::Point, {4, 1, 9}, 3.0f);
+    const Light front = lamp(Kind::OmniFace, {1, 2, 3}, 5.0f, {0, 0, 1}, 0.4f);
+    const Light right = lamp(Kind::OmniFace, {1, 2, 3}, 5.0f, {1, 0, 0}, 0.4f);
+    const std::vector<Light> lights{lamp(Kind::Point, {1, 2, 3}, 5.0f), right, wall, front};
+    CHECK_EQ(masks::sameLamp(lights.data(), 4, front), 3);
+    CHECK_EQ(masks::sameLamp(lights.data(), 4, right), 1);
+    CHECK_EQ(masks::sameLamp(lights.data(), 4, lamp(Kind::Point, {4.1f, 1, 9}, 3.0f)), 2); // moved a little
+    CHECK_EQ(masks::sameLamp(lights.data(), 4, lamp(Kind::Point, {4, 1, 12}, 3.0f)), -1);
+    CHECK_EQ(masks::sameLamp(lights.data(), 2, wall), -1);
+}
+
+// The counters exist in the check build only, as the raw UAV at u1 that the root signature binds.
+TEST(LampMask, OnlyTheCheckBuildWritesCounters)
+{
+    const auto uavs = [](const char* defines)
+    {
+        const std::string text = std::string(defines) + level_gbuffer::source + "\n" + level_deferred::source;
+        Microsoft::WRL::ComPtr<ID3DBlob> code, errors;
+        CHECK(SUCCEEDED(D3DCompile(text.data(), text.size(), "r5_deferred", nullptr, nullptr, "PSAccum", "ps_5_0",
+            D3DCOMPILE_ENABLE_STRICTNESS | D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &code, &errors)));
+        std::uint32_t found = 0;
+        Microsoft::WRL::ComPtr<ID3D11ShaderReflection> reflection;
+        if (!code || FAILED(D3DReflect(code->GetBufferPointer(), code->GetBufferSize(), IID_PPV_ARGS(&reflection))))
+            return 99u;
+        D3D11_SHADER_DESC desc{};
+        reflection->GetDesc(&desc);
+        for (UINT i = 0; i < desc.BoundResources; ++i)
+        {
+            D3D11_SHADER_INPUT_BIND_DESC bind{};
+            reflection->GetResourceBindingDesc(i, &bind);
+            if (bind.Type != D3D_SIT_UAV_RWBYTEADDRESS)
+                continue;
+            ++found;
+            CHECK_EQ(bind.BindPoint, 1u);
+            CHECK_EQ(bind.Dimension, D3D_SRV_DIMENSION_BUFFER);
+        }
+        return found;
+    };
+    CHECK_EQ(uavs(""), 0u);
+    CHECK_EQ(uavs("#define N7_LAMP_EARLY 1\n#define N7_LAMP_MASK 1\n"), 0u);
+    CHECK_EQ(uavs("#define N7_LAMP_EARLY 1\n#define N7_LAMP_MASK 1\n#define N7_LAMP_MASK_CHECK 1\n"), 1u);
 }
 
 TEST(LampMask, LargerTilesWhenTheRoomIsSmall)

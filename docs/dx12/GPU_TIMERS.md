@@ -25,6 +25,12 @@ Each performance fix of [the plan](../R5_PERFORMANCE_PLAN.md) has an off switch,
 
 The names are in [r5_fix_switches.h](../../ogsr_engine/Include/r5_fix_switches.h). A change counts from the next frame. The CSV column `fix_off` is the mask of the fixes that were off in that row: bit 0 is the first name of the list. The full mesh diagnostic `-level_live_full_mesh_check` keeps `list_checks` off for the whole run, and the column shows it.
 
+With the CSV on, every creation call over 2 ms in play writes `R5CREATE <frame> <play> <method> ms= at=<module>+0x<offset>`: the caller as an offset in its module, to be named offline with the PDB. `-r5_creation_stacks` (needs `-r5_diag`, off by default) adds the call stack; naming it takes over 100 ms and changes the working directory meanwhile, so such a run is no measurement. `R5TARGETS <frame> <play> ms= created= createMs=` is written for every preparation of a frame slot's targets over 2 ms.
+
+Not seen: objects made before play (loading, the menu), command lists, objects of a second device (the methods are replaced once, for the first device), and destructions.
+
+The fix `keep_objects` (author: Claude Sonnet 5.6) stops the per-frame creations: the wallmark and water descriptor heaps of a frame slot are kept and only grow, the water scene copy survives a frame without water, and the distortion targets survive a frame without particles.
+
 ## File
 
 `r5_frames_<date>_<time>_<process id>_<n>.csv` in the logs folder, written when a level is unloaded and at quit. An existing file is never overwritten. The log says where it went:
@@ -58,6 +64,7 @@ All times are in milliseconds. A frame has a `main` row, and a `pip` row when a 
 | `shadow_faces` | Lamp shadow faces drawn (up to six for a point lamp) |
 | `shadow_batches` | Batches of those faces |
 | `lamp_faces_empty` | Lamp faces of the view without a single caster. The light pass never reads their maps |
+| `d3d12_creations` | D3D12 objects (resources, heaps, descriptor heaps, pipeline states, root signatures, query heaps, fences, command allocators, command signatures) created in play (main row, the engine's device) |
 | `upload_bytes` | Bytes the view took from the frame's upload arena (constants, instance rows, dynamic vertices). First-use geometry and texture uploads are not in it |
 | `frame_upload_bytes` | The same for the whole recording, post chain included (main row) |
 | `rigid_draws`, `rigid_meshes` | Rigid draws, and how many different meshes (by content) they use |
@@ -164,6 +171,25 @@ The repairs of this table are fix switches (see Fix switches): `tonemap_once` tu
 With `post_repairs` on there is one known difference: only when a script or the console starts rain from one frame to the next, the rain streaks are missing for that one frame, because the blur chain they read was not drawn in the frame before.
 
 Frames without R4's ACES on the native display route, and frames with depth of field (which rewrites the hub before the grade), take the old path. One FP16 target per frame slot is added (28.1 MiB each at 2560x1440, three slots).
+
+## Temporal resolve and scene copy
+
+Added by Claude Sonnet 5.6 (claude-sonnet-5-6), 2 January 2027. Two more fix switches, both only on the native display route.
+
+| Fix switch | What it turns off | Pass that changes |
+|---|---|---|
+| `temporal_fetch` | The resolve reads the nine depths with two gathers and two loads, the history with one bilinear sample, one object id and no alpha of a deferred view's hub; it neither writes nor reads the HUD mask history, which only the linear resolve reads | `post_temporal` |
+| `resolve_copy` | The deferred display draw, which copies the scene into the colour hub, is left out when the temporal resolve has a history and the frame dumps nothing: the resolve reads the scene itself and its copy back writes the whole hub. The hub's alpha stays 1 | `resolve` |
+
+`temporal_fetch` picks the same depth offset as before. The history sample has the value of the four loads where the reprojection lands on a pixel centre (a still camera on a still surface, and motion by whole pixels). Elsewhere the sampler holds the fraction in 1/256 steps, so the sampled position differs by up to 1/512 of a pixel per axis: less than one 8-bit code even over noise. R4 takes one bilinear sample too. A failed optional shader logs `R5REPAIR off=temporal_fetch` and the resolve reads as before.
+
+### `temporal_direct`, off unless asked
+
+Not a fix switch, because it changes the picture: `-r5_temporal_direct` or console `r5_temporal_direct 1`, both only with `-r5_diag`. `r5_fix_off` does not touch it.
+
+The display resolve's history already holds display values. Today the resolve's copy back maps them to scene linear (8 ACES iterations per pixel) and the grade maps them to display values again. With the switch, the copy back and the stored hub image are left out, and the grade, the bloom map and the `ss_manowar` mask read the history. That is R4's order, which never maps its TAA output again. Passes: `post_temporal`, `post_display`.
+
+A frame keeps today's path when anything reads the linear hub: depth of field, the linear blur chain (rain streaks, bloom without its own map, `post_repairs` off), a dump, no history (first frame, resize, reset, camera cut, AA off), `tonemap_once` off, or a stored shader variant that is not there. The log says which: `R5DIRECT frame=... on=0|1 why=...`, one row per change, 64 rows at most. The decision is in [level_temporal_direct.h](../../ogsr_engine/Include/level_temporal_direct.h).
 
 ## How the passes add up
 
