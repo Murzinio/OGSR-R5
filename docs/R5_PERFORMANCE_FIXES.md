@@ -164,11 +164,37 @@ DX12 of round 4 against the initial R4, average fps, **calculated** from both co
 
 p95 and the slowest 1 % count for the goal too and are not in this table. The goal is decided by measured runs at the end of N9.
 
-## In work
+## Optimization team round 1
 
-| Task | What it is for | State |
-|---|---|---|
-| Optimization team, round 1 | Experiments that show the most each big change can bring, and some small savings | Being finished; the small ones are merged together |
+GPT-6.3 Astra (gpt-6.3-astra), Claude Opus 5.6 and Gemini Neon, 2 January 2027. Release `e08886904`, 2560×1440. Each row switches all four changes together within one start, with the render-thread mode held fixed. The real fight keeps moving. Paired mean frame time, 12 pairs after settling, 95% half-width. The control repeats the measurement with the package always on. The fps and 1% lows pool the retained frames. Different starts have different fights, so compare only within a row.
+
+| Preset | Thread | Scene | Frame ms before → after | Saved ms (% of whole frame) | Control change ms | fps before → after | 1% low before → after |
+|---|---|---|---|---|---|---|---|
+| Default | off | Fight | 12.68 → 11.54 | 1.14 ± 0.36 (9.0%) | −0.10 ± 0.36 | 79.3 → 87.3 | 52.2 → 58.3 |
+| Extreme | off | Fight | 12.16 → 10.85 | 1.31 ± 0.42 (10.8%) | +0.30 ± 0.49 | 82.6 → 92.9 | 55.4 → 62.2 |
+| Default | off | Standing | 5.45 → 5.38 | 0.07 ± 0.13 (1.4%, uncertain) | +0.06 ± 0.13 | 184.1 → 187.0 | 103.1 → 104.0 |
+| Extreme | off | Standing | 7.05 → 6.91 | 0.14 ± 0.02 (1.9%) | −0.01 ± 0.02 | 141.9 → 144.7 | 97.2 → 98.1 |
+| Default | on | Fight | 9.33 → 8.99 | 0.34 ± 0.39 (3.6%, uncertain) | +0.04 ± 0.21 | 107.6 → 111.9 | 66.8 → 67.7 |
+| Default | on | Standing | 5.71 → 5.65 | 0.052 ± 0.034 (0.9%) | +0.004 ± 0.016 | 175.3 → 176.9 | 94.5 → 98.8 |
+| Extreme | on | Fight | 10.27 → 9.81 | 0.45 ± 0.32 (4.4%) | −0.21 ± 0.38 | 97.8 → 102.5 | 59.7 → 63.4 |
+| Extreme | on | Standing | 7.39 → 7.25 | 0.14 ± 0.11 (1.9%) | −0.04 ± 0.09 | 135.4 → 138.0 | 80.2 → 83.5 |
+
+The individual timers below explain the package. They overlap other work. Each percentage compares the timer difference with the full package-off frame in the same run.
+
+| Switch | DX12 change | Measured contribution with the thread off | R4 | Vulkan |
+|---|---|---|---|---|
+| `static_early` | Collect the static camera list while particles and bones finish. Turning this off disables both scheduling changes. | Sun preparation in the fight fell by 0.50 of 12.68 ms at Default and 0.48 of 12.16 ms at Extreme (about 4% each). | Unchanged | Separate collector can adopt the schedule |
+| `sun_static_early` | During the dynamic walk, collect static and tree sun casters on main. Resume at the next ordinal for moving casters. | Dynamic step in the fight fell by 0.29 and 0.28 ms (about 2.3% each). | Unchanged | Separate collector can use the split |
+| `volume_filter` | Combine active volumetric inputs with bilinear samples, preserving edge weights and skipping absent inputs. | Extreme standing combine fell by 0.038 of 7.05 ms (0.54%). | Unchanged | Can use the filter where sampling matches |
+| `manowar_direct` | Bloom and grade read the producing slot’s term. Restore its render-target state after grade. | Extreme standing shafts fell by 0.069 of 7.05 ms (0.98%). | Unchanged | Can reuse the slot lifetime if implementing this chain |
+
+With the thread off, all six groups of four blocks improved in each fight. With it on, five of six improved at each preset. The Extreme estimate nearly touches zero when grouped (0.455 ± 0.439 ms). The render thread remains off by default. In separate Default starts with pictures included, the fight saved 1.13 of 16.12 ms (7.0%) off and 1.53 of 13.45 ms (11.4%) on. This spread limits predictions for other fights. The initial R4 comparison above predates this package.
+
+**Validation.** 2,285 local tests passed. Both debug starts completed the scope, fight, preset switches and quickload with zero errors, warnings or remaining references. The Vulkan module built, passed its offscreen check and presented 1,228 frames in the game. All 24 dedicated picture comparisons were within control variation. One extra combined run exceeded the street control at the tighter threshold (3,739 versus 3,452 pixels), stayed inside at the wider one and showed scattered differences with no visible change.
+
+**Open issue.** One additional Default start with the thread off asserted in `CKinematicsAnimated::LL_PlayCycle` during the bunker return after shooting and frozen pictures. Exit was zero but the timing file was missing. Excluded that start. Neither the pre-package control nor the exact package repeat reproduced it. Cause unresolved. Speed and pictures ran separately for the primary table.
+
+**Excluded.** `sun_sky` changed its pass by only 0.010 ± 0.014 ms at Extreme standing, well under 1% of the frame. `surface_class` saved 0.017 ± 0.063 of 5.26 ms (0.3%, uncertain) at Default standing for three extra pipelines. The counter prototype adds an atomic load on disabled mesh checks and runs expensive face comparisons during ordinary profiling. The [large experiments](R5_PERFORMANCE_PLAN.md#optimization-team-round-1) remain outside production.
 
 ## Planned, not started
 
