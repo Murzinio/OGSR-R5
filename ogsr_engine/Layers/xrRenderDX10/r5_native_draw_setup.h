@@ -1,11 +1,11 @@
 #pragma once
 
-// The draw setup paths of the frame being recorded (N9 brief I, Include/level_draw_setup.h).
-// Recording runs on one thread. Latched once per frame, so every pass of a frame takes the same paths.
+// What the recorders do differently under the performance fixes of N9 brief I. Every fix is on unless
+// its name is off (Include/r5_fix_switches.h: draw_prepare, draw_delta, shadow_constants, pose_share,
+// opaque_ps, mode_samples).
 // Author: Claude Sonnet 5.6 (claude-sonnet-5-6).
 
-#include "../../Include/level_draw_setup.h"
-#include "../../Include/r5_diag_gate.h"
+#include "../../Include/r5_fix_switches.h"
 
 #include <windows.h>
 #include <d3d12.h>
@@ -15,21 +15,8 @@
 
 namespace r5::native
 {
-// The mask of level_draw_setup bits. All paths on until latchDrawSetup() says otherwise.
-inline unsigned gDrawSetup = ~0u;
-
-inline bool drawSetup(unsigned path) noexcept { return (gDrawSetup & path) != 0u; }
-
-inline void latchDrawSetup() noexcept
-{
-    static const unsigned offByLine = (r5_diag_gate::has("-r5_no_draw_prepare") ? level_draw_setup::kPrepared : 0u) |
-        (r5_diag_gate::has("-r5_no_draw_delta") ? level_draw_setup::kDelta : 0u) |
-        (r5_diag_gate::has("-r5_no_shadow_constants") ? level_draw_setup::kCasters : 0u) |
-        (r5_diag_gate::has("-r5_no_pose_share") ? level_draw_setup::kPose : 0u) |
-        (r5_diag_gate::has("-r5_no_opaque_ps") ? level_draw_setup::kOpaque : 0u) |
-        (r5_diag_gate::has("-r5_no_mode_samples") ? level_draw_setup::kModeSamples : 0u);
-    gDrawSetup = ~offByLine;
-}
+// True unless the fix is switched off for the view being recorded.
+inline bool fixOn(r5_fix_switches::Fix fix) noexcept { return !r5_fix_switches::off(fix); }
 
 // What the draws of one run left on the command list, so that the next one sets only what differs.
 // With the delta path off every call goes to the list, in the same order.

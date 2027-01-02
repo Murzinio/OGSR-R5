@@ -83,7 +83,7 @@ public:
     }
 
     // Starts a run of bind() calls with nothing else recorded on the list between them.
-    void beginDraws() noexcept { state_.begin(drawSetup(level_draw_setup::kDelta)); }
+    void beginDraws() noexcept { state_.begin(fixOn(r5_fix_switches::Fix::draw_delta)); }
 
     // The two input-assembler bindings of a run's draws, set only where they differ.
     void vertexBuffers(ID3D12GraphicsCommandList* list, UINT count, const D3D12_VERTEX_BUFFER_VIEW* views) noexcept
@@ -104,7 +104,7 @@ public:
         if (list == nullptr || arena == nullptr)
             return E_POINTER;
         // Zero leaves every lookup to each draw; else what was looked up under this serial is kept.
-        const std::uint64_t serial = drawSetup(level_draw_setup::kPrepared) ? textureSerial() : 0u;
+        const std::uint64_t serial = fixOn(r5_fix_switches::Fix::draw_prepare) ? textureSerial() : 0u;
         const level_surface::Binding* binding = nullptr;
         std::uint32_t uvOffset = 0;
         if (!resolveDraw(draw, serial, binding, uvOffset) ||
@@ -430,8 +430,8 @@ public:
         const std::size_t layout = tree != nullptr ? 2u : (uvOffset == 24u ? 0u : 1u);
         // The shader clips exactly where the constants say Cutout (bindingKind or staticCutout).
         const bool alphaTest = staticCutout || binding->kind == level_surface::Kind::Cutout;
-        const bool modeSamples = deferred_ && drawSetup(level_draw_setup::kModeSamples);
-        const std::size_t variant = (deferred_ && !alphaTest && drawSetup(level_draw_setup::kOpaque) ? kOpaqueVariant : 0u) |
+        const bool modeSamples = deferred_ && fixOn(r5_fix_switches::Fix::mode_samples);
+        const std::size_t variant = (deferred_ && !alphaTest && fixOn(r5_fix_switches::Fix::opaque_ps) ? kOpaqueVariant : 0u) |
             (modeSamples ? kModeVariant : 0u);
         ID3D12PipelineState* pso = variant != 0 ? variantPsos_[variant - 1][layout].Get() : psos_[layout].Get();
         ID3D12RootSignature* root = root_.Get();

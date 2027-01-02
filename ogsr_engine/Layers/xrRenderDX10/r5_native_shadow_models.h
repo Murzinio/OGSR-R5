@@ -144,7 +144,7 @@ public:
         ) noexcept
     {
         // The caller restores the level's heap when this is set; off, it always does.
-        const bool split = drawSetup(level_draw_setup::kCasters);
+        const bool split = fixOn(r5_fix_switches::Fix::shadow_constants);
         switchedHeap_ = !split;
         try
         {
@@ -231,8 +231,8 @@ public:
             list->SetGraphicsRootSignature(root);
             list->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
             DrawState state;
-            state.begin(drawSetup(level_draw_setup::kDelta), split);
-            const bool sharePose = drawSetup(level_draw_setup::kPose);
+            state.begin(fixOn(r5_fix_switches::Fix::draw_delta), split);
+            const bool sharePose = fixOn(r5_fix_switches::Fix::pose_share);
             if (sharePose)
             {
                 // The longest pose of each skeleton first, so that its other submeshes bind it.

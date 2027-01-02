@@ -418,7 +418,7 @@ private:
     {
         HRESULT hr = S_OK;
         // Static and tree draws set only what differs from the one before; the root below too.
-        state_.begin(drawSetup(level_draw_setup::kDelta), drawSetup(level_draw_setup::kCasters));
+        state_.begin(fixOn(r5_fix_switches::Fix::draw_delta), fixOn(r5_fix_switches::Fix::shadow_constants));
         // Ordinal merge: exactly one side owns each ordinal, in order.
         const std::size_t total =
             cascade.statics.size() + cascade.trees.size();

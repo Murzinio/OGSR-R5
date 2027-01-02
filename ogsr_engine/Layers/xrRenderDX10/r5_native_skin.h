@@ -784,7 +784,7 @@ private:
     static HRESULT palettes(FrameArena* arena, const level_skin::Draw& draw, UploadSlice& out)
     {
         const std::size_t size = draw.palette.size() * sizeof(level_skin::Bone);
-        if (drawSetup(level_draw_setup::kPose))
+        if (fixOn(r5_fix_switches::Fix::pose_share))
         {
             return arena->pose(level_pose_share::skeleton(draw.object, draw.model), draw.palette.data(),
                 draw.previousPalette.data(), size, out);
@@ -800,7 +800,7 @@ private:
     static HRESULT primePoses(FrameArena* arena, const level_skin::Stream& stream, std::size_t first,
         std::size_t end)
     {
-        if (!drawSetup(level_draw_setup::kPose))
+        if (!fixOn(r5_fix_switches::Fix::pose_share))
             return S_OK;
         try
         {
