@@ -39,7 +39,11 @@
     X(wallmark_skin) \
     X(caster_once) \
     X(shadow_proof) \
-    X(render_thread)
+    X(render_thread) \
+    X(volume_filter) \
+    X(manowar_direct) \
+    X(static_early) \
+    X(sun_static_early)
 
 namespace r5_fix_switches
 {

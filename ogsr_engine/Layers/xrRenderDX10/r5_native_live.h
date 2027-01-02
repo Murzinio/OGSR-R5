@@ -1611,7 +1611,14 @@ private:
         // display image while the colour hub keeps nothing of the frame. Else null.
         ID3D12Resource* directHistory = nullptr;
         Microsoft::WRL::ComPtr<ID3D12Resource> shaftsTerm;
+        // Borrowed from PostManowarPass for this recording only. The pass retains its slot
+        // through GPU retirement. The optional copy stays separate for live A/B switches.
+        ID3D12Resource* directManowar = nullptr;
         bool shaftsTermActive = false;
+        ID3D12Resource* shaftsInput() const noexcept
+        {
+            return directManowar ? directManowar : shaftsTermActive ? shaftsTerm.Get() : nullptr;
+        }
         bool shaftsManowar = false; // the term is ss_manowar's two images
         SunVolumeTarget sunVolume;
         float gradeCas = 0.f; // set by recordTemporal when the grade owns CAS
@@ -2240,6 +2247,7 @@ private:
         main.postSceneCaptured = false;
         main.hubFromScene = false;
         main.directHistory = nullptr;
+        main.directManowar = nullptr;
         main.postFinalIndex = -1;
         main.gradeBloomSkip = "grade_disabled";
         main.gradeLensLayersSkip = "grade_disabled";
@@ -2463,6 +2471,15 @@ private:
             hr = timed(r5_gpu::Pass::post_grade, [&] { return recordGrade(device, list, slot, slotIndex); });
         if (FAILED(hr))
             return hr;
+        // Bloom and grade have both finished reading the term. Restore the pass's RT
+        // invariant even when bloom was skipped or the next use will have the fix off.
+        if (main.directManowar)
+        {
+            const auto back = transition(main.directManowar, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE,
+                D3D12_RESOURCE_STATE_RENDER_TARGET);
+            list->ResourceBarrier(1, &back);
+            main.directManowar = nullptr;
+        }
         endTemporalDirect(list, slot.targets[0]);
         failedCall_ = "recordPostPp",
             hr = timed(r5_gpu::Pass::post_grade, [&] { return recordPostPp(device, list, slot, slotIndex); });
@@ -4185,7 +4202,7 @@ private:
         HRESULT hr = manowar_.prepare(device, slotIndex, inputs.display, {view.width, view.height});
         if (SUCCEEDED(hr))
             hr = postBloom_.ensureManowar(device);
-        if (SUCCEEDED(hr))
+        if (SUCCEEDED(hr) && r5_fix_switches::off(r5_fix_switches::Fix::manowar_direct))
             hr = ensureManowarTerm(device, main, view);
         for (unsigned i = 0; i < 16 && SUCCEEDED(hr); ++i)
             hr = ensureGrade(device, (i & 1) != 0, (i & 2) != 0, true, (i & 4) != 0, (i & 8) != 0, true);
@@ -4232,18 +4249,29 @@ private:
             return hr;
         list->OMSetRenderTargets(0, nullptr, FALSE, nullptr);
 
-        if (FAILED(hr = ensureManowarTerm(device, main, view)))
-            return hr;
-        D3D12_RESOURCE_BARRIER barriers[] = {
-            transition(main.shaftsTerm.Get(), D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE,
-                D3D12_RESOURCE_STATE_COPY_DEST),
-            transition(term, D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATE_COPY_SOURCE),
-        };
-        list->ResourceBarrier(2, barriers);
-        copyTexture(list, main.shaftsTerm.Get(), term);
-        for (auto& barrier : barriers)
-            std::swap(barrier.Transition.StateBefore, barrier.Transition.StateAfter);
-        list->ResourceBarrier(2, barriers);
+        if (!r5_fix_switches::off(r5_fix_switches::Fix::manowar_direct))
+        {
+            // The slot already owns exactly the FP16 image both readers need.
+            const auto read = transition(term, D3D12_RESOURCE_STATE_RENDER_TARGET,
+                D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+            list->ResourceBarrier(1, &read);
+            main.directManowar = term;
+        }
+        else
+        {
+            if (FAILED(hr = ensureManowarTerm(device, main, view)))
+                return hr;
+            D3D12_RESOURCE_BARRIER barriers[] = {
+                transition(main.shaftsTerm.Get(), D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE,
+                    D3D12_RESOURCE_STATE_COPY_DEST),
+                transition(term, D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATE_COPY_SOURCE),
+            };
+            list->ResourceBarrier(2, barriers);
+            copyTexture(list, main.shaftsTerm.Get(), term);
+            for (auto& barrier : barriers)
+                std::swap(barrier.Transition.StateBefore, barrier.Transition.StateAfter);
+            list->ResourceBarrier(2, barriers);
+        }
         main.shaftsTermActive = true;
         main.shaftsManowar = true;
         frameRow("LEVELMANOWAR %u %u main draws=%u", view.frame, view.play,
@@ -4506,7 +4534,7 @@ private:
                 return R5_UNEXPECTED; // temporal_direct: the hub holds nothing of this frame
             HRESULT hr = postBloom_.recordMap(device, list, slotIndex, display, settings.grade,
                 response.exposureScale, stored ? displayImage(main) : main.color.Get(),
-                main.shaftsTermActive ? main.shaftsTerm.Get() : nullptr,
+                main.shaftsInput(),
                 main.shaftsManowar, stored);
             if (FAILED(hr))
                 return hr;
@@ -6083,7 +6111,7 @@ float2 PSMover(VSOutput input) : SV_Target0
             return R5_UNEXPECTED;
         device->CreateShaderResourceView(bloom, &srv, offset(srvStart, gradeSrvStride_, srvIndex + 1));
 
-        device->CreateShaderResourceView(main.shaftsTermActive ? main.shaftsTerm.Get() : nullptr, &srv,
+        device->CreateShaderResourceView(main.shaftsInput(), &srv,
             offset(srvStart, gradeSrvStride_, srvIndex + kGradeShaftsSrvOffset));
 
         main.gradeLensLayersSkip = "disabled";

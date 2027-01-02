@@ -408,14 +408,29 @@ void CRender::Render()
         // Live static traversal leaves lstLODs in traversal order for meadow.
         // calculate_static does not start the R4 preparation task in this mode.
 
+        // The camera's static list is complete here: only static walks fill it, and the dynamic walk below
+        // adds nothing to it. Harvest it now, while the pool still works on particles and bones, instead of
+        // waiting for them first. The harvest reads neither. Opens the view earlier; the light export and
+        // the dynamic walk keep their order (Claude Opus 5.6).
+        const auto harvestStatic = [&] {
+            r4density::Scope density(Device.dwFrame, m_bRenderingPipScope, -1);
+            level_live_bridge::beginGBuffer();
+            dsgraph.r_dsgraph_render_graph_static(0);
+        };
+        const bool staticEarly = !r5_fix_switches::off(r5_fix_switches::Fix::static_early);
+        if (staticEarly)
+        {
+            step.next("r_graph");
+            harvestStatic();
+        }
+
         // Sun SPLIT, early half: on an armed deferred view (loading
         // or playback, boot identity skipped) join the dynamic dependencies
         // as the early72 pilot did, then run the real r_sun.init/calculate
         // once on this thread, never run/sync/render/flush. Loading preplay
         // restores/parks immediately with no packets; playback keeps the
         // calculated contexts alive in splitSun until the original harvest
-        // site below. Unarmed runs never enter. No beginGBuffer or camera
-        // work moves here.
+        // site below. Unarmed runs never enter.
         step.next("r_sun_prepare");
         level_shadow_bridge::SplitSun splitSun(*this, r_sun);
         {
@@ -443,12 +458,24 @@ void CRender::Render()
 
         step.next("r_dynamic");
         r_main.calculate_dynamic();
+        // Meanwhile the sun's statics and trees, which the dynamic walk doesn't touch (Claude Opus 5.6).
+        if (staticEarly && !r5_fix_switches::off(r5_fix_switches::Fix::sun_static_early))
+        {
+            const int playIdx = level_lighting_bridge::renderFrameIndex();
+            const uint32_t play = playIdx < 0 ? level_live::kUnavailablePlay : static_cast<uint32_t>(playIdx);
+            if (level_lighting_bridge::sunArmed(play))
+            {
+                step.next("r_sun_consume");
+                splitSun.consumeStatics(play, m_bRenderingPipScope, Device.dwFrame);
+                step.next("r_dynamic");
+            }
+        }
         r_main.wait_dynamic();
 
         step.next("r_lights");
         // Lighting: the armed native view exports the real light package
         // exactly once per view, synchronously on this thread after the
-        // dynamic wait and before the static graph - no new async worker, no
+        // dynamic wait and before the dynamic harvest - no new async worker, no
         // D3D11 submission and no occlusion query. The candidates join the
         // view inside level_live_bridge::commit. Unarmed runs never enter the
         // gate and keep the original no-ExportLights behavior of this mode.
@@ -456,11 +483,8 @@ void CRender::Render()
             ExportLights();
 
         step.next("r_graph");
-        {
-            r4density::Scope density(Device.dwFrame, m_bRenderingPipScope, -1);
-            level_live_bridge::beginGBuffer();
-            dsgraph.r_dsgraph_render_graph_static(0);
-        }
+        if (!staticEarly)
+            harvestStatic();
 
         // Rigid: the same view also harvests its pass-0 dynamic list in
         // the original order, without issuing any D3D11 call. The stream joins

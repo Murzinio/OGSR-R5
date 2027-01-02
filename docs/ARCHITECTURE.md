@@ -58,7 +58,11 @@ The console command `renderer` and the video options' Render list hold `renderer
 
 ## R5 DX12
 
-Renderer selection fails closed on invalid or conflicting requests ([renderer_selection.h](../ogsr_engine/Include/renderer_selection.h)). The device interface separates compatibility, hybrid-native and native-only creation. It defines one direct queue and fence, main-thread submission and presentation, and fence retirement before resource reuse ([r5_device.h](../ogsr_engine/Layers/xrRenderDX10/r5_device.h)). Record of the design: [DESIGN.md](dx12/DESIGN.md).
+Renderer selection fails closed on invalid or conflicting requests ([renderer_selection.h](../ogsr_engine/Include/renderer_selection.h)). The device interface separates compatibility, hybrid-native and native-only creation. It defines one direct queue and fence, main-thread submission and presentation by default, and fence retirement before resource reuse ([r5_device.h](../ogsr_engine/Layers/xrRenderDX10/r5_device.h)). Record of the design: [DESIGN.md](dx12/DESIGN.md).
+
+**Round 1 collection and recording** (GPT-6.3 Astra, gpt-6.3-astra). The DX12 live bridge harvests the static camera list on the main thread while particles and bones finish. It can then collect static and tree sun casters during dynamic visibility. The same main thread still exports lights and reads moving objects after the join. Vulkan keeps its separate collection order in [level_collect_render.cpp](../ogsr_engine/Layers/xrRenderPC_R4/level_collect_render.cpp). The shared view layout is unchanged.
+
+DX12 submits on the main thread by default. With the optional [render thread](R5_PERFORMANCE_FIXES.md#render-thread-merged-on-2-january-2027-off-by-default), the recorder receives a finished packet. In both modes the frame slot owns the Manowar target until its fence retires. Bloom and grade sample that target directly, so the recorder needs no separate copy for them.
 
 ## R5 Vulkan
 

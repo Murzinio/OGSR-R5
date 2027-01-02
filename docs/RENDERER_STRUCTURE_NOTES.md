@@ -96,6 +96,12 @@ What can leave it, in this order:
 
 **Why not "everything is a task":** scripts, AI and physics change shared objects from everywhere, and the script engine runs on one thread. In the village they take about 1 ms. A general scheduler with hundreds of small tasks would cost more care than it can return here. In large fights game logic may matter more; the profile of the fight shows that.
 
+### Optimization team round 1, 2 January 2027
+
+GPT-6.3 Astra (gpt-6.3-astra). Two waits now overlap read-only work in the live collection path. The main thread opens the view and harvests camera statics while the pool finishes particles and bones. After starting dynamic visibility it can harvest the sun cascades’ static and tree prefixes. Each cascade resumes from the number of records already appended. An inactive sun contributes nothing. If collection fails, the bridge fails the view and releases the sun contexts before handover. Light export and moving caster callbacks keep their order after the join. Turning off `static_early` also disables `sun_static_early`.
+
+The second game job overlaps reads of live objects. Moving callbacks into the pool would require a separate ownership proof. The first proposed check compares parts and poses for every repeated appearance of the same object and phase, including off-camera shadows. The optional render thread still receives only the completed packet.
+
 ## Step 3: a render thread
 
 Before the several command lists of step 4, because it is simpler and takes more off the main thread: the whole 4.2 ms of recording, submitting and presenting, without splitting the recorder's state.

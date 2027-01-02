@@ -205,9 +205,14 @@ inline bool r4DrawsNothing(const level_catalog::Catalog& cat, const level_live_b
 // on false. live, catalog and image count are read here, fresh. Rejects log one bounded row and poison
 // the view: LEVELSUNREJECT for the sun, LEVELLOCALREJECT when local.
 
+// The sun may collect a graph in two calls: first its statics and trees, later its moving casters, which
+// continue the numbering. Both parts together give the list of one call (Claude Opus 5.6).
+enum class GraphPart { All, Statics, Models };
+
 inline bool collectShadowGraph(R_dsgraph_structure& graph, uint32_t contextId, const Fmatrix& transform,
     uint32_t windImage, uint32_t dev, uint32_t play, bool pip, level_shadow::Cascade& kc,
-    uint32_t& pendingCount, bool local, bool soft = false, bool skipTreeBranches = false)
+    uint32_t& pendingCount, bool local, bool soft = false, bool skipTreeBranches = false,
+    GraphPart part = GraphPart::All)
 {
     // soft (rain map): a reject drops only the caller's feature, not the run.
     const auto failRun = [soft](const char* token) {
@@ -269,10 +274,11 @@ inline bool collectShadowGraph(R_dsgraph_structure& graph, uint32_t contextId, c
         R_dsgraph::mapNormalItems* items;
     };
     R_dsgraph::mapNormal_T& groups = graph.mapNormalPasses[0][0];
-    std::vector<Group> order;
-    order.reserve(groups.size());
-    for (auto& kv : groups)
+    std::vector<Group> order; // stays empty for the moving casters alone
+    order.reserve(part != GraphPart::Models ? groups.size() : 0u);
+    for (auto it = part != GraphPart::Models ? groups.begin() : groups.end(); it != groups.end(); ++it)
     {
+        auto& kv = *it;
         if (kv.first == nullptr || kv.second.items == nullptr || kv.second.trees == nullptr)
         {
             failRun("shadow_null_group");
@@ -288,7 +294,7 @@ inline bool collectShadowGraph(R_dsgraph_structure& graph, uint32_t contextId, c
         return a.items->refOrder < b.items->refOrder;
     });
 
-    uint32_t ordinal = 0;
+    uint32_t ordinal = part == GraphPart::Models ? static_cast<uint32_t>(kc.statics.size() + kc.trees.size()) : 0u;
     for (Group& grp : order)
     {
         R_dsgraph::mapNormalDirect& leaves = *grp.items->items;
@@ -647,6 +653,9 @@ inline bool collectShadowGraph(R_dsgraph_structure& graph, uint32_t contextId, c
         }
     }
 
+    if (part == GraphPart::Statics)
+        return true;
+
     // N7 M2 D dynamic models: the whole pass-0 matrix list of this
     // cascade, groups in map order (rigidOrder is false on the
     // deferred sun contexts) and items one by one in stored order,
@@ -944,6 +953,24 @@ public:
         return fill(play, pip, dev, out);
     }
 
+    // The part of consume that reads no pose: wind, statics and trees of the three cascades. Call it with
+    // the view open, while the pool walks the dynamic objects; consume then adds the moving casters.
+    // A refusal fails the view and releases the sun, so consume stops at its first check (Claude Opus 5.6).
+    void consumeStatics(uint32_t play, bool pip, uint32_t dev)
+    {
+        if (!level_live_bridge::collecting() || inactive_ || !kept_ || !haveContexts_)
+            return; // consume reports it
+        try
+        {
+            staticsDone_ = fillStatics(play, pip, dev, GraphPart::Statics);
+        }
+        catch (...)
+        {
+            releaseSun();
+            level_live_bridge::fatal("shadow_exception");
+        }
+    }
+
 private:
     // Idempotent, verbatim 1e8ab6d3b lambda: a never-prepared unarmed or boot
     // view is a no-op with no side effects (o.active untouched); a prepared
@@ -1048,21 +1075,54 @@ private:
     // actual palettes and rigid bone transforms are fetched here, fresh.
     bool fill(uint32_t play, bool pip, uint32_t dev, level_live_bridge::SunInput& out)
     {
-        static_assert(R__NUM_SUN_CASCADES == 3u, "sun harvest walks exactly 3 cascades");
-        // Local aliases so the walk below stays verbatim.
-        CRender& renderer = renderer_;
-        render_sun& sun = sun_;
-        const uint32_t liveGen = level_live_bridge::state().generation;
-
         try
         {
 
-        level_shadow::Stream stream{};
+        if (staticsDone_ ? !walkCascades(play, pip, dev, GraphPart::Models)
+                         : !fillStatics(play, pip, dev, GraphPart::All))
+            return false;
+        level_shadow::Stream& stream = stream_;
+        uint32_t (&pending)[3] = pending_;
+
+        // N7 M4 level receiver (C): the pinned stock matrices of the same
+        // adapted sun, filled after the genuine cascades were calculated and
+        // before the release, generation = stream.generation.
+        level_receiver::Stream receiver{};
+        if (!inactive_ && !fillReceiver(stream.generation, receiver))
+        {
+            releaseSun();
+            level_live_bridge::fail("shadow_receiver_invalid");
+            return false;
+        }
+
+        releaseSun();
+        out.stream = std::move(stream);
+        out.pending[0] = pending[0];
+        out.pending[1] = pending[1];
+        out.pending[2] = pending[2];
+        out.receiver = receiver;
+        out.inactive = inactive_;
+        return true;
+    }
+    catch (...)
+    {
+        releaseSun();
+        level_live_bridge::fatal("shadow_exception");
+        return false;
+    }
+    }
+
+    // Opens the stream with this frame's wind and walks the cascades for the given part.
+    bool fillStatics(uint32_t play, bool pip, uint32_t dev, GraphPart part)
+    {
+        const uint32_t liveGen = level_live_bridge::state().generation;
+        stream_ = level_shadow::Stream{};
+        level_shadow::Stream& stream = stream_;
         stream.active = true;
         stream.generation = liveGen;
         stream.sizes = sizes_;
         stream.emptyCascades = HW.nativeOnly;
-        uint32_t pending[3] = {};
+        std::fill(std::begin(pending_), std::end(pending_), 0u);
 
         // The stream wind is always real on an armed profile, copied
         // unchanged from the live environment exactly as the R4 recorder
@@ -1098,50 +1158,30 @@ private:
             stream.wind.setup[2] = ps_ssfx_wind_trees.z;
             stream.wind.setup[3] = ps_ssfx_wind_trees.w;
         }
+        return walkCascades(play, pip, dev, part);
+    }
 
+    bool walkCascades(uint32_t play, bool pip, uint32_t dev, GraphPart part)
+    {
+        static_assert(R__NUM_SUN_CASCADES == 3u, "sun harvest walks exactly 3 cascades");
         for (uint32_t c = 0; c < 3u && !inactive_; ++c)
         {
-            level_shadow::Cascade& kc = stream.cascades[c];
-            R_dsgraph_structure& graph = renderer.get_context(sun.contexts_ids[c]);
-
-            if (!collectShadowGraph(graph, sun.contexts_ids[c], sun.m_sun_cascades[c].cull_xform,
-                    stream.wind.image, dev, play, pip, kc, pending[c], false))
+            if (!collectShadowGraph(renderer_.get_context(sun_.contexts_ids[c]), sun_.contexts_ids[c],
+                    sun_.m_sun_cascades[c].cull_xform, stream_.wind.image, dev, play, pip, stream_.cascades[c],
+                    pending_[c], false, false, false, part))
             {
                 releaseSun();
                 return false;
             }
         }
-
-        // N7 M4 level receiver (C): the pinned stock matrices of the same
-        // adapted sun, filled after the genuine cascades were calculated and
-        // before the release, generation = stream.generation.
-        level_receiver::Stream receiver{};
-        if (!inactive_ && !fillReceiver(stream.generation, receiver))
-        {
-            releaseSun();
-            level_live_bridge::fail("shadow_receiver_invalid");
-            return false;
-        }
-
-        releaseSun();
-        out.stream = std::move(stream);
-        out.pending[0] = pending[0];
-        out.pending[1] = pending[1];
-        out.pending[2] = pending[2];
-        out.receiver = receiver;
-        out.inactive = inactive_;
         return true;
-    }
-    catch (...)
-    {
-        releaseSun();
-        level_live_bridge::fatal("shadow_exception");
-        return false;
-    }
     }
 
     CRender& renderer_;
     render_sun& sun_;
+    level_shadow::Stream stream_{}; // this view's casters, from the first walked part until consume hands them over
+    uint32_t pending_[3] = {};
+    bool staticsDone_ = false;
     level_shadow::SunSizes sizes_{};
     uint32_t quality_ = 0;
     float nearScale_ = 1.f, farScale_ = 1.f; // the depth scales fill() uses

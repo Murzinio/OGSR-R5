@@ -428,6 +428,18 @@ Checked by Claude Fable 5.2 in `48af0f7f6`. Paths are under `ogsr_engine/`.
 | 9 | Light loop over every lamp of the batch | `Include/level_deferred_shader.h:632` (`PSAccum`), loop at `:734` |
 | 9 | R4 limits lamps with stencil volumes | `Layers/xrRenderPC_R4/r4_rendertarget_accum_point.cpp:44-90` |
 
+## Optimization team round 1
+
+GPT-6.3 Astra (gpt-6.3-astra), with Claude Opus 5.6 and Gemini Neon, 2 January 2027. See [measurements and checks](R5_PERFORMANCE_FIXES.md#optimization-team-round-1). The fixed reference is the initial R4. Against the 90% target the estimates above imply cutting fight frame time by about 37% at Default and 33% at Extreme. The off/on package runs do not establish the final result against R4.
+
+The following order is proposed for review when the owner resumes work. Every percentage below uses the whole measured frame. Removing work also changes later passes, and CPU and GPU work can overlap. Do not add these limits.
+
+1. **Fight.** With no sun or lamp casters the frame fell by 4.31 ± 0.32 of 11.97 ms and 5.53 ± 0.52 of 15.36 ms (36% at both presets). At most 27% and 30% of the frame was CPU list work that might move off the main thread. Verify equality across repeated appearances of the same object and phase before reusing a snapshot. Preserve the first callback order, include off-camera objects and measure copy cost. The concurrent game job still writes live data. Moving it later raised Extreme p99 from 24.7 to 59.7 ms. Time its peaks in both renderers.
+2. **Extreme shadows.** An earlier fight had 7.98 ms of GPU work against about 7.6 ms available. Confirm that limit under stable clocks. Standing, skipping all map draws saved 1.20 of 7.09 ms (17%). Skipping static and tree draws saved 1.08 of 6.88 ms (16%). Ordinary statics alone gave 0.045 ± 0.626 of 6.76 ms, inconclusive. Test whether near and middle casters can reach visible receivers.
+3. **First encounters.** Six of eight Default fight frames of at least 20 ms included asset creation. In one Extreme walk, slowest-1% time went from 11.43 ms in the first third to 9.90 in the last (13%). This bounds the observed difference. It cannot separate loading from scene changes. Test preloading and shared geometry storage separately from long execute calls with no creations.
+4. **Static visibility.** At Default standing, omitting all camera statics saved 1.29 of 5.26 ms (25%). Opaque shading accounted for up to 15% of the frame. An opaque depth prepass saved 0.305 ± 0.090 ms (5.8%), but later passes slowed and depth and picture parity are unchecked. Test opaque before cutouts first.
+5. **Post-processing.** In Extreme standing, clearing the final chain saved 2.02 of 8.03 ms (25%). Synthetic overlap recovered 0.61 ± 0.36 ms (7.6%) before real dependencies. Prefer fewer full-screen passes. Leave queue conversion aside.
+
 ## Evidence to keep
 
 The logs, hashes and memory records of the two long fights (local records `z_long_m1` and `z_longx_m1`) are the only source for the `r_commit` shares. The archive copy and SHA-256 manifest are local records, not published. Verify each hash before retiring the staged copy and preserve the original evidence references.
