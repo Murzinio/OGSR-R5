@@ -177,6 +177,15 @@ public:
                             D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE;
                         HRESULT hr = device->CreateDescriptorHeap(
                             &heapDesc, IID_PPV_ARGS(&fresh));
+                        // Growing failed: give the slot's old heap back first and ask for no more than needed.
+                        if (keep && (FAILED(hr) || !fresh))
+                        {
+                            heap_.Reset();
+                            capacity_ = 0;
+                            heapDesc.NumDescriptors = descriptors;
+                            hr = device->CreateDescriptorHeap(
+                                &heapDesc, IID_PPV_ARGS(fresh.ReleaseAndGetAddressOf()));
+                        }
                         if (FAILED(hr) || !fresh)
                             return failPrepare(
                                 FAILED(hr) ? hr : E_FAIL);

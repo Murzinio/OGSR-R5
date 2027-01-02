@@ -108,7 +108,17 @@ public:
             if (heap_ && capacity_ >= descriptors)
                 fresh = heap_;
             else
+            {
                 hr = device->CreateDescriptorHeap(&heap, IID_PPV_ARGS(&fresh));
+                // Growing failed: give the slot's old heap back first and ask for no more than needed.
+                if (keep && (FAILED(hr) || !fresh))
+                {
+                    heap_.Reset();
+                    capacity_ = 0;
+                    heap.NumDescriptors = descriptors;
+                    hr = device->CreateDescriptorHeap(&heap, IID_PPV_ARGS(fresh.ReleaseAndGetAddressOf()));
+                }
+            }
             if (FAILED(hr) || !fresh)
                 return FAILED(hr) ? hr : E_FAIL;
             const UINT stride = device->GetDescriptorHandleIncrementSize(
