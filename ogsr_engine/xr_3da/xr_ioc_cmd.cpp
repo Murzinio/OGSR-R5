@@ -14,6 +14,7 @@
 #include "../Include/r5_diag_gate.h"
 #include "../Include/r5_fix_switches.h"
 #include "../Include/level_lamp_mask.h"
+#include "../Include/level_temporal_direct.h"
 #include "IInputReceiver.h"
 
 int psLUA_GCSTEP{128}; // 10;
@@ -538,12 +539,26 @@ public:
     }
 };
 
+// N9: r5_temporal_direct 1 lets the R5 DX12 passes after the temporal pass read its history
+// (Include/level_temporal_direct.h). It changes the picture, so it is not one of the fix switches.
+class CCC_R5TemporalDirect : public CCC_Integer
+{
+public:
+    CCC_R5TemporalDirect(LPCSTR N) : CCC_Integer(N, &level_temporal_direct::requested, 0, 1)
+    {
+        bCanSave = FALSE; // a diagnostic's setting, not the player's
+    }
+};
+
 void CCC_Register()
 {
     if (r5_diag_gate::process().unlocked)
     {
         CMD1(CCC_R5FixOff, "r5_fix_off");
         CMD1(CCC_R5ZeroLamps, "r5_zero_lamps");
+        CMD1(CCC_R5TemporalDirect, "r5_temporal_direct");
+        if (r5_diag_gate::has("-r5_temporal_direct"))
+            level_temporal_direct::requested = 1;
         if (r5_diag_gate::has("-r5_zero_lamps"))
             level_lamp_mask::zeroLamps = 1;
         if (const std::string names = r5_diag_gate::value("-r5_fix_off"); !names.empty())

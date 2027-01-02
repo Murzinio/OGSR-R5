@@ -17,6 +17,7 @@
 // Stage D/D2 jitter compensation follows the selected velocity writer.
 // Resolve writes FP16 colour (preserving current.a), R8_UINT HUD mask,
 // and R16_FLOAT motion magnitude. PSCopy reads resolved colour from t5.
+// R5_TAA_FETCH (display resolve only) reads less and writes no HUD mask.
 // The PiP view never runs this pass.
 
 namespace level_temporal_shader
@@ -39,7 +40,7 @@ cbuffer TemporalConstants : register(b0)
     float gradeExposure;
     float gradeSaturation;
     float3 gradeColor;
-    float displayPad;
+    uint opaqueCurrent; // the current image's alpha is 1: don't read it (may not be the colour hub)
 #endif
 };
 
@@ -51,6 +52,11 @@ Texture2D<uint> t_historyHud : register(t4);
 Texture2D<float4> t_resolved : register(t5);
 Texture2D<float> t_depth : register(t6);
 Texture2D<float> t_historyMotionMag : register(t7);
+#ifdef R5_TAA_FETCH
+// N9 fix temporal_fetch: fewer reads in the display resolve. Added by Claude Sonnet 5.6.
+SamplerState s_pointClamp : register(s0);
+SamplerState s_linearClamp : register(s1);
+#endif
 
 struct VSOutput
 {
@@ -100,6 +106,26 @@ int2 selectClosestDepthOffset(int2 pixel)
         return bestOffset;
     }
     float closestDepth = 1.0f;
+#ifdef R5_TAA_FETCH
+    // The same nine values from two gathers and two loads, in the same order, so ties resolve alike.
+    // A gather at a pixel corner returns (left, bottom), (right, bottom), (right, top), (left, top).
+    // The corner is half a texel from every texel centre, so the footprint is certain.
+    const float2 texel = 1.0f / float2(width, height);
+    const float4 nw = t_depth.Gather(s_pointClamp, (float2)pixel * texel);       // pixels -1..0
+    const float4 se = t_depth.Gather(s_pointClamp, (float2)(pixel + 1) * texel); // pixels 0..1
+    const int2 limit = int2(width, height) - 1;
+    const float ne = t_depth.Load(int3(clamp(pixel + int2(1, -1), int2(0, 0), limit), 0));
+    const float sw = t_depth.Load(int3(clamp(pixel + int2(-1, 1), int2(0, 0), limit), 0));
+    const float around[9] = { nw.w, nw.z, ne, nw.x, nw.y, se.z, sw, se.x, se.y };
+    [unroll] for (int i = 0; i < 9; ++i)
+    {
+        if (around[i] < closestDepth)
+        {
+            closestDepth = around[i];
+            bestOffset = int2(i % 3 - 1, i / 3 - 1);
+        }
+    }
+#else
     [unroll] for (int oy = -1; oy <= 1; ++oy)
     {
         int ny = clamp(pixel.y + oy, 0, (int)height - 1);
@@ -114,6 +140,7 @@ int2 selectClosestDepthOffset(int2 pixel)
             }
         }
     }
+#endif
     return bestOffset;
 }
 
@@ -139,6 +166,14 @@ struct ResolveOutput
     uint hud : SV_Target1;
     float motionMag : SV_Target2;
 };
+#ifdef R5_TAA_FETCH
+// The display resolve never reads the HUD mask history, so this variant doesn't write it.
+struct FetchOutput
+{
+    float4 colour : SV_Target0;
+    float motionMag : SV_Target1;
+};
+#endif
 
 void resolveColour(int2 pixel, float4 current, uint id, uint hud,
                    out float4 outColour, out float outMotionMag)
@@ -252,7 +287,9 @@ void resolveColour(int2 pixel, float4 current, uint id, uint hud,
     outColour = float4(resolved, current.a);
     outMotionMag = curMag;
 }
-
+)"
+// A second literal: MSVC limits the size of one.
+R"(
 #ifdef R5_TAA_DISPLAY
 // Native-only (lead item 74 C): the resolve of postprocess_taa.ps, in R4's place.
 // R4 resolves the tonemapped display colour; here that value is the grade's own
@@ -307,7 +344,11 @@ void resolveDisplay(int2 pixel, uint id, out float3 outDisplay, out float outMot
     float2 velocity = t_velocity.Load(int3(mvPixel, 0));
     if (!isValidVelocity(velocity))
         return;
+#ifdef R5_TAA_FETCH
+    const uint mvId = t_currentId.Load(int3(mvPixel, 0)); // the only id this variant reads
+#else
     uint mvId = all(depthOffset == 0) ? id : t_currentId.Load(int3(mvPixel, 0));
+#endif
     if (mvId != 0u && (mvId >> 28) < 0xeu && any(velocity != 0.0f))
     {
         velocity -= worldJitterDeltaNdc;
@@ -327,11 +368,17 @@ void resolveDisplay(int2 pixel, uint id, out float3 outDisplay, out float outMot
     const int2 p0 = int2(floor(prev));
     const float2 f = prev - (float2)p0;
     const int2 limit = int2(width, height) - 1;
+#ifdef R5_TAA_FETCH
+    // One bilinear sample, as R4. The sampler holds the fraction in 1/256 steps: on a pixel centre
+    // this is the value of the four loads, elsewhere its position differs by up to 1/512 of a pixel.
+    const float3 history = t_history.SampleLevel(s_linearClamp, (prev + 0.5f) / float2(width, height), 0).rgb;
+#else
     const float3 h00 = t_history.Load(int3(clamp(p0, int2(0, 0), limit), 0)).rgb;
     const float3 h10 = t_history.Load(int3(clamp(p0 + int2(1, 0), int2(0, 0), limit), 0)).rgb;
     const float3 h01 = t_history.Load(int3(clamp(p0 + int2(0, 1), int2(0, 0), limit), 0)).rgb;
     const float3 h11 = t_history.Load(int3(clamp(p0 + int2(1, 1), int2(0, 0), limit), 0)).rgb;
     const float3 history = lerp(lerp(h00, h10, f.x), lerp(h01, h11, f.x), f.y);
+#endif
     float prevMag = t_historyMotionMag.Load(int3(clamp(int2(floor(prev + 0.5f)), int2(0, 0), limit), 0));
     if (any(!isfinite(history)) || !isfinite(prevMag) || prevMag < 0.0f)
         return;
@@ -392,6 +439,17 @@ float4 PSDisplayHub(VSOutput input) : SV_Target0
 }
 #endif
 
+#ifdef R5_TAA_FETCH
+FetchOutput PSMain(VSOutput input)
+{
+    const int2 pixel = int2(input.position.xy);
+    FetchOutput output;
+    float3 display;
+    resolveDisplay(pixel, 0u, display, output.motionMag);
+    output.colour = float4(display, opaqueCurrent != 0u ? 1.0f : t_current.Load(int3(pixel, 0)).a);
+    return output;
+}
+#else
 ResolveOutput PSMain(VSOutput input)
 {
     int2 pixel = int2(input.position.xy);
@@ -401,13 +459,14 @@ ResolveOutput PSMain(VSOutput input)
 #ifdef R5_TAA_DISPLAY
     float3 display;
     resolveDisplay(pixel, id, display, output.motionMag);
-    output.colour = float4(display, t_current.Load(int3(pixel, 0)).a);
+    output.colour = float4(display, opaqueCurrent != 0u ? 1.0f : t_current.Load(int3(pixel, 0)).a);
 #else
     resolveColour(pixel, t_current.Load(int3(pixel, 0)), id, output.hud,
                   output.colour, output.motionMag);
 #endif
     return output;
 }
+#endif
 
 // R4 ProcessCAS (postprocess_cas.ps) on the scene copy; history keeps the
 // unsharpened resolve. Added by Claude Sonnet 5.6 (N8 M2 2F).
