@@ -347,17 +347,25 @@ public:
         }
         if (poses_.full())
             return S_FALSE;
-        const std::size_t total = previous != nullptr ? 2 * kPoseBlock : kPoseBlock;
         UploadSlice slice{};
-        const HRESULT hr = upload(total, 256, slice);
-        if (FAILED(hr))
-            return hr;
-        memcpy(slice.cpu, current, size);
-        memset(slice.cpu + size, 0, kPoseBlock - size);
         if (previous != nullptr)
         {
-            memcpy(slice.cpu + kPoseBlock, previous, size);
-            memset(slice.cpu + kPoseBlock + size, 0, kPoseBlock - size);
+            // A camera block goes by its bytes first, as without sharing: equal poses under
+            // different skeleton ids are written once.
+            std::uint8_t both[2 * kPoseBlock]{};
+            memcpy(both, current, size);
+            memcpy(both + kPoseBlock, previous, size);
+            const HRESULT hr = constantsShared(both, sizeof both, slice);
+            if (FAILED(hr))
+                return hr;
+        }
+        else
+        {
+            const HRESULT hr = upload(kPoseBlock, 256, slice);
+            if (FAILED(hr))
+                return hr;
+            memcpy(slice.cpu, current, size);
+            memset(slice.cpu + size, 0, kPoseBlock - size);
         }
         try
         {

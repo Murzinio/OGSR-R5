@@ -102,7 +102,6 @@ TEST(NativeArena, PoseBlocksAreShared)
     CHECK(shadow.size == block);
     CHECK_EQ(arena.usedBytes(), block);
 }
-#endif
 
 // A full pose index writes nothing and says so (S_FALSE), so that the draw writes its block as without
 // sharing; remembered poses are still bound.
@@ -139,3 +138,54 @@ TEST(NativeArena, PoseIndexFullWritesNothing)
     CHECK_EQ(arena.usedBytes(), used);
 }
 
+// Equal camera poses under many skeleton ids take one block, as without sharing, so that sharing by
+// skeleton never needs more of the arena than writing by content does.
+TEST(NativeArena, EqualPosesUnderManyIdsTakeOneBlock)
+{
+    using Microsoft::WRL::ComPtr;
+    ComPtr<IDXGIFactory4> factory;
+    ComPtr<IDXGIAdapter> warp;
+    ComPtr<ID3D12Device> device;
+    CHECK(SUCCEEDED(CreateDXGIFactory1(IID_PPV_ARGS(&factory))));
+    CHECK(SUCCEEDED(factory->EnumWarpAdapter(IID_PPV_ARGS(&warp))));
+    CHECK(SUCCEEDED(D3D12CreateDevice(warp.Get(), D3D_FEATURE_LEVEL_11_0, IID_PPV_ARGS(&device))));
+    if (!device)
+        return;
+
+    constexpr std::uint64_t block = 2 * r5::native::FrameArena::kPoseBlock;
+    r5::native::FrameArena arena;
+    CHECK(SUCCEEDED(arena.init(device.Get(), 64 * 1024, 4))); // a block per id would not fit
+    CHECK(SUCCEEDED(arena.begin(0)));
+    const std::uint8_t current[96]{1, 2, 3};
+    const std::uint8_t previous[96]{4, 5, 6};
+    r5::native::UploadSlice first{}, slice{};
+    CHECK(arena.pose(0, current, previous, sizeof current, first) == S_OK);
+    // Another pose is a block of its own.
+    const std::uint8_t other[96]{9};
+    CHECK(arena.pose(0, other, previous, sizeof other, slice) == S_OK);
+    CHECK(slice.gpu != first.gpu);
+    CHECK_EQ(arena.usedBytes(), 2 * block);
+    // Past the pose index's limit too: there the draw writes its block by content, which is the same one.
+    constexpr std::uint32_t ids =
+        static_cast<std::uint32_t>(level_pose_share::Index<r5::native::UploadSlice>::kMaxEntries) + 8;
+    for (std::uint32_t id = 1; id < ids; ++id)
+    {
+        const HRESULT hr = arena.pose(id, current, previous, sizeof current, slice);
+        if (hr == S_FALSE)
+        {
+            std::uint8_t both[block]{};
+            std::memcpy(both, current, sizeof current);
+            std::memcpy(both + r5::native::FrameArena::kPoseBlock, previous, sizeof previous);
+            CHECK(arena.constantsShared(both, sizeof both, slice) == S_OK);
+        }
+        else
+            CHECK(hr == S_OK);
+        if (slice.gpu != first.gpu)
+        {
+            CHECK(false);
+            return;
+        }
+    }
+    CHECK_EQ(arena.usedBytes(), 2 * block);
+}
+#endif
