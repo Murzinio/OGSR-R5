@@ -96,7 +96,8 @@ struct State
     bool debug = false;
     // Native-only: copy of the last presented image, at rest in COPY_DEST.
     ComPtr<ID3D12Resource> lastPresent;
-    bool lastPresentValid = false;
+    // Set by the recorder, asked on the main thread without a join (waitingForFirstPresent).
+    std::atomic<bool> lastPresentValid{false};
     bool worldSinceReset = false; // a native world frame was presented
     UINT64 debugSeen = 0; // info-queue messages debugStatus has reported
     // Hybrid native ring (N1): independent per-slot allocators, lists and
@@ -954,6 +955,9 @@ bool startRenderThread(r5_render::Mode mode, std::function<void()> onStart, void
 
 void stopRenderThread() noexcept
 {
+    // The running job counts too, so join before reading its numbers.
+    if (!g.renderThread.wait())
+        refuseDevice("stop");
     if (!g.renderThread.started())
         return;
     g.renderJobs += g.renderThread.jobs();
@@ -2277,8 +2281,11 @@ FrameResult present(IDXGISwapChain3* swapchain, FramePacket&& handedOver)
     FramePacket packet = std::move(handedOver);
     FrameResult result;
     // Everything that records and presents: on the render thread if there is one, which this waits for.
+    // It counts its audit events under the phase and view of this moment.
+    const r5_audit::Context audit = r5_audit::currentContext();
     const bool ran = g.renderThread.run([&] {
         const r5_idle::Owner::Present running(g.owner);
+        const r5_audit::ContextScope counted(audit);
         result.frame = packet.frame;
         result.timeGlobal = packet.timeGlobal;
         result.levelReady = packet.levelReady;
