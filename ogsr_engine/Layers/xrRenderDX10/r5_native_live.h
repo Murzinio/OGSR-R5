@@ -6273,6 +6273,14 @@ float2 PSMover(VSOutput input) : SV_Target0
         const level_dynamic_wallmark::Stream& stream, D3D12_CPU_DESCRIPTOR_HANDLE albedo,
         D3D12_CPU_DESCRIPTOR_HANDLE dsv, const D3D12_VIEWPORT& viewport, const D3D12_RECT& scissor)
     {
+        // recordingSlot_ is not set until the whole frame is recorded: the caller derives the slot.
+        if (slotIndex >= kNativeFrameSlots)
+        {
+            char text[80];
+            _snprintf_s(text, sizeof(text), _TRUNCATE, "R5WALLMARK dynamic refused frame_slot=%u", slotIndex);
+            r5_timing::log(text);
+            return E_INVALIDARG;
+        }
         std::array<ID3D12Resource*, level_dynamic_wallmark::kMaxBatches> textures{};
         for (std::size_t i = 0; i < stream.batches.size(); ++i)
         {
@@ -7907,7 +7915,7 @@ float2 PSMover(VSOutput input) : SV_Target0
         {
             failedCall_ = "recordDynamicWallmarks";
             const HRESULT dynamicHr = recordDynamicWallmarks(
-                device, list, recordingSlot_, *dynamic, albedoRtv, dsv, viewport, scissor);
+                device, list, static_cast<unsigned>(&slot - &slots_[0]), *dynamic, albedoRtv, dsv, viewport, scissor);
             dynamic.reset();
             if (FAILED(dynamicHr))
                 return dynamicHr;

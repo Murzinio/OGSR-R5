@@ -2962,6 +2962,13 @@ inline void commit(
         return;
     }
     level_view::View& view = *building;
+    // The parts of r_commit that the frame CSV times (N9 3A); the submit part follows the last.
+    std::optional<r5_timing::Part> stage;
+    const auto startStage = [&](r5_csv::Cpu part) {
+        stage.reset();
+        stage.emplace(part, pip ? 1u : 0u);
+    };
+    startStage(r5_csv::Cpu::commit_setup);
     view.pip = pip;
     view.frame = frame;
     view.play = play;
@@ -3041,6 +3048,7 @@ inline void commit(
     // N6 M1: exactly one rigid view must be prepared for a view that began a
     // harvest. A request that cannot be prepared or whose collection failed
     // fails this commit before any dispatch, never a static-only view.
+    startStage(r5_csv::Cpu::commit_rigid);
     bool rigid = false;
     if (level_rigid_bridge::requested()) {
         if (!level_rigid_bridge::prepare(view, view.frame, view.pip)) {
@@ -3055,6 +3063,7 @@ inline void commit(
     // cannot be prepared, or a producer that already failed, fails this commit
     // instead of publishing a view without its skin rows. Without the exact
     // -level_skin switch both calls are no-ops.
+    startStage(r5_csv::Cpu::commit_skin_hands_light);
     bool skin = false;
     if (level_skin_bridge::requested() || level_skin_bridge::failed()) {
         r5_timing::Part part(r5_csv::Cpu::skin_prepare, view.pip ? 1u : 0u);
@@ -3114,6 +3123,7 @@ inline void commit(
         }
         lighting = true;
     }
+    startStage(r5_csv::Cpu::commit_sun);
     // N7 M2 sun (D): the R4-harvested static shadow stream joins the view
     // here, after lighting (its generation must track the lighting one, with
     // an active adapted sun) and before any dispatch. Presence is required
@@ -3173,6 +3183,7 @@ inline void commit(
             }
             view.receiver = sunShadow->receiver;
         }
+        startStage(r5_csv::Cpu::commit_effects);
         // N7 M4 fx wallmarks (D): with the exact -level_fx arm live, the
         // passive mapWmark harvest of the same view joins level_view::View::
         // wallmarks next to the receiver: active, the shadow generation,
@@ -3264,6 +3275,7 @@ inline void commit(
             }
             view.transparent = std::move(sunShadow->transparent);
         }
+        startStage(r5_csv::Cpu::commit_meadow);
         // N7 M4 meadow (D): joins level_view::View::meadow only when it is
         // active exactly iff transparent is active, with the transparent
         // generation, re-validated whole with level_meadow::validate(...,
@@ -3287,6 +3299,7 @@ inline void commit(
             }
             view.meadow = std::move(sunShadow->meadow);
         }
+        startStage(r5_csv::Cpu::commit_local);
         // N7 M4 local lights (D): joins level_view::View::local only when it
         // is active exactly iff meadow is active, with the meadow
         // generation, re-validated whole with level_local::validate(...,
@@ -3440,6 +3453,7 @@ inline void commit(
             }
             view.local = std::move(sunShadow->local);
         }
+        startStage(r5_csv::Cpu::commit_emissive);
         // N7 M4 emissive (D): joins level_view::View::emissive only when it
         // is active exactly iff wallmarks are active, with the wallmark
         // generation, re-validated whole with level_emissive::validate(..., false)
@@ -3470,6 +3484,7 @@ inline void commit(
         }
     }
 
+    startStage(r5_csv::Cpu::commit_meadow);
     // N7 M4 meadow (D): the frozen portable validator gates the published
     // view on every mode, joined or disabled alike; the inactive path is the
     // cheap empty check every earlier run already satisfies.
@@ -3484,6 +3499,7 @@ inline void commit(
 
 
 
+    startStage(r5_csv::Cpu::commit_tail);
     if (treeCutoutRequested(view.pip, view.deferred, view.foliage)) {
         // R4 calc_alpha_test clips against the binder's m_taa_jitter.w.
         (view.pip ? view.pipTreeAlphaRef : view.mainTreeAlphaRef) = level_gloss::alphaRef(ps_r_alphatest_threshold);
@@ -4165,6 +4181,7 @@ inline void commit(
         }
         if (level_backend::vulkan())
             vk_display::fill(view, renderer);
+        stage.reset();
         r5_timing::Part submitPart(r5_csv::Cpu::submit, view.pip ? 1u : 0u);
         // Handed over: from here on the view is only read.
         const bool submitted = level_backend::submit(proof.seal(building));

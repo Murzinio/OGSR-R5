@@ -505,70 +505,95 @@ void CRender::Render()
         }
 
         step.next("r_harvest");
-        // FX wallmarks: on the exact -level_fx arm, passively
-        // harvest this view's immediate mapWmark in its real front-to-back
-        // order after the sun consume and before this commit - strictly
-        // read-only, nothing is cleared or rendered here. The stream joins
-        // the view inside level_live_bridge::commit. Unarmed runs never
-        // enter this gate and keep the original behavior.
-        if (level_lighting_bridge::fx() && sunArg != nullptr)
-            level_wallmark_bridge::harvest(dsgraph, sunInput);
-        // Engine wallmarks, native-only. R4 ages them inside Render,
-        // which this path never reaches.
-        if (HW.nativeOnly && Wallmarks)
-            level_dynamic_wallmark_bridge::harvest(
-                *Wallmarks, static_cast<u32>(level_lighting_bridge::renderFrameIndex()), m_bRenderingPipScope);
-        if (level_lighting_bridge::fx() && sunArg != nullptr)
-            level_particle_bridge::harvest(dsgraph, sunInput);
-        if (level_lighting_bridge::fx() && sunArg != nullptr)
-            level_forward_bridge::harvest(dsgraph, sunInput);
-        // Emissive: on the exact -level_fx arm, passively harvest
-        // this view's immediate mapEmissive in its real front-to-back order
-        // after the forward harvest and before this commit - strictly
-        // read-only, nothing is cleared or rendered here. The stream joins
-        // the view inside level_live_bridge::commit. Unarmed runs never
-        // enter this gate and keep the original behavior.
-        if (level_lighting_bridge::fx() && sunArg != nullptr)
+        const unsigned harvestView = m_bRenderingPipScope ? 1u : 0u;
         {
-            const int emitPlayIdx = level_lighting_bridge::renderFrameIndex();
-            const uint32_t emitPlay =
-                emitPlayIdx < 0 ? level_live::kUnavailablePlay : static_cast<uint32_t>(emitPlayIdx);
-            level_emissive_bridge::harvest(dsgraph, sunInput, Device.dwFrame, emitPlay, m_bRenderingPipScope);
+            r5_timing::Part part(r5_csv::Cpu::harvest_wallmarks, harvestView);
+            // FX wallmarks: on the exact -level_fx arm, passively
+            // harvest this view's immediate mapWmark in its real front-to-back
+            // order after the sun consume and before this commit - strictly
+            // read-only, nothing is cleared or rendered here. The stream joins
+            // the view inside level_live_bridge::commit. Unarmed runs never
+            // enter this gate and keep the original behavior.
+            if (level_lighting_bridge::fx() && sunArg != nullptr)
+                level_wallmark_bridge::harvest(dsgraph, sunInput);
         }
-        // Transparent: on the exact -level_fx arm, passively
-        // harvest this view's immediate mapSorted and mapDistort in their
-        // real render order after the emissive harvest and before this
-        // commit - strictly read-only, nothing is cleared or rendered here.
-        // The stream joins the view inside level_live_bridge::commit. Unarmed
-        // runs never enter this gate and keep the original behavior.
-        if (level_lighting_bridge::fx() && sunArg != nullptr)
         {
-            const int transPlayIdx = level_lighting_bridge::renderFrameIndex();
-            const uint32_t transPlay =
-                transPlayIdx < 0 ? level_live::kUnavailablePlay : static_cast<uint32_t>(transPlayIdx);
-            level_transparent_bridge::harvest(dsgraph, sunInput, Device.dwFrame, transPlay, m_bRenderingPipScope);
+            r5_timing::Part part(r5_csv::Cpu::harvest_dynwm, harvestView);
+            // Engine wallmarks, native-only. R4 ages them inside Render,
+            // which this path never reaches.
+            if (HW.nativeOnly && Wallmarks)
+                level_dynamic_wallmark_bridge::harvest(
+                    *Wallmarks, static_cast<u32>(level_lighting_bridge::renderFrameIndex()), m_bRenderingPipScope);
         }
-        // Meadow: on the exact -level_fx arm, passively harvest
-        // this view's live lstLODs plus the sibling grass batches after the
-        // transparent harvest and before this commit - strictly read-only,
-        // nothing is cleared or rendered here. The stream joins the view
-        // inside level_live_bridge::commit. Unarmed runs never enter this
-        // gate and keep the original behavior.
-        if (level_lighting_bridge::fx() && sunArg != nullptr)
         {
-            const int meadowPlayIdx = level_lighting_bridge::renderFrameIndex();
-            const uint32_t meadowPlay =
-                meadowPlayIdx < 0 ? level_live::kUnavailablePlay : static_cast<uint32_t>(meadowPlayIdx);
-            level_meadow_bridge::harvest(dsgraph, sunInput, Details, Device.dwFrame, meadowPlay, m_bRenderingPipScope);
+            r5_timing::Part part(r5_csv::Cpu::harvest_particles, harvestView);
+            if (level_lighting_bridge::fx() && sunArg != nullptr)
+                level_particle_bridge::harvest(dsgraph, sunInput);
         }
-        if (HW.nativeOnly && level_lighting_bridge::fx() && sunArg != nullptr)
         {
-            const int wetPlayIdx = level_lighting_bridge::renderFrameIndex();
-            const uint32_t wetPlay =
-                wetPlayIdx < 0 ? level_live::kUnavailablePlay : static_cast<uint32_t>(wetPlayIdx);
-            level_wet_bridge::harvest(*this, r_rain, Device.dwFrame, wetPlay, m_bRenderingPipScope);
-            level_wet_bridge::harvestPuddles(current_level_puddles, ViewBase, PUDDLES_RENDER_RANGE_SQR,
-                Device.dwFrame, wetPlay, m_bRenderingPipScope);
+            r5_timing::Part part(r5_csv::Cpu::harvest_forward, harvestView);
+            if (level_lighting_bridge::fx() && sunArg != nullptr)
+                level_forward_bridge::harvest(dsgraph, sunInput);
+        }
+        {
+            r5_timing::Part part(r5_csv::Cpu::harvest_emissive, harvestView);
+            // Emissive: on the exact -level_fx arm, passively harvest
+            // this view's immediate mapEmissive in its real front-to-back order
+            // after the forward harvest and before this commit - strictly
+            // read-only, nothing is cleared or rendered here. The stream joins
+            // the view inside level_live_bridge::commit. Unarmed runs never
+            // enter this gate and keep the original behavior.
+            if (level_lighting_bridge::fx() && sunArg != nullptr)
+            {
+                const int emitPlayIdx = level_lighting_bridge::renderFrameIndex();
+                const uint32_t emitPlay =
+                    emitPlayIdx < 0 ? level_live::kUnavailablePlay : static_cast<uint32_t>(emitPlayIdx);
+                level_emissive_bridge::harvest(dsgraph, sunInput, Device.dwFrame, emitPlay, m_bRenderingPipScope);
+            }
+        }
+        {
+            r5_timing::Part part(r5_csv::Cpu::harvest_transparent, harvestView);
+            // Transparent: on the exact -level_fx arm, passively
+            // harvest this view's immediate mapSorted and mapDistort in their
+            // real render order after the emissive harvest and before this
+            // commit - strictly read-only, nothing is cleared or rendered here.
+            // The stream joins the view inside level_live_bridge::commit. Unarmed
+            // runs never enter this gate and keep the original behavior.
+            if (level_lighting_bridge::fx() && sunArg != nullptr)
+            {
+                const int transPlayIdx = level_lighting_bridge::renderFrameIndex();
+                const uint32_t transPlay =
+                    transPlayIdx < 0 ? level_live::kUnavailablePlay : static_cast<uint32_t>(transPlayIdx);
+                level_transparent_bridge::harvest(dsgraph, sunInput, Device.dwFrame, transPlay, m_bRenderingPipScope);
+            }
+        }
+        {
+            r5_timing::Part part(r5_csv::Cpu::harvest_meadow, harvestView);
+            // Meadow: on the exact -level_fx arm, passively harvest
+            // this view's live lstLODs plus the sibling grass batches after the
+            // transparent harvest and before this commit - strictly read-only,
+            // nothing is cleared or rendered here. The stream joins the view
+            // inside level_live_bridge::commit. Unarmed runs never enter this
+            // gate and keep the original behavior.
+            if (level_lighting_bridge::fx() && sunArg != nullptr)
+            {
+                const int meadowPlayIdx = level_lighting_bridge::renderFrameIndex();
+                const uint32_t meadowPlay =
+                    meadowPlayIdx < 0 ? level_live::kUnavailablePlay : static_cast<uint32_t>(meadowPlayIdx);
+                level_meadow_bridge::harvest(dsgraph, sunInput, Details, Device.dwFrame, meadowPlay, m_bRenderingPipScope);
+            }
+        }
+        {
+            r5_timing::Part part(r5_csv::Cpu::harvest_wet, harvestView);
+            if (HW.nativeOnly && level_lighting_bridge::fx() && sunArg != nullptr)
+            {
+                const int wetPlayIdx = level_lighting_bridge::renderFrameIndex();
+                const uint32_t wetPlay =
+                    wetPlayIdx < 0 ? level_live::kUnavailablePlay : static_cast<uint32_t>(wetPlayIdx);
+                level_wet_bridge::harvest(*this, r_rain, Device.dwFrame, wetPlay, m_bRenderingPipScope);
+                level_wet_bridge::harvestPuddles(current_level_puddles, ViewBase, PUDDLES_RENDER_RANGE_SQR,
+                    Device.dwFrame, wetPlay, m_bRenderingPipScope);
+            }
         }
         step.next("r_local_lights");
         // Local lights: on the exact -level_fx arm, harvest one
