@@ -202,7 +202,13 @@ The work fills the four existing N9 milestones. A milestone can close with a neg
 | [M3](#m3-compare-ways-to-draw) | Only if the goal is still missed: compare ways to draw |
 | [M4](#m4-report-and-close) | Report, compare with R4, owner's playtest |
 
+**Round 1** (merged 2 January 2027): 5.2 to 6.4 ms per frame saved standing, 41 ms at the end of the fight. Results, and what was taken out, are on the [fixes page](R5_PERFORMANCE_FIXES.md#round-1-merged-on-2-january-2027).
+
+**Round 2**, from the profile after it: standing at Default the CPU and the GPU take about the same time (5.9 and 5.8 ms; R4's whole frame 3.9). So one fix for each: sun and lamp lists on several threads, and temporal anti-aliasing. The third is the stutter of the fight: DX12's slowest 1 % of frames take 28 ms on average, R4's 9, and nearly all of them wait in one function (`ensureTargets`) about once a second.
+
 ### Short tests
+
+Fixes are compared inside one start (2 January 2027): frame times of two starts differ by up to 2.8 ms without a cause in the code. The check tool switches each fix off and on every few seconds and compares neighbouring blocks, which shows differences from about 0.05 ms standing and 0.35 ms in the fight.
 
 - **Start and overview:** one pair (R4, DX12) per preset: 15 s warm-up, 20 s standing, the village walk, 90 s of the fight. About 20 minutes in all. A gap of 3 to 10 times needs no more.
 - **A fix:** all fixes in one build, each with an off switch that works while the game runs. One start then switches them off and on every few seconds. That removes the largest noise, the difference between two starts. 15 to 20 s per state give more than a thousand frames.

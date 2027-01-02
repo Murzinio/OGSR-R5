@@ -1,103 +1,127 @@
 {
   "byline": "Written by Claude Opus 5.6 (claude-opus-5-6), Tech Lead",
-  "updated": "2027-01-02 01:45",
+  "updated": "2027-01-02 04:18",
   "title": "R5 DX12 N9: performance",
   "plan": "https://github.com/Murzinio/OGSR-R5/blob/main/docs/R5_PERFORMANCE_PLAN.md",
-  "now": "Ten reviewed branches are being merged into one build. Then one start of the game switches every fix off and on and shows what each one saves.",
+  "now": "Round 1 is on main. DX12 runs at about two thirds of R4 standing and walking, and the fight is more than three times as fast as before. Round 2 is being built: lists on several threads, cheaper anti-aliasing, and the slow frames in the fight.",
   "owner": "Nothing right now.",
   "goal": "R5 DX12 within 10 % of R4 on Cordon, with the same picture, and without the 35 to 45 ms stutter.",
   "results": {
-    "note": "First comparison, 2 January 2027, before any fix: one short run per renderer and preset, 20 s standing, 79 s walking, 90 s fight. One run is a starting point, not a verdict. In the Extreme fight the two runs had slightly different numbers of dropped weapons (27 and 24), so that pair doesn't count as equal work.",
+    "note": "2 January 2027. One short run per renderer and preset: 20 s standing, 79 s walking, 90 s fight. A starting point, not a verdict. R4 was measured again together with \"DX12 now\", because one fix is shared with it.",
     "rows": [
       {
         "test": "Standing",
         "preset": "Default",
         "r4": {
-          "fps": 250.0,
-          "p95": 4.765,
-          "low1": 132.5
+          "fps": 254.6,
+          "p95": 4.398,
+          "low1": 178.3
         },
         "start": {
           "fps": 74.9,
           "p95": 15.078,
           "low1": 48.2
         },
-        "current": null
+        "current": {
+          "fps": 171.8,
+          "p95": 6.695,
+          "low1": 124.3
+        }
       },
       {
         "test": "Standing",
         "preset": "Extreme",
         "r4": {
-          "fps": 171.5,
-          "p95": 7.304,
-          "low1": 106.5
+          "fps": 181.8,
+          "p95": 6.118,
+          "low1": 139.0
         },
         "start": {
           "fps": 73.4,
           "p95": 15.654,
           "low1": 48.4
         },
-        "current": null
+        "current": {
+          "fps": 133.5,
+          "p95": 8.607,
+          "low1": 99.8
+        }
       },
       {
         "test": "Walking",
         "preset": "Default",
         "r4": {
-          "fps": 283.4,
-          "p95": 4.428,
-          "low1": 158.5
+          "fps": 287.6,
+          "p95": 4.184,
+          "low1": 191.0
         },
         "start": {
           "fps": 110.7,
           "p95": 14.674,
           "low1": 52.5
         },
-        "current": null
+        "current": {
+          "fps": 196.7,
+          "p95": 6.266,
+          "low1": 121.6
+        }
       },
       {
         "test": "Walking",
         "preset": "Extreme",
         "r4": {
-          "fps": 197.1,
-          "p95": 6.135,
-          "low1": 121.3
+          "fps": 203.0,
+          "p95": 5.797,
+          "low1": 144.4
         },
         "start": {
           "fps": 89.9,
           "p95": 14.663,
           "low1": 51.4
         },
-        "current": null
+        "current": {
+          "fps": 148.0,
+          "p95": 8.006,
+          "low1": 96.3
+        }
       },
       {
         "test": "Fight",
         "preset": "Default",
         "r4": {
-          "fps": 176.5,
-          "p95": 7.762,
-          "low1": 91.1
+          "fps": 194.4,
+          "p95": 6.345,
+          "low1": 113.4
         },
         "start": {
           "fps": 21.0,
           "p95": 66.075,
           "low1": 13.6
         },
-        "current": null
+        "current": {
+          "fps": 72.8,
+          "p95": 18.281,
+          "low1": 38.4
+        }
       },
       {
         "test": "Fight",
         "preset": "Extreme",
         "r4": {
-          "fps": 148.4,
-          "p95": 8.151,
-          "low1": 94.5
+          "fps": 151.7,
+          "p95": 7.626,
+          "low1": 100.1
         },
         "start": {
           "fps": 21.3,
           "p95": 69.51,
           "low1": 11.9
         },
-        "current": null
+        "current": {
+          "fps": 67.6,
+          "p95": 19.879,
+          "low1": 33.5
+        }
       }
     ]
   },
@@ -165,9 +189,9 @@
         },
         {
           "name": "Review of the code",
-          "state": "running",
+          "state": "done",
           "who": "GPT-6.3 Astra",
-          "note": "All written fixes reviewed. List checks and lamp masks get their last corrections."
+          "note": "Every branch and the merged build reviewed, findings corrected."
         },
         {
           "name": "Preparation: post effects of DX12 compared with R4",
@@ -247,37 +271,37 @@
           "name": "H. Check and store each mesh once (candidates 1 to 3)",
           "state": "done",
           "who": "Claude Sonnet 5.6 high",
-          "note": "Written and reviewed, tests pass. Not measured yet."
+          "note": "Saves 2 to 3 ms standing and 34 ms in the fight."
         },
         {
           "name": "M. Check shadow objects and other lists once per frame",
-          "state": "running",
+          "state": "done",
           "who": "Claude Sonnet 5.6 high",
-          "note": "Second review found two points, being corrected."
+          "note": "Saves up to 1.1 ms standing, 3.9 ms in the fight."
         },
         {
           "name": "I. Less setup per draw and in the shadow passes (5, 6)",
           "state": "done",
           "who": "Claude Sonnet 5.6 high",
-          "note": "Written and reviewed, tests pass. Not measured yet."
+          "note": "Saves about 1 ms in the fight."
         },
         {
           "name": "J. Remove leftover test work, free unused shadow memory (7, 8)",
           "state": "done",
           "who": "Claude Sonnet 5.6 low",
-          "note": "Written and reviewed, tests pass. Not measured yet."
+          "note": "No time saved, but needless work and memory gone."
         },
         {
           "name": "K. Tonemap once, smaller repairs in the post effects (22, 23)",
           "state": "done",
           "who": "Claude Sonnet 5.6 high",
-          "note": "Written and reviewed, tests pass. Not measured yet."
+          "note": "Saves 2.3 to 3.3 ms standing."
         },
         {
           "name": "L. Fix for the stutter",
           "state": "done",
           "who": "Claude Sonnet 5.6 low",
-          "note": "Written and reviewed, tests pass. Not measured yet."
+          "note": "The hitch once a second in all renderers is fixed."
         },
         {
           "name": "N. Keep the static objects in lamp shadows between frames",
@@ -289,31 +313,31 @@
           "name": "O. Less GPU work for forward drawing, distortion, motion and lamp shadow maps (24, 25, 27, 28)",
           "state": "done",
           "who": "Claude Sonnet 5.6 high",
-          "note": "Written and reviewed, 2,082 tests pass. Not measured yet."
+          "note": "Saves 0.15 to 0.2 ms standing."
         },
         {
           "name": "Q. Lamp masks: each pixel checks only nearby lamps (9)",
-          "state": "running",
+          "state": "done",
           "who": "Claude Sonnet 5.6 high",
-          "note": "Written and reviewed, last corrections. Stays only if the lamps cost enough time."
+          "note": "Saves 0.45 ms standing."
         },
         {
           "name": "W. All model meshes in graphics memory, found by pointer (30)",
           "state": "done",
           "who": "Claude Sonnet 5.6 high",
-          "note": "Written and reviewed, tests pass. Not measured yet."
+          "note": "Saves 0.7 ms standing, 2.5 ms in the fight."
         },
         {
           "name": "U. Less work for the HUD per frame",
           "state": "done",
           "who": "Claude Sonnet 5.6 low",
-          "note": "Written and reviewed, tests pass. Not measured yet."
+          "note": "Saves 0.1 ms standing, about 0.5 in the fight."
         },
         {
           "name": "One tool that checks every fix: speed, picture, errors",
-          "state": "running",
+          "state": "done",
           "who": "Claude Sonnet 5.6 low",
-          "note": "Works. Two starts differ by up to 2.8 ms without a cause, so a mode that compares inside one start is being built."
+          "note": "Checks every fix inside one start: speed, picture, errors."
         },
         {
           "name": "Study of the fight, the largest gap",
@@ -323,9 +347,25 @@
         },
         {
           "name": "All fixes in one build, switched off and on inside one start",
-          "state": "running",
+          "state": "done",
           "who": "Claude Sonnet 5.6",
-          "note": "Most branches merged."
+          "note": "Checked and merged to main. Three fixes without a gain were taken out."
+        },
+        {
+          "name": "Round 2: sun and lamp lists on several threads",
+          "state": "running",
+          "who": "Claude Sonnet 5.6 high"
+        },
+        {
+          "name": "Round 2: cheaper temporal anti-aliasing",
+          "state": "running",
+          "who": "Claude Sonnet 5.6 high"
+        },
+        {
+          "name": "Round 2: slow frames in the fight, about once a second",
+          "state": "running",
+          "who": "Claude Sonnet 5.6 medium",
+          "note": "A likely cause is found, not proven yet."
         }
       ]
     },
@@ -473,6 +513,10 @@
     {
       "date": "2027-01-02",
       "text": "GPU timers, frame recording and Tracy zones merged to main."
+    },
+    {
+      "date": "2027-01-02",
+      "text": "Round 1 measured and merged to main: 5 to 6 ms per frame saved standing, 41 ms at the end of the fight."
     }
   ]
 }

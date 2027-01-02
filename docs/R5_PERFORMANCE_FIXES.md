@@ -4,7 +4,7 @@
 
 Vulkan columns checked against the source by Claude Sonnet 5.6 (claude-sonnet-5-6), 1 January 2027.
 
-One row per fix of the [performance plan](R5_PERFORMANCE_PLAN.md) (N9). A row is added when work on a fix starts and completed when it is measured, also when it didn't help. The Vulkan lead can start from the Vulkan column. No fix is measured or merged yet.
+One row per fix of the [performance plan](R5_PERFORMANCE_PLAN.md) (N9). A row is added when work on a fix starts and completed when it is measured, also when it didn't help. The Vulkan lead can start from the Vulkan column. The first round is measured and merged.
 
 **How to read the renderer columns**
 
@@ -13,36 +13,59 @@ One row per fix of the [performance plan](R5_PERFORMANCE_PLAN.md) (N9). A row is
 - **later**: the problem isn't there yet, but appears when a missing feature is added.
 - **no**: the renderer doesn't have the problem. R4 doesn't get renderer changes anyway: it is the reference.
 
-"Gain" is an estimate until the last column has a measurement.
+## Round 1: merged on 2 January 2027
 
-## Being built
+Measured by Claude Sonnet 5.6 on the merged Release build `14dd9e357`, 2560x1440. Each fix was switched off and on several times inside one start, all others on. Saved ms per frame, Extreme / Default. "Fight" is the quiet end of the fight with all bodies and weapons on the ground. The smallest difference the check can prove is about 0.05 ms standing and 0.35 ms in the fight; "–" means less than that. Pictures with a fix on and off match within the scatter of repeated pictures in three places, and the debug layer is clean.
 
-| Fix | What was wrong | What is changed | R4 | DX12 | Vulkan | Gain, estimated | Measured |
-|---|---|---|---|---|---|---|---|
-| **Check and store each rigid mesh once** (candidates 1, 2), branch `n9-mesh` | The collector copies every rigid mesh each frame, and its checksum is calculated five times on the way to the GPU | One shared mesh that can't be changed, checked when it is created; kept from frame to frame | no: never had these checks | **gets it** | **can copy**: same problem. Eight checks per drawn view; each draw's mesh is copied at least four times and uploaded once. The shared type changes for both renderers in the same commit, but Vulkan keeps its full checks for now. Its lead has to allow the reuse in the collector and in `world.cpp` (`validateRigid`) | about 3 ms CPU standing in the village, more in fights | – |
-| **Check each list once** (from the kept scene study), branch `n9-checks` | Shadow casters are checked in full three to four times per frame, static draws and trees twice, small lists three to five times | One full check where the list is finished; a switch brings the others back | no: has no such lists | **gets it** | **can copy**: the lists and most checks are shared code, but Vulkan keeps its checks until its lead allows it | 0.7 to 1.2 ms CPU in the village | – |
-| **Tonemap once per frame** (candidate 22), branch `n9-tonemap` | Temporal anti-aliasing and the sharpening calculate the full ACES tonemap for every neighbour of a pixel: 28 times per pixel, 38 with the Extreme sun shafts | The tonemapped picture is stored once and read by the later passes; same maths | no: tonemaps once | **gets it** | no: it tonemaps once into a picture that the later passes read (`display_chain.cpp:168`), as R4 does. It has no temporal anti-aliasing and no sharpening; whoever adds them should read that stored picture | 1 to 1.6 ms GPU at 2560x1440 | – |
-| **Cheaper draw setup** (candidates 5, 6), branch `n9-draw-setup` | For each draw the texture descriptions, tables and state are worked out again; shadow draws set 17 constants of which 16 are usually the same; a model's bones are uploaded for every shadow view | Prepared once per material; only differences are set; each pose uploaded once per frame | no | **gets it** | **can copy**: its own code has the same pattern. A descriptor set is allocated and written for every static, model and shadow draw, and bones are uploaded for every shadow view. Uploading each pose once fits directly ([research](https://github.com/Murzinio/OGSR-R5/blob/r5-dx12-n8-freeze-20261231/docs/renderer/optimization/Vulkan.md#upload-each-pose-once)); the cost per draw has to be measured first | part of 2.9 ms CPU in the village | – |
-| **No copy of every finished picture** (candidate 7), branch `n9-leftovers` | Each finished picture is copied in case somebody wants a screenshot; some resources change state although nothing is copied; old test draws | Copied only on request | no | **gets it** | no: pictures are read back only for captures and save pictures | under 0.1 ms GPU | – |
-| **Free unused lamp shadow maps** (candidate 8), branch `n9-leftovers` | After a preset change the old set stays in graphics memory | Released when the GPU has finished with it | no | **gets it** | no: a map array is replaced when its size changes. It keeps the largest number of layers it has needed, in both frame slots | 1,281 MiB of graphics memory, no frame time | – |
-| **Model meshes in graphics memory, found by pointer** (candidates 30, 3, 4, 29), branch `n9-gpu-meshes` | Rigid meshes are uploaded twice per frame, skinned meshes are found by comparing all bytes (91 MB per frame at the end of the fight), and the GPU reads model vertices from upload memory in every pass | Uploaded once, kept in graphics memory, looked up by pointer | no: does it already | **gets it** | **can copy**: its uploads are its own, one per draw and frame. It looks meshes up by address or hash already | 1.5 to 3 ms CPU in the fight, GPU perhaps 3 to 6 ms | – |
-| **Less HUD work** (from the render thread study), branch `n9-ui` | A graphics buffer for the HUD is created and destroyed every frame; the HUD is checked and its checksum calculated twice | Memory from the frame's own block; one check, checksum only in test runs | no | **gets it** | to check | part of 1.1 ms CPU that no timer named | – |
-| **Object scheduler**, branch `n9-scheduler` | `CSheduler::ProcessStep` removes each due object from the middle of its list and moves the rest every time; about 1.4 ms on one frame per second in R4's recording | All due objects are removed in one pass | **gets it** | **gets it** | **gets it** | a hitch of 1.4 ms once a second | – |
+| Fix (switch) | What was wrong | What changed | Saved standing | Saved in the fight | R4 | Vulkan |
+|---|---|---|---|---|---|---|
+| **Check and store each rigid mesh once** (`mesh_reuse`; 1, 2) | Every rigid mesh was copied each frame and its checksum calculated five times | One shared mesh that can't be changed, checked when it is created, kept between frames | 1.7 / 3.3 | **34.7 / 34.3** | no: never had these checks | **can copy**: same problem, eight checks per view. Its lead allows the reuse in the collector (`level_rigid_bridge.h`, `consider`) and in `world.cpp:1303-1351` (`validateRigid`) |
+| **Check each list once** (`list_checks`; 33) | Shadow casters, static draws and trees were checked two to four times per frame, drawn indices again for each shadow view, the finished view was copied | One walk where the list is finished, view handed over without a copy. Particles, emissive and transparent keep their second check | 0.1 / 1.1 | **3.9 / 3.9** | no: has no such lists | **can copy**: it checks again in `Include/vk_frame.h:1846`, called from `game.cpp:1139`; its lead has to allow it |
+| **Tonemap once per frame** (`tonemap_once`; 22) | The full ACES tonemap ran 28 times per pixel, 38 with the Extreme sun shafts | The tonemapped picture is stored once and read by the later passes | **2.9 / 1.9** | 1.1 / – | no: tonemaps once | no: tonemaps once (`display_chain.cpp:168`). Whoever adds temporal anti-aliasing or sharpening should read that stored picture |
+| **Model meshes in graphics memory** (`mesh_gpu`; 30, 3, 4, 29) | Meshes were uploaded every frame, skinned ones found by comparing all bytes, and the GPU read vertices over the PCIe bus | Uploaded once, kept in graphics memory, found by pointer | 0.66 / 0.67 | 2.6 / 2.4 | no: does it already | **can copy**: rigid per draw (`world.cpp:1695`), skinned and hands (`world.cpp:1741`), equipment (`equipment.cpp:71`), grass (`grass.cpp:221`), shadow models (`caster_recorder.cpp:326`). `Include/level_resident.h` can be used as it is |
+| **Lamp masks** (`lamp_masks`; 9) | Every pixel went through all lamps | One bit per lamp for each screen tile and depth range, built on the CPU in 0.03 ms | 0.47 / 0.45 | – (GPU 0.4 to 0.6) | no: draws each lamp's volume | **can copy**: loop at `n7_hlsl/level_deferred_shader.h:733`, `local_lights.cpp:197`, `:272`; needs `Include/level_lamp_mask.h` and one storage buffer per batch |
+| **Smaller post repairs** (`post_repairs`; 23) | A blur nobody read, sun shafts in 16 bits, exposure read 900 texels per pixel | Blur only for a reader, 8 bits as in R4, exposure in two draws | 0.37 / 0.42 | – (GPU 0.5) | no: 8 bits already; it blurs every frame too | no: its blur feeds the bloom, its targets have 8 bits |
+| **Scene work on the GPU** (`gpu_scene`, `gpu_motion`; 24, 25, 27, 28) | Grass and trees drawn twice for their motion, full-screen copies around transparent surfaces and distortion, two clears per shadow map | Motion written in the first draw, targets swapped instead of copied, one clear | 0.11 / 0.14 | – (GPU 0.27) | partly the same waste, kept as reference | **can copy**: forward (`display_stage.cpp:201`, `scene_encode.cpp:104-110`), distortion (`second_order.cpp:238-246`), clear (`local_shadows.cpp:30`, `caster_recorder.cpp:462`). Motion: later, it writes none yet |
+| **Draw setup** (`draw_delta`, `draw_prepare`, `pose_share`, `opaque_ps`; 5, 6, 26) | Every draw set all state again, bones were uploaded for each shadow view, solid surfaces used the shader with the alpha test | Only differences are set, each pose uploaded once, solid surfaces have their own shader | up to 0.07 | pose 0.59 / 0.56, delta 0.40 / – | no | **can copy**: descriptor set per static draw (`deferred_surface.cpp:1079`, `:1217-1223`), set and bones per model shadow draw (`caster_recorder.cpp:412`), `discard` in `surface.frag:103` |
+| **HUD** (`ui`) | A buffer created and destroyed every frame, HUD data checked and its checksum calculated twice | Memory from the frame's own block, one check, checksum only in test runs | 0.06 / 0.12 | 0.56 / – | no | **can copy** the single check: `game.cpp:904` and again `flat.cpp:642` |
+| **Leftovers** (`leftovers`; 7b, 8) | Needless state changes, old test draws, lamp shadow maps of the other preset kept | Removed; the unused maps are released | no time | no time | no | no: its array is replaced when its size changes (`light_stage.cpp:38`) |
+| **Object scheduler** (no switch) | Each due object was removed from the middle of a list, 1.4 ms once a second | All removed in one pass | not measured on its own | not measured on its own | **gets it** | **gets it** |
+| **All switches together** | | | **5.2 / 6.4** | **41.1 / 40.8** | | |
 
-The scheduler is engine code, so the fix also gets a row in [DIFFERENCES_FROM_OGSR.md](DIFFERENCES_FROM_OGSR.md). R4's reference numbers change with it, so R4 is measured again after the merge.
+Files without a folder are in `tools/renderer_research/nativevk/game` for Vulkan; `Include` is `ogsr_engine/Include`. The memory freed by `leftovers` after a preset change (calculated: 1,281 MiB) is not measured yet.
+
+**Result, one short pair of runs per preset** (average fps, R4 measured again with the scheduler fix):
+
+| | R4 | DX12 before | DX12 now | now against R4 |
+|---|---|---|---|---|
+| Default standing / walking / fight | 255 / 288 / 194 | 75 / 111 / 21 | 172 / 197 / 73 | 67 / 68 / 37 % |
+| Extreme standing / walking / fight | 182 / 203 / 152 | 73 / 90 / 21 | 134 / 148 / 68 | 74 / 73 / 45 % |
+
+### Tried and taken out
+
+| Idea | Why |
+|---|---|
+| Shadow draws set their constants only when they change (6) | No difference in any of the four cases |
+| Surface textures read only in the modes that use them | No difference in any of the four cases |
+| No shadow map for lamp faces without objects (31) | There was not one such face in the whole test |
+| Copy the finished picture only on request (7a) | It endangered screenshots and save pictures for a few hundredths of a millisecond (calculated) |
+| Keep the static objects of each lamp between frames (10) | On hold. Finding them takes 0.37 ms in all; collecting lamps on several threads comes first |
+
+## Round 2: being built
+
+| Fix | What is wrong | R4 | DX12 | Vulkan |
+|---|---|---|---|---|
+| Sun and lamp lists on several threads, branch `n9-pool` | They are collected one after another on the main thread | no: does it already | gets it | later: the collector is shared, its lead decides |
+| Cheaper temporal anti-aliasing, branch `n9-temporal` | 1.17 ms against 0.31 in R4 | no | gets it | no: has none yet |
+| Create nothing during play, branch `n9-no-creation` | Frames of 20 ms and more about once a second in the fight; the suspect is a descriptor heap created in every frame with wallmarks (not proven) | no | gets it | being checked |
 
 ## Planned, not started
 
 | Fix | R4 | DX12 | Vulkan |
 |---|---|---|---|
-| Blur only when something reads it, sun shaft targets in 8 bits, exposure in two draws (23) | no: its shaft targets have 8 bits and its exposure samples down in small draws. It blurs every frame too | gets it | no: its blur feeds the bloom, its shaft targets have 8 bits, its exposure works as in R4 |
-| Motion of grass and trees written in the G-buffer pass (24) | no: does it already | gets it | nothing to copy today: it has no motion target. `world.cpp:1689-1697` only feeds a diagnostic tint (`rigid.frag`). Keep the idea for when it gets one |
-| Forward drawing and distortion without full-screen copies (25, 28) | no | gets it | to check |
-| Opaque surfaces with a shader of their own (26, built with the draw setup) | no: has it | gets it | to check: its shaders are its own |
-| Lamp shadow maps: clear depth and stencil together (27) | no | gets it | can copy the idea |
-| Drop lamp faces without any object in them (31); don't check drawn indices again per shadow view (33); keep what lies still (32) | no | gets it | can copy: the collector is shared, its lead decides |
+| Keep what lies still (32) | no | gets it | can copy: the collector is shared, its lead decides |
+| Point lamps: collect static objects once per lamp instead of once per face (34) | no | gets it | can copy: the same collector |
 | Skip hidden lamps (21) | no: has it | gets it | can copy: both use the same collected lamps. A test on the CPU in the collector reaches both, a test on the GPU has to be built twice |
-| Check only nearby lamps per pixel (9) | no | gets it | can copy: the shader rules are similar ([research](https://github.com/Murzinio/OGSR-R5/blob/r5-dx12-n8-freeze-20261231/docs/renderer/optimization/Vulkan.md#light-masks-keep-bitmasks-and-bound-each-face)) |
 | Keep the scene between frames; prepare it on several threads ([structure notes](RENDERER_STRUCTURE_NOTES.md)) | no | gets it | **gets it** for the shared collector; its GPU part needs its own step |
 | Record on several threads; render thread | no: records sun and lamp shadows in parallel already | gets it | can copy |
 
@@ -62,12 +85,13 @@ For the Vulkan lead, found by reading the source on 1 January 2027, not measured
 | Finding | Affects |
 |---|---|
 | The whole PC stalls for a moment every 593.75 ms in Windows' CPU scheduler, 2 to 5 ms on one frame. It only happens when a program limits the CPU time of a group of processes; which one is being checked | all renderers on the test PC |
-| DX12 loses about 8 ms once a second in its present step. Cause open, timers are being added | DX12, perhaps Vulkan |
+| DX12 loses about 8 ms once a second in its present step. Perhaps the same cause as the slow frames in the fight (round 2) | DX12, perhaps Vulkan |
 
 ## Tools made for this
 
 | Tool | R4 | DX12 | Vulkan |
 |---|---|---|---|
-| Frame CSV with CPU phases, `-r5_diag -r5_gpu_timers` ([page](dx12/GPU_TIMERS.md), on branch `n9-timers`) | yes | yes | the phase timers of the shared collector; no GPU columns, not tested |
+| Switch single fixes off while the game runs: `-r5_diag`, console `r5_fix_off name1,name2`, `all` or `none` (`Include/r5_fix_switches.h`) | no | yes | the header is free of DX12; its own fixes can use it |
+| Frame CSV with CPU phases, `-r5_diag -r5_gpu_timers` ([page](dx12/GPU_TIMERS.md)) | yes | yes | the phase timers of the shared collector; no GPU columns, not tested |
 | GPU time per pass | Tracy build only | yes | **can copy**: it has no GPU timers. The pass names and the slot logic (`r5_gpu_passes.h`, `r5_gpu_timer_slots.h`) don't depend on DX12 |
 | Equal settings for speed runs ([files](../tools/performance/README.md)) | yes | yes | needs files of its own: the DX12 files leave on settings Vulkan doesn't draw (temporal anti-aliasing, rain drops on the HUD, the Extreme sun shafts) |
