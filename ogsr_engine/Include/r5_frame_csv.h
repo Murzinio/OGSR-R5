@@ -36,7 +36,19 @@ namespace r5_csv
     X(submit_view_checks) \
     X(lamp_build) \
     X(lamp_static) \
-    X(lamp_collect)
+    X(lamp_collect) \
+    X(harvest_wallmarks) \
+    X(harvest_dynwm) \
+    X(harvest_particles) \
+    X(harvest_forward) \
+    X(harvest_emissive) \
+    X(harvest_transparent) \
+    X(harvest_meadow) \
+    X(harvest_wet) \
+    X(commit_setup) \
+    X(commit_rigid) \
+    X(commit_join) /* skin_prepare is part of it */ \
+    X(commit_tail)
 
 // Counts per view.
 #define R5_CSV_COUNTS(X) \

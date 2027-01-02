@@ -2962,6 +2962,13 @@ inline void commit(
         return;
     }
     level_view::View& view = *building;
+    // The parts of r_commit that the frame CSV times (N9 3A); the submit part follows the last.
+    std::optional<r5_timing::Part> stage;
+    const auto startStage = [&](r5_csv::Cpu part) {
+        stage.reset();
+        stage.emplace(part, pip ? 1u : 0u);
+    };
+    startStage(r5_csv::Cpu::commit_setup);
     view.pip = pip;
     view.frame = frame;
     view.play = play;
@@ -3041,6 +3048,7 @@ inline void commit(
     // N6 M1: exactly one rigid view must be prepared for a view that began a
     // harvest. A request that cannot be prepared or whose collection failed
     // fails this commit before any dispatch, never a static-only view.
+    startStage(r5_csv::Cpu::commit_rigid);
     bool rigid = false;
     if (level_rigid_bridge::requested()) {
         if (!level_rigid_bridge::prepare(view, view.frame, view.pip)) {
@@ -3055,6 +3063,7 @@ inline void commit(
     // cannot be prepared, or a producer that already failed, fails this commit
     // instead of publishing a view without its skin rows. Without the exact
     // -level_skin switch both calls are no-ops.
+    startStage(r5_csv::Cpu::commit_join);
     bool skin = false;
     if (level_skin_bridge::requested() || level_skin_bridge::failed()) {
         r5_timing::Part part(r5_csv::Cpu::skin_prepare, view.pip ? 1u : 0u);
@@ -3590,6 +3599,7 @@ inline void commit(
     // discards the scratch. The size must match the dense draws exactly.
     // The gloss scratch mirrors it: same real-deferred join, same boot
     // discard, same dense-draw size check.
+    startStage(r5_csv::Cpu::commit_tail);
     if (view.deferred) {
         if (s.staticMaterial.size() != view.draws.size()) {
             fail("static_material_size_mismatch");
@@ -4165,6 +4175,7 @@ inline void commit(
         }
         if (level_backend::vulkan())
             vk_display::fill(view, renderer);
+        stage.reset();
         r5_timing::Part submitPart(r5_csv::Cpu::submit, view.pip ? 1u : 0u);
         // Handed over: from here on the view is only read.
         const bool submitted = level_backend::submit(proof.seal(building));
