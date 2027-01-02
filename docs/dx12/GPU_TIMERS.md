@@ -165,6 +165,16 @@ With `post_repairs` on there is one known difference: only when a script or the 
 
 Frames without R4's ACES on the native display route, and frames with depth of field (which rewrites the hub before the grade), take the old path. One FP16 target per frame slot is added (28.1 MiB each at 2560x1440, three slots).
 
+## Temporal resolve and scene copy
+
+Added by Claude Sonnet 5.6 (claude-sonnet-5-6), 2 January 2027. Two more fix switches, both only on the native display route.
+
+| Fix switch | What it turns off | Pass that changes |
+|---|---|---|
+| `temporal_fetch` | The resolve reads the nine depths with two gathers and two loads, the history with one bilinear sample, one object id and no alpha of a deferred view's hub; it neither writes nor reads the HUD mask history, which only the linear resolve reads | `post_temporal` |
+
+`temporal_fetch` picks the same depth offset as before. The history sample has the value of the four loads where the reprojection lands on a pixel centre (a still camera on a still surface, and motion by whole pixels). Elsewhere the sampler holds the fraction in 1/256 steps, so the sampled position differs by up to 1/512 of a pixel per axis: less than one 8-bit code even over noise. R4 takes one bilinear sample too. A failed optional shader logs `R5REPAIR off=temporal_fetch` and the resolve reads as before.
+
 ## How the passes add up
 
 A timestamp is written where the recording moves from one pass to another, and the time between two neighbouring timestamps goes to the pass named at the first. So every command of the two lists is in exactly one pass or in `rest`, the passes of both views add up to `gpu_frame_ms`, and work that overlaps on the GPU is not counted twice. A nested pass (for example `cones` inside `lights`, or `lamp_shadows` between lamp batches) is taken out of the outer one. The gaps between the passes of the scope view are in the scope view's `rest`.

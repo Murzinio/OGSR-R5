@@ -1101,6 +1101,8 @@ public:
         temporalPsoHub_.Reset();
         temporalPsoDisplayTap_.Reset();
         temporalPsoResolveStored_.Reset();
+        temporalPsoFetch_.Reset();
+        temporalPsoFetchStored_.Reset();
         storeRtvHeap_.Reset();
         storeRtvStride_ = 0;
         storeReady_ = false;
@@ -2523,7 +2525,7 @@ private:
         float gradeExposure;
         float gradeSaturation;
         float gradeColor[3];
-        float pad;
+        uint32_t opaqueCurrent; // the resolve writes alpha 1 instead of reading the current image's
     };
     static_assert(sizeof(TemporalConstants) == 64);
 
@@ -2713,6 +2715,18 @@ private:
         D3D12_ROOT_SIGNATURE_DESC rootDesc{};
         rootDesc.NumParameters = 2;
         rootDesc.pParameters = params;
+        // s0 point and s1 linear, clamped: the reads of the temporal_fetch resolve.
+        D3D12_STATIC_SAMPLER_DESC samplers[2]{};
+        for (UINT i = 0; i < 2; ++i)
+        {
+            samplers[i].Filter = i ? D3D12_FILTER_MIN_MAG_LINEAR_MIP_POINT : D3D12_FILTER_MIN_MAG_MIP_POINT;
+            samplers[i].AddressU = samplers[i].AddressV = samplers[i].AddressW = D3D12_TEXTURE_ADDRESS_MODE_CLAMP;
+            samplers[i].MaxLOD = D3D12_FLOAT32_MAX;
+            samplers[i].ShaderRegister = i;
+            samplers[i].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
+        }
+        rootDesc.NumStaticSamplers = 2;
+        rootDesc.pStaticSamplers = samplers;
         rootDesc.Flags = D3D12_ROOT_SIGNATURE_FLAG_ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT;
         Microsoft::WRL::ComPtr<ID3DBlob> rootBlob;
         errors.Reset();
@@ -2803,6 +2817,42 @@ private:
                 storeRtvHeap_.Reset();
                 repairOff("stored_display", store);
             }
+            // temporal_fetch is optional too: without it the display resolve reads as before.
+            if (const HRESULT fetch = ensureFetchPipelines(device, temporalSource, desc); FAILED(fetch))
+            {
+                temporalPsoFetch_.Reset();
+                temporalPsoFetchStored_.Reset();
+                repairOff("temporal_fetch", fetch);
+            }
+        }
+        return S_OK;
+    }
+
+    // The display resolve with fewer reads (R5_TAA_FETCH): colour and motion magnitude only.
+    // desc is the copy's.
+    HRESULT ensureFetchPipelines(ID3D12Device* device, const std::string& temporalSource,
+        D3D12_GRAPHICS_PIPELINE_STATE_DESC desc)
+    {
+        desc.NumRenderTargets = 2;
+        desc.RTVFormats[0] = DXGI_FORMAT_R16G16B16A16_FLOAT;
+        desc.RTVFormats[1] = DXGI_FORMAT_R16_FLOAT;
+        for (const bool stored : {false, true})
+        {
+            if (stored && !storeReady_)
+                continue;
+            const D3D_SHADER_MACRO defines[]{{"R5_TAA_FETCH", "1"},
+                {stored ? "R5_TAA_STORED" : nullptr, stored ? "1" : nullptr}, {nullptr, nullptr}};
+            Microsoft::WRL::ComPtr<ID3DBlob> ps, errors;
+            HRESULT hr = r5_shader::compile(temporalSource.data(), temporalSource.size(),
+                "level_temporal_shader.h", defines, nullptr, "PSMain", "ps_5_0",
+                D3DCOMPILE_ENABLE_STRICTNESS | D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, &ps, &errors);
+            if (FAILED(hr) || !ps)
+                return FAILED(hr) ? hr : E_FAIL;
+            desc.PS = {ps->GetBufferPointer(), ps->GetBufferSize()};
+            hr = r5_shader::graphicsPipeline(device, &desc,
+                IID_PPV_ARGS(stored ? &temporalPsoFetchStored_ : &temporalPsoFetch_));
+            if (FAILED(hr))
+                return hr;
         }
         return S_OK;
     }
@@ -3066,6 +3116,10 @@ private:
                 storedTaps = false;
             }
 
+        // The display resolve with fewer reads. It neither reads nor writes the HUD mask history.
+        const bool fetch = temporalDisplay_ && !r5_fix_switches::off(r5_fix_switches::Fix::temporal_fetch) &&
+            (storedTaps ? temporalPsoFetchStored_ : temporalPsoFetch_);
+
         const D3D12_CPU_DESCRIPTOR_HANDLE srvBase = offset(
             temporalSrvHeap_->GetCPUDescriptorHandleForHeapStart(),
             temporalSrvStride_, slotIndex * kTemporalSrvsPerSlot);
@@ -3086,7 +3140,7 @@ private:
         device->CreateShaderResourceView(main.id.Get(), &srv,
             offset(srvBase, temporalSrvStride_, 3));
         srv.Format = DXGI_FORMAT_R8_UINT;
-        device->CreateShaderResourceView(histPrev.hudMask.Get(), &srv,
+        device->CreateShaderResourceView(fetch ? nullptr : histPrev.hudMask.Get(), &srv,
             offset(srvBase, temporalSrvStride_, 4));
         srv.Format = DXGI_FORMAT_R16G16B16A16_FLOAT;
         device->CreateShaderResourceView(histCur.color.Get(), &srv,
@@ -3132,6 +3186,8 @@ private:
             constants.gradeSaturation = grade.saturation;
             std::copy(grade.color.begin(), grade.color.end(), constants.gradeColor);
         }
+        // The deferred display draw gives the hub alpha 1: the resolve need not read it.
+        constants.opaqueCurrent = fetch && mainView->deferred ? 1u : 0u;
         frameRow("LEVELCAS %u %u main intensity=%.3f applied=%u stage=%s", mainView->frame, mainView->play, mainView->cas,
             mainView->cas > 0.f ? 1u : 0u, slot.targets[0].gradeCas > 0.f ? "display" : "linear");
 
@@ -3158,8 +3214,9 @@ private:
         UINT toSrvCount = 0;
         toSrv[toSrvCount++] = transition(main.id.Get(), D3D12_RESOURCE_STATE_RENDER_TARGET,
             D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
-        toSrv[toSrvCount++] = transition(histPrev.hudMask.Get(), D3D12_RESOURCE_STATE_RENDER_TARGET,
-            D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+        if (!fetch)
+            toSrv[toSrvCount++] = transition(histPrev.hudMask.Get(), D3D12_RESOURCE_STATE_RENDER_TARGET,
+                D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
         toSrv[toSrvCount++] = transition(main.color.Get(), D3D12_RESOURCE_STATE_RENDER_TARGET,
             D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
         toSrv[toSrvCount++] = transition(main.velocity.Get(), D3D12_RESOURCE_STATE_RENDER_TARGET,
@@ -3193,16 +3250,17 @@ private:
                 coverageRow("R5STORE first=temporal frame=%u", mainView->frame);
             }
         }
-        list->SetPipelineState(storedTaps ? temporalPsoResolveStored_.Get() : temporalPsoResolve_.Get());
+        list->SetPipelineState(fetch ? (storedTaps ? temporalPsoFetchStored_ : temporalPsoFetch_).Get()
+            : (storedTaps ? temporalPsoResolveStored_ : temporalPsoResolve_).Get());
         const auto historyRtvs = historyRtvHeap_->GetCPUDescriptorHandleForHeapStart();
-        const D3D12_CPU_DESCRIPTOR_HANDLE histRtvs[] = {
-            offset(historyRtvs, historyRtvStride_,
-                level_targets::historyDescriptorIndex(rec.viewId, rec.historySlot)),
-            offset(historyRtvs, historyRtvStride_, kHistoryColorRtvs + rec.historySlot),
-            offset(historyRtvs, historyRtvStride_,
-                kHistoryColorRtvs + level_targets::kSlotsPerView + rec.historySlot),
-        };
-        list->OMSetRenderTargets(_countof(histRtvs), histRtvs, FALSE, nullptr);
+        const auto colourRtv = offset(historyRtvs, historyRtvStride_,
+            level_targets::historyDescriptorIndex(rec.viewId, rec.historySlot));
+        const auto motionRtv = offset(historyRtvs, historyRtvStride_,
+            kHistoryColorRtvs + level_targets::kSlotsPerView + rec.historySlot);
+        const D3D12_CPU_DESCRIPTOR_HANDLE histRtvs[] = {colourRtv,
+            fetch ? motionRtv : offset(historyRtvs, historyRtvStride_, kHistoryColorRtvs + rec.historySlot),
+            motionRtv};
+        list->OMSetRenderTargets(fetch ? 2 : 3, histRtvs, FALSE, nullptr);
         D3D12_VIEWPORT viewport{};
         viewport.Width = static_cast<float>(rec.width);
         viewport.Height = static_cast<float>(rec.height);
@@ -11228,6 +11286,7 @@ float2 PSMover(VSOutput input) : SV_Target0
     Microsoft::WRL::ComPtr<ID3D12PipelineState> temporalPsoHub_;
     Microsoft::WRL::ComPtr<ID3D12PipelineState> temporalPsoDisplayTap_;
     Microsoft::WRL::ComPtr<ID3D12PipelineState> temporalPsoResolveStored_;
+    Microsoft::WRL::ComPtr<ID3D12PipelineState> temporalPsoFetch_, temporalPsoFetchStored_; // temporal_fetch
     Microsoft::WRL::ComPtr<ID3D12DescriptorHeap> storeRtvHeap_;
     UINT storeRtvStride_ = 0;
     // The optional parts of the post pass repairs: what exists, what failed, what was reported.
