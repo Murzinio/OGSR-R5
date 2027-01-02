@@ -11,7 +11,9 @@ static_assert(r5_fix_switches::bit(Fix::draw_prepare) == 1u);
 static_assert(r5_fix_switches::bit(Fix::mode_samples) == 1u << 5);
 static_assert(r5_fix_switches::bit(Fix::mesh_reuse) == 1u << 6);
 static_assert(r5_fix_switches::bit(Fix::leftovers) == 1u << 11);
+static_assert(r5_fix_switches::bit(Fix::gpu_scene) == 1u << 14);
 static_assert(r5_fix_switches::bit(Fix::ui) == 1u << 16);
+static_assert(r5_fix_switches::bit(Fix::gpu_motion) == 1u << 17);
 static_assert(r5_fix_switches::kAll == (1u << static_cast<unsigned>(Fix::count)) - 1u);
 
 TEST(FixSwitches, NamesMatchTheList)

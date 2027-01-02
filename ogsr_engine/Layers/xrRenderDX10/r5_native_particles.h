@@ -36,8 +36,8 @@
 #include "../../Include/level_particle_shader.h"
 #include "../../Include/level_particles.h"
 #include "../../Include/level_texture.h"
+#include "../../Include/r5_fix_switches.h"
 #include "r5_native_arena.h"
-#include "r5_native_gpu_scene.h"
 #include "r5_native_models.h"
 #include "r5_native_timers.h"
 #include "r5_native_transparent.h"
@@ -235,8 +235,7 @@ public:
             D3D12_HEAP_PROPERTIES heap{};
             heap.Type = D3D12_HEAP_TYPE_DEFAULT;
             D3D12_RESOURCE_DESC copy = desc;
-            const bool swap = gpu_scene::allowed(r5_gpu_scene::kForwardSwap);
-            copy.Flags = swap ? D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET : D3D12_RESOURCE_FLAG_NONE;
+            copy.Flags = D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET;
             Microsoft::WRL::ComPtr<ID3D12Resource> fresh;
             hr = device->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE,
                 &copy, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, nullptr,
@@ -255,7 +254,6 @@ public:
             slot.ptr += device->GetDescriptorHandleIncrementSize(
                 D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
             device->CreateShaderResourceView(fresh.Get(), nullptr, slot);
-            if (swap)
             {
                 D3D12_DESCRIPTOR_HEAP_DESC rtvDesc{};
                 rtvDesc.Type = D3D12_DESCRIPTOR_HEAP_TYPE_RTV;
@@ -394,23 +392,20 @@ public:
         hr = createConvertPso(device, vsFull.Get(), psDecode.Get(), psoDecode_);
         if (FAILED(hr))
             return fail(hr);
-        if (gpu_scene::allowed(r5_gpu_scene::kForwardSwap))
-        {
-            Microsoft::WRL::ComPtr<ID3DBlob> encodeKeep;
-            Microsoft::WRL::ComPtr<ID3DBlob> decodeKeep;
-            hr = compileSwapStage("PSEncodeKeep", encodeKeep);
-            if (FAILED(hr))
-                return fail(hr);
-            hr = compileSwapStage("PSDecodeKeep", decodeKeep);
-            if (FAILED(hr))
-                return fail(hr);
-            hr = createConvertPso(device, vsFull.Get(), encodeKeep.Get(), psoEncodeKeep_, 2);
-            if (FAILED(hr))
-                return fail(hr);
-            hr = createConvertPso(device, vsFull.Get(), decodeKeep.Get(), psoDecodeKeep_);
-            if (FAILED(hr))
-                return fail(hr);
-        }
+        Microsoft::WRL::ComPtr<ID3DBlob> encodeKeep;
+        Microsoft::WRL::ComPtr<ID3DBlob> decodeKeep;
+        hr = compileSwapStage("PSEncodeKeep", encodeKeep);
+        if (FAILED(hr))
+            return fail(hr);
+        hr = compileSwapStage("PSDecodeKeep", decodeKeep);
+        if (FAILED(hr))
+            return fail(hr);
+        hr = createConvertPso(device, vsFull.Get(), encodeKeep.Get(), psoEncodeKeep_, 2);
+        if (FAILED(hr))
+            return fail(hr);
+        hr = createConvertPso(device, vsFull.Get(), decodeKeep.Get(), psoDecodeKeep_);
+        if (FAILED(hr))
+            return fail(hr);
         hr = createQuadIndices(device);
         if (FAILED(hr))
             return fail(hr);
@@ -1068,7 +1063,7 @@ public:
             // The swapped conversions leave the scene outside the area as it was only if the area is
             // the whole target (the scope view can draw a part of it).
             const D3D12_RESOURCE_DESC desc = resource->GetDesc();
-            swapped = gpu_scene::on(r5_gpu_scene::kForwardSwap) && owner.psoEncodeKeep_ && held.rtvHeap_ &&
+            swapped = !r5_fix_switches::off(r5_fix_switches::Fix::gpu_scene) && owner.psoEncodeKeep_ && held.rtvHeap_ &&
                 clip.left <= 0 && clip.top <= 0 && static_cast<UINT64>(clip.right) >= desc.Width &&
                 static_cast<UINT>(clip.bottom) >= desc.Height && area.TopLeftX == 0.0f && area.TopLeftY == 0.0f &&
                 area.Width >= static_cast<float>(desc.Width) && area.Height >= static_cast<float>(desc.Height);

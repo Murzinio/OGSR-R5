@@ -29,7 +29,6 @@
 #include "../../Include/level_surface_shader.h"
 #include "../../Include/level_view.h"
 #include "r5_native_arena.h"
-#include "r5_native_gpu_scene.h"
 #include "r5_native_motion_shader.h"
 #include "r5_native_pipeline.h"
 #include "r5_native_textures.h"
@@ -772,12 +771,9 @@ private:
             if (FAILED(hr) || !psos[i])
                 return FAILED(hr) ? hr : E_FAIL;
         }
-        if (gpu_scene::allowed(r5_gpu_scene::kGbufferMotion))
-        {
-            hr = createTreeMotionPipelines(device, variants);
-            if (FAILED(hr))
-                return hr;
-        }
+        hr = createTreeMotionPipelines(device, variants);
+        if (FAILED(hr))
+            return hr;
         pipWindPsos_[0] = std::move(psos[0]);
         pipWindPsos_[1] = std::move(psos[1]);
         pipWindRoot_ = std::move(root);

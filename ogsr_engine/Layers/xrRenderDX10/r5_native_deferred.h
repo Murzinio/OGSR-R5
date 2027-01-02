@@ -1,4 +1,5 @@
 #pragma once
+#include "../../Include/r5_fix_switches.h"
 #include "../../Include/r5_diag_gate.h"
 
 // r5_native_deferred.h — deferred-lighting pass.
@@ -127,7 +128,6 @@
 
 #include "r5_native_forward.h"
 #include "r5_native_fx_capture.h"
-#include "r5_native_gpu_scene.h"
 #include "r5_native_light_targets.h"
 #include "r5_native_models.h"
 #include "r5_native_particles.h"
@@ -1211,7 +1211,7 @@ public:
                     !transparentStream->distort.empty();
                 if (distortionIssued != 0 || glassDrew)
                 {
-                    const bool standIn = gpu_scene::on(r5_gpu_scene::kDistortionSwap);
+                    const bool standIn = !r5_fix_switches::off(r5_fix_switches::Fix::gpu_scene);
                     distHr = distortionPass->combine(list, *distortionTarget,
                         scene, position, standIn);
                     if (FAILED(distHr))

@@ -77,7 +77,6 @@
 #include <cstring>
 #include <string>
 
-#include "r5_native_gpu_scene.h"
 #include "r5_native_motion_shader.h"
 #include "r5_native_pipeline.h"
 #include "../../Include/level_gbuffer_shader.h"
@@ -165,25 +164,22 @@ public:
         hr = createLod(device, lodVS.Get(), lodPS.Get(), &psos_[1]);
         if (FAILED(hr))
             return fail(hr);
-        if (gpu_scene::allowed(r5_gpu_scene::kGbufferMotion))
-        {
-            // Grass that also writes its motion; b2 for the previous wind is the last parameter.
-            const std::string moving = motion_shader::grass();
-            Microsoft::WRL::ComPtr<ID3DBlob> movingVS;
-            Microsoft::WRL::ComPtr<ID3DBlob> movingPS;
-            hr = compileStage(moving.c_str(), "VSGrassMotion", level_meadow_shader::vsProfile, &movingVS);
-            if (FAILED(hr))
-                return fail(hr);
-            hr = compileStage(moving.c_str(), "PSGrassMotion", level_meadow_shader::psProfile, &movingPS);
-            if (FAILED(hr))
-                return fail(hr);
-            hr = createRoot(device, true, motionRoot_);
-            if (FAILED(hr))
-                return fail(hr);
-            hr = createGrass(device, movingVS.Get(), movingPS.Get(), &motionPso_, true);
-            if (FAILED(hr))
-                return fail(hr);
-        }
+        // Grass that also writes its motion; b2 for the previous wind is the last parameter.
+        const std::string moving = motion_shader::grass();
+        Microsoft::WRL::ComPtr<ID3DBlob> movingVS;
+        Microsoft::WRL::ComPtr<ID3DBlob> movingPS;
+        hr = compileStage(moving.c_str(), "VSGrassMotion", level_meadow_shader::vsProfile, &movingVS);
+        if (FAILED(hr))
+            return fail(hr);
+        hr = compileStage(moving.c_str(), "PSGrassMotion", level_meadow_shader::psProfile, &movingPS);
+        if (FAILED(hr))
+            return fail(hr);
+        hr = createRoot(device, true, motionRoot_);
+        if (FAILED(hr))
+            return fail(hr);
+        hr = createGrass(device, movingVS.Get(), movingPS.Get(), &motionPso_, true);
+        if (FAILED(hr))
+            return fail(hr);
 
         device_ = device;
         return S_OK;

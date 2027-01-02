@@ -60,9 +60,9 @@
 #include <limits>
 #include <vector>
 
+#include "../../Include/r5_fix_switches.h"
 #include "../../Include/level_shadow.h"
 #include "r5_native_arena.h"
-#include "r5_native_gpu_scene.h"
 #include "r5_native_level.h"
 #include "r5_native_models.h"
 #if defined(OGSR_N7_SHADOW_CONTROLS)
@@ -396,8 +396,8 @@ private:
     // path; a depth-only clear may have to preserve the other plane.
     static D3D12_CLEAR_FLAGS shadowClearFlags() noexcept
     {
-        return gpu_scene::on(r5_gpu_scene::kStencilClear)
-            ? D3D12_CLEAR_FLAG_DEPTH | D3D12_CLEAR_FLAG_STENCIL : D3D12_CLEAR_FLAG_DEPTH;
+        return r5_fix_switches::off(r5_fix_switches::Fix::gpu_scene)
+            ? D3D12_CLEAR_FLAG_DEPTH : D3D12_CLEAR_FLAG_DEPTH | D3D12_CLEAR_FLAG_STENCIL;
     }
 
     // One cascade of static/tree/model depth draws, shared by the sun

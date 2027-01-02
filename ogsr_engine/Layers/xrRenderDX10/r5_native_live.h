@@ -2,6 +2,8 @@
 // queued stream before recording and owning the slot resources and exposure history until the
 // presenter releases them.
 #pragma once
+#include "../../Include/r5_fix_switches.h"
+#include "../../Include/r5_gpu_scene.h"
 #include "../../Include/r5_diag_gate.h"
 
 
@@ -83,7 +85,6 @@
 #include "r5_native_forward.h"
 #include "r5_native_fx_capture.h"
 #include "r5_native_frames.h"
-#include "r5_native_gpu_scene.h"
 #include "r5_native_level.h"
 #include "r5_native_light_targets.h"
 #include "r5_native_local_targets.h"
@@ -2142,7 +2143,6 @@ private:
                 return E_INVALIDARG;
             }
             const std::size_t targetIndex = view.pip ? 1 : 0;
-            gpu_scene::latch(view.frame);
 #if defined(OGSR_N7_SHADOW_CONTROLS)
             ShadowControl& control = slot.targets[targetIndex].shadowControl;
             control = {};
@@ -4908,8 +4908,6 @@ private:
             return FAILED(hr) ? hr : E_FAIL;
         // A failure from here on leaves velocityMoverPso_ null: grass and trees are then drawn a
         // second time as before, and this is not tried again.
-        if (!gpu_scene::allowed(r5_gpu_scene::kGbufferMotion))
-            return S_OK;
         // The same fill that leaves the pixels whose draws wrote their motion in the G-buffer pass.
         static constexpr char moverSource[] = R"(
 float2 PSMover(VSOutput input) : SV_Target0
@@ -6687,7 +6685,8 @@ float2 PSMover(VSOutput input) : SV_Target0
             std::any_of(view.trees.begin(), view.trees.end(), [](const level_view::TreeBatch& batch) {
                 return level_pip_wind::moving(batch.wind.variant);
             });
-        bool wanted = gpu_scene::on(r5_gpu_scene::kGbufferMotion) && !view.pip && view.motion.hasPrevious &&
+        bool wanted = !r5_fix_switches::off(r5_fix_switches::Fix::gpu_scene) &&
+            !r5_fix_switches::off(r5_fix_switches::Fix::gpu_motion) && !view.pip && view.motion.hasPrevious &&
             view.windMotion && !view.reticle.active && !view.shadows.wind.none && (movingGrass || movingTrees);
         if (wanted)
         {
