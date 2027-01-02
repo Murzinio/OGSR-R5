@@ -35,19 +35,23 @@ All need `-r5_diag`.
 | `-r5_fix_off lamp_masks`, console `r5_fix_off` | any time, per view | No masks are built, allocated or bound, and the shader is the loop as it was before N9: every lamp row, without the early exits. Both pipelines are made at start, so this switches within one session ([r5_fix_switches.h](../../ogsr_engine/Include/r5_fix_switches.h)). |
 | `-r5_zero_lamps`, console `r5_zero_lamps 1` | any time, per view (taken when the view is finished) | The loop gets no rows. Uploads, lamp shadows, cones and the sun stay. The `lights` time saved is the most any culling of lamps in the loop can save. The picture is wrong on purpose. |
 | `-r5_lamp_mask_check` | start only | The masked loop runs over every lamp and counts, per view, the hits the masks miss: a lamp that reaches a pixel (range and gate) and is not in that pixel's masks. The picture is the same. The log says which views were not checked (`R5LAMPMASK unchecked`). |
-| `-r5_lamp_mask_clear` | start only, with the check | Positive control: the masks of one lamp of the first batch are cleared, the one that lit the most pixels of the last checked view. The count must then be above zero. |
+| `-r5_lamp_mask_clear` | start only, with the check | Positive control: the masks of one lamp of the first batch are cleared, the one that lit the most pixels of the last checked view. It finds that lamp again by similarity (same kind, about the same position and direction in view space), so a turn of the camera can lose it or pick another. |
 | `-r5_lamp_early_off` | start only | Compiles the masked loop without the early exits: the range test comes after `pow`, and the view vector (with its square root) before the range test. Same picture. |
 
 The first and last of the start switches change the shader text, so those variants are not in the built-in shader file and are compiled at start.
 
 ## Reading the check
 
-The shader counts into a buffer that is read when the frame slot is used again. The log gets two lines for the first checked view, for the first one with a miss and then for every 600 views, the main and the scope view apart:
+The shader counts into a buffer that is read when the frame slot is used again, whatever that frame draws, and before a resize, a reset or an unload; a failed read is logged. The log gets two lines for the first checked view, for the first one with a miss, then for every 600 views and for what is left at a reset or unload, the main and the scope view apart:
 
 - `R5LAMPMASK check`: `missed_hits`, `max_in_view` and `views_with_misses` since the last line; of the last view the cleared row, the pixels that row lit, the rows of the first batch and how many of them lit a pixel.
 - `R5LAMPMASK lit`: of the last view, `row:pixels` of the first batch.
 
-The frame CSV (`-r5_gpu_timers`) has `lamp_checked` and `lamp_missed_hits` per view. Run the positive control first: with `-r5_lamp_mask_clear` the count must be above zero, without it zero. The first views have no count to choose a lamp from, so nothing is cleared in them.
+With `-r5_lamp_mask_clear` the `check` line also has the control since the last line: `control_views` counts only views where the cleared row lit pixels, `control_caught` those of them with at least that many missed hits, and `control=` says `found`, `MISSED` or, without such a view, `inconclusive`.
+
+The counters are 32 bit, one per batch, so a count may overflow when pixels times lamp rows is above 2^32; the log then says `may overflow` once, and the CSV columns stop at 2^32 - 1. At 2560 × 1440 the 1,024 rows stay below that.
+
+The frame CSV (`-r5_gpu_timers`) has `lamp_checked` and `lamp_missed_hits` per view; a row without `lamp_checked` was not checked. Run the positive control first: with `-r5_lamp_mask_clear` it must say `found`, without it the count must be zero. The first views have no count to choose a lamp from, so nothing is cleared in them.
 
 Under `-r5_diag` the log gets a line `R5LAMPMASK` every 600 light passes (main and scope view share the count): mean and largest CPU time of building and copying the masks; and of the last pass the lamp rows, batches, tile edge, tiles across and the mean number of rows a tile keeps (first batch, before the depth bins).
 
