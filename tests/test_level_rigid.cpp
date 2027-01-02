@@ -1,11 +1,15 @@
 #include "mini_test.h"
+#include "side.h"
 
 #include "../ogsr_engine/Include/level_rigid.h"
+#include "../ogsr_engine/Include/level_rigid_store.h"
 
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
 #include <limits>
+#include <memory>
+#include <new>
 #include <utility>
 #include <vector>
 
@@ -21,6 +25,7 @@ namespace
 {
 using level_rigid::Draw;
 using level_rigid::History;
+using level_rigid::Mesh;
 using level_rigid::Stream;
 using level_rigid::Vertex;
 
@@ -76,14 +81,14 @@ uint64_t RefMeshHash(const Draw& d)
             state *= kRefPrime;
         }
     };
-    for (const Vertex& v : d.vb)
+    for (const Vertex& v : d.geometry->vb)
     {
         for (uint32_t i = 0; i < 3u; ++i)
             mixFloat(v.position[i]);
         for (uint32_t i = 0; i < 3u; ++i)
             mixFloat(v.normal[i]);
     }
-    for (const uint16_t index : d.ib)
+    for (const uint16_t index : d.geometry->ib)
     {
         for (uint32_t i = 0; i < 2u; ++i)
         {
@@ -128,6 +133,15 @@ void FillVertex(Vertex& v)
     v.normal[2] = 1.0f;
 }
 
+// A draw's mesh is never changed once published: clones it, edits the clone and gives it to the draw.
+template <class Edit>
+void EditMesh(Draw& d, Edit edit)
+{
+    auto mesh = std::make_shared<Mesh>(*d.geometry);
+    edit(*mesh);
+    d.geometry = std::move(mesh);
+}
+
 // Builds a draw with the identity fields, count indices below vertices and an
 // affine row-major world/previous matrix; mesh is computed last.
 Draw MakeDraw(uint32_t object, uint32_t lifetime, const char* model, uint32_t child, uint32_t bone,
@@ -142,12 +156,14 @@ Draw MakeDraw(uint32_t object, uint32_t lifetime, const char* model, uint32_t ch
     d.first = first;
     d.count = count;
     d.vertices = vertices;
-    d.vb.resize(vertices);
+    auto mesh = std::make_shared<Mesh>();
+    mesh->vb.resize(vertices);
     for (uint32_t i = 0; i < vertices; ++i)
-        FillVertex(d.vb[i]);
-    d.ib.resize(count);
+        FillVertex(mesh->vb[i]);
+    mesh->ib.resize(count);
     for (uint32_t i = 0; i < count; ++i)
-        d.ib[i] = static_cast<uint16_t>(vertices == 0 ? 0u : (i % vertices));
+        mesh->ib[i] = static_cast<uint16_t>(vertices == 0 ? 0u : (i % vertices));
+    d.geometry = std::move(mesh);
     MakeMatrix(d.world, worldX);
     MakeMatrix(d.previous, prevX);
     d.history = history;
@@ -226,12 +242,28 @@ TEST(LevelRigid, MeshHashMatchesIndependentFnv)
     CHECK_EQ(d.mesh, RefMeshHash(d));
     // Buffers beyond the selected window are hashed too.
     Draw e = MakeDraw(1, 2, "mat", 3, 4, 0, 3, 1, 1.0f, 1.0f, false);
-    e.vb.resize(2);
-    e.ib.resize(5);
+    EditMesh(e, [](Mesh& m) { m.vb.resize(2); m.ib.resize(5); });
     e.mesh = level_rigid::meshHash(e);
     CHECK_EQ(level_rigid::meshHash(e), RefMeshHash(e));
     Draw empty{};
     CHECK_EQ(level_rigid::meshHash(empty), kRefOffsetBasis);
+    CHECK_EQ(level_rigid::meshHash(Mesh{}), kRefOffsetBasis);
+}
+
+// A draw without a mesh is refused, whatever its hash says.
+TEST(LevelRigid, ValidateNullGeometryRefused)
+{
+    ExpectInvalidDraw([](Draw& d) { d.geometry.reset(); });
+    ExpectInvalidDraw([](Draw& d) { d.geometry.reset(); d.mesh = level_rigid::meshHash(d); });
+}
+
+// Copies of a stream share the immutable mesh instead of copying it.
+TEST(LevelRigid, CopiedStreamSharesTheMesh)
+{
+    const Stream s = MakeStream(1, {MakeDraw(1, 2, "mat", 3, 4, 0, 3, 1, 1.0f, 1.0f, false)}, true);
+    const Stream copy = s;
+    CHECK(copy.draws[0].geometry.get() == s.draws[0].geometry.get());
+    CHECK(level_rigid::validate(copy));
 }
 
 // Active streams validate; inactive streams fail with a named error.
@@ -269,11 +301,14 @@ TEST(LevelRigid, ValidateDrawRangeRules)
     ExpectInvalidDraw([](Draw& d) { d.model = 0ull; });
     ExpectInvalidDraw([](Draw& d) { d.mesh = d.mesh + 1ull; });
     ExpectInvalidDraw([](Draw& d) { d.vertices = 0u; });
-    ExpectInvalidDraw([](Draw& d) { d.vertices = static_cast<uint32_t>(d.vb.size()) + 1u; });
+    ExpectInvalidDraw([](Draw& d) { d.vertices = static_cast<uint32_t>(d.geometry->vb.size()) + 1u; });
     ExpectInvalidDraw([](Draw& d) { d.count = 0u; });
     ExpectInvalidDraw([](Draw& d) { d.count = 2u; });
     ExpectInvalidDraw([](Draw& d) { d.first = 1u; });
-    ExpectInvalidDraw([](Draw& d) { d.ib[0] = static_cast<uint16_t>(d.vertices); d.mesh = level_rigid::meshHash(d); });
+    ExpectInvalidDraw([](Draw& d) {
+        EditMesh(d, [&d](Mesh& m) { m.ib[0] = static_cast<uint16_t>(d.vertices); });
+        d.mesh = level_rigid::meshHash(d);
+    });
     Draw d = MakeDraw(1, 2, "mat", 3, 4, 0, 3, 1, 1.0f, 1.0f, false);
     Stream s = MakeStream(1, {d}, true);
     CHECK(level_rigid::validate(s));
@@ -283,12 +318,12 @@ TEST(LevelRigid, ValidateDrawRangeRules)
 TEST(LevelRigid, ValidateVertexDataRules)
 {
     Draw d = MakeDraw(1, 2, "mat", 3, 4, 0, 3, 1, 1.0f, 1.0f, false);
-    d.vb[0].position[0] = std::numeric_limits<float>::quiet_NaN();
+    EditMesh(d, [](Mesh& m) { m.vb[0].position[0] = std::numeric_limits<float>::quiet_NaN(); });
     d.mesh = level_rigid::meshHash(d);
     Stream s = MakeStream(1, {d}, true);
     CHECK(!level_rigid::validate(s));
     Draw e = MakeDraw(1, 2, "mat", 3, 4, 0, 3, 1, 1.0f, 1.0f, false);
-    e.vb[0].normal[1] = std::numeric_limits<float>::infinity();
+    EditMesh(e, [](Mesh& m) { m.vb[0].normal[1] = std::numeric_limits<float>::infinity(); });
     e.mesh = level_rigid::meshHash(e);
     Stream s2 = MakeStream(1, {e}, true);
     CHECK(!level_rigid::validate(s2));
@@ -487,7 +522,7 @@ TEST(LevelRigid, HistoryMeshChangeResetsPrevious)
     // same object/lifetime/model/child/bone, vertex data moved and the mesh
     // re-hashed -> different mesh key, previous does not carry over
     Draw d2 = MakeDraw(1, 10, "mat", 2, 3, 0, 3, 2, 2.0f, 2.0f, false);
-    d2.vb[1].position[1] = 7.0f;
+    EditMesh(d2, [](Mesh& m) { m.vb[1].position[1] = 7.0f; });
     d2.mesh = level_rigid::meshHash(d2);
     CHECK(d2.mesh != d1.mesh);
     Stream s2 = MakeStream(5, {d2}, true);
@@ -609,6 +644,444 @@ TEST(LevelRigid, HistoryPipViewsIndependent)
     CHECK(h.resolve(spb, true, 101));
     CHECK(spb.draws[0].history);
     CHECK(SameMatrix(spb.draws[0].previous, pa.world));
+}
+
+// --- whole-mesh checks: once per published mesh object ---
+
+// Holds the forced full check at one value for a scope and restores it.
+struct FullCheck
+{
+    const bool previous = level_mesh_check::forceFull.load();
+    explicit FullCheck(bool on) { level_mesh_check::forceFull = on; }
+    ~FullCheck() { level_mesh_check::forceFull = previous; }
+};
+
+// One draw over a caller-owned mesh, so a test can change it in place.
+Stream MutableStream(const std::shared_ptr<Mesh>& mesh)
+{
+    Draw d = MakeDraw(1, 2, "mat", 3, 4, 0, 3, 1, 1.0f, 1.0f, false);
+    d.geometry = mesh;
+    d.mesh = level_rigid::meshHash(*mesh);
+    return MakeStream(1, {d}, true);
+}
+
+std::shared_ptr<Mesh> OneTriangle()
+{
+    auto mesh = std::make_shared<Mesh>();
+    mesh->vb.resize(1);
+    FillVertex(mesh->vb[0]);
+    mesh->ib = {0, 0, 0};
+    return mesh;
+}
+
+// Bytes hashed by one call.
+template <class Call>
+uint64_t HashedBy(Call call)
+{
+    const uint64_t before = level_rigid::meshBytesHashed.load();
+    call();
+    return level_rigid::meshBytesHashed.load() - before;
+}
+
+// The frame's mesh_reuse switch off, as the main thread takes it before a frame.
+struct ReuseOff
+{
+    const r5_fix_switches::Mask previous = r5_fix_switches::requested();
+    ReuseOff()
+    {
+        r5_fix_switches::request(previous | r5_fix_switches::bit(r5_fix_switches::Fix::mesh_reuse));
+        r5_fix_switches::takeFrame();
+    }
+    ~ReuseOff()
+    {
+        r5_fix_switches::request(previous);
+        r5_fix_switches::takeFrame();
+    }
+};
+
+// A run of the R4 control.
+struct UnsharedRun
+{
+    const bool previous = level_rigid::unsharedRun.load();
+    UnsharedRun() { level_rigid::unsharedRun = true; }
+    ~UnsharedRun() { level_rigid::unsharedRun = previous; }
+};
+
+// A frame of two draws of one mesh: every pass hashes both, nothing is remembered.
+void CheckEveryDrawIsChecked()
+{
+    const auto mesh = OneTriangle();
+    Stream s = MutableStream(mesh);
+    s.draws.push_back(s.draws[0]);
+    s.draws[1].object = 9;
+    const uint64_t bytes = sizeof(Vertex) + 3 * sizeof(uint16_t);
+    level_rigid::History history;
+    // The producer's checks and the submit check of one DX12 frame.
+    CHECK_EQ(HashedBy([&] {
+        CHECK(level_rigid::validate(s));
+        CHECK(history.resolve(s, false, 1));
+        CHECK(level_rigid::validate(s));
+        CHECK(level_rigid::validate(s));
+    }), 8 * bytes);
+    CHECK(level_rigid::validate(s));
+    mesh->vb[0].position[0] += 1.0f;
+    CHECK(!level_rigid::validate(s));
+}
+
+TEST(LevelRigid, SwitchOffChecksEveryDraw)
+{
+    const FullCheck cached(false);
+    const ReuseOff off;
+    CheckEveryDrawIsChecked();
+}
+
+TEST(LevelRigid, ControlRunChecksEveryDraw)
+{
+    const FullCheck cached(false);
+    const UnsharedRun control;
+    CheckEveryDrawIsChecked();
+}
+
+// A published mesh is hashed once, however many draws, copies and passes use it.
+TEST(LevelRigid, MeshIsCheckedOncePerObject)
+{
+    const FullCheck cached(false);
+    const auto mesh = OneTriangle();
+    Stream s = MutableStream(mesh);
+    s.draws.push_back(s.draws[0]);
+    s.draws[1].object = 9;
+    const uint64_t bytes = sizeof(Vertex) + 3 * sizeof(uint16_t);
+    CHECK_EQ(HashedBy([&] { CHECK(level_rigid::validate(s)); }), bytes);
+    const Stream copy = s;
+    level_rigid::History history;
+    CHECK_EQ(HashedBy([&] {
+        CHECK(level_rigid::validate(s));
+        CHECK(level_rigid::validate(copy));
+        CHECK(history.resolve(s, false, 1));
+    }), 0u);
+    // Equal bytes in another object are another mesh.
+    const Stream other = MutableStream(std::make_shared<Mesh>(*mesh));
+    CHECK_EQ(HashedBy([&] { CHECK(level_rigid::validate(other)); }), bytes);
+}
+
+// A published mesh is never changed; DX12's cached check relies on that.
+TEST(LevelRigid, CachedCheckDoesNotSeeAChangeInPlace)
+{
+    const FullCheck cached(false);
+    const auto mesh = OneTriangle();
+    const Stream s = MutableStream(mesh);
+    CHECK(level_rigid::validate(s));
+    mesh->vb[0].position[0] = 5.0f;
+    CHECK(level_rigid::validate(s));
+}
+
+// With the forced full check a change in place is refused on the next call.
+TEST(LevelRigid, FullCheckRefusesAChangeInPlace)
+{
+    const FullCheck full(true);
+    const auto mesh = OneTriangle();
+    const Stream s = MutableStream(mesh);
+    CHECK(level_rigid::validate(s));
+    mesh->vb[0].position[0] = 5.0f;
+    CHECK(!level_rigid::validate(s));
+    mesh->vb[0].position[0] = 1.0f;
+    mesh->ib[0] = 1;
+    CHECK(!level_rigid::validate(s));
+}
+
+// Vulkan's rules check everything on every call.
+VK_TEST(LevelRigid, VulkanRefusesAChangeInPlaceOnTheNextCall)
+{
+    const FullCheck cached(false);
+    const auto mesh = OneTriangle();
+    const Stream s = MutableStream(mesh);
+    const uint64_t bytes = sizeof(Vertex) + 3 * sizeof(uint16_t);
+    CHECK_EQ(HashedBy([&] { CHECK(level_rigid::validate(s)); }), bytes);
+    CHECK_EQ(HashedBy([&] { CHECK(level_rigid::validate(s)); }), bytes);
+    mesh->vb[0].position[0] = 5.0f;
+    CHECK(!level_rigid::validate(s));
+}
+
+// A proved index window does not excuse another one of the same mesh.
+TEST(LevelRigid, GoodWindowDoesNotExcuseABadOne)
+{
+    const FullCheck cached(false);
+    const auto mesh = OneTriangle();
+    mesh->ib = {0, 0, 0, 0, 0, 1};
+    const Stream good = MutableStream(mesh);
+    CHECK(level_rigid::validate(good));
+    Stream bad = good;
+    bad.draws[0].first = 3;
+    CHECK(!level_rigid::validate(bad));
+    CHECK(!level_rigid::validate(bad));
+    Stream both = good;
+    both.draws.push_back(bad.draws[0]);
+    both.draws[1].object = 9;
+    CHECK(!level_rigid::validate(both));
+}
+
+// A new mesh where a checked one was is checked again.
+TEST(LevelRigid, NewMeshAtAnOldAddressIsCheckedAgain)
+{
+    const FullCheck cached(false);
+    alignas(Mesh) static unsigned char storage[sizeof(Mesh)];
+    const auto publish = [](float x) {
+        Mesh* mesh = new (storage) Mesh(*OneTriangle());
+        mesh->vb[0].position[0] = x;
+        return std::shared_ptr<Mesh>(mesh, [](Mesh* m) { m->~Mesh(); });
+    };
+    uint64_t first = 0;
+    {
+        const Stream s = MutableStream(publish(1.0f));
+        first = s.draws[0].mesh;
+        CHECK(level_rigid::validate(s));
+    }
+    Stream s = MutableStream(publish(2.0f));
+    CHECK(s.draws[0].mesh != first);
+    CHECK(level_rigid::validate(s));
+    s.draws[0].mesh = first;
+    CHECK(!level_rigid::validate(s));
+}
+
+// The per-draw rules still run after the mesh was accepted.
+TEST(LevelRigid, PerDrawRulesRefuseAfterACachedSuccess)
+{
+    const FullCheck cached(false);
+    const auto mesh = OneTriangle();
+    const Stream s = MutableStream(mesh);
+    CHECK(level_rigid::validate(s));
+    const auto refused = [&s](auto tweak) {
+        Stream bad = s;
+        tweak(bad.draws[0]);
+        return !level_rigid::validate(bad);
+    };
+    CHECK(refused([](Draw& d) { d.object = 65535u; }));
+    CHECK(refused([](Draw& d) { d.mesh += 1ull; }));
+    CHECK(refused([](Draw& d) { d.vertices = 2u; }));
+    CHECK(refused([](Draw& d) { d.count = 6u; }));
+    CHECK(refused([](Draw& d) { d.first = 1u; }));
+    CHECK(refused([](Draw& d) { d.world[15] = 0.0f; }));
+    CHECK(refused([](Draw& d) { d.geometry.reset(); }));
+}
+
+// --- producer mesh store (level_rigid_store.h) ---
+
+// Stands for the reference-counted handle of a source block.
+using FakeHold = std::shared_ptr<int>;
+using Store = level_rigid_store::Store<FakeHold, FakeHold>;
+
+std::shared_ptr<const Mesh> StoredMesh() { return OneTriangle(); }
+
+// The same source gives back the same mesh object with its hash.
+TEST(LevelRigidStore, HitReturnsTheSameMesh)
+{
+    Store store;
+    const FakeHold v = std::make_shared<int>(0), i = std::make_shared<int>(0);
+    const level_rigid_store::Key key{v.get(), i.get(), 1, 3};
+    CHECK(store.find(key) == nullptr);
+    const auto mesh = StoredMesh();
+    CHECK_EQ(store.insert(key, mesh, 77, v, i).entries, 0u);
+    const Store::Entry* found = store.find(key);
+    CHECK(found != nullptr);
+    CHECK(found->mesh.get() == mesh.get());
+    CHECK_EQ(found->hash, 77ull);
+    CHECK_EQ(store.size(), 1u);
+    CHECK_EQ(store.bytes(), static_cast<uint64_t>(sizeof(Vertex) + 3 * sizeof(uint16_t)));
+    CHECK_EQ(v.use_count(), 2);
+    CHECK_EQ(i.use_count(), 2);
+}
+
+// Any differing part of the key is another mesh.
+TEST(LevelRigidStore, AnyKeyPartDiffersIsAMiss)
+{
+    Store store;
+    const FakeHold v = std::make_shared<int>(0), i = std::make_shared<int>(0), other = std::make_shared<int>(0);
+    store.insert({v.get(), i.get(), 1, 3}, StoredMesh(), 1, v, i);
+    CHECK(store.find({other.get(), i.get(), 1, 3}) == nullptr);
+    CHECK(store.find({v.get(), other.get(), 1, 3}) == nullptr);
+    CHECK(store.find({v.get(), i.get(), 2, 3}) == nullptr);
+    CHECK(store.find({v.get(), i.get(), 1, 6}) == nullptr);
+    CHECK(store.find({v.get(), i.get(), 1, 3}) != nullptr);
+}
+
+// Clear releases meshes and handles; a stream keeps its mesh.
+TEST(LevelRigidStore, ClearReleasesHandlesAndStreamsStayValid)
+{
+    const FullCheck cached(false);
+    Store store;
+    const FakeHold v = std::make_shared<int>(0), i = std::make_shared<int>(0);
+    const level_rigid_store::Key key{v.get(), i.get(), 1, 3};
+    Stream s;
+    {
+        const auto mesh = OneTriangle();
+        store.insert(key, mesh, level_rigid::meshHash(*mesh), v, i);
+        s = MutableStream(mesh);
+    }
+    const level_rigid_store::Dropped dropped = store.clear();
+    CHECK_EQ(dropped.entries, 1u);
+    CHECK_EQ(dropped.bytes, static_cast<uint64_t>(sizeof(Vertex) + 3 * sizeof(uint16_t)));
+    CHECK_EQ(store.size(), 0u);
+    CHECK_EQ(store.bytes(), 0ull);
+    CHECK_EQ(v.use_count(), 1);
+    CHECK_EQ(i.use_count(), 1);
+    CHECK(store.find(key) == nullptr);
+    CHECK(level_rigid::validate(s));
+    CHECK_EQ(store.clear().entries, 0u);
+}
+
+// A full store is cleared before the next insert, by entries and by bytes.
+TEST(LevelRigidStore, CapReleasesTheHandles)
+{
+    const FakeHold a = std::make_shared<int>(0), b = std::make_shared<int>(0), c = std::make_shared<int>(0);
+    const uint64_t one = sizeof(Vertex) + 3 * sizeof(uint16_t);
+    Store byEntries(2, 1000);
+    CHECK_EQ(byEntries.insert({a.get(), a.get(), 1, 3}, StoredMesh(), 1, a, a).entries, 0u);
+    CHECK_EQ(byEntries.insert({b.get(), b.get(), 1, 3}, StoredMesh(), 2, b, b).entries, 0u);
+    CHECK_EQ(byEntries.insert({c.get(), c.get(), 1, 3}, StoredMesh(), 3, c, c).entries, 2u);
+    CHECK_EQ(byEntries.size(), 1u);
+    CHECK_EQ(a.use_count(), 1);
+    CHECK_EQ(b.use_count(), 1);
+    CHECK_EQ(c.use_count(), 3);
+    byEntries.clear();
+
+    Store byBytes(16, 2 * one - 1);
+    byBytes.insert({a.get(), a.get(), 1, 3}, StoredMesh(), 1, a, a);
+    CHECK_EQ(byBytes.insert({b.get(), b.get(), 1, 3}, StoredMesh(), 2, b, b).bytes, one);
+    CHECK_EQ(byBytes.size(), 1u);
+    CHECK_EQ(byBytes.bytes(), one);
+    CHECK_EQ(a.use_count(), 1);
+}
+
+// The producer's build of one part from a source the test can change.
+struct Source
+{
+    Mesh mesh = *OneTriangle();
+    int builds = 0;
+    level_rigid_store::Built operator()()
+    {
+        ++builds;
+        auto copy = std::make_shared<const Mesh>(mesh);
+        const uint64_t hash = level_rigid::meshHash(*copy);
+        return {std::move(copy), hash};
+    }
+};
+
+TEST(LevelRigidStore, TakeReusesTheKeptMesh)
+{
+    Store store;
+    Source source;
+    const FakeHold v = std::make_shared<int>(0), i = std::make_shared<int>(0);
+    const level_rigid_store::Key key{v.get(), i.get(), 1, 3};
+    const level_rigid_store::Mode mode{true, true, false};
+    const level_rigid_store::Taken first = store.take(key, mode, v, i, source);
+    const level_rigid_store::Taken second = store.take(key, mode, v, i, source);
+    CHECK_EQ(source.builds, 1);
+    CHECK(first.part.mesh.get() == second.part.mesh.get());
+    CHECK_EQ(first.part.hash, second.part.hash);
+    CHECK_EQ(store.hits(), 1ull);
+    CHECK_EQ(store.compared(), 0ull);
+}
+
+// Vulkan and the R4 control share nothing; without reuse and full check a DX12 run keeps nothing either.
+TEST(LevelRigidStore, TakeKeepsNothingWhenNotShared)
+{
+    Store store;
+    Source source;
+    const FakeHold v = std::make_shared<int>(0), i = std::make_shared<int>(0);
+    const level_rigid_store::Key key{v.get(), i.get(), 1, 3};
+    for (const level_rigid_store::Mode mode : {level_rigid_store::Mode{false, true, false},
+             level_rigid_store::Mode{false, true, true}, level_rigid_store::Mode{true, false, false}})
+    {
+        const auto a = store.take(key, mode, v, i, source);
+        const auto b = store.take(key, mode, v, i, source);
+        CHECK(a.part.mesh.get() != b.part.mesh.get());
+        CHECK_EQ(store.size(), 0u);
+    }
+    CHECK_EQ(source.builds, 6);
+    CHECK_EQ(v.use_count(), 1);
+}
+
+// The full check compares with or without reuse, so a source changed between two draws is seen.
+TEST(LevelRigidStore, FullCheckComparesWithAndWithoutReuse)
+{
+    for (const bool reuse : {false, true})
+    {
+        Store store;
+        Source source;
+        const FakeHold v = std::make_shared<int>(0), i = std::make_shared<int>(0);
+        const level_rigid_store::Key key{v.get(), i.get(), 1, 3};
+        const level_rigid_store::Mode mode{true, reuse, true};
+        CHECK(!store.take(key, mode, v, i, source).changed);
+        CHECK(!store.take(key, mode, v, i, source).changed);
+        CHECK_EQ(store.compared(), 1ull);
+        source.mesh.vb[0].position[1] += 1.0f;
+        CHECK(store.take(key, mode, v, i, source).changed);
+        CHECK_EQ(store.compared(), 2ull);
+        CHECK_EQ(source.builds, 3);
+        CHECK_EQ(store.clear().compared, 2ull);
+        CHECK_EQ(store.compared(), 0ull);
+    }
+}
+
+// A rejected binding loses the view; a valid rigid item after it fills nothing.
+TEST(LevelRigidStore, LostViewKeepsNothingUntilReopened)
+{
+    Store store;
+    Source source;
+    const FakeHold v = std::make_shared<int>(0), i = std::make_shared<int>(0);
+    const level_rigid_store::Key key{v.get(), i.get(), 1, 3};
+    const level_rigid_store::Mode mode{true, true, false};
+    store.take(key, mode, v, i, source);
+    CHECK_EQ(store.lose().entries, 1u);
+    CHECK_EQ(v.use_count(), 1);
+    CHECK(store.take(key, mode, v, i, source).part.mesh != nullptr);
+    CHECK_EQ(store.size(), 0u);
+    CHECK_EQ(v.use_count(), 1);
+    store.reopen();
+    store.take(key, mode, v, i, source);
+    CHECK_EQ(store.size(), 1u);
+}
+
+// A mesh over the whole budget is drawn but not kept, and drops nothing.
+TEST(LevelRigidStore, OversizedMeshIsDrawnButNotKept)
+{
+    const FakeHold v = std::make_shared<int>(0), i = std::make_shared<int>(0), w = std::make_shared<int>(0);
+    const level_rigid_store::Mode mode{true, true, false};
+    Store store(16, 29);
+    auto small = std::make_shared<Mesh>(*OneTriangle());
+    small->ib = {0}; // 26 bytes
+    store.insert({w.get(), w.get(), 1, 1}, small, 1, w, w);
+    Source source; // the 30-byte triangle
+    const level_rigid_store::Taken taken = store.take({v.get(), i.get(), 1, 3}, mode, v, i, source);
+    CHECK(taken.part.mesh != nullptr);
+    CHECK_EQ(taken.part.hash, level_rigid::meshHash(source.mesh));
+    CHECK_EQ(taken.dropped.entries, 0u);
+    CHECK_EQ(store.size(), 1u);
+    CHECK_EQ(store.bytes(), 26ull);
+    CHECK_EQ(v.use_count(), 1);
+    Store none(0, 1000);
+    none.take({v.get(), i.get(), 1, 3}, mode, v, i, source);
+    CHECK_EQ(none.size(), 0u);
+}
+
+// The full check's byte comparison sees any difference.
+TEST(LevelRigidStore, SameBytesSeesAnyDifference)
+{
+    const Mesh a = *OneTriangle();
+    CHECK(level_rigid_store::sameBytes(a, a));
+    Mesh b = a;
+    b.vb[0].normal[2] = -1.0f;
+    CHECK(!level_rigid_store::sameBytes(a, b));
+    b = a;
+    b.ib[2] = 1;
+    CHECK(!level_rigid_store::sameBytes(a, b));
+    b = a;
+    b.ib.push_back(0);
+    CHECK(!level_rigid_store::sameBytes(a, b));
+    b = a;
+    b.vb.push_back(b.vb[0]);
+    CHECK(!level_rigid_store::sameBytes(a, b));
+    CHECK(level_rigid_store::sameBytes(Mesh{}, Mesh{}));
 }
 
 // An active empty stream resets continuity as occlusion.

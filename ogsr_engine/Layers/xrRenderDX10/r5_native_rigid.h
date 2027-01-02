@@ -366,8 +366,11 @@ public:
                 ++cursor; // 3dss_base.ps leaves velocity untouched.
                 continue;
             }
-            const std::size_t vbCount = draw.vb.size();
-            const std::size_t ibCount = draw.ib.size();
+            if (draw.geometry == nullptr)
+                return E_INVALIDARG;
+            const level_rigid::Mesh& mesh = *draw.geometry;
+            const std::size_t vbCount = mesh.vb.size();
+            const std::size_t ibCount = mesh.ib.size();
             if (draw.count == 0 || draw.count % 3 != 0 || vbCount == 0 ||
                 ibCount == 0 ||
                 static_cast<std::uint64_t>(draw.first) + draw.count > ibCount)
@@ -393,13 +396,13 @@ public:
             hr = arena->upload(vbBytes, 16, vertexUpload);
             if (FAILED(hr))
                 return hr;
-            std::memcpy(vertexUpload.cpu, draw.vb.data(),
+            std::memcpy(vertexUpload.cpu, mesh.vb.data(),
                 static_cast<std::size_t>(vbBytes));
             UploadSlice indexUpload{};
             hr = arena->upload(ibBytes, 16, indexUpload);
             if (FAILED(hr))
                 return hr;
-            std::memcpy(indexUpload.cpu, draw.ib.data(),
+            std::memcpy(indexUpload.cpu, mesh.ib.data(),
                 static_cast<std::size_t>(ibBytes));
             list->SetGraphicsRootConstantBufferView(0, constantsUpload.gpu);
             D3D12_VERTEX_BUFFER_VIEW vbView{};
@@ -524,8 +527,11 @@ private:
     {
         if (cursor >= kMaxDraws)
             return E_INVALIDARG;
-        const std::size_t vbCount = draw.vb.size();
-        const std::size_t ibCount = draw.ib.size();
+        if (draw.geometry == nullptr)
+            return E_INVALIDARG;
+        const level_rigid::Mesh& mesh = *draw.geometry;
+        const std::size_t vbCount = mesh.vb.size();
+        const std::size_t ibCount = mesh.ib.size();
         const std::uint32_t count = draw.count;
         const std::uint32_t first = draw.first;
         const std::uint32_t vertices = draw.vertices;
@@ -613,13 +619,13 @@ private:
         hr = arena->upload(vbBytes, 16, vertexUpload);
         if (FAILED(hr))
             return hr;
-        std::memcpy(vertexUpload.cpu, draw.vb.data(),
+        std::memcpy(vertexUpload.cpu, mesh.vb.data(),
             static_cast<std::size_t>(vbBytes));
         UploadSlice indexUpload{};
         hr = arena->upload(ibBytes, 16, indexUpload);
         if (FAILED(hr))
             return hr;
-        std::memcpy(indexUpload.cpu, draw.ib.data(),
+        std::memcpy(indexUpload.cpu, mesh.ib.data(),
             static_cast<std::size_t>(ibBytes));
 
         if (binding != nullptr)

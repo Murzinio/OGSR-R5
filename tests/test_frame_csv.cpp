@@ -222,17 +222,24 @@ TEST(FrameCsv, LampsCountSourceLampsAndFacesStayApart)
 
 TEST(FrameCsv, RigidStatsCountDrawsDifferentMeshesAndBytes)
 {
+    struct Mesh
+    {
+        std::vector<double> vb;
+        std::vector<std::uint16_t> ib;
+    };
     struct Draw
     {
         std::uint64_t mesh;
-        std::vector<double> vb;
-        std::vector<std::uint16_t> ib;
+        std::shared_ptr<const Mesh> geometry;
     };
     struct Stream
     {
         std::vector<Draw> draws;
     };
-    const Stream stream{{{7, {0, 1}, {0}}, {9, {2}, {1, 2}}, {7, {0, 1}, {0}}}};
+    const auto mesh = [](std::vector<double> vb, std::vector<std::uint16_t> ib) {
+        return std::make_shared<const Mesh>(Mesh{std::move(vb), std::move(ib)});
+    };
+    const Stream stream{{{7, mesh({0, 1}, {0})}, {9, mesh({2}, {1, 2})}, {7, mesh({0, 1}, {0})}}};
     std::array<std::uint64_t, 4> scratch{};
     const RigidStats stats = rigidStats(stream, scratch);
     CHECK_EQ(stats.draws, 3u);

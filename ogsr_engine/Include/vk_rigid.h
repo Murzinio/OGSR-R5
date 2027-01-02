@@ -31,6 +31,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstring>
+#include <memory>
 #include <string>
 #include <unordered_map>
 #include <utility>
@@ -115,10 +116,7 @@ public:
         {
             m.vb = std::move(rows);
             m.ib.assign(indices, indices + indexCount);
-            level_rigid::Draw probe{};
-            probe.vb = m.vb;
-            probe.ib = m.ib;
-            m.hash = level_rigid::meshHash(probe);
+            m.hash = level_rigid::meshHash(level_rigid::Mesh{ m.vb, m.ib });
         }
         return m;
     }
@@ -237,8 +235,10 @@ public:
         // previous until History::resolve proves continuity.
         std::memcpy(draw.previous, c.world, sizeof(draw.previous));
         draw.history = false;
-        draw.vb.assign(c.vb, c.vb + c.vbRows);
-        draw.ib.assign(c.ib, c.ib + c.ibCount);
+        auto mesh = std::make_shared<level_rigid::Mesh>();
+        mesh->vb.assign(c.vb, c.vb + c.vbRows);
+        mesh->ib.assign(c.ib, c.ib + c.ibCount);
+        draw.geometry = std::move(mesh);
         draw.mesh = c.hasMeshHash ? c.meshHash : level_rigid::meshHash(draw);
         stream_.draws.push_back(std::move(draw));
         ++counters_.selected;
@@ -483,10 +483,11 @@ inline bool marshal(const level_rigid::Stream& stream, std::vector<vk_game::Rigi
         const level_rigid::Draw& d = stream.draws[i];
         vk_game::RigidDraw draw{};
         std::memcpy(draw.words, receipt.data() + i * 46u, sizeof(draw.words));
-        draw.vertices = reinterpret_cast<const float*>(d.vb.data());
-        draw.vertexCount = static_cast<uint32_t>(d.vb.size());
-        draw.indices = d.ib.data();
-        draw.indexCount = static_cast<uint32_t>(d.ib.size());
+        const level_rigid::Mesh& mesh = *d.geometry; // validated above
+        draw.vertices = reinterpret_cast<const float*>(mesh.vb.data());
+        draw.vertexCount = static_cast<uint32_t>(mesh.vb.size());
+        draw.indices = mesh.ib.data();
+        draw.indexCount = static_cast<uint32_t>(mesh.ib.size());
         out.push_back(draw);
     }
     return true;

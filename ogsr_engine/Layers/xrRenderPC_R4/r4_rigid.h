@@ -280,22 +280,23 @@ inline bool issue(
     uint32_t ordinal = 0u;
     for (const level_rigid::Draw& d : stream.draws) {
         // Guard all sizes and the allocation before any CreateBuffer.
-        if (d.vb.size() > static_cast<size_t>(UINT32_MAX) / sizeof(level_rigid::Vertex) ||
-            d.ib.size() > static_cast<size_t>(UINT32_MAX) / sizeof(uint16_t) ||
+        if (d.geometry == nullptr ||
+            d.geometry->vb.size() > static_cast<size_t>(UINT32_MAX) / sizeof(level_rigid::Vertex) ||
+            d.geometry->ib.size() > static_cast<size_t>(UINT32_MAX) / sizeof(uint16_t) ||
             d.count == 0u || (d.count % 3u) != 0u ||
-            static_cast<uint64_t>(d.first) + static_cast<uint64_t>(d.count) > static_cast<uint64_t>(d.ib.size())) {
+            static_cast<uint64_t>(d.first) + static_cast<uint64_t>(d.count) > static_cast<uint64_t>(d.geometry->ib.size())) {
             Msg("LEVELDRAW error r4rigid_draw_guard_%u", ordinal);
             return false;
         }
-        const UINT vbBytes = static_cast<UINT>(d.vb.size() * sizeof(level_rigid::Vertex));
-        const UINT ibBytes = static_cast<UINT>(d.ib.size() * sizeof(uint16_t));
+        const UINT vbBytes = static_cast<UINT>(d.geometry->vb.size() * sizeof(level_rigid::Vertex));
+        const UINT ibBytes = static_cast<UINT>(d.geometry->ib.size() * sizeof(uint16_t));
 
         D3D11_BUFFER_DESC vbDesc{};
         vbDesc.ByteWidth = vbBytes;
         vbDesc.Usage = D3D11_USAGE_IMMUTABLE;
         vbDesc.BindFlags = D3D11_BIND_VERTEX_BUFFER;
         D3D11_SUBRESOURCE_DATA vbData{};
-        vbData.pSysMem = d.vb.data();
+        vbData.pSysMem = d.geometry->vb.data();
         ComPtr<ID3D11Buffer> vb;
         HRESULT hr = device->CreateBuffer(&vbDesc, &vbData, &vb);
         if (FAILED(hr) || !vb) {
@@ -308,7 +309,7 @@ inline bool issue(
         ibDesc.Usage = D3D11_USAGE_IMMUTABLE;
         ibDesc.BindFlags = D3D11_BIND_INDEX_BUFFER;
         D3D11_SUBRESOURCE_DATA ibData{};
-        ibData.pSysMem = d.ib.data();
+        ibData.pSysMem = d.geometry->ib.data();
         ComPtr<ID3D11Buffer> ib;
         hr = device->CreateBuffer(&ibDesc, &ibData, &ib);
         if (FAILED(hr) || !ib) {
