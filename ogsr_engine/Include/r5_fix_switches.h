@@ -36,7 +36,8 @@
     X(temporal_fetch) \
     X(resolve_copy) \
     X(wallmark_skin) \
-    X(caster_once)
+    X(caster_once) \
+    X(shadow_proof)
 
 namespace r5_fix_switches
 {
