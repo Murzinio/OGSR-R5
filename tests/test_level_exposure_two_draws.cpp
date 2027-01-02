@@ -34,6 +34,7 @@ struct Reduction
     ComPtr<ID3D11DeviceContext> context;
     ComPtr<ID3D11VertexShader> vs;
     ComPtr<ID3D11PixelShader> one, block, cells;
+    ComPtr<ID3D11RasterizerState> raster;
 
     ComPtr<ID3DBlob> compile(const char* entry, const char* target) const
     {
@@ -50,6 +51,13 @@ struct Reduction
     {
         if (FAILED(D3D11CreateDevice(nullptr, D3D_DRIVER_TYPE_WARP, nullptr, 0, nullptr, 0, D3D11_SDK_VERSION,
                 &device, nullptr, &context)))
+            return false;
+        // No culling, as in the D3D12 pipelines: the full-screen triangle winds the other way.
+        D3D11_RASTERIZER_DESC cull{};
+        cull.FillMode = D3D11_FILL_SOLID;
+        cull.CullMode = D3D11_CULL_NONE;
+        cull.DepthClipEnable = TRUE;
+        if (FAILED(device->CreateRasterizerState(&cull, &raster)))
             return false;
         const auto vertex = compile("VSMain", "vs_5_0");
         if (!vertex || FAILED(device->CreateVertexShader(vertex->GetBufferPointer(), vertex->GetBufferSize(),
@@ -87,6 +95,7 @@ struct Reduction
         device->CreateRenderTargetView(target, nullptr, &output);
         context->ClearState();
         const D3D11_VIEWPORT viewport{0.f, 0.f, float(edge), float(edge), 0.f, 1.f};
+        context->RSSetState(raster.Get());
         context->RSSetViewports(1, &viewport);
         context->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
         context->VSSetShader(vs.Get(), nullptr, 0);
@@ -190,6 +199,10 @@ TEST(LevelExposureGpu, TwoDrawsGiveTheOneDrawGrid)
         }
         CHECK(brightest > 0.1);
         CHECK(worst < 1e-5);
+        // The value an exposure fold takes from the grid (P1's comparison of the fold values).
+        const float foldOne = level_exposure::arithmeticMean(a.data(), a.size());
+        const float foldTwo = level_exposure::arithmeticMean(b.data(), b.size());
+        CHECK(std::fabs(double(foldOne) - double(foldTwo)) < 1e-5 * std::max(1e-6, double(foldOne)));
         std::printf("    %ux%u on WARP: largest relative difference %.2e\n", size.width, size.height, worst);
     }
 }
