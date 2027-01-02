@@ -580,7 +580,9 @@ public:
             refreshSamplerPasses();
         active_.swap(pending_);
         recording_ = true;
-        // One answer for every recording pass, from what the queued views were handed over with.
+        // One frame, one mask; and one answer on the list checks for every recording pass, from what the
+        // queued views were handed over with.
+        const r5_fix_switches::ViewScope fixes(active_.front().fixOff);
         const level_checked::RecordScope checks(active_.recheck());
         const HRESULT hr = recordFrame(device, list, arena, slot);
         if (FAILED(hr))
@@ -600,6 +602,7 @@ public:
         const level_view::View* mainView = findView(false);
         if (mainView == nullptr)
             return poison(R5_UNEXPECTED);
+        const r5_fix_switches::ViewScope fixes(mainView->fixOff);
         Slot& slot = slots_[recordingSlot_];
         Target& main = slot.targets[0];
         const D3D12_RESOURCE_DESC desc = output->GetDesc();
@@ -1871,6 +1874,7 @@ private:
             draws += view.equipment.draws.size();
         if (view.meadow.active)
             draws += view.meadow.batches.size();
+        r5_timing::csvCount(index, r5_csv::Count::fix_off, view.fixOff);
         r5_timing::csvCount(index, r5_csv::Count::draws, draws);
         r5_timing::csvCount(index, r5_csv::Count::lamps, view.lighting.lamps);
         r5_timing::csvCount(index, r5_csv::Count::shadowed_lamps, view.lighting.shadowedLamps);
