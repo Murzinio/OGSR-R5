@@ -157,8 +157,6 @@ HRESULT surface(unsigned width, unsigned height, ID3D11Texture2D** outTexture);
 // top-down raw RGBA8 before/after pair only when frame.sample is set.
 // Names the step and native record call behind a failed present().
 const char* presentFailureStep();
-// Returns the innermost native recording operation associated with the latest present failure.
-const char* presentFailureLiveCall();
 
 // Main thread, once per frame: takes what was queued since the last hand-over, with the switches as they
 // stand now. The caller adds the frame number, the present arguments and the captured UI.

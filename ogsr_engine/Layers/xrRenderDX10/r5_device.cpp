@@ -1421,11 +1421,12 @@ static HRESULT ensureBlankRtvHeap()
 const char* presentStep = "";
 
 const char* presentFailureStep() { return presentStep; }
-const char* presentFailureLiveCall()
+// On the thread that recorded: the failure site is per thread.
+static std::string failedRecordCall()
 {
-    static char text[256];
     if (!r5::native::gFailFile)
         return g.levelLive.failedCall();
+    char text[256];
     std::snprintf(text, sizeof(text), "%s at %s:%d", g.levelLive.failedCall(), r5::native::gFailFile, r5::native::gFailLine);
     return text;
 }
@@ -2297,6 +2298,8 @@ FrameResult present(IDXGISwapChain3* swapchain, FramePacket&& handedOver)
             result.hr = presentFrame(swapchain, packet, result);
         }
         result.step = presentStep;
+        if (FAILED(result.hr))
+            result.failedCall = failedRecordCall();
         result.recorderFailed = g.levelLive.brokenHr();
         if (LevelLivePresent live{}; g.levelLive.takePresent(live))
             result.live = live;

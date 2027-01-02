@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <map>
+#include <mutex>
 #include <string>
 #include <cstring>
 #include <memory>
@@ -35,15 +36,22 @@ struct Stream
     std::vector<Vertex> vertices; // triangle list
 };
 
-// Where drop() writes; the renderer points it at the engine log.
+// Where drop() writes; the renderer points it at the engine log. Set before a render thread exists, and
+// later only when still empty, so the threads only read it.
 inline void (*logLine)(const char*) = nullptr;
+// Both the main thread (queue checks) and the recorder drop, which may run at once with a render thread.
+inline std::mutex dropLock;
 inline std::map<std::string, unsigned long long> dropCounts;
 
 // The only way a tracer is lost: never fatal, one line per event, count is the
 // running number of events for that reason (the last line holds the total).
 inline void drop(const char* reason, unsigned frame, std::size_t vertices, std::size_t badIndex = 0, float badValue = 0.0f)
 {
-    const unsigned long long count = ++dropCounts[reason];
+    unsigned long long count;
+    {
+        const std::scoped_lock guard(dropLock);
+        count = ++dropCounts[reason];
+    }
     char line[160];
     std::snprintf(line, sizeof(line), "R5OMIT %u tracers reason=%s count=%llu vertices=%zu bad_index=%zu bad_value=%f",
         frame, reason, count, vertices, badIndex, badValue);

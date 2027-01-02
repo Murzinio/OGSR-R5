@@ -8,6 +8,7 @@
 #include <array>
 #include <cstdint>
 #include <optional>
+#include <string>
 
 #include "level_checked.h"
 #include "level_dynamic_wallmark.h"
@@ -72,6 +73,7 @@ struct FrameResult
     std::uint32_t precache = 0;
     long hr = 0;            // HRESULT of the present
     const char* step = "";  // the last step entered
+    std::string failedCall; // of a failed present: the recorder's call and the source line
     long recorderFailed = 0; // HRESULT that stops the recorder, 0 when it is healthy
 
     // The packet's UI frame handed back, with what was issued of it.

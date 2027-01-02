@@ -30,6 +30,8 @@
 #include "../../Include/r5_timing.h"
 #include "../xrRenderPC_R4/level_ui_tap.h"
 #include "../xrRenderPC_R4/level_ui_bridge.h"
+#include "../../Include/level_flare.h"
+#include "../../Include/level_world_ui.h"
 #include "r5_level_draw.h"
 #include "r5_level_life_log.h"
 #include "r5_scene.h"
@@ -368,6 +370,9 @@ void CHW::CreateDevice(HWND m_hWnd)
         }
         noLegacy = true;
         nativeOnly = true;
+        // Recording reads these log sinks, so they are set before it has a thread of its own.
+        level_world_ui::logLine = [](const char* line) { Msg("%s", line); };
+        level_flare::sink = [](const char* line) { Msg("%s", line); };
         // The new thread reports faults and is named as the main thread is; float settings are copied
         // with every job.
         if (!r5::startRenderThread(renderThread, [terminate = std::get_terminate()] {
@@ -1288,7 +1293,7 @@ void CHW::PresentSwapChain(u32 syncInterval, u32 flags)
         if (FAILED(result))
         {
             Msg("! r5 present failed: hr=0x%08x step=[%s] native_record=[%s]", static_cast<u32>(result),
-                r5::presentFailureStep(), r5::presentFailureLiveCall());
+                presented.step, presented.failedCall.c_str());
             if (nativeOnly)
                 native_read_ahead::stop("device_loss");
         }

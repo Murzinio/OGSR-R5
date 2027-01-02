@@ -294,7 +294,8 @@ void dxUIRender::submitWorldBatch(std::ptrdiff_t count)
         cachedName = textureName;
     }
 
-    level_world_ui::logLine = [](const char* line) { Msg("%s", line); };
+    if (!level_world_ui::logLine) // a render thread reads it (dx10HW.cpp sets it before that)
+        level_world_ui::logLine = [](const char* line) { Msg("%s", line); };
     if (r5_diag_gate::has("-m3_omit_tracers"))
     {
         level_world_ui::drop("omit_switch", Device.dwFrame, size_t(count));
