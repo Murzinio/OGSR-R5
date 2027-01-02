@@ -1307,5 +1307,10 @@ TEST(LevelChecked, WallmarkBrokenEntryRefused)
     list.draws[1].indexCount -= 3;
     CHECK(proof.wallmarks(list, cat, tex));
     CHECK(proof.seal(handed).skip(level_checked::List::wallmarks));
+
+    // The queue's call for a proven list still reads the stream's camera values.
+    CHECK(level_wallmark::validate(list, cat, tex, false));
+    list.direction[0] += 1.f;
+    CHECK(!level_wallmark::validate(list, cat, tex, false));
 }
 #endif

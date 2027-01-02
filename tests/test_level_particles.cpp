@@ -678,96 +678,23 @@ TEST(LevelParticles, ClearedHudPayloadIsContained) {
 #endif
 
 #if R5T_DX12
-// One broken entry is refused by the collection's check and proves nothing.
+// One broken entry is refused by the collection's check. The queue checks particles in full every time:
+// their fog plane and HUD matrix are written for the view, so no hand-over skips the list.
 TEST(LevelChecked, ParticleBrokenEntryRefused)
 {
     const auto img = std::make_shared<const Image>(MakeTinyImage("particles\\checked"));
-    Stream s = MakeStream({MakeDraw(Phase::Additive, Blend::Add, 10, img, 1)});
-    // The checks run on the view that is handed over.
     const auto handed = std::make_shared<level_view::View>();
-    handed->particles = std::move(s);
+    handed->particles = MakeStream({MakeDraw(Phase::Additive, Blend::Add, 10, img, 1)});
     auto& list = handed->particles;
-    level_checked::Proof proof;
     list.draws[0].vertices[2].position[1] = std::numeric_limits<float>::quiet_NaN();
-    CHECK(!proof.particles(list));
-    CHECK(!proof.seal(handed).skip(level_checked::List::particles));
+    CHECK(!level_particles::validate(list, false));
     list.draws[0].vertices[2].position[1] = 0.0f;
-    CHECK(proof.particles(list));
-    CHECK(proof.seal(handed).skip(level_checked::List::particles));
-}
-#endif
+    CHECK(level_particles::validate(list, false));
 
-#if R5T_DX12
-namespace
-{
-std::shared_ptr<level_view::View> ViewWithParticles(const std::shared_ptr<const Image>& image)
-{
-    auto view = std::make_shared<level_view::View>();
-    view->particles = MakeStream({MakeDraw(Phase::Additive, Blend::Add, 10, image, 1)});
-    return view;
-}
-} // namespace
-
-// A proof holds only for the list that was checked, a later failure takes it back, and an empty list
-// is never skipped.
-TEST(LevelChecked, ProofBelongsToTheCheckedList)
-{
-    using level_checked::List;
-    const auto img = std::make_shared<const Image>(MakeTinyImage("particles\\checked"));
-    const auto checked = ViewWithParticles(img);
-    const auto other = ViewWithParticles(img);
-    level_checked::Proof proof;
-    CHECK(proof.particles(checked->particles));
-    CHECK(proof.seal(checked).skip(List::particles));
-    CHECK(!proof.seal(other).skip(List::particles));
-
-    other->particles.draws[0].vertices[0].position[0] = std::numeric_limits<float>::quiet_NaN();
-    CHECK(!proof.particles(other->particles));
-    CHECK(!proof.seal(checked).skip(List::particles));
-
-    const auto empty = std::make_shared<level_view::View>();
-    level_checked::Proof none;
-    CHECK(none.particles(empty->particles));
-    CHECK(!none.seal(empty).skip(List::particles));
-}
-
-// A catalog loaded or unloaded since the check: the list is checked again, at the queue and at recording.
-TEST(LevelChecked, CatalogChangeBringsTheChecksBack)
-{
-    using level_checked::List;
-    const auto img = std::make_shared<const Image>(MakeTinyImage("particles\\checked"));
-    for (auto* revision : {&level_catalog::revision, &level_texture::revision}) {
-        const auto view = ViewWithParticles(img);
-        level_checked::Proof proof;
-        CHECK(proof.particles(view->particles));
-        const level_checked::Sealed sealed = proof.seal(view);
-        level_checked::ViewQueue queue;
-        queue.push_back(sealed);
-        CHECK(sealed.skip(List::particles));
-        CHECK(!queue.recheck());
-        ++*revision;
-        CHECK(!sealed.skip(List::particles));
-        CHECK(queue.recheck());
-        CHECK(!proof.seal(view).skip(List::particles)); // checked against the old catalog
-    }
-}
-
-// The switch is read at the hand-over and travels with the view to recording.
-TEST(LevelChecked, SwitchTravelsWithTheQueuedView)
-{
-    const auto img = std::make_shared<const Image>(MakeTinyImage("particles\\checked"));
-    const auto view = ViewWithParticles(img);
-    level_checked::Proof proof;
-    CHECK(proof.particles(view->particles));
-    level_checked::forceFull = true;
-    const level_checked::Sealed sealed = proof.seal(view);
-    level_checked::forceFull = false;
+    const level_checked::Sealed sealed = level_checked::Proof{}.seal(handed);
     CHECK(!sealed.skip(level_checked::List::particles));
-    level_checked::ViewQueue queue;
-    queue.push_back(sealed);
-    CHECK(queue.recheck());
-    CHECK(&queue.back() != view.get()); // the full checks keep a copy, as before
-    const level_checked::RecordScope recording(queue.recheck());
-    CHECK(level_checked::recheck());
+    for (float& f : list.fogPlane) // the same draws under another fog plane
+        f = 0.0f;
+    CHECK(!level_particles::validate(sealed.view().particles, false));
 }
 #endif

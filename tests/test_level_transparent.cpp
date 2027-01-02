@@ -1582,7 +1582,8 @@ VK_TEST(LevelTransparent, ValidateModelMirrorVulkan) {
 #endif
 
 #if R5T_DX12
-// One broken entry is refused by the collection's check and proves nothing.
+// One broken entry is refused by the collection's check. The queue checks the list in full every time: it
+// reads the view's matrix.
 TEST(LevelChecked, TransparentBrokenEntryRefused)
 {
     float vp[16];
@@ -1602,12 +1603,13 @@ TEST(LevelChecked, TransparentBrokenEntryRefused)
     const auto handed = std::make_shared<level_view::View>();
     handed->transparent = std::move(s);
     auto& list = handed->transparent;
-    level_checked::Proof proof;
     list.sorted[1].base.reset();
-    CHECK(!proof.transparent(list, vp, cat, tex));
-    CHECK(!proof.seal(handed).skip(level_checked::List::transparent));
+    CHECK(!level_transparent::validate(list, vp, cat, tex, false));
     list.sorted[1].base = base;
-    CHECK(proof.transparent(list, vp, cat, tex));
-    CHECK(proof.seal(handed).skip(level_checked::List::transparent));
+    CHECK(level_transparent::validate(list, vp, cat, tex, false));
+
+    const level_checked::Sealed sealed = level_checked::Proof{}.seal(handed); // its view matrix is zero
+    CHECK(!sealed.skip(level_checked::List::transparent));
+    CHECK(!level_transparent::validate(sealed.view().transparent, sealed.view().viewProjection, cat, tex, false));
 }
 #endif

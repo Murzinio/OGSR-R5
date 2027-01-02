@@ -3201,7 +3201,7 @@ inline void commit(
                 sunShadow->particles.generation != view.wallmarks.generation ||
                 !view.wallmarks.active ||
                 !checkEffect("particles", [&] {
-                    return proof.particles(sunShadow->particles);
+                    return level_particles::validate(sunShadow->particles, false);
                 }, sunShadow->particles.draws)) {
                 fail("particle_validation_failed");
                 return;
@@ -3247,13 +3247,13 @@ inline void commit(
             }
             const bool transparentValid = level_backend::vulkan()
                 ? checkEffect("transparent", [&] {
-                      return proof.transparent(sunShadow->transparent, view.viewProjection,
-                          level_catalog::instance(), level_texture::instance(), view.handsProjection);
+                      return level_transparent::validate(sunShadow->transparent, view.viewProjection,
+                          level_catalog::instance(), level_texture::instance(), false, view.handsProjection);
                   }, sunShadow->transparent.sorted, sunShadow->transparent.distort)
                 : level_transparent::withDrawLists(sunShadow->transparent, [&](auto&... lists) {
                       return checkEffect("transparent", [&] {
-                          return proof.transparent(sunShadow->transparent, view.viewProjection,
-                              level_catalog::instance(), level_texture::instance());
+                          return level_transparent::validate(sunShadow->transparent, view.viewProjection,
+                              level_catalog::instance(), level_texture::instance(), false);
                       }, lists...);
                   });
             if (!transparentValid) {
@@ -3454,11 +3454,12 @@ inline void commit(
             }
             if (!checkEffect("emissive", [&] {
                     if (!level_backend::vulkan())
-                        return proof.emissive(sunShadow->emissive, view.viewProjection);
+                        return level_emissive::validate(sunShadow->emissive, view.viewProjection, false);
                     // An interactive omit clears the draws; the HUD count goes with them.
                     if (sunShadow->emissive.draws.empty())
                         sunShadow->emissive.hudCount = 0;
-                    return proof.emissive(sunShadow->emissive, view.viewProjection, view.handsProjection, true);
+                    return level_emissive::validate(sunShadow->emissive, view.viewProjection, false,
+                        view.handsProjection, true);
                 }, sunShadow->emissive.draws)) {
                 fail("emissive_validation_failed");
                 return;
@@ -3470,9 +3471,10 @@ inline void commit(
     // N7 M4 meadow (D): the frozen portable validator gates the published
     // view on every mode, joined or disabled alike; the inactive path is the
     // cheap empty check every earlier run already satisfies.
-    const auto meadowValid = [&] { return level_meadow::validate(view.meadow, false); };
-    if (!proof.skip(level_checked::List::meadow) &&
-        !(level_recover::policy() ? checkEffect("meadow", meadowValid, view.meadow.lods, view.meadow.batches)
+    const auto meadowValid = [&] {
+        return level_meadow::validate(view.meadow, false, !proof.skip(level_checked::List::meadow));
+    };
+    if (!(level_recover::policy() ? checkEffect("meadow", meadowValid, view.meadow.lods, view.meadow.batches)
                                   : meadowValid())) {
         fail("meadow_view_validation_failed");
         return;

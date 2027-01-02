@@ -791,64 +791,59 @@ VK_TEST(LevelEmissive, ValidateInfluencesVulkan) {
 #endif
 
 #if R5T_DX12
-// One broken entry is refused by the collection's check and proves nothing.
+// One broken entry is refused by the collection's check. The queue's check reads the view's matrix, so no
+// hand-over skips it: for a view with another matrix than the products were made from, the queue answers
+// as the original check does.
 TEST(LevelChecked, EmissiveBrokenEntryRefused)
 {
     float vp[16];
     Nonsymmetric(vp);
-    Stream s = Good(vp);
-    // The checks run on the view that is handed over.
-    const auto handed = std::make_shared<level_view::View>();
-    handed->emissive = std::move(s);
+    const auto handed = std::make_shared<level_view::View>(); // its view matrix stays zero
+    handed->emissive = Good(vp);
     auto& list = handed->emissive;
-    level_checked::Proof proof;
     list.draws[1].geometry.ordinal = 5;
-    CHECK(!proof.emissive(list, vp));
-    CHECK(!proof.seal(handed).skip(level_checked::List::emissive));
+    CHECK(!level_emissive::validate(list, vp, false));
     list.draws[1].geometry.ordinal = 1;
-    CHECK(proof.emissive(list, vp));
-    CHECK(proof.seal(handed).skip(level_checked::List::emissive));
+    CHECK(level_emissive::validate(list, vp, false));
+
+    const level_checked::Sealed sealed = level_checked::Proof{}.seal(handed);
+    CHECK(!sealed.skip(level_checked::List::emissive));
+    CHECK(!level_emissive::validate(sealed.view().emissive, sealed.view().viewProjection, false));
 }
 #endif
 
 #if R5T_DX12
-// The collection adds the anti-aliasing jitter after the check. A product that stops being finite then
-// is refused: the hand-over keeps no bit for the list, so the full check runs, with and without the switch.
+// The collection adds the anti-aliasing jitter after its check. A product that stops being finite then is
+// refused by the queue's check, which runs after it.
 TEST(LevelChecked, ProductMadeNonFiniteByTheJitterIsRefused)
 {
-    for (const bool full : {false, true}) {
-        level_checked::forceFull = full;
-        float vp[16];
-        Nonsymmetric(vp);
-        vp[0] = 0.f;
-        vp[3] = 1.2e38f;
-        const auto handed = std::make_shared<level_view::View>();
-        handed->emissive = Good(vp);
-        auto& geometry = handed->emissive.draws[0].geometry; // rigid: its world may differ from the object
-        geometry.world[0] = 2.f;
-        const auto product = [&] {
-            for (int row = 0; row < 4; ++row)
-                for (int col = 0; col < 4; ++col) {
-                    double sum = 0.0;
-                    for (int k = 0; k < 4; ++k)
-                        sum += static_cast<double>(geometry.world[row * 4 + k]) * static_cast<double>(vp[k * 4 + col]);
-                    geometry.wvp[row * 4 + col] = static_cast<float>(sum);
-                }
-        };
-        product();
-        std::memcpy(handed->viewProjection, vp, sizeof(handed->viewProjection));
-        level_checked::Proof proof;
-        CHECK(proof.emissive(handed->emissive, vp)); // finite before the jitter
-        CHECK_EQ(proof.seal(handed).skip(level_checked::List::emissive), !full);
+    float vp[16];
+    Nonsymmetric(vp);
+    vp[0] = 0.f;
+    vp[3] = 1.2e38f;
+    const auto handed = std::make_shared<level_view::View>();
+    handed->emissive = Good(vp);
+    auto& geometry = handed->emissive.draws[0].geometry; // rigid: its world may differ from the object
+    geometry.world[0] = 2.f;
+    const auto product = [&] {
+        for (int row = 0; row < 4; ++row)
+            for (int col = 0; col < 4; ++col) {
+                double sum = 0.0;
+                for (int k = 0; k < 4; ++k)
+                    sum += static_cast<double>(geometry.world[row * 4 + k]) * static_cast<double>(vp[k * 4 + col]);
+                geometry.wvp[row * 4 + col] = static_cast<float>(sum);
+            }
+    };
+    product();
+    std::memcpy(handed->viewProjection, vp, sizeof(handed->viewProjection));
+    CHECK(level_emissive::validate(handed->emissive, handed->viewProjection, false)); // finite before the jitter
 
-        level_frame::jitterClip(vp, 1.5f, 0.f);
-        product();
-        std::memcpy(handed->viewProjection, vp, sizeof(handed->viewProjection));
-        CHECK(std::isfinite(vp[0]));
-        CHECK(!std::isfinite(geometry.wvp[0]));
-        CHECK(!proof.seal(handed).skip(level_checked::List::emissive));
-        CHECK(!level_emissive::validate(handed->emissive, handed->viewProjection, false));
-        level_checked::forceFull = false;
-    }
+    level_frame::jitterClip(vp, 1.5f, 0.f);
+    product();
+    std::memcpy(handed->viewProjection, vp, sizeof(handed->viewProjection));
+    CHECK(std::isfinite(vp[0]));
+    CHECK(!std::isfinite(geometry.wvp[0]));
+    CHECK(!level_checked::Proof{}.seal(handed).skip(level_checked::List::emissive));
+    CHECK(!level_emissive::validate(handed->emissive, handed->viewProjection, false));
 }
 #endif

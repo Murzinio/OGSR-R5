@@ -2835,6 +2835,20 @@ TEST(LevelChecked, LampCasterBrokenEntryRefused)
     CHECK(!proof.seal(handed).skip(level_checked::List::lampCasters));
     list.volumes[0].graph.statics[0].indexCount -= 3;
     CHECK(proof.lampCasters(list, s, cat, 1, diag));
-    CHECK(proof.seal(handed).skip(level_checked::List::lampCasters));
+
+    // The view handed over has other lighting (here none) than the check saw. Only the casters are skipped:
+    // the lights and receivers are checked again and the queue answers as the original check does.
+    const level_checked::Sealed dark = proof.seal(handed);
+    CHECK(dark.skip(level_checked::List::lampCasters));
+    const bool original = level_local::validate(handed->local, handed->lighting, cat, 1, false);
+    CHECK(!original);
+    CHECK_EQ(level_local::validate(handed->local, handed->lighting, cat, 1, false,
+                 !dark.skip(level_checked::List::lampCasters)),
+        original);
+    handed->lighting = s;
+    CHECK(level_local::validate(handed->local, handed->lighting, cat, 1, false, false));
+    handed->lighting.lights[0].position[0] += 1.f; // another light than the volume was built for
+    CHECK(!level_local::validate(handed->local, handed->lighting, cat, 1, false));
+    CHECK(!level_local::validate(handed->local, handed->lighting, cat, 1, false, false));
 }
 #endif

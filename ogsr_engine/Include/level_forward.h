@@ -279,8 +279,9 @@ inline bool select(const level_catalog::Catalog& cat, const level_texture::Catal
 }
 
 // Whole stream: on failure returns false; the stream is never modified.
+// checkDraws false leaves out the walk over the draws, for a list already proven (level_checked.h).
 inline bool validate(const Stream& s, const level_catalog::Catalog& cat,
-                     const level_texture::Catalog& textures) noexcept {
+                     const level_texture::Catalog& textures, bool checkDraws = true) noexcept {
     if (!s.active) {
         if (s.generation != 0 || s.heightFog || !s.draws.empty())
             return false;
@@ -323,6 +324,8 @@ inline bool validate(const Stream& s, const level_catalog::Catalog& cat,
 
     if (s.draws.size() > kMaxDraws)
         return false;
+    if (!checkDraws)
+        return true;
 
     for (size_t i = 0; i < s.draws.size(); ++i) {
         const Draw& d = s.draws[i];
@@ -359,13 +362,16 @@ inline bool validate(const Stream& s, const level_catalog::Catalog& cat,
 // shared between draws and slots. Catalogs and images are read only, never
 // mutated. Not noexcept: rehash hashes the image bytes.
 inline bool validateMaterials(const Stream& s, const level_catalog::Catalog& cat,
-                              const level_texture::Catalog& textures, bool rehash = false) {
-    if (!validate(s, cat, textures))
+                              const level_texture::Catalog& textures, bool rehash = false,
+                              bool checkDraws = true) {
+    if (!validate(s, cat, textures, checkDraws))
         return false;
     if (!s.active)
         return !s.underground && s.skyRotation == 0.f;
     if (!std::isfinite(s.skyRotation))
         return false;
+    if (!checkDraws)
+        return true;
     for (const Draw& d : s.draws) {
         if (d.kind != Kind::Water) {
             for (const auto& image : d.waterImages) {

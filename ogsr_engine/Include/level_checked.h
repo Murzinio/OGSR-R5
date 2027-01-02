@@ -5,17 +5,22 @@
 // A Proof belongs to one view: only the named functions below set a list's bit, only when its check
 // passes, and a failed check clears it. seal() takes the finished view over: from then on it is
 // reachable only as const, and R5 DX12 queues that same object without a copy. A bit is kept only if
-//  - the view's list is made of the same buffers as the one that was checked,
-//  - the level catalogs are at the revision they were at when the Proof was made, and
-//  - the matrices the collection rewrote after the check (anti-aliasing jitter and the
-//    world*view-projection products from it) are still finite.
-// R5 DX12 does not repeat the check of such a list when the view is queued, and does not check the queued
-// views again while recording them, unless a catalog changed in between. A list without its bit is
-// checked when it is queued. The off switch list_checks (r5_fix_switches.h, also while the game runs)
-// brings every check back, as does -level_live_full_list_check. R5 Vulkan keeps all its checks.
+// the view's list is made of the same buffers as the one that was checked and the level catalogs are at
+// the revision they were at when the Proof was made.
+//
+// What a bit saves when the view is queued is only what depends on nothing but the list's entries and
+// the catalogs: the walk over the entries. Everything that reads camera, light, fog or wind values (the
+// view's or the list's own header), the view's size or another list is checked at every hand-over, after
+// the collection's last write (anti-aliasing jitter). A walk does read the matrix kept beside its entries
+// (sun cascade, lamp face); that matrix is itself checked at every hand-over. Particles, emissive and
+// transparent are checked in full there: their entries or header are written for the view after the
+// collection's check.
+//
+// The queued views are not checked again while they are recorded, unless a catalog changed in between.
+// The off switch list_checks (r5_fix_switches.h, also while the game runs) brings every check back, as
+// does -level_live_full_list_check. R5 Vulkan keeps all its checks.
 
 #include <atomic>
-#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -24,21 +29,19 @@
 
 #include "r5_fix_switches.h"
 #include "level_catalog.h"
-#include "level_emissive.h"
 #include "level_foliage.h"
 #include "level_forward.h"
 #include "level_local.h"
 #include "level_meadow.h"
-#include "level_particles.h"
 #include "level_rules.h"
 #include "level_shadow.h"
 #include "level_texture.h"
-#include "level_transparent.h"
 #include "level_view.h"
 #include "level_wallmark.h"
 
 namespace level_checked {
 
+// particles, emissive and transparent have no function in Proof, so no view ever skips them.
 enum class List : std::uint32_t {
     staticTrees, sunCasters, lampCasters, wallmarks, particles, forward, emissive, transparent, meadow, count
 };
@@ -97,12 +100,7 @@ inline std::uint64_t key(const level_shadow::Stream& s) noexcept {
 }
 inline std::uint64_t key(const level_local::Stream& s) noexcept { return key(s.active, s.generation, s.volumes); }
 inline std::uint64_t key(const level_wallmark::Stream& s) noexcept { return key(s.active, s.generation, s.draws, s.runtime); }
-inline std::uint64_t key(const level_particles::Stream& s) noexcept { return key(s.active, s.generation, s.draws); }
 inline std::uint64_t key(const level_forward::Stream& s) noexcept { return key(s.active, s.generation, s.draws); }
-inline std::uint64_t key(const level_emissive::Stream& s) noexcept { return key(s.active, s.generation, s.draws); }
-inline std::uint64_t key(const level_transparent::Stream& s) noexcept {
-    return key(s.active, s.generation, s.sorted, s.distort, s.priority, s.hud);
-}
 inline std::uint64_t key(const level_meadow::Stream& s) noexcept { return key(s.active, s.generation, s.lods, s.batches); }
 inline std::uint64_t staticKey(const level_view::View& v) noexcept { return key(v.foliage, 0u, v.draws, v.trees); }
 
@@ -112,47 +110,10 @@ inline std::uint64_t key(const level_view::View& v, List list) noexcept {
     case List::sunCasters: return key(v.shadows);
     case List::lampCasters: return key(v.local);
     case List::wallmarks: return key(v.wallmarks);
-    case List::particles: return key(v.particles);
     case List::forward: return key(v.forward);
-    case List::emissive: return key(v.emissive);
-    case List::transparent: return key(v.transparent);
     case List::meadow: return key(v.meadow);
     default: return 0u;
     }
-}
-
-inline bool finite16(const float* matrix) noexcept {
-    for (int i = 0; i < 16; ++i)
-        if (!std::isfinite(matrix[i]))
-            return false;
-    return true;
-}
-
-// After the checks the collection rewrites camera matrices (anti-aliasing jitter) and the products from
-// them, and a product near the float limit can stop being finite. These look at exactly the rewritten
-// words a list's check had looked at.
-inline bool rewrittenFinite(const level_view::View& v, List list) noexcept {
-    if (list == List::particles)
-        return !v.particles.active || level_particles::validHudMatrix(v.particles);
-    if (list == List::emissive && v.emissive.active) {
-        bool hud = false;
-        for (const auto& draw : v.emissive.draws) {
-            if (!finite16(draw.geometry.wvp))
-                return false;
-            hud = hud || draw.hud;
-        }
-        return finite16(v.viewProjection) && (!hud || finite16(v.emissive.hudViewProjection));
-    }
-    if (list == List::transparent && v.transparent.active) {
-        for (const auto* draws : {&v.transparent.sorted, &v.transparent.distort, &v.transparent.priority,
-                 &v.transparent.hud})
-            for (const auto& draw : *draws)
-                if (!finite16(draw.model.wvp))
-                    return false;
-        return finite16(v.viewProjection) &&
-            (v.transparent.hud.empty() || finite16(v.transparent.hudViewProjection));
-    }
-    return true;
 }
 
 } // namespace detail
@@ -180,7 +141,7 @@ public:
     // The view itself, for a queue that keeps it.
     const std::shared_ptr<const level_view::View>& shared() const noexcept { return view_; }
     const Stamp& stamp() const noexcept { return stamp_; }
-    // True when this list need not be checked again.
+    // True when the entries of this list need not be walked again.
     bool skip(List list) const noexcept {
         return !stamp_.full && stamp_.sameCatalogs() && (passed_ & detail::bit(list)) != 0u;
     }
@@ -207,6 +168,7 @@ public:
         return mark(List::sunCasters, detail::key(stream), level_shadow::validatePublished(stream, cat, imageCount));
     }
     // The lamp shadow casters of every face, with the volumes, cookies and receiver matrices around them.
+    // A skip covers the casters only: the lights and receivers read the view's lighting.
     bool lampCasters(const level_local::Stream& local, const level_lighting::Stream& lights,
                      const level_catalog::Catalog& cat, std::uint32_t imageCount, level_local::Diagnosis& diag) noexcept {
         return mark(List::lampCasters, detail::key(local),
@@ -216,25 +178,10 @@ public:
                    const level_texture::Catalog& textures) noexcept {
         return mark(List::wallmarks, detail::key(stream), level_wallmark::validate(stream, cat, textures));
     }
-    bool particles(const level_particles::Stream& stream) {
-        return mark(List::particles, detail::key(stream), level_particles::validate(stream, false));
-    }
     bool forward(const level_forward::Stream& stream, const level_catalog::Catalog& cat,
                  const level_texture::Catalog& textures) {
         return mark(List::forward, detail::key(stream),
             level_forward::validateMaterials(stream, cat, textures, false));
-    }
-    // hudProjection and vkHud are read by the Vulkan rules only.
-    bool emissive(const level_emissive::Stream& stream, const float viewProjection[16],
-                  const float* hudProjection = nullptr, bool vkHud = false) {
-        return mark(List::emissive, detail::key(stream),
-            level_emissive::validate(stream, viewProjection, false, hudProjection, vkHud));
-    }
-    bool transparent(const level_transparent::Stream& stream, const float* viewProjection,
-                     const level_catalog::Catalog& cat, const level_texture::Catalog& textures,
-                     const float* hudProjection = nullptr) noexcept {
-        return mark(List::transparent, detail::key(stream),
-            level_transparent::validate(stream, viewProjection, cat, textures, false, hudProjection));
     }
     bool meadow(const level_meadow::Stream& stream) noexcept {
         return mark(List::meadow, detail::key(stream), level_meadow::validate(stream, false));
@@ -249,7 +196,7 @@ public:
         for (std::uint32_t i = 0; i < static_cast<std::uint32_t>(List::count); ++i) {
             const List list = static_cast<List>(i);
             if ((passed & detail::bit(list)) != 0u &&
-                (keys_[i] == 0u || keys_[i] != detail::key(*view, list) || !detail::rewrittenFinite(*view, list)))
+                (keys_[i] == 0u || keys_[i] != detail::key(*view, list)))
                 passed &= ~detail::bit(list);
         }
         return Sealed(std::move(view), passed, Stamp::now());

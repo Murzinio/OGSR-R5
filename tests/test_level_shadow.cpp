@@ -3697,5 +3697,10 @@ TEST(LevelChecked, SunCasterBrokenEntryRefused)
     list = MakeValidStream(cat);
     CHECK(proof.sunCasters(list, cat, kImageCount));
     CHECK(proof.seal(handed).skip(level_checked::List::sunCasters));
+
+    // The queue's call for a proven list still reads the cascade matrices.
+    CHECK(level_shadow::validatePublished(list, cat, kImageCount, false));
+    list.cascades[0].transform[0] = std::numeric_limits<float>::quiet_NaN();
+    CHECK(!level_shadow::validatePublished(list, cat, kImageCount, false));
 }
 #endif

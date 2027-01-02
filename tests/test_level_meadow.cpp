@@ -560,5 +560,78 @@ TEST(LevelChecked, MeadowBrokenEntryRefused)
     value = good;
     CHECK(proof.meadow(list));
     CHECK(proof.seal(handed).skip(level_checked::List::meadow));
+
+    // The queue's call for a proven list still reads the stream's own values.
+    CHECK(level_meadow::validate(list, false, false));
+    list.gloss = 2.f;
+    CHECK(!level_meadow::validate(list, false, false));
+}
+
+namespace {
+std::shared_ptr<level_view::View> ViewWithMeadow() {
+    auto view = std::make_shared<level_view::View>();
+    view->meadow = MakeValidStream();
+    return view;
+}
+} // namespace
+
+// A proof holds only for the list that was checked, a later failure takes it back, and an empty list
+// is never skipped.
+TEST(LevelChecked, ProofBelongsToTheCheckedList)
+{
+    using level_checked::List;
+    const auto checked = ViewWithMeadow();
+    const auto other = ViewWithMeadow();
+    level_checked::Proof proof;
+    CHECK(proof.meadow(checked->meadow));
+    CHECK(proof.seal(checked).skip(List::meadow));
+    CHECK(!proof.seal(other).skip(List::meadow));
+
+    other->meadow.batches[0].instances[0].data[3] = kNaN;
+    CHECK(!proof.meadow(other->meadow));
+    CHECK(!proof.seal(checked).skip(List::meadow));
+
+    const auto empty = std::make_shared<level_view::View>();
+    level_checked::Proof none;
+    CHECK(none.meadow(empty->meadow));
+    CHECK(!none.seal(empty).skip(List::meadow));
+}
+
+// A catalog loaded or unloaded since the check: the list is checked again, at the queue and at recording.
+TEST(LevelChecked, CatalogChangeBringsTheChecksBack)
+{
+    using level_checked::List;
+    for (auto* revision : {&level_catalog::revision, &level_texture::revision}) {
+        const auto view = ViewWithMeadow();
+        level_checked::Proof proof;
+        CHECK(proof.meadow(view->meadow));
+        const level_checked::Sealed sealed = proof.seal(view);
+        level_checked::ViewQueue queue;
+        queue.push_back(sealed);
+        CHECK(sealed.skip(List::meadow));
+        CHECK(!queue.recheck());
+        ++*revision;
+        CHECK(!sealed.skip(List::meadow));
+        CHECK(queue.recheck());
+        CHECK(!proof.seal(view).skip(List::meadow)); // checked against the old catalog
+    }
+}
+
+// The switch is read at the hand-over and travels with the view to recording.
+TEST(LevelChecked, SwitchTravelsWithTheQueuedView)
+{
+    const auto view = ViewWithMeadow();
+    level_checked::Proof proof;
+    CHECK(proof.meadow(view->meadow));
+    level_checked::forceFull = true;
+    const level_checked::Sealed sealed = proof.seal(view);
+    level_checked::forceFull = false;
+    CHECK(!sealed.skip(level_checked::List::meadow));
+    level_checked::ViewQueue queue;
+    queue.push_back(sealed);
+    CHECK(queue.recheck());
+    CHECK(&queue.back() != view.get()); // the full checks keep a copy, as before
+    const level_checked::RecordScope recording(queue.recheck());
+    CHECK(level_checked::recheck());
 }
 #endif

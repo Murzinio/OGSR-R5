@@ -703,7 +703,7 @@ namespace detail {
 // path, true rehashing the whole immutable mesh and alpha chain). Each
 // cascade keeps the sun-only orthographic fit here, then delegates the draw graph to validateDraws().
 inline bool validateStream(const Stream& s, const level_catalog::Catalog& cat, uint32_t imageCount,
-                           bool inspectModels) noexcept {
+                           bool inspectModels, bool checkDraws = true) noexcept {
     if (!s.sizes.valid())
         return false;
     if (!s.active) {
@@ -732,7 +732,7 @@ inline bool validateStream(const Stream& s, const level_catalog::Catalog& cat, u
         // A branch crown samples the waves image.
         if (branchWithoutWind(c, s.wind))
             return false;
-        if (!validateDraws(c, cat, imageCount, inspectModels))
+        if (checkDraws && !validateDraws(c, cat, imageCount, inspectModels))
             return false;
     }
     return true;
@@ -746,8 +746,10 @@ inline bool validate(const Stream& s, const level_catalog::Catalog& cat, uint32_
 }
 
 // Fail-closed whole-stream check over immutable live data; model draws skip the rescans.
-inline bool validatePublished(const Stream& s, const level_catalog::Catalog& cat, uint32_t imageCount) noexcept {
-    return detail::validateStream(s, cat, imageCount, false);
+// checkDraws false leaves out the walk over the casters, for lists already proven (level_checked.h).
+inline bool validatePublished(const Stream& s, const level_catalog::Catalog& cat, uint32_t imageCount,
+                              bool checkDraws = true) noexcept {
+    return detail::validateStream(s, cat, imageCount, false, checkDraws);
 }
 
 } // namespace level_shadow

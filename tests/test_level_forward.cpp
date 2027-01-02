@@ -1180,5 +1180,13 @@ TEST(LevelChecked, ForwardBrokenEntryRefused)
     list.draws[0].geometry.indexCount -= 3;
     CHECK(proof.forward(list, cat, tex));
     CHECK(proof.seal(handed).skip(level_checked::List::forward));
+
+    // The queue's call for a proven list still reads the stream's light and sky values.
+    CHECK(level_forward::validateMaterials(list, cat, tex, false, false));
+    list.skyRotation = std::numeric_limits<float>::quiet_NaN();
+    CHECK(!level_forward::validateMaterials(list, cat, tex, false, false));
+    list.skyRotation = 0.f;
+    list.sunDirection[0] += 2.f;
+    CHECK(!level_forward::validateMaterials(list, cat, tex, false, false));
 }
 #endif

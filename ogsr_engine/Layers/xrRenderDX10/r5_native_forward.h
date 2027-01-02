@@ -406,13 +406,13 @@ public:
 
     // Verifies that the collected stream's materials can resolve against the active level catalogs.
     // checkList: the forward draws and materials haven't been checked (level_checked).
-    static bool streamGate(const level_view::View& view, bool checkList) noexcept
+    static bool streamGate(const level_view::View& view, bool checkList, bool checkDraws = true) noexcept
     {
         try
         {
             if (checkList && !level_forward::validateMaterials(view.forward,
                     level_catalog::instance(), level_texture::instance(),
-                    false))
+                    false, checkDraws))
             {
                 return false;
             }
@@ -574,9 +574,9 @@ public:
     }
 
     // Validates stream materials and the constants required by all present draw kinds.
-    static bool validateView(const level_view::View& view, bool checkList) noexcept
+    static bool validateView(const level_view::View& view, bool checkList, bool checkDraws = true) noexcept
     {
-        if (!streamGate(view, checkList))
+        if (!streamGate(view, checkList, checkDraws))
             return false;
         if (view.forward.active)
         {
