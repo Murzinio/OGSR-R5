@@ -25,6 +25,10 @@ Each performance fix of [the plan](../R5_PERFORMANCE_PLAN.md) has an off switch,
 
 The names are in [r5_fix_switches.h](../../ogsr_engine/Include/r5_fix_switches.h). A change counts from the next frame. The CSV column `fix_off` is the mask of the fixes that were off in that row: bit 0 is the first name of the list. The full mesh diagnostic `-level_live_full_mesh_check` keeps `list_checks` off for the whole run, and the column shows it.
 
+With the CSV on, the log also says where play creates D3D12 objects (`r5_creations.cpp`). `R5CREATE <frame> <play> site <method> ms= at=<id>` is written with the call stack the first time play reaches a creation from a new place (64 places at most; naming a stack takes over 100 ms, so such a frame is no measurement). `R5CREATE ... slow` is written for every creation call over 2 ms, and `R5TARGETS <frame> <play> ms= created= released= createMs=` for every preparation of a frame slot's targets over 2 ms.
+
+The fix `keep_objects` (author: Claude Sonnet 5.6) stops the per-frame creations: the wallmark and water descriptor heaps of a frame slot are kept and only grow, the water scene copy survives a frame without water, and the distortion targets survive a frame without particles.
+
 ## File
 
 `r5_frames_<date>_<time>_<process id>_<n>.csv` in the logs folder, written when a level is unloaded and at quit. An existing file is never overwritten. The log says where it went:
@@ -58,6 +62,7 @@ All times are in milliseconds. A frame has a `main` row, and a `pip` row when a 
 | `shadow_faces` | Lamp shadow faces drawn (up to six for a point lamp) |
 | `shadow_batches` | Batches of those faces |
 | `lamp_faces_empty` | Lamp faces of the view without a single caster. The light pass never reads their maps |
+| `d3d12_creations`, `d3d12_releases` | D3D12 objects (resources, heaps, descriptor heaps, pipeline states, root signatures, query heaps, fences, command allocators) created and destroyed in play (main row, whole device). Root signatures are not counted when destroyed |
 | `upload_bytes` | Bytes the view took from the frame's upload arena (constants, instance rows, dynamic vertices). First-use geometry and texture uploads are not in it |
 | `frame_upload_bytes` | The same for the whole recording, post chain included (main row) |
 | `rigid_draws`, `rigid_meshes` | Rigid draws, and how many different meshes (by content) they use |

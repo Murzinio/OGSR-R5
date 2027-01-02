@@ -48,6 +48,7 @@
 #include <utility>
 #include <vector>
 
+#include "../../Include/r5_fix_switches.h"
 #include "r5_native_fail.h"
 #include "../../Include/r5_shader.h"
 
@@ -212,6 +213,31 @@ public:
                     {
                         sampled_ = false;
                         return hr;
+                    }
+                }
+                return S_OK;
+            }
+
+            // N9 keep_objects: a frame without particles forgets the two borrowed planes, and the
+            // next one with them built both textures and both heaps again. The slot has retired, so
+            // the two descriptors can be written in place.
+            if (!r5_fix_switches::off(r5_fix_switches::Fix::keep_objects) && sized_ && width_ == width &&
+                height_ == height && mask_ && scratch_ && rtvHeap_ && srvHeap_)
+            {
+                const D3D12_CPU_DESCRIPTOR_HANDLE srvBase = srvHeap_->GetCPUDescriptorHandleForHeapStart();
+                createSrv(device, position, DXGI_FORMAT_R16G16B16A16_FLOAT, srvBase, kPositionSrv, srvStride_);
+                createSrv(device, scene, DXGI_FORMAT_R16G16B16A16_FLOAT, srvBase, kSceneSrv, srvStride_);
+                scene_ = scene;
+                position_ = position;
+                device_ = device;
+                sampled_ = sampled;
+                if (sampled)
+                {
+                    const HRESULT readbackHr = ensureReadback(device);
+                    if (FAILED(readbackHr))
+                    {
+                        sampled_ = false;
+                        return readbackHr;
                     }
                 }
                 return S_OK;

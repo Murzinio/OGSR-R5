@@ -27,6 +27,8 @@
 #endif
 
 #include <windows.h>
+#include <algorithm>
+#include <bit>
 #include <d3d12.h>
 #include <d3dcompiler.h>
 #include <cwchar>
@@ -43,6 +45,7 @@
 #include <vector>
 
 #include "../../Include/r5_diag_gate.h"
+#include "../../Include/r5_fix_switches.h"
 #include "../../Include/level_forward.h"
 #include "../../Include/level_forward_shader.h"
 #include "../../Include/level_water_shader.h"
@@ -100,6 +103,21 @@ public:
         Target(Target&& other) noexcept = default;
         Target& operator=(Target&& other) noexcept = default;
 
+        // A frame of this slot without forward draws. N9 keep_objects keeps the water table and the
+        // scene copy for the next one.
+        void clear() noexcept
+        {
+            if (r5_fix_switches::off(r5_fix_switches::Fix::keep_objects))
+            {
+                reset();
+                return;
+            }
+            waterCount_ = 0;
+            issued_.clear();
+            generation_ = 0;
+            prepared_ = false;
+        }
+
         // Drops the prepared stream's resources and clears its draw receipts.
         void reset() noexcept
         {
@@ -146,13 +164,15 @@ public:
                 const UINT descriptors = waterCount * kWaterSrvCount;
                 try
                 {
-                    if (!heap_ || descriptorCount_ != descriptors)
+                    // N9 keep_objects: the table only grows; off, it has exactly this frame's size.
+                    const bool keep = !r5_fix_switches::off(r5_fix_switches::Fix::keep_objects);
+                    if (!heap_ || (keep ? capacity_ < descriptors : capacity_ != descriptors))
                     {
                         Microsoft::WRL::ComPtr<ID3D12DescriptorHeap> fresh;
                         D3D12_DESCRIPTOR_HEAP_DESC heapDesc{};
                         heapDesc.Type =
                             D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;
-                        heapDesc.NumDescriptors = descriptors;
+                        heapDesc.NumDescriptors = keep ? std::bit_ceil((std::max)(descriptors, 64u)) : descriptors;
                         heapDesc.Flags =
                             D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE;
                         HRESULT hr = device->CreateDescriptorHeap(
@@ -166,9 +186,10 @@ public:
                         if (stride == 0)
                             return failPrepare(R5_UNEXPECTED);
                         heap_ = std::move(fresh);
-                        descriptorCount_ = descriptors;
+                        capacity_ = heapDesc.NumDescriptors;
                         stride_ = stride;
                     }
+                    descriptorCount_ = descriptors;
                     if (!snapshot_ || snapshotWidth_ != width ||
                         snapshotHeight_ != height)
                     {
@@ -210,7 +231,10 @@ public:
             }
             else
             {
-                releaseResources();
+                if (r5_fix_switches::off(r5_fix_switches::Fix::keep_objects))
+                    releaseResources();
+                else
+                    waterCount_ = 0;
                 try
                 {
                     issued_.reserve(stream.draws.size());
@@ -366,6 +390,7 @@ public:
             heap_.Reset();
             snapshot_.Reset();
             descriptorCount_ = 0;
+            capacity_ = 0;
             stride_ = 0;
             waterCount_ = 0;
             snapshotWidth_ = 0;
@@ -387,6 +412,7 @@ public:
         Microsoft::WRL::ComPtr<ID3D12Resource> snapshot_;
         ID3D12Device* device_ = nullptr;
         UINT descriptorCount_ = 0;
+        UINT capacity_ = 0; // descriptors the heap holds
         UINT stride_ = 0;
         UINT waterCount_ = 0;
         UINT snapshotWidth_ = 0;
