@@ -10,6 +10,7 @@
 
 #include "r5_device.h"
 #include "../../Include/r5_diag_gate.h"
+#include "../../Include/r5_fix_switches.h"
 #include "../../Include/r5_audit.h"
 #include "../../Include/level_ui.h"
 #include "r5_native_ui.h"
@@ -1322,13 +1323,6 @@ static HRESULT ensureLastPresent(const D3D12_RESOURCE_DESC& output)
 }
 
 bool worldPresentedSinceReset() noexcept { return g.worldSinceReset; }
-// -r5_probe_draws (with -r5_diag): the N1 test uploads and draw on live frames, as before N9.
-static bool probeDrawsAlways() noexcept
-{
-    static const bool always = r5_diag_gate::has("-r5_probe_draws");
-    return always;
-}
-
 bool waitingForFirstPresent() noexcept { return g.device12 && g.nativeOnly && !g.lastPresentValid; }
 
 void noteDeviceReset() noexcept
@@ -1623,7 +1617,7 @@ HRESULT present(IDXGISwapChain3* swapchain, unsigned syncInterval,
     {
         const unsigned long long completed = g.fence->GetCompletedValue();
         // Live native-only frames use the probe's upload memory and registry, not its test draws.
-        probeDraws = !(useLive && g.nativeOnly) || probeDrawsAlways();
+        probeDraws = !(useLive && g.nativeOnly) || r5_fix_switches::off(r5_fix_switches::Fix::leftovers);
         presentStep = "g.probe.beginFrame", hr = g.probe.beginFrame(nativeList, nativeSlot, completed, probeDraws);
         if (FAILED(hr))
         {

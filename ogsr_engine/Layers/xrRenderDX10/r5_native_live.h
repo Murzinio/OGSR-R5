@@ -7603,11 +7603,11 @@ private:
     }
 
     // The attachments of a view that go to COPY_SOURCE after its passes: those something copies.
-    // -r5_copy_transitions_always (with -r5_diag) moves all three, as before N9.
+    // With the fix "leftovers" off all three move, as before N9.
     unsigned copiedAttachments(const level_view::View& view) const
     {
-        static const bool always = r5_diag_gate::has("-r5_copy_transitions_always");
-        return r5_attachments::copied(always, !view.directory.empty(), gradePresentEnabled(), view.pip);
+        return r5_attachments::copied(r5_fix_switches::off(r5_fix_switches::Fix::leftovers),
+            !view.directory.empty(), gradePresentEnabled(), view.pip);
     }
 
     // Borrows the active main or scope packet until the frame is finished or abandoned.
@@ -10672,12 +10672,11 @@ private:
     bool shadowArrayRecorded_[2]{};
 
     // After a preset change: drops the array of the other size as soon as the GPU is done with it.
-    // -r5_keep_shadow_arrays (with -r5_diag) keeps both, as before N9.
+    // With the fix "leftovers" off both stay, as before N9.
     void releaseOtherShadowArray(UINT64 completedFence) noexcept
     {
         shadowArrayRecorded_[0] = shadowArrayRecorded_[1] = false;
-        static const bool keep = r5_diag_gate::has("-r5_keep_shadow_arrays");
-        if (keep)
+        if (r5_fix_switches::off(r5_fix_switches::Fix::leftovers))
             return;
         bool used[2]{};
         for (const level_view::View& view : active_)
