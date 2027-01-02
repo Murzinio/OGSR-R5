@@ -31,7 +31,8 @@
     X(gpu_scene) \
     X(lamp_masks) \
     X(ui) \
-    X(gpu_motion)
+    X(gpu_motion) \
+    X(keep_objects)
 
 namespace r5_fix_switches
 {

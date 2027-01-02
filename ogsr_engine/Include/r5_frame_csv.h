@@ -57,7 +57,9 @@ namespace r5_csv
     X(model_resident_bytes) \
     X(lamp_faces_empty) \
     X(lamp_checked) /* -r5_lamp_mask_check: 1 for a view that was counted */ \
-    X(lamp_missed_hits)
+    X(lamp_missed_hits) \
+    X(d3d12_creations) \
+    X(d3d12_releases)
 
 // The engine's phase spans of the whole frame, in milliseconds.
 #define R5_CSV_PHASES(X) \

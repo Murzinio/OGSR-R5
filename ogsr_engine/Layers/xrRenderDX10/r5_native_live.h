@@ -2,6 +2,7 @@
 // queued stream before recording and owning the slot resources and exposure history until the
 // presenter releases them.
 #pragma once
+#include "../../Include/r5_creations.h"
 #include "../../Include/r5_fix_switches.h"
 #include "../../Include/r5_gpu_scene.h"
 #include "../../Include/r5_diag_gate.h"
@@ -6265,6 +6266,25 @@ float2 PSMover(VSOutput input) : SV_Target0
     // Creates or reuses the selected slot's view targets and their descriptor and capture resources.
     HRESULT ensureTargets(ID3D12Device* device, unsigned slotIndex)
     {
+        // With the frame CSV, a call over 2 ms says what it created and destroyed meanwhile.
+        struct SlowTargets
+        {
+            const long long start = r5_timing::ticks();
+            const r5_creations::Totals before = r5_creations::thread();
+            ~SlowTargets()
+            {
+                const double ms = r5_timing::elapsedMs(start);
+                const auto state = r5_timing::state();
+                if (!r5_timing::csvOn() || !state.play || ms <= 2.0)
+                    return;
+                const r5_creations::Totals now = r5_creations::thread();
+                char line[200];
+                std::snprintf(line, sizeof(line), "R5TARGETS %u %d ms=%.3f created=%llu released=%llu createMs=%.3f",
+                    state.frame, state.play, ms, now.created - before.created, now.released - before.released,
+                    now.createMs - before.createMs);
+                r5_timing::log(line);
+            }
+        } slow;
         r5_timing::Span span("live_targets");
         Slot& slot = slots_[slotIndex];
         if (!slot.rtvHeap)
@@ -6462,7 +6482,10 @@ float2 PSMover(VSOutput input) : SV_Target0
             }
             else
             {
-                target.wallmarkTarget.reset();
+                if (r5_fix_switches::off(r5_fix_switches::Fix::keep_objects))
+                    target.wallmarkTarget.reset();
+                else
+                    target.wallmarkTarget.clear();
             }
             if (view.forward.active)
             {
@@ -6473,7 +6496,7 @@ float2 PSMover(VSOutput input) : SV_Target0
             }
             else
             {
-                target.forwardTarget.reset();
+                target.forwardTarget.clear();
             }
             D3D12_CPU_DESCRIPTOR_HANDLE rtv = offset(
                 slot.rtvHeap->GetCPUDescriptorHandleForHeapStart(),
