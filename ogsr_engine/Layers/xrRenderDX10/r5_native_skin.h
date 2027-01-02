@@ -128,6 +128,7 @@
 #include "../../Include/level_skin.h"
 #include "../../Include/level_skin_shader.h"
 #include "r5_native_arena.h"
+#include "r5_native_draw_setup.h"
 #include "r5_native_pipeline.h"
 #include "r5_native_resident.h"
 #include "r5_native_model_bind.h"
@@ -576,13 +577,8 @@ public:
                 constantsUpload);
             if (FAILED(hr))
                 return hr;
-            level_skin::Palettes palettes{};
-            std::memcpy(palettes.current, draw.palette.data(),
-                boneCount * sizeof(level_skin::Bone));
-            std::memcpy(palettes.previous, draw.previousPalette.data(),
-                boneCount * sizeof(level_skin::Bone));
             UploadSlice paletteUpload{};
-            hr = arena->constantsShared(&palettes, sizeof palettes, paletteUpload);
+            hr = palettes(arena, draw, paletteUpload);
             if (FAILED(hr))
                 return hr;
             list->SetGraphicsRootConstantBufferView(0, constantsUpload.gpu);
@@ -784,6 +780,44 @@ private:
         return S_OK;
     }
 
+    static_assert(sizeof(level_skin::Palettes) == 2 * FrameArena::kPoseBlock,
+        "the history rows follow the current block at kPoseBlock");
+
+    // The b1 block of one draw: both palettes, validated to hold the same 1..128 bones.
+    static HRESULT palettes(FrameArena* arena, const level_skin::Draw& draw, UploadSlice& out)
+    {
+        const std::size_t size = draw.palette.size() * sizeof(level_skin::Bone);
+        if (fixOn(r5_fix_switches::Fix::pose_share))
+        {
+            const HRESULT hr = arena->pose(level_pose_share::skeleton(draw.object, draw.model),
+                draw.palette.data(), draw.previousPalette.data(), size, out);
+            if (hr != S_FALSE) // S_FALSE: too many poses to share this one
+                return hr;
+        }
+        level_skin::Palettes both{};
+        std::memcpy(both.current, draw.palette.data(), size);
+        std::memcpy(both.previous, draw.previousPalette.data(), size);
+        return arena->constantsShared(&both, sizeof both, out);
+    }
+
+    // Writes every skeleton's longest pose of the range first, so that its other submeshes bind it.
+    // A draw that the loop would reject is left to the loop.
+    static void primePoses(FrameArena* arena, const level_skin::Stream& stream, std::size_t first,
+        std::size_t end, level_pose_share::Primed<UploadSlice>& primed)
+    {
+        if (!fixOn(r5_fix_switches::Fix::pose_share))
+            return;
+        const auto bones = [](const level_skin::Draw& draw) -> std::size_t {
+            const std::size_t count = draw.palette.size();
+            return count <= kMaxBones && draw.previousPalette.size() == count ? count : 0;
+        };
+        primed.plan(stream.draws, first, end, bones, [&](std::size_t i, UploadSlice& written) {
+            const level_skin::Draw& draw = stream.draws[i];
+            return arena->pose(level_pose_share::skeleton(draw.object, draw.model), draw.palette.data(),
+                       draw.previousPalette.data(), draw.palette.size() * sizeof(level_skin::Bone), written) == S_OK;
+        });
+    }
+
     // Records a contiguous draw range and requires the existing receipt length to match its starting ordinal.
     HRESULT recordImpl(ID3D12Device* device, ID3D12GraphicsCommandList* list,
         FrameArena* arena, const float viewProjection[16],
@@ -874,6 +908,8 @@ private:
         // here. The cache still verifies every lookup with a full
         // payload byte compare, so a hash match can never alias a
         // different payload.
+        level_pose_share::Primed<UploadSlice> primed;
+        primePoses(arena, stream, first, end, primed);
         std::uint32_t cursor = first;
         for (; cursor < end && cursor < stream.draws.size(); ++cursor)
         {
@@ -901,7 +937,7 @@ private:
             }
             hr = drawOnce(device, list, arena, viewProjection, draw,
                 cursor, idHighBit, &issued, deferredView, models, binding,
-                hands);
+                hands, nullptr, nullptr, primed.of(cursor));
             if (FAILED(hr))
                 return hr;
         }
@@ -1084,7 +1120,8 @@ private:
         std::uint32_t idHighBit, std::vector<IssuedDraw>* issued,
         const float* deferredView, ModelCache* models,
         const level_model_surface::Binding* binding, bool hands,
-        const float* velocityPreviousVp = nullptr, const float* velocityJitterNdc = nullptr)
+        const float* velocityPreviousVp = nullptr, const float* velocityJitterNdc = nullptr,
+        const UploadSlice* ownPalettes = nullptr) // written ahead for this draw
     {
         static_assert((kMaxDraws & (kMaxDraws - 1)) == 0,
             "kMaxDraws must be a power of two");
@@ -1195,15 +1232,13 @@ private:
             hr = arena->constants(&constants, sizeof constants,
                 constantsUpload);
         }
-        level_skin::Palettes palettes{};
-        std::memcpy(palettes.current, draw.palette.data(),
-            boneCount * sizeof(level_skin::Bone));
-        std::memcpy(palettes.previous, draw.previousPalette.data(),
-            boneCount * sizeof(level_skin::Bone));
         if (FAILED(hr))
             return hr;
         UploadSlice paletteUpload{};
-        hr = arena->constantsShared(&palettes, sizeof palettes, paletteUpload);
+        if (ownPalettes != nullptr)
+            paletteUpload = *ownPalettes;
+        else
+            hr = palettes(arena, draw, paletteUpload);
         if (FAILED(hr))
             return hr;
 

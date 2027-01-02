@@ -50,14 +50,19 @@ public:
         return true;
     }
 
-    // Redirects each base id to the frame bound at this time.
-    void select(std::uint32_t timeMs) {
+    // Redirects each base id to the frame bound at this time. True when any id now maps elsewhere.
+    bool select(std::uint32_t timeMs) {
+        bool changed = false;
         for (const Animation& animation : list_) {
             std::uint32_t frame = 0;
             if (texture_meta::sequenceFrameIndex(timeMs, animation.msPerFrame,
-                    animation.frames.size(), animation.cycled, frame))
+                    animation.frames.size(), animation.cycled, frame) &&
+                map_[animation.base] != animation.frames[frame]) {
                 map_[animation.base] = animation.frames[frame];
+                changed = true;
+            }
         }
+        return changed;
     }
 
     // The current image for an id: the frame, or the id itself.

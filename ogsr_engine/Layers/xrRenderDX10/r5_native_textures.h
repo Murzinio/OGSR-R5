@@ -514,7 +514,15 @@ public:
     }
 
     // Advances the animation clock in milliseconds for sequence lookup.
-    void time(std::uint32_t timeMs) { animations_.select(timeMs); }
+    void time(std::uint32_t timeMs)
+    {
+        if (animations_.select(timeMs))
+            ++serial_;
+    }
+
+    // Changes whenever a lookup may answer differently: another table generation or another
+    // animation frame. Keepers of looked-up handles compare it and drop them.
+    std::uint64_t serial() const { return serial_; }
 
     // Reports whether the texture generation is live and sums its registered image bytes.
     bool active() const { return active_; }
@@ -580,6 +588,7 @@ public:
         srvHeap_.Reset();
         entries_.clear();
         animations_.clear();
+        ++serial_;
         srvStride_ = 0;
         uploaded_ = 0;
         sampler_ = {};
@@ -704,6 +713,7 @@ private:
     void* pendingReadbackCpu_ = nullptr;
     std::vector<Entry> entries_;
     level_texture::Animations animations_;
+    std::uint64_t serial_ = 1; // never reset: 0 marks a keeper's empty entry
     level_texture::Sampler sampler_{};
     UINT srvStride_ = 0;
     size_t uploaded_ = 0;
@@ -719,5 +729,6 @@ HRESULT textureLookup(UINT32 id, ID3D12Resource** borrowed,
     D3D12_GPU_DESCRIPTOR_HANDLE* gpu);
 HRESULT textureTables(ID3D12DescriptorHeap** srv,
     ID3D12DescriptorHeap** samplers);
+std::uint64_t textureSerial();
 
 } // namespace r5::native

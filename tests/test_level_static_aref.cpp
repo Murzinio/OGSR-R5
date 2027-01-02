@@ -119,7 +119,11 @@ TEST(LevelStaticAref, DeferredClipUsesShiftedBaseAlphaOnlyWithStaticFlag)
         "        float coverage = albedo.a;\n"
         "        [branch] if (staticArefFinalUv == 0.0f)\n"
         "            coverage = baseTexture.Sample(smp_base, input.texcoord).a;\n"
-        "        clip(coverage - alphaRef);";
+        "        // LEVEL_SURFACE_OPAQUE: the variant for draws whose kind is not 3. Without a discard in\n"
+        "        // the shader the GPU writes depth before it shades the pixel.\n"
+        "#ifndef LEVEL_SURFACE_OPAQUE\n"
+        "        clip(coverage - alphaRef);\n"
+        "#endif\n";
     CHECK(shader.find(cutout) != std::string_view::npos);
 }
 

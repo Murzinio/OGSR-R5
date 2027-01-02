@@ -272,28 +272,35 @@ VSOutput VSTree(VSTreeInput input)
 // uses the final UV (modes 3-5); the detail factor (4-5) and all four
 // terrain reds (6) use the scaled final UV. Gloss only, albedo untouched;
 // normals live in PSMain (modes 2 and 6 below), never here.
+// LEVEL_SURFACE_MODE_SAMPLES: t7..t10 are read only in the modes that use them. A mode is one
+// value for the whole draw; the attribute keeps the compiler from running every mode's samples.
+#ifdef LEVEL_SURFACE_MODE_SAMPLES
+#define MODE_BRANCH [branch]
+#else
+#define MODE_BRANCH
+#endif
 float SurfaceGloss(float2 texcoord)
 {
     if (glossMode == 1u)
         return 2.0f / 255.0f;
     if (glossMode == 2u)
         return floraGloss;
-    if (glossMode == 3u)
+    MODE_BRANCH if (glossMode == 3u)
         return glossTexture0.Sample(smp_base, texcoord).r;
     precise float2 detailUv = texcoord * glossScale;
-    if (glossMode == 4u)
+    MODE_BRANCH if (glossMode == 4u)
     {
         precise float red = glossTexture0.Sample(smp_base, texcoord).r;
         precise float alpha = glossTexture1.Sample(smp_base, detailUv).a;
         return red * alpha * 2.0f;
     }
-    if (glossMode == 5u)
+    MODE_BRANCH if (glossMode == 5u)
     {
         precise float red = glossTexture0.Sample(smp_base, texcoord).r;
         precise float redBump = glossTexture1.Sample(smp_base, detailUv).r;
         return red * redBump * 2.0f;
     }
-    if (glossMode == 6u)
+    MODE_BRANCH if (glossMode == 6u)
     {
         precise float4 reds = float4(
             glossTexture0.Sample(smp_base, detailUv).r,
@@ -430,7 +437,9 @@ float4 SurfaceAlbedo(float2 texcoord)
     }
     else if (kind == 3u)
     {
+#ifndef LEVEL_SURFACE_OPAQUE
         clip(base.a - alphaRef);
+#endif
     }
     return color;
 }
@@ -694,7 +703,11 @@ R"(
         float coverage = albedo.a;
         [branch] if (staticArefFinalUv == 0.0f)
             coverage = baseTexture.Sample(smp_base, input.texcoord).a;
+        // LEVEL_SURFACE_OPAQUE: the variant for draws whose kind is not 3. Without a discard in
+        // the shader the GPU writes depth before it shades the pixel.
+#ifndef LEVEL_SURFACE_OPAQUE
         clip(coverage - alphaRef);
+#endif
     }
     else if (glossMode == 7u)
     {
@@ -714,10 +727,27 @@ R"(
     // not use bind the base texture, so the extra fetches stay legal on
     // every mode.
     precise float2 scaledUv = finalUv * glossScale;
+#ifdef LEVEL_SURFACE_MODE_SAMPLES
+    // Only the modes that read them below. glossMode and glossScale are draw constants, so
+    // the implicit derivatives stay defined.
+    precise float4 baseBump = 0.0f;
+    precise float4 scaledDetail = 0.0f;
+    precise float4 detailImage = 0.0f;
+    precise float4 detailCorrection = 0.0f;
+    [branch] if (glossMode == 3u || glossMode == 4u || glossMode == 5u)
+        baseBump = glossTexture0.Sample(smp_base, finalUv);
+    [branch] if (glossMode == 4u || glossMode == 5u)
+        scaledDetail = glossTexture1.Sample(smp_base, scaledUv);
+    [branch] if (glossMode == 5u || (glossMode == 1u && glossScale > 0.0f))
+        detailImage = glossTexture2.Sample(smp_base, scaledUv);
+    [branch] if (glossMode == 5u)
+        detailCorrection = glossTexture3.Sample(smp_base, scaledUv);
+#else
     precise float4 baseBump = glossTexture0.Sample(smp_base, finalUv);
     precise float4 scaledDetail = glossTexture1.Sample(smp_base, scaledUv);
     precise float4 detailImage = glossTexture2.Sample(smp_base, scaledUv);
     precise float4 detailCorrection = glossTexture3.Sample(smp_base, scaledUv);
+#endif
     // Static detail albedo: mode 4 reads t8, mode 5 and Flat-detail mode 1
     // (glossScale carries the real detail scale there, 0 when plain) read
     // t9; rgb only, alpha and the kind-3 cutout above stay untouched.
@@ -754,7 +784,7 @@ R"(
             albedo.rgb = high.albedo;
     }
     precise float3 rawNormal = input.normal;
-    if (glossMode == 2u)
+    MODE_BRANCH if (glossMode == 2u)
     {
         // Foliage (t7 = foliageNormal, no gloss stage here): XY =
         // sample.ab*2-1, +0.02 both, *max(5*wetness,3). World-space;
@@ -765,7 +795,7 @@ R"(
         foliageXY *= max(5.0f * wetness, 3.0f);
         rawNormal = float3(foliageXY.x, 1.0f, foliageXY.y);
     }
-    else if (glossMode == 6u)
+    else MODE_BRANCH if (glossMode == 6u)
     {
         // Terrain dry normals: mask/sum weights, t7..t10 at gloss UV,
         // .abg-.5 blended, XY*.6; world = T*x+B*y+N*z. Zero mask or

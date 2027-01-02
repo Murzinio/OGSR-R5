@@ -5,6 +5,7 @@
 
 #include "../ogsr_engine/Layers/xrRenderDX10/r5_native_arena.h"
 
+#include <cstring>
 #include <dxgi1_4.h>
 
 #pragma comment(lib, "d3d12.lib")
@@ -57,4 +58,84 @@ TEST(NativeArena, OverflowGrowsInsteadOfFailing)
     }
     CHECK_EQ(last, E_OUTOFMEMORY);
 }
+
+// One block per pose and frame: shorter submeshes and the shadow draws bind the camera's block,
+// padded with zeros past the longest palette; the next frame writes it again.
+TEST(NativeArena, PoseBlocksAreShared)
+{
+    using Microsoft::WRL::ComPtr;
+    ComPtr<IDXGIFactory4> factory;
+    ComPtr<IDXGIAdapter> warp;
+    ComPtr<ID3D12Device> device;
+    CHECK(SUCCEEDED(CreateDXGIFactory1(IID_PPV_ARGS(&factory))));
+    CHECK(SUCCEEDED(factory->EnumWarpAdapter(IID_PPV_ARGS(&warp))));
+    CHECK(SUCCEEDED(D3D12CreateDevice(warp.Get(), D3D_FEATURE_LEVEL_11_0, IID_PPV_ARGS(&device))));
+    if (!device)
+        return;
+
+    r5::native::FrameArena arena;
+    CHECK(SUCCEEDED(arena.init(device.Get(), 64 * 1024, 4)));
+    CHECK(SUCCEEDED(arena.begin(0)));
+    unsigned char current[96];
+    unsigned char previous[96];
+    for (int i = 0; i < 96; ++i)
+    {
+        current[i] = static_cast<unsigned char>(i + 1);
+        previous[i] = static_cast<unsigned char>(200 - i);
+    }
+    constexpr std::size_t block = r5::native::FrameArena::kPoseBlock;
+    r5::native::UploadSlice camera{};
+    r5::native::UploadSlice shorter{};
+    r5::native::UploadSlice shadow{};
+    CHECK(SUCCEEDED(arena.pose(7, current, previous, 96, camera)));
+    CHECK(camera.size == 2 * block && (camera.gpu & 255u) == 0);
+    CHECK(std::memcmp(camera.cpu, current, 96) == 0 && camera.cpu[96] == 0);
+    CHECK(std::memcmp(camera.cpu + block, previous, 96) == 0 && camera.cpu[block + 96] == 0);
+    CHECK(SUCCEEDED(arena.pose(7, current, previous, 48, shorter)));
+    CHECK(SUCCEEDED(arena.pose(7, current, nullptr, 48, shadow)));
+    CHECK(shorter.gpu == camera.gpu && shadow.gpu == camera.gpu);
+    CHECK_EQ(arena.usedBytes(), 2 * block);
+    CHECK(arena.pose(7, current, nullptr, block + 48, shadow) == E_INVALIDARG);
+    CHECK(SUCCEEDED(arena.seal(1)));
+    CHECK(SUCCEEDED(arena.begin(1)));
+    CHECK(SUCCEEDED(arena.pose(7, current, nullptr, 96, shadow)));
+    CHECK(shadow.size == block);
+    CHECK_EQ(arena.usedBytes(), block);
+}
 #endif
+
+// A full pose index writes nothing and says so (S_FALSE), so that the draw writes its block as without
+// sharing; remembered poses are still bound.
+TEST(NativeArena, PoseIndexFullWritesNothing)
+{
+    using Microsoft::WRL::ComPtr;
+    ComPtr<IDXGIFactory4> factory;
+    ComPtr<IDXGIAdapter> warp;
+    ComPtr<ID3D12Device> device;
+    CHECK(SUCCEEDED(CreateDXGIFactory1(IID_PPV_ARGS(&factory))));
+    CHECK(SUCCEEDED(factory->EnumWarpAdapter(IID_PPV_ARGS(&warp))));
+    CHECK(SUCCEEDED(D3D12CreateDevice(warp.Get(), D3D_FEATURE_LEVEL_11_0, IID_PPV_ARGS(&device))));
+    if (!device)
+        return;
+
+    constexpr std::uint32_t entries =
+        static_cast<std::uint32_t>(level_pose_share::Index<r5::native::UploadSlice>::kMaxEntries);
+    r5::native::FrameArena arena;
+    CHECK(SUCCEEDED(arena.init(device.Get(), 1024 * 1024, 4))); // 16 pages hold the blocks
+    CHECK(SUCCEEDED(arena.begin(0)));
+    r5::native::UploadSlice slice{};
+    for (std::uint32_t i = 0; i < entries; ++i)
+        if (arena.pose(i, &i, nullptr, sizeof i, slice) != S_OK)
+        {
+            CHECK(false);
+            return;
+        }
+    const auto used = arena.usedBytes();
+    const std::uint32_t next = entries;
+    CHECK(arena.pose(next, &next, nullptr, sizeof next, slice) == S_FALSE);
+    CHECK_EQ(arena.usedBytes(), used);
+    const std::uint32_t first = 0;
+    CHECK(arena.pose(first, &first, nullptr, sizeof first, slice) == S_OK);
+    CHECK_EQ(arena.usedBytes(), used);
+}
+
