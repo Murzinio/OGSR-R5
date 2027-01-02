@@ -16,6 +16,15 @@ Per-frame times for the [performance plan](../R5_PERFORMANCE_PLAN.md): GPU time 
 
 With the switch off, the command lists are the same as without this code: the pass markers do nothing, no clock is read in a loop and nothing is counted.
 
+## Fix switches
+
+Each performance fix of [the plan](../R5_PERFORMANCE_PLAN.md) has an off switch, so that one start can measure it off and on. Both need `-r5_diag`:
+
+- `-r5_fix_off name1,name2` at start (`all` for every fix);
+- the console command `r5_fix_off name1,name2` at any time (`none` turns all fixes on again; without an argument it says which are off).
+
+The names are in [r5_fix_switches.h](../../ogsr_engine/Include/r5_fix_switches.h). A change counts from the next frame. The CSV column `fix_off` is the mask of the fixes that were off in that row: bit 0 is the first name of the list.
+
 ## File
 
 `r5_frames_<date>_<time>_<process id>_<n>.csv` in the logs folder, written when a level is unloaded and at quit. An existing file is never overwritten. The log says where it went:
@@ -38,6 +47,7 @@ All times are in milliseconds. A frame has a `main` row, and a `pip` row when a 
 | `view` | `main` or `pip` |
 | `present_ms` | `QueryPerformanceCounter` time at which the frame's `Present` returned, in ms. A script can read the same clock, so its markers match the rows; frame times are the differences between rows |
 | `time_global_ms` | Engine clock of the frame (`Device.dwTimeGlobal`) |
+| `fix_off` | Performance fixes that were off for the view, as a bit mask (see Fix switches); 0 when all are on |
 | `gpu_state` | `ok`; `none` (no GPU values: R4, a skipped frame, or the last frames of a removed device); `overflow` (more timestamps than a slot holds: only `gpu_frame_ms`); `bad` (timestamps out of order) |
 | `gpu_frame_ms` | From the first timestamp of the frame's first command list to the last timestamp of its second |
 | `gpu_<pass>_ms` | GPU time of one pass of this view, see below |

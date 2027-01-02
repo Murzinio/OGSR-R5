@@ -2938,6 +2938,7 @@ inline void commit(
     view.pip = pip;
     view.frame = frame;
     view.play = play;
+    view.fixOff = r5_fix_switches::current();
     view.width = width;
     view.height = height;
     std::memcpy(view.viewProjection, viewProjection, sizeof(view.viewProjection));

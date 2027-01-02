@@ -37,6 +37,7 @@ namespace r5_csv
 
 // Counts per view.
 #define R5_CSV_COUNTS(X) \
+    X(fix_off) \
     X(draws) \
     X(lamps) \
     X(shadowed_lamps) \
