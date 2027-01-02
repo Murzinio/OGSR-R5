@@ -1,5 +1,5 @@
 // Implements the opt-in timings and present accounting declared in Include/r5_timing.h.
-#include "stdafx.h"
+#include "stdafx.h" // empty in the unit tests, which compile this file (tests/test_r5_timing_frames.cpp)
 
 #include "../Include/r5_timing.h"
 #include "../Include/r5_diag_gate.h"
@@ -39,6 +39,7 @@ std::atomic<unsigned> currentFrame{0};
 std::atomic<unsigned> mainThread{0};
 std::atomic<int> playState{0};
 [[maybe_unused]] std::atomic<bool> cpuZones{false};
+std::atomic<int> csvSwitch{-1}; // -r5_gpu_timers: -1 not read yet
 std::atomic<unsigned> shaderHits{0};
 std::atomic<unsigned> shaderMisses{0};
 std::atomic<unsigned> shaderMissesInPlay{0};
@@ -182,9 +183,16 @@ double elapsedMs(long long start) noexcept { return msSince(start, now()); }
 
 bool csvOn() noexcept
 {
-    static const bool on = r5_diag_gate::has(r5_diag_gate::kGpuTimers);
-    return on;
+    int on = csvSwitch.load(std::memory_order_relaxed);
+    if (on < 0)
+    {
+        on = r5_diag_gate::has(r5_diag_gate::kGpuTimers) ? 1 : 0;
+        csvSwitch.store(on, std::memory_order_relaxed);
+    }
+    return on != 0;
 }
+
+void csvReread() noexcept { csvSwitch.store(-1, std::memory_order_relaxed); }
 
 void csvCount(unsigned view, r5_csv::Count item, unsigned long long value) noexcept
 {

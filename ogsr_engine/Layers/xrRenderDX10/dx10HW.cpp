@@ -3,6 +3,7 @@
 
 #include "stdafx.h"
 #include "../../Include/r5_diag_gate.h"
+#include "../../Include/r5_main_gate.h"
 #include "../../Include/vk_game_api.h"
 
 #include "../xrRender/HW.h"
@@ -1274,13 +1275,16 @@ void CHW::PresentSwapChain(u32 syncInterval, u32 flags)
         const r5::FrameResult presented = level_ui_bridge::present(chain, syncInterval, flags);
         const HRESULT result = presented.hr;
         // The frame CSV keeps only a presented frame, stamped here before any logging or callback.
-        // A refused hand-over carries no values of its own.
-        if (SUCCEEDED(result))
+        // With a render thread the values are the handed-over frame's own; a refused hand-over carries
+        // none. Without one they are the device's, as ever.
+        const bool threaded = r5_render::threadExists();
+        if (threaded && SUCCEEDED(result))
         {
             timedPresent.handed = TimedPresent::Frame{presented.frame, presented.levelReady, presented.precache};
         }
-        r5_timing::csvPresent(presented.frame, SUCCEEDED(result) && presented.levelReady, presented.timeGlobal,
-            presented.presentTicks);
+        const bool level = threaded ? presented.levelReady : g_pGameLevel && g_pGameLevel->bReady;
+        r5_timing::csvPresent(presented.frame, SUCCEEDED(result) && level,
+            threaded ? presented.timeGlobal : Device.dwTimeGlobal, presented.presentTicks);
         chain->Release();
         if (FAILED(result))
         {

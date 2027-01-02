@@ -18,6 +18,7 @@
 #include <optional>
 #include <string_view>
 #include "../Include/r5_audit.h"
+#include "../Include/r5_main_gate.h"
 #include "../Include/cpu_startup.h"
 #include "../Include/shader_stage.h"
 #include "../xrCDB/xrCDB.h"
@@ -1093,6 +1094,7 @@ void CApplication::LoadDraw() const
     if (g_appLoaded || (vk_game::selected && (vk_game::failed || vk_game::closing || !loadingScreen)))
         return;
     Device.dwFrame += 1;
+    const r5_render::DrawingScope timed(Device.dwFrame);
 
     if (!Device.Begin())
         return;

@@ -110,6 +110,8 @@ double elapsedMs(long long start) noexcept;
 
 // -r5_gpu_timers (with -r5_diag): the frame CSV. Off, the calls below do nothing.
 bool csvOn() noexcept;
+// Unit tests only: csvOn() reads the switch again.
+void csvReread() noexcept;
 // Adds to a count or a CPU part of the calling thread's frame (FrameScope, else the running one).
 // view: 0 main, 1 scope.
 void csvCount(unsigned view, r5_csv::Count item, unsigned long long value) noexcept;

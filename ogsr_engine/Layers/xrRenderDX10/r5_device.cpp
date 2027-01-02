@@ -2283,8 +2283,11 @@ FrameResult present(IDXGISwapChain3* swapchain, FramePacket&& handedOver)
         result.levelReady = packet.levelReady;
         result.precache = packet.precache;
         {
-            // The timers of everything below name the packet's frame.
-            const r5_timing::FrameScope timed(packet.frame);
+            // On the render thread the timers of everything below name the packet's frame. Without a
+            // thread they stay with the running frame.
+            std::optional<r5_timing::FrameScope> timed;
+            if (g.renderThread.current())
+                timed.emplace(packet.frame);
             // Whatever reads a fix switch below answers for the frame being presented.
             const r5_fix_switches::ViewScope fixes(packet.fixOff);
             // The recorder takes the packet over before anything can fail: it is never dropped.

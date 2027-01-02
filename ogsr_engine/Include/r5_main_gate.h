@@ -14,13 +14,32 @@
 #endif
 #include <windows.h>
 
+#include "r5_timing.h"
+
 #include <deque>
+#include <optional>
 
 namespace r5_render
 {
 // Waits until the render thread has no job. Null without a render thread. Window thread only.
 inline void (*mainJoin)() = nullptr;
 inline bool threadExists() noexcept { return mainJoin != nullptr; }
+
+// A loading drawing advances the device frame without telling the timers. With a render thread the whole
+// drawing, its present and the waits after it included, belongs to the frame it presents. Without one
+// the timers stay as they were.
+class DrawingScope
+{
+public:
+    explicit DrawingScope(unsigned deviceFrame) noexcept
+    {
+        if (threadExists())
+            frame_.emplace(deviceFrame);
+    }
+
+private:
+    std::optional<r5_timing::FrameScope> frame_;
+};
 
 // Window thread only.
 class DeferredActivations
