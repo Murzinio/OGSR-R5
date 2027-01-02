@@ -16,6 +16,15 @@ TEST(FixSwitches, NamesMatchTheList)
     CHECK_EQ(r5_fix_switches::kNames[static_cast<unsigned>(Fix::volume_filter)], "volume_filter");
 }
 
+TEST(FixSwitches, RoundOnePackageKeepsRenderThreadMode)
+{
+    using r5_fix_switches::bit;
+    Mask mask = 0;
+    CHECK(r5_fix_switches::parse("volume_filter,manowar_direct,static_early,sun_static_early", mask));
+    CHECK_EQ(mask, bit(Fix::volume_filter) | bit(Fix::manowar_direct) | bit(Fix::static_early) | bit(Fix::sun_static_early));
+    CHECK_EQ(mask & bit(Fix::render_thread), 0u);
+}
+
 TEST(FixSwitches, ListsAreReadWholeOrNotAtAll)
 {
     using r5_fix_switches::bit;

@@ -17,7 +17,7 @@
 // unarmed mode, byte, draw order or validator changes.
 //
 // DX12: per armed view (main and PiP), CRender::Render calls beginLightView() right
-// after r_main.wait_dynamic() and before the static graph. Vulkan: the collector
+// after r_main.wait_dynamic() and before the dynamic harvest. Vulkan: the collector
 // calls it after the sector update and before r_main.calculate_dynamic() (its
 // matched R4 control: after wait_dynamic). When it returns true the CRender member
 // site runs the REAL ExportLights() exactly once for that view, synchronously
@@ -478,7 +478,7 @@ inline void updateSun(CRender& renderer, bool liveStatic, bool opaqueControl)
 }
 
 // Opens one view at its render site (DX12: after r_main.wait_dynamic(), before the
-// static graph; Vulkan: before r_main.calculate_dynamic()).
+// dynamic harvest; Vulkan: before r_main.calculate_dynamic()).
 // Returns true only when the caller - a CRender member, since
 // ExportLights is protected - must run the real ExportLights() now. The
 // reference replay must be active at render time, exactly like the hands
