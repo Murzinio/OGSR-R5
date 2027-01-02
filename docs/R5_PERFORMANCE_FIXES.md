@@ -137,12 +137,38 @@ The PC was slower than in the round 3 check, R4 too, so only the percentages can
 | One walk over the objects per point light instead of six (34) | Estimated from counts in the game: about 0.15 ms of the fight. Every face still needs its own visibility test, so little of the walk can be shared. Not built |
 | Build each static shadow record once per frame (`leaf_once`, branch `n9-lamp-walk`) | Lists proven equal (22.7 million records compared), but only 0.12 ms standing and 0.17 ± 0.10 ms in the fight, and no provable change of the frame time. Too little for about 580 lines |
 
+## Render thread: merged on 2 January 2027, off by default
+
+Written by Claude Sonnet 5.6, reviewed three times by GPT-6.3 Astra, merged as `ea99c2fbb`. Measured at Default, 2560x1440, by switching the thread inside one start of the Release build of `fea33af45` (30 pairs of blocks per case). The later commits repair rare failures and aren't measured again yet.
+
+| Fix (switch) | What was wrong | What changed | Saved standing | Saved in the moving fight | R4 | Vulkan |
+|---|---|---|---|---|---|---|
+| **Render thread** (`-r5_diag -r5_render_thread=on`, default `off`; `sync` waits at once) | Recording, submitting and `Present` ran on the main thread | A second thread does them for one frame while the main thread prepares the next. Two frames in flight, as before | 0.07 ± 0.06 (the GPU is the limit) | **2.68 ± 0.82** (18.5 to 15.9 ms), control 0.71 ± 0.74, so about 2 to 3 | no: the D3D11 driver decides this | can copy `Include/r5_render_thread.h`, later |
+
+- **Input delay**, from reading the input to the return of `Present`: +0.43 ± 0.26 ms in the fight, +0.16 ± 0.08 ms standing. The way from there to the screen is not measured.
+- **Checks on the final code:** 2,283 unit tests without a failure; debug layer with `off`, `sync` and `on` without an error or warning; pictures with and without the thread within the control (on `fea33af45`).
+- **Not tested:** full screen, Alt-Tab, minimising, a level change, closing the game while it loads. Walking and Extreme are not measured.
+- **Known limits of `on`:** replay timing rows are written at the hand-over, so they don't prove a frame that fails later; while the ReShade add-on is registered the frames don't overlap.
+- Found on the way, for every renderer: scrolling up or repeating a line after the console's `clear` read or removed entries of an empty log ([row](DIFFERENCES_FROM_OGSR.md)).
+
+## Against the initial R4
+
+The goal counts from R4 before the first N9 fix (`7a614f5c4`). Claude Sonnet 5.6 ran it again on 2 January 2027 next to R4 of round 4 (`4fe9a2213`): three pairs at Default, one at Extreme. Our shared changes didn't make R4 slower. The new R4 is about 5 % faster standing and walking and 4 % in the fight at Default, and 3, 3 and 0 % at Extreme. Which change did it is not known. The lower R4 numbers of the round 4 check came from the PC.
+
+DX12 of round 4 against the initial R4, average fps, **calculated** from both comparisons, about ± 5 points:
+
+| | Standing | Walking | Fight |
+|---|---|---|---|
+| Default | 92 % | 96 % | 57 % |
+| Extreme | 85 % | 83 % | 60 % |
+
+p95 and the slowest 1 % count for the goal too and are not in this table. The goal is decided by measured runs at the end of N9.
+
 ## In work
 
 | Task | What it is for | State |
 |---|---|---|
-| Render thread, branch `n9-render-thread` | Approved by the owner on 2 January 2027, off by default until it is proven. Step 1 (drawing on a second thread, waited for) works; its review found a possible hang when the window loses focus during a resolution change | Being fixed, step 2 (the overlap) follows |
-| Independent study of what is left, branch `n9-neon-counters` (counters only) | Asked for by the owner, by Gemini Neon | Started |
+| Optimization team, round 1 | Experiments that show the most each big change can bring, and some small savings | Being finished; the small ones are merged together |
 
 ## Planned, not started
 

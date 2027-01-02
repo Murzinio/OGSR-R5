@@ -1,9 +1,9 @@
 {
   "byline": "Written by Claude Opus 5.6 (claude-opus-5-6), Tech Lead",
-  "updated": "2027-01-02 13:10",
+  "updated": "2027-01-02 17:16",
   "title": "R5 DX12 N9: performance",
   "plan": "https://github.com/Murzinio/OGSR-R5/blob/main/docs/R5_PERFORMANCE_PLAN.md",
-  "now": "Round 4 is on main. Standing and walking reach 81 to 92 % of R4, the fight 55 to 60 %. The render thread is being finished, and a team of three AI developers collects ideas for the next rounds.",
+  "now": "Measured against the R4 from before our work, DX12 is at about 92 to 96 % standing and walking at Default and 83 to 85 % at Extreme. The fight is at 57 to 60 % and is the main task. The render thread is on main, still off. The team of three AI developers finishes its first round.",
   "owner": "",
   "goal": "R5 DX12 within 10 % of R4 on Cordon, with the same picture, and without the 35 to 45 ms stutter.",
   "results": {
@@ -443,19 +443,20 @@
         },
         {
           "name": "Render thread, step 1: drawing on a second thread, still waiting for it",
-          "state": "running",
+          "state": "done",
           "who": "Claude Sonnet 5.6 high",
-          "note": "Works. The review found a possible hang when the window loses focus, being fixed."
+          "note": "On main, off by default."
         },
         {
           "name": "Render thread, step 2: prepare the next frame while the last one is drawn",
-          "state": "running",
-          "who": "Claude Sonnet 5.6 high"
+          "state": "done",
+          "who": "Claude Sonnet 5.6 high",
+          "note": "Saves about 2 to 3 ms per frame in the fight at Default, nothing standing. Input delay +0.4 and +0.2 ms. Off until the owner has tried it."
         },
         {
           "name": "Render thread, step 3: three frames in flight as a setting, input delay measured",
           "state": "waiting",
-          "who": "Claude Sonnet 5.6 high",
+          "who": "Optimization team",
           "note": "The owner decides how much delay is acceptable."
         },
         {
@@ -620,6 +621,18 @@
     {
       "date": "2027-01-02",
       "text": "Owner: three developers, Astra, Opus and Neon, optimize the whole renderer as a team. Major rewrites are allowed where they are worth it."
+    },
+    {
+      "date": "2027-01-02",
+      "text": "Owner: big changes first, also in the game code, in repeated rounds with a pause after the first. The goal counts from the R4 before our work."
+    },
+    {
+      "date": "2027-01-02",
+      "text": "The first R4 measured again: our work made R4 about 4 % faster, not slower. Against it DX12 is at 92, 96 and 57 % at Default and 85, 83 and 60 % at Extreme (standing, walking, fight; calculated)."
+    },
+    {
+      "date": "2027-01-02",
+      "text": "Render thread merged, off by default: 2 to 3 ms less per frame in the fight."
     }
   ]
 }
