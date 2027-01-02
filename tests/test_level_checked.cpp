@@ -52,6 +52,20 @@ TEST(LevelChecked, TheFullCheckSwitchBringsEveryCheckBack)
     CHECK(!level_checked::recheck());
 }
 
+// The off switch list_checks, taken once per frame, brings the checks back without a restart.
+TEST(LevelChecked, TheRuntimeSwitchIsTakenPerFrame)
+{
+    namespace fix = r5_fix_switches;
+    fix::request(fix::bit(fix::Fix::list_checks));
+    CHECK(level_checked::once()); // not before the next frame
+    fix::takeFrame();
+    CHECK(!level_checked::once());
+    CHECK(level_checked::recheck());
+    fix::request(0);
+    fix::takeFrame();
+    CHECK(level_checked::once());
+}
+
 // Vulkan keeps its checks.
 VK_TEST(LevelChecked, VulkanChecksEveryTime)
 {

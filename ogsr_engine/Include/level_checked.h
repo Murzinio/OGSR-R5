@@ -11,8 +11,8 @@
 //    world*view-projection products from it) are still finite.
 // R5 DX12 does not repeat the check of such a list when the view is queued, and does not check the queued
 // views again while recording them, unless a catalog changed in between. A list without its bit is
-// checked when it is queued. The list_checks off switch brings every check back. R5 Vulkan keeps all
-// its checks.
+// checked when it is queued. The off switch list_checks (r5_fix_switches.h, also while the game runs)
+// brings every check back, as does -level_live_full_list_check. R5 Vulkan keeps all its checks.
 
 #include <atomic>
 #include <cmath>
@@ -22,6 +22,7 @@
 #include <utility>
 #include <vector>
 
+#include "r5_fix_switches.h"
 #include "level_catalog.h"
 #include "level_emissive.h"
 #include "level_foliage.h"
@@ -44,9 +45,11 @@ enum class List : std::uint32_t {
 
 // Test switch set at start: repeat every check.
 inline std::atomic<bool> forceFull{false};
-// The list_checks off switch. One function, so that a common list of switches can take its place. It is
-// read when a view is handed over, and the answer travels with the view.
-inline bool listChecksOff() noexcept { return forceFull.load(std::memory_order_relaxed); }
+// The list_checks off switch: this frame's on the main thread. It is read when a view is handed over,
+// and the answer travels with the view.
+inline bool listChecksOff() noexcept {
+    return forceFull.load(std::memory_order_relaxed) || r5_fix_switches::off(r5_fix_switches::Fix::list_checks);
+}
 
 // True when a list that passed its check need not be checked again.
 inline bool once() noexcept { return !listChecksOff() && !level_rules::vulkan(); }
