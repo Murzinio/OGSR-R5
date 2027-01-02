@@ -354,8 +354,7 @@ void CHW::CreateDevice(HWND m_hWnd)
         }
         // N9 T1: a render thread for everything below present(), off unless a diagnostic run asks.
         r5_render::Mode renderThread = r5_render::Mode::off;
-        const std::string asked = r5_diag_gate::after(r5_render::kSwitch);
-        if (!asked.empty() && !r5_render::parseMode(asked, renderThread))
+        if (!r5_render::modeFrom(r5_diag_gate::process(), renderThread))
             FATAL("R5: -r5_render_thread= takes off, sync or on");
         if (renderThread == r5_render::Mode::on)
             FATAL("R5: -r5_render_thread=on (overlapping frames) is not available yet; use sync or off");
@@ -1268,11 +1267,11 @@ void CHW::PresentSwapChain(u32 syncInterval, u32 flags)
 
     if (usingR5())
     {
-        IDXGISwapChain3* chain = nullptr;
+        Microsoft::WRL::ComPtr<IDXGISwapChain3> chain;
         R_CHK(m_pSwapChain->QueryInterface(IID_PPV_ARGS(&chain)));
         // Counted where the frame leaves the main thread, not where Present returns (N9 T0).
         FrameHandedOver();
-        const r5::FrameResult presented = level_ui_bridge::present(chain, syncInterval, flags);
+        const r5::FrameResult presented = level_ui_bridge::present(chain.Get(), syncInterval, flags);
         const HRESULT result = presented.hr;
         // The frame CSV keeps only a presented frame, stamped here before any logging or callback.
         // With a render thread the values are the handed-over frame's own; a refused hand-over carries
@@ -1285,7 +1284,7 @@ void CHW::PresentSwapChain(u32 syncInterval, u32 flags)
         const bool level = threaded ? presented.levelReady : g_pGameLevel && g_pGameLevel->bReady;
         r5_timing::csvPresent(presented.frame, SUCCEEDED(result) && level,
             threaded ? presented.timeGlobal : Device.dwTimeGlobal, presented.presentTicks);
-        chain->Release();
+        chain.Reset();
         if (FAILED(result))
         {
             Msg("! r5 present failed: hr=0x%08x step=[%s] native_record=[%s]", static_cast<u32>(result),

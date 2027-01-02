@@ -101,6 +101,85 @@ TEST(R5RenderThread, TheSwitchHasThreeValues)
     CHECK(mode == Mode::off);
 }
 
+// The switch as the diagnostic gate shows it: absent is off, an empty or unknown value is an error.
+TEST(R5RenderThread, TheSwitchIsReadFromTheGatedCommandLine)
+{
+    const auto from = [](const wchar_t* line, Mode& mode) {
+        return r5_render::modeFrom(r5_diag_gate::parse(line), mode);
+    };
+    Mode mode = Mode::on;
+    CHECK(from(L"x.exe -r5_diag", mode));
+    CHECK(mode == Mode::off);
+    CHECK(from(L"x.exe -r5_diag -r5_render_thread=sync", mode));
+    CHECK(mode == Mode::sync);
+    CHECK(!from(L"x.exe -r5_diag -r5_render_thread=", mode));
+    CHECK(!from(L"x.exe -r5_diag -r5_render_thread=yes", mode));
+    CHECK(from(L"x.exe -r5_render_thread=sync", mode)); // without -r5_diag the switch is not seen
+    CHECK(mode == Mode::off);
+}
+
+TEST(R5RenderThread, AThreadThatCannotStartLeavesNone)
+{
+    Thread thread;
+    CHECK(!thread.start([] { throw std::runtime_error("no name"); }));
+    CHECK(!thread.started());
+    bool ran = false;
+    CHECK(thread.run([&] { ran = true; })); // on the caller
+    CHECK(ran);
+    CHECK(thread.start());
+    thread.stop();
+}
+
+// stop() from a handler waits for nothing: the wait that runs the handler ends the thread after it.
+TEST(R5RenderThread, AStopInsideAHandlerEndsTheThreadAfterTheJoin)
+{
+    const Window window;
+    // The job's own message, with the job waiting for the handler.
+    {
+        Thread thread;
+        CHECK(thread.start());
+        bool stillThere = false, answered = false, done = false;
+        onMessage = [&](UINT) {
+            thread.stop();
+            stillThere = thread.started();
+        };
+        CHECK(thread.run([&] {
+            const Thread::Dxgi sending(thread);
+            answered = window.send();
+            done = true;
+        }));
+        CHECK(answered);
+        CHECK(stillThere);
+        CHECK(done);
+        CHECK(!thread.started());
+    }
+    // Another thread's message while the job runs on its own.
+    {
+        Thread thread;
+        CHECK(thread.start());
+        Event running, handled;
+        bool done = false;
+        onMessage = [&](UINT) {
+            thread.stop();
+            handled.set();
+        };
+        bool answered = false;
+        std::thread other([&] {
+            running.wait();
+            answered = window.send();
+        });
+        CHECK(thread.run([&] {
+            running.set();
+            handled.wait();
+            done = true;
+        }));
+        other.join();
+        CHECK(answered);
+        CHECK(done);
+        CHECK(!thread.started());
+    }
+}
+
 TEST(R5RenderThread, WithoutAThreadAJobRunsOnTheCaller)
 {
     Thread thread;
@@ -425,6 +504,12 @@ TEST(R5RenderThread, FloatSettingsFollowTheCaller)
     Thread thread;
     CHECK(thread.start());
     const unsigned before = _mm_getcsr();
+    // Rounding mode too, not only the two flush bits.
+    _mm_setcsr((before & ~0x6000u) | 0x2000u);
+    unsigned rounding = 0;
+    thread.run([&] { rounding = _mm_getcsr(); });
+    CHECK_EQ(rounding & 0x6000u, 0x2000u);
+    _mm_setcsr(before);
     unsigned seen = 0;
     _mm_setcsr(before | 0x8040); // flush to zero and denormals are zero
     thread.run([&] { seen = _mm_getcsr(); });

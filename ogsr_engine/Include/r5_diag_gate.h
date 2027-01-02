@@ -304,6 +304,16 @@ inline std::string value(const Parsed& parsed, std::string_view name)
     return {};
 }
 
+// True when a "-name=" switch is there, with a value or without one.
+inline bool hasPrefix(const Parsed& parsed, std::string_view prefix)
+{
+    const std::wstring wanted = widen(prefix);
+    for (std::size_t i = 1; i < parsed.argv.size(); ++i)
+        if (parsed.argv[i].starts_with(wanted))
+            return true;
+    return false;
+}
+
 // The rest of a "-name=" switch.
 inline std::string after(const Parsed& parsed, std::string_view prefix)
 {

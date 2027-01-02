@@ -27,6 +27,8 @@
 #include <process.h>
 #include <xmmintrin.h>
 
+#include "r5_diag_gate.h"
+
 #include <atomic>
 #include <cstdint>
 #include <exception>
@@ -64,6 +66,14 @@ inline bool parseMode(std::string_view value, Mode& mode) noexcept
     return true;
 }
 
+// The mode the command line asks for, off when it doesn't name the switch. False: the switch is there
+// with a value that names no mode, or with none.
+inline bool modeFrom(const r5_diag_gate::Parsed& parsed, Mode& mode)
+{
+    mode = Mode::off;
+    return !r5_diag_gate::hasPrefix(parsed, kSwitch) || parseMode(r5_diag_gate::after(parsed, kSwitch), mode);
+}
+
 class Thread
 {
     struct State;
@@ -78,7 +88,8 @@ public:
     // goes with the process.
     ~Thread() = default;
 
-    // `onStart` runs first on the new thread (name, handlers). False: there is no thread.
+    // `onStart` runs first on the new thread (name, handlers). False: there is no thread, also when the
+    // thread could not be resumed, could not enter COM, or `onStart` threw.
     bool start(std::function<void()> onStart = {})
     {
         if (state_)
@@ -94,12 +105,22 @@ public:
         const auto thread = reinterpret_cast<HANDLE>(_beginthreadex(nullptr, 0, &entry, held.get(), CREATE_SUSPENDED, &id));
         if (!thread)
             return false;
-        held.release(); // the thread's own
+        const auto* const copy = held.release(); // the thread's own, once it runs
         state->thread = thread;
         state->id = id;
         SetThreadPriority(thread, GetThreadPriority(GetCurrentThread()));
-        ResumeThread(thread);
-        WaitForSingleObject(state->idle, INFINITE); // set up
+        if (ResumeThread(thread) == static_cast<DWORD>(-1))
+        {
+            TerminateThread(thread, 1); // it never ran
+            delete copy;
+            return false;
+        }
+        const HANDLE either[] = {state->idle, thread}; // set up, or gone
+        if (WaitForMultipleObjects(2, either, FALSE, INFINITE) != WAIT_OBJECT_0 || state->failed)
+        {
+            WaitForSingleObject(thread, INFINITE);
+            return false;
+        }
         state_ = std::move(state);
         return true;
     }
@@ -137,7 +158,13 @@ public:
     // at once. False only for a call from a message handler while the job is inside DXGI: DXGI may be
     // waiting for that very handler, so the job can't be waited for and still runs. The caller must then
     // leave the device alone.
-    bool wait() noexcept { return waitFor(true); }
+    bool wait() noexcept
+    {
+        const bool joined = waitFor(true);
+        if (joined)
+            endIfAsked();
+        return joined;
+    }
 
     // One job on the render thread, waited for. What it throws is thrown here. Without a thread, or on
     // the render thread itself, it runs on the caller. False, and the job does not run: an earlier job
@@ -173,16 +200,23 @@ public:
         waitFor(false);
         timed.state.waited += ticks() - from;
         ++timed.state.runs;
+        endIfAsked();
         if (failure)
             std::rethrow_exception(failure);
         return true;
     }
 
-    // Waits for the running job and ends the thread.
+    // Waits for the running job and ends the thread. From a message handler it only asks: the wait that
+    // runs the handler, or the next run() or wait() outside one, ends the thread.
     void stop() noexcept
     {
         if (!state_ || current())
             return;
+        if (inHandler())
+        {
+            state_->stopAsked = true;
+            return;
+        }
         waitFor(false);
         state_->quit.store(true);
         SetEvent(state_->work);
@@ -220,7 +254,8 @@ private:
         void* argument = nullptr;
         std::exception_ptr* failure = nullptr;
         unsigned mxcsr = 0;
-        std::atomic<bool> quit{false}, inDxgi{false};
+        std::atomic<bool> quit{false}, inDxgi{false}, failed{false};
+        bool stopAsked = false; // the window thread's
         std::atomic<std::uint64_t> jobs{0};
         std::atomic<long long> worked{0};  // ticks inside run()'s jobs
         long long waited = 0, runs = 0;    // the caller's side of run()
@@ -258,6 +293,12 @@ private:
         return handling() > 0 || (InSendMessageEx(nullptr) & (ISMEX_REPLIED | ISMEX_SEND)) == ISMEX_SEND;
     }
 
+    void endIfAsked() noexcept
+    {
+        if (state_ && state_->stopAsked && !inHandler())
+            stop();
+    }
+
     // mayLeave: a wait inside a message handler may return while the job is in DXGI.
     bool waitFor(bool mayLeave) noexcept
     {
@@ -274,11 +315,10 @@ private:
                 1, &s->idle, nested ? 1 : INFINITE, QS_SENDMESSAGE, MWMO_INPUTAVAILABLE);
             if (woke == WAIT_OBJECT_0)
                 return true;
+            // The join is broken: going on would free what the job still uses, and waiting without
+            // messages could stop both threads.
             if (woke == WAIT_FAILED)
-            {
-                WaitForSingleObject(s->idle, INFINITE);
-                return true;
-            }
+                std::terminate();
             MSG message;
             ++handling();
             PeekMessageW(&message, nullptr, 0, 0, PM_NOREMOVE | PM_QS_SENDMESSAGE); // dispatches sent ones
@@ -292,10 +332,21 @@ private:
         State& s = **held;
         // As the main thread does at engine start (xrCore.cpp).
         const HRESULT com = CoInitializeEx(nullptr, COINIT_MULTITHREADED);
-        if (s.onStart)
-            s.onStart();
+        bool ready = SUCCEEDED(com);
+        if (ready && s.onStart)
+        {
+            try
+            {
+                s.onStart();
+            }
+            catch (...)
+            {
+                ready = false;
+            }
+        }
+        s.failed = !ready;
         SetEvent(s.idle);
-        for (;;)
+        while (ready)
         {
             WaitForSingleObject(s.work, INFINITE);
             if (s.quit.load())
