@@ -103,6 +103,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <cstring>
 #include <string>
 #include <utility>
@@ -173,6 +174,21 @@ public:
     // on every
     // record(), mapped write-only with an explicit empty read range and
     // never mapped for reading.
+    // Check mode only (-r5_lamp_mask_check): what PSAccum counts for one view and frame slot, read
+    // when the slot records again, so the GPU has finished with it.
+    struct LampCheck
+    {
+        Microsoft::WRL::ComPtr<ID3D12Resource> counts, zero, read; // kCheckBytes each
+        std::vector<level_lighting::Light> rows; // batch 0's rows of the counted view
+        level_lighting::Light control{};         // the lamp that lit the most pixels of it
+        bool hasControl = false;
+        bool pending = false; // counts are on their way to `read`
+        bool pip = false;
+        int cleared = -1; // the row cleared in the counted view's masks
+        std::uint32_t batches = 0;
+        unsigned csvFrame = 0;
+    };
+
     struct Upload
     {
         // Starts with no mapped upload memory. The upload owner is unique per frame slot.
@@ -191,6 +207,7 @@ public:
                 maskBuilder_ = std::move(other.maskBuilder_);
                 maskWords_ = std::move(other.maskWords_);
                 std::memcpy(maskOffset_, other.maskOffset_, sizeof(maskOffset_));
+                check_ = std::move(other.check_);
                 device_ = other.device_;
                 other.device_ = nullptr;
             }
@@ -208,6 +225,7 @@ public:
         level_lamp_mask::Builder maskBuilder_;
         std::vector<std::uint32_t> maskWords_;
         UINT64 maskOffset_[level_local::kBatchSlots]{};
+        std::unique_ptr<LampCheck> check_; // made only in check mode
         ID3D12Device* device_ = nullptr; // creating device; non-owned
     };
 
@@ -286,7 +304,8 @@ public:
         ID3D12Resource* localDepth = nullptr,
         bool pointRaw = false, bool heightFog = false,
         bool skyBlend = false, const LocalBatchDraw* batchDraw = nullptr,
-        bool zeroLamps = false /* the view's, taken at collection */) noexcept
+        bool zeroLamps = false /* the view's, taken at collection */,
+        bool pip = false /* the scope view */) noexcept
     {
         try
         {
@@ -651,7 +670,11 @@ public:
             // N9 candidate 9: one choice for all lamp batches of this view. Without masks the view is
             // drawn with the loop over every row; they never refuse the pass.
             const bool masksOff = r5_fix_switches::off(r5_fix_switches::Fix::lamp_masks);
-            const bool masks = !masksOff && fillMasks(device, stream, width, height, upload, localStream, zeroLamps);
+            // Check mode: this slot's counts of last time are logged first. Without its counters a view
+            // can't be checked and takes the loop over every row.
+            LampCheck* const check = maskCheckOn() && !masksOff ? beginCheck(device, upload) : nullptr;
+            const bool masks = !masksOff && (!maskCheckOn() || check != nullptr) &&
+                fillMasks(device, stream, width, height, upload, localStream, zeroLamps, check);
             if (!masks && maskCheckOn())
                 logUnchecked(masksOff);
 
@@ -760,6 +783,14 @@ public:
             list->RSSetScissorRects(1, &scissor);
             list->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
 
+            if (masks && check != nullptr) // the counters start at zero
+            {
+                list->CopyResource(check->counts.Get(), check->zero.Get());
+                const D3D12_RESOURCE_BARRIER count = detail::transition(check->counts.Get(),
+                    D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+                list->ResourceBarrier(1, &count);
+            }
+
             // Accum: reads t0 (id) + t1 (albedoGloss) + t2 (position) +
             // t5 (lights) + t12/t13/t14/t15 (local words and cookies).
             list->SetPipelineState(masks ? psoAccum_.Get() : psoAccumLoop_.Get());
@@ -774,6 +805,8 @@ public:
             if (masks) // the loop over every row does not read root 5
                 list->SetGraphicsRootShaderResourceView(5,
                     upload.masks_->GetGPUVirtualAddress() + upload.maskOffset_[0]);
+            if (masks && check != nullptr)
+                list->SetGraphicsRootUnorderedAccessView(6, check->counts->GetGPUVirtualAddress());
             list->SetGraphicsRootDescriptorTable(2, targets.srv(0));
             list->OMSetRenderTargets(1, &accumRtv, FALSE, nullptr);
             list->DrawInstanced(3, 1, 0, 0);
@@ -834,6 +867,9 @@ public:
                 if (masks)
                     list->SetGraphicsRootShaderResourceView(5,
                         upload.masks_->GetGPUVirtualAddress() + upload.maskOffset_[k]);
+                if (masks && check != nullptr)
+                    list->SetGraphicsRootUnorderedAccessView(6,
+                        check->counts->GetGPUVirtualAddress() + k * level_lamp_mask::kCheckStride);
                 list->SetGraphicsRootDescriptorTable(2, targets.srv(0));
                 list->OMSetRenderTargets(1, &accumRtv, FALSE, nullptr);
                 list->DrawInstanced(3, 1, 0, 0);
@@ -844,6 +880,9 @@ public:
                         return coneHr;
                 }
             }
+
+            if (masks && check != nullptr)
+                endCheck(list, *check, (std::max)(batches.count, 1u), pip);
 
             stage.batch(r5_gpu::kNoBatch); // what follows is `lights` of no batch
             // R4 accum_direct_volumetric: the far cascade is still readable here.
@@ -1493,6 +1532,8 @@ private:
                 4 /*TEXTURE2D*/, 0 }, // t16 sky copy (Resolve, M3)
             { nullptr, 7 /*BYTEADDRESS*/, 17, 1,
                 1 /*BUFFER*/, 0 }, // t17 lamp masks of the batch (Accum, N9)
+            { nullptr, 8 /*UAV_RWBYTEADDRESS*/, 1, 1,
+                1 /*BUFFER*/, 0 }, // u1 lamp counters (Accum, check mode, N9)
         };
 
         // Looks up an allowed shader binding by resource kind and register index.
@@ -1569,7 +1610,7 @@ private:
                             return E_INVALIDARG;
                         }
                     }
-                    else if (bind.Type == D3D_SIT_BYTEADDRESS)
+                    else if (bind.Type == D3D_SIT_BYTEADDRESS || bind.Type == D3D_SIT_UAV_RWBYTEADDRESS)
                     {
                         // t5 lightWords (64 KiB at kLightsBytes) and t14
                         // localWords (11536 B tail) only: raw buffer views,
@@ -1590,7 +1631,7 @@ private:
                     }
                     else
                     {
-                        return E_INVALIDARG; // UAVs rejected
+                        return E_INVALIDARG; // other UAVs rejected
                     }
                     const auto index = static_cast<UINT>(frozen - kFrozen);
                     if (seenMask & (1u << index))
@@ -1738,8 +1779,9 @@ private:
     // N9 candidate 9 (Claude Sonnet 5.6): the two lamp loops. The fix switch lamp_masks picks one
     // per view; off is the loop as it was before N9. The switches below are fixed at start and need
     // -r5_diag. -r5_lamp_early_off compiles the masked loop without the early range test.
-    // -r5_lamp_mask_check makes it run over every lamp and mark a pixel whose masks miss a lamp that
-    // reaches it. -r5_lamp_mask_clear, with the check, clears one lamp's bits, which it must find.
+    // -r5_lamp_mask_check makes it run over every lamp and count, per view, the lamp hits that its
+    // masks miss; the picture is unchanged. -r5_lamp_mask_clear, with the check, clears the masks of
+    // the lamp that lit the most pixels of the last checked view, which the count must then find.
     static bool maskCheckOn()
     {
         static const bool on = r5_diag_gate::has("-r5_lamp_mask_check");
@@ -1763,6 +1805,140 @@ private:
         _snprintf_s(text, sizeof(text), _TRUNCATE, "R5LAMPMASK unchecked views=%u reason=%s", uncheckedViews_,
             switchedOff ? "lamp_masks is off" : "no masks for this view");
         r5_timing::log(text);
+    }
+
+    static constexpr UINT64 kCheckBytes = UINT64(level_local::kBatchSlots) * level_lamp_mask::kCheckStride;
+
+    // The slot's counters, made on first use, with the counts of its last view read and logged.
+    // Null without memory.
+    LampCheck* beginCheck(ID3D12Device* device, Upload& upload) noexcept
+    try
+    {
+        if (upload.check_)
+        {
+            if (upload.check_->pending)
+                readCheck(*upload.check_);
+            return upload.check_.get();
+        }
+        auto check = std::make_unique<LampCheck>();
+        const auto buffer = [device](D3D12_HEAP_TYPE type, D3D12_RESOURCE_STATES state, D3D12_RESOURCE_FLAGS flags,
+                                Microsoft::WRL::ComPtr<ID3D12Resource>& out)
+        {
+            D3D12_HEAP_PROPERTIES heap{};
+            heap.Type = type;
+            D3D12_RESOURCE_DESC desc{};
+            desc.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
+            desc.Width = kCheckBytes;
+            desc.Height = 1;
+            desc.DepthOrArraySize = 1;
+            desc.MipLevels = 1;
+            desc.SampleDesc.Count = 1;
+            desc.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
+            desc.Flags = flags;
+            return SUCCEEDED(device->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &desc, state, nullptr,
+                       IID_PPV_ARGS(&out))) && out;
+        };
+        if (!buffer(D3D12_HEAP_TYPE_DEFAULT, D3D12_RESOURCE_STATE_COMMON,
+                D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS, check->counts) ||
+            !buffer(D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_STATE_GENERIC_READ, D3D12_RESOURCE_FLAG_NONE, check->zero) ||
+            !buffer(D3D12_HEAP_TYPE_READBACK, D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_FLAG_NONE, check->read))
+        {
+            return nullptr;
+        }
+        void* cpu = nullptr;
+        const D3D12_RANGE readNone{ 0, 0 };
+        if (FAILED(check->zero->Map(0, &readNone, &cpu)) || cpu == nullptr)
+            return nullptr;
+        std::memset(cpu, 0, static_cast<std::size_t>(kCheckBytes));
+        check->zero->Unmap(0, nullptr);
+        upload.check_ = std::move(check);
+        return upload.check_.get();
+    }
+    catch (...)
+    {
+        return nullptr;
+    }
+
+    // After the last batch: the counts go to the readback buffer.
+    static void endCheck(ID3D12GraphicsCommandList* list, LampCheck& check, std::uint32_t batches, bool pip) noexcept
+    {
+        const D3D12_RESOURCE_BARRIER toCopy = detail::transition(check.counts.Get(),
+            D3D12_RESOURCE_STATE_UNORDERED_ACCESS, D3D12_RESOURCE_STATE_COPY_SOURCE);
+        list->ResourceBarrier(1, &toCopy);
+        list->CopyResource(check.read.Get(), check.counts.Get());
+        const D3D12_RESOURCE_BARRIER done = detail::transition(check.counts.Get(),
+            D3D12_RESOURCE_STATE_COPY_SOURCE, D3D12_RESOURCE_STATE_COMMON);
+        list->ResourceBarrier(1, &done);
+        check.batches = batches;
+        check.pip = pip;
+        check.csvFrame = r5_timing::csvFrame();
+        check.pending = true;
+    }
+
+    // The counts of one checked view: into the CSV row of its frame, into the log (the first view,
+    // the first with a miss, then sums over 600 views), and the lamp for the next control.
+    void readCheck(LampCheck& check)
+    {
+        check.pending = false;
+        void* cpu = nullptr;
+        const D3D12_RANGE all{ 0, static_cast<SIZE_T>(kCheckBytes) };
+        if (FAILED(check.read->Map(0, &all, &cpu)) || cpu == nullptr)
+            return;
+        const auto* const words = static_cast<const std::uint32_t*>(cpu);
+        std::uint64_t missed = 0;
+        for (std::uint32_t k = 0; k < check.batches; ++k)
+            missed += words[k * (level_lamp_mask::kCheckStride / 4)];
+        const auto rows = static_cast<std::uint32_t>(
+            (std::min)(check.rows.size(), std::size_t(level_lamp_mask::kCheckRows)));
+        const std::uint32_t* const lit = words + 1; // of batch 0
+        std::uint32_t most = 0, litRows = 0, mostRow = 0;
+        std::string listed;
+        for (std::uint32_t r = 0; r < rows; ++r)
+        {
+            if (lit[r] == 0)
+                continue;
+            ++litRows;
+            if (lit[r] > most)
+            {
+                most = lit[r];
+                mostRow = r;
+            }
+            if (listed.size() < 1500)
+                listed += " " + std::to_string(r) + ":" + std::to_string(lit[r]);
+        }
+        const std::uint32_t clearedLit =
+            check.cleared >= 0 && std::uint32_t(check.cleared) < rows ? lit[check.cleared] : 0u;
+        const D3D12_RANGE wroteNone{ 0, 0 };
+        check.read->Unmap(0, &wroteNone);
+        check.hasControl = most > 0;
+        if (check.hasControl)
+            check.control = check.rows[mostRow];
+
+        const unsigned view = check.pip ? 1u : 0u;
+        r5_timing::csvCountAt(check.csvFrame, view, r5_csv::Count::lamp_checked, 1);
+        r5_timing::csvCountAt(check.csvFrame, view, r5_csv::Count::lamp_missed_hits, missed);
+        CheckSum& sum = checkSum_[view];
+        const bool firstMiss = missed != 0 && !sum.everMissed;
+        sum.everMissed = sum.everMissed || missed != 0;
+        ++sum.views;
+        ++sum.since;
+        sum.hits += missed;
+        sum.missedViews += missed != 0 ? 1u : 0u;
+        sum.most = (std::max)(sum.most, missed);
+        if (sum.views != 1 && sum.since < 600 && !firstMiss)
+            return;
+        char text[320];
+        _snprintf_s(text, sizeof(text), _TRUNCATE,
+            "R5LAMPMASK check view=%s checked=%u views=%u missed_hits=%llu max_in_view=%llu views_with_misses=%u "
+            "cleared_row=%d cleared_row_lit=%u rows=%u rows_lit=%u",
+            check.pip ? "scope" : "main", sum.views, sum.since, static_cast<unsigned long long>(sum.hits),
+            static_cast<unsigned long long>(sum.most), sum.missedViews, check.cleared, clearedLit, rows, litRows);
+        r5_timing::log(text);
+        const std::string line = std::string("R5LAMPMASK lit view=") + (check.pip ? "scope" : "main") +
+            " row:pixels" + listed;
+        r5_timing::log(line.c_str());
+        sum.since = sum.missedViews = 0;
+        sum.hits = sum.most = 0;
     }
 
     // The mask buffer is made on first use and is optional: without it the view has no masks.
@@ -1789,7 +1965,7 @@ private:
     // their own upload buffer; the CPU time is logged every 600 records under -r5_diag. False when
     // there is no memory or no room for them.
     bool fillMasks(ID3D12Device* device, const level_lighting::Stream& stream, UINT width, UINT height,
-        Upload& upload, const level_local::Stream* local, bool zeroLamps) noexcept
+        Upload& upload, const level_local::Stream* local, bool zeroLamps, LampCheck* check) noexcept
     try
     {
         level_local::Batches batches;
@@ -1816,16 +1992,17 @@ private:
             if (!upload.maskBuilder_.append(upload.maskWords_, stream.lights.data() + first, rows, screen, room))
                 return false;
         }
-        static const bool clearOne = maskCheckOn() && r5_diag_gate::has("-r5_lamp_mask_clear");
-        if (clearOne) // the positive control of the check, in the first batch
+        if (check != nullptr)
         {
-            const int row = level_lamp_mask::clearBusiestRow(upload.maskWords_.data(), height);
-            if (clearedViews_++ % 600 == 0)
+            const std::uint32_t rows = zeroLamps ? 0u : batches.count > 1 ? batches.end[0] : total;
+            check->rows.assign(stream.lights.begin(), stream.lights.begin() + rows);
+            check->cleared = -1;
+            static const bool clear = r5_diag_gate::has("-r5_lamp_mask_clear");
+            if (clear && check->hasControl) // the positive control, in the first batch
             {
-                char text[120];
-                _snprintf_s(text, sizeof(text), _TRUNCATE,
-                    "R5LAMPMASK control view=%u cleared_row=%d of batch 0", clearedViews_, row);
-                r5_timing::log(text);
+                check->cleared = level_lamp_mask::sameLamp(check->rows.data(), rows, check->control);
+                if (check->cleared >= 0)
+                    level_lamp_mask::clearRow(upload.maskWords_.data(), static_cast<std::uint32_t>(check->cleared));
             }
         }
         void* cpu = nullptr;
@@ -1981,16 +2158,18 @@ private:
                 (1u << 17) | (1u << 18) | (1u << 19) | (1u << 20);
             constexpr UINT accumOnlyMask = receiverMask | localMask;
             constexpr UINT lampMaskBit = 1u << 22;
+            constexpr UINT lampCheckBit = 1u << 23;
+            const UINT checkBit = maskCheckOn() ? lampCheckBit : 0u;
             constexpr UINT accumMask =
                 (1u << 0) | (1u << 1) | (1u << 2) | (1u << 3) | (1u << 6) | accumOnlyMask;
             const Entry entries[4] = {
-                { psAccum, accumMask | lampMaskBit, 0 },
-                { psAccumLoop, accumMask, lampMaskBit },
+                { psAccum, accumMask | lampMaskBit | checkBit, lampCheckBit & ~checkBit },
+                { psAccumLoop, accumMask, lampMaskBit | lampCheckBit },
                 { psResolve,
                     (1u << 0) | (1u << 1) | (1u << 2) | (1u << 3) |
                         (1u << 4) | (1u << 7) | (1u << 8) | (1u << 9) | (1u << 21),
-                    accumOnlyMask | lampMaskBit },
-                { psDisplay, (1u << 5), accumOnlyMask | lampMaskBit },
+                    accumOnlyMask | lampMaskBit | lampCheckBit },
+                { psDisplay, (1u << 5), accumOnlyMask | lampMaskBit | lampCheckBit },
             };
             for (const Entry& entry : entries)
             {
@@ -2026,7 +2205,7 @@ private:
             return E_INVALIDARG;
         try
         {
-            D3D12_ROOT_PARAMETER params[6]{};
+            D3D12_ROOT_PARAMETER params[7]{};
             params[0].ParameterType = D3D12_ROOT_PARAMETER_TYPE_CBV;
             params[0].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
             params[0].Descriptor.ShaderRegister = 0;
@@ -2080,6 +2259,11 @@ private:
             params[5].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
             params[5].Descriptor.ShaderRegister = 17;
             params[5].Descriptor.RegisterSpace = 0;
+            // The u1 lamp counters of the checking mode; not part of the signature otherwise.
+            params[6].ParameterType = D3D12_ROOT_PARAMETER_TYPE_UAV;
+            params[6].ShaderVisibility = D3D12_SHADER_VISIBILITY_PIXEL;
+            params[6].Descriptor.ShaderRegister = 1;
+            params[6].Descriptor.RegisterSpace = 0;
 
             D3D12_STATIC_SAMPLER_DESC samplers[3]{};
             samplers[0].Filter = D3D12_FILTER_MIN_MAG_MIP_LINEAR;
@@ -2120,7 +2304,7 @@ private:
             samplers[2].ShaderRegister = 2;
 
             D3D12_ROOT_SIGNATURE_DESC desc{};
-            desc.NumParameters = 6;
+            desc.NumParameters = maskCheckOn() ? 7 : 6;
             desc.pParameters = params;
             desc.NumStaticSamplers = 3;
             desc.pStaticSamplers = samplers;
@@ -2918,7 +3102,14 @@ private:
 
     std::uint32_t maskRecords_ = 0;
     std::uint32_t uncheckedViews_ = 0;
-    std::uint32_t clearedViews_ = 0;
+    // The checked views of the main and the scope view since the last log line.
+    struct CheckSum
+    {
+        std::uint32_t views = 0, since = 0, missedViews = 0;
+        std::uint64_t hits = 0, most = 0;
+        bool everMissed = false;
+    };
+    CheckSum checkSum_[2];
     double maskMs_ = 0.0;
     double maskMsMax_ = 0.0;
     Microsoft::WRL::ComPtr<ID3DBlob> vs_;

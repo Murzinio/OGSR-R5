@@ -278,6 +278,11 @@ ByteAddressBuffer localWords : register(t14);
 // [tile edge, tiles across, words per mask, 0], 128 depth bins, then the tiles.
 ByteAddressBuffer lampMask : register(t17);
 #endif
+#ifdef N7_LAMP_MASK_CHECK
+// The check build counts per batch: word 0 the lamp hits the masks missed, word 1 + row the pixels
+// that row adds light to (level_lamp_mask.h).
+RWByteAddressBuffer lampCheck : register(u1);
+#endif
 SamplerState gSmp : register(s0);
 SamplerComparisonState recvCompare : register(s1);
 SamplerComparisonState recvCompareFar : register(s2);
@@ -745,9 +750,6 @@ float4 PSAccum(float4 svPos : SV_Position) : SV_Target0
     uint binAt = 16u + maskBin * maskHead.z * 4u;
     uint tileAt = 16u + (128u + maskTile.y * maskHead.y + maskTile.x) * maskHead.z * 4u;
 #endif
-#ifdef N7_LAMP_MASK_CHECK
-    bool maskMissed = false;
-#endif
 #if defined(N7_LAMP_MASK) && !defined(N7_LAMP_MASK_CHECK)
     // Set bits from the lowest one: the lamps that are left keep their order, so the sum is the same.
     [loop] for (uint word = 0u; word < maskHead.z; ++word)
@@ -824,7 +826,7 @@ float4 PSAccum(float4 svPos : SV_Position) : SV_Target0
             : 0u;
         if (((checkWord >> (i & 31u)) & 1u) == 0u)
         {
-            maskMissed = true;
+            lampCheck.InterlockedAdd(0u, 1u);
         }
 #endif
         float4 ag = albGloss;
@@ -903,19 +905,20 @@ float4 PSAccum(float4 svPos : SV_Position) : SV_Target0
         // A/B transfer for the unshadowed Point path only.
         float3 lightRgb = (pointRaw == 1u && isPoint && lightShadow == 0u)
             ? lightColor : N7Linearize(lightColor);
+#ifdef N7_LAMP_MASK_CHECK
+        float3 accBefore = acc;
+#endif
         acc += att * gate * lightRgb * shadowLin * cookieLin
             * N7DirectShade(Nl, V, toLight, ag, material, lightSpec, lightColor);
+#ifdef N7_LAMP_MASK_CHECK
+        if (any(acc > accBefore))
+        {
+            lampCheck.InterlockedAdd(4u + i * 4u, 1u);
+        }
+#endif
         }
     }
 
-#ifdef N7_LAMP_MASK_CHECK
-    // A lamp that reaches this pixel was missing from its masks: mark the pixel magenta, far above
-    // any lamp sum so the raw light plane shows it. Alpha stays 0, PSResolve reads it.
-    if (maskMissed)
-    {
-        return float4(4096.0f, 0.0f, 4096.0f, 0.0f);
-    }
-#endif
     return float4(acc, 0.0f);
 }
 )"
