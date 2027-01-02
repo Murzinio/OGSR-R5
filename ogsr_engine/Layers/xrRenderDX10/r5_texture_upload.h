@@ -15,6 +15,6 @@ bool textureUpload(const level_texture::Image& image, uint64_t& verifiedHash);
 bool textureEnd();
 // Animated textures: register after textureBegin; textureTime picks the frames every later lookup returns.
 bool textureSequence(const level_texture::Animation& animation);
-// Updates the texture animation clock in milliseconds for later lookups.
+// Hands over the texture animation clock in milliseconds; the next present() applies it before it records.
 void textureTime(uint32_t timeMs);
 } // namespace r5

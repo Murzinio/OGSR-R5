@@ -2,10 +2,15 @@
 // generation, waits before unloading, and reports resource counts and arena peaks for the load.
 #pragma once
 
+#include "../../Include/r5_device_idle.h"
+
 #include <cstdint>
 
 namespace r5
 {
+// Call before touching the device or the swap chain outside present() (N9 T0, Include/r5_device_idle.h).
+// The entries below ask themselves; this is for a caller that gets there first.
+void deviceIdle(r5_idle::Reason reason) noexcept;
 // Starts a new native level generation and resets its arena high-water marks. A generation counter at its limit fails the load instead of wrapping.
 bool levelBegin();
 // Uploads a vertex or index buffer from the selected geometry set. Use the returned hash only if the upload succeeds.
