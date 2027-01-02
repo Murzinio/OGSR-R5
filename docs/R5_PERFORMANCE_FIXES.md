@@ -194,6 +194,11 @@ With the thread off, all six groups of four blocks improved in each fight. With 
 
 **Open issue.** One additional Default start with the thread off asserted in `CKinematicsAnimated::LL_PlayCycle` during the bunker return after shooting and frozen pictures. Exit was zero but the timing file was missing. Excluded that start. An earlier prototype had the same failure via stalker leg animation. Both occurrences followed the test clock slowing to 0.001×, and both builds included `static_early`. The pre-package control and exact package repeat passed. The clock may let the list of 64 animation blends fill, but one control cannot rule out a scheduling effect. Cause unresolved. Speed and pictures ran separately for the primary table.
 
+The two stacks share `CObjectList::SingleUpdate → CAI_Stalker::UpdateCL → CCustomMonster::UpdateCL → UpdatePositionAnimation → CStalkerAnimationManager::update_impl → play_legs → CKinematicsAnimated::PlayCycle → LL_PlayCycle` (`SkeletonAnimated.cpp:350`, `FixedVector.h:37`, `count < dim`). Local logs for the two failures are
+
+- `D:/R5Lead/opt/work/ASTRA/round1/default-off/01-toggle/xray_kpawe_02-01-27_18-26-57.log`
+- `D:/R5Lead/opt/work/opus/static-early/run-default/01-toggle/xray_kpawe_02-01-27_13-31-50.log`
+
 **Excluded.** `sun_sky` changed its pass by only 0.010 ± 0.014 ms at Extreme standing, well under 1% of the frame. `surface_class` saved 0.017 ± 0.063 of 5.26 ms (0.3%, uncertain) at Default standing for three extra pipelines. The counter prototype adds an atomic load on disabled mesh checks and runs expensive face comparisons during ordinary profiling. The [large experiments](R5_PERFORMANCE_PLAN.md#optimization-team-round-1) remain outside production.
 
 ## Planned, not started

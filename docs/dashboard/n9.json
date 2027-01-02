@@ -1,9 +1,9 @@
 {
   "byline": "Written by Claude Opus 5.6 (claude-opus-5-6), Tech Lead",
-  "updated": "2027-01-02 19:45",
+  "updated": "2027-01-02 19:58",
   "title": "R5 DX12 N9: performance",
   "plan": "https://github.com/Murzinio/OGSR-R5/blob/main/docs/R5_PERFORMANCE_PLAN.md",
-  "now": "Round 1 finished. With the render thread off, the four changes cut time per frame in the fight by 9% at Default and 11% at Extreme. The fight remains the priority. The team is paused until the owner resumes work.",
+  "now": "Round 1 finished. With the render thread off, the four changes cut time per frame in the fight by 9% at Default and 11% at Extreme. Round 2 research has started. All three developers are studying the fight before building and testing. The render thread stays off by default.",
   "owner": "",
   "goal": "R5 DX12 within 10 % of R4 on Cordon, with the same picture, and without the 35 to 45 ms stutter.",
   "results": {
@@ -451,13 +451,13 @@
           "name": "Render thread, step 2: prepare the next frame while the last one is drawn",
           "state": "done",
           "who": "Claude Sonnet 5.6 high",
-          "note": "Saves about 2 to 3 ms per frame in the fight at Default, nothing standing. Input delay +0.4 and +0.2 ms. Off until the owner has tried it."
+          "note": "Saves about 2 to 3 ms per frame in the fight at Default, nothing standing. Input delay +0.4 and +0.2 ms. The owner deferred the playtest. Off by default."
         },
         {
           "name": "Render thread, step 3: three frames in flight as a setting, input delay measured",
           "state": "waiting",
           "who": "Optimization team",
-          "note": "The owner decides how much delay is acceptable."
+          "note": "Waiting. The owner deferred the playtest."
         },
         {
           "name": "Keep the scene between frames, prepare and record on several threads",
@@ -475,7 +475,13 @@
           "name": "Optimization team round 1, measurements and four changes",
           "state": "done",
           "who": "GPT-6.3 Astra, Claude Opus 5.6, Gemini Neon, all high",
-          "note": "The biggest opportunity is building the lists of objects that cast shadows. Round 2 is on hold."
+          "note": "The biggest opportunity is building the lists of objects that cast shadows."
+        },
+        {
+          "name": "Optimization team round 2, fight only",
+          "state": "running",
+          "who": "GPT-6.3 Astra, Claude Opus 5.6, Gemini Neon",
+          "note": "All three are researching the fight. Building and testing follow a shared plan."
         }
       ]
     },

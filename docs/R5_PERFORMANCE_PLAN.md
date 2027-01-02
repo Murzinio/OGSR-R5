@@ -4,7 +4,7 @@
 
 Reviewed by Claude Fable 5.2 (claude-fable-5-2) on 1 January 2027; most of its replacement texts are used here. The research behind the experiments is by GPT-6.3 Astra, Claude Opus 5.6 and Gemini 4 Neon. See [Research](#research).
 
-**Status: approved by the owner on 1 January 2027. Timers and test tools are being built, no performance change started.** This is DX12 N9, now on the combined code. Scope is Cordon. Progress: [tracker](https://murzinio.github.io/OGSR-R5/n9.html).
+**Status: approved by the owner on 1 January 2027. The optimization team finished round 1 and started fight research for round 2.** This is DX12 N9, now on the combined code. Scope is Cordon. Progress: [tracker](https://murzinio.github.io/OGSR-R5/n9.html).
 
 ## Decisions of 1 January 2027
 
@@ -33,6 +33,7 @@ By the owner:
 21. The 10 % is relative to the initial R4 (owner, 2 January 2027): R4 as it was before the first N9 fix, commit `7a614f5c4`. If a later change to shared or game code makes R4 faster too, the goal doesn't move.
 22. The team works in repeated rounds (owner, 2 January 2027): all developers research the whole renderer, then they split the work, build and test it, and start again with research by all. After the first round the team pauses: the owner brings more resources before the second round's research.
 23. DLSS, FSR and the other features R5 DX12 lacks ([list](dx12/N8.md)) are added later, not in N9 (owner, 2 January 2027). The comparison with R4 stays without them, see "Same work" below. New designs only have to leave room: a render size smaller than the output, and further passes.
+24. Round 2 of the team is only about the fight (owner, 2 January 2027): first research by all three developers, then building and testing. The owner's playtest of the render thread waits, so it stays off by default.
 
 ## Goal
 
@@ -432,11 +433,11 @@ Checked by Claude Fable 5.2 in `48af0f7f6`. Paths are under `ogsr_engine/`.
 
 GPT-6.3 Astra (gpt-6.3-astra), with Claude Opus 5.6 and Gemini Neon, 2 January 2027. See [measurements and checks](R5_PERFORMANCE_FIXES.md#optimization-team-round-1). The fixed reference is the initial R4. Against the 90% target the estimates above imply cutting fight frame time by about 37% at Default and 33% at Extreme. The off/on package runs do not establish the final result against R4.
 
-The following order is proposed for review when the owner resumes work. Every percentage below uses the whole measured frame. Removing work also changes later passes, and CPU and GPU work can overlap. Do not add these limits.
+The following measurements cover round 1. Decision 24 limits round 2 to the fight. The proposed order is CPU caster lists, peaks in the concurrent game job, Extreme GPU shadow cost in the fight, then creation stalls. Standing and walking results remain here for reference. Every percentage below uses the whole measured frame. Removing work also changes later passes, and CPU and GPU work can overlap. Do not add these limits.
 
 1. **Fight.** With no sun or lamp casters the frame fell by 4.31 ± 0.32 of 11.97 ms and 5.53 ± 0.52 of 15.36 ms (36% at both presets). At most 27% and 30% of the frame was CPU list work that might move off the main thread. Verify equality across repeated appearances of the same object and phase before reusing a snapshot. Preserve the first callback order, include off-camera objects and measure copy cost. The concurrent game job still writes live data. Moving it later raised Extreme p99 from 24.7 to 59.7 ms. Time its peaks in both renderers.
-2. **Extreme shadows.** An earlier fight had 7.98 ms of GPU work against about 7.6 ms available. Confirm that limit under stable clocks. Standing, skipping all map draws saved 1.20 of 7.09 ms (17%). Skipping static and tree draws saved 1.08 of 6.88 ms (16%). Ordinary statics alone gave 0.045 ± 0.626 of 6.76 ms, inconclusive. Test whether near and middle casters can reach visible receivers.
-3. **First encounters.** Six of eight Default fight frames of at least 20 ms included asset creation. In one Extreme walk, slowest-1% time went from 11.43 ms in the first third to 9.90 in the last (13%). This bounds the observed difference. It cannot separate loading from scene changes. Test preloading and shared geometry storage separately from long execute calls with no creations.
+2. **Extreme shadows.** An earlier fight had 7.98 ms of GPU work against about 7.6 ms available. Confirm that limit under stable clocks. Skipping all casters cut GPU work by 1.56 of 15.36 ms at Extreme (10% of the fight frame) and 0.36 of 11.97 ms at Default (3%). Those costs overlap item 1. Standing, skipping all map draws saved 1.20 of 7.09 ms (17%). Skipping static and tree draws saved 1.08 of 6.88 ms (16%). Ordinary statics alone gave 0.045 ± 0.626 of 6.76 ms, inconclusive. Test whether near and middle casters can reach visible receivers.
+3. **First encounters.** Six of eight Default fight frames of at least 20 ms included asset creation. Replacing every slow creation frame with the median in the earlier profiles cuts slowest-1% frame time by about 3.8% at Default and 1.5% at Extreme. This optimistic estimate cannot explain the entire fight gap. In one Extreme walk, slowest-1% time went from 11.43 ms in the first third to 9.90 in the last (13%). This bounds the observed difference. It cannot separate loading from scene changes. Test preloading and shared geometry storage separately from long execute calls with no creations.
 4. **Static visibility.** At Default standing, omitting all camera statics saved 1.29 of 5.26 ms (25%). Opaque shading accounted for up to 15% of the frame. An opaque depth prepass saved 0.305 ± 0.090 ms (5.8%), but later passes slowed and depth and picture parity are unchecked. Test opaque before cutouts first.
 5. **Post-processing.** In Extreme standing, clearing the final chain saved 2.02 of 8.03 ms (25%). Synthetic overlap recovered 0.61 ± 0.36 ms (7.6%) before real dependencies. Prefer fewer full-screen passes. Leave queue conversion aside.
 
