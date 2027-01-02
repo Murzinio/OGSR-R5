@@ -393,20 +393,24 @@ public:
         hr = createConvertPso(device, vsFull.Get(), psDecode.Get(), psoDecode_);
         if (FAILED(hr))
             return fail(hr);
+        // The swapped conversions are optional: without both of them the old ones run.
         Microsoft::WRL::ComPtr<ID3DBlob> encodeKeep;
         Microsoft::WRL::ComPtr<ID3DBlob> decodeKeep;
+        Microsoft::WRL::ComPtr<ID3D12PipelineState> swapEncode;
+        Microsoft::WRL::ComPtr<ID3D12PipelineState> swapDecode;
         hr = compileSwapStage("PSEncodeKeep", encodeKeep);
-        if (FAILED(hr))
-            return fail(hr);
-        hr = compileSwapStage("PSDecodeKeep", decodeKeep);
-        if (FAILED(hr))
-            return fail(hr);
-        hr = createConvertPso(device, vsFull.Get(), encodeKeep.Get(), psoEncodeKeep_, 2);
-        if (FAILED(hr))
-            return fail(hr);
-        hr = createConvertPso(device, vsFull.Get(), decodeKeep.Get(), psoDecodeKeep_);
-        if (FAILED(hr))
-            return fail(hr);
+        if (SUCCEEDED(hr))
+            hr = compileSwapStage("PSDecodeKeep", decodeKeep);
+        if (SUCCEEDED(hr))
+            hr = createConvertPso(device, vsFull.Get(), encodeKeep.Get(), swapEncode, 2);
+        if (SUCCEEDED(hr))
+            hr = createConvertPso(device, vsFull.Get(), decodeKeep.Get(), swapDecode);
+        if (SUCCEEDED(hr))
+        {
+            psoEncodeKeep_ = std::move(swapEncode);
+            psoDecodeKeep_ = std::move(swapDecode);
+        }
+        swapError_ = hr;
         hr = createQuadIndices(device);
         if (FAILED(hr))
             return fail(hr);
@@ -419,6 +423,9 @@ public:
     }
 
     D3D12_CPU_DESCRIPTOR_HANDLE thermalRtv{};
+    // Why the swapped conversions are missing, after a prepare() that otherwise worked.
+    HRESULT swapError() const noexcept { return swapError_; }
+
     // Compiles the heat variant when first needed, separate from the main particle PSOs.
     HRESULT prepareHeat() {
         if (hot_[2][2]) return S_OK;
@@ -1012,6 +1019,7 @@ public:
         psoDecode_.Reset();
         psoEncodeKeep_.Reset();
         psoDecodeKeep_.Reset();
+        swapError_ = S_OK;
         quadIb_.Reset();
         root_.Reset();
         vs_.Reset();
@@ -1783,6 +1791,7 @@ float4 PSDecodeKeep(float4 position : SV_Position) : SV_Target0
     Microsoft::WRL::ComPtr<ID3D12PipelineState> psoDecode_;
     Microsoft::WRL::ComPtr<ID3D12PipelineState> psoEncodeKeep_;
     Microsoft::WRL::ComPtr<ID3D12PipelineState> psoDecodeKeep_;
+    HRESULT swapError_ = S_OK;
     Microsoft::WRL::ComPtr<ID3D12Resource> quadIb_;
     Microsoft::WRL::ComPtr<ID3DBlob> vs_;
     Microsoft::WRL::ComPtr<ID3DBlob> ps_;

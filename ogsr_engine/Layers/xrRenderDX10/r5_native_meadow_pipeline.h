@@ -164,22 +164,13 @@ public:
         hr = createLod(device, lodVS.Get(), lodPS.Get(), &psos_[1]);
         if (FAILED(hr))
             return fail(hr);
-        // Grass that also writes its motion; b2 for the previous wind is the last parameter.
-        const std::string moving = motion_shader::grass();
-        Microsoft::WRL::ComPtr<ID3DBlob> movingVS;
-        Microsoft::WRL::ComPtr<ID3DBlob> movingPS;
-        hr = compileStage(moving.c_str(), "VSGrassMotion", level_meadow_shader::vsProfile, &movingVS);
-        if (FAILED(hr))
-            return fail(hr);
-        hr = compileStage(moving.c_str(), "PSGrassMotion", level_meadow_shader::psProfile, &movingPS);
-        if (FAILED(hr))
-            return fail(hr);
-        hr = createRoot(device, true, motionRoot_);
-        if (FAILED(hr))
-            return fail(hr);
-        hr = createGrass(device, movingVS.Get(), movingPS.Get(), &motionPso_, true);
-        if (FAILED(hr))
-            return fail(hr);
+        // Optional: without it grass is drawn into the velocity target a second time.
+        motionError_ = createGrassMotion(device);
+        if (FAILED(motionError_))
+        {
+            motionPso_.Reset();
+            motionRoot_.Reset();
+        }
 
         device_ = device;
         return S_OK;
@@ -194,6 +185,7 @@ public:
         root_.Reset();
         motionPso_.Reset();
         motionRoot_.Reset();
+        motionError_ = S_OK;
         device_ = nullptr;
     }
 
@@ -216,8 +208,29 @@ public:
     // meadow one with b2 as slot 6. Null when that is switched off.
     ID3D12RootSignature* motionRoot() const noexcept { return motionRoot_.Get(); }
     ID3D12PipelineState* motionPso() const noexcept { return motionPso_.Get(); }
+    // Why they are missing, after a prepare() that otherwise worked.
+    HRESULT motionError() const noexcept { return motionError_; }
 
 private:
+    // The grass pipeline that also writes motion.
+    HRESULT createGrassMotion(ID3D12Device* device) noexcept
+    {
+        // b2 for the previous wind is the root's last parameter.
+        const std::string moving = motion_shader::grass();
+        Microsoft::WRL::ComPtr<ID3DBlob> movingVS;
+        Microsoft::WRL::ComPtr<ID3DBlob> movingPS;
+        HRESULT hr = compileStage(moving.c_str(), "VSGrassMotion", level_meadow_shader::vsProfile, &movingVS);
+        if (FAILED(hr))
+            return hr;
+        hr = compileStage(moving.c_str(), "PSGrassMotion", level_meadow_shader::psProfile, &movingPS);
+        if (FAILED(hr))
+            return hr;
+        hr = createRoot(device, true, motionRoot_);
+        if (FAILED(hr))
+            return hr;
+        return createGrass(device, movingVS.Get(), movingPS.Get(), &motionPso_, true);
+    }
+
     static constexpr UINT kMeadowBytes = 800;
     static constexpr UINT kMeadowVariables = 10;
 
@@ -722,6 +735,7 @@ private:
     Microsoft::WRL::ComPtr<ID3D12PipelineState> psos_[2];
     Microsoft::WRL::ComPtr<ID3D12RootSignature> motionRoot_;
     Microsoft::WRL::ComPtr<ID3D12PipelineState> motionPso_;
+    HRESULT motionError_ = S_OK;
 };
 
 } // namespace r5::native

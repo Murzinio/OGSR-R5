@@ -2064,6 +2064,7 @@ private:
             failedCall_ = "particles_.prepare", hr = particles_.prepare(device);
             if (FAILED(hr))
                 return hr;
+            reportOptional(particles_.swapError(), "forward_swap", forwardSwapReported_);
             failedCall_ = "distortion_.prepare", hr = distortion_.prepare(device);
             if (FAILED(hr))
                 return hr;
@@ -7268,6 +7269,17 @@ float2 PSMover(VSOutput input) : SV_Target0
                 return velocityHr;
             wanted = velocityMoverPso_ != nullptr;
         }
+        // Every pipeline that would write motion must exist before a target is bound; else the redraw.
+        if (wanted && movingGrass)
+        {
+            wanted = meadow_.motionReady(device);
+            reportOptional(meadow_.motionError(), "grass_motion", grassMotionReported_);
+        }
+        if (wanted && movingTrees)
+        {
+            wanted = gbufferSurface_.treeMotionReady(device);
+            reportOptional(gbufferSurface_.treeMotionError(), "tree_motion", treeMotionReported_);
+        }
         if (wanted)
         {
             const level_wind_motion::Constants old = WindMotion::previousConstants(view);
@@ -11226,6 +11238,7 @@ float2 PSMover(VSOutput input) : SV_Target0
     // The optional parts of the post pass repairs: what exists, what failed, what was reported.
     bool storeReady_ = false, storedGradeFailed_ = false, exposureTwoDrawsReady_ = false;
     bool shaftsReported_ = false, manowarReported_ = false, bloomReported_ = false;
+    bool forwardSwapReported_ = false, grassMotionReported_ = false, treeMotionReported_ = false;
     Microsoft::WRL::ComPtr<ID3DBlob> temporalVs_;
     Microsoft::WRL::ComPtr<ID3DBlob> temporalPs_;
     Microsoft::WRL::ComPtr<ID3D12DescriptorHeap> temporalSrvHeap_;

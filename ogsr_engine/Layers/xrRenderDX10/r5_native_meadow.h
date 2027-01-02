@@ -314,6 +314,13 @@ public:
         return S_OK;
     }
 
+    // True when grass has a pipeline that writes its motion; makes the meadow pipelines.
+    bool motionReady(ID3D12Device* device) noexcept
+    {
+        return SUCCEEDED(pipeline_.prepare(device)) && pipeline_.motionPso() != nullptr;
+    }
+    HRESULT motionError() const noexcept { return pipeline_.motionError(); }
+
     // Records one validated meadow view: LOD quad draws first, then grass
     // batch draws. See the file contract for validation, binding and the
     // sampled receipt. No heap or command is touched on an active empty

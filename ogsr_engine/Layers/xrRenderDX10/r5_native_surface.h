@@ -638,6 +638,7 @@ public:
         motionPsos_[0].Reset();
         motionPsos_[1].Reset();
         motionRoot_.Reset();
+        treeMotionError_ = S_OK;
         treeMotion_ = 0;
         vs_.Reset();
         vsUv28_.Reset();
@@ -868,9 +869,8 @@ private:
             if (FAILED(hr) || !psos[i])
                 return FAILED(hr) ? hr : E_FAIL;
         }
-        hr = createTreeMotionPipelines(device, variants);
-        if (FAILED(hr))
-            return hr;
+        // Optional: without them moving trees are drawn into the velocity target a second time.
+        treeMotionError_ = createTreeMotionPipelines(device, variants);
         pipWindPsos_[0] = std::move(psos[0]);
         pipWindPsos_[1] = std::move(psos[1]);
         pipWindVs_[0] = std::move(shaders[0]);
@@ -923,6 +923,13 @@ public:
     // While `previous` (level_wind_motion::Constants) is not 0, bind() gives moving trees the
     // pipelines that write motion into the fourth target.
     void setTreeMotion(D3D12_GPU_VIRTUAL_ADDRESS previous) noexcept { treeMotion_ = previous; }
+
+    // True when moving trees have pipelines that write their motion; makes the tree wind pipelines.
+    bool treeMotionReady(ID3D12Device* device)
+    {
+        return SUCCEEDED(ensurePipWindPipelines(device)) && motionRoot_;
+    }
+    HRESULT treeMotionError() const noexcept { return treeMotionError_; }
 
     // Drops pipeline objects and marks the surface recorder uninitialized after partial setup.
     void dropPipelines() noexcept
@@ -1516,6 +1523,7 @@ private:
     // See createTreeMotionPipelines() and setTreeMotion().
     Microsoft::WRL::ComPtr<ID3D12RootSignature> motionRoot_;
     Microsoft::WRL::ComPtr<ID3D12PipelineState> motionPsos_[2];
+    HRESULT treeMotionError_ = S_OK;
     D3D12_GPU_VIRTUAL_ADDRESS treeMotion_ = 0;
     Microsoft::WRL::ComPtr<ID3DBlob> vs_;
     Microsoft::WRL::ComPtr<ID3DBlob> vsUv28_;
