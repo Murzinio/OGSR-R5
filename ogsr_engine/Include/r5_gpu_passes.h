@@ -32,6 +32,7 @@ namespace r5_gpu
     X(resolve, "resolve") \
     X(ssr, "ssr") \
     X(forward, "forward") \
+    X(forward_convert, "forward_convert") \
     X(particles, "particles") \
     X(volumetric_combine, "volumetric_combine") \
     X(distortion, "distortion") \

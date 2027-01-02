@@ -88,6 +88,7 @@ The names are in [r5_gpu_passes.h](../../ogsr_engine/Include/r5_gpu_passes.h), f
 | `resolve` | Sky copy and light resolve, the display draw and the closing barriers |
 | `ssr` | Screen-space reflections |
 | `forward` | Rain, puddles, water and forward static surfaces |
+| `forward_convert` | The change of the scene from linear to gamma and back around forward draws, particles and the adding of sun rays and cones. Its time is not in the pass it interrupts |
 | `particles` | Glass and particles |
 | `volumetric_combine` | Adding sun rays and cones to the image |
 | `distortion` | Distortion mask and its combine |

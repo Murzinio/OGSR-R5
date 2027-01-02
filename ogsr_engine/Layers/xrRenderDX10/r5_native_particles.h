@@ -37,7 +37,9 @@
 #include "../../Include/level_particles.h"
 #include "../../Include/level_texture.h"
 #include "r5_native_arena.h"
+#include "r5_native_gpu_scene.h"
 #include "r5_native_models.h"
+#include "r5_native_timers.h"
 #include "r5_native_transparent.h"
 
 #include "r5_native_fail.h"
@@ -96,6 +98,7 @@ public:
                 scratch_ = std::move(other.scratch_);
                 original_ = std::move(other.original_);
                 scratchHeap_ = std::move(other.scratchHeap_);
+                rtvHeap_ = std::move(other.rtvHeap_);
                 device_ = other.device_;
                 issued_ = std::move(other.issued_);
                 phase12_ = std::move(other.phase12_);
@@ -107,6 +110,7 @@ public:
                 other.scratch_.Reset();
                 other.original_.Reset();
                 other.scratchHeap_.Reset();
+                other.rtvHeap_.Reset();
                 other.device_ = nullptr;
                 other.issued_.clear();
                 other.phase12_.clear();
@@ -127,6 +131,7 @@ public:
             scratch_.Reset();
             original_.Reset();
             scratchHeap_.Reset();
+            rtvHeap_.Reset();
             device_ = nullptr;
             issued_.clear();
             phase12_.clear();
@@ -221,7 +226,7 @@ public:
             }
             D3D12_DESCRIPTOR_HEAP_DESC heapDesc{};
             heapDesc.Type = D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV;
-            heapDesc.NumDescriptors = 2; // 0: original, 1: composited
+            heapDesc.NumDescriptors = 3; // 0: original, 1: composited, 2: the scene (swapped conversions)
             heapDesc.Flags = D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE;
             HRESULT hr = device->CreateDescriptorHeap(&heapDesc,
                 IID_PPV_ARGS(&scratchHeap_));
@@ -230,7 +235,8 @@ public:
             D3D12_HEAP_PROPERTIES heap{};
             heap.Type = D3D12_HEAP_TYPE_DEFAULT;
             D3D12_RESOURCE_DESC copy = desc;
-            copy.Flags = D3D12_RESOURCE_FLAG_NONE;
+            const bool swap = gpu_scene::allowed(r5_gpu_scene::kForwardSwap);
+            copy.Flags = swap ? D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET : D3D12_RESOURCE_FLAG_NONE;
             Microsoft::WRL::ComPtr<ID3D12Resource> fresh;
             hr = device->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE,
                 &copy, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, nullptr,
@@ -249,6 +255,19 @@ public:
             slot.ptr += device->GetDescriptorHandleIncrementSize(
                 D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
             device->CreateShaderResourceView(fresh.Get(), nullptr, slot);
+            if (swap)
+            {
+                D3D12_DESCRIPTOR_HEAP_DESC rtvDesc{};
+                rtvDesc.Type = D3D12_DESCRIPTOR_HEAP_TYPE_RTV;
+                rtvDesc.NumDescriptors = 2; // 0: composited, 1: original
+                hr = device->CreateDescriptorHeap(&rtvDesc, IID_PPV_ARGS(&rtvHeap_));
+                if (FAILED(hr))
+                    return hr;
+                D3D12_CPU_DESCRIPTOR_HANDLE view = rtvHeap_->GetCPUDescriptorHandleForHeapStart();
+                device->CreateRenderTargetView(fresh.Get(), nullptr, view);
+                view.ptr += device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_RTV);
+                device->CreateRenderTargetView(linear.Get(), nullptr, view);
+            }
             original_ = std::move(linear);
             scratch_ = std::move(fresh);
             return S_OK;
@@ -258,6 +277,7 @@ public:
         Microsoft::WRL::ComPtr<ID3D12Resource> scratch_;
         Microsoft::WRL::ComPtr<ID3D12Resource> original_;
         Microsoft::WRL::ComPtr<ID3D12DescriptorHeap> scratchHeap_;
+        Microsoft::WRL::ComPtr<ID3D12DescriptorHeap> rtvHeap_;
         ID3D12Device* device_ = nullptr;
         std::vector<IssuedDraw> issued_;
         // Staged per-draw metadata for one view's single up-front upload.
@@ -374,6 +394,23 @@ public:
         hr = createConvertPso(device, vsFull.Get(), psDecode.Get(), psoDecode_);
         if (FAILED(hr))
             return fail(hr);
+        if (gpu_scene::allowed(r5_gpu_scene::kForwardSwap))
+        {
+            Microsoft::WRL::ComPtr<ID3DBlob> encodeKeep;
+            Microsoft::WRL::ComPtr<ID3DBlob> decodeKeep;
+            hr = compileSwapStage("PSEncodeKeep", encodeKeep);
+            if (FAILED(hr))
+                return fail(hr);
+            hr = compileSwapStage("PSDecodeKeep", decodeKeep);
+            if (FAILED(hr))
+                return fail(hr);
+            hr = createConvertPso(device, vsFull.Get(), encodeKeep.Get(), psoEncodeKeep_, 2);
+            if (FAILED(hr))
+                return fail(hr);
+            hr = createConvertPso(device, vsFull.Get(), decodeKeep.Get(), psoDecodeKeep_);
+            if (FAILED(hr))
+                return fail(hr);
+        }
         hr = createQuadIndices(device);
         if (FAILED(hr))
             return fail(hr);
@@ -504,6 +541,7 @@ public:
                     sceneRtv, viewport, scissor);
                 if (FAILED(gammaHr))
                     return gammaHr;
+                sceneRtv = gamma.drawRtv;
             }
             if (stream.draws.empty())
             {
@@ -976,6 +1014,8 @@ public:
             pso.Reset();
         psoEncode_.Reset();
         psoDecode_.Reset();
+        psoEncodeKeep_.Reset();
+        psoDecodeKeep_.Reset();
         quadIb_.Reset();
         root_.Reset();
         vs_.Reset();
@@ -999,6 +1039,11 @@ public:
         D3D12_CPU_DESCRIPTOR_HANDLE rtv{};
         D3D12_VIEWPORT viewport{};
         D3D12_RECT scissor{};
+        // Where the caller draws between begin() and the end of the scope: the scene, or with the
+        // swapped conversions (N9) an encoded image beside it, in the same state as the scene.
+        ID3D12Resource* drawScene = nullptr;
+        D3D12_CPU_DESCRIPTOR_HANDLE drawRtv{};
+        bool swapped = false;
 
         // Encodes the scene for gamma-space particle blending and arms restoration only after successful conversion.
         HRESULT begin(ParticlePass& owner, ID3D12GraphicsCommandList* commands,
@@ -1018,15 +1063,37 @@ public:
             rtv = view;
             viewport = area;
             scissor = clip;
-            pass->convert(list, *target, scene, rtv, viewport, scissor,
-                pass->psoEncode_.Get(), false);
+            drawScene = resource;
+            drawRtv = view;
+            // The swapped conversions leave the scene outside the area as it was only if the area is
+            // the whole target (the scope view can draw a part of it).
+            const D3D12_RESOURCE_DESC desc = resource->GetDesc();
+            swapped = gpu_scene::on(r5_gpu_scene::kForwardSwap) && owner.psoEncodeKeep_ && held.rtvHeap_ &&
+                clip.left <= 0 && clip.top <= 0 && static_cast<UINT64>(clip.right) >= desc.Width &&
+                static_cast<UINT>(clip.bottom) >= desc.Height && area.TopLeftX == 0.0f && area.TopLeftY == 0.0f &&
+                area.Width >= static_cast<float>(desc.Width) && area.Height >= static_cast<float>(desc.Height);
+            const PassScope timed(list, r5_gpu::Pass::forward_convert);
+            if (swapped)
+            {
+                pass->encodeAside(list, *target, scene, viewport, scissor);
+                drawScene = target->scratch_.Get();
+                drawRtv = target->rtvHeap_->GetCPUDescriptorHandleForHeapStart();
+            }
+            else
+                pass->convert(list, *target, scene, rtv, viewport, scissor,
+                    pass->psoEncode_.Get(), false);
             return S_OK;
         }
 
         // Restores the scene encoding when an armed gamma-space draw scope closes.
         ~GammaScope()
         {
-            if (pass != nullptr)
+            if (pass == nullptr)
+                return;
+            const PassScope timed(list, r5_gpu::Pass::forward_convert);
+            if (swapped)
+                pass->decodeBack(list, *target, scene, rtv, viewport, scissor);
+            else
                 pass->convert(list, *target, scene, rtv, viewport, scissor,
                     pass->psoDecode_.Get(), true);
         }
@@ -1079,9 +1146,85 @@ private:
         list->DrawInstanced(3, 1, 0, 0);
     }
 
+    // The swapped conversions (N9): the encoded scene is drawn into scratch_ and the forward draws stay
+    // there; original_ gets the exact linear values in the same draw. decodeBack() writes back only the
+    // pixels something drew over: the scene still holds the linear values everywhere else. No copy of the
+    // whole target. All three images are left in the states convert() leaves them in.
+    void encodeAside(ID3D12GraphicsCommandList* list, Target& target,
+        ID3D12Resource* scene, const D3D12_VIEWPORT& viewport, const D3D12_RECT& scissor) noexcept
+    {
+        const UINT srvStride = device_->GetDescriptorHandleIncrementSize(
+            D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
+        D3D12_CPU_DESCRIPTOR_HANDLE sceneSrv = target.scratchHeap_->GetCPUDescriptorHandleForHeapStart();
+        sceneSrv.ptr += 2u * srvStride;
+        device_->CreateShaderResourceView(scene, nullptr, sceneSrv);
+        const D3D12_RESOURCE_BARRIER before[3] = {
+            stateChange(scene, D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE),
+            stateChange(target.original_.Get(), D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE,
+                D3D12_RESOURCE_STATE_RENDER_TARGET),
+            stateChange(target.scratch_.Get(), D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE,
+                D3D12_RESOURCE_STATE_RENDER_TARGET)};
+        list->ResourceBarrier(3, before);
+        D3D12_CPU_DESCRIPTOR_HANDLE outputs[2] = {
+            target.rtvHeap_->GetCPUDescriptorHandleForHeapStart(), {}};
+        outputs[1].ptr = outputs[0].ptr +
+            device_->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_RTV);
+        drawConversion(list, target, psoEncodeKeep_.Get(), 2u, 2u, outputs, 2u, viewport, scissor);
+        const D3D12_RESOURCE_BARRIER after = stateChange(target.original_.Get(),
+            D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+        list->ResourceBarrier(1, &after);
+    }
+
+    void decodeBack(ID3D12GraphicsCommandList* list, Target& target, ID3D12Resource* scene,
+        D3D12_CPU_DESCRIPTOR_HANDLE rtv, const D3D12_VIEWPORT& viewport, const D3D12_RECT& scissor) noexcept
+    {
+        const D3D12_RESOURCE_BARRIER before[2] = {
+            stateChange(target.scratch_.Get(), D3D12_RESOURCE_STATE_RENDER_TARGET,
+                D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE),
+            stateChange(scene, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_STATE_RENDER_TARGET)};
+        list->ResourceBarrier(2, before);
+        drawConversion(list, target, psoDecodeKeep_.Get(), 1u, 0u, &rtv, 1u, viewport, scissor);
+    }
+
+    // One full-screen draw with the SRVs at two slots of the target's heap.
+    void drawConversion(ID3D12GraphicsCommandList* list, Target& target, ID3D12PipelineState* pso,
+        UINT inputSlot, UINT originalSlot, const D3D12_CPU_DESCRIPTOR_HANDLE* outputs, UINT count,
+        const D3D12_VIEWPORT& viewport, const D3D12_RECT& scissor) noexcept
+    {
+        const UINT stride = device_->GetDescriptorHandleIncrementSize(
+            D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
+        ID3D12DescriptorHeap* heaps[1] = { target.scratchHeap_.Get() };
+        list->SetDescriptorHeaps(1, heaps);
+        list->SetGraphicsRootSignature(root_.Get());
+        D3D12_GPU_DESCRIPTOR_HANDLE input = target.scratchHeap_->GetGPUDescriptorHandleForHeapStart();
+        D3D12_GPU_DESCRIPTOR_HANDLE original = input;
+        input.ptr += static_cast<UINT64>(inputSlot) * stride;
+        original.ptr += static_cast<UINT64>(originalSlot) * stride;
+        list->SetGraphicsRootDescriptorTable(1, input);
+        list->SetGraphicsRootDescriptorTable(2, original);
+        list->SetPipelineState(pso);
+        list->RSSetViewports(1, &viewport);
+        list->RSSetScissorRects(1, &scissor);
+        list->IASetPrimitiveTopology(D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+        list->OMSetRenderTargets(count, outputs, FALSE, nullptr);
+        list->DrawInstanced(3, 1, 0, 0);
+    }
+
+    static D3D12_RESOURCE_BARRIER stateChange(ID3D12Resource* resource,
+        D3D12_RESOURCE_STATES before, D3D12_RESOURCE_STATES after) noexcept
+    {
+        D3D12_RESOURCE_BARRIER barrier{};
+        barrier.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+        barrier.Transition.pResource = resource;
+        barrier.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
+        barrier.Transition.StateBefore = before;
+        barrier.Transition.StateAfter = after;
+        return barrier;
+    }
+
     // Creates the full-screen conversion PSO used around gamma-space particle blending.
     HRESULT createConvertPso(ID3D12Device* device, ID3DBlob* vs, ID3DBlob* ps,
-        Microsoft::WRL::ComPtr<ID3D12PipelineState>& out)
+        Microsoft::WRL::ComPtr<ID3D12PipelineState>& out, UINT targets = 1)
     {
         D3D12_GRAPHICS_PIPELINE_STATE_DESC desc{};
         desc.pRootSignature = root_.Get();
@@ -1094,8 +1237,9 @@ private:
         desc.RasterizerState.CullMode = D3D12_CULL_MODE_NONE;
         desc.RasterizerState.DepthClipEnable = TRUE;
         desc.PrimitiveTopologyType = D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE;
-        desc.NumRenderTargets = 1;
-        desc.RTVFormats[0] = DXGI_FORMAT_R16G16B16A16_FLOAT;
+        desc.NumRenderTargets = targets;
+        for (UINT i = 0; i < targets; ++i)
+            desc.RTVFormats[i] = DXGI_FORMAT_R16G16B16A16_FLOAT;
         desc.SampleDesc.Count = 1;
         const HRESULT hr =
             r5_shader::graphicsPipeline(device, &desc, IID_PPV_ARGS(&out));
@@ -1176,6 +1320,50 @@ private:
             sizeof(level_particle_shader::source) - 1,
             "level_particle_shader.h", nullptr, nullptr, entry, profile,
             flags, 0, &out, &errors);
+        if (FAILED(hr) || !out || out->GetBufferSize() == 0)
+            return FAILED(hr) ? hr : E_FAIL;
+        return S_OK;
+    }
+
+    // PSEncode and PSDecode of the shared text for encodeAside() and decodeBack(). Only DX12 uses
+    // them, so they are appended here and the shared text stays what Vulkan builds from.
+    static constexpr char kSwapSource[] = R"(
+struct EncodeKeepOutput
+{
+    float4 encoded : SV_Target0;
+    float4 linearScene : SV_Target1;
+};
+
+EncodeKeepOutput PSEncodeKeep(float4 position : SV_Position)
+{
+    float4 color = sprite.Load(int3(int2(position.xy), 0));
+    EncodeKeepOutput output;
+    output.encoded = float4(pow(max(color.rgb, 0.0f), 1.0f / 2.2f), color.a);
+    output.linearScene = color;
+    return output;
+}
+
+// The test of PSDecode; a pixel nothing drew over is not written at all.
+float4 PSDecodeKeep(float4 position : SV_Position) : SV_Target0
+{
+    int3 pixel = int3(int2(position.xy), 0);
+    float4 color = sprite.Load(pixel);
+    float3 untouched = pow(max(positionData.Load(pixel).rgb, 0.0f), 1.0f / 2.2f);
+    if (all(abs(color.rgb - untouched) <= untouched * 0.002f + 0.000001f))
+        discard;
+    return float4(pow(max(color.rgb, 0.0f), 2.2f), color.a);
+}
+)";
+
+    static HRESULT compileSwapStage(const char* entry, Microsoft::WRL::ComPtr<ID3DBlob>& out)
+    {
+        constexpr UINT flags = D3DCOMPILE_ENABLE_STRICTNESS |
+            D3DCOMPILE_OPTIMIZATION_LEVEL3 |
+            D3DCOMPILE_WARNINGS_ARE_ERRORS;
+        const std::string text = std::string(level_particle_shader::source) + kSwapSource;
+        Microsoft::WRL::ComPtr<ID3DBlob> errors;
+        const HRESULT hr = r5_shader::compile(text.data(), text.size(), "r5_native_particles.h",
+            nullptr, nullptr, entry, "ps_5_0", flags, 0, &out, &errors);
         if (FAILED(hr) || !out || out->GetBufferSize() == 0)
             return FAILED(hr) ? hr : E_FAIL;
         return S_OK;
@@ -1597,6 +1785,8 @@ private:
     Microsoft::WRL::ComPtr<ID3D12PipelineState> psoDistort_[3]; // [cull]
     Microsoft::WRL::ComPtr<ID3D12PipelineState> psoEncode_;
     Microsoft::WRL::ComPtr<ID3D12PipelineState> psoDecode_;
+    Microsoft::WRL::ComPtr<ID3D12PipelineState> psoEncodeKeep_;
+    Microsoft::WRL::ComPtr<ID3D12PipelineState> psoDecodeKeep_;
     Microsoft::WRL::ComPtr<ID3D12Resource> quadIb_;
     Microsoft::WRL::ComPtr<ID3DBlob> vs_;
     Microsoft::WRL::ComPtr<ID3DBlob> ps_;

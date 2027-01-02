@@ -62,6 +62,7 @@
 
 #include "../../Include/level_shadow.h"
 #include "r5_native_arena.h"
+#include "r5_native_gpu_scene.h"
 #include "r5_native_level.h"
 #include "r5_native_models.h"
 #if defined(OGSR_N7_SHADOW_CONTROLS)
@@ -239,7 +240,7 @@ public:
             list->RSSetViewports(1, &viewport);
             list->RSSetScissorRects(1, &scissor);
             list->OMSetRenderTargets(0, nullptr, FALSE, &dsv);
-            list->ClearDepthStencilView(dsv, D3D12_CLEAR_FLAG_DEPTH, 1.0f, 0,
+            list->ClearDepthStencilView(dsv, shadowClearFlags(), 1.0f, 0,
                 0, nullptr);
 
             // One cascade of depth draws plus its model tail; shared with
@@ -373,7 +374,7 @@ public:
         list->RSSetViewports(1, &viewport);
         list->RSSetScissorRects(1, &scissor);
         list->OMSetRenderTargets(0, nullptr, FALSE, &dsv);
-        list->ClearDepthStencilView(dsv, D3D12_CLEAR_FLAG_DEPTH, 1.0f, 0,
+        list->ClearDepthStencilView(dsv, shadowClearFlags(), 1.0f, 0,
             0, nullptr);
 
         ID3D12RootSignature* bound = nullptr;
@@ -391,6 +392,14 @@ public:
     }
 
 private:
+    // The maps are D24S8 and nothing reads the stencil. Clearing it with the depth is the GPU's fast
+    // path; a depth-only clear may have to preserve the other plane.
+    static D3D12_CLEAR_FLAGS shadowClearFlags() noexcept
+    {
+        return gpu_scene::on(r5_gpu_scene::kStencilClear)
+            ? D3D12_CLEAR_FLAG_DEPTH | D3D12_CLEAR_FLAG_STENCIL : D3D12_CLEAR_FLAG_DEPTH;
+    }
+
     // One cascade of static/tree/model depth draws, shared by the sun
     // record() and the local-light recordLocal(): the ordinal merge over
     // the cascade draws followed by every model draw of the cascade in

@@ -107,6 +107,12 @@ public:
     // Draw id bases: LOD quads then grass batches, ordinals zero-based.
     static constexpr std::uint32_t kLodDrawId = 0x50000000u;
     static constexpr std::uint32_t kGrassDrawId = 0x40000000u;
+    // N9: with this, record() gives the grass batches the pipeline that also writes motion.
+    struct Motion
+    {
+        D3D12_GPU_VIRTUAL_ADDRESS previous; // level_wind_motion::Constants
+        D3D12_CPU_DESCRIPTOR_HANDLE velocity; // R16G16_FLOAT, bound as the fourth target
+    };
     // Immutable mesh cache bounds: unique pointers and VB/IB bytes.
     static constexpr std::size_t kMaxMeshes = 64;
     static constexpr std::uint64_t kMaxMeshBytes = 256ull * 1024ull * 1024ull;
@@ -304,12 +310,12 @@ public:
     HRESULT record(ID3D12Device* device, ID3D12GraphicsCommandList* list,
         Target& target, const level_view::View& view, const ModelCache& models,
         const D3D12_CPU_DESCRIPTOR_HANDLE* rtvs, D3D12_CPU_DESCRIPTOR_HANDLE dsv,
-        bool sampled) noexcept
+        bool sampled, const Motion* motion = nullptr) noexcept
     {
         try
         {
             return stage(device, list, target, view, models, rtvs, dsv,
-                sampled);
+                sampled, motion);
         }
         catch (const std::bad_alloc&)
         {
@@ -724,7 +730,7 @@ private:
     HRESULT stage(ID3D12Device* device, ID3D12GraphicsCommandList* list,
         Target& target, const level_view::View& view, const ModelCache& models,
         const D3D12_CPU_DESCRIPTOR_HANDLE* rtvs, D3D12_CPU_DESCRIPTOR_HANDLE dsv,
-        bool sampled)
+        bool sampled, const Motion* motion)
     {
         if (device == nullptr || list == nullptr || rtvs == nullptr)
             return E_POINTER;
@@ -1085,7 +1091,21 @@ private:
         }
 
         // Grass batches, one instanced draw per batch.
-        list->SetPipelineState(pipeline_.pso(true));
+        if (motion != nullptr)
+        {
+            if (pipeline_.motionPso() == nullptr)
+                return R5_UNEXPECTED;
+            list->SetGraphicsRootSignature(pipeline_.motionRoot());
+            list->SetGraphicsRootConstantBufferView(0, constGpu);
+            list->SetGraphicsRootDescriptorTable(4, windAdvance);
+            list->SetGraphicsRootDescriptorTable(5, samplerTable);
+            list->SetGraphicsRootConstantBufferView(6, motion->previous);
+            const D3D12_CPU_DESCRIPTOR_HANDLE moving[4]{rtvs[0], rtvs[1], rtvs[2], motion->velocity};
+            list->OMSetRenderTargets(4, moving, FALSE, &dsv);
+            list->SetPipelineState(pipeline_.motionPso());
+        }
+        else
+            list->SetPipelineState(pipeline_.pso(true));
         {
             UINT64 instCursor = 0;
             for (std::size_t i = 0; i < grassDraws; ++i)

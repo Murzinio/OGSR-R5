@@ -127,6 +127,7 @@
 
 #include "r5_native_forward.h"
 #include "r5_native_fx_capture.h"
+#include "r5_native_gpu_scene.h"
 #include "r5_native_light_targets.h"
 #include "r5_native_models.h"
 #include "r5_native_particles.h"
@@ -608,6 +609,7 @@ public:
             {
                 return E_INVALIDARG;
             }
+            targets.clearStandIn();
             const D3D12_CPU_DESCRIPTOR_HANDLE accumRtv =
                 targets.rtv(LightTargets::Plane::Accum);
             const D3D12_CPU_DESCRIPTOR_HANDLE sceneRtv =
@@ -1014,6 +1016,9 @@ public:
             // and the sorted glass, and ends before distortion.
             stage.next(r5_gpu::Pass::forward);
             std::optional<ParticlePass::GammaScope> forwardGamma;
+            // Where the draws inside the scope go: the scene, or an image beside it (GammaScope).
+            ID3D12Resource* drawScene = scene;
+            D3D12_CPU_DESCRIPTOR_HANDLE drawRtv = sceneRtv;
             if (forwardPass != nullptr)
             {
                 if (forwardTarget == nullptr || forwardView == nullptr ||
@@ -1035,11 +1040,13 @@ public:
                         *particleTarget, scene, sceneRtv, viewport, scissor);
                     if (FAILED(gammaHr))
                         return gammaHr;
+                    drawScene = forwardGamma->drawScene;
+                    drawRtv = forwardGamma->drawRtv;
                 }
                 if (forwardWater)
                 {
                     const HRESULT snapshotHr = forwardTarget->captureScene(
-                        list, scene);
+                        list, drawScene);
                     if (FAILED(snapshotHr))
                         return snapshotHr;
                 }
@@ -1050,14 +1057,14 @@ public:
                     const level_storm::Frame& storm = *forwardView->storm;
                     if (storm.puddles)
                     {
-                        const HRESULT copyHr = puddle_.snapshot(device, list, scene);
+                        const HRESULT copyHr = puddle_.snapshot(device, list, drawScene);
                         if (FAILED(copyHr))
                             return copyHr;
                     }
                     if (!storm.draws.empty())
                     {
                         const HRESULT stormHr = storm_.record(device, list, *arena,
-                            scene, sceneRtv, position, cameraDsv, viewport, scissor,
+                            drawScene, drawRtv, position, cameraDsv, viewport, scissor,
                             forwardView->viewProjection, storm, accum, stormBlur_);
                         if (FAILED(stormHr))
                             return stormHr;
@@ -1065,7 +1072,7 @@ public:
                     if (storm.puddles)
                     {
                         const HRESULT puddleHr = puddle_.record(device, list, *arena,
-                            sceneRtv, position, cameraDsv, viewport, scissor,
+                            drawRtv, position, cameraDsv, viewport, scissor,
                             forwardView->viewProjection, *storm.puddles, env0, env1,
                             puddleSky_[0], puddleSky_[1]);
                         if (FAILED(puddleHr))
@@ -1073,7 +1080,7 @@ public:
                     }
                 }
                 const HRESULT forwardHr = forwardPass->record(list,
-                    *forwardView, *forwardTarget, sceneRtv, cameraDsv,
+                    *forwardView, *forwardTarget, drawRtv, cameraDsv,
                     viewport, scissor, waterPipeline, arena, position,
                     accum, models, sky0, sky1);
                 if (FAILED(forwardHr))
@@ -1115,13 +1122,13 @@ public:
                     return E_INVALIDARG;
                 }
                 const D3D12_CPU_DESCRIPTOR_HANDLE particleSceneRtv =
-                    targets.rtv(LightTargets::Plane::Scene);
+                    forwardGamma.has_value() ? drawRtv : targets.rtv(LightTargets::Plane::Scene);
                 if (particleSceneRtv.ptr == 0)
                     return R5_UNEXPECTED;
                 const HRESULT particleHr = particlePass->record(list,
                     arena, *particles, particleViewProjection, *models,
                     positionData, *particleTarget, particleSceneRtv,
-                    cameraDsv, viewport, scissor, scene, transparentPass,
+                    cameraDsv, viewport, scissor, drawScene, transparentPass,
                     transparentTarget, forwardGamma.has_value());
                 if (FAILED(particleHr))
                     return particleHr;
@@ -1141,8 +1148,10 @@ public:
                         *particleTarget, scene, sceneRtv, viewport, scissor);
                     if (FAILED(gammaHr))
                         return gammaHr;
+                    drawScene = forwardGamma->drawScene;
+                    drawRtv = forwardGamma->drawRtv;
                 }
-                const HRESULT volumeHr = volumetric_.record(device, list, *arena, sunRays, lampCones, sceneRtv);
+                const HRESULT volumeHr = volumetric_.record(device, list, *arena, sunRays, lampCones, drawRtv);
                 if (FAILED(volumeHr))
                     return volumeHr;
             }
@@ -1202,10 +1211,21 @@ public:
                     !transparentStream->distort.empty();
                 if (distortionIssued != 0 || glassDrew)
                 {
+                    const bool standIn = gpu_scene::on(r5_gpu_scene::kDistortionSwap);
                     distHr = distortionPass->combine(list, *distortionTarget,
-                        scene, position);
+                        scene, position, standIn);
                     if (FAILED(distHr))
                         return distHr;
+                    if (standIn)
+                    {
+                        // From here the combined image is the scene: nothing is copied back.
+                        distHr = targets.standIn(device, distortionTarget->scratchTexture());
+                        if (FAILED(distHr))
+                            return distHr;
+                        scene = targets.texture(LightTargets::Plane::Scene);
+                        if (fxCapture != nullptr)
+                            fxCapture->retarget(scene);
+                    }
                 }
                 // Both transparent phases flushed above (sorted in record,
                 // glass in recordDistortion); a live target must report
@@ -1253,7 +1273,7 @@ public:
                 upload.lights_->GetGPUVirtualAddress());
             list->SetGraphicsRootShaderResourceView(4,
                 upload.lights_->GetGPUVirtualAddress() + kLightsBytes);
-            list->SetGraphicsRootDescriptorTable(2, targets.srv(0));
+            list->SetGraphicsRootDescriptorTable(2, targets.displaySrv());
             list->OMSetRenderTargets(1, &displayRtv, FALSE, nullptr);
             list->DrawInstanced(3, 1, 0, 0);
 

@@ -35,6 +35,10 @@
 //   wrap, bias 0. It serves the wind flow sampling and the hemi lookup,
 //   matching the R4 smp_linear2 and smp_linear states.
 //
+// A third grass PSO with its own root signature (slots 0..5 as above and
+// slot 6: root CBV b2, the previous frame's wind) also writes motion into a
+// fourth R16G16_FLOAT target (r5_native_motion_shader.h).
+//
 // Per-draw input assemblage, grass: vertex slot 0 carries float3 POSITION0
 // at byte 0 plus float3 TEXCOORD0 at byte 12 (stride 24); instance slot 1
 // carries five float4s as TEXCOORD1..5 at bytes 0/16/32/48/64 with step
@@ -73,6 +77,8 @@
 #include <cstring>
 #include <string>
 
+#include "r5_native_gpu_scene.h"
+#include "r5_native_motion_shader.h"
 #include "r5_native_pipeline.h"
 #include "../../Include/level_gbuffer_shader.h"
 #include "../../Include/level_meadow_shader.h"
@@ -150,7 +156,7 @@ public:
         if (FAILED(hr))
             return fail(hr);
 
-        hr = createRoot(device);
+        hr = createRoot(device, false, root_);
         if (FAILED(hr))
             return fail(hr);
         hr = createGrass(device, grassVS.Get(), grassPS.Get(), &psos_[0]);
@@ -159,6 +165,25 @@ public:
         hr = createLod(device, lodVS.Get(), lodPS.Get(), &psos_[1]);
         if (FAILED(hr))
             return fail(hr);
+        if (gpu_scene::allowed(r5_gpu_scene::kGbufferMotion))
+        {
+            // Grass that also writes its motion; b2 for the previous wind is the last parameter.
+            const std::string moving = motion_shader::grass();
+            Microsoft::WRL::ComPtr<ID3DBlob> movingVS;
+            Microsoft::WRL::ComPtr<ID3DBlob> movingPS;
+            hr = compileStage(moving.c_str(), "VSGrassMotion", level_meadow_shader::vsProfile, &movingVS);
+            if (FAILED(hr))
+                return fail(hr);
+            hr = compileStage(moving.c_str(), "PSGrassMotion", level_meadow_shader::psProfile, &movingPS);
+            if (FAILED(hr))
+                return fail(hr);
+            hr = createRoot(device, true, motionRoot_);
+            if (FAILED(hr))
+                return fail(hr);
+            hr = createGrass(device, movingVS.Get(), movingPS.Get(), &motionPso_, true);
+            if (FAILED(hr))
+                return fail(hr);
+        }
 
         device_ = device;
         return S_OK;
@@ -171,6 +196,8 @@ public:
         for (auto& pso : psos_)
             pso.Reset();
         root_.Reset();
+        motionPso_.Reset();
+        motionRoot_.Reset();
         device_ = nullptr;
     }
 
@@ -188,6 +215,11 @@ public:
             return nullptr;
         return grass ? psos_[0].Get() : psos_[1].Get();
     }
+
+    // The grass pipeline that also writes motion into a fourth target, and its root signature: the
+    // meadow one with b2 as slot 6. Null when that is switched off.
+    ID3D12RootSignature* motionRoot() const noexcept { return motionRoot_.Get(); }
+    ID3D12PipelineState* motionPso() const noexcept { return motionPso_.Get(); }
 
 private:
     static constexpr UINT kMeadowBytes = 800;
@@ -448,7 +480,7 @@ private:
     }
 
     // Creates the descriptor ranges, constant bindings and static samplers used by meadow draws.
-    HRESULT createRoot(ID3D12Device* device)
+    HRESULT createRoot(ID3D12Device* device, bool motion, Microsoft::WRL::ComPtr<ID3D12RootSignature>& out)
     {
         D3D12_DESCRIPTOR_RANGE baseRange{};
         baseRange.RangeType = D3D12_DESCRIPTOR_RANGE_TYPE_SRV;
@@ -478,7 +510,10 @@ private:
         samplerRange.RegisterSpace = 0;
         samplerRange.OffsetInDescriptorsFromTableStart = 0;
 
-        D3D12_ROOT_PARAMETER params[6]{};
+        D3D12_ROOT_PARAMETER params[7]{};
+        params[6].ParameterType = D3D12_ROOT_PARAMETER_TYPE_CBV; // b2, only with motion
+        params[6].Descriptor.ShaderRegister = 2;
+        params[6].ShaderVisibility = D3D12_SHADER_VISIBILITY_VERTEX;
         params[0].ParameterType = D3D12_ROOT_PARAMETER_TYPE_CBV;
         params[0].Descriptor.ShaderRegister = 0;
         params[0].Descriptor.RegisterSpace = 0;
@@ -525,7 +560,7 @@ private:
 
         D3D12_VERSIONED_ROOT_SIGNATURE_DESC versioned{};
         versioned.Version = D3D_ROOT_SIGNATURE_VERSION_1_0;
-        versioned.Desc_1_0.NumParameters = 6;
+        versioned.Desc_1_0.NumParameters = motion ? 7u : 6u;
         versioned.Desc_1_0.pParameters = params;
         versioned.Desc_1_0.NumStaticSamplers = 1;
         versioned.Desc_1_0.pStaticSamplers = &sampler;
@@ -542,8 +577,8 @@ private:
         if (FAILED(hr) || !blob || blob->GetBufferSize() == 0)
             return FAILED(hr) ? hr : E_FAIL;
         hr = device->CreateRootSignature(0, blob->GetBufferPointer(),
-            blob->GetBufferSize(), IID_PPV_ARGS(&root_));
-        if (FAILED(hr) || !root_)
+            blob->GetBufferSize(), IID_PPV_ARGS(&out));
+        if (FAILED(hr) || !out)
             return FAILED(hr) ? hr : E_FAIL;
         return S_OK;
     }
@@ -616,7 +651,7 @@ private:
 
     // Creates the instanced grass PSO with the detail mesh and instance layout.
     HRESULT createGrass(ID3D12Device* device, ID3DBlob* vs, ID3DBlob* ps,
-        Microsoft::WRL::ComPtr<ID3D12PipelineState>* out)
+        Microsoft::WRL::ComPtr<ID3D12PipelineState>* out, bool motion = false)
     {
         if (device == nullptr || vs == nullptr || ps == nullptr || out == nullptr)
             return E_INVALIDARG;
@@ -638,6 +673,12 @@ private:
         };
         D3D12_GRAPHICS_PIPELINE_STATE_DESC desc{};
         fillDeferred(desc, vs, ps, layout, 7, D3D12_CULL_MODE_NONE);
+        if (motion)
+        {
+            desc.pRootSignature = motionRoot_.Get();
+            desc.NumRenderTargets = 4;
+            desc.RTVFormats[3] = DXGI_FORMAT_R16G16_FLOAT;
+        }
         const HRESULT hr = r5_shader::graphicsPipeline(device, &desc,
             IID_PPV_ARGS(&*out));
         if (FAILED(hr) || !*out)
@@ -683,6 +724,8 @@ private:
     ID3D12Device* device_ = nullptr;
     Microsoft::WRL::ComPtr<ID3D12RootSignature> root_;
     Microsoft::WRL::ComPtr<ID3D12PipelineState> psos_[2];
+    Microsoft::WRL::ComPtr<ID3D12RootSignature> motionRoot_;
+    Microsoft::WRL::ComPtr<ID3D12PipelineState> motionPso_;
 };
 
 } // namespace r5::native
