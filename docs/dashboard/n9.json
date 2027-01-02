@@ -1,9 +1,9 @@
 {
   "byline": "Written by Claude Opus 5.6 (claude-opus-5-6), Tech Lead",
-  "updated": "2027-01-02 07:15",
+  "updated": "2027-01-02 08:42",
   "title": "R5 DX12 N9: performance",
   "plan": "https://github.com/Murzinio/OGSR-R5/blob/main/docs/R5_PERFORMANCE_PLAN.md",
-  "now": "Round 2 is on main: the stutter in the fight is gone. Round 3 is in its last corrections: each moving shadow caster is prepared once per frame instead of eight times, about 3 ms in the fight.",
+  "now": "Round 3 is on main: the fight gained about 10 fps. Round 4 works on the lamp shadows and prepares the handover that a render thread needs.",
   "owner": "Switch on the new temporal anti-aliasing? It saves 0.8 to 1.05 ms per frame standing and changes bright pixels by a tenth of a step on average.",
   "goal": "R5 DX12 within 10 % of R4 on Cordon, with the same picture, and without the 35 to 45 ms stutter.",
   "results": {
@@ -13,9 +13,9 @@
         "test": "Standing",
         "preset": "Default",
         "r4": {
-          "fps": 254.0,
-          "p95": 4.494,
-          "low1": 171.9
+          "fps": 251.6,
+          "p95": 4.5,
+          "low1": 167.6
         },
         "start": {
           "fps": 74.9,
@@ -23,18 +23,18 @@
           "low1": 48.2
         },
         "current": {
-          "fps": 173.2,
-          "p95": 6.766,
-          "low1": 121.5
+          "fps": 169.9,
+          "p95": 6.903,
+          "low1": 120.1
         }
       },
       {
         "test": "Standing",
         "preset": "Extreme",
         "r4": {
-          "fps": 184.6,
-          "p95": 6.064,
-          "low1": 136.3
+          "fps": 180.1,
+          "p95": 6.162,
+          "low1": 120.6
         },
         "start": {
           "fps": 73.4,
@@ -42,18 +42,18 @@
           "low1": 48.4
         },
         "current": {
-          "fps": 133.1,
-          "p95": 8.858,
-          "low1": 83.8
+          "fps": 134.9,
+          "p95": 8.529,
+          "low1": 101.5
         }
       },
       {
         "test": "Walking",
         "preset": "Default",
         "r4": {
-          "fps": 287.8,
-          "p95": 4.224,
-          "low1": 189.2
+          "fps": 284.4,
+          "p95": 4.251,
+          "low1": 186.4
         },
         "start": {
           "fps": 110.7,
@@ -61,18 +61,18 @@
           "low1": 52.5
         },
         "current": {
-          "fps": 199.3,
-          "p95": 6.271,
-          "low1": 117.6
+          "fps": 196.0,
+          "p95": 6.362,
+          "low1": 113.8
         }
       },
       {
         "test": "Walking",
         "preset": "Extreme",
         "r4": {
-          "fps": 203.9,
-          "p95": 5.783,
-          "low1": 128.5
+          "fps": 201.7,
+          "p95": 5.849,
+          "low1": 141.8
         },
         "start": {
           "fps": 89.9,
@@ -80,18 +80,18 @@
           "low1": 51.4
         },
         "current": {
-          "fps": 147.1,
-          "p95": 7.996,
-          "low1": 98.3
+          "fps": 148.1,
+          "p95": 7.966,
+          "low1": 95.5
         }
       },
       {
         "test": "Fight",
         "preset": "Default",
         "r4": {
-          "fps": 197.9,
-          "p95": 6.328,
-          "low1": 112.3
+          "fps": 200.4,
+          "p95": 6.1,
+          "low1": 112.4
         },
         "start": {
           "fps": 21.0,
@@ -99,18 +99,18 @@
           "low1": 13.6
         },
         "current": {
-          "fps": 73.6,
-          "p95": 17.688,
-          "low1": 49.4
+          "fps": 84.2,
+          "p95": 15.39,
+          "low1": 50.8
         }
       },
       {
         "test": "Fight",
         "preset": "Extreme",
         "r4": {
-          "fps": 150.4,
-          "p95": 7.778,
-          "low1": 75.5
+          "fps": 149.9,
+          "p95": 7.69,
+          "low1": 98.6
         },
         "start": {
           "fps": 21.3,
@@ -118,9 +118,9 @@
           "low1": 11.9
         },
         "current": {
-          "fps": 75.3,
-          "p95": 16.713,
-          "low1": 50.4
+          "fps": 85.1,
+          "p95": 14.794,
+          "low1": 57.1
         }
       }
     ]
@@ -371,14 +371,33 @@
         },
         {
           "name": "Round 3: prepare each moving shadow caster once per frame",
-          "state": "running",
+          "state": "done",
           "who": "Claude Sonnet 5.6 high",
-          "note": "Reviewed, last corrections. About 3 ms in the fight."
+          "note": "Saves 1.2 to 1.3 ms in the fight."
         },
         {
           "name": "Round 3: blood marks on several threads, and a fault in them from before N9",
+          "state": "done",
+          "who": "Claude Sonnet 5.6 medium",
+          "note": "Saves 1.9 to 2.2 ms in the fight. The fault is fixed."
+        },
+        {
+          "name": "Round 3: what is left on the graphics card",
+          "state": "dropped",
+          "who": "Claude Sonnet 5.6 high",
+          "note": "One idea built and measured, no gain."
+        },
+        {
+          "name": "Round 4: go through the objects around a lamp once instead of six times (34)",
           "state": "running",
-          "who": "Claude Sonnet 5.6 medium"
+          "who": "Claude Sonnet 5.6 high",
+          "note": "Estimate first."
+        },
+        {
+          "name": "Round 4: clean handover from preparing to drawing, still one thread",
+          "state": "running",
+          "who": "Claude Sonnet 5.6 high",
+          "note": "Needed before a render thread."
         }
       ]
     },
@@ -534,6 +553,10 @@
     {
       "date": "2027-01-02",
       "text": "Round 2 merged to main. The stutter once a second in the fight is gone."
+    },
+    {
+      "date": "2027-01-02",
+      "text": "Round 3 merged to main. Fight, average fps R4 / DX12: Default 200 / 84, Extreme 150 / 85. An old fault with marks on bodies is fixed. Round 4 started."
     }
   ]
 }

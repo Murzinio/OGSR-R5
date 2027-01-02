@@ -206,6 +206,10 @@ The work fills the four existing N9 milestones. A milestone can close with a neg
 
 **Round 2**, from the profile after it: standing at Default the CPU and the GPU take about the same time (5.9 and 5.8 ms; R4's whole frame 3.9). So one fix for each: sun and lamp lists on several threads, and temporal anti-aliasing. The third is the stutter of the fight: DX12's slowest 1 % of frames take 28 ms on average, R4's 9, and nearly all of them wait in one function (`ensureTargets`) about once a second.
 
+**Round 3** (merged 2 January 2027): 1.9 to 2.2 ms and 1.2 to 1.3 ms saved in the moving fight, see the [fixes page](R5_PERFORMANCE_FIXES.md#round-3-merged-on-2-january-2027).
+
+**Round 4**, from the profile after it (Default, with `temporal_direct`): the fight takes 11.7 ms, all of it on the main thread: game logic 1.35, preparing the picture 7.0 (local lights 2.0, commit 1.5, graph 0.9, sun 1.4, harvest 0.8), recording and presenting 3.3. The GPU needs 4.75 ms and R4's whole frame about 5.0. Slow frames are longer everywhere, no single stall is left. Standing, the main thread takes 5.2 and the GPU 4.5 ms, against 4.0 for R4. So round 4 works on the lamp lists and prepares the handover a render thread needs.
+
 ### Short tests
 
 Fixes are compared inside one start (2 January 2027): frame times of two starts differ by up to 2.8 ms without a cause in the code. The check tool switches each fix off and on every few seconds and compares neighbouring blocks, which shows differences from about 0.05 ms standing and 0.35 ms in the fight.

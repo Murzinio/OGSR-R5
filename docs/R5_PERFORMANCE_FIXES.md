@@ -4,7 +4,7 @@
 
 Vulkan columns checked against the source by Claude Sonnet 5.6 (claude-sonnet-5-6), 1 January 2027.
 
-One row per fix of the [performance plan](R5_PERFORMANCE_PLAN.md) (N9). A row is added when work on a fix starts and completed when it is measured, also when it didn't help. The Vulkan lead can start from the Vulkan column. The first two rounds are measured and merged.
+One row per fix of the [performance plan](R5_PERFORMANCE_PLAN.md) (N9). A row is added when work on a fix starts and completed when it is measured, also when it didn't help. The Vulkan lead can start from the Vulkan column. The first three rounds are measured and merged.
 
 **How to read the renderer columns**
 
@@ -82,22 +82,45 @@ The slowest 1 % of the fight improved from 38 to 49 fps at Default and from 34 t
 
 ### A fault worth knowing
 
-`resolve_copy` first made the whole picture black, past 2,201 tests, a review and the debug layer. Two passes of one command list wrote different textures into the same descriptor slot, and the GPU reads the slot only when it runs the list. All 103 places that write such slots were then checked. One more real fault came up, older than N9: the pass for marks on bodies always used the same slot, so a frame could overwrite the data of the frame before. Its fix is part of round 3. **Vulkan has the same rule:** a descriptor set may not be changed while a recorded command buffer still uses it.
+`resolve_copy` first made the whole picture black, past 2,201 tests, a review and the debug layer. Two passes of one command list wrote different textures into the same descriptor slot, and the GPU reads the slot only when it runs the list. All 103 places that write such slots were then checked. One more real fault came up, older than N9: the pass for marks on bodies always used the same slot, so a frame could overwrite the data of the frame before. Its fix came with round 3. **Vulkan has the same rule:** a descriptor set may not be changed while a recorded command buffer still uses it.
 
-## Round 3: being built
+## Round 3: merged on 2 January 2027
 
-| Fix | What is wrong | Measured on the branch | R4 | DX12 | Vulkan |
+Measured inside one start of the Release build `ed83d859b`, 16 pairs of blocks per cell. Saved ms per frame in the moving fight, Extreme / Default. Standing, neither changes the frame time.
+
+| Fix (switch) | What was wrong | What changed | Saved in the moving fight | R4 | Vulkan |
 |---|---|---|---|---|---|
-| Record each moving shadow caster once per frame, branch `n9-caster-once` | 1,452 records per frame for 189 different casters in the fight | fight 3.0 ± 1.3 ms | no | gets it | can copy: the collector is shared, its lead decides |
-| Blood marks calculated on several threads, branch `n9-harvest` | One thread calculated every mark on every body each frame, 1.2 ms in the fight | fight about 1 ms | no: kept as reference | gets it | later: uses the shared collector, its lead decides |
-| Right frame slot for marks on bodies, same branch | See above | a fault, no gain | no | gets it | to check |
+| **Blood marks on several threads** (`wallmark_skin`) | One thread calculated every mark on every body in each frame | The marks are spread over the engine's thread pool, same marks in the same order | 2.16 ± 0.45 / 1.94 ± 0.47 | no: kept as reference | later: uses the shared collector, its lead decides |
+| **Record each moving shadow caster once per frame** (`caster_once`) | In the fight 1,452 records per frame were made for 189 different casters | The record of the first shadow view is used again by the others, about 1,900 times per frame | 1.21 ± 0.50 / 1.28 ± 0.43 | no | can copy: the collector is shared, its lead decides |
+| **Right frame slot for marks on bodies** (no switch) | The pass always used the same slot, so a frame could overwrite the data of the frame before. Older than N9 | It uses the slot and view of its own frame and refuses invalid ones | a fault, no gain | no | to check |
+
+**Result, one short pair of runs per preset** (average fps, `temporal_direct` off):
+
+| | R4 | DX12 | DX12 against R4 |
+|---|---|---|---|
+| Default standing / walking / fight | 252 / 284 / 200 | 170 / 196 / 84 | 68 / 69 / 42 % |
+| Extreme standing / walking / fight | 180 / 202 / 150 | 135 / 148 / 85 | 75 / 73 / 57 % |
+
+The slowest 1 % of the fight: 51 fps at Default, 57 at Extreme. The merged commit `0227cbe5e` adds one repair found in the last review: the particle pass kept a reference to the old scene picture when its resources were rebuilt, which also left three resources alive at quit. The pictures were compared without marks on bodies close up.
+
+### Tried and taken out
+
+| Idea | Why |
+|---|---|
+| Convert only the covered part of the picture for forward draws (`forward_rect`, branch `n9-gpu-rest`) | 0.00 ± 0.02 ms of GPU time. Every view that was checked draws glass, particles or sprites, so the conversion is needed |
+
+## Round 4: being built
+
+| Task | What it is for | State |
+|---|---|---|
+| One walk over the objects per point light instead of six (34), branch `n9-lamp-walk` | Local lights take 2.0 ms of the fight, 0.8 ms standing | Estimate first, built only if it saves 0.2 ms or more |
+| Clean handover from preparing to drawing, branch `n9-prepare` | Needed before a render thread; still one thread. The render thread itself is the owner's decision | Started |
 
 ## Planned, not started
 
 | Fix | R4 | DX12 | Vulkan |
 |---|---|---|---|
 | Keep what lies still (32) | no | gets it | can copy: the collector is shared, its lead decides |
-| Point lamps: collect static objects once per lamp instead of once per face (34) | no | gets it | can copy: the same collector |
 | Skip hidden lamps (21) | no: has it | gets it | can copy: both use the same collected lamps. A test on the CPU in the collector reaches both, a test on the GPU has to be built twice |
 | Keep the scene between frames; prepare it on several threads ([structure notes](RENDERER_STRUCTURE_NOTES.md)) | no | gets it | **gets it** for the shared collector; its GPU part needs its own step |
 | Record on several threads; render thread | no: records sun and lamp shadows in parallel already | gets it | can copy |
