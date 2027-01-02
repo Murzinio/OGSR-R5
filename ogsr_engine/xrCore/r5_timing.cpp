@@ -183,6 +183,16 @@ void csvCount(unsigned view, r5_csv::Count item, unsigned long long value) noexc
     csvTable().count(currentFrame.load(std::memory_order_relaxed), view, item, value);
 }
 
+unsigned csvFrame() noexcept { return currentFrame.load(std::memory_order_relaxed); }
+
+void csvCountAt(unsigned frame, unsigned view, r5_csv::Count item, unsigned long long value) noexcept
+{
+    if (!csvOn())
+        return;
+    std::scoped_lock guard(csvLock);
+    csvTable().count(frame, view, item, value);
+}
+
 void csvCpu(unsigned view, r5_csv::Cpu part, double ms) noexcept
 {
     if (!csvOn())

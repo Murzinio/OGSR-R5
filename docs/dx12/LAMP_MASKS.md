@@ -34,15 +34,20 @@ All need `-r5_diag`.
 |---|---|---|
 | `-r5_fix_off lamp_masks`, console `r5_fix_off` | any time, per view | No masks are built, allocated or bound, and the shader is the loop as it was before N9: every lamp row, without the early exits. Both pipelines are made at start, so this switches within one session ([r5_fix_switches.h](../../ogsr_engine/Include/r5_fix_switches.h)). |
 | `-r5_zero_lamps`, console `r5_zero_lamps 1` | any time, per view (taken when the view is finished) | The loop gets no rows. Uploads, lamp shadows, cones and the sun stay. The `lights` time saved is the most any culling of lamps in the loop can save. The picture is wrong on purpose. |
-| `-r5_lamp_mask_check` | start only | The masked loop runs over every lamp. A pixel where a lamp that reaches it (range and gate) is missing from the masks is written as (4096, 0, 4096) into the light plane. The log says which views were not checked (`R5LAMPMASK unchecked`). |
-| `-r5_lamp_mask_clear` | start only, with the check | Positive control: in the first batch, the lamp that the most tiles hold has its depth bins cleared. The check must mark its pixels. The log names the row (`R5LAMPMASK control`). |
+| `-r5_lamp_mask_check` | start only | The masked loop runs over every lamp and counts, per view, the hits the masks miss: a lamp that reaches a pixel (range and gate) and is not in that pixel's masks. The picture is the same. The log says which views were not checked (`R5LAMPMASK unchecked`). |
+| `-r5_lamp_mask_clear` | start only, with the check | Positive control: the masks of one lamp of the first batch are cleared, the one that lit the most pixels of the last checked view. The count must then be above zero. |
 | `-r5_lamp_early_off` | start only | Compiles the masked loop without the early exits: the range test comes after `pow`, and the view vector (with its square root) before the range test. Same picture. |
 
 The first and last of the start switches change the shader text, so those variants are not in the built-in shader file and are compiled at start.
 
 ## Reading the check
 
-Read the light plane, not the final picture: full fog can hide the mark there. The engine dumps (`-level_live_dir`, `-level_live_frames`) write `<view>.accum.raw` for the main and the scope view: RGBA16F, width × height × 8 bytes, the direct light before emission. A miss is a texel with red and blue of 4000 or more; later lamp batches add to it but cannot lower it. Run the positive control first: with `-r5_lamp_mask_clear` there must be such texels, without it none.
+The shader counts into a buffer that is read when the frame slot is used again. The log gets two lines for the first checked view, for the first one with a miss and then for every 600 views, the main and the scope view apart:
+
+- `R5LAMPMASK check`: `missed_hits`, `max_in_view` and `views_with_misses` since the last line; of the last view the cleared row, the pixels that row lit, the rows of the first batch and how many of them lit a pixel.
+- `R5LAMPMASK lit`: of the last view, `row:pixels` of the first batch.
+
+The frame CSV (`-r5_gpu_timers`) has `lamp_checked` and `lamp_missed_hits` per view. Run the positive control first: with `-r5_lamp_mask_clear` the count must be above zero, without it zero. The first views have no count to choose a lamp from, so nothing is cleared in them.
 
 Under `-r5_diag` the log gets a line `R5LAMPMASK` every 600 light passes (main and scope view share the count): mean and largest CPU time of building and copying the masks; and of the last pass the lamp rows, batches, tile edge, tiles across and the mean number of rows a tile keeps (first batch, before the depth bins).
 
