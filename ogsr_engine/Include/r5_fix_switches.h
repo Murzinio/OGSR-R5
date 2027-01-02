@@ -37,7 +37,8 @@
     X(resolve_copy) \
     X(wallmark_skin) \
     X(caster_once) \
-    X(shadow_proof)
+    X(shadow_proof) \
+    X(manowar_direct)
 
 namespace r5_fix_switches
 {

@@ -141,6 +141,7 @@ The PC was slower than in the round 3 check, R4 too, so only the percentages can
 
 | Task | What it is for | State |
 |---|---|---|
+| Manowar shafts (`manowar_direct`), GPT-6.3 Astra (gpt-6.3-astra), 2 January 2027 | DX12 bloom and grade sample the slot's original FP16 result. Skips a 56.25 MiB copy at 1440p. R4 and Vulkan unchanged. | Prototype, Extreme standing, six pairs in one Release run. GPU saved 0.065 ± 0.012 ms and frame time saved 0.060 ± 0.030 ms. 150.8 to 152.1 fps. The 1% low fell from 102.6 to 99.9 fps with high uncertainty. Repeat on the combined build. |
 | Render thread, branch `n9-render-thread` | Approved by the owner on 2 January 2027, off by default until it is proven. Step 1 (drawing on a second thread, waited for) works; its review found a possible hang when the window loses focus during a resolution change | Being fixed, step 2 (the overlap) follows |
 | Independent study of what is left, branch `n9-neon-counters` (counters only) | Asked for by the owner, by Gemini Neon | Started |
 
