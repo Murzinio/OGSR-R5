@@ -703,9 +703,10 @@ inline bool collectShadowGraph(R_dsgraph_structure& graph, uint32_t contextId, c
     {
         r5_timing::csvCount(pip ? 1u : 0u, r5_csv::Count::caster_made, made);
         r5_timing::csvCount(pip ? 1u : 0u, r5_csv::Count::caster_reused, again);
-        level_caster_once::Tally& tally = level_caster_once::tally();
-        if (level_caster_once::compare != 0 && tally.due(dev))
-            Msg("R5CASTERCMP frame=%u mode=%d checked=%llu differences=%llu last=%s", dev, level_caster_once::compare,
+        const int mode = level_caster_once::compare;
+        level_caster_once::Tally& tally = level_caster_once::tally(mode);
+        if (mode != 0 && tally.due(dev))
+            Msg("R5CASTERCMP frame=%u mode=%d checked=%llu differences=%llu last=%s", dev, mode,
                 static_cast<unsigned long long>(tally.checked), static_cast<unsigned long long>(tally.differences),
                 tally.last);
     }

@@ -243,15 +243,30 @@ inline bool splitModelVs(const char* vsn, bool& cutout, uint32_t& suffix) noexce
     return true;
 }
 
-// Whether the bones a record was made from still hold its values.
-inline bool samePose(const level_caster_once::Cache::Entry& entry)
+// Whether the bones a record was made from still hold its values. With capture (compare mode) every bone is read
+// once into it and the match is made on those values.
+inline bool samePose(const level_caster_once::Cache::Entry& entry, level_caster_once::Captured* capture)
 {
     CKinematics* skeleton = static_cast<CKinematics*>(entry.pose.skeleton);
     static_assert(sizeof(entry.pose.rigid) == sizeof(Fmatrix), "a bone matrix is 16 floats");
+    static_assert(sizeof(capture->rigid) == sizeof(Fmatrix), "a bone matrix is 16 floats");
     if (entry.record.mesh->influences == 0u)
-        return std::memcmp(&skeleton->LL_GetTransform_R(entry.pose.bone), entry.pose.rigid, sizeof(Fmatrix)) == 0;
-    return level_caster_once::samePalette(entry.record.palette, [skeleton](std::size_t bone, float(&rows)[12]) {
+    {
+        const Fmatrix matrix = skeleton->LL_GetTransform_R(entry.pose.bone);
+        if (capture)
+            std::memcpy(capture->rigid, &matrix, sizeof(matrix));
+        return std::memcmp(&matrix, entry.pose.rigid, sizeof(Fmatrix)) == 0;
+    }
+    const auto live = [skeleton](std::size_t bone, float(&rows)[12]) {
         level_skin_bridge::boneRows(skeleton->LL_GetTransform_R(static_cast<u16>(bone)), rows);
+    };
+    if (!capture)
+        return level_caster_once::samePalette(entry.record.palette, live);
+    capture->palette.resize(entry.record.palette.size());
+    for (std::size_t bone = 0; bone < capture->palette.size(); ++bone)
+        live(bone, capture->palette[bone].rows);
+    return level_caster_once::samePalette(entry.record.palette, [capture](std::size_t bone, float(&rows)[12]) {
+        std::memcpy(rows, capture->palette[bone].rows, sizeof(rows));
     });
 }
 
@@ -268,12 +283,13 @@ inline bool samePose(const level_caster_once::Cache::Entry& entry)
 // _MatrixItem and _MatrixItemS (same leading fields, no inheritance) bind;
 // objectMatrix is the actual world transform (item.Matrix on both callers)
 // and cascade the cull/view-projection matrix the WVP is built against.
-// pose, when given, receives where the bones of the record were read.
+// pose, when given, receives where the bones of the record were read. captured, when given, is used in place of the
+// live bones (compare mode).
 template <typename Item, typename Reject>
 inline bool buildGeometryDraw(const Item& item, const Fmatrix& objectMatrix, const Fmatrix& cascade,
     uint32_t ordinal, float lod, uint32_t object, const char* vsn, const char* psn,
     uint32_t expectedSuffix, Reject&& reject, level_shadow_model::Draw& out, bool* omitted = nullptr,
-    level_caster_once::Pose* pose = nullptr)
+    level_caster_once::Pose* pose = nullptr, const level_caster_once::Captured* captured = nullptr)
 {
     const uint32_t type = item.pVisual->Type;
     if (type != static_cast<uint32_t>(MT_SKELETON_GEOMDEF_PM) &&
@@ -382,7 +398,11 @@ inline bool buildGeometryDraw(const Item& item, const Fmatrix& objectMatrix, con
         if (level_backend::vulkan())
             parent->ReferenceDrawn("vk_shadow");
         // Read once: the world matrix and the key of a kept record come from the same values.
-        const Fmatrix boneMatrix = parent->LL_GetTransform_R(static_cast<u16>(bone));
+        Fmatrix boneMatrix;
+        if (captured)
+            std::memcpy(&boneMatrix, captured->rigid, sizeof(boneMatrix));
+        else
+            boneMatrix = parent->LL_GetTransform_R(static_cast<u16>(bone));
         worldF.mul_43(objectMatrix, boneMatrix);
         if (pose)
         {
@@ -564,7 +584,18 @@ inline bool buildGeometryDraw(const Item& item, const Fmatrix& objectMatrix, con
         return reject(vsn, psn, "index_window");
 
     std::vector<level_skin::Bone> palette;
-    if (influences != 0u)
+    if (influences != 0u && captured)
+    {
+        // The same bones the match read, checked as fillPalette checks the live ones.
+        palette = captured->palette;
+        if (palette.size() != boneCount)
+            return reject(vsn, psn, "captured_bone_count");
+        for (const level_skin::Bone& bone : palette)
+            for (const float value : bone.rows)
+                if (!std::isfinite(value))
+                    return reject(vsn, psn, "palette_not_finite");
+    }
+    else if (influences != 0u)
     {
         if (!level_skin_bridge::fillPalette(parent, boneCount, palette))
             return reject(vsn, psn, "palette_not_finite");
@@ -611,7 +642,8 @@ inline bool buildGeometryDraw(const Item& item, const Fmatrix& objectMatrix, con
 inline bool consider(SPass* pass, const R_dsgraph::_MatrixItem& item, float lod, uint32_t object,
     const Fmatrix& cascade, uint32_t dev, uint32_t play, bool pip,
     level_shadow::Cascade& kc, uint32_t& ordinal, const char** why = nullptr,
-    level_caster_once::Cache* cache = nullptr, bool* reused = nullptr)
+    level_caster_once::Cache* cache = nullptr, bool* reused = nullptr,
+    const level_caster_once::Captured* captured = nullptr)
 {
     auto reject = [&](const char* vsn, const char* psn, const char* reason) {
         if (why)
@@ -678,7 +710,12 @@ inline bool consider(SPass* pass, const R_dsgraph::_MatrixItem& item, float lod,
         source.alphaRef = level_gloss::alphaRef(ps_r_alphatest_threshold);
         static_assert(sizeof(source.objectWorld) == sizeof(item.Matrix), "an object matrix is 16 floats");
         std::memcpy(source.objectWorld, &item.Matrix, sizeof(source.objectWorld));
-        if (const auto* kept = cache->find(key, source, detail::samePose))
+        level_caster_once::Captured seen;
+        level_caster_once::Captured* const capture = level_caster_once::compare != 0 ? &seen : nullptr;
+        const auto posed = [capture](const level_caster_once::Cache::Entry& entry) {
+            return detail::samePose(entry, capture);
+        };
+        if (const auto* kept = cache->find(key, source, posed))
         {
             level_shadow_model::Draw drawn = kept->record;
             drawn.ordinal = ordinal;
@@ -686,37 +723,52 @@ inline bool consider(SPass* pass, const R_dsgraph::_MatrixItem& item, float lod,
             std::memcpy(&world, drawn.world, sizeof(world));
             wvp.mul(cascade, world);
             std::memcpy(drawn.wvp, &wvp, sizeof(drawn.wvp));
-            // The window check of a new record, asked for this one too.
-            if (!level_shadow_model::windowBelow(drawn.mesh, drawn.first, drawn.count, drawn.vertices, level_checked::once()))
-                return reject(detail::vsName(pass), detail::psName(pass), "index_window");
-            // Only the image part of a cutout is done again: the image cache can refuse a name it handed out before.
-            if (drawn.alpha && !cutoutImage(drawn, detail::vsName(pass), detail::psName(pass)))
-                return false;
-            if (level_caster_once::compare != 0)
+            if (reused)
+                *reused = true;
+            const uint32_t at = ordinal;
+            // The window check of a new record, asked for this one too. Only the image part of a cutout is done
+            // again: the image cache can refuse a name it handed out before.
+            const auto again = [&] {
+                if (!level_shadow_model::windowBelow(drawn.mesh, drawn.first, drawn.count, drawn.vertices, level_checked::once()))
+                    return reject(detail::vsName(pass), detail::psName(pass), "index_window");
+                if (drawn.alpha && !cutoutImage(drawn, detail::vsName(pass), detail::psName(pass)))
+                    return false;
+                return push(drawn);
+            };
+            const bool taken = again();
+            if (capture)
             {
-                // The old path into a list of its own: it reads the same item and bones and calls no game code.
+                // The old path into a list of its own, from the same item and the captured bones; it calls no game
+                // code. Both have to take the draw or both refuse it, the draw limit included.
                 level_shadow::Cascade fresh;
-                uint32_t at = ordinal;
+                uint32_t next = at;
                 const char* refused = nullptr;
-                const bool built = consider(pass, item, lod, object, cascade, dev, play, pip, fresh, at, &refused) &&
+                const bool built =
+                    consider(pass, item, lod, object, cascade, dev, play, pip, fresh, next, &refused, nullptr, nullptr,
+                        capture) &&
                     !fresh.models.empty();
-                level_shadow_model::Draw checked = drawn;
-                if (level_caster_once::compare == 2)
+                const char* difference = nullptr;
+                if (taken && built)
                 {
-                    if (!checked.palette.empty())
-                        checked.palette.own()[0].rows[3] += 1.f;
-                    else
-                        checked.world[12] += 1.f;
+                    level_shadow_model::Draw checked = kc.models.back();
+                    if (level_caster_once::compare == 2)
+                    {
+                        if (!checked.palette.empty())
+                            checked.palette.own()[0].rows[3] += 1.f;
+                        else
+                            checked.world[12] += 1.f;
+                    }
+                    difference = level_caster_once::difference(fresh.models.back(), checked);
                 }
-                const char* difference = built ? level_caster_once::difference(fresh.models.back(), checked) :
-                    refused ? refused : "not_drawn";
-                if (level_caster_once::tally().add(difference))
+                else if (taken != built)
+                {
+                    difference = !taken ? "kept_refused" : refused ? refused : "not_drawn";
+                }
+                if (level_caster_once::tally(level_caster_once::compare).add(difference))
                     Msg("R5CASTERCMP frame=%u difference=%s object=%u model=%s", dev, difference, object,
                         item.pVisual->getDebugName().c_str());
             }
-            if (reused)
-                *reused = true;
-            return push(drawn);
+            return taken;
         }
     }
 
@@ -758,7 +810,7 @@ inline bool consider(SPass* pass, const R_dsgraph::_MatrixItem& item, float lod,
     bool omitted = false;
     level_caster_once::Pose pose;
     if (!buildGeometryDraw(item, item.Matrix, cascade, ordinal, lod, object, vsn, psn,
-            suffix, reject, drawn, &omitted, cache ? &pose : nullptr))
+            suffix, reject, drawn, &omitted, cache ? &pose : nullptr, captured))
         return omitted;
     if (cutout && !cutoutImage(drawn, vsn, psn))
         return false;

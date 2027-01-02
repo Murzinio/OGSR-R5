@@ -14,6 +14,7 @@
 #include <cstring>
 #include <functional>
 #include <unordered_map>
+#include <vector>
 
 #include "level_shadow_model.h"
 
@@ -123,6 +124,14 @@ private:
     bool pip_ = false;
 };
 
+// The bone values one compare looked at. The pose is written by more than the main thread, so the compare reads
+// each bone once: the kept record is matched against these values and the second record is built from them.
+struct Captured
+{
+    float rigid[16]{};
+    std::vector<level_skin::Bone> palette;
+};
+
 // The image part of a cutout record, run for a built record and again for every kept one. The image cache can
 // refuse a name later in a frame than it first handed it out (a sequence of that name that failed to load), so a
 // kept record is refused exactly where a new one would be. Returns the refusal, or null.
@@ -140,11 +149,12 @@ const char* cutoutImage(level_shadow_model::Draw& drawn, const char* stageName, 
     return nullptr;
 }
 
-// r5_caster_compare (with -r5_diag, main thread): 1 builds every reused record a second time the old way and
-// compares the two; 2 first alters the copy that is compared, which has to be reported.
+// r5_caster_compare (with -r5_diag, main thread): 1 builds every reused record a second time the old way, from the
+// bone values the match read, and compares the two (also whether the map takes the draw at all); 2 first alters
+// the copy that is compared, which has to be reported.
 inline int compare = 0;
 
-// The compare's counts, and when a log row is due: for the first differences and then every 600 frames.
+// The compare's counts of one mode, and when a log row is due: for the first differences and then every 600 frames.
 struct Tally
 {
     static constexpr std::uint64_t kDifferenceRows = 20;
@@ -176,10 +186,11 @@ struct Tally
     }
 };
 
-inline Tally& tally() noexcept
+// The counts of mode 1 and of mode 2, apart.
+inline Tally& tally(int mode) noexcept
 {
-    static Tally t; // main thread
-    return t;
+    static Tally t[2]; // main thread
+    return t[mode == 2 ? 1 : 0];
 }
 
 // The first field two records differ in, or null. The mesh and the image are compared as pointers.
