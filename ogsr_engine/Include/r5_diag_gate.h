@@ -63,7 +63,7 @@ inline constexpr std::pair<std::string_view, int> kValued[] = {{"-ltx", 1}, {"-f
 // value() does not report these from here: a refused diagnostic keeps no value.
 inline constexpr std::string_view kTaking[] = {"-load", "-start", "-immersion_replay", "-level_live_dir",
     "-level_live_frames", "-level_ui_dir", "-level_ui_frames", "-level_draw_dir", "-level_draw_fault",
-    "-r4_attach_dump_dir", "-r4_attach_dump_frames", "-r4_attach_dump_max_mb", "-r5_somit", "-r5_vis_ids",
+    "-r4_attach_dump_dir", "-r4_attach_dump_frames", "-r4_attach_dump_max_mb", "-r5_somit", "-r5_vis_ids", "-r5_fix_off",
     "-r5_ui_drop", "-r5_debug_inject", "-r5_audit_inject", "-m2c_dump_id", "-m2c_level"};
 
 // The startup commands of x_ray.cpp: found anywhere in the line, run as the text from their name on.
