@@ -1,9 +1,9 @@
 {
   "byline": "Written by Claude Opus 5.6 (claude-opus-5-6), Tech Lead",
-  "updated": "2027-01-02 13:06",
+  "updated": "2027-01-02 13:10",
   "title": "R5 DX12 N9: performance",
   "plan": "https://github.com/Murzinio/OGSR-R5/blob/main/docs/R5_PERFORMANCE_PLAN.md",
-  "now": "Round 4 and the anti-aliasing as in R4 are on main. Standing and walking reach 81 to 92 % of R4, the fight 55 to 60 %. The render thread for the fight is being built.",
+  "now": "Round 4 is on main. Standing and walking reach 81 to 92 % of R4, the fight 55 to 60 %. The render thread is being finished, and a team of three AI developers collects ideas for the next rounds.",
   "owner": "",
   "goal": "R5 DX12 within 10 % of R4 on Cordon, with the same picture, and without the 35 to 45 ms stutter.",
   "results": {
@@ -469,6 +469,12 @@
           "state": "waiting",
           "who": "Decided later",
           "note": "Only if the goal is still missed after step 5."
+        },
+        {
+          "name": "Optimization team: ideas, critique and one common plan for the whole renderer",
+          "state": "running",
+          "who": "GPT-6.3 Astra, Claude Opus 5.6, Gemini Neon, all high",
+          "note": "They take over after the render thread is finished."
         }
       ]
     },
@@ -610,6 +616,10 @@
     {
       "date": "2027-01-02",
       "text": "Owner: Gemini Neon looks for more savings on its own. Render thread: step 1 works, its review found one fault, step 2 follows."
+    },
+    {
+      "date": "2027-01-02",
+      "text": "Owner: three developers, Astra, Opus and Neon, optimize the whole renderer as a team. Major rewrites are allowed where they are worth it."
     }
   ]
 }

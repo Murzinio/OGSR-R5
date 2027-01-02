@@ -27,6 +27,7 @@ By the owner:
 15. Tests are as short as the answer allows (2 January 2027). See [Short tests](#short-tests).
 16. Temporal anti-aliasing works on the display picture, as in R4 (`temporal_direct`), and is on by default (2 January 2027). The owner saw the comparison of today, new and R4 first.
 17. R5 DX12 gets a render thread (2 January 2027), in steps and off by default until it is proven. The input delay is measured before it can become the default; how much is acceptable is decided then. Design in short: one thread records, submits and presents one finished frame at a time; every other device call waits for it first. Steps: the thread with an immediate join, then overlap, then three frames in flight as a setting.
+18. After round 4 and the render thread's second step the optimization goes to a team of three developers with equal say (2 January 2027): GPT-6.3 Astra, Claude Opus 5.6 and Gemini Neon. All three look at the whole renderer and criticise each other's ideas and work. Simpler tasks go to workers of another model family than the developer's, so that every change is checked by a second family. Major rewrites are allowed where they are worth it, also of the game side and the preparation of the view. Parts that Vulkan shares stay free of DX12, so that Vulkan can get its own optimizations later. Visible picture changes and the input delay stay with the owner.
 
 ## Goal
 
