@@ -88,6 +88,7 @@ namespace detail
 {
 inline std::atomic<Mask> requested{0}; // what the command line or the console asks for
 inline std::atomic<Mask> frame{0};     // the running frame's
+inline std::atomic<Mask> forced{0};    // kept off for the whole run by a diagnostic
 inline thread_local const Mask* view = nullptr; // the view this thread records
 } // namespace detail
 
@@ -95,7 +96,18 @@ inline Mask requested() noexcept { return detail::requested.load(std::memory_ord
 inline void request(Mask mask) noexcept { detail::requested.store(mask, std::memory_order_relaxed); }
 
 // Main thread, once per frame, before anything of the frame is collected.
-inline void takeFrame() noexcept { detail::frame.store(requested(), std::memory_order_relaxed); }
+inline void takeFrame() noexcept
+{
+    detail::frame.store(requested() | detail::forced.load(std::memory_order_relaxed), std::memory_order_relaxed);
+}
+
+// Fixes that a diagnostic keeps off for the whole run (the full mesh check needs the list checks back):
+// part of every frame's mask, so that the CSV says what ran. Replaces the earlier set; takes effect at once.
+inline void force(Mask mask) noexcept
+{
+    detail::forced.store(mask, std::memory_order_relaxed);
+    detail::frame.fetch_or(mask, std::memory_order_relaxed);
+}
 
 // The mask off() answers from on this thread.
 inline Mask current() noexcept { return detail::view ? *detail::view : detail::frame.load(std::memory_order_relaxed); }

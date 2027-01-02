@@ -23,7 +23,7 @@ Each performance fix of [the plan](../R5_PERFORMANCE_PLAN.md) has an off switch,
 - `-r5_fix_off name1,name2` at start (`all` for every fix);
 - the console command `r5_fix_off name1,name2` at any time (`none` turns all fixes on again; without an argument it says which are off).
 
-The names are in [r5_fix_switches.h](../../ogsr_engine/Include/r5_fix_switches.h). A change counts from the next frame. The CSV column `fix_off` is the mask of the fixes that were off in that row: bit 0 is the first name of the list.
+The names are in [r5_fix_switches.h](../../ogsr_engine/Include/r5_fix_switches.h). A change counts from the next frame. The CSV column `fix_off` is the mask of the fixes that were off in that row: bit 0 is the first name of the list. The full mesh diagnostic `-level_live_full_mesh_check` keeps `list_checks` off for the whole run, and the column shows it.
 
 ## File
 

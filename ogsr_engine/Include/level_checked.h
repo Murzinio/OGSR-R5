@@ -17,8 +17,8 @@
 // collection's check.
 //
 // The queued views are not checked again while they are recorded, unless a catalog changed in between.
-// The off switch list_checks (r5_fix_switches.h, also while the game runs) brings every check back, as
-// does -level_live_full_list_check. R5 Vulkan keeps all its checks.
+// The off switch list_checks (r5_fix_switches.h, also while the game runs) brings every check back; the
+// full mesh diagnostic (-level_live_full_mesh_check) forces it off. R5 Vulkan keeps all its checks.
 
 #include <atomic>
 #include <cstddef>
@@ -47,16 +47,11 @@ enum class List : std::uint32_t {
     staticTrees, sunCasters, lampCasters, wallmarks, particles, forward, emissive, transparent, meadow, count
 };
 
-// Test switch set at start: repeat every check.
-inline std::atomic<bool> forceFull{false};
-// The list_checks off switch: this frame's on the main thread. It is read when a view is handed over,
-// and the answer travels with the view.
-inline bool listChecksOff() noexcept {
-    return forceFull.load(std::memory_order_relaxed) || r5_fix_switches::off(r5_fix_switches::Fix::list_checks);
+// True when a list that passed its check need not be checked again. The off switch is this frame's on the
+// main thread; it is read when a view is handed over, and the answer travels with the view.
+inline bool once() noexcept {
+    return !r5_fix_switches::off(r5_fix_switches::Fix::list_checks) && !level_rules::vulkan();
 }
-
-// True when a list that passed its check need not be checked again.
-inline bool once() noexcept { return !listChecksOff() && !level_rules::vulkan(); }
 
 // What a handed-over view was checked under.
 struct Stamp {

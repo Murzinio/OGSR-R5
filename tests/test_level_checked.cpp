@@ -13,10 +13,13 @@ namespace
 using level_checked::List;
 using level_checked::Proof;
 
-// Restores the full-check switch on scope exit.
+// The list checks forced on, as the full mesh diagnostic does, until the scope ends.
 struct FullChecks {
-    FullChecks() { level_checked::forceFull = true; }
-    ~FullChecks() { level_checked::forceFull = false; }
+    FullChecks() { r5_fix_switches::force(r5_fix_switches::bit(r5_fix_switches::Fix::list_checks)); }
+    ~FullChecks() {
+        r5_fix_switches::force(0);
+        r5_fix_switches::takeFrame();
+    }
 };
 
 // A view with no foliage and no trees: its static and tree check passes on any catalog.
@@ -42,10 +45,12 @@ TEST(LevelChecked, AnEmptyListIsNeverSkipped)
     CHECK(!level_checked::recheck());
 }
 
-// -level_live_full_list_check: recording checks again.
+// The full mesh diagnostic: recording checks again, and the frame's mask says so.
 TEST(LevelChecked, TheFullCheckSwitchBringsEveryCheckBack)
 {
     const FullChecks full;
+    r5_fix_switches::takeFrame(); // later frames too
+    CHECK_EQ(r5_fix_switches::current(), r5_fix_switches::bit(r5_fix_switches::Fix::list_checks));
     CHECK(!level_checked::once());
     CHECK(level_checked::recheck());
     const level_checked::RecordScope skipping(false); // what the queued views say wins

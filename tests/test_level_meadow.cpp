@@ -623,9 +623,10 @@ TEST(LevelChecked, SwitchTravelsWithTheQueuedView)
     const auto view = ViewWithMeadow();
     level_checked::Proof proof;
     CHECK(proof.meadow(view->meadow));
-    level_checked::forceFull = true;
+    r5_fix_switches::force(r5_fix_switches::bit(r5_fix_switches::Fix::list_checks));
     const level_checked::Sealed sealed = proof.seal(view);
-    level_checked::forceFull = false;
+    r5_fix_switches::force(0);
+    r5_fix_switches::takeFrame();
     CHECK(!sealed.skip(level_checked::List::meadow));
     level_checked::ViewQueue queue;
     queue.push_back(sealed);

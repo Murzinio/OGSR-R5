@@ -547,12 +547,8 @@ inline void initOnce() {
     for (int i = 1; i < argc; ++i) {
         if (std::wcscmp(argv[i], L"-level_live_full_mesh_check") == 0) {
             level_mesh_check::forceFull = true;
-            level_checked::forceFull = true;
+            r5_fix_switches::force(r5_fix_switches::bit(r5_fix_switches::Fix::list_checks));
             Msg("LEVELMESHCHECK full=1");
-        } else if (std::wcscmp(argv[i], L"-level_live_full_list_check") == 0) {
-            // Only the repeated list checks (level_checked), without the full mesh checks.
-            level_checked::forceFull = true;
-            Msg("LEVELLISTCHECK full=1");
         }
     }
 
