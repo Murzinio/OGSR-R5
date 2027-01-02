@@ -1035,6 +1035,8 @@ private:
             *outIb = entry.ib.Get();
             return S_OK;
         }
+        // The limits count this upload cache only. Meshes drawn from graphics memory (mesh_gpu) are not in
+        // it, on purpose: a frame that can be drawn is not refused for the sum of both.
         if (meshCache_.size() >= kMaxCachedMeshes)
             return E_OUTOFMEMORY;
         if (vbBytes > kMaxCachedBytes || ibBytes > kMaxCachedBytes - vbBytes)

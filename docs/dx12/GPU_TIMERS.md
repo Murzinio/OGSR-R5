@@ -161,6 +161,8 @@ The repairs of this table are fix switches (see Fix switches): `tonemap_once` tu
 | `post_repairs` | Sun-shaft mask and blur (and `ss_manowar`'s three) targets are RGBA8 as R4's, and the OGSE term is drawn into the image grade reads, without a copy. A blur trace keeps FP16, so a picture comparison of this repair must be made without one | `post_shafts` |
 | `post_repairs` | The exposure grid is reduced in two draws (512x512 block sums, then 64x64) over the same texels | `post_exposure` |
 
+With `post_repairs` on there is one known difference: only when a script or the console starts rain from one frame to the next, the rain streaks are missing for that one frame, because the blur chain they read was not drawn in the frame before.
+
 Frames without R4's ACES on the native display route, and frames with depth of field (which rewrites the hub before the grade), take the old path. One FP16 target per frame slot is added (28.1 MiB each at 2560x1440, three slots).
 
 ## How the passes add up
